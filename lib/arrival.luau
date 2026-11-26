@@ -557,47 +557,27 @@ function Arrival.parts(ctx: C.ViewCtx, agent: C.Agent, d: number?): (any?, { any
 	return overlay, if hosts(L, agent.pane) then banners(ctx, L, true) else {}
 end
 
--- The child of `node` keyed `key`, looked for through up to `depth` levels of
--- wrappers (a menu around the card's parts).
-local function child(node: any, key: string, depth: number): any?
-	for _, kid in node.c or {} do
-		if type(kid) == "table" and kid.p ~= nil and kid.p.key == key then
-			return kid
-		end
-	end
-	if depth > 0 then
-		for _, kid in node.c or {} do
-			if type(kid) == "table" then
-				local found = child(kid, key, depth - 1)
-				if found ~= nil then
-					return found
-				end
-			end
-		end
-	end
-	return nil
-end
-
--- v_lanes.luau: adds the arrival to a lane card's node, after a crew drew it
--- (Crew.render replaces the card's parts). The banners go inside the header
--- row (`main` > `head`), so they cover the header alone however much of the
--- next card shows (a lane between 641 and 1100 px wide shows its text too).
-function Arrival.decorate(ctx: C.ViewCtx, agent: C.Agent, node: any, d: number?)
+-- A lane card's arrival, placed by the card as it builds its outer node
+-- (Card.finish): the overlay last among its parts `kids`, the nodes for its
+-- header in its header row `head`, so they cover the header alone however
+-- much of the next card shows (a lane between 641 and 1100 px wide shows its
+-- text too), else among its parts (a one-line row, whose tap area is that row).
+function Arrival.decorate(ctx: C.ViewCtx, agent: C.Agent, d: number?, kids: { any }, head: any?)
 	if ctx.held ~= nil and ctx.held[agent.pane] ~= nil then
 		return
 	end
-	local overlay, head = Arrival.parts(ctx, agent, d)
+	local overlay, nodes = Arrival.parts(ctx, agent, d)
 	if overlay ~= nil then
-		node.c = node.c or {}
-		table.insert(node.c, overlay)
+		table.insert(kids, overlay)
 	end
-	if #head > 0 then
-		local main = child(node, "main", 2)
-		local row = if main ~= nil then child(main, "head", 0) else nil
-		local into = row or node
-		into.c = into.c or {}
-		for _, kid in head do
-			table.insert(into.c, kid)
+	if #nodes > 0 then
+		local into = kids
+		if head ~= nil then
+			head.c = head.c or {}
+			into = head.c
+		end
+		for _, kid in nodes do
+			table.insert(into, kid)
 		end
 	end
 end

@@ -168,6 +168,10 @@ fixture.SCENARIOS = {
 	-- idle-compact's cards, "Split the importer" playing its cache to cold in
 	-- 45 s through omp's idle compaction (prototype/lapse.luau).
 	"idle-lapse",
+	-- idle-compact's cards with "Speed up the findings reads" marked done, so
+	-- an idle-lane card shows the dashed line after omp's idle compaction
+	-- (Card.top_edge, 0.267.0).
+	"idle-compact-done",
 	-- baseline with two warm idle agents, so the idle lane has two tiers (warm,
 	-- then cold) and its rail a gap before the first cold pip.
 	"tiers",
@@ -1606,6 +1610,18 @@ local function idle_compact(): { Spec }
 	return specs
 end
 
+-- idle-compact's cards, the one omp compacted while idle marked done: it
+-- leaves the queue for the idle lane with its full context still cached.
+local function idle_compact_done(): { Spec }
+	local specs = idle_compact()
+	for _, spec in specs do
+		if spec.pane == 9234 then
+			spec.dismissed = true
+		end
+	end
+	return specs
+end
+
 -- Two agents Tern no longer draws (the user's TOUCH, 2026-11-03): one that works,
 -- as TOUCH did, and an idle one with a finished turn. Tern lists both with no
 -- model and no message; the transcript still has their text. Then busy3's
@@ -2446,6 +2462,8 @@ local function specs_of(name: string): { Spec }
 		built = askshape()
 	elseif name == "idle-compact" or name == "idle-lapse" then
 		built = idle_compact()
+	elseif name == "idle-compact-done" then
+		built = idle_compact_done()
 	elseif name == "askdrawer" then
 		built = askdrawer()
 	else

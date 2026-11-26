@@ -93,7 +93,7 @@ end
 
 -- A card or crew tab whose text box is `body` (Card.member, Card.box_key):
 -- the kept box's node. A crew's root draws its crew in its card's place
--- (lib/v_lanes.luau Crew.render), even while its own row is held; a
+-- (lib/v_lanes.luau, Crew.card), even while its own row is held; a
 -- dialog's box is `scroll`. A crew member comes as its tab draws it
 -- (Crew.agent: the root with its own lane and reason).
 local function boxed(agent: C.Agent, list: C.List?): boolean

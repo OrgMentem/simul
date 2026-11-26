@@ -3,7 +3,7 @@
 -- draw it, and the projects view draws the open one in place of an agent's line.
 --
 -- The card's key is `a<pane>` and Contracts.path_card finds it. Its children
--- are keyed `cache` (a needs-you card's cache line, its top edge), `main` (the
+-- are keyed `cache` (its cache line, its top edge: Card.top_edge), `main` (the
 -- header), `ask` (a dialog's rows and buttons), `body` (the open card's text,
 -- its height clamped in CSS so it scrolls on its own), `ctx` (the open card's
 -- context line), `quick` and `reply` > `editor`. `main` and `body` are the
@@ -67,6 +67,8 @@ local Prompt = require("./v_prompt")
 local ScrollMemory = require("./scroll_memory")
 local VCold = require("./v_cold")
 local VDrawer = require("./v_drawer")
+local Marks = require("./v_marks")
+local Snooze = require("./snooze")
 
 local Card = {}
 
@@ -1461,8 +1463,8 @@ local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	return body
 end
 
--- Returns the card's children and its cache-edge class.
-local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any }, string)
+-- Returns the card's children; Card.member puts its top edge over them.
+local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
 	local reason = agent.reason
 	local dialog = is_dialog(agent)
 	-- In the agents view the header row says what the meta line said (Card.head_parts).
@@ -1477,8 +1479,12 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	for _, icon in require("./snooze").corner(agent, { close_icon(agent) }, ctx.now) do
 		table.insert(trail, icon)
 	end
+	-- The projects view, which mixes states, leads the header with a lamp as
+	-- the agent's line there does (v_projects.luau): the needs lamp, or idle
+	-- for a snoozed agent; the agents view's tile says it (Card.head_parts).
 	local main_kids: { any } = {
-		Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window, if parts ~= nil then parts.lead else nil, trail),
+		Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window,
+			if parts ~= nil then parts.lead else { U.lamp(if agent.lane == "needs" then "needs" else "idle") }, trail),
 	}
 	if parts == nil then
 		table.insert(main_kids, joined(
@@ -1563,8 +1569,8 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		local tone = string.match(words.p.class, "is%-t%-%a+") or ""
 		main_kids[2] = U.div("ar-card-lead " .. tone, { words, after }, "lead")
 	end
-	-- Top to bottom: the cache line (its top edge; an unknown or cold cache
-	-- has none), the header and need sentence, the whole message (a dialog's
+	-- Top to bottom: the cache line (its top edge, which Card.member puts
+	-- there), the header and need sentence, the whole message (a dialog's
 	-- in the scroller with its question and rows), the context line, then the
 	-- quick replies and the reply field. Only the child order matters to the
 	-- paths: every node keeps its key. A dialog card always draws its rows in
@@ -1573,13 +1579,6 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 	-- header does: in the carousel it is the top of the header that shows
 	-- above or below the open card (carousel.css).
 	local out: { any } = {}
-	-- The cache line is the card's top edge, with no time (0.79.0, cards.css;
-	-- the only place since 0.124.0, the user's choice of the old `cache_line`
-	-- setting).
-	local cache, cache_class = Card.cache_edge(agent, ctx.now)
-	if cache ~= nil then
-		table.insert(out, cache)
-	end
 	table.insert(out, main_area(agent, "is-needs", main_kids))
 	if now_dialog ~= nil or dialog then
 		local scroll: { any } = {}
@@ -1610,7 +1609,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): ({ any
 		VCold.decorate(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
-	return out, cache_class
+	return out
 end
 
 -- The step line: the open to-do, else a fresh thought heading or message,
@@ -1730,8 +1729,9 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 				table.insert(out, box)
 			end
 		end
-		table.insert(out, U.context_line(agent.context, agent.context_total, require("./model_role").label(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle), agent.context_thresholds))
+		table.insert(out, VCold.line(ctx, agent))
 		answer_area(ctx, agent, out)
+		VCold.decorate(ctx, agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
@@ -1886,24 +1886,169 @@ function Card.kept_box(ctx: C.ViewCtx, agent: C.Agent, detail: C.Detail, key: st
 	return box
 end
 
--- One card. Each lane remembers its own cursor card
--- (`ui.cursor[lane]`), but only the active lane (`ui.lane`) shows the outline
--- (`is-cursor`); another lane's card is only `is-remembered`. In the projects
--- view the card opened in place takes its cursor from `ui.cursor.projects`.
--- `first` and `last` say the card is its lane's first or last; the open one
--- carries them (`is-first`, `is-last`), so it keeps the room of the header it
--- has no neighbour for empty and stays in the middle (carousel.css). `d` is
--- its signed distance from the open card of its lane, or of its project card
--- in the projects view (nil: none there), and `quiet` marks a card of a lane
--- without the open card under the `quiet` setting: the carousel's classes
--- (lib/carousel.luau).
-function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: boolean?, d: number?, quiet: boolean?): any
+-- Where a card is drawn. `first` and `last` say the card is its lane's first
+-- or last; the open one carries them (`is-first`, `is-last`), so it keeps the
+-- room of the header it has no neighbour for empty and stays in the middle
+-- (carousel.css). `d` is its signed distance from the open card of its lane,
+-- or of its project card in the projects view (nil: none there), and `quiet`
+-- marks a card of a lane without the open card under the `quiet` setting: the
+-- carousel's classes (lib/carousel.luau). `lane`: a card in a lane of the
+-- agents view, which alone gets the arrival (lib/arrival.luau), a closed
+-- card's marks (lib/v_marks.luau) and a snoozed card's wake tick and row
+-- (lib/snooze.luau). `tier_start`: the first card of an idle tier after
+-- another (Snooze.tier_starts).
+export type Place = { first: boolean?, last: boolean?, d: number?, quiet: boolean?, lane: boolean?, tier_start: boolean? }
+
+-- The check a copy from a card's or row's menu pops on it (C11), or nil.
+function Card.copied(ctx: C.ViewCtx, key: string): any?
+	local stamp = if ctx.copied ~= nil then ctx.copied[key] else nil
+	return if stamp ~= nil then U.copied_mark(stamp) else nil
+end
+
+-- A card's top edge: its cache line (Card.cache_edge: the time left, or the
+-- dashed stretch after omp's idle compaction) and the class it gives the
+-- card's outer node. One rule for every card in every lane and view
+-- (0.267.0): every card has it but a working agent's in the working lane,
+-- whose cache renews with each call, so its clock says nothing. A needs-you
+-- card keeps it whatever state Tern lists (an agent Tern stopped drawing
+-- reads as working). A crew's line is its most urgent member's (Crew.card).
+function Card.top_edge(ctx: C.ViewCtx, agent: C.Agent): (any?, string)
+	if agent.lane == "working" and agent.state == "working" then
+		return nil, ""
+	end
+	return Card.cache_edge(agent, ctx.now)
+end
+
+-- The class of a card's outer node, plain or crew. Each lane remembers its
+-- own cursor card (`ui.cursor[lane]`), but only the active lane (`ui.lane`)
+-- shows the outline (`is-cursor`); another lane's card is only
+-- `is-remembered`. In the projects view the card opened in place takes its
+-- cursor from `ui.cursor.projects`. `edge`: the class its top edge adds;
+-- `dialog`: it shows a dialog's rows.
+function Card.classes(ctx: C.ViewCtx, agent: C.Agent, place: Place, edge: string, dialog: boolean): string
 	local open = ctx.ui.open == agent.pane
-	-- A crew member's tab in its crew card (Crew.render marks its context).
+	local d = place.d
+	local remembered: boolean, cursor: boolean
+	if ctx.ui.view == "projects" then
+		remembered, cursor = false, ctx.ui.cursor.projects == agent.pane
+	else
+		remembered = ctx.ui.cursor[agent.lane] == agent.pane
+		cursor = remembered and ctx.ui.lane == agent.lane
+	end
+	-- A parked agent is a row (`is-row`, as a closed window's agent is) in
+	-- whichever lane: no lane's card look.
+	local class = if agent.state == "parked" then "ar-card is-row is-parked"
+		else "ar-card is-" .. (if agent.snoozed then "needs is-snoozed" else agent.lane)
+	if cursor then
+		class ..= " is-cursor"
+	elseif remembered then
+		class ..= " is-remembered"
+	end
+	if open then
+		class ..= " is-open"
+		if VCold.held(ctx.ui, agent.pane) then class ..= " has-cold-held" end
+		if place.first then
+			class ..= " is-first"
+		end
+		if place.last then
+			class ..= " is-last"
+		end
+	end
+	class ..= edge
+	-- A card that came into the needs-you lane: in the agents view its tone,
+	-- flourish and banner (lib/arrival.luau) say so, not the accent; the
+	-- projects view keeps the accent light.
+	if ctx.arrived ~= nil and ctx.arrived[agent.pane] and (agent.lane ~= "needs" or ctx.ui.view == "projects") then
+		class ..= " is-arrived"
+	end
+	class ..= Arrival.card_class(ctx, agent, d)
+	if ctx.started ~= nil and ctx.started[agent.pane] then
+		class ..= " is-started"
+	end
+	if ctx.leaving ~= nil and ctx.leaving[agent.pane] then
+		class ..= " is-leaving"
+	end
+	-- A lane move animates by Tern's layout transition (motionKey on the card,
+	-- transition on the lanes container, Tern 0.9.27): no hand keyframes here.
+	-- Its side question's answer shows (btw_box): on the phone the answer
+	-- takes the card's height before the message does (cards.css).
+	if open and ctx.btw ~= nil and ctx.btw.pane == agent.pane then
+		class ..= " has-btw"
+	end
+	if dialog then
+		class ..= " is-dialog"
+	end
+	class ..= Carousel.classes(ctx.carousel, "a" .. agent.pane, d, place.quiet)
+	if agent.lane == "idle" and not agent.snoozed and (agent.dismissed or agent.seen) then
+		class ..= " is-faded"
+	end
+	return class
+end
+
+-- The outer node of every card, plain or crew. `kids` are its parts, `main`
+-- its tap area and `head` the header row in it (nil: `main` is the row).
+-- `owner`: the agent whose menu and copy the card carries (a crew's picked
+-- tab). In order: the menu on each part that holds no field (menus.luau),
+-- the check of a copy from it (C11), then in a lane a snoozed open card's
+-- wake row right under `main` (`wake`) and the arrival (Arrival.decorate).
+function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: string, place: Place, owner: C.Agent, main: any?, head: any?, wake: any?): any
+	-- A right-click (or a touch and hold) on the card (menus.luau) opens its
+	-- menu, except over its text fields, which keep their own (Paste).
+	-- Tern's copy takes the held part: all of a closed card, one part of an
+	-- open one (its header, cache line, context line, quick replies).
+	local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"))
+	local children = U.menu_around_fields(kids, menu)
+	if ctx.ui.open == agent.pane then
+		Menus.label_parts(children, menu)
+	end
+	-- One check, also when a crew's open tab drew its member's already.
+	local copied = Card.copied(ctx, "a" .. owner.pane)
+	if copied ~= nil then
+		local found = false
+		for _, child in children do
+			if type(child) == "table" and child.p ~= nil and child.p.key == copied.p.key then found = true end
+		end
+		if not found then table.insert(children, copied) end
+	end
+	if wake ~= nil then
+		local at = #children + 1
+		for i, child in children do
+			if child == main then
+				at = i + 1
+				break
+			end
+		end
+		table.insert(children, at, wake)
+	end
+	if place.lane then
+		Arrival.decorate(ctx, agent, place.d, children, head)
+	end
+	return U.el("div", {
+		class = class .. (if place.tier_start then " is-tier-start" else ""),
+		key = "a" .. agent.pane,
+		motionKey = "agent:" .. agent.pane,
+	}, children)
+end
+
+-- The child of `parts` keyed `key`, one level down only.
+local function part(parts: { any }?, key: string): any?
+	for _, child in parts or {} do
+		if type(child) == "table" and child.p ~= nil and child.p.key == key then
+			return child
+		end
+	end
+	return nil
+end
+
+-- One agent's card (a crew's is Crew.card). `place`: where it is drawn.
+function Card.member(ctx: C.ViewCtx, agent: C.Agent, place: Place?): any
+	local at: Place = place or {}
+	local d = at.d
+	local open = ctx.ui.open == agent.pane
+	-- A crew member's tab in its crew card (Crew.card marks its context).
 	local in_crew = agent.crew ~= nil and (ctx :: any).crew_member == agent.crew
 	-- A card you left keeps its text box (lib/scroll_memory.luau). A crew
-	-- card's shell, its root's card whose parts Crew.render replaces, keeps
-	-- none: its members' tabs do.
+	-- card keeps none of its own: its members' tabs do.
 	local memory = if agent.crew == nil or in_crew then (ctx :: any).scroll_memory else nil
 	local kept = if memory ~= nil then ScrollMemory.card(memory, ctx, agent, open) else nil
 	-- Share the rendered scroller with the roster, including a crew member
@@ -1912,40 +2057,29 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 	if open and scroll_box ~= nil then
 		scroll_box.pane, scroll_box.suffix = agent.pane, nil
 	end
-	local remembered: boolean, cursor: boolean
-	if ctx.ui.view == "projects" then
-		remembered, cursor = false, ctx.ui.cursor.projects == agent.pane
-	else
-		remembered = ctx.ui.cursor[agent.lane] == agent.pane
-		cursor = remembered and ctx.ui.lane == agent.lane
-	end
 	local kids: { any }
-	local cache_class = ""
 	-- A snoozed agent keeps its full needs-you card, in the idle lane (0.79.0).
 	if agent.state == "parked" then
 		kids = parked_card(ctx, agent, open)
 	elseif agent.lane == "needs" or agent.snoozed then
-		kids, cache_class = needs_card(ctx, agent, open)
+		kids = needs_card(ctx, agent, open)
 	elseif agent.lane == "working" then
 		kids = working_card(ctx, agent, open, d == 0 and ctx.ui.view ~= "projects")
 	else
 		kids = idle_card(ctx, agent, open)
 	end
-	-- A warm idle-lane card's top edge is its cache line, as a needs-you
-	-- card's is (needs_card), and only this function draws it: the lane
-	-- (Snooze.idle_lane) adds none, and a crew card (Crew.render) replaces
-	-- these parts with its own line. A parked row in the idle lane gets it
-	-- too, and so does the card opened in place in the projects view (0.265.0);
-	-- a crew member's tab does not.
-	if agent.lane == "idle" and not agent.snoozed and not in_crew then
-		local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
-		if deadline ~= nil and deadline > ctx.now then
-			local line, line_class = Card.cache_edge(agent, ctx.now)
-			if line ~= nil then
-				table.insert(kids, 1, line)
-				cache_class = line_class
-			end
+	-- The top edge (Card.top_edge), the same on every card; a crew member's
+	-- tab has none: the crew's line stands for it (Crew.card).
+	local line: any?, cache_class = nil, ""
+	if not in_crew then
+		line, cache_class = Card.top_edge(ctx, agent)
+	end
+	if line ~= nil then
+		-- A snoozed card's wake point on it (lib/snooze.luau).
+		if at.lane and agent.snoozed and agent.lane == "idle" then
+			Snooze.tick(ctx, agent, line)
 		end
+		table.insert(kids, 1, line)
 	end
 	-- The kept box: the open card's text box, from the response you last
 	-- read, hidden at the same path, so Tern keeps its offset.
@@ -1990,80 +2124,23 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, first: boolean?, last: bool
 			table.insert(kids, if cache_class ~= "" then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
 		end
 	end
-	-- A parked agent is a row (`is-row`, as a closed window's agent is) in
-	-- whichever lane: no lane's card look.
-	local class = if agent.state == "parked" then "ar-card is-row is-parked"
-		else "ar-card is-" .. (if agent.snoozed then "needs is-snoozed" else agent.lane)
-	if cursor then
-		class ..= " is-cursor"
-	elseif remembered then
-		class ..= " is-remembered"
+	-- Every builder keys its tap area `main` among the card's parts; in the
+	-- needs-you and working forms it holds the header row `head`, and an
+	-- idle or parked row is that row itself.
+	local main = part(kids, "main")
+	local head = if main ~= nil then part(main.c, "head") else nil
+	-- A closed lane card's marks at the end of its last line (lib/v_marks.luau).
+	if at.lane then
+		Marks.place(ctx, agent, main)
 	end
-	if open then
-		class ..= " is-open"
-		if VCold.held(ctx.ui, agent.pane) then class ..= " has-cold-held" end
-		if first then
-			class ..= " is-first"
-		end
-		if last then
-			class ..= " is-last"
-		end
-	end
-	if cache_class ~= "" then
-		class ..= cache_class
-	end
-	-- A card that came into the needs-you lane: in the agents view its tone,
-	-- flourish and banner (lib/arrival.luau) say so, not the accent; the
-	-- projects view keeps the accent light.
-	if ctx.arrived ~= nil and ctx.arrived[agent.pane] and (agent.lane ~= "needs" or ctx.ui.view == "projects") then
-		class ..= " is-arrived"
-	end
-	class ..= Arrival.card_class(ctx, agent, d)
-	if ctx.started ~= nil and ctx.started[agent.pane] then
-		class ..= " is-started"
-	end
-	if ctx.leaving ~= nil and ctx.leaving[agent.pane] then
-		class ..= " is-leaving"
-	end
-	-- A lane move animates by Tern's layout transition (motionKey on the card,
-	-- transition on the lanes container, Tern 0.9.27): no hand keyframes here.
-	-- Its side question's answer shows (btw_box): on the phone the answer
-	-- takes the card's height before the message does (cards.css).
-	if open and ctx.btw ~= nil and ctx.btw.pane == agent.pane then
-		class ..= " has-btw"
-	end
-	if is_dialog(agent) then
-		class ..= " is-dialog"
-	end
-	class ..= Carousel.classes(ctx.carousel, "a" .. agent.pane, d, quiet)
-	if agent.lane == "idle" and not agent.snoozed and (agent.dismissed or agent.seen) then
-		class ..= " is-faded"
-	end
-	-- A right-click (or a touch and hold) on the card (menus.luau) opens its
-	-- menu, except over its text fields, which keep their own (Paste).
-	-- Tern's copy takes the held part: all of a closed card, one part of an
-	-- open one (its header, cache line, context line, quick replies).
-	local menu = Menus.agent(agent, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"))
-	local children = U.menu_around_fields(kids, menu)
-	if open then
-		Menus.label_parts(children, menu)
-	end
-	-- A copy from this card's menu: a check pops on it (C11).
-	if ctx.copied ~= nil and ctx.copied["a" .. agent.pane] ~= nil then
-		table.insert(children, U.copied_mark(ctx.copied["a" .. agent.pane]))
-	end
-	local node = U.el("div", {
-		class = class,
-		key = "a" .. agent.pane,
-		motionKey = "agent:" .. agent.pane,
-	}, children)
-	return node
+	local wake = if at.lane and agent.snoozed and agent.lane == "idle" and open and agent.crew == nil then Snooze.row(ctx, agent) else nil
+	return Card.finish(ctx, agent, kids, Card.classes(ctx, agent, at, cache_class, is_dialog(agent)), at, agent, main, head, wake)
 end
 
 -- A card outside a lane: the projects view's open card, `d` 0 when the
 -- carousel's project card holds it (its roll, lib/carousel.luau).
 function Card.render(ctx: C.ViewCtx, agent: C.Agent, d: number?): any
-	return Card.member(ctx, agent, nil, nil, d)
+	return Card.member(ctx, agent, { d = d })
 end
 
 -- One agent in a session of a closed window, in the lane of its activity
@@ -2092,8 +2169,9 @@ function Card.background(ctx: C.ViewCtx, row: C.Background): any
 			U.lamp(if row.needs then "needs" elseif row.working then "working" else "idle"),
 		}, trail, "button"),
 	}
-	if ctx.copied ~= nil and ctx.copied["g" .. pane] ~= nil then
-		table.insert(children, U.copied_mark(ctx.copied["g" .. pane]))
+	local copied = Card.copied(ctx, "g" .. pane)
+	if copied ~= nil then
+		table.insert(children, copied)
 	end
 	return U.el("div", {
 		class = "ar-card is-row is-background",

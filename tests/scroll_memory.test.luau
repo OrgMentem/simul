@@ -255,7 +255,7 @@ check("without the memory a closed card draws no text box", Fake.path(app(104, {
 -- A crew card: a box per member ----------------------------------------------------
 
 -- Crew 20 (members 20, 21, 22): the root works on its own, 21 and 22 need
--- you; card 7 stands alone. A render draws each member as Crew.render does.
+-- you; card 7 stands alone. A render draws each member as Crew.card does.
 local Crew = require("../lib/v_crew")
 local crew_roster = {}
 local crew_ui = { view = "agents", drafts = {} }

@@ -1,5 +1,36 @@
 # Simul changelog
 
+## Changes in 0.267.0
+
+- **One cache-line rule for every card** (`Card.top_edge`). Every card has
+  its cache line but a working agent's in the working lane, whose cache
+  renews with each call. New: an agent that waits in the working lane (a
+  lead waiting on its workers), a parked agent that needs you, and an idle
+  card that omp compacted while idle (its dashed line to cold; before, only
+  a needs-you card drew it). Gone: the line on a crew card in the working
+  lane while its lead works and no member needs you. A needs-you card keeps
+  its line whatever state Tern lists (an agent Tern stopped drawing reads as
+  working).
+- **A waiting card in the working lane says when omp compacts it** on its
+  context line (`VCold.line` and `VCold.decorate`, as the needs-you and idle
+  cards do).
+- **A needs-you card opened in the projects view leads with the needs lamp**,
+  as its line there does (idle for a snoozed agent).
+- **Cards are built, not patched** (no visible change; the drawn trees of 39
+  cases matched 0.266.1 before the changes above). A crew card is built in
+  place of its root's card (`Crew.card`) instead of replacing a finished
+  one, which also stops drawing the root's whole open card only to throw it
+  away. The outer node of every card comes from one function
+  (`Card.classes`, `Card.finish`): the menu, the copy check, the arrival,
+  a snoozed card's wake row. The wake tick, a closed card's marks and the
+  arrival's banners go where the card puts them (`Snooze.tick`,
+  `Marks.place`, `Arrival.decorate` with the card's parts and header row),
+  so `Snooze.idle_lane` and the searches for `main` and `head` are gone.
+  The history rows use `Card.head_row`; one `Card.copied` gives every copy
+  check.
+- New fixture scenario `idle-compact-done`: idle-compact with the compacted
+  agent marked done, so the idle lane shows its dashed line.
+
 ## Changes in 0.266.2
 
 - **The tour's open-card step starts "It shows the last turn."** (user,

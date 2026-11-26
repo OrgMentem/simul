@@ -67,13 +67,12 @@ local function classes(node: any, class: string): { any }
 end
 
 -- A lane card as Card.member draws it (its `main` button holds the header
--- row `head`), with the arrival Arrival.decorate adds.
+-- row `head`), with the arrival Arrival.decorate places in it.
 local function card_fx(ctx: any, agent: any, d: number): any
-	local node = U.el("div", { class = "ar-card", key = "a" .. agent.pane }, {
-		U.el("button", { key = "main", class = "ar-card-main" }, { U.div("ar-card-head", {}, "head") }),
-	})
-	Arrival.decorate(ctx, agent, node, d)
-	return node
+	local head = U.div("ar-card-head", {}, "head")
+	local kids = { U.el("button", { key = "main", class = "ar-card-main" }, { head }) }
+	Arrival.decorate(ctx, agent, d, kids, head)
+	return U.el("div", { class = "ar-card", key = "a" .. agent.pane }, kids)
 end
 
 -- The needs-you lane of the sample, in order: 102, 101, 104, 103.

@@ -754,8 +754,9 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	local lamp = if agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) elseif needs then U.lamp("needs") else U.lamp("idle")
 	local trail = { state_node(agent, ctx.now, ctx.settings.palette) }
 	-- A copy from this line's menu: a check pops on it (C11).
-	if ctx.copied ~= nil and ctx.copied["a" .. tostring(agent.pane)] ~= nil then
-		table.insert(trail, U.copied_mark(ctx.copied["a" .. tostring(agent.pane)]))
+	local copied = Card.copied(ctx, "a" .. tostring(agent.pane))
+	if copied ~= nil then
+		table.insert(trail, copied)
 	end
 	local node = Card.head_row({
 		key = "a" .. tostring(agent.pane),

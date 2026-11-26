@@ -808,6 +808,8 @@ do
 	check("place: a needs-you line opens as the full needs-you card", Fake.has_class(needs_card, "is-needs") and Fake.has_class(needs_card, "is-open") and Fake.by_key(needs_card, "cache") ~= nil and Fake.by_key(needs_card, "quick") ~= nil and Fake.by_key(needs_card, "reply") ~= nil)
 	check("place: its reply field is at the card's path, for the focus and the send", Fake.path(needs_root, C.path_project_agent(col_of(needs_root, i_ledger), i_ledger, 101) .. ".reply.editor") ~= nil)
 	check("place: the cursor is the open card", Fake.has_class(needs_card, "is-cursor") and #Fake.by_class(needs_root, "is-cursor") == 1)
+	local needs_lamps = Fake.by_class(Fake.by_key(needs_card, "head") :: Fake.Node, "ar-lamp")
+	check("place: its header leads with the needs lamp, as its line does (0.267.0)", #needs_lamps == 1 and Fake.has_class(needs_lamps[1], "is-needs"))
 
 	-- A warm idle agent opened here has its cache line as its top edge, as in
 	-- the idle lane (0.265.0; before, only the lane drew it).

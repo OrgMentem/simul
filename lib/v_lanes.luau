@@ -30,7 +30,6 @@ local Crew = require("./v_crew")
 local Rail = require("./rail")
 local Snooze = require("./snooze")
 local Arrival = require("./arrival")
-local Marks = require("./v_marks")
 
 local Lanes = {}
 
@@ -176,12 +175,11 @@ local function history_nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
 		end
 		local project = string.match(entry.cwd, "([^/]+)/*$") or ""
 		table.insert(out, U.el("div", { key = "h" .. tostring(i), class = "ar-card is-row is-closed" }, {
-			U.el("button", { key = "main", class = "ar-card-main is-row", title = "Resume this session", actions = { click = "resume=" .. entry.file } }, {
-				U.el("span", { class = "ar-hist-icon" }, { U.icon("history") }),
-				U.text("ar-card-title", entry.title, "title"),
-				U.text("ar-card-project", project, "project"),
-				U.text("ar-card-time", Model.age(math.max(0, ctx.now - entry.at)), "time"),
-			}),
+			Card.head_row({ key = "main", class = "ar-card-main is-row", title = "Resume this session", actions = { click = "resume=" .. entry.file } },
+				U.text("ar-card-title", entry.title, "title"), nil, { U.el("span", { class = "ar-hist-icon" }, { U.icon("history") }) }, {
+					U.text("ar-card-project", project, "project"),
+					U.text("ar-card-time", Model.age(math.max(0, ctx.now - entry.at)), "time"),
+				}, "button"),
 		}))
 	end
 	return out
@@ -248,17 +246,16 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 	end
 	local view = ctx.carousel
 	local quiet = at == nil and view ~= nil and view.quiet and view.lane ~= lane
+	-- The idle lane's tiers: each tier's first card after another draws a
+	-- firmer top edge (lib/snooze.luau).
+	local starts = if lane == "idle" then Snooze.tier_starts(list, ctx.now) else nil
 	for i, agent in agents do
-		local d = if at ~= nil then i - at else nil
-		local node = Card.member(ctx, agent, i <= first_in, i >= last_in, d, quiet)
+		local place: Card.Place = {
+			first = i <= first_in, last = i >= last_in, d = if at ~= nil then i - at else nil, quiet = quiet,
+			lane = true, tier_start = starts ~= nil and starts[agent.pane] == true,
+		}
 		local crew = Crew.find(list, agent.pane)
-		if crew ~= nil then node = Crew.render(ctx, agent, crew, node, Card.render) else Marks.decorate(ctx, agent, node) end
-		-- After the crew's drawing, which replaces the card's parts.
-		Arrival.decorate(ctx, agent, node, d)
-		table.insert(kids, node)
-	end
-	if lane == "idle" then
-		kids = Snooze.idle_lane(ctx, list, kids)
+		table.insert(kids, if crew ~= nil then Crew.card(ctx, agent, crew, place) else Card.member(ctx, agent, place))
 	end
 	for _, node in background do
 		table.insert(kids, node)

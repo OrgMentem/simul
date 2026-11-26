@@ -82,26 +82,11 @@ end
 -- The body lines a mark never ends: the cache line.
 local SKIP: { [string]: boolean } = { cache = true }
 
--- The card's tap area (`main`), at most four levels down.
-local function find_main(node: any, depth: number): any?
-	if type(node) ~= "table" or depth > 4 then
-		return nil
-	end
-	if node.p ~= nil and node.p.key == "main" then
-		return node
-	end
-	for _, child in node.c or {} do
-		local found = find_main(child, depth + 1)
-		if found ~= nil then return found end
-	end
-	return nil
-end
-
--- Puts `extra` at the right end of the card's last body line, or after the
--- title in its header row when it has none (a one-line idle row).
-local function at_line_end(node: any, extra: any)
-	local main = find_main(node, 0)
-	if main == nil or main.c == nil then
+-- Puts `extra` at the right end of the card's last body line in its tap area
+-- `main`, or after the title in its header row when it has none (a one-line
+-- idle row).
+local function at_line_end(main: any, extra: any)
+	if main.c == nil then
 		return
 	end
 	local at = #main.c
@@ -143,16 +128,17 @@ function Marks.context(agent: C.Agent): any?
 end
 
 -- A closed card of the agents view gets its marks: who stands behind it, and
--- its context when it is high.
-function Marks.decorate(ctx: C.ViewCtx, agent: C.Agent, node: any)
-	if ctx.ui.view == "projects" or ctx.ui.open == agent.pane then
+-- its context when it is high. The card places them as it builds (Card.member,
+-- with its tap area `main`).
+function Marks.place(ctx: C.ViewCtx, agent: C.Agent, main: any?)
+	if main == nil or ctx.ui.view == "projects" or ctx.ui.open == agent.pane then
 		return
 	end
 	local mark, context = Marks.of(ctx, agent), Marks.context(agent)
 	if mark ~= nil and context ~= nil then
-		at_line_end(node, U.el("span", { key = "marks", class = "ar-marks" }, { context, mark }))
+		at_line_end(main, U.el("span", { key = "marks", class = "ar-marks" }, { context, mark }))
 	elseif mark ~= nil or context ~= nil then
-		at_line_end(node, mark or context)
+		at_line_end(main, mark or context)
 	end
 end
 

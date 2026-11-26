@@ -6,6 +6,7 @@
 -- replies, reasons, zero counts, all clear, the banners, the act table and
 -- lowercase labels.
 local C = require("../lib/contracts")
+local Cold = require("../lib/cold")
 local Dock = require("../lib/v_dock")
 local Fake = require("./helpers/fake_ui")
 local Lanes = require("../lib/v_lanes")
@@ -2340,6 +2341,46 @@ do
 			ok and card ~= nil and Fake.has_class(card, "ar-crew") and #lines == 1 and card.c[1] == lines[1],
 			if ok then nil else tostring(tree))
 	end
+end
+
+-- One top edge for every card (Card.top_edge, 0.267.0): the cache line on
+-- each card whose agent is not working, in every lane; a working agent's
+-- cache renews with each call, so its card has none.
+do
+	local ctx = ctx_of({ lane = "working" })
+	local function warm_of(pane: number, left: number)
+		by_pane(ctx.list, pane).cache = { tone = "warm", left_s = left, deadline = NOW + left, ttl = 3600 }
+	end
+	warm_of(105, 1800)
+	warm_of(107, 1200)
+	local parked = by_pane(ctx.list, 110)
+	parked.lane, parked.queue = "needs", 5
+	warm_of(110, 900)
+	by_pane(ctx.list, 108).cache = { tone = "cold", ttl = 3600, undo_until = NOW + 300, compacted_at = NOW - 65 }
+	local tree = app_of(ctx)
+	local function line_of(pane: number): any
+		local card = card_of(tree, by_pane(ctx.list, pane))
+		local first = if card ~= nil and card.c ~= nil then card.c[1] else nil
+		return if first ~= nil and first.p.key == "cache" then first else nil
+	end
+	check("a working agent's card has no cache line, though its cache is warm", card_of(tree, by_pane(ctx.list, 105)) ~= nil and line_of(105) == nil)
+	check("an agent that waits in the working lane has its cache line", line_of(107) ~= nil)
+	check("a parked agent that needs you has its cache line", line_of(110) ~= nil)
+	check("an idle card that omp compacted has the dashed line to cold", line_of(108) ~= nil and Fake.has_class(line_of(108), "is-undo"))
+end
+
+-- An agent that waits in the working lane says on its context line when omp
+-- compacts it while idle, as a needs-you or idle card does (VCold.line).
+do
+	local ctx = ctx_of({ open = 107, lane = "working", cursor = { working = 107 } })
+	local a = by_pane(ctx.list, 107)
+	a.model_key, a.current_model, a.context, a.context_total, a.context_tokens = "anthropic/claude-opus-5-5", "anthropic/claude-opus-5-5", 0.42, "1M", 420000
+	a.cache = { tone = "expiring", deadline = NOW + 900, ttl = 3600, compacts_at = NOW + 535 }
+	;(ctx :: any).cold = { settings = Cold.settings(nil), catalog = { models = {
+		["anthropic/claude-opus-5-5"] = { name = "Opus", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } },
+	} } }
+	local line = Fake.by_key(card_of(app_of(ctx), a), "ctx")
+	check("a working-lane card that waits says when omp compacts it", line ~= nil and string.find(line.p.total or "", "compacts in 8m", 1, true) ~= nil)
 end
 
 do

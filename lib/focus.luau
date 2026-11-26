@@ -50,7 +50,7 @@
 -- | 10 | Sessions.list/selected, lib/v_sessions.luau:40,69 | view | Past sessions inherit their folder's areas. |
 -- | 11 | Arrival.lane_node, lib/arrival.luau:186 | view | Recent arrival cards cannot leak hidden agents. |
 -- | 12 | Row.recent rows, lib/v_row.luau:147 | view | Recent-agent hold lists only visible agents. |
--- | 13 | Crew.render/rows, lib/v_crew.luau:69,143 | view | Hidden crew members cannot leak through roots or tabs. |
+-- | 13 | Crew.card/rows, lib/v_crew.luau | view | Hidden crew members cannot leak through roots or tabs. |
 -- | 14 | background lane rows, lib/v_lanes.luau:281 | view | Closed-window agents obey the same match. |
 -- | 15 | roster title, roster.luau:5385 | view | The title counts needs in view. |
 -- | 16 | all-clear/empty/care/lane facts, lib/v_lanes.luau:280,344; lib/model.luau:964 | view | No hidden counts or care messages. |

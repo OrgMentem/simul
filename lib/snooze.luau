@@ -252,76 +252,28 @@ function Snooze.row(ctx: C.ViewCtx, agent: C.Agent): any
 	}, "wake")
 end
 
--- The wake point on a snoozed card's cache line: a tick where its last N
--- minutes begin (the line drains to the left; 5 % steps, Model.width_class).
-local function wake_tick(ctx: C.ViewCtx, agent: C.Agent, node: any): boolean
-	if type(node) ~= "table" or node.p == nil then
-		return false
+-- The wake point on a snoozed card's cache line `line`: a tick where its last
+-- N minutes begin (the line drains to the left; 5 % steps, Model.width_class).
+-- The card puts it there as it draws the line (Card.member, Crew.card).
+function Snooze.tick(ctx: C.ViewCtx, agent: C.Agent, line: any)
+	local ttl = if agent.cache ~= nil then agent.cache.ttl else nil
+	if ttl ~= nil and ttl > 0 then
+		-- The tick sits on the cache line (lanes.css `has-wake`).
+		line.p.class ..= " has-wake"
+		line.c = line.c or {}
+		table.insert(line.c, U.div("ar-wake-tick " .. Model.width_class(Snooze.alert_s(ctx, agent) / ttl), nil, "tick"))
 	end
-	if node.p.key == "cache" and string.find(node.p.class or "", "ar-card-cache", 1, true) ~= nil then
-		local ttl = if agent.cache ~= nil then agent.cache.ttl else nil
-		if ttl ~= nil and ttl > 0 then
-			-- The tick sits on the cache line (lanes.css `has-wake`).
-			node.p.class ..= " has-wake"
-			node.c = node.c or {}
-			table.insert(node.c, U.div("ar-wake-tick " .. Model.width_class(Snooze.alert_s(ctx, agent) / ttl), nil, "tick"))
-		end
-		return true
-	end
-	for _, child in node.c or {} do
-		if wake_tick(ctx, agent, child) then
-			return true
-		end
-	end
-	return false
 end
 
--- The idle lane's nodes: each tier's first card and the open card lead their
--- header with the tier's tag (a tier's first card after another tier also
--- draws a firmer top edge); a snoozed card gets its wake tick, and open, its
--- wake row. The card draws its own cache line (Card.member).
-function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }): { any }
-	local now = ctx.now
-	local agent_of: { [string]: C.Agent } = {}
-	local first_of: { [string]: number } = {}
+-- The panes of the idle tiers' first cards after the first tier: each draws a
+-- firmer top edge (`is-tier-start`, Card.finish).
+function Snooze.tier_starts(list: C.List, now: number): { [number]: boolean }
+	local out: { [number]: boolean } = {}
 	for ti, tier in Snooze.tiers(list, now) do
-		for i, agent in tier.agents do
-			local key = "a" .. agent.pane
-			agent_of[key] = agent
-			if i == 1 then
-				first_of[key] = ti
-			end
+		local first = tier.agents[1]
+		if ti > 1 and first ~= nil then
+			out[first.pane] = true
 		end
-	end
-	local out: { any } = {}
-	for _, node in kids do
-		local key = if type(node) == "table" and node.p ~= nil then node.p.key else nil
-		local agent = if key ~= nil then agent_of[key] else nil
-		-- A close waiting for its undo time is out of the lane (Lanes'
-		-- lane_body), so every node here is a drawn card.
-		if agent ~= nil and key ~= nil then
-			local open = agent.pane == ctx.ui.open
-			if first_of[key] ~= nil and (first_of[key] :: number) > 1 then
-				node.p.class = (node.p.class or "") .. " is-tier-start"
-			end
-			if agent.snoozed then
-				wake_tick(ctx, agent, node)
-				if open and agent.crew == nil then
-					-- Right under the header (`main`), whatever comes before it
-					-- (the cache line at the `top` setting, a menu wrapper).
-					node.c = node.c or {}
-					local at = #node.c + 1
-					for i, child in node.c do
-						if type(child) == "table" and child.p ~= nil and child.p.key == "main" then
-							at = i + 1
-							break
-						end
-					end
-					table.insert(node.c, at, Snooze.row(ctx, agent))
-				end
-			end
-		end
-		table.insert(out, node)
 	end
 	return out
 end

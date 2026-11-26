@@ -2,7 +2,6 @@
 -- One card identity, with actions and text owned by its picked member.
 local C = require("./contracts")
 local U = require("./ui")
-local Menus = require("./menus")
 local Model = require("./model")
 local Palette = require("./palette")
 local Crew = {}
@@ -138,19 +137,40 @@ function Crew.names(list: C.List?, crew: C.Crew): { [number]: string }
 	return names
 end
 
-function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, render: any): any
+-- A crew's card, built in place of its root's (lib/links.luau): the crew's
+-- cache line as its top edge, as on every card, a header with the crew's
+-- title and lamps, then, open, the members' tabs and the picked member's own
+-- card parts (Card.render). Card.finish gives it the outer node every card
+-- has; `place` as Card.member's.
+function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
+	local Card = require("./v_card")
 	local open = ctx.ui.open == root.pane
+	-- The roster's scroller: the crew's, until the picked tab's text box takes
+	-- it (Card.member, below).
+	local scroll_box = (ctx :: any).card_scroll_box
+	if open and scroll_box ~= nil then
+		scroll_box.pane, scroll_box.suffix = root.pane, nil
+	end
 	local picked = Crew.agent(ctx.list, Crew.picked(ctx.ui, crew))
 	local names = Crew.names(ctx.list, crew)
 	local kids = {}
-	local cache = require("./v_card").cache_edge(root, ctx.now)
-	local head = { U.div("ar-crew-heading", {
+	-- Its top edge, by the rule of every card (Card.top_edge): the cache line
+	-- of the member it stands for, its most urgent (lib/links.luau gives the
+	-- root that member's cache), else the root; none while the crew's card is
+	-- in the working lane and that agent works.
+	local urgent = if crew.needs[1] ~= nil then Crew.agent(ctx.list, crew.needs[1]) else nil
+	local cache: any?, edge = nil, ""
+	if not (root.lane == "working" and (urgent or root).state == "working") then
+		cache, edge = Card.cache_edge(root, ctx.now)
+	end
+	local heading = U.div("ar-crew-heading", {
 		U.div("ar-card-title ar-crew-title", {
 			U.icon("tree"),
 			U.text("ar-crew-title-t", C.project_label(ctx.settings, root.project) .. " · " .. (string.match(root.title, ":%s*(.+)$") or root.title), "t"),
 		}, "title"),
 		Crew.lamps(ctx, crew, names),
-	}, "head") }
+	}, "head")
+	local head = { heading }
 	if not open and crew.needs[1] ~= nil then
 		local need = Crew.agent(ctx.list, crew.needs[1])
 		if need ~= nil then
@@ -163,9 +183,13 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 		local line = Crew.lead_line(ctx, crew, root, names)
 		if line ~= nil then table.insert(head, line) end
 	end
-	-- The crew's cache line is its top edge, as on every card (v_card.luau).
-	if cache ~= nil then table.insert(kids, cache) end
-	table.insert(kids, U.el("button", { key = "main", class = "ar-card-main ar-crew-head", actions = { click = "head=" .. root.pane } }, head))
+	if cache ~= nil then
+		-- A snoozed lead's wake point, as on its own card (lib/snooze.luau).
+		if place.lane and root.snoozed and root.lane == "idle" then require("./snooze").tick(ctx, root, cache) end
+		table.insert(kids, cache)
+	end
+	local main = U.el("button", { key = "main", class = "ar-card-main ar-crew-head", actions = { click = "head=" .. root.pane } }, head)
+	table.insert(kids, main)
 	if open and picked ~= nil then
 		local items = {}
 		for _, pane in Crew.order(crew) do
@@ -191,7 +215,7 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 		-- its own place (lib/scroll_memory.luau).
 		local marked: any = member_ctx
 		marked.crew_member = root.pane
-		local body = render(member_ctx, picked)
+		local body = Card.render(member_ctx, picked)
 		for _, child in body.c or {} do
 			local key = if type(child) == "table" and child.p ~= nil then child.p.key else nil
 			-- The member's own top-edge cache line: the crew's line stands for it.
@@ -205,7 +229,6 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 	-- the crew card is open or closed (lib/scroll_memory.luau).
 	local memory = (ctx :: any).scroll_memory
 	if memory ~= nil then
-		local Card = require("./v_card")
 		local ScrollMemory = require("./scroll_memory")
 		for _, pane in crew.members do
 			local member = if open and picked ~= nil and pane == picked.pane then nil else Crew.agent(ctx.list, pane)
@@ -214,29 +237,13 @@ function Crew.render(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, shell: any, re
 			if box ~= nil then table.insert(kids, box) end
 		end
 	end
-	local menu = Menus.agent(picked or root, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"))
-	shell.c = U.menu_around_fields(kids, menu)
-	if open then
-		Menus.label_parts(shell.c, menu)
-	end
-	-- A copy from the menu of the member that owns it: one check, also while
-	-- the crew is closed and renders no member body (the open member's own mark
-	-- is among the kids already).
-	local owner = (picked or root).pane
-	local stamp = if ctx.copied ~= nil then ctx.copied["a" .. owner] else nil
-	if stamp ~= nil then
-		local mark = U.copied_mark(stamp)
-		local found = false
-		for _, child in shell.c do
-			if child.p ~= nil and child.p.key == mark.p.key then found = true end
-		end
-		if not found then table.insert(shell.c, mark) end
-	end
-	shell.p.class = string.gsub(shell.p.class, " is%-dialog", "") .. " ar-crew"
+	-- Its menu and copy check are the picked member's (Card.finish: one check,
+	-- also while the crew is closed and draws no member parts).
+	local class = Card.classes(ctx, root, place, edge, false) .. " ar-crew"
 	if open and picked ~= nil and (picked.dialog ~= nil or picked.reason ~= nil and picked.reason.kind == "dialog") then
-		shell.p.class ..= " is-dialog"
+		class ..= " is-dialog"
 	end
-	return shell
+	return Card.finish(ctx, root, kids, class, place, picked or root, main, heading)
 end
 
 -- The crew header's right end: a lamp per worker in its own lane's colour (one

@@ -664,26 +664,28 @@
 .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 	height: 36px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
-	flex: none;
-	padding-top: 0;
-	padding-bottom: 0;
-	background: var(--ar-head);
-}
-.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
-	flex: none;
-	height: 34px;
-	box-sizing: border-box;
-	margin-top: 0;
-	padding-top: 6px;
-	padding-bottom: 6px;
-	background: none;
-}
-/* Each header around the open card stays a positioned box. It held the
-   cache bar on its bottom edge until the cache line moved to the card's
-   top edge for good (0.124.0); kept so nothing drawn on it moves. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
-	position: relative;
+.sf-region[data-surface='plugin.simul.roster'] {
+	& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
+		flex: none;
+		padding-top: 0;
+		padding-bottom: 0;
+		background: var(--ar-head);
+	}
+	& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
+		flex: none;
+		height: 34px;
+		box-sizing: border-box;
+		margin-top: 0;
+		padding-top: 6px;
+		padding-bottom: 6px;
+		background: none;
+	}
+	/* Each header around the open card stays a positioned box. It held the
+	   cache bar on its bottom edge until the cache line moved to the card's
+	   top edge for good (0.124.0); kept so nothing drawn on it moves. */
+	& .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
+		position: relative;
+	}
 }
 .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
 	white-space: nowrap;
@@ -750,22 +752,27 @@
 	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 		height: auto;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
-		flex: 0 1 auto;
-		padding-top: 9px;
-		padding-bottom: 9px;
-		background: none;
-	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
-		flex: 0 1 auto;
-		height: auto;
-		margin-top: -9px;
-		padding-top: 9px;
-		padding-bottom: 8px;
-		background: var(--ar-head);
-	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
-		position: static;
+	.sf-region[data-surface='plugin.simul.roster'] {
+		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
+			flex: 0 1 auto;
+			padding-top: 9px;
+			padding-bottom: 9px;
+			background: none;
+		}
+		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
+			flex: 0 1 auto;
+			height: auto;
+			margin-top: -9px;
+			padding-top: 9px;
+			padding-bottom: 8px;
+			background: var(--ar-head);
+		}
+		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-crew-heading {
+			background: none;
+		}
+		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
+			position: static;
+		}
 	}
 	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
 		white-space: normal;
@@ -832,22 +839,27 @@
 :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 	height: auto;
 }
-.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
-	flex: 0 1 auto;
-	padding-top: 9px;
-	padding-bottom: 9px;
-	background: none;
-}
-.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
-	flex: 0 1 auto;
-	height: auto;
-	margin-top: -9px;
-	padding-top: 9px;
-	padding-bottom: 8px;
-	background: var(--ar-head);
-}
-.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
-	position: static;
+.sf-region[data-surface='plugin.simul.roster'] {
+	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
+		flex: 0 1 auto;
+		padding-top: 9px;
+		padding-bottom: 9px;
+		background: none;
+	}
+	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
+		flex: 0 1 auto;
+		height: auto;
+		margin-top: -9px;
+		padding-top: 9px;
+		padding-bottom: 8px;
+		background: var(--ar-head);
+	}
+	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-crew-heading {
+		background: none;
+	}
+	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
+		position: static;
+	}
 }
 :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
 	white-space: normal;
@@ -917,23 +929,25 @@
 	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 		height: 50px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
-		flex: none;
-		padding-top: 0;
-		padding-bottom: 0;
-		background: var(--ar-head);
-	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
-		flex: none;
-		height: 48px;
-		box-sizing: border-box;
-		margin-top: 0;
-		padding-top: 13px;
-		padding-bottom: 13px;
-		background: none;
-	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
-		position: relative;
+	.sf-region[data-surface='plugin.simul.roster'] {
+		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
+			flex: none;
+			padding-top: 0;
+			padding-bottom: 0;
+			background: var(--ar-head);
+		}
+		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
+			flex: none;
+			height: 48px;
+			box-sizing: border-box;
+			margin-top: 0;
+			padding-top: 13px;
+			padding-bottom: 13px;
+			background: none;
+		}
+		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
+			position: relative;
+		}
 	}
 	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
 		white-space: nowrap;

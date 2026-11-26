@@ -137,10 +137,15 @@ RULES = [
     (None, f"{R} {SIDE} > .ar-card-main:not(.is-row)",
      "flex: none;\npadding-top: 0;\npadding-bottom: 0;\nbackground: var(--ar-head);",
      "flex: 0 1 auto;\npadding-top: 9px;\npadding-bottom: 9px;\nbackground: none;", None),
-    (None, f"{R} {SIDE} > .ar-card-main > .ar-card-head",
+    # A crew card's header row (lib/v_crew.luau) takes the band too, so an
+    # arrival banner on it (arrival.css: the row's full height) fills the slot
+    # as on any card. In the stacks it takes the band's room, not its tint: a
+    # crew header has none of its own.
+    (None, f"{R} {SIDE} > .ar-card-main > :is(.ar-card-head, .ar-crew-heading)",
      "flex: none;\nheight: {band}px;\nbox-sizing: border-box;\nmargin-top: 0;\npadding-top: {pad}px;\npadding-bottom: {pad}px;\nbackground: none;",
      "flex: 0 1 auto;\nheight: auto;\nmargin-top: -9px;\npadding-top: 9px;\npadding-bottom: 8px;\nbackground: var(--ar-head);",
      None),
+    (None, f"{R} {SIDE} > .ar-card-main > .ar-crew-heading", None, "background: none;", None),
     ("Each header around the open card stays a positioned box. It held the\n"
      "cache bar on its bottom edge until the cache line moved to the card's\n"
      "top edge for good (0.124.0); kept so nothing drawn on it moves.",
@@ -167,7 +172,7 @@ def comment(text, indent=""):
 
 
 def layout(column, indent, notes=True, geo=WIDE, short_fill=False):
-    out = []
+    picked = []
     for note, sel, *decls in RULES:
         d = decls[column]
         if d is None:
@@ -176,10 +181,30 @@ def layout(column, indent, notes=True, geo=WIDE, short_fill=False):
             d = "height: 100%;"
         # Each note once, at the top-level layout: its copy at 640 px or less
         # repeats the same rules (the bytes count against Tern's style limit).
-        if notes and note is not None and column == 0:
-            out.append(comment(note, indent))
+        note = note if notes and column == 0 else None
         # The layout's lengths come from the header slots (WIDE, PHONE).
-        out.append(rule(sel, d.format(**geo) if column == 0 else d, indent))
+        picked.append((note, sel, d.format(**geo) if column == 0 else d))
+    # A run of rules under the roster prefix nests in one block of it (`& X`):
+    # the prefix once, not once a rule (tools/pane_css.py copies the children).
+    out, i = [], 0
+    while i < len(picked):
+        j = i
+        while j < len(picked) and picked[j][1].startswith(R + " "):
+            j += 1
+        if j - i < 2:
+            note, sel, d = picked[i]
+            if note is not None:
+                out.append(comment(note, indent))
+            out.append(rule(sel, d, indent))
+            i += 1
+            continue
+        out.append(indent + R + " {")
+        for note, sel, d in picked[i:j]:
+            if note is not None:
+                out.append(comment(note, indent + "\t"))
+            out.append(rule("& " + sel[len(R) + 1:], d, indent + "\t"))
+        out.append(indent + "}")
+        i = j
     return "\n".join(out)
 
 

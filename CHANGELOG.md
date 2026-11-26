@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.257.1
+
+- **The arrival banner on a crew card fills its header** (user,
+  2026-11-26: "sometimes the completed agent banner under Simul's active
+  card is half height"). The banner fills the header row of the card under
+  the open one (`arrival.css`), and the carousel gave that row the header's
+  band (34 px, 48 on the phone) only on a plain card. A crew card's row
+  (`ar-crew-heading`) kept its one line: 15.8 px of the 34 px band in a
+  1280 × 860 sandbox, 15 px of 48 on the phone. It now takes the same band
+  (32.5 px drawn at the neighbour's 0.955 scale, as a plain card's row), so
+  its title is centred in it too; in the two stacks it takes the band's room
+  without a tint, as before. The carousel's runs of rules under the roster
+  prefix now nest in one block (`tools/carousel-css.py`), which pays for the
+  new selectors under the 8 KiB style margin. Not seen: a banner drawn on a
+  crew card (no fixture lands an agent under one); the row's height is what
+  the banner takes.
+
 ## Changes in 0.257.0
 
 - **The ask button is the row's one picker; "Pick some…" is gone**

@@ -144,8 +144,9 @@ local function parse(text: string): any
 
 	local value: () -> any
 
-	local function str(): string
-		-- after the opening quote
+	-- after the opening quote; `is_key`: a lone surrogate is refused, not
+	-- replaced, so two keys never become one (U+FFFD and a lone surrogate)
+	local function str(is_key: boolean): string
 		local parts: { string } = {}
 		while true do
 			local s, e = string.find(text, '^[^"\\%c]+', i)
@@ -178,6 +179,14 @@ local function parse(text: string): any
 							i += 6
 						end
 					end
+					-- A surrogate with no partner is not a character: U+FFFD, so the
+					-- text stays valid UTF-8 (`utf8.char` would write its 3 bytes).
+					if code >= 0xD800 and code <= 0xDFFF then
+						if is_key then
+							decode_error("a lone surrogate in a key", i - 6)
+						end
+						code = 0xFFFD
+					end
 					table.insert(parts, utf8.char(code))
 				else
 					decode_error("a bad escape", i)
@@ -207,7 +216,7 @@ local function parse(text: string): any
 					decode_error("an object key that is not a string", i)
 				end
 				i += 1
-				local k = str()
+				local k = str(true)
 				ws()
 				if string.sub(text, i, i) ~= ":" then
 					decode_error("no : after a key", i)
@@ -248,7 +257,7 @@ local function parse(text: string): any
 			end
 		elseif c == '"' then
 			i += 1
-			return str()
+			return str(false)
 		elseif string.sub(text, i, i + 3) == "true" then
 			i += 4
 			return true

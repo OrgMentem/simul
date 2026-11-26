@@ -58,6 +58,23 @@ do
 	check("ojson refuses trailing text", J.decode('{"a":1} x') == nil)
 	check("ojson refuses a trailing comma", J.decode('[1,]') == nil)
 	check("ojson refuses a leading zero", J.decode('[01]') == nil)
+	-- \u escapes as other programs write them (Python's json.dump writes a
+	-- character above U+FFFF as a surrogate pair), and refusals with a reason.
+	check("ojson joins a surrogate pair", J.decode('"\\ud83d\\ude00"') == "😀")
+	local pair = J.decode('{"n":"\\ud83d\\ude00x"}')
+	local pair_back = if pair ~= nil then J.decode(J.encode(pair)) else nil
+	check("ojson writes a joined pair back as the character", pair_back ~= nil and J.get(pair_back, "n") == "😀x")
+	check("ojson takes a high surrogate with no low one as U+FFFD", J.decode('"\\ud83dx"') == "\u{FFFD}x" and J.decode('"\\ud83d\\u0041"') == "\u{FFFD}A")
+	check("ojson takes a lone low surrogate as U+FFFD, valid UTF-8", J.decode('"\\ude00"') == "\u{FFFD}" and utf8.len(J.decode('"\\ud83d"') :: string) == 1)
+	-- In a key a lone surrogate is refused: as U+FFFD it would merge with a key that is U+FFFD.
+	local key_v, key_why = J.decode('{"\\ud800":1,"\\ufffd":2}')
+	check("ojson refuses a lone surrogate in a key, so no member is lost", key_v == nil and key_why ~= nil and string.find(key_why, "lone surrogate in a key", 1, true) ~= nil, tostring(key_why))
+	local pair_key = J.decode('{"\\ud83d\\ude00":1,"\\ufffd":2}')
+	check("ojson keeps a key that is a surrogate pair and a key that is U+FFFD apart", pair_key ~= nil and #pair_key.keys == 2)
+	for _, case in { { '"\\u12"', "bad \\u escape" }, { '"\\q"', "bad escape" }, { '"abc', "no end" }, { '"a\tb"', "control character" } } do
+		local v, why = J.decode(case[1])
+		check("ojson refuses " .. string.format("%q", case[1]) .. " with its reason", v == nil and why ~= nil and string.find(why, case[2], 1, true) ~= nil, tostring(why))
+	end
 end
 
 -- which.json: every case.

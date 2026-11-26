@@ -128,6 +128,42 @@ do
 	check("five closes and five undos send nothing, newest back first", #sent == 0 and table.concat(back, ",") == "5,4,3,2,1", table.concat(back, ","))
 end
 
+-- Close three in a row and take none back: the clock the last close started
+-- runs out once, and every held close goes, oldest first (the feature's
+-- reason to exist: "close 5 agents in quick succession").
+do
+	timers, clock = {}, 0
+	local r, sent, opened = roster(), {}, {}
+	local h = hooks(sent, opened)
+	for pane = 1, 3 do
+		advance((pane - 1) * 1000)
+		hold(r, h, pane)
+	end
+	local held = #opened
+	advance(2000 + CloseUndo.MS - 1)
+	check("the clocks the earlier closes started send nothing", #sent == 0, table.concat(sent, ","))
+	advance(2000 + CloseUndo.MS)
+	check("when the clock runs out every held close goes, oldest first", table.concat(sent, ",") == "1,2,3", table.concat(sent, ","))
+	check("nothing is held after the batch", CloseUndo.view(r) == nil and not CloseUndo.held(r, 1) and not CloseUndo.held(r, 3))
+	check("the lanes' order refreshes once after the batch", #opened == held + 1, tostring(#opened - held))
+	advance(120000)
+	check("no later timer sends a close again", table.concat(sent, ",") == "1,2,3" and #opened == held + 1)
+end
+
+-- A close held again while it is held goes once, as the newest.
+do
+	timers, clock = {}, 0
+	local r, sent, opened = roster(), {}, {}
+	local h = hooks(sent, opened)
+	hold(r, h, 1)
+	advance(1000)
+	hold(r, h, 2)
+	advance(2000)
+	hold(r, h, 1)
+	advance(60000)
+	check("a close held twice goes once, in the order of its last hold", table.concat(sent, ",") == "2,1", table.concat(sent, ","))
+end
+
 -- The projects view and a background agent keep the sheet.
 do
 	timers, clock = {}, 0

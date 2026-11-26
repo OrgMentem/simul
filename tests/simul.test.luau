@@ -1461,7 +1461,7 @@ do
 	check("no times, nothing", cache.written({ { type = "message" } }) == nil)
 end
 
--- restart_reason: what a failed restart says.
+-- restart_reason and bring_failure: what a failed restart or bring-here says.
 do
 	check("a restart's stderr is its reason", simul.restart_reason(11, false, "another restart held the pane layout for 30 s; omp still runs\n", 70) == "another restart held the pane layout for 30 s; omp still runs")
 	local long_error = "cannot split: " .. string.rep("the Tern CLI explains at length. ", 20) .. "\nomp stopped but did not start in a new pane; resume it from its project's past sessions\n"
@@ -1469,6 +1469,22 @@ do
 	check("no stderr, the exit code", simul.restart_reason(11, false, "", 70) == "exit 11")
 	local timed = simul.restart_reason(-1, true, "", 70)
 	check("a timeout names its length and says omp may be stopped", string.find(timed, "70 s", 1, true) ~= nil and string.find(timed, "omp may be stopped", 1, true) ~= nil, timed)
+	local closed, title, detail = simul.bring_failure(4, false, "closed\n", "omp did not exit within 15 s\n", "window 2", 25)
+	check("a bring-here that failed after the pane closed says so and where to resume", closed and title == "Simul closed it in window 2 but omp has not exited" and string.find(detail, "omp did not exit within 15 s", 1, true) ~= nil and string.find(detail, "Resume it from its project's past sessions", 1, true) ~= nil, title .. " / " .. detail)
+	local timed_closed, _, timed_detail = simul.bring_failure(-1, true, "closed\n", "", "the first window", 25)
+	check("a timeout after the close is the same", timed_closed and string.find(timed_detail, "25 s", 1, true) ~= nil)
+	local open, open_title, open_detail = simul.bring_failure(3, false, "", "cannot close its pane: boom\n", "window 2", 25)
+	check("a failure before the close is a plain failure", not open and open_title == "Simul could not bring it here" and open_detail == "cannot close its pane: boom")
+	local gone_closed, gone_title = simul.bring_after_timeout(1, false, "tern process: no block is called `5`\n", "window 2", 25)
+	check("a timed-out bring whose pane is gone says the pane closed and the row leaves", gone_closed and gone_title == "Simul closed it in window 2 but omp has not exited", gone_title)
+	local still_closed, still_title = simul.bring_after_timeout(0, false, "", "window 2", 25)
+	check("a timed-out bring whose pane still exists is a plain failure", not still_closed and still_title == "Simul could not bring it here")
+	local conn_closed, conn_title = simul.bring_after_timeout(1, false, "tern: cannot connect to Tern\n", "window 2", 25)
+	check("a probe that failed for another reason (no connection) does not prove the pane is gone", not conn_closed and string.find(conn_title, "could not tell", 1, true) ~= nil, conn_title)
+	local unknown_closed, unknown_title, unknown_detail = simul.bring_after_timeout(-1, true, "", "window 2", 25)
+	check("a look that fails to answer says the pane may be closed and how to resume", not unknown_closed and string.find(unknown_title, "could not tell", 1, true) ~= nil and string.find(unknown_detail, "Resume it", 1, true) ~= nil)
+	local early_timeout, _, early_detail = simul.bring_failure(-1, true, "", "", "window 2", 25)
+	check("a timeout before the close names the close", not early_timeout and early_detail == "closing its pane took longer than 25 s")
 end
 
 -- restart_notice: one toast for a restart of one or several agents.

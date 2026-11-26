@@ -61,6 +61,7 @@ To find an agent without restarting:
 | **Close** | Asks for confirmation before ending the agent. |
 
 A tap on the row also offers **Bring here**. The new tab goes to the session with the most agents from that project.
+If omp stays alive after its pane closes, Simul says the pane is closed. The row then leaves. Resume the session from its project's past sessions.
 Simul checks closed windows every five minutes and when a window opens or closes.
 It sees a turn end when the agent goes quiet, but cannot read its request.
 These rows have no open card or card keys. They stay out of Projects, the jump queue, the hotkey and the bar.

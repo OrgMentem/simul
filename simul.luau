@@ -2435,6 +2435,44 @@ function simul.restart_reason(status: number, timed_out: boolean, stderr: string
 	return reason
 end
 
+-- What a failed bring-here says. The script prints `closed` on stdout once the
+-- agent's pane in the closed window has closed; a failure after that left the
+-- agent stopped, not running there. Returns whether the pane closed, the toast's
+-- title and its detail. `label` names the window, `limit_s` is the script's time.
+function simul.bring_failure(status: number, timed_out: boolean, stdout: string, stderr: string, label: string, limit_s: number): (boolean, string, string)
+	local closed = string.find("\n" .. stdout, "\nclosed\n", 1, true) ~= nil
+	local reason = simul.clip(stderr, 120)
+	if closed then
+		if timed_out then
+			reason = string.format("it took longer than %d s", limit_s)
+		elseif reason == "" then
+			reason = string.format("exit %d", status)
+		end
+		return true, "Simul closed it in " .. label .. " but omp has not exited", reason .. ". Resume it from its project's past sessions."
+	end
+	if timed_out then
+		reason = string.format("closing its pane took longer than %d s", limit_s)
+	elseif reason == "" then
+		reason = string.format("exit %d", status)
+	end
+	return false, "Simul could not bring it here", reason
+end
+
+-- What a failed bring-here says when its script timed out before it printed
+-- `closed`: `status` and `timed_out` are those of a look for the pane. A pane
+-- the look cannot find is closed (the CLI closed it and then hung); one it finds
+-- is still open; any other answer (the CLI timed out, could not connect, failed)
+-- cannot tell. Only the CLI's own missing-pane answer, "no block is called
+-- `<pane>`" on stderr, proves the pane is gone.
+function simul.bring_after_timeout(status: number, timed_out: boolean, stderr: string, label: string, limit_s: number): (boolean, string, string)
+	if status == 0 and not timed_out then
+		return simul.bring_failure(-1, true, "", "", label, limit_s)
+	elseif not timed_out and string.find(stderr, "no block is called", 1, true) ~= nil then
+		return simul.bring_failure(-1, true, "closed\n", "", label, limit_s)
+	end
+	return false, "Simul could not tell whether it closed it in " .. label, "Its pane may be closed. Resume it from its project's past sessions if it is gone."
+end
+
 -- The toast after a restart: how many agents run the newest omp again, and
 -- what failed (the agent's name and the reason), or nil when nothing did.
 function simul.restart_notice(done: { string }, failed: { { name: string, reason: string } }, latest: string?): (string, string?)

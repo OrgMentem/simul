@@ -131,6 +131,18 @@ start_omp normal
 out=$(STUB_FAIL=send /bin/sh -c "$shell_restart" sh "$T/tern" 5 "$STUB_PID" "$file" "omp --resume x" 2>&1 >/dev/null); rc=$?
 check "shell restart: a ctrl+c that fails after omp stopped says omp stopped" "$([ "$rc" = 8 ] && [[ $out == *"omp stopped"* ]] && [[ $out == *"resume it"* ]] && echo ok || echo bad)" "$rc $out"
 
+# Bring here: `closed` is printed once the pane closed, so a failure after it
+# (omp outlives its pane) is told from one before it.
+start_omp stubborn
+out=$(/bin/sh -c "$bring" sh "$T/tern" key 5 2>/dev/null); rc=$?
+check "bring: omp outliving its closed pane exits 4 and prints closed" "$([ "$rc" = 4 ] && [ "$out" = closed ] && echo ok || echo bad)" "$rc $out"
+start_omp normal
+out=$(STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 5 2>/dev/null); rc=$?
+check "bring: a clean run prints closed and exits 0" "$([ "$rc" = 0 ] && [ "$out" = closed ] && echo ok || echo bad)" "$rc $out"
+start_omp normal
+out=$(STUB_FAIL=close /bin/sh -c "$bring" sh "$T/tern" key 5 2>/dev/null); rc=$?
+check "bring: a pane that cannot close prints no closed and exits 3" "$([ "$rc" = 3 ] && [ -z "$out" ] && echo ok || echo bad)" "$rc $out"
+
 cleanup
 if [ "$failures" -gt 0 ]; then
 	echo "$failures failed"

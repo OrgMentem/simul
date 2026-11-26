@@ -2903,13 +2903,16 @@ local CLOSE_TIMEOUT_MS = 10000
 -- (which no window call reaches) closes through the Tern CLI, and omp, which
 -- that ends, has exited before omp resumes the session here (one omp writes a
 -- session file). Arguments: the Tern CLI, the window's key and the pane's id.
--- A failure prints why on stderr.
+-- A failure prints why on stderr; once the pane has closed the script prints
+-- `closed` on stdout, so a failure after that (omp still exiting, or the
+-- timeout) is told from one before it (`simul.bring_failure`).
 local BRING_SCRIPT = [==[
 PATH=/usr/bin:/bin
 cli=$1; key=$2; pane=$3
 info=$("$cli" process "$pane" --window "$key" --json 2>&1) || { printf 'it is gone: %s\n' "$info" >&2; exit 2; }
 pid=$(printf '%s' "$info" | tr -d ' \n' | sed -n 's/.*"foreground":{"pid":\([0-9][0-9]*\).*/\1/p')
 out=$("$cli" close "$pane" --window "$key" --json 2>&1) || { printf 'cannot close its pane: %s\n' "$out" >&2; exit 3; }
+echo closed
 [ -n "$pid" ] || exit 0
 i=0
 while kill -0 "$pid" 2>/dev/null; do
@@ -3655,16 +3658,32 @@ local real_verbs = {
 		local args = { "/bin/sh", "-c", BRING_SCRIPT, "sh", cli, window, tostring(pane) }
 		local started, err = pcall(tern.process.run, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status ~= 0 then
-				local reason = simul.clip(result.stderr or "", 120)
-				if result.timed_out then
-					reason = "closing its pane took longer than 25 s"
-				elseif reason == "" then
-					reason = string.format("exit %d", result.status)
+				local label = window_label(window)
+				local limit_s = BRING_TIMEOUT_MS // 1000
+				local function report(closed: boolean, title: string, reason: string, at: WindowCx?)
+					tern.log.warn("simul: cannot bring a background agent here", tostring(pane), reason)
+					if closed then
+						-- Its pane is closed and nothing resumes it: its row goes.
+						background_done(pane)
+					end
+					if at then
+						at:toast("error", title, reason)
+					end
 				end
-				tern.log.warn("simul: cannot bring a background agent here", tostring(pane), reason)
-				if now_cx then
-					now_cx:toast("error", "Simul could not bring it here", reason)
+				local closed, title, reason = simul.bring_failure(result.status, result.timed_out, result.stdout or "", result.stderr or "", label, limit_s)
+				if result.timed_out and not closed then
+					-- The CLI may have closed the pane and then hung: look for the pane.
+					local probe = { cli, "process", tostring(pane), "--window", window, "--json" }
+					local probing = pcall(tern.process.run, probe, { timeout_ms = CLOSE_TIMEOUT_MS }, function(found: ProcessResult, probe_cx: WindowCx?)
+						local gone, gone_title, gone_reason = simul.bring_after_timeout(found.status, found.timed_out, found.stderr or "", label, limit_s)
+						report(gone, gone_title, gone_reason, probe_cx or now_cx)
+					end)
+					if probing then
+						return
+					end
+					closed, title, reason = simul.bring_after_timeout(-1, true, "", label, limit_s)
 				end
+				report(closed, title, reason, now_cx)
 				return
 			end
 			background_done(pane)

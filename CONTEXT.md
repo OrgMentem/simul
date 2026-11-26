@@ -61,9 +61,9 @@ _Avoid_: group, team, cluster
 
 **Report**:
 The result of a child's turn, sent to whoever the child reports to. When a
-worker sends its parent no message in that turn, its last message is the
-report; a turn that failed reports the failure, so its parent decides what
-comes next.
+worker sends its parent no message in that turn after the parent's newest
+message, its last message is the report; a turn that failed reports the
+failure, so its parent decides what comes next.
 _Avoid_: reply (a reply answers a message), result, summary
 
 **Loose child**:

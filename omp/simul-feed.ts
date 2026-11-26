@@ -75,6 +75,7 @@ const LIMIT = {
 	stream_items: 60,
 	steers: 16, // turn.steers: another agent's messages omp took into the running turn, the newest kept (LIMIT.steers)
 	asks: 16, // requests that expect this agent's reply and have none yet, and its own questions, the newest kept (the report answers them)
+	sent: 64, // this agent's own hands, by id, with whether each expected a reply (turn.re_question), the newest kept
 	stream_text: 2000,
 	stream_think: 1200,
 	stream_title: 120,
@@ -161,7 +162,7 @@ interface FeedApi {
 	// omp 19: `deliverAs: "aside"` starts a turn when idle and joins a running one after its tool calls;
 	// `attribution: "agent"` records another agent, not the user, as the author.
 	sendUserMessage?(content: string, options?: { deliverAs?: "aside"; attribution?: "agent" }): Promise<void> | void;
-	logger?: { warn?(message: string, data?: unknown): void };
+	logger?: { warn?(message: string, data?: unknown): void; debug?(message: string, data?: unknown): void };
 	pi?: { VERSION?: unknown; settings?: unknown };
 }
 
@@ -1401,15 +1402,31 @@ class Feed {
 	// readers: a later hand that answers it must not change it.
 	turnTask: string | undefined;
 	steers: PromptEnv[] = [];
+	// Event order, not the clock: `seq` counts each steer and each hand as the
+	// feed folds it, so a hand and a steer in the same millisecond still have an
+	// order. `steerSeq` holds the newest steer's number by sender pane (this
+	// turn); `handSeq` the number of each hand. A hand sent before a steer from
+	// the same pane is not the turn's message after it (the report).
+	seq = 0;
+	steerSeq = new Map<number, number>();
+	handSeq = new WeakMap<Hand, number>();
 	bashHands = new Map<string, Hand[]>();
 	say: string | null = null;
 	hands: Hand[] = [];
 	// Other agents' requests that expect a reply from this agent and got none
-	// in a hand yet, and this agent's questions (hands that expect a reply,
-	// by id) with the request each one asked about: a turn that the answer to
-	// such a question started reports on that request (`task`).
+	// in a hand yet, and this agent's hands to the sender of a turn (by id)
+	// with the request that turn worked on: a turn that the answer to such a
+	// hand started (a question's answer, a reply to an acknowledgement)
+	// works on that request while it is open (`task`).
 	asks: PromptEnv[] = [];
-	questions = new Map<string, string>();
+	topics = new Map<string, string>();
+	// This agent's own hands (id -> whether it expected a reply), the newest
+	// kept: a turn that answers one knows whether it answers a question
+	// (`turn.re_question`).
+	sent = new Map<string, boolean>();
+	// Whether the prompt that began this turn answers a question of this
+	// agent (true) or a hand that asked nothing (false); undefined when unknown.
+	turnReQuestion: boolean | undefined;
 	// omp cancelled its retry of a failed request (you interrupted it): that failure is yours.
 	retryCancelled = false;
 	dialog: Dialog | null = null;
@@ -1536,11 +1553,14 @@ class Feed {
 		this.promptEnv = undefined;
 		this.turnTask = undefined;
 		this.steers = [];
+		this.steerSeq.clear();
+		this.turnReQuestion = undefined;
 		this.bashHands.clear();
 		this.say = null;
 		this.hands = [];
 		this.asks = [];
-		this.questions.clear();
+		this.topics.clear();
+		this.sent.clear();
 		this.dialog = null;
 		this.askId = null;
 		this.tool = null;
@@ -1658,6 +1678,7 @@ class Feed {
 			this.steers = this.steers.filter(item => item.id !== steer.id);
 			this.steers.push(steer);
 			if (this.steers.length > LIMIT.steers) this.steers.shift();
+			this.steerSeq.set(steer.from_pane, ++this.seq);
 			this.#asked(steer);
 			// omp goes on with it, also after a complete reply: the turn works
 			// again, so an abort that follows ends it (as a prompt would).
@@ -1686,7 +1707,9 @@ class Feed {
 		this.promptEnv = promptEnv(textOf(message.content));
 		if (this.promptEnv !== undefined) this.#asked(this.promptEnv);
 		this.turnTask = this.task();
+		this.turnReQuestion = this.promptEnv?.reply_to !== undefined ? this.sent.get(this.promptEnv.reply_to) : undefined;
 		this.steers = [];
+		this.steerSeq.clear();
 		this.dialog = null;
 		this.askId = null;
 		this.working = true;
@@ -1699,6 +1722,28 @@ class Feed {
 		if (this.promptFrom !== null && Buffer.byteLength(this.promptFrom) > 40) this.promptFrom = null;
 	}
 
+	// Keeps one hand of this session for `turn.re_question`.
+	remember(id: string, expectsReply: boolean): void {
+		this.sent.delete(id);
+		this.sent.set(id, expectsReply);
+		if (this.sent.size > LIMIT.sent) this.sent.delete(this.sent.keys().next().value as string);
+	}
+
+	// Whether this turn sent `pane` a hand (but one in `except`) after that pane's newest steer.
+	messaged(pane: number, except: ReadonlySet<string>): boolean {
+		const since = this.steerSeq.get(pane) ?? 0;
+		return this.hands.some(hand => hand.to === pane && (this.handSeq.get(hand) ?? 0) > since && !except.has(hand.id ?? ""));
+	}
+
+	// The newest steer from `pane` in this turn that expects a reply and still waits for one.
+	openSteer(pane: number): string | undefined {
+		for (let i = this.steers.length - 1; i >= 0; i -= 1) {
+			const steer = this.steers[i];
+			if (steer.from_pane === pane && steer.expects_reply && this.asks.some(item => item.id === steer.id)) return steer.id;
+		}
+		return undefined;
+	}
+
 	// A request that expects this agent's reply joins `asks` until a hand answers it.
 	#asked(env: PromptEnv): void {
 		if (!env.expects_reply) return;
@@ -1708,13 +1753,13 @@ class Feed {
 	}
 
 	// The request this turn works on, for its report: the prompt's own when
-	// it expects a reply, else the open request about which the prompt
-	// answers this agent's question.
+	// it expects a reply, else the request that the hand it answers was
+	// about, while that request still waits for a reply, else none.
 	task(): string | undefined {
 		const env = this.promptEnv;
 		if (env === undefined) return undefined;
 		if (env.expects_reply) return env.id;
-		const id = env.reply_to !== undefined ? this.questions.get(env.reply_to) : undefined;
+		const id = env.reply_to !== undefined ? this.topics.get(env.reply_to) : undefined;
 		return id !== undefined && this.asks.some(item => item.id === id) ? id : undefined;
 	}
 
@@ -1847,6 +1892,7 @@ class Feed {
 				if (part.name === "bash" && typeof args?.command === "string") {
 					const hands = handsOf(args.command).map(to => ({ to, at }));
 					this.hands.push(...hands);
+					for (const hand of hands) this.handSeq.set(hand, ++this.seq);
 					if (typeof part.id === "string") this.bashHands.set(part.id, hands);
 				} else if (part.name === "task") {
 					for (const item of taskLinesOf(args)) this.#taskLine(item.name, item.task);
@@ -1993,19 +2039,24 @@ class Feed {
 			|| typeof hand.to !== "number" || !Number.isSafeInteger(hand.to) || hand.to <= 0
 			|| typeof hand.expects_reply !== "boolean"
 			|| (hand.reply_to !== undefined && (typeof hand.reply_to !== "string" || !ENVELOPE_ID.test(hand.reply_to)))) return;
-		if (!this.hands.some(item => item.id === hand.id)) this.hands.push({
-			id: hand.id, to: hand.to, at, expects_reply: hand.expects_reply,
-			...(typeof hand.reply_to === "string" ? { reply_to: hand.reply_to } : {}),
-			// The receiver's turn started from it (the delivery's receipt).
-			...(hand.delivered === true ? { delivered: true as const } : {}),
-		});
-		// A question to the turn's sender is about the request that the turn
-		// works on; after a steer from that sender, its subject is unclear and
-		// it links to none.
-		if (hand.expects_reply && hand.to === this.promptEnv?.from_pane && !this.steers.some(steer => steer.from_pane === hand.to)) {
+		this.remember(hand.id, hand.expects_reply);
+		if (!this.hands.some(item => item.id === hand.id)) {
+			const joined: Hand = {
+				id: hand.id, to: hand.to, at, expects_reply: hand.expects_reply,
+				...(typeof hand.reply_to === "string" ? { reply_to: hand.reply_to } : {}),
+				// The receiver's turn started from it (the delivery's receipt).
+				...(hand.delivered === true ? { delivered: true as const } : {}),
+			};
+			this.hands.push(joined);
+			this.handSeq.set(joined, ++this.seq);
+		}
+		// A hand to the turn's sender is about the request that the turn works
+		// on; after a steer from that sender, its subject is unclear and it
+		// links to none.
+		if (hand.to === this.promptEnv?.from_pane && !this.steers.some(steer => steer.from_pane === hand.to)) {
 			const task = this.task();
-			if (task !== undefined) this.questions.set(hand.id, task);
-			if (this.questions.size > LIMIT.asks) this.questions.delete(this.questions.keys().next().value as string);
+			if (task !== undefined) this.topics.set(hand.id, task);
+			if (this.topics.size > LIMIT.sent) this.topics.delete(this.topics.keys().next().value as string);
 		}
 		if (typeof hand.reply_to === "string") this.asks = this.asks.filter(item => item.id !== hand.reply_to);
 	}
@@ -2614,8 +2665,12 @@ class Feed {
 				owners.clear();
 				this.modelChange(str(entry.model), at);
 			} else if (entry.type === "custom" && entry.customType === REPORTED) {
-				const answered = str(obj(entry.data)?.reply_to);
+				const data = obj(entry.data);
+				const answered = str(data?.reply_to);
 				if (answered !== null) this.asks = this.asks.filter(item => item.id !== answered);
+				// The report's own id: the lead's answer to it asks nothing (`turn.re_question`).
+				const reported = str(data?.id);
+				if (reported !== null && ENVELOPE_ID.test(reported)) this.remember(reported, false);
 			} else if (entry.type === "model_usage") this.#applyRefresh(entry);
 			else if (entry.type === "reset_boundary") {
 				this.cache = null;
@@ -2721,6 +2776,7 @@ class Feed {
 				prompt_env: this.steers.at(-1) ?? this.promptEnv,
 				start_env: this.promptEnv,
 				task: this.turnTask ?? null,
+				re_question: this.turnReQuestion ?? null,
 				steers: this.steers.map(steer => ({ ...steer })),
 				prompt: this.prompt,
 				// Always an array: an absent one tells the reader this writer predates answers.
@@ -3083,11 +3139,11 @@ export default function simulFeed(pi: FeedApi) {
 	// report passes `ready`, its last check right before the message goes,
 	// with the session that the receiving pane runs then; the report goes
 	// nowhere when that check fails.
-	let sendHandoff: ((params: HandoffArgs, ready: (session: string) => boolean) => Promise<unknown>) | undefined;
+	let sendHandoff: ((params: HandoffArgs, ready: (session: string, id: string) => boolean) => Promise<unknown>) | undefined;
 	if (pi.registerTool && pi.zod) {
 		const z = pi.zod;
 		const senderTitle = (panes: Obj[], from: string) => clip(str(panes.find(pane => String(pane.pane) === from)?.title) ?? pi.getSessionName?.() ?? `Pane ${from}`, 200);
-		const deliver = async (params: HandoffArgs, ready: ((session: string) => boolean) | undefined, signal?: AbortSignal) => {
+		const deliver = async (params: HandoffArgs, ready: ((session: string, id: string) => boolean) | undefined, signal?: AbortSignal) => {
 			const from = process.env.TERN_PANE;
 			if (!from || !/^[0-9]+$/.test(from)) throw new Error("handoff requires a Tern pane (TERN_PANE is missing).");
 			if (!/^[0-9]+$/.test(params.to) || !Number.isSafeInteger(Number(params.to)) || Number(params.to) <= 0)
@@ -3106,7 +3162,7 @@ export default function simulFeed(pi: FeedApi) {
 					+ `so the handoff was not sent. Ask the user to restart that omp; omp --resume keeps its session.`);
 			}
 			if (signal?.aborted) throw new Error("Handoff cancelled before delivery.");
-			if (ready && !ready(receiver.session)) return undefined;
+			if (ready && !ready(receiver.session, id)) return undefined;
 			const file = postToInbox(receiver, { id, from_pane: Number(from), from_title: senderTitle(panes, from), kind, expects_reply: expects,
 				...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }), body: params.text });
 			const outcome = await inboxReceipt(receiver.feedFile, file, id, signal);
@@ -3135,7 +3191,7 @@ export default function simulFeed(pi: FeedApi) {
 			execute: async (_id: string, params: HandoffArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) =>
 				handed(await deliver(params, undefined, signal), ctx),
 		});
-		sendHandoff = (params: HandoffArgs, ready: (session: string) => boolean) => deliver(params, ready);
+		sendHandoff = (params: HandoffArgs, ready: (session: string, id: string) => boolean) => deliver(params, ready);
 		pi.registerTool<SpawnArgs>({
 			name: "spawn", label: "Spawn", loadMode: "essential",
 			description: "Start a new omp agent in a Tern pane with its first prompt. Use instead of tern new, tern split or tern run with omp. "
@@ -3569,7 +3625,9 @@ export default function simulFeed(pi: FeedApi) {
 	// still be the parent's session in the pane it wrote from (a pane that now
 	// runs another session sends none), a request your leave cancelled gets no
 	// answer, and work omp still holds (a queued message, a new turn, a retry)
-	// waits.
+	// waits. A hand to the parent that went before the parent's newest steer
+	// in the turn does not count: the steer asked for more work. A turn that
+	// sends no report logs why (`skip`), so a missing report can be explained.
 	const reportedTurns = new Set<string>();
 	const failureReports = new Set<string>(); // the failure reports sent: none counts as its turn's message to the parent
 	const sendReport = async (f: Feed, ctx: FeedCtx | undefined) => {
@@ -3578,45 +3636,84 @@ export default function simulFeed(pi: FeedApi) {
 			const env = f.promptEnv;
 			const last = f.last;
 			const session = str(ctx?.sessionManager?.getSessionId?.());
-			if (sendHandoff === undefined || lineage === null || env === undefined || last === null || session === null) return;
+			// One debug line for a skipped report of a turn that a parent started.
+			const skip = (why: string) => {
+				if (lineage === null || env === undefined) return;
+				try { pi.logger?.debug?.(`${WRITER}: no report`, { why, session, env: env.id }); } catch {}
+			};
+			if (lineage === null || env === undefined) return;
+			if (sendHandoff === undefined) return skip("no handoff tool");
+			if (last === null) return skip("no ended turn");
+			if (session === null) return skip("no session id");
 			const failed = last.stop === "error";
 			const key = failed ? `${env.id}:failed` : env.id;
-			// Rechecked after each wait: omp went on, the turn changed or reported, or it messaged the parent.
-			const stale = () => f.closed || f.agentActive || ctx?.hasPendingMessages?.() === true || f.promptEnv?.id !== env.id
-				|| f.last !== last || reportedTurns.has(key) || f.hands.some(hand => hand.to === env.from_pane && !failureReports.has(hand.id ?? ""));
-			if ((!failed && (last.stop !== "stop" || last.raw.trim() === "")) || stale()) return;
+			// Rechecked after each wait: omp went on, the turn changed or reported, or it messaged the parent
+			// since the parent's newest steer. Returns why the report is stale, else undefined.
+			const stale = (): string | undefined => {
+				if (f.closed) return "feed closed";
+				if (f.agentActive) return "agent active";
+				if (ctx?.hasPendingMessages?.() === true) return "messages pending";
+				if (f.promptEnv?.id !== env.id) return "turn changed";
+				if (f.last !== last) return "last message changed";
+				if (reportedTurns.has(key)) return "already reported";
+				if (f.messaged(env.from_pane, failureReports)) return "already messaged the parent";
+				return undefined;
+			};
+			if (!failed && last.stop !== "stop") return skip(`stop reason ${last.stop}`);
+			if (!failed && last.raw.trim() === "") return skip("empty text");
+			const first = stale();
+			if (first !== undefined) return skip(first);
 			if (failed) {
 				// omp may retry the request: give it time to say so, and send nothing while it retries.
 				const { promise, resolve } = Promise.withResolvers<void>();
 				if (ctx?.setTimeout) ctx.setTimeout(resolve, FAILED_SETTLE_MS);
 				else setTimeout(resolve, FAILED_SETTLE_MS);
 				await promise;
-				if (f.retrying || f.retryCancelled || stale()) return;
+				if (f.retrying) return skip("retrying");
+				if (f.retryCancelled) return skip("retry cancelled");
+				const later = stale();
+				if (later !== undefined) return skip(later);
 			}
 			const choice = reportsTo(lineage, session);
-			if (choice.to !== "parent" || choice.cancelled.includes(`id:${env.id}`)) return;
+			if (choice.to !== "parent") return skip("reports to the user");
+			if (choice.cancelled.includes(`id:${env.id}`)) return skip("request cancelled");
 			const sender = (await inspect(true)).find(pane => num(pane.pane) === env.from_pane);
-			if (sender === undefined || !isOmp(sender) || sessionOfFile(sender.omp_session_file) !== lineage.parent_session) return;
-			if (stale() || (failed && f.retryCancelled)) return;
+			if (sender === undefined || !isOmp(sender)) return skip("sender pane not found");
+			if (sessionOfFile(sender.omp_session_file) !== lineage.parent_session) return skip("sender pane runs another session");
+			const checked = stale();
+			if (checked !== undefined) return skip(checked);
+			if (failed && f.retryCancelled) return skip("retry cancelled");
 			const pane = process.env.TERN_PANE;
 			const cut = clip(last.raw, LIMIT.report);
 			const said = cut === last.raw ? cut : `${cut}\n[the report is cut here; the whole text is in pane ${pane}]`;
 			const text = !failed ? said : simulNote(`This turn failed before it sent a result. omp's error: ${last.error ?? "none given"}. `
 				+ `Pane ${pane} shows the whole turn. Send that agent a handoff to retry or to go on, or tell the user if only the user can fix the cause `
 				+ `(a sign-in, a quota, an outage).`) + (last.raw.trim() === "" ? "" : `\nIts last text:\n${said}`);
-			const task = f.task();
+			// The request the turn began on (`turnTask`, fixed then) already has its answer from this
+			// turn, or there was none: the report answers the parent's newest steer that still waits
+			// for one, else `Feed.task`.
+			const began = f.turnTask;
+			const open = began !== undefined && f.asks.some(item => item.id === began) ? undefined : f.openSteer(env.from_pane);
+			const task = open ?? f.task();
 			const replyTo = task !== undefined && !choice.cancelled.includes(`id:${task}`) ? task : undefined;
 			const to = String(env.from_pane);
 			// The last check, right before the message goes (the delivery reads the pane list again):
 			// the lead's pane still runs the lead, and the turn counts as reported and its task as
-			// answered from then on, also after a resume (`REPORTED`).
-			const ready = (receiver: string) => {
-				if (receiver !== lineage.parent_session || stale() || (failed && f.retryCancelled)) return false;
-				reportedTurns.add(key);
-				if (replyTo !== undefined) {
-					f.asks = f.asks.filter(item => item.id !== replyTo);
-					pi.appendEntry?.(REPORTED, { reply_to: replyTo });
+			// answered from then on, also after a resume (`REPORTED`, which also keeps the report's
+			// id: the lead's answer to it asks nothing). The id is known before the receipt wait,
+			// so an answer that comes during it still finds it.
+			let refused = false;
+			const ready = (receiver: string, id: string) => {
+				const why = receiver !== lineage.parent_session ? "receiver pane runs another session" : stale() ?? (failed && f.retryCancelled ? "retry cancelled" : undefined);
+				if (why !== undefined) {
+					refused = true;
+					skip(why);
+					return false;
 				}
+				reportedTurns.add(key);
+				f.remember(id, false);
+				if (replyTo !== undefined) f.asks = f.asks.filter(item => item.id !== replyTo);
+				pi.appendEntry?.(REPORTED, { id, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) });
 				return true;
 			};
 			let sent: Obj | undefined;
@@ -3629,7 +3726,7 @@ export default function simulFeed(pi: FeedApi) {
 					content: simulNote(`Your report to pane ${to} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
 				throw err;
 			}
-			if (sent === undefined) return;
+			if (sent === undefined) return refused ? undefined : skip("not sent");
 			const id = str(obj(sent.details)?.id);
 			if (failed && id !== null) failureReports.add(id);
 			// The turn it reports on, not one that began while it was delivered.

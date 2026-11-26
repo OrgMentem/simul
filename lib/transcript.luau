@@ -1703,6 +1703,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.prompt_env = prev.prompt_env
 		facts.steers = if prev.steers then table.clone(prev.steers) else nil
 		facts.task = prev.task
+		facts.re_question = prev.re_question
 		-- The lineage entry sits at the session's start, out of a tail read:
 		-- keep what the feed last said (a read that starts over has none).
 		facts.omp_session, facts.lineage = prev.omp_session, prev.lineage
@@ -1752,6 +1753,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.prompt_env = if text ~= nil then Transcript.envelope(text) else nil
 		facts.steers = nil
 		facts.task = nil
+		-- Only omp's feed knows the requests a turn may still owe (`task`).
+		facts.re_question = nil
 		-- The last turn's finished list is not this turn's progress.
 		if Progress.closed(facts.progress) then
 			facts.progress = nil
@@ -1783,6 +1786,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				facts.prompt_env = nil
 				facts.steers = nil
 				facts.task = nil
+				facts.re_question = nil
 				table.clear(memo.pending_hands)
 				facts.dialog = nil
 				memo.ask = nil
@@ -2064,7 +2068,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 					local details = message.details
 					if type(details) == "table" then
 						local hand = { to = details.to, at = if pending and pending[1] then pending[1].at else at,
-							id = details.id, expects_reply = details.expects_reply, reply_to = details.reply_to }
+							id = details.id, expects_reply = details.expects_reply, reply_to = details.reply_to,
+							delivered = if details.delivered == true then true else nil }
 						if Feed.hand(hand) and Feed.handoff_id(hand.id) and type(hand.expects_reply) == "boolean" then
 							handed(hand :: C.Hand)
 						end

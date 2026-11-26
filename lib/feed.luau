@@ -242,7 +242,8 @@ function Feed.validate(value: any, path: string): Value?
 	if type(turn) ~= "table" or not boolean(turn.working) or not optional(turn.started_at, number)
 		or not optional(turn.prompt_from, text) or not optional(turn.say, text)
 		or not optional(turn.prompt_env, Feed.prompt_env) or not optional(turn.start_env, Feed.prompt_env)
-		or not optional(turn.work, work) or not optional(turn.task, Feed.handoff_id) then return nil end
+		or not optional(turn.work, work) or not optional(turn.task, Feed.handoff_id)
+		or not optional(turn.re_question, boolean) then return nil end
 	if (turn.prompt ~= nil and not bounded(turn.prompt, C.LIMIT.prompt))
 		or (turn.answers ~= nil and not array(turn.answers, C.LIMIT.answered, answer))
 		or not optional(turn.answers_at, number) or not optional(turn.answers_timed_out, boolean)
@@ -369,6 +370,7 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 		prompt_from = value.turn.prompt_from, prompt_env = if steers ~= nil then value.turn.start_env else value.turn.prompt_env,
 		steers = if steers ~= nil and #steers > 0 then steers else nil, dialog = value.dialog, feed = value,
 		omp_session = value.session_id, lineage = C.read_lineage(value.lineage), task = value.turn.task,
+		re_question = value.turn.re_question,
 	}
 	if value.turn.hands == nil and previous and previous.turn_started == facts.turn_started then
 		facts.handoffs = previous.handoffs

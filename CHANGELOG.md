@@ -1,5 +1,51 @@
 # Simul changelog
 
+## Changes in 0.260.2
+
+- **A worker that reported to its lead stays out of needs you** (user,
+  2026-11-26: "shouldnt a crew go to working when i message the lead? the
+  current tern-plugins crew card stayed in needs you"). Six workers held
+  their crew card in needs you while the lead worked. Each one's last turn
+  began with the lead's follow-up to its report ("Keep the edge… no more
+  changes"), a message that asks no reply. Simul could not tell that
+  follow-up from the lead's answer to a question, so it did not know what
+  the turn worked on, and no reply to the lead counted. The lead's next
+  turn then dropped the reply, and the worker went back to needs you as a
+  finished turn. omp's feed now says what the turn's first message answers
+  (`turn.re_question`): a question of the worker, or a hand that asked
+  nothing, such as its report. A follow-up to a report that answered its
+  request works on no request, so a reply or a report to the lead keeps
+  the worker idle after the lead moves on. A follow-up to a hand that left
+  its request open (the worker only acknowledged the lead's answer) still
+  works on that request (`turn.task`), and only a reply to it counts. The
+  feed knows the ids of the worker's reports before the
+  lead can answer them, also after a resume of the session. A transcript
+  read (while the feed is away) cannot tell, so it leaves such a turn
+  unknown as before; it now keeps a hand's receipt (`delivered`).
+- **The automatic report counts when it names no request.** A turn on no
+  request sends its report without `re:`. Placement and the classifier's
+  skip took only a hand with `re:`, so such a report left the worker in
+  needs you. Now any reply, and any message that asks nothing, is a report
+  for such a turn. A question to the lead is not, even with a `re:`.
+- **The lead hears what a worker did after its follow-up.** omp takes the
+  lead's message into the worker's running turn when it comes just after
+  the worker's reply (here 0.2 s later). The turn already held the reply,
+  so it sent no report, and the lead never heard of the work the follow-up
+  asked for. Now a message to the lead counts only when it went after the
+  lead's newest message in the turn (by order, not by clock). When that
+  message asked for a reply and the turn has no open request of its own,
+  the report answers that message.
+- **A missing report says why.** omp's log gets one debug line,
+  `tern-radar-feed: no report`, with the reason, for each turn a lead
+  began that sends no report.
+- These parts live in the omp extension: restart an omp to load them.
+- **Checks.** `tests/links.test.luau`, `tests/transcript.test.luau` and
+  `tests/feed-writer.test.ts` cover the follow-up to a report, an
+  acknowledgement that keeps the open request, the report without `re:`,
+  a question that is no report, the report after a steer in both orders,
+  a report answered during its delivery, a resume, and the debug line. Not
+  yet seen with live agents.
+
 ## Changes in 0.260.1
 
 - **The working count is back to `5` and `+11 in crews`** (user,

@@ -570,6 +570,43 @@ do
 	check("a reply to the lead's answer alone does not report the task", answered("a9").lane == "needs")
 end
 
+-- The lead answers a worker's report with a follow-up that asks no reply
+-- (`re:` names the report): that turn works on no request. A report the
+-- lead took, a reply or the automatic report with no `re:`, keeps the
+-- worker reported after you prompt the lead (2026-11-26: six workers sat in
+-- needs you and held their crew card there while the lead worked). A
+-- question of the worker is not a report, and a prompt whose `re:` the
+-- reader cannot place stays unknown.
+do
+	local function follow_up(re_question, hand)
+		local agents = {
+			agent(1, "idle", 40, "LEAD", { { to = 2, at = 40, id = "f1", expects_reply = false, reply_to = "rep1" } }),
+			spawned(agent(2, "working", 41, "W"), 1),
+		}
+		agents[2].prompt_env, agents[2].re_question = envelope("f1", 1, false, "rep1"), re_question
+		local saved = step(agents, nil, 42)
+		agents[2].state, agents[2].lane = "idle", "needs"
+		agents[2].hands = { hand }
+		agents[1].state, agents[1].lane, agents[1].turn_started, agents[1].hands = "working", "working", 51, {}
+		agents[1].prompt_env = envelope(hand.id, 2, hand.expects_reply == true, hand.reply_to)
+		saved = step(agents, saved, 52)
+		-- You prompt the lead: its new turn holds no envelope of the report.
+		agents[1].turn_started, agents[1].prompt_env = 100, nil
+		local _, placed, list = step(agents, saved, 101)
+		return placed[2], list
+	end
+	local reply = { to = 1, at = 50, id = "r9", expects_reply = false, reply_to = "f1" }
+	local auto = { to = 1, at = 50, id = "r9", expects_reply = false }
+	local placed, list = follow_up(false, reply)
+	check("a reply to the lead's follow-up to a report stays reported after you prompt the lead", placed.lane == "idle")
+	check("so that crew works while its lead works", list.crews[1] ~= nil and list.crews[1].lane == "working")
+	check("the automatic report of such a turn counts too", follow_up(false, auto).lane == "idle")
+	check("a question to the lead is no report", follow_up(false, { to = 1, at = 50, id = "r9", expects_reply = true }).lane ~= "idle")
+	check("nor is a question that answers the follow-up", follow_up(false, { to = 1, at = 50, id = "r9", expects_reply = true, reply_to = "f1" }).lane ~= "idle")
+	check("a follow-up the reader cannot place stays unknown", follow_up(nil, reply).lane == "needs")
+	check("an answer to a question with no task stays unknown", follow_up(true, reply).lane == "needs")
+end
+
 -- The handoff's receipt says the lead's turn took the report: that is enough,
 -- also when no read of the lead's feed ever showed it (the lead went on to
 -- your prompt in between and is idle again). Without the receipt the report
@@ -749,6 +786,20 @@ do
 	check("a reply to the task in a turn the lead's answer began answered the lead", L.answered_lead(answer, nil))
 	answer.task = nil
 	check("with no known task such a reply is classified", not L.answered_lead(answer, nil))
+end
+
+do
+	-- The lead's follow-up to a member's report began the turn (`re_question`
+	-- false): it works on no request, so any report to the lead answered it.
+	local follow = { at = 50, turn = "t2", turn_started = 20, omp_session = "s2", re_question = false,
+		prompt_env = { id = "f1", from_pane = 7, from_title = "LEAD: task", expects_reply = false, reply_to = "rep1" },
+		lineage = { parent_session = "s7", parent_pane = 7, reports_to = "parent", spawn_id = "sp2", at = 5 },
+		handoffs = { { to = 7, at = 40, id = "r6", expects_reply = false } } }
+	check("a member's report on the lead's follow-up to its report answered the lead", L.answered_lead(follow, nil) ~= nil)
+	follow.handoffs = { { to = 7, at = 40, id = "r7", expects_reply = true } }
+	check("a question to the lead in that turn did not", L.answered_lead(follow, nil) == nil)
+	follow.handoffs, follow.re_question = { { to = 7, at = 40, id = "r8", expects_reply = false } }, nil
+	check("with no known subject such a report is classified", L.answered_lead(follow, nil) == nil)
 end
 
 T.done()

@@ -91,7 +91,7 @@ const document = (raw: string) => {
 		commands: value.commands as Array<{ name: string; source: string }> | null,
 		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
 			answersTimedOut: turn.answers_timed_out as boolean | undefined, started: turn.started_at, hands: ((turn.hands ?? []) as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
-			task: turn.task as string | null,
+			task: turn.task as string | null, reQuestion: turn.re_question as boolean | null | undefined,
 			omitted: turn.items_omitted, whole: turn.items_whole }, seq: value.seq, rev: value.rev };
 };
 const flush = () => {
@@ -122,6 +122,9 @@ try {
 	const { default: install } = await import("../omp/simul-feed.ts");
 	assert.equal(process.env.SIMUL_SPAWN, undefined, "the spawn variable leaves the environment at load");
 	const warnings: unknown[] = [];
+	const debugs: unknown[][] = [];
+	// Runs inside `appendEntry`, which the report calls right before it posts its message (the receipt wait follows).
+	let onAppend: ((customType: string, data: unknown) => void) | undefined;
 	let handoff: { execute: (id: string, params: { to: string; text: string; expects_reply?: boolean; reply_to?: string }) => Promise<unknown> } | undefined;
 	type SpawnParams = { prompt: string; reports_to: string; cwd?: string; place?: string; model?: string; keep_open?: boolean };
 	let spawn: { execute: (id: string, params: SpawnParams, signal?: AbortSignal, update?: unknown, context?: typeof ctx) => Promise<unknown> } | undefined;
@@ -189,7 +192,7 @@ try {
 			{ name: "no-source" },
 			...Array.from({ length: 205 }, (_, i) => ({ name: `extra-${i}`, source: "skill" })),
 		],
-		logger: { warn: (...args) => { warnings.push(args); } },
+		logger: { warn: (...args) => { warnings.push(args); }, debug: (...args) => { debugs.push(args); } },
 		zod: { object: shape => shape, string: () => schema, boolean: () => schema, enum: () => schema },
 		registerTool(tool) {
 			assert.equal(tool.loadMode, "essential");
@@ -202,6 +205,7 @@ try {
 		appendEntry(customType, data) {
 			appended.push({ customType, data });
 			persist({ type: "custom", customType, data } as Entry);
+			onAppend?.(customType, data);
 		},
 		async exec(command, args) {
 			// A spawned omp that loads Simul takes its first prompt from inbox/.spawn when it binds (FEED.md §9).
@@ -1030,6 +1034,14 @@ try {
 	await turns();
 	assert.equal(reports("lead-session", mark).length, 0);
 	assert.equal(posted("receiver-b").length, receiverBefore);
+	// Each skipped report of a lead's handoff turn logs one line with its reason; a turn you started logs none.
+	const skipped = (env: string) => debugs.filter(args => args[0] === "tern-radar-feed: no report" && record(args[1]).env === env).map(args => record(args[1]));
+	assert.deepEqual(skipped("ask2"), [{ why: "already messaged the parent", session: "fixture", env: "ask2" }]);
+	assert.deepEqual(skipped("ask3").map(item => item.why), ["reports to the user"]);
+	assert.deepEqual(skipped("ask4").map(item => item.why), ["request cancelled"]);
+	assert.deepEqual(skipped("ask5").map(item => item.why), ["sender pane runs another session"]);
+	assert.deepEqual(skipped("ask6").map(item => item.why), ["messages pending"]);
+	assert.ok(debugs.every(args => args[0] !== "tern-radar-feed: no report" || typeof record(args[1]).env === "string"), "a turn with no envelope logs nothing");
 	console.log("ok   report: a lead's handoff turn ends with a report to the lead, once; not after a message to it, a prompt from you, a leave, a cancelled request, another session's message or queued work");
 	// A task whose question the lead answered in between: the turn that the
 	// answer started reports, and its report answers that task, still open,
@@ -1047,28 +1059,34 @@ try {
 		assert.deepEqual(asked.hands.find(hand => hand.id === "q9")?.delivered, true, "a hand keeps the receipt that the receiver took it");
 	}
 	message("toolResult", [], { toolName: "handoff", details: { id: "q9b", to: 16, expects_reply: true } });
+	// The lead's steer came after both questions; the worker answered it with a message of its own,
+	// so the turn has messaged the lead since, and no report follows.
 	message("user", "[handoff id: b9; from: 16; title: LEAD; reply: yes; re: -]\nAlso list the open bugs.", { steering: true });
+	message("toolResult", [], { toolName: "handoff", details: { id: "n9", to: 16, expects_reply: false } });
 	message("assistant", [{ type: "text", text: "Asked LEAD which tone." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await turns();
 	assert.equal(reports("lead-session", mark).length, 0, "a turn that asked its lead sends no report");
 	message("user", "[handoff id: a9; from: 16; title: LEAD; reply: no; re: q9]\nPlain.");
+	assert.equal(flush().turn.reQuestion, true, "an answer that names the worker's question");
 	message("assistant", [{ type: "text", text: "Summary written, plain tone." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await until(() => reports("lead-session", mark).length > 0);
 	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: "task9", body: "Summary written, plain tone." });
-	assert.deepEqual(appended.at(-1), { customType: "simul-answered", data: { reply_to: "task9" } });
+	assert.deepEqual(appended.at(-1), { customType: "simul-answered", data: { id: reports("lead-session", mark)[0].id, reply_to: "task9" } });
 	assert.equal(flush().turn.task, "task9", "the answer's turn works on the task its question was about, also after its report answered it");
 	emit("session_tree");
 	flush();
 	mark = taken.length;
 	message("user", "[handoff id: a9b; from: 16; title: LEAD; reply: no; re: q9b]\nShort.");
+	assert.equal(flush().turn.reQuestion, true, "an answer that names a question, also after a replay");
 	message("assistant", [{ type: "text", text: "Shortened." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await until(() => reports("lead-session", mark).length > 0);
 	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: undefined, body: "Shortened." });
 	mark = taken.length;
 	message("user", "[handoff id: m9; from: 16; title: LEAD; reply: no; re: -]\nThanks.");
+	assert.equal(flush().turn.reQuestion, null, "a message with no re: has no answer to classify");
 	message("assistant", [{ type: "text", text: "Noted." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await until(() => reports("lead-session", mark).length > 0);
@@ -1084,11 +1102,171 @@ try {
 	emit("agent_end", {});
 	await turns();
 	message("user", "[handoff id: a10; from: 16; title: LEAD; reply: no; re: q10]\n0.3.0.");
+	assert.equal(flush().turn.reQuestion, true, "an answer to a question asked after a steer");
 	message("assistant", [{ type: "text", text: "Done: build fixed, 0.3.0." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await until(() => reports("lead-session", mark).length > 0);
 	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: undefined, body: "Done: build fixed, 0.3.0." });
 	console.log("ok   report: after the lead answered a question, the next turn's report answers the task the question was about");
+	// `turn.re_question`: whether the prompt answers a hand that asked for a reply
+	// (true), a hand that asked none, the automatic report included (false), or
+	// a hand this writer does not know (null).
+	mark = taken.length;
+	message("user", "[handoff id: task11; from: 16; title: LEAD; reply: yes; re: -]\nSummarise the log.");
+	assert.equal(flush().turn.reQuestion, null, "a request that answers nothing");
+	message("assistant", [{ type: "text", text: "Summarised." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	const reportId = reports("lead-session", mark)[0].id;
+	await until(() => [...timers.values()].some(timer => timer.ms === 250) && flush().turn.hands.some(hand => hand.id === reportId));
+	message("user", `[handoff id: l11; from: 16; title: LEAD; reply: no; re: ${reportId}]\nThanks.`);
+	{
+		const followUp = flush().turn;
+		assert.equal(followUp.reQuestion, false, "an answer to the automatic report");
+		assert.equal(followUp.task, null, "the request the report answered has no work left: the follow-up works on none");
+	}
+	message("assistant", [{ type: "text", text: "Welcome." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 1);
+	message("user", "[handoff id: l11b; from: 16; title: LEAD; reply: no; re: nowhere99]\nUnknown.");
+	assert.equal(flush().turn.reQuestion, null, "an answer to a hand this writer does not know");
+	message("assistant", [{ type: "text", text: "Ok." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 2);
+	// The id of the report is known before the receipt wait: the lead's answer that arrives
+	// meanwhile (here when the report writes its session entry) still sees a report.
+	mark = taken.length;
+	message("user", "[handoff id: task14; from: 16; title: LEAD; reply: yes; re: -]\nCount the lines.");
+	message("assistant", [{ type: "text", text: "Counted: 40 lines." }], { stopReason: "stop" });
+	onAppend = (customType, data) => {
+		if (customType !== "simul-answered") return;
+		onAppend = undefined;
+		message("user", `[handoff id: l14; from: 16; title: LEAD; reply: no; re: ${record(data).id}]\nThanks.`);
+	};
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	assert.equal(onAppend, undefined, "the answer came during the delivery");
+	assert.equal(flush().turn.reQuestion, false, "an answer that came while the report was delivered knows the report asked nothing");
+	message("assistant", [{ type: "text", text: "Welcome." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 1);
+	// The report's id also survives a replay of the session.
+	emit("session_tree");
+	flush();
+	message("user", `[handoff id: l14b; from: 16; title: LEAD; reply: no; re: ${reports("lead-session", mark)[0].id}]\nAgain.`);
+	assert.equal(flush().turn.reQuestion, false, "an answer to the automatic report, after a replay");
+	message("assistant", [{ type: "text", text: "Ok." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 2);
+	// Event order, not the clock: a turn that replied to its lead, then took the lead's
+	// handoff as a steer, still reports the work after the steer, once. A steer before the
+	// reply leaves the reply as the turn's message to the lead. Both run within a millisecond.
+	mark = taken.length;
+	message("user", "[handoff id: task12; from: 16; title: LEAD; reply: yes; re: -]\nCount the files.");
+	message("toolResult", [], { toolName: "handoff", details: { id: "r12", to: 16, expects_reply: false, reply_to: "task12" } });
+	message("assistant", [{ type: "text", text: "Counted: 12 files." }], { stopReason: "stop" });
+	message("user", "[handoff id: s12; from: 16; title: LEAD; reply: no; re: -]\nNow count the directories.", { steering: true });
+	assert.equal(flush().turn.reQuestion, null, "a steer does not change the turn's re_question");
+	message("assistant", [{ type: "text", text: "Counted: 12 files, 3 directories." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	await turns();
+	assert.deepEqual(reports("lead-session", mark).map(brief), [{ kind: "report", reply_to: "task12", body: "Counted: 12 files, 3 directories." }],
+		"the work after the lead's steer reaches the lead, once");
+	message("user", "[handoff id: a12; from: 16; title: LEAD; reply: no; re: r12]\nThanks.");
+	assert.equal(flush().turn.reQuestion, false, "an answer to a reply the worker sent");
+	message("assistant", [{ type: "text", text: "Ok." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 1);
+	mark = taken.length;
+	message("user", "[handoff id: task13; from: 16; title: LEAD; reply: yes; re: -]\nCount the tests.");
+	message("user", "[handoff id: s13; from: 16; title: LEAD; reply: no; re: -]\nAnd the benchmarks.", { steering: true });
+	message("toolResult", [], { toolName: "handoff", details: { id: "r13", to: 16, expects_reply: false, reply_to: "task13" } });
+	message("assistant", [{ type: "text", text: "Counted both." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	assert.equal(reports("lead-session", mark).length, 0, "a reply sent after the steer is the turn's message to the lead");
+	// A reply to the first request, then a steer that is a request again: the report answers the steer.
+	mark = taken.length;
+	message("user", "[handoff id: task15; from: 16; title: LEAD; reply: yes; re: -]\nCheck the cache.");
+	message("toolResult", [], { toolName: "handoff", details: { id: "r15", to: 16, expects_reply: false, reply_to: "task15" } });
+	message("assistant", [{ type: "text", text: "Cache checked." }], { stopReason: "stop" });
+	message("user", "[handoff id: s15; from: 16; title: LEAD; reply: yes; re: -]\nAlso check the queue.", { steering: true });
+	message("assistant", [{ type: "text", text: "Queue checked too." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	await turns();
+	assert.deepEqual(reports("lead-session", mark).map(brief), [{ kind: "report", reply_to: "s15", body: "Queue checked too." }],
+		"a report after a reply and a steer request answers the steer");
+	// A worker asks about a task, the lead answers, the worker acknowledges the answer, and the
+	// lead replies to that: the turn still works on the task, which no report answered.
+	mark = taken.length;
+	message("user", "[handoff id: build; from: 16; title: LEAD; reply: yes; re: -]\nBuild it.");
+	message("toolResult", [], { toolName: "handoff", details: { id: "q16", to: 16, expects_reply: true } });
+	message("assistant", [{ type: "text", text: "Asked LEAD which target." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	message("user", "[handoff id: a16; from: 16; title: LEAD; reply: no; re: q16]\nTarget: release.");
+	assert.equal(flush().turn.task, "build", "the answer to the question works on the task");
+	message("toolResult", [], { toolName: "handoff", details: { id: "ack16", to: 16, expects_reply: false, reply_to: "a16" } });
+	message("assistant", [{ type: "text", text: "Understood." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	assert.equal(reports("lead-session", mark).length, 0, "the acknowledgement is the turn's message to the lead");
+	message("user", "[handoff id: z16; from: 16; title: LEAD; reply: no; re: ack16]\nGood.");
+	{
+		const reply = flush().turn;
+		assert.equal(reply.reQuestion, false, "a reply to the acknowledgement");
+		assert.equal(reply.task, "build", "the acknowledgement's reply still works on the task that no report answered");
+	}
+	message("assistant", [{ type: "text", text: "Built." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	assert.deepEqual(reports("lead-session", mark).map(brief), [{ kind: "report", reply_to: "build", body: "Built." }]);
+	// The lead sends A, the worker asks about it and waits, then the lead sends B: the worker reports on B,
+	// and the lead's thanks for that report works on nothing, not on the unrelated A.
+	mark = taken.length;
+	message("user", "[handoff id: reqA; from: 16; title: LEAD; reply: yes; re: -]\nFirst task.");
+	message("toolResult", [], { toolName: "handoff", details: { id: "qA", to: 16, expects_reply: true } });
+	message("assistant", [{ type: "text", text: "Asked LEAD about the first task." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	assert.equal(reports("lead-session", mark).length, 0, "a turn that asked its lead sends no report");
+	message("user", "[handoff id: reqB; from: 16; title: LEAD; reply: yes; re: -]\nSecond task.");
+	message("assistant", [{ type: "text", text: "Second task done." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: "reqB", body: "Second task done." });
+	message("user", `[handoff id: thanks; from: 16; title: LEAD; reply: no; re: ${reports("lead-session", mark)[0].id}]\nThanks.`);
+	{
+		const thanks = flush().turn;
+		assert.equal(thanks.reQuestion, false, "thanks for a report");
+		assert.equal(thanks.task, null, "thanks for a report on B does not work on the open request A");
+	}
+	message("assistant", [{ type: "text", text: "You are welcome." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 1);
+	assert.equal(reports("lead-session", mark)[1].reply_to, undefined, "the follow-up report names no request");
+	// A clarification's answer starts the turn (it works on request A), the worker replies to A,
+	// then takes request B as a steer: the report answers B, not A.
+	mark = taken.length;
+	message("user", "[handoff id: task17; from: 16; title: LEAD; reply: yes; re: -]\nPlan the move.");
+	message("toolResult", [], { toolName: "handoff", details: { id: "qq17", to: 16, expects_reply: true } });
+	message("assistant", [{ type: "text", text: "Asked LEAD which date." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	message("user", "[handoff id: a17; from: 16; title: LEAD; reply: no; re: qq17]\nMonday.");
+	assert.equal(flush().turn.task, "task17", "the answer to the question works on the task");
+	message("toolResult", [], { toolName: "handoff", details: { id: "r17", to: 16, expects_reply: false, reply_to: "task17" } });
+	message("assistant", [{ type: "text", text: "Planned for Monday." }], { stopReason: "stop" });
+	message("user", "[handoff id: s17; from: 16; title: LEAD; reply: yes; re: -]\nAlso book the van.", { steering: true });
+	message("assistant", [{ type: "text", text: "Van booked." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	await turns();
+	assert.deepEqual(reports("lead-session", mark).map(brief), [{ kind: "report", reply_to: "s17", body: "Van booked." }],
+		"a turn that began on request A, answered it and took request B as a steer reports on B");
+	console.log("ok   report: re_question tells a question's answer from a report's, the task follows an acknowledgement chain, a steer after the reply still reports; a skipped report logs why");
 	// A failed turn reports the failure once omp does not retry it, and a
 	// retry you run afterwards still reports its result; a turn omp retries
 	// reports only its retry's result; a retry you cancelled and an aborted

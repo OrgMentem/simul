@@ -65,17 +65,31 @@ local function took(receiver: C.Agent, id: string?, from: number): C.PromptEnv?
 	return nil
 end
 
--- The request `a`'s turn works on, and whether that is known: the prompt's
--- own when it expects a reply, else the writer's `task` (the request that an
--- answered question of `a` was about). A prompt that expects no reply and
--- answers nothing carries no request (nil, known). A turn that answers a
--- question with no `task` (a transcript read, an older writer) is unknown.
-local function request(a: C.Agent): (string?, boolean)
-	local env = a.prompt_env
+-- The request a turn works on, and whether that is known: the prompt's own
+-- when it expects a reply, else the writer's `task` (the request that an
+-- answered question of the agent was about). A prompt that expects no reply
+-- carries no request (nil, known) when it answers nothing, or when it
+-- answers a hand of the agent that asked nothing (`re_question` false: the
+-- lead's follow-up to the agent's report). A turn that answers a question
+-- with no `task` (that request had its reply, or a transcript read or an
+-- older writer cannot say which hand the prompt answers) is unknown.
+local function request_of(env: C.PromptEnv?, task: string?, re_question: boolean?): (string?, boolean)
 	if env == nil then return nil, false end
 	if env.expects_reply then return env.id, true end
-	if a.task ~= nil then return a.task, true end
-	return nil, env.reply_to == nil
+	if task ~= nil then return task, true end
+	return nil, env.reply_to == nil or re_question == false
+end
+local function request(a: C.Agent): (string?, boolean)
+	return request_of(a.prompt_env, a.task, a.re_question)
+end
+
+-- Whether `hand`, sent to the turn's sender, reports on request `want`: a
+-- reply to it, or, when the turn works on no request, a reply or a message
+-- that asks nothing (the automatic report of such a turn names no request,
+-- omp/FEED.md §4.3). A question is no report there, even with a `re:`.
+local function reports_on(hand: C.Hand, want: string?): boolean
+	if want ~= nil then return hand.reply_to == want end
+	return hand.expects_reply ~= true and (hand.reply_to ~= nil or hand.expects_reply == false)
 end
 
 function L.edge(e: SavedEdge, agents: Agents, now: number): string
@@ -257,13 +271,16 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 			-- Links.prepare). A reply nobody took needs you (`not_taken` above).
 			if res == nil and a.prompt_sender then
 				local receiver = agents[a.prompt_sender]
+				local want, known = request(a)
 				for _, hand in a.hands or {} do
 					if hand.to ~= a.prompt_sender then continue end
 					-- Kept in the ledger, so also where this list lacks the sender
 					-- (a window that shows only its own panes).
 					if hand.id ~= nil and a.reported == hand.id then res = { lane = "idle" }; break end
+					-- A reply, or in a turn on no request also its report without `re:`.
 					if receiver and (if hand.id then
-						hand.reply_to ~= nil and (open[hand.id] or took(receiver, hand.id, pane) ~= nil)
+						(hand.reply_to ~= nil or (known and want == nil and reports_on(hand, nil)))
+							and (open[hand.id] or took(receiver, hand.id, pane) ~= nil)
 						else receiver.turn_started ~= nil and receiver.turn_started >= hand.at) then res = { lane = "idle" }; break end
 				end
 			end
@@ -412,20 +429,20 @@ end
 -- The reply with which a crew member's finished turn answered its lead, or
 -- nil: it reports to its parent (`choice`: your leave or join,
 -- Contracts.reports_to), another agent's message began the turn, and the turn
--- handed a reply to the turn's request back to that message's sender. The
--- request is the one placement keeps a report for (`request`, Links.prepare's
--- `reported`): the prompt's own when it expects a reply, else the writer's
--- `task`; a reply to a mere answer of the lead does not count. Once the lead
--- took it, place_all idles the member for good, so the host gives the turn
--- the phrase rules, not the classifier, whose reading only the member's own
--- tab would show.
+-- handed a report on the turn's request back to that message's sender. The
+-- request is the one placement keeps a report for (`request_of`, `reports_on`,
+-- Links.prepare's `reported`): the prompt's own when it expects a reply,
+-- else the writer's `task`, else none when that is known; a reply to a mere
+-- answer of the lead does not count. Once the lead took it, place_all idles
+-- the member for good, so the host gives the turn the phrase rules, not the
+-- classifier, whose reading only the member's own tab would show.
 function L.answered_lead(facts: C.TurnFacts, choice: C.Report?): C.Hand?
 	local env = facts.prompt_env
 	if env == nil or C.reports_to(facts.lineage, choice) ~= "parent" then return nil end
-	local want = if env.expects_reply then env.id else facts.task
-	if want == nil then return nil end
+	local want, known = request_of(env, facts.task, facts.re_question)
+	if not known then return nil end
 	for _, hand in facts.handoffs or {} do
-		if hand.id ~= nil and hand.to == env.from_pane and hand.reply_to == want then return hand end
+		if hand.id ~= nil and hand.to == env.from_pane and reports_on(hand, want) then return hand end
 	end
 	return nil
 end
@@ -545,11 +562,13 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 		turn.started, turn.from, turn.cut = started, a.prompt_sender, a.user_prompt_at
 		turn.unresolved, turn.after, turn.prior_cut = if best then nil else true, after, prior_cut
 	end
-	-- A reply that the turn sender took stays taken for the rest of the
+	-- A report that the turn sender took stays taken for the rest of the
 	-- replier's turn, also after the sender's later turns no longer hold it
-	-- (place_all). Only a reply to the turn's request counts: one to a
-	-- follow-up must not hide that request once a prompt from you closed it.
-	-- After all senders, whose envelopes the loop above restores.
+	-- (place_all). Only a report on the turn's request counts (`reports_on`):
+	-- a reply to a follow-up must not hide that request once a prompt from
+	-- you closed it. A turn on no request (the lead's follow-up to a report)
+	-- counts any reply and any message that asks nothing. After all senders,
+	-- whose envelopes the loop above restores.
 	for pane, a in agents do
 		a.reported = nil
 		local sender, started = a.prompt_sender, a.turn_started
@@ -559,7 +578,7 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 		local prev, receiver = old[tostring(pane)], agents[sender]
 		local kept = if type(prev) == "table" and prev.started == started then prev.reported else nil
 		for _, hand in a.hands or {} do
-			if hand.id ~= nil and hand.reply_to ~= nil and hand.to == sender and (want == nil or hand.reply_to == want)
+			if hand.id ~= nil and hand.to == sender and reports_on(hand, want)
 				and (kept == hand.id or hand.delivered == true or (receiver ~= nil and took(receiver, hand.id, pane) ~= nil)) then
 				a.reported = hand.id
 				turns[tostring(pane)].reported = hand.id
@@ -611,6 +630,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, steers = if f.turn_started ~= nil then f.steers else nil, reason = f.reason,
 			task = if f.turn_started ~= nil then f.task else nil,
+			re_question = if f.turn_started ~= nil then f.re_question else nil,
 			omp_session = f.omp_session, lineage = f.lineage,
 		}
 	end

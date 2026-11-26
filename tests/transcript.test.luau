@@ -439,6 +439,14 @@ do
 	check("failed shell result retracts hand across reads", facts.handoffs == nil)
 end
 
+-- A transcript read keeps a hand's receipt (`delivered`): the lead's turn
+-- took it, so the report counts while the feed is away.
+do
+	local kept = Transcript.parse(5071, { { type = "message", message = { role = "toolResult", toolName = "handoff", toolCallId = "r2",
+		isError = false, details = { id = "r2", to = 4, expects_reply = false, reply_to = "t1", delivered = true } } } }, nil, 1001)
+	check("a hand keeps the receipt that the receiver took it", kept.handoffs ~= nil and kept.handoffs[1].delivered == true)
+end
+
 -- Another agent's message that omp took as a steer belongs to the running
 -- turn (omp/FEED.md §4.3): before, it began a turn whose sender was that
 -- agent. A steer you type still starts a turn.

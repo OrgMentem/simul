@@ -1022,6 +1022,7 @@ export type Agent = {
 	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
 	reported: string?, -- the id of this turn's reply that its turn sender took, kept for the whole turn (Links.prepare)
 	task: string?, -- TurnFacts.task: the request this turn works on
+	re_question: boolean?, -- TurnFacts.re_question: the prompt answers a question of this agent (true) or its report or reply (false)
 	crew: number?,
 	hidden_in_crew: boolean?,
 	loose: boolean?, -- a loose child (Links.loose): its lead closed, or finished without using it
@@ -1289,6 +1290,12 @@ export type TurnFacts = {
 	-- when that expects a reply, else the one that an answered question of
 	-- this agent was about. Nil from a transcript read or an older writer.
 	task: string?,
+	-- What the prompt that began this turn answers (omp/FEED.md
+	-- `turn.re_question`): a question of this agent (true), or a hand of it
+	-- that asked nothing, such as its report (false). Nil when the prompt
+	-- answers nothing or names a hand the writer did not see, and from a
+	-- transcript read or an older writer.
+	re_question: boolean?,
 	-- The feed's `session_id` and `lineage`; kept while the feed is away
 	-- (a transcript read carries them over for the same session).
 	omp_session: string?,

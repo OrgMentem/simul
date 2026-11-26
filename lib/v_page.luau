@@ -217,17 +217,22 @@ end
 
 -- A failing check: what is wrong, then its fixes beside it (under it on the
 -- phone). A fix's act is `page-fix=<check>.<fix>`; the roster finds the fix in
--- the checks again, so no brief or path travels in an act. A worktree removal
--- asks for a second tap first.
-local function check_row(page: C.PageUi, check: any, i: number): any
+-- the checks again, so no brief travels in an act. A worktree removal's act
+-- also carries the path its button shows (`page-fix=<check>.<fix>:<path>`): a
+-- tap on a button that the page has not drawn again since a probe moved
+-- another leftover into its place must not act on that one. The removal asks
+-- for a second tap first, on the same folder: the ask is bound to the
+-- project's folder and the leftover's path (`page.confirm`), not to the fix's
+-- place in the list, and the button names the leftover.
+local function check_row(page: C.PageUi, check: any, i: number, cwd: string?): any
 	local acts: { any } = {}
 	for j, fix in check.fixes do
 		local id = tostring(i) .. "." .. tostring(j)
-		local confirm = fix.kind == "remove-worktree" and page.confirm == id
+		local confirm = fix.kind == "remove-worktree" and page.confirm ~= nil and page.confirm.cwd == cwd and page.confirm.path == fix.path
 		table.insert(acts, button(
 			"f" .. j,
-			if confirm then "Remove? tap again" else fix.label,
-			"page-fix=" .. id,
+			if confirm then fix.label .. "? tap again" else fix.label,
+			"page-fix=" .. id .. (if fix.kind == "remove-worktree" then ":" .. tostring(fix.path) else ""),
 			if confirm then "is-danger" else nil,
 			FIX_ICONS[fix.kind]
 		))
@@ -265,7 +270,7 @@ local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: num
 				table.insert(shown, U.div("ar-pg-pass", { U.icon("check"), U.text("ar-pg-ft", check.text, "t") }, "p" .. i))
 			else
 				failing += 1
-				table.insert(rows, check_row(page, check, i))
+				table.insert(rows, check_row(page, check, i, cwd))
 			end
 		end
 		if failing == 0 then
@@ -480,9 +485,22 @@ function Page.request(roster: any, cwd: string)
 	end
 end
 
+-- Whether the probe of `cwd` in `probes` offers to remove the leftover at `path`.
+local function offers_removal(probes: any, cwd: string, path: string): boolean
+	local probe: any = if type(probes) == "table" then probes[cwd] else nil
+	for _, check in Page.checks(probe, cwd) do
+		for _, fix in check.fixes do
+			if fix.kind == "remove-worktree" and fix.path == path then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Reads the host's probes (the roster calls it while a page is open or the
--- Health or Context layer is on); true when a probe changed (the view draws
--- again).
+-- Health or Context layer is on); true when a probe changed, or an ask for a
+-- removal was dropped (the view draws again).
 function Page.poll(roster: any): boolean
 	local ok, raw = pcall((Page.api or tern).kv.get, "probes_v1")
 	local map: any = if ok and type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then raw.projects else nil
@@ -496,14 +514,30 @@ function Page.poll(roster: any): boolean
 		for _, cwd in cwds do
 			local probe = map[cwd]
 			if type(probe) == "table" then
-				table.insert(parts, string.format("%s:%s:%s:%s:%s", cwd, tostring(probe.at), tostring(probe.busy), tostring(probe.note), tostring(probe.ok)))
+				-- The leftovers too: a probe that changes them with the same
+				-- time and note still draws the buttons again.
+				local leftovers: { string } = {}
+				for _, orphan in if type(probe.orphans) == "table" then probe.orphans else {} do
+					table.insert(leftovers, if type(orphan) == "table" then tostring(orphan.path) else "")
+				end
+				table.insert(parts, string.format("%s:%s:%s:%s:%s:%s", cwd, tostring(probe.at), tostring(probe.busy), tostring(probe.note), tostring(probe.ok), table.concat(leftovers, ",")))
 			end
 		end
 	end
 	local sig = table.concat(parts, "|")
 	roster.probes = map
+	-- A removal's ask holds only while the probe still offers that leftover: a
+	-- later probe that lists the path again is a leftover to ask about anew,
+	-- not the one the first tap was for.
+	local dropped = false
+	local page = roster.ui.page
+	local armed = if page ~= nil then page.confirm else nil
+	if armed ~= nil and not offers_removal(map, armed.cwd, armed.path) then
+		page.confirm = nil
+		dropped = true
+	end
 	if sig == roster.probes_sig then
-		return false
+		return dropped
 	end
 	roster.probes_sig = sig
 	return true
@@ -603,19 +637,26 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 			hooks.commit("primary", map_with(settings.primary, page.name, value))
 		end
 	elseif act == "page-fix" then
-		local i, j = string.match(value or "", "^(%d+)%.(%d+)$")
+		local i, j, shown = string.match(value or "", "^(%d+)%.(%d+):?(.*)$")
 		local probe: any = if cwd ~= nil and roster.probes ~= nil then roster.probes[cwd] else nil
 		local check = Page.checks(probe, cwd, C.budget(settings))[tonumber(i) or 0]
 		local fix = if check ~= nil then check.fixes[tonumber(j) or 0] else nil
 		if fix == nil or cwd == nil then
 			return true
 		end
+		-- A removal acts only on the leftover its button showed.
+		if fix.kind == "remove-worktree" and shown ~= fix.path then
+			return true
+		end
 		if fix.kind == "agent" then
 			page.back_at = "checks"
 			hooks.open_new(cwd, fix.brief)
 		elseif fix.kind == "remove-worktree" then
-			if page.confirm ~= value then
-				page.confirm = value
+			-- The second tap must be on the folder the first one asked about: a
+			-- new probe can put another leftover at the same place in the list.
+			local armed = page.confirm
+			if armed == nil or armed.cwd ~= cwd or armed.path ~= fix.path then
+				page.confirm = { cwd = cwd, path = fix.path }
 			else
 				page.confirm = nil
 				append("probe_actions", function(current: any): any

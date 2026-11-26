@@ -98,7 +98,10 @@ or the folder name. The folder and Tern session keep their original names.
   context. **Fix with agent** prepares a message in the project folder for
   you to review before sending. For a start over budget, choose **Tighten with agent** or use **Change the budget** to open [**Settings → Projects → Start budget**](settings.md#start-budget).
 - For leftover Git worktrees and confirmed task clones, select **Remove**
-  twice to confirm. Checkouts and task folders that another storage
+  twice to confirm. After the first tap the button names the folder:
+  **Remove NAME? tap again**. If the list changes before the second tap,
+  so that the folder is gone, the question is dropped and you tap again
+  for the next folder. Checkouts and task folders that another storage
   system manages have no Remove action. Remove refuses a task folder
   with uncommitted changes, a stash, or a commit that no remote holds.
 - **The start of a new agent** shows how many tokens omp loads before

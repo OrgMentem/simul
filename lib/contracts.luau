@@ -1376,10 +1376,11 @@ export type AskKeys = { pane: number, question: string, at: number }
 export type Saving = { id: string, question: string, n: number, text: string, base: Dialog, truth: Dialog?, at: number, done_at: number? }
 -- The project page keeps one appearance draft until Save or Cancel. Its title
 -- and path are independent text buffers; the current field can also be nil.
--- `confirm` names the fix that needs a second tap ("<check>.<fix>").
+-- `confirm`: the worktree removal that asks a second tap (the project's folder
+-- and the leftover's path: the second tap must be on the same one).
 -- `back_at`: the section a new-agent form started from it scrolls back to
 -- when the form leaves (lib/new_agent.luau `restore`).
-export type PageUi = { name: string, edit: any?, confirm: string?, passing: boolean?, asked: number?, back_at: string? }
+export type PageUi = { name: string, edit: any?, confirm: { cwd: string, path: string }?, passing: boolean?, asked: number?, back_at: string? }
 -- The marks' tray for one agent's turn (lib/asks.luau): `key` names the
 -- turn; folded (nil: folded until the first tap on a mark), whether a tap on
 -- a mark unfolded it (`auto`: a phone keeps it behind its ask button), and

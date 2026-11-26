@@ -526,17 +526,97 @@ do
 		end
 	end
 	check("fixes: the fixture's probe has an agent fix and a worktree removal", found.agent ~= nil and found["remove-worktree"] ~= nil, table.concat({ tostring(found.agent), tostring(found["remove-worktree"]) }, " "))
+	-- A removal's act carries the path its button shows.
+	local remove_act = (found["remove-worktree"] :: string) .. ":/Users/me/.omp/wt/t012345678"
 	Page.act(roster, "page-fix", found.agent, hooks)
 	check("fix agent: the new-agent form opens in the folder with the brief", log[#log] == "new " .. CWD .. " true", log[#log])
-	Page.act(roster, "page-fix", found["remove-worktree"], hooks)
-	check("fix remove: the first tap asks again and writes nothing", roster.ui.page.confirm == found["remove-worktree"] and store.probe_actions == nil)
-	check("fix remove: the button then says so", string.find(Fake.text(tree(ctx)), "Remove? tap again", 1, true) ~= nil)
-	Page.act(roster, "page-fix", found["remove-worktree"], hooks)
+	Page.act(roster, "page-fix", remove_act, hooks)
+	check("fix remove: the first tap asks again, bound to the folder and the leftover's path, and writes nothing", roster.ui.page.confirm ~= nil and roster.ui.page.confirm.cwd == CWD and roster.ui.page.confirm.path == "/Users/me/.omp/wt/t012345678" and store.probe_actions == nil)
+	check("fix remove: the button then names the leftover", string.find(Fake.text(tree(ctx)), "Remove t012345678? tap again", 1, true) ~= nil)
+	Page.act(roster, "page-fix", remove_act, hooks)
 	local action = if store.probe_actions ~= nil then store.probe_actions[1] else nil
 	check("fix remove: the second tap appends the action for the host", action ~= nil and action.cwd == CWD and action.op == "remove-worktree" and string.find(action.path, "/wt/", 1, true) ~= nil and type(action.at) == "number" and roster.ui.page.confirm == nil)
-	Page.act(roster, "page-fix", found["remove-worktree"], hooks)
+	Page.act(roster, "page-fix", remove_act, hooks)
 	Page.act(roster, "page-pass", nil, hooks)
 	check("fix remove: another act between the taps drops the ask", roster.ui.page.confirm == nil)
+	-- Two leftovers, then a new probe that has only the second: it moves into
+	-- the place the first held. A tap there must not remove it unasked.
+	local WT = "/Users/me/.omp/wt/"
+	local both = probe(CWD, { orphans = { { path = WT .. "t1111111111", reason = "leftover" }, { path = WT .. "t2222222222", reason = "leftover" } } })
+	local only_second = probe(CWD, { orphans = { { path = WT .. "t2222222222", reason = "leftover" } } })
+	local function remove_id(p: any, path: string): string?
+		for i, check_ in Checks.of(p, CWD) do
+			for j, fix in check_.fixes do
+				if fix.kind == "remove-worktree" and fix.path == path then return i .. "." .. j end
+			end
+		end
+		return nil
+	end
+	store = {}
+	roster.probes, ctx.probes = { [CWD] = both }, { [CWD] = both }
+	local place = remove_id(both, WT .. "t1111111111") :: string
+	check("two leftovers: the second tap's place is the one the second leftover takes after the first goes", remove_id(only_second, WT .. "t2222222222") == place)
+	Page.act(roster, "page-fix", place .. ":" .. WT .. "t1111111111", hooks)
+	local asked = Fake.text(tree(ctx))
+	check("two leftovers: only the leftover asked about says tap again", string.find(asked, "Remove t1111111111? tap again", 1, true) ~= nil and string.find(asked, "t2222222222? tap again", 1, true) == nil, asked)
+	roster.probes, ctx.probes = { [CWD] = only_second }, { [CWD] = only_second }
+	check("a new probe without the first leftover: the second is not shown as asked about", string.find(Fake.text(tree(ctx)), "tap again", 1, true) == nil)
+	Page.act(roster, "page-fix", place .. ":" .. WT .. "t2222222222", hooks)
+	check("a tap at the same place asks about the leftover now there and removes nothing", store.probe_actions == nil and roster.ui.page.confirm ~= nil and roster.ui.page.confirm.path == WT .. "t2222222222")
+	check("the button names the leftover now asked about", string.find(Fake.text(tree(ctx)), "Remove t2222222222? tap again", 1, true) ~= nil)
+	Page.act(roster, "page-fix", place .. ":" .. WT .. "t2222222222", hooks)
+	check("the second tap on that leftover removes it, by its own path", store.probe_actions ~= nil and #store.probe_actions == 1 and store.probe_actions[1].path == WT .. "t2222222222" and store.probe_actions[1].cwd == CWD and roster.ui.page.confirm == nil)
+	-- The ask drops once a probe no longer offers the leftover, so a later
+	-- probe that lists the same path again is asked about anew: one tap on it
+	-- removes nothing.
+	local function polled(p: any, at: number)
+		local changed: any = table.clone(p)
+		changed.at = at
+		store = { probes_v1 = { schema = 1, projects = { [CWD] = changed } } }
+		local drew = Page.poll(roster)
+		ctx.probes = roster.probes
+		return drew
+	end
+	roster.probes_sig = nil
+	polled(both, NOW + 1)
+	Page.act(roster, "page-fix", place .. ":" .. WT .. "t1111111111", hooks)
+	check("poll: the first leftover is asked about", roster.ui.page.confirm ~= nil and roster.ui.page.confirm.path == WT .. "t1111111111")
+	polled(both, NOW + 2)
+	check("poll: a new probe that still offers it keeps the ask", roster.ui.page.confirm ~= nil and roster.ui.page.confirm.path == WT .. "t1111111111")
+	check("poll: a probe without that leftover drops the ask, and the page draws again", polled(only_second, NOW + 3) == true and roster.ui.page.confirm == nil)
+	polled(both, NOW + 4)
+	check("poll: the same path listed again is not asked about", roster.ui.page.confirm == nil and string.find(Fake.text(tree(ctx)), "tap again", 1, true) == nil)
+	Page.act(roster, "page-fix", place .. ":" .. WT .. "t1111111111", hooks)
+	check("poll: one tap on it asks again and removes nothing", store.probe_actions == nil and roster.ui.page.confirm ~= nil and roster.ui.page.confirm.path == WT .. "t1111111111")
+	roster.ui.page.confirm = nil
+	-- The second leftover is armed; a probe then removes the first within the
+	-- same second, with the same time and note, so the page may not have drawn
+	-- again. The first leftover's old button still sends its place in the list,
+	-- which now holds the armed second leftover: that tap must queue nothing.
+	store = {}
+	roster.probes, ctx.probes = { [CWD] = both }, { [CWD] = both }
+	local place2 = remove_id(both, WT .. "t2222222222") :: string
+	check("two leftovers: the buttons carry the path they show", place2 ~= place)
+	Page.act(roster, "page-fix", place2 .. ":" .. WT .. "t2222222222", hooks)
+	check("the second leftover is asked about", roster.ui.page.confirm ~= nil and roster.ui.page.confirm.path == WT .. "t2222222222")
+	roster.probes, ctx.probes = { [CWD] = only_second }, { [CWD] = only_second }
+	Page.act(roster, "page-fix", place .. ":" .. WT .. "t1111111111", hooks)
+	check("the old first button's tap queues nothing, though its place now holds the armed leftover", store.probe_actions == nil)
+	Page.act(roster, "page-fix", place, hooks)
+	check("an act without a path queues nothing for a removal", store.probe_actions == nil)
+	Page.act(roster, "page-fix", place .. ":" .. WT .. "t2222222222", hooks)
+	check("the button now at that place removes the armed leftover by its own path", store.probe_actions ~= nil and #store.probe_actions == 1 and store.probe_actions[1].path == WT .. "t2222222222")
+	-- A probe that changes only the leftovers (same time, note and result)
+	-- draws the page again.
+	store = { probes_v1 = { schema = 1, projects = { [CWD] = both } } }
+	roster.probes_sig = nil
+	Page.poll(roster)
+	local fewer: any = table.clone(both)
+	fewer.orphans = only_second.orphans
+	store = { probes_v1 = { schema = 1, projects = { [CWD] = fewer } } }
+	check("poll: a probe with other leftovers and the same time draws again", Page.poll(roster) == true)
+	roster.ui.page.confirm = nil
+	roster.probes, ctx.probes = { [CWD] = value }, { [CWD] = value }
 	local opened: string? = nil
 	for i, check_ in Checks.of(value, CWD) do
 		for j, fix in check_.fixes do

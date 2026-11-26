@@ -1,5 +1,72 @@
 # Simul changelog
 
+## Changes in 0.259.0
+
+Fixes from the 2026-11-26 audits. Each fix was checked against this
+release's code first and then reviewed. Findings that no longer applied
+(the background areas agent and the paste-and-Enter handoff are gone;
+Tern 0.9.16 and later no longer drop due timers) were closed without
+code.
+
+- **Restart and bring here stop omp only when they can finish.** An
+  own-program restart takes the pane-layout lock before it stops omp, and
+  checks the foreground process again after it gets the lock. The lock is
+  in your own temporary folder, not a shared path in `/tmp`. A failure
+  after omp stopped says so and says where to resume it. When omp outlives
+  its closed pane, bring here says the pane closed and the row leaves; a
+  time-out it cannot judge says the pane may be closed.
+- **Commands Simul types or copies are quoted for fish too.** A quote or
+  backslash in a folder or session name is written outside single quotes,
+  so fish and POSIX shells read it the same way. A name with a control
+  character gets no typed command, no copied command and no bring here,
+  and the roster does not count that agent as restartable.
+- **Private folders for pasted files.** Pasted images, long pasted text
+  and the classifier's pause marker live in your own private temporary
+  folder (mode 700, new files only). A temporary agent starts in a new
+  folder that Simul makes there. A paste or temporary start that fails on
+  that folder says which folder and why. A draft that names a paste file
+  outside the folder is not sent as bare text.
+- **Leftover task folders keep unpushed work.** The project page no
+  longer deletes a leftover clone whose only copy of work is a
+  detached-HEAD commit, a stash or a tag. A removal's second tap acts only
+  on the folder that the first tap asked about.
+- **A closed roster's list frees its data.** Deleting a roster list
+  removes the slot file that held it; the offline kv sweep removes the
+  rest. `kv-sweep.sh --apply` refuses to run while Tern runs, saves the
+  slot files it removes with its backup, and prints how to put them back.
+- **Layers keep their last counts when a read fails.** A failed forge
+  read (signed out, offline, refused, rate-limited) keeps each project's
+  last counts instead of clearing them. Git reads run no program a
+  repository's own settings name; a repository with its own filter driver
+  shows no git facts.
+- **Classifier failures.** A model omp cannot use no longer pauses the
+  classifier for 10 minutes. Settings shows the last failure under the
+  model row, with its time and the real end of any pause, and the model
+  row says which turns are sent, what they hold and whose quota they use.
+- **The feed file keeps its size bound.** The omp extension never writes
+  a feed over 61 440 bytes: it sheds detail in a fixed order, shortens
+  the prompt (keeping a handoff's envelope line whole) instead of dropping
+  it, and bounds model names and ids. A document that still cannot fit is
+  not written. A subagent whose agent name has a capital letter shows once,
+  not twice. The feed reader forgets sessions it no longer lists.
+- **The export and the bar.** The attention file is mode 600 in a folder
+  made mode 700. A file the bar cannot use hides the pill and is reported
+  once in SketchyBar's log. Hyper+A still brings Tern forward when the
+  export is stale. Kanata's port is trusted only while root's kanata
+  listens on it. ⌃⌥⌘1–5 jump to the agent the bar shows, in the window
+  that exported it.
+- **Smaller fixes.** A nested repeat in an areas pattern no longer stalls
+  the window. Session summaries read only the last 256 KB of each file,
+  and the preview says when no reply was found in that part. A lone
+  surrogate in the areas file reads as U+FFFD. Simul's look at your panes
+  goes on after a failed read of its settings. The roster keeps at most
+  2000 subagent files' details instead of every one it ever saw. An
+  unlinked omp agent no longer gets a parked agent's transcript in the
+  same folder.
+- **Docs.** Install lists every command id; on Linux and Windows only the
+  next-attention and back commands have keys. DESIGN.md and PRODUCT.md
+  match the code again.
+
 ## Changes in 0.258.3
 
 - **"Desktop", not "Mac", where a setting means any computer** (user,

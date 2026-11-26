@@ -3121,7 +3121,8 @@ export default function simulFeed(pi: FeedApi) {
 	function handed<T>(result: T, ctx: FeedCtx | undefined): T {
 		const cell = ctx?.programmatic === true ? str(ctx.parentToolCallId) : null;
 		if (cell === null || role !== "main" || feed === undefined || feed.closed) return result;
-		if (!feed.tools.some(t => t.id === cell && t.ended_at === null)) return result;
+		// A live start, not a row that a replay (`/tree`, a branch) rebuilt from the session with no times.
+		if (!feed.tools.some(t => t.id === cell && t.started_at !== null && t.ended_at === null)) return result;
 		feed.recordHand(obj(result)?.details, nowS());
 		feed.dirty();
 		return result;

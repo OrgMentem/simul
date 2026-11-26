@@ -916,6 +916,10 @@ try {
 	const later = record(record(await spawn.execute("js-spawn-3", { prompt: "Old cell again", reports_to: "me" }, undefined, undefined, cellCtx("cell1"))).details);
 	assert.ok(!flush().turn.hands.some(hand => hand.id === later.id), "an old cell's delivery is not a later turn's hand");
 	emit("tool_execution_end", { toolCallId: "cell2", toolName: "eval", result: {} });
+	// A call row that the feed rebuilt from the session (a replay) has no live start: no hand.
+	message("assistant", [call("cell3", "eval")], { stopReason: "toolUse" });
+	const replayed = record(record(await spawn.execute("js-spawn-4", { prompt: "Replayed cell", reports_to: "me" }, undefined, undefined, cellCtx("cell3"))).details);
+	assert.ok(!flush().turn.hands.some(hand => hand.id === replayed.id), "a replayed call row is not a running cell");
 	console.log("ok   spawn: a tab or split runs omp with its lineage and a handoff envelope, checks its arguments, and records a hand");
 	// Each spawn runs Tern under the OS lock of the pane's Tern daemon.
 	assert.ok(locks.length >= 2 && locks.every(lock => lock.at(-1) === spawnLock), "every spawn locks the daemon's spawn.lock");

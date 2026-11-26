@@ -11,8 +11,9 @@
 -- writer and is named after an id both sides already know (a roster pane, a
 -- window key). Every value carries `schema`; a reader ignores any other value.
 -- The 0.13 keys (`roster`, `roster_action`, `roster_handled`) have no reader
--- and no writer; `tools/kv-sweep.sh` removes them, and leaked `roster_v2:<pane>`
--- lists of closed rosters, from a kv.json offline.
+-- and no writer; `tools/kv-sweep.sh` removes them, and leaked lists of closed
+-- rosters (`roster_v2:<pane>`, `store_v1:roster_v2:<pane>` and its slot
+-- files), from a kv.json offline.
 
 local Cold = require("./cold")
 local Mark = require("./project_mark")

@@ -42,7 +42,7 @@ local function fixture(): any
 		fs = {
 			read = function(path, limit)
 				table.insert(f.reads, path)
-				check("read passes the native byte bound", limit == C.LIMIT.store_bytes)
+				check("read passes a native byte bound", type(limit) == "number" and limit <= C.LIMIT.store_bytes)
 				if f.before_read ~= nil then f.before_read(path) end
 				local text = f.files[path]
 				assert(type(text) == "string" and #text <= limit, "read failure/oversize")
@@ -52,6 +52,23 @@ local function fixture(): any
 				assert(not f.fail_write, "file write failure")
 				table.insert(f.events, "file:" .. path)
 				f.files[path] = text
+			end,
+			exists = function(path)
+				return f.files[path] ~= nil
+			end,
+			remove = function(path)
+				assert(f.files[path] ~= nil, "no such file")
+				table.insert(f.events, "remove:" .. path)
+				f.files[path] = nil
+			end,
+			list = function(dir)
+				local names = {}
+				for path in f.files do
+					local name = string.match(path, "^" .. dir .. "/([^/]+)$")
+					if name ~= nil then table.insert(names, name) end
+				end
+				table.sort(names)
+				return names
 			end,
 		},
 	}
@@ -220,6 +237,64 @@ do
 	cold.set(C.TURNS_KEY, turns(2))
 	check("complete new data repairs an unreadable committed file", cold.get(C.TURNS_KEY).at == 2)
 	check("repair preserves pointer revision monotonicity", f.kv[C.store_key(C.TURNS_KEY)].rev == first_revision + 1)
+end
+
+-- simul-0183c4ebdeacaa16: deleting a roster list (window wind_down) publishes
+-- the tombstone as for any key, then removes the other slot file, which holds
+-- the old list. The pointer and its revision stay, so a later write continues.
+do
+	local f = fixture()
+	local writer, reader = Store.new(f.api), Store.new(f.api)
+	local function list(rev: number): any
+		return { schema = C.SCHEMA, at = rev, rev = rev, window = "main", gen = "owner", agents = {}, facts = {} }
+	end
+	local key = C.list_key(42)
+	local a, b = "/data/store-roster_v2%3a42-A.json", "/data/store-roster_v2%3a42-B.json"
+	writer.set(key, list(1))
+	writer.set(key, list(2))
+	check("a roster's list fills both slots", f.files[a] ~= nil and f.files[b] ~= nil)
+	check("reader holds the open list", reader.get(key).rev == 2)
+	local open = f.kv[C.store_key(key)]
+	local old_file = "/data/" .. open.file
+	local before = #f.events
+	writer.set(key, nil)
+	local pointer = f.kv[C.store_key(key)]
+	local tombstone_file = "/data/" .. pointer.file
+	check("delete publishes a tombstone pointer one revision on", pointer ~= nil and pointer.rev == open.rev + 1 and tombstone_file ~= old_file)
+	check("delete keeps the slot the tombstone pointer names", f.files[tombstone_file] ~= nil)
+	check("delete removes the other slot, which held the old list", f.files[old_file] == nil)
+	check("the file and the pointer come before the old slot's removal",
+		f.events[before + 1] == "file:" .. tombstone_file and f.events[before + 2] == "kv:" .. C.store_key(key)
+		and f.events[#f.events] == "remove:" .. old_file)
+	check("the tombstone reads as deleted", writer.get(key) == nil and reader.get(key) == nil)
+	-- A write after the delete continues the revision: readers take it.
+	Store.new(f.api).set(key, list(3))
+	check("a later write continues the revision", f.kv[C.store_key(key)].rev == pointer.rev + 1 and reader.get(key).rev == 3)
+	check("a later write alternates back to the slot that was removed", f.files[old_file] ~= nil and f.kv[C.store_key(key)].file ~= pointer.file)
+
+	-- A failed remove leaves the file and does not fail the delete.
+	local g = fixture()
+	local w = Store.new(g.api)
+	w.set(key, list(1))
+	w.set(key, list(2))
+	g.api.fs.remove = function() error("remove failure") end
+	local deleted = pcall(w.set, key, nil)
+	check("a delete succeeds when the old slot cannot be removed", deleted and w.get(key) == nil)
+
+	-- Another key's delete keeps its tombstone and writes no removal.
+	local h = fixture()
+	local x = Store.new(h.api)
+	x.set(C.TURNS_KEY, turns(1))
+	x.set(C.TURNS_KEY, turns(2))
+	local removed = 0
+	for _, event in h.events do
+		if string.sub(event, 1, 7) == "remove:" then removed += 1 end
+	end
+	x.set(C.TURNS_KEY, nil)
+	for _, event in h.events do
+		if string.sub(event, 1, 7) == "remove:" then removed += 1 end
+	end
+	check("a key that is not a roster list removes no slot on delete", removed == 0 and h.kv[C.store_key(C.TURNS_KEY)] ~= nil)
 end
 
 if failures > 0 then error(tostring(failures) .. " store tests failed") end

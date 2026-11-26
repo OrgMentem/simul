@@ -69,6 +69,14 @@ local function shape(key: string, value: any): boolean
 	return false
 end
 
+-- A roster list's key names its pane, and Tern never gives a pane id again: a
+-- delete publishes the tombstone as for any key, then removes the other slot
+-- file, which holds the old list. Its pointer, with its revision, and the small
+-- tombstone file stay (`tools/kv-sweep.sh --stale-lists` removes them offline).
+local function reclaimable(key: string): boolean
+	return string.match(key, "^roster_v2:%d+$") ~= nil
+end
+
 function Store.new(api: any): any
 	local memo: { [string]: any } = {}
 	local cleaned: { [string]: boolean } = {}
@@ -132,6 +140,16 @@ function Store.new(api: any): any
 		Kv.set(api, C.store_key(key), { file = file, rev = rev })
 		held.high = rev
 		cleanup(key)
+		-- The old list goes; the slot the tombstone pointer names stays, so the
+		-- revision goes on if a value is ever written again. A failed remove
+		-- leaves the file for the offline sweep: the delete itself is done.
+		if value == nil and reclaimable(key) then
+			local other = filename(key, if slot == "A" then "B" else "A")
+			pcall(function()
+				local path = api.plugin.data .. "/" .. other
+				if api.fs.exists(path) then api.fs.remove(path) end
+			end)
+		end
 	end
 	-- Writer-only reload/migration. Readers never accept legacy payload keys.
 	-- A cold writer cannot overwrite a committed value it could not restore.

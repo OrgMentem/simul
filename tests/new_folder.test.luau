@@ -104,6 +104,13 @@ do
 			and NewFolder.temp_result(0, false, "/t/" .. S .. ".a\n/t/x\n", "", S) == nil
 			and NewFolder.temp_result(0, false, "/t/../" .. S .. ".a\n", "", S) == nil
 			and NewFolder.temp_result(-1, true, "", "", S) == nil)
+	local dots = NewFolder.temp_result(0, false, "/var/T/a..b/omp-scratch/" .. S .. ".Ab12Cd\n", "", S)
+	check("temp_result: two dots inside a folder's name are a plain name", dots == "/var/T/a..b/omp-scratch/" .. S .. ".Ab12Cd")
+	check("temp_result: a name that ends in dots is a plain name too", NewFolder.temp_result(0, false, "/var/T/x../omp-scratch/" .. S .. ".Ab12Cd\n", "", S) ~= nil)
+	local up, up_why = NewFolder.temp_result(0, false, "/var/T/../" .. S .. ".Ab12Cd\n", "", S)
+	check("temp_result: a .. part is refused, the made folder named", up == nil and up_why ~= nil and string.find(up_why, "/var/T/../" .. S .. ".Ab12Cd", 1, true) ~= nil and string.find(up_why, "exited", 1, true) == nil, up_why)
+	local odd, odd_why = NewFolder.temp_result(0, false, "/var/T/omp-scratch/other.Ab12Cd\n", "", S)
+	check("temp_result: a folder of another name is refused, the made folder named", odd == nil and odd_why ~= nil and string.find(odd_why, "/var/T/omp-scratch/other.Ab12Cd", 1, true) ~= nil and string.find(odd_why, "exited", 1, true) == nil, odd_why)
 	local argv = NewFolder.temp_argv("/p/tools/private-dir.sh", S)
 	check("temp_argv: sh -c, the script, then private-dir.sh and the stamp", argv[1] == "/bin/sh" and argv[2] == "-c" and argv[5] == "/p/tools/private-dir.sh" and argv[6] == S)
 end

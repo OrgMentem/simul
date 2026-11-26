@@ -189,17 +189,25 @@ function NewFolder.temp_argv(private: string, stamp: string): { string }
 end
 
 -- The folder the process made: one full path on its line whose name starts
--- with the stamp and a dot. Returns it, or nil and why.
+-- with the stamp and a dot, and none of whose parts is `.` or `..` (a part: a
+-- TMPDIR such as /tmp/a..b is a plain folder). Returns it, or nil and why. A
+-- path that is refused is named, because the process has made that folder.
 function NewFolder.temp_result(status: number, timed_out: boolean, stdout: string, stderr: string, stamp: string): (string?, string?)
 	if timed_out then
 		return nil, "making the temp folder took longer than 5 s"
 	end
 	local path = string.match(stdout, "^(/[^\n]+)\n?$")
-	if status == 0 and path ~= nil and string.find(path, "..", 1, true) == nil then
+	if status == 0 and path ~= nil then
+		for part in string.gmatch(path, "[^/]+") do
+			if part == "." or part == ".." then
+				return nil, "the temp folder " .. string.sub(path, 1, 160) .. " has a . or .. in its path, so it is not used"
+			end
+		end
 		local name = string.match(path, "([^/]+)$")
 		if name ~= nil and string.sub(name, 1, #stamp + 1) == stamp .. "." then
 			return path, nil
 		end
+		return nil, "the temp folder " .. string.sub(path, 1, 160) .. " is not named for this start, so it is not used"
 	end
 	local words = string.match(stderr, "^%s*(.-)%s*$") :: string
 	return nil, if words ~= "" then "temp folder: " .. string.sub(words, 1, 160) else string.format("making the temp folder exited %d", status)

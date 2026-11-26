@@ -203,16 +203,15 @@ local function lane_toggle(ctx: C.ViewCtx): any
 	for _, lane in pair do
 		local on = cur == lane
 		-- Cards on their way out no longer count (Model.settled_count). The
-		-- working half adds the agents that work inside a crew card in needs
-		-- you (`1+2`, Top.spill), since no card of its lane stands for them.
+		-- working half also counts its agents (`4(8)`, Top.count_text).
 		local n = if list ~= nil then Model.settled_count(ctx, list, lane :: C.Lane, counts[lane]) else counts[lane]
-		local spill = if lane == "working" then Top.spill(list) else 0
+		local busy = if lane == "working" then Top.working_agents(ctx, list) else n
 		local up = ctx.bumped ~= nil and ctx.bumped[lane] == true
-		local class = "ar-row-half is-" .. lane .. (if on then " is-on" else "") .. (if n == 0 and spill == 0 then " is-zero" elseif lane == "needs" then " is-hot" else "") .. Snooze.lane_class(ctx, lane)
+		local class = "ar-row-half is-" .. lane .. (if on then " is-on" else "") .. (if n == 0 and busy == 0 then " is-zero" elseif lane == "needs" then " is-hot" else "") .. Snooze.lane_class(ctx, lane)
 		table.insert(kids, U.div(class, {
-			if on then U.text("ar-row-l", SHORT[lane], "l") else lane_mark(lane, n + spill),
+			if on then U.text("ar-row-l", SHORT[lane], "l") else lane_mark(lane, math.max(n, busy)),
 			U.text("ar-row-n" .. (if up then " is-up" .. (if n % 2 == 0 then " is-even" else "") else ""),
-				tostring(n) .. (if spill > 0 then "+" .. tostring(spill) else ""), "n"),
+				Top.count_text(ctx, list, lane, n), "n"),
 		}, lane))
 	end
 	local next_lane = if cur == "needs" then "working" else "needs"

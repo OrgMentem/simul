@@ -87,15 +87,6 @@
 	font-weight: 600;
 }
 
-/* The agents that work inside a crew card in needs you (`+1 in crews`,
-   Top.spill): no card of the working lane stands for them. */
-.ar-lhead-spill {
-	flex: none;
-	font-size: 11.5px;
-	color: var(--t3);
-	font-variant-numeric: tabular-nums;
-}
-
 /* Tern shows scrollbars only on hover, so the lane fades its bottom (user, 2026-10-31: "doesn't seem to have a scroller"). Padding and scroll-padding keep the last card and reply field clear of the fade. Right gutter separates the lane and card scrollbars. */
 .ar-lane-body {
 	display: flex;

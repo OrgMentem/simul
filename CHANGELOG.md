@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.260.0
+
+- **The working count reads cards, then agents** (user, 2026-11-26:
+  "it makes more sense to show 4(8) where 4 is the number of working
+  cards, 8 the number of working agents"). The working lane header and
+  the phone's lane toggle showed working cards plus the agents that work
+  inside a crew card in needs you (`+2 in crews`, `1+2`). They now show
+  `4(8)`: 4 working cards and 8 working agents. The agents count each
+  agent whose own lane is working, the working members of every crew
+  card included, plus the closed windows' working rows. When the two
+  numbers are the same, the count is one number. An empty working lane
+  still says how many agents work in a crew card in Needs you.
+- **Checks.** `tests/view_agents.test.luau` checks `cards(agents)` in the
+  header and on the toggle. Not seen in a sandbox or on the iPhone; at
+  360 px the toggle had room for `Working 1+2` only (0.220.3), so a
+  two-digit agent count may be cut there.
+
 ## Changes in 0.259.2
 
 - **The × on a pasted image or text follows the theme** (user,

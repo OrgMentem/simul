@@ -19,7 +19,7 @@ To include those agents here, use [**Settings → Display → List the agents of
 
 Each agent belongs to one lane. The count beside the lane name counts the cards in the lane, parked agents included.
 A crew counts once, in the lane of its card.
-When agents of a crew work while its card is in **Needs you**, the working count adds them: `+2 in crews` in the lane header, `1+2` on the phone's lane toggle.
+The working count shows cards and agents when they differ: `4(8)` means 4 working cards and 8 working agents. The agents include the working members inside crew cards, in any lane.
 The status line and the widget count every working agent.
 When you open Agents, the first card in **Needs you** opens if anything waits for you.
 

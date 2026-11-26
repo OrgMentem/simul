@@ -2333,15 +2333,17 @@ do
 	check("crew body actions name picked member", table.find(acts_under(Fake.by_class(tree, "ar-crew")[1]), "sheet-close=101") ~= nil)
 	check("a crew counts once, in its card's lane", Top.counts(ctx.list).needs == #Model.lane(ctx.list, "needs")
 		and Top.counts(ctx.list).working == #Model.lane(ctx.list, "working") and Top.counts(ctx.list).idle == #Model.lane(ctx.list, "idle"))
-	local in_crews = ctx.list.facts.in_crews
-	ctx.list.facts.in_crews = { needs = 0, working = 2, idle = 0 }
-	local spill_tree = app_of(ctx)
-	local spill = Fake.path(spill_tree, "main.app.body.lanes." .. STACK.working .. ".working.head.t.spill")
-	check("the working header names the agents that work inside a crew card", spill ~= nil and spill.p.text == "+2 in crews")
-	local half = Fake.path(spill_tree, "main.app.row.lane.working")
+	local counts = ctx.list.facts.counts
+	local cards = #Model.lane(ctx.list, "working")
+	ctx.list.facts.counts = { needs = counts.needs, working = cards + 5, idle = counts.idle }
+	local busy_tree = app_of(ctx)
+	local want = tostring(cards) .. "(" .. tostring(cards + 5) .. ")"
+	local head_n = Fake.path(busy_tree, "main.app.body.lanes." .. STACK.working .. ".working.head.n")
+	check("the working header counts cards, then agents", head_n ~= nil and head_n.p.text == want)
+	local half = Fake.path(busy_tree, "main.app.row.lane.working")
 	local half_n = if half ~= nil then Fake.by_key(half, "n") else nil
-	check("the lane toggle adds them to the working cards", half_n ~= nil and half_n.p.text == tostring(#Model.lane(ctx.list, "working")) .. "+2")
-	ctx.list.facts.in_crews = in_crews
+	check("the lane toggle counts working cards, then agents", half_n ~= nil and half_n.p.text == want)
+	ctx.list.facts.counts = counts
 	local lamps = Fake.by_class(tree, "ar-crew-dot")
 	check("the crew header has a lamp per worker in its own lane, and no pointer row elsewhere", #lamps == 2
 		and #Fake.by_class(tree, "ar-crew-pointer") == 0)

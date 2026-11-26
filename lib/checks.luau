@@ -10,9 +10,9 @@ local U = require("./ui")
 local Checks = {}
 
 -- kind "agent" (`brief`: opens the new-agent form with it), "remove-worktree"
--- (`path`), "open-file" (`path`), "omp" (`screen`), "probe" (probe again) or
+-- (`path`), "open-file" (`path`), "probe" (probe again) or
 -- "settings" (`tab`: opens that Settings tab, lib/v_sheets.luau `page_named`).
-export type Fix = { kind: string, label: string, brief: string?, path: string?, screen: string?, tab: string? }
+export type Fix = { kind: string, label: string, brief: string?, path: string?, tab: string? }
 export type Check = { id: string, ok: boolean, text: string, sub: string?, fixes: { Fix } }
 
 -- A loaded context file is big over this many tokens, or over this share of the start.

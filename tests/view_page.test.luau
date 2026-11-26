@@ -543,24 +543,12 @@ do
 			if fix.kind == "open-file" and opened == nil then opened = i .. "." .. j end
 		end
 	end
-	if opened ~= nil then
-		Page.act(roster, "page-fix", opened, hooks)
-		check("fix open-file: it asks the window to open the path", string.sub(log[#log], 1, 17) == "action open-file ")
-	end
-	local screen: string? = nil
-	local pending = probe(CWD, { files = { loaded = { CWD .. "/a.md" }, shadowed = {}, tokens = { [CWD .. "/a.md"] = 9000 } }, total = 30000 })
-	for i, check_ in Checks.of(pending, CWD) do
-		for j, fix in check_.fixes do
-			if fix.kind == "omp" and screen == nil then
-				screen = i .. "." .. j
-				roster.probes = { [CWD] = pending }
-				Page.act(roster, "page-fix", screen, hooks)
-				check("fix omp: it asks the window for the screen in the folder", string.sub(log[#log], 1, 17) == "action omp-screen", log[#log])
-			end
-		end
-	end
+	check("fix open-file: the fixture's probe has an open-file fix", opened ~= nil)
+	Page.act(roster, "page-fix", opened or "0.0", hooks)
+	check("fix open-file: it asks the window to open the path", string.sub(log[#log], 1, 17) == "action open-file ", log[#log])
+	local logged, actions, confirm = #log, store.probe_actions, roster.ui.page.confirm
 	Page.act(roster, "page-fix", "99.9", hooks)
-	check("fix: an unknown one does nothing", true)
+	check("fix: an unknown one does nothing", #log == logged and store.probe_actions == actions and roster.ui.page.confirm == confirm)
 end
 
 -- Keys -------------------------------------------------------------------------------------------------------------

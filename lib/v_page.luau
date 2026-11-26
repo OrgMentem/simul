@@ -630,8 +630,6 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 			end
 		elseif fix.kind == "open-file" then
 			hooks.action("open-file", { path = fix.path })
-		elseif fix.kind == "omp" then
-			hooks.action("omp-screen", { cwd = cwd, screen = fix.screen })
 		elseif fix.kind == "probe" then
 			Page.request(roster, cwd)
 		elseif fix.kind == "settings" and fix.tab ~= nil then

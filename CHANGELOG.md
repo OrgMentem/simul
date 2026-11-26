@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.253.1
+
+- **A lead that spawns its workers from an eval cell waits under them**
+  (user, 2026-11-26: "the rumen crew card is waiting on its workers. is
+  it meant to be in needs you?"). omp's feed recorded a `handoff` or
+  `spawn` hand only from omp's tool-end event, and a `tool.spawn(…)` call
+  in an eval cell ends inside the `eval` call, so omp reports none. The
+  rumen lead spawned 7 workers that way: its turn had no hands, Simul had
+  no edges to the workers, and the idle lead put the whole crew in needs
+  you while 5 workers still ran. The tools now record their hand when
+  they deliver (`simul-feed.ts` `handed`; one hand per id, so a direct
+  call's tool end adds none). An omp started before this release keeps
+  the old extension until it restarts.
+
 ## Changes in 0.253.0
 
 - **A failed reply no longer goes unseen** (user, 2026-11-26: "when such

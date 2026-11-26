@@ -3012,7 +3012,7 @@ export default function simulFeed(pi: FeedApi) {
 				+ "a busy receiver reads it after its running tool calls, also after an open ask form.",
 			parameters: z.object({ to: z.string(), text: z.string(),
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
-			execute: (_id: string, params: HandoffArgs, signal?: AbortSignal) => deliver(params, undefined, signal),
+			execute: async (_id: string, params: HandoffArgs, signal?: AbortSignal) => handed(await deliver(params, undefined, signal)),
 		});
 		sendHandoff = (params: HandoffArgs, ready: (session: string) => boolean) => deliver(params, ready);
 		pi.registerTool<SpawnArgs>({
@@ -3077,10 +3077,10 @@ export default function simulFeed(pi: FeedApi) {
 				}
 				const taken = !fs.existsSync(first);
 				const whom = `Spawned pane ${pane} in ${cwd}; it reports to ${toParent ? "you" : "the user"}. `;
-				return { content: [{ type: "text", text: taken ? `${whom}It took its first prompt, handoff ${id}.`
+				return handed({ content: [{ type: "text", text: taken ? `${whom}It took its first prompt, handoff ${id}.`
 						: `${whom}It has not taken its first prompt, handoff ${id}, within ${SPAWN_TAKE_MS / 1000} s: it may not load Simul's extension. `
 							+ `Check the pane (tern capture ${pane}) before you spawn again.` }],
-					details: { id, to: pane, expects_reply: toParent, spawn: true, reports_to: lineage.reports_to, delivered: taken } };
+					details: { id, to: pane, expects_reply: toParent, spawn: true, reports_to: lineage.reports_to, delivered: taken } });
 			},
 		});
 	}
@@ -3104,6 +3104,22 @@ export default function simulFeed(pi: FeedApi) {
 	let role: "main" | "sub" | "off" | undefined;
 	let feed: Feed | undefined;
 	let subId: string | undefined;
+	// A hand counts when the tool delivers it, not only when omp reports the
+	// tool's end: a `handoff` or `spawn` called from an eval cell (`tool.spawn`)
+	// ends inside the `eval` call, and omp reports only that call. Without its
+	// hands, Simul has no edge to the workers, and the waiting lead lands in
+	// needs you. `recordHand` keeps one hand per id, so the later tool end of a
+	// direct call adds nothing.
+	function handed<T>(result: T): T {
+		const details = obj(result)?.details;
+		if (role === "main" && feed !== undefined && !feed.closed) {
+			feed.recordHand(details, nowS());
+			feed.dirty();
+		} else if (role === "sub") {
+			sub((_row, at) => MAIN?.recordHand(details, at));
+		}
+		return result;
+	}
 
 	const bind = (ctx: FeedCtx | undefined): typeof role => {
 		if (role !== undefined) {

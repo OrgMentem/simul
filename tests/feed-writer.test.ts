@@ -889,8 +889,11 @@ try {
 	assert.equal(record(untaken.details).delivered, false);
 	assert.match(JSON.stringify(untaken.content), /has not taken its first prompt/);
 	fs.rmSync(path.join(dir, "inbox", ".spawn", `${record(untaken.details).id}.json`));
+	// A spawn from an eval cell (`tool.spawn`) has no tool end of its own: the call itself records the hand.
+	const fromCell = flush().turn.hands.filter(hand => hand.id === spawnDetails.id);
+	assert.ok(fromCell.length === 1 && fromCell[0].to === 21 && fromCell[0].expects_reply === true);
 	message("toolResult", [], { toolName: "spawn", details: spawnDetails });
-	assert.ok(flush().turn.hands.some(hand => hand.id === spawnDetails.id && hand.to === 21 && hand.expects_reply === true));
+	assert.equal(flush().turn.hands.filter(hand => hand.id === spawnDetails.id).length, 1, "a direct call's tool end adds no second hand");
 	console.log("ok   spawn: a tab or split runs omp with its lineage and a handoff envelope, checks its arguments, and records a hand");
 	// Each spawn runs Tern under the OS lock of the pane's Tern daemon.
 	assert.ok(locks.length >= 2 && locks.every(lock => lock.at(-1) === spawnLock), "every spawn locks the daemon's spawn.lock");

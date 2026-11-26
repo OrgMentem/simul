@@ -3549,7 +3549,8 @@ function Probing.probe(cwd: string, done: () -> ())
 end
 
 -- One removal (never --force: git refuses a dirty worktree, and the script
--- keeps a task folder with changes), then a new look at the leftovers.
+-- keeps a task folder with changes, or with a commit or a stash that no
+-- remote holds), then a new look at the leftovers.
 function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
 	local cwd, path = action.cwd, action.path
 	local name = string.match(path, "([^/]+)/*$") or path

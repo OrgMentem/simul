@@ -12,10 +12,18 @@
 #                                list and omp's list of leftover task folders.
 #   owners PATH...               the repo identity of each path (an omp task
 #                                folder is a clone, so its `.git` is in `<path>/m`).
-#   remove HOW BIN FOLDER PATH   removes one leftover (HOW: prunable | worktree
-#                                | clone). Never --force, never `omp worktree
-#                                clear` (that one is global). Prints
-#                                "@@ ok <text>" or "@@ refused <text>".
+#   remove HOW BIN FOLDER PATH [--force]
+#                                removes one leftover (HOW: prunable | worktree
+#                                | clone). Never git's --force, never `omp
+#                                worktree clear` (that one is global). Prints
+#                                "@@ ok <text>" or "@@ refused <text>". A clone
+#                                with uncommitted changes, or with a commit or
+#                                a stash that no remote holds, stays; --force
+#                                (an operator at a shell: the host never passes
+#                                it) removes a clone with such a commit or stash
+#                                anyway, never one with uncommitted changes.
+#                                Any other argument (`--help`, `--dry-run`, a
+#                                second option) is refused before anything runs.
 #
 # Exit status is 0 unless the call itself broke.
 set -u
@@ -76,6 +84,16 @@ owners)
 	;;
 remove)
 	how=$1 bin=$2 folder=$3 target=$4
+	# The whole argument list is checked before git or rm runs: the one option
+	# is `--force`, and any other argument (`--help`, `--dry-run`, a second
+	# option) is refused, not ignored.
+	force=
+	if [ $# -gt 4 ]; then
+		[ "$5" = --force ] || refuse "unknown option $5"
+		[ $# -eq 5 ] || refuse "unknown option $6"
+		force=1
+	fi
+	[ -z "$force" ] || [ "$how" = clone ] || refuse "--force is for a clone only"
 	read_backend "$target"
 	[ -z "$backend" ] || refuse "the $backend backend must remove this folder"
 	case $how in
@@ -124,10 +142,32 @@ sys.exit(not (row.get("kind") == "task-isolation" and isinstance(reason, str) an
 		[ -d "$m/.git" ] || refuse "not a Git clone"
 		status=$(git -C "$m" status --porcelain 2>&1) || refuse "git cannot read it: $(printf '%s' "$status" | one_line)"
 		[ -z "$status" ] || refuse "it has uncommitted changes"
-		ahead=$(git -C "$m" log --branches --not --remotes --oneline -n 1 2>&1) || refuse "git cannot read it: $(printf '%s' "$ahead" | one_line)"
-		[ -z "$ahead" ] || refuse "it has a commit that exists nowhere else"
+		# A commit that exists nowhere else: one that any ref or HEAD holds (a
+		# branch, a tag, a detached HEAD, a stash, notes) and no configured
+		# remote's branch holds, as far as the clone's remote-tracking refs
+		# know. Reflogs are left out: they keep every commit that a rebase or
+		# an amend replaced, and the remotes' old tips.
+		remotes=$(git -C "$m" remote 2>&1) || refuse "git cannot read it: $(printf '%s' "$remotes" | one_line)"
+		set --
+		for r in $remotes; do set -- "$@" "--remotes=$r"; done
+		unique=$(git -C "$m" rev-list -n 1 --all --not "$@" 2>&1) || refuse "git cannot read it: $(printf '%s' "$unique" | one_line)"
+		# Any stash entry keeps the clone: `--all` sees only the newest one
+		# (refs/stash), and an older entry lives in the stash reflog alone.
+		stashes=$(git -C "$m" stash list 2>&1) || refuse "git cannot read it: $(printf '%s' "$stashes" | one_line)"
+		note=
+		if [ -n "$stashes" ] || [ -n "$unique" ]; then
+			if [ -n "$stashes" ]; then
+				why="it has a stash"
+			elif ! git -C "$m" symbolic-ref -q HEAD >/dev/null 2>&1 && [ -n "$(git -C "$m" rev-list -n 1 HEAD --not "$@" 2>/dev/null)" ]; then
+				why="its detached HEAD has a commit that exists nowhere else"
+			else
+				why="it has a commit that exists nowhere else"
+			fi
+			[ -n "$force" ] || refuse "$why"
+			note=" (forced: $why)"
+		fi
 		rm -rf -- "$target" || refuse "rm failed"
-		printf '@@ ok deleted the clone\n'
+		printf '@@ ok deleted the clone%s\n' "$note"
 		;;
 	*) refuse "unknown removal $how" ;;
 	esac

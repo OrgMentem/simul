@@ -9,16 +9,18 @@ target="$tmp/.omp/wt/old clone"
 sibling="$tmp/.omp/wt/keep"
 mkdir -p "$tmp/bin" "$target/m/.git"
 touch "$target/.omp-isolation-owner.json" "$sibling"
-export PATH="$tmp/bin:$PATH" PROBE_LIST="$tmp/list"
+export PATH="$tmp/bin:$PATH" PROBE_LIST="$tmp/list" PROBE_GIT_LOG="$tmp/git.log"
 cat >"$tmp/bin/omp" <<'SH'
 #!/bin/sh
 [ "$*" = 'worktree list --json' ] || exit 1
 cat "$PROBE_LIST"
 exit "${PROBE_STATUS:-0}"
 SH
+# A git that finds nothing to object to, and records that it ran.
 cat >"$tmp/bin/git" <<'SH'
 #!/bin/sh
-[ "$1" = '-C' ] && { [ "$3" = 'status' ] || [ "$3" = 'log' ]; }
+echo "$*" >>"$PROBE_GIT_LOG"
+exit 0
 SH
 chmod +x "$tmp/bin/omp" "$tmp/bin/git"
 
@@ -60,6 +62,20 @@ for record in .omp-ovnfs-checkout.json .omp-retained-backend.json; do
 	refused "the task has a backend record: $record"
 	/bin/rm -- "$target/$record"
 done
+# The whole argument list is read before git or rm runs: with --force (which
+# would delete this clone) any other argument, before or after it, is refused.
+listing '[{"path":$path, "kind":"task-isolation", "orphanReason":"leftover"}]'
+: >"$PROBE_GIT_LOG"
+for spec in "--force --help|--help" "--force --dry-run|--dry-run" "--force --force|--force" "--force --yes --force|--yes" "--help --force|--help" "--dry-run --force|--dry-run" "--yes|--yes" "--force ''|"; do
+	args=${spec%|*} expect=${spec#*|}
+	eval "set -- $args"
+	out=$(bash tools/probe.sh remove clone "$tmp/bin/omp" "$tmp" "$target" "$@")
+	[[ $out == "@@ refused unknown option $expect" && -f "$target/.omp-isolation-owner.json" && ! -s "$PROBE_GIT_LOG" ]] || { echo "FAIL argument list '$args': $out"; exit 1; }
+	echo "ok   '$args' is refused before git or rm runs"
+done
+out=$(bash tools/probe.sh remove worktree "$tmp/bin/omp" "$tmp" "$target" --force)
+[[ $out == '@@ refused --force is for a clone only' && ! -s "$PROBE_GIT_LOG" ]] || { echo "FAIL --force for a worktree: $out"; exit 1; }
+echo 'ok   --force is for a clone only'
 out=$(remove_clone)
 [[ $out == '@@ ok deleted the clone' && ! -e "$target" && -f "$sibling" ]] || { echo "FAIL clean clone: $out"; exit 1; }
 echo 'ok   removal deletes only the disposable clone'

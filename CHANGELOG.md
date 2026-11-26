@@ -16,6 +16,11 @@
   card; Stop following Focus after a Focus change; the Projects page's New
   agent. A form's field keeps a plain Answer (the form's Next or Submit is
   its primary), and New agent is plain while the page's Save shows.
+- **omp's ask card takes the same fill.** Its primary button (Next,
+  Submit, Show; Tern's `data-tone='accent'`) drew Tern's gradient face,
+  edge and glow beside Simul's fill; in the roster it is now `--accent-fill`
+  with `--on-accent` text and key caps and no shadow (base.css, beside
+  `.ar-btn.is-primary`). Hide, Note and Skip stay plain chips.
 - **Chosen segments and chips keep the tint**, now as `.is-on`: the
   settings and cold-card segments, the areas' list or regex, the
   classifier's Off, the quick action editor's state and mode chips, and

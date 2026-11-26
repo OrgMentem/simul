@@ -294,15 +294,20 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 /* Primary (kit C6; user, 2026-11-26: "opaque fill for primary"): the one
    commit of a sheet, form or card (Save, Resume, Next, Submit, Restart) in
    the accent fill, as page.css's title Save and the send and start arrows.
-   A chosen segment or chip is `.is-on` (the tint); an off primary has no fill. */
-& .ar-btn.is-primary {
+   omp's ask card's primary button (Next, Submit, Show: Tern's
+   `data-tone='accent'`) shares it, without Tern's gradient face, its 1 px
+   gradient edge and its glow, so a needs card has one kind of primary; Hide,
+   Note and Skip keep drawer.css's plain chips. The rules sit here, not in
+   askcard.css, for the styles' size margin (tests/styles.test.sh). A chosen
+   segment or chip is `.is-on` (the tint); an off primary has no fill. */
+& .ar-btn.is-primary, & .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent'] {
+	border: 0;
 	background: var(--accent-fill);
-	border-color: transparent;
+	box-shadow: none;
 	color: var(--on-accent, white);
 }
 & .ar-btn.is-on {
 	background: var(--ar-tint);
-	border-color: transparent;
 	color: var(--sf-c-accent);
 }
 & .ar-btn.is-danger {
@@ -326,7 +331,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 & .ar-btn:hover {
 	background: var(--sf-shade);
 }
-& .ar-btn.is-primary:hover {
+& .ar-btn.is-primary:hover, & .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent']:hover {
 	background: rgb(from var(--accent-fill) r g b / 85%);
 }
 & .ar-btn.is-primary.is-off {
@@ -337,7 +342,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 & .ar-btn.is-primary .kbds {
 	color: inherit;
 }
-& .ar-btn.is-primary .kbd {
+& .ar-btn.is-primary .kbd, & .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent'] .kbd {
 	border-color: rgb(from var(--on-accent, white) r g b / 45%);
 	background: rgb(from var(--on-accent, white) r g b / 16%);
 	color: inherit;

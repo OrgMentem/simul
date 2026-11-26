@@ -138,27 +138,38 @@ check("compacted, the full context still cached: a grey note with the summary an
 local paid = note({ tone = "cold", ttl = 3600 }, { context = 0.037, context_tokens = 37000, compaction = summary })
 check("once a send pays for the cache: the cold note, as before", paid.role == "ar.context.neutral" and paid.total == "summary 369K→37K")
 
--- A crew tab draws its member with a copy of the roster's `ui` (Crew.card):
--- the context choices a tap opened (the roster's own state, VCold.act) still
--- show there (0.267.0).
+-- A crew tab draws its member with a copy of the roster's `ui` (Crew.card),
+-- under the crew's card: the context choices a tap opened (the roster's own
+-- state, VCold.act) still show there, under that card's path, and a tap on
+-- one of their rows reaches the member, not the crew's lead (0.267.0).
 do
 	local U = require("../lib/ui")
-	local lead: any = { pane = 3, lane = "needs", state = "idle", model_key = "anthropic/claude-opus-5-5", current_model = "anthropic/claude-opus-5-5",
+	local Fake = require("./helpers/fake_ui")
+	U.use(Fake.ui)
+	local CREW_PATH = "main.app.body.lanes.a.needs.body.inner.a7"
+	local worker: any = { pane = 3, lane = "needs", state = "idle", model_key = "anthropic/claude-opus-5-5", current_model = "anthropic/claude-opus-5-5",
 		context = 0.037, context_total = "1M", context_tokens = 37000, compaction = summary,
 		cache = { tone = "cold", ttl = 3600, undo_until = now + 300 } }
-	local function drawn(shared: boolean): number
-		local roster_ui = { drafts = {} }
+	local function drawn(shared: boolean): ({ any }, any)
+		local roster_ui: any = { view = "agents", open = 7, crew_active = 3, drafts = {} }
 		local base = { now = now, ui = roster_ui, ui_root = if shared then roster_ui else nil,
+			card_path = function(_agent: any): string return CREW_PATH end,
 			cold = { settings = Cold.settings(nil), catalog = { models = { ["anthropic/claude-opus-5-5"] = model } } } }
 		VCold.act({ ui = roster_ui }, "cold-pop", "3", function() end)
 		local tab = table.clone(base)
 		tab.ui = table.clone(roster_ui)
+		tab.ui.open, tab.ui.crew_active = 3, nil
 		local out = { U.div("ctx-stub", nil, "ctx"), U.div("reply-stub", nil, "reply") }
-		VCold.decorate(tab, lead, out)
-		return #out
+		VCold.decorate(tab, worker, out)
+		return out, roster_ui
 	end
-	check("a copy of ui with no roster ui of its own finds no open choices", drawn(false) == 3)
-	check("a crew tab draws the choices a tap opened", drawn(true) == 4)
+	check("a copy of ui with no roster ui of its own finds no open choices", #(drawn(false)) == 3)
+	local out, roster_ui = drawn(true)
+	check("a crew tab draws the choices a tap opened", #out == 4)
+	local lists = Fake.all(U.div("", out, "root"), function(n: any) return n.k == "list" and type(n.p.selected) == "string" end)
+	check("their lit row's path is under the crew's card", #lists > 0 and string.sub(lists[1].p.selected, 1, #CREW_PATH + 1) == CREW_PATH .. ".")
+	check("a tap on a row there reaches the worker's choices", VCold.select({ ui = roster_ui, list = { agents = { worker } } },
+		{ ev = "select", id = CREW_PATH .. ".quick.drawer.warm", item = CREW_PATH .. ".quick.drawer.warm.warm-full" }))
 end
 
 T.done()

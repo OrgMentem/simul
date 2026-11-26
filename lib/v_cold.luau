@@ -706,9 +706,12 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 	local tab = st.tab
 	local step = steps[tab]
 	local rows = ask_rows(f, step, move)
-	-- A list's `selected` is a row's full node path.
+	-- A list's `selected` is a row's full node path: under the card as the
+	-- roster finds it (`ctx.card_path`: a crew tab's parts sit in the crew's
+	-- card, a projects card in its project card), as lib/v_drawer.luau does.
 	local lit_row = rows[ask_cursor(st, step, rows)]
-	local lit = if lit_row ~= nil then C.path_card(agent.lane, agent.pane) .. ".quick.drawer." .. step .. "." .. lit_row else nil
+	local card = if ctx.card_path ~= nil then ctx.card_path(agent) else C.path_card(agent.lane, agent.pane)
+	local lit = if lit_row ~= nil then card .. ".quick.drawer." .. step .. "." .. lit_row else nil
 	local function way_of(q: Cold.Prices, id: string): any?
 		if id == "keep" then return { id = "keep", price = q.price, after = f.tokens, estimate = false, off = not q.fits } end
 		for _, w in q.ways do if w.id == id then return w end end
@@ -895,10 +898,13 @@ local function ask_pick(s: any, pane: number, st: any, item: string, f: Cold.Fac
 end
 
 -- A `select` on the drawer: a step's tab or a row. False when it is not the
--- drawer's.
+-- drawer's. The drawer is the open card's (V.decorate draws it there only):
+-- its path names the card on screen, and the agent is the one that card
+-- draws (C.open_pane: a crew card's picked tab).
 function V.select(roster: any, ev: any): boolean
 	if type(ev.id) ~= "string" then return false end
-	local pane = tonumber(string.match(ev.id, "%.a(%d+)%.quick%.drawer%."))
+	local card = tonumber(string.match(ev.id, "%.a(%d+)%.quick%.drawer%."))
+	local pane = if card ~= nil and card == roster.ui.open then C.open_pane(roster.ui) else nil
 	local list = string.match(ev.id, "([^%.]+)$")
 	local s = state(roster.ui)
 	local st = if pane ~= nil then s.ask[pane] else nil

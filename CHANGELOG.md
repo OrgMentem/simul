@@ -33,10 +33,15 @@
   now `Crew.card` asks `VDrawer.remember` for every tab you are not on (the
   lead, and now the workers too), so coming back to a form tab omp drew
   meanwhile shows it, not omp's other tab dimmed and inert.
-- **Context choices open in a crew tab.** `VCold` read its state from the
-  copy of `ui` a crew tab draws with, so a tap on **Context choices** in a
-  crew tab opened nothing (already so for needs-you and idle members). It now
-  reads the roster's own `ui` (`ctx.ui_root`), as `VDrawer` does.
+- **Context choices open and answer in a crew tab.** `VCold` read its state
+  from the copy of `ui` a crew tab draws with, so a tap on **Context
+  choices** in a crew tab opened nothing (already so for needs-you and idle
+  members). It now reads the roster's own `ui` (`ctx.ui_root`), as `VDrawer`
+  does. Its rows' paths follow the card as the roster finds it
+  (`ctx.card_path`: the crew's card, or the project card in the projects
+  view, where they named the lane's path before), and a tap on one goes to
+  the agent the open card draws (`C.open_pane`: the crew's picked tab), not
+  the pane in the card's key (the lead).
 - New fixture scenario `idle-compact-done`: idle-compact with the compacted
   agent marked done, so the idle lane shows its dashed line.
 

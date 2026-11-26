@@ -374,6 +374,14 @@
 	gap: 8px;
 	flex: none;
 }
+/* One setting, a line per device (`of`, `joined`; lib/v_sheets.luau): the
+   next device's line sits tight under the first, the device's name level
+   with its 30px buttons, the hint beside the second line (on a phone, under
+   the label: below). Doubled class: the roster's `.ar-set` padding weighs three. */
+.ar-set.ar-set.has-joined { padding-bottom: 0; }
+.ar-set.ar-set.is-joined { padding-top: 0; margin-top: -8px; }
+.has-joined .ar-set-h { display: none; }
+.ar-set-of { align-self: flex-start; font: 12px/30px var(--sans); color: var(--t2); }
 .ar-set-r.is-wide {
 	flex: 0 1 46%;
 	min-width: 0;
@@ -599,6 +607,8 @@
 		& .ar-sheet-layer .ar-set-r { flex-direction: row; flex-wrap: wrap; }
 		/* Choices drop under their text on a phone and keep the right edge, as the switches do. */
 		& .ar-sheet-layer .ar-choice-setting .ar-set-r { align-self: flex-end; }
+		& .has-joined .ar-set-h { display: block; }
+		& .is-joined .ar-set-b { display: none; }
 		/* A wrapping column sizes to its widest item: 3,000 characters grew fields to 20,000px (Tern 0.9.12). */
 		& .ar-sheet-layer .ar-set-r.is-fields { flex-direction: column; flex-wrap: nowrap; }
 		/* Settings' tabs sit low, directly above the foot (kit C12 R3). */

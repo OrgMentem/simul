@@ -68,7 +68,7 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Palette | Signal | Sets the colours of the rail, reason badges and project glyphs. Choose **Signal**, **Multicolour** or **Mono**. See [The Agents view](agents-view.md). |
-| Active card on the Mac | Ring | Marks the card that has the keys. **Ring** outlines it; **Spotlight** fades the other cards. See [The Agents view](agents-view.md). |
+| Active card | Mac: Ring; Phone: Spotlight | Marks the card that has the keys, with one line for the Mac and one for the phone. **Ring** outlines it; **Spotlight** fades the other cards. A Mac window, even a narrow one, uses the Mac line. See [The Agents view](agents-view.md). |
 | Headers only in other lanes while a card is open | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
 | List the agents of every Tern window | Off | Includes agents from open and closed windows in the lanes and counts. A tag names the window. With this off, a note names another window that needs you. |
 
@@ -78,7 +78,6 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 | --- | --- | --- |
 | Phone controls side | Right | Puts the lane toggle and rail on the **Right** or **Left** on a narrow screen. See [Phone](phone.md). |
 | Hide Tern's top bar on the phone | On | Hides the bar on Simul's tab only. Swipe from the left edge for Tern's menu. See [Phone](phone.md). |
-| Active card on the phone | Spotlight | Marks the card that has the keys on the phone. **Spotlight** fades the other cards; **Ring** outlines it. A Mac window, even a narrow one, uses the Mac setting. |
 
 ## Projects
 

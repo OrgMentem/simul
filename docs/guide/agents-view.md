@@ -51,7 +51,7 @@ Choose **×** (`x`) to close the agent. Confirm before stopping a working turn;
 for other agents, **Undo** (`u` or `⌘Z`) restores recent closes, newest first, within six seconds.
 
 Click a lane name to move the cursor there. The highlighted card receives your keystrokes.
-[**Settings → Display → Active card on the Mac**](settings.md#display) marks it with a ring or dims the other cards. **Active card on the phone** does the same on the phone, where Simul dims the other cards by default.
+[**Settings → Display → Active card**](settings.md#display) marks it with a ring or dims the other cards, with one line for the Mac and one for the phone. By default the Mac shows a ring and the phone dims the other cards.
 
 ## Read a card
 

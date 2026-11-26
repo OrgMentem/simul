@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.258.1
+
+- **Active card is one setting with a line per device** (user,
+  2026-11-26: "the settings items need to be reunited under one with the
+  two rows"). Settings → Display shows **Active card** once, its label and
+  hint on the first line, with a **Mac** line (Ring by default) and a
+  **Phone** line (Spotlight by default) under it; the phone line left the
+  Phone group. Each line is still its own row for the cursor, ← → and
+  Backspace. Rows take `of` (the device named beside the segments) and
+  `joined` (the line continues the row above; `lib/v_sheets.luau`).
+
 ## Changes in 0.258.0
 
 - **Active card: one setting for the Mac, one for the phone** (user,

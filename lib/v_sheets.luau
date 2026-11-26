@@ -34,8 +34,11 @@ local ModelPick = require("./model_pick")
 local Sheets = {}
 
 -- `page`: the tab that shows the row (Sheets.PAGES); `head`: a group heading
--- drawn over the row.
-export type Setting = { name: string, label: string, hint: string, default: boolean | string, page: number, head: string? }
+-- drawn over the row; `of`: the device a choice is for, named beside its
+-- segments; `joined`: the row is the next device's line of the setting
+-- above (label and hint drawn once, on that row; user, 2026-11-26: the
+-- active card's Mac and phone rows "reunited under one").
+export type Setting = { name: string, label: string, hint: string, default: boolean | string, page: number, head: string?, of: string?, joined: boolean? }
 
 -- The tabs (0.244.0; user, 2026-11-25, on the settings refactor: "should
 -- this item be in settings, or in the UI closer to the change it makes?",
@@ -61,12 +64,12 @@ Sheets.SETTINGS = {
 	{ name = "snooze_alert", label = "Snooze alert", hint = "How long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a dismissed card's rail pip and the idle count turn red", default = "5", page = 1 },
 	{ name = "snooze_return", label = "Dismissed cards at the alert", hint = "A dismissed card whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay", page = 1 },
 	{ name = "palette", label = "Palette", hint = "The colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal", page = 3 },
-	{ name = "active_card", label = "Active card on the Mac", hint = "How the card with the keys stands out on the Mac: an accent ring around it, or every other card fades", default = "ring", page = 3 },
+	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades. A narrow Mac window uses the Mac's", default = "ring", page = 3, of = "Mac" },
+	{ name = "active_card_phone", label = "Active card on the phone", hint = "How the card with the keys stands out on the phone", default = "spot", page = 3, of = "Phone", joined = true },
 	{ name = "quiet", label = "Headers only in other lanes while a card is open", hint = "The open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false, page = 3 },
 	{ name = "all_windows", label = "List the agents of every Tern window", hint = "Closed windows too, each with a tag. Off: a note names a window whose agents need you", default = false, page = 3 },
 	{ name = "thumb", label = "Phone controls side", hint = "On a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right", page = 3, head = "Phone" },
 	{ name = "bar_hide", label = "Hide Tern's top bar on the phone", hint = "Simul fills the screen; a swipe from the left edge opens Tern's menu, and other tabs keep the bar", default = true, page = 3 },
-	{ name = "active_card_phone", label = "Active card on the phone", hint = "How the card with the keys stands out on the phone: every other card fades, or an accent ring around it; a narrow Mac window keeps the Mac's", default = "spot", page = 3 },
 	{ name = "start_budget", label = "Start budget", hint = "The tokens a new agent should start with at most: a project over it gets a failing check with a fix, and the Context layer marks it on every bar", default = "32000", page = 4 },
 	{ name = "classify_model", label = "Classifier model", hint = "The model omp asks to copy out what a finished turn asks of you: one of omp's roles or any model omp can reach; off uses the phrase rules only", default = C.CLASSIFY.model, page = 2 },
 	{ name = "ask_marks", label = "Mark what the agent asks", hint = "The open card marks each request where the agent wrote it; a tap answers it with a line in the reply field, which goes when you send it; needs the classifier", default = true, page = 2 },
@@ -320,6 +323,9 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 				then { button, U.text("ar-set-d", "(default)", "d") }
 				else { button }))
 		end
+		if field.of ~= nil then
+			table.insert(right, U.text("ar-set-of", field.of, "of"))
+		end
 		table.insert(right, U.div("ar-choice-segments", segments, "segments"))
 	else
 		-- The switch sits at the right edge; at its default a quiet marker
@@ -333,14 +339,21 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 			then { toggle, U.text("ar-set-d", "(default)", "d") }
 			else { toggle }, "t"))
 	end
+	local next_field = Sheets.SETTINGS[i + 1]
+	local joins = next_field ~= nil and next_field.joined == true
+	-- One setting over two rows: the label beside the first device's line,
+	-- the hint beside the next one's (its own hint is never drawn), so the
+	-- text and the lines each read as one column. The first row keeps the
+	-- hint too, for the phone's stacked rows (sheets.css shows one of them).
+	local text: { any } = if field.joined then { U.text("ar-set-h", Sheets.SETTINGS[i - 1].hint) }
+		else { U.text("ar-set-l", field.label), U.text("ar-set-h", field.hint) }
+	local kids: { any } = { U.div("ar-set-b", text, "b"), U.div("ar-set-r", right, "r") }
 	return U.el("div", {
 		key = "row-" .. i,
-		class = "ar-set" .. (if choice then " ar-choice-setting" else "") .. (if sheet.sel == i then " is-cur" else ""),
+		class = "ar-set" .. (if choice then " ar-choice-setting" else "") .. (if sheet.sel == i then " is-cur" else "")
+			.. (if field.joined then " is-joined" else "") .. (if joins then " has-joined" else ""),
 		actions = if choice then nil else { click = "set=" .. field.name },
-	}, {
-		U.div("ar-set-b", { U.text("ar-set-l", field.label), U.text("ar-set-h", field.hint) }, "b"),
-		U.div("ar-set-r", right, "r"),
-	})
+	}, kids)
 end
 
 -- A group's heading inside a tab, in the keys sheet's style. Its key

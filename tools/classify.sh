@@ -7,9 +7,18 @@
 #                                            object (`answer`: that object)
 #   { error = "<short reason>", kind }      it did not; kind is `transport`
 #                                            (no omp, a status other than 200,
-#                                            a timeout, no answer) or `output`
-#                                            (omp answered, the text is no
-#                                            JSON object)
+#                                            a timeout, no answer), `model`
+#                                            (status 404 or 422: omp cannot
+#                                            use the model the setting names;
+#                                            no skip marker), `skipped` (omp
+#                                            was not asked: an earlier
+#                                            transport failure's pause is on;
+#                                            the marker is not touched) or
+#                                            `output` (omp answered, the text
+#                                            is no JSON object)
+# An error line also holds `pause_until` (epoch seconds) when omp is paused:
+# the skip marker this run wrote, or the one that skipped this call; no
+# marker written (no omp, no state folder, a model error), no `pause_until`.
 # The line never holds the request text. Exit status is 0 either way.
 #
 # Simul holds no model key and names no provider: it sends
@@ -57,9 +66,14 @@ CACHE_KEY="simul-classifier"
 PATH="$PATH:${HOME:-}/.local/bin:/opt/homebrew/bin:/usr/local/bin:${HOME:-}/Library/Application Support/Tern/omp/bin"
 export PATH
 
-# fail <kind> <reason>: prints the error line and stops.
+# The end (epoch) of the skip pause this run wrote or found; empty when there is none.
+PAUSE_UNTIL=
+
+# fail <kind> <reason>: prints the error line and stops. `pause_until` is there
+# when omp is paused (the marker written now, or the one that skipped this call).
 fail() {
-	jq -c -n --arg kind "$1" --arg why "$2" '{ error: $why, kind: $kind }'
+	jq -c -n --arg kind "$1" --arg why "$2" --arg pause "$PAUSE_UNTIL" \
+		'{ error: $why, kind: $kind } + (if $pause != "" then { pause_until: ($pause | tonumber) } else {} end)'
 	exit 0
 }
 
@@ -95,24 +109,33 @@ await() {
 	return 0
 }
 
-# True while the marker holds an epoch less than OMP_SKIP_S seconds old.
+# True while the marker holds an epoch less than OMP_SKIP_S seconds old; then
+# PAUSE_UNTIL is when that pause ends.
 omp_recently_failed() {
 	local stamp now
 	[ -n "$OMP_MARKER" ] || return 1
 	stamp=$(cat "$OMP_MARKER" 2>/dev/null) || return 1
 	case "$stamp" in '' | *[!0-9]*) return 1 ;; esac
 	now=$(date +%s)
-	[ "$stamp" -le "$now" ] && [ $((now - stamp)) -lt "$OMP_SKIP_S" ]
+	[ "$stamp" -le "$now" ] && [ $((now - stamp)) -lt "$OMP_SKIP_S" ] || return 1
+	PAUSE_UNTIL=$((stamp + OMP_SKIP_S))
 }
 
 # Records the failure in a new file renamed over the marker, never through
 # the marker's path; a state folder that cannot be written only costs the skip.
+# PAUSE_UNTIL is set only when the marker is there as a regular file at its
+# exact path holding this stamp: no marker, no pause. A marker path that is a
+# folder (`mv` would put the file inside it) or a link to one is left alone.
 omp_failed() {
-	local tmp
+	local tmp stamp
 	[ -n "$OMP_MARKER" ] || return 0
+	[ ! -d "$OMP_MARKER" ] || return 0
 	tmp=$(mktemp "$STATE_DIR/.omp-failed.XXXXXX" 2>/dev/null) || return 0
-	if date +%s >"$tmp" 2>/dev/null; then
-		mv -f "$tmp" "$OMP_MARKER" 2>/dev/null || rm -f "$tmp"
+	stamp=$(date +%s)
+	if printf '%s\n' "$stamp" >"$tmp" 2>/dev/null && mv -f "$tmp" "$OMP_MARKER" 2>/dev/null; then
+		if [ -f "$OMP_MARKER" ] && [ ! -L "$OMP_MARKER" ] && [ "$(cat "$OMP_MARKER" 2>/dev/null)" = "$stamp" ]; then
+			PAUSE_UNTIL=$((stamp + OMP_SKIP_S))
+		fi
 	else
 		rm -f "$tmp"
 	fi
@@ -122,7 +145,7 @@ omp_failed() {
 omp_bin=$(command -v omp 2>/dev/null)
 [ -n "$omp_bin" ] || fail transport "omp not found"
 if omp_recently_failed; then
-	fail transport "omp skipped after a recent failure"
+	fail skipped "omp skipped after a recent failure"
 fi
 
 # Stdin is the request line, so the input ends and omp exits after it answers.
@@ -152,9 +175,12 @@ if [ -n "$result" ]; then
 fi
 
 # No usable answer. A 200 whose text is no JSON object is the model's output
-# (omp works: no marker); anything else is transport. A 404 or a 422 names the
-# model it could not use; other statuses give the number only, so no part of
-# the request can reach the log.
+# (omp works: no marker); a 404 or a 422 means omp could not use the model the
+# setting names (kind `model`: it stays wrong until the setting changes, an
+# omp start fails fast, and a marker would keep the phrase rules going for 10
+# minutes after the setting is mended, so no marker); anything else is
+# transport. A 404 or a 422 names the model it could not use; other statuses
+# give the number only, so no part of the request can reach the log.
 status=$(jq -r -n 'first(inputs | select(.id == 1)) | .status // empty' "$TMP/omp.out" 2>/dev/null)
 if [ "$status" = "200" ]; then
 	rm -f "$OMP_MARKER" 2>/dev/null
@@ -165,5 +191,8 @@ why=$(jq -r -n 'first(inputs | select(.id == 1)) as $r
 	elif ($r.status == 404 or $r.status == 422) and ($r.body.error.message | type) == "string"
 	then "omp answered status \($r.status): \($r.body.error.message[0:160])"
 	else "omp answered status \($r.status)" end' "$TMP/omp.out" 2>/dev/null)
+case $status in
+404 | 422) fail model "${why:-omp answered status $status}" ;;
+esac
 omp_failed
 fail transport "${why:-omp gave no answer}"

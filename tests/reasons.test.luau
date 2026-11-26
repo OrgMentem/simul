@@ -480,6 +480,46 @@ do
 		and string.find(body.messages[3].content, "\"Which item do you want to start with?\"", 1, true) ~= nil)
 end
 
+-- What kv `classifier_v1` holds after each classifier call (C.classifier_after). ---------
+do
+	local M = "mistral/zai-glm-5-3"
+	local first, wrote = C.classifier_after(nil, M, "transport", "omp timed out", 1000)
+	check("a failure is stored with its time and the model", wrote and first ~= nil and first.kind == "transport" and first.why == "omp timed out" and first.at == 1000 and first.model == M)
+	local skipped, wrote_skip = C.classifier_after(first, M, "skipped", "omp skipped after a recent failure", 1300)
+	check("a skipped call (the pause) records nothing: the first error and its time stay", not wrote_skip and skipped == first and first.at == 1000 and first.why == "omp timed out")
+	local none, wrote_none = C.classifier_after(nil, M, "skipped", "omp skipped after a recent failure", 1300)
+	check("a skipped call with nothing stored stores nothing", not wrote_none and none == nil)
+	local again, wrote_again = C.classifier_after(first, M, "transport", "omp timed out", 2000)
+	check("the same failure again changes nothing", not wrote_again and again == first)
+	local other, wrote_other = C.classifier_after(first, M, "model", "omp answered status 404: no model", 2000)
+	check("another cause replaces it, with its own time", wrote_other and other ~= nil and other.kind == "model" and other.at == 2000)
+	local moved, wrote_moved = C.classifier_after(first, "@smol", "transport", "omp timed out", 2000)
+	check("the same text for another model is a new failure", wrote_moved and moved ~= nil and moved.at == 1000 and moved.model == "@smol")
+	local cleared, wrote_clear = C.classifier_after(first, M, nil, nil, 3000)
+	check("an answer clears it", wrote_clear and cleared == nil)
+	local _, wrote_idle = C.classifier_after(nil, M, nil, nil, 3000)
+	check("an answer with nothing stored writes nothing", not wrote_idle)
+	-- The pause a failure started (the script's marker): stored with it, renewed when a new pause starts.
+	local paused, wrote_paused = C.classifier_after(nil, M, "transport", "omp timed out", 1000, 1600)
+	check("the pause's end is stored with the failure", wrote_paused and paused ~= nil and paused.pause_until == 1600 and paused.at == 1000)
+	local skip_in_pause, wrote_in_pause = C.classifier_after(paused, M, "skipped", "omp skipped after a recent failure", 1300, 1600)
+	check("a skipped call inside the pause changes neither the failure nor its pause", not wrote_in_pause and skip_in_pause == paused and paused.pause_until == 1600)
+	local renewed, wrote_renewed = C.classifier_after(paused, M, "transport", "omp timed out", 1700, 2300)
+	check("the same failure after the pause ended starts a new pause: the end is renewed, the failure's time kept", wrote_renewed and renewed ~= nil and renewed.pause_until == 2300 and renewed.at == 1000)
+	local unpaused, wrote_unpaused = C.classifier_after(paused, M, "transport", "omp timed out", 1700, nil)
+	check("the same failure with no pause started (no marker written) drops the old pause", wrote_unpaused and unpaused ~= nil and unpaused.pause_until == nil and unpaused.at == 1000)
+	-- The failure of a merged pick's second request is its own: the first answer stood.
+	local second, wrote_second = C.classifier_after(first, M, "transport", "omp timed out", 2000, nil, true)
+	check("a failed second request is stored as one, with the first failure's time", wrote_second and second ~= nil and second.recheck == true and second.at == 1000)
+	local _, wrote_same_second = C.classifier_after(second, M, "transport", "omp timed out", 2500, nil, true)
+	check("the same failed second request again changes nothing", not wrote_same_second)
+	local back, wrote_back = C.classifier_after(second, M, "transport", "omp timed out", 3000, nil, nil)
+	check("the same failure of a first request is not the second one's", wrote_back and back ~= nil and back.recheck == nil)
+	check("read_classifier keeps recheck", (C.read_classifier({ kind = "transport", why = "x", at = 1, recheck = true }) :: any).recheck == true and (C.read_classifier({ kind = "transport", why = "x", at = 1, recheck = "yes" }) :: any).recheck == nil)
+	local read = C.read_classifier({ kind = "transport", why = "x", at = 1, model = M, pause_until = 5 })
+	check("read_classifier keeps pause_until, and drops a bad one", read ~= nil and read.pause_until == 5 and (C.read_classifier({ kind = "transport", why = "x", at = 1, pause_until = "soon" }) :: any).pause_until == nil)
+end
+
 if failures > 0 then
 	error(failures .. " checks failed")
 end

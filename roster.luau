@@ -642,6 +642,9 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		layers = if sheet and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then Layers.view() else (roster :: any).focus_layers or Layers.view(),
 		repo_projects = roster.repo_projects,
 		roots_env = tern.getenv("SIMUL_ROOTS"),
+		-- The classifier's last failure (kv `classifier_v1`, the host writes it),
+		-- for the settings sheet's classifier row; read only while it is open.
+		classifier = if sheet ~= nil and sheet.kind == "settings" then C.read_classifier(select(2, pcall(tern.kv.get, C.CLASSIFIER_KEY))) else nil,
 		-- Closes waiting for their undo time (lib/close_undo.luau): out of
 		-- the lanes; the newest is the row's Undo.
 		held = require("./lib/close_undo").view(roster),

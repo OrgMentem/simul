@@ -124,7 +124,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - A step without matching words has no mark or button. Type your answer in the field.
 - An incomplete or very long transcript can omit earlier text or text between tool calls. An inexact quote can show the last message's opening instead.
 - A new model can take ten minutes to appear in the list; you can type its name sooner.
-- A failed classifier call can leave phrase rules in charge for ten minutes. A turn that gets phrase rules this way is read again up to two times, after about eleven minutes or as soon as the classifier answers another turn. A turn that still gets no answer keeps the phrase rules.
+- A failed classifier call can leave phrase rules in charge for ten minutes, except when omp cannot use the model you chose: that failure pauses nothing, so the next turn asks again at once. Under **Settings → Replies → Classifier model**, a red line shows the last failure for the model you chose now, since when, and until when omp is not asked. A turn that gets phrase rules this way is read again up to two times, after about eleven minutes or as soon as the classifier answers another turn. A turn that still gets no answer keeps the phrase rules.
 - Only a handoff to a live agent pane counts as a loop. A handoff to a shell does not.
 - Progress can lag by about three seconds. A long transcript can show `progress unavailable`.
 

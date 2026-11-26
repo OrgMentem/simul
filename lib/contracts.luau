@@ -207,6 +207,54 @@ Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 -- Transcript facts per pane. Writer: the host half.
 Contracts.TURNS_KEY = "turns_v2"
 Contracts.LINKS_KEY = "links_v1" -- open handoffs by sender; host is the only writer
+Contracts.CLASSIFIER_KEY = "classifier_v1" -- the classifier's last failure (ClassifierFailure); host is the only writer, deleted after an answer
+
+-- A ClassifierFailure from a kv value, or nil when it is none.
+function Contracts.read_classifier(raw: any): ClassifierFailure?
+	if type(raw) ~= "table" or type(raw.kind) ~= "string" or type(raw.why) ~= "string" or type(raw.at) ~= "number" then
+		return nil
+	end
+	return {
+		kind = string.sub(raw.kind, 1, 16),
+		why = string.sub(raw.why, 1, 160),
+		at = raw.at,
+		model = if type(raw.model) == "string" then raw.model else nil,
+		pause_until = if type(raw.pause_until) == "number" then raw.pause_until else nil,
+		recheck = if raw.recheck == true then true else nil,
+	}
+end
+
+-- What kv `classifier_v1` holds after a classifier call, from what it held
+-- (`prev`): returns the value and whether to write it. `kind` nil is an
+-- answer: the failure is cleared. `skipped` is the script's pause after an
+-- earlier failure (it never asked omp): it records nothing, so the failure
+-- that set the pause keeps its text and its time. Any other kind is a
+-- failure; `at` (when this failure began) stays when the same kind, text and
+-- model failed before. `pause_until` is the end of the pause the script
+-- started with this failure (its marker), nil when it started none (no omp, a
+-- state folder it cannot write, a model error): it is stored as given, so a
+-- failure that comes back after a pause ended and starts a new one replaces
+-- the old end. `recheck` marks the failure of the second request that a
+-- merged pick asks for: the first answer stood, so no turn was left to the
+-- phrase rules by it.
+function Contracts.classifier_after(prev: ClassifierFailure?, model: string, kind: string?, why: string?, now: number, pause_until: number?, recheck: boolean?): (ClassifierFailure?, boolean)
+	if kind == "skipped" then
+		return prev, false
+	end
+	if kind == nil or why == nil then
+		return nil, prev ~= nil
+	end
+	why = string.sub(why, 1, 160)
+	local began = now
+	local again = if recheck == true then true else nil
+	if prev ~= nil and prev.kind == kind and prev.why == why then
+		if prev.model == model and prev.pause_until == pause_until and prev.recheck == again then
+			return prev, false
+		end
+		began = prev.at
+	end
+	return { kind = kind, why = why, model = model, at = began, pause_until = pause_until, recheck = again }, true
+end
 -- Leave crew and join crew, one key per child session (`report_key`): only a
 -- tap writes it, one session's row, so two windows never write one value.
 function Contracts.report_key(session: string): string
@@ -1252,6 +1300,11 @@ export type TurnFacts = {
 -- `sessions`: a window's view of `turns_v2` adds every omp session it names,
 -- of any window (the host's facts cover the machine).
 export type Turns = { schema: number, at: number, panes: { [string]: TurnFacts }, sessions: { [string]: boolean }? }
+
+-- Why the classifier's last call gave no reason (tools/classify.sh's `kind`,
+-- or `run` when the script itself did not answer): kv `classifier_v1`, one
+-- writer (the host), gone after an answer. `at` is when this same failure began.
+export type ClassifierFailure = { kind: string, why: string, at: number, model: string?, pause_until: number?, recheck: boolean? } -- `model`: the setting's value when it failed; `pause_until`: when the pause this failure started ends, if it started one; `recheck`: it was the second request of a merged pick, whose first answer stood
 
 -- Block-side UI state, one per roster block (the Mac and the phone share it).
 export type View = "agents" | "projects"
@@ -2349,6 +2402,9 @@ export type ViewCtx = {
 	-- banners (lib/arrival.luau `Arrival.view`), once per render.
 	arrival: any?,
 	layers: Layers?,
+	-- The classifier's last failure (kv `classifier_v1`), read by the roster
+	-- while the settings sheet is open.
+	classifier: ClassifierFailure?,
 	-- Chosen repository projects in view. Their names already distinguish
 	-- them from other projects, including projects outside the current focus.
 	repo_projects: { LayerRepo }?,

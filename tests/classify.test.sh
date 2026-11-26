@@ -68,6 +68,10 @@ missing)
 	echo '{"ready":true,"version":"stub"}'
 	echo '{"id":1,"status":404,"body":{"error":{"message":"No available model matches \"@smol\""}}}'
 	;;
+invalid)
+	echo '{"ready":true,"version":"stub"}'
+	echo '{"id":1,"status":422,"body":{"error":{"message":"model not found: mistral/zai-glm-9"}}}'
+	;;
 billing)
 	echo '{"ready":true,"version":"stub"}'
 	echo '{"id":1,"status":402,"body":{"error":{"message":"API error (402) for @SECRET@"}}}'
@@ -130,9 +134,10 @@ marker_fresh() {
 	now=$(date +%s)
 	[ $((now - stamp)) -le 10 ]
 }
-# error_is <kind> <jq test on .error>: the line is exactly { error, kind }.
+# error_is <kind> <jq test on .error>: the line is exactly { error, kind }, and
+# `pause_until` when omp is paused.
 error_is() {
-	printf '%s' "$out" | jq -e --arg kind "$1" 'keys == ["error", "kind"] and .kind == $kind and ('"$2"')' >/dev/null 2>&1
+	printf '%s' "$out" | jq -e --arg kind "$1" '(keys - ["pause_until"]) == ["error", "kind"] and .kind == $kind and ('"$2"')' >/dev/null 2>&1
 }
 
 # 1. valid content.
@@ -183,6 +188,7 @@ run_classify
 invariants "401"
 check "401: a transport error with the status only" "$(error_is transport '.error == "omp answered status 401"' && echo ok || echo bad)" "$out"
 check "401: the marker is written" "$(marker_fresh && echo ok || echo bad)" "$(cat "$MARKER" 2>/dev/null)"
+check "401: the line says when the pause ends, 600 s after the marker it wrote" "$(printf '%s' "$out" | jq -e --argjson m "$(cat "$MARKER")" '.pause_until == ($m + 600)' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
 check "401: the state folder is mode 700" "$([ "$(stat -f %Lp "$STATE")" = "700" ] && echo ok || echo bad)"
 
 # 6b. the marker never goes through a link, nor into a folder others may write;
@@ -197,6 +203,18 @@ set_mode unauthorized
 mkdir -p "$STATE" && chmod 755 "$STATE"
 run_classify
 check "401: a state folder open to others gets no marker" "$([ ! -e "$MARKER" ] && echo ok || echo bad)"
+check "401: with no marker written there is no pause_until, so no pause is claimed" "$(printf '%s' "$out" | jq -e 'has("pause_until") | not' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
+# A marker path that is a folder: `mv` would put the file inside it and the next
+# call could not read a marker, so no marker is written and no pause is claimed.
+set_mode unauthorized
+mkdir -p "$STATE" && chmod 700 "$STATE"
+rm -rf "$MARKER" && mkdir "$MARKER"
+run_classify
+check "401: a marker path that is a folder gets no file inside it, and no pause_until" "$([ -d "$MARKER" ] && [ -z "$(ls -A "$MARKER")" ] && [ -z "$(ls -A "$STATE" | grep -v '^omp-failed$')" ] && printf '%s' "$out" | jq -e 'has("pause_until") | not' >/dev/null 2>&1 && echo ok || echo bad)" "$out $(ls -A "$MARKER" "$STATE")"
+run_classify
+check "401: a call after that still reaches omp (no pause was set)" "$(error_is transport '.error == "omp answered status 401"' && echo ok || echo bad)" "$out"
+rmdir "$MARKER"
+chmod 755 "$STATE"
 set_mode unauthorized
 mkdir -m 700 "$T/own"
 printf '%s' "$REQUEST" | SIMUL_CLASSIFY_STATE= PATH="$T/bin:$PATH" TMPDIR="$T/own" bash "$CLASSIFY" >/dev/null 2>&1
@@ -206,7 +224,20 @@ check "401 without a test folder: the marker is in this user's own folder, mode 
 set_mode missing
 run_classify
 invariants "no model"
-check "no model: a transport error with omp's reason" "$(error_is transport '.error == "omp answered status 404: No available model matches \"@smol\""' && marker_fresh && echo ok || echo bad)" "$out"
+check "no model: a model error with omp's reason" "$(error_is model '.error == "omp answered status 404: No available model matches \"@smol\""' && echo ok || echo bad)" "$out"
+check "no model: no marker, a wrong setting is not a transport failure, and no pause_until" "$([ ! -e "$MARKER" ] && printf '%s' "$out" | jq -e 'has("pause_until") | not' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
+echo answer >"$T/mode.omp"
+: >"$T/calls.log"
+run_classify
+check "no model: the next call reaches omp at once and gets its answer" "$(grep -qE '^omp ' "$T/calls.log" && printf '%s' "$out" | jq -e '.via == "omp"' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
+set_mode invalid
+run_classify
+invariants "invalid model"
+check "invalid model: a 422 is a model error with the model named, no marker" "$(error_is model '.error == "omp answered status 422: model not found: mistral/zai-glm-9"' && [ ! -e "$MARKER" ] && echo ok || echo bad)" "$out"
+echo answer >"$T/mode.omp"
+: >"$T/calls.log"
+run_classify
+check "invalid model: the next call reaches omp at once" "$(grep -qE '^omp ' "$T/calls.log" && echo ok || echo bad)"
 
 # 8. any other status: the status only, never the provider's message.
 set_mode billing
@@ -228,12 +259,15 @@ check "omp hangs: a transport error after about 14 s" "$(error_is transport '.er
 check "omp hangs: the marker is written" "$(marker_fresh && echo ok || echo bad)"
 
 # 11. the skip marker: after a transport failure omp is skipped for 600 s.
+skip_stamp=$(cat "$MARKER")
 : >"$T/calls.log"
 echo answer >"$T/mode.omp"
 run_classify
 invariants "skip"
 check "skip: omp is not started while the marker is fresh" "$(grep -qE '^omp ' "$T/calls.log" && echo bad || echo ok)"
-check "skip: a transport error says so" "$(error_is transport '.error == "omp skipped after a recent failure"' && echo ok || echo bad)" "$out"
+check "skip: a skipped error says so, not a transport failure (the host records nothing for it)" "$(error_is skipped '.error == "omp skipped after a recent failure"' && echo ok || echo bad)" "$out"
+check "skip: the marker is not rewritten, so the pause does not restart" "$([ "$(cat "$MARKER")" = "$skip_stamp" ] && echo ok || echo bad)" "$(cat "$MARKER")"
+check "skip: the line gives the running pause's end, 600 s after its marker" "$(printf '%s' "$out" | jq -e --argjson m "$skip_stamp" '.pause_until == ($m + 600)' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
 
 echo $(($(date +%s) - 590)) >"$MARKER"
 : >"$T/calls.log"
@@ -246,6 +280,15 @@ run_classify
 invariants "skip expired"
 check "skip expired: a marker older than 600 s lets omp try again" "$(grep -qE '^omp ' "$T/calls.log" && printf '%s' "$out" | jq -e '.via == "omp"' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
 check "skip expired: an answer removes the marker" "$([ -e "$MARKER" ] && echo bad || echo ok)"
+
+# A failure after a pause ended starts a new one: a new marker and a later pause_until
+# (the host stores it, so the settings row never shows the old, ended pause).
+set_mode unauthorized
+mkdir -p "$STATE" && chmod 700 "$STATE"
+old=$(($(date +%s) - 601))
+echo "$old" >"$MARKER"
+run_classify
+check "a failure after the pause ended starts a new pause: a new marker, pause_until 600 s after it" "$(marker_fresh && printf '%s' "$out" | jq -e --argjson m "$(cat "$MARKER")" --argjson old "$old" '.pause_until == ($m + 600) and .pause_until > ($old + 600)' >/dev/null 2>&1 && echo ok || echo bad)" "$out"
 
 # 12. a request that is not a JSON object, or has no model.
 set_mode answer

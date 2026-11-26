@@ -396,6 +396,41 @@ local function resolves(roles: { [string]: string }?, value: string): string?
 	return if type(model) == "string" then model elseif role == "smol" then "Not set in omp" else nil
 end
 
+-- The line under the classifier model while its last call failed with the
+-- model the setting names now (ctx.classifier, kv `classifier_v1`: why and
+-- since when), or nil. A model omp cannot use stays wrong until the setting
+-- changes. Any other failure puts the phrase rules in charge of that turn;
+-- omp is not asked until `pause_until` only while the script's pause runs (it
+-- wrote a skip marker and its end is still ahead): a failure that started no
+-- pause (no omp, no state folder), or whose pause ended, claims none
+-- (tools/classify.sh). A failure of the second request a merged pick asks for
+-- says the first answer stands: no turn was left to the phrase rules by it.
+local function failure_note(ctx: any, current: string): any?
+	local failure: C.ClassifierFailure? = ctx.classifier
+	if failure == nil or failure.model ~= current then
+		return nil
+	end
+	local U = require("./ui")
+	local since = os.date("%H:%M", failure.at)
+	local text: string
+	local paused = failure.pause_until ~= nil and failure.pause_until > ctx.now
+	if failure.kind == "model" then
+		text = string.format("omp cannot use this model (since %s): %s. Pick another model, or off.", since, failure.why)
+	elseif failure.recheck then
+		text = string.format("The second request for a merged pick failed (since %s): %s. The first answer stands.", since, failure.why)
+		if paused then
+			text ..= string.format(" omp is not asked until %s; the phrase rules give other turns' reasons meanwhile.", os.date("%H:%M", failure.pause_until :: number))
+		end
+	elseif paused then
+		text = string.format("The last call failed (since %s): %s. omp is not asked until %s; the phrase rules give the reasons meanwhile.", since, failure.why, os.date("%H:%M", failure.pause_until :: number))
+	else
+		text = string.format("The last call failed (since %s): %s. The phrase rules gave that turn's reason.", since, failure.why)
+	end
+	-- The failure text takes the shared red (.ar-fail) on a child: a rule of its
+	-- own would cost style bytes Tern's 256 KiB limit no longer has.
+	return U.el("div", { class = "ar-set-h", key = "note" }, { U.text("ar-fail", text, "t") })
+end
+
 -- The settings row `i` (Sheets.SETTINGS) for the classifier's model.
 function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string): any
 	local U = require("./ui")
@@ -469,7 +504,7 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 		key = "row-" .. i,
 		class = "ar-set ar-choice-setting ar-mp-row" .. (if sheet.sel == i then " is-cur" else ""),
 	}, {
-		U.div("ar-set-b", { U.text("ar-set-l", label), U.text("ar-set-h", hint) }, "b"),
+		U.div("ar-set-b", { U.text("ar-set-l", label), U.text("ar-set-h", hint), failure_note(ctx, current) }, "b"),
 		U.div("ar-set-r is-wide ar-mp-r", right, "r"),
 		list,
 	})

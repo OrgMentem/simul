@@ -1201,27 +1201,57 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 		end
 		kick_classify()
 	end
+	-- Keeps the classifier's last failure in kv `classifier_v1` for the settings
+	-- sheet (Contracts.ClassifierFailure; this is its only writer): what is
+	-- stored after each call is `Contracts.classifier_after`'s (a failure sets
+	-- it, an answer clears it, a skipped call, the script's pause after an
+	-- earlier failure, changes nothing). Nothing is written when it would not
+	-- change.
+	local function note(kind: string?, why: string?, pause_until: number?, recheck: boolean?)
+		local ok, raw = pcall(tern.kv.get, Contracts.CLASSIFIER_KEY)
+		local prev = if ok then Contracts.read_classifier(raw) else nil
+		local value, write = Contracts.classifier_after(prev, model, kind, why, os.time(), pause_until, recheck)
+		if not write then
+			return
+		end
+		local stored, failure = pcall(require("./lib/kv").set, host_api, Contracts.CLASSIFIER_KEY, value)
+		if not stored then
+			warn_once("classify-kv", "cannot store the classifier's failure", tostring(failure))
+		end
+	end
 	-- The reason in one run's output (nil: none usable), how it came, and the
-	-- model's JSON object.
-	local function read(result: ProcessResult): (Contracts.Reason?, string, any)
+	-- model's JSON object. Why there is none goes to the log and to `note`.
+	local function read(result: ProcessResult, recheck: boolean?): (Contracts.Reason?, string, any)
 		local line = if result.status == 0 and not result.timed_out then last_line(result.stdout) else nil
 		if line == nil then
+			local why = string.format("the classifier script gave no answer (status %s%s)", tostring(result.status), if result.timed_out then ", timed out" else "")
 			warn_once("classify-run", "classifier script gave no answer", result.status, result.timed_out)
+			note("run", why, nil, recheck)
 			return nil, "rules", nil
 		end
 		local ok, out = pcall(tern.json.decode, line)
 		if not ok or type(out) ~= "table" then
 			warn_once("classify-json", "classifier script gave no JSON")
+			note("run", "the classifier script gave no JSON", nil, recheck)
 			return nil, "rules", nil
 		elseif type(out.error) == "string" then
-			warn_once("classify-" .. tostring(out.kind), "classifier failed:", tostring(out.kind), string.sub(out.error, 1, 120))
+			local kind, why = tostring(out.kind), string.sub(out.error, 1, 120)
+			-- Keyed by the message too: a later, different cause is logged. A
+			-- skipped call (the pause after an earlier failure) is neither logged
+			-- nor recorded: the failure that set the pause is.
+			if kind ~= "skipped" then
+				warn_once("classify-" .. kind .. ":" .. why, "classifier failed:", kind, why)
+			end
+			note(kind, why, if type(out.pause_until) == "number" then out.pause_until else nil, recheck)
 			return nil, "rules", nil
 		end
 		local parsed_ok, parsed = pcall(Reasons.classify_reason, out.answer, input)
 		if not parsed_ok or parsed == nil then
 			warn_once("classify-shape", "classifier answer is not the expected shape")
+			note("output", "the classifier's answer is not the expected shape", nil, recheck)
 			return nil, "rules", nil
 		end
+		note(nil, nil, nil, recheck)
 		-- The model that answered goes in the log: omp may route a role or a
 		-- selector to another model.
 		local via = (if type(out.via) == "string" then out.via else "classifier")
@@ -1250,7 +1280,7 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 			local again, again_err = false, nil
 			if encoded then
 				again, again_err = spawn(Reasons.recheck_body(input, model, json, quote, labels), function(second: ProcessResult)
-					local better, better_via = read(second)
+					local better, better_via = read(second, true)
 					local more = better ~= nil and #((better :: Contracts.Reason).requests or {}) > #(first.requests or {})
 					warn_once("classify-recheck", "merged pick asked again; split:", more)
 					if more then
@@ -1270,6 +1300,7 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 	if not started then
 		classify_busy = false
 		warn_once("classify-spawn", "cannot run the classifier", tostring(err))
+		note("run", "the classifier could not start: " .. string.sub(tostring(err), 1, 100))
 		answer(nil, "rules")
 		return false
 	end
@@ -3695,7 +3726,7 @@ end
 -- keys. The separate host_api leaves the roster's own shared writes alone.
 primary.protect({
 	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY,
-	Contracts.LINKS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
+	Contracts.LINKS_KEY, Contracts.CLASSIFIER_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
 	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY, ColdCatalog.KEY,
 	Contracts.store_key(Contracts.TURNS_KEY), Contracts.store_key(VERSIONS_KEY), Contracts.store_key(Past.KEY),
 })

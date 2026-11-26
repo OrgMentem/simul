@@ -2256,7 +2256,8 @@ class Feed {
 					&& typeof job.label === "string" && job.label.startsWith("/tan "));
 			} catch {}
 		}
-		const index = tan ? -1 : this.spawns.findIndex(s => s.agent !== null && s.agent.toLowerCase() === name);
+		const key = name?.toLowerCase() ?? null;
+		const index = tan ? -1 : this.spawns.findIndex(s => s.agent !== null && s.agent.toLowerCase() === key);
 		const spawn = index >= 0 ? this.spawns.splice(index, 1)[0] : undefined;
 		let file: string | null = null;
 		try {

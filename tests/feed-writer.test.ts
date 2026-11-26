@@ -1492,6 +1492,16 @@ try {
 		const done = flush().subagents.find(row => row.id === "FlakyRetryTest");
 		assert.deepEqual([done?.agent, done?.state], ["tan", "done"]);
 	});
+	await regression("a subagent pairs with its spawn whatever the case of the agent name", async () => {
+		emit("before_subagent_spawn", { agent: "Child", invocationKind: "task" });
+		const pairedHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+		install({ on(name, handler) { pairedHandlers.set(name, handler); } });
+		pairedHandlers.get("session_start")!({}, { ...ctx, agent: { kind: "sub", id: "paired", name: "Child" } });
+		const rows = flush().subagents;
+		assert.equal(rows.filter(row => row.state === "starting").length, 0, "no phantom starting row");
+		assert.equal(rows.find(row => row.id === "paired")?.invocation, "task");
+		assert.equal(typeof rows.find(row => row.id === "paired")?.spawned_at, "number");
+	});
 	await regression("parsed envelope titles stay bounded", async () => {
 		message("user", `[handoff id: huge; from: 9; title: ${"界".repeat(100000)}; reply: no; re: -]\nTask`);
 		flush();

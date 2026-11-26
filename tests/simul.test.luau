@@ -1753,6 +1753,54 @@ do
 	check("a later run is a new claim", won_later)
 end
 
+-- drawn_marker: the agent behind bar marker n, from the markers line the bar
+-- item wrote when it drew (`<at> <window> <pane>...`). It does not look at
+-- deadlines or at the line's age: the line is what the bar drew, and the bar
+-- removes the file when it hides.
+do
+	local line = "9995 2 32 33 31\n"
+	local first = simul.drawn_marker(line, 1)
+	check("drawn_marker 1 is the first pane drawn", first ~= nil and first.pane == 32)
+	check("drawn_marker names the window that exported", first ~= nil and first.window == "2")
+	local third = simul.drawn_marker(line, 3)
+	check("drawn_marker 3 is the third pane drawn (a cold dot last)", third ~= nil and third.pane == 31)
+	local none, why = simul.drawn_marker(line, 4)
+	check("drawn_marker past the last marker is none", none == nil and why == "none")
+	-- The turn-cold-before-redraw case: pane 32's cache has died since the bar
+	-- drew it, so a queue worked out now would put pane 33 first. The bar still
+	-- shows 32 at marker 1 until it redraws, and the key goes to what is shown.
+	local shown = simul.drawn_marker("9995 main 32 33\n", 1)
+	check("drawn_marker keeps pointing at what the bar drew", shown ~= nil and shown.pane == 32)
+	local old = simul.drawn_marker("100 main 32 33\n", 1)
+	check("drawn_marker of an old line is still the line: the bar hides and removes the file", old ~= nil and old.pane == 32)
+	local dash = simul.drawn_marker("9995 - 7\n", 1)
+	check("drawn_marker of a line that names no window", dash ~= nil and dash.pane == 7 and dash.window == nil)
+	local _, missing = simul.drawn_marker(nil, 1)
+	check("drawn_marker of no file is absent", missing == "absent")
+	local _, junk = simul.drawn_marker("not a line", 1)
+	check("drawn_marker of text that is not a marker line is unreadable", junk == "unreadable")
+	local _, empty = simul.drawn_marker("9995 main\n", 1)
+	check("drawn_marker of a line with no panes is none", empty == "none")
+	local _, null = simul.drawn_marker("9995 main null\n", 1)
+	check("drawn_marker of a pane that is not a number is unreadable", null == "unreadable")
+end
+
+-- The file names the window that wrote it, and the host's stale mark does not.
+do
+	local json = {
+		null = {},
+		array = function(items: any)
+			return items or {}
+		end,
+	}
+	local written = simul.attention_json(simul.attention_file({}, true, 5, nil, nil, nil, "2"), json)
+	check("a live file carries the window that wrote it", written.window == "2")
+	local alone = simul.attention_json(simul.attention_file({}, true, 5), json)
+	check("a live file written with no window names none", alone.window == nil)
+	local mark = simul.attention_json(simul.attention_file({}, false, 5, nil, nil, nil, "2"), json)
+	check("a stale file names no window", mark.window == nil)
+end
+
 if failures > 0 then
 	error(string.format("%d check(s) failed", failures))
 end

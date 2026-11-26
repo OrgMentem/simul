@@ -1839,8 +1839,10 @@ end
 
 -- Hands the file to the publisher: `queue` is empty when nothing needs the
 -- user. Nulls and the empty array are explicit, as the file's readers expect.
-local function write_export(dir: string, queue: { simul.Entry }, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?)
-	channel.send(dir, simul.attention_json(simul.attention_file(queue, true, now, active, focus, elsewhere), tern.json))
+-- `window` names the window that writes it, so a marker command of another
+-- window can send the jump there (`simul.drawn_marker`).
+local function write_export(dir: string, window: string, queue: { simul.Entry }, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?)
+	channel.send(dir, simul.attention_json(simul.attention_file(queue, true, now, active, focus, elsewhere, window), tern.json))
 end
 
 -- One step of the export, from a poll or a focus change. Only the window that
@@ -1854,7 +1856,7 @@ end
 -- after a jump); the queue is the last poll's. Every renewal also compares the
 -- file with what this window meant to write, which puts right a stale mark that
 -- the host half wrote in the moment between two windows.
-local function export_step(now: number, focused: number?)
+local function export_step(window: string, now: number, focused: number?)
 	local held = simul.lease(tern.kv.get(LEASE_KEY))
 	local dir = publish.dir()
 	local snapshot = Cross.Focus.current
@@ -1899,16 +1901,16 @@ local function export_step(now: number, focused: number?)
 	end
 	if key ~= exported_key or now - exported_at >= HEARTBEAT_S then
 		exported_key, exported_dir, exported_at = key, dir, now
-		write_export(dir, queue, now, active, focus, elsewhere)
+		write_export(dir, window, queue, now, active, focus, elsewhere)
 	end
 end
 
 -- Runs one export step. A failure is logged once and never stops the caller:
 -- a poll that cannot write the file still counts, toasts and draws, and a jump
 -- still moves the focus.
-local function export(now: number, focused: number?)
+local function export(cx: WindowCx, now: number, focused: number?)
 	if fixture.enabled and not fixture.export_ready() then return end
-	local exported, failure = pcall(export_step, now, focused)
+	local exported, failure = pcall(export_step, Contracts.window_name(cx:window_key()), now, focused)
 	if not exported and not export_warned then
 		export_warned = true
 		tern.log.warn("simul export failed", tostring(failure))
@@ -1972,7 +1974,7 @@ local function poll_fixture(cx: WindowCx)
 		error(failure, 0)
 	end
 	last_error = nil
-	export(now, cx.session:focused())
+	export(cx, now, cx.session:focused())
 	publish_rosters(cx)
 	if tern.kv.get("fixture_stall") == true then
 		-- A stall of the app while this hook runs: Tern turns the hook off.
@@ -2228,7 +2230,7 @@ local function poll(cx: WindowCx)
 	if part() then
 		now = os.time()
 	end
-	export(now, cx.session:focused())
+	export(cx, now, cx.session:focused())
 	Perf.mark(perf, "export")
 	if part() then
 		now = os.time()
@@ -2508,7 +2510,7 @@ tern.on("focus", function(_ev: FocusEvent, cx: WindowCx)
 	if tern.now() - last_poll >= STALLED_MS then
 		safe_poll(cx)
 	elseif prev ~= nil then
-		export(os.time(), focused)
+		export(cx, os.time(), focused)
 	end
 end)
 
@@ -2533,7 +2535,7 @@ local function reveal(cx: WindowCx, pane: number, session: number?)
 		-- on now. When Tern applies the focus only after this hook returns, the
 		-- focus event exports it then.
 		if prev ~= nil then
-			export(os.time(), cx.session:focused())
+			export(cx, os.time(), cx.session:focused())
 		end
 	else
 		tern.log.warn("simul: cannot switch to the agent's session", string.format("pane %d session %s", pane, tostring(session)))
@@ -2765,17 +2767,69 @@ local function jump_prev(cx: WindowCx)
 end
 
 -- Focuses the agent at marker `n` of the bar, counted from the notch (1 is the
--- head): the bar draws the queue in order, so it is the queue's `n`th agent.
+-- head). The markers are what the bar item last drew: it writes them beside
+-- attention.json (`simul.drawn_marker`) and keeps that file in step with what
+-- it shows. Another window may hold the export lease, so this window's own
+-- queue can differ from the bar's, and a cache that turned cold since the draw
+-- would reorder even the exporting window's. An agent this window lists is
+-- shown here (or in the window that holds it, when `all_windows` merged it
+-- in); one it does not list is shown in the window that exported it
+-- (`Cross.jump`, the Tern CLI's `focus`). With no file no bar draws markers,
+-- and the window's own queue counts: the fixture, a Mac with no bar.
 local function jump_marker(cx: WindowCx, n: number)
 	poll_if_due(cx)
 	if last_error then
 		return
 	end
-	local target = simul.cards(simul.attention(Cross.visible(), os.time()))[n]
-	if target == nil then
-		cx:toast("info", string.format("No agent at marker %d", n))
-	elseif target.pane ~= cx.session:focused() then
-		reveal(cx, target.pane, target.session)
+	local marker: { pane: number, window: string? }? = nil
+	local why: string? = "absent"
+	if not fixture.enabled then
+		local path = publish.dir() .. "/" .. simul.BAR_MARKERS_FILE
+		-- A file that exists but cannot be read is not "no bar": no guess.
+		if tern.fs.exists(path) then
+			local read_ok, text = pcall(tern.fs.read, path, 4096)
+			if read_ok then
+				marker, why = simul.drawn_marker(text, n)
+			else
+				why = "unreadable"
+			end
+		end
+	end
+	if marker == nil and why == "absent" then
+		local target = simul.cards(simul.attention(Cross.visible(), os.time()))[n]
+		if target == nil then
+			cx:toast("info", string.format("No agent at marker %d", n))
+		elseif target.pane ~= cx.session:focused() then
+			reveal(cx, target.pane, target.session)
+		end
+		return
+	end
+	if marker == nil then
+		if why == "none" then
+			cx:toast("info", string.format("No agent at marker %d", n))
+		else
+			cx:toast("info", string.format("Marker %d is not known: the bar's marker list cannot be read", n))
+		end
+		return
+	end
+	if marker.pane == cx.session:focused() then
+		return
+	end
+	local target = Model.by_pane(agents, marker.pane)
+	if target ~= nil then
+		local owner = Cross.owner[marker.pane]
+		if owner ~= nil and cx.session:pane(marker.pane) == nil then
+			Cross.jump(cx, marker.pane, owner)
+		else
+			reveal(cx, target.pane, target.session)
+		end
+	elseif marker.window ~= nil and marker.window ~= Contracts.window_name(cx:window_key()) then
+		local ok, err = pcall(Cross.jump, cx, marker.pane, marker.window)
+		if not ok then
+			cx:toast("error", "Simul cannot jump", plain_error(err))
+		end
+	else
+		cx:toast("info", string.format("The agent at marker %d is gone", n))
 	end
 end
 
@@ -2846,7 +2900,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		agent.snooze_alert = if mode == "snooze" then alert else nil
 	end
 	simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
-	export(os.time(), cx.session:focused())
+	export(cx, os.time(), cx.session:focused())
 end
 
 -- Takes the queued agent you are on out of the queue until its state changes,

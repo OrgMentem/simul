@@ -150,6 +150,7 @@ function T.run(api)
  F.current.focus=focus
  api.export(100,nil)
  assert(T.writes[#T.writes].elsewhere==2 and #T.writes[#T.writes].queue==2)
+ assert(T.writes[#T.writes].window=="main","the export names the window that wrote it")
  assert(T.store.export_lease.n==2,"lease counts the visible queue")
  assert(roster.focus_override==override and list.focus==focus,"export and lease never change roster override or raw focus")
  local written=#T.writes

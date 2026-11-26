@@ -38,7 +38,7 @@ return {
  end,
  head=jump_head,next=jump_attention,prev=jump_prev,marker=jump_marker,state=jump,recent=jump_recent,back=jump_back,
  back_pane=function() return back and back.pane end,
- announce=announce,export=export_step,
+ announce=announce,export=function(now,focused) return export_step("main",now,focused) end,
  cached=function(cx,now) others=read_others("main",now); publish_rosters(cx) end,
  read=Cross.read,
  publish=publish_rosters,status=function() return status_segments(lanes) end,

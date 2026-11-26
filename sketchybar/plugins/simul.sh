@@ -83,6 +83,8 @@ JQ=/opt/homebrew/bin/jq
 [[ -x "$JQ" ]] || JQ=/usr/bin/jq
 
 FILE="${SIMUL_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/simul}/attention.json"
+# What the bar last drew, for the marker commands (see the end of this file).
+MARKERS_FILE="${FILE%/*}/bar-markers"
 # Holds the pill's shape while it is drawn; the item script clears it when it
 # declares the items.
 SHOWN_FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/simul-shown"
@@ -110,8 +112,9 @@ front_app() {
     return 0
 }
 
-# Prints "off", or "on", the pill's shape, then the sketchybar arguments, one
-# per line.
+# Prints "off", or "on", the pill's shape, the markers drawn (the file's `at`,
+# the window that wrote it, the panes in marker order: what the marker commands
+# read), then the sketchybar arguments, one per line.
 read -r -d '' PROGRAM <<'JQ' || true
 # Private-use characters (omp's Nerd Font title icons) are dropped: SF Pro has
 # no glyph for them.
@@ -139,6 +142,7 @@ def until_drop($left; $ttl):
   then "off"
   else
     .at as $at | (.active | num) as $active |
+    (.window | if type == "string" and test("^[A-Za-z0-9_-]+$") then . else "-" end) as $window |
     [ .queue[] | select(type == "object")
       | (.deadline | num) as $deadline
       | (.ttl | num | if . != null and . > 0 then . else null end) as $ttl
@@ -178,6 +182,7 @@ def until_drop($left; $ttl):
            | if . < 1 then 1 elif . > 3600 then 3600 else . end) as $wake
         | "on",
           "\($name)|\($shown | length)|\($more)|\($named.red)",
+          "\($at) \($window) \($shown | map(.pane | tostring) | join(" "))",
           "--set", "simul", "drawing=on", "update_freq=\($wake)", "icon=\($name)", "icon.color=\($color)",
           (if $named.red
            then "label=\(($named.left / 60) | ceil)m", "label.color=\($red)", "label.drawing=on"
@@ -251,10 +256,11 @@ else
     diagnose ok
 fi
 
-mode=off shape="" args=()
+mode=off shape="" markers="" args=()
 {
     IFS= read -r mode
     IFS= read -r shape
+    IFS= read -r markers
     while IFS= read -r arg; do
         args+=("$arg")
     done
@@ -263,22 +269,42 @@ mode=off shape="" args=()
 was=""
 [[ -e "$SHOWN_FLAG" ]] && was=$(<"$SHOWN_FLAG")
 
+# `bar-markers` (beside attention.json, mode 600) says what the bar last drew:
+# the marker commands (Tern's ⌃⌥⌘1–5) jump by it, not by a queue they work out
+# at the key press, which a cache turning cold since the draw would reorder.
+# It is kept in step with the screen: written once SketchyBar took a draw,
+# removed once SketchyBar took the hide (or when nothing was ever drawn), so it
+# is valid as long as it exists. No file means no bar.
 if [[ "$mode" == on ]]; then
-    "$SB" "${args[@]}"
+    # The map is written only once SketchyBar took the draw: a rejected update
+    # leaves the previous markers on screen, and so the previous map.
+    if "$SB" "${args[@]}"; then
+        last=""
+        [[ -e "$MARKERS_FILE" ]] && last=$(<"$MARKERS_FILE")
+        if [[ "$last" != "$markers" ]]; then
+            (umask 077; printf '%s\n' "$markers" > "$MARKERS_FILE.tmp" && mv -f "$MARKERS_FILE.tmp" "$MARKERS_FILE") 2>/dev/null || true
+        fi
+    fi
     if [[ ! -e "$SHOWN_FLAG" || "$was" != "$shape" ]]; then
         # The flag holds the pill's name (a project): private, whatever the umask.
         (umask 077; mkdir -p "${SHOWN_FLAG%/*}" && rm -f "$SHOWN_FLAG" && printf '%s' "$shape" > "$SHOWN_FLAG")
         "$SB" --trigger showy_quota_layout >/dev/null 2>&1 || true
     fi
-elif [[ -e "$SHOWN_FLAG" ]]; then
+elif [[ ! -e "$SHOWN_FLAG" ]]; then
+    # Nothing is drawn.
+    [[ ! -e "$MARKERS_FILE" ]] || rm -f "$MARKERS_FILE"
+else
     hide=(--set "$ITEM" drawing=off update_freq=0 --set "$ITEM.more" drawing=off)
     i=0
     while [[ $i -lt $MARKERS ]]; do
         hide+=(--set "$ITEM.m$i" drawing=off)
         i=$((i + 1))
     done
-    "$SB" "${hide[@]}"
-    rm -f "$SHOWN_FLAG"
-    "$SB" --trigger showy_quota_layout >/dev/null 2>&1 || true
+    # A rejected hide leaves the markers on screen: the map and the flag stay,
+    # and the next run hides again.
+    if "$SB" "${hide[@]}"; then
+        rm -f "$SHOWN_FLAG" "$MARKERS_FILE"
+        "$SB" --trigger showy_quota_layout >/dev/null 2>&1 || true
+    fi
 fi
 exit 0

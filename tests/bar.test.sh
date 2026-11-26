@@ -4,8 +4,9 @@
 # private folder, whatever the umask; a file the bar cannot use (not JSON, not
 # schema 2, not readable) or a missing jq hides the pill and says why once on
 # stderr, with the file's path and how to align export_dir with
-# SIMUL_STATE; a missing file, which export off also leaves, is quiet; a
-# healthy file clears the note. Exits non-zero when a check fails.
+# SIMUL_STATE; a missing file, which Simul not running also leaves, is quiet; a
+# healthy file clears the note; the markers it drew are written beside the file
+# for the marker commands. Exits non-zero when a check fails.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 SCRIPT=sketchybar/plugins/simul.sh
@@ -17,6 +18,7 @@ mkdir -p "$tmp/bin"
 cat >"$tmp/bin/sketchybar" <<'STUB'
 #!/bin/bash
 { printf '%s\n' "$@"; echo "--end--"; } >>"$STUB_LOG"
+exit "${STUB_EXIT:-0}"
 STUB
 chmod +x "$tmp/bin/sketchybar"
 
@@ -72,6 +74,61 @@ check "a healthy file says nothing" "$(yes_no '[ ! -s "$tmp/err" ]')" "$(cat "$t
 chmod 644 "$SHOWN"; printf 'old|1|0|false' >"$SHOWN"
 bar
 check "a rewritten shown flag is mode 600 again" "$(yes_no '[ "$(mode "$SHOWN")" = 600 ]')" "$(mode "$SHOWN")"
+
+# The markers the bar drew (bar-markers, beside attention.json): the file's
+# time, the window and the panes in marker order, lines first and cold dots
+# last; mode 600; gone once nothing is drawn.
+MARKERS="$state/bar-markers"
+now=$(date +%s)
+printf '{"schema":2,"live":true,"at":%s,"window":"2","queue":[
+ {"pane":31,"project":"a","state":"cold","deadline":%s,"ttl":3600,"since":1},
+ {"pane":32,"project":"b","state":"warm","deadline":%s,"ttl":3600,"since":1},
+ {"pane":33,"project":"c","state":"warm","deadline":%s,"ttl":3600,"since":1}]}' "$now" "$((now - 10))" "$((now + 900))" "$((now + 1800))" >"$state/attention.json"
+bar
+check "the drawn markers: the file's time, the window and the panes, lines before dots" "$(yes_no '[ "$(cat "$MARKERS")" = "$now 2 32 33 31" ]')" "$(cat "$MARKERS" 2>&1)"
+check "the drawn markers file is mode 600" "$(yes_no '[ "$(mode "$MARKERS")" = 600 ]')" "$(mode "$MARKERS" 2>&1)"
+check "no tmp file is left beside it" "$(yes_no '[ -z "$(ls -A "$state" | grep tmp)" ]')"
+# The bar's draw is what the file keeps: a run that cannot draw removes it, and
+# between runs nothing reorders it (the commands read this file, not a clock).
+# SketchyBar rejects an update: the old markers stay on screen, so the old map stays.
+printf '{"schema":2,"live":true,"at":%s,"window":"2","queue":[{"pane":99,"project":"z","state":"warm","deadline":%s,"ttl":3600,"since":1}]}' "$now" "$((now + 900))" >"$state/attention.json"
+before=$(cat "$MARKERS")
+STUB_EXIT=1 bar
+check "a rejected draw keeps the previous markers file" "$(yes_no '[ "$(cat "$MARKERS")" = "$before" ]')" "$(cat "$MARKERS" 2>&1)"
+check "a rejected draw leaves no tmp file" "$(yes_no '[ -z "$(ls -A "$state" | grep tmp)" ]')"
+bar
+check "the next accepted draw replaces it" "$(yes_no '[ "$(cat "$MARKERS")" = "$now 2 99" ]')" "$(cat "$MARKERS" 2>&1)"
+printf '{"schema":2,"live":true,"at":%s,"queue":[{"pane":5,"project":"a","state":"warm","deadline":%s,"ttl":3600,"since":1}]}' "$now" "$((now + 900))" >"$state/attention.json"
+bar
+check "a file with no window names none" "$(yes_no '[ "$(cat "$MARKERS")" = "$now - 5" ]')" "$(cat "$MARKERS" 2>&1)"
+printf '{"schema":2,"live":true,"at":%s,"window":"main","queue":[]}' "$now" >"$state/attention.json"
+bar
+check "an empty queue removes the drawn markers" "$(yes_no '[ ! -e "$MARKERS" ]')"
+good
+bar
+check "a drawn pill writes them again" "$(yes_no '[ -s "$MARKERS" ]')"
+# SketchyBar rejects the hide: the markers stay on screen, so the map stays and
+# the flag stays, and the next accepted run hides and removes both.
+printf '{"schema":2,"live":true,"at":%s,"window":"main","queue":[]}' "$now" >"$state/attention.json"
+before=$(cat "$MARKERS")
+STUB_EXIT=1 bar
+check "a rejected hide keeps the drawn markers" "$(yes_no '[ "$(cat "$MARKERS")" = "$before" ]')" "$(cat "$MARKERS" 2>&1)"
+check "a rejected hide keeps the shown flag, so the hide is tried again" "$(yes_no '[ -e "$SHOWN" ]')"
+bar
+check "the next accepted hide removes the markers and the flag" "$(yes_no '[ ! -e "$MARKERS" ] && [ ! -e "$SHOWN" ]')"
+good
+bar
+printf 'not json' >"$state/attention.json"
+bar
+check "a file the bar cannot use removes them" "$(yes_no '[ ! -e "$MARKERS" ]')"
+# A map left with nothing drawn (no flag) is removed too.
+printf '%s 2 1\n' "$now" >"$MARKERS"
+rm -f "$SHOWN"
+bar
+check "a map with nothing drawn is removed" "$(yes_no '[ ! -e "$MARKERS" ]')"
+rm -f "$DIAG"
+good
+bar
 
 # Not JSON: hidden, said once, with the path and the alignment.
 printf 'not json' >"$state/attention.json"

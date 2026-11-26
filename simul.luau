@@ -1769,7 +1769,9 @@ function simul.percent(value: number): number
 end
 
 -- The export: `attention.json`, which the SketchyBar item and the Hammerspoon
--- hotkey read. Schema 2: `{ schema, live, at, queue, active }`; `queue` is every
+-- hotkey read. Schema 2: `{ schema, live, at, window, queue, active }`; `window`
+-- names the window that wrote the file (the host half's stale mark has none);
+-- `queue` is every
 -- needs-you card (`simul.cards`: a crew once), in the order of `simul.attention` (its first entry
 -- is the head the hotkey jumps to), and empty when none does; each entry says
 -- whether the user has seen it (`seen`, which an older file lacks: unseen);
@@ -1798,7 +1800,7 @@ export type Entry = {
 	areas: { string }?,
 }
 
-export type Attention = { schema: number, live: boolean, at: number, queue: { Entry }?, active: number?, focus: Contracts.Focus?, elsewhere: number? }
+export type Attention = { schema: number, live: boolean, at: number, window: string?, queue: { Entry }?, active: number?, focus: Contracts.Focus?, elsewhere: number? }
 
 -- The pane of `focused` when it is in `queue`, else nil: the agent the bar
 -- outlines.
@@ -1908,11 +1910,12 @@ end
 
 -- The file's content: stale (`live` false, no queue, no active agent) when
 -- `live` is false.
-function simul.attention_file(queue: { Entry }, live: boolean, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?): Attention
+function simul.attention_file(queue: { Entry }, live: boolean, now: number, active: number?, focus: Contracts.Focus?, elsewhere: number?, window: string?): Attention
 	return {
 		schema = simul.EXPORT_SCHEMA,
 		live = live,
 		at = now,
+		window = if live then window else nil,
 		queue = if live then queue else nil,
 		active = if live then active else nil,
 		focus = if live then focus else nil,
@@ -1924,7 +1927,7 @@ end
 -- stale writer still needs only attention_file; this adds explicit JSON nulls.
 function simul.attention_json(file: Attention, json: any): any
 	local out: { [string]: any } = {
-		schema = file.schema, live = file.live, at = file.at,
+		schema = file.schema, live = file.live, at = file.at, window = file.window,
 		queue = json.null, active = if file.active ~= nil then file.active else json.null,
 	}
 	if file.queue ~= nil then
@@ -1951,6 +1954,47 @@ function simul.attention_json(file: Attention, json: any): any
 		}
 	end
 	return out
+end
+
+-- What the bar item drew (sketchybar/plugins/simul.sh): besides the pill it
+-- writes `bar-markers` beside attention.json, one line `<at> <window> <pane>
+-- <pane> ...` (the file's time, the window that wrote it or `-`, and the panes
+-- in marker order, the head first). The marker commands jump by that line, not
+-- by a queue they work out at the key press: a cache that turned cold since
+-- the last draw would reorder it. The bar keeps the file in step with what it
+-- shows (written when SketchyBar took a draw, removed when it took the hide),
+-- so the line is valid as long as the file exists, whatever its age. No file
+-- means no bar draws markers.
+simul.BAR_MARKERS_FILE = "bar-markers"
+
+-- The agent behind bar marker `n` (1 is the head, against the notch) in the
+-- text of `bar-markers`: its pane, and the name of the window that exported it
+-- (nil when the file does not say). The second result says why there is none:
+-- "absent" when there is no text (no bar), "unreadable" when it is not a
+-- marker line or the marker's pane is not a number, "none" when fewer than `n`
+-- markers are drawn.
+function simul.drawn_marker(text: string?, n: number): ({ pane: number, window: string? }?, string?)
+	if type(text) ~= "string" then
+		return nil, "absent"
+	end
+	local at, window, rest = string.match(text, "^(%d+) (%S+)([^\n]*)")
+	if at == nil then
+		return nil, "unreadable"
+	end
+	local panes: { string } = {}
+	for pane in string.gmatch(rest, "%S+") do
+		table.insert(panes, pane)
+	end
+	local token = panes[n]
+	if token == nil then
+		return nil, "none"
+	end
+	local pane = tonumber(token)
+	-- The bar draws an entry with no pane too, but there is nowhere to go.
+	if pane == nil then
+		return nil, "unreadable"
+	end
+	return { pane = pane, window = if window == "-" then nil else window }, nil
 end
 
 -- The export lease: only the window that holds it writes `attention.json`, and

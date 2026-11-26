@@ -25,6 +25,12 @@ in the queue, as its card in the Agents view. `+n` counts the agents without a m
 | Dim marker | You have seen the agent. It keeps its place in the queue. |
 | White outline | You are on this agent. |
 
+The shortcuts ⌃⌥⌘1 to ⌃⌥⌘5 and the kanata marker keys go to the agent a
+marker shows, even when another Tern window supplies the queue or a cache has
+gone cold since the bar last drew. When the agent is in another window, that
+window comes forward. When the bar is hidden or not installed, the shortcuts
+count the queue of the window you press them in.
+
 In Tern, the label names the outlined agent. In another app, or on a pane
 outside the queue, it names the first agent. The label shows the project
 name, up to 16 characters. It uses the session title when another agent
@@ -86,7 +92,7 @@ Simul writes `${XDG_STATE_HOME:-~/.local/state}/simul/attention.json`.
 One Tern window supplies the queue. Here is a schema 2 example:
 
 ```json
-{"schema":2,"live":true,"at":1760500000,
+{"schema":2,"live":true,"at":1760500000,"window":"main",
  "queue":[{"pane":123,"project":"simul","title":"Fix the cache drain","state":"expiring","deadline":1760500060,"ttl":300,"since":1760499900,"seen":false},
           {"pane":124,"project":"web","title":null,"state":"cold","deadline":1760499000,"ttl":300,"since":1760498000,"seen":true}],
  "active":124}
@@ -97,6 +103,7 @@ One Tern window supplies the queue. Here is a schema 2 example:
 | `schema` | File format version. |
 | `live` | `false` when no Tern window remains. |
 | `at` | Time of the last update, in Unix seconds. Treat the file as stale after three minutes. |
+| `window` | Name of the Tern window that supplies the queue (`main`, `2`, and so on). Missing when `live` is `false`. |
 | `queue` | Agents that need you, in [queue order](../decides/queue.md), with one entry for each crew (its first member in the queue). An empty list means no agent needs you. |
 | `active` | Focused pane in the window that supplies the queue, or `null` if that pane is outside the queue. |
 | `focus` | The Focus Simul follows: `mode` (its name, or `null`) and `view` (the areas it shows, or `null` for all). The queue holds only agents in view. |
@@ -113,6 +120,9 @@ A focused pane can remain unseen if its turn ended behind another app.
 Tern clears its alert when you look. Simul replaces the file atomically
 when the queue, an agent's title or cache, a seen marker, or the active
 pane changes. It also refreshes the file at least once a minute.
+The bar item also writes `bar-markers` beside the file, with mode 600: one
+line with the time of the file, the window, and the panes in marker order.
+Simul reads it for the marker shortcuts, and the bar removes it when it hides.
 Readers can listen for the `simul_changed` SketchyBar event and use
 `deadline` to update their own markers between writes.
 

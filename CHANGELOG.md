@@ -1,5 +1,34 @@
 # Simul changelog
 
+## Changes in 0.267.1
+
+- **15 KB more room for styles, and nothing on screen changes** (user,
+  2026-11-26: "dig deep into the css limit and if it can be overcome").
+  Tern refuses a plugin whose styles pass 256 KiB, and that limit is in
+  Tern itself. Simul was 67 bytes under its own 248 KiB margin
+  (`tests/styles.test.sh`); it now loads 238 501 bytes, 15.4 KB under the
+  margin and 23.6 KB under Tern's limit.
+  - tern-plugin-kit's `css-strip` joins each style file into one line
+    (10.8 KB: Simul's styles held 9 651 newlines). Tern reads the files as
+    one sheet, a file to a line, so a style error's line and column now
+    point into that line: `css-strip --where . LINE COLUMN` gives the
+    source file and line.
+  - 169 rules under the roster prefix name an `.ar-` class in every
+    selector, so only Simul's nodes can match them. They take
+    `.sf-region.sf-region`: the same weight and order without the surface
+    test, 24 bytes less each (4.5 KB). The region's own rules and the
+    rules for Tern's nodes keep `.sf-region[data-surface=…]`; base.css
+    says which to use. Simul's main, layer and dock are each a roster
+    region, so the same nodes match.
+- **Checks.** `tools/layout-diff.sh` records all 70 screens again (the
+  projects toggle, a tap on the project name, the lane toggle back to the
+  agents, and the keys sheet's Close in place of the controls the pivot
+  and the tour changed). Each change was compared with the build before
+  it: the same nodes, sizes and pixels on every screen but for scrollbar
+  fades, spinner and clock frames and a sheet on the phone that Tern drew
+  in its other presentation (its `ph` class: edge to edge or floating).
+  That class also flips between two opens of the same sheet in one build.
+
 ## Changes in 0.267.0
 
 - **One cache-line rule for every card** (`Card.top_edge`). Every card has

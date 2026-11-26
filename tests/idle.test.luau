@@ -138,4 +138,29 @@ check("compacted, the full context still cached: a grey note with the summary an
 local paid = note({ tone = "cold", ttl = 3600, seen = false }, { context = 0.037, context_tokens = 37000, compaction = summary })
 check("once a send pays for the cache: the cold note, as before", paid.role == "ar.context.neutral" and paid.total == "summary 369K→37K")
 
+-- The idle lane gives a warm card its cache line once: a crew card
+-- (Crew.render) brings its own, and a second child keyed `cache` makes Tern
+-- refuse the whole view (2026-11-26, a warm idle crew lead).
+do
+	local at = os.time()
+	local hot = { tone = "warm" :: any, deadline = at + 1800, ttl = 3600, seen = false }
+	local plain = { pane = 7, lane = "idle", state = "idle", cache = hot } :: any
+	local lead = { pane = 8, lane = "idle", state = "idle", crew = 8, cache = hot } :: any
+	local lane_ctx = { settings = { snooze_alert = "5" }, now = at, ui = { open = nil } } :: any
+	local function count(node: any): number
+		local n = 0
+		for _, child in node.c or {} do
+			if child.p ~= nil and child.p.key == "cache" then n += 1 end
+		end
+		return n
+	end
+	local crew_line = { t = "div", p = { key = "cache", class = "ar-card-cache" }, c = {} }
+	local out = Snooze.idle_lane(lane_ctx, { agents = { plain, lead } } :: any, {
+		{ t = "div", p = { key = "a7", class = "ar-card" }, c = {} },
+		{ t = "div", p = { key = "a8", class = "ar-card ar-crew" }, c = { crew_line } },
+	})
+	check("a warm idle card gets one cache line", count(out[1]) == 1)
+	check("a warm idle crew card keeps its own line, and no second", count(out[2]) == 1 and out[2].c[1] == crew_line)
+end
+
 T.done()

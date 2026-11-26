@@ -309,12 +309,23 @@ function Snooze.idle_lane(ctx: C.ViewCtx, list: C.List, kids: { any }): { any }
 				node.p.class = (node.p.class or "") .. " is-tier-start"
 			end
 			local left = Snooze.left(agent, now)
-			-- A snoozed card is a needs-you card and draws its own line.
+			-- A snoozed card is a needs-you card and draws its own line; so
+			-- does a crew card (Crew.render), and a second child keyed
+			-- `cache` makes Tern refuse the whole view ("duplicate child key").
 			if tier == 0 and left ~= nil and not agent.snoozed then
 				local line, cache_class = require("./v_card").cache_edge(agent, now)
 				if line ~= nil then
 					node.c = node.c or {}
-					table.insert(node.c, 1, line)
+					local has_line = false
+					for _, child in node.c do
+						if type(child) == "table" and child.p ~= nil and child.p.key == "cache" then
+							has_line = true
+							break
+						end
+					end
+					if not has_line then
+						table.insert(node.c, 1, line)
+					end
 					node.p.class = (node.p.class or "") .. " is-warm" .. cache_class
 				end
 			end

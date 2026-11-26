@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.262.1
+
+- **A warm crew card in the idle lane draws again.** `Snooze.idle_lane`
+  gave every warm idle card a cache line, and a crew card already had its
+  own (`Crew.render`): two children keyed `cache`, so Tern refused the whole
+  view ("duplicate child key", 2026-11-26 from 18:12 until the lead's cache
+  went cold). The idle lane now adds the line only to a card without one.
+  Test: `tests/idle.test.luau`.
+
 ## Changes in 0.262.0
 
 - **Key hints go once you know the keys** (user, 2026-11-26: "I don't

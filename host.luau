@@ -77,6 +77,7 @@ local Past = require("./lib/past")
 local Layers = require("./lib/layers")
 local Layout = require("./lib/layout")
 local Probe = require("./lib/probe")
+local Inspect = require("./lib/inspect")
 local publish = require("./publish")
 local simul = require("./simul")
 -- Separate repair guards from the roster's writes in this VM. In particular,
@@ -136,14 +137,6 @@ local BACKGROUND_KEYS = 12
 local BACKGROUND_PAST = 4
 local BACKGROUND_KEY = "background"
 local BACKGROUND_REQUEST_KEY = "background_request"
--- The daemon's PATH is short: look for the CLI where the app and its link live.
-local TERN_PATHS = {
-	"/Applications/Tern.app/Contents/MacOS/tern",
-	HOME .. "/.local/bin/tern",
-	"/opt/homebrew/bin/tern",
-	"/usr/local/bin/tern",
-	"/usr/bin/tern",
-}
 
 type Link = {
 	-- "exact", "cwd" or "ambiguous".
@@ -274,18 +267,10 @@ local function warn_once(key: string, ...: any)
 	end
 end
 
--- The Tern CLI: kv `tern`, else the first of TERN_PATHS that exists.
+-- The Tern CLI: kv `tern`, else the first of the places the app and its link
+-- live (lib/inspect.luau).
 local function tern_cli(): string?
-	local configured = tern.kv.get("tern")
-	if type(configured) == "string" and configured ~= "" then
-		return configured
-	end
-	for _, path in TERN_PATHS do
-		if tern.fs.exists(path) then
-			return path
-		end
-	end
-	return nil
+	return Inspect.cli(tern)
 end
 
 -- The folder omp keeps sessions in: kv `sessions_dir`, else `~/.omp/agent/sessions`.
@@ -454,32 +439,10 @@ local function relink()
 end
 
 -- Asks Tern for the transcript of each pane; runs `done(info)` with the decoded
--- answer, or nil when it could not be had.
+-- answer, or nil when it could not be had (lib/inspect.luau; it never raises,
+-- so the busy flag its callers set is always cleared).
 local function inspect(done: (info: any?) -> ())
-	local cli = tern_cli()
-	if cli == nil then
-		warn_once("cli", "no tern binary found; only directory matches are possible")
-		done(nil)
-		return
-	end
-	local started, err = pcall(function()
-		tern.process.run({ cli, "inspect", "--json" }, { timeout_ms = INSPECT_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
-			if result.status ~= 0 then
-				warn_once("inspect", "tern inspect failed", result.status, result.stderr)
-				done(nil)
-				return
-			end
-			local ok, info = pcall(tern.json.decode, result.stdout)
-			if not ok then
-				warn_once("inspect-json", "tern inspect gave no JSON")
-			end
-			done(if ok then info else nil)
-		end)
-	end)
-	if not started then
-		warn_once("inspect-spawn", "cannot run", cli, tostring(err))
-		done(nil)
-	end
+	Inspect.run(tern, INSPECT_TIMEOUT_MS, warn_once, done)
 end
 
 -- Stores the omp panes in no tab (`parked`) when they changed. One Tern does

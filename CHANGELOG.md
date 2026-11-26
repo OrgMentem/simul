@@ -1,5 +1,28 @@
 # Simul changelog
 
+## Changes in 0.261.0
+
+- **The ways to send to a working agent fit one row** (user, 2026-11-26:
+  "simul shows options when submitting to a working agent, but the sheet
+  breaks rows on mobile"; he chose design B of `prototype/send-modes`).
+  After the send, `steer`, `after the turn` and `interrupt and send` are
+  three equal cells in one row, each with its icon over omp's word (send,
+  clock, stop). The question line `How should omp take it?` and the Back
+  button are gone: on the phone the three buttons wrapped and Back fell
+  to a row of its own. An edit of the text or a tap in the field closes
+  the choice and the send arrow comes back; `esc` still closes it on the
+  Mac. The cells show no key caps; the dock names `⌃1`–`⌃3`.
+- **A held send uses the same words** (the user: "sending a steer shows a
+  'next step' badge: should use consistent terms"). The badge on a held
+  send said `Next step` or `End of turn`, and a command held for the
+  turn's end `After this turn`. They now say `steer` and `after the
+  turn`, as the choice, the dock and the quick chips do.
+- **Checks.** `tests/view_agents.test.luau` checks the new badge words.
+  Seen in a sandbox on the fixture at phone size (402 × 874) and on the
+  Mac; the phone preset is a Mac window in Tern's phone shell, so the
+  iPhone keyboard is not proven. The styles total 253 938 bytes as
+  loaded, 14 bytes inside the 8 KiB margin.
+
 ## Changes in 0.260.2
 
 - **A worker that reported to its lead stays out of needs you** (user,

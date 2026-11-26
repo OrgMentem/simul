@@ -513,9 +513,10 @@ end
 
 local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confirming = true }
 -- How omp holds a send to a working agent (C.Mode), as the short word beside
--- the clock: omp takes a steer at its next step and a follow-up when the turn
--- ends. No glyph pair tells them apart, so the two words stay.
-local QUEUE_WAIT: { [string]: string } = { steer = "Next step", follow_up = "End of turn" }
+-- the clock: omp's own word for the way it goes, the word the choice after
+-- the send shows (user, 2026-11-26: "should use consistent terms"). No
+-- glyph pair tells them apart, so the two words stay.
+local QUEUE_WAIT: { [string]: string } = { steer = "steer", follow_up = "after the turn" }
 local QUEUE_TITLE: { [string]: string } = {
 	steer = "Queued: omp takes it at its next step",
 	follow_up = "Queued: omp takes it when this turn ends",
@@ -596,7 +597,7 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 		end
 		local kids: { any } = { U.wait_glyph(glyph, pending_label(draft), "g") }
 		if draft.after_turn then
-			table.insert(kids, U.text("ar-qwait", "After this turn", "mode"))
+			table.insert(kids, U.text("ar-qwait", "after the turn", "mode"))
 		elseif draft.detail ~= nil and state == "confirming" then
 			-- What omp shows while it works on a slash command.
 			table.insert(kids, U.text("ar-draft-text", draft.detail, "t"))
@@ -1108,26 +1109,29 @@ local KIT: Stream.Kit = { todo_nodes = todo_nodes, tool_summary = Card.tool_summ
 -- How a working agent takes the text (C.Mode), after its send (user,
 -- 2026-11-04: "after send present an option with omp's different injection
 -- methods"): steer is omp's ⏎ while it works, after the turn its ⌃Q
--- follow-up, and interrupt stops the turn first. ⌘⏎ again steers; esc goes
--- back to the text.
+-- follow-up, and interrupt stops the turn first. ⌘⏎ again steers.
 -- omp's delivery modes keep omp's lowercase words (kit C9 exception).
-local MODES: { { mode: C.Mode, label: string, title: string, n: number } } = {
-	{ mode = "steer", label = "steer", title = "omp takes it at its next step, after the running tool (⏎ in omp)", n = 1 },
-	{ mode = "follow_up", label = "after the turn", title = "omp takes it when this turn ends (⌃Q in omp)", n = 2 },
-	{ mode = "interrupt", label = "interrupt and send", title = "Stops the turn now (Ctrl-C), then sends it", n = 3 },
+-- Three equal cells in one row, the icon over the word (user, 2026-11-26,
+-- of prototype/send-modes: the one row that does not break on the phone),
+-- with no question line and no Back: an edit of the text or a tap in the
+-- field closes the choice (roster.luau `edit_key`, `on_focus`; lib/native),
+-- and so does esc. The dock names the keys; caps would add a line.
+local MODES: { { mode: C.Mode, label: string, icon: string, title: string } } = {
+	{ mode = "steer", label = "steer", icon = "send", title = "omp takes it at its next step, after the running tool (⏎ in omp)" },
+	{ mode = "follow_up", label = "after the turn", icon = "clock", title = "omp takes it when this turn ends (⌃Q in omp)" },
+	{ mode = "interrupt", label = "interrupt and send", icon = "stop", title = "Stops the turn now (Ctrl-C), then sends it" },
 }
 
 local function mode_row(agent: C.Agent): any
-	local kids: { any } = { U.text("ar-modes-l", "How should omp take it?", "label") }
+	local kids: { any } = {}
 	for _, choice in MODES do
-		local row: Keys.Key = { scope = "editor", keys = { "⌃", tostring(choice.n) }, label = choice.label }
-		table.insert(kids, U.button(choice.mode, choice.label, string.format("send=%d:%s", agent.pane, choice.mode), {
-			class = if choice.mode == "steer" then "is-on" elseif choice.mode == "interrupt" then "is-danger" else nil,
-			caps = row,
+		table.insert(kids, U.el("button", {
+			key = choice.mode,
+			class = "ar-btn" .. (if choice.mode == "steer" then " is-on" elseif choice.mode == "interrupt" then " is-danger" else ""),
 			title = choice.title,
-		}))
+			actions = { click = string.format("send=%d:%s", agent.pane, choice.mode) },
+		}, { U.icon(choice.icon), U.text("ar-btn-l", choice.label, "l") }))
 	end
-	table.insert(kids, U.keep_tap(U.button("back", "Back", nil, { caps = Card.key("unchoose", "editor") }), "unchoose=" .. agent.pane))
 	return U.div("ar-modes", kids, "modes")
 end
 

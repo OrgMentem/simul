@@ -4700,7 +4700,14 @@ local function edit_key(roster: Roster, key: any)
 		leave_editor(roster)
 		return
 	end
-	local result, payload = Reply.key(Reply.draft(ui, agent, os.time()), key, roster.settings.return_key, ui.return_touch)
+	local draft = Reply.draft(ui, agent, os.time())
+	local before = draft.buf.text
+	local result, payload = Reply.key(draft, key, roster.settings.return_key, ui.return_touch)
+	-- An edit of the text closes the choice after a send (lib/v_card.luau
+	-- `mode_row`): the arrow comes back for the new text.
+	if draft.buf.text ~= before and ui.choosing == agent.pane then
+		ui.choosing = nil
+	end
 	local quick = if result ~= nil then tonumber(string.match(result, "^quick:(%d+)$")) else nil
 	if result == "send" then
 		do_send(roster, agent.pane, nil)
@@ -6152,6 +6159,11 @@ local function on_focus(roster: Roster, id: string)
 	local cold_pane = tonumber(string.match(id, "%.a(%d+)%.reply%."))
 	if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, cold_pane) end
 	local ui = roster.ui
+	-- A tap in a reply field closes the choice after a send (lib/v_card.luau
+	-- `mode_row`); the field keeps the text and the arrow comes back.
+	if ui.choosing ~= nil and string.find(id, "%.reply%.editor$") ~= nil then
+		ui.choosing = nil
+	end
 	if ui.sheet ~= nil and ui.sheet.kind == "settings" and Sheets.page(ui.sheet) == Sheets.PROJECTS then
 		-- An areas field of Settings › Projects takes the typing (lib/areas_editor.luau).
 		local AreasEditor = require("./lib/areas_editor")
@@ -6170,7 +6182,6 @@ local function on_focus(roster: Roster, id: string)
 		if ui.search_open and (string.match(keep, "^drawer%-other=") ~= nil or string.match(keep, "^drawer%-note=") ~= nil) then
 			close_search(roster, false)
 		end
-		local resume = if keep == "unchoose" then ui.choosing else nil
 		local searching = ui.search_open == true and (keep == "stay" or keep == "row-clear" or string.match(keep, "^view%-") ~= nil
 			or string.match(keep, "^lane=") ~= nil or string.match(keep, "^layer=") ~= nil
 			or string.match(keep, "^fold=") ~= nil or string.match(keep, "^stream%-") ~= nil
@@ -6181,7 +6192,6 @@ local function on_focus(roster: Roster, id: string)
 			if act == "new-here" and not Projects.has_plus(ctx_of(roster), value) then return end
 			perform(roster, act or keep, value, nil, nil)
 		end
-		if resume ~= nil then ui.editing = resume end
 		if (searching or (keep == "fc-open" and ui.search_open)) and ui.sheet == nil then
 			focus_search(roster)
 		elseif ui.sheet ~= nil then

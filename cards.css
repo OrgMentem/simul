@@ -1670,6 +1670,18 @@
 	background: var(--sf-shade);
 	color: var(--t1);
 }
+/* The ways after a send: three equal cells, the icon over omp's word. */
+& .ar-modes > .ar-btn {
+	flex: 1 1 0;
+	flex-direction: column;
+	justify-content: center;
+	min-width: 0;
+	min-height: 54px;
+	border-radius: var(--ar-ri);
+	font-size: 12px;
+	white-space: normal;
+	text-align: center;
+}
 
 /* omp's guessed reply, unedited: italic, muted, dashed (user, 2026-11-04). */
 & .ar-reply.is-predicted .sf-editor {
@@ -1780,16 +1792,9 @@
 /* A working agent's send: how omp takes the text, in place of send. */
 .ar-modes {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
 	align-self: stretch;
 	gap: 6px;
 	min-width: 0;
-}
-.ar-modes-l {
-	flex-basis: 100%;
-	font-size: 12px;
-	color: var(--t2);
 }
 
 /* Agent Tern no longer draws: why, then restart. */

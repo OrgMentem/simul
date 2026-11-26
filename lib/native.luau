@@ -185,6 +185,11 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 	if result == nil then
 		return false
 	end
+	-- An edit of the text closes the choice after a send (lib/v_card.luau
+	-- `mode_row`): the arrow comes back for the new text.
+	if result == "changed" and ui.choosing == agent.pane then
+		ui.choosing = nil
+	end
 	if image ~= nil then
 		-- Through the draft the edit just changed, not `paste_into`: that goes
 		-- through `Reply.draft`, whose `Reply.sync` would put omp's prediction

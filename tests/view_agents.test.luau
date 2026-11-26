@@ -588,7 +588,7 @@ do
 	local stale = arrow_of("sent", "", nil, nil, NOW - 60)
 	check("an old sent reply's arrow does not fly off again", stale == nil)
 	local _, held = arrow_of("confirming", "continue", "steer")
-	check("a send omp holds for a mode shows a clock and the short word, not a sentence", held ~= nil and glyph_of(held) == "clock" and Fake.text(held) == "Next step")
+	check("a send omp holds for a mode shows a clock and omp's word for the mode, not a sentence", held ~= nil and glyph_of(held) == "clock" and Fake.text(held) == "steer")
 	local said, detail_line = arrow_of("sent", "", nil, "ran in omp: what it opens is in its pane")
 	check("a sent slash command keeps its line, and no arrow", detail_line ~= nil and said == nil)
 	-- A quick reply shows on its chip: it pulses on its way and flashes once
@@ -1936,12 +1936,12 @@ do
 	local queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
 	local held_row = Fake.find(queue, function(n) return n.p.key == "qf1" end)
 	local lost_row = Fake.find(queue, function(n) return n.p.key == "qf2" end)
-	check("a held send is led by a breathing clock and the short word for its mode", held_row ~= nil and icon_named(held_row, "clock") ~= nil and #Fake.by_class(held_row, "ar-wait") == 1 and Fake.text(held_row) == "one Next step")
+	check("a held send is led by a breathing clock and omp's word for its mode", held_row ~= nil and icon_named(held_row, "clock") ~= nil and #Fake.by_class(held_row, "ar-wait") == 1 and Fake.text(held_row) == "one steer")
 	check("a send that did not go through is led by a shaking x-circle and keeps its cause", lost_row ~= nil and icon_named(lost_row, "x-circle") ~= nil and #Fake.by_class(lost_row, "is-shake") == 1 and string.find(Fake.text(lost_row), "Not delivered: no pane", 1, true) ~= nil)
 	d4.recalling = "f1"
 	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
 	local pencil = Fake.find(queue, function(n) return n.k == "el" and n.p.title == "Taking it back" end)
-	check("a send being taken back breathes its pencil, with no words", pencil ~= nil and Fake.has_class(pencil, "is-flying") and Fake.text(queue) == "one Next step two Not delivered: no pane")
+	check("a send being taken back breathes its pencil, with no words", pencil ~= nil and Fake.has_class(pencil, "is-flying") and Fake.text(queue) == "one steer two Not delivered: no pane")
 
 	-- Every line about a send sits above the field: the held sends, then the
 	-- field's own outcome; nothing under the field but the modes.
@@ -2025,7 +2025,7 @@ end
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
 	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true, ["search-toggle"] = true, ["search-clear"] = true }
-	local PANE = { card = true, head = true, jump = true, dismiss = true, snooze = true, wake = true, unpark = true, reply = true, send = true, clear = true, unchoose = true, ["sheet-interrupt"] = true, ["sheet-close"] = true, ["git-agent"] = true, ["files-agent"] = true }
+	local PANE = { card = true, head = true, jump = true, dismiss = true, snooze = true, wake = true, unpark = true, reply = true, send = true, clear = true, ["sheet-interrupt"] = true, ["sheet-close"] = true, ["git-agent"] = true, ["files-agent"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)
 		local name, value = string.match(act, "^([%w%-]+)=(.*)$")

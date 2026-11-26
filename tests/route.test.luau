@@ -805,12 +805,12 @@ do
 	check("keys of a stale editor go to the view, not into the draft", act_of(route(stale, { name = "j", text = "j" })) == "step-card")
 
 	-- A working agent's send waits for how omp takes it: ⌃1-⌃3 (⌘⏎ again
-	-- steers) pick, esc goes back to the text.
+	-- steers) pick, esc closes the choice and keeps the text.
 	local choosing = editing_of(105, "working")
 	choosing.ui.choosing = 105
 	check("⌃2 while choosing picks the second mode", act_of(route(choosing, { name = "2", ctrl = true })) == "send-mode" and route(choosing, { name = "2", ctrl = true }).n == 2)
 	check("⌘⏎ while choosing steers", act_of(route(choosing, { name = "enter", meta = true })) == "send-mode" and route(choosing, { name = "enter", meta = true }).n == 1)
-	check("esc while choosing goes back to the text, not out of the field", act_of(route(choosing, { name = "escape" })) == "unchoose")
+	check("esc while choosing closes the choice, not the field", act_of(route(choosing, { name = "escape" })) == "unchoose")
 	check("the dock shows the modes while choosing, not leave", (function()
 		local rows = Route.rows(Route.state(choosing))
 		local labels = {}
@@ -818,7 +818,7 @@ do
 			table.insert(labels, row.label)
 		end
 		local joined = table.concat(labels, "|")
-		return string.find(joined, "After the turn", 1, true) ~= nil and string.find(joined, "Leave the editor", 1, true) == nil and string.find(joined, "quick reply", 1, true) == nil
+		return string.find(joined, "after the turn", 1, true) ~= nil and string.find(joined, "Leave the editor", 1, true) == nil and string.find(joined, "quick reply", 1, true) == nil
 	end)())
 	local plain = editing_of(105, "working")
 	check("⌃1 in a working agent's field is no quick reply", act_of(route(plain, { name = "1", ctrl = true })) == "edit")

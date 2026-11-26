@@ -27,14 +27,17 @@ An untouched guess follows omp and disappears when the agent starts work. The ca
 
 ## Send to a working agent
 
-Type the message and choose **Send**. For ordinary text, the card asks **How should omp take it?**
+Type the message and choose **Send**. For ordinary text, three ways to send it take the place of the send button.
+They use omp's own words, and a held send keeps the same word:
 
 | Choice | Keys | What omp does |
 | --- | --- | --- |
-| **Steer** | `⌃1` or `⌘⏎` again | Takes the message at the next step, after the running tool. With omp's immediate interrupt mode, omp puts a running command in the background and takes the message now. |
-| **After the turn** | `⌃2` | Adds a follow-up under **After yield**. omp takes it when the turn ends. |
-| **Interrupt and send** | `⌃3` | Stops the turn and its running tool, then sends your text as the next prompt. Choose **×** to cancel the pending send. |
-| **Back** | `esc` | Keeps your draft without sending. |
+| **steer** | `⌃1` or `⌘⏎` again | Takes the message at the next step, after the running tool. With omp's immediate interrupt mode, omp puts a running command in the background and takes the message now. |
+| **after the turn** | `⌃2` | Adds a follow-up under **After yield**. omp takes it when the turn ends. |
+| **interrupt and send** | `⌃3` | Stops the turn and its running tool, then sends your text as the next prompt. Choose **×** to cancel the pending send. |
+
+To change the text first, edit it or tap in the field: the choice closes and the send button comes back.
+On the Mac, `esc` also closes it. **×** clears the text.
 
 ![The three ways to send to a working agent](../assets/screenshots/reply-modes.png)
 
@@ -50,11 +53,11 @@ if its field holds an attachment, look in omp's recall for the previous contents
 A queued message appears above the field, and the field empties for your next message.
 The send also leaves the field, so lane and card keys work at once without `esc`.
 On the phone the keyboard goes down. Press `⇥` or tap the field to type again.
-**Next step** rows come first, then **End of turn** rows, oldest first in each group.
+**steer** rows come first, then **after the turn** rows, oldest first in each group.
 A row leaves when its text appears in the transcript. Use the pencil on the available row to bring its text back for editing.
 If a row fails, it shows the reason and offers **×** to dismiss it.
 
-The card shows send results and warnings above the reply field; only **How should omp take it?** appears below it.
+The card shows send results and warnings above the reply field; only the three ways to send appear below it.
 
 ## Slash commands
 
@@ -72,7 +75,7 @@ It skips the steer and follow-up choices. Read the result on the card:
 | Nothing after three seconds at the prompt | `ran in omp` for an ordinary command. |
 
 `/handoff` and `/compact handoff` prepare a summary in the same session while the current response continues.
-Other compaction modes wait under **After this turn**; choose **×** to cancel.
+Other compaction modes wait under **after the turn**; choose **×** to cancel.
 The card waits up to five minutes for a context command, or 30 seconds for other commands.
 If omp shows no result for the handoff, the card reports it as unconfirmed.
 

@@ -4,7 +4,56 @@
 # Select asks, dialog, rail, active, idle, cold, crews, new-agent, settings, stream,
 # native, widget, case, code or layers to capture that group. Images go to docs/assets/screenshots.
 # The settings checks keep their images in a temporary directory.
+# `tools/shots.sh --help` lists the modes and where each writes. The argument is
+# read first: an unknown mode, an empty one or a second argument is an error that
+# stops no sandbox, starts none and writes nothing.
 set -euo pipefail
+usage() {
+	cat <<'USAGE'
+usage: tools/shots.sh [MODE]
+Captures the roster from the synthetic fixture in a disposable sandbox of this
+checkout and writes PNGs under docs/assets/screenshots/, overwriting the ones
+there. With no MODE it captures the full set the docs use. Modes:
+  asks       ask-*.png
+  dialog     dialog-*.png, phone-dialog-options.png
+  rail       rail-signal-wide-*.png
+  active     active-*-wide-dark.png, settings-active-card.png
+  idle       idle-*.png
+  cold       cold-drawer-wide-dark.png
+  crews      crew-both-*.png
+  new-agent  new-agent-*.png, phone-new-agent-project.png
+  settings   settings-*.png (the checks' images go to ${TMPDIR:-/tmp}/simul-checks)
+  stream     stream-wide-*.png
+  native     split-beside-shell.png, page-*.png
+  widget     widget.png
+  case       settings-alerts-wide-*.png, phone-needs.png
+  code       code-*.png
+  layers     projects-layers-wide-*.png, projects-layer-sheet-wide-dark.png,
+             phone-projects-layers.png, phone-layer-sheet.png
+  -h, --help this text; nothing is started
+USAGE
+}
+# No argument is the full capture. An argument must name a mode: an empty one is
+# not the full capture, it is refused.
+if [ $# -gt 0 ]; then
+	case $1 in
+	-h | --help)
+		usage
+		exit 0
+		;;
+	asks | dialog | rail | active | idle | cold | crews | new-agent | settings | stream | native | widget | case | code | layers) ;;
+	*)
+		echo "shots.sh: unknown mode '$1'" >&2
+		usage >&2
+		exit 2
+		;;
+	esac
+fi
+if [ $# -gt 1 ]; then
+	echo "shots.sh: at most one mode" >&2
+	usage >&2
+	exit 2
+fi
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
 # Each step drives its own window, even across concurrent worktrees.
@@ -635,10 +684,6 @@ if [ "${1:-}" = layers ]; then
 	exit
 fi
 
-if [ -n "${1:-}" ]; then
-	printf 'Unknown screenshot group: %s\n' "$1" >&2
-	exit 2
-fi
 start
 
 # Projects and the session explorer.

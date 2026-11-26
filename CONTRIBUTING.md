@@ -77,6 +77,8 @@ Follow the links from the home page to Install, the guide, and Reference.
 Check the relative links in the GitHub README too.
 
 `tools/shots.sh` captures the screenshots for the documentation in `docs/assets/screenshots/`.
+`tools/shots.sh --help` lists its modes. The script reads its argument first:
+an unknown mode starts no sandbox and writes no screenshot.
 After a new `agents-lean.png` capture, update the README crop with ImageMagick:
 
 ```sh

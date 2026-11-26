@@ -944,6 +944,8 @@ do
 	ctx.ui.editing = nil
 	Route.Crew.choose(ctx.ui, list, 106, 104)
 	check("crew selected action follows explicit tab", Route.selected(ctx).pane == 104)
+	check("a tap on the open crew card's header closes it, whichever member is picked", Route.tap(ctx.ui, 106, nil, true) == "close")
+	check("with the picked member's reply field focused the first crew header tap only leaves it", Route.tap(ctx.ui, 106, 104, true) == "leave")
 	ctx.ui.view = "projects"
 	ctx.ui.cursor.projects = 106
 	check("project selection remains independent", Route.selected(ctx).pane == 106)

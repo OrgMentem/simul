@@ -1071,12 +1071,16 @@ export type Tap = { pane: number, at: number, jumped: boolean?, closed: boolean?
 -- has the focus (`typing`: the first tap only leaves the field, on the phone
 -- it puts the keyboard away); else "close" on its header, as esc does (user,
 -- 2026-11-02: "make tapping an agent card header collapse the card"), and
--- "jump" anywhere else.
+-- "jump" anywhere else. An open crew card shows its picked member
+-- (`crew_active`, the pane C.open_pane gives), but its header acts on the
+-- crew's root (`ui.open`), so a tap there closes the crew card too.
 function Route.tap(ui: C.Ui, pane: number, typing: number?, head: boolean?): string
-	if C.open_pane(ui) ~= pane then
+	local open = C.open_pane(ui)
+	local crew_head = head == true and ui.view == "agents" and ui.open == pane
+	if open ~= pane and not crew_head then
 		return "open"
 	end
-	if typing == pane then
+	if typing == open then
 		return "leave"
 	end
 	return if head == true then "close" else "jump"

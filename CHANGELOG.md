@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.258.2
+
+- **A tap on an open crew card's header closes it** (user, 2026-11-26:
+  "i cant collapse a crew card by clicking its header the same way i can
+  collapse other cards"). The header acts on the crew's root, but the open
+  pane is the picked member (by default the first one that needs you), so
+  `Route.tap` read the tap as one on a closed card and opened the crew
+  again. A header tap on the open crew's root now closes it, as on every
+  other card; with the picked member's reply field focused, the first tap
+  only leaves the field. Proof: a fixture sandbox (`fixture-crew-both`)
+  closed the crew on the second header tap; 0.258.1 kept it open.
+
 ## Changes in 0.258.1
 
 - **Active card is one setting with a line per device** (user,

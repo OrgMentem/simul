@@ -212,7 +212,8 @@ was=""
 if [[ "$mode" == on ]]; then
     "$SB" "${args[@]}"
     if [[ ! -e "$SHOWN_FLAG" || "$was" != "$shape" ]]; then
-        mkdir -p "${SHOWN_FLAG%/*}" && printf '%s' "$shape" > "$SHOWN_FLAG"
+        # The flag holds the pill's name (a project): private, whatever the umask.
+        (umask 077; mkdir -p "${SHOWN_FLAG%/*}" && rm -f "$SHOWN_FLAG" && printf '%s' "$shape" > "$SHOWN_FLAG")
         "$SB" --trigger showy_quota_layout >/dev/null 2>&1 || true
     fi
 elif [[ -e "$SHOWN_FLAG" ]]; then

@@ -20,18 +20,15 @@ local kv: { [string]: any } = {}
 local env: { [string]: string } = {}
 local existing: { [string]: boolean } = {}
 local runs: { { argv: { string }, opts: any, cb: (any, any) -> () } } = {}
-local removed: { string } = {}
-local written: { [string]: string } = {}
 local warns, infos = 0, 0
 local spawn_fails = false
-local write_fails = false
 
 local function reset()
 	clock = 1000
 	kv, env, existing = {}, {}, {}
-	runs, removed, written = {}, {}, {}
+	runs = {}
 	warns, infos = 0, 0
-	spawn_fails, write_fails = false, false
+	spawn_fails = false
 end
 
 local fake = {
@@ -47,16 +44,6 @@ local fake = {
 		return env[name]
 	end,
 	fs = {
-		mkdir = function(_path: string) end,
-		write = function(path: string, text: string)
-			if write_fails then
-				error("disk full")
-			end
-			written[path] = text
-		end,
-		remove = function(path: string)
-			table.insert(removed, path)
-		end,
 		exists = function(path: string)
 			return existing[path] == true
 		end,
@@ -88,8 +75,10 @@ local publish = require("../publish")
 -- A module has its own globals: the fake goes where publish looks for `tern`.
 getfenv(publish.channel).tern = fake
 
+-- The shell gets the folder, the tmp file, the final path, the SketchyBar
+-- binary and the event, and the payload on stdin.
 local function body_of(run): string?
-	return written[run.argv[5]]
+	return run.opts.stdin
 end
 local function done(run, status: number?)
 	run.cb({ status = status or 0, stdout = "", stderr = "" }, nil)
@@ -106,7 +95,7 @@ check("a: sends while busy start no second run", #runs == 1)
 done(runs[1])
 check("a: after the callback exactly one more run", #runs == 2)
 check("a: that run writes the last payload", runs[2] ~= nil and body_of(runs[2]) == "C")
-check("a: the final path and the event reach the shell", runs[1].argv[6] == "/d/attention.json" and runs[1].argv[8] == publish.EVENT)
+check("a: the final path and the event reach the shell", runs[1].argv[5] == "/d" and runs[1].argv[7] == "/d/attention.json" and runs[1].argv[9] == publish.EVENT)
 done(runs[2])
 check("a: nothing is left to write", #runs == 2)
 
@@ -127,15 +116,14 @@ check("b: a late callback does not clear the newer write", #runs == 2)
 done(runs[2])
 check("b: the newer write's callback releases the channel", #runs == 3 and body_of(runs[3]) == "E")
 
--- (c) exit 1 (the move failed): warned, the tmp file removed, the channel
--- free again.
+-- (c) exit 1 (the write or the move failed): warned, the channel free again.
+-- The shell removes its own tmp file (tests/publish.test.sh).
 reset()
 ch = publish.channel()
 ch.send("/d", "A")
-local tmp = runs[1].argv[5]
+check("c: the tmp file is in the final file's folder", string.match(runs[1].argv[6], "^/d/%.attention%.json%.%d+%.%d+%.tmp$") ~= nil)
 done(runs[1], 1)
-check("c: a failed move removes the tmp file", removed[1] == tmp)
-check("c: a failed move warns", warns == 1)
+check("c: a failed write warns", warns == 1)
 ch.send("/d", "B")
 check("c: the channel is free after a failed move", #runs == 2)
 
@@ -147,30 +135,16 @@ done(runs[1], 2)
 ch.send("/d", "B")
 done(runs[2], 2)
 check("d: a refused trigger is logged once", infos == 1, tostring(infos))
-check("d: a refused trigger keeps the tmp file (it was moved)", #removed == 0)
 
--- (e) a spawn that raises frees the channel and removes the tmp file.
+-- (e) a spawn that raises frees the channel.
 reset()
 ch = publish.channel()
 spawn_fails = true
 ch.send("/d", "A")
 check("e: a failed spawn warns", warns == 1)
-check("e: a failed spawn removes the tmp file", #removed == 1)
 spawn_fails = false
 ch.send("/d", "B")
 check("e: the next send runs at once", #runs == 1 and body_of(runs[1]) == "B")
-
--- (e2) a write that raises starts no run, removes the tmp file and frees the
--- channel.
-reset()
-ch = publish.channel()
-write_fails = true
-ch.send("/d", "A")
-check("e2: a failed write starts no run", #runs == 0 and warns == 1)
-check("e2: a failed write removes the tmp file", #removed == 1)
-write_fails = false
-ch.send("/d", "B")
-check("e2: the next send runs", #runs == 1)
 
 -- The spawn carries the timeout the channel counts on.
 reset()

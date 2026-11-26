@@ -72,6 +72,12 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 | Headers only in other lanes while a card is open | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
 | List the agents of every Tern window | Off | Includes agents from open and closed windows in the lanes and counts. A tag names the window. With this off, a note names another window that needs you. |
 
+### Keys
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Key hints | Learning | Sets the line of keys under the foot row on the Mac. **Learning** removes a key's hint after you use the key three times (`?` after one use). When you know `h` `l`, `j` `k` and `?`, the card's other keys go too; `?` and the card's menu still show them. A sheet or a field shows its own hints until you learn them. With no hints left, the line folds away. **Always** shows every key that works now. **Off** shows none; the line appears only for a short notice. **Start over** shows every hint and the tour again. |
+
 ### Phone
 
 | Setting | Default | What it does |

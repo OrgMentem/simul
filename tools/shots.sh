@@ -2,7 +2,7 @@
 # Capture Simul documentation images from a synthetic fixture in a disposable sandbox.
 # With no argument, capture projects, roster layouts, dialogs, the composer and replies.
 # Select asks, dialog, rail, active, idle, cold, crews, new-agent, settings, stream,
-# native, widget, case, code or layers to capture that group. Images go to docs/assets/screenshots.
+# native, widget, case, code, layers or tour to capture that group. Images go to docs/assets/screenshots.
 # The settings checks keep their images in a temporary directory.
 # `tools/shots.sh --help` lists the modes and where each writes. The argument is
 # read first: an unknown mode, an empty one or a second argument is an error that
@@ -30,6 +30,8 @@ there. With no MODE it captures the full set the docs use. Modes:
   code       code-*.png
   layers     projects-layers-wide-*.png, projects-layer-sheet-wide-dark.png,
              phone-projects-layers.png, phone-layer-sheet.png
+  tour       tour-lanes-wide-dark.png, tour-card-wide-light.png (the
+             first-run tour, which every other mode skips)
   -h, --help this text; nothing is started
 USAGE
 }
@@ -41,7 +43,7 @@ if [ $# -gt 0 ]; then
 		usage
 		exit 0
 		;;
-	asks | dialog | rail | active | idle | cold | crews | new-agent | settings | stream | native | widget | case | code | layers) ;;
+	asks | dialog | rail | active | idle | cold | crews | new-agent | settings | stream | native | widget | case | code | layers | tour) ;;
 	*)
 		echo "shots.sh: unknown mode '$1'" >&2
 		usage >&2
@@ -58,6 +60,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
 # Each step drives its own window, even across concurrent worktrees.
 NAME=shots-$(basename "$here")${1:+-$1}
+MODE=${1:-}
 OUT=$here/docs/assets/screenshots
 export SIMUL_FIXTURE=1
 # A click (`click`, `ctl click`) is tried again for up to 3 s: after a view or
@@ -93,6 +96,12 @@ t() {
 start() {
 	"$SB" --plugin "$here" "$@" "$NAME" start
 	if t ctl tree '.tn-perm-card' | jq -e '.count > 0' >/dev/null; then t key escape; fi
+	# The first-run tour (lib/tour.luau) covers a fresh roster on the Mac:
+	# Skip tour, but for the tour's own shots.
+	if [ "$MODE" != tour ]; then
+		sleep 1
+		if t ctl tree '.ar-tour-top .ar-btn' | jq -e '.count > 0' >/dev/null; then t click '.ar-tour-top .ar-btn'; fi
+	fi
 	t click '[title="Agents"]'
 }
 # Shared actions cross the window poll (1 s) and the block's 250 ms tick.
@@ -644,6 +653,22 @@ if [ "${1:-}" = case ]; then
 	t key 1
 	t ctl phone on
 	shot phone-needs
+	t log
+	exit
+fi
+
+# The first-run tour: its first step dark, its card step light.
+if [ "$MODE" = tour ]; then
+	start
+	scenario baseline
+	t theme dark
+	t size 1280 860
+	shot tour-lanes-wide-dark
+	t key right
+	t theme light
+	shot tour-card-wide-light
+	t key escape
+	t theme dark
 	t log
 	exit
 fi

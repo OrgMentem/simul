@@ -25,6 +25,10 @@
 	overflow: hidden;
 	max-height: 56px;
 }
+/* No hint and no notice (lib/hints.luau): no dock. Under the tour, which
+   cannot reach this region, it dims itself (lib/tour.luau). */
+.ar-dock.is-folded { display: none; }
+.ar-dock.is-toured { opacity: 0.22; }
 
 /* A notice while it lasts (the dock names no agent or session: its card does). */
 .ar-dock-summary {

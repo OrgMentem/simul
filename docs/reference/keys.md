@@ -1,6 +1,8 @@
 # Simul keys
 
-Press `?` or click **? Keys** in the dock to see the keys for Simul.
+Press `?` to see the keys for Simul. Until you have used it once, the dock
+under the foot row also shows **? Keys**; see
+[Settings → Display → Key hints](../guide/settings.md#keys).
 An uppercase letter means Shift plus that letter.
 
 An open sheet gets keys first, then the focused editor. Next come card

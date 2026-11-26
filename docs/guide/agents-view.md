@@ -7,8 +7,17 @@ Use Agents to see who needs you. Use Projects to see agents grouped by folder.
 The row at the bottom has **Find** (`/`), **New agent** (`n`), and **Settings** (`,`).
 Use **Find** in either view to narrow the cards to matches or include closed sessions.
 See [Find and resume sessions](find-sessions.md).
-The dock under it shows the keys that work now. Click a shortcut to use it,
-or choose **? keys** for the [keyboard reference](../reference/keys.md).
+The dock under it shows the keys that work now, except the ones the row already shows.
+Click a shortcut to use it, or press `?` for the [keyboard reference](../reference/keys.md).
+A hint goes once you have used its key a few times, and the dock folds away when
+no hint is left. See [Key hints](settings.md#keys).
+
+The first time Simul opens on the Mac, a short tour shows the lanes, the open card,
+**Find**, **New agent** and the keys. `→` or `⏎` goes on, `←` goes back and `esc` ends it.
+**Settings → Display → Start over** shows it again.
+
+![The tour's first step](../assets/screenshots/tour-lanes-wide-dark.png)
+![The tour's open-card step](../assets/screenshots/tour-card-wide-light.png)
 
 A note at the top tells you when another window has an agent that needs you.
 If the window is open, open Simul there. If it is closed, click the note to find its agents.

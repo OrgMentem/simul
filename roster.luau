@@ -382,6 +382,7 @@ local function read_settings(raw: any): C.Settings
 		thumb = base.thumb,
 		active_card = base.active_card,
 		active_card_phone = base.active_card_phone,
+		key_hints = base.key_hints,
 		start_budget = base.start_budget,
 		project_root = base.project_root,
 		actions = C.read_actions(raw),
@@ -418,7 +419,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.project_root),
-		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card), tostring(s.active_card_phone),
+		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card), tostring(s.active_card_phone), tostring(s.key_hints),
 		tostring(s.start_budget),
 		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 		map_sig(s.display_names), map_sig(s.mark_kinds), map_sig(s.mark_icons),
@@ -5365,6 +5366,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		sheet_cancel(roster)
 	elseif act == "settings-close" then
 		close_sheet(roster)
+	elseif act == "hints-reset" then
+		-- Settings › Display › Start over (lib/hints.luau, lib/tour.luau): every
+		-- key hint shows again, and the tour starts over the roster.
+		require("./lib/hints").reset(tern)
+		require("./lib/tour").restart(ui)
+		close_sheet(roster)
 	elseif act == "settings-page" or string.match(act, "^settings%-page%-%d$") ~= nil then
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "settings" then
@@ -6652,6 +6659,8 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- popover (lib/pop.luau); drags and wheels still scroll the content.
 	require("./lib/pop").prune_huds(ui)
 	if require("./lib/pop").open_kind(ui) then app.p.actions = { click = "pop-close" } end
+	-- The first-run tour's scrim, ring and card (lib/tour.luau).
+	require("./lib/tour").decorate(app, ui, ctx.settings.key_hints)
 	return U.node("col", nil, { app })
 end
 
@@ -6749,6 +6758,8 @@ tern.block.define("roster", {
 				}),
 			}
 		end
+		-- The tour's step places the roster before anything reads it (lib/tour.luau).
+		require("./lib/tour").prepare(roster)
 		local ctx = ctx_of(roster)
 		local scroll_box: { pane: number?, suffix: string? } = {}
 		local extra: any = ctx
@@ -6959,6 +6970,11 @@ tern.block.define("roster", {
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
+		-- While the first-run tour runs it has the keys (lib/tour.luau).
+		if require("./lib/tour").key(roster.ui, key) then
+			cx:render()
+			return true
+		end
 		-- Esc closes the open popover (lib/pop.luau) before anything else.
 		if type(key) == "table" and key.name == "escape"
 			and not key.meta and not key.ctrl and not key.alt and require("./lib/pop").open_kind(roster.ui) then
@@ -7016,11 +7032,14 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
-		local command = Route.key(Route.state(ctx_of(roster)), key)
+		local route_state = Route.state(ctx_of(roster))
+		local command = Route.key(route_state, key)
 		if command == nil then
 			-- Not ours: the chord goes back to Tern.
 			return false
 		end
+		-- Each dock hint shown for this key counts a use (lib/hints.luau).
+		require("./lib/hints").learn(tern, Route.rows(route_state), key, roster.settings.key_hints)
 		-- The projects view's hidden cursor line shows, in sight, before a key
 		-- acts on it (lib/cursor_mark.luau).
 		if require("./lib/cursor_mark").key(roster.ui, command.act) then
@@ -7071,6 +7090,11 @@ tern.block.define("roster", {
 			return
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
+		-- The tour card's buttons (lib/tour.luau).
+		if ev.ev == "action" and type(ev.act) == "string" and require("./lib/tour").act(roster.ui, ev.act) then
+			cx:render()
+			return
+		end
 		if ev.ev == "action" then require("./lib/cursor_mark").hide(roster.ui) end
 		-- A tap outside the open popover only closes it (lib/pop.luau).
 		local was = require("./lib/pop").open_kind(roster.ui)

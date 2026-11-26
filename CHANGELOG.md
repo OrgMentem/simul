@@ -1,5 +1,38 @@
 # Simul changelog
 
+## Changes in 0.262.0
+
+- **Key hints go once you know the keys** (user, 2026-11-26: "I don't
+  think the keys bar should be permanently there. What's a better way to
+  reduce clutter when the user knows basic nav and can access the menu
+  themselves?"; he chose design A of `prototype/hints` "with the tour").
+  The Mac dock no longer repeats the keys the foot row shows with caps
+  (`/` Find, `n` New agent). Each hint counts the uses of its key while it
+  shows and goes after three (`?` after one). Once `h` `l`, `j` `k` and
+  `?` are learned, the card verbs (`x`, `d`, `s`, `g`, `r` …) go with them;
+  `?` and the card's menu still list them. A sheet, the reply field or a
+  dialog's keys bring their own hints until those are learned too. With
+  no hint and no notice the dock folds away and the lanes gain its 37 px.
+  The counts live in kv `hints_learned` (`lib/hints.luau`).
+- **Settings › Display › Keys › Key hints**: **Learning** (default),
+  **Always** (every key valid now) or **Off** (the dock shows only a
+  notice, as on the phone). **Start over** in the same row shows every
+  hint and the tour again.
+- **A first-run tour on the Mac** (`lib/tour.luau`, the Spotlight design of
+  `prototype/onboarding` ported to today's roster): five steps over the
+  real roster: the three lanes, the open card, find, a new agent and where
+  the keys live. `→` or `⏎` goes on, `←` back; `esc`, Skip tour and Done
+  end it and set kv `tour_seen`, so it shows once (everyone who updates
+  sees it once too). It never starts on a touch layout.
+- **Checks.** `tests/hints.test.luau` (key matching, learning, the modes,
+  Start over). The roster harness seeds `tour_seen`, as a user who saw the
+  tour. Seen in a sandbox on the fixture at 1280 × 860 and 760 × 900, and
+  at phone size in Tern's phone shell (no tour, no dock). The styles total
+  253 875 bytes as loaded, 77 bytes inside the 8 KiB margin, with
+  tern-plugin-kit's `css-strip` now also dropping the spaces around a
+  comma and `>` (about 2 KB here; the same tokens for all 49 style files
+  of the plugins, checked with tinycss2).
+
 ## Changes in 0.261.1
 
 - **The icon and word in each send cell are centred** (user, 2026-11-26:

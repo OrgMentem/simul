@@ -1653,6 +1653,9 @@ export type Settings = {
 	-- `html.tn-phone`, which only the phone shell sets.
 	active_card: string?,
 	active_card_phone: string?,
+	-- The Mac dock's key hints (0.262.0, lib/hints.luau): `learn` (default;
+	-- a hint goes once its key is learned), `always` or `off`.
+	key_hints: string?,
 	-- The start budget (0.198.0; user, 2026-11-21: one global number, on
 	-- with a sensible default): the tokens a new agent should start with at
 	-- most, `32000` (default; omp's own start is about 20k, so a project
@@ -1693,6 +1696,7 @@ Contracts.CHOICES = {
 	thumb = { { "right", "Right" }, { "left", "Left" } },
 	active_card = { { "ring", "Ring" }, { "spot", "Spotlight" } },
 	active_card_phone = { { "spot", "Spotlight" }, { "ring", "Ring" } },
+	key_hints = { { "learn", "Learning" }, { "always", "Always" }, { "off", "Off" } },
 	tern_banners = { { "hide", "Hide" }, { "fallback", "When Simul's can't" }, { "show", "Show" } },
 	start_budget = { { "32000", "32k" }, { "16000", "16k" }, { "24000", "24k" }, { "48000", "48k" }, { "off", "Off" } },
 } :: { [string]: { { string } } }

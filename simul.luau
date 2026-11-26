@@ -1154,6 +1154,8 @@ export type Settings = {
 	-- 0.257.0: on the phone.
 	active_card: string?,
 	active_card_phone: string?,
+	-- 0.262.0 (Contracts.CHOICES, lib/hints.luau): the Mac dock's key hints.
+	key_hints: string?,
 	-- 0.198.0 (Contracts.CHOICES): the start budget, a token count (32000
 	-- default) or `off`.
 	start_budget: string?,
@@ -1165,7 +1167,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", start_budget = "32000" }
+	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1177,6 +1179,7 @@ function simul.settings(raw: any): Settings
 	out.thumb = Contracts.read_choice("thumb", raw.thumb)
 	out.active_card = Contracts.read_choice("active_card", raw.active_card)
 	out.active_card_phone = Contracts.read_choice("active_card_phone", raw.active_card_phone)
+	out.key_hints = Contracts.read_choice("key_hints", raw.key_hints)
 	out.start_budget = Contracts.read_choice("start_budget", raw.start_budget)
 	out.tern_banners = if raw.tern_banners == nil and raw.banner_hide == false then "show" else Contracts.read_choice("tern_banners", raw.tern_banners)
 	if type(raw.sound) == "boolean" then

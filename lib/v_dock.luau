@@ -1,25 +1,24 @@
 --!strict
--- The dock (CSS in sheets.css): only the keys valid for the current focus (the
--- `when` of each lib/keys.luau row, decided by lib/route.luau), and at the
--- left a notice while one lasts. It never names the selected agent or session:
--- the card already shows its title and cache (user, 2026-11-06: the title in
--- the hint bar "is unnecessary"). `send` shows only while the selected agent's
--- draft has text. Settings never appears here: the header holds it. A row
--- with an act is a click target; a row without one is a cursor hint. A touch
--- screen (520 px wide or less, or 500 px high or less) has no dock: each verb
--- is on the card or the sheet, and the bar shows only while a notice lasts
--- (`has-notice`).
+-- The dock (CSS in sheets.css): the keys valid for the current focus (the
+-- `when` of each lib/keys.luau row, decided by lib/route.luau) that the
+-- `key_hints` setting still shows (lib/hints.luau: a learned key's hint goes,
+-- and the foot row's own caps never repeat here), and at the left a notice
+-- while one lasts. It never names the selected agent or session: the card
+-- already shows its title and cache (user, 2026-11-06: the title in the
+-- hint bar "is unnecessary"). `send` shows only while the selected agent's
+-- draft has text. A row with an act is a click target; a row without one is
+-- a cursor hint. With no hint and no notice the dock folds away
+-- (`is-folded`). A touch screen (520 px wide or less, or 500 px high or
+-- less) has no dock: each verb is on the card or the sheet, and the bar
+-- shows only while a notice lasts (`has-notice`).
 
 local C = require("./contracts")
+local Hints = require("./hints")
 local Keys = require("./keys")
 local Route = require("./route")
 local U = require("./ui")
 
 local Dock = {}
-
--- The header already has the view tabs and the settings button; it has no
--- keys icon, so the `?` keys hint always shows here.
-local IN_TOP_BAR: { [string]: boolean } = { ["sheet-settings"] = true, ["view-agents"] = true, ["view-projects"] = true }
 
 -- The KEYS rows whose `when` holds for `ctx`, for the focus under any open
 -- sheet (the keys sheet marks them).
@@ -47,7 +46,7 @@ end
 local HIGH: { [string]: boolean } = {
 	send = true, jump = true, resume = true, reply = true, dismiss = true, unpark = true, ["leave-editor"] = true,
 	["sheet-confirm"] = true, ["sheet-cancel"] = true, ["sheet-change"] = true, ["close-card"] = true,
-	["sheet-keys"] = true, -- the header has no keys icon: `?` stays in the dock
+	["sheet-keys"] = true, -- the header has no keys icon: `?` stays until it is learned
 	["search-keep"] = true, ["search-clear"] = true,
 	["new-next"] = true, ["new-back"] = true,
 	["page-close"] = true, ["page-title"] = true, ["page-edit-save"] = true, ["page-edit-cancel"] = true,
@@ -86,6 +85,8 @@ function Dock.render(ctx: C.ViewCtx): any
 	local state = Route.state(ctx)
 	local hints: { any } = {}
 	local sheet = ctx.ui.sheet
+	local mode = ctx.settings.key_hints
+	local counts = Hints.counts(tern)
 	-- Each fact once: the dock leaves out the keys an open sheet's own foot
 	-- buttons already show with their caps (esc, ⏎).
 	local dedupe = sheet ~= nil and sheet.kind ~= "new"
@@ -95,13 +96,13 @@ function Dock.render(ctx: C.ViewCtx): any
 			if row.act == "sheet-change" and (sheet.kind == "sessions" or state.field ~= nil) then continue end
 			if row.act == "sheet-confirm" and (sheet.kind ~= "restart" or #(Route.extra(sheet).targets or {}) > 0) then continue end
 		end
-		if row.act == nil or not IN_TOP_BAR[row.act] then
+		if Hints.keep(row, mode, counts) then
 			local caps = not (row.act == "send" and not state.editing)
 			local save = row.act == "sheet-change" and state.field == "quick"
 			table.insert(hints, hint(row, index, caps, save))
 		end
 	end
-	if Route.holds(state, "focus-panel") then
+	if Route.holds(state, "focus-panel") and Hints.keep({ scope = "views", act = "sheet-keys", label = "Keys", keys = { "?" } }, mode, counts) then
 		-- `?` types into search from the panel. Keep help reachable by click,
 		-- without advertising a keyboard binding the panel does not have.
 		for index, row in Keys do
@@ -118,7 +119,10 @@ function Dock.render(ctx: C.ViewCtx): any
 	end
 	table.insert(children, U.div("ar-fill", nil, "fill"))
 	table.insert(children, U.div("ar-hints", hints, "hints"))
-	local bar = U.div((if notice ~= nil then "ar-dock has-notice" else "ar-dock") .. C.pane_class((C.desk(ctx.ui))), children, "bar")
+	local class = (if notice ~= nil then "ar-dock has-notice" else "ar-dock") .. C.pane_class((C.desk(ctx.ui)))
+		.. (if #hints == 0 and notice == nil then " is-folded" else "")
+		.. (if require("./tour").dims(ctx.ui) then " is-toured" else "")
+	local bar = U.div(class, children, "bar")
 	return U.node("col", nil, { bar })
 end
 

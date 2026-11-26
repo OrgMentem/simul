@@ -4,7 +4,7 @@
 -- which an agent (or a user) would write wrong as often as right. Carried
 -- over from the areas prototype (branch prototype/areas). Only Simul
 -- reads this dialect: the areas file holds the plain folders it matched. The
--- dialect, as the hidden prompt of the agent button states it:
+-- dialect:
 --   literal characters; \ escapes the next one (\. is a dot)
 --   .            any one character
 --   [abc] [a-z]  a set; [^/] any character but /
@@ -13,7 +13,11 @@
 --   ( | )        groups and alternatives
 --   ^ $          allowed and ignored: the pattern always matches a whole path
 -- Not supported (refused with a reason): {n,m}, backreferences, lookarounds,
--- flags. Matching is case-sensitive and backtracking; paths are short.
+-- flags. Matching is case-sensitive. The pattern compiles to a Thompson NFA
+-- that is run on all its states at once, so a match costs at most the path's
+-- length times the pattern's size: a nested repeat such as (\w+)* cannot
+-- blow up the way a backtracker does (it runs on every draw, over up to 2000
+-- folders).
 --
 -- Rx.compile(pattern) → (matcher, nil) or (nil, why).
 
@@ -192,44 +196,73 @@ local function in_set(node: Node, c: string): boolean
 	return if node.neg then not hit else hit
 end
 
-local function m(node: Node, s: string, i: number, k: (number) -> boolean): boolean
-	local t = node.t
-	if t == "seq" then
-		local items = node.items
-		local function step(j: number, idx: number): boolean
-			if idx > #items then
-				return k(j)
-			end
-			return m(items[idx], s, j, function(j2: number): boolean
-				return step(j2, idx + 1)
-			end)
-		end
-		return step(i, 1)
-	elseif t == "lit" then
-		return string.sub(s, i, i) == node.c and k(i + 1)
-	elseif t == "any" then
-		return i <= #s and k(i + 1)
-	elseif t == "set" then
-		return i <= #s and in_set(node, string.sub(s, i, i)) and k(i + 1)
-	elseif t == "alt" then
-		for _, alt in node.alts do
-			if m(alt, s, i, k) then
-				return true
-			end
-		end
-		return false
-	elseif t == "rep" then
-		local function try(j: number, count: number): boolean
-			if count < node.max and m(node.node, s, j, function(j2: number): boolean
-				return j2 > j and try(j2, count + 1)
-			end) then
-				return true
-			end
-			return count >= node.min and k(j)
-		end
-		return try(i, 0)
+-- The NFA: a state tests one character (`node`: a lit, any or set node) and
+-- goes on to `out`, or splits to each of `outs` without taking a character;
+-- state 1 is the match. Built back to front, one state set for each node.
+type State = { node: Node?, out: number?, outs: { number }? }
+
+local function build(root: Node): ({ State }, number)
+	local states: { State } = { {} }
+	local function add(state: State): number
+		table.insert(states, state)
+		return #states
 	end
-	return false
+	-- A repeat's iteration never matches nothing (as in a backtracker), so a
+	-- node is built in two modes at once, each node once:
+	--   A: no character taken yet in the current iteration (or at the start);
+	--   B: one has been taken.
+	-- `go(node, kA, kB)` returns the entries (eA, eB) of the node when it is
+	-- entered in mode A or B. When the node ends it goes on to `kA` if it
+	-- took nothing (A) and to `kB` if it took a character (B). A character
+	-- always moves to B. The empty path of an iteration ends in `dead`.
+	local dead = add({ outs = {} })
+	local function go(node: Node, kA: number, kB: number): (number, number)
+		local t = node.t
+		if t == "seq" then
+			for idx = #node.items, 1, -1 do
+				kA, kB = go(node.items[idx], kA, kB)
+			end
+			return kA, kB
+		elseif t == "alt" then
+			local outsA: { number } = {}
+			local outsB: { number } = {}
+			for _, alt in node.alts do
+				local ea, eb = go(alt, kA, kB)
+				table.insert(outsA, ea)
+				table.insert(outsB, eb)
+			end
+			return add({ outs = outsA }), add({ outs = outsB })
+		elseif t == "rep" then
+			if node.max == 1 then
+				local iteration = go(node.node, dead, kB)
+				return add({ outs = { iteration, kA } }), add({ outs = { iteration, kB } })
+			end
+			-- * and +: a loop that goes into the item again or on. + enters
+			-- its first iteration, * the loop.
+			local outs: { number } = {}
+			local loop = add({ outs = outs })
+			local iteration = go(node.node, dead, loop)
+			outs[1], outs[2] = iteration, kB
+			if node.min >= 1 then
+				return iteration, iteration
+			end
+			return add({ outs = { iteration, kA } }), loop
+		end
+		local state = add({ node = node, out = kB })
+		return state, state
+	end
+	local start = go(root, 1, 1)
+	return states, start
+end
+
+local function test(node: Node, c: string): boolean
+	local t = node.t
+	if t == "lit" then
+		return c == node.c
+	elseif t == "any" then
+		return true
+	end
+	return in_set(node, c)
 end
 
 function Rx.compile(pattern: string): (((string) -> boolean)?, string?)
@@ -238,10 +271,50 @@ function Rx.compile(pattern: string): (((string) -> boolean)?, string?)
 		local why = if type(root) == "table" then root.why else tostring(root)
 		return nil, why
 	end
+	local states, start = build(root)
 	return function(s: string): boolean
-		return m(root, s, 1, function(j: number): boolean
-			return j == #s + 1
-		end)
+		-- `mark[state] == gen`: the state is in the current set already.
+		local mark: { [number]: number } = {}
+		local gen = 0
+		local pending: { number } = {}
+		local function close(set: { number }, first: number)
+			-- An explicit stack: a long chain of optional items is a long
+			-- chain of splits.
+			table.insert(pending, first)
+			while #pending > 0 do
+				local state = table.remove(pending) :: number
+				if mark[state] ~= gen then
+					mark[state] = gen
+					local outs = states[state].outs
+					if outs ~= nil then
+						for _, out in outs do
+							table.insert(pending, out)
+						end
+					else
+						table.insert(set, state)
+					end
+				end
+			end
+		end
+		gen += 1
+		local set: { number } = {}
+		close(set, start)
+		for i = 1, #s do
+			local c = string.sub(s, i, i)
+			gen += 1
+			local nxt: { number } = {}
+			for _, state in set do
+				local st = states[state]
+				if st.node ~= nil and test(st.node, c) then
+					close(nxt, st.out :: number)
+				end
+			end
+			set = nxt
+			if #set == 0 then
+				return false
+			end
+		end
+		return mark[1] == gen
 	end, nil
 end
 

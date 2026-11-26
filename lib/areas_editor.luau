@@ -289,6 +289,52 @@ end
 
 export type Check = { ok: boolean, error: string?, warns: { string }, matches: { string }, skipped: { string }, outside: { string } }
 
+-- What a pattern matches in one walk, kept per walk (weak: a new walk drops
+-- them) and pattern: the check runs on every draw, over up to 2000 folders.
+-- At most SCAN_KEEP patterns per walk (each key typed is one).
+local SCAN_KEEP = 32
+type Scan = { error: string?, matches: { string }, skipped: { string } }
+local scans: { [Walk.Result]: { n: number, by: { [string]: Scan } } } = setmetatable({}, { __mode = "k" }) :: any
+
+local function scan(p: string, walk: Walk.Result): Scan
+	local kept = scans[walk]
+	if kept == nil then
+		kept = { n = 0, by = {} }
+		scans[walk] = kept
+	end
+	-- A path is shown from the home folder: the same walk read with another
+	-- home (tests) is another scan.
+	local key = B.home() .. "\0" .. p
+	local hit = kept.by[key]
+	if hit ~= nil then
+		return hit
+	end
+	local out: Scan = { matches = {}, skipped = {} }
+	local match, why = Rx.compile(p)
+	if match == nil then
+		out.error = "does not compile: " .. (why or "?")
+	elseif match("/") then
+		out.error = "matches / itself"
+	else
+		for _, f in walk.folders do
+			local s = short(f.path)
+			if match(s) or match(f.path) then
+				table.insert(if f.repo or f.depth == 0 then out.skipped else out.matches, s)
+			end
+		end
+		table.sort(out.matches, function(a: string, b: string): boolean
+			local la, lb = string.lower(a), string.lower(b)
+			return if la ~= lb then la < lb else a < b
+		end)
+	end
+	if kept.n >= SCAN_KEEP then
+		kept.n, kept.by = 0, {}
+	end
+	kept.n += 1
+	kept.by[key] = out
+	return out
+end
+
 -- What `pattern` matches in the walk and whether it may be used: it
 -- compiles, it is not empty, it matches 1 to 8 folders; a git repository it
 -- matches is skipped (a project is never a projects folder), and so is the home folder.
@@ -299,25 +345,12 @@ function B.check(ctx: C.ViewCtx?, pattern: string, walk: Walk.Result): Check
 		out.error = "enter a regex"
 		return out
 	end
-	local match, why = Rx.compile(p)
-	if match == nil then
-		out.error = "does not compile: " .. (why or "?")
+	local found = scan(p, walk)
+	if found.error ~= nil then
+		out.error = found.error
 		return out
 	end
-	if match("/") then
-		out.error = "matches / itself"
-		return out
-	end
-	for _, f in walk.folders do
-		local s = short(f.path)
-		if match(s) or match(f.path) then
-			table.insert(if f.repo or f.depth == 0 then out.skipped else out.matches, s)
-		end
-	end
-	table.sort(out.matches, function(a: string, b: string): boolean
-		local la, lb = string.lower(a), string.lower(b)
-		return if la ~= lb then la < lb else a < b
-	end)
+	out.matches, out.skipped = table.clone(found.matches), table.clone(found.skipped)
 	if #out.matches == 0 then
 		out.error = "matches no folder" .. (if #out.skipped > 0 then " (only projects or ~ itself, which are never projects folders)" else "")
 		return out

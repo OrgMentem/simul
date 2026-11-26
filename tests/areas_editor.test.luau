@@ -251,6 +251,27 @@ check("a pattern that matches ~ itself skips it", (function()
 	local cc = B.check(ctx, "~(/@dev)?", walk)
 	return cc.ok and table.concat(cc.matches, ",") == "~/@dev"
 end)())
+do
+	-- A draw checks the same pattern over the same walk again: the scan is
+	-- kept (the pattern compiles and runs once), and each check gets lists
+	-- of its own.
+	local Rx = require("../lib/rx")
+	local compile, compiles = Rx.compile, 0
+	Rx.compile = function(p: string)
+		compiles += 1
+		return compile(p)
+	end
+	local first = B.check(ctx, "~/@(dev|pim|research)", walk)
+	table.insert(first.matches, "~/@mutated")
+	local again = B.check(ctx, "~/@(dev|pim|research)", walk)
+	check("a check again over the same walk compiles nothing", compiles == 1, tostring(compiles))
+	check("a check again over the same walk gives the same matches, unmoved by a caller's edit", again.ok and table.concat(again.matches, ",") == "~/@dev,~/@pim,~/@research", table.concat(again.matches, ","))
+	B.check(ctx, "~/@(dev|pim|research)", B.walk(true))
+	check("a new walk is scanned again", compiles == 2, tostring(compiles))
+	Rx.compile = compile
+	local nested = B.check(ctx, "~/(\\w+)*/src", walk)
+	check("a nested repeat over the walk is checked, not stalled", nested.ok == false and nested.error == "matches no folder", nested.error)
+end
 B.act(ctx, nil, "bx-mode", "pattern", function() return true end)
 check("the mode is written to editors.simul", Areas.editor_value(tree(), "mode") == "pattern" and B.view(ctx).mode == "pattern")
 B.field_begin(ctx, "pattern")

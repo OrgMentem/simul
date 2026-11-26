@@ -555,6 +555,13 @@ function Feed.new(io: IO)
 		return entry
 	end
 
+	-- How many sessions the reader holds an entry for (the tests read it).
+	function reader:count(): number
+		local count = 0
+		for _ in entries do count += 1 end
+		return count
+	end
+
 	function reader:alive(path: string, now: number): boolean?
 		local entry = entries[path]
 		if not entry or not entry.active or entry.alive_at == nil or now - entry.alive_at >= Feed.LIVE_S then return nil end
@@ -605,11 +612,15 @@ function Feed.new(io: IO)
 			end
 		end
 		for path, entry in entries do
-			if entry.active and not present[path] then
+			if present[path] then continue end
+			if entry.active then
 				entry.active = false
 				entry.generation += 1
 				entry.live, entry.alive_at = nil, nil
 			end
+			-- A session this poll no longer lists keeps its entry only for the checkpoint
+			-- window (its cadence survives a quick return); then it drops, with its payload.
+			if entry.checked == nil or now - entry.checked >= 60 then entries[path] = nil end
 		end
 		if #pids == 0 then return end
 		-- Persist the attempt before spawning, including attempts that later fail.

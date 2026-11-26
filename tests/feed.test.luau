@@ -570,6 +570,22 @@ factValue.state = "waiting-for-input"
 check("waiting state maps to Simul", Feed.state(factValue, nil, NOW) == "waiting_input")
 check("stale state cannot replace unknown", Feed.state(factValue, "unknown", NOW + 90) == "unknown")
 
+-- An entry holds a whole feed document: sessions the poll stopped listing go once
+-- their checkpoint window has passed, so the reader's memory follows the live set.
+local churn, churnIO = rig()
+churn:poll({ PATH }, NOW)
+churn:poll({ OTHER }, NOW + 1)
+check("a session just left keeps its entry for its cadence window", churn:count() == 2)
+churn:poll({ "/sessions/2026-11-05_gamma.jsonl" }, NOW + 2)
+churn:poll({}, NOW + 3)
+check("an entry that never held a feed goes when its session leaves", churn:count() == 2)
+churn:poll({}, NOW + 60)
+check("a session left for 60 seconds drops its entry", churn:count() == 1)
+churn:poll({}, NOW + 61)
+check("every session left drops every entry", churn:count() == 0)
+churn:poll({ PATH }, NOW + 62)
+check("a returning session reads again", churn:count() == 1 and #churnIO.calls == 3)
+
 -- Tern says working from the prompt it hands omp; omp's feed says idle when
 -- omp refused that prompt before any turn began (2026-11-14: OAuth 403).
 local function idle_feed(since: number, updated: number)

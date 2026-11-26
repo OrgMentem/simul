@@ -24,6 +24,8 @@ Simul: a task, what a visible thing means, a setting, or a fix for a problem.
 
 `tests/docs_style.test.sh` fails on Simul versions, owner quotes, source
 names, repository paths and test provenance in `docs/`.
+`tests/docs_commands.test.sh` fails when the Install page leaves out a command
+or misstates which commands have a key on Linux and Windows or exist on the iPhone.
 
 ## Tests
 

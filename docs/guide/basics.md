@@ -55,7 +55,9 @@ Other systems stay silent.
 
 Each jump switches Tern sessions if needed. Selecting a row or opening Simul
 also sets the starting pane for the jump back. An uppercase letter includes Shift.
-Outside macOS, use Ctrl for ⌘. The jump to the first agent has no shortcut there.
+On Linux and Windows, only two shortcuts exist: Ctrl+Alt+j jumps to the next agent that needs you, and Ctrl+Alt+Shift+j goes back.
+Run every other command from the palette, or bind a key in [Change the keys](../install.md#change-the-keys).
+On the iPhone, the palette has only **Show Simul**, with no shortcut.
 
 See [Simul keys](../reference/keys.md) for shortcuts inside Simul.
 Use the palette to open [Settings](settings.md) or [restart an omp agent](../reference/troubleshooting.md).

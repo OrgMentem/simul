@@ -79,6 +79,13 @@ Set `keybinds` in Tern's `settings.json` to override the defaults:
 }
 ```
 
+Each command id is `plugin.simul.` and one of these names: `open`, `settings`,
+`next-attention`, `attention-head`, `next-waiting`, `next-idle`, `back`,
+`prev-attention`, `previous-agent`, `dismiss`, `marker-1` to `marker-5`,
+`restart-outdated` and `restart-agent`. On Linux and Windows, only `next-attention`
+and `back` have a key until you bind the others. On the iPhone, only `open` exists,
+and it has no key.
+
 If a chord already belongs to your keymap preset, Tern leaves out the
 plugin's binding. The palette commands still work. See
 [Simul keys](reference/keys.md) and [Get started](guide/basics.md) for the default shortcuts.

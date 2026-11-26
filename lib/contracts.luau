@@ -1332,7 +1332,10 @@ export type ClosedSession = { file: string, at: number, cwd: string, title: stri
 -- (epoch s), the user messages, the model of the last reply and the files its
 -- edit and write calls named, first named first (`more`: there were more than
 -- LIMIT.summary_files). nil fields were not found; `turns` and `files` are nil
--- for a file over LIMIT.summary_scan.
+-- for a file over LIMIT.summary_scan. `tail_cut`: the file is longer than
+-- LIMIT.summary_tail and its tail held no assistant text, so `outcome` is nil
+-- because the read was bounded, not because the session had no reply (one may
+-- cross the tail's cut).
 export type PastSummary = {
 	prompt: string?,
 	outcome: string?,
@@ -1343,6 +1346,7 @@ export type PastSummary = {
 	model: string?,
 	files: { string }?,
 	more: boolean?,
+	tail_cut: boolean?,
 }
 -- A past session being resumed (`resume`): its record, its pane once the
 -- window answers. A line with a spinner at the top of its project card until

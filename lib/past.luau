@@ -337,8 +337,13 @@ function Past.parse_summaries(out: string, decode: (string) -> any): { [string]:
 	local file: string? = nil
 	local sum: C.PastSummary = {}
 	local files: { string } = {}
+	local size = 0
 	local function flush()
-		if file ~= nil and (sum.prompt ~= nil or sum.outcome ~= nil) then
+		local cut = size > C.LIMIT.summary_tail and sum.outcome == nil
+		if file ~= nil and (sum.prompt ~= nil or sum.outcome ~= nil or cut) then
+			if cut then
+				sum.tail_cut = true
+			end
 			if #files > C.LIMIT.summary_files then
 				files = table.move(files, 1, C.LIMIT.summary_files, 1, {})
 				sum.more = true
@@ -348,7 +353,7 @@ function Past.parse_summaries(out: string, decode: (string) -> any): { [string]:
 			end
 			result[file] = sum
 		end
-		file, sum, files = nil, {}, {}
+		file, sum, files, size = nil, {}, {}, 0
 	end
 	for line in string.gmatch(out, "([^\n]*)\n?") do
 		local path = string.match(line, "^@@@ sum (.+)$")
@@ -358,7 +363,9 @@ function Past.parse_summaries(out: string, decode: (string) -> any): { [string]:
 			sum.started = Past.started(path)
 		elseif file ~= nil and string.sub(line, 2, 2) == " " then
 			local tag, value = string.sub(line, 1, 1), string.sub(line, 3)
-			if tag == "A" then
+			if tag == "S" then
+				size = tonumber(value) or 0
+			elseif tag == "A" then
 				local body = string.match(value, '^"content":"(.*)$') or string.match(value, '^"text":"(.*)$')
 				sum.prompt = if body ~= nil then json_text(body, decode) else nil
 			elseif tag == "O" then

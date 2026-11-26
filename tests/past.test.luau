@@ -243,6 +243,19 @@ do
 	check("parse_summaries: at most LIMIT.summary_files files, then `more`", m ~= nil and m.files ~= nil and #m.files == C.LIMIT.summary_files and m.more == true)
 	local big = Past.parse_summaries('@@@ sum /s/big.jsonl\nO "type":"text","text":"ok"\n', decode)["/s/big.jsonl"]
 	check("parse_summaries: no turn count (a file over the scan cap), no file list", big ~= nil and big.turns == nil and big.files == nil)
+	-- A file longer than the tail read with no reply in its tail: the read stopped, the session may have a reply.
+	local cut_out = table.concat({
+		"@@@ sum /s/cut.jsonl", "S " .. tostring(C.LIMIT.summary_tail + 1), 'A "content":"first"',
+		"@@@ sum /s/edge.jsonl", "S " .. tostring(C.LIMIT.summary_tail), 'A "content":"first"',
+		"@@@ sum /s/noprompt.jsonl", "S " .. tostring(C.LIMIT.summary_tail + 1), "A ",
+		"@@@ sum /s/smallempty.jsonl", "S " .. tostring(C.LIMIT.summary_tail), "A ",
+		"@@@ sum /s/found.jsonl", "S " .. tostring(C.LIMIT.summary_tail + 1), 'A "content":"first"', 'O "type":"text","text":"ok"',
+		"",
+	}, "\n")
+	local cut = Past.parse_summaries(cut_out, decode)
+	check("parse_summaries: a prompt but no reply in a file longer than the tail read is marked tail_cut", cut["/s/cut.jsonl"] ~= nil and cut["/s/cut.jsonl"].tail_cut == true and cut["/s/cut.jsonl"].outcome == nil)
+	check("parse_summaries: a file read whole with no reply, or a reply found, is not marked", cut["/s/edge.jsonl"] ~= nil and cut["/s/edge.jsonl"].tail_cut == nil and cut["/s/found.jsonl"] ~= nil and cut["/s/found.jsonl"].tail_cut == nil)
+	check("parse_summaries: a cut read with no prompt either keeps a summary that says so; a whole read of nothing has none", cut["/s/noprompt.jsonl"] ~= nil and cut["/s/noprompt.jsonl"].tail_cut == true and cut["/s/noprompt.jsonl"].prompt == nil and cut["/s/smallempty.jsonl"] == nil)
 	local argv = Past.summary_argv({ "/s/a.jsonl", "/s/b c.jsonl" }, "macos")
 	check("summary_argv: sh -c with the script, the caps (the tail one too), the system, then the files", argv[1] == "/bin/sh" and argv[3] == Past.SUMMARY_SCRIPT and argv[5] == tostring(C.LIMIT.summary_text) and argv[6] == tostring(C.LIMIT.summary_scan) and argv[7] == tostring(C.LIMIT.summary_tail) and argv[8] == tostring(C.LIMIT.summary_files) and argv[9] == "macos" and argv[11] == "/s/b c.jsonl")
 

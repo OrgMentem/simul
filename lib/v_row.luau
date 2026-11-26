@@ -1,13 +1,13 @@
 --!strict
 -- The one row (key `row`; CSS in top.css): the roster's header on every
--- window. On a narrow screen (640 px wide or less, or 500 px high or less) it
--- sits at the roster's foot, so one thumb reaches everything (0.84.0; user,
--- 2026-11-10: "a single row in which all the options need to be"); on a wide
--- window it sits on top with the Mac's set of controls (0.93.0; user,
--- 2026-11-12, of the full-width start bar at the foot: "a waste of space",
--- then design B of the header prototype at 34 px). Every control of both
--- sets is drawn; CSS shows one set: the Mac's is the view tabs, find with
--- its `/` cap, the layers, ＋ new agent and settings; the phone's is below.
+-- window, at the foot at every size so one thumb reaches everything (0.84.0
+-- for a narrow screen; user, 2026-11-10: "a single row in which all the
+-- options need to be"; 0.197.0 for the Mac's too; user, 2026-11-21: "the
+-- desktop navrow should be bottom screen, like mobile"). Every control of
+-- both sets is drawn; CSS shows one set: on a narrow screen (640 px wide or
+-- less, or 500 px high or less) the phone's, below; otherwise the Mac's (0.93.0,
+-- design B of the header prototype at 34 px): the view tabs, find with its `/`
+-- cap, the layers, ＋ new agent and settings.
 --
 --   views   a tap goes agents ⇄ projects (its icon is the view it goes to);
 --           a hold lists other windows whose agents need you (a closed

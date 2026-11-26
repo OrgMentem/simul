@@ -1461,6 +1461,16 @@ do
 	check("no times, nothing", cache.written({ { type = "message" } }) == nil)
 end
 
+-- restart_reason: what a failed restart says.
+do
+	check("a restart's stderr is its reason", simul.restart_reason(11, false, "another restart held the pane layout for 30 s; omp still runs\n", 70) == "another restart held the pane layout for 30 s; omp still runs")
+	local long_error = "cannot split: " .. string.rep("the Tern CLI explains at length. ", 20) .. "\nomp stopped but did not start in a new pane; resume it from its project's past sessions\n"
+	check("exit 9 keeps the recovery words however long the CLI's error is", simul.restart_reason(9, false, long_error, 70) == "omp stopped but did not start in a new pane; resume it from its project's past sessions")
+	check("no stderr, the exit code", simul.restart_reason(11, false, "", 70) == "exit 11")
+	local timed = simul.restart_reason(-1, true, "", 70)
+	check("a timeout names its length and says omp may be stopped", string.find(timed, "70 s", 1, true) ~= nil and string.find(timed, "omp may be stopped", 1, true) ~= nil, timed)
+end
+
 -- restart_notice: one toast for a restart of one or several agents.
 do
 	local one = simul.restart_notice({ "Fix tests" }, {}, "18.12.6")

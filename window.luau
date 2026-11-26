@@ -144,8 +144,9 @@ local BACKGROUND_HIDE_S = 60
 local RESTARTS_KEY = "restarts"
 local RESTART_SETTLE_S = 120
 local RESTART_GRACE_S = 10
--- How long one restart may take, in milliseconds.
-local RESTART_TIMEOUT_MS = 40000
+-- How long one restart may take, in milliseconds: the most its script waits
+-- (30 s for the layout lock, 15 s for omp to exit) and the Tern CLI's calls.
+local RESTART_TIMEOUT_MS = 70000
 -- How often a pane's context is read again, and the most one poll spends on
 -- reading them, in milliseconds. Tern disables a hook that runs over 50 ms.
 local CONTEXT_EVERY_MS = 3000
@@ -2961,7 +2962,8 @@ end
 -- surface") reach the shell as typed text once omp exits, and zsh reads
 -- their ESC _ as insert-last-word, which left a broken line with an open quote
 -- (sandbox, 2026-11-04). At an empty prompt it only draws a new one. A failure
--- prints its reason on stderr.
+-- prints its reason on stderr; one after omp stopped (exits 6 to 8) says so and
+-- where to resume it.
 local RESTART_SCRIPT = [==[
 PATH=/usr/bin:/bin
 cli=$1; pane=$2; pid=$3; file=$4; line=$5
@@ -2979,25 +2981,29 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep 0.1
 done
 "$cli" wait "$pane" --until idle=300 --timeout 5 >/dev/null 2>&1 || true
-"$cli" send "$pane" keys ctrl+c >/dev/null 2>&1 || { echo "cannot clear the shell's line" >&2; exit 8; }
+"$cli" send "$pane" keys ctrl+c >/dev/null 2>&1 || { echo "omp stopped but the shell's line was not cleared; resume it from its project's past sessions" >&2; exit 8; }
 "$cli" wait "$pane" --until idle=200 --timeout 3 >/dev/null 2>&1 || true
-"$cli" send "$pane" text "$line" >/dev/null 2>&1 || { echo "cannot type into the pane" >&2; exit 6; }
-"$cli" send "$pane" keys enter >/dev/null 2>&1 || { echo "cannot press Enter in the pane" >&2; exit 7; }
+"$cli" send "$pane" text "$line" >/dev/null 2>&1 || { echo "omp stopped but nothing was typed in its pane; resume it from its project's past sessions" >&2; exit 6; }
+"$cli" send "$pane" keys enter >/dev/null 2>&1 || { echo "omp stopped but Enter was not pressed in its pane; press it there" >&2; exit 7; }
 ]==]
 
 -- One restart of an omp that is its pane's own program: no shell is left to
 -- type into, so a new pane takes its place. Arguments: the Tern CLI, the
 -- id of the pane, omp's pid, its session file, its directory, then the
--- command (`simul.restart_command`). It checks omp as above, keeps the pane open
--- (so its tab stays), stops omp, splits a pane beside it that runs the
--- command, then closes the old pane, which leaves the new one in its place.
--- Two such moves at once put a new pane in the wrong tab or in none, so the
--- split and the close run one restart at a time (a lock directory; one older
--- than a minute is left over from a killed run), with a pause for the window
--- to apply them. It prints the id of the new pane (what `tern split` prints),
+-- command (`simul.restart_command`). It checks omp as above, takes the layout
+-- lock, keeps the pane open (so its tab stays), stops omp, splits a pane
+-- beside it that runs the command, then closes the old pane, which leaves the
+-- new one in its place. Two such moves at once put a new pane in the wrong tab
+-- or in none, so the whole move runs one restart at a time (a lock directory
+-- in this user's own folder, mode 700, never a link; one older than a minute
+-- is left over from a killed run), with a pause for the window to apply it.
+-- The lock comes before the SIGTERM: a lock that cannot be taken (exit 11, 12)
+-- leaves omp running. A failure after omp stopped (exit 9) says so and where
+-- to resume it. It prints the id of the new pane (what `tern split` prints),
 -- so the restart's mark can follow the agent there.
 local OWN_RESTART_SCRIPT = [==[
 PATH=/usr/bin:/bin
+umask 077
 cli=$1; pane=$2; pid=$3; file=$4; cwd=$5; shift 5
 [ -f "$file" ] || { echo "its session file is gone" >&2; exit 2; }
 fg=$("$cli" process "$pane" --json 2>/dev/null | tr -d '\n ')
@@ -3005,6 +3011,24 @@ case $fg in
   *"\"foreground\":{\"pid\":$pid,"*) ;;
   *) echo "omp is no longer the pane's foreground program" >&2; exit 3 ;;
 esac
+uid=$(id -u)
+t=${TMPDIR:-}
+[ -n "$t" ] || t=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || t=
+[ -n "$t" ] || t=/tmp
+t=${t%/}
+dir=$t/simul-restart-$uid
+mkdir -m 700 "$dir" 2>/dev/null
+[ -n "$(find "$dir" -prune -type d -user "$uid" -perm 700 2>/dev/null)" ] || { echo "no folder of its own for the restart lock; omp still runs" >&2; exit 12; }
+lock=$dir/layout.lock
+i=0
+until mkdir "$lock" 2>/dev/null; do
+  [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null
+  i=$((i + 1))
+  if [ "$i" -ge 300 ]; then echo "another restart held the pane layout for 30 s; omp still runs" >&2; exit 11; fi
+  sleep 0.1
+done
+trap 'rmdir "$lock" 2>/dev/null' EXIT
+"$cli" process "$pane" --json 2>/dev/null | tr -d '\n ' | grep -q "\"foreground\":{\"pid\":$pid," || { echo "omp is no longer the pane's foreground program; omp still runs" >&2; exit 3; }
 "$cli" keep-open "$pane" on >/dev/null 2>&1 || { echo "cannot keep its pane open" >&2; exit 8; }
 kill -TERM "$pid" 2>/dev/null || { "$cli" keep-open "$pane" off >/dev/null 2>&1; echo "cannot stop omp" >&2; exit 4; }
 i=0
@@ -3013,19 +3037,10 @@ while kill -0 "$pid" 2>/dev/null; do
   if [ "$i" -ge 150 ]; then echo "omp did not exit within 15 s" >&2; exit 5; fi
   sleep 0.1
 done
-lock=/tmp/simul-restart.$(id -u).lock
-i=0
-until mkdir "$lock" 2>/dev/null; do
-  [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null
-  i=$((i + 1))
-  if [ "$i" -ge 200 ]; then echo "another restart held the pane layout for 20 s" >&2; exit 11; fi
-  sleep 0.1
-done
-trap 'rmdir "$lock" 2>/dev/null' EXIT
 if [ -n "$cwd" ]; then
-  new=$("$cli" split "$pane" right --cwd "$cwd" -- "$@") || { echo "cannot start omp in a new pane" >&2; exit 9; }
+  new=$("$cli" split "$pane" right --cwd "$cwd" -- "$@") || { echo "omp stopped but did not start in a new pane; resume it from its project's past sessions" >&2; exit 9; }
 else
-  new=$("$cli" split "$pane" right -- "$@") || { echo "cannot start omp in a new pane" >&2; exit 9; }
+  new=$("$cli" split "$pane" right -- "$@") || { echo "omp stopped but did not start in a new pane; resume it from its project's past sessions" >&2; exit 9; }
 fi
 "$cli" close "$pane" >/dev/null 2>&1 || { echo "omp runs again in a new pane, but the old one did not close" >&2; exit 10; }
 sleep 0.5
@@ -3136,12 +3151,7 @@ local function restart(cx: WindowCx, targets: { Agent })
 						pcall(require("./lib/kv").shared, tern, RESTARTS_KEY, held)
 					end
 				else
-					local reason = simul.clip(result.stderr or "", 120)
-					if result.timed_out then
-						reason = "it took longer than 40 s"
-					elseif reason == "" then
-						reason = string.format("exit %d", result.status)
-					end
+					local reason = simul.restart_reason(result.status, result.timed_out, result.stderr or "", RESTART_TIMEOUT_MS // 1000)
 					table.insert(failed, { name = name, reason = reason })
 					forget_restart(pane)
 				end

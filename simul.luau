@@ -2417,6 +2417,24 @@ function simul.restart_wait_hint(outdated: { Agent }): string
 	return "None can restart now. Hover an amber version badge to see why."
 end
 
+-- Why a restart's `sh` failed, as one reason for the toast: a timeout may have
+-- come after omp was stopped, so it says to look at the pane; exit 9 (omp
+-- stopped, no new pane) gives the recovery words, whatever the Tern CLI wrote
+-- before them and however long; else the script's stderr, else its exit code.
+function simul.restart_reason(status: number, timed_out: boolean, stderr: string, limit_s: number): string
+	if timed_out then
+		return string.format("it took longer than %d s; omp may be stopped, look at its pane", limit_s)
+	end
+	if status == 9 then
+		return "omp stopped but did not start in a new pane; resume it from its project's past sessions"
+	end
+	local reason = simul.clip(stderr, 120)
+	if reason == "" then
+		return string.format("exit %d", status)
+	end
+	return reason
+end
+
 -- The toast after a restart: how many agents run the newest omp again, and
 -- what failed (the agent's name and the reason), or nil when nothing did.
 function simul.restart_notice(done: { string }, failed: { { name: string, reason: string } }, latest: string?): (string, string?)

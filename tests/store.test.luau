@@ -120,6 +120,22 @@ do
 end
 
 do
+	-- kv's lost update (lib/kv.luau) puts a pointer back to an older revision.
+	local f = fixture()
+	local writer, reader = Store.new(f.api), Store.new(f.api)
+	writer.set(C.TURNS_KEY, turns(1))
+	local old = copy(f.kv[C.store_key(C.TURNS_KEY)])
+	writer.set(C.TURNS_KEY, turns(2))
+	local newer = reader.get(C.TURNS_KEY)
+	check("reader holds the newer revision", newer.at == 2)
+	f.kv[C.store_key(C.TURNS_KEY)] = old
+	check("a pointer put back to an older revision never rolls the reader back", reader.get(C.TURNS_KEY) == newer)
+	writer.set(C.TURNS_KEY, turns(3))
+	check("the writer's next revision stays above the one it wrote", f.kv[C.store_key(C.TURNS_KEY)].rev == 3)
+	check("and the reader takes it", reader.get(C.TURNS_KEY).at == 3)
+end
+
+do
 	local f = fixture()
 	local writer, reader = Store.new(f.api), Store.new(f.api)
 	writer.set(C.TURNS_KEY, turns(1))

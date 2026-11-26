@@ -2,3 +2,4 @@
 # Docs site (Zensical) build output
 site/
 .cache/
+.kata.local.toml

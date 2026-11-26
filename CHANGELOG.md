@@ -22,16 +22,25 @@
   `prototype/onboarding` ported to today's roster): five steps over the
   real roster: the three lanes, the open card, find, a new agent and where
   the keys live. `→` or `⏎` goes on, `←` back; `esc`, Skip tour and Done
-  end it and set kv `tour_seen`, so it shows once (everyone who updates
-  sees it once too). It never starts on a touch layout.
+  end it and set kv `tour_seen`, so it shows once in every window
+  (everyone who updates sees it once too). It waits, drawing nothing and
+  taking no key, while a sheet, a form, find, a field, a project's page,
+  the view menu or a popover is up, or another view; it closes none of
+  them, so a form restored after a reload keeps its text. It never starts
+  on a touch layout. Only the hints in sight count a use: a narrow pane
+  hides some, and a dock whose last hints are hidden folds too.
 - **Checks.** `tests/hints.test.luau` (key matching, learning, the modes,
   Start over). The roster harness seeds `tour_seen`, as a user who saw the
   tour. Seen in a sandbox on the fixture at 1280 × 860 and 760 × 900, and
-  at phone size in Tern's phone shell (no tour, no dock). The styles total
-  253 875 bytes as loaded, 77 bytes inside the 8 KiB margin, with
-  tern-plugin-kit's `css-strip` now also dropping the spaces around a
-  comma and `>` (about 2 KB here; the same tokens for all 49 style files
-  of the plugins, checked with tinycss2).
+  at phone size in Tern's phone shell (no tour, no dock); the tour hid
+  while Projects, find and the view menu were up and kept no key from
+  them. A `reviewer` pass on the branch found a form the tour closed, keys
+  it took with no card showing and hidden hints it counted; all fixed. Not
+  seen: the card's place when Needs you is the only lane (no fixture has
+  that). The styles total 253 820 bytes as loaded, 132 bytes inside the
+  8 KiB margin, with tern-plugin-kit's `css-strip` now also dropping the
+  spaces around a comma and `>` (about 2 KB here; the same tokens for all
+  49 style files of the plugins, checked with tinycss2).
 
 ## Changes in 0.261.1
 

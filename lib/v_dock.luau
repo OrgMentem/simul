@@ -52,6 +52,11 @@ local HIGH: { [string]: boolean } = {
 	["page-close"] = true, ["page-title"] = true, ["page-edit-save"] = true, ["page-edit-cancel"] = true,
 }
 
+-- Whether CSS hides the row's hint at 1100 px or less (`is-low`).
+local function is_low(row: Keys.Key): boolean
+	return not (row.scope == "focus" or row.scope == "new agent sheet" or (row.act ~= nil and HIGH[row.act]))
+end
+
 -- `caps` false: no key cap (the send button outside the editor: ⌘⏎ only works
 -- in the editor). `save`: a quick reply is being edited, so "change it" saves it.
 local function hint(row: Keys.Key, index: number, caps: boolean, save: boolean): any
@@ -73,17 +78,18 @@ local function hint(row: Keys.Key, index: number, caps: boolean, save: boolean):
 		table.insert(children, U.keycap(row))
 	end
 	table.insert(children, U.text("ar-hint-t", label))
-	local low = if row.scope == "focus" or row.scope == "new agent sheet" or (row.act ~= nil and HIGH[row.act]) then "" else " is-low"
+	local low = if is_low(row) then " is-low" else ""
 	if row.act ~= nil then
 		return U.el("button", { class = "ar-hint is-tap" .. low, key = "h" .. index, actions = { click = row.act } }, children)
 	end
 	return U.el("div", { class = "ar-hint" .. low, key = "h" .. index }, children)
 end
 
--- The dock node.
-function Dock.render(ctx: C.ViewCtx): any
-	local state = Route.state(ctx)
-	local hints: { any } = {}
+type Entry = { row: Keys.Key, index: number, click_only: boolean }
+
+-- The hints the dock draws for `ctx`, in order.
+local function entries(ctx: C.ViewCtx, state: any): { Entry }
+	local out: { Entry } = {}
 	local sheet = ctx.ui.sheet
 	local mode = ctx.settings.key_hints
 	local counts = Hints.counts(tern)
@@ -97,19 +103,55 @@ function Dock.render(ctx: C.ViewCtx): any
 			if row.act == "sheet-confirm" and (sheet.kind ~= "restart" or #(Route.extra(sheet).targets or {}) > 0) then continue end
 		end
 		if Hints.keep(row, mode, counts) then
-			local caps = not (row.act == "send" and not state.editing)
-			local save = row.act == "sheet-change" and state.field == "quick"
-			table.insert(hints, hint(row, index, caps, save))
+			table.insert(out, { row = row, index = index, click_only = false })
 		end
 	end
-	if Route.holds(state, "focus-panel") and Hints.keep({ scope = "views", act = "sheet-keys", label = "Keys", keys = { "?" } }, mode, counts) then
+	if Route.holds(state, "focus-panel") then
 		-- `?` types into search from the panel. Keep help reachable by click,
 		-- without advertising a keyboard binding the panel does not have.
 		for index, row in Keys do
 			if row.act == "sheet-keys" then
-				table.insert(hints, hint(row, index, false, false))
+				if Hints.keep(row, mode, counts) then
+					table.insert(out, { row = row, index = index, click_only = true })
+				end
 				break
 			end
+		end
+	end
+	return out
+end
+
+local function narrow(ctx: C.ViewCtx): boolean
+	return string.find(C.pane_class((C.desk(ctx.ui))), "pw-1100", 1, true) ~= nil
+end
+
+-- The KEYS rows whose hint the dock shows now, with a key cap and in sight
+-- (not `is-low` in a pane of 1100 px or less): the ones a key press teaches
+-- (lib/hints.luau `learn`).
+function Dock.shown(ctx: C.ViewCtx): { Keys.Key }
+	local out: { Keys.Key } = {}
+	local small = narrow(ctx)
+	for _, e in entries(ctx, Route.state(ctx)) do
+		if not e.click_only and not (small and is_low(e.row)) then
+			table.insert(out, e.row)
+		end
+	end
+	return out
+end
+
+-- The dock node.
+function Dock.render(ctx: C.ViewCtx): any
+	local state = Route.state(ctx)
+	local hints: { any } = {}
+	local seen = 0
+	local small = narrow(ctx)
+	for _, e in entries(ctx, state) do
+		local row = e.row
+		local caps = not e.click_only and not (row.act == "send" and not state.editing)
+		local save = row.act == "sheet-change" and state.field == "quick"
+		table.insert(hints, hint(row, e.index, caps, save))
+		if not (small and is_low(row)) then
+			seen += 1
 		end
 	end
 	local notice = live_notice(ctx)
@@ -119,8 +161,9 @@ function Dock.render(ctx: C.ViewCtx): any
 	end
 	table.insert(children, U.div("ar-fill", nil, "fill"))
 	table.insert(children, U.div("ar-hints", hints, "hints"))
+	-- No hint in sight and no notice: the dock folds away.
 	local class = (if notice ~= nil then "ar-dock has-notice" else "ar-dock") .. C.pane_class((C.desk(ctx.ui)))
-		.. (if #hints == 0 and notice == nil then " is-folded" else "")
+		.. (if seen == 0 and notice == nil then " is-folded" else "")
 		.. (if require("./tour").dims(ctx.ui) then " is-toured" else "")
 	local bar = U.div(class, children, "bar")
 	return U.node("col", nil, { bar })

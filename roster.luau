@@ -7032,14 +7032,17 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
-		local route_state = Route.state(ctx_of(roster))
+		local key_ctx = ctx_of(roster)
+		local route_state = Route.state(key_ctx)
 		local command = Route.key(route_state, key)
 		if command == nil then
 			-- Not ours: the chord goes back to Tern.
 			return false
 		end
-		-- Each dock hint shown for this key counts a use (lib/hints.luau).
-		require("./lib/hints").learn(tern, Route.rows(route_state), key, roster.settings.key_hints)
+		-- Each dock hint in sight for this key counts a use (lib/hints.luau).
+		if roster.settings.key_hints == "learn" then
+			require("./lib/hints").learn(tern, Dock.shown(key_ctx), key, "learn")
+		end
 		-- The projects view's hidden cursor line shows, in sight, before a key
 		-- acts on it (lib/cursor_mark.luau).
 		if require("./lib/cursor_mark").key(roster.ui, command.act) then

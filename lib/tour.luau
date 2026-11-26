@@ -16,10 +16,14 @@
 --
 -- → and ⏎ go on, ← goes back; esc, Skip tour and Done end it and set kv
 -- `tour_seen` (Kv.shared: the block can run in the daemon and the app), so
--- it never starts by itself again. Settings › Display › Start over shows it
--- again (Tour.restart). While it runs every other key waits.
+-- it never starts by itself again, in any window. Settings › Display ›
+-- Start over shows it again (Tour.restart). The tour waits, drawing nothing
+-- and taking no key, while a sheet, form, field, find, page or popover
+-- holds the roster or another view is up; while its card shows, every
+-- other plain key waits.
 local Kv = require("./kv")
 local Model = require("./model")
+local Pop = require("./pop")
 local U = require("./ui")
 
 local Tour = {}
@@ -62,7 +66,9 @@ local function steps(mode: string?): { Step }
 	}
 end
 
-type State = { step: number, on: boolean, placed: number }
+-- `forced`: Start over in this roster, whatever kv says. `drawn`: the last
+-- render drew the card, so the tour may take keys.
+type State = { step: number, on: boolean, placed: number, forced: boolean, drawn: boolean }
 
 local states: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -74,29 +80,35 @@ end
 local function state(ui: any): State
 	local s = states[ui]
 	if s == nil then
-		s = { step = 1, on = not seen(), placed = 0 }
+		s = { step = 1, on = true, placed = 0, forced = false, drawn = false }
 		states[ui] = s
 	end
 	return s
 end
 
+-- Whether the tour still runs here: not ended, not ended in another window
+-- (kv, read each time), and on the Mac.
 local function live(ui: any, s: State): boolean
-	return s.on and ui.return_touch ~= true
+	return s.on and (s.forced or not seen()) and ui.return_touch ~= true
 end
 
--- Whether the tour runs over this roster now.
-function Tour.running(ui: any): boolean
-	return live(ui, state(ui))
+-- Whether nothing else holds the roster: the tour waits while a sheet, a
+-- form, find, a field, a project's page, the view menu or a popover is up,
+-- and outside the agents view. It never closes them: a form restored after
+-- a reload keeps its text (review of 0.262.0).
+local function free(ui: any): boolean
+	return ui.view == "agents" and ui.sheet == nil and ui.search_open ~= true and ui.editing == nil
+		and ui.page == nil and ui.layers_open ~= true and ui.leaving == nil and Pop.open_kind(ui) == nil
 end
 
 -- Start over: from the first step, whatever kv says.
 function Tour.restart(ui: any)
 	pcall(Kv.shared, tern, Tour.KEY, nil)
-	states[ui] = { step = 1, on = true, placed = 0 }
+	states[ui] = { step = 1, on = true, placed = 0, forced = true, drawn = false }
 end
 
 local function finish(s: State)
-	s.on = false
+	s.on, s.forced, s.drawn = false, false, false
 	pcall(Kv.shared, tern, Tour.KEY, VERSION)
 end
 
@@ -108,17 +120,16 @@ local function go(s: State, n: number)
 	s.step, s.placed = math.max(1, n), 0
 end
 
--- Puts the roster where the step can point, once per step: the agents
--- view, the needs lane, no sheet, find or field; the lane's first card open
--- from step 2. roster.luau calls it before it draws.
+-- Puts the roster where the step can point, once per step while nothing
+-- else holds it: the needs lane, its first card open from step 2.
+-- roster.luau calls it before it draws.
 function Tour.prepare(roster: any)
 	local ui = roster.ui
 	local s = state(ui)
-	if not live(ui, s) or s.placed == s.step or roster.list == nil then
+	if not live(ui, s) or not free(ui) or s.placed == s.step or roster.list == nil then
 		return
 	end
-	ui.view, ui.lane = "agents", "needs"
-	ui.search_open, ui.editing, ui.page, ui.sheet, ui.layers_open = false, nil, nil, nil, nil
+	ui.lane = "needs"
 	local first = Model.lane(roster.list, "needs")[1]
 	ui.open = if s.step == 1 or first == nil then nil else first.pane
 	if first ~= nil then
@@ -143,10 +154,11 @@ function Tour.act(ui: any, act: string): boolean
 	return true
 end
 
--- While the tour runs it has every key: → ⏎ on, ← back, esc ends it.
+-- While its card shows the tour has the plain keys: → ⏎ on, ← back, esc
+-- ends it. A field, a sheet or a popover keeps its own (`free`).
 function Tour.key(ui: any, key: any): boolean
 	local s = state(ui)
-	if not live(ui, s) or ui.sheet ~= nil or type(key) ~= "table" then
+	if not s.drawn or not live(ui, s) or not free(ui) or type(key) ~= "table" then
 		return false
 	end
 	if key.meta or key.ctrl or key.alt then
@@ -163,10 +175,11 @@ function Tour.key(ui: any, key: any): boolean
 	return true
 end
 
--- Whether the dock dims: every step but the last, which points at it.
+-- Whether the dock dims: while the card shows, but for the last step,
+-- which points at it.
 function Tour.dims(ui: any): boolean
 	local s = state(ui)
-	return live(ui, s) and ui.sheet == nil and s.step < 5
+	return s.drawn and live(ui, s) and s.step < 5
 end
 
 local function has(node: any, class: string): boolean
@@ -240,7 +253,8 @@ end
 -- Marks `app` (the `.ar-app` node) for the step and adds the scrim and the card.
 function Tour.decorate(app: any, ui: any, mode: string?)
 	local s = state(ui)
-	if not live(ui, s) or ui.sheet ~= nil then
+	s.drawn = false
+	if not live(ui, s) or not free(ui) then
 		return
 	end
 	local lanes, row = find(app, "ar-lanes"), find(app, "ar-row")
@@ -267,6 +281,7 @@ function Tour.decorate(app: any, ui: any, mode: string?)
 	table.insert(app.c, U.div("ar-tour-scrim", {}, "tour-scrim"))
 	anchor.c = anchor.c or {}
 	table.insert(anchor.c, card(s, mode))
+	s.drawn = true
 end
 
 return Tour

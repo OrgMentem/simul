@@ -168,8 +168,12 @@ function Hints.matches(row: any, key: any): boolean
 end
 
 -- A key the block took: each hint the dock showed for it counts one use.
--- `rows` are the rows valid before the key acted (Route.rows of the state it
--- routed in). Writes only when a count moved.
+-- `rows` are the hints in sight before the key acted (lib/v_dock.luau
+-- `Dock.shown`). Writes only when a count moved, so at most LEARN times a
+-- hint. A read-modify-write: when the daemon's and the app's copy of the
+-- block count at the same moment one use can be lost, and a use counted
+-- during Start over can bring old counts back; either costs a hint a few
+-- more presses, never a lost setting, so the counts take no single writer.
 function Hints.learn(api: any, rows: { any }, key: any, mode: string?)
 	if mode ~= "learn" or type(key) ~= "table" then
 		return

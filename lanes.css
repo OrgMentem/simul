@@ -45,7 +45,7 @@
 }
 
 /* Lane header: count, name, facts at the right end; one row, no band (user, 2026-10-31, 11-01). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-lhead {
+.sf-region.sf-region .ar-lhead {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -274,7 +274,7 @@
 		border-radius: 0;
 	}
 	/* The toggle names the lane: no lane header. */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lhead {
+	.sf-region.sf-region .ar-lhead {
 		display: none;
 	}
 }
@@ -326,7 +326,7 @@
 		border-radius: 0;
 	}
 	/* The toggle names the lane: no lane header. */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lhead {
+	.sf-region.sf-region .ar-lhead {
 		display: none;
 	}
 }
@@ -357,7 +357,7 @@
 		scroll-padding-top: 0;
 	}
 	/* The header follows the lane body's padding (see .ar-lhead). */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lhead {
+	.sf-region.sf-region .ar-lhead {
 		margin: 0;
 	}
 }
@@ -444,7 +444,7 @@
 .ar-wake-i { display: flex; flex: none; color: var(--t3); }
 .ar-wake-l { flex: none; white-space: nowrap; }
 .ar-wake-seg { display: flex; flex: none; padding: 2px; gap: 2px; border-radius: 16px; background: color-mix(in srgb, var(--t1) 6%, transparent); }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-wake-chip { position: relative; display: flex; align-items: center; justify-content: center; min-width: 30px; height: 28px; padding: 0 9px; box-sizing: border-box; border: 0; border-radius: 14px; background: transparent; color: var(--t2); font: 12px var(--sans); }
 & .ar-wake-chip.is-on { color: var(--sf-c-accent); background: var(--ar-tint); font-weight: 600; }
 }
@@ -452,9 +452,9 @@
 .ar-card-cache.has-wake { position: relative; }
 .ar-wake-tick { position: absolute; left: 0; bottom: -3px; z-index: 2; height: 10px; min-width: 3px; background: none; border-right: 2px solid var(--t1); box-sizing: border-box; pointer-events: none; }
 /* The wake floor before omp's idle compaction (lib/snooze.luau Snooze.row): omp's compaction icon before the minutes, the line mark's meaning; no colour of its own. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-wake-chip.is-floor { gap: 3px; padding: 0 9px 0 7px; }
+.sf-region.sf-region .ar-wake-chip.is-floor { gap: 3px; padding: 0 9px 0 7px; }
 .ar-wake-chip.is-floor .sf-icon { width: 11px; height: 11px; flex: none; }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-card.is-parked.is-open { background: var(--chip-bg); }
 & .ar-card.is-parked.is-open:not(.is-cursor) { border-color: var(--l2); }
 }
@@ -466,7 +466,7 @@
 .ar-app .ar-card > .ar-card-cache .sf-mt-lbl, .ar-app .ar-card > .ar-card-cache .sf-mt-total { display: none; }
 /* A phone's header has no room for snooze: the card's touch-and-hold menu has it. */
 @media (max-width: 520px) {
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-card-x.is-snooze { display: none; }
 	& .ar-wake-chip { height: 34px; min-width: 36px; padding: 0 7px; }
 }

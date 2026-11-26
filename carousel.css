@@ -83,7 +83,7 @@
 /* The `quiet` setting: while a card is open, every card of the other lanes
    looks as a card next to the open one does, with no nudge, at every width;
    the header alone only where the layout holds (below). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-card.cs-quiet {
+.sf-region.sf-region .ar-card.cs-quiet {
 	transform: scale(0.955);
 	opacity: 0.85;
 }
@@ -91,7 +91,7 @@
 /* Distance from the open card: scale 1/0.955/0.91/0.87, opacity
    1/0.85/0.85/0.85, nudged toward it by the stack's own table (see
    tools/carousel-css.py). */
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane {
+.sf-region.sf-region .ar-lane {
 	& .ar-card.cs-n1.cs-above {
 		transform: translateY(4px) scale(0.955);
 		opacity: 0.85;
@@ -117,7 +117,7 @@
 		opacity: 0.85;
 	}
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane.is-idle {
+.sf-region.sf-region .ar-lane.is-idle {
 	& .ar-card.cs-n1.cs-above {
 		transform: translateY(2px) scale(0.955);
 		opacity: 0.85;
@@ -143,7 +143,7 @@
 		opacity: 0.85;
 	}
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-pbox {
+.sf-region.sf-region .ar-pbox {
 	& .cs-n1.cs-above {
 		transform: translateY(1px) scale(0.955);
 		opacity: 0.85;
@@ -177,7 +177,7 @@
    copy to `--j`; the two stacks between keep none, as they keep no slim
    headers), under the z order below, so the open card is over the cards
    that pass behind it. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane {
+.sf-region.sf-region .ar-lane {
 	& .ar-card.cs.cs-from-o0.cs-roll-a {
 		animation: ar-cs-card-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
@@ -221,7 +221,7 @@
 		animation: ar-cs-card-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane.is-idle {
+.sf-region.sf-region .ar-lane.is-idle {
 	& .ar-card.cs.cs-from-o0.cs-roll-a {
 		animation: ar-cs-idle-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
@@ -265,7 +265,7 @@
 		animation: ar-cs-idle-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-pbox {
+.sf-region.sf-region .ar-pbox {
 	& .cs.cs-from-o0.cs-roll-a {
 		animation: ar-cs-line-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
@@ -435,7 +435,7 @@
 @keyframes ar-cs-line-b-b3 {
 	from { opacity: 0.85; transform: translateY(-6px) scale(0.87); }
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane {
+.sf-region.sf-region .ar-lane {
 	& .ar-card.cs.cs-q1:is(.cs-roll-a,.cs-roll-b) {
 		animation-duration: 150ms;
 	}
@@ -443,7 +443,7 @@
 		animation-duration: 100ms;
 	}
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane.is-idle {
+.sf-region.sf-region .ar-lane.is-idle {
 	& .ar-card.cs.cs-q1:is(.cs-roll-a,.cs-roll-b) {
 		animation-duration: 150ms;
 	}
@@ -451,7 +451,7 @@
 		animation-duration: 100ms;
 	}
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-pbox {
+.sf-region.sf-region .ar-pbox {
 	& .cs.cs-q1:is(.cs-roll-a,.cs-roll-b) {
 		animation-duration: 150ms;
 	}
@@ -459,7 +459,7 @@
 		animation-duration: 100ms;
 	}
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane .ar-card.cs-n0:is(.cs-roll-a,.cs-roll-b) {
+.sf-region.sf-region .ar-lane .ar-card.cs-n0:is(.cs-roll-a,.cs-roll-b) {
 	& .ar-reply,
 	& .ar-reply .sf-editor,
 	& .ar-reply button,
@@ -468,23 +468,23 @@
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane {
+	.sf-region.sf-region .ar-lane {
 		& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
 			animation: none;
 		}
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.is-idle {
+	.sf-region.sf-region .ar-lane.is-idle {
 		& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
 			animation: none;
 		}
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-pbox {
+	.sf-region.sf-region .ar-pbox {
 		& .cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
 			animation: none;
 		}
 	}
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 	& .ar-lane .ar-card {
 		--h: 44px;
 	}
@@ -508,7 +508,7 @@
 		z-index: 1;
 	}
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card {
+.sf-region.sf-region .ar-card {
 	&.cs-j0 {
 		--jj: -8;
 	}
@@ -664,7 +664,7 @@
 .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 	height: 36px;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 	& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
 		flex: none;
 		padding-top: 0;
@@ -752,7 +752,7 @@
 	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 		height: auto;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
 			flex: 0 1 auto;
 			padding-top: 9px;
@@ -779,7 +779,7 @@
 		overflow: visible;
 		text-overflow: clip;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane .ar-card.cs {
+	.sf-region.sf-region .ar-lane .ar-card.cs {
 		--j: 0;
 	}
 }
@@ -839,7 +839,7 @@
 :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 	height: auto;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
 		flex: 0 1 auto;
 		padding-top: 9px;
@@ -866,7 +866,7 @@
 	overflow: visible;
 	text-overflow: clip;
 }
-.sf-region[data-surface='plugin.simul.roster'] :where(.pw-1100) .ar-lane .ar-card.cs {
+.sf-region.sf-region :where(.pw-1100) .ar-lane .ar-card.cs {
 	--j: 0;
 }
 /* end pane copy */
@@ -929,7 +929,7 @@
 	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
 		height: 50px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
 			flex: none;
 			padding-top: 0;
@@ -954,10 +954,10 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane .ar-card.cs {
+	.sf-region.sf-region .ar-lane .ar-card.cs {
 		--j: var(--jj, 0);
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane .ar-card {
+	.sf-region.sf-region .ar-lane .ar-card {
 		--h: 58px;
 	}
 	.ar-lane-body {
@@ -977,7 +977,7 @@
 	.ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) {
 		height: 36px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > .ar-card-head {
+	.sf-region.sf-region .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > .ar-card-head {
 		height: 34px;
 		padding-top: 6px;
 		padding-bottom: 6px;

@@ -11,7 +11,7 @@
 
 /* A card, a pill, an option or a detail row is itself a field for the phone
    keyboard. */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-naf-card, & .ar-naf-pill, & .ar-naf-opt, & .ar-naf-line {
 	position: relative;
 }
@@ -69,8 +69,8 @@
 /* Step 1 is wider: the cards sit three across. */
 .ar-app .ar-naf-panel.is-step1 > .ar-naf-body { max-width: 1100px; }
 /* Step 1 can move its field into the roster row in a narrow pane. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-app.has-new-form .ar-row-find,
-.sf-region[data-surface='plugin.simul.roster'] .ar-app.has-new-form .ar-row-field .sf-input {
+.sf-region.sf-region .ar-app.has-new-form .ar-row-find,
+.sf-region.sf-region .ar-app.has-new-form .ar-row-field .sf-input {
 	border-radius: var(--ar-rf);
 	background: var(--l1);
 	font: 13px/1.5 var(--sans);
@@ -163,7 +163,7 @@
 .ar-naf-quiet {
 	pointer-events: none;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line {
+.sf-region.sf-region .ar-naf-line {
 	pointer-events: auto;
 }
 
@@ -179,7 +179,7 @@
 	min-width: 0;
 	margin-top: auto;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-naf-card {
 	display: flex;
 	flex: 0 0 calc(33.333% - 4px);
@@ -305,7 +305,7 @@
 	gap: 8px;
 	padding-left: 54px;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-naf-pill {
 	display: flex;
 	flex: none;
@@ -360,7 +360,7 @@
 	min-height: 44px;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-naf-back, & .ar-naf-lead, & .ar-naf-next {
 	display: flex;
 	flex: none;
@@ -416,7 +416,7 @@
 	font: 11px/1.2 var(--sans);
 }
 /* The next arrow carries a field: its tap keeps the phone's keyboard up. */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-naf-next {
 	position: absolute;
 	top: 5px;
@@ -464,7 +464,7 @@
 }
 .ar-app .ar-naf-made-mark > .sf-icon { width: 15px; height: 15px; }
 /* Back and the tile lead the composer's bar, where step 1's back is. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-lead {
+.sf-region.sf-region .ar-naf-lead {
 	gap: 6px;
 	height: 34px;
 	padding: 0 8px 0 10px;
@@ -522,7 +522,7 @@
 	gap: 2px;
 	min-width: 0;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-naf-line {
 	display: flex;
 	align-items: center;
@@ -567,7 +567,7 @@
 .ar-naf-line.is-needs .ar-naf-line-state { color: var(--pt-t, var(--sf-c-warning)); }
 .ar-naf-line.is-needs.is-t-mute .ar-naf-line-state { color: var(--t1); }
 .ar-naf-line.is-working .ar-naf-line-state { color: var(--sf-c-accent); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line.is-past:hover .ar-naf-line-state { color: var(--sf-c-accent); }
+.sf-region.sf-region .ar-naf-line.is-past:hover .ar-naf-line-state { color: var(--sf-c-accent); }
 
 /* The composer: the message, then its own bar of start options and send. */
 .ar-app .ar-naf-field.is-message {
@@ -625,7 +625,7 @@
 	overflow-x: auto;
 	scrollbar-width: none;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-naf-opt {
 	display: flex;
 	flex: none;
@@ -727,7 +727,7 @@
 	flex: 0 1 auto;
 	font: 12px/1 var(--sans);
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-naf-send {
 	display: flex;
 	flex: none;
@@ -757,7 +757,7 @@
 }
 }
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send.is-flying {
+	.sf-region.sf-region .ar-naf-send.is-flying {
 		animation: none;
 		opacity: 0.45;
 	}
@@ -795,10 +795,10 @@
 
 /* Narrow (a Mac window, a phone on its side): a closer column. */
 @media (max-width: 900px) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card { flex-basis: calc(50% - 3px); }
+	.sf-region.sf-region .ar-naf-card { flex-basis: calc(50% - 3px); }
 }
 /* pane copy (tools/pane_css.py) */
-.sf-region[data-surface='plugin.simul.roster'] :where(.pw-900) .ar-naf-card { flex-basis: calc(50% - 3px); }
+.sf-region.sf-region :where(.pw-900) .ar-naf-card { flex-basis: calc(50% - 3px); }
 /* end pane copy */
 
 @media (max-width: 640px) {
@@ -818,7 +818,7 @@
 		flex-wrap: nowrap;
 		gap: 4px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-card {
+	.sf-region.sf-region .ar-naf-card {
 		flex: none;
 		width: 100%;
 	}
@@ -830,12 +830,12 @@
 	}
 	.ar-app .ar-naf-mark > .sf-icon { width: 26px; }
 	.ar-app .ar-naf-section { flex-basis: 100%; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-line { min-height: 40px; }
+	.sf-region.sf-region .ar-naf-line { min-height: 40px; }
 	.ar-app .ar-naf-bar { padding: 4px 6px 6px 8px; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-opt { height: 34px; border-radius: 17px; }
+	.sf-region.sf-region .ar-naf-opt { height: 34px; border-radius: 17px; }
 	.ar-app .ar-naf-opt.is-worktree > .ar-naf-opt-l,
 	.ar-app .ar-naf-opt.is-git > .ar-naf-opt-l { display: none; }
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 	& .ar-naf-opt.is-worktree, & .ar-naf-opt.is-git { padding: 0 8px; }
 	}
 	/* Back, the pills and the arrow fit 390 px: a long model ellipsizes. */
@@ -843,7 +843,7 @@
 	.ar-app .ar-naf-opts > .ar-naf-mc.is-glyph { border-radius: 17px 0 0 17px; }
 	.ar-app .ar-naf-opts > .ar-naf-mc.is-chev { border-radius: 0 17px 17px 0; }
 	.ar-app .ar-naf-opts > .ar-naf-mc.is-text { max-width: 128px; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-naf-send {
+	.sf-region.sf-region .ar-naf-send {
 		width: 38px;
 		height: 38px;
 		border-radius: 19px;

@@ -69,7 +69,7 @@
 	font: 12px/1 var(--sans);
 	color: var(--t2);
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-hint.is-tap {
 	border-radius: 6px;
 	cursor: pointer;
@@ -188,7 +188,7 @@
 .ar-ses-list > * {
 	flex: none;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-ses-row {
 	display: flex;
 	align-items: center;
@@ -292,7 +292,7 @@
 	background: var(--l2);
 	font: 11.5px var(--mono, monospace);
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-ses-file.is-glimpse {
 	color: var(--accent);
 	cursor: pointer;
@@ -313,7 +313,7 @@
 	color: var(--t3);
 	font-style: italic;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-ses-back {
+.sf-region.sf-region .ar-ses-back {
 	display: none;
 	align-items: center;
 	gap: 4px;
@@ -336,7 +336,7 @@
 }
 
 /* Settings rows: label and one-line effect on the left, the value on the right. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-set {
+.sf-region.sf-region .ar-set {
 	display: flex;
 	align-items: center;
 	gap: 16px;
@@ -632,7 +632,7 @@
 		border-right: none;
 		padding: 6px 6px 12px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-ses-row {
 		min-height: 48px;
 		padding: 6px 10px;
@@ -648,7 +648,7 @@
 		display: none;
 		padding: 10px 14px 14px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-ses-back {
 		display: inline-flex;
 	}
@@ -675,7 +675,7 @@
 	[data-surface^='plugin.simul.'] :is(.ar-set-r,.ar-pg-f) .sf-editor { padding-top: 9px; padding-bottom: 9px; }
 
 	/* Replying hides lane facts too (user, 2026-11-04: "see more of the card as they respond"). */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-replying .ar-lhead {
+	.sf-region.sf-region .ar-app.is-replying .ar-lhead {
 		display: none;
 	}
 }
@@ -710,7 +710,7 @@
 .ar-bx-f.ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
 .ar-bx-f.is-mono * { font-family: var(--mono); }
 .ar-bx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-pill.is-on { border: 1px solid var(--sf-c-accent); color: var(--t1); }
+.sf-region.sf-region .ar-naf-pill.is-on { border: 1px solid var(--sf-c-accent); color: var(--t1); }
 .ar-bx-bad { color: var(--sf-c-error); }
 .ar-bx-pair { flex-wrap: wrap; }
 .ar-bx-pair > .ar-bx-f { flex: 1 1 100px; }
@@ -723,7 +723,7 @@
    the field (its preview shows the choice and the model a role names) and
    off on the right; while it has the typing, the list of omp's roles and
    models takes the row's full width under both. */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-mp-row { flex-wrap: wrap; align-items: flex-start; }
 & .ar-mp-row .ar-set-b { flex: 1 1 0; }
 & .ar-mp-row .ar-mp-r { flex: 0 0 52%; flex-direction: column; align-items: stretch; gap: 6px; }
@@ -756,7 +756,7 @@
 .ar-mp-chip .sf-icon { width: 12px; height: 12px; color: var(--t3); }
 .ar-mp-bad { font: 11.5px/1.35 var(--sans); color: var(--sf-c-error); }
 .ar-mp-sec { padding: 6px 8px 2px; font: 600 11.5px var(--sans); color: var(--t3); }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-mp-opt {
 	display: flex;
 	flex: none;
@@ -780,14 +780,14 @@
 .ar-mp-more { padding: 4px 8px; font: 11.5px var(--sans); color: var(--t3); }
 /* The phone: the row is a column, each list row two lines (id, then name). */
 @media (max-width: 520px) {
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-mp-row .ar-mp-r { flex: none; width: 100%; }
 	& .ar-mp-row .ar-set-b { flex: none; }
 	& .ar-mp-opt { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; min-height: 44px; padding: 4px 8px; }
 }
 	.ar-mp-opt-v, .ar-mp-opt-s { max-width: 100%; }
 	.ar-mp-opt .sf-icon { display: none; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-mp-list { max-height: 260px; }
+	.sf-region.sf-region .ar-mp-list { max-height: 260px; }
 }
 /* omp's idle compaction (lib/v_idle.luau): a sentence, then a key of short pieces of the card's cache line (cards.css), then where omp keeps it; the state on the right. */
 .ar-idle-key { display: flex; flex-direction: column; gap: 7px; margin: 10px 0 6px; }

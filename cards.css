@@ -52,7 +52,7 @@
 }
 }
 
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-card-main {
 	display: flex;
 	flex-direction: column;
@@ -73,7 +73,7 @@
 	min-width: 0;
 }
 /* Header band (user, 2026-10-31: "tint/shade bg"); not on a one-line row. */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-card-main > .ar-card-head {
 	margin: -10px calc(-1 * var(--ar-inset)) 0;
 	padding: 10px var(--ar-inset) 8px;
@@ -96,7 +96,7 @@
 	color: var(--t2);
 }
 /* Corner icon; header keeps its height. */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-card-x {
 	width: 26px;
 	height: 26px;
@@ -190,7 +190,7 @@
 	height: 9px;
 	line-height: 0;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-hd-tile.has-badge > .ar-hd-badge :is(.sf-icon, svg) {
 	width: 9px;
 	height: 9px;
@@ -212,7 +212,7 @@
 	box-shadow: none;
 	color: var(--sf-c-accent);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-hd-badge.is-spin .sf-spinner {
+.sf-region.sf-region .ar-hd-badge.is-spin .sf-spinner {
 	flex: none;
 	color: inherit;
 	transform: scale(1.1);
@@ -271,7 +271,7 @@
 	flex: 1 1 auto;
 	min-width: 0;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-origin {
 	display: inline-flex;
 	align-items: center;
@@ -310,7 +310,7 @@
 	align-items: center;
 	gap: 6px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-origin .sf-icon {
+.sf-region.sf-region .ar-origin .sf-icon {
 	flex: none;
 	width: 11px;
 	height: 11px;
@@ -718,7 +718,7 @@
 & .ar-card:hover { --ar-so: 0.85; }
 & .ar-card:not(.is-cursor):not(.ar-ld-lit):not(.ar-ld-host) > * { opacity: var(--ar-so); }
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-card-main.is-row {
+.sf-region.sf-region .ar-card-main.is-row {
 	flex-direction: row;
 	align-items: center;
 	gap: 8px;
@@ -834,7 +834,7 @@
 	min-width: 0;
 	max-width: 100%;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-s-fold, & .ar-s-think {
 	display: block;
 	white-space: normal;
@@ -884,7 +884,7 @@
 
 /* A thought: one italic line, its title cut before the chevron; open, it wraps
    whole. */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-s-think {
 	display: flex;
 	align-items: center;
@@ -918,7 +918,7 @@
 }
 
 /* A call: icon, its line, failed, its time; open, input and output. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-call {
+.sf-region.sf-region .ar-s-call {
 	display: flex;
 	align-items: center;
 	gap: 7px;
@@ -963,7 +963,7 @@
 	color: var(--t1);
 }
 .ar-s-call.is-failed .ar-s-call-t,
-.sf-region[data-surface='plugin.simul.roster'] .ar-s-call.is-failed .ar-s-ic {
+.sf-region.sf-region .ar-s-call.is-failed .ar-s-ic {
 	color: var(--sf-c-error);
 }
 .ar-s-bad {
@@ -1052,7 +1052,7 @@
 	bottom: 8px;
 	right: 16px;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-s-seg {
 	position: relative;
 	display: inline-flex;
@@ -1151,7 +1151,7 @@
 	text-overflow: ellipsis;
 	color: var(--t3);
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-s-hc-x {
 	display: inline-flex;
 	align-items: center;
@@ -1200,7 +1200,7 @@
 	flex-direction: column;
 	min-width: 0;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-s-hub-row {
 	display: flex;
 	align-items: center;
@@ -1346,7 +1346,7 @@
 	gap: 6px;
 	padding: 0 var(--ar-inset) 8px;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-quick {
 	display: inline-flex;
 	align-items: center;
@@ -1439,7 +1439,7 @@
 	background-clip: content-box;
 }
 /* Clear × (same in sheets.css). */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-reply > .ar-reply-clear {
 	order: -1;
 	position: relative;
@@ -1512,7 +1512,7 @@
 	to { transform: translateY(-18px) scale(0.7); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-reply > .ar-reply-send.is-flying, & .ar-reply > .ar-reply-send.is-flying.is-held {
 		animation: none;
 		opacity: 0.45;
@@ -1584,7 +1584,7 @@
 .ar-btw-state.is-bad {
 	color: var(--sf-c-error);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-btw-x {
+.sf-region.sf-region .ar-btw-x {
 	flex: none;
 	width: 26px;
 	height: 26px;
@@ -1652,7 +1652,7 @@
 	color: var(--sf-c-error);
 	white-space: normal;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-qbtn {
 	flex: none;
 	width: 26px;
@@ -1770,7 +1770,7 @@
 	font-family: var(--mono);
 	font-size: 11.5px;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-attach > .ar-attach-x {
+.sf-region.sf-region .ar-attach > .ar-attach-x {
 	position: absolute;
 	top: -7px;
 	right: -7px;
@@ -1823,7 +1823,7 @@
 	padding: 4px var(--ar-inset) 6px;
 }
 
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-ask-opt {
 	display: flex;
 	align-items: center;
@@ -1909,7 +1909,7 @@
 	position: relative;
 	display: block;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-ask-field.is-note.is-closed .ar-ask-opt {
+.sf-region.sf-region .ar-ask-field.is-note.is-closed .ar-ask-opt {
 	width: 100%;
 	padding-right: 48px;
 }
@@ -1988,7 +1988,7 @@
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-ask > .ar-btn {
 	align-self: flex-start;
 	margin: 4px 0 0;
@@ -2006,7 +2006,7 @@
 
 @media (max-width: 1100px) {
 	.ar-app { --ar-inset: 10px; }
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-card-main {
 		padding: 9px var(--ar-inset);
 	}
@@ -2027,7 +2027,7 @@
 }
 /* pane copy (tools/pane_css.py) */
 .ar-app:where(.pw-1100) { --ar-inset: 10px; }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & :where(.pw-1100) .ar-card-main {
 	padding: 9px var(--ar-inset);
 }
@@ -2045,7 +2045,7 @@
 /* ----------------------------------------------- narrow (max-width 640px) */
 
 @media (max-width: 640px) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card-main.is-row {
+	.sf-region.sf-region .ar-card-main.is-row {
 		min-height: 34px;
 	}
 }
@@ -2058,7 +2058,7 @@
 	.ar-card-main {
 		min-height: 34px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card-x {
+	.sf-region.sf-region .ar-card-x {
 		width: 36px;
 		height: 34px;
 		margin: -9px -9px -9px 0;
@@ -2068,7 +2068,7 @@
 		display: none;
 	}
 	/* Compact quick replies share the upright touch size. */
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-quick {
 		justify-content: center;
 		min-height: 34px;
@@ -2088,7 +2088,7 @@
 	.ar-card-main {
 		min-height: 34px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card-x {
+	.sf-region.sf-region .ar-card-x {
 		width: 36px;
 		height: 34px;
 		margin: -9px -9px -9px 0;
@@ -2098,7 +2098,7 @@
 		display: none;
 	}
 	/* Compact quick replies share the upright touch size. */
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-quick {
 		justify-content: center;
 		min-height: 34px;
@@ -2142,7 +2142,7 @@
 		gap: 8px;
 	}
 	/* Compact, wrapping quick replies (user, 2026-11-04: "smaller"). */
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-quick {
 		flex: 0 1 auto;
 		min-width: 56px;
@@ -2169,7 +2169,7 @@
 		flex: 1 1 0;
 		min-height: 96px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-btw-x {
+	.sf-region.sf-region .ar-btw-x {
 		width: 34px;
 		height: 34px;
 	}
@@ -2177,7 +2177,7 @@
 		min-height: 36px;
 		font-size: 13px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-qbtn {
+	.sf-region.sf-region .ar-qbtn {
 		width: 34px;
 		height: 34px;
 	}
@@ -2187,7 +2187,7 @@
 	/* 34 px touch targets inside the one-line field (the new-agent prompt's
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-reply > .ar-reply-clear {
 		width: 34px;
 		height: 34px;
@@ -2212,7 +2212,7 @@
 	/* 34 px touch targets inside the one-line field (the new-agent prompt's
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-reply > .ar-reply-clear {
 		width: 34px;
 		height: 34px;
@@ -2235,7 +2235,7 @@
 /* end short copy */
 
 @media (max-width: 520px) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-reply > .ar-btn {
+	.sf-region.sf-region .ar-reply > .ar-btn {
 		align-self: stretch;
 		justify-content: center;
 	}
@@ -2243,7 +2243,7 @@
 	.ar-ask {
 		gap: 8px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-ask > .ar-btn, & .ar-ask-nav > .ar-btn {
 		align-self: stretch;
 		justify-content: center;
@@ -2266,12 +2266,12 @@
 @media (max-height: 500px) {
 	/* Two cards in a row share its height: the click area takes the extra, so
 	   both cards end level. */
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.is-needs .ar-card-main {
+	.sf-region.sf-region .ar-lane.is-needs .ar-card-main {
 		flex: 1 1 auto;
 	}
 	/* On its side the card scrolls, while the reply stays at its bottom. */
 	.ar-app { --ar-tall-h: calc(100vh - 200px); }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-card.is-open > .ar-card-main { flex: none; }
+	.sf-region.sf-region .ar-card.is-open > .ar-card-main { flex: none; }
 	.ar-card-body,
 	.ar-card.is-open > .ar-card-scroll {
 		max-height: var(--ar-tall-h);
@@ -2281,7 +2281,7 @@
 	.ar-quicks {
 		gap: 6px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-quick {
 		flex: 1 1 20%;
 		min-width: 0;
@@ -2295,8 +2295,8 @@
 		padding-top: 8px;
 		padding-bottom: 8px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-ask > .ar-btn,
-	.sf-region[data-surface='plugin.simul.roster'] .ar-ask-nav > .ar-btn {
+	.sf-region.sf-region .ar-ask > .ar-btn,
+	.sf-region.sf-region .ar-ask-nav > .ar-btn {
 		min-height: 36px;
 		padding: 0 14px;
 	}
@@ -2307,7 +2307,7 @@
 @media (max-width: 520px) and (max-height: 500px) {
 	/* The portrait phone with its keyboard keeps its existing card layout. */
 	.ar-app { --ar-tall-h: calc(100vh - 300px); }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-lane.is-needs .ar-card.is-open > .ar-card-main { flex: 1 1 auto; }
+	.sf-region.sf-region .ar-lane.is-needs .ar-card.is-open > .ar-card-main { flex: 1 1 auto; }
 	.ar-app .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) { flex: 1 1 auto; }
 	.ar-card.is-open > .ar-reply { position: relative; bottom: auto; z-index: auto; padding-top: 0; background: none; }
 	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-row) {
@@ -2336,7 +2336,7 @@
 	.ar-app.is-replying .ar-lane-body {
 		overflow-y: hidden;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-replying .ar-card.is-open > .ar-card-main {
+	.sf-region.sf-region .ar-app.is-replying .ar-card.is-open > .ar-card-main {
 		flex: none;
 	}
 	.ar-app.is-replying .ar-card.is-open > .ar-card-body,
@@ -2351,7 +2351,7 @@
 
 /* One-shot motion (user, 2026-11-04: "all of them"). Only fresh changes play (`arrived`, `leaving`, `fresh`), so a reload plays nothing. Reduced motion: none. */
 
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 /* Quick reply pulse and flash. */
 & .ar-quick.is-flying {
 	pointer-events: none;
@@ -2421,7 +2421,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-quick.is-flying, & .ar-quick.is-flying.is-held, & .ar-quick.is-sent, & .ar-card.is-arrived, & .ar-qitem.is-new, & .ar-btw.is-new, & .ar-attach.is-new {
 		animation: none;
 	}
@@ -2449,7 +2449,7 @@
 	width: 13px;
 	height: 13px;
 }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-wait {
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
@@ -2475,7 +2475,7 @@
 .ar-draft-state.is-bad > .ar-fail { align-self: flex-start; margin-top: 2px; }
 .ar-draft-text { min-width: 0; overflow-wrap: anywhere; }
 /* Dialog answer in flight: arrow breathes, no click. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-btn.is-waiting {
+.sf-region.sf-region .ar-btn.is-waiting {
 	pointer-events: none;
 }
 .ar-btn .ar-wait { color: inherit; }
@@ -2493,7 +2493,7 @@
    field, not away, so it fades in place (user, 2026-11-19). */
 .ar-qitem > .ar-wait,
 .ar-qitem > .ar-fail { margin-right: -2px; }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-qbtn.is-flying {
 	pointer-events: none;
 	animation: ar-held-wait 1600ms ease-in-out infinite;
@@ -2509,7 +2509,7 @@
 	gap: 5px;
 }
 /* Started card drops in (lib/fx.luau). */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-card.is-started, & .ar-prow.is-started {
 	animation: ar-drop-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
@@ -2517,7 +2517,7 @@
 /* Copy check pops and fades. */
 .ar-card,
 .ar-prow { position: relative; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-copied {
+.sf-region.sf-region .ar-copied {
 	position: absolute;
 	top: 6px;
 	right: 8px;
@@ -2544,7 +2544,7 @@
 	100% { opacity: 0; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-wait, & .ar-wait.is-held, & .ar-qbtn.is-flying {
 		animation: none;
 		opacity: 0.45;
@@ -2664,7 +2664,7 @@
 .ar-crew-loose { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-c-warning); }
 /* A loose worker's close and land, under the tabs. */
 .ar-crew-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 10px 8px; }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-crew-act {
 	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
 	border-radius: var(--ar-rp); background: var(--l2); font-size: 12px; color: var(--t1);
@@ -2695,7 +2695,7 @@
 		height: auto; min-height: 0; max-height: none; flex: 0 0 100%;
 	}
 	.ar-crew-heading { width: 100%; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-crew .ar-card-main { padding: 4px 10px; }
+	.sf-region.sf-region .ar-crew .ar-card-main { padding: 4px 10px; }
 	.ar-card.ar-crew [data-role='ar.crew-tabs'] { align-self: flex-start; margin: 2px 10px; --m: 10px; }
 }
 
@@ -2747,7 +2747,7 @@
    ask is a highlight, numbered when the turn asks two or more things; a step
    a quiet underline with no number (`is-quiet`), filled only while hovered
    or open. An answered one takes the success colour. */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-mk {padding:1px 2px;border-radius:4px;color:inherit;cursor:pointer;background:rgb(from var(--pt,var(--warn)) r g b/18%);box-shadow:inset 0 -1.5px 0 rgb(from var(--pt,var(--warn)) r g b/70%)}
 & .ar-mk.is-quiet {background:none;box-shadow:inset 0 -1.5px 0 rgb(from var(--pt,var(--warn)) r g b/60%)}
 & :is(.ar-mk:hover,.ar-mk.is-open) {background:rgb(from var(--pt,var(--warn)) r g b/30%)}
@@ -2776,7 +2776,7 @@
 .ar-mk-top,.ar-mk-steps{display:flex;align-items:center;gap:8px;min-width:0}
 .ar-mk-top{align-items:baseline;gap:6px}
 .ar-mk-steps{justify-content:center}
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & :is(.ar-mk-need,.ar-mk-link) {padding:0;border:0;background:none;text-align:left;cursor:pointer}
 & .ar-mk-link {color:var(--sf-c-accent);font:12px var(--sans)}
 }
@@ -2787,10 +2787,10 @@
 .ar-mk-pos{flex:none;font:11px var(--mono);color:var(--t3)}
 /* A request's group chip in its palette tone's text colour (`is-t-<tone>`). */
 .ar-mk-g{flex:none;padding:0 5px;border:1px solid var(--l2);border-radius:5px;font:10.5px var(--mono);color:var(--pt-t,var(--t2))}
-.sf-region[data-surface='plugin.simul.roster'] .ar-mk-need,.ar-mk-pop-need{flex:1 1 auto;min-width:0;color:var(--t1);font:13px/1.35 var(--sans)}
+.sf-region.sf-region .ar-mk-need,.ar-mk-pop-need{flex:1 1 auto;min-width:0;color:var(--t1);font:13px/1.35 var(--sans)}
 .ar-mk-quote{padding-left:8px;border-left:2px solid var(--pt,var(--warn));font:italic 12px/1.4 var(--sans);color:var(--t2);overflow-wrap:anywhere}
 .ar-mk-picks{display:flex;flex-wrap:wrap;gap:4px}
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-mk-pick {gap:5px;height:24px;padding:0 9px;border:1px solid var(--l2);border-radius:99px;background:none;color:var(--t1);font:12px var(--sans);cursor:pointer}
 & .ar-mk-pick.is-on {border-color:transparent;background:rgb(from var(--accent) r g b/22%);color:var(--sf-c-accent)}
 }
@@ -2828,7 +2828,7 @@
 .ar-card.is-open>.ar-reply{z-index:3}
 /* One prefix for the roster's rules here (nested, as in "Tern's icons" below:
    the styles sit at the test's margin under Tern's 256 KiB). */
-.sf-region[data-surface='plugin.simul.roster']{
+.sf-region.sf-region{
 & .ar-mk-lift{position:relative;z-index:2;display:flex;flex-direction:column;flex:none;min-width:0;margin-top:-18px}
 /* The head is the card's colour below the line, so a btw answer's margins
    hide the reply too; the line brings its own fade. */
@@ -2888,7 +2888,7 @@
    on the pop-out or the button, rail.css). Beside options, "your call",
    "advise me" and "write" are no options: muted, with a dashed edge. */
 .ar-ao-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sf-region[data-surface='plugin.simul.roster']{
+.sf-region.sf-region{
 & .ar-mk-pick.ar-ao-chip{flex:0 1 auto;min-width:0;max-width:100%}
 & :is(.ar-mk-pick,.ar-quick).is-rec{border-color:rgb(from var(--pt,var(--warn)) r g b/55%)}
 & .ar-mk-pick.is-meta:not(.is-on){color:var(--t2);border-style:dashed}
@@ -2897,7 +2897,7 @@
 .ar-ao-star .sf-icon{width:11px;height:11px}
 
 /* Tern's icons in place of Unicode marks (0.98.0). */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 	& .ar-reason-i .sf-icon, & .ar-hd-ri .sf-icon, & .ar-draft .sf-icon, & .ar-todo-m .sf-icon, & .ar-mk-pick .sf-icon { width: 12px; height: 12px; }
 	& .ar-ask-noted .sf-icon, & .ar-crew-loose .sf-icon, & .ar-crew-act .sf-icon { width: 11px; height: 11px; }
 	& .ar-mk-n .sf-icon { width: 10px; height: 10px; }
@@ -2918,7 +2918,7 @@
    line (Tern matches no `~`). 0.132.3: the working stream uses the same text
    box as every other card, so these rules cover it with no copies. */
 /* No strip under any open card's header (user, 2026-11-06: "no bottom border"). */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-card.is-open > .ar-card-main:not(.is-row) {
 	padding-bottom: 0;
 }

@@ -349,7 +349,7 @@
 .ar-ppast .ar-ptitle {
 	color: var(--t2);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-ppast:hover .ar-ptitle {
+.sf-region.sf-region .ar-ppast:hover .ar-ptitle {
 	color: var(--t1);
 }
 .ar-picon {
@@ -452,7 +452,7 @@
 		width: 40px;
 		height: 36px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-pold {
+	.sf-region.sf-region .ar-pold {
 		height: 30px;
 		padding: 0 12px;
 		border-radius: 15px;
@@ -471,7 +471,7 @@
 		width: 40px;
 		height: 36px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-pold {
+	.sf-region.sf-region .ar-pold {
 		height: 30px;
 		padding: 0 12px;
 		border-radius: 15px;
@@ -496,7 +496,7 @@
 		top: 4px;
 		right: 2px;
 	}
-	.sf-region[data-surface='plugin.simul.roster'] .ar-prow {
+	.sf-region.sf-region .ar-prow {
 		min-height: 36px;
 	}
 	.ar-pres {
@@ -601,7 +601,7 @@
 .ar-phead.is-static:hover { background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--well), var(--well)); }
 .ar-pbox.is-other { order: 9999; }
 .ar-ptile.is-repos, .ar-pbox.is-other .ar-ptile { color: var(--t2); }
-.sf-region[data-surface='plugin.simul.roster'] .ar-other-more {
+.sf-region.sf-region .ar-other-more {
 	justify-content: center;
 	color: var(--t2);
 }

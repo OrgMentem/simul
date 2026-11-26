@@ -21,7 +21,7 @@
 	color: var(--t3);
 }
 /* A closed window's line: a tap finds its agents (lib/v_top.luau). */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-note-l.is-closed {
 	padding: 0;
 	background: none;
@@ -60,7 +60,7 @@
 .ar-app.has-new-form > .ar-row { display: none; }
 /* Step 1's search in the row (a narrow pane, even in a wide window). */
 .ar-app.has-new-form.has-row-field > .ar-row { display: flex; }
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 	& .ar-row .sf-icon { width: 17px; height: 17px; }
 	& .ar-row-btn { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--ar-surface); color: var(--t1); }
 	& .ar-row-views.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
@@ -212,11 +212,11 @@
 	100% { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-row-n.is-up, .sf-region[data-surface='plugin.simul.roster'] .ar-row-n.is-up.is-even { animation: none; }
+	.sf-region.sf-region .ar-row-n.is-up, .sf-region.sf-region .ar-row-n.is-up.is-even { animation: none; }
 }
 /* Keyboard up: hide lane facts at once, before the Mac hears of focus (user, 2026-11-04: "hide occurs a little slowly"). */
 @media (max-width: 520px) and (max-height: 500px) {
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app.is-view-agents .ar-lhead { display: none; }
+	.sf-region.sf-region .ar-app.is-view-agents .ar-lhead { display: none; }
 }
 
 /* Tern's hold sheet (0.9.14 `actions.hold`) draws in the block's layer: its reset strips row padding, and its face may be mono. Restore both; hide the lifted control's bare text. */
@@ -225,7 +225,7 @@
 :root:has(.ar-app.is-thumb-left) .sf-layer[data-surface='plugin.simul.roster'] .sf-hold-menu { align-self: flex-start; transform-origin: top left; }
 
 /* Find's closed sessions (0.134.0, lib/v_row.luau closed_chip): a chip in the open field before ×, "+6 closed" off, lit "6 closed" on; narrow and short keep icon and number (no new row). The closed pill's funnel gets a history mark while on. */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-app .ar-row-closed {
 	position: relative; z-index: 2; display: flex; flex: none; align-items: center; gap: 5px;
 	height: 26px; margin: 0 2px 0 4px; padding: 0 9px 0 8px; box-sizing: border-box;
@@ -242,13 +242,13 @@
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	.ar-row-closed-l { display: none; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app .ar-row-closed { height: 34px; padding: 0 10px; border-radius: 17px; }
+	.sf-region.sf-region .ar-app .ar-row-closed { height: 34px; padding: 0 10px; border-radius: 17px; }
 	.ar-app .ar-row .ar-row-closed .sf-icon { width: 15px; height: 15px; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-row-closed-l { display: none; }
-	.sf-region[data-surface='plugin.simul.roster'] .ar-app .ar-row-closed { height: 34px; padding: 0 10px; border-radius: 17px; }
+	.sf-region.sf-region .ar-app .ar-row-closed { height: 34px; padding: 0 10px; border-radius: 17px; }
 	.ar-app .ar-row .ar-row-closed .sf-icon { width: 15px; height: 15px; }
 }
 /* end short copy */

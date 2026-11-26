@@ -26,7 +26,8 @@ OUT = Path(__file__).resolve().parent.parent / "carousel.css"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 import pane_css  # noqa: E402
-R = ".sf-region[data-surface='plugin.simul.roster']"
+# The roster prefix with the region's weight and no surface test (base.css).
+R = ".sf-region.sf-region"
 # The roll's animation (ms) by speed: quick steps play faster (lib/carousel.luau
 # Carousel.SPEEDS, which must match; `cs-q<n>` for speed n).
 SPEEDS = [220, 150, 100]

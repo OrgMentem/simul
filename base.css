@@ -45,6 +45,14 @@ html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #panel { top: 0; }
    and with the setting at show. */
 html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn-k:is(.done, .failed, .waiting)):not(:has(.tn-bn-b.mono)) { display: none; }
 
+/* The roster prefix. `.sf-region[data-surface='plugin.simul.roster']` (0,2,0)
+   is the region itself: its tokens, its own layout, and rules for Tern's
+   nodes (`.sf-icon`, `button`, `*`), which other plugins' regions have too.
+   A rule whose every selector names an `.ar-` class reaches only Simul's
+   nodes, so it takes `.sf-region.sf-region`: the same weight (0,2,0), the
+   same order, 24 bytes less (2026-11-26, 169 rules: about 4 KB of Tern's
+   256 KiB). Write new rules under the short one. */
+
 /* ---------------------------------------------------------------- tokens */
 
 /* Every colour is a Tern theme token (user, 2026-10-31: "follow Tern themes"). */
@@ -107,7 +115,7 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn
    open find pill, the new-agent search, the new-agent message's box. A find
    filter kept after its field closes keeps its accent edge (top.css): it is a
    state, not the typing. */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-reply.is-active .sf-editor, & .ar-field.is-active .sf-editor, & .ar-row .ar-row-find.is-open, & .ar-naf-field.is-filter.is-active .sf-input, & .ar-naf-field.is-message.is-active {
 	border-color: var(--ar-field-on);
 }
@@ -222,18 +230,18 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 
 /* Shared pill declarations keep each selector's original specificity. */
 .ar-chip,
-.sf-region[data-surface='plugin.simul.roster'] :is(.ar-pold,.ar-mk-pick) {
+.sf-region.sf-region :is(.ar-pold,.ar-mk-pick) {
 	display: inline-flex;
 	align-items: center;
 	flex: none;
 }
 .ar-chip,
-.sf-region[data-surface='plugin.simul.roster'] .ar-pold {
+.sf-region.sf-region .ar-pold {
 	height: 20px;
 	font-size: 11.5px;
 }
 .ar-chip,
-.sf-region[data-surface='plugin.simul.roster'] .ar-pold {
+.sf-region.sf-region .ar-pold {
 	border-radius: var(--ar-rp);
 }
 .ar-chip {
@@ -242,7 +250,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	white-space: nowrap;
 }
 .ar-chip, .ar-qa-pill-t, .ar-ses-file, .ar-ses-more,
-.sf-region[data-surface='plugin.simul.roster'] .ar-naf-pill {
+.sf-region.sf-region .ar-naf-pill {
 	color: var(--t2);
 }
 
@@ -445,7 +453,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-ibtn {
 		width: 40px;
 		height: 36px;
@@ -457,7 +465,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-ibtn {
 		width: 40px;
 		height: 36px;
@@ -483,17 +491,17 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 .ar-app .ar-naf-tap,
 .ar-app .ar-tap { position: absolute; inset: 0; opacity: 0; }
 .ar-keep-tap { z-index: 2; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-keep-tap > .sf-editor,
+.sf-region.sf-region .ar-keep-tap > .sf-editor,
 .sf-layer[data-surface='plugin.simul.roster'] .ar-keep-tap > .sf-editor,
-.sf-region[data-surface='plugin.simul.roster'] .ar-keep-back > .sf-editor,
+.sf-region.sf-region .ar-keep-back > .sf-editor,
 .sf-layer[data-surface='plugin.simul.roster'] .ar-keep-back > .sf-editor,
 .ar-app .ar-naf-tap .sf-editor,
 .ar-app .ar-tap .sf-editor {
 	width: 100%; height: 100%; min-height: 0; padding: 0; border: none;
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-keep-tap > .sf-editor,
+.sf-region.sf-region .ar-keep-tap > .sf-editor,
 .sf-layer[data-surface='plugin.simul.roster'] .ar-keep-tap > .sf-editor,
-.sf-region[data-surface='plugin.simul.roster'] .ar-keep-back > .sf-editor,
+.sf-region.sf-region .ar-keep-back > .sf-editor,
 .sf-layer[data-surface='plugin.simul.roster'] .ar-keep-back > .sf-editor {
 	max-height: none; margin: 0; flex: none;
 }
@@ -511,7 +519,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	position: sticky; inset: auto; bottom: 0; height: 0; min-height: 0;
 	flex: 0 0 auto; margin: auto -12px 0; width: calc(100% + 24px);
 }
-.sf-region[data-surface='plugin.simul.roster'] .ar-lane-body > .ar-keep-inner > .ar-keep-back > .sf-editor {
+.sf-region.sf-region .ar-lane-body > .ar-keep-inner > .ar-keep-back > .sf-editor {
 	position: absolute; bottom: 0; height: 100vh;
 }
 .ar-keep-control .sf-act { position: relative; z-index: 3; }

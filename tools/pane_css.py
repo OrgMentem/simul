@@ -17,8 +17,8 @@ layout for about 10 s at each open). The phone's layouts (640 px, 520 px,
 
 Where the condition goes in a selector (the roots carry the classes):
 - a compound with a root class (`.ar-app`, …) takes it: `.ar-app:where(.pw-900)`;
-- after a leading region (`.sf-region[data-surface=…]`) it is the next
-  ancestor: `.sf-region[…] :where(.pw-900) .ar-lane`;
+- after a leading region (`.sf-region[data-surface=…]`, `.sf-region.sf-region`)
+  it is the next ancestor: `.sf-region[…] :where(.pw-900) .ar-lane`;
 - anything else gets it as an ancestor: `:where(.pw-900) .ar-lane`.
 A rule none of these fit (Tern's own nodes outside the roots, a child
 combinator after the region, a nested `&` outside a region rule) has no copy.
@@ -187,7 +187,7 @@ def rules(body, cond, kept, place=None):
     return "".join(out)
 
 
-REGION = re.compile(r"^\.sf-(region|layer|main|dock)\[data-surface=[^\]]*\]$")
+REGION = re.compile(r"^\.sf-(region|layer|main|dock)\[data-surface=[^\]]*\]$|^\.sf-region\.sf-region$")
 
 
 def rules_nested(body, cond, kept):

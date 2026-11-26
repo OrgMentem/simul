@@ -6,7 +6,7 @@
 [data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context'][title^='summary ·'] .sf-mt-total,
 [data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context.neutral'][title^='summary ·'] .sf-mt-total { display: block; color: var(--sf-c-warning); opacity: 1; }
 .ar-cold-anchor { position: relative; flex: none; height: 0; overflow: visible; z-index: 20; }
-.sf-region[data-surface='plugin.simul.roster'] button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer; }
+.sf-region.sf-region button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer; }
 
 /* The choices of a cold card with no summary, in the roster's layer
    (lib/v_cold.luau VCold.popover; user, 2026-11-17, prototype cold-sep C):

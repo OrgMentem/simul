@@ -179,7 +179,7 @@ settings() {
 	if [ "$phone" = off ]; then
 		t key , >/dev/null
 	else
-		phone_hold '.ar-row-views' Settings
+		phone_hold '.ar-row-pt' Settings
 	fi
 	wait_for '.ar-pref-close' '.count > 0'
 }
@@ -251,7 +251,8 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	fi
 	wait_for ':is(.ar-sheet.is-keys, .ar-sheet-layer.is-keys)' '.count == 1'
 	dump keys
-	t click ':is(.ar-sheet.is-keys, .ar-sheet-layer.is-keys) .ar-sheet-f .ar-btn'
+	# Close, the last footer button: the Mac's first one shows the tour.
+	t click ':is(.ar-sheet.is-keys, .ar-sheet-layer.is-keys) .ar-sheet-f .ar-btn:last-child'
 	wait_for ':is(.ar-sheet.is-keys, .ar-sheet-layer.is-keys)' '.count == 0'
 
 	if [ "$phone" = on ]; then
@@ -266,16 +267,21 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	wait_for '.ar-card.is-working.is-open' '.count > 0'
 	dump working-open
 
-	if [ "$phone" = on ]; then t click '.ar-row-views'; else t key 2 >/dev/null; fi
+	if [ "$phone" = on ]; then t click '.ar-row-pt'; else t key 2 >/dev/null; fi
 	wait_for '.ar-app' '.nodes[0].class | contains("is-view-projects")'
 	dump projects
-	t click '.ar-phead [title="Settings for ledger-app"]'
+	# A tap on a project's name opens its page (no settings button since 0.208).
+	wait_for '.ar-pname' 'any(.nodes[]; .text == "ledger-app")'
+	point=$(t ctl tree '.ar-pname' | jq -er '[.nodes[] | select(.text == "ledger-app")][0].rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"')
+	# shellcheck disable=SC2086 # two coordinates
+	t ctl click $point >/dev/null
 	wait_for '.ar-pg-name' 'any(.nodes[]; .text == "ledger-app")'
 	wait_for '.ar-pg-big' '.count == 1'
 	dump project-page
 	t click '.ar-pg-back[title="Back to the projects"]'
 	wait_for '.ar-pg' '.count == 0'
-	if [ "$phone" = on ]; then t click '.ar-row-views'; else t key 1 >/dev/null; fi
+	# In Projects the lane toggle goes back to the agents (the projects toggle switches the pivot).
+	if [ "$phone" = on ]; then t click '.ar-row-lt:not(.ar-row-pt)'; else t key 1 >/dev/null; fi
 	wait_for '.ar-app' '.nodes[0].class | contains("is-view-agents")'
 	# Keep the sheet's backdrop clear of the working prompt's now/1m boundary.
 	if t ctl tree '.ar-card.is-working.is-open' | jq -e '.count > 0' >/dev/null; then

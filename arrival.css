@@ -20,7 +20,7 @@
 @keyframes ar-ld-pop { 0% { opacity: 0; transform: scale(0); } 100% { opacity: 1; transform: none; } }
 /* Full strength over the carousel's fade and Spotlight's (cards.css), back
    to it on the way out (not a copy's check: it keeps its own pop). */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-lane .ar-card.ar-ld-lit.cs { opacity: 1; }
 & .ar-lane .ar-card.ar-ld-dim.cs { animation: ar-ld-dim 420ms ease-out both; }
 }
@@ -83,7 +83,7 @@
 
 /* The banner: half the next card's header row (`ar-ld-host`), left for a card
    above the open one, right for one below. No taps: its hit area lies over it. */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-card.ar-ld-host .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { position: relative; }
 & .ar-ld-ban { position: absolute; top: 0; bottom: 0; z-index: 3; display: block; width: 50%; padding: 0; border: 0; background: none; text-align: left; pointer-events: none; }
 }
@@ -92,7 +92,7 @@
 .ar-ld-ban.is-out { animation: ar-ld-fade 360ms ease-in both; }
 @keyframes ar-ld-wipe-l { 0% { opacity: 0; transform: translateX(25%); } }
 @keyframes ar-ld-wipe-r { 0% { opacity: 0; transform: translateX(-25%); } }
-.sf-region[data-surface='plugin.simul.roster'] .ar-ld-hit { position: absolute; top: 0; bottom: 0; z-index: 4; display: block; width: 50%; padding: 0; border: 0; background: none; pointer-events: auto; }
+.sf-region.sf-region .ar-ld-hit { position: absolute; top: 0; bottom: 0; z-index: 4; display: block; width: 50%; padding: 0; border: 0; background: none; pointer-events: auto; }
 .ar-ld-hit.is-l { left: 0; }
 .ar-ld-hit.is-r { right: 0; }
 .ar-ld-box { position: relative; display: flex; align-items: center; gap: 7px; height: 100%; box-sizing: border-box; padding: 0 10px; background: var(--ar-ld-face); overflow: hidden; }
@@ -129,7 +129,7 @@
 .ar-ld-more, .ar-ld-new { flex: none; padding: 0 6px; border-radius: 9px; background: var(--ar-ld-hot); color: var(--ar-surface); font: 700 11px/17px var(--sans); }
 /* Above the open card's context line, or at the lane's foot: an edge. */
 .ar-ld-anchor { position: relative; flex: none; height: 0; z-index: 4; }
-.sf-region[data-surface='plugin.simul.roster'] .ar-ld-anchor > .ar-ld-ban, .sf-region[data-surface='plugin.simul.roster'] .ar-ld-anchor > .ar-ld-hit { top: auto; bottom: 6px; height: 44px; }
+.sf-region.sf-region .ar-ld-anchor > .ar-ld-ban, .sf-region.sf-region .ar-ld-anchor > .ar-ld-hit { top: auto; bottom: 6px; height: 44px; }
 .ar-ld-foot { position: absolute; left: 10px; right: 22px; bottom: 10px; z-index: 8; height: 44px; pointer-events: none; }
 .ar-ld-anchor .ar-ld-box, .ar-ld-foot .ar-ld-box { border: 1.5px solid var(--ar-ld-hot); border-radius: 22px; }
 .ar-ld-anchor .ar-ld-time, .ar-ld-foot .ar-ld-time { left: 16px; right: 16px; bottom: 1.5px; }
@@ -195,7 +195,7 @@
 @keyframes ar-ld-shake { 20% { transform: translateX(-6px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(2px); } }
 
 @media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 		& .ar-ld-ban, & .ar-ld-dot, & .ar-ld-run, & .ar-rail-bar.ar-ld-grow, & .ar-card.ar-ld-dim, & .ar-ld-fl, & .ar-ld-disc, & .ar-ld-disc .sf-icon, & .ar-ld-box, & .ar-ld-own, & .ar-ld-new { animation: none; }
 		& .ar-ld-ping, & .ar-ld-sheen, & .ar-ld-shine, & .ar-ld-stars, & .ar-ld-star, & .ar-ld-tongue, & .ar-ld-ember, & .ar-ld-ring, & .ar-ld-cw { display: none; }
 		& .ar-ld-ban.is-out, & .ar-ld-fl.is-out, & .ar-ld-dot.is-out, & .ar-ld-own.is-out, & .ar-ld-new.is-out { opacity: 0; }

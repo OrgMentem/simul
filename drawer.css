@@ -46,7 +46,7 @@
 }
 
 /* omp's buttons: the chips Tern draws in a pane. */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-dw .sf-button[data-role='omp.btn'] {
 	display: inline-flex;
 	align-items: center;
@@ -80,7 +80,7 @@
 }
 
 /* omp's tab not drawn yet: the last copy shows, dimmed and inert, until it is. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-dw-stale {
+.sf-region.sf-region .ar-dw-stale {
 	opacity: 0.55;
 	pointer-events: none;
 }
@@ -97,7 +97,7 @@
 	padding: 0;
 }
 
-.sf-region[data-surface='plugin.simul.roster'] .ar-dw-group .ar-ask-field button.is-primary {
+.sf-region.sf-region .ar-dw-group .ar-ask-field button.is-primary {
 	display: none;
 }
 
@@ -137,7 +137,7 @@
    35 px past the row, over the top of Cancel, Next and Note, so a tap on
    Next could land on it and raise the keyboard (user, 2026-11-18: "the
    ios keyboard pops up on next, even when not text input"). */
-.sf-region[data-surface='plugin.simul.roster'] {
+.sf-region.sf-region {
 & .ar-dw .ar-dw-opts > .ar-keep-tap.ar-dw-other {
 	overflow: hidden;
 }
@@ -156,7 +156,7 @@
 }
 
 /* Hide's icon shows on the phone only (below); the Mac keeps its word. */
-.sf-region[data-surface='plugin.simul.roster'] .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] > .sf-btn-ic {
+.sf-region.sf-region .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] > .sf-btn-ic {
 	display: none;
 }
 
@@ -170,7 +170,7 @@
    at 402 px the row of 0.158.1 still wrapped Submit there, with about
    10 px to spare in a sandbox at 390 px; this one leaves about 40. */
 @media (max-width: 520px) {
-	.sf-region[data-surface='plugin.simul.roster'] {
+	.sf-region.sf-region {
 & .ar-dw .sf-button[data-role='omp.btn'] {
 		height: 40px;
 		padding: 0 10px;

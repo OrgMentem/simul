@@ -220,8 +220,9 @@ end
 -- What the session explorer says of the sessions it lists (user, 2026-11-05:
 -- "a session explorer modal so the user can view session summaries before
 -- reviving"), read from each file only while an explorer lists it. Arguments:
--- the byte caps (the first prompt and the last reply; a scan), how many file
--- paths, the operating system as `tern.runtime.os` names it, then the files.
+-- the byte caps (the first prompt and the last reply; a scan; the end of the
+-- file read backwards), how many file paths, the operating system as
+-- `tern.runtime.os` names it, then the files.
 -- Prints per file "@@@ sum <path>" and, when the file is there, one line per
 -- fact, a letter and a space first:
 --   S <bytes>                     the file's size
@@ -233,17 +234,24 @@ end
 --   F <path>                      a file an edit or write call named, each once,
 --                                 first named first, one more than the cap
 -- T and F need a scan of the whole file and are left out for a file over the
--- scan cap; the last message and reply come from the file read backwards
--- (`tail -r`, `tac` on Linux) and stop at the first match, within the scan
--- cap. A JSON string holds no raw newline, so a fact is one line, and no
--- line of a session can pose as a marker.
+-- scan cap; the last message and reply come from the file's last
+-- LIMIT.summary_tail bytes read backwards (`tail -c` then `tail -r`, `tac` on
+-- Linux; the first line of a longer file left out when the cut splits it) and stop at the first
+-- match, so a large session costs no more than a small one. A JSON string
+-- holds no raw newline, so a fact is one line, and no line of a session can
+-- pose as a marker.
 Past.SUMMARY_SCRIPT = [==[
 PATH=/usr/bin:/bin
 LC_ALL=C
 export LC_ALL
 set -f
-textb=$1; scan=$2; nfiles=$3; os=$4; shift 4
-back() { if [ "$os" = macos ]; then tail -r -- "$1"; else tac -- "$1"; fi; }
+textb=$1; scan=$2; tailb=$3; nfiles=$4; os=$5; shift 5
+back() {
+  if [ "$size" -le "$tailb" ]; then cat -- "$1"
+  elif [ "$(tail -c $((tailb + 1)) -- "$1" | head -c 1 | od -An -tx1 | tr -d ' \n')" = 0a ]; then tail -c "$tailb" -- "$1"
+  else tail -c "$tailb" -- "$1" | sed 1d; fi \
+    | if [ "$os" = macos ]; then tail -r; else tac; fi
+}
 text='"(content|text)":"([^"\\]|\\.)*"?'
 for f in "$@"; do
   printf '@@@ sum %s\n' "$f"
@@ -252,8 +260,8 @@ for f in "$@"; do
   case $size in '' | *[!0-9]*) continue ;; esac
   printf 'S %s\n' "$size"
   printf 'A %s\n' "$(grep -m 1 -F '"role":"user"' -- "$f" | head -c $((textb + 4096)) | grep -oE "$text" | head -n 1 | head -c "$textb")"
-  printf 'E %s\n' "$(back "$f" | head -c "$scan" | grep -m 1 -F '"type":"message"' | grep -oE '"timestamp":"[0-9][0-9T:.Z-]*"' | head -n 1)"
-  last=$(back "$f" | head -c "$scan" | grep -F '"role":"assistant"' | grep -m 1 -F '"type":"text"')
+  printf 'E %s\n' "$(back "$f" | grep -m 1 -F '"type":"message"' | grep -oE '"timestamp":"[0-9][0-9T:.Z-]*"' | head -n 1)"
+  last=$(back "$f" | grep -F '"role":"assistant"' | grep -m 1 -F '"type":"text"')
   if [ -n "$last" ]; then
     printf 'O %s\n' "$(printf '%s\n' "$last" | grep -oE '"type":"text","text":"([^"\\]|\\.)*"' | tail -n 1 | head -c "$textb")"
     printf 'M %s\n' "$(printf '%s\n' "$last" | grep -oE '"model":"[^"]*"' | head -n 1)"
@@ -272,7 +280,7 @@ exit 0
 -- The summary script's command line for `files` on operating system `os`.
 function Past.summary_argv(files: { string }, os: string): { string }
 	local L = C.LIMIT
-	local args: { string } = { "/bin/sh", "-c", Past.SUMMARY_SCRIPT, "sh", tostring(L.summary_text), tostring(L.summary_scan), tostring(L.summary_files), os }
+	local args: { string } = { "/bin/sh", "-c", Past.SUMMARY_SCRIPT, "sh", tostring(L.summary_text), tostring(L.summary_scan), tostring(L.summary_tail), tostring(L.summary_files), os }
 	for _, file in files do
 		table.insert(args, file)
 	end
@@ -453,6 +461,8 @@ local asks: { [number]: { C.PastSession } } = {}
 -- The summaries read, by file, and the modification time each was read at.
 local sums: { [string]: C.PastSummary | false } = {}
 local sum_at: { [string]: number } = {}
+-- A summary read runs (Past.read_next).
+local reading = false
 
 local function signature(by_dir: { [string]: { C.PastSession } }): string
 	local dirs: { string } = {}
@@ -687,6 +697,56 @@ function Past.put(sessions: { C.PastSession }, found: { [string]: C.PastSummary 
 	revision += 1
 end
 
+-- Reads the summary of the first asked session (Past.asked), one file per
+-- process: a file that overruns the process's time costs only its own
+-- summary, and the files not read yet stay asked, so the next read takes
+-- them (the end of a read wakes the host again while any is left). One read
+-- at a time. `spawn(argv, done)` starts the process and returns at once (it
+-- raises when it cannot start); `done` gets its result. `warn(key, …)` logs
+-- once per key. Returns whether a read started.
+function Past.read_next(os: string, decode: (string) -> any, spawn: (argv: { string }, done: (result: any) -> ()) -> (), warn: (key: string, ...any) -> ()): boolean
+	if reading then
+		return false
+	end
+	local session = Past.asked()[1]
+	if session == nil then
+		return false
+	end
+	local argv = Past.summary_argv({ session.file }, os)
+	reading = true
+	local function done(result: any)
+		reading = false
+		local found: { [string]: C.PastSummary } = {}
+		if result.timed_out then
+			warn("summary-time", "a session summary took too long", session.file)
+		elseif result.status ~= 0 then
+			warn("summary", "reading a session summary failed", result.status, result.stderr)
+		else
+			local ok, parsed = pcall(Past.parse_summaries, result.stdout, decode)
+			if ok then
+				found = parsed
+			else
+				warn("summary-read", "cannot read the session summaries", tostring(parsed))
+			end
+		end
+		Past.put({ session }, found)
+		local wake = Past.wake
+		if wake ~= nil and #Past.asked() > 0 then
+			wake()
+		end
+	end
+	local started, err = pcall(spawn, argv, done)
+	if not started then
+		-- No process runs here: every asked session has no summary, so the
+		-- explorers stop waiting; a changed file is asked again.
+		reading = false
+		warn("summary-spawn", "cannot run /bin/sh", tostring(err))
+		Past.put(Past.asked(), {})
+		return false
+	end
+	return true
+end
+
 -- The summaries read, by file (false: the file gave none).
 function Past.summaries(): { [string]: C.PastSummary | false }
 	return sums
@@ -695,7 +755,7 @@ end
 -- Forgets the store, the claims, the coverage, the wants and the summaries (tests).
 function Past.reset()
 	store, store_sig, revision, claims, covered, wants = {}, "", 0, {}, {}, {}
-	asks, sums, sum_at = {}, {}, {}
+	asks, sums, sum_at, reading = {}, {}, {}, false
 	Past.wake = nil
 end
 

@@ -244,7 +244,7 @@ do
 	local big = Past.parse_summaries('@@@ sum /s/big.jsonl\nO "type":"text","text":"ok"\n', decode)["/s/big.jsonl"]
 	check("parse_summaries: no turn count (a file over the scan cap), no file list", big ~= nil and big.turns == nil and big.files == nil)
 	local argv = Past.summary_argv({ "/s/a.jsonl", "/s/b c.jsonl" }, "macos")
-	check("summary_argv: sh -c with the script, the caps, the system, then the files", argv[1] == "/bin/sh" and argv[3] == Past.SUMMARY_SCRIPT and argv[5] == tostring(C.LIMIT.summary_text) and argv[6] == tostring(C.LIMIT.summary_scan) and argv[7] == tostring(C.LIMIT.summary_files) and argv[8] == "macos" and argv[10] == "/s/b c.jsonl")
+	check("summary_argv: sh -c with the script, the caps (the tail one too), the system, then the files", argv[1] == "/bin/sh" and argv[3] == Past.SUMMARY_SCRIPT and argv[5] == tostring(C.LIMIT.summary_text) and argv[6] == tostring(C.LIMIT.summary_scan) and argv[7] == tostring(C.LIMIT.summary_tail) and argv[8] == tostring(C.LIMIT.summary_files) and argv[9] == "macos" and argv[11] == "/s/b c.jsonl")
 
 	Past.reset()
 	local woke = 0
@@ -283,6 +283,49 @@ do
 	check("put: past LIMIT.summary_keep, only the listed sessions' summaries stay", kept == 1 and Past.summaries()[s2.file] == false)
 	Past.reset()
 	check("reset: no summaries, no wake", next(Past.summaries()) == nil and Past.wake == nil)
+
+	-- One file per process: a large session that overruns the time costs
+	-- only its own summary; the small ones around it keep theirs.
+	local big_s = { file = "/s/b-big.jsonl", title = "Big", at = 1 }
+	local small_a = { file = "/s/a-small.jsonl", title = "A", at = 1 }
+	local small_c = { file = "/s/c-small.jsonl", title = "C", at = 1 }
+	local runs: { string } = {}
+	local warned: { string } = {}
+	local function warn(key: string)
+		table.insert(warned, key)
+	end
+	local pending: { () -> () } = {}
+	local function spawn(args: { string }, done: (any) -> ())
+		local file = args[#args]
+		table.insert(runs, (string.match(file, "([^/]+)%.jsonl$") :: string) .. ":" .. tostring(#args - 9))
+		table.insert(pending, function()
+			if file == big_s.file then
+				done({ status = -1, timed_out = true, stdout = "@@@ sum " .. file .. "\nS 900000000\n", stderr = "" })
+			else
+				done({ status = 0, timed_out = false, stdout = "@@@ sum " .. file .. '\nO "type":"text","text":"ok"\n', stderr = "" })
+			end
+		end)
+	end
+	local wakes = 0
+	Past.wake = function()
+		wakes += 1
+	end
+	Past.ask(4, { small_a, big_s, small_c })
+	wakes = 0
+	check("read_next: one read at a time", Past.read_next("macos", decode, spawn, warn) and not Past.read_next("macos", decode, spawn, warn) and #runs == 1)
+	while #pending > 0 do
+		table.remove(pending, 1)()
+		Past.read_next("macos", decode, spawn, warn)
+	end
+	local got = Past.summaries()
+	check("read_next: each file in its own process, in file order", table.concat(runs, ",") == "a-small:1,b-big:1,c-small:1", table.concat(runs, ","))
+	check("read_next: the small files keep their summaries past the large one's timeout", got[small_a.file] ~= nil and (got[small_a.file] :: any).outcome == "ok" and got[small_c.file] ~= nil and (got[small_c.file] :: any).outcome == "ok")
+	check("read_next: the file that timed out has no summary, and says so once", got[big_s.file] == false and table.concat(warned, ",") == "summary-time")
+	check("read_next: a read that leaves files asked wakes the host; the last does not", wakes == 2 and #Past.asked() == 0, tostring(wakes))
+	-- A spawn that raises: nothing runs, every asked session has no summary.
+	Past.ask(4, { { file = "/s/d.jsonl", title = "D", at = 2 }, { file = "/s/e.jsonl", title = "E", at = 2 } })
+	check("read_next: a process that does not start ends the wait of every asked session", not Past.read_next("macos", decode, function() error("no sh") end, warn) and #Past.asked() == 0 and Past.summaries()["/s/e.jsonl"] == false)
+	Past.reset()
 end
 
 if failures > 0 then

@@ -2399,45 +2399,17 @@ local function run_past(now: number)
 end
 
 -- The summaries of the sessions an open session explorer lists (Past.asked):
--- one `sh` (Past.SUMMARY_SCRIPT) at a time, for the files not read at their
--- modification time. A failed read gives each `no summary`, so it is not tried
--- again on every tick; the next explorer that lists a changed file reads it.
-local summary_busy = false
+-- one `sh` (Past.SUMMARY_SCRIPT) at a time and one file per `sh`
+-- (Past.read_next), for the files not read at their modification time. A
+-- file whose read fails gets `no summary`, so it is not tried again on every
+-- tick; the files after it stay asked. The next explorer that lists a
+-- changed file reads it.
 local function run_summaries()
-	if summary_busy then
-		return
-	end
-	local sessions = Past.asked()
-	if #sessions == 0 then
-		return
-	end
-	local files: { string } = {}
-	for _, session in sessions do
-		table.insert(files, session.file)
-	end
-	summary_busy = true
-	local started, err = pcall(function()
-		tern.process.run(Past.summary_argv(files, tern.runtime.os), { timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
-			summary_busy = false
-			local found: { [string]: Contracts.PastSummary } = {}
-			if result.status ~= 0 then
-				warn_once("summary", "reading the session summaries failed", result.status, result.stderr)
-			else
-				local ok, parsed = pcall(Past.parse_summaries, result.stdout, tern.json.decode)
-				if ok then
-					found = parsed
-				else
-					warn_once("summary-read", "cannot read the session summaries", tostring(parsed))
-				end
-			end
-			Past.put(sessions, found)
+	Past.read_next(tern.runtime.os, tern.json.decode, function(argv: { string }, done: (result: any) -> ())
+		tern.process.run(argv, { timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			done(result)
 		end)
-	end)
-	if not started then
-		summary_busy = false
-		warn_once("summary-spawn", "cannot run /bin/sh", tostring(err))
-		Past.put(sessions, {})
-	end
+	end, warn_once)
 end
 
 -- An explorer that opens wakes the read at once (Past.ask), in a timer of its
@@ -2455,7 +2427,6 @@ Past.wake = function()
 			end
 		end)
 		if not ok then
-			summary_busy = false
 			warn_once("summary-wake", "cannot read the session summaries", tostring(failure))
 		end
 	end)
@@ -3833,7 +3804,6 @@ local function step()
 	end
 	local ok_summary, failure_summary = pcall(run_summaries)
 	if not ok_summary then
-		summary_busy = false
 		warn_once("summary-step", "cannot read the session summaries", tostring(failure_summary))
 	end
 	local ok_layout, failure_layout = pcall(run_layout, now)

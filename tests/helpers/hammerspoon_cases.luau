@@ -239,6 +239,98 @@ return function(source: string)
 	S.front = S.tern_app
 	check("go: inside Tern posts next", M.go("test") == true and S.keys[1] == "alt+cmd+j")
 
+	-- The kanata listener check.
+	local PORT = M.config.kanata_port
+	local KANATA = M.config.kanata_name
+	local function listen(proto: string, addr: string, owner: string, pid: number): string
+		return string.format(
+			"%s       0      0  %s.%d        *.*                    LISTEN                 0            0  131072  131072           %s:%d  00100 00000006 0000000003f32737 00000001 00000800      1      0 000000",
+			proto,
+			addr,
+			PORT,
+			owner,
+			pid
+		)
+	end
+	local HEADER = "Active Internet connections (including servers)\nProto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options           gencnt    flags   flags1 usecnt rtncnt fltrs\n"
+	local OTHER = "tcp4       0      0  127.0.0.1.18790        *.*                    LISTEN                 0            0  131072  131072            rumen:68937  00100 00000006 0000000003f243ac 00000000 00000800      1      0 000000\n"
+	local ESTABLISHED = string.format("tcp4       0      0  127.0.0.1.%d        127.0.0.1.50000        ESTABLISHED       10     20  131072  131072           kanata:99  00100 00000006 0000000003f32738 00000001 00000800      1      0 000000\n", PORT)
+	local NETSTAT = "/usr/sbin/netstat -anv -p tcp"
+
+	local pids = M.listener_pids(HEADER .. OTHER .. ESTABLISHED .. listen("tcp4", "127.0.0.1", "kanata", 321) .. "\n" .. listen("tcp46", "*", "evil", 555) .. "\n", PORT)
+	check("listener_pids: the loopback and the wildcard listener, not other ports or connections", #pids == 2 and pids[1] == "321" and pids[2] == "555", table.concat(pids, ","))
+	check("listener_pids: a longer port number is another port", #M.listener_pids(string.gsub(listen("tcp4", "127.0.0.1", "x", 1), tostring(PORT), PORT .. "0"), PORT) == 0)
+	check("listener_pids: a name with a space", M.listener_pids(listen("tcp4", "127.0.0.1", "My Daemon", 77), PORT)[1] == "77")
+
+	local function machine(netstat: string, ps: { [number]: string })
+		S.exec[NETSTAT] = netstat
+		for pid, line in ps do
+			S.exec["/bin/ps -o uid=,comm= -p " .. pid] = line
+		end
+	end
+
+	reset()
+	machine(HEADER .. OTHER, {})
+	local ok, why = M.kanata_listening()
+	check("kanata_listening: no listener is false and not an error", ok == false and why == nil)
+	reset()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), { [321] = "    0 " .. KANATA .. "\n" })
+	check("kanata_listening: root's kanata is trusted", (M.kanata_listening()) == true)
+	reset()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), { [321] = "  501 " .. KANATA .. "\n" })
+	ok, why = M.kanata_listening()
+	check("kanata_listening: the same name run by a user is refused", ok == false and why ~= nil and string.find(why, "321", 1, true) ~= nil, tostring(why))
+	reset()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), { [321] = "    0 /usr/libexec/other\n" })
+	check("kanata_listening: a root process with another name is refused", (M.kanata_listening()) == false)
+	reset()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), { [321] = "    0 /Library/PrivilegedHelperTools/kanata\n" })
+	check("kanata_listening: a path to kanata is as good as the name", (M.kanata_listening()) == true)
+	reset()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), { [321] = "  501 kanata\n" })
+	check("kanata_listening: a user's process named kanata is refused", (M.kanata_listening()) == false)
+	reset()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321) .. "\n" .. listen("tcp46", "*", "evil", 555), { [321] = "    0 " .. KANATA .. "\n", [555] = "  501 /tmp/evil\n" })
+	check("kanata_listening: kanata plus another listener is refused", (M.kanata_listening()) == false)
+	reset()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), {})
+	check("kanata_listening: a pid ps cannot read is refused", (M.kanata_listening()) == false)
+
+	-- connect_kanata runs from M.start; the socket is made only for kanata.
+	reset()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "evil", 555), { [555] = "  501 /tmp/evil\n" })
+	M.start()
+	check("start: a foreign listener gets no connection", #S.sockets == 0)
+	check("start: the refusal is logged", #S.logs == 1 and string.find(S.logs[1], "not connecting", 1, true) ~= nil, tostring(S.logs[1]))
+	M.stop()
+
+	reset()
+	machine(HEADER, {})
+	M.start()
+	check("start: no listener is quiet and makes no socket", #S.sockets == 0 and #S.logs == 0)
+	M.stop()
+
+	reset()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), { [321] = "    0 " .. KANATA .. "\n" })
+	M.start()
+	check("start: root's kanata gets a connection", #S.sockets == 1 and S.sockets[1].host == "127.0.0.1" and S.sockets[1].port == PORT)
+	S.sockets[1].on_connect()
+	check("start: the connection is read", S.sockets[1].reads == 1 and not S.sockets[1].dropped)
+	-- A command that arrives: dismiss posts its chord in Tern.
+	S.front = S.tern_app
+	S.sockets[1].on_data('{"MessagePush":{"message":["agent:dismiss"]}}\n')
+	check("start: a command from kanata posts its chord", S.keys[1] == "ctrl+alt+cmd+n", tostring(S.keys[1]))
+	M.stop()
+
+	-- The port taken between the check and the connect.
+	reset()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), { [321] = "    0 " .. KANATA .. "\n" })
+	M.start()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "evil", 555), { [555] = "  501 /tmp/evil\n" })
+	S.sockets[1].on_connect()
+	check("start: a listener that took the port after the check is dropped unread", S.sockets[1].dropped and S.sockets[1].reads == 0)
+	M.stop()
+
 	if failures > 0 then
 		error(string.format("%d check(s) failed", failures))
 	end

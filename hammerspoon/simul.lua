@@ -21,7 +21,9 @@
 -- The kanata layer sends `push-msg` messages ("agent:prev", ...) to the TCP
 -- clients of kanata's server. This module is one of them: it brings Tern
 -- forward and posts the plugin chord for the message. kanata restarts drop
--- the connection; a timer connects again.
+-- the connection; a timer connects again, but only when root runs every
+-- listener on the port: kanata's server has no login, and any local user can
+-- bind the port while kanata is down.
 
 local M = {}
 
@@ -48,6 +50,9 @@ M.config = {
   },
   kanata_host = "127.0.0.1",
   kanata_port = 5829, -- com.jtroo.kanata runs with -p 5829
+  -- What `ps -o comm=` calls the root process that listens there (a name or a
+  -- path: only its last part counts); see M.kanata_listening.
+  kanata_name = "kanata",
   reconnect_every = 5, -- seconds between "is the kanata link up" checks
   tern_path = "/Applications/Tern.app",
   url_event = "simul",
@@ -256,6 +261,49 @@ local function on_kanata_line(data)
   end
 end
 
+-- The pids that listen on 127.0.0.1:`port` in `netstat -anv -p tcp` output
+-- (`netstat` names the pid of every user's socket, which `lsof` does not for
+-- another user's): on that address or on a wildcard, which takes a connection
+-- to 127.0.0.1 too when nothing more specific listens.
+function M.listener_pids(text, port)
+  local pids = {}
+  local specific, wildcard = "127.0.0.1." .. port, "*." .. port
+  for line in string.gmatch(text or "", "[^\n]+") do
+    local addr = line:match("^%S+%s+%d+%s+%d+%s+(%S+)")
+    if (addr == specific or addr == wildcard) and line:find("LISTEN", 1, true) then
+      -- The "process:pid" column, followed by two hex columns. A listener
+      -- whose pid cannot be read cannot be shown to be kanata.
+      pids[#pids + 1] = line:match(":(%d+)%s+%x+%s+%x+%s") or "?"
+    end
+  end
+  return pids
+end
+
+-- Whether the process behind the TCP port is kanata and nothing else: every
+-- listener on the port runs as root (uid 0) and is named `kanata_name`. The
+-- uid is what matters: kanata runs as root, no other account can own a root
+-- process, and any local user can bind a free port above 1023, where what
+-- listens sends the keystrokes this module posts. `ps` prints `0 kanata` on
+-- macOS, not the program's path, so the name is only a second check.
+-- Returns true, or false and the reason; no listener is false with no reason
+-- (kanata is down or restarting).
+function M.kanata_listening()
+  local netstat = hs.execute("/usr/sbin/netstat -anv -p tcp") or ""
+  local pids = M.listener_pids(netstat, M.config.kanata_port)
+  if #pids == 0 then
+    return false, nil
+  end
+  for _, pid in ipairs(pids) do
+    local ps = pid:match("^%d+$") and hs.execute("/bin/ps -o uid=,comm= -p " .. pid) or ""
+    local uid, comm = ps:match("^%s*(%d+)%s+(.-)%s*$")
+    if uid ~= "0" or (comm or ""):match("[^/]*$") ~= M.config.kanata_name then
+      return false, string.format("pid %s on port %d is not %s run by root", pid, M.config.kanata_port, M.config.kanata_name)
+    end
+  end
+  return true, nil
+end
+
+M.kanata_refused = nil -- the reason last said, so the timer says it once
 local function connect_kanata()
   if M.kanata and M.kanata:connected() then
     return
@@ -263,6 +311,16 @@ local function connect_kanata()
   if M.kanata then
     M.kanata:disconnect()
   end
+  local ok, reason = M.kanata_listening()
+  if not ok then
+    -- Said once per reason: the timer asks every few seconds.
+    if reason and reason ~= M.kanata_refused then
+      M.log.w("kanata: not connecting, " .. reason)
+    end
+    M.kanata_refused = reason
+    return
+  end
+  M.kanata_refused = nil
   M.kanata = hs.socket.new(function(data)
     on_kanata_line(data)
     if M.kanata then
@@ -270,6 +328,14 @@ local function connect_kanata()
     end
   end)
   M.kanata:connect(M.config.kanata_host, M.config.kanata_port, function()
+    -- What answered the connect is checked again before a byte is read: a
+    -- process that took the port after the first check never gets to send.
+    local still, why = M.kanata_listening()
+    if not still then
+      M.log.w("kanata: dropping the connection, " .. tostring(why or "the listener went away"))
+      M.kanata:disconnect()
+      return
+    end
     dbg("kanata: connected")
     M.kanata:read("\n")
   end)

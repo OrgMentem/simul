@@ -67,7 +67,10 @@ Hammerspoon or run `open -g hammerspoon://reload`.
 ## Use the kanata agent layer
 
 If you use kanata, enable its TCP server at `127.0.0.1:5829` and map these
-`push-msg` messages on the agent layer. Hold `a` and press a key:
+`push-msg` messages on the agent layer. Run kanata as root, for example from
+a launchd daemon. The module connects only while every listener on that port
+is a root process named `kanata`, because any local user can listen on a free
+port and send commands. Hold `a` and press a key:
 
 | Key | Message | Command |
 | --- | --- | --- |

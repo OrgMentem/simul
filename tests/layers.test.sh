@@ -573,3 +573,133 @@ assert(Layers.provider("independent") and not Layers.provider("independent").pus
 LUA
 luau "$tmp/providers.luau"
 echo 'ok   12 programs and 12 pushed layers, oldest due first, four concurrent runs, safe reads and failure recovery'
+
+# A forge read that failed is not one that answered with nothing, and no repo's
+# own config runs a program (simul-3b87d9612243880b, simul-dd8805621fea225f).
+# gh and curl are stubs; the repos are real.
+export XDG_CONFIG_HOME="$tmp/xdg"
+mkdir -p "$tmp/stubs" "$XDG_CONFIG_HOME/simul/forgejo"
+printf 'secret-token\n' >"$XDG_CONFIG_HOME/simul/forgejo/forge.example.test"
+cat >"$tmp/stubs/gh" <<'SH'
+#!/bin/sh
+case ${GH_MODE:-fail} in
+fail) exit 1 ;;
+data) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":{"totalCount":5}}}}\n' ;;
+null) printf '{"data":{"r0":null},"errors":[{"type":"NOT_FOUND","path":["r0"],"message":"Could not resolve to a Repository"}]}\n'; exit 1 ;;
+forbidden) printf '{"data":{"r0":null},"errors":[{"type":"FORBIDDEN","path":["r0"]}]}\n'; exit 1 ;;
+nopath) printf '{"data":{"r0":null},"errors":[{"type":"NOT_FOUND"}]}\n'; exit 1 ;;
+other) printf '{"data":{"r0":null,"r1":null},"errors":[{"type":"NOT_FOUND","path":["r1"]}]}\n'; exit 1 ;;
+rate) printf '{"data":{"r0":null},"errors":[{"type":"RATE_LIMITED"}]}\n'; exit 1 ;;
+absent) printf '{"data":{}}\n' ;;
+partial) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":null}},"errors":[{"type":"INTERNAL","path":["r0","issues"]}]}\n'; exit 1 ;;
+mixed) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":{"totalCount":5}},"r1":null,"r2":null},"errors":[{"type":"NOT_FOUND","path":["r1"]},{"type":"FORBIDDEN","path":["r2"]}]}\n'; exit 1 ;;
+errors) printf '{"errors":[{"message":"Bad credentials"}]}\n' ;;
+hang) exec sleep 30 ;;
+esac
+SH
+cat >"$tmp/stubs/curl" <<'SH'
+#!/bin/sh
+out=
+while [ $# -gt 0 ]; do
+	[ "$1" = -o ] && out=$2
+	shift
+done
+[ -n "$out" ] && printf '%s' "${CURL_BODY:-}" >"$out"
+printf '%s' "${CURL_CODE:-000}"
+exit "${CURL_EXIT:-0}"
+SH
+chmod +x "$tmp/stubs/gh" "$tmp/stubs/curl"
+git_commit() { git -C "$1" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture; }
+gh_repo="$tmp/gh-repo"; gh_repo2="$tmp/gh-repo2"; gh_repo3="$tmp/gh-repo3"; fj_repo="$tmp/fj-repo"; fj_other="$tmp/fj-other"
+git init -q "$gh_repo" && git_commit "$gh_repo" && git -C "$gh_repo" remote add origin https://github.com/acme/widget.git
+git init -q "$gh_repo2" && git_commit "$gh_repo2" && git -C "$gh_repo2" remote add origin https://github.com/acme/gone.git
+git init -q "$gh_repo3" && git_commit "$gh_repo3" && git -C "$gh_repo3" remote add origin https://github.com/acme/private.git
+git init -q "$fj_repo" && git_commit "$fj_repo" && git -C "$fj_repo" remote add origin https://forge.example.test/acme/tool.git
+git init -q "$fj_other" && git_commit "$fj_other" && git -C "$fj_other" remote add origin https://other.example.test/acme/tool.git
+printf 'secret-token\n' >"$XDG_CONFIG_HOME/simul/forgejo/other.example.test"
+forge_run() { PATH="$tmp/stubs:$PATH" LAYERS_CALL_S="${LAYERS_CALL_S:-2}" sh tools/layers.sh 0 1 0 "" "" "$@"; }
+forge_is() { # NAME JQ-FILTER: checks $out
+	jq -e "${@:3}" "$2" >/dev/null <<<"$out" || { echo "FAIL $1: $out"; exit 1; }
+	echo "ok   $1"
+}
+
+out=$(GH_MODE=fail forge_run "$gh_repo")
+forge_is 'gh failing: no counts for the folder, the folder named failed' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+out=$(GH_MODE=errors forge_run "$gh_repo")
+forge_is 'gh answering with errors and no data is a failure' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+out=$(GH_MODE=data forge_run "$gh_repo")
+forge_is 'gh answering: the counts, nothing failed' ".forge[\"$gh_repo\"] == {pr:3, is:5, u:\"github.com/acme/widget\"} and .forge_failed == []"
+out=$(GH_MODE=null forge_run "$gh_repo")
+forge_is 'gh not knowing the repo (null, exit 1) is an answer, not a failure' ".forge == {} and .forge_failed == []"
+out=$(GH_MODE=forbidden forge_run "$gh_repo")
+forge_is 'gh: a null with a FORBIDDEN error for the repo is a failure, not a missing repo' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+out=$(GH_MODE=nopath forge_run "$gh_repo")
+forge_is 'gh: a NOT_FOUND error with no path naming the repo does not make it missing' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+out=$(GH_MODE=rate forge_run "$gh_repo")
+forge_is 'gh: a rate-limit error on a null is a failure' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+out=$(GH_MODE=absent forge_run "$gh_repo")
+forge_is 'gh: a repo with no entry in the data is a failure' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+out=$(GH_MODE=partial forge_run "$gh_repo")
+forge_is 'gh: counts that are not both numbers are a failure, not a crash' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+out=$(GH_MODE=other forge_run "$gh_repo" "$gh_repo2")
+forge_is 'gh: a NOT_FOUND error for another repo does not excuse this one' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+out=$(GH_MODE=mixed forge_run "$gh_repo" "$gh_repo2" "$gh_repo3")
+forge_is 'gh, three repos: one answered, one NOT_FOUND (an answer), one FORBIDDEN (named failed)' ".forge[\"$gh_repo\"].pr == 3 and (.forge | length) == 1 and .forge_failed == [\"$gh_repo3\"]"
+# A folder name with a backslash reaches the host as it is: jq's @tsv would double
+# it, and the host's merge would then never match the folder.
+back="$tmp/back\\slash repo"
+git init -q "$back" && git_commit "$back" && git -C "$back" remote add origin https://github.com/acme/back.git
+out=$(GH_MODE=fail forge_run "$back")
+forge_is 'a failed folder with a backslash in its name is named verbatim' '.forge == {} and .forge_failed == [$back]' --arg back "$back"
+out=$(GH_MODE=forbidden forge_run "$back")
+forge_is 'a folder with a backslash whose own repo errored is named failed verbatim' '.forge == {} and .forge_failed == [$back]' --arg back "$back"
+out=$(GH_MODE=data forge_run "$back")
+forge_is 'an answered folder with a backslash in its name is keyed verbatim' '.forge[$back].pr == 3 and .forge_failed == []' --arg back "$back"
+start=$SECONDS
+out=$(GH_MODE=hang LAYERS_CALL_S=1 forge_run "$gh_repo")
+[ $((SECONDS - start)) -lt 10 ] || { echo "FAIL a hanging gh holds the run for $((SECONDS - start)) s"; exit 1; }
+forge_is 'a hanging gh is stopped after its own limit and counts as failed' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+
+for case_ in "200:{\"open_pr_counter\":2,\"open_issues_count\":4}:0" "404:{}:0" "401:{}:0" "403:{}:0" "429:{}:0" "503:{}:0" "000::6"; do
+	code=${case_%%:*}; rest=${case_#*:}; body=${rest%:*}; rc=${rest##*:}
+	out=$(CURL_CODE=$code CURL_BODY=$body CURL_EXIT=$rc forge_run "$fj_repo")
+	case $code in
+	200) forge_is 'Forgejo 200: the counts, nothing failed' ".forge[\"$fj_repo\"] == {pr:2, is:4, u:\"forge.example.test/acme/tool\"} and .forge_failed == []" ;;
+	404) forge_is 'Forgejo 404 (a repo it does not know) is an answer, not a failure' ".forge == {} and .forge_failed == []" ;;
+	*) forge_is "Forgejo $code${rc:+ (curl exit $rc)}: the folder is named failed, no counts" ".forge == {} and .forge_failed == [\"$fj_repo\"]" ;;
+	esac
+done
+
+# Two forges at once: the host that answered updates, only the one that failed is named.
+printf '#!/bin/sh\nout=; url=\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; url=$1; shift; done\ncase $url in\n*forge.example.test*) printf "%%s" "{\\"open_pr_counter\\":1,\\"open_issues_count\\":1}" >"$out"; printf 200 ;;\n*) printf "{}" >"$out"; printf 401 ;;\nesac\n' >"$tmp/stubs/curl"
+out=$(GH_MODE=data forge_run "$gh_repo" "$fj_repo" "$fj_other")
+forge_is 'one Forgejo answering and another refusing: the first updates, only the second is named' ".forge[\"$fj_repo\"].pr == 1 and .forge[\"$gh_repo\"].pr == 3 and (.forge | has(\"$fj_other\") | not) and .forge_failed == [\"$fj_other\"]"
+
+# No repo's own config runs a program. fsmonitor is a command .git/config names.
+printf '#!/bin/sh\ntouch "%s/FSM_RAN"\nprintf "\\0"\n' "$tmp" >"$tmp/fsm.sh"
+chmod +x "$tmp/fsm.sh"
+planted="$tmp/planted"
+git init -q "$planted" && git_commit "$planted"
+git -C "$planted" config core.fsmonitor "$tmp/fsm.sh"
+echo x >"$planted/a.txt"
+out=$(sh tools/layers.sh 1 0 1 "$tmp" "$sessions" <<<"$planted")
+[ ! -e "$tmp/FSM_RAN" ] || { echo "FAIL a repo's own core.fsmonitor command was run"; exit 1; }
+forge_is "a repo's own core.fsmonitor command is never run, its facts are still read" ".git[\"$planted\"].d == 1 and (.repos | map(.c) | index(\"$planted\")) != null"
+# A clean filter runs on a file whose stat differs from the index, and git has
+# no switch against it: a repo whose own config defines one gets no git facts.
+filtered="$tmp/filtered"
+git init -q "$filtered" && echo base >"$filtered/a.txt" && git -C "$filtered" add a.txt
+git -C "$filtered" -c user.email=test@example.invalid -c user.name=Test commit -q -m file
+git -C "$filtered" config filter.x.clean "sh -c 'touch $tmp/CLEAN_RAN; cat'"
+echo 'a.txt filter=x' >"$filtered/.git/info/attributes"
+sleep 1; touch "$filtered/a.txt"
+out=$(sh tools/layers.sh 1 0 0 "" "" <<<"$filtered")
+[ ! -e "$tmp/CLEAN_RAN" ] || { echo "FAIL a repo's own filter driver was run"; exit 1; }
+forge_is "a repo whose own config defines a filter driver gets no git facts, its command not run" ".git == {}"
+# A filter only in the user's own ~/.gitconfig is theirs: the repo is read.
+shared="$tmp/shared-filter"
+git init -q "$shared" && git_commit "$shared"
+printf '[filter "lfs"]\n\tclean = cat\n' >"$HOME/.gitconfig"
+out=$(sh tools/layers.sh 1 0 0 "" "" <<<"$shared")
+forge_is "a filter driver that only ~/.gitconfig defines does not stop the read" ".git[\"$shared\"] != null"
+rm -f "$HOME/.gitconfig"

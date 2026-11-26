@@ -3029,6 +3029,11 @@ local function run_layers(now: number)
 		table.move(batch, 1, #batch, #args + 1, args)
 		spawn_layers(args, function(raw: any)
 			Layers.merge(raw, { git = false, forge = true, repos = false, dirs = batch })
+			-- A folder whose forge read failed is named in `forge_failed` and keeps
+			-- its last counts (tools/layers.sh); say how many, once.
+			if type(raw.forge_failed) == "table" and #raw.forge_failed > 0 then
+				warn_once("layers-forge-failed", "reading the forge failed for some folders, their last counts stay:", #raw.forge_failed)
+			end
 		end, layer_polls.forge)
 	end
 	if on.repos and layer_polls.repos.busy then return end -- no need to read discovery settings yet

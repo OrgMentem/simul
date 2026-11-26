@@ -704,8 +704,11 @@ local function merge_git(git: { [string]: C.LayerGit }, rows: any, dirs: { strin
 end
 
 -- Repos return a snapshot. Git and forge can return a batch (asked.dirs).
--- A malformed part keeps its old facts. Only a visible change moves the
--- revision, so an unchanged poll renders no roster.
+-- A malformed part keeps its old facts. A folder that `forge_failed` names
+-- (its forge read failed, tools/layers.sh) keeps its old counts and its old
+-- standing with the providers' fallback; the other folders of the batch take
+-- the new answer. Only a visible change moves the revision, so an unchanged
+-- poll renders no roster.
 function Layers.merge(raw: any, asked: C.LayersAsk)
 	if type(raw) ~= "table" then
 		return
@@ -716,11 +719,17 @@ function Layers.merge(raw: any, asked: C.LayersAsk)
 	end
 	if asked.forge and type(raw.forge) == "table" then
 		if asked.dirs ~= nil then
+			local failed: { [string]: boolean } = {}
+			if type(raw.forge_failed) == "table" then
+				for _, dir in raw.forge_failed do
+					if type(dir) == "string" then failed[dir] = true end
+				end
+			end
 			-- A roster may have closed or changed while the process ran.
 			Layers.wanted()
 			local rank = (query :: Query).rank
 			for _, dir in asked.dirs do
-				if rank[dir] ~= nil then
+				if rank[dir] ~= nil and not (failed[dir] and raw.forge[dir] == nil) then
 					own_forge_dirs[dir] = true
 					own_forge[dir] = forge_of(raw.forge[dir], true)
 					if own_forge[dir] ~= nil then

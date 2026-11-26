@@ -191,6 +191,10 @@ chip sorts the projects inside each area and keeps the areas in their order.
   If a batch times out, Git checks smaller groups. If one folder times
   out on its own, Git keeps its last result and retries it separately
   after five minutes. The other folders continue to update.
+  Git reads a folder without running any program that the folder's own Git
+  settings name. A folder whose own settings define a filter driver shows
+  no git facts, because Git cannot check its files without running that
+  program.
 - **run** shows the commands you can run in the project, and the runs
   that Simul started. See [Run commands](#run-commands).
 - A provider's layer shows its own facts. Facts and buttons wrap, and
@@ -203,6 +207,10 @@ chip sorts the projects inside each area and keeps the areas in their order.
   `~/.config/simul/forgejo/<host>`). The built-in Forge read checks at most
   64 folders per run. It gives visible cards priority and rotates through
   the folders, keeping earlier counts until it checks them again.
+  When a read fails (for example `gh` is signed out, the network is down, or
+  the host refuses the token or is slow to answer), the project keeps its last
+  counts and the next run tries again. A repository that the host does not
+  know has no counts.
   Select a project's Forge row to open the Forge Queue plugin filtered to
   that repository (without Forge Queue, nothing opens). Select a count to
   open the repository's pull requests or issues page. Counts that a

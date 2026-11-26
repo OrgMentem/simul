@@ -37,6 +37,14 @@ shift || true
 one_line() { tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//'; }
 refuse() { printf '@@ refused %s\n' "$*"; exit 0; }
 
+# Every git call below reads a repository the user did not necessarily set up
+# (an omp task clone, a folder on a card): none of its own config may run a
+# program. core.fsmonitor is a command that `git status` (and `worktree
+# remove`, which runs it) executes; log.showSignature runs gpg.program. As in
+# tools/layers.sh. A filter driver is no `-c` option's job: the clone check
+# refuses a clone that defines one.
+git() { command git -c core.fsmonitor=false -c log.showSignature=false "$@"; }
+
 # Sets backend for folders that omp must tear down. A broken link still counts.
 read_backend() {
 	backend=
@@ -140,6 +148,12 @@ sys.exit(not (row.get("kind") == "task-isolation" and isinstance(reason, str) an
 		m=$target/m
 		[ -d "$m/.git" ] || m=$target
 		[ -d "$m/.git" ] || refuse "not a Git clone"
+		# A filter driver in its own config is a command `status` runs on a file
+		# whose stat differs from the index (git has no switch against it): the
+		# folder stays, unread. Filters of ~/.gitconfig (git-lfs) are the user's.
+		if [ -n "$(git -C "$m" config --local --includes --get-regexp '^filter\.' 2>/dev/null)" ] || [ -n "$(git -C "$m" config --worktree --includes --get-regexp '^filter\.' 2>/dev/null)" ]; then
+			refuse "its own git config defines a filter driver, which git status would run"
+		fi
 		status=$(git -C "$m" status --porcelain 2>&1) || refuse "git cannot read it: $(printf '%s' "$status" | one_line)"
 		[ -z "$status" ] || refuse "it has uncommitted changes"
 		# A commit that exists nowhere else: one that any ref or HEAD holds (a

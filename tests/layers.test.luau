@@ -317,6 +317,25 @@ do
 	check("forge: dropping the provider drops its counts and its source", Layers.view().forge["/work/b"] == nil and not Layers.view().have.forge)
 end
 
+-- A forge read that failed keeps the folder's last counts (tools/layers.sh
+-- names such folders in `forge_failed`); the folders answered take the new ones.
+do
+	Layers.reset()
+	local asked = { git = false, forge = true, repos = false, dirs = { "/work/a", "/work/b", "/work/c" } }
+	Layers.want(1, { forge = true }, { "/work/a", "/work/b", "/work/c" })
+	Layers.merge({ forge = { ["/work/a"] = { pr = 3, is = 5 }, ["/work/b"] = { pr = 1, is = 1 } } }, asked)
+	Layers.merge({ forge = { ["/work/b"] = { pr = 9, is = 9 } }, forge_failed = { "/work/a" } }, asked)
+	local forge = Layers.view().forge
+	check("forge_failed: the folder keeps its counts, the others take the new ones", forge["/work/a"] ~= nil and forge["/work/a"].pr == 3 and forge["/work/a"].is == 5 and forge["/work/b"].pr == 9)
+	Layers.merge({ forge = { ["/work/b"] = { pr = 9, is = 9 } } }, asked)
+	check("forge_failed: a folder neither answered nor named failed loses its counts", Layers.view().forge["/work/a"] == nil and Layers.view().forge["/work/b"].pr == 9)
+	Layers.merge({ forge = {}, forge_failed = { "/work/b", 7 } }, asked)
+	check("forge_failed: a failed read with no answer at all changes nothing", Layers.view().forge["/work/b"].pr == 9)
+	Layers.want(1, { forge = true }, { "/work/a", "/work/b", "/work/c", "/work/d" })
+	Layers.merge({ forge = {}, forge_failed = { "/work/d" } }, { git = false, forge = true, repos = false, dirs = { "/work/d" } })
+	check("forge_failed: a folder that never answered is not offered to the providers' fallback", table.concat(Layers.forge_missing({ "/work/c", "/work/d" }), ",") == "/work/c")
+end
+
 -- Toggle the last polling chip without a new Forge read. Both sources'
 -- counts return at once for folders an open roster still holds.
 do

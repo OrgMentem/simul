@@ -22,10 +22,54 @@
 #
 # Output: {"git":{dir:{"b":branch,"def":default branch,"d":changed,"a":ahead,"t":last commit epoch}},
 #          "forge":{dir:{"pr":open PRs,"is":open issues,"u":"host/owner/repo"}},
-#          "repos":[{"n":name,"c":dir,"t":last commit epoch,"s":sessions,"l":newest session day (optional)}]}
-PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin
+#          "repos":[{"n":name,"c":dir,"t":last commit epoch,"s":sessions,"l":newest session day (optional)}],
+#          "forge_failed":[dir, ...]}
+# A forge read that FAILED is not one that answered with nothing. A folder
+# whose read failed (gh gave no data, or its Forgejo refused the token, was out
+# of reach or had a server error) is named in "forge_failed" and has no entry
+# in "forge"; the host keeps that folder's last counts (lib/layers.luau merge)
+# and logs it. A repo a forge does not know (HTTP 404, a GraphQL null) is an
+# answer: it has no entry and is not named. A folder whose own config defines
+# a filter driver gets no git facts (see own_filter).
+# The caller's PATH first (the tests put stubs there), then the places the daemon's short PATH lacks.
+PATH=${PATH:+$PATH:}/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin
 export PATH
 umask 077
+# Every git call: no lock taken, and none of the repo's own config that runs a
+# program: core.fsmonitor is a command (or a daemon) the repo's .git/config
+# names, log.showSignature runs its gpg.program. The repos here are folders
+# found under the bases, not ones the user chose to trust, and one may be an
+# unpacked archive or a copied tree the user owns (git's safe.directory check
+# does not refuse that). Git has no switch against a clean filter, which
+# `git status` runs on a file whose stat differs from the index: a filter
+# driver in the repo's own config (.git/config, includes followed, and its
+# worktree config) is a command it names too, so such a repo is not read with
+# `status` (own_filter). Filters in ~/.gitconfig or the system config, such as
+# git-lfs's, still run; a repo whose own config holds them (`git lfs install
+# --local`) is skipped like any other. Covered: core.fsmonitor, log.showSignature
+# and filter drivers of the repo's own config. Not covered: any other config
+# key that some git version runs on `status`.
+rgit() { git --no-optional-locks -c core.fsmonitor=false -c log.showSignature=false "$@"; }
+# True when the repo in $1 defines a filter driver in its own config.
+own_filter() {
+	[ -n "$(git -C "$1" config --local --includes --get-regexp '^filter\.' 2>/dev/null)" ] ||
+		[ -n "$(git -C "$1" config --worktree --includes --get-regexp '^filter\.' 2>/dev/null)" ]
+}
+# limited SECONDS COMMAND...: runs COMMAND, killed when it takes longer, so one
+# hung network call does not take the whole run's time; fails like a failed
+# command then. Its output belongs to the caller's redirections.
+limited() {
+	_s=$1; shift
+	"$@" &
+	_p=$!
+	( sleep "$_s"; kill "$_p" ) >/dev/null 2>&1 &
+	_w=$!
+	wait "$_p"
+	_rc=$?
+	kill "$_w" 2>/dev/null
+	return "$_rc"
+}
+CALL_S=${LAYERS_CALL_S:-15}
 tokens=${XDG_CONFIG_HOME:-$HOME/.config}/simul/forgejo
 
 if [ "$1" = have ]; then
@@ -47,17 +91,19 @@ trap 'exit 1' HUP INT TERM
 
 # Git gives changed paths (including each untracked file), commits to push,
 # and the last commit. Without origin/HEAD, main and master count as defaults.
+# A folder whose own config defines a filter driver is skipped: unknown, not clean.
 : >"$tmp/git"
 if [ "$want_git" = 1 ]; then
 	while IFS= read -r d || [ -n "$d" ]; do
 		[ -e "$d/.git" ] || continue
-		s=$(git --no-optional-locks -C "$d" status --porcelain=v2 --branch --untracked-files=all 2>/dev/null) || continue
+		own_filter "$d" && continue
+		s=$(rgit -C "$d" status --porcelain=v2 --branch --untracked-files=all 2>/dev/null) || continue
 		b=$(printf '%s\n' "$s" | sed -n 's/^# branch\.head //p')
 		def=false
 		if [ "$b" = '(detached)' ]; then
-			b=$(git --no-optional-locks -C "$d" rev-parse --short HEAD 2>/dev/null) || continue
+			b=$(rgit -C "$d" rev-parse --short HEAD 2>/dev/null) || continue
 		else
-			default=$(git --no-optional-locks -C "$d" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)
+			default=$(rgit -C "$d" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null)
 			if [ -n "$default" ]; then
 				[ "$b" = "${default#origin/}" ] && def=true
 			else
@@ -70,7 +116,7 @@ if [ "$want_git" = 1 ]; then
 			a=${ab%% *}; a=${a#+}
 		fi
 		n=$(printf '%s\n' "$s" | grep -vc '^#')
-		t=$(git --no-optional-locks -C "$d" log -1 --format=%ct 2>/dev/null)
+		t=$(rgit -C "$d" log -1 --format=%ct 2>/dev/null)
 		printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$d" "$b" "$def" "$n" "$a" "${t:-0}" >>"$tmp/git"
 	done
 fi
@@ -138,7 +184,7 @@ if [ "$want_repos" = 1 ]; then
 	repo_dirs | sort -u |
 		awk -F '\t' 'FILENAME == ARGV[1] { t[$1] = $6; next } { print (($0 in t) ? t[$0] : "-") "\t" $0 }' "$tmp/git" - |
 	while IFS="$tab" read -r t d; do
-		[ "$t" != "-" ] || t=$(git --no-optional-locks -C "$d" log -1 --format=%ct 2>/dev/null)
+		[ "$t" != "-" ] || t=$(rgit -C "$d" log -1 --format=%ct 2>/dev/null)
 		repo_sessions "$d"
 		printf '%s\t%s\t%s\t%s\t%s\n' "${d##*/}" "$d" "${t:-0}" "$count" "$last"
 	done >"$tmp/repos"
@@ -155,7 +201,7 @@ if [ "$want_forge" = 1 ]; then
 	q=''
 	i=0
 	for d do
-		url=$(git --no-optional-locks -C "$d" config --get remote.origin.url 2>/dev/null) || continue
+		url=$(rgit -C "$d" config --get remote.origin.url 2>/dev/null) || continue
 		# https://host[:port]/owner/repo, ssh://user@host[:port]/owner/repo, user@host:owner/repo
 		# shellcheck disable=SC2046
 		set -- $(printf '%s\n' "$url" | sed -E -n 's#^([a-z+]+://)?([^@/]*@)?([^/:]+)(:[0-9]+)?[:/]+([^/]+)/([^/]+)/?$#\3 \5 \6#p')
@@ -169,33 +215,59 @@ if [ "$want_forge" = 1 ]; then
 		elif [ -s "$tokens/$host" ]; then
 			hdr="$tmp/h.$host"
 			[ -f "$hdr" ] || printf 'Authorization: token %s\n' "$(head -n 1 "$tokens/$host" | tr -d '[:space:]')" >"$hdr"
-			( curl -fsS -m 10 -H @"$hdr" "https://$host/api/v1/repos/$o/$r" 2>/dev/null |
-				jq -r --arg d "$d" --arg u "$host/$o/$r" 'select(.open_pr_counter != null and .open_issues_count != null) | [$d, .open_pr_counter, .open_issues_count, $u] | @tsv' \
-				>"$tmp/forge.fj.$i" ) &
+			( code=$(curl -sS -m 10 -H @"$hdr" -o "$tmp/fj.body.$i" -w '%{http_code}' "https://$host/api/v1/repos/$o/$r" 2>/dev/null) || code=0
+			  case $code in
+			  2??) jq -r --arg d "$d" --arg u "$host/$o/$r" 'select(.open_pr_counter != null and .open_issues_count != null) | [$d, .open_pr_counter, .open_issues_count, $u] | map(tostring) | join("\t")' \
+					"$tmp/fj.body.$i" >"$tmp/forge.fj.$i" 2>/dev/null || printf '%s\n' "$d" >"$tmp/faildir.fj.$i" ;;
+			  401 | 403 | 429 | 5?? | 0) printf '%s\n' "$d" >"$tmp/faildir.fj.$i" ;;
+			  esac ) &
 			i=$((i + 1))
 		fi
 	done
 	if [ -n "$q" ]; then
-		# A missing repo makes gh exit 1 with the other repos' data still on stdout.
-		gh api graphql -f query="{$q }" 2>/dev/null |
+		# A missing repo makes gh exit 1 with the other repos' data still on
+		# stdout; no data at all (logged out, offline, rate limited, too slow) is
+		# a failure. Per repo: only a null that GitHub's own per-repo error calls
+		# NOT_FOUND (its path starts with the repo's alias) is a repo it does not
+		# know, which is an answer; any other null, an alias with no entry, or
+		# counts that are not numbers (a rate limit, a timeout, a permission) is a
+		# failure for that folder.
+		limited "$CALL_S" gh api graphql -f query="{$q }" >"$tmp/gh.out" 2>/dev/null
+		if jq -e '.data | type == "object"' "$tmp/gh.out" >/dev/null 2>&1 &&
 			jq -r --rawfile map "$tmp/gh.map" '
-				($map | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: {d: .[1], u: .[2]}}) | from_entries) as $dir
-				| (.data // {}) | to_entries[] | select(.value != null and $dir[.key] != null)
-				| [$dir[.key].d, .value.pullRequests.totalCount, .value.issues.totalCount, $dir[.key].u] | @tsv' \
-			>"$tmp/forge.gh" 2>/dev/null
+				(.errors // []) as $errs
+				| (.data) as $data
+				| $map | split("\n") | map(select(length > 0) | split("\t"))[]
+				| . as [$alias, $d, $u]
+				| $data[$alias] as $v
+				| if $v == null then
+					(if ($data | has($alias)) and ($errs | any(.[]; ((.path // [])[0] == $alias) and .type == "NOT_FOUND")) then empty else ["fail", $d] end)
+				  elif ($v.pullRequests.totalCount | type) == "number" and ($v.issues.totalCount | type) == "number" then
+					["ok", $d, $v.pullRequests.totalCount, $v.issues.totalCount, $u]
+				  else ["fail", $d] end
+				| map(tostring) | join("\t")' "$tmp/gh.out" >"$tmp/gh.rows" 2>/dev/null; then
+			awk -F '\t' -v OFS='\t' '$1 == "ok" { print $2, $3, $4, $5 }' "$tmp/gh.rows" >"$tmp/forge.gh"
+			awk -F '\t' '$1 == "fail" { print $2 }' "$tmp/gh.rows" >"$tmp/faildir.gh"
+		else
+			cut -f2 "$tmp/gh.map" >"$tmp/faildir.gh"
+		fi
 	fi
 	wait
 	set +f
 fi
 cat "$tmp"/forge.* 2>/dev/null >"$tmp/forge" || : >"$tmp/forge"
+cat "$tmp"/faildir.* 2>/dev/null >"$tmp/faildir" || : >"$tmp/faildir"
 
 jq -n -c \
 	--rawfile git "$tmp/git" \
 	--rawfile repos "$tmp/repos" \
-	--rawfile forge "$tmp/forge" '
+	--rawfile forge "$tmp/forge" \
+	--rawfile faildir "$tmp/faildir" '
 	def rows($s): $s | split("\n") | map(select(length > 0) | split("\t"));
-	{
+	($faildir | split("\n") | map(select(length > 0)) | unique) as $fd
+	| {
 		git: (rows($git) | map({key: .[0], value: {b: .[1], def: (.[2] == "true"), d: (.[3] | tonumber), a: (.[4] | tonumber), t: (.[5] | tonumber)}}) | from_entries),
 		forge: (rows($forge) | map({key: .[0], value: ({pr: (.[1] | tonumber), is: (.[2] | tonumber)} + (if (.[3] // "") != "" then {u: .[3]} else {} end))}) | from_entries),
-		repos: (rows($repos) | map({n: .[0], c: .[1], t: (.[2] | tonumber), s: (.[3] | tonumber)} + (if .[4] != "" then {l: .[4]} else {} end)) | sort_by(-.t))
+		repos: (rows($repos) | map({n: .[0], c: .[1], t: (.[2] | tonumber), s: (.[3] | tonumber)} + (if .[4] != "" then {l: .[4]} else {} end)) | sort_by(-.t)),
+		forge_failed: ($fd - (rows($forge) | map(.[0])))
 	}' 2>/dev/null

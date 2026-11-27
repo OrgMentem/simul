@@ -195,9 +195,9 @@ do
 		if ban ~= nil then Fake.text(ban) .. " / " .. tostring(ban.p.class) else "no banner")
 end
 
--- A crew's card keeps its place in the queue while the hold keeps out a
--- member that comes in ahead of the rest (Model.face passes over its last
--- row, which is not in the lane yet).
+-- A crew's card keeps its crew's place in the queue while the hold keeps
+-- out the member that now needs you (Arrival.hold keeps that member's last
+-- row, with no place yet, and the crews of the list in hand).
 do
 	local Model = require("../lib/model")
 	local roster = roster_of(102)
@@ -208,25 +208,27 @@ do
 		local member = by_pane(before, pane)
 		member.crew, member.hidden_in_crew = 106, true
 	end
-	before.crews = { { root = 106, members = { 106, 104, 105 }, needs = { 104 }, lane = "needs", edges = {} } }
+	for pane, queue in { [104] = 1, [102] = 2, [101] = 3, [103] = 4 } do by_pane(before, pane).queue = queue end
+	before.crews = { { root = 106, members = { 106, 104, 105 }, needs = { 104 }, lane = "needs", edges = {}, queue = 1 } }
 	local function order(list: any): string
 		local out = {}
 		for _, agent in Model.lane(list, "needs") do table.insert(out, tostring(agent.pane)) end
 		return table.concat(out, ",")
 	end
-	check("the crew stands at its member's place in the queue", order(before) == "102,101,106,103", order(before))
+	check("the crew stands at its crew's place in the queue", order(before) == "106,102,101,103", order(before))
+	-- 104 goes back to work and 105 asks, first in the queue, in one list.
 	local after = clone(before)
 	after.rev = 45
-	local asks = by_pane(after, 105)
-	asks.lane, asks.state, asks.reason = "needs", "idle", { kind = "asks", source = "rules" }
-	for pane, queue in { [105] = 1, [102] = 2, [101] = 3, [104] = 4, [103] = 5 } do by_pane(after, pane).queue = queue end
-	after.crews = { { root = 106, members = { 106, 104, 105 }, needs = { 105, 104 }, lane = "needs", edges = {} } }
-	check("once in, the member that asked first leads the queue", order(after) == "106,102,101,103", order(after))
+	local back, asks = by_pane(after, 104), by_pane(after, 105)
+	back.lane, back.state, back.reason, back.queue = "working", "working", nil, nil
+	asks.lane, asks.state, asks.reason, asks.queue = "needs", "idle", { kind = "asks", source = "rules" }, 1
+	after.crews = { { root = 106, members = { 106, 104, 105 }, needs = { 105 }, lane = "needs", edges = {}, queue = 1 } }
 	clock = 30000
 	Arrival.touch(roster)
 	clock = 30200
 	local held = Arrival.hold(roster, after, "g:45")
-	check("while held, the crew keeps its last place", held ~= nil and order(held) == "102,101,106,103", if held ~= nil then order(held) else "nil")
+	check("while the hold keeps 105's last row, the crew keeps its first place", held ~= nil and by_pane(held, 105).lane == "working"
+		and order(held) == "106,102,101,103", if held ~= nil then order(held) else "nil")
 end
 
 -- A banner on its way out whose header moves (a roll, or a card that lands

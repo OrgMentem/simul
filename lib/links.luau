@@ -349,7 +349,8 @@ function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
 			local aq, bq = aa.queue or math.huge, bb.queue or math.huge
 			return if aq == bq then a < b else aq < bq
 		end)
-		table.insert(crews, { root = root, members = members, edges = own, lane = lane, needs = needs })
+		table.insert(crews, { root = root, members = members, edges = own, lane = lane, needs = needs,
+			queue = if needs[1] ~= nil then agents[needs[1]].queue else nil })
 	end
 	table.sort(crews, function(a, b) return a.root < b.root end)
 	return crews

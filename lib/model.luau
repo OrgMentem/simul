@@ -625,7 +625,7 @@ local function read_crews(raw: any, agents: { C.Agent }): { C.Crew }
 					id = if type(e.id) == "string" then e.id else nil })
 			end
 		end
-		table.insert(out, { root = row.root, members = members, needs = needs, edges = edges, lane = row.lane })
+		table.insert(out, { root = row.root, members = members, needs = needs, edges = edges, lane = row.lane, queue = num(row.queue) })
 	end
 	return out
 end
@@ -829,39 +829,38 @@ function Model.idle_tier(agent: C.Agent, now: number): number
 end
 
 -- The agent a lane card stands for: a crew's card stands for its most urgent
--- member in the needs-you lane (lib/links.luau: the crew's `needs`, in queue
--- order), else for its root; any other card for its own agent. Its reason,
--- cache and queue place are the card's. A member whose row is not in that
--- lane is passed over: Arrival.hold keeps the last row of one coming in, and
--- the card keeps its place until the hold lets it in.
+-- member (lib/links.luau, the crew's first that needs you), else for its
+-- root; any other card for its own agent. Its reason and cache are the
+-- card's.
 function Model.face(list: C.List?, agent: C.Agent): C.Agent
 	if list == nil or agent.crew ~= agent.pane then
 		return agent
 	end
 	for _, crew in list.crews or {} do
 		if crew.root == agent.pane then
-			for _, pane in crew.needs do
-				local member = Model.by_pane(list.agents, pane)
-				if member ~= nil and (member.own_lane or member.lane) == "needs" then
-					return member
-				end
-			end
-			return agent
+			return Model.by_pane(list.agents, crew.needs[1]) or agent
 		end
 	end
 	return agent
 end
 
--- Card order: queue order (a crew's card at its most urgent member's place,
--- Model.face), longest working; the idle lane in tiers: warm first, the
--- soonest to go cold first (a cold snoozed card last of them), then cold,
--- newest first.
+-- Card order: queue order (a crew's card at its crew's place, C.Crew
+-- `queue`), longest working; the idle lane in tiers: warm first, the soonest
+-- to go cold first (a cold snoozed card last of them), then cold, newest
+-- first.
 function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 	local members = in_lane(list, lane)
 	if lane == "needs" then
 		local queue: { [number]: number } = {}
 		for _, agent in members do
-			queue[agent.pane] = Model.face(list, agent).queue or math.huge
+			queue[agent.pane] = agent.queue or math.huge
+		end
+		-- A crew's place is its own, also in Arrival.hold's copy, which keeps
+		-- the last row of a member coming in but the crews of the list in hand.
+		for _, crew in list.crews or {} do
+			if queue[crew.root] ~= nil and crew.queue ~= nil then
+				queue[crew.root] = crew.queue
+			end
 		end
 		return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
 			return queue[a.pane] < queue[b.pane]

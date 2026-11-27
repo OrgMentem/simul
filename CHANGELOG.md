@@ -1,5 +1,36 @@
 # Simul changelog
 
+## Changes in 0.276.0
+
+- **A slash command's success shows as what it changed, not as words**
+  (user, 2026-11-27: "why post a success message, not just failure? or
+  show the success on the ctx line like idle compaction"; C11). A
+  compaction (`/compact`, `/handoff`, `/simul-uncompact`, a drawer
+  choice) now shows on the open card's context line, `✦ snapcompact
+  74K→36K`, until the next prompt (the feed's `compaction.user_since`); in
+  the warning colour where the cold note stood, with the price in its
+  title. `/switch` shows as the model on the same line. omp's status
+  toasts, its accent success lines (`New session started`), `omp
+  continues` and `ran in omp` no longer draw a line: the send glyph goes.
+- **Words stay for failures and for what the card shows nowhere else**:
+  omp's refusals (red), `omp opened Models in its pane`, `omp has no /x
+  command: it sent the text to the model`, and other text omp writes. They
+  are muted now, not the success green (`.ar-draft-state.is-ok` is gone).
+- **A running command breathes its send glyph above the field, without
+  words.** omp's progress (`Compacting context in the background…`) is the
+  glyph's title.
+- **No result in the wait is unconfirmed, not `ran in omp`.** A command
+  that showed nothing for 30 s while the agent worked now says `omp showed
+  no result` and comes back to an empty field.
+- **Checks.** `tests/commands.test.luau`: successes carry no words; omp's
+  accent line is a success; other omp text keeps its words.
+  `tests/idle.test.luau`: the compaction note, its warning-colour form,
+  and a prompt since removes it. `tests/view_agents.test.luau`: the
+  wordless running glyph with its title, no line after a success, muted
+  kept words. Sandbox (`idle-compact`, `/simul-uncompact snapcompact`):
+  before, `omp is restoring the context` then a green `ran in omp`; after,
+  a lone glyph, then `✦ snapcompact 369K→185K` on the context line.
+
 ## Changes in 0.275.1
 
 - **New agent leads the Agents sheet** (user, 2026-11-27), above Needs

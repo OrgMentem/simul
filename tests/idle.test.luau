@@ -134,6 +134,18 @@ check("compacted, the full context still cached: a grey note with the summary an
 	and cached.actions.click == "cold-pop=3")
 local paid = note({ tone = "cold", ttl = 3600 }, { context = 0.037, context_tokens = 37000, compaction = summary })
 check("once a send pays for the cache: the cold note, as before", paid.role == "ar.context.neutral" and paid.total == "summary 369K→37K")
+local manual = { id = "m1", method = "snapcompact", reason = "manual", at = now - 60, before = 74000, after = 36000, goals = {}, user_since = 0, undo = "none" }
+local snapped = note({ tone = "warm", deadline = now + 3000, ttl = 3600 }, { context = 0.036, context_tokens = 36000, compaction = manual })
+check("a compaction you ran shows on the context line until the next prompt, grey in the model's place",
+	string.find(snapped.total, "snapcompact 74K→36K", 1, true) ~= nil and string.sub(snapped.role, 1, 16) == "ar.context.model"
+		and string.find(snapped.title, "no prompt since", 1, true) ~= nil, snapped.total)
+local snapped_cold = note({ tone = "cold", ttl = 3600 }, { context = 0.185, context_tokens = 185000, compaction = manual })
+check("cold after a compaction you ran: the note names it in the warning colour, the price in the title",
+	snapped_cold.role == "ar.context.neutral" and snapped_cold.total == "\u{f0068} snapcompact 74K→36K"
+		and string.find(snapped_cold.title, "cold · next send", 1, true) ~= nil, snapped_cold.total)
+local prompted = table.clone(manual)
+prompted.user_since = 1
+check("a prompt since takes the compaction's note away", string.find(note({ tone = "warm", deadline = now + 3000, ttl = 3600 }, { compaction = prompted }).total, "74K", 1, true) == nil)
 
 -- A crew tab draws its member with a copy of the roster's `ui` (Crew.card),
 -- under the crew's card: the context choices a tap opened (the roster's own

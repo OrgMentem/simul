@@ -597,8 +597,19 @@ do
 	check("an old sent reply's arrow does not fly off again", stale == nil)
 	local _, held = arrow_of("confirming", "continue", "steer")
 	check("a send omp holds for a mode shows a clock and omp's word for the mode, not a sentence", held ~= nil and glyph_of(held) == "clock" and Fake.text(held) == "steer")
-	local said, detail_line = arrow_of("sent", "", nil, "ran in omp: what it opens is in its pane")
-	check("a sent slash command keeps its line, and no arrow", detail_line ~= nil and said == nil)
+	local said, detail_line = arrow_of("sent", "", nil, "omp opened Models in its pane")
+	check("a sent slash command with words keeps its line, and no arrow", detail_line ~= nil and said == nil)
+	do
+		local c2 = ctx_of({ open = 101 })
+		local d2 = Reply.draft(c2.ui, by_pane(c2.list, 101), NOW)
+		d2.state, d2.sent_text, d2.detail = "confirming", "/handoff", "Compacting context in the background…"
+		local running = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state")
+		check("a command omp works on breathes its glyph above the field, its progress in the title only",
+			running ~= nil and glyph_of(running) == "send" and Fake.text(running) == ""
+				and Fake.by_key(running, "g").p.title == "Compacting context in the background…")
+		d2.state, d2.detail = "sent", nil
+		check("a command that succeeded leaves no line", Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state") == nil)
+	end
 	-- A quick reply shows on its chip: it pulses on its way and flashes once
 	-- sent, with no line and no arrow flying off the field. While the field
 	-- has the keys (the chips are hidden), the send keeps its line.
@@ -627,8 +638,9 @@ do
 		d2.state = "sending"
 		local card2 = card_of(app_of(c2), by_pane(c2.list, 101))
 		check("a send in flight cannot be sent again from the card", not has_act(card2, "send=101"))
-		d2.state, d2.detail = "sent", "ran in omp: what it opens is in its pane"
-		check("a sent detail is green and a failed one red", Fake.has_class(Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state"), "is-ok"))
+		d2.state, d2.detail = "sent", "omp opened Models in its pane"
+		local kept = Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state")
+		check("a sent command's words are muted, not a success colour", kept ~= nil and not Fake.has_class(kept, "is-ok") and not Fake.has_class(kept, "is-bad"))
 		d2.state, d2.detail = "not_sent", "not sent: the agent changed"
 		check("a failed send is red", Fake.has_class(Fake.by_key(card_of(app_of(c2), by_pane(c2.list, 101)), "state"), "is-bad"))
 	end
@@ -2249,9 +2261,9 @@ do
 	draft.state = "sent"
 	local working = card_of(app_of(sent), by_pane(sent.list, 105))
 	check("a plain sent leaves no line on the card of an agent that now works", Fake.by_key(working, "state") == nil)
-	draft.detail = "ran in omp: what it opens is in its pane"
+	draft.detail = "omp opened Models in its pane"
 	working = card_of(app_of(sent), by_pane(sent.list, 105))
-	check("a sent detail shows on that card", Fake.by_key(working, "state") ~= nil and Fake.by_key(working, "state").p.text == "ran in omp: what it opens is in its pane" and Fake.has_class(Fake.by_key(working, "state"), "is-ok"))
+	check("a sent detail shows on that card", Fake.by_key(working, "state") ~= nil and Fake.by_key(working, "state").p.text == "omp opened Models in its pane")
 	draft.state, draft.detail = "not_sent", "not sent: the agent changed"
 	check("a failed send shows its reason on that card", Fake.text(Fake.by_key(card_of(app_of(sent), by_pane(sent.list, 105)), "state")) == "Not sent: the agent changed")
 	draft.state, draft.detail = "confirming", nil

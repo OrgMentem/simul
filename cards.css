@@ -1695,9 +1695,6 @@
 	color: var(--t2);
 	overflow-wrap: anywhere;
 }
-.ar-draft-state.is-ok {
-	color: var(--sf-c-success);
-}
 .ar-draft-state.is-bad {
 	color: var(--sf-c-error);
 }

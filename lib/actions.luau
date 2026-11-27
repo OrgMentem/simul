@@ -1756,10 +1756,11 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, previous: string?)
 	})
 	if outcome.state == "pending" then
 		if ctx.now >= d.deadline then
+			-- No result in the wait is an unknown outcome, never a success (C11).
 			if command.name == "handoff" then
 				return "unconfirmed", "omp did not confirm the handoff"
 			end
-			return "sent", "ran in omp"
+			return "unconfirmed", "omp showed no result"
 		end
 		return "confirming", outcome.detail
 	end

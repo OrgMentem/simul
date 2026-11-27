@@ -401,27 +401,28 @@ function Commands.opened(layer: any): string?
 end
 
 export type Outcome = {
-	-- "pending": nothing yet; "sent": it ran; "failed": omp refused it or it
-	-- failed, `detail` in omp's words.
+	-- "pending": nothing yet (`detail`: omp's progress, for the breathing
+	-- glyph's title); "sent": it ran; "failed": omp refused it or it failed,
+	-- `detail` in omp's words.
 	state: "pending" | "sent" | "failed",
+	-- On "sent", words only for what the card shows nowhere else: a
+	-- consequence or a next step (C11). A success shows as the change it made
+	-- (the context line after a compaction, the model after /switch), and its
+	-- send glyph's flight; nil then.
 	detail: string?,
 }
 
--- A compaction's head as the card says it: "Handed-off · 66K → 10K tokens"
--- gives "context handed off · 66K → 10K tokens".
-local function compaction_text(row: any): string
-	local head = text_of({ p = { spans = if type(row.p) == "table" then row.p.head else nil } }, Commands.TEXT)
-	if head == "" then
-		return "context compacted"
+-- omp draws a command's success line in its accent colour after a check icon
+-- ("New session started", "Context handed off and compacted in place").
+local function accented(row: any): boolean
+	local p = row.p
+	for _, span in (if type(p) == "table" and type(p.spans) == "table" then p.spans else {}) do
+		if type(span) == "table" and type(span.s) == "string" and string.find(span.s, "accent", 1, true) ~= nil
+			and string.find(span.s, "icon", 1, true) == nil then
+			return true
+		end
 	end
-	local first, rest = string.match(head, "^(%S+)(.*)$")
-	first = string.gsub(string.lower(first or head), "%-", " ")
-	return "context " .. first .. (rest or "")
-end
-
--- A toast's first sentence: omp's status lines go on with key hints.
-local function first_sentence(text: string): string
-	return string.match(text, "^(.-%.)%s") or text
+	return false
 end
 
 -- One read of a pane for a command's outcome.
@@ -466,7 +467,7 @@ end
 -- toast. The turn keeps drawing its own rows and can even finish before the
 -- handoff does.
 local function handoff_outcome(look: Look): Outcome
-	local divider: string? = nil
+	local divider = false
 	local complete = false
 	local started = look.previous == HANDOFF_PROGRESS or look.handing_off == true
 	for _, row in look.rows do
@@ -488,19 +489,19 @@ local function handoff_outcome(look: Look): Outcome
 				complete = true
 			elseif not look.rebuilt and string.sub(words, 1, #HANDOFF_PROGRESS) == HANDOFF_PROGRESS then
 				started = true
-				complete, divider = false, nil
+				complete, divider = false, false
 			end
 		elseif role == "omp.compaction" then
 			local head = row.p.head
-			divider = if type(head) == "table" and type(head[1]) == "table" and head[1].t == "Handed-off"
-				then compaction_text(row) else nil
+			divider = type(head) == "table" and type(head[1]) == "table" and head[1].t == "Handed-off"
 		end
 	end
 	-- A second handoff may be refused just before the first one finishes.
 	-- Its redraw erases that refusal. Require this send's start, not just
-	-- the first handoff's completion toast or divider in the replay.
-	if started and (complete or (divider ~= nil and not look.rebuilt)) then
-		return { state = "sent", detail = divider or "Compaction complete" }
+	-- the first handoff's completion toast or divider in the replay. The
+	-- context line shows the result (lib/v_cold.luau `V.line`).
+	if started and (complete or (divider and not look.rebuilt)) then
+		return { state = "sent" }
 	end
 	return { state = "pending", detail = if started then HANDOFF_PROGRESS else RUNNING.handoff }
 end
@@ -511,16 +512,16 @@ function Commands.outcome(name: string, text: string, look: Look): Outcome
 		return handoff_outcome(look)
 	end
 	local context = Commands.kind(name) == "context"
-	local compaction: any? = nil
+	local compacted = false
 	local notice: string? = nil
-	local toast: string? = nil
+	local done = false
 	local said: string? = nil
 	local typed, ran, turned = false, false, false
 	local command = plain(text)
 	for _, row in look.rows do
 		local role = role_of(row)
 		if role == "omp.compaction" then
-			compaction = row
+			compacted = true
 		elseif look.rebuilt then
 			continue
 		elseif role == "omp.notice.error" or role == "omp.notice.warning" then
@@ -530,7 +531,9 @@ function Commands.outcome(name: string, text: string, look: Look): Outcome
 				notice = words
 			end
 		elseif role == "omp.toast.status" or row.k == "toast" then
-			toast = toast or first_sentence(text_of(row, Commands.TEXT))
+			-- omp's status toasts confirm what changed ("Session-only model:
+			-- …" after /switch), which the card shows itself.
+			done = done or text_of(row, Commands.TEXT) ~= ""
 		elseif role == "omp.bash" or role == "omp.eval" then
 			ran = true
 		elseif role == "omp.assistant" or role == "omp.user.synthetic" then
@@ -552,17 +555,21 @@ function Commands.outcome(name: string, text: string, look: Look): Outcome
 				typed = true
 			end
 		elseif role == nil and row.k == "text" then
-			local words = text_of(row, Commands.TEXT)
-			if words ~= "" then
-				said = said or words
+			if accented(row) then
+				done = true
+			else
+				local words = text_of(row, Commands.TEXT)
+				if words ~= "" then
+					said = said or words
+				end
 			end
 		end
 	end
 	-- A compaction that a context command asked for wins over the warnings an
 	-- automatic one may write beside it. Another command's look at a drawn
 	-- again transcript cannot tell its own rows.
-	if compaction ~= nil and context then
-		return { state = "sent", detail = compaction_text(compaction) }
+	if compacted and context then
+		return { state = "sent" }
 	end
 	if notice ~= nil then
 		return { state = "failed", detail = notice }
@@ -570,20 +577,14 @@ function Commands.outcome(name: string, text: string, look: Look): Outcome
 	if typed then
 		return { state = "sent", detail = if CODE[name] or name == CONTINUE then "omp sent it to the model as a message" else "omp has no /" .. name .. " command: it sent the text to the model" }
 	end
-	if name == CONTINUE and (turned or look.working ~= nil) then
-		return { state = "sent", detail = "omp continues" }
-	end
-	if ran and CODE[name] then
-		return { state = "sent", detail = "ran in omp" }
-	end
-	if compaction ~= nil and not look.rebuilt then
-		return { state = "sent", detail = compaction_text(compaction) }
+	if (name == CONTINUE and (turned or look.working ~= nil)) or (ran and CODE[name]) or (compacted and not look.rebuilt) then
+		return { state = "sent" }
 	end
 	if look.opened ~= nil then
 		return { state = "sent", detail = "omp opened " .. look.opened .. " in its pane" }
 	end
-	if toast ~= nil and toast ~= "" then
-		return { state = "sent", detail = toast }
+	if done then
+		return { state = "sent" }
 	end
 	if said ~= nil then
 		return { state = "sent", detail = said }
@@ -592,7 +593,7 @@ function Commands.outcome(name: string, text: string, look: Look): Outcome
 		return { state = "pending", detail = look.working }
 	end
 	if look.settled then
-		return { state = "sent", detail = "ran in omp" }
+		return { state = "sent" }
 	end
 	return { state = "pending", detail = if context then RUNNING[name] else nil }
 end

@@ -99,14 +99,15 @@ for _, text in { "/handoff keep the plan", "/compact handoff keep the plan" } do
 		check(text .. ": a refusal wins over another handoff's completion",
 			refused.state == "failed" and refused.detail == Commands.text_of(refusal, Commands.TEXT), refused.detail)
 	end
-	check(text .. ": completion toast", receipt({ base, started, complete }).detail == "Compaction complete")
+	local done = receipt({ base, started, complete })
+	check(text .. ": the completion toast ends it, with no words", done.state == "sent" and done.detail == nil)
 	check(text .. ": an earlier completion is not the new handoff's", receipt({ base, complete, started }).state == "pending")
 	local cut = receipt({ base, started, handed })
-	check(text .. ": a fresh handoff divider shows its token counts", cut.state == "sent" and cut.detail == "context handed off · 66K → 10K tokens")
+	check(text .. ": a fresh handoff divider ends it, with no words (the context line shows it)", cut.state == "sent" and cut.detail == nil)
 	check(text .. ": a rebuild can erase this command's refusal and show the first handoff's result",
 		receipt({ handed, complete }, "gone").state == "pending" and receipt({ started, handed, complete }, "gone").state == "pending")
 	local rebuilt = receipt({ handed, complete }, "gone", running.detail)
-	check(text .. ": an observed start and completion survive separate polls", rebuilt.state == "sent" and rebuilt.detail == cut.detail)
+	check(text .. ": an observed start and completion survive separate polls", rebuilt.state == "sent" and rebuilt.detail == nil)
 end
 
 -- omp 19's TUI handoff, as a sandbox omp 19.2.0 drew it (2026-11-26): no
@@ -136,12 +137,12 @@ do
 	check("handoff: the dock label is the start", writing.state == "pending" and writing.detail == "Compacting context in the background…", writing.detail)
 	local redrawn = { k = "col", c = { { id = "3~1", k = "col", p = { role = "omp.assistant" } }, divider("Handed-off"), status("5~1", "Compaction complete") } }
 	local done = outcome("handoff", "/handoff", redrawn, "base", nil, nil, true, false, writing.detail)
-	check("handoff: the redraw ends it with its token counts", done.state == "sent" and done.detail == "context handed off · 66K → 10K tokens", done.detail)
+	check("handoff: the redraw ends it, with no words", done.state == "sent" and done.detail == nil, done.detail)
 end
 
--- /switch: a toast, its first sentence.
+-- /switch: its toast is the success; the context line shows the new model.
 local switched = outcome("switch", "/switch openai-codex/gpt-6.1-terra", tree("switched"), "2k")
-check("switch: the toast's first sentence", switched.state == "sent" and switched.detail == "Session-only model: openai-codex/gpt-6.1-terra.", switched.detail)
+check("switch: the toast is a success with no words", switched.state == "sent" and switched.detail == nil, switched.detail)
 
 -- Bare /model: the picker in the layer.
 local picked = outcome("model", "/model", tree("switch_before"), "2k", nil, tree("picker_layer"))
@@ -165,7 +166,8 @@ local auto = { id = "main", k = "col", c = {
 	{ id = "0", k = "card", p = { role = "omp.user" } },
 	{ id = "a", k = "row", p = { role = "omp.notice.warning" }, c = { { id = "a.1", k = "text", p = { spans = { { t = "compaction: snapcompact: kept history alone exceeds the context budget." } } } } } },
 } }
-check("auto compaction warnings are skipped", outcome("usage", "/usage", auto, "0", nil, nil, true).detail == "ran in omp")
+local skipped = outcome("usage", "/usage", auto, "0", nil, nil, true)
+check("auto compaction warnings are skipped", skipped.state == "sent" and skipped.detail == nil)
 
 -- A turn's own notice is not a command's sent beside it; the toast is.
 local beside = { id = "main", k = "col", c = {
@@ -174,16 +176,17 @@ local beside = { id = "main", k = "col", c = {
 	{ id = "t", k = "toast", p = { role = "omp.toast.status", text = "Session-only model: x/y. Use M." } },
 } }
 local aside = outcome("switch", "/switch x/y", beside, "0", nil, nil, false, true)
-check("beside a turn: its notice is skipped, the toast counts", aside.state == "sent" and aside.detail == "Session-only model: x/y.", aside.detail)
+check("beside a turn: its notice is skipped, the toast counts", aside.state == "sent" and aside.detail == nil, aside.detail)
 check("at the prompt: a new notice is the command's", outcome("switch", "/switch x/y", beside, "0").state == "failed")
 check("beside a turn: a notice naming a model is no /model failure", outcome("model", "/model", beside, "0", nil, tree("picker_layer"), false, true).detail == "omp opened Models in its pane")
 
 -- No baseline (its read failed): no row can be told new.
-check("no baseline: old rows are not the outcome", outcome("switch", "/switch x", tree("failed"), nil, nil, nil, true).detail == "ran in omp")
+local unknown = outcome("switch", "/switch x", tree("failed"), nil, nil, nil, true)
+check("no baseline: old rows are not the outcome", unknown.state == "sent" and unknown.detail == nil)
 -- The transcript drawn again: only a compaction counts, and only for a
 -- context command.
 local redrawn = outcome("switch", "/switch x", tree("handed_off"), "gone", nil, nil, true)
-check("drawn again: another command's look ignores the old rows", redrawn.detail == "ran in omp", redrawn.detail)
+check("drawn again: another command's look ignores the old rows", redrawn.state == "sent" and redrawn.detail == nil, redrawn.detail)
 check("drawn again: an old notice does not resolve a handoff", outcome("handoff", "/handoff", tree("failed"), "gone", nil, nil, true).state == "pending")
 
 -- A text with runs of space matches its message as drawn.
@@ -193,9 +196,13 @@ local spaced = { id = "main", k = "col", c = {
 } }
 check("typed: runs of space still match", string.find(outcome("frob", "/frob  two\n  lines", spaced, "0").detail or "", "sent the text to the model", 1, true) ~= nil)
 
--- omp's icons are private-use characters: left out.
-local icon = { id = "main", k = "col", c = { { id = "0", k = "card" }, { id = "t", k = "toast", p = { role = "omp.toast.status", text = "Saved \u{F0635} M. Next." } } } }
-check("icons are left out", outcome("x", "/x", icon, "0").detail == "Saved M.", outcome("x", "/x", icon, "0").detail)
+-- A text from omp keeps its words, without omp's icons (private-use
+-- characters); a line in omp's accent colour is its success line, so no words.
+local icon = { id = "main", k = "col", c = { { id = "0", k = "card" }, { id = "t", k = "text", p = { spans = { { t = "Saved \u{F0635} M. Next." } } } } } }
+check("a text from omp keeps its words, icons left out", outcome("x", "/x", icon, "0").detail == "Saved M. Next.", outcome("x", "/x", icon, "0").detail)
+local fresh = { id = "main", k = "col", c = { { id = "0", k = "card" }, { id = "t", k = "text", p = { spans = { { s = "accent icon", t = "\u{F00C}" }, { s = "accent", t = "New session started" } } } } } }
+local started_new = outcome("new", "/new", fresh, "0")
+check("omp's accent success line is a success with no words", started_new.state == "sent" and started_new.detail == nil, started_new.detail)
 
 -- Rows: after the send, at most ROWS.
 local many = { id = "main", k = "col", c = {} }
@@ -245,7 +252,8 @@ end
 local function user_row(id: string, text: string): any
 	return { id = id, k = "card", p = { role = "omp.user" }, c = { { id = id .. ".tools", k = "row", p = { role = "omp.user.tools" }, c = { { id = id .. ".t", k = "text", p = { spans = { { t = "06:39 PM" } } } } } }, { id = id .. ".1", k = "md", p = { text = text } } } }
 end
-check("continue: omp's working label is it going on", Commands.outcome("continue", "c", look({}, "Working…")).detail == "omp continues")
+local going = Commands.outcome("continue", "c", look({}, "Working…"))
+check("continue: omp's working label is it going on, with no words", going.state == "sent" and going.detail == nil)
 check("continue: a new assistant row is it going on", Commands.outcome("continue", "c", look({ { id = "a", k = "col", p = { role = "omp.assistant" } } })).state == "sent")
 check("continue: nothing yet waits", Commands.outcome("continue", ".", look({})).state == "pending")
 check("continue: a lone c as your message went to the model", Commands.outcome("continue", "c", look({ user_row("u", "c") })).detail == "omp sent it to the model as a message")

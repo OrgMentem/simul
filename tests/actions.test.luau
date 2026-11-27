@@ -532,7 +532,7 @@ do
 	check("slash: a command that shows nothing waits a moment", tick(model_acks, idle_ctx).acks["900.b1.8"].status == "confirming")
 	idle_ctx.now = NOW + 5
 	local settled = tick(model_acks, idle_ctx).acks["900.b1.8"]
-	check("slash: then it counts as run", settled.status == "sent" and settled.detail == "ran in omp", show(settled))
+	check("slash: then it counts as run, with no words", settled.status == "sent" and settled.detail == nil, show(settled))
 	-- A handoff: omp's words come back from its surface, read after the
 	-- transcript's newest node before the send.
 	local hand_world = new_world()
@@ -1249,7 +1249,7 @@ do
 	table.insert(world.messages[5], { role = "bash", text = "echo hi" })
 	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
-	check("code: its run is the receipt", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.1").detail == "ran in omp", show(ack_of(acks, "900.b1.1")))
+	check("code: its run is the receipt, with no words", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.1").detail == nil, show(ack_of(acks, "900.b1.1")))
 
 	Actions.reset()
 	world = new_world()
@@ -1288,7 +1288,7 @@ do
 	table.insert(world.messages[5], assistant("Going on with the parser."))
 	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
-	check("continue: omp's new reply is the receipt", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.1").detail == "omp continues", show(ack_of(acks, "900.b1.1")))
+	check("continue: omp's new reply is the receipt, with no words", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.1").detail == nil, show(ack_of(acks, "900.b1.1")))
 
 	Actions.reset()
 	world = new_world()

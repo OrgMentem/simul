@@ -62,25 +62,24 @@ The card shows send results and warnings above the reply field; only the three w
 ## Slash commands
 
 A message starting with `/name` runs through omp's composer, even during a turn.
-It skips the steer and follow-up choices. Read the result on the card:
+It skips the steer and follow-up choices. The card shows words only for a failure or for something you must know or do:
 
-| What omp shows | What the card says |
+| What omp shows | What the card shows |
 | --- | --- |
+| Omp works on the command | A send glyph that pulses above the field. Hover it for omp's progress, such as `Compacting context in the background…`. |
+| Success | The glyph goes. The change shows where it lives: after a compaction the context line says, for example, `✦ handoff 66K→10K` until the next prompt; after `/switch` the context line shows the new model. |
 | Warning or error | omp's words in red. Your text stays in the field. |
-| Handoff starts | `Compacting context in the background…` until omp reports the result. |
-| Compaction finishes | For example, `context handed off · 66K → 10K tokens`. |
-| Status notice | The first sentence of omp's notice, such as the model name after `/switch`. |
 | Picker or another screen | For example, `omp opened Models in its pane`. Use the picker there. |
 | Unknown command | `omp has no /name command: it sent the text to the model`. |
-| Nothing after three seconds at the prompt | `ran in omp` for an ordinary command. |
+| Another text from omp | omp's words, in grey. |
+| No result in the wait | `omp showed no result`. The command comes back to an empty field. |
 
-A result stays above the field until you edit the field or send again, or until a new prompt starts a turn.
+A grey line stays above the field until you edit the field or send again, or until a new prompt starts a turn.
 That prompt can also come from omp's own pane or from another agent.
 
 `/handoff` and `/compact handoff` prepare a summary in the same session while the current response continues.
 Other compaction modes wait under **after the turn**; choose **×** to cancel.
 The card waits up to five minutes for a context command, or 30 seconds for other commands.
-If omp shows no result for the handoff, the card reports it as unconfirmed.
 
 Use `/switch NAME` to change this session's model. Simul refuses `/model NAME`; `/model` alone opens the picker.
 See [Right-click menus](../reference/menus.md#change-omps-context-or-model) for context and model actions.
@@ -185,7 +184,7 @@ Change the buttons, their order, their prompts and when they appear in [**Settin
 | **then test** | Working | A follow-up to run the tests and fix failures before reporting. |
 
 omp treats a lone `c` or `.` as “continue” without adding a message to the transcript.
-The card says `omp continues` when work resumes. **After the turn** queues it instead. Other agents get the literal text.
+The card shows the agent working again when work resumes. **After the turn** queues it instead. Other agents get the literal text.
 
 ### Answer buttons
 
@@ -233,4 +232,4 @@ After unconfirmed delivery, the card warns that the text may have arrived. A qui
 omp runs text starting with `!` as a shell command. It treats `$ ` as Python, except for a pasted shell prompt
 such as `$ git status`, which it sends as a message. Check the warning before sending again: **the second send runs the command**.
 This also applies to quick replies. Editing the text clears the warning. If the card is off screen, look in the dock.
-The card says `ran in omp` when omp shows the run, or gives omp's reason if another command prevents it.
+The send glyph goes when omp shows the run. If another command prevents it, the card gives omp's reason.

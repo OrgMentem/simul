@@ -442,11 +442,19 @@ end
 -- meter) as its nerd-font glyph: the context line's note is text.
 local COMPACT_GLYPH = "\u{f0068}"
 
+-- The context line's word for each compaction method (the feed's
+-- `compaction.method`; nil is omp's summary by the model).
+local METHODS: { [string]: string } = { remote = "server compaction", snapcompact = "snapcompact", handoff = "handoff", soft = "soft compaction" }
+
 -- The open card's context line (user, 2026-11-17, round 4 of the idle
 -- compaction prototype: the words go here, not in the header, which keeps
 -- its room for the title). Its note on the right says what Simul knows about
 -- the context beyond its size:
 --   the model, as before;
+--   after a compaction that was not omp's idle one (a slash command, a
+--   choice in the drawer, omp at its context limit), until the next prompt:
+--     "✦ snapcompact 74K→36K" (user, 2026-11-27: "show the success on the
+--     ctx line like idle compaction", not as words under the field);
 --   in the cache's last quarter, before omp compacts it while idle, when:
 --     "✦ compacts in 9m";
 --   after the compaction, while the full context is still cached behind the
@@ -457,6 +465,13 @@ local COMPACT_GLYPH = "\u{f0068}"
 function V.line(ctx: any, agent: any): any
 	local node = U.context_line(agent.context, agent.context_total, ModelRole.label(ModelRole.session_roles(ctx.model_roles, agent.role_overrides), agent.current_model, agent.model_role, ctx.model_cycle), agent.context_thresholds)
 	local neutral = if string.sub(node.p.role, -8) == ".neutral" then ".neutral" else ""
+	-- A compaction that was not omp's idle one, before the next prompt.
+	local c = agent.compaction
+	local ran: string? = nil
+	if c ~= nil and c.reason ~= "idle" and c.user_since == 0 and c.before ~= nil and c.after ~= nil then
+		ran = COMPACT_GLYPH .. " " .. (if c.method ~= nil then METHODS[c.method] or c.method else "compaction") .. " "
+			.. Cold.short(c.before) .. "→" .. Cold.short(c.after)
+	end
 	local f = facts(ctx, agent)
 	if f ~= nil and warns(ctx, agent, f) then
 		local summary = f.summary
@@ -464,9 +479,11 @@ function V.line(ctx: any, agent: any): any
 			node.p.role = "ar.context.model" .. neutral
 			node.p.total = COMPACT_GLYPH .. " compacted " .. Cold.short(summary.before) .. "→" .. Cold.short(summary.after) .. " · full context " .. cached_for(f, ctx.now)
 		else
-			-- The cold note takes the right end as before, so the line drops its model role.
+			-- The cold note takes the right end as before, so the line drops its
+			-- model role; after a compaction you ran it names that compaction,
+			-- in the same warning colour (its price is in the title).
 			node.p.role = "ar.context" .. neutral
-			node.p.total = if summary ~= nil then "summary " .. Cold.short(summary.before) .. "→" .. Cold.short(summary.after) else "cold " .. Cold.short(f.tokens)
+			node.p.total = if summary ~= nil then "summary " .. Cold.short(summary.before) .. "→" .. Cold.short(summary.after) else ran or "cold " .. Cold.short(f.tokens)
 		end
 		-- The plan picked in the drawer takes the note's words (the side and
 		-- colour stay): "on send: snapcompact · smol".
@@ -479,6 +496,12 @@ function V.line(ctx: any, agent: any): any
 			.. Cold.short(f.tokens) .. (if f.here.price ~= nil then " ≈ " .. Cold.money(f.here.price) else " tokens")
 			.. (if f.undo ~= nil then " · full context cached for " .. cached_for(f, ctx.now) else "")
 		node.p.actions = { click = "cold-pop=" .. tostring(agent.pane) }
+		return node
+	end
+	if ran ~= nil then
+		node.p.role = "ar.context.model" .. neutral
+		node.p.total = ran
+		node.p.title = "Compacted " .. Cold.short(c.before) .. " → " .. Cold.short(c.after) .. " tokens; no prompt since"
 		return node
 	end
 	local cache = agent.cache

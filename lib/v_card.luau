@@ -524,29 +524,37 @@ local QUEUE_TITLE: { [string]: string } = {
 	follow_up = "Queued: omp takes it when this turn ends",
 }
 
--- A send the field's arrow shows by itself (user, 2026-11-04: "I'd rather see
--- a quick sending animation or something other than 'sent' text"): the arrow
--- breathes while the send is on its way (a `clock` while omp holds it, a
--- `stop` while the turn stops first) and flies off once the agent has it
--- (cards.css `is-flying`, `is-sent`). A send that says more (a slash
--- command's detail) keeps its line, and so does a steer or follow-up omp
--- holds, which names how.
-local function quiet_send(draft: C.Draft): boolean
-	if draft.stopping or draft.after_turn or draft.detail ~= nil then
-		return false
-	end
-	local state = draft.state
-	if state == "sent" or state == "sending" then
-		return true
-	end
-	return (state == "queued" or state == "confirming") and (draft.mode == nil or draft.mode == "interrupt")
-end
-
 -- Whether the send in flight is a slash command: omp runs it beside the
 -- turn, never from its queue (lib/commands.luau). A lone `c` sent to go after
 -- the turn waits in omp's queue like any follow-up.
 local function commanding(draft: C.Draft): boolean
 	return draft.sent_text ~= nil and C.is_command(draft.sent_text) and not (draft.mode == "follow_up" and C.continues(draft.sent_text))
+end
+
+-- A send the field's arrow shows by itself (user, 2026-11-04: "I'd rather see
+-- a quick sending animation or something other than 'sent' text"): the arrow
+-- breathes while the send is on its way (a `clock` while omp holds it, a
+-- `stop` while the turn stops first) and flies off once the agent has it
+-- (cards.css `is-flying`, `is-sent`). A slash command omp works on has left
+-- the field (Reply.on_ack `release`), so its glyph breathes in a line of its
+-- own; a steer or follow-up omp holds keeps its line, which names how; a sent
+-- command keeps one only for words the card shows nowhere else
+-- (lib/commands.luau `Outcome`).
+local function quiet_send(draft: C.Draft): boolean
+	if draft.stopping or draft.after_turn then
+		return false
+	end
+	local state = draft.state
+	if state == "sent" then
+		return draft.detail == nil
+	end
+	if state == "sending" then
+		return true
+	end
+	if state == "confirming" and commanding(draft) then
+		return false
+	end
+	return (state == "queued" or state == "confirming") and (draft.mode == nil or draft.mode == "interrupt")
 end
 
 -- The glyph a send on its way breathes as, nil when it is not on its way.
@@ -575,7 +583,9 @@ local function pending_label(draft: C.Draft): string
 	elseif pending_glyph(draft) == "clock" then
 		return if draft.mode ~= nil and QUEUE_TITLE[draft.mode] ~= nil then QUEUE_TITLE[draft.mode] else "Queued: omp has it and has not taken it yet"
 	elseif draft.state == "confirming" and commanding(draft) then
-		return "Sent: waiting for what omp shows"
+		-- omp's progress words ("Compacting context in the background…")
+		-- go in the title only (C11).
+		return draft.detail or "Sent: waiting for what omp shows"
 	elseif draft.state == "confirming" then
 		return "Sent: waiting for omp to confirm"
 	end
@@ -587,9 +597,10 @@ end
 -- the cause, led by the failed glyph that shakes once as the line appears
 -- (none for `delivery not confirmed`, which is not a known failure).
 -- `shown`: what carries a plain send is on screen (the field's arrow for typed
--- text, the tapped chip for a quick reply), so the line stays out. A plain
--- `sent` never has a line; a slash command's detail does. The line sits right
--- above its field (`outcome_rows`, `dialog_field`), never under it.
+-- text, the tapped chip for a quick reply), so the line stays out. A `sent`
+-- line holds only a command's consequence ("omp opened Models in its pane"),
+-- in the muted text colour: a success shows as what it changed. The line sits
+-- right above its field (`outcome_rows`, `dialog_field`), never under it.
 local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 	local state = draft.state
 	local glyph = pending_glyph(draft)
@@ -600,10 +611,7 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 		local kids: { any } = { U.wait_glyph(glyph, pending_label(draft), "g") }
 		if draft.after_turn then
 			table.insert(kids, U.text("ar-qwait", "after the turn", "mode"))
-		elseif draft.detail ~= nil and state == "confirming" then
-			-- What omp shows while it works on a slash command.
-			table.insert(kids, U.text("ar-draft-text", draft.detail, "t"))
-		elseif draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") then
+		elseif draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") and not commanding(draft) then
 			table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[draft.mode], "mode"))
 		end
 		return U.el("div", { class = "ar-draft-state is-pending", key = "state" }, kids)
@@ -612,7 +620,7 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 		return nil
 	end
 	if state == "sent" then
-		return U.text("ar-draft-state is-ok", draft.detail or "", "state")
+		return U.text("ar-draft-state", draft.detail or "", "state")
 	end
 	if state == "unconfirmed" then
 		return U.text("ar-draft-state is-bad", U.sentence(draft.detail or "Delivery not confirmed"), "state")

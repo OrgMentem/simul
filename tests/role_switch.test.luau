@@ -74,4 +74,46 @@ do
 	check("an unconfirmed press stops with a notice", #sent == before and #notes == 1, table.concat(notes, "; "))
 end
 
+-- An omp started with `--model <fable>`: omp's cycle is smol, default (fable),
+-- slow (probed 2026-11-27, omp 19.2.1). A fake omp answers each press by that
+-- cycle and shows it in the agent; `overrides` is what its feed says.
+do
+	local FABLE = "anthropic/claude-fable-5-2"
+	local cycle = { { GLM, "smol" }, { FABLE, "default" }, { OPUS, "slow" } }
+	local function run(target: string, overrides: { [string]: string }?): ({ string }, { string }, any)
+		local at = 2
+		local agent: any = { current_model = FABLE, model_role = "default", role_overrides = overrides }
+		local sent, notes, queue = {}, {}, {}
+		RoleSwitch.start(30, target, {
+			roles = user, keys = keys,
+			agent = function() return agent end,
+			press = function(chord: string)
+				table.insert(sent, chord)
+				at = (at - 1 + (if chord == "ctrl+p" then 1 else -1)) % #cycle + 1
+				agent = { current_model = cycle[at][1], model_role = cycle[at][2], role_overrides = overrides }
+				return true
+			end,
+			notice = function(text: string) table.insert(notes, text) end,
+			now = function() return 0 end,
+			after = function(_ms: number, fn: () -> ()) table.insert(queue, fn) end,
+		})
+		while #queue > 0 do (table.remove(queue, 1) :: () -> ())() end
+		return sent, notes, agent
+	end
+	local sent, notes, agent = run("slow", { default = FABLE })
+	check("with the feed's overrides, slow is one Ctrl+P", table.concat(sent, " ") == "ctrl+p" and #notes == 0 and agent.model_role == "slow", table.concat(sent, " "))
+	sent, notes = run("default", { default = FABLE })
+	check("with the feed's overrides, fable is already default: nothing to press", #sent == 0 and #notes == 0)
+	-- An older feed writer: Simul plans with default = opus. The second press
+	-- brings the session back where it began, and the switch stops there.
+	sent, notes, agent = run("default", nil)
+	check("a cycle Simul does not know stops when a state comes back",
+		table.concat(sent, " ") == "ctrl+p alt+p" and #notes == 1 and agent.current_model == FABLE, table.concat(sent, " ") .. " | " .. table.concat(notes, "; "))
+	local own = ModelRole.session_roles(user, { default = FABLE })
+	check("the context line names the session's own default", ModelRole.label(own, FABLE, "default") == "default"
+		and ModelRole.label(user, FABLE, "default") == "claude-fable-5-2")
+	check("no overrides keep the global table itself", ModelRole.session_roles(user, {}) == user and ModelRole.session_roles(user, nil) == user)
+	check("a selector list runs its first model", (ModelRole.session_roles(user, { slow = "a/b:max,c/d" }) :: any).slow == "a/b:max")
+end
+
 T.done()

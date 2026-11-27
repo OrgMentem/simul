@@ -80,6 +80,12 @@ thinking level. A role on the session's model with no thinking level of its
 own shows only its name. The current role has no entry; a model chosen for
 this session alone does not count as a role. Switching needs at least two roles.
 
+An omp started with `--model` runs its own `default` role on that model.
+The entries and the role on the context line use this session's own roles,
+so on such an agent `default` names the model it started with. If omp's
+cycle does not match the roles Simul knows, the switch stops as soon as the
+session comes back to a role it had, and a notice says so.
+
 ## Project, session and dialog entries
 
 | Where | Entries |

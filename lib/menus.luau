@@ -272,17 +272,19 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
 		-- session is on the role, so omp records it (lib/role_switch.luau);
 		-- /switch would record "temporary". One entry for each role in omp's
-		-- Ctrl+P cycle (the user's own roles and order), role first, then
-		-- what changes (ModelRole.target). The role the session runs on now
+		-- Ctrl+P cycle (the user's own roles and order, with this agent's own
+		-- selectors: ModelRole.session_roles), role first, then what changes
+		-- (ModelRole.target). The role the session runs on now
 		-- (lib/model_role.luau, omp's own rule) has no entry.
-		local cycle = if roles ~= nil then ModelRole.cycle(roles, nil, nil, order) else nil
-		if roles ~= nil and cycle ~= nil and #cycle > 1 then
+		local own = ModelRole.session_roles(roles, agent.role_overrides)
+		local cycle = if own ~= nil then ModelRole.cycle(own, nil, nil, order) else nil
+		if own ~= nil and cycle ~= nil and #cycle > 1 then
 			table.insert(out, "-")
-			local now_on = ModelRole.current(roles, agent.current_model, agent.model_role, order)
+			local now_on = ModelRole.current(own, agent.current_model, agent.model_role, order)
 			for _, role in cycle do
-				local model = roles[role]
+				local model = own[role]
 				if role ~= now_on and type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
-					table.insert(out, item("role-switch=" .. pane .. ":" .. role, "Switch to " .. Menus.clip(ModelRole.target(roles, role, agent.current_model), "Role")))
+					table.insert(out, item("role-switch=" .. pane .. ":" .. role, "Switch to " .. Menus.clip(ModelRole.target(own, role, agent.current_model), "Role")))
 				end
 			end
 		end

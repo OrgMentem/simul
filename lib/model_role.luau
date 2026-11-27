@@ -11,7 +11,9 @@
 --
 -- The roles and the cycle order are the user's own (omp's `modelRoles` and
 -- `cycleOrder` settings, which the window keeps in kv `model_roles` and
--- `model_cycle`): no role name is fixed here but omp's own `default`.
+-- `model_cycle`): no role name is fixed here but omp's own `default`. One
+-- omp can run some roles on selectors of its own (its `--model` sets
+-- `default`): every role decision for a card takes `ModelRole.session_roles`.
 --
 -- No requires: lib/cold.luau (which lib/contracts.luau requires) uses it.
 
@@ -34,6 +36,24 @@ function ModelRole.order(raw: any): { string }
 			return ModelRole.DEFAULT_ORDER
 		end
 		table.insert(out, name)
+	end
+	return out
+end
+
+-- The roles one session's omp runs on: the user's global `roles` with that
+-- omp's own selectors on top (C.Agent.role_overrides, FEED.md
+-- `role_overrides`). omp 19.2.1 cycles and resolves roles from this merged
+-- table: `omp --model <fable>` cycles smol → default (fable) → slow. With no
+-- overrides, or unknown ones (a feed writer before 0.270.0): `roles`. A
+-- selector list (a project's `slow: [a/b, c/d]`, which omp joins with ",")
+-- runs the first model omp can reach; Simul takes the first.
+function ModelRole.session_roles(roles: { [string]: string }?, overrides: { [string]: string }?): { [string]: string }?
+	if roles == nil or overrides == nil or next(overrides) == nil then
+		return roles
+	end
+	local out = table.clone(roles)
+	for role, selector in overrides do
+		out[role] = string.match(selector, "^([^,]+)") or selector
 	end
 	return out
 end

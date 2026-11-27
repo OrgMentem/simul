@@ -1,5 +1,30 @@
 # Simul changelog
 
+## Changes in 0.271.0
+
+- **Each card's role decisions use its own omp's roles** (user,
+  2026-11-27: "ok, do p2"). `ModelRole.session_roles` lays a card's
+  `role_overrides` (0.270.0) over the global roles, and every role decision
+  for that card reads the result: the menu's **Switch to** entries and their
+  labels, the role on the context line, the switch's Ctrl+P plan, the cold
+  flow's role tabs, its move to a cheaper role and the wait for it, and the
+  host's choice of which cheaper role's prices to publish. An agent started
+  with `--model <fable>` now shows `default` on fable, has no "Switch to
+  default · claude-opus-5-5" entry (omp has no role with plain opus there),
+  and reaches slow with one Ctrl+P. An agent without `role_overrides` (a
+  feed writer before 0.270.0) keeps the global roles. A role's selector list
+  (a project's `slow: [a/b, c/d]`) counts as its first model. The host
+  still publishes the global next cheaper role's price beside the
+  session's own.
+- **A role switch stops when the session comes back to a state it had.**
+  On IDEAS (an older writer) the switch planned with default = opus and
+  pressed Ctrl+P and Alt+P in turn: slow, fable, slow, … until six presses.
+  It now stops after the press that brings back a model and role it already
+  saw (two presses there, back where it began), with the notice "Role not
+  switched: the session came back to a role it had; omp's Ctrl+P cycle may
+  differ from the roles Simul knows for this agent". A Ctrl+P you press in
+  the pane during a switch can end it the same way.
+
 ## Changes in 0.270.1
 
 - **Only omp's feed says which roles a session runs on** (user,

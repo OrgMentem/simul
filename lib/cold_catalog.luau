@@ -6,6 +6,7 @@
 -- publication, including through a host reload.
 local C = require("./contracts")
 local Kv = require("./kv")
+local ModelRole = require("./model_role")
 local Catalog = { KEY = "cold_catalog_v1", MAX_MODELS = 32, MAX_BYTES = 12 * 1024 }
 
 export type Cost = { input: number, output: number, cacheRead: number, cacheWrite: number }
@@ -92,29 +93,44 @@ local function feed_model(parsed: Parsed, feed: any): string?
 end
 
 -- Used models take priority over the role additions when either cap fills.
--- A role addition does not recursively add another cheaper role.
+-- A role addition does not recursively add another cheaper role. A feed whose
+-- omp runs roles on its own selectors (ModelRole.session_roles: `--model`
+-- moves its `default`) also adds the next cheaper role of its own roles; the
+-- global one stays, so a temporary pick on a global role's model keeps it.
 function Catalog.keys(parsed: Parsed, feeds: { any }, roles: any): { string }
+	local global = if type(roles) == "table" then roles else nil
+	local function ladder(own: { [string]: string }?): (string?, string?, string?)
+		if own == nil then return nil, nil, nil end
+		return resolve(parsed, own.slow), resolve(parsed, own.default), resolve(parsed, own.smol)
+	end
 	local used: { [string]: boolean } = {}
+	local targets: { string } = {}
+	local function step_down(key: string, slow: string?, default: string?, smol: string?)
+		local target = if key == slow and default ~= key then default elseif key == default and smol ~= key then smol else nil
+		if target ~= nil then table.insert(targets, target) end
+	end
+	local slow, default, smol = ladder(global)
 	for _, feed in feeds do
 		if type(feed) ~= "table" then continue end
 		local key = feed_model(parsed, feed)
-		if key ~= nil then used[key] = true end
+		if key == nil then continue end
+		used[key] = true
+		step_down(key, slow, default, smol)
+		if type(feed.role_overrides) == "table" and next(feed.role_overrides) ~= nil then
+			step_down(key, ladder(ModelRole.session_roles(global, feed.role_overrides)))
+		end
 	end
-	local slow = if type(roles) == "table" then resolve(parsed, roles.slow) else nil
-	local default = if type(roles) == "table" then resolve(parsed, roles.default) else nil
-	local smol = if type(roles) == "table" then resolve(parsed, roles.smol) else nil
 	local out: { string } = {}
+	for key in used do table.insert(out, key) end
+	table.sort(out)
 	local cheaper: { string } = {}
 	local added: { [string]: boolean } = {}
-	for key in used do
-		table.insert(out, key)
-		local target = if key == slow and default ~= key then default elseif key == default and smol ~= key then smol else nil
-		if target ~= nil and not used[target] and not added[target] then
+	for _, target in targets do
+		if not used[target] and not added[target] then
 			added[target] = true
 			table.insert(cheaper, target)
 		end
 	end
-	table.sort(out)
 	table.sort(cheaper)
 	for _, key in cheaper do table.insert(out, key) end
 	return out

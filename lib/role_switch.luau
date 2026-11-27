@@ -8,6 +8,11 @@
 -- shows another role or model, then plans again from there, until the
 -- session is on the role. The shorter way round wins: omp's backward chord
 -- (the user's `alt+p`) when it is fewer presses and a terminal can type it.
+-- The plan reads the agent's own roles (ModelRole.session_roles): an omp
+-- started with `--model` cycles its own `default`. A press that brings the
+-- session back to a state it had in this switch ends it: Simul's roles do
+-- not match omp's cycle (2026-11-27, IDEAS on an older feed writer: slow,
+-- fable, slow, … until six presses).
 
 local ModelRole = require("./model_role")
 local OmpKeys = require("./omp_keys")
@@ -53,10 +58,11 @@ function RoleSwitch.plan(roles: { [string]: string }, keys: OmpKeys.Bindings, mo
 end
 
 export type Deps = {
-	roles: { [string]: string },
+	roles: { [string]: string }, -- the global roles (kv `model_roles`)
 	order: { string }?, -- omp's `cycleOrder` (ModelRole.order)
 	keys: OmpKeys.Bindings,
-	-- The agent as the roster's list shows it now (nil: gone).
+	-- The agent as the roster's list shows it now (nil: gone); its
+	-- `role_overrides` lay its omp's own selectors over `roles`.
 	agent: () -> any,
 	-- Sends one chord to the agent's pane; false when the action could not go.
 	press: (chord: string) -> boolean,
@@ -77,30 +83,39 @@ end
 function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	if running[pane] then return end
 	local pressed = 0
+	local visited: { [string]: boolean } = {}
 	local function step()
 		local agent = deps.agent()
 		if agent == nil then
 			running[pane] = nil
 			return
 		end
-		local plan = RoleSwitch.plan(deps.roles, deps.keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
+		local roles = ModelRole.session_roles(deps.roles, agent.role_overrides) :: { [string]: string }
+		local plan = RoleSwitch.plan(roles, deps.keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
 		if plan.presses == 0 then
 			running[pane] = nil
 			if plan.why ~= nil then deps.notice("Role not switched: " .. plan.why) end
 			return
 		end
+		local state = seen(agent)
+		if visited[state] then
+			running[pane] = nil
+			deps.notice("Role not switched: the session came back to a role it had; omp's Ctrl+P cycle may differ from the roles Simul knows for this agent")
+			return
+		end
+		visited[state] = true
 		if pressed >= RoleSwitch.MAX_PRESSES or not deps.press(plan.chord :: string) then
 			running[pane] = nil
 			deps.notice("Role not switched: omp did not take the model-cycle key")
 			return
 		end
 		pressed += 1
-		local before, since = seen(agent), deps.now()
+		local since = deps.now()
 		local function wait()
 			local now_agent = deps.agent()
 			if now_agent == nil then
 				running[pane] = nil
-			elseif seen(now_agent) ~= before then
+			elseif seen(now_agent) ~= state then
 				step()
 			elseif deps.now() - since > RoleSwitch.STEP_S then
 				running[pane] = nil

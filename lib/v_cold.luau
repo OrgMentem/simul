@@ -51,9 +51,15 @@ local function data(ctx: any): any
 	return ctx.cold
 end
 
+-- The roles of this agent's omp: the global ones with its own selectors on
+-- top (ModelRole.session_roles); every role decision here takes them.
+local function roles_of(d: any, agent: any): { [string]: string }?
+	return ModelRole.session_roles(if type(d.roles) == "table" then d.roles else nil, agent.role_overrides)
+end
+
 local function facts(ctx: any, agent: any): Cold.Facts?
 	local d = data(ctx)
-	return Cold.facts(agent, ctx.now, d.catalog, d.roles, d.settings, d.order)
+	return Cold.facts(agent, ctx.now, d.catalog, roles_of(d, agent), d.settings, d.order)
 end
 
 local function agent_of(roster: any, pane: number): any
@@ -256,7 +262,7 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 		if not live() then return end
 		local current = agent_of(roster, pane)
 		if current == nil or current.omp_session ~= pending.session then fail(); return end
-		if ModelRole.current(if type(d.roles) == "table" then d.roles else nil, current.current_model, current.model_role, d.order) == plan.role then step(); return end
+		if ModelRole.current(roles_of(d, current), current.current_model, current.model_role, d.order) == plan.role then step(); return end
 		if tern.now() - start > 30000 then fail(); return end
 		tern.timer(300, look)
 	end
@@ -455,7 +461,7 @@ end
 --   once a send pays for the cache, the cold note in the warning colour
 --   (cold.css), as before: "summary 420K→37K", "cold 369K".
 function V.line(ctx: any, agent: any): any
-	local node = U.context_line(agent.context, agent.context_total, ModelRole.label(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle), agent.context_thresholds)
+	local node = U.context_line(agent.context, agent.context_total, ModelRole.label(ModelRole.session_roles(ctx.model_roles, agent.role_overrides), agent.current_model, agent.model_role, ctx.model_cycle), agent.context_thresholds)
 	local neutral = if string.sub(node.p.role, -8) == ".neutral" then ".neutral" else ""
 	local f = facts(ctx, agent)
 	if f ~= nil and warns(ctx, agent, f) then
@@ -541,13 +547,14 @@ local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 		-- Role first; the move tab discloses its model, another than the
 		-- agent's (user, 2026-11-17: "role first, and disclose model when
 		-- relevant").
-		local here = ModelRole.label(if type(d.roles) == "table" then d.roles else nil, agent.current_model, agent.model_role, d.order) or f.here.model.name
+		local roles = roles_of(d, agent)
+		local here = ModelRole.label(roles, agent.current_model, agent.model_role, d.order) or f.here.model.name
 		local tabs = {}
 		for _, alt in { false, true } do
 			local q = if alt then f.cheaper else f.here
 			if q ~= nil then
 				local label = if alt then f.role or q.model.name else here
-				local selector = if alt and f.role ~= nil and type(d.roles) == "table" then d.roles[f.role] else nil
+				local selector = if alt and f.role ~= nil and roles ~= nil then roles[f.role] else nil
 				local sub = if alt then (if type(selector) == "string" then ModelRole.runs(selector) else ModelRole.name(q.key))
 					else ModelRole.name(agent.current_model or q.key) .. (if agent.effort ~= nil then ":" .. agent.effort else "")
 				table.insert(tabs, U.el("button", { key = if alt then "move" else "stay", class = "ar-cold-tab" .. (if alt == move then " is-on" else ""),
@@ -740,7 +747,8 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 	if warm_decision ~= nil then rec_way, rec_reason = warm_decision.rule, warm_decision.reason
 	elseif decision ~= nil then rec_way, rec_reason = decision.rule, decision.reason end
 	local d = data(ctx)
-	local here = ModelRole.label(if type(d.roles) == "table" then d.roles else nil, agent.current_model, agent.model_role, d.order) or f.here.model.name
+	local roles = roles_of(d, agent)
+	local here = ModelRole.label(roles, agent.current_model, agent.model_role, d.order) or f.here.model.name
 	local role = f.role or (if f.cheaper ~= nil then f.cheaper.model.name else "")
 	local names = { warm = "Context", model = "Model", method = "Method", review = "Review" }
 	local function answered(name: string): boolean
@@ -804,7 +812,7 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 		local function sends(q: Cold.Prices): string
 			return "Keep the summary " .. cost(q, "keep") .. " · Snapcompact " .. cost(q, "snap")
 		end
-		local selector = if f.role ~= nil and type(d.roles) == "table" then d.roles[f.role] else nil
+		local selector = if f.role ~= nil and roles ~= nil then roles[f.role] else nil
 		local stay_model = ModelRole.name(agent.current_model or f.here.key) .. (if agent.effort ~= nil then ":" .. agent.effort else "")
 		local move_model = if type(selector) == "string" then ModelRole.runs(selector) else ModelRole.name((f.cheaper :: Cold.Prices).key)
 		-- The agent's role first (user, 2026-11-17: "put the current model
@@ -1124,7 +1132,7 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 			local function look()
 				local current = agent_of(roster, pane)
 				if current == nil or current.omp_session ~= session then redraw(roster); return end
-				if ModelRole.current(if type(d.roles) == "table" then d.roles else nil, current.current_model, current.model_role, d.order) == role then apply(); return end
+				if ModelRole.current(roles_of(d, current), current.current_model, current.model_role, d.order) == role then apply(); return end
 				if tern.now() - start > 30000 then redraw(roster); return end
 				tern.timer(300, look)
 			end

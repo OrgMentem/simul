@@ -204,6 +204,13 @@ do
 	check("a temporary pick on default's model hides no role", switches("anthropic/claude-opus-5-5", "temporary") == "smol default slow", switches("anthropic/claude-opus-5-5", "temporary"))
 	check("a model no role names hides nothing", switches("openai/gpt-x", "temporary") == "smol default slow", switches("openai/gpt-x", "temporary"))
 	check("a single-role cycle offers no switch from a temporary pick", switches("a/b", "temporary", { default = "a/b" }) == "")
+	-- An omp started with `--model <fable>` runs its own default on fable
+	-- (C.Agent.role_overrides): on fable it is on default, and slow is one switch.
+	local ideas = Menus.agent(agent(26, "idle", "idle", { omp = current, current_model = "anthropic/claude-fable-5-2", model_role = "default",
+		role_overrides = { default = "anthropic/claude-fable-5-2" } }), "agents", NOW, user) or {}
+	check("a session's own default: no default entry, slow named with its model",
+		not has(ideas, "role-switch=26:default") and entry(ideas, "role-switch=26:slow").label == "Switch to slow · claude-opus-5-5:max"
+			and has(ideas, "role-switch=26:smol"), table.concat(ids(ideas), " "))
 end
 check("a model name that is not a plain id gets no entry", not has(omp_menu, "role-switch=20:slow"))
 check("an agent that is not omp, or not at its prompt or working, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "cmd=21:handoff") and not has(Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}, "cmd=22:handoff"))

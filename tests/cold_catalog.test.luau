@@ -89,6 +89,19 @@ check("usage wins over an older cache model", table.concat(Catalog.keys(parsed, 
 check("an unknown current model does not revive an older cache model", #Catalog.keys(parsed, { { usage = { provider = "p", model = "missing" }, cache = { provider = "p", model = "slow" } } }, {}) == 0)
 check("missing roles add no model", #Catalog.keys(parsed, { feed("slow") }, nil) == 1)
 check("equal slow and default roles still reach smol", table.concat(Catalog.keys(parsed, { feed("slow") }, { slow = "p/slow", default = "p/slow", smol = "p/smol" }), ",") == "p/slow,p/smol")
+do
+	-- An omp started with `--model p/other` runs its default on other: its
+	-- next cheaper role is smol, though the global roles name other nowhere.
+	local started = feed("other")
+	started.role_overrides = { default = "p/other" }
+	check("a feed's own default adds its smol", table.concat(Catalog.keys(parsed, { started }, ROLES), ",") == "p/other,p/smol")
+	check("another feed keeps the global roles", table.concat(Catalog.keys(parsed, { started, feed("slow") }, ROLES), ",") == "p/other,p/slow,p/default,p/smol")
+	-- `--slow p/other`, then /switch to the global slow's model: global
+	-- default stays reachable, so its price stays.
+	local switched = feed("slow")
+	switched.role_overrides = { slow = "p/other" }
+	check("a temporary pick on a global role's model keeps that role's next cheaper", table.concat(Catalog.keys(parsed, { switched }, ROLES), ",") == "p/slow,p/default")
+end
 
 local many, many_feeds = { models = {} }, {}
 for n = 1, 45 do

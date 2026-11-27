@@ -191,9 +191,9 @@ local function cell_trend(col: Facts.Column, cell: Facts.Cell): any?
 	return Shapes.trend(cell.vals[tc.id], Shapes.max_of(col, tc.id), tc.label)
 end
 
--- A cell's facts as both pivots draw them (a folder's line in cards by
--- layer, the layer's row in cards by project): its bits, a button when the
--- layer gives a tap, and at most one chart, the layer's first trend.
+-- A cell's facts on the layer's row in cards by project: its bits, a
+-- button when the layer gives a tap, and at most one chart, the layer's
+-- first trend. Cards by layer put them in columns (lib/v_layer_columns.luau).
 function Shapes.facts(col: Facts.Column, cell: Facts.Cell, bit_nodes: (Facts.Cell) -> { any }, trends: boolean): { any }
 	local bits = U.div("ar-lbits", bit_nodes(cell), "bits")
 	if cell.act ~= nil and cell.tap == nil then

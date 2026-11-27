@@ -422,7 +422,13 @@ card opens the card and shows the remaining header facts.
 
 **Cards by layer** shows one card for each layer that is on, in the layers'
 order. A list card has a line for every project the layer has facts about,
-the most urgent first.
+the most urgent first. The lines share columns: the project names, then one
+column for each fact in the layer's row, then the layer's chart. Numbers
+line up on the right and text on the left. A project without a fact leaves
+that column empty. The longest text, such as Agents' session title or Git's
+branch, takes the free room and ends in "…". Agents' three lanes share one
+column of dots. When a card is too narrow for the facts beside the names,
+every line puts its facts under the project's name.
 A table card has a column for each fact in the layer's row, in that order,
 then its trends as charts. Scroll sideways to see more columns. Project
 names stay on the left. Scroll down to move past the layer's action buttons.

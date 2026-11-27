@@ -19,6 +19,7 @@
 local C = require("./contracts")
 local Facts = require("./facts")
 local Shapes = require("./v_layer_shapes")
+local Columns = require("./v_layer_columns")
 local LayerViews = require("./layer_views")
 local U = require("./ui")
 
@@ -48,23 +49,23 @@ local HEIGHT = { head = 41, line = 28, gap = 14, item = 30, group = 26, legend =
 -- A stop before its card has its place: its id, act and path below the card.
 type CardStop = { file: string, act: string?, suffix: string }
 
--- A folder's line: its tile and name (a tap opens the project's page), then
--- the cell's facts as cards by project draw them on the layer's own row
--- (Shapes.facts). The rest of the line does the cell's own act, or nothing.
-local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): (any, number)
+-- A folder's line: its tile, then its name (a tap opens the project's
+-- page) and its facts in the card's columns (lib/v_layer_columns.luau).
+-- The rest of the line does the cell's own act, or nothing.
+local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }, spec: Columns.Spec): (any, number)
 	local label = C.project_label(ctx.settings, row.name)
 	local kids: { any } = {}
 	local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 	if tile ~= nil then table.insert(kids, tile) end
-	table.insert(kids, Shapes.name(row, label))
 	-- Keep the source's status (for example "Probe failed") with a line
 	-- that still needs attention but has none of the picked values.
 	if #cell.bits == 0 and cell.own ~= nil and #cell.own > 0 then
 		local shown = table.clone(cell)
 		shown.bits = cell.own
+		shown.picks = nil
 		cell = shown
 	end
-	for _, node in Shapes.facts(col, cell, bit_nodes, true) do table.insert(kids, node) end
+	table.insert(kids, Columns.body(spec, Shapes.name(row, label), col, cell, bit_nodes))
 	-- The folder's actions, then its items under the line.
 	local acts = Shapes.actions(col, row.cwd, nil, cell.actions)
 	if acts ~= nil then table.insert(kids, acts) end
@@ -128,6 +129,10 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	-- chip at the head's end that opens that order's list.
 	local Lines = require("./line_order")
 	lines = Lines.apply(ctx.ui, col, lines, view.shape)
+	-- One set of columns for all the card's lines.
+	local spec = if view.shape == "list" then Columns.spec(col, lines, function(cwd: string): string
+		return C.project_label(ctx.settings, by[cwd].name)
+	end) else nil
 	local head_kids: { any } = {
 		U.el("span", { class = "ar-ptile is-repos" }, { U.icon(col.icon) }),
 		U.el("span", { class = "ar-pname", text = label, title = label, key = "name" }),
@@ -205,7 +210,7 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 		end
 		if view.shape == "list" then
 			for _, l in run.lines do
-				local node, h = line(by[l.cwd], col, l.cell, ctx, bit_nodes)
+				local node, h = line(by[l.cwd], col, l.cell, ctx, bit_nodes, spec :: Columns.Spec)
 				table.insert(kids, node)
 				height += h
 			end

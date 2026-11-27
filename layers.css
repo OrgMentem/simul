@@ -150,6 +150,34 @@
 /* Only the title sticks. Layer actions and the legend scroll with the rows. */
 .ar-lcard > .ar-lacts, .ar-lcard > .ar-llegend { box-sizing: border-box; padding: 6px 12px; }
 .ar-lcard > .ar-llegend { flex-wrap: wrap; }
+/* A list card's columns (lib/v_layer_columns.luau): the name and the row share a
+   wrapping box after the tile, so a row without room beside the name goes under it.
+   Tern's el has no inline style: `.ar-lc-w<n>` is a width of n x 4 px, `.ar-lc-m<n>`
+   a row's flex basis of n x 8 px (both 1 to 60, Columns MAX_W). `.ar-lc-row.ar-lc-row`
+   and `.ar-lc-row.ar-lc-m<n>` (0,2,0) come after `.ar-lbits.is-go` (projects.css). */
+.ar-lc-body { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 4px; min-width: 0; }
+.ar-lc-body > .ar-pname.ar-lc-n { flex: none; max-width: 100%; }
+.ar-lc-row.ar-lc-row { flex-grow: 1; flex-shrink: 1; min-width: 0; flex-wrap: nowrap; justify-content: flex-end; gap: 10px; margin-left: 0; font-size: 11.5px; }
+.ar-lc-s { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.ar-lc-s.is-r { justify-content: flex-end; }
+.ar-lc-s.is-flex { flex: 1 1 0; }
+.ar-lc-s > .ar-lb { flex: 0 1 auto; min-width: 0; }
+.ar-lc-s > .ar-lb.is-branch { max-width: none; }
+.ar-lc-s > .ar-pdots { flex: none; }
+.ar-lc-tr { display: flex; flex: none; justify-content: flex-end; width: 44px; }
+.ar-lc-tr > .ar-trend { margin-left: 0; padding-left: 0; }
+.ar-lc-w1{width:4px}.ar-lc-w2{width:8px}.ar-lc-w3{width:12px}.ar-lc-w4{width:16px}.ar-lc-w5{width:20px}.ar-lc-w6{width:24px}.ar-lc-w7{width:28px}.ar-lc-w8{width:32px}.ar-lc-w9{width:36px}.ar-lc-w10{width:40px}
+.ar-lc-w11{width:44px}.ar-lc-w12{width:48px}.ar-lc-w13{width:52px}.ar-lc-w14{width:56px}.ar-lc-w15{width:60px}.ar-lc-w16{width:64px}.ar-lc-w17{width:68px}.ar-lc-w18{width:72px}.ar-lc-w19{width:76px}.ar-lc-w20{width:80px}
+.ar-lc-w21{width:84px}.ar-lc-w22{width:88px}.ar-lc-w23{width:92px}.ar-lc-w24{width:96px}.ar-lc-w25{width:100px}.ar-lc-w26{width:104px}.ar-lc-w27{width:108px}.ar-lc-w28{width:112px}.ar-lc-w29{width:116px}.ar-lc-w30{width:120px}
+.ar-lc-w31{width:124px}.ar-lc-w32{width:128px}.ar-lc-w33{width:132px}.ar-lc-w34{width:136px}.ar-lc-w35{width:140px}.ar-lc-w36{width:144px}.ar-lc-w37{width:148px}.ar-lc-w38{width:152px}.ar-lc-w39{width:156px}.ar-lc-w40{width:160px}
+.ar-lc-w41{width:164px}.ar-lc-w42{width:168px}.ar-lc-w43{width:172px}.ar-lc-w44{width:176px}.ar-lc-w45{width:180px}.ar-lc-w46{width:184px}.ar-lc-w47{width:188px}.ar-lc-w48{width:192px}.ar-lc-w49{width:196px}.ar-lc-w50{width:200px}
+.ar-lc-w51{width:204px}.ar-lc-w52{width:208px}.ar-lc-w53{width:212px}.ar-lc-w54{width:216px}.ar-lc-w55{width:220px}.ar-lc-w56{width:224px}.ar-lc-w57{width:228px}.ar-lc-w58{width:232px}.ar-lc-w59{width:236px}.ar-lc-w60{width:240px}
+.ar-lc-row.ar-lc-m1{flex-basis:8px}.ar-lc-row.ar-lc-m2{flex-basis:16px}.ar-lc-row.ar-lc-m3{flex-basis:24px}.ar-lc-row.ar-lc-m4{flex-basis:32px}.ar-lc-row.ar-lc-m5{flex-basis:40px}.ar-lc-row.ar-lc-m6{flex-basis:48px}.ar-lc-row.ar-lc-m7{flex-basis:56px}.ar-lc-row.ar-lc-m8{flex-basis:64px}.ar-lc-row.ar-lc-m9{flex-basis:72px}.ar-lc-row.ar-lc-m10{flex-basis:80px}
+.ar-lc-row.ar-lc-m11{flex-basis:88px}.ar-lc-row.ar-lc-m12{flex-basis:96px}.ar-lc-row.ar-lc-m13{flex-basis:104px}.ar-lc-row.ar-lc-m14{flex-basis:112px}.ar-lc-row.ar-lc-m15{flex-basis:120px}.ar-lc-row.ar-lc-m16{flex-basis:128px}.ar-lc-row.ar-lc-m17{flex-basis:136px}.ar-lc-row.ar-lc-m18{flex-basis:144px}.ar-lc-row.ar-lc-m19{flex-basis:152px}.ar-lc-row.ar-lc-m20{flex-basis:160px}
+.ar-lc-row.ar-lc-m21{flex-basis:168px}.ar-lc-row.ar-lc-m22{flex-basis:176px}.ar-lc-row.ar-lc-m23{flex-basis:184px}.ar-lc-row.ar-lc-m24{flex-basis:192px}.ar-lc-row.ar-lc-m25{flex-basis:200px}.ar-lc-row.ar-lc-m26{flex-basis:208px}.ar-lc-row.ar-lc-m27{flex-basis:216px}.ar-lc-row.ar-lc-m28{flex-basis:224px}.ar-lc-row.ar-lc-m29{flex-basis:232px}.ar-lc-row.ar-lc-m30{flex-basis:240px}
+.ar-lc-row.ar-lc-m31{flex-basis:248px}.ar-lc-row.ar-lc-m32{flex-basis:256px}.ar-lc-row.ar-lc-m33{flex-basis:264px}.ar-lc-row.ar-lc-m34{flex-basis:272px}.ar-lc-row.ar-lc-m35{flex-basis:280px}.ar-lc-row.ar-lc-m36{flex-basis:288px}.ar-lc-row.ar-lc-m37{flex-basis:296px}.ar-lc-row.ar-lc-m38{flex-basis:304px}.ar-lc-row.ar-lc-m39{flex-basis:312px}.ar-lc-row.ar-lc-m40{flex-basis:320px}
+.ar-lc-row.ar-lc-m41{flex-basis:328px}.ar-lc-row.ar-lc-m42{flex-basis:336px}.ar-lc-row.ar-lc-m43{flex-basis:344px}.ar-lc-row.ar-lc-m44{flex-basis:352px}.ar-lc-row.ar-lc-m45{flex-basis:360px}.ar-lc-row.ar-lc-m46{flex-basis:368px}.ar-lc-row.ar-lc-m47{flex-basis:376px}.ar-lc-row.ar-lc-m48{flex-basis:384px}.ar-lc-row.ar-lc-m49{flex-basis:392px}.ar-lc-row.ar-lc-m50{flex-basis:400px}
+.ar-lc-row.ar-lc-m51{flex-basis:408px}.ar-lc-row.ar-lc-m52{flex-basis:416px}.ar-lc-row.ar-lc-m53{flex-basis:424px}.ar-lc-row.ar-lc-m54{flex-basis:432px}.ar-lc-row.ar-lc-m55{flex-basis:440px}.ar-lc-row.ar-lc-m56{flex-basis:448px}.ar-lc-row.ar-lc-m57{flex-basis:456px}.ar-lc-row.ar-lc-m58{flex-basis:464px}.ar-lc-row.ar-lc-m59{flex-basis:472px}.ar-lc-row.ar-lc-m60{flex-basis:480px}
 @media (max-width: 520px) {
 	.ar-lacts .ar-lact.ar-lact { height: 30px; min-width: 34px; }
 }

@@ -25,7 +25,10 @@ export type Bit = Sources.Bit
 -- source's (Sources.Item, Sources.Action), as it gave them, with the lines
 -- of the facts in the row; `every`: all its lines, shown or not (an act
 -- finds its line there, lib/layer_act.luau).
-export type Cell = { bits: { Bit }, title: string, act: string?, tap: Sources.Action?, weight: number, quiet: boolean, vals: { [string]: any }?, head: { Bit }?, parts: { [string]: Bit }?, own: { Bit }?, items: { Sources.Item }?, every: { Sources.Item }?, actions: { Sources.Action }? }
+-- `picks`: the row's bits by picked fact, in pick order (none for a fact
+-- the folder lacks); a list card's columns (lib/v_layer_columns.luau).
+export type Pick = { id: string, bits: { Bit } }
+export type Cell = { bits: { Bit }, title: string, act: string?, tap: Sources.Action?, weight: number, quiet: boolean, vals: { [string]: any }?, head: { Bit }?, parts: { [string]: Bit }?, own: { Bit }?, items: { Sources.Item }?, every: { Sources.Item }?, actions: { Sources.Action }?, picks: { Pick }? }
 -- `own_rows`: the source's (Sources.Source). `cols`, `totals`
 -- and `view`: the values its card's shapes draw and the card the layer
 -- suggests (C.LayerCol; lib/layer_views.luau puts your choices over it).
@@ -207,6 +210,10 @@ end
 -- bits; an unrelated own bit cannot stand in for a missing picked value.
 local function cell_of(src: Sources.Source, cwd: string, fact: Sources.Fact, by_id: { [string]: C.LayerCol }, pick: { string }, slots: LayerViews.Slots, now: number): Cell
 	local bits = picked_bits(pick, by_id, fact, now) or {}
+	local picks: { Pick } = table.create(#pick)
+	for _, id in pick do
+		table.insert(picks, { id = id, bits = picked_bits({ id }, by_id, fact, now) or {} })
+	end
 	local head = slots.head
 	return {
 		bits = bits,
@@ -222,6 +229,7 @@ local function cell_of(src: Sources.Source, cwd: string, fact: Sources.Fact, by_
 		items = lines_of(fact, slots.row),
 		every = if fact.lines ~= nil then lines_of(fact, nil) else nil,
 		actions = fact.actions,
+		picks = picks,
 	}
 end
 

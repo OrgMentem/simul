@@ -1,5 +1,27 @@
 # Simul changelog
 
+## Changes in 0.283.0
+
+- **List cards in cards by layer line up in columns** (user, 2026-11-27:
+  "the layout view looks messy because there's no alignment"; "ship A" of
+  the layer-columns prototype). Before, each line's facts ran on from the
+  name (Agents) or stood right-justified as one run (Git, Forge), a missing
+  fact closed its gap, and a long run pushed the trend onto a line of its
+  own. Now a card has one name column (its longest name, at most 150 px)
+  and one column per picked fact, the same width down the card: numbers
+  right, text left, an empty column where a project lacks the fact.
+  Agents' lanes share one dots column. The widest text column over 110 px
+  (Agents' session title, Git's branch) takes the free room and ends in an
+  ellipsis. The trend is a 44 px column at the right edge. When the row
+  does not fit beside the name (its fixed columns plus 120 px of text),
+  every line of that card puts it under the name: at 1280 px the Agents
+  card (about 400 px wide) does, Git and Forge stay on one line.
+  `lib/v_layer_columns.luau` measures the columns from `Facts.Cell.picks`
+  (the row's bits by picked fact). Tern's `el` has no inline style, so the
+  widths are classes in `layers.css` (`ar-lc-w<n>`, `ar-lc-m<n>`) estimated
+  from character counts, not measured text: a value wider than its
+  estimate ends in an ellipsis. Table, bars and stats cards are unchanged.
+
 ## Changes in 0.282.1
 
 - **Cards show the final reply without omp's usage footer.** If the turn ends

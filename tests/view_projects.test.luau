@@ -1403,6 +1403,32 @@ do
 	check("Find matches no project", Fake.text(Fake.by_key(tree(ctx), "empty")) == "No matching projects")
 end
 
+-- A list card's lines share columns: a project without a fact keeps that
+-- fact's column, empty, at the same width, so the next fact stays under its
+-- own column.
+do
+	local ctx = ctx_of(list_of({ agent(101, "idle", "alpha"), agent(102, "idle", "middle") }))
+	ctx.ui.pivot = "layer"
+	ctx.ui.layers = { forge = true }
+	ctx.ui.layers_off = { agents = true }
+	ctx.layers = { git = {}, forge = { ["/work/alpha"] = { pr = 2, is = 0 }, ["/work/middle"] = { pr = 13, is = 1 } }, repos = {}, providers = {}, have = { forge = true } } :: any
+	local function cols(line: Fake.Node): { string }
+		local out: { string } = {}
+		for _, s in Fake.by_class(line, "ar-lc-s") do table.insert(out, s.p.class .. "=" .. Fake.text(s)) end
+		return out
+	end
+	local lines = Fake.by_class(assert(Fake.by_key(tree(ctx), "l-forge")), "ar-lline")
+	local a, m = cols(lines[1]), cols(lines[2])
+	local middle = if string.find(table.concat(a, ","), "13 PRs", 1, true) then a else m
+	local alpha = if middle == a then m else a
+	check("columns: both lines have the same columns at the same widths",
+		#lines == 2 and #a == 2 and #m == 2 and string.match(a[1], "^[^=]*") == string.match(m[1], "^[^=]*")
+		and string.match(a[2], "^[^=]*") == string.match(m[2], "^[^=]*"), table.concat(a, ",") .. " | " .. table.concat(m, ","))
+	check("columns: a missing fact leaves its column empty", string.match(alpha[1], "=(.*)$") == "2 PRs" and string.match(alpha[2], "=(.*)$") == ""
+		and string.match(middle[2], "=(.*)$") == "1 issue", table.concat(alpha, ",") .. " | " .. table.concat(middle, ","))
+	check("columns: counts stand on the right", Fake.has_class(Fake.by_class(lines[1], "ar-lc-s")[1], "is-r"))
+end
+
 -- A repository can share a basename with an agent's project without sharing its card state.
 do
 	local list = list_of({ agent(101, "idle", "alpha") })

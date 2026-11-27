@@ -251,8 +251,8 @@ local AGENTS: Source = {
 			{ id = "n", label = "Sessions" }, { id = "week", label = "Per day", kind = "trend" },
 		}
 		local fact_cols = {
-			{ id = "needs", label = "Needs you", lane = true }, { id = "working", label = "Working", lane = true }, { id = "idle", label = "Idle", lane = true },
 			{ id = Sources.NEW_AGENT, label = "New agent", kind = "action" },
+			{ id = "needs", label = "Needs you", lane = true }, { id = "working", label = "Working", lane = true }, { id = "idle", label = "Idle", lane = true },
 			{ id = "last", label = "Last session", row = Sources.SESSION_LINE },
 		}
 		return {

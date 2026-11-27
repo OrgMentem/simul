@@ -1,5 +1,11 @@
 # Simul changelog
 
+## Changes in 0.275.1
+
+- **New agent leads the Agents sheet** (user, 2026-11-27), above Needs
+  you, Working, Idle and Last session. Where its button and line draw does
+  not change.
+
 ## Changes in 0.275.0
 
 - **Each lane has its own lines; Agent lines is gone** (user, 2026-11-27).

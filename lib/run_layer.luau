@@ -289,18 +289,16 @@ local function ago(s: number): string
 	return if s < 60 then "just now" else age(s) .. " ago"
 end
 
-function RunLayer.state_line(r: Run, now: number): (string, string?)
+function RunLayer.state_line(r: Run, now: number): (string?, string?, string?)
 	if r.status == "running" then
 		local head = if now - r.started < 60 then "running" else "running " .. age(now - r.started)
 		return head .. (if r.url ~= nil then " · " .. (string.gsub(r.url, "^https?://", "")) else ""), "accent"
 	elseif r.status == "starting" then
-		return "starting…", "accent"
+		return nil, "accent", "play"
 	elseif r.status == "failed" then
 		return "failed" .. (if r.code ~= nil then " · exit " .. tostring(r.code) else "") .. " · " .. ago(now - (r.ended or now)), "bad"
-	elseif r.status == "stopped" then
-		return "stopped " .. ago(now - (r.ended or now)), nil
 	end
-	return "done " .. ago(now - (r.ended or now)), nil
+	return ago(now - (r.ended or now)), nil, if r.status == "stopped" then "stop" else "check"
 end
 
 local function a(kind: string, label: string, icon: string, key: string, title: string): C.LayerAction
@@ -385,9 +383,9 @@ function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?,
 	local going_lines: { C.LayerItem } = {}
 	local failed_lines: { C.LayerItem } = {}
 	for _, r in runs do
-		local sub, tone = RunLayer.state_line(r, now)
+		local sub, tone, mark = RunLayer.state_line(r, now)
 		table.insert(if r.status == "failed" and not live(r) then failed_lines else going_lines, {
-			key = r.key, text = r.label, sub = sub .. "  ·  " .. r.cmd, tone = tone,
+			key = r.key, text = r.label, sub = if sub ~= nil then sub .. "  ·  " .. r.cmd else r.cmd, tone = tone, mark = mark,
 			actions = run_actions(r),
 			tap = a("log", "", "terminal", "tap", "Show its terminal"),
 		})

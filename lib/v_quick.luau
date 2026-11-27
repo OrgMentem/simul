@@ -401,7 +401,7 @@ local function head_row(extra: any): any
 	local removed = extra.removed
 	if removed ~= nil then
 		return U.el("div", { key = "note", class = "ar-qa-head is-undo" }, {
-			U.text("ar-qa-head-t", "Removed “" .. removed.a.label .. "”", "t"),
+			U.text("ar-qa-head-t", "“" .. removed.a.label .. "”", "t"),
 			U.el("button", { key = "undo", class = "ar-qa-link", title = "Put it back where it was", actions = { click = "qa-undo" } }, { U.text("ar-qa-link-t", "Undo", "t") }),
 		})
 	end

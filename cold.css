@@ -61,9 +61,8 @@
 .ar-cold-learning { display: block; margin: 4px 13px 10px; color: var(--t3); font-size: 12px; }
 .ar-cold-setting .ar-choice-segments { flex-wrap: wrap; justify-content: flex-end; }
 /* A held send's steps, in the quick replies' place. */
-.ar-cold-held { flex: none; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
-.ar-cold-held-question { display: flex; gap: 6px; align-items: flex-start; color: var(--t2); font-size: 12px; line-height: 16px; }
-.ar-cold-held-question > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--sf-c-accent); }
+.ar-cold-held { flex: none; padding: 8px 12px; display: flex; }
+.ar-cold-held > .ar-wait { color: var(--sf-c-accent); }
 .ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; min-height: 64px; }
 @media (max-width: 1100px) {
 	.ar-card.has-cold-held > .ar-card-body { flex: 0 1 auto; max-height: 120px; }

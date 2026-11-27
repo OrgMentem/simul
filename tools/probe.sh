@@ -16,7 +16,7 @@
 #                                removes one leftover (HOW: prunable | worktree
 #                                | clone). Never git's --force, never `omp
 #                                worktree clear` (that one is global). Prints
-#                                "@@ ok <text>" or "@@ refused <text>". A clone
+#                                "@@ ok" with an optional consequence, or "@@ refused <cause>". A clone
 #                                with uncommitted changes, or with a commit or
 #                                a stash that no remote holds, stays; --force
 #                                (an operator at a shell: the host never passes
@@ -107,11 +107,11 @@ remove)
 	case $how in
 	prunable)
 		out=$(git -C "$folder" worktree prune 2>&1) || refuse "git refused: $(printf '%s' "$out" | one_line)"
-		printf '@@ ok pruned\n'
+		printf '@@ ok\n'
 		;;
 	worktree)
 		out=$(git -C "$folder" worktree remove -- "$target" 2>&1) || refuse "git refused: $(printf '%s' "$out" | one_line)"
-		printf '@@ ok git removed it\n'
+		printf '@@ ok\n'
 		;;
 	clone)
 		# omp's own task folders only: under ~/.omp/wt, with omp's owner file,
@@ -178,10 +178,10 @@ sys.exit(not (row.get("kind") == "task-isolation" and isinstance(reason, str) an
 				why="it has a commit that exists nowhere else"
 			fi
 			[ -n "$force" ] || refuse "$why"
-			note=" (forced: $why)"
+			note=" Forced removal: $why" # c11-ok: the user can lose unpushed work.
 		fi
 		rm -rf -- "$target" || refuse "rm failed"
-		printf '@@ ok deleted the clone%s\n' "$note"
+		printf '@@ ok%s\n' "$note"
 		;;
 	*) refuse "unknown removal $how" ;;
 	esac

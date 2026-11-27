@@ -76,7 +76,7 @@ Use `j` and `k` or `↑` and `↓` to move. Press `esc` to close the explorer.
 2. Stay on Simul. Simul opens a new tab without taking focus and
    moves it into the project's Tern session. The history line now shows
    the previous session.
-3. Look for **resuming** beside the title at the top of the project card.
+3. Look for a spinner beside the title at the top of the project card.
    When the agent appears, its card opens in place. Simul clears Find
    if it would hide the agent.
 

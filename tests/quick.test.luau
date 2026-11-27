@@ -217,7 +217,7 @@ do
 	local mode = Fake.by_key(Fake.by_key(plain, "row-21") :: Fake.Node, "mode") :: Fake.Node
 	check("plain text chooses now or after its turn, and says when nothing is ticked", Fake.has_class(Fake.by_key(mode, "after") :: Fake.Node, "is-on") and string.find(Fake.text(Fake.by_key(plain, "row-21") :: Fake.Node), "nothing ticked, so it never shows", 1, true) ~= nil)
 	local undo = page(ctx_of(), nil, { removed = { a = C.ACTIONS[2], n = 2 } })
-	check("after a removal the first line offers undo", Fake.act(Fake.by_key(undo, "undo") :: Fake.Node) == "qa-undo" and string.find(Fake.text(Fake.by_key(undo, "note") :: Fake.Node), "Removed “no”", 1, true) ~= nil)
+	check("after a removal the first line names the action and offers undo", Fake.act(Fake.by_key(undo, "undo") :: Fake.Node) == "qa-undo" and Fake.by_key(Fake.by_key(undo, "note"), "t").p.text == "“no”")
 end
 
 T.done()

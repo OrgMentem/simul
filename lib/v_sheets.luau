@@ -396,6 +396,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	-- While a quick action is edited the footer stops or saves the edit, so a
 	-- touch screen needs no ⏎; otherwise it closes the sheet.
 	local areas_field = page == Sheets.PROJECTS and AreasEditor.state(ctx.ui).field ~= nil
+	local areas_saving = page == Sheets.PROJECTS and AreasEditor.state(ctx.ui).saving.field ~= nil
 	local model_field = ModelPick.editing(sheet)
 	local editing_field = extra.field == "quick" or areas_field or model_field
 	local buttons: { any } = if editing_field
@@ -405,6 +406,11 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			U.button("close", "Close", "settings-close", { class = "ar-pref-close" }),
 		}
 		else { U.button("close", "Close", "settings-close", { class = "ar-pref-close", caps = row_for("sheet-cancel", "sheet:settings") }) }
+	if areas_saving then
+		local save = U.button("save", "Save", nil, { class = "is-primary", title = "Saving the areas" })
+		table.insert(save.c, 1, U.wait_spinner("Saving the areas"))
+		if editing_field then buttons[2] = save else table.insert(buttons, 1, save) end
+	end
 	-- Only an open field says its keys (what esc does to the text you typed
 	-- is not visible). Browsing needs no words: the rows, tabs and Close say it.
 	local note = if extra.field == "quick"

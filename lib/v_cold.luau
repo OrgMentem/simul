@@ -993,28 +993,34 @@ function V.decorate(ctx: any, agent: any, out: { any })
 	local s, pane = view_state(ctx), agent.pane
 	local pending = s.held[pane]
 	if pending ~= nil then
-		local reply = find(out, "reply")
-		local send = if reply ~= nil then find(reply.c or {}, "send") else nil
-		if send ~= nil then send.p.class = (send.p.class or "") .. " is-flying"; send.p.actions = nil end
-		-- The steps of a running send, the one running first in words.
-		local words: string? = nil
+		-- The row shows the current step; its title names the whole sequence.
+		local label: string? = nil
 		local glyph = "shrink"
 		if pending.stage == "restoring" then
 			-- The cached full context comes back before the send ("Never" followed Cold.decide_warm).
-			words, glyph = "Restoring the full context, then sending · " .. pending.offer.reason, "revert"
+			label, glyph = "Restoring the full context, then sending · " .. pending.offer.reason, "revert"
 		elseif pending.stage == "compacting" and pending.plan ~= nil then
 			local pl = pending.plan
 			local name = NAMES[pl.way] or pl.way
 			local then_send = if pl.way == "keep" then "your message" else string.lower(name) .. ", then your message"
-			words = if pending.doing == "role" then "Switching to " .. pl.role .. ", then " .. then_send
+			label = if pending.doing == "role" then "Switching to " .. pl.role .. ", then " .. then_send
 				elseif pl.way == "keep" then "Sending your message"
 				else name .. ", then your message"
 			-- Simul followed the recommendation without asking (the setting).
-			if pending.followed then words = (words :: string) .. " · Recommended: " .. pending.offer.reason end
-			if pl.way == "full" then glyph = "revert" end
+			if pending.followed then label ..= " · Recommended: " .. pending.offer.reason end
+			if pending.doing == "role" then glyph = "repeat"
+			elseif pl.way == "full" then glyph = "revert"
+			elseif pl.way == "keep" then glyph = "send" end
 		end
-		if words ~= nil then
-			local row = U.div("ar-cold-held", { U.div("ar-cold-held-question", { U.wait_glyph(glyph, words, "g"), U.text("ar-cold-held-t", words, "t") }, "question") }, "quick")
+		local reply = find(out, "reply")
+		local send = if reply ~= nil then find(reply.c or {}, "send") else nil
+		if send ~= nil then
+			-- Only one glyph moves, and the reply cannot send twice.
+			send.p.class = (send.p.class or "") .. (if label == nil then " is-flying" else " is-off")
+			send.p.actions = nil
+		end
+		if label ~= nil then
+			local row = U.div("ar-cold-held", { U.wait_glyph(glyph, label, "g") }, "quick")
 			local _, at = find(out, "quick")
 			if at ~= nil then out[at] = row else local _, before = find(out, "reply"); table.insert(out, before or (#out + 1), row) end
 		end

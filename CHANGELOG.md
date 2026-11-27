@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.278.0
+
+- **Controls show what they do with icons** (user, 2026-11-27: "yes, all";
+  C11). A held reply shows one icon above the field, with the current
+  step and recommendation in its title. An area write and a probe show
+  a moving icon or spinner at the control. A past session keeps only
+  its title and spinner until its agent appears.
+- **The new state confirms the action.** A restarted agent returns
+  to the roster. A removed worktree leaves its list. Undo shows the
+  area or quick action by name. Runs use play, check and stop icons;
+  the finished runs keep their age.
+- **Causes stay visible.** Removal refusals, run failures and partial
+  restarts keep their details. A palette restart still reports success
+  when the roster is not visible.
+
 ## Changes in 0.277.0
 
 - **Every layer's facts have a header form and a row form** (user,

@@ -147,8 +147,10 @@ do
 	check("by default a sure snapcompact runs without asking, then the message waits for it",
 		#sent3 == 0 and not drawer(roster3, agent3) and calls3[1] == UNCOMPACT .. " snapcompact")
 	local node3 = Fake.find({ k = "col", p = {}, c = (function() local out = {}; agent3.lane = "needs"; V.decorate({ ui = roster3.ui, now = 1 }, agent3, out); return out end)() },
-		function(node) return Fake.has_class(node, "ar-cold-held-t") end)
-	check("its row says the recommendation was followed", node3 ~= nil and string.find(node3.p.text, "Recommended:", 1, true) ~= nil)
+		function(node) return Fake.has_class(node, "ar-cold-held") end)
+	local cue = if node3 ~= nil then Fake.by_key(node3, "g") else nil
+	check("the held row shows only a glyph, with its recommendation in the title", cue ~= nil
+		and Fake.text(node3) == "" and string.find(cue.p.title, "Recommended:", 1, true) ~= nil)
 	local roster4, agent4, calls4, _, sent4 = judged(0.35, nil)
 	local node4 = drawer_node(roster4, agent4)
 	check("a verdict in the grey band asks", #sent4 == 0 and #calls4 == 0 and node4 ~= nil)

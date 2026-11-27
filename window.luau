@@ -3116,17 +3116,29 @@ local function forget_restart(pane: number)
 	end
 end
 
--- Restarts `targets` on the newest omp, each in its own pane and shell, all at
--- once; one toast says how it went when the last one ends. Each agent is
--- checked again first (`simul.restart_blocker`): the list may be a second old.
-local function restart(cx: WindowCx, targets: { Agent })
+-- Restarts `targets` on the newest omp, each in its own pane and shell.
+-- Each agent is checked again first: the list may be a second old.
+local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?)
+	local success_toast = palette == true
+	if success_toast then
+		local focused = cx.session:focused()
+		local tab = if focused ~= nil then cx.session:tab_of(focused) else nil
+		for _, pane in home_rosters(cx) do
+			if tab ~= nil and cx.session:tab_of(pane) == tab then
+				success_toast = false
+				break
+			end
+		end
+	end
 	if fixture.enabled then
 		local panes: { number } = {}
 		for _, agent in targets do
 			table.insert(panes, agent.pane)
 		end
 		local done = fixture.verbs.restart(panes)
-		cx:toast("info", string.format("Fixture restarted %d agents", #done), "No real omp process is restarted.")
+		if success_toast then -- c11-ok: fixture palette restart with no roster in view.
+			cx:toast("info", string.format("Fixture restarted %d agents", #done), "No real omp process is restarted.")
+		end
 		return
 	end
 	local locals = local_panes(cx)
@@ -3139,7 +3151,8 @@ local function restart(cx: WindowCx, targets: { Agent })
 			return
 		end
 		pcall(require("./lib/kv").shared, tern, VERSIONS_REQUEST_KEY, os.time())
-		local text, detail = simul.restart_notice(done, failed, latest)
+		local text, detail = simul.restart_notice(done, failed, latest, success_toast)
+		if text == nil then return end
 		if #failed > 0 then
 			tern.log.warn("simul restart", text, detail or "")
 		end
@@ -3231,7 +3244,7 @@ local function restart_outdated(cx: WindowCx)
 	safe_poll(cx)
 	local outdated, ready = simul.restart_plan(Cross.visible())
 	if #ready > 0 then
-		restart(cx, ready)
+		restart(cx, ready, true)
 	elseif #outdated == 0 then
 		cx:toast("info", "Every omp agent runs the newest omp")
 	else
@@ -3253,7 +3266,7 @@ local function restart_focused(cx: WindowCx)
 		cx:toast("info", "Cannot restart this agent now", blocker)
 		return
 	end
-	restart(cx, { agent })
+	restart(cx, { agent }, true)
 end
 
 local function jump_back(cx: WindowCx)
@@ -4333,7 +4346,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 		error("none of these agents can restart now" .. (if first_reason ~= nil then ": " .. first_reason else ""), 0)
 	end
 	if left_out > 0 then
-		cx:toast("info", string.format("%d agents changed and were left out of the restart", left_out), first_reason)
+		cx:toast("info", string.format("%d agents changed and were left out of the restart", left_out), first_reason) -- c11-ok: partial result.
 	end
 	restart(cx, ready)
 	dirty = true

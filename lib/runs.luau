@@ -22,6 +22,7 @@
 local C = require("./contracts")
 local Code = require("./code")
 local Kv = require("./kv")
+local Model = require("./model")
 
 local Runs = {}
 
@@ -390,20 +391,25 @@ end
 -- The widget: nothing while no run goes or failed; else the counts, and a
 -- hover card row for each run with its buttons (`widget_action`).
 function Runs.widget_view(runs: { Run }): any?
+	local now = now_s()
 	local going, failed = 0, 0
 	local rows = {}
 	for _, r in runs do
 		if live(r) then going += 1 elseif r.status == "failed" then failed += 1 end
 		local name = string.match(r.cwd, "([^/]+)/*$") or r.cwd
-		local text = if r.status == "running" then (r.url or "running") elseif r.status == "failed" then "failed · exit " .. tostring(r.code)
-			else r.status
+		local text = if r.status == "running" then (r.url or "running")
+			elseif r.status == "failed" then ("failed" .. (if r.code ~= nil then " · exit " .. tostring(r.code) else ""))
+			elseif r.status == "starting" then ""
+			else Model.age(now - (r.ended or now), true)
 		local actions = {}
 		if r.url ~= nil and r.status == "running" then table.insert(actions, { id = "open", label = "Open" }) end
 		table.insert(actions, { id = "log", label = "Log" })
 		table.insert(actions, if live(r) then { id = "stop", label = "Stop" } else { id = "close", label = "Close" })
 		table.insert(rows, {
 			id = string.sub(r.id, 1, 64), label = name .. " · " .. r.label, text = text,
-			tone = if r.status == "failed" then "error" elseif live(r) then "ok" else "muted",
+			-- The hover row API takes no icon; widget.css draws these three marks.
+			tone = if r.status == "failed" then "error" elseif r.status == "starting" then "accent"
+				elseif r.status == "running" then "ok" elseif r.status == "stopped" then "warn" else "muted",
 			actions = actions,
 		})
 	end

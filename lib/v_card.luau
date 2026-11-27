@@ -637,9 +637,10 @@ end
 -- the next send confirms (`draft.armed`: code that runs, a resend, a send
 -- that may have arrived), or else a warning when the text is the last send's
 -- (the resend gate says that once armed).
-local function outcome_rows(draft: C.Draft, shown: boolean, now: number, filled: boolean): { any }
+local function outcome_rows(draft: C.Draft, shown: boolean, now: number, filled: boolean, cold_held: boolean): { any }
 	local rows: { any } = {}
-	local state = state_node(draft, shown, now)
+	-- The held-send row already shows the current command's wait (C11).
+	local state = if cold_held and pending_glyph(draft) ~= nil then nil else state_node(draft, shown, now)
 	if state ~= nil then
 		table.insert(rows, state)
 	end
@@ -1232,7 +1233,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	-- The field's arrow carries a plain typed send (and the stop before it).
 	local carried = if draft.stopping then filled else (typed_send or chips)
 	local stack = queue_rows(agent, draft, ctx.now)
-	for _, row in outcome_rows(draft, carried, ctx.now, filled) do
+	for _, row in outcome_rows(draft, carried, ctx.now, filled, VCold.held(ctx.ui, agent.pane)) do
 		table.insert(stack, row)
 	end
 	if #stack > 0 then

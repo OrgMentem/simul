@@ -124,10 +124,12 @@ do
 	open.ui.page.passing = true
 	check("checks: the button opens them", #Fake.by_class(tree(open), "ar-pg-pass") > 0)
 	local busy = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { busy = true }) })
-	check("start: while the host probes it says Probing…", string.find(Fake.text(tree(busy)), "Probing…", 1, true) ~= nil)
+	local busy_probe = Fake.by_key(tree(busy), "probe")
+	check("start: while the host probes, the Probe control breathes and has no action", busy_probe ~= nil
+		and Fake.by_key(busy_probe, "g") ~= nil and Fake.act(busy_probe) == nil)
 	local asked = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { at = NOW - 500 }) })
 	asked.ui.page.asked = NOW - 5
-	check("start: right after an ask it says Probing… too", string.find(Fake.text(tree(asked)), "Probing…", 1, true) ~= nil)
+	check("start: right after a request the Probe control breathes too", Fake.by_key(Fake.by_key(tree(asked), "probe"), "g") ~= nil)
 	local failed = ctx_of("raven-kit", nil, { [CWD] = { at = NOW, ok = false, error = "omp is not installed" } })
 	check("page: a failed probe says why", string.find(Fake.text(tree(failed)), "The probe failed: omp is not installed", 1, true) ~= nil)
 	local noted = ctx_of("raven-kit", nil, { [CWD] = probe(CWD, { note = "git refused: dirty" }) })

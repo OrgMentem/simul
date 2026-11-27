@@ -77,5 +77,5 @@ out=$(bash tools/probe.sh remove worktree "$tmp/bin/omp" "$tmp" "$target" --forc
 [[ $out == '@@ refused --force is for a clone only' && ! -s "$PROBE_GIT_LOG" ]] || { echo "FAIL --force for a worktree: $out"; exit 1; }
 echo 'ok   --force is for a clone only'
 out=$(remove_clone)
-[[ $out == '@@ ok deleted the clone' && ! -e "$target" && -f "$sibling" ]] || { echo "FAIL clean clone: $out"; exit 1; }
+[[ $out == '@@ ok' && ! -e "$target" && -f "$sibling" ]] || { echo "FAIL clean clone: $out"; exit 1; }
 echo 'ok   removal deletes only the disposable clone'

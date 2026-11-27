@@ -1498,11 +1498,12 @@ do
 	check("a timeout before the close names the close", not early_timeout and early_detail == "closing its pane took longer than 25 s")
 end
 
--- restart_notice: one toast for a restart of one or several agents.
+-- restart_notice: plain success only when the palette has no visible roster.
 do
-	local one = simul.restart_notice({ "Fix tests" }, {}, "18.12.6")
+	check("the roster does not toast a successful restart", simul.restart_notice({ "Fix tests" }, {}, "18.12.6", false) == nil)
+	local one = simul.restart_notice({ "Fix tests" }, {}, "18.12.6", true)
 	check("one agent restarted is named", one == "Fix tests restarted on omp 18.12.6", one)
-	local mixed, detail = simul.restart_notice({ "a" }, { { name = "b", reason = "omp did not exit within 15 s" } }, "18.12.6")
+	local mixed, detail = simul.restart_notice({ "a" }, { { name = "b", reason = "omp did not exit within 15 s" } }, "18.12.6", false)
 	check("a partial restart counts both and names the failure", mixed == "1 of 2 agents restarted on omp 18.12.6" and detail == "b: omp did not exit within 15 s", mixed)
 end
 

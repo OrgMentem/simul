@@ -290,7 +290,8 @@ command keeps running in no tab. Tern's deck and the Run row show it:
 
 - The row's facts show each run: `● docs:8000` while it runs, `test ✗1`
   when it failed. Select a fact to open its address, or its terminal.
-- Each run has a line with its state and its buttons: **Open** (its
+- Each run has a line with its buttons. A moving play icon marks a start.
+  A check or a stop icon marks an ended run, with its age. The buttons are **Open** (its
   local address, in a browser beside Simul), **Log** (its terminal beside
   Simul; **Hide** puts it back in the deck), and **Stop** (`⌃C`). A run
   that ended has **↻** to run it again in a new terminal, and **✕** to
@@ -335,6 +336,7 @@ day, one folder at a time.
   a new reading. By default the row holds Failing checks and Reading.
   A project whose checks all pass is quiet. Its card in
   cards by layer has a button that takes a new reading of every project.
+  A spinner shows while Simul takes a new reading.
   Select the row to open the project page at its checks.
 - **context** shows what a new agent starts with: its size beside the
   project's name, and one bar for each project in cards by layer. Check

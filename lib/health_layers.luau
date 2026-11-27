@@ -171,7 +171,7 @@ local function pending(probe: any, cwd: string): any?
 		bit = { text = "Not probed" }
 		fact = { title = "Not probed yet", weight = 1, actions = { refresh_action("Probe", cwd) } }
 	elseif probe.busy == true then
-		bit = { text = "Probing…", tone = "accent" }
+		bit = { text = "", kind = "probe-wait" }
 		fact = { title = "Probing this folder", weight = 1 }
 	elseif probe.ok ~= true or type(probe.total) ~= "number" then
 		local why = if type(probe.error) == "string" then ": " .. probe.error else ""

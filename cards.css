@@ -2438,6 +2438,7 @@
 
 /* Feedback is motion on an icon (user, 2026-11-09): `U.wait_glyph`, `U.fail_glyph`. */
 .ar-wait,
+.ar-wait-spinner,
 .ar-fail {
 	display: inline-flex;
 	flex: none;
@@ -2546,6 +2547,7 @@
 	100% { opacity: 0; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
+	.ar-wait-spinner .sf-spin .strip { animation: none; transform: translateY(-20%); }
 	.sf-region.sf-region {
 & .ar-wait, & .ar-wait.is-held, & .ar-qbtn.is-flying {
 		animation: none;

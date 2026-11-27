@@ -792,11 +792,12 @@ function Probe.read_owners(stdout: string): { [string]: Identity }
 	return out
 end
 
--- The output of tools/probe.sh remove: "@@ ok <text>" or "@@ refused <text>".
-function Probe.read_removal(stdout: string, stderr: string, name: string): string
-	local verdict, text = string.match(stdout, "@@ (%a+) ([^\n]*)")
+-- The output of tools/probe.sh remove: "@@ ok" with an optional consequence,
+-- or "@@ refused <cause>". A plain success leaves no note.
+function Probe.read_removal(stdout: string, stderr: string, name: string): string?
+	local verdict, text = string.match(stdout, "@@ (%a+) ?([^\n]*)")
 	if verdict == "ok" then
-		return "removed " .. name .. (if text ~= nil and text ~= "" then " (" .. text .. ")" else "")
+		return if text ~= nil and text ~= "" then text else nil
 	elseif verdict == "refused" then
 		return text :: string
 	end

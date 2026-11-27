@@ -346,7 +346,8 @@ do
 		check(backend .. ": a stale Git record cannot bypass the marker", #prunable == 1 and Probe.removal(prunable, path) == nil)
 	end
 
-	check("removal read: ok", Probe.read_removal("@@ ok git removed it\n", "", "t1") == "removed t1 (git removed it)")
+	check("removal read: only a consequence needs a note", Probe.read_removal("@@ ok\n", "", "t1") == nil
+		and Probe.read_removal("@@ ok Forced removal: it has a stash\n", "", "t1") == "Forced removal: it has a stash")
 	check("removal read: refused", Probe.read_removal("@@ refused git refused: 'x' contains modified or untracked files\n", "", "t1") == "git refused: 'x' contains modified or untracked files")
 	check("removal read: no verdict", Probe.read_removal("", "boom\nmore", "t1") == "removing t1 failed: boom")
 end

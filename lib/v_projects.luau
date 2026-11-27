@@ -288,6 +288,10 @@ local function fact_range(bits: { Facts.Bit }, first: number, last: number, titl
 	local out: { any } = table.create(last - first + 1)
 	for i = first, last do
 		local b = bits[i]
+		if b.kind == "probe-wait" then
+			table.insert(out, U.wait_spinner("Probing this folder", tostring(i)))
+			continue
+		end
 		local class = "ar-lb" .. (if b.kind ~= nil then " is-" .. b.kind else "") .. (if b.tone ~= nil then " is-" .. b.tone else "") .. (if b.act ~= nil then " is-link" .. Shapes.mac(b.act) else "")
 		local key = BIT_KEY[b.kind or ""]
 		if key ~= nil then
@@ -849,11 +853,10 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 end
 
 -- A resumed session waits here until its agent is listed.
-local function pending_line(title: string, state: string, key: string): any
+local function pending_line(title: string, key: string): any
 	return U.div("ar-pres", {
-		U.node("spinner", { style = "braille", tone = "accent" }),
+		U.wait_spinner("Resuming " .. title),
 		U.text("ar-ptitle", title),
-		U.text("ar-pstate", state),
 	}, key)
 end
 
@@ -959,7 +962,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	-- follows them, with no layout height.
 	if not folded(project, ctx) then
 		for n, resume in resumes_of(project, ctx) do
-			table.insert(children, pending_line(resume.title, "resuming", "r" .. tostring(n)))
+			table.insert(children, pending_line(resume.title, "r" .. tostring(n)))
 		end
 	end
 	if new_here ~= nil and new_head then

@@ -132,7 +132,7 @@ You can ask Simul to check with you first. See [Privacy and data](../reference/p
 1. Tap the summary line and answer the steps.
 2. Check the model, method, context size, and price on **Review**. Choose **Done**. Nothing runs yet.
 3. Look for the plan on the context line, such as `on send: snapcompact · smol`. Tap it to change your choices.
-4. Write your reply and send it. The row above the field shows the role switch, the method, then your message.
+4. Write your reply and send it. The icon above the field shows which step runs. Point at it for details.
 
 If the role does not switch within 30 seconds or omp refuses a command, Simul stops. Your message stays in the field.
 A new summary or a reload of Simul clears the plan.
@@ -142,7 +142,7 @@ A new summary or a reload of Simul clears the plan.
 Simul holds your cold reply while it chooses a recommendation.
 If Simul asks, **Review** opens with the recommendation selected. Choose **Send** to accept, or change a choice using the tabs.
 Return in the reply field accepts the recommendation. **Cancel**, Esc, a second tap on the context line, or editing the draft cancels the send.
-Your message stays in the field. If Simul proceeds without asking, the row above the field shows what it chose.
+Your message stays in the field. If Simul proceeds without asking, point at the icon above the field for the recommendation.
 
 ### When Simul asks
 

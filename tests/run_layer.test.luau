@@ -147,6 +147,15 @@ do
 	local done: any = { id = "4", cwd = "/p", key = "k", label = "k", cmd = "x", pane = 4, started = 100, status = "done", ended = 120, seen = true, prev = "" }
 	Runs.step(done, { running = { line = "vim", ms = 5 } }, 130)
 	check("a program started later in an ended run's shell does not revive the run", done.status == "done")
+	local boot: any = { id = "6", cwd = "/p", key = "boot", label = "boot", status = "starting" }
+	local boot_text, _, boot_mark = RunLayer.state_line(boot, 180)
+	local done_text, _, done_mark = RunLayer.state_line(done, 180)
+	local stop_text, _, stop_mark = RunLayer.state_line(s, 180)
+	check("run rows use a mark for starting and keep the age of finished runs",
+		boot_text == nil and boot_mark == "play" and done_text == "1m ago" and done_mark == "check" and stop_text == "1m ago" and stop_mark == "stop")
+	local card = Runs.widget_view({ boot, done, s }).card
+	check("the widget omits state words but keeps the finished runs' ages", card[1].text == "" and card[1].tone == "accent"
+		and card[2].text:match("^%d+%a+ ago$") ~= nil and card[2].tone == "muted" and card[3].tone == "warn")
 	local mine: any = { id = "5", cwd = "/p", key = "k", label = "k", cmd = "zensical serve", pane = 5, started = 100, status = "running", seen = true, prev = "" }
 	Runs.step(mine, { running = { line = "vim notes.md", ms = 5 }, last = { line = "zensical serve", status = 0, took_ms = 9 } }, 130)
 	check("another program in the run's shell: the run ended", mine.status == "done")

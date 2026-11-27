@@ -336,7 +336,7 @@
 	cursor: pointer;
 }
 
-/* A session being resumed: spinner, title and state until its agent appears. */
+/* A session being resumed: spinner and title until its agent appears. */
 .ar-pres {
 	gap: 8px;
 	color: var(--t2);

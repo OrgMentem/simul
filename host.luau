@@ -3383,7 +3383,7 @@ function Probing.store(cwd: string, version: string?, parsed: Probe.Parsed?, why
 end
 
 -- After a removal: the new orphans and the result, for the folder's probe.
-function Probing.settle(cwd: string, leftovers: { Probe.Leftover }?, note: string)
+function Probing.settle(cwd: string, leftovers: { Probe.Leftover }?, note: string?)
 	local projects = Probing.projects()
 	local value = projects[cwd]
 	if type(value) ~= "table" then
@@ -3558,7 +3558,7 @@ function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
 		local projects = Probing.projects()
 		local value = projects[cwd]
 		if type(value) == "table" and type(value.orphans) == "table" then
-			local note = name .. " is not a leftover of this repo any more"
+			local note: string? = name .. " is not a leftover of this repo any more"
 			local kept: { any } = {}
 			for _, orphan in value.orphans do
 				local backend = Probe.managed_by(orphan)
@@ -3566,7 +3566,7 @@ function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
 					table.insert(kept, orphan)
 				end
 				if orphan.path == path then
-					note = if backend ~= nil then backend .. " manages this worktree; Simul cannot remove it" else "removed " .. name
+					note = if backend ~= nil then backend .. " manages this worktree; Simul cannot remove it" else nil
 				end
 			end
 			value.orphans, value.note = kept, note
@@ -3600,8 +3600,16 @@ function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
 			return done()
 		end
 		Probing.run("remove", { how, bin, cwd, path }, cwd, Probing.REMOVE_TIMEOUT_MS, fail, function(result, run_why)
-			local note = if result ~= nil and not result.timed_out then Probe.read_removal(result.stdout, result.stderr, name) else (run_why or ("removing " .. name .. " took too long"))
-			Probing.scan(cwd, bin, fail, function(after)
+			local note: string?
+			if result ~= nil and not result.timed_out then
+				note = Probe.read_removal(result.stdout, result.stderr, name)
+			else
+				note = run_why or ("removing " .. name .. " took too long")
+			end
+			Probing.scan(cwd, bin, fail, function(after, scan_why)
+				if after == nil and note == nil then
+					note = "Could not refresh the worktree list: " .. (scan_why or "no answer")
+				end
 				Probing.settle(cwd, after or leftovers, note)
 				done()
 			end)

@@ -2550,22 +2550,20 @@ function simul.bring_after_timeout(status: number, timed_out: boolean, stderr: s
 	return false, "Simul could not tell whether it closed it in " .. label, "Its pane may be closed. Resume it from its project's past sessions if it is gone."
 end
 
--- The toast after a restart: how many agents run the newest omp again, and
--- what failed (the agent's name and the reason), or nil when nothing did.
-function simul.restart_notice(done: { string }, failed: { { name: string, reason: string } }, latest: string?): (string, string?)
+-- After a roster restart the card itself is the cue. A palette restart can
+-- ask for a success toast when the roster is not visible.
+function simul.restart_notice(done: { string }, failed: { { name: string, reason: string } }, latest: string?, success_toast: boolean): (string?, string?)
 	local target = if latest ~= nil then "omp " .. latest else "the newest omp"
 	local text: string
 	if #failed == 0 then
-		text = if #done == 1
-			then string.format("%s restarted on %s", done[1], target)
-			else string.format("%d agents restarted on %s", #done, target)
+		if not success_toast then return nil, nil end
+		-- c11-ok: palette restart with no roster in view.
+		return if #done == 1 then string.format("%s restarted on %s", done[1], target)
+			else string.format("%d agents restarted on %s", #done, target), nil -- c11-ok: same palette path.
 	elseif #done == 0 then
 		text = if #failed == 1 then string.format("Could not restart %s", failed[1].name) else string.format("Could not restart %d agents", #failed)
 	else
-		text = string.format("%d of %d agents restarted on %s", #done, #done + #failed, target)
-	end
-	if #failed == 0 then
-		return text, nil
+		text = string.format("%d of %d agents restarted on %s", #done, #done + #failed, target) -- c11-ok: partial success.
 	end
 	local parts: { string } = {}
 	for _, item in failed do

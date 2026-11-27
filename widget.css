@@ -4,3 +4,39 @@
 #widgetbar .wg[data-widget^='simul/'][data-tone='warn'] { --wg-fill: var(--warn); }
 #widgetbar .wg[data-widget^='simul/'][data-tone='error'] { --wg-fill: var(--bad); }
 #widgetbar .wg[data-widget^='simul/'][data-tone='muted'] { --wg-fill: var(--t4); }
+
+/* The hover row API has no icon slot. Use the Tern icon paths in both
+   appearances, and the row's tone to select the mark. */
+.wgc[data-widget='simul/runs'] .wgc-plugin-row:is([data-tone='accent'],[data-tone='muted'],[data-tone='warn'])::before {
+	content: '';
+	flex: none;
+	width: 13px;
+	height: 13px;
+	background-repeat: no-repeat;
+	background-position: center;
+	background-size: 13px 13px;
+}
+.wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='accent']::before {
+	background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='none' stroke='rgb(220,223,228)' stroke-width='1.45' stroke-linecap='round' stroke-linejoin='round' d='M4.5 2.75v10.5l8.5-5.25z'/></svg>");
+	animation: ar-send-wait 900ms ease-in-out infinite;
+}
+.wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='muted']::before {
+	background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='none' stroke='rgb(220,223,228)' stroke-width='1.45' stroke-linecap='round' stroke-linejoin='round' d='m3.5 8.5 3 3 6-7'/></svg>");
+}
+.wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='warn']::before {
+	background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect fill='none' stroke='rgb(220,223,228)' stroke-width='1.45' x='3.5' y='3.5' width='9' height='9' rx='1.5'/></svg>");
+}
+[data-theme='light'] .wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='accent']::before {
+	background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='none' stroke='rgb(53,57,64)' stroke-width='1.45' stroke-linecap='round' stroke-linejoin='round' d='M4.5 2.75v10.5l8.5-5.25z'/></svg>");
+}
+[data-theme='light'] .wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='muted']::before {
+	background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='none' stroke='rgb(53,57,64)' stroke-width='1.45' stroke-linecap='round' stroke-linejoin='round' d='m3.5 8.5 3 3 6-7'/></svg>");
+}
+[data-theme='light'] .wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='warn']::before {
+	background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect fill='none' stroke='rgb(53,57,64)' stroke-width='1.45' x='3.5' y='3.5' width='9' height='9' rx='1.5'/></svg>");
+}
+/* The age stays neutral in both terminal states. */
+.wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='warn'] .wgc-plugin-v { color: var(--t4); }
+@media (prefers-reduced-motion: reduce) {
+	.wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='accent']::before { animation: none; opacity: 0.45; }
+}

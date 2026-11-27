@@ -257,6 +257,8 @@ function Shapes.visible_items(id: string, cwd: string, count: number, ui_state: 
 	return 8, key
 end
 
+local STATE_TITLES: { [string]: string } = { check = "Done", stop = "Stopped" }
+
 -- A cell's items, each a line under its folder: its text and second line,
 -- then its buttons. Without its own tap, the item does the folder's plain
 -- act (never the folder's tap), else nothing.
@@ -272,11 +274,18 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, ui_state
 		local click = if tap then LayerAct.tap_id(col.id, cwd, item.key, tap) else act
 		local title = (tap and tap.title) or item.text .. (if item.sub ~= nil then "\n" .. item.sub else "")
 		local kids: { any } = {
+			-- Keep this array dense: Tern drops a child list that starts with nil.
 			U.el("span", { class = "ar-litem-b" .. Shapes.mac(click, if tap then tap.kind else nil), key = "b", title = title, actions = if click ~= nil then { click = click } else nil }, {
 				U.text("ar-litem-t", item.text, "t"),
 				if item.sub ~= nil then U.text("ar-litem-s", item.sub, "s") else nil,
 			}),
 		}
+		if item.mark == "play" then
+			table.insert(kids, 1, U.wait_glyph("play", "Starting", "state", true))
+		elseif item.mark ~= nil then
+			local label = STATE_TITLES[item.mark]
+			table.insert(kids, 1, U.el("span", { key = "state", title = label, attrs = { ["aria-label"] = label } }, { U.icon(item.mark) }))
+		end
 		local acts = Shapes.actions(col, cwd, item.key, item.actions)
 		if acts ~= nil then table.insert(kids, acts) end
 		local node = U.div("ar-prow ar-litem" .. (if item.tone ~= nil then " is-" .. item.tone else "") .. (if tap then Shapes.mac(nil, tap.kind) else ""), kids, "i-" .. item.key)
@@ -456,6 +465,9 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 		local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
 		if tile ~= nil then table.insert(kids, tile) end
 		table.insert(kids, Shapes.name(row, label))
+		if l.cell.own ~= nil and l.cell.own[1] ~= nil and l.cell.own[1].kind == "probe-wait" then
+			table.insert(kids, U.wait_spinner("Probing this folder"))
+		end
 		if c.stack ~= nil then
 			table.insert(kids, Shapes.stacked(col, c, l.cell.vals or {}, hi))
 		else

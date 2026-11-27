@@ -182,12 +182,16 @@ end
 
 -- Feedback glyphs (user, 2026-11-09, C11: motion and icons, not words). The
 -- words go to the title and accessible name; cards.css animates the classes.
--- Only a `send` rises while its act is on its way. Every other glyph waits in
--- place and only fades (`is-held`, the user 2026-11-19): a held `clock`, a
--- `stop` until the turn ends, a `revert` or `shrink` while the context changes.
-function U.wait_glyph(name: string, label: string, key: string?): any
-	local class = if name == "send" then "ar-wait" else "ar-wait is-held"
+-- A held glyph can fade in place; `rise` uses the send control's motion.
+function U.wait_glyph(name: string, label: string, key: string?, rise: boolean?): any
+	local class = if name == "send" or rise == true then "ar-wait" else "ar-wait is-held"
 	return U.el("span", { key = key or "g", class = class, title = label, attrs = { ["aria-label"] = label } }, { U.icon(name) })
+end
+
+function U.wait_spinner(label: string, key: string?): any
+	return U.el("span", { key = key or "wait", class = "ar-wait-spinner", title = label, attrs = { ["aria-label"] = label } }, {
+		U.node("spinner", { style = "starburst", tone = "accent" }),
+	})
 end
 
 -- The failed glyph beside a failure line; `shake` while the failure is new.

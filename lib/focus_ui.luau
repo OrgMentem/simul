@@ -192,6 +192,7 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 		table.insert(names, U.text("ar-fmap-name", area.name, "d-" .. area.name))
 	end
 	local cols: { any } = {}
+	local saving = next(state.saving) ~= nil
 	for i, col in columns do
 		local badge = if col.missing then F.mode_of(col.mode.name, nil) else col.mode
 		local marks: { any } = {}
@@ -204,15 +205,15 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 		}, "head") }
 		for _, area in reg.areas do
 			local on = col.areas[area.name] == true
-			local pending = ex.focus_pending == area.name .. "|" .. col.mode.name and state.saving
+			local pending = ex.focus_pending == area.name .. "|" .. col.mode.name and saving
 			local failed = ex.focus_target == area.name .. "|" .. col.mode.name and state.error ~= nil and state.error.row == 1000
 			local label = (if on then "Stop " else "Start ") .. col.mode.name .. " showing " .. area.name
 			table.insert(cells, U.el("button", {
 				key = "d-" .. area.name,
 				class = "ar-fmap-cell" .. (if on then " is-on" else "") .. (if not view.writable then " is-readonly" else "") .. (if pending then " is-pending" else "") .. (if failed then " is-failed" else ""),
 				title = label,
-				attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(on), ["aria-disabled"] = tostring(not view.writable or state.saving) },
-				actions = if not view.writable or state.saving then nil else { click = "focus-map=" .. area.name .. "|" .. col.mode.name },
+				attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(on), ["aria-disabled"] = tostring(not view.writable or saving) },
+				actions = if not view.writable or saving then nil else { click = "focus-map=" .. area.name .. "|" .. col.mode.name },
 			}, { U.div("ar-fmap-check", if failed then { U.icon("x-circle") } elseif on then { U.icon("check") } else {}, "check") }))
 		end
 		table.insert(cols, U.div("ar-fmap-col ar-ft-" .. col.mode.tone .. (if col.current then " is-current" else "") .. (if col.missing then " is-missing" else ""), cells, "m" .. tostring(i)))
@@ -237,7 +238,7 @@ function F.act(ctx: C.ViewCtx, act: string, value: string?): boolean
 	local area, mode = string.match(value or "", "^([^|]+)|(.+)$")
 	if area == nil or mode == nil then return true end
 	local view = AreasEditor.view(ctx)
-	if not view.exists or not view.writable or AreasEditor.state(ctx.ui).saving then return true end
+	if not view.exists or not view.writable or next(AreasEditor.state(ctx.ui).saving) ~= nil then return true end
 	local list = ctx.raw_list or ctx.list
 	local found = false
 	for _, col in F.columns(view.reg, if list ~= nil then list.focus else nil) do

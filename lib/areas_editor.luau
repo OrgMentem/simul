@@ -55,7 +55,7 @@ export type State = {
 	field: any, -- { id, buf, bad? }
 	removed: any, -- { node, at, name }
 	error: any, -- the last write's refusal: { why, row }
-	saving: boolean,
+	saving: { [number | string]: number },
 	sel: string?, -- the step's chosen area
 	adding: boolean, -- the step's "+ folder"
 	draft: string?, -- the pattern field's text, before ⏎
@@ -70,7 +70,7 @@ local states: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 local by_sheet: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 
 local function fresh_state(): State
-	return { field = nil, removed = nil, error = nil, saving = false, sel = nil, adding = false, draft = nil, open = {}, switches = {}, rerender = function() end }
+	return { field = nil, removed = nil, error = nil, saving = {}, sel = nil, adding = false, draft = nil, open = {}, switches = {}, rerender = function() end }
 end
 
 B.S = fresh_state()
@@ -384,12 +384,14 @@ end
 -- Writing ----------------------------------------------------------------------------------
 
 -- Writes one change to the areas file; `row` is where a refusal shows.
-function B.write(ctx: C.ViewCtx, row: number, change: (tree: any) -> string?, after: ((ok: boolean) -> ())?)
+function B.write(ctx: C.ViewCtx, row: number?, change: (tree: any) -> string?, after: ((ok: boolean) -> ())?, control: string?)
 	local S = cur(ctx)
-	S.saving = true
+	local target = control or row or "background"
+	S.saving[target] = (S.saving[target] or 0) + 1
 	S.error = nil
 	Store.change(get_io(), entries(ctx), B.home(), change, function(ok: boolean, why: string?)
-		S.saving = Store.busy()
+		local remaining = S.saving[target] - 1
+		S.saving[target] = if remaining > 0 then remaining else nil
 		if not ok then
 			S.error = { why = why or "not saved", row = row }
 		end
@@ -554,7 +556,7 @@ function B.started(ctx: C.ViewCtx, extra: any)
 	if not view.writable or view.last == name then
 		return
 	end
-	B.write(ctx, ROW.note, function(tree: any): string?
+	B.write(ctx, nil, function(tree: any): string?
 		if Areas.find(tree, name) == nil then
 			return nil
 		end
@@ -697,7 +699,7 @@ local function field_changed()
 end
 
 -- Writes the pattern's folders, the pattern and the mode.
-local function write_pattern(ctx: C.ViewCtx, pattern: string, matches: { string })
+local function write_pattern(ctx: C.ViewCtx, pattern: string, matches: { string }, control: string?)
 	local S = B.S
 	B.write(ctx, ROW.pattern, function(tree: any): string?
 		Areas.sync_pattern(tree, matches, B.home())
@@ -708,7 +710,7 @@ local function write_pattern(ctx: C.ViewCtx, pattern: string, matches: { string 
 		if ok then
 			S.draft = nil
 		end
-	end)
+	end, control)
 end
 
 -- ⏎ in a field. True when the field closes.
@@ -731,7 +733,7 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 			end
 			B.write(ctx, ROW.add, function(tree: any): string?
 				return (select(2, Areas.add(tree, p :: string, home)))
-			end)
+			end, nil, "field")
 		end
 	elseif kind == "name" then
 		local d = view.reg.areas[tonumber(n) :: number]
@@ -751,7 +753,7 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 					Areas.set_editor(tree, "last", text)
 				end
 				return why
-			end)
+			end, nil, "field")
 		end
 	elseif kind == "path" then
 		local d = view.reg.areas[tonumber(n) :: number]
@@ -764,7 +766,7 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 			local name = d.name
 			B.write(ctx, ROW.list + (tonumber(n) :: number), function(tree: any): string?
 				return Areas.set_projects_folder(tree, name, p :: string, home)
-			end)
+			end, nil, "field")
 		end
 	elseif f.id == "pattern" then
 		S.draft = f.buf.text
@@ -773,7 +775,7 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 			f.bad = c.error
 			return false
 		end
-		write_pattern(ctx, trim(f.buf.text), c.matches)
+		write_pattern(ctx, trim(f.buf.text), c.matches, "field")
 	end
 	S.field = nil
 	return true
@@ -857,7 +859,7 @@ function B.focus(ctx: C.ViewCtx, id: string): string?
 		return nil
 	end
 	local view = B.view(ctx)
-	if not view.writable then
+	if not view.writable or S.saving.field ~= nil then
 		return nil
 	end
 	B.field_begin(ctx, which)
@@ -872,9 +874,10 @@ local function switch_id(kind: string, value: string): string
 end
 
 local function write_switch(ctx: C.ViewCtx, key: string, want: boolean): boolean
-	local entry = cur(ctx).switches[key]
+	local S = cur(ctx)
+	local entry = S.switches[key]
 	if entry == nil then return false end
-	if not B.view(ctx).writable then return true end
+	if S.saving[key] ~= nil or not B.view(ctx).writable then return true end
 	B.write(ctx, ROW.list, function(tree: any): string?
 		if Areas.find(tree, entry.name) == nil then return "area no longer exists" end
 		if entry.folder == nil then
@@ -890,7 +893,7 @@ local function write_switch(ctx: C.ViewCtx, key: string, want: boolean): boolean
 			end
 		end
 		return "repository is no longer in the list"
-	end)
+	end, nil, key)
 	return true
 end
 
@@ -931,7 +934,7 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 		return true
 	elseif act == "bx-mode" then
 		local mode = if value == "pattern" then "pattern" else "list"
-		if mode ~= view.mode then
+		if mode ~= view.mode and S.saving[ROW.mode] == nil then
 			B.write(ctx, ROW.mode, function(tree: any): string?
 				Areas.set_editor(tree, "mode", mode)
 				return nil
@@ -957,15 +960,20 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 		local d = view.reg.areas[tonumber(value or "") or 0]
 		if d ~= nil then
 			local name = d.name
+			local control = "del:" .. name
+			if S.saving[control] ~= nil then return true end
+			local removed: any = nil
 			B.write(ctx, ROW.list, function(tree: any): string?
 				local retained = Areas.editor_value(tree, "pattern-kept:" .. name)
 				local on = RP.read(tree).areas[name]
 				local node, at = Areas.remove(tree, name)
 				if node ~= nil then
-					S.removed = { node = node, at = at, name = name, retained = retained, on = on }
+					removed = { node = node, at = at, name = name, retained = retained, on = on }
 				end
 				return nil
-			end)
+			end, function(ok)
+				if ok and removed ~= nil then S.removed = removed end
+			end, control)
 		end
 	elseif act == "bx-undo" then
 		local removed = S.removed
@@ -983,6 +991,7 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 	elseif act == "bx-walk" then
 		B.walk(true)
 	elseif act == "bx-sync" then
+		if S.saving[ROW.pattern] ~= nil then return true end
 		local c = B.check(ctx, view.pattern, B.walk(true))
 		if c.ok then
 			write_pattern(ctx, view.pattern, c.matches)
@@ -1035,12 +1044,14 @@ local function repo_rows(ctx: C.ViewCtx, view: Store.View, area: Areas.Area, cho
 	local repos = RP.of_area(area, if ctx.layers then ctx.layers.repos or {} else {}, B.home())
 	local function switch(kind: string, label: string, hint: string, on: boolean, repo: C.LayerRepo?)
 		local key = switch_id(kind, area.name) .. (if repo then switch_id("path", repo.c) else "")
-		local props: any = { key = "text", class = "ar-set-b" .. (if view.writable then " is-action" else "") }
-		if view.writable then props.actions = { click = "bx-switch=" .. key .. (if on then ":0" else ":1") } end
+		local pending = S.saving[key] ~= nil
+		local active = view.writable and not pending
+		local props: any = { key = "text", class = "ar-set-b" .. (if active then " is-action" else "") }
+		if active then props.actions = { click = "bx-switch=" .. key .. (if on then ":0" else ":1") } end
 		local kids = { U.el("div", props, { U.text("ar-set-l", label, "l"), U.text("ar-set-h", hint, "h") }) }
 		if view.writable then
 			S.switches[key] = { name = area.name, folder = if repo then repo.c else nil }
-			table.insert(kids, U.node("switch", { key = "sw", on = on, aria = label }))
+			table.insert(kids, if pending then U.wait_spinner("Saving the area") else U.node("switch", { key = "sw", on = on, aria = label }))
 		else
 			table.insert(kids, U.chip(if on then "On" else "Off", nil, "state"))
 		end
@@ -1092,7 +1103,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	local writable = view.writable
 	if S.removed ~= nil and writable then
 		table.insert(body, U.el("div", { key = "undo", class = "ar-qa-head is-undo" }, {
-			U.text("ar-qa-head-t", "Removed " .. S.removed.name, "t"),
+			U.text("ar-qa-head-t", S.removed.name, "t"),
 			U.el("button", { key = "undo", class = "ar-qa-link", actions = { click = "bx-undo" } }, { U.text("ar-qa-link-t", "Undo", "t") }),
 		}))
 	end
@@ -1106,7 +1117,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	-- `bx-drag`, Sheets.dragged turns it into `bx-place`); not while a field
 	-- has the typing, whose row would move under it, nor while this roster's
 	-- change is being saved (another window's is caught by Areas.place).
-	local still = not writable or S.field ~= nil or S.saving == true
+	local still = not writable or S.field ~= nil or next(S.saving) ~= nil
 	local rows: { any } = {}
 	for n, d in view.reg.areas do
 		local f = S.field
@@ -1149,7 +1160,11 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(side, U.chip(if view.last == d.name then "Last used" else "Default", nil, "d"))
 		end
 		if writable then
-			table.insert(side, U.ibutton("del", "trash", "Remove the area (the folder stays)", "bx-del=" .. n, "ar-qa-del"))
+			local pending = S.saving["del:" .. d.name] ~= nil
+			local label = if pending then "Removing the area" else "Remove the area (the folder stays)"
+			local del = U.ibutton("del", "trash", label, if not pending then "bx-del=" .. n else nil, "ar-qa-del")
+			if pending then del.c[1] = U.wait_glyph("trash", label, "g", true) end
+			table.insert(side, del)
 			table.insert(side, U.grip())
 		end
 		-- Let the controls wrap together so a phone keeps the fields wide.
@@ -1161,6 +1176,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		}))
 	end
 	table.insert(body, U.el("div", { key = "bx", class = "ar-set-drag", drag = if still then nil else "bx-drag" }, rows))
+	if S.saving[ROW.list] ~= nil then table.insert(body, U.wait_spinner("Saving the areas")) end
 	if writable then
 		local add_kids: { any } = { U.div("ar-set-r", { edit_field("add", "＋ Add an area: ~/…", nil, true) }, "w") }
 		local f = S.field
@@ -1201,6 +1217,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		U.text("ar-set-l", "Regex", "l"),
 		U.div("ar-set-r", { edit_field("pattern", "E.g. ~/(code|work/[^/]+)", draft, true, not view.writable) }, "w"),
 	}
+	if S.saving[ROW.pattern] ~= nil then table.insert(left, U.wait_spinner("Saving the areas")) end
 	if f ~= nil and f.id == "pattern" and f.bad then
 		table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
 	elseif c.error ~= nil then
@@ -1231,7 +1248,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		table.insert(left, U.text("ar-set-h", "Folder · projects · omp sessions; coloured: already an area", "legend"))
 		table.insert(left, U.div("ar-bx-chips", chips, "m"))
 		if trim(draft) == view.pattern and have < #c.matches and view.writable then
-			table.insert(left, U.el("button", { key = "sync", class = "ar-qa-link", actions = { click = "bx-sync" } }, {
+			table.insert(left, U.el("button", { key = "sync", class = "ar-qa-link", actions = if S.saving[ROW.pattern] == nil then { click = "bx-sync" } else nil }, {
 				U.text("ar-qa-link-t", (#c.matches - have) .. " of these are not areas yet: write them", "t"),
 			}))
 		end
@@ -1291,6 +1308,7 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 		}))
 	end
 	if view.writable then
+		local saving_mode = S.saving[ROW.mode] ~= nil
 		table.insert(body, row(ROW.mode, "ar-bx-rule", {
 			U.div("ar-set-r", {
 				U.text("ar-set-l", "The areas are", "l"),
@@ -1298,9 +1316,9 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 					{ "Saved in " .. short(view.path :: string) .. "." .. (if view.exists then "" else " Your first change makes it.") }, { align = "start" }),
 			}, "b"),
 			U.div("ar-set-r", { U.div("ar-choice-segments", {
-				U.button("list", "A list", "bx-mode=list", { class = "ar-choice" .. (if view.mode == "list" then " is-on" else ""), title = "Type the folders" }),
-				U.button("pattern", "A regex", "bx-mode=pattern", { class = "ar-choice" .. (if view.mode == "pattern" then " is-on" else ""), title = "A regular expression over folder paths (Simul's subset: . [a-z] [^/] \\w \\d * + ? ( | ))" }),
-			}, "seg") }, "r"),
+				U.button("list", "A list", if not saving_mode then "bx-mode=list" else nil, { class = "ar-choice" .. (if view.mode == "list" then " is-on" else ""), title = "Type the folders" }),
+				U.button("pattern", "A regex", if not saving_mode then "bx-mode=pattern" else nil, { class = "ar-choice" .. (if view.mode == "pattern" then " is-on" else ""), title = "A regular expression over folder paths (Simul's subset: . [a-z] [^/] \\w \\d * + ? ( | ))" }),
+			}, "seg"), if saving_mode then U.wait_spinner("Saving the area mode") else nil }, "r"),
 		}))
 		local err = error_line(ROW.mode)
 		if err ~= nil then
@@ -1312,7 +1330,6 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 	else
 		pattern_page(ctx, view, body)
 	end
-	if S.saving then table.insert(body, U.text("ar-set-h", "Saving…", "foot")) end
 	local err = error_line(ROW.list)
 	if err then table.insert(body, err) end
 	return body

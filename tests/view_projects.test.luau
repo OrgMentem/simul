@@ -691,7 +691,7 @@ do
 	local res_root = tree(resuming)
 	local res_box = Fake.path(res_root, box_path(res_root, i_ledger)) :: Fake.Node
 	local first_line = (res_box.c or {})[2]
-	check("resume: a resuming line right after the header, with its title and `resuming`", first_line ~= nil and first_line.p.key == "r1" and Fake.has_class(first_line, "ar-pres") and Fake.text(first_line):find("LEDGER: Resume me", 1, true) ~= nil and state_of(first_line) == "resuming")
+	check("resume: the waiting line follows the header and shows only the session title", first_line ~= nil and first_line.p.key == "r1" and Fake.has_class(first_line, "ar-pres") and Fake.text(first_line) == "LEDGER: Resume me")
 	check("resume: it has Tern's spinner and no act", first_line ~= nil and Fake.find(first_line, function(n)
 		return n.k == "spinner"
 	end) ~= nil and Fake.act(first_line) == nil)

@@ -109,7 +109,7 @@ do
 	local none = HealthLayers.health_fact(nil, CWD, NOW, nil)
 	check("health: no probe reads Not probed, with Probe", none.bits[1].text == "Not probed" and none.actions[1].kind == "refresh" and none.actions[1].cwd == CWD)
 	local busy = HealthLayers.health_fact(probe(function(v: any) v.busy = true end), CWD, NOW, nil)
-	check("health: a running probe reads Probing…, with no button", busy.bits[1].text == "Probing…" and busy.actions == nil)
+	check("health: a running probe has a wait mark and no button", busy.bits[1].kind == "probe-wait" and busy.bits[1].text == "" and busy.actions == nil)
 	local failed = HealthLayers.health_fact(probe(function(v: any) v.ok = false; v.error = "omp took too long" end), CWD, NOW, nil)
 	check("health: a failed probe says why, with a refresh action", failed.bits[1].tone == "bad" and string.find(failed.title, "omp took too long", 1, true) ~= nil and failed.actions[1].kind == "refresh")
 	local good = HealthLayers.health_fact(probe(), CWD, NOW, nil)

@@ -37,7 +37,7 @@ Page.api = nil :: any
 Page.PATH = Appearance.PATH
 Page.TITLE = Appearance.TITLE
 Page.STALE_S = 86400 -- a probe older than this is asked for again on open
-Page.WAIT_S = 120 -- "probing…" shows at most this long after an ask
+Page.WAIT_S = 120 -- how long the control waits for a probe after an ask
 
 -- omp's own screens, in the order the page lists them.
 Page.SCREENS = {
@@ -283,7 +283,7 @@ local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: num
 		end
 	end
 	if type(probe) == "table" and type(probe.note) == "string" and probe.note ~= "" then
-		table.insert(rows, U.text("ar-pg-m", probe.note, "note"))
+		table.insert(rows, U.text("ar-pg-m", probe.note, "note")) -- c11-ok: a removal refusal or consequence.
 	end
 	local right: { any }? = nil
 	if passes > 0 then
@@ -332,9 +332,8 @@ local function start_card(page: C.PageUi, probe: any, now: number): any
 	else
 		table.insert(rows, U.text("ar-pg-m", "Not probed yet", "none"))
 	end
-	local when = if busy then "Probing…" elseif type(probe) == "table" and type(probe.at) == "number" then probed(now, probe.at) else nil
-	if when ~= nil then
-		table.insert(rows, U.text("ar-pg-m", when, "when"))
+	if not busy and type(probe) == "table" and type(probe.at) == "number" then
+		table.insert(rows, U.text("ar-pg-m", probed(now, probe.at), "when"))
 	end
 	if ready and type(probe.changes) == "table" and #probe.changes > 0 then
 		table.insert(rows, U.text("ar-pg-sub", "What changed", "ch"))
@@ -348,7 +347,9 @@ local function start_card(page: C.PageUi, probe: any, now: number): any
 		end
 		table.insert(rows, U.div("ar-pg-chgs", changes, "chgs"))
 	end
-	return block("start", "The start of a new agent", rows, { button("probe", "Probe", "page-probe", if busy then "is-off" else nil, "refresh") })
+	local control = button("probe", "Probe", if not busy then "page-probe" else nil, nil, if not busy then "refresh" else nil)
+	if busy then table.insert(control.c, 1, U.wait_glyph("refresh", "Probing this folder", "g", true)) end
+	return block("start", "The start of a new agent", rows, { control })
 end
 
 -- In Simul -------------------------------------------------------------------------------

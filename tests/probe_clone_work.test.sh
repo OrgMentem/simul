@@ -96,13 +96,13 @@ gone() { [ ! -e "$WT/$1" ] && echo ok || echo bad; }
 kept() { [ -d "$WT/$1" ] && echo ok || echo bad; }
 
 out=$(remove clean)
-check "a clean clone is deleted" "$([ "$out" = "@@ ok deleted the clone" ] && [ "$(gone clean)" = ok ] && echo ok || echo bad)" "$out"
+check "a clean clone is deleted" "$([ "$out" = "@@ ok" ] && [ "$(gone clean)" = ok ] && echo ok || echo bad)" "$out"
 out=$(remove ahead)
 check "a commit on a branch keeps it" "$([ "$out" = "@@ refused it has a commit that exists nowhere else" ] && [ "$(kept ahead)" = ok ] && echo ok || echo bad)" "$out"
 out=$(remove detached)
 check "a commit on a detached HEAD keeps it" "$([ "$out" = "@@ refused its detached HEAD has a commit that exists nowhere else" ] && [ "$(kept detached)" = ok ] && echo ok || echo bad)" "$out"
 out=$(remove pushed)
-check "a detached HEAD at a pushed commit is no work: deleted" "$([ "$out" = "@@ ok deleted the clone" ] && [ "$(gone pushed)" = ok ] && echo ok || echo bad)" "$out"
+check "a detached HEAD at a pushed commit is no work: deleted" "$([ "$out" = "@@ ok" ] && [ "$(gone pushed)" = ok ] && echo ok || echo bad)" "$out"
 out=$(remove stashed)
 check "a stash (the folder clean) keeps it" "$([ "$out" = "@@ refused it has a stash" ] && [ "$(kept stashed)" = ok ] && echo ok || echo bad)" "$out"
 out=$(remove stash2)
@@ -118,11 +118,11 @@ check "a folder with no repository of its own is not read through a parent's" "$
 out=$(remove dirty --force)
 check "--force never removes uncommitted changes" "$([ "$out" = "@@ refused it has uncommitted changes" ] && [ "$(kept dirty)" = ok ] && echo ok || echo bad)" "$out"
 out=$(remove detached --force)
-check "--force removes a detached HEAD's commit, and says so" "$([ "$out" = "@@ ok deleted the clone (forced: its detached HEAD has a commit that exists nowhere else)" ] && [ "$(gone detached)" = ok ] && echo ok || echo bad)" "$out"
+check "--force removes a detached HEAD's commit, and says so" "$([ "$out" = "@@ ok Forced removal: its detached HEAD has a commit that exists nowhere else" ] && [ "$(gone detached)" = ok ] && echo ok || echo bad)" "$out"
 out=$(remove stash2 --force)
-check "--force removes it, and says so" "$([ "$out" = "@@ ok deleted the clone (forced: it has a stash)" ] && [ "$(gone stash2)" = ok ] && echo ok || echo bad)" "$out"
+check "--force removes it, and says so" "$([ "$out" = "@@ ok Forced removal: it has a stash" ] && [ "$(gone stash2)" = ok ] && echo ok || echo bad)" "$out"
 out=$(remove stashed --force)
-check "--force removes a stash" "$([ "$out" = "@@ ok deleted the clone (forced: it has a stash)" ] && [ "$(gone stashed)" = ok ] && echo ok || echo bad)" "$out"
+check "--force removes a stash" "$([ "$out" = "@@ ok Forced removal: it has a stash" ] && [ "$(gone stashed)" = ok ] && echo ok || echo bad)" "$out"
 out=$(remove ahead --yes)
 check "an unknown option is refused, nothing removed" "$([ "$out" = "@@ refused unknown option --yes" ] && [ "$(kept ahead)" = ok ] && echo ok || echo bad)" "$out"
 # The whole argument list is read before anything is removed: with --force

@@ -253,11 +253,13 @@ do
 		on = { health = true, agents = false, history = false }, ui = { layer_views = { health = { row = { "-none" } } } },
 		now = NOW, folders = { "/w/a", "/w/b" }, probes = { ["/w/a"] = { ok = false }, ["/w/b"] = { busy = true } },
 	} :: any)
-	local card = Fake.by_key(U.div("root", LayerCards.render(ctx, cols, rows, 1, bits) :: { any }, "projects"), "l-health")
+	local card = Fake.by_key(U.div("root", LayerCards.render(ctx, cols, rows, 1, require("../lib/v_projects").bit_nodes) :: { any }, "projects"), "l-health")
 	local failed = Fake.by_key(card, require("../lib/v_layer_shapes").folder_key("/w/a"))
 	check("an emptied Health row keeps Probe failed and its Again button", Fake.text(failed):find("Probe failed", 1, true) ~= nil
 		and Fake.act(Fake.by_class(failed, "ar-lact")[1]) == "layer-act=health|/w/a||1")
-	check("the running probe stays visible by weight alone", Fake.text(card):find("Probing…", 1, true) ~= nil and Fake.by_key(card, "quiet") == nil)
+	local running = Fake.by_key(card, require("../lib/v_layer_shapes").folder_key("/w/b"))
+	check("the running probe stays visible by weight alone, with a spinner", Fake.find(running, function(n) return n.k == "spinner" end) ~= nil
+		and Fake.by_key(card, "quiet") == nil)
 end
 
 do

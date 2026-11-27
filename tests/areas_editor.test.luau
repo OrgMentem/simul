@@ -305,4 +305,29 @@ B.act(ctx, nil, "bx-del", "1", function() return true end)
 check("owner hand: an act changes nothing", files[REG] == before)
 check("owner hand: its areas are still areas for the step", B.on(ctx) and B.making(ctx, sheet) ~= nil and Fake.by_key(B.making(ctx, sheet), "add") == nil)
 
+-- A removal waits on the write, not on the registry edit inside the write.
+do
+	files[REG] = string.gsub(before, '"hand"', '"tools"')
+	local run = io.run
+	local finish: (() -> ())? = nil
+	io.run = function(argv, opts, cb)
+		finish = function() run(argv, opts, cb) end
+	end
+	B.use(io)
+	local left = ctx_of(nil)
+	local right = ctx_of(nil)
+	B.act(left, nil, "bx-del", "1", function() end)
+	local writing = page(left)
+	local mark = Fake.find(writing, function(n) return Fake.has_class(n, "ar-wait") end)
+	check("only the pressed removal breathes until the writer answers", mark ~= nil and mark.p.title == "Removing the area"
+		and Fake.act(Fake.by_key(writing, "del")) == nil and Fake.by_key(writing, "undo") == nil
+		and Fake.act(Fake.by_key(page(right), "del")) == "bx-del=1")
+	local settle = finish :: any
+	settle()
+	local strip = Fake.by_class(page(left), "is-undo")[1]
+	check("a successful write leaves the name and Undo", strip ~= nil and Fake.by_key(strip, "t").p.text == "pim"
+		and Fake.find(strip, function(n) return Fake.act(n) == "bx-undo" end) ~= nil)
+	io.run = run
+end
+
 T.done()

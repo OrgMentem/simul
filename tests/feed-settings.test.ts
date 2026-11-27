@@ -17,6 +17,7 @@ const values = new Map<string, unknown>([
 	["cycleOrder", []],
 	// The merged layers: this omp's `--model` put `default` on fable.
 	["modelRoles", { default: "fixture/fable", slow: "fixture/opus:max" }],
+	["defaultThinkingLevel", "auto"],
 ]);
 const globalRoles: Record<string, string> = { default: "fixture/opus", slow: "fixture/opus:max" };
 mock.module("@oh-my-pi/pi-coding-agent/config/registry", () => ({
@@ -92,6 +93,12 @@ try {
 	assert.deepEqual(snapshot.roles, globalRoles, "roles stay the global layer");
 	assert.deepEqual(snapshot.role_overrides, { default: "fixture/fable" }, "only the session's own selector is an override");
 	console.log("ok   settings: a --model default goes in role_overrides, not roles");
+	assert.equal(snapshot.effort_configured, "auto", "a branch with no thinking_level_change runs the default level");
+	values.set("defaultThinkingLevel", "low");
+	change("defaultThinkingLevel");
+	snapshot = flush();
+	assert.equal(snapshot.effort_configured, "low", "a new default level shows at once");
+	console.log("ok   settings: effort_configured falls back to defaultThinkingLevel and follows it");
 
 	let before = reads;
 	const firstSeq = snapshot.seq;

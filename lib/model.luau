@@ -449,6 +449,7 @@ local function read_agent(v: any): C.Agent?
 		cycle_role = str(t.cycle_role),
 		role_overrides = read_selectors(t.role_overrides),
 		effort = str(t.effort),
+		effort_configured = str(t.effort_configured),
 		session_file = str(t.session_file),
 		context_tokens = num(t.context_tokens),
 		compaction = Cold.compaction(t.compaction),

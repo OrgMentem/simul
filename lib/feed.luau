@@ -270,6 +270,8 @@ function Feed.validate(value: any, path: string): Value?
 	if type(value.model_role) ~= "string" or string.match(value.model_role, "^[%w_%-]+$") == nil or #value.model_role > 40 then value.model_role = nil end
 	if value.cycle_role ~= "fallback" then value.cycle_role = nil end
 	if type(value.effort) ~= "string" or string.match(value.effort, "^[%w_%-]+$") == nil or #value.effort > 20 then value.effort = nil end
+	-- What the session is set to ("auto" or a level); nil from writers before 0.272.0.
+	if type(value.effort_configured) ~= "string" or string.match(value.effort_configured, "^[%w_%-]+$") == nil or #value.effort_configured > 20 then value.effort_configured = nil end
 	if turn.hands ~= nil and not array(turn.hands, 4096, Feed.hand) then return nil end
 	if turn.steers ~= nil and not array(turn.steers, C.LIMIT.steers, Feed.prompt_env) then return nil end
 	local last = turn.last

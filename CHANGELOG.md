@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.272.0
+
+- **Each card knows what its thinking is set to** (user, 2026-11-27:
+  "include effort … potentially its own behaviour spike because we didnt
+  test it?"). The feed's `effort` is the level in use; under `auto` it is
+  the level auto chose for the last prompt (in 14 of 56 sessions of the
+  last two days, auto chose more than one level). The feed writer now also
+  sends `effort_configured`: `auto` or the fixed level, from the newest
+  `thinking_level_change` on the active branch, else omp's
+  `defaultThinkingLevel` (FEED.md). Each card keeps it as
+  `effort_configured`. The spike in fixture omps (omp 19.2.1) found that
+  no role decides the level: Ctrl+P into a role with no level (`default`)
+  keeps the level the session had, Shift+Tab changes the level and keeps
+  the role, `--thinking low` lasts only until the first Ctrl+P into such a
+  role, and `--model slow --thinking low` runs slow at low. Nothing on
+  screen changes yet.
+
 ## Changes in 0.271.0
 
 - **Each card's role decisions use its own omp's roles** (user,

@@ -1220,6 +1220,9 @@ let CYCLE: string[] | null = null;
 // `--plan` with a value, their `PI_*_MODEL` variables, and the project's
 // `.omp/config.yml`. Null until read, and for an omp without these reads.
 let OVERRIDES: Record<string, string> | null = null;
+// omp's `defaultThinkingLevel` setting ("auto" or a level): the configured
+// level of a session whose branch holds no `thinking_level_change`.
+let DEFAULT_THINKING: string | null = null;
 let KEYS: Keys | null = null;
 let settingsWatched = false;
 const IDLE_IDS = ["compaction.idleEnabled", "compaction.idleThresholdTokens", "compaction.idleTimeoutSeconds", "compaction.methodOrder"] as const;
@@ -1255,6 +1258,18 @@ function watchSettings(pi: FeedApi): void {
 			};
 			read();
 			for (const handle of handles as SettingHandle[]) handle.listen(scope, read);
+		}
+		const thinking = registry.lookup("defaultThinkingLevel");
+		if (thinking !== undefined) {
+			const read = () => {
+				const level = thinking.get(scope);
+				const next = typeof level === "string" && /^[a-z]{1,16}$/.test(level) ? level : null;
+				if (next === DEFAULT_THINKING) return;
+				DEFAULT_THINKING = next;
+				changed();
+			};
+			read();
+			thinking.listen(scope, read);
 		}
 		// The roles of omp's global config, as `omp config get modelRoles` gave
 		// them: the merged value also holds this session's `--model`, which
@@ -1390,6 +1405,9 @@ class Feed {
 	// The display role and, only after a primary restore, omp's distinct cycle marker.
 	#role: { leaf: string | null; role: string | null; cycleRole?: "fallback" } = { leaf: null, role: null };
 	#effort: string | null = null;
+	// The newest `thinking_level_change` on the active branch: its configured
+	// level, null when the branch holds none (FEED.md `effort_configured`).
+	#thinking: { leaf: string | null; configured: string | null } = { leaf: null, configured: null };
 	#compactionDirty = true;
 	compacted: CompactionInfo | null = null;
 	// What the last /simul-uncompact did to the summary `from` (Simul's shake fallback reads `refused`).
@@ -1557,6 +1575,7 @@ class Feed {
 		this.#modelKey = undefined;
 		this.#role = { leaf: null, role: null };
 		this.#effort = null;
+		this.#thinking = { leaf: null, configured: null };
 		this.waits.clear();
 		this.compacting = false;
 		this.restore = null;
@@ -2571,7 +2590,8 @@ class Feed {
 		const previous = this.#modelKey;
 		this.#modelKey = key;
 		const role = this.#watchRole();
-		const picked = this.#watchEffort() || role;
+		const configured = this.#watchConfigured();
+		const picked = this.#watchEffort() || role || configured;
 		if (previous === undefined || previous === key) return picked;
 		this.modelChange(key, nowS());
 		return true;
@@ -2631,6 +2651,42 @@ class Feed {
 		if (effort === this.#effort) return false;
 		this.#effort = effort;
 		return true;
+	}
+
+	// omp's configured thinking level (FEED.md `effort_configured`): "auto" or
+	// a fixed level. The extension API reads only the level in use
+	// (`getThinkingLevel`), so the newest `thinking_level_change` on the active
+	// branch says it: its `configured`, else its `thinkingLevel` (omp 19.2.1
+	// writes `configured: null` for a start flag: `--thinking low`, the level
+	// of `--model slow`). A branch with none runs omp's `defaultThinkingLevel`
+	// (`DEFAULT_THINKING`, read at write time). Walks from the leaf back to
+	// the newest such entry or to the leaf it read last, as #watchRole does.
+	#watchConfigured(): boolean {
+		const sm = this.ctx.sessionManager;
+		let leaf: string | null = null;
+		let configured: string | null = null;
+		try {
+			leaf = str(sm?.getLeafId?.());
+			if (leaf === this.#thinking.leaf) return false;
+			let entry = obj(sm?.getLeafEntry?.());
+			while (entry) {
+				if (this.#thinking.leaf !== null && entry.id === this.#thinking.leaf) {
+					this.#thinking.leaf = leaf;
+					return false;
+				}
+				if (entry.type === "thinking_level_change") {
+					configured = str(entry.configured) ?? str(entry.thinkingLevel);
+					break;
+				}
+				const parent = str(entry.parentId);
+				entry = parent !== null ? obj(sm?.getEntry?.(parent)) : undefined;
+			}
+		} catch {
+			return false;
+		}
+		const changed = configured !== this.#thinking.configured;
+		this.#thinking = { leaf, configured };
+		return changed;
 	}
 
 	// The session entry id of the last ended turn (what the transcript reader
@@ -2888,6 +2944,7 @@ class Feed {
 			model_role: bounded(this.#role.role),
 			cycle_role: this.#role.cycleRole,
 			effort: bounded(this.#effort, 32),
+			effort_configured: bounded(this.#thinking.configured ?? DEFAULT_THINKING, 32),
 			cache: cache
 				? {
 						at: round3(cache.at),

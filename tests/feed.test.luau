@@ -56,6 +56,14 @@ do
 	bad.role_overrides = "default"
 	local read = Feed.validate(bad, PATH)
 	check("bad role_overrides read as unknown, the feed stays", read ~= nil and read.role_overrides == nil)
+	local auto = sample()
+	auto.effort, auto.effort_configured = "high", "auto"
+	local both = Feed.validate(auto, PATH)
+	check("effort_configured passes beside effort", both ~= nil and both.effort_configured == "auto" and both.effort == "high")
+	local odd = sample()
+	odd.effort_configured = "max; rm"
+	local kept_feed = Feed.validate(odd, PATH)
+	check("a bad effort_configured reads as unknown, the feed stays", kept_feed ~= nil and kept_feed.effort_configured == nil)
 end
 
 do

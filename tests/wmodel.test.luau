@@ -786,6 +786,12 @@ do
 		return WModel.key(build({ mk(1, "idle", NOW - 100) }, { [1] = tf({ feed = { updated_at = NOW, role_overrides = overrides } }) }))
 	end
 	check("the change key holds the overrides", keyed({ default = "a/b" }) ~= keyed({ default = "a/c" }) and keyed({}) ~= keyed(nil))
+	local auto = row({ effort = "high", effort_configured = "auto" })
+	check("effort_configured passes through beside effort", auto.effort_configured == "auto" and auto.effort == "high")
+	local function by_setting(configured: string?): string
+		return WModel.key(build({ mk(1, "idle", NOW - 100) }, { [1] = tf({ feed = { updated_at = NOW, effort = "high", effort_configured = configured } }) }))
+	end
+	check("the change key holds effort_configured", by_setting("auto") ~= by_setting("high"))
 end
 
 T.done()

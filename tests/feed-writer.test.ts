@@ -645,6 +645,7 @@ try {
 	assert.equal(picked.model_role, "default", "a model_change without a role is omp's default");
 	assert.equal("thinking" in picked, false, "no thinking selector: the role does not come from it");
 	assert.equal(picked.effort, "high", "the level the session runs at now, for display");
+	assert.equal(picked.effort_configured, null, "no thinking_level_change and no setting read: unknown");
 	persist({ type: "model_change", model: "anthropic/claude-opus-5-5", role: "slow" });
 	message("user", "use slow");
 	assert.equal(flush() && currentDocument().model_role, "slow", "a configured role survives on the same model");
@@ -654,6 +655,14 @@ try {
 	picked = flush() && currentDocument();
 	assert.equal(picked.model_role, "fallback", "a retry fallback does not inherit the configured role");
 	assert.equal(picked.effort, "max", "a new level shows at the next write");
+	// omp 19.2.1 writes `configured: null` for a start flag (`--thinking`,
+	// the level of `--model slow`) and "auto" when auto picks a level.
+	persist({ type: "thinking_level_change", thinkingLevel: "max", configured: null });
+	message("user", "fixed level");
+	assert.equal(flush() && currentDocument().effort_configured, "max", "a start flag's entry is a fixed level");
+	persist({ type: "thinking_level_change", thinkingLevel: "high", configured: "auto" });
+	message("user", "auto level");
+	assert.equal(flush() && currentDocument().effort_configured, "auto", "auto's pick keeps the session on auto");
 	persist({ type: "model_change", model: "anthropic/claude-opus-5-5@primary", role: "fallback", resolvedModelIsFallback: false });
 	message("user", "cooldown ended");
 	picked = flush() && currentDocument();
@@ -668,6 +677,7 @@ try {
 	message("user", "switched");
 	picked = flush() && currentDocument();
 	assert.equal(picked.model_role, "temporary", "a /switch is the role omp reads");
+	assert.equal(picked.effort_configured, "auto", "model changes leave the configured level as it was");
 	message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
 	picked = flush() && currentDocument();
 	assert.equal(picked.model_role, "temporary", "later messages keep the role");

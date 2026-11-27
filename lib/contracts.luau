@@ -1009,6 +1009,10 @@ export type Agent = {
 	-- none; nil from feed writers before 0.270.0.
 	role_overrides: { [string]: string }?,
 	effort: string?, -- fresh feed.effort: the thinking level it runs at now, for display only
+	-- fresh feed.effort_configured: what the session is set to, "auto" or a
+	-- fixed level; under "auto", `effort` is the level auto chose last and can
+	-- change at the next prompt. nil from feed writers before 0.272.0.
+	effort_configured: string?,
 	session_file: string?,
 	context_tokens: number?,
 	compaction: Cold.Compaction?,

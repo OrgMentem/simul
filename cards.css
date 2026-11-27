@@ -2649,6 +2649,8 @@
 .ar-ans-t { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ar-ans-a.is-none { color: var(--t3); }
 .ar-ans-note { font-size: 11px; color: var(--sf-c-warning); }
+/* A cancelled question: one dim line, its icon dim too. */
+.ar-prompt.is-cancelled .ar-ans-a > .sf-icon { color: var(--t3); }
 
 /* A4: one crew card, native member tabs, one member's normal body. */
 .ar-crew-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }

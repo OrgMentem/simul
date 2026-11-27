@@ -1368,7 +1368,8 @@ local function baseline(): { Spec }
 	table.insert(specs, idle_agent(9010, "Port the notes", "quill-notes", 86400, "The notes are ported; the old folder is untouched."))
 	table.insert(specs, idle_agent(9011, "Update the deps", "pixel-forge", 10800, "All dependencies are on their newest minor version."))
 	table.insert(specs, idle_agent(9012, "Draft the release post", "papyrus", 14400, "The draft is in docs/release-post.md."))
-	table.insert(specs, idle_agent(9013, "Check the mail rules", "ledger-app", 18000, "No rule matches both inboxes."))
+	-- You cancelled its question (PROTO_ANSWERS): its text still asks for the decision.
+	table.insert(specs, idle_agent(9013, "Check the mail rules", "ledger-app", 18000, "Two rules match both inboxes. The fix needs one decision from you."))
 	idle = idle_agent(9014, "Scratch session", "", 21600, "Nothing to report.")
 	idle.nolaunch = true
 	table.insert(specs, idle)
@@ -3077,9 +3078,10 @@ local PROTO_PROMPTS: { [number]: string } = {
 }
 -- The user's answers to the agent's newest `ask` form in that turn (the
 -- bubble shows them in place of the prompt), how long ago, and whether
--- omp's timeout submitted them: a single choice, a multi-select, typed
--- "Other" text, a notes textarea and a field left empty.
-local PROTO_ANSWERS: { [number]: { answers: { C.Answer }, ago: number, timed_out: boolean? } } = {
+-- omp's timeout submitted them or the user cancelled the question: a single
+-- choice, a multi-select, typed "Other" text, a notes textarea and a field
+-- left empty.
+local PROTO_ANSWERS: { [number]: { answers: { C.Answer }, ago: number, timed_out: boolean?, cancelled: boolean? } } = {
 	[9001] = { ago = 300, timed_out = true, answers = {
 		{ question = "Which reader should the exports use?", answer = "Keep both readers for a week" },
 	} },
@@ -3089,6 +3091,7 @@ local PROTO_ANSWERS: { [number]: { answers: { C.Answer }, ago: number, timed_out
 		{ question = "Release notes", answer = "Lead with the CSV export fix.\nSkip the internal refactors." },
 		{ question = "Announce in", answer = "" },
 	} },
+	[9013] = { ago = 600, cancelled = true, answers = {} },
 }
 
 function fixture.stream(pane: number): C.Stream?
@@ -3101,7 +3104,8 @@ function fixture.stream(pane: number): C.Stream?
 			prompt = PROTO_PROMPTS[pane] or ("Work on: " .. string.gsub(spec.title, "^[^%w]*", "")),
 			answers = if answered ~= nil then answered.answers else nil,
 			answers_at = if answered ~= nil then epoch(os.time()) - answered.ago else nil,
-			answers_timed_out = if answered ~= nil then answered.timed_out else nil }
+			answers_timed_out = if answered ~= nil then answered.timed_out else nil,
+			answers_cancelled = if answered ~= nil then answered.cancelled else nil }
 	end
 	local script = if pane == 9003 then RELEASE elseif pane == 9005 then REDESIGN else {
 		stream_say("I will read the project notes and check the current change."),

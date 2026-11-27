@@ -25,7 +25,8 @@
 -- newest item (lib/v_card.luau), so it draws the bubble and asks for no
 -- scroll. Once the user answered an omp `ask` form in the turn, the bubble
 -- shows their newest answers instead, laid out as omp's own result: that is
--- the last thing they said.
+-- the last thing they said. A question they cancelled shows as that, so the
+-- agent's text that asked it does not read as a question that failed to load.
 
 local C = require("./contracts")
 local Code = require("./code")
@@ -140,6 +141,19 @@ local function answers_bubble(ctx: C.ViewCtx, answers: { C.Answer }, at: number?
 	}, "p-prompt")
 end
 
+-- The user cancelled the turn's newest `ask` (omp's Esc or the card's
+-- Cancel): the agent got no answer, so its text above may still ask for one
+-- (2026-11-27, SWITCH: "why isnt the question loading (i saw it before)?").
+-- `minus`, as a cancelled call in the stream (lib/v_stream.luau).
+local function cancelled_bubble(ctx: C.ViewCtx, at: number?): any
+	return U.div("ar-prompt is-cancelled", {
+		U.div("ar-prompt-b", {
+			U.div("ar-ans-a is-none", { U.icon("minus"), U.text("ar-ans-t", "Question cancelled", "t") }, "a"),
+		}, "b"),
+		U.text("ar-prompt-meta", "You" .. ago(ctx, at), "meta"),
+	}, "p-prompt")
+end
+
 -- Card.member: the open card's `body` or `scroll` child, before it is wrapped.
 function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local detail = ctx.detail
@@ -155,7 +169,10 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
 	local cuttable: boolean
 	local thumbs_node: any = nil
-	if answers ~= nil and #answers > 0 then
+	if stream.answers_cancelled == true then
+		bubble = cancelled_bubble(ctx, stream.answers_at)
+		cuttable = false
+	elseif answers ~= nil and #answers > 0 then
 		bubble = answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true)
 		cuttable = long and lines_of(bubble.c[1].c, BUBBLE_CHARS) > Prompt.CLAMP_LINES
 	else

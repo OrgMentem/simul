@@ -90,7 +90,8 @@ const document = (raw: string) => {
 		subagents: (value.subagents as unknown[]).map(record),
 		commands: value.commands as Array<{ name: string; source: string }> | null,
 		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
-			answersTimedOut: turn.answers_timed_out as boolean | undefined, started: turn.started_at, hands: ((turn.hands ?? []) as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
+			answersTimedOut: turn.answers_timed_out as boolean | undefined, answersCancelled: turn.answers_cancelled as boolean | undefined,
+			started: turn.started_at, hands: ((turn.hands ?? []) as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
 			task: turn.task as string | null, reQuestion: turn.re_question as boolean | null | undefined,
 			omitted: turn.items_omitted, whole: turn.items_whole }, seq: value.seq, rev: value.rev };
 };
@@ -402,6 +403,23 @@ try {
 	message("toolResult", [], { toolCallId: "q2", toolName: "ask", isError: true, details: {} });
 	emit("tool_execution_end", { toolCallId: "unseen", toolName: "ask", result: { details: { answers: [{ name: "to", question: "Q", answer: "A" }] } } });
 	assert.equal(flush().turn.answers?.length, 2);
+	// Your cancel shows as such; an omp exit ends the call with other words, and its restore asks again.
+	const askCall = (id: string) => message("assistant", [{ type: "toolCall", id, name: "ask", arguments: { html: '<form><input name="to"></form>' } }], { stopReason: "toolUse" });
+	askCall("q3");
+	emit("tool_execution_end", { toolCallId: "q3", toolName: "ask", isError: true, result: { content: [{ type: "text", text: "Ask input was cancelled" }], details: {} } });
+	let ended = flush().turn;
+	assert.equal(ended.answers?.length, 2);
+	assert.equal(ended.answersCancelled, undefined);
+	message("toolResult", [{ type: "text", text: "Ask tool was cancelled by the user" }], { toolCallId: "q3", toolName: "ask", isError: true, details: {} });
+	ended = flush().turn;
+	assert.deepEqual(ended.answers, []);
+	assert.equal(ended.answersCancelled, true);
+	askCall("q4");
+	emit("tool_execution_end", { toolCallId: "q4", toolName: "ask", result: { details: { answers: [
+		{ name: "to", question: "Publish to", answer: "npm" }, { name: "key", question: "Key", answer: "x" }] } } });
+	ended = flush().turn;
+	assert.deepEqual(ended.answers, [{ question: "Publish to", answer: "npm" }, { question: "Key", answer: "x" }]);
+	assert.equal(ended.answersCancelled, undefined);
 	// The open ask's form file (FEED.md §4.10): written at the ask's start,
 	// named in the feed, kept past another call's end, gone at its own.
 	const askPath = path.join(dir, "fixture.ask");

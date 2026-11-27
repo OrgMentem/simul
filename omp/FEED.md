@@ -190,6 +190,7 @@ part of the work, not a kind.
 | `turn.answers` | object[]? | The user's newest `ask` answers in this turn, one per named form field in form order, at most 8: `{ question: S, answer: S }` as omp's result `details.answers` gives them (a multi-select's labels joined with `, `, free text as `Other: …`, `""` when left empty), question ≤ 600 and answer ≤ 600 code points. A password field's answer is masked as `•` (at most 12). Sent only when this turn showed the `ask` call (its form names the password fields). An omp before HTML forms gives `{ question, selectedOptions, customInput }` (or `results` of those), mapped to the same rows. `[]` until one is answered. Writers before 0.81.1 omit the field: the reader then requests transcript detail and takes the answers the transcript read after `turn.started_at`. | `Stream.answers` |
 | `turn.answers_at` | T? | When `turn.answers` arrived. | `Stream.answers_at` |
 | `turn.answers_timed_out` | B? | True when omp's timeout submitted the form's preselected values, not the user. | `Stream.answers_timed_out` |
+| `turn.answers_cancelled` | B? | True when the user cancelled the turn's newest `ask` that this turn showed (omp's result text `Ask tool was cancelled by the user`); `turn.answers` is then `[]` and `turn.answers_at` says when. An omp that exits ends its call with `Ask input was cancelled`, which is not a cancel. Writers before 0.269.0 omit it. | `Stream.answers_cancelled` |
 | `turn.items` | object[]? | Current-turn stream, oldest first, at most 60 items (below). | `Transcript.stream(pane).items` |
 | `turn.items_omitted` | N? | Nonnegative integer: oldest items removed by the 60-item cap or size guard. Defaults to zero for older writers. | `Stream.omitted` |
 | `turn.items_whole` | B? | True only after the writer sees this turn's prompt. False when replay begins mid-turn; unknown defaults to false. The omitted count separately describes the bounded tail. | `Stream.whole` |
@@ -587,7 +588,7 @@ is larger, it sheds these fields in order and stops when the document fits:
 13. `turn.hands` (removed; the reader then takes the fan-out from transcript facts, never a truncated array).
 14. Every job's `command` (removed).
 15. `turn.prompt` cut to 400 code points (a cut ends in `…`; a handoff prompt's envelope line, §4.3, stays whole and only the text after it is cut).
-16. `turn.answers`, `turn.answers_at` and `turn.answers_timed_out` (removed, as an older writer omits them; the reader takes the answers from the transcript).
+16. `turn.answers`, `turn.answers_at`, `turn.answers_timed_out` and `turn.answers_cancelled` (removed, as an older writer omits them; the reader takes the answers from the transcript).
 17. `commands` (`null`: the catalog is unknown, as when omp has no catalog API).
 18. `models` (`null`: no prices; a reader takes the catalog from another feed or reads it itself).
 19. `turn.prompt` cut to 80 code points (ending in `…`; a handoff prompt's envelope line stays whole, and nothing else follows it when it is longer than that).

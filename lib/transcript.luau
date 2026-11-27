@@ -489,6 +489,10 @@ local function text_of(content: any): string
 	return table.concat(parts, "\n")
 end
 
+-- omp's `ask` result when you cancelled the question (simul-feed.ts
+-- ASK_CANCELLED).
+local ASK_CANCELLED = "Ask tool was cancelled by the user"
+
 -- Whether an assistant message's content holds nothing: no text and no tool
 -- call (a thinking block alone counts as nothing).
 local function empty(content: any): boolean
@@ -761,6 +765,7 @@ type Asked = {
 	answers: { C.Answer }?,
 	at: number?,
 	timed_out: boolean?,
+	cancelled: boolean?,
 	call: string?,
 	html: string?,
 	file: string?,
@@ -1072,7 +1077,8 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
 			prompt = turn.prompt, started = turn.started_at, answers = rows,
 			answers_at = if own then (seen :: Asked).at else turn.answers_at,
-			answers_timed_out = if own then (seen :: Asked).timed_out else turn.answers_timed_out }
+			answers_timed_out = if own then (seen :: Asked).timed_out else turn.answers_timed_out,
+			answers_cancelled = if own then (seen :: Asked).cancelled else turn.answers_cancelled }
 		for _, item in turn.items do table.insert((memo.stream :: C.Stream).items, table.clone(item)) end
 		Transcript.release(pane)
 	elseif detail ~= nil then
@@ -2138,6 +2144,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				local seen = asked[pane]
 				local passwords = if type(message.toolCallId) == "string" and seen ~= nil then seen.passwords[message.toolCallId] else nil
 				local answers = if message.isError ~= true and passwords ~= nil then answers_of(message.details, passwords) else nil
+				-- You cancelled it (simul-feed.ts ASK_CANCELLED): the card says so in
+				-- place of answers. An omp that exits ends the call with "Ask input
+				-- was cancelled" instead, and its restore asks again.
+				local cancelled = message.isError == true and passwords ~= nil and message.toolName == "ask"
+					and string.match(text_of(message.content), "^%s*(.-)%s*$") == ASK_CANCELLED
+				if cancelled then answers = {} end
 				if type(message.toolCallId) == "string" then
 					ended_asks[pane] = message.toolCallId
 				end
@@ -2147,8 +2159,10 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				if answers ~= nil and seen ~= nil then
 					local stream = stream_of(memo)
 					seen.answers, seen.at = answers, at
-					seen.timed_out = if message.details.timedOut == true then true else nil
+					seen.timed_out = if not cancelled and message.details.timedOut == true then true else nil
+					seen.cancelled = if cancelled then true else nil
 					stream.answers, stream.answers_at, stream.answers_timed_out = answers, at, seen.timed_out
+					stream.answers_cancelled = seen.cancelled
 				end
 				if memo.ask == nil then continue end
 				if type(message.toolCallId) ~= "string" or message.toolCallId == memo.ask or memo.ask == "" then

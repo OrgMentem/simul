@@ -580,6 +580,11 @@ function textOf(content: unknown): string {
 	return parts.join("\n");
 }
 
+// omp's `ask` result when you cancelled the question (Esc, or the drawer's
+// Cancel). An omp that exits ends the call with "Ask input was cancelled"
+// instead, and its restore asks again: that one is no cancel of yours.
+const ASK_CANCELLED = "Ask tool was cancelled by the user";
+
 // Whether an assistant message holds no text and no tool call.
 function isEmpty(content: unknown): boolean {
 	if (typeof content === "string") return !NON_WS.test(content);
@@ -1385,12 +1390,14 @@ class Feed {
 	// Facts folded from messages (Transcript.parse, cache.observe).
 	turnStarted: number | null = null;
 	prompt: string | undefined;
-	// The user's newest `ask` answers of this turn, when, and whether omp's
-	// timeout submitted them (the card's bubble); the password field names
+	// The user's newest `ask` answers of this turn, when, whether omp's
+	// timeout submitted them, and whether the user cancelled that question
+	// instead (answers `[]`; the card's bubble); the password field names
 	// of this turn's `ask` calls, by call id.
 	answers: Answer[] | undefined;
 	answersAt: number | undefined;
 	answersTimedOut = false;
+	answersCancelled = false;
 	askPasswords = new Map<string, Set<string>>();
 	items: StreamItem[] = [];
 	itemsOmitted = 0;
@@ -1544,6 +1551,7 @@ class Feed {
 		this.answers = undefined;
 		this.answersAt = undefined;
 		this.answersTimedOut = false;
+		this.answersCancelled = false;
 		this.askPasswords.clear();
 		this.items = [];
 		this.itemsOmitted = 0;
@@ -1698,6 +1706,7 @@ class Feed {
 		this.answers = undefined;
 		this.answersAt = undefined;
 		this.answersTimedOut = false;
+		this.answersCancelled = false;
 		this.askPasswords.clear();
 		this.items = [];
 		this.itemsOmitted = 0;
@@ -2014,6 +2023,7 @@ class Feed {
 			this.setTodo(message.details, at);
 		} else if (message.toolName === "ask") {
 			if (message.isError !== true) this.recordAnswers(message.toolCallId, message.details, at);
+			else this.recordCancel(message.toolCallId, message.content, at);
 			if (this.askId === null) return;
 			if (typeof message.toolCallId !== "string" || message.toolCallId === this.askId || this.askId === "") {
 				this.dialog = null;
@@ -2031,6 +2041,18 @@ class Feed {
 		this.answers = answers;
 		this.answersAt = at;
 		this.answersTimedOut = obj(details)?.timedOut === true;
+		this.answersCancelled = false;
+	}
+
+	// The user cancelled a question this turn showed: the card says so in
+	// place of the answers.
+	recordCancel(callId: unknown, content: unknown, at: number): void {
+		if (typeof callId !== "string" || !this.askPasswords.has(callId)) return;
+		if (textOf(content).trim() !== ASK_CANCELLED) return;
+		this.answers = [];
+		this.answersAt = at;
+		this.answersTimedOut = false;
+		this.answersCancelled = true;
 	}
 
 	recordHand(value: unknown, at: number): void {
@@ -2783,6 +2805,7 @@ class Feed {
 				answers: this.answers ?? [],
 				answers_at: this.answersAt !== undefined ? round3(this.answersAt) : undefined,
 				answers_timed_out: this.answers !== undefined && this.answersTimedOut ? true : undefined,
+				answers_cancelled: this.answersCancelled ? true : undefined,
 				items: this.items,
 				items_omitted: this.itemsOmitted,
 				items_whole: this.itemsWhole,
@@ -2920,7 +2943,7 @@ class Feed {
 			// Cut before any drop: the prompt's head (its handoff envelope, its first lines) is what the card shows.
 			() => { if (typeof doc.turn.prompt === "string") doc.turn.prompt = clipPrompt(doc.turn.prompt, PROMPT_SHED); },
 			// A missing field is what an older writer sends: the reader takes the answers from the transcript.
-			() => { delete doc.turn.answers; delete doc.turn.answers_at; delete doc.turn.answers_timed_out; },
+			() => { delete doc.turn.answers; delete doc.turn.answers_at; delete doc.turn.answers_timed_out; delete doc.turn.answers_cancelled; },
 			() => { doc.commands = null; }, // unknown: the reader treats null as no catalog
 			() => { doc.models = null; }, // no prices: the cold-return catalog takes another feed's, or its own read
 			// The prompt is never dropped: its head still names the turn when nothing else fits.
@@ -2958,6 +2981,7 @@ type FeedDoc = {
 		answers?: unknown;
 		answers_at?: unknown;
 		answers_timed_out?: unknown;
+		answers_cancelled?: unknown;
 	};
 	jobs?: Job[];
 	todo: { phases: TodoPhase[] | null; phases_omitted: boolean } | null;
@@ -3933,6 +3957,7 @@ export default function simulFeed(pi: FeedApi) {
 			f.setTodo(obj(event.result)?.details, at);
 		} else if (event.toolName === "ask") {
 			if (event.isError !== true) f.recordAnswers(event.toolCallId, obj(event.result)?.details, at);
+			else f.recordCancel(event.toolCallId, obj(event.result)?.content, at);
 			f.dropWait(`ask:${String(event.toolCallId ?? "")}`);
 			f.dialog = null;
 			f.askId = null;

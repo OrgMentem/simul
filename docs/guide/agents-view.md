@@ -113,7 +113,9 @@ Read the line below an open omp card's text. Unlike the cache line, it measures 
 Your prompt appears in a bubble above the response. Scroll up to see it above a short reply.
 A long reply opens at its start. Click the shortened prompt to expand or fold it.
 If you answered a dialog, the bubble shows your latest answers instead. Passwords stay hidden.
-A timeout appears as **timed out**. A crew member's bubble shows the prompt another agent sent it.
+A timeout appears as **timed out**. If you cancelled the question, the bubble shows **Question cancelled**: the agent got no answer, and its text can still ask for one.
+An agent that was already running when Simul updated shows it after its next restart.
+A crew member's bubble shows the prompt another agent sent it.
 
 The message scrolls separately from the lane, so the reply field stays within reach.
 If you return to a recent long reply, the card remembers where you stopped reading.

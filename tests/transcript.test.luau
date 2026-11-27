@@ -1464,10 +1464,21 @@ do
 	check("stream: a cancelled ask keeps the last answers", #((Transcript.stream(pane) :: C.Stream).answers or {}) == 5)
 	Transcript.parse(pane, { msg("toolResult", nil, { toolCallId = "unseen", toolName = "ask", details = { answers = { answers[1] } } }) }, facts, 102)
 	check("stream: a result whose call was not read shows nothing (its passwords are unknown)", #((Transcript.stream(pane) :: C.Stream).answers or {}) == 5)
+	local function ended(id: string, text: string): any
+		return msg("toolResult", { { type = "text", text = text } }, { toolCallId = id, toolName = "ask", isError = true, details = {} })
+	end
+	Transcript.parse(pane, { ask("q2b"), ended("q2b", "Ask input was cancelled") }, facts, 102)
+	stream = Transcript.stream(pane) :: C.Stream
+	check("stream: an ask an omp exit ended is no cancel of yours", #(stream.answers or {}) == 5 and stream.answers_cancelled == nil)
+	Transcript.parse(pane, { ask("q2c"), ended("q2c", "Ask tool was cancelled by the user") }, facts, 102)
+	stream = Transcript.stream(pane) :: C.Stream
+	check("stream: an ask you cancelled shows as cancelled, with no answers", stream.answers ~= nil and #stream.answers == 0
+		and stream.answers_cancelled == true and stream.answers_at ~= nil)
 	Transcript.parse(pane, { ask("q3"), msg("toolResult", nil, { toolCallId = "q3", toolName = "ask",
 		details = { question = "Old omp?", selectedOptions = { "A" }, customInput = "mine" } }) }, facts, 102)
 	got = (Transcript.stream(pane) :: C.Stream).answers or {}
-	check("stream: an omp before HTML forms gives the same rows", #got == 1 and got[1].question == "Old omp?" and got[1].answer == "A, Other: mine")
+	check("stream: an omp before HTML forms gives the same rows", #got == 1 and got[1].question == "Old omp?" and got[1].answer == "A, Other: mine"
+		and (Transcript.stream(pane) :: C.Stream).answers_cancelled == nil)
 	local function old_feed(started: number, answers: any?): any
 		return { pid = 2, bound_at = 2, rev = started, turn = { working = false, started_at = started, prompt = "Next prompt",
 			items = {}, answers = answers }, tools = {}, subagents = {} }

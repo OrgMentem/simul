@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.269.0
+
+- **A question you cancelled says so on the card** (user, 2026-11-27, of
+  SWITCH: "why isnt the question loading (i saw it before)?"). A tap on the
+  question's Cancel (or Esc in omp) ends the agent's `ask` call, and the
+  agent's text above it still read "The fix needs one decision from you"
+  with no question under it, which looked like a load that failed. The
+  prompt bubble now shows **Question cancelled** with the time, in place of
+  your prompt, as it shows your answers after you answer. The feed writer
+  sends it as `turn.answers_cancelled` (FEED.md); a pane without a feed
+  takes it from the transcript. omp's result for a process that exits
+  ("Ask input was cancelled") is not a cancel: its restore asks again.
+  Agents that started before this release run the old writer and show it
+  only after a restart.
+
 ## Changes in 0.268.1
 
 - **The questions keep the newest reply's numbers, also when an earlier

@@ -934,11 +934,12 @@ export type StreamItem = {
 -- The current turn as a stream: its last LIMIT.stream_items items, oldest
 -- first; `omitted` items before them were left out (or not read: `whole`
 -- false); the prompt that began it (LIMIT.prompt; nil when not read) and
--- when (epoch s); the user's newest `ask` answers of the turn, when, and
--- whether omp's timeout submitted them (the open card's bubble shows them
+-- when (epoch s); the user's newest `ask` answers of the turn, when,
+-- whether omp's timeout submitted them, and whether the user cancelled that
+-- question instead (`answers` then empty; the open card's bubble shows them
 -- in place of the prompt).
 export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, started: number?,
-	answers: { Answer }?, answers_at: number?, answers_timed_out: boolean? }
+	answers: { Answer }?, answers_at: number?, answers_timed_out: boolean?, answers_cancelled: boolean? }
 
 -- One field of an omp `ask` form as omp's result shows it: the question and
 -- the answer text (a multi-select's labels joined with ", ", free text as

@@ -159,8 +159,9 @@ do
 	saved, placed, list = step(agents, saved, 47)
 	check("W2 silent stays visible beside W3", placed[3].kind == "unanswered" and #list.crews[1].needs == 2)
 	check("needs members sort by earliest deadline", list.crews[1].needs[1] == 4 and list.crews[1].needs[2] == 3)
-	check("root proxy uses the most urgent cache and reason", list.agents[1].cache.deadline == 240 and list.agents[1].reason.kind == "dialog")
-	check("root keeps its original member fields", list.agents[1].own_lane == "working" and list.agents[1].own_cache == nil)
+	check("the root keeps its own cache and reason; its card stands for the most urgent member", list.agents[1].cache == nil and list.agents[1].reason.kind == "awaits"
+		and Model.face(list, list.agents[1]).pane == 4 and Model.lane(list, "needs")[1].pane == 1)
+	check("root keeps its own lane", list.agents[1].own_lane == "working")
 	check("needs you counts the crew card once, working counts agents", list.facts.counts.needs == 1 and list.facts.counts.working == 2 and #Model.lane(list, "needs") == 1 and #Model.lane(list, "working") == 0)
 	check("working count names members inside another lane", list.facts.in_crews.working == 2)
 	local read = Model.read(list)

@@ -73,11 +73,11 @@ local Snooze = require("./snooze")
 local Card = {}
 
 -- A card's cache edge and the class that replaces its own top border; the
--- moment omp compacts the agent while idle (Idle.moment) plays on it, unless
--- the edge is a crew lead's worker's (lib/links.luau).
-function Card.cache_edge(agent: C.Agent, now: number): (any?, string)
-	local moment = if agent.own_lane == nil then require("./idle").moment(agent.compaction, now) else nil
-	local line = U.cache_line(agent.cache, now, "head=" .. agent.pane, moment)
+-- moment omp compacts the agent while idle (Idle.moment) plays on it. A tap
+-- on it is a tap on the header of card `pane` (a crew's, whose line is a
+-- member's; Crew.card), else the agent's own.
+function Card.cache_edge(agent: C.Agent, now: number, pane: number?): (any?, string)
+	local line = U.cache_line(agent.cache, now, "head=" .. (pane or agent.pane), require("./idle").moment(agent.compaction, now))
 	return line, if line ~= nil then " has-cache" else ""
 end
 

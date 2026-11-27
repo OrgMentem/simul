@@ -243,8 +243,8 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 		if not C.in_view(a.areas, view) and a.pane ~= pin and a.pane ~= pinned_root and not page_pin then continue end
 		-- Crew projection mutates only these copies, never the raw rows.
 		local copy = table.clone(a)
-		if copy.own_lane ~= nil then copy.lane, copy.cache, copy.reason = copy.own_lane, copy.own_cache, copy.own_reason end
-		copy.crew, copy.hidden_in_crew, copy.own_lane, copy.own_cache, copy.own_reason = nil, nil, nil, nil, nil
+		if copy.own_lane ~= nil then copy.lane = copy.own_lane end
+		copy.crew, copy.hidden_in_crew, copy.own_lane = nil, nil, nil
 		table.insert(out.agents, copy);
 		(facts.counts :: { [string]: number })[copy.lane] += 1
 		named[copy.project] = true

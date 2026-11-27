@@ -1038,9 +1038,8 @@ export type Agent = {
 	crew: number?,
 	hidden_in_crew: boolean?,
 	loose: boolean?, -- a loose child (Links.loose): its lead closed, or finished without using it
+	-- A crew's root: its own lane, while it stands in its crew's (Links.project).
 	own_lane: Lane?,
-	own_cache: Cache?,
-	own_reason: Reason?,
 	omp: Omp?,
 	queue: number?, -- 1-based place in simul.attention; nil when not queued
 	seen: boolean,

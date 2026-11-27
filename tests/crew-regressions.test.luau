@@ -104,17 +104,21 @@ end
 -- 5. Queue rank beats absolute deadline: expired caches never beat expiring ones.
 do
 	local root, cold, warm = agent(1, "LEAD: Release", 10, "working"), agent(2, "W1: Cold", 21, "waiting_input"), agent(3, "W2: Expiring", 21, "waiting_input")
-	cold.cache, cold.queue = { tone = "cold", deadline = 20, ttl = 300 }, 2
+	local plain = agent(4, "SOLO: Notes", 22, "waiting_input")
+	cold.cache, cold.queue = { tone = "cold", deadline = 20, ttl = 300 }, 3
 	warm.cache, warm.queue = { tone = "expiring", deadline = 70, ttl = 300 }, 1
+	plain.queue = 2
 	root.omp_session = "lead"
-	local source = list({ root, cold, warm })
+	local source = list({ plain, root, cold, warm })
 	for _, member in { cold, warm } do
 		member.lineage = { parent_session = "lead", parent_pane = 1, reports_to = "parent", spawn_id = "sp" .. member.pane, at = 1 }
 		member.reports_to = "parent"
 	end
 	L.project(source, { { from = 1, to = 2, at = 20, awaits = true }, { from = 1, to = 3, at = 20, awaits = true } })
 	check("5 crew needs use the existing agent queue order", source.crews[1].needs[1] == 3)
-	check("5 root inherits the expiring member's cache and queue position", root.cache == warm.cache and root.queue == 1)
+	check("5 the root keeps its own cache and stands for the expiring member", root.cache == nil and root.queue == nil and Model.face(source, root) == warm)
+	local cards = Model.lane(source, "needs")
+	check("5 the crew's card takes its most urgent member's place in needs you", #cards == 2 and cards[1] == root and cards[2] == plain)
 end
 
 T.done()

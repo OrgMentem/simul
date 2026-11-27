@@ -273,12 +273,16 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 				end
 				s.shown[pane], ban = nil, nil
 			end
+			-- A crew's card arrives for the member it stands for (Model.face):
+			-- its tone, flourish and banner word are that member's.
+			local face = Model.face(list, agent)
 			local item = {
 				pane = pane,
 				at = at,
 				agent = agent,
-				tone = Palette.mark(ctx.settings.palette, agent.reason).tone,
-				fl = flourish_of(agent, ctx.now),
+				face = face,
+				tone = Palette.mark(ctx.settings.palette, face.reason).tone,
+				fl = flourish_of(face, ctx.now),
 				out = now - at >= HOLD_MS,
 				gone = now - at > HOLD_MS + OUT_MS,
 				own = own,
@@ -451,8 +455,8 @@ end
 local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 	local agent = b.agent
 	local title = short_title(agent.title)
-	local mark = Palette.mark(ctx.settings.palette, agent.reason)
-	local label = Model.reason_label(agent)
+	local mark = Palette.mark(ctx.settings.palette, b.face.reason)
+	local label = Model.reason_label(b.face)
 	local word = if label ~= nil then (string.match(label, "^(.-) · ") or label) else "Needs you"
 	local spark = b.fl == "spark"
 	local box: { any } = {}

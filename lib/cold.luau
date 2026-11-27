@@ -176,14 +176,8 @@ function Cold.settings(raw: any): Settings
 		ask = if r.ask == "always" or r.ask == "follow" then r.ask else "unsure" }
 end
 
--- The agent's own cache: a crew lead's row carries its most urgent worker's
--- (lib/links.luau), and keeps its own as `own_cache`.
-local function own(agent: any): any
-	return if agent.own_lane ~= nil then agent.own_cache else agent.cache
-end
-
 function Cold.cold(agent: any, now: number): boolean
-	local cache = own(agent)
+	local cache = agent.cache
 	return type(cache) == "table" and ((type(cache.deadline) == "number" and cache.deadline <= now) or (cache.deadline == nil and cache.tone == "cold"))
 end
 
@@ -207,7 +201,7 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	if type(model) ~= "table" then
 		model = { name = agent.model or "Model", window = window or 1e6, cost = { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 } }
 	end
-	local cache = own(agent)
+	local cache = agent.cache
 	local ttl = if type(cache) == "table" then cache.ttl else nil
 	local before = if summary ~= nil then summary.before else nil
 	-- The context from before the summary, while its cache entry still has

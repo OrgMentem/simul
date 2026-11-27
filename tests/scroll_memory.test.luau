@@ -330,7 +330,7 @@ local function lane_agent(pane)
 	return nil
 end
 local root_agent, w101, w104 = lane_agent(106), lane_agent(101), lane_agent(104)
-root_agent.own_lane, root_agent.own_cache, root_agent.own_reason = root_agent.lane, root_agent.cache, root_agent.reason
+root_agent.own_lane = root_agent.lane
 root_agent.lane, root_agent.crew = "needs", 106
 w101.crew, w104.crew, w101.hidden_in_crew, w104.hidden_in_crew = 106, 106, true, true
 crew_lanes.crews = { { root = 106, members = { 106, 101, 104 }, needs = { 101, 104 }, lane = "needs", edges = {} } }

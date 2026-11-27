@@ -728,10 +728,6 @@ function WModel.key(list: C.List): string
 		local lineage = agent.lineage
 		table.insert(parts, field(agent.loose))
 		table.insert(parts, field(agent.omp_session) .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
-		local own = agent.own_reason
-		table.insert(parts, if own then own.kind .. "\1" .. field(own.need) else "")
-		local own_cache = agent.own_cache
-		table.insert(parts, if own_cache then table.concat({ own_cache.tone, field(own_cache.deadline), field(own_cache.compacts_at), field(own_cache.undo_until), field(own_cache.compacted_at) }, "\1") else "")
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then
@@ -840,8 +836,8 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 	facts.commands = Commands.join(commands)
 	local by_pane: { [number]: C.Agent } = {}
 	for _, a in agents do
-		if a.own_lane then a.lane, a.cache, a.reason = a.own_lane, a.own_cache, a.own_reason end
-		a.own_lane, a.own_cache, a.own_reason, a.crew, a.hidden_in_crew = nil, nil, nil, nil, nil
+		if a.own_lane then a.lane = a.own_lane end
+		a.own_lane, a.crew, a.hidden_in_crew = nil, nil, nil
 		by_pane[a.pane] = a
 	end
 	Links.prepare(by_pane, ledger)

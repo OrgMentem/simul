@@ -170,6 +170,31 @@ do
 		and #classes(card_fx(ctx, next_card, 1), "ar-ld-hit") == 0)
 end
 
+-- A crew's card arrives for the member it stands for: its banner has the
+-- crew's title and that member's word and tone (the root keeps its own
+-- reason, Links.project).
+do
+	local roster = roster_of(101)
+	local list = roster.list
+	local root, member = by_pane(list, 106), by_pane(list, 103)
+	root.own_lane, root.lane, root.crew = root.lane, "needs", 106
+	member.crew, member.hidden_in_crew = 106, true
+	list.crews = { { root = 106, members = { 106, 103 }, needs = { 103 }, lane = "needs", edges = {} } }
+	clock = 0
+	local ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	Arrival.note(roster, 106, 100)
+	clock = 1100
+	ctx = ctx_of(roster)
+	ctx.arrival = Arrival.view(roster, ctx)
+	local ban = classes(card_fx(ctx, by_pane(list, 104), 1), "ar-ld-ban")[1]
+	local Model = require("../lib/model")
+	local tone = require("../lib/palette").mark(SETTINGS.palette, member.reason).tone
+	check("a crew's banner has its title and its most urgent member's word and tone", ban ~= nil and Fake.has_class(ban, "is-t-" .. tone)
+		and string.find(Fake.text(ban), "Parse", 1, true) ~= nil and string.find(Fake.text(ban), Model.reason_label(member) :: string, 1, true) ~= nil,
+		if ban ~= nil then Fake.text(ban) .. " / " .. tostring(ban.p.class) else "no banner")
+end
+
 -- A banner on its way out whose header moves (a roll, or a card that lands
 -- under the open one) is over: it never comes back with a new hold.
 do

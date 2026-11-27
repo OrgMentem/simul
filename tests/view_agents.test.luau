@@ -2387,8 +2387,8 @@ do
 	local Crew = require("../lib/v_crew")
 	local ctx = ctx_of({ open = 106, lane = "needs", cursor = { needs = 106 } })
 	local root, w3, w2 = by_pane(ctx.list, 106), by_pane(ctx.list, 101), by_pane(ctx.list, 104)
-	root.own_lane, root.own_cache, root.own_reason = root.lane, root.cache, root.reason
-	root.lane, root.cache, root.reason, root.crew = "needs", w3.cache, w3.reason, 106
+	root.own_lane = root.lane
+	root.lane, root.crew = "needs", 106
 	w3.crew, w2.crew, w3.hidden_in_crew, w2.hidden_in_crew = 106, 106, true, true
 	ctx.list.crews = { { root = 106, members = { 106, 101, 104 }, needs = { 101, 104 }, lane = "needs", edges = {} } }
 	local crew = ctx.list.crews[1]
@@ -2512,7 +2512,7 @@ do
 	ctx.ui.open = nil
 	root.state, root.progress = "working", { done = 1, total = 3, current = "Draft the changelog" }
 	check("a closed crew with no need shows the lead's step", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "Draft the changelog", 1, true) ~= nil)
-	root.state, root.progress, w2.own_lane = "idle", nil, "working"
+	root.state, root.progress, w2.lane = "idle", nil, "working"
 	check("an idle lead's line names the workers it waits on", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "Waits on", 1, true) ~= nil)
 	-- A one-line idle row keeps its mark after the title.
 	local ictx = ctx_of({ lane = "idle" })

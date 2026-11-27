@@ -359,14 +359,16 @@ end
 -- turn facts, every window's panes), so a parent that only another window
 -- lists is not taken for a closed one. Nil (a list merged again): an agent
 -- whose parent this list does not hold keeps the loose mark it came with.
+-- A crew's root stands in its crew's lane and keeps its own lane as
+-- `own_lane`; every other field of every member stays its own (the crew's
+-- card finds the member it stands for itself, Model.face).
 function L.project(list: C.List, edges: { SavedEdge }, sessions: { [string]: boolean }?)
 	local agents: Agents = {}
 	local was: { [number]: boolean } = {}
 	for _, a in list.agents do
-		if a.own_lane then a.lane, a.cache, a.reason = a.own_lane, a.own_cache, a.own_reason end
+		if a.own_lane then a.lane = a.own_lane end
 		was[a.pane] = a.loose == true
-		a.crew, a.hidden_in_crew, a.loose = nil, nil, nil
-		a.own_lane, a.own_cache, a.own_reason = nil, nil, nil
+		a.crew, a.hidden_in_crew, a.loose, a.own_lane = nil, nil, nil, nil
 		agents[a.pane] = a
 	end
 	local crews = L.crews(agents, edges)
@@ -378,13 +380,10 @@ function L.project(list: C.List, edges: { SavedEdge }, sessions: { [string]: boo
 		for _, member in crew.members do
 			local a = agents[member]
 			a.crew, a.hidden_in_crew = crew.root, member ~= crew.root
-			a.own_lane, a.own_cache, a.own_reason = a.lane, a.cache, a.reason
 			if a.lane ~= crew.lane then counts[a.lane] += 1 end
 		end
 		local root = agents[crew.root]
-		root.lane = crew.lane
-		local urgent = agents[crew.needs[1]]
-		if urgent then root.cache, root.reason, root.queue = urgent.cache, urgent.reason, urgent.queue end
+		root.own_lane, root.lane = root.lane, crew.lane
 	end
 	list.crews, list.facts.in_crews = crews, counts
 	list.facts.counts = C.lane_counts(list.agents)

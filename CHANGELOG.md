@@ -1,5 +1,27 @@
 # Simul changelog
 
+## Changes in 0.272.1
+
+- **A crew's lead keeps its own cache and reason** (`Links.project`; user,
+  2026-11-27). The projection wrote its most urgent member's cache, reason
+  and queue place over the lead's row and kept the lead's own as
+  `own_cache` and `own_reason`, so every reader of the lead had to undo it
+  (`Cold`, `VCold`, `Crew.agent`, `Model.projects`, the focus copies, the
+  merge). Now only the lead's lane moves to its crew's (it keeps its own as
+  `own_lane`), and the readers that show the crew's card ask for the member
+  it stands for (`Model.face`): the needs-you lane's order, the crew's cache
+  line, and an arriving crew's banner word, tone and flourish. `own_cache`
+  and `own_reason` are gone from the list.
+- **Fixed: a quick reply on the lead's tab of a crew that needs you** used
+  the worker's reason to pick and check the action (`do_quick` reads the
+  list's row), not the lead's that the tab shows.
+- **The moment omp compacts the member a crew's card stands for** now
+  springs its icon from the crew's cache line, as on every other card (the
+  line skipped it because its cache and its compaction were not one
+  agent's). A banner's to-do count is that member's too.
+- **One dead style rule less**: the crew tab's cache line inside its header
+  (`cards.css`), gone since the line became the card's top edge (0.124.0).
+
 ## Changes in 0.272.0
 
 - **Each card knows what its thinking is set to** (user, 2026-11-27:

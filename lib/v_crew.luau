@@ -19,15 +19,14 @@ function Crew.find(list: C.List?, root: number?): C.Crew?
 	return nil
 end
 
+-- A member as its tab draws it: the root in its own lane, not its crew's
+-- (Links.project).
 function Crew.agent(list: C.List?, pane: number?): C.Agent?
 	local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
-	if agent == nil then return nil end
-	if agent.crew == agent.pane then
-		local own = table.clone(agent)
-		own.lane, own.cache, own.reason = agent.own_lane or agent.lane, agent.own_cache, agent.own_reason
-		return own
-	end
-	return agent
+	if agent == nil or agent.own_lane == nil then return agent end
+	local own = table.clone(agent)
+	own.lane, own.own_lane = agent.own_lane :: C.Lane, nil
+	return own
 end
 
 function Crew.picked(ui: C.Ui, crew: C.Crew): number
@@ -154,14 +153,14 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local picked = Crew.agent(ctx.list, Crew.picked(ctx.ui, crew))
 	local names = Crew.names(ctx.list, crew)
 	local kids = {}
-	-- Its top edge, by the rule of every card (Card.top_edge): the cache line
-	-- of the member it stands for, its most urgent (lib/links.luau gives the
-	-- root that member's cache), else the root; none while the crew's card is
-	-- in the working lane and that agent works.
+	-- Its top edge, by the rule of every card (Card.top_edge), drawn for the
+	-- member it stands for: its most urgent (Model.face), else the root.
 	local urgent = if crew.needs[1] ~= nil then Crew.agent(ctx.list, crew.needs[1]) else nil
-	local cache: any?, edge = nil, ""
-	if not (root.lane == "working" and (urgent or root).state == "working") then
-		cache, edge = Card.cache_edge(root, ctx.now)
+	local cache: any?, edge: string
+	if urgent ~= nil then
+		cache, edge = Card.cache_edge(urgent, ctx.now, root.pane)
+	else
+		cache, edge = Card.top_edge(ctx, root)
 	end
 	local heading = U.div("ar-crew-heading", {
 		U.div("ar-card-title ar-crew-title", {
@@ -264,7 +263,7 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }): 
 		if pane == crew.root then continue end
 		local member = Crew.agent(ctx.list, pane)
 		if member ~= nil then
-			local lane = member.own_lane or member.lane
+			local lane = member.lane
 			local said = if lane == "needs" then Model.reason_label(member) or lane else lane
 			local name = names[pane] or Crew.short(member)
 			table.insert(kids, U.el("span", { key = "d" .. pane, class = "ar-crew-dot " .. U.lane_class(lane, member, ctx.settings.palette), title = name .. ": " .. said }))
@@ -299,7 +298,7 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [n
 		local busy = {}
 		for _, pane in Crew.order(crew) do
 			local member = if pane ~= crew.root then Crew.agent(ctx.list, pane) else nil
-			if member ~= nil and (member.own_lane or member.lane) == "working" then table.insert(busy, names[pane] or Crew.short(member)) end
+			if member ~= nil and member.lane == "working" then table.insert(busy, names[pane] or Crew.short(member)) end
 		end
 		if #busy > 0 then text = "Waits on " .. table.concat(busy, ", ") end
 	end

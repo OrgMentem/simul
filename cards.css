@@ -2688,7 +2688,6 @@
    4 px of padding on a phone on its side. */
 .ar-card.ar-crew [data-role='ar.crew-tabs'] { --m: 10px; flex: none; margin: 8px var(--m); max-width: calc(100% - 2 * var(--m)); overflow-x: auto; }
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
-.ar-crew > .ar-card-main:not(.ar-crew-head) .ar-card-cache { display: none; }
 @media (max-width: 520px) {
 	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 6px; --m: 6px; }
 	.ar-crew-count { font-size: 11px; }

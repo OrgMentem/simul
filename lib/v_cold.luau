@@ -442,12 +442,6 @@ end
 -- meter) as its nerd-font glyph: the context line's note is text.
 local COMPACT_GLYPH = "\u{f0068}"
 
--- The agent's own cache: a crew lead's row carries its most urgent worker's
--- (lib/links.luau) and keeps its own as `own_cache`, as Cold.facts reads it.
-local function own_cache(agent: any): any
-	return if agent.own_lane ~= nil then agent.own_cache else agent.cache
-end
-
 -- The open card's context line (user, 2026-11-17, round 4 of the idle
 -- compaction prototype: the words go here, not in the header, which keeps
 -- its room for the title). Its note on the right says what Simul knows about
@@ -487,7 +481,7 @@ function V.line(ctx: any, agent: any): any
 		node.p.actions = { click = "cold-pop=" .. tostring(agent.pane) }
 		return node
 	end
-	local cache = own_cache(agent)
+	local cache = agent.cache
 	local at = if type(cache) == "table" then cache.compacts_at else nil
 	local deadline = if type(cache) == "table" then cache.deadline else nil
 	local ttl = if type(cache) == "table" then cache.ttl else nil

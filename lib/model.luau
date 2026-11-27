@@ -473,8 +473,6 @@ local function read_agent(v: any): C.Agent?
 		hidden_in_crew = bool(t.hidden_in_crew),
 		loose = if bool(t.loose) == true then true else nil,
 		own_lane = if type(t.own_lane) == "string" and LANES[t.own_lane] then t.own_lane else nil,
-		own_cache = read_cache(t.own_cache),
-		own_reason = read_reason(t.own_reason),
 		omp = read_omp(t.omp),
 		queue = num(t.queue),
 		seen = bool(t.seen) == true,
@@ -830,14 +828,35 @@ function Model.idle_tier(agent: C.Agent, now: number): number
 	return if agent.snoozed or (deadline ~= nil and deadline > now) then 0 else 1
 end
 
--- Card order: queue order, longest working; the idle lane in tiers: warm
--- first, the soonest to go cold first (a cold snoozed card last of them),
--- then cold, newest first.
+-- The agent a lane card stands for: a crew's card stands for its most urgent
+-- member (lib/links.luau, the crew's first that needs you), else for its
+-- root; any other card for its own agent. Its reason, cache and queue place
+-- are the card's.
+function Model.face(list: C.List?, agent: C.Agent): C.Agent
+	if list == nil or agent.crew ~= agent.pane then
+		return agent
+	end
+	for _, crew in list.crews or {} do
+		if crew.root == agent.pane then
+			return Model.by_pane(list.agents, crew.needs[1]) or agent
+		end
+	end
+	return agent
+end
+
+-- Card order: queue order (a crew's card at its most urgent member's place,
+-- Model.face), longest working; the idle lane in tiers: warm first, the
+-- soonest to go cold first (a cold snoozed card last of them), then cold,
+-- newest first.
 function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 	local members = in_lane(list, lane)
 	if lane == "needs" then
+		local queue: { [number]: number } = {}
+		for _, agent in members do
+			queue[agent.pane] = Model.face(list, agent).queue or math.huge
+		end
 		return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
-			return (a.queue or math.huge) < (b.queue or math.huge)
+			return queue[a.pane] < queue[b.pane]
 		end)
 	elseif lane == "working" then
 		return sort_stable(members, since_asc)
@@ -1233,7 +1252,7 @@ function Model.projects(list: C.List, now: number, extra: { C.LayerRepo }?): { P
 	for _, agent in list.agents do
 		if agent.own_lane ~= nil then
 			agent = table.clone(agent)
-			agent.lane, agent.cache, agent.reason = agent.own_lane :: C.Lane, agent.own_cache, agent.own_reason
+			agent.lane = agent.own_lane :: C.Lane
 		end
 		local group = groups[agent.project]
 		if group == nil then

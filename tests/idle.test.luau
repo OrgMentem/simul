@@ -76,9 +76,6 @@ local near = table.clone(summary); near.before = 780000
 check("near the window the summary is recommended for its room", (Cold.decide_warm(Cold.facts({ pane = 3, state = "idle", model_key = "anthropic/claude-opus-5-5", context_tokens = 37000, compaction = near,
 	cache = { tone = "cold", ttl = 3600, undo_until = now + 300 } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) :: Cold.Facts, "Go on", 2) :: Cold.Decision).rule == "keep")
 check("too close to the deadline it is not cached for the send", facts(now + Cold.UNDO_MARGIN - 1).undo == nil and Cold.decide_warm(facts(now + Cold.UNDO_MARGIN - 1), "Go on", nil) == nil)
-check("a crew lead goes by its own cache, not its worker's", Cold.facts({ pane = 3, state = "idle", model_key = "anthropic/claude-opus-5-5", context_tokens = 37000, compaction = summary,
-	own_lane = "needs", own_cache = { tone = "warm", deadline = now + 900, ttl = 3600 },
-	cache = { tone = "cold", ttl = 3600, undo_until = now + 300 } }, now, { models = { ["anthropic/claude-opus-5-5"] = model } }, nil, Cold.settings(nil)) == nil)
 check("after the deadline the full context is priced cold again", (function()
 	for _, way in facts(nil).here.ways do if way.id == "full" then return way.cached == nil and math.abs((way.price :: number) - 369000 * 8 / 1e6) < 1e-9 end end
 	return false

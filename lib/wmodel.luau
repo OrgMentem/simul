@@ -69,30 +69,7 @@ type Derived = {
 	tool: C.Tool?,
 	step: C.Step?,
 	dialog: C.Dialog?,
-	-- `simul.launch_role_overrides` of the omp process `launch_pid`, for
-	-- feed writers before 0.270.0. A new feed is a new Derived, so the
-	-- feed's `roles` it resolved against cannot go stale.
-	launch_pid: number?,
-	launch_overrides: { [string]: string }?,
 }
-
--- The roles the agent's omp runs on its own selectors (C.Agent.role_overrides):
--- the fresh feed's, else from the omp's launch arguments, parsed once per
--- process.
-local function role_overrides(d: Derived, agent: simul.Agent, feed: any): { [string]: string }?
-	if feed.role_overrides ~= nil then
-		return feed.role_overrides
-	end
-	local launch = agent.launch
-	if launch == nil then
-		return nil
-	end
-	if d.launch_pid ~= launch.pid then
-		d.launch_pid = launch.pid
-		d.launch_overrides = simul.launch_role_overrides(table.move(launch.argv, 2, #launch.argv, 1, {}), feed.roles)
-	end
-	return d.launch_overrides
-end
 
 -- C.Agent.role_overrides in the change key, roles sorted.
 local function overrides_key(overrides: { [string]: string }?): string
@@ -505,7 +482,7 @@ function WModel.build(input: Input): C.List
 			row.current_model = if type(feed.model) == "string" then feed.model else nil
 			row.model_role = if type(feed.model_role) == "string" then feed.model_role else nil
 			row.cycle_role = feed.cycle_role
-			row.role_overrides = role_overrides(d, agent, feed)
+			row.role_overrides = feed.role_overrides
 			row.effort = if type(feed.effort) == "string" then feed.effort else nil
 			row.model_key = row.current_model or row.model_key
 			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end

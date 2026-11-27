@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.270.1
+
+- **Only omp's feed says which roles a session runs on** (user,
+  2026-11-27: "do the clean cut"). 0.270.0 also read `--model`,
+  `--provider`, `--thinking`, `--smol`, `--slow` and `--plan` from the
+  arguments of an omp whose feed writer sends no `role_overrides`. That
+  copy of omp's flag rules could drift from a new omp, and it could not
+  see `PI_*_MODEL` or the project's config. It is gone: a card's
+  `role_overrides` comes from its feed alone, and stays unknown for an
+  agent that started before 0.270.0 until it restarts (IDEAS included; on
+  2026-11-27 all 35 live feeds ran an older writer).
+
 ## Changes in 0.270.0
 
 - **Each card knows the roles its own omp runs on** (user, 2026-11-27, of

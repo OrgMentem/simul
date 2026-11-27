@@ -326,4 +326,29 @@ do
 	check("agents: no Agent lines entry in the sheet", Fake.by_key(root, "f--lines") == nil)
 end
 
+-- Agents' card in cards by layer shows only what its header and row have
+-- checked: Last session (its age in the header, its line in the row) brings
+-- its age, title and older count; no suggestion fills an empty choice.
+do
+	local Sources = require("../lib/layer_sources")
+	local cols = Sources.list(nil)
+	local fact_cols: { any }? = nil
+	for _, src in cols do
+		if src.id == "agents" then
+			local answer = src.answer({ lanes = {}, past = {}, carded = function() return true end, now = 0, recent_s = 1, short_age = function() return "" end } :: any)
+			fact_cols = if answer ~= nil then answer.fact_cols else nil
+		end
+	end
+	local fc = assert(fact_cols)
+	local suggested = { "needs", "working", "idle", "last", "title", "older" }
+	local function card(head: { string }, row: { string }): string
+		return list(LayerViews.card_facts(true, { head = head, row = row, mine = true }, suggested, fc, true))
+	end
+	check("agents card: the default header's lanes alone, no session title", card({ "needs", "working", "idle" }, {}) == "needs,working,idle")
+	check("agents card: Last session in the header brings its age, title and older count", card({ "last" }, {}) == "last,title,older")
+	check("agents card: the session line in the row brings them too", card({}, { "working", "session" }) == "working,last,title,older")
+	check("agents card: the new-agent button is no fact", card({ "new" }, {}) == "")
+	check("other layers keep their row's picks", list(LayerViews.card_facts(false, { head = {}, row = { "p0" }, mine = true }, { "open" }, {}, true)) == "p0")
+end
+
 T.done()

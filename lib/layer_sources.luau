@@ -140,8 +140,11 @@ end
 -- folder, in the header or as a line after the agent lines; `session` the
 -- last-session line, the row form of `last` (one line in the sheet, Last
 -- session: its age in the header, its line in the row). The session's
--- title and how many are older are in the header's tooltip and in cards by
--- layer, not facts of their own in the sheet.
+-- title and how many are older are in the header's tooltip, and with Last
+-- session checked in cards by layer (its col's `card`), not facts of their
+-- own in the sheet. Agents' card in cards by layer shows only what its
+-- header and row have checked (LayerViews.card_facts; user, 2026-11-27:
+-- the session title showed there with that toggle off).
 local AGENT_FACTS = { "needs", "working", "idle", "last", "title", "older" }
 Sources.LANES = LayerViews.LANES
 Sources.NEW_AGENT = "new"
@@ -302,7 +305,7 @@ local AGENTS: Source = {
 		local fact_cols = {
 			{ id = Sources.NEW_AGENT, label = "New agent", kind = "action" },
 			{ id = "needs", label = "Needs you", lane = true }, { id = "working", label = "Working", lane = true }, { id = "idle", label = "Idle", lane = true },
-			{ id = "last", label = "Last session", row = Sources.SESSION_LINE },
+			{ id = "last", label = "Last session", row = Sources.SESSION_LINE, card = { "last", "title", "older" } },
 		}
 		return {
 			cols = cols,

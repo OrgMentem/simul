@@ -123,12 +123,14 @@ do
 		a.act == "agent-needs=/w/a" and lanes["/w/b"].act == nil and lanes["/w/d"].act == nil)
 	local day = 86400
 	local now = 100 * day
+	-- Last session checked in the header: its age, title and older count.
 	local function past(sessions: { C.PastSession }, lanes: { [string]: C.LayerLanes }?): Facts.Cell?
 		return cells_of("agents", function(i: Facts.Inputs)
 			i.now, i.recent_s = now, 30 * day
 			i.short_age = function(): string return "1h" end
 			i.past = { ["/w/a"] = sessions }
 			i.lanes = lanes
+			;(i :: any).ui = { layer_views = { agents = { head = { "needs", "working", "idle", "last" } } } }
 		end)["/w/a"]
 	end
 	local h = past({ { file = "a", title = "Last", at = now - 3600 }, { file = "b", title = "Old", at = now - 3 * day }, { file = "c", title = "Older", at = now - 20 * day } }) :: Facts.Cell
@@ -145,6 +147,14 @@ do
 	check("past: only folders with a project card", cells_of("agents", function(i: Facts.Inputs)
 		i.past = { ["/elsewhere"] = { { file = "a", title = "x", at = NOW } } }
 	end)["/elsewhere"] == nil)
+	local off = cells_of("agents", function(i: Facts.Inputs)
+		i.now, i.recent_s, i.short_age = now, 30 * day, function(): string return "1h" end
+		i.past = { ["/w/a"] = { { file = "a", title = "Last", at = now - 3600 } } }
+		i.lanes = { ["/w/a"] = { needs = 0, working = 0, idle = 1 } }
+	end)["/w/a"]
+	local texts3: { string } = {}
+	for _, b in off.bits do table.insert(texts3, b.text) end
+	check("agents: Last session unchecked, no session title on the card", table.concat(texts3, "|") == "1 idle", table.concat(texts3, "|"))
 end
 
 do

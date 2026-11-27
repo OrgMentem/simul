@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.283.1
+
+- **The Agents card in cards by layer shows only what you checked**
+  (user, 2026-11-27: "why does it have the resume session title … i dont
+  have that toggle on?"). Its line facts came from the row's picks, but
+  every Agents row pick is a line form (the lane lines, the session line),
+  so the card always fell back to the layer's suggestion: lanes, last
+  session age, title and older count, whatever the sheet said. Since
+  0.274.0 the title and older count are not in the sheet at all, so no
+  toggle could hide them. Now an own-rows layer's card takes the facts
+  checked in its header or its row (`LayerViews.card_facts`): the default
+  (the three lanes in the header) shows the dots alone; **Last session**
+  checked in either place adds its age, title and older count (its col's
+  `card`). Other layers keep their row's picks and suggestions.
+
 ## Changes in 0.283.0
 
 - **List cards in cards by layer line up in columns** (user, 2026-11-27:

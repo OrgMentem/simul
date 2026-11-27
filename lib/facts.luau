@@ -272,7 +272,7 @@ function Facts.columns(input: Inputs): { Column }
 		local fact_cols = answer.fact_cols or cols
 		local by_id: { [string]: C.LayerCol } = {}
 		for _, c in fact_cols do by_id[c.id] = c end
-		local pick = LayerViews.row_facts(slots.row, view.facts, fact_cols, true)
+		local pick = LayerViews.card_facts(src.own_rows, slots, view.facts, fact_cols, true)
 		local cells: { [string]: Cell } = {}
 		for cwd, fact in answer.dirs do
 			cells[cwd] = cell_of(src, cwd, fact, by_id, pick, slots, input.now)

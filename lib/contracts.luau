@@ -2346,7 +2346,10 @@ export type LayerItem = { key: string, text: string, sub: string?, tone: string?
 -- whose row form is the lines of its agents.
 -- `lines`: this col's row form is a list, given per folder in LayerFacts.lines.
 -- `solo`: its fact stands alone in the header, never in a pair.
-export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }?, row: string?, lane: boolean?, lines: boolean?, solo: boolean? }
+-- `card` (a built-in's): the facts it shows on an own-rows layer's card in
+-- cards by layer (Agents' Last session: its age, title and older count);
+-- default the col alone (LayerViews.card_facts).
+export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }?, row: string?, lane: boolean?, lines: boolean?, solo: boolean?, card: { string }? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
 -- `row`: a built-in's suggested row slot (Agents: its agent lines and its
 -- last-session line); a provider cannot set it (lib/layers.luau view_of).

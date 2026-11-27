@@ -206,7 +206,10 @@ chip sorts the projects inside each area and keeps the areas in their order.
   Hover over the age to read the session's title and how many sessions
   there are. Its
   **New agent** fact is a button, not a count (see
-  [New agent](#new-agent)). In cards by layer, select the line of a
+  [New agent](#new-agent)). In cards by layer, the **Agents** card shows
+  only what you checked in the header or the row: the dots of the checked
+  lanes, and with **Last session** checked, the session's age, title and
+  how many sessions are older. Select the line of a
   project with an agent that needs you to open that agent's card, the one
   that needs you most.
 - **git** shows a non-default branch, `●N` changed files (including

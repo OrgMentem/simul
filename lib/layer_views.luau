@@ -173,6 +173,25 @@ function LayerViews.row_facts(row: { string }, suggested: { string }?, cols: { a
 	return all
 end
 
+-- The facts on a layer card in cards by layer. An own-rows layer (Agents)
+-- shows the facts checked in its header or its row, in the sheet's order,
+-- each in its card form (a col's `card`: Last session its age, title and
+-- older count; a lane its count, drawn as dots), and no suggestion: only
+-- what you turned on (user, 2026-11-27: "i dont have that toggle on").
+-- Every other layer: row_facts.
+function LayerViews.card_facts(own_rows: boolean?, slots: Slots, suggested: { string }?, cols: { any }, every: boolean?): { string }
+	if not own_rows then return LayerViews.row_facts(slots.row, suggested, cols, every) end
+	local on: { [string]: boolean } = {}
+	for _, id in slots.head do on[id] = true end
+	for _, id in slots.row do on[id] = true end
+	local out: { string } = {}
+	for _, c in cols do
+		if NO_FACT[c.kind or ""] or not (on[c.id] or (c.row ~= nil and on[c.row])) then continue end
+		for _, id in c.card or { c.id } do table.insert(out, id) end
+	end
+	return out
+end
+
 -- `ids` (layer ids) in your order: the ones you placed first, as placed,
 -- then the rest in their own order.
 function LayerViews.ordered(ui: any, ids: { string }): { string }

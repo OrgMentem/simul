@@ -2,7 +2,8 @@
 # Record and compare Simul's fixture layouts without changing the plugin.
 # Usage: tools/layout-diff.sh record DIR [--ref GITREF]
 #        tools/layout-diff.sh compare A B
-# record uses the current checkout, or a temporary detached worktree of GITREF.
+# record uses the current checkout, or a temporary detached worktree of GITREF
+# under ~/.omp/wt (the only place worktrees may live).
 # It writes every node under .ar-app and .sf-layer as class, rect (0.1 px), and
 # text (digits replaced by #, at most 60 characters), plus one PNG per screen.
 # Screens (70 total): needs-open, needs-reply (typed text and its clear button),
@@ -95,8 +96,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [ "$#" -eq 4 ]; then
-	git -C "$here" worktree add --detach "$scratch/plugin" "$4" >/dev/null
-	worktree=$scratch/plugin
+	mkdir -p "$HOME/.omp/wt"
+	worktree=$HOME/.omp/wt/simul-layout-${scratch##*.}
+	git -C "$here" worktree add --detach "$worktree" "$4" >/dev/null
 	plugin=$worktree
 fi
 export SIMUL_FIXTURE=1 SIMUL_FIXTURE_SCENARIO=actions

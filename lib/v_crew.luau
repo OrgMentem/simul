@@ -154,11 +154,11 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local names = Crew.names(ctx.list, crew)
 	local kids = {}
 	-- Its top edge, by the rule of every card (Card.top_edge), drawn for the
-	-- member it stands for: its most urgent (Model.face), else the root.
-	local urgent = if crew.needs[1] ~= nil then Crew.agent(ctx.list, crew.needs[1]) else nil
+	-- member it stands for (Model.face): its most urgent, else the root.
+	local face = Model.face(ctx.list, root)
 	local cache: any?, edge: string
-	if urgent ~= nil then
-		cache, edge = Card.cache_edge(urgent, ctx.now, root.pane)
+	if face.pane ~= root.pane then
+		cache, edge = Card.cache_edge(face, ctx.now, root.pane)
 	else
 		cache, edge = Card.top_edge(ctx, root)
 	end

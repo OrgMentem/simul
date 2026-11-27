@@ -195,6 +195,40 @@ do
 		if ban ~= nil then Fake.text(ban) .. " / " .. tostring(ban.p.class) else "no banner")
 end
 
+-- A crew's card keeps its place in the queue while the hold keeps out a
+-- member that comes in ahead of the rest (Model.face passes over its last
+-- row, which is not in the lane yet).
+do
+	local Model = require("../lib/model")
+	local roster = roster_of(102)
+	local before = roster.list
+	local root = by_pane(before, 106)
+	root.own_lane, root.lane, root.crew = root.lane, "needs", 106
+	for _, pane in { 104, 105 } do
+		local member = by_pane(before, pane)
+		member.crew, member.hidden_in_crew = 106, true
+	end
+	before.crews = { { root = 106, members = { 106, 104, 105 }, needs = { 104 }, lane = "needs", edges = {} } }
+	local function order(list: any): string
+		local out = {}
+		for _, agent in Model.lane(list, "needs") do table.insert(out, tostring(agent.pane)) end
+		return table.concat(out, ",")
+	end
+	check("the crew stands at its member's place in the queue", order(before) == "102,101,106,103", order(before))
+	local after = clone(before)
+	after.rev = 45
+	local asks = by_pane(after, 105)
+	asks.lane, asks.state, asks.reason = "needs", "idle", { kind = "asks", source = "rules" }
+	for pane, queue in { [105] = 1, [102] = 2, [101] = 3, [104] = 4, [103] = 5 } do by_pane(after, pane).queue = queue end
+	after.crews = { { root = 106, members = { 106, 104, 105 }, needs = { 105, 104 }, lane = "needs", edges = {} } }
+	check("once in, the member that asked first leads the queue", order(after) == "106,102,101,103", order(after))
+	clock = 30000
+	Arrival.touch(roster)
+	clock = 30200
+	local held = Arrival.hold(roster, after, "g:45")
+	check("while held, the crew keeps its last place", held ~= nil and order(held) == "102,101,106,103", if held ~= nil then order(held) else "nil")
+end
+
 -- A banner on its way out whose header moves (a roll, or a card that lands
 -- under the open one) is over: it never comes back with a new hold.
 do

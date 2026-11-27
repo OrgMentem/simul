@@ -829,16 +829,24 @@ function Model.idle_tier(agent: C.Agent, now: number): number
 end
 
 -- The agent a lane card stands for: a crew's card stands for its most urgent
--- member (lib/links.luau, the crew's first that needs you), else for its
--- root; any other card for its own agent. Its reason, cache and queue place
--- are the card's.
+-- member in the needs-you lane (lib/links.luau: the crew's `needs`, in queue
+-- order), else for its root; any other card for its own agent. Its reason,
+-- cache and queue place are the card's. A member whose row is not in that
+-- lane is passed over: Arrival.hold keeps the last row of one coming in, and
+-- the card keeps its place until the hold lets it in.
 function Model.face(list: C.List?, agent: C.Agent): C.Agent
 	if list == nil or agent.crew ~= agent.pane then
 		return agent
 	end
 	for _, crew in list.crews or {} do
 		if crew.root == agent.pane then
-			return Model.by_pane(list.agents, crew.needs[1]) or agent
+			for _, pane in crew.needs do
+				local member = Model.by_pane(list.agents, pane)
+				if member ~= nil and (member.own_lane or member.lane) == "needs" then
+					return member
+				end
+			end
+			return agent
 		end
 	end
 	return agent

@@ -502,7 +502,7 @@ function Cases.boundaries(R)
 	check("fold cannot target excluded project",not u.folded or not u.folded.papyrus)
 	do
 		r,u=fresh()
-		u.view="projects"
+		u.view="projects"; u.layer_views={agents={head={"new"},row={"-lines","session"}}}
 		local target={n="target",c="/work/target.v2 %",t=0}
 		local earlier={n="aaa",c="/work/earlier",t=0}
 		local function publish(mode,repos)

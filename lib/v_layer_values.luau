@@ -42,12 +42,20 @@ local function facts_of(col: any): { any }
 	return out
 end
 
--- Whether fact `f` can go in `what`: lines have no header form, and a
--- layer with lines of its own has only them and its buttons (Agents' new
--- agent, as a line after the agent lines) in its row.
+-- The id fact `f` takes in `what`: its row form in the row (Agents' Last
+-- session: the last-session line), else its own.
+local function slot_id(f: any, what: string): string
+	return if what == "row" and f.row ~= nil then f.row else f.id
+end
+
+-- Whether fact `f` can go in `what`: lines and the agent dots each have one
+-- slot (the row, the header), and a layer with lines of its own has only
+-- them, its buttons (Agents' new agent, as a line after the agent lines)
+-- and its facts' row forms in its row.
 local function fits(col: any, f: any, what: string): boolean
-	if what == "head" then return not f.lines and f.kind ~= "line" end
-	return not col.own_rows or f.lines == true or LayerViews.NO_FACT[f.kind or ""] == true
+	if what == "head" then return not f.lines end
+	if f.kind == "dots" then return false end
+	return not col.own_rows or f.lines == true or f.row ~= nil or LayerViews.NO_FACT[f.kind or ""] == true
 end
 
 -- Apply one click to the slot as it stands now, not as it was drawn.
@@ -57,7 +65,7 @@ function Values.toggle(ui: any, layer: string, what: string, id: string): boolea
 	local slots = LayerViews.slots(ui, grid)
 	local current = if what == "head" then slots.head else slots.row
 	for i, f in grid.facts do
-		if f.id ~= id then continue end
+		if slot_id(f, what) ~= id then continue end
 		if not fits(grid, f, what) then return false end
 		local out = table.clone(current)
 		local at = table.find(out, id)
@@ -67,7 +75,7 @@ function Values.toggle(ui: any, layer: string, what: string, id: string): boolea
 			-- Keep even saved ids that this describe answer no longer offers.
 			local pos = #out + 1
 			for j = i + 1, #grid.facts do
-				pos = math.min(pos, table.find(out, grid.facts[j].id) or pos)
+				pos = math.min(pos, table.find(out, slot_id(grid.facts[j], what)) or pos)
 			end
 			table.insert(out, pos, id)
 		end
@@ -119,12 +127,13 @@ end
 local function slot_box(col: any, f: any, what: string, key: string, place: string): any
 	if not fits(col, f, what) then return box(key, false, "Not in the " .. place, nil) end
 	local slot: { string } = col.slots[what]
+	local id = slot_id(f, what)
 	local label = (string.gsub(f.label, "^%u%l", string.lower))
-	if table.find(slot, f.id) ~= nil then return box(key, true, "Hide " .. label .. " from the " .. place, act(col.id, what, f.id)) end
+	if table.find(slot, id) ~= nil then return box(key, true, "Hide " .. label .. " from the " .. place, act(col.id, what, id)) end
 	if not f.lines and count(slot) >= LayerViews.MAX_FACTS then
 		return box(key, false, "The " .. place .. " holds " .. tostring(LayerViews.MAX_FACTS) .. " facts", nil, true)
 	end
-	return box(key, false, "Show " .. label .. " in the " .. place, act(col.id, what, f.id))
+	return box(key, false, "Show " .. label .. " in the " .. place, act(col.id, what, id))
 end
 
 local function grid(ui: any, col: any): { any }

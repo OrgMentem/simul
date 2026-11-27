@@ -127,12 +127,16 @@ end
 -- title, how many older, and sessions per day over the last 7 days (oldest
 -- first; History, its own layer until 0.221.0). Past sessions count only in
 -- folders with a project card. Quiet: nothing needs you, nothing works and
--- no session in `recent_s`. Nil with no agent and no past session. `new`
--- and `session` are no counts: the button that opens the new-agent form in
--- the project's primary folder (lib/v_projects.luau draws it in the header
--- or as a line after the agent lines), in the header by default; and the
--- last-session line, in the row by default.
+-- no session in `recent_s`. Nil with no agent and no past session. `dots`,
+-- `new` and `session` are no counts, and lib/v_projects.luau draws them:
+-- `dots` a dot for each agent, coloured by its state, under the project's
+-- name (header only; the one fact on by default, user, 2026-11-27); `new`
+-- the button that opens the new-agent form in the project's primary folder,
+-- in the header or as a line after the agent lines; `session` the
+-- last-session line, the row form of `last` (one line in the sheet, Last
+-- session: its age in the header, its line in the row).
 local AGENT_FACTS = { "needs", "working", "idle", "last", "title", "older" }
+Sources.AGENT_DOTS = "dots"
 Sources.NEW_AGENT = "new"
 Sources.SESSION_LINE = "session"
 local function agents_fact(n: Lanes?, sessions: { C.PastSession }, now: number, recent_s: number, age: (t: number) -> string): Fact?
@@ -244,17 +248,19 @@ local AGENTS: Source = {
 			{ id = "n", label = "Sessions" }, { id = "week", label = "Per day", kind = "trend" },
 		}
 		local fact_cols = {
+			{ id = Sources.AGENT_DOTS, label = "Agent dots", kind = "dots" },
 			{ id = "needs", label = "Needs you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" },
 			{ id = Sources.NEW_AGENT, label = "New agent", kind = "action" },
-			{ id = Sources.SESSION_LINE, label = "Last session line", kind = "line" },
-			{ id = "last", label = "Last session" }, { id = "title", label = "Session title" }, { id = "older", label = "Older sessions" },
+			{ id = "last", label = "Last session", row = Sources.SESSION_LINE },
+			{ id = "title", label = "Session title" }, { id = "older", label = "Older sessions" },
 		}
 		return {
 			cols = cols,
 			fact_cols = fact_cols,
-			-- The new-agent button starts in the header (user, 2026-11-22);
-			-- the last-session line after the agent lines.
-			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS, head = { Sources.NEW_AGENT }, row = { LayerViews.LINES, Sources.SESSION_LINE } },
+			-- The agent dots alone by default (user, 2026-11-27): a card is
+			-- its header until you pick the agent lines, the new-agent
+			-- button or the last-session line in the sheet.
+			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS, head = { Sources.AGENT_DOTS }, row = {} },
 			dirs = dirs,
 		}
 	end,

@@ -29,7 +29,11 @@ local SETTINGS: C.Settings = {
 	actions = C.default_actions(),
 }
 
--- Agents' new-agent button is in the header by default.
+-- Agents' new-agent button in the header, its agent lines and its
+-- last-session line (its own default is the dots alone, checked apart).
+local function classic(): any
+	return { agents = { head = { "new" }, row = { "-lines", "session" } } }
+end
 local function ctx_of(list: C.List?, _unused: any?, cursor: number?): C.ViewCtx
 	local ui: C.Ui = {
 		view = "projects",
@@ -38,6 +42,7 @@ local function ctx_of(list: C.List?, _unused: any?, cursor: number?): C.ViewCtx
 		drafts = {},
 		gen = "g",
 		counter = 0,
+		layer_views = classic(),
 	}
 	return { list = list, ui = ui, settings = SETTINGS, now = NOW, detail = nil }
 end
@@ -266,8 +271,8 @@ do
 	check("the header folds its card: a plain row (not a button) whose act names the project", head1.k ~= "button" and string.match(Fake.act(head1) or "", "^fold=p:") ~= nil)
 end
 
--- Agents' new agent is in the header by default; its sheet can take it
--- out or put it as a line after the agent lines.
+-- Agents shows its dots alone by default: no plus and no lines; its sheet
+-- can put the plus in the header or as a line after the agent lines.
 do
 	local function keys_of(node: Fake.Node): string
 		local keys = {}
@@ -278,12 +283,13 @@ do
 	ctx.ui.layer_views = nil
 	local root = tree(ctx)
 	local raven = Fake.path(root, box_path(root, 3)) :: Fake.Node
-	check("plus: in the header by default", Fake.by_key(raven, "plus") ~= nil and Projects.has_plus(ctx, "/work/raven-kit"))
-	ctx.ui.layer_views = { agents = { head = { "-none" } } }
+	check("default: the card is its header, with the dots and no plus", keys_of(raven) == "head" and Fake.by_key(raven, "plus") == nil
+		and #Fake.by_class(raven, "ar-pdot") == 2 and not Projects.has_plus(ctx, "/work/raven-kit"), keys_of(raven))
+	ctx.ui.layer_views = { agents = { head = { "-none" }, row = { "-lines" } } }
 	root = tree(ctx)
 	raven = Fake.path(root, box_path(root, 3)) :: Fake.Node
-	check("plus: taken out of the header, no tap field", keys_of(raven) == "head,a104,a105" and #Fake.by_class(root, "ar-pnew") == 0
-		and #Fake.by_class(root, "ar-pnewline") == 0 and not Projects.has_plus(ctx, "/work/raven-kit"), keys_of(raven))
+	check("plus: out of the header, no tap field and no dots", keys_of(raven) == "head,a104,a105" and #Fake.by_class(root, "ar-pnew") == 0
+		and #Fake.by_class(root, "ar-pnewline") == 0 and #Fake.by_class(root, "ar-pdots") == 0 and not Projects.has_plus(ctx, "/work/raven-kit"), keys_of(raven))
 	ctx.ui.layer_views = { agents = { head = { "-none" }, row = { "-lines", "new" } } }
 	root = tree(ctx)
 	raven = Fake.path(root, box_path(root, 3)) :: Fake.Node
@@ -298,6 +304,33 @@ do
 		if entry.pane == 104 or entry.pane == 105 then stops += 1 end
 	end
 	check("new agent line: without agent lines the card keeps only the line, and j/k skips the agents", keys_of(raven) == "head,new" and stops == 0, keys_of(raven))
+end
+
+-- Agents' dots: one per agent under the name, inside the header, needs you
+-- first, then working, idle and parked; past MAX_DOTS a count.
+do
+	local agents = {
+		agent(1, "idle", "dots"), agent(2, "working", "dots"), needs(3, "dots", 1, 120),
+		agent(4, "idle", "dots", { state = "parked" }), agent(5, "working", "dots"),
+	}
+	local ctx = ctx_of(list_of(agents))
+	ctx.ui.layer_views = nil
+	local root = tree(ctx)
+	local col = Fake.path(root, box_path(root, 1) .. ".head.namecol") :: Fake.Node
+	local dots = if col ~= nil then Fake.by_key(col, "dots") else nil
+	local states: { string } = {}
+	for _, dot in (if dots ~= nil then dots.c else nil) or {} do
+		table.insert(states, (string.match(dot.p.class, "is%-(%a+)$")) or "?")
+	end
+	check("dots: under the name, needs you, working, idle, parked", col ~= nil and Fake.by_key(col, "name") ~= nil
+		and table.concat(states, ",") == "needs,working,working,idle,parked", table.concat(states, ","))
+	check("dots: the counts are their label", dots ~= nil and dots.p.title == "1 need you · 2 working · 1 idle · 1 parked", if dots ~= nil then dots.p.title else "")
+	for i = 6, 15 do table.insert(agents, agent(i, "idle", "dots")) end
+	local more = ctx_of(list_of(agents))
+	more.ui.layer_views = nil
+	root = tree(more)
+	local many = Fake.by_key(Fake.path(root, box_path(root, 1)) :: Fake.Node, "dots") :: Fake.Node
+	check("dots: 12 dots, then the rest as a count", #Fake.by_class(many, "ar-pdot") == 12 and Fake.text(Fake.by_key(many, "more") :: Fake.Node) == "+3")
 end
 
 -- The plus overlay never becomes an inline composer, including with a form open.
@@ -1137,7 +1170,7 @@ do
 		Layout.take(false, nil)
 		check("layout: no file puts the layers' order back", widget_ids() == "preview-git,preview-tracker", widget_ids())
 	end
-	ctx.ui.layer_views = nil
+	ctx.ui.layer_views = classic()
 	check("layers: by default git is a row, not a header widget", git_widget() == nil and Fake.by_key(tree(ctx), "lr-git") ~= nil)
 	ctx.ui.layers.git = nil
 	local function labels_of(group: Fake.Node?): string

@@ -234,6 +234,13 @@ local function new_agent_slots(ctx: C.ViewCtx): (boolean, boolean)
 	return table.find(col.slots.head, Sources.NEW_AGENT) ~= nil, table.find(col.slots.row, Sources.NEW_AGENT) ~= nil
 end
 
+-- Whether Agents places its dots under the project's name
+-- (Sources.AGENT_DOTS). Not while Agents is off.
+local function agent_dots(ctx: C.ViewCtx): boolean
+	local col = column(ctx, "agents")
+	return col ~= nil and table.find(col.slots.head, Sources.AGENT_DOTS) ~= nil
+end
+
 -- Whether a lines section draws the agent lines (its row may hold only the
 -- new-agent line or the last-session line).
 local function agent_lines(col: Facts.Column): boolean
@@ -641,12 +648,42 @@ function Projects.summary(agents: { C.Agent }): any?
 	return U.el("span", { class = "ar-pfold", key = "fold" }, kids)
 end
 
+-- Agents' dots under the project's name: one per agent, needs you first,
+-- then working, idle and parked, coloured by that state (projects.css), at
+-- most MAX_DOTS and then a count. They take no tap: the header's fold does.
+-- nil with no agent.
+local MAX_DOTS = 12
+local DOT_ORDER: { [string]: number } = { needs = 1, working = 2, idle = 3, parked = 4 }
+local function dots_node(agents: { C.Agent }): any?
+	if #agents == 0 then return nil end
+	local list: { string } = {}
+	local n: { [string]: number } = { needs = 0, working = 0, idle = 0, parked = 0 }
+	for _, agent in agents do
+		local state = if agent.state == "parked" then "parked" elseif agent.lane == "needs" or agent.lane == "working" then agent.lane else "idle"
+		n[state] += 1
+		table.insert(list, state)
+	end
+	table.sort(list, function(a: string, b: string): boolean return DOT_ORDER[a] < DOT_ORDER[b] end)
+	local kids: { any } = {}
+	for i = 1, math.min(#list, MAX_DOTS) do
+		table.insert(kids, U.el("span", { class = "ar-pdot is-" .. list[i], key = tostring(i) }))
+	end
+	if #list > MAX_DOTS then table.insert(kids, U.text("ar-pdots-more", "+" .. tostring(#list - MAX_DOTS), "more")) end
+	local said: { string } = {}
+	for _, part in { { "needs", "need you" }, { "working", "working" }, { "idle", "idle" }, { "parked", "parked" } } do
+		if n[part[1]] > 0 then table.insert(said, tostring(n[part[1]]) .. " " .. part[2]) end
+	end
+	local title = table.concat(said, " · ")
+	return U.el("span", { class = "ar-pdots", key = "dots", title = title, attrs = { ["aria-label"] = title } }, kids)
+end
+
 -- The header folds the card to itself and unfolds it again: a tap anywhere
 -- on it but its buttons (the plus keeps its own act). It
 -- carries the card's right-click menu too (`menu`), so a right-click on it
 -- never meets the fold alone. `new_here`: the plus's act, nil while Agents
--- does not place it in the header.
-local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string?, widgets: any?): any
+-- does not place it in the header. `dots`: Agents' dots go under the name,
+-- inside the header's height (`ar-pnamecol`).
+local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string?, widgets: any?, dots: boolean?): any
 	local project = box.project
 	local fold = folded(project, ctx)
 	local children: { any } = {}
@@ -669,7 +706,8 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string
 	end
 	-- No settings button (user, 2026-11-22: "users can just tap the project
 	-- name"): the mark and the name open the page.
-	table.insert(children, name_node)
+	local dot_row = if dots then dots_node(box.rows) else nil
+	table.insert(children, if dot_row ~= nil then U.div("ar-pnamecol", { name_node, dot_row }, "namecol") else name_node)
 	if fold then
 		local summary = Projects.summary(box.rows)
 		if summary ~= nil then
@@ -868,7 +906,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	local new_here = if primary ~= nil then "new-here=" .. primary else nil
 	local new_head, new_row = new_agent_slots(ctx)
 	local summary, details = header_facts(project, ctx)
-	local children: { any } = { header(box, ctx, menu, if new_head then new_here else nil, summary) }
+	local children: { any } = { header(box, ctx, menu, if new_head then new_here else nil, summary, agent_dots(ctx)) }
 	if details ~= nil then table.insert(children, details) end
 	if ctx.copied ~= nil and ctx.copied["p" .. tostring(box.index)] ~= nil then
 		table.insert(children, U.copied_mark(ctx.copied["p" .. tostring(box.index)]))
@@ -900,6 +938,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	-- Each layer's lines or row, in the layers' order (sections).
 	local cwd = project.cwd
 	local after_agents = false
+	local before = #children
 	for _, s in sections(cwd, ctx) do
 		if s.lines then
 			if agent_lines(s.col) then
@@ -926,9 +965,12 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 			table.insert(children, layer_row(s.col, s.cell, cwd, ctx))
 		end
 	end
+	-- A card with nothing under its header (Agents' dots alone, its default)
+	-- closes under it as a folded one does (`is-bare`, projects.css).
+	local bare = #children == before and details == nil and #resumes_of(project, ctx) == 0
 	-- A right-click on the card outside a line (a line has its own menu) and
 	-- outside its text fields, which keep their own (U.menu_around_fields).
-	return U.el("div", { class = class, key = "p" .. tostring(box.index) }, project_parts(children, menu))
+	return U.el("div", { class = class .. (if bare then " is-bare" else ""), key = "p" .. tostring(box.index) }, project_parts(children, menu))
 end
 
 -- Find's closed sessions in folders with no project card (0.134.0): one card,

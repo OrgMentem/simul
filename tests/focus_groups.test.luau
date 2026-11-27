@@ -59,7 +59,7 @@ local function fixture(view)
 	list.focus_areas_file, list.focus_home = REG, "/test"
 	list.folder_areas = { ["/work/shared/past"] = { "oss", "dev" }, ["/loose"] = {} }
 	local past = { ["/work/shared/past"] = { { file = "past.jsonl", title = "older work", at = NOW - 90, cwd = "/work/shared/past" } } }
-	local ui = { view = "projects", lane = "idle", cursor = {}, drafts = {}, gen = "g", counter = 0, layers = { repos = true } }
+	local ui = { view = "projects", lane = "idle", cursor = {}, drafts = {}, gen = "g", counter = 0, layers = { repos = true }, layer_views = { agents = { head = { "new" }, row = { "-lines", "session" } } } }
 	local layers = { repos = {
 		{ n = "shared", c = "/work/shared", t = NOW }, -- already a project card
 		{ n = "repo-dev", c = "/work/repo", t = NOW },

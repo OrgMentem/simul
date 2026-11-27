@@ -157,7 +157,7 @@
 	pointer-events: none;
 }
 /* A folded card is its header alone: the header's edge closes at the bottom. */
-.ar-pbox.is-folded .ar-phead::before {
+.ar-pbox:is(.is-folded,.is-bare) .ar-phead::before {
 	border-bottom: 1px solid var(--l1);
 	border-radius: var(--ar-rc);
 }
@@ -397,8 +397,8 @@
 /* A card's lines end 6px above its edge, under 4px of air below its band. On
    a project card the layers' rows are a second section under one hairline
    (`is-layer`: a layer's row with its items); items hang on a guide. */
-.ar-pbox:not(.is-folded) { padding-bottom: 6px; }
-.ar-pbox:not(.is-folded) > .ar-phead { margin-bottom: 4px; }
+.ar-pbox:not(.is-folded):not(.is-bare) { padding-bottom: 6px; }
+.ar-pbox:not(.is-folded):not(.is-bare) > .ar-phead { margin-bottom: 4px; }
 .ar-pbox > :is(.ar-prow, .ar-pres):not(.ar-lrow) + :is(.ar-lrow, .is-layer) { position: relative; margin-top: 9px; }
 .ar-pbox > :is(.ar-prow, .ar-pres):not(.ar-lrow) + :is(.ar-lrow, .is-layer)::before { content: ''; position: absolute; top: -5px; left: 8px; right: 8px; border-top: 1px solid var(--l1); }
 .ar-app .is-layer > .ar-litem.ar-litem { padding-left: 32px; }
@@ -529,6 +529,20 @@
 
 /* Picked facts share one line. Only the overflow gets a disclosure. */
 .ar-phead:has(.ar-pfact-preview) .ar-pname { flex: none; max-width: 36%; }
+/* Agents' dots under the name (lib/v_projects.luau dots_node): the name and
+   the dots stack in the name's place, inside the header's 40px (user,
+   2026-11-27: "without expanding the header"). One dot per agent, coloured
+   as its lamp: needs you warning, working accent, idle muted, parked a
+   dashed ring. */
+.ar-phead > .ar-pnamecol { display: flex; flex: 0 1 auto; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
+.ar-phead:has(.ar-pfact-preview) > .ar-pnamecol { flex: none; max-width: 36%; }
+.ar-phead > .ar-pnamecol > .ar-pname.ar-pname { flex: none; max-width: 100%; line-height: 16px; }
+.ar-pdots { display: flex; align-items: center; gap: 3px; height: 6px; min-width: 0; overflow: hidden; }
+.ar-pdot { flex: none; width: 6px; height: 6px; box-sizing: border-box; border-radius: 3px; background: var(--t3); }
+.ar-pdot.is-needs { background: var(--warn); }
+.ar-pdot.is-working { background: var(--accent); }
+.ar-pdot.is-parked { background: none; border: 1px dashed var(--t3); }
+.ar-pdots-more { flex: none; font-size: 9px; line-height: 6px; color: var(--t3); }
 .ar-app .ar-pfact-count.ar-pfact-count { flex: none; margin-left: auto; padding: 2px 5px; border: 0; border-radius: var(--ar-rp); background: var(--chip-bg); white-space: nowrap; color: var(--t2); font-size: 11.5px; }
 .ar-pfact-preview { display: flex; flex: 1 1 0; min-width: 0; align-items: center; justify-content: flex-end; gap: 6px; font-size: 11.5px; }
 .ar-pfact-preview .ar-hwidget { min-width: 0; }

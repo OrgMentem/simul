@@ -10,19 +10,29 @@ If a project already uses the repository's folder, you see one card. If only
 the name matches, Simul adds the parent folder to the repository's name,
 such as `app (work)`. If that name also exists, Simul adds a number.
 
-![Project cards with one line per agent](../assets/screenshots/projects-wide-light.png#only-light)
-![Project cards with one line per agent](../assets/screenshots/projects-wide-dark.png#only-dark)
+![Project cards with a dot for each agent under the name](../assets/screenshots/projects-dots-wide-dark.png)
 
 ## Read a project card
 
 The header shows the project's mark and name, then the facts that your
-layers place in the header, aligned to the right, and the plus at its
-right end. The name comes from the
+layers place in the header, aligned to the right. The name comes from the
 nearest Git repository, or from the agent's folder if it has no repository.
 Agents without a folder share the **Unknown project** card. It has no
 mark, plus, or project page.
 
-Each agent has a line with a status lamp or spinner, its title, and its
+Under the name, a small dot stands for each agent. The header does not
+get taller. The dots come in this order: agents that need you (warning
+colour), agents that work (accent colour), idle agents (grey), and parked
+agents (a dashed ring). After 12 dots, a count shows the rest. Hover over
+the dots to read the counts. The dots are the only fact that the
+**Agents** layer shows by default. To show more, open the layer's sheet
+(see [Place a layer and shape its card](#place-a-layer-and-shape-its-card)).
+
+![Project cards with one line per agent](../assets/screenshots/projects-wide-light.png#only-light)
+![Project cards with one line per agent](../assets/screenshots/projects-wide-dark.png#only-dark)
+
+When you check **Agent lines** in the sheet, each agent has a line with a
+status lamp or spinner, its title, and its
 reason for needing you, progress, or idle time. The lamp of an agent that
 needs you has the warning colour, and its title is bold. The rows of your
 layers come after the agents, under a thin line. Select a layer's row to do
@@ -33,14 +43,16 @@ without an action does nothing. On the phone, the actions that would act
 on the Mac's window (Git, Forge, a provider's file or link) show without a
 tap. Select the mark or the name to open the project page. A parked agent has a
 bring-back control. An exited agent leaves the list.
-Use the history at the foot of the card to [find and resume a past session](find-sessions.md).
+Check **Row** for **Last session** to show the last past session after
+the agent lines, and use its history to [find and resume a past session](find-sessions.md).
+A card with nothing under its header closes under it, as a folded card does.
 
 Pinned projects come first. Next come projects with an agent that needs
 you, earliest deadline first. Agent count and then name break ties.
 
 ## Open an agent
 
-1. Select an agent's line. Its [full card](agents-view.md) opens inside
+1. With **Agent lines** on, select an agent's line. Its [full card](agents-view.md) opens inside
    the project, with the previous agent's line above it if there is one.
 2. Select the text on the open card to jump to the agent. Two quick taps
    on the same card also jump there.
@@ -125,15 +137,15 @@ or the folder name. The folder and Tern session keep their original names.
 
 ## New agent
 
-Select the plus at the right end of a project header, select the plus on
-the project's page, or press `n` on the project in Simul. The
+Press `n` on the project in Simul, select the plus on the project's page,
+or select the plus at the right end of a project header. The
 [new-agent form](new-agent.md) opens at the message step with the
 primary folder selected. The plus also works on a folded card. No agent
 opens until you send.
 
-The plus is the **Agents** layer's **New agent** fact. In that layer's
-sheet, uncheck **Header** to remove it, or check **Row** for a
-**New agent** line after the agent lines.
+The plus is the **Agents** layer's **New agent** fact, and it is off by
+default. In that layer's sheet, check **Header** to put it in the header,
+or check **Row** for a **New agent** line after the agent lines.
 
 ## Layers
 
@@ -173,8 +185,11 @@ between **A to Z** and **Z to A**. A project with no value for the number
 goes last in either direction. When the grid groups projects by area, the
 chip sorts the projects inside each area and keeps the areas in their order.
 
-- **agents** shows the project's agents and its past sessions: on a card,
-  one line for each agent (as above), then the last past session line.
+- **agents** shows the project's agents and its past sessions. By default,
+  a card shows only its **Agent dots** under the name (see
+  [Read a project card](#read-a-project-card)). Check **Agent lines** for
+  one line for each agent, and **Row** for **Last session** for the last
+  past session line after them.
   Its facts count the agents that need you, work, or are idle, and give the
   last past session's age and title and how many sessions are older. Its
   **New agent** fact is a button, not a count (see
@@ -322,8 +337,10 @@ open the layer's sheet. Its rows:
   header. The header shows up to four facts on one line. Select **+N**
   to show the remaining facts below it. Check **Row** to show a fact in the layer's row
   and in cards by layer. A fact can be in both places.
-  Agents also offers its own lines: the agent lines and the last session
-  line. With no box checked, the layer is not on project
+  Agents also offers its own lines, for the row only: the agent lines, and
+  the last session line (the row box of **Last session**; its header box
+  shows the session's age). Its **Agent dots** go in the header only, under
+  the name. With no box checked, the layer is not on project
   cards. The undo button gives back the layer's own facts.
 - The columns row sets the layer's card in cards by layer: **List**,
   **Table** or **Bars**, when the layer gives values for them. Every card

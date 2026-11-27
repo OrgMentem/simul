@@ -716,6 +716,16 @@ t size 1728 1050
 t theme dark
 scenario baseline
 t key 2
+# Agents' default: its dots under each name, no lines.
+shot projects-dots-wide-dark
+# The agent lines, the plus and the last-session line, from the Agents sheet;
+# the rest of the run keeps them.
+t click '.ar-vm-eye'
+t click '.ar-vm-b[title^="Agents"]'
+t click '[title="Show agent lines in the row"]'
+t click '[title="Show new agent in the header"]'
+t click '[title="Show last session in the row"]'
+t key escape
 shot projects-wide-dark
 # The first available `N older ›` button opens that project's session explorer
 # with its newest session's summary; esc closes it.

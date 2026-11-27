@@ -2296,7 +2296,10 @@ export type LayerBit = { text: string, tone: string?, kind: string?, act: string
 -- names it).
 export type LayerAction = { kind: string, label: string, icon: string?, title: string?, prompt: string?, prompt_from: string?, cwd: string?, path: string?, url: string?, key: string? }
 export type LayerItem = { key: string, text: string, sub: string?, tone: string?, tap: LayerAction?, actions: { LayerAction }? }
-export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }? }
+-- `row` (a built-in's): the id this fact takes in the row slot, where it
+-- has another form (Agents' Last session: its age in the header, its line
+-- in the row); one line in the sheet stands for both.
+export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }?, row: string? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
 -- `row`: a built-in's suggested row slot (Agents: its agent lines and its
 -- last-session line); a provider cannot set it (lib/layers.luau view_of).

@@ -1,5 +1,30 @@
 # Simul changelog
 
+## Changes in 0.273.0
+
+- **Agent dots under each project's name** (Agents' new `dots` fact;
+  user, 2026-11-27). A small dot for each agent, needs you first (warning
+  colour), then working (accent), idle (grey) and parked (a dashed ring),
+  at most 12 and then a count; their tooltip gives the counts. The name
+  and the dots share the name's place, so the header keeps its 40 px. The
+  dots go in the header only.
+- **The dots are Agents' only default.** The agent lines, the plus and the
+  last-session line start off; check them in the Agents sheet. A view that
+  saved its own Agents choice keeps it. A card with nothing under its
+  header closes under it as a folded card does (`is-bare`).
+- **One Last session line in the Agents sheet.** The sheet listed **Last
+  session line** (row only) and **Last session** (header only, the age) as
+  two facts. Now one line, **Last session**, has both boxes: the age in the
+  header, the line in the row (a fact col's `row` id, `C.LayerCol.row`).
+  Saved choices keep their ids (`last`, `session`).
+- **Checks.** `tests/layer_views.test.luau`: the default slots, one Last
+  session line and its two boxes, no row box for the dots.
+  `tests/view_projects.test.luau`: the dots' order, label and cap, the
+  bare default card. The fixtures that test agent lines, the plus and the
+  last-session line now pin them. Sandbox shots at 1280 × 860 dark and
+  light and on the phone; `tools/shots.sh` adds `projects-dots-wide-dark`
+  and turns the lines on in the sheet before the projects shots.
+
 ## Changes in 0.272.1
 
 - **A crew's lead keeps its own cache and reason** (`Links.project`; user,

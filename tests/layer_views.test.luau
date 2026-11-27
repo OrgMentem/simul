@@ -271,4 +271,31 @@ do
 	check("a provider's explicit numeric zero is still a valid example", example() == "0")
 end
 
+-- Agents' sheet: one Last session line, its age in the header and its
+-- line in the row; the dots fit the header only; by default only the dots.
+do
+	local Sources = require("../lib/layer_sources")
+	local src = Sources.list(nil)[1]
+	local answer = src.answer({ lanes = {}, past = {}, carded = function() return true end, now = 0, recent_s = 0,
+		working = function() return 0 end, age = tostring, short_age = tostring } :: any) :: any
+	local ui: any = {}
+	local col: any = { id = "agents", own_rows = true, view = answer.view, cols = answer.cols, fact_cols = answer.fact_cols, cells = {} }
+	col.slots = LayerViews.slots(ui, col)
+	check("agents: by default the dots alone", list(col.slots.head) == "dots" and list(col.slots.row) == "")
+	local root = U.div("root", Sheet.rows(ui, col), "root")
+	local sessions = 0
+	for _, f in answer.fact_cols do
+		if string.find(f.label, "ast session", 1, true) then sessions += 1 end
+	end
+	check("agents: one Last session line in the sheet", sessions == 1 and Fake.by_key(root, "f-session") == nil)
+	local function click(id: string, box: string)
+		local act, value = string.match(Fake.act(Fake.by_key(Fake.by_key(root, "f-" .. id), box) :: Fake.Node) :: string, "^([^=]+)=(.*)$")
+		Sheet.act(ui, act :: string, value :: string)
+	end
+	click("last", "r")
+	click("last", "h")
+	check("agents: Last session puts its line in the row and its age in the header", list(LayerViews.slots(ui, col).row) == "session" and list(LayerViews.slots(ui, col).head) == "dots,last")
+	check("agents: the dots have no row box", Fake.act(Fake.by_key(Fake.by_key(root, "f-dots"), "r") :: Fake.Node) == nil)
+end
+
 T.done()

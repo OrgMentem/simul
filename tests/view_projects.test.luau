@@ -331,6 +331,18 @@ do
 	root = tree(ctx)
 	local lanes = Fake.by_key(Fake.path(root, box_path(root, 1)) :: Fake.Node, "dots") :: Fake.Node
 	check("dots: only the lanes in the header", #Fake.by_class(lanes, "ar-pdot") == 3 and #Fake.by_class(lanes, "is-idle") == 0 and #Fake.by_class(lanes, "is-parked") == 0)
+	-- A lane's row box: a line for each agent in that lane, parked with idle.
+	local function line_keys(): string
+		local keys = {}
+		for _, child in (Fake.path(tree(ctx), box_path(tree(ctx), 1)) :: Fake.Node).c do
+			if string.match(child.p.key, "^a%d+$") then table.insert(keys, child.p.key) end
+		end
+		return table.concat(keys, ",")
+	end
+	ctx.ui.layer_views = { agents = { row = { "needs" } } }
+	check("lines: only the lane in the row", line_keys() == "a3", line_keys())
+	ctx.ui.layer_views = { agents = { row = { "idle" } } }
+	check("lines: idle takes the parked agent too", line_keys() == "a1,a4", line_keys())
 	for i = 6, 15 do table.insert(agents, agent(i, "idle", "dots")) end
 	local more = ctx_of(list_of(agents))
 	more.ui.layer_views = nil

@@ -722,7 +722,7 @@ shot projects-dots-wide-dark
 # the rest of the run keeps them.
 t click '.ar-vm-eye'
 t click '.ar-vm-b[title^="Agents"]'
-t click '[title="Show agent lines in the row"]'
+for lane in 'needs you' working idle; do t click "[title=\"Show $lane in the row\"]"; done
 t click '[title="Show new agent in the header"]'
 t click '[title="Show last session in the row"]'
 t key escape

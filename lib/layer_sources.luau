@@ -139,7 +139,7 @@ end
 -- title and how many are older are in the header's tooltip and in cards by
 -- layer, not facts of their own in the sheet.
 local AGENT_FACTS = { "needs", "working", "idle", "last", "title", "older" }
-Sources.LANES = { "needs", "working", "idle" }
+Sources.LANES = LayerViews.LANES
 Sources.NEW_AGENT = "new"
 Sources.SESSION_LINE = "session"
 local function agents_fact(n: Lanes?, sessions: { C.PastSession }, now: number, recent_s: number, age: (t: number) -> string): Fact?
@@ -251,7 +251,7 @@ local AGENTS: Source = {
 			{ id = "n", label = "Sessions" }, { id = "week", label = "Per day", kind = "trend" },
 		}
 		local fact_cols = {
-			{ id = "needs", label = "Needs you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" },
+			{ id = "needs", label = "Needs you", lane = true }, { id = "working", label = "Working", lane = true }, { id = "idle", label = "Idle", lane = true },
 			{ id = Sources.NEW_AGENT, label = "New agent", kind = "action" },
 			{ id = "last", label = "Last session", row = Sources.SESSION_LINE },
 		}

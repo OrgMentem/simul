@@ -25,7 +25,7 @@ do
 	local s = LayerViews.slots(ui, tracker)
 	check("a layer's own facts make its row; nothing is in the header", list(s.row) == "open,p0" and #s.head == 0 and not s.mine)
 	check("git starts in a row like any other layer", list(LayerViews.slots(ui, git).row) == "branch,changed,push" and #LayerViews.slots(ui, git).head == 0)
-	check("a layer with lines of its own has them in its row", list(LayerViews.slots(ui, agents).row) == LayerViews.LINES)
+	check("Agents' lines stand for its three lanes in its row", list(LayerViews.slots(ui, agents).row) == "needs,working,idle")
 	check("a provider with no facts of its own shows its bits as one fact", list(LayerViews.slots(ui, { id = "x", place = "row", view = {} }).row) == LayerViews.OWN)
 	check("a provider's view.head is its header's default", list(LayerViews.slots(ui, { id = "x", place = "row", view = { facts = { "a", "b" }, head = { "b" } } }).head) == "b")
 	check("view.place line: its facts in the header and no row", (function()
@@ -105,15 +105,15 @@ do
 		return ui
 	end
 	local plain = fold(nil, nil, false)
-	check("nothing saved: Agents keeps its own slots, the last-session line in its row", plain.layer_views == nil and list(LayerViews.slots(plain, merged).row) == "-lines,session")
+	check("nothing saved: Agents keeps the lines of every lane and the last-session line in its row", list(LayerViews.slots(plain, merged).row) == "needs,working,idle,session")
 	local off = fold(nil, nil, true)
-	check("History was off: Agents' row leaves the last-session line out", list(LayerViews.slots(off, merged).row) == "-lines" and list(LayerViews.slots(off, merged).head) == "new")
+	check("History was off: Agents' row leaves the last-session line out", list(LayerViews.slots(off, merged).row) == "needs,working,idle" and list(LayerViews.slots(off, merged).head) == "new")
 	local both = fold({ agents = { row = { "-lines", "new" } }, history = { head = { "last" } } }, { "git", "history", "agents" }, false)
-	check("your Agents row keeps its new-agent line and gets the last-session line", list(LayerViews.slots(both, merged).row) == "-lines,new,session")
+	check("your Agents row keeps its new-agent line and gets the last-session line", list(LayerViews.slots(both, merged).row) == "needs,working,idle,new,session")
 	check("History's header facts join Agents' header", list(LayerViews.slots(both, merged).head) == "new,last")
 	check("History's view and its place in your order go", both.layer_views.history == nil and list(both.layer_order) == "git,agents")
 	local no_line = fold({ history = { row = { "last" } } }, { "history" }, false)
-	check("a History row without its line: no last-session line", list(LayerViews.slots(no_line, merged).row) == "-lines" and no_line.layer_order == nil)
+	check("a History row without its line: no last-session line", list(LayerViews.slots(no_line, merged).row) == "needs,working,idle" and no_line.layer_order == nil)
 	local widget = fold({ agents = { place = "line" } }, nil, false)
 	check("an old agents widget becomes slots: what needs you and what works, then its lines", list(LayerViews.slots(widget, merged).head) == "needs,working"
 		and list(LayerViews.slots(widget, merged).row) == "session" and widget.layer_views.agents.place == nil)
@@ -299,7 +299,9 @@ do
 	click("last", "h")
 	click("idle", "h")
 	check("agents: Last session puts its line in the row and its age in the header", list(LayerViews.slots(ui, col).row) == "session" and list(LayerViews.slots(ui, col).head) == "needs,working,last")
-	check("agents: a lane has no row box", Fake.act(Fake.by_key(Fake.by_key(root, "f-needs"), "r") :: Fake.Node) == nil)
+	click("needs", "r")
+	check("agents: a lane's row box puts its agents' lines before the session line", list(LayerViews.slots(ui, col).row) == "needs,session")
+	check("agents: no Agent lines entry in the sheet", Fake.by_key(root, "f--lines") == nil)
 end
 
 T.done()

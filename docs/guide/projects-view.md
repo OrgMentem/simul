@@ -33,7 +33,7 @@ dots; parked agents go with **Idle**. To show more, open the layer's sheet
 ![Project cards with one line per agent](../assets/screenshots/projects-wide-light.png#only-light)
 ![Project cards with one line per agent](../assets/screenshots/projects-wide-dark.png#only-dark)
 
-When you check **Agent lines** in the sheet, each agent has a line with a
+Check **Row** for **Needs you**, **Working** or **Idle** in the sheet to give each agent of that lane a line (parked agents go with **Idle**). Each line has a
 status lamp or spinner, its title, and its
 reason for needing you, progress, or idle time. The lamp of an agent that
 needs you has the warning colour, and its title is bold. The rows of your
@@ -54,7 +54,7 @@ you, earliest deadline first. Agent count and then name break ties.
 
 ## Open an agent
 
-1. With **Agent lines** on, select an agent's line. Its [full card](agents-view.md) opens inside
+1. With a lane's **Row** checked, select an agent's line. Its [full card](agents-view.md) opens inside
    the project, with the previous agent's line above it if there is one.
 2. Select the text on the open card to jump to the agent. Two quick taps
    on the same card also jump there.
@@ -189,9 +189,10 @@ chip sorts the projects inside each area and keeps the areas in their order.
 
 - **agents** shows the project's agents and its past sessions. By default,
   a card shows only the dots of its agents under the name (see
-  [Read a project card](#read-a-project-card)). Check **Agent lines** for
-  one line for each agent, and **Row** for **Last session** for the last
-  past session line after them.
+  [Read a project card](#read-a-project-card)). Check **Row** for
+  **Needs you**, **Working** or **Idle** for one line for each agent in
+  that lane, and **Row** for **Last session** for the last past session
+  line after them.
   Its facts count the agents that need you, work, or are idle (dots in the
   header, counts in cards by layer), and give the last past session's age.
   Hover over the age to read the session's title and how many sessions
@@ -341,10 +342,10 @@ open the layer's sheet. Its rows:
   header. The header shows up to four facts on one line. Select **+N**
   to show the remaining facts below it. Check **Row** to show a fact in the layer's row
   and in cards by layer. A fact can be in both places.
-  Agents also offers its own lines, for the row only: the agent lines, and
-  the last session line (the row box of **Last session**; its header box
-  shows the session's age). Its **Needs you**, **Working** and **Idle**
-  go in the header only, as dots under the name. With no box checked, the layer is not on project
+  For Agents, each fact has two forms. **Needs you**, **Working** and
+  **Idle** are dots under the name in the header, and a line for each agent
+  of that lane in the row. **Last session** is the session's age in the
+  header, and the last session line in the row. With no box checked, the layer is not on project
   cards. The undo button gives back the layer's own facts.
 - The columns row sets the layer's card in cards by layer: **List**,
   **Table** or **Bars**, when the layer gives values for them. Every card

@@ -249,10 +249,29 @@ local function agent_dots(ctx: C.ViewCtx): { [string]: boolean }?
 	return lanes
 end
 
--- Whether a lines section draws the agent lines (its row may hold only the
--- new-agent line or the last-session line).
+-- An agent's lane for Agents' facts: a parked agent goes with idle.
+local function lane_of(agent: C.Agent): string
+	if agent.state ~= "parked" and (agent.lane == "needs" or agent.lane == "working") then return agent.lane end
+	return "idle"
+end
+
+-- The agents whose lines Agents draws: those of the lanes in its row
+-- (Sources.LANES), in the card's order; none while Agents is off.
+local function lane_agents(col: Facts.Column?, rows: { C.Agent }): { C.Agent }
+	local out: { C.Agent } = {}
+	if col == nil then return out end
+	for _, agent in rows do
+		if table.find(col.slots.row, lane_of(agent)) ~= nil then table.insert(out, agent) end
+	end
+	return out
+end
+
+-- Whether Agents' row holds any lane's lines.
 local function agent_lines(col: Facts.Column): boolean
-	return table.find(col.slots.row, LayerViews.LINES) ~= nil
+	for _, id in Sources.LANES do
+		if table.find(col.slots.row, id) ~= nil then return true end
+	end
+	return false
 end
 
 -- Whether Agents' row holds the last-session line (Sources.SESSION_LINE).
@@ -478,10 +497,8 @@ local function height_of(box: Box, ctx: C.ViewCtx): number
 				h += (count + (if more then 1 else 0)) * HEIGHT.item
 			end
 		else
-			if agent_lines(s.col) then
-				for _, agent in box.rows do
-					h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
-				end
+			for _, agent in lane_agents(s.col, box.rows) do
+				h += if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then HEIGHT.open else HEIGHT.line
 			end
 			if cwd ~= nil and table.find(s.col.slots.row, Sources.NEW_AGENT) ~= nil then h += HEIGHT.line end
 			if session_row(s.col) then h += past_count(box.project, ctx) * HEIGHT.line end
@@ -942,9 +959,10 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	-- The carousel: the lines of the project card that holds the open card
 	-- shrink and fade by their distance from it (agent lines, then the last
 	-- line after them), and a step between its agent lines rolls them.
+	local shown = lane_agents(column(ctx, "agents"), box.rows)
 	local at: number? = nil
 	if ctx.ui.open_in_projects == true then
-		for i, agent in box.rows do
+		for i, agent in shown do
 			if agent.pane == ctx.ui.open then
 				at = i
 			end
@@ -956,8 +974,8 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	local before = #children
 	for _, s in sections(cwd, ctx) do
 		if s.lines then
-			if agent_lines(s.col) then
-				for i, agent in box.rows do
+			if #shown > 0 then
+				for i, agent in shown do
 					local d = if at ~= nil then i - at else nil
 					if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
 						table.insert(children, Card.render(ctx, agent, d))
@@ -974,7 +992,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 			local sessions = past_of(project, ctx)
 			if session_row(s.col) and #sessions > 0 and cwd ~= nil then
 				local button = if #sessions > 1 then older_button(cwd, #sessions - 1) else nil
-				table.insert(children, session_line(sessions[1], ctx, button, facts, if at ~= nil and after_agents then #box.rows - at + 1 else nil))
+				table.insert(children, session_line(sessions[1], ctx, button, facts, if at ~= nil and after_agents then #shown - at + 1 else nil))
 			end
 		elseif s.cell ~= nil and cwd ~= nil then
 			table.insert(children, layer_row(s.col, s.cell, cwd, ctx))
@@ -1163,10 +1181,8 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 		local cwd = box.project.cwd
 		for _, s in sections(cwd, ctx) do
 			if s.lines then
-				if agent_lines(s.col) then
-					for _, agent in box.rows do
-						table.insert(out, { pane = agent.pane, path = box_path(box, C.path_project_agent(box.col, box.index, agent.pane)), box = box.index })
-					end
+				for _, agent in lane_agents(s.col, box.rows) do
+					table.insert(out, { pane = agent.pane, path = box_path(box, C.path_project_agent(box.col, box.index, agent.pane)), box = box.index })
 				end
 				local last = if session_row(s.col) then past_of(box.project, ctx)[1] else nil
 				if last ~= nil then

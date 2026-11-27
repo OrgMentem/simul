@@ -2302,7 +2302,9 @@ export type LayerItem = { key: string, text: string, sub: string?, tone: string?
 -- `row` (a built-in's): the id this fact takes in the row slot, where it
 -- has another form (Agents' Last session: its age in the header, its line
 -- in the row); one line in the sheet stands for both.
-export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }?, row: string? }
+-- `lane` (Agents'): a lane whose header form is dots under the name and
+-- whose row form is the lines of its agents.
+export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }?, row: string?, lane: boolean? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
 -- `row`: a built-in's suggested row slot (Agents: its agent lines and its
 -- last-session line); a provider cannot set it (lib/layers.luau view_of).

@@ -120,12 +120,29 @@ function LayerViews.slots(ui: any, col: any): Slots
 	local function unwrap(list: { string }): { string }
 		return if list[1] == NONE then {} else list
 	end
+	-- Agents' lines were one entry (LINES) until 0.275.0; now each lane has
+	-- its own row box (user, 2026-11-27), so a saved LINES stands for all
+	-- three.
+	local function lanes(list: { string }): { string }
+		local at = if col.id == "agents" then table.find(list, LayerViews.LINES) else nil
+		if at == nil then return list end
+		local out = table.clone(list)
+		table.remove(out, at)
+		for i, id in LayerViews.LANES do
+			if not table.find(out, id) then table.insert(out, at + i - 1, id) end
+		end
+		return out
+	end
 	return {
 		head = if mine ~= nil and mine.head ~= nil then unwrap(mine.head) else head,
-		row = if mine ~= nil and mine.row ~= nil then unwrap(mine.row) else row,
+		row = lanes(if mine ~= nil and mine.row ~= nil then unwrap(mine.row) else row),
 		mine = mine ~= nil and (mine.head ~= nil or mine.row ~= nil or mine.place ~= nil),
 	}
 end
+
+-- Agents' lanes: each a fact whose header form is dots under the name and
+-- whose row form is a line for each agent in that lane.
+LayerViews.LANES = { "needs", "working", "idle" }
 
 -- The facts on a layer card: the row's picks except its lines and buttons
 -- (a col of kind `action`, Agents' new agent, and a col's row form, Agents'
@@ -137,7 +154,7 @@ LayerViews.NO_FACT = NO_FACT
 function LayerViews.row_facts(row: { string }, suggested: { string }?, cols: { any }, every: boolean?): { string }
 	local skip: { [string]: boolean } = { [LayerViews.LINES] = true }
 	for _, c in cols do
-		if NO_FACT[c.kind or ""] then skip[c.id] = true end
+		if NO_FACT[c.kind or ""] or c.lane then skip[c.id] = true end
 		if c.row ~= nil then skip[c.row] = true end
 	end
 	local facts: { string } = {}

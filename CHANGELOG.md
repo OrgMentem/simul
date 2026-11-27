@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.275.0
+
+- **Each lane has its own lines; Agent lines is gone** (user, 2026-11-27).
+  Needs you, Working and Idle now have a Row box as well as a Header box:
+  the header gives the lane's dots under the name, the row a line for each
+  agent in that lane (a parked agent goes with Idle). So you can list only
+  the agents that need you, for example. The sheet's **Agent lines** entry
+  (`LayerViews.LINES` as a row choice) is gone; a saved `-lines` reads as
+  all three lanes (`LayerViews.slots`), so a view that showed every line
+  still does. The lanes' row form adds no facts to cards by layer.
+- **Checks.** `tests/view_projects.test.luau`: a lane's row shows only its
+  agents, Idle takes the parked one. `tests/layer_views.test.luau`: a
+  lane's row box, no Agent lines entry, saved `-lines` as the three lanes.
+
 ## Changes in 0.274.1
 
 - **A slash command's result goes once a later turn starts** (user,

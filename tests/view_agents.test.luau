@@ -288,7 +288,10 @@ do
 	check("an unavailable message says so", string.find(text_of(gone_card), "Message unavailable · open the pane", 1, true) ~= nil)
 
 	local wait = ctx_of({ open = 101, detail = { pane = 101, cut = false, unavailable = false, pending = true } })
-	check("a pending message says it is loading", string.find(text_of(card_of(app_of(wait), by_pane(wait.list, 101))), "Loading the message…", 1, true) ~= nil)
+	local wait_card = card_of(app_of(wait), by_pane(wait.list, 101))
+	local cue = Fake.by_key(Fake.by_key(wait_card, "text"), "wait")
+	check("a pending message shows a spinner inside the card", cue ~= nil and cue.p.title == "Loading the message"
+		and Fake.find(cue, function(n) return n.k == "spinner" end) ~= nil)
 
 	local other = ctx_of({ open = 101, detail = { pane = 999, text = "elsewhere", cut = false, unavailable = false, pending = false } })
 	check("a detail of another pane is not shown", string.find(text_of(card_of(app_of(other), by_pane(other.list, 101))), "elsewhere", 1, true) == nil)
@@ -2032,8 +2035,9 @@ end
 -- Loading and no agents.
 do
 	local loading = Lanes.render(ctx_of({ list = false }))
-	check("before the first list the lanes say loading agents…", loading.p.key == "lanes" and string.find(text_of(loading), "Loading agents…", 1, true) ~= nil)
-	check("first load draws native placeholder rows", Fake.by_key(loading, "placeholder").p.shape == "rows")
+	local placeholder = Fake.by_key(loading, "placeholder")
+	check("first load draws native placeholder rows", loading.p.key == "lanes"
+		and placeholder.p.shape == "rows" and placeholder.p.aria == "Loading agents" and text_of(loading) == "")
 	local empty = ctx_of()
 	empty.list.agents = {}
 	empty.list.facts.counts = { needs = 0, working = 0, idle = 0 }

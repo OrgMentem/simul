@@ -390,13 +390,12 @@ local function hand_motion(ctx: C.ViewCtx, list: C.List): boolean
 end
 
 -- The lanes (key `lanes`); roster.luau puts it in `main.app.body`. Before the
--- first list it says `loading agents…`; with no agent at all, how to start one.
+-- first list it draws placeholder rows; with no agent it shows how to start one.
 function Lanes.render(ctx: C.ViewCtx): any
 	Lanes.prepare(ctx)
 	local list = ctx.visible or ctx.list
 	if list == nil then
 		return U.div("ar-lanes is-loading", { U.div("ar-loading", {
-			U.text("ar-empty-t", "Loading agents…", "label"),
 			U.node("skeleton", { key = "placeholder", shape = "rows", rows = 5, variant = "pulse", aria = "Loading agents" }),
 		}, "loading") }, "lanes")
 	end

@@ -213,7 +213,7 @@ local function detail(ctx: C.ViewCtx, session: C.PastSession?, cwd: string): any
 	local summary = summary_of(ctx, session)
 	if summary == nil then
 		table.insert(kids, U.text("ar-ses-facts", Model.age(math.max(ctx.now - session.at, 0), true), "facts"))
-		table.insert(kids, U.text("ar-ses-none", "Reading the session…", "none"))
+		table.insert(kids, U.div("ar-ses-none", { U.wait_spinner("Reading the session") }, "none"))
 	elseif summary == false then
 		table.insert(kids, U.text("ar-ses-facts", Model.age(math.max(ctx.now - session.at, 0), true), "facts"))
 		table.insert(kids, U.text("ar-ses-none", "No summary", "none"))

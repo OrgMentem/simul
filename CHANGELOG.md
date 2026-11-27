@@ -7,6 +7,9 @@
   step and recommendation in its title. An area write and a probe show
   a moving icon or spinner at the control. A past session keeps only
   its title and spinner until its agent appears.
+- **Loading cues use the result slot.** Waiting cards and the session
+  explorer show a spinner. The Agents view keeps its placeholder rows
+  without a separate loading label.
 - **The new state confirms the action.** A restarted agent returns
   to the roster. A removed worktree leaves its list. Undo shows the
   area or quick action by name. Runs use play, check and stop icons;

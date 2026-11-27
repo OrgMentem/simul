@@ -109,7 +109,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			class = "ar-quick ar-ao-q",
 			title = "Sends: " .. Asks.SIGNED_IN,
 			actions = { click = string.format("quick-done=%d:%s", agent.pane, Asks.signin_key(agent, asked[1])) },
-		}, { U.text("ar-quick-l", "done", "l") }))
+		}, { U.text("ar-quick-l", "done", "l") })) -- c11-ok: sends a sign-in reply; this is the action label.
 	end
 	for _, it in items do
 		local a = it.a

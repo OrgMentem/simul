@@ -35,7 +35,9 @@ check("loaded list enables resume", Fake.act(Fake.by_key(reading, "resume")) == 
 	and not Fake.has_class(Fake.by_key(reading, "resume"), "is-off"))
 check("head names the folder and count", Fake.by_key(reading, "sheet").p.head == "ledger-app · past sessions"
 	and Fake.by_key(reading, "sheet").p.meta == "2 sessions, newest first")
-check("summary waits for the host", Fake.by_key(reading, "none").p.text == "Reading the session…")
+local wait = Fake.by_key(Fake.by_key(reading, "none"), "wait")
+check("summary waits for the host with a spinner", wait ~= nil and wait.p.title == "Reading the session"
+	and Fake.find(wait, function(n) return n.k == "spinner" end) ~= nil)
 
 ctx.summaries = { ["/s/ledger-1.jsonl"] = false }
 check("missing summary keeps its message", Fake.by_key(render(), "none").p.text == "No summary")

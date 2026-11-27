@@ -1053,7 +1053,7 @@ end
 -- The plan 3.8 states: no model yet, and no agent and no session project at all.
 local function empty_state(list: C.List?): any
 	if list == nil then
-		return U.div("ar-pempty", { U.text("ar-pempty-t", "Loading agents…", "title") }, "empty")
+		return U.div("ar-pempty", { U.text("ar-pempty-t", "Loading agents…", "title") }, "empty") -- c11-ok: C5 first load, before the pane has any content.
 	end
 	return U.div("ar-pempty", {
 		U.text("ar-pempty-t", "No agents run", "title"),

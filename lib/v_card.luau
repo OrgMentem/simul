@@ -446,7 +446,8 @@ local DIALOG_LOAD_S = 6
 -- while the read may still come, else where to answer it.
 local function pane_line(ctx: C.ViewCtx, agent: C.Agent): any
 	local loading = ctx.now - agent.since < DIALOG_LOAD_S
-	return U.text("ar-card-note", if loading then "Loading the question…" else "Answer in its pane", "answer")
+	return if loading then U.div("ar-card-note", { U.wait_spinner("Loading the question") }, "answer")
+		else U.text("ar-card-note", "Answer in its pane", "answer")
 end
 
 local function dialog_nodes(ctx: C.ViewCtx, agent: C.Agent): { any }
@@ -994,7 +995,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	elseif detail.unavailable then
 		return if blank then {} else { U.text("ar-card-note", "Message unavailable · open the pane", "text") }
 	elseif detail.pending then
-		return { U.text("ar-card-note", "Loading the message…", "text") }
+		return { U.div("ar-card-note", { U.wait_spinner("Loading the message") }, "text") }
 	end
 	return {}
 end

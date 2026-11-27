@@ -2927,7 +2927,15 @@ function fixture.turns(now: number): C.Turns
 		end
 		if (spec.pane >= 9214 and spec.pane <= 9217) or spec.feed == true then
 			local changed = mutations().cold[tostring(spec.pane)] or {}
-			local key = changed.model or (if spec.pane == 9215 then "openai-codex/gpt-6.1-terra" elseif spec.pane == 9216 then "commandcode/gpt-6.1-terra" else "anthropic/claude-opus-5-5")
+			-- Three warm cards of `idle-compact` show what the context line
+			-- says of a session (ModelRole.identity): an omp started with
+			-- `--model` on opus, `default` on auto, slow after Shift+Tab.
+			local own = ({
+				[9231] = { model = "anthropic/claude-opus-5-5", role = "default", effort = "xhigh", configured = "auto", overrides = { default = "anthropic/claude-opus-5-5" } },
+				[9232] = { model = "anthropic/claude-sonnet-5-5", role = "default", effort = "high", configured = "auto" },
+				[9233] = { model = "anthropic/claude-opus-5-5", role = "slow", effort = "off", configured = "off" },
+			} :: { [number]: { model: string, role: string, effort: string, configured: string, overrides: { [string]: string }? } })[spec.pane]
+			local key = changed.model or (if own ~= nil then own.model elseif spec.pane == 9215 then "openai-codex/gpt-6.1-terra" elseif spec.pane == 9216 then "commandcode/gpt-6.1-terra" else "anthropic/claude-opus-5-5")
 			local provider, model = string.match(key, "^([^/]+)/(.+)$")
 			-- The `idle-lapse` card's context drops to the summary when omp
 			-- compacts it, and a restore names that summary.
@@ -2936,8 +2944,13 @@ function fixture.turns(now: number): C.Turns
 			local tokens = changed.tokens or (if lapse ~= nil and compaction ~= nil then compaction.after else (spec.context or 0) * 1e6)
 			facts.feed = { updated_at = now, session_id = facts.omp_session, session_file = file_of(spec.pane),
 				state = view.state, compacting = false, compaction = compaction,
-				model = key, model_role = changed.role or (if spec.pane == 9214 then "slow" elseif spec.pane == 9215 then "smol" elseif spec.pane == 9216 then "temporary" else nil),
-				effort = if spec.pane == 9214 then "max" else "high",
+				model = key, model_role = changed.role or (if own ~= nil then own.role elseif spec.pane == 9214 then "slow" elseif spec.pane == 9215 then "smol" elseif spec.pane == 9216 then "temporary" else nil),
+				-- What each session's thinking runs at and is set to, and its own
+				-- role selectors (FEED.md): 9217 started with `--model` on opus.
+				-- A role switch here sets a role's own level (verbs.keys).
+				effort = changed.effort or (if own ~= nil then own.effort elseif spec.pane == 9214 then "max" else "high"),
+				effort_configured = changed.configured or (if own ~= nil then own.configured elseif spec.pane == 9214 then "max" elseif spec.pane == 9216 then "high" else "auto"),
+				role_overrides = if own ~= nil and own.overrides ~= nil then own.overrides elseif spec.pane == 9217 then { default = "anthropic/claude-opus-5-5" } else {},
 				usage = { provider = provider, model = model }, context = { tokens = tokens, window = 1e6, percent = tokens / 10000, thresholds = spec.context_thresholds }, idle_compaction = OMP_IDLE,
 				-- omp's roles, role cycle and keys (FEED.md §4.9), as the window takes them.
 				roles = fixture.model_roles, cycle = fixture.model_cycle, keys = require("../lib/omp_keys").parse(fixture.omp_keybindings), bound_at = now - 86400,
@@ -4858,7 +4871,10 @@ function verbs.keys(pane: number, text: string): (boolean, string?)
 		local mut = mutations()
 		mut.cold = table.clone(mut.cold)
 		local changed = table.clone(mut.cold[tostring(pane)] or {})
+		-- 9217 started with `--model` on opus: its own `default` (the feed's
+		-- role_overrides), as omp cycles it.
 		local function model_of(role: string): string
+			if pane == 9217 and role == "default" then return "anthropic/claude-opus-5-5" end
 			return (string.match(fixture.model_roles[role] or "", "^([^:]+)") or "")
 		end
 		local current = changed.model or (if pane == 9215 then "openai-codex/gpt-6.1-terra" elseif pane == 9216 then "commandcode/gpt-6.1-terra" else "anthropic/claude-opus-5-5")
@@ -4869,6 +4885,12 @@ function verbs.keys(pane: number, text: string): (boolean, string?)
 		end
 		local nxt = cycle[(at - 1 + step) % #cycle + 1]
 		changed.role, changed.model = nxt, model_of(nxt)
+		-- omp 19.2.1: a role with a level of its own sets it; one with none
+		-- keeps the level the session had.
+		local level = string.match(fixture.model_roles[nxt] or "", ":(%a+)$")
+		if level ~= nil then
+			changed.configured, changed.effort = level, if level == "auto" then "high" else level
+		end
 		mut.cold[tostring(pane)] = changed
 		put(K.mut, mut)
 		return true, nil

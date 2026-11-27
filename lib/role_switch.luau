@@ -24,7 +24,8 @@ local RoleSwitch = {}
 RoleSwitch.STEP_S = 15
 RoleSwitch.MAX_PRESSES = 6
 
-export type Plan = { chord: string?, presses: number, why: string? }
+-- `step`: 1 when the chord goes forward through omp's cycle, -1 backward.
+export type Plan = { chord: string?, presses: number, why: string?, step: number? }
 
 -- The next press toward `target`: its chord and how many presses remain.
 -- `presses` 0 with no `why`: the session is on the role.
@@ -50,11 +51,33 @@ function RoleSwitch.plan(roles: { [string]: string }, keys: OmpKeys.Bindings, mo
 	local next_chord = OmpKeys.typeable(keys.model_next)
 	local prev_chord = OmpKeys.typeable(keys.model_prev)
 	if prev_chord ~= nil and (backward < forward or next_chord == nil) then
-		return { chord = prev_chord, presses = backward }
+		return { chord = prev_chord, presses = backward, step = -1 }
 	elseif next_chord ~= nil then
-		return { chord = next_chord, presses = forward }
+		return { chord = next_chord, presses = forward, step = 1 }
 	end
 	return { presses = 0, why = "omp's model-cycle keys cannot be typed into its pane" }
+end
+
+-- The level the planned presses leave on the way to `target`: each press
+-- sets the level of a role with one of its own (omp 19.2.1, probed
+-- 2026-11-27), so the last such role before the target decides it when the
+-- target has none. Nil: no role on the way has a level; the session keeps
+-- its own (ModelRole.after).
+function RoleSwitch.passed(roles: { [string]: string }, keys: OmpKeys.Bindings, model: string?, role: string?, target: string, order: { string }?, cycle_role: string?): string?
+	local plan = RoleSwitch.plan(roles, keys, model, role, target, order, cycle_role)
+	if plan.step == nil or plan.presses < 2 then
+		return nil
+	end
+	local list, at = ModelRole.cycle(roles, model, cycle_role or role, order)
+	local level: string? = nil
+	for i = 1, plan.presses - 1 do
+		local selector = roles[list[(at - 1 + (plan.step :: number) * i) % #list + 1]]
+		if type(selector) == "string" then
+			local _, own = ModelRole.split(selector)
+			level = own or level
+		end
+	end
+	return level
 end
 
 export type Deps = {
@@ -66,16 +89,24 @@ export type Deps = {
 	agent: () -> any,
 	-- Sends one chord to the agent's pane; false when the action could not go.
 	press: (chord: string) -> boolean,
-	-- One line under the roster's top.
-	notice: (text: string) -> (),
+	-- Says why the switch ended before the role: on the agent's open card,
+	-- else in a short notice (PRODUCT.md, What to Show 9).
+	refuse: (text: string) -> (),
 	now: () -> number, -- seconds
 	after: (ms: number, fn: () -> ()) -> (),
 }
 
 local running: { [number]: boolean } = {}
 
+-- The session's model and role as the feed shows them: a press changes it.
 local function seen(agent: any): string
 	return tostring(agent.current_model) .. "\1" .. tostring(agent.model_role) .. "\1" .. tostring(agent.cycle_role)
+end
+
+-- The same with the session file, so a /resume in the pane is another
+-- state: what a refused switch's line on the card waits on.
+function RoleSwitch.seen(agent: any): string
+	return seen(agent) .. "\1" .. tostring(agent.session_file)
 end
 
 -- Starts a switch of `pane` to role `target`; a second switch of the same
@@ -94,19 +125,19 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		local plan = RoleSwitch.plan(roles, deps.keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
 		if plan.presses == 0 then
 			running[pane] = nil
-			if plan.why ~= nil then deps.notice("Role not switched: " .. plan.why) end
+			if plan.why ~= nil then deps.refuse("Role not switched: " .. plan.why) end
 			return
 		end
 		local state = seen(agent)
 		if visited[state] then
 			running[pane] = nil
-			deps.notice("Role not switched: the session came back to a role it had; omp's Ctrl+P cycle may differ from the roles Simul knows for this agent")
+			deps.refuse("Role not switched: the session came back to a role it had; omp's Ctrl+P cycle may differ from the roles Simul knows for this agent")
 			return
 		end
 		visited[state] = true
 		if pressed >= RoleSwitch.MAX_PRESSES or not deps.press(plan.chord :: string) then
 			running[pane] = nil
-			deps.notice("Role not switched: omp did not take the model-cycle key")
+			deps.refuse("Role not switched: omp did not take the model-cycle key")
 			return
 		end
 		pressed += 1
@@ -119,7 +150,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 				step()
 			elseif deps.now() - since > RoleSwitch.STEP_S then
 				running[pane] = nil
-				deps.notice("Could not confirm the role switch")
+				deps.refuse("Could not confirm the role switch")
 			else
 				deps.after(300, wait)
 			end

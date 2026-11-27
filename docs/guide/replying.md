@@ -67,7 +67,7 @@ It skips the steer and follow-up choices. The card shows words only for a failur
 | What omp shows | What the card shows |
 | --- | --- |
 | Omp works on the command | A send glyph that pulses above the field. Hover it for omp's progress, such as `Compacting context in the background…`. |
-| Success | The glyph goes. The change shows where it lives: after a compaction the context line says, for example, `✦ handoff 66K→10K` until the next prompt; after `/switch` the context line shows the new model. |
+| Success | The glyph goes. The change shows where it lives: after a compaction the context line says, for example, `✦ handoff 66K→10K` until the next prompt; after `/switch` the context line shows `temporary` and the new model. |
 | Warning or error | omp's words in red. Your text stays in the field. |
 | Picker or another screen | For example, `omp opened Models in its pane`. Use the picker there. |
 | Unknown command | `omp has no /name command: it sent the text to the model`. |

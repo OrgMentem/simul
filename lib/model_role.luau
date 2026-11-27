@@ -132,9 +132,9 @@ function ModelRole.current(roles: { [string]: string }?, model: string?, role: s
 	return nil
 end
 
--- What names the session's model (user, 2026-11-17: "role first, and
--- disclose model when relevant"): its role, else the model without its
--- provider. Nil when the model is unknown.
+-- The cold choices' name for where the session stands: its role, else the
+-- model without its provider. Nil when the model is unknown. The choice
+-- shows `model:level` beside it (PRODUCT.md, What to Show 4).
 function ModelRole.label(roles: { [string]: string }?, model: string?, role: string?, order: { string }?): string?
 	if model == nil or model == "" then
 		return nil
@@ -142,29 +142,83 @@ function ModelRole.label(roles: { [string]: string }?, model: string?, role: str
 	return ModelRole.current(roles, model, role, order) or ModelRole.name(model)
 end
 
--- What a selector runs as, `model:effort` without the provider
--- (`anthropic/claude-opus-5-5:max` is `claude-opus-5-5:max`).
-function ModelRole.runs(selector: string): string
-	local _, level = ModelRole.split(selector)
-	return ModelRole.name(selector) .. (if level ~= nil then ":" .. level else "")
+-- The thinking level a session runs at, as a card shows it: the level auto
+-- picked for the last prompt as `xhigh(auto)` (user, 2026-11-27), else the
+-- fixed level. `effort` is the feed's level in use, `configured` its
+-- `effort_configured` (nil from feed writers before 0.272.0).
+function ModelRole.level(effort: string?, configured: string?): string?
+	if configured == "auto" then
+		return if effort ~= nil and effort ~= "auto" then effort .. "(auto)" else "auto"
+	end
+	return configured or effort
 end
 
--- A role to switch to, role first, then what it runs as `model:effort`
--- without the provider (`slow · claude-opus-5-5:max`, `smol ·
--- zai-glm-5-3:auto`). Only a role on the session's model `now` with no
--- effort of its own shows alone: it changes neither. User, 2026-11-17:
--- "role first, and disclose model when relevant"; "these should show
--- model:effort".
-function ModelRole.target(roles: { [string]: string }, role: string, now: string?): string
+-- What a session runs as after a switch to the role `selector` names:
+-- `model:level` without the provider. A role with no level of its own keeps
+-- the level the session is set to (omp 19.2.1, probed 2026-11-27: Ctrl+P
+-- from slow into `default` stays at max): `auto` stays `auto`. Each press
+-- on the way sets the level of a role it lands on: `passed` is the last
+-- such level (RoleSwitch.passed), which the session then keeps.
+function ModelRole.after(selector: string, effort: string?, configured: string?, passed: string?): string
+	local _, level = ModelRole.split(selector)
+	local kept = level or passed or configured or effort
+	return ModelRole.name(selector) .. (if kept ~= nil then ":" .. kept else "")
+end
+
+-- A role to switch to, role first, then what the session runs as after it
+-- (`slow · claude-opus-5-5:max`, `default · claude-opus-5-5:auto`):
+-- PRODUCT.md, What to Show 6, the result before the act.
+function ModelRole.target(roles: { [string]: string }, role: string, effort: string?, configured: string?, passed: string?): string
 	local selector = roles[role]
 	if type(selector) ~= "string" then
 		return role
 	end
-	local model, level = ModelRole.split(selector)
-	if now ~= nil and model == now and level == nil then
-		return role
+	return role .. " · " .. ModelRole.after(selector, effort, configured, passed)
+end
+
+-- What the open card's context line says of the session's role, model and
+-- level (PRODUCT.md, What to Show 5): only what the config does not tell, so
+-- nil for `default` on its configured model at a configured level.
+--   the role, unless it is `default`; omp's word for a pick with no role
+--   (`temporary`, `fallback`, `prewalk`);
+--   the model, after the role, when no role names it, when the role runs on
+--   this omp's own selector (`role_overrides`), or when Simul cannot tell
+--   (`overrides` nil: a feed writer before 0.270.0); a model alone is
+--   `default` on it (a phone's line has room for about 32 characters);
+--   the level the auto picked always (`xhigh(auto)`); a fixed level unless
+--   it is the role's own. A role with no level of its own runs at omp's
+--   `defaultThinkingLevel`, which Simul does not read: its fixed level shows.
+-- `roles` are the global roles, `overrides` the session's own selectors.
+function ModelRole.identity(roles: { [string]: string }?, overrides: { [string]: string }?, model: string?, role: string?, effort: string?, configured: string?, order: { string }?): string?
+	if model == nil or model == "" then
+		return nil
 	end
-	return role .. " · " .. ModelRole.runs(selector)
+	local own = ModelRole.session_roles(roles, overrides)
+	local on = ModelRole.current(own, model, role, order)
+	local selector = if on ~= nil and own ~= nil then own[on] else nil
+	local role_level: string? = nil
+	if type(selector) == "string" then
+		local _, own_level = ModelRole.split(selector)
+		role_level = own_level
+	end
+	local level: string? = nil
+	if configured == "auto" or (configured ~= nil and configured ~= role_level) then
+		level = ModelRole.level(effort, configured)
+	elseif configured == nil and effort ~= nil and effort ~= role_level then
+		level = effort
+	end
+	local named = on == nil or overrides == nil or overrides[on] ~= nil
+	local word = on or (if role == "temporary" or role == "fallback" or role == "prewalk" then role else nil)
+	local parts: { string } = {}
+	if word ~= nil and word ~= "default" then
+		table.insert(parts, word)
+	end
+	if named then
+		table.insert(parts, ModelRole.name(model) .. (if level ~= nil then ":" .. level else ""))
+	elseif level ~= nil then
+		table.insert(parts, level)
+	end
+	return if #parts > 0 then table.concat(parts, " · ") else nil
 end
 
 return ModelRole

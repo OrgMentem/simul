@@ -72,13 +72,38 @@ do
 		ModelRole.label(user, "anthropic/claude-opus-5-5", "slow") == "slow"
 			and ModelRole.label(user, "openai/gpt-x", "temporary") == "gpt-x"
 			and ModelRole.label(user, nil, "slow") == nil)
-	check("a switch target names its role, then model:effort; alone only on the same model with no effort",
-		ModelRole.target(user, "smol", "anthropic/claude-opus-5-5") == "smol · zai-glm-5-3:auto"
-			and ModelRole.target(user, "slow", "anthropic/claude-opus-5-5") == "slow · claude-opus-5-5:max"
-			and ModelRole.target(user, "default", "anthropic/claude-opus-5-5") == "default"
-			and ModelRole.target(user, "default", "mistral/zai-glm-5-3") == "default · claude-opus-5-5")
+	check("a switch target names its role, then model:level after the switch; a role with no level keeps the session's",
+		ModelRole.target(user, "smol", "high", "auto") == "smol · zai-glm-5-3:auto"
+			and ModelRole.target(user, "slow", "high", "auto") == "slow · claude-opus-5-5:max"
+			and ModelRole.target(user, "default", "high", "auto") == "default · claude-opus-5-5:auto"
+			and ModelRole.target(user, "default", "max", "max") == "default · claude-opus-5-5:max"
+			and ModelRole.target(user, "default", "high", nil) == "default · claude-opus-5-5:high"
+			and ModelRole.target(user, "default", nil, nil) == "default · claude-opus-5-5")
 	check("a user's own cycle order decides between roles on one model",
 		ModelRole.current({ default = "a/b", fast = "a/b:low" }, "a/b", nil, { "fast", "default" }) == "fast")
+	-- The context line: only what the config does not tell (PRODUCT.md, What
+	-- to Show 5). `{}`: the feed says this omp runs no selector of its own.
+	local OPUS, FABLE, GLM = "anthropic/claude-opus-5-5", "anthropic/claude-fable-5-2", "mistral/zai-glm-5-3"
+	local function id(model: string?, role: string?, effort: string?, configured: string?, overrides: { [string]: string }?): string
+		return tostring(ModelRole.identity(user, overrides, model, role, effort, configured))
+	end
+	local cases: { { any } } = {
+		{ "default at a fixed level shows it: Simul does not read omp's default level", id(OPUS, "default", "high", "high", {}), "high" },
+		{ "auto's pick always shows", id(OPUS, "default", "xhigh", "auto", {}), "xhigh(auto)" },
+		{ "slow at its own level: the role alone", id(OPUS, "slow", "max", "max", {}), "slow" },
+		{ "slow after Shift+Tab", id(OPUS, "slow", "off", "off", {}), "slow · off" },
+		{ "smol on auto, its own level", id(GLM, "smol", "low", "auto", {}), "smol · low(auto)" },
+		{ "smol fixed after Shift+Tab", id(GLM, "smol", "low", "low", {}), "smol · low" },
+		{ "a session's own default names its model alone", id(FABLE, "default", "xhigh", "auto", { default = FABLE }), "claude-fable-5-2:xhigh(auto)" },
+		{ "a /switch pick: omp's word and the model", id(FABLE, "temporary", "high", "high", {}), "temporary · claude-fable-5-2:high" },
+		{ "unknown overrides: the model always shows", id(OPUS, "slow", "max", "max", nil), "slow · claude-opus-5-5" },
+		{ "unknown overrides and level: the level unless it is the role's", id(OPUS, "default", "high", nil, nil), "claude-opus-5-5:high" },
+		{ "an unknown model says nothing", id(nil, "slow", "max", "max", {}), "nil" },
+		{ "default with a level of its own, as configured: silent", tostring(ModelRole.identity({ default = OPUS .. ":high" }, {}, OPUS, "default", "high", "high")), "nil" },
+	}
+	for _, case in cases do
+		check("context line: " .. case[1], case[2] == case[3], case[2])
+	end
 end
 local settings = Cold.settings({ rule = "size", size = 50000 })
 check("old settings read as the one $1 threshold", settings.cost == 1 and (settings :: any).rule == nil)

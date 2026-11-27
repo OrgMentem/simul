@@ -1,5 +1,44 @@
 # Simul changelog
 
+## Changes in 0.279.0
+
+- **The open card's context line names only what your omp config does not
+  tell** (user, 2026-11-27: "power user knows their default role settings so
+  dont need to be shown, unless overridden or not default"; "when effort is
+  auto i think i still want to know what using"; PRODUCT.md, What to Show).
+  `ModelRole.identity` replaces `ModelRole.label` there: a role other than
+  `default`; omp's word for a pick with no role (`temporary`, `fallback`);
+  the model when no role names it, when the role runs on this omp's own
+  selector (`role_overrides`), or when the feed is too old to tell; the
+  level auto picked always (`xhigh(auto)`), a fixed level unless it is the
+  role's own. `default` on its configured model at its configured level
+  shows only the window. Examples with the fixture roles: `slow · off`,
+  `high(auto)`, `claude-opus-5-5:xhigh(auto)` for an omp started with
+  `--model`. A model alone means `default`, which keeps the line within the
+  phone's 32 characters (Tern cut `default · claude-opus-5-5:xhigh(…` in a
+  390-px shot).
+- **A role switch names what the session runs as after it.** `Switch to
+  default · claude-opus-5-5:max` from slow: a role with no level of its own
+  keeps the session's level (omp 19.2.1), or the level of the last role with
+  one that the presses pass on the way (`RoleSwitch.passed`: from plan to
+  default forward through smol:auto, auto). Before, such a role showed its
+  name alone. The cold choices use the same `model:level` (`ModelRole.after`,
+  `ModelRole.level`); the roster now reads omp's roles, cycle order and
+  chords (kv `model_roles`, `model_cycle`, `omp_keys`) at each render, as the
+  switch does when it starts (before: the roles every 30 s), so the entry and
+  the switch plan the same presses.
+- **A role switch that stops says why on its card** (C17), above the reply
+  field with the failed glyph, until the session's model, role or session
+  file changes or the next switch starts (`ui.role_refused`). Before, a
+  notice at the roster's top said it. The notice remains when the field is
+  not in sight (another card or view is on screen, or the card shows a
+  dialog) and when the pane runs another session than the switch began in.
+- The new-agent form's thinking tip says that a chosen level lasts until a
+  switch into a role with a level of its own.
+- Fixture: the `idle-compact` cards 9231 to 9233 run an omp started with
+  `--model`, `default` on auto and slow after Shift+Tab; a fixture role
+  switch sets a role's own level, as omp does.
+
 ## Changes in 0.278.1
 
 - **A project header's tile, name and widgets share one line.** With the

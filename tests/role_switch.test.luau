@@ -34,6 +34,17 @@ local restored = RoleSwitch.plan(user, keys, OPUS, "slow", "smol", nil, "fallbac
 check("restored slow on default's model cycles back to smol", restored.chord == "alt+p" and restored.presses == 1)
 local one = RoleSwitch.plan({ default = OPUS }, keys, OPUS, "temporary", "default")
 check("a one-role cycle cannot assign default from a temporary pick", one.presses == 0 and one.why ~= nil)
+do
+	-- Each press sets the level of a role with one (omp 19.2.1): the menu
+	-- names the level the way leaves when the target has none.
+	local roles = { smol = "a/s:auto", default = "a/d", slow = "a/o:max", plan = "a/p:high" }
+	local order = { "smol", "default", "slow", "plan" }
+	local through = RoleSwitch.passed(roles, keys, "a/p", "plan", "default", order)
+	check("from plan to default forward through smol: the session ends on auto",
+		through == "auto" and ModelRole.target(roles, "default", "high", "high", through) == "default · d:auto", tostring(through))
+	check("one press passes no role: the session keeps its level", RoleSwitch.passed(roles, keys, "a/o", "slow", "default", order) == nil
+		and ModelRole.target(roles, "default", "max", "max", nil) == "default · d:max")
+end
 
 -- The steps: one press, then wait for the feed to show the change.
 do
@@ -44,7 +55,7 @@ do
 			roles = user, keys = OmpKeys.DEFAULTS,
 			agent = function() return agent end,
 			press = function(chord: string) table.insert(sent, chord); return true end,
-			notice = function(text: string) table.insert(notes, text) end,
+			refuse = function(text: string) table.insert(notes, text) end,
 			now = function() return clock end,
 			after = function(_ms: number, fn: () -> ()) table.insert(queue, fn) end,
 		}
@@ -93,7 +104,7 @@ do
 				agent = { current_model = cycle[at][1], model_role = cycle[at][2], role_overrides = overrides }
 				return true
 			end,
-			notice = function(text: string) table.insert(notes, text) end,
+			refuse = function(text: string) table.insert(notes, text) end,
 			now = function() return 0 end,
 			after = function(_ms: number, fn: () -> ()) table.insert(queue, fn) end,
 		})
@@ -109,9 +120,8 @@ do
 	sent, notes, agent = run("default", nil)
 	check("a cycle Simul does not know stops when a state comes back",
 		table.concat(sent, " ") == "ctrl+p alt+p" and #notes == 1 and agent.current_model == FABLE, table.concat(sent, " ") .. " | " .. table.concat(notes, "; "))
-	local own = ModelRole.session_roles(user, { default = FABLE })
-	check("the context line names the session's own default", ModelRole.label(own, FABLE, "default") == "default"
-		and ModelRole.label(user, FABLE, "default") == "claude-fable-5-2")
+	check("the context line names the session's own default model", ModelRole.identity(user, { default = FABLE }, FABLE, "default", "high", "auto") == "claude-fable-5-2:high(auto)"
+		and ModelRole.identity(user, nil, FABLE, "default", "high", nil) == "claude-fable-5-2:high")
 	check("no overrides keep the global table itself", ModelRole.session_roles(user, {}) == user and ModelRole.session_roles(user, nil) == user)
 	check("a selector list runs its first model", (ModelRole.session_roles(user, { slow = "a/b:max,c/d" }) :: any).slow == "a/b:max")
 end

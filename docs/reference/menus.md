@@ -75,16 +75,22 @@ These entries appear while omp is at its prompt or working and Tern still draws 
 | **Compact context** | Sends `/compact` after the current turn. |
 | **Switch to** *role* | Changes the role for this session using omp's model cycle. |
 
-Roles follow your omp cycle order. The entry names the role, model and
-thinking level. A role on the session's model with no thinking level of its
-own shows only its name. The current role has no entry; a model chosen for
-this session alone does not count as a role. Switching needs at least two roles.
+Roles follow your omp cycle order. The entry names the role, then the model
+and thinking level that the session runs at after the switch. A role with no
+thinking level of its own keeps the session's level, for example
+`default · claude-opus-5-5:auto`. If the switch passes a role with a level of
+its own on the way, that level stays. The current role has no entry; a model
+chosen for this session alone does not count as a role. Switching needs at
+least two roles.
 
 An omp started with `--model` runs its own `default` role on that model.
 The entries and the role on the context line use this session's own roles,
 so on such an agent `default` names the model it started with. If omp's
 cycle does not match the roles Simul knows, the switch stops as soon as the
-session comes back to a role it had, and a notice says so.
+session comes back to a role it had. The card then says why above its reply
+field, until the session's role or model changes. If another card is open,
+or the card shows a dialog instead of its reply field, a short notice says it
+too.
 
 ## Project, session and dialog entries
 

@@ -437,7 +437,7 @@ end
 -- the right ("41%", "1M"), and changes colour at the resolved steps from
 -- its omp feed. Tern's own `meter` node (style `bar`) draws it and cards.css
 -- gives it omp's look; with no context it is a plain rule. `model`
--- (ModelRole.label) goes before the window at the right end.
+-- (ModelRole.identity) goes before the window at the right end.
 -- A neutral role suppresses Tern's own colour levels, including at 100%.
 function U.context_line(context: number?, total: string?, model: string?, thresholds: C.ContextThresholds?): any
 	local resolved = C.read_context_thresholds(thresholds)

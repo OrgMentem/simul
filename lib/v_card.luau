@@ -1237,6 +1237,14 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	for _, row in outcome_rows(draft, carried, ctx.now, filled, VCold.held(ctx.ui, agent.pane)) do
 		table.insert(stack, row)
 	end
+	-- A role switch from this card's menu that ended before its role (C17).
+	local refused = ctx.ui.role_refused
+	if refused ~= nil and refused.pane == agent.pane then
+		table.insert(stack, U.el("div", { class = "ar-draft-state is-bad", key = "role" }, {
+			U.fail_glyph(U.fresh(ctx.now, refused.at), refused.at),
+			U.text("ar-draft-text", U.sentence(refused.text), "t"),
+		}))
+	end
 	if #stack > 0 then
 		table.insert(kids, U.div("ar-queue", stack, "queue"))
 	end
@@ -2012,7 +2020,7 @@ function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: strin
 	-- menu, except over its text fields, which keep their own (Paste).
 	-- Tern's copy takes the held part: all of a closed card, one part of an
 	-- open one (its header, cache line, context line, quick replies).
-	local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"))
+	local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"), ctx.omp_keys)
 	local children = U.menu_around_fields(kids, menu)
 	if ctx.ui.open == agent.pane then
 		Menus.label_parts(children, menu)

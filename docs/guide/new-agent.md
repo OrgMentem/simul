@@ -106,7 +106,7 @@ To continue existing work instead, open an agent or [resume a past session](find
 | **Worktree** | Opens the new agent in a separate linked worktree that omp manages. Available for existing projects only. Toggle with `Ctrl+Option+W`. |
 | **git init** | Initializes a Git repository for a new project. It starts on. Tap it or press `Ctrl+Option+G` to turn it off. |
 | **Model** | Cycles through **default** and your configured **slow**, **plan** and **smol** roles. The chevron opens a picker with roles and available models grouped by provider. |
-| **Thinking** | Tap the effort symbol to cycle through **auto**, **off**, **low**, **medium**, **high**, **xhigh** and **max**. **Auto** keeps the role's thinking level; an explicit choice overrides it. |
+| **Thinking** | Tap the effort symbol to cycle through **auto**, **off**, **low**, **medium**, **high**, **xhigh** and **max**. **Auto** keeps the role's thinking level. An explicit choice overrides it until you switch to a role with a thinking level of its own, such as **slow**. |
 
 Each form starts with Worktree off, the default model and automatic thinking.
 In the model picker, type to search. Use `↑` and `↓` to select, `Enter` or a tap to choose, and `Esc` to close.

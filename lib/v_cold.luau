@@ -23,6 +23,8 @@ local Bridge = require("./cold_window")
 local ReturnKey = require("./return_key")
 local C = require("./contracts")
 local ModelRole = require("./model_role")
+local OmpKeys = require("./omp_keys")
+local RoleSwitch = require("./role_switch")
 local V = {}
 local states: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -46,7 +48,7 @@ end
 
 local function data(ctx: any): any
 	if ctx.cold == nil then
-		ctx.cold = { settings = Cold.settings(get(Cold.SETTINGS_KEY)), catalog = get(Cold.CATALOG_KEY), roles = get("model_roles"), order = ModelRole.order(get("model_cycle")) }
+		ctx.cold = { settings = Cold.settings(get(Cold.SETTINGS_KEY)), catalog = get(Cold.CATALOG_KEY), roles = get("model_roles"), order = ModelRole.order(get("model_cycle")), keys = OmpKeys.read(get("omp_keys")) }
 	end
 	return ctx.cold
 end
@@ -55,6 +57,13 @@ end
 -- top (ModelRole.session_roles); every role decision here takes them.
 local function roles_of(d: any, agent: any): { [string]: string }?
 	return ModelRole.session_roles(if type(d.roles) == "table" then d.roles else nil, agent.role_overrides)
+end
+
+-- What the session runs as after a switch to `role` (`model:level`): the
+-- level the presses on the way leave counts (RoleSwitch.passed).
+local function after(d: any, agent: any, roles: { [string]: string }, role: string, selector: string): string
+	local passed = RoleSwitch.passed(roles, d.keys or OmpKeys.read(nil), agent.current_model, agent.model_role, role, d.order, agent.cycle_role)
+	return ModelRole.after(selector, agent.effort, agent.effort_configured, passed)
 end
 
 local function facts(ctx: any, agent: any): Cold.Facts?
@@ -450,7 +459,8 @@ local METHODS: { [string]: string } = { remote = "server compaction", snapcompac
 -- compaction prototype: the words go here, not in the header, which keeps
 -- its room for the title). Its note on the right says what Simul knows about
 -- the context beyond its size:
---   the model, as before;
+--   what the config does not tell of the role, model and level
+--   (ModelRole.identity: `slow · off`, `xhigh(auto)`), as before;
 --   after a compaction that was not omp's idle one (a slash command, a
 --   choice in the drawer, omp at its context limit), until the next prompt:
 --     "✦ snapcompact 74K→36K" (user, 2026-11-27: "show the success on the
@@ -463,7 +473,7 @@ local METHODS: { [string]: string } = { remote = "server compaction", snapcompac
 --   once a send pays for the cache, the cold note in the warning colour
 --   (cold.css), as before: "summary 420K→37K", "cold 369K".
 function V.line(ctx: any, agent: any): any
-	local node = U.context_line(agent.context, agent.context_total, ModelRole.label(ModelRole.session_roles(ctx.model_roles, agent.role_overrides), agent.current_model, agent.model_role, ctx.model_cycle), agent.context_thresholds)
+	local node = U.context_line(agent.context, agent.context_total, ModelRole.identity(ctx.model_roles, agent.role_overrides, agent.current_model, agent.model_role, agent.effort, agent.effort_configured, ctx.model_cycle), agent.context_thresholds)
 	local neutral = if string.sub(node.p.role, -8) == ".neutral" then ".neutral" else ""
 	-- A compaction that was not omp's idle one, before the next prompt.
 	local c = agent.compaction
@@ -572,8 +582,9 @@ local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 			if q ~= nil then
 				local label = if alt then f.role or q.model.name else here
 				local selector = if alt and f.role ~= nil and roles ~= nil then roles[f.role] else nil
-				local sub = if alt then (if type(selector) == "string" then ModelRole.runs(selector) else ModelRole.name(q.key))
-					else ModelRole.name(agent.current_model or q.key) .. (if agent.effort ~= nil then ":" .. agent.effort else "")
+				local level = ModelRole.level(agent.effort, agent.effort_configured)
+				local sub = if alt then (if type(selector) == "string" and roles ~= nil and f.role ~= nil then after(d, agent, roles, f.role, selector) else ModelRole.name(q.key))
+					else ModelRole.name(agent.current_model or q.key) .. (if level ~= nil then ":" .. level else "")
 				table.insert(tabs, U.el("button", { key = if alt then "move" else "stay", class = "ar-cold-tab" .. (if alt == move then " is-on" else ""),
 					title = if alt then "Switch to " .. label .. " (" .. sub .. ") before the step" else "The agent's role and model now",
 					actions = { click = "cold-alt=" .. pane .. ":" .. (if alt then "1" else "0") } }, {
@@ -830,8 +841,9 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 			return "Keep the summary " .. cost(q, "keep") .. " · Snapcompact " .. cost(q, "snap")
 		end
 		local selector = if f.role ~= nil and roles ~= nil then roles[f.role] else nil
-		local stay_model = ModelRole.name(agent.current_model or f.here.key) .. (if agent.effort ~= nil then ":" .. agent.effort else "")
-		local move_model = if type(selector) == "string" then ModelRole.runs(selector) else ModelRole.name((f.cheaper :: Cold.Prices).key)
+		local level = ModelRole.level(agent.effort, agent.effort_configured)
+		local stay_model = ModelRole.name(agent.current_model or f.here.key) .. (if level ~= nil then ":" .. level else "")
+		local move_model = if type(selector) == "string" and roles ~= nil and f.role ~= nil then after(d, agent, roles, f.role, selector) else ModelRole.name((f.cheaper :: Cold.Prices).key)
 		-- The agent's role first (user, 2026-11-17: "put the current model
 		-- at top with "<role> (current)"").
 		table.insert(kids, U.node("list", { key = "model", role = "omp.ask.options", selected = lit }, {

@@ -301,7 +301,11 @@ local function options(ctx: C.ViewCtx, extra: any, inert: boolean): any
 	end
 	for _, button in chip({
 		role = role, model = model, selector = if type(record[role]) == "string" then record[role] else nil, thinking = thinking, inert = inert,
-		thinking_title = "Thinking " .. thinking .. ": auto · off · low · medium · high · xhigh · max · " .. chord_text(state, "new-option=thinking"),
+		-- A level chosen here goes to omp's `--thinking`, which a switch into
+		-- a role with a level of its own replaces (omp 19.2.1, probed
+		-- 2026-11-27: `--thinking low`, then Ctrl+P into slow, runs at max).
+		thinking_title = "Thinking " .. thinking .. (if thinking ~= "auto" then " until a switch to a role with a level of its own" else "")
+			.. ": auto · off · low · medium · high · xhigh · max · " .. chord_text(state, "new-option=thinking"),
 		model_title = "Model role: " .. roles .. " · " .. chord_text(state, "new-option=model") .. " next · " .. chord_text(state, "new-model-prev") .. " previous",
 	}) do
 		table.insert(pills, button)

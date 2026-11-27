@@ -18,7 +18,9 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - A window that learns of a compaction late can miss the animation.
 - Prices can be missing for other models or stale when no omp runs.
 - Key changes need an omp restart. If no omp runs, role changes may not appear until one starts.
-- An agent that started before Simul learned each session's own roles shows the global roles until it restarts. On an agent started with `--model`, a role switch can then stop with a notice.
+- An agent that started before Simul learned each session's own roles shows its model on the context line at all times, until it restarts. On an agent started with `--model`, a role switch can then stop; the card says why.
+- An agent that started before Simul learned the session's thinking setting shows its thinking level without `(auto)` until it restarts.
+- Simul does not read omp's default thinking level. For a role with no thinking level of its own, the context line shows any fixed level, also when it is your default.
 
 ## Find and project history
 

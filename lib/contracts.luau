@@ -1575,6 +1575,11 @@ export type Ui = {
 	-- so above the drawer's buttons while that ask (its drawer's root `id`)
 	-- waits.
 	form_refused: { pane: number, question: string, id: string, at: number }?,
+	-- A role switch from a card's menu that did not end on its role
+	-- (lib/role_switch.luau): the open card says why above its reply field
+	-- (`text`) while the session's model and role stay as they were then
+	-- (`seen`, RoleSwitch.seen), until the next switch of that pane.
+	role_refused: { pane: number, text: string, at: number, seen: string }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
 	checks: { [string]: { question: string, picked: { boolean } } }?,

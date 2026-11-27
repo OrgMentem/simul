@@ -1457,6 +1457,14 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			ui.form_refused = nil
 		end
 	end
+	-- A refused role switch's line goes once the session's model or role
+	-- moved on (a press of your own, a later switch) or the agent is gone.
+	if ui.role_refused ~= nil then
+		local shown = Model.by_pane(if list ~= nil then list.agents else nil, ui.role_refused.pane)
+		if shown == nil or require("./lib/role_switch").seen(shown) ~= ui.role_refused.seen then
+			ui.role_refused = nil
+		end
+	end
 	derive_search(roster)
 	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.
 	for key, draft in ui.drafts do
@@ -5759,7 +5767,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local function current(): any
 				return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 			end
-			require("./lib/role_switch").start(pane, role, {
+			local RoleSwitch = require("./lib/role_switch")
+			if roster.ui.role_refused ~= nil and roster.ui.role_refused.pane == pane then
+				roster.ui.role_refused = nil
+			end
+			local started = current()
+			local session = if started ~= nil then started.session_file else nil
+			RoleSwitch.start(pane, role, {
 				roles = roles,
 				order = require("./lib/model_role").order(if ok_cycle then cycle else nil),
 				keys = require("./lib/omp_keys").read(if ok_keys then keys else nil),
@@ -5768,7 +5782,21 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 					local agent = current()
 					return agent ~= nil and make_action(roster, "model-cycle", pane, identity_of(agent), { chord = chord }) ~= nil
 				end,
-				notice = function(text: string) notice(roster, text) end,
+				-- On the card above its reply field (C17), while the pane runs
+				-- the session the switch began in; a short notice too when that
+				-- field is not in sight: another card is open, or this one draws
+				-- a dialog or no field (lib/v_card.luau answer_area).
+				refuse = function(text: string)
+					local agent = current()
+					local same = agent ~= nil and session ~= nil and agent.session_file == session
+					if same then
+						roster.ui.role_refused = { pane = pane, text = text, at = os.time(), seen = RoleSwitch.seen(agent) }
+					end
+					local on_card = same and C.card_on_screen(roster.ui, pane) and agent.undrawn ~= true
+						and not Model.answer_field(roster.ui, agent) and Model.can_send(agent)
+					if not on_card then notice(roster, text) end
+					pcall(function() roster.cx:render() end)
+				end,
 				now = function(): number return tern.now() / 1000 end,
 				after = function(ms: number, fn: () -> ()) tern.timer(ms, fn) end,
 			})
@@ -6823,16 +6851,16 @@ tern.block.define("roster", {
 		local agent = if detail ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, detail.pane) else nil
 		roster.stream_clock = agent ~= nil and agent.lane == "working" and detail ~= nil and detail.stream ~= nil
 		ctx.btw = roster.btw
-		-- omp's model roles for an omp card menu's /switch entries
-		-- (lib/menus.luau), read again at most every 30 s.
-		local held = roster :: any
-		if held.roles_at == nil or ctx.now - held.roles_at >= 30 or ctx.now < held.roles_at then
-			local ok_roles, roles = pcall(tern.kv.get, "model_roles")
-			local ok_cycle, cycle = pcall(tern.kv.get, "model_cycle")
-			held.roles, held.roles_at = if ok_roles and type(roles) == "table" then roles else nil, ctx.now
-			held.cycle = require("./lib/model_role").order(if ok_cycle then cycle else nil)
-		end
-		ctx.model_roles, ctx.model_cycle = held.roles, held.cycle
+		-- omp's model roles, cycle order and chords for an omp card menu's
+		-- role switch entries (lib/menus.luau), read at each render: an entry
+		-- names the level the presses leave (RoleSwitch.passed), and the
+		-- switch reads them when it starts, so both see the same ones.
+		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
+		local ok_cycle, cycle = pcall(tern.kv.get, "model_cycle")
+		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
+		ctx.model_roles = if ok_roles and type(roles) == "table" then roles else nil
+		ctx.model_cycle = require("./lib/model_role").order(if ok_cycle then cycle else nil)
+		ctx.omp_keys = if ok_keys and type(keys) == "table" then keys else nil
 		local now = tern.now()
 		Carousel.decorate(roster.carousel, ctx, now)
 		-- The text boxes of the cards you left (lib/scroll_memory.luau). A box

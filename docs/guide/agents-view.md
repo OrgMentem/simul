@@ -103,7 +103,11 @@ Read the line below an open omp card's text. Unlike the cache line, it measures 
 | What you see | Meaning |
 | --- | --- |
 | Fill and percentage, such as `41%` | This share of the context window is in use. The colour follows the session's omp thresholds. |
-| `slow · 1M` | The omp role and the size of the context window. Without a role, the card shows the model name. |
+| `1M` alone | The size of the context window. The session runs its `default` role on the model and thinking level of your omp config. |
+| `slow · off · 1M` | What differs from your omp config, before the window size: a role other than `default`, then a thinking level other than the role's own. |
+| `xhigh(auto)` | omp chose this thinking level for the last prompt. Under **auto**, omp can choose another level for the next prompt, so the line always shows it. |
+| `temporary · claude-fable-5-2:high` | omp's word for a model with no role, such as after `/switch`, then the model and its thinking level. |
+| `claude-fable-5-2:xhigh(auto)` | A model alone: this session runs its own `default` role on another model, for example an omp started with `--model`. |
 | `cold 410K` | A cold-cache note replaces the role and window size. See [Cold agents and compaction](cold-returns.md). |
 | Neutral line | An older omp may not supply colour thresholds. Other agents show a plain divider instead. |
 | Red percentage on a closed card | The session has reached its omp error threshold. Open the card to hand off. |

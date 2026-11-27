@@ -1294,6 +1294,29 @@ do
 	check("everything after -- is prompt text", join(simul.restart_argv({ "--yolo", "--", "--model", "x" })) == "--yolo")
 end
 
+-- launch_role_overrides: the selectors omp 19.2.1 runs roles on for a
+-- process started with these arguments (probed 2026-11-27: `omp --model slow`
+-- cycled smol, default on opus:max, slow; `--model <fable>` put default on fable).
+do
+	local roles = { default = "anthropic/claude-opus-5-5", slow = "anthropic/claude-opus-5-5:max", plan = "anthropic/claude-fable-5-2:xhigh" }
+	local function pairs_of(t: { [string]: string }): string
+		local out = {}
+		for role, selector in t do table.insert(out, role .. "=" .. selector) end
+		table.sort(out)
+		return table.concat(out, " ")
+	end
+	check("a model selector becomes the session's default", pairs_of(simul.launch_role_overrides({ "--model", "anthropic/claude-fable-5-2", "--restore", "/s.jsonl" }, roles)) == "default=anthropic/claude-fable-5-2")
+	check("a role's name gives default that role's selector", pairs_of(simul.launch_role_overrides({ "--model", "slow" }, roles)) == "default=anthropic/claude-opus-5-5:max")
+	check("--thinking replaces the level", pairs_of(simul.launch_role_overrides({ "--model=slow", "--thinking", "high" }, roles)) == "default=anthropic/claude-opus-5-5:high")
+	check("--provider goes before a bare id", pairs_of(simul.launch_role_overrides({ "--provider", "anthropic", "--model", "claude-fable-5-2" }, roles)) == "default=anthropic/claude-fable-5-2")
+	check("the global default and a bare start are no override", pairs_of(simul.launch_role_overrides({ "--model", "default" }, roles)) == "" and pairs_of(simul.launch_role_overrides({}, roles)) == "")
+	check("a short name omp resolves gives no selector", pairs_of(simul.launch_role_overrides({ "--model", "opus" }, roles)) == "")
+	check("--slow and --plan with a value set their own roles", pairs_of(simul.launch_role_overrides({ "--slow", "a/b", "--plan", "c/d" }, roles)) == "plan=c/d slow=a/b")
+	check("--plan without a value is plan mode", pairs_of(simul.launch_role_overrides({ "--plan", "--yolo" }, roles)) == "")
+	check("prompt text after -- is no flag", pairs_of(simul.launch_role_overrides({ "--", "--model", "a/b" }, roles)) == "")
+	check("without roles a role's name gives nothing", pairs_of(simul.launch_role_overrides({ "--model", "slow" }, nil)) == "")
+end
+
 -- restart_line: the command typed at the shell's prompt.
 do
 	check("safe words stay bare; others are single-quoted", simul.shell_quote("omp") == "omp" and simul.shell_quote("/a b") == "'/a b'" and simul.shell_quote("it's") == "'it'\\''s'" and simul.shell_quote("") == "''")

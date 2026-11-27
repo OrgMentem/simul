@@ -259,6 +259,9 @@ function Feed.validate(value: any, path: string): Value?
 	-- omp's settings, keys and model prices this omp holds (FEED.md §4.9): bad reads as absent.
 	value.idle_compaction = require("./idle").read(value.idle_compaction)
 	value.roles = Feed.roles(value.roles)
+	-- This omp's own selectors where they differ from `roles`; nil from
+	-- writers before 0.270.0.
+	value.role_overrides = Feed.roles(value.role_overrides)
 	value.cycle = Feed.cycle(value.cycle)
 	value.keys = if type(value.keys) == "table" then require("./omp_keys").read(value.keys) else nil
 	if type(value.models) ~= "table" then value.models = nil end

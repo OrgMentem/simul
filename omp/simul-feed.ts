@@ -1214,12 +1214,23 @@ let IDLE: IdleCompaction | null = null;
 let ROLES: Record<string, string> | null = null;
 // omp's Ctrl+P role order (`cycleOrder`), role names only.
 let CYCLE: string[] | null = null;
+// The roles whose selector in this omp differs from `ROLES`: its `--model`
+// (omp 19.2.1 `overrideModelRoles({ default })`, also for a role's name:
+// `--model slow` makes `default` slow's selector), `--smol`, `--slow` and
+// `--plan` with a value, their `PI_*_MODEL` variables, and the project's
+// `.omp/config.yml`. Null until read, and for an omp without these reads.
+let OVERRIDES: Record<string, string> | null = null;
 let KEYS: Keys | null = null;
 let settingsWatched = false;
 const IDLE_IDS = ["compaction.idleEnabled", "compaction.idleThresholdTokens", "compaction.idleTimeoutSeconds", "compaction.methodOrder"] as const;
 const KEY_IDS = { model_next: "app.model.cycleForward", model_prev: "app.model.cycleBackward", thinking: "app.thinking.cycle" } as const;
 type SettingHandle = { get(scope: unknown): unknown; listen(scope: unknown, onChange: () => void): () => void };
-type SettingsScope = { getGlobalSettings?(): unknown; onLayersChange?(listener: () => void): () => void };
+type SettingsScope = {
+	getGlobalSettings?(): unknown;
+	onLayersChange?(listener: () => void): () => void;
+	getModelRole?(role: string): unknown;
+	getGlobalModelRole?(role: string): unknown;
+};
 function watchSettings(pi: FeedApi): void {
 	const scope = pi.pi?.settings as SettingsScope | undefined;
 	if (settingsWatched || scope === undefined) return;
@@ -1247,12 +1258,13 @@ function watchSettings(pi: FeedApi): void {
 		}
 		// The roles of omp's global config, as `omp config get modelRoles` gave
 		// them: the merged value also holds this session's `--model`, which
-		// names no role for the other sessions. The role order (`cycleOrder`)
-		// likewise, else the value omp runs with (its default). A runtime
-		// override can mask a global change from the handles' `listen`, so
-		// every rebuild of the settings' layers (a write, a reload from disk)
-		// reads them again.
+		// names no role for the other sessions. This session's own selectors go
+		// in `OVERRIDES`. The role order (`cycleOrder`) likewise, else the value
+		// omp runs with (its default). A runtime override can mask a global
+		// change from the handles' `listen`, so every rebuild of the settings'
+		// layers (a write, a reload from disk) reads them again.
 		const cycleOrder = registry.lookup("cycleOrder");
+		const modelRoles = registry.lookup("modelRoles");
 		const read = () => {
 			const global = obj(scope.getGlobalSettings?.());
 			const raw = obj(global?.modelRoles);
@@ -1264,9 +1276,23 @@ function watchSettings(pi: FeedApi): void {
 			const cycle = Array.isArray(order) && order.every(name => typeof name === "string" && name.length <= 64 && /^[\w-]+$/.test(name))
 				? (order as string[]).slice(0, 16)
 				: null;
-			if (JSON.stringify(out) === JSON.stringify(ROLES) && JSON.stringify(cycle) === JSON.stringify(CYCLE)) return;
+			// omp's own reads of both layers (`getModelRole`, `getGlobalModelRole`),
+			// so a selector list compares as omp joins it.
+			let overrides: Record<string, string> | null = null;
+			if (typeof scope.getModelRole === "function" && typeof scope.getGlobalModelRole === "function") {
+				overrides = {};
+				const names = new Set([...Object.keys(obj(modelRoles?.get(scope)) ?? {}), ...Object.keys(raw ?? {})]);
+				for (const role of [...names].slice(0, 32)) {
+					const live = scope.getModelRole(role);
+					if (typeof live === "string" && /\S/.test(live) && live.length <= 200 && role.length <= 64
+						&& live !== scope.getGlobalModelRole(role) && Object.keys(overrides).length < 16) overrides[role] = live;
+				}
+			}
+			if (JSON.stringify(out) === JSON.stringify(ROLES) && JSON.stringify(cycle) === JSON.stringify(CYCLE)
+				&& JSON.stringify(overrides) === JSON.stringify(OVERRIDES)) return;
 			ROLES = out;
 			CYCLE = cycle;
+			OVERRIDES = overrides;
 			changed();
 		};
 		if (typeof scope.getGlobalSettings === "function" && typeof scope.onLayersChange === "function") {
@@ -2493,13 +2519,14 @@ class Feed {
 	#catalog(): Record<string, CatalogModel> | null {
 		const query = this.ctx.models;
 		if (typeof query?.current !== "function" || typeof query.resolve !== "function") return null;
-		const key = `${this.#modelKey ?? ""}\0${JSON.stringify(ROLES)}`;
+		const key = `${this.#modelKey ?? ""}\0${JSON.stringify(ROLES)}\0${JSON.stringify(OVERRIDES)}`;
 		if (this.#models?.key === key) return this.#models.value;
 		const out: Record<string, CatalogModel> = {};
 		try {
-			// The selectors the feed exports in `roles`, not `@role`: this
-			// session's `--model` overrides its own default role.
-			const rows = [query.current(), ...Object.values(ROLES ?? {}).map(selector => query.resolve?.(selector))];
+			// The selectors the feed exports in `roles` and `role_overrides`, not
+			// `@role`: this session's own selectors first, so they fit the rows.
+			const selectors = [...Object.values(OVERRIDES ?? {}), ...Object.values(ROLES ?? {})];
+			const rows = [query.current(), ...selectors.map(selector => query.resolve?.(selector))];
 			for (const row of rows) {
 				const found = catalogRow(row);
 				if (found !== undefined && Object.keys(out).length < 8) out[found[0]] = found[1];
@@ -2876,6 +2903,7 @@ class Feed {
 			compaction: this.compacted,
 			idle_compaction: IDLE,
 			roles: ROLES,
+			role_overrides: OVERRIDES,
 			cycle: CYCLE,
 			keys: KEYS,
 			models: this.#catalog(),

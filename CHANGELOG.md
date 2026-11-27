@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.270.0
+
+- **Each card knows the roles its own omp runs on** (user, 2026-11-27, of
+  IDEAS: "im using "Switch to default" … but it reverts to slow, then shows
+  fable again?"). omp 19.2.1 runs a whole process's `default` role on the
+  model of its `--model` flag, also for a role's name: `omp --model slow`
+  runs `default` on opus:max. Simul started IDEAS with `--model
+  anthropic/claude-fable-5-2` from the new-agent form's model picker, and
+  its restart keeps the flag, so IDEAS's Ctrl+P cycle is smol → default
+  (fable) → slow. The feed sent only the global roles (default = opus), so
+  the menu's switch planned with the wrong cycle and pressed Ctrl+P and
+  Alt+P in turn until its limit of six. Probed in a fixture omp: `--model
+  slow`, `--model <fable>`, and a restore with and without `--model`. The
+  feed writer now sends `role_overrides`: the roles whose selector in this
+  omp differs from the global ones (FEED.md §4.9). Each card keeps them as
+  `role_overrides`; for an omp that runs an older writer, the window reads
+  `--model`, `--provider`, `--thinking`, `--smol`, `--slow` and `--plan`
+  from its arguments. Nothing on screen changes yet: the role menu, the
+  switch and the context line still use the global roles.
+
 ## Changes in 0.269.0
 
 - **A question you cancelled says so on the card** (user, 2026-11-27, of

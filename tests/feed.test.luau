@@ -47,7 +47,16 @@ check("last underscore wins", Feed.session_id("/sessions/time_with_underscores_a
 check("invalid suffix rejects", Feed.session_id("/sessions/time_bad id.jsonl") == nil)
 check("missing suffix rejects", Feed.session_id("/sessions/alpha.jsonl") == nil)
 check("different session path rejects", Feed.validate(sample(), OTHER) == nil)
-
+do
+	local value = sample()
+	value.role_overrides = { default = "anthropic/claude-fable-5-2" }
+	local kept = Feed.validate(value, PATH)
+	check("role_overrides pass validation", kept ~= nil and kept.role_overrides.default == "anthropic/claude-fable-5-2")
+	local bad = sample()
+	bad.role_overrides = "default"
+	local read = Feed.validate(bad, PATH)
+	check("bad role_overrides read as unknown, the feed stays", read ~= nil and read.role_overrides == nil)
+end
 
 do
 	local function extended(): any

@@ -75,6 +75,18 @@ local function read_areas(v: any): { string }?
 	return out
 end
 
+-- role -> model selector (C.Agent.role_overrides); bad entries are dropped.
+local function read_selectors(v: any): { [string]: string }?
+	if type(v) ~= "table" then return nil end
+	local out: { [string]: string } = {}
+	for role, selector in v do
+		if type(role) == "string" and type(selector) == "string" and #role <= 64 and #selector <= 200 then
+			out[role] = selector
+		end
+	end
+	return out
+end
+
 local LANES: { [string]: boolean } = { needs = true, working = true, idle = true }
 local STATES: { [string]: boolean } = { working = true, waiting_input = true, idle = true, exited = true, parked = true }
 local KINDS: { [string]: boolean } = {
@@ -435,6 +447,7 @@ local function read_agent(v: any): C.Agent?
 		current_model = str(t.current_model),
 		model_role = str(t.model_role),
 		cycle_role = str(t.cycle_role),
+		role_overrides = read_selectors(t.role_overrides),
 		effort = str(t.effort),
 		session_file = str(t.session_file),
 		context_tokens = num(t.context_tokens),

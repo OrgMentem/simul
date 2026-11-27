@@ -770,4 +770,31 @@ do
 	check("after a manual compaction the card is cold, with no undo window", manual.tone == "cold" and manual.undo_until == nil and manual.compacted_at == nil)
 end
 
+-- role_overrides: the fresh feed's, else from the omp's launch arguments
+-- (writers before 0.270.0), and a change of them is a new list.
+do
+	local roles = { default = "anthropic/claude-opus-5-5", slow = "anthropic/claude-opus-5-5:max" }
+	local function agent(argv: { string }): simul.Agent
+		return mk(1, "idle", NOW - 100, { launch = { pid = 41, version = "19.2.1", argv = argv, cwd = "/w", file = "/s/1.jsonl" } })
+	end
+	local function row(a: simul.Agent, feed: { [string]: any }): C.Agent
+		feed.updated_at = NOW
+		return find(build({ a }, { [1] = tf({ feed = feed }) }), 1)
+	end
+	local started = agent({ "omp", "--model", "anthropic/claude-fable-5-2" })
+	local from_feed = row(started, { roles = roles, role_overrides = { default = "x/y" } })
+	check("the fresh feed's overrides win over the arguments", from_feed.role_overrides ~= nil and from_feed.role_overrides.default == "x/y")
+	local none = row(started, { roles = roles, role_overrides = {} })
+	check("an empty feed list means none", none.role_overrides ~= nil and next(none.role_overrides) == nil)
+	local old = row(started, { roles = roles })
+	check("an older writer's agent takes --model from its arguments", old.role_overrides ~= nil and old.role_overrides.default == "anthropic/claude-fable-5-2")
+	local by_role = row(agent({ "omp", "--model", "slow" }), { roles = roles })
+	check("a role's name resolves against the feed's roles", by_role.role_overrides ~= nil and by_role.role_overrides.default == "anthropic/claude-opus-5-5:max")
+	check("no launch and no feed field: unknown", row(mk(1, "idle", NOW - 100), { roles = roles }).role_overrides == nil)
+	local function keyed(overrides: { [string]: string }?): string
+		return WModel.key(build({ mk(1, "idle", NOW - 100) }, { [1] = tf({ feed = { updated_at = NOW, role_overrides = overrides } }) }))
+	end
+	check("the change key holds the overrides", keyed({ default = "a/b" }) ~= keyed({ default = "a/c" }) and keyed({}) ~= keyed(nil))
+end
+
 T.done()

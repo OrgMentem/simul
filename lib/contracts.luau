@@ -1003,6 +1003,12 @@ export type Agent = {
 	current_model: string?, -- fresh feed.model; nil for older feed writers
 	model_role: string?, -- display role or the marker for an unassigned pick
 	cycle_role: string?, -- raw marker when the Ctrl+P position differs from the display role
+	-- The roles this agent's omp runs on selectors other than the global
+	-- `modelRoles` (kv `model_roles`): role -> selector. omp's `--model` sets
+	-- `default` (FEED.md `role_overrides`). From the fresh feed, else from the
+	-- omp's launch arguments for writers before 0.270.0
+	-- (`simul.launch_role_overrides`); `{}` when none; nil when unknown.
+	role_overrides: { [string]: string }?,
 	effort: string?, -- fresh feed.effort: the thinking level it runs at now, for display only
 	session_file: string?,
 	context_tokens: number?,

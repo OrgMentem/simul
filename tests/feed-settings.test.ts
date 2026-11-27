@@ -15,7 +15,10 @@ const values = new Map<string, unknown>([
 	["compaction.idleEnabled", false], ["compaction.idleThresholdTokens", 200000],
 	["compaction.idleTimeoutSeconds", 300], ["compaction.methodOrder", ["remote"]],
 	["cycleOrder", []],
+	// The merged layers: this omp's `--model` put `default` on fable.
+	["modelRoles", { default: "fixture/fable", slow: "fixture/opus:max" }],
 ]);
+const globalRoles: Record<string, string> = { default: "fixture/opus", slow: "fixture/opus:max" };
 mock.module("@oh-my-pi/pi-coding-agent/config/registry", () => ({
 	lookup(id: string) {
 		if (!values.has(id)) return undefined;
@@ -74,8 +77,10 @@ try {
 	install({
 		on(name, handler) { handlers.set(name, handler); },
 		pi: { settings: {
-			getGlobalSettings: () => ({}),
+			getGlobalSettings: () => ({ modelRoles: globalRoles }),
 			onLayersChange(fn: () => void) { layers.push(fn); settingsReady.resolve(); return () => {}; },
+			getModelRole: (role: string) => (values.get("modelRoles") as Record<string, string>)[role],
+			getGlobalModelRole: (role: string) => globalRoles[role],
 		} },
 	});
 	emit("session_start");
@@ -84,6 +89,9 @@ try {
 	assert.deepEqual(snapshot.context.thresholds, { warn: 0.1, bad: 0.45 });
 	assert.ok(![...listeners.keys()].some(id => id.startsWith("contextIndicators.")));
 	console.log("ok   settings: indicator policy uses public session metadata without global indicator listeners");
+	assert.deepEqual(snapshot.roles, globalRoles, "roles stay the global layer");
+	assert.deepEqual(snapshot.role_overrides, { default: "fixture/fable" }, "only the session's own selector is an override");
+	console.log("ok   settings: a --model default goes in role_overrides, not roles");
 
 	let before = reads;
 	const firstSeq = snapshot.seq;
@@ -133,6 +141,12 @@ try {
 	assert.equal(reads, before + 1);
 	assert.deepEqual(snapshot.context.thresholds, usage.thresholds);
 	console.log("ok   settings: session metadata refreshes policy while global settings and roles stay unchanged");
+
+	values.set("modelRoles", { ...globalRoles });
+	layers[0]();
+	snapshot = flush();
+	assert.deepEqual(snapshot.role_overrides, {}, "an override that matches the global layer is gone");
+	console.log("ok   settings: a layers rebuild rereads role_overrides");
 } finally {
 	emit("session_shutdown");
 	fs.rmSync(dir, { recursive: true, force: true });

@@ -18,6 +18,14 @@
    matches; `:has()` needs Tern 0.9.14. */
 html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #tn-ph-top { display: none; }
 html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #panel { top: 0; }
+/* On its side the phone is wider than 600 px, so Tern draws its desktop shell
+   there: no `html.tn-phone`, no `#tn-ph-top`, but its 40 px tab strip
+   (`#tabbar`) on top. `html.tn-touch` marks the phone client at any width (a
+   Mac window, however short, never has it), so the same setting drops the
+   strip too (0.280.0; user, 2026-11-27). That shell has no left-edge swipe:
+   turn the phone upright to reach Tern's menu. */
+html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) #tabbar { display: none; }
+html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) #panel { top: 0; }
 
 /* No agent banner from Tern while you are on Simul (the `tern_banners`
    setting: `hide` by default, `fallback` while the roster's own banner can

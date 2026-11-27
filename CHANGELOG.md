@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.280.0
+
+- **Hide Tern's top bar on the phone also works on its side** (user,
+  2026-11-27: "simul's css hides the tern top bar in portrait mobile, can it
+  do the same landscape?"). Wider than 600 px, Tern draws its desktop shell
+  on the phone, whose bar is the tab strip (`#tabbar`), not the phone bar
+  (`#tn-ph-top`), so the 0.168.0 rule missed it. `base.css` now hides
+  `#tabbar` too while Simul's tab is shown, under `html.tn-touch`, which the
+  phone client sets at any width and a Mac window never has. That shell has
+  no left-edge swipe: turn the phone upright to reach Tern's menu. Force-quit
+  the iOS app to load the new stylesheet.
+
 ## Changes in 0.279.0
 
 - **The open card's context line names only what your omp config does not

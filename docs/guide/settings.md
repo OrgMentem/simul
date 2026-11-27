@@ -83,7 +83,7 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Phone controls side | Right | Puts the lane toggle and rail on the **Right** or **Left** on a narrow screen. See [Phone](phone.md). |
-| Hide Tern's top bar on the phone | On | Hides the bar on Simul's tab only. Swipe from the left edge for Tern's menu. See [Phone](phone.md). |
+| Hide Tern's top bar on the phone | On | Hides the bar on Simul's tab only, upright and on its side. Upright, swipe from the left edge for Tern's menu; on its side, turn the phone upright first. See [Phone](phone.md). |
 
 ## Projects
 

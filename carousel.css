@@ -593,6 +593,15 @@
 .ar-lane.is-idle .ar-lane-body {
 	scroll-padding-top: 38px;
 }
+/* The needs and working lane that holds the open card (`has-rail`,
+   lib/v_lanes.luau) has no bottom padding or fade: the next header ends
+   at its foot, whole. The idle lane always has its rail, so it keeps both. */
+.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
+	padding-bottom: 0;
+	scroll-padding-bottom: 0;
+	-webkit-mask-image: none;
+	mask-image: none;
+}
 /* The open card is as tall as the lane body's content box leaves between
    the header of the card before it and the header of the card after it,
    whatever it holds (plain lengths). The lane's first card starts at the
@@ -601,13 +610,13 @@
    to the bottom card, so it fills to the bottom"); a lone card takes the
    whole lane. A parked agent's row has no open form. */
 .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-	height: calc(100% - 88px);
+	height: calc(100% - 82px);
 }
 .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 	height: calc(100% - 76px);
 }
 .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-	height: calc(100% - 44px);
+	height: calc(100% - 38px);
 }
 /* Only the working lane spaces its cards with a margin (lanes.css). */
 .ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
@@ -703,6 +712,12 @@
 	.ar-lane.is-idle .ar-lane-body {
 		scroll-padding-top: 0;
 	}
+	.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
+		padding-bottom: 24px;
+		scroll-padding-bottom: 24px;
+		-webkit-mask-image: var(--ar-scroll-fade);
+		mask-image: var(--ar-scroll-fade);
+	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		height: auto;
 	}
@@ -790,6 +805,12 @@
 :where(.pw-1100) .ar-lane.is-idle .ar-lane-body {
 	scroll-padding-top: 0;
 }
+:where(.pw-1100) .ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
+	padding-bottom: 24px;
+	scroll-padding-bottom: 24px;
+	-webkit-mask-image: var(--ar-scroll-fade);
+	mask-image: var(--ar-scroll-fade);
+}
 :where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 	height: auto;
 }
@@ -871,14 +892,21 @@
 }
 /* end pane copy */
 
-/* The phone: taller headers; the next card's head fades, not the lane;
-   a snoozed card keeps an idle row's slot. */
+/* The phone: taller headers; no fade on the lane or the next card's head
+   (user, 2026-11-27: "the bottom border of the next cards header is
+   blurred under the navbar"); a snoozed card keeps an idle row's slot. */
 @media (max-width: 640px) {
 	.ar-lane-body {
 		scroll-padding-top: 57px;
 	}
 	.ar-lane.is-idle .ar-lane-body {
 		scroll-padding-top: 38px;
+	}
+	.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
+		padding-bottom: 0;
+		scroll-padding-bottom: 0;
+		-webkit-mask-image: none;
+		mask-image: none;
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		height: calc(100% - 113px);
@@ -966,14 +994,6 @@
 		-webkit-mask-image: none;
 		mask-image: none;
 	}
-	.ar-lane .cs-n1.cs-below {
-		-webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);
-		mask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);
-	}
-	.ar-lane.is-idle .cs-n1.cs-below {
-		-webkit-mask-image: none;
-		mask-image: none;
-	}
 	.ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) {
 		height: 36px;
 	}
@@ -987,6 +1007,12 @@
 /* On its side the open card fills the lane and scrolls inside itself;
    its text box has the taller cap and its reply stays sticky (cards.css). */
 @media (max-height: 500px) {
+	.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
+		padding-bottom: 0;
+		scroll-padding-bottom: 0;
+		-webkit-mask-image: none;
+		mask-image: none;
+	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		height: 100%;
 	}
@@ -1049,6 +1075,12 @@
 
 /* The portrait phone with its keyboard keeps its existing layout. */
 @media (max-width: 520px) and (max-height: 500px) {
+	.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
+		padding-bottom: 0;
+		scroll-padding-bottom: 0;
+		-webkit-mask-image: none;
+		mask-image: none;
+	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
 		height: auto;
 	}
@@ -1087,6 +1119,12 @@
 	}
 	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
 		max-height: var(--ar-tall-h);
+	}
+	.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
+		padding-bottom: 24px;
+		scroll-padding-bottom: 24px;
+		-webkit-mask-image: var(--ar-scroll-fade);
+		mask-image: var(--ar-scroll-fade);
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-open:not(.is-parked) {
 		overflow-y: hidden;

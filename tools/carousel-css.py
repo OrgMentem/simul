@@ -75,8 +75,13 @@ CHILD = ":where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 >"
 # to increase their tap area and hide the next +1 card header showing above
 # the menu bar"), and its lane has no bottom fade (below), so the lane ends
 # inside the next header's own box: past its drawing (nudged 4 px up and
-# shrunk) and before the drawing of the card after it.
-WIDE = {"head": 36, "band": 34, "pad": 6, "sp": 43, "mid": 88, "first": 44, "last": 44, "imid": 76, "ifirst": 38}
+# shrunk) and before the drawing of the card after it. A wide lane that
+# holds the open card drops its bottom padding and fade too (below), and
+# `mid` and `first` take the 6 px the deck leaves under the next header (the
+# card after it, scaled, starts 5 px past it): the next header ends at the
+# lane's foot, whole, and the card after it starts past the foot (user,
+# 2026-11-27: "the next +1 card header shows"; peek fit prototype, A).
+WIDE = {"head": 36, "band": 34, "pad": 6, "sp": 43, "mid": 82, "first": 38, "last": 44, "imid": 76, "ifirst": 38}
 # The phone's idle card leaves 6 px more under it than the slim row needs
 # (imid 80, ifirst 42; 0.105.0), and the next row has no fade (below), so the
 # row reads whole above the one row (user, 2026-11-13: "the next card header
@@ -91,6 +96,13 @@ RULES = [
      "the header of the card before the open one.",
      ".ar-lane-body", "scroll-padding-top: {sp}px;", "scroll-padding-top: 0;", None),
     (None, ".ar-lane.is-idle .ar-lane-body", "scroll-padding-top: 38px;", "scroll-padding-top: 0;", None),
+    ("The needs and working lane that holds the open card (`has-rail`,\n"
+     "lib/v_lanes.luau) has no bottom padding or fade: the next header ends\n"
+     "at its foot, whole. The idle lane always has its rail, so it keeps both.",
+     ".ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body",
+     "padding-bottom: 0;\nscroll-padding-bottom: 0;\n-webkit-mask-image: none;\nmask-image: none;",
+     "padding-bottom: 24px;\nscroll-padding-bottom: 24px;\n-webkit-mask-image: var(--ar-scroll-fade);\nmask-image: var(--ar-scroll-fade);",
+     "padding-bottom: 0;\nscroll-padding-bottom: 0;\n-webkit-mask-image: none;\nmask-image: none;"),
     ("The open card is as tall as the lane body's content box leaves between\n"
      "the header of the card before it and the header of the card after it,\n"
      "whatever it holds (plain lengths). The lane's first card starts at the\n"
@@ -434,13 +446,12 @@ def build():
               "   open card's text was cut), so every card keeps its own height and\n"
               "   contents and only the zoom and the roll play (no travel).",
               layout(1, "\t") + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: 0;", "\t")),
-        media("max-width: 640px", "The phone: taller headers; the next card's head fades, not the lane;\n"
-              "   a snoozed card keeps an idle row's slot.",
+        media("max-width: 640px", "The phone: taller headers; no fade on the lane or the next card's head\n"
+              "   (user, 2026-11-27: \"the bottom border of the next cards header is\n"
+              "   blurred under the navbar\"); a snoozed card keeps an idle row's slot.",
               layout(0, "\t", notes=False, geo=PHONE) + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);", "\t")
               + "\n" + rule(f"{R} .ar-lane .ar-card", f"--h: {PHONE['head'] + 8}px;", "\t")
               + "\n" + rule(".ar-lane-body", "padding-bottom: 0;\nscroll-padding-bottom: 0;\n-webkit-mask-image: none;\nmask-image: none;", "\t")
-              + "\n" + rule(".ar-lane .cs-n1.cs-below", "-webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);\nmask-image: linear-gradient(180deg, #000 calc(100% - 8px), #0000);", "\t")
-              + "\n" + rule(".ar-lane.is-idle .cs-n1.cs-below", "-webkit-mask-image: none;\nmask-image: none;", "\t")
               + "\n" + rule(".ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below)", f"height: {WIDE['head']}px;", "\t")
               + "\n" + rule(f"{R} .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > .ar-card-head",
                             f"height: {WIDE['band']}px;\npadding-top: {WIDE['pad']}px;\npadding-bottom: {WIDE['pad']}px;", "\t")),
@@ -455,6 +466,8 @@ def build():
               + "\n" + rule(RING, f"{CURSOR_CACHE}, {CURSOR_CACHE} + * {{ margin-top: 0; }}", "\t")),
         media("max-width: 520px) and (max-height: 500px", "The portrait phone with its keyboard keeps its existing layout.",
               layout(2, "\t")
+              + "\n" + rule(".ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body",
+                            "padding-bottom: 24px;\nscroll-padding-bottom: 24px;\n-webkit-mask-image: var(--ar-scroll-fade);\nmask-image: var(--ar-scroll-fade);", "\t")
               + "\n" + rule(f"{OPEN}.is-open:not(.is-parked)", "overflow-y: hidden;\nflex: none;", "\t")
               + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor", "border: 1px solid transparent;", "\t")
               + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor::after", "content: '';", "\t")

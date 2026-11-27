@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.282.0
+
+- **The next card's header stands whole** (user, 2026-11-27: "the bottom
+  border of the next cards header is blurred under the navbar"). On the
+  phone the header under the open card no longer fades its last 8 px.
+- **No +1 header on a wide desk** ("the next +1 card header shows"). The
+  needs and working lane that holds the open card drops its 24 px bottom
+  padding and fade; the open card takes that room and the 6 px under the
+  next header, which now ends at the lane's foot. The card after it starts
+  past the foot. Narrow windows, the phone on its side and with the
+  keyboard keep their layout.
+
 ## Changes in 0.281.0
 
 - **A project header's facts stand in pairs** (user, 2026-11-27). Each

@@ -534,7 +534,14 @@
    2026-11-27: "without expanding the header"). One dot per agent, coloured
    as its lamp: needs you warning, working accent, idle muted, parked a
    dashed ring. */
-.ar-phead > .ar-pnamecol { display: flex; flex: 0 1 auto; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
+/* The tile, the name and the widgets share the name's line: the dots hang
+   below it (the column's margin box is the name alone, 3px gap + 6px dots
+   = 9px), and the header gives the room under the dots back at its top, so
+   name and dots together sit in the middle of the 40px (44px phone). The
+   plus's tap field follows the plus up by the same half (9px / 2). */
+.ar-phead > .ar-pnamecol { display: flex; flex: 0 1 auto; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; margin-bottom: -9px; }
+.ar-phead:has(.ar-pnamecol) { padding-top: 2px; padding-bottom: 11px; }
+.ar-pbox:has(.ar-pnamecol) > .ar-pnew.is-closed { margin-top: -4.5px; }
 .ar-phead:has(.ar-pfact-preview) > .ar-pnamecol { flex: none; max-width: 36%; }
 .ar-phead > .ar-pnamecol > .ar-pname.ar-pname { flex: none; max-width: 100%; line-height: 16px; }
 .ar-pdots { display: flex; align-items: center; gap: 3px; height: 6px; min-width: 0; overflow: hidden; }
@@ -560,7 +567,9 @@
 	font-size: 11.5px;
 }
 .ar-hwidget { display: flex; max-width: 100%; align-items: center; gap: 5px; }
-.ar-hwidget .ar-picon .sf-icon { width: 12px; height: 12px; }
+/* base.css draws every roster svg.ico at 14px: a 12px box alone left the
+   glyph 14px wide from its top-left, low and right of the facts' line. */
+.sf-region .ar-hwidget .ar-picon :is(.sf-icon, svg.ico) { width: 12px; height: 12px; }
 .ar-hwidget .ar-lbits { flex: auto; gap: 5px; }
 /* A widget with a tap of its own (git: the git block); the space after the
    widgets folds the card. */

@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.278.1
+
+- **A project header's tile, name and widgets share one line.** With the
+  agents' dots under the name, the tile and the widgets centred on the
+  name and its dots together, so they sat 4.5px below the name. They now
+  centre on the name; the dots hang below it, and the name and dots stay
+  in the middle of the 40px header (44px on the phone). A widget's 12px
+  icon drew its glyph at 14px, low and right of its facts; it now fills
+  its box.
+
 ## Changes in 0.278.0
 
 - **Controls show what they do with icons** (user, 2026-11-27: "yes, all";

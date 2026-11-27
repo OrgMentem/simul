@@ -15,6 +15,8 @@
   text colour.
 - **The tile and the widgets centre in the header** again, on the name and
   its dots together (0.278.1 put them on the name's line).
+- **In cards by layer, the Agents card draws a dot for each agent**, as the
+  project header does. Parked agents show as idle dots there.
 
 ## Changes in 0.280.0
 

@@ -534,14 +534,10 @@
    2026-11-27: "without expanding the header"). One dot per agent, coloured
    as its lamp: needs you warning, working accent, idle muted, parked a
    dashed ring. */
-/* The tile, the name and the widgets share the name's line: the dots hang
-   below it (the column's margin box is the name alone, 3px gap + 6px dots
-   = 9px), and the header gives the room under the dots back at its top, so
-   name and dots together sit in the middle of the 40px (44px phone). The
-   plus's tap field follows the plus up by the same half (9px / 2). */
-.ar-phead > .ar-pnamecol { display: flex; flex: 0 1 auto; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; margin-bottom: -9px; }
-.ar-phead:has(.ar-pnamecol) { padding-top: 2px; padding-bottom: 11px; }
-.ar-pbox:has(.ar-pnamecol) > .ar-pnew.is-closed { margin-top: -4.5px; }
+/* The tile and the widgets centre in the header, on the name and its dots
+   together (user, 2026-11-27: "the logo vertically centred in the
+   header, even when dots are below"). */
+.ar-phead > .ar-pnamecol { display: flex; flex: 0 1 auto; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
 .ar-phead:has(.ar-pfact-preview) > .ar-pnamecol { flex: none; max-width: 36%; }
 .ar-phead > .ar-pnamecol > .ar-pname.ar-pname { flex: none; max-width: 100%; line-height: 16px; }
 .ar-pdots { display: flex; align-items: center; gap: 3px; height: 6px; min-width: 0; overflow: hidden; }
@@ -571,6 +567,15 @@
    glyph 14px wide from its top-left, low and right of the facts' line. */
 .sf-region .ar-hwidget .ar-picon :is(.sf-icon, svg.ico) { width: 12px; height: 12px; }
 .ar-hwidget .ar-lbits { flex: auto; gap: 5px; }
+/* A widget's facts in pairs of like length, one over the other (lib/
+   v_projects.luau stacked_bits); a solo fact (the branch) and an odd one
+   stand alone, centred on the pairs. A pair keeps the line of a fact the
+   folder lacks. */
+.ar-lbits.is-hs-stack { flex-wrap: nowrap; align-items: center; gap: 6px; }
+.ar-hs-pair { display: flex; flex: none; flex-direction: column; align-items: flex-start; gap: 1px; }
+.ar-hs-line { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 100%; }
+.ar-hs-pair > .ar-hs-line { min-height: 13px; }
+.ar-hs-pair .ar-lb { line-height: 13px; }
 /* A widget with a tap of its own (git: the git block); the space after the
    widgets folds the card. */
 .ar-hwidget.is-go { padding: 0 4px; margin: 0 -4px; border-radius: var(--ar-rp); cursor: pointer; }
@@ -589,12 +594,16 @@
 	color: var(--t1);
 }
 /* A provider's tones (docs/reference/layer-providers.md) share these. */
-.ar-lb.is-dirty,
 .ar-lb.is-strong { color: var(--t1); }
 .ar-lb.is-warn { color: var(--sf-c-warning); }
-.ar-lb.is-push,
-.ar-lb.is-pr,
 .ar-lb.is-accent { color: var(--sf-c-accent); }
+/* Git's counts and the PR count are quiet: amber and the accent mean
+   needs you and working (user, 2026-11-27). Changes no agent works on
+   take the main text colour. Git's counts are Tern's `diff` and `push`
+   icons with the number. */
+.ar-lb.is-dirty.is-warn { color: var(--t1); }
+.ar-lb:is(.is-dirty, .is-push) { display: inline-flex; align-items: center; gap: 3px; }
+.sf-region .ar-lb:is(.is-dirty, .is-push) :is(.sf-icon, svg.ico) { width: 12px; height: 12px; }
 .ar-lb.is-bad { color: var(--sf-c-error); font-weight: 600; }
 .ar-lbits {
 	display: flex;

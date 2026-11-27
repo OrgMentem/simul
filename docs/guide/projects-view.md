@@ -20,6 +20,14 @@ nearest Git repository, or from the agent's folder if it has no repository.
 Agents without a folder share the **Unknown project** card. It has no
 mark, plus, or project page.
 
+In the header, a layer's facts stand in pairs, one over the other, in the
+order you check them: Git's changed files over its commits to push, and
+Forge's PRs over its issues. A pair keeps the line of a fact that a
+project does not have, so each fact stays in its place. The branch
+stands alone. After six facts, **+N** opens the rest. Git's counts show
+Tern's diff and push icons; they and the PR count use the quiet text
+colour, and changes that no agent works on use the main text colour.
+
 Under the name, a small dot stands for each agent. The header does not
 get taller. The dots come in this order: agents that need you (warning
 colour), agents that work (accent colour), idle agents (grey), and parked

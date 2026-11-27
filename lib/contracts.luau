@@ -2276,8 +2276,10 @@ export type LayerRepo = { n: string, c: string, t: number, s: number?, l: string
 -- LayerLanes: the agents of one folder by lane, as a roster counts them.
 export type LayerLanes = { needs: number, working: number, idle: number }
 -- LayerBit: one fact's text, tone and look; `act` what a tap on it alone
--- does (a built-in's only: the forge counts link to their pages).
-export type LayerBit = { text: string, tone: string?, kind: string?, act: string? }
+-- does (a built-in's only: the forge counts link to their pages); `solo`:
+-- a header pair never takes it (a name, a long label; a branch is solo by
+-- its kind).
+export type LayerBit = { text: string, tone: string?, kind: string?, act: string?, solo: boolean? }
 -- What a layer can give besides its bits (docs/reference/layer-providers.md,
 -- "Values and views"), for the
 -- shapes its card can take. LayerCol: a value per folder in `vals`, `kind`
@@ -2319,7 +2321,8 @@ export type LayerItem = { key: string, text: string, sub: string?, tone: string?
 -- `lane` (Agents'): a lane whose header form is dots under the name and
 -- whose row form is the lines of its agents.
 -- `lines`: this col's row form is a list, given per folder in LayerFacts.lines.
-export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }?, row: string?, lane: boolean?, lines: boolean? }
+-- `solo`: its fact stands alone in the header, never in a pair.
+export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }?, row: string?, lane: boolean?, lines: boolean?, solo: boolean? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
 -- `row`: a built-in's suggested row slot (Agents: its agent lines and its
 -- last-session line); a provider cannot set it (lib/layers.luau view_of).

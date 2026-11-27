@@ -334,6 +334,7 @@ local function cols_of(raw: any, version: number): { C.LayerCol }?
 			unit = if has_unit then text_of(c.unit, Layers.MAX_LABEL) else nil,
 			unit_one = if has_unit then text_of(c.unit_one, Layers.MAX_LABEL) else nil,
 			lines = if version >= 3 and c.lines == true then true else nil,
+			solo = if version >= 2 and c.solo == true then true else nil,
 		}
 		by[c.id] = col
 		table.insert(out, col)
@@ -672,7 +673,7 @@ local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean, runnable: 
 		end
 		local text = if type(bit) == "table" then text_of(bit.text, Layers.MAX_BIT) else nil
 		if text ~= nil then
-			table.insert(bits, { text = text, tone = if TONES[bit.tone] then bit.tone else nil, kind = if v2 and BIT_LOOKS[bit.kind] then bit.kind else nil })
+			table.insert(bits, { text = text, tone = if TONES[bit.tone] then bit.tone else nil, kind = if v2 and BIT_LOOKS[bit.kind] then bit.kind else nil, solo = if v2 and bit.solo == true then true else nil })
 		end
 	end
 	local vals = vals_of(raw.vals, cols)

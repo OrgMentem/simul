@@ -340,7 +340,7 @@ local GIT: Source = {
 			-- Its values share their facts' ids, so a pick chooses the bars.
 			cols = { { id = "changed", label = "Changed files" }, { id = "push", label = "Commits to push" } },
 			fact_cols = {
-				{ id = "branch", label = "Branch" }, { id = "changed", label = "Changed files", lines = true },
+				{ id = "branch", label = "Branch", solo = true }, { id = "changed", label = "Changed files", lines = true },
 				{ id = "push", label = "Commits to push", lines = true }, { id = "last", label = "Last commit", lines = true },
 			},
 			view = GIT_VIEW,

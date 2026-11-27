@@ -1165,11 +1165,11 @@ do
 	local facts = git_widget() :: Fake.Node
 	check("layers: short git facts stay actionable on the sticky header", Fake.act(Fake.by_key(head(), "preview-git")) == "git=/work/alpha")
 	check("layers: the default branch stays hidden with changed files", Fake.by_key(facts, "br") == nil)
-	check("layers: abandoned changes use the warning colour", Fake.by_key(facts, "d").p.text == "●2" and Fake.has_class(Fake.by_key(facts, "d"), "is-warn"))
+	check("layers: abandoned changes use the warning colour", Fake.by_key(Fake.by_key(facts, "d") :: Fake.Node, "n").p.text == "2" and Fake.has_class(Fake.by_key(facts, "d"), "is-warn"))
 	check("layers: zero commits to push has no arrow", Fake.by_key(facts, "a") == nil)
 	git.def, git.b, git.a = false, "feature/long-name", 3
 	facts = git_widget() :: Fake.Node
-	check("layers: another branch and commits to push show", Fake.by_key(facts, "br").p.text == git.b and Fake.by_key(facts, "a").p.text == "↑3")
+	check("layers: another branch and commits to push show", Fake.by_key(facts, "br").p.text == git.b and Fake.by_key(Fake.by_key(facts, "a") :: Fake.Node, "n").p.text == "3")
 	local preview = Fake.by_key(head(), "preview-git")
 	check("layers: the sticky git preview keeps each fact's kind and warning colour",
 		Fake.has_class(Fake.by_key(preview, "br"), "is-branch") and not Fake.has_class(Fake.by_key(preview, "br"), "is-warn")
@@ -1223,10 +1223,17 @@ do
 		ctx.ui.layer_views.forge = FORGE_ROW
 	end
 	ctx.ui.layers.git = nil
+	-- The facts of a row or a widget, in order: a header widget holds them in
+	-- pairs and lines (Projects stacked_bits), a row as they are.
 	local function labels_of(group: Fake.Node?): string
 		if group == nil then return "" end
 		local out: { string } = {}
-		for _, child in (Fake.by_key(group, "bits") :: Fake.Node).c do table.insert(out, child.p.text) end
+		local function walk(n: Fake.Node)
+			for _, child in n.c or {} do
+				if Fake.has_class(child, "ar-lb") then table.insert(out, child.p.text) else walk(child) end
+			end
+		end
+		walk(Fake.by_key(group, "bits") :: Fake.Node)
 		return table.concat(out, "|")
 	end
 	-- A provider and forge are rows of their own until a sheet moves them
@@ -1286,20 +1293,26 @@ do
 	end
 	facts_alpha.title = nil
 	check("layers: with no title the tooltip names the provider and its facts", (row_of("tracker") :: Fake.Node).p.title == "Tracker: P0 1 · P1 2 · 7 open")
-	-- Four facts across layers fit without a count or another row.
+	-- Six facts across layers fit without a count or another row.
 	ctx.ui.layer_views = { tracker = { head = { "-own" }, row = { "-none" } }, forge = { head = { "pr" }, row = { "pr", "is" } } }
 	local widgets = Fake.by_key(head(), "preview") :: Fake.Node
-	check("layers: four header facts have no disclosure and no duplicate row",
+	check("layers: five header facts have no disclosure and no duplicate row",
 		Fake.by_key(head(), "fact-count") == nil and Fake.by_key(tree(ctx), "widgets") == nil)
 	check("layers: the widgets keep the layers' order", widgets.c[1].p.key == "preview-tracker" and widgets.c[2].p.key == "preview-forge")
 	check("layers: a widget shows the facts put in the header", labels_of(widgets.c[1]) == "P0 1|P1 2|7 open" and labels_of(widgets.c[2]) == "2 PRs")
 	ctx.ui.layer_views.forge.head = { "pr", "is" }
-	check("layers: the extra header fact has a disclosure", Fake.by_key(head(), "fact-count").p.text == "+1"
+	check("layers: a widget's facts stand in pairs, an odd one alone",
+		#(Fake.by_key(Fake.by_key(head(), "preview-tracker") :: Fake.Node, "bits") :: Fake.Node).c == 2
+		and labels_of(Fake.by_key(head(), "preview-forge")) == "2 PRs|2 issues" and Fake.by_key(head(), "fact-count") == nil)
+	ctx.ui.layers.git = true
+	ctx.ui.layer_views.git = { head = { "branch", "changed", "push" }, row = { "-none" } }
+	check("layers: the facts past six have a disclosure", Fake.by_key(head(), "fact-count").p.text == "+2"
 		and Fake.act(Fake.by_key(head(), "fact-count")) == "header-facts=alpha" and Fake.by_key(tree(ctx), "widgets") == nil)
 	Projects.toggle_header_facts(ctx.ui, "alpha")
-	check("layers: opening the disclosure adds only the fifth fact", labels_of(Fake.by_key(tree(ctx), "w-forge")) == "2 issues" and Fake.by_key(tree(ctx), "w-tracker") == nil)
+	check("layers: opening the disclosure adds only the facts past six", labels_of(Fake.by_key(tree(ctx), "w-forge")) == "2 PRs|2 issues" and Fake.by_key(tree(ctx), "w-tracker") == nil)
 	Projects.toggle_header_facts(ctx.ui, "alpha")
-	check("layers: closing the disclosure removes the fifth fact", Fake.by_key(tree(ctx), "widgets") == nil)
+	check("layers: closing the disclosure removes them", Fake.by_key(tree(ctx), "widgets") == nil)
+	ctx.ui.layer_views.git, ctx.ui.layers.git = nil, nil
 	ctx.ui.layer_views.forge.head = { "pr" }
 	check("layers: an emptied row draws no row; a fact can be in both", row_of("tracker") == nil and labels_of(row_of("forge")) == "2 PRs|2 issues")
 	ctx.ui.layer_order = { "agents", "git", "forge", "tracker", "repos" }

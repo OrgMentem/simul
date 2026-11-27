@@ -928,6 +928,26 @@ do
 	check("pushed: a program with the same id inherits none of the file's facts or actions", program.pushed == nil and next(program.dirs) == nil and program.actions == nil and Sources.provider(program).refresh ~= nil)
 end
 
+-- A solo fact stands alone in a header, out of the stacked pairs: a bit's
+-- `solo` and a col's, both since version 2; only `true` counts.
+do
+	Layers.reset()
+	local raw = {
+		simul_layer = 2, label = "Deploy",
+		cols = { { id = "env", label = "Environment", solo = true }, { id = "n", label = "Builds", solo = "yes" } },
+		dirs = { ["/work/a"] = { bits = { { text = "production-eu-west", solo = true }, { text = "3 builds", solo = 1 } }, vals = { env = 1, n = 3 } } },
+	}
+	check("solo: the answer is taken", Layers.provider_take("deploy", raw, true) == nil)
+	local p = Layers.provider("deploy") :: any
+	local bits = p.dirs["/work/a"].bits
+	check("solo: a bit and a col keep `solo = true` and drop any other value",
+		bits[1].solo == true and bits[2].solo == nil and p.cols[1].solo == true and p.cols[2].solo == nil)
+	raw.simul_layer = 1
+	Layers.provider_take("deploy", raw, true)
+	p = Layers.provider("deploy") :: any
+	check("solo: a version 1 answer ignores it", p.dirs["/work/a"].bits[1].solo == nil and p.cols[1].solo == nil)
+end
+
 Layers.reset()
 
 T.done()

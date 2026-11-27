@@ -313,6 +313,8 @@ local function fact_range(bits: { Facts.Bit }, first: number, last: number, titl
 	local out: { any } = table.create(last - first + 1)
 	for i = first, last do
 		local b = bits[i]
+		-- A header slot kept for a fact this folder lacks (Facts gaps).
+		if b.kind == "gap" then continue end
 		if b.kind == "probe-wait" then
 			table.insert(out, U.wait_spinner("Probing this folder", tostring(i)))
 			continue
@@ -324,7 +326,16 @@ local function fact_range(bits: { Facts.Bit }, first: number, last: number, titl
 				if bits[j].kind == b.kind then key = nil; break end
 			end
 		end
-		table.insert(out, U.el("span", { class = class, text = b.text, title = if b.act ~= nil then "Open " .. b.text else title or b.text, key = key or tostring(i), actions = if b.act ~= nil then { click = b.act } else nil }))
+		-- Git's counts: Tern's `diff` and `push` icons with the number, no
+		-- dot or arrow glyph (user, 2026-11-27: the dot and the colours
+		-- meant other things; projects.css keeps them quiet).
+		local text: string? = b.text
+		local kids: { any }? = nil
+		if b.kind == "dirty" or b.kind == "push" then
+			text = nil
+			kids = { U.icon(if b.kind == "dirty" then "diff" else "push"), U.el("span", { key = "n", text = string.match(b.text, "%d+") or b.text }) }
+		end
+		table.insert(out, U.el("span", { class = class, text = text, title = if b.act ~= nil then "Open " .. b.text else title or b.text, key = key or tostring(i), actions = if b.act ~= nil then { click = b.act } else nil }, kids))
 	end
 	return out
 end
@@ -361,6 +372,35 @@ Projects.bit_nodes = bit_nodes
 Projects.column = column
 Projects.sort_columns = function(ctx: C.ViewCtx): { Facts.Column } return columns(ctx) end -- lib/project_sort.luau
 
+-- A header widget's facts in pairs of like length
+-- (user, 2026-11-27: "such pairings (same/similar length) are a
+-- readability improvement if consistent"). A solo fact (the branch, a
+-- provider's `solo`) stands on its own; the other facts pair in the
+-- sheet's order, one over the other, and an odd one stands on its own. A
+-- pair keeps the slot of a fact the folder lacks (a `gap`: an empty
+-- line), so each fact keeps its place. Always stacked, whatever the room.
+local function stacked_bits(bits: { Facts.Bit }, first: number, last: number, title: string?): any
+	local groups: { any } = {}
+	local i = first
+	while i <= last do
+		local key = "g" .. tostring(i)
+		local b = bits[i]
+		if not b.solo and i < last and not bits[i + 1].solo then
+			if b.kind ~= "gap" or bits[i + 1].kind ~= "gap" then
+				table.insert(groups, U.div("ar-hs-pair", {
+					U.div("ar-hs-line", fact_range(bits, i, i, title), "top"),
+					U.div("ar-hs-line", fact_range(bits, i + 1, i + 1, title), "low"),
+				}, key))
+			end
+			i += 2
+		else
+			if b.kind ~= "gap" then table.insert(groups, U.div("ar-hs-line", fact_range(bits, i, i, title), key)) end
+			i += 1
+		end
+	end
+	return U.div("ar-lbits is-hs-stack", groups, "bits")
+end
+
 -- A layer's header widget does what its row does: the layer's own act, or
 -- nothing (user, 2026-11-25: a row that opened the project's page "is not
 -- helpful"). The project's page opens from the header's tile and name.
@@ -373,13 +413,16 @@ local function header_widget(col: Facts.Column, cell: Facts.Cell, bits: { Facts.
 		actions = if act ~= nil then { click = act } else nil,
 	}, {
 		U.el("span", { class = "ar-picon" }, { U.icon(col.icon) }),
-		U.div("ar-lbits", fact_range(bits, first, last, if cell.tap then cell.title else nil), "bits"),
+		if prefix == "preview-"
+			then stacked_bits(bits, first, last, if cell.tap then cell.title else nil)
+			else U.div("ar-lbits", fact_range(bits, first, last, if cell.tap then cell.title else nil), "bits"),
 	})
 end
 
--- Four facts share the sticky title line across all layers. A disclosure
--- opens only the remaining facts. It never repeats the preview below.
-local HEAD_FACTS = 4
+-- Six facts share the sticky title line across all layers (a pair takes
+-- about one fact's width). A disclosure opens only the remaining facts. It
+-- never repeats the preview below.
+local HEAD_FACTS = 6
 function Projects.toggle_header_facts(ui: C.Ui, name: string)
 	local open = ui.header_facts_open or {}
 	ui.header_facts_open = open
@@ -397,6 +440,7 @@ local function header_facts(project: Model.Project, ctx: C.ViewCtx): (any?, any?
 	if cwd == nil then return nil, nil end
 	local open = ctx.ui.header_facts_open ~= nil and ctx.ui.header_facts_open[name] and not (ctx.ui.folded and ctx.ui.folded[name])
 	local count = 0
+	local cap = HEAD_FACTS
 	local preview: { any } = {}
 	local rest: { any }? = nil
 	local cols = columns(ctx)
@@ -415,22 +459,40 @@ local function header_facts(project: Model.Project, ctx: C.ViewCtx): (any?, any?
 		local cell = col.cells[cwd]
 		if cell == nil then continue end
 		-- Agents' counts by lane are its dots under the name (dots_node).
+		-- Its gaps hold a pair's slot; a missing solo fact takes no room.
 		local bits: { Facts.Bit } = {}
+		local real = 0
 		for _, b in cell.head or {} do
-			if b.kind ~= "lane" then table.insert(bits, b) end
+			if b.kind == "lane" then continue end
+			if b.kind == "gap" then
+				if not b.solo then table.insert(bits, b) end
+				continue
+			end
+			table.insert(bits, b)
+			real += 1
 		end
-		if #bits == 0 then continue end
-		local shown = math.clamp(HEAD_FACTS - count, 0, #bits)
+		if real == 0 then continue end
+		-- The preview's facts end at the cap's last fact, with the slots
+		-- that follow it.
+		local room, shown = cap - count, 0
+		for i, b in bits do
+			if b.kind ~= "gap" then
+				if room == 0 then break end
+				room -= 1
+			end
+			shown = i
+		end
+		if room == cap - count then shown = 0 end
 		if shown > 0 then table.insert(preview, header_widget(col, cell, bits, 1, shown, "preview-")) end
 		if open and shown < #bits then
 			if rest == nil then rest = {} end
 			table.insert(rest, header_widget(col, cell, bits, shown + 1, #bits, "w-"))
 		end
-		count += #bits
+		count += real
 	end
 	if count == 0 then return nil, nil end
-	if count > HEAD_FACTS then
-		local more = tostring(count - HEAD_FACTS)
+	if count > cap then
+		local more = tostring(count - cap)
 		table.insert(preview, U.el("button", {
 			key = "fact-count", class = "ar-pfact-count", text = if open then "Less" else "+" .. more,
 			title = (if open then "Hide " else "Show ") .. more .. " more facts",

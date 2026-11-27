@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.281.0
+
+- **A project header's facts stand in pairs** (user, 2026-11-27). Each
+  layer's facts stack one over the other in the order you check them:
+  Git's changed files over its commits to push, Forge's PRs over its
+  issues. A pair keeps the line of a fact a project lacks; the branch
+  stands alone. Six facts show before **+N** (was four).
+- **Solo facts for providers.** `bits[].solo` and `cols[].solo` (version
+  2) keep a fact alone, out of the pairs (docs/reference/layer-providers.md).
+- **Git's counts are icons, quiet.** Tern's `diff` and `push` icons replace
+  `●` and `↑`; the counts and the PR count lose the amber and accent that
+  mean needs you and working. Changes no agent works on take the main
+  text colour.
+- **The tile and the widgets centre in the header** again, on the name and
+  its dots together (0.278.1 put them on the name's line).
+
 ## Changes in 0.280.0
 
 - **Hide Tern's top bar on the phone also works on its side** (user,

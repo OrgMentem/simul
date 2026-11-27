@@ -126,36 +126,53 @@ end
 -- the value formatted by its col, with the layer's tone for it; nil when
 -- the folder has none of them. A plain count (no kind, no unit) says its
 -- label (`P0 1`), and a zero one is left out, as a built-in leaves out its
--- zero counts.
-local function picked_bits(pick: { string }, by_id: { [string]: C.LayerCol }, fact: Sources.Fact, now: number): { Bit }?
+-- zero counts. A col's `solo` goes on its fact. `gaps` (the header's
+-- facts): a picked fact the folder lacks leaves a `gap` bit in its place,
+-- so a header pair keeps its shape (user, 2026-11-27: "keep the slot").
+local function picked_bits(pick: { string }, by_id: { [string]: C.LayerCol }, fact: Sources.Fact, now: number, gaps: boolean?): { Bit }?
 	local out: { Bit } = {}
+	local real = 0
+	local function add(b: Bit)
+		table.insert(out, b)
+		real += 1
+	end
 	for _, id in pick do
 		-- A provider's own facts as it gives them (LayerViews.OWN).
 		if id == LayerViews.OWN then
-			for _, b in fact.bits do table.insert(out, b) end
+			for _, b in fact.bits do add(b) end
 			continue
 		end
+		local c = by_id[id]
+		local solo = c ~= nil and c.solo == true
+		local before = real
 		-- A built-in's parts are its facts: a missing one (a zero count) is
 		-- none, not its raw value; a fact of several bits is in `many`.
 		if fact.many ~= nil and fact.many[id] ~= nil then
-			for _, b in fact.many[id] do table.insert(out, b) end
-			continue
+			for _, b in fact.many[id] do add(b) end
+		elseif fact.parts ~= nil then
+			local part = fact.parts[id]
+			if part ~= nil then
+				if solo and not part.solo then
+					part = table.clone(part)
+					part.solo = true
+				end
+				add(part)
+			end
+		else
+			local v = if fact.vals ~= nil then fact.vals[id] else nil
+			if v ~= nil and c ~= nil and c.kind ~= "trend" then
+				local plain = c.kind == nil and c.unit == nil and type(v) == "number"
+				if not (plain and v == 0) then
+					local text = Facts.value_text(c, v, now)
+					add({ text = if plain then c.label .. " " .. text else text, tone = if fact.tones ~= nil then fact.tones[id] else nil, solo = if solo then true else nil })
+				end
+			end
 		end
-		if fact.parts ~= nil then
-			if fact.parts[id] ~= nil then table.insert(out, fact.parts[id]) end
-			continue
-		end
-		local v = if fact.vals ~= nil then fact.vals[id] else nil
-		if v == nil then continue end
-		local c = by_id[id]
-		if c ~= nil and c.kind ~= "trend" then
-			local plain = c.kind == nil and c.unit == nil and type(v) == "number"
-			if plain and v == 0 then continue end
-			local text = Facts.value_text(c, v, now)
-			table.insert(out, { text = if plain then c.label .. " " .. text else text, tone = if fact.tones ~= nil then fact.tones[id] else nil })
+		if gaps and real == before and (c == nil or c.kind ~= "trend") then
+			table.insert(out, { text = "", kind = "gap", solo = if solo then true else nil })
 		end
 	end
-	return if #out > 0 then out else nil
+	return if real > 0 then out else nil
 end
 
 -- The lines under a folder: the source's own items, then the lines of each
@@ -199,7 +216,7 @@ local function cell_of(src: Sources.Source, cwd: string, fact: Sources.Fact, by_
 		weight = fact.weight or Facts.weight(bits),
 		quiet = fact.quiet == true,
 		vals = fact.vals,
-		head = if #head > 0 then picked_bits(head, by_id, fact, now) else nil,
+		head = if #head > 0 then picked_bits(head, by_id, fact, now, true) else nil,
 		parts = fact.parts,
 		own = fact.bits,
 		items = lines_of(fact, slots.row),

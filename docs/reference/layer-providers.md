@@ -121,6 +121,7 @@ The program writes one JSON object to standard output and exits 0:
 | `dirs.*.bits` | yes, unless the folder has `vals` | The facts, in display order. Each fact needs `text`. |
 | `dirs.*.bits[].tone` | no | `bad` (red, bold), `warn` (amber), `accent` (the accent colour) or `strong` (the main text colour). Without it the fact uses the line's quiet colour. |
 | `dirs.*.bits[].kind` | no | Since version 2. Use a built-in look: `branch`, `dirty`, `push`, `pr`, `issue` or `age`. For example, `branch` uses monospaced text. Simul ignores other names. |
+| `dirs.*.bits[].solo` | no | Since version 2. `true` keeps this fact on its own in a project header, out of the stacked pairs. Use it for a name or a long label. Simul's Git branch is solo. |
 | `dirs.*.weight` | no | Since version 2. An integer from 0 to 3. Cards by layer list heavier lines first, except bars, which sort by value. Without a valid weight, the strongest tone sets the weight: `bad` 3, `warn` 2, `accent` 1, otherwise 0. |
 | `dirs.*.title` | no | The line's tooltip for this provider, at most 200 characters. Default: the label and the facts. |
 | `dirs.*.quiet` | no | `true` when these facts need no look now. With cards by layer, the quiet folders share one line at the foot of the provider's card. Default `false`. |
@@ -188,6 +189,7 @@ view in the layer's sheet
 | `cols[].unit` | For a `num` or `tokens` col: the word after the value in a fact (`14 sessions`). A table or bars leave it out, as the column names it. |
 | `cols[].unit_one` | The word when the value is 1 (`1 session`). Default: `unit`. |
 | `cols[].stack` | Since version 2. The cols whose values add up to this col's value, in order. Bars draw each part in its own shade. The legend names the parts. The col and its parts must be `num`, `money` or `tokens`; a part cannot be a stack itself. A folder draws an empty bar when a part has no value, a part is below 0, or the parts do not add up to the col's value (within 1%). |
+| `cols[].solo` | Since version 2. `true` keeps this col's fact on its own in a project header, out of the stacked pairs. The other facts pair one over the other in the order you pick them. A pair keeps the line of a fact a folder lacks. |
 | `totals` | Figures over all folders, above a table or bars: `label`, `value`, optional `sub` and `tone`. |
 | `view.facts` | The cols whose values make the layer's facts, in order: its row on a project card and its line in cards by layer. Default: the folder's `bits`. |
 | `view.head` | The cols to show in the project header. The first four facts across layers appear on one line. Select **+N** to show the remaining facts below. Default: none. |

@@ -1374,6 +1374,9 @@ export type Draft = {
 	failed_at: number?, -- epoch s the send last failed, for the failure glyph's one shake (not saved)
 	sent_at: number?, -- epoch s the send was last taken, for the arrow's or chip's one send flourish (not saved)
 	quick: number?, -- the quick reply slot of the send in flight or just sent, nil for typed text (not saved)
+	-- Epoch s (whole) the send was last taken, saved: a turn that starts after
+	-- it ends a slash command's outcome line (Reply.draft).
+	outcome_at: number?,
 	-- A send gate's warning (code that runs, a resend, a send that may have
 	-- arrived): `text` goes on the next send, and the field says `said` above
 	-- it until then; an edit drops it (not saved).

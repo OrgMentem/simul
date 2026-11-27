@@ -492,16 +492,26 @@ do
 		local dispatch = { draft = action.id, command = { name = "compact" } }
 		Reply.on_ack(draft, { status = "sending", gen = "g1", at = 1 })
 		Reply.on_ack(draft, { status = "confirming", gen = "g1", at = 2, detail = "omp is compacting the context", dispatch = dispatch })
-		return draft, dispatch
+		return draft, dispatch, ui
 	end
 
-	local draft, dispatch = running(30)
+	local draft, dispatch, ui = running(30)
 	check("a running command empties the field", draft.state == "confirming" and Reply.text(draft) == "" and draft.detail == "omp is compacting the context")
 	typed(draft, "next step")
 	Reply.on_ack(draft, { status = "confirming", gen = "g1", at = 3, detail = "Generating handoff…", dispatch = dispatch })
 	check("a later confirming ack keeps the next text", Reply.text(draft) == "next step")
 	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 4, detail = "context compacted", dispatch = dispatch })
 	check("the outcome keeps the next text", draft.state == "sent" and Reply.text(draft) == "next step" and draft.last_sent == "/compact")
+	local own = agent(30)
+	own.turn_started = draft.outcome_at + 0.9
+	Reply.draft(ui, own, 2001)
+	check("the command's own turn, begun before its outcome came, keeps the line", draft.detail == "context compacted")
+	local reloaded = new_ui()
+	reloaded.drafts["30"] = Reply.restore(Reply.dump(draft))
+	local later = agent(30)
+	later.turn_started = draft.outcome_at + 1
+	local back = Reply.draft(reloaded, later, 2002)
+	check("a turn after the outcome takes its line, also after a reload", back.state == "sent" and back.detail == nil and Reply.text(back) == "next step")
 
 	local failed, fdispatch = running(31)
 	Reply.on_ack(failed, { status = "failed", gen = "g1", at = 4, detail = "Compaction failed: Nothing to compact", dispatch = fdispatch })

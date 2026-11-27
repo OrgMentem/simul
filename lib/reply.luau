@@ -171,6 +171,18 @@ function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 	if not IN_FLIGHT[draft.state] then
 		draft.identity = { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since }
 	end
+	-- A slash command's outcome line (`sent` with omp's words,
+	-- lib/commands.luau) tells what that command did: a turn that starts after
+	-- it takes the line away, whatever sent its prompt (this field, omp's own
+	-- pane, another agent; user, 2026-11-27: "the snapcompact notice
+	-- persisted, even after subsequent prompts/turns"). `outcome_at` drops the
+	-- second's fraction, and a turn the command began itself (a `continue`, a
+	-- text omp sent to the model) started before its outcome came, so before
+	-- the next whole second.
+	if draft.state == "sent" and draft.detail ~= nil and draft.outcome_at ~= nil
+		and agent.turn_started ~= nil and agent.turn_started >= draft.outcome_at + 1 then
+		draft.detail = nil
+	end
 	Reply.sync(draft, agent.prediction)
 	return draft
 end
@@ -413,8 +425,11 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		end
 		-- The arrow's or chip's flourish plays only while the send is new
 		-- (lib/v_card.luau), not each time the card's reply area is drawn again.
+		-- `outcome_at` is the same moment, saved: a turn after it ends a
+		-- command's outcome line (Reply.draft).
 		if draft.state ~= "sent" then
 			draft.sent_at = os.time()
+			draft.outcome_at = draft.sent_at
 		end
 		-- A slash command's outcome says what it did (lib/commands.luau).
 		draft.last_sent, draft.state, draft.detail = sent, "sent", ack.detail
@@ -566,6 +581,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		stopping = draft.stopping,
 		after_turn = draft.after_turn,
 		flights = draft.flights,
+		outcome_at = draft.outcome_at,
 		at = draft.at,
 	}
 end
@@ -624,6 +640,7 @@ function Reply.restore(raw: any): C.Draft?
 		state = raw.state,
 		detail = if type(raw.detail) == "string" then raw.detail else nil,
 		at = if type(raw.at) == "number" then raw.at else 0,
+		outcome_at = if type(raw.outcome_at) == "number" then raw.outcome_at else nil,
 		last_sent = if type(raw.last_sent) == "string" then raw.last_sent else nil,
 		sent_text = if type(raw.sent_text) == "string" then raw.sent_text else nil,
 		sent_pastes = Pastes.read(raw.sent_pastes),

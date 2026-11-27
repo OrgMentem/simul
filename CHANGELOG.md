@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.274.1
+
+- **A slash command's result goes once a later turn starts** (user,
+  2026-11-27: "the snapcompact notice persisted, even after subsequent
+  prompts/turns"). The line above the field (`context snap compacted ·
+  74K → 36K tokens`) stayed until you edited the field or sent from the
+  card, so prompts from omp's own pane or from another agent left it up
+  for turns. Now a turn that starts after the result takes the line away
+  (`Reply.draft`, the agent's `turn_started`). The command's own turn (a
+  `continue`, a text omp sent to the model) began before its result came,
+  so it keeps the line. The draft saves when the result came
+  (`outcome_at`), so the rule holds after a reload; a line saved by an
+  older version stays until the next edit or send.
+- **Checks.** `tests/reply.test.luau`: the command's own turn keeps the
+  line; a later turn takes it, also after a reload.
+
 ## Changes in 0.274.0
 
 - **The dots are Agents' Needs you, Working and Idle facts** (user,

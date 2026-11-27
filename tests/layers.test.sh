@@ -40,6 +40,47 @@ logs=$(grep -c 'built-in: git log ' "$tmp/trace" || :)
 [ "$logs" = 3 ] || { echo "FAIL expected one git log per repo, saw $logs calls"; exit 1; }
 echo 'ok   repo discovery: depth, stop at .git, hidden paths, sessions and one log per repo'
 
+# Use one status read and one last-commit read. The path list keeps the
+# order and quoting from porcelain v2, including rename and conflict paths.
+mkdir "$tmp/git-bin"
+cat >"$tmp/git-bin/git" <<'SH'
+#!/bin/sh
+[ "$1 $2 $3 $4 $5 $6" = '--no-optional-locks -c core.fsmonitor=false -c log.showSignature=false -C' ] || exit 1
+shift 7
+case "$*" in
+'status --porcelain=v2 --branch --untracked-files=all')
+	printf '%s\n' '# branch.head main' "# branch.ab +${GIT_TEST_AHEAD:-9} -0"
+	printf '%s\n' '1 .M N... 100644 100644 100644 aaa bbb  file with spaces'
+	printf '%s\t%s\n' '2 R. N... 100644 100644 100644 aaa bbb R100 new path' 'old path'
+	printf '%s\n' 'u UU N... 100644 100644 100644 100644 aaa bbb ccc conflict' '? "tab\tand\\slash"'
+	for i in 1 2 3 4 5 6; do printf '? untracked%s\n' "$i"; done
+	;;
+'log -1 --format=%ct%x09%s') printf '1720000000\tA subject\twith tabs\n' ;;
+'log --format=%h%x09%s -n 8 @{upstream}..HEAD')
+	if [ "${GIT_TEST_FAIL:-0}" = 1 ]; then printf 'deadbee\tPartial output\n'; exit 1; fi
+	for i in 9 8 7 6 5 4 3 2; do printf 'abc000%s\tCommit %s\n' "$i" "$i"; done
+	;;
+*) exit 1 ;;
+esac
+SH
+chmod +x "$tmp/git-bin/git"
+git_run() { PATH="$tmp/git-bin:$PATH" sh tools/layers.sh 1 0 0 "" "" <<<"$direct"; }
+out=$(git_run)
+jq -e --arg d "$direct" '.git[$d] |
+	.b == "main" and .def and .d == 10 and .a == 9 and .t == 1720000000 and .s == "A subject\twith tabs"
+	and .f == [
+		{x:".M", p:" file with spaces"}, {x:"R.", p:"new path"}, {x:"UU", p:"conflict"},
+		{x:"??", p:"\"tab\\tand\\\\slash\""},
+		(range(1; 5) | {x:"??", p:"untracked\(.)"})
+	]
+	and .c == [range(9; 1; -1) | {h:"abc000\(.)", s:"Commit \(.)"}]
+' >/dev/null <<<"$out" || { echo "FAIL git detail: $out"; exit 1; }
+out=$(GIT_TEST_FAIL=1 git_run)
+jq -e --arg d "$direct" '.git[$d] | .a == 9 and (.f | length) == 8 and (has("c") | not)' >/dev/null <<<"$out"
+out=$(GIT_TEST_AHEAD=0 git_run)
+jq -e --arg d "$direct" '.git[$d] | .a == 0 and (has("c") | not)' >/dev/null <<<"$out"
+echo 'ok   git details: subject, ordered paths and commits, with no list on a failed or unnecessary upstream read'
+
 # Drive the real host scheduler, process callbacks and layer store with a fixture clock.
 cp -R lib "$tmp/lib"
 cat >"$tmp/host.luau" <<'LUA'
@@ -585,6 +626,11 @@ cat >"$tmp/stubs/gh" <<'SH'
 case ${GH_MODE:-fail} in
 fail) exit 1 ;;
 data) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":{"totalCount":5}}}}\n' ;;
+lists)
+	query='states: OPEN, first: 8, orderBy: {field: UPDATED_AT, direction: DESC}) { totalCount nodes { number title url } }'
+	case "$4" in *"pullRequests($query"*"issues($query"*) ;; *) exit 2 ;; esac
+	printf '%s\n' '{"data":{"r0":{"pullRequests":{"totalCount":3,"nodes":[{"number":8,"title":"Recent PR","url":"https://github.com/acme/widget/pull/8"},{"number":9,"title":"Older\tPR","url":"https://github.com/acme/widget/pull/9"}]},"issues":{"totalCount":5,"nodes":[{"number":6,"title":"An issue","url":"https://github.com/acme/widget/issues/6"}]}}}}'
+	;;
 null) printf '{"data":{"r0":null},"errors":[{"type":"NOT_FOUND","path":["r0"],"message":"Could not resolve to a Repository"}]}\n'; exit 1 ;;
 forbidden) printf '{"data":{"r0":null},"errors":[{"type":"FORBIDDEN","path":["r0"]}]}\n'; exit 1 ;;
 nopath) printf '{"data":{"r0":null},"errors":[{"type":"NOT_FOUND"}]}\n'; exit 1 ;;
@@ -599,13 +645,33 @@ esac
 SH
 cat >"$tmp/stubs/curl" <<'SH'
 #!/bin/sh
-out=
+out=; url=; header=
 while [ $# -gt 0 ]; do
-	[ "$1" = -o ] && out=$2
+	case $1 in
+		-o) out=$2; shift ;;
+		-H) header=${2#@}; shift ;;
+		https://*) url=$1 ;;
+	esac
 	shift
 done
-[ -n "$out" ] && printf '%s' "${CURL_BODY:-}" >"$out"
-printf '%s' "${CURL_CODE:-000}"
+[ "$(cat "$header")" = 'Authorization: token secret-token' ] || exit 1
+body=${CURL_BODY:-}; code=${CURL_CODE:-000}
+if [ "${CURL_LISTS:-0}" = 1 ]; then
+	case $url in
+		*'/pulls?state=open&limit=8&sort=recentupdate')
+			code=200
+			body='[{"number":8,"title":"Recent PR","html_url":"https://forge.example.test/acme/tool/pulls/8","url":"https://forge.example.test/api/v1/repos/acme/tool/pulls/8"},{"number":9,"title":"Older PR","html_url":"https://forge.example.test/acme/tool/pulls/9"}]'
+			;;
+		*'/issues?state=open&type=issues&limit=8&sort=recentupdate')
+			code=${CURL_ISSUE_CODE:-200}
+			body='[{"number":6,"title":"An issue","html_url":"https://forge.example.test/acme/tool/issues/6"}]'
+			;;
+		*'/repos/acme/tool') code=200; body='{"open_pr_counter":2,"open_issues_count":4}' ;;
+		*) exit 2 ;;
+	esac
+fi
+[ -n "$out" ] && printf '%s' "$body" >"$out"
+printf '%s' "$code"
 exit "${CURL_EXIT:-0}"
 SH
 chmod +x "$tmp/stubs/gh" "$tmp/stubs/curl"
@@ -629,6 +695,13 @@ out=$(GH_MODE=errors forge_run "$gh_repo")
 forge_is 'gh answering with errors and no data is a failure' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
 out=$(GH_MODE=data forge_run "$gh_repo")
 forge_is 'gh answering: the counts, nothing failed' ".forge[\"$gh_repo\"] == {pr:3, is:5, u:\"github.com/acme/widget\"} and .forge_failed == []"
+out=$(GH_MODE=lists forge_run "$gh_repo")
+forge_is 'gh asks for recent updates and returns ordered lists with page links, alongside counts' '
+	.forge_failed == [] and (.forge[$d] | .pr == 3 and .is == 5 and .prs == [
+		{n:8, t:"Recent PR", u:"https://github.com/acme/widget/pull/8"},
+		{n:9, t:"Older\tPR", u:"https://github.com/acme/widget/pull/9"}
+	] and .iss == [{n:6, t:"An issue", u:"https://github.com/acme/widget/issues/6"}])
+' --arg d "$gh_repo"
 out=$(GH_MODE=null forge_run "$gh_repo")
 forge_is 'gh not knowing the repo (null, exit 1) is an answer, not a failure' ".forge == {} and .forge_failed == []"
 out=$(GH_MODE=forbidden forge_run "$gh_repo")
@@ -669,6 +742,18 @@ for case_ in "200:{\"open_pr_counter\":2,\"open_issues_count\":4}:0" "404:{}:0" 
 	*) forge_is "Forgejo $code${rc:+ (curl exit $rc)}: the folder is named failed, no counts" ".forge == {} and .forge_failed == [\"$fj_repo\"]" ;;
 	esac
 done
+
+out=$(CURL_LISTS=1 forge_run "$fj_repo")
+forge_is 'Forgejo asks for recent updates and returns issue and PR lists with page links, alongside counts' '
+	.forge_failed == [] and (.forge[$d] | .pr == 2 and .is == 4 and .prs == [
+		{n:8, t:"Recent PR", u:"https://forge.example.test/acme/tool/pulls/8"},
+		{n:9, t:"Older PR", u:"https://forge.example.test/acme/tool/pulls/9"}
+	] and .iss == [{n:6, t:"An issue", u:"https://forge.example.test/acme/tool/issues/6"}])
+' --arg d "$fj_repo"
+out=$(CURL_LISTS=1 CURL_ISSUE_CODE=503 forge_run "$fj_repo")
+forge_is 'Forgejo omits a failed list but keeps the counts and the other list' '
+	.forge_failed == [] and (.forge[$d] | .pr == 2 and .is == 4 and (.prs | length) == 2 and (has("iss") | not))
+' --arg d "$fj_repo"
 
 # Two forges at once: the host that answered updates, only the one that failed is named.
 printf '#!/bin/sh\nout=; url=\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; url=$1; shift; done\ncase $url in\n*forge.example.test*) printf "%%s" "{\\"open_pr_counter\\":1,\\"open_issues_count\\":1}" >"$out"; printf 200 ;;\n*) printf "{}" >"$out"; printf 401 ;;\nesac\n' >"$tmp/stubs/curl"

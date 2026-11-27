@@ -2256,8 +2256,17 @@ export type Work = {
 -- hover `title`, and `quiet` when the facts need no look now. `providers` is sorted by id.
 -- `have.forge`: whether this machine can fill the forge chip (gh, a Forgejo
 -- token or a provider); without it the chip is not shown.
-export type LayerGit = { b: string, def: boolean, d: number, a: number, t: number }
-export type LayerForge = { pr: number, is: number, u: string? }
+-- Git details: last subject, changed paths in status order, and commits to
+-- push (newest first). Forge details: only Simul's read, most recently
+-- updated first. Each list has at most eight entries.
+export type LayerGit = {
+	b: string, def: boolean, d: number, a: number, t: number,
+	s: string?, f: { { x: string, p: string } }?, c: { { h: string, s: string } }?,
+}
+export type LayerForge = {
+	pr: number, is: number, u: string?,
+	prs: { { n: number, t: string, u: string } }?, iss: { { n: number, t: string, u: string } }?,
+}
 export type LayerRepo = { n: string, c: string, t: number, s: number?, l: string? }
 -- LayerLanes: the agents of one folder by lane, as a roster counts them.
 export type LayerLanes = { needs: number, working: number, idle: number }
@@ -2304,12 +2313,14 @@ export type LayerItem = { key: string, text: string, sub: string?, tone: string?
 -- in the row); one line in the sheet stands for both.
 -- `lane` (Agents'): a lane whose header form is dots under the name and
 -- whose row form is the lines of its agents.
-export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }?, row: string?, lane: boolean? }
+-- `lines`: this col's row form is a list, given per folder in LayerFacts.lines.
+export type LayerCol = { id: string, label: string, kind: string?, unit: string?, unit_one: string?, stack: { string }?, row: string?, lane: boolean?, lines: boolean? }
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
 -- `row`: a built-in's suggested row slot (Agents: its agent lines and its
 -- last-session line); a provider cannot set it (lib/layers.luau view_of).
 export type LayerView = { shape: string?, bar: string?, place: string?, facts: { string }?, head: { string }?, row: { string }?, mark: { value: number, label: string }? }
-export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, weight: number?, vals: { [string]: any }?, tones: { [string]: string }?, items: { LayerItem }?, tap: LayerAction?, actions: { LayerAction }? }
+-- `lines` holds lists by col id, only for cols with `lines = true`.
+export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, weight: number?, vals: { [string]: any }?, tones: { [string]: string }?, items: { LayerItem }?, tap: LayerAction?, actions: { LayerAction }?, lines: { [string]: { LayerItem } }? }
 export type LayerOption = { id: string, label: string, values: { string }, default: string }
 export type LayerProvider = {
 	id: string,

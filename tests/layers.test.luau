@@ -108,6 +108,49 @@ do
 	check("merge: detached commit names and zero counts stay", Layers.view().git["/work/a"].b == "a1b2c3d" and not Layers.view().git["/work/a"].def)
 end
 
+do
+	Layers.reset()
+	local raw = facts()
+	local g = raw.git["/work/a"]
+	local f = raw.forge["/work/a"]
+	local clipped = string.rep("界", 199) .. "…"
+	g.s = string.rep("界", 201)
+	g.f = { { x = "bad", p = "ignored" }, { x = "AM", p = "" }, { x = ".M", p = "  src\tfile  " } }
+	g.c = { { h = "not a hash", s = "Ignored" }, { h = "abc0000", s = "" }, { h = "abc0009", s = "  First\ncommit  " } }
+	f.prs = { { n = 0, t = "Ignored", u = "https://example.test/0" }, { n = 1.5, t = "Ignored", u = "https://example.test/1" } }
+	f.iss = {
+		{ n = 1, t = "HTTP", u = "http://example.test/issue/1" },
+		{ n = 2, t = "Bad host", u = "https://user@example.test/issue/2" },
+		{ n = 3, t = false, u = "https://example.test/issue/3" },
+		{ n = 4, t = " Issue\ntitle ", u = "https://example.test/issue/4" },
+	}
+	for i = 1, 9 do
+		table.insert(g.f, { x = "??", p = "path" .. i })
+		table.insert(g.c, { h = "abc000" .. i, s = "Commit " .. i })
+		table.insert(f.prs, { n = i + 10, t = string.rep("界", 201), u = "https://example.test/pull/" .. i })
+	end
+	Layers.merge(raw, ALL)
+	local git = Layers.view().git["/work/a"]
+	local forge = Layers.view().forge["/work/a"]
+	local paths, commits, prs, iss = git.f or {}, git.c or {}, forge.prs or {}, forge.iss or {}
+	check("git details: keep a cleaned subject and the first eight valid paths in order",
+		git.s == clipped and #paths == 8 and paths[1].x == ".M" and paths[1].p == "src file" and paths[8].p == "path7")
+	check("git details: keep the first eight valid commits in order, with cleaned subjects",
+		#commits == 8 and commits[1].h == "abc0009" and commits[1].s == "First commit" and commits[8].s == "Commit 7")
+	check("forge lists: keep valid HTTPS page URLs, clean titles, preserve order and cap at eight",
+		#prs == 8 and prs[1].t == clipped and prs[8].n == 18
+			and #iss == 1 and iss[1].n == 4 and iss[1].t == "Issue title" and iss[1].u == "https://example.test/issue/4")
+	local rev = Layers.rev()
+	Layers.merge(raw, ALL)
+	check("read details: equal lists do not change the revision", Layers.rev() == rev)
+	g.c[3].s = "New subject"
+	Layers.merge(raw, GIT)
+	check("git details: a change in a commit line changes the revision", Layers.rev() == rev + 1)
+	f.iss[4].t = "New title"
+	Layers.merge(raw, FORGE)
+	check("forge lists: a change in an issue line changes the revision", Layers.rev() == rev + 2)
+end
+
 -- Whether the machine can read a forge: only true counts, a change bumps the revision.
 do
 	Layers.reset()
@@ -290,13 +333,16 @@ do
 		table.concat(missing, ",") == "/work/b,/work/c")
 	local raw = answer()
 	raw.forge = { ["/work/a"] = { pr = 9, is = 9 }, ["/work/b"] = { pr = 2, is = 0, u = "github.com/acme/b" }, ["/work/x"] = { pr = 5, is = 5 } }
+	raw.forge["/work/b"].prs = { { n = 1, t = "Provider PR", u = "https://github.com/acme/b/pull/1" } }
+	raw.forge["/work/b"].iss = { { n = 2, t = "Provider issue", u = "https://github.com/acme/b/issues/2" } }
 	Layers.provider_take("tracker", raw, false)
 	check("forge: a provider that answers forge turns the chip on", Layers.view().have.forge and Layers.provider("tracker").forge)
 	check("forge: a describe answer fills no counts", Layers.view().forge["/work/b"] == nil)
 	Layers.provider_take("tracker", raw, true, missing)
 	local forge = Layers.view().forge
 	check("forge: Simul's own count wins", forge["/work/a"].pr == 1)
-	check("forge: the provider fills an asked folder, without a repository", forge["/work/b"] ~= nil and forge["/work/b"].pr == 2 and forge["/work/b"].u == nil)
+	check("forge: the provider fills an asked folder, without a repository or lists", forge["/work/b"] ~= nil
+		and forge["/work/b"].pr == 2 and forge["/work/b"].u == nil and forge["/work/b"].prs == nil and forge["/work/b"].iss == nil)
 	check("forge: a folder not asked stays empty", forge["/work/x"] == nil)
 	local rev = Layers.rev()
 	Layers.merge({ forge = { ["/work/a"] = { pr = 1, is = 1 } } }, { git = false, forge = true, repos = false, dirs = { "/work/a", "/work/b", "/work/c" } })
@@ -733,7 +779,7 @@ do
 			},
 		}
 	end
-	check("v2: simul_layer 3 is refused", Layers.provider_take("rumen", (function() local r = v2(1); r.simul_layer = 3; return r end)(), true) ~= nil)
+	check("provider: simul_layer 4 is refused", Layers.provider_take("rumen", v2(4), true) ~= nil)
 	check("v2: a version 2 answer is taken", Layers.provider_take("rumen", v2(2), true) == nil)
 	local p = Layers.provider("rumen") :: C.LayerProvider
 	local cols = p.cols :: { C.LayerCol }
@@ -801,6 +847,64 @@ do
 	check("v2: a forge-only run without dirs keeps the project facts", (Layers.provider("rumen") :: C.LayerProvider).dirs["/work/a"] ~= nil)
 	Layers.provider_take("rumen", { simul_layer = 2, label = "Rumen" }, true, nil, true)
 	check("v2: a run for folders without dirs leaves no facts, so no old action can run", next((Layers.provider("rumen") :: C.LayerProvider).dirs) == nil)
+end
+
+-- Version 3: the row form of a column is an ordered list of items.
+do
+	Layers.reset()
+	local raw = answer()
+	local a = raw.dirs["/work/a"]
+	raw.simul_layer = 3
+	raw.cols = { { id = "checks", label = "Checks", lines = true }, { id = "plain", label = "Plain" },
+		{ id = "malformed", label = "Malformed", lines = "true" } }
+	raw.view = { head = { "checks" }, facts = { "checks", "plain" } }
+	a.vals = { checks = 2, plain = 1 }
+	a.items = { { text = "Existing item" } }
+	a.actions = { { kind = "refresh" } }
+	a.lines = {
+		checks = {
+			{ key = "lint", text = " Lint\nfails ", tone = "bad", sub = "src/main", tap = { kind = "refresh" },
+				actions = { { kind = "draft", key = "fix", prompt_from = "run" } } },
+			{ key = "lint", text = "Duplicate" },
+			{ key = "empty" },
+			{ text = "Read the log", tap = { kind = "open", path = "/work/a/log" } },
+		},
+		plain = { { text = "Not enabled" } },
+		malformed = { { text = "Not true" } },
+		undeclared = { { text = "No column" } },
+	}
+	for i = 3, Layers.MAX_ITEMS + 1 do table.insert(a.lines.checks, { text = "Line " .. i }) end
+	check("v3: a version 3 answer is taken", Layers.provider_take("tracker", raw, true) == nil)
+	local p = Layers.provider("tracker") :: any
+	local cell = p.dirs["/work/a"]
+	local lines = cell.lines.checks
+	check("v3: a column keeps its value and gains a list of cleaned, capped items in order",
+		p.cols[1].lines == true and p.view.head[1] == "checks" and cell.vals.checks == 2 and #lines == Layers.MAX_ITEMS
+			and lines[1].text == "Lint fails" and lines[1].sub == "src/main" and lines[1].tone == "bad"
+			and lines[2].key == "Read the log" and lines[Layers.MAX_ITEMS].text == "Line " .. Layers.MAX_ITEMS)
+	check("v3: drop lists from unmarked, malformed and undeclared columns",
+		p.cols[2].lines == nil and p.cols[3].lines == nil and cell.lines.plain == nil and cell.lines.malformed == nil and cell.lines.undeclared == nil)
+	check("v3: keep existing items and actions, and apply item action rules to lines",
+		cell.items[1].text == "Existing item" and cell.actions[1].kind == "refresh" and lines[1].tap.kind == "refresh"
+			and lines[1].actions[1].prompt_from == "run" and lines[2].tap.path == "/work/a/log")
+	local delivered = ""
+	local run: Layers.PromptRun = { act = { key = "fix", dir = "/work/a", item = "lint" }, cwd = "/work/a",
+		current = function() return true end, deliver = function(_, text) delivered = text end }
+	Layers.ask_prompt("tracker", run)
+	check("v3: a deferred draft may answer with version 3",
+		Layers.finish_prompt("tracker", run, { simul_layer = 3, prompt = "Fix lint" }) == nil and delivered == "Fix lint")
+	Layers.provider_take("tracker", { simul_layer = 3, label = "Tracker", forge = {} }, true, { "/work/b" }, false)
+	p = Layers.provider("tracker") :: any
+	check("v3: a forge-only run keeps the lines with their columns", p.cols[1].lines == true and p.dirs["/work/a"].lines.checks == lines)
+	Layers.provider_take("tracker", raw, true, nil, true, true)
+	lines = (Layers.provider("tracker") :: any).dirs["/work/a"].lines.checks
+	check("v3: pushed lines use the same runnable rules as pushed items",
+		lines[1].tap == nil and lines[1].actions == nil and lines[2].tap.path == "/work/a/log")
+	raw.simul_layer = 2
+	Layers.provider_take("tracker", raw, true)
+	p = Layers.provider("tracker") :: any
+	check("v3: a version 2 answer ignores lines and their column flag but keeps version 2 items",
+		p.cols[1].lines == nil and p.dirs["/work/a"].lines == nil and p.dirs["/work/a"].items[1].text == "Existing item")
 end
 
 -- A pushed layer (a file, not a program): no context, options or forge,

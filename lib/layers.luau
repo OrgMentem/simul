@@ -47,13 +47,12 @@ Layers.EVERY_DEFAULT = 180
 Layers.EVERY_MIN = 30
 Layers.EVERY_MAX = 3600
 -- The contract versions a provider may answer. Version 2 adds items,
--- actions, a col's `stack` and `view.mark`; a version 1 answer's are
--- dropped. The request's shape did not change, so it still names 1
--- (`REQUEST`): a provider that refuses another request version keeps
--- working.
-Layers.API = 2
+-- actions, a col's `stack` and `view.mark`; version 3 adds per-col lines.
+-- The request's shape did not change, so it still names 1 (`REQUEST`):
+-- a provider that refuses another request version keeps working.
+Layers.API = 3
 Layers.REQUEST = 1
-local VERSIONS: { [number]: boolean } = { [1] = true, [2] = true }
+local VERSIONS: { [number]: boolean } = { [1] = true, [2] = true, [3] = true }
 local TONES: { [string]: boolean } = { bad = true, warn = true, accent = true, strong = true }
 local BIT_LOOKS = { branch = true, dirty = true, push = true, pr = true, issue = true, age = true } :: { [string]: boolean }
 -- The context a provider may ask for in its describe answer (`wants`), and
@@ -122,34 +121,6 @@ local function epoch(v: any): number?
 		return math.floor(v)
 	end
 	return nil
-end
-
-local function git_of(raw: any): C.LayerGit?
-	if type(raw) ~= "table" or type(raw.b) ~= "string" or raw.b == "" then
-		return nil
-	end
-	local d, a, t = count(raw.d), count(raw.a), epoch(raw.t)
-	if d == nil or a == nil or t == nil then
-		return nil
-	end
-	return { b = raw.b, def = raw.def == true, d = d, a = a, t = t }
-end
-
--- `own`: Simul's own read (tools/layers.sh), whose `u` names the repository
--- (`host/owner/repo`). A provider's counts carry no repository.
-local function forge_of(raw: any, own: boolean): C.LayerForge?
-	if type(raw) ~= "table" then
-		return nil
-	end
-	local pr, is = count(raw.pr), count(raw.is)
-	if pr == nil or is == nil then
-		return nil
-	end
-	local u = raw.u
-	if own and type(u) == "string" and string.match(u, "^[%w%._%-]+/[%w%._%-]+/[%w%._%-]+$") ~= nil then
-		return { pr = pr, is = is, u = u }
-	end
-	return { pr = pr, is = is }
 end
 
 local function repo_of(raw: any): C.LayerRepo?
@@ -256,6 +227,82 @@ function Layers.link_url(v: any): string?
 	return if NO_SCHEME[scheme] then nil else v
 end
 
+local READ_LIST_MAX = 8
+
+local function git_paths_of(raw: any): { { x: string, p: string } }?
+	if type(raw) ~= "table" then return nil end
+	local out: { { x: string, p: string } } = {}
+	for _, row in ipairs(raw :: { any }) do
+		if type(row) ~= "table" then continue end
+		local x = row.x
+		if type(x) ~= "string" or (x ~= "??" and not string.match(x, "^[.MTADRCU][.MTADRCU]$")) then continue end
+		local p = text_of(row.p, Limits.TEXT)
+		if p == nil then continue end
+		table.insert(out, { x = x, p = p })
+		if #out == READ_LIST_MAX then break end
+	end
+	return if #out > 0 then out else nil
+end
+
+local function git_commits_of(raw: any): { { h: string, s: string } }?
+	if type(raw) ~= "table" then return nil end
+	local out: { { h: string, s: string } } = {}
+	for _, row in ipairs(raw :: { any }) do
+		if type(row) ~= "table" then continue end
+		local h = row.h
+		if type(h) ~= "string" or #h > 64 or not string.match(h, "^%x+$") then continue end
+		local s = text_of(row.s, Limits.TEXT)
+		if s == nil then continue end
+		table.insert(out, { h = h, s = s })
+		if #out == READ_LIST_MAX then break end
+	end
+	return if #out > 0 then out else nil
+end
+
+local function git_of(raw: any): C.LayerGit?
+	if type(raw) ~= "table" or type(raw.b) ~= "string" or raw.b == "" then
+		return nil
+	end
+	local d, a, t = count(raw.d), count(raw.a), epoch(raw.t)
+	if d == nil or a == nil or t == nil then
+		return nil
+	end
+	return { b = raw.b, def = raw.def == true, d = d, a = a, t = t,
+		s = text_of(raw.s, Limits.TEXT), f = git_paths_of(raw.f), c = git_commits_of(raw.c) }
+end
+
+local function forge_list_of(raw: any): { { n: number, t: string, u: string } }?
+	if type(raw) ~= "table" then return nil end
+	local out: { { n: number, t: string, u: string } } = {}
+	for _, row in ipairs(raw :: { any }) do
+		if type(row) ~= "table" then continue end
+		local n = count(row.n)
+		if n == nil or n == 0 or n ~= row.n then continue end
+		local u = Layers.link_url(row.u)
+		if u == nil or not string.match(u, "^[Hh][Tt][Tt][Pp][Ss]://") then continue end
+		local t = text_of(row.t, Limits.TEXT)
+		if t == nil then continue end
+		table.insert(out, { n = n, t = t, u = u })
+		if #out == READ_LIST_MAX then break end
+	end
+	return if #out > 0 then out else nil
+end
+
+-- Only Simul's own read can set the repository and link to its PRs or issues.
+local function forge_of(raw: any, own: boolean): C.LayerForge?
+	if type(raw) ~= "table" then return nil end
+	local pr, is = count(raw.pr), count(raw.is)
+	if pr == nil or is == nil then return nil end
+	local forge: C.LayerForge = { pr = pr, is = is }
+	if own then
+		local u = raw.u
+		if type(u) == "string" and string.match(u, "^[%w%._%-]+/[%w%._%-]+/[%w%._%-]+$") then forge.u = u end
+		forge.prs = forge_list_of(raw.prs)
+		forge.iss = forge_list_of(raw.iss)
+	end
+	return forge
+end
+
 local function icon_of(v: any): string?
 	return if type(v) == "string" and #v <= 40 and string.match(v, "^[a-z0-9][a-z0-9:-]*$") then v else nil
 end
@@ -265,10 +312,10 @@ local function finite(v: any): number?
 end
 
 -- A provider's `cols`: an id (a-z, 0-9, _; Simul's own slot entries start
--- with `-`, lib/layer_views.luau), a label, a kind and a unit each. With
--- `v2`, a col may be a `stack` of 2 to MAX_STACK others: amounts (SUMS),
--- each once, none a stack itself.
-local function cols_of(raw: any, v2: boolean): { C.LayerCol }?
+-- with `-`, lib/layer_views.luau), a label, a kind and a unit each. Since
+-- v2, a col may be a `stack` of 2 to MAX_STACK others: amounts (SUMS),
+-- each once, none a stack itself. Since v3, its row form can be lines.
+local function cols_of(raw: any, version: number): { C.LayerCol }?
 	if type(raw) ~= "table" then return nil end
 	local out: { C.LayerCol } = {}
 	local by: { [string]: C.LayerCol } = {}
@@ -286,10 +333,11 @@ local function cols_of(raw: any, v2: boolean): { C.LayerCol }?
 			kind = kind,
 			unit = if has_unit then text_of(c.unit, Layers.MAX_LABEL) else nil,
 			unit_one = if has_unit then text_of(c.unit_one, Layers.MAX_LABEL) else nil,
+			lines = if version >= 3 and c.lines == true then true else nil,
 		}
 		by[c.id] = col
 		table.insert(out, col)
-		if v2 and type(c.stack) == "table" and SUMS[kind or "num"] then stacks[col] = c.stack end
+		if version >= 2 and type(c.stack) == "table" and SUMS[kind or "num"] then stacks[col] = c.stack end
 	end
 	for col, ids in stacks do
 		local parts: { string } = {}
@@ -633,9 +681,18 @@ local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean, runnable: 
 		return nil
 	end
 	local tones: { [string]: string } = {}
+	local lines: { [string]: { C.LayerItem } }? = nil
+	local raw_lines = if type(raw.lines) == "table" then raw.lines else nil
 	for _, c in cols or {} do
 		local t = if type(raw.tones) == "table" then raw.tones[c.id] else nil
 		if TONES[t] then tones[c.id] = t end
+		if c.lines and raw_lines ~= nil then
+			local items = items_of(raw_lines[c.id], runnable)
+			if items ~= nil then
+				lines = lines or {}
+				lines[c.id] = items
+			end
+		end
 	end
 	-- `quiet`: the provider says these facts need no look now (cards by
 	-- layer fold them into one line).
@@ -647,6 +704,7 @@ local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean, runnable: 
 		vals = vals,
 		tones = if next(tones) ~= nil then tones else nil,
 		items = if v2 then items_of(raw.items, runnable) else nil,
+		lines = lines,
 		tap = if v2 then action_of(raw.tap, false, runnable, true) else nil,
 		actions = if v2 then actions_of(raw.actions, false, runnable) else nil,
 	}
@@ -835,7 +893,9 @@ end
 function Layers.finish_prompt(id: string, run: PromptRun, raw: any): string?
 	if prompts[id] ~= run then return nil end
 	prompts[id] = nil
-	if type(raw) ~= "table" or raw.simul_layer ~= 2 then return "expected a version 2 prompt answer" end
+	if type(raw) ~= "table" or not VERSIONS[raw.simul_layer] or raw.simul_layer < 2 then
+		return "expected a version 2 or 3 prompt answer"
+	end
 	local prompt = prompt_of(raw.prompt)
 	if prompt == nil then return "no prompt" end
 	local cwd = if raw.cwd ~= nil then path_of(raw.cwd) else run.cwd
@@ -862,9 +922,10 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		return "not a provider id"
 	end
 	if type(raw) ~= "table" or not VERSIONS[raw.simul_layer] then
-		return "no simul_layer = 1 or 2"
+		return "expected simul_layer = 1, 2 or 3"
 	end
-	local v2 = raw.simul_layer == 2
+	local version = raw.simul_layer :: number
+	local v2 = version >= 2
 	local label = text_of(raw.label, Layers.MAX_LABEL)
 	if label == nil then
 		return "no label"
@@ -878,11 +939,11 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 	if old ~= nil and (old.pushed == true) ~= (pushed == true) then
 		old = nil
 	end
-	-- A describe call keeps the last run's values (cols, totals, view) with
-	-- its folders, which hold values by those cols, and its header actions,
-	-- until the next run.
-	local keep = not full and old ~= nil
-	local cols = if keep then (old :: C.LayerProvider).cols else cols_of(raw.cols, v2)
+	-- Keep values (cols, totals, view) and header actions with the folder
+	-- facts. A describe call or a forge-only run can leave these facts intact.
+	local replace_dirs = full and (type(raw.dirs) == "table" or facts == true)
+	local keep = not replace_dirs and old ~= nil
+	local cols = if keep then (old :: C.LayerProvider).cols else cols_of(raw.cols, version)
 	local p: C.LayerProvider = {
 		id = id,
 		label = label,
@@ -901,7 +962,7 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 		actions = if keep then (old :: C.LayerProvider).actions elseif v2 then actions_of(raw.actions, true, not pushed) else nil,
 		pushed = if pushed then true else nil,
 	}
-	if full and (type(raw.dirs) == "table" or facts) then
+	if replace_dirs then
 		local dirs: { [string]: C.LayerFacts } = {}
 		for dir, entry in if type(raw.dirs) == "table" then raw.dirs else {} do
 			local facts = if type(dir) == "string" and string.sub(dir, 1, 1) == "/" then facts_of(entry, cols, v2, not pushed) else nil

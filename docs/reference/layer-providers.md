@@ -57,7 +57,7 @@ standard input:
 ```
 
 - `simul_layer`: the request's version, `1`. A provider may answer with
-  version `1` or `2`. A [draft request](#request-a-draft-on-tap) also has `act`.
+  version `1`, `2` or `3`. A [draft request](#request-a-draft-on-tap) also has `act`.
 - `dirs`: the project folders in all windows with Simul open, as absolute paths.
   Folders with a visible card in any Simul pane come first. Within each group,
   projects with an agent or a named session come before repository-only
@@ -111,7 +111,7 @@ The program writes one JSON object to standard output and exits 0:
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `simul_layer` | yes | The contract version: `1` or `2`. Only version 2 supports bit looks, weights, items, actions, stacked bars and a mark. Simul refuses another number. |
+| `simul_layer` | yes | The contract version: `1`, `2` or `3`. Version 2 adds bit looks, weights, items, actions, stacked bars and a mark. Version 3 also adds [lines for a column](#lines-for-a-column). Simul refuses other versions. |
 | `label` | yes | The chip's text. |
 | `icon` | no | A Tern icon name, for example `list-checks`, `bug`, `flag` or `box`: lower-case letters, digits, `-` and `:`, at most 40 characters. Default `plug`. |
 | `title` | no | The chip's tooltip, at most 200 characters. Default: the label. |
@@ -120,8 +120,8 @@ The program writes one JSON object to standard output and exits 0:
 | `dirs` | no | Facts by absolute folder. Simul keeps every folder in the answer; a card shows the facts of its own folder. A run replaces all the facts of the last run. |
 | `dirs.*.bits` | yes, unless the folder has `vals` | The facts, in display order. Each fact needs `text`. |
 | `dirs.*.bits[].tone` | no | `bad` (red, bold), `warn` (amber), `accent` (the accent colour) or `strong` (the main text colour). Without it the fact uses the line's quiet colour. |
-| `dirs.*.bits[].kind` | no | Version 2. Use a built-in look: `branch`, `dirty`, `push`, `pr`, `issue` or `age`. For example, `branch` uses monospaced text. Simul ignores other names. |
-| `dirs.*.weight` | no | Version 2. An integer from 0 to 3. Cards by layer list heavier lines first, except bars, which sort by value. Without a valid weight, the strongest tone sets the weight: `bad` 3, `warn` 2, `accent` 1, otherwise 0. |
+| `dirs.*.bits[].kind` | no | Since version 2. Use a built-in look: `branch`, `dirty`, `push`, `pr`, `issue` or `age`. For example, `branch` uses monospaced text. Simul ignores other names. |
+| `dirs.*.weight` | no | Since version 2. An integer from 0 to 3. Cards by layer list heavier lines first, except bars, which sort by value. Without a valid weight, the strongest tone sets the weight: `bad` 3, `warn` 2, `accent` 1, otherwise 0. |
 | `dirs.*.title` | no | The line's tooltip for this provider, at most 200 characters. Default: the label and the facts. |
 | `dirs.*.quiet` | no | `true` when these facts need no look now. With cards by layer, the quiet folders share one line at the foot of the provider's card. Default `false`. |
 | `forge` | no | Its presence says the provider can fill the **forge** chip. Its values (`pr` open pull requests, `is` open issues) count only for the folders the request listed in `forge`. Simul's own forge count always wins. A provider's counts carry no repository, so they have no links to Forge Queue or the forge's pages. |
@@ -132,7 +132,7 @@ The program writes one JSON object to standard output and exits 0:
 | --- | --- |
 | Answer from a program or file | 1 MiB |
 | Folders in each of `dirs` and `forge` | 1,000 each |
-| Facts, picked facts per slot, columns, totals, items, actions per list, options, or values per option | 64 each |
+| Facts, picked facts per slot, columns, totals, items per list, actions per list, options, or values per option | 64 each |
 | Display text, option values, item keys, and action keys | 200 characters each |
 | Parts of a stack | 2–8 |
 | Trend samples | Newest 500 |
@@ -187,14 +187,14 @@ view in the layer's sheet
 | `cols[].kind` | `num` (the default, `14`), `money` (dollars, `$41.20`), `percent` (`8%`), `delta` (a change in percent, `+43%`), `tokens` (`1.2B`), `age` (epoch seconds, `4m ago`), `meter` (0 to 1, `84%`, drawn as a bar) or `trend` (a list of numbers, oldest first, drawn as a small chart; never a fact). |
 | `cols[].unit` | For a `num` or `tokens` col: the word after the value in a fact (`14 sessions`). A table or bars leave it out, as the column names it. |
 | `cols[].unit_one` | The word when the value is 1 (`1 session`). Default: `unit`. |
-| `cols[].stack` | Version 2. The cols whose values add up to this col's value, in order. Bars draw each part in its own shade. The legend names the parts. The col and its parts must be `num`, `money` or `tokens`; a part cannot be a stack itself. A folder draws an empty bar when a part has no value, a part is below 0, or the parts do not add up to the col's value (within 1%). |
+| `cols[].stack` | Since version 2. The cols whose values add up to this col's value, in order. Bars draw each part in its own shade. The legend names the parts. The col and its parts must be `num`, `money` or `tokens`; a part cannot be a stack itself. A folder draws an empty bar when a part has no value, a part is below 0, or the parts do not add up to the col's value (within 1%). |
 | `totals` | Figures over all folders, above a table or bars: `label`, `value`, optional `sub` and `tone`. |
 | `view.facts` | The cols whose values make the layer's facts, in order: its row on a project card and its line in cards by layer. Default: the folder's `bits`. |
 | `view.head` | The cols to show in the project header. The first four facts across layers appear on one line. Select **+N** to show the remaining facts below. Default: none. |
 | `view.shape` | The card the provider suggests in cards by layer: `list`, `table` or `bars`. A table needs `cols`; bars need a number col. |
 | `view.span` | Older answers only: Simul ignores it; every card is one column wide. |
 | `view.bar` | The col whose value the bars draw when the row's facts hold no number col. Default: the first number col (`num`, `money` or `tokens`). |
-| `view.mark` | Version 2. A line across each stacked bar at `value` (a number on the bars' scale), named `label` in the legend: a budget or a limit. Simul keeps it only when a col has a `stack`. |
+| `view.mark` | Since version 2. A line across each stacked bar at `value` (a number on the bars' scale), named `label` in the legend: a budget or a limit. Simul keeps it only when a col has a `stack`. |
 | `view.place` | Older answers: `line` puts the facts beside the name and gives no row, `off` keeps the layer off project cards. Use `view.head` and `view.facts` in new providers. |
 | `options` | Choices by id (lower-case letters, digits and `_`, at most 16 characters): `label` (default: the id), `values` (at least two) and `default` (default: the first value). Simul reads them from the describe answer. Choose a value in the layer's sheet. |
 | `dirs.*.vals` | The folder's values by col `id`. Simul clamps a meter to 0–1. For a trend longer than 30 points, it averages consecutive samples to draw at most 30 points. The last point stays exact. A folder with values needs no `bits`. |
@@ -214,6 +214,36 @@ Simul drops a col, total, view field or option that is out of shape, and a
 value for a col the answer does not list. It does not refuse the answer for
 them. The names `agents` and `run` belong to Simul's own layers, and Simul
 reserves `history`; no provider can take them.
+
+### Lines for a column
+
+With `simul_layer: 3`, set `lines: true` on a column to give its value
+two forms. Simul shows the value as a chip when you select **Header**.
+When you select **Row**, Simul shows the lines below the layer's row.
+
+Put each folder's lists in `dirs.*.lines`, by column ID. Each list uses
+the same fields, actions and limits as [items](#items-and-actions).
+Simul ignores lists for columns without `lines: true`.
+
+```json
+{
+  "simul_layer": 3,
+  "label": "Checks",
+  "cols": [{ "id": "failing", "label": "Failing", "unit": "failing", "lines": true }],
+  "view": { "head": ["failing"] },
+  "dirs": {
+    "/Users/me/code/app": {
+      "vals": { "failing": 2 },
+      "lines": {
+        "failing": [
+          { "key": "lint", "text": "Lint", "sub": "Two files need fixes", "tone": "bad" },
+          { "key": "tests", "text": "Tests", "sub": "One test failed", "tone": "bad" }
+        ]
+      }
+    }
+  }
+}
+```
 
 ### Context
 
@@ -253,7 +283,7 @@ provider again, but not sooner than 30 seconds after its last run.
 
 ### Items and actions
 
-A version 2 answer can give lines under a folder (items) and buttons
+Since version 2, an answer can give lines under a folder (items) and buttons
 (actions). Cards by project draw a folder's items under the provider's row,
 and cards by layer under the folder's line in a list card. Buttons sit at
 the end of their line.
@@ -356,6 +386,7 @@ are `""`. Return a prompt instead of a layer answer:
 { "simul_layer": 2, "prompt": "Fix the lint errors.\nRun the linter after.", "cwd": "/Users/me/code/app" }
 ```
 
+The prompt reply accepts `simul_layer: 2` or `3`.
 The reply's `cwd` overrides the action's folder. Omit it to keep that
 folder. Simul applies the same length and text rules as for an inline
 prompt, and rejects an empty reply prompt or a relative `cwd`.
@@ -391,8 +422,8 @@ file.
 1. Make the folder `$XDG_STATE_HOME/simul/layers` (default
    `~/.local/state/simul/layers`).
 2. Write `<id>.json` there, with the same id rules as a provider. The
-   content is one answer, as in [The answer](#the-answer), version `1` or
-   `2`. Give it facts for every folder you want to show.
+   content is one answer, as in [The answer](#the-answer), version `1`,
+   `2` or `3`. Give it facts for every folder you want to show.
 3. To change the facts, write the file again. Write a temporary file in
    the same folder and rename it over the old one, so Simul never reads a
    half-written file.

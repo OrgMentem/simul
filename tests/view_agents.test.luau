@@ -792,12 +792,12 @@ do
 end
 
 -- A classified turn (0.71.0): the pill says the main request's group with a
--- quiet `+N` for the others, the need sentence is the main request's quote, and
--- the open card lists the other requests under it (group word + quote).
+-- quiet `+N` for the others, and the need sentence is the main request's
+-- quote. The open card lists no other requests (0.284.0).
 do
 	local function classified(pane, requests, need, palette)
 		local ctx = ctx_of({ open = pane })
-		-- The requests at the card's top: the marks (lib/v_asks.luau) off.
+		-- The need sentence at the card's top: the marks (lib/v_asks.luau) off.
 		ctx.settings = table.clone(ctx.settings)
 		ctx.settings.ask_marks = false
 		if palette ~= nil then
@@ -820,42 +820,21 @@ do
 	check("the tooltip says the same as +1", string.find(pill.p.title, "1 more question", 1, true) ~= nil and string.sub(pill.p.title, 1, 6) == "decide", pill.p.title)
 	check("the signal palette: a decide request is your answer", Fake.has_class(pill, "is-t-you"))
 	check("the need sentence is the main request's quote", Fake.by_key(card, "need").p.text == "Replace the old rules or keep both?")
-	local reqs = Fake.by_key(card, "reqs")
-	local rows = if reqs ~= nil then reqs.c else {}
-	check("the open card lists the other requests in the agent's order, group word then quote", #rows == 2 and Fake.by_key(rows[1], "g").p.text == "do" and Fake.by_key(rows[1], "q").p.text == "Restart the daemon." and Fake.by_key(rows[2], "g").p.text == "tell" and Fake.by_key(rows[2], "q").p.text == "Tell me the account.")
-	local closed_ctx = ctx_of({ open = 102 })
-	local closed_agent = by_pane(closed_ctx.list, 101)
-	closed_agent.reason = { kind = "asks", source = "classifier", need = "Replace the old rules or keep both?", requests = three }
-	check("a closed card does not list them", Fake.by_key(card_of(app_of(closed_ctx), closed_agent), "reqs") == nil)
 	local multi, magent = classified(101, three, "Replace the old rules or keep both?", "multicolour")
 	check("multicolour: decide is the ask hue", Fake.has_class(pill_of(card_of(app_of(multi), magent)) :: Fake.Node, "is-t-ask"))
 	local mono, nagent = classified(101, three, "Replace the old rules or keep both?", "mono")
 	local mono_pill = pill_of(card_of(app_of(mono), nagent)) :: Fake.Node
 	check("mono: only stuck has a colour", Fake.has_class(mono_pill, "is-t-mute"))
-	-- One request: no +N and no list.
+	-- One request: no +N.
 	local one_ctx, one = classified(101, { { quote = "Run make deploy.", kind = "run" } }, "Run make deploy.")
 	local one_card = card_of(app_of(one_ctx), one)
 	local one_pill = pill_of(one_card) :: Fake.Node
-	check("one request: the group is do, muted in signal, with no +N and no list", Fake.by_key(one_pill, "l").p.text == "do" and Fake.by_key(one_pill, "m") == nil and Fake.has_class(one_pill, "is-t-mute") and Fake.by_key(one_card, "reqs") == nil)
-	-- Empty quotes are skipped; the list holds at most LIMIT.requests.
-	local blanks = {
-		{ quote = "Pick one.", kind = "decide" }, { quote = "", kind = "inform" }, { quote = "Run it.", kind = "run" },
-	}
-	local blank_ctx, blank = classified(101, blanks, "Pick one.")
-	local blank_rows = Fake.by_key(card_of(app_of(blank_ctx), blank), "reqs").c
-	check("an empty quote is skipped", #blank_rows == 1 and Fake.by_key(blank_rows[1], "q").p.text == "Run it.")
-	local many = {}
-	for i = 1, 12 do
-		table.insert(many, { quote = "Step " .. i .. ".", kind = "run" })
-	end
-	table.insert(many, 1, { quote = "Choose.", kind = "decide" })
-	local many_ctx, many_agent = classified(101, many, "Choose.")
-	check("at most LIMIT.requests are listed", #Fake.by_key(card_of(app_of(many_ctx), many_agent), "reqs").c == C.LIMIT.requests)
-	-- A reason from the phrase rules keeps today's label and no list.
+	check("one request: the group is do, muted in signal, with no +N", Fake.by_key(one_pill, "l").p.text == "do" and Fake.by_key(one_pill, "m") == nil and Fake.has_class(one_pill, "is-t-mute"))
+	-- A reason from the phrase rules keeps today's label.
 	local rules_ctx = ctx_of({ open = 101 })
 	local rules_card = card_of(app_of(rules_ctx), by_pane(rules_ctx.list, 101))
 	local rules_pill = pill_of(rules_card) :: Fake.Node
-	check("a reason from the rules keeps its label, icon and need", Fake.by_key(rules_pill, "l").p.text == "asks" and Fake.find(Fake.by_key(rules_pill, "i"), function(n) return n.k == "icon" and n.p.name == "help" end) ~= nil and Fake.by_key(rules_pill, "m") == nil and Fake.by_key(rules_card, "reqs") == nil)
+	check("a reason from the rules keeps its label, icon and need", Fake.by_key(rules_pill, "l").p.text == "asks" and Fake.find(Fake.by_key(rules_pill, "i"), function(n) return n.k == "icon" and n.p.name == "help" end) ~= nil and Fake.by_key(rules_pill, "m") == nil)
 	-- A reminder lists what it points back to (C.Reason.earlier): a heading
 	-- with how long ago, then the earlier requests; a closed card does not.
 	local reminder = "The decisions in my last message still need your answer."

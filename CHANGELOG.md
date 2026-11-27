@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.284.0
+
+- **An open card no longer lists the other requests under its header**
+  (user, 2026-11-27: "remove UI that doesnt earn its place"). With the
+  marks off, or for an agent that is not idle, the open card listed every
+  request but the main one between the header and the reply, each with its
+  group word (`do`, `decide`, `tell`). Each row repeated a sentence of the
+  reply, took no tap, and showed only on cards that had no marks; on a
+  phone on its side it pushed the reply out of view. Now the header's
+  `+N` counts the other asks and the reply holds them. The need sentence
+  stays, and a reminder still lists its earlier requests after the message.
+
 ## Changes in 0.283.1
 
 - **The Agents card in cards by layer shows only what you checked**

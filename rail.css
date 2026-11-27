@@ -56,7 +56,7 @@
 	color: var(--pt-t);
 }
 
-/* The other requests of a classified turn, under the main one. */
+/* A reminder's earlier requests, after the message (lib/v_card.luau). */
 .ar-card-reqs {
 	display: flex;
 	flex-direction: column;
@@ -78,7 +78,6 @@
 	min-width: 0;
 }
 
-/* Reminder's earlier requests. */
 .ar-card-reqs.is-earlier {
 	margin-top: 12px;
 	padding-top: 8px;

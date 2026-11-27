@@ -927,7 +927,7 @@ do
 end
 
 -- A classified reason (0.71.0): requests read with their limits, the label of its
--- main request's group, the quiet count and the list under the main request.
+-- main request's group and the quiet count.
 do
 	local function reason_of(requests: any): any
 		local raw: any = clone(sample.list)
@@ -942,12 +942,8 @@ do
 	check("more: an ask with no words is no other ask, and the main request never counts, whatever its words",
 		Model.more_requests(reason_of({ { quote = "", kind = "decide" }, { quote = "Name it.", kind = "inform" } })) == 1
 			and Model.more_requests(reason_of({ { quote = "Which?", kind = "decide" }, { quote = "", kind = "inform" } })) == 0)
-	local others = Model.other_requests(agent)
-	check("other requests: all but the main one, with their group", #others == 2 and others[1].group == "step" and others[1].quote == "Run it." and others[2].group == "tell")
 	agent = reason_of({ { quote = "Run it.", kind = "run" } })
-	check("one request: nothing more, nothing to list", Model.more_requests(agent) == 0 and #Model.other_requests(agent) == 0 and Model.reason_label(agent) == "do")
-	agent = reason_of({ { quote = "Wait.", kind = "wait" }, { quote = "", kind = "wait" }, { quote = "Open it.", kind = "use" } })
-	check("a request with no quote is not listed", #Model.other_requests(agent) == 1 and Model.other_requests(agent)[1].group == "wait")
+	check("one request: nothing more", Model.more_requests(agent) == 0 and Model.reason_label(agent) == "do")
 	check("an unknown kind or a bad entry is dropped", #reason_of({ { quote = "x", kind = "magic" }, { quote = 5, kind = "run" }, "nope", { quote = "Fine.", kind = "run" } }).reason.requests == 1)
 	check("requests of no use leave a plain asks reason", reason_of({ { quote = "x", kind = "magic" } }).reason.requests == nil and Model.reason_label(reason_of({})) == "asks" and Model.more_requests(reason_of({})) == 0)
 	local many = {}

@@ -1438,7 +1438,7 @@ end
 
 -- The forms ------------------------------------------------------------------------
 
--- A classified turn's requests, each with its group word.
+-- An earlier turn's requests, each with its group word.
 local function request_rows(list: { { group: string, quote: string } }): { any }
 	local rows: { any } = {}
 	for i, other in list do
@@ -1558,14 +1558,6 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 			-- where no reason words lead it (the projects view's cards).
 			local tone = Palette.mark(ctx.settings.palette, reason).tone
 			table.insert(main_kids, U.text("ar-card-need is-t-" .. tone, need, "need"))
-		end
-		-- A classified turn's other requests, under the main one: the open
-		-- card lists each with its group word.
-		if open and not in_tray then
-			local others = Model.other_requests(agent)
-			if #others > 0 then
-				table.insert(main_kids, U.div("ar-card-reqs", request_rows(others), "reqs"))
-			end
 		end
 		-- A turn that ended with no text (one you stopped) still says where the
 		-- agent was: its current to-do.

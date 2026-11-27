@@ -1376,25 +1376,6 @@ function Model.more_requests(agent: C.Agent): number
 	return asks
 end
 
--- The requests the open card lists under its need sentence: every request but
--- the main one (Palette.main), in the agent's order, with its group word and
--- quote; an empty quote is skipped; at most LIMIT.requests.
-function Model.other_requests(agent: C.Agent): { { group: string, quote: string } }
-	local reason = agent.reason
-	local main = Palette.main(reason)
-	local out: { { group: string, quote: string } } = {}
-	if reason == nil or main == nil or Palette.group(reason) == nil or reason.requests == nil then
-		return out
-	end
-	for _, request in reason.requests do
-		local group = Palette.group_of(request.kind)
-		if request ~= main and group ~= nil and request.quote ~= "" and #out < C.LIMIT.requests then
-			table.insert(out, { group = group, quote = request.quote })
-		end
-	end
-	return out
-end
-
 -- The requests an `asks` reminder points back to (C.Reason.earlier), each with
 -- its group word and quote, in the agent's order; empty for any other reason.
 function Model.earlier_requests(agent: C.Agent): { { group: string, quote: string } }

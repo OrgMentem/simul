@@ -284,6 +284,30 @@ end
 -- error message"); lib/transcript.luau keeps the turn before it.
 Contracts.OMP_RESUME_NOTICE = "Previous OMP process exited before completing the turn."
 
+-- Tern may flatten `omp.turn.usage` into the assistant's text. Match only
+-- omp's final line: `[duration · ]N tok[ · $cost] this turn`.
+function Contracts.without_omp_turn_usage(text: string): string
+	local stop = string.find(text, " this turn[ \t\r\n]*$")
+	if stop == nil then
+		return text
+	end
+	local start = stop
+	while start > 1 and string.byte(text, start - 1) ~= 10 do
+		start -= 1
+	end
+	local line = string.sub(text, start, stop - 1)
+	local usage = string.match(line, "^%d+%.?%d*[dhms]%d*[hms]? · (.+)$") or line
+	if string.match(usage, "^%d+%.?%d*[KMB]? tok$") == nil
+		and string.match(usage, "^%d+%.?%d*[KMB]? tok · <?%$%d+%.%d%d$") == nil then
+		return text
+	end
+	local last = math.max(0, start - 2)
+	if last > 0 and string.byte(text, last) == 13 then
+		last -= 1
+	end
+	return string.sub(text, 1, last)
+end
+
 -- The open roster panes (kept from 0.13): `{ panes, excess }`, the served ones
 -- and those past LIMIT.roster_blocks. Writer: the block (host VM).
 Contracts.BLOCKS_KEY = "roster_blocks"

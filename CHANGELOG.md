@@ -1,5 +1,10 @@
 # Simul changelog
 
+## Changes in 0.282.1
+
+- **Cards show the final reply without omp's usage footer.** If the turn ends
+  without a reply, the footer no longer appears as the reply.
+
 ## Changes in 0.282.0
 
 - **The next card's header stands whole** (user, 2026-11-27: "the bottom

@@ -2465,6 +2465,22 @@ do
 	acks = cycle(box({ rec("900.b1.8", "text", { pane = 9 }) }), nil, ctx)
 	ack = ack_of(acks, "900.b1.8")
 	check("text: omp's resume notice is not the answer, the message before it is", ack.status == "done" and ack.text == "the real answer", show(ack))
+
+	local usage = "2h4m · 54K tok · $0.64 this turn"
+	world.messages[9] = { user("q"), assistant("I'll check."), assistant("**Verified.**\n" .. usage) }
+	acks = cycle(box({ rec("900.b1.9", "text", { pane = 9 }) }), nil, ctx)
+	ack = ack_of(acks, "900.b1.9")
+	check("text: the final reply keeps its Markdown but not omp's usage footer", ack.status == "done" and ack.text == "**Verified.**", show(ack))
+
+	world.messages[9] = { user("q"), assistant("I'll check."), assistant(usage) }
+	acks = cycle(box({ rec("900.b1.10", "text", { pane = 9 }) }), nil, ctx)
+	ack = ack_of(acks, "900.b1.10")
+	check("text: a turn with only a usage footer has no final reply", ack.status == "done" and ack.text == "", show(ack))
+
+	world.messages[9] = { user("q"), assistant("We used 54K tok this turn.\n54K tok this turn") }
+	acks = cycle(box({ rec("900.b1.11", "text", { pane = 9 }) }), nil, ctx)
+	ack = ack_of(acks, "900.b1.11")
+	check("text: a footer can omit time and cost without hiding prose about usage", ack.status == "done" and ack.text == "We used 54K tok this turn.", show(ack))
 end
 
 -- Other acts call their callback and ack done or failed.

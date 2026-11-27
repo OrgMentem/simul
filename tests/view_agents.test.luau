@@ -297,6 +297,17 @@ do
 	check("a detail of another pane is not shown", string.find(text_of(card_of(app_of(other), by_pane(other.list, 101))), "elsewhere", 1, true) == nil)
 end
 
+-- A finished turn with an answered question and no final reply.
+do
+	local ctx = ctx_of({ open = 101, detail = { pane = 101, text = "", cut = false, unavailable = false, pending = false,
+		stream = { items = {}, omitted = 0, answers = { { question = "Continue?", answer = "Yes" } }, answers_at = NOW } } })
+	local card = card_of(app_of(ctx), by_pane(ctx.list, 101))
+	local text = text_of(card)
+	check("a turn with no final reply still shows the answer to its question",
+		string.find(text, "Continue?", 1, true) ~= nil and string.find(text, "You answered", 1, true) ~= nil
+		and string.find(text, "Message unavailable", 1, true) == nil, text)
+end
+
 -- A dialog card: plain question and options, no editor; a tap on it is the way to its pane.
 do
 	for _, open in { false, true } do

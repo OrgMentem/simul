@@ -523,7 +523,9 @@ local function last_assistant(messages: { Message }, newest: boolean?): (string?
 			return nil, false
 		end
 		if message.role == "assistant" and type(message.text) == "string" and trim(message.text) ~= "" and trim(message.text) ~= C.OMP_RESUME_NOTICE then
-			local text = message.text
+			-- The footer belongs to omp's final assistant node, even when that
+			-- node has no reply. Do not substitute an earlier message for it.
+			local text = C.without_omp_turn_usage(message.text)
 			local limit = C.LIMIT.full_text
 			if #text <= limit then
 				return text, false

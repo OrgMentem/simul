@@ -58,6 +58,7 @@ type Derived = {
 	name: string,
 	project: string,
 	message: string?,
+	program: string?,
 	since: number, -- the spell `text` was chosen for (see of_spell)
 	facts: C.TurnFacts?,
 	stamp: number, -- the build that last used it
@@ -138,6 +139,8 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 	local source = message
 	if source ~= nil and string.match(source, "^%s*(.-)%s*$") == C.OMP_RESUME_NOTICE then
 		source = nil
+	elseif source ~= nil and agent.program == "omp" then
+		source = C.without_omp_turn_usage(source)
 	end
 	if facts ~= nil and type(facts.text) == "string" and of_spell(agent, facts) then
 		source = facts.text
@@ -180,6 +183,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		name = agent.name,
 		project = agent.project,
 		message = message,
+		program = agent.program,
 		since = agent.since,
 		facts = facts,
 		stamp = builds,
@@ -395,7 +399,8 @@ function WModel.build(input: Input): C.List
 	for _, agent in input.agents do
 		local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
 		local d = memo[agent.pane]
-		if d == nil or d.name ~= agent.name or d.project ~= agent.project or d.message ~= agent.last_message or d.since ~= agent.since or d.facts ~= facts then
+		if d == nil or d.name ~= agent.name or d.project ~= agent.project or d.message ~= agent.last_message
+			or d.program ~= agent.program or d.since ~= agent.since or d.facts ~= facts then
 			d = derive(agent, facts)
 			memo[agent.pane] = d
 		end

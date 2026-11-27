@@ -82,6 +82,7 @@ See [Why an agent needs you](../decides/index.md) for the reason labels.
 
 Without a quote, the card shows the start of the last message, or the current to-do if the turn ended without text.
 A dialog shows its question and options; see [Answer a dialog](dialogs.md).
+For omp, the open card shows the final reply when the agent writes one. It omits the turn's time, token count, and cost.
 
 ### Cache line: how much time remains
 

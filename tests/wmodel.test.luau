@@ -296,6 +296,20 @@ do
 	check("a later spell drops the older turn's text at once", find(build({ a }, facts), 1).text == nil)
 end
 
+-- Tern's flattened preview is only a fallback for omp's own reply.
+do
+	local since = NOW - 1000
+	local footer = "1.4s · 9.5K tok · <$0.01 this turn"
+	local a = finished(1, since, { program = "omp", last_message = footer })
+	check("the card has no preview when omp returned only a usage footer", find(build({ a }), 1).text == nil)
+	check("the card uses the current turn's real reply over a usage footer",
+		find(build({ a }, { [1] = tf({ turn_at = since, text = "**Verified.**" }) }), 1).text == "Verified.")
+	a.last_message = "**Verified.**\n" .. footer
+	check("the card preview keeps the reply without omp's usage footer", find(build({ a }), 1).text == "Verified.")
+	a.program = "claude"
+	check("another agent can use the same wording in its reply", string.find(find(build({ a }), 1).text or "", footer, 1, true) ~= nil)
+end
+
 -- The queue takes each card's reason where no cache decides.
 do
 	local since = NOW - 1000

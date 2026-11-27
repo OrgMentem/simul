@@ -331,6 +331,14 @@ do
 	root = tree(ctx)
 	local lanes = Fake.by_key(Fake.path(root, box_path(root, 1)) :: Fake.Node, "dots") :: Fake.Node
 	check("dots: only the lanes in the header", #Fake.by_class(lanes, "ar-pdot") == 3 and #Fake.by_class(lanes, "is-idle") == 0 and #Fake.by_class(lanes, "is-parked") == 0)
+	-- Cards by layer: the Agents card's line draws the same dots, not counts.
+	ctx.ui.layer_views, ctx.ui.pivot = nil, "layer"
+	local line = Fake.by_class(assert(Fake.by_key(tree(ctx), "l-agents")), "ar-lline")[1]
+	local by_layer = if line ~= nil then Fake.by_key(line, "dots") else nil
+	check("dots: cards by layer draw the lanes as dots, parked with idle", by_layer ~= nil and #Fake.by_class(by_layer, "ar-pdot") == 5
+		and #Fake.by_class(by_layer, "is-idle") == 2 and by_layer.p.title == "1 need you · 2 working · 2 idle"
+		and Fake.find(line, function(n) return n.p ~= nil and n.p.text == "2 working" end) == nil)
+	ctx.ui.pivot = nil
 	-- A lane's row box: a line for each agent in that lane, parked with idle.
 	local function line_keys(): string
 		local keys = {}

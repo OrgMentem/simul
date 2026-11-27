@@ -279,6 +279,31 @@ local function session_row(col: Facts.Column): boolean
 	return table.find(col.slots.row, Sources.SESSION_LINE) ~= nil
 end
 
+-- Agents' dots: one per agent (`list`: each one's state, needs, working,
+-- idle or parked), needs you first, then working, idle and parked, coloured
+-- by that state (projects.css), at most MAX_DOTS and then a count. They
+-- take no tap. nil with no agent.
+local MAX_DOTS = 12
+local DOT_ORDER: { [string]: number } = { needs = 1, working = 2, idle = 3, parked = 4 }
+local DOT_WORDS = { { "needs", "need you" }, { "working", "working" }, { "idle", "idle" }, { "parked", "parked" } }
+local function dots_of(list: { string }): any?
+	if #list == 0 then return nil end
+	table.sort(list, function(a: string, b: string): boolean return DOT_ORDER[a] < DOT_ORDER[b] end)
+	local n: { [string]: number } = { needs = 0, working = 0, idle = 0, parked = 0 }
+	for _, state in list do n[state] += 1 end
+	local kids: { any } = {}
+	for i = 1, math.min(#list, MAX_DOTS) do
+		table.insert(kids, U.el("span", { class = "ar-pdot is-" .. list[i], key = tostring(i) }))
+	end
+	if #list > MAX_DOTS then table.insert(kids, U.text("ar-pdots-more", "+" .. tostring(#list - MAX_DOTS), "more")) end
+	local said: { string } = {}
+	for _, part in DOT_WORDS do
+		if n[part[1]] > 0 then table.insert(said, tostring(n[part[1]]) .. " " .. part[2]) end
+	end
+	local title = table.concat(said, " · ")
+	return U.el("span", { class = "ar-pdots", key = "dots", title = title, attrs = { ["aria-label"] = title } }, kids)
+end
+
 -- A cell's facts: each bit's class names its kind (`is-branch`, `is-dirty`,
 -- `is-push`, `is-pr`, `is-issue`) and its tone (`is-bad`, `is-warn`,
 -- `is-accent`, `is-strong`). The built-ins keep their node keys. A bit with
@@ -303,8 +328,34 @@ local function fact_range(bits: { Facts.Bit }, first: number, last: number, titl
 	end
 	return out
 end
+
+-- Agents' counts by lane (`kind = "lane"`) are dots in cards by layer too,
+-- as under the project's name (user, 2026-11-27): one dots node where the
+-- first of them was, a dot per agent of each lane picked. The counts carry
+-- no parked agents of their own: those go with idle.
 local function bit_nodes(cell: Facts.Cell): { any }
-	return fact_range(cell.bits, 1, #cell.bits, if cell.tap then cell.title else nil)
+	local title = if cell.tap then cell.title else nil
+	local parts, vals = cell.parts, cell.vals
+	if parts == nil or vals == nil then return fact_range(cell.bits, 1, #cell.bits, title) end
+	local rest: { Facts.Bit } = {}
+	local list: { string } = {}
+	local at: number? = nil
+	for _, b in cell.bits do
+		if b.kind ~= "lane" then
+			table.insert(rest, b)
+			continue
+		end
+		if at == nil then at = #rest + 1 end
+		for _, id in Sources.LANES do
+			if (parts :: any)[id] == b then
+				for _ = 1, (vals :: any)[id] or 0 do table.insert(list, id) end
+			end
+		end
+	end
+	local out = fact_range(rest, 1, #rest, title)
+	local dots = dots_of(list)
+	if dots ~= nil then table.insert(out, at :: number, dots) end
+	return out
 end
 Projects.bit_nodes = bit_nodes
 Projects.column = column
@@ -695,33 +746,14 @@ end
 
 -- Agents' dots under the project's name: one per agent of the lanes it
 -- shows (`lanes`: Needs you, Working, Idle in its header; a parked agent
--- goes with Idle), needs you first, then working, idle and parked, coloured
--- by that state (projects.css), at most MAX_DOTS and then a count. They
--- take no tap: the header's fold does. nil with no agent to show.
-local MAX_DOTS = 12
-local DOT_ORDER: { [string]: number } = { needs = 1, working = 2, idle = 3, parked = 4 }
+-- goes with Idle). They take no tap: the header's fold does.
 local function dots_node(agents: { C.Agent }, lanes: { [string]: boolean }): any?
 	local list: { string } = {}
-	local n: { [string]: number } = { needs = 0, working = 0, idle = 0, parked = 0 }
 	for _, agent in agents do
 		local state = if agent.state == "parked" then "parked" elseif agent.lane == "needs" or agent.lane == "working" then agent.lane else "idle"
-		if not lanes[if state == "parked" then "idle" else state] then continue end
-		n[state] += 1
-		table.insert(list, state)
+		if lanes[if state == "parked" then "idle" else state] then table.insert(list, state) end
 	end
-	if #list == 0 then return nil end
-	table.sort(list, function(a: string, b: string): boolean return DOT_ORDER[a] < DOT_ORDER[b] end)
-	local kids: { any } = {}
-	for i = 1, math.min(#list, MAX_DOTS) do
-		table.insert(kids, U.el("span", { class = "ar-pdot is-" .. list[i], key = tostring(i) }))
-	end
-	if #list > MAX_DOTS then table.insert(kids, U.text("ar-pdots-more", "+" .. tostring(#list - MAX_DOTS), "more")) end
-	local said: { string } = {}
-	for _, part in { { "needs", "need you" }, { "working", "working" }, { "idle", "idle" }, { "parked", "parked" } } do
-		if n[part[1]] > 0 then table.insert(said, tostring(n[part[1]]) .. " " .. part[2]) end
-	end
-	local title = table.concat(said, " · ")
-	return U.el("span", { class = "ar-pdots", key = "dots", title = title, attrs = { ["aria-label"] = title } }, kids)
+	return dots_of(list)
 end
 
 -- The header folds the card to itself and unfolds it again: a tap anywhere

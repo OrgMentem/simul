@@ -193,8 +193,8 @@ chip sorts the projects inside each area and keeps the areas in their order.
   **Needs you**, **Working** or **Idle** for one line for each agent in
   that lane, and **Row** for **Last session** for the last past session
   line after them.
-  Its facts count the agents that need you, work, or are idle (dots in the
-  header, counts in cards by layer), and give the last past session's age.
+  Its facts count the agents that need you, work, or are idle (a dot for
+  each agent, in the header and in cards by layer), and give the last past session's age.
   Hover over the age to read the session's title and how many sessions
   there are. Its
   **New agent** fact is a button, not a count (see

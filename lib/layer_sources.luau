@@ -133,7 +133,8 @@ end
 -- no session in `recent_s`. Nil with no agent and no past session.
 -- In the header the counts by lane are dots (`kind = "lane"`): a dot for
 -- each agent in that lane under the project's name, which lib/v_projects.luau
--- draws (user, 2026-11-27); in cards by layer they stay counts. `new` and
+-- draws (user, 2026-11-27); in cards by layer they are dots too, from these
+-- counts (bit_nodes). `new` and
 -- `session` are no counts, and lib/v_projects.luau draws them too: `new`
 -- the button that opens the new-agent form in the project's primary
 -- folder, in the header or as a line after the agent lines; `session` the

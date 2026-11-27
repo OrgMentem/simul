@@ -121,4 +121,29 @@ do
 	check("5 the crew's card takes its most urgent member's place in needs you", #cards == 2 and cards[1] == root and cards[2] == plain)
 end
 
+-- 6. A focus view that splits a crew orders the rest by its own members.
+do
+	local FocusView = require("../lib/focus_view")
+	local lead, a, mid, b = agent(1, "LEAD: Release", 10, "working"), agent(2, "W1: Docs", 21, "waiting_input"), agent(3, "MID: Split", 21, "working"), agent(4, "W2: Tests", 22, "waiting_input")
+	local solo = agent(5, "SOLO: Notes", 23, "waiting_input")
+	lead.omp_session, mid.omp_session = "lead", "mid"
+	a.queue, solo.queue, b.queue = 3, 2, 1
+	for _, w in { { a, "lead", 1 }, { mid, "lead", 1 }, { b, "mid", 3 } } do
+		w[1].lineage = { parent_session = w[2], parent_pane = w[3], reports_to = "parent", spawn_id = "sp" .. w[1].pane, at = 1 }
+		w[1].reports_to = "parent"
+	end
+	for _, x in { lead, a, b, solo } do x.areas = { "dev" } end
+	mid.areas = { "ops" }
+	local source = list({ lead, a, mid, b, solo })
+	L.project(source, {})
+	local function order(l)
+		local out = {}
+		for _, x in Model.lane(l, "needs") do table.insert(out, tostring(x.pane)) end
+		return table.concat(out, ",")
+	end
+	check("6 whole, the crew stands at its first need's place", order(source) == "1,5", order(source))
+	local focused = FocusView.list(source, { "dev" }, nil)
+	check("6 split by a focus, the rest of the crew takes its own first need's place", focused ~= nil and order(focused) == "4,5,1", if focused ~= nil then order(focused) else "nil")
+end
+
 T.done()

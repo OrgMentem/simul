@@ -275,14 +275,21 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 		for _, edge in crew.edges do table.insert(edges, edge) end
 	end
 	Links.project(out, edges)
-	-- A crew keeps its place from the list in hand while the member that
-	-- gives it that place is in view: Arrival.hold's copy keeps the last row
-	-- of a member coming in, which the projection above does not count.
-	local shown: { [number]: boolean } = {}
-	for _, a in out.agents do shown[a.pane] = true end
+	-- A crew keeps its place from the list in hand unless the member that
+	-- gives it that place is in that list but not in this crew here (the
+	-- focus hides it, or splits the crew). Arrival.hold's copy keeps the last
+	-- row of a member coming in, or leaves a new one out, and the projection
+	-- above counts neither.
+	local listed: { [number]: boolean } = {}
+	for _, a in list.agents do listed[a.pane] = true end
+	local crew_of: { [number]: number } = {}
+	for _, crew in out.crews or {} do
+		for _, member in crew.members do crew_of[member] = crew.root end
+	end
 	for _, crew in out.crews or {} do
 		for _, from in list.crews or {} do
-			if from.root == crew.root and from.needs[1] ~= nil and shown[from.needs[1]] then crew.queue = from.queue end
+			local first = from.needs[1]
+			if from.root == crew.root and first ~= nil and (crew_of[first] == crew.root or not listed[first]) then crew.queue = from.queue end
 		end
 	end
 	facts.others = V.others(list.facts.others, view)

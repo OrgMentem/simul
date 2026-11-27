@@ -250,6 +250,25 @@ do
 	local focused = require("../lib/focus_view").list(held_again, { "dev" }, nil)
 	check("a focus view of the held copy keeps the crew's first place", focused ~= nil and order(focused :: any) == "106,102,101,103",
 		if focused ~= nil then order(focused :: any) else "nil")
+	-- So it does when the member that now needs you is new: the hold leaves
+	-- it out of the copy altogether.
+	local fresh = clone(before)
+	fresh.rev = 47
+	local gone = by_pane(fresh, 104)
+	gone.lane, gone.state, gone.reason, gone.queue = "working", "working", nil, nil
+	local new = clone(by_pane(fresh, 105))
+	new.pane, new.lane, new.state, new.reason, new.queue = 111, "needs", "idle", { kind = "asks", source = "rules" }, 1
+	new.lineage = { parent_session = "lead", parent_pane = 106, reports_to = "parent", spawn_id = "sp111", at = 1 }
+	table.insert(fresh.agents, new)
+	fresh.crews = { { root = 106, members = { 106, 104, 105, 111 }, needs = { 111, 106 }, lane = "needs", edges = {}, queue = 1 } }
+	clock = 50000
+	Arrival.hold(roster, before, "g:still")
+	Arrival.touch(roster)
+	clock = 50200
+	local held_new = Arrival.hold(roster, fresh, "g:47")
+	local focused_new = require("../lib/focus_view").list(held_new, { "dev" }, nil)
+	check("a focus view keeps it too while the hold leaves a new member out", held_new ~= nil and not pcall(by_pane, held_new, 111)
+		and focused_new ~= nil and order(focused_new :: any) == "106,102,101,103", if focused_new ~= nil then order(focused_new :: any) else "nil")
 end
 
 -- A banner on its way out whose header moves (a roll, or a card that lands

@@ -229,6 +229,27 @@ do
 	local held = Arrival.hold(roster, after, "g:45")
 	check("while the hold keeps 105's last row, the crew keeps its first place", held ~= nil and by_pane(held, 105).lane == "working"
 		and order(held) == "106,102,101,103", if held ~= nil then order(held) else "nil")
+	-- A focus view projects the held copy's rows again (its crews come from
+	-- spawn lineage): the lead needs you too (behind 101), and the crew keeps
+	-- its first place there as well.
+	for _, list in { before, after } do
+		local lead = by_pane(list, 106)
+		lead.own_lane, lead.state, lead.reason, lead.queue, lead.omp_session = "needs", "idle", { kind = "done", source = "rules" }, 3, "lead"
+		by_pane(list, 101).queue, by_pane(list, 103).queue = 4, 5
+		for _, pane in { 104, 105 } do
+			local member = by_pane(list, pane)
+			member.lineage, member.reports_to = { parent_session = "lead", parent_pane = 106, reports_to = "parent", spawn_id = "sp" .. pane, at = 1 }, "parent"
+		end
+		for _, agent in list.agents do agent.areas = { "dev" } end
+	end
+	after.crews[1].needs = { 105, 106 }
+	clock = 40000
+	Arrival.touch(roster)
+	clock = 40200
+	local held_again = Arrival.hold(roster, after, "g:46")
+	local focused = require("../lib/focus_view").list(held_again, { "dev" }, nil)
+	check("a focus view of the held copy keeps the crew's first place", focused ~= nil and order(focused :: any) == "106,102,101,103",
+		if focused ~= nil then order(focused :: any) else "nil")
 end
 
 -- A banner on its way out whose header moves (a roll, or a card that lands

@@ -113,7 +113,8 @@ do
 	local failed = HealthLayers.health_fact(probe(function(v: any) v.ok = false; v.error = "omp took too long" end), CWD, NOW, nil)
 	check("health: a failed probe says why, with a refresh action", failed.bits[1].tone == "bad" and string.find(failed.title, "omp took too long", 1, true) ~= nil and failed.actions[1].kind == "refresh")
 	local good = HealthLayers.health_fact(probe(), CWD, NOW, nil)
-	check("health: all passing is quiet, with no items", good.quiet == true and good.items == nil and good.bits[1].text == "3 checks pass", good.bits[1].text)
+	check("health: all passing is quiet, with no failing lines and a line per passing check", good.quiet == true and good.items == nil and good.lines.failing == nil
+		and #good.lines.passing == 3 and good.parts.failing.text == "3 checks pass" and good.parts.passing.text == "3 pass" and good.bits[1].text == "3 checks pass", good.bits[1].text)
 	local old = HealthLayers.health_fact(probe(function(v: any) v.at = NOW - 3 * 86400 end), CWD, NOW, nil)
 	check("health: a stale probe that passes says its age, not quiet, with Probe", old.quiet == nil and old.bits[1].text == "Probed 3d ago" and old.actions[1].kind == "refresh", old.bits[1].text)
 
@@ -121,9 +122,9 @@ do
 		v.files.shadowed = { { path = CWD .. "/CLAUDE.md", by = MINE } }
 		v.orphans = { { path = "/wt/a", reason = "leftover" } }
 	end), CWD, NOW, 24000)
-	check("health: failing checks count in red; each is an item", bad.bits[1].text == "3 failing" and bad.bits[1].tone == "bad" and #bad.items == 3, bad.bits[1].text)
+	check("health: failing checks count in red; each is a line of Failing checks", bad.bits[1].text == "3 failing" and bad.bits[1].tone == "bad" and #bad.lines.failing == 3 and bad.parts.failing == bad.bits[1], bad.bits[1].text)
 	local by: { [string]: any } = {}
-	for _, item in bad.items do by[item.key] = item end
+	for _, item in bad.lines.failing do by[item.key] = item end
 	local fix = by.budget.actions[1]
 	check("health: an agent fix is a draft in the folder, never a send", fix.kind == "draft" and fix.cwd == CWD and fix.label == "Fix" and string.find(fix.prompt, "budget of 24k", 1, true) ~= nil)
 	local remove = by.worktrees.actions[1]
@@ -142,8 +143,8 @@ do
 		v.orphans = { { path = "/wt/a", reason = "x" }, { path = "/wt/b", reason = "x" } }
 		v.files.shadowed = { { path = CWD .. "/CLAUDE.md", by = MINE }, { path = CWD .. "/.cursorrules" } }
 	end), CWD, NOW, 24000)
-	check("health: past three failing checks, a last item points to the page", #many.items == 4 and many.items[4].key == "more" and many.items[4].text == "1 more on the page")
-	for _, item in many.items do
+	check("health: past three failing checks, a last line points to the page", #many.lines.failing == 4 and many.lines.failing[4].key == "more" and many.lines.failing[4].text == "1 more on the page")
+	for _, item in many.lines.failing do
 		if item.key == "worktrees" then
 			check("health: several worktrees get icon-only Remove buttons", item.actions[1].label == "" and item.actions[2].label == "")
 		end

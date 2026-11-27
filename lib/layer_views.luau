@@ -145,11 +145,11 @@ end
 LayerViews.LANES = { "needs", "working", "idle" }
 
 -- The facts on a layer card: the row's picks except its lines and buttons
--- (a col of kind `action`, Agents' new agent, and a col's row form, Agents'
--- last-session line), else the layer's suggestions. Lists and tables with
--- neither show all non-trend values (a bits-only layer: its own facts);
--- bars keep the suggested bar.
-local NO_FACT: { [string]: boolean } = { action = true }
+-- (a col of kind `action`, Agents' new agent, or `buttons`, Run's
+-- commands, and a col's row form, Agents' last-session line), else the
+-- layer's suggestions. Lists and tables with neither show all non-trend
+-- values (a bits-only layer: its own facts); bars keep the suggested bar.
+local NO_FACT: { [string]: boolean } = { action = true, buttons = true }
 LayerViews.NO_FACT = NO_FACT
 function LayerViews.row_facts(row: { string }, suggested: { string }?, cols: { any }, every: boolean?): { string }
 	local skip: { [string]: boolean } = { [LayerViews.LINES] = true }

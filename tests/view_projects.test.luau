@@ -1147,8 +1147,10 @@ do
 		local root = tree(ctx)
 		return Fake.path(root, box_path(root, 1) .. ".head") :: Fake.Node
 	end
-	-- Git's facts put in the header (lib/layer_views.luau): a widget beside the name.
-	ctx.ui.layer_views = { git = { head = { "branch", "changed", "push" }, row = { "-none" } } }
+	-- Git's facts put in the header (lib/layer_views.luau): a widget beside
+	-- the name; Forge in its row, so the header holds Git's alone.
+	local FORGE_ROW = { head = { "-none" }, row = { "pr", "is" } }
+	ctx.ui.layer_views = { git = { head = { "branch", "changed", "push" }, row = { "-none" } }, forge = FORGE_ROW }
 	local function git_widget(): Fake.Node? return Fake.by_key(head(), "preview-git") end
 	check("layers: a clean default branch renders no git widget", git_widget() == nil and Fake.by_key(head(), "preview") == nil)
 	git.d = 2
@@ -1174,7 +1176,7 @@ do
 	-- apart from the layers' order.
 	do
 		local Layout = require("../lib/layout")
-		ctx.ui.layer_views = { git = { head = { "branch", "changed", "push" }, row = { "-none" } }, tracker = { head = { "-own" }, row = { "-none" } } }
+		ctx.ui.layer_views = { git = { head = { "branch", "changed", "push" }, row = { "-none" } }, tracker = { head = { "-own" }, row = { "-none" } }, forge = FORGE_ROW }
 		local function widget_ids(): string
 			local out: { string } = {}
 			for _, w in (Fake.by_key(head(), "preview") :: Fake.Node).c do
@@ -1189,7 +1191,29 @@ do
 		check("layout: no file puts the layers' order back", widget_ids() == "preview-git,preview-tracker", widget_ids())
 	end
 	ctx.ui.layer_views = classic()
-	check("layers: by default git is a row, not a header widget", git_widget() == nil and Fake.by_key(tree(ctx), "lr-git") ~= nil)
+	check("layers: by default git's counts are a header widget, not a row", git_widget() ~= nil and Fake.by_key(tree(ctx), "lr-git") == nil)
+	ctx.ui.layer_views.forge = FORGE_ROW
+	-- Each git count's row form is its lines: the changed files (a tap opens
+	-- one; a deleted one does the row's act), then the commits to push and a
+	-- count of the rest; in the header alone, no lines.
+	do
+		local g = git :: any
+		g.f = { { x = ".M", p = "lib/a.luau" }, { x = "D.", p = "old.txt" } }
+		g.c = { { h = "abc1234", s = "Fix the build" } }
+		g.s = "Fix the build"
+		ctx.ui.layer_views = { git = { head = { "branch" }, row = { "changed", "push" } }, forge = FORGE_ROW }
+		local block = Fake.by_key(tree(ctx), "lr-git") :: Fake.Node
+		local file = Fake.by_key(block, "i-f:lib/a.luau") :: Fake.Node
+		local gone = Fake.by_key(block, "i-f:old.txt") :: Fake.Node
+		check("git lines: a changed file opens, a deleted one does the row's act",
+			file ~= nil and string.match(Fake.act(file) or "", "^layer%-act=git|") ~= nil and Fake.act(Fake.by_key(gone, "b") :: Fake.Node) == "git=/work/alpha")
+		check("git lines: the commits to push, then how many more", Fake.by_key(block, "i-c:abc1234") ~= nil
+			and Fake.text(Fake.by_key(block, "i-c:more") :: Fake.Node) == "2 more commits")
+		ctx.ui.layer_views = { git = { head = { "changed", "push" }, row = { "-none" } }, forge = FORGE_ROW }
+		check("git lines: the header alone draws no lines", Fake.by_key(tree(ctx), "lr-git") == nil and git_widget() ~= nil)
+		ctx.ui.layer_views = classic()
+		ctx.ui.layer_views.forge = FORGE_ROW
+	end
 	ctx.ui.layers.git = nil
 	local function labels_of(group: Fake.Node?): string
 		if group == nil then return "" end
@@ -1202,7 +1226,7 @@ do
 	local function row_of(id: string): Fake.Node?
 		return Fake.by_key(tree(ctx), "lr-" .. id)
 	end
-	check("layers: the provider and forge are rows by default, with no header line", row_of("tracker") ~= nil and row_of("forge") ~= nil and Fake.by_key(tree(ctx), "work") == nil)
+	check("layers: the provider is a row by default, and forge where you put it, with no header line", row_of("tracker") ~= nil and row_of("forge") ~= nil and Fake.by_key(tree(ctx), "work") == nil)
 	do
 		-- Its rows are j/k stops after the card's agents, each with the act ⏎ does.
 		local ids, acts = {}, {}
@@ -1255,7 +1279,7 @@ do
 	facts_alpha.title = nil
 	check("layers: with no title the tooltip names the provider and its facts", (row_of("tracker") :: Fake.Node).p.title == "Tracker: P0 1 · P1 2 · 7 open")
 	-- Four facts across layers fit without a count or another row.
-	ctx.ui.layer_views = { tracker = { head = { "-own" }, row = { "-none" } }, forge = { head = { "pr" } } }
+	ctx.ui.layer_views = { tracker = { head = { "-own" }, row = { "-none" } }, forge = { head = { "pr" }, row = { "pr", "is" } } }
 	local widgets = Fake.by_key(head(), "preview") :: Fake.Node
 	check("layers: four header facts have no disclosure and no duplicate row",
 		Fake.by_key(head(), "fact-count") == nil and Fake.by_key(tree(ctx), "widgets") == nil)
@@ -1274,15 +1298,16 @@ do
 	widgets = Fake.by_key(head(), "preview") :: Fake.Node
 	check("layers: your order moves the header widgets", widgets.c[1].p.key == "preview-forge" and widgets.c[2].p.key == "preview-tracker")
 	ctx.ui.layer_views = { tracker = { place = "off" } }
-	check("layers: a layer saved off before 0.196.0 shows nothing on project cards", row_of("tracker") == nil and Fake.by_key(head(), "preview") == nil and row_of("forge") ~= nil)
+	local function forge_widget(): Fake.Node? return Fake.by_key(head(), "preview-forge") end
+	check("layers: a layer saved off before 0.196.0 shows nothing on project cards", row_of("tracker") == nil and Fake.by_key(head(), "preview-tracker") == nil and forge_widget() ~= nil)
 	ctx.ui.layer_views = nil
 	ctx.ui.layers.tracker = nil
-	check("layers: forge alone keeps its row without the provider", row_of("tracker") == nil and row_of("forge") ~= nil)
+	check("layers: forge alone keeps its counts without the provider", row_of("tracker") == nil and forge_widget() ~= nil)
 	ctx.ui.layers.tracker, ctx.ui.layers.forge = true, nil
-	check("layers: a provider alone has no PRs", row_of("forge") == nil and row_of("tracker") ~= nil)
+	check("layers: a provider alone has no PRs", forge_widget() == nil and row_of("tracker") ~= nil)
 	ctx.ui.layers.forge = true
 	ctx.layers.providers = {}
-	check("layers: a provider that is gone shows nothing, even with its chip saved on", row_of("tracker") == nil and row_of("forge") ~= nil)
+	check("layers: a provider that is gone shows nothing, even with its chip saved on", row_of("tracker") == nil and forge_widget() ~= nil)
 	local Top = require("../lib/v_top")
 	local function names(): string
 		local out: { string } = {}

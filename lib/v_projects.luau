@@ -421,6 +421,18 @@ local function layer_row(col: Facts.Column, cell: Facts.Cell, cwd: string, ctx: 
 		U.el("span", { class = "ar-lrow-name", text = col.label, title = if cell.tap then cell.title else col.label, key = "name" }),
 	}
 	for _, node in Shapes.facts(col, cell, bit_nodes, true) do table.insert(kids, node) end
+	-- A value made of parts in the row is its stacked bar (Context's start:
+	-- every project, the folders above, the project), on the bars card's
+	-- scale and with its mark.
+	if cell.vals ~= nil then
+		for _, id in col.slots.row do
+			for _, c in col.fact_cols do
+				if c.id == id and c.stack ~= nil and type(cell.vals[id]) == "number" then
+					table.insert(kids, Shapes.stacked(col, c, cell.vals, Shapes.max_of(col, id)))
+				end
+			end
+		end
+	end
 	-- The folder's actions, then its items under the row (Health's failing
 	-- checks).
 	local acts = Shapes.actions(col, cwd, nil, cell.actions)

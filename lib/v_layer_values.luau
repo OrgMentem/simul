@@ -31,12 +31,20 @@ local function act(id: string, what: string, arg: string): string
 	return "layer-view=" .. id .. ":" .. what .. ":" .. arg
 end
 
--- The facts a layer's slots can hold, in its order.
+-- The facts a layer's slots can hold, in its order: its named facts, or
+-- its own bits as one fact (LayerViews.OWN) when it names none, or while a
+-- slot still holds them (a choice saved before the layer named its facts).
 local function facts_of(col: any): { any }
 	local out: { any } = {}
-	if col.view.facts == nil and not col.own_rows then table.insert(out, { id = LayerViews.OWN, label = "Layer facts", own = true }) end
+	local named = false
 	for _, c in col.fact_cols do
-		if c.kind ~= "trend" then table.insert(out, c) end
+		if c.kind ~= "trend" and c.id ~= LayerViews.OWN then named = true end
+	end
+	local slots = col.slots or { head = {}, row = {} }
+	local saved = table.find(slots.head, LayerViews.OWN) ~= nil or table.find(slots.row, LayerViews.OWN) ~= nil
+	if not col.own_rows and (not named or saved) then table.insert(out, { id = LayerViews.OWN, label = "Layer facts", own = true }) end
+	for _, c in col.fact_cols do
+		if c.kind ~= "trend" and c.id ~= LayerViews.OWN then table.insert(out, c) end
 	end
 	return out
 end
@@ -47,13 +55,14 @@ local function slot_id(f: any, what: string): string
 	return if what == "row" and f.row ~= nil then f.row else f.id
 end
 
--- Whether fact `f` can go in `what`: lines have no header form, and a
--- layer with lines of its own has only its lanes (their agents' lines), its
--- buttons (Agents' new agent, as a line after the agent lines) and its
--- facts' row forms in its row.
+-- Whether fact `f` can go in `what`: every fact but buttons (kind
+-- `buttons`, Run's commands) has a header form; a layer with lines of its
+-- own has only its lanes (their agents' lines), its buttons (Agents' new
+-- agent, as a line after the agent lines) and its facts' row forms in its
+-- row.
 local function fits(col: any, f: any, what: string): boolean
-	if what == "head" then return not f.lines end
-	return not col.own_rows or f.lines == true or f.lane == true or f.row ~= nil or LayerViews.NO_FACT[f.kind or ""] == true
+	if what == "head" then return f.kind ~= "buttons" end
+	return not col.own_rows or f.lane == true or f.row ~= nil or LayerViews.NO_FACT[f.kind or ""] == true
 end
 
 -- Apply one click to the slot as it stands now, not as it was drawn.
@@ -82,13 +91,19 @@ function Values.toggle(ui: any, layer: string, what: string, id: string): boolea
 	return false
 end
 
--- An example of a fact: the first folder (by path) that has it.
+-- An example of a fact: the first folder (by path) that has it, one whose
+-- value is not zero before one whose value is.
 local function example(col: any, f: any): string
-	if f.lines or f.own then return "" end
+	if f.own then return "" end
 	local first: string? = nil
+	local zero = true
 	for cwd, cell in col.cells do
 		local has = if cell.parts ~= nil then cell.parts[f.id] ~= nil else cell.vals ~= nil and cell.vals[f.id] ~= nil
-		if has and (first == nil or cwd < first) then first = cwd end
+		if not has then continue end
+		local z = cell.parts == nil and cell.vals[f.id] == 0
+		if first == nil or (zero and not z) or (z == zero and cwd < first) then
+			first, zero = cwd, z
+		end
 	end
 	if first == nil then return "" end
 	local cell = col.cells[first]
@@ -128,7 +143,7 @@ local function slot_box(col: any, f: any, what: string, key: string, place: stri
 	local id = slot_id(f, what)
 	local label = (string.gsub(f.label, "^%u%l", string.lower))
 	if table.find(slot, id) ~= nil then return box(key, true, "Hide " .. label .. " from the " .. place, act(col.id, what, id)) end
-	if not f.lines and count(slot) >= LayerViews.MAX_FACTS then
+	if count(slot) >= LayerViews.MAX_FACTS then
 		return box(key, false, "The " .. place .. " holds " .. tostring(LayerViews.MAX_FACTS) .. " facts", nil, true)
 	end
 	return box(key, false, "Show " .. label .. " in the " .. place, act(col.id, what, id))

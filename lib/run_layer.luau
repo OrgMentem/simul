@@ -330,7 +330,13 @@ end
 -- One folder's fact; nil with no command and no run. `open`: its other
 -- commands are open (`⋯ N more`). `window`: the roster's home window,
 -- whose runs alone it shows (the window that runs them answers its outbox).
-function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?): any?
+-- Its facts (user, 2026-11-27): `running`, a chip for each run that goes
+-- (its row form: a line for each run that did not fail, with Open, Log and
+-- Stop or ↻ and ✕); `failed`, a chip for each failed run (its row form:
+-- their lines); `commands`, the row only (kind `buttons`): the command
+-- buttons, `⋯ N more` and its list, and +. `commands`: whether the row
+-- holds `commands`, so the buttons show (nil: they do).
+function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?, commands: boolean?): any?
 	local LayerAct = require("./layer_act")
 	local cmds = RunLayer.commands(cwd, now)
 	local runs: { Run } = {}
@@ -340,16 +346,22 @@ function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?)
 	if #cmds == 0 and #runs == 0 then return nil end
 	table.sort(runs, function(x: Run, y: Run): boolean return x.started > y.started end)
 	local bits: { C.LayerBit } = {}
+	local going_bits: { C.LayerBit } = {}
+	local failed_bits: { C.LayerBit } = {}
 	local going, failed = 0, 0
 	for _, r in runs do
 		if live(r) then
 			going += 1
-			table.insert(bits, { text = "● " .. r.label .. port(r.url), tone = "accent",
-				act = LayerAct.id(RunLayer.ID, cwd, r.key, 0, if r.url ~= nil then "open" else "log") })
+			local bit = { text = "● " .. r.label .. port(r.url), tone = "accent",
+				act = LayerAct.id(RunLayer.ID, cwd, r.key, 0, if r.url ~= nil then "open" else "log") }
+			table.insert(bits, bit)
+			table.insert(going_bits, bit)
 		elseif r.status == "failed" then
 			failed += 1
-			table.insert(bits, { text = r.label .. " ✗" .. (if r.code ~= nil then tostring(r.code) else ""), tone = "bad",
-				act = LayerAct.id(RunLayer.ID, cwd, r.key, 0, "log") })
+			local bit = { text = r.label .. " ✗" .. (if r.code ~= nil then tostring(r.code) else ""), tone = "bad",
+				act = LayerAct.id(RunLayer.ID, cwd, r.key, 0, "log") }
+			table.insert(bits, bit)
+			table.insert(failed_bits, bit)
 		end
 	end
 	local p = pins()[cwd]
@@ -370,15 +382,17 @@ function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?)
 	end
 	local name = string.match(cwd, "([^/]+)/*$") or cwd
 	table.insert(actions, a("add", "", "plus", "add", "Add a command for " .. name))
-	local items: { C.LayerItem } = {}
+	local going_lines: { C.LayerItem } = {}
+	local failed_lines: { C.LayerItem } = {}
 	for _, r in runs do
 		local sub, tone = RunLayer.state_line(r, now)
-		table.insert(items, {
+		table.insert(if r.status == "failed" and not live(r) then failed_lines else going_lines, {
 			key = r.key, text = r.label, sub = sub .. "  ·  " .. r.cmd, tone = tone,
 			actions = run_actions(r),
 			tap = a("log", "", "terminal", "tap", "Show its terminal"),
 		})
 	end
+	local command_lines: { C.LayerItem } = {}
 	if open then
 		local pinned: { [string]: boolean } = {}
 		for _, k in p or {} do pinned[k] = true end
@@ -387,7 +401,7 @@ function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?)
 			local acts = { a("run", "Run", "play", "run", "Run `" .. c.cmd .. "` once, without a pin") }
 			table.insert(acts, if pinned[c.key] then a("unpin", "Unpin", "x", "pin", "Take its button off the row")
 				else a("pin", "Pin", "star", "pin", "Give it a button on the row"))
-			table.insert(items, { key = "more:" .. c.key, text = c.label,
+			table.insert(command_lines, { key = "more:" .. c.key, text = c.label,
 				sub = c.cmd .. (if on_row[c.key] then "  ·  on the row" else "") .. (if c.yours then "  ·  yours" else ""), actions = acts })
 		end
 	end
@@ -402,10 +416,16 @@ function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?)
 		-- A run keeps its line, with ↻ and ✕, until you close it.
 		quiet = #runs == 0,
 		vals = { running = going, failed = failed },
-		items = items,
-		actions = actions,
+		parts = {},
+		many = { running = going_bits, failed = failed_bits },
+		lines = { running = going_lines, failed = failed_lines, commands = command_lines },
+		actions = if commands ~= false then actions else nil,
 	}
 end
+
+-- Its facts and their place by default: every run's chip and line, and
+-- the command buttons, in the row (as before they were facts).
+local VIEW = { shape = "list", bar = "running", facts = { "running", "failed" }, row = { "running", "failed", "commands" } }
 
 -- The source (lib/layer_sources.luau): on by default; every carded folder
 -- with a command or a run, and every folder with a run.
@@ -422,16 +442,24 @@ function RunLayer.answer(ctx: any): any
 			if live(r) then any_live = true end
 		end
 	end
+	-- The command buttons show while the row holds the commands (or the
+	-- layer's own facts, a choice saved before it named them).
+	local slots = LayerViews.slots(ctx.ui or {}, { id = RunLayer.ID, own_rows = false, view = VIEW })
+	local commands = table.find(slots.row, "commands") ~= nil or table.find(slots.row, LayerViews.OWN) ~= nil
 	for _, cwd in folders do
-		if dirs[cwd] == nil then dirs[cwd] = RunLayer.fact(cwd, now, open[cwd] == true, window) end
+		if dirs[cwd] == nil then dirs[cwd] = RunLayer.fact(cwd, now, open[cwd] == true, window, commands) end
 	end
 	-- No command and no run anywhere: no column, as for a provider with no
 	-- answer yet.
 	if next(dirs) == nil then return nil end
 	return {
 		cols = { { id = "running", label = "Running" }, { id = "failed", label = "Failed" } },
-		fact_cols = { { id = LayerViews.OWN, label = "Runs" } },
-		view = { shape = "list", bar = "running", facts = { LayerViews.OWN } },
+		fact_cols = {
+			{ id = "running", label = "Runs", lines = true },
+			{ id = "failed", label = "Failed runs", lines = true },
+			{ id = "commands", label = "Commands", kind = "buttons", lines = true },
+		},
+		view = VIEW,
 		dirs = dirs,
 		actions = if any_live then { a("stop-all", "Stop all", "stop", "stop-all", "Stop every run Simul started") } else nil,
 	}

@@ -271,6 +271,28 @@ do
 	check("a provider's explicit numeric zero is still a valid example", example() == "0")
 end
 
+-- A provider's example prefers a folder whose value is not zero; a layer
+-- that names its facts has no "Layer facts" line unless a slot still holds
+-- it; the card row shows only in cards by layer.
+do
+	local col: any = { id = "p", view = { facts = { "p0" } }, cols = {}, slots = { head = {}, row = { "p0" } },
+		fact_cols = { { id = "p0", label = "P0" }, { id = "open", label = "Open" } },
+		cells = { ["/a"] = { vals = { p0 = 0 } }, ["/b"] = { vals = { p0 = 3 } } } }
+	local root = U.div("root", Sheet.rows({}, col), "root")
+	check("example: a value that is not zero first", Fake.text(Fake.by_key(Fake.by_key(root, "f-p0"), "x")) == "3")
+	check("a layer that names its facts has no Layer facts line", Fake.by_key(root, "f--own") == nil)
+	col.slots.row = { "-own" }
+	root = U.div("root", Sheet.rows({}, col), "root")
+	check("a saved Layer facts choice keeps its line to untick", Fake.by_key(root, "f--own") ~= nil)
+	col.cols = { { id = "p0", label = "P0" }, { id = "open", label = "Open" } }
+	check("the card row hides in cards by project", Fake.by_key(U.div("root", Sheet.rows({}, col), "root"), "card") == nil
+		and Fake.by_key(U.div("root", Sheet.rows({ pivot = "layer" }, col), "root"), "card") ~= nil)
+	local Sources = require("../lib/layer_sources")
+	local p = Sources.provider({ id = "t", label = "T", icon = "x", title = "T", every = 60, forge = false, dirs = {},
+		cols = { { id = "p0", label = "P0" }, { id = "w", label = "W", kind = "trend" } } } :: any)
+	check("a provider that names values and no facts shows its values", table.concat((p.answer({} :: any) :: any).view.facts, ",") == "p0")
+end
+
 -- Agents' sheet: Needs you, Working and Idle in the header by default (its
 -- dots) and nothing in the row; one line for the last session, its age in
 -- the header and its line in the row, and no lines of its title or of the

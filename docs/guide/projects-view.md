@@ -202,10 +202,16 @@ chip sorts the projects inside each area and keeps the areas in their order.
   project with an agent that needs you to open that agent's card, the one
   that needs you most.
 - **git** shows a non-default branch, `●N` changed files (including
-  untracked files), and `↑N` commits to push. Zero counts stay hidden.
+  untracked files), and `↑N` commits to push, beside the project's name.
+  Zero counts stay hidden.
   Changes take the warning colour when no agent works in the project.
   Hover for the branch, counts, and last commit age. Select the facts
-  to open the folder in Tern's Git block.
+  to open the folder in Tern's Git block. Check **Row** for a count in the
+  layer's sheet to list it under the Git row: **Changed files** gives a
+  line for each changed file (its status letter and path; select one to
+  open it, except a deleted file), **Commits to push** a line for each
+  commit, and **Last commit** its subject. Git lists up to eight of each,
+  then a line with how many more, which opens the Git block.
   Git checks up to 64 folders at a time. It gives visible cards priority
   and keeps earlier results while it checks the other folders.
   If a batch times out, Git checks smaller groups. If one folder times
@@ -217,10 +223,18 @@ chip sorts the projects inside each area and keeps the areas in their order.
   program.
 - **run** shows the commands you can run in the project, and the runs
   that Simul started. See [Run commands](#run-commands).
-- A provider's layer shows its own facts. Facts and buttons wrap, and
+- A provider's layer shows each value it names, once: a plain count says
+  its name (`P0 1`), and a zero count stays hidden. A provider that names
+  no values shows its own facts. Facts and buttons wrap, and
   you can hover over clipped text to read it in full. If a folder has
-  more than eight items, select **N more** to see the rest.
-- **forge** shows open pull requests and issues for the project's `origin`.
+  more than eight items, select **N more** to see the rest. A provider can
+  give a value lines of its own, which show under its row when you check
+  **Row** for that value (see [layer providers](../reference/layer-providers.md)).
+- **forge** shows open pull requests and issues for the project's
+  `origin`, beside the project's name. Check **Row** for **PRs** or
+  **Issues** to list the eight updated last under the Forge row, each with
+  its number and title; select one to open its page, or the last line to
+  open the list on the forge.
   Zero counts stay hidden. This chip needs `gh`, a Forgejo token, or a
   provider that supplies the counts. For Forgejo or Gitea, put the token
   on one line in `$XDG_CONFIG_HOME/simul/forgejo/<host>` (usually
@@ -264,6 +278,12 @@ servers (`dev`, `start`, `serve`, `docs`, `preview`), then `test`, then
 `build`. Select **⋯ N more** to show every command, each with **Run** (to
 run it once) and **Pin**. Select **Less** to close the list.
 
+The Run sheet has three facts, all in the row by default. **Runs** shows
+`● docs:8000` for each run that goes (in the header too, if you check it)
+and a line for each run that did not fail. **Failed runs** shows `test ✗1`
+and a line for each failed run. **Commands** is the row only: the command
+buttons, **⋯ N more** and **+**. Uncheck it to keep only the runs.
+
 When you run a command, Simul opens a shell in the folder, types the
 command, and puts the shell in Tern's deck. Your view does not move. The
 command keeps running in no tab. Tern's deck and the Run row show it:
@@ -302,18 +322,25 @@ until you turn them on. While one is on, Simul asks omp for a new reading
 of each project card's folder that has none or a reading older than a
 day, one folder at a time.
 
-- **health** is a row on each project card. It counts the failing checks
-  in red ("2 failing"), and each failing check stands under the row with
-  its fixes as buttons: **Fix** opens the new-agent form with a message
+- **health** is a row on each project card. Its facts: **Failing checks**
+  counts them in red ("2 failing", or "4 checks pass" when none fail), and
+  in the row each failing check stands under it with its fixes as buttons:
+  **Fix** opens the new-agent form with a message
   in the project folder, the file button opens the file, and **Remove** on
   a leftover worktree opens a message that asks an agent to remove it. No
   fix runs until you send. After three checks, a last line points to the
-  page. A project whose checks all pass is quiet. A reading older than a
-  day shows its age and a button that takes a new reading. Its card in
+  page. **Passing checks** says how many pass, and in the row lists them.
+  **Reading** shows a reading that needs a look: none yet, one under
+  way, one that failed, or one older than a day, with a button that takes
+  a new reading. By default the row holds Failing checks and Reading.
+  A project whose checks all pass is quiet. Its card in
   cards by layer has a button that takes a new reading of every project.
   Select the row to open the project page at its checks.
-- **context** shows what a new agent starts with, as one bar for each
-  project in cards by layer. Each bar has three parts: what every project
+- **context** shows what a new agent starts with: its size beside the
+  project's name, and one bar for each project in cards by layer. Check
+  **Row** for **Start** to show the bar under the project too. **Folders
+  above** and **Project** give the size of those two parts. Each bar has
+  three parts: what every project
   starts with (the start of a new agent in an empty folder: omp's prompt,
   tools, your own skills, MCP servers and files), what the folders above
   the project add (an area's `AGENTS.md`, and the skills and MCP servers of
@@ -338,18 +365,22 @@ A layer that is on has a pen on its row in the eye's menu. Select the pen to
 open the layer's sheet. Its rows:
 
 - **Facts** lists the facts that the layer can show, each with an example
-  from your projects. Check **Header** to show a fact in the project's
+  from your projects (one that is not zero, when a project has one).
+  Check **Header** to show a fact in the project's
   header. The header shows up to four facts on one line. Select **+N**
   to show the remaining facts below it. Check **Row** to show a fact in the layer's row
-  and in cards by layer. A fact can be in both places.
-  For Agents, each fact has two forms. **Needs you**, **Working** and
+  and in cards by layer. A fact can be in both places. Many facts have
+  two forms: a short one in the header, and in the row the same fact with
+  its lines under the row (Health's failing checks, Git's changed files,
+  Forge's pull requests, Run's runs).
+  For Agents, **Needs you**, **Working** and
   **Idle** are dots under the name in the header, and a line for each agent
   of that lane in the row. **Last session** is the session's age in the
   header, and the last session line in the row. With no box checked, the layer is not on project
   cards. The undo button gives back the layer's own facts.
-- The columns row sets the layer's card in cards by layer: **List**,
+- In cards by layer, the columns row sets the layer's card: **List**,
   **Table** or **Bars**, when the layer gives values for them. Every card
-  is one column wide.
+  is one column wide. In cards by project the row does not show.
 - A provider can offer options, such as a time window. Each window
   highlights the value Simul sent in the last run. Before the first run,
   no value is highlighted. If windows have different values, the choice

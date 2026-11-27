@@ -19,13 +19,16 @@ local Sources = {}
 -- `tone`: bad, warn, accent or strong.
 export type Bit = C.LayerBit
 -- One folder's facts: a provider's `dirs.*` (bits, title, quiet, vals,
--- tones, weight, items, tap, actions), plus what only a built-in gives: `act`
--- (what a tap does; nil: the project's page) and `parts` (its facts by id,
--- ready to draw: you pick them
--- as a provider's values). `items`: lines under the folder (Health's
--- failing checks); `actions`: buttons at its line. A provider gives them
--- since `simul_layer: 2` (dev/composable-projects-view.md rows 16 and 17).
-export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [string]: any }?, act: string?, weight: number?, tones: { [string]: string }?, parts: { [string]: Bit }?, items: { Item }?, tap: Action?, actions: { Action }? }
+-- tones, weight, items, lines, tap, actions), plus what only a built-in
+-- gives: `act` (what a tap does; nil: the project's page), `parts` (its
+-- facts by id, ready to draw: you pick them as a provider's values) and
+-- `many` (a fact that is several bits, Run's runs). `items`: lines under
+-- the folder whatever you pick; `lines`: the lines of each fact, under the
+-- folder while that fact is in the row (its row form: Health's failing
+-- checks, Git's changed files; a provider's since `simul_layer: 3`);
+-- `actions`: buttons at its line. A provider gives items and actions since
+-- `simul_layer: 2` (dev/composable-projects-view.md rows 16 and 17).
+export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [string]: any }?, act: string?, weight: number?, tones: { [string]: string }?, parts: { [string]: Bit }?, many: { [string]: { Bit } }?, items: { Item }?, lines: { [string]: { Item } }?, tap: Action?, actions: { Action }? }
 -- A button and a line under a folder (lib/contracts.luau LayerAction and
 -- LayerItem).
 export type Action = C.LayerAction
@@ -178,8 +181,19 @@ end
 -- a clean default branch, unless you picked its last commit (`last`), which
 -- it then shows alone, quiet. Changed files take the warning tone only while
 -- no agent works in the folder (`working`). `age`: the last commit's age
--- text, or nil.
+-- text, or nil. Each count's row form is its lines (user, 2026-11-27):
+-- the changed files (a tap opens one in Tern's editor; one that is gone
+-- does not open), the commits to push, and the last commit's subject; past
+-- what the read gives (8), one line says how many more and opens the Git
+-- block, as every line without a tap of its own does.
 local GIT_FACTS = { "branch", "changed", "push" }
+-- The counts beside the name, as the agents' dots are; each count's lines
+-- when you put it in the row (user, 2026-11-27).
+local GIT_VIEW: C.LayerView = { shape = "list", bar = "changed", facts = GIT_FACTS, head = table.clone(GIT_FACTS), row = {} }
+local function git_status(x: string): string
+	local ch = string.match(x, "[^%.]") or "?"
+	return if ch == "?" then "?" else ch
+end
 local function git_fact(cwd: string, g: C.LayerGit, working: number, age: string?, last: boolean): Fact?
 	local parts: { [string]: Bit } = {}
 	if not g.def then parts.branch = { text = g.b, kind = "branch" } end
@@ -190,17 +204,46 @@ local function git_fact(cwd: string, g: C.LayerGit, working: number, age: string
 	if age ~= nil then parts.last = { text = age } end
 	local title = string.format("%s · %d changed · %d to push", g.b, g.d, g.a)
 	if age ~= nil then title ..= " · last commit " .. age end
+	local files: { Item } = {}
+	for _, f in g.f or {} do
+		local gone = string.find(f.x, "D", 1, true) ~= nil or string.sub(f.p, 1, 1) == '"'
+		table.insert(files, {
+			key = "f:" .. f.p, text = git_status(f.x) .. "  " .. f.p,
+			tap = if gone then nil else { kind = "open", label = "", title = "Open " .. f.p, path = cwd .. "/" .. f.p, key = "f:" .. f.p },
+		})
+	end
+	if g.d > #files and #files > 0 then table.insert(files, { key = "f:more", text = plural(g.d - #files, "more file", "more files") }) end
+	local commits: { Item } = {}
+	for _, c in g.c or {} do table.insert(commits, { key = "c:" .. c.h, text = c.h .. "  " .. c.s }) end
+	if g.a > #commits and #commits > 0 then table.insert(commits, { key = "c:more", text = plural(g.a - #commits, "more commit", "more commits") }) end
+	local lines: { [string]: { Item } } = { changed = files, push = commits }
+	if g.s ~= nil then lines.last = { { key = "last", text = g.s } } end
 	-- Unattended changes first, then anything to commit or push. Quiet: a
 	-- branch alone, or changes an agent is working on, with nothing to push.
 	local unattended = g.d > 0 and working == 0
 	local weight = if unattended then 2 elseif g.d > 0 or g.a > 0 then 1 else 0
-	return { bits = bits, title = title, act = "git=" .. cwd, weight = weight, quiet = not unattended and g.a == 0, vals = { changed = g.d, push = g.a }, parts = parts }
+	return { bits = bits, title = title, act = "git=" .. cwd, weight = weight, quiet = not unattended and g.a == 0, vals = { changed = g.d, push = g.a }, parts = parts, lines = lines }
 end
 
 -- Forge: open PRs and issues; nothing when both are 0. Quiet: issues alone
 -- (no PR waits for a review or a merge). With its repository (`u`, Simul's
 -- own read), the row opens Forge Queue filtered to it, and each count its
 -- page on the forge (GitHub and Forgejo share `/pulls` and `/issues`).
+-- Each count's row form is a line for each open PR or issue that the read
+-- gives (the 8 updated last), which opens its page.
+local function forge_lines(list: { { n: number, t: string, u: string } }?, prefix: string, more: number, word: string, web: string?): { Item }
+	local out: { Item } = {}
+	for _, x in list or {} do
+		table.insert(out, { key = prefix .. tostring(x.n), text = "#" .. tostring(x.n) .. "  " .. x.t,
+			tap = { kind = "link", label = "", title = "Open #" .. tostring(x.n), url = x.u, key = prefix .. tostring(x.n) } })
+	end
+	local rest = more - #out
+	if rest > 0 and #out > 0 then
+		table.insert(out, { key = prefix .. "more", text = plural(rest, "more " .. word, "more " .. word .. "s"),
+			tap = if web ~= nil then { kind = "link", label = "", title = "Open them all", url = web, key = prefix .. "more" } else nil })
+	end
+	return out
+end
 local function forge_fact(f: C.LayerForge): Fact?
 	if f.pr <= 0 and f.is <= 0 then return nil end
 	local u = f.u
@@ -209,6 +252,7 @@ local function forge_fact(f: C.LayerForge): Fact?
 	if f.pr > 0 then parts.pr = { text = plural(f.pr, "PR", "PRs"), kind = "pr", act = if web then web .. "/pulls" else nil } end
 	if f.is > 0 then parts.is = { text = plural(f.is, "issue", "issues"), kind = "issue", act = if web then web .. "/issues" else nil } end
 	local repo = if u ~= nil then string.match(u, "^[^/]+/(.+)$") else nil
+	local site = if u ~= nil then "https://" .. u else nil
 	return {
 		bits = bits_of(parts, { "pr", "is" }),
 		title = plural(f.pr, "open PR", "open PRs") .. " · " .. plural(f.is, "open issue", "open issues"),
@@ -217,6 +261,10 @@ local function forge_fact(f: C.LayerForge): Fact?
 		quiet = f.pr == 0,
 		vals = { pr = f.pr, is = f.is },
 		parts = parts,
+		lines = {
+			pr = forge_lines(f.prs, "pr:", f.pr, "PR", if site then site .. "/pulls" else nil),
+			is = forge_lines(f.iss, "is:", f.is, "issue", if site then site .. "/issues" else nil),
+		},
 	}
 end
 
@@ -282,7 +330,7 @@ local GIT: Source = {
 		if layers == nil then return nil end
 		local dirs: { [string]: Fact } = {}
 		-- Whether you picked the last commit, which a clean repo then shows.
-		local slots = LayerViews.slots(ctx.ui or {}, { id = "git", own_rows = false, view = { facts = GIT_FACTS } })
+		local slots = LayerViews.slots(ctx.ui or {}, { id = "git", own_rows = false, view = GIT_VIEW })
 		local last = table.find(slots.head, "last") ~= nil or table.find(slots.row, "last") ~= nil
 		for cwd, g in layers.git do
 			dirs[cwd] = git_fact(cwd, g, ctx.working(cwd), if g.t > 0 then ctx.age(g.t) else nil, last)
@@ -290,8 +338,11 @@ local GIT: Source = {
 		return {
 			-- Its values share their facts' ids, so a pick chooses the bars.
 			cols = { { id = "changed", label = "Changed files" }, { id = "push", label = "Commits to push" } },
-			fact_cols = { { id = "branch", label = "Branch" }, { id = "changed", label = "Changed files" }, { id = "push", label = "Commits to push" }, { id = "last", label = "Last commit" } },
-			view = { shape = "list", bar = "changed", facts = GIT_FACTS },
+			fact_cols = {
+				{ id = "branch", label = "Branch" }, { id = "changed", label = "Changed files", lines = true },
+				{ id = "push", label = "Commits to push", lines = true }, { id = "last", label = "Last commit", lines = true },
+			},
+			view = GIT_VIEW,
 			dirs = dirs,
 		}
 	end,
@@ -319,7 +370,10 @@ local FORGE: Source = {
 		end
 		return {
 			cols = { { id = "pr", label = "PRs" }, { id = "is", label = "Issues" } },
-			view = { shape = "list", bar = "pr", facts = { "pr", "is" } },
+			fact_cols = { { id = "pr", label = "PRs", lines = true }, { id = "is", label = "Issues", lines = true } },
+			-- The counts beside the name; their lines when you put them in
+			-- the row (user, 2026-11-27).
+			view = { shape = "list", bar = "pr", facts = { "pr", "is" }, head = { "pr", "is" }, row = {} },
 			dirs = dirs,
 		}
 	end,
@@ -361,8 +415,25 @@ local kicks: { [string]: boolean } = {}
 -- (lib/layers.luau). A refresh, for one folder or all, runs it now for all
 -- its folders (a run replaces all its facts). A pushed layer has no program
 -- to run, so no refresh (lib/v_layer_shapes.luau leaves its refresh
--- buttons out).
+-- buttons out). One that names values but not its row's facts
+-- (`view.facts`) shows those values, each once (user, 2026-11-27: no
+-- "Layer facts" beside the same values); one that names none shows its
+-- own bits (LayerViews.OWN).
+local function provider_view(p: C.LayerProvider): C.LayerView?
+	local view = p.view
+	if view ~= nil and view.facts ~= nil then return view end
+	local ids: { string } = {}
+	for _, c in p.cols or {} do
+		if c.kind ~= "trend" then table.insert(ids, c.id) end
+	end
+	if #ids == 0 then return view end
+	local out: C.LayerView = if view ~= nil then table.clone(view) else { shape = "list" }
+	out.facts = ids
+	return out
+end
+
 function Sources.provider(p: C.LayerProvider): Source
+	local view = provider_view(p)
 	return {
 		id = p.id,
 		label = p.label,
@@ -373,7 +444,7 @@ function Sources.provider(p: C.LayerProvider): Source
 		wants = {},
 		shown = always,
 		answer = function(): Answer?
-			return { cols = p.cols, totals = p.totals, view = p.view, dirs = p.dirs :: any, options = p.options, actions = p.actions }
+			return { cols = p.cols, totals = p.totals, view = view, dirs = p.dirs :: any, options = p.options, actions = p.actions }
 		end,
 		refresh = if p.pushed then nil else function(_cwds: { string })
 			kicks[p.id] = true

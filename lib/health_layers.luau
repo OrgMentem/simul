@@ -164,44 +164,63 @@ local function actions_of(check: Checks.Check, cwd: string): { any }
 end
 
 -- A folder's probe that cannot give checks or a start yet: none, running or
--- failed. Nil when it can.
+-- failed. Nil when it can. Its text is the `probed` fact.
 local function pending(probe: any, cwd: string): any?
+	local bit: any, fact: any
 	if type(probe) ~= "table" then
-		return { bits = { { text = "Not probed" } }, title = "Not probed yet", weight = 1, actions = { refresh_action("Probe", cwd) } }
+		bit = { text = "Not probed" }
+		fact = { title = "Not probed yet", weight = 1, actions = { refresh_action("Probe", cwd) } }
 	elseif probe.busy == true then
-		return { bits = { { text = "Probing…", tone = "accent" } }, title = "Probing this folder", weight = 1 }
+		bit = { text = "Probing…", tone = "accent" }
+		fact = { title = "Probing this folder", weight = 1 }
 	elseif probe.ok ~= true or type(probe.total) ~= "number" then
 		local why = if type(probe.error) == "string" then ": " .. probe.error else ""
-		return { bits = { { text = "Probe failed", tone = "bad" } }, title = "The probe failed" .. why, weight = 3, actions = { refresh_action("Probe again", cwd) } }
+		bit = { text = "Probe failed", tone = "bad" }
+		fact = { title = "The probe failed" .. why, weight = 3, actions = { refresh_action("Probe again", cwd) } }
+	else
+		return nil
 	end
-	return nil
+	fact.bits = { bit }
+	fact.parts = { probed = bit }
+	return fact
 end
 
--- One folder's Health fact (exported for the tests).
+-- One folder's Health fact (exported for the tests). Its facts (user,
+-- 2026-11-27): `failing`, "2 failing" or "4 checks pass", whose row form
+-- is a line for each failing check with its fixes; `passing`, "4 pass",
+-- whose row form is a line for each passing check; `probed`, the probe's
+-- state when it needs a look (not probed, probing, failed, or old), with
+-- Probe beside the row.
 function HealthLayers.health_fact(probe: any, cwd: string, now: number, budget: number?): any
 	local waiting = pending(probe, cwd)
 	if waiting ~= nil then
 		return waiting
 	end
 	local failing: { { check: Checks.Check, i: number } } = {}
-	local passes = 0
+	local passing: { any } = {}
 	for i, check in Checks.of(probe, cwd, budget) do
 		if check.ok then
-			passes += 1
+			table.insert(passing, { key = "ok:" .. check.id, text = check.text, sub = check.sub })
 		else
 			table.insert(failing, { check = check, i = i })
 		end
 	end
+	local passes = #passing
 	local age = if type(probe.at) == "number" then now - probe.at else nil
 	local ago = if age ~= nil then Model.age(math.max(age, 0)) .. " ago" else nil
 	local stale = age ~= nil and age > HealthLayers.STALE_S
 	local vals = { failing = #failing, passes = passes }
+	local parts: { [string]: any } = {}
+	if passes > 0 then parts.passing = { text = tostring(passes) .. " pass" } end
+	if stale then parts.probed = { text = "Probed " .. (ago :: string) } end
 	if #failing == 0 then
-		local passing = U.plural(passes, "check passes", "checks pass")
+		local said = U.plural(passes, "check passes", "checks pass")
+		parts.failing = { text = said }
 		if stale then
-			return { bits = { { text = "Probed " .. (ago :: string) } }, title = passing .. " · probed " .. (ago :: string), weight = 1, vals = vals, actions = { refresh_action("Probe", cwd) } }
+			return { bits = { { text = "Probed " .. (ago :: string) } }, title = said .. " · probed " .. (ago :: string), weight = 1, vals = vals, parts = parts,
+				lines = { passing = passing }, actions = { refresh_action("Probe", cwd) } }
 		end
-		return { bits = { { text = passing } }, title = passing, weight = 0, quiet = true, vals = vals }
+		return { bits = { { text = said } }, title = said, weight = 0, quiet = true, vals = vals, parts = parts, lines = { passing = passing } }
 	end
 	local items: { any } = {}
 	for n, fail in failing do
@@ -212,34 +231,44 @@ function HealthLayers.health_fact(probe: any, cwd: string, now: number, budget: 
 		table.insert(items, { key = fail.check.id, text = fail.check.text, sub = fail.check.sub, tone = "bad", actions = actions_of(fail.check, cwd) })
 	end
 	local bits: { any } = { { text = tostring(#failing) .. " failing", tone = "bad" } }
+	parts.failing = bits[1]
 	if stale then table.insert(bits, { text = ago :: string }) end
 	return {
 		bits = bits,
 		title = U.plural(#failing, "failing check", "failing checks") .. (if ago ~= nil then " · probed " .. ago else ""),
 		weight = 3,
 		vals = vals,
-		items = items,
+		parts = parts,
+		lines = { failing = items, passing = passing },
 		actions = if stale then { refresh_action("Probe", cwd) } else nil,
 	}
 end
 
 -- One folder's Context fact: the start and its three parts in tokens
 -- (Probe.split). Nothing is quiet: the card is for comparing; a start over
--- the budget is a Health check (exported for the tests).
+-- the budget is a Health check (exported for the tests). Its facts: `start`
+-- (its row form adds the stacked bar), `above` and `own`; a probe that
+-- gives no start yet says why as its start.
 function HealthLayers.context_fact(probe: any, cwd: string, budget: number?): any
 	local waiting = pending(probe, cwd)
 	if waiting ~= nil then
+		waiting.parts = { start = waiting.bits[1] }
 		return waiting
 	end
 	local total = probe.total :: number
 	local split = Probe.split(probe, cwd) :: Probe.Split
 	local over = if budget ~= nil then total - budget else 0
+	local start = { text = Probe.k(total), tone = if over > 0 then "strong" else nil }
+	local parts: { [string]: any } = { start = start }
+	if split.above > 0 then parts.above = { text = Probe.k(split.above) .. " above" } end
+	if split.own > 0 then parts.own = { text = Probe.k(split.own) .. " own" } end
 	return {
-		bits = { { text = Probe.k(total), tone = if over > 0 then "strong" else nil } },
+		bits = { start },
 		title = "Starts with " .. Probe.k(total) .. " · " .. Checks.split_text(split)
 			.. (if over > 0 then " · " .. Probe.k(over) .. " over the budget" else ""),
 		weight = if over > 0 then 2 else 0,
 		vals = { start = total, shared = split.shared, above = split.above, own = split.own },
+		parts = parts,
 	}
 end
 
@@ -307,7 +336,13 @@ HealthLayers.HEALTH = {
 		end
 		return {
 			cols = { { id = "failing", label = "Failing" }, { id = "passes", label = "Passing" } },
-			view = { shape = "list", place = "row" },
+			fact_cols = {
+				{ id = "failing", label = "Failing checks", lines = true },
+				{ id = "passing", label = "Passing checks", lines = true },
+				{ id = "probed", label = "Reading" },
+			},
+			-- The failing checks and a probe that needs a look, in the row.
+			view = { shape = "list", facts = { "failing", "probed" } },
 			dirs = dirs,
 			actions = { { kind = "refresh", label = "Probe all", icon = "refresh", title = "Probe every project's folder, one at a time" } },
 		}
@@ -343,10 +378,21 @@ HealthLayers.CONTEXT = {
 				{ id = "above", label = "Folders above", kind = "tokens" },
 				{ id = "own", label = "Project", kind = "tokens" },
 			},
+			-- Every project's share is the same on every card: it stays in
+			-- the bar and the tooltip, not a fact of its own.
+			fact_cols = {
+				{ id = "start", label = "Start", kind = "tokens", stack = { "shared", "above", "own" } },
+				{ id = "above", label = "Folders above", kind = "tokens" },
+				{ id = "own", label = "Project", kind = "tokens" },
+			},
+			-- The start beside the name, so the layer shows once it is on
+			-- (user, 2026-11-27); in the row, the start and its bar.
 			view = {
 				shape = "bars",
 				bar = "start",
-				place = "off",
+				facts = { "start" },
+				head = { "start" },
+				row = {},
 				mark = if budget ~= nil then { value = budget, label = "Budget " .. Probe.k(budget) } else nil,
 			},
 			dirs = dirs,

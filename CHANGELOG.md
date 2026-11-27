@@ -1,5 +1,55 @@
 # Simul changelog
 
+## Changes in 0.277.0
+
+- **Every layer's facts have a header form and a row form** (user,
+  2026-11-27: "do every improvement"), as Agents' lanes do: the short
+  chip in the header, and in the row the chip with its lines under the
+  row. A fact's lines come from the source per folder (`Fact.lines`, by
+  fact id; lib/facts.luau `lines_of`), shown while that fact is in the
+  row; an act still finds a line its row does not show (`Cell.every`).
+- **Git**: Changed files lists each changed file (status letter and path;
+  a tap opens it in Tern's editor, a deleted one does not), Commits to
+  push each commit, Last commit its subject; up to 8 each, then how many
+  more. tools/layers.sh reads the paths from the status it already runs,
+  the subject with the commit time, and the commits to push with one
+  `git log` when there are some. Its counts now sit beside the project's
+  name by default, with no row.
+- **Forge**: PRs and Issues list the 8 updated last, each opening its
+  page, then a line that opens the list. The GitHub read asks for them in
+  the same GraphQL call; Forgejo takes two more calls per repository, and
+  a failed one keeps the counts. Its counts sit beside the name by default.
+- **Run**: three facts instead of one "Runs" (Layer facts): Runs (a chip
+  and a line for each run that did not fail), Failed runs, and Commands
+  (row only, kind `buttons`: the command buttons, ⋯ more and +). All in
+  the row by default, as before.
+- **Health**: Failing checks ("2 failing" or "4 checks pass", its lines
+  the failing checks with their fixes), Passing checks (its lines the
+  passing checks) and Reading (a reading that needs a look). Failing
+  checks and Reading are the default row, as before.
+- **Context**: its start beside the name by default, so turning the layer
+  on shows something on the cards; Start in the row adds the stacked bar
+  with the budget mark. Every project's share is no fact of its own (the
+  same on every card). Folders above and Project give their sizes.
+- **Providers**: one that names values but not its row's facts shows
+  each value once, a plain count with its name (`P0 1`), a zero count
+  hidden; no "Layer facts" beside them. `simul_layer: 3`: a col may say
+  `lines: true` and a folder give `lines` by col id
+  (docs/reference/layer-providers.md).
+- **The sheet**: no "Layer facts" line for a layer that names its facts,
+  unless a saved choice still holds it (so it can be unticked); the
+  example is a value that is not zero when a project has one; the List /
+  Table / Bars row shows only in cards by layer.
+- **Checks.** `tests/view_projects.test.luau`: git lines, a deleted file
+  without a tap, the header alone draws no lines, git and forge in the
+  header by default. `tests/layer_views.test.luau`: the example, the
+  Layer facts line, the card row, a provider's default facts.
+  `tests/health_layers.test.luau`, `tests/run_layer.test.luau`: the facts
+  and their lines. `tests/layers.test.sh` and `tests/layers.test.luau`:
+  the new git and forge reads, `simul_layer: 3` lines. Sandbox on the
+  fixture (ledger-app now has files, commits, PRs and issues) at 1280 ×
+  860 dark and light and on the phone.
+
 ## Changes in 0.276.0
 
 - **A slash command's success shows as what it changed, not as words**

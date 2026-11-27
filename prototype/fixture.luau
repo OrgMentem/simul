@@ -654,7 +654,10 @@ end
 -- are ages in seconds, converted to epochs by fixture.layers. Repos include
 -- the cards' own folders; the view leaves those out of the repos card.
 local LAYER_GIT: { [string]: C.LayerGit } = {
-	["ledger-app"] = { b = "migrate-schema", def = false, d = 7, a = 3, t = 25 * 60 },
+	-- Its changed files, commits to push and last subject (the row forms).
+	["ledger-app"] = { b = "migrate-schema", def = false, d = 7, a = 3, t = 25 * 60, s = "Split the import job",
+		f = { { x = ".M", p = "src/import.ts" }, { x = "M.", p = "src/schema.sql" }, { x = "??", p = "notes/migration.md" }, { x = "D.", p = "old/legacy.sql" } },
+		c = { { h = "a1b2c3d", s = "Add the rollback step" }, { h = "e4f5a6b", s = "Split the import job" } } },
 	papyrus = { b = "main", def = true, d = 0, a = 0, t = 2 * 3600 },
 	mailroom = { b = "rotate-keys", def = false, d = 2, a = 0, t = 50 * 60 },
 	["raven-kit"] = { b = "projects/layer-chips-in-card-headers", def = false, d = 14, a = 6, t = 8 * 60 },
@@ -822,7 +825,10 @@ end
 
 -- kiln-tools has PRs but no tracker project; atlas-docs a forge with none open.
 local LAYER_FORGE: { [string]: C.LayerForge } = {
-	["ledger-app"] = { pr = 2, is = 3 },
+	-- Its open PRs and issues (the row forms).
+	["ledger-app"] = { pr = 2, is = 3,
+		prs = { { n = 42, t = "Migrate the ledger schema", u = "https://github.com/acme/ledger-app/pull/42" }, { n = 40, t = "Batch the import job", u = "https://github.com/acme/ledger-app/pull/40" } },
+		iss = { { n = 17, t = "Totals drift after a rollback", u = "https://github.com/acme/ledger-app/issues/17" }, { n = 15, t = "Import stalls on large files", u = "https://github.com/acme/ledger-app/issues/15" } } },
 	papyrus = { pr = 1, is = 0 },
 	mailroom = { pr = 0, is = 2 },
 	["raven-kit"] = { pr = 3, is = 1 },
@@ -1018,7 +1024,7 @@ function fixture.layers(now: number): C.Layers
 	if have.forge then
 		for name, facts in LAYER_FORGE do
 			-- The repository tools/layers.sh reads from the origin.
-			out.forge["/work/" .. name] = { pr = facts.pr, is = facts.is, u = "forge.example/acme/" .. name }
+			out.forge["/work/" .. name] = { pr = facts.pr, is = facts.is, u = "forge.example/acme/" .. name, prs = facts.prs, iss = facts.iss }
 		end
 	end
 	table.sort(out.repos, function(a: C.LayerRepo, b: C.LayerRepo): boolean

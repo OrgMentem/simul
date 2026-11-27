@@ -42,13 +42,15 @@ local function seg(key: string, opts: { { string } }, current: string): any
 	return U.div("ar-lseg", kids, key)
 end
 
--- A layer's choices: its card row, then its facts and options.
+-- A layer's choices: its card row, then its facts and options. The card
+-- row sets the layer's card in cards by layer only, so it shows there
+-- alone (user, 2026-11-27).
 function Sheet.rows(ui: any, col: any): { any }
 	local out: { any } = {}
 	local available = Shapes.available(col)
 	local view = LayerViews.view(ui, col, available)
 	local kids: { any } = { U.icon("columns") }
-	if #available > 1 then
+	if #available > 1 and ui.pivot == "layer" then
 		local opts: { { string } } = {}
 		for _, shape in available do
 			local word = SHAPE_WORD[shape] or shape

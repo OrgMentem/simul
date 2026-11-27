@@ -108,13 +108,16 @@ do
 		-- The row's pick is dev, test, build; dev runs (its line has Stop),
 		-- and test failed, so its button stays.
 		check("the row: the picked commands not running, ⋯ the rest, +", table.concat(buttons, ",") == "test,build,⋯ 2 more,", table.concat(buttons, ","))
-		check("a line for each run, newest first", #f.items == 2 and f.items[1].key == "npm:test" and f.items[2].key == "npm:dev")
+		check("a line for the run that goes, and one for the failed run", #f.lines.running == 1 and f.lines.running[1].key == "npm:dev"
+			and #f.lines.failed == 1 and f.lines.failed[1].key == "npm:test")
+		check("each run's chip is its fact's", #f.many.running == 1 and f.many.running[1].text == "● dev:5173" and #f.many.failed == 1 and f.many.failed[1].text == "test ✗1")
 		local acts = {}
-		for _, a in f.items[2].actions do table.insert(acts, a.kind) end
+		for _, a in f.lines.running[1].actions do table.insert(acts, a.kind) end
 		check("a running server: Open, Log, Stop", table.concat(acts, ",") == "open,log,stop", table.concat(acts, ","))
+		check("without Commands in the row, no command buttons", (RunLayer.fact(cwd, now, false, "main", false) :: any).actions == nil)
 	end
 	local open = RunLayer.fact(cwd, now, true, "main")
-	check("⋯ opens a line for every command not running", open ~= nil and #open.items == 2 + 4)
+	check("⋯ opens a line of Commands for every command not running", open ~= nil and #open.lines.commands == 4)
 	RunLayer.set({}, {}, {})
 	local quiet = RunLayer.fact(cwd, now, false, "main")
 	check("no run: quiet, weight 0, no facts", quiet ~= nil and quiet.quiet and quiet.weight == 0 and #quiet.bits == 0)

@@ -110,7 +110,9 @@ function LayerAct.find(columns: { any }, value: string): (any?, any?, string?, s
 		if cwd ~= "" then
 			owner = col.cells[cwd]
 			if item ~= "" and owner ~= nil then
-				local items = owner.items
+				-- Every line of the folder, shown or not: a chip in the header
+				-- acts on a line that only its row form shows (a run).
+				local items = owner.every or owner.items
 				owner = nil
 				for _, it in items or {} do
 					if it.key == item then owner = it; break end

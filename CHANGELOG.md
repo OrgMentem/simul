@@ -8,10 +8,22 @@
   `own_cache` and `own_reason`, so every reader of the lead had to undo it
   (`Cold`, `VCold`, `Crew.agent`, `Model.projects`, the focus copies, the
   merge). Now only the lead's lane moves to its crew's (it keeps its own as
-  `own_lane`), and the readers that show the crew's card ask for the member
-  it stands for (`Model.face`): the needs-you lane's order, the crew's cache
-  line, and an arriving crew's banner word, tone and flourish. `own_cache`
-  and `own_reason` are gone from the list.
+  `own_lane`). The crew's place in the needs-you queue is the crew's own
+  (`C.Crew.queue`, its first member that needs you), and the crew's cache
+  line and an arriving crew's banner word, tone and flourish ask for the
+  member the card stands for (`Model.face`). `own_cache` and `own_reason`
+  are gone from the list. A focus view keeps a crew's place from the list
+  in hand while the tap guard holds back the member that sets it.
+- **Checks.** A tree dump of 21 crew cases built by the real projection
+  (open, closed and each tab; the lead in needs too; working, waiting and
+  snoozed crews; the projects view; a list read back and projected again;
+  focus copies; arriving banners), and the projects view's data, matched
+  0.272.0 but for the compaction spark below. `tools/layout-diff.sh` over
+  the 70 fixture screens: no screen differed in both of two branch records
+  but by `sf-transition` (a layout move caught mid-way); two records of the
+  same branch differ in 5 screens, so the rest is the tool's noise. Six
+  review rounds against 0.272.0; the hold and focus cases they found have
+  tests in `arrival.test.luau` and `crew-regressions.test.luau`.
 - **Fixed: a quick reply on the lead's tab of a crew that needs you** used
   the worker's reason to pick and check the action (`do_quick` reads the
   list's row), not the lead's that the tab shows.

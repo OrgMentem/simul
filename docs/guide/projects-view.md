@@ -24,8 +24,10 @@ Under the name, a small dot stands for each agent. The header does not
 get taller. The dots come in this order: agents that need you (warning
 colour), agents that work (accent colour), idle agents (grey), and parked
 agents (a dashed ring). After 12 dots, a count shows the rest. Hover over
-the dots to read the counts. The dots are the only fact that the
-**Agents** layer shows by default. To show more, open the layer's sheet
+the dots to read the counts. The dots are the **Agents** layer's
+**Needs you**, **Working** and **Idle** facts in the header, and they are
+all that the layer shows by default. Uncheck one of them to remove its
+dots; parked agents go with **Idle**. To show more, open the layer's sheet
 (see [Place a layer and shape its card](#place-a-layer-and-shape-its-card)).
 
 ![Project cards with one line per agent](../assets/screenshots/projects-wide-light.png#only-light)
@@ -186,12 +188,14 @@ goes last in either direction. When the grid groups projects by area, the
 chip sorts the projects inside each area and keeps the areas in their order.
 
 - **agents** shows the project's agents and its past sessions. By default,
-  a card shows only its **Agent dots** under the name (see
+  a card shows only the dots of its agents under the name (see
   [Read a project card](#read-a-project-card)). Check **Agent lines** for
   one line for each agent, and **Row** for **Last session** for the last
   past session line after them.
-  Its facts count the agents that need you, work, or are idle, and give the
-  last past session's age and title and how many sessions are older. Its
+  Its facts count the agents that need you, work, or are idle (dots in the
+  header, counts in cards by layer), and give the last past session's age.
+  Hover over the age to read the session's title and how many sessions
+  there are. Its
   **New agent** fact is a button, not a count (see
   [New agent](#new-agent)). In cards by layer, select the line of a
   project with an agent that needs you to open that agent's card, the one
@@ -339,8 +343,8 @@ open the layer's sheet. Its rows:
   and in cards by layer. A fact can be in both places.
   Agents also offers its own lines, for the row only: the agent lines, and
   the last session line (the row box of **Last session**; its header box
-  shows the session's age). Its **Agent dots** go in the header only, under
-  the name. With no box checked, the layer is not on project
+  shows the session's age). Its **Needs you**, **Working** and **Idle**
+  go in the header only, as dots under the name. With no box checked, the layer is not on project
   cards. The undo button gives back the layer's own facts.
 - The columns row sets the layer's card in cards by layer: **List**,
   **Table** or **Bars**, when the layer gives values for them. Every card

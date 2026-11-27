@@ -234,11 +234,19 @@ local function new_agent_slots(ctx: C.ViewCtx): (boolean, boolean)
 	return table.find(col.slots.head, Sources.NEW_AGENT) ~= nil, table.find(col.slots.row, Sources.NEW_AGENT) ~= nil
 end
 
--- Whether Agents places its dots under the project's name
--- (Sources.AGENT_DOTS). Not while Agents is off.
-local function agent_dots(ctx: C.ViewCtx): boolean
+-- The lanes whose agents Agents draws as dots under the project's name
+-- (Sources.LANES in its header), or nil for none. Not while Agents is off.
+local function agent_dots(ctx: C.ViewCtx): { [string]: boolean }?
 	local col = column(ctx, "agents")
-	return col ~= nil and table.find(col.slots.head, Sources.AGENT_DOTS) ~= nil
+	if col == nil then return nil end
+	local lanes: { [string]: boolean }? = nil
+	for _, id in Sources.LANES do
+		if table.find(col.slots.head, id) ~= nil then
+			lanes = lanes or {}
+			;(lanes :: any)[id] = true
+		end
+	end
+	return lanes
 end
 
 -- Whether a lines section draws the agent lines (its row may hold only the
@@ -332,8 +340,12 @@ local function header_facts(project: Model.Project, ctx: C.ViewCtx): (any?, any?
 	for _, col in cols do
 		local cell = col.cells[cwd]
 		if cell == nil then continue end
-		local bits = cell.head
-		if bits == nil or #bits == 0 then continue end
+		-- Agents' counts by lane are its dots under the name (dots_node).
+		local bits: { Facts.Bit } = {}
+		for _, b in cell.head or {} do
+			if b.kind ~= "lane" then table.insert(bits, b) end
+		end
+		if #bits == 0 then continue end
 		local shown = math.clamp(HEAD_FACTS - count, 0, #bits)
 		if shown > 0 then table.insert(preview, header_widget(col, cell, bits, 1, shown, "preview-")) end
 		if open and shown < #bits then
@@ -648,21 +660,23 @@ function Projects.summary(agents: { C.Agent }): any?
 	return U.el("span", { class = "ar-pfold", key = "fold" }, kids)
 end
 
--- Agents' dots under the project's name: one per agent, needs you first,
--- then working, idle and parked, coloured by that state (projects.css), at
--- most MAX_DOTS and then a count. They take no tap: the header's fold does.
--- nil with no agent.
+-- Agents' dots under the project's name: one per agent of the lanes it
+-- shows (`lanes`: Needs you, Working, Idle in its header; a parked agent
+-- goes with Idle), needs you first, then working, idle and parked, coloured
+-- by that state (projects.css), at most MAX_DOTS and then a count. They
+-- take no tap: the header's fold does. nil with no agent to show.
 local MAX_DOTS = 12
 local DOT_ORDER: { [string]: number } = { needs = 1, working = 2, idle = 3, parked = 4 }
-local function dots_node(agents: { C.Agent }): any?
-	if #agents == 0 then return nil end
+local function dots_node(agents: { C.Agent }, lanes: { [string]: boolean }): any?
 	local list: { string } = {}
 	local n: { [string]: number } = { needs = 0, working = 0, idle = 0, parked = 0 }
 	for _, agent in agents do
 		local state = if agent.state == "parked" then "parked" elseif agent.lane == "needs" or agent.lane == "working" then agent.lane else "idle"
+		if not lanes[if state == "parked" then "idle" else state] then continue end
 		n[state] += 1
 		table.insert(list, state)
 	end
+	if #list == 0 then return nil end
 	table.sort(list, function(a: string, b: string): boolean return DOT_ORDER[a] < DOT_ORDER[b] end)
 	local kids: { any } = {}
 	for i = 1, math.min(#list, MAX_DOTS) do
@@ -681,9 +695,10 @@ end
 -- on it but its buttons (the plus keeps its own act). It
 -- carries the card's right-click menu too (`menu`), so a right-click on it
 -- never meets the fold alone. `new_here`: the plus's act, nil while Agents
--- does not place it in the header. `dots`: Agents' dots go under the name,
--- inside the header's height (`ar-pnamecol`).
-local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string?, widgets: any?, dots: boolean?): any
+-- does not place it in the header. `dots`: the lanes whose agents go
+-- under the name as dots (agent_dots), inside the header's height
+-- (`ar-pnamecol`); nil for none.
+local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string?, widgets: any?, dots: { [string]: boolean }?): any
 	local project = box.project
 	local fold = folded(project, ctx)
 	local children: { any } = {}
@@ -706,7 +721,7 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string
 	end
 	-- No settings button (user, 2026-11-22: "users can just tap the project
 	-- name"): the mark and the name open the page.
-	local dot_row = if dots then dots_node(box.rows) else nil
+	local dot_row = if dots ~= nil then dots_node(box.rows, dots) else nil
 	table.insert(children, if dot_row ~= nil then U.div("ar-pnamecol", { name_node, dot_row }, "namecol") else name_node)
 	if fold then
 		local summary = Projects.summary(box.rows)

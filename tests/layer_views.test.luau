@@ -271,8 +271,10 @@ do
 	check("a provider's explicit numeric zero is still a valid example", example() == "0")
 end
 
--- Agents' sheet: one Last session line, its age in the header and its
--- line in the row; the dots fit the header only; by default only the dots.
+-- Agents' sheet: Needs you, Working and Idle in the header by default (its
+-- dots) and nothing in the row; one line for the last session, its age in
+-- the header and its line in the row, and no lines of its title or of the
+-- older sessions.
 do
 	local Sources = require("../lib/layer_sources")
 	local src = Sources.list(nil)[1]
@@ -281,21 +283,23 @@ do
 	local ui: any = {}
 	local col: any = { id = "agents", own_rows = true, view = answer.view, cols = answer.cols, fact_cols = answer.fact_cols, cells = {} }
 	col.slots = LayerViews.slots(ui, col)
-	check("agents: by default the dots alone", list(col.slots.head) == "dots" and list(col.slots.row) == "")
+	check("agents: by default the lanes in the header, nothing in the row", list(col.slots.head) == "needs,working,idle" and list(col.slots.row) == "")
 	local root = U.div("root", Sheet.rows(ui, col), "root")
 	local sessions = 0
 	for _, f in answer.fact_cols do
-		if string.find(f.label, "ast session", 1, true) then sessions += 1 end
+		if string.find(string.lower(f.label), "session", 1, true) then sessions += 1 end
 	end
-	check("agents: one Last session line in the sheet", sessions == 1 and Fake.by_key(root, "f-session") == nil)
+	check("agents: one session line in the sheet", sessions == 1 and Fake.by_key(root, "f-session") == nil
+		and Fake.by_key(root, "f-title") == nil and Fake.by_key(root, "f-older") == nil)
 	local function click(id: string, box: string)
 		local act, value = string.match(Fake.act(Fake.by_key(Fake.by_key(root, "f-" .. id), box) :: Fake.Node) :: string, "^([^=]+)=(.*)$")
 		Sheet.act(ui, act :: string, value :: string)
 	end
 	click("last", "r")
 	click("last", "h")
-	check("agents: Last session puts its line in the row and its age in the header", list(LayerViews.slots(ui, col).row) == "session" and list(LayerViews.slots(ui, col).head) == "dots,last")
-	check("agents: the dots have no row box", Fake.act(Fake.by_key(Fake.by_key(root, "f-dots"), "r") :: Fake.Node) == nil)
+	click("idle", "h")
+	check("agents: Last session puts its line in the row and its age in the header", list(LayerViews.slots(ui, col).row) == "session" and list(LayerViews.slots(ui, col).head) == "needs,working,last")
+	check("agents: a lane has no row box", Fake.act(Fake.by_key(Fake.by_key(root, "f-needs"), "r") :: Fake.Node) == nil)
 end
 
 T.done()

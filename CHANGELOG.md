@@ -1,5 +1,28 @@
 # Simul changelog
 
+## Changes in 0.274.0
+
+- **The dots are Agents' Needs you, Working and Idle facts** (user,
+  2026-11-27: "shouldn't the line be integrated into the existing
+  options"). In the header these three facts are no longer count chips
+  but the dots under the name, one per agent of each checked lane; a
+  parked agent goes with Idle. The separate **Agent dots** fact
+  (`Sources.AGENT_DOTS`, `dots`) is gone. All three are on by default, so
+  the default card looks as in 0.273.0. Cards by layer keep the counts.
+- **Session title and Older sessions leave the Agents sheet** (the user: "what
+  is Session title? also looks like history"). They were the last
+  session's title and the count of older sessions as header facts; the
+  Last session line already shows both. The header's Last session shows
+  the age, and its tooltip the title and the session count. Cards by layer
+  still show them. A view that saved `title`, `older` or `dots` in Agents'
+  header: the first two still draw, the last draws nothing; Undo in the
+  sheet resets it.
+- **Checks.** `tests/layer_views.test.luau`: the lanes as the default
+  header, one session line in the sheet, no title or older lines.
+  `tests/view_projects.test.luau`: only the checked lanes give dots, and
+  the header has no count text. Sandbox: the sheet and the cards with Idle
+  off and Last session in the header.
+
 ## Changes in 0.273.0
 
 - **Agent dots under each project's name** (Agents' new `dots` fact;

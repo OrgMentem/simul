@@ -48,13 +48,12 @@ local function slot_id(f: any, what: string): string
 	return if what == "row" and f.row ~= nil then f.row else f.id
 end
 
--- Whether fact `f` can go in `what`: lines and the agent dots each have one
--- slot (the row, the header), and a layer with lines of its own has only
--- them, its buttons (Agents' new agent, as a line after the agent lines)
--- and its facts' row forms in its row.
+-- Whether fact `f` can go in `what`: lines have no header form, and a
+-- layer with lines of its own has only them, its buttons (Agents' new
+-- agent, as a line after the agent lines) and its facts' row forms in its
+-- row.
 local function fits(col: any, f: any, what: string): boolean
 	if what == "head" then return not f.lines end
-	if f.kind == "dots" then return false end
 	return not col.own_rows or f.lines == true or f.row ~= nil or LayerViews.NO_FACT[f.kind or ""] == true
 end
 

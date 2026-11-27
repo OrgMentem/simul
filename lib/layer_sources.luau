@@ -127,24 +127,27 @@ end
 -- title, how many older, and sessions per day over the last 7 days (oldest
 -- first; History, its own layer until 0.221.0). Past sessions count only in
 -- folders with a project card. Quiet: nothing needs you, nothing works and
--- no session in `recent_s`. Nil with no agent and no past session. `dots`,
--- `new` and `session` are no counts, and lib/v_projects.luau draws them:
--- `dots` a dot for each agent, coloured by its state, under the project's
--- name (header only; the one fact on by default, user, 2026-11-27); `new`
--- the button that opens the new-agent form in the project's primary folder,
--- in the header or as a line after the agent lines; `session` the
+-- no session in `recent_s`. Nil with no agent and no past session.
+-- In the header the counts by lane are dots (`kind = "lane"`): a dot for
+-- each agent in that lane under the project's name, which lib/v_projects.luau
+-- draws (user, 2026-11-27); in cards by layer they stay counts. `new` and
+-- `session` are no counts, and lib/v_projects.luau draws them too: `new`
+-- the button that opens the new-agent form in the project's primary
+-- folder, in the header or as a line after the agent lines; `session` the
 -- last-session line, the row form of `last` (one line in the sheet, Last
--- session: its age in the header, its line in the row).
+-- session: its age in the header, its line in the row). The session's
+-- title and how many are older are in the header's tooltip and in cards by
+-- layer, not facts of their own in the sheet.
 local AGENT_FACTS = { "needs", "working", "idle", "last", "title", "older" }
-Sources.AGENT_DOTS = "dots"
+Sources.LANES = { "needs", "working", "idle" }
 Sources.NEW_AGENT = "new"
 Sources.SESSION_LINE = "session"
 local function agents_fact(n: Lanes?, sessions: { C.PastSession }, now: number, recent_s: number, age: (t: number) -> string): Fact?
 	local parts: { [string]: Bit } = {}
 	local needs, working, idle = if n ~= nil then n.needs else 0, if n ~= nil then n.working else 0, if n ~= nil then n.idle else 0
-	if needs > 0 then parts.needs = { text = tostring(needs) .. " need you", tone = "warn" } end
-	if working > 0 then parts.working = { text = tostring(working) .. " working", tone = "accent" } end
-	if idle > 0 then parts.idle = { text = tostring(idle) .. " idle" } end
+	if needs > 0 then parts.needs = { text = tostring(needs) .. " need you", tone = "warn", kind = "lane" } end
+	if working > 0 then parts.working = { text = tostring(working) .. " working", tone = "accent", kind = "lane" } end
+	if idle > 0 then parts.idle = { text = tostring(idle) .. " idle", kind = "lane" } end
 	local titles: { string } = {}
 	if needs + working + idle > 0 then table.insert(titles, string.format("%d need you · %d working · %d idle", needs, working, idle)) end
 	local week = table.create(7, 0)
@@ -248,19 +251,17 @@ local AGENTS: Source = {
 			{ id = "n", label = "Sessions" }, { id = "week", label = "Per day", kind = "trend" },
 		}
 		local fact_cols = {
-			{ id = Sources.AGENT_DOTS, label = "Agent dots", kind = "dots" },
 			{ id = "needs", label = "Needs you" }, { id = "working", label = "Working" }, { id = "idle", label = "Idle" },
 			{ id = Sources.NEW_AGENT, label = "New agent", kind = "action" },
 			{ id = "last", label = "Last session", row = Sources.SESSION_LINE },
-			{ id = "title", label = "Session title" }, { id = "older", label = "Older sessions" },
 		}
 		return {
 			cols = cols,
 			fact_cols = fact_cols,
-			-- The agent dots alone by default (user, 2026-11-27): a card is
-			-- its header until you pick the agent lines, the new-agent
-			-- button or the last-session line in the sheet.
-			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS, head = { Sources.AGENT_DOTS }, row = {} },
+			-- The dots of every lane alone by default (user, 2026-11-27): a
+			-- card is its header until you pick the agent lines, the
+			-- new-agent button or the last-session line in the sheet.
+			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS, head = table.clone(Sources.LANES), row = {} },
 			dirs = dirs,
 		}
 	end,

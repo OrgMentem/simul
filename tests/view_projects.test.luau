@@ -324,7 +324,13 @@ do
 	end
 	check("dots: under the name, needs you, working, idle, parked", col ~= nil and Fake.by_key(col, "name") ~= nil
 		and table.concat(states, ",") == "needs,working,working,idle,parked", table.concat(states, ","))
-	check("dots: the counts are their label", dots ~= nil and dots.p.title == "1 need you · 2 working · 1 idle · 1 parked", if dots ~= nil then dots.p.title else "")
+	check("dots: the counts are their label, and the header has no count text", dots ~= nil and dots.p.title == "1 need you · 2 working · 1 idle · 1 parked"
+		and Fake.by_key(root, "preview") == nil, if dots ~= nil then dots.p.title else "")
+	-- Idle out of the header: its agents and the parked one leave the dots.
+	ctx.ui.layer_views = { agents = { head = { "needs", "working" } } }
+	root = tree(ctx)
+	local lanes = Fake.by_key(Fake.path(root, box_path(root, 1)) :: Fake.Node, "dots") :: Fake.Node
+	check("dots: only the lanes in the header", #Fake.by_class(lanes, "ar-pdot") == 3 and #Fake.by_class(lanes, "is-idle") == 0 and #Fake.by_class(lanes, "is-parked") == 0)
 	for i = 6, 15 do table.insert(agents, agent(i, "idle", "dots")) end
 	local more = ctx_of(list_of(agents))
 	more.ui.layer_views = nil

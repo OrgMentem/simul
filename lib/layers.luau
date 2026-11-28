@@ -568,6 +568,7 @@ local function view_of(raw: any, cols: { C.LayerCol }?, v2: boolean): C.LayerVie
 		place = if PLACES[raw.place] then raw.place else nil,
 		facts = facts_pick_of(raw.facts, cols),
 		head = facts_pick_of(raw.head, cols),
+		start = facts_pick_of(raw.start, cols),
 		mark = if v2 then mark_of(raw.mark, cols) else nil,
 	}
 	return if next(out :: any) ~= nil then out else nil

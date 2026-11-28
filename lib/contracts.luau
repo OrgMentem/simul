@@ -1533,10 +1533,10 @@ export type Ui = {
 	-- Agents (Layers.OWN), while its chip has turned it off.
 	-- Saved.
 	layers_off: { [string]: boolean }?,
-	-- Each layer's facts in the header and in its row, its card in cards by
-	-- layer and its options, over the layer's suggestion; the layers' order
-	-- (lib/layer_views.luau). Saved.
-	layer_views: { [string]: { shape: string?, head: { string }?, row: { string }?, opts: { [string]: string }?, place: string? } }?,
+	-- Each layer's facts in the header, in its row and on the new-agent
+	-- form's start page, its card in cards by layer and its options, over
+	-- the layer's suggestion; the layers' order (lib/layer_views.luau). Saved.
+	layer_views: { [string]: { shape: string?, head: { string }?, row: { string }?, start: { string }?, opts: { [string]: string }?, place: string? } }?,
 	layer_order: { string }?,
 	-- The view menu (lib/view_menu.luau): it is up, its tab ("layers" or
 	-- "areas"), the sort's list is open, the sort's pick count and time
@@ -2362,7 +2362,8 @@ export type LayerCol = { id: string, label: string, kind: string?, unit: string?
 export type LayerTotal = { label: string, value: string, sub: string?, tone: string? }
 -- `row`: a built-in's suggested row slot (Agents: its agent lines and its
 -- last-session line); a provider cannot set it (lib/layers.luau view_of).
-export type LayerView = { shape: string?, bar: string?, place: string?, facts: { string }?, head: { string }?, row: { string }?, mark: { value: number, label: string }? }
+-- `start`: the facts it suggests for the new-agent form's start page.
+export type LayerView = { shape: string?, bar: string?, place: string?, facts: { string }?, head: { string }?, row: { string }?, start: { string }?, mark: { value: number, label: string }? }
 -- `lines` holds lists by col id, only for cols with `lines = true`.
 export type LayerFacts = { bits: { LayerBit }, title: string?, quiet: boolean?, weight: number?, vals: { [string]: any }?, tones: { [string]: string }?, items: { LayerItem }?, tap: LayerAction?, actions: { LayerAction }?, lines: { [string]: { LayerItem } }? }
 export type LayerOption = { id: string, label: string, values: { string }, default: string }

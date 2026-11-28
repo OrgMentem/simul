@@ -1,5 +1,29 @@
 # Simul changelog
 
+## Changes in 0.293.0
+
+- **Layers choose what the new agent's first message page shows** (user,
+  2026-11-28: "make the new agent page (after the project is picked)
+  customisable … a new lane of toggles aside header and rows in layer
+  options"; prototype `prototype/start-lane`, design C). Each layer's sheet
+  has a third box per fact, **Start**, beside **Header** and **Row**. Step 2
+  of the new-agent form draws a panel for each layer whose Start boxes show
+  something for the project, in the order of your layers: its icon, its name
+  and the facts you checked, then up to five of the folder's lines (Git's
+  changed files, a provider's items). Agents keeps what the page showed
+  before: running agents and past sessions, now each lane and Last session
+  with its own Start box. Its New agent fact has no Start box.
+- **A draft line fills the message.** On that page, a line whose tap or
+  action is a `draft` adds its prompt to your message, after the text you
+  typed; the form stays open. An open or link line works on the Mac only, as
+  on a project card.
+- **The layers stand apart.** Each layer sits in a quiet panel; Agents takes
+  a full row and the others go two to a row where they fit. A line under a
+  layer's head no longer repeats the layer's icon.
+- **Providers can suggest the page's facts** with `view.start`
+  (docs/reference/layer-providers.md). A phone's layer sheet leaves the
+  facts' examples out, so the three boxes fit.
+
 ## Changes in 0.292.1
 
 - **The tour's open-card step shows the card from its top** (user,

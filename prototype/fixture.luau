@@ -706,7 +706,28 @@ local function week_of(total: number): { number }
 	return out
 end
 
+-- With SIMUL_FIXTURE_TICKETS=1 the tracker also lists a folder's top
+-- tickets, each a draft whose prompt goes in the new agent's message, and
+-- suggests its counts for the new-agent form's start page (lib/start_lane.luau).
+type Ticket = { id: string, p: string, t: string, ask: string }
+local TICKETS: { [string]: { Ticket } } = {
+	["ledger-app"] = {
+		{ id = "LED-17", p = "P0", t = "Totals drift after a rollback", ask = "Fix LED-17: the ledger totals drift after a rollback. Reproduce it with the rollback fixture, find where the totals are cached, fix it and add a test." },
+		{ id = "LED-21", p = "P1", t = "Import stalls on files over 2 GB", ask = "Fix LED-21: the import job stalls on files over 2 GB. Profile the reader, stream the file in chunks and add a test with a large fixture." },
+		{ id = "LED-24", p = "P1", t = "Schema docs miss the new columns", ask = "Do LED-24: the schema docs miss the columns that migrate-schema adds. Update docs/schema.md from src/schema.sql." },
+	},
+	["raven-kit"] = {
+		{ id = "RK-88", p = "P1", t = "Chips overflow the card header", ask = "Fix RK-88: layer chips overflow the card header at narrow widths. Make them wrap or fold behind a count." },
+		{ id = "RK-91", p = "P1", t = "Sheet loses its scroll on toggle", ask = "Fix RK-91: the layer sheet jumps to the top after a toggle. Keep its scroll offset across renders." },
+	},
+	["harbor-ci"] = {
+		{ id = "HCI-4", p = "P0", t = "Runner pin breaks the arm64 job", ask = "Fix HCI-4: the runner pin breaks the arm64 job. Find the image tag that has both architectures and pin it." },
+		{ id = "HCI-6", p = "P0", t = "Cache key ignores the lockfile", ask = "Fix HCI-6: the CI cache key ignores the lockfile, so stale modules ship. Add the lockfile hash to the key." },
+	},
+}
+
 local function tracker_provider(): C.LayerProvider
+	local tickets = tern.getenv("SIMUL_FIXTURE_TICKETS") == "1"
 	local dirs: { [string]: C.LayerFacts } = {}
 	for name, t in TRACKER do
 		local bits: { C.LayerBit } = {}
@@ -714,12 +735,21 @@ local function tracker_provider(): C.LayerProvider
 		if t.p1 > 0 then table.insert(bits, { text = "P1 " .. tostring(t.p1) }) end
 		table.insert(bits, { text = tostring(t.o) .. " open", tone = "strong" })
 		-- Quiet (the provider's own call): no P0 and nothing new this week.
-		dirs["/work/" .. name] = { bits = bits, title = string.format("%d open tickets · %d opened this week", t.o, t.n7), quiet = t.p0 == 0 and t.n7 == 0,
+		local facts: C.LayerFacts = { bits = bits, title = string.format("%d open tickets · %d opened this week", t.o, t.n7), quiet = t.p0 == 0 and t.n7 == 0,
 			vals = { p0 = t.p0, p1 = t.p1, o = t.o, n7 = t.n7, week = week_of(t.n7) } }
+		if tickets and TICKETS[name] ~= nil then
+			local items: { C.LayerItem } = {}
+			for _, k in TICKETS[name] do
+				table.insert(items, { key = k.id, text = k.t, sub = k.p .. " · " .. k.id, tone = if k.p == "P0" then "bad" else nil,
+					tap = { kind = "draft", label = "Draft", title = k.id .. ": " .. k.t, prompt = k.ask } })
+			end
+			facts.items = items
+		end
+		dirs["/work/" .. name] = facts
 	end
 	return { id = "tracker", label = "Tracker", icon = "list-checks", title = "Open tickets and their priorities", every = 180, forge = false, dirs = dirs,
 		cols = { { id = "p0", label = "P0" }, { id = "p1", label = "P1" }, { id = "o", label = "Open" }, { id = "n7", label = "New" }, { id = "week", label = "Opened per day", kind = "trend" } },
-		view = { shape = "table", bar = "o" } }
+		view = { shape = "table", bar = "o", start = if tickets then { "p0", "p1", "o" } else nil } }
 end
 
 -- The omp layer: what omp/stats-layer.sh answers (every value as a col,

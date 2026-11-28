@@ -159,6 +159,7 @@
 .ar-naf-sections,
 .ar-naf-section,
 .ar-naf-section-head,
+.ar-naf-layer-body,
 .ar-naf-lines,
 .ar-naf-quiet {
 	pointer-events: none;
@@ -569,6 +570,32 @@
 .ar-naf-line.is-working .ar-naf-line-state { color: var(--sf-c-accent); }
 .sf-region.sf-region .ar-naf-line.is-past:hover .ar-naf-line-state { color: var(--sf-c-accent); }
 
+/* A panel per layer (lib/start_lane.luau; 0.293.0, prototype/start-lane design C): an `.ar-naf-section` in a quiet
+   frame, its head (icon, name, picked facts) over the layer's lines, or over Agents' two sections in a body that
+   wraps. Agents takes a full row; the others go two to a row where they fit. A gap takes no tap (the list above). */
+.ar-naf-sections.is-layers { gap: 12px; }
+.ar-naf-layer {
+	box-sizing: border-box;
+	padding: 10px 6px 6px;
+	border: 1px solid var(--l1);
+	border-radius: 14px;
+	background: color-mix(in srgb, var(--t1) 3%, transparent);
+}
+.ar-naf-layer.is-agents { flex-basis: 100%; }
+.ar-naf-layer-body { display: flex; flex-wrap: wrap; gap: 14px 28px; }
+.ar-naf-section-head.is-layer { align-items: center; }
+.ar-naf-section-head > .sf-icon { width: 14px; height: 14px; color: var(--t2); }
+.is-layer > .ar-naf-section-name { color: var(--t1); font: 600 13px/1.4 var(--sans); }
+.is-layer > .ar-naf-section-count { margin-left: auto; }
+/* Agents' own section heads sit one step below the layer's. */
+.ar-naf-layer-body .ar-naf-section-name { color: var(--t3); font-weight: 500; }
+.ar-naf-st-bits { flex-wrap: nowrap; gap: 6px; overflow: hidden; }
+.ar-naf-line-gap { flex: none; width: 14px; }
+/* A draft line: its sparkle in the accent; a P0 ticket's state in red; a line that does nothing takes no hover. */
+.ar-app .ar-naf-line.is-draft > .sf-icon { color: var(--sf-c-accent); }
+.ar-naf-line.is-bad .ar-naf-line-state { color: var(--sf-c-error); }
+.sf-region.sf-region .ar-naf-line.is-still:hover { background: none; }
+
 /* The composer: the message, then its own bar of start options and send. */
 .ar-app .ar-naf-field.is-message {
 	display: flex;
@@ -831,6 +858,8 @@
 	.ar-app .ar-naf-mark > .sf-icon { width: 26px; }
 	.ar-app .ar-naf-section { flex-basis: 100%; }
 	.sf-region.sf-region .ar-naf-line { min-height: 40px; }
+	/* An open or link line takes no tap on the phone (projects.css `is-mac`), so it does not say Open. */
+	.ar-naf-line.is-mac .ar-naf-line-state { display: none; }
 	.ar-app .ar-naf-bar { padding: 4px 6px 6px 8px; }
 	.sf-region.sf-region .ar-naf-opt { height: 34px; border-radius: 17px; }
 	.ar-app .ar-naf-opt.is-worktree > .ar-naf-opt-l,

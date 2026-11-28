@@ -312,8 +312,11 @@ local AGENTS: Source = {
 			fact_cols = fact_cols,
 			-- The dots of every lane alone by default (user, 2026-11-27): a
 			-- card is its header until you pick the agent lines, the
-			-- new-agent button or the last-session line in the sheet.
-			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS, head = table.clone(Sources.LANES), row = {} },
+			-- new-agent button or the last-session line in the sheet. The
+			-- start page shows what it showed before it had a slot: the
+			-- agents of every lane and the past sessions (0.293.0).
+			view = { shape = "list", bar = "needs", place = "row", facts = AGENT_FACTS, head = table.clone(Sources.LANES), row = {},
+				start = { "needs", "working", "idle", Sources.SESSION_LINE } },
 			dirs = dirs,
 		}
 	end,

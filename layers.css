@@ -110,6 +110,8 @@
 .ar-lsheet .ar-lvgrid { min-height: 40px; }
 .ar-lsheet .ar-lvl { font-size: 14px; }
 .ar-lsheet .ar-lvbox.ar-lvbox { width: 26px; height: 26px; margin: 0 10px; border-radius: 8px; }
+/* A phone's sheet has three boxes per fact (Header, Row, Start): the fact's name keeps the room, its example goes. */
+.ar-lsheet .ar-lvx { display: none; }
 /* Health and Context (0.198.0, lib/health_layers.luau): a layer's action buttons, items under a folder, a stacked bar with a
    mark and its legend, and area groups in a layer card. `.ar-lacts .x.x` (0,3,0) wins over Tern's button reset (0,2,1);
    `.ar-app .ar-litem.ar-litem` matches `.ar-app .ar-prow.ar-prow` (projects.css) and comes later. */

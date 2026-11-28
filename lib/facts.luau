@@ -28,7 +28,7 @@ export type Bit = Sources.Bit
 -- `picks`: the row's bits by picked fact, in pick order (none for a fact
 -- the folder lacks); a list card's columns (lib/v_layer_columns.luau).
 export type Pick = { id: string, bits: { Bit } }
-export type Cell = { bits: { Bit }, title: string, act: string?, tap: Sources.Action?, weight: number, quiet: boolean, vals: { [string]: any }?, head: { Bit }?, parts: { [string]: Bit }?, own: { Bit }?, items: { Sources.Item }?, every: { Sources.Item }?, actions: { Sources.Action }?, picks: { Pick }? }
+export type Cell = { bits: { Bit }, title: string, act: string?, tap: Sources.Action?, weight: number, quiet: boolean, vals: { [string]: any }?, head: { Bit }?, parts: { [string]: Bit }?, own: { Bit }?, items: { Sources.Item }?, every: { Sources.Item }?, actions: { Sources.Action }?, picks: { Pick }?, start: { Bit }?, start_items: { Sources.Item }? }
 -- `own_rows`: the source's (Sources.Source). `cols`, `totals`
 -- and `view`: the values its card's shapes draw and the card the layer
 -- suggests (C.LayerCol; lib/layer_views.luau puts your choices over it).
@@ -215,6 +215,7 @@ local function cell_of(src: Sources.Source, cwd: string, fact: Sources.Fact, by_
 		table.insert(picks, { id = id, bits = picked_bits({ id }, by_id, fact, now) or {} })
 	end
 	local head = slots.head
+	local start = slots.start
 	return {
 		bits = bits,
 		title = (fact.tap and fact.tap.title) or fact.title or default_title(src.label, bits),
@@ -230,6 +231,10 @@ local function cell_of(src: Sources.Source, cwd: string, fact: Sources.Fact, by_
 		every = if fact.lines ~= nil then lines_of(fact, nil) else nil,
 		actions = fact.actions,
 		picks = picks,
+		-- The start page's facts and lines (LayerViews `start`): the same
+		-- facts and row forms as the row, picked by the start slot.
+		start = if #start > 0 then picked_bits(start, by_id, fact, now) else nil,
+		start_items = if #start > 0 then lines_of(fact, start) else nil,
 	}
 end
 

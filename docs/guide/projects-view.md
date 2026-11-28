@@ -378,7 +378,8 @@ A layer that is on has a pen on its row in the eye's menu. Select the pen to
 open the layer's sheet. Its rows:
 
 - **Facts** lists the facts that the layer can show, each with an example
-  from your projects (one that is not zero, when a project has one).
+  from your projects (one that is not zero, when a project has one). A
+  phone's sheet leaves the examples out, so the three boxes fit.
   Check **Header** to show a fact in the project's
   header. The header shows up to four facts on one line. Select **+N**
   to show the remaining facts below it. Check **Row** to show a fact in the layer's row
@@ -389,7 +390,11 @@ open the layer's sheet. Its rows:
   For Agents, **Needs you**, **Working** and
   **Idle** are dots under the name in the header, and a line for each agent
   of that lane in the row. **Last session** is the session's age in the
-  header, and the last session line in the row. With no box checked, the layer is not on project
+  header, and the last session line in the row. Check **Start** to show a
+  fact on the new agent's [first message page](new-agent.md#step-2-enter-the-first-message),
+  in the layer's panel above the message. Agents shows its three lanes and
+  its past sessions there until you change it. **New agent** has no
+  **Start** box. With no **Header** or **Row** box checked, the layer is not on project
   cards. The undo button gives back the layer's own facts.
 - In cards by layer, the columns row sets the layer's card: **List**,
   **Table** or **Bars**, when the layer gives values for them. Every card

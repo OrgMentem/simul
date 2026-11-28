@@ -5021,11 +5021,33 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	if require("./lib/info").act(ui, act, value) then return end
 	if require("./lib/line_order").act(ui, act, value) then return end
 	if act == "layer-act" then
+		-- The start page visit whose line made this act (on_focus sets
+		-- `start_fill` = { sheet, visit } around it), else nil (a project
+		-- card's).
+		local origin = (roster :: any).start_fill
 		require("./lib/layer_act").run(act, value, {
 			columns = function(): { any }
 				return if rosters[roster.pane] == roster then Projects.columns(ctx_of(roster)) else {}
 			end,
 			open_new = function(cwd: string, prompt: string?, deferred: boolean?)
+				-- A draft from the start page puts its prompt in that form's
+				-- message, after what you typed, as one step ⌘Z takes back
+				-- (lib/start_lane.luau), now or when its provider answers; it
+				-- does nothing once that visit to step 2 is over.
+				if origin ~= nil then
+					local open = roster.ui.sheet
+					local form = if open == origin.sheet and open.kind == "new" and Route.extra(open).step == 2 then Route.extra(open).form else nil
+					if form == nil or form.cwd ~= cwd or form.fresh ~= nil or rosters[roster.pane] ~= roster
+						or not require("./lib/start_lane").current(open, origin.visit, form.cwd) then return end
+					if prompt ~= nil and prompt ~= "" then
+						local buf = form.prompt
+						buf.cursor, buf.anchor = math.huge, nil
+						require("./lib/textedit").insert(buf, if buf.text == "" then prompt else "\n\n" .. prompt)
+					end
+					focus_field(roster, open :: C.Sheet, "prompt")
+					if deferred then roster.cx:render() end
+					return
+				end
 				if deferred and (rosters[roster.pane] ~= roster or roster.excess or roster.ui.view ~= "projects"
 					or roster.ui.sheet ~= nil or roster.ui.page ~= nil or roster.ui.editing ~= nil) then return end
 				open_sheet(roster, "new", cwd, prompt)
@@ -6329,6 +6351,24 @@ local function on_focus(roster: Roster, id: string)
 					extra.origin = nil
 					close_sheet(roster)
 					resume_session(roster, session.file)
+					return
+				end
+				-- A layer's line on the start page (lib/start_lane.luau) does
+				-- its tap or action (`st<visit>v<n>`; a draft fills the
+				-- message); a line without one (`sx<i>`) gives the typing back.
+				local visit, n = string.match(id, "%.lines%.st(%d+)v(%d+)%.tap%.editor$")
+				if visit ~= nil or string.match(id, "%.lines%.sx%d+%.tap%.editor$") ~= nil then
+					-- The line's act as a node carries it (`layer-act=…`).
+					local form_cwd = Route.extra(sheet).form.cwd
+					local line_act = if visit ~= nil and extra.form.fresh == nil then require("./lib/start_lane").tap(sheet, tonumber(visit) :: number, tonumber(n) :: number, form_cwd) else nil
+					local act, value = string.match(line_act or "", "^([^=]+)=(.*)$")
+					if act ~= nil then
+						local holder: any = roster
+						holder.start_fill = { sheet = sheet, visit = tonumber(visit) }
+						perform(roster, act, value, nil, nil)
+						holder.start_fill = nil
+					end
+					if ui.sheet == sheet then focus_field(roster, sheet, "prompt") end
 					return
 				end
 				-- The composer's own bar (lib/v_new.luau `options`).

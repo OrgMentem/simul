@@ -32,6 +32,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - The work line has no tap action. Git facts show only local state, with no fetch or behind count.
 - [Layer providers](layer-providers.md) run on the Mac. Their chips accept no actions, cannot add queue entries and update at most once every 30 seconds.
 - Dragging a layer to a new place needs Tern 0.9.32 or newer, on the Mac and on the phone; an older Tern has no way to change the layers' order.
+- A layer's panel on the new agent's first message page shows facts only for a folder that has a project card. A folder you type as a path, or a project the current filter hides, shows Agents alone. A provider runs only while its chip is on, so a layer that is off has no panel. A draft there that asks its provider for the prompt (`prompt_from: "run"`) does nothing; a draft with its own prompt fills the message.
 - A tap on a control behind the eye's menu, or a key with the menu up, only closes the menu. A tap past a card's line order list or an ⓘ text closes it and still acts.
 - An ⓘ text near the foot of a sheet can run past the sheet's edge until you scroll.
 

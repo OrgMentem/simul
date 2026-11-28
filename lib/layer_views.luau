@@ -9,6 +9,8 @@
 --   head   the facts of its widget beside the project name
 --   row    the facts of its row on a project card, also its line in cards
 --          by layer (a layer with lines of its own: those lines, LINES)
+--   start  the facts and lines it shows on the new-agent form's second
+--          step, above the message (lib/start_lane.luau, 0.293.0)
 --   shape  its card in cards by layer: `list`, `table` or `bars` (the
 --          shapes its values allow, Shapes.available)
 --   opts   the values you chose for the options a provider offers
@@ -21,7 +23,7 @@
 local Limits = require("./layer_limits")
 local LayerViews = {}
 
-export type Choice = { shape: string?, head: { string }?, row: { string }?, opts: { [string]: string }?, place: string? }
+export type Choice = { shape: string?, head: { string }?, row: { string }?, start: { string }?, opts: { [string]: string }?, place: string? }
 export type View = { shape: string }
 
 local SHAPES: { [string]: boolean } = { list = true, table = true, bars = true }
@@ -97,7 +99,7 @@ end
 -- `off` shows nothing. A place saved before 0.196.0 is your choice over all
 -- of that, slot by slot until you set that slot. `col` needs id, own_rows
 -- and view.
-export type Slots = { head: { string }, row: { string }, mine: boolean }
+export type Slots = { head: { string }, row: { string }, start: { string }, mine: boolean }
 function LayerViews.slots(ui: any, col: any): Slots
 	local mine = mine_of(ui, col.id)
 	local facts: { string } = col.view.facts or { LayerViews.OWN }
@@ -136,7 +138,10 @@ function LayerViews.slots(ui: any, col: any): Slots
 	return {
 		head = if mine ~= nil and mine.head ~= nil then unwrap(mine.head) else head,
 		row = lanes(if mine ~= nil and mine.row ~= nil then unwrap(mine.row) else row),
-		mine = mine ~= nil and (mine.head ~= nil or mine.row ~= nil or mine.place ~= nil),
+		-- The start page: your choice, else the layer's (`view.start`), else
+		-- nothing; a place saved before 0.196.0 says nothing of it.
+		start = if mine ~= nil and mine.start ~= nil then unwrap(mine.start) else col.view.start or {},
+		mine = mine ~= nil and (mine.head ~= nil or mine.row ~= nil or mine.start ~= nil or mine.place ~= nil),
 	}
 end
 
@@ -248,11 +253,11 @@ function LayerViews.set(ui: any, id: string, what: string, arg: string): boolean
 	end
 	ui.layer_views = ui.layer_views or {}
 	local mine: Choice = ui.layer_views[id] or {}
-	if what == "head" or what == "row" then
+	if what == "head" or what == "row" or what == "start" then
 		-- A place saved before 0.196.0 keeps the slot you did not set.
 		local slots = slot_of(arg)
 		if slots == nil then return false end
-		if what == "head" then mine.head = slots else mine.row = slots end
+		if what == "head" then mine.head = slots elseif what == "row" then mine.row = slots else mine.start = slots end
 	elseif what == "opt" then
 		local name, value = string.match(arg, "^([a-z0-9_]+)=(.+)$")
 		if name == nil or not opt_value(value) then return false end
@@ -260,7 +265,7 @@ function LayerViews.set(ui: any, id: string, what: string, arg: string): boolean
 		;(mine.opts :: any)[name] = value
 	elseif what == "reset" then
 		if arg == "slots" then
-			mine.head, mine.row, mine.place = nil, nil, nil
+			mine.head, mine.row, mine.start, mine.place = nil, nil, nil, nil
 		elseif string.sub(arg, 1, 4) == "opt." and mine.opts ~= nil then
 			mine.opts[string.sub(arg, 5)] = nil
 			if next(mine.opts) == nil then mine.opts = nil end
@@ -287,6 +292,7 @@ function LayerViews.read(v: any): { [string]: Choice }?
 		if type(c.shape) == "string" and SHAPES[c.shape] then mine.shape = c.shape end
 		mine.head = slot_of(c.head)
 		mine.row = slot_of(c.row)
+		mine.start = slot_of(c.start)
 		-- Before 0.196.0 a layer had one place (head, line, row or off).
 		if c.place == "head" or c.place == "line" or c.place == "row" or c.place == "off" then mine.place = c.place end
 		if type(c.opts) == "table" then

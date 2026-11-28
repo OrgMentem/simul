@@ -23,6 +23,7 @@ local New = require("./new_agent")
 local TextEdit = require("./textedit")
 local StartOptions = require("./start_options")
 local NewFolder = require("./new_folder")
+local StartLane = require("./start_lane")
 
 local V = {}
 
@@ -175,14 +176,26 @@ local function agent_state(agent: C.Agent): string
 	return U.sentence(agent.state)
 end
 
--- The project's work, right above the composer: what runs there (a tap opens
--- its card instead of starting another) and the sessions to pick up. `proj`
--- heads them (the project's name, to read); `quiet` is what an empty place says.
-local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, quiet: string?): any
+-- An agent's lane for Agents' start slot: a parked agent goes with idle
+-- (lib/v_projects.luau `lane_of`).
+local function lane_of(agent: C.Agent): string
+	if agent.state ~= "parked" and (agent.lane == "needs" or agent.lane == "working") then return agent.lane end
+	return "idle"
+end
+
+-- Agents' sections: what runs there in `lanes` (a tap opens its card
+-- instead of starting another) and, with `with_past`, the sessions to pick up.
+local function agent_sections(ctx: C.ViewCtx, p: New.Project?, inert: boolean, lanes: { [string]: boolean }?, with_past: boolean): { any }
 	local sections: { any } = {}
-	if p ~= nil and #p.agents > 0 then
+	local agents: { C.Agent } = {}
+	if p ~= nil and lanes ~= nil then
+		for _, a in p.agents do
+			if lanes[lane_of(a)] then table.insert(agents, a) end
+		end
+	end
+	if #agents > 0 then
 		local rows: { any } = {}
-		for i, a in p.agents do
+		for i, a in agents do
 			if i > 5 then
 				break
 			end
@@ -208,12 +221,12 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 		table.insert(sections, U.div("ar-naf-section", {
 			U.div("ar-naf-section-head", {
 				U.text("ar-naf-section-name", "Running here", "name"),
-				U.text("ar-naf-section-count", tostring(#p.agents), "count"),
+				U.text("ar-naf-section-count", tostring(#agents), "count"),
 			}, "head"),
 			U.div("ar-naf-lines", rows, "lines"),
 		}, "running"))
 	end
-	if p ~= nil and #p.past > 0 then
+	if with_past and p ~= nil and #p.past > 0 then
 		local rows: { any } = {}
 		for i, past in p.past do
 			if i > 3 then
@@ -241,6 +254,21 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 			U.div("ar-naf-lines", rows, "lines"),
 		}, "past"))
 	end
+	return sections
+end
+
+-- The project's work, right above the composer. `proj` heads it (the
+-- project's name, to read); `quiet` is what an empty place says. Each
+-- layer's start slot says what shows, a panel per layer in the layers'
+-- order (lib/start_lane.luau; `sheet` numbers its lines' acts); a new
+-- folder has nothing to show.
+local function work(ctx: C.ViewCtx, sheet: any, p: New.Project?, inert: boolean, proj: any, quiet: string?): any
+	local sections: { any } = {}
+	if p ~= nil then
+		sections = StartLane.sections(ctx, sheet, p.cwd, inert, function(lanes: { [string]: boolean }?, with_past: boolean): { any }
+			return agent_sections(ctx, p, inert, lanes, with_past)
+		end)
+	end
 	-- A field behind the whole details (at least the scroller's height): a
 	-- touch on a heading, a gap or the empty room lands on a field, so the
 	-- phone's keyboard stays up while you scroll the details from anywhere
@@ -252,7 +280,7 @@ local function work(ctx: C.ViewCtx, p: New.Project?, inert: boolean, proj: any, 
 	end
 	table.insert(kids, proj)
 	if #sections > 0 then
-		table.insert(kids, U.div("ar-naf-sections", sections, "sections"))
+		table.insert(kids, U.div("ar-naf-sections is-layers", sections, "sections"))
 	else
 		table.insert(kids, U.text("ar-naf-quiet", quiet or (if p ~= nil and p.custom then "A new place: nothing has run here yet" else "Nothing runs here yet"), "quiet"))
 	end
@@ -552,7 +580,7 @@ function V.form(ctx: C.ViewCtx): any
 				elseif fresh.git then "Simul makes this folder, runs git init and opens the new agent there."
 				else "Simul makes this folder and opens the new agent there."
 		end
-		table.insert(body, work(ctx, p, inert, U.div("ar-naf-proj", head, "proj"), quiet))
+		table.insert(body, work(ctx, sheet, p, inert, U.div("ar-naf-proj", head, "proj"), quiet))
 		local ready = not inert and extra.pending == nil and Route.outcome(sheet, ctx.list) ~= nil
 		-- `maxLines` is only the switch for Tern's caret follow: new-agent.css takes
 		-- the line cap off and bounds the box by the form's share instead (55 %).

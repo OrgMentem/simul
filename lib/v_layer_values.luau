@@ -5,15 +5,16 @@
 -- prototype on branch `prototype/layer-values`: design A). The layers'
 -- order moved to the chips (Reorder, lib/v_layer_sheet.luau).
 --
---   Facts   a line per fact, with an example, a Header box and a Row box:
---           where it shows on project cards (lib/layer_views.luau slots);
---           a layer with lines of its own has one more line, its lines,
---           for its row only; a provider that names no facts has one, its
---           own facts as it gives them
+--   Facts   a line per fact, with an example, a Header box, a Row box and
+--           a Start box: where it shows on project cards and on the
+--           new-agent form's start page (lib/layer_views.luau slots,
+--           lib/start_lane.luau); a layer with lines of its own has one
+--           more line, its lines, for its row only; a provider that names
+--           no facts has one, its own facts as it gives them
 --   options a provider's options, each a segmented row
 --
 -- Acts (lib/v_layer_sheet.luau Sheet.act, lib/layer_views.luau set):
--- `layer-view=<id>:head:<fact>`, `…:row:<fact>`, `…:reset:slots`,
+-- `layer-view=<id>:head:<fact>`, `…:row:<fact>`, `…:start:<fact>`, `…:reset:slots`,
 -- `…:opt:<name>=<value>`, `…:reset:opt.<name>`.
 local Facts = require("./facts")
 local LayerViews = require("./layer_views")
@@ -40,8 +41,8 @@ local function facts_of(col: any): { any }
 	for _, c in col.fact_cols do
 		if c.kind ~= "trend" and c.id ~= LayerViews.OWN then named = true end
 	end
-	local slots = col.slots or { head = {}, row = {} }
-	local saved = table.find(slots.head, LayerViews.OWN) ~= nil or table.find(slots.row, LayerViews.OWN) ~= nil
+	local slots = col.slots or { head = {}, row = {}, start = {} }
+	local saved = table.find(slots.head, LayerViews.OWN) ~= nil or table.find(slots.row, LayerViews.OWN) ~= nil or table.find(slots.start or {}, LayerViews.OWN) ~= nil
 	if not col.own_rows and (not named or saved) then table.insert(out, { id = LayerViews.OWN, label = "Layer facts", own = true }) end
 	for _, c in col.fact_cols do
 		if c.kind ~= "trend" and c.id ~= LayerViews.OWN then table.insert(out, c) end
@@ -49,19 +50,24 @@ local function facts_of(col: any): { any }
 	return out
 end
 
--- The id fact `f` takes in `what`: its row form in the row (Agents' Last
--- session: the last-session line), else its own.
+-- The id fact `f` takes in `what`: its row form in the row and on the start
+-- page (Agents' Last session: the last-session line), else its own.
 local function slot_id(f: any, what: string): string
-	return if what == "row" and f.row ~= nil then f.row else f.id
+	return if (what == "row" or what == "start") and f.row ~= nil then f.row else f.id
 end
 
 -- Whether fact `f` can go in `what`: every fact but buttons (kind
 -- `buttons`, Run's commands) has a header form; a layer with lines of its
 -- own has only its lanes (their agents' lines), its buttons (Agents' new
 -- agent, as a line after the agent lines) and its facts' row forms in its
--- row.
+-- row. The start page takes what the row takes but buttons and actions:
+-- the page is the new agent (Agents' new-agent line has no Start box).
 local function fits(col: any, f: any, what: string): boolean
 	if what == "head" then return f.kind ~= "buttons" end
+	if what == "start" then
+		if LayerViews.NO_FACT[f.kind or ""] then return false end
+		return not col.own_rows or f.lane == true or f.row ~= nil
+	end
 	return not col.own_rows or f.lane == true or f.row ~= nil or LayerViews.NO_FACT[f.kind or ""] == true
 end
 
@@ -70,7 +76,7 @@ function Values.toggle(ui: any, layer: string, what: string, id: string): boolea
 	local grid = grids[ui]
 	if grid == nil or grid.id ~= layer then return false end
 	local slots = LayerViews.slots(ui, grid)
-	local current = if what == "head" then slots.head else slots.row
+	local current = if what == "head" then slots.head elseif what == "start" then slots.start else slots.row
 	for i, f in grid.facts do
 		if slot_id(f, what) ~= id then continue end
 		if not fits(grid, f, what) then return false end
@@ -154,18 +160,20 @@ local function grid(ui: any, col: any): { any }
 	local facts = facts_of(col)
 	grids[ui] = { id = col.id, view = col.view, own_rows = col.own_rows, facts = facts }
 	if #facts == 0 then return {} end
-	local head_kids: { any } = { U.icon("list"), U.text("ar-lvname", "Facts", "name"), U.text("ar-lvcol", "Header", "h"), U.text("ar-lvcol", "Row", "r") }
+	local head_kids: { any } = { U.icon("list"), U.text("ar-lvname", "Facts", "name"), U.text("ar-lvcol", "Header", "h"), U.text("ar-lvcol", "Row", "r"), U.text("ar-lvcol", "Start", "s") }
 	table.insert(head_kids, if slots.mine then reset_button(col.id, "slots", "Back to the layer's choice") else U.el("span", { key = "reset", class = "ar-lvpad" }))
 	local kids: { any } = { U.el("div", { key = "head", class = "ar-lrowe is-grid-head" }, head_kids) }
 	for _, f in facts do
 		local sample = example(col, f)
-		table.insert(kids, U.el("div", { key = "f-" .. f.id, class = "ar-lvgrid" }, {
+		local row: { any } = {
 			U.el("span", { class = "ar-lvl", key = "l", text = f.label, title = f.label }),
 			U.el("span", { class = "ar-lvx", key = "x", text = sample, title = sample }),
 			slot_box(col, f, "head", "h", "header"),
 			slot_box(col, f, "row", "r", "row"),
+			slot_box(col, f, "start", "s", "start page"),
 			U.el("span", { key = "pad", class = "ar-lvpad" }),
-		}))
+		}
+		table.insert(kids, U.el("div", { key = "f-" .. f.id, class = "ar-lvgrid" }, row))
 	end
 	return { U.div("ar-lvlist", kids, "values") }
 end

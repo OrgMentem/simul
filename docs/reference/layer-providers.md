@@ -193,6 +193,7 @@ view in the layer's sheet
 | `totals` | Figures over all folders, above a table or bars: `label`, `value`, optional `sub` and `tone`. |
 | `view.facts` | The cols whose values make the layer's facts, in order: its row on a project card and its line in cards by layer. Default: the folder's `bits`. |
 | `view.head` | The cols to show in the project header. The first four facts across layers appear on one line. Select **+N** to show the remaining facts below. Default: none. |
+| `view.start` | The cols to show on the new-agent form's second step, in the layer's panel above the message. The panel also lists the folder's `items` and the `lines` of those cols. Default: none, so the layer stays off that page until you check **Start** in its sheet. |
 | `view.shape` | The card the provider suggests in cards by layer: `list`, `table` or `bars`. A table needs `cols`; bars need a number col. |
 | `view.span` | Older answers only: Simul ignores it; every card is one column wide. |
 | `view.bar` | The col whose value the bars draw when the row's facts hold no number col. Default: the first number col (`num`, `money` or `tokens`). |

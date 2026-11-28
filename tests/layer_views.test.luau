@@ -64,6 +64,21 @@ do
 end
 
 do
+	-- The new-agent form's start page (0.293.0): a third slot, apart from the
+	-- header and the row.
+	local ui: any = {}
+	check("a layer shows nothing on the start page unless it suggests it", #LayerViews.slots(ui, git).start == 0)
+	local suggests = { id = "agents", own_rows = true, view = { facts = { "needs", "working", "idle" }, start = { "needs", "working", "idle", "session" } } }
+	check("a layer's view.start is the start page's default", list(LayerViews.slots(ui, suggests).start) == "needs,working,idle,session" and not LayerViews.slots(ui, suggests).mine)
+	check("a start choice leaves the header and the row alone", LayerViews.set(ui, "git", "start", "changed") and list(LayerViews.slots(ui, git).start) == "changed"
+		and #LayerViews.slots(ui, git).head == 0 and list(LayerViews.slots(ui, git).row) == "branch,changed,push" and LayerViews.slots(ui, git).mine)
+	check("an emptied start slot stays empty over the layer's suggestion", LayerViews.set(ui, "agents", "start", "") and #LayerViews.slots(ui, suggests).start == 0)
+	check("the start slot reads back after a reload", list((LayerViews.read(ui.layer_views) :: any).git.start) == "changed")
+	check("reset gives the layer's own start back", LayerViews.set(ui, "agents", "reset", "slots") and list(LayerViews.slots(ui, suggests).start) == "needs,working,idle,session")
+	check("an old place says nothing of the start page", list(LayerViews.slots({ layer_views = { agents = { place = "off" } } }, suggests).start) == "needs,working,idle,session")
+end
+
+do
 	-- One order of the layers.
 	local ui: any = {}
 	local ids = { "agents", "health", "git", "tracker", "forge" }
@@ -200,7 +215,7 @@ do
 		simul_layer = 1, label = "Usage", options = { window = { values = { "24h", "7d", "30d" }, default = "7d" } },
 	}, false)
 	local ui = { layer_views = { usage = { opts = { window = "30d" } } } }
-	local col = { id = "usage", cols = {}, view = {}, slots = { head = {}, row = {} }, fact_cols = {}, cells = {}, options = (Layers.provider("usage") :: any).options }
+	local col = { id = "usage", cols = {}, view = {}, slots = { head = {}, row = {}, start = {} }, fact_cols = {}, cells = {}, options = (Layers.provider("usage") :: any).options }
 	local function highlight(): string
 		local root = U.div("root", Sheet.rows(ui, col), "root")
 		return Fake.text(Fake.by_class(Fake.by_key(root, "opt-window"), "is-on")[1])
@@ -259,7 +274,7 @@ do
 end
 
 do
-	local col: any = { id = "git", view = {}, cols = {}, slots = { head = {}, row = {} }, fact_cols = { { id = "push", label = "To push" } },
+	local col: any = { id = "git", view = {}, cols = {}, slots = { head = {}, row = {}, start = {} }, fact_cols = { { id = "push", label = "To push" } },
 		cells = { ["/a"] = { vals = { push = 0 }, parts = {} }, ["/b"] = { vals = { push = 2 }, parts = { push = { text = "↑2" } } } } }
 	local function example(): string
 		return Fake.text(Fake.by_key(Fake.by_key(U.div("root", Sheet.rows({}, col), "root"), "f-push"), "x"))
@@ -275,7 +290,7 @@ end
 -- that names its facts has no "Layer facts" line unless a slot still holds
 -- it; the card row shows only in cards by layer.
 do
-	local col: any = { id = "p", view = { facts = { "p0" } }, cols = {}, slots = { head = {}, row = { "p0" } },
+	local col: any = { id = "p", view = { facts = { "p0" } }, cols = {}, slots = { head = {}, row = { "p0" }, start = {} },
 		fact_cols = { { id = "p0", label = "P0" }, { id = "open", label = "Open" } },
 		cells = { ["/a"] = { vals = { p0 = 0 } }, ["/b"] = { vals = { p0 = 3 } } } }
 	local root = U.div("root", Sheet.rows({}, col), "root")

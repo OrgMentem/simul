@@ -93,9 +93,21 @@ keeps your message and says why.
 ![The first message and options for a new agent](../assets/screenshots/new-agent-message.png)
 ![First message for a new project](../assets/screenshots/new-agent-project.png)
 
-Check the project and directory above the composer. The details also show
-the needs-you count, up to five running agents and up to three past sessions.
-To continue existing work instead, open an agent or [resume a past session](find-sessions.md). This closes the form.
+Check the project and directory above the composer. Under them, each layer
+that you show on this page has a panel, in the order of your layers. You
+choose what each panel shows with the **Start** boxes in the layer's sheet
+(see [Place a layer and shape its card](projects-view.md#place-a-layer-and-shape-its-card)).
+
+- **Agents** shows up to five running agents and up to three past sessions.
+  Uncheck **Start** for a lane or for **Last session** to leave them out.
+- Another layer shows the facts that you checked, then up to five of the
+  folder's lines, such as Git's changed files or a provider's tickets.
+  Select a line with the sparkle icon to add its prompt to your message,
+  after the text that you typed. A line that opens a file or a link works
+  only on the Mac.
+
+On the Mac the panels sit two to a row where they fit. Agents takes a full
+row. To continue existing work instead, open an agent or [resume a past session](find-sessions.md). This closes the form.
 
 1. Enter the first message. You can paste images. The field grows and then scrolls as you type.
 2. Choose any options for the new agent in the composer's bar.

@@ -138,7 +138,7 @@ function Sheet.act(ui: any, act: string, value: string): string?
 	if act == "layer-view" then
 		local id, what, arg = string.match(value, "^([^:]+):(%a+):(.*)$")
 		if id == nil or what == nil or arg == nil then return nil end
-		if what == "head" or what == "row" then
+		if what == "head" or what == "row" or what == "start" then
 			return if Values.toggle(ui, id, what, arg) and ui.layer_edit == id then id else nil
 		end
 		if LayerViews.set(ui, id, what, arg) and ui.layer_edit == id then return id end

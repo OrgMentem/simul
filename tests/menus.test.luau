@@ -177,6 +177,25 @@ do
 			and entry(labelled, "role-switch=23:slow").label == "Switch to slow · claude-opus-5-5:max"
 			and not has(labelled, "role-switch=23:default")
 	)
+	-- The role the session runs on now: a dim line right above the entries,
+	-- with all three facts (user, 2026-11-28).
+	local function now_line(m: { any }): (string?, string?)
+		for i, e in m do
+			if i > 1 and type(e) == "table" and e.header ~= nil then
+				local next_entry = m[i + 1]
+				return e.header, if type(next_entry) == "table" then next_entry.id else nil
+			end
+		end
+		return nil, nil
+	end
+	local line, below = now_line(labelled)
+	check("the current role, model and level sit right above the switch entries", line == "Now on default · claude-opus-5-5" and below == "role-switch=23:smol", tostring(line))
+	local on_auto = Menus.agent(agent(28, "idle", "idle", { omp = current, current_model = "anthropic/claude-opus-5-5", model_role = "default", effort = "high", effort_configured = "auto" }), "agents", NOW,
+		{ default = "anthropic/claude-opus-5-5", slow = "anthropic/claude-opus-5-5:max" }) or {}
+	check("a level auto picked shows as such", (now_line(on_auto)) == "Now on default · claude-opus-5-5:high(auto)", tostring((now_line(on_auto))))
+	local picked = Menus.agent(agent(29, "idle", "idle", { omp = current, current_model = "anthropic/claude-fable-5-2", model_role = "temporary", effort = "low", effort_configured = "low" }), "agents", NOW,
+		{ default = "anthropic/claude-opus-5-5", slow = "anthropic/claude-opus-5-5:max" }) or {}
+	check("a pick with no role shows omp's word", (now_line(picked)) == "Now on temporary · claude-fable-5-2:low", tostring((now_line(picked))))
 	-- From slow, default has no level of its own: one Alt+P keeps max; with
 	-- omp's default chords (no typeable backward one) two Ctrl+P go through
 	-- smol, which sets auto.

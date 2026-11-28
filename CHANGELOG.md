@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.287.0
+
+- **The card menu names what the session runs as, right above the switch
+  entries** (user, 2026-11-28: "i think the current role/model/effort
+  should show on the hold menu just above the switch options"). A dim line
+  says `Now on slow · claude-opus-5-5:off`, or `Now on default ·
+  claude-opus-5-5:high(auto)` when auto picked the level, or `Now on
+  temporary · claude-fable-5-2:low` for a pick with no role
+  (`ModelRole.whole`: all three facts, as PRODUCT.md's What to Show 4 asks
+  where you choose). Before, the current role had no entry and the menu did
+  not say it. The line is a menu `header`; a sandbox showed it dim above
+  the entries on the Mac and in the phone's hold menu.
+
 ## Changes in 0.286.2
 
 - **The new-agent form's search no longer covers its buttons on the phone**

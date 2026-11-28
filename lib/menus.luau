@@ -277,12 +277,19 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- Ctrl+P cycle (the user's own roles and order, with this agent's own
 		-- selectors: ModelRole.session_roles), role first, then what the
 		-- session runs as after it (ModelRole.target). The role the session
-		-- runs on now (lib/model_role.luau, omp's own rule) has no entry.
+		-- runs on now (lib/model_role.luau, omp's own rule) has no entry: a
+		-- dim line above the entries says it, with its model and level
+		-- (ModelRole.whole; user, 2026-11-28: "the current role/model/effort
+		-- should show on the hold menu just above the switch options").
 		local own = ModelRole.session_roles(roles, agent.role_overrides)
 		local cycle = if own ~= nil then ModelRole.cycle(own, nil, nil, order) else nil
 		if own ~= nil and cycle ~= nil and #cycle > 1 then
 			table.insert(out, "-")
 			local now_on = ModelRole.current(own, agent.current_model, agent.model_role, order)
+			local whole = ModelRole.whole(own, agent.current_model, agent.model_role, agent.effort, agent.effort_configured, order)
+			if whole ~= nil then
+				table.insert(out, { header = "Now on " .. Menus.clip(whole, "") })
+			end
 			local bindings = OmpKeys.read(keys)
 			for _, role in cycle do
 				local model = own[role]

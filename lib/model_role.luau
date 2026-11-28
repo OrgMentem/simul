@@ -176,6 +176,22 @@ function ModelRole.target(roles: { [string]: string }, role: string, effort: str
 	return role .. " · " .. ModelRole.after(selector, effort, configured, passed)
 end
 
+-- All of what a session runs as, for a place where you choose (PRODUCT.md,
+-- What to Show 4): its role (omp's rule, else omp's word for a pick with no
+-- role), then `model:level` (`default · claude-opus-5-5:high(auto)`). Nil
+-- when the model is unknown. `roles` are the session's own
+-- (ModelRole.session_roles).
+function ModelRole.whole(roles: { [string]: string }?, model: string?, role: string?, effort: string?, configured: string?, order: { string }?): string?
+	if model == nil or model == "" then
+		return nil
+	end
+	local word = ModelRole.current(roles, model, role, order)
+		or (if role == "temporary" or role == "fallback" or role == "prewalk" then role else nil)
+	local level = ModelRole.level(effort, configured)
+	local named = ModelRole.name(model) .. (if level ~= nil then ":" .. level else "")
+	return if word ~= nil then word .. " · " .. named else named
+end
+
 -- What the open card's context line says of the session's role, model and
 -- level (PRODUCT.md, What to Show 5): only what the config does not tell, so
 -- nil for `default` on its configured model at a configured level.

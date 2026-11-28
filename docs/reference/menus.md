@@ -79,9 +79,11 @@ Roles follow your omp cycle order. The entry names the role, then the model
 and thinking level that the session runs at after the switch. A role with no
 thinking level of its own keeps the session's level, for example
 `default · claude-opus-5-5:auto`. If the switch passes a role with a level of
-its own on the way, that level stays. The current role has no entry; a model
-chosen for this session alone does not count as a role. Switching needs at
-least two roles.
+its own on the way, that level stays. The current role has no entry. A dim
+line above the entries names it with its model and thinking level, for
+example **Now on** `default · claude-opus-5-5:high(auto)`. A model chosen for
+this session alone does not count as a role. Switching needs at least two
+roles.
 
 An omp started with `--model` runs its own `default` role on that model.
 The entries and the role on the context line use this session's own roles,

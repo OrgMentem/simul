@@ -158,21 +158,28 @@ local function go(s: State, n: number)
 end
 
 -- Puts the roster where the step can point, once per step while nothing
--- else holds it: the needs lane, its first card open from step 2.
--- roster.luau calls it before it draws.
-function Tour.prepare(roster: any)
+-- else holds it: the needs lane, its first card open from step 2. Returns
+-- that card when the tour opened it, so roster.luau brings it to its lane's
+-- top; a card it only keeps open stays where it is. Opened in place, a card
+-- kept the lane's old scroll, so on the phone its header and last turn sat
+-- above the screen or under the tour's card (user, 2026-11-28: "it jumps
+-- the scrollback position and obscures it"). roster.luau calls it before it
+-- draws.
+function Tour.prepare(roster: any): any?
 	local ui = roster.ui
 	local s = state(ui)
 	if not live(ui, s) or not free(ui) or s.placed == s.step or roster.list == nil then
-		return
+		return nil
 	end
 	ui.lane = "needs"
 	local first = Model.lane(roster.list, "needs")[1]
+	local before = ui.open
 	ui.open = if s.step == 1 or first == nil then nil else first.pane
 	if first ~= nil then
 		ui.cursor.needs = first.pane
 	end
 	s.placed = s.step
+	return if ui.open ~= nil and ui.open ~= before then first else nil
 end
 
 -- The card's buttons (`tour-next`, `tour-back`, `tour-end`).

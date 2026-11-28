@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.292.1
+
+- **The tour's open-card step shows the card from its top** (user,
+  2026-11-28, of the phone: "when it gets to the open card it jumps the
+  scrollback position and obscures it"). The step opened the first
+  needs-you card in place, at the lane's old scroll, so its header and last
+  turn could sit above the screen or under the tour's card. Now the card
+  the tour opens comes to the top of its lane, as a tap on a card does; a
+  card the tour only keeps open (on later steps, or one you opened on step
+  1) stays where you scrolled it. `tests/tour.test.luau`.
+
 ## Changes in 0.292.0
 
 - **The new-agent form moves smoothly** (user, 2026-11-28: "opening

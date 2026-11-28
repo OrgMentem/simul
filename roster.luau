@@ -6814,9 +6814,13 @@ tern.block.define("roster", {
 				}),
 			}
 		end
-		-- The tour's step places the roster before anything reads it (lib/tour.luau).
-		require("./lib/tour").prepare(roster)
+		-- The tour's step places the roster before anything reads it, and the
+		-- card it opens comes to its lane's top (lib/tour.luau).
+		local tour_card = require("./lib/tour").prepare(roster)
 		local ctx = ctx_of(roster)
+		if tour_card ~= nil then
+			queue_frame(roster, { card_path(roster, tour_card, ctx) }, nil, "start")
+		end
 		local scroll_box: { pane: number?, suffix: string? } = {}
 		local extra: any = ctx
 		extra.card_scroll_box = scroll_box

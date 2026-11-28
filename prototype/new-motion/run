@@ -1,0 +1,38 @@
+#!/bin/bash
+# PROTOTYPE (new-motion): Simul on the fixture's baseline in the sandbox
+# `new-motion`, at the bar's phone preset, on design A. Tap ＋ to open the
+# new-agent form; a card goes to step 2, ‹ comes back, ‹ again closes it.
+# [ ] designs (0 today, A motion), { } devices.
+#   run [start|sync|stop]
+# The sandbox gets --front; it raises the window only for a person at a
+# terminal (never under AGENT=1). Fixture only: nothing here reaches a real
+# agent.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+export SIMUL_FIXTURE=1
+sb=$HOME/@dev/tern-plugins/tools/tern-sandbox
+t() { "$sb" --front --plugin "$root" new-motion "$@"; }
+# A click is tried again for up to 3 s: the target is drawn a tick later.
+c() {
+	local i
+	for ((i = 0; i < 10; i++)); do
+		t click "$1" >/dev/null 2>&1 && return 0
+		sleep .3
+	done
+	t click "$1"
+}
+case ${1:-start} in
+start)
+	t start
+	# A fresh sandbox may open Tern's permission guide over the roster.
+	sleep 1
+	if t ctl tree '.tn-perm-card' | jq -e '.count > 0' >/dev/null; then t key escape; fi
+	c ".tpb-dev[title^='phone ·']"
+	sleep 2
+	;;
+sync | stop) t "$1" ;;
+*)
+	echo 'Usage: run [start|sync|stop]' >&2
+	exit 2
+	;;
+esac

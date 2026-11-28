@@ -356,7 +356,17 @@ local function take_message(sheet: C.Sheet, ctx: C.ViewCtx)
 	extra.moved = nil
 end
 
+-- A move between the form's pages (the list, a new project's name, the
+-- message): which way it went, and a count whose parity tells one move from
+-- the next, so the page that comes in slides from that side each time
+-- (lib/v_new.luau, new-agent.css `is-turn-*`).
+local function turn(extra: any, dir: string)
+	extra.turn = dir
+	extra.turns = (extra.turns or 0) + 1
+end
+
 local function to_message(extra: any, cwd: string, fresh: any?)
+	if extra.step ~= 2 then turn(extra, "fwd") end
 	extra.step = 2
 	extra.naming = nil
 	extra.form.cwd = cwd
@@ -403,6 +413,7 @@ function NewAgent.back(sheet: C.Sheet, ctx: C.ViewCtx)
 	if extra.pending ~= nil then return end
 	local fresh = extra.form.fresh
 	extra.form.fresh = nil
+	if extra.step ~= 1 or extra.naming == true then turn(extra, "back") end
 	extra.step = 1
 	-- Back at the list, the form is the launcher's: its ‹ shows step 1 again.
 	extra.direct = nil
@@ -488,6 +499,7 @@ function NewAgent.begin_name(sheet: C.Sheet, ctx: C.ViewCtx)
 	local extra = sheet :: any
 	if extra.pending ~= nil or extra.step ~= 1 or extra.naming == true then return end
 	take_message(sheet, ctx)
+	turn(extra, "fwd")
 	extra.naming = true
 	extra.searching = true
 end
@@ -495,6 +507,7 @@ end
 -- Back from the name field to the list.
 function NewAgent.end_name(sheet: C.Sheet)
 	local extra = sheet :: any
+	if extra.naming == true then turn(extra, "back") end
 	extra.naming = nil
 	extra.searching = false
 	TextEdit.set(extra.filter, "")
@@ -574,6 +587,8 @@ function NewAgent.create(ctx: C.ViewCtx, cwd: string?, direct: boolean?, prompt:
 		sheet.pick = { how = "direct" }
 		sheet.direct = true
 	end
+	-- The form opens: no page came in from a side.
+	sheet.turn, sheet.turns = nil, nil
 	if prompt ~= nil then TextEdit.set(sheet.form.prompt, prompt) end
 	-- The message it opened with: ‹ leaves while it is unchanged (`leaves`).
 	sheet.opened_with = sheet.form.prompt.text

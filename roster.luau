@@ -589,6 +589,7 @@ local function leave_new(roster: Roster, started: boolean?)
 	if started and origin ~= nil then origin.page = nil end
 	queue_frame(roster, nil, "main.app")
 	ui.sheet = nil
+	ui.opening = nil
 	ui.leaving = sheet
 	tern.timer(C.TIME.leave_ms, function()
 		if ui.leaving == sheet then
@@ -3220,6 +3221,21 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		ui.sheet = sheet
 		extra.origin = origin
 		ui.leaving = nil
+		-- PROTOTYPE (new-agent motion): design A keeps the roster drawn under
+		-- the rising form until the rise is over (lib/v_new.luau `has_form`),
+		-- but not a project page, which the form closes for good.
+		ui.opening = nil
+		if NewView.motion and (origin == nil or origin.page == nil) then
+			ui.opening = sheet
+			tern.timer(C.TIME.open_ms, function()
+				if ui.opening == sheet then
+					ui.opening = nil
+					pcall(function()
+						roster.cx:render()
+					end)
+				end
+			end)
+		end
 		if direct then
 			-- The tapped plus raises the keyboard; move to the shared field
 			-- before hiding the roster that held the plus.
@@ -6628,6 +6644,8 @@ end
 
 local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local ui = roster.ui
+	-- PROTOTYPE (new-agent motion): the bar's design, before anything draws.
+	if fixture.enabled then require("./prototype/new-motion/proto").sync() end
 	-- The page or layer a closed new-agent form opened from (`leave_new`),
 	-- unless another sheet opened since. A page comes back only while its
 	-- project is in the list (a Focus change or its last session's close
@@ -6677,7 +6695,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	end
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
-	local new_form = ui.leaving ~= nil or (ui.sheet ~= nil and ui.sheet.kind == "new")
+	local new_form = NewView.has_form(ui)
 	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
 	-- rail.css); `active_card` at `spot` fades every card but the active one
 	-- on the Mac, `active_card_phone` on the phone (cards.css: both classes
@@ -6701,7 +6719,8 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if require("./lib/pop").open_kind(ui) then app.p.actions = { click = "pop-close" } end
 	-- The first-run tour's scrim, ring and card (lib/tour.luau).
 	require("./lib/tour").decorate(app, ui, ctx.settings.key_hints)
-	return U.node("col", nil, { app })
+	-- PROTOTYPE (new-agent motion): the prototype bar, last in the root column.
+	return U.node("col", nil, { app, if fixture.enabled then require("./prototype/new-motion/proto").render_bar(function() pcall(function() roster.cx:render() end) end) else nil })
 end
 
 -- The whole form of a pane's open ask, which the cards' own answers to it
@@ -6956,6 +6975,8 @@ tern.block.define("roster", {
 	-- would come after the focus a tap on a field sends.
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
+		-- PROTOTYPE (new-agent motion): the prototype bar's readout.
+		if fixture.enabled then require("./prototype/new-motion/proto").resized(function() pcall(function() cx:render() end) end) end
 		roster.view_state.prompt_shown = nil
 		C.note_size(roster.ui, cols, rows)
 		-- The new-agent form's search sits in the one row on a narrow pane.
@@ -7058,6 +7079,11 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
+		-- PROTOTYPE (new-agent motion): the bar's keys, while no field, find or sheet has them.
+		if fixture.enabled and roster.ui.editing == nil and roster.ui.search_open ~= true and roster.ui.sheet == nil
+			and require("./prototype/new-motion/proto").key(key, function() cx:render() end) then
+			return true
+		end
 		-- While its card shows, the first-run tour has the plain keys the
 		-- popovers, the cold choices and a marked request's pop-out above did
 		-- not take (lib/tour.luau).
@@ -7135,6 +7161,10 @@ tern.block.define("roster", {
 			return
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
+		-- PROTOTYPE (new-agent motion): the bar's acts.
+		if fixture.enabled and require("./prototype/new-motion/proto").act(ev.act, ev.value, function() cx:render() end) then
+			return
+		end
 		-- The tour card's buttons (lib/tour.luau).
 		if ev.ev == "action" and type(ev.act) == "string" and require("./lib/tour").act(roster.ui, ev.act) then
 			cx:render()

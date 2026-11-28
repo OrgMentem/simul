@@ -1,0 +1,109 @@
+/* PROTOTYPE (new-motion) design A: the new-agent form's motion
+   (prototype/new-motion/proto.luau; lib/v_new.luau `has_form`, `app_class`).
+   Every rule sits under `.is-proto-nafm`, which only design A puts on the
+   root. */
+
+/* The one row's height (top.css: 7 + 34 + 7; the phone's 6 + 44 + 8). */
+.ar-app.is-proto-nafm {
+	position: relative;
+	--ar-row-h: 48px;
+}
+@media (max-width: 640px) {
+	.ar-app.is-proto-nafm { --ar-row-h: 58px; }
+}
+@media (max-height: 500px) {
+	.ar-app.is-proto-nafm { --ar-row-h: 58px; }
+}
+
+/* Opening and leaving: the roster keeps its own layout, and the form lies
+   over it in the room it has once open (above the row when step 1's search
+   is in the row), under the row. */
+.ar-app.is-proto-nafm:is(.is-new-opening, .is-new-leaving) > .ar-naf-panel.is-open {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	z-index: 3;
+}
+.ar-app.is-proto-nafm.is-new-row:is(.is-new-opening, .is-new-leaving) > .ar-naf-panel.is-open {
+	bottom: var(--ar-row-h);
+}
+/* The roster fades out under the rising form (`ar-naf-up`, 260 ms), and
+   back in under the sinking one (`ar-naf-down`, 180 ms). The row turns into
+   step 1's search at once and fades in; at step 2 it goes with the roster. */
+.ar-app.is-proto-nafm.is-new-opening > :is(.ar-body, .ar-note),
+.ar-app.is-proto-nafm.is-new-opening:not(.is-new-row) > .ar-row {
+	pointer-events: none;
+	animation: ar-naf-out 160ms ease-out both;
+}
+.ar-app.is-proto-nafm.is-new-opening.is-new-row > .ar-row {
+	animation: ar-naf-in 200ms ease-out both;
+}
+.ar-app.is-proto-nafm.is-new-leaving > :is(.ar-body, .ar-note, .ar-row) {
+	animation: ar-naf-in 220ms ease-out both;
+}
+
+/* A page move (lib/new_agent.luau `turn`): the page that comes in slides
+   from its side, forward from the right and back from the left, and the
+   field at the foot rises. Each move flips the parity class (`-a`, `-b`),
+   so the animation is a new one even on a node that stays (the Mac's field
+   from search to message). The line under a typed message and a failed
+   start's cause are not part of the page and come in as before. */
+.ar-app.is-proto-nafm {
+	& .ar-naf-panel.is-turn-fwd.is-turn-a > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-naf-from-r-a 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	& .ar-naf-panel.is-turn-fwd.is-turn-b > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-naf-from-r-b 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	& .ar-naf-panel.is-turn-back.is-turn-a > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-naf-from-l-a 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	& .ar-naf-panel.is-turn-back.is-turn-b > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-naf-from-l-b 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	& .ar-naf-panel.is-turn-a > .ar-naf-body > .ar-naf-field { animation: ar-naf-rise-a 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	& .ar-naf-panel.is-turn-b > .ar-naf-body > .ar-naf-field { animation: ar-naf-rise-b 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+}
+/* Step 1's search in the row (the phone) rises with the page. */
+.ar-app.is-proto-nafm.is-nt-a > .ar-row.is-open { animation: ar-naf-rise-a 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.ar-app.is-proto-nafm.is-nt-b > .ar-row.is-open { animation: ar-naf-rise-b 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+@keyframes ar-naf-in {
+	from { opacity: 0; }
+	to { opacity: 1; }
+}
+@keyframes ar-naf-out {
+	from { opacity: 1; }
+	to { opacity: 0; }
+}
+@keyframes ar-naf-from-r-a {
+	from { transform: translateX(28px); opacity: 0; }
+	to { transform: none; opacity: 1; }
+}
+@keyframes ar-naf-from-r-b {
+	from { transform: translateX(28px); opacity: 0; }
+	to { transform: none; opacity: 1; }
+}
+@keyframes ar-naf-from-l-a {
+	from { transform: translateX(-28px); opacity: 0; }
+	to { transform: none; opacity: 1; }
+}
+@keyframes ar-naf-from-l-b {
+	from { transform: translateX(-28px); opacity: 0; }
+	to { transform: none; opacity: 1; }
+}
+@keyframes ar-naf-rise-a {
+	from { transform: translateY(10px); opacity: 0; }
+	to { transform: none; opacity: 1; }
+}
+@keyframes ar-naf-rise-b {
+	from { transform: translateY(10px); opacity: 0; }
+	to { transform: none; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ar-app.is-proto-nafm > :is(.ar-body, .ar-note, .ar-row),
+	.ar-app.is-proto-nafm .ar-naf-panel > .ar-naf-body > * {
+		animation: none !important;
+	}
+	/* No fade: what goes is gone at once. */
+	.ar-app.is-proto-nafm.is-new-opening > :is(.ar-body, .ar-note),
+	.ar-app.is-proto-nafm.is-new-opening:not(.is-new-row) > .ar-row,
+	.ar-app.is-proto-nafm.is-new-leaving > .ar-naf-panel {
+		opacity: 0;
+	}
+}

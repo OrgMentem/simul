@@ -490,6 +490,7 @@ Contracts.TIME = {
 	action_expiry_s = 600,
 	receipt_poll_ms = 500,
 	leave_ms = 200, -- the closed new-agent form slides down within this (new-agent.css `ar-naf-down`, 180 ms)
+	open_ms = 260, -- the opened new-agent form rises over the roster within this (new-agent.css `ar-naf-up`, 260 ms)
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
 	stop_wait_s = 30, -- "interrupt and send": a turn still running this long after the interrupt did not stop
 	receipt_last = 12, -- transcript messages read per receipt check
@@ -1588,6 +1589,10 @@ export type Ui = {
 	-- The new-agent form that just closed, drawn as it slides down for
 	-- C.TIME.leave_ms (`is-leaving`); then nil. Not saved.
 	leaving: Sheet?,
+	-- The new-agent form that just opened over the roster, which stays drawn
+	-- under it as it fades for C.TIME.open_ms (`is-new-opening`); then nil.
+	-- Not saved.
+	opening: Sheet?,
 	full: { pane: number, id: string, text: string?, cut: boolean? }?, -- a pending or answered full-text request; cut: the window cut the text at LIMIT.full_text
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	-- The dialogs' answers on their way, by pane. Not saved.

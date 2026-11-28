@@ -21,7 +21,10 @@ window = "window.luau"
 # info.css is Simul's one ⓘ (lib/info.luau); view-menu.css (find's view
 # menu, the sorts, the row's phone count badges) comes last, over layers.css,
 # focus.css and top.css; tour.css (the first-run tour, lib/tour.luau) after it.
-styles = ["base.css", "top.css", "lanes.css", "cards.css", "carousel.css", "rail.css", "projects.css", "layers.css", "sheets.css", "new-agent.css", "page.css", "quick.css", "widget.css", "arrival.css", "focus.css", "cold.css", "askcard.css", "drawer.css", "info.css", "view-menu.css", "tour.css"]
+# PROTOTYPE (new-motion): cold.css (the cold choices, which the new-agent
+# form never shows) is left out for the room; then design A's rules and the
+# prototype bar's, last.
+styles = ["base.css", "top.css", "lanes.css", "cards.css", "carousel.css", "rail.css", "projects.css", "layers.css", "sheets.css", "new-agent.css", "page.css", "quick.css", "widget.css", "arrival.css", "focus.css", "askcard.css", "drawer.css", "info.css", "view-menu.css", "tour.css", "prototype/new-motion/motion.css", "prototype/new-motion/protobar.css"]
 
 # The roster. "Show Simul" opens it or goes to the open one; a palette
 # row that adds another roster would only duplicate it.

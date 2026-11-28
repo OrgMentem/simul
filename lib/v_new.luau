@@ -26,10 +26,6 @@ local NewFolder = require("./new_folder")
 
 local V = {}
 
--- PROTOTYPE (new-agent motion): design A's switch, set by the prototype
--- bar (prototype/new-motion/proto.luau) before each render.
-V.motion = false
-
 -- Step 1 with its search in the one row: the panel ends above the row.
 local function row_step(sheet: any): boolean
 	local extra = Route.extra(sheet)
@@ -54,45 +50,37 @@ local function turn_class(extra: any, prefix: string, dir: boolean): string
 end
 
 -- Whether the form holds the screen (`has-new-form`: the roster hidden, the
--- row below the form). Design A leaves the roster in its own layout while
--- the form rises over it (`ui.opening`) and while it sinks away
--- (`ui.leaving`), so the roster fades out and back in under the form.
+-- row below the form). The roster keeps its own layout while the form rises
+-- over it (`ui.opening`) and while it sinks away (`ui.leaving`), so it fades
+-- out and back in under the form (0.292.0).
 function V.has_form(ui: any): boolean
 	local sheet = ui.sheet
-	local open = sheet ~= nil and sheet.kind == "new"
-	if not V.motion then
-		return ui.leaving ~= nil or open
-	end
-	if open then
+	if sheet ~= nil and sheet.kind == "new" then
 		return ui.opening ~= sheet
 	end
 	return ui.leaving ~= nil and not over_roster(ui.leaving)
 end
 
+-- `is-naf` marks the form's motion classes (new-agent.css): rising over the
+-- roster, a step with its last page move, sinking away over the roster.
 function V.app_class(ctx: C.ViewCtx): string
 	local ui: any = ctx.ui
 	local sheet: any = ui.sheet
 	local open = sheet ~= nil and sheet.kind == "new"
-	if V.motion then
-		local proto = " is-proto-nafm"
-		if open and ui.opening == sheet then
-			return proto .. " is-new-opening" .. (if row_step(sheet) then " is-new-row" else "")
-		end
-		if open then
-			return proto .. " is-new-step" .. (Route.extra(sheet).step or 1) .. turn_class(Route.extra(sheet), "is-nt-", false)
-		end
-		local leaving: any = ui.leaving
-		if leaving ~= nil and leaving.kind == "new" and over_roster(leaving) then
-			return proto .. " is-new-leaving" .. (if row_step(leaving) then " is-new-row" else "")
-		end
+	if open and ui.opening == sheet then
+		return " is-naf is-new-opening" .. (if row_step(sheet) then " is-new-row" else "")
 	end
-	if not open then
-		sheet = ui.leaving
+	if open then
+		return " is-naf is-new-step" .. (Route.extra(sheet).step or 1) .. turn_class(Route.extra(sheet), "is-nt-", false)
 	end
-	if sheet == nil or sheet.kind ~= "new" then
+	local leaving: any = ui.leaving
+	if leaving == nil or leaving.kind ~= "new" then
 		return ""
 	end
-	return " is-new-step" .. (Route.extra(sheet).step or 1)
+	if over_roster(leaving) then
+		return " is-naf is-new-leaving" .. (if row_step(leaving) then " is-new-row" else "")
+	end
+	return " is-new-step" .. (Route.extra(leaving).step or 1)
 end
 
 local function mark(ctx: C.ViewCtx, p: New.Project, class: string): any
@@ -617,7 +605,7 @@ function V.form(ctx: C.ViewCtx): any
 	if step > 0 then
 		class ..= " is-step" .. step
 	end
-	if V.motion and open then
+	if open then
 		class ..= turn_class(extra, "is-turn-", true)
 	end
 	return U.div("ar-new-panel ar-naf-panel" .. class, { U.div("ar-naf-body", body, "body") }, "new")

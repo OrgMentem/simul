@@ -1031,7 +1031,7 @@ do
 	check("new form: closed, an empty panel with no field", Fake.has_class(Fake.path(form_tree(), "main.app.new") :: Fake.Node, "is-closed") and Fake.path(form_tree(), "main.app.new.body.prompt") == nil)
 	ctx.ui.sheet = New.create(ctx)
 	local filter = Fake.path(form_tree(), path)
-	check("new form: the search is the form's one field", filter ~= nil and filter.k == "input" and filter.p.placeholder == "Find a project" and NewView.app_class(ctx) == " is-new-step1")
+	check("new form: the search is the form's one field", filter ~= nil and filter.k == "input" and filter.p.placeholder == "Find a project" and string.find(NewView.app_class(ctx), " is-new-step1", 1, true) ~= nil)
 	local rail = Fake.path(form_tree(), "main.app.new.body.cols.rail") :: Fake.Node
 	local pick = assert(rail.c)[1]
 	check("new form: project rows name their directory and carry a tap field", string.match(Fake.act(pick) or "", "^new%-pick=") ~= nil and Fake.by_key(pick, "name") ~= nil and Fake.by_key(Fake.by_class(pick, "ar-naf-tap")[1], "editor") ~= nil)
@@ -1097,7 +1097,7 @@ do
 	local new_sheet = New.create(ctx, "/work/ledger-app", true)
 	ctx.ui.sheet = new_sheet
 	local open = Fake.path(form_tree(), path)
-	check("new form: the prompt keeps the search's path", open ~= nil and open.k == "editor" and Sheets.field_path(new_sheet) == path and NewView.app_class(ctx) == " is-new-step2")
+	check("new form: the prompt keeps the search's path", open ~= nil and open.k == "editor" and Sheets.field_path(new_sheet) == path and string.find(NewView.app_class(ctx), " is-new-step2", 1, true) ~= nil)
 	check("new form: it stays out of the layer", Sheets.render(ctx) == nil)
 	check("new form: the old directory editor is absent", Fake.path(form_tree(), "main.app.new.body.path.editor") == nil)
 	-- Step two: no top row; the project heads its details; back and its tile lead the composer's bar.

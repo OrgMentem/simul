@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.292.0
+
+- **The new-agent form moves smoothly** (user, 2026-11-28: "opening
+  simul's new agent sheet looks quite janky"). Opening, the roster stays
+  drawn under the rising form and fades out, where it vanished in one
+  frame. Between the list, a new project's name and the message, the page
+  that comes in slides from its side (forward from the right, back from the
+  left) and the field at the foot rises, where the pages cut. Closing, the
+  roster and the row fade back in under the sinking form, where the row sat
+  empty for 200 ms and the roster then popped back. A form opened over a
+  project page opens and leaves as before. Reduced motion shows no fades or
+  slides. The phone sizes were checked in a sandbox's phone shell, not on
+  the iPhone.
+
 ## Changes in 0.291.2
 
 - **An ⓘ's tip in Settings stays inside the sheet** (user, 2026-11-28:

@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.291.1
+
+- **The tour lights the foot row's controls on the phone.** An upright
+  phone floats the row over the content (0.282.0), and that kept the lane
+  toggle, find, ＋ and the projects toggle under the scrim in the tour's
+  steps that point at them. While the row holds the step's target it now
+  sits over the scrim, its other controls dimmed.
+
 ## Changes in 0.291.0
 
 - **Settings › Replies groups the classifier** (user, 2026-11-28, of

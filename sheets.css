@@ -102,6 +102,9 @@
 	/* A value column: the switch or choices at the right edge, "(default)" under it. */
 	& .ar-set-r .ar-set-sw { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 	& .ar-set-d { color: var(--t3); font-size: 10.5px; opacity: 0.8; white-space: nowrap; }
+	/* A switch's marker keeps its line when empty, so a tap that leaves or
+	   reaches the default moves neither the switch nor the rows under it. */
+	& .ar-set-sw.is-toggle > .ar-set-d { height: 15px; line-height: 15px; }
 	& .ar-sheet-layer .ar-choice-segments { align-items: flex-start; }
 	& .ar-choice-segments .ar-set-sw { align-items: center; }
 	& .ar-sheet-layer.ar-sheet-layer .sf-ov-meta { font: 12px/1.35 var(--sans); color: var(--t2); }

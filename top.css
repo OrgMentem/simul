@@ -111,8 +111,9 @@
 	& .ar-row-find.is-active:not(.is-open) .ar-row-x { width: 30px; margin-right: 3px; }
 	/* The lane toggle: the lane shown, lit, and the one a tap goes to. */
 	& .ar-row-lane { display: flex; flex: none; align-items: stretch; height: 44px; box-sizing: border-box; padding: 3px; border: 1px solid var(--l2); border-radius: 22px; background: var(--ar-surface); }
-	& .ar-row-half { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; padding: 0 10px; border-radius: 18px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
-	& .ar-row-half.is-on { background: var(--ar-sel); color: var(--t1); font-weight: 600; }
+	& .ar-row-half { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; padding: 0 10px; border-radius: 18px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
+	/* The lit half's fill is its pill (base.css `.ar-pill`), which slides. */
+	& .ar-row-half.is-on { color: var(--t1); font-weight: 600; }
 	& .ar-row-half .sf-icon { width: 15px; height: 15px; }
 	& .ar-row-n { color: var(--t2); font-weight: 600; font-variant-numeric: tabular-nums; }
 	& .is-needs.is-hot .ar-row-n { color: var(--sf-c-warning); }
@@ -134,7 +135,6 @@
 .ar-app .ar-row .ar-row-tabs { height: 34px; padding: 2px; border-radius: 17px; }
 .ar-app .ar-row .ar-row-tab { height: auto; gap: 7px; padding: 0 11px; border-radius: 15px; background: none; font-size: 13px; }
 .ar-app .ar-row .ar-row-tab:hover { color: var(--t1); }
-.ar-app .ar-row .ar-row-tab.is-on { background: var(--ar-sel); }
 .ar-row-tab .ar-row-n { font-weight: 400; color: var(--t3); }
 .ar-row-wk { display: flex; flex: none; padding-right: 12px; }
 .ar-row-wk .kbds, .ar-row-tab .kbds { color: var(--t3); font-size: 11px; }

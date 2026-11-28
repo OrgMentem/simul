@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.288.0
+
+- **The lit half of a toggle slides to the half you tap** (user,
+  2026-11-28: "can you animate simul toggle switches?"). Agents and
+  Projects, the phone's lane toggle, By project and By layer (in the row
+  and in the view menu) and the menu's Layers and Areas tabs drew their
+  lit fill on the lit half, so a tap moved it at once. The fill is now a
+  keyed pill (`U.pill`, base.css `.ar-pill`) in the lit half, and each
+  toggle carries Tern's layout transition (`U.slide`, 220 ms, the lanes'
+  glide), so the pill glides to the new half and takes its width. The
+  words stay above it. Sandbox frames on the Mac and in Tern's phone
+  client showed the pill halfway across about 70 ms after the tap, and
+  settled by 210 ms. Reduced motion and a first render draw it in place
+  (Tern).
+- **A settings switch no longer jumps when its row leaves or reaches its
+  default.** The "(default)" marker under the switch came and went, so
+  about 70 ms into the knob's slide the switch moved 6 px and the rows
+  under it moved too. The marker now keeps its 15 px line when empty.
+  Tern already slides the knob itself; Simul does not style it.
+
 ## Changes in 0.287.0
 
 - **The card menu names what the session runs as, right above the switch

@@ -205,6 +205,13 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	flex: none;
 }
 
+/* A toggle's lit pill (U.pill): the lit segment's first child, under its
+   words, in the segment's shape. The toggle's layout transition glides it
+   to the segment a tap lights, so the light slides across rather than
+   jumping. The words after it stack above it. */
+.ar-pill { position: absolute; inset: 0; border-radius: inherit; background: var(--ar-sel); }
+:where(.ar-pill) ~ * { position: relative; }
+
 /* ------------------------------------------------------------------ root */
 
 /* Classes: is-view-agents | is-view-projects, is-lane-<lane>, is-all-clear,

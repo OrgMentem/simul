@@ -45,6 +45,23 @@ function U.text(class: string, value: string, key: string?): any
 	return U.el("span", { class = class, key = key, text = value })
 end
 
+-- A toggle's lit pill (base.css `.ar-pill`): the lit segment's first child.
+-- Its motionKey stays the same whichever segment is lit, so the toggle's
+-- layout transition (`U.slide`) glides it from the old segment's box to
+-- the new one's. `toggle` names the toggle, so two toggles under one
+-- transition never share a key.
+function U.pill(toggle: string): any
+	return U.el("div", { key = "pill", class = "ar-pill", motionKey = "pill:" .. toggle })
+end
+
+-- Turns a toggle's props into a layout transition that glides its pill, in
+-- the lanes' 220 ms (v_lanes.luau GLIDE_MS). Tern skips the glide under
+-- reduced motion and on a first render.
+function U.slide(props: { [string]: any }): { [string]: any }
+	props.transition, props.transitionMs = "layout", 220
+	return props
+end
+
 -- Machine errors can also follow a colon; keep their stored spelling and only
 -- capitalise a standalone display. Never use this for paths or user text.
 function U.sentence(value: string): string

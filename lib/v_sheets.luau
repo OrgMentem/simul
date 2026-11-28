@@ -334,15 +334,19 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 		end
 	else
 		-- The switch sits at the right edge; at its default a quiet marker
-		-- names it so, as on the choices. The wrapper is keyed (`t`): an
-		-- unkeyed one put its place (`.r.0.sw`) into the switch's change
-		-- id, which Sheets.parse_switch did not read, so a tap on the
+		-- names it so, as on the choices. Off its default the marker stays,
+		-- empty, with its line's height (sheets.css `.is-toggle`): a marker
+		-- that came and went moved the switch 6 px about 70 ms into its
+		-- knob's slide, and the rows under it with it. The wrapper is keyed
+		-- (`t`): an unkeyed one put its place (`.r.0.sw`) into the switch's
+		-- change id, which Sheets.parse_switch did not read, so a tap on the
 		-- switch only flipped Tern's own drawing (0.129.0 to 0.168.0).
 		-- Backspace restores a row's default.
 		local toggle = U.node("switch", { key = "sw", on = on, aria = field.label })
-		table.insert(right, U.div("ar-set-sw", if on == field.default
-			then { toggle, U.text("ar-set-d", "(default)", "d") }
-			else { toggle }, "t"))
+		table.insert(right, U.div("ar-set-sw is-toggle", {
+			toggle,
+			U.text("ar-set-d", if on == field.default then "(default)" else "", "d"),
+		}, "t"))
 	end
 	local next_field = Sheets.SETTINGS[i + 1]
 	local joins = next_field ~= nil and next_field.joined == true

@@ -93,15 +93,16 @@ Top.PIVOTS = {
 
 -- The toggle's halves, its tap and its name. `lit` false (the phone's row
 -- in Agents): no half is lit and the tap opens Projects as it was left.
--- `half`: the halves' classes.
-function Top.pivot_toggle(ctx: C.ViewCtx, lit: boolean, half: string): ({ any }, string, string)
+-- `half`: the halves' classes; `pill`: the lit pill's name (U.pill), unique
+-- among the three toggles that show the pivot.
+function Top.pivot_toggle(ctx: C.ViewCtx, lit: boolean, half: string, pill: string): ({ any }, string, string)
 	local current = require("./v_projects").pivot(ctx)
 	local other = if current == "layer" then "project" else "layer"
 	local kids: { any } = {}
 	for _, p in Top.PIVOTS do
 		local on = lit and current == p.id
 		local words: { any } = if on
-			then { U.text("ar-row-l ar-row-wl", p.label, "l"), U.text("ar-row-l ar-pv-s", p.short, "s") }
+			then { U.pill(pill), U.text("ar-row-l ar-row-wl", p.label, "l"), U.text("ar-row-l ar-pv-s", p.short, "s") }
 			else { U.icon(p.icon) }
 		table.insert(kids, U.div(half .. (if on then " is-on" else ""), words, p.id))
 	end
@@ -111,15 +112,15 @@ function Top.pivot_toggle(ctx: C.ViewCtx, lit: boolean, half: string): ({ any },
 end
 
 function Top.layers(ctx: C.ViewCtx): any
-	local kids, act, title = Top.pivot_toggle(ctx, true, "ar-row-half ar-row-tab")
-	local toggle = U.el("button", {
+	local kids, act, title = Top.pivot_toggle(ctx, true, "ar-row-half ar-row-tab", "pivot")
+	local toggle = U.el("button", U.slide({
 		-- Upper case: no provider id can take this key (Layers.valid_id).
 		key = "Pivot",
 		class = "ar-row-lane ar-row-tabs ar-row-pivot",
 		title = title,
 		attrs = { ["aria-label"] = title },
 		actions = { click = act },
-	}, kids)
+	}), kids)
 	-- The layers themselves live in the view menu behind find's eye
 	-- (lib/view_menu.luau), which has this toggle too.
 	return U.div("ar-layers", { if ctx.ui.search_open then U.keep_tap(toggle, act) else toggle }, "layers")

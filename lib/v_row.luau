@@ -209,11 +209,13 @@ local function lane_toggle(ctx: C.ViewCtx): any
 		local spill = if lane == "working" then Top.spill(list) else 0
 		local up = ctx.bumped ~= nil and ctx.bumped[lane] == true
 		local class = "ar-row-half is-" .. lane .. (if on then " is-on" else "") .. (if n == 0 and spill == 0 then " is-zero" elseif lane == "needs" then " is-hot" else "") .. Snooze.lane_class(ctx, lane)
-		table.insert(kids, U.div(class, {
+		local parts: { any } = {
 			if on then U.text("ar-row-l", SHORT[lane], "l") else lane_mark(lane, n + spill),
 			U.text("ar-row-n" .. (if up then " is-up" .. (if n % 2 == 0 then " is-even" else "") else ""),
 				tostring(n) .. (if spill > 0 then "+" .. tostring(spill) else ""), "n"),
-		}, lane))
+		}
+		if on then table.insert(parts, 1, U.pill("lane")) end
+		table.insert(kids, U.div(class, parts, lane))
 	end
 	local next_lane = if cur == "needs" then "working" else "needs"
 	-- Its hold: the restart review of agents on an older omp, the agents you
@@ -243,13 +245,13 @@ local function lane_toggle(ctx: C.ViewCtx): any
 	for _, row in lanes do
 		table.insert(hold, row)
 	end
-	return U.el("button", {
+	return U.el("button", U.slide({
 		key = "lane",
 		class = "ar-row-lane ar-row-lt" .. (if not agents then " is-off" else ""),
 		title = (if agents then "Show " .. (if next_lane == "working" then "working" else "needs you") else "Back to the agents") .. (if #hold > 0 then " · touch and hold for more" else ""),
 		attrs = { ["aria-label"] = if agents then "Lanes: show " .. (if next_lane == "working" then "working" else "needs you") else "Agents" },
 		actions = { click = if agents then "lane=" .. next_lane else "view-agents", hold = if #hold > 0 then hold else nil },
-	}, kids)
+	}), kids)
 end
 
 -- The restart review of agents on an older omp, for the lane toggle's hold.
@@ -292,14 +294,14 @@ end
 -- and a tap opens Projects as it was left. It holds the view switch's hold.
 local function projects_toggle(ctx: C.ViewCtx): any
 	local projects = ctx.ui.view == "projects"
-	local kids, act, title = Top.pivot_toggle(ctx, projects, "ar-row-half is-pivot")
-	return U.el("button", {
+	local kids, act, title = Top.pivot_toggle(ctx, projects, "ar-row-half is-pivot", "views")
+	return U.el("button", U.slide({
 		key = "views",
 		class = "ar-row-lane ar-row-lt ar-row-pt" .. (if not projects then " is-off" else "") .. (if Top.note(ctx) ~= nil then " has-dot" else ""),
 		title = title .. " · touch and hold for settings, the thumb side and the tour",
 		attrs = { ["aria-label"] = title },
 		actions = { click = act, hold = Row.view_rows(ctx) },
-	}, kids)
+	}), kids)
 end
 
 -- Find ---------------------------------------------------------------------------------
@@ -487,7 +489,7 @@ local function view_tabs(ctx: C.ViewCtx): any
 	local list = ctx.list
 	local kids: { any } = {}
 	for _, v in { { id = "agents", act = "view-agents" }, { id = "projects", act = "view-projects" } } do
-		local inner: { any } = {}
+		local inner: { any } = if ctx.ui.view == v.id then { U.pill("tabs") } else {}
 		local cap = Card.key(v.act, "views")
 		if cap ~= nil then
 			table.insert(inner, U.keycap(cap))
@@ -509,7 +511,7 @@ local function view_tabs(ctx: C.ViewCtx): any
 		}, inner)
 		table.insert(kids, if ctx.ui.search_open then U.keep_tap(node, v.act) else node)
 	end
-	return U.div("ar-row-lane ar-row-tabs", kids, "tabs")
+	return U.el("div", U.slide({ key = "tabs", class = "ar-row-lane ar-row-tabs" }), kids)
 end
 
 -- The row ----------------------------------------------------------------------------

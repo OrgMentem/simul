@@ -48,8 +48,8 @@
 .ar-vm-sortpop.is-card { top: calc(100% + 2px); right: 8px; width: 270px; max-width: calc(100% - 16px); }
 /* What a card stands for: two halves in a well, one button (a tap anywhere switches). */
 .ar-app .ar-vm-pivot.ar-vm-pivot { display: flex; flex: none; gap: 2px; height: 30px; padding: 2px; box-sizing: border-box; border: 0; border-radius: 15px; background: var(--well); }
-.ar-vm-pv { display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 10px; border-radius: 13px; color: var(--t2); font: 500 12.5px/1 var(--sans); white-space: nowrap; }
-.ar-vm-pv.is-on { background: var(--ar-sel); color: var(--t1); }
+.ar-vm-pv { position: relative; display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 10px; border-radius: 13px; color: var(--t2); font: 500 12.5px/1 var(--sans); white-space: nowrap; }
+.ar-vm-pv.is-on { color: var(--t1); }
 .ar-vm-pv .sf-icon { flex: none; width: 13px; height: 13px; }
 .ar-vm-pivot:hover .ar-vm-pv:not(.is-on) { color: var(--t1); }
 .ar-vm-gl { flex: none; color: var(--t3); font: 500 12.5px/1 var(--sans); white-space: nowrap; }
@@ -78,8 +78,9 @@
 .ar-vm :is(.ar-vm-row, .ar-vm-b, .ar-vm-tab, .ar-fc-row, .ar-fc-seg:not(.is-on), .ar-fc-info):hover { background: var(--sf-shade); }
 /* The tabs sit at the foot, nearest the thumb. */
 .ar-vm-tabs { display: flex; flex: none; gap: 2px; height: 40px; padding: 2px; box-sizing: border-box; border-radius: var(--ar-ri); background: var(--well); }
-.ar-app .ar-vm-tab.ar-vm-tab { display: flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 7px; min-width: 0; height: 100%; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--t2); font: 500 13px/1 var(--sans); }
-.ar-app .ar-vm-tab.is-on { background: var(--ar-sel); color: var(--t1); }
+.ar-app .ar-vm-tab.ar-vm-tab { position: relative; display: flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 7px; min-width: 0; height: 100%; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--t2); font: 500 13px/1 var(--sans); }
+/* The lit tab's fill is its pill (base.css `.ar-pill`); no hover shade under it. */
+.ar-app .ar-vm-tab.is-on { background: none; color: var(--t1); }
 .ar-vm-tab .sf-icon { flex: none; width: 14px; height: 14px; }
 .ar-vm-tn { min-width: 0; overflow: hidden; color: var(--t3); text-overflow: ellipsis; white-space: nowrap; }
 /* The top row positions nothing, so its line and ⓘ's text take their place

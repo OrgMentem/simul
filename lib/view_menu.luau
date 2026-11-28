@@ -136,8 +136,8 @@ end
 -- should occur wherever the user clicks on the toggle, not just the unseen
 -- side").
 local function pivot_seg(ctx: any): any
-	local kids, act, title = require("./v_top").pivot_toggle(ctx, true, "ar-vm-pv")
-	return U.el("button", { key = "pivot", class = "ar-vm-pivot", title = title, attrs = { ["aria-label"] = title }, actions = { click = act } }, kids)
+	local kids, act, title = require("./v_top").pivot_toggle(ctx, true, "ar-vm-pv", "vm-pivot")
+	return U.el("button", U.slide({ key = "pivot", class = "ar-vm-pivot", title = title, attrs = { ["aria-label"] = title }, actions = { click = act } }), kids)
 end
 
 local function layers(ctx: any): any
@@ -203,12 +203,16 @@ function M.panel(ctx: any): any?
 		local tab = if ui.vm_tab == "areas" then "areas" else "layers"
 		table.insert(kids, if tab == "areas" then areas(ctx) else layers(ctx))
 		-- No count on Layers (the eye has none either); Areas names those in view.
-		table.insert(kids, U.div("ar-vm-tabs", {
+		local function tab_kids(id: string, parts: { any }): { any }
+			if tab == id then table.insert(parts, 1, U.pill("vm-tab")) end
+			return parts
+		end
+		table.insert(kids, U.el("div", U.slide({ key = "tabs", class = "ar-vm-tabs" }), {
 			button("layers", "ar-vm-tab" .. (if tab == "layers" then " is-on" else ""), "Layers", "layers=tab:layers",
-				{ U.icon("layers"), U.text("ar-vm-tl", "Layers", "l") }),
+				tab_kids("layers", { U.icon("layers"), U.text("ar-vm-tl", "Layers", "l") })),
 			button("areas", "ar-vm-tab" .. (if tab == "areas" then " is-on" else ""), "Areas", "layers=tab:areas",
-				{ U.icon("eye"), U.text("ar-vm-tl", "Areas", "l"), U.text("ar-vm-tn", F().words(ctx.focus_view, ctx.focus_counts), "n") }),
-		}, "tabs"))
+				tab_kids("areas", { U.icon("eye"), U.text("ar-vm-tl", "Areas", "l"), U.text("ar-vm-tn", F().words(ctx.focus_view, ctx.focus_counts), "n") })),
+		}))
 	else
 		table.insert(kids, if has_areas then areas(ctx) else layers(ctx))
 	end

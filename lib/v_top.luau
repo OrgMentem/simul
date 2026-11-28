@@ -102,8 +102,10 @@ function Top.pivot_toggle(ctx: C.ViewCtx, lit: boolean, half: string, pill: stri
 	for _, p in Top.PIVOTS do
 		local on = lit and current == p.id
 		local words: { any } = if on
-			then { U.pill(pill), U.text("ar-row-l ar-row-wl", p.label, "l"), U.text("ar-row-l ar-pv-s", p.short, "s") }
+			then { U.text("ar-row-l ar-row-wl", p.label, "l"), U.text("ar-row-l ar-pv-s", p.short, "s") }
 			else { U.icon(p.icon) }
+		-- Unlit, the pill waits unseen on the pivot a tap opens (U.pill).
+		if current == p.id then table.insert(words, 1, U.pill(pill, not lit)) end
 		table.insert(kids, U.div(half .. (if on then " is-on" else ""), words, p.id))
 	end
 	local act = "pivot=" .. (if lit then other else current)

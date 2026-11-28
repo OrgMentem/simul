@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.289.1
+
+- **On the phone, the toggles' pills fade when you go between Agents and
+  Projects** (user, 2026-11-28: "i dont see a fade on the
+  Agents/projects toggle on mobike"). In 0.288.0 the toggle with nothing
+  lit (the lane toggle in Projects, the projects toggle in Agents) had no
+  pill, so the pill was a node that came and went, and it showed or went
+  at once. Now that toggle keeps its pill on the half a tap returns to,
+  see-through (`is-off`), and the pill fades in and out by CSS (opacity,
+  260 ms). Sandbox frames in Tern's phone client showed the lane pill
+  fade out and the projects pill fade in over about 280 ms.
+
 ## Changes in 0.289.0
 
 - **Settings, rewritten for short, exact words** (user, 2026-11-28: "i

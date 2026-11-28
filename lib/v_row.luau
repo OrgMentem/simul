@@ -214,7 +214,10 @@ local function lane_toggle(ctx: C.ViewCtx): any
 			U.text("ar-row-n" .. (if up then " is-up" .. (if n % 2 == 0 then " is-even" else "") else ""),
 				tostring(n) .. (if spill > 0 then "+" .. tostring(spill) else ""), "n"),
 		}
-		if on then table.insert(parts, 1, U.pill("lane")) end
+		-- In Projects nothing is lit: the pill waits unseen on the lane the
+		-- agents come back to (U.pill), the first half when that is idle.
+		local home = if table.find(pair, ui.lane) ~= nil then ui.lane else pair[1]
+		if lane == (cur or home) then table.insert(parts, 1, U.pill("lane", cur == nil)) end
 		table.insert(kids, U.div(class, parts, lane))
 	end
 	local next_lane = if cur == "needs" then "working" else "needs"

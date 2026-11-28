@@ -49,9 +49,12 @@ end
 -- Its motionKey stays the same whichever segment is lit, so the toggle's
 -- layout transition (`U.slide`) glides it from the old segment's box to
 -- the new one's. `toggle` names the toggle, so two toggles under one
--- transition never share a key.
-function U.pill(toggle: string): any
-	return U.el("div", { key = "pill", class = "ar-pill", motionKey = "pill:" .. toggle })
+-- transition never share a key. `off`: a toggle with nothing lit (the
+-- phone's lane toggle in Projects, its projects toggle in Agents) keeps
+-- its pill, see-through (`is-off`), so the pill fades out and back in by
+-- CSS: as a node that came and went, Tern drew it at once on the phone.
+function U.pill(toggle: string, off: boolean?): any
+	return U.el("div", { key = "pill", class = "ar-pill" .. (if off then " is-off" else ""), motionKey = "pill:" .. toggle })
 end
 
 -- Turns a toggle's props into a layout transition that glides its pill, in

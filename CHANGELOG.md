@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.285.0
+
+- **The content fades into the nav row** (user, 2026-11-28: "a small
+  translucent gradient ... same as the top/bottom of a cards content
+  area"). The 1px rule over the row is gone. On the Mac the lanes run down
+  to the row and their last 14px fade to clear, a transparency mask as the
+  card text has, so it works on glass panes too. On an upright phone the
+  row floats over the content: cards scroll under it and fade out over its
+  top 24px. The fade starts at the row's top edge, so the next card's
+  header at rest stays whole (0.282.0). The scrollers' foot padding grows
+  by the row's 58px, so no card moves. A hidden row (typing, a reply, a
+  page) leaves no fade; a phone on its side keeps the row below the content.
+
 ## Changes in 0.284.0
 
 - **An open card no longer lists the other requests under its header**

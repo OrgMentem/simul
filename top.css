@@ -56,7 +56,30 @@
 
 /* ------------------------------------------- the one row (lib/v_row.luau) */
 /* At the foot at every size (user, 2026-11-21: "the desktop navrow should be bottom screen, like mobile"). Wide: the Mac's set, 34px, the base sizes below. Narrow: the phone's set, 44px, gives way to a focused field (`:has()`). `thumb` = `left` mirrors, the open row excepted. No `min-width` or comma lists in Tern media queries. */
-.ar-row { display: flex; flex: none; align-items: center; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--l1); }
+.ar-row { display: flex; flex: none; align-items: center; gap: 8px; padding: 7px 14px; }
+/* Edge fade, no rule over the row (user, 2026-11-28: "a small translucent
+   gradient ... same as the top/bottom of a cards content area"): the
+   content above runs down to the row and fades to clear over its last
+   14px, a transparency mask as the card text under the header, so it sinks
+   into the row on any pane, glass too. */
+.ar-app > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent); }
+.ar-app > .ar-body > .ar-lanes { padding-bottom: 0; }
+/* Upright phone: the row floats over the content's foot (58px: 6 + 44 + 8),
+   and the content fades to clear over the row's top 24px, so cards pass
+   under it. The fade starts at the row's top edge: the next card's header,
+   at rest just above the row, stays whole (0.282.0; user, 2026-11-27: "the
+   bottom border of the next cards header is blurred under the navbar").
+   Each scroller's foot padding grows by the same 58px (lane 0 → 58,
+   projects 24 → 82), so its content box, and every card sized in % of it,
+   stays where it was. Only while the row shows: a hidden row (typing, a
+   reply, a page) leaves no mask. A phone on its side keeps the row below. */
+@media (max-width: 640px) {
+	.ar-app > .ar-row { position: relative; z-index: 4; margin-top: -58px; }
+	.ar-app > .ar-body { mask-image: none; }
+	.ar-app:not(.is-replying):not(.has-page):not(.is-new-step2):not(:has(.ar-card .sf-editor.focused)) > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 58px), transparent calc(100% - 34px)); }
+	.sf-region.sf-region .ar-app .ar-lane .ar-lane-body { padding-bottom: 58px; scroll-padding-bottom: 58px; }
+	.sf-region.sf-region .ar-app .ar-body .ar-projects { padding-bottom: 82px; scroll-padding-bottom: 82px; }
+}
 .ar-app.has-new-form > .ar-row { display: none; }
 /* Step 1's search in the row (a narrow pane, even in a wide window). */
 .ar-app.has-new-form.has-row-field > .ar-row { display: flex; }

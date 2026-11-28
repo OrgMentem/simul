@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.293.1
+
+- **A touch and hold or a drag on the new-agent page is no longer a tap**
+  (user, 2026-11-29: "sometimes a hold or drag on the layer content is
+  interpreted as a tap"). On the phone, Tern sends a field's focus for a
+  touch and hold, and for a drag that scrolls nothing, as for a tap. A line
+  on the first message page acted on that focus, so a hold on a running
+  agent closed the form. Each line now acts on its click, which Tern sends
+  only for a tap; its field still keeps the keyboard up while you scroll.
+  Probed in a phone-shell sandbox: a 0.8 s hold and a 124 px drag on a line
+  left the form open with the keyboard up, and a tap opened the card,
+  resumed the session or added the draft's prompt once. Not yet seen on the
+  iPhone itself.
+- **A running agent on that page opens its card.** In the projects view,
+  a tap closed the form onto the projects view and no card showed when the
+  project card draws no line for that agent (Agents' default dots, or
+  cards by layer). The card now opens in the agents view there; where the
+  project card shows the agent's line, the card still opens in its place.
+
 ## Changes in 0.293.0
 
 - **Layers choose what the new agent's first message page shows** (user,

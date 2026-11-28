@@ -108,6 +108,11 @@ choose what each panel shows with the **Start** boxes in the layer's sheet
 
 On the Mac the panels sit two to a row where they fit. Agents takes a full
 row. To continue existing work instead, open an agent or [resume a past session](find-sessions.md). This closes the form.
+The agent's card opens in its project card in the projects view. When the
+project card shows no line for that agent, the card opens in the agents view.
+
+On the phone, only a tap selects a line. A touch and hold or a drag on a line
+does nothing, and the keyboard stays up.
 
 1. Enter the first message. You can paste images. The field grows and then scrolls as you type.
 2. Choose any options for the new agent in the composer's bar.

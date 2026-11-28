@@ -5551,6 +5551,58 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "new-back" then
 		new_step(roster, nil)
+	elseif act == "new-line" then
+		-- A layer's line on the start page (lib/start_lane.luau
+		-- `st<visit>v<n>`) does its tap or action (`layer-act=…`; a draft
+		-- fills the message), then the typing goes back to the message.
+		local sheet = ui.sheet
+		local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
+		local visit, line = string.match(value or "", "^(%d+)v(%d+)$")
+		if extra == nil or extra.step ~= 2 or visit == nil or extra.form.fresh ~= nil then return end
+		local line_act = require("./lib/start_lane").tap(sheet, tonumber(visit) :: number, tonumber(line) :: number, extra.form.cwd)
+		local line_kind, line_value = string.match(line_act or "", "^([^=]+)=(.*)$")
+		if line_kind ~= nil then
+			local holder: any = roster
+			holder.start_fill = { sheet = sheet, visit = tonumber(visit) }
+			perform(roster, line_kind, line_value, nil, nil)
+			holder.start_fill = nil
+		end
+		if ui.sheet == sheet then focus_field(roster, sheet :: C.Sheet, "prompt") end
+	elseif act == "new-open" or act == "new-resume" then
+		-- A row of step 2's Agents panel (lib/v_new.luau `agent_sections`):
+		-- a running agent's card, or a past session to resume, instead of a
+		-- new agent. The form closes for good: no page or layer comes back.
+		local sheet = ui.sheet
+		local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
+		if extra == nil or extra.step ~= 2 or extra.pending ~= nil then return end
+		if act == "new-resume" then
+			local project = New.project(ctx_of(roster), extra.form.cwd)
+			local session = if project ~= nil then project.past[tonumber(value) or 0] else nil
+			if session == nil then return end
+			extra.origin = nil
+			close_sheet(roster)
+			resume_session(roster, session.file)
+			return
+		end
+		local pane = tonumber(value)
+		if pane == nil or Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) == nil then return end
+		extra.origin = nil
+		close_sheet(roster)
+		if roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, pane) == nil then close_search(roster, true) end
+		-- The projects view opens a card in place of its agent's line; a
+		-- project card that draws no such line (Agents' row leaves out the
+		-- agent's lane, as its default dots do, or cards by layer) has no
+		-- place for it, so the card opens in the agents view, as the one
+		-- row's hold does (`row-open`). Before, the form closed onto the
+		-- projects view and no card showed (user, 2026-11-29).
+		if ui.view == "projects" then
+			local drawn = false
+			for _, entry in Projects.order(ctx_of(roster)) do
+				if entry.pane == pane then drawn = true; break end
+			end
+			if not drawn then set_view(roster, "agents") end
+		end
+		select_pane(roster, pane, "start")
 	elseif act == "new-project" or act == "new-temp" then
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "new" then
@@ -6330,45 +6382,15 @@ local function on_focus(roster: Roster, id: string)
 			elseif extra.step == 1 and string.match(id, "%.prompt%.next%.tap%.editor$") ~= nil then
 				perform(roster, "new-next", nil, nil, nil)
 			elseif extra.step == 2 then
-				-- A detail row's field (lib/v_new.luau `work`): a running agent's
-				-- card, or a past session to resume. A drag that scrolls the
-				-- details sends no focus, so the keyboard stays up.
-				local pane = tonumber(string.match(id, "%.lines%.a(%d+)%.tap%.editor$"))
-				local past = tonumber(string.match(id, "%.lines%.past(%d+)%.tap%.editor$"))
-				local project = if past ~= nil then New.project(ctx_of(roster), extra.form.cwd) else nil
-				local session = if project ~= nil and past ~= nil then project.past[past] else nil
-				if string.match(id, "%.context%.inner%.tap%.editor$") ~= nil then
-					-- The field behind the details: the typing goes back to the message.
+				-- The field behind the details, or a line's field on the start
+				-- page: the typing goes back to the message. A line's click
+				-- does its job (`new-open`, `new-resume`, `new-line`), as the
+				-- phone sends no click for a touch and hold or a drag that
+				-- scrolls nothing, where it does send this focus. A drag that
+				-- scrolls the details sends no focus, so the keyboard stays up.
+				if string.match(id, "%.context%.inner%.tap%.editor$") ~= nil
+					or string.match(id, "%.lines%.%w+%.tap%.editor$") ~= nil then
 					focus_field(roster, sheet, "prompt")
-					return
-				elseif pane ~= nil then
-					-- The agent's card, not the page the form opened from.
-					extra.origin = nil
-					close_sheet(roster)
-					select_pane(roster, pane, "start")
-					return
-				elseif session ~= nil then
-					extra.origin = nil
-					close_sheet(roster)
-					resume_session(roster, session.file)
-					return
-				end
-				-- A layer's line on the start page (lib/start_lane.luau) does
-				-- its tap or action (`st<visit>v<n>`; a draft fills the
-				-- message); a line without one (`sx<i>`) gives the typing back.
-				local visit, n = string.match(id, "%.lines%.st(%d+)v(%d+)%.tap%.editor$")
-				if visit ~= nil or string.match(id, "%.lines%.sx%d+%.tap%.editor$") ~= nil then
-					-- The line's act as a node carries it (`layer-act=…`).
-					local form_cwd = Route.extra(sheet).form.cwd
-					local line_act = if visit ~= nil and extra.form.fresh == nil then require("./lib/start_lane").tap(sheet, tonumber(visit) :: number, tonumber(n) :: number, form_cwd) else nil
-					local act, value = string.match(line_act or "", "^([^=]+)=(.*)$")
-					if act ~= nil then
-						local holder: any = roster
-						holder.start_fill = { sheet = sheet, visit = tonumber(visit) }
-						perform(roster, act, value, nil, nil)
-						holder.start_fill = nil
-					end
-					if ui.sheet == sheet then focus_field(roster, sheet, "prompt") end
 					return
 				end
 				-- The composer's own bar (lib/v_new.luau `options`).

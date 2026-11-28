@@ -27,9 +27,11 @@ local StartLane = {}
 -- At most this many lines in a layer's panel, as the form's agents (5).
 StartLane.MAX_LINES = 5
 
--- A line carries a field, not an act (a tap keeps the phone's keyboard
--- up), so the roster finds what the tap does here (roster.luau
--- `on_focus`). Each visit to step 2 (a form, `owner`, and its folder) gets
+-- A line carries a field and a click (`new-line=<visit>v<n>`): the field
+-- keeps the phone's keyboard up and gives the typing back to the message,
+-- and the click does the line's act (roster.luau `new-line`), so a touch
+-- and hold or a drag, which the phone sends as a focus but not as a click,
+-- does nothing. Each visit to step 2 (a form, `owner`, and its folder) gets
 -- its own number, and numbers its acts on its own without reusing one: a
 -- line is `st<visit>v<n>`. A tap on a line drawn before the facts changed
 -- still does that line's act (lib/layer_act.luau finds it again by its
@@ -121,12 +123,14 @@ local function line(r: Registry, col: any, cwd: string, item: C.LayerItem, i: nu
 	if state ~= nil then table.insert(kids, U.text("ar-naf-line-state", state, "state")) end
 	if not inert then table.insert(kids, U.tap_field("ar-naf-tap", "tap")) end
 	local title = (item.tap and item.tap.title) or (if item.sub ~= nil then item.text .. "\n" .. item.sub else item.text)
+	local key = if act ~= nil then "st" .. tostring(r.visit) .. "v" .. tostring(number_of(r, act)) else "sx" .. tostring(i)
 	return U.el("button", {
-		key = if act ~= nil then "st" .. tostring(r.visit) .. "v" .. tostring(number_of(r, act)) else "sx" .. tostring(i),
+		key = key,
 		class = "ar-naf-line is-layer" .. (if item.tone ~= nil then " is-" .. item.tone else "")
 			.. (if kind == "draft" then " is-draft" elseif act == nil then " is-still" else "")
 			.. (if LayerAct.mac_only(nil, kind) then " is-mac" else ""),
 		title = if kind == "draft" then title .. "\nPut its prompt in the message" else title,
+		actions = if act ~= nil and not inert then { click = "new-line=" .. string.sub(key, 3) } else nil,
 	}, kids)
 end
 

@@ -199,10 +199,13 @@ local function agent_sections(ctx: C.ViewCtx, p: New.Project?, inert: boolean, l
 			if i > 5 then
 				break
 			end
-			-- The row's own field does its job (roster.luau on_focus), as an
-			-- option pill's does: a tap keeps the phone's keyboard, a drag
-			-- that scrolls the details sends no focus, and a mouse click
-			-- acts once (a click action as well would open the card twice).
+			-- The row's click opens the card (roster.luau `new-open`). Its
+			-- field only keeps the phone's keyboard: a drag that scrolls the
+			-- details sends no focus, and its focus gives the typing back to
+			-- the message. The phone sends that focus for a touch and hold
+			-- or a drag that scrolls nothing as well, but no click, so
+			-- neither closes the form (user, 2026-11-29: "sometimes a hold
+			-- or drag on the layer content is interpreted as a tap").
 			local kids: { any } = {
 				U.lamp(a.state),
 				U.text("ar-naf-line-title", a.title, "title"),
@@ -216,6 +219,7 @@ local function agent_sections(ctx: C.ViewCtx, p: New.Project?, inert: boolean, l
 				key = "a" .. a.pane,
 				class = "ar-naf-line " .. U.lane_class(a.lane, a, ctx.settings.palette),
 				title = "Open " .. a.title .. " instead",
+				actions = if inert then nil else { click = "new-open=" .. a.pane },
 			}, kids))
 		end
 		table.insert(sections, U.div("ar-naf-section", {
@@ -245,6 +249,8 @@ local function agent_sections(ctx: C.ViewCtx, p: New.Project?, inert: boolean, l
 				key = "past" .. i,
 				class = "ar-naf-line is-past",
 				title = "Resume " .. past.title,
+				-- As an agent's row: the click resumes, the field keeps the keyboard.
+				actions = if inert then nil else { click = "new-resume=" .. i },
 			}, kids))
 		end
 		table.insert(sections, U.div("ar-naf-section", {

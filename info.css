@@ -75,6 +75,15 @@
 @media (prefers-reduced-motion: reduce) {
 	:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-pop { animation: none; }
 }
+/* In a settings row the callout spans the row, not the ⓘ: an ⓘ beside a
+   label sits at the sheet's left, and a 300 px callout that ran left (or
+   right, on a phone) from it was cut by the sheet's edge (user,
+   2026-11-28). The row holds it; the notch stays under the ⓘ. */
+.ar-sheet-layer .ar-set { position: relative; }
+.ar-sheet-layer .ar-set .ar-info { position: static; }
+:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-sheet-layer .ar-set .ar-info-pop { left: 8px; right: 8px; width: auto; max-width: none; }
+/* It hangs under the whole row, so a notch under the ⓘ would float over the hint. */
+.ar-sheet-layer .ar-set .ar-info.is-open > .ar-info-b::after { display: none; }
 @media (max-width: 520px) {
 	:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-b { width: 44px; height: 44px; border-radius: 22px; }
 	.ar-info-b .sf-icon { width: 17px; height: 17px; }

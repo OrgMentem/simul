@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.291.2
+
+- **An ⓘ's tip in Settings stays inside the sheet** (user, 2026-11-28:
+  "the info button's panel is cut off"). The tip of Ask about the summary
+  ran left from its ⓘ, which sits after the label at the sheet's left, out
+  past the side sheet's edge; on the phone a tip that ran right was cut
+  the same way. A tip in a settings row now spans the row, its notch still
+  under the ⓘ.
+
 ## Changes in 0.291.1
 
 - **The tour lights the foot row's controls on the phone.** An upright

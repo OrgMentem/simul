@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.286.1
+
+- **While you type a reply on the phone, the open card fills the lane down
+  to the keyboard** (user, 2026-11-28: "i still get the next cards header.
+  rather, the active card should fill right to the keyboard"). The reply
+  rules kept 50px for the next card's header, and they sat in a
+  `max-height: 500px` block; an iPhone with its keyboard up is taller than
+  that, so they never ran there and the card kept its resting height with
+  the next headers under it. They now follow the field (`is-replying`) at
+  any phone width, outweigh the carousel's heights, and give the card the
+  whole lane, from its top to the keyboard. With the keyboard down, the
+  next card's header shows again.
+
 ## Changes in 0.286.0
 
 - **A new agent starts on its role without changing your `default`, and keeps

@@ -2305,44 +2305,44 @@
 }
 
 /* ------------------------------ phone with its keyboard up (520 × 500 or less) */
-/* Keyboard up (~390 x 460): replying, the card takes the lane but the next header. */
+/* Keyboard up (~390 x 460). The open card's height while a reply is typed
+   follows this block (`is-replying`, any phone width). */
 @media (max-width: 520px) and (max-height: 500px) {
 	/* The portrait phone with its keyboard keeps its existing card layout. */
 	.ar-app { --ar-tall-h: calc(100vh - 300px); }
 	.sf-region.sf-region .ar-lane.is-needs .ar-card.is-open > .ar-card-main { flex: 1 1 auto; }
 	.ar-app .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) { flex: 1 1 auto; }
 	.ar-card.is-open > .ar-reply { position: relative; bottom: auto; z-index: auto; padding-top: 0; background: none; }
-	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-row) {
-		height: calc(100% - 50px);
-	}
-	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.is-open {
-		height: calc(100% - 30px);
-	}
-	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open.is-last:not(.is-row) {
-		margin-bottom: 50px;
-	}
-	.ar-app.is-replying .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.is-open.is-last {
-		margin-bottom: 30px;
-	}
-	/* A card alone in its lane takes all of it: carousel.css's short-window
-	   `height: auto` for a first-and-last card came later at equal weight, so
-	   the card grew past the lane and the reveal of the field pushed its
-	   header 11 px over the lane's top (0.105.2). */
-	.ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open.is-first.is-last:not(.is-row) {
-		height: 100%;
-		margin: 0;
-	}
-	/* The lane holds still while a reply is typed: a drag on text that does
-	   not scroll moved the lane and took the open card's header, the way out
-	   of the field, off the screen (0.105.2). The text keeps its own scroll. */
-	.ar-app.is-replying .ar-lane-body {
+}
+
+/* A phone width while a reply is typed: the open card fills the lane down
+   to the keyboard, no next card's header under it (user, 2026-11-28: "the
+   active card should fill right to the keyboard"; 2026-11-04: "when I tap
+   the response field the card should be taller"). Keyed to the field, not
+   to a short window: the user's iPhone with its keyboard up is taller than
+   500px, so the old `max-height: 500px` rules (cards.css) never ran there.
+   The field placing the card at the lane's top ("start", roster.luau
+   `reveal_reply`) puts it at the very top: no room for the header above.
+   `.sf-region.sf-region` outweighs carousel.css's heights, which load later. The lane
+   holds still while a reply is typed: a drag on text that does not scroll
+   moved the lane and took the open card's header, the way out of the
+   field, off the screen (0.105.2). The text keeps its own scroll. */
+@media (max-width: 640px) {
+	.sf-region.sf-region .ar-app.is-replying .ar-lane .ar-lane-body {
+		padding-bottom: 0;
+		scroll-padding-top: 0;
+		scroll-padding-bottom: 0;
 		overflow-y: hidden;
+	}
+	.sf-region.sf-region .ar-app.is-replying .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.is-open:not(.is-row) {
+		height: 100%;
+		min-height: 0;
+		margin: 0;
 	}
 	.sf-region.sf-region .ar-app.is-replying .ar-card.is-open > .ar-card-main {
 		flex: none;
 	}
-	.ar-app.is-replying .ar-card.is-open > .ar-card-body,
-	.ar-app.is-replying .ar-card.is-open > .ar-card-scroll {
+	.sf-region.sf-region .ar-app.is-replying .ar-card.is-open > :is(.ar-card-body, .ar-card-scroll) {
 		flex: 1 1 auto;
 		min-height: 0;
 		max-height: none;

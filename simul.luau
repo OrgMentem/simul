@@ -2277,9 +2277,13 @@ for _, flag in {
 } do
 	VALUELESS_FLAGS[flag] = true
 end
--- The selectors a relaunch drops: it resumes its own session instead.
+-- The selectors a relaunch drops: it resumes its own session instead. So do
+-- the start model and level (`--model`, legacy `--provider`, `--thinking`): a
+-- resumed session runs its last model, role and level, and `--model` would
+-- put it back on its first model and run its `default` role there (omp
+-- 19.2.1, probed 2026-11-28; omp/FEED.md §9.1).
 local ONE_SHOT_FLAGS: { [string]: boolean } = {}
-for _, flag in { "--resume", "-r", "--restore", "--session", "--continue", "-c", "--fork", "--from-claude", "--from-codex", "--goal" } do
+for _, flag in { "--resume", "-r", "--restore", "--session", "--continue", "-c", "--fork", "--from-claude", "--from-codex", "--goal", "--model", "--provider", "--thinking" } do
 	ONE_SHOT_FLAGS[flag] = true
 end
 

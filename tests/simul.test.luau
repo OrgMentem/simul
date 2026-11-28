@@ -1281,12 +1281,14 @@ do
 	check("an omp whose version nothing says has none", (simul.launch(own, nil, nil) :: any).version == nil)
 end
 
--- restart_argv: flags stay with their values; the first prompt and the session
--- selectors go, as omp's own /restart does.
+-- restart_argv: flags stay with their values; the first prompt, the session
+-- selectors and the start model and level go (a resumed session runs its
+-- own, FEED.md §9.1).
 do
 	check("the first prompt after a flag without a value is not sent again", join(simul.restart_argv({ "--auto-approve", "In this plugin, merge two" })) == "--auto-approve")
 	check("repeated value flags stay; the prompt goes", join(simul.restart_argv({ "--add-dir", "/a", "--add-dir", "/b", "Read the brief" })) == "--add-dir /a --add-dir /b")
-	check("the session selectors go, with their values", join(simul.restart_argv({ "--resume", "/x.jsonl", "--model", "opus", "-c" })) == "--model opus")
+	check("the session selectors go, with their values", join(simul.restart_argv({ "--resume", "/x.jsonl", "--add-dir", "/a", "-c" })) == "--add-dir /a")
+	check("the start model and level go; a role's own model stays", join(simul.restart_argv({ "--model", "slow", "--thinking", "low", "--smol", "x/y", "--provider", "p", "--model=opus" })) == "--smol x/y")
 	check("inline values stay; an inline selector goes", join(simul.restart_argv({ "--config=/a.yml", "--resume=/x" })) == "--config=/a.yml")
 	check("an extension's flag keeps a value-like successor", join(simul.restart_argv({ "--my-flag", "val", "prompt" })) == "--my-flag val")
 	check("a string flag takes even a flag-looking value", join(simul.restart_argv({ "--system-prompt", "--odd", "--yolo" })) == "--system-prompt --odd --yolo")

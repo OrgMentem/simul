@@ -105,10 +105,11 @@ To continue existing work instead, open an agent or [resume a past session](find
 | --- | --- |
 | **Worktree** | Opens the new agent in a separate linked worktree that omp manages. Available for existing projects only. Toggle with `Ctrl+Option+W`. |
 | **git init** | Initializes a Git repository for a new project. It starts on. Tap it or press `Ctrl+Option+G` to turn it off. |
-| **Model** | Cycles through **default** and your configured **slow**, **plan** and **smol** roles. The chevron opens a picker with roles and available models grouped by provider. |
+| **Model** | Cycles through **default** and your configured **slow**, **plan** and **smol** roles. The chevron opens a picker with roles and available models grouped by provider. A role starts the agent on that role, and `Ctrl+P` still reaches your **default**. A model starts it on that model for this session only, as omp's `temporary`; `Ctrl+P` then moves through your roles. |
 | **Thinking** | Tap the effort symbol to cycle through **auto**, **off**, **low**, **medium**, **high**, **xhigh** and **max**. **Auto** keeps the role's thinking level. An explicit choice overrides it until you switch to a role with a thinking level of its own, such as **slow**. |
 
 Each form starts with Worktree off, the default model and automatic thinking.
+The agent keeps the role, model and thinking level it runs when Tern restarts.
 In the model picker, type to search. Use `↑` and `↓` to select, `Enter` or a tap to choose, and `Esc` to close.
 The dock shows your omp shortcuts for model and thinking. Model roles refresh on the Mac.
 

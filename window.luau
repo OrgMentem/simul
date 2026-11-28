@@ -655,6 +655,22 @@ function Cross.refresh_model_roles(now: number)
 	end
 end
 
+-- Whether a new omp loads Simul's extension, which takes the start model and
+-- level (omp/FEED.md §9.1, lib/start_options.luau): its link in omp's
+-- extension folder (omp/install.sh), and omp's config does not disable it
+-- (`disabledExtensions: [extension-module:simul-feed]`). The feed is
+-- optional; without it the start passes omp's own flags. A running omp's
+-- feed proves nothing: the link can be gone since it started.
+local function loads_extension(): boolean
+	local dir = tern.getenv("PI_CODING_AGENT_DIR") or ((tern.getenv("HOME") or "") .. "/.omp/agent")
+	local ok, found = pcall(tern.fs.exists, dir .. "/extensions/simul-feed.ts")
+	if not ok or found ~= true then
+		return false
+	end
+	local read, config = pcall(tern.fs.read, dir .. "/config.yml", 262144)
+	return not (read and type(config) == "string" and string.find(config, "extension-module:simul-feed", 1, true) ~= nil)
+end
+
 -- The overlay only changes onStart; omp retains the user's worktree projects folder.
 -- Reuse the file across starts and reloads. A write failure must fail the
 -- start, not silently start in the original checkout.
@@ -672,7 +688,8 @@ function Cross.start_command(options: { worktree: boolean?, model: string?, thin
 		end
 		Cross.overlay_ready = true
 	end
-	return Cross.StartOptions.command(options, overlay), nil
+	local flags = options ~= nil and (options.model ~= nil or options.thinking ~= nil) and not loads_extension()
+	return Cross.StartOptions.command(options, overlay, flags), nil
 end
 
 -- With the setting on, stores this window's whole list under its own key when

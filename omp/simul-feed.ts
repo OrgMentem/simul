@@ -121,6 +121,7 @@ interface FeedCtx {
 		getLeafId?(): unknown;
 		getEntry?(id: string): unknown;
 		getBranch?(): unknown;
+		appendModelChange?(model: string, role?: string): unknown;
 		getEntries?(): unknown;
 		getEntriesView?(): readonly unknown[];
 	};
@@ -158,6 +159,8 @@ interface FeedApi {
 	getCommands?(): unknown;
 	getThinkingLevel?(): unknown;
 	appendEntry?(customType: string, data?: unknown): void;
+	setModel?(model: unknown): Promise<boolean>;
+	setThinkingLevel?(level: string): void;
 	sendMessage?(message: { customType: string; content: string; display: boolean }, options?: { triggerTurn?: boolean; deliverAs?: "aside" }): void;
 	// omp 19: `deliverAs: "aside"` starts a turn when idle and joins a running one after its tool calls;
 	// `attribution: "agent"` records another agent, not the user, as the author.
@@ -240,6 +243,95 @@ let spawnedAs: Lineage | null = (() => {
 	if (!raw) return null;
 	try { return lineageOf(JSON.parse(raw)); } catch { return null; }
 })();
+
+// A start on a model (FEED.md §9.1): what `omp --model` and `--thinking` take,
+// passed as SIMUL_START_MODEL (a role's name or a model selector) and
+// SIMUL_START_THINKING, read once at load and removed like SPAWN_ENV. omp
+// 19.2.1's `--model` also runs the session's `default` role on that model, and
+// Tern runs a pane's command again with `--restore` after a restart, so both
+// flags would put a restored session back on its first model and level; the
+// extension applies these at the first `session_start` of a new session only.
+const START_MODEL_ENV = "SIMUL_START_MODEL";
+const START_THINKING_ENV = "SIMUL_START_THINKING";
+const START_WORD = /^[A-Za-z0-9._:/@,+-]{1,200}$/;
+const LEVELS: Record<string, true> = { off: true, minimal: true, low: true, medium: true, high: true, xhigh: true, max: true, auto: true };
+let startWith: { model: string | null; thinking: string | null } | null = (() => {
+	const model = process.env[START_MODEL_ENV], thinking = process.env[START_THINKING_ENV];
+	delete process.env[START_MODEL_ENV];
+	delete process.env[START_THINKING_ENV];
+	const start = { model: model && START_WORD.test(model) ? model : null, thinking: thinking && LEVELS[thinking] ? thinking : null };
+	return start.model === null && start.thinking === null ? null : start;
+})();
+
+// Puts a new session on its start model and level, as `omp --model M
+// --thinking T` would without the `default` override: a role's name (with a
+// `:level`, `slow:low`, as `--model` takes it) runs that role (its selectors
+// in order, the first one with a key; the level given, else the name's, else
+// the selector's), a model selector runs that model as omp's `temporary`
+// pick, the session-only word `/switch` writes. `pi.setModel` records role
+// `default`; a `model_change` naming the role follows it, with the model as
+// omp wrote it (an `@upstream` pin stays). A `simul-start` entry marks the
+// session as started. Nothing when the branch has a message, that entry or a
+// role's `model_change`: a restore, a resume or a fork (also of a session
+// whose start, or a Ctrl+P before any prompt, wrote one) keeps the session's
+// own model and level. A thinking change does not count: omp writes one at a
+// new session's start when the `default` role or `defaultThinkingLevel`
+// fixes a level. omp holds the first prompt until `session_start` handlers
+// finish (probed 2026-11-28, a 3 s handler), so the first turn runs on this
+// model.
+const STARTED = "simul-start";
+export async function startOn(pi: FeedApi, ctx: FeedCtx, start: { model: string | null; thinking: string | null }): Promise<void> {
+	const sm = ctx.sessionManager;
+	const branch = sm?.getBranch?.();
+	if (!Array.isArray(branch) || branch.some(item => {
+		const entry = obj(item);
+		return entry?.type === "message" || (entry?.type === "custom" && entry.customType === STARTED)
+			|| (entry?.type === "model_change" && str(entry.role) !== null);
+	})) return;
+	// A trailing `:level` of `value` as omp reads it (a level's name, or a
+	// unique prefix of two letters or more: `med`, `hi`), with the raw tail.
+	const levelOf = (value: string): [string, string | undefined, string | undefined] => {
+		const [, head, tail] = /^(.+):([a-z]+)$/.exec(value) ?? [];
+		if (head === undefined || tail === undefined) return [value, undefined, undefined];
+		const names = [...Object.keys(LEVELS), "inherit"];
+		const found = names.includes(tail) ? [tail] : tail.length < 2 ? [] : names.filter(name => name.startsWith(tail));
+		return found.length === 1 ? [head, found[0], tail] : [value, undefined, undefined];
+	};
+	let level = start.thinking;
+	if (start.model !== null) {
+		const scope = pi.pi?.settings as SettingsScope | undefined;
+		const [name, named] = levelOf(start.model);
+		const own = str(scope?.getModelRole?.(start.model));
+		const ownNamed = own === null && named !== undefined ? str(scope?.getModelRole?.(name)) : null;
+		const role = own !== null ? start.model : ownNamed !== null ? name : "temporary";
+		if (level === null && ownNamed !== null && named !== "inherit") level = named ?? null;
+		let started = false;
+		for (const selector of (own ?? ownNamed ?? start.model).split(",").map(s => s.trim()).filter(s => s !== "")) {
+			// omp matches a literal id with the suffix (`glm-4.7:max`) before it reads
+			// the suffix as a thinking level; another suffix is part of the id.
+			const [head, tail, raw] = levelOf(selector);
+			const whole = obj(ctx.models?.resolve?.(selector));
+			const literal = tail !== undefined && whole !== undefined && (str(whole.id) ?? "").endsWith(`:${raw}`);
+			const model = literal || tail === undefined ? whole : obj(ctx.models?.resolve?.(head)) ?? whole;
+			const suffix = literal ? undefined : tail;
+			const id = str(model?.provider) !== null && str(model?.id) !== null ? `${str(model?.provider)}/${str(model?.id)}` : null;
+			const before = sm?.getBranch?.();
+			const from = Array.isArray(before) ? before.length : 0;
+			if (!model || id === null || !pi.setModel || !(await pi.setModel(model))) continue;
+			// The model as omp's own entry for setModel names it (a thinking change
+			// for the new model may follow that entry).
+			const after = sm?.getBranch?.();
+			const written = Array.isArray(after) ? after.slice(from).map(obj).findLast(entry => entry?.type === "model_change") : undefined;
+			sm?.appendModelChange?.(str(written?.model) ?? id, role);
+			if (level === null && suffix !== undefined && suffix !== "inherit") level = suffix;
+			started = true;
+			break;
+		}
+		if (!started) ctx.ui?.notify(`Simul: omp could not start on ${start.model}; it runs its default model.`, "warning");
+	}
+	if (level !== null) pi.setThinkingLevel?.(level);
+	pi.appendEntry?.(STARTED, start);
+}
 
 // Cold-return metadata comes from the active branch, not the latest entry in
 // the file (which can belong to an abandoned branch).
@@ -3335,14 +3427,17 @@ export default function simulFeed(pi: FeedApi) {
 					kind: "task", expects_reply: toParent, body: prompt } satisfies InboxMessage);
 				const where = params.place === "right" || params.place === "down" ? ["split", from, params.place] : ["new", "tab"];
 				// A test feed folder (a sandbox's) goes with the child, so its feed
-				// lands where the lead and that sandbox's Simul read.
+				// lands where the lead and that sandbox's Simul read. A model goes as
+				// SIMUL_START_MODEL, not `--model` (§9.1), so a restored child keeps
+				// the model it runs then and its own roles.
 				const feedDir = process.env.SIMUL_FEED_DIR ? [`SIMUL_FEED_DIR=${process.env.SIMUL_FEED_DIR}`] : [];
 				const lock = spawnLock(socket);
 				if (!pi.exec) throw new Error("Tern CLI execution is unavailable.");
 				let pane: number | null;
 				try {
 					const result = await pi.exec("/bin/sh", [...lock.args, "tern", ...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []),
-						"--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`, ...feedDir, "omp", ...(params.model !== undefined ? ["--model", params.model] : [])],
+						"--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`, ...feedDir,
+						...(params.model !== undefined ? [`${START_MODEL_ENV}=${params.model}`] : []), "omp"],
 						{ signal, timeout: SPAWN_LOCK_TIMEOUT_MS });
 					if (result.code === EX_TEMPFAIL && !result.killed) throw new Error(`spawn: another spawn held ${lock.file} for ${SPAWN_LOCK_WAIT_S} s.`);
 					if (result.code !== 0 || result.killed) throw new Error(result.stderr || `tern ${where[0]} failed`);
@@ -3479,7 +3574,8 @@ export default function simulFeed(pi: FeedApi) {
 		catch (err) { report(pi, "inbox refusal", err); }
 	};
 	const readInbox = (f: Feed) => {
-		if (f.closed || inboxTaking !== 0 || pi.sendUserMessage === undefined) return;
+		// A spawned omp's first prompt waits until its start model is set (§9.1).
+		if (f.closed || inboxTaking !== 0 || startWith !== null || pi.sendUserMessage === undefined) return;
 		const session = str(f.ctx.sessionManager?.getSessionId?.());
 		if (session === null || !/^[A-Za-z0-9._-]+$/.test(session)) return;
 		const folder = path.join(INBOX_DIR, session);
@@ -3557,8 +3653,19 @@ export default function simulFeed(pi: FeedApi) {
 
 	// Session lifecycle ------------------------------------------------------
 
-	on("session_start", (_event, ctx) => {
-		bind(ctx);
+	// One handler that omp awaits (the wrapper `on` returns nothing): a start
+	// model (§9.1) is set before the first prompt typed into the pane, and
+	// readInbox takes nothing while `startWith` is set.
+	pi.on("session_start", async (_event, ctx) => {
+		const start = startWith;
+		try {
+			if (bind(ctx) === "main" && start !== null) await startOn(pi, ctx, start);
+		} catch (err) {
+			report(pi, "session_start", err);
+		} finally {
+			startWith = null;
+		}
+		return undefined;
 	});
 
 	const resession = (f: Feed, ctx: FeedCtx | undefined) => {

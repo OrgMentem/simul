@@ -20,6 +20,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - Key changes need an omp restart. If no omp runs, role changes may not appear until one starts.
 - An agent that started before Simul learned each session's own roles shows its model on the context line at all times, until it restarts. On an agent started with `--model`, a role switch can then stop; the card says why.
 - An agent that started before Simul learned the session's thinking setting shows its thinking level without `(auto)` until it restarts.
+- An agent that Simul started on a role or a model before Simul passed that choice to its omp extension runs its `default` role on that model. After a Tern restart, it comes back on that model and level. A new agent does not.
 - Simul does not read omp's default thinking level. For a role with no thinking level of its own, the context line shows any fixed level, also when it is your default.
 
 ## Find and project history

@@ -237,7 +237,7 @@ A reply with `expects_reply = true` closes its request but stays open as a new q
 Closed edges no longer create crews; their delivery facts still place completed responders in idle.
 The bash guard permits slash-command text such as `/compact`, which cannot use an envelope.
 A second guard refuses a bash call that starts omp in a Tern pane (`tern new|split … -- omp`, also through `env`, `exec` or `sh -c`, or `omp` typed with `tern run` or `tern send … text|paste`): the spawn tool does that and records the lineage.
-The spawn tool runs `/bin/sh -c '<lock>' sh <lock file> tern new tab|split <pane> <dir> --json [--keep-open] --cwd <dir> -- env SIMUL_SPAWN=<lineage JSON> [SIMUL_FEED_DIR=<dir>] omp [--model M] <envelope + prompt>`; the new omp's extension reads the variable once at load, removes it from its environment and stores it as the session's `tern-radar-lineage` entry. A `SIMUL_FEED_DIR` the lead has (a test or sandbox feed folder) goes with the child, so its feed lands where the lead reads.
+The spawn tool runs `/bin/sh -c '<lock>' sh <lock file> tern new tab|split <pane> <dir> --json [--keep-open] --cwd <dir> -- env SIMUL_SPAWN=<lineage JSON> [SIMUL_FEED_DIR=<dir>] [SIMUL_START_MODEL=M] omp`; the new omp's extension reads the variables once at load, removes them from its environment and stores the lineage as the session's `tern-radar-lineage` entry. A model goes as `SIMUL_START_MODEL`, not `--model` (§9.1). A `SIMUL_FEED_DIR` the lead has (a test or sandbox feed folder) goes with the child, so its feed lands where the lead reads.
 The lock file is `plugin-data/simul/spawn.lock` beside the pane's daemon socket (`TERN_PANE_SOCKET` with links resolved; a spawn outside a Tern pane is refused), so the spawns that reach one Tern daemon call `tern new|split` one at a time. Tern 0.9.30 loses a tab when two such calls run at the same moment: one pane keeps running in no tab, and Simul shows it as parked (a sandbox probe on 2026-11-22: 40 of 80 panes of parallel pairs, none of 20 calls in a row). The `<lock>` script opens the file on fd 9, takes an OS lock on it and execs `tern`, which inherits fd 9: the kernel holds the lock until that Tern process exits, also when the omp or the shell was killed first, and the file is never removed. On Linux it waits with `flock -E 75 -w 20 9`. On macOS it tries `lockf -s -t 0 9` every 50 ms for 20 s, because `lockf -t` on a descriptor retries without sleeping. A spawn that waited 20 s for the lock fails with `spawn: another spawn held <lock file> for 20 s.`; the whole call stops after 25 s, so a hung Tern call can hold the lock that long.
 
 Three messages follow the reports-to relation (`CONTEXT.md`). Each uses the lineage and Simul's leave or join choice (`reports_v1.<session>` in `plugin-data/simul/kv.json`, beside Tern's daemon socket; a choice counts while it is newer than the lineage).
@@ -503,7 +503,7 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 | `idle_compaction.methods` | S[] | `compaction.methodOrder`, at most 8 |
 | `idle_compaction.changed_at` | N? | When `idleEnabled`, `idleThresholdTokens` or `idleTimeoutSeconds` last changed while this omp ran (epoch s; `null` until one does): omp starts an idle session's compaction delay again from then (`IdleMaintenance.refresh`). |
 | `roles` | object | `modelRoles` of omp's global config: role -> model selector (`anthropic/claude-opus-5-5:max`), at most 16. The global layer, as `omp config get modelRoles` gave it: the merged value also holds this session's `--model`, which `role_overrides` carries. |
-| `role_overrides` | object? | The roles whose selector in this omp differs from `roles` (omp's `getModelRole` against `getGlobalModelRole`): role -> the selector this omp runs that role on, at most 16; `{}` when none. omp 19.2.1 sets `default` from `--model` (`overrideModelRoles`), also for a role's name: `omp --model slow` runs `default` on slow's selector (`anthropic/claude-opus-5-5:max`), and Ctrl+P then cycles smol → default (opus:max) → slow. `--smol`, `--slow`, `--plan` with a value, `PI_SMOL_MODEL`, `PI_SLOW_MODEL`, `PI_PLAN_MODEL` and the project's `.omp/config.yml` set theirs. `null` for an omp without these reads; writers before 0.270.0 omit it, and the card's roles are then unknown. |
+| `role_overrides` | object? | The roles whose selector in this omp differs from `roles` (omp's `getModelRole` against `getGlobalModelRole`): role -> the selector this omp runs that role on, at most 16; `{}` when none. omp 19.2.1 sets `default` from `--model` (`overrideModelRoles`), also for a role's name: `omp --model slow` runs `default` on slow's selector (`anthropic/claude-opus-5-5:max`), and Ctrl+P then cycles smol → default (opus:max) → slow. Simul's own starts pass no `--model` (§9.1). `--smol`, `--slow`, `--plan` with a value, `PI_SMOL_MODEL`, `PI_SLOW_MODEL`, `PI_PLAN_MODEL` and the project's `.omp/config.yml` set theirs. `null` for an omp without these reads; writers before 0.270.0 omit it, and the card's roles are then unknown. |
 | `cycle` | S[] | omp's Ctrl+P role order, `cycleOrder` of omp's global config, else the value omp runs with (its default `smol`, `default`, `slow`): role names (`[A-Za-z0-9_-]+`), at most 16. |
 | `keys` | object | omp's live keybindings for `model_next` (`app.model.cycleForward`), `model_prev` (`app.model.cycleBackward`) and `thinking` (`app.thinking.cycle`): arrays of chords (`alt+p`). omp reads its keybindings once, when the TUI starts, so these are the keys this omp answers to. |
 | `models` | object | The prices of the session's model and of every role's model, from omp's catalog (`ctx.models.current()`, `ctx.models.resolve(selector)`), `role_overrides` before `roles`: `provider/id` -> `{ name, window, cost }`, `cost` as `omp models --json` gives it (`input`, `output`, `cacheRead`, `cacheWrite`, optional `longContext`; no other field), at most 8 rows. A `provider/id` over 160 bytes is no row, and a `name` over 256 bytes is written as the id. Resolved again when the model or the roles change. |
@@ -694,3 +694,39 @@ in a new tab, sends a handoff, and checks that the form stays empty, that
 omp takes the handoff after you submit the form, and that omp records it as
 another agent's message (`attribution: "agent"`, no `steering`, the
 `<handoff>` element).
+
+### 9.1 A start on a model (`SIMUL_START_MODEL`, `SIMUL_START_THINKING`)
+
+Simul's new-agent form and the spawn tool start omp with no `--model` and no
+`--thinking`. They pass what those flags would take in the environment, and
+the extension applies it at the first `session_start` of a new session.
+
+Two omp facts (omp 19.2.1, probed 2026-11-28) make the flags wrong for a pane:
+
+- `omp --model M` also runs the session's `default` role on M
+  (`overrideModelRoles({ default })`), also when M is a role's name. Ctrl+P
+  then cannot reach the `default` of your config.
+- Tern runs a pane's whole command again with `--restore <session file>`
+  after a Mac restart or a Tern update. `--model M --restore` puts the
+  session back on M and sets the override again, and `--thinking` puts back
+  its level, so a role switch made since then is lost. A restore without the
+  flags keeps the session's last model, role and level.
+
+| Item | Value |
+| --- | --- |
+| Variables | `SIMUL_START_MODEL`: a role's name or a model selector, as `--model` takes it (`[A-Za-z0-9._:/@,+-]`, at most 200). `SIMUL_START_THINKING`: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `auto`. Read once when the extension loads and removed from its process's environment, so a bash call or a nested omp does not inherit them. Another value is ignored. |
+| When | The main binding's first `session_start`, in a handler omp awaits. omp holds a prompt typed into the pane until it finishes (probed with a 3 s handler: the first turn ran on the start model), and the inbox reader takes no message before it, so a spawned agent's first prompt also runs on the start model. |
+| Not when | The active branch has a `message`, a `simul-start` custom entry (the extension writes it after a start) or a `model_change` that names a role: a restore, a resume or a fork, also of a session that its start or a Ctrl+P before any prompt changed. The session keeps its own model and level. A `thinking_level_change` does not count: omp writes one at a new session's start when the `default` role or `defaultThinkingLevel` fixes a level. |
+| Role | A name with a selector in omp's roles (`getModelRole`), also with a `:level` (`slow:low`, as `--model` takes it), runs that role: its selectors in order, the first that resolves and has a key (`pi.setModel`), then a `model_change` naming the role, with the model as omp's own entry for `setModel` names it (which records role `default`, and may add a thinking change after it; an `@upstream` pin stays). The level: the thinking variable, else the name's `:level`, else the selector's. The session's `default` stays your config's. |
+| Model | Another value is a model selector and runs as omp's `temporary` pick, the word `/switch` records: Ctrl+P then moves through your roles. A `:level` suffix (a level's name or, as omp reads it, a unique prefix of two letters or more: `med`, `hi`) is a level unless the catalogue has an id that ends with it (`glm-4.7:max`), as omp resolves it. |
+| Failure | No selector resolves or has a key: omp runs its default model, and a warning in the pane says so. |
+
+The extension that does not load (another profile, `--no-extensions`) starts
+omp on its default model and level. Simul's feed is optional, so the
+new-agent form passes `--model` and `--thinking` when no new omp would load
+it: no link at `$PI_CODING_AGENT_DIR` (else `~/.omp/agent`)
+`/extensions/simul-feed.ts`, or that folder's `config.yml` names
+`extension-module:simul-feed` (omp's `disabledExtensions`; a project
+config that disables it is not read). A running omp's feed does not count: the link
+can be gone since that omp started. The spawn tool needs the extension in
+the child anyway (its first prompt waits in the inbox).

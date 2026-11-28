@@ -5,9 +5,9 @@
 -- lists.md#picker), drawn in the block's layer: omp's roles first, then
 -- omp's model catalogue (`omp models --json`, lib/model_pick.luau's cache;
 -- the fixture's models in a sandbox) grouped by provider, with each
--- provider's logo. A pick sets the new agent's model: a role
--- (`omp --model slow`) or a model selector (`omp --model
--- openai/gpt-6-astra`, lib/new_agent.luau `options`).
+-- provider's logo. A pick sets the new agent's model: a role (`slow`) or a
+-- model selector (`openai/gpt-6-astra`, lib/new_agent.luau `options`), which
+-- the start passes as SIMUL_START_MODEL (lib/start_options.luau).
 --
 -- The picker draws no real field: the block's `key` hook types the search,
 -- moves the selection and picks. Pointer events are `select`, `activate` and

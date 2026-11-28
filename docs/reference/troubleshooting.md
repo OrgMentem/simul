@@ -7,7 +7,7 @@ Updating omp does not change a running session. To restart idle agents:
 1. On the Mac, press `r` (**Restart older omp**; the dock names it until you have used it). On the phone, hold the lane toggle and choose **Restart older omp · N**.
 2. Check the listed agents and their current and target versions. To restart just one agent, use **Restart on omp** *version* in its card menu.
 3. Use Tab or the arrow keys to move from **Cancel** to the restart button. Press Enter to confirm. Escape or a click outside cancels.
-4. Read the result in the notice. The restart resumes the same session with the same flags.
+4. Read the result in the notice. The restart resumes the same session with the same flags, except the start model and thinking level: the session keeps the role, model and level it runs.
 
 The review skips agents that start working or waiting for input. It never adds a newly idle agent after you open the sheet.
 If Simul cannot refresh the list, it blocks confirmation. The command palette also offers restart review without opening Simul.

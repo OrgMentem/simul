@@ -14,21 +14,28 @@ command("no options uses omp defaults", nil, "omp")
 command("empty options uses omp defaults", {}, "omp")
 command("form defaults add no flags", { worktree = false, thinking = "auto" }, "omp")
 command("default role adds no model flag", { model = "default", thinking = "auto" }, "omp")
-command("default role permits explicit thinking", { model = "default", thinking = "low" }, "omp --thinking low")
+command("default role permits explicit thinking", { model = "default", thinking = "low" }, "SIMUL_START_THINKING=low omp")
 command("empty model adds no flag", { model = "", thinking = "auto" }, "omp")
--- omp resolves a role's name, applies its suffix and records the role.
-command("a role passes by name", { model = "slow" }, "omp --model slow")
-command("a role with auto thinking adds no thinking flag", { model = "slow", thinking = "auto" }, "omp --model slow")
-command("explicit thinking goes with the role", { model = "slow", thinking = "low" }, "omp --model slow --thinking low")
+-- No `--model` or `--thinking`: the extension sets them in a new session
+-- only, so a Tern restore (the command again with `--restore`) keeps the
+-- session's own model, and `default` stays the config's (FEED.md §9.1).
+command("a role passes by name to the extension", { model = "slow" }, "SIMUL_START_MODEL=slow omp")
+command("a model selector passes the same way", { model = "anthropic/claude-fable-5-2" }, "SIMUL_START_MODEL=anthropic/claude-fable-5-2 omp")
+command("a role with auto thinking passes no level", { model = "slow", thinking = "auto" }, "SIMUL_START_MODEL=slow omp")
+command("explicit thinking goes with the role", { model = "slow", thinking = "low" }, "SIMUL_START_MODEL=slow SIMUL_START_THINKING=low omp")
 for _, level in { "off", "low", "medium", "high", "xhigh", "max" } do
-	command("thinking choice " .. level, { thinking = level }, "omp --thinking " .. level)
+	command("thinking choice " .. level, { thinking = level }, "SIMUL_START_THINKING=" .. level .. " omp")
 end
 command("worktree adds its overlay", { worktree = true }, "omp --config /tmp/start.yml", "/tmp/start.yml")
 command("worktree off ignores an overlay path", { worktree = false }, "omp", "/tmp/start.yml")
-command("combined options use model, thinking, config order", { worktree = true, model = "smol", thinking = "low" }, "omp --model smol --thinking low --config /tmp/start.yml", "/tmp/start.yml")
-command("spaces and single quotes in model and path are shell data", { worktree = true, model = "it's a role", thinking = "auto" }, "omp --model 'it'\\''s a role' --config '/tmp/it'\\''s config.yml'", "/tmp/it's config.yml")
-command("shell substitutions in model remain quoted", { model = "$(touch /tmp/nope);model" }, "omp --model '$(touch /tmp/nope);model'")
-command("thinking also uses shell quoting", { thinking = "low; echo nope" }, "omp --thinking 'low; echo nope'")
+command("combined options: the start before omp, the overlay after", { worktree = true, model = "smol", thinking = "low" }, "SIMUL_START_MODEL=smol SIMUL_START_THINKING=low omp --config /tmp/start.yml", "/tmp/start.yml")
+command("spaces and single quotes in model and path are shell data", { worktree = true, model = "it's a role", thinking = "auto" }, "SIMUL_START_MODEL='it'\\''s a role' omp --config '/tmp/it'\\''s config.yml'", "/tmp/it's config.yml")
+command("shell substitutions in model remain quoted", { model = "$(touch /tmp/nope);model" }, "SIMUL_START_MODEL='$(touch /tmp/nope);model' omp")
+command("thinking also uses shell quoting", { thinking = "low; echo nope" }, "SIMUL_START_THINKING='low; echo nope' omp")
+check("the program of a start is still omp", require("../simul").program(StartOptions.command({ model = "slow", thinking = "low" })) == "omp")
+-- Without Simul's extension (its feed is optional) omp's own flags carry the choice.
+check("no extension: a role and a level go as omp's flags",
+	StartOptions.command({ worktree = true, model = "smol", thinking = "low" }, "/tmp/start.yml", true) == "omp --model smol --thinking low --config /tmp/start.yml")
 check("worktree cannot silently omit a missing overlay", not pcall(StartOptions.command, { worktree = true }))
 check("worktree cannot silently omit an empty overlay", not pcall(StartOptions.command, { worktree = true }, ""))
 

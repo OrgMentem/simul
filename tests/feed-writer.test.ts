@@ -928,7 +928,7 @@ try {
 	const split = executed.slice(start).find(args => args[0] === "split")!;
 	assert.deepEqual(split.slice(0, 5), ["split", "7", "right", "--json", "--keep-open"]);
 	assert.ok(!argv.includes("--keep-open"), "a pane closes by default");
-	assert.deepEqual(split.slice(-3), ["omp", "--model", "sonnet"]);
+	assert.deepEqual(split.slice(-2), ["SIMUL_START_MODEL=sonnet", "omp"], "a model goes to the child's extension, not to --model (FEED.md §9.1)");
 	assert.equal(spawnTaken.at(-1)?.expects_reply, false);
 	assert.equal(spawnTaken.at(-1)?.id, record(spawnedRight.details).id);
 	assert.match(split[split.indexOf("env") + 1], /"reports_to":"user"/);

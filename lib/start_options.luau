@@ -1,13 +1,18 @@
 --!strict
--- Pure new-agent role labels and shell commands. A start on a role passes the
--- role's name (`omp --model slow`): omp resolves it, applies its thinking
--- suffix and records the role in the session, which a resolved model id
--- (`--model anthropic/claude-opus-5-5`) does not (omp 18.22.0, 2026-11-17).
+-- Pure new-agent role labels and shell commands. A start on a role or a model
+-- and a thinking choice go to Simul's omp extension as `SIMUL_START_MODEL`
+-- and `SIMUL_START_THINKING` (omp/FEED.md §9.1), which sets them in a new
+-- session only, not as `--model` and `--thinking`: `--model` also runs the
+-- session's `default` role on that model (omp 19.2.1), so Ctrl+P could not
+-- reach your config's `default`, and Tern runs a pane's command again with
+-- `--restore` after a restart, which with either flag put the session back on
+-- its first model and level (probed 2026-11-28).
 local simul = require("../simul")
 
 local StartOptions = {}
 
--- `model` is an omp role's name (`slow`); nil or `default` is omp's own.
+-- `model` is an omp role's name (`slow`) or a model selector; nil or
+-- `default` is omp's own.
 export type Options = { worktree: boolean?, model: string?, thinking: string? }
 
 local LEVELS: { [string]: boolean } = { auto = true, off = true, low = true, medium = true, high = true, xhigh = true, max = true }
@@ -51,19 +56,34 @@ function StartOptions.short_name(model: string): string
 	return string.match(name, "^%s*(.-)%s*$") or name
 end
 
-function StartOptions.command(options: Options?, overlay_path: string?): string
+-- `flags`: new omps do not load Simul's extension (its feed is optional), so
+-- the start passes omp's own `--model` and `--thinking`, with the faults
+-- above, rather than lose the choice.
+function StartOptions.command(options: Options?, overlay_path: string?, flags: boolean?): string
 	if options == nil then
 		return "omp"
 	end
-	local command = "omp"
+	local before: { string } = {}
+	local after: { string } = {}
 	local thinking = options.thinking
 	local role = options.model
 	if role ~= nil and role ~= "" and role ~= "default" then
-		command ..= " --model " .. simul.shell_quote(role)
+		if flags then
+			table.insert(after, "--model " .. simul.shell_quote(role))
+		else
+			table.insert(before, "SIMUL_START_MODEL=" .. simul.shell_quote(role))
+		end
 	end
 	if thinking ~= nil and thinking ~= "auto" and thinking ~= "" then
-		command ..= " --thinking " .. simul.shell_quote(thinking)
+		if flags then
+			table.insert(after, "--thinking " .. simul.shell_quote(thinking))
+		else
+			table.insert(before, "SIMUL_START_THINKING=" .. simul.shell_quote(thinking))
+		end
 	end
+	table.insert(before, "omp")
+	table.move(after, 1, #after, #before + 1, before)
+	local command = table.concat(before, " ")
 	if options.worktree == true then
 		assert(overlay_path ~= nil and overlay_path ~= "", "worktree start needs a config overlay")
 		command ..= " --config " .. simul.shell_quote(overlay_path :: string)

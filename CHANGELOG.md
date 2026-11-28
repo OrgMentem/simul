@@ -1,5 +1,39 @@
 # Simul changelog
 
+## Changes in 0.286.0
+
+- **A new agent starts on its role without changing your `default`, and keeps
+  its role through a Tern restart** (user, 2026-11-28: "if a new agent is
+  started on smol, the smol model becomes default … the user cant switch to
+  their actual config default"; "do b3, include model picker starts and
+  spawn"). The new-agent form started `omp --model smol`, and omp 19.2.1's
+  `--model` also runs the session's `default` role on that model, so Ctrl+P
+  went smol → default (sol) → slow and never reached opus. Tern runs a pane's
+  whole command again with `--restore` after a Mac restart or a Tern update,
+  so the flag also put a restored session back on smol, with the override,
+  after you had switched to slow (probed with fixture omps). Now the form
+  and the writer's spawn tool pass the choice as `SIMUL_START_MODEL` (and
+  the form's level as `SIMUL_START_THINKING`), and the writer applies it at
+  the first `session_start` of a new session only (FEED.md §9.1): a role
+  runs that role (its first selector with a key, its own level unless you
+  chose one), a model from the picker runs as omp's `temporary` pick. A
+  branch with a message, a role's model change or the writer's own
+  `simul-start` entry (a restore, resume or fork) keeps its own model and
+  level. omp holds the first prompt until the handler finishes (probed with
+  a real prompt and a 3 s handler: the first turn ran on the start model),
+  and the inbox reader holds a spawned agent's first prompt the same way.
+  Without the link to Simul's omp extension the form still passes
+  `--model` and `--thinking`. Agents started before this keep `--model` in
+  their pane's command until you close them. Review fixes: a start-time
+  thinking entry (a `default` with a level) does not block the start;
+  `slow:low` and `slow:med` run slow at that level, as omp reads them; a
+  literal id like `glm-4.7:max` runs as it is; the role's entry keeps omp's
+  model string (`@upstream` pins), also when omp adds a thinking change.
+- **Restart older omp no longer passes the start model and level again.**
+  The relaunch drops `--model`, `--provider` and `--thinking`
+  (`simul.restart_argv`), so the resumed session keeps the role, model and
+  level it ran, and its `default` stays your config's.
+
 ## Changes in 0.285.1
 
 - **No empty band over the keyboard** (user, 2026-11-28: "the band above

@@ -1737,12 +1737,12 @@ Contracts.CHOICES = {
 	return_key = { { "auto", "Auto" }, { "send", "Send" }, { "newline", "New line" } },
 	palette = { { "signal", "Signal" }, { "multicolour", "Multicolour" }, { "mono", "Mono" } },
 	snooze_alert = { { "5", "5m" }, { "2", "2m" }, { "10", "10m" }, { "15", "15m" } },
-	snooze_return = { { "stay", "Stay" }, { "back", "Back to needs you" } },
+	snooze_return = { { "stay", "Stay idle" }, { "back", "Return" } },
 	thumb = { { "right", "Right" }, { "left", "Left" } },
 	active_card = { { "ring", "Ring" }, { "spot", "Spotlight" } },
 	active_card_phone = { { "spot", "Spotlight" }, { "ring", "Ring" } },
 	key_hints = { { "learn", "Learning" }, { "always", "Always" }, { "off", "Off" } },
-	tern_banners = { { "hide", "Hide" }, { "fallback", "When Simul's can't" }, { "show", "Show" } },
+	tern_banners = { { "hide", "Hide" }, { "fallback", "Fallback" }, { "show", "Show" } },
 	start_budget = { { "32000", "32k" }, { "16000", "16k" }, { "24000", "24k" }, { "48000", "48k" }, { "off", "Off" } },
 } :: { [string]: { { string } } }
 
@@ -1863,15 +1863,15 @@ Contracts.ACTIONS = {
 -- The states in the order the settings show them: key, short name, and what
 -- it means. The short names are classifier states: lowercase (kit C9).
 Contracts.WHEN = {
-	{ key = "asks", short = "asks", long = "the agent asks you something" },
-	{ key = "choice", short = "choice", long = "it asks one thing: to pick one of its options" },
-	{ key = "offers", short = "offers", long = "it offers more or stops early" },
-	{ key = "failed", short = "failed", long = "the turn failed" },
-	{ key = "blocked", short = "stuck", long = "it says it is stuck" },
-	{ key = "long", short = "long reply", long = "its reply is long" },
-	{ key = "context", short = "context 60%+", long = "the context is 60% full or more" },
-	{ key = "working", short = "working", long = "while it works" },
-	{ key = "turn", short = "any turn", long = "after any finished turn" },
+	{ key = "asks", short = "asks", long = "the agent asks you for something" },
+	{ key = "choice", short = "choice", long = "the agent asks you to pick one option" },
+	{ key = "offers", short = "offers", long = "the agent offers more or stops early" },
+	{ key = "failed", short = "failed", long = "the turn fails" },
+	{ key = "blocked", short = "stuck", long = "the agent says it is stuck" },
+	{ key = "long", short = "long reply", long = "the reply is long" },
+	{ key = "context", short = "context 60%+", long = "context is at least 60% full" },
+	{ key = "working", short = "working", long = "the agent is working" },
+	{ key = "turn", short = "any turn", long = "a turn ends" },
 } :: { { key: When, short: string, long: string } }
 
 local KNOWN_WHEN: { [string]: boolean } = {}

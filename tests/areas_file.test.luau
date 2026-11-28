@@ -418,7 +418,7 @@ do
 	check("retained: reason is only behind info, not visible prose", info ~= nil
 		and string.find(Fake.text(row), "no longer matches", 1, true) == nil)
 	require("../lib/info").act(ctx.ui, "info", "retained:mapped")
-	check("retained: info opens the reason beside its icon", string.find(Fake.text(Fake.by_key(Fake.by_key(page(), "row-1011"), "info-retained-mapped")), "other keys or folders", 1, true) ~= nil)
+	check("retained: info opens the reason beside its icon", string.find(Fake.text(Fake.by_key(Fake.by_key(page(), "row-1011"), "info-retained-mapped")), "other settings or folders", 1, true) ~= nil)
 	require("../lib/info").act(ctx.ui, "info", "retained:mapped")
 	check("retained: a manual row has no info reason", Fake.by_key(Fake.by_key(list, "row-1013"), "info-retained-mapped") == nil)
 	B.act(ctx, nil, "bx-del", "1", function() return false end)

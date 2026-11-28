@@ -54,27 +54,27 @@ function V.settings_row(ctx: any): any
 	local state: string
 	local say: string
 	if idle == nil then
-		state, say = "–", "omp has not said yet whether it compacts idle agents"
+		state, say = "–", "Simul has no setting from omp yet"
 	elseif not on then
-		state, say = "Off", "omp leaves idle agents as they are: their full context stays, and their cache goes cold."
+		state, say = "Off", "omp keeps the full context when an agent goes idle"
 	else
 		state = "On"
 		local method = METHOD[idle.methods[1] or ""] or idle.methods[1]
-		say = string.format("When an idle agent has over %s tokens, omp compacts it %d min before its 1-hour cache goes cold%s. Until cold, a reply in Simul restores the full context first.",
-			tokens(idle.threshold), math.floor((Idle.lead(3600) :: number) / 60), if method ~= nil then ", by " .. method .. " first" else "")
+		say = string.format("Above %s tokens, omp compacts %d min before the 1-hour cache goes cold%s",
+			tokens(idle.threshold), math.floor((Idle.lead(3600) :: number) / 60), if method ~= nil then " · " .. method .. " first" else "")
 	end
 	local body: { any } = { U.text("ar-set-l", "Idle compaction", "l"), U.text("ar-set-h", say, "h") }
 	if on then
 		table.insert(body, U.div("ar-idle-key", {
 			key_row("full", "Full context in cache"),
-			key_row("mark", "omp compacts here", "context.compaction"),
-			key_row("kept", "Compacted · full context still cached"),
+			key_row("mark", "Compaction point", "context.compaction"),
+			key_row("kept", "Summary · full context cached"),
 		}, "key"))
 	end
-	table.insert(body, U.text("ar-set-h ar-idle-where", "Set in omp: /settings › Context › Idle Compaction", "where"))
+	table.insert(body, U.text("ar-set-h ar-idle-where", "omp: /settings › Context › Idle Compaction", "where"))
 	return U.div("ar-set ar-idle-setting", {
 		U.div("ar-set-b", body, "b"),
-		U.div("ar-set-r ar-idle-r", { U.text("ar-idle-state", state, "state"), U.text("ar-set-d", "in omp", "d") }, "r"),
+		U.div("ar-set-r ar-idle-r", { U.text("ar-idle-state", state, "state"), U.text("ar-set-d", "Read only", "d") }, "r"),
 	}, "idle-compaction")
 end
 

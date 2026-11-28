@@ -1067,24 +1067,24 @@ function V.settings_rows(ctx: any): { any }
 	-- ⓘ says what the judge reads and where the chat goes, with no model
 	-- names or thresholds that go stale (user, 2026-11-17); its text hangs
 	-- from it (lib/info.luau).
-	local ask = { U.div("ar-cold-set-top", { U.text("ar-set-l", "Ask about the summary before you send"),
-		require("./info").mark(ctx.ui, "cold-ask", "How Simul recommends", {
-			"The recommendation is a best guess, and it can be wrong. The judge (the judge role in your omp settings) reads the chat from before the summary, the summary, the agent's last reply and your message, and guesses whether your message needs something the summary left out that the agent cannot read back from its files.",
-			"\"When unsure\" asks when the judge's answer is close to its threshold, or when the judge gives no answer. When the judge gives no answer, or its role names a model that cannot give one, a simpler check decides: how many of the recent names and paths the summary kept. While the full context is still cached, Simul always asks (except with \"Never\"); its recommendation there weighs cost and room, not your message.",
-			"The judge runs on every send with the summary and no plan once the full context is no longer cached, in every mode, and the chat goes to its provider.",
+	local ask = { U.div("ar-cold-set-top", { U.text("ar-set-l", "Ask about the summary"),
+		require("./info").mark(ctx.ui, "cold-ask", "About the recommendation", {
+			"The judge role in omp checks if your message needs details the agent cannot recover. The recommendation can be wrong.",
+			"When unsure asks if the judge is uncertain or gives no answer. Without an answer, Simul checks which names and paths the summary keeps. If a cached copy is available, Simul weighs cost and room and asks unless you choose Never. A model or role change during the check makes Simul ask.",
+			"Without a plan or a cache-only choice, the judge runs in every mode. It sends the earlier chat, summary, last reply and your message to its provider.",
 		}) }, "top"),
-		U.text("ar-set-h", "omp summarized the agent while it was idle. Before your message goes, Simul recommends: keep the summary, or bring back the detail. \"When unsure\" asks only when the recommendation is unsure, and otherwise follows it. \"Never\" always follows it.", "h") }
+		U.text("ar-set-h", "Ask before keeping the summary or restoring more context", "h") }
 	-- The ask rate (user, 2026-11-18: "log the ask rate"): sends with the
 	-- summary and no plan, the ones Simul asked about, the recommendations taken.
 	return { U.text("ar-cold-learning", "Asked on " .. tostring(counts.shown or 0) .. " of " .. tostring(counts.sends or 0) .. " sends · "
-		.. tostring(counts.accepted or 0) .. " recommendations taken", "cold-counts"),
+		.. tostring(counts.accepted or 0) .. " accepted", "cold-counts"),
 		U.div("ar-set ar-choice-setting ar-cold-setting", {
-			U.div("ar-set-b", { U.text("ar-set-l", "Cold cache warning"), U.text("ar-set-h", "Warn when the next send costs this much; cards with a summary always show their choices") }, "b"),
+			U.div("ar-set-b", { U.text("ar-set-l", "Cold cache warning"), U.text("ar-set-h", "Warns when the next send reaches this estimated cost") }, "b"),
 			U.div("ar-set-r", { segments("cost", settings.cost, { { 0, "Off" }, { 0.5, "$0.50" }, { 1, "$1" }, { 2, "$2" }, { 5, "$5" } }) }, "r"),
 		}, "cold-cost"),
 		U.div("ar-set ar-choice-setting ar-cold-setting", {
 			U.div("ar-set-b", ask, "b"),
-			U.div("ar-set-r", { segments("ask", settings.ask, { { "always", "Every time" }, { "unsure", "When unsure" }, { "follow", "Never" } }) }, "r"),
+			U.div("ar-set-r", { segments("ask", settings.ask, { { "always", "Always" }, { "unsure", "When unsure" }, { "follow", "Never" } }) }, "r"),
 		}, "cold-ask") }
 end
 

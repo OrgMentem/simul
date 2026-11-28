@@ -68,7 +68,7 @@ These rows have no open card or card keys. They stay out of Projects, the jump q
 
 ## The counts differ between windows
 
-To see agents from every window, enable [**Settings → Display → List the agents of every Tern window**](../guide/settings.md#display).
+To see agents from every window, enable [**Settings → Display → All windows**](../guide/settings.md#display).
 The setting applies to every window. Simul counts all listed agents in the lane headers and tab title.
 
 - A tag such as `w2` or `main` names the agent's window. Open windows share matches in Find, project entries and full cards.

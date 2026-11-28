@@ -45,11 +45,11 @@ assert(not string.find(Fake.text(tree),"A check",1,true),"prose only behind info
 require("../lib/info").act(ctx.ui,"info","focus-map")
 assert(string.find(Fake.text(Fake.by_class(render(),"ar-fmap-corner")[1]),"A check",1,true),"info hangs its prose from the table's corner")
 require("../lib/info").act(ctx.ui,"info","focus-map")
-assert(Fake.by_key(tree,"source")~=nil and string.find(Fake.text(Fake.by_key(tree,"source")),"No program reports",1,true),"no source: one quiet line says so")
+assert(Fake.by_key(tree,"source")~=nil and string.find(Fake.text(Fake.by_key(tree,"source")),"No Focus source",1,true),"no source: one quiet line says so")
 require("../lib/info").act(ctx.ui,"info","focus-map")
 assert(string.find(Fake.text(render()),"simul/focus.json",1,true) and not string.find(Fake.text(render()),"Hammerspoon",1,true),"the script how-to stays behind info, with no Hammerspoon")
 focus.blocked="denied"
-assert(string.find(Fake.text(Fake.by_key(render(),"source")),"cannot read your Mac's Focus",1,true),"no Full Disk Access: the line says Simul cannot read the Mac")
+assert(string.find(Fake.text(Fake.by_key(render(),"source")),"cannot read this Mac's Focus",1,true),"no Full Disk Access: the line says Simul cannot read the Mac")
 assert(string.find(Fake.text(render()),"Full Disk Access",1,true),"no Full Disk Access: info says how to give it")
 require("../lib/info").act(ctx.ui,"info","focus-map")
 focus.source,focus.blocked="mac",nil
@@ -57,7 +57,7 @@ assert(Fake.text(Fake.by_key(render(),"source"))=="Follows this Mac's Focus","th
 focus.source,focus.by="file","my-hook"
 assert(Fake.text(Fake.by_key(render(),"source"))=="Follows the focus file from my-hook","a written focus file: the line names its writer")
 require("../lib/info").act(ctx.ui,"info","focus-map")
-assert(not string.find(Fake.text(render()),"Have a script",1,true) and string.find(Fake.text(render()),"wins over the Mac",1,true),"a written focus file: no how-to, and how to go back to the Mac")
+assert(not string.find(Fake.text(render()),"Have a script",1,true) and string.find(Fake.text(render()),"The focus file takes precedence",1,true),"a written focus file: no how-to, and how to go back to the Mac")
 require("../lib/info").act(ctx.ui,"info","focus-map")
 local cell=Fake.by_class(tree,"ar-fmap-cell")[1]
 local action=Fake.act(cell)
@@ -88,7 +88,7 @@ assert(string.find(Fake.text(tree),"Read only",1,true))
 assert(Fake.text(Fake.by_key(tree,"readonly-reason"))==U.sentence(AreasEditor.view(ctx).readonly),"readonly reason shows without info")
 for _, c in Fake.by_class(tree,"ar-fmap-cell") do assert(Fake.act(c)==nil) end
 require("../lib/info").act(ctx.ui,"info","focus-map")
-assert(string.find(Fake.text(render()),'Edit the areas file yourself, or give it "owner": "tools"',1,true),"readonly how-to stays behind info")
+assert(string.find(Fake.text(render()),'Edit the areas file directly or set "owner": "tools"',1,true),"readonly how-to stays behind info")
 require("../lib/info").act(ctx.ui,"info","focus-map")
 files[path]=text;Store.forget();ctx.list.focus=nil
 ctx.raw_list={focus=focus}
@@ -100,12 +100,12 @@ assert(Fake.by_key(tree,"source")==nil,"before the first poll nothing is said ab
 assert(#Fake.by_class(tree,"ar-ft-neutral")==6,"prepoll fallback columns and badges")
 files[path]='{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"]}]}';Store.forget()
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==1 and #Fake.by_class(tree,"ar-fmap-col")==0)
-assert(string.find(Fake.text(tree),"No Focus yet",1,true))
+assert(string.find(Fake.text(tree),"No Focus modes",1,true))
 files[path]=nil;Store.forget();ctx.settings.project_root="/Users/fixture/pending"
 tree=render();assert(#Fake.by_class(tree,"ar-fmap-name")==0)
 ctx.list.focus=focus
 ctx.ui.sheet.focus_target=nil
-assert(string.find(Fake.text(tree),"No file yet: your first change makes it",1,true))
+assert(string.find(Fake.text(tree),"Add an area to create the areas file",1,true))
 F.act(ctx,"focus-map","dev|Work");assert(runs==1,"no areas file write")
 assert(ctx.ui.sheet.focus_target==nil,"absent areas file action leaves no pending target")
 assert(not F.act(ctx,"unrelated",nil),"unrelated action belongs to its caller")

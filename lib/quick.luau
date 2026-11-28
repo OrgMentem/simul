@@ -233,7 +233,7 @@ function Quick.chip(a: C.QuickAction, agent: C.Agent): Chip?
 	if working and (if name ~= nil then Commands.check(text, true) == "hold" else a.mode == "after") then
 		return {
 			text = "", tone = "held", held = true,
-			title = if name ~= nil then "Simul sends this command when the turn ends" else "Goes when this turn ends (omp's queue)",
+			title = if name ~= nil then "Simul sends the command after the turn" else "omp queues the message until the turn ends",
 		}
 	end
 	local cmd = command_chip(name, a.label)
@@ -264,21 +264,21 @@ function Quick.notes(prompt: string, known: { string }?): { Note }
 	end
 	if not listed then
 		if known ~= nil then
-			table.insert(out, { tone = "warn", text = "No omp here lists /" .. name .. ": unless a command file of yours adds it, the model gets it as text" })
+			table.insert(out, { tone = "warn", text = "No agent lists /" .. name .. "; an agent without the command reads it as text" })
 		else
-			table.insert(out, { tone = "info", text = "/" .. name .. " is not one of omp's own commands, and no omp here lists its extensions yet: unless one adds it, the model gets it as text" })
+			table.insert(out, { tone = "info", text = "omp does not list /" .. name .. " as built in; an agent without the command reads it as text" })
 		end
 		return out
 	end
 	local verdict, why = Commands.check(prompt, false)
 	if verdict == "refuse" then
-		table.insert(out, { tone = "warn", text = why or "omp would not run this" })
+		table.insert(out, { tone = "warn", text = why or "omp cannot run this command" })
 	elseif Commands.check(prompt, true) == "hold" then
-		table.insert(out, { tone = "info", text = "On a working card, Simul sends this command when the turn ends" })
+		table.insert(out, { tone = "info", text = "For a working agent, Simul sends the command after the turn" })
 	elseif Commands.is_handoff(name, args) then
-		table.insert(out, { tone = "info", text = "omp prepares the handoff in the background without stopping the turn" })
+		table.insert(out, { tone = "info", text = "omp prepares the handoff without stopping the turn" })
 	elseif name == "btw" then
-		table.insert(out, { tone = "info", text = "omp answers /btw beside the turn, also while it works" })
+		table.insert(out, { tone = "info", text = "omp answers /btw without stopping the turn" })
 	end
 	return out
 end

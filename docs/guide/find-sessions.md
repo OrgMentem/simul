@@ -15,7 +15,7 @@ if its name or folder matches. Otherwise only its matching lines and the
 
 Use `window:2` to find agents in a closed window, or `window:first` to find
 agents in the first window. These queries work even with
-**[Settings → Display → List the agents of every Tern window](settings.md#display)** off.
+**[Settings → Display → All windows](settings.md#display)** off.
 
 Opening an agent or another tool leaves the field and keeps the query.
 Lane headers, view tabs, project controls, and scrolling the results keep

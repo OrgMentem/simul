@@ -146,7 +146,7 @@ Your message stays in the field. If Simul proceeds without asking, point at the 
 
 ### When Simul asks
 
-Choose when Simul asks in [**Settings → Replies → Ask about the summary before you send**](settings.md#cold-cache).
+Choose when Simul asks in [**Settings → Replies → Ask about the summary**](settings.md#cold-cache).
 On **Review**, **Always follow the recommendation** accepts the current recommendation and selects **Never** for future sends.
 
 ## A cold agent without a summary

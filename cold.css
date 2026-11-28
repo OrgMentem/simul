@@ -123,7 +123,7 @@
 }
 [data-surface='plugin.simul.roster'] .ar-cold-ask button.ar-cold-follow.ar-cold-follow:hover { text-decoration: underline; }
 @media (max-width: 520px) {
-	.ar-cold-pop button.ar-cold-tab.ar-cold-tab, .ar-cold-setting .ar-choice { min-height: 44px; height: 44px; }
+	.ar-cold-pop button.ar-cold-tab.ar-cold-tab { min-height: 44px; height: 44px; }
 	.ar-cold-held { padding: 8px 10px; }
 	.ar-card.is-open > .ar-cold-ask { margin: 6px 18px 12px; }
 	[data-surface='plugin.simul.roster'] .ar-cold-ask .sf-button[data-role='omp.btn'] { height: 40px; padding: 0 16px; }

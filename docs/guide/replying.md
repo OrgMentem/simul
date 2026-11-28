@@ -101,7 +101,7 @@ Sending another reply from the card closes omp's BTW history sheet in its pane w
 ## Marks on a reply
 
 On a finished turn, a mark shows where the agent asks you to decide, answer or act.
-Enable [**Settings → Replies → Mark what the agent asks**](settings.md#replies) to see marks.
+Enable [**Settings → Replies → Ask marks**](settings.md#replies) to see marks.
 They need the [classifier](../decides/index.md); a turn that uses phrase rules has no marks.
 
 --8<-- "docs/assets/diagrams/marks.svg"

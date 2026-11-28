@@ -57,6 +57,6 @@ These weights apply only when comparing two unknown caches or two cold caches.
 If a turn includes both a step and a question, the question sets the
 weight. A step or a request to wait, without a question, weighs as an offer.
 
-[**Settings → Display → List the agents of every Tern window**](../guide/settings.md#display)
+[**Settings → Display → All windows**](../guide/settings.md#display)
 applies the same order across windows. [Shown areas and Focus](../guide/areas-and-focus.md)
 can hide agents without changing the order of the ones you see.

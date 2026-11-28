@@ -100,7 +100,7 @@ function Pick.prefetch(api: Api, now: number)
 	end
 	local bin = omp_bin()
 	if bin == nil then
-		cat.failed = "omp is not found yet"
+		cat.failed = "Cannot find omp"
 		return
 	end
 	cat.loading = true
@@ -109,7 +109,7 @@ function Pick.prefetch(api: Api, now: number)
 		cat.at = os.time()
 		local list = if result.status == 0 then Pick.parse(result.stdout, tern.json.decode) else nil
 		if list == nil then
-			cat.failed = if result.timed_out then "omp models timed out" elseif result.status ~= 0 then "omp models failed" else "omp models gave no list"
+			cat.failed = if result.timed_out then "Model list timed out" elseif result.status ~= 0 then "Cannot read model list" else "omp gave no model list"
 			tern.log.warn("simul: cannot read omp's model catalogue", cat.failed, string.sub(result.stderr or "", 1, 160))
 		else
 			cat.list, cat.failed = list, nil
@@ -415,16 +415,16 @@ local function failure_note(ctx: any, current: string): any?
 	local text: string
 	local paused = failure.pause_until ~= nil and failure.pause_until > ctx.now
 	if failure.kind == "model" then
-		text = string.format("omp cannot use this model (since %s): %s. Pick another model, or off.", since, failure.why)
+		text = string.format("omp cannot use this model (since %s): %s. Pick another model or choose Off.", since, failure.why)
 	elseif failure.recheck then
-		text = string.format("The second request for a merged pick failed (since %s): %s. The first answer stands.", since, failure.why)
+		text = string.format("The request to split a choice failed (since %s): %s. Simul keeps the first answer.", since, failure.why)
 		if paused then
-			text ..= string.format(" omp is not asked until %s; the phrase rules give other turns' reasons meanwhile.", os.date("%H:%M", failure.pause_until :: number))
+			text ..= string.format(" Simul uses phrase rules for other turns until %s.", os.date("%H:%M", failure.pause_until :: number))
 		end
 	elseif paused then
-		text = string.format("The last call failed (since %s): %s. omp is not asked until %s; the phrase rules give the reasons meanwhile.", since, failure.why, os.date("%H:%M", failure.pause_until :: number))
+		text = string.format("Classification failed (since %s): %s. Simul uses phrase rules until %s.", since, failure.why, os.date("%H:%M", failure.pause_until :: number))
 	else
-		text = string.format("The last call failed (since %s): %s. The phrase rules gave that turn's reason.", since, failure.why)
+		text = string.format("Classification failed (since %s): %s. Simul used phrase rules for that turn.", since, failure.why)
 	end
 	-- The failure text takes the shared red (.ar-fail) on a child: a rule of its
 	-- own would cost style bytes Tern's 256 KiB limit no longer has.
@@ -440,7 +440,7 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 	if e == nil then
 		local to = resolves(ctx.model_roles, current)
 		table.insert(field_kids, U.el("span", { key = "preview", class = "ar-set-preview ar-mp-chip" }, {
-			U.text("ar-mp-v", if current == "off" then "Off: phrase rules only" else current, "v"),
+			U.text("ar-mp-v", if current == "off" then "Local phrase rules" else current, "v"),
 			if to ~= nil then U.text("ar-mp-to", to, "to") else nil,
 			U.icon("chevron-down"),
 		}))
@@ -448,16 +448,16 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 	local buf = if e ~= nil then e.buf else { text = "", cursor = 0 }
 	table.insert(field_kids, U.node("editor", {
 		key = "editor", class = "ar-set-input", text = buf.text, cursor = TextEdit.cursor16(buf),
-		placeholder = "Find a role or model", maxLines = 1,
+		placeholder = "Find role or model", maxLines = 1,
 	}))
 	local right: { any } = {
 		U.div("ar-mp-combo", {
 			U.div("ar-field ar-pref-field ar-mp-f" .. (if e ~= nil then " is-active" else "") .. (if e ~= nil and e.bad then " is-bad" else ""), field_kids, "mpf"),
-			U.button("off", "Off", "mp-off", { class = "ar-choice" .. (if current == "off" then " is-on" else ""), title = if current == "off" then "Turn the classifier on again" else "The phrase rules only" }),
+			U.button("off", "Off", "mp-off", { class = "ar-choice" .. (if current == "off" then " is-on" else ""), title = if current == "off" then "Restore the classifier model" else "Use local rules without sending turn text" }),
 		}, "combo"),
 	}
 	if e ~= nil and e.bad then
-		table.insert(right, U.text("ar-mp-bad", "A role is @name and a model is provider/id, with no spaces", "bad"))
+		table.insert(right, U.text("ar-mp-bad", "Use @name or a model name or ID without spaces", "bad"))
 	end
 	if current == DEFAULT then
 		table.insert(right, U.text("ar-set-d", "(default)", "d"))
@@ -471,14 +471,14 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 		local section = ""
 		local function after_models()
 			if section == "models" and more > 0 then
-				table.insert(kids, U.text("ar-mp-more", string.format("%d more: keep typing", more), "more"))
+				table.insert(kids, U.text("ar-mp-more", string.format("%d more matches", more), "more"))
 			end
 		end
 		for n, row in rows do
 			if row.section ~= section then
 				after_models()
 				section = row.section
-				table.insert(kids, U.text("ar-mp-sec", if section == "roles" then "omp roles" elseif section == "models" then "Models" else "As typed", "s-" .. section))
+				table.insert(kids, U.text("ar-mp-sec", if section == "roles" then "Roles" elseif section == "models" then "Models" else "Your entry", "s-" .. section))
 			end
 			table.insert(kids, U.el("button", {
 				key = "o" .. n,
@@ -491,9 +491,9 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 			}))
 		end
 		after_models()
-		local status = if cat.list == nil and cat.loading then "Reading omp's models…"
-			elseif cat.list == nil and cat.failed ~= nil then cat.failed .. ": type a model as omp names it"
-			elseif cat.list ~= nil and string.find(e.buf.text, "%S") == nil then string.format("Type to find one of omp's %d models", #cat.list)
+		local status = if cat.list == nil and cat.loading then "Loading models…"
+			elseif cat.list == nil and cat.failed ~= nil then cat.failed .. " · Enter a model name or ID"
+			elseif cat.list ~= nil and string.find(e.buf.text, "%S") == nil then string.format("Type to find a model (%d available)", #cat.list)
 			else nil
 		if status ~= nil then
 			table.insert(kids, U.text("ar-mp-more", status, "status"))

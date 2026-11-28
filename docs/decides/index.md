@@ -85,9 +85,8 @@ from any other agent ends it, even one from a different receiver.
 ## Reports that leave by themselves
 
 You can reply to a report or dismiss it with `d`. To let Simul dismiss
-reports, turn on [**Settings → Replies → Dismiss reports by themselves
-(experimental)**](../guide/settings.md). Only a turn the classifier calls
-**done** qualifies. A phrase-rule result never does.
+reports, turn on [**Settings → Replies → Auto-dismiss reports**](../guide/settings.md).
+Only a turn the classifier calls **done** qualifies. A phrase-rule result never does.
 
 Simul must have seen the agent working and received the report from that
 turn. An older report, a failure, a wait for input, or an unanswered handoff

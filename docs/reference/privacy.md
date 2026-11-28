@@ -11,15 +11,15 @@ for one feature do not control the other.
 ## Control the requests
 
 - **Classifier:** In Simul, open **Settings → Replies → Classifier model**
-  and choose `off` to use local phrase rules. Simul also uses those rules
+  and choose **Off** to use local phrase rules. Simul also uses those rules
   if omp does not run, lacks a credential, or returns no usable result.
   In some cases, the classifier makes a second request to separate requests
   that the model grouped together. It sends the first answer back with a
   note about the items it needs to separate.
 - **Cold returns:** To skip the judge for a reply, [choose a plan before you
-  send](../guide/cold-returns.md#pick-first-then-send). The **Ask about the
-  summary before you send** setting controls when the drawer opens, not
-  whether Simul requests a recommendation. If omp has no `judge` role,
+  send](../guide/cold-returns.md#pick-first-then-send). **Ask about the
+  summary** controls when the drawer opens, not whether Simul requests a
+  recommendation. If omp has no `judge` role,
   Simul uses `typesafe/jev-1.14`. If the role names a model that does not
   support TypeSafe decisions, Simul uses its local check alone.
 

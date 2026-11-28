@@ -31,7 +31,7 @@ Choose which banners appear on Simul in [**Settings → Alerts**](settings.md#al
 
 ## Sound
 
-Turn on [**Settings → Alerts → Sound when an agent needs you**](settings.md#alerts)
+Turn on [**Settings → Alerts → Arrival sound**](settings.md#alerts)
 to hear when an agent starts waiting or ends a turn. Simul skips the focused
 pane and any pane Tern has already announced. Only one window plays the sound.
 

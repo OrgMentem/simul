@@ -25,7 +25,7 @@ phone touch and hold the projects toggle and choose **Show the tour**.
 A note at the top tells you when another window has an agent that needs you.
 If the window is open, open Simul there. If it is closed, click the note to find its agents.
 `The bar follows window 2` tells you which window supplies the bar item.
-To include those agents here, use [**Settings → Display → List the agents of every Tern window**](settings.md#display).
+To include those agents here, use [**Settings → Display → All windows**](settings.md#display).
 
 ## Read the lanes
 
@@ -170,7 +170,7 @@ A wheel or trackpad scrolls the lane without opening a different card. Scroll ov
 With no field active, `⌥↑` and `⌥↓` scroll a page inside the card.
 
 Changes animate once. Reloading does not replay them. Reduced motion turns these animations off.
-To show only headers in the other lanes, turn on [**Settings → Display → Headers only in other lanes while a card is open**](settings.md#display).
+To show only headers in the other lanes, turn on [**Settings → Display → Compact other lanes**](settings.md#display).
 
 ### Read the rail
 

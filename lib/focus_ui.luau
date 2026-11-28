@@ -77,7 +77,7 @@ F.GLYPH = "compass"
 -- source (or before the first poll). The Areas menu (lib/focus_controls.luau)
 -- and the Focus table in Settings › Projects say the same steps.
 F.FDA = "In System Settings › Privacy & Security › Full Disk Access, switch on Tern."
-F.SCRIPT = "a script write ~/.local/state/simul/focus.json; the guide's Shown areas and Focus page gives its format."
+F.SCRIPT = "a script write ~/.local/state/simul/focus.json in the format in Shown areas and Focus."
 function F.howto(focus: C.Focus?): { string }?
 	if focus == nil or focus.source ~= nil then return nil end
 	if focus.blocked == "denied" then return { F.FDA, "Or have " .. F.SCRIPT } end
@@ -152,25 +152,25 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	-- Before the first poll nothing is known, so nothing is said.
 	local howto = F.howto(focus)
 	local status = if not view.writable then "Read only"
-		elseif not view.exists then "No file yet: your first change makes it"
-		elseif #columns == 0 and howto == nil then "No Focus yet" else ""
+		elseif not view.exists then "Add an area to create the areas file"
+		elseif #columns == 0 and howto == nil then "No Focus modes" else ""
 	-- With no source the how-to leads: the callout scrolls past 320 px.
 	local info: { string } = table.clone(howto or {})
 	if focus ~= nil and focus.source == "file" then
-		table.insert(info, "A focus file wins over the Mac's Focus. Delete ~/.local/state/simul/focus.json to follow the Mac.")
+		table.insert(info, "The focus file takes precedence. To follow macOS Focus, remove ~/.local/state/simul/focus.json.")
 	end
-	table.insert(info, "A check maps a Focus to an area. The active Focus has a tint wash. An eye means that Focus shows everything.")
+	table.insert(info, "A check includes the area. A tint marks the active Focus. An eye means that Focus shows all areas.")
 	if #columns > 0 then
-		table.insert(info, "A dim badge with an alert names a Focus that is gone; it may have been renamed or deleted.")
+		table.insert(info, "A warning marks a Focus mode that the source no longer lists.")
 	end
-	if not view.writable then table.insert(info, 'Edit the areas file yourself, or give it "owner": "tools" to let Simul change it.')
-	elseif not view.exists then table.insert(info, "Add an area above to create the areas file.")
-	elseif #columns == 0 and howto == nil then table.insert(info, "No Focus exists yet, and no area lists one.") end
+	if not view.writable then table.insert(info, 'Edit the areas file directly or set "owner": "tools" for Simul.')
+	elseif not view.exists then table.insert(info, "Add an area to create the areas file.")
+	elseif #columns == 0 and howto == nil then table.insert(info, "The source and the areas file list no Focus modes.") end
 	-- Following has no switch here (0.244.0): the Areas menu's Follow Focus
 	-- turns it on and its Stop following Focus off. This table feeds it.
 	local following = ctx.settings.follow_focus ~= false
 	if not following then
-		table.insert(info, "You stopped following Focus. Choose Follow Focus in the Areas menu (the eye in Find) to follow it again.")
+		table.insert(info, "To follow Focus again, open Areas in Find and choose Follow Focus.")
 	end
 	local body: { any } = {}
 	if status ~= "" then table.insert(body, U.text("ar-fmap-status", status, "status")) end
@@ -181,12 +181,12 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	local from = if focus == nil then nil
 		elseif focus.source == "mac" then verb .. " this Mac's Focus"
 		elseif focus.source == "file" then verb .. " the focus file" .. (if focus.by ~= nil then " from " .. focus.by else "")
-		elseif focus.blocked == "denied" then "Simul cannot read your Mac's Focus; info says how to fix it"
-		else "No program reports your Focus yet; info says how to add one"
+		elseif focus.blocked == "denied" then "Simul cannot read this Mac's Focus; see info"
+		else "No Focus source; see info"
 	if from ~= nil then table.insert(body, U.text("ar-fmap-status", from, "source")) end
 	-- ⓘ's text hangs from it (lib/info.luau), over the matrix.
 	local names: { any } = { U.div("ar-fmap-corner", {
-		require("./info").mark(ctx.ui, "focus-map", "About this table", info, { align = "start" }),
+		require("./info").mark(ctx.ui, "focus-map", "Focus table help", info, { align = "start" }),
 	}, "corner") }
 	for _, area in reg.areas do
 		table.insert(names, U.text("ar-fmap-name", area.name, "d-" .. area.name))
@@ -207,7 +207,7 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 			local on = col.areas[area.name] == true
 			local pending = ex.focus_pending == area.name .. "|" .. col.mode.name and saving
 			local failed = ex.focus_target == area.name .. "|" .. col.mode.name and state.error ~= nil and state.error.row == 1000
-			local label = (if on then "Stop " else "Start ") .. col.mode.name .. " showing " .. area.name
+			local label = (if on then "Remove from " else "Include in ") .. col.mode.name .. ": " .. area.name
 			table.insert(cells, U.el("button", {
 				key = "d-" .. area.name,
 				class = "ar-fmap-cell" .. (if on then " is-on" else "") .. (if not view.writable then " is-readonly" else "") .. (if pending then " is-pending" else "") .. (if failed then " is-failed" else ""),

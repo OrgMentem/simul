@@ -116,8 +116,8 @@ To reopen a closed session from its project card, see [Find and resume sessions]
 
 Open [Settings](settings.md) from the header or hold the projects toggle.
 
-- **Settings → Display → Phone controls side** mirrors the controls and lane rail. The back arrow stays left of Find. With the rail on the left, tap just inside the screen edge; Tern uses the edge for its back gesture.
-- **Settings → Display → Hide Tern's top bar on the phone** hides the bar only on the Simul tab, upright and on its side. Upright, swipe from the left edge to open Tern's menu. On its side, Tern has no such swipe: turn the phone upright to switch tabs. This setting does not affect the Mac.
+- **Settings → Display → Controls side** mirrors the controls and lane rail. The back arrow stays left of Find. With the rail on the left, tap just inside the screen edge; Tern uses the edge for its back gesture.
+- **Settings → Display → Hide Tern top bar** hides the bar only on the Simul tab, upright and on its side. Upright, swipe from the left edge to open Tern's menu. On its side, Tern has no such swipe: turn the phone upright to switch tabs. This setting does not affect the Mac.
 
 Tap outside a sheet to close it. Notices such as `busy, try again` appear at the bottom.
 

@@ -194,7 +194,7 @@ end
 local function preview(a: C.QuickAction): any
 	local only_working = #a.when == 1 and a.when[1] == "working"
 	local chip = Quick.chip(a, ({ state = if only_working then "working" else "idle" } :: any) :: C.Agent)
-	local kids: { any } = { U.text("ar-quick-l", if a.label ~= "" then a.label else "New action", "l") }
+	local kids: { any } = { U.text("ar-quick-l", if a.label ~= "" then a.label else "new action", "l") }
 	if chip ~= nil then
 		table.insert(kids, chip_node(chip))
 	end
@@ -217,8 +217,8 @@ end
 
 -- What the edited line's ⓘ opens (lib/info.luau).
 local INFO = {
-	"The chip on a button comes from what it sends: btw for a side question, which omp answers beside the turn; the command's name for another slash command; steer for text to a working agent; a clock for a send that waits until the turn ends.",
-	"To remove an action, use the trash on its line, or save it with both texts empty.",
+	"A badge shows how the action sends. btw asks beside the turn. A command badge names the command. steer reaches a working agent at its next step. A clock means after the turn.",
+	"Use the trash button or save with both fields empty to remove an action.",
 }
 
 -- The states of the line being edited, as chips that toggle.
@@ -229,7 +229,7 @@ local function state_choices(n: number, set: { [string]: boolean }, ruled: boole
 		table.insert(opts, U.el("button", {
 			key = w.key,
 			class = "ar-btn ar-choice ar-qa-when" .. (if set[w.key] then " is-on" else ""),
-			title = (if set[w.key] then "Shows " else "Does not show ") .. "when " .. w.long .. (if by_rules then " (the classifier is off: the phrase rules decide it, and miss some)" else ""),
+			title = (if set[w.key] then "Remove condition: " else "Add condition: ") .. w.long .. (if by_rules then " (local phrase rules can miss this state)" else ""),
 			actions = { click = string.format("qa-when=%d:%s", n, w.key) },
 		}, {
 			if set[w.key] then U.icon("check") else U.icon("plus"),
@@ -238,7 +238,7 @@ local function state_choices(n: number, set: { [string]: boolean }, ruled: boole
 		}))
 	end
 	return U.div("ar-qa-pick", {
-		U.text("ar-field-l", if next(set) == nil then "Shows when: nothing ticked, so it never shows" else "Shows when (any of these)", "l"),
+		U.text("ar-field-l", if next(set) == nil then "Never shows" else "Shows for any selected state", "l"),
 		U.div("ar-qa-opts", opts, "opts"),
 	}, "when")
 end
@@ -247,8 +247,8 @@ end
 local function mode_choices(n: number, mode: string): any
 	local opts: { any } = {}
 	for _, o in {
-		{ key = "now", label = "Steer", title = "omp reads it at its next step" },
-		{ key = "after", label = "After the turn", title = "omp queues it and takes it when the turn ends" },
+		{ key = "now", label = "steer", title = "omp reads it at the next step" },
+		{ key = "after", label = "after the turn", title = "omp queues it until the turn ends" },
 	} do
 		table.insert(opts, U.el("button", {
 			key = o.key,
@@ -276,7 +276,7 @@ local function state_pills(a: C.QuickAction, n: number): any
 			table.insert(kids, U.text("ar-qa-pill-t", short(w), "w" .. i))
 		end
 	end
-	local title = if #names == 0 then nil else "Shows when " .. table.concat(names, ", ")
+	local title = if #names == 0 then nil else "Shows for: " .. table.concat(names, ", ")
 	return U.el("button", { key = "w", class = "ar-qa-pill", title = title, actions = { click = "qa-edit=" .. n } }, kids)
 end
 
@@ -313,20 +313,20 @@ local function preview_block(actions: { C.QuickAction }, ruled: boolean): any
 	for _, w in C.WHEN do
 		local by_rules = ruled and Quick.RULED[w.key] == true
 		table.insert(rows, U.el("div", { key = w.key, class = "ar-qa-prev-row" .. (if by_rules then " is-ruled" else "") }, {
-			U.el("span", { key = "s", class = "ar-qa-prev-s", title = if by_rules then "The classifier is off: the phrase rules decide this state" else nil }, {
+			U.el("span", { key = "s", class = "ar-qa-prev-s", title = if by_rules then "Local phrase rules decide this state" else nil }, {
 				U.text("ar-qa-prev-n", w.short, "n"),
 				if by_rules then U.text("ar-qa-ruled", "Rules", "r") else nil,
 			}),
 			mini_row(actions, w.key, ruled),
 		}))
 	end
-	local kids: { any } = { U.text("ar-qa-prev-h", "A card in each state shows", "h") }
+	local kids: { any } = { U.text("ar-qa-prev-h", "Preview by state", "h") }
 	local notes: { Quick.Note } = {}
 	if ruled then
-		table.insert(notes, { tone = "info", text = "The classifier is off, so the phrase rules decide asks and offers. They miss some turns, and they take any question in the reply, even a rhetorical one, as what the agent asks." })
+		table.insert(notes, { tone = "info", text = "With the classifier off, phrase rules can miss asks and offers or count rhetorical questions as asks." })
 	end
 	if not Quick.any_turn(actions) then
-		table.insert(notes, { tone = "warn", text = "No action shows on any turn: a card whose reason is missed or late shows no buttons." })
+		table.insert(notes, { tone = "warn", text = "No action uses “any turn”. A missing or late reason can leave a card without buttons." })
 	end
 	local node = notes_node("notes", notes)
 	if node ~= nil then
@@ -355,14 +355,14 @@ local function edit_row(ctx: C.ViewCtx, extra: any, n: number, i: number, cur: s
 		U.div("ar-qa-edit-pv", { preview(shown) }, "pv"),
 		field("label", edit.label, part == "label", "Button text"),
 		-- The label field keeps the keyboard while its ⓘ opens and closes.
-		require("./info").mark(ctx.ui, "quick-edit", "What the chip means, and more", INFO, { keep = true }),
+		require("./info").mark(ctx.ui, "quick-edit", "About action badges", INFO, { keep = true }),
 	}
 	local twin = Quick.same_label(actions, n, edit.label.text)
 	if twin ~= nil then
-		table.insert(fields, notes_node("twin", { { tone = "warn", text = "Line " .. twin .. " has the same button text: a card can show both" } }))
+		table.insert(fields, notes_node("twin", { { tone = "warn", text = "Same button text as line " .. twin .. "; both can show" } }))
 	end
 	table.insert(fields, state_choices(n, set, ruled))
-	table.insert(fields, field("prompt", edit.prompt, part == "prompt", "What it sends: text, or /btw … /handoff …", "sends"))
+	table.insert(fields, field("prompt", edit.prompt, part == "prompt", "Message or /command", "Sends"))
 	local notes = notes_node("notes", Quick.notes(edit.prompt.text, known(ctx)))
 	if notes ~= nil then
 		table.insert(fields, notes)
@@ -384,12 +384,12 @@ local function closed_row(ctx: C.ViewCtx, a: C.QuickAction, n: number, i: number
 		table.insert(side, U.el("span", { key = "warn", class = "ar-qa-line-warn", title = notes[1].text }, { U.icon("warn") }))
 	end
 	table.insert(side, state_pills(a, n))
-	table.insert(side, U.ibutton("del", "trash", "Remove the quick action", "qa-del=" .. n, "ar-qa-del"))
+	table.insert(side, U.ibutton("del", "trash", "Remove quick action", "qa-del=" .. n, "ar-qa-del"))
 	table.insert(side, U.grip())
 	return U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set" .. cur }, {
 		U.div("ar-set-r ar-qa-fields is-closed", {
 			field("label", { text = a.label, cursor = 0 }, false, "Button text", nil, preview(a)),
-			field("prompt", { text = a.prompt, cursor = 0 }, false, "What it sends", nil),
+			field("prompt", { text = a.prompt, cursor = 0 }, false, "Message or /command", nil),
 		}, "r"),
 		U.div("ar-qa-side", side, "b"),
 	})
@@ -402,12 +402,12 @@ local function head_row(extra: any): any
 	if removed ~= nil then
 		return U.el("div", { key = "note", class = "ar-qa-head is-undo" }, {
 			U.text("ar-qa-head-t", "“" .. removed.a.label .. "”", "t"),
-			U.el("button", { key = "undo", class = "ar-qa-link", title = "Put it back where it was", actions = { click = "qa-undo" } }, { U.text("ar-qa-link-t", "Undo", "t") }),
+			U.el("button", { key = "undo", class = "ar-qa-link", title = "Restore the removed action", actions = { click = "qa-undo" } }, { U.text("ar-qa-link-t", "Undo", "t") }),
 		})
 	end
 	return U.el("div", { key = "note", class = "ar-qa-head" }, {
-		U.text("ar-qa-head-t", "A card shows an action when any of its states holds, in this order", "t"),
-		U.el("button", { key = "defaults", class = "ar-qa-link", title = "Put back the default actions", actions = { click = "qa-defaults" } }, { U.text("ar-qa-link-t", "Defaults", "t") }),
+		U.text("ar-qa-head-t", "Cards show matching actions in list order", "t"),
+		U.el("button", { key = "defaults", class = "ar-qa-link", title = "Replace this list with the built-in actions", actions = { click = "qa-defaults" } }, { U.text("ar-qa-link-t", "Restore defaults", "t") }),
 	})
 end
 
@@ -436,7 +436,7 @@ function VQuick.settings_page(ctx: C.ViewCtx, sheet: C.Sheet, extra: any, first:
 			-- The line after the last: a tap on it edits a new action.
 			line = U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set is-add" .. cur }, {
 				U.div("ar-set-r ar-qa-fields is-closed is-add", {
-					field("label", { text = "", cursor = 0 }, false, "＋ Add an action"),
+					field("label", { text = "", cursor = 0 }, false, "Add action"),
 					field("prompt", { text = "", cursor = 0 }, false, ""),
 				}, "r"),
 			})

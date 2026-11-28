@@ -605,10 +605,9 @@ do
 	-- What the classifier sends and whose quota it uses is said on the row (simul-a9d0dbcc2cbd6144).
 	local classify_text = Fake.text(classify_node :: Fake.Node)
 	check(
-		"the classifier row says which turns are sent through omp as requests on the user's quota, what they hold, and that off sends nothing",
-		string.find(classify_text, "finished turn that ended by itself", 1, true) ~= nil and string.find(classify_text, "through omp as a request", 1, true) ~= nil
-			and string.find(classify_text, "omp account's quota", 1, true) ~= nil and string.find(classify_text, "up to 20,000", 1, true) ~= nil
-			and string.find(classify_text, "up to 2,000", 1, true) ~= nil and string.find(classify_text, "Off sends nothing", 1, true) ~= nil,
+		"the classifier row says which turns it reads, what it sends on the user's omp quota, and that off sends nothing",
+		string.find(classify_text, "Reads finished turns", 1, true) ~= nil and string.find(classify_text, "prompt and visible text", 1, true) ~= nil
+			and string.find(classify_text, "omp quota", 1, true) ~= nil and string.find(classify_text, "Off sends nothing", 1, true) ~= nil,
 		classify_text
 	)
 	-- Its last failure is drawn under it while the setting still names the model that failed (simul-c8d7c2196fa5ce78).
@@ -622,25 +621,25 @@ do
 	local current_model = settings.classify_model or C.CLASSIFY.model
 	sctx.classifier = { kind = "model", why = "omp answered status 404: No available model matches \"x\"", at = 1700000000, model = current_model }
 	local failed_text = Fake.text(classify_row_now())
-	check("a model omp cannot use is named under the row, with what to do", string.find(failed_text, "omp cannot use this model", 1, true) ~= nil and string.find(failed_text, "No available model matches", 1, true) ~= nil and string.find(failed_text, "Pick another model, or off", 1, true) ~= nil, failed_text)
+	check("a model omp cannot use is named under the row, with what to do", string.find(failed_text, "omp cannot use this model", 1, true) ~= nil and string.find(failed_text, "No available model matches", 1, true) ~= nil and string.find(failed_text, "Pick another model or choose Off", 1, true) ~= nil, failed_text)
 	sctx.now = 1700000100
 	-- A pause that is running (omp is not asked until its end) is claimed; one that ended, or that was never started, is not.
 	sctx.classifier = { kind = "transport", why = "omp timed out", at = 1700000000, model = current_model, pause_until = 1700000600 }
 	local running_text = Fake.text(classify_row_now())
-	check("a failure with a running pause says omp is not asked until its end", string.find(running_text, "omp timed out", 1, true) ~= nil and string.find(running_text, "omp is not asked until " .. os.date("%H:%M", 1700000600), 1, true) ~= nil, running_text)
+	check("a failure with a running pause says omp is not asked until its end", string.find(running_text, "omp timed out", 1, true) ~= nil and string.find(running_text, "phrase rules until " .. os.date("%H:%M", 1700000600), 1, true) ~= nil, running_text)
 	sctx.now = 1700000700
 	local ended_text = Fake.text(classify_row_now())
-	check("a pause that ended is not claimed, though the failure's time is older than ten minutes", string.find(ended_text, "omp timed out", 1, true) ~= nil and string.find(ended_text, "not asked", 1, true) == nil, ended_text)
+	check("a pause that ended is not claimed, though the failure's time is older than ten minutes", string.find(ended_text, "omp timed out", 1, true) ~= nil and string.find(ended_text, "until", 1, true) == nil, ended_text)
 	sctx.now = 1700000100
 	sctx.classifier = { kind = "transport", why = "omp not found", at = 1700000000, model = current_model }
 	local none_text = Fake.text(classify_row_now())
-	check("a failure that started no pause (no omp, no marker written) claims none", string.find(none_text, "omp not found", 1, true) ~= nil and string.find(none_text, "not asked", 1, true) == nil, none_text)
+	check("a failure that started no pause (no omp, no marker written) claims none", string.find(none_text, "omp not found", 1, true) ~= nil and string.find(none_text, "until", 1, true) == nil, none_text)
 	sctx.classifier = { kind = "transport", why = "omp timed out", at = 1700000000, model = current_model, recheck = true }
 	local second_text = Fake.text(classify_row_now())
-	check("a failed second request says the first answer stands, not that the phrase rules gave the reason", string.find(second_text, "second request for a merged pick failed", 1, true) ~= nil and string.find(second_text, "The first answer stands", 1, true) ~= nil and string.find(second_text, "phrase rules gave", 1, true) == nil, second_text)
+	check("a failed second request says the first answer stands, not that the phrase rules gave the reason", string.find(second_text, "request to split a choice failed", 1, true) ~= nil and string.find(second_text, "Simul keeps the first answer", 1, true) ~= nil and string.find(second_text, "used phrase rules", 1, true) == nil, second_text)
 	sctx.classifier = { kind = "transport", why = "omp timed out", at = 1700000000, model = current_model, recheck = true, pause_until = 1700000600 }
 	local second_paused = Fake.text(classify_row_now())
-	check("a failed second request with a running pause also says omp is not asked until its end", string.find(second_paused, "The first answer stands", 1, true) ~= nil and string.find(second_paused, "omp is not asked until " .. os.date("%H:%M", 1700000600), 1, true) ~= nil, second_paused)
+	check("a failed second request with a running pause also says omp is not asked until its end", string.find(second_paused, "Simul keeps the first answer", 1, true) ~= nil and string.find(second_paused, "phrase rules for other turns until " .. os.date("%H:%M", 1700000600), 1, true) ~= nil, second_paused)
 	sctx.classifier = { kind = "model", why = "old", at = 1700000000, model = "some/other-model" }
 	check("a failure of another model than the setting's is not shown", #Fake.by_class(classify_row_now(), "ar-fail") == 0)
 	sctx.classifier = nil

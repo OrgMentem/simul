@@ -155,7 +155,8 @@
 	.ar-qa-prev-rows { gap: 6px; }
 	.ar-qa-prev-row { flex-direction: column; align-items: stretch; gap: 2px; }
 	.ar-qa-prev-s { width: auto; font-size: 11.5px; color: var(--t3); }
-	.ar-qa-minis { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+	/* The right edge fades, so a cut chip reads as more to scroll to. */
+	.ar-qa-minis { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 20px; mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
 }
 
 /* The options of a turn's one pick lead the row (0.128.0; lib/v_quick.luau):

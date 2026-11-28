@@ -360,10 +360,10 @@ function B.check(ctx: C.ViewCtx?, pattern: string, walk: Walk.Result): Check
 		return out
 	end
 	if #out.skipped > 0 then
-		table.insert(out.warns, "also matches " .. #out.skipped .. " folder" .. (if #out.skipped == 1 then "" else "s") .. " that cannot be a projects folder (a project, or ~ itself): skipped")
+		table.insert(out.warns, "Skipped " .. #out.skipped .. " folder" .. (if #out.skipped == 1 then "" else "s") .. ": projects and ~ cannot be projects folders")
 	end
 	if walk.cut then
-		table.insert(out.warns, "the walk stopped at " .. Walk.MAX .. " folders: a deeper folder may be missing")
+		table.insert(out.warns, "Scan stopped at " .. Walk.MAX .. " folders; some matches may be missing")
 	end
 	for _, pr in B.projects(ctx) do
 		local inside = false
@@ -739,11 +739,11 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 		local d = view.reg.areas[tonumber(n) :: number]
 		if d ~= nil and text ~= d.name then
 			if not Areas.valid_name(text) then
-				f.bad = "a name is 1 to 32 of a-z 0-9 - _, from a letter or a digit"
+				f.bad = "Use 1–32 letters (a–z), digits, hyphens or underscores, starting with a letter or digit"
 				return false
 			end
 			if find(view.reg.areas, text) ~= nil then
-				f.bad = "another area is called " .. text
+				f.bad = "Area name already in use: " .. text
 				return false
 			end
 			local old = d.name
@@ -1036,7 +1036,7 @@ local function held_line(ctx: C.ViewCtx, path: string, walk: Walk.Result?): any
 	local n = if walk then Walk.below(walk, norm(path) or path) else 0
 	local text = some(held, 6)
 	if n > 0 then text ..= (if #held > 0 then " · " else "") .. U.plural(n, "omp session", "omp sessions") end
-	return U.text("ar-set-h", if #held == 0 and n == 0 then "No project yet" else text, "held")
+	return U.text("ar-set-h", if #held == 0 and n == 0 then "No projects or sessions" else text, "held")
 end
 
 local function repo_rows(ctx: C.ViewCtx, view: Store.View, area: Areas.Area, choices: RP.Choices, left: { any })
@@ -1051,7 +1051,7 @@ local function repo_rows(ctx: C.ViewCtx, view: Store.View, area: Areas.Area, cho
 		local kids = { U.el("div", props, { U.text("ar-set-l", label, "l"), U.text("ar-set-h", hint, "h") }) }
 		if view.writable then
 			S.switches[key] = { name = area.name, folder = if repo then repo.c else nil }
-			table.insert(kids, if pending then U.wait_spinner("Saving the area") else U.node("switch", { key = "sw", on = on, aria = label }))
+			table.insert(kids, if pending then U.wait_spinner("Saving area") else U.node("switch", { key = "sw", on = on, aria = label }))
 		else
 			table.insert(kids, U.chip(if on then "On" else "Off", nil, "state"))
 		end
@@ -1066,14 +1066,14 @@ local function repo_rows(ctx: C.ViewCtx, view: Store.View, area: Areas.Area, cho
 	-- No repository under it: a note, not a switch that can do nothing (one
 	-- that is on stays, so it can go off).
 	if #repos == 0 and not on then
-		table.insert(left, U.text("ar-set-h", "No Git repository here", "repos"))
+		table.insert(left, U.text("ar-set-h", "No Git repositories", "repos"))
 		return
 	end
-	switch("area", "Its repositories are projects", string.format("%d active in the last 30 days, of %d", active, #repos), on, nil)
+	switch("area", "Repositories as projects", string.format("%d of %d active in the last 30 days", active, #repos), on, nil)
 	if not on or #repos == 0 then return end
 	local open = S.open[area.name] == true
 	table.insert(left, U.el("button", { key = "fold", class = "ar-qa-link", actions = { click = "bx-fold=" .. area.name } }, {
-		U.icon(if open then "chev" else "chev-r"), U.text("ar-qa-link-t", string.format("%d of %d are projects", included, #repos), "count"),
+		U.icon(if open then "chev" else "chev-r"), U.text("ar-qa-link-t", string.format("%d of %d repositories included", included, #repos), "count"),
 	}))
 	if not open then return end
 	-- A repository that agents or a Tern session already make a project
@@ -1085,9 +1085,9 @@ local function repo_rows(ctx: C.ViewCtx, view: Store.View, area: Areas.Area, cho
 		end
 	end
 	for _, repo in repos do
-		local activity = if (repo.s or 0) > 0 then U.plural(repo.s :: number, "session", "sessions") .. (if repo.l then ", last " .. repo.l else "") else "no session"
-		if repo.t > 0 then activity ..= " · commit " .. require("./model").age(math.max(ctx.now - repo.t, 0)) end
-		if carded[repo.c] then activity ..= " · a project already" end
+		local activity = if (repo.s or 0) > 0 then U.plural(repo.s :: number, "session", "sessions") .. (if repo.l then ", last " .. repo.l else "") else "no sessions"
+		if repo.t > 0 then activity ..= " · last commit " .. require("./model").age(math.max(ctx.now - repo.t, 0)) end
+		if carded[repo.c] then activity ..= " · already a project" end
 		switch("repo", repo.n, short(repo.c) .. " · " .. activity, RP.included(choices, repo, ctx.now), repo)
 	end
 end
@@ -1095,7 +1095,7 @@ end
 -- A title alone never reaches a phone: ⓘ opens its text (lib/info.luau).
 local function retained_info(ctx: C.ViewCtx, name: string, align: string?): any
 	return require("./info").mark(ctx.ui, "retained:" .. name, "Why this area stays",
-		{ "The pattern no longer matches this area. It stays to keep its other keys or folders." }, { align = align })
+		{ "The pattern no longer matches this area. Simul keeps it because it has other settings or folders." }, { align = align })
 end
 
 local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
@@ -1123,27 +1123,27 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		local f = S.field
 		local projects_folder = projects_folder_of(d)
 		local pair = {
-			edit_field("name-" .. n, "Name", d.name, true, not writable),
+			edit_field("name-" .. n, "Area name", d.name, true, not writable),
 			edit_field("path-" .. n, "~/…", projects_folder or "", true, not writable),
 		}
 		local left: { any } = {}
 		if f ~= nil and (f.id == "name-" .. n or f.id == "path-" .. n) and f.bad then
 			table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
 		elseif projects_folder == nil then
-			table.insert(left, U.text("ar-set-h ar-bx-bad", "No valid folder: it matches nothing", "bad"))
+			table.insert(left, U.text("ar-set-h ar-bx-bad", "No valid projects folder", "bad"))
 		else
 			table.insert(left, held_line(ctx, projects_folder, walk))
 		end
 		local notes: { string } = {}
 		if view.pending[d.name] then
-			table.insert(notes, "From your new-projects folder setting or SIMUL_ROOTS: saved with your first change")
+			table.insert(notes, "From configured project roots · Save to keep")
 		elseif d.from == "pattern" then
-			table.insert(notes, "Made by the pattern")
+			table.insert(notes, "Matches the pattern")
 		elseif d.from == "seed" then
-			table.insert(notes, "Brought from your older setting")
+			table.insert(notes, "From previous settings")
 		end
 		if #d.paths > 1 then
-			table.insert(notes, "Also " .. table.concat(table.move(d.paths, 2, #d.paths, 1, {}), ", "))
+			table.insert(notes, "Other folders: " .. table.concat(table.move(d.paths, 2, #d.paths, 1, {}), ", "))
 		end
 		if #notes > 0 then
 			table.insert(left, U.text("ar-set-h", table.concat(notes, " · "), "notes"))
@@ -1161,7 +1161,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 		if writable then
 			local pending = S.saving["del:" .. d.name] ~= nil
-			local label = if pending then "Removing the area" else "Remove the area (the folder stays)"
+			local label = if pending then "Removing area" else "Remove area, keep folder"
 			local del = U.ibutton("del", "trash", label, if not pending then "bx-del=" .. n else nil, "ar-qa-del")
 			if pending then del.c[1] = U.wait_glyph("trash", label, "g", true) end
 			table.insert(side, del)
@@ -1176,9 +1176,9 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		}))
 	end
 	table.insert(body, U.el("div", { key = "bx", class = "ar-set-drag", drag = if still then nil else "bx-drag" }, rows))
-	if S.saving[ROW.list] ~= nil then table.insert(body, U.wait_spinner("Saving the areas")) end
+	if S.saving[ROW.list] ~= nil then table.insert(body, U.wait_spinner("Saving areas")) end
 	if writable then
-		local add_kids: { any } = { U.div("ar-set-r", { edit_field("add", "＋ Add an area: ~/…", nil, true) }, "w") }
+		local add_kids: { any } = { U.div("ar-set-r", { edit_field("add", "Add area: ~/…", nil, true) }, "w") }
 		local f = S.field
 		if f ~= nil and f.id == "add" and f.bad then
 			table.insert(add_kids, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
@@ -1203,7 +1203,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 	end
 	if #outside > 0 then
-		table.insert(body, U.text("ar-set-h", "Not in an area: " .. some(outside, 12), "outside"))
+		table.insert(body, U.text("ar-set-h", "Outside all areas: " .. some(outside, 12), "outside"))
 	end
 end
 
@@ -1215,15 +1215,15 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	local c = B.check(ctx, draft, walk)
 	local left: { any } = {
 		U.text("ar-set-l", "Regex", "l"),
-		U.div("ar-set-r", { edit_field("pattern", "E.g. ~/(code|work/[^/]+)", draft, true, not view.writable) }, "w"),
+		U.div("ar-set-r", { edit_field("pattern", "~/(code|work/[^/]+)", draft, true, not view.writable) }, "w"),
 	}
-	if S.saving[ROW.pattern] ~= nil then table.insert(left, U.wait_spinner("Saving the areas")) end
+	if S.saving[ROW.pattern] ~= nil then table.insert(left, U.wait_spinner("Saving areas")) end
 	if f ~= nil and f.id == "pattern" and f.bad then
 		table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
 	elseif c.error ~= nil then
 		table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(c.error), "err"))
 	else
-		table.insert(left, U.text("ar-set-h", "Valid: " .. #c.matches .. (if #c.matches == 1 then " folder" else " folders") .. (if trim(draft) ~= view.pattern then " · ⏎ writes them as areas" else ""), "ok"))
+		table.insert(left, U.text("ar-set-h", "Matches " .. #c.matches .. (if #c.matches == 1 then " folder" else " folders") .. (if trim(draft) ~= view.pattern then " · Save to sync areas" else ""), "ok"))
 		for i, w in c.warns do
 			table.insert(left, U.text("ar-set-h", w, "w" .. i))
 		end
@@ -1241,19 +1241,19 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(chips, U.el("span", {
 				key = "m" .. j,
 				class = "ar-chip" .. (if d ~= nil then " is-ok" else ""),
-				title = m .. " · " .. held .. " known projects · " .. n .. " omp sessions" .. (if d ~= nil then " · area " .. tostring(J.get(d, "name")) else " · not in the areas file yet"),
+				title = m .. " · " .. held .. " projects · " .. n .. " omp sessions" .. (if d ~= nil then " · Area " .. tostring(J.get(d, "name")) else " · Not an area yet"),
 				text = m .. " · " .. held .. " · " .. n,
 			}))
 		end
-		table.insert(left, U.text("ar-set-h", "Folder · projects · omp sessions; coloured: already an area", "legend"))
+		table.insert(left, U.text("ar-set-h", "Folder · projects · omp sessions · colour marks existing areas", "legend"))
 		table.insert(left, U.div("ar-bx-chips", chips, "m"))
 		if trim(draft) == view.pattern and have < #c.matches and view.writable then
 			table.insert(left, U.el("button", { key = "sync", class = "ar-qa-link", actions = if S.saving[ROW.pattern] == nil then { click = "bx-sync" } else nil }, {
-				U.text("ar-qa-link-t", (#c.matches - have) .. " of these are not areas yet: write them", "t"),
+				U.text("ar-qa-link-t", (#c.matches - have) .. " new · Sync areas", "t"),
 			}))
 		end
 		if #c.outside > 0 then
-			table.insert(left, U.text("ar-set-h", "Misses: " .. some(c.outside, 12), "out"))
+			table.insert(left, U.text("ar-set-h", "Unmatched projects: " .. some(c.outside, 12), "out"))
 		end
 	end
 	local err = error_line(ROW.pattern)
@@ -1272,11 +1272,11 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 	end
 	if #others > 0 then
-		table.insert(left, U.text("ar-set-h", "Also areas (edit in the list): " .. some(others, 8), "others"))
+		table.insert(left, U.text("ar-set-h", "Other areas (edit in List): " .. some(others, 8), "others"))
 	end
-	table.insert(left, U.text("ar-set-h ar-bx-dialect", ". [a-z] [^/] \\w \\d * + ? ( | ) · the whole path · ~ is home", "dia"))
+	table.insert(left, U.text("ar-set-h ar-bx-dialect", "Match the full path (~ is home) · . [a-z] [^/] \\w \\d * + ? ( | )", "dia"))
 	table.insert(left, U.el("button", { key = "walk", class = "ar-qa-link", actions = { click = "bx-walk" } }, {
-		U.text("ar-qa-link-t", "Simul's walk: " .. #walk.folders .. " folders, " .. Walk.DEPTH .. " levels" .. (if walk.cut then ", cut at " .. Walk.MAX else "") .. " · walk again", "t"),
+		U.text("ar-qa-link-t", "Scan again · " .. #walk.folders .. " folders, " .. Walk.DEPTH .. " levels" .. (if walk.cut then " (limit " .. Walk.MAX .. ")" else ""), "t"),
 	}))
 	table.insert(body, U.el("div", { key = "row-" .. ROW.pattern, class = "ar-set ar-bx-set ar-bx-rule" }, { U.div("ar-set-b ar-bx-col", left, "r") }))
 end
@@ -1289,8 +1289,8 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 	table.clear(S.switches)
 	table.insert(body, row(ROW.agent, "ar-bx-rule", {
 		U.div("ar-set-b", {
-			U.text("ar-set-l", "Set up with an agent", "l"),
-			U.text("ar-set-h", "omp looks at your folders and writes the areas with you; it can tidy folders too, if you agree", "h"),
+			U.text("ar-set-l", "Area setup", "l"),
+			U.text("ar-set-h", "Open an agent to suggest areas from your folders", "h"),
 		}, "b"),
 		-- Plain while a field is open: the foot's Save is then the one primary (kit C6).
 		U.el("button", { key = "go", class = "ar-btn" .. (if not view.path then " is-off" elseif S.field ~= nil then "" else " is-primary"), actions = if view.path then { click = "bx-start" } else nil }, {
@@ -1303,22 +1303,22 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 			U.div("ar-set-b ar-bx-col", {
 				U.text("ar-set-l", "Read only", "l"),
 				U.text("ar-set-h", U.sentence(why), "why"),
-				U.text("ar-set-h", "Edit " .. (if view.path ~= nil then short(view.path) else "the areas file") .. " yourself, or give it \"owner\": \"tools\" to let Simul change it", "how"),
+				U.text("ar-set-h", "Edit " .. (if view.path ~= nil then short(view.path) else "the areas file") .. " directly or set \"owner\": \"tools\" for Simul", "how"),
 			}, "r"),
 		}))
 	end
 	if view.writable then
 		local saving_mode = S.saving[ROW.mode] ~= nil
 		table.insert(body, row(ROW.mode, "ar-bx-rule", {
-			U.div("ar-set-r", {
-				U.text("ar-set-l", "The areas are", "l"),
-				require("./info").mark(ctx.ui, "areas-file", "Where the areas are saved",
-					{ "Saved in " .. short(view.path :: string) .. "." .. (if view.exists then "" else " Your first change makes it.") }, { align = "start" }),
+			U.div("ar-set-b ar-bx-lab", {
+				U.text("ar-set-l", "Area source", "l"),
+				require("./info").mark(ctx.ui, "areas-file", "Areas file",
+					{ "Simul saves areas in " .. short(view.path :: string) .. "." .. (if view.exists then "" else " Your first change creates the file.") }, { align = "start" }),
 			}, "b"),
 			U.div("ar-set-r", { U.div("ar-choice-segments", {
-				U.button("list", "A list", if not saving_mode then "bx-mode=list" else nil, { class = "ar-choice" .. (if view.mode == "list" then " is-on" else ""), title = "Type the folders" }),
-				U.button("pattern", "A regex", if not saving_mode then "bx-mode=pattern" else nil, { class = "ar-choice" .. (if view.mode == "pattern" then " is-on" else ""), title = "A regular expression over folder paths (Simul's subset: . [a-z] [^/] \\w \\d * + ? ( | ))" }),
-			}, "seg"), if saving_mode then U.wait_spinner("Saving the area mode") else nil }, "r"),
+				U.button("list", "List", if not saving_mode then "bx-mode=list" else nil, { class = "ar-choice" .. (if view.mode == "list" then " is-on" else ""), title = "Enter each projects folder" }),
+				U.button("pattern", "Regex", if not saving_mode then "bx-mode=pattern" else nil, { class = "ar-choice" .. (if view.mode == "pattern" then " is-on" else ""), title = "Match folder paths with a regex" }),
+			}, "seg"), if saving_mode then U.wait_spinner("Saving area source") else nil }, "r"),
 		}))
 		local err = error_line(ROW.mode)
 		if err ~= nil then

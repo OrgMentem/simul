@@ -1,7 +1,8 @@
 # Settings
 
 Press `,` or choose the sliders icon. Settings opens beside the cards on a
-wide pane and below it on a narrow or short pane. Settings persist across windows.
+wide pane and below it on a narrow or short pane. On the phone, the tabs sit
+in the bottom row beside **Close**. Settings persist across windows.
 
 ![Alerts settings](../assets/screenshots/settings-alerts-wide-light.png#only-light)
 ![Alerts settings](../assets/screenshots/settings-alerts-wide-dark.png#only-dark)
@@ -10,19 +11,19 @@ wide pane and below it on a narrow or short pane. Settings persist across window
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Sound when an agent needs you | Off | Plays a sound in one window when an agent starts waiting or finishes a turn that Tern did not announce. |
-| Simul's arrival banner | On | Names each card as it enters the needs-you lane. With this off, the card still shines, its badge appears and its rail pip pulses. |
-| Tern's agent banners on Simul | Hide | Controls Tern's banners for a finished, failed or waiting agent. **Hide** suppresses them; **Show** lets Tern show them. Bells and failed shell commands still show. |
+| Arrival sound | Off | Plays a sound in one window when an agent starts waiting or finishes a turn that Tern did not announce. |
+| Simul arrival banner | On | Names each agent as it enters Needs you. With this off, the card still shines, its badge appears and its rail pip pulses. |
+| Tern agent banners | Hide | Controls Tern's banners for a finished, failed or waiting agent. **Hide** suppresses them; **Show** lets Tern show them. Bells and failed shell commands still show. |
 | Snooze alert | 5 minutes | Wakes a snoozed card before its cache goes cold. Choose 2, 5, 10 or 15 minutes. You can change the alert on each snoozed card. See [The prompt cache](../concepts/prompt-cache.md). |
-| Dismissed cards at the alert | Stay | **Stay** leaves dismissed cards in idle and turns the rail pip and idle count red at the alert. **Back to needs you** returns the card to the queue. |
+| Dismissed cards | Stay idle | **Stay idle** leaves dismissed cards in Idle and turns the rail pip and Idle count red at the alert. **Return** puts the card back in Needs you. |
 
 The two banner settings control announcements while Simul is the focused pane of the visible tab.
 
-Choose **When Simul's can't** to show Tern's banner only when Simul cannot show its own:
+Choose **Fallback** to show Tern's banner only when Simul cannot show its own:
 
 - You are looking at another lane or the Projects view.
 - The reply field, Find, a sheet or a project page is open.
-- You turned off **Simul's arrival banner**.
+- You turned off **Simul arrival banner**.
 
 With this choice, Simul in the unfocused pane of a split shows no banner of its own. Tern shows its banner there.
 
@@ -30,19 +31,19 @@ With this choice, Simul in the unfocused pane of a split shows no banner of its 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Classifier model | `@smol` | Chooses the omp role or model that reads finished turns. Simul sends each turn that ended by itself, with no question open and no blocked to-do, to this model through omp as a request on your omp account's quota. Choose **off** to send nothing and use phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
-| Mark what the agent asks | On | Marks requests on the open card. Tap a mark to answer it. Marks need the classifier. See [Reply to an agent](replying.md). |
-| Dismiss reports by themselves (experimental) | Off | Moves a finished turn to idle if the classifier finds no request. It can dismiss a turn that needs you. See [Why an agent needs you](../decides/index.md). |
+| Classifier model | `@smol` | Chooses the omp role or model that reads finished turns. Simul sends each turn that ended by itself, with no question open and no blocked to-do, to this model through omp as a request on your omp account's quota. Choose **Off** to send nothing and use phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
+| Ask marks | On | Marks requests on the open card. Tap a mark to draft a reply. Marks need the classifier. See [Reply to an agent](replying.md). |
+| Auto-dismiss reports | Off | Moves a finished turn to Idle if the classifier finds no request. This experimental setting can dismiss a turn that needs you. See [Why an agent needs you](../decides/index.md). |
 | Return key | Auto | **Auto** sends in a large pane and adds a line on the phone or in a small pane. Choose **Send** or **New line** to use the same action everywhere. |
 
 ### Cold cache
 
-**Asked on N of M sends · K recommendations taken** shows how often Simul asked before a send and how often you took its recommendation.
+**Asked on N of M sends · K accepted** shows how often Simul asked before a send and how often you took its recommendation.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Cold cache warning | $1 | Warns when the estimated next send reaches $0.50, $1, $2 or $5. **Off** stops the warning. Cards with a summary still show their choices. See [Cold agents and compaction](cold-returns.md). |
-| Ask about the summary before you send | When unsure | **Every time** asks before sending. **Never** follows the recommendation unless the model or role changes while Simul prepares it. If either changes, Simul asks. **When unsure** also asks if the recommendation is uncertain or the full context is still cached. See [Cold agents and compaction](cold-returns.md). |
+| Ask about the summary | When unsure | **Always** asks before sending without a plan. **Never** uses the recommendation unless the model or role changes while Simul prepares it. **When unsure** also asks if the recommendation is uncertain or the full context is still cached. See [Cold agents and compaction](cold-returns.md). |
 | Idle compaction | Off in omp | Shows omp's setting. Change it in omp, not in Simul. See [Cold agents and compaction](cold-returns.md). |
 
 ### Quick actions
@@ -50,40 +51,40 @@ With this choice, Simul in the unfocused pane of a split shows no banner of its 
 Use this list to change the [quick replies](replying.md) on a card. It starts with
 the built-in buttons. The preview shows each state's buttons and their keys.
 
-1. Tap a button in the preview to edit it, or choose **Add an action**.
+1. Tap a button in the preview to edit it, or choose **Add action**.
 2. Enter the button text and the message or command to send. If you leave one field empty, Simul uses the other field for both.
-3. Tap the state chips to choose when the button appears. For text sent to a working agent, choose **Steer** or **After the turn**.
+3. Tap the state chips to choose when the button appears. For text sent to a working agent, choose **steer** or **after the turn**.
 4. Choose **Save**.
 
 To change the order of the buttons, drag a line by the dots at its right end to its new place (on the phone, touch and hold, then drag), or press `⌥↑` and `⌥↓` on the selected line.
 
 A warning identifies duplicate button text, unknown commands and commands omp refuses while working.
-Another warning tells you if no action appears on any turn. With the classifier off, phrase rules decide asks and offers.
+Another warning tells you if no action uses the **any turn** state. With the classifier off, phrase rules decide asks and offers.
 
 Use the trash or clear both fields to remove a button. **Undo** restores it.
-Choose **defaults** to restore the built-in list. See [Reply to an agent](replying.md) for what each button sends.
+Choose **Restore defaults** to replace the list with the built-in actions. See [Reply to an agent](replying.md) for what each button sends.
 
 ## Display
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Palette | Signal | Sets the colours of the rail, reason badges and project glyphs. Choose **Signal**, **Multicolour** or **Mono**. See [The Agents view](agents-view.md). |
+| Palette | Signal | Sets the colours of the rail, reason pills and project icons. Choose **Signal**, **Multicolour** or **Mono**. See [The Agents view](agents-view.md). |
 | Active card | Desktop: Ring; Phone: Spotlight | Marks the card that has the keys, with one line for the desktop and one for the phone. **Ring** outlines it; **Spotlight** fades the other cards. The cards just above and below the active card fade less, and less again while the active card is folded. A desktop window, even a narrow one, uses the desktop line. See [The Agents view](agents-view.md). |
-| Headers only in other lanes while a card is open | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
-| List the agents of every Tern window | Off | Includes agents from open and closed windows in the lanes and counts. A tag names the window. With this off, a note names another window that needs you. |
+| Compact other lanes | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
+| All windows | Off | Includes agents from open and closed windows in the lanes and counts. A tag names the window. With this off, a note names another window that needs you. |
 
 ### Keys
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Key hints | Learning | Sets the line of keys under the foot row on the Mac. **Learning** removes a key's hint after you use the key three times (`?` after one use). When you know `h` `l`, `j` `k` and `?`, the card's other keys go too; `?` and the card's menu still show them. A sheet or a field shows its own hints until you learn them. With no hints left, the line folds away. **Always** shows every key that works now. **Off** shows none; the line appears only for a short notice. **Start over** shows every hint again. To see the tour again, press `?` and choose **Show the tour**. |
+| Key hints | Learning | Sets the line of keys under the foot row on the Mac. **Learning** removes a key's hint after you use the key three times (`?` after one use). When you know `h` `l`, `j` `k` and `?`, the card's other keys go too; `?` and the card's menu still show them. A sheet or a field shows its own hints until you learn them. With no hints left, the line folds away. **Always** shows every key that works now. **Off** shows none; the line appears only for a short notice. **Reset hints** shows every hint again. To see the tour again, press `?` and choose **Show the tour**. |
 
 ### Phone
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Phone controls side | Right | Puts the lane toggle and rail on the **Right** or **Left** on a narrow screen. See [Phone](phone.md). |
-| Hide Tern's top bar on the phone | On | Hides the bar on Simul's tab only, upright and on its side. Upright, swipe from the left edge for Tern's menu; on its side, turn the phone upright first. See [Phone](phone.md). |
+| Controls side | Right | Puts the lane toggle and rail on the **Right** or **Left** on a narrow screen. See [Phone](phone.md). |
+| Hide Tern top bar | On | Hides the bar on Simul's tab only, upright and on its side. Upright, swipe from the left edge for Tern's menu; on its side, turn the phone upright first. See [Phone](phone.md). |
 
 ## Projects
 
@@ -97,10 +98,10 @@ Choose **defaults** to restore the built-in list. See [Reply to an agent](replyi
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Set up with an agent | — | **New agent** opens the new-agent form in your home folder. Review the first message before sending it. The message asks omp to propose areas and wait for your agreement before writing the file or moving folders. |
-| The areas are | A list | Enter names and folders in order, or choose **A regex** to match whole folder paths. The info button shows the shared areas file. |
+| Area setup | — | **New agent** opens the new-agent form in your home folder. Review the first message before sending it. The message asks omp to propose areas and wait for your agreement before writing the file or moving folders. |
+| Area source | List | Enter names and folders in order, or choose **Regex** to match whole folder paths. The info button shows the shared areas file. |
 | Area names and folders | Existing areas, or your configured project roots | Add, rename, reorder or remove an area. Drag an area by the dots at its right end to reorder it (on the phone, touch and hold, then drag). The first area is the default for a new project. Removing an area leaves its folders in place. |
-| Its repositories are projects | Off | Include repositories under the area's folders that had an omp session or a commit in the last 30 days. Open **N of M are projects** to leave one out or include an older repository. |
+| Repositories as projects | Off | Include repositories under the area's folders that had an omp session or a commit in the last 30 days. Open **N of M repositories included** to leave one out or include an older repository. |
 | Regex | Empty | Preview matching folders, then press `Enter` to save them as areas. Use `~` for your home folder. |
 
 The first change saves the list if there is no areas file yet.

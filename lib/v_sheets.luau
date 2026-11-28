@@ -58,24 +58,24 @@ Sheets.ALERTS, Sheets.REPLIES, Sheets.DISPLAY, Sheets.PROJECTS = 1, 2, 3, 4
 -- steps through them (Sheets.page_bounds). Replies comes last: its quick
 -- actions are the rows after these (`#Sheets.SETTINGS + n`).
 Sheets.SETTINGS = {
-	{ name = "sound", label = "Sound when an agent needs you", hint = "Plays when an agent starts waiting, or ends a turn that Tern did not announce", default = false, page = 1 },
-	{ name = "arrival_banner", label = "Simul's arrival banner", hint = "A banner on the needs-you lane names each agent that comes into it; off, the card's sheen, badge and rail pulse still show", default = true, page = 1 },
-	{ name = "tern_banners", label = "Tern's agent banners on Simul", hint = "While you are on Simul. A bell and a failed shell command always show.", default = "hide", page = 1 },
-	{ name = "snooze_alert", label = "Snooze alert", hint = "How long before its cache goes cold a snoozed card wakes back to needs you (a new snooze starts with this; each snoozed card sets its own under its header), and a dismissed card's rail pip and the idle count turn red", default = "5", page = 1 },
-	{ name = "snooze_return", label = "Dismissed cards at the alert", hint = "A dismissed card whose cache reaches the alert time: it stays in the idle lane, or goes back to needs you (a snoozed card always wakes)", default = "stay", page = 1 },
-	{ name = "palette", label = "Palette", hint = "The colours of the rail, the reason pill and the projects glyph: signal marks what is stuck and what needs your answer; multicolour gives each kind of request a hue; mono colours only what is stuck", default = "signal", page = 3 },
-	{ name = "active_card", label = "Active card", hint = "How the card with the keys stands out: an accent ring around it, or every other card fades. A narrow desktop window uses the desktop's", default = "ring", page = 3, of = "Desktop" },
-	{ name = "active_card_phone", label = "Active card on the phone", hint = "How the card with the keys stands out on the phone", default = "spot", page = 3, of = "Phone", joined = true },
-	{ name = "quiet", label = "Headers only in other lanes while a card is open", hint = "The open card's lane is a carousel either way; with this on the cards of the other lanes also shrink to their headers and fade", default = false, page = 3 },
-	{ name = "all_windows", label = "List the agents of every Tern window", hint = "Closed windows too, each with a tag. Off: a note names a window whose agents need you", default = false, page = 3 },
-	{ name = "key_hints", label = "Key hints", hint = "The keys line at the Mac's foot: Learning hides a hint after three uses of its key, and the card hints once you move with h l and j k; ? lists every key; Start over restores every hint", default = "learn", page = 3, head = "Keys" },
-	{ name = "thumb", label = "Phone controls side", hint = "On a phone, the side of the row of controls at the foot and of the lane rail: the lane toggle sits under that thumb", default = "right", page = 3, head = "Phone" },
-	{ name = "bar_hide", label = "Hide Tern's top bar on the phone", hint = "Simul fills the screen, upright and on its side; upright, a swipe from the left edge opens Tern's menu (on its side there is none: turn the phone upright), and other tabs keep the bar", default = true, page = 3 },
-	{ name = "start_budget", label = "Start budget", hint = "The tokens a new agent should start with at most: a project over it gets a failing check with a fix, and the Context layer marks it on every bar", default = "32000", page = 4 },
-	{ name = "classify_model", label = "Classifier model", hint = "Each finished turn that ended by itself, with no question open and no blocked to-do, is sent to this model through omp as a request, on your omp account's quota: the prompt that started the turn (up to 2,000 characters) and the agent's visible text (up to 20,000). A turn the model did not answer is tried again, up to twice; an answer that folds a list into one pick is asked once more. Choose one of omp's roles (the default, @smol, is whichever model your omp gives that role) or any model omp can reach. Off sends nothing and uses the phrase rules only, which lowers the reasons' quality and turns off the auto dismiss and ask marks", default = C.CLASSIFY.model, page = 2 },
-	{ name = "ask_marks", label = "Mark what the agent asks", hint = "The open card marks each request where the agent wrote it; a tap answers it with a line in the reply field, which goes when you send it; needs the classifier", default = true, page = 2 },
-	{ name = "auto_dismiss", label = "Dismiss reports by themselves (experimental)", hint = "A finished turn in which the classifier finds no request moves to idle with an auto mark; it may take a turn that needed you; needs the classifier", default = false, page = 2 },
-	{ name = "return_key", label = "Return key", hint = "Auto: ⏎ sends in a large pane, adds a line on the phone or in a small pane", default = "auto", page = 2 },
+	{ name = "sound", label = "Arrival sound", hint = "Plays when an agent starts waiting or finishes without a Tern alert", default = false, page = 1 },
+	{ name = "arrival_banner", label = "Simul arrival banner", hint = "Names each agent that enters Needs you", default = true, page = 1 },
+	{ name = "tern_banners", label = "Tern agent banners", hint = "While Simul has focus; Fallback shows one only when Simul cannot", default = "hide", page = 1 },
+	{ name = "snooze_alert", label = "Snooze alert", hint = "Wakes snoozed cards this long before their cache goes cold", default = "5", page = 1 },
+	{ name = "snooze_return", label = "Dismissed cards", hint = "Return puts dismissed cards back in Needs you at the snooze alert", default = "stay", page = 1 },
+	{ name = "palette", label = "Palette", hint = "Changes the colours of the lane rail, reason pills and project icons", default = "signal", page = 3 },
+	{ name = "active_card", label = "Active card", hint = "Outlines the card with the keys or dims the other cards", default = "ring", page = 3, of = "Desktop" },
+	{ name = "active_card_phone", label = "Active card on phone", hint = "Sets how the card with the keys stands out on the phone", default = "spot", page = 3, of = "Phone", joined = true },
+	{ name = "quiet", label = "Compact other lanes", hint = "Folds and dims cards in other lanes while a card is open", default = false, page = 3 },
+	{ name = "all_windows", label = "All windows", hint = "Includes agents from other Tern windows, even closed ones", default = false, page = 3 },
+	{ name = "key_hints", label = "Key hints", hint = "Learning hides key hints as you use the keys", default = "learn", page = 3, head = "Keys" },
+	{ name = "thumb", label = "Controls side", hint = "Moves the lane toggle and rail to the chosen side", default = "right", page = 3, head = "Phone" },
+	{ name = "bar_hide", label = "Hide Tern top bar", hint = "Gives Simul the full screen on your phone", default = true, page = 3 },
+	{ name = "start_budget", label = "Start budget", hint = "Flags projects whose new agents would start above this many tokens", default = "32000", page = 4 },
+	{ name = "classify_model", label = "Classifier model", hint = "Reads finished turns for requests; sends prompt and visible text on your omp quota; Off sends nothing", default = C.CLASSIFY.model, page = 2 },
+	{ name = "ask_marks", label = "Ask marks", hint = "Tap request marks to draft replies (classifier required)", default = true, page = 2 },
+	{ name = "auto_dismiss", label = "Auto-dismiss reports (experimental)", hint = "Moves turns with no request to idle; it can miss one (classifier required)", default = false, page = 2 },
+	{ name = "return_key", label = "Return key", hint = "Auto sends in large panes and adds a line on phones or in small panes", default = "auto", page = 2 },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {
@@ -330,7 +330,7 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 		table.insert(right, U.div("ar-choice-segments", segments, "segments"))
 		if field.name == "key_hints" then
 			-- Every hint again (roster.luau `hints-reset`).
-			table.insert(right, U.button("over", "Start over", "hints-reset", { title = "Restore all key hints" }))
+			table.insert(right, U.button("over", "Reset hints", "hints-reset", { title = "Show all key hints again" }))
 		end
 	else
 		-- The switch sits at the right edge; at its default a quiet marker
@@ -411,16 +411,16 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		}
 		else { U.button("close", "Close", "settings-close", { class = "ar-pref-close", caps = row_for("sheet-cancel", "sheet:settings") }) }
 	if areas_saving then
-		local save = U.button("save", "Save", nil, { class = "is-primary", title = "Saving the areas" })
-		table.insert(save.c, 1, U.wait_spinner("Saving the areas"))
+		local save = U.button("save", "Save", nil, { class = "is-primary", title = "Saving areas" })
+		table.insert(save.c, 1, U.wait_spinner("Saving areas"))
 		if editing_field then buttons[2] = save else table.insert(buttons, 1, save) end
 	end
 	-- Only an open field says its keys (what esc does to the text you typed
 	-- is not visible). Browsing needs no words: the rows, tabs and Close say it.
 	local note = if extra.field == "quick"
-		then "⏎ saves · ⇥ next field · esc stops editing"
-		elseif areas_field then "⏎ saves · esc stops editing"
-		elseif model_field then "↑↓ choose · ⏎ picks · esc stops"
+		then "⏎ save · ⇥ next field · esc cancel"
+		elseif areas_field then "⏎ save · esc cancel"
+		elseif model_field then "↑↓ choose · ⏎ select · esc cancel"
 		else nil
 	if note ~= nil then table.insert(buttons, 1, U.text("ar-sheet-note", note, "note")) end
 	local tabs = {}
@@ -435,9 +435,12 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			actions = { click = "settings-page=" .. i },
 		}, children))
 	end
-	-- A second copy of the tabs in the foot row: shown only on a phone on
-	-- its side, where it sits left of Close (sheets.css, kit C12 R3).
-	table.insert(buttons, 1, U.div("ar-pref-tabs ar-pref-foot-tabs", tabs, "tabs"))
+	-- A second copy of the tabs in the foot row, left of Close: shown only on
+	-- a phone, upright or on its side (sheets.css, kit C12 R3). A field's
+	-- Cancel and Save take that row while it is edited, so the copy goes.
+	if not editing_field and not areas_saving then
+		table.insert(buttons, 1, U.div("ar-pref-tabs ar-pref-foot-tabs", tabs, "tabs"))
+	end
 	local side = if touch(ctx) then "bottom" else "right"
 	return U.node("overlay", {
 		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then (if page == Sheets.PROJECTS then 1 else 0.85) else "lg",

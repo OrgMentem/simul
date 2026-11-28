@@ -613,14 +613,30 @@
 	.sf-layer[data-surface='plugin.simul.roster'] {
 		& .ar-pref-tabs { gap: 6px; }
 		& .ar-sheet-layer .ar-set-r { flex-direction: row; flex-wrap: wrap; }
-		/* Choices drop under their text on a phone and keep the right edge, as the switches do. */
-		& .ar-sheet-layer .ar-choice-setting .ar-set-r { align-self: flex-end; }
+		/* Choices drop under their text on a phone and fill its width, each
+		   segment as wide as its words need; a device's name (`of`) leads its
+		   line. One height for every choice, the cold cache's too (cold.css). */
+		& .ar-sheet-layer .ar-choice-setting .ar-set-r:not(.ar-mp-r) { align-self: stretch; align-items: flex-start; flex-wrap: nowrap; }
+		& .ar-sheet-layer .ar-choice-setting .ar-choice-segments { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; gap: 4px; }
+		& .ar-sheet-layer .ar-choice-setting .ar-choice-segments > * { flex: 1 1 auto; min-width: 0; }
+		& .ar-sheet-layer .ar-choice-setting .ar-btn { min-height: 36px; height: 36px; justify-content: center; padding: 0 8px; }
+		& .ar-sheet-layer .ar-set-sw > .ar-choice { width: 100%; }
+		& .ar-sheet-layer .ar-set-of { flex: none; width: 58px; line-height: 36px; }
+		/* The row cursor is the keys' (j k); a tap needs no mark of the row it hit. */
+		& .ar-set.is-cur { background: none; }
+		& .ar-sheet-group { padding: 10px 0 0 8px; }
+		& .ar-set-h { font-size: 12px; }
 		& .has-joined .ar-set-h { display: block; }
 		& .is-joined .ar-set-b { display: none; }
 		/* A wrapping column sizes to its widest item: 3,000 characters grew fields to 20,000px (Tern 0.9.12). */
 		& .ar-sheet-layer .ar-set-r.is-fields { flex-direction: column; flex-wrap: nowrap; }
-		/* Settings' tabs sit low, directly above the foot (kit C12 R3). */
-		& .ar-pref-content > .ar-pref-tabs { order: 1; }
+		/* Settings' tabs share the foot row with Close, as on a phone on its
+		   side (kit C12 R3): one pinned row instead of two. While a field is
+		   edited the foot holds its Cancel and Save, and no tabs (lib/v_sheets.luau). */
+		& .ar-pref-content > .ar-pref-tabs { display: none; }
+		& .ar-pref-foot-tabs { display: flex; flex: 1 1 0; min-width: 0; gap: 2px; padding: 0; }
+		& .ar-pref-foot-tabs .ar-pref-tab { padding: 0 11px; }
+		& .ar-sheet-layer .ar-pref-close { padding: 0 12px; }
 		/* The keys sheet keeps its key caps: they are its content. */
 		& .ar-sheet-layer .ar-key-row .kbds { display: flex; min-width: 0; }
 		& [data-role='ar.keys'] .sf-ov-card,
@@ -689,6 +705,8 @@
 @media (max-height: 500px) {
 	.sf-layer[data-surface='plugin.simul.roster'] {
 		& .ar-sheet-layer .sf-ov-head { padding: 8px 12px; }
+		/* Settings' tabs already name the page: its title row goes for one more row of settings. */
+		& [data-role='ar.settings'] .sf-ov-head { display: none; }
 		& .ar-sheet-layer .sf-ov-body { overflow-y: auto; padding-bottom: 24px; scroll-padding-bottom: 24px; mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent); }
 		& .ar-pref-content { flex: none; overflow: visible; }
 		& .ar-pref-scroll { flex: none; overflow: visible; padding-bottom: 0; mask-image: none; }
@@ -696,6 +714,8 @@
 		& .ar-pref-content > .ar-pref-tabs { display: none; }
 		& .ar-pref-foot-tabs { display: flex; flex: 1 1 0; min-width: 0; padding: 0; }
 		& .ar-sheet-layer .ar-key-row .kbds { display: none; }
+		/* No keys on a phone on its side either: no row cursor (as the phone block). */
+		& .ar-set.is-cur { background: none; }
 	}
 	.ar-sheet-f {
 		padding: 8px 14px 10px;
@@ -717,6 +737,14 @@
 .ar-bx-bad { color: var(--sf-c-error); }
 .ar-bx-pair { flex-wrap: wrap; }
 .ar-bx-pair > .ar-bx-f { flex: 1 1 100px; }
+/* The area source's label and its ⓘ, on one line. */
+.ar-set-b.ar-bx-lab { flex-direction: row; align-items: center; gap: 6px; }
+/* A phone: the name, its chip and buttons on one line, the folder under them at full width. */
+@media (max-width: 520px) {
+	.ar-bx-pair > .ar-bx-f { order: 1; flex: 1 1 100%; }
+	.ar-bx-pair > .ar-bx-f:first-child { order: 0; flex: 1 1 0; }
+	.sf-region.sf-region .ar-bx-pair > .ar-set-r { align-items: center; }
+}
 .ar-bx-switch { display: flex; align-items: center; gap: 12px; min-height: 34px; }
 .ar-bx-switch.is-repo { padding-left: 12px; border-left: 2px solid var(--l2); }
 .ar-bx-switch .is-action { cursor: pointer; }

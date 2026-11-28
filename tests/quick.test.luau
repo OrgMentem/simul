@@ -167,10 +167,10 @@ do
 	check("a skill command is known", tones("/skill:writing go", {}) == "")
 	for _, text in { "/handoff", "/compact handoff keep the plan" } do
 		local note = Quick.notes(text, {})[1]
-		check(text .. ": the settings explain background handoff", note and note.tone == "info" and string.find(note.text, "in the background", 1, true) ~= nil)
+		check(text .. ": the settings explain background handoff", note and note.tone == "info" and string.find(note.text, "without stopping the turn", 1, true) ~= nil)
 	end
 	local note = Quick.notes("/compact remote", {})[1]
-	check("ordinary compaction still explains the hold", note and note.tone == "info" and string.find(note.text, "when the turn ends", 1, true) ~= nil)
+	check("ordinary compaction still explains the hold", note and note.tone == "info" and string.find(note.text, "after the turn", 1, true) ~= nil)
 	check("plain text: no notes", tones("Keep going.", {}) == "")
 end
 
@@ -202,7 +202,7 @@ do
 	local off = page(ctx_of({ classify_model = "off" }))
 	check("with the classifier off the page says the rules decide asks and offers", #Fake.by_class(Fake.by_key(off, "prev") :: Fake.Node, "is-ruled") == 2)
 	local no_turn = page(ctx_of({ actions = { { label = "go", prompt = "go", when = { "asks" } } } }))
-	check("with no action on any turn, a warning", string.find(Fake.text(Fake.by_key(no_turn, "prev") :: Fake.Node), "No action shows on any turn", 1, true) ~= nil)
+	check("with no action on any turn, a warning", string.find(Fake.text(Fake.by_key(no_turn, "prev") :: Fake.Node), "No action uses “any turn”", 1, true) ~= nil)
 	local edit = { label = { text = "continue", cursor = 0 }, prompt = { text = "/hanfoff", cursor = 0 }, when = { working = true, turn = true }, mode = "now" }
 	local edited = page(ctx_of(nil, { facts = { commands = {} } }), 21, { field = "quick", edit = edit, part = "label" })
 	local line = Fake.by_key(edited, "row-21") :: Fake.Node
@@ -211,11 +211,11 @@ do
 		if Fake.has_class(n, "is-on") then table.insert(on, n.p.key) end
 	end
 	check("the edited line ticks its states", table.concat(on, ",") == "working,turn", table.concat(on, ","))
-	check("the edited line warns about another line with its button text and an unknown command", string.find(Fake.text(line), "Line 6 has the same button text", 1, true) ~= nil and string.find(Fake.text(line), "No omp here lists /hanfoff", 1, true) ~= nil)
+	check("the edited line warns about another line with its button text and an unknown command", string.find(Fake.text(line), "Same button text as line 6", 1, true) ~= nil and string.find(Fake.text(line), "No agent lists /hanfoff", 1, true) ~= nil)
 	check("a command has no choice of how it goes to a working agent", Fake.by_key(line, "mode") == nil)
 	local plain = page(ctx_of(), 21, { field = "quick", edit = { label = { text = "x", cursor = 0 }, prompt = { text = "Go on.", cursor = 0 }, when = {}, mode = "after" }, part = "label" })
 	local mode = Fake.by_key(Fake.by_key(plain, "row-21") :: Fake.Node, "mode") :: Fake.Node
-	check("plain text chooses now or after its turn, and says when nothing is ticked", Fake.has_class(Fake.by_key(mode, "after") :: Fake.Node, "is-on") and string.find(Fake.text(Fake.by_key(plain, "row-21") :: Fake.Node), "nothing ticked, so it never shows", 1, true) ~= nil)
+	check("plain text chooses now or after its turn, and says when nothing is ticked", Fake.has_class(Fake.by_key(mode, "after") :: Fake.Node, "is-on") and string.find(Fake.text(Fake.by_key(plain, "row-21") :: Fake.Node), "Never shows", 1, true) ~= nil)
 	local undo = page(ctx_of(), nil, { removed = { a = C.ACTIONS[2], n = 2 } })
 	check("after a removal the first line names the action and offers undo", Fake.act(Fake.by_key(undo, "undo") :: Fake.Node) == "qa-undo" and Fake.by_key(Fake.by_key(undo, "note"), "t").p.text == "“no”")
 end

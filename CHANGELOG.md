@@ -1,5 +1,36 @@
 # Simul changelog
 
+## Changes in 0.289.0
+
+- **Settings, rewritten for short, exact words** (user, 2026-11-28: "i
+  want to overhaul simul settings. review strings for concision and
+  precision"). Every label, hint, choice and tip on the four tabs says
+  its effect in one line; hints of 300 to 700 characters (the classifier
+  model, snooze alert, palette, key hints, Tern's top bar) went to under
+  100. The facts a row needs stay: the classifier names what it sends and
+  on whose quota, ask marks and auto dismiss say they need the classifier,
+  auto dismiss keeps "(experimental)". The rest moved to the guide
+  (`docs/guide/settings.md`). Renamed: **Arrival sound**, **Tern agent
+  banners** (Hide · Fallback · Show), **Dismissed cards** (Stay idle ·
+  Return), **Ask marks**, **Auto-dismiss reports**, **Ask about the
+  summary**, **Compact other lanes**, **All windows**, **Reset hints**,
+  **Controls side**, **Hide Tern top bar**, **Area setup**, **Area
+  source** (List · Regex), **Repositories as projects**, **Restore
+  defaults**. The settings sheet's key labels changed too, so their
+  hints show again until you learn them (hint counts are kept by label).
+- **Settings on the phone** (the user: "look at all items at mobile size and
+  improve layout"). The tabs share the bottom row with Close (one pinned
+  row instead of two; a field's Cancel and Save take that row while you
+  edit). Choices fill the row under their text, with one 36px height for
+  every choice (the cold cache's were 44px); a device's name leads its
+  line on Active card. No row cursor tint on a phone, where no key moves
+  it. On its side, the sheet's title row goes: the tabs name the page,
+  and one more row of settings shows. Areas on the phone: the name, its
+  chip and buttons on one line, the folder under them at full width. The
+  area source's ⓘ sits beside its label (its label sat in a right-hand
+  value column). The quick actions' preview fades its right edge where
+  its chips scroll on.
+
 ## Changes in 0.288.0
 
 - **The lit half of a toggle slides to the half you tap** (user,

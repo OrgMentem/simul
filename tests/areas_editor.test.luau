@@ -182,18 +182,18 @@ ctx.layers = { repos = {
 	{ n = "older", c = HOME .. "/@research/older", t = 0 },
 } }
 body = page(ctx)
-check("the area counts active repositories", string.find(Fake.text(body), "1 active in the last 30 days, of 2", 1, true) ~= nil)
+check("the area counts active repositories", string.find(Fake.text(body), "1 of 2 active in the last 30 days", 1, true) ~= nil)
 local area_key = "bxsw-area-research"
 check("the area switch handles a native change", B.change(ctx, { id = "row." .. area_key .. ".sw", value = true }))
 body = page(ctx)
-check("the repository list starts folded", string.find(Fake.text(body), "1 of 2 are projects", 1, true) ~= nil and Fake.find(body, function(n) return n.k == "switch" and n.p.aria == "older" end) == nil)
+check("the repository list starts folded", string.find(Fake.text(body), "1 of 2 repositories included", 1, true) ~= nil and Fake.find(body, function(n) return n.k == "switch" and n.p.aria == "older" end) == nil)
 B.act(ctx, nil, "bx-fold", "research", function() end)
 body = page(ctx)
 local repo_switch = Fake.find(body, function(n) return n.k == "switch" and n.p.aria == "older" end)
 check("an older repository starts off", repo_switch ~= nil and repo_switch.p.on == false)
 local old_row = Fake.find(body, function(n) return n.p.key == "text" and Fake.text(n):find("older", 1, true) ~= nil end)
 B.act(ctx, nil, "bx-switch", Fake.act(old_row):match("^bx%-switch=(.+)$"), function() end)
-check("the row includes an older repository", Areas.editor_value(tree(), "repo-in:" .. HOME .. "/@research/older") == true and Fake.text(page(ctx)):find("2 of 2 are projects", 1, true) ~= nil)
+check("the row includes an older repository", Areas.editor_value(tree(), "repo-in:" .. HOME .. "/@research/older") == true and Fake.text(page(ctx)):find("2 of 2 repositories included", 1, true) ~= nil)
 -- The same tap can arrive after another roster already included the repository.
 B.act(ctx, nil, "bx-switch", Fake.act(old_row):match("^bx%-switch=(.+)$"), function() end)
 check("a stale row applies its drawn target instead of reversing a newer choice", Areas.editor_value(tree(), "repo-in:" .. HOME .. "/@research/older") == true)
@@ -274,7 +274,7 @@ local t3 = tree()
 check("the pattern's folders become areas marked from pattern; the pattern is stored", J.get(Areas.find(t3, "dev"), "from") == "pattern" and J.get(Areas.find(t3, "pim"), "from") == nil and Areas.editor_value(t3, "pattern") == "~/@[^/]+", files[REG])
 local pbody = page(ctx)
 check("pattern mode: the pattern field's path names its editor", has_path(pbody, "pattern"))
-check("pattern mode: the preview names each match", string.find(Fake.text(pbody), "Valid: 3 folders", 1, true) ~= nil and #Fake.by_class(Fake.by_key(pbody, "m"), "ar-chip") == 3)
+check("pattern mode: the preview names each match", string.find(Fake.text(pbody), "Matches 3 folders", 1, true) ~= nil and #Fake.by_class(Fake.by_key(pbody, "m"), "ar-chip") == 3)
 
 -- Repository discovery reads the area folders.
 check("repository discovery reads every area's folders", B.layer_roots(nil, nil) == "/Users/u/@research:/Users/u/@pim:/Users/u/@dev", tostring(B.layer_roots(nil, nil)))
@@ -319,7 +319,7 @@ do
 	B.act(left, nil, "bx-del", "1", function() end)
 	local writing = page(left)
 	local mark = Fake.find(writing, function(n) return Fake.has_class(n, "ar-wait") end)
-	check("only the pressed removal breathes until the writer answers", mark ~= nil and mark.p.title == "Removing the area"
+	check("only the pressed removal breathes until the writer answers", mark ~= nil and mark.p.title == "Removing area"
 		and Fake.act(Fake.by_key(writing, "del")) == nil and Fake.by_key(writing, "undo") == nil
 		and Fake.act(Fake.by_key(page(right), "del")) == "bx-del=1")
 	local settle = finish :: any

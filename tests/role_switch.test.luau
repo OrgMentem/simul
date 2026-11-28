@@ -9,6 +9,7 @@ check("a terminal types ctrl+letter as its control byte, alt as ESC first",
 	OmpKeys.bytes("ctrl+p") == "\16" and OmpKeys.bytes("alt+p") == "\27p" and OmpKeys.bytes("alt+ctrl+p") == "\27\16")
 check("a chord a terminal cannot type has no bytes",
 	OmpKeys.bytes("shift+ctrl+p") == nil and OmpKeys.bytes("cmd+p") == nil and OmpKeys.bytes("p") == nil and OmpKeys.bytes("ctrl+tab") == nil)
+check("omp's thinking chord is the back-tab sequence", OmpKeys.bytes("shift+tab") == "\27[Z")
 
 -- The user's roles and keys; omp's cycle: smol, default, slow.
 local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }
@@ -124,6 +125,67 @@ do
 		and ModelRole.identity(user, nil, FABLE, "default", "high", nil) == "claude-fable-5-2:high")
 	check("no overrides keep the global table itself", ModelRole.session_roles(user, {}) == user and ModelRole.session_roles(user, nil) == user)
 	check("a selector list runs its first model", (ModelRole.session_roles(user, { slow = "a/b:max,c/d" }) :: any).slow == "a/b:max")
+end
+
+-- A switch to the role the session is on puts its own level back with omp's
+-- thinking chord (user, 2026-11-28). A fake omp cycles off, auto, then the
+-- model's levels from the level the session is set to (omp 19.2.1
+-- `cycleThinkingLevel`), and its feed shows the step.
+do
+	-- `opts.level`: the menu's entry (deps.level); `opts.keys`: the agent's
+	-- own chords in its feed; `opts.user`: what you do after the press with
+	-- that number (a Ctrl+P, a /resume).
+	local function run(levels: { string }, from: string, target: string, configured: string?, opts: { level: boolean?, keys: any?, user: { [number]: any }? }?): ({ string }, { string }, any)
+		local o = opts or { level = true }
+		local agent: any = { current_model = OPUS, model_role = "slow", effort = from, effort_configured = configured, omp_keys = o.keys, session_file = "/s.jsonl" }
+		local sent, notes, queue = {}, {}, {}
+		RoleSwitch.start(40, target, {
+			roles = user, keys = keys, level = o.level,
+			agent = function() return agent end,
+			press = function(chord: string)
+				table.insert(sent, chord)
+				if chord == (if o.keys ~= nil then o.keys.thinking[1] else "shift+tab") then
+					local at = table.find(levels, agent.effort_configured) or 0
+					local nxt = levels[at % #levels + 1]
+					agent = { current_model = OPUS, model_role = "slow", effort = nxt, effort_configured = nxt, omp_keys = o.keys, session_file = "/s.jsonl" }
+				end
+				local user = if o.user ~= nil then o.user[#sent] else nil
+				if user ~= nil then agent = user end
+				return true
+			end,
+			refuse = function(text: string) table.insert(notes, text) end,
+			now = function() return 0 end,
+			after = function(_ms: number, fn: () -> ()) table.insert(queue, fn) end,
+		})
+		while #queue > 0 do (table.remove(queue, 1) :: () -> ())() end
+		return sent, notes, agent
+	end
+	local opus = { "off", "auto", "low", "medium", "high", "xhigh", "max" }
+	local sent, notes, agent = run(opus, "off", "slow", "off")
+	check("slow at off: Shift+Tab until max, no model-cycle press", #sent == 6 and sent[1] == "shift+tab" and #notes == 0 and agent.effort_configured == "max",
+		table.concat(sent, " ") .. " | " .. table.concat(notes, "; "))
+	sent, notes = run(opus, "max", "slow", "max")
+	check("on the role at its level: nothing to press", #sent == 0 and #notes == 0)
+	sent, notes = run({ "off", "auto", "low", "high" }, "low", "slow", "low")
+	check("a model whose cycle lacks the level stops when a level comes back", #sent == 4 and #notes == 1 and string.find(notes[1], "did not reach max", 1, true) ~= nil,
+		table.concat(sent, " ") .. " | " .. table.concat(notes, "; "))
+	sent, notes = run(opus, "high", "slow", nil)
+	check("a feed that does not say what the session is set to: nothing to press", #sent == 0 and #notes == 0)
+	sent, notes = run(opus, "off", "slow", "off", {})
+	check("a switch that only needs the role (a cold choice's) leaves the level alone", #sent == 0 and #notes == 0)
+	sent, notes = run(opus, "off", "slow", "off", { level = true, user = { [2] = { current_model = GLM, model_role = "smol", effort = "high", effort_configured = "auto", session_file = "/s.jsonl" } } })
+	check("a Ctrl+P of yours during the thinking presses stops the switch, with no model-cycle press", table.concat(sent, " ") == "shift+tab shift+tab" and #notes == 0,
+		table.concat(sent, " ") .. " | " .. table.concat(notes, "; "))
+	sent, notes = run(opus, "off", "slow", "off", { level = true, user = { [1] = { current_model = OPUS, model_role = "slow", effort = "high", effort_configured = "auto", session_file = "/other.jsonl" } } })
+	check("a /resume during the thinking presses stops the switch, also at the level the press left", #sent == 1 and #notes == 0, table.concat(sent, " "))
+	sent, notes = run(opus, "off", "smol", "off", { level = true })
+	check("the entry for a role the session left since the menu opened presses nothing and says why", #sent == 0 and #notes == 1
+		and string.find(notes[1], "no longer on smol", 1, true) ~= nil, table.concat(notes, "; "))
+	sent, notes = run(opus, "off", "slow", "off", { level = true, keys = { model_next = { "ctrl+p" }, model_prev = { "alt+p" }, thinking = { "ctrl+t" } } })
+	check("the agent's own thinking chord from its feed", #sent == 6 and sent[1] == "ctrl+t", table.concat(sent, " "))
+	check("the gap is the role's own level, only when the session runs another",
+		RoleSwitch.level_gap(user, "slow", "off") == "max" and RoleSwitch.level_gap(user, "slow", "max") == nil
+			and RoleSwitch.level_gap(user, "default", "high") == nil and RoleSwitch.level_gap(user, "smol", "high") == "auto")
 end
 
 T.done()

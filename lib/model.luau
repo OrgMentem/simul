@@ -450,6 +450,7 @@ local function read_agent(v: any): C.Agent?
 		role_overrides = read_selectors(t.role_overrides),
 		effort = str(t.effort),
 		effort_configured = str(t.effort_configured),
+		omp_keys = if type(t.omp_keys) == "table" then require("./omp_keys").read(t.omp_keys) else nil,
 		session_file = str(t.session_file),
 		context_tokens = num(t.context_tokens),
 		compaction = Cold.compaction(t.compaction),

@@ -490,6 +490,7 @@ function WModel.build(input: Input): C.List
 			row.role_overrides = feed.role_overrides
 			row.effort = if type(feed.effort) == "string" then feed.effort else nil
 			row.effort_configured = if type(feed.effort_configured) == "string" then feed.effort_configured else nil
+			row.omp_keys = feed.keys
 			row.model_key = row.current_model or row.model_key
 			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
 			row.context_thresholds = if type(feed.context) == "table" then C.read_context_thresholds(feed.context.thresholds) else nil
@@ -646,6 +647,10 @@ function WModel.key(list: C.List): string
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))
 		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.session_file), field(agent.context_tokens) }, "\1"))
+		if agent.omp_keys ~= nil then
+			local keys = agent.omp_keys
+			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
+		end
 		if list.focus ~= nil and agent.areas ~= nil then table.insert(parts, "areas:" .. table.concat(agent.areas, ",")) end
 		local reason = agent.reason
 		if reason ~= nil then

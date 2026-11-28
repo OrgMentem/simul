@@ -5755,9 +5755,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				do_send(roster, agent.pane, text)
 			end
 		end
-	elseif act == "role-switch" then
-		-- A role from a card's menu (`role-switch=<pane>:<role>`): omp's own
-		-- model-cycle chord, one press at a time (lib/role_switch.luau).
+	elseif act == "role-switch" or act == "role-level" then
+		-- A role from a card's menu (`role-switch=<pane>:<role>`, also a cold
+		-- choice's): omp's own model-cycle chord, one press at a time. The
+		-- menu's `role-level` for the role the session is on puts its own
+		-- level back with omp's thinking chord (lib/role_switch.luau).
 		local pane_text, role = string.match(value or "", "^(%d+):([%w_%-]+)$")
 		local pane = tonumber(pane_text)
 		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
@@ -5777,6 +5779,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				roles = roles,
 				order = require("./lib/model_role").order(if ok_cycle then cycle else nil),
 				keys = require("./lib/omp_keys").read(if ok_keys then keys else nil),
+				level = act == "role-level",
 				agent = current,
 				press = function(chord: string): boolean
 					local agent = current()

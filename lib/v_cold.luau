@@ -60,9 +60,10 @@ local function roles_of(d: any, agent: any): { [string]: string }?
 end
 
 -- What the session runs as after a switch to `role` (`model:level`): the
--- level the presses on the way leave counts (RoleSwitch.passed).
+-- level the presses on the way leave counts (RoleSwitch.passed), with the
+-- agent's own chords when its feed names them.
 local function after(d: any, agent: any, roles: { [string]: string }, role: string, selector: string): string
-	local passed = RoleSwitch.passed(roles, d.keys or OmpKeys.read(nil), agent.current_model, agent.model_role, role, d.order, agent.cycle_role)
+	local passed = RoleSwitch.passed(roles, agent.omp_keys or d.keys or OmpKeys.read(nil), agent.current_model, agent.model_role, role, d.order, agent.cycle_role)
 	return ModelRole.after(selector, agent.effort, agent.effort_configured, passed)
 end
 

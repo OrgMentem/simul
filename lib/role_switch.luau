@@ -20,9 +20,11 @@ local OmpKeys = require("./omp_keys")
 local RoleSwitch = {}
 
 -- How long one press may take to show in the feed (its 2 s watch, the
--- window's poll), and the most presses one switch sends.
+-- window's poll), the most model-cycle presses one switch sends, and the
+-- most thinking presses (omp cycles off, auto, then the model's levels).
 RoleSwitch.STEP_S = 15
 RoleSwitch.MAX_PRESSES = 6
+RoleSwitch.MAX_LEVEL_PRESSES = 9
 
 -- `step`: 1 when the chord goes forward through omp's cycle, -1 backward.
 export type Plan = { chord: string?, presses: number, why: string?, step: number? }
@@ -83,7 +85,13 @@ end
 export type Deps = {
 	roles: { [string]: string }, -- the global roles (kv `model_roles`)
 	order: { string }?, -- omp's `cycleOrder` (ModelRole.order)
+	-- omp's chords when the agent's feed does not name its own (`omp_keys`,
+	-- the keys that omp read when its TUI started).
 	keys: OmpKeys.Bindings,
+	-- Put back the target role's own level when the session is on that role
+	-- (the card menu's entry for it); a cold choice's switch only needs the
+	-- role.
+	level: boolean?,
 	-- The agent as the roster's list shows it now (nil: gone); its
 	-- `role_overrides` lay its omp's own selectors over `roles`.
 	agent: () -> any,
@@ -103,54 +111,124 @@ local function seen(agent: any): string
 	return tostring(agent.current_model) .. "\1" .. tostring(agent.model_role) .. "\1" .. tostring(agent.cycle_role)
 end
 
--- The same with the session file, so a /resume in the pane is another
--- state: what a refused switch's line on the card waits on.
+-- The same with the level the session is set to and the session file, so a
+-- Shift+Tab or a /resume in the pane is another state: what a refused
+-- switch's line on the card waits on.
 function RoleSwitch.seen(agent: any): string
-	return seen(agent) .. "\1" .. tostring(agent.session_file)
+	return seen(agent) .. "\1" .. tostring(agent.effort_configured) .. "\1" .. tostring(agent.session_file)
+end
+
+-- The level of `role`'s own selector when the session runs another, else
+-- nil: no level of its own, the session on it, or a feed that does not say
+-- what the session is set to (`configured` nil, writers before 0.272.0).
+-- omp sets a role's level only on the way in (Ctrl+P), so after Shift+Tab
+-- the session can run slow at off; a switch to the role it is on puts the
+-- role's level back with omp's thinking chord (user, 2026-11-28).
+function RoleSwitch.level_gap(roles: { [string]: string }?, role: string, configured: string?): string?
+	local selector = if roles ~= nil then roles[role] else nil
+	if type(selector) ~= "string" or configured == nil then
+		return nil
+	end
+	local _, own = ModelRole.split(selector)
+	return if own ~= nil and own ~= configured then own else nil
+end
+
+-- What a press changes: the model and role (`seen`), or the level; the
+-- session file too, so a /resume ends the wait (and then the switch).
+local function level_seen(agent: any): string
+	return seen(agent) .. "\1" .. tostring(agent.effort_configured) .. "\1" .. tostring(agent.session_file)
 end
 
 -- Starts a switch of `pane` to role `target`; a second switch of the same
--- pane while one runs does nothing.
+-- pane while one runs does nothing. Model-cycle presses until the session
+-- is on the role, with the agent's own chords when its feed names them. With
+-- `deps.level`, a switch to the role the session is already on presses
+-- omp's thinking chord instead, until it runs the role's own level
+-- (RoleSwitch.level_gap). Not after model-cycle presses: Ctrl+P into a role
+-- sets its level (omp 19.2.1), and a feed can show the new role a write
+-- before its level, which would read as a gap.
 function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	if running[pane] then return end
-	local pressed = 0
+	local pressed, leveled = 0, 0
 	local visited: { [string]: boolean } = {}
+	-- The session and role the thinking presses began on: a Ctrl+P, a
+	-- /resume or another model meanwhile is yours, so the switch stops there.
+	local level_from: string? = nil
 	local function step()
 		local agent = deps.agent()
 		if agent == nil then
 			running[pane] = nil
 			return
 		end
+		if level_from ~= nil and seen(agent) .. "\1" .. tostring(agent.session_file) ~= level_from then
+			running[pane] = nil
+			return
+		end
+		local keys: OmpKeys.Bindings = agent.omp_keys or deps.keys
 		local roles = ModelRole.session_roles(deps.roles, agent.role_overrides) :: { [string]: string }
-		local plan = RoleSwitch.plan(roles, deps.keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
-		if plan.presses == 0 then
+		local plan = RoleSwitch.plan(roles, keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
+		local chord: string
+		if deps.level == true and plan.presses > 0 then
+			-- The menu's entry for the role the session was on: it moved since
+			-- the menu opened (a move during the presses stopped above).
 			running[pane] = nil
-			if plan.why ~= nil then deps.refuse("Role not switched: " .. plan.why) end
+			deps.refuse("Level not set: the session is no longer on " .. target)
+			return
+		elseif plan.presses > 0 then
+			local state = seen(agent)
+			if visited[state] then
+				running[pane] = nil
+				deps.refuse("Role not switched: the session came back to a role it had; omp's Ctrl+P cycle may differ from the roles Simul knows for this agent")
+				return
+			end
+			visited[state] = true
+			if pressed >= RoleSwitch.MAX_PRESSES then
+				running[pane] = nil
+				deps.refuse("Role not switched: omp did not take the model-cycle key")
+				return
+			end
+			pressed += 1
+			chord = plan.chord :: string
+		elseif plan.why ~= nil then
+			running[pane] = nil
+			deps.refuse("Role not switched: " .. plan.why)
+			return
+		else
+			local want = if pressed == 0 and deps.level == true then RoleSwitch.level_gap(roles, target, agent.effort_configured) else nil
+			if want == nil then
+				running[pane] = nil
+				return
+			end
+			local key = OmpKeys.typeable(keys.thinking)
+			local state = "level\1" .. tostring(agent.effort_configured)
+			level_from = seen(agent) .. "\1" .. tostring(agent.session_file)
+			if key == nil or visited[state] or leveled >= RoleSwitch.MAX_LEVEL_PRESSES then
+				running[pane] = nil
+				deps.refuse(if key == nil then "Level not set: omp's thinking key cannot be typed into its pane"
+					else "Level not set: omp's thinking cycle did not reach " .. want .. " for this model")
+				return
+			end
+			visited[state] = true
+			leveled += 1
+			chord = key
+		end
+		if not deps.press(chord) then
+			running[pane] = nil
+			deps.refuse(if plan.presses > 0 then "Role not switched: omp did not take the model-cycle key" else "Level not set: omp did not take the thinking key")
 			return
 		end
-		local state = seen(agent)
-		if visited[state] then
-			running[pane] = nil
-			deps.refuse("Role not switched: the session came back to a role it had; omp's Ctrl+P cycle may differ from the roles Simul knows for this agent")
-			return
-		end
-		visited[state] = true
-		if pressed >= RoleSwitch.MAX_PRESSES or not deps.press(plan.chord :: string) then
-			running[pane] = nil
-			deps.refuse("Role not switched: omp did not take the model-cycle key")
-			return
-		end
-		pressed += 1
+		local look = if plan.presses > 0 then seen else level_seen
+		local before = look(agent)
 		local since = deps.now()
 		local function wait()
 			local now_agent = deps.agent()
 			if now_agent == nil then
 				running[pane] = nil
-			elseif seen(now_agent) ~= state then
+			elseif look(now_agent) ~= before then
 				step()
 			elseif deps.now() - since > RoleSwitch.STEP_S then
 				running[pane] = nil
-				deps.refuse("Could not confirm the role switch")
+				deps.refuse(if plan.presses > 0 then "Could not confirm the role switch" else "Could not confirm the thinking level")
 			else
 				deps.after(300, wait)
 			end

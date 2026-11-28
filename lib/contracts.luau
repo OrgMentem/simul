@@ -1039,6 +1039,10 @@ export type Agent = {
 	-- fixed level; under "auto", `effort` is the level auto chose last and can
 	-- change at the next prompt. nil from feed writers before 0.272.0.
 	effort_configured: string?,
+	-- The fresh feed's keys: the model-cycle and thinking chords this agent's
+	-- omp answers to (FEED.md `keys`, read when its TUI started), which a
+	-- role switch types (lib/role_switch.luau). nil without a feed.
+	omp_keys: { model_next: { string }, model_prev: { string }, thinking: { string } }?,
 	session_file: string?,
 	context_tokens: number?,
 	compaction: Cold.Compaction?,

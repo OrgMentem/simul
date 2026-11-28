@@ -1,5 +1,33 @@
 # Simul changelog
 
+## Changes in 0.290.0
+
+- **The card menu has a line for each role in your omp cycle** (user,
+  2026-11-28: "there should be a switch line for each role the user has set
+  toggleable"; then chose: the current role's line puts back its level
+  after Shift+Tab). The lines follow omp's `cycleOrder`. The role the
+  session runs on is the dim `Now on …` line in its place, so a session on
+  default shows `Switch to smol …`, `Now on default · claude-opus-5-5`,
+  `Switch to slow …`. When the session left that role's own level (slow at
+  off after Shift+Tab), the dim line moves above the entries and slow's line
+  reads `Switch to slow · claude-opus-5-5:max`: it presses omp's thinking
+  chord (Shift+Tab, `\e[Z`, now typeable in `OmpKeys.bytes`) one at a time
+  until the feed's `effort_configured` shows max (`RoleSwitch.level_gap`).
+  omp cycles off, auto, then the model's levels, so a level the model does
+  not offer stops the switch when a level comes back, and the card says
+  why. Only from this entry (its own act, `role-level`): a cold choice's
+  switch to the role the session is on leaves the level alone, and no
+  thinking press follows a Ctrl+P, which sets the role's level itself. A
+  Ctrl+P, a /resume or another model of yours during the presses stops
+  them. A cycle of one role still offers the entry. The card's "not
+  switched" line now also clears when the level changes (`RoleSwitch.seen`).
+- **A role switch types the agent's own keys.** Its feed's `keys` (the
+  chords that omp read when its TUI started) now reach the card
+  (`C.Agent.omp_keys`), and the switch, the menu's labels and the cold
+  choices' levels use them before the newest omp's keys (kv `omp_keys`).
+  Before, an omp started with other keybindings than the newest one got the
+  newest one's chords.
+
 ## Changes in 0.289.1
 
 - **On the phone, the toggles' pills fade when you go between Agents and

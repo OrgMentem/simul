@@ -73,26 +73,32 @@ These entries appear while omp is at its prompt or working and Tern still draws 
 | --- | --- |
 | **Hand off context** | Sends `/handoff`. omp prepares the summary without interrupting the response. |
 | **Compact context** | Sends `/compact` after the current turn. |
-| **Switch to** *role* | Changes the role for this session using omp's model cycle. |
+| **Switch to** *role* | Changes the role for this session using omp's model cycle, or puts back the thinking level of the role it is on. |
 
-Roles follow your omp cycle order. The entry names the role, then the model
-and thinking level that the session runs at after the switch. A role with no
-thinking level of its own keeps the session's level, for example
-`default · claude-opus-5-5:auto`. If the switch passes a role with a level of
-its own on the way, that level stays. The current role has no entry. A dim
-line above the entries names it with its model and thinking level, for
-example **Now on** `default · claude-opus-5-5:high(auto)`. A model chosen for
-this session alone does not count as a role. Switching needs at least two
-roles.
+Each role in your omp cycle has a line, in your cycle order. The entry names
+the role, then the model and thinking level that the session runs at after
+the switch. A role with no thinking level of its own keeps the session's
+level, for example `default · claude-opus-5-5:auto`. If the switch passes a
+role with a level of its own on the way, that level stays.
+
+The role the session runs on is a dim line in its place, with its model and
+thinking level, for example **Now on** `default · claude-opus-5-5:high(auto)`.
+If you changed the level since the session entered that role, for example
+`slow` at `off` after Shift+Tab, the dim line moves above the entries, and the
+role's own line puts its level back with omp's thinking shortcut:
+**Switch to** `slow · claude-opus-5-5:max`. A model chosen for this session
+alone does not count as a role: the dim line then names it above a line for
+every role. Switching needs at least two roles.
 
 An omp started with `--model` runs its own `default` role on that model.
 The entries and the role on the context line use this session's own roles,
 so on such an agent `default` names the model it started with. If omp's
 cycle does not match the roles Simul knows, the switch stops as soon as the
-session comes back to a role it had. The card then says why above its reply
-field, until the session's role or model changes. If another card is open,
-or the card shows a dialog instead of its reply field, a short notice says it
-too.
+session comes back to a role it had. If omp's thinking shortcut does not
+reach the role's level for that model, the switch stops when a level comes
+back. The card then says why above its reply field, until the session's
+role, model or thinking level changes. If another card is open, or the card
+shows a dialog instead of its reply field, a short notice says it too.
 
 ## Project, session and dialog entries
 

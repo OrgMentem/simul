@@ -80,10 +80,17 @@ end
 
 -- The bytes a terminal sends for `chord`, typed into omp's pane: `ctrl+` a
 -- letter is its control byte, `alt+` a key is ESC and the key (or the
--- control byte). Nil for a chord a plain terminal cannot type (shift with
--- ctrl, cmd, a named key). Probed in a sandbox with omp 18.22.0: `\x10`
--- cycled the role as Ctrl+P does (2026-11-17).
+-- control byte), `shift+tab` the back-tab sequence (CSI Z: omp's thinking
+-- chord, probed with omp 19.2.1 on 2026-11-27). Nil for a chord a plain
+-- terminal cannot type (shift with ctrl, cmd, another named key). Probed in
+-- a sandbox with omp 18.22.0: `\x10` cycled the role as Ctrl+P does
+-- (2026-11-17).
 function OmpKeys.bytes(chord: string): string?
+	if chord == "shift+tab" then
+		return "\27[Z"
+	elseif chord == "tab" then
+		return "\t"
+	end
 	local ctrl, alt, base = false, false, nil
 	for part in string.gmatch(chord, "[^%+]+") do
 		if part == "ctrl" then

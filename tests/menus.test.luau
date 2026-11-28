@@ -31,6 +31,7 @@ local ACTS: { [string]: boolean } = {
 	["crew-join"] = true,
 	["cmd"] = true,
 	["role-switch"] = true,
+	["role-level"] = true,
 	["dismiss"] = true,
 	["sheet-restart"] = true,
 	["sheet-new"] = true,
@@ -177,25 +178,46 @@ do
 			and entry(labelled, "role-switch=23:slow").label == "Switch to slow · claude-opus-5-5:max"
 			and not has(labelled, "role-switch=23:default")
 	)
-	-- The role the session runs on now: a dim line right above the entries,
-	-- with all three facts (user, 2026-11-28).
-	local function now_line(m: { any }): (string?, string?)
+	-- One line per role in omp's cycle, in its order (user, 2026-11-28: "a
+	-- switch line for each role the user has set toggleable"); the role the
+	-- session runs on now is a dim line in its place with all three facts.
+	local function lines(m: { any }): string
+		local out: { string } = {}
 		for i, e in m do
 			if i > 1 and type(e) == "table" and e.header ~= nil then
-				local next_entry = m[i + 1]
-				return e.header, if type(next_entry) == "table" then next_entry.id else nil
+				table.insert(out, e.header)
+			elseif type(e) == "table" and e.id ~= nil and (string.match(e.id, "^role%-switch=") or string.match(e.id, "^role%-level=")) then
+				table.insert(out, e.label)
 			end
 		end
-		return nil, nil
+		return table.concat(out, " | ")
 	end
-	local line, below = now_line(labelled)
-	check("the current role, model and level sit right above the switch entries", line == "Now on default · claude-opus-5-5" and below == "role-switch=23:smol", tostring(line))
+	check("every role in the cycle has a line, the current one in its place",
+		lines(labelled) == "Switch to smol · zai-glm-5-3:auto | Now on default · claude-opus-5-5 | Switch to slow · claude-opus-5-5:max", lines(labelled))
 	local on_auto = Menus.agent(agent(28, "idle", "idle", { omp = current, current_model = "anthropic/claude-opus-5-5", model_role = "default", effort = "high", effort_configured = "auto" }), "agents", NOW,
 		{ default = "anthropic/claude-opus-5-5", slow = "anthropic/claude-opus-5-5:max" }) or {}
-	check("a level auto picked shows as such", (now_line(on_auto)) == "Now on default · claude-opus-5-5:high(auto)", tostring((now_line(on_auto))))
+	check("a level auto picked shows as such", lines(on_auto) == "Now on default · claude-opus-5-5:high(auto) | Switch to slow · claude-opus-5-5:max", lines(on_auto))
 	local picked = Menus.agent(agent(29, "idle", "idle", { omp = current, current_model = "anthropic/claude-fable-5-2", model_role = "temporary", effort = "low", effort_configured = "low" }), "agents", NOW,
 		{ default = "anthropic/claude-opus-5-5", slow = "anthropic/claude-opus-5-5:max" }) or {}
-	check("a pick with no role shows omp's word", (now_line(picked)) == "Now on temporary · claude-fable-5-2:low", tostring((now_line(picked))))
+	check("a pick with no role: omp's word above a line for every role (Ctrl+P to default passes slow's max)",
+		lines(picked) == "Now on temporary · claude-fable-5-2:low | Switch to default · claude-opus-5-5:max | Switch to slow · claude-opus-5-5:max", lines(picked))
+	-- After Shift+Tab the session runs slow at off: slow's own line puts max
+	-- back (omp's thinking chord), and the dim line goes above the entries.
+	local left = Menus.agent(agent(31, "idle", "idle", { omp = current, current_model = "anthropic/claude-opus-5-5", model_role = "slow", effort = "off", effort_configured = "off" }), "agents", NOW,
+		{ default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }, nil, nil, { model_next = { "ctrl+p" }, model_prev = { "alt+p" }, thinking = { "shift+tab" } }) or {}
+	check("a role whose level the session left switches back to it",
+		lines(left) == "Now on slow · claude-opus-5-5:off | Switch to smol · zai-glm-5-3:auto | Switch to default · claude-opus-5-5:off | Switch to slow · claude-opus-5-5:max"
+			and has(left, "role-level=31:slow") and wellformed(left), lines(left))
+	local alone = Menus.agent(agent(32, "idle", "idle", { omp = current, current_model = "anthropic/claude-opus-5-5", model_role = "slow", effort = "off", effort_configured = "off" }), "agents", NOW,
+		{ slow = "anthropic/claude-opus-5-5:max" }, { "slow" }) or {}
+	check("a cycle of one role still puts its level back", lines(alone) == "Now on slow · claude-opus-5-5:off | Switch to slow · claude-opus-5-5:max", lines(alone))
+	local alone_at = Menus.agent(agent(34, "idle", "idle", { omp = current, current_model = "anthropic/claude-opus-5-5", model_role = "slow", effort = "max", effort_configured = "max" }), "agents", NOW,
+		{ slow = "anthropic/claude-opus-5-5:max" }, { "slow" }) or {}
+	check("a cycle of one role at its level still names it", lines(alone_at) == "Now on slow · claude-opus-5-5:max", lines(alone_at))
+	local own_keys = Menus.agent(agent(33, "idle", "idle", { omp = current, current_model = "anthropic/claude-opus-5-5", model_role = "slow", effort = "off", effort_configured = "off",
+		omp_keys = { model_next = { "ctrl+p" }, model_prev = { "alt+p" }, thinking = { "cmd+t" } } }), "agents", NOW,
+		{ default = "anthropic/claude-opus-5-5", slow = "anthropic/claude-opus-5-5:max" }) or {}
+	check("an agent whose own thinking chord cannot be typed gets no level entry", not has(own_keys, "role-level=33:slow"), lines(own_keys))
 	-- From slow, default has no level of its own: one Alt+P keeps max; with
 	-- omp's default chords (no typeable backward one) two Ctrl+P go through
 	-- smol, which sets auto.

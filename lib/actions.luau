@@ -1238,9 +1238,10 @@ local function act_recall(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return verb_ack(ctx, worked, err)
 end
 
--- One press of omp's model-cycle chord (payload.chord, `ctrl+p`) in an omp
--- at its prompt or working: a role switch from the card's menu sends one per
--- step (lib/role_switch.luau). Only a chord a terminal can type goes.
+-- One press of omp's model-cycle or thinking chord (payload.chord, `ctrl+p`,
+-- `shift+tab`) in an omp at its prompt or working: a role switch from the
+-- card's menu sends one per step (lib/role_switch.luau). Only a chord a
+-- terminal can type goes.
 local function act_model_cycle(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local chord = if record.payload ~= nil then record.payload.chord else nil
 	local bytes = if type(chord) == "string" then require("./omp_keys").bytes(chord) else nil

@@ -2854,6 +2854,16 @@ local function asked(spec: Spec): C.Dialog?
 	return nil
 end
 
+-- Three warm cards of `idle-compact` show what the context line says of a
+-- session (ModelRole.identity): an omp started with `--model` on opus,
+-- `default` on auto, slow after Shift+Tab. A role switch or Shift+Tab from
+-- the card's menu moves them too (verbs.keys).
+local COMPACT_OWN: { [number]: { model: string, role: string, effort: string, configured: string, overrides: { [string]: string }? } } = {
+	[9231] = { model = "anthropic/claude-opus-5-5", role = "default", effort = "xhigh", configured = "auto", overrides = { default = "anthropic/claude-opus-5-5" } },
+	[9232] = { model = "anthropic/claude-sonnet-5-5", role = "default", effort = "high", configured = "auto" },
+	[9233] = { model = "anthropic/claude-opus-5-5", role = "slow", effort = "off", configured = "off" },
+}
+
 -- The transcript facts that match `fixture.agents`. In the perf scenario the
 -- host's extractor reads the session files, so the window should take
 -- `progress` and `tool` from kv `turns_v2` for those panes and the rest from
@@ -2927,14 +2937,7 @@ function fixture.turns(now: number): C.Turns
 		end
 		if (spec.pane >= 9214 and spec.pane <= 9217) or spec.feed == true then
 			local changed = mutations().cold[tostring(spec.pane)] or {}
-			-- Three warm cards of `idle-compact` show what the context line
-			-- says of a session (ModelRole.identity): an omp started with
-			-- `--model` on opus, `default` on auto, slow after Shift+Tab.
-			local own = ({
-				[9231] = { model = "anthropic/claude-opus-5-5", role = "default", effort = "xhigh", configured = "auto", overrides = { default = "anthropic/claude-opus-5-5" } },
-				[9232] = { model = "anthropic/claude-sonnet-5-5", role = "default", effort = "high", configured = "auto" },
-				[9233] = { model = "anthropic/claude-opus-5-5", role = "slow", effort = "off", configured = "off" },
-			} :: { [number]: { model: string, role: string, effort: string, configured: string, overrides: { [string]: string }? } })[spec.pane]
+			local own = COMPACT_OWN[spec.pane]
 			local key = changed.model or (if own ~= nil then own.model elseif spec.pane == 9215 then "openai-codex/gpt-6.1-terra" elseif spec.pane == 9216 then "commandcode/gpt-6.1-terra" else "anthropic/claude-opus-5-5")
 			local provider, model = string.match(key, "^([^/]+)/(.+)$")
 			-- The `idle-lapse` card's context drops to the summary when omp
@@ -4857,8 +4860,12 @@ end
 -- opens omp's field for a note on the highlighted option (on Other… it
 -- does nothing here). With no dialog, omp's model-cycle chords (Ctrl+P on,
 -- Alt+P back, fixture.omp_keybindings) move a cold-return agent (panes
--- 9214 to 9217) along fixture.model_cycle, as a role switch from the menu or
--- the cold choices types them. Anything else changes nothing.
+-- 9214 to 9217) or an `idle-compact` warm card (COMPACT_OWN) along
+-- fixture.model_cycle, as a role switch from the menu or the cold choices
+-- types them, and omp's thinking chord (Shift+Tab, `\27[Z`) moves its level
+-- along off, auto, then the model's levels (omp 19.2.1 `cycleThinkingLevel`).
+-- Anything else changes nothing.
+local THINKING_CYCLE = { "off", "auto", "low", "medium", "high", "xhigh", "max" }
 function verbs.keys(pane: number, text: string): (boolean, string?)
 	local now = os.time()
 	record("keys", pane)
@@ -4867,21 +4874,31 @@ function verbs.keys(pane: number, text: string): (boolean, string?)
 	end
 	local questions, state, m = open_ask(pane, now)
 	local step = if text == "\16" then 1 elseif text == "\27p" then -1 else nil
-	if questions == nil and step ~= nil and pane >= 9214 and pane <= 9217 then
+	local own = COMPACT_OWN[pane]
+	if questions == nil and (step ~= nil or text == "\27[Z") and ((pane >= 9214 and pane <= 9217) or own ~= nil) then
 		local mut = mutations()
 		mut.cold = table.clone(mut.cold)
 		local changed = table.clone(mut.cold[tostring(pane)] or {})
-		-- 9217 started with `--model` on opus: its own `default` (the feed's
-		-- role_overrides), as omp cycles it.
+		if step == nil then
+			local at = table.find(THINKING_CYCLE, changed.configured or (if own ~= nil then own.configured else "auto")) or 0
+			local level = THINKING_CYCLE[at % #THINKING_CYCLE + 1]
+			changed.configured, changed.effort = level, if level == "auto" then "high" else level
+			mut.cold[tostring(pane)] = changed
+			put(K.mut, mut)
+			return true, nil
+		end
+		-- 9217 and 9231 started with `--model` on opus: their own `default`
+		-- (the feed's role_overrides), as omp cycles it.
 		local function model_of(role: string): string
-			if pane == 9217 and role == "default" then return "anthropic/claude-opus-5-5" end
+			if (pane == 9217 or pane == 9231) and role == "default" then return "anthropic/claude-opus-5-5" end
 			return (string.match(fixture.model_roles[role] or "", "^([^:]+)") or "")
 		end
-		local current = changed.model or (if pane == 9215 then "openai-codex/gpt-6.1-terra" elseif pane == 9216 then "commandcode/gpt-6.1-terra" else "anthropic/claude-opus-5-5")
+		local current = changed.model or (if own ~= nil then own.model elseif pane == 9215 then "openai-codex/gpt-6.1-terra" elseif pane == 9216 then "commandcode/gpt-6.1-terra" else "anthropic/claude-opus-5-5")
+		local from = changed.role or (if own ~= nil then own.role else nil)
 		local cycle = fixture.model_cycle
 		local at = 1
 		for i, role in cycle do
-			if role == changed.role or (changed.role == nil and model_of(role) == current) then at = i; break end
+			if role == from or (from == nil and model_of(role) == current) then at = i; break end
 		end
 		local nxt = cycle[(at - 1 + step) % #cycle + 1]
 		changed.role, changed.model = nxt, model_of(nxt)

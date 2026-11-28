@@ -273,27 +273,44 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact context"))
 		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
 		-- session is on the role, so omp records it (lib/role_switch.luau);
-		-- /switch would record "temporary". One entry for each role in omp's
-		-- Ctrl+P cycle (the user's own roles and order, with this agent's own
-		-- selectors: ModelRole.session_roles), role first, then what the
+		-- /switch would record "temporary". One line for each role in omp's
+		-- Ctrl+P cycle, the roles you set to cycle (the user's own roles and
+		-- order, with this agent's own selectors: ModelRole.session_roles), in
+		-- that order (user, 2026-11-28: "there should be a switch line for
+		-- each role the user has set toggleable"): role first, then what the
 		-- session runs as after it (ModelRole.target). The role the session
-		-- runs on now (lib/model_role.luau, omp's own rule) has no entry: a
-		-- dim line above the entries says it, with its model and level
-		-- (ModelRole.whole; user, 2026-11-28: "the current role/model/effort
-		-- should show on the hold menu just above the switch options").
+		-- runs on now (lib/model_role.luau, omp's own rule) is a dim line in
+		-- its place with its model and level (ModelRole.whole). When the
+		-- session left that role's own level (Shift+Tab), its line switches
+		-- back to the level with omp's thinking chord, and the dim line goes
+		-- above the entries, where it also stands for a pick with no role.
+		-- The agent's own chords when its feed names them (C.Agent.omp_keys).
 		local own = ModelRole.session_roles(roles, agent.role_overrides)
 		local cycle = if own ~= nil then ModelRole.cycle(own, nil, nil, order) else nil
-		if own ~= nil and cycle ~= nil and #cycle > 1 then
+		local bindings = OmpKeys.read(agent.omp_keys or keys)
+		local now_on = if own ~= nil then ModelRole.current(own, agent.current_model, agent.model_role, order) else nil
+		local gap = if now_on ~= nil and cycle ~= nil and table.find(cycle, now_on) ~= nil and OmpKeys.typeable(bindings.thinking) ~= nil
+			then RoleSwitch.level_gap(own, now_on, agent.effort_configured) else nil
+		-- One role is enough to put its level back or to show the role the
+		-- session is on; switching needs two.
+		local on_cycle = now_on ~= nil and cycle ~= nil and table.find(cycle, now_on) ~= nil
+		if own ~= nil and cycle ~= nil and (#cycle > 1 or on_cycle) then
 			table.insert(out, "-")
-			local now_on = ModelRole.current(own, agent.current_model, agent.model_role, order)
 			local whole = ModelRole.whole(own, agent.current_model, agent.model_role, agent.effort, agent.effort_configured, order)
-			if whole ~= nil then
+			local in_place = whole ~= nil and now_on ~= nil and gap == nil and table.find(cycle, now_on) ~= nil
+			if whole ~= nil and not in_place then
 				table.insert(out, { header = "Now on " .. Menus.clip(whole, "") })
 			end
-			local bindings = OmpKeys.read(keys)
 			for _, role in cycle do
 				local model = own[role]
-				if role ~= now_on and type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
+				if role == now_on and gap == nil then
+					if in_place then
+						table.insert(out, { header = "Now on " .. Menus.clip(whole :: string, "") })
+					end
+				elseif role == now_on then
+					-- Its own level back (`role-level`, omp's thinking chord).
+					table.insert(out, item("role-level=" .. pane .. ":" .. role, "Switch to " .. Menus.clip(ModelRole.target(own, role, agent.effort, agent.effort_configured, nil), "Role")))
+				elseif type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
 					local passed = RoleSwitch.passed(own, bindings, agent.current_model, agent.model_role, role, order, agent.cycle_role)
 					table.insert(out, item("role-switch=" .. pane .. ":" .. role, "Switch to " .. Menus.clip(ModelRole.target(own, role, agent.effort, agent.effort_configured, passed), "Role")))
 				end

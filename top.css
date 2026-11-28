@@ -72,13 +72,15 @@
    Each scroller's foot padding grows by the same 58px (lane 0 → 58,
    projects 24 → 82), so its content box, and every card sized in % of it,
    stays where it was. Only while the row shows: a hidden row (typing, a
-   reply, a page) leaves no mask. A phone on its side keeps the row below. */
+   reply, a page) leaves no mask and no extra padding, or the room the row
+   left stays empty over the keyboard (0.285.0). A phone on its side keeps
+   the row below. */
 @media (max-width: 640px) {
 	.ar-app > .ar-row { position: relative; z-index: 4; margin-top: -58px; }
 	.ar-app > .ar-body { mask-image: none; }
 	.ar-app:not(.is-replying):not(.has-page):not(.is-new-step2):not(:has(.ar-card .sf-editor.focused)) > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 58px), transparent calc(100% - 34px)); }
-	.sf-region.sf-region .ar-app .ar-lane .ar-lane-body { padding-bottom: 58px; scroll-padding-bottom: 58px; }
-	.sf-region.sf-region .ar-app .ar-body .ar-projects { padding-bottom: 82px; scroll-padding-bottom: 82px; }
+	.sf-region.sf-region .ar-app:not(.is-replying):not(.has-page):not(.is-new-step2):not(:has(.ar-card .sf-editor.focused)) .ar-lane .ar-lane-body { padding-bottom: 58px; scroll-padding-bottom: 58px; }
+	.sf-region.sf-region .ar-app:not(.is-replying):not(.has-page):not(.is-new-step2):not(:has(.ar-card .sf-editor.focused)) .ar-body .ar-projects { padding-bottom: 82px; scroll-padding-bottom: 82px; }
 }
 .ar-app.has-new-form > .ar-row { display: none; }
 /* Step 1's search in the row (a narrow pane, even in a wide window). */

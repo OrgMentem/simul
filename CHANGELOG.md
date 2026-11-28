@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.285.1
+
+- **No empty band over the keyboard** (user, 2026-11-28: "the band above
+  the keyboard is huge"). 0.285.0 gave the phone's scrollers 58px more
+  foot padding for the floating nav row, and kept it while the row hides
+  for a focused reply. The lane's box lost 58px, so the open card shrank
+  and an empty band sat over the keyboard. The padding now goes with the
+  row: with the row hidden, the lane gets its full height back.
+
 ## Changes in 0.285.0
 
 - **The content fades into the nav row** (user, 2026-11-28: "a small

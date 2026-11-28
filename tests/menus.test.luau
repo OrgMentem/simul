@@ -684,7 +684,7 @@ do
 	end
 	check("Replies has a line per quick action, the add line, and no switch but its settings rows'", #Fake.by_class(replies, "ar-qa-set") == #C.ACTIONS + 1 and Fake.has_class(Fake.by_key(replies, "row-" .. (#Sheets.SETTINGS + #C.ACTIONS + 1)) :: Fake.Node, "is-add") and #Fake.all(replies, function(n) return n.k == "switch" end) == reply_switches)
 	local first, last = Sheets.page_bounds(sctx)
-	check("Replies cursor runs from its first settings row to the add line", first == rows_by_name.classify_model and last == #Sheets.SETTINGS + #C.ACTIONS + 1 and sctx.ui.sheet.sel == first)
+	check("Replies cursor runs from its first settings row to the add line", first == rows_by_name.return_key and last == #Sheets.SETTINGS + #C.ACTIONS + 1 and sctx.ui.sheet.sel == first)
 	check("the settings sheet has Alerts, Replies, Display and Projects", table.concat(Sheets.PAGES, ",") == "Alerts,Replies,Display,Projects")
 	Sheets.select_page(sctx, Sheets.PROJECTS)
 	local projects = Sheets.render(sctx)

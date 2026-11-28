@@ -546,10 +546,8 @@ if [ "${1:-}" = settings ]; then
 	t click '.ar-qa-set .ar-qa-f.is-label .sf-editor'
 	t key escape
 	t key backspace
-	# The Return key: Replies' fourth row, under the classifier, the marks
-	# and Dismiss reports by themselves.
+	# The Return key: Replies' first row, over the Classifier group.
 	t key 2
-	for _ in 1 2 3; do t key down; done
 	t click '.ar-set.is-cur .ar-set-sw:nth-child(2) .ar-choice'
 	check_shot settings-return-choice
 	t key backspace

@@ -129,7 +129,13 @@
 	display: flex; flex-direction: column; gap: 6px; margin: 0 12px 6px; padding: 10px 12px;
 	border: 1px solid var(--l2); border-radius: 12px; background: var(--well);
 }
-.ar-qa-prev-h { font: 11.5px var(--sans); color: var(--t3); }
+/* Its heading folds the states (lib/v_quick.luau `qa-prev`): the whole line is the tap. */
+.sf-region.sf-region .ar-qa-prev-h {
+	display: flex; align-items: center; gap: 4px; align-self: stretch; min-height: 24px; padding: 0; border: 0;
+	background: none; font: 11.5px var(--sans); color: var(--t3); text-align: left; cursor: pointer;
+}
+.sf-region.sf-region .ar-qa-prev-h:hover { color: var(--t1); }
+.ar-qa-prev-h .sf-icon { width: 12px; height: 12px; }
 .ar-qa-prev-rows { display: flex; flex-direction: column; gap: 3px; }
 .ar-qa-prev-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ar-qa-prev-s { flex: none; display: flex; align-items: center; gap: 2px; width: 120px; font: 12px var(--sans); color: var(--t2); }
@@ -151,7 +157,8 @@
 	.ar-qa-set .ar-qa-fields.is-closed { flex: 0 1 auto; }
 	.ar-qa-side { margin-left: auto; }
 	.ar-qa-scroll { padding-left: 10px; }
-	.ar-qa-prev { margin: 0 4px 6px; padding: 8px 10px; }
+	.ar-qa-prev { margin: 0 4px 6px; padding: 4px 10px; }
+	.sf-region.sf-region .ar-qa-prev-h { min-height: 36px; font-size: 12px; }
 	.ar-qa-prev-rows { gap: 6px; }
 	.ar-qa-prev-row { flex-direction: column; align-items: stretch; gap: 2px; }
 	.ar-qa-prev-s { width: auto; font-size: 11.5px; color: var(--t3); }

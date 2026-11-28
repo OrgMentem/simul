@@ -308,9 +308,11 @@ end
 -- What a card shows in each state, above the list. With the classifier off,
 -- the states the phrase rules decide say so; with no action on any turn, a
 -- warning: a finished turn whose reason is missed or late shows no button.
-local function preview_block(actions: { C.QuickAction }, ruled: boolean): any
+-- Its heading folds the states away (`qa-prev`); the notes stay, as they
+-- warn about the list itself.
+local function preview_block(actions: { C.QuickAction }, ruled: boolean, open: boolean): any
 	local rows: { any } = {}
-	for _, w in C.WHEN do
+	for _, w in (if open then C.WHEN else {}) do
 		local by_rules = ruled and Quick.RULED[w.key] == true
 		table.insert(rows, U.el("div", { key = w.key, class = "ar-qa-prev-row" .. (if by_rules then " is-ruled" else "") }, {
 			U.el("span", { key = "s", class = "ar-qa-prev-s", title = if by_rules then "Local phrase rules decide this state" else nil }, {
@@ -320,7 +322,11 @@ local function preview_block(actions: { C.QuickAction }, ruled: boolean): any
 			mini_row(actions, w.key, ruled),
 		}))
 	end
-	local kids: { any } = { U.text("ar-qa-prev-h", "Preview by state", "h") }
+	local kids: { any } = { U.el("button", {
+		key = "h", class = "ar-qa-prev-h",
+		attrs = { ["aria-expanded"] = tostring(open) },
+		actions = { click = "qa-prev=" .. (if open then "0" else "1") },
+	}, { U.icon(if open then "chev" else "chev-r"), U.text("ar-qa-prev-t", "Preview by state", "t") }) }
 	local notes: { Quick.Note } = {}
 	if ruled then
 		table.insert(notes, { tone = "info", text = "With the classifier off, phrase rules can miss asks and offers or count rhetorical questions as asks." })
@@ -332,7 +338,7 @@ local function preview_block(actions: { C.QuickAction }, ruled: boolean): any
 	if node ~= nil then
 		table.insert(kids, node)
 	end
-	table.insert(kids, U.div("ar-qa-prev-rows", rows, "rows"))
+	if open then table.insert(kids, U.div("ar-qa-prev-rows", rows, "rows")) end
 	return U.el("div", { key = "prev", class = "ar-qa-prev" }, kids)
 end
 
@@ -418,11 +424,14 @@ end
 -- line, so nothing drags it. No drag while a field has the typing, and the
 -- count holds still then, so the line being edited keeps its path
 -- (Sheets.row_path) when another window adds or removes an action.
-function VQuick.settings_page(ctx: C.ViewCtx, sheet: C.Sheet, extra: any, first: number): { any }
+-- The preview starts folded where `fold` says (a touch layout: the sheet's
+-- drawer), open elsewhere, until its heading is tapped (`extra.qa_prev`).
+function VQuick.settings_page(ctx: C.ViewCtx, sheet: C.Sheet, extra: any, first: number, fold: boolean): { any }
 	local actions = ctx.settings.actions or {}
 	if extra.field ~= "quick" or extra.qa_count == nil then extra.qa_count = #actions end
 	local count = extra.qa_count
-	local body: { any } = { head_row(extra), preview_block(actions, ctx.settings.classify_model == "off") }
+	local open = if extra.qa_prev ~= nil then extra.qa_prev == true else not fold
+	local body: { any } = { head_row(extra), preview_block(actions, ctx.settings.classify_model == "off", open) }
 	local rows: { any }, after: { any } = {}, {}
 	for n = 1, #actions + 1 do
 		local i = first + n

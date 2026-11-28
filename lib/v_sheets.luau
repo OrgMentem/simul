@@ -72,10 +72,10 @@ Sheets.SETTINGS = {
 	{ name = "thumb", label = "Controls side", hint = "Moves the lane toggle and rail to the chosen side", default = "right", page = 3, head = "Phone" },
 	{ name = "bar_hide", label = "Hide Tern top bar", hint = "Gives Simul the full screen on your phone", default = true, page = 3 },
 	{ name = "start_budget", label = "Start budget", hint = "Flags projects whose new agents would start above this many tokens", default = "32000", page = 4 },
-	{ name = "classify_model", label = "Classifier model", hint = "Reads finished turns for requests; sends prompt and visible text on your omp quota; Off sends nothing", default = C.CLASSIFY.model, page = 2 },
-	{ name = "ask_marks", label = "Ask marks", hint = "Tap request marks to draft replies (classifier required)", default = true, page = 2 },
-	{ name = "auto_dismiss", label = "Auto-dismiss reports (experimental)", hint = "Moves turns with no request to idle; it can miss one (classifier required)", default = false, page = 2 },
 	{ name = "return_key", label = "Return key", hint = "Auto sends in large panes and adds a line on phones or in small panes", default = "auto", page = 2 },
+	{ name = "classify_model", label = "Classifier model", hint = "Reads finished turns for requests; sends prompt and visible text on your omp quota; Off sends nothing", default = C.CLASSIFY.model, page = 2, head = "Classifier" },
+	{ name = "ask_marks", label = "Ask marks", hint = "Tap request marks to draft replies", default = true, page = 2 },
+	{ name = "auto_dismiss", label = "Auto-dismiss reports (experimental)", hint = "Moves turns with no request to idle; it can miss one", default = false, page = 2 },
 } :: { Setting }
 
 local SCOPE_NAMES: { [string]: string } = {
@@ -390,7 +390,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		for _, node in require("./v_cold").settings_rows(ctx) do table.insert(body, node) end
 		table.insert(body, require("./v_idle").settings_row(ctx))
 		table.insert(body, group("Quick actions"))
-		for _, node in VQuick.settings_page(ctx, sheet, extra, #Sheets.SETTINGS) do table.insert(body, node) end
+		for _, node in VQuick.settings_page(ctx, sheet, extra, #Sheets.SETTINGS, touch(ctx)) do table.insert(body, node) end
 	elseif page == Sheets.PROJECTS then
 		table.insert(body, group("Areas"))
 		for _, node in AreasEditor.settings_page(ctx) do table.insert(body, node) end

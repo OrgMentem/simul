@@ -183,8 +183,8 @@ do
 		end
 		return ({ settings = s, ui = { view = "agents", drafts = {} }, list = extra_list, now = 0 } :: any) :: C.ViewCtx
 	end
-	local function page(ctx: C.ViewCtx, sel: number?, extra: any?): any
-		local root = U.div("root", VQuick.settings_page(ctx, ({ kind = "settings", sel = sel or 0 } :: any), extra or {}, 20), "root")
+	local function page(ctx: C.ViewCtx, sel: number?, extra: any?, fold: boolean?): any
+		local root = U.div("root", VQuick.settings_page(ctx, ({ kind = "settings", sel = sel or 0 } :: any), extra or {}, 20, fold == true), "root")
 		return root
 	end
 	local root = page(ctx_of())
@@ -203,6 +203,11 @@ do
 	check("with the classifier off the page says the rules decide asks and offers", #Fake.by_class(Fake.by_key(off, "prev") :: Fake.Node, "is-ruled") == 2)
 	local no_turn = page(ctx_of({ actions = { { label = "go", prompt = "go", when = { "asks" } } } }))
 	check("with no action on any turn, a warning", string.find(Fake.text(Fake.by_key(no_turn, "prev") :: Fake.Node), "No action uses “any turn”", 1, true) ~= nil)
+	-- A touch layout starts with the states folded; the warning stays, and a tap on the heading opens them.
+	local folded = Fake.by_key(page(ctx_of({ actions = { { label = "go", prompt = "go", when = { "asks" } } } }), nil, nil, true), "prev") :: Fake.Node
+	check("folded: no state rows, the warning stays, the heading opens it", Fake.by_key(folded, "rows") == nil and string.find(Fake.text(folded), "any turn", 1, true) ~= nil and Fake.act(Fake.by_key(folded, "h") :: Fake.Node) == "qa-prev=1")
+	local reopened = Fake.by_key(page(ctx_of(), nil, { qa_prev = true }, true), "prev") :: Fake.Node
+	check("a tapped heading wins over the touch default", Fake.by_key(reopened, "rows") ~= nil and Fake.act(Fake.by_key(reopened, "h") :: Fake.Node) == "qa-prev=0")
 	local edit = { label = { text = "continue", cursor = 0 }, prompt = { text = "/hanfoff", cursor = 0 }, when = { working = true, turn = true }, mode = "now" }
 	local edited = page(ctx_of(nil, { facts = { commands = {} } }), 21, { field = "quick", edit = edit, part = "label" })
 	local line = Fake.by_key(edited, "row-21") :: Fake.Node

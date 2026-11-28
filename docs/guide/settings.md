@@ -31,14 +31,21 @@ With this choice, Simul in the unfocused pane of a split shows no banner of its 
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Classifier model | `@smol` | Chooses the omp role or model that reads finished turns. Simul sends each turn that ended by itself, with no question open and no blocked to-do, to this model through omp as a request on your omp account's quota. Choose **Off** to send nothing and use phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
-| Ask marks | On | Marks requests on the open card. Tap a mark to draft a reply. Marks need the classifier. See [Reply to an agent](replying.md). |
-| Auto-dismiss reports | Off | Moves a finished turn to Idle if the classifier finds no request. This experimental setting can dismiss a turn that needs you. See [Why an agent needs you](../decides/index.md). |
 | Return key | Auto | **Auto** sends in a large pane and adds a line on the phone or in a small pane. Choose **Send** or **New line** to use the same action everywhere. |
+
+### Classifier
+
+The classifier reads finished turns for requests. Ask marks and auto dismiss need it.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Classifier model | `@smol` | Chooses the omp role or model that reads finished turns. Simul sends each turn that ended by itself, with no question open and no blocked to-do, to this model through omp as a request on your omp account's quota. Choose **Off** to send nothing and use phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
+| Ask marks | On | Marks requests on the open card. Tap a mark to draft a reply. See [Reply to an agent](replying.md). |
+| Auto-dismiss reports | Off | Moves a finished turn to Idle if the classifier finds no request. This experimental setting can dismiss a turn that needs you. See [Why an agent needs you](../decides/index.md). |
 
 ### Cold cache
 
-**Asked on N of M sends · K accepted** shows how often Simul asked before a send and how often you took its recommendation.
+The ⓘ beside **Ask about the summary** also shows how often Simul asked before a send without a plan, and how often you took its recommendation.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -50,6 +57,7 @@ With this choice, Simul in the unfocused pane of a split shows no banner of its 
 
 Use this list to change the [quick replies](replying.md) on a card. It starts with
 the built-in buttons. The preview shows each state's buttons and their keys.
+Tap **Preview by state** to fold or open it; it starts folded on the phone.
 
 1. Tap a button in the preview to edit it, or choose **Add action**.
 2. Enter the button text and the message or command to send. If you leave one field empty, Simul uses the other field for both.

@@ -3387,6 +3387,11 @@ local function quick_list_act(roster: Roster, act: string, value: string?)
 		return
 	end
 	local extra = Route.extra(sheet)
+	-- The preview's fold is a view choice: no open edit to save first.
+	if act == "qa-prev" then
+		extra.qa_prev = value == "1"
+		return
+	end
 	local n = tonumber(string.match(value or "", "^(%d+)") or "")
 	if act ~= "qa-when" and act ~= "qa-mode" and extra.field == "quick" then
 		-- An open edit is saved before the list changes, so its index still

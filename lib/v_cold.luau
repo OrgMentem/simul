@@ -1067,18 +1067,19 @@ function V.settings_rows(ctx: any): { any }
 	-- When Send asks (Cold.Settings `ask`). The hint says it is a guess; the
 	-- ⓘ says what the judge reads and where the chat goes, with no model
 	-- names or thresholds that go stale (user, 2026-11-17); its text hangs
-	-- from it (lib/info.luau).
+	-- from it (lib/info.luau). Its last line is the ask rate (user,
+	-- 2026-11-18: "log the ask rate"): sends with the summary and no plan,
+	-- the ones Simul asked about, the recommendations taken. It sat on its
+	-- own line over the rows until 0.291.0: a count, not a setting.
 	local ask = { U.div("ar-cold-set-top", { U.text("ar-set-l", "Ask about the summary"),
 		require("./info").mark(ctx.ui, "cold-ask", "About the recommendation", {
 			"The judge role in omp checks if your message needs details the agent cannot recover. The recommendation can be wrong.",
 			"When unsure asks if the judge is uncertain or gives no answer. Without an answer, Simul checks which names and paths the summary keeps. If a cached copy is available, Simul weighs cost and room and asks unless you choose Never. A model or role change during the check makes Simul ask.",
 			"Without a plan or a cache-only choice, the judge runs in every mode. It sends the earlier chat, summary, last reply and your message to its provider.",
+			"So far Simul asked on " .. tostring(counts.shown or 0) .. " of " .. tostring(counts.sends or 0) .. " sends without a plan, and you took its recommendation " .. tostring(counts.accepted or 0) .. " times.",
 		}) }, "top"),
 		U.text("ar-set-h", "Ask before keeping the summary or restoring more context", "h") }
-	-- The ask rate (user, 2026-11-18: "log the ask rate"): sends with the
-	-- summary and no plan, the ones Simul asked about, the recommendations taken.
-	return { U.text("ar-cold-learning", "Asked on " .. tostring(counts.shown or 0) .. " of " .. tostring(counts.sends or 0) .. " sends · "
-		.. tostring(counts.accepted or 0) .. " accepted", "cold-counts"),
+	return {
 		U.div("ar-set ar-choice-setting ar-cold-setting", {
 			U.div("ar-set-b", { U.text("ar-set-l", "Cold cache warning"), U.text("ar-set-h", "Warns when the next send reaches this estimated cost") }, "b"),
 			U.div("ar-set-r", { segments("cost", settings.cost, { { 0, "Off" }, { 0.5, "$0.50" }, { 1, "$1" }, { 2, "$2" }, { 5, "$5" } }) }, "r"),

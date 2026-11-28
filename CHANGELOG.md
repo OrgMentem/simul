@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.291.0
+
+- **Settings › Replies groups the classifier** (user, 2026-11-28, of
+  0.289.0's suggested changes: "do those"). Return key leads the tab; a
+  **Classifier** heading holds Classifier model, Ask marks and
+  Auto-dismiss reports, so the two rows that need the classifier no longer
+  each say "(classifier required)".
+- **The cold cache counts sit behind the ⓘ of Ask about the summary.** The
+  "Asked on N of M sends · K accepted" line stood alone over the cold
+  cache rows; it is a count, not a setting. The tip's last line now says
+  how often Simul asked and how often you took its recommendation.
+- **The quick actions' preview folds.** A tap on **Preview by state** folds
+  or opens the states; the sheet starts with them folded on a touch layout
+  (the bottom drawer) and open on the Mac. Its warnings (no action on any
+  turn, the classifier off) stay while it is folded.
+
 ## Changes in 0.290.1
 
 - **The tour lights its target again.** Since 0.285.0 the edge fade on the

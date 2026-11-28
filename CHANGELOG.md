@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.286.2
+
+- **The new-agent form's search no longer covers its buttons on the phone**
+  (user, 2026-11-28: "the new agent page has the input field over the
+  project buttons"). 0.285.0's nav row floats over the content's foot on an
+  upright phone; on the form, step 1's search sits in that row, so it lay
+  over **New project** and **Temp, no project**. The form now keeps the row
+  below its foot, and has no edge fade at any size.
+
 ## Changes in 0.286.1
 
 - **While you type a reply on the phone, the open card fills the lane down

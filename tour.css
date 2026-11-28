@@ -5,6 +5,10 @@
    per step (`ar-tour-s1` … `-s5`), its arrow a turned square; on a touch
    layout (`ar-tour-ph`) a child of .ar-app, over the foot row, no arrow. */
 .ar-app.ar-tour { position: relative; }
+/* The body's edge fade (top.css, 0.285.0) is a mask, and a mask makes a
+   stacking context: the lifted lanes stayed under the scrim. No fade while
+   the tour runs; !important over the phone rule's longer selector. */
+.ar-app.ar-tour > .ar-body { mask-image: none !important; }
 .ar-tour-scrim { position: absolute; inset: 0; z-index: 50; background: rgb(from var(--page) r g b / 78%); pointer-events: none; }
 .ar-tour :is(.ar-tour-t, .ar-tour-at) { position: relative; z-index: 51; }
 .ar-tour-at:not(.ar-tour-t) > :not(.ar-tour-card, .ar-tour-p, .ar-tour-t) { opacity: 0.22; }

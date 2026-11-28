@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.290.1
+
+- **The tour lights its target again.** Since 0.285.0 the edge fade on the
+  roster's body (a mask) kept the lanes, the open card and the tour's own
+  card under the scrim, so the first three steps showed everything dim on
+  the Mac and the lane steps dim on the phone. The fade is off while the
+  tour runs.
+
 ## Changes in 0.290.0
 
 - **The card menu has a line for each role in your omp cycle** (user,

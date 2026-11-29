@@ -82,6 +82,7 @@ do
 	check("the role reached unlocks the context step", #calls == 2 and calls[2].value == "7:compact remote")
 	agent.current_model, agent.model_role = OPUS, "slow"
 	check("the session's own tab runs the step at once", V.act(roster, "cold-go", "7:shake", run) == true and #calls == 3 and calls[3].value == "7:shake")
+	check("a tab whose role the session reached meanwhile runs its step at once", V.act(roster, "cold-go", "7:shake:slow", run) == true and #calls == 4 and calls[4].value == "7:shake")
 end
 
 do
@@ -367,8 +368,9 @@ end
 
 -- A plan on another role: Send switches first (the menu's Ctrl+P); the
 -- message waits while the switch runs, and goes once the session is on the
--- role. A switch that stops short sends nothing.
-local function role_plan(reach: boolean): ({ string }, any)
+-- role. A switch that stops short sends nothing. `menu`: a switch from the
+-- card's menu already runs when Send comes.
+local function role_plan(reach: boolean, menu: boolean?): ({ string }, any, { any })
 	local roster, agent, calls, advance = make()
 	roster.ui.open = 7
 	local acts = {}
@@ -380,18 +382,22 @@ local function role_plan(reach: boolean): ({ string }, any)
 	key({ name = "1", text = "1" })
 	key({ name = "enter" })
 	check("the plan names its role", V.line({ ui = roster.ui, now = 1 }, agent).p.total == "on send: keep summary · default")
+	if menu then run("role-switch", "7:default") end
 	local sent = {}
 	V.hold(roster, agent, "Go on.", function(text) table.insert(sent, text) end, receipts(roster, agent, calls))
-	check("Send switches the role first", #acts == 1 and acts[1].act == "role-switch" and acts[1].value == "7:default" and #sent == 0)
 	if reach then agent.current_model, agent.model_role = SONNET, "default" end
 	advance(20000)
-	return sent, roster
+	return sent, roster, acts
 end
 do
-	local sent = role_plan(true)
-	check("on the role, the message goes", #sent == 1 and sent[1] == "Go on.")
+	local sent, _, acts = role_plan(true)
+	check("Send switches the role first, then the message goes on the role", #acts == 1 and acts[1].act == "role-switch" and acts[1].value == "7:default"
+		and #sent == 1 and sent[1] == "Go on.")
 	local short, roster = role_plan(false)
 	check("a switch that stops short sends nothing and holds no send", #short == 0 and not V.held(roster.ui, 7))
+	local busy, roster2, acts2 = role_plan(true, true)
+	check("while the menu's switch runs, Send starts none, sends nothing and says why on the card", #acts2 == 1 and #busy == 0
+		and not V.held(roster2.ui, 7) and roster2.ui.role_refused ~= nil and roster2.ui.role_refused.pane == 7)
 end
 
 do

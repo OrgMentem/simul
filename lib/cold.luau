@@ -112,7 +112,7 @@ end
 -- dearer ones too (user, 2026-11-29: "let the user pick from any of their
 -- cycleorder roles"; 2026-11-17: "it needs to work for users with a
 -- modified role set"). `price_of` prices a model key; a role whose model
--- has no price (nil) is left out.
+-- is not in the catalog (nil) is left out, one priced at zero shows tokens.
 function Cold.alternatives(roles: any, order: { string }?, current: string?, price_of: (string) -> Prices?): { Alt }
 	local out: { Alt } = {}
 	if type(roles) ~= "table" then return out end
@@ -224,7 +224,9 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	local current = ModelRole.current(roles, agent.current_model, agent.model_role, order)
 	f.roles = Cold.alternatives(roles, order, current, function(k: string): Prices?
 		local m = models[k]
-		return if type(m) == "table" then Cold.prices(tokens, m, k, ttl, before) else nil
+		-- The cache is per model, as the feed keeps it: a role on the
+		-- session's own model still reads the cached full context.
+		return if type(m) == "table" then Cold.prices(tokens, m, k, ttl, before, undo ~= nil and k == key) else nil
 	end)
 	return f
 end

@@ -73,7 +73,7 @@ With at least 30 seconds left, the **Context** step compares two choices:
 Each row shows the context size, the cost of the first send, and the estimated cost per later turn.
 Look for the number of turns before the summary costs less, or a warning that the full context leaves little room.
 The recommendation uses cost, space, and the length of the previous task. It does not depend on your message.
-Only the current model has the cached conversation. A switch to another role uses cold pricing.
+Only the current model has the cached conversation. A switch to a role on another model uses cold pricing.
 
 If you send without a plan, the drawer opens immediately unless you chose **Never**.
 A plan you already chose takes priority. With less than 30 seconds left, Simul treats the cache as cold.
@@ -116,11 +116,11 @@ These keys work when the reply field does not have focus:
 
 ### Choose a role
 
-The **Role** step appears when omp's Ctrl+P cycle has another role with a known price.
+The **Role** step appears when omp's Ctrl+P cycle has another role whose model is in omp's catalog.
 It lists the `(current)` role first, then every other role in the cycle, cheaper or more expensive.
 Each row names the model and thinking level after the switch, and prices the summary and snapcompact.
 The **Method** step then uses the selected role's prices. The agent keeps that role until you switch it back.
-A role whose model has no price in omp's catalog does not appear.
+A role whose model is not in omp's catalog does not appear. If a role switch from the card's menu is running, a choice on another role runs nothing, and the card says why.
 
 ### Read the recommendation
 

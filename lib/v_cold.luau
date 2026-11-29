@@ -85,6 +85,16 @@ local function role_names(d: any, agent: any, f: Cold.Facts, alt: Cold.Alt?): (s
 	return word, ModelRole.name(model) .. (if level ~= nil then ":" .. level else "")
 end
 
+-- Another role switch of this pane runs (the card's menu): a cold choice's
+-- switch would not start, and that one may pass the role and go on, so the
+-- choice runs nothing and the card says why, as for a refused switch (C17;
+-- roster.luau draws `role_refused` until the session's role changes).
+local function switch_busy(roster: any, pane: number, agent: any): boolean
+	if not RoleSwitch.busy(pane) then return false end
+	roster.ui.role_refused = { pane = pane, text = "Role not switched: another role switch is running", at = os.time(), seen = RoleSwitch.seen(agent) }
+	return true
+end
+
 local function facts(ctx: any, agent: any): Cold.Facts?
 	local d = data(ctx)
 	return Cold.facts(agent, ctx.now, d.catalog, roles_of(d, agent), d.settings, d.order)
@@ -282,8 +292,12 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 		else fail() end
 	end
 	if plan.role == nil or s.perform == nil then step(); return end
-	pending.doing = "role"
 	local d = data(context(roster))
+	local now_agent = agent_of(roster, pane)
+	-- Already on the role (a switch from the card's menu got there first).
+	if now_agent ~= nil and ModelRole.current(roles_of(d, now_agent), now_agent.current_model, now_agent.model_role, d.order) == plan.role then step(); return end
+	if now_agent == nil or switch_busy(roster, pane, now_agent) then fail(); return end
+	pending.doing = "role"
 	s.perform("role-switch", pane .. ":" .. plan.role)
 	-- The step follows once the session is on the role. The switch bounds
 	-- the wait (RoleSwitch.busy): when it ends short of the role, its reason
@@ -1198,9 +1212,15 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		local agent = if pane ~= nil then agent_of(roster, pane) else nil
 		local f = if agent ~= nil then facts(context(roster), agent) else nil
 		if f == nil or pane == nil then return true end
-		local alt = if role ~= nil and role ~= "" then Cold.alt(f, role) else nil
-		-- A role no longer offered runs nothing; the overlay draws again.
-		if role ~= nil and role ~= "" and alt == nil then return true end
+		-- The tab's role, unless the session got there meanwhile (then the
+		-- step runs on it as the session's own); a role no longer offered
+		-- runs nothing, and the overlay draws again.
+		local d = data(context(roster))
+		local on = ModelRole.current(roles_of(d, agent), agent.current_model, agent.model_role, d.order)
+		local wanted = if role ~= nil and role ~= "" and role ~= on then role else nil
+		local alt = Cold.alt(f, wanted)
+		if wanted ~= nil and alt == nil then return true end
+		if alt ~= nil and switch_busy(roster, pane, agent) then s.pop[pane] = nil; return true end
 		V.cancel(roster, pane)
 		local p = if alt ~= nil then alt.prices else f.here
 		local chosen = nil
@@ -1217,7 +1237,7 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 			-- the role (lib/role_switch.luau). The step follows once the
 			-- session is on the role; the switch bounds the wait
 			-- (RoleSwitch.busy) and says on the card why it stopped short.
-			local target, d = alt.role, data(context(roster))
+			local target = alt.role
 			run("role-switch", pane .. ":" .. target)
 			local function look()
 				local current = agent_of(roster, pane)

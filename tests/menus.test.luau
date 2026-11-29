@@ -664,6 +664,15 @@ do
 	check("a failed second request with a running pause also says omp is not asked until its end", string.find(second_paused, "Simul keeps the first answer", 1, true) ~= nil and string.find(second_paused, "phrase rules for other turns until " .. os.date("%H:%M", 1700000600), 1, true) ~= nil, second_paused)
 	sctx.classifier = { kind = "model", why = "old", at = 1700000000, model = "some/other-model" }
 	check("a failure of another model than the setting's is not shown", #Fake.by_class(classify_row_now(), "ar-fail") == 0)
+	-- The ⓘ says what makes a good model and effort; the last calls of the setting's model are counted under the row.
+	check("the classifier row has an ⓘ, closed", #Fake.by_class(classify_row_now(), "ar-info-b") == 1 and #Fake.by_class(classify_row_now(), "ar-info-pop") == 0)
+	sctx.classify_stats = { model = current_model, calls = { { ms = 1200, out = 230, ok = true }, { ms = 4100, out = 1283, ok = true }, { ms = 14100, ok = false } } }
+	local stats_text = Fake.text(classify_row_now())
+	check("the setting's model's last calls show their median and slowest time, most tokens and drops",
+		string.find(stats_text, "Last 3 calls: median 4.1 s, slowest 14.1 s, up to 1283 of " .. C.CLASSIFY.max_tokens .. " tokens, 1 dropped", 1, true) ~= nil, stats_text)
+	sctx.classify_stats = { model = "some/other-model", calls = { { ms = 1200, out = 230, ok = true } } }
+	check("calls of another model than the setting's are not shown", string.find(Fake.text(classify_row_now()), "Last ", 1, true) == nil)
+	sctx.classify_stats = nil
 	sctx.classifier = nil
 	local overlay = Fake.by_key(layer, "sheet")
 	check("settings uses the native side sheet and native header", overlay.k == "overlay" and overlay.p.side == "right" and overlay.p.head == "Settings" and overlay.p.icon == "sliders")

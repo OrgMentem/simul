@@ -1182,9 +1182,10 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 			warn_once("classify-kv", "cannot store the classifier's failure", tostring(failure))
 		end
 	end
-	-- The reason in one run's output (nil: none usable), how it came, and the
-	-- model's JSON object. Why there is none goes to the log and to `note`.
-	local function read(result: ProcessResult, recheck: boolean?): (Contracts.Reason?, string, any)
+	-- The reason in one run's output (nil: none usable), how it came, the
+	-- model's JSON object, and the script's decoded line (nil when it gave
+	-- none). Why there is none goes to the log and to `note`.
+	local function read(result: ProcessResult, recheck: boolean?): (Contracts.Reason?, string, any, any)
 		local line = if result.status == 0 and not result.timed_out then last_line(result.stdout) else nil
 		if line == nil then
 			local why = string.format("the classifier script gave no answer (status %s%s)", tostring(result.status), if result.timed_out then ", timed out" else "")
@@ -1196,7 +1197,7 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 		if not ok or type(out) ~= "table" then
 			warn_once("classify-json", "classifier script gave no JSON")
 			note("run", "the classifier script gave no JSON", nil, recheck)
-			return nil, "rules", nil
+			return nil, "rules", nil, nil
 		elseif type(out.error) == "string" then
 			local kind, why = tostring(out.kind), string.sub(out.error, 1, 120)
 			-- Keyed by the message too: a later, different cause is logged. A
@@ -1206,20 +1207,20 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 				warn_once("classify-" .. kind .. ":" .. why, "classifier failed:", kind, why)
 			end
 			note(kind, why, if type(out.pause_until) == "number" then out.pause_until else nil, recheck)
-			return nil, "rules", nil
+			return nil, "rules", nil, out
 		end
 		local parsed_ok, parsed = pcall(Reasons.classify_reason, out.answer, input)
 		if not parsed_ok or parsed == nil then
 			warn_once("classify-shape", "classifier answer is not the expected shape")
 			note("output", "the classifier's answer is not the expected shape", nil, recheck)
-			return nil, "rules", nil
+			return nil, "rules", nil, out
 		end
 		note(nil, nil, nil, recheck)
 		-- The model that answered goes in the log: omp may route a role or a
 		-- selector to another model.
 		local via = (if type(out.via) == "string" then out.via else "classifier")
 			.. (if type(out.model) == "string" then " " .. string.sub(out.model, 1, 80) else "")
-		return parsed, via, out.answer
+		return parsed, via, out.answer, out
 	end
 	local function spawn(body: { [string]: any }, done: (ProcessResult) -> ()): (boolean, any)
 		return pcall(function()
@@ -1232,9 +1233,27 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 			)
 		end)
 	end
+	-- Keeps the first request's time, output tokens and outcome in kv
+	-- `classifier_stats_v1` for the settings row (Contracts.ClassifyStats). A
+	-- call the script skipped (its pause after a failure) never asked omp.
+	local function stat(ms: number, out: any, ok: boolean)
+		if type(out) == "table" and out.kind == "skipped" then
+			return
+		end
+		local usage = if type(out) == "table" and type(out.usage) == "table" then out.usage else nil
+		local tokens = if usage ~= nil and type(usage.completion_tokens) == "number" then usage.completion_tokens else nil
+		local got, raw = pcall(tern.kv.get, Contracts.CLASSIFY_STATS_KEY)
+		local value = Contracts.classify_stats_after(if got then Contracts.read_classify_stats(raw) else nil, model, { ms = math.floor(ms), out = tokens, ok = ok })
+		local stored, failure = pcall(require("./lib/kv").set, host_api, Contracts.CLASSIFY_STATS_KEY, value)
+		if not stored then
+			warn_once("classify-stats", "cannot store the classifier's calls", tostring(failure))
+		end
+	end
 	classify_busy = true
+	local started_at = tern.now()
 	local started, err = spawn(Reasons.classify_body(input, model), function(result: ProcessResult)
-		local reason, via, raw = read(result)
+		local reason, via, raw, out = read(result)
+		pcall(stat, tern.now() - started_at, out, reason ~= nil)
 		-- Not when this VM lost the primary role meanwhile: answer drops it.
 		local checked, quote, labels = pcall(Reasons.merged_pick, raw, input)
 		if reason ~= nil and checked and quote ~= nil and labels ~= nil and primary.owns() then
@@ -3697,7 +3716,7 @@ end
 -- keys. The separate host_api leaves the roster's own shared writes alone.
 primary.protect({
 	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY,
-	Contracts.LINKS_KEY, Contracts.CLASSIFIER_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
+	Contracts.LINKS_KEY, Contracts.CLASSIFIER_KEY, Contracts.CLASSIFY_STATS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
 	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY, ColdCatalog.KEY,
 	Contracts.store_key(Contracts.TURNS_KEY), Contracts.store_key(VERSIONS_KEY), Contracts.store_key(Past.KEY),
 })

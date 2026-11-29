@@ -39,7 +39,7 @@ The classifier reads finished turns for requests. Ask marks and auto dismiss nee
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Classifier model | `@smol` | Chooses the omp role or model that reads finished turns. Simul sends each turn that ended by itself, with no question open and no blocked to-do, to this model through omp as a request on your omp account's quota. Choose **Off** to send nothing and use phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
+| Classifier model | `@smol` | Chooses the omp role or model that reads finished turns. Simul sends each turn that ended by itself, with no question open and no blocked to-do, to this model through omp as a request on your omp account's quota. The model thinks at low effort. To choose another effort, end a model with a level, for example `mistral-api/zai-glm-5-3-flash:high`: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, as the model allows. A role always uses low. Under the field, a line counts the last 20 calls with the model you chose: their median and slowest time, the most output tokens of the 4,000 allowed, and how many answers Simul dropped. The ⓘ says what makes a good choice. Choose **Off** to send nothing and use phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
 | Ask marks | On | Marks requests on the open card. Tap a mark to draft a reply. See [Reply to an agent](replying.md). |
 | Auto-dismiss reports | Off | Moves a finished turn to Idle if the classifier finds no request. This experimental setting can dismiss a turn that needs you. See [Why an agent needs you](../decides/index.md). |
 

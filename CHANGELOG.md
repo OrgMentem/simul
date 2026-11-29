@@ -1,5 +1,30 @@
 # Simul changelog
 
+## Changes in 0.295.0
+
+- **The classifier model can name its effort** (user, 2026-11-29). A
+  model in **Classifier model** may end with a level, such as
+  `mistral-api/zai-glm-5-3-flash:high` or `openai-codex/gpt-6-luna:off`;
+  the classifier then thinks at that level. Before, the field took the
+  suffix, omp dropped it, and every call ran at low. A model with no level,
+  and every role, still runs at low; `@advisor:medium` never set it.
+  - Why: the model bench (`dev/research/model-bench/`) found that the best
+    level differs by model and provider. GLM 5.3 Flash on Mistral scored 86 %
+    against the reference models at high and 78 % at low; on Command Code,
+    low was best.
+  - `tests/reasons.test.luau`.
+- **The classifier model row says what makes a good choice, and how yours
+  does** (user, 2026-11-29). An ⓘ beside **Classifier model** gives the
+  limits (14 s, 4,000 tokens; a longer answer is dropped) and how efforts
+  behave, with no model names. A line under the field counts the last 20
+  calls with the model the setting names: median and slowest time, the most
+  output tokens of the 4,000, and how many answers Simul dropped. A new
+  model starts a new count. The effort syntax moved from the hint into the ⓘ.
+  - The host keeps the calls in kv `classifier_stats_v1` (times, token
+    counts and outcomes only, no text); a call skipped during a pause is
+    not counted.
+  - `tests/reasons.test.luau`, `tests/menus.test.luau`.
+
 ## Changes in 0.294.1
 
 - **A tap on the tour's card acts on the tour that drew it** (review of

@@ -208,6 +208,41 @@ Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 Contracts.TURNS_KEY = "turns_v2"
 Contracts.LINKS_KEY = "links_v1" -- open handoffs by sender; host is the only writer
 Contracts.CLASSIFIER_KEY = "classifier_v1" -- the classifier's last failure (ClassifierFailure); host is the only writer, deleted after an answer
+Contracts.CLASSIFY_STATS_KEY = "classifier_stats_v1" -- the classifier's last calls (ClassifyStats); host is the only writer
+Contracts.CLASSIFY_STATS_N = 20
+
+-- A ClassifyStats from a kv value, or nil when it is none.
+function Contracts.read_classify_stats(raw: any): ClassifyStats?
+	if type(raw) ~= "table" or type(raw.model) ~= "string" or type(raw.calls) ~= "table" then
+		return nil
+	end
+	local calls: { ClassifyCall } = {}
+	for _, c in raw.calls do
+		if type(c) == "table" and type(c.ms) == "number" and type(c.ok) == "boolean" then
+			table.insert(calls, { ms = c.ms, out = if type(c.out) == "number" then c.out else nil, ok = c.ok })
+		end
+	end
+	while #calls > Contracts.CLASSIFY_STATS_N do
+		table.remove(calls, 1)
+	end
+	return { model = raw.model, calls = calls }
+end
+
+-- The stats after one more call with `model`: the call joins the list of the
+-- same model, the oldest goes past CLASSIFY_STATS_N; another model starts anew.
+function Contracts.classify_stats_after(prev: ClassifyStats?, model: string, call: ClassifyCall): ClassifyStats
+	local calls: { ClassifyCall } = {}
+	if prev ~= nil and prev.model == model then
+		for _, c in prev.calls do
+			table.insert(calls, c)
+		end
+	end
+	table.insert(calls, call)
+	while #calls > Contracts.CLASSIFY_STATS_N do
+		table.remove(calls, 1)
+	end
+	return { model = model, calls = calls }
+end
 
 -- A ClassifierFailure from a kv value, or nil when it is none.
 function Contracts.read_classifier(raw: any): ClassifierFailure?
@@ -567,7 +602,7 @@ Contracts.CLASSIFY = {
 	-- role (0.126.0), so the plugin names no model of its own; the
 	-- measurement above was made with GLM 5.3.
 	model = "@smol",
-	reasoning = "low",
+	reasoning = "low", -- unless the selector ends with a level (Reasons.model_effort)
 	max_tokens = 4000,
 	head = "You read one turn of work between the user and an AI coding agent. A turn runs from the message that started it to the point where the agent stopped and waited for the user. You see the agent's visible text in order; each block says what came just before it.\n\nFind every request that the agent's text makes of the user.",
 	schema = 'Return only JSON, no prose:\n{"requests": [{"quote": "<the shortest exact span of the agent\'s text that holds this request, copied character for character>",\n               "need": "<what the user must do, 4-12 plain words, starting with a verb>",\n               "category": <the number of the one category below that fits this request best>,\n               "required": <true if the agent cannot go on without it; false if it is optional, a suggestion, or a next step after finished work>,\n               "only_user": <true if only the user can do it (their decision, their account, their device, a physical step); false if the agent could do it itself>,\n               "answer": "<yes_no if a plain yes or no answers it; choice if the user must pick one of two or more options the agent names; several if the user may pick any number of items the agent lists; open if the user must write the answer in their own words>",\n               "options": ["<for choice or several only: each option the agent names, in the agent\'s order, 1-8 words; start with the agent\'s own label for it (A, 1, Option 2) when it has one>"],\n               "recommended": "<the option the agent recommends, copied from options; for yes_no: yes or no; empty when the agent recommends nothing>"}],\n "waits": [{"quote": "<exact span>", "on": "<who or what the agent waits for, other than the user, 2-6 words>"}]}',
@@ -1354,6 +1389,14 @@ export type Turns = { schema: number, at: number, panes: { [string]: TurnFacts }
 -- or `run` when the script itself did not answer): kv `classifier_v1`, one
 -- writer (the host), gone after an answer. `at` is when this same failure began.
 export type ClassifierFailure = { kind: string, why: string, at: number, model: string?, pause_until: number?, recheck: boolean? } -- `model`: the setting's value when it failed; `pause_until`: when the pause this failure started ends, if it started one; `recheck`: it was the second request of a merged pick, whose first answer stood
+
+-- The classifier's last calls with the model the setting names (kv
+-- `classifier_stats_v1`, one writer: the host), newest last, at most
+-- CLASSIFY_STATS_N. `ms`: the whole call (omp's start included); `out`: the
+-- output tokens omp reported, reasoning included; `ok`: Simul used the answer
+-- (false: the phrase rules read that turn). A new model starts a new list.
+export type ClassifyCall = { ms: number, out: number?, ok: boolean }
+export type ClassifyStats = { model: string, calls: { ClassifyCall } }
 
 -- Block-side UI state, one per roster block (the Mac and the phone share it).
 export type View = "agents" | "projects"
@@ -2493,6 +2536,8 @@ export type ViewCtx = {
 	-- The classifier's last failure (kv `classifier_v1`), read by the roster
 	-- while the settings sheet is open.
 	classifier: ClassifierFailure?,
+	-- The classifier's last calls (kv `classifier_stats_v1`), read likewise.
+	classify_stats: ClassifyStats?,
 	-- Chosen repository projects in view. Their names already distinguish
 	-- them from other projects, including projects outside the current focus.
 	repo_projects: { LayerRepo }?,

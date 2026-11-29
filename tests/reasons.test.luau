@@ -164,6 +164,14 @@ do
 		return count == 4
 	end)())
 	check("classify_body: the model is the one asked for (a role too)", Reasons.classify_body(input, "@smol").model == "@smol")
+	local leveled = Reasons.classify_body(input, "mistral-api/zai-glm-5-3-flash:high")
+	check("classify_body: a selector's level is the reasoning effort, and leaves the model",
+		leveled.model == "mistral-api/zai-glm-5-3-flash" and leveled.reasoning_effort == "high")
+	local off = Reasons.classify_body(input, "openai-codex/gpt-6-luna:off")
+	check("classify_body: omp's off is the gateway's none", off.model == "openai-codex/gpt-6-luna" and off.reasoning_effort == "none")
+	local named = Reasons.classify_body(input, "nanogpt/deepseek/deepseek-v4.1-flash:thinking")
+	check("classify_body: a suffix that is no level stays in the model, at the default effort",
+		named.model == "nanogpt/deepseek/deepseek-v4.1-flash:thinking" and named.reasoning_effort == C.CLASSIFY.reasoning)
 end
 
 -- after_text, who, fit_blocks --------------------------------------------------------
@@ -531,6 +539,17 @@ do
 	check("read_classifier keeps recheck", (C.read_classifier({ kind = "transport", why = "x", at = 1, recheck = true }) :: any).recheck == true and (C.read_classifier({ kind = "transport", why = "x", at = 1, recheck = "yes" }) :: any).recheck == nil)
 	local read = C.read_classifier({ kind = "transport", why = "x", at = 1, model = M, pause_until = 5 })
 	check("read_classifier keeps pause_until, and drops a bad one", read ~= nil and read.pause_until == 5 and (C.read_classifier({ kind = "transport", why = "x", at = 1, pause_until = "soon" }) :: any).pause_until == nil)
+	-- The classifier's last calls (kv classifier_stats_v1).
+	local s = C.classify_stats_after(nil, M, { ms = 1, ok = true })
+	for n = 2, C.CLASSIFY_STATS_N + 5 do
+		s = C.classify_stats_after(s, M, { ms = n, ok = true })
+	end
+	check("classify_stats_after keeps the newest CLASSIFY_STATS_N calls of one model, newest last",
+		#s.calls == C.CLASSIFY_STATS_N and s.calls[1].ms == 6 and s.calls[#s.calls].ms == C.CLASSIFY_STATS_N + 5)
+	local other = C.classify_stats_after(s, "other/model", { ms = 9, out = 10, ok = false })
+	check("classify_stats_after starts anew for another model", other.model == "other/model" and #other.calls == 1 and other.calls[1].out == 10)
+	local read_back = C.read_classify_stats({ model = M, calls = { { ms = 5, ok = true }, { ms = "x", ok = true }, { ms = 6, out = "y", ok = false } } })
+	check("read_classify_stats drops a bad call and a bad token count", read_back ~= nil and #read_back.calls == 2 and read_back.calls[2].out == nil and C.read_classify_stats({ calls = {} }) == nil)
 end
 
 T.done()

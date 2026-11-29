@@ -431,6 +431,51 @@ local function failure_note(ctx: any, current: string): any?
 	return U.el("div", { class = "ar-set-h", key = "note" }, { U.text("ar-fail", text, "t") })
 end
 
+-- What makes a good classifier model and effort, behind the row's ⓘ:
+-- the limits and how efforts behave, with no model names or prices that go
+-- stale (dev/research/model-bench, 2026-11-29).
+local INFO = {
+	"A good classifier answers in under 14 seconds and in under 4,000 tokens. A slower or longer answer is dropped, and phrase rules read that turn.",
+	"End a model with an effort, such as :low or :high. With no effort, a model and every role run at low. Low suits most models: in tests, more effort seldom read turns better and often ran past the time limit.",
+	"The same effort can mean different things on different providers. A model that cannot turn its thinking off is slow at every effort.",
+}
+
+-- The line under the classifier model with its last calls (ctx.classify_stats,
+-- kv `classifier_stats_v1`), while they are of the model the setting names
+-- now, or nil: their median and slowest time, the most output tokens of the
+-- production limit, and how many answers Simul dropped.
+local function stats_note(ctx: any, current: string): any?
+	local stats: C.ClassifyStats? = ctx.classify_stats
+	if stats == nil or stats.model ~= current or #stats.calls == 0 then
+		return nil
+	end
+	local times: { number } = {}
+	local most: number? = nil
+	local dropped = 0
+	for _, call in stats.calls do
+		table.insert(times, call.ms)
+		if call.out ~= nil then
+			most = math.max(most or 0, call.out)
+		end
+		if not call.ok then
+			dropped += 1
+		end
+	end
+	table.sort(times)
+	local n = #times
+	local median = if n % 2 == 1 then times[(n + 1) // 2] else (times[n // 2] + times[n // 2 + 1]) / 2
+	local function secs(ms: number): string
+		return string.format("%.1f s", ms / 1000)
+	end
+	local parts = { string.format("Last %d call%s: median %s, slowest %s", n, if n == 1 then "" else "s", secs(median), secs(times[n])) }
+	if most ~= nil then
+		table.insert(parts, string.format("up to %d of %d tokens", most, C.CLASSIFY.max_tokens))
+	end
+	table.insert(parts, string.format("%d dropped", dropped))
+	local U = require("./ui")
+	return U.text("ar-set-h", table.concat(parts, ", "), "stats")
+end
+
 -- The settings row `i` (Sheets.SETTINGS) for the classifier's model.
 function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string): any
 	local U = require("./ui")
@@ -504,7 +549,15 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 		key = "row-" .. i,
 		class = "ar-set ar-choice-setting ar-mp-row" .. (if sheet.sel == i then " is-cur" else ""),
 	}, {
-		U.div("ar-set-b", { U.text("ar-set-l", label), U.text("ar-set-h", hint), failure_note(ctx, current) }, "b"),
+		U.div("ar-set-b", (function(): { any }
+			local kids: { any } = {
+				U.div("ar-set-top", { U.text("ar-set-l", label), require("./info").mark(ctx.ui, "classify-model", "About the classifier model", INFO, { align = "start" }) }, "top"),
+				U.text("ar-set-h", hint),
+			}
+			table.insert(kids, stats_note(ctx, current))
+			table.insert(kids, failure_note(ctx, current))
+			return kids
+		end)(), "b"),
 		U.div("ar-set-r is-wide ar-mp-r", right, "r"),
 		list,
 	})

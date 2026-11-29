@@ -315,13 +315,35 @@ function Reasons.classify_prompt(input: ClassifyInput): string
 	})
 end
 
+-- The thinking levels a selector may end with (`provider/id:high`). omp's
+-- gateway uses the selector for the model only and drops the suffix, so the
+-- body carries the level as `reasoning_effort` instead; omp's `off` is the
+-- gateway's `none`. Any other suffix stays part of the selector (a model id
+-- such as `…:thinking`), and a role (`@smol`) never has one.
+local LEVELS: { [string]: string } = {
+	off = "none", none = "none", minimal = "minimal", low = "low",
+	medium = "medium", high = "high", xhigh = "xhigh", max = "max",
+}
+
+-- The model and the reasoning effort for a selector: its own level when it
+-- ends with one, else Contracts.CLASSIFY.reasoning.
+function Reasons.model_effort(model: string): (string, string)
+	local base, suffix = string.match(model, "^([^@].*):([%a]+)$")
+	local level = if suffix ~= nil then LEVELS[suffix] else nil
+	if base ~= nil and level ~= nil then
+		return base, level
+	end
+	return model, C.CLASSIFY.reasoning
+end
+
 -- The chat-completions body for `model` (a selector or an omp role).
 function Reasons.classify_body(input: ClassifyInput, model: string): { [string]: any }
+	local selector, effort = Reasons.model_effort(model)
 	return {
-		model = model,
+		model = selector,
 		messages = { { role = "user", content = Reasons.classify_prompt(input) } },
 		max_tokens = C.CLASSIFY.max_tokens,
-		reasoning_effort = C.CLASSIFY.reasoning,
+		reasoning_effort = effort,
 	}
 end
 

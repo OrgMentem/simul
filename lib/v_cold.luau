@@ -1071,7 +1071,7 @@ function V.settings_rows(ctx: any): { any }
 	-- 2026-11-18: "log the ask rate"): sends with the summary and no plan,
 	-- the ones Simul asked about, the recommendations taken. It sat on its
 	-- own line over the rows until 0.291.0: a count, not a setting.
-	local ask = { U.div("ar-cold-set-top", { U.text("ar-set-l", "Ask about the summary"),
+	local ask = { U.div("ar-set-top", { U.text("ar-set-l", "Ask about the summary"),
 		require("./info").mark(ctx.ui, "cold-ask", "About the recommendation", {
 			"The judge role in omp checks if your message needs details the agent cannot recover. The recommendation can be wrong.",
 			"When unsure asks if the judge is uncertain or gives no answer. Without an answer, Simul checks which names and paths the summary keeps. If a cached copy is available, Simul weighs cost and room and asks unless you choose Never. A model or role change during the check makes Simul ask.",

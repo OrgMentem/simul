@@ -454,26 +454,28 @@
 }
 /* Context and cache lines, as omp's composer line. Tern's `meter` look is undone.
    The context line's role is `ar.context`, or `ar.context.model…` when it names
-   the model (U.context_line); the shared rules match the prefix. */
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'],
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] {
+   the model (U.context_line); the shared rules match the prefix. One nest for
+   the roster's prefix (Tern counts the styles' bytes). */
+[data-surface^='plugin.simul.'] {
+& .sf-meter[data-role^='ar.context'],
+& .sf-meter[data-role='ar.cache'] {
 	display: block;
 	position: relative;
 	flex: none;
 	height: 14px;
 	gap: 0;
 }
-[data-surface^='plugin.simul.'] .ar-card > .sf-meter[data-role^='ar.context'] {
+& .ar-card > .sf-meter[data-role^='ar.context'] {
 	margin-bottom: 10px;
 }
-[data-surface^='plugin.simul.'] .ar-card > .sf-meter[data-role^='ar.context']:last-child {
+& .ar-card > .sf-meter[data-role^='ar.context']:last-child {
 	margin-bottom: 0;
 }
-[data-surface^='plugin.simul.'] .sf-meter.unknown[data-role^='ar.context'] {
+& .sf-meter.unknown[data-role^='ar.context'] {
 	height: 6px;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-track,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
+& .sf-meter[data-role^='ar.context'] .sf-mt-track,
+& .sf-meter[data-role='ar.cache'] .sf-mt-track {
 	position: absolute;
 	left: 0;
 	right: 0;
@@ -481,30 +483,30 @@
 	min-width: 0;
 	border-radius: 0;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
+& .sf-meter[data-role='ar.cache'] .sf-mt-track {
 	bottom: auto;
 	height: 4px;
 	background: color-mix(in srgb, var(--t1) 9%, transparent);
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-fill,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-fill {
+& .sf-meter[data-role^='ar.context'] .sf-mt-fill,
+& .sf-meter[data-role='ar.cache'] .sf-mt-fill {
 	border-radius: 0;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-fill {
+& .sf-meter[data-role='ar.cache'] .sf-mt-fill {
 	background-color: color-mix(in srgb, var(--t1) 42%, transparent);
 }
-[data-surface^='plugin.simul.'] .ar-card-cache.is-expiring .sf-mt-fill {
+& .ar-card-cache.is-expiring .sf-mt-fill {
 	background-color: var(--bad);
 }
 /* Rail as a 1px border on a 3px box: iOS drew none until a tap (2026-11-06). */
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-track {
+& .sf-meter[data-role^='ar.context'] .sf-mt-track {
 	height: 3px;
 	box-sizing: border-box;
 	background: none;
 	border-bottom: 1px solid color-mix(in srgb, var(--t1) 9%, transparent);
 	overflow: visible;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'] .sf-mt-fill {
+& .sf-meter[data-role^='ar.context'] .sf-mt-fill {
 	top: 0;
 	bottom: -1px;
 	height: auto;
@@ -512,21 +514,19 @@
 	background: none;
 	border-bottom: 1px solid color-mix(in srgb, var(--t1) 42%, transparent);
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-level='bad'] .sf-mt-fill {
+& .sf-meter[data-role^='ar.context'][data-level='bad'] .sf-mt-fill {
 	background: none;
 	border-bottom-color: var(--bad);
 }
 /* omp resolves both colour steps for the current model and settings. */
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-level='warn'] .sf-mt-fill {
+& .sf-meter[data-role^='ar.context'][data-level='warn'] .sf-mt-fill {
 	background: none;
 	border-bottom-color: var(--warn);
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context'][data-level='warn'] .sf-mt-lbl {
+& .sf-meter[data-role^='ar.context'][data-level='warn'] .sf-mt-lbl {
 	color: var(--warn);
 	opacity: 1;
 }
-/* The labels: one nest for their shared prefix (Tern counts the styles' bytes). */
-[data-surface^='plugin.simul.'] {
 & .sf-meter[data-role^='ar.context'] .sf-mt-lbl,
 & .sf-meter[data-role^='ar.context'] .sf-mt-total,
 & .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
@@ -569,13 +569,12 @@
 & .ar-card-cache.is-full .sf-mt-total {
 	display: none;
 }
-}
 /* Prefer the right until the rendered text cannot clear the percent.
    A zero-height spacer reserves the percent and its 8px gap. Flex wrapping
    moves the total to the left without moving it down: the empty first line
    has zero height. Cap it to the larger side only when neither side fits.
    Inner width I = W - 24px; percent starts at v × (I - 32px). */
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context.model'] {
+& .sf-meter[data-role^='ar.context.model'] {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: space-between;
@@ -584,12 +583,12 @@
 	box-sizing: border-box;
 	padding: 0 12px;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context.model']::before {
+& .sf-meter[data-role^='ar.context.model']::before {
 	content: '';
 	flex: 0 0 calc(40px + var(--sf-meter) * (100% - 32px));
 	height: 0;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role^='ar.context.model'] .sf-mt-total {
+& .sf-meter[data-role^='ar.context.model'] .sf-mt-total {
 	position: relative;
 	left: auto;
 	right: auto;
@@ -599,28 +598,30 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+}
 .ar-card-cache {
 	flex: none;
 	background: var(--ar-head);
 }
 /* Bar meets the band (user, 2026-11-06: "remove the gap"). */
-[data-surface^='plugin.simul.'] .ar-card-cache {
+[data-surface^='plugin.simul.'] {
+& .ar-card-cache {
 	position: relative;
 	z-index: 1;
 	overflow: visible;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] {
+& .sf-meter[data-role='ar.cache'] {
 	height: 4px;
 	overflow: visible;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-track {
+& .sf-meter[data-role='ar.cache'] .sf-mt-track {
 	top: 0;
 	right: 0;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
+& .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
 	top: -12px;
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-total {
+& .sf-meter[data-role='ar.cache'] .sf-mt-total {
 	display: none;
 }
 /* omp's idle compaction on the cache line (lib/ui.luau U.cache_line,
@@ -629,22 +630,22 @@
    is what a reply costs. The stretch from omp's compaction point to cold is
    dashed in that colour: there a reply finds the full context cached behind
    a summary, and Simul restores it first. The mark stands at the point. */
-[data-surface^='plugin.simul.'] .ar-card-cache {
+& .ar-card-cache {
 	--ar-cf: color-mix(in srgb, var(--t1) 42%, transparent);
 }
-[data-surface^='plugin.simul.'] .ar-card-cache.is-expiring {
+& .ar-card-cache.is-expiring {
 	--ar-cf: var(--bad);
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-part {
+& .sf-meter[data-role='ar.cache'] .sf-mt-part {
 	border-radius: 0;
 	background-color: var(--ar-cf);
 }
 /* A meter with one part draws it as its fill (`.sf-mt-fill.hatch`): the line after the compaction. */
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] :is(.sf-mt-part, .sf-mt-fill).hatch {
+& .sf-meter[data-role='ar.cache'] :is(.sf-mt-part, .sf-mt-fill).hatch {
 	background-color: transparent;
 	background-image: repeating-linear-gradient(90deg, var(--ar-cf) 0 3px, transparent 3px 5px);
 }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.cache'] .sf-mt-mark {
+& .sf-meter[data-role='ar.cache'] .sf-mt-mark {
 	top: 0;
 	bottom: -4px;
 	width: 2px;
@@ -652,6 +653,7 @@
 	border-radius: 0;
 	background: var(--t2);
 	box-shadow: none;
+}
 }
 /* The moment omp compacts the agent while idle (lib/ui.luau spark,
    lib/idle.luau Idle.moment): its compaction icon springs from the mark once.
@@ -2692,13 +2694,21 @@
    `.ar-card` outranks the carousel's `.ar-card.cs-n0 > * { flex: 0 1 auto }`
    (carousel.css, short and stacked layouts), which shrank the row to its
    4 px of padding on a phone on its side.
-   --raise: Tern fills the picked tab with light-dark(--card, --raise). In
-   dark, --raise sits at the row's own shade on a card's --tv-bg, so only
-   the text colour and a 0.5 px rim told it apart on the Mac (user,
-   2026-11-29: "only text colour tells which is active"). The text at 14%
-   gives it the raised look the iPhone shows; light keeps the white --card.
-   Neutral, not the accent: blue means the selected card. */
-.ar-card.ar-crew [data-role='ar.crew-tabs'] { --m: 10px; --raise: rgb(from var(--t1) r g b / 14%); flex: none; margin: 8px var(--m); max-width: calc(100% - 2 * var(--m)); overflow-x: auto; }
+   The tabs are Simul's buttons in the look of Tern's segmented tabs (a native
+   tab's label takes spans only, and Tern drops its own sf- classes): the
+   well, the picked tab raised by the text at 14% in dark (user, 2026-11-29:
+   "only text colour tells which is active"), the white card in light.
+   Neutral, not the accent: blue means the selected card. Each tab carries
+   its member's cache line along its top edge, as the card's own top line:
+   the text at 42%, the error colour near cold. */
+.ar-card.ar-crew [data-role='ar.crew-tabs'] { --m: 10px; display: flex; align-self: flex-start; gap: 2px; flex: none; margin: 8px var(--m); max-width: calc(100% - 2 * var(--m)); overflow-x: auto; padding: 2px; border-radius: 9px; box-sizing: border-box; background: var(--l1); }
+.ar-card.ar-crew .ar-ct { position: relative; display: flex; flex: none; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 7px; overflow: hidden; font: 500 13px/1 var(--sans); color: var(--t3); white-space: nowrap; }
+.ar-card.ar-crew .ar-ct:is(:hover, .is-on) { color: var(--t1); }
+.ar-card.ar-crew .ar-ct.is-on { background: light-dark(var(--card), rgb(from var(--t1) r g b / 14%)); box-shadow: 0 0 0 .5px var(--l2), 0 1px 2px rgb(0 0 0 / 12%); }
+.ar-ct > .is-n { color: var(--warn); }
+.ar-crew-ttl { position: absolute; inset: 0 0 auto; height: 2px; background: rgb(from var(--t1) r g b / 9%); }
+.ar-crew-ttl > i { display: block; height: 100%; background: rgb(from var(--t1) r g b / 42%); }
+.ar-crew-ttl.is-expiring > i { background: var(--bad); }
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
 @media (max-width: 520px) {
 	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 6px; --m: 6px; }

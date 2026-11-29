@@ -3,14 +3,7 @@
 local C = require("./contracts")
 local U = require("./ui")
 local Model = require("./model")
-local Palette = require("./palette")
 local Crew = {}
-
--- The span style token nearest each palette tone, for the member tabs (a
--- native `tabs` label is spans, and Tern keeps only its own tokens). The ask
--- and do hues and the muted tone have none: those draw "strong", the text
--- colour, apart from the muted grey of an idle member.
-local TONE_SPAN: { [string]: string } = { stuck = "error", you = "warning", now = "warning", done = "success" }
 
 function Crew.find(list: C.List?, root: number?): C.Crew?
 	for _, crew in if list ~= nil then list.crews or {} else {} do
@@ -190,22 +183,36 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local main = U.el("button", { key = "main", class = "ar-card-main ar-crew-head", actions = { click = "head=" .. root.pane } }, head)
 	table.insert(kids, main)
 	if open and picked ~= nil then
-		local items = {}
+		-- The member tabs: Simul's own buttons in Tern's segmented look (a
+		-- native tab's label takes spans only), each with its cache's time
+		-- left as a line along its top edge (user, 2026-11-29: "just the top
+		-- line for cache ttl", prototype/crew-tab-meters).
+		local tabs = {}
 		for _, pane in Crew.order(crew) do
 			local member = Crew.agent(ctx.list, pane)
 			if member ~= nil then
 				local needs = table.find(crew.needs, pane) ~= nil
-				-- A member that needs you: its reason's tone as near as a span
-				-- style token can say it (TONE_SPAN; Tern drops other tokens).
-				local style = if needs then TONE_SPAN[Palette.mark(ctx.settings.palette, member.reason).tone] or "strong"
-					elseif member.state == "working" then "accent" else "muted"
-				table.insert(items, { id = root.pane .. ":" .. pane, label = {
-					{ t = "● ", s = style },
-					{ t = names[pane] or Crew.short(member) }, { t = if needs then " · 1" elseif member.loose then " · loose" else "", s = if needs then style else "warning" },
-				} })
+				local line = Model.cache_line(member.cache, ctx.now)
+				local name = names[pane] or Crew.short(member)
+				local label = {
+					U.el("span", { key = "dot", class = "ar-crew-dot " .. U.lane_class(member.lane, member, ctx.settings.palette) }),
+					U.text("", name, "name"),
+				}
+				if needs or member.loose then table.insert(label, U.text("is-n", if needs then "· 1" else "· loose", "n")) end
+				if line ~= nil then
+					table.insert(label, U.el("i", { key = "ttl", class = "ar-crew-ttl" .. (if line.tone == "expiring" then " is-expiring" else "") }, {
+						U.el("i", { key = "f", class = Model.width_class(line.value) }),
+					}))
+				end
+				table.insert(tabs, U.el("button", {
+					key = "t" .. pane,
+					class = "ar-ct" .. (if pane == picked.pane then " is-on" else ""),
+					title = if line ~= nil then name .. " · cache " .. line.left .. " left" else name,
+					actions = { click = "crew-pick=" .. root.pane .. ":" .. pane },
+				}, label))
 			end
 		end
-		table.insert(kids, U.node("tabs", { key = "crew-tabs", role = "ar.crew-tabs", variant = "segmented", active = root.pane .. ":" .. picked.pane, items = items, actions = { click = "crew-pick" } }))
+		table.insert(kids, U.el("div", { key = "crew-tabs", role = "ar.crew-tabs" }, tabs))
 		if picked.loose then table.insert(kids, Crew.loose_actions(ctx, picked, names)) end
 		local member_ctx = table.clone(ctx)
 		member_ctx.ui = table.clone(ctx.ui)

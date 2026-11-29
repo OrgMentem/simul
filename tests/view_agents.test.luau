@@ -2406,7 +2406,7 @@ do
 	local crew_card = Fake.by_class(tree, "ar-crew")[1]
 	check("the crew keeps one cache edge first with its root's header action", crew_card.c[1].p.key == "cache"
 		and Fake.act(crew_card.c[1]) == "head=106" and #Fake.by_class(crew_card, "ar-card-cache") == 1)
-	check("crew tabs default to first need", Fake.by_key(tree, "crew-tabs").p.active == "106:101")
+	check("crew tabs default to first need", Fake.by_key(Fake.by_key(tree, "crew-tabs"), "t101").p.class == "ar-ct is-on")
 	check("crew body actions name picked member", table.find(acts_under(Fake.by_class(tree, "ar-crew")[1]), "sheet-close=101") ~= nil)
 	check("a crew counts once, in its card's lane", Top.counts(ctx.list).needs == #Model.lane(ctx.list, "needs")
 		and Top.counts(ctx.list).working == #Model.lane(ctx.list, "working") and Top.counts(ctx.list).idle == #Model.lane(ctx.list, "idle"))
@@ -2419,7 +2419,7 @@ do
 	local half_n = if half ~= nil then Fake.by_key(half, "n") else nil
 	check("the lane toggle adds them to the working cards", half_n ~= nil and half_n.p.text == tostring(#Model.lane(ctx.list, "working")) .. "+2")
 	ctx.list.facts.in_crews = in_crews
-	local lamps = Fake.by_class(tree, "ar-crew-dot")
+	local lamps = Fake.by_class(Fake.by_class(tree, "ar-crew-heading")[1], "ar-crew-dot")
 	check("the crew header has a lamp per worker in its own lane, and no pointer row elsewhere", #lamps == 2
 		and #Fake.by_class(tree, "ar-crew-pointer") == 0)
 	Crew.choose(ctx.ui, ctx.list, 106, 106)
@@ -2502,10 +2502,7 @@ do
 	ctx.ui.open = 106
 	Crew.choose(ctx.ui, ctx.list, 106, 104)
 	local open_tree = app_of(ctx)
-	local tab_label = ""
-	for _, item in Fake.by_key(open_tree, "crew-tabs").p.items do
-		if item.id == "106:104" then for _, part in item.label do tab_label ..= part.t end end
-	end
+	local tab_label = Fake.text(Fake.by_key(Fake.by_key(open_tree, "crew-tabs"), "t104"))
 	local acts = acts_under(Fake.by_class(open_tree, "ar-crew-acts")[1] or {})
 	check("its tab says loose, and close and land sit under the tabs", string.find(tab_label, "· loose", 1, true) ~= nil
 		and table.find(acts, "sheet-close=104") ~= nil and table.find(acts, "crew-land=104") == nil)

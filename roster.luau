@@ -7269,10 +7269,6 @@ tern.block.define("roster", {
 		if ev.ev == "select" and require("./lib/v_cold").select(roster, ev) then
 			-- The cold choices' drawer in the card: a step's tab or a row.
 			return
-		elseif ev.ev == "select" and string.find(ev.id or "", "crew-tabs", 1, true) ~= nil then
-			perform(roster, "crew-pick", (ev :: any).item, nil, nil)
-			cx:render()
-			return
 		elseif ev.ev == "select" and type((ev :: any).item) == "string" and string.match(ev.id or "", "%.l%-[^%.]+%.table") ~= nil then
 			-- A row of a layer's table card (lib/v_layer_shapes.luau): its
 			-- folder's line, as a tap on a list's line.

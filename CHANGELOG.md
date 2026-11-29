@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.301.0
+
+- **Each crew tab shows its member's cache** (user, 2026-11-29: "just the
+  top line for cache ttl"). An open crew card's member tabs carry a 2 px
+  line along their top edge: the time left on that member's prompt cache,
+  grey, red near cold, as on the card's own top line. A working member's
+  line stays full; a member without a cache has none. The tabs are now
+  Simul's own buttons in the segmented look (a native tab takes text
+  only); the picked tab keeps the raised fill of 0.300.1.
+
 ## Changes in 0.300.2
 
 - **A crew whose worker waits on its lead works** (user, 2026-11-29:

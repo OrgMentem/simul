@@ -3221,22 +3221,43 @@ local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?)
 				restarting[pane] = nil
 				if result.status == 0 then
 					table.insert(done, name)
+					local new = if own then tonumber(string.match(result.stdout, "%d+")) else nil
 					local ok_done, raw_done = pcall(tern.kv.get, RESTARTS_KEY)
 					local held = simul.restarts(if ok_done then raw_done else nil)
 					local mark = held[tostring(pane)]
+					local Kv = require("./lib/kv")
+					local carried = false
+					if new ~= nil and new ~= pane then
+						-- The agent now runs in the new pane: what Simul knows of
+						-- it by pane goes along (lib/moves.luau), while that pane
+						-- runs its session. The move is stored first, so a host
+						-- that reads the old mark done also reads where its agent
+						-- went. The spell moves now onto omp's idle start there,
+						-- else with the new pane's mark once a poll sees it.
+						local Moves = require("./lib/moves")
+						local session = if launch ~= nil and launch.file ~= nil then require("./lib/feed").session_id(launch.file :: string) else nil
+						local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
+						pcall(Kv.shared, tern, Moves.KEY, Moves.record(if ok_moves then raw_moves else nil, pane, new, os.time(), session))
+						local spells = simul.move_spell(load_since(), pane, new, mark, os.time())
+						if spells ~= nil then
+							carried = true
+							pcall(Kv.shared, tern, SINCE_KEY, spells)
+						end
+					end
 					if mark ~= nil then
 						mark.done = os.time()
-						-- The agent now runs in the new pane: its mark goes along,
-						-- so omp's start there is no finished turn and a turn the
+						-- Unless its spell moved, the mark goes along too, so
+						-- omp's start there is no finished turn and a turn the
 						-- restart came during stays one. That pane's first idle
-						-- settles it, as for a restart in a shell.
-						local new = if own then tonumber(string.match(result.stdout, "%d+")) else nil
-						if new ~= nil then
+						-- settles it, as for a restart in a shell, or takes the
+						-- old pane's spell (`from`).
+						if new ~= nil and not carried then
 							local moved = table.clone(mark)
 							moved.done = nil
+							moved.from = if new ~= pane then pane else nil
 							held[tostring(new)] = moved
 						end
-						pcall(require("./lib/kv").shared, tern, RESTARTS_KEY, held)
+						pcall(Kv.shared, tern, RESTARTS_KEY, held)
 					end
 				else
 					local reason = simul.restart_reason(result.status, result.timed_out, result.stderr or "", RESTART_TIMEOUT_MS // 1000)

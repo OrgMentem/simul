@@ -803,4 +803,81 @@ do
 	check("with no known subject such a report is classified", L.answered_lead(follow, nil) == nil)
 end
 
+-- A restart in a new pane (lib/moves.luau): the worker that reported to its
+-- lead keeps that report in the ledger under its new pane, so it stays idle
+-- in its lead's crew. Its report has no delivery receipt (an older writer),
+-- and the lead's later turn no longer holds the steer that took it.
+do
+	local Moves = require("../lib/moves")
+	local ledger
+	local lease_kv = {}
+	local api = { kv = {
+		get = function(key) return if key == C.LINKS_KEY then ledger else lease_kv[key] end,
+		set = function(key, value)
+			if key == C.LINKS_KEY then ledger = value else lease_kv[key] = value end
+		end,
+	} }
+	local primary = Primary.new(api, "a")
+	primary.tick(20); primary.tick(24)
+	local lineage = { parent_session = "s1", parent_pane = 1, reports_to = "parent", spawn_id = "sp2", at = 5 }
+	local worker = { at = 26, turn = "w", turn_at = 26, turn_started = 20, omp_session = "s2", lineage = lineage,
+		prompt_env = envelope("ask", 1, true), task = "ask",
+		handoffs = { { to = 1, at = 25, id = "rep", reply_to = "ask", expects_reply = false } } }
+	local lead = { at = 28, turn_started = 27, omp_session = "s1", steers = { envelope("rep", 2, false, "ask") } }
+	local states = { ["1"] = { state = "working", at = 27 }, ["2"] = { state = "idle", at = 26 } }
+	L.publish(api, { [1] = lead, [2] = worker }, states, { [1] = true, [2] = true }, 28)
+	lead = { at = 31, turn = "l", turn_at = 30.5, turn_started = 30, omp_session = "s1" }
+	states["1"] = { state = "idle", at = 30.5 }
+	L.publish(api, { [1] = lead, [2] = worker }, states, { [1] = true, [2] = true }, 31)
+	check("the ledger keeps the report its lead took in an earlier turn", ledger.turns["2"].reported == "rep" and ledger.turns["1"].started == 30)
+	local before = ledger
+	-- The worker now runs in pane 3; the window moved its spell there.
+	states["3"], states["2"] = states["2"], nil
+	L.publish(api, { [1] = lead, [3] = worker }, states, { [1] = true, [3] = true }, 32)
+	check("without the move the new pane has no report", ledger ~= before and (ledger.turns["3"] == nil or ledger.turns["3"].reported == nil))
+	ledger = before
+	L.publish(api, { [1] = lead, [3] = worker }, states, { [1] = true, [3] = true }, 32, nil, Moves.read({ schema = 1, panes = { ["2"] = { to = 3, at = 32 } } }, 32))
+	check("the move carries the report to the new pane", ledger.turns["3"].reported == "rep" and ledger.turns["2"] == nil)
+	local agents = {
+		[1] = agent(1, "idle", 30, "LEAD", {}, "done"),
+		[3] = spawned(agent(3, "idle", 20, "WORKER", worker.handoffs, "done"), 1),
+	}
+	agents[3].omp_session, agents[3].prompt_env, agents[3].task = "s2", worker.prompt_env, "ask"
+	local _, placed, list = step(agents, ledger, 33)
+	check("the moved worker stays idle in its lead's crew", placed[3].lane == "idle" and #list.crews == 1 and list.crews[1].root == 1)
+	-- The new pane later runs another session (`/new`): the edge the move
+	-- carried there goes, as the old pane's would have when it closed.
+	local carried = { schema = 1, turns = {}, panes = { ["1"] = { { from = 1, to = 3, at = 31, awaits = false, id = "late", moved = true },
+		{ from = 1, to = 3, at = 31, awaits = false, id = "own" } } } }
+	ledger = carried
+	L.publish(api, { [1] = lead, [3] = { at = 32, turn_started = 32, omp_session = "s9" } }, states, { [1] = true, [3] = true }, 32, nil, {}, { [3] = true })
+	check("a carried edge to a pane that runs another session goes", exact(ledger, "late") == nil and exact(ledger, "own") ~= nil)
+	-- A handoff the host first read after its receiver moved: Moves.facts
+	-- named the new pane, and the edge goes the same way.
+	ledger = nil
+	local sender = { at = 32, turn = "x", turn_at = 31, turn_started = 30, omp_session = "s1",
+		handoffs = Moves.facts({ handoffs = { { to = 2, at = 31, id = "fresh", expects_reply = true } } } :: any, { [2] = 3 }).handoffs }
+	L.publish(api, { [1] = sender, [3] = { at = 32, turn_started = 20, omp_session = "s2" } }, states, { [1] = true, [3] = true }, 32)
+	check("an edge made from a handoff read as going to the new pane is marked", exact(ledger, "fresh") ~= nil and exact(ledger, "fresh").moved == true)
+	-- The host no longer reads pane 2 as pane 3 then (Moves.read leaves the move out).
+	sender = table.clone(sender)
+	sender.handoffs = { { to = 2, at = 31, id = "fresh", expects_reply = true } }
+	L.publish(api, { [1] = sender, [3] = { at = 32, turn_started = 20, omp_session = "s9" } }, states, { [1] = true, [3] = true }, 32, nil, {}, { [3] = true })
+	check("it goes when that pane runs another session", exact(ledger, "fresh") == nil)
+end
+
+-- The ledger's edges and turn entries go where a moved agent runs now.
+do
+	local ledger = { schema = 1,
+		panes = { ["2"] = { { from = 2, to = 1, at = 30, awaits = true, id = "q" } }, ["1"] = { { from = 1, to = 2, at = 20, awaits = false, id = "go" } } },
+		turns = { ["2"] = { started = 20, from = 1, reported = "rep" }, ["1"] = { started = 10, env = envelope("x", 2, false), from = 2 },
+			["5"] = { started = 40, reported = "old" }, ["6"] = { started = 41 } } }
+	local moved = L.move(ledger, { [2] = 3, [5] = 6 })
+	check("edges name the new pane", exact(moved, "q").from == 3 and exact(moved, "go").to == 3 and moved.panes["2"] == nil)
+	check("turn entries move with their sender and envelope", moved.turns["3"].reported == "rep" and moved.turns["1"].from == 3 and moved.turns["1"].env.from_pane == 3)
+	check("a new pane's own entry for another turn stays", moved.turns["6"].started == 41 and moved.turns["5"] == nil)
+	check("the stored ledger is left as it was", ledger.turns["1"].from == 2 and ledger.panes["2"][1].from == 2)
+	check("a ledger that names no moved pane is the same value", L.move(ledger, { [9] = 10 }) == ledger)
+end
+
 T.done()

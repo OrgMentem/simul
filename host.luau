@@ -215,7 +215,10 @@ local channel = publish.channel()
 -- `looked` is when it last was; `program` is what `tern inspect` said each
 -- pane runs. `latest` and `bin` are the newest omp and its binary; `latest_at`
 -- when Tern's state file was last read, `version_at` when `omp --version` last
--- ran. `dirty` asks for `versions` to be built and compared again.
+-- ran. `dirty` asks for `versions` to be built and compared again. `moves`
+-- is each pane an agent moved out of with its pane now, `parted` what this
+-- run knew of each pane that closed in the last Moves.PARTED_S: its facts and
+-- its reason (lib/moves.luau).
 local Proc = {
 	info = {} :: { [number]: any },
 	due = {} :: { [number]: number },
@@ -228,6 +231,8 @@ local Proc = {
 	dirty = false,
 	restored = { turns = false, cache = false, past = fixture.enabled },
 	restore_at = -math.huge,
+	moves = {} :: { [number]: number },
+	parted = {} :: { [number]: { facts: Contracts.TurnFacts?, settled: { turn: string, reason: Contracts.Reason, at: number? }?, at: number } },
 }
 local versions_at = -math.huge
 local versions_busy = false
@@ -373,6 +378,13 @@ local function relink()
 		end
 		for pane, match in cache.fallback(panes, exact, newest) do
 			put(pane, match.via, match.path)
+		end
+		-- A link that goes keeps its facts a while; drop_pane adds its reason
+		-- (lib/moves.luau).
+		for pane, link in links do
+			if out[pane] == nil and link.facts ~= nil then
+				Proc.parted[pane] = { facts = link.facts, at = os.time() }
+			end
 		end
 		links = out
 		-- A link that went or came changes what `turns_v2` and `versions` hold.
@@ -939,16 +951,18 @@ local function publish_turns()
 		return
 	end
 	turns_dirty = false
-	-- Each pane's facts: this run's read, else what the last run stored.
+	-- Each pane's facts: this run's read, else what the last run stored, with
+	-- the panes agents moved out of read as their panes now.
+	local moves = require("./lib/moves")
 	local facts_of: { [number]: Contracts.TurnFacts } = {}
 	for pane, link in sources() do
 		if link.facts ~= nil then
-			facts_of[pane] = link.facts :: Contracts.TurnFacts
+			facts_of[pane] = moves.facts(link.facts :: Contracts.TurnFacts, Proc.moves)
 		end
 	end
 	for pane, facts in carried_turns do
 		if facts_of[pane] == nil then
-			facts_of[pane] = facts
+			facts_of[pane] = moves.facts(facts, Proc.moves)
 		end
 	end
 	local order: { number } = {}
@@ -1404,8 +1418,19 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 		return
 	end
 	-- After a reload: the reason stored for this very turn is reused, so the
-	-- turn is not judged again. Checked once per pane, on its first fold.
+	-- turn is not judged again. Checked once per pane, on its first fold. The
+	-- same goes for the turn of the same session in a pane that closed a moment
+	-- ago: a restart started its agent again in this pane (lib/moves.luau).
 	local seed = stored[pane]
+	if seed == nil and settled[pane] == nil and facts.omp_session ~= nil then
+		for old, gone in Proc.parted do
+			if old ~= pane and gone.settled ~= nil and gone.settled.turn == turn
+				and gone.facts ~= nil and gone.facts.omp_session == facts.omp_session then
+				seed = gone.settled
+				break
+			end
+		end
+	end
 	if seed ~= nil then
 		stored[pane] = nil
 		if seed.turn == turn and settled[pane] == nil then
@@ -1685,6 +1710,19 @@ end
 
 -- Forgets what is kept for a pane that has no transcript link any more.
 local function drop_pane(pane: number)
+	-- Kept a while: a restart may start this pane's agent again in another
+	-- pane, which takes its reason and, while the restart runs, its place in
+	-- the links ledger (lib/moves.luau).
+	local link = sources()[pane]
+	local prior = Proc.parted[pane]
+	local facts = if link ~= nil and link.facts ~= nil then link.facts
+		elseif carried_turns[pane] ~= nil then carried_turns[pane]
+		elseif prior ~= nil then prior.facts
+		else nil
+	local reason = settled[pane] or (if prior ~= nil then prior.settled else nil)
+	if facts ~= nil or reason ~= nil then
+		Proc.parted[pane] = { facts = facts, settled = reason, at = os.time() }
+	end
 	Transcript.forget(pane)
 	settled[pane] = nil
 	attempted[pane] = nil
@@ -3766,8 +3804,8 @@ local function step()
 	end
 	for pane in links do
 		if not seen[pane] then
-			links[pane] = nil
 			drop_pane(pane)
+			links[pane] = nil
 		end
 	end
 	-- A pane that closed before this run linked it carries nothing.
@@ -3798,13 +3836,62 @@ local function step()
 		run_tails(now, since)
 	end
 	publish_cli()
+	-- Every pane id the facts give for a pane an agent moved out of reads as
+	-- its pane now (lib/moves.luau), in `turns_v2` and in the links ledger,
+	-- while that pane runs the agent's session.
+	local Moves = require("./lib/moves")
+	local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
+	local moves, others = Moves.read(if ok_moves then raw_moves else nil, now, function(pane: number): string?
+		local link = sources()[pane]
+		local facts = if link ~= nil and link.facts ~= nil then link.facts else carried_turns[pane]
+		return if facts ~= nil then facts.omp_session else nil
+	end)
+	if not Moves.same(moves, Proc.moves) then
+		Proc.moves = moves
+		turns_dirty = true
+	end
+	for pane, gone in Proc.parted do
+		if now - gone.at > Moves.PARTED_S then
+			Proc.parted[pane] = nil
+		end
+	end
 	publish_cache(now, since)
 	step_turns()
-	local crew_facts: { [number]: Contracts.TurnFacts } = table.clone(carried_turns)
-	for pane, link in sources() do
-		if link.facts then crew_facts[pane] = link.facts end
+	-- While a restart in a new pane runs, its old pane stays in the ledger
+	-- with the facts it had, so its edges and reports are there to carry once
+	-- the window records the move.
+	local crew_facts: { [number]: Contracts.TurnFacts } = {}
+	for pane, facts in carried_turns do
+		crew_facts[pane] = Moves.facts(facts, Proc.moves)
 	end
-	Links.publish(host_api, crew_facts, since, seen, now, titles)
+	for pane, link in sources() do
+		if link.facts then crew_facts[pane] = Moves.facts(link.facts, Proc.moves) end
+	end
+	local present = seen
+	local function hold(pane: number, gone: any)
+		if present == seen then present = table.clone(seen) end
+		present[pane] = true
+		crew_facts[pane] = Moves.facts(gone.facts :: Contracts.TurnFacts, Proc.moves)
+	end
+	-- window.luau RESTARTS_KEY: a mark not yet `done` is a restart that runs.
+	local ok_restarts, raw_restarts = pcall(tern.kv.get, "restarts")
+	for key, mark in simul.restarts(if ok_restarts then raw_restarts else nil) do
+		local pane = tonumber(key)
+		local gone = if pane ~= nil then Proc.parted[pane] else nil
+		if pane ~= nil and gone ~= nil and gone.facts ~= nil and not seen[pane] and mark.done == nil
+			and Proc.moves[pane] == nil and now - mark.began < Moves.PARTED_S then
+			hold(pane, gone)
+		end
+	end
+	-- A move waits for its new pane's facts (Links.publish): the old pane
+	-- stays until then.
+	for old, new in Proc.moves do
+		local gone = Proc.parted[old]
+		if gone ~= nil and gone.facts ~= nil and not seen[old] and crew_facts[new] == nil then
+			hold(old, gone)
+		end
+	end
+	Links.publish(host_api, crew_facts, since, present, now, titles, Proc.moves, others)
 	if now - watch_at >= WATCH_EVERY then
 		watch_at = now
 		watch_export(now)

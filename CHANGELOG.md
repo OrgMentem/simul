@@ -1,5 +1,35 @@
 # Simul changelog
 
+## Changes in 0.296.0
+
+- **A restart in a new pane keeps the card's lane, reason and crew**
+  (user, 2026-11-29: after 19 agents restarted from omp 19.2.1 to 19.3.0
+  "they lost their kind classification … idle sessions moved to needs. crew
+  sessions were ungrouped"). An omp that is its pane's own program restarts
+  in a new pane, and Simul kept what it knew of an agent by pane id. The
+  new pane started with a fresh idle spell, so the card's time became the
+  transcript's last write (omp's idle compaction, about 55 minutes after the
+  turn) and the classified reason no longer matched the spell; a worker
+  lost the ledger's record that its lead took its report, and went to
+  needs you with its whole crew; the classifier read each turn again.
+  - The window that runs the restart records the move in `moves_v1`
+    (`lib/moves.luau`, with the agent's session) and moves the old pane's
+    spell onto omp's idle start in the new pane (`simul.move_spell`), at
+    once or, when no poll has listed the new pane yet, through the new
+    pane's restart mark (`from`). A turn that already ran there keeps its
+    own spell.
+  - The host keeps a closed pane's facts and reason for two minutes. A new
+    pane with the same session's turn takes that reason. The old pane keeps
+    its place in the links ledger while the restart runs and until the new
+    pane has facts. Then the ledger's edges and turn entries go to the new
+    pane (`Links.move`), and every pane id a feed or transcript still gives
+    for the old pane reads as the new one, in `turns_v2` and in the ledger
+    (a lead's steers from its worker, a worker's envelope from its lead),
+    while the new pane runs the session the move recorded. When it runs
+    another (`/new`), the edges the move carried there go.
+  - A restart in a shell keeps its pane and was not affected.
+  - `tests/moves.test.luau`, `tests/links.test.luau`, `tests/simul.test.luau`.
+
 ## Changes in 0.295.0
 
 - **The classifier model can name its effort** (user, 2026-11-29). A

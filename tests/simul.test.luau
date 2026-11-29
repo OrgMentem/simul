@@ -1571,6 +1571,46 @@ do
 	check("the turn ends with the spell", simul.track(reread, { { pane = 1, state = "working" } }, 200)["1"].turn == nil)
 end
 
+-- move_spell: a restart in a new pane takes the old pane's idle spell along,
+-- so the card keeps its lane, its time and the user's dismissal there.
+do
+	local since: simul.Since = {
+		["1"] = { state = "idle", at = 90, seen = 100, from = "working", from_at = 50, looked = true, result = "done" },
+		["2"] = { state = "idle", at = 80, seen = 100, from = "working", dismissed = true },
+		["3"] = { state = "exited", at = 99, seen = 100, from = "idle", held = { state = "idle", at = 70, seen = 98, from = "working" } },
+		["11"] = { state = "idle", at = 104, seen = 104 }, -- omp's start in the new pane
+		["12"] = { state = "working", at = 104, seen = 104 },
+	}
+	local out = simul.move_spell(since, 1, 11, { began = 100, turn = true, looked = true }, 105) :: simul.Since
+	local moved = out["11"]
+	check("the moved spell keeps its start, the state before it and its result", moved.at == 90 and moved.from == "working" and moved.from_at == 50 and moved.result == "done")
+	check("the old pane's spell stays for a poll that still lists it", out["1"] ~= nil)
+	local card = agent(11, "idle", moved.at, { from = moved.from, looked = moved.looked, restarted = moved.restarted, turn = moved.turn })
+	check("the finished turn stays in the queue as a restart's idle", moved.restarted == true and simul.needs_you(card) and not simul.unseen(card))
+	local dismissed = (simul.move_spell(since, 2, 11, { began = 100 }, 105) :: simul.Since)["11"]
+	check("a dismissed card stays dismissed", dismissed.dismissed == true and dismissed.turn == nil)
+	local held = (simul.move_spell(since, 3, 11, nil, 105) :: simul.Since)["11"]
+	check("the idle spell an exit holds moves, and its finished turn with it", held.state == "idle" and held.at == 70 and held.held == nil and held.turn == true)
+	check("a new pane whose agent already works keeps its own spell", simul.move_spell(since, 1, 12, nil, 105) == nil)
+	check("a pane with no spell moves nothing", simul.move_spell(since, 7, 11, nil, 105) == nil)
+	check("nothing moves onto a pane no poll has seen yet", simul.move_spell(since, 1, 13, nil, 105) == nil)
+	local ran = table.clone(since)
+	ran["11"] = { state = "idle", at = 104, seen = 104, from = "working", from_at = 103, result = "failed" }
+	check("a turn that already ended in the new pane keeps its spell", simul.move_spell(ran, 1, 11, nil, 105) == nil)
+
+	-- The new pane was not listed yet when the restart reported: its mark
+	-- (`from`) moves the spell once a poll sees omp's idle start there.
+	local early: simul.Since = { ["1"] = since["1"] }
+	local _, waiting = simul.settle_restarts(early, { ["13"] = { began = 100, turn = true, from = 1 } }, 105, 120, 10)
+	check("the mark waits for the new pane", waiting["13"] ~= nil)
+	early["13"] = { state = "idle", at = 106, seen = 106 }
+	local settled, left = simul.settle_restarts(early, { ["13"] = { began = 100, turn = true, from = 1 } }, 107, 120, 10)
+	check("omp's idle start there takes the old spell and settles the mark", left["13"] == nil and settled["13"].at == 90 and settled["13"].turn == true)
+	local looked = simul.move_spell({ ["2"] = since["2"], ["13"] = { state = "idle", at = 106, seen = 106, looked = true } }, 2, 13, { began = 100 }, 107) :: simul.Since
+	check("a look at the new pane before the move stays", looked["13"].looked == true)
+	check("the mark's old pane survives tern.kv", simul.restarts({ ["13"] = { began = 100, from = 1 } })["13"].from == 1)
+end
+
 -- State-chip taps use the same state-specific jump as the window commands.
 do
 	local rows = { agent(1, "waiting_input", 10), agent(2, "working", 20), agent(3, "idle", 30) }

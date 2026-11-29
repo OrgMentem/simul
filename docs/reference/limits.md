@@ -98,7 +98,8 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 
 - A [restart](troubleshooting.md) needs a local pane and a session file. If omp never replied, quit it in its pane instead.
 - A restart loses background jobs, unsent omp drafts, scrollback and variables set only for the original command.
-- An omp running directly as the pane's program restarts without shell setup. A shell that finds an older omp can restart that version.
+- An omp running directly as the pane's program restarts without shell setup, in a new pane that takes the old one's place. Its card keeps its lane, its time, its reason and its place in a crew there. A window that reloads during the restart does not move the card: it then shows the agent as a fresh idle, and a worker that reported to its lead can show in needs you until its next turn. A shell that finds an older omp can restart that version.
+- **Bring back**, or a session you resume yourself in another pane, does not move the card in this way.
 - Tern can announce the old process's exit as a failed command (status 143).
 - Parked agents have no last message or context. Bring one back before restarting; it returns to the current session, not necessarily the original.
 - Only the original window or Tern may be able to bring back a parked pane. Close can still work from Simul.

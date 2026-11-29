@@ -5,7 +5,8 @@ local Kv = require("./kv")
 local Primary = require("./primary")
 local L = { GRACE = 60, KEEP = 86400 }
 -- `delivered`: the sender's receipt says the receiver's turn took it (Hand.delivered).
-export type SavedEdge = C.Edge & { from_turn: number?, to_turn: number?, queued_turn: number?, conversation: boolean?, root: number?, delivered: boolean? }
+-- `moved`: Links.move carried the edge to a pane an agent moved to.
+export type SavedEdge = C.Edge & { from_turn: number?, to_turn: number?, queued_turn: number?, conversation: boolean?, root: number?, delivered: boolean?, moved: boolean? }
 export type Placement = { lane: C.Lane, under: number?, kind: C.ReasonKind?, target: number? }
 type Agents = { [number]: C.Agent }
 
@@ -121,6 +122,7 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 		local key = if e.id then "id:" .. e.id else e.from .. ":" .. e.to .. ":" .. e.at
 		if keys[key] then
 			if e.delivered then keys[key].delivered = true end
+			if e.moved then keys[key].moved = true end
 			if e.expects_reply ~= nil then
 				keys[key].expects_reply, keys[key].awaits = e.expects_reply, e.expects_reply
 			elseif e.id == nil and keys[key].expects_reply == nil and e.awaits then
@@ -136,10 +138,11 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 		for _, hand in a.hands or {} do
 			if hand.id and a.closed_hands and a.closed_hands[hand.id] then continue end
 			local r = agents[hand.to]
+			-- `moved`: Moves.facts read the receiver's old pane as this one.
 			add({ from = a.pane, to = hand.to, at = hand.at,
 				id = hand.id, expects_reply = hand.expects_reply, reply_to = hand.reply_to, delivered = hand.delivered,
 				awaits = if hand.expects_reply ~= nil then hand.expects_reply elseif hand.id then false else kind(a) == "awaits",
-				from_turn = a.turn_started,
+				from_turn = a.turn_started, moved = if (hand :: any).moved == true then true else nil,
 				queued_turn = if r and r.turn_started and r.turn_started < hand.at then r.turn_started else nil })
 		end
 	end
@@ -598,21 +601,98 @@ local function store(t: any, edges: { SavedEdge }, turns: any, previous: any)
 	if not Kv.equal(value, previous) then Kv.set(t, C.LINKS_KEY, value) end
 end
 
+-- `ledger` with each moved pane (Moves.read: old pane to its pane now) put
+-- where the agent runs now: the edges' sender and receiver, and the turn
+-- entries with their sender and envelope. A moved pane's entry takes the new
+-- pane's place unless the new pane already holds one for another turn (its
+-- agent began a turn there). The same value when nothing names a moved pane;
+-- else a new one (kv values may be read-only).
+function L.move(ledger: any, moves: { [number]: number }): any
+	if type(ledger) ~= "table" or next(moves) == nil then return ledger end
+	local function at(pane: any): any
+		return if type(pane) == "number" then moves[pane] or pane else pane
+	end
+	local changed = false
+	local panes: { [string]: { any } } = {}
+	if type(ledger.panes) == "table" then
+		for key, rows in ledger.panes do
+			if type(rows) ~= "table" then continue end
+			for _, e in rows do
+				if type(e) ~= "table" then continue end
+				local row = e
+				if at(e.from) ~= e.from or at(e.to) ~= e.to then
+					row = table.clone(e)
+					row.from, row.to, row.moved = at(e.from), at(e.to), true
+					changed = true
+				end
+				local into = if type(row.from) == "number" then tostring(row.from) else key
+				panes[into] = panes[into] or {}
+				table.insert(panes[into], row)
+			end
+		end
+	end
+	local turns: { [string]: any } = {}
+	local moved: { [string]: any } = {}
+	if type(ledger.turns) == "table" then
+		for key, turn in ledger.turns do
+			local pane = tonumber(key)
+			local entry = turn
+			if type(turn) == "table" then
+				local env = turn.env
+				local env_from = if type(env) == "table" then at(env.from_pane) else nil
+				if at(turn.from) ~= turn.from or (env_from ~= nil and env_from ~= env.from_pane) then
+					entry = table.clone(turn)
+					entry.from = at(turn.from)
+					if env_from ~= nil and env_from ~= env.from_pane then
+						local copy = table.clone(env)
+						copy.from_pane = env_from
+						entry.env = copy
+					end
+					changed = true
+				end
+			end
+			if pane ~= nil and moves[pane] ~= nil then
+				moved[tostring(moves[pane])] = entry
+				changed = true
+			else
+				turns[key] = entry
+			end
+		end
+	end
+	if not changed then return ledger end
+	for key, entry in moved do
+		local own = turns[key]
+		if type(own) ~= "table" or type(entry) ~= "table" or own.started == nil or own.started == entry.started then
+			turns[key] = entry
+		end
+	end
+	return { schema = ledger.schema, panes = panes, turns = turns }
+end
 
 -- Host-only publisher. A reload with missing facts keeps the retained work.
-function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: any }, present: { [number]: boolean }, now: number, titles: { [number]: string }?)
+-- `moves` (Moves.read): panes an agent moved out of, carried to its new pane
+-- once that pane has facts (until then the host keeps the old pane present
+-- with the facts it had, so a move never holds back the whole ledger);
+-- `others`: new panes that run another session now, whose carried edges go.
+function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: any }, present: { [number]: boolean }, now: number, titles: { [number]: string }?, moves: { [number]: number }?, others: { [number]: boolean }?)
 	if not Primary.owns(t, now) then return end
 	local previous = t.kv.get(C.LINKS_KEY)
-	local retained = L.read(previous)
+	local ready: { [number]: number } = {}
+	for old, new in moves or {} do
+		if facts[new] ~= nil and present[new] then ready[old] = new end
+	end
+	local view = L.move(previous, ready)
+	local retained = L.read(view)
 	for i = #retained, 1, -1 do
 		local e = retained[i]
 		local a, b = since[tostring(e.from)], since[tostring(e.to)]
 		if not present[e.from] or not present[e.to] or now - e.at > L.KEEP
-			or (a and a.dismissed) or (b and b.dismissed) then table.remove(retained, i) end
+			or (a and a.dismissed) or (b and b.dismissed)
+			or (e.moved and others ~= nil and (others[e.from] or others[e.to])) then table.remove(retained, i) end
 	end
 	for _, e in retained do
 		if facts[e.from] == nil or facts[e.to] == nil then
-			store(t, retained, if type(previous) == "table" then previous.turns else {}, previous)
+			store(t, retained, if type(view) == "table" then view.turns else {}, previous)
 			return
 		end
 	end
@@ -634,9 +714,9 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			omp_session = f.omp_session, lineage = f.lineage,
 		}
 	end
-	local turns = L.prepare(agents, previous)
-	if type(previous) == "table" and type(previous.turns) == "table" then
-		for key, turn in previous.turns do
+	local turns = L.prepare(agents, view)
+	if type(view) == "table" and type(view.turns) == "table" then
+		for key, turn in view.turns do
 			local pane = tonumber(key)
 			if pane and present[pane] and facts[pane] == nil then turns[key] = turn end
 		end

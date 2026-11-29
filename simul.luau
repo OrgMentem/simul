@@ -537,8 +537,11 @@ end
 -- The restarts not yet settled, keyed by `tostring(pane)` as `tern.kv` holds
 -- them: when (`os.time()`) each began, when its restart reported success, and
 -- whether it came during a finished turn (`turn`) and whether that turn had
--- been looked at (`looked`), which the restarted spell keeps.
-export type Mark = { began: number, done: number?, turn: boolean?, looked: boolean? }
+-- been looked at (`looked`), which the restarted spell keeps. `from`, on the
+-- new pane of a restart in a new pane, is the pane its agent left, whose
+-- spell the new pane takes once it shows omp's idle start
+-- (`simul.move_spell`).
+export type Mark = { began: number, done: number?, turn: boolean?, looked: boolean?, from: number? }
 export type Restarts = { [string]: Mark }
 
 function simul.restarts(raw: any): Restarts
@@ -551,6 +554,7 @@ function simul.restarts(raw: any): Restarts
 					done = if type(mark.done) == "number" then mark.done else nil,
 					turn = if mark.turn == true then true else nil,
 					looked = if mark.looked == true then true else nil,
+					from = if type(mark.from) == "number" then mark.from else nil,
 				}
 			end
 		end
@@ -577,13 +581,21 @@ end
 -- on (`turn`, and `looked` when the user had seen it), so the agent keeps its
 -- place in the queue. A restart settles once a spell that began after it is
 -- idle, or `grace` seconds after it reported success; one older than `keep`
--- seconds is dropped. Returns the new map, the restarts left, and whether
+-- seconds is dropped. The new pane of a restart in a new pane (`from`) takes
+-- the old pane's spell instead, when its first spell is omp's idle start, and
+-- that settles it. Returns the new map, the restarts left, and whether
 -- either changed.
 function simul.settle_restarts(since: Since, restarts: Restarts, now: number, keep: number, grace: number): (Since, Restarts, boolean)
 	local out = since
 	local left: Restarts = {}
 	local changed = false
 	for key, mark in restarts do
+		local pane = tonumber(key)
+		local carried = if mark.from ~= nil and pane ~= nil then simul.move_spell(out, mark.from, pane, mark, now) else nil
+		if carried ~= nil then
+			out, changed = carried, true
+			continue
+		end
 		local entry = out[key]
 		local idle = entry ~= nil and entry.state == "idle"
 		if idle and entry.restarted ~= true then
@@ -609,6 +621,45 @@ function simul.settle_restarts(since: Since, restarts: Restarts, now: number, ke
 		end
 	end
 	return out, left, changed
+end
+
+-- `since` with the idle spell of pane `old` moved to pane `new`, where a
+-- restart started its agent again (lib/moves.luau): the spell keeps its
+-- start, the state before it, the user's look and dismissal and the turn's
+-- result, so the card keeps its lane, its time and its classified reason
+-- (whose turn must end near the spell's start, lib/wmodel.luau `of_spell`).
+-- It is the idle that follows a restart (`restarted`), during a finished
+-- turn as the restart's `mark` says (else as the spell says). Only onto
+-- omp's idle start in `new` (its first spell, idle, with no state before it
+-- and no result): a turn that ran there already is the agent's newer one.
+-- Nil when `old` has no idle spell (an exit holds one), or `new` shows no
+-- idle start.
+function simul.move_spell(since: Since, old: number, new: number, mark: Mark?, now: number): Since?
+	local entry = since[tostring(old)]
+	if entry == nil then
+		return nil
+	end
+	local spell = acted(entry)
+	local target = since[tostring(new)]
+	if spell.state ~= "idle" or target == nil or target.state ~= "idle" or target.from ~= nil or target.result ~= nil then
+		return nil
+	end
+	local turn = if mark ~= nil then mark.turn == true
+		elseif spell.restarted then spell.turn == true
+		else spell.from == "working" or spell.alerted == true
+	local moved = table.clone(spell)
+	moved.held, moved.returned = nil, nil
+	moved.seen = now
+	moved.restarted = true
+	moved.turn = if turn then true else nil
+	if (mark ~= nil and mark.looked) or target.looked then
+		moved.looked = true
+	end
+	-- The old pane's entry stays until no window lists it (`simul.track`): a
+	-- poll that listed both panes still reads it.
+	local out = table.clone(since)
+	out[tostring(new)] = moved
+	return out
 end
 
 -- The recently focused agents, newest first: `pane` moves to the front, panes

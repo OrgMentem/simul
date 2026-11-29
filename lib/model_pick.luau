@@ -435,7 +435,7 @@ end
 -- the limits and how efforts behave, with no model names or prices that go
 -- stale (dev/research/model-bench, 2026-11-29).
 local INFO = {
-	"A good classifier answers in under 14 seconds and in under 4,000 tokens. A slower or longer answer is dropped, and phrase rules read that turn.",
+	"A good classifier answers in a few seconds: until it does, a finished turn shows no reason. An answer that takes too long, or runs past 4,000 tokens, is dropped, and phrase rules read that turn.",
 	"End a model with an effort, such as :low or :high. With no effort, a model and every role run at low. Low suits most models: in tests, more effort seldom read turns better and often ran past the time limit.",
 	"The same effort can mean different things on different providers. A model that cannot turn its thinking off is slow at every effort.",
 }
@@ -501,6 +501,7 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 			U.button("off", "Off", "mp-off", { class = "ar-choice" .. (if current == "off" then " is-on" else ""), title = if current == "off" then "Restore the classifier model" else "Use local rules without sending turn text" }),
 		}, "combo"),
 	}
+	table.insert(right, stats_note(ctx, current))
 	if e ~= nil and e.bad then
 		table.insert(right, U.text("ar-mp-bad", "Use @name or a model name or ID without spaces", "bad"))
 	end
@@ -554,7 +555,6 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 				U.div("ar-set-top", { U.text("ar-set-l", label), require("./info").mark(ctx.ui, "classify-model", "About the classifier model", INFO, { align = "start" }) }, "top"),
 				U.text("ar-set-h", hint),
 			}
-			table.insert(kids, stats_note(ctx, current))
 			table.insert(kids, failure_note(ctx, current))
 			return kids
 		end)(), "b"),

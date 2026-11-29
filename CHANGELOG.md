@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.296.1
+
+- **The classifier's last calls sit under the model field** (user,
+  2026-11-29), so the line reads as the chosen model's, not the hint's.
+- **The ⓘ names the cost of a slow classifier, not a time:** a finished
+  turn shows no reason until it answers. "Under 14 seconds" was too
+  generous for a good choice.
+
 ## Changes in 0.296.0
 
 - **A restart in a new pane keeps the card's lane, reason and crew**

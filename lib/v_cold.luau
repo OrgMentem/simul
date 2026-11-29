@@ -889,21 +889,26 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 				if warm_decision ~= nil and rec_way == "keep" then rec_reason else nil),
 		}))
 	elseif step == "role" then
-		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question", run = false, text = lead .. "Which role should continue? A switch stays after this send." }))
-		-- Each role's model and level after the switch, then the summary's
-		-- and snapcompact's prices on it.
-		local function detail(runs: string, q: Cold.Prices): { any }
-			local text = (if runs ~= "" then runs .. " · " else "") .. "summary " .. cost(q, "keep")
-			if way_of(q, "snap") ~= nil then text ..= ", snapcompact " .. cost(q, "snap") end
-			return { ask_span(text) }
+		-- One line on a phone (user, 2026-11-29: "give the menu more
+		-- height on mobile"): that the role stays after the send is the
+		-- Review's.
+		table.insert(kids, U.node("md", { key = "q", role = "omp.ask.question", run = false, text = lead .. "Which role should continue?" }))
+		-- Each role's model and level after the switch, and on the right
+		-- the summary's price on it: one line under the role, so a phone
+		-- shows every role of a short cycle (the Method step prices the rest).
+		local function detail(runs: string): { any }?
+			return if runs ~= "" then { ask_span(runs) } else nil
+		end
+		local function value(q: Cold.Prices): { any }
+			return { ask_span("summary " .. cost(q, "keep")) }
 		end
 		-- The session's own role first (user, 2026-11-17: "put the current
 		-- model at top with "<role> (current)""), then every other role of
 		-- omp's cycle (user, 2026-11-29).
-		local list: { any } = { row("m-here", here .. " (current)", detail(here_runs, f.here), nil, st.model == "m-here") }
+		local list: { any } = { row("m-here", here .. " (current)", detail(here_runs), value(f.here), st.model == "m-here") }
 		for _, a in f.roles do
 			local label, runs = role_names(d, agent, f, a)
-			table.insert(list, row("r-" .. a.role, label, detail(runs, a.prices), nil, st.model == "r-" .. a.role))
+			table.insert(list, row("r-" .. a.role, label, detail(runs), value(a.prices), st.model == "r-" .. a.role))
 		end
 		table.insert(kids, U.node("list", { key = "role", role = "omp.ask.options", selected = lit }, list))
 	elseif step == "method" then
@@ -938,7 +943,10 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 		local way = if st.warm == true then "full" else st.way
 		local q = if st.warm == true then f.here else p
 		local w = if way ~= nil then way_of(q, way) else nil
-		table.insert(kids, U.node("text", { key = "notice", role = "omp.ask.notice", spans = { ask_span(if held then "Send runs these, then your message" else "Nothing runs until you send") } }))
+		-- After a role switch the agent stays on the role.
+		local note = (if held then "Send runs these, then your message" else "Nothing runs until you send")
+			.. (if alt ~= nil then ". The agent then stays on " .. alt.role .. "." else "")
+		table.insert(kids, U.node("text", { key = "notice", role = "omp.ask.notice", spans = { ask_span(note) } }))
 		local answers = {
 			{ k = "Context", v = { ask_span(if st.warm == true then FULL_CACHED elseif way == nil then "—" elseif way == "keep" then "Keep the summary" else NAMES[way] or way) } },
 			{ k = "Role", v = { ask_span(named(alt)) } },

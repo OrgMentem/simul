@@ -118,8 +118,9 @@ These keys work when the reply field does not have focus:
 
 The **Role** step appears when omp's Ctrl+P cycle has another role whose model is in omp's catalog.
 It lists the `(current)` role first, then every other role in the cycle, cheaper or more expensive.
-Each row names the model and thinking level after the switch, and prices the summary and snapcompact.
-The **Method** step then uses the selected role's prices. The agent keeps that role until you switch it back.
+Each row names the model and thinking level after the switch, and shows the price to keep the summary on that role.
+The **Method** step then uses the selected role's prices. The agent keeps that role until you switch it back; **Review** says so.
+On a phone, the card's text gets shorter while the drawer is open, so the steps have more room.
 A role whose model is not in omp's catalog does not appear. If a role switch from the card's menu is running, a choice on another role runs nothing, and the card says why.
 
 ### Read the recommendation

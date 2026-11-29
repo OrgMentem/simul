@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.299.1
+
+- **The cold drawer has more room on a phone** (user, 2026-11-29: "give
+  the menu more height on mobile"; his phone showed a row and a half of the
+  Role step). While the drawer is open, the card's text gives way down to
+  the 18 px the context line fades over, not to its usual 64 px floor. The
+  Role step's question is one line ("Which role should continue?"), and
+  each role is one line under its name, its model and level, with the
+  summary's price on the right; the snapcompact price is on the Method
+  step. That the agent stays on a new role moved to the Review's first
+  line. A 690 px tall phone window now shows three and a half roles where
+  it showed under two, and all three methods.
+
 ## Changes in 0.299.0
 
 - **A `/handoff` takes its card out of the queue at once** (user,

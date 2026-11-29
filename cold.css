@@ -83,15 +83,19 @@
    these rules only place it and give back what the roster's button reset takes
    from omp's buttons outside a dock. */
 /* A card shorter than the drawer (a phone) keeps the drawer inside it: the
-   card's text gives way first, to its 64 px floor (its shrink weight dwarfs
-   the drawer's; a weight under 1 would leave space unshrunk), then the
-   drawer's steps scroll and its buttons stay at its foot (user, 2026-11-21:
-   "i cant scroll to click submit"). The selector outweighs the phone's
-   `.ar-card.is-open > *`. The frame takes omp's drawer's place (Tern's own
-   `0 12px 8px` margin moves into the frame's) and draws its edge with
-   `::after`: Tern draws a scroller's shadow at its scrolled place, so on the
-   drawer the edge slid away with the steps. */
-.ar-card.is-open:has(> .ar-cold-ask) > :is(.ar-card-body,.ar-card-scroll) { flex-shrink: 1000; }
+   card's text gives way first, down to the 18 px the context line fades
+   over (cards.css; with none the line would cover the card's reason row),
+   not to its usual 64 px floor, which left a phone's steps a row and a
+   half (user, 2026-11-29: "give the menu more height on mobile"). Its
+   shrink weight dwarfs the drawer's (a weight under 1 would leave space
+   unshrunk); then the drawer's steps scroll and its buttons stay at its
+   foot (user, 2026-11-21: "i cant scroll to click submit"). The selector
+   outweighs the phone's `.ar-card.is-open > *` and the text's floor. The
+   frame takes omp's drawer's place (Tern's own `0 12px 8px` margin moves
+   into the frame's) and draws its edge with `::after`: Tern draws a
+   scroller's shadow at its scrolled place, so on the drawer the edge slid
+   away with the steps. */
+.ar-card.is-open:has(> .ar-cold-ask) > :is(.ar-card-body,.ar-card-scroll) { flex-shrink: 1000; min-height: 18px; }
 .ar-card.is-open > .ar-cold-ask {
 	position: relative; display: flex; flex: 0 1 auto; min-height: 0; flex-direction: column;
 	margin: 6px 22px 12px; border-radius: 12px; overflow: hidden;

@@ -167,7 +167,8 @@ Simul remembers your choices.
 
 Select the eye at the start of **Find** in the bottom row to open its menu,
 **What you see**. In Projects it has two tabs at its foot, **Layers** and **Areas**
-(Areas only when [areas](areas-and-focus.md) are on). The menu hangs from
+(Areas only when [areas](areas-and-focus.md) are on). The eye opens the
+menu at **Areas** when it has that tab. The menu hangs from
 Find on the Mac, and rises over the bottom row on a phone, at most half the
 screen high. The cards behind it stay in sight and keep their scroll. A tap
 on a card or a control behind the menu only closes the menu. With Find open,

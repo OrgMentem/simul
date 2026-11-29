@@ -7,7 +7,7 @@ With no areas or Focus configured, all agents stay visible.
 ## Choose areas in this window
 
 1. In **Settings → Projects → Areas**, create an area and add its folders.
-2. Select the eye at the start of **Find**, then the **Areas** tab. In Find, `Tab` opens it too.
+2. Select the eye at the start of **Find**. The menu opens at the **Areas** tab. In Find, `Tab` opens it too.
 3. Pick **Choose** and select the areas to show. Pick **All** to show everything.
    Each window keeps its pick when Simul reloads.
 

@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.299.10
+
+- **The eye opens its menu at Areas** (user, 2026-11-29: "clicking the
+  display icon from the find page should open focus, not layers"). With
+  areas on, a tap on the eye in Find opens **What you see** at its Areas
+  tab every time, also after a visit to Layers. The tabs keep their order,
+  Layers then Areas. A layer sheet's ‹ still comes back to Layers.
+
 ## Changes in 0.299.9
 
 - **A batch of project probes runs omp once per project, not twice**

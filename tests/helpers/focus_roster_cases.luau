@@ -77,10 +77,19 @@ function Cases.run(R)
 		tap("layers","menu")
 		local panel=VM.panel(R.ctx(r))
 		local tabs=Fake.by_key(panel,"tabs")
-		check("the eye keeps the Layers and Areas tabs beside the pivot",
-			Fake.act(Fake.by_key(tabs,"layers"))=="layers=tab:layers"
-			and Fake.act(Fake.by_key(tabs,"areas"))=="layers=tab:areas" and Fake.by_key(panel,"pivot")~=nil
-			and Fake.by_key(panel,"sort0")==nil)
+		local order={}
+		for _,kid in tabs.c or {} do table.insert(order,kid.p.key) end
+		check("the eye keeps the Layers and Areas tabs",
+			order[1]=="layers" and order[2]=="areas"
+			and Fake.act(Fake.by_key(tabs,"layers"))=="layers=tab:layers"
+			and Fake.act(Fake.by_key(tabs,"areas"))=="layers=tab:areas" and Fake.by_key(panel,"sort0")==nil)
+		check("the eye opens at the area rows",Fake.by_key(panel,"r1")~=nil and Fake.by_key(panel,"pivot")==nil)
+		tap("layers","tab:layers")
+		local shown=VM.panel(R.ctx(r))
+		check("the Layers tab shows the pivot and the layer rows",Fake.by_key(shown,"pivot")~=nil and Fake.by_key(shown,"r1")==nil)
+		tap("layers","menu")
+		tap("layers","menu")
+		check("the eye opens at Areas again after a Layers visit",Fake.by_key(VM.panel(R.ctx(r)),"r1")~=nil)
 		tap("layers","tab:areas")
 		check("the Areas tab shows the area rows",Fake.by_key(VM.panel(R.ctx(r)),"r1")~=nil)
 		tap("layers","grid-sort")

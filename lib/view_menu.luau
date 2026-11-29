@@ -6,10 +6,12 @@
 --
 -- Find's eye opens it. The eye is a plain button, so a tap opens the menu
 -- without the keyboard; with find open it drops the keyboard and keeps the
--- filter (roster.luau, `layers=menu`). ⇥ in find opens it at Areas with
--- keep-typing rows instead (lib/focus_controls.luau). Layers | Areas tabs
--- sit at its foot, nearest the thumb; each tab's list scrolls under its
--- fixed head. Projects has both tabs; Agents has the areas only.
+-- filter (roster.luau, `layers=menu`) and opens at Areas (user, 2026-11-29:
+-- "clicking the display icon from the find page should open focus, not
+-- layers"). ⇥ in find opens it at Areas with keep-typing rows instead
+-- (lib/focus_controls.luau). Layers | Areas tabs sit at its foot, nearest
+-- the thumb; each tab's list scrolls under its fixed head.
+-- Projects has both tabs; Agents has the areas only.
 --
 -- Layers: the head holds the pivot. The rows show the
 -- layers in their order (check, icon, name, then the pen while on); a row
@@ -200,7 +202,7 @@ function M.panel(ctx: any): any?
 	if not has_layers and not has_areas then return nil end
 	local kids: { any } = {}
 	if has_layers and has_areas then
-		local tab = if ui.vm_tab == "areas" then "areas" else "layers"
+		local tab = if ui.vm_tab == "layers" then "layers" else "areas"
 		table.insert(kids, if tab == "areas" then areas(ctx) else layers(ctx))
 		-- No count on Layers (the eye has none either); Areas names those in view.
 		local function tab_kids(id: string, parts: { any }): { any }

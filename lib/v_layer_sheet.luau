@@ -116,9 +116,11 @@ function Sheet.act(ui: any, act: string, value: string): string?
 		end
 		-- The menu's own values: its tabs and the sort.
 		if require("./view_menu").act(ui, value) then return nil end
-		-- `menu` (the eye) opens or closes the menu; `close` closes it.
+		-- `menu` (the eye) opens or closes the menu, opening at Areas;
+		-- `close` closes it.
 		local open = if value == "close" then false else ui.layers_open ~= true
 		ui.layers_open = if open then true else nil
+		if open then ui.vm_tab = nil end
 		ui.layer_edit = nil
 		return nil
 	end

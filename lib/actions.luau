@@ -1754,6 +1754,12 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, previous: string?)
 		table.insert(rows, whole or row)
 	end
 	local dock = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = "dock", depth = 12, nodes = 300 }))
+	local loader = Commands.handing_off(dock)
+	-- The loader that was there before the send has gone: a loader from now
+	-- on is this send's.
+	if command.loader_before and not loader then
+		(d.command :: any).loader_before = nil
+	end
 	local layer = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = "layer", depth = 2, nodes = 40 }))
 	local agent = Model.by_pane(ctx.agents, d.pane)
 	local outcome = Commands.outcome(command.name, command.text, {
@@ -1762,7 +1768,7 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, previous: string?)
 		previous = previous,
 		beside = command.beside == true,
 		working = Commands.working(dock),
-		handing_off = Commands.handing_off(dock) and command.loader_before ~= true,
+		handing_off = loader and (d.command :: any).loader_before ~= true,
 		opened = Commands.opened(layer),
 		settled = (agent == nil or agent.state ~= "working") and ctx.now - command.at >= Commands.SETTLE_S,
 	})

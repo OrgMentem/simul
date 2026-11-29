@@ -80,7 +80,7 @@ That prompt can also come from omp's own pane or from another agent.
 `/handoff` and `/compact handoff` prepare a summary in the same session while the current response continues.
 A card that was waiting for you moves to the working lane once omp shows that the handoff started, and shows `Handing off the context`.
 You can write your next message in the field meanwhile. Send it after the handoff ends: Simul does not send it for you.
-When the handoff ends, the card comes back to the queue. Its arrival banner says **Handed off**.
+When the handoff ends, the card comes back to the queue, and its context line shows the sizes, for example `✦ handoff 640K→54K`.
 Other compaction modes wait under **after the turn**; choose **×** to cancel.
 The card waits up to five minutes for a context command, or 30 seconds for other commands.
 

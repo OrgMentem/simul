@@ -660,11 +660,14 @@ function Reply.restore(raw: any): C.Draft?
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
 		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,
 		stopping = if raw.stopping == true then true else nil,
-		-- Only a command waits for the turn's end. Simul 0.299.0 to 0.299.3
-		-- held a plain text for a handoff's end (`after_handoff`, or a bare
-		-- `after_turn` that 0.299.3 saved); that hold is gone, so such a text
-		-- loads in the field, unsent.
-		after_turn = if raw.after_turn == true and raw.after_handoff == nil and C.is_command(raw.text) then true else nil,
+		-- Only a command waits for the turn's end, and none that waited
+		-- beside a handoff. Simul 0.299.0 to 0.299.3 held texts for a
+		-- handoff's end (`after_handoff`, or a bare `after_turn` that 0.299.3
+		-- saved); that hold is gone, so such a text loads in the field, unsent.
+		after_turn = if raw.after_turn == true and raw.after_handoff == nil and C.is_command(raw.text)
+			and not (type(raw.sent_text) == "string" and Commands.is_handoff(Commands.parse(raw.sent_text)))
+			and not (type(raw.last_sent) == "string" and Commands.is_handoff(Commands.parse(raw.last_sent)))
+			then true else nil,
 		flights = read_flights(raw.flights),
 	} :: any
 	return restored

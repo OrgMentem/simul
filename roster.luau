@@ -1050,7 +1050,11 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 			set_cursor(ui, lane, target)
 			if ui.open == pane and ui.open_in_projects ~= true then
 				ui.open = target
-				local moved = if target == nil and lane == ui.lane then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
+				-- A card you type in follows its agent to its new lane (a
+				-- handoff that started, a prompt from elsewhere), so the field
+				-- stays open; another card left behind hands on as before.
+				local follow = (target == nil or ui.editing == pane) and lane == ui.lane
+				local moved = if follow then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
 				if moved ~= nil and not moved.dismissed and contains(roster.order[moved.lane], pane) then
 					ui.lane, ui.open = moved.lane, pane
 					set_cursor(ui, moved.lane, pane)
@@ -4060,13 +4064,6 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		return
 	end
-	-- A send while omp hands the context off (its field is free meanwhile,
-	-- Reply.on_ack) stays in the field: Simul does not send it later for you,
-	-- since only you can tell whether it still fits once the handoff ends.
-	if composer and Reply.handing_off(draft) then
-		notice(roster, "The handoff is still running: send it when it ends")
-		return
-	end
 	-- A slash command: omp refuses some while it works (lib/commands.luau
 	-- `check`), which then wait in the field for the turn to end, and some
 	-- would go to the model as a message, which never go.
@@ -4090,6 +4087,14 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			notice(roster, "omp refuses this while it works: send it when the turn ends")
 			return
 		end
+	end
+	-- A send while omp hands the context off (its field is free meanwhile,
+	-- Reply.on_ack) stays in the field: Simul does not send it later for you,
+	-- since only you can tell whether it still fits once the handoff ends. A
+	-- command held for the turn's end (above) still waits as before.
+	if composer and Reply.handing_off(draft) then
+		notice(roster, "The handoff is still running: send it when it ends")
+		return
 	end
 	if answer ~= nil or not Model.steers(agent) then
 		-- An idle agent takes a plain reply, also one that stopped working

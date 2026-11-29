@@ -222,12 +222,11 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 		-- A parked agent (no verbs reach it) keeps the lane simul.place gave it.
 		if a == nil then res = { lane = "idle" }
 		elseif not live(a) then res = { lane = a.lane }
-		-- omp works on its /handoff (lib/handoffs.luau): no turn runs, but
-		-- nothing waits for you either.
-		elseif a.handing_off then res = { lane = "working" }
 		elseif a.dismissed and a.state ~= "working" then res = { lane = "idle" }
 		elseif a.state == "waiting_input" or a.undrawn then res = { lane = "needs" }
-		elseif a.state == "working" then res = { lane = "working" }
+		-- omp works on its /handoff (lib/handoffs.luau): no turn runs, but
+		-- nothing waits for you either.
+		elseif a.state == "working" or a.handing_off then res = { lane = "working" }
 		else
 			local taken, pending = {}, {}
 			local driver: number? = nil

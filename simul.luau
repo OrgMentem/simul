@@ -961,7 +961,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 	local rows: { [number]: Contracts.Agent } = {}
 	for _, a in agents do
 		a.placed_lane, a.link_reason = nil, nil
-		local lane: Contracts.Lane = if a.handing_off then "working" elseif simul.needs_you(a) then "needs" elseif simul.activity(a) == "working" then "working" else "idle"
+		local lane: Contracts.Lane = if a.handing_off and not a.undrawn and not a.dismissed then "working" elseif simul.needs_you(a) then "needs" elseif simul.activity(a) == "working" then "working" else "idle"
 		rows[a.pane] = {
 			pane = a.pane, title = a.name, project = a.project, cwd = a.cwd, state = a.state :: Contracts.State,
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,

@@ -1,5 +1,27 @@
 # Simul changelog
 
+## Changes in 0.299.6
+
+Fixes from a fourth review, of 0.299.5 against 0.298.1:
+
+- **A card you are typing in follows its agent to a new lane.** A handoff
+  that started (or a prompt from elsewhere) moved the card to working and
+  opened the next needs-you card, which closed the field under your
+  fingers. Another card left behind still hands on as before.
+- **A command that waits for a turn's end still waits during a handoff.**
+  0.299.4's handoff notice came before that hold, so `/compact remote` sent
+  beside a turn and a handoff was refused instead of held.
+- **A pane that Tern no longer draws stays in the queue during a handoff**,
+  and a dismissed card stays idle: both come before the handoff's working
+  lane, as before 0.299.0.
+- **A handoff's start counts once the earlier loader has gone.** 0.299.5
+  ignored every loader after a send that found one, so a handoff that ran
+  once a native one ended could end unconfirmed.
+- **No "Handed off" arrival banner.** It could name an older handoff after a
+  cancelled one. The context line already shows the handoff and its sizes.
+- **A command held beside a handoff loads unsent after an update**, as a
+  text does.
+
 ## Changes in 0.299.5
 
 Fixes from a third review, of 0.299.4:

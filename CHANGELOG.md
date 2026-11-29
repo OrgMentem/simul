@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.299.11
+
+- **A settings ⓘ opens its text above itself, with a notch pointing at it**
+  (user, 2026-11-29: "seems to make more sense to draw it above, with a
+  pointer to the i icon like we did elsewhere? for long items the panel
+  currently is far from the icon"). It hung under the whole row, so a row
+  with a long hint put it far from the ⓘ, and a row near the sheet's foot
+  ran it past the body. It now opens 8 px above the ⓘ, over the rows above,
+  and the body scrolls just enough to show it whole. The classifier model's
+  row sits too near the top of Replies for that, so its text opens below.
+  Measured in a sandbox at five sizes, with each row at the top, the middle
+  and the foot of the body: every callout and its ⓘ stayed inside the body.
+- **The quick action editor's About action badges ⓘ is a plain button.**
+  0.299.8 kept the keyboard there while a field was in use, but Simul cannot
+  tell a field in use from one whose keyboard iOS put away, so it could
+  still raise a keyboard. A tap on it can now put the keyboard away; it
+  never raises one.
+
 ## Changes in 0.299.10
 
 - **The eye opens its menu at Areas** (user, 2026-11-29: "clicking the

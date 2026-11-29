@@ -227,7 +227,7 @@ do
 		check("each delivery changes on click and only restores focus from its overlay", Fake.act(chip) == "qa-mode=1:" .. key and Fake.by_key(chip, "keep-stay") ~= nil)
 	end
 	local info = Fake.by_key(Fake.by_key(plain, "info-quick-edit") :: Fake.Node, "i") :: Fake.Node
-	check("badge help keeps the active label", Fake.by_key(info, "keep-info=quick-edit") ~= nil)
+	check("badge help does not open the keyboard during an edit", Fake.act(info) == "info=quick-edit" and Fake.by_key(info, "keep-info=quick-edit") == nil)
 	local inactive = page(ctx_of(), 21, { field = "quick", edit = edit })
 	local inactive_info = Fake.by_key(Fake.by_key(inactive, "info-quick-edit") :: Fake.Node, "i") :: Fake.Node
 	check("badge help uses a plain button with no active field", Fake.act(inactive_info) == "info=quick-edit" and Fake.by_key(inactive_info, "keep-info=quick-edit") == nil)

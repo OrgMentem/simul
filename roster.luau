@@ -7369,6 +7369,10 @@ tern.block.define("roster", {
 				end
 			else
 				perform(roster, act, value, nil, nil)
+				if act == "info" and value ~= nil and roster.ui.info == value then
+					local path = require("./lib/info").settings_path(ev.id)
+					if path ~= nil then queue_frame(roster, { path }, nil, "nearest") end
+				end
 			end
 		elseif ev.ev == "change" and type(ev.id) == "string" then
 			-- The switch of a settings row (Tern 0.9.9) sends the state it drew:

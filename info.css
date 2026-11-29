@@ -1,53 +1,79 @@
 /* One ⓘ for all of Simul (lib/info.luau). The ⓘ is a quiet 30 px round
    button (44 px on a phone); while open it takes the selection fill. Its
-   callout hangs from it, over what lies below, in the popover fill with a
-   notch that points at the ⓘ; long text scrolls inside it. */
+   callout sits beside it, with a notch that points at the ⓘ. Long text
+   scrolls inside the callout. */
 .ar-info { position: relative; display: inline-flex; flex: none; align-items: center; }
 .ar-info.is-open { z-index: 30; }
-/* Every box that holds an open ⓘ rises over its later siblings, so the
-   callout is drawn over the rows after its own (settings rows, the focus
-   table's columns), not under them. */
-:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] :has(.ar-info.is-open) { z-index: 30; }
-:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-b {
-	position: relative;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 30px;
-	height: 30px;
-	padding: 0;
-	border: 0;
-	border-radius: 15px;
-	background: none;
-	color: var(--t3);
+/* Every box that holds an open ⓘ rises over its siblings so the tip can
+   cover nearby settings rows or Focus table columns. */
+:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] {
+	& :has(.ar-info.is-open) { z-index: 30; }
+	& .ar-info-b {
+		position: relative;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 30px;
+		height: 30px;
+		padding: 0;
+		border: 0;
+		border-radius: 15px;
+		background: none;
+		color: var(--t3);
+	}
+	& .ar-info-b:hover { background: var(--sf-shade); color: var(--t1); }
+	& .ar-info-b.is-on { background: var(--ar-sel); color: var(--t1); }
+	& .ar-info-pop {
+		position: absolute;
+		top: calc(100% + 8px);
+		z-index: 30;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		width: 300px;
+		max-width: calc(100vw - 32px);
+		max-height: min(320px, 60vh);
+		box-sizing: border-box;
+		padding: 12px 14px;
+		overflow-y: auto;
+		border: 1px solid var(--l2);
+		border-radius: 14px;
+		background: rgb(from var(--pop-bg) r g b / 100%);
+		box-shadow: 0 14px 34px -12px rgb(0 0 0 / 50%);
+		color: var(--t2);
+		font: 400 13px/1.45 var(--sans);
+		text-align: left;
+		white-space: normal;
+		cursor: pointer;
+		animation: ar-info-in 140ms ease-out;
+	}
+	/* Inset label tips from the title line, not the icon or the whole row.
+	   The roster reveals the tip in whichever part of Settings scrolls. */
+	& .ar-sheet-layer.is-settings {
+		& :is(.ar-set-top, .ar-bx-lab, .ar-bx-pair, .ar-bx-tip-line) {
+			position: relative;
+			& .ar-info { position: static; }
+			& .ar-info-pop { left: 0; right: auto; }
+		}
+		& .ar-info-pop {
+			width: 320px;
+			max-width: calc(100vw - 68px);
+			max-height: min(320px, 40vh);
+		}
+		& .ar-info:not(.is-below) .ar-info-pop {
+			top: auto;
+			bottom: calc(100% + 8px);
+			--ar-info-in-y: 4px;
+		}
+		& .ar-info.is-open:not(.is-below) > .ar-info-b::after {
+			top: auto;
+			bottom: calc(100% + 3px);
+			transform: rotate(225deg);
+		}
+		& :is(.sf-ov-body, .ar-pref-scroll):has(.ar-info.is-open) { scroll-padding-top: 8px; }
+	}
 }
 .ar-info-b .sf-icon { width: 15px; height: 15px; }
-:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-b:hover { background: var(--sf-shade); color: var(--t1); }
-:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-b.is-on { background: var(--ar-sel); color: var(--t1); }
-:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-pop {
-	position: absolute;
-	top: calc(100% + 8px);
-	z-index: 30;
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	width: 300px;
-	max-width: calc(100vw - 32px);
-	max-height: min(320px, 60vh);
-	box-sizing: border-box;
-	padding: 12px 14px;
-	overflow-y: auto;
-	border: 1px solid var(--l2);
-	border-radius: 14px;
-	background: rgb(from var(--pop-bg) r g b / 100%);
-	box-shadow: 0 14px 34px -12px rgb(0 0 0 / 50%);
-	color: var(--t2);
-	font: 400 13px/1.45 var(--sans);
-	text-align: left;
-	white-space: normal;
-	cursor: pointer;
-	animation: ar-info-in 140ms ease-out;
-}
 .ar-info-pop.is-end { right: -4px; }
 .ar-info-pop.is-start { left: -4px; }
 /* The notch: a square turned on its corner, centred under the ⓘ, on the
@@ -69,21 +95,12 @@
 }
 .ar-info-p { display: block; }
 @keyframes ar-info-in {
-	from { opacity: 0; transform: translateY(-4px); }
+	from { opacity: 0; transform: translateY(var(--ar-info-in-y, -4px)); }
 	to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
 	:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-pop { animation: none; }
 }
-/* In a settings row the callout spans the row, not the ⓘ: an ⓘ beside a
-   label sits at the sheet's left, and a 300 px callout that ran left (or
-   right, on a phone) from it was cut by the sheet's edge (user,
-   2026-11-28). The row holds it; the notch stays under the ⓘ. */
-.ar-sheet-layer .ar-set { position: relative; }
-.ar-sheet-layer .ar-set .ar-info { position: static; }
-:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-sheet-layer .ar-set .ar-info-pop { left: 8px; right: 8px; width: auto; max-width: none; }
-/* It hangs under the whole row, so a notch under the ⓘ would float over the hint. */
-.ar-sheet-layer .ar-set .ar-info.is-open > .ar-info-b::after { display: none; }
 @media (max-width: 520px) {
 	:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-b { width: 44px; height: 44px; border-radius: 22px; }
 	.ar-info-b .sf-icon { width: 17px; height: 17px; }

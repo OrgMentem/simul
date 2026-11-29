@@ -1263,7 +1263,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 	local others: { string } = {}
 	for _, d in view.reg.areas do
 		if Areas.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
-			table.insert(left, U.div("ar-set-r", {
+			table.insert(left, U.div("ar-set-r ar-bx-tip-line", {
 				U.text("ar-set-l", d.name, "name"),
 				retained_info(ctx, d.name, "start"),
 			}, "retained-" .. d.name))

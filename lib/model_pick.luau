@@ -552,7 +552,7 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 	}, {
 		U.div("ar-set-b", (function(): { any }
 			local kids: { any } = {
-				U.div("ar-set-top", { U.text("ar-set-l", label), require("./info").mark(ctx.ui, "classify-model", "About the classifier model", INFO, { align = "start" }) }, "top"),
+				U.div("ar-set-top", { U.text("ar-set-l", label), require("./info").mark(ctx.ui, "classify-model", "About the classifier model", INFO, { align = "start", below = true }) }, "top"),
 				U.text("ar-set-h", hint),
 			}
 			table.insert(kids, failure_note(ctx, current))

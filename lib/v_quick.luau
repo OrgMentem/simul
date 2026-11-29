@@ -367,7 +367,7 @@ local function edit_row(ctx: C.ViewCtx, extra: any, n: number, i: number, cur: s
 	local fields: { any } = {
 		U.div("ar-qa-edit-pv", { preview(shown) }, "pv"),
 		field("label", edit.label, part == "label", "Button text"),
-		require("./info").mark(ctx.ui, "quick-edit", "About action badges", INFO, { keep = keep }),
+		require("./info").mark(ctx.ui, "quick-edit", "About action badges", INFO),
 	}
 	local twin = Quick.same_label(actions, n, edit.label.text)
 	if twin ~= nil then

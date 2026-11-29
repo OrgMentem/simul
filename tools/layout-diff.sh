@@ -212,11 +212,17 @@ t key escape >/dev/null
 t key escape >/dev/null
 # Each layout has its own first-run tour (lib/tour.luau): the escapes end the
 # Mac's; the phone's row takes no roster keys, so Skip tour ends the phone's.
+# Then the startup size again, rendered, so the roster's remembered Mac size
+# is not the 720 px the Mac client clamps to.
+read -r start_w start_h < <(t ctl state | jq -r '.viewport | map(round) | @tsv')
 t ctl phone on >/dev/null
 t size 390 844 >/dev/null
 sleep 2
 if t ctl tree '.ar-tour-top .ar-btn' | jq -e '.count > 0' >/dev/null; then t click '.ar-tour-top .ar-btn' >/dev/null; fi
 wait_for '.ar-tour-card' '.count == 0'
+t ctl phone off >/dev/null
+t size "$start_w" "$start_h" >/dev/null
+sleep 2
 
 for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off'; do
 	read -r width height phone <<< "$size"

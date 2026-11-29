@@ -484,6 +484,7 @@ local function read_agent(v: any): C.Agent?
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
 		undrawn = if bool(t.undrawn) == true then true else nil,
+		handing_off = if bool(t.handing_off) == true then true else nil,
 		parked = if bool(t.parked) == true then true else nil,
 		window = str(t.window),
 	}
@@ -884,6 +885,55 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 		end
 		return a.since > b.since
 	end)
+end
+
+-- The open card keeps its place in the needs-you lane while it stays open
+-- (user, 2026-11-29: the open card dropped to the queue's foot when its
+-- handoff ended): a list that would move it (its cache went cold, its reason
+-- changed) moves the cards around it instead. Every card that was above it
+-- in `before` (the lane's order the roster drew last) stays above it; the
+-- true order comes back once another card opens. Renumbers `queue` (and a
+-- crew's) in `list`.
+function Model.pin_open(list: C.List, before: { number }?, open: number?)
+	if open == nil or before == nil then
+		return
+	end
+	local was = table.find(before, open)
+	if was == nil then
+		return
+	end
+	local above: { [number]: boolean } = {}
+	for i = 1, was - 1 do
+		above[before[i]] = true
+	end
+	local order: { C.Agent } = {}
+	local pinned: C.Agent? = nil
+	local at = 1
+	for _, agent in Model.lane(list, "needs") do
+		if agent.pane == open then
+			pinned = agent
+		else
+			table.insert(order, agent)
+			if above[agent.pane] then
+				at = #order + 1
+			end
+		end
+	end
+	if pinned == nil then
+		return
+	end
+	table.insert(order, at, pinned)
+	local roots: { [number]: C.Crew } = {}
+	for _, crew in list.crews or {} do
+		roots[crew.root] = crew
+	end
+	for i, agent in order do
+		agent.queue = i
+		local crew = roots[agent.pane]
+		if crew ~= nil and crew.queue ~= nil then
+			crew.queue = i
+		end
+	end
 end
 
 -- A card on its way out (`ctx.leaving`: a dismissal's or a close's fold, a
@@ -1409,8 +1459,9 @@ end
 
 -- Whether a reply to the agent reaches it mid-turn, so its send asks how omp
 -- takes it (C.Mode), and quick replies (answers to a finished turn) stay off.
+-- A handoff runs no turn: a reply waits for its end in the field instead.
 function Model.steers(agent: C.Agent): boolean
-	return agent.state == "working"
+	return agent.state == "working" and agent.handing_off ~= true
 end
 
 -- The dialog of the agent's pane that its card answers (lib/ask.luau), or nil:

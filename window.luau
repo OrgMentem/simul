@@ -268,6 +268,18 @@ local versions_bin: string? = nil
 local unparked: { [number]: number } = {}
 -- The panes being restarted now: a second restart of one is refused until it ends.
 local restarting: { [number]: boolean } = {}
+-- The panes whose /handoff from a roster omp still works on, by ack key
+-- (`note_handoffs`): such a card counts as working until the handoff ends,
+-- so it leaves the needs-you lane at the send, as a reply's card does.
+local handoffs: { [string]: { [number]: boolean } } = {}
+local function handing_off(pane: number): boolean
+	for _, panes in handoffs do
+		if panes[pane] then
+			return true
+		end
+	end
+	return false
+end
 
 -- A non-empty string, else nil (`cx.agents` reports unknown fields as tern.json.null).
 local function str(value: any): string?
@@ -2042,9 +2054,14 @@ local function poll(cx: WindowCx)
 	part()
 	local Feed = require("./lib/feed")
 	local states: { { pane: number, state: string, focused: boolean, alert: boolean } } = {}
+	-- The idle agents whose /handoff omp works on: working until it ends.
+	local handing: { [number]: boolean } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
 		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now)
+		if state == "idle" and handing_off(item.pane) then
+			state, handing[item.pane] = "working", true
+		end
 		if state ~= item.state then
 			local updated: any = table.clone(item)
 			updated.state = state
@@ -2097,6 +2114,7 @@ local function poll(cx: WindowCx)
 		agent.turn = entry.turn
 		agent.alerted = entry.alerted
 		agent.result = entry.result
+		agent.handing_off = handing[item.pane]
 		-- A listed pane in no tab: parked, unless it waits for input, which still
 		-- toasts and queues (its card brings it back all the same). It sits in
 		-- the lane of Tern's state (0.133.0), kept as `parked_state`, so a
@@ -4647,8 +4665,9 @@ end
 local receipt_at: { [string]: number } = {}
 
 -- Checks one pending send of a roster against its transcript when the receipt
--- timer is due, and stores the acks when they changed.
-local function tick_receipts(cx: WindowCx, key: string, acks: Contracts.Acks, ctx: any)
+-- timer is due, and stores the acks when they changed. Returns the acks as
+-- they are now.
+local function tick_receipts(cx: WindowCx, key: string, acks: Contracts.Acks, ctx: any): Contracts.Acks
 	local ms = tern.now()
 	if ms - (receipt_at[key] or -math.huge) >= TIME.receipt_poll_ms then
 		receipt_at[key] = ms
@@ -4656,7 +4675,24 @@ local function tick_receipts(cx: WindowCx, key: string, acks: Contracts.Acks, ct
 		if changed then
 			require("./lib/kv").set(tern, key, ticked)
 		end
+		return ticked
 	end
+	return acks
+end
+
+-- The agents whose /handoff, among roster `key`'s acks, omp still works on.
+local function note_handoffs(key: string, acks: Contracts.Acks?)
+	local panes: { [number]: boolean }? = nil
+	for _, ack in if acks ~= nil then acks.acks else {} do
+		local d = ack.dispatch
+		local command = if d ~= nil then d.command else nil
+		if d ~= nil and d.state == "confirming" and command ~= nil and command.name == "handoff" then
+			local found = panes or {}
+			found[d.pane] = true
+			panes = found
+		end
+	end
+	handoffs[key] = panes
 end
 
 -- One look at a roster's outbox: handles its new records and stores the acks,
@@ -4689,6 +4725,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	end
 	local records = outbox ~= nil and #outbox.records > 0
 	if not records and (held == nil or next(held.acks) == nil) then
+		handoffs[key] = nil
 		if Cross.starting then
 			local Actions = require("./lib/actions")
 			Actions.watch_starts(cx, make_ctx(cx, pane, remote))
@@ -4712,7 +4749,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	if wrote and remote ~= true then
 		Cross.wake_roster(cx, pane)
 	end
-	tick_receipts(cx, key, acks, ctx)
+	note_handoffs(key, tick_receipts(cx, key, acks, ctx))
 	Actions.watch_starts(cx, ctx)
 	Cross.starting = Actions.watching()
 end
@@ -4757,9 +4794,10 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 		error(string.format("cannot read the actions of roster %d", pane), 0)
 	end
 	if held ~= nil and has_pending(held) then
-		tick_receipts(cx, key, held, make_ctx(cx, pane))
+		note_handoffs(key, tick_receipts(cx, key, held, make_ctx(cx, pane)))
 		return
 	end
+	handoffs[key] = nil
 	local missed = if remote == true then Cross.gone_at else gone_at
 	if tern.now() - (missed[pane] or tern.now()) < TIME.list_stale_s * 1000 then
 		return

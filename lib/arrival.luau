@@ -458,6 +458,12 @@ local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 	local mark = Palette.mark(ctx.settings.palette, b.face.reason)
 	local label = Model.reason_label(b.face)
 	local word = if label ~= nil then (string.match(label, "^(.-) · ") or label) else "Needs you"
+	-- Back from a /handoff with no prompt since: what changed is the context,
+	-- not the last turn's reason (its context line shows the sizes).
+	local compaction = agent.compaction
+	if compaction ~= nil and compaction.method == "handoff" and compaction.user_since == 0 then
+		word = "Handed off"
+	end
 	local spark = b.fl == "spark"
 	local box: { any } = {}
 	if spark then

@@ -20,6 +20,20 @@ local function typed(draft, text: string)
 	end
 end
 
+-- A /handoff in flight holds the next send; another command or a sent one does not.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(6), 1000)
+	draft.state, draft.sent_text = "confirming", "/handoff keep the plan"
+	check("handing_off: a /handoff omp works on", Reply.handing_off(draft))
+	draft.sent_text = "/compact handoff"
+	check("handing_off: /compact handoff counts too", Reply.handing_off(draft))
+	draft.sent_text = "/compact"
+	check("handing_off: another command does not", not Reply.handing_off(draft))
+	draft.state, draft.sent_text = "sent", "/handoff"
+	check("handing_off: an ended handoff does not", not Reply.handing_off(draft))
+end
+
 -- In New line mode only ⌘⏎ sends.
 do
 	local ui = new_ui()

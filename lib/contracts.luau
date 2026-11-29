@@ -1128,6 +1128,10 @@ export type Agent = {
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
+	-- omp works on a /handoff sent from a roster: the agent is `working`
+	-- until it ends, though no turn runs, so a reply waits for the handoff
+	-- (Reply.handing_off) rather than steering. Nil for every other agent.
+	handing_off: boolean?,
 	-- Its pane is in no tab (parked, 0.133.0: in its activity lane with the
 	-- bring back icon). No verb reaches it until it is back in a tab.
 	parked: boolean?,
@@ -1438,6 +1442,10 @@ export type Draft = {
 	-- A command such as /compact remote waits in the field until the turn ends
 	-- when lib/commands.luau `check` returns "hold".
 	after_turn: boolean?,
+	-- With `after_turn`: the text was sent while omp handed the context off
+	-- (Reply.handing_off), and goes once the handoff ends; a handoff that
+	-- fails leaves it in the field, unsent.
+	after_handoff: boolean?,
 	-- Sends omp took into its queue (a steer or follow-up to a working agent),
 	-- oldest first, pinned over the field until the transcript shows them; the
 	-- field is free for the next one (user, 2026-11-04: "queued messages

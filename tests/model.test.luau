@@ -464,6 +464,33 @@ do
 	check("lane: other lanes' agents stay out", #Model.lane(list, "working") == 0)
 end
 
+-- pin_open: the open card keeps its place while it stays open.
+do
+	local function needs(queue: { [number]: number }): C.List
+		local agents: { C.Agent } = {}
+		for pane = 1, 4 do
+			table.insert(agents, agent(pane, "needs", "idle", NOW, { queue = queue[pane] }))
+		end
+		return list_of(agents)
+	end
+	-- Drawn 1,2,3,4 with 2 open; its cache went cold, so the list puts it last.
+	local list = needs({ [1] = 1, [3] = 2, [4] = 3, [2] = 4 })
+	Model.pin_open(list, { 1, 2, 3, 4 }, 2)
+	check("pin_open: the open card stays under the cards above it", panes(Model.lane(list, "needs")) == "1,2,3,4", panes(Model.lane(list, "needs")))
+	-- A card that was below the open one and now ranks first goes above it.
+	list = needs({ [4] = 1, [1] = 2, [2] = 3, [3] = 4 })
+	Model.pin_open(list, { 1, 2, 3, 4 }, 2)
+	check("pin_open: the others keep the list's order around it", panes(Model.lane(list, "needs")) == "4,1,2,3", panes(Model.lane(list, "needs")))
+	-- No open card, or one new to the lane: the list's order stands.
+	list = needs({ [3] = 1, [1] = 2, [4] = 3, [2] = 4 })
+	Model.pin_open(list, { 1, 2, 3, 4 }, nil)
+	Model.pin_open(list, { 1, 3, 4 }, 2)
+	check("pin_open: no open card, or one that just came, moves nothing", panes(Model.lane(list, "needs")) == "3,1,4,2", panes(Model.lane(list, "needs")))
+	-- A handoff runs no turn: its card takes a reply, not a steer.
+	check("steers: a handoff's working card does not steer", not Model.steers(agent(9, "working", "working", NOW, { handing_off = true }))
+		and Model.steers(agent(9, "working", "working", NOW)))
+end
+
 do
 	local list = list_of({
 		agent(1, "working", "working", NOW - 100, {}),

@@ -579,6 +579,8 @@ end
 local function pending_label(draft: C.Draft): string
 	if draft.stopping then
 		return "Stopping its turn, then sending"
+	elseif draft.after_handoff then
+		return "Simul sends it when the handoff ends"
 	elseif draft.after_turn then
 		return "omp refuses this while it works: it goes when this turn ends"
 	elseif pending_glyph(draft) == "clock" then
@@ -611,7 +613,7 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 		end
 		local kids: { any } = { U.wait_glyph(glyph, pending_label(draft), "g") }
 		if draft.after_turn then
-			table.insert(kids, U.text("ar-qwait", "after the turn", "mode"))
+			table.insert(kids, U.text("ar-qwait", if draft.after_handoff then "after the handoff" else "after the turn", "mode"))
 		elseif draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") and not commanding(draft) then
 			table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[draft.mode], "mode"))
 		end

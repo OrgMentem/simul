@@ -442,9 +442,11 @@ function WModel.build(input: Input): C.List
 			model = agent.model,
 			text = d.text,
 			cache = cache_of(agent, now),
-			progress = d.progress,
-			tool = d.tool,
-			step = d.step,
+			-- A handoff in progress is the card's step: the last turn's to-dos
+			-- and call are behind it.
+			progress = if agent.handing_off then nil else d.progress,
+			tool = if agent.handing_off then nil else d.tool,
+			step = if agent.handing_off then { lead = "Handing off the context" } else d.step,
 			turn_started = agent.turn_started,
 			hands = agent.hands,
 			prompt_from = agent.prompt_from,
@@ -466,6 +468,7 @@ function WModel.build(input: Input): C.List
 			-- Sent as it is from the field, so a longer one is left out, never cut.
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
 			undrawn = if agent.undrawn == true then true else nil,
+			handing_off = if agent.handing_off == true then true else nil,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
 		}
 		if input.areas ~= nil then row.areas = input.areas[agent.pane] or {} end

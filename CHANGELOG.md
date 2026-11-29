@@ -1,5 +1,35 @@
 # Simul changelog
 
+## Changes in 0.299.0
+
+- **A `/handoff` takes its card out of the queue at once** (user,
+  2026-11-29: the card "stayed in place with a loading send animation",
+  then "dropped to the bottom of the queue" minutes later). omp's handoff
+  runs for minutes with no turn, so Tern listed the
+  agent idle and its card kept the queue's head. A card whose `/handoff`
+  or `/compact handoff` omp works on now folds out at the send, as a
+  reply's does, and waits in the working lane with the step `Handing off
+  the context`. The window counts it as working until the handoff's
+  outcome; its last turn's to-dos and call stay out of the card.
+- **Text sent during a handoff goes when the handoff ends.** It waits in
+  the field under **after the handoff** (the clock glyph), then goes as a
+  plain prompt to the agent with its new context; a quick reply takes the
+  empty field for it. A failed or unconfirmed handoff leaves the text in
+  the field, unsent, so it never reaches the full context. The card's
+  quick replies show as for an idle agent, not as steers.
+- **A handoff that ends with no such text comes back as an arrival**, at
+  its cold place in the queue, and its banner says **Handed off** rather
+  than the last turn's reason.
+- **The open card keeps its place in the needs-you lane.** A new list that
+  would move it (its cache went cold, its reason changed) moves the cards
+  around it instead: every card that was above it stays above it. The true
+  order returns once another card is open; the hotkey, the bar and the
+  widget always use it.
+- **Checks.** `tests/model.test.luau`: the pinned open card, the others
+  around it, no pin for no open card or a new one, and no steering for a
+  handoff's card. `tests/reply.test.luau`: which sends in flight count as
+  a handoff.
+
 ## Changes in 0.298.1
 
 - **The cold judge waits less for its key** (2026-11-29). A judged send

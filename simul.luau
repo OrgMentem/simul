@@ -119,6 +119,9 @@ export type Agent = {
 	-- pane has no surface (`simul.undrawn`). Its pane looks
 	-- blank, so it is in the queue until a restart draws it again.
 	undrawn: boolean?,
+	-- omp works on a /handoff sent from a roster while the agent is idle: the
+	-- agent counts as working until it ends (window.luau `handing_off`).
+	handing_off: boolean?,
 }
 
 -- How an omp agent runs, from `tern process` on its pane: what the host half

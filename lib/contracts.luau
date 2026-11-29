@@ -1231,9 +1231,6 @@ export type List = {
 	focus_home: string?, -- expansion home of that areas file snapshot
 	folder_areas: { [string]: { string } }?, -- poll-owned places and background folders
 	background: { Background }?, -- nil in a list from before 0.36.0
-	-- Block only, never published: the open needs-you card and the cards that
-	-- were above it when it opened; Model.lane keeps it under them.
-	pin: { pane: number, above: { [number]: boolean } }?,
 }
 
 -- A window's summary (`win_key`): its counts for the other windows' note, and
@@ -1338,7 +1335,9 @@ export type Dispatch = {
 	-- transcript node before the send (nil when that read failed), when it
 	-- went (epoch s), and whether a turn ran then (its notices are not the
 	-- command's).
-	command: { name: string, text: string, after: string?, at: number, beside: boolean?, question_fp: string?, prior_toast: string? }?,
+	-- `loader_before`: a handoff's loader was in the dock before this send, so
+	-- it is no proof that this send's handoff started.
+	command: { name: string, text: string, after: string?, at: number, beside: boolean?, question_fp: string?, prior_toast: string?, loader_before: boolean? }?,
 }
 
 -- `check`: an answer that went to omp's dialog, while the window waits to see

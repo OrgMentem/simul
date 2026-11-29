@@ -41,12 +41,6 @@ context. The clock estimates how long that cache will last. In its last
 quarter, the state changes from warm to expiring. A warm agent near its
 deadline comes before a cold agent, even when the cold agent has a question.
 
-In the Agents view, the open card keeps its place while it stays open.
-When its cache or reason changes, the other cards move around it. Every
-card that was above it stays above it. The open card moves to its true
-place after you open another card. The hotkey, the bar item, and the
-widget always use the true order.
-
 ## Reason weights
 
 These weights apply only when comparing two unknown caches or two cold caches.

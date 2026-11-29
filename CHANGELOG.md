@@ -1,5 +1,28 @@
 # Simul changelog
 
+## Changes in 0.299.5
+
+Fixes from a third review, of 0.299.4:
+
+- **The open card no longer keeps its place in the needs-you lane.** The
+  pin that 0.299.0 added kept meeting crews under a find, keyboard order
+  and new selections; each fix found another case. The handoff it was for
+  now takes its card out of the queue once it starts, so the queue's true
+  order is back.
+- **A `/handoff` no longer folds its card at the send.** The card moves to
+  the working lane once omp shows the handoff started, a second or two
+  later. A refused or unconfirmed handoff leaves the card open with its
+  result, as before 0.299.0.
+- **Only a loader that appears after the send proves a handoff started.**
+  A native handoff that omp already wrote no longer moves a second, refused
+  one's card to working.
+- **A text held by 0.299.0 to 0.299.3 stays unsent through any update
+  path.** Only a command waits for a turn's end, at load and at the turn's
+  end.
+- **Checks.** `tests/model.test.luau`: a handoff's working card sorts by its
+  send. `tests/reply.test.luau`: a legacy handoff hold loads without its
+  hold; a held command keeps it.
+
 ## Changes in 0.299.4
 
 Fixes from a second review, of 0.299.3 against 0.299.2:

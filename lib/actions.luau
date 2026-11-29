@@ -1672,6 +1672,14 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 							after = if #rows == 1 then "" else rows[#rows-1].id
 						end
 					end
+					-- A handoff omp already writes (a native one, or an earlier
+					-- send's) shows the same loader: only a loader that came
+					-- after this send proves it started (Commands.outcome).
+					local loader_before: boolean? = nil
+					if name == "handoff" or alias ~= nil then
+						local dock_read = ctx.verbs.surface(cx, d.pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
+						loader_before = if Commands.handing_off(if type(dock_read) == "table" then dock_read.main else nil) then true else nil
+					end
 					d.command = {
 						name = if alias ~= nil then "handoff" else name,
 						text = string.sub(text, 1, 600),
@@ -1680,6 +1688,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 						prior_toast = prior_toast,
 						at = ctx.now,
 						beside = busy,
+						loader_before = loader_before,
 					}
 				end
 				-- An agent that stopped working takes a plain prompt.
@@ -1737,7 +1746,7 @@ end
 -- the send. A background handoff needs evidence even at its deadline.
 local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, previous: string?): (C.Status, string?)
 	if d.command and d.command.question_fp then return side_step(cx, ctx, d) end
-	local command = d.command :: { name: string, text: string, after: string?, at: number, beside: boolean? }
+	local command = d.command :: { name: string, text: string, after: string?, at: number, beside: boolean?, loader_before: boolean? }
 	local found, rebuilt = Commands.new_rows(ctx.verbs.surface(cx, d.pane, MAIN_ROWS), command.after)
 	local rows: { any } = {}
 	for _, row in found do
@@ -1753,7 +1762,7 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, previous: string?)
 		previous = previous,
 		beside = command.beside == true,
 		working = Commands.working(dock),
-		handing_off = Commands.handing_off(dock),
+		handing_off = Commands.handing_off(dock) and command.loader_before ~= true,
 		opened = Commands.opened(layer),
 		settled = (agent == nil or agent.state ~= "working") and ctx.now - command.at >= Commands.SETTLE_S,
 	})

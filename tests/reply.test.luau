@@ -34,6 +34,17 @@ do
 	check("handing_off: an ended handoff does not", not Reply.handing_off(draft))
 end
 
+-- A text that Simul 0.299.0 to 0.299.3 held for a handoff's end loads unsent.
+do
+	local ui = new_ui()
+	local saved = Reply.dump(Reply.draft(ui, agent(8), 1000))
+	saved.text, saved.after_turn, saved.after_handoff = "carry on", true, { text = "carry on" }
+	local restored = Reply.restore(saved)
+	check("restore: a legacy handoff hold loads without its hold", restored ~= nil and restored.after_turn == nil and restored.buf.text == "carry on")
+	saved.text, saved.after_handoff = "/compact", nil
+	check("restore: a held command keeps its hold", (Reply.restore(saved) :: any).after_turn == true)
+end
+
 -- In New line mode only ⌘⏎ sends.
 do
 	local ui = new_ui()

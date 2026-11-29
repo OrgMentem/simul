@@ -136,9 +136,8 @@ type Roster = {
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
 	closing: { [string]: number }, -- close action id -> pane; its draft goes when the close is `done`
-	sent_out: { [string]: { pane: number, at: number, hand_to: number?, closed: boolean?, picks: number } }, -- a send's action id -> its card folded at the send (`fold_sent`), the card it handed the open card on to, whether it closed the open card with none to hand on to, and `picks` then
+	sent_out: { [string]: { pane: number, at: number, hand_to: number?, picks: number } }, -- a send's action id -> its card folded at the send (`fold_sent`), the card it handed the open card on to, and `picks` then
 	picks: number, -- how many times `select_pane` ran: a failed send reopens its card only if no card was picked since it
-	pin: { pane: number, above: { [number]: boolean } }?, -- the open needs-you card's place (Model.pin_of), set on each list it adopts
 	minute: number,
 	frame: Frame,
 	frame_timer: any,
@@ -865,14 +864,6 @@ end
 local function select_pane(roster: Roster, pane: number, align: string?)
 	local ui = roster.ui
 	roster.picks += 1
-	-- Another card opens: the last one's pin goes now, and the next list
-	-- takes this one's from the order drawn without it (`adopt`).
-	if roster.pin ~= nil and roster.pin.pane ~= pane then
-		roster.pin = nil
-		if roster.list ~= nil then
-			roster.list.pin = nil
-		end
-	end
 	local list = Search.current(roster, os.time())
 	-- A card whose close waits for its undo time, selected on purpose, is
 	-- taken back first (lib/close_undo.luau claim).
@@ -1411,22 +1402,6 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	local open_was, above_was = ui.open, Carousel.above(ui.open, prev)
 	local previous, previous_view = roster.list, Search.Focus.view(roster)
 	roster.list = list
-	-- The open needs-you card keeps the place it was drawn at when it opened
-	-- (Model.pin_of); another open card, or none, starts from the true order.
-	local pin = roster.pin
-	if pin ~= nil and (pin.pane ~= ui.open or ui.view ~= "agents" or ui.open_in_projects == true) then
-		pin = nil
-	end
-	if pin == nil and ui.view == "agents" and not ui.open_in_projects and previous ~= nil then
-		-- The true order the last list drew, with no other card's pin in it.
-		previous.pin = nil
-		local drawn: { number } = {}
-		for _, agent in Model.lane(previous, "needs") do
-			table.insert(drawn, agent.pane)
-		end
-		pin = Model.pin_of(drawn, ui.open)
-	end
-	roster.pin, list.pin = pin, pin
 	Search.refresh(roster, Past.view(now), Layers.view(), now, true)
 	local view = Search.Focus.view(roster)
 	local before_visible = Search.Focus.list(previous, view, ui)
@@ -1893,10 +1868,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- sending occur, i don't know about it because i end on a
 				-- different card").
 				local here = if ui.open ~= nil then ui.drafts[tostring(ui.open)] else nil
-				-- With no card to hand on to, the send closed the open card: a
-				-- failure opens it again while nothing else opened since.
-				local back = (out.hand_to ~= nil and ui.open == out.hand_to) or (out.hand_to == nil and out.closed == true and ui.open == nil)
-				if failed and back and roster.picks == out.picks and ui.view == "agents" and ui.page == nil and ui.sheet == nil
+				if failed and out.hand_to ~= nil and ui.open == out.hand_to and roster.picks == out.picks and ui.view == "agents" and ui.page == nil and ui.sheet == nil
 					and ui.editing == nil and (here == nil or Reply.typed(here) == "") and not Search.active(ui)
 					and not require("./lib/close_undo").held(roster, out.pane)
 				then
@@ -3807,12 +3779,11 @@ local function fold_sent(roster: Roster, agent: C.Agent, id: string)
 		return
 	end
 	Lanes.release(roster.ui)
-	local was_open = roster.ui.open == agent.pane
 	local hand_to = fold_out(roster, agent)
 	if hand_to ~= nil then
 		select_pane(roster, hand_to, "start")
 	end
-	roster.sent_out[id] = { pane = agent.pane, at = os.time(), hand_to = hand_to, closed = was_open and roster.ui.open == nil, picks = roster.picks }
+	roster.sent_out[id] = { pane = agent.pane, at = os.time(), hand_to = hand_to, picks = roster.picks }
 end
 
 -- The confirm button (⏎ on a confirmation, ⌘⏎ in the new-agent sheet): a
@@ -4246,11 +4217,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 	end
 	-- A plain reply (not an answer, a steer or a slash command, which may
-	-- leave the agent waiting) ends the wait: its card folds out now. So does
-	-- a /handoff: omp works on it for minutes, and the card waits in the
-	-- working lane until it ends.
-	local Commands = require("./lib/commands")
-	if answer == nil and mode == nil and (literal or not C.is_command(wanted) or Commands.is_handoff(Commands.parse(wanted))) then
+	-- leave the agent waiting) ends the wait: its card folds out now.
+	if answer == nil and mode == nil and (literal or not C.is_command(wanted)) then
 		fold_sent(roster, agent, record.id)
 	end
 end
@@ -4264,6 +4232,11 @@ send_stopped = function(roster: Roster)
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
 				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
+			elseif draft.after_turn and not C.is_command(Reply.text(draft)) then
+				-- Only a command waits for the turn's end. A plain text held
+				-- by Simul 0.299.0 to 0.299.3 for a handoff's end stays in the
+				-- field, unsent.
+				draft.after_turn = nil
 			elseif draft.after_turn and Reply.in_flight(draft) then
 				-- Another send (a menu's /switch) is on its way: the held
 				-- command goes once it has an outcome.

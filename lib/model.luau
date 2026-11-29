@@ -864,32 +864,9 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 				queue[crew.root] = crew.queue
 			end
 		end
-		local sorted = sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
+		return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
 			return queue[a.pane] < queue[b.pane]
 		end)
-		-- The open card keeps its place (Model.pin_of): it moves to just under
-		-- the last card that was above it when it opened, nobody's rank changes.
-		local pin = list.pin
-		if pin ~= nil then
-			local order: { C.Agent } = {}
-			local pinned: C.Agent? = nil
-			local at = 1
-			for _, agent in sorted do
-				if agent.pane == pin.pane then
-					pinned = agent
-				else
-					table.insert(order, agent)
-					if pin.above[agent.pane] then
-						at = #order + 1
-					end
-				end
-			end
-			if pinned ~= nil then
-				table.insert(order, at, pinned)
-				return order
-			end
-		end
-		return sorted
 	elseif lane == "working" then
 		-- A handoff's card works from its send, not from when it went idle.
 		return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
@@ -911,28 +888,6 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 		end
 		return a.since > b.since
 	end)
-end
-
--- The open card keeps its place in the needs-you lane while it stays open
--- (user, 2026-11-29: the open card dropped to the queue's foot when its
--- handoff ended): a list that would move it (its cache went cold, its reason
--- changed) moves the cards around it instead. The pin for card `open` from
--- `drawn`, the lane's order the roster drew when it opened: the cards above
--- it then stay above it (`List.pin`, read by Model.lane). Nil when the card
--- is not in that order.
-function Model.pin_of(drawn: { number }?, open: number?): { pane: number, above: { [number]: boolean } }?
-	if open == nil or drawn == nil then
-		return nil
-	end
-	local was = table.find(drawn, open)
-	if was == nil then
-		return nil
-	end
-	local above: { [number]: boolean } = {}
-	for i = 1, was - 1 do
-		above[drawn[i]] = true
-	end
-	return { pane = open, above = above }
 end
 
 -- A card on its way out (`ctx.leaving`: a dismissal's or a close's fold, a

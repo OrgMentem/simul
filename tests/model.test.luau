@@ -464,30 +464,14 @@ do
 	check("lane: other lanes' agents stay out", #Model.lane(list, "working") == 0)
 end
 
--- pin_of: the open card keeps its place while it stays open; no rank changes.
+-- A handoff's card in working is ordered from its send, not from when it went idle.
 do
-	local function needs(queue: { [number]: number }): C.List
-		local agents: { C.Agent } = {}
-		for pane = 1, 4 do
-			table.insert(agents, agent(pane, "needs", "idle", NOW, { queue = queue[pane] }))
-		end
-		return list_of(agents)
-	end
-	-- Drawn 1,2,3,4 with 2 open; its cache went cold, so the list puts it last.
-	local list = needs({ [1] = 1, [3] = 2, [4] = 3, [2] = 4 })
-	list.pin = Model.pin_of({ 1, 2, 3, 4 }, 2)
-	check("pin_of: the open card stays under the cards above it", panes(Model.lane(list, "needs")) == "1,2,3,4", panes(Model.lane(list, "needs")))
-	check("pin_of: no agent's queue rank changes", list.agents[2].queue == 4 and list.agents[3].queue == 2)
-	-- A card that was below the open one and now ranks first goes above it.
-	list = needs({ [4] = 1, [1] = 2, [2] = 3, [3] = 4 })
-	list.pin = Model.pin_of({ 1, 2, 3, 4 }, 2)
-	check("pin_of: the others keep the list's order around it", panes(Model.lane(list, "needs")) == "4,1,2,3", panes(Model.lane(list, "needs")))
-	-- No open card, or one new to the lane: no pin, the list's order stands.
-	check("pin_of: no open card, or one that just came, has no pin", Model.pin_of({ 1, 2, 3, 4 }, nil) == nil and Model.pin_of({ 1, 3, 4 }, 2) == nil)
-	-- A pin for a card that left the lane changes nothing.
-	list = needs({ [3] = 1, [1] = 2, [4] = 3, [2] = 4 })
-	list.pin = { pane = 9, above = { [1] = true } }
-	check("pin_of: a pinned card that left the lane moves nothing", panes(Model.lane(list, "needs")) == "3,1,4,2", panes(Model.lane(list, "needs")))
+	local list = list_of({
+		agent(1, "working", "working", NOW - 600, {}),
+		agent(2, "working", "idle", NOW - 3600, { handing_off = NOW - 60 }),
+		agent(3, "working", "working", NOW - 30, {}),
+	})
+	check("lane: a handoff's card sorts by its send time", panes(Model.lane(list, "working")) == "1,2,3", panes(Model.lane(list, "working")))
 end
 
 do

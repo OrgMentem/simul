@@ -4,6 +4,8 @@
 -- `Tour.prepare`): from step 2 the first needs-you card is open, and a card
 -- the tour opens is returned so the roster brings it to its lane's top
 -- (user, 2026-11-28: "it jumps the scrollback position and obscures it").
+-- Each layout has its own tour: after the other layout's, only the steps
+-- that one did not teach.
 local store: { [string]: any } = {}
 local stub = { kv = {
 	get = function(k: string) return store[k] end,
@@ -13,6 +15,8 @@ local Tour = require("../lib/tour")
 getfenv(Tour.restart).tern = stub
 local T = require("./helpers/check")
 local check = T.check
+local Fake = require("./helpers/fake_ui")
+require("../lib/ui").use(Fake.ui)
 
 local list = { crews = {}, agents = {
 	{ pane = 1, lane = "needs", queue = 1 },
@@ -65,5 +69,80 @@ r = roster("working", 7)
 Tour.restart(r.ui)
 r.ui.editing = 7
 check("a field has the keys: the roster stays", Tour.prepare(r) == nil and r.ui.open == 7 and r.ui.lane == "working")
+
+-- The titles the tour shows on `ui`'s layout, one Next after another to its
+-- end, and the dots on its first card.
+local function app()
+	local el = Fake.ui.el
+	return el("div", { class = "ar-app" }, {
+		el("div", { class = "ar-lanes" }, { el("div", { class = "ar-lane is-needs" }) }),
+		el("div", { class = "ar-row" }, {
+			el("div", { class = "ar-row-lt" }), el("div", { class = "ar-row-pt" }),
+			el("div", { class = "ar-row-find" }), el("div", { class = "ar-row-plus" }),
+		}),
+	})
+end
+local function run(ui): (string, number)
+	local titles, dots = {}, 0
+	for _ = 1, 10 do
+		local root = app()
+		Tour.decorate(root, ui, nil)
+		local title = Fake.by_class(root, "ar-tour-title")[1]
+		if title == nil then
+			break
+		end
+		if #titles == 0 then
+			dots = #Fake.by_class(root, "ar-tour-dots")[1].c
+		end
+		table.insert(titles, title.p.text)
+		Tour.act(ui, "tour-next")
+	end
+	return table.concat(titles, ", "), dots
+end
+local function fresh(touch: boolean)
+	return { view = "agents", lane = "needs", cursor = {}, return_touch = touch }
+end
+local MAC = "Three lanes, Open card, Cache line, Find, New agent, Key hints"
+local PHONE = "Three lanes, Open card, Cache line, Find, New agent, Projects and settings"
+
+-- The Mac first, then the phone takes the same pane: the phone's three steps.
+table.clear(store)
+local ui = fresh(false)
+check("Mac first: the whole Mac tour", run(ui) == MAC and store.tour_seen == 1 and store.tour_seen_touch == nil)
+ui.return_touch = true
+local seen, dots = run(ui)
+check("then the phone: its taps and holds only", seen == "Three lanes, Open card, Projects and settings" and dots == 3, seen)
+check("then the phone: seen", store.tour_seen_touch == 1)
+ui.return_touch = false
+check("back on the Mac: no tour", run(ui) == "")
+ui = fresh(true)
+check("another window's phone pane: no tour", run(ui) == "")
+
+-- The phone first, then the Mac: every Mac step but the cache line.
+table.clear(store)
+ui = fresh(true)
+check("phone first: the whole phone tour", run(ui) == PHONE and store.tour_seen == nil)
+ui.return_touch = false
+seen = run(ui)
+check("then the Mac: its keys only", seen == "Three lanes, Open card, Find, New agent, Key hints", seen)
+
+-- The phone takes the pane mid-tour: its whole tour from its first step,
+-- as the Mac's was not seen.
+table.clear(store)
+ui = fresh(false)
+Tour.decorate(app(), ui, nil)
+Tour.act(ui, "tour-next")
+Tour.act(ui, "tour-next")
+ui.return_touch = true
+seen, dots = run(ui)
+check("a switch mid-tour: the phone's tour from its start", seen == PHONE and dots == 6, seen)
+
+-- Show the tour, with both seen: this layout's whole tour; the other stays ended.
+store.tour_seen, store.tour_seen_touch = 1, 1
+ui = fresh(true)
+Tour.restart(ui)
+check("Show the tour on the phone: all six steps", run(ui) == PHONE)
+ui.return_touch = false
+check("Show the tour on the phone leaves the Mac's ended", run(ui) == "")
 
 T.done()

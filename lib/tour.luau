@@ -18,11 +18,18 @@
 -- The dock is its own region, out of the scrim's reach: it dims itself
 -- (`is-toured`, lib/v_dock.luau), but for the last step, which points at it.
 --
--- → and ⏎ go on, ← goes back; esc, Skip tour and Done end it and set kv
--- `tour_seen` (Kv.shared: the block can run in the daemon and the app), so
--- it never starts by itself again, in any window. Show the tour (the keys
--- sheet on the Mac, the projects toggle's hold on a touch layout) starts it
--- again (Tour.restart). The tour waits, drawing nothing
+-- → and ⏎ go on, ← goes back; esc, Skip tour and Done end it. Each layout
+-- has its own tour and its own kv key (`tour_seen` on the Mac,
+-- `tour_seen_touch` on a touch layout; Kv.shared: the block can run in the
+-- daemon and the app), so neither starts by itself again, in any window
+-- (2026-11-29: with one key, the phone's taps and holds went untaught once
+-- the Mac's tour was seen, and the phone needs the Mac first). A layout
+-- whose tour comes after the other's shows only its `delta` steps, the
+-- ones the other tour did not teach. The phone and the Mac show one pane,
+-- so the layout follows the client that holds it, and a switch starts that
+-- layout's tour from its first step. Show the tour (the keys sheet on the
+-- Mac, the projects toggle's hold on a touch layout) starts this layout's
+-- whole tour again (Tour.restart). The tour waits, drawing nothing
 -- and taking no key, while a sheet, form, field, find, page or popover
 -- holds the roster or another view is up; while its card shows, every
 -- other plain key waits.
@@ -33,12 +40,15 @@ local U = require("./ui")
 
 local Tour = {}
 
-Tour.KEY = "tour_seen"
+-- Each layout's seen key.
+local KEYS = { desk = "tour_seen", touch = "tour_seen_touch" }
 -- A new version shows the tour again to everyone who saw an older one.
 local VERSION = 1
 
--- A body is a list of words and `{ cap }` keys.
-type Step = { title: string, body: { any } }
+-- A body is a list of words and `{ cap }` keys. `delta`: the step teaches
+-- what the other layout's tour does not, so it also shows in the short tour
+-- a layout gets after the other one's.
+type Step = { title: string, body: { any }, delta: boolean? }
 
 -- The cache line, the same words on every device.
 local CACHE: Step = { title = "Cache line", body = {
@@ -48,16 +58,16 @@ local CACHE: Step = { title = "Cache line", body = {
 -- A phone's open card: a tap on it jumps to the agent on the Mac, not on
 -- the phone (user, 2026-11-26: "doesn't work on mobile"), so no jump here.
 local TOUCH: { Step } = {
-	{ title = "Three lanes", body = {
+	{ title = "Three lanes", delta = true, body = {
 		"Needs you: agents waiting for you. Working: turns in progress. Idle: the rest. Tap the lane toggle to switch lanes; touch and hold for Idle and agents you recently left.",
 	} },
-	{ title = "Open card", body = {
+	{ title = "Open card", delta = true, body = {
 		"It shows the last turn. Tap its header to fold it, or the header above or below to switch cards. Touch and hold the card for more actions.",
 	} },
 	CACHE,
 	{ title = "Find", body = { "Find filters cards by agent or project as you type." } },
 	{ title = "New agent", body = { "Tap ＋ to start an agent in a project you choose." } },
-	{ title = "Projects and settings", body = {
+	{ title = "Projects and settings", delta = true, body = {
 		"The projects toggle shows projects. Touch and hold it for Settings, the side the controls sit on, and this tour.",
 	} },
 }
@@ -71,60 +81,89 @@ local function steps(mode: string?, touch: boolean): { Step }
 		return TOUCH
 	end
 	local last: Step = if mode == "off"
-		then { title = "Hints off", body = {
+		then { title = "Hints off", delta = true, body = {
 			"Button tooltips show their keys. ", { "?" }, " lists every key.",
 		} }
-		elseif mode == "always" then { title = "Key hints", body = {
+		elseif mode == "always" then { title = "Key hints", delta = true, body = {
 			"The line under this row shows the keys for what you are doing. ", { "?" }, " lists every key.",
 		} }
-		else { title = "Key hints", body = {
+		else { title = "Key hints", delta = true, body = {
 			"The line under this row shows the keys for what you are doing. Each hint goes after three uses of its key; new sheets and fields show their own. ",
 			{ "?" }, " lists every key.",
 		} }
 	return {
-		{ title = "Three lanes", body = {
+		{ title = "Three lanes", delta = true, body = {
 			"Needs you: agents waiting for you. Working: turns in progress. Idle: the rest. ",
 			{ "h" }, { "l" }, " switch lanes; ", { "j" }, { "k" }, " move between cards.",
 		} },
-		{ title = "Open card", body = {
+		{ title = "Open card", delta = true, body = {
 			"It shows the last turn. ", { "⏎" }, " jumps to the agent's pane; ",
 			{ "esc" }, " closes the card; ", { "x" }, " closes the agent.",
 		} },
 		CACHE,
-		{ title = "Find", body = {
+		{ title = "Find", delta = true, body = {
 			{ "/" }, " finds agents or projects as you type. Use the eye to choose which areas appear.",
 		} },
-		{ title = "New agent", body = {
+		{ title = "New agent", delta = true, body = {
 			{ "n" }, " starts an agent in a project you choose.",
 		} },
 		last,
 	}
 end
 
--- `forced`: Start over in this roster, whatever kv says. `drawn`: the last
--- render drew the card, so the tour may take keys.
-type State = { step: number, on: boolean, placed: number, forced: boolean, drawn: boolean }
+-- `layout`: "desk" or "touch", whose steps run. `order`: the indexes of the
+-- steps this tour shows in that layout's list (all, or its delta steps);
+-- `step` is a place in it. `ended`: the layouts whose tour ended in this
+-- roster. `forced`: Show the tour in this roster, whatever kv says.
+-- `drawn`: the last render drew the card, so the tour may take keys.
+type State = {
+	layout: string, order: { number }, step: number, placed: number, drawn: boolean,
+	ended: { [string]: boolean }, forced: { [string]: boolean },
+}
 
 local states: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 
-local function seen(): boolean
-	local ok, v = pcall(function() return tern.kv.get(Tour.KEY) end)
+local function seen(layout: string): boolean
+	local ok, v = pcall(function() return tern.kv.get(KEYS[layout]) end)
 	return ok and v == VERSION
 end
 
+-- From the first step of `layout`'s tour: every step, but only the delta
+-- steps once the other layout's tour was seen, unless Show the tour asked.
+local function begin(s: State, layout: string)
+	local full = s.forced[layout] == true or not seen(if layout == "touch" then "desk" else "touch")
+	local order: { number } = {}
+	for i, step in steps(nil, layout == "touch") do
+		if full or step.delta == true then
+			table.insert(order, i)
+		end
+	end
+	s.layout, s.order, s.step, s.placed, s.drawn = layout, order, 1, 0, false
+end
+
+-- This roster's tour, on the layout of the client that holds the pane.
 local function state(ui: any): State
+	local layout = if ui.return_touch == true then "touch" else "desk"
 	local s = states[ui]
 	if s == nil then
-		s = { step = 1, on = true, placed = 0, forced = false, drawn = false }
+		s = { layout = layout, order = {}, step = 1, placed = 0, drawn = false, ended = {}, forced = {} }
 		states[ui] = s
+		begin(s, layout)
+	elseif s.layout ~= layout then
+		begin(s, layout)
 	end
 	return s
 end
 
+-- The step's index in its layout's list (`PLACE`, the targets).
+local function index(s: State): number
+	return s.order[s.step]
+end
+
 -- Whether the tour still runs here: not ended, nor ended in another window
 -- (kv, read each time).
-local function live(_ui: any, s: State): boolean
-	return s.on and (s.forced or not seen())
+local function live(s: State): boolean
+	return not s.ended[s.layout] and (s.forced[s.layout] == true or not seen(s.layout))
 end
 
 -- Whether nothing else holds the roster: the tour waits while a sheet, a
@@ -138,19 +177,21 @@ local function free(ui: any): boolean
 		and Pop.open_kind(ui) == nil
 end
 
--- Start over: from the first step in this roster, whatever kv says; other
--- windows that saw it keep it ended.
+-- Show the tour: this layout's whole tour from its first step, whatever kv
+-- says; other windows that saw it keep it ended.
 function Tour.restart(ui: any)
-	states[ui] = { step = 1, on = true, placed = 0, forced = true, drawn = false }
+	local s = state(ui)
+	s.forced[s.layout], s.ended[s.layout] = true, nil
+	begin(s, s.layout)
 end
 
 local function finish(s: State)
-	s.on, s.forced, s.drawn = false, false, false
-	pcall(Kv.shared, tern, Tour.KEY, VERSION)
+	s.ended[s.layout], s.forced[s.layout], s.drawn = true, nil, false
+	pcall(Kv.shared, tern, KEYS[s.layout], VERSION)
 end
 
 local function go(s: State, n: number)
-	if n > #PLACE then
+	if n > #s.order then
 		finish(s)
 		return
 	end
@@ -168,13 +209,13 @@ end
 function Tour.prepare(roster: any): any?
 	local ui = roster.ui
 	local s = state(ui)
-	if not live(ui, s) or not free(ui) or s.placed == s.step or roster.list == nil then
+	if not live(s) or not free(ui) or s.placed == s.step or roster.list == nil then
 		return nil
 	end
 	ui.lane = "needs"
 	local first = Model.lane(roster.list, "needs")[1]
 	local before = ui.open
-	ui.open = if s.step == 1 or first == nil then nil else first.pane
+	ui.open = if index(s) == 1 or first == nil then nil else first.pane
 	if first ~= nil then
 		ui.cursor.needs = first.pane
 	end
@@ -202,7 +243,7 @@ end
 -- ends it. A field, a sheet or a popover keeps its own (`free`).
 function Tour.key(ui: any, key: any): boolean
 	local s = state(ui)
-	if not s.drawn or not live(ui, s) or not free(ui) or type(key) ~= "table" then
+	if not s.drawn or not live(s) or not free(ui) or type(key) ~= "table" then
 		return false
 	end
 	if key.meta or key.ctrl or key.alt then
@@ -223,7 +264,7 @@ end
 -- which points at it.
 function Tour.dims(ui: any): boolean
 	local s = state(ui)
-	return s.drawn and live(ui, s) and s.step < #PLACE
+	return s.drawn and live(s) and index(s) < #PLACE
 end
 
 local function has(node: any, class: string): boolean
@@ -280,19 +321,19 @@ end
 -- or there is no such lane): the card sits low inside its anchor. `touch`:
 -- the touch steps, the card above the foot row.
 local function card(s: State, mode: string?, inside: boolean, touch: boolean): any
-	local all = steps(mode, touch)
-	local step = all[s.step]
+	local i = index(s)
+	local step = steps(mode, touch)[i]
 	local dots: { any } = {}
-	for i = 1, #all do
-		table.insert(dots, U.el("span", { key = "d" .. i, class = if i == s.step then "is-on" else nil }))
+	for n = 1, #s.order do
+		table.insert(dots, U.el("span", { key = "d" .. n, class = if n == s.step then "is-on" else nil }))
 	end
-	return U.div("ar-tour-card ar-tour-s" .. PLACE[s.step] .. (if inside then " ar-tour-in" elseif touch then " ar-tour-ph" else ""), {
+	return U.div("ar-tour-card ar-tour-s" .. PLACE[i] .. (if inside then " ar-tour-in" elseif touch then " ar-tour-ph" else ""), {
 		U.div("ar-tour-top", { U.text("ar-tour-title", step.title, "title"), U.button("skip", "Skip tour", "tour-end") }, "top"),
 		body(step.body),
 		U.div("ar-tour-foot", {
 			U.div("ar-tour-dots", dots, "dots"),
 			U.button("back", "Back", "tour-back", { class = if s.step == 1 then "is-off" else nil }),
-			U.button("next", if s.step == #all then "Done" else "Next", "tour-next", { class = "is-primary" }),
+			U.button("next", if s.step == #s.order then "Done" else "Next", "tour-next", { class = "is-primary" }),
 		}, "foot"),
 	}, "tour")
 end
@@ -312,7 +353,7 @@ end
 function Tour.decorate(app: any, ui: any, mode: string?)
 	local s = state(ui)
 	s.drawn = false
-	if not live(ui, s) or not free(ui) then
+	if not live(s) or not free(ui) then
 		return
 	end
 	local lanes, row = find(app, "ar-lanes"), find(app, "ar-row")
@@ -321,7 +362,7 @@ function Tour.decorate(app: any, ui: any, mode: string?)
 	end
 	local needs = find(lanes, "ar-lane", "is-needs")
 	local open = if needs ~= nil then find(needs, "ar-card", "is-open") else nil
-	local touch = ui.return_touch == true
+	local touch = s.layout == "touch"
 	local targets: { any } = {
 		if touch then control(row, "ar-row-lt", "ar-row-pt") or lanes else lanes,
 		-- A phone's open card sits in the lane's carousel, which a lifted
@@ -337,7 +378,8 @@ function Tour.decorate(app: any, ui: any, mode: string?)
 	-- the cache line lifts with its lane (the carousel holds it there).
 	local anchors: { any } = if touch then { targets[1], targets[2], needs or lanes, targets[4], targets[5], targets[6] }
 		else { lanes, needs or lanes, needs or lanes, targets[4], targets[5], row }
-	local target, anchor = targets[s.step], anchors[s.step]
+	local i = index(s)
+	local target, anchor = targets[i], anchors[i]
 	add(app, "ar-tour")
 	add(target, "ar-tour-t")
 	add(anchor, "ar-tour-at")
@@ -346,7 +388,7 @@ function Tour.decorate(app: any, ui: any, mode: string?)
 	table.insert(app.c, U.div("ar-tour-scrim", {}, "tour-scrim"))
 	local holder = if touch then app else anchor
 	holder.c = holder.c or {}
-	table.insert(holder.c, card(s, mode, not touch and (s.step == 2 or s.step == 3) and (needs == nil or has(lanes, "n-1")), touch))
+	table.insert(holder.c, card(s, mode, not touch and (i == 2 or i == 3) and (needs == nil or has(lanes, "n-1")), touch))
 	s.drawn = true
 end
 

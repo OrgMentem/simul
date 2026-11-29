@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.294.0
+
+- **The phone has its own tour** (user, 2026-11-29). The Mac and the phone
+  shared one "seen" mark, and the phone needs a Mac window first, so the
+  Mac's tour nearly always came first and the phone's never started by
+  itself: its taps and holds went untaught. Each layout now marks its own
+  tour seen. After the other layout's tour, a layout shows only what that
+  one did not teach: on the phone the lane toggle, the open card and the
+  projects toggle (three steps); on the Mac every step but the cache line.
+  When the phone takes the pane in the middle of the Mac's tour, or the Mac
+  takes it back, that layout's tour starts at its first step. **Show the
+  tour** shows the layout's whole tour and leaves the other one alone. If
+  you saw the tour before, the phone shows its three steps once.
+  `tests/tour.test.luau`.
+
 ## Changes in 0.293.1
 
 - **A touch and hold or a drag on the new-agent page is no longer a tap**

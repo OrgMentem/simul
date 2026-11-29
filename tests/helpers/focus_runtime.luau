@@ -1,8 +1,8 @@
 --!nonstrict
 -- Runtime for the generated production-entry test copy. No real Tern calls.
 local Fake = require("./fake_ui")
--- `tour_seen`: a user who saw the first-run tour (lib/tour.luau), so it takes no keys.
-local H = { values = { tour_seen = 1 }, files = {}, timers = {}, frames = {}, opened = {}, logs = {}, clock = 1000 }
+-- `tour_seen`, `tour_seen_touch`: a user who saw both first-run tours (lib/tour.luau), so they take no keys.
+local H = { values = { tour_seen = 1, tour_seen_touch = 1 }, files = {}, timers = {}, frames = {}, opened = {}, logs = {}, clock = 1000 }
 local function encode(v)
 	if v == nil then return "null" end
 	if type(v) == "string" then return string.format("%q", v) end

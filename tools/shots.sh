@@ -91,16 +91,28 @@ t() {
 	fi
 	"$SB" --plugin "$here" "$NAME" "$@"
 }
+skip_tour() {
+	if t ctl tree '.ar-tour-top .ar-btn' | jq -e '.count > 0' >/dev/null; then t click '.ar-tour-top .ar-btn'; fi
+}
 # A fresh Tern can open its permissions sheet over the roster. Give the
 # roster the keys again; dismissing the sheet alone does not focus it.
 start() {
 	"$SB" --plugin "$here" "$@" "$NAME" start
 	if t ctl tree '.tn-perm-card' | jq -e '.count > 0' >/dev/null; then t key escape; fi
-	# The first-run tour (lib/tour.luau) covers a fresh roster on the Mac:
-	# Skip tour, but for the tour's own shots.
+	# The first-run tours (lib/tour.luau) cover a fresh roster, the Mac's and
+	# then, at phone size, the phone's: Skip tour on both, but for the tour's
+	# own shots.
 	if [ "$MODE" != tour ]; then
+		local w h
 		sleep 1
-		if t ctl tree '.ar-tour-top .ar-btn' | jq -e '.count > 0' >/dev/null; then t click '.ar-tour-top .ar-btn'; fi
+		skip_tour
+		read -r w h < <(t ctl state | jq -r '.viewport | map(round) | @tsv')
+		t ctl phone on
+		t size 390 844
+		sleep 1
+		skip_tour
+		t ctl phone off
+		t size "$w" "$h"
 	fi
 	t click '[title="Agents"]'
 }

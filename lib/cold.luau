@@ -23,9 +23,13 @@ export type Rates = { input: number, output: number, cacheRead: number, cacheWri
 export type Model = { name: string, window: number, cost: Rates, long: (Rates & { inputThreshold: number })? }
 export type Way = { id: string, label: string, icon: string, cmd: string, after: number, price: number?, later: number?, estimate: boolean, off: boolean?, cached: boolean? }
 export type Prices = { key: string, model: Model, ttl: number?, price: number?, ways: { Way }, fits: boolean }
+-- A role the cold choices offer besides the one the session is on: its
+-- name and this send's prices on its model.
+export type Alt = { role: string, prices: Prices }
 -- `undo`: while the context from before an idle summary is still cached
 -- (cache.State `undo_until`, at least UNDO_MARGIN ahead), its deadline.
-export type Facts = { tokens: number, summary: Compaction?, here: Prices, cheaper: Prices?, role: string?, undo: number? }
+-- `roles`: Cold.alternatives, in omp's cycle order.
+export type Facts = { tokens: number, summary: Compaction?, here: Prices, roles: { Alt }, undo: number? }
 export type Signals = { jev_unrecoverable: number?, jev_missing: number?, jev_worse: number?, cover: number?, status_or_go: boolean, msg_len: number }
 export type Decision = { rule: string, reason: string, signals: Signals, jev_ms: number? }
 -- `cost` (user, 2026-11-17): the next send's price that makes a card
@@ -101,24 +105,32 @@ function Cold.model_key(value: string?): string?
 	return (ModelRole.split(value))
 end
 
--- The role to offer a move to before a cold send: among omp's Ctrl+P cycle
--- (the user's own roles and order, ModelRole.cycle), the one whose model is
--- another than `model` and makes this send cheapest, when that is cheaper
--- than `here` (the price as is). `price_of` prices a model key (nil:
--- unpriced, or the context does not fit). No role is fixed: a user with
--- other roles gets the cheapest of theirs (user, 2026-11-17: "it needs to
--- work for users with a modified role set").
-function Cold.cheaper(roles: any, order: { string }?, model: string?, here: number?, price_of: (string) -> Prices?): (string?, Prices?)
-	if type(roles) ~= "table" or model == nil or here == nil then return nil, nil end
-	local best_role: string?, best: Prices? = nil, nil
+-- The roles the cold choices offer besides the one the session is on
+-- (`current`, ModelRole.current; nil for a pick with no role, which offers
+-- them all): every role of omp's Ctrl+P cycle, the user's own roles and
+-- order (ModelRole.cycle), in that order, each priced on its model,
+-- dearer ones too (user, 2026-11-29: "let the user pick from any of their
+-- cycleorder roles"; 2026-11-17: "it needs to work for users with a
+-- modified role set"). `price_of` prices a model key; a role whose model
+-- has no price (nil) is left out.
+function Cold.alternatives(roles: any, order: { string }?, current: string?, price_of: (string) -> Prices?): { Alt }
+	local out: { Alt } = {}
+	if type(roles) ~= "table" then return out end
 	for _, role in (ModelRole.cycle(roles, nil, nil, order)) do
-		local key = Cold.model_key(roles[role])
-		local p = if key ~= nil and key ~= model then price_of(key) else nil
-		if p ~= nil and p.price ~= nil and p.price < here and (best == nil or p.price < (best.price :: number)) then
-			best_role, best = role, p
-		end
+		local key = if role ~= current then Cold.model_key(roles[role]) else nil
+		local p = if key ~= nil then price_of(key) else nil
+		if p ~= nil then table.insert(out, { role = role, prices = p }) end
 	end
-	return best_role, best
+	return out
+end
+
+-- The offered role named `role`, or nil.
+function Cold.alt(f: Facts, role: string?): Alt?
+	if role == nil then return nil end
+	for _, alt in f.roles do
+		if alt.role == role then return alt end
+	end
+	return nil
 end
 
 local function rates(model: Model, tokens: number): Rates
@@ -208,14 +220,12 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	-- UNDO_MARGIN to run: only on the same model (the cache is per model).
 	local until_at = if summary ~= nil and type(cache) == "table" and finite(cache.undo_until) then cache.undo_until else nil
 	local undo = if until_at ~= nil and until_at - now >= Cold.UNDO_MARGIN then until_at else nil
-	local f: Facts = { tokens = tokens, summary = summary, here = Cold.prices(tokens, model, key, ttl, before, undo ~= nil), undo = undo }
-	local role, cheaper = Cold.cheaper(roles, order, if key ~= "" then key else nil, f.here.price, function(k: string): Prices?
+	local f: Facts = { tokens = tokens, summary = summary, here = Cold.prices(tokens, model, key, ttl, before, undo ~= nil), roles = {}, undo = undo }
+	local current = ModelRole.current(roles, agent.current_model, agent.model_role, order)
+	f.roles = Cold.alternatives(roles, order, current, function(k: string): Prices?
 		local m = models[k]
-		if type(m) ~= "table" then return nil end
-		local p = Cold.prices(tokens, m, k, ttl, before)
-		return if p.fits then p else nil
+		return if type(m) == "table" then Cold.prices(tokens, m, k, ttl, before) else nil
 	end)
-	f.cheaper, f.role = cheaper, role
 	return f
 end
 
@@ -223,11 +233,11 @@ function Cold.warns(f: Facts, settings: Settings): boolean
 	if f.summary ~= nil then return true end
 	local base = f.here.price or f.tokens
 	local best = base
-	for _, p in { f.here, f.cheaper } do
-		if p ~= nil then
-			if p.fits then best = math.min(best, p.price or f.tokens) end
-			for _, way in p.ways do if not way.off then best = math.min(best, way.price or way.after) end end
-		end
+	local each = { f.here }
+	for _, alt in f.roles do table.insert(each, alt.prices) end
+	for _, p in each do
+		if p.fits then best = math.min(best, p.price or f.tokens) end
+		for _, way in p.ways do if not way.off then best = math.min(best, way.price or way.after) end end
 	end
 	if base <= 0 or 1 - best / base < 0.2 then return false end
 	if settings.cost <= 0 then return false end
@@ -336,15 +346,15 @@ function Cold.decide_warm(f: Facts, message: string, calls: number?): Decision?
 	local signals = Cold.decide(f.summary :: Compaction, message, nil).signals
 	local even = Cold.break_even(f)
 	if Cold.near_window(f) then
-		return { rule = "keep", signals = signals, reason = "Near the context window: the summary leaves room for the work" }
+		return { rule = "keep", signals = signals, reason = "Near the window: the summary leaves room for the work" }
 	elseif even == nil then
-		return { rule = "full", signals = signals, reason = "Still cached: it costs less than the summary, turn after turn" }
+		return { rule = "full", signals = signals, reason = "Cached: cheaper now and no dearer on later turns" }
 	elseif calls ~= nil and calls < even then
 		return { rule = "full", signals = signals, reason = "A short follow-up: the last task took " .. calls .. (if calls == 1 then " turn" else " turns")
-			.. ", fewer than the " .. even .. " the summary needs to cost less" }
+			.. "; the summary pays off after " .. even }
 	end
-	if even == 0 then return { rule = "keep", signals = signals, reason = "Costs less than the full context from the first send, and leaves room" } end
-	return { rule = "keep", signals = signals, reason = "Costs less than the full context after " .. even .. (if even == 1 then " turn" else " turns") .. ", and leaves room" }
+	if even == 0 then return { rule = "keep", signals = signals, reason = "Cheaper than the full context from the first send, with more room" } end
+	return { rule = "keep", signals = signals, reason = "Cheaper than the full context after " .. even .. (if even == 1 then " turn" else " turns") .. ", with more room" }
 end
 
 -- The record of one recommendation (`log`). `offer_shown`: whether the

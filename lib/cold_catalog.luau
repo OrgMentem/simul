@@ -1,9 +1,9 @@
 --!strict
 -- The host keeps the prices that omp's feeds carry (FEED.md `models`: each
 -- omp's own model and every role's, from omp's catalog) in memory. Only
--- models used by fresh feeds and their next cheaper role cross kv; a feed set
--- without prices (no omp runs, older writers) preserves the last good
--- publication, including through a host reload.
+-- models used by fresh feeds and those of omp's Ctrl+P cycle roles cross
+-- kv; a feed set without prices (no omp runs, older writers) preserves the
+-- last good publication, including through a host reload.
 local C = require("./contracts")
 local Kv = require("./kv")
 local ModelRole = require("./model_role")
@@ -92,47 +92,46 @@ local function feed_model(parsed: Parsed, feed: any): string?
 	return nil
 end
 
--- Used models take priority over the role additions when either cap fills.
--- A role addition does not recursively add another cheaper role. A feed whose
--- omp runs roles on its own selectors (ModelRole.session_roles: `--model`
--- moves its `default`) also adds the next cheaper role of its own roles; the
--- global one stays, so a temporary pick on a global role's model keeps it.
-function Catalog.keys(parsed: Parsed, feeds: { any }, roles: any): { string }
+-- Used models take priority over the role models when either cap fills.
+-- The role models are those of omp's Ctrl+P cycle (`order`, the user's
+-- `cycleOrder`, ModelRole.cycle), the roles the cold choices offer
+-- (Cold.alternatives); none while no feed names a model. A feed whose omp
+-- runs roles on its own selectors (ModelRole.session_roles: `--model` moves
+-- its `default`) adds its own roles' models too.
+function Catalog.keys(parsed: Parsed, feeds: { any }, roles: any, order: { string }?): { string }
 	local global = if type(roles) == "table" then roles else nil
-	local function ladder(own: { [string]: string }?): (string?, string?, string?)
-		if own == nil then return nil, nil, nil end
-		return resolve(parsed, own.slow), resolve(parsed, own.default), resolve(parsed, own.smol)
-	end
 	local used: { [string]: boolean } = {}
 	local targets: { string } = {}
-	local function step_down(key: string, slow: string?, default: string?, smol: string?)
-		local target = if key == slow and default ~= key then default elseif key == default and smol ~= key then smol else nil
-		if target ~= nil then table.insert(targets, target) end
+	local function cycle(own: { [string]: string }?)
+		if own == nil then return end
+		for _, role in (ModelRole.cycle(own, nil, nil, order)) do
+			local key = resolve(parsed, own[role])
+			if key ~= nil then table.insert(targets, key) end
+		end
 	end
-	local slow, default, smol = ladder(global)
 	for _, feed in feeds do
 		if type(feed) ~= "table" then continue end
 		local key = feed_model(parsed, feed)
 		if key == nil then continue end
 		used[key] = true
-		step_down(key, slow, default, smol)
 		if type(feed.role_overrides) == "table" and next(feed.role_overrides) ~= nil then
-			step_down(key, ladder(ModelRole.session_roles(global, feed.role_overrides)))
+			cycle(ModelRole.session_roles(global, feed.role_overrides))
 		end
 	end
+	if next(used) ~= nil then cycle(global) end
 	local out: { string } = {}
 	for key in used do table.insert(out, key) end
 	table.sort(out)
-	local cheaper: { string } = {}
+	local extra: { string } = {}
 	local added: { [string]: boolean } = {}
 	for _, target in targets do
 		if not used[target] and not added[target] then
 			added[target] = true
-			table.insert(cheaper, target)
+			table.insert(extra, target)
 		end
 	end
-	table.sort(cheaper)
-	for _, key in cheaper do table.insert(out, key) end
+	table.sort(extra)
+	for _, key in extra do table.insert(out, key) end
 	return out
 end
 
@@ -173,8 +172,9 @@ local function publish(api: any, host_api: any, primary: any, state: State)
 	local parsed, at = state.catalog, state.at
 	if parsed == nil or at == nil then return end
 	local ok, roles = pcall(host_api.kv.get, "model_roles")
+	local ok_cycle, cycle = pcall(host_api.kv.get, "model_cycle")
 	if not ok then return end
-	local keys = Catalog.keys(parsed, state.feeds, roles)
+	local keys = Catalog.keys(parsed, state.feeds, roles, ModelRole.order(if ok_cycle then cycle else nil))
 	local signature = table.concat(keys, "\0")
 	if signature == state.selection then return end
 	local value = Catalog.select(parsed, keys, at, api.json.encode)

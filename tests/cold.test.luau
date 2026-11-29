@@ -44,14 +44,22 @@ check("thinking suffix strips", Cold.model_key("anthropic/opus:max") == "anthrop
 check("model id suffix stays", Cold.model_key("openrouter/model:free") == "openrouter/model:free")
 check("Anthropic write rates also work through a gateway", near(Cold.miss(model, "openrouter/anthropic/opus", 37000, 3600), 0.000008))
 do
-	-- The cheapest role in omp's Ctrl+P cycle on another model, priced here by a table.
-	local roles = { default = "a/mid", smol = "a/cheap:auto", slow = "a/dear:max", plan = "a/cheapest:high" }
+	-- Every role of omp's Ctrl+P cycle but the session's own, in cycle order,
+	-- dearer ones too, priced here by a table.
+	local roles = { default = "a/mid", smol = "a/cheap:auto", slow = "a/dear:max", plan = "a/cheapest:high", task = "a/unpriced" }
 	local prices = { ["a/mid"] = 2, ["a/cheap"] = 1, ["a/dear"] = 9, ["a/cheapest"] = 0.5 }
 	local function price_of(k: string): any return if prices[k] ~= nil then { price = prices[k] } else nil end
-	check("the cheapest other role in the default cycle", (Cold.cheaper(roles, nil, "a/dear", 9, price_of)) == "smol")
-	check("a user's own cycle offers its own roles", (Cold.cheaper(roles, { "slow", "plan" }, "a/dear", 9, price_of)) == "plan")
-	check("no role cheaper than the send as is: none", Cold.cheaper(roles, nil, "a/cheap", 1, price_of) == nil)
-	check("an unpriced send offers none", Cold.cheaper(roles, nil, "a/dear", nil, price_of) == nil)
+	local function names(list: { any }): string
+		local out = {}
+		for _, alt in list do table.insert(out, alt.role .. "=" .. tostring(alt.prices.price)) end
+		return table.concat(out, ",")
+	end
+	check("every other role of the default cycle, dearer ones too, in cycle order",
+		names(Cold.alternatives(roles, nil, "default", price_of)) == "smol=1,slow=9")
+	check("a user's own cycle offers its own roles", names(Cold.alternatives(roles, { "slow", "plan", "default" }, "slow", price_of)) == "plan=0.5,default=2")
+	check("a pick with no role offers every role", names(Cold.alternatives(roles, nil, nil, price_of)) == "smol=1,default=2,slow=9")
+	check("a role with no price is left out", names(Cold.alternatives(roles, { "task", "default" }, "default", price_of)) == "")
+	check("unread roles offer none", #Cold.alternatives(nil, nil, nil, price_of) == 0)
 end
 do
 	local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }
@@ -68,10 +76,11 @@ do
 	check("the role: none when no role names the model or the roles are unread",
 		ModelRole.current(user, "openai/gpt-x", "temporary") == nil
 			and ModelRole.current(nil, "anthropic/claude-opus-5-5", "slow") == nil)
-	check("the context line names the role first, else the model alone",
-		ModelRole.label(user, "anthropic/claude-opus-5-5", "slow") == "slow"
-			and ModelRole.label(user, "openai/gpt-x", "temporary") == "gpt-x"
-			and ModelRole.label(user, nil, "slow") == nil)
+	check("the word for where the session stands: its role, else omp's word for a pick with no role",
+		ModelRole.word(user, "anthropic/claude-opus-5-5", "slow") == "slow"
+			and ModelRole.word(user, "anthropic/claude-opus-5-5", "temporary") == "temporary"
+			and ModelRole.word(user, "openai/gpt-x", nil) == nil
+			and ModelRole.word(user, nil, "slow") == nil)
 	check("a switch target names its role, then model:level after the switch; a role with no level keeps the session's",
 		ModelRole.target(user, "smol", "high", "auto") == "smol · zai-glm-5-3:auto"
 			and ModelRole.target(user, "slow", "high", "auto") == "slow · claude-opus-5-5:max"
@@ -107,12 +116,18 @@ do
 end
 local settings = Cold.settings({ rule = "size", size = 50000 })
 check("old settings read as the one $1 threshold", settings.cost == 1 and (settings :: any).rule == nil)
-local f = { tokens = 37000, summary = summary, here = prices }
+local f = { tokens = 37000, summary = summary, here = prices, roles = {} }
 check("summary always exposes the choices", Cold.warns(f, Cold.settings({ cost = 0 })))
-local plain = { tokens = 300000, here = ordinary }
+local plain = { tokens = 300000, here = ordinary, roles = {} }
 check("ordinary cold cost warning", Cold.warns(plain, settings))
 check("a higher threshold hides it", not Cold.warns(plain, Cold.settings({ cost = 5 })))
 check("off hides it", not Cold.warns(plain, Cold.settings({ cost = 0 })))
+-- A send as is that saves under 20% warns only when another role's prices do.
+local flat = { tokens = 300000, here = Cold.prices(300000, { name = "Flat", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 0 } }, "openai/flat", nil, nil), roles = {} }
+for _, way in flat.here.ways do way.off = true end
+check("no way that saves 20%: no warning", not Cold.warns(flat, settings))
+flat.roles = { { role = "smol", prices = Cold.prices(300000, { name = "Cheap", window = 1000000, cost = { input = 1, output = 5, cacheRead = 0.1, cacheWrite = 0 } }, "openai/cheap", nil, nil) } }
+check("another role's cheaper send warns", Cold.warns(flat, settings))
 local status, go = Cold.cues("What is the status?")
 check("status cue", status and not go)
 status, go = Cold.cues("  Please do the changes")

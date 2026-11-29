@@ -1,10 +1,11 @@
-/* Design S: choices belong to the existing context line, never a new band. */
-[data-surface^='plugin.simul.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='cold ·'],
-[data-surface^='plugin.simul.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='summary ·'] { cursor: pointer; pointer-events: auto; }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context'][title^='cold ·'] .sf-mt-total,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context.neutral'][title^='cold ·'] .sf-mt-total,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context'][title^='summary ·'] .sf-mt-total,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context.neutral'][title^='summary ·'] .sf-mt-total { display: block; color: var(--sf-c-warning); opacity: 1; }
+/* Design S: choices belong to the existing context line, never a new band.
+   The note's title prefixes (lib/v_cold.luau V.line) mark a cold line. */
+[data-surface^='plugin.simul.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='Cold ·'],
+[data-surface^='plugin.simul.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='Summary ·'] { cursor: pointer; pointer-events: auto; }
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context'][title^='Cold ·'] .sf-mt-total,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context.neutral'][title^='Cold ·'] .sf-mt-total,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context'][title^='Summary ·'] .sf-mt-total,
+[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context.neutral'][title^='Summary ·'] .sf-mt-total { display: block; color: var(--sf-c-warning); opacity: 1; }
 .ar-cold-anchor { position: relative; flex: none; height: 0; overflow: visible; z-index: 20; }
 .sf-region.sf-region button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer; }
 
@@ -28,16 +29,19 @@
 .ar-cold-pop .sf-icon { flex: none; width: 14px; height: 14px; }
 .ar-cold-head { display: flex; flex: none; align-items: center; gap: 8px; }
 .ar-cold-title { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; color: var(--t1); }
-.ar-cold-tabs { display: flex; flex: none; gap: 2px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--t1) 6%, transparent); }
+/* A tab per role of omp's cycle (user, 2026-11-29: any of them): each as
+   wide as its role and model:level, the tabs wrap to a second row rather than
+   cut the level off. */
+.ar-cold-tabs { display: flex; flex: none; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--t1) 6%, transparent); }
 .ar-cold-pop button.ar-cold-tab.ar-cold-tab {
-	display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 40px; padding: 0 8px;
+	display: flex; flex: 1 1 auto; min-width: 0; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 40px; padding: 0 8px;
 	border: 0; border-radius: 7px; background: none; box-shadow: none; color: var(--t2); font-size: 12px; white-space: nowrap; cursor: pointer;
 }
 .ar-cold-pop button.ar-cold-tab.is-on { background: color-mix(in srgb, var(--t1) 16%, transparent); color: var(--t1); }
 .ar-cold-tab-l { max-width: 100%; font-weight: 600; line-height: 15px; overflow: hidden; text-overflow: ellipsis; }
 /* The model:effort under the role (user, 2026-11-17: "put it newline on button"). */
 .ar-cold-tab-s { max-width: 100%; font-size: 10px; line-height: 13px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
-/* Under the tabs: why the other role, and when; one muted line. */
+/* Under the tabs, on another role's tab: the switch comes first and stays. */
 .ar-cold-advice { display: flex; flex: none; align-items: flex-start; gap: 6px; margin: -2px 4px 2px; color: var(--t3); }
 .ar-cold-pop .ar-cold-advice .sf-icon { width: 12px; height: 12px; margin-top: 2px; }
 .ar-cold-advice-t { font-size: 11.5px; line-height: 16px; white-space: normal; }

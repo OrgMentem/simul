@@ -1,5 +1,36 @@
 # Simul changelog
 
+## Changes in 0.298.0
+
+- **The cold choices offer every role of omp's Ctrl+P cycle** (user,
+  2026-11-29: "let the user pick from any of their cycleorder roles"). They
+  offered one other role, the cheapest. The drawer's **Role** step (was
+  **Model**) and the overlay's tabs now list the agent's own role first,
+  then every other role in the user's `cycleOrder`, cheaper or dearer, each
+  with its model and thinking level after the switch and its prices. A role
+  whose model has no catalog price is left out.
+  - The host publishes the price of every cycle role's model. It published
+    one more model per agent, picked by a fixed slow → default → smol
+    ladder that ignored a user's own roles and order.
+  - A cold choice's step waits on the role switch itself
+    (`lib/role_switch.luau`): it runs once the session is on the role, and
+    stops when the switch stops, whose reason shows on the card. It had its
+    own 30 s limit, which could end before the switch's presses did and did
+    not see a refused switch.
+  - The agent's own row names omp's word for a pick with no role
+    (`temporary`), not the model twice.
+- **Shorter, more exact words in the cold choices.** "Send as is" sent
+  nothing: it is **Keep as is**, and **Switch only** on another role's tab.
+  The tip that called the other role "a smaller model" is gone; another
+  role's tab says the agent switches first and stays on that role. "Keep the
+  summary" says "Cheapest" or "Most room" only when it is (after a summary
+  with no size before it, compact and hand off leave less). A step that calls
+  the model says its price includes the next send. The cached full context
+  is "Full context (cached)", and the reasons are shorter ("Cached: cheaper
+  now and no dearer on later turns").
+  - After a summary with no size before it, the role rows no longer show an
+    empty snapcompact price.
+
 ## Changes in 0.297.0
 
 - **The classifier keeps one omp running** (user, 2026-11-29). Simul

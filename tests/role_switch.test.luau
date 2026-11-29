@@ -26,9 +26,9 @@ check("omp's default backward chord cannot be typed: forward the long way",
 check("a role outside omp's cycle is refused with a reason", plan(OPUS, "default", "plan").presses == 0 and plan(OPUS, "default", "plan").why ~= nil)
 check("after a /switch to a model no role names, omp counts from smol", plan("openai/gpt-x", "temporary", "default").presses == 1)
 for _, marker in { "temporary", "fallback", "prewalk" } do
-	check(marker .. " pick on default's model: show the model name", ModelRole.label(user, OPUS, marker) == "claude-opus-5-5")
+	check(marker .. " pick on default's model: omp's word, not the role", ModelRole.word(user, OPUS, marker) == marker)
 end
-check("an assigned role on the same model keeps its name", ModelRole.label(user, OPUS, "slow") == "slow")
+check("an assigned role on the same model keeps its name", ModelRole.word(user, OPUS, "slow") == "slow")
 check("a temporary pick on default's model cycles forward to slow", plan(OPUS, "temporary", "slow").chord == "ctrl+p" and plan(OPUS, "temporary", "slow").presses == 1)
 check("assigning default from that pick takes a full cycle", plan(OPUS, "temporary", "default").presses == 3)
 local restored = RoleSwitch.plan(user, keys, OPUS, "slow", "smol", nil, "fallback")

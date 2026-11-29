@@ -77,30 +77,25 @@ local alias = row("actual-id")
 alias.selector = "p/catalog-name"
 local alias_parsed = assert(Catalog.parse({ models = { alias } }))
 check("feed provider/id resolves to the canonical selector", Catalog.keys(alias_parsed, { feed("actual-id") }, {})[1] == "p/catalog-name")
-check("current model wins over the last request", table.concat(Catalog.keys(parsed, { { model = "p/default", usage = { provider = "p", model = "slow" } } }, ROLES), ",") == "p/default,p/smol")
+check("current model wins over the last request", Catalog.keys(parsed, { { model = "p/default", usage = { provider = "p", model = "slow" } } }, ROLES)[1] == "p/default")
 
-check("slow adds default, not the entire role chain", table.concat(Catalog.keys(parsed, { feed("slow") }, ROLES), ",") == "p/slow,p/default")
-check("default adds smol", table.concat(Catalog.keys(parsed, { feed("default") }, ROLES), ",") == "p/default,p/smol")
-check("smol adds no role", table.concat(Catalog.keys(parsed, { feed("smol") }, ROLES), ",") == "p/smol")
-check("unmatched used models add no role", table.concat(Catalog.keys(parsed, { feed("other") }, ROLES), ",") == "p/other")
-check("used models precede role additions and duplicates disappear", table.concat(Catalog.keys(parsed, { feed("slow"), feed("default"), feed("slow") }, ROLES), ",") == "p/default,p/slow,p/smol")
+check("a used model adds every cycle role's model, used ones first", table.concat(Catalog.keys(parsed, { feed("slow") }, ROLES), ",") == "p/slow,p/default,p/smol")
+check("the user's own cycle order adds only its roles", table.concat(Catalog.keys(parsed, { feed("slow") }, ROLES, { "slow", "default" }), ",") == "p/slow,p/default")
+check("a model no role names adds the cycle's models too", table.concat(Catalog.keys(parsed, { feed("other") }, ROLES), ",") == "p/other,p/default,p/slow,p/smol")
+check("used models precede role models and duplicates disappear", table.concat(Catalog.keys(parsed, { feed("slow"), feed("default"), feed("slow") }, ROLES), ",") == "p/default,p/slow,p/smol")
+check("no used model adds no role model", #Catalog.keys(parsed, {}, ROLES) == 0)
 check("cache supplies a model when usage lacks a pair", Catalog.keys(parsed, { { usage = { total = 10 }, cache = { provider = "p", model = "slow" } } }, {})[1] == "p/slow")
 check("usage wins over an older cache model", table.concat(Catalog.keys(parsed, { { usage = { provider = "p", model = "smol" }, cache = { provider = "p", model = "slow" } } }, {}), ",") == "p/smol")
 check("an unknown current model does not revive an older cache model", #Catalog.keys(parsed, { { usage = { provider = "p", model = "missing" }, cache = { provider = "p", model = "slow" } } }, {}) == 0)
 check("missing roles add no model", #Catalog.keys(parsed, { feed("slow") }, nil) == 1)
-check("equal slow and default roles still reach smol", table.concat(Catalog.keys(parsed, { feed("slow") }, { slow = "p/slow", default = "p/slow", smol = "p/smol" }), ",") == "p/slow,p/smol")
+check("roles on one model add it once", table.concat(Catalog.keys(parsed, { feed("slow") }, { slow = "p/slow", default = "p/slow", smol = "p/smol" }), ",") == "p/slow,p/smol")
 do
-	-- An omp started with `--model p/other` runs its default on other: its
-	-- next cheaper role is smol, though the global roles name other nowhere.
-	local started = feed("other")
-	started.role_overrides = { default = "p/other" }
-	check("a feed's own default adds its smol", table.concat(Catalog.keys(parsed, { started }, ROLES), ",") == "p/other,p/smol")
-	check("another feed keeps the global roles", table.concat(Catalog.keys(parsed, { started, feed("slow") }, ROLES), ",") == "p/other,p/slow,p/default,p/smol")
-	-- `--slow p/other`, then /switch to the global slow's model: global
-	-- default stays reachable, so its price stays.
+	-- `--slow p/other`, then /switch to the global slow's model: the feed's
+	-- own slow runs other, so other's price comes too, beside the global
+	-- roles'.
 	local switched = feed("slow")
 	switched.role_overrides = { slow = "p/other" }
-	check("a temporary pick on a global role's model keeps that role's next cheaper", table.concat(Catalog.keys(parsed, { switched }, ROLES), ",") == "p/slow,p/default")
+	check("a feed's own role selector adds its model", table.concat(Catalog.keys(parsed, { switched }, ROLES), ",") == "p/slow,p/default,p/other,p/smol")
 end
 
 local many, many_feeds = { models = {} }, {}
@@ -113,7 +108,7 @@ local many_parsed = assert(Catalog.parse(many))
 local many_keys = Catalog.keys(many_parsed, many_feeds, {})
 local selected = assert(Catalog.select(many_parsed, many_keys, NOW, encode))
 check("the publication caps at 32 models", count(selected.models) == Catalog.MAX_MODELS and count(many_parsed.models) == 45)
-check("selection keeps only used models and one cheaper role", count(assert(Catalog.select(parsed, Catalog.keys(parsed, { feed("slow") }, ROLES), NOW, encode)).models) == 2)
+check("selection keeps the used models and the cycle's role models", count(assert(Catalog.select(parsed, Catalog.keys(parsed, { feed("slow") }, ROLES), NOW, encode)).models) == 3)
 for _, model in many.models do model.name = string.rep("\1", 256) end
 local large_parsed = assert(Catalog.parse(many))
 local bounded = assert(Catalog.select(large_parsed, many_keys, NOW, encode))
@@ -161,14 +156,14 @@ end
 do
 	local h = harness({ model_roles = ROLES })
 	h.tick(NOW, { priced("default") })
-	check("the feeds' prices publish the used model and its cheaper role through host_api", h.value().models["p/default"] ~= nil
-		and h.value().models["p/smol"] ~= nil and h.value().models["p/slow"] == nil
+	check("the feeds' prices publish the used model and the cycle's role models through host_api", h.value().models["p/default"] ~= nil
+		and h.value().models["p/smol"] ~= nil and h.value().models["p/slow"] ~= nil and h.value().models["p/other"] == nil
 		and h.store[Kv.stamp_key(Catalog.KEY)] ~= nil)
 	local writes = #h.writes
 	h.tick(NOW + 2, { priced("default") })
 	check("unchanged feeds do not rewrite kv", #h.writes == writes)
 	h.tick(NOW + 3, { priced("other") })
-	check("a new used model publishes at once", count(h.value().models) == 1 and h.value().models["p/other"] ~= nil)
+	check("a new used model publishes at once", count(h.value().models) == 4 and h.value().models["p/other"] ~= nil)
 	h.tick(NOW + 4, { priced("other", { ["p/other"] = { input = 3, output = 9, cacheRead = 0.3, cacheWrite = 4 } }) })
 	check("a changed price republishes", h.value().models["p/other"].cost.input == 3 and h.value().at == NOW + 4)
 	h.tick(NOW + 5, { feed("other") })
@@ -181,7 +176,7 @@ do
 	h.tick(NOW, { feed("slow") })
 	check("a reload keeps last-good prices until a feed brings prices", Kv.equal(h.value(), good))
 	h.tick(NOW + 2)
-	check("a feed with prices replaces a carried value", h.value().at == NOW + 2 and count(h.value().models) == 2)
+	check("a feed with prices replaces a carried value", h.value().at == NOW + 2 and count(h.value().models) == 3)
 end
 
 do
@@ -222,13 +217,16 @@ do
 	local h = harness({ model_roles = ROLES })
 	local fixture = raw()
 	h.tick(NOW, { feed("slow") }, fixture)
-	check("a fixture uses the same parser", count(h.value().models) == 2)
+	check("a fixture uses the same parser", count(h.value().models) == 3)
 	local writes = #h.writes
 	h.tick(NOW + 2, { feed("slow") }, fixture)
 	check("an unchanged fixture does not republish each beat", #h.writes == writes)
 	h.store.model_roles = { slow = "p/slow", default = "p/other", smol = "p/smol" }
 	h.tick(NOW + 4, { feed("slow") }, fixture)
-	check("role changes select a fresh cheaper model from memory", count(h.value().models) == 2 and h.value().models["p/other"] ~= nil and h.value().models["p/default"] == nil)
+	check("role changes select fresh role models from memory", count(h.value().models) == 3 and h.value().models["p/other"] ~= nil and h.value().models["p/default"] == nil)
+	h.store.model_cycle = { "slow", "default" }
+	h.tick(NOW + 5, { feed("slow") }, fixture)
+	check("the cycle order in kv narrows the role models", count(h.value().models) == 2 and h.value().models["p/smol"] == nil)
 	h.tick(NOW + 6, {}, fixture)
 	check("removing all feeds removes unused catalogue records", count(h.value().models) == 0)
 end

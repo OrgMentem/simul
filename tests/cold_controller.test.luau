@@ -4,6 +4,8 @@ local V = require("../lib/v_cold")
 local Reply = require("../lib/reply")
 local Bridge = require("../lib/cold_window")
 local Cold = require("../lib/cold")
+local RoleSwitch = require("../lib/role_switch")
+local OmpKeys = require("../lib/omp_keys")
 local Fake = require("./helpers/fake_ui")
 require("../lib/ui").use(Fake.ui)
 local T = require("./helpers/check")
@@ -44,31 +46,53 @@ local function make()
 	return roster, agent, calls, advance, writes, encoded, store
 end
 
+-- The roster's act runner for a test: it records each act, and a role
+-- switch runs lib/role_switch.luau as the roster does, its presses taken
+-- at once and its clock the test's.
+local function runner(agent: any, acts: { any }): ((string, string?) -> (), () -> string?)
+	local api = getfenv(V.act).tern
+	local refused: string? = nil
+	return function(act: string, value: string?)
+		table.insert(acts, { act = act, value = value })
+		if act == "role-switch" then
+			RoleSwitch.start(agent.pane, string.match(value or "", ":(.+)$") :: string, {
+				roles = api.kv.get("model_roles"), keys = OmpKeys.read(nil),
+				agent = function() return agent end, press = function() return true end,
+				refuse = function(text: string) refused = text end,
+				now = function() return api.now() / 1000 end, after = function(ms, fn) api.timer(ms, fn) end,
+			})
+		end
+	end, function() return refused end
+end
+
 do
-	-- A cold card with no summary: a choice runs at once. The move to the
-	-- cheaper role goes as the menu's role switch (Ctrl+P,
-	-- lib/role_switch.luau); the step waits until omp counts the session on
-	-- that role.
+	-- A cold card with no summary: a choice runs at once. A role's tab goes
+	-- as the menu's role switch (Ctrl+P, lib/role_switch.luau); the step
+	-- waits until omp counts the session on that role.
 	local roster, agent, calls, advance = make()
 	agent.compaction, agent.context_tokens = nil, 369000
-	local function run(act, value) table.insert(calls, { act = act, value = value }) end
-	check("popup action is handled", V.act(roster, "cold-go", "7:compact:move", run) == true)
+	local run = runner(agent, calls)
+	check("a role no longer offered runs nothing", V.act(roster, "cold-go", "7:compact:plan", run) == true and #calls == 0)
+	check("popup action is handled", V.act(roster, "cold-go", "7:compact:default", run) == true)
 	check("the role switch goes first, by role", #calls == 1 and calls[1].act == "role-switch" and calls[1].value == "7:default")
 	advance(3000)
 	check("no context step before omp is on the role", #calls == 1)
 	agent.current_model, agent.model_role = SONNET, "default"
 	advance(3300)
 	check("the role reached unlocks the context step", #calls == 2 and calls[2].value == "7:compact remote")
+	agent.current_model, agent.model_role = OPUS, "slow"
+	check("the session's own tab runs the step at once", V.act(roster, "cold-go", "7:shake", run) == true and #calls == 3 and calls[3].value == "7:shake")
 end
 
 do
 	local roster, agent, calls, advance = make()
 	agent.compaction, agent.context_tokens = nil, 369000
-	V.act(roster, "cold-go", "7:compact:move", function(act, value) table.insert(calls, { act = act, value = value }) end)
+	local run, refused = runner(agent, calls)
+	V.act(roster, "cold-go", "7:compact:default", run)
 	advance(30400)
 	agent.current_model, agent.model_role = SONNET, "default"
 	advance(60000)
-	check("after 30 s without the role, no context step runs", #calls == 1)
+	check("a switch that stops short of the role runs no context step, and says why", #calls == 1 and refused() ~= nil)
 end
 
 -- A send's commands: each gets its receipt at once.
@@ -317,7 +341,7 @@ do
 	agent3.compaction.before = 780000
 	V.hold(roster3, agent3, "Where are we?", function() end, receipts(roster3, agent3, calls3))
 	local node3 = drawer_node(roster3, agent3)
-	check("near the window the full context row warns", #calls3 == 0 and node3 ~= nil and string.find(words(node3), "Near the context window", 1, true) ~= nil)
+	check("near the window the full context row warns", #calls3 == 0 and node3 ~= nil and string.find(words(node3), "Near the window", 1, true) ~= nil)
 end
 
 do
@@ -331,13 +355,43 @@ do
 	local function key(k: any) return V.key(roster, k, function() end) end
 	key({ name = "2", text = "2" })
 	local node = drawer_node(roster, agent)
-	local stay = if node ~= nil then Fake.by_key(node, "m-stay") else nil
-	check("the model step lists the agent's role first, as current", stay ~= nil and stay.p.label[1].t == "slow (current)")
+	local here = if node ~= nil then Fake.by_key(node, "m-here") else nil
+	check("the role step lists the agent's role first, as current, then every other role", here ~= nil and here.p.label[1].t == "slow (current)"
+		and Fake.by_key(node, "r-default") ~= nil)
 	key({ name = "1", text = "1" })
 	key({ name = "enter" })
 	check("the review shows before anything runs", V.line({ ui = roster.ui, now = 1 }, agent).p.total ~= "on send: keep summary")
 	key({ name = "enter" })
 	check("⏎ on the review makes the plan and closes the drawer", V.line({ ui = roster.ui, now = 1 }, agent).p.total == "on send: keep summary" and drawer_node(roster, agent) == nil)
+end
+
+-- A plan on another role: Send switches first (the menu's Ctrl+P); the
+-- message waits while the switch runs, and goes once the session is on the
+-- role. A switch that stops short sends nothing.
+local function role_plan(reach: boolean): ({ string }, any)
+	local roster, agent, calls, advance = make()
+	roster.ui.open = 7
+	local acts = {}
+	local run = runner(agent, acts)
+	V.act(roster, "cold-pop", "7", run)
+	check("the drawer opens on the role step", drawer_node(roster, agent) ~= nil)
+	local function key(k: any) return V.key(roster, k, function() end) end
+	key({ name = "2", text = "2" })
+	key({ name = "1", text = "1" })
+	key({ name = "enter" })
+	check("the plan names its role", V.line({ ui = roster.ui, now = 1 }, agent).p.total == "on send: keep summary · default")
+	local sent = {}
+	V.hold(roster, agent, "Go on.", function(text) table.insert(sent, text) end, receipts(roster, agent, calls))
+	check("Send switches the role first", #acts == 1 and acts[1].act == "role-switch" and acts[1].value == "7:default" and #sent == 0)
+	if reach then agent.current_model, agent.model_role = SONNET, "default" end
+	advance(20000)
+	return sent, roster
+end
+do
+	local sent = role_plan(true)
+	check("on the role, the message goes", #sent == 1 and sent[1] == "Go on.")
+	local short, roster = role_plan(false)
+	check("a switch that stops short sends nothing and holds no send", #short == 0 and not V.held(roster.ui, 7))
 end
 
 do

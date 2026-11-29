@@ -535,7 +535,7 @@ end
 
 -- omp's model roles, its Ctrl+P role cycle (`cycleOrder`) and its
 -- keybindings (kv `model_roles`, `model_cycle`, `omp_keys`), for the
--- new-agent form, role switches, the cold return's cheaper role and the model
+-- new-agent form, role switches, the cold choices' roles and the model
 -- role names. They come from the freshest omp feed that carries them
 -- (FEED.md §4.9): omp reloads its config files within 200 ms of a change, in
 -- every running omp, and each feed writer then writes them again. With no

@@ -1,7 +1,7 @@
 schema = 1
 id = "simul"
 name = "Simul"
-version = "0.297.0"
+version = "0.298.0"
 description = "Simul shows which coding agents need you and whose cache goes cold first. Reply from a card, open a new agent, or resume a session. Projects shows cards by project or by layer: agents, Git changes and other project facts."
 icon = "app-omp"
 host = "host.luau"

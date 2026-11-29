@@ -132,16 +132,6 @@ function ModelRole.current(roles: { [string]: string }?, model: string?, role: s
 	return nil
 end
 
--- The cold choices' name for where the session stands: its role, else the
--- model without its provider. Nil when the model is unknown. The choice
--- shows `model:level` beside it (PRODUCT.md, What to Show 4).
-function ModelRole.label(roles: { [string]: string }?, model: string?, role: string?, order: { string }?): string?
-	if model == nil or model == "" then
-		return nil
-	end
-	return ModelRole.current(roles, model, role, order) or ModelRole.name(model)
-end
-
 -- The thinking level a session runs at, as a card shows it: the level auto
 -- picked for the last prompt as `xhigh(auto)` (user, 2026-11-27), else the
 -- fixed level. `effort` is the feed's level in use, `configured` its
@@ -176,17 +166,26 @@ function ModelRole.target(roles: { [string]: string }, role: string, effort: str
 	return role .. " · " .. ModelRole.after(selector, effort, configured, passed)
 end
 
+-- The word for where a session stands: its role (omp's rule), else omp's
+-- word for a pick with no role (`temporary`, `fallback`, `prewalk`); nil
+-- when neither applies or the model is unknown.
+function ModelRole.word(roles: { [string]: string }?, model: string?, role: string?, order: { string }?): string?
+	if model == nil or model == "" then
+		return nil
+	end
+	return ModelRole.current(roles, model, role, order)
+		or (if role == "temporary" or role == "fallback" or role == "prewalk" then role else nil)
+end
+
 -- All of what a session runs as, for a place where you choose (PRODUCT.md,
--- What to Show 4): its role (omp's rule, else omp's word for a pick with no
--- role), then `model:level` (`default · claude-opus-5-5:high(auto)`). Nil
--- when the model is unknown. `roles` are the session's own
--- (ModelRole.session_roles).
+-- What to Show 4): its role (ModelRole.word), then `model:level`
+-- (`default · claude-opus-5-5:high(auto)`). Nil when the model is unknown.
+-- `roles` are the session's own (ModelRole.session_roles).
 function ModelRole.whole(roles: { [string]: string }?, model: string?, role: string?, effort: string?, configured: string?, order: { string }?): string?
 	if model == nil or model == "" then
 		return nil
 	end
-	local word = ModelRole.current(roles, model, role, order)
-		or (if role == "temporary" or role == "fallback" or role == "prewalk" then role else nil)
+	local word = ModelRole.word(roles, model, role, order)
 	local level = ModelRole.level(effort, configured)
 	local named = ModelRole.name(model) .. (if level ~= nil then ":" .. level else "")
 	return if word ~= nil then word .. " · " .. named else named

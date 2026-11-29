@@ -142,7 +142,7 @@ check("a compaction you ran shows on the context line until the next prompt, gre
 local snapped_cold = note({ tone = "cold", ttl = 3600 }, { context = 0.185, context_tokens = 185000, compaction = manual })
 check("cold after a compaction you ran: the note names it in the warning colour, the price in the title",
 	snapped_cold.role == "ar.context.neutral" and snapped_cold.total == "\u{f0068} snapcompact 74K→36K"
-		and string.find(snapped_cold.title, "cold · next send", 1, true) ~= nil, snapped_cold.total)
+		and string.find(snapped_cold.title, "Cold · next send", 1, true) ~= nil, snapped_cold.total)
 local prompted = table.clone(manual)
 prompted.user_since = 1
 check("a prompt since takes the compaction's note away", string.find(note({ tone = "warm", deadline = now + 3000, ttl = 3600 }, { compaction = prompted }).total, "74K", 1, true) == nil)

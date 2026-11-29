@@ -106,6 +106,13 @@ export type Deps = {
 
 local running: { [number]: boolean } = {}
 
+-- Whether a switch of `pane` still runs: its presses and their waits. A
+-- cold choice's step waits on it (lib/v_cold.luau), so it ends when the
+-- switch ends, on the role or short of it (its reason on the card).
+function RoleSwitch.busy(pane: number): boolean
+	return running[pane] == true
+end
+
 -- The session's model and role as the feed shows them: a press changes it.
 local function seen(agent: any): string
 	return tostring(agent.current_model) .. "\1" .. tostring(agent.model_role) .. "\1" .. tostring(agent.cycle_role)

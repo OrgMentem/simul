@@ -73,7 +73,7 @@ With at least 30 seconds left, the **Context** step compares two choices:
 Each row shows the context size, the cost of the first send, and the estimated cost per later turn.
 Look for the number of turns before the summary costs less, or a warning that the full context leaves little room.
 The recommendation uses cost, space, and the length of the previous task. It does not depend on your message.
-Only the current model has the cached conversation. A switch to a cheaper role uses cold pricing.
+Only the current model has the cached conversation. A switch to another role uses cold pricing.
 
 If you send without a plan, the drawer opens immediately unless you chose **Never**.
 A plan you already chose takes priority. With less than 30 seconds left, Simul treats the cache as cold.
@@ -92,8 +92,8 @@ Tabs show the steps, and a check marks each answer.
 
 | Method | What the next send uses |
 | --- | --- |
-| Keep the summary | The current summary. On the current cold model, this costs least and leaves the most room. |
-| Snapcompact | The restored conversation, shortened without a model call. This retains most detail. |
+| Keep the summary | The current summary. The row says when it costs least or leaves the most room. |
+| Snapcompact | The restored conversation, shortened without a model call. This keeps most detail. |
 | Full context | The entire conversation from before compaction. |
 
 Each method shows its price and the context size after the choice. `≈` marks an estimate:
@@ -114,11 +114,13 @@ These keys work when the reply field does not have focus:
 
 **Hide** or a second tap on the context line also closes the drawer.
 
-### Choose a cheaper role
+### Choose a role
 
-The **Model** step appears if another role in omp's Ctrl+P cycle makes this send cheaper.
-Compare the `(current)` role with the alternative. Each row names the model and prices the summary and snapcompact.
+The **Role** step appears when omp's Ctrl+P cycle has another role with a known price.
+It lists the `(current)` role first, then every other role in the cycle, cheaper or more expensive.
+Each row names the model and thinking level after the switch, and prices the summary and snapcompact.
 The **Method** step then uses the selected role's prices. The agent keeps that role until you switch it back.
+A role whose model has no price in omp's catalog does not appear.
 
 ### Read the recommendation
 
@@ -130,11 +132,11 @@ You can ask Simul to check with you first. See [Privacy and data](../reference/p
 ### Pick first, then send
 
 1. Tap the summary line and answer the steps.
-2. Check the model, method, context size, and price on **Review**. Choose **Done**. Nothing runs yet.
+2. Check the role, method, context size, and price on **Review**. Choose **Done**. Nothing runs yet.
 3. Look for the plan on the context line, such as `on send: snapcompact · smol`. Tap it to change your choices.
 4. Write your reply and send it. The icon above the field shows which step runs. Point at it for details.
 
-If the role does not switch within 30 seconds or omp refuses a command, Simul stops. Your message stays in the field.
+If the role switch stops before it reaches the role, or omp refuses a command, Simul stops. The card says why the switch stopped. Your message stays in the field.
 A new summary or a reload of Simul clears the plan.
 
 ### Send with no plan
@@ -151,7 +153,9 @@ On **Review**, **Always follow the recommendation** accepts the current recommen
 
 ## A cold agent without a summary
 
-Open the cold warning to compare shake, snapcompact, compact, or handoff on the current or cheaper role.
+Open the cold warning to compare shake, snapcompact, compact, or handoff.
+Each role in omp's Ctrl+P cycle has a tab with its prices; the agent's own role comes first.
+On another role's tab, a choice switches the role first, and the agent stays on that role. **Switch only** switches the role and runs nothing else.
 There is no full context to restore from a summary. Each choice runs immediately; sending a reply never waits for the panel.
 Tap outside the panel, tap ×, or press Esc to close it.
 

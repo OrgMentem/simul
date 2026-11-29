@@ -106,6 +106,8 @@ fixture.cold_catalog = { models = {
 	{ selector = "anthropic/claude-opus-5-5", name = "Opus 5.5", contextWindow = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } },
 	{ selector = "anthropic/claude-sonnet-5-5", name = "Sonnet 5.5", contextWindow = 1000000, cost = { input = 2, output = 10, cacheRead = 0.1, cacheWrite = 2.5 } },
 	{ selector = "openai-codex/gpt-6.1-terra", name = "GPT-6.1 Terra", contextWindow = 500000, cost = { input = 1, output = 5, cacheRead = 0.05, cacheWrite = 0 } },
+	-- `plan`'s model, so the cold choices price every role of the cycle.
+	{ selector = "openai/gpt-6-astra", name = "GPT-6 Astra", contextWindow = 1000000, cost = { input = 3, output = 15, cacheRead = 0.3, cacheWrite = 0 } },
 	{ selector = "commandcode/gpt-6.1-terra", name = "GPT-6.1 Terra", contextWindow = 1050000, cost = { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 } },
 } }
 

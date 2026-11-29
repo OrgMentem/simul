@@ -34,15 +34,13 @@ do
 	check("handing_off: an ended handoff does not", not Reply.handing_off(draft))
 end
 
--- A text that Simul 0.299.0 to 0.299.3 held for a handoff's end loads unsent.
+-- A text held for a turn's or a handoff's end (Simul 0.299.0 to 0.299.3) loads unsent.
 do
 	local ui = new_ui()
 	local saved = Reply.dump(Reply.draft(ui, agent(8), 1000))
 	saved.text, saved.after_turn, saved.after_handoff = "carry on", true, { text = "carry on" }
 	local restored = Reply.restore(saved)
 	check("restore: a legacy handoff hold loads without its hold", restored ~= nil and restored.after_turn == nil and restored.buf.text == "carry on")
-	saved.text, saved.after_handoff = "/compact", nil
-	check("restore: a held command keeps its hold", (Reply.restore(saved) :: any).after_turn == true)
 end
 
 -- In New line mode only ⌘⏎ sends.
@@ -491,14 +489,15 @@ do
 	check("the × cancels interrupt and send", stopping.stopping == nil and stopping.buf.text == "")
 
 	-- A command held for the turn's end (lib/commands.luau `check`) is kept
-	-- like interrupt and send: no guess replaces it, a reload keeps it, × drops it.
+	-- like interrupt and send: no guess replaces it, × drops it, and a reload
+	-- keeps its text but not its hold.
 	local held = Reply.draft(ui, predicting(19, nil, "working"), 1000)
 	typed(held, "/handoff")
 	held.after_turn = true
 	Reply.draft(ui, predicting(19, "Other."), 1001)
 	check("a held command is never replaced by a guess", held.buf.text == "/handoff")
 	local back = Reply.restore(Reply.dump(held))
-	check("a held command survives a reload", back ~= nil and back.after_turn == true and back.buf.text == "/handoff")
+	check("a reload keeps a held command's text, unsent", back ~= nil and back.after_turn == nil and back.buf.text == "/handoff")
 	Reply.clear(held)
 	check("the × drops a held command", held.after_turn == nil and held.buf.text == "")
 

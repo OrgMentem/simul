@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.299.7
+
+- **No hold for a turn's end survives a reload.** A command held until the
+  agent's turn ends (`/compact remote` while it works) now loads in the
+  field unsent after Simul reloads; send it again. Holds that Simul 0.299.0
+  to 0.299.3 saved for a handoff's end look like a turn's hold, and a fifth
+  review found a path where one of them ran `/new` without a Send after an
+  update. Nothing saved can now send by itself.
+- **Checks.** `tests/reply.test.luau`: a reload keeps a held command's text,
+  unsent (it kept the hold).
+
 ## Changes in 0.299.6
 
 Fixes from a fourth review, of 0.299.5 against 0.298.1:

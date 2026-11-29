@@ -4237,11 +4237,6 @@ send_stopped = function(roster: Roster)
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
 				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
-			elseif draft.after_turn and not C.is_command(Reply.text(draft)) then
-				-- Only a command waits for the turn's end. A plain text held
-				-- by Simul 0.299.0 to 0.299.3 for a handoff's end stays in the
-				-- field, unsent.
-				draft.after_turn = nil
 			elseif draft.after_turn and Reply.in_flight(draft) then
 				-- Another send (a menu's /switch) is on its way: the held
 				-- command goes once it has an outcome.

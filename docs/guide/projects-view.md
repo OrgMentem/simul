@@ -365,12 +365,13 @@ day, one folder at a time.
   the project page at its start.
 
 The parts are estimates, as on the page: omp gives one count for the whole
-start. Each reading runs omp twice, once in the project folder and once in
-an empty folder. Skills and MCP servers count as the project's when the
-folder has agent config of its own (such as `.agents/skills` or
-`.omp/mcp.json`); else they count as what the folders above add. A reading
-without the empty folder's count shows them as every project's until the
-next reading.
+start. Each reading runs omp in the project folder. What every project
+starts with comes from one more run of omp in an empty folder, which the
+readings of the next two minutes share, so a batch of projects runs omp
+once each. Skills and MCP servers count as the project's when the folder
+has agent config of its own (such as `.agents/skills` or `.omp/mcp.json`);
+else they count as what the folders above add. A reading without the empty
+folder's count shows them as every project's until the next reading.
 
 ### Place a layer and shape its card
 

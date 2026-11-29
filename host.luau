@@ -3284,6 +3284,8 @@ local Probing = {
 	generation = 0,
 	probes = {} :: { string },
 	removals = {} :: { { cwd: string, path: string } },
+	-- The last empty folder's start, for the probes after it (Probe.shared_baseline).
+	baseline = nil :: Probe.Baseline?,
 }
 
 -- Drop work already consumed from kv on a change of ownership. In particular,
@@ -3294,6 +3296,7 @@ function Probing.reset()
 	Probing.busy, Probing.loaded = false, false
 	table.clear(Probing.probes)
 	table.clear(Probing.removals)
+	Probing.baseline = nil
 end
 
 function Probing.read(key: string): any
@@ -3571,13 +3574,23 @@ function Probing.probe(cwd: string, done: () -> ())
 		return done()
 	end
 	Probing.mark(cwd, true)
-	Probing.run("state", { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
+	local shared = Probe.shared_baseline(Probing.baseline, bin, tern.now())
+	Probing.run("state", if shared ~= nil then { bin, "--no-baseline" } else { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
 		local version: string? = nil
 		local parsed: Probe.Parsed? = nil
 		local refusal = Probing.refusal(result, why, "omp")
 		if refusal == nil and result ~= nil then
 			version = Probe.version(string.match(result.stdout, "@@ version ([^\n]*)") or "")
 			parsed, refusal = Probe.parse(result.stdout, tern.json, cwd)
+		end
+		local kept, again = Probe.settle_baseline(parsed, version, shared, bin, tern.now())
+		Probing.baseline = kept
+		if again then
+			-- omp changed since the shared start: this folder again, first.
+			if table.find(Probing.probes, cwd) == nil then
+				table.insert(Probing.probes, 1, cwd)
+			end
+			return done()
 		end
 		Probing.scan(cwd, bin, fail, function(leftovers, scan_why)
 			if scan_why ~= nil then

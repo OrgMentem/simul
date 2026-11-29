@@ -210,6 +210,37 @@ do
 		only == nil and why_only == "omp did not answer get_state", tostring(why_only))
 end
 
+-- The shared baseline -----------------------------------------------------------
+
+do
+	local last: Probe.Baseline = { tokens = 9000, bin = "/omp", version = "19.3.0", at = 1000 }
+	local window = Probe.BASELINE_S * 1000
+	check("shared baseline: the same omp within BASELINE_S serves the next probe", Probe.shared_baseline(last, "/omp", 1000 + window - 1) == last)
+	check("shared baseline: none after BASELINE_S, for another omp, on a clock before it, or with none yet",
+		Probe.shared_baseline(last, "/omp", 1000 + window) == nil and Probe.shared_baseline(last, "/other", 1001) == nil
+			and Probe.shared_baseline(last, "/omp", 999) == nil and Probe.shared_baseline(nil, "/omp", 1000) == nil)
+	local function parsed_with(baseline: number?): Probe.Parsed
+		return { total = 300, baseline = baseline, parts = {}, largest = {}, loaded = {}, tokens = {}, items = {} }
+	end
+	local kept, again = Probe.settle_baseline(parsed_with(120), "19.3.0", nil, "/omp", 5000)
+	check("settle: a probe's own empty folder serves the next probes, with its omp and time",
+		kept ~= nil and kept.tokens == 120 and kept.bin == "/omp" and kept.version == "19.3.0" and kept.at == 5000 and not again)
+	check("settle: nothing kept without a count, a version or an answer",
+		Probe.settle_baseline(parsed_with(nil), "19.3.0", nil, "/omp", 5000) == nil
+			and Probe.settle_baseline(parsed_with(120), nil, nil, "/omp", 5000) == nil
+			and Probe.settle_baseline(nil, "19.3.0", nil, "/omp", 5000) == nil)
+	local took = parsed_with(nil)
+	local same, again_same = Probe.settle_baseline(took, "19.3.0", last, "/omp", 5000)
+	check("settle: a probe of the same omp takes the shared count, which stays as it was",
+		took.baseline == 9000 and same == last and not again_same)
+	local moved = parsed_with(nil)
+	local dropped, again_moved = Probe.settle_baseline(moved, "19.4.0", last, "/omp", 5000)
+	check("settle: omp changed since the shared count: none kept, no count taken, the folder probed again",
+		dropped == nil and again_moved and moved.baseline == nil)
+	local failed, again_failed = Probe.settle_baseline(nil, nil, last, "/omp", 5000)
+	check("settle: a failed probe keeps the shared count and asks for no second probe", failed == last and not again_failed)
+end
+
 -- Failures ---------------------------------------------------------------------
 
 do

@@ -224,6 +224,47 @@ function Probe.version(text: string): string?
 	return string.match(text, "(%d+%.%d+%.%d+[%w%.%-]*)")
 end
 
+-- The empty folder's start (tools/probe.sh "@@ baseline") is what every
+-- project starts with, the same for each folder at the same moment, so one
+-- serves the probes of the next BASELINE_S with the same omp: a Health or
+-- Context batch (up to 8 folders, one after another) runs omp once per
+-- folder, not twice. Two minutes covers a batch and keeps a change to omp's
+-- own config from waiting long. `at`: Tern's monotonic clock, in ms.
+Probe.BASELINE_S = 120
+export type Baseline = { tokens: number, bin: string, version: string, at: number }
+
+-- The baseline a probe of omp `bin` at `now` takes instead of running its own
+-- empty folder, or nil: then it runs one.
+function Probe.shared_baseline(last: Baseline?, bin: string, now: number): Baseline?
+	if last == nil or last.bin ~= bin or now < last.at or now - last.at >= Probe.BASELINE_S * 1000 then
+		return nil
+	end
+	return last
+end
+
+-- After a probe's `state` run that printed `version`: the baseline to keep
+-- for the next probes, and whether this folder must be probed again.
+-- `shared`: the baseline the run took instead of its own empty folder; its
+-- count goes into `parsed`, unless omp changed since it was taken: then none
+-- is kept and the folder is probed again with an empty folder of its own; a
+-- failed run keeps it. A run with its own empty folder keeps that count, with
+-- a version only, so that a change of omp shows.
+function Probe.settle_baseline(parsed: Parsed?, version: string?, shared: Baseline?, bin: string, now: number): (Baseline?, boolean)
+	if shared ~= nil then
+		if parsed == nil then
+			return shared, false
+		elseif version ~= shared.version then
+			return nil, true
+		end
+		parsed.baseline = shared.tokens
+		return shared, false
+	end
+	if parsed ~= nil and parsed.baseline ~= nil and version ~= nil then
+		return { tokens = parsed.baseline :: number, bin = bin, version = version :: string, at = now }, false
+	end
+	return nil, false
+end
+
 -- parse -------------------------------------------------------------------------
 
 -- The first `<tag>`…`</tag>` section of `text` that begins a line (the main

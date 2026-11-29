@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.299.9
+
+- **A batch of project probes runs omp once per project, not twice**
+  (user, 2026-11-29: "change 1 (shared baseline probe)"). Each probe ran
+  omp in the project folder and again in an empty folder, for what every
+  project starts with. That second count is the same for every folder at
+  the same moment: the user's stored probes held one value per hour. One empty
+  folder's count now serves the probes of the next two minutes with the
+  same omp, so the Health and Context layers' batches (up to 8 folders)
+  save one omp start per folder after the first: about 0.8 s of CPU and a
+  300 MB peak each, 17 folders in the last day. A probe whose omp version
+  differs from the shared count's drops it and runs again with its own.
+  In a real-mode sandbox, three folders took four omp starts instead of six
+  and kept the same empty-folder count (26,107 tokens).
+
 ## Changes in 0.299.8
 
 Fixes from a phone review of every screen (user, 2026-11-29: "the UI has

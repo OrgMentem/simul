@@ -3,11 +3,12 @@
 # project's folder as the working directory; lib/probe.luau reads what it
 # prints). One mode per call:
 #
-#   state BIN                    omp's version, then one RPC `get_state` call (no
+#   state BIN [--no-baseline]    omp's version, then one RPC `get_state` call (no
 #                                model turn): the start of a new agent here; then
 #                                the same call in an empty folder outside every
 #                                project ("@@ baseline"): what every project
-#                                starts with.
+#                                starts with. --no-baseline leaves that call out:
+#                                the host has one from moments before.
 #   worktrees BIN                the folder's repo identity, git's worktree
 #                                list and omp's list of leftover task folders.
 #   owners PATH...               the repo identity of each path (an omp task
@@ -63,8 +64,9 @@ state)
 	printf '{"id":"1","type":"get_state"}\n' | "$bin" --mode rpc --no-session 2>/dev/null
 	# The baseline: no context file, skill folder, MCP file or agent-areas
 	# area reaches an empty folder under TMPDIR (outside the home folder), so
-	# its start holds only what every project gets. Same moment, same omp.
-	if base=$(mktemp -d "${TMPDIR:-/tmp}/simul-baseline.XXXXXX" 2>/dev/null); then
+	# its start holds only what every project gets. Same omp, close to the
+	# same moment: the host shares one for two minutes (Probe.shared_baseline).
+	if [ "${2:-}" != --no-baseline ] && base=$(mktemp -d "${TMPDIR:-/tmp}/simul-baseline.XXXXXX" 2>/dev/null); then
 		printf '@@ baseline\n'
 		(cd "$base" && printf '{"id":"1","type":"get_state"}\n' | "$bin" --mode rpc --no-session 2>/dev/null)
 		rm -rf -- "$base"

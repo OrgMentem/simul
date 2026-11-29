@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.300.2
+
+- **A crew whose worker waits on its lead works** (user, 2026-11-29:
+  "shouldnt this crew be in the working lane?"). The lead told a docs
+  worker to wait for a fix branch; the worker sent its status, without
+  `re:`, and ended its turn. omp's writer sends no report after a message
+  to the lead, but placement wanted a reply to the request, so the worker
+  needed you as "finished without replying" and took its crew card there
+  while two other workers worked. Now a message that asks nothing, sent
+  after the lead's last message to the worker and taken by the lead, idles
+  the worker, as the writer already assumed. A stall still shows: the
+  lead needs you once it idles beside the worker, and a prompt from you to
+  the lead puts the worker back in needs you.
+- **Checks.** `tests/links.test.luau` covers the status after the lead's
+  steer, one before it, and the idle lead of a worker that left its task
+  open.
+
 ## Changes in 0.300.1
 
 - **A crew card's picked member tab has a fill on the Mac in dark themes**

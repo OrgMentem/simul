@@ -865,6 +865,14 @@ end
 local function select_pane(roster: Roster, pane: number, align: string?)
 	local ui = roster.ui
 	roster.picks += 1
+	-- Another card opens: the last one's pin goes now, and the next list
+	-- takes this one's from the order drawn without it (`adopt`).
+	if roster.pin ~= nil and roster.pin.pane ~= pane then
+		roster.pin = nil
+		if roster.list ~= nil then
+			roster.list.pin = nil
+		end
+	end
 	local list = Search.current(roster, os.time())
 	-- A card whose close waits for its undo time, selected on purpose, is
 	-- taken back first (lib/close_undo.luau claim).
@@ -1409,8 +1417,14 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	if pin ~= nil and (pin.pane ~= ui.open or ui.view ~= "agents" or ui.open_in_projects == true) then
 		pin = nil
 	end
-	if pin == nil and ui.view == "agents" and not ui.open_in_projects and prev ~= nil then
-		pin = Model.pin_of(prev.needs, ui.open)
+	if pin == nil and ui.view == "agents" and not ui.open_in_projects and previous ~= nil then
+		-- The true order the last list drew, with no other card's pin in it.
+		previous.pin = nil
+		local drawn: { number } = {}
+		for _, agent in Model.lane(previous, "needs") do
+			table.insert(drawn, agent.pane)
+		end
+		pin = Model.pin_of(drawn, ui.open)
 	end
 	roster.pin, list.pin = pin, pin
 	Search.refresh(roster, Past.view(now), Layers.view(), now, true)
@@ -4076,27 +4090,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	-- A send while omp hands the context off (its field is free meanwhile,
-	-- Reply.on_ack): the text waits in the field and goes once the handoff
-	-- ends, to the agent with its new context (`send_stopped`). A quick reply
-	-- takes the empty field for it.
+	-- Reply.on_ack) stays in the field: Simul does not send it later for you,
+	-- since only you can tell whether it still fits once the handoff ends.
 	if composer and Reply.handing_off(draft) then
-		if prompt ~= nil then
-			if not blank(Reply.typed(draft)) then
-				notice(roster, "The handoff is still running: send it when it ends")
-				return
-			end
-			TextEdit.set(draft.buf, prompt)
-		end
-		draft.after_turn = true
-		draft.after_handoff = { text = Reply.text(draft), session = agent.omp_session }
-		if draft.predicted ~= nil then
-			draft.dropped, draft.predicted = draft.predicted, nil
-		end
-		if ui.choosing == pane then
-			ui.choosing = nil
-		end
-		save_now(roster)
-		leave_editor(roster)
+		notice(roster, "The handoff is still running: send it when it ends")
 		return
 	end
 	-- A slash command: omp refuses some while it works (lib/commands.luau
@@ -4207,7 +4204,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- A command held for the turn's end is on its way now (a menu's command
 	-- sent beside it leaves the hold on the field's text).
 	if prompt == nil then
-		draft.after_turn, draft.after_handoff = nil, nil
+		draft.after_turn = nil
 	end
 	-- A note's text: the record that opened omp's note is done with, and the
 	-- options show the note at once until omp's list does (lib/saving.luau;
@@ -4266,17 +4263,11 @@ send_stopped = function(roster: Roster)
 		if draft.stopping or draft.after_turn then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
-				draft.stopping, draft.stop_at, draft.after_turn, draft.after_handoff = nil, nil, nil, nil
+				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
 			elseif draft.after_turn and Reply.in_flight(draft) then
-				-- Another send (a menu's /switch, the handoff) is on its way:
-				-- the held text goes once it has an outcome.
+				-- Another send (a menu's /switch) is on its way: the held
+				-- command goes once it has an outcome.
 				continue
-			elseif draft.after_handoff and (draft.state ~= "sent" or Reply.text(draft) ~= draft.after_handoff.text
-				or (draft.after_handoff.session ~= nil and agent.omp_session ~= draft.after_handoff.session)) then
-				-- The handoff failed or omp did not confirm it, the text is not
-				-- the one held, or the pane runs another omp session now: the
-				-- text stays in the field, unsent.
-				draft.after_turn, draft.after_handoff = nil, nil
 			elseif not Model.steers(agent) and Model.can_send(agent) then
 				-- A held command keeps its hold until its send is in the
 				-- outbox (`do_send` drops it then), so a send refused now is

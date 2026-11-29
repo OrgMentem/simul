@@ -468,7 +468,7 @@ function WModel.build(input: Input): C.List
 			-- Sent as it is from the field, so a longer one is left out, never cut.
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
 			undrawn = if agent.undrawn == true then true else nil,
-			handing_off = if agent.handing_off == true then true else nil,
+			handing_off = agent.handing_off,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
 		}
 		if input.areas ~= nil then row.areas = input.areas[agent.pane] or {} end

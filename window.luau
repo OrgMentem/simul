@@ -2096,8 +2096,9 @@ local function poll(cx: WindowCx)
 		agent.turn = entry.turn
 		agent.alerted = entry.alerted
 		agent.result = entry.result
-		-- omp works on this idle agent's /handoff: the working lane, real state kept.
-		agent.handing_off = if agent.state == "idle" and require("./lib/handoffs").running(item.pane) then true else nil
+		-- omp works on this idle agent's /handoff (when it was sent): the
+		-- working lane, real state kept.
+		agent.handing_off = if agent.state == "idle" then require("./lib/handoffs").running(item.pane) else nil
 		-- A listed pane in no tab: parked, unless it waits for input, which still
 		-- toasts and queues (its card brings it back all the same). It sits in
 		-- the lane of Tern's state (0.133.0), kept as `parked_state`, so a

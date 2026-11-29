@@ -66,12 +66,6 @@ local function touched(draft: C.Draft)
 	end
 	draft.predicted = nil
 	draft.armed = nil
-	-- A text held for a handoff's end goes only as it was held: an edit
-	-- keeps it in the field, unsent (a held text edited into code must not
-	-- run unconfirmed).
-	if draft.after_handoff ~= nil then
-		draft.after_turn, draft.after_handoff = nil, nil
-	end
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end
@@ -123,10 +117,9 @@ function Reply.ghost(draft: C.Draft): string?
 end
 
 -- Empties the field (the × in it); a prediction there stays out of it, and a
--- text held for "interrupt and send", for the turn's end or for a handoff's
--- end is not sent.
+-- text held for "interrupt and send" or for the turn's end is not sent.
 function Reply.clear(draft: C.Draft)
-	draft.stopping, draft.stop_at, draft.after_turn, draft.after_handoff = nil, nil, nil, nil
+	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
 	TextEdit.set(draft.buf, "")
 	draft.buf.images, draft.buf.pastes = nil, nil
 	touched(draft)
@@ -462,7 +455,7 @@ function Reply.in_flight(draft: C.Draft): boolean
 end
 
 -- Whether the send in flight is a /handoff omp still works on: the field is
--- free meanwhile (`on_ack`), and its next send waits for the handoff's end.
+-- free meanwhile (`on_ack`), and a send there waits until the handoff ends.
 function Reply.handing_off(draft: C.Draft): boolean
 	if not Reply.in_flight(draft) or draft.sent_text == nil then
 		return false
@@ -597,7 +590,6 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		mode = draft.mode,
 		stopping = draft.stopping,
 		after_turn = draft.after_turn,
-		after_handoff = draft.after_handoff,
 		flights = draft.flights,
 		outcome_at = draft.outcome_at,
 		at = draft.at,
@@ -668,10 +660,10 @@ function Reply.restore(raw: any): C.Draft?
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
 		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,
 		stopping = if raw.stopping == true then true else nil,
-		after_turn = if raw.after_turn == true then true else nil,
-		after_handoff = if raw.after_turn == true and type(raw.after_handoff) == "table" and type(raw.after_handoff.text) == "string"
-			then { text = raw.after_handoff.text, session = if type(raw.after_handoff.session) == "string" then raw.after_handoff.session else nil }
-			else nil,
+		-- Simul 0.299.0 to 0.299.3 held a text for a handoff's end with
+		-- `after_handoff` beside `after_turn`; that hold is gone, so such a
+		-- text stays in the field rather than going as a turn's hold.
+		after_turn = if raw.after_turn == true and raw.after_handoff == nil then true else nil,
 		flights = read_flights(raw.flights),
 	} :: any
 	return restored

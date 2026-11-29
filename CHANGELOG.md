@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.299.4
+
+Fixes from a second review, of 0.299.3 against 0.299.2:
+
+- **Simul no longer sends a text for you when a handoff ends.** The hold
+  that 0.299.0 added kept finding new ways to send at the wrong moment: a
+  paste switched to Inline (no edit, so the hold stayed) could run as code,
+  a stale cold choice could undo the new handoff, and a `/resume` just
+  before the send went past the session check. A send during a handoff now
+  stays in the field with "The handoff is still running: send it when it
+  ends". A text held by 0.299.0 to 0.299.3 stays in the field after the
+  update, unsent.
+- **A handoff's card is timed from its send.** The working lane ordered it
+  by when the agent went idle, and its header said "Idle 1h" beside the
+  spinner; it now says "Handing off" with the time since the send.
+- **The next open card's place comes from the true order.** The last card's
+  pin goes as soon as another card opens, so the new card no longer keeps a
+  place that only the old pin gave it.
+
 ## Changes in 0.299.3
 
 Fixes from a review of 0.299.0 against 0.298.1:

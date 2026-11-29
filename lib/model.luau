@@ -484,7 +484,7 @@ local function read_agent(v: any): C.Agent?
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
 		undrawn = if bool(t.undrawn) == true then true else nil,
-		handing_off = if bool(t.handing_off) == true then true else nil,
+		handing_off = num(t.handing_off),
 		parked = if bool(t.parked) == true then true else nil,
 		window = str(t.window),
 	}
@@ -891,7 +891,10 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 		end
 		return sorted
 	elseif lane == "working" then
-		return sort_stable(members, since_asc)
+		-- A handoff's card works from its send, not from when it went idle.
+		return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
+			return (a.handing_off or a.since) < (b.handing_off or b.since)
+		end)
 	end
 	local now = os.time()
 	local function left(agent: C.Agent): number

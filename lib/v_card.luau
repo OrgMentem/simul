@@ -103,6 +103,10 @@ local STATE_WORD: { [string]: string } = {
 -- "waiting 3m", "working 12m": the time in the state. A needs-you card shows
 -- the age alone: its reason label already names the state.
 local function in_state(ctx: C.ViewCtx, agent: C.Agent): string
+	-- A handoff's card says so, timed from the send (no turn runs).
+	if agent.handing_off ~= nil then
+		return "Handing off " .. Model.age(math.max(0, ctx.now - agent.handing_off))
+	end
 	local word = STATE_WORD[agent.state] or agent.state
 	return word .. " " .. Model.age(math.max(0, ctx.now - agent.since))
 end
@@ -579,8 +583,6 @@ end
 local function pending_label(draft: C.Draft): string
 	if draft.stopping then
 		return "Stopping its turn, then sending"
-	elseif draft.after_handoff then
-		return "Simul sends it when the handoff ends"
 	elseif draft.after_turn then
 		return "omp refuses this while it works: it goes when this turn ends"
 	elseif pending_glyph(draft) == "clock" then
@@ -613,7 +615,7 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 		end
 		local kids: { any } = { U.wait_glyph(glyph, pending_label(draft), "g") }
 		if draft.after_turn then
-			table.insert(kids, U.text("ar-qwait", if draft.after_handoff then "after the handoff" else "after the turn", "mode"))
+			table.insert(kids, U.text("ar-qwait", "after the turn", "mode"))
 		elseif draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") and not commanding(draft) then
 			table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[draft.mode], "mode"))
 		end

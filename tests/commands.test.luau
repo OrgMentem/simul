@@ -269,7 +269,7 @@ do
 	Handoffs.note("k", acks("omp is handing off the context"))
 	check("handoffs: a handoff omp has not shown starting does not count", not Handoffs.running(7))
 	Handoffs.note("k", acks(Commands.HANDOFF_PROGRESS))
-	check("handoffs: a started handoff counts", Handoffs.running(7))
+	check("handoffs: a started handoff counts, from its send", Handoffs.running(7) == 1)
 	Handoffs.note("k", nil)
 	check("handoffs: acks gone, nothing counts", not Handoffs.running(7))
 end
@@ -278,7 +278,7 @@ end
 do
 	local L = require("../lib/links")
 	local a = { pane = 3, state = "idle", since = 1, title = "A: t", project = "p", cwd = "/p", hands = {}, lane = "needs",
-		seen = false, dismissed = false, alert = false, omp_session = "s3", handing_off = true }
+		seen = false, dismissed = false, alert = false, omp_session = "s3", handing_off = 5 }
 	check("links: a handing-off idle agent is placed in working", L.place_all({ [3] = a }, 10, {})[3].lane == "working")
 end
 

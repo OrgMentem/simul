@@ -1297,8 +1297,8 @@ end
 
 -- The choices of a cold card with no summary in the roster's layer (user,
 -- 2026-11-17, prototype cold-sep C: "better separation from the other UI
--- when open, esp mobile"): Tern's overlay over a scrim that dims the block
--- and closes on a tap. On a phone (the settings sheet's rule: ≤ 60 columns
+-- when open, esp mobile"): Tern's modal backdrop dims the block and
+-- closes on a tap. On a phone (the settings sheet's rule: ≤ 60 columns
 -- or ≤ 22 rows) a bottom drawer; elsewhere anchored on the context line,
 -- opening above it, as the ask pop-out. `path`: the open card's node path.
 -- Nil when they do not show (with the summary they are in the card).
@@ -1309,11 +1309,13 @@ function V.popover(ctx: any, agent: any, path: string?): any?
 	local pane = agent.pane
 	local body = U.div("ar-cold-pop", popup(ctx, agent, f), "pop")
 	local drawer = (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22
-	local props: any = { key = "coldpop", role = "ar.coldpop", size = "md", head = "" }
+	local props: any = {
+		key = "coldpop", role = "ar.coldpop", size = "md", head = "",
+		modal = true, actions = { outside = "cold-pop=" .. pane },
+	}
 	if drawer then props.side = "bottom"
 	else props.anchor = { node = require("./ask_bubble").ctx_path(path, pane), side = "above" } end
-	local backdrop = U.el("button", { key = "backdrop", class = "ar-cold-bg", attrs = { ["aria-label"] = "Close" }, actions = { click = "cold-pop=" .. pane } })
-	return U.node("col", nil, { U.div("ar-cold-layer", { backdrop, U.node("overlay", props, { body }) }, "scrim") })
+	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { body }) }, "scrim") })
 end
 
 return V

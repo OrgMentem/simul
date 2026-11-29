@@ -252,13 +252,14 @@ local function touch(ctx: C.ViewCtx): boolean
 end
 
 -- Every blocking sheet but Settings (user, 2026-11-25, popups prototype):
--- Tern's own overlay over the layer's scrim, centred on the Mac, a bottom
--- drawer on a touch screen (the settings rule), its buttons in the foot.
+-- Tern's modal overlay, centred on the Mac, a bottom drawer on a touch
+-- screen (the settings rule), with its buttons in the foot.
 function Sheets.panel(ctx: C.ViewCtx, kind: string, icon: string, title: string, sub: string, body: any, foot: any): any
 	local bottom = touch(ctx)
 	local large = kind == "keys" or kind == "sessions"
 	return U.node("overlay", {
 		key = "sheet", role = "ar." .. kind, head = title, meta = sub, icon = icon,
+		modal = true, actions = { outside = "sheet-cancel" },
 		anchor = if bottom then nil else "center", side = if bottom then "bottom" else nil,
 		size = if bottom and large then 0.85 elseif large then "lg" else "sm",
 		foot = "layer.scrim.sheet.foot",
@@ -445,6 +446,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	return U.node("overlay", {
 		key = "sheet", role = "ar.settings", side = side, size = if side == "bottom" then (if page == Sheets.PROJECTS then 1 else 0.85) else "lg",
 		head = "Settings", icon = "sliders",
+		modal = true, actions = { outside = "settings-close" },
 		foot = "layer.scrim.sheet.foot",
 	}, {
 		U.div("ar-pref-content", {
@@ -675,16 +677,9 @@ function Sheets.render(ctx: C.ViewCtx): any?
 	else
 		return nil
 	end
-	-- The inline new-agent form has its own cancel button, not a scrim.
-	local backdrop = U.el("button", {
-		key = "backdrop",
-		class = "ar-sheet-bg",
-		attrs = { ["aria-label"] = "Close" },
-		actions = { click = if sheet.kind == "settings" then "settings-close" else "sheet-cancel" },
-	})
 	-- "layer" is the region's name in the path; the col carries no key.
 	local layer = "ar-sheet-layer is-" .. sheet.kind .. (if sheet.kind == "sessions" and Route.extra(sheet).detail then " is-detail" else "")
-	return U.node("col", nil, { U.div(layer .. C.pane_class((C.desk(ctx.ui))), { backdrop, content }, "scrim") })
+	return U.node("col", nil, { U.div(layer .. C.pane_class((C.desk(ctx.ui))), { content }, "scrim") })
 end
 
 return Sheets

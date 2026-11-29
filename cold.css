@@ -11,14 +11,14 @@
 
 /* The choices of a cold card with no summary, in the roster's layer
    (lib/v_cold.luau VCold.popover; user, 2026-11-17, prototype cold-sep C):
-   Tern's overlay brings the panel, its ring and shadow; a scrim under it dims
-   and blurs the whole block, the dock too, and closes on a tap. A bottom
+   Tern's modal backdrop dims and blurs the whole block, the dock too,
+   and closes on a tap. A bottom
    drawer on a phone, anchored on the context line elsewhere (held inside the
    pane: the panel starts at the line's left edge). The choices are filled
    buttons, 8% text over the panel and 14% on hover, no ring. */
 .sf-layer[data-surface='plugin.simul.roster'] {
 	& .ar-cold-layer { position: absolute; inset: 0; font-family: var(--sans); color: var(--t1); }
-	& .ar-cold-bg { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: rgb(from var(--page) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
+	& .ar-cold-layer .sf-overlay.modal > .sf-ov-dim { background: rgb(from var(--page) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
 	& .sf-overlay.at-node[data-role='ar.coldpop'] .sf-ov-card { max-width: calc(100% - 16px); }
 	& button.ar-cold-x { flex: none; width: 32px; height: 32px; padding: 0; margin: -4px -4px 0 auto; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--t3); cursor: pointer; }
 	& button.ar-cold-x:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1); }

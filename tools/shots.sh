@@ -567,7 +567,7 @@ if [ "${1:-}" = settings ]; then
 	check_shot settings-escape-closed
 	t key ,
 	sleep 0.5
-	t click '.ar-sheet-bg'
+	t click '.ar-sheet-layer .sf-ov-dim'
 	check_shot settings-scrim-closed
 	t key ,
 	sleep 0.5

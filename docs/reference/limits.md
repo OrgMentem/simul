@@ -6,6 +6,7 @@
 - Lane changes can jump during another card action, a resize, or when a lane or the all-clear panel appears or disappears.
 - Cards do not glide between lanes before Tern 0.9.27, and the lit half of a toggle (Agents and Projects, the lane toggle, By project and By layer, the menu's Layers and Areas tabs) does not slide there either. The slide was checked in Tern's phone client on a Mac, not yet on an iPhone.
 - Dragging a quick action or an area in Settings needs Tern 0.9.32 or newer, on the Mac and on the phone. On an older Tern, `⌥↑` and `⌥↓` still move a quick action; areas cannot be reordered there. A line cannot be dragged while you edit a field or while an areas change is being saved. A drop that cannot be saved shows in its new place for about 1.5 seconds, then goes back.
+- Closing a sheet or the cold-cache panel by clicking or tapping outside it needs Tern 0.9.38 or newer.
 
 ## Cache, compaction, and cold returns
 

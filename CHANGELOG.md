@@ -1,5 +1,9 @@
 # Simul changelog
 
+## Changes in 0.300.0
+
+- Click or tap outside a sheet or the cold-cache panel to close it through Tern's own backdrop. This needs Tern 0.9.38 or newer.
+
 ## Changes in 0.299.11
 
 - **A settings ⓘ opens its text above itself, with a notch pointing at it**

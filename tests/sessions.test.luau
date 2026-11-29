@@ -70,7 +70,9 @@ check("back returns to the list", not Fake.has_class(render(), "is-detail"))
 
 local Sheets = require("../lib/v_sheets")
 local layer = Sheets.render(ctx)
-check("sheet dispatch keeps the scrim and backdrop", Fake.has_class(Fake.by_key(layer, "scrim"), "is-sessions")
-	and Fake.act(Fake.by_key(layer, "backdrop")) == "sheet-cancel")
+local wrapper = Fake.by_key(layer, "scrim")
+local overlay = Fake.by_key(wrapper, "sheet")
+check("the sessions sheet closes through its modal backdrop", Fake.has_class(wrapper, "is-sessions")
+	and overlay.k == "overlay" and overlay.p.modal == true and overlay.p.actions.outside == "sheet-cancel")
 
 T.done()

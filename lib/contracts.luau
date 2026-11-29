@@ -1128,9 +1128,9 @@ export type Agent = {
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
-	-- omp works on a /handoff sent from a roster: the agent is `working`
-	-- until it ends, though no turn runs, so a reply waits for the handoff
-	-- (Reply.handing_off) rather than steering. Nil for every other agent.
+	-- omp works on a /handoff sent from a roster (lib/handoffs.luau): the
+	-- agent keeps its real state but sits in the working lane until the
+	-- handoff ends. Nil for every other agent.
 	handing_off: boolean?,
 	-- Its pane is in no tab (parked, 0.133.0: in its activity lane with the
 	-- bring back icon). No verb reaches it until it is back in a tab.
@@ -1231,6 +1231,9 @@ export type List = {
 	focus_home: string?, -- expansion home of that areas file snapshot
 	folder_areas: { [string]: { string } }?, -- poll-owned places and background folders
 	background: { Background }?, -- nil in a list from before 0.36.0
+	-- Block only, never published: the open needs-you card and the cards that
+	-- were above it when it opened; Model.lane keeps it under them.
+	pin: { pane: number, above: { [number]: boolean } }?,
 }
 
 -- A window's summary (`win_key`): its counts for the other windows' note, and
@@ -1443,9 +1446,10 @@ export type Draft = {
 	-- when lib/commands.luau `check` returns "hold".
 	after_turn: boolean?,
 	-- With `after_turn`: the text was sent while omp handed the context off
-	-- (Reply.handing_off), and goes once the handoff ends; a handoff that
-	-- fails leaves it in the field, unsent.
-	after_handoff: boolean?,
+	-- (Reply.handing_off), and goes once the handoff ends, only as it was held
+	-- (`text`; an edit drops the hold) and only to the omp session it was
+	-- held for (`session`). A handoff that fails leaves it in the field, unsent.
+	after_handoff: { text: string, session: string? }?,
 	-- Sends omp took into its queue (a steer or follow-up to a working agent),
 	-- oldest first, pinned over the field until the transcript shows them; the
 	-- field is free for the next one (user, 2026-11-04: "queued messages

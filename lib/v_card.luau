@@ -333,7 +333,7 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	local badge, words = nil, nil
 	if needs then
 		badge, words = reason_marks(ctx, agent, said)
-	elseif agent.state == "working" then
+	elseif agent.state == "working" or agent.handing_off then
 		if holder ~= nil then
 			holder.p.class ..= " has-badge"
 			table.insert(holder.c, U.el("span", { class = "ar-hd-badge is-spin", key = "spin", title = said }, { U.lamp("working") }))
@@ -1679,7 +1679,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 	-- The agents view draws the spinner on the tile (Card.head_parts); the
 	-- projects view, which mixes states, keeps the lamp before the title.
 	local parts = Card.head_parts(ctx, agent)
-	local lead = if parts ~= nil then parts.lead else { U.lamp(if agent.state == "working" then "working" else "idle") }
+	local lead = if parts ~= nil then parts.lead else { U.lamp(if agent.state == "working" or agent.handing_off then "working" else "idle") }
 	local trail = if parts ~= nil then parts.trail else {}
 	local mark = draft_mark(ctx, agent)
 	if mark ~= nil then

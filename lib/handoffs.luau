@@ -1,11 +1,12 @@
 --!strict
 -- The agents whose /handoff, sent from a roster, omp still works on (window
 -- half). omp's handoff runs for minutes with no turn, so Tern lists the agent
--- idle; the window counts it as working until the handoff's outcome, so its
--- card leaves the needs-you lane at the send, as a reply's card does.
+-- idle; the window keeps that state and places the card in the working lane
+-- until the handoff's outcome, so it leaves the needs-you lane at the send.
 -- Kept here, not in window.luau, whose top-level locals are at Luau's limit.
 
 local C = require("./contracts")
+local Commands = require("./commands")
 
 local Handoffs = {}
 
@@ -18,7 +19,10 @@ function Handoffs.note(key: string, acks: C.Acks?)
 	for _, ack in if acks ~= nil then acks.acks else {} do
 		local d = ack.dispatch
 		local command = if d ~= nil then d.command else nil
-		if d ~= nil and d.state == "confirming" and command ~= nil and command.name == "handoff" then
+		-- Only once omp shows this send's handoff started (Commands.outcome):
+		-- a refusal its redraw erased never moves the card.
+		if d ~= nil and d.state == "confirming" and command ~= nil and command.name == "handoff"
+			and ack.detail == Commands.HANDOFF_PROGRESS then
 			local found = panes or {}
 			found[d.pane] = true
 			panes = found

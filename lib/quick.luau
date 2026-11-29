@@ -227,8 +227,7 @@ export type Chip = { text: string, tone: string, held: boolean, title: string? }
 
 -- The chip of action `a` on this card (nil: none).
 function Quick.chip(a: C.QuickAction, agent: C.Agent): Chip?
-	-- A handoff runs no turn: its card's send waits for the handoff's end.
-	local working = agent.state == "working" and agent.handing_off ~= true
+	local working = agent.state == "working"
 	local text = C.reply_text(agent.program, a.prompt)
 	local name = Commands.parse(text)
 	if working and (if name ~= nil then Commands.check(text, true) == "hold" else a.mode == "after") then

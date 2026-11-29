@@ -370,6 +370,9 @@ end
 -- "Compaction complete". A foreground /compact's label is "Compacting
 -- context…".
 local HANDOFF_PROGRESS = "Compacting context in the background…"
+-- What a handoff's confirming ack says once omp shows that it started
+-- (lib/handoffs.luau).
+Commands.HANDOFF_PROGRESS = HANDOFF_PROGRESS
 
 -- Whether the dock shows a handoff omp is writing.
 function Commands.handing_off(dock: any): boolean

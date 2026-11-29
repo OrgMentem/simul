@@ -66,6 +66,12 @@ local function touched(draft: C.Draft)
 	end
 	draft.predicted = nil
 	draft.armed = nil
+	-- A text held for a handoff's end goes only as it was held: an edit
+	-- keeps it in the field, unsent (a held text edited into code must not
+	-- run unconfirmed).
+	if draft.after_handoff ~= nil then
+		draft.after_turn, draft.after_handoff = nil, nil
+	end
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end
@@ -663,7 +669,9 @@ function Reply.restore(raw: any): C.Draft?
 		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,
 		stopping = if raw.stopping == true then true else nil,
 		after_turn = if raw.after_turn == true then true else nil,
-		after_handoff = if raw.after_turn == true and raw.after_handoff == true then true else nil,
+		after_handoff = if raw.after_turn == true and type(raw.after_handoff) == "table" and type(raw.after_handoff.text) == "string"
+			then { text = raw.after_handoff.text, session = if type(raw.after_handoff.session) == "string" then raw.after_handoff.session else nil }
+			else nil,
 		flights = read_flights(raw.flights),
 	} :: any
 	return restored

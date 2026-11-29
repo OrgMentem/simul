@@ -458,10 +458,12 @@ local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 	local mark = Palette.mark(ctx.settings.palette, b.face.reason)
 	local label = Model.reason_label(b.face)
 	local word = if label ~= nil then (string.match(label, "^(.-) · ") or label) else "Needs you"
-	-- Back from a /handoff with no prompt since: what changed is the context,
-	-- not the last turn's reason (its context line shows the sizes).
+	-- Back from a /handoff that just ended, with no prompt since: what changed
+	-- is the context, not the last turn's reason (its context line shows the
+	-- sizes). A crew's banner keeps the reason of the member that brought it.
 	local compaction = agent.compaction
-	if compaction ~= nil and compaction.method == "handoff" and compaction.user_since == 0 then
+	if agent.crew == nil and compaction ~= nil and compaction.method == "handoff" and compaction.user_since == 0
+		and compaction.at ~= nil and os.time() - compaction.at <= 300 then
 		word = "Handed off"
 	end
 	local spark = b.fl == "spark"

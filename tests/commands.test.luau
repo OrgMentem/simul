@@ -259,4 +259,27 @@ check("continue: nothing yet waits", Commands.outcome("continue", ".", look({}))
 check("continue: a lone c as your message went to the model", Commands.outcome("continue", "c", look({ user_row("u", "c") })).detail == "omp sent it to the model as a message")
 check("continue: another message with a c in it is not it", Commands.outcome("continue", "c", look({ user_row("u", "check the cache") })).state == "pending")
 
+-- lib/handoffs.luau: a roster's handoff moves its card only once omp shows it started.
+do
+	local Handoffs = require("../lib/handoffs")
+	local function acks(detail: string?)
+		return { schema = 1, acks = { a1 = { status = "confirming", detail = detail,
+			dispatch = { pane = 7, state = "confirming", command = { name = "handoff", text = "/handoff", at = 1 } } } } }
+	end
+	Handoffs.note("k", acks("omp is handing off the context"))
+	check("handoffs: a handoff omp has not shown starting does not count", not Handoffs.running(7))
+	Handoffs.note("k", acks(Commands.HANDOFF_PROGRESS))
+	check("handoffs: a started handoff counts", Handoffs.running(7))
+	Handoffs.note("k", nil)
+	check("handoffs: acks gone, nothing counts", not Handoffs.running(7))
+end
+
+-- lib/links.luau: an idle agent with a handoff omp works on sits in working, not needs.
+do
+	local L = require("../lib/links")
+	local a = { pane = 3, state = "idle", since = 1, title = "A: t", project = "p", cwd = "/p", hands = {}, lane = "needs",
+		seen = false, dismissed = false, alert = false, omp_session = "s3", handing_off = true }
+	check("links: a handing-off idle agent is placed in working", L.place_all({ [3] = a }, 10, {})[3].lane == "working")
+end
+
 T.done()

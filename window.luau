@@ -2041,14 +2041,9 @@ local function poll(cx: WindowCx)
 	part()
 	local Feed = require("./lib/feed")
 	local states: { { pane: number, state: string, focused: boolean, alert: boolean } } = {}
-	-- The idle agents whose /handoff omp works on: working until it ends.
-	local handing: { [number]: boolean } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
 		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now)
-		if state == "idle" and require("./lib/handoffs").running(item.pane) then
-			state, handing[item.pane] = "working", true
-		end
 		if state ~= item.state then
 			local updated: any = table.clone(item)
 			updated.state = state
@@ -2101,7 +2096,8 @@ local function poll(cx: WindowCx)
 		agent.turn = entry.turn
 		agent.alerted = entry.alerted
 		agent.result = entry.result
-		agent.handing_off = handing[item.pane]
+		-- omp works on this idle agent's /handoff: the working lane, real state kept.
+		agent.handing_off = if agent.state == "idle" and require("./lib/handoffs").running(item.pane) then true else nil
 		-- A listed pane in no tab: parked, unless it waits for input, which still
 		-- toasts and queues (its card brings it back all the same). It sits in
 		-- the lane of Tern's state (0.133.0), kept as `parked_state`, so a

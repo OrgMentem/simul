@@ -119,8 +119,8 @@ export type Agent = {
 	-- pane has no surface (`simul.undrawn`). Its pane looks
 	-- blank, so it is in the queue until a restart draws it again.
 	undrawn: boolean?,
-	-- omp works on a /handoff sent from a roster while the agent is idle: the
-	-- agent counts as working until it ends (window.luau `handing_off`).
+	-- omp works on a /handoff sent from a roster (lib/handoffs.luau): the agent
+	-- keeps its real state, but sits in the working lane until it ends.
 	handing_off: boolean?,
 }
 
@@ -960,11 +960,11 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 	local rows: { [number]: Contracts.Agent } = {}
 	for _, a in agents do
 		a.placed_lane, a.link_reason = nil, nil
-		local lane: Contracts.Lane = if simul.needs_you(a) then "needs" elseif simul.activity(a) == "working" then "working" else "idle"
+		local lane: Contracts.Lane = if a.handing_off then "working" elseif simul.needs_you(a) then "needs" elseif simul.activity(a) == "working" then "working" else "idle"
 		rows[a.pane] = {
 			pane = a.pane, title = a.name, project = a.project, cwd = a.cwd, state = a.state :: Contracts.State,
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,
-			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn,
+			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn, handing_off = a.handing_off,
 			prompt_env = a.prompt_env, steers = a.steers, task = a.task, re_question = a.re_question,
 			omp_session = a.omp_session, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
 			reason = if a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" } else nil,

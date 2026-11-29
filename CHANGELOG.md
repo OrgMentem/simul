@@ -1,5 +1,37 @@
 # Simul changelog
 
+## Changes in 0.299.3
+
+Fixes from a review of 0.299.0 against 0.298.1:
+
+- **A text held for a handoff's end goes only as it was held.** An edit
+  while it waited (for example into a `!` shell command) kept the hold, so
+  the edited text could go, even run as code, without a second Send. Any
+  edit now drops the hold and leaves the text in the field. The hold also
+  names the omp session it was made for: after a `/resume` to another
+  session in the pane, the text stays unsent.
+- **An agent keeps its real state during a handoff.** 0.299.0 listed it as
+  working, which dropped a snooze or a dismissal, put a card whose handoff
+  failed back in the queue as a finished turn, and refused a Close or a send
+  that the agent's real state allowed ("its state changed"). The handoff
+  now places the card in the working lane only (`lib/links.luau`,
+  `simul.place`), and only after omp shows the handoff started: a second
+  handoff that omp refused and then redrew away no longer holds an idle
+  card in working for five minutes.
+- **The open card's place no longer changes queue ranks.** 0.299.0
+  renumbered the list, so a crew under a find could jump ahead, and the
+  changed ranks outlived the open card. The pin is now kept apart
+  (`List.pin`, read by `Model.lane`), taken from the order drawn when the
+  card opened, and dropped when another card opens.
+- **A handoff that fails on the last needs-you card opens it again** with
+  its reason, as a failed reply does when it handed the open card on.
+- **The "Handed off" banner** shows only for a handoff that ended in the
+  last five minutes, and never for a crew, whose banner keeps the reason of
+  the member that brought it back.
+- **Checks.** `tests/model.test.luau`: the pin keeps ranks.
+  `tests/commands.test.luau`: only a started handoff counts; a handing-off
+  idle agent is placed in working.
+
 ## Changes in 0.299.2
 
 - **The handoff state moves out of `window.luau`.** 0.299.0 added three

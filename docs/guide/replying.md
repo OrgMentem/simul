@@ -80,7 +80,7 @@ That prompt can also come from omp's own pane or from another agent.
 `/handoff` and `/compact handoff` prepare a summary in the same session while the current response continues.
 A card that was waiting for you moves to the working lane at once and shows `Handing off the context`.
 Text you send on that card waits under **after the handoff** and goes to the agent once the handoff ends; choose **×** to cancel.
-If the handoff fails, the text stays in the field, unsent.
+If the handoff fails, if you edit the text, or if the pane runs another omp session when the handoff ends, the text stays in the field, unsent.
 Without such text, the card comes back to the queue when the handoff ends. Its arrival banner says **Handed off**.
 Other compaction modes wait under **after the turn**; choose **×** to cancel.
 The card waits up to five minutes for a context command, or 30 seconds for other commands.

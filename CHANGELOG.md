@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.300.1
+
+- **A crew card's picked member tab has a fill on the Mac in dark themes**
+  (user, 2026-11-29: "only text colour tells which is active"). Tern filled
+  it with the same shade as the tab row, so only the brighter text and a
+  thin rim marked it. It now takes a raised grey fill, as on the iPhone.
+  Light themes keep Tern's white tab.
+
 ## Changes in 0.300.0
 
 - Click or tap outside a sheet or the cold-cache panel to close it through Tern's own backdrop. This needs Tern 0.9.38 or newer.

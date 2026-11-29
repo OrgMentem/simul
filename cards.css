@@ -2691,8 +2691,14 @@
    that need you first). Without a cap the row ran out of the card. The
    `.ar-card` outranks the carousel's `.ar-card.cs-n0 > * { flex: 0 1 auto }`
    (carousel.css, short and stacked layouts), which shrank the row to its
-   4 px of padding on a phone on its side. */
-.ar-card.ar-crew [data-role='ar.crew-tabs'] { --m: 10px; flex: none; margin: 8px var(--m); max-width: calc(100% - 2 * var(--m)); overflow-x: auto; }
+   4 px of padding on a phone on its side.
+   --raise: Tern fills the picked tab with light-dark(--card, --raise). In
+   dark, --raise sits at the row's own shade on a card's --tv-bg, so only
+   the text colour and a 0.5 px rim told it apart on the Mac (user,
+   2026-11-29: "only text colour tells which is active"). The text at 14%
+   gives it the raised look the iPhone shows; light keeps the white --card.
+   Neutral, not the accent: blue means the selected card. */
+.ar-card.ar-crew [data-role='ar.crew-tabs'] { --m: 10px; --raise: rgb(from var(--t1) r g b / 14%); flex: none; margin: 8px var(--m); max-width: calc(100% - 2 * var(--m)); overflow-x: auto; }
 .ar-crew > .ar-card-main:not(.ar-crew-head) { flex: none; }
 @media (max-width: 520px) {
 	.ar-card.ar-crew [data-role='ar.crew-tabs'] { margin: 6px; --m: 6px; }

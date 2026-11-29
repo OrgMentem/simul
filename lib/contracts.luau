@@ -529,11 +529,13 @@ Contracts.TIME = {
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
 	stop_wait_s = 30, -- "interrupt and send": a turn still running this long after the interrupt did not stop
 	receipt_last = 12, -- transcript messages read per receipt check
-	classify_total_s = 20, -- the host's call to the classifier (omp itself gets classify_omp_s there)
-	classify_omp_s = 14, -- GLM 5.3: median 1.9 s, p90 4.7 s (2026-11-08), plus omp's start (0.5 to 3.5 s)
+	-- The classifier's request to its omp child (lib/gateway.luau), which
+	-- needs no omp start since 0.297.0. A timeout leaves that turn to the
+	-- phrase rules; Gateway.TIMEOUTS of them in a row rest the classifier.
+	classify_omp_s = 14,
 	-- A turn the classifier did not answer keeps the phrase rules' reason and is
-	-- read again after this, past tools/classify.sh's OMP_SKIP_S (600 s) of no
-	-- omp after a transport failure; sooner once another turn gets an answer.
+	-- read again after this, past the classifier's rest after a failure
+	-- (Gateway.PAUSE_S, 600 s); sooner once another turn gets an answer.
 	classify_retry_s = 660,
 	progress_first_bytes = 4194304, -- first read of a transcript
 	progress_line_bytes = 65536,
@@ -1385,9 +1387,9 @@ export type TurnFacts = {
 -- of any window (the host's facts cover the machine).
 export type Turns = { schema: number, at: number, panes: { [string]: TurnFacts }, sessions: { [string]: boolean }? }
 
--- Why the classifier's last call gave no reason (tools/classify.sh's `kind`,
--- or `run` when the script itself did not answer): kv `classifier_v1`, one
--- writer (the host), gone after an answer. `at` is when this same failure began.
+-- Why the classifier's last call gave no reason (lib/gateway.luau Result's
+-- `kind`, or `output` for an answer of the wrong shape): kv `classifier_v1`,
+-- one writer (the host), gone after an answer. `at` is when this same failure began.
 export type ClassifierFailure = { kind: string, why: string, at: number, model: string?, pause_until: number?, recheck: boolean? } -- `model`: the setting's value when it failed; `pause_until`: when the pause this failure started ends, if it started one; `recheck`: it was the second request of a merged pick, whose first answer stood
 
 -- The classifier's last calls with the model the setting names (kv

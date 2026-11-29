@@ -45,8 +45,8 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
 
 - Model and reader tests cover queue order, progress, transcripts, past
   sessions in temporary folders, and the projects that Tern sessions remember.
-- Classifier tests cover the prompt, parser, and `tools/classify.sh`. They
-  use a stub `omp`. The `security` and `curl` stubs must never run.
+- Classifier tests cover the prompt, the parser, and the host's omp child
+  (`tests/gateway.test.luau`, with a fake Tern process: no omp runs).
 - Window tests use a fake agents API. View tests record `tern.ui` nodes.
   They cover replies, settings, folded projects, window reloads, and menus.
   Dialog tests use captured omp docks from `tests/samples/surfaces.luau`.

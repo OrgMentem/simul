@@ -1,8 +1,8 @@
 --!strict
 -- Reasons for finished turns: the classifier's prompt and chat body
 -- (Contracts.CLASSIFY and REQUEST_KINDS, measured 2026-11-08), the reason from
--- its answer, and the phrase rules used when it gives none. tools/classify.sh
--- carries the request to omp (`omp auth-gateway stdio`); this module never
+-- its answer, and the phrase rules used when it gives none. The host's omp
+-- child (lib/gateway.luau, `omp auth-gateway stdio`) carries the request; this module never
 -- sees a key. The model only copies and labels: every `need` is a quote of
 -- the agent's text.
 
@@ -224,20 +224,6 @@ function Reasons.wakes(kinds: { string }?): boolean
 	end
 	return false
 end
-
--- What tools/classify.sh prints, one JSON line: the answer's JSON object, the
--- model that answered and its token usage; or `{ error, kind }` where kind is
--- `transport` (no omp, a status other than 200, a timeout, authentication) or
--- `output` (omp answered, but not with a JSON object). The host waits
--- Contracts.TIME.classify_total_s; omp gets TIME.classify_omp_s.
-export type ClassifyOut = {
-	via: "omp"?,
-	model: string?,
-	answer: any?,
-	usage: any?,
-	error: string?,
-	kind: ("transport" | "output")?,
-}
 
 -- The words for what came before a text block that follows hidden messages
 -- of these kinds: each label once, in order ("a rule check", "an advisor review

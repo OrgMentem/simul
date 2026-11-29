@@ -1,5 +1,41 @@
 # Simul changelog
 
+## Changes in 0.297.0
+
+- **The classifier keeps one omp running** (user, 2026-11-29). Simul
+  started a new omp for every finished turn; the host now keeps one
+  `omp auth-gateway stdio` and sends each turn to it as a line, so a turn
+  saves omp's start. On the user's turns a new omp per call was slower on 82 of
+  111 paired calls, by 0.6 to 0.9 s at the median of each run. A call from
+  inside a running omp session (what an extension would do) was faster than
+  the warm omp on 44 of 72 turns, by 0.2 to 0.7 s at the median: not worth a
+  second classifier in every session (`dev/research/model-bench/`).
+  - Up to three agents' turns are read at once, where they waited for each
+    other. An agent's newer turn still waits for its older one, so the card
+    can list the older turn's requests under "Asked earlier".
+  - One slow answer no longer stops the classifier: it leaves only its own
+    turn to the phrase rules. Three timeouts in a row, or a real failure (no
+    omp, an omp that exits with turns open, a status other than 200, 400,
+    404 or 422), rest it for ten minutes as before. On 2026-11-29 one 16 s
+    answer put the phrase rules in charge of every turn for ten minutes. A
+    reload now ends a rest, and the omp with it.
+  - A request the model refuses (400) now shows as "omp cannot use this
+    model" with no rest, like 404 and 422; its error names the status only.
+  - An answer that comes while the classifier rests keeps the failure that
+    started the rest on the settings sheet, and a call of a model the setting
+    no longer names changes neither the failure line nor the last-calls line.
+  - omp reads its settings when it starts, so the next turn goes to a new
+    omp once the omp binary, its version or omp's `config.yml`,
+    `config.yaml` or `models.yml` changed, or six hours after its start;
+    after a rest, a timeout or a refused model the omp gives way at once. An
+    omp that gave way takes no more turns and is ended as soon as its last
+    turn answered or timed out, so a turn that timed out does not keep it
+    running. With no finished turn for 30 minutes, the omp stops; it uses
+    about 300 to 400 MB while it runs. An omp found only on the daemon's PATH
+    still counts. A rest runs on Tern's monotonic clock: setting the clock
+    back neither stretches nor revives it.
+  - `tools/classify.sh` and its test are gone. `tests/gateway.test.luau`.
+
 ## Changes in 0.296.1
 
 - **The classifier's last calls sit under the model field** (user,

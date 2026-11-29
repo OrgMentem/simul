@@ -400,11 +400,11 @@ end
 -- model the setting names now (ctx.classifier, kv `classifier_v1`: why and
 -- since when), or nil. A model omp cannot use stays wrong until the setting
 -- changes. Any other failure puts the phrase rules in charge of that turn;
--- omp is not asked until `pause_until` only while the script's pause runs (it
--- wrote a skip marker and its end is still ahead): a failure that started no
--- pause (no omp, no state folder), or whose pause ended, claims none
--- (tools/classify.sh). A failure of the second request a merged pick asks for
--- says the first answer stands: no turn was left to the phrase rules by it.
+-- omp is not asked until `pause_until` only while the classifier's rest runs
+-- (lib/gateway.luau): a failure that started no rest (a timeout before the
+-- third in a row), or whose rest ended, claims none. A failure of the second
+-- request a merged pick asks for says the first answer stands: no turn was
+-- left to the phrase rules by it.
 local function failure_note(ctx: any, current: string): any?
 	local failure: C.ClassifierFailure? = ctx.classifier
 	if failure == nil or failure.model ~= current then

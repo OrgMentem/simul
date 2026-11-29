@@ -1,6 +1,6 @@
 #!/bin/sh
 # This user's own folder NAME for Simul's passing files (pasted images,
-# the classifier's skip marker, temp agents' folders):
+# temp agents' folders):
 #
 #   private-dir.sh NAME
 #

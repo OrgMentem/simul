@@ -20,7 +20,7 @@
 --    (`lib/transcript.luau`) gives its new candidate lines; the facts folded
 --    from them (to-do progress, the last tool, handoffs between agents, an open
 --    question, the finished turn) go to `tern.kv` (`turns_v2`). A finished turn
---    gets its reason from `tools/classify.sh`, else from phrase rules
+--    gets its reason from the classifier's omp child (`lib/gateway.luau`), else from phrase rules
 --    (`lib/reasons.luau`).
 -- 5. Past sessions. For the project directories the rosters show, the omp
 --    sessions of each directory's folder that no pane writes, newest first
@@ -783,7 +783,7 @@ end
 -- bounded reader process (lib/transcript.luau) gives the new candidate lines.
 -- They are decoded, folded into `TurnFacts` and published as `turns_v2`. A
 -- finished turn then gets its reason: a blocked to-do, else the classifier
--- (tools/classify.sh), else phrase rules.
+-- (lib/gateway.luau), else phrase rules.
 
 local FIXTURE = fixture.enabled
 -- The prototype runs the classifier only when asked; a real session always does.
@@ -807,7 +807,7 @@ local turns_stamp = 0
 
 -- Reasons by pane: the finished turn each was set for. `attempted` is the
 -- newest turn the reasons were started for, so no turn is classified twice;
--- `pending` holds the turns waiting for the classifier process.
+-- `pending` holds the turns waiting for the classifier.
 -- `at` is when the turn's message was written (`turn_at`), for the requests a
 -- later reminder points back to (Reasons.earlier).
 local settled: { [number]: { turn: string, reason: Contracts.Reason, at: number? } } = {}
@@ -816,7 +816,10 @@ local pending: { [number]: { turn: string, at: number, wait: boolean? } } = {}
 -- The turn whose classifier input fell back to the feed's reply ends, by pane
 -- (logged once per turn).
 local logged_turn: { [number]: string } = {}
-local classify_busy = false
+-- The panes whose turn the classifier reads now: one request each, at most
+-- lib/gateway.luau MAX_IN_FLIGHT in all. A pane's newer turn waits for its
+-- older one, so the newer can name the older's requests (Reasons.earlier).
+local classifying: { [number]: boolean } = {}
 
 -- The reasons the last run stored in `turns_v2`, by pane: a reload reuses a
 -- reason whose turn is still the pane's finished turn, so no turn is classified
@@ -1084,14 +1087,9 @@ local function record(pane: number, turn: string, reason: Contracts.Reason, fact
 	end
 end
 
--- The last non-empty line of the carrier's output: it prints one JSON line.
-local function last_line(text: string): string?
-	local found: string? = nil
-	for line in string.gmatch(text, "[^\n]+") do
-		found = line
-	end
-	return found
-end
+-- The newest omp (defined with the omp version check below); the classifier
+-- starts its omp child with it.
+local omp_binary: () -> (string?, string?)
 
 -- The model or role the classifier asks (the `classify_model` setting, read
 -- again for each turn so a change counts at once); nil when the setting is
@@ -1105,8 +1103,8 @@ end
 -- The turns the classifier did not answer (a timeout, omp skipped after a
 -- recent failure, an answer of the wrong shape), by pane. Each keeps the
 -- phrase rules' reason until a later read answers: a reason that stayed final
--- let one omp timeout cost every turn that finished in classify.sh's ten
--- minutes of skipping its classifier marks for good, as the stored reason was
+-- let one omp timeout cost every turn that finished in the classifier's ten
+-- minutes of rest its classifier marks for good, as the stored reason was
 -- reused on each reload (user, daemon restart, 2026-11-20). `due` is when the
 -- turn is read again (math.huge while it waits in `pending`); `tries` counts
 -- the reads that got no answer.
@@ -1139,15 +1137,15 @@ end
 
 -- Starts the classifier for one finished turn. `input` is what it reads
 -- (Transcript.classify_input); `replies` (the turn's complete replies, oldest
--- first) are for the phrase rules, which answer when it gives none. Returns
--- whether a process runs; when it could not start, the phrase rules have
--- answered already. The request goes to the script on stdin (nothing is
--- written to disk) and neither it nor the answer goes to a log. An answer
--- that folds a list's own questions into one pick (Reasons.merged_pick) is
--- asked again once, with a note that names the items; the second answer
--- counts when it holds more requests, else the first stands.
-local function run_classify(pane: number, turn: string, facts: Contracts.TurnFacts, replies: { Contracts.Reply }, input: Reasons.ClassifyInput, model: string): boolean
-	if not primary.owns() then return false end
+-- first) are for the phrase rules, which answer when it gives none. The
+-- request goes to the host's omp child (lib/gateway.luau) on its stdin
+-- (nothing is written to disk), and neither it nor the answer goes to a log.
+-- An answer that folds a list's own questions into one pick
+-- (Reasons.merged_pick) is asked again once, with a note that names the
+-- items; the second answer counts when it holds more requests, else the first
+-- stands. Up to Gateway.MAX_IN_FLIGHT panes run at once (`classifying`).
+local function run_classify(pane: number, turn: string, facts: Contracts.TurnFacts, replies: { Contracts.Reply }, input: Reasons.ClassifyInput, model: string)
+	if not primary.owns() then return end
 	local reasons_facts: Reasons.Facts = { open_todos = open_todos(facts), blocked = {} }
 	local function answer(reason: Contracts.Reason?, via: string)
 		if not primary.owns() then return end
@@ -1171,7 +1169,7 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 		publish_turns()
 	end
 	local function finish(reason: Contracts.Reason?, via: string)
-		classify_busy = false
+		classifying[pane] = nil
 		local applied, failure = pcall(answer, reason, via)
 		if not applied then
 			warn_once("classify-apply", "cannot apply a classified reason", tostring(failure))
@@ -1181,10 +1179,16 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 	-- Keeps the classifier's last failure in kv `classifier_v1` for the settings
 	-- sheet (Contracts.ClassifierFailure; this is its only writer): what is
 	-- stored after each call is `Contracts.classifier_after`'s (a failure sets
-	-- it, an answer clears it, a skipped call, the script's pause after an
-	-- earlier failure, changes nothing). Nothing is written when it would not
-	-- change.
+	-- it, an answer clears it, a skipped call, the rest after an earlier
+	-- failure, changes nothing). Nothing is written when it would not
+	-- change, nor for a call of a model the setting no longer names (calls of
+	-- two models can overlap since several run at once), nor, while the
+	-- classifier rests, for a call that did not start the rest: the failure
+	-- that did stays on the settings sheet, with its end, until the rest ends.
 	local function note(kind: string?, why: string?, pause_until: number?, recheck: boolean?)
+		if classify_model() ~= model or (pause_until == nil and require("./lib/gateway").resting()) then
+			return
+		end
 		local ok, raw = pcall(tern.kv.get, Contracts.CLASSIFIER_KEY)
 		local prev = if ok then Contracts.read_classifier(raw) else nil
 		local value, write = Contracts.classifier_after(prev, model, kind, why, os.time(), pause_until, recheck)
@@ -1196,62 +1200,53 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 			warn_once("classify-kv", "cannot store the classifier's failure", tostring(failure))
 		end
 	end
-	-- The reason in one run's output (nil: none usable), how it came, the
-	-- model's JSON object, and the script's decoded line (nil when it gave
-	-- none). Why there is none goes to the log and to `note`.
-	local function read(result: ProcessResult, recheck: boolean?): (Contracts.Reason?, string, any, any)
-		local line = if result.status == 0 and not result.timed_out then last_line(result.stdout) else nil
-		if line == nil then
-			local why = string.format("the classifier script gave no answer (status %s%s)", tostring(result.status), if result.timed_out then ", timed out" else "")
-			warn_once("classify-run", "classifier script gave no answer", result.status, result.timed_out)
-			note("run", why, nil, recheck)
-			return nil, "rules", nil
-		end
-		local ok, out = pcall(tern.json.decode, line)
-		if not ok or type(out) ~= "table" then
-			warn_once("classify-json", "classifier script gave no JSON")
-			note("run", "the classifier script gave no JSON", nil, recheck)
-			return nil, "rules", nil, nil
-		elseif type(out.error) == "string" then
+	-- The reason in one request's Result (nil: none usable), how it came, and
+	-- the model's JSON object. Why there is none goes to the log and to `note`.
+	local function read(out: any, recheck: boolean?): (Contracts.Reason?, string, any)
+		if type(out.error) == "string" then
 			local kind, why = tostring(out.kind), string.sub(out.error, 1, 120)
 			-- Keyed by the message too: a later, different cause is logged. A
-			-- skipped call (the pause after an earlier failure) is neither logged
-			-- nor recorded: the failure that set the pause is.
+			-- skipped call (the rest after an earlier failure) is neither logged
+			-- nor recorded: the failure that set the rest is.
 			if kind ~= "skipped" then
 				warn_once("classify-" .. kind .. ":" .. why, "classifier failed:", kind, why)
 			end
-			note(kind, why, if type(out.pause_until) == "number" then out.pause_until else nil, recheck)
-			return nil, "rules", nil, out
+			note(kind, why, out.pause_until, recheck)
+			return nil, "rules", nil
 		end
 		local parsed_ok, parsed = pcall(Reasons.classify_reason, out.answer, input)
 		if not parsed_ok or parsed == nil then
 			warn_once("classify-shape", "classifier answer is not the expected shape")
 			note("output", "the classifier's answer is not the expected shape", nil, recheck)
-			return nil, "rules", nil, out
+			return nil, "rules", nil
 		end
 		note(nil, nil, nil, recheck)
 		-- The model that answered goes in the log: omp may route a role or a
 		-- selector to another model.
-		local via = (if type(out.via) == "string" then out.via else "classifier")
-			.. (if type(out.model) == "string" then " " .. string.sub(out.model, 1, 80) else "")
-		return parsed, via, out.answer, out
+		local via = (out.via or "classifier") .. (if out.model ~= nil then " " .. string.sub(out.model, 1, 80) else "")
+		return parsed, via, out.answer
 	end
-	local function spawn(body: { [string]: any }, done: (ProcessResult) -> ()): (boolean, any)
-		return pcall(function()
-			tern.process.run(
-				{ "/bin/bash", tern.plugin.dir .. "/tools/classify.sh" },
-				{ stdin = tern.json.encode(body), timeout_ms = Contracts.TIME.classify_total_s * 1000 },
-				function(result: ProcessResult, _cx: any)
-					done(result)
-				end
-			)
-		end)
+	-- A kv read can raise while another VM rewrites kv.json: the binary the
+	-- version look found last stands in. No managed or usual omp: the first on
+	-- the daemon's PATH. A raise in the gateway leaves the turn to the rules.
+	local function ask(body: { [string]: any }, done: (any) -> ())
+		local Gateway = require("./lib/gateway")
+		local found, bin = pcall(omp_binary)
+		local path = (if found then bin else Proc.bin) or Gateway.on_path()
+		local sent, err = pcall(Gateway.ask, body, path, Proc.latest, done)
+		if not sent then
+			warn_once("classify-ask", "cannot ask the classifier", tostring(err))
+			tern.timer(0, function()
+				done({ error = "the classifier could not start: " .. string.sub(tostring(err), 1, 100), kind = "transport" })
+			end)
+		end
 	end
 	-- Keeps the first request's time, output tokens and outcome in kv
 	-- `classifier_stats_v1` for the settings row (Contracts.ClassifyStats). A
-	-- call the script skipped (its pause after a failure) never asked omp.
+	-- call skipped during a rest after a failure never asked omp, and a call of
+	-- a model the setting no longer names is not counted for the new one.
 	local function stat(ms: number, out: any, ok: boolean)
-		if type(out) == "table" and out.kind == "skipped" then
+		if (type(out) == "table" and out.kind == "skipped") or classify_model() ~= model then
 			return
 		end
 		local usage = if type(out) == "table" and type(out.usage) == "table" then out.usage else nil
@@ -1263,19 +1258,18 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 			warn_once("classify-stats", "cannot store the classifier's calls", tostring(failure))
 		end
 	end
-	classify_busy = true
+	classifying[pane] = true
 	local started_at = tern.now()
-	local started, err = spawn(Reasons.classify_body(input, model), function(result: ProcessResult)
-		local reason, via, raw, out = read(result)
+	ask(Reasons.classify_body(input, model), function(out: any)
+		local reason, via, raw = read(out)
 		pcall(stat, tern.now() - started_at, out, reason ~= nil)
 		-- Not when this VM lost the primary role meanwhile: answer drops it.
 		local checked, quote, labels = pcall(Reasons.merged_pick, raw, input)
 		if reason ~= nil and checked and quote ~= nil and labels ~= nil and primary.owns() then
 			local first = reason :: Contracts.Reason
 			local encoded, json = pcall(tern.json.encode, raw)
-			local again, again_err = false, nil
 			if encoded then
-				again, again_err = spawn(Reasons.recheck_body(input, model, json, quote, labels), function(second: ProcessResult)
+				ask(Reasons.recheck_body(input, model, json, quote, labels), function(second: any)
 					local better, better_via = read(second, true)
 					local more = better ~= nil and #((better :: Contracts.Reason).requests or {}) > #(first.requests or {})
 					warn_once("classify-recheck", "merged pick asked again; split:", more)
@@ -1285,22 +1279,11 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 						finish(first, via)
 					end
 				end)
-			end
-			if again then
 				return
 			end
-			warn_once("classify-recheck-spawn", "cannot ask the classifier again", tostring(again_err))
 		end
 		finish(reason, via)
 	end)
-	if not started then
-		classify_busy = false
-		warn_once("classify-spawn", "cannot run the classifier", tostring(err))
-		note("run", "the classifier could not start: " .. string.sub(tostring(err), 1, 100))
-		answer(nil, "rules")
-		return false
-	end
-	return true
 end
 
 -- Whether the classifier should first read the pane's transcript: the feed is
@@ -1311,7 +1294,7 @@ local function wants_transcript(pane: number, link: Link, turn: string): boolean
 	return link.feed_fresh == true and not Transcript.blocks_ready(pane) and link.path ~= nil and link.via ~= "ambiguous" and link.blocks_for ~= turn
 end
 
--- Runs the classifier for the newest waiting turn, one process at a time. A
+-- Runs the classifier for the newest waiting turns, up to Gateway.MAX_IN_FLIGHT at once. A
 -- turn that is no longer its pane's last finished one is dropped; one with the
 -- setting `off` (or no text to read) gets the phrase rules. While the feed is
 -- fresh the transcript is read first, so the classifier sees every visible text
@@ -1322,13 +1305,17 @@ end
 kick_classify = function()
 	if not primary.owns() then return end
 	while true do
-		if classify_busy then
+		local running = 0
+		for _ in classifying do
+			running += 1
+		end
+		if running >= require("./lib/gateway").MAX_IN_FLIGHT then
 			return
 		end
 		local best_pane = 0
 		local best: { turn: string, at: number, wait: boolean? }? = nil
 		for pane, job in pending do
-			if not job.wait and (best == nil or job.at > best.at or (job.at == best.at and pane < best_pane)) then
+			if not job.wait and not classifying[pane] and (best == nil or job.at > best.at or (job.at == best.at and pane < best_pane)) then
 				best_pane, best = pane, job
 			end
 		end
@@ -1358,9 +1345,7 @@ kick_classify = function()
 					logged_turn[best_pane] = best.turn
 					tern.log.warn("simul host: classifier input is the feed's reply ends only; the transcript did not reach the turn's last message", best_pane)
 				end
-				if run_classify(best_pane, best.turn, facts, replies, input, model) then
-					return
-				end
+				run_classify(best_pane, best.turn, facts, replies, input, model)
 			else
 				-- Nothing for the classifier to read, or the setting is off: the
 				-- phrase rules are this turn's reason, not a miss.
@@ -1915,7 +1900,7 @@ end
 -- the usual places. Tern links `omp/bin/omp` to the build it installed last
 -- and names that build in `omp/state.json` (`installed.version`): the second
 -- value is that file for a managed omp, nil for any other binary.
-local function omp_binary(): (string?, string?)
+omp_binary = function(): (string?, string?)
 	local configured = tern.kv.get("omp_bin")
 	if type(configured) == "string" and configured ~= "" then
 		return configured, nil
@@ -4025,6 +4010,14 @@ else
 	end
 	tern.timer(0, tick)
 end
+
+-- A reload or turning the plugin off ends the classifier's omp children
+-- (Tern only closes their stdin, and omp waits for what it holds).
+tern.on("unload", function(_cx: any)
+	pcall(function()
+		require("./lib/gateway").unload()
+	end)
+end)
 
 -- PPID identifies the host process across plugin reloads. Probe once, not
 -- once per tick; failures retain the unknown-identity election rules.

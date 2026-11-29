@@ -3324,9 +3324,9 @@ local function save_actions(roster: Roster, list: { C.QuickAction }): boolean
 end
 
 -- Starts editing quick action `n` (the count + 1 starts a new one): its button
--- text, what it sends, its states and its mode; `part` (default the button
--- text) focused.
-local function begin_quick(roster: Roster, n: number, part: string?)
+-- text, what it sends, its states and its mode. A touch on a plain button
+-- opens the draft without focusing either field.
+local function begin_quick(roster: Roster, n: number, part: string?, inactive: boolean?)
 	local sheet = roster.ui.sheet
 	if sheet == nil or sheet.kind ~= "settings" or n < 1 or n > #roster.settings.actions + 1 then
 		return
@@ -3344,11 +3344,10 @@ local function begin_quick(roster: Roster, n: number, part: string?)
 		when = when,
 		mode = if a ~= nil and a.mode == "after" then "after" else "now",
 	}
-	extra.part = part or "label"
+	extra.part = if inactive then nil else part or "label"
 	focus_field(roster, sheet, "quick")
 	-- The states under the button text come into view too.
-	local path = Sheets.field_path(sheet)
-	queue_frame(roster, { Sheets.row_path(sheet) .. ".r.when" }, path)
+	queue_frame(roster, { Sheets.row_path(sheet) .. ".r.when" }, Sheets.field_path(sheet) or "main.app")
 end
 
 -- Saves the edited quick action through Contracts.action: a label alone sends
@@ -3495,7 +3494,7 @@ local function quick_list_act(roster: Roster, act: string, value: string?)
 		extra.removed = nil
 		save_actions(roster, C.default_actions())
 	elseif act == "qa-edit" then
-		if n ~= nil then begin_quick(roster, n) end
+		if n ~= nil then begin_quick(roster, n, nil, roster.ui.return_touch) end
 	end
 end
 
@@ -3671,7 +3670,7 @@ local function sheet_field(roster: Roster)
 	if sheet == nil or sheet.kind ~= "settings" then return end
 	local extra = Route.extra(sheet)
 	if extra.field == "quick" then
-		extra.part = if extra.part == "prompt" then "label" else "prompt"
+		extra.part = if extra.part == "label" then "prompt" else "label"
 		focus_field(roster, sheet, "quick")
 	end
 end
@@ -3686,7 +3685,7 @@ local function field_key(roster: Roster, key: any)
 	if extra.field == "quick" then
 		local edit = extra.edit
 		local result, payload
-		if edit ~= nil then
+		if edit ~= nil and (extra.part ~= nil or key.name == "enter") then
 			local buf = if extra.part == "prompt" then edit.prompt else edit.label
 			-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
 			result, payload = (TextEdit.key :: any)(buf, key, false)
@@ -6483,16 +6482,14 @@ local function on_focus(roster: Roster, id: string)
 		end
 		return
 	end
-	-- The × in a reply field is a transparent field (lib/v_card.luau
-	-- `reply_area`), so the phone's keyboard stays up: it clears the draft and
-	-- gives the focus back to the reply while you were typing there.
+	-- The × overlay keeps the keyboard up, then gives focus back to the
+	-- editor. Only the button's click clears the draft.
 	local cleared = tonumber(string.match(id, "%.a(%d+)%.reply%.clear%.tap%.editor$"))
 	if cleared ~= nil and ui.view == "agents" then
 		local crew = Route.Crew.find(list, cleared)
 		if crew ~= nil then cleared = Route.Crew.picked(ui, crew) end
 	end
 	if cleared ~= nil then
-		perform(roster, "clear", tostring(cleared), nil, nil)
 		local agent = Model.by_pane(if list ~= nil then list.agents else nil, cleared)
 		if agent ~= nil and ui.editing == cleared then
 			queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")

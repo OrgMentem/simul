@@ -7,6 +7,9 @@
 /* The menu rises from the row with no scrim: the cards behind it keep
    their scroll, and a tap on them closes it (roster.luau). */
 .ar-app > .ar-row:has(.ar-vm-eye.is-on) { position: relative; z-index: 7; }
+/* Background tap fields can take a phone touch before the popover does.
+   Leave the cards and the app's outside-click action in place. */
+.ar-app:has(.ar-vm, .ar-vm-sortpop) .ar-projects :is(.ar-pnew.is-closed, .ar-keep-tap, .ar-keep-back) { display: none; }
 /* The Mac: it hangs from find's pill, over the eye; a phone: over the row. */
 .ar-vm { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 6; display: flex; flex-direction: column; gap: 6px; width: 380px; max-height: min(640px, calc(100vh - 140px)); box-sizing: border-box; padding: 8px; border: 1px solid var(--l2); border-radius: 18px; background: rgb(from var(--pop-bg) r g b / 100%); box-shadow: 0 18px 42px -14px rgb(0 0 0 / 45%); color: var(--t1); font-family: var(--sans); overflow-y: auto; animation: ar-fc-open 180ms ease-out; }
 /* Find open hides it, unless ⇥ opened it from find (`is-keys`). */

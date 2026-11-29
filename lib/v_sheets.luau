@@ -201,7 +201,7 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	end
 	local field = extra.field
 	if field == "quick" then
-		return Sheets.row_path(sheet) .. ".r." .. (extra.part or "label") .. ".editor"
+		return if extra.part == nil then nil else Sheets.row_path(sheet) .. ".r." .. extra.part .. ".editor"
 	elseif sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then
 		return AreasEditor.active_path(sheet)
 	end

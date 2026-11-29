@@ -221,21 +221,28 @@ local INFO = {
 	"Use the trash button or save with both fields empty to remove an action.",
 }
 
+-- The overlay restores focus. Only a click can change a chip.
+local function choice_button(props: any, kids: { any }, act: string, keep: boolean): any
+	local button = U.el("button", props, kids)
+	if keep then U.keep_tap(button, "stay") end
+	button.p.actions = { click = act }
+	return button
+end
+
 -- The states of the line being edited, as chips that toggle.
-local function state_choices(n: number, set: { [string]: boolean }, ruled: boolean): any
+local function state_choices(n: number, set: { [string]: boolean }, ruled: boolean, keep: boolean): any
 	local opts: { any } = {}
 	for _, w in C.WHEN do
 		local by_rules = ruled and Quick.RULED[w.key] == true
-		table.insert(opts, U.el("button", {
+		table.insert(opts, choice_button({
 			key = w.key,
 			class = "ar-btn ar-choice ar-qa-when" .. (if set[w.key] then " is-on" else ""),
 			title = (if set[w.key] then "Remove condition: " else "Add condition: ") .. w.long .. (if by_rules then " (local phrase rules can miss this state)" else ""),
-			actions = { click = string.format("qa-when=%d:%s", n, w.key) },
 		}, {
 			if set[w.key] then U.icon("check") else U.icon("plus"),
 			U.text("ar-btn-l", w.short, "l"),
 			if by_rules then U.text("ar-qa-ruled", "Rules", "r") else nil,
-		}))
+		}, string.format("qa-when=%d:%s", n, w.key), keep))
 	end
 	return U.div("ar-qa-pick", {
 		U.text("ar-field-l", if next(set) == nil then "Never shows" else "Shows for any selected state", "l"),
@@ -244,18 +251,17 @@ local function state_choices(n: number, set: { [string]: boolean }, ruled: boole
 end
 
 -- How the line being edited goes to a working agent.
-local function mode_choices(n: number, mode: string): any
+local function mode_choices(n: number, mode: string, keep: boolean): any
 	local opts: { any } = {}
 	for _, o in {
 		{ key = "now", label = "steer", title = "omp reads it at the next step" },
 		{ key = "after", label = "after the turn", title = "omp queues it until the turn ends" },
 	} do
-		table.insert(opts, U.el("button", {
+		table.insert(opts, choice_button({
 			key = o.key,
 			class = "ar-btn ar-choice ar-qa-when" .. (if o.key == mode then " is-on" else ""),
 			title = o.title,
-			actions = { click = string.format("qa-mode=%d:%s", n, o.key) },
-		}, { U.text("ar-btn-l", o.label, "l") }))
+		}, { U.text("ar-btn-l", o.label, "l") }, string.format("qa-mode=%d:%s", n, o.key), keep))
 	end
 	return U.div("ar-qa-pick", { U.text("ar-field-l", "To a working agent", "l"), U.div("ar-qa-opts", opts, "opts") }, "mode")
 end
@@ -346,7 +352,8 @@ end
 local function edit_row(ctx: C.ViewCtx, extra: any, n: number, i: number, cur: string): any
 	local actions = ctx.settings.actions or {}
 	local edit = extra.edit
-	local part = extra.part or "label"
+	local part = extra.part
+	local keep = extra.field == "quick" and (part == "label" or part == "prompt")
 	local set: { [string]: boolean } = edit.when or {}
 	local when: { C.When } = {}
 	for _, w in C.WHEN do
@@ -360,21 +367,20 @@ local function edit_row(ctx: C.ViewCtx, extra: any, n: number, i: number, cur: s
 	local fields: { any } = {
 		U.div("ar-qa-edit-pv", { preview(shown) }, "pv"),
 		field("label", edit.label, part == "label", "Button text"),
-		-- The label field keeps the keyboard while its ⓘ opens and closes.
-		require("./info").mark(ctx.ui, "quick-edit", "About action badges", INFO, { keep = true }),
+		require("./info").mark(ctx.ui, "quick-edit", "About action badges", INFO, { keep = keep }),
 	}
 	local twin = Quick.same_label(actions, n, edit.label.text)
 	if twin ~= nil then
 		table.insert(fields, notes_node("twin", { { tone = "warn", text = "Same button text as line " .. twin .. "; both can show" } }))
 	end
-	table.insert(fields, state_choices(n, set, ruled))
+	table.insert(fields, state_choices(n, set, ruled, keep))
 	table.insert(fields, field("prompt", edit.prompt, part == "prompt", "Message or /command", "Sends"))
 	local notes = notes_node("notes", Quick.notes(edit.prompt.text, known(ctx)))
 	if notes ~= nil then
 		table.insert(fields, notes)
 	end
 	if Commands.parse(edit.prompt.text) == nil then
-		table.insert(fields, mode_choices(n, edit.mode or "now"))
+		table.insert(fields, mode_choices(n, edit.mode or "now", keep))
 	end
 	return U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set is-editing" .. cur }, {
 		U.div("ar-set-r is-wide is-fields ar-qa-fields ar-qa-edit", fields, "r"),

@@ -1,5 +1,41 @@
 # Simul changelog
 
+## Changes in 0.299.8
+
+Fixes from a phone review of every screen (user, 2026-11-29: "the UI has
+issues on mobile … the keyboard popped for me"; Tern's phone client in a
+fixture sandbox, not a physical iPhone):
+
+- **Quick action chips keep the keyboard.** In Settings › Replies, the
+  editor's nine condition chips and two delivery chips put the keyboard
+  away while you typed the prompt; each now applies on its tap and gives
+  the typing back to the field. **About action badges** ⓘ no longer raises
+  a keyboard: it keeps one only while a field of the editor is in use, and
+  a row opened with a tap starts with no field in use.
+- **The sort's ⓘ opens its tip.** In Projects, the cards' hidden new-agent
+  fields sat under the sort and view menus and took the tap, which raised
+  the keyboard and left the tip shut. The menus now hide those fields while
+  they are open; a tap outside only closes the menu.
+- **The project name field keeps the appearance draft.** After a new icon
+  and colour, a tap on the display name closed the palette, dropped both
+  and left a keyboard that typed nothing. The tap now counts as inside.
+- **Clear and "Do not send it" sit inside the card.** With a queued reply,
+  or a command held for the turn's end, the field's Clear was drawn past
+  the card's right edge on a phone and could not be tapped. The queue now
+  sits above the field's own row. Clear acts only on a tap: a touch and
+  hold or a drag on it no longer empties the field.
+- **Next to a text step focuses that step's field**, so typing goes on
+  there (an omp form's Notes → Days).
+- Not fixed: in an omp ask's drawer, **Show** and **Next** on a step with no
+  text field still raise the keyboard in Tern's phone client. It comes up
+  on touch-down, before Simul gets the tap, with no field under the
+  finger, and plain block buttons do the same.
+- **Checks.** `tests/quick.test.luau`: chips act on click, their fields
+  only return focus, help keeps the keyboard only with a field in use.
+  `tests/view_page.test.luau`: the name's wrapper stays inside the palette.
+  `tests/drawer.test.luau`, `tests/view_agents.test.luau`: Clear on click
+  only; Next focuses the next text field.
+
 ## Changes in 0.299.7
 
 - **No hold for a turn's end survives a reload.** A command held until the

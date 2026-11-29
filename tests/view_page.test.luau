@@ -244,8 +244,13 @@ do
 	check("mark: twelve swatches show the project's saved colour", #swatches == 12
 		and Fake.has_class(Fake.by_key(Fake.by_key(initial, "colours"), "c5"), "is-on"))
 	act("page-title")
-	check("title: the same native field now has focus and a UTF-16 caret", log[#log] == "focus " .. Page.TITLE
-		and Fake.event_id(initial, Fake.path(initial, Page.TITLE), "main") == Page.TITLE and Fake.path(tree(ctx), Page.TITLE).p.cursor == 8)
+	local title = Fake.path(initial, Page.TITLE)
+	local wrapper_id = string.gsub(Page.TITLE, "%.editor$", "")
+	local title_act = Fake.act(Fake.path(initial, wrapper_id))
+	check("title: the same native field gains a caret and its tap stays inside the palette", log[#log] == "focus " .. Page.TITLE
+		and Fake.event_id(initial, title, "main") == Page.TITLE and Fake.path(tree(ctx), Page.TITLE).p.cursor == 8
+		and title_act == "pop-stay"
+		and not require("../lib/pop").outside(ctx.ui, { ev = "action", act = title_act, id = wrapper_id }) and ctx.ui.page.edit == edit)
 	edit.title.text, edit.title.cursor = "  New name  ", 3
 	act("page-kind", "icon")
 	act("page-icon", "flask")

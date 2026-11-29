@@ -553,6 +553,9 @@ do
 	check("the editor shows the draft text and cursor", Fake.path(app_of(typed), C.path_editor("needs", 101)).p.text == "continue" and Fake.path(app_of(typed), C.path_editor("needs", 101)).p.cursor == 8)
 	local send = Fake.by_key(Fake.by_key(card, "reply"), "send")
 	check("send is an icon button in the field, its keys in its title", send ~= nil and Fake.has_class(send, "ar-reply-send") and #Fake.all(send, function(n) return n.k == "kbd" end) == 0 and string.find(send.p.title or "", table.concat(require("../lib/v_card").key("send", "editor", typed).keys, ""), 1, true) ~= nil)
+	local clear = Fake.by_key(Fake.by_key(card, "reply"), "clear")
+	check("the Clear button owns the action rather than its keyboard overlay", Fake.act(clear) == "clear=101"
+		and Fake.act(Fake.by_key(Fake.by_key(clear, "tap"), "editor")) == nil)
 	-- 0.131.0 wrote the glyph as "Send", an icon name Tern does not know, and the button drew empty.
 	check("the send button draws Tern's send icon", Fake.find(send, function(n) return n.k == "icon" and n.p.name == "send" end) ~= nil)
 	check("a plain draft shows no state line", Fake.by_key(card, "state") == nil)

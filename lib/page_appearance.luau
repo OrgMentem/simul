@@ -173,8 +173,10 @@ function A.head(ctx: C.ViewCtx, page: C.PageUi, cwd: string?): any
 	local field = { U.text("ar-set-preview ar-pg-name", label, "preview") }
 	if not edit then table.insert(field, U.icon("pen")) end
 	table.insert(field, editor(if edit then edit.title else nil, text, name, "Edit project display name", 1))
-	local controls = { U.div("ar-field ar-pref-field ar-pg-f ar-pg-title-field" .. (if edit then " is-active" else "")
-		.. (if edit and edit.field ~= "title" then " ar-pg-no-caret" else ""), field, "field") }
+	local title = U.div("ar-field ar-pref-field ar-pg-f ar-pg-title-field" .. (if edit then " is-active" else "")
+		.. (if edit and edit.field ~= "title" then " ar-pg-no-caret" else ""), field, "field")
+	title.p.actions = { click = "pop-stay" } -- the editor's focus starts typing; its tap stays inside
+	local controls = { title }
 	local issue: string? = nil
 	if edit then
 		local busy = edit.saving ~= nil

@@ -214,6 +214,7 @@ do
 	local on = {}
 	for _, n in Fake.by_class(line, "ar-qa-when") do
 		if Fake.has_class(n, "is-on") then table.insert(on, n.p.key) end
+		check("each condition changes on click and only restores focus from its overlay", Fake.act(n) == "qa-when=1:" .. n.p.key and Fake.by_key(n, "keep-stay") ~= nil)
 	end
 	check("the edited line ticks its states", table.concat(on, ",") == "working,turn", table.concat(on, ","))
 	check("the edited line warns about another line with its button text and an unknown command", string.find(Fake.text(line), "Same button text as line 6", 1, true) ~= nil and string.find(Fake.text(line), "No agent lists /hanfoff", 1, true) ~= nil)
@@ -221,6 +222,15 @@ do
 	local plain = page(ctx_of(), 21, { field = "quick", edit = { label = { text = "x", cursor = 0 }, prompt = { text = "Go on.", cursor = 0 }, when = {}, mode = "after" }, part = "label" })
 	local mode = Fake.by_key(Fake.by_key(plain, "row-21") :: Fake.Node, "mode") :: Fake.Node
 	check("plain text chooses now or after its turn, and says when nothing is ticked", Fake.has_class(Fake.by_key(mode, "after") :: Fake.Node, "is-on") and string.find(Fake.text(Fake.by_key(plain, "row-21") :: Fake.Node), "Never shows", 1, true) ~= nil)
+	for _, key in { "after", "now" } do
+		local chip = Fake.by_key(mode, key) :: Fake.Node
+		check("each delivery changes on click and only restores focus from its overlay", Fake.act(chip) == "qa-mode=1:" .. key and Fake.by_key(chip, "keep-stay") ~= nil)
+	end
+	local info = Fake.by_key(Fake.by_key(plain, "info-quick-edit") :: Fake.Node, "i") :: Fake.Node
+	check("badge help keeps the active label", Fake.by_key(info, "keep-info=quick-edit") ~= nil)
+	local inactive = page(ctx_of(), 21, { field = "quick", edit = edit })
+	local inactive_info = Fake.by_key(Fake.by_key(inactive, "info-quick-edit") :: Fake.Node, "i") :: Fake.Node
+	check("badge help uses a plain button with no active field", Fake.act(inactive_info) == "info=quick-edit" and Fake.by_key(inactive_info, "keep-info=quick-edit") == nil)
 	local undo = page(ctx_of(), nil, { removed = { a = C.ACTIONS[2], n = 2 } })
 	check("after a removal the first line names the action and offers undo", Fake.act(Fake.by_key(undo, "undo") :: Fake.Node) == "qa-undo" and Fake.by_key(Fake.by_key(undo, "note"), "t").p.text == "“no”")
 end

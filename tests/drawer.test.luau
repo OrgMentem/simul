@@ -482,6 +482,29 @@ do
 	moved.truth = newer
 	Drawer.after(roster3)
 	check("a form that went and came back moves again at once", #sent == 3, tostring(#sent))
+
+	local focused = 0
+	hooks_seen.perform = function(_, act)
+		assert(act == "answer-go")
+		FormAnswers.apply(moved, { go = true })
+		FormAnswers.show(moved, form_agent)
+	end
+	hooks_seen.answer_form_field = function(r, a, field)
+		r.ui.editing = a.pane
+		r.ui.answer_input = { pane = a.pane, question = a.dialog.question, key = "f" .. field }
+	end
+	hooks_seen.open_field = function() focused += 1 end
+	Drawer.wire(hooks_seen)
+	Drawer.act(roster3, "drawer-next", tostring(FORM))
+	Drawer.after(roster3)
+	check("Next enters the text field but waits for omp's tab before focusing", roster3.ui.editing == FORM and focused == 0)
+	local tabs = find(paths(moved.truth.tree, FORM), function(node) return node.k == "tabs" end)
+	assert(tabs ~= nil)
+	tabs.node.p.active = tabs.node.p.items[3].id
+	FormAnswers.show(moved, form_agent)
+	Drawer.after(roster3)
+	Drawer.after(roster3)
+	check("the text field takes focus once when its tab arrives", focused == 1)
 end
 
 -- The plans the drawer adds: omp's tab by its place, and omp's Cancel.

@@ -1387,15 +1387,25 @@
 	min-width: 0;
 	padding: 0 var(--ar-inset) 10px;
 }
+/* One row for the editor and its inset buttons, even when the reply has a queue. */
 .ar-reply:not(.ar-ask-field) {
-	flex-direction: row;
-	flex-wrap: wrap;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	align-items: center;
-	gap: 6px 0;
+	gap: 0;
 }
-.ar-reply:not(.ar-ask-field) > :not(.sf-editor):not(.ar-reply-clear):not(.ar-reply-send):not(.ar-reply-stop):not(.ar-queue) {
-	flex: 0 0 100%;
-	order: 2;
+.ar-reply > :is(.sf-editor,.ar-reply-clear,.ar-reply-send,.ar-reply-stop) {
+	grid-column: 1;
+	grid-row: 2;
+}
+/* Keep the attachments and send modes below the field. */
+.ar-reply:not(.ar-ask-field) > .ar-reply-images {
+	grid-row: 3;
+	margin-top: 6px;
+}
+.ar-reply:not(.ar-ask-field) > .ar-modes {
+	grid-row: 4;
+	margin-top: 6px;
 }
 /* The reply, settings and project fields share one field style, previews too. */
 [data-surface^='plugin.simul.'] :is(.ar-reply,.ar-set-r,.ar-pg-f) .sf-editor,
@@ -1445,19 +1455,19 @@
 }
 /* Clear × (same in sheets.css). */
 .sf-region.sf-region {
-& .ar-reply > .ar-reply-clear {
-	order: -1;
+& .ar-reply-clear {
+	justify-self: start;
 	position: relative;
 	z-index: 1;
-	margin: 0 -32px 0 4px;
+	margin-left: 4px;
 	color: var(--t3);
 }
-& .ar-reply > .ar-reply-clear:hover {
+& .ar-reply-clear:hover {
 	background: var(--sf-shade);
 	color: var(--t1);
 }
 /* The tap overlay (new-agent.css `.ar-tap`) keeps the keyboard up; it must cover the × alone. */
-& .ar-reply > .ar-reply-clear > .ar-tap > .sf-editor {
+& .ar-reply-clear > .ar-tap > .sf-editor {
 	flex: none;
 	align-self: auto;
 	width: 100%;
@@ -1467,39 +1477,39 @@
 	border: none;
 }
 /* Send arrow; Stop when empty and working. */
-& .ar-reply > .ar-reply-send, & .ar-reply > .ar-reply-stop {
-	order: 1;
+& :is(.ar-reply-send,.ar-reply-stop) {
+	justify-self: end;
 	position: relative;
 	z-index: 1;
-	margin: 0 4px 0 -30px;
+	margin-right: 4px;
 	width: 26px;
 	height: 26px;
 	border-radius: 13px;
 	background: var(--accent-fill);
 	color: var(--on-accent, white);
 }
-& .ar-reply > .ar-reply-send:hover {
+& .ar-reply-send:hover {
 	background: rgb(from var(--accent-fill) r g b / 85%);
 }
-& .ar-reply > .ar-reply-send.is-off {
+& .ar-reply-send.is-off {
 	opacity: 0.45;
 }
-& .ar-reply > .ar-reply-stop {
+& .ar-reply-stop {
 	background: var(--t1);
 	color: var(--ar-surface);
 }
-& .ar-reply > .ar-reply-stop:hover {
+& .ar-reply-stop:hover {
 	background: rgb(from var(--t1) r g b / 80%);
 }
 /* Send shown on the arrow (user, 2026-11-04: "quick sending animation"). */
-& .ar-reply > .ar-reply-send.is-flying {
+& .ar-reply-send.is-flying {
 	opacity: 1;
 	animation: ar-send-wait 900ms ease-in-out infinite;
 }
-& .ar-reply > .ar-reply-send.is-flying.is-held {
+& .ar-reply-send.is-flying.is-held {
 	animation: ar-held-wait 1600ms ease-in-out infinite;
 }
-& .ar-reply > .ar-reply-send.is-sent {
+& .ar-reply-send.is-sent {
 	pointer-events: none;
 	animation: ar-send-off 420ms cubic-bezier(0.4, 0, 1, 1) both;
 }
@@ -1518,21 +1528,18 @@
 }
 @media (prefers-reduced-motion: reduce) {
 	.sf-region.sf-region {
-& .ar-reply > .ar-reply-send.is-flying, & .ar-reply > .ar-reply-send.is-flying.is-held {
+& .ar-reply-send.is-flying, & .ar-reply-send.is-flying.is-held {
 		animation: none;
 		opacity: 0.45;
 	}
-	& .ar-reply > .ar-reply-send.is-sent {
+	& .ar-reply-send.is-sent {
 		animation: none;
 		opacity: 0;
 	}
 }
 }
-/* The reply's field fills its row; the two buttons take no width. */
-[data-surface^='plugin.simul.'] .ar-reply:not(.ar-ask-field) .sf-editor {
-	align-self: auto;
-	flex: 1 1 calc(100% - 8px);
-	width: auto;
+/* The field fills the grid column; the buttons share its row. */
+[data-surface^='plugin.simul.'] .ar-reply:not(.ar-ask-field) > .sf-editor {
 	min-width: 0;
 }
 /* Clear of × and the arrow (classes: the phone missed `:has()` here). */
@@ -1606,8 +1613,8 @@
 /* Held sends (`queue_rows`), then the field's outcome (`outcome_rows`): every
    line about a send sits above the field, none under it. */
 .ar-reply:not(.ar-ask-field) > .ar-queue {
-	flex: 0 0 100%;
-	order: -2;
+	grid-row: 1;
+	margin-bottom: 10px;
 }
 .ar-queue {
 	display: flex;
@@ -2190,16 +2197,16 @@
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
 	.sf-region.sf-region {
-& .ar-reply > .ar-reply-clear {
+& .ar-reply-clear {
 		width: 34px;
 		height: 34px;
-		margin: 0 -37px 0 3px;
+		margin-left: 3px;
 	}
-	& .ar-reply > .ar-reply-send, & .ar-reply > .ar-reply-stop {
+	& :is(.ar-reply-send,.ar-reply-stop) {
 		width: 34px;
 		height: 34px;
 		border-radius: 17px;
-		margin: 0 3px 0 -37px;
+		margin-right: 3px;
 	}
 }
 	[data-surface^='plugin.simul.'] .ar-reply.has-clear .sf-editor {
@@ -2215,16 +2222,16 @@
 	   too), upright and on its side: on its side the icon buttons' 40 px
 	   (base.css) pushed the × onto a row of its own (user, 2026-11-16). */
 	.sf-region.sf-region {
-& .ar-reply > .ar-reply-clear {
+& .ar-reply-clear {
 		width: 34px;
 		height: 34px;
-		margin: 0 -37px 0 3px;
+		margin-left: 3px;
 	}
-	& .ar-reply > .ar-reply-send, & .ar-reply > .ar-reply-stop {
+	& :is(.ar-reply-send,.ar-reply-stop) {
 		width: 34px;
 		height: 34px;
 		border-radius: 17px;
-		margin: 0 3px 0 -37px;
+		margin-right: 3px;
 	}
 }
 	[data-surface^='plugin.simul.'] .ar-reply.has-clear .sf-editor {
@@ -2501,7 +2508,7 @@
 	pointer-events: none;
 	animation: ar-held-wait 1600ms ease-in-out infinite;
 }
-& .ar-reply > .ar-reply-send.is-flying {
+& .ar-reply-send.is-flying {
 	pointer-events: none;
 }
 }

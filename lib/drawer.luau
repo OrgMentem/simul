@@ -141,6 +141,20 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 		end
 	elseif act == "drawer-next" then
 		h.perform(roster, "answer-go", tostring(pane))
+		local next_dialog, next_live = Model.live(agent)
+		if live.form and next_dialog ~= nil and next_live ~= nil and next_live.step == "question" and next_live.at ~= live.at then
+			for fi, field in next_live.fields or {} do
+				if field.kind == "text" then
+					h.answer_form_field(roster, agent, fi)
+					local want, at = VDrawer.wanted_tab(agent)
+					if want ~= at then
+						-- The stale tab does not have the new editor's node yet.
+						roster.drawer_focus = { pane = pane, at = next_live.at, question = next_dialog.question, key = "f" .. fi }
+					end
+					break
+				end
+			end
+		end
 	elseif act == "drawer-submit" then
 		if live.form and live.step == "question" and (live.of or 1) > 1 then
 			-- omp's Submit on the last tab: the Review, then its Submit.
@@ -277,13 +291,26 @@ function Drawer.after(roster: any)
 	local pane = C.open_pane(roster.ui)
 	local agent = agent_of(roster, pane)
 	if agent == nil or pane == nil then
+		roster.drawer_focus = nil
 		return
 	end
-	local _, live = Model.live(agent)
+	local dialog, live = Model.live(agent)
 	if live == nil or live.form ~= true or Model.answering(roster.ui, agent) ~= nil then
+		roster.drawer_focus = nil
 		return
 	end
 	local want, at = VDrawer.wanted_tab(agent)
+	local pending = roster.drawer_focus
+	if pending ~= nil then
+		local ui = roster.ui
+		if pending.pane ~= pane or pending.at ~= live.at or dialog == nil or pending.question ~= dialog.question
+			or ui.editing ~= pane or Model.answer_input_key(ui, agent) ~= pending.key then
+			roster.drawer_focus = nil
+		elseif want == at then
+			roster.drawer_focus = nil
+			h.open_field(roster, agent)
+		end
+	end
 	if want == nil or at == nil or want == at then
 		moving[pane] = nil
 		return

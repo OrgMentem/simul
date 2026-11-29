@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.299.2
+
+- **The handoff state moves out of `window.luau`.** 0.299.0 added three
+  top-level locals there, and that file sits near Luau's limit of 200; one
+  local too many stops the whole window half from loading. The state and
+  its two functions now live in `lib/handoffs.luau`, which the window
+  requires where it uses them. No behaviour changes.
+
 ## Changes in 0.299.1
 
 - **The cold drawer has more room on a phone** (user, 2026-11-29: "give

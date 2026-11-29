@@ -368,6 +368,13 @@ do
 	ask("nobin")
 	run_timers(0)
 	check("no omp is a transport failure, with a rest", result("nobin").error == "omp not found" and result("nobin").pause_until == now + Gateway.PAUSE_S)
+	-- The Mac slept through the rest: the wall clock moved on, the monotonic
+	-- one did not. The rest ends with the wall-clock end the sheet shows.
+	now += Gateway.PAUSE_S
+	ask("woke", nil, "19.4.0")
+	check("a rest is over when its wall-clock end is, though the monotonic clock stood still", result("woke") == nil and not Gateway.resting())
+	answer(newest())
+	mono += Gateway.PAUSE_S * 1000
 	local leaked: { string } = {}
 	for _, x in results do
 		if string.find((x.r.error or "") .. tostring(x.r.model), "SECRET", 1, true) ~= nil then

@@ -106,17 +106,21 @@ def main():
         raise TimeoutError("Cold recommendation exceeded 20 seconds")
     signal.signal(signal.SIGALRM, timed_out)
     signal.setitimer(signal.ITIMER_REAL, 20)
+    token_run = None
     try:
         request_in = json.load(sys.stdin)
         model = judge_model(request_in.get("judge") if isinstance(request_in, dict) else None)
-        state = decision_state(request_in)
+        # omp's start is most of the token's cost (about 0.14 s), so it runs
+        # while the session is read; the message waits for both.
         # Never forward token stderr or exception text: either can contain credentials.
-        token = subprocess.run(["omp", "token", "openrouter"], capture_output=True, text=True, timeout=max(0.01, 20 - (time.monotonic() - started)), check=False)
-        if token.returncode or not token.stdout.strip():
+        token_run = subprocess.Popen(["omp", "token", "openrouter"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        state = decision_state(request_in)
+        token, _ = token_run.communicate(timeout=max(0.01, 20 - (time.monotonic() - started)))
+        if token_run.returncode or not token.strip():
             raise ValueError("OpenRouter token unavailable")
         body = json.dumps({"model": model, "state": state, "questions": JEV_QUESTIONS}).encode()
         request = urllib.request.Request("https://openrouter.ai/api/alpha/decisions", data=body, headers={
-            "Authorization": "Bearer " + token.stdout.strip(),
+            "Authorization": "Bearer " + token.strip(),
             "Content-Type": "application/json",
             "TypeSafe-Danger-Zone-Long-Context": "true",
         })
@@ -137,6 +141,10 @@ def main():
         result = {"ok": False, "error": "Cannot read the session, obtain the token or complete the decision"}
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
+        # A failed read or a timeout must not leave omp running.
+        if token_run is not None and token_run.poll() is None:
+            token_run.kill()
+            token_run.wait()
     print(json.dumps(result, separators=(",", ":")))
 
 

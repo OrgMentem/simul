@@ -20,9 +20,11 @@
 -- 200, 400, 404 or 422); after TIMEOUTS timeouts in a row. One slow answer no
 -- longer rests it: on 2026-11-29 one 16 s answer put the phrase rules in
 -- charge for ten minutes. Any answer ends a run of timeouts. A request omp or
--- the model refused (400, 404, 422) rests nothing. The rest runs on Tern's
--- monotonic clock (`pause_until`, wall time, is for the settings sheet), and
--- lives in this VM: a reload ends it, and the next turn asks omp again.
+-- the model refused (400, 404, 422) rests nothing. A rest ends at whichever
+-- comes first: its end on Tern's monotonic clock, so setting the wall clock
+-- back cannot stretch it, or `pause_until` in wall time, the end the settings
+-- sheet shows, since the monotonic clock can stop while the Mac sleeps. The
+-- rest lives in this VM: a reload ends it, and the next turn asks omp again.
 --
 -- omp reads its config and credentials when it starts, and the gateway does
 -- not watch its config files. So the child gives way: at the next request
@@ -182,11 +184,12 @@ local S = {
 	rest_ms = nil :: number?, -- when the rest ends, on tern.now()'s clock
 }
 
--- Whether the classifier rests now. A call that ends meanwhile (an answer, a
--- timeout, another failure) keeps the failure that started the rest on the
--- settings sheet (host.luau `note`).
+-- Whether the classifier rests now (see the header for its two clocks). A
+-- call that ends meanwhile (an answer, a timeout, another failure) keeps the
+-- failure that started the rest on the settings sheet (host.luau `note`).
 function Gateway.resting(): boolean
-	return S.rest_ms ~= nil and tern.now() < (S.rest_ms :: number)
+	local wall = S.health.pause_until
+	return S.rest_ms ~= nil and tern.now() < (S.rest_ms :: number) and (wall == nil or os.time() < wall)
 end
 
 -- The omp on the daemon's PATH, for when none of the usual places has one.

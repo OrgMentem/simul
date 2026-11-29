@@ -1,5 +1,26 @@
 # Simul changelog
 
+## Changes in 0.298.1
+
+- **The cold judge waits less for its key** (2026-11-29). A judged send
+  started omp for the OpenRouter key only after it had read the session;
+  omp now starts first and runs while the session is read. On the eight
+  sessions of the user's latest cold offers, the work before the request went
+  from 215 ms to 143 ms at the median (a judged send takes about 2 s in all).
+  A failed read or a timeout ends that omp. The key stays in omp's
+  keeping: Simul does not hold it between sends, so a changed key needs
+  nothing.
+- **A classifier rest that the Mac slept through ends when the settings
+  sheet says it does.** The rest ran on Tern's monotonic clock, which can
+  stop while the Mac sleeps, so a rest begun before sleep went on after
+  waking while the sheet showed it over. It now ends at whichever comes
+  first: its monotonic end, or its wall-clock end.
+- `dev/research/card-bench` sends the production model through
+  `omp auth-gateway stdio` with the host's 14 s limit, since
+  `tools/classify.sh` is gone. `dev/research/model-bench`: the warm omp adds
+  about 12 ms per call, so the in-session call's p90 lead was the provider's
+  spread.
+
 ## Changes in 0.298.0
 
 - **The cold choices offer every role of omp's Ctrl+P cycle** (user,

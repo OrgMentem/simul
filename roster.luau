@@ -7217,8 +7217,8 @@ tern.block.define("roster", {
 			return
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
-		-- The tour card's buttons (lib/tour.luau).
-		if ev.ev == "action" and type(ev.act) == "string" and require("./lib/tour").act(roster.ui, ev.act) then
+		-- The tour card's buttons (lib/tour.luau), with the layout that drew them.
+		if ev.ev == "action" and type(ev.act) == "string" and require("./lib/tour").act(roster.ui, ev.act, ev.value) then
 			cx:render()
 			return
 		end

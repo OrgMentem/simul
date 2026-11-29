@@ -210,6 +210,13 @@ sleep 12
 # Dismiss startup sheets before any roster click.
 t key escape >/dev/null
 t key escape >/dev/null
+# Each layout has its own first-run tour (lib/tour.luau): the escapes end the
+# Mac's; the phone's row takes no roster keys, so Skip tour ends the phone's.
+t ctl phone on >/dev/null
+t size 390 844 >/dev/null
+sleep 2
+if t ctl tree '.ar-tour-top .ar-btn' | jq -e '.count > 0' >/dev/null; then t click '.ar-tour-top .ar-btn' >/dev/null; fi
+wait_for '.ar-tour-card' '.count == 0'
 
 for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off'; do
 	read -r width height phone <<< "$size"

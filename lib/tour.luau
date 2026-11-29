@@ -112,12 +112,13 @@ local function steps(mode: string?, touch: boolean): { Step }
 end
 
 -- `layout`: "desk" or "touch", whose steps run. `order`: the indexes of the
--- steps this tour shows in that layout's list (all, or its delta steps);
--- `step` is a place in it. `ended`: the layouts whose tour ended in this
--- roster. `forced`: Show the tour in this roster, whatever kv says.
--- `drawn`: the last render drew the card, so the tour may take keys.
+-- steps this tour shows in that layout's list (all, or its delta steps),
+-- chosen when its first card is about to show (`order`); `step` is a place
+-- in it. `ended`: the layouts whose tour ended in this roster. `forced`:
+-- Show the tour in this roster, whatever kv says. `drawn`: the last render
+-- drew the card, so the tour may take keys.
 type State = {
-	layout: string, order: { number }, step: number, placed: number, drawn: boolean,
+	layout: string, order: { number }?, step: number, placed: number, drawn: boolean,
 	ended: { [string]: boolean }, forced: { [string]: boolean },
 }
 
@@ -128,17 +129,29 @@ local function seen(layout: string): boolean
 	return ok and v == VERSION
 end
 
--- From the first step of `layout`'s tour: every step, but only the delta
--- steps once the other layout's tour was seen, unless Show the tour asked.
+-- From the first step of `layout`'s tour; its steps are chosen later.
 local function begin(s: State, layout: string)
-	local full = s.forced[layout] == true or not seen(if layout == "touch" then "desk" else "touch")
-	local order: { number } = {}
-	for i, step in steps(nil, layout == "touch") do
+	s.layout, s.order, s.step, s.placed, s.drawn = layout, nil, 1, 0, false
+end
+
+-- The tour's steps: every step, but only the delta steps once the other
+-- layout's tour was seen, unless Show the tour asked. Chosen when the first
+-- card is about to show, not when the roster first drew (it may wait in
+-- Projects while another window ends the other tour), then kept.
+local function order(s: State): { number }
+	local have = s.order
+	if have ~= nil then
+		return have
+	end
+	local full = s.forced[s.layout] == true or not seen(if s.layout == "touch" then "desk" else "touch")
+	local list: { number } = {}
+	for i, step in steps(nil, s.layout == "touch") do
 		if full or step.delta == true then
-			table.insert(order, i)
+			table.insert(list, i)
 		end
 	end
-	s.layout, s.order, s.step, s.placed, s.drawn = layout, order, 1, 0, false
+	s.order = list
+	return list
 end
 
 -- This roster's tour, on the layout of the client that holds the pane.
@@ -146,10 +159,11 @@ local function state(ui: any): State
 	local layout = if ui.return_touch == true then "touch" else "desk"
 	local s = states[ui]
 	if s == nil then
-		s = { layout = layout, order = {}, step = 1, placed = 0, drawn = false, ended = {}, forced = {} }
-		states[ui] = s
-		begin(s, layout)
-	elseif s.layout ~= layout then
+		local made: State = { layout = layout, step = 1, placed = 0, drawn = false, ended = {}, forced = {} }
+		states[ui] = made
+		return made
+	end
+	if s.layout ~= layout then
 		begin(s, layout)
 	end
 	return s
@@ -157,7 +171,7 @@ end
 
 -- The step's index in its layout's list (`PLACE`, the targets).
 local function index(s: State): number
-	return s.order[s.step]
+	return order(s)[s.step]
 end
 
 -- Whether the tour still runs here: not ended, nor ended in another window
@@ -185,14 +199,19 @@ function Tour.restart(ui: any)
 	begin(s, s.layout)
 end
 
-local function finish(s: State)
-	s.ended[s.layout], s.forced[s.layout], s.drawn = true, nil, false
-	pcall(Kv.shared, tern, KEYS[s.layout], VERSION)
+-- Ends `layout`'s tour: the one on screen, or the one whose card a click
+-- came from before the pane changed layout.
+local function finish(s: State, layout: string)
+	s.ended[layout], s.forced[layout] = true, nil
+	if layout == s.layout then
+		s.drawn = false
+	end
+	pcall(Kv.shared, tern, KEYS[layout], VERSION)
 end
 
 local function go(s: State, n: number)
-	if n > #s.order then
-		finish(s)
+	if n > #order(s) then
+		finish(s, s.layout)
 		return
 	end
 	s.step, s.placed = math.max(1, n), 0
@@ -223,14 +242,18 @@ function Tour.prepare(roster: any): any?
 	return if ui.open ~= nil and ui.open ~= before then first else nil
 end
 
--- The card's buttons (`tour-next`, `tour-back`, `tour-end`).
-function Tour.act(ui: any, act: string): boolean
+-- The card's buttons (`tour-next`, `tour-back`, `tour-end`), each with the
+-- layout that drew it (`value`). A click that arrives after the pane changed
+-- layout still ends the tour it came from, and moves no other tour.
+function Tour.act(ui: any, act: string, value: any): boolean
 	if string.sub(act, 1, 5) ~= "tour-" then
 		return false
 	end
 	local s = state(ui)
-	if act == "tour-end" then
-		finish(s)
+	if act == "tour-end" and (value == "desk" or value == "touch") then
+		finish(s, value)
+	elseif value ~= s.layout then
+		return true
 	elseif act == "tour-next" then
 		go(s, s.step + 1)
 	elseif act == "tour-back" then
@@ -251,7 +274,7 @@ function Tour.key(ui: any, key: any): boolean
 	end
 	local name = key.name
 	if name == "escape" or name == "esc" then
-		finish(s)
+		finish(s, s.layout)
 	elseif name == "right" or name == "enter" then
 		go(s, s.step + 1)
 	elseif name == "left" then
@@ -319,21 +342,23 @@ end
 
 -- `inside`: no room beside the open card (Needs you alone fills the lanes,
 -- or there is no such lane): the card sits low inside its anchor. `touch`:
--- the touch steps, the card above the foot row.
+-- the touch steps, the card above the foot row. Each button names the
+-- layout (`Tour.act`).
 local function card(s: State, mode: string?, inside: boolean, touch: boolean): any
-	local i = index(s)
+	local i, all = index(s), order(s)
 	local step = steps(mode, touch)[i]
 	local dots: { any } = {}
-	for n = 1, #s.order do
+	for n = 1, #all do
 		table.insert(dots, U.el("span", { key = "d" .. n, class = if n == s.step then "is-on" else nil }))
 	end
+	local from = "=" .. s.layout
 	return U.div("ar-tour-card ar-tour-s" .. PLACE[i] .. (if inside then " ar-tour-in" elseif touch then " ar-tour-ph" else ""), {
-		U.div("ar-tour-top", { U.text("ar-tour-title", step.title, "title"), U.button("skip", "Skip tour", "tour-end") }, "top"),
+		U.div("ar-tour-top", { U.text("ar-tour-title", step.title, "title"), U.button("skip", "Skip tour", "tour-end" .. from) }, "top"),
 		body(step.body),
 		U.div("ar-tour-foot", {
 			U.div("ar-tour-dots", dots, "dots"),
-			U.button("back", "Back", "tour-back", { class = if s.step == 1 then "is-off" else nil }),
-			U.button("next", if s.step == #s.order then "Done" else "Next", "tour-next", { class = "is-primary" }),
+			U.button("back", "Back", "tour-back" .. from, { class = if s.step == 1 then "is-off" else nil }),
+			U.button("next", if s.step == #all then "Done" else "Next", "tour-next" .. from, { class = "is-primary" }),
 		}, "foot"),
 	}, "tour")
 end

@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.294.1
+
+- **A tap on the tour's card acts on the tour that drew it** (review of
+  0.294.0). Each button names its layout. A Skip tour that arrives after
+  the phone took the pane still ends the Mac's tour, where it ended the
+  phone's and the Mac's came back; a late Next or Back moves no tour.
+- **The short tour follows what you saw when its first card shows.** A
+  phone roster that waited in Projects while another window ended the Mac's
+  tour showed all six steps; it now shows its three.
+- `tools/layout-diff.sh` skips the phone's tour before its first capture.
+  `tests/tour.test.luau`.
+
 ## Changes in 0.294.0
 
 - **The phone has its own tour** (user, 2026-11-29). The Mac and the phone

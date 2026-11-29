@@ -37,23 +37,23 @@ end
 local r = roster("working", 7)
 Tour.restart(r.ui)
 check("step 1: no card open, none to reveal", Tour.prepare(r) == nil and r.ui.open == nil and r.ui.lane == "needs")
-Tour.act(r.ui, "tour-next")
+Tour.act(r.ui, "tour-next", "desk")
 check("step 2: the first needs-you card opens and comes to the top", pane(Tour.prepare(r)) == 1 and r.ui.open == 1)
 check("step 2: once per step", Tour.prepare(r) == nil)
-Tour.act(r.ui, "tour-next")
+Tour.act(r.ui, "tour-next", "desk")
 check("step 3: the same card stays open, no second reveal", Tour.prepare(r) == nil and r.ui.open == 1)
-Tour.act(r.ui, "tour-end")
+Tour.act(r.ui, "tour-end", "desk")
 check("the end: the roster stays as the tour left it", Tour.prepare(r) == nil and r.ui.open == 1 and r.ui.lane == "needs")
 
 -- Back to step 1 closes the card; on to step 2 opens and reveals it again.
 r = roster("needs", 2)
 Tour.restart(r.ui)
 Tour.prepare(r)
-Tour.act(r.ui, "tour-next")
+Tour.act(r.ui, "tour-next", "desk")
 check("step 2: the first needs-you card, revealed", pane(Tour.prepare(r)) == 1 and r.ui.open == 1)
-Tour.act(r.ui, "tour-back")
+Tour.act(r.ui, "tour-back", "desk")
 check("back to step 1: closed, nothing to reveal", Tour.prepare(r) == nil and r.ui.open == nil)
-Tour.act(r.ui, "tour-next")
+Tour.act(r.ui, "tour-next", "desk")
 check("on to step 2 again: revealed again", pane(Tour.prepare(r)) == 1)
 
 -- A card you opened yourself on step 1 stays where you scrolled it.
@@ -61,7 +61,7 @@ r = roster("working", 7)
 Tour.restart(r.ui)
 Tour.prepare(r)
 r.ui.open = 1
-Tour.act(r.ui, "tour-next")
+Tour.act(r.ui, "tour-next", "desk")
 check("step 2 on the card you opened: kept, no reveal", Tour.prepare(r) == nil and r.ui.open == 1)
 
 -- Nothing moves while something else holds the roster.
@@ -82,6 +82,12 @@ local function app()
 		}),
 	})
 end
+-- A tap on the drawn card's button by key (`next`, `skip`), as Tern sends
+-- it: its act split at `=` into act and value.
+local function tap(root, ui, key: string)
+	local act, value = string.match(Fake.act(Fake.by_key(root, key)) or "", "^([^=]*)=?(.*)$")
+	Tour.act(ui, act, value)
+end
 local function run(ui): (string, number)
 	local titles, dots = {}, 0
 	for _ = 1, 10 do
@@ -95,7 +101,7 @@ local function run(ui): (string, number)
 			dots = #Fake.by_class(root, "ar-tour-dots")[1].c
 		end
 		table.insert(titles, title.p.text)
-		Tour.act(ui, "tour-next")
+		tap(root, ui, "next")
 	end
 	return table.concat(titles, ", "), dots
 end
@@ -130,9 +136,12 @@ check("then the Mac: its keys only", seen == "Three lanes, Open card, Find, New 
 -- as the Mac's was not seen.
 table.clear(store)
 ui = fresh(false)
-Tour.decorate(app(), ui, nil)
-Tour.act(ui, "tour-next")
-Tour.act(ui, "tour-next")
+local root = app()
+Tour.decorate(root, ui, nil)
+tap(root, ui, "next")
+root = app()
+Tour.decorate(root, ui, nil)
+tap(root, ui, "next")
 ui.return_touch = true
 seen, dots = run(ui)
 check("a switch mid-tour: the phone's tour from its start", seen == PHONE and dots == 6, seen)
@@ -144,5 +153,37 @@ Tour.restart(ui)
 check("Show the tour on the phone: all six steps", run(ui) == PHONE)
 ui.return_touch = false
 check("Show the tour on the phone leaves the Mac's ended", run(ui) == "")
+
+-- A tap on the Mac's card that arrives after the phone took the pane: Skip
+-- tour still ends the Mac's tour; Next moves neither.
+table.clear(store)
+ui = fresh(false)
+root = app()
+Tour.decorate(root, ui, nil)
+ui.return_touch = true
+tap(root, ui, "next")
+check("a late Next from the Mac's card: the phone's tour from its start", run(ui) == PHONE and store.tour_seen == nil)
+table.clear(store)
+ui = fresh(false)
+root = app()
+Tour.decorate(root, ui, nil)
+ui.return_touch = true
+tap(root, ui, "skip")
+seen = run(ui)
+check("a late Skip tour from the Mac's card ends the Mac's tour", store.tour_seen == 1 and seen == "Three lanes, Open card, Projects and settings", seen)
+ui.return_touch = false
+check("a late Skip tour: no Mac tour after", run(ui) == "")
+
+-- The steps are chosen when the first card shows: a phone roster that drew
+-- Projects while another window ended the Mac's tour gets the three steps.
+table.clear(store)
+ui = fresh(true)
+ui.view = "projects"
+Tour.prepare({ list = list, ui = ui })
+Tour.decorate(app(), ui, nil)
+store.tour_seen = 1
+ui.view = "agents"
+seen = run(ui)
+check("the steps follow kv when the first card shows", seen == "Three lanes, Open card, Projects and settings", seen)
 
 T.done()

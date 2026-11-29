@@ -62,8 +62,9 @@ do
 	check("unread roles offer none", #Cold.alternatives(nil, nil, nil, price_of) == 0)
 end
 do
-	-- A role on the session's own model reads the cached full context, as the
-	-- session does; a role on another model pays a cold write.
+	-- Every offered role prices the full context cold, the session's own
+	-- model too: the presses on the way can pass another model, which resets
+	-- the cache.
 	local now = 10000
 	local agent = { state = "idle", model_key = "anthropic/opus", current_model = "anthropic/opus", model_role = "slow",
 		context_tokens = 37000, compaction = summary, cache = { deadline = now - 1, ttl = 3600, undo_until = now + 600 } }
@@ -74,8 +75,8 @@ do
 		for _, way in (assert(Cold.alt(f, role))).prices.ways do if way.id == "full" then return way end end
 		return nil
 	end
-	check("a role on the session's model keeps the cached full context's price", full("default").cached == true and near(full("default").price, 369000 * 0.2 / 1e6))
-	check("a role on another model prices the full context cold", full("smol").cached == nil and near(full("smol").price, 2.952))
+	check("the session's own model on another role prices the full context cold", full("default").cached == nil and near(full("default").price, 2.952))
+	check("the session's role keeps the cached price", f.here.ways[2].cached == true)
 end
 do
 	local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }

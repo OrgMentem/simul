@@ -73,7 +73,7 @@ With at least 30 seconds left, the **Context** step compares two choices:
 Each row shows the context size, the cost of the first send, and the estimated cost per later turn.
 Look for the number of turns before the summary costs less, or a warning that the full context leaves little room.
 The recommendation uses cost, space, and the length of the previous task. It does not depend on your message.
-Only the current model has the cached conversation. A switch to a role on another model uses cold pricing.
+Only the current role keeps the cached conversation. A switch to another role uses cold pricing, even on the same model.
 
 If you send without a plan, the drawer opens immediately unless you chose **Never**.
 A plan you already chose takes priority. With less than 30 seconds left, Simul treats the cache as cold.

@@ -18,7 +18,6 @@
     own 30 s limit, which could end before the switch's presses did and did
     not see a refused switch. While a switch from the card's menu runs, a
     cold choice on another role runs nothing and the card says why.
-  - A role on the agent's own model keeps the cached full context's price.
   - The agent's own row names omp's word for a pick with no role
     (`temporary`), not the model twice.
 - **Shorter, more exact words in the cold choices.** "Send as is" sent

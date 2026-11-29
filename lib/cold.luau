@@ -224,9 +224,10 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	local current = ModelRole.current(roles, agent.current_model, agent.model_role, order)
 	f.roles = Cold.alternatives(roles, order, current, function(k: string): Prices?
 		local m = models[k]
-		-- The cache is per model, as the feed keeps it: a role on the
-		-- session's own model still reads the cached full context.
-		return if type(m) == "table" then Cold.prices(tokens, m, k, ttl, before, undo ~= nil and k == key) else nil
+		-- Cold, on the session's own model too: the presses on the way can
+		-- pass another model, which resets the feed's cache, and a new
+		-- thinking level can miss Anthropic's message cache.
+		return if type(m) == "table" then Cold.prices(tokens, m, k, ttl, before) else nil
 	end)
 	return f
 end

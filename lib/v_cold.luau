@@ -294,9 +294,10 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 	if plan.role == nil or s.perform == nil then step(); return end
 	local d = data(context(roster))
 	local now_agent = agent_of(roster, pane)
-	-- Already on the role (a switch from the card's menu got there first).
-	if now_agent ~= nil and ModelRole.current(roles_of(d, now_agent), now_agent.current_model, now_agent.model_role, d.order) == plan.role then step(); return end
+	-- A switch from the card's menu runs: it may pass the role and go on.
 	if now_agent == nil or switch_busy(roster, pane, now_agent) then fail(); return end
+	-- Already on the role (a switch from the card's menu got there first).
+	if ModelRole.current(roles_of(d, now_agent), now_agent.current_model, now_agent.model_role, d.order) == plan.role then step(); return end
 	pending.doing = "role"
 	s.perform("role-switch", pane .. ":" .. plan.role)
 	-- The step follows once the session is on the role. The switch bounds

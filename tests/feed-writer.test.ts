@@ -1258,6 +1258,27 @@ try {
 	assert.deepEqual(reports("lead-session", mark).map(brief),
 		[{ kind: "report", reply_to: "docs", body: "Docs pass committed; waiting for the fix branch." }],
 		"a status message that leaves the request open is no report: the turn reports on the request");
+	// A worker asks two questions about a task; the lead answers one and the worker acknowledges
+	// it, waiting for the other: that turn sends no report. The other answer's turn reports on the task.
+	mark = taken.length;
+	message("user", "[handoff id: both; from: 16; title: LEAD; reply: yes; re: -]\nBuild both targets.");
+	message("toolResult", [], { toolName: "handoff", details: { id: "q21", to: 16, expects_reply: true } });
+	message("toolResult", [], { toolName: "handoff", details: { id: "q22", to: 16, expects_reply: true } });
+	message("assistant", [{ type: "text", text: "Asked LEAD two things." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	message("user", "[handoff id: a21; from: 16; title: LEAD; reply: no; re: q21]\nTarget one: release.");
+	message("toolResult", [], { toolName: "handoff", details: { id: "ack21", to: 16, expects_reply: false, reply_to: "a21" } });
+	message("assistant", [{ type: "text", text: "Waiting for the second answer." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	assert.equal(reports("lead-session", mark).length, 0, "a turn that still waits for the answer to an earlier question sends no report");
+	message("user", "[handoff id: a22; from: 16; title: LEAD; reply: no; re: q22]\nTarget two: debug.");
+	message("assistant", [{ type: "text", text: "Built both." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
+	assert.deepEqual(reports("lead-session", mark).map(brief), [{ kind: "report", reply_to: "both", body: "Built both." }],
+		"the answer to the last question reports on the task");
 	// The lead sends A, the worker asks about it and waits, then the lead sends B: the worker reports on B,
 	// and the lead's thanks for that report works on nothing, not on the unrelated A.
 	mark = taken.length;
@@ -1362,6 +1383,25 @@ try {
 	settle();
 	await turns();
 	assert.equal(none(), 0, "a retry you cancelled reports nothing");
+	// A status, then a failure: the failure report goes, and a retry you run still reports its
+	// result on the request (the status sent before the failure does not stand in for it).
+	mark = taken.length;
+	message("user", "[handoff id: fail5; from: 16; title: LEAD; reply: yes; re: -]\nShip it.");
+	message("toolResult", [], { toolName: "handoff", details: { id: "st5", to: 16, expects_reply: false } });
+	message("assistant", [], { stopReason: "error", errorMessage: "529 overloaded" });
+	emit("agent_end", {});
+	await turns();
+	settle();
+	await until(() => reports("lead-session", mark).length > 0);
+	const failed5 = reports("lead-session", mark)[0];
+	assert.equal(failed5?.reply_to, "fail5", "a status before a failure leaves the request for the failure report");
+	await until(() => [...timers.values()].some(timer => timer.ms === 250)
+		&& flush().turn.hands.some(hand => hand.to === 16 && hand.id === failed5?.id));
+	message("assistant", [{ type: "text", text: "Shipped on your retry." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 1);
+	assert.deepEqual(brief(reports("lead-session", mark)[1]), { kind: "report", reply_to: "fail5", body: "Shipped on your retry." },
+		"a retry after a failure report still reports its result");
 	console.log("ok   report: a failed turn reports the failure to its lead after omp's retries, and a later retry its result; omp's retry reports its result; a cancelled retry or an aborted turn nothing");
 	// The reminder: before a prompt from you, a lead with live workers gets a
 	// note naming them; another agent's message gets none.

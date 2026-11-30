@@ -1552,6 +1552,9 @@ class Feed {
 	// the same pane is not the turn's message after it (the report).
 	seq = 0;
 	steerSeq = new Map<number, number>();
+	// The number `seq` had when the turn's newest failure report was about to go (this turn):
+	// a hand sent before it is not the turn's message after a retry (the report).
+	failedSeq = 0;
 	handSeq = new WeakMap<Hand, number>();
 	bashHands = new Map<string, Hand[]>();
 	say: string | null = null;
@@ -1567,6 +1570,10 @@ class Feed {
 	// kept: a turn that answers one knows whether it answers a question
 	// (`turn.re_question`).
 	sent = new Map<string, boolean>();
+	// This agent's questions (hands that expected a reply: id -> receiver
+	// pane) that no prompt or steer answered yet, also from earlier turns: a
+	// turn that waits for such an answer sends no report (`asking`).
+	questions = new Map<string, number>();
 	// Whether the prompt that began this turn answers a question of this
 	// agent (true) or a hand that asked nothing (false); undefined when unknown.
 	turnReQuestion: boolean | undefined;
@@ -1699,6 +1706,7 @@ class Feed {
 		this.turnTask = undefined;
 		this.steers = [];
 		this.steerSeq.clear();
+		this.failedSeq = 0;
 		this.turnReQuestion = undefined;
 		this.bashHands.clear();
 		this.say = null;
@@ -1706,6 +1714,7 @@ class Feed {
 		this.asks = [];
 		this.topics.clear();
 		this.sent.clear();
+		this.questions.clear();
 		this.dialog = null;
 		this.askId = null;
 		this.tool = null;
@@ -1856,6 +1865,7 @@ class Feed {
 		this.turnReQuestion = this.promptEnv?.reply_to !== undefined ? this.sent.get(this.promptEnv.reply_to) : undefined;
 		this.steers = [];
 		this.steerSeq.clear();
+		this.failedSeq = 0;
 		this.dialog = null;
 		this.askId = null;
 		this.working = true;
@@ -1875,16 +1885,21 @@ class Feed {
 		if (this.sent.size > LIMIT.sent) this.sent.delete(this.sent.keys().next().value as string);
 	}
 
-	// Whether this turn sent `pane` a hand (but one in `except`) after that pane's newest steer.
+	// Whether this turn sent `pane` a hand (but one in `except`) after that pane's newest steer
+	// and after the turn's newest failure report went (`failedSeq`), by send order.
 	messaged(pane: number, except: ReadonlySet<string>): boolean {
-		const since = this.steerSeq.get(pane) ?? 0;
+		const since = Math.max(this.steerSeq.get(pane) ?? 0, this.failedSeq);
 		return this.hands.some(hand => hand.to === pane && (this.handSeq.get(hand) ?? 0) > since && !except.has(hand.id ?? ""));
 	}
 
-	// Whether this turn asked `pane` a question that no message of `pane` in the turn answered yet.
-	asking(pane: number): boolean {
-		return this.hands.some(hand => hand.to === pane && hand.expects_reply === true
-			&& !this.steers.some(steer => steer.from_pane === pane && steer.reply_to === hand.id));
+	// Whether this agent waits for `pane` to answer a question: one this turn asked, or an earlier
+	// one about `task` (`topics`). An old question about other work, which the parent left for a
+	// new request, does not hold this turn's report.
+	asking(pane: number, task: string | undefined): boolean {
+		for (const [id, to] of this.questions) {
+			if (to === pane && (this.hands.some(hand => hand.id === id) || (task !== undefined && this.topics.get(id) === task))) return true;
+		}
+		return false;
 	}
 
 	// The newest steer from `pane` in this turn that expects a reply and still waits for one.
@@ -1897,7 +1912,9 @@ class Feed {
 	}
 
 	// A request that expects this agent's reply joins `asks` until a hand answers it.
+	// The asked pane's prompt or steer that answers one of this agent's questions closes it.
 	#asked(env: PromptEnv): void {
+		if (env.reply_to !== undefined && this.questions.get(env.reply_to) === env.from_pane) this.questions.delete(env.reply_to);
 		if (!env.expects_reply) return;
 		this.asks = this.asks.filter(item => item.id !== env.id);
 		this.asks.push(env);
@@ -2206,6 +2223,14 @@ class Feed {
 			|| (hand.reply_to !== undefined && (typeof hand.reply_to !== "string" || !ENVELOPE_ID.test(hand.reply_to)))) return;
 		this.remember(hand.id, hand.expects_reply);
 		if (!this.hands.some(item => item.id === hand.id)) {
+			// A question opens until the asked pane answers it; its receipt (and so this record) may
+			// come after the answer, which the turn then already holds.
+			const id = hand.id, to = hand.to;
+			if (hand.expects_reply && ![this.promptEnv, ...this.steers].some(env => env?.reply_to === id && env.from_pane === to)) {
+				this.questions.delete(id);
+				this.questions.set(id, to);
+				if (this.questions.size > LIMIT.sent) this.questions.delete(this.questions.keys().next().value as string);
+			}
 			const joined: Hand = {
 				id: hand.id, to: hand.to, at, expects_reply: hand.expects_reply,
 				...(typeof hand.reply_to === "string" ? { reply_to: hand.reply_to } : {}),
@@ -3878,11 +3903,11 @@ export default function simulFeed(pi: FeedApi) {
 				return open ?? f.task();
 			};
 			// A message to the parent since its newest steer stands in for the report only when it
-			// leaves no request open, or when the turn waits for the parent's answer to a question:
+			// leaves no request open, or when the worker waits for the parent's answer to a question:
 			// a status message that leaves the request open is no reply, and placement would find
 			// the worker silent (2026-11-29: a docs worker told its lead it waited for a fix branch).
 			const toldParent = (task: string | undefined) => f.messaged(env.from_pane, failureReports)
-				&& (task === undefined || !f.asks.some(item => item.id === task) || f.asking(env.from_pane));
+				&& (task === undefined || f.asking(env.from_pane, task) || !f.asks.some(item => item.id === task));
 			// Rechecked after each wait: omp went on, the turn changed or reported, or it messaged the parent
 			// since the parent's newest steer. Returns why the report is stale, else undefined.
 			const stale = (): string | undefined => {
@@ -3931,13 +3956,25 @@ export default function simulFeed(pi: FeedApi) {
 			if (replyTo === undefined && toldParent(undefined)) return skip("already messaged the parent");
 			const to = String(env.from_pane);
 			// The last check, right before the message goes (the delivery reads the pane list again):
-			// the lead's pane still runs the lead, and the turn counts as reported and its task as
-			// answered from then on, also after a resume (`REPORTED`, which also keeps the report's
-			// id: the lead's answer to it asks nothing). The id is known before the receipt wait,
-			// so an answer that comes during it still finds it.
+			// the lead's pane still runs the lead, the report still answers the same request, your
+			// leave or join choice still sends it to the lead, and the turn counts as reported and its
+			// task as answered from then on, also after a resume (`REPORTED`, which also keeps the
+			// report's id: the lead's answer to it asks nothing). The id is known before the receipt
+			// wait, so an answer that comes during it still finds it.
 			let refused = false;
+			const refusal = (receiver: string): string | undefined => {
+				if (receiver !== lineage.parent_session) return "receiver pane runs another session";
+				const why = stale();
+				if (why !== undefined) return why;
+				if (reportTask() !== task) return "request changed";
+				const now = reportsTo(lineage, session);
+				if (now.to !== "parent") return "reports to the user";
+				if (now.cancelled.includes(`id:${env.id}`) || (replyTo !== undefined && now.cancelled.includes(`id:${replyTo}`))) return "request cancelled";
+				if (failed && f.retryCancelled) return "retry cancelled";
+				return undefined;
+			};
 			const ready = (receiver: string, id: string) => {
-				const why = receiver !== lineage.parent_session ? "receiver pane runs another session" : stale() ?? (failed && f.retryCancelled ? "retry cancelled" : undefined);
+				const why = refusal(receiver);
 				if (why !== undefined) {
 					refused = true;
 					skip(why);
@@ -3945,6 +3982,7 @@ export default function simulFeed(pi: FeedApi) {
 				}
 				reportedTurns.add(key);
 				f.remember(id, false);
+				if (failed) f.failedSeq = ++f.seq;
 				if (replyTo !== undefined) f.asks = f.asks.filter(item => item.id !== replyTo);
 				pi.appendEntry?.(REPORTED, { id, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) });
 				return true;

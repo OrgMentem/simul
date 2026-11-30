@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.303.3
+
+- **Review fixes for the report rule of 0.303.0.** A reviewer found
+  sequences where 0.303.0 sent a wrong report. Now:
+  - Right before the report goes, the writer checks again that it still
+    answers the same request and that you did not move the worker out of
+    the crew meanwhile.
+  - A worker that still waits for its lead's answer to an earlier question
+    about the same request sends no report, also in a later turn. Only the
+    lead's answer closes the question, also when the question's receipt
+    came after the answer.
+  - A status sent before a failure report no longer hides the result of a
+    retry you run afterwards.
+- **Checks.** `tests/feed-writer.test.ts` covers the earlier question and
+  the status before a failure. Still open: a turn that answered request A,
+  took request B as a steer, failed on B and then finished B on your retry
+  reports B's result as an answer to A (before 0.303.0 it reported
+  nothing).
+
 ## Changes in 0.303.2
 
 - **Name the role, not just "member"** (user, 2026-11-30: "the intent is

@@ -1193,7 +1193,7 @@ do
 		local function widget_ids(): string
 			local out: { string } = {}
 			for _, w in (Fake.by_key(head(), "preview") :: Fake.Node).c do
-				if w.p.key ~= "fact-count" then table.insert(out, w.p.key) end
+				if w.p.key ~= "fact-count" and string.sub(w.p.key, 1, 4) ~= "sep-" then table.insert(out, w.p.key) end
 			end
 			return table.concat(out, ",")
 		end
@@ -1303,8 +1303,9 @@ do
 	local widgets = Fake.by_key(head(), "preview") :: Fake.Node
 	check("layers: five header facts have no disclosure and no duplicate row",
 		Fake.by_key(head(), "fact-count") == nil and Fake.by_key(tree(ctx), "widgets") == nil)
-	check("layers: the widgets keep the layers' order", widgets.c[1].p.key == "preview-tracker" and widgets.c[2].p.key == "preview-forge")
-	check("layers: a widget shows the facts put in the header", labels_of(widgets.c[1]) == "P0 1|P1 2|7 open" and labels_of(widgets.c[2]) == "2 PRs")
+	check("layers: the widgets keep the layers' order, a rule between them", widgets.c[1].p.key == "preview-tracker" and widgets.c[2].p.key == "sep-forge" and Fake.has_class(widgets.c[2], "ar-hsep") and widgets.c[3].p.key == "preview-forge")
+	check("layers: a widget shows the facts put in the header", labels_of(widgets.c[1]) == "P0 1|P1 2|7 open" and labels_of(widgets.c[3]) == "2 PRs")
+	check("layers: Forge shows no icon in the header; a provider keeps its own", #Fake.by_class(widgets.c[3], "ar-picon") == 0 and #Fake.by_class(widgets.c[1], "ar-picon") == 1)
 	ctx.ui.layer_views.forge.head = { "pr", "is" }
 	check("layers: a widget's facts stand in pairs, an odd one alone",
 		#(Fake.by_key(Fake.by_key(head(), "preview-tracker") :: Fake.Node, "bits") :: Fake.Node).c == 2
@@ -1322,7 +1323,7 @@ do
 	check("layers: an emptied row draws no row; a fact can be in both", row_of("tracker") == nil and labels_of(row_of("forge")) == "2 PRs|2 issues")
 	ctx.ui.layer_order = { "agents", "git", "forge", "tracker", "repos" }
 	widgets = Fake.by_key(head(), "preview") :: Fake.Node
-	check("layers: your order moves the header widgets", widgets.c[1].p.key == "preview-forge" and widgets.c[2].p.key == "preview-tracker")
+	check("layers: your order moves the header widgets", widgets.c[1].p.key == "preview-forge" and widgets.c[3].p.key == "preview-tracker")
 	ctx.ui.layer_views = { tracker = { place = "off" } }
 	local function forge_widget(): Fake.Node? return Fake.by_key(head(), "preview-forge") end
 	check("layers: a layer saved off before 0.196.0 shows nothing on project cards", row_of("tracker") == nil and Fake.by_key(head(), "preview-tracker") == nil and forge_widget() ~= nil)

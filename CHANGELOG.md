@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.306.0
+
+- **Rules between a project header's layers** (user, 2026-11-30). A thin
+  rule stands between two layers' facts in the header. Git's and Forge's
+  layer icons leave the header (their facts say what they are). A layer
+  with one fact on one line puts its icon above the number, so Context's
+  start takes the width of its number: `27.9k` shows whole on the phone,
+  where it was cut to `27…`.
+- **Checks.** `tests/view_projects.test.luau` checks the rule between the
+  widgets and that Forge has no icon in the header.
+
 ## Changes in 0.305.0
 
 - **A folded project header keeps your header settings** (user,

@@ -561,6 +561,14 @@
    widgets folds the card. */
 .ar-hwidget.is-go { padding: 0 4px; margin: 0 -4px; border-radius: var(--ar-rp); cursor: pointer; }
 .ar-hwidget.is-go:hover { background: var(--sf-shade); }
+/* A thin rule between the layers' widgets in the header, and a one-fact
+   layer's icon above its number (lib/v_projects.luau header_widget; user,
+   2026-11-30). */
+.ar-pfact-preview { gap: 8px; }
+.ar-hsep { flex: none; align-self: center; width: 1px; height: 20px; background: color-mix(in srgb, var(--t3) 55%, transparent); }
+.ar-hwidget.is-glyph-top { flex-direction: column; justify-content: center; align-items: center; gap: 1px; }
+.ar-hwidget.is-glyph-top .ar-lbits.is-hs-stack { flex: none; }
+.ar-hwidget.is-glyph-top .ar-lb { line-height: 13px; }
 .ar-lb {
 	max-width: 100%;
 	overflow: hidden;

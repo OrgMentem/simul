@@ -404,19 +404,26 @@ end
 -- A layer's header widget does what its row does: the layer's own act, or
 -- nothing (user, 2026-11-25: a row that opened the project's page "is not
 -- helpful"). The project's page opens from the header's tile and name.
+-- In the header, Git and Forge show no layer icon: their facts say what
+-- they are (user, 2026-11-30). A layer with one fact on one line puts its
+-- icon above the number (`is-glyph-top`: Context's start), so it takes the
+-- width of the number alone.
+local NO_HEAD_ICON: { [string]: boolean } = { git = true, forge = true }
 local function header_widget(col: Facts.Column, cell: Facts.Cell, bits: { Facts.Bit }, first: number, last: number, prefix: string): any
 	local act = cell.act
+	local head = prefix == "preview-"
+	local kids: { any } = {}
+	if not (head and NO_HEAD_ICON[col.id]) then table.insert(kids, U.el("span", { class = "ar-picon" }, { U.icon(col.icon) })) end
+	local glyph_top = head and #kids == 1 and last == first and bits[first].kind ~= "gap"
+	table.insert(kids, if head
+		then stacked_bits(bits, first, last, if cell.tap then cell.title else nil)
+		else U.div("ar-lbits", fact_range(bits, first, last, if cell.tap then cell.title else nil), "bits"))
 	return U.el("span", {
-		class = "ar-hwidget" .. (if act ~= nil and cell.tap == nil then " is-go" else "") .. Shapes.mac(act, if cell.tap then cell.tap.kind else nil),
+		class = "ar-hwidget" .. (if glyph_top then " is-glyph-top" else "") .. (if act ~= nil and cell.tap == nil then " is-go" else "") .. Shapes.mac(act, if cell.tap then cell.tap.kind else nil),
 		key = prefix .. col.id,
 		title = if cell.tap then cell.title else col.label .. ": " .. cell.title,
 		actions = if act ~= nil then { click = act } else nil,
-	}, {
-		U.el("span", { class = "ar-picon" }, { U.icon(col.icon) }),
-		if prefix == "preview-"
-			then stacked_bits(bits, first, last, if cell.tap then cell.title else nil)
-			else U.div("ar-lbits", fact_range(bits, first, last, if cell.tap then cell.title else nil), "bits"),
-	})
+	}, kids)
 end
 
 -- Six facts share the sticky title line across all layers (a pair takes
@@ -483,7 +490,13 @@ local function header_facts(project: Model.Project, ctx: C.ViewCtx): (any?, any?
 			shown = i
 		end
 		if room == cap - count then shown = 0 end
-		if shown > 0 then table.insert(preview, header_widget(col, cell, bits, 1, shown, "preview-")) end
+		if shown > 0 then
+			-- A thin rule between the layers' widgets (user, 2026-11-30).
+			if #preview > 0 then
+				table.insert(preview, U.el("span", { class = "ar-hsep", key = "sep-" .. col.id, attrs = { ["aria-hidden"] = "true" } }))
+			end
+			table.insert(preview, header_widget(col, cell, bits, 1, shown, "preview-"))
+		end
 		if open and shown < #bits then
 			if rest == nil then rest = {} end
 			table.insert(rest, header_widget(col, cell, bits, shown + 1, #bits, "w-"))

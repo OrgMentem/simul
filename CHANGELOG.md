@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.304.1
+
+- **Clearer tour text** (user, 2026-11-30). The tour steps, the **Show
+  the tour** description and the touch projects button's tooltip use plain
+  words and match what Simul does:
+  - The Mac tour says shortcuts work after the tour: during it, ⏎ goes to
+    the next step and esc ends it.
+  - The cache step says the line can be absent, and that an expired cache
+    can make the next message cost more, not always a full reread.
+  - The key hints step no longer says every hint goes after three uses.
+  - ＋ and `n` choose a project for a new agent; the Find step names the
+    eye icon only when it shows; `x` asks first for a working agent.
+
 ## Changes in 0.304.0
 
 - **Subagents cannot spawn agents or send handoffs** (user, 2026-11-30).

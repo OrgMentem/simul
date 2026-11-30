@@ -301,7 +301,7 @@ local function projects_toggle(ctx: C.ViewCtx): any
 	return U.el("button", U.slide({
 		key = "views",
 		class = "ar-row-lane ar-row-lt ar-row-pt" .. (if not projects then " is-off" else "") .. (if Top.note(ctx) ~= nil then " has-dot" else ""),
-		title = title .. " · touch and hold for settings, the thumb side and the tour",
+		title = title .. " · Touch and hold for Settings, control placement, and the tour",
 		attrs = { ["aria-label"] = title },
 		actions = { click = act, hold = Row.view_rows(ctx) },
 	}), kids)

@@ -480,7 +480,7 @@ local function keys_sheet(ctx: C.ViewCtx): any
 	-- the Mac only, as the tour.
 	local buttons: { any } = {}
 	if ctx.ui.return_touch ~= true then
-		table.insert(buttons, U.button("tour", "Show the tour", "show-tour", { title = "Replay the six-step tour of lanes, cards, the cache line, Find, and keys" }))
+		table.insert(buttons, U.button("tour", "Show the tour", "show-tour", { title = "Restart the tour from the first step" }))
 	end
 	table.insert(buttons, U.button("close", "Close", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:keys") }))
 	return Sheets.panel(ctx, "keys", "keyboard", "Keys", "Bright keys work now",

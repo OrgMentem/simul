@@ -52,23 +52,23 @@ type Step = { title: string, body: { any }, delta: boolean? }
 
 -- The cache line, the same words on every device.
 local CACHE: Step = { title = "Cache line", body = {
-	"The line along the open card's top drains as the prompt cache ages and turns red in its last quarter. Once it is cold, the next reply makes the model reread the whole context. Needs you puts the soonest deadline first.",
+	"When a line appears at the top of the card, it shows how long the model can reuse its saved input. Red means little time remains. After that, your next message can cost more. Needs you gives priority to agents whose cache is close to expiring.",
 } }
 
 -- A phone's open card: a tap on it jumps to the agent on the Mac, not on
 -- the phone (user, 2026-11-26: "doesn't work on mobile"), so no jump here.
 local TOUCH: { Step } = {
 	{ title = "Three lanes", delta = true, body = {
-		"Needs you: agents waiting for you. Working: turns in progress. Idle: the rest. Tap the lane toggle to switch lanes; touch and hold for Idle and agents you recently left.",
+		"Needs you: agents that need your attention. Working: agents at work. Idle: other agents. Tap this button to switch between Needs you and Working. Touch and hold to see Idle or recent agents when available.",
 	} },
 	{ title = "Open card", delta = true, body = {
-		"It shows the last turn. Tap its header to fold it, or the header above or below to switch cards. Touch and hold the card for more actions.",
+		"An open card shows the latest activity. Tap the top of the card to close it. Tap the top of another card to open it. Touch and hold the card header for more actions.",
 	} },
 	CACHE,
-	{ title = "Find", body = { "Find filters cards by agent or project as you type." } },
-	{ title = "New agent", body = { "Tap ＋ to open a new agent in a project you choose." } },
+	{ title = "Find", body = { "Tap Find and type an agent name, project name, or folder path. Results update as you type." } },
+	{ title = "New agent", body = { "Tap ＋ to choose a project for a new agent." } },
 	{ title = "Projects and settings", delta = true, body = {
-		"The projects toggle shows projects. Touch and hold it for Settings, the side the controls sit on, and this tour.",
+		"Tap this button to open Projects. Touch and hold it to open Settings, move the controls to the other side, or show the tour again.",
 	} },
 }
 
@@ -82,30 +82,30 @@ local function steps(mode: string?, touch: boolean): { Step }
 	end
 	local last: Step = if mode == "off"
 		then { title = "Hints off", delta = true, body = {
-			"Button tooltips show their keys. ", { "?" }, " lists every key.",
+			"Point at a button to see its shortcut, if it has one. Press ", { "?" }, " to see the shortcut list.",
 		} }
 		elseif mode == "always" then { title = "Key hints", delta = true, body = {
-			"The line under this row shows the keys for what you are doing. ", { "?" }, " lists every key.",
+			"Look below this row for shortcuts you can use. Press ", { "?" }, " to see the shortcut list.",
 		} }
 		else { title = "Key hints", delta = true, body = {
-			"The line under this row shows the keys for what you are doing. Each hint goes after three uses of its key; new sheets and fields show their own. ",
-			{ "?" }, " lists every key.",
+			"Look below this row for shortcuts you can use. Hints disappear as you learn the shortcuts. Forms and text fields can show different hints. Press ",
+			{ "?" }, " to see the shortcut list.",
 		} }
 	return {
 		{ title = "Three lanes", delta = true, body = {
-			"Needs you: agents waiting for you. Working: turns in progress. Idle: the rest. ",
-			{ "h" }, { "l" }, " switch lanes; ", { "j" }, { "k" }, " move between cards.",
+			"Shortcuts work after the tour. Needs you: agents that need your attention. Working: agents at work. Idle: other agents. Use ",
+			{ "h" }, " or ", { "l" }, " to switch lanes. Use ", { "j" }, " or ", { "k" }, " to move between cards.",
 		} },
 		{ title = "Open card", delta = true, body = {
-			"It shows the last turn. ", { "⏎" }, " jumps to the agent's pane; ",
-			{ "esc" }, " closes the card; ", { "x" }, " closes the agent.",
+			"An open card shows the latest activity. Use ", { "⏎" }, " to go to the agent or ",
+			{ "esc" }, " to close the card. Press ", { "x" }, " to close the agent. If the agent is working, Simul asks first.",
 		} },
 		CACHE,
 		{ title = "Find", delta = true, body = {
-			{ "/" }, " finds agents or projects as you type. Use the eye to choose which areas appear.",
+			"Press ", { "/" }, " to open Find. Type an agent name, project name, or folder path. If you see an eye icon, select it to choose which Areas to show.",
 		} },
 		{ title = "New agent", delta = true, body = {
-			{ "n" }, " opens a new agent in a project you choose.",
+			"Press ", { "n" }, " to choose a project for a new agent.",
 		} },
 		last,
 	}

@@ -76,8 +76,8 @@ Opening a card in Agents does not open it in Projects.
 ## Fold a project
 
 Select an empty part of the header to fold the card. Select it again to
-unfold it. The folded header shows the agent count and how many need you.
-A project without agents shows no counts. The deadline and header facts stay visible.
+unfold it. The folded header shows what the layers' **Header** settings
+put there, as the open card's header does.
 
 Folding closes the open agent card. If the cursor was inside the project,
 it moves to the next line below. The `j` and `k` keys skip folded lines.

@@ -23,8 +23,9 @@
 -- A tap on a card's header (act `fold=p:<project name>`, not on its buttons)
 -- folds the card to its header, and a tap on the folded header unfolds it
 -- (0.25.0; user, 2026-11-02: "I'd also like to collapse a project card by
--- tapping its header"; `ui.folded`, saved). A folded card's header says what
--- it hides: how many agents and, in the warning colour, how many need you.
+-- tapping its header"; `ui.folded`, saved). A folded card's header is the
+-- same header the layers' settings make, and no more (0.305.0; user,
+-- 2026-11-30: headers honour the user setting when collapsed).
 -- Its lines leave j/k (Projects.order).
 --
 -- A Tern session's project with no agent is a card too (0.23.0; user,
@@ -51,8 +52,7 @@
 -- the folder-keyed plus field (`keep-new-here=….editor`), `r<n>` (a session
 -- being resumed), `a<pane>` (Contracts.path_project_agent), `new` (the
 -- `New agent` line), `past` (with its `older` button; Contracts.path_past);
--- a folded card keeps `head` and the plus overlay, with `fold` (what it
--- hides) in the header. A tap
+-- a folded card keeps `head` and the plus overlay. A tap
 -- on an agent's line (act `card=<pane>`) opens the agent's full card in place
 -- of the line, under the same key (Card.render); the view stays. A tap on the
 -- open card's header closes it back to its line, a tap on its text jumps
@@ -783,29 +783,6 @@ local function facts_of(box: Box, settings: C.Settings): Menus.ProjectFacts
 	return { name = box.project.name, label = C.project_label(settings, box.project.name), cwd = box.project.cwd, needs = needs, key = tostring(box.index) }
 end
 
--- What a folded card hides, after its name: how many agents and, in the
--- warning colour, how many of them need you. A card with no agent says
--- nothing (only its past sessions are folded away). The new-agent form's
--- project cards say the same (`Projects.summary`).
-function Projects.summary(agents: { C.Agent }): any?
-	local n = #agents
-	if n == 0 then
-		return nil
-	end
-	local needs = 0
-	for _, agent in agents do
-		if agent.lane == "needs" then
-			needs += 1
-		end
-	end
-	local kids: { any } = { U.text("ar-pfold-n", string.format("%d agent%s", n, if n == 1 then "" else "s"), "n") }
-	if needs > 0 then
-		table.insert(kids, U.text("ar-pfold-sep", "·", "sep"))
-		table.insert(kids, U.text("ar-pfold-need", string.format("%d need%s you", needs, if needs == 1 then "s" else ""), "need"))
-	end
-	return U.el("span", { class = "ar-pfold", key = "fold" }, kids)
-end
-
 -- Agents' dots under the project's name: one per agent of the lanes it
 -- shows (`lanes`: Needs you, Working, Idle in its header; a parked agent
 -- goes with Idle). They take no tap: the header's fold does.
@@ -850,12 +827,6 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string
 	-- name"): the mark and the name open the page.
 	local dot_row = if dots ~= nil then dots_node(box.rows, dots) else nil
 	table.insert(children, if dot_row ~= nil then U.div("ar-pnamecol", { name_node, dot_row }, "namecol") else name_node)
-	if fold then
-		local summary = Projects.summary(box.rows)
-		if summary ~= nil then
-			table.insert(children, summary)
-		end
-	end
 	-- The widgets stand right-aligned (projects.css), then the plus at the
 	-- right end, under its tap field (`ar-pnew`).
 	if widgets ~= nil then table.insert(children, widgets) end

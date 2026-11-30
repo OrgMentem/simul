@@ -232,25 +232,6 @@
 .ar-phead > .ar-ibtn.is-plus { margin-left: auto; margin-right: -8px; }
 /* Agents' `New agent` line, after the agent lines. */
 .ar-app .ar-pnewline.ar-prow { color: var(--t2); }
-/* Folded summary; cut first when narrow. */
-.ar-pbox.is-folded .ar-pname {
-	flex: 0 1 auto;
-}
-.ar-pfold {
-	flex: 1 1 0;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font-size: 11.5px;
-	color: var(--t2);
-}
-.ar-pfold-sep {
-	margin: 0 4px;
-}
-.ar-pfold-need {
-	color: var(--sf-c-warning);
-}
 
 /* One line per agent, floating on the card with no rule between lines
    (0.219.0, cards by layer too in 0.220.0; user, 2026-11-23: "the banded

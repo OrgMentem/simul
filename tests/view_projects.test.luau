@@ -267,7 +267,7 @@ do
 	check("plus: every named project has one", with_plus == 8, tostring(with_plus))
 	local closed = Fake.path(many_root, box_path(many_root, 1) .. ".keep-new-here=%2Fwork%2Fcharlie") :: Fake.Node
 	check("plus: the closed editor already exists at the stable path", Fake.has_class(closed, "is-closed") and Fake.by_key(closed, "editor").p.placeholder == "")
-	check("an unfolded card: no counts and no `+ new`", #Fake.by_class(many_root, "ar-pfold") == 0 and #Fake.by_class(many_root, "ar-pc") == 0 and Fake.by_key(many_root, "foot") == nil and Fake.by_key(many_root, "none") == nil and Fake.by_key(many_root, "counts") == nil)
+	check("an unfolded card: no counts and no `+ new`", #Fake.by_class(many_root, "ar-pc") == 0 and Fake.by_key(many_root, "foot") == nil and Fake.by_key(many_root, "none") == nil and Fake.by_key(many_root, "counts") == nil)
 	check("the header folds its card: a plain row (not a button) whose act names the project", head1.k ~= "button" and string.match(Fake.act(head1) or "", "^fold=p:") ~= nil)
 end
 
@@ -764,9 +764,20 @@ do
 	local alpha = Fake.path(fold_root, box_path(fold_root, i_alpha)) :: Fake.Node
 	local head = Fake.by_key(alpha, "head") :: Fake.Node
 	check("fold: a folded card keeps its header and closed plus field", Fake.has_class(alpha, "is-folded") and #(alpha.c or {}) == 2 and (alpha.c or {})[1] == head and Fake.has_class(Fake.by_class(alpha, "ar-pnew")[1], "is-closed"))
-	local said = Fake.text(Fake.by_key(head, "fold"))
-	check("fold: its header counts the agents it hides and those that need you", string.find(said, "3 agents", 1, true) ~= nil and string.find(said, "1 needs you", 1, true) ~= nil, said)
-	check("fold: the warning colour is the need's alone", #Fake.by_class(head, "ar-pfold-need") == 1 and Fake.text(Fake.by_class(head, "ar-pfold-need")[1]) == "1 needs you")
+	-- The folded header is the header the layers' settings make, nothing
+	-- added (user, 2026-11-30): the same parts and text as unfolded.
+	local open_ctx = ctx_of(list, nil, 4)
+	local open_root = tree(open_ctx)
+	local open_head = Fake.by_key(Fake.path(open_root, box_path(open_root, table.find(box_names(open_root), "alpha") :: number)) :: Fake.Node, "head") :: Fake.Node
+	local function parts(node: Fake.Node): string
+		local keys: { string } = {}
+		for _, child in node.c or {} do
+			if type(child) == "table" and type(child.p) == "table" then table.insert(keys, tostring(child.p.key)) end
+		end
+		return table.concat(keys, ",")
+	end
+	check("fold: the folded header has the unfolded header's parts and text", parts(head) == parts(open_head) and Fake.text(head) == Fake.text(open_head), parts(head) .. " | " .. parts(open_head))
+	check("fold: the folded header adds no agent count", string.find(Fake.text(head), "3 agents", 1, true) == nil and string.find(Fake.text(head), "needs you", 1, true) == nil, Fake.text(head))
 	check("fold: a tap on the folded header unfolds it; the plus stays", Fake.act(head) == "fold=p:alpha" and Fake.by_key(head, "plus") ~= nil)
 	check("fold: the folded card's menu has no fold entry (the header click does it)", (function(): boolean
 		for _, entry in head.p.actions.menu or {} do
@@ -777,15 +788,9 @@ do
 		return true
 	end)())
 	local beta = Fake.path(fold_root, box_path(fold_root, i_beta)) :: Fake.Node
-	check("fold: another card keeps its lines and says no count", not Fake.has_class(beta, "is-folded") and row_at(fold_root, i_beta, 4) ~= nil and Fake.by_key(beta, "fold") == nil)
+	check("fold: another card keeps its lines", not Fake.has_class(beta, "is-folded") and row_at(fold_root, i_beta, 4) ~= nil)
 	local order = Projects.order(ctx)
 	check("fold: j/k skip a folded card's lines", #order == 1 and order[1].pane == 4)
-	local quiet = list_of({ agent(5, "idle", "gamma") })
-	quiet.places = { { name = "zeta", cwd = "/work/zeta", session = 7 } }
-	local quiet_ctx = ctx_of(quiet)
-	quiet_ctx.ui.folded = { zeta = true, gamma = true }
-	local quiet_root = tree(quiet_ctx)
-	check("fold: one agent reads `1 agent`; a card with no agent counts nothing", string.find(Fake.text(quiet_root), "1 agent", 1, true) ~= nil and #Fake.by_class(quiet_root, "ar-pfold") == 1)
 end
 
 -- Acts and labels over the whole tree.

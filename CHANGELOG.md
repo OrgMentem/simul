@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.305.0
+
+- **A folded project header keeps your header settings** (user,
+  2026-11-30). A folded card added `N agents · M need you` after the
+  project's name, whatever the layers' **Header** settings said, and the
+  count took the room the header's widgets had. A folded header now shows
+  the same parts as the open card's header: the mark, the name, the dots and
+  widgets the layers put there, and the plus.
+- **Checks.** `tests/view_projects.test.luau` checks that a folded header
+  has the open header's parts and text, and no agent count.
+
 ## Changes in 0.304.1
 
 - **Clearer tour text** (user, 2026-11-30). The tour steps, the **Show

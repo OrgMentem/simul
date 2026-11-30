@@ -173,7 +173,18 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
 		end
 		if facts.step ~= nil then
 			local s = facts.step
-			step = { lead = clip_opt(s.lead, LIMIT.step), since = s.since, fails = s.fails, files = s.files, tests = s.tests }
+			local waits: C.Waits? = nil
+			if s.waits ~= nil then
+				local w: C.Waits = { subagents = {}, jobs = {}, reply = s.waits.reply }
+				for _, sub in s.waits.subagents do
+					table.insert(w.subagents, { name = simul.clip(sub.name, LIMIT.tool), state = sub.state, doing = clip_opt(sub.doing, LIMIT.step) })
+				end
+				for _, job in s.waits.jobs do
+					table.insert(w.jobs, { label = simul.clip(job.label, LIMIT.tool), status = job.status, caption = clip_opt(job.caption, LIMIT.step) })
+				end
+				waits = w
+			end
+			step = { lead = clip_opt(s.lead, LIMIT.step), since = s.since, fails = s.fails, files = s.files, tests = s.tests, waits = waits }
 		end
 		if facts.dialog ~= nil then
 			dialog = cut_dialog(facts.dialog)
@@ -736,7 +747,14 @@ function WModel.key(list: C.List): string
 		local tool = agent.tool
 		table.insert(parts, if tool ~= nil then tool.name .. "\1" .. field(tool.target) else "")
 		local step = agent.step
-		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests) }, "\1") else "")
+		local waits = if step ~= nil then step.waits else nil
+		local waited: { string } = {}
+		if waits ~= nil then
+			table.insert(waited, field(waits.reply))
+			for _, sub in waits.subagents do table.insert(waited, sub.name .. "\2" .. sub.state .. "\2" .. field(sub.doing)) end
+			for _, job in waits.jobs do table.insert(waited, job.label .. "\2" .. job.status .. "\2" .. field(job.caption)) end
+		end
+		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests), table.concat(waited, "\3") }, "\1") else "")
 		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started) }, "\1"))
 		local lineage = agent.lineage
 		table.insert(parts, field(agent.loose))

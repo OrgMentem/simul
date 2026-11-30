@@ -953,8 +953,18 @@ export type Tool = { name: string, target: string?, id: string?, full: string?, 
 -- What a working card says beside its step (lib/steps.luau `Steps.facts`):
 -- a fresh thought heading or message (`lead`), when the running call began
 -- (`since`), failed runs of the last call's input (`fails`), files edited
--- (`files`) and the last test run's result (`tests`: "pass" or "fail").
-export type Step = { lead: string?, since: number?, fails: number?, files: number?, tests: string? }
+-- (`files`), the last test run's result (`tests`: "pass" or "fail") and,
+-- while a `wait` call runs, what it waits for (`waits`, Steps.waits).
+export type Step = { lead: string?, since: number?, fails: number?, files: number?, tests: string?, waits: Waits? }
+
+-- What a running `wait` call waits for (user, 2026-11-30: "Using wait" is
+-- opaque): the subagents and omp background jobs that run, or ended since the
+-- call began; `doing` is a running subagent's last call in plain words. `reply`:
+-- a handoff of this turn expects a reply. omp's `wait` takes no input, so this
+-- is everything that can wake it, not what the call names.
+export type WaitSub = { name: string, state: string, doing: string? }
+export type WaitJob = { label: string, status: string, caption: string? }
+export type Waits = { subagents: { WaitSub }, jobs: { WaitJob }, reply: boolean? }
 
 -- A to-do of the open card, with the name of its phase.
 export type Task = { text: string, status: string, phase: string? }

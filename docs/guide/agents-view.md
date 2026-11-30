@@ -138,6 +138,9 @@ Use [Quick replies](replying.md#quick-replies) for the buttons below the message
 
 A working card shows the phase, completed to-dos, and current step. Without an active to-do,
 it shows a recent thought, message, or tool call. A repeated failure or long step gets a note.
+While the agent waits, the card names what it waits for: a subagent, a background job, or a reply.
+A second line shows how that goes, such as `1 of 3 done · Scout: searching the code`.
+A long wait gets no note.
 An open list carries into the next turn. When all items finish, the card shows the result or **wrapping up**.
 **Progress unavailable** means the card cannot show the progress for this turn.
 

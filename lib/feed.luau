@@ -2,6 +2,7 @@
 -- Schema 1 of omp/FEED.md. No runtime work occurs until an injected reader polls.
 local C = require("./contracts")
 local Steps = require("./steps")
+local Subagents = require("./subagents")
 local Progress = require("./progress")
 local Feed = {}
 
@@ -362,6 +363,13 @@ end
 function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFacts
 	local last = value.turn.last
 	local todo = if value.todo ~= nil and not Feed.stale_todo(value) then value.todo else nil
+	local step = Steps.facts(value.turn.items)
+	-- A running `wait` names nothing it waits for: the card names what can wake it.
+	if value.tool ~= nil and string.lower(value.tool.name) == "wait" then
+		step = step or {}
+		local subs = if value.subagents ~= nil then Subagents.feed_rows(value) else nil
+		;(step :: C.Step).waits = Steps.waits(subs, value.jobs, value.turn.hands, (step :: C.Step).since)
+	end
 	-- A writer that folds another agent's steer into the running turn always
 	-- sends `turn.steers` and names the prompt that began the turn in
 	-- `start_env` (absent: you began it, so nothing is carried over from
@@ -372,7 +380,7 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
 		text = if last then last.text else nil, progress = if todo then todo.progress else nil,
-		tool = value.tool, step = Steps.facts(value.turn.items), handoffs = value.turn.hands, turn_started = value.turn.started_at,
+		tool = value.tool, step = step, handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, prompt_env = if steers ~= nil then value.turn.start_env else value.turn.prompt_env,
 		steers = if steers ~= nil and #steers > 0 then steers else nil, dialog = value.dialog, feed = value,
 		omp_session = value.session_id, lineage = C.read_lineage(value.lineage), task = value.turn.task,

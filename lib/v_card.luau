@@ -1625,9 +1625,13 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 	return out
 end
 
--- The step line: the open to-do, else a fresh thought heading or message,
--- else the last call in plain words (lib/steps.luau).
+-- The step line: what a `wait` call waits for, else the open to-do, else a
+-- fresh thought heading or message, else the last call in plain words
+-- (lib/steps.luau).
 local function step_of(agent: C.Agent): string?
+	if Steps.waiting(agent.step, agent.tool) ~= nil then
+		return Steps.step(agent.step, agent.tool)
+	end
 	local progress = agent.progress
 	if progress ~= nil and progress.current ~= nil and progress.current ~= "" then
 		return progress.current
@@ -1707,6 +1711,14 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 		local current = agent.progress ~= nil and agent.progress.current ~= nil and agent.progress.current ~= ""
 		local raw = if not current and agent.tool ~= nil then agent.tool.target else nil
 		table.insert(main_kids, U.el("span", { class = "ar-card-step", key = "step", text = step, title = raw }))
+		-- A waiting card says how what it waits for goes.
+		local waits = Steps.waiting(agent.step, agent.tool)
+		if waits ~= nil then
+			local _, note, bad = Steps.wait_lines(waits)
+			if note ~= nil then
+				table.insert(main_kids, U.text("ar-card-signal is-wait" .. (if bad then " is-bad" else ""), note, "wait"))
+			end
+		end
 	end
 	-- A stuck or long step asks for a look, open or closed (0.87.0).
 	local signal, kind = Steps.signal(agent.step, agent.tool, ctx.now)

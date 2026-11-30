@@ -56,4 +56,27 @@ check("signal: a helper call is never long", Steps.signal(long, { name = "task" 
 check("outcome: files and tests", Steps.outcome({ files = 2, tests = "pass" }) == "2 files changed · tests pass")
 check("outcome: nothing to say", Steps.outcome({ lead = "x" }) == nil)
 
+-- A running `wait` names what can wake it.
+local subs = {
+	{ name = "FixTotals", state = "running", tool = { name = "edit", target = "/w/steps.luau" }, started = 10 },
+	{ name = "Scout", state = "done", started = 10, ended = 30 },
+	{ name = "Old", state = "done", started = 1, ended = 5 },
+}
+local jobs = {
+	{ id = "FixTotals", kind = "task", label = "FixTotals", status = "running" },
+	{ id = "bg_1", kind = "bash", label = "Tests", status = "running", caption = "12 passed" },
+}
+local waits = Steps.waits(subs, jobs, nil, 20)
+check("waits: a subagent's task job is not counted twice, an older end is left out", #waits.subagents == 2 and #waits.jobs == 1)
+local line, note, bad = Steps.wait_lines(waits)
+check("wait: subagents and jobs are counted", line == "Waiting for 1\u{a0}subagent and 1\u{a0}job", line)
+check("wait: what is done, then what runs", note == "1 of 3 done · FixTotals: editing steps.luau" and not bad, note)
+local one, one_note = Steps.wait_lines(Steps.waits({ subs[1] }, nil, nil, 20))
+check("wait: one subagent is named, with its step", one == "Waiting for FixTotals" and one_note == "Editing steps.luau", one_note)
+local _, failed, is_bad = Steps.wait_lines({ subagents = { { name = "A", state = "running" } }, jobs = { { label = "Build", status = "failed" } } })
+check("wait: a failed job is bad", failed == "Build failed · waiting for the rest" and is_bad)
+check("wait: a handoff reply", (Steps.wait_lines(Steps.waits(nil, nil, { { to = 3, at = 1, expects_reply = true } }, 20))) == "Waiting for a reply")
+check("step: the wait line replaces a lead", Steps.step({ lead = "Waiting now.", waits = waits }, { name = "wait" }) == line)
+check("signal: a wait is never long", Steps.signal(long, { name = "wait" }, 3600) == nil)
+
 T.done()

@@ -23,8 +23,8 @@ local FRESH_CALLS = 2
 Steps.LONG_S = 300
 -- This many failed runs of the same input make a stuck step.
 Steps.STUCK_N = 3
--- Calls that a long run is normal for: a helper's own rows show its progress.
-local LONG_OK: { [string]: boolean } = { task = true }
+-- Calls that a long run is normal for: a subagent's own rows show its progress.
+local LONG_OK: { [string]: boolean } = { task = true, wait = true }
 -- A lead line's length.
 local LEAD = 110
 
@@ -249,6 +249,18 @@ function Steps.words(tool: { name: string, target: string?, full: string? }): st
 		return "Running a script"
 	elseif name == "computer" then
 		return "Using the desktop"
+	elseif name == "wait" then
+		return "Waiting"
+	elseif name == "handoff" then
+		return "Messaging another agent"
+	elseif name == "spawn" then
+		return "Starting another agent"
+	elseif name == "todo" then
+		return "Updating the plan"
+	elseif name == "recall" or name == "reflect" then
+		return "Checking its memory"
+	elseif name == "ask" then
+		return "Asking you"
 	end
 	return "Using " .. tool.name
 end
@@ -371,11 +383,123 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 	return out
 end
 
+-- What a running `wait` call waits for (C.Waits), from the feed's subagents
+-- and background jobs and the turn's handoffs. `since`: when the call began;
+-- what ended after it counts as done. omp lists a subagent's async task as a
+-- job too (kind `task`, its id the subagent's name): the subagent row stays.
+function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?, since: number?): C.Waits
+	local out: C.Waits = { subagents = {}, jobs = {} }
+	local names: { [string]: boolean } = {}
+	for _, sub in subs or {} do
+		names[sub.name] = true
+		local live = sub.state == "running"
+		if live or (since ~= nil and sub.ended ~= nil and sub.ended >= since) then
+			local tool = sub.tool
+			table.insert(out.subagents, { name = sub.name, state = sub.state, doing = if live and tool ~= nil then Steps.words(tool) else nil })
+		end
+	end
+	for _, job in jobs or {} do
+		if job.kind == "task" and names[job.id] then
+			continue
+		end
+		if job.status == "running" or (since ~= nil and job.ended ~= nil and job.ended >= since) then
+			table.insert(out.jobs, { label = job.label, status = job.status, caption = job.caption })
+		end
+	end
+	for _, hand in hands or {} do
+		if hand.expects_reply then
+			out.reply = true
+		end
+	end
+	return out
+end
+
+local function lower_first(text: string): string
+	return string.lower(string.sub(text, 1, 1)) .. string.sub(text, 2)
+end
+
+-- A waiting card's two lines: what it waits for ("Waiting for FixTotals",
+-- "Waiting for 3 subagents", "Waiting for 2 subagents and 1 job") and how
+-- that goes ("1 of 3 done · FixTotals: editing steps.luau"), or a failure
+-- (`bad`: "Tests failed · waiting for the rest").
+function Steps.wait_lines(waits: C.Waits): (string, string?, boolean)
+	local subs: { C.WaitSub } = {}
+	local jobs: { C.WaitJob } = {}
+	local done = 0
+	local failed: string? = nil
+	for _, sub in waits.subagents do
+		if sub.state == "running" then
+			table.insert(subs, sub)
+		else
+			done += 1
+		end
+	end
+	for _, job in waits.jobs do
+		if job.status == "running" then
+			table.insert(jobs, job)
+		else
+			done += 1
+			if job.status == "failed" and failed == nil then
+				failed = job.label
+			end
+		end
+	end
+	local line: string
+	if #subs + #jobs == 0 then
+		line = if waits.reply then "Waiting for a reply" else "Waiting"
+	elseif #jobs == 0 then
+		line = if #subs == 1 then "Waiting for " .. subs[1].name else "Waiting for " .. counted(#subs, "subagent", "subagents")
+	elseif #subs == 0 then
+		line = if #jobs == 1 then "Waiting for " .. jobs[1].label else "Waiting for " .. counted(#jobs, "job", "jobs")
+	else
+		line = "Waiting for " .. counted(#subs, "subagent", "subagents") .. " and " .. counted(#jobs, "job", "jobs")
+	end
+	if failed ~= nil and #subs + #jobs > 0 then
+		return line, failed .. " failed · waiting for the rest", true
+	end
+	local parts: { string } = {}
+	if done > 0 and #subs + #jobs > 0 then
+		table.insert(parts, string.format("%d of %d done", done, done + #subs + #jobs))
+	end
+	local single = #subs + #jobs == 1
+	local live: string? = nil
+	for _, sub in subs do
+		if sub.doing ~= nil then
+			live = if single then sub.doing else sub.name .. ": " .. lower_first(sub.doing :: string)
+			break
+		end
+	end
+	if live == nil then
+		for _, job in jobs do
+			if job.caption ~= nil and job.caption ~= "" then
+				live = if single then job.caption else job.label .. ": " .. job.caption
+				break
+			end
+		end
+	end
+	if live ~= nil then
+		table.insert(parts, live)
+	end
+	return line, if #parts > 0 then table.concat(parts, " · ") else nil, false
+end
+
+-- The waits of a card whose running call is `wait`, else nil.
+function Steps.waiting(step: C.Step?, tool: C.Tool?): C.Waits?
+	if step == nil or tool == nil or string.lower(tool.name) ~= "wait" then
+		return nil
+	end
+	return step.waits
+end
+
 -- The card's lines ----------------------------------------------------------------
 
--- The step line after the open to-do: a fresh heading or message, else the
--- last call in plain words.
+-- The step line after the open to-do: what a `wait` call waits for, else a
+-- fresh heading or message, else the last call in plain words.
 function Steps.step(step: C.Step?, tool: C.Tool?): string?
+	local waits = Steps.waiting(step, tool)
+	if waits ~= nil then
+		return (Steps.wait_lines(waits))
+	end
 	if step ~= nil and step.lead ~= nil then
 		return step.lead
 	end

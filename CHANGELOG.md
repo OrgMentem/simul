@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.302.0
+
+- **A waiting card says what it waits for** (user, 2026-11-30: "simul
+  often shows a working card "Using wait" but thats opaque"). While omp's
+  `wait` runs, the step line names the subagents and background jobs that
+  can end it ("Waiting for FixTotals", "Waiting for 2 subagents and 1
+  job", "Waiting for a reply"), and a second line shows how they go: what
+  is done and the newest running step, or a failed job in the warning
+  colour. A long wait no longer gets the "One step has run for 5 min"
+  note. `handoff`, `spawn`, `todo`, `recall` and `ask` calls get plain
+  words too. omp's `wait` names nothing, so the card lists everything that
+  can end it; a closed card only, and only with a fresh feed.
+
 ## Changes in 0.301.0
 
 - **Each crew tab shows its member's cache** (user, 2026-11-29: "just the

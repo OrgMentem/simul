@@ -355,6 +355,29 @@ local function read_tool(v: any): C.Tool?
 	return { name = name, target = str(t.target) }
 end
 
+local function read_waits(v: any): C.Waits?
+	local t = tbl(v)
+	if t == nil then
+		return nil
+	end
+	local out: C.Waits = { subagents = {}, jobs = {}, reply = bool(t.reply) }
+	for _, sub in (if type(t.subagents) == "table" then t.subagents else {}) :: { any } do
+		local s = tbl(sub)
+		local name, state = if s then str(s.name) else nil, if s then str(s.state) else nil
+		if s ~= nil and name ~= nil and state ~= nil then
+			table.insert(out.subagents, { name = name, state = state, doing = str(s.doing) })
+		end
+	end
+	for _, job in (if type(t.jobs) == "table" then t.jobs else {}) :: { any } do
+		local j = tbl(job)
+		local label, status = if j then str(j.label) else nil, if j then str(j.status) else nil
+		if j ~= nil and label ~= nil and status ~= nil then
+			table.insert(out.jobs, { label = label, status = status, caption = str(j.caption) })
+		end
+	end
+	return out
+end
+
 local function read_step(v: any): C.Step?
 	local t = tbl(v)
 	if t == nil then
@@ -362,7 +385,7 @@ local function read_step(v: any): C.Step?
 	end
 	local tests = str(t.tests)
 	return { lead = str(t.lead), since = num(t.since), fails = num(t.fails), files = num(t.files),
-		tests = if tests == "pass" or tests == "fail" then tests else nil }
+		tests = if tests == "pass" or tests == "fail" then tests else nil, waits = read_waits(t.waits) }
 end
 
 local function read_hands(v: any): { C.Hand }?

@@ -1338,7 +1338,8 @@
 	width: 12px;
 	height: 12px;
 }
-.ar-card-signal.is-stuck {
+.ar-card-signal.is-stuck,
+.ar-card-signal.is-bad {
 	color: var(--warn);
 }
 /* The reply field and chips sit at the card's bottom (user, 2026-11-05). */

@@ -19,7 +19,7 @@ reason. A wait for a working partner can keep an agent out of **needs you**.
 | 1 | For 30 seconds, Tern lists an omp agent without a model and does not draw its pane. | **Not drawn**. See [Troubleshooting](../reference/troubleshooting.md). |
 | 2 | Tern says the agent needs input. | **dialog** for an open [omp question](../guide/dialogs.md); otherwise **waiting**. |
 | 3 | The turn failed. | **failed**, with a red cross. |
-| 4 | Nobody took a handoff, or the receiver finished without replying. | **Not started** or **finished without replying**. |
+| 4 | Nobody took a message, or the receiver finished without replying. | **Not started** or **finished without replying**. |
 | 5 | The agent finished its turn and explicitly waits for a visible partner. | The agent waits with its [crew](../guide/agents-view.md). |
 | 6 | Another agent's message started the turn, and the agent replied to that agent. That agent took the reply or holds it in its queue. | Nothing: the report went to that agent, so the agent moves to idle, even after a failed or blocked turn. |
 | 7 | The agent marked a to-do as blocked and gave a reason. | **blocked**, followed by the reason. |
@@ -78,7 +78,7 @@ or pick the wrong one.
 | No matching phrase | **done** |
 
 Sending work alone does not mean the sender expects an answer. For a
-handoff without a tracked reply, a reminder or a rule check does not end
+message without a tracked reply, a reminder or a rule check does not end
 an explicit wait. A background job's result, a process exit, or a message
 from any other agent ends it, even one from a different receiver.
 
@@ -89,7 +89,7 @@ reports, turn on [**Settings → Replies → Auto-dismiss reports**](../guide/se
 Only a turn the classifier calls **done** qualifies. A phrase-rule result never does.
 
 Simul must have seen the agent working and received the report from that
-turn. An older report, a failure, a wait for input, or an unanswered handoff
+turn. An older report, a failure, a wait for input, or an unanswered message
 stays in the queue. The classifier can mistake a request for a report.
 
 An automatically dismissed report moves to idle. Its row says **auto**;

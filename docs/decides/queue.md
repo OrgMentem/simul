@@ -10,7 +10,7 @@ bar item, and the widget follow the same order as the Agents view.
 ## Which lane?
 
 Simul places crews first. An agent waiting for a working partner sits
-under that partner in **working**. If nobody took a handoff or the
+under that partner in **working**. If nobody took a message or the
 receiver finished without replying, the sender needs you. An agent that
 replied to the agent whose message started its turn moves to idle, also
 while that agent still works: the report went to that agent, not to you.
@@ -54,7 +54,7 @@ These weights apply only when comparing two unknown caches or two cold caches.
 | 2 | The agent asks a question, requests information, or needs a sign-in. |
 | 3 | The agent makes an offer, suggests a step, or asks you to wait. |
 | 4 | A to-do is blocked, or the turn failed. |
-| 5 | A handoff never started, a reply never came, or the agent awaits someone else. |
+| 5 | Nobody started on a message, a reply never came, or the agent awaits someone else. |
 | 6 | The agent reports that it is done, or the turn finished without a more specific reason. |
 
 If a turn includes both a step and a question, the question sets the

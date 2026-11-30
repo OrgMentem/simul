@@ -5,7 +5,7 @@
 The site in `docs/` is user documentation. Each page helps a person use
 Simul: a task, what a visible thing means, a setting, or a fix for a problem.
 
-- **Write for the person at the roster.** Name what they see and what they
+- **Write for the person at Simul.** Name what they see and what they
   do. Leave out how the code does it.
 - **No history.** Simul versions, "since", "before" and "changed in" notes
   go in `CHANGELOG.md`. A page describes the current release.
@@ -26,6 +26,9 @@ Simul: a task, what a visible thing means, a setting, or a fix for a problem.
 names, repository paths and test provenance in `docs/`.
 `tests/docs_commands.test.sh` fails when the Install page leaves out a command
 or misstates which commands have a key on Linux and Windows or exist on the iPhone.
+`tests/terms.test.sh` fails when a page or Simul's own text uses a word that
+`CONTEXT.md` avoids for one of its terms, and when a glossary entry avoids a
+word that the test has no rule or reason for. Add one of the two with the entry.
 
 ## Tests
 

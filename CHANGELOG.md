@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.302.1
+
+- **One word for each idea, checked** (user, 2026-11-30: "expand the check
+  for split terms or muddied semantics"). A new test reads the avoided words
+  of the glossary and fails when the documentation or Simul's own text uses
+  one, or when a glossary word has no rule. What it found is fixed: the tour
+  says ＋ and `n` open a new agent (not start one), a spawn call reads
+  "Spawning an agent", the Which agent comes first diagram says Agents view
+  (not roster), and the decides pages and limits call a message between
+  agents a message (not a handoff, which is omp's `/handoff`). The glossary
+  adds Job (omp's background jobs) and Crew member (any agent of a crew).
+
 ## Changes in 0.302.0
 
 - **A waiting card says what it waits for** (user, 2026-11-30: "simul

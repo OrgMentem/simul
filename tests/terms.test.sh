@@ -1,0 +1,245 @@
+#!/bin/bash
+# Keep one word for each idea in what Simul shows you. CONTEXT.md names each
+# term and the words to avoid for it (`_Avoid_:`). This test checks the
+# documentation pages and the text in Simul's Luau sources against those
+# words, and checks that every avoided word has a rule here or a reason why
+# words alone cannot judge it. A new glossary entry fails here until you
+# place each of its avoided words.
+set -eu
+cd "$(dirname "$0")/.."
+
+python3 -B - <<'PY'
+from pathlib import Path
+import html
+import re
+import sys
+
+# A split term: another word for a glossary term. A muddied term: a glossary
+# word used in a sense the glossary gives to another term. Each rule covers
+# (term, avoided word) pairs of CONTEXT.md, so it cannot drift from it.
+# `skip`: source files where the words are not Simul's own text.
+RULES = [
+    dict(covers=[("You", "user")], pattern=r"\b(?:the|a|each|every|your|our|any) users?\b", case=True,
+         skip={"contracts.luau": "the classifier's prompt speaks to a model about the person",
+               "reasons.luau": "the classifier's prompt speaks to a model about the person",
+               "transcript.luau": "matches omp's own words"}),
+    dict(covers=[("You", "operator")], pattern=r"\boperators?\b(?! *[=(])"),
+    dict(covers=[("Simul", "roster"), ("Simul", "dashboard")], pattern=r"\b(?:rosters?|dashboards?)\b"),
+    # A turn starts; you open a new agent; an agent spawns one.
+    dict(covers=[("New agent", "start"), ("New agent", "launch"), ("Spawn", "start"), ("Spawn", "launch"), ("Spawn", "create")],
+         pattern=r"\b(?:start|launch|creat)(?:s|ed|ing|es|e)? (?:(?:a|an|another|the|one|new|your|omp) )*agents?\b"),
+    dict(covers=[("Parent", "creator"), ("Parent", "spawner")], pattern=r"\b(?:creator|spawner)s?\b"),
+    dict(covers=[("Child", "sub-agent")], pattern=r"\bsub-agents?\b"),
+    dict(covers=[("Reports to", "report line")], pattern=r"\breport lines?\b"),
+    dict(covers=[("Reports to", "supervisor"), ("Lead", "supervisor"), ("Lead", "coordinator"), ("Lead", "orchestrator")],
+         pattern=r"\b(?:supervisor|coordinator|orchestrator)s?\b"),
+    dict(covers=[("Worker", "helper"), ("Worker", "subordinate")], pattern=r"\b(?:helper|subordinate)s?\b"),
+    dict(covers=[("Crew", "team"), ("Crew", "cluster")], pattern=r"\b(?:teams?|clusters?)\b"),
+    dict(covers=[("Crew member", "participant")], pattern=r"\bparticipants?\b"),
+    dict(covers=[("Loose child", "loose crew"), ("Loose child", "orphan"), ("Loose child", "stale crew")],
+         pattern=r"\b(?:loose crews?|orphan(?:s|ed)?|stale crews?)\b"),
+    dict(covers=[("Loose child", "leftover")], pattern=r"\bleftover (?:agents?|children|child|workers?)\b"),
+    dict(covers=[("Leave crew", "take over"), ("Leave crew", "co-opt"), ("Leave crew", "adopt"), ("Leave crew", "detach")],
+         pattern=r"\b(?:takes? over|took over|co-opt\w*|adopt\w*|detach\w*)\b"),
+    dict(covers=[("Join crew", "give back"), ("Join crew", "hand back"), ("Join crew", "hand over")],
+         pattern=r"\b(?:give|gives|gave|hand|hands|handed) (?:\w+ )?(?:back|over) to (?:its|the|a) (?:lead|parent|crew)\b"),
+    # omp's /handoff compacts a context; one agent's text to another is a message.
+    dict(covers=[("Message", "handoff")],
+         pattern=r"\b(?:took|take|takes|taken|unanswered|send|sends|sent)\b(?: \w+){0,2} handoffs?\b|\bhandoffs? (?:to|from|never)\b"),
+    dict(covers=[("Message", "one-shot")], pattern=r"\bone-shot\b"),
+    dict(covers=[("Turn sender", "started by")], pattern=r"\bstarted by\b"),
+    dict(covers=[("Agent wait", "dependency")], pattern=r"\bdependenc(?:y|ies)\b"),
+    dict(covers=[("Cancelled message", "withdrawn")], pattern=r"\bwithdr[ae]wn?\b"),
+    dict(covers=[("Land", "ship")], pattern=r"\bship(?:s|ped|ping)?\b"),
+    dict(covers=[("Land", "mark as done"), ("Dismiss", "mark as done")], pattern=r"\bmark(?:s|ed)? (?:\w+ )?as done\b"),
+    dict(covers=[("Close", "kill")], pattern=r"\bkill(?:s|ed|ing)? (?:the |an |its |this )?(?:agent|pane|session)s?\b"),
+    dict(covers=[("Find", "search"), ("Find", "filter")], pattern=r"\b(?:search|filter) (?:field|box|bar)\b"),
+    dict(covers=[("Cleanup duty", "ownership")], pattern=r"\bownership\b",
+         skip={"focus.luau": "a table of window leases, not agents"}),
+    dict(covers=[("Layer", "lens"), ("Layer", "integration"), ("Layer source", "integration")],
+         pattern=r"\b(?:lens(?:es)?|integrations?)\b"),
+    dict(covers=[("Weight", "rank"), ("Weight", "score")], pattern=r"\b(?:rank(?:s|ed|ing)?|scores?)\b"),
+]
+
+# Avoided words that are common words with other senses here, so only a
+# reader can tell a split from a fair use.
+CONTEXT_ONLY = {
+    ("You", "owner"): "a file's owner",
+    ("New agent", "spawn"): "an agent spawns; the noun names omp's tool",
+    ("Parent", "root"): "folder roots, a root process",
+    ("Child", "spawn"): "the noun names omp's tool and its spawns",
+    ("Child", "member"): "a crew member is any agent of a crew",
+    ("Subagent", "child"): "a crew term of its own",
+    ("Subagent", "worker"): "a crew term of its own",
+    ("Job", "run"): "a verb everywhere",
+    ("Job", "process"): "an operating-system process",
+    ("Reports to", "owner"): "a file's owner",
+    ("Lead", "root"): "folder roots, a root process",
+    ("Worker", "member"): "a crew member is any agent of a crew",
+    ("Crew", "group"): "the request groups",
+    ("Report", "reply"): "a reply answers a message",
+    ("Report", "result"): "a job's or a check's result",
+    ("Report", "summary"): "a session's summary",
+    ("Loose child", "leftover"): "leftover worktrees; the rule checks leftover agents",
+    ("Leave crew", "claim"): "a tracker's claim on an issue",
+    ("Join crew", "attach"): "attaching an image",
+    ("Join crew", "assign"): "a common verb",
+    ("Message", "ask/tell"): "the request groups decide and tell",
+    ("Sender", "from"): "a common word",
+    ("Sender", "origin"): "a common word",
+    ("Turn sender", "from"): "a common word",
+    ("Agent wait", "link"): "web links and Tern's link route",
+    ("Agent wait", "bind"): "key bindings",
+    ("Agent wait", "wait"): "the wait group and an agent that waits",
+    ("Cancelled message", "not taken"): "Simul's label for a message nobody started on",
+    ("Cancelled message", "dropped"): "a common word",
+    ("Land", "finish"): "a turn finishes",
+    ("Land", "wrap up"): "the wrap up quick action",
+    ("Close", "dismiss"): "Dismiss is a term of its own",
+    ("Close", "remove"): "removing folders, images and worktrees",
+    ("Dismiss", "done"): "a turn is done",
+    ("Dismiss", "close"): "Close is a term of its own",
+    ("Dismiss", "snooze"): "snooze sets a time",
+    ("Cleanup duty", "responsibility"): "fine with what it is for",
+    ("Layer", "source"): "fine with what it supplies",
+    ("Layer", "plugin"): "Tern plugins",
+    ("Layer source", "plugin"): "Tern plugins",
+    ("Layer source", "provider"): "the programs you install, and model providers",
+    ("Run", "process"): "an operating-system process",
+    ("Run", "job"): "omp's background jobs",
+    ("Run", "task"): "omp's tool and tracker tasks",
+    ("Run", "service"): "a common word",
+    ("Fact", "bit"): "the layer contract's `bits` key",
+    ("Fact", "badge"): "reason and version badges",
+    ("Fact", "chip"): "a chip turns a layer on",
+    ("Pivot", "mode"): "a common word",
+    ("Pivot", "view"): "Agents and Projects are the views",
+    ("Pivot", "layout"): "the phone layout",
+    ("Weight", "priority"): "a tracker's own word",
+    ("Weight", "needs you"): "the lane",
+    ("Weight", "urgent"): "queue order",
+    ("Weight", "worst"): "a common word",
+    ("Quiet", "hidden"): "a common word",
+    ("Quiet", "muted"): "the muted tone",
+    ("Quiet", "snoozed"): "you snooze agents",
+    ("Layer view", "style"): "a common word",
+    ("Layer view", "layout"): "the phone layout",
+    ("Layer view", "mode"): "a common word",
+    ("Sheet", "settings"): "Simul's own sheet",
+    ("Sheet", "config"): "omp's and the tools' own config",
+    ("Sheet", "menu"): "Simul's menus",
+}
+
+failures = 0
+
+
+def fail(message):
+    global failures
+    failures += 1
+    print("FAIL " + message, file=sys.stderr)
+
+
+# The glossary: each term's avoided words, without their notes in brackets.
+glossary = {}
+context = Path("CONTEXT.md").read_text(encoding="utf-8")
+for term, items in re.findall(r"^\*\*(.+?)\*\*[^\n]*:\n(?:.+\n)*?_Avoid_: ((?:.+\n?)+?)(?=\n|\Z)", context, re.M):
+    words, depth, current = [], 0, ""
+    for ch in items.replace("\n", " "):
+        depth += ch == "("
+        depth -= ch == ")"
+        if ch == "," and depth == 0:
+            words.append(current)
+            current = ""
+        else:
+            current += ch
+    words.append(current)
+    glossary[term] = {re.sub(r"\s*\(.*\)\s*$", "", w.strip()) for w in words}
+
+pairs = {(term, word) for term, words in glossary.items() for word in words}
+covered = {}
+for rule in RULES:
+    for pair in rule["covers"]:
+        if pair not in pairs:
+            fail(f"tests/terms.test.sh: rule covers {pair}, which CONTEXT.md does not avoid")
+        covered[pair] = True
+for pair in CONTEXT_ONLY:
+    if pair not in pairs:
+        fail(f"tests/terms.test.sh: CONTEXT_ONLY lists {pair}, which CONTEXT.md does not avoid")
+for pair in sorted(pairs):
+    if pair not in covered and pair not in CONTEXT_ONLY:
+        fail(f"CONTEXT.md: {pair[0]} avoids {pair[1]!r}: add a rule or a CONTEXT_ONLY reason in tests/terms.test.sh")
+
+
+def doc_lines(path):
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".svg":
+        texts = re.findall(r"<text\b[^>]*>(.*?)</text>", text, flags=re.DOTALL)
+        return [html.unescape(re.sub(r"<[^>]+>", "", t)) for t in texts]
+    text = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group().count("\n"), text, flags=re.DOTALL)
+    # Code spans name things as they are spelled (`agent:roster`).
+    return [re.sub(r"`[^`]*`", "``", line) for line in text.splitlines()]
+
+
+def luau_strings(path):
+    """The one-line string literals of a Luau file that hold words, with
+    their line numbers; comments, shell scripts, log lines and errors (they
+    name the host's modules for whoever reads tern.log) left out."""
+    src = path.read_text(encoding="utf-8")
+    out, i, line, n = [], 0, 1, len(src)
+    while i < n:
+        if src.startswith("--", i):
+            long = re.match(r"--\[(=*)\[", src[i:i + 40])
+            end = src.find("]" + long.group(1) + "]", i) if long else src.find("\n", i)
+            end = n if end < 0 else end
+            line += src.count("\n", i, end)
+            i = end + (len(long.group(1)) + 2 if long else 0)
+            continue
+        ch = src[i]
+        long = re.match(r"\[(=*)\[", src[i:i + 40])
+        if ch in "\"'`" or long:
+            if long:
+                close = "]" + long.group(1) + "]"
+                end = src.find(close, i + len(close))
+                body, step = src[i + len(close):end], len(close)
+            else:
+                j = i + 1
+                while j < n and src[j] != ch and src[j] != "\n":
+                    j += 2 if src[j] == "\\" else 1
+                end, body, step = j, src[i + 1:j], 1
+            start = src.rfind("\n", 0, i) + 1
+            logged = re.search(r"\b(?:tern\.log\.\w+|error|print|warn\w*)\s*\(", src[start:i])
+            if not logged and "\n" not in body and "\\n" not in body and re.search(r"[A-Za-z]{2,} [A-Za-z]{2,}", body):
+                out.append((line, body))
+            line += src.count("\n", i, end)
+            i = end + step
+            continue
+        line += ch == "\n"
+        i += 1
+    return out
+
+
+texts = []
+for path in sorted(Path("docs").rglob("*.md")) + sorted(Path("docs/assets/diagrams").glob("*.svg")):
+    if path == Path("docs/changelog.md"):
+        continue
+    texts += [(path, number, line) for number, line in enumerate(doc_lines(path), 1)]
+for path in sorted(Path("lib").glob("*.luau")) + sorted(Path(".").glob("*.luau")):
+    if path.name == "tern.d.luau":
+        continue
+    texts += [(path, number, body) for number, body in luau_strings(path)]
+
+for rule in RULES:
+    pattern = re.compile(rule["pattern"], 0 if rule.get("case") else re.IGNORECASE)
+    skip = rule.get("skip", {})
+    terms = sorted({term for term, _ in rule["covers"]})
+    for path, number, line in texts:
+        if path.name in skip:
+            continue
+        match = pattern.search(line)
+        if match:
+            fail(f"{path}:{number}: {match.group()!r}: CONTEXT.md says {' or '.join(terms)}")
+
+if failures:
+    sys.exit(f"{failures} problems with the terms of CONTEXT.md")
+print(f"ok {len(texts)} lines use CONTEXT.md's terms ({len(RULES)} rules, {len(CONTEXT_ONLY)} words left to a reader)")
+PY

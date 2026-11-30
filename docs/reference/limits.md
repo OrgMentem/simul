@@ -133,7 +133,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - A new model can take ten minutes to appear in the list; you can type its name sooner.
 - When omp cannot be reached, or three classifier calls in a row take more than 14 seconds, phrase rules stay in charge for ten minutes. One slow call leaves only its own turn to the phrase rules. When omp or the model refuses the request, nothing pauses, so the next turn asks again at once. Under **Settings → Replies → Classifier model**, a red line shows the last failure for the model you chose now, since when, and until when omp is not asked. A turn that gets phrase rules this way is read again up to two times, after about eleven minutes or as soon as the classifier answers another turn. A turn that still gets no answer keeps the phrase rules.
 - The classifier keeps one omp process running, which uses about 300 to 400 MB of memory. It stops after 30 minutes without a finished turn, and the next turn starts it again. A change to omp's settings or a new omp version takes effect at the next classifier call.
-- Only a handoff to a live agent pane counts as a loop. A handoff to a shell does not.
+- Only a message to a live agent pane counts as a loop. A message to a shell does not.
 - Progress can lag by about three seconds. A long transcript can show `progress unavailable`.
 
 ## Simul panes and phone chrome

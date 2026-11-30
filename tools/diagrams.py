@@ -271,7 +271,7 @@ def classifier() -> Diagram:
 
 def queue() -> Diagram:
     d = Diagram("queue", 760, 474, "Which agent comes first?",
-                "The hotkey, bar item and widget follow the same order as the roster.",
+                "The hotkey, bar item and widget follow the same order as the Agents view.",
                 "Needs you includes agents that need input and finished turns. Working includes agents waiting for a working partner. "
                 "Idle includes dismissed and snoozed agents. Within Needs you, compare cache state first, then deadline or reason, "
                 "then time waiting and pane number.")

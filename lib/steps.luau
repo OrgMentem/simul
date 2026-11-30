@@ -254,7 +254,7 @@ function Steps.words(tool: { name: string, target: string?, full: string? }): st
 	elseif name == "handoff" then
 		return "Messaging another agent"
 	elseif name == "spawn" then
-		return "Starting another agent"
+		return "Spawning an agent"
 	elseif name == "todo" then
 		return "Updating the plan"
 	elseif name == "recall" or name == "reflect" then

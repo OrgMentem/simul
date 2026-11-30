@@ -66,7 +66,7 @@ local TOUCH: { Step } = {
 	} },
 	CACHE,
 	{ title = "Find", body = { "Find filters cards by agent or project as you type." } },
-	{ title = "New agent", body = { "Tap ＋ to start an agent in a project you choose." } },
+	{ title = "New agent", body = { "Tap ＋ to open a new agent in a project you choose." } },
 	{ title = "Projects and settings", delta = true, body = {
 		"The projects toggle shows projects. Touch and hold it for Settings, the side the controls sit on, and this tour.",
 	} },
@@ -105,7 +105,7 @@ local function steps(mode: string?, touch: boolean): { Step }
 			{ "/" }, " finds agents or projects as you type. Use the eye to choose which areas appear.",
 		} },
 		{ title = "New agent", delta = true, body = {
-			{ "n" }, " starts an agent in a project you choose.",
+			{ "n" }, " opens a new agent in a project you choose.",
 		} },
 		last,
 	}

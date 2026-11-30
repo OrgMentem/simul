@@ -31,12 +31,17 @@ _Avoid_: root, creator, spawner
 **Child**:
 An agent that another agent spawned. Every worker is a child; a child that
 reports to you is not a worker.
-_Avoid_: spawn (as a noun), sub-agent, member
+_Avoid_: spawn (as a noun), sub-agent, member (a crew member is any agent of a crew)
 
 **Subagent**:
 An omp agent that runs within another agent's pane rather than in a pane of
 its own. It has no separate Simul card.
 _Avoid_: child, worker
+
+**Job**:
+One of omp's background jobs: a command or async task that an agent runs
+while its turn goes on. Simul lists jobs beside the agent's subagents.
+_Avoid_: run (a run is a command Simul started for you), process
 
 ## Who an agent answers to
 
@@ -51,13 +56,17 @@ _Avoid_: root, coordinator, supervisor, orchestrator
 
 **Worker**:
 A child that reports to its parent.
-_Avoid_: member, helper, subordinate
+_Avoid_: member (a crew member is any agent of a crew), helper, subordinate
 
 **Crew**:
 A lead that reports to you, together with every agent below it through
 reports-to relations. An agent belongs to at most one crew; messages and agent
 waits never make or end one.
 _Avoid_: group, team, cluster
+
+**Crew member**:
+Any agent of a crew: its lead or one of the workers below it.
+_Avoid_: participant
 
 **Report**:
 The result of a child's turn, sent to whoever the child reports to. When a
@@ -161,7 +170,7 @@ _Avoid_: integration, plugin, provider (only for the programs you install)
 A command that Simul started for you from the Run layer: a shell in the
 project's folder, parked in Tern's deck, that Simul keeps track of until
 you close it. A command is what you can run; a run is one start of it.
-_Avoid_: process, job, task (omp's tool), service
+_Avoid_: process, job (omp's background jobs), task (omp's tool), service
 
 **Fact**:
 One short thing a layer says about one folder, such as `●3`, `2 PRs` or

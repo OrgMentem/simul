@@ -2673,14 +2673,16 @@
 .ar-crew-count { display: inline-flex; align-items: center; gap: 8px; flex: none; color: var(--t3); font-size: 11.5px; }
 .ar-crew-lamps { display: inline-flex; align-items: center; gap: 3px; }
 .ar-crew-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); }
-/* The lane dots of crew tabs and lamps, the new-agent form and project
-   headers, one rule each (each base rule, in its own file, has the grey). An
-   agent in the working lane that waits on a working agent (U.waits) is a
-   ring, not the filled dot of one that works (user, 2026-11-30). */
+/* The marks of crew tabs and lamps, the new-agent form and project headers,
+   one rule each (each base rule, in its own file, has the grey). Lane dots:
+   an agent in the working lane that waits on a working agent (U.waits) is a
+   ring, not the filled dot of one that works. One that needs you shows its
+   kind's icon in its tone (U.lane_mark; project dots, which count, keep
+   `is-needs`). User, 2026-11-30. */
 :is(.ar-crew-dot,.ar-naf-dot,.ar-pdot).is-working { background: var(--accent); }
 :is(.ar-crew-dot,.ar-naf-dot,.ar-pdot).is-waits { box-sizing: border-box; background: none; border: 1.5px solid var(--accent); }
-:is(.ar-crew-dot,.ar-naf-dot).is-needs { background: var(--pt, var(--warn)); }
-:is(.ar-crew-dot,.ar-naf-dot).is-needs.is-t-mute { background: var(--t1); }
+:is(.ar-crew-dot,.ar-naf-dot).is-kind { display: inline-flex; width: auto; height: auto; background: none; color: var(--pt-t); }
+:is(.ar-crew-dot,.ar-naf-dot).is-kind .sf-icon { width: 11px; height: 11px; }
 .ar-crew-n { margin-left: 2px; }
 .ar-crew-loose { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-c-warning); }
 /* A loose worker's close and land, under the tabs. */

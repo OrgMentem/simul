@@ -371,6 +371,19 @@ function U.waits(lane: string, agent: C.Agent): boolean
 	return lane == "working" and agent.state ~= "working" and agent.handing_off == nil
 end
 
+-- An agent's mark in a row of marks that each stand for one agent (crew tabs
+-- and lamps, the new-agent form): the lane is a dot (U.lane_class: filled,
+-- ring, grey), and one that needs you shows its kind instead, the reason's
+-- icon in its palette tone (Palette.mark; `hand` for a reason without one).
+-- Dots say the lane, icons the kind, never both (user, 2026-11-30).
+function U.lane_mark(lane: string, agent: C.Agent, palette: string?, class: string, key: string, title: string?): any
+	if lane ~= "needs" then
+		return U.el("span", { key = key, class = class .. " " .. U.lane_class(lane, agent, palette), title = title })
+	end
+	local mark = Palette.mark(palette, agent.reason)
+	return U.el("span", { key = key, class = class .. " is-kind is-t-" .. mark.tone, title = title }, { U.icon(mark.icon or "hand") })
+end
+
 -- The cache line, a needs-you card's top edge (user, 2026-10-31 and
 -- 2026-11-01): the context line's look for the prompt cache, its rail in place
 -- of the card's top border. It fills to the share of the lifetime left. The

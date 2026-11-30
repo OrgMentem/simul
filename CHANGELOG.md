@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.308.0
+
+- **Dots show the lane, icons show the kind** (user, 2026-11-30: "either
+  kind or lane gets to be dots, not both"). On a crew card's tabs and
+  worker lamps and in the new-agent form's lamps, an agent that needs you
+  now shows its reason's icon (a hand, a diamond, a key, …) in its
+  palette tone, not a dot in that tone. Every other agent keeps its
+  lane's dot: filled for working, a ring for waiting on another agent,
+  grey for idle. Project header dots count agents and keep the one
+  warning dot for needs you. A crew lamp's tooltip says "waiting on
+  another agent", as 0.307.1 meant to.
+
 ## Changes in 0.307.1
 
 - **An agent that waits for a busy agent shows a ring** (user,

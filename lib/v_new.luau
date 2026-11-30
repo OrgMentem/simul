@@ -89,15 +89,15 @@ local function mark(ctx: C.ViewCtx, p: New.Project, class: string): any
 	return U.div(class .. " is-c" .. U.tile_color(p.name, ctx.settings, p.color), if tile then { tile } else { U.icon("folder") }, "mark")
 end
 
--- The agents' lamps, at most six and a count; one that needs you in its
--- reason's palette tone (U.lane_class).
+-- The agents' lamps, at most six and a count: the lane's dot, or the kind's
+-- icon of one that needs you (U.lane_mark).
 local function lamps(ctx: C.ViewCtx, p: New.Project): any
 	local out: { any } = {}
 	for j, a in p.agents do
 		if j > 6 then
 			break
 		end
-		table.insert(out, U.div("ar-naf-dot " .. U.lane_class(a.lane, a, ctx.settings.palette), nil, "d" .. j))
+		table.insert(out, U.lane_mark(a.lane, a, ctx.settings.palette, "ar-naf-dot", "d" .. j))
 	end
 	if #p.agents > 6 then
 		table.insert(out, U.text("ar-naf-more", "+" .. (#p.agents - 6), "more"))

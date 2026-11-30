@@ -187,7 +187,8 @@ Idle keeps its rail visible, with a gap between the warm and cold groups.
 
 [**Settings → Display → Palette**](settings.md#display) changes the rail tones, the reason badges, and the project view's reason icons.
 It also colours each mark that stands for one agent that needs you: a crew card's worker lamps and its tabs, and the lamps and reason words in the new-agent form.
-When the palette mutes that agent's reason, its mark uses the text colour, so it still stands apart from an idle agent.
+There, an agent that needs you shows the icon of its reason, not a dot: dots show the lane, icons show the kind.
+When the palette mutes that agent's reason, its icon is grey, and its shape still tells it apart from an idle agent's dot.
 Lane counts and "needs you" totals keep the warning tone, because they count every kind.
 
 | Palette | How to read it |
@@ -210,8 +211,8 @@ For single-lane and landscape controls, see [Phone](phone.md).
 ## Crews
 
 A crew card groups a lead agent with the workers that report to it, including their own workers.
-It takes one place in the lane and one pip on the rail. Lamps show each worker's lane.
-A member that waits for a busy agent, such as a lead that waits for its worker's report, shows an accent ring, not the filled working dot.
+It takes one place in the lane and one pip on the rail. Lamps show each worker's lane as a dot, or the icon of its reason when it needs you.
+A lead or worker that waits for a busy agent shows an accent ring, not the filled working dot: for example, a lead that waits for its worker's report.
 Switch member tabs to read a different member without moving the crew card.
 The tabs start with the lead, then each worker that needs you, then the rest in the order they started.
 When the tabs do not fit the card, the row scrolls sideways.

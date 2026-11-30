@@ -195,7 +195,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 				local line = Model.cache_line(member.cache, ctx.now)
 				local name = names[pane] or Crew.short(member)
 				local label = {
-					U.el("span", { key = "dot", class = "ar-crew-dot " .. U.lane_class(member.lane, member, ctx.settings.palette) }),
+					U.lane_mark(member.lane, member, ctx.settings.palette, "ar-crew-dot", "dot"),
 					U.text("", name, "name"),
 				}
 				if needs or member.loose then table.insert(label, U.text("is-n", if needs then "· 1" else "· loose", "n")) end
@@ -258,9 +258,9 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	return Card.finish(ctx, root, kids, class, place, picked or root, main, heading)
 end
 
--- The crew header's right end: a lamp per worker in its own lane's colour (one
--- that needs you in its reason's palette tone, U.lane_class, and its reason
--- in the title), their count, and first its loose workers (CONTEXT.md: loose
+-- The crew header's right end: a mark per worker (U.lane_mark: its lane's
+-- dot, or the kind's icon of one that needs you, its reason in the title),
+-- their count, and first its loose workers (CONTEXT.md: loose
 -- child): one by name, several by count with the names in the title, so the
 -- mark keeps one width however many there are (six untagged `omp` workers
 -- spelt out squeezed the crew's title to a column of letters on a phone).
@@ -271,9 +271,9 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }): 
 		local member = Crew.agent(ctx.list, pane)
 		if member ~= nil then
 			local lane = member.lane
-			local said = if lane == "needs" then Model.reason_label(member) or lane elseif U.waits(lane, member) then "waiting on a worker" else lane
+			local said = if lane == "needs" then Model.reason_label(member) or lane elseif U.waits(lane, member) then "waiting on another agent" else lane
 			local name = names[pane] or Crew.short(member)
-			table.insert(kids, U.el("span", { key = "d" .. pane, class = "ar-crew-dot " .. U.lane_class(lane, member, ctx.settings.palette), title = name .. ": " .. said }))
+			table.insert(kids, U.lane_mark(lane, member, ctx.settings.palette, "ar-crew-dot", "d" .. pane, name .. ": " .. said))
 			if member.loose then table.insert(loose, name) end
 		end
 	end

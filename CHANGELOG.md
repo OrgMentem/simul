@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.303.0
+
+- **A status to the lead no longer stands in for the report** (user,
+  2026-11-30: "do the writer fix"). 0.300.2 let placement count a worker's
+  status message to its lead as the report, but it checked that again on
+  every poll from the lead's current turn: once the lead woke on another
+  worker's report, the waiting worker went back to needs you, and so did its
+  crew. That change is gone. Now omp's writer decides it once: a message to
+  the lead that leaves the request open (a status, an acknowledgement of the
+  lead's answer) no longer stops the automatic report, so the turn still
+  answers the request with its last text, and placement keeps that reply
+  across the lead's turns. A turn that waits for the lead's answer to a
+  question still sends none. The lead now hears when a worker stops after
+  "Understood.". This part lives in the omp extension: restart a worker's
+  omp to load it.
+- **Checks.** `tests/feed-writer.test.ts` covers the status after the
+  lead's steer and the acknowledgement that leaves the task open.
+
 ## Changes in 0.302.1
 
 - **One word for each idea, checked** (user, 2026-11-30: "expand the check

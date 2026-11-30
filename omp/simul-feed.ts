@@ -1881,6 +1881,12 @@ class Feed {
 		return this.hands.some(hand => hand.to === pane && (this.handSeq.get(hand) ?? 0) > since && !except.has(hand.id ?? ""));
 	}
 
+	// Whether this turn asked `pane` a question that no message of `pane` in the turn answered yet.
+	asking(pane: number): boolean {
+		return this.hands.some(hand => hand.to === pane && hand.expects_reply === true
+			&& !this.steers.some(steer => steer.from_pane === pane && steer.reply_to === hand.id));
+	}
+
 	// The newest steer from `pane` in this turn that expects a reply and still waits for one.
 	openSteer(pane: number): string | undefined {
 		for (let i = this.steers.length - 1; i >= 0; i -= 1) {
@@ -3863,6 +3869,20 @@ export default function simulFeed(pi: FeedApi) {
 			if (session === null) return skip("no session id");
 			const failed = last.stop === "error";
 			const key = failed ? `${env.id}:failed` : env.id;
+			// The request the report answers: the request the turn began on (`turnTask`, fixed then),
+			// or, once this turn answered that, the parent's newest steer that still waits for a reply,
+			// else `Feed.task`. Open while no hand has answered it yet (`Feed.asks`).
+			const reportTask = (): string | undefined => {
+				const began = f.turnTask;
+				const open = began !== undefined && f.asks.some(item => item.id === began) ? undefined : f.openSteer(env.from_pane);
+				return open ?? f.task();
+			};
+			// A message to the parent since its newest steer stands in for the report only when it
+			// leaves no request open, or when the turn waits for the parent's answer to a question:
+			// a status message that leaves the request open is no reply, and placement would find
+			// the worker silent (2026-11-29: a docs worker told its lead it waited for a fix branch).
+			const toldParent = (task: string | undefined) => f.messaged(env.from_pane, failureReports)
+				&& (task === undefined || !f.asks.some(item => item.id === task) || f.asking(env.from_pane));
 			// Rechecked after each wait: omp went on, the turn changed or reported, or it messaged the parent
 			// since the parent's newest steer. Returns why the report is stale, else undefined.
 			const stale = (): string | undefined => {
@@ -3872,7 +3892,7 @@ export default function simulFeed(pi: FeedApi) {
 				if (f.promptEnv?.id !== env.id) return "turn changed";
 				if (f.last !== last) return "last message changed";
 				if (reportedTurns.has(key)) return "already reported";
-				if (f.messaged(env.from_pane, failureReports)) return "already messaged the parent";
+				if (toldParent(reportTask())) return "already messaged the parent";
 				return undefined;
 			};
 			if (!failed && last.stop !== "stop") return skip(`stop reason ${last.stop}`);
@@ -3905,13 +3925,10 @@ export default function simulFeed(pi: FeedApi) {
 			const text = !failed ? said : simulNote(`This turn failed before it sent a result. omp's error: ${last.error ?? "none given"}. `
 				+ `Pane ${pane} shows the whole turn. Send that agent a handoff to retry or to go on, or tell the user if only the user can fix the cause `
 				+ `(a sign-in, a quota, an outage).`) + (last.raw.trim() === "" ? "" : `\nIts last text:\n${said}`);
-			// The request the turn began on (`turnTask`, fixed then) already has its answer from this
-			// turn, or there was none: the report answers the parent's newest steer that still waits
-			// for one, else `Feed.task`.
-			const began = f.turnTask;
-			const open = began !== undefined && f.asks.some(item => item.id === began) ? undefined : f.openSteer(env.from_pane);
-			const task = open ?? f.task();
+			const task = reportTask();
 			const replyTo = task !== undefined && !choice.cancelled.includes(`id:${task}`) ? task : undefined;
+			// A cancelled request leaves nothing open for the report to answer.
+			if (replyTo === undefined && toldParent(undefined)) return skip("already messaged the parent");
 			const to = String(env.from_pane);
 			// The last check, right before the message goes (the delivery reads the pane list again):
 			// the lead's pane still runs the lead, and the turn counts as reported and its task as

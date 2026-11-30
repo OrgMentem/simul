@@ -1226,8 +1226,9 @@ try {
 	await turns();
 	assert.deepEqual(reports("lead-session", mark).map(brief), [{ kind: "report", reply_to: "s15", body: "Queue checked too." }],
 		"a report after a reply and a steer request answers the steer");
-	// A worker asks about a task, the lead answers, the worker acknowledges the answer, and the
-	// lead replies to that: the turn still works on the task, which no report answered.
+	// A worker asks about a task, the lead answers, and the worker only acknowledges the answer:
+	// the acknowledgement leaves the task open, so the turn still reports, and the report answers
+	// the task. The lead hears that the worker stopped, and placement finds a reply.
 	mark = taken.length;
 	message("user", "[handoff id: build; from: 16; title: LEAD; reply: yes; re: -]\nBuild it.");
 	message("toolResult", [], { toolName: "handoff", details: { id: "q16", to: 16, expects_reply: true } });
@@ -1239,18 +1240,24 @@ try {
 	message("toolResult", [], { toolName: "handoff", details: { id: "ack16", to: 16, expects_reply: false, reply_to: "a16" } });
 	message("assistant", [{ type: "text", text: "Understood." }], { stopReason: "stop" });
 	emit("agent_end", {});
+	await until(() => reports("lead-session", mark).length > 0);
 	await turns();
-	assert.equal(reports("lead-session", mark).length, 0, "the acknowledgement is the turn's message to the lead");
-	message("user", "[handoff id: z16; from: 16; title: LEAD; reply: no; re: ack16]\nGood.");
-	{
-		const reply = flush().turn;
-		assert.equal(reply.reQuestion, false, "a reply to the acknowledgement");
-		assert.equal(reply.task, "build", "the acknowledgement's reply still works on the task that no report answered");
-	}
-	message("assistant", [{ type: "text", text: "Built." }], { stopReason: "stop" });
+	assert.deepEqual(reports("lead-session", mark).map(brief), [{ kind: "report", reply_to: "build", body: "Understood." }],
+		"an acknowledgement that leaves the task open is no report: the turn reports on the task");
+	// The lead tells a working worker to wait (a steer that expects no reply); the worker sends
+	// its status and ends the turn waiting (2026-11-29). The status leaves the request open, so
+	// the report answers it.
+	mark = taken.length;
+	message("user", "[handoff id: docs; from: 16; title: LEAD; reply: yes; re: -]\nDocument the fix.");
+	message("user", "[handoff id: hold; from: 16; title: LEAD; reply: no; re: -]\nWait for the fix branch.", { steering: true });
+	message("toolResult", [], { toolName: "handoff", details: { id: "status", to: 16, expects_reply: false } });
+	message("assistant", [{ type: "text", text: "Docs pass committed; waiting for the fix branch." }], { stopReason: "stop" });
 	emit("agent_end", {});
 	await until(() => reports("lead-session", mark).length > 0);
-	assert.deepEqual(reports("lead-session", mark).map(brief), [{ kind: "report", reply_to: "build", body: "Built." }]);
+	await turns();
+	assert.deepEqual(reports("lead-session", mark).map(brief),
+		[{ kind: "report", reply_to: "docs", body: "Docs pass committed; waiting for the fix branch." }],
+		"a status message that leaves the request open is no report: the turn reports on the request");
 	// The lead sends A, the worker asks about it and waits, then the lead sends B: the worker reports on B,
 	// and the lead's thanks for that report works on nothing, not on the unrelated A.
 	mark = taken.length;

@@ -211,6 +211,7 @@ For single-lane and landscape controls, see [Phone](phone.md).
 
 A crew card groups a lead agent with the workers that report to it, including their own workers.
 It takes one place in the lane and one pip on the rail. Lamps show each worker's lane.
+A member that waits for a busy agent, such as a lead that waits for its worker's report, shows an accent ring, not the filled working dot.
 Switch member tabs to read a different member without moving the crew card.
 The tabs start with the lead, then each worker that needs you, then the rest in the order they started.
 When the tabs do not fit the card, the row scrolls sideways.

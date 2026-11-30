@@ -33,8 +33,9 @@ start, shows its icon above the number.
 
 Under the name, a small dot stands for each agent. The header does not
 get taller. The dots come in this order: agents that need you (warning
-colour), agents that work (accent colour), idle agents (grey), and parked
-agents (a dashed ring). After 12 dots, a count shows the rest. Hover over
+colour), agents that work (accent colour), agents that wait for a busy
+agent (an accent ring), idle agents (grey), and parked agents (a dashed
+ring). After 12 dots, a count shows the rest. Hover over
 the dots to read the counts. The dots are the **Agents** layer's
 **Needs you**, **Working** and **Idle** facts in the header, and they are
 all that the layer shows by default. Uncheck one of them to remove its

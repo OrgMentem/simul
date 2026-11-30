@@ -280,16 +280,17 @@ local function session_row(col: Facts.Column): boolean
 end
 
 -- Agents' dots: one per agent (`list`: each one's state, needs, working,
--- idle or parked), needs you first, then working, idle and parked, coloured
--- by that state (projects.css), at most MAX_DOTS and then a count. They
--- take no tap. nil with no agent.
+-- waits, idle or parked), needs you first, then working, waits, idle and
+-- parked, coloured by that state (projects.css), at most MAX_DOTS and then a
+-- count. `waits`: in the working lane while it waits on a working agent
+-- (U.waits). They take no tap. nil with no agent.
 local MAX_DOTS = 12
-local DOT_ORDER: { [string]: number } = { needs = 1, working = 2, idle = 3, parked = 4 }
-local DOT_WORDS = { { "needs", "need you" }, { "working", "working" }, { "idle", "idle" }, { "parked", "parked" } }
+local DOT_ORDER: { [string]: number } = { needs = 1, working = 2, waits = 3, idle = 4, parked = 5 }
+local DOT_WORDS = { { "needs", "need you" }, { "working", "working" }, { "waits", "waiting on another agent" }, { "idle", "idle" }, { "parked", "parked" } }
 local function dots_of(list: { string }): any?
 	if #list == 0 then return nil end
 	table.sort(list, function(a: string, b: string): boolean return DOT_ORDER[a] < DOT_ORDER[b] end)
-	local n: { [string]: number } = { needs = 0, working = 0, idle = 0, parked = 0 }
+	local n: { [string]: number } = { needs = 0, working = 0, waits = 0, idle = 0, parked = 0 }
 	for _, state in list do n[state] += 1 end
 	local kids: { any } = {}
 	for i = 1, math.min(#list, MAX_DOTS) do
@@ -803,7 +804,9 @@ local function dots_node(agents: { C.Agent }, lanes: { [string]: boolean }): any
 	local list: { string } = {}
 	for _, agent in agents do
 		local state = if agent.state == "parked" then "parked" elseif agent.lane == "needs" or agent.lane == "working" then agent.lane else "idle"
-		if lanes[if state == "parked" then "idle" else state] then table.insert(list, state) end
+		local shown = if state == "parked" then "idle" else state
+		if U.waits(state, agent) then state = "waits" end
+		if lanes[shown] then table.insert(list, state) end
 	end
 	return dots_of(list)
 end

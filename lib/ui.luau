@@ -352,12 +352,23 @@ end
 
 -- A lamp's lane class (`is-<lane>`), and for one agent that needs you its
 -- reason's palette tone too (`is-t-<tone>`, rail.css): a mark that stands for
--- one agent says its kind; totals of the lane keep the warning colour.
+-- one agent says its kind; totals of the lane keep the warning colour. An
+-- agent in the working lane that does not work itself (it waits on an agent
+-- that does, lib/links.luau) is `is-waits`: a ring, not the filled dot
+-- (cards.css; user, 2026-11-30: the idle AREAS lead showed the working dot).
 function U.lane_class(lane: string, agent: C.Agent, palette: string?): string
-	if lane ~= "needs" then
+	if U.waits(lane, agent) then
+		return "is-waits"
+	elseif lane ~= "needs" then
 		return "is-" .. lane
 	end
 	return "is-needs is-t-" .. Palette.mark(palette, agent.reason).tone
+end
+
+-- Whether an agent in `lane` is there only because it waits on a working
+-- agent: the working lane, while its own turn and handoff are over.
+function U.waits(lane: string, agent: C.Agent): boolean
+	return lane == "working" and agent.state ~= "working" and agent.handing_off == nil
 end
 
 -- The cache line, a needs-you card's top edge (user, 2026-10-31 and

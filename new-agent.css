@@ -261,11 +261,6 @@
 	border-radius: 3px;
 	background: var(--t3);
 }
-/* One that needs you in its reason's palette tone (U.lane_class; muted: the
-   text colour, apart from an idle agent's grey). */
-.ar-naf-dot.is-needs { background: var(--pt, var(--warn)); }
-.ar-naf-dot.is-needs.is-t-mute { background: var(--t1); }
-.ar-naf-dot.is-working { background: var(--accent); }
 .ar-naf-more {
 	color: var(--t3);
 	font: 10.5px var(--sans);

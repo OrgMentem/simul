@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.307.1
+
+- **An agent that waits for a busy agent shows a ring** (user,
+  2026-11-30: the idle AREAS lead had the working dot on its crew tab).
+  A lead that waits for its worker's report stands in the working lane,
+  and its dot was the filled accent dot of an agent that works. Now it is
+  an accent ring: on a crew card's tabs and worker lamps, in the
+  new-agent form's dots, and in a project header's dots (their
+  tooltip counts "waiting on another agent"). The dots of cards by layer
+  come from lane counts and still show it as working. The dot rules of
+  the three files are one rule each in `cards.css`: the styles load 20
+  bytes smaller (253 901). Checked in a sandbox: the ring in the crew
+  lamps, the crew tabs and the project dots.
+
 ## Changes in 0.307.0
 
 - **kata's sheet has one kind of control** (user, 2026-11-30). The kata

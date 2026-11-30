@@ -271,7 +271,7 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }): 
 		local member = Crew.agent(ctx.list, pane)
 		if member ~= nil then
 			local lane = member.lane
-			local said = if lane == "needs" then Model.reason_label(member) or lane else lane
+			local said = if lane == "needs" then Model.reason_label(member) or lane elseif U.waits(lane, member) then "waiting on a worker" else lane
 			local name = names[pane] or Crew.short(member)
 			table.insert(kids, U.el("span", { key = "d" .. pane, class = "ar-crew-dot " .. U.lane_class(lane, member, ctx.settings.palette), title = name .. ": " .. said }))
 			if member.loose then table.insert(loose, name) end

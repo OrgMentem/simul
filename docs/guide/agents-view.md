@@ -186,7 +186,7 @@ In Needs you, a bright pip means you have not seen the card since it began waiti
 Idle keeps its rail visible, with a gap between the warm and cold groups.
 
 [**Settings → Display → Palette**](settings.md#display) changes the rail tones, the reason badges, and the project view's reason icons.
-It also colours each mark that stands for one agent that needs you: a crew card's worker lamps and member tabs, and the lamps and reason words in the new-agent form.
+It also colours each mark that stands for one agent that needs you: a crew card's worker lamps and its tabs, and the lamps and reason words in the new-agent form.
 When the palette mutes that agent's reason, its mark uses the text colour, so it still stands apart from an idle agent.
 Lane counts and "needs you" totals keep the warning tone, because they count every kind.
 
@@ -210,9 +210,9 @@ For single-lane and landscape controls, see [Phone](phone.md).
 ## Crews
 
 A crew card groups a lead agent with the workers that report to it, including their own workers.
-It takes one place in the lane and one pip on the rail. Lamps show each member's lane.
+It takes one place in the lane and one pip on the rail. Lamps show each worker's lane.
 Switch member tabs to read a different member without moving the crew card.
-The tabs start with the lead, then each member that needs you, then the rest in the order they started.
+The tabs start with the lead, then each worker that needs you, then the rest in the order they started.
 When the tabs do not fit the card, the row scrolls sideways.
 Members that share a tag get a word from their own title, for example `W1 notes` and `W1 tags`.
 If no such word exists, as with a forked session or untitled `omp` agents, they get a number: `omp 1`, `omp 2`.

@@ -61,6 +61,14 @@ RULES = [
     dict(covers=[("Weight", "rank"), ("Weight", "score")], pattern=r"\b(?:rank(?:s|ed|ing)?|scores?)\b"),
 ]
 
+# A broad word where a specific one fits: the rule's word in a sentence that
+# also names one of the `near` roles means that role, so name it.
+SENTENCE_RULES = [
+    dict(covers=[("Child", "member"), ("Worker", "member")], pattern=r"\bmembers?\b",
+         near=r"\b(?:leads?|workers?|parents?|child|children)\b",
+         advice="a crew member is any agent of a crew; this sentence names a role, so say lead or worker"),
+]
+
 # Avoided words that are common words with other senses here, so only a
 # reader can tell a split from a fair use.
 CONTEXT_ONLY = {
@@ -68,14 +76,12 @@ CONTEXT_ONLY = {
     ("New agent", "spawn"): "an agent spawns; the noun names omp's tool",
     ("Parent", "root"): "folder roots, a root process",
     ("Child", "spawn"): "the noun names omp's tool and its spawns",
-    ("Child", "member"): "a crew member is any agent of a crew",
     ("Subagent", "child"): "a crew term of its own",
     ("Subagent", "worker"): "a crew term of its own",
     ("Job", "run"): "a verb everywhere",
     ("Job", "process"): "an operating-system process",
     ("Reports to", "owner"): "a file's owner",
     ("Lead", "root"): "folder roots, a root process",
-    ("Worker", "member"): "a crew member is any agent of a crew",
     ("Crew", "group"): "the request groups",
     ("Report", "reply"): "a reply answers a message",
     ("Report", "result"): "a job's or a check's result",
@@ -157,7 +163,7 @@ for term, items in re.findall(r"^\*\*(.+?)\*\*[^\n]*:\n(?:.+\n)*?_Avoid_: ((?:.+
 
 pairs = {(term, word) for term, words in glossary.items() for word in words}
 covered = {}
-for rule in RULES:
+for rule in RULES + SENTENCE_RULES:
     for pair in rule["covers"]:
         if pair not in pairs:
             fail(f"tests/terms.test.sh: rule covers {pair}, which CONTEXT.md does not avoid")
@@ -228,6 +234,44 @@ for path in sorted(Path("lib").glob("*.luau")) + sorted(Path(".").glob("*.luau")
         continue
     texts += [(path, number, body) for number, body in luau_strings(path)]
 
+
+def sentences(units):
+    """Sentences with the line each starts on. A docs paragraph runs over
+    lines until a blank line, heading, table row or list item; a string
+    literal is a unit of its own."""
+    out, para = [], []
+
+    def flush():
+        if not para:
+            return
+        path, text, starts = para[0][0], "", []
+        for _, number, line in para:
+            starts.append((len(text), number))
+            text += line.strip() + " "
+        for found in re.finditer(r"[^.!?]+[.!?]?", text):
+            number = max(n for offset, n in starts if offset <= found.start())
+            out.append((path, number, found.group()))
+        para.clear()
+
+    for path, number, line in units:
+        joins = path.suffix == ".md" and para and para[-1][0] == path and para[-1][1] == number - 1
+        new_unit = not line.strip() or re.match(r"\s*(?:#|\||- |\d+\. )", line)
+        if not joins or new_unit:
+            flush()
+        if line.strip():
+            para.append((path, number, line))
+        if path.suffix != ".md":
+            flush()
+    flush()
+    return out
+
+
+for rule in SENTENCE_RULES:
+    pattern, near = re.compile(rule["pattern"], re.IGNORECASE), re.compile(rule["near"], re.IGNORECASE)
+    for path, number, sentence in sentences(texts):
+        match = pattern.search(sentence)
+        if match and near.search(sentence):
+            fail(f"{path}:{number}: {match.group()!r} beside {near.search(sentence).group()!r}: {rule['advice']}")
 for rule in RULES:
     pattern = re.compile(rule["pattern"], 0 if rule.get("case") else re.IGNORECASE)
     skip = rule.get("skip", {})
@@ -241,5 +285,5 @@ for rule in RULES:
 
 if failures:
     sys.exit(f"{failures} problems with the terms of CONTEXT.md")
-print(f"ok {len(texts)} lines use CONTEXT.md's terms ({len(RULES)} rules, {len(CONTEXT_ONLY)} words left to a reader)")
+print(f"ok {len(texts)} lines use CONTEXT.md's terms ({len(RULES) + len(SENTENCE_RULES)} rules, {len(CONTEXT_ONLY)} words left to a reader)")
 PY

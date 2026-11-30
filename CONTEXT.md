@@ -31,7 +31,7 @@ _Avoid_: root, creator, spawner
 **Child**:
 An agent that another agent spawned. Every worker is a child; a child that
 reports to you is not a worker.
-_Avoid_: spawn (as a noun), sub-agent, member (a crew member is any agent of a crew)
+_Avoid_: spawn (as a noun), sub-agent, member (name the role; a crew member is any agent of a crew)
 
 **Subagent**:
 An omp agent that runs within another agent's pane rather than in a pane of
@@ -56,7 +56,7 @@ _Avoid_: root, coordinator, supervisor, orchestrator
 
 **Worker**:
 A child that reports to its parent.
-_Avoid_: member (a crew member is any agent of a crew), helper, subordinate
+_Avoid_: member (name the role; a crew member is any agent of a crew), helper, subordinate
 
 **Crew**:
 A lead that reports to you, together with every agent below it through
@@ -65,7 +65,9 @@ waits never make or end one.
 _Avoid_: group, team, cluster
 
 **Crew member**:
-Any agent of a crew: its lead or one of the workers below it.
+Any agent of a crew: its lead or one of the workers below it. Use it only
+for what holds for the lead and the workers alike, such as a crew card's
+tabs; when a sentence means one role, name it (lead, worker, parent, child).
 _Avoid_: participant
 
 **Report**:

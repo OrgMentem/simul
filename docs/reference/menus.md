@@ -16,8 +16,8 @@ card menu while a field is open, use the card's header instead.
 | **Wake: back to needs you** | Put a snoozed agent back in the queue. |
 | **Restart on omp** *version*… | Restart an idle agent that runs an older omp on the newest omp. A sheet asks you to confirm first. The entry reads **Restart on newer omp…** when Simul does not know the version. |
 | **Restart it (Tern stopped drawing it)** | Restart an undrawn omp after it leaves the needs-you lane. In that lane, use the card's restart button. |
-| **Join parent's crew** | Make a spawned omp session report to its parent instead of to you. |
-| **Leave crew (reports to you)** | Make a spawned crew member report to you. |
+| **Join parent's crew** | Make a child that reports to you report to its parent, which becomes its lead. |
+| **Leave crew (reports to you)** | Make a worker report to you instead of its lead. |
 
 Snooze needs more than two minutes of cache and an agent outside a crew.
 If idle compaction applies, it also needs enough time to wake before

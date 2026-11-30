@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.303.2
+
+- **Name the role, not just "member"** (user, 2026-11-30: "the intent is
+  to use the more specific term where appropriate"). Crew member stays the
+  word for what holds for a lead and its workers alike, such as a crew
+  card's tabs. Where a sentence means one role, the docs now say worker,
+  lead or child: the classifier skips a worker's reply to its lead, the
+  tabs list the lead and then each worker that needs you, lamps show each
+  worker's lane, and the crew menu entries say which agent they move. The
+  terms test fails on "member" in a sentence that also names a lead,
+  worker, parent or child.
+
 ## Changes in 0.303.1
 
 - **0.300.2's placement rule is gone, as 0.303.0 said.** The 0.303.0

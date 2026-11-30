@@ -471,10 +471,9 @@ do
 end
 
 -- A worker asks its lead a question, the lead answers, and the worker's next
--- turn reports (0.214.0): the report answers the task and idles the worker.
--- A message that leaves the task open idles it too, as omp's writer sends no
--- report after it (`told`); if that was a stall, the lead needs you once it
--- idles beside the worker. A failed turn's report idles the worker the same way.
+-- turn reports (0.214.0): the report must answer the task to close it, or
+-- the worker needs you as "finished without replying". A failed turn's
+-- report to the lead idles the worker the same way.
 do
 	local function round(report_to, reason)
 		local agents = {
@@ -501,49 +500,12 @@ do
 		agents[1].state, agents[1].lane, agents[1].turn_started, agents[1].hands = "working", "working", 51, {}
 		agents[1].prompt_env = envelope("r9", 2, false, report_to)
 		local _, placed = step(agents, saved, 52)
-		return placed[2], agents, saved
+		return placed[2]
 	end
-	local open, agents, saved = round(nil, "done")
-	check("a message that leaves the task open idles the worker beside its working lead", open.lane == "idle")
-	agents[1].state, agents[1].lane = "idle", "needs"
-	local _, stalled = step(agents, saved, 60)
-	check("the idle lead of a worker that left its task open needs you", stalled[1].lane == "needs" and stalled[1].kind == "unanswered" and stalled[2].lane == "idle")
+	local old = round(nil, "done")
+	check("a report that answers only the lead's answer leaves the task open", old.lane == "needs" and old.kind == "unanswered")
 	check("a report that answers the open task idles the worker", round("build", "done").lane == "idle")
 	check("a failed turn's report to the lead idles the worker", round("build", "failed").lane == "idle")
-end
-
--- The lead tells a working worker to wait for a fix branch (a steer that
--- expects no reply); the worker sends its status and ends its turn waiting.
--- omp's writer sends no report after that message, so the worker idles and
--- its crew works while another worker works (2026-11-29: the orbit-maps crew
--- sat in needs you as "omp finished without replying"). A status sent
--- before the lead's steer does not count: the steer asked for more.
-do
-	local function run(status_at)
-		local agents = {
-			agent(1, "idle", 10, "LEAD", { { to = 2, at = 20, id = "docs", expects_reply = true },
-				{ to = 3, at = 22, id = "fix", expects_reply = true } }, "awaits"),
-			spawned(agent(2, "working", 21, "W"), 1),
-			spawned(agent(3, "working", 23, "F"), 1),
-		}
-		agents[2].prompt_env = envelope("docs", 1, true)
-		agents[3].prompt_env = envelope("fix", 1, true)
-		local saved = step(agents, nil, 30)
-		table.insert(agents[1].hands, { to = 2, at = 31, id = "wait", expects_reply = false })
-		agents[2].steers = { envelope("wait", 1, false) }
-		saved = step(agents, saved, 32)
-		agents[2].state, agents[2].lane, agents[2].reason = "idle", "needs", { kind = "done", source = "rules" }
-		agents[2].hands = { { to = 1, at = status_at, id = "status", expects_reply = false } }
-		agents[1].steers = { envelope("status", 2, false) }
-		saved = step(agents, saved, 41)
-		local _, placed, list = step(agents, saved, 200)
-		return placed, list
-	end
-	local placed, list = run(40)
-	check("a status after the lead's steer idles the waiting worker", placed[2].lane == "idle")
-	check("so the crew works while its other worker works", list.crews[1] ~= nil and list.crews[1].lane == "working")
-	local early = run(30.5)
-	check("a status before the lead's steer leaves the request unanswered", early[2].lane == "needs" and early[2].kind == "unanswered")
 end
 
 -- The lead takes a worker's report, ends that turn, and you prompt it: the

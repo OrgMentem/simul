@@ -93,37 +93,6 @@ local function reports_on(hand: C.Hand, want: string?): boolean
 	return hand.expects_reply ~= true and (hand.reply_to ~= nil or hand.expects_reply == false)
 end
 
--- Whether `hand`, sent by `a`, told the turn's sender `sender` where the turn
--- stands, though it may leave the request open: a message that asks nothing,
--- sent after every message of `sender` that the turn took as a steer. omp's
--- writer then sends no report of its own (omp/FEED.md, the report: "already
--- messaged the parent"), so no reply to the request ever comes, and a turn
--- that waits on its lead (2026-11-29: a docs worker sent its status and
--- waited for the lead's fix branch) must not need you. A worker that stalls
--- that way still surfaces: its lead, idle beside it, needs you as
--- `unanswered` (place_all), and once you prompt the lead, nothing waits on
--- the open request any more, so the worker needs you again. A question goes
--- by its edge instead. A steer whose time the sender's hands and the edges
--- no longer hold proves nothing.
-local function told(a: C.Agent, hand: C.Hand, sender: C.Agent?, edges: { SavedEdge }): boolean
-	if hand.id == nil or hand.expects_reply == true or sender == nil or hand.to ~= sender.pane then return false end
-	if sender.user_prompt_at ~= nil and sender.user_prompt_at > hand.at then return false end
-	for _, steer in a.steers or {} do
-		if steer.from_pane ~= sender.pane then continue end
-		local at: number? = nil
-		for _, h in sender.hands or {} do
-			if h.id == steer.id and h.to == a.pane then at = h.at; break end
-		end
-		if at == nil then
-			for _, e in edges do
-				if e.id == steer.id and e.from == sender.pane and e.to == a.pane then at = e.at; break end
-			end
-		end
-		if at == nil or hand.at <= at then return false end
-	end
-	return true
-end
-
 function L.edge(e: SavedEdge, agents: Agents, now: number): string
 	local a, r = agents[e.from], agents[e.to]
 	if not live(a) or not live(r) or a.dismissed or r.dismissed or now - e.at > L.KEEP then return "closed" end
@@ -281,11 +250,9 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 				end
 			end
 			-- A silent receiver is a failure even while a live driver could hide it.
-			-- A turn that reported to its sender (Links.prepare) is not silent to it.
 			if res == nil and #taken == 0 and #pending == 0 then
 				for _, e in edges do
-					if e.to == pane and e.awaits and e.to_turn and not returned(a, e.from, e.at, e.id)
-						and not (a.reported ~= nil and e.from == a.prompt_sender) then
+					if e.to == pane and e.awaits and e.to_turn and not returned(a, e.from, e.at, e.id) then
 						res = { lane = "needs", kind = "unanswered", target = pane }; break
 					end
 				end
@@ -605,18 +572,18 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 	-- (place_all). Only a report on the turn's request counts (`reports_on`):
 	-- a reply to a follow-up must not hide that request once a prompt from
 	-- you closed it. A turn on no request (the lead's follow-up to a report)
-	-- counts any reply and any message that asks nothing. So does a message
-	-- after which omp's writer sends no report (`told`). After all senders,
+	-- counts any reply and any message that asks nothing. After all senders,
 	-- whose envelopes the loop above restores.
 	for pane, a in agents do
 		a.reported = nil
 		local sender, started = a.prompt_sender, a.turn_started
 		if sender == nil or started == nil then continue end
 		local want, known = request(a)
+		if not known then continue end
 		local prev, receiver = old[tostring(pane)], agents[sender]
 		local kept = if type(prev) == "table" and prev.started == started then prev.reported else nil
 		for _, hand in a.hands or {} do
-			if hand.id ~= nil and hand.to == sender and ((known and reports_on(hand, want)) or told(a, hand, receiver, candidates))
+			if hand.id ~= nil and hand.to == sender and reports_on(hand, want)
 				and (kept == hand.id or hand.delivered == true or (receiver ~= nil and took(receiver, hand.id, pane) ~= nil)) then
 				a.reported = hand.id
 				turns[tostring(pane)].reported = hand.id

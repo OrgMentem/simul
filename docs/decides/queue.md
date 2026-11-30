@@ -14,9 +14,6 @@ under that partner in **working**. If nobody took a message or the
 receiver finished without replying, the sender needs you. An agent that
 replied to the agent whose message started its turn moves to idle, also
 while that agent still works: the report went to that agent, not to you.
-So does an agent that told that agent where it stands after that agent's
-last message, for example that it waits for a fix: omp sends no report
-after such a message. If that agent idles too, it needs you.
 
 | Lane | Who appears there | Order |
 | --- | --- | --- |

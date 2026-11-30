@@ -1,5 +1,10 @@
 # Simul changelog
 
+## Changes in 0.303.1
+
+- **0.300.2's placement rule is gone, as 0.303.0 said.** The 0.303.0
+  release left it in `lib/links.luau` by mistake.
+
 ## Changes in 0.303.0
 
 - **A status to the lead no longer stands in for the report** (user,

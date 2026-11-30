@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.304.0
+
+- **Subagents cannot spawn agents or send handoffs** (user, 2026-11-30).
+  A `task` subagent, an eval `agent()` or a `/tan` clone no longer sees the
+  `spawn` and `handoff` tools, both tools refuse a call from it, and the
+  bash guards refuse its `tern new … omp` and its `tern send` to an omp
+  pane. A subagent's spawn recorded the subagent's own session as the lead,
+  so Simul showed the new worker as **Lead closed** as soon as it went
+  idle, even while the lead ran; its handoff went out as the lead's, so
+  the reply reached the lead and not the subagent. The agent that started
+  the subagent can spawn or send with the subagent's result.
+- **Checks.** `tests/feed-writer.test.ts` covers the hidden tools, both
+  refusals and both guard reasons in a subagent.
+
 ## Changes in 0.303.3
 
 - **Review fixes for the report rule of 0.303.0.** A reviewer found

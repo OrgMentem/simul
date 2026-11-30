@@ -105,6 +105,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - Parked agents have no last message or context. Bring one back before restarting; it returns to the current session, not necessarily the original.
 - Only the original window or Tern may be able to bring back a parked pane. Close can still work from Simul.
 - Spawns from omp's `spawn` tool take turns at Tern, because Tern loses a tab when two new tabs or splits open at the same moment. Other ways to open a tab, such as Simul's new-agent form or a `tern new` typed in a shell, do not wait for a spawn. No window can move a pane that lost its tab. For an idle omp there, **Bring back** closes the pane and resumes its session in a new tab: the omp process restarts, and background jobs, an unsent draft and the scrollback do not come back. While it works, bring back is refused.
+- A subagent of omp (a `task` subagent, an eval `agent()` or a `/tan` clone) cannot spawn an agent or message one. Simul's extension hides the `spawn` and `handoff` tools from it and refuses a `tern new … omp` or `tern send` to an omp pane. The agent that started the subagent can do it with the subagent's result.
 - Rows-mode omp can appear as `not drawn`; restarting it uses Tern's normal drawing mode.
 - Closed-window rows require an omp session file. Simul can miss a high-numbered window that closed before it saw it open.
 - For non-omp agents, an age after a restart can show when Simul first saw the state rather than when it began.

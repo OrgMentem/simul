@@ -1714,6 +1714,26 @@ try {
 			result: { details: { id: "child-failed", to: 9, expects_reply: false } } }, childCtx);
 		assert.deepEqual(flush().turn.hands.map(h => h.id), ["child-end", "child-message"]);
 	});
+	await regression("a subagent has neither spawn nor handoff, and its bash guard says why", async () => {
+		const subHandlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
+		const subTools = new Map<string, { execute: (id: string, params: never, signal?: AbortSignal, update?: unknown, context?: typeof ctx) => Promise<unknown> }>();
+		let active = ["read", "bash", "spawn", "handoff", "task"];
+		install({ ...api, on(name, handler) { subHandlers.set(name, handler); }, registerTool(tool) { subTools.set(tool.name, tool as never); },
+			getActiveTools: () => active, async setActiveTools(names) { active = names; } });
+		const subCtx = { ...ctx, agent: { kind: "sub", id: "nested", name: "task" } };
+		await subHandlers.get("session_start")!({}, subCtx);
+		assert.deepEqual(active, ["read", "bash", "task"]);
+		const before = { executed: executed.length, taken: taken.length };
+		await assert.rejects(subTools.get("spawn")!.execute("ss", { prompt: "Check it", reports_to: "me" } as never, undefined, undefined, subCtx),
+			/spawn is not available in a subagent/);
+		await assert.rejects(subTools.get("handoff")!.execute("sh", { to: "14", text: "hello" } as never, undefined, undefined, subCtx),
+			/handoff is not available in a subagent/);
+		assert.deepEqual({ executed: executed.length, taken: taken.length }, before, "no pane opened and no message went");
+		const subGuard = async (command: string) => String(record(await subHandlers.get("tool_call")!({ toolName: "bash", input: { command } }, subCtx)).reason);
+		assert.match(await subGuard("tern new tab -- omp hi"), /subagent cannot do/);
+		assert.match(await subGuard("tern send 9 text hello"), /subagent cannot send it prompts/);
+		subHandlers.get("session_shutdown")!({}, subCtx);
+	});
 	await regression("named tangents bind through their parent job, not the child definition or filename", async () => {
 		function bindChild(id: string, name: string, depth: number) {
 			const child = new Map<string, (event: unknown, context: typeof ctx) => unknown>();

@@ -161,6 +161,8 @@ interface FeedApi {
 	appendEntry?(customType: string, data?: unknown): void;
 	setModel?(model: unknown): Promise<boolean>;
 	setThinkingLevel?(level: string): void;
+	getActiveTools?(): unknown;
+	setActiveTools?(names: string[]): Promise<void> | void;
 	sendMessage?(message: { customType: string; content: string; display: boolean }, options?: { triggerTurn?: boolean; deliverAs?: "aside" }): void;
 	// omp 19: `deliverAs: "aside"` starts a turn when idle and joins a running one after its tool calls;
 	// `attribution: "agent"` records another agent, not the user, as the author.
@@ -3367,6 +3369,20 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	const isOmp = (pane: Obj): pane is Obj & { omp_session_file: string } =>
 		typeof pane.omp_session_file === "string" && pane.omp_session_file !== "" && pane.exited == null;
+	// Subagents neither spawn nor hand off (user, 2026-11-30). The pane and
+	// its inbox belong to the main session: a subagent's spawn named its own
+	// session as the lead, which no feed lists, so Simul showed the worker as
+	// "Lead closed" at once; its handoff went out as the main agent's, so the
+	// reply reached the main agent, not the subagent. A subagent's
+	// session_start hides both tools, and both refuse a call that still comes
+	// (an eval cell's `tool.spawn(…)`).
+	const SUB_TOOLS = ["spawn", "handoff"];
+	const inSub = (ctx: FeedCtx | undefined) => ctx?.agent?.kind === "sub" || role === "sub";
+	const refuseInSub = (tool: "spawn" | "handoff", ctx: FeedCtx | undefined) => {
+		if (!inSub(ctx)) return;
+		throw new Error(`${tool} is not available in a subagent. Put what you need in your result: `
+			+ `the agent that started you can ${tool === "spawn" ? "start an agent" : "send the message"}.`);
+	};
 	// The handoff tool's delivery, also the automatic report's (below): a
 	// report passes `ready`, its last check right before the message goes,
 	// with the session that the receiving pane runs then; the report goes
@@ -3420,8 +3436,10 @@ export default function simulFeed(pi: FeedApi) {
 				+ "a busy receiver reads it after its running tool calls, also after an open ask form.",
 			parameters: z.object({ to: z.string(), text: z.string(),
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
-			execute: async (_id: string, params: HandoffArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) =>
-				handed(await deliver(params, undefined, signal), ctx),
+			execute: async (_id: string, params: HandoffArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) => {
+				refuseInSub("handoff", ctx);
+				return handed(await deliver(params, undefined, signal), ctx);
+			},
 		});
 		sendHandoff = (params: HandoffArgs, ready: (session: string, id: string) => boolean) => deliver(params, ready);
 		pi.registerTool<SpawnArgs>({
@@ -3434,6 +3452,7 @@ export default function simulFeed(pi: FeedApi) {
 				place: z.enum(["tab", "right", "down"]).optional().default("tab"), model: z.string().optional(),
 				keep_open: z.boolean().optional().default(false) }),
 			async execute(_id: string, params: SpawnArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) {
+				refuseInSub("spawn", ctx);
 				const from = process.env.TERN_PANE;
 				if (!from || !/^[0-9]+$/.test(from)) throw new Error("spawn requires a Tern pane (TERN_PANE is missing).");
 				const socket = process.env.TERN_PANE_SOCKET;
@@ -3496,18 +3515,23 @@ export default function simulFeed(pi: FeedApi) {
 			},
 		});
 	}
-	pi.on("tool_call", async event => {
+	pi.on("tool_call", async (event, ctx) => {
 		try {
 			const call = obj(event);
 			const command = obj(call?.input)?.command;
 			if (call?.toolName !== "bash" || typeof command !== "string" || !process.env.TERN_PANE) return;
-			if (spawnsOmp(command)) return { block: true, reason: "This starts an omp agent in a Tern pane. Use the spawn tool instead "
-				+ "(spawn(prompt=..., reports_to=\"me\" or \"user\")), so Simul knows who started it and whom it reports to." };
+			const sub = inSub(ctx);
+			if (spawnsOmp(command)) return { block: true, reason: sub
+				? "This starts an omp agent in a Tern pane, which a subagent cannot do. Put what you need in your result: the agent that started you can start an agent."
+				: "This starts an omp agent in a Tern pane. Use the spawn tool instead "
+					+ "(spawn(prompt=..., reports_to=\"me\" or \"user\")), so Simul knows who started it and whom it reports to." };
 			const targets = handsOf(command, true).filter(pane => pane !== Number(process.env.TERN_PANE));
 			if (targets.length === 0) return;
 			const panes = await inspect();
 			const target = panes.find(pane => targets.includes(Number(pane.pane)) && isOmp(pane));
-			if (target) return { block: true, reason: `Pane ${target.pane} is an omp agent. Use the handoff tool instead of tern send or tern run.` };
+			if (target) return { block: true, reason: sub
+				? `Pane ${target.pane} is an omp agent, and a subagent cannot send it prompts. Put the message in your result: the agent that started you can send it.`
+				: `Pane ${target.pane} is an omp agent. Use the handoff tool instead of tern send or tern run.` };
 		} catch (err) { report(pi, "handoff bash guard", err); }
 		return undefined;
 	});
@@ -3691,6 +3715,12 @@ export default function simulFeed(pi: FeedApi) {
 		const start = startWith;
 		try {
 			if (bind(ctx) === "main" && start !== null) await startOn(pi, ctx, start);
+			else if (inSub(ctx)) {
+				const active = await pi.getActiveTools?.();
+				if (Array.isArray(active) && active.some(name => SUB_TOOLS.includes(name))) {
+					await pi.setActiveTools?.(active.filter((name): name is string => typeof name === "string" && !SUB_TOOLS.includes(name)));
+				}
+			}
 		} catch (err) {
 			report(pi, "session_start", err);
 		} finally {

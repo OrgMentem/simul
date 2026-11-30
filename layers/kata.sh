@@ -3,11 +3,12 @@
 # docs/reference/layer-providers.md). Simul writes the project folders on
 # stdin; for each folder that a kata project binds (kata's own lookup:
 # .kata.toml at or above the folder, else a registered Git remote), this
-# answers the counts of ready and open issues, and lists the ready issues
-# (or, with the option show=open, every open issue), lowest priority number
-# first. A tap on an issue drafts a first message for a new agent in that
-# folder: you review it and start the agent; the agent claims the issue. The
-# provider only reads: it never writes to kata.
+# answers the counts of ready and open issues, each with its issues as
+# lines (`lines: true`), lowest priority number first: the layer's sheet
+# shows a fact's lines when you check its Row box. A tap on an issue drafts
+# a first message for a new agent in that folder: you review it and start
+# the agent; the agent claims the issue. The provider only reads: it never
+# writes to kata.
 #
 # Per folder it runs `kata ready` and `kata list --status open`, both with
 # --limit 0 (the list stops at 200 rows without it), --workspace and --json.
@@ -64,20 +65,19 @@ trap 'exit 1' HUP INT TERM
 cat >"$tmp/req"
 jq -e 'type == "object"' "$tmp/req" >/dev/null 2>&1 || fail "the request is not a JSON object"
 jq -r '.dirs[]? | select(type == "string" and startswith("/") and (test("\n") | not))' "$tmp/req" | sort -u >"$tmp/dirs"
-show=$(jq -r 'if .options.show == "open" then "open" else "ready" end' "$tmp/req")
 
-# The chip, the cols, the view, the option and the header's refresh. A run
-# replaces the cols, the view and the header actions, so every answer
-# carries them.
+# The chip, the cols, the view and the header's refresh. A run replaces the
+# cols, the view and the header actions, so every answer carries them. By
+# default the header and the row show the ready count, and the row lists
+# the ready issues; check Open's Row box for the blocked issues too.
 chip='{
-	"simul_layer": 2, "label": "kata", "icon": "list-checks",
+	"simul_layer": 3, "label": "kata", "icon": "list-checks",
 	"title": "Ready work in the kata project of each folder", "every": 120,
-	"options": { "show": { "label": "Show", "values": ["ready", "open"], "default": "ready" } },
 	"cols": [
-		{ "id": "ready", "label": "Ready", "kind": "num", "unit": "ready" },
-		{ "id": "open", "label": "Open", "kind": "num", "unit": "open" }
+		{ "id": "ready", "label": "Ready", "kind": "num", "unit": "ready", "lines": true },
+		{ "id": "open", "label": "Open", "kind": "num", "unit": "open", "lines": true }
 	],
-	"view": { "shape": "list", "facts": ["ready", "open"] },
+	"view": { "shape": "list", "facts": ["ready"], "head": ["ready"] },
 	"actions": [{ "kind": "refresh" }]
 }'
 
@@ -90,8 +90,8 @@ EOF
 fi
 
 # One folder's two reads, as a record for the answer ($f.json) or a failure
-# ($f.fail). The issues are checked, sorted, clipped to 64 and given their
-# draft here; the counts come before the clip.
+# ($f.fail). The issues are checked, and each list sorted, clipped to 64 and
+# given its drafts here; the counts come before the clip.
 FOLDER_JQ='
 	def issues($what):
 		if length != 1 or (.[0] | type) != "object" then error("\($what): the answer is not one JSON object") else .[0] end
@@ -120,6 +120,7 @@ FOLDER_JQ='
 				+ (if (.owner // "") != "" then [.owner] else [] end) | join(" · ")) }
 		+ (if .priority == 0 then { tone: "bad" } elif .priority == 1 then { tone: "warn" } else {} end)
 		+ { tap: $draft, actions: [$draft] };
+	def list($dir): to_entries | sort_by([(.value | rank), .key]) | map(.value) | .[0:64] | map(item($dir));
 	($r | issues("kata ready")) as $ready
 	| ($o | issues("kata list")) as $open
 	| ($ready | map(.priority) | if any(. == 0) then 3 elif any(. == 1) then 2 elif length > 0 then 1 else 0 end) as $weight
@@ -131,8 +132,7 @@ FOLDER_JQ='
 			vals: { ready: ($ready | length), open: ($open | length) },
 			weight: $weight,
 			title: ("kata\(if $project != "" then " project \($project)" else "" end): \($ready | length) ready · \($open | length) open"),
-			items: (if $show == "open" then $open else $ready end
-				| to_entries | sort_by([(.value | rank), .key]) | map(.value) | .[0:64] | map(item($dir)))
+			lines: { ready: ($ready | list($dir)), open: ($open | list($dir)) }
 		} + (if ($ready | length) == 0 then { quiet: true } else {} end)) }'
 
 # The message of a failed kata call: its JSON error, else its first line.
@@ -163,7 +163,7 @@ fetch() {
 		printf '%s: kata list exited %s: %s\n' "$d" "$rc" "$(why "$f.open.err")" >"$f.fail"
 		return 0
 	fi
-	if ! jq -n -c --arg dir "$d" --arg show "$show" --slurpfile r "$f.ready" --slurpfile o "$f.open" "$FOLDER_JQ" >"$f.json" 2>"$f.jq.err"; then
+	if ! jq -n -c --arg dir "$d" --slurpfile r "$f.ready" --slurpfile o "$f.open" "$FOLDER_JQ" >"$f.json" 2>"$f.jq.err"; then
 		rm -f "$f.json"
 		m=$(sed -n -e 's/^jq: error (at [^)]*): //p' "$f.jq.err" | head -n 1 | cut -c 1-300)
 		printf '%s: %s\n' "$d" "${m:-kata answered something that is not JSON}" >"$f.fail"

@@ -67,8 +67,7 @@ run() {
 	set -e
 	[ -z "$(ls -A "$tmp/run/tmp")" ] || fail "$name left temporary files: $(ls -A "$tmp/run/tmp")"
 }
-req() { jq -n -c --arg show "${SHOW:-}" '{ simul_layer: 1, dirs: $ARGS.positional, forge: [] }
-	+ (if $show != "" then { options: { show: $show } } else {} end)' --args "$@"; }
+req() { jq -n -c '{ simul_layer: 1, dirs: $ARGS.positional, forge: [] }' --args "$@"; }
 rc() { cat "$tmp/run/$1.rc"; }
 # A failed run: exit 1, nothing on stdout, the folder named on stderr.
 refused() {
@@ -79,17 +78,18 @@ refused() {
 	grep -qF -- "$why" "$tmp/run/$name.err" || fail "$name: stderr does not say '$why': $(cat "$tmp/run/$name.err")"
 }
 
-# --- Describe: the chip, its cols, view, option and refresh; no kata call.
+# --- Describe: the chip, its cols with lines, view and refresh; no option
+# and no kata call.
 run describe -- '{"simul_layer":1,"dirs":[],"forge":[]}'
 [ "$(rc describe)" = 0 ] || fail "describe exited $(rc describe): $(cat "$tmp/run/describe.err")"
 jq -e '
-	.simul_layer == 2 and .label == "kata" and .icon == "list-checks" and (.title | type == "string" and length > 0) and .every == 120
-	and .options == { show: { label: "Show", values: ["ready", "open"], default: "ready" } }
-	and ([.cols[] | { id, kind }] == [{ id: "ready", kind: "num" }, { id: "open", kind: "num" }])
-	and .view == { shape: "list", facts: ["ready", "open"] } and .actions == [{ kind: "refresh" }]
+	.simul_layer == 3 and .label == "kata" and .icon == "list-checks" and (.title | type == "string" and length > 0) and .every == 120
+	and has("options") == false
+	and ([.cols[] | { id, kind, lines }] == [{ id: "ready", kind: "num", lines: true }, { id: "open", kind: "num", lines: true }])
+	and .view == { shape: "list", facts: ["ready"], head: ["ready"] } and .actions == [{ kind: "refresh" }]
 	and has("dirs") == false' "$tmp/run/describe.out" >/dev/null || fail "describe answer: $(cat "$tmp/run/describe.out")"
 [ ! -s "$tmp/run/describe.log" ] || fail "describe called kata: $(cat "$tmp/run/describe.log")"
-echo "ok   describe: chip, cols, view, option show and the header refresh, without a kata call"
+echo "ok   describe: chip, cols with lines, view and the header refresh, no option, without a kata call"
 
 # --- A run: two folders that share one project, another project, an empty
 # project and two folders with no binding.
@@ -105,31 +105,35 @@ jq -e --slurpfile chip "$tmp/run/describe.out" '
 jq -e --arg w "$w" '(.dirs | keys) == ["\($w)/api", "\($w)/app", "\($w)/empty", "\($w)/site"]' "$out" >/dev/null \
 	|| fail "folders: $(jq -c '.dirs | keys' "$out")"
 echo "ok   run: folders with no binding (none found, Git folder with no or an unknown remote) get no entry and no error"
-# Order by priority (0 first, none last), tones, the qualified id, P<n> and
-# the owner in sub; the key is the UID.
+# Each col's lines: order by priority (0 first, none last), tones, the
+# qualified id, P<n> and the owner in sub; the key is the UID. Open lists
+# the blocked P0 too, first. No items outside the lines.
 jq -e --arg w "$w" '.dirs["\($w)/app"] as $a | .dirs["\($w)/site"] as $s |
-	($a.items | map({ key, text, sub, tone })) == [
+	($a.lines.ready | map({ key, text, sub, tone })) == [
 		{ key: "01M81VZ1MPX3CX29VVNT5NM5W8", text: "Fix the login race", sub: "demo#m5w8 · P0", tone: "bad" },
 		{ key: "01M81VZ1NAB67E9MB4XCRAEX5C", text: "Write retry test", sub: "demo#ex5c · P1 · alice", tone: "warn" },
 		{ key: "01M81VZ1NYW7V7KQD4E0Q17FQM", text: "Tidy the readme", sub: "demo#7fqm", tone: null }]
-	and ($s.items | map({ key, sub, tone })) == [
+	and ($a.lines.open | length) == 4
+	and ($s.lines.ready | map({ key, sub, tone })) == [
 		{ key: "01M81W3KB2JR6S9TQ1M4F7G3XE", sub: "site#g3xe · P2 · bob", tone: null },
-		{ key: "01M81W3KA1HZ7C2WQ5V0N8D4PK", sub: "site#d4pk · P3", tone: null }]' "$out" >/dev/null \
-	|| fail "items: $(jq -c '.dirs | map_values(.items | map({ key, sub, tone }))' "$out")"
-echo "ok   items: lowest priority number first, none last; tones bad (P0) and warn (P1); UID keys"
+		{ key: "01M81W3KA1HZ7C2WQ5V0N8D4PK", sub: "site#d4pk · P3", tone: null }]
+	and ($s.lines.open | map([.sub, .tone])) == [["site#j2yf · P0", "bad"], ["site#g3xe · P2 · bob", null], ["site#d4pk · P3", null]]
+	and all(.dirs[]; has("items") | not)' "$out" >/dev/null \
+	|| fail "lines: $(jq -c '.dirs | map_values(.lines | map_values(map({ key, sub, tone })))' "$out")"
+echo "ok   lines: ready and open issues, lowest priority number first, none last; tones bad (P0) and warn (P1); UID keys"
 # Counts, weight and quiet: ready P0 weighs 3; ready P2/P3 only weigh 1 even
 # with an open (blocked) P0; an empty project is quiet with weight 0.
 jq -e --arg w "$w" '.dirs as $d |
 	$d["\($w)/app"].vals == { ready: 3, open: 4 } and $d["\($w)/app"].weight == 3 and ($d["\($w)/app"] | has("quiet") | not)
 	and $d["\($w)/api"].vals == { ready: 3, open: 4 } and $d["\($w)/api"].weight == 3
 	and $d["\($w)/site"].vals == { ready: 2, open: 3 } and $d["\($w)/site"].weight == 1
-	and $d["\($w)/empty"] == { vals: { ready: 0, open: 0 }, weight: 0, quiet: true, items: [], title: "kata: 0 ready · 0 open" }' "$out" >/dev/null \
-	|| fail "counts: $(jq -c '.dirs | map_values(del(.items))' "$out")"
+	and $d["\($w)/empty"] == { vals: { ready: 0, open: 0 }, weight: 0, quiet: true, lines: { ready: [], open: [] }, title: "kata: 0 ready · 0 open" }' "$out" >/dev/null \
+	|| fail "counts: $(jq -c '.dirs | map_values(del(.lines))' "$out")"
 echo "ok   vals, weight 3/1/0 and quiet only with nothing ready"
 # Totals: strings, and the project two folders share counts once.
 jq -e '.totals == [{ label: "Ready", value: "5" }, { label: "Open", value: "7" }]' "$out" >/dev/null || fail "totals: $(jq -c .totals "$out")"
 echo "ok   totals: string values; a project that two folders share counts once"
-# Each item: one draft action, the same as its tap, in its own folder, with
+# Each line: one draft action, the same as its tap, in its own folder, with
 # the prompt of the brief.
 expected=$(cat <<'EOF'
 Work on kata issue demo#m5w8: Fix the login race
@@ -139,12 +143,12 @@ When the work is verified, close it with evidence (`kata close demo#m5w8 --done 
 EOF
 )
 jq -e --arg w "$w" --arg prompt "$expected" '
-	all(.dirs | to_entries[]; .key as $dir | all(.value.items[]; .actions == [.tap]
+	all(.dirs | to_entries[]; .key as $dir | all(.value.lines[][]; .actions == [.tap]
 		and .tap == { kind: "draft", label: "Start", cwd: $dir, prompt: .tap.prompt }
 		and ((.sub | split(" · ")[0]) as $q | .tap.prompt | startswith("Work on kata issue \($q): "))))
-	and .dirs["\($w)/app"].items[0].tap.prompt == $prompt
-	and .dirs["\($w)/api"].items[0].tap.cwd == "\($w)/api"' "$out" >/dev/null || fail "drafts: $(jq -c '.dirs[].items[0].tap' "$out")"
-echo "ok   every item: tap = the one action, a draft Start in its folder with the full prompt"
+	and .dirs["\($w)/app"].lines.ready[0].tap.prompt == $prompt
+	and .dirs["\($w)/api"].lines.ready[0].tap.cwd == "\($w)/api"' "$out" >/dev/null || fail "drafts: $(jq -c '.dirs[].lines.ready[0].tap' "$out")"
+echo "ok   every line: tap = the one action, a draft Start in its folder with the full prompt"
 # The calls: ready and list, each with --limit 0, --workspace and --json; no
 # list for a folder with no binding.
 sort "$tmp/run/full.log" >"$tmp/run/full.calls"
@@ -160,29 +164,17 @@ sort "$tmp/run/full.log" >"$tmp/run/full.calls"
 } | sort | diff - "$tmp/run/full.calls" >/dev/null || fail "kata calls: $(cat "$tmp/run/full.calls")"
 echo "ok   kata calls: ready and list with --limit 0, --workspace and --json; one call for an unbound folder"
 
-# --- The option show=open lists every open issue, the blocked P0 first.
-run open -- "$(SHOW=open req "$w/site")"
-[ "$(rc open)" = 0 ] || fail "show=open exited $(rc open): $(cat "$tmp/run/open.err")"
-jq -e --arg w "$w" '.dirs["\($w)/site"] as $s | ($s.items | map([.sub, .tone])) == [
-	["site#j2yf · P0", "bad"], ["site#g3xe · P2 · bob", null], ["site#d4pk · P3", null]]
-	and $s.vals == { ready: 2, open: 3 } and $s.weight == 1' "$tmp/run/open.out" >/dev/null \
-	|| fail "show=open: $(jq -c '.dirs[] | { vals, weight, items: (.items | map([.sub, .tone])) }' "$tmp/run/open.out")"
-echo "ok   show=open: every open issue by priority; counts and weight stay those of ready work"
-
 # --- 201 open issues: counted before the clip, the P0 past row 200 first.
 # The stub stops at 200 rows without --limit, as kata does.
 KATA_STUB_MAP=$map KATA_STUB_CASES=$fixtures/cases "$fixtures/kata" list --workspace "$w/many" --json >"$tmp/run/default.json"
 jq -e '(.issues | length) == 200 and .truncated == true' "$tmp/run/default.json" >/dev/null || fail "the stub's default list did not stop at 200"
 run many -- "$(req "$w/many")"
-run many-open -- "$(SHOW=open req "$w/many")"
-for n in many many-open; do
-	[ "$(rc $n)" = 0 ] || fail "$n exited $(rc $n): $(cat "$tmp/run/$n.err")"
-	jq -e --arg w "$w" '.dirs["\($w)/many"] as $m | $m.vals == { ready: 201, open: 201 } and $m.weight == 3
-		and ($m.items | length) == 64 and $m.items[0].key == "01MANY00000000000000000201" and $m.items[0].tone == "bad"
-		and $m.items[1].key == "01MANY00000000000000000001"' "$tmp/run/$n.out" >/dev/null \
-		|| fail "$n: $(jq -c '.dirs[] | { vals, weight, n: (.items | length), first: .items[0].key }' "$tmp/run/$n.out")"
-done
-echo "ok   201 open issues: all counted, 64 items, the P0 beyond row 200 first (ready and open)"
+[ "$(rc many)" = 0 ] || fail "many exited $(rc many): $(cat "$tmp/run/many.err")"
+jq -e --arg w "$w" '.dirs["\($w)/many"] as $m | $m.vals == { ready: 201, open: 201 } and $m.weight == 3
+	and all($m.lines.ready, $m.lines.open; length == 64 and .[0].key == "01MANY00000000000000000201" and .[0].tone == "bad"
+		and .[1].key == "01MANY00000000000000000001")' "$tmp/run/many.out" >/dev/null \
+	|| fail "many: $(jq -c '.dirs[] | { vals, weight, lines: (.lines | map_values({ n: length, first: .[0].key })) }' "$tmp/run/many.out")"
+echo "ok   201 open issues: all counted, 64 lines in each list, the P0 beyond row 200 first"
 
 # --- Failures: each one exits 1 and names its folder; never an empty list.
 run missing -- "$(req "$w/app" "$w/missing")"
@@ -242,7 +234,7 @@ done
 echo "ok   kata or jq not on the PATH: exit 1 with one line on stderr"
 
 # --- Simul's parser takes the provider's actual answers (describe, then the
-# full run): every col, value, total, item, tap and draft survives.
+# full run): every col, value, total, line, tap and draft survives.
 cp -R lib "$tmp/lib"
 long_string() {
 	local eq="=" text
@@ -285,9 +277,10 @@ check(Layers.provider_take("kata", describe, false) == nil, "the describe answer
 check(Layers.provider_take("kata", full, true, nil, true) == nil, "the run is refused")
 local p = Layers.provider("kata") :: any
 check(p.label == "kata" and p.icon == "list-checks" and p.every == 120, "chip")
-check(#p.options == 1 and p.options[1].id == "show" and p.options[1].values[1] == "ready" and p.options[1].values[2] == "open" and p.options[1].default == "ready", "option show")
+check(p.options == nil, "no option")
 check(#p.cols == 2 and p.cols[1].id == "ready" and p.cols[2].id == "open" and p.cols[1].kind == nil and p.cols[2].kind == nil, "cols (num)")
-check(p.view.shape == "list" and p.view.facts[1] == "ready" and p.view.facts[2] == "open", "view")
+check(p.cols[1].lines == true and p.cols[2].lines == true, "cols with lines")
+check(p.view.shape == "list" and #p.view.facts == 1 and p.view.facts[1] == "ready" and #p.view.head == 1 and p.view.head[1] == "ready", "view")
 check(#p.actions == 1 and p.actions[1].kind == "refresh", "the header refresh")
 check(#p.totals == #full.totals, "totals kept")
 for i, t in full.totals do
@@ -300,18 +293,22 @@ for dir, raw in full.dirs do
 	check(f ~= nil, "folder " .. dir)
 	check(f.vals.ready == raw.vals.ready and f.vals.open == raw.vals.open, "vals " .. dir)
 	check(f.quiet == raw.quiet and f.weight == raw.weight and f.title == raw.title, "quiet, weight, title " .. dir)
-	check(#(f.items or {}) == #raw.items, "every item of " .. dir)
-	for i, it in raw.items do
-		local got = f.items[i]
-		check(got.key == it.key and got.text == it.text and got.sub == it.sub and got.tone == it.tone, `item {i} of {dir}`)
-		for _, a in { got.tap, (got.actions or {})[1] } do
-			check(a ~= nil and #got.actions == 1, `tap and action of item {i} of {dir}`)
-			check(a.kind == "draft" and a.label == "Start" and a.cwd == dir and a.prompt == it.tap.prompt, `draft of item {i} of {dir}`)
+	check(f.items == nil, "no items outside the lines of " .. dir)
+	for _, id in { "ready", "open" } do
+		local got_list = (f.lines or {})[id] or {}
+		check(#got_list == #raw.lines[id], `every {id} line of {dir}`)
+		for i, it in raw.lines[id] do
+			local got = got_list[i]
+			check(got.key == it.key and got.text == it.text and got.sub == it.sub and got.tone == it.tone, `{id} line {i} of {dir}`)
+			for _, a in { got.tap, (got.actions or {})[1] } do
+				check(a ~= nil and #got.actions == 1, `tap and action of {id} line {i} of {dir}`)
+				check(a.kind == "draft" and a.label == "Start" and a.cwd == dir and a.prompt == it.tap.prompt, `draft of {id} line {i} of {dir}`)
+			end
 		end
 	end
 end
 check(folders == 4, "four folders")
-print("ok   Layers.provider_take keeps every col, value, total, item, tap and draft of the actual answer")
+print("ok   Layers.provider_take keeps every col, value, total, line, tap and draft of the actual answer")
 LUA
 } >"$tmp/take.luau"
 (cd "$tmp" && luau take.luau) || fail "Layers.provider_take did not take the answer"

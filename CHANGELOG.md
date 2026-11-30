@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.307.0
+
+- **kata's sheet has one kind of control** (user, 2026-11-30). The kata
+  layer had a **Show** toggle (ready or open) beside the Ready and Open
+  boxes, so its sheet seemed to ask the same thing twice. Show is gone:
+  Ready and Open each carry their issues as lines, and a value's **Row**
+  box lists its issues under the row. By default the header and the row
+  show Ready; check Open's **Row** box to list the blocked issues as well.
+  An issue that both lists hold shows once. If you chose **Show: open**,
+  check Open's **Row** box for the same list.
+- **Checks.** `tests/kata_layer.test.sh` checks the cols' lines, both
+  lists by priority, and that the answer has no option and no items.
+
 ## Changes in 0.306.0
 
 - **Rules between a project header's layers** (user, 2026-11-30). A thin

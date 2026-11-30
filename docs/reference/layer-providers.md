@@ -518,17 +518,19 @@ the link.
 
 Simul comes with a provider for [kata](https://github.com/kenn-io/kata), a
 local issue tracker. It is an example of a ledger as a layer: it reads and
-drafts, and it never writes to the ledger. For each project folder that a
+drafts, and it never writes to kata. For each project folder that a
 kata project binds, it sends two values, **Ready** (open issues that
-nothing blocks) and **Open**, and lists the ready issues as items. The
-lowest priority number comes first; issues with no priority come last.
-Each item shows the title, then the issue's id (`project#abc4`), its
-priority and its owner. A P0 issue has the tone `bad` and a P1 issue `warn`. Its
-option **Show** (`ready` or `open`, default `ready`) lists every open
-issue instead. Its card in cards by layer is a list, and its header has a
-refresh button.
+nothing blocks) and **Open**. Each value has its issues as
+[lines](#lines-for-a-column): check a value's **Row** box in the layer's
+sheet to list its issues under the row. By default the header and the
+row show Ready; check Open's **Row** box to list the blocked issues as
+well. Simul shows an issue that both lists hold once. The lowest
+priority number comes first; issues with no priority come last. Each
+issue shows the title, then its id (`project#abc4`), its priority and its
+owner. A P0 issue has the tone `bad` and a P1 issue `warn`. Its card in
+cards by layer is a list, and its header has a refresh button.
 
-Select an item to open the new-agent form in that folder with a first
+Select an issue to open the new-agent form in that folder with a first
 message. The message tells the agent to read the issue with `kata show`,
 to claim it with `kata claim` if nobody owns it, and to close it with
 evidence when the work is verified. You review the message and open the new

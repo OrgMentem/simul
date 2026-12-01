@@ -1,7 +1,7 @@
 schema = 1
 id = "simul"
 name = "Simul"
-version = "0.313.0"
+version = "0.314.0"
 description = "Simul shows which coding agents need you and whose cache goes cold first. Reply from a card, open a new agent, or resume a session. Projects shows cards by project or by layer: agents, Git changes and other project facts."
 icon = "app-omp"
 host = "host.luau"
@@ -30,3 +30,6 @@ id = "roster"
 title = "Simul"
 icon = "app-omp"
 palette = false
+# Tern 0.9.40: the roster always has a tab of its own. What opens from it (a
+# file, a run's browser or terminal) opens in a new tab, not beside it.
+fullscreen = true

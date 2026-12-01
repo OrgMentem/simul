@@ -312,8 +312,8 @@ command keeps running in no tab. Tern's deck and the Run row show it:
   when it failed. Select a fact to open its address, or its terminal.
 - Each run has a line with its buttons. A moving play icon marks a start.
   A check or a stop icon marks an ended run, with its age. The buttons are **Open** (its
-  local address, in a browser beside Simul), **Log** (its terminal beside
-  Simul; **Hide** puts it back in the deck), and **Stop** (`⌃C`). A run
+  local address, in a browser in a new tab), **Log** (its terminal in a new
+  tab; **Hide** puts it back in the deck), and **Stop** (`⌃C`). A run
   that ended has **↻** to run it again in a new terminal, and **✕** to
   close the terminal. The old terminal closes with **↻** only when it is
   in the deck, runs nothing, and you never opened it with **Log**: a

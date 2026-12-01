@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.314.0
+
+- **Simul keeps its tab to itself.** The roster block is `fullscreen`
+  (Tern 0.9.40): Tern always gives it a tab of its own and never splits
+  it. A file, a run's browser or its terminal that Simul used to open
+  beside the roster now opens in a new tab.
+
 ## Changes in 0.313.0
 
 - **Swipe decks.** omp 19.4 (Tern 0.9.40) can ask a run of yes/no

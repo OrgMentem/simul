@@ -352,7 +352,7 @@ Each action has a `kind`:
 | Kind | What a tap does | Fields |
 | --- | --- | --- |
 | `draft` | Opens the new-agent form. You review the prompt and open the new agent yourself. | `prompt` (at most 8000 characters; line breaks stay), or `prompt_from: "run"` and `key` to [request a draft on tap](#request-a-draft-on-tap). Omit both prompt fields to open a blank draft. `cwd` is an absolute folder; it defaults to the folder of the line or item. A header draft must supply it in the action or the draft reply. |
-| `open` | Opens the file in Tern's editor, beside Simul. | `path` (an absolute path). Required. |
+| `open` | Opens the file in Tern's editor, in a new tab (Simul keeps its tab to itself). | `path` (an absolute path). Required. |
 | `refresh` | Runs the provider again at once, for all its folders. | None. |
 | `link` | Opens a link through Tern's link route on the Mac: a web page, as Tern opens any link, or a link that a Tern plugin claims (for example `rumen-project:<id>` or `tern-forge-queue://queue?repo=owner/name`). | `url`, at most 1024 characters, with no spaces. A web link (`http` or `https`) must name a host. Simul refuses `file:`, `javascript:`, `data:`, `vbscript:`, `blob:` and `about:` links. Required. |
 

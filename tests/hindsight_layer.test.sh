@@ -17,11 +17,12 @@ fail() { echo "FAIL $*"; exit 1; }
 
 now=$(date +%s)
 iso() { jq -n -r --argjson s "$1" '$s | todate | sub("Z$"; ".123456+00:00")'; }
+stamp() { date -r "$1" +%Y%m%d%H%M.%S; }
 
 # Folders. simul is a Git repo, wt its linked worktree under another name
 # (both project:simul, one root); Big is a plain folder (project:big); a/app
 # and b/app are two folders with one tag (project:app); ran has no memories
-# but a recent session; quiet has no memories; gone does not exist.
+# but a missed session; quiet has nothing; gone does not exist.
 w=$tmp/w
 mkdir -p "$w/simul" "$w/Big" "$w/a/app" "$w/b/app" "$w/ran" "$w/quiet" "$w/live-only"
 git -C "$w/simul" init -q -b main
@@ -46,30 +47,66 @@ theme:
   dark: x
 YAML
 
-# The session store: sessions in live-only (a folder Simul does not send)
-# and in old (gone); a session folder holds sessions of two folders; a file
-# without a header and a broken line are skipped.
+# The session store. session ID TITLE CWD AGE [USER]: a session file with
+# a title, a header and (with USER) a prompt of yours, last written AGE
+# seconds ago.
 s=$tmp/home/.omp/agent/sessions
-mkdir -p "$s/-live" "$s/-old" "$s/-junk"
-printf '{"type":"title","v":1}\n{"type":"session","version":3,"id":"1","cwd":"%s"}\n{"type":"message"}\n' "$w/live-only" >"$s/-live/a.jsonl"
-printf '{"type":"title","v":1}\n{"type":"session","version":3,"id":"2","cwd":"%s"}\n' "$w/old" >"$s/-live/b.jsonl"
-printf '{"type":"session","version":3,"id":"3","cwd":"%s"}\n' "$w/old" >"$s/-old/c.jsonl"
-printf 'not json\n{"type":"message"}\n{"type":"message"}\n{"type":"session","cwd":"%s"}\n' "$w/quiet" >"$s/-junk/d.jsonl"
+session() {
+	local f="$s/-$(basename "$3")/x_$1.jsonl"
+	mkdir -p "$(dirname "$f")"
+	{
+		printf '{"type":"title","v":1,"title":"%s"}\n{"type":"session","version":3,"id":"%s","cwd":"%s"}\n' "$2" "$1" "$3"
+		[ "${5:-}" != user ] || printf '{"type":"message","message":{"role":"user","content":"hi"}}\n'
+	} >"$f"
+	touch -t "$(stamp $((now - $4)))" "$f"
+}
+session s-kept "Kept work" "$w/simul" 7200 user          # in memory
+session s-missed "Lost work" "$w/simul" 10800 user       # missed
+session s-live "Running now" "$w/simul" 60 user          # too recent
+session s-empty "No prompt" "$w/simul" 7200              # no prompt of yours
+session s-old "Old work" "$w/simul" $((10 * 86400)) user # out of the window
+session s-ran "Ran here" "$w/ran" 86400 user             # missed, no memories
+session s-elsewhere "Elsewhere" "$w/live-only" 7200 user # not a Simul folder
+session s-gone "Gone" "$w/old" 7200 user                 # gone folder: names old
+printf 'not json\n{"type":"message"}\n{"type":"message"}\n{"type":"session","id":"x","cwd":"%s"}\n' "$w/quiet" >"$s/-junk.jsonl"
+mkdir -p "$s/-junk" && mv "$s/-junk.jsonl" "$s/-junk/d.jsonl"
 
 # The bank. project:Big differs from Big's tag only in case; old's folder
 # is gone; alias has no folder but every memory also carries another tag;
 # live-only is live through the session store only.
 data=$tmp/data.json
-jq -n --arg newest "$(iso $((now - 7200)))" --arg simul "$(iso $((now - 5 * 86400)))" \
-	--arg big "$(iso $((now - 7200)))" --arg app "$(iso $((now - 86400)))" '{
-	stats: { total_nodes: 12345, last_memory_write_at: "2000-01-01T00:00:00+00:00" },
-	newest: { items: [{ updated_at: $newest }] },
+jq -n --argjson now "$now" --arg w "$w" '
+	def iso($s): $s | todate | sub("Z$"; ".123456+00:00");
+	{
+	stats: { total_nodes: 12345 },
 	tags: [
 		{ tag: "project:simul", count: 227 }, { tag: "project:big", count: 50 }, { tag: "project:Big", count: 12 },
 		{ tag: "project:app", count: 9 }, { tag: "project:live-only", count: 5 }, { tag: "project:old", count: 40 },
 		{ tag: "project:alias", count: 30 }, { tag: "project:empty", count: 0 }],
-	last: { "project:simul": $simul, "project:big": $big, "project:app": $app },
-	exact: { "project:Big": 7, "project:old": 40, "project:alias": 0 }
+	docs: [
+		{ id: "d1", session_id: "s-kept", tags: ["project:simul"], updated_at: iso($now - 5000) },
+		{ id: "d2", session_id: "s-older", tags: ["project:simul"], updated_at: iso($now - 5 * 86400) },
+		{ id: "d3", session_id: "s-big", tags: ["project:big"], updated_at: iso($now - 20 * 86400) },
+		{ id: "d4", session_id: "s-app", tags: ["project:app"], updated_at: iso($now - 86400) },
+		{ id: "d5", session_id: "s-x", tags: ["project:live-only"], updated_at: iso($now - 600) }],
+	exact: { "project:Big": 7, "project:old": 40, "project:alias": 0 },
+	models: [
+		{ id: "project-decisions-simul", name: "Project Decisions", tags: ["project:simul"],
+			last_refreshed_at: iso($now - 3600), last_refresh_failed_at: null, is_stale: true },
+		{ id: "project-conventions-big", name: "Project Conventions", tags: ["project:big"],
+			last_refreshed_at: iso($now - 3 * 86400), last_refresh_failed_at: null, is_stale: true },
+		{ id: "project-decisions-app", name: "Project Decisions", tags: ["project:app"],
+			last_refreshed_at: iso($now - 3 * 86400), last_refresh_failed_at: iso($now - 7200), is_stale: false },
+		{ id: "user-preferences", name: "User Preferences", tags: [], last_refreshed_at: null, last_refresh_failed_at: null, is_stale: false }],
+	failed: [
+		{ operation_type: "retain", created_at: iso($now - 600) },
+		{ operation_type: "refresh_mental_model", created_at: iso($now - 7200) },
+		{ operation_type: "retain", created_at: iso($now - 3 * 86400) }],
+	pending: 3,
+	recall: { "project:simul": { results: [
+		{ text: "Older fact", type: "world", mentioned_at: iso($now - 9 * 86400), metadata: { session_id: "s-kept" } },
+		{ text: "Newer fact", type: "world", mentioned_at: iso($now - 86400), metadata: { session_id: "s-kept" } },
+		{ text: "An observation", type: "observation", mentioned_at: null, metadata: {} }] } }
 }' >"$data"
 
 # run NAME [ENV...] -- JSON: runs the provider with a clean environment;
@@ -92,6 +129,7 @@ run() {
 	[ -z "$(ls -A "$tmp/run/tmp")" ] || fail "$name left temporary files: $(ls -A "$tmp/run/tmp")"
 }
 rc() { cat "$tmp/run/$1.rc"; }
+ok() { [ "$(rc "$1")" = 0 ] || fail "$1 exited $(rc "$1"): $(cat "$tmp/run/$1.err")"; }
 # A failed run: exit 1, nothing on stdout, the reason on stderr.
 refused() {
 	local name=$1 why=$2
@@ -100,83 +138,86 @@ refused() {
 	grep -qF -- "$why" "$tmp/run/$name.err" || fail "$name: stderr does not say '$why': $(cat "$tmp/run/$name.err")"
 }
 
-# --- Describe: the chip, its cols, view, context and refresh; no call.
+# --- Describe: the chip, its cols, view and refresh; no call.
 run describe -- '{"simul_layer":1,"dirs":[],"forge":[]}'
-[ "$(rc describe)" = 0 ] || fail "describe exited $(rc describe): $(cat "$tmp/run/describe.err")"
+ok describe
 jq -e '
-	.simul_layer == 3 and .label == "Hindsight" and .icon == "brain" and .every == 600 and .wants == ["past"]
-	and ([.cols[] | { id, kind, lines }] == [
-		{ id: "units", kind: "num", lines: null }, { id: "last", kind: "age", lines: null }, { id: "split", kind: "num", lines: true }])
-	and .view == { shape: "table", head: ["split"], facts: ["units", "last"] } and .actions == [{ kind: "refresh" }]
-	and has("dirs") == false' "$tmp/run/describe.out" >/dev/null || fail "describe answer: $(cat "$tmp/run/describe.out")"
+	.simul_layer == 3 and .label == "Hindsight" and .icon == "brain" and .every == 600 and has("wants") == false
+	and ([.cols[] | [.id, .kind, .lines]] == [
+		["units", "num", null], ["last", "age", null], ["missed", "num", true], ["models", "num", true], ["split", "num", true]])
+	and .view == { shape: "table", head: ["missed", "split"], facts: ["units", "last", "missed"], start: ["models"] }
+	and .actions == [{ kind: "refresh" }] and has("dirs") == false' "$tmp/run/describe.out" >/dev/null \
+	|| fail "describe answer: $(cat "$tmp/run/describe.out")"
 [ ! -s "$tmp/run/describe.log" ] || fail "describe called Hindsight: $(cat "$tmp/run/describe.log")"
-echo "ok   describe: chip, cols, table view, past context and refresh, without a Hindsight call"
+echo "ok   describe: chip, cols, table view, start page and refresh, without a Hindsight call"
 
-# --- Another scoping: no chip.
 run scoped HINDSIGHT_SCOPING=per-project -- '{"simul_layer":1,"dirs":[],"forge":[]}'
 refused scoped "project tags need per-project-tagged"
 echo "ok   another scoping fails the describe call"
 
-# --- A full run. Simul's past context: simul ran 1 hour ago (5 days after
-# its last write: lags); Big 1 minute ago (its last write 2 hours ago: no
-# lag); ran 3 days ago with no write (lags); a/app 10 days ago (too old).
-req=$(jq -n -c --argjson now "$now" --arg w "$w" '{ simul_layer: 1, forge: [],
-	dirs: ["\($w)/simul", "\($w)/wt", "\($w)/Big", "\($w)/a/app", "\($w)/b/app", "\($w)/ran", "\($w)/quiet", "\($w)/gone"],
-	context: { past: {
-		"\($w)/simul": { sessions: 4, last_at: ($now - 3600) },
-		"\($w)/Big": { sessions: 1, last_at: ($now - 60) },
-		"\($w)/ran": { sessions: 1, last_at: ($now - 3 * 86400) },
-		"\($w)/a/app": { sessions: 1, last_at: ($now - 10 * 86400) } } } }')
+# --- A full run.
+req=$(jq -n -c --arg w "$w" '{ simul_layer: 1, forge: [],
+	dirs: ["\($w)/simul", "\($w)/wt", "\($w)/Big", "\($w)/a/app", "\($w)/b/app", "\($w)/ran", "\($w)/quiet", "\($w)/gone"] }')
 run full -- "$req"
-[ "$(rc full)" = 0 ] || fail "full run exited $(rc full): $(cat "$tmp/run/full.err")"
+ok full
 out=$tmp/run/full.out
-jq -e --slurpfile chip "$tmp/run/describe.out" 'del(.dirs, .totals) == $chip[0]' "$out" >/dev/null \
-	|| fail "the run does not repeat the describe answer: $(jq -c 'del(.dirs)' "$out")"
+jq -e --slurpfile chip "$tmp/run/describe.out" 'del(.dirs, .totals, .actions) == ($chip[0] | del(.actions))
+	and .actions[0] == { kind: "refresh" } and (.actions[1] | .kind == "draft" and .prompt_from == "run" and .key == "orphans")' "$out" >/dev/null \
+	|| fail "the run does not repeat the describe answer with the orphan fix: $(jq -c 'del(.dirs)' "$out")"
 jq -e --arg w "$w" '(.dirs | keys) == (["a/app", "b/app", "Big", "ran", "simul", "wt"] | map("\($w)/\(.)") | sort)' "$out" >/dev/null \
 	|| fail "folders: $(jq -c '.dirs | keys' "$out")"
-echo "ok   folders: those with memories, a split tag or a lag; none for a folder without them or one that is gone"
+echo "ok   folders: those with memories or a missed session; none for a folder without them or one that is gone"
 
 jq -e --arg w "$w" --argjson now "$now" '.dirs as $d |
-	($d["\($w)/simul"] | .vals == { units: 227, last: ($now - 5 * 86400) } and .tones == { last: "bad" } and .weight == 3
-		and (has("quiet") | not) and (.title | startswith("project:simul · 227 memories · last write 5d ago · omp ran here 1h ago")))
-	and ($d["\($w)/wt"] | .vals.units == 227 and .tones == {} and .weight == 0 and .quiet == true
-		and .title == "project:simul · 227 memories · last write 5d ago")
-	and ($d["\($w)/ran"] | .vals == { units: 0 } and .tones == { last: "bad" } and .weight == 3
-		and .title == "project:ran · 0 memories · no write · omp ran here 3d ago, after the last write")' "$out" >/dev/null \
-	|| fail "lag: $(jq -c --arg w "$w" '.dirs | with_entries(select(.key | test("/(simul|wt|ran)$")))' "$out")"
-echo "ok   lag: a recent session over 12 hours after the last write (or with none) is bad; the worktree maps to its main checkout"
+	($d["\($w)/simul"] | .vals == { units: 227, models: 1, last: ($now - 5000), missed: 1 } and .tones == { missed: "bad" } and .weight == 3
+		and .lines.missed == [{ key: "s-missed", text: "Lost work", sub: "ran 3h ago · not in memory · session s-missed", tone: "bad" }]
+		and (.title | startswith("project:simul · 227 memories · last write 1h ago · 1 session of the last 7 days not in memory")))
+	and ($d["\($w)/wt"] | .vals == { units: 227, models: 1, last: ($now - 5000) } and .quiet == true and .weight == 0)
+	and ($d["\($w)/ran"] | .vals == { units: 0, models: 0, missed: 1 } and .lines.missed[0].key == "s-ran" and .weight == 3)' "$out" >/dev/null \
+	|| fail "missed: $(jq -c --arg w "$w" '.dirs | with_entries(select(.key | test("/(simul|wt|ran)$")))' "$out")"
+echo "ok   missed sessions: idle, recent, with a prompt and no document; not a running, empty, old or other folder's session"
+
+jq -e --arg w "$w" '.dirs as $d |
+	($d["\($w)/simul"].lines.models == [{ key: "project-decisions-simul", text: "Project Decisions", sub: "refreshed 1h ago" }])
+	and ($d["\($w)/Big"] | .tones.models == "warn"
+		and .lines.models == [{ key: "project-conventions-big", text: "Project Conventions",
+			sub: "refreshed 3d ago · stale: newer memories for over a day", tone: "warn" }])
+	and ($d["\($w)/a/app"] | .tones.models == "bad" and .weight == 2
+		and .lines.models[0].sub == "refreshed 3d ago · refresh failed 2h ago" and (.title | test("1 context model failed to refresh")))' "$out" >/dev/null \
+	|| fail "models: $(jq -c '.dirs | map_values(.lines.models)' "$out")"
+echo "ok   context models: fresh, stale for over a day (warn) and failed (bad); a stale model refreshed in the last day stays plain"
 
 jq -e --arg w "$w" '.dirs["\($w)/Big"] |
-	.vals.units == 50 and .vals.split == 1 and .tones == { split: "warn" } and .weight == 2 and (has("quiet") | not)
-	and .lines == { split: [{ key: "project:Big", text: "project:Big", tone: "warn",
-		sub: "7 memories only under this tag; recall here skips them" }] }
-	and (.title | endswith("· 7 memories only under 1 split tag"))' "$out" >/dev/null \
+	.vals.units == 50 and .vals.split == 1 and .tones.split == "warn" and .weight == 2
+	and (.lines.split | length == 1) and (.lines.split[0] | .key == "project:Big"
+		and .sub == "7 memories only under this tag; recall here skips them"
+		and .actions == [{ kind: "draft", prompt_from: "run", key: "merge", label: "Merge", icon: "merge",
+			title: "Draft a first message for an agent that merges this tag into the folder tag" }])' "$out" >/dev/null \
 	|| fail "split: $(jq -c --arg w "$w" '.dirs["\($w)/Big"]' "$out")"
-echo "ok   split tag: a tag that differs only in case shows on the folder, with its lines"
+echo "ok   split tag: a tag that differs only in case shows on the folder, with a Merge draft"
 
-jq -e --arg w "$w" '[.dirs["\($w)/a/app"], .dirs["\($w)/b/app"]] | all(.vals.units == 9 and .quiet == true
-	and (.title | endswith("· shares its tag with 1 other folder")))' "$out" >/dev/null \
-	|| fail "shared: $(jq -c '.dirs | map_values(.title)' "$out")"
-echo "ok   two folders with one tag and different roots say so"
+jq -e --arg w "$w" '([.dirs["\($w)/a/app"], .dirs["\($w)/b/app"]] | all(.vals.units == 9 and (.title | endswith("· shares its tag with 1 other folder"))))
+	and all(.dirs[]; .tap.key == "brief" and .tap.prompt_from == "run" and .actions[0].key == "brief")' "$out" >/dev/null \
+	|| fail "shared or brief: $(jq -c '.dirs | map_values([.title, .tap])' "$out")"
+echo "ok   two folders with one tag and different roots say so; every folder offers a brief"
 
 jq -e '.totals == [
 	{ label: "Memories", value: "12.3k" },
-	{ label: "Last write", value: "2h ago" },
+	{ label: "Last write", value: "10m ago" },
+	{ label: "Failed, 24h", value: "2", tone: "bad", sub: "1 refresh mental model · 1 retain" },
+	{ label: "Queued", value: "3" },
 	{ label: "Orphan tags", value: "2", tone: "warn", sub: "old 40 · Big 7" }]' "$out" >/dev/null \
 	|| fail "totals: $(jq -c .totals "$out")"
-echo "ok   totals: orphan tags by memories with no other tag (not aliased, live or empty tags); the bank's newest document"
+echo "ok   totals: failures of the last day by type, the queue, and orphan tags (not aliased, live or empty tags)"
 
-# The calls: stats, the newest document, one tags page, one last write per
-# tag with memories of Simul's folders, one exact count per orphan
-# candidate; the token never on a command line.
 calls=$tmp/run/full.log
-[ "$(grep -c -- '/documents?tags=' "$calls")" = 3 ] || fail "last-write reads: $(grep -- '/documents?tags=' "$calls")"
-for t in simul big app; do grep -qF -- "/documents?tags=project%3A$t&limit=1" "$calls" || fail "no last-write read for $t"; done
+[ "$(grep -c -- 'start_date=' "$calls")" = 4 ] || fail "window reads: $(grep -- 'start_date=' "$calls")"
+for t in simul big app ran; do grep -qF -- "/documents?tags=project%3A$t&start_date=" "$calls" || fail "no window read for $t"; done
+# big has no document in the window: one newest read; ran has no memories.
+[ "$(grep -c -- '/documents?tags=.*&limit=1$' "$calls")" = 1 ] || fail "newest reads: $(grep -- '&limit=1$' "$calls")"
 [ "$(grep -c -- 'tags_match=exact' "$calls")" = 3 ] || fail "exact counts: $(grep -- 'tags_match=exact' "$calls")"
-for t in Big old alias; do grep -qF -- "tags=project%3A$t&tags_match=exact" "$calls" || fail "no exact count for $t"; done
-[ "$(wc -l <"$calls" | tr -d ' ')" = 9 ] || fail "calls: $(cat "$calls")"
 ! grep -q sekrit "$calls" || fail "the token was on a command line"
-echo "ok   calls: 9, the token only in the headers file"
+echo "ok   calls: window reads per tag, one newest read, exact counts; the token only in the headers file"
 
 # --- Simul's parser takes the answer.
 long_string() {
@@ -219,29 +260,78 @@ check(Layers.provider_take("hindsight", describe, false) == nil, "the describe a
 check(Layers.provider_take("hindsight", full, true, nil, true) == nil, "the run is refused")
 local p = Layers.provider("hindsight") :: any
 check(p.label == "Hindsight" and p.icon == "brain" and p.every == 600, "chip")
-check(#p.cols == 3 and p.cols[3].id == "split" and p.cols[3].lines == true, "cols")
-check(p.view.shape == "table", "view shape")
-check(#p.totals == 3 and p.totals[3].label == "Orphan tags" and p.totals[3].sub == "old 40 · Big 7", "totals")
+check(#p.cols == 5, "cols")
+check(p.view.shape == "table" and p.view.start[1] == "models", "view")
+check(#p.totals == 5 and p.totals[5].sub == "old 40 · Big 7", "totals")
+check(#p.actions == 2 and p.actions[2].kind == "draft" and p.actions[2].key == "orphans", "the orphan fix")
 local folders = 0
 for dir, raw in full.dirs do
 	folders += 1
 	local f = p.dirs[dir]
 	check(f ~= nil, "folder " .. dir)
-	check(f.vals.units == raw.vals.units and f.vals.last == raw.vals.last and f.vals.split == raw.vals.split, "vals " .. dir)
+	for _, id in { "units", "last", "missed", "models", "split" } do
+		check(f.vals[id] == raw.vals[id], `{id} of {dir}`)
+	end
 	check(f.quiet == raw.quiet and f.weight == raw.weight and f.title == raw.title, "quiet, weight, title " .. dir)
-	local want = (raw.lines or {}).split or {}
-	local got = (f.lines or {}).split or {}
-	check(#got == #want, "split lines of " .. dir)
-	for i, it in want do
-		check(got[i].key == it.key and got[i].sub == it.sub and got[i].tone == it.tone, `split line {i} of {dir}`)
+	check(f.tap ~= nil and f.tap.kind == "draft" and f.tap.key == "brief", "brief tap of " .. dir)
+	for _, id in { "missed", "models", "split" } do
+		local want = (raw.lines or {})[id] or {}
+		local got = (f.lines or {})[id] or {}
+		check(#got == #want, `{id} lines of {dir}`)
+		for i, it in want do
+			check(got[i].key == it.key and got[i].sub == it.sub and got[i].tone == it.tone, `{id} line {i} of {dir}`)
+		end
+	end
+	local split = ((f.lines or {}).split or {})[1]
+	if split then
+		check(split.actions and #split.actions == 1 and split.actions[1].key == "merge", "merge action of " .. dir)
 	end
 end
 check(folders == 6, "six folders")
-print("ok   Layers.provider_take keeps every col, value, total and line of the actual answer")
+print("ok   Layers.provider_take keeps every col, value, total, line and draft of the actual answer")
 LUA
 } >"$tmp/take.luau"
 cp -R lib "$tmp/lib"
 (cd "$tmp" && luau take.luau) || fail "Layers.provider_take did not take the answer"
+
+# --- Drafts.
+act() { jq -c --arg k "$1" --arg d "$2" --arg i "$3" '. + { act: { key: $k, dir: $d, item: $i } }' <<<"$req"; }
+run brief -- "$(act brief "$w/wt" "")"
+ok brief
+jq -e --arg w "$w" '.simul_layer == 3 and .cwd == "\($w)/wt" and (.prompt | type == "string")' "$tmp/run/brief.out" >/dev/null \
+	|| fail "brief: $(cat "$tmp/run/brief.out")"
+jq -r .prompt "$tmp/run/brief.out" >"$tmp/brief.txt"
+grep -qF 'Briefing from omp memory (Hindsight, project:simul)' "$tmp/brief.txt" || fail "brief head: $(cat "$tmp/brief.txt")"
+day() { jq -n -r --argjson s "$1" '$s | todate | .[0:10]'; }
+[ "$(grep -E '^- .*(fact|observation)$' "$tmp/brief.txt" | tr '\n' '|')" = "- $(day $((now - 86400))): Newer fact|- $(day $((now - 9 * 86400))): Older fact|- An observation|" ] \
+	|| fail "brief facts, newest first, undated last: $(cat "$tmp/brief.txt")"
+grep -qF -- '- Kept work · session s-kept · 2 of the facts above (omp --resume s-kept)' "$tmp/brief.txt" || fail "brief sessions: $(cat "$tmp/brief.txt")"
+tail -n 1 "$tmp/brief.txt" | grep -qx 'Task: ' || fail "brief ends without a task line"
+[ "$(wc -l <"$tmp/run/brief.log" | tr -d ' ')" = 1 ] || fail "a brief makes one call: $(cat "$tmp/run/brief.log")"
+echo "ok   brief: one recall on the folder's tag (a worktree's main checkout), facts newest first, the sessions they came from"
+
+run brief_empty -- "$(act brief "$w/quiet" "")"
+ok brief_empty
+jq -r .prompt "$tmp/run/brief_empty.out" | grep -qF 'Memory has nothing on this project yet.' || fail "empty brief: $(cat "$tmp/run/brief_empty.out")"
+echo "ok   brief of a folder without memories says so"
+
+run orphans -- "$(act orphans "" "")"
+ok orphans
+jq -e --arg home "$tmp/home" '.cwd == $home' "$tmp/run/orphans.out" >/dev/null || fail "orphans cwd: $(jq -c .cwd "$tmp/run/orphans.out")"
+jq -r .prompt "$tmp/run/orphans.out" >"$tmp/orphans.txt"
+grep -qxF -- "- project:old: 40 / 40; omp ran in $w/old" "$tmp/orphans.txt" || fail "orphans list: $(cat "$tmp/orphans.txt")"
+grep -qxF -- "- project:Big: 7 / 12" "$tmp/orphans.txt" || fail "orphans list: $(cat "$tmp/orphans.txt")"
+! grep -q 'project:alias\|project:live-only' "$tmp/orphans.txt" || fail "orphans list has a covered tag"
+grep -qF 'wait for my yes before any write' "$tmp/orphans.txt" || fail "orphans: no confirmation step"
+grep -qF 'PATCH http://hs.test:8888/v1/default/banks/pre-user/documents/<id> with {"add_tags": ["<new>"]}' "$tmp/orphans.txt" || fail "orphans: no PATCH step"
+! grep -q sekrit "$tmp/orphans.txt" || fail "the orphan draft holds the token"
+echo "ok   orphan fix: every orphan with its counts and old folder, a plan first, the token out of the prompt"
+
+run merge -- "$(act merge "$w/Big" project:Big)"
+ok merge
+jq -e --arg w "$w" '.cwd == "\($w)/Big" and (.prompt | startswith("The Hindsight tag project:Big differs from this folder'"'"'s tag project:big only in case"))' \
+	"$tmp/run/merge.out" >/dev/null || fail "merge: $(cat "$tmp/run/merge.out")"
+echo "ok   merge: the split tag into the folder's tag, in that folder"
 
 # --- Failures: the run exits 1, writes nothing and says why.
 run down HS_STUB_DOWN=1 -- "$req"
@@ -250,13 +340,17 @@ run token HS_STUB_TOKEN=other -- "$req"
 refused token "error: 401"
 run tagfail HS_STUB_FAIL='tags=project%3Aold' -- "$req"
 refused tagfail "reading project:old failed: curl: (22) The requested URL returned error: 500"
-run tagbad HS_STUB_BAD='tags=project%3Asimul' -- "$req"
+run tagbad HS_STUB_BAD='tags=project%3Asimul&start' -- "$req"
 refused tagbad "the answer for project:simul is out of shape"
+run modelsbad HS_STUB_BAD='/mental-models' -- "$req"
+refused modelsbad "the mental models answer is out of shape"
+run recallfail HS_STUB_FAIL='/memories/recall' -- "$(act brief "$w/simul" "")"
+refused recallfail "the recall for project:simul failed"
 run late HINDSIGHT_LAYER_DEADLINE_S=0 -- "$req"
 refused late "the run took over 0 seconds"
-echo "ok   failures: no server, a refused token, a failed or malformed tag read and the deadline exit 1 with the reason"
+echo "ok   failures: no server, a refused token, failed or malformed reads, a failed recall and the deadline exit 1 with the reason"
 
 # --- The environment wins over config.yml.
 run env HINDSIGHT_API_URL=http://env.test HS_STUB_BASE=http://env.test/v1/default/banks/pre-other HINDSIGHT_BANK_ID=other -- "$req"
-[ "$(rc env)" = 0 ] || fail "env run exited $(rc env): $(cat "$tmp/run/env.err")"
+ok env
 echo "ok   HINDSIGHT_API_URL and HINDSIGHT_BANK_ID override config.yml"

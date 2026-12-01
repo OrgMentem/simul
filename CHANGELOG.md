@@ -1,5 +1,32 @@
 # Simul changelog
 
+## Changes in 0.312.0
+
+- **The Hindsight layer finds missed sessions.** A Hindsight document
+  carries its omp session id, so the layer now lists each session of the
+  last 7 days that never reached memory (idle for over an hour, with a
+  prompt from you), in red with its title. This replaces the 12-hour rule
+  of 0.311.0, which a session with memory off or a retag could fool. On
+  the live bank it found 30 such sessions in `~/@dev/tern-plugins`.
+- **Context models on the new-agent form.** Each folder lists the mental
+  models of its tag that omp gives a new agent, with their age: red when
+  the last refresh failed, amber when newer memories waited over a day.
+- **Brief.** A folder's row and its Brief button draft a first message
+  from a recall on the folder's tag: the facts, newest first, and the
+  past sessions they came from, with `omp --resume`. (A reflect took 35
+  seconds on the live bank, over Simul's 30-second draft limit, so the
+  brief uses recall, about 1.5 seconds.)
+- **Fix orphan tags and Merge.** The layer card's header drafts a first
+  message that lists every orphan tag with its counts and old folders; a
+  split tag's Merge button drafts the merge into the folder's tag. Both
+  tell the agent to show a plan and wait for a yes before it writes.
+- **Bank health in the totals.** Failed operations of the last day by
+  type (red when a retain failed) and the queued operations. Hindsight's
+  own LLM check is off on the bank and is not meant for polling, so the
+  layer reads the operations instead.
+- **Checks.** `tests/hindsight_layer.test.sh` covers the missed-session
+  rules, the model states, the three drafts and their failures.
+
 ## Changes in 0.311.0
 
 - **Hindsight layer provider.** `layers/hindsight.sh` shows omp's

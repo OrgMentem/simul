@@ -1,23 +1,31 @@
 #!/bin/sh
 # omp's Hindsight memory as a Simul layer provider (the contract:
 # docs/reference/layer-providers.md). Simul writes the project folders on
-# stdin; this answers two things that neither Simul nor Hindsight shows alone:
+# stdin; this answers what neither Simul nor Hindsight shows alone:
 #
-# - Per folder: the memories under the folder's project tag and the last
-#   write to that tag. A folder where omp ran in the last 7 days, more than
-#   12 hours after the tag's last write, is marked: its sessions are not
-#   reaching memory (the August 2026 outage stopped every write for four
-#   days without a sign).
-# - Orphan tags: project tags that no folder on this Mac maps to any more
-#   (the folder was renamed or moved), counted by the memories that carry no
-#   other tag, so a session recalls none of them. A tag that differs from a
-#   folder's tag only in case (omp lowercases since 2026) shows on that
-#   folder as a split tag, with its lines; the others go in the totals.
+# - Per folder: the memories under the folder's project tag, the last write
+#   to it, and the missed sessions: omp sessions in the folder from the
+#   last 7 days (idle for over an hour, with a prompt of yours) that never
+#   reached memory. A Hindsight document carries its omp session id, so
+#   the check is per session, not a guess from times.
+# - The context models: the mental models of the folder's tag that omp
+#   gives a new agent, with their age, staleness and failed refreshes. They
+#   show on the new-agent form.
+# - Split tags: a tag that differs from the folder's only in case (omp
+#   lowercases since 2026), with a Merge draft.
+# - Orphan tags (totals): project tags that no folder on this Mac maps to
+#   any more (renamed or moved), counted by the memories with no other tag,
+#   which no session recalls; the card's header drafts a fix.
+# - Bank health (totals): the last write, failed operations in the last 24
+#   hours by type, and the queued operations.
+# - Brief (each folder's tap): drafts a first message for a new agent from
+#   a recall on the folder's tag: the relevant facts, newest first, and the
+#   past sessions they came from.
 #
 # omp's tag for a folder (hindsight/bank.ts): "project:" and the lower-case
 # name of the folder's primary Git root (a linked worktree maps to its main
 # checkout), else of the folder itself. The live folders are Simul's
-# folders and the session folders of omp's session store that still exist.
+# folders and the folders of omp's session store that still exist.
 #
 # It reads omp's settings as omp does: HINDSIGHT_API_URL, HINDSIGHT_API_TOKEN,
 # HINDSIGHT_BANK_ID and HINDSIGHT_SCOPING first, then the hindsight block of
@@ -26,12 +34,9 @@
 # describe call fails, so Simul shows no chip. The token goes to curl in a
 # file, never on the command line.
 #
-# Calls per run: the bank's stats and newest document, its project tags
-# (1,000 a page), one document read per tag of Simul's folders and one
-# exact-tag count per tag that no live folder maps to, JOBS at a time. It
-# reads only: it never writes to Hindsight. A failed read, an answer out of
-# shape, or a run over DEADLINE_S exits 1 and says why: Simul keeps the
-# last facts.
+# It only reads Hindsight. The drafts ask the new agent to show a plan and
+# wait for your yes before it writes. A failed read, an answer out of shape,
+# or a run over DEADLINE_S exits 1 and says why: Simul keeps the last facts.
 #
 # Install (once), from the live release so it follows Simul's updates:
 #   ln -s ~/.local/share/tern-plugins/simul/current/layers/hindsight.sh ~/.config/simul/layers/hindsight
@@ -44,10 +49,9 @@ done
 # One deadline for the whole run, below Simul's 30 seconds per call.
 DEADLINE_S=${HINDSIGHT_LAYER_DEADLINE_S:-25}
 JOBS=8
-# A folder lags when omp ran there in the last RECENT_S seconds, more than
-# LAG_S seconds after the last write to its tag.
-LAG_S=43200
-RECENT_S=604800
+# Missed sessions: those of the last WINDOW_S seconds, idle for IDLE_S.
+WINDOW_S=604800
+IDLE_S=3600
 MAX_BYTES=1048576
 started=$(date +%s)
 tab=$(printf '\t')
@@ -61,6 +65,9 @@ trap 'exit 1' HUP INT TERM
 cat >"$tmp/req"
 jq -e 'type == "object"' "$tmp/req" >/dev/null 2>&1 || fail "the request is not a JSON object"
 jq -r '.dirs[]? | select(type == "string" and startswith("/") and (test("\n") | not))' "$tmp/req" | sort -u >"$tmp/dirs"
+act=$(jq -r '.act.key // "" | select(type == "string")' "$tmp/req")
+act_dir=$(jq -r '.act.dir // "" | select(type == "string")' "$tmp/req")
+act_item=$(jq -r '.act.item // "" | select(type == "string")' "$tmp/req")
 
 # omp's hindsight.KEY in config.yml: a two-space key in the top-level
 # hindsight block, without quotes or a trailing comment.
@@ -87,39 +94,103 @@ scoping=${scoping:-per-project-tagged}
 [ "$scoping" = per-project-tagged ] || fail "omp's Hindsight scoping is $scoping; project tags need per-project-tagged"
 
 # The chip, the cols, the view and the header's refresh. A run replaces the
-# cols, the view and the header actions, so every answer carries them.
+# cols, the view and the header actions, so every answer carries them (a
+# run adds the orphan fix to the header when there are orphans).
 chip='{
 	"simul_layer": 3, "label": "Hindsight", "icon": "brain",
-	"title": "omp memory in Hindsight: memories and last write per project tag, and tags no folder uses", "every": 600,
-	"wants": ["past"],
+	"title": "omp memory in Hindsight: memories, missed sessions and context models per project tag, and tags no folder uses", "every": 600,
 	"cols": [
 		{ "id": "units", "label": "Memories", "kind": "num", "unit": "memories", "unit_one": "memory" },
 		{ "id": "last", "label": "Last write", "kind": "age" },
+		{ "id": "missed", "label": "Missed", "kind": "num", "unit": "missed", "lines": true },
+		{ "id": "models", "label": "Context models", "kind": "num", "unit": "models", "unit_one": "model", "lines": true },
 		{ "id": "split", "label": "Split tags", "kind": "num", "unit": "split tags", "unit_one": "split tag", "lines": true }
 	],
-	"view": { "shape": "table", "head": ["split"], "facts": ["units", "last"] },
+	"view": { "shape": "table", "head": ["missed", "split"], "facts": ["units", "last", "missed"], "start": ["models"] },
 	"actions": [{ "kind": "refresh" }]
 }'
 
-# The describe call (no folders) asks only for the chip: no Hindsight call.
-if [ ! -s "$tmp/dirs" ]; then
+# The describe call (no folders, no draft) asks only for the chip.
+if [ ! -s "$tmp/dirs" ] && [ -z "$act" ]; then
 	printf '%s\n' "$chip" | jq -c .
 	exit 0
 fi
 
-# GET PATH OUT: the bank's PATH into OUT, within the deadline (at most 10 s a
-# call); the reason of a failure goes to OUT.why.
-printf 'Accept: application/json\n' >"$tmp/headers"
+# GET PATH OUT / post PATH BODY OUT: the bank's PATH into OUT, within the
+# deadline (at most 10 s a call); the reason of a failure goes to OUT.why.
+printf 'Accept: application/json\nContent-Type: application/json\n' >"$tmp/headers"
 [ -z "$token" ] || printf 'Authorization: Bearer %s\n' "$token" >>"$tmp/headers"
 api="$url/v1/default/banks/$(printf '%s' "$bank" | jq -s -R -r @uri)"
-get() {
+left() {
 	left=$((DEADLINE_S - ($(date +%s) - started)))
-	[ "$left" -gt 0 ] || { echo "the run took over $DEADLINE_S seconds" >"$2.why"; return 1; }
+	[ "$left" -gt 0 ] || { echo "the run took over $DEADLINE_S seconds" >"$1.why"; return 1; }
 	[ "$left" -le 10 ] || left=10
+}
+get() {
+	left "$2" || return 1
 	curl -sS -f --connect-timeout 3 --max-time "$left" -H "@$tmp/headers" -o "$2" -- "$api$1" </dev/null 2>"$2.why"
+}
+post() {
+	left "$3" || return 1
+	curl -sS -f --connect-timeout 3 --max-time "$left" -H "@$tmp/headers" -X POST --data-binary "@$2" -o "$3" -- "$api$1" </dev/null 2>"$3.why"
 }
 why() { head -n 1 "$1.why" 2>/dev/null; }
 
+# omp's tag of a folder that exists: "folder<TAB>tag<TAB>root".
+tag_of() {
+	if out=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null); then
+		common=$(printf '%s\n' "$out" | sed -n 1p)
+		case $common in
+		*/.git) root=${common%/.git} ;;
+		*) root=$(printf '%s\n' "$out" | sed -n 2p) ;;
+		esac
+	else
+		root=$1
+	fi
+	name=$(basename "$root" | tr '[:upper:]' '[:lower:]')
+	printf '%s\t%s\t%s\n' "$1" "project:${name:-unknown}" "$root"
+}
+
+# Every omp session: "id<TAB>cwd<TAB>file<TAB>title" from each session
+# file's first lines (its title, then its header). Whole files are never
+# read. A session folder can hold sessions of several folders.
+find "$agent_dir/sessions" -maxdepth 2 -type f -name '*.jsonl' -print0 2>/dev/null \
+	| xargs -0 awk '
+		FNR == 1 { title = "{}" }
+		FNR > 3 { nextfile }
+		/"type":"title"/ { title = $0 }
+		/"type":"session"/ { print FILENAME "\t" title "\t" $0; nextfile }' 2>/dev/null \
+	| jq -R -r 'split("\t") | select(length == 3) | (.[1] | fromjson? // {}) as $t | (.[2] | fromjson? // {}) as $s
+		| select(($s.id | type == "string") and ($s.cwd | type == "string") and ($s.cwd | startswith("/")) and ([$s.id, $s.cwd, .[0]] | all(test("[\t\n]") | not)))
+		| [$s.id, $s.cwd, .[0], ($t.title // "" | tostring | gsub("[[:cntrl:]]"; " "))] | join("\t")' >"$tmp/sessions"
+
+# --- Brief: a recall on the folder's tag, as a first message.
+if [ "$act" = brief ]; then
+	[ -d "$act_dir" ] || fail "no folder $act_dir for a brief"
+	tag=$(tag_of "$act_dir" | cut -f2)
+	jq -n -c --arg tag "$tag" '{ query: "What is the current state of this project: recent work, decisions, open problems, and the conventions to follow?",
+		tags: [$tag], tags_match: "any_strict", budget: "low", max_tokens: 4000 }' >"$tmp/recall.body"
+	post /memories/recall "$tmp/recall.body" "$tmp/recall" || fail "the recall for $tag failed: $(why "$tmp/recall")"
+	jq -e '.results | type == "array"' "$tmp/recall" >/dev/null 2>&1 || fail "the recall answer is out of shape"
+	jq -n -c --rawfile sessions "$tmp/sessions" --slurpfile r "$tmp/recall" --arg tag "$tag" --arg dir "$act_dir" '
+		($sessions | split("\n") | map(split("\t") | select(length == 4) | { key: .[0], value: { title: .[3], cwd: .[1] } }) | from_entries) as $s
+		| def clip($n): if length > $n then .[0:$n - 1] + "…" else . end;
+		def day: if type == "string" then .[0:10] else "" end;
+		($r[0].results | map(select(.text | type == "string")) | .[0:15]
+			| sort_by(.mentioned_at // .occurred_start // "") | reverse) as $facts
+		| ($r[0].results | map(.metadata.session_id // empty | select(type == "string"))
+			| group_by(.) | map({ id: .[0], n: length }) | sort_by(-.n) | .[0:5]) as $from
+		| ($facts | map("- \((.mentioned_at // .occurred_start) | day | if . != "" then . + ": " else "" end)\(.text | gsub("[[:cntrl:]]"; " ") | clip(400))") | join("\n")) as $lines
+		| ($from | map("- \($s[.id].title // "" | if . == "" then "(untitled)" else clip(80) end) · session \(.id) · \(.n) of the facts above (omp --resume \(.id))") | join("\n")) as $past
+		| { simul_layer: 3, cwd: $dir, prompt: (
+			"Briefing from omp memory (Hindsight, \($tag)). It is background: check anything before you act on it.\n\n"
+			+ (if $lines == "" then "Memory has nothing on this project yet.\n" else "What memory holds, newest first:\n\($lines)\n" end)
+			+ (if $past == "" then "" else "\nPast sessions that know this work:\n\($past)\n" end)
+			+ "\nTask: " | clip(7900)) }' || fail "building the brief failed"
+	exit 0
+fi
+
+# --- A run.
 get /stats "$tmp/stats" || fail "reading the bank $bank at $url failed: $(why "$tmp/stats")"
 jq -e 'type == "object" and (.total_nodes | type == "number")' "$tmp/stats" >/dev/null 2>&1 \
 	|| fail "the stats of the bank $bank are out of shape"
@@ -141,35 +212,54 @@ while :; do
 	[ "$page" -lt 20 ] || fail "the bank has over 20,000 project tags"
 done
 
-# omp's tag of each folder that exists, as "folder<TAB>tag".
-tag_of() {
-	if out=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null); then
-		common=$(printf '%s\n' "$out" | sed -n 1p)
-		case $common in
-		*/.git) root=${common%/.git} ;;
-		*) root=$(printf '%s\n' "$out" | sed -n 2p) ;;
-		esac
-	else
-		root=$1
-	fi
-	name=$(basename "$root" | tr '[:upper:]' '[:lower:]')
-	printf '%s\t%s\t%s\n' "$1" "project:${name:-unknown}" "$root"
-}
-# The folders omp ran in: the cwd in each session file's header (one of
-# its first three lines; a session folder can hold sessions of several
-# folders). Whole files are never read.
-find "$agent_dir/sessions" -maxdepth 2 -type f -name '*.jsonl' -print0 2>/dev/null \
-	| xargs -0 awk 'FNR > 3 { nextfile } /"type":"session"/ { print; nextfile }' 2>/dev/null \
-	| jq -R -r 'fromjson? | select(.cwd | type == "string" and startswith("/") and (test("\n") | not)) | .cwd' \
-	| sort -u >"$tmp/session_dirs"
-# omp's tag of each folder that exists, as "folder<TAB>tag<TAB>root":
-# Simul's folders, then the other session folders.
+# The mental models (omp's context models), 100 a page, without content.
+off=0 page=0
+: >"$tmp/models"
+while :; do
+	get "/mental-models?detail=metadata&limit=100&offset=$off" "$tmp/page" || fail "reading the mental models failed: $(why "$tmp/page")"
+	jq -e '.items | type == "array"' "$tmp/page" >/dev/null 2>&1 || fail "the mental models answer is out of shape"
+	n=$(jq '.items | length' "$tmp/page")
+	jq -c '.items[] | { id, name, tags: (.tags // []), last_refreshed_at, last_refresh_failed_at, is_stale }' "$tmp/page" >>"$tmp/models"
+	off=$((off + n)) page=$((page + 1))
+	[ "$n" -eq 100 ] && [ "$off" -lt "$(jq '.total // 0' "$tmp/page")" ] || break
+	[ "$page" -lt 20 ] || fail "the bank has over 2,000 mental models"
+done
+
+# Failed operations, newest first (the last 100 is enough for a day), and
+# the queue.
+get "/operations?status=failed&limit=100" "$tmp/failed" || fail "reading the failed operations failed: $(why "$tmp/failed")"
+get "/operations?status=pending&limit=1" "$tmp/pending" || fail "reading the queued operations failed: $(why "$tmp/pending")"
+jq -e '(.operations | type == "array") and all(.operations[]; .created_at | type == "string")' "$tmp/failed" >/dev/null 2>&1 \
+	&& jq -e '.total | type == "number"' "$tmp/pending" >/dev/null 2>&1 || fail "the operations answer is out of shape"
+
+# omp's tag of each folder that exists: Simul's folders, then the other
+# session folders. A session folder that is gone keeps its name's tag, so
+# an orphan tag can name where it was.
 while IFS= read -r d; do
 	[ -d "$d" ] && tag_of "$d"
 done <"$tmp/dirs" >"$tmp/req_tags"
+cut -f2 "$tmp/sessions" | sort -u >"$tmp/session_dirs"
 comm -13 "$tmp/dirs" "$tmp/session_dirs" | while IFS= read -r d; do
-	[ -d "$d" ] && tag_of "$d"
+	if [ -d "$d" ]; then
+		tag_of "$d"
+	else
+		printf '%s\t%s\n' "$d" "project:$(basename "$d" | tr '[:upper:]' '[:lower:]')" >>"$tmp/gone_tags"
+	fi
 done >"$tmp/other_tags"
+[ -f "$tmp/gone_tags" ] || : >"$tmp/gone_tags"
+
+# The sessions that should be in memory: in one of Simul's folders, from
+# the window, idle for IDLE_S, with a prompt of yours.
+now=$(date +%s)
+mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"; }
+find "$agent_dir/sessions" -maxdepth 2 -type f -name '*.jsonl' -mtime -8 2>/dev/null >"$tmp/recent"
+awk -F "$tab" 'FILENAME == ARGV[1] { dir[$0] = 1; next } FILENAME == ARGV[2] { recent[$0] = 1; next }
+	($2 in dir) && ($3 in recent)' "$tmp/dirs" "$tmp/recent" "$tmp/sessions" | while IFS="$tab" read -r id cwd file title; do
+	at=$(mtime "$file") || continue
+	[ $((now - at)) -le "$WINDOW_S" ] && [ $((now - at)) -ge "$IDLE_S" ] || continue
+	grep -q -m 1 '"role":"user"' "$file" || continue
+	printf '%s\t%s\t%s\t%s\n' "$cwd" "$id" "$at" "$title"
+done >"$tmp/due"
 
 # fetch KIND <LIST: GETs the path of each "tag<TAB>path" line of LIST into
 # $tmp/KIND/<n>, JOBS at a time, and lists "n<TAB>tag" in $tmp/KIND.index.
@@ -199,10 +289,20 @@ collect() {
 	jq -s 'add // {}' "$tmp/$1.each" >"$tmp/$1.json"
 }
 
-# The last write of each tag of Simul's folders that has memories: its
-# newest document (Hindsight orders them by updated_at, the last write).
-cut -f2 "$tmp/req_tags" | sort -u | jq -R -r --slurpfile tags "$tmp/tags" '
-	. as $t | select(any($tags[]; .tag == $t and .count > 0)) | "\(.)\t/documents?tags=\(@uri)&limit=1"' >"$tmp/last.list"
+# The documents of each tag of Simul's folders from the window (their
+# session ids and the newest write); a tag with none there gets its newest
+# document. A tag needs it when it has memories or a due session.
+since=$(jq -n -r --argjson s $((now - WINDOW_S - 86400)) '$s | todate')
+cut -f1 "$tmp/due" | sort -u >"$tmp/due_dirs"
+jq -r 'select(.count > 0) | .tag' "$tmp/tags" >"$tmp/has_tags"
+awk -F "$tab" 'FILENAME == ARGV[1] { due[$0] = 1; next } FILENAME == ARGV[2] { has[$0] = 1; next }
+	($1 in due) || ($2 in has) { print $2 }' "$tmp/due_dirs" "$tmp/has_tags" "$tmp/req_tags" \
+	| sort -u | jq -R -r --arg since "$since" '
+	"\(.)\t/documents?tags=\(@uri)&start_date=\($since | @uri)&limit=1000"' >"$tmp/win.list"
+fetch win <"$tmp/win.list"
+collect win 'if (.items | type) == "array" then { sessions: [.items[] | .document_metadata.session_id // .retain_params.metadata.session_id // .id | select(type == "string")], newest: (.items[0].updated_at // null) } else error("no items") end'
+jq -r --slurpfile tags "$tmp/tags" 'to_entries[] | select(.value.newest == null) | .key as $t
+	| select(any($tags[]; .tag == $t and .count > 0)) | "\($t)\t/documents?tags=\($t | @uri)&limit=1"' "$tmp/win.json" >"$tmp/last.list"
 fetch last <"$tmp/last.list"
 collect last 'if (.items | type) == "array" then (.items[0].updated_at // null) else error("no items") end'
 
@@ -217,66 +317,141 @@ fetch exact <"$tmp/exact.list"
 collect exact 'if (.total | type) == "number" then .total else error("no total") end'
 
 jq -R 'split("\t") | select(length == 3)' "$tmp/req_tags" | jq -s . >"$tmp/req_tags.json"
+jq -R 'split("\t") | select(length == 4) | { dir: .[0], id: .[1], at: (.[2] | tonumber), title: .[3] }' "$tmp/due" | jq -s . >"$tmp/due.json"
+jq -R 'split("\t") | select(length == 2) | { dir: .[0], tag: .[1] }' "$tmp/gone_tags" | jq -s . >"$tmp/gone.json"
 jq -s . "$tmp/tags" >"$tmp/tags.json"
-jq -c -n --argjson chip "$chip" --argjson now "$(date +%s)" --argjson lag "$LAG_S" --argjson recent "$RECENT_S" \
-	--slurpfile req "$tmp/req" --slurpfile stats "$tmp/stats" --slurpfile newest "$tmp/newest" --slurpfile tags "$tmp/tags.json" \
-	--slurpfile dirtags "$tmp/req_tags.json" --slurpfile live "$tmp/live.json" \
-	--slurpfile last "$tmp/last.json" --slurpfile exact "$tmp/exact.json" '
+jq -s . "$tmp/models" >"$tmp/models.json"
+
+# The whole picture as one object; the answer and the drafts read it.
+jq -n --argjson now "$now" \
+	--slurpfile stats "$tmp/stats" --slurpfile newest "$tmp/newest" --slurpfile tags "$tmp/tags.json" \
+	--slurpfile dirtags "$tmp/req_tags.json" --slurpfile live "$tmp/live.json" --slurpfile win "$tmp/win.json" \
+	--slurpfile last "$tmp/last.json" --slurpfile exact "$tmp/exact.json" --slurpfile due "$tmp/due.json" \
+	--slurpfile gone "$tmp/gone.json" --slurpfile models "$tmp/models.json" \
+	--slurpfile failed "$tmp/failed" --slurpfile pending "$tmp/pending" '
 	# Epoch seconds of an ISO 8601 time with a zone, else null.
 	def epoch: if type != "string" then null else
 		(capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\\.[0-9]+)?(?<z>Z|[+-][0-9]{2}:[0-9]{2})$") // null) as $m
 		| if $m == null then null
 		  else ($m.d + "Z" | fromdateiso8601) - (if $m.z == "Z" then 0
 			else (($m.z[1:3] | tonumber) * 3600 + ($m.z[4:6] | tonumber) * 60) * (if $m.z[0:1] == "-" then -1 else 1 end) end) end end;
-	def ago($s): ($now - $s) as $d
+	($tags[0] | map({ key: .tag, value: .count }) | from_entries) as $count
+	| ($live[0] | map({ key: ., value: true }) | from_entries) as $is_live
+	| ($gone[0] | group_by(.tag) | map({ key: .[0].tag, value: map(.dir) }) | from_entries) as $was
+	| {
+		now: $now,
+		total: $stats[0].total_nodes,
+		bank_last: ($newest[0].items[0].updated_at | epoch),
+		orphans: ([$tags[0][] | select($is_live[.tag] | not) | { tag, count, alone: ($exact[0][.tag] // 0), was: ($was[.tag] // []) }
+			| select(.alone > 0)] | sort_by(-.alone, .tag)),
+		failed: [$failed[0].operations[] | select((.created_at | epoch) >= $now - 86400) | .operation_type // .task_type // "other"],
+		failed_full: (($failed[0].operations | length) == 100 and (($failed[0].operations[-1].created_at | epoch) >= $now - 86400)),
+		pending: $pending[0].total,
+		dirs: [$dirtags[0][] | .[0] as $dir | .[1] as $tag | .[2] as $root
+			| ($win[0][$tag] // { sessions: [], newest: null }) as $w
+			| { dir: $dir, tag: $tag, root: $root, units: ($count[$tag] // 0),
+				wrote: (($w.newest // $last[0][$tag]) | epoch),
+				missed: ([$due[0][] | select(.dir == $dir) | select(.id as $id | $w.sessions | index($id) | not)] | sort_by(-.at)),
+				models: [$models[0][] | select(.tags | index($tag)) | { id, name, refreshed: (.last_refreshed_at | epoch),
+					failed: (.last_refresh_failed_at | epoch),
+					stale: (.is_stale == true and (((.last_refreshed_at | epoch) // 0) < $now - 86400)) }] }]
+	}' >"$tmp/picture.json" || fail "building the picture failed"
+
+# --- Drafts that need the picture: the orphan fix and a split-tag merge.
+if [ "$act" = orphans ] || [ "$act" = merge ]; then
+	jq -c --arg act "$act" --arg dir "$act_dir" --arg item "$act_item" --arg api "$api" --arg home "$HOME" \
+		--arg config "$agent_dir/config.yml" '
+		def plural($k; $one; $many): "\($k) \(if $k == 1 then $one else $many end)";
+		def steps: "For each tag:\n"
+			+ "1. Show me the plan first (old tag → new tag, the number of documents) and wait for my yes before any write.\n"
+			+ "2. List the documents with the old tag: GET \($api)/documents?tags=<old>&limit=1000 (page with offset).\n"
+			+ "3. Add the new tag to each, keeping the old one: PATCH \($api)/documents/<id> with {\"add_tags\": [\"<new>\"]}.\n"
+			+ "4. Count the memories left only under the old tag before and after: GET \($api)/memories/list?tags=<old>&tags_match=exact&limit=1. Observations rebuild after a tag change; if the count does not drop, tell me. Delete nothing.\n"
+			+ "The token is hindsight.apiToken in \($config) (Authorization: Bearer); never print it.";
+		if $act == "orphans" then
+			{ simul_layer: 3, cwd: $home, prompt: (
+				"Some of omp'"'"'s Hindsight memories sit under project tags that no folder on this Mac uses any more, so no session recalls them. omp tags a folder project: + the lower-case name of its main Git checkout.\n\n"
+				+ "Orphan tags (memories only under the tag / all under it):\n"
+				+ (.orphans | map("- \(.tag): \(.alone) / \(.count)" + (if (.was | length) > 0 then "; omp ran in \(.was[0:3] | join(", "))" else "" end)) | join("\n"))
+				+ "\n\nFind where each folder went (moved or renamed checkouts, Git remotes, omp'"'"'s session store in ~/.omp/agent/sessions). A tag with no clear new folder stays as it is: say so.\n\n" + steps) }
+		else
+			(.dirs[] | select(.dir == $dir)) as $d
+			| ($d.tag) as $new
+			| { simul_layer: 3, cwd: $dir, prompt: (
+				"The Hindsight tag \($item) differs from this folder'"'"'s tag \($new) only in case. omp lowercases tags now, so a session here does not recall the memories only under \($item). Merge it: the old tag is \($item), the new tag is \($new).\n\n" + steps) }
+		end' "$tmp/picture.json" || fail "building the draft failed"
+	exit 0
+fi
+
+# --- The answer.
+jq -c --argjson chip "$chip" '
+	.now as $now
+	| def ago($s): ($now - $s) as $d
 		| if $d < 60 then "now" elif $d < 3600 then "\($d / 60 | floor)m ago"
 		  elif $d < 86400 then "\($d / 3600 | floor)h ago" else "\($d / 86400 | floor)d ago" end;
 	def big: if . >= 1e6 then "\(. / 1e5 | round / 10)M" elif . >= 1e3 then "\(. / 1e2 | round / 10)k" else "\(.)" end;
 	def plural($k; $one; $many): "\($k) \(if $k == 1 then $one else $many end)";
-	def lags($ran; $wrote): $ran != null and $ran > $now - $recent and ($wrote == null or $ran - $wrote > $lag);
-	($tags[0] | map({ key: .tag, value: .count }) | from_entries) as $count
-	| ($live[0] | map({ key: ., value: true }) | from_entries) as $is_live
-	| ($exact[0]) as $exact
-	| ([$tags[0][] | select($is_live[.tag] | not) | { tag, alone: ($exact[.tag] // 0) } | select(.alone > 0)]
-		| sort_by(-.alone, .tag)) as $orphans
-	| ($req[0].context.past // {} | if type == "object" then . else {} end) as $past
-	| def ran($dir): $past[$dir].last_at | if type == "number" then . else null end;
-	($dirtags[0]) as $dirtags
-	| ($newest[0].items[0].updated_at | epoch) as $bank_last
-	| ([$dirtags[] | ran(.[0]) | values] | max) as $ran_last
+	def clip($n): if length > $n then .[0:$n - 1] + "…" else . end;
+	.orphans as $orphans
+	| .dirs as $all
+	| ([.failed[] | select(test("retain"))] | length) as $failed_retains
 	| $chip + {
+		actions: ($chip.actions + (if ($orphans | length) > 0 then
+			[{ kind: "draft", prompt_from: "run", key: "orphans", label: "Fix orphan tags", icon: "wrench",
+				title: "Draft a first message for an agent that moves the orphan tags to their folders" }] else [] end)),
 		totals: [
-			{ label: "Memories", value: ($stats[0].total_nodes | big) },
-			({ label: "Last write", value: (if $bank_last != null then ago($bank_last) else "never" end) }
-				+ (if lags($ran_last; $bank_last) then { tone: "bad", sub: "omp ran \(ago($ran_last)), after it" } else {} end)),
+			{ label: "Memories", value: (.total | big) },
+			{ label: "Last write", value: (if .bank_last != null then ago(.bank_last) else "never" end) },
+			({ label: "Failed, 24h", value: "\(.failed | length)\(if .failed_full then "+" else "" end)" }
+				+ (if (.failed | length) > 0 then { tone: (if $failed_retains > 0 then "bad" else "warn" end),
+					sub: (.failed | group_by(.) | map("\(length) \(.[0] | gsub("_"; " "))") | join(" · ")) } else {} end)),
+			({ label: "Queued", value: (.pending | tostring) } + (if .pending >= 50 then { tone: "warn" } else {} end)),
 			({ label: "Orphan tags", value: ($orphans | length | tostring) }
 				+ (if ($orphans | length) > 0 then { tone: "warn",
 					sub: ($orphans[0:4] | map("\(.tag | ltrimstr("project:")) \(.alone | big)") | join(" · ")) } else {} end))
 		],
-		dirs: ([$dirtags[] | .[0] as $dir | .[1] as $tag | .[2] as $root
-			| ($count[$tag] // 0) as $units
-			| ($last[0][$tag] | epoch) as $wrote
-			| ran($dir) as $ran
-			| lags($ran; $wrote) as $lagging
-			| ($orphans | map(select(.tag != $tag and (.tag | ascii_downcase) == $tag))) as $split
-			| select($units > 0 or ($split | length) > 0 or $lagging)
-			| ([$dirtags[] | select(.[1] == $tag and .[2] != $root)] | length) as $shared
-			| { key: $dir, value: ({
-				vals: ({ units: $units }
-					+ (if $wrote != null then { last: $wrote } else {} end)
+		dirs: ([$all[] | . as $d
+			| ($orphans | map(select(.tag != $d.tag and (.tag | ascii_downcase) == $d.tag))) as $split
+			| ([$d.models[] | select(.failed != null and (.refreshed == null or .failed > .refreshed))] | length) as $broken
+			| ([$d.models[] | select(.stale)] | length) as $stale
+			| select($d.units > 0 or ($split | length) > 0 or ($d.missed | length) > 0)
+			| ([$all[] | select(.tag == $d.tag and .root != $d.root)] | length) as $shared
+			| (($d.missed | length) > 0) as $missing
+			| { key: $d.dir, value: ({
+				vals: ({ units: $d.units, models: ($d.models | length) }
+					+ (if $d.wrote != null then { last: $d.wrote } else {} end)
+					+ (if $missing then { missed: ($d.missed | length) } else {} end)
 					+ (if ($split | length) > 0 then { split: ($split | length) } else {} end)),
-				tones: ((if $lagging then { last: "bad" } else {} end) + (if ($split | length) > 0 then { split: "warn" } else {} end)),
-				weight: (if $lagging then 3 elif ($split | length) > 0 then 2 else 0 end),
-				title: ([$tag, plural($units; "memory"; "memories"), (if $wrote != null then "last write \(ago($wrote))" else "no write" end)]
-					+ (if $lagging then ["omp ran here \(ago($ran)), after the last write"] else [] end)
+				tones: ((if $missing then { missed: "bad" } else {} end)
+					+ (if ($split | length) > 0 then { split: "warn" } else {} end)
+					+ (if $broken > 0 then { models: "bad" } elif $stale > 0 then { models: "warn" } else {} end)),
+				weight: (if $missing then 3 elif ($split | length) > 0 or $broken > 0 then 2 elif $stale > 0 then 1 else 0 end),
+				title: ([$d.tag, plural($d.units; "memory"; "memories"), (if $d.wrote != null then "last write \(ago($d.wrote))" else "no write" end)]
+					+ (if $missing then ["\(plural($d.missed | length; "session"; "sessions")) of the last 7 days not in memory"] else [] end)
 					+ (if ($split | length) > 0 then ["\($split | map(.alone) | add) memories only under \(plural($split | length; "split tag"; "split tags"))"] else [] end)
+					+ (if $broken > 0 then ["\(plural($broken; "context model"; "context models")) failed to refresh"]
+						elif $stale > 0 then ["\(plural($stale; "context model"; "context models")) stale"] else [] end)
 					+ (if $shared > 0 then ["shares its tag with \(plural($shared; "other folder"; "other folders"))"] else [] end)
-					| join(" · "))
-			} + (if ($split | length) > 0 then { lines: { split: ($split | map({ key: .tag, text: .tag, tone: "warn",
-					sub: "\(plural(.alone; "memory"; "memories")) only under this tag; recall here skips them" })) } } else {} end)
-			  + (if $lagging or ($split | length) > 0 then {} else { quiet: true } end)) }]
+					| join(" · ")),
+				tap: { kind: "draft", prompt_from: "run", key: "brief", label: "Brief a new agent from memory" },
+				actions: [{ kind: "draft", prompt_from: "run", key: "brief", label: "Brief", icon: "brain",
+					title: "Draft a first message from what memory holds on this project" }],
+				lines: ({
+					models: ($d.models | sort_by(.name) | map({ key: .id, text: .name,
+						sub: ((if .refreshed != null then "refreshed \(ago(.refreshed))" else "never refreshed" end)
+							+ (if .failed != null and (.refreshed == null or .failed > .refreshed) then " · refresh failed \(ago(.failed))"
+							   elif .stale then " · stale: newer memories for over a day" else "" end)) }
+						+ (if .failed != null and (.refreshed == null or .failed > .refreshed) then { tone: "bad" } elif .stale then { tone: "warn" } else {} end)))
+				} + (if $missing then { missed: ($d.missed | .[0:64] | map({ key: .id,
+						text: (if .title == "" then "Untitled session" else .title | clip(120) end),
+						sub: "ran \(ago(.at)) · not in memory · session \(.id)", tone: "bad" })) } else {} end)
+				  + (if ($split | length) > 0 then { split: ($split | map({ key: .tag, text: .tag, tone: "warn",
+						sub: "\(plural(.alone; "memory"; "memories")) only under this tag; recall here skips them",
+						actions: [{ kind: "draft", prompt_from: "run", key: "merge", label: "Merge", icon: "merge",
+							title: "Draft a first message for an agent that merges this tag into the folder tag" }] })) } else {} end))
+			} + (if $missing or ($split | length) > 0 or $broken > 0 or $stale > 0 then {} else { quiet: true } end)) }]
 			| from_entries)
-	}' >"$tmp/answer" || fail "building the answer failed"
+	}' "$tmp/picture.json" >"$tmp/answer" || fail "building the answer failed"
 size=$(wc -c <"$tmp/answer")
 [ "$size" -le "$MAX_BYTES" ] || fail "the answer is $size bytes, over the 1 MiB that Simul takes"
 cat "$tmp/answer"

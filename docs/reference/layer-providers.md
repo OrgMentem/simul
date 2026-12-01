@@ -591,10 +591,12 @@ read. Make a read that fails exit 1, so that Simul keeps the last facts.
 ## Example: Hindsight memory
 
 Simul comes with a provider for omp's memory in
-[Hindsight](https://github.com/vectorize-io/hindsight). It shows two things
-that neither tool shows alone: how well each project folder's sessions reach
-memory, and which memories no folder recalls any more. It only reads. It
-never writes to Hindsight.
+[Hindsight](https://github.com/vectorize-io/hindsight). It shows what
+neither tool shows alone: which sessions did not reach memory, what a new
+agent starts with, and which memories no folder recalls any more. It also
+drafts first messages from memory. It reads Hindsight and never writes to
+it. The drafts that fix tags tell the new agent to show you a plan and to
+wait for your yes before it writes.
 
 omp files each memory under a project tag: `project:` and the lower-case
 name of the folder's Git checkout. A linked worktree uses the name of its
@@ -602,25 +604,44 @@ main checkout. A folder that is not in Git uses its own name. For each
 project folder, the layer sends:
 
 - **Memories**: the memories under the folder's tag.
-- **Last write**: when omp last wrote to that tag. The fact is red when omp
-  ran in the folder in the last 7 days, more than 12 hours after the last
-  write. This means that the folder's sessions do not reach memory.
+- **Last write**: when omp last wrote to that tag.
+- **Missed sessions**: omp sessions in the folder from the last 7 days
+  that never reached memory. A session counts when it has a prompt from
+  you and has been idle for over an hour. Each missed session is a red
+  line with its title and its id.
+- **Context models**: the mental models of the folder's tag, which omp
+  gives a new agent. Each is a line with its age. A model that failed its
+  last refresh is red. A model that has had newer memories for over a day
+  is amber. These lines show on the new-agent form.
 - **Split tags**: tags that differ from the folder's tag only in letter
   case. Older omp versions kept the case of the folder name. Each split
-  tag is a line with the count of memories that have no other tag. A
-  session in the folder does not recall them.
+  tag is a line with the count of memories that have no other tag, which
+  a session in the folder does not recall. Its **Merge** button drafts a
+  first message for an agent that adds the folder's tag to them.
 
-A folder that has no memories, no split tag and no late session gets no
+Select a folder's row, or its **Brief** button, to draft a first message
+for a new agent in that folder. The layer recalls what memory holds on the
+folder's tag: the facts, newest first, and the past sessions they came
+from, with the command that resumes each. You add the task and start the
+agent.
+
+A folder with no memories, no missed session and no split tag gets no
 line. When two folders with different checkouts have the same name, they
 share one tag, and the tooltip says so.
 
-The totals above the layer's table show all memories in the bank, the
-bank's last write and the **Orphan tags**. An orphan tag is a project tag
-that no folder on this Mac maps to. Usually its folder was renamed or
-moved. The layer counts only the memories that have no other tag, because
-no session recalls them. A tag whose memories all have a second, live tag
-is not an orphan. The layer finds the live folders in Simul's projects and
-in omp's session store.
+The totals above the layer's table show:
+
+- **Memories** and **Last write** for the whole bank.
+- **Failed, 24h**: the operations that failed in the last day, by type.
+  The value is red when a retain failed.
+- **Queued**: the operations that wait. It is amber from 50.
+- **Orphan tags**: project tags that no folder on this Mac maps to. Usually
+  the folder was renamed or moved. The layer counts only the memories that
+  have no other tag, because no session recalls them. The layer finds the
+  live folders in Simul's projects and in omp's session store. When there
+  are orphans, the card's header has **Fix orphan tags**. It drafts a
+  first message that lists each orphan tag, its counts and the folders
+  where omp used it.
 
 The layer reads omp's own settings: `HINDSIGHT_API_URL`,
 `HINDSIGHT_API_TOKEN`, `HINDSIGHT_BANK_ID` and `HINDSIGHT_SCOPING` from

@@ -1,19 +1,22 @@
 #!/bin/sh
 # A stub curl for tests/hindsight_layer.test.sh: answers the Hindsight
 # calls of layers/hindsight.sh from HS_STUB_DATA (a JSON object: stats,
-# newest, tags, last by tag, exact by tag) and logs each call's arguments to
-# HS_STUB_LOG, one call a line. It takes the arguments the provider passes:
-# -H @FILE (the headers), -o OUT, then -- URL.
+# tags, docs, exact by tag, models, failed, pending, recall) and logs each
+# call's arguments to HS_STUB_LOG, one call a line. It takes the arguments
+# the provider passes: -H @FILE (the headers), -X POST, --data-binary @FILE,
+# -o OUT, then -- URL.
 #   HS_STUB_BASE: the bank URL the provider must call, else exit 3.
 #   HS_STUB_TOKEN: the token the headers must carry, else HTTP 401.
 #   HS_STUB_DOWN=1: no server (exit 7).
 #   HS_STUB_FAIL: a URL part that answers HTTP 500.
 #   HS_STUB_BAD: a URL part that answers a list instead of an object.
 printf '%s\n' "$*" >>"$HS_STUB_LOG"
-headers='' out='' url=''
+headers='' out='' url='' method=GET body=''
 while [ $# -gt 0 ]; do
 	case $1 in
-	-H) headers=${2#@}; shift ;;
+	-H) case $2 in @*) headers=${2#@} ;; esac; shift ;;
+	-X) method=$2; shift ;;
+	--data-binary) body=${2#@}; shift ;;
 	-o) out=$2; shift ;;
 	--) url=$2; shift ;;
 	esac
@@ -40,20 +43,35 @@ query=${query#\?}
 param() {
 	printf '%s\n' "$query" | tr '&' '\n' | sed -n "s/^$1=//p" | head -n 1 | perl -pe 's/%([0-9A-Fa-f]{2})/chr(hex($1))/ge'
 }
-case $path in
-/stats) jq -c '.stats' "$HS_STUB_DATA" ;;
-/tags) jq -c --argjson off "$(param offset)" '{ total: (.tags | length), items: .tags[$off:] }' "$HS_STUB_DATA" ;;
-/documents)
-	tag=$(param tags)
-	if [ -z "$tag" ]; then
-		jq -c '.newest' "$HS_STUB_DATA"
-	else
-		jq -c --arg t "$tag" '{ items: (if .last[$t] then [{ updated_at: .last[$t], tags: [$t] }] else [] end) }' "$HS_STUB_DATA"
-	fi
+num() { v=$(param "$1"); echo "${v:-$2}"; }
+case $method$path in
+GET/stats) jq -c '.stats' "$HS_STUB_DATA" ;;
+GET/tags) jq -c --argjson off "$(num offset 0)" '{ total: (.tags | length), items: .tags[$off:] }' "$HS_STUB_DATA" ;;
+GET/documents)
+	jq -c --arg t "$(param tags)" --arg since "$(param start_date)" --argjson limit "$(num limit 100)" '
+		{ items: ([.docs[] | select($t == "" or (.tags | index($t))) | select($since == "" or .updated_at >= $since)]
+			| sort_by(.updated_at) | reverse | .[0:$limit]
+			| map({ id, tags, updated_at, document_metadata: { session_id } })) }' "$HS_STUB_DATA"
 	;;
-/memories/list)
+GET/memories/list)
 	[ "$(param tags_match)" = exact ] || { echo "curl stub: memories/list without exact" >&2; exit 3; }
 	jq -c --arg t "$(param tags)" '{ total: (.exact[$t] // 0), items: [] }' "$HS_STUB_DATA"
+	;;
+GET/mental-models)
+	[ "$(param detail)" = metadata ] || { echo "curl stub: mental models with content" >&2; exit 3; }
+	jq -c --argjson off "$(num offset 0)" --argjson limit "$(num limit 100)" \
+		'{ total: (.models | length), items: .models[$off:$off + $limit] }' "$HS_STUB_DATA"
+	;;
+GET/operations)
+	case $(param status) in
+	failed) jq -c --argjson limit "$(num limit 100)" '{ total: (.failed | length), operations: .failed[0:$limit] }' "$HS_STUB_DATA" ;;
+	pending) jq -c '{ total: .pending, operations: [] }' "$HS_STUB_DATA" ;;
+	*) echo "curl stub: operations without a status" >&2; exit 3 ;;
+	esac
+	;;
+POST/memories/recall)
+	jq -e '(.query | type == "string") and (.tags | length == 1)' "$body" >/dev/null || { echo "curl stub: a recall without a query and one tag" >&2; exit 3; }
+	jq -c --slurpfile b "$body" '.recall[$b[0].tags[0]] // { results: [] }' "$HS_STUB_DATA"
 	;;
 *) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
 esac >"$out"

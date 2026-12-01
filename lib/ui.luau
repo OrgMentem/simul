@@ -137,10 +137,11 @@ function U.menu_around_fields(children: { any }, menu: any): { any }
 	return children
 end
 
--- The feed and transcript cap a prompt or stream message with a final ellipsis.
--- At the cap a literal ellipsis is indistinguishable from a cut.
+-- The feed and transcript cap a prompt or stream message with a final ellipsis,
+-- which leaves exactly `limit` code points: a longer text (a stream reply made
+-- whole) is no cut. At the cap a literal ellipsis is indistinguishable from a cut.
 function U.clipped(text: string, limit: number): boolean
-	return #text >= limit and string.sub(text, -#"…") == "…" and (utf8.len(text) or #text) >= limit
+	return #text >= limit and string.sub(text, -#"…") == "…" and utf8.len(text) == limit
 end
 
 -- Keep the text in one Markdown node so references, lists and fences share

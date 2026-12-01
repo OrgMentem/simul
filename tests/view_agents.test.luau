@@ -1074,6 +1074,17 @@ do
 	clipped.detail.stream.items[2].text = string.rep("é", C.LIMIT.stream_text - 1) .. "…"
 	local clipped_md = Fake.find(Fake.by_key(open_card_of(clipped), "i2"), function(n) return n.k == "md" end)
 	check("stream: Run stays off for a capped message", clipped_md.p.run == false)
+	local cut_text = "Dumps ran.\n" .. string.rep("é", C.LIMIT.stream_text - 25) .. "\n**The two ot…"
+	clipped.detail.stream.items[2].text = cut_text
+	local cut_box = Fake.by_key(open_card_of(clipped), "i2")
+	local cut_md = Fake.find(cut_box, function(n) return n.k == "md" end)
+	check("stream: a capped message ends at its last whole line and says where the rest is",
+		string.sub(cut_md.p.text, -#"é") == "é" and string.find(cut_md.p.text, "**", 1, true) == nil
+		and Fake.text(Fake.by_key(cut_box, "cut")) == "The rest is in the pane")
+	clipped.detail.stream.items[2].text = string.rep("é", C.LIMIT.stream_text + 5) .. "…"
+	local whole_box = Fake.by_key(open_card_of(clipped), "i2")
+	check("stream: a reply made whole that ends in an ellipsis is no cut", Fake.by_key(whole_box, "cut") == nil
+		and Fake.find(whole_box, function(n) return n.k == "md" end).p.text == clipped.detail.stream.items[2].text)
 	check("stream: each stretch counts its work in plain words", Fake.text(Fake.by_key(body, "g3")) == "Worked 42s · 2\u{a0}reads · 1\u{a0}command · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
 	local scroller = Fake.by_key(body, "inner")
 	check("stream: Tern's scroller keeps to the end, on a stable path", Fake.act(body) == "card=105" and scroller ~= nil and scroller.k == "scroll" and scroller.p.stick == "end" and scroller.p.role == "ar-card-text" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.inner.keep-stay") ~= nil)

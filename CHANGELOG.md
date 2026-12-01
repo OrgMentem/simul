@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.310.3
+
+- **A long reply shows whole while its agent waits on a job.** An agent
+  that ended its reply but waits for a background job stays in Working,
+  and its card cut the reply at 2,000 characters mid-word. The card now
+  shows the whole reply, up to 6,000 characters. Another long message
+  stops at its last whole line and says the rest is in the pane.
+- **Checks.** `tests/transcript.test.luau` and `tests/view_agents.test.luau`
+  cover the restored reply, a live turn, a repeated head and the cut note.
+
 ## Changes in 0.310.2
 
 - **A layer's link button shows its icon.** Its default icon was

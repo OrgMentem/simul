@@ -979,7 +979,8 @@ export type Task = { text: string, status: string, phase: string? }
 export type Subagent = { name: string, kind: string?, path: string?, task: string?, state: string, tool: Tool?, started: number?, ended: number? }
 
 -- One item of the open working card's stream, in the turn's order:
---   text   omp's message (`text`, cut at LIMIT.stream_text)
+--   text   omp's message (`text`, cut at LIMIT.stream_text; the turn's ended
+--          reply as the last item can stand whole, up to LIMIT.reply_tail)
 --   think  a thinking block: `title` (its bold heading, else its first words,
 --          at most LIMIT.stream_title) and `text` (cut at LIMIT.stream_think;
 --          nil when omp wrote none, a redacted block)

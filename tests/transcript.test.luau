@@ -1384,6 +1384,61 @@ do
 	Transcript.forget(pane)
 end
 
+-- A reply over LIMIT.stream_text: the stream cuts it, and the whole final
+-- message stands in once the reply ended (omp goes on for a background job, so
+-- the card still draws the stream). A message before more tool calls stays cut.
+do
+	local pane = 906
+	local function msg(role: string, content: any, extra: any?): any
+		local message = extra or {}
+		message.role, message.content = role, content
+		return { type = "message", message = message }
+	end
+	local early = "Plan:\n" .. string.rep("a", C.LIMIT.stream_text)
+	local reply = "Dumps ran.\n" .. string.rep("b", C.LIMIT.stream_text) .. "\n**The two other proxies:** fine."
+	local facts = Transcript.parse(pane, {
+		msg("user", "Go"),
+		msg("assistant", { { type = "text", text = early }, { type = "toolCall", id = "b1", name = "bash", arguments = { command = "true" } } }, { stopReason = "toolUse" }),
+		msg("toolResult", nil, { toolCallId = "b1" }),
+	}, nil, 100)
+	local items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: a long message before more calls stays cut", utf8.len(items[1].text) == C.LIMIT.stream_text)
+	Transcript.parse(pane, { msg("assistant", { { type = "text", text = "Part one." }, { type = "text", text = reply } }, { stopReason = "stop" }) }, facts, 101)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: an ended long reply stands whole, its own part only", items[#items].text == reply and utf8.len(items[1].text) == C.LIMIT.stream_text)
+	Transcript.forget(pane)
+	-- The feed path: the reply ended, omp goes on (state working, turn not).
+	local cut = string.sub(reply, 1, C.LIMIT.stream_text - 1) .. "…"
+	local value: any = {
+		pid = 12, bound_at = 10, rev = 1, updated_at = 100, heartbeat_s = 60, state = "working", tools = {}, subagents = {},
+		turn = {
+			started_at = 90, working = false, hands = {}, answers = {}, items_omitted = 0, items_whole = true,
+			items = { { k = "call", name = "bash", target = "true" }, { k = "text", text = cut } },
+			last = { id = "r1", at = 99, stop = "stop", final_chars = utf8.len(reply), final_tail = reply },
+		},
+	}
+	Transcript.adopt_feed(pane, value)
+	items = (Transcript.stream(pane) :: C.Stream).items
+	check("stream: the feed's ended reply stands whole while omp goes on", items[2].text == reply)
+	-- Two parts with the same head: which one the item is stays unknown.
+	value.rev, value.turn.last.final_tail = 2, reply .. "\n" .. reply
+	value.turn.last.final_chars = utf8.len(value.turn.last.final_tail)
+	Transcript.adopt_feed(pane, value)
+	check("stream: a head the final message holds twice stays cut", (Transcript.stream(pane) :: C.Stream).items[2].text == cut)
+	-- A call after the message: it is not the reply that ended the turn.
+	value.rev, value.turn.last.final_tail, value.turn.last.final_chars = 3, reply, utf8.len(reply)
+	table.insert(value.turn.items, { k = "call", name = "bash", target = "next" })
+	Transcript.adopt_feed(pane, value)
+	check("stream: a message with work after it stays cut", (Transcript.stream(pane) :: C.Stream).items[2].text == cut)
+	-- A live turn (a `todo` call after the message leaves no row) with the
+	-- previous reply as `last`: the message stays cut.
+	table.remove(value.turn.items)
+	value.rev, value.turn.working = 4, true
+	Transcript.adopt_feed(pane, value)
+	check("stream: a live turn's message never takes the previous reply's ending", (Transcript.stream(pane) :: C.Stream).items[2].text == cut)
+	Transcript.forget(pane)
+end
+
 do
 	local pane = 904
 	local function msg(role: string, content: any, extra: any?): any

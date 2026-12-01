@@ -1574,6 +1574,26 @@ local function overlay(stream: C.Stream, feed: any)
 	end
 end
 
+-- The stream's last item whole, when it is the turn's ended reply that the feed
+-- cut (LIMIT.stream_text): omp ended its reply but goes on for a background
+-- job, so the card still draws the stream. Only a turn that ended (not
+-- `working`) and a stream not held for a read qualify: a live turn's message
+-- can share a head with the previous turn's reply. The final message joins the
+-- reply's text parts, so the cut part's head finds where that part starts; a
+-- head that occurs twice stays cut, and so does a part longer than
+-- LIMIT.reply_tail (the feed's own bound on a reply).
+local function whole_reply(stream: C.Stream, whole: string?)
+	local item = stream.items[#stream.items]
+	if whole == nil or item == nil or item.k ~= "text" then return end
+	local text = item.text
+	if text == nil or string.sub(text, -#"…") ~= "…" or utf8.len(text) ~= C.LIMIT.stream_text then return end
+	local head = string.sub(text, 1, -#"…" - 1)
+	local at = string.find(whole, head, 1, true)
+	if at == nil or string.find(whole, head, at + 1, true) ~= nil then return end
+	if (utf8.len(whole, at) or math.huge) > C.LIMIT.reply_tail then return end
+	item.text = string.sub(whole, at)
+end
+
 function Transcript.stream(pane: number): C.Stream?
 	local memo = memos[pane]
 	local hold = held[pane]
@@ -1582,6 +1602,9 @@ function Transcript.stream(pane: number): C.Stream?
 	local copy = copy_stream(stream)
 	if memo ~= nil and memo.feed ~= nil then
 		overlay(copy, memo.feed)
+	end
+	if hold == nil and memo ~= nil and not memo.working then
+		whole_reply(copy, Transcript.full_final_text(pane))
 	end
 	return copy
 end

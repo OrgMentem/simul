@@ -261,7 +261,18 @@ end
 
 -- The stream -------------------------------------------------------------------------
 
-local function stream_nodes(ctx: C.ViewCtx, pane: number, cwd: string, stream: C.Stream, kit: Kit, working: boolean): { any }
+-- A message the feed cut at LIMIT.stream_text, shown to its last whole line:
+-- a cut mid-word leaves an open `**` or code mark as raw text. A message of one
+-- line keeps the cut as it is.
+local function cut_message(text: string): (string, boolean)
+	if not U.clipped(text, C.LIMIT.stream_text) then
+		return text, false
+	end
+	local lines = string.match(string.sub(text, 1, -#"…" - 1), "^(.*)\n")
+	return if lines ~= nil and string.find(lines, "%S") then lines else text, true
+end
+
+local function stream_nodes(ctx: C.ViewCtx, pane: number, cwd: string, stream: C.Stream, kit: Kit, working: boolean, blank: boolean): { any }
 	local items, offset, ui = stream.items, stream.omitted, ctx.ui
 	local groups = group(items, offset)
 	local kids: { any } = {}
@@ -273,8 +284,12 @@ local function stream_nodes(ctx: C.ViewCtx, pane: number, cwd: string, stream: C
 			heads[pane] = nil
 		end
 		if g.kind == "text" then
-			local text = g.items[1].text or ""
-			table.insert(kids, U.div("ar-s-msg", { U.md(text, "md", cwd, U.clipped(text, C.LIMIT.stream_text)) }, "i" .. tostring(g.first)))
+			local text, cut = cut_message(g.items[1].text or "")
+			local msg: { any } = { U.md(text, "md", cwd, cut) }
+			if cut then
+				table.insert(msg, U.text("ar-s-note", if blank then "The rest shows in its pane after a restart" else "The rest is in the pane", "cut"))
+			end
+			table.insert(kids, U.div("ar-s-msg", msg, "i" .. tostring(g.first)))
 		elseif g.kind == "thoughts" then
 			for k, item in g.items do
 				table.insert(kids, think_node(ui, pane, g.idx[k], item))
@@ -575,7 +590,7 @@ function Stream.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }): 
 		return false
 	end
 	local stream = detail.stream
-	local kids = stream_nodes(ctx, agent.pane, agent.cwd, stream, kit, agent.state == "working")
+	local kids = stream_nodes(ctx, agent.pane, agent.cwd, stream, kit, agent.state == "working", agent.undrawn == true)
 	if stream.omitted > 0 then
 		table.insert(kids, 1, U.text("ar-s-note", "Earlier: " .. U.plural(stream.omitted, "item", "items"), "earlier"))
 	end

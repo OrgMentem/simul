@@ -15,9 +15,10 @@ a file or run the provider again (see [Items and actions](#items-and-actions)).
 
 Simul runs no provider code in its own process. A slow or broken provider
 loses only its own facts. Simul installs no providers; a provider lives in
-your config folder, so you keep it when Simul updates. Simul comes with two
-examples that you can install (see [Example: omp usage](#example-omp-usage)
-and [Example: kata work](#example-kata-work)).
+your config folder, so you keep it when Simul updates. Simul comes with three
+examples that you can install (see [Example: omp usage](#example-omp-usage),
+[Example: kata work](#example-kata-work) and
+[Example: Hindsight memory](#example-hindsight-memory)).
 A program that Simul cannot run, or that runs on its own schedule, can
 write its layer to a file instead (see
 [Push a layer through a file](#push-a-layer-through-a-file)).
@@ -586,3 +587,60 @@ the shape of the answer. Change two parts:
 
 Make the item key the ledger's stable id, not the short id that people
 read. Make a read that fails exit 1, so that Simul keeps the last facts.
+
+## Example: Hindsight memory
+
+Simul comes with a provider for omp's memory in
+[Hindsight](https://github.com/vectorize-io/hindsight). It shows two things
+that neither tool shows alone: how well each project folder's sessions reach
+memory, and which memories no folder recalls any more. It only reads. It
+never writes to Hindsight.
+
+omp files each memory under a project tag: `project:` and the lower-case
+name of the folder's Git checkout. A linked worktree uses the name of its
+main checkout. A folder that is not in Git uses its own name. For each
+project folder, the layer sends:
+
+- **Memories**: the memories under the folder's tag.
+- **Last write**: when omp last wrote to that tag. The fact is red when omp
+  ran in the folder in the last 7 days, more than 12 hours after the last
+  write. This means that the folder's sessions do not reach memory.
+- **Split tags**: tags that differ from the folder's tag only in letter
+  case. Older omp versions kept the case of the folder name. Each split
+  tag is a line with the count of memories that have no other tag. A
+  session in the folder does not recall them.
+
+A folder that has no memories, no split tag and no late session gets no
+line. When two folders with different checkouts have the same name, they
+share one tag, and the tooltip says so.
+
+The totals above the layer's table show all memories in the bank, the
+bank's last write and the **Orphan tags**. An orphan tag is a project tag
+that no folder on this Mac maps to. Usually its folder was renamed or
+moved. The layer counts only the memories that have no other tag, because
+no session recalls them. A tag whose memories all have a second, live tag
+is not an orphan. The layer finds the live folders in Simul's projects and
+in omp's session store.
+
+The layer reads omp's own settings: `HINDSIGHT_API_URL`,
+`HINDSIGHT_API_TOKEN`, `HINDSIGHT_BANK_ID` and `HINDSIGHT_SCOPING` from
+the environment, then the `hindsight` block of omp's `config.yml`. It needs
+the scoping `per-project-tagged`, omp's default. With another scoping, the
+layer shows no chip. It sends the token to Hindsight in a file, never on a
+command line. It needs `curl`, `git` and `jq`.
+
+Each run makes a few calls to Hindsight, at most 8 at a time. The layer
+runs every 10 minutes, and each run has a 25-second limit. When Hindsight
+does not answer, refuses the token or answers in an unknown shape, the run
+fails. Simul then keeps the last facts, and Tern's log gives the reason.
+
+Install it with one symbolic link to the live release:
+
+```sh
+d="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers"
+mkdir -p "$d"
+ln -s ~/.local/share/tern-plugins/simul/current/layers/hindsight.sh "$d/hindsight"
+```
+
+The chip **Hindsight** shows within 30 seconds. To remove the layer, delete
+the link.

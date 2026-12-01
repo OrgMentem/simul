@@ -1,0 +1,59 @@
+#!/bin/sh
+# A stub curl for tests/hindsight_layer.test.sh: answers the Hindsight
+# calls of layers/hindsight.sh from HS_STUB_DATA (a JSON object: stats,
+# newest, tags, last by tag, exact by tag) and logs each call's arguments to
+# HS_STUB_LOG, one call a line. It takes the arguments the provider passes:
+# -H @FILE (the headers), -o OUT, then -- URL.
+#   HS_STUB_BASE: the bank URL the provider must call, else exit 3.
+#   HS_STUB_TOKEN: the token the headers must carry, else HTTP 401.
+#   HS_STUB_DOWN=1: no server (exit 7).
+#   HS_STUB_FAIL: a URL part that answers HTTP 500.
+#   HS_STUB_BAD: a URL part that answers a list instead of an object.
+printf '%s\n' "$*" >>"$HS_STUB_LOG"
+headers='' out='' url=''
+while [ $# -gt 0 ]; do
+	case $1 in
+	-H) headers=${2#@}; shift ;;
+	-o) out=$2; shift ;;
+	--) url=$2; shift ;;
+	esac
+	shift
+done
+[ "${HS_STUB_DOWN:-0}" != 1 ] || { echo "curl: (7) Failed to connect to hs.test port 8888: Connection refused" >&2; exit 7; }
+case $url in
+"$HS_STUB_BASE"/*) ;;
+*) echo "curl stub: unexpected URL $url" >&2; exit 3 ;;
+esac
+if [ -n "${HS_STUB_TOKEN:-}" ] && ! grep -qxF "Authorization: Bearer $HS_STUB_TOKEN" "$headers"; then
+	echo "curl: (22) The requested URL returned error: 401" >&2
+	exit 22
+fi
+case $url in
+*"${HS_STUB_FAIL:-//none//}"*) echo "curl: (22) The requested URL returned error: 500" >&2; exit 22 ;;
+*"${HS_STUB_BAD:-//none//}"*) echo '[]' >"$out"; exit 0 ;;
+esac
+rest=${url#"$HS_STUB_BASE"}
+path=${rest%%\?*}
+query=${rest#"$path"}
+query=${query#\?}
+# param NAME: the decoded value of NAME in the query.
+param() {
+	printf '%s\n' "$query" | tr '&' '\n' | sed -n "s/^$1=//p" | head -n 1 | perl -pe 's/%([0-9A-Fa-f]{2})/chr(hex($1))/ge'
+}
+case $path in
+/stats) jq -c '.stats' "$HS_STUB_DATA" ;;
+/tags) jq -c --argjson off "$(param offset)" '{ total: (.tags | length), items: .tags[$off:] }' "$HS_STUB_DATA" ;;
+/documents)
+	tag=$(param tags)
+	if [ -z "$tag" ]; then
+		jq -c '.newest' "$HS_STUB_DATA"
+	else
+		jq -c --arg t "$tag" '{ items: (if .last[$t] then [{ updated_at: .last[$t], tags: [$t] }] else [] end) }' "$HS_STUB_DATA"
+	fi
+	;;
+/memories/list)
+	[ "$(param tags_match)" = exact ] || { echo "curl stub: memories/list without exact" >&2; exit 3; }
+	jq -c --arg t "$(param tags)" '{ total: (.exact[$t] // 0), items: [] }' "$HS_STUB_DATA"
+	;;
+*) echo "curl: (22) The requested URL returned error: 404" >&2; exit 22 ;;
+esac >"$out"

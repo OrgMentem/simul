@@ -1,5 +1,23 @@
 # Simul changelog
 
+## Changes in 0.311.0
+
+- **Hindsight layer provider.** `layers/hindsight.sh` shows omp's
+  Hindsight memory on project cards. Each folder shows its memories under
+  its project tag and the time of the last write. The last write is red
+  when omp ran in the folder in the last 7 days, more than 12 hours after
+  that write, so a stop in memory writes shows in hours, not days. A tag
+  that differs from the folder's tag only in letter case shows as a split
+  tag with its lines. The layer's totals count the orphan tags: project
+  tags that no folder on this Mac maps to any more, by the memories that
+  have no other tag. It only reads Hindsight. Install it with a link (see
+  Layer providers, "Example: Hindsight memory").
+- **Checks.** `tests/hindsight_layer.test.sh` runs the provider against a
+  stub `curl`, with a Git worktree, folders that share a tag, a split tag,
+  an orphan, an aliased tag, the session store, failures, the deadline
+  and the token kept off the command line. Simul's parser takes the
+  answer.
+
 ## Changes in 0.310.3
 
 - **A long reply shows whole while its agent waits on a job.** An agent

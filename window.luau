@@ -1268,9 +1268,13 @@ end
 -- this window shows (as idle or working) but not one elsewhere: the first come
 -- back here as the set, which `poll` marks parked; the others as agents of
 -- their own. One this window just brought back is left out (the host half
--- looks again within seconds). They are this machine's panes: the host half
--- sees only those.
-local function parked_agents(rows: { AgentBlock }): ({ Agent }, { [number]: boolean })
+-- looks again within seconds), and so is a listed one that this window holds
+-- in a tab now (`cx.session:pane`, `simul.in_tab`): with the Mac's screen
+-- locked, Tern 0.9.40's `tern inspect` listed a tab the window opened in no
+-- tab (the user's Mac, 2026-12-01), so a new agent showed as parked and Bring
+-- back could not move it. They are this machine's panes: the host half sees
+-- only those.
+local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { [number]: boolean })
 	local out: { Agent } = {}
 	local ids: { [number]: boolean } = {}
 	local ok, raw = pcall(tern.kv.get, PARKED_KEY)
@@ -1291,9 +1295,15 @@ local function parked_agents(rows: { AgentBlock }): ({ Agent }, { [number]: bool
 	-- (`needs`, lib/background.luau), until you mark it done.
 	local Background = require("./lib/background")
 	local ok_done, done = pcall(tern.kv.get, Background.DONE_KEY)
+	local function held(pane: number): boolean
+		local read, info = pcall(function()
+			return cx.session:pane(pane)
+		end)
+		return read and simul.in_tab(info)
+	end
 	for key, entry in raw.panes do
 		local pane = tonumber(key)
-		if pane ~= nil and type(entry) == "table" and unparked[pane] == nil then
+		if pane ~= nil and type(entry) == "table" and unparked[pane] == nil and not (listed[pane] and held(pane)) then
 			ids[pane] = true
 			if not listed[pane] then
 				local cwd = if type(entry.cwd) == "string" then entry.cwd else ""
@@ -2078,7 +2088,7 @@ local function poll(cx: WindowCx)
 	local waited = part()
 
 	local list: { Agent } = {}
-	local parked, parked_ids = parked_agents(rows)
+	local parked, parked_ids = parked_agents(cx, rows)
 	for _, item in rows do
 		local entry = times[tostring(item.pane)]
 		local agent = make_agent(cx, item, locals, entry.at, entry.from, entry.looked)
@@ -2621,6 +2631,15 @@ end
 -- reaches such a pane. Its close still works: it goes through `tern close`
 -- (CLOSE_PARKED_SCRIPT), and the notice says so.
 local function bring_back(cx: WindowCx, pane: number): boolean
+	-- A pane this window already holds in a tab (see `parked_agents`) only
+	-- needs showing: Tern refuses to move it ("sole block already there").
+	local read, info = pcall(function()
+		return cx.session:pane(pane)
+	end)
+	if read and simul.in_tab(info) then
+		reveal(cx, pane)
+		return true
+	end
 	local session = cx.sessions:current().id
 	local function worked(how: string, fn: () -> (any, any)): boolean
 		local ok, result, err = pcall(fn)

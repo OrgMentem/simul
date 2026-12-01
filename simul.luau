@@ -1463,6 +1463,12 @@ function simul.state_began(since: number, from: string?, state: string, written:
 	return since
 end
 
+-- Whether a window's pane info (`cx.session:pane`) puts the pane in one of the
+-- window's tabs: a parked pane has no tab.
+function simul.in_tab(info: any): boolean
+	return type(info) == "table" and info.tab ~= nil and info.parked ~= true
+end
+
 -- The omp panes in no tab, from a decoded `tern inspect --json`, by pane id: a
 -- pane none of the sessions' tabs holds is parked (in a deck,
 -- or left when its tab or session closed) and still runs. Only panes with an

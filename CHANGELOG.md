@@ -1,5 +1,44 @@
 # Simul changelog
 
+## Changes in 0.309.2
+
+- **No second banner for each card after a Tern update** (user,
+  2026-12-01: "when the tern daemon is restarted for an update … i get a
+  new banner for each item in the needs you lane"). An update reopens
+  Tern's window, and the new window's first agent lists can leave agents
+  out. Each card that came back to Needs you then counted as an arrival:
+  a banner, a sheen and a flourish, card after card. Now a card that the
+  lists leave out for up to a minute and that comes back to Needs you as
+  it left (for the same agent, in the same turn and wait and with the
+  same ask, with no banner still to show) has no arrival. A card that was
+  in another lane when it dropped out, that comes back with another ask
+  or after another turn, that a crew's card now shows for another member,
+  whose banner had not shown yet, or that stayed out longer, still arrives.
+  The classifier did not run again: the host keeps each stored reason
+  while the turn is the same.
+- **A new agent no longer shows as parked while the Mac is locked**
+  (user, 2026-12-01: "why your pane keeps collapsing to this state after
+  a few seconds"). With the Mac's screen locked, Tern 0.9.40 listed a tab
+  that the window opened in no tab (`tern inspect`, `tern ls`) until the
+  unlock, 21 minutes later. Simul took that list as the truth: the card
+  showed **Parked: in no tab** with **Bring back**, which Tern refused
+  ("sole block already there"), so the card looked brought back for 20
+  seconds and then fell back. Now the window's own pane list decides for
+  the agents it lists: a pane in one of its tabs is not parked, and
+  **Bring back** on such a pane only shows it.
+- **Checks.** `tests/arrival_return.test.sh` takes lists through the real
+  roster: two cards that a list leaves out come back with no arrival, and
+  so does a card back with the same ask. An agent that finished meanwhile
+  arrives, as do a card whose banner had not shown, a card back with
+  another question, with a new ask of the same question or after another
+  turn, and a card left out for over a minute. `tests/arrival.test.luau`
+  adds a crew's card that comes back for another member of a Focus view.
+  `tests/parked_window.test.sh` runs the window chunk: a listed pane in a
+  tab is not parked; a pane the window parked, one it cannot place and
+  one it does not list stay parked. Both test files fail on 0.309.1. Not
+  checked in a sandbox: the lock that holds Tern's list back cannot be
+  made there without locking the user's screen.
+
 ## Changes in 0.309.1
 
 - **Git's changed count shows a file icon** (user, 2026-12-01). Tern's

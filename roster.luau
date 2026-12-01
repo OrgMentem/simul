@@ -1317,32 +1317,35 @@ end
 
 -- From one list to the next: the cards that came into the needs-you lane and
 -- the lanes whose count went up. The first list after a load has nothing to
--- compare, so a reload animates nothing.
-local function note_arrivals(roster: Roster, before: C.List?, after: C.List)
-	if before == nil then
-		return
-	end
+-- compare, so a reload animates nothing, and a card that lists left out for a
+-- moment comes back with no landing (lib/arrival.luau `returned`). `list`:
+-- the whole list taken in, which tells Arrival.remember what lists left out.
+local function note_arrivals(roster: Roster, before: C.List?, after: C.List, list: C.List)
+	local Arrival = require("./lib/arrival")
 	local at = tern.now() :: number
-	local was: { [number]: boolean } = {}
-	for _, agent in before.agents do
-		if agent.lane == "needs" then
-			was[agent.pane] = true
+	if before ~= nil then
+		local was: { [number]: boolean } = {}
+		for _, agent in before.agents do
+			if agent.lane == "needs" then
+				was[agent.pane] = true
+			end
+		end
+		for _, agent in after.agents do
+			if agent.lane == "needs" and not was[agent.pane] and not Arrival.returned(roster, after, agent, at) then
+				roster.arrived_at[agent.pane] = at
+				Arrival.note(roster, agent.pane, at)
+			end
+		end
+		local all = roster.settings.all_windows
+		local old = Top.counts(before, if all then before.background else nil)
+		local new = Top.counts(after, if all then after.background else nil)
+		for lane, n in new do
+			if n > (old[lane] or 0) then
+				roster.bumped_at[lane] = at
+			end
 		end
 	end
-	for _, agent in after.agents do
-		if agent.lane == "needs" and not was[agent.pane] then
-			roster.arrived_at[agent.pane] = at
-			require("./lib/arrival").note(roster, agent.pane, at)
-		end
-	end
-	local all = roster.settings.all_windows
-	local old = Top.counts(before, if all and before ~= nil then before.background else nil)
-	local new = Top.counts(after, if all then after.background else nil)
-	for lane, n in new do
-		if n > (old[lane] or 0) then
-			roster.bumped_at[lane] = at
-		end
-	end
+	Arrival.remember(roster, list, after, at)
 end
 
 -- The recent changes the view animates, each for a moment; older ones go.
@@ -1419,7 +1422,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	if note ~= nil then
 		notice(roster, note)
 	end
-	note_arrivals(roster, before_visible, after_visible :: C.List)
+	note_arrivals(roster, before_visible, after_visible :: C.List, list)
 	require("./lib/fx").listed(roster, list)
 	-- A lane change glides on the card's motionKey (Tern 0.9.27 layout
 	-- transition): the roster keeps no move state. The open card's move is

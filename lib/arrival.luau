@@ -55,8 +55,31 @@ local ARM_MS = 500
 local TAIL_MS = 300
 local WAIT_MS = 20000
 local HOLD_MAX_MS = 20000
+-- How long a card may be missing from the lists and still come back as the
+-- same card (Arrival.returned): a Tern window that opens again (an update
+-- relaunches it) lists some agents only from its second poll.
+local RETURN_MS = 60000
 
 local SIDES = { "l", "r" }
+
+-- A pane as the last list that listed it showed it (Arrival.remember): its
+-- lane, and for a card in the needs-you lane what it stands for (Model.face:
+-- a crew's card stands for one member): that agent, when its state began,
+-- when its turn began, the question it asks and the id of omp's ask drawer
+-- (`ask_id`, new for each ask; nil when the list carries no drawer). `gen`:
+-- that list; `gone`: the first list that left it out; `live`: it then had a
+-- landing whose banner had not run.
+type Seen = {
+	lane: C.Lane,
+	face: number?,
+	since: number?,
+	turn: number?,
+	ask: string?,
+	ask_id: any?,
+	gen: number,
+	gone: number?,
+	live: boolean?,
+}
 
 -- One roster's arrivals (Roster.arrival), all stamps tern.now() ms.
 export type State = {
@@ -71,6 +94,8 @@ export type State = {
 	open_seen: number?,
 	looking_seen: boolean?,
 	due: { [number]: boolean }, -- the renders asked for, by 50 ms slot
+	lanes: { [number]: Seen }, -- by pane
+	lanes_gen: number, -- the lists Arrival.remember took
 }
 
 function Arrival.new(): State
@@ -86,6 +111,8 @@ function Arrival.new(): State
 		open_seen = nil,
 		looking_seen = nil,
 		due = {},
+		lanes = {},
+		lanes_gen = 0,
 	}
 end
 
@@ -118,6 +145,76 @@ function Arrival.note(roster: any, pane: number, at: number)
 	s.landed[pane], s.shown[pane], s.owned[pane], s.spent[pane] = at, nil, nil, nil
 	render_at(roster, s, at + HOLD_MS)
 	render_at(roster, s, at + HOLD_MS + OUT_MS + 60)
+end
+
+-- The id of the drawer omp draws for `dialog`'s ask, or nil.
+local function ask_id(dialog: C.Dialog?): any?
+	return if dialog ~= nil and type(dialog.tree) == "table" then dialog.tree.id else nil
+end
+
+-- What the needs-you card of `agent` stands for in `list`, into `seen`.
+local function mark(seen: Seen, list: C.List, agent: C.Agent)
+	local face = Model.face(list, agent)
+	seen.face, seen.since, seen.turn = face.pane, face.since, face.turn_started
+	seen.ask = if face.dialog ~= nil then face.dialog.question else nil
+	seen.ask_id = ask_id(face.dialog)
+end
+
+-- roster.luau note_arrivals: whether `agent`, now in the needs-you lane of
+-- `view` (the list as the roster shows it), comes back after lists left it
+-- out for at most RETURN_MS as the same card: in the lane, for the same agent
+-- in the same state, turn and ask, with no banner left to show. It gets no
+-- landing (user, 2026-12-01: after a Tern update each card in the lane got
+-- its banner again). Any other card lands as before.
+function Arrival.returned(roster: any, view: C.List, agent: C.Agent, at: number): boolean
+	local seen = (roster.arrival :: State).lanes[agent.pane]
+	if seen == nil or seen.gone == nil or seen.live or seen.lane ~= "needs" or at - (seen.gone :: number) > RETURN_MS then
+		return false
+	end
+	local face = Model.face(view, agent)
+	local id = ask_id(face.dialog)
+	return seen.face == face.pane and seen.since == face.since and seen.turn == face.turn_started
+		and seen.ask == (if face.dialog ~= nil then face.dialog.question else nil)
+		and (seen.ask_id == nil or id == nil or seen.ask_id == id)
+end
+
+-- roster.luau note_arrivals, after the landings: each agent of `list` (the
+-- whole list taken in) as Arrival.returned compares it, and as `view` shows
+-- it where `view` shows it (a crew's card under a Focus view stands for a
+-- member the view keeps). A pane the list leaves out keeps what it had, with
+-- the time of the first list without it, until RETURN_MS after that.
+function Arrival.remember(roster: any, list: C.List, view: C.List, at: number)
+	local s: State = roster.arrival
+	s.lanes_gen += 1
+	local gen = s.lanes_gen
+	for _, agent in list.agents do
+		local seen: Seen = s.lanes[agent.pane] or { lane = agent.lane, gen = gen }
+		s.lanes[agent.pane] = seen
+		seen.lane, seen.gen, seen.gone, seen.live = agent.lane, gen, nil, nil
+		if agent.lane == "needs" then
+			mark(seen, list, agent)
+		end
+	end
+	if view ~= list then
+		for _, agent in view.agents do
+			local seen = s.lanes[agent.pane]
+			if seen ~= nil and seen.gen == gen then
+				seen.lane = agent.lane
+				if agent.lane == "needs" then
+					mark(seen, view, agent)
+				end
+			end
+		end
+	end
+	for pane, seen in s.lanes do
+		if seen.gen ~= gen then
+			if seen.gone == nil then
+				seen.gone, seen.live = at, s.landed[pane] ~= nil and not s.spent[pane]
+			elseif at - (seen.gone :: number) > RETURN_MS then
+				s.lanes[pane] = nil
+			end
+		end
+	end
 end
 
 -- Whether the needs-you lane is on screen with nothing typed or open over it.

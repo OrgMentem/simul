@@ -546,4 +546,39 @@ do
 		after_typing("fallback") == 0 and after_typing("hide") == 1, tostring(after_typing("fallback")) .. "/" .. tostring(after_typing("hide")))
 end
 
+-- A crew's card that lists leave out for a moment (Arrival.remember,
+-- Arrival.returned) is compared by the member the roster's view shows it for,
+-- not by a member a Focus view hides.
+do
+	local roster: any = { arrival = Arrival.new() }
+	local function agent(pane: number, crew: number): any
+		return { pane = pane, lane = "needs", state = "idle", since = 100, crew = crew }
+	end
+	-- The lead 201 and its workers: 202 first in the whole list's queue but
+	-- hidden by the view, then `first` among the two the view keeps.
+	local function lists(first: number, lead: boolean): (any, any)
+		local raw: any = { agents = { agent(202, 201), agent(203, 201), agent(204, 201) },
+			crews = { { root = 201, members = { 202, 203, 204 }, edges = {}, lane = "needs", needs = { 202, first } } } }
+		local view: any = { agents = { agent(203, 201), agent(204, 201) },
+			crews = { { root = 201, members = { 203, 204 }, edges = {}, lane = "needs", needs = { first } } } }
+		if lead then
+			table.insert(raw.agents, 1, agent(201, 201))
+			table.insert(view.agents, 1, agent(201, 201))
+		end
+		return raw, view
+	end
+	local function back(first: number, at: number): boolean
+		local raw, view = lists(203, true)
+		roster.arrival = Arrival.new()
+		Arrival.remember(roster, raw, view, 1000)
+		raw, view = lists(203, false)
+		Arrival.remember(roster, raw, view, 2000)
+		raw, view = lists(first, true)
+		return Arrival.returned(roster, view, by_pane(view, 201), at)
+	end
+	check("a crew's card back for the member the view showed is the same card", back(203, 3000))
+	check("a crew's card back for another member the view shows lands", not back(204, 3000))
+	check("a card back after more than a minute lands", not back(203, 62001))
+end
+
 T.done()

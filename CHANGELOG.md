@@ -1,5 +1,35 @@
 # Simul changelog
 
+## Changes in 0.309.3
+
+- **A form that an agent asks from an `eval` cell can be answered on the
+  card** (user, 2026-12-01: "Answer this form in its pane … thought this
+  was fixed - maybe another omp update broke it?"). No omp update broke
+  it. GIT built its form in a Python f-string, to put an image in it,
+  and asked with `tool.ask({"html": html})`. Simul's omp extension wrote a
+  form file only for a direct `ask` call, and the transcript held only the
+  cell's code, so the card had no form and refused every tap. omp's tool
+  wrapper reports a cell's `ask` as a `tool_call` that names the cell's
+  call (`parentToolCallId`, read in omp 19.2.0 to 19.4.0). The extension
+  now writes the form file there, names the cell in the feed's `ask_file`
+  (`cell`), and removes the file at the ask's `tool_result` or at the
+  cell's end. The host takes that form while the transcript's open call is
+  the cell. This needs an omp started after the release; an omp that runs
+  now keeps the old extension, so answer its open form in its pane. A
+  form file still holds at most 256 KiB, so a form with a large `data:`
+  image gets none.
+- **Checks.** `tests/feed-writer.test.ts`: a cell's ask writes its form
+  with the cell named; its `tool_result` and the cell's end remove it; a
+  direct ask's `tool_call` writes nothing.
+  `tests/transcript.test.luau`: a form the cell builds in an f-string
+  comes from the form file, and no longer once the cell ended.
+  `tests/feed.test.luau`: `ask_file.cell` validates, and a bad one makes
+  `ask_file` absent. A headless omp 19.4.0 (`--mode rpc-ui` with the new
+  extension) ran a Python cell that built its form in an f-string: the
+  form file came with the cell named, and an abort removed it. The card
+  itself was not looked at in a sandbox: no
+  sandbox fixture draws a real omp's ask card.
+
 ## Changes in 0.309.2
 
 - **No second banner for each card after a Tern update** (user,

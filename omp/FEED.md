@@ -529,19 +529,26 @@ which the 600-code-point `dialog` cannot hold. At the ask's
 `tool_execution_start` the writer puts it beside the feed file, so the
 card does not depend on a transcript read (a read can time out on a large
 session file, and omp writes nothing to the session while it waits; 2026-11-26,
-KEYS: 4.9 MB, 2.7 to 4.4 s against the host's 2 s cap).
+KEYS: 4.9 MB, 2.7 to 4.4 s against the host's 2 s cap). An ask from an `eval`
+cell (`tool.ask`) has no `tool_execution_start`: omp's tool wrapper reports it
+as a `tool_call` that names the cell's call in `parentToolCallId` (read in
+omp 19.2.0, 19.3.0 and 19.4.0), and the writer puts its form there. The
+transcript holds only the cell's code, which need not hold the form
+(2026-12-01, GIT built it in a Python f-string).
 
 | Item | Value |
 | --- | --- |
 | File | `<session_id>.ask` (mode 0600, temp file and `rename` as §1), JSON `{ schema: 1, session_id: S, pid: N, call: S, html: S }`. At most 262 144 bytes: a larger form gets no file. |
-| Feed key | `ask_file`: `{ call: S, bytes: N }` while the file holds that call's form, else `null`. `call` is the ask's tool call id (at most 200 bytes, no control characters). A bad value reads as absent. A call id over that limit gets no file. |
-| Removed | At the ask's `tool_execution_end`, at the next ask's start and at `session_shutdown`. The sweep (§1, Stale files) removes an `.ask` whose `pid` is dead or whose session has no `.json`. A reader checks `call` against the feed's `ask_file`, so a file left behind is never shown. |
-| Not written | An `ask` made from an `eval` cell (`tool.ask`): the extension sees only the cell. The transcript path stays for it (lib/transcript.luau `eval_ask`). |
+| Feed key | `ask_file`: `{ call: S, bytes: N, cell?: S }` while the file holds that call's form, else `null`. `call` is the ask's tool call id; `cell`, only for an ask from an `eval` cell, is that cell's call id (each at most 200 bytes, no control characters). A bad value reads as absent. A call id over that limit gets no file. |
+| Removed | At the end of the ask's call (`tool_execution_end`; for an `eval` cell's ask, `tool_result`), at the `tool_execution_end` of the cell that made it, at the next ask's start and at `session_shutdown`. The sweep (§1, Stale files) removes an `.ask` whose `pid` is dead or whose session has no `.json`. A reader checks `call` against the feed's `ask_file`, so a file left behind is never shown. |
+| Not written | An `eval` cell's ask whose `tool_call` names no `parentToolCallId`. The transcript path stays for it (lib/transcript.luau `eval_ask`). |
 
 The host reads the file when `ask_file.call` changes, and again every 5 s
 while it does not read (`tern.fs.read(path, 262144)` in `pcall`, then the
 checks: `schema`, `session_id`, `call`). Its form comes before the
-transcript's (lib/transcript.luau `Transcript.ask_form`). The transcript is
+transcript's (lib/transcript.luau `Transcript.ask_form`) unless the
+transcript holds a newer open call or the end of this one; the transcript
+knows an `eval` cell's ask by the cell's call (`cell`). The transcript is
 still read while an ask is open: the text the agent wrote before the form
 and the masked answers come only from there.
 

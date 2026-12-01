@@ -3175,9 +3175,11 @@ local function poll_feeds(now: number)
 		-- The open ask's form from its file beside the feed (FEED.md §4.10):
 		-- the card's form does not wait on a transcript read. A pane with no
 		-- fresh feed (a lost feed, another session) holds none.
-		local ask_call = if value ~= nil and key ~= nil and value.ask_file ~= nil then value.ask_file.call else nil
+		local ask_file = if value ~= nil and key ~= nil then value.ask_file else nil
+		local ask_call = if ask_file ~= nil then ask_file.call else nil
 		if Transcript.feed_ask_due(pane, ask_call, now) then
-			Transcript.feed_ask(pane, ask_call, if ask_call ~= nil then feed_reader:ask(link.path :: string, ask_call) else nil, now)
+			Transcript.feed_ask(pane, ask_call, if ask_call ~= nil then feed_reader:ask(link.path :: string, ask_call) else nil, now,
+				if ask_file ~= nil then ask_file.cell else nil)
 		end
 		if value ~= nil and key ~= nil then
 			local changed = link.feed_key ~= key

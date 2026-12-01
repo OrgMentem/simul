@@ -36,7 +36,7 @@ const INBOX_MAX_BYTES = 1 << 20;
 // The open ask's form file beside the feed file (FEED.md §4.10), at most this
 // many bytes (the host reads no more).
 const ASK_FILE_BYTES = 262144;
-const ASK_CALL_BYTES = 200; // the reader's cap on the call id named in `ask_file`
+const ASK_CALL_BYTES = 200; // the reader's cap on each call id named in `ask_file`
 const RESTORE_FROM_BYTES = 256; // the reader's cap on `restore.from`
 const INBOX_KEEP_S = 24 * 3600; // an inbox of a session with no feed stays this long after its last change
 const FAILED_SETTLE_MS = 1000; // a failed worker turn reports only after this, when omp did not start a retry
@@ -1583,8 +1583,9 @@ class Feed {
 	retryCancelled = false;
 	dialog: Dialog | null = null;
 	askId: string | null = null;
-	// The open ask's form file (FEED.md §4.10): its call, size and path.
-	askFile: { call: string; bytes: number; path: string } | null = null;
+	// The open ask's form file (FEED.md §4.10): its call, size and path, and
+	// for an ask from an `eval` cell the cell's call.
+	askFile: { call: string; bytes: number; path: string; cell: string | null } | null = null;
 	tool: { name: string; target: string | null } | null = null;
 	tools: ToolRow[] = [];
 	work: Work | null = null; // omitted until a prompt proves the whole turn is known
@@ -1782,29 +1783,35 @@ class Feed {
 	// takes the form from there, not from a transcript read, which can time
 	// out on a large session file and is not tried again while omp waits
 	// (2026-11-26, KEYS: a 4.9 MB file read in 2.7 to 4.4 s against 2 s).
-	writeAsk(callId: unknown, args: unknown): void {
+	// `cell`: the `eval` cell that asked (`tool.ask`), whose code is all the
+	// transcript holds of the ask (2026-12-01, GIT built its form in a Python
+	// f-string and the card had none).
+	writeAsk(callId: unknown, args: unknown, cell: string | null = null): void {
 		this.dropAsk();
 		const call = str(callId);
-		const html = str(obj(args)?.html);
+		// omp also takes a bare string as the form (`tool.ask(html)` in a cell).
+		const html = typeof args === "string" ? args : str(obj(args)?.html);
 		const sessionId = str(this.ctx.sessionManager?.getSessionId?.());
 		if (call === null || html === null || sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
 		// The reader keeps no call id it cannot compare whole: no form file, so the card reads the transcript.
-		if (Buffer.byteLength(call) > ASK_CALL_BYTES || /[\u0000-\u001f\u007f]/.test(call)) return;
+		if ([call, cell].some(id => id !== null && (Buffer.byteLength(id) > ASK_CALL_BYTES || /[\u0000-\u001f\u007f]/.test(id)))) return;
 		const text = JSON.stringify({ schema: SCHEMA, session_id: sessionId, pid: process.pid, call, html });
 		const bytes = Buffer.byteLength(text);
 		if (bytes > ASK_FILE_BYTES) return;
 		const file = path.join(FEED_DIR, `${sessionId}.ask`);
 		try {
 			writeAtomic(file, text);
-			this.askFile = { call, bytes, path: file };
+			this.askFile = { call, bytes, path: file, cell };
 		} catch (err) {
 			report(this.pi, "ask", err);
 		}
 	}
 
-	// Removes the ask's form file: any, or only call `callId`'s.
+	// Removes the ask's form file: any, or only the one call `callId` made
+	// (the ask's own call, or the `eval` cell that asked).
 	dropAsk(callId?: unknown): void {
-		if (this.askFile === null || (callId !== undefined && this.askFile.call !== str(callId))) return;
+		const id = callId === undefined ? undefined : str(callId);
+		if (this.askFile === null || (id !== undefined && (id === null || (id !== this.askFile.call && id !== this.askFile.cell)))) return;
 		removeQuietly(this.askFile.path);
 		this.askFile = null;
 	}
@@ -3033,7 +3040,7 @@ class Feed {
 			},
 			dialog: this.dialog,
 			ask_file: this.askFile !== null && this.askFile.path === path.join(FEED_DIR, `${sessionId}.ask`)
-				? { call: this.askFile.call, bytes: this.askFile.bytes }
+				? { call: this.askFile.call, bytes: this.askFile.bytes, ...(this.askFile.cell !== null ? { cell: this.askFile.cell } : {}) }
 				: null,
 			tool: this.tool
 				? {
@@ -3518,6 +3525,17 @@ export default function simulFeed(pi: FeedApi) {
 	pi.on("tool_call", async (event, ctx) => {
 		try {
 			const call = obj(event);
+			// An ask from an `eval` cell (`tool.ask`) has no `tool_execution_start`:
+			// omp's tool wrapper reports it here, with the cell's call as
+			// `parentToolCallId` (FEED.md §4.10). A direct ask's form waits for its start.
+			const cell = call?.toolName === "ask" ? str(call.parentToolCallId) : null;
+			if (cell !== null) {
+				if (bind(ctx) === "main" && feed !== undefined && !feed.closed) {
+					feed.writeAsk(call?.toolCallId, call?.input, cell);
+					feed.dirty();
+				}
+				return;
+			}
 			const command = obj(call?.input)?.command;
 			if (call?.toolName !== "bash" || typeof command !== "string" || !process.env.TERN_PANE) return;
 			const sub = inSub(ctx);
@@ -4238,9 +4256,20 @@ export default function simulFeed(pi: FeedApi) {
 			f.dropWait(`ask:${String(event.toolCallId ?? "")}`);
 			f.dialog = null;
 			f.askId = null;
-			f.dropAsk(event.toolCallId);
 		}
+		// The form of the ask this call was, or of an ask the `eval` cell made
+		// that never ran (another extension blocked it).
+		f.dropAsk(event.toolCallId);
 		f.dirty();
+	});
+
+	// An `eval` cell's ask ends here: omp's tool wrapper reports it, as it
+	// reported its start (`tool_call`).
+	on("tool_result", (event, ctx) => {
+		if (event.toolName !== "ask" || str(event.parentToolCallId) === null) return;
+		if (bind(ctx) !== "main" || feed === undefined || feed.closed) return;
+		feed.dropAsk(event.toolCallId);
+		feed.dirty();
 	});
 
 	main("tool_approval_requested", (f, event) => {

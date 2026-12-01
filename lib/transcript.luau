@@ -777,10 +777,11 @@ type Asked = {
 local asked: { [number]: Asked } = {}
 
 -- The open ask's form from the feed's form file (FEED.md §4.10), by pane: its
--- call, its html (nil while the file did not read; `at`, the last try) and
--- its parse. It comes before the transcript's (`asked`): a transcript read
--- can time out on a large session file (2026-11-26, KEYS).
-local fed_asks: { [number]: { call: string, html: string?, at: number, form: any? } } = {}
+-- call, the `eval` cell that made it (`cell`, the call the transcript holds),
+-- its html (nil while the file did not read; `at`, the last try) and its
+-- parse. It comes before the transcript's (`asked`): a transcript read can
+-- time out on a large session file (2026-11-26, KEYS).
+local fed_asks: { [number]: { call: string, cell: string?, html: string?, at: number, form: any? } } = {}
 -- The last ask call whose result the transcript holds, by pane: the feed can
 -- still name it until its next write, and its form is not the next ask's.
 local ended_asks: { [number]: string } = {}
@@ -1290,10 +1291,11 @@ function Transcript.feed_ask_due(pane: number, call: string?, now: number): bool
 	return held == nil or held.call ~= call or (held.html == nil and now - held.at >= 5)
 end
 
--- What the feed says of `pane`'s open ask: `call` (nil for none) and the
--- html its form file gave (nil when it did not read).
-function Transcript.feed_ask(pane: number, call: string?, html: string?, now: number)
-	fed_asks[pane] = if call ~= nil then { call = call, html = html, at = now } else nil
+-- What the feed says of `pane`'s open ask: `call` (nil for none), the html
+-- its form file gave (nil when it did not read) and the `eval` cell that
+-- made it (`cell`).
+function Transcript.feed_ask(pane: number, call: string?, html: string?, now: number, cell: string?)
+	fed_asks[pane] = if call ~= nil then { call = call, cell = cell, html = html, at = now } else nil
 end
 
 -- The whole form of `pane`'s newest ask call that has no answer yet, parsed
@@ -1307,7 +1309,10 @@ end
 function Transcript.ask_form(pane: number): any?
 	local fed = fed_asks[pane]
 	local seen = asked[pane]
-	if fed ~= nil and fed.html ~= nil and ended_asks[pane] ~= fed.call and (seen == nil or seen.call == nil or seen.call == fed.call) then
+	-- The transcript holds an `eval` cell's ask as the cell's call: the code,
+	-- which need not hold the form (2026-12-01, GIT built it in a Python f-string).
+	local held = if fed ~= nil then fed.cell or fed.call else nil
+	if fed ~= nil and fed.html ~= nil and ended_asks[pane] ~= held and (seen == nil or seen.call == nil or seen.call == held) then
 		if fed.form == nil then
 			local ok, form = pcall(require("./form").parse, fed.html)
 			fed.form = if ok and form ~= nil then form else false

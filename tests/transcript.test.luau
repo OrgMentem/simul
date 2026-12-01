@@ -2209,4 +2209,23 @@ do
 	Transcript.forget(pane)
 end
 
+-- An `eval` cell's ask (2026-12-01, GIT built its form in a Python f-string):
+-- the transcript holds only the cell's code, so the form comes from the
+-- feed's form file, which names the cell (`cell`) as well as the ask's call.
+do
+	local pane = 81
+	local form = '<form><fieldset><legend>Icon for the changed-files count</legend><label><input type="radio" name="icon" value="files" checked> files</label><label><input type="radio" name="icon" value="doc"> doc</label></fieldset></form>'
+	local code = 'rows = "".join(rows_of(names))\nhtml = f"<form>{rows}</form>"\nr = await tool.ask({"html": html})'
+	local facts = Transcript.parse(pane, { { type = "message", message = { role = "assistant", stopReason = "toolUse", content = {
+		{ type = "toolCall", id = "e1", name = "eval", arguments = { language = "py", code = code } } } } } }, nil, 100)
+	check("eval feed ask: a form the cell builds is not in the transcript", Transcript.ask_form(pane) == nil)
+	Transcript.feed_ask(pane, "js-ask-1", form, 100, "e1")
+	local spec = Transcript.ask_form(pane)
+	check("eval feed ask: the form file of the cell's ask gives the form",
+		spec ~= nil and #spec.fields == 1 and spec.fields[1].section == "Icon for the changed-files count", show(spec and spec.fields[1]))
+	Transcript.parse(pane, { { type = "message", message = { role = "toolResult", toolCallId = "e1", toolName = "eval", details = { language = "py" } } } }, facts, 101)
+	check("eval feed ask: no form once the cell ended, while the feed still names it", Transcript.ask_form(pane) == nil)
+	Transcript.forget(pane)
+end
+
 T.done()

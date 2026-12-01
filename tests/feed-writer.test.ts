@@ -443,6 +443,34 @@ try {
 	emit("tool_execution_end", { toolCallId: "form-2", toolName: "ask", result: { details: {} } });
 	assert.equal(flush().turn.answers?.length, 2);
 	console.log("ok   writer: an ask's form file comes at its start and goes at its end");
+	// An `eval` cell's ask (FEED.md §4.10): no `tool_execution_start`. omp's
+	// tool wrapper reports it at `tool_call`, with the cell's call, and ends
+	// it at `tool_result`.
+	const askTool = handlers.get("tool_call")!;
+	const cellHtml = '<form><img alt="Icons" src="data:image/png;base64,AAAA"><input name="to"></form>';
+	const cellAsk = (id: string) => askTool({ toolName: "ask", toolCallId: id, parentToolCallId: "cell-1", input: { html: cellHtml } }, ctx);
+	await cellAsk("js-ask-1");
+	flush();
+	assert.equal(record(JSON.parse(fs.readFileSync(askPath, "utf8"))).html, cellHtml);
+	assert.deepEqual(feedDoc().ask_file, { call: "js-ask-1", bytes: fs.statSync(askPath).size, cell: "cell-1" });
+	emit("tool_result", { toolName: "ask", toolCallId: "js-ask-1", parentToolCallId: "cell-1" });
+	flush();
+	assert.equal(fs.existsSync(askPath), false, "the cell's ask ends at its tool_result");
+	assert.equal(feedDoc().ask_file, null);
+	await cellAsk("js-ask-2");
+	emit("tool_execution_end", { toolCallId: "cell-1", toolName: "eval", result: {} });
+	flush();
+	assert.equal(fs.existsSync(askPath), false, "the cell's end takes an ask it left");
+	assert.equal(feedDoc().ask_file, null);
+	await askTool({ toolName: "ask", toolCallId: "direct", input: { html: '<form><input name="to"></form>' } }, ctx);
+	assert.equal(fs.existsSync(askPath), false, "a direct ask's form waits for its start");
+	await askTool({ toolName: "ask", toolCallId: "js-ask-3", parentToolCallId: "cell-2", input: '<form><input name="to"></form>' }, ctx);
+	flush();
+	assert.equal(record(JSON.parse(fs.readFileSync(askPath, "utf8"))).html, '<form><input name="to"></form>', "a bare string is the form");
+	emit("tool_result", { toolName: "ask", toolCallId: "js-ask-3", parentToolCallId: "cell-2" });
+	flush();
+	assert.equal(fs.existsSync(askPath), false);
+	console.log("ok   writer: an eval cell's ask has a form file that names the cell");
 	assert.equal(value.turn.items[1].title, "Find the caller");
 	assert.equal(value.turn.items[3].title, "First words without a heading");
 	assert.equal(value.turn.items[4].text, undefined);

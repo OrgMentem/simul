@@ -745,6 +745,14 @@ do
 	bad.ask_file = { call = "c1", bytes = Feed.ASK_BYTES + 1 }
 	local kept = Feed.validate(bad, PATH)
 	check("ask_file: a bad one reads as absent, the feed stays", kept ~= nil and kept.ask_file == nil)
+	local celled = sample()
+	celled.ask_file = { call = "js-ask-1", bytes = 120, cell = "toolu_1" }
+	local from_cell = Feed.validate(celled, PATH)
+	check("ask_file: an eval cell's ask names the cell", from_cell ~= nil and from_cell.ask_file ~= nil and from_cell.ask_file.cell == "toolu_1")
+	local bad_cell = sample()
+	bad_cell.ask_file = { call = "js-ask-1", bytes = 120, cell = "" }
+	local no_cell = Feed.validate(bad_cell, PATH)
+	check("ask_file: a bad cell reads as absent", no_cell ~= nil and no_cell.ask_file == nil)
 	local files: { [string]: string } = {}
 	local values: { [string]: any } = {}
 	local bound = 0

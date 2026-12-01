@@ -211,12 +211,16 @@ end
 -- The open ask's form file (FEED.md §4.10): at most this many bytes.
 Feed.ASK_BYTES = 262144
 
--- The feed's `ask_file` ({ call, bytes }), or nil when it is absent or bad.
-function Feed.ask_file(raw: any): { call: string, bytes: number }?
-	if type(raw) ~= "table" or type(raw.call) ~= "string" or #raw.call == 0 or #raw.call > 200
-		or string.find(raw.call, "%c") ~= nil
+-- The feed's `ask_file` ({ call, bytes, cell }), or nil when it is absent or
+-- bad. `cell`: the `eval` cell's call that made the ask, the only call of it
+-- the transcript holds.
+function Feed.ask_file(raw: any): { call: string, bytes: number, cell: string? }?
+	local function call_id(id: any): boolean
+		return type(id) == "string" and #id > 0 and #id <= 200 and string.find(id, "%c") == nil
+	end
+	if type(raw) ~= "table" or not call_id(raw.call) or (raw.cell ~= nil and not call_id(raw.cell))
 		or not integer(raw.bytes) or raw.bytes <= 0 or raw.bytes > Feed.ASK_BYTES then return nil end
-	return { call = raw.call, bytes = raw.bytes }
+	return { call = raw.call, bytes = raw.bytes, cell = raw.cell }
 end
 
 -- Reject the entire payload rather than letting malformed nested values reach consumers.

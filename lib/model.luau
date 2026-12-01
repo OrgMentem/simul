@@ -245,6 +245,11 @@ local function read_live(v: any): C.Live?
 		end
 		fields = out
 	end
+	local deck: C.Deck? = nil
+	local held_deck = tbl(t.deck)
+	if held_deck ~= nil and num(held_deck.at) ~= nil and num(held_deck.of) ~= nil then
+		deck = { at = num(held_deck.at) :: number, of = num(held_deck.of) :: number, done = held_deck.done == true }
+	end
 	return {
 		step = step :: C.AskStep,
 		multi = t.multi,
@@ -265,6 +270,7 @@ local function read_live(v: any): C.Live?
 		form = if t.form == true then true else nil,
 		fields = fields,
 		all = if t.all == true then true else nil,
+		deck = deck,
 	}
 end
 

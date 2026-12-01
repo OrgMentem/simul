@@ -559,4 +559,104 @@ do
 	check("a 19-question form keeps every question", #(live.fields :: { any }) == 19 and live.more == nil, tostring(#(live.fields or {})))
 end
 
+-- omp 19.4's swipe deck (tests/samples/decks.luau): the card on top as a
+-- question of three options, the tally as a review, and each verdict, undo,
+-- submit and cancel as omp's own button.
+do
+	local decks = require("./samples/decks")
+	local function deck(name: string): Ask.Read
+		local found = Ask.read(json.decode((decks :: any)[name]))
+		assert(found ~= nil, "no deck in " .. name)
+		return found
+	end
+	local start = deck("start")
+	local dialog = Ask.dialog(start)
+	local live = dialog.live :: C.Live
+	check("a deck's card on top is a question of its yes, its no and Skip",
+		start.step == "question" and not start.multi and start.form == nil and start.card == nil
+			and table.concat(dialog.options, "|") == "Fix|Ignore|Skip" and live.deck ~= nil and live.deck.at == 1 and live.deck.of == 3 and not live.deck.done,
+		table.concat(dialog.options, "|"))
+	check("its question: the card's place and title, its text, then the form's text",
+		start.question == "1 of 3 · N+1 queries in /orders\nEach order row loads its customer again.\nWhich findings should I fix?", start.question)
+	check("the card keeps omp's nodes for the drawer", dialog.tree ~= nil and dialog.tree.p.role == "omp.ask.card")
+	local yes = deck("yes")
+	check("the next card has labels of its own", yes.deck ~= nil and yes.deck.at == 2 and yes.items[1].label == "Clear" and yes.items[2].label == "Keep", yes.question)
+	check("a thrown card leaves the third on top", deck("swiped").deck.at == 3 and deck("undone").deck.at == 3)
+	local done = deck("done")
+	local tally: { string } = {}
+	for _, row in done.answers do
+		table.insert(tally, row.k .. "=" .. row.v)
+	end
+	check("every card decided: a review of omp's tally with Submit",
+		done.step == "review" and done.deck ~= nil and done.deck.done and table.concat(tally, " ") == "Yes=1 No=1 skipped=1"
+			and done.question == "That's every card\nWhich findings should I fix?" and (Ask.dialog(done).live :: C.Live).submit == "Submit",
+		table.concat(tally, " "))
+	check("each verdict changes what the check compares", Ask.signature(start) ~= Ask.signature(yes) and Ask.signature(deck("swiped")) ~= Ask.signature(done))
+
+	local function asked(read: Ask.Read, extra: { [string]: any }): { [string]: any }
+		local d = Ask.dialog(read)
+		local payload: { [string]: any } = { question = d.question, step = (d.live :: C.Live).step }
+		for k, v in extra do
+			payload[k] = v
+		end
+		return payload
+	end
+	local ev, why = plan(start, asked(start, { pick = 1, label = "Fix" }))
+	check("option 1 is yes, on the card's own node (omp checks it is on top)", ev == "action main/10/body/deck/k0 yes", ev .. " " .. tostring(why))
+	ev = plan(start, asked(start, { verdict = "no", at = 1 }))
+	check("a verdict goes on the card on top", ev == "action main/10/body/deck/k0 no", ev)
+	ev = plan(start, asked(start, { pick = 3, label = "Skip" }))
+	check("option 3 skips", ev == "action main/10/body/deck/k0 skip", ev)
+	ev = plan(yes, asked(yes, { verdict = "yes", at = 2 }))
+	check("the next card's verdict names its own node", ev == "action main/10/body/deck/k1 yes", ev)
+	ev, why = plan(yes, asked(yes, { verdict = "yes", at = 1 }))
+	check("a verdict for a card that is gone refuses", ev == "nil" and why == "the deck moved on", tostring(why))
+	ev, why = plan(yes, asked(yes, { pick = 1, label = "Fix" }))
+	check("a pick whose label changed refuses", ev == "nil" and why == "the options changed", tostring(why))
+	ev, why = plan(start, asked(start, { undo = true }))
+	check("nothing to undo on the first card", ev == "nil" and why == "nothing to undo yet", tostring(why))
+	ev = plan(yes, asked(yes, { undo = true }))
+	check("undo takes the last verdict back", ev == "action main/10/body/buttons/undo undo", ev)
+	ev = plan(start, asked(start, { submit = true }))
+	check("Submit sends the verdicts so far, at any card", ev == "action main/10/actions/submit submit", ev)
+	ev = plan(start, asked(start, { cancel = true }))
+	check("Cancel is omp's own", ev == "action main/10/actions/cancel cancel", ev)
+	ev, why = plan(done, asked(done, { verdict = "yes" }))
+	check("no verdict once every card is decided", ev == "nil" and why == "every card is decided", tostring(why))
+	ev = plan(done, asked(done, { submit = true }))
+	check("the review's Submit", ev == "action main/10/actions/submit submit", ev)
+	ev = plan(done, asked(done, { undo = true }))
+	check("undo from the review takes the last card back", ev == "action main/10/body/buttons/undo undo", ev)
+	ev, why = plan(yes, asked(start, { verdict = "yes" }))
+	check("an answer to another card's question refuses", ev == "nil" and why == "the question changed", tostring(why))
+	check("a form card is still a form", Ask.read(json.decode(require("./samples/cards").start)).deck == nil)
+	ev, why = plan(done, asked(done, { undo = true, at = 3 }))
+	check("an Undo drawn on the last card refuses on the tally (its place is after the last card)", ev == "nil" and why == "the deck moved on", tostring(why))
+	ev, why = plan(start, asked(start, { verdict = "yes", at = 1, ask = "main/99" }))
+	check("an answer drawn for another ask refuses", ev == "nil" and why == "the question changed", tostring(why))
+	ev = plan(start, asked(start, { verdict = "yes", at = 1, ask = "main/10" }))
+	check("an answer drawn for this ask goes", ev == "action main/10/body/deck/k0 yes", ev)
+	local form_card = Ask.read(json.decode(require("./samples/cards").start)) :: Ask.Read
+	ev, why = plan(form_card, asked(form_card, { cancel = true, at = 1, ask = "main/10" }))
+	check("a deck's Cancel that finds a form instead refuses", ev == "nil" and why == "the question changed", tostring(why))
+	-- A long intro: the clipped question keeps the card's line whole, so each
+	-- card is still another question.
+	do
+		local long = json.decode((decks :: any).start)
+		local intro = long.main.c[2].c[1].c[1]
+		intro.p.spans = { { t = string.rep("Context for the deck. ", 40) } }
+		local d1 = Ask.dialog(Ask.read(long) :: Ask.Read)
+		check("a long intro is clipped after the card's line", string.find(d1.question, "1 of 3 · N+1 queries in /orders", 1, true) == 1 and #d1.question < 1000, d1.question)
+	end
+	-- An intro of 300 nodes still reads: the walk counts each node once.
+	do
+		local big = json.decode((decks :: any).start)
+		local intro = big.main.c[2].c[1]
+		for i = 1, 300 do
+			table.insert(intro.c, { id = "x" .. i, k = "text", p = { role = "omp.ask.text", spans = { { t = "line " .. i } } } })
+		end
+		check("a deck with a 300-node intro reads", Ask.read(big) ~= nil)
+	end
+end
+
 T.done()

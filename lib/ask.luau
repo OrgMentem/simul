@@ -197,6 +197,9 @@ export type Read = {
 	-- The id of the surface the read came from (the read's `surface.id`),
 	-- which every event to the dialog names (`Ask.stamp`).
 	sf: string?,
+	-- omp 19.4's swipe deck (`read_deck`): the card on top (from 1) of `of`,
+	-- and `done` once every card has its verdict.
+	deck: C.Deck?,
 }
 
 export type Event = { [string]: any }
@@ -784,6 +787,178 @@ local function read_card(root: any, budget: { n: number }): Read?
 	return if read.buttons.submit ~= nil then read else nil
 end
 
+-- omp 19.4's swipe deck: an `ask` form of `<booldeck>` cards, one yes/no
+-- question each (tests/samples/decks.luau, read from a real omp 19.4.0 in a
+-- Tern 0.9.41 sandbox, 2026-12-01). The same card root as a form's:
+--   col role omp.ask.card
+--     row role omp.ask.card.head: tag "ask", progress "2 of 3"
+--     col role omp.ask.card.body
+--       col role omp.ask.intro           the form's text around the deck
+--       col role omp.swipe.deck          the card on top, role omp.swipe.card
+--           (key k<i>, from 0; `actions.swipe` left no, right yes, up skip),
+--           the one under it (omp.swipe.next), a decided one flying off
+--           (omp.swipe.gone, tone its verdict's), or once every card has a
+--           verdict omp.swipe.done: title "That's every card", the tally
+--           (omp.swipe.done.tally: "1 Fix · 1 Ignore · 1 skipped") and keys
+--         a card: col omp.swipe.media (pictures), col omp.swipe.copy (text
+--           role omp.swipe.title, then the card's other text, code and
+--           tables), and three texts role omp.swipe.stamp, tone success, error
+--           and muted: the yes label, the no label and "Skip"
+--       text role omp.swipe.pips          a "●" per card: success, error or
+--           muted once decided, accent for the card on top, dim the rest
+--       row role omp.swipe.buttons         buttons undo, no, skip and yes
+--           (`actions.click` each; disabled while none applies)
+--     row role omp.actions                buttons cancel and submit ("Submit
+--         the cards so far" before the last verdict)
+-- An action yes, no or skip decides the card on top, undo takes the last
+-- verdict back, submit sends the verdicts so far (an undecided card is
+-- skipped). Simul shows the card on top as a question of three options (the
+-- yes label, the no label, Skip), and the deck once done as a review.
+local function read_deck(root: any, budget: { n: number }): Read?
+	local intro: { string } = {}
+	local deck: any? = nil
+	local pips: any? = nil
+	local read = new_read("question")
+	-- One walk: the intro and the deck are read apart below, each once, so a
+	-- long intro costs its nodes once against the budget.
+	local function scan(node: any)
+		if type(node) ~= "table" or budget.n <= 0 then
+			return
+		end
+		budget.n -= 1
+		local p = if type(node.p) == "table" then node.p else {}
+		local role = str(p.role) or ""
+		if role == "omp.ask.intro" then
+			each(node, budget, function(kid: any): boolean?
+				local kp = kid.p
+				local kr = if type(kp) == "table" then kp.role else nil
+				if kr == "omp.ask.text" or kr == "omp.ask.heading" or kr == "omp.ask.legend" then
+					local line = trim(spans_text(kp.spans))
+					if line ~= "" then
+						table.insert(intro, line)
+					end
+				end
+				return nil
+			end)
+			return
+		elseif role == "omp.swipe.deck" then
+			deck = node
+			return
+		elseif role == "omp.swipe.pips" then
+			pips = p.spans
+		elseif node.k == "button" and role == "omp.btn" then
+			button(read, node)
+		end
+		for _, kid in children(node) do
+			scan(kid)
+		end
+	end
+	scan(root)
+	if deck == nil or type(pips) ~= "table" or read.buttons.submit == nil or read.buttons.cancel == nil then
+		return nil
+	end
+	local of, decided = 0, 0
+	for _, span in pips do
+		if type(span) == "table" and span.t == "●" then
+			of += 1
+			if span.s == "success" or span.s == "error" or span.s == "muted" then
+				decided += 1
+			end
+		end
+	end
+	local top, done = nil :: any?, nil :: any?
+	for _, kid in children(deck) do
+		local kr = if type(kid) == "table" and type(kid.p) == "table" then kid.p.role else nil
+		if kr == "omp.swipe.card" then
+			top = kid
+		elseif kr == "omp.swipe.done" then
+			done = kid
+		end
+	end
+	if done ~= nil then
+		-- Every card has its verdict: the review of omp's tally, then Submit.
+		local title = "That's every card"
+		each(done, budget, function(node: any): boolean?
+			local p = node.p
+			local role = if type(p) == "table" then p.role else nil
+			if role == "omp.swipe.done.title" then
+				title = str(p.text) or trim(spans_text(p.spans))
+			elseif role == "omp.swipe.done.tally" and type(p.spans) == "table" then
+				for _, span in p.spans do
+					local count, label = string.match(if type(span) == "table" then str(span.t) or "" else "", "^(%d+) (.+)$")
+					if count ~= nil and label ~= nil then
+						table.insert(read.answers, { k = label, v = count })
+					end
+				end
+			end
+			return nil
+		end)
+		-- The tally's title leads, so a long intro clipped off the end never
+		-- makes the review read as a card's question.
+		table.insert(intro, 1, title)
+		read.step, read.question = "review", table.concat(intro, "\n")
+		-- The tally is the place after the last card, so an act drawn for
+		-- the last card (Undo there undoes the card before it) refuses here.
+		read.deck = { at = of + 1, of = of, done = true }
+		return read
+	end
+	if top == nil or type(top.id) ~= "string" or read.buttons.yes == nil or read.buttons.no == nil or read.buttons.skip == nil then
+		return nil
+	end
+	local lines: { string } = {}
+	local title: string? = nil
+	local labels: { [string]: string } = {}
+	each(top, budget, function(node: any): boolean?
+		local p = node.p
+		if type(p) ~= "table" then
+			return nil
+		end
+		local role = str(p.role) or ""
+		if role == "omp.swipe.title" then
+			title = trim(spans_text(p.spans))
+		elseif role == "omp.ask.text" or role == "omp.ask.heading" then
+			local line = trim(spans_text(p.spans))
+			if line ~= "" then
+				table.insert(lines, line)
+			end
+		elseif role == "omp.swipe.stamp" then
+			local text = str(p.text) or trim(spans_text(p.spans))
+			local verdict = if p.tone == "success" then "yes" elseif p.tone == "error" then "no" else "skip"
+			if text ~= "" then
+				labels[verdict] = text
+			end
+		end
+		return nil
+	end)
+	-- The card's place and title lead the question, its text and then the
+	-- form's intro follow: two cards of the same text are two questions, an
+	-- answer that crossed a verdict finds another one, and a long intro
+	-- clipped off the end (LIMIT.question) leaves the card's line whole.
+	local at = math.min(decided + 1, math.max(of, 1))
+	local head: { string } = { string.format("%d of %d · %s", at, math.max(of, 1), title or lines[1] or "Card") }
+	for i, line in lines do
+		if title ~= nil or i > 1 then
+			table.insert(head, line)
+		end
+	end
+	table.move(intro, 1, #intro, #head + 1, head)
+	read.question = table.concat(head, "\n")
+	-- omp checks a verdict sent on the card's own node against the card on
+	-- top (its key k<i>), so one sent for a card that is gone does nothing.
+	read.deck = { at = at, of = math.max(of, 1), done = false, card = top.id }
+	for n, verdict in { "yes", "no", "skip" } do
+		table.insert(read.items, {
+			id = verdict,
+			kind = "option" :: "option" | "other",
+			n = n,
+			label = labels[verdict] or (if verdict == "yes" then "Yes" elseif verdict == "no" then "No" else "Skip"),
+			picked = false,
+			recommended = false,
+		})
+	end
+	return read
+end
+
 local function read_hidden(root: any, budget: { n: number }): Read?
 	local read = new_read("hidden")
 	each(root, budget, function(node: any): boolean?
@@ -852,7 +1027,7 @@ function Ask.read(tree: any): Read?
 	local step = ROOTS[root.p.role]
 	local read: Read?
 	if root.p.role == "omp.ask.card" then
-		read = read_card(root, { n = Ask.MAX_NODES })
+		read = read_deck(root, { n = Ask.MAX_NODES }) or read_card(root, { n = Ask.MAX_NODES })
 	elseif step == "hidden" then
 		read = read_hidden(root, budget)
 	elseif step == "custom" then
@@ -990,6 +1165,7 @@ function Ask.dialog(read: Read): C.Dialog
 		own = own,
 		note = note,
 		more = if more > 0 then more else nil,
+		deck = if read.deck ~= nil then table.clone(read.deck) else nil,
 	}
 	if read.step == "question" then
 		if #read.tabs > 1 and read.active ~= nil then
@@ -1437,6 +1613,10 @@ function Ask.signature(read: Read): string
 	for _, item in read.items do
 		table.insert(parts, item.id .. (if item.picked then "+" else "-") .. (item.note or "") .. "|" .. (item.detail or ""))
 	end
+	-- A deck's card on top and whether it is done.
+	if read.deck ~= nil then
+		table.insert(parts, string.format("deck %d/%d%s", read.deck.at, read.deck.of, if read.deck.done then " done" else ""))
+	end
 	-- A form's shown fields: each one's picks, value, live text and error.
 	for _, field in read.fields or {} do
 		table.insert(parts, field.label .. "=" .. (field.value or "") .. "|" .. (field.text or "") .. "|" .. (field.error or ""))
@@ -1465,11 +1645,71 @@ end
 -- `label` names the option a pick or a note saw; a different label refuses.
 -- A form's question step takes no answer here: the card holds a form's
 -- answers and sends them at Submit (`Ask.converge`).
+-- A swipe deck (`read_deck`) takes, besides `cancel` and `submit` (the
+-- verdicts so far, at any card):
+--   verdict = "yes" | "no" | "skip"   on the card on top; `pick = n` is the
+--                  same (its three options: yes, no, skip)
+--   undo = true    takes the last verdict back
+-- `at` names the card the card showed on top, `ask` the id of omp's card it
+-- was drawn from (a new ask has another); either one changed refuses.
+local function deck_plan(read: Read, payload: any): ({ Event }?, string?)
+	local deck = read.deck :: C.Deck
+	if payload.ask ~= nil and read.root ~= nil and payload.ask ~= tostring(read.root.id) then
+		return nil, "the question changed"
+	end
+	if payload.cancel == true then
+		local cancel = action(read, "cancel")
+		return if cancel ~= nil then { cancel } else nil, if cancel == nil then "the deck cannot be cancelled now" else nil
+	end
+	if payload.at ~= nil and payload.at ~= deck.at then
+		return nil, "the deck moved on"
+	end
+	if payload.submit == true then
+		local submit = action(read, "submit")
+		return if submit ~= nil then { submit } else nil, if submit == nil then "nothing to submit" else nil
+	end
+	if payload.undo == true then
+		local undo = action(read, "undo")
+		if undo == nil or (deck.at <= 1 and not deck.done) then
+			return nil, "nothing to undo yet"
+		end
+		return { undo }, nil
+	end
+	local verdict = payload.verdict
+	if type(payload.pick) == "number" then
+		local item = option(read, payload.pick)
+		if item == nil or (payload.label ~= nil and simul.clip(item.label, LIMIT.option) ~= payload.label) then
+			return nil, "the options changed"
+		end
+		verdict = item.id
+	end
+	if verdict ~= "yes" and verdict ~= "no" and verdict ~= "skip" then
+		return nil, "nothing to answer"
+	end
+	if deck.done then
+		return nil, "every card is decided"
+	end
+	-- On the card's own node, as a swipe sends it: omp takes it only while
+	-- that card is on top (swipe-model.ts `action`), so a verdict that
+	-- crossed another one changes nothing and the check says so.
+	local sent: Event? = if deck.card ~= nil then { ev = "action", id = deck.card, act = verdict } else action(read, verdict)
+	if sent == nil then
+		return nil, "the deck has no " .. verdict
+	end
+	return { sent :: Event }, nil
+end
+
 function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	if type(payload) ~= "table" then
 		return nil, "nothing to answer"
 	end
 	if not Ask.same(read, payload.question, payload.step) then
+		return nil, "the question changed"
+	end
+	if read.deck ~= nil then
+		return deck_plan(read, payload)
+	elseif payload.ask ~= nil then
+		-- An answer drawn for a deck that the pane no longer shows.
 		return nil, "the question changed"
 	end
 	local step = read.step

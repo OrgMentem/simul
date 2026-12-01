@@ -559,4 +559,40 @@ do
 	check("its labels are not tab lines", tab_texts(spec) == "", tab_texts(spec))
 end
 
+-- omp 19.4 keeps a fieldset's code, diagrams, tables and pictures: each is
+-- a block of the next field's lead, in order.
+do
+	local spec = parse([[
+<form><fieldset><legend>Plan</legend>
+<p>Read this first.</p>
+<pre>
+make  check
+</pre>
+<pre><code class="language-mermaid">graph LR; a-->b</code></pre>
+<table><thead><tr><td>Step</td><td>Time</td></tr></thead><tr><td>Build</td><td>2 min</td></tr></table>
+<ol><li>One</li><li>Two</li></ol>
+<svg aria-label="Plot"><rect/></svg><svg><title>Chart  of runs</title></svg><img src="a.png">
+<label><input type="radio" name="go" value="y"> Go</label>
+</fieldset></form>
+]])
+	local lead = spec.fields[1].lead
+	local kinds = {}
+	for _, entry in lead do
+		table.insert(kinds, entry.kind)
+	end
+	check("a fieldset's blocks lead its field, in order", table.concat(kinds, ",") == "text,pre,mermaid,table,list,picture,picture,picture", table.concat(kinds, ","))
+	check("a pre keeps its text, its first newline and last spaces dropped", lead[2].text == "make  check", lead[2].text)
+	check("a mermaid code block is its source", lead[3].text == "graph LR; a-->b", lead[3].text)
+	local rows = lead[4].rows or {}
+	check("a table keeps its cells and its thead row as a header", lead[4].head == 1 and #rows == 2 and rows[2][2] == "2 min")
+	check("an ordered list keeps its items", lead[5].ordered == true and table.concat(lead[5].items or {}, "|") == "One|Two")
+	check("a picture's alt: aria-label, an svg's title, else none", lead[6].text == "Plot" and lead[7].text == "Chart of runs" and lead[8].text == "")
+	check("the field keeps its name", spec.fields[1].question == "Plan", spec.fields[1].question)
+	-- An empty table draws nothing but still ends the text a field takes
+	-- its name from (older omp's tab labels match it).
+	local named = parse('<form><fieldset><legend>Review</legend><p>Read first</p><table></table><label><input type="radio" name="go" value="y"></label></fieldset></form>')
+	check("an empty table still ends the naming text", named.fields[1] ~= nil and named.fields[1].question == "Review" and #named.fields[1].lead == 1,
+		named.fields[1] and named.fields[1].question)
+end
+
 T.done()

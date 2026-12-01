@@ -360,6 +360,14 @@ if [ "${1:-}" = dialog ]; then
 	t key escape
 	open_title COMPCT
 	shot dialog-drawer
+	# omp 19.4's swipe deck: the card on top and its buttons.
+	scenario deck
+	t key escape
+	open_title TRIAGE
+	rect=$(t ctl tree '.ar-card.is-open' | jq -c '.nodes[0].rect')
+	t ctl move "$(jq -n "$rect | .[0] + .[2] / 2")" "$(jq -n "$rect | .[1] + .[3] / 2")" >/dev/null
+	t ctl wheel 0 300 >/dev/null
+	shot dialog-deck
 	t size 390 844
 	dialog_phone
 	scenario askdrawer

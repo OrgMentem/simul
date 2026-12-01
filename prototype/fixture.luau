@@ -178,6 +178,7 @@ fixture.SCENARIOS = {
 	-- then cold) and its rail a gap before the first cold pip.
 	"tiers",
 	"askdrawer", -- omp 18.22's drawer: COMPCT (an HTML form with rich text), FORM and SHIP
+	"deck", -- busy3 and an omp 19.4 swipe deck of three cards (TRIAGE)
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -290,6 +291,17 @@ type FormState = {
 	-- field key: the row key ("o<i>" or "other") a select moved it to.
 	cursor: { [string]: string },
 }
+-- An omp 19.4 swipe deck: the form's text, the deck's yes and no labels, and
+-- its cards (a title, then a line of text or code; labels of their own).
+type DeckSpec = {
+	intro: string,
+	yes: string,
+	no: string,
+	cards: { { title: string, text: string?, code: string?, yes: string?, no: string? } },
+}
+-- A deck as the events left it: each decided card's verdict ("yes", "no",
+-- "skip") in order, and done once submitted or cancelled.
+type DeckState = { verdicts: { string }, done: boolean }
 type Mut = {
 	states: { [string]: { state: string, at: number, from: string?, result: string? } },
 	restarted: { [string]: { at: number, turn: boolean } },
@@ -307,6 +319,8 @@ type Mut = {
 	asks: { [string]: AskState },
 	-- The HTML forms the events left as they are now, by pane.
 	forms: { [string]: FormState },
+	-- The swipe decks the events left as they are now, by pane.
+	decks: { [string]: DeckState },
 	sides: { [string]: { serial: number, active_until: number, rows: { any } } },
 	-- The background agents brought here or closed, by pane.
 	gone: { [string]: boolean },
@@ -315,7 +329,7 @@ type Mut = {
 }
 
 local function fresh_mut(): Mut
-	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, alerts = {}, seen = {}, sessions = {}, started = {}, asks = {}, forms = {}, sides = {}, gone = {}, cold = {}, next_pane = FIRST_STARTED_PANE }
+	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, alerts = {}, seen = {}, sessions = {}, started = {}, asks = {}, forms = {}, decks = {}, sides = {}, gone = {}, cold = {}, next_pane = FIRST_STARTED_PANE }
 end
 
 local function mutations(): Mut
@@ -324,7 +338,7 @@ local function mutations(): Mut
 		return fresh_mut()
 	end
 	local out = fresh_mut()
-	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "alerts", "seen", "sessions", "started", "asks", "forms", "sides", "gone", "cold" } do
+	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "alerts", "seen", "sessions", "started", "asks", "forms", "decks", "sides", "gone", "cold" } do
 		if type(raw[name]) == "table" then
 			(out :: any)[name] = raw[name]
 		end
@@ -1325,6 +1339,8 @@ type Spec = {
 	undrawn: boolean?,
 	-- An omp 18.18 ask: its HTML form (waiting_input only).
 	form_html: string?,
+	-- An omp 19.4 swipe deck (`<booldeck>` cards; waiting_input only).
+	deck: DeckSpec?,
 	-- The `landing` scenario: the agent works until this many seconds after
 	-- the scenario began, then takes the spec's own state (its turn ends then).
 	finish_after: number?,
@@ -1512,6 +1528,30 @@ local function form(): { Spec }
 		turn_text = "The plan is ready. Pick the channel and the checks, then submit.",
 		context = 0.31,
 		form_html = FORM_HTML,
+	})
+	return specs
+end
+
+-- busy3's agents plus one waiting on an omp 19.4 swipe deck of three cards:
+-- the second has labels of its own and a line of code, the third two lines.
+local function deck(): { Spec }
+	local specs = busy3()
+	table.insert(specs, {
+		pane = 9240, state = "waiting_input", title = "\u{f0453} TRIAGE: Sort the audit findings", project = "papyrus", age = 200,
+		model = "Opus 5.5", alert = true, session = 2, version = LATEST,
+		text = "Three findings from the audit. Swipe each: fix it now or leave it.",
+		turn_text = "Three findings from the audit. Swipe each: fix it now or leave it.",
+		context = 0.24,
+		deck = {
+			intro = "Which findings should I fix?",
+			yes = "Fix",
+			no = "Ignore",
+			cards = {
+				{ title = "N+1 queries in /orders", text = "Each order row loads its customer again." },
+				{ title = "Badge count lags after logout", code = "badge.count = cache.get(user)", yes = "Clear", no = "Keep" },
+				{ title = "Login takes 4 s on a cold start", text = "The session store connects on the first request." },
+			},
+		},
 	})
 	return specs
 end
@@ -2505,6 +2545,8 @@ local function specs_of(name: string): { Spec }
 		built = idle_compact_done()
 	elseif name == "askdrawer" then
 		built = askdrawer()
+	elseif name == "deck" then
+		built = deck()
 	else
 		built = baseline()
 	end
@@ -4299,6 +4341,185 @@ local function form_event(pane: number, spec: any, state: FormState, m: Mut, ev:
 	return true, nil
 end
 
+-- omp 19.4 swipe decks -------------------------------------------------------
+
+-- The pane's open deck: its spec, state and mutations. Nil while the agent
+-- does not wait for input, has no deck, or sent or cancelled it.
+local function open_deck(pane: number, now: number): (DeckSpec?, DeckState?, Mut?)
+	local view = find(pane, now)
+	local spec = if view ~= nil then view.spec.deck else nil
+	if view == nil or view.state ~= "waiting_input" or spec == nil then
+		return nil, nil, nil
+	end
+	local m = mutations()
+	local held: any = m.decks[tostring(pane)]
+	local state: DeckState = { verdicts = {}, done = false }
+	if type(held) == "table" then
+		for _, verdict in (if type(held.verdicts) == "table" then held.verdicts else {}) :: { any } do
+			if verdict == "yes" or verdict == "no" or verdict == "skip" then
+				table.insert(state.verdicts, verdict)
+			end
+		end
+		state.done = held.done == true
+	end
+	if state.done then
+		return nil, nil, nil
+	end
+	return spec, state, m
+end
+
+local DECK_TONE: { [string]: string } = { yes = "success", no = "error", skip = "muted" }
+
+-- One card of the deck as omp 19.4 draws it (tests/samples/decks.luau): its
+-- copy (the title, then a line of text or code) and its three stamps; the
+-- card on top takes the swipes.
+local function deck_card(base: string, spec: DeckSpec, i: number, role: string): any
+	local card = spec.cards[i]
+	local key = base .. "/k" .. (i - 1)
+	local copy: { any } = {
+		{ id = key .. "/copy/k" .. (i - 1) .. ".0", k = "text", p = { role = "omp.swipe.title", wrap = "word", spans = { span(card.title) } } },
+	}
+	if card.text ~= nil then
+		table.insert(copy, { id = key .. "/copy/k" .. (i - 1) .. ".1", k = "text", p = { role = "omp.ask.text", wrap = "word", spans = { span(card.text) } } })
+	end
+	if card.code ~= nil then
+		table.insert(copy, { id = key .. "/copy/k" .. (i - 1) .. ".2", k = "code", p = { role = "omp.ask.pre", text = card.code } })
+	end
+	return {
+		id = key, k = "col",
+		p = { role = role, actions = if role == "omp.swipe.card" then { swipe = { left = "no", right = "yes", up = "skip" } } else nil },
+		c = {
+			{ id = key .. "/copy", k = "col", p = { role = "omp.swipe.copy", gap = "xs" }, c = copy },
+			{ id = key .. "/yes", k = "text", p = { role = "omp.swipe.stamp", tone = "success", text = card.yes or spec.yes } },
+			{ id = key .. "/no", k = "text", p = { role = "omp.swipe.stamp", tone = "error", text = card.no or spec.no } },
+			{ id = key .. "/skip", k = "text", p = { role = "omp.swipe.stamp", tone = "muted", text = "Skip" } },
+		},
+	}
+end
+
+-- The deck's card in `main` as omp 19.4 draws it: the progress, the form's
+-- text, the card on top over the next one (or omp's tally once every card is
+-- decided), a pip per card, the verdict buttons, then Cancel and Submit.
+local function deck_surface(pane: number, spec: DeckSpec, state: DeckState): any
+	local root = "d" .. tostring(pane)
+	local n, at = #spec.cards, #state.verdicts + 1
+	local finished = at > n
+	local deck_kids: { any } = {}
+	if not finished then
+		if at + 1 <= n then
+			table.insert(deck_kids, deck_card(root .. "/body/deck", spec, at + 1, "omp.swipe.next"))
+		end
+		table.insert(deck_kids, deck_card(root .. "/body/deck", spec, at, "omp.swipe.card"))
+	else
+		local tally: { any } = {}
+		local counts = { yes = 0, no = 0, skip = 0 }
+		for _, verdict in state.verdicts do
+			counts[verdict] += 1
+		end
+		for _, verdict in { "yes", "no", "skip" } do
+			if counts[verdict] > 0 then
+				if #tally > 0 then
+					table.insert(tally, span(" · ", "muted"))
+				end
+				local label = if verdict == "yes" then "Yes" elseif verdict == "no" then "No" else "skipped"
+				table.insert(tally, span(string.format("%d %s", counts[verdict], label), DECK_TONE[verdict]))
+			end
+		end
+		table.insert(deck_kids, { id = root .. "/body/deck/done", k = "col", p = { role = "omp.swipe.done", gap = "sm", align = "center" }, c = {
+			{ id = root .. "/body/deck/done/0", k = "text", p = { role = "omp.swipe.done.title", text = "That's every card" } },
+			{ id = root .. "/body/deck/done/1", k = "text", p = { role = "omp.swipe.done.tally", spans = tally } },
+			{ id = root .. "/body/deck/done/2", k = "col", p = { role = "omp.swipe.done.keys", align = "center" }, c = {
+				{ id = root .. "/body/deck/done/2/0", k = "text", p = { role = "omp.ask.text", spans = { span("⏎ sends your answers", "muted") } } },
+				{ id = root .. "/body/deck/done/2/1", k = "text", p = { role = "omp.ask.text", spans = { span("↺ changes the last one", "muted") } } },
+			} },
+		} })
+	end
+	local pips: { any } = {}
+	for i = 1, n do
+		if i > 1 then
+			table.insert(pips, span(" "))
+		end
+		local verdict = state.verdicts[i]
+		table.insert(pips, span("●", if verdict ~= nil then DECK_TONE[verdict] elseif i == at then "accent" else "dim"))
+	end
+	local top = spec.cards[at]
+	local decided = if finished then "Every card is decided" else nil
+	local function btn(id: string, text: string, tone: string, title: string, disabled: string?): any
+		return { id = root .. "/body/buttons/" .. id, k = "button", p = { role = "omp.btn", actions = { click = id }, text = text, tone = if disabled ~= nil then "muted" else tone, title = title, disabled = disabled } }
+	end
+	local function act_btn(id: string, text: string, tone: string?, title: string): any
+		return { id = root .. "/actions/" .. id, k = "button", p = { role = "omp.btn", actions = { click = id }, text = text, tone = tone, title = title } }
+	end
+	local card = {
+		id = root, k = "col", p = { role = "omp.ask.card", gap = "md", reveal = "start" },
+		c = {
+			{ id = root .. "/head", k = "row", p = { role = "omp.ask.card.head", align = "baseline", gap = "sm", justify = "between" }, c = {
+				{ id = root .. "/head/0", k = "text", p = { role = "omp.ask.card.tag", spans = { span("ask", "accent") } } },
+				{ id = root .. "/head/1", k = "text", p = { role = "omp.ask.card.progress", spans = { span(string.format("%d of %d", math.min(at, n), n), "muted") } } },
+			} },
+			{ id = root .. "/body", k = "col", p = { role = "omp.ask.card.body", gap = "lg" }, c = {
+				{ id = root .. "/body/intro", k = "col", p = { role = "omp.ask.intro", gap = "md" }, c = {
+					{ id = root .. "/body/intro/c0.0", k = "text", p = { role = "omp.ask.text", wrap = "word", spans = { span(spec.intro) } } },
+				} },
+				{ id = root .. "/body/deck", k = "col", p = { role = "omp.swipe.deck" }, c = deck_kids },
+				{ id = root .. "/body/pips", k = "text", p = { role = "omp.swipe.pips", spans = pips } },
+				{ id = root .. "/body/buttons", k = "row", p = { role = "omp.swipe.buttons", align = "center", gap = "md" }, c = {
+					btn("undo", "↺", "warning", "Undo  ⌫", if at == 1 then "Nothing to undo yet" else nil),
+					btn("no", "✕", "error", ((if top ~= nil then top.no else nil) or spec.no) .. "  ←", decided),
+					btn("skip", "↑", "info", "Skip  ↑", decided),
+					btn("yes", "♥", "success", ((if top ~= nil then top.yes else nil) or spec.yes) .. "  →", decided),
+				} },
+			} },
+			{ id = root .. "/actions", k = "row", p = { role = "omp.actions", align = "center", gap = "sm" }, c = {
+				{ id = root .. "/actions/0", k = "spacer", p = { grow = 1 } },
+				act_btn("cancel", "Cancel", nil, "Cancel"),
+				act_btn("submit", "Submit", if finished then "accent" else nil, if finished then "Submit  ⏎" else "Submit the cards so far"),
+			} },
+		},
+	}
+	return { main = { id = "main", k = "col", c = { card } }, surface = { id = "s:" .. tostring(pane), role = "omp.session" } }
+end
+
+-- An event on the deck, as omp 19.4 takes it: yes, no and skip (a button, or
+-- the card on top swiped) decide the card on top, undo takes the last verdict
+-- back, submit sends the verdicts so far and cancel drops the deck; both end
+-- the ask and the agent works. Only on the node that holds the act: a
+-- verdict on a card's node counts only for the card on top (k<i>, as omp's
+-- swipe-model.ts checks), and an event on any other node changes nothing.
+local function deck_event(pane: number, spec: DeckSpec, state: DeckState, m: Mut, ev: any, now: number): (boolean, string?)
+	if type(ev) ~= "table" or ev.ev ~= "action" or type(ev.act) ~= "string" or type(ev.id) ~= "string" then
+		return true, nil
+	end
+	local root = "d" .. tostring(pane)
+	local act = ev.act
+	local card = tonumber(string.match(ev.id, "^" .. root .. "/body/deck/k(%d+)$"))
+	-- Each act has its one row: the verdicts and undo under the card, submit
+	-- and cancel in the card's foot.
+	local row = if act == "submit" or act == "cancel" then "/actions/" else "/body/buttons/"
+	local on_button = ev.id == root .. row .. act
+	if card ~= nil and card ~= #state.verdicts then
+		return true, nil
+	end
+	if card == nil and not on_button then
+		return true, nil
+	end
+	if (act == "yes" or act == "no" or act == "skip") and #state.verdicts < #spec.cards then
+		table.insert(state.verdicts, act)
+	elseif act == "undo" and #state.verdicts > 0 and card == nil then
+		table.remove(state.verdicts)
+	elseif (act == "submit" or act == "cancel") and card == nil then
+		state.done = true
+	end
+	local decks = table.clone(m.decks)
+	decks[tostring(pane)] = state
+	m.decks = decks
+	put(K.mut, m)
+	if state.done then
+		change(pane, "working", "waiting_input", nil, now)
+	end
+	return true, nil
+end
+
 -- The HTML form of the pane's open ask, as `Form.parse` reads the spec's html;
 -- nil while the agent does not wait for input or its form is submitted.
 function fixture.ask_form(pane: number): any?
@@ -4749,6 +4970,10 @@ function verbs.dialog(pane: number): any
 		return nil
 	end
 	local now = os.time()
+	local deck_spec, deck_state = open_deck(pane, now)
+	if deck_spec ~= nil and deck_state ~= nil then
+		return deck_surface(pane, deck_spec, deck_state)
+	end
 	local spec, form = open_form(pane, now)
 	if spec ~= nil and form ~= nil then
 		return form_dock(pane, spec, form)
@@ -4776,6 +5001,10 @@ function verbs.event(pane: number, ev: any): (boolean, string?)
 	record("event", pane)
 	if not fixture.enabled then
 		return false, "the fixture is off"
+	end
+	local deck_spec, deck_state, dm = open_deck(pane, now)
+	if deck_spec ~= nil and deck_state ~= nil and dm ~= nil then
+		return deck_event(pane, deck_spec, deck_state, dm, ev, now)
 	end
 	local spec, form, fm = open_form(pane, now)
 	if spec ~= nil and form ~= nil and fm ~= nil then

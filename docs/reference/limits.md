@@ -126,6 +126,8 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - You cannot add a note while typing in omp's composer. On the phone, tap the note field if its menu does not raise the keyboard.
 - Dragging from an option can hide the phone keyboard. Tab changes can briefly show an older or dimmed tab.
 - In omp 19's card, every question is open. **Note** notes the row you touched last. To note another row, touch and hold it and choose **Add a note**.
+- A deck card (omp's swipe deck) swipes left and right only, so a vertical drag on it still scrolls Simul; skip with ↑.
+- A picture inside a form's question group shows its description on the card, not the picture. A picture in the form's opening text and on a deck card shows.
 - A form an agent asks from an `eval` cell (`tool.ask(…)`) reaches the card through Simul's omp extension. An omp keeps the extension it started with, so an omp that started before a Simul update can lack this. Its card then gets the form only when the cell writes it as one plain string or reads it from a file (`read("local://…")` or a full path). Otherwise, answer in the pane.
 
 ## Classifier and progress

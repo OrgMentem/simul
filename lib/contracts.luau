@@ -871,7 +871,11 @@ export type Dialog = { question: string, options: { string }, live: Live?, tree:
 -- LIMIT.options) in place of `options`; its taps change the form in the
 -- pane, and `submit` (Next or Submit) moves on. `all`: omp 19's ask card,
 -- which has no tabs: `fields` holds every field of the form, in order.
+-- `deck`: omp 19.4's swipe deck (lib/ask.luau `read_deck`), its card on top
+-- a question of three options (yes, no, Skip), done a review of the tally.
 export type AskStep = "question" | "custom" | "note" | "review" | "hidden"
+-- `card`: the id of omp's node of the card on top (lib/ask.luau `deck_plan`).
+export type Deck = { at: number, of: number, done: boolean, card: string? }
 export type Live = {
 	step: AskStep,
 	multi: boolean,
@@ -892,6 +896,7 @@ export type Live = {
 	form: boolean?,
 	fields: { FormField }?,
 	all: boolean?,
+	deck: Deck?,
 }
 
 -- One field of a form's shown tab: its label; `kind` "one" (radios or a

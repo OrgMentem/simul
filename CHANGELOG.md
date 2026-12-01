@@ -1,5 +1,31 @@
 # Simul changelog
 
+## Changes in 0.313.0
+
+- **Swipe decks.** omp 19.4 (Tern 0.9.40) can ask a run of yes/no
+  questions as a deck of cards (`<booldeck>`). Simul showed such an ask
+  as "Answer in its pane". The open card now draws omp's deck: the card on
+  top, its pictures and code, the pips and the ✕ ↑ ♥ ↺ buttons. A swipe
+  right or left, a button or `⌃1`–`⌃3` answers the card on top at once;
+  Submit sends the answers. Each answer names the card it was drawn for
+  and goes to that card's own node, which omp takes only while the card is
+  on top, so an answer that crosses another one changes nothing; a second
+  answer while one is on its way is not sent. A swipe up scrolls Simul
+  (only ↑ skips), and the dialog keys put no cursor on a deck. Proven with
+  a real omp 19.4.0 in a Tern 0.9.41 sandbox: ♥, ✕, a swipe right and
+  Submit reached omp, which answered `n_plus_one: Fix`, `stale_badge:
+  Keep`, `slow_login: Fix`.
+- **A form's tables, code and lists.** omp 19.4 draws a `<table>`,
+  `<pre>`, list or diagram inside a fieldset in its card, but only for
+  the question it shows open. The card, which shows every question open,
+  dropped them and wrote list items as plain lines. It now draws them from
+  the form in omp's roles: a table with its header, a code block, bullets
+  or numbers, and a Mermaid diagram. A picture there shows its description.
+- **Checks.** `tests/samples/decks.luau` holds five deck reads from the
+  real omp; `tests/ask.test.luau`, `tests/drawer.test.luau` and
+  `tests/form.test.luau` cover the reads, the answers and the new blocks.
+  The fixture's `deck` scenario draws a deck.
+
 ## Changes in 0.312.1
 
 - **Fewer false missed sessions.** The Hindsight layer looked for a

@@ -38,6 +38,7 @@ local FormAnswers = require("../lib/form_answers")
 local Model = require("../lib/model")
 local U = require("../lib/ui")
 local VDrawer = require("../lib/v_drawer")
+local AskKeys = require("../lib/ask_keys")
 local fixture = require("../prototype/fixture")
 local sample = require("./samples/model")
 getfenv(fixture.set).tern = globals.tern
@@ -579,6 +580,39 @@ do
 		end
 	end
 	check("card: a fieldset's text shows under its legend", said_in_fieldset)
+	-- A fieldset's table, code and list, which omp 19.4 draws only for the
+	-- fieldset it shows open, come from the form too, in omp's roles.
+	do
+		local rich = string.gsub(html, "<legend>Checks to run</legend>",
+			"<legend>Checks to run</legend><table><tr><th>Check</th><th>Time</th></tr><tr><td>Lint</td><td>1 min</td></tr></table>"
+				.. "<pre>make check</pre><ul><li>Runs on CI</li><li>Blocks merge</li></ul><img src=\"x.png\" alt=\"Last run\">")
+		local rich_spec = Form.parse(rich)
+		FormAnswers.source = function(_pane: number): any
+			return rich_spec
+		end
+		local drawn_rich = VDrawer.card(ctx_of(card_list, CARD), card_agent, stub_field)
+		local by_role: { [string]: any } = {}
+		for _, entry in (if drawn_rich ~= nil then paths(drawn_rich, CARD) else {}) do
+			local role = entry.node.p.role
+			if role ~= nil and by_role[role] == nil then
+				by_role[role] = entry.node
+			end
+		end
+		local tbl, pre, bullets = by_role["omp.ask.table"], by_role["omp.ask.pre"], by_role["omp.ask.bullets"]
+		check("card: a fieldset's table draws with its header and rows",
+			tbl ~= nil and tbl.k == "table" and tbl.p.cols[2].head[1].t == "Time" and #tbl.p.rows == 1 and tbl.p.rows[1].cells.c0[1].t == "Lint")
+		check("card: its code and its list draw as omp's", pre ~= nil and pre.k == "code" and pre.p.text == "make check" and bullets ~= nil and #bullets.c == 2)
+		local alt = false
+		for _, entry in (if drawn_rich ~= nil then paths(drawn_rich, CARD) else {}) do
+			if entry.node.k == "text" and type(entry.node.p.spans) == "table" and entry.node.p.spans[1] ~= nil and entry.node.p.spans[1].t == "▣ Last run" then
+				alt = true
+			end
+		end
+		check("card: a picture shows its alt text", alt)
+		FormAnswers.source = function(_pane: number): any
+			return spec
+		end
+	end
 	-- The card's answers draw over omp's even when the agent this render
 	-- holds carries omp's dialog (the user's iPhone: the store held Beta, the
 	-- rows drew omp's Stable).
@@ -707,6 +741,140 @@ do
 		check("card: an empty text field's hint is the form's placeholder", ph ~= nil and ph.p.text == "Say why", if ph ~= nil then ph.p.text else "none")
 	end
 	FormAnswers.source = was
+end
+
+-- omp 19.4's swipe deck (scenario deck): omp's card drawn as it is, its
+-- buttons and swipes the card's acts, each act one answer to omp at once,
+-- through to the tally and Submit.
+do
+	local DECK = 9240
+	check("the deck scenario switches on", fixture.set("deck") and fixture.scenario() == "deck")
+	local function drawn_deck(): (any?, C.Dialog, C.Agent)
+		local dialog = Ask.dialog(read(DECK))
+		local deck_list = list_with(DECK, dialog)
+		local agent = Model.by_pane(deck_list.agents, DECK) :: C.Agent
+		return VDrawer.card(ctx_of(deck_list, DECK), agent, stub_field), dialog, agent
+	end
+	local drawn, dialog, agent = drawn_deck()
+	local _, live = Model.live(agent)
+	check("the deck reads back from the list", live ~= nil and live.deck ~= nil and live.deck.at == 1 and live.deck.of == 3 and #dialog.options == 3)
+	local all = if drawn ~= nil then paths(drawn, DECK) else {}
+	local clicks: { [string]: string } = {}
+	local swipe: any = nil
+	local card_path: string? = nil
+	local undo_off: any = nil
+	local keys_shown, title = false, nil
+	for _, entry in all do
+		local p = entry.node.p
+		if entry.node.k == "button" and type(p.actions) == "table" then
+			clicks[p.text] = p.actions.click
+			if p.text == "↺" then
+				undo_off = p.disabled
+			end
+		elseif p.role == "omp.swipe.card" then
+			swipe, card_path = p.actions and p.actions.swipe, entry.path
+		elseif p.role == "omp.swipe.done.keys" then
+			keys_shown = true
+		elseif p.role == "omp.swipe.title" and card_path ~= nil and string.sub(entry.path, 1, #card_path) == card_path then
+			title = p.spans[1].t
+		end
+	end
+	check("the card on top is omp's, with its title", title == "N+1 queries in /orders", tostring(title))
+	-- Each act names the pane, the card on top and omp's card (the ask) it was drawn for.
+	local one = DECK .. ":1:d" .. DECK
+	check("omp's buttons are the card's acts, each naming card 1 of this ask; Undo off on the first card",
+		clicks["♥"] == "drawer-yes=" .. one and clicks["✕"] == "drawer-no=" .. one and clicks["↑"] == "drawer-skip=" .. one
+			and clicks.Submit == "drawer-submit=" .. one and clicks.Cancel == "drawer-cancel=" .. one
+			and clicks["↺"] == "drawer-undo=" .. one and undo_off == "Nothing to undo yet",
+		tostring(clicks["♥"]) .. " " .. tostring(undo_off))
+	check("the card swipes right for yes and left for no, not up (the roster scrolls)",
+		swipe ~= nil and swipe.right == "drawer-yes=" .. one and swipe.left == "drawer-no=" .. one and swipe.up == nil)
+	check("a deck gives the dialog keys no cursor stops (⌃1–⌃3 answer it)", #AskKeys.stops(dialog, live :: C.Live) == 0)
+
+	-- Each act: Drawer.act's payload, planned on a fresh read, sent to the fixture's omp.
+	local sent: { any } = {}
+	Drawer.wire({
+		perform = function() end,
+		form_change = function() return nil end,
+		send_answer = function(_roster, _agent, d, l, payload)
+			payload.question, payload.step = d.question, l.step
+			if payload.at == nil and l.deck ~= nil then
+				payload.at = l.deck.at
+			end
+			table.insert(sent, payload)
+			local events, why = Ask.plan(read(DECK), payload)
+			for _, ev in events or {} do
+				fixture.verbs.event(DECK, ev)
+			end
+			if events == nil then
+				table.insert(sent, why)
+			end
+			return events ~= nil
+		end,
+		make_action = function() return nil end,
+		identity = function() return {} end,
+		answer_form_field = function() end,
+		open_field = function() end,
+		commit = function() return false end,
+		find_agent = function(found: any, pane: number?)
+			return Model.by_pane(if found ~= nil then found.agents else nil, pane)
+		end,
+		drop_form = function() end,
+	})
+	-- The act as the drawn card names it: the card on top and the ask it was drawn for.
+	local function act(name: string, at: number?, answers: any?, ask: string?)
+		local _, _, now_agent = drawn_deck()
+		local roster_list = { agents = { now_agent } }
+		local ui = ctx_of(roster_list :: any, DECK).ui
+		ui.answers = answers
+		local _, l = Model.live(now_agent)
+		local card = at or (if l ~= nil and l.deck ~= nil then l.deck.at else 1)
+		Drawer.act({ ui = ui, list = roster_list, forms = {} }, name, tostring(DECK) .. ":" .. card .. ":" .. (ask or ("d" .. DECK)))
+	end
+	act("drawer-yes")
+	check("yes decides card 1: card 2 is on top", read(DECK).deck.at == 2 and sent[1].verdict == "yes" and sent[1].at == 1 and sent[1].ask == "d" .. DECK)
+	act("drawer-no", 1)
+	check("a swipe drawn for card 1 that arrives once card 2 is on top refuses", read(DECK).deck.at == 2 and sent[#sent] == "the deck moved on", tostring(sent[#sent]))
+	local count = #sent
+	act("drawer-no", nil, { [tostring(DECK)] = { id = "r1", question = Ask.dialog(read(DECK)).question, step = "question", done = false, at = 0 } })
+	check("one answer at a time: a verdict while one is on its way sends nothing", #sent == count and read(DECK).deck.at == 2)
+	act("drawer-no", nil, nil, "main/99")
+	check("an act drawn for another ask sends nothing", #sent == count and read(DECK).deck.at == 2)
+	-- A stamped deck act on a pane that shows no deck any more: dropped.
+	do
+		local card_read = Ask.read(require("./helpers/json").decode(require("./samples/cards").start)) :: Ask.Read
+		local plain_list = list_with(DECK, Ask.dialog(card_read))
+		local plain_agent = Model.by_pane(plain_list.agents, DECK) :: C.Agent
+		Drawer.act({ ui = ctx_of(plain_list, DECK).ui, list = { agents = { plain_agent } }, forms = {} }, "drawer-cancel", tostring(DECK) .. ":2:d" .. DECK)
+		Drawer.act({ ui = ctx_of(plain_list, DECK).ui, list = { agents = { plain_agent } }, forms = {} }, "drawer-submit", tostring(DECK) .. ":2:d" .. DECK)
+		check("a deck's Cancel or Submit that finds another dialog sends nothing", #sent == count)
+	end
+	act("drawer-undo")
+	check("undo takes it back", read(DECK).deck.at == 1)
+	-- omp's own guard: a verdict on a card's node once that card is gone does nothing.
+	fixture.verbs.event(DECK, { ev = "action", id = "d" .. DECK .. "/body/deck/k1", act = "yes" })
+	check("a verdict on a card that is not on top changes nothing", read(DECK).deck.at == 1)
+	act("drawer-no")
+	act("drawer-skip")
+	act("drawer-yes")
+	local done = read(DECK)
+	check("three verdicts: the tally's review", done.step == "review" and done.deck.done and #done.answers == 3)
+	drawn = drawn_deck()
+	keys_shown, clicks = false, {}
+	for _, entry in (if drawn ~= nil then paths(drawn, DECK) else {}) do
+		local p = entry.node.p
+		if p.role == "omp.swipe.done.keys" then
+			keys_shown = true
+		elseif entry.node.k == "button" and type(p.actions) == "table" then
+			clicks[p.text] = p.actions.click
+		end
+	end
+	local tally = DECK .. ":4:d" .. DECK
+	check("the done card leaves omp's keys out; Undo and Submit stay, naming the tally's place", not keys_shown and clicks["↺"] == "drawer-undo=" .. tally and clicks.Submit == "drawer-submit=" .. tally)
+	act("drawer-undo", 3)
+	check("an Undo drawn on the last card refuses once omp shows the tally", read(DECK).deck.done and sent[#sent] == "the deck moved on", tostring(sent[#sent]))
+	act("drawer-submit")
+	check("Submit sends the deck: the agent works", Ask.read(fixture.verbs.dialog(DECK)) == nil and sent[#sent].submit == true)
 end
 
 T.done()

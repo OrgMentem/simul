@@ -278,6 +278,17 @@ local function act(m: Ctx, value: string): any?
 	return if m.busy then nil else { click = value }
 end
 
+-- A deck's acts name what they were drawn for: the card on top and the id of
+-- omp's card (each ask has its own), after the pane (lib/drawer.luau).
+local function deck_tail(m: Ctx): string
+	local deck = m.live.deck
+	if deck == nil then
+		return ""
+	end
+	local tree = m.dialog.tree
+	return ":" .. deck.at .. ":" .. (if tree ~= nil then tostring(tree.id) else "")
+end
+
 -- The key of the card's field open on this dialog, and a note's form field.
 local function editing_key(m: Ctx): (string?, number?)
 	local ui = m.ctx.ui
@@ -625,6 +636,17 @@ local BUTTON_ACT: { [string]: string } = {
 	show = "answer-go",
 }
 
+-- A swipe deck's buttons (lib/ask.luau `read_deck`): its verdicts, Undo,
+-- Cancel and Submit, each at once in the pane (lib/drawer.luau).
+local DECK_ACT: { [string]: string } = {
+	yes = "drawer-yes",
+	no = "drawer-no",
+	skip = "drawer-skip",
+	undo = "drawer-undo",
+	cancel = "drawer-cancel",
+	submit = "drawer-submit",
+}
+
 local function button_node(node: any, m: Ctx): any?
 	local p = table.clone(node.p or {})
 	local key = V.key(node.id)
@@ -645,7 +667,8 @@ local function button_node(node: any, m: Ctx): any?
 		end
 		return U.node("button", p)
 	end
-	local mapped = if type(click) == "string" then BUTTON_ACT[click] else nil
+	local acts = if m.live.deck ~= nil then DECK_ACT else BUTTON_ACT
+	local mapped = if type(click) == "string" then acts[click] else nil
 	if mapped == nil then
 		return nil
 	end
@@ -667,7 +690,8 @@ local function button_node(node: any, m: Ctx): any?
 	if click == "hide" then
 		p.icon = "eye-off"
 	end
-	p.actions = act(m, mapped .. "=" .. m.pane)
+	-- A deck's act names the card and the ask it was drawn for (lib/drawer.luau).
+	p.actions = act(m, mapped .. "=" .. m.pane .. deck_tail(m))
 	return U.node("button", p)
 end
 
@@ -703,16 +727,17 @@ end
 -- whole card). The groups (a fieldset, or a field outside one) come from
 -- omp's tree; the fields are drawn in omp's roles, so Tern styles them as
 -- omp's (a sandbox showed the copied card styled as in its pane,
--- 2026-11-19, Tern 0.9.27, omp 19.0.0). Its legends, fieldset text, labels,
--- required marks and textareas come from the `ask` call's form
--- (lib/form_answers.luau `source`) when the transcript has it; else omp's
--- tree gives the legend and text of the one fieldset it shows open.
+-- 2026-11-19, Tern 0.9.27, omp 19.0.0). Its legends, fieldset content
+-- (text, lists, code, tables, diagrams: `lead_node`), labels, required marks
+-- and textareas come from the `ask` call's form (lib/form_answers.luau
+-- `source`) when the transcript has it; else omp's tree gives the legend and
+-- the content nodes of the one fieldset it shows open.
 
-export type CardGroup = { qs: { number }, legend: string?, texts: { string } }
+export type CardGroup = { qs: { number }, legend: string?, nodes: { any } }
 
 -- omp's groups in its card's body, each with its fields' places (from 1),
--- its legend and the text lines above its first field when omp shows them;
--- and the intro node.
+-- its legend and omp's nodes above its first field when omp shows them; and
+-- the intro node.
 local function card_groups(body: any): ({ CardGroup }, any?)
 	local groups: { CardGroup } = {}
 	local intro: any? = nil
@@ -734,32 +759,74 @@ local function card_groups(body: any): ({ CardGroup }, any?)
 		if role == "omp.ask.intro" then
 			intro = kid
 		elseif role == "omp.ask.open" or role == "omp.ask.group" then
-			local group: CardGroup = { qs = {}, texts = {} }
+			local group: CardGroup = { qs = {}, nodes = {} }
 			for _, sub in (if type(kid.c) == "table" then kid.c else {}) :: { any } do
 				local sr = role_of(sub)
 				if sr == "omp.ask.legend" then
 					group.legend = spans_text(sub.p.spans)
-				elseif (sr == "omp.ask.text" or sr == "omp.ask.heading") and #group.qs == 0 then
-					local line = spans_text(sub.p.spans)
-					if string.find(line, "%S") ~= nil then
-						table.insert(group.texts, line)
-					end
 				elseif sr == "omp.ask.field" or sr == "omp.ask.fold" then
 					local q = q_of(sub)
 					if q ~= nil then
 						table.insert(group.qs, q)
 					end
+				elseif #group.qs == 0 and type(sub) == "table" then
+					table.insert(group.nodes, sub)
 				end
 			end
 			table.insert(groups, group)
 		elseif role == "omp.ask.fold" then
 			local q = q_of(kid)
 			if q ~= nil then
-				table.insert(groups, { qs = { q }, texts = {} })
+				table.insert(groups, { qs = { q }, nodes = {} })
 			end
 		end
 	end
 	return groups, intro
+end
+
+-- One block of a field's `lead` (lib/form.luau `Lead`) as omp 19.4 draws it
+-- in its card (html-form.tsx `Z`): text, bullets (or numbers), a code block,
+-- a Mermaid diagram through Markdown, a table whose first header row heads
+-- its columns, and a picture's alt text (its picture is omp's blob).
+local function lead_node(entry: any, key: string): any?
+	local kind = entry.kind
+	if kind == "text" then
+		return U.node("text", { key = key, role = "omp.ask.text", spans = { span(entry.text or "") }, wrap = "word" })
+	elseif kind == "list" then
+		local items: { any } = {}
+		for i, item in entry.items or {} do
+			table.insert(items, U.node("text", { key = "i" .. i, role = "omp.ask.text", wrap = "word", spans = { span(if entry.ordered then i .. "." else "•", "muted"), span(" "), span(item) } }))
+		end
+		return U.node("col", { key = key, role = "omp.ask.bullets", gap = "xs" }, items)
+	elseif kind == "pre" then
+		return U.node("code", { key = key, role = "omp.ask.pre", text = string.gsub(entry.text or "", "\t", "   ") })
+	elseif kind == "mermaid" then
+		return U.node("md", { key = key, role = "omp.ask.figure", text = "```mermaid\n" .. (entry.text or "") .. "\n```" })
+	elseif kind == "table" then
+		local rows: { { string } } = entry.rows or {}
+		local head = entry.head or 0
+		local width = 0
+		for _, row in rows do
+			width = math.max(width, #row)
+		end
+		local cols: { any } = {}
+		for c = 1, width do
+			local title = if head > 0 then rows[1][c] else nil
+			table.insert(cols, { id = "c" .. (c - 1), head = if title ~= nil then { span(title) } else {} })
+		end
+		local body: { any } = {}
+		for r = head + 1, #rows do
+			local cells: { [string]: any } = {}
+			for c, text in rows[r] do
+				cells["c" .. (c - 1)] = { span(text) }
+			end
+			table.insert(body, { id = "r" .. (r - head - 1), cells = cells })
+		end
+		return U.node("table", { key = key, role = "omp.ask.table", cols = cols, rows = body })
+	elseif kind == "picture" then
+		return U.node("text", { key = key, role = "omp.ask.text", truncate = "end", spans = { span("▣ " .. (if (entry.text or "") ~= "" then entry.text else "picture"), "muted") } })
+	end
+	return nil
 end
 
 -- Whether field `lf` holds an answer omp would take (omp's `#Ct`): some
@@ -905,9 +972,21 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 		for qi, q in group.qs do
 			if fields[q] ~= nil then
 				local sf = if spec ~= nil then spec.fields[q] else nil
-				local lead = if sf ~= nil then sf.lead elseif qi == 1 then group.texts else {}
-				for li, line in lead do
-					table.insert(kids, U.node("text", { key = "t" .. q .. "-" .. li, role = "omp.ask.text", spans = { span(line) }, wrap = "word" }))
+				if sf ~= nil then
+					for li, entry in sf.lead do
+						local made = lead_node(entry, "t" .. q .. "-" .. li)
+						if made ~= nil then
+							table.insert(kids, made)
+						end
+					end
+				elseif qi == 1 then
+					-- omp's own nodes of the fieldset it shows open.
+					for _, node in group.nodes do
+						local made = convert(node, m, mine .. ".body." .. gkey, nil)
+						if made ~= nil then
+							table.insert(kids, made)
+						end
+					end
 				end
 				local labelled = if sf ~= nil then sf.label ~= "" else (#group.qs > 1 or legend == nil)
 				table.insert(kids, card_field(m, mine .. ".body." .. gkey, q, spec, labelled))
@@ -968,10 +1047,27 @@ convert = function(node: any, m: Ctx, path: string, key: string?): any?
 		return nil
 	end
 	local role = role_of(node)
-	if role == "omp.ask.card" then
+	if role == "omp.ask.card" and m.live.deck == nil then
 		-- omp 19's card, drawn only for its question step (omp's own note
-		-- editor: the card draws its own rows).
+		-- editor: the card draws its own rows). A swipe deck's card is
+		-- omp's as it is (below).
 		return if m.live.all == true and m.live.step == "question" then card_node(node, m, path, key or V.key(node.id)) else nil
+	elseif role == "omp.swipe.card" then
+		-- The deck's card on top swipes as in the pane: right its yes, left
+		-- its no. Not up (omp's Skip): a card that takes a vertical drag
+		-- holds the roster's scroll, so up stays the Skip button's. Kept
+		-- while an answer is on its way, so the thrown card stays gone until
+		-- the next read (Tern springs a changed node back); a second swipe
+		-- names the card it saw and finds another (lib/ask.luau `deck_plan`).
+		local own = key or V.key(node.id)
+		local p = table.clone(node.p or {})
+		p.key = own
+		local tail = deck_tail(m)
+		p.actions = { swipe = { left = "drawer-no=" .. m.pane .. tail, right = "drawer-yes=" .. m.pane .. tail } }
+		return U.node(node.k, p, kids_of(node, m, path .. "." .. own))
+	elseif role == "omp.swipe.done.keys" then
+		-- omp's keys (⏎ sends, ↺ changes the last one): the pane's, not the card's.
+		return nil
 	elseif node.k == "tabs" and role == "omp.ask.questions" then
 		return tabs_node(node, m, path)
 	elseif role == "omp.ask.field" then

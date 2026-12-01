@@ -2212,7 +2212,8 @@ do
 	check("eval ask: the form comes from the local:// file the cell read",
 		spec ~= nil and read_path == "/s/2026-11-25T16-20-35Z_x/local/4.log", show(read_path))
 	check("eval ask: a fieldset's field carries its legend and the text above it",
-		spec ~= nil and spec.fields[1].section == "1. notes.md" and table.concat(spec.fields[1].lead, "|") == "11 Nov · reach: one project",
+		spec ~= nil and spec.fields[1].section == "1. notes.md" and #spec.fields[1].lead == 1 and spec.fields[1].lead[1].kind == "text"
+			and spec.fields[1].lead[1].text == "11 Nov · reach: one project",
 		show(spec and spec.fields[1].lead))
 	facts = Transcript.parse(pane, { done("e1") }, facts, 101)
 	check("eval ask: the cell's result answers it", Transcript.ask_form(pane) == nil)

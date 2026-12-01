@@ -4294,6 +4294,11 @@ end
 -- False when no record went.
 local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, live: C.Live, payload: { [string]: any }, pick: (number | string)?, note: number?): boolean
 	payload.question, payload.step = dialog.question, live.step
+	-- A deck's card on top: a verdict that crossed another one refuses (lib/ask.luau
+	-- `deck_plan`). The drawer's acts name the card they were drawn for.
+	if live.deck ~= nil and payload.at == nil then
+		payload.at = live.deck.at
+	end
 	local record = make_action(roster, "answer", agent.pane, Route.identity(agent), payload)
 	if record == nil then
 		return false
@@ -4301,15 +4306,18 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	-- This answer's flow takes over from the note shown on its way (the card
 	-- keeps showing it: lib/saving.luau).
 	require("./lib/saving").drop(roster.ui, roster.list, find_agent, agent.pane, true)
-	if payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show and payload.tab == nil then
+	-- A deck's verdict decides one card: the crew moves on at its Submit.
+	local deck_step = live.deck ~= nil and payload.submit ~= true and payload.cancel ~= true
+	if payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show and payload.tab == nil and not deck_step then
 		Route.Crew.clear(roster.ui, Search.current(roster, os.time()), agent.pane)
 	end
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
 	local shown = agent.dialog or dialog
 	answers[tostring(agent.pane)] = { id = record.id, question = shown.question, step = if shown.live ~= nil then shown.live.step else live.step, pick = pick, note = note, done = false, at = os.time() }
-	-- The Review's Submit, or the pick or checks of an ask's only question.
-	local only = live.step == "question" and (live.of or 1) <= 1
+	-- The Review's Submit, or the pick or checks of an ask's only question
+	-- (a deck's card is one of several, whatever it shows).
+	local only = live.step == "question" and (live.of or 1) <= 1 and live.deck == nil
 	if payload.submit == true or (only and (type(payload.pick) == "number" or payload.picks ~= nil)) then
 		fold_sent(roster, agent, record.id)
 	end
@@ -4672,7 +4680,8 @@ local function tab_step(roster: Roster, pane: number, n: number)
 	if agent == nil or dialog == nil or live == nil then
 		return
 	end
-	if live.step ~= "review" and (live.step ~= "question" or (live.of or 0) < 2) then
+	-- A deck has no tabs: its Back would only be refused.
+	if live.deck ~= nil or (live.step ~= "review" and (live.step ~= "question" or (live.of or 0) < 2)) then
 		return
 	end
 	send_answer(roster, agent, dialog, live, { tab = n }, nil)

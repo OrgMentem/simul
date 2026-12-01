@@ -110,11 +110,24 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 	if agent == nil or pane == nil then
 		return true
 	end
+	local dialog, live = Model.live(agent)
+	-- A swipe deck's act names the card on top and the ask it was drawn for
+	-- (lib/v_drawer.luau `deck_tail`; no other drawer act has two places):
+	-- unless the pane still shows that deck it is dropped, so a stale
+	-- Cancel or Submit never reaches the ask that replaced it; another card
+	-- refuses it in the window (lib/ask.luau `deck_plan`).
+	local deck_at, deck_ask = string.match(value or "", "^%d+:(%d+):(.+)$")
+	if deck_ask ~= nil then
+		local tree = if dialog ~= nil then dialog.tree else nil
+		if live == nil or live.deck == nil or tree == nil or tostring(tree.id) ~= deck_ask then
+			return true
+		end
+	end
 	local field = tonumber(string.match(value or "", "^%d+:(%d+)$"))
 	-- Typed text in the card's open field stays: it goes into the answers
 	-- first, as omp's drawer keeps it.
 	commit_open(roster, agent, if act == "drawer-other" and field ~= nil then "f" .. field else nil)
-	local dialog, live = Model.live(agent)
+	dialog, live = Model.live(agent)
 	if act == "drawer-hide" then
 		local tree = if dialog ~= nil then dialog.tree else nil
 		VDrawer.hide(roster.ui, pane, if tree ~= nil then tostring(tree.id) else nil)
@@ -124,7 +137,8 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 		return true
 	elseif act == "drawer-cancel" then
 		local d, l = truth(roster, agent)
-		if d ~= nil and l ~= nil and h.send_answer(roster, agent, d, l, { cancel = true }, nil) then
+		local payload: { [string]: any } = { cancel = true, ask = deck_ask }
+		if d ~= nil and l ~= nil and h.send_answer(roster, agent, d, l, payload, nil) then
 			h.drop_form(roster, pane, agent)
 		end
 	elseif act == "drawer-other" then
@@ -155,8 +169,25 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 				end
 			end
 		end
+	elseif act == "drawer-yes" or act == "drawer-no" or act == "drawer-skip" or act == "drawer-undo" then
+		-- A swipe deck's verdict on its card on top (a button, or the card
+		-- swiped), or Undo: omp's own, at once (lib/ask.luau `deck_plan`).
+		-- The act names the card and the ask it was drawn for, so a swipe the
+		-- list overtook refuses; and one answer at a time: a second while the
+		-- first is on its way (the same question) does nothing.
+		if live.deck ~= nil and Model.answering(roster.ui, agent) == nil then
+			local verdict = string.sub(act, #"drawer-" + 1)
+			local payload: { [string]: any } = if verdict == "undo" then { undo = true } else { verdict = verdict }
+			payload.at, payload.ask = tonumber(deck_at), deck_ask
+			h.send_answer(roster, agent, dialog, live, payload, nil)
+		end
 	elseif act == "drawer-submit" then
-		if live.form and live.step == "question" and (live.of or 1) > 1 then
+		if live.deck ~= nil then
+			-- A deck's Submit sends the verdicts so far, at any card.
+			if Model.answering(roster.ui, agent) == nil then
+				h.send_answer(roster, agent, dialog, live, { submit = true, at = tonumber(deck_at), ask = deck_ask }, nil)
+			end
+		elseif live.form and live.step == "question" and (live.of or 1) > 1 then
 			-- omp's Submit on the last tab: the Review, then its Submit.
 			if h.form_change(roster, agent, { go = true }) == "changed" then
 				h.form_change(roster, agent, { submit = true })

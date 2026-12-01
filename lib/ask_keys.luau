@@ -15,10 +15,12 @@ local AskKeys = {}
 export type Stop = { kind: "option" | "other" | "field", n: number?, fi: number? }
 
 -- The stops of the dialog's step, top to bottom as the card draws them. The
--- Review and a hidden question have none: their one key is send.
+-- Review and a hidden question have none: their one key is send. Nor does a
+-- swipe deck: the card draws omp's deck, which shows no cursor, so its keys
+-- are ⌃1–⌃3 and its buttons (no stop to pick or note with space or n).
 function AskKeys.stops(dialog: C.Dialog, live: C.Live): { Stop }
 	local out: { Stop } = {}
-	if live.step ~= "question" then
+	if live.step ~= "question" or live.deck ~= nil then
 		return out
 	end
 	if live.form then

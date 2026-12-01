@@ -27,16 +27,18 @@
 --   - a tab's `texts` are the lines of its text/heading blocks and its
 --     ordered/unordered list items, whitespace collapsed; a table of controls
 --     (a decision matrix) adds a line per row and names its unlabeled controls
---     from their column headers.
+--     from their column headers;
+--   - as omp 19.4 does, a `<pre>` keeps its text (a Mermaid diagram its
+--     source), a table of no controls its cells and header rows, and an
+--     `<img>` or `<svg>` its alt text: a field's `lead` holds them.
 -- The HTML is read by a small tolerant tokenizer, not a browser: comments,
 -- doctype, quoted/unquoted/valueless attributes, void and raw-text elements,
 -- entity references (&amp; &lt; &gt; &quot; &apos; &nbsp; and numeric decimal
 -- or hex; others stay as written), and the implied closes for `<p>`, `<li>`,
 -- `<option>`, `<tr>` and `<td>`/`<th>`.
--- Not mirrored: `<pre>`, `<img>`, `<svg>` and a plain table keep omp's block
--- boundaries (so they reset the question fallback) but their content is not
--- exposed, since a card shows none of it. `<p>` closes only when it is the
--- innermost open element, and unknown nesting shapes are tolerated.
+-- Not mirrored: an image's or a diagram's picture (omp draws it from a blob
+-- the card cannot reach). `<p>` closes only when it is the innermost open
+-- element, and unknown nesting shapes are tolerated.
 --
 -- The types are the contract the card uses; `value` is a text field's
 -- default and "" for choices, and `options` holds choices only.
@@ -68,16 +70,28 @@ export type Field = {
 	minlength: number?,
 	maxlength: number?,
 	pattern: string?,
-	-- The text and list lines of its fieldset between the field before it
-	-- (or the legend) and itself, as omp's card shows them above it; empty
-	-- outside a `<fieldset>`, whose text omp shows in the card's intro.
-	lead: { string },
+	-- The content of its fieldset between the field before it (or the
+	-- legend) and itself, as omp's card shows it above it; empty outside a
+	-- `<fieldset>`, whose content omp shows in the card's intro.
+	lead: { Lead },
+}
+
+-- One block of a field's `lead`: a line of text, a list's items (bullets, or
+-- numbers when `ordered`), a `<pre>`'s text, a Mermaid diagram's source, a
+-- table's cells by row (`head`: its header rows), or a picture's alt text.
+export type Lead = {
+	kind: string, -- "text", "list", "pre", "mermaid", "table" or "picture"
+	text: string?,
+	items: { string }?,
+	ordered: boolean?,
+	rows: { { string } }?,
+	head: number?,
 }
 
 -- `parts` (only from `Form.parse_parts`): a tab's sections as omp
 -- draws them, each with its global index, its title spans and its blocks
--- (text spans, a list's items, a field's index, or an `other` block whose
--- content the parse does not keep). The fixture draws omp 18.22's drawer from
+-- (text spans, a list's items, a field's index; a `<pre>`, a diagram, a
+-- table or a picture carry their `kind` and no spans). The fixture draws omp 18.22's drawer from
 -- them (prototype/fixture.luau `form_section`).
 export type PartSpan = { text: string, style: string? }
 export type PartBlock = { kind: string, spans: { PartSpan }, items: { { PartSpan } }, ordered: boolean?, heading: boolean?, field: number? }
@@ -781,6 +795,13 @@ type Block = {
 	field: Field?,
 	ordered: boolean?, -- an `<ol>` list
 	heading: boolean?, -- a heading's text
+	-- A `<pre>`'s text ("pre"), a Mermaid diagram's source ("mermaid"), a
+	-- plain table's cells by row ("table", `head`: its header rows) and a
+	-- picture's alt text ("picture": an `<img>` or `<svg>`).
+	text: string?,
+	rows: { { string } }?,
+	head: number?,
+	alt: string?,
 	-- A radio or checkbox group whose later options come after other blocks
 	-- of its section (text between options): the index just past the last.
 	options_end: number?,
@@ -811,8 +832,32 @@ local function list_block(items: { { Span } }, ordered: boolean?): Block
 	return { kind = "list", spans = {}, items = items, field = nil, ordered = ordered }
 end
 
-local function other_block(): Block
-	return { kind = "other", spans = {}, items = {}, field = nil }
+-- omp 19.4's blocks for content beside the fields (its html-form `#h`):
+-- a `<pre>` (a Mermaid diagram when it, or its one `<code>`, has the class
+-- `mermaid` or `language-mermaid`), a picture, and a table of no controls.
+local function pre_block(node: Node): Block
+	local code: Node? = nil
+	local elements = 0
+	for _, kid in node.kids do
+		if kid.element then
+			elements += 1
+			code = kid
+		end
+	end
+	local classes = (node.attrs["class"] or "") .. " " .. (if elements == 1 and code ~= nil and code.name == "code" then code.attrs["class"] or "" else "")
+	local text = text_content(node)
+	for word in string.gmatch(string.lower(classes), "%S+") do
+		if word == "mermaid" or word == "language-mermaid" then
+			return { kind = "mermaid", spans = {}, items = {}, field = nil, text = (string.match(text, "^%s*(.-)%s*$") or text) }
+		end
+	end
+	text = string.gsub(text, "^\n", "")
+	text = string.gsub(text, "%s+$", "")
+	return { kind = "pre", spans = {}, items = {}, field = nil, text = text }
+end
+
+local function picture_block(alt: string): Block
+	return { kind = "picture", spans = {}, items = {}, field = nil, alt = collapse_text(alt) }
 end
 
 local function flush(ctx: Ctx, heading: boolean?)
@@ -1177,7 +1222,31 @@ end
 local function table_el(ctx: Ctx, node: Node)
 	flush(ctx)
 	if not has_control(node) then
-		table.insert(ctx.section.blocks, other_block())
+		-- A table of content: its cells' text by row; its header rows are
+		-- the leading ones in a `<thead>` or of `<th>` cells only.
+		local rows = table_rows(node)
+		local cells: { { string } } = {}
+		local any = false
+		for _, row in rows do
+			local line: { string } = {}
+			for _, cell in row_cells(row) do
+				table.insert(line, collapse_text(spans_text(spans_of(cell))))
+			end
+			any = any or #line > 0
+			table.insert(cells, line)
+		end
+		local head = 0
+		while head < #rows and (closest(rows[head + 1], "thead") ~= nil or all_th(row_cells(rows[head + 1]))) do
+			head += 1
+		end
+		if any then
+			table.insert(ctx.section.blocks, { kind = "table", spans = {}, items = {}, field = nil, rows = cells, head = head })
+		else
+			-- An empty table draws nothing, but it still ends the text a
+			-- field after it takes its name from, as before omp 19.4 (an
+			-- older omp's tab labels; lib/form_answers.luau matches them).
+			table.insert(ctx.section.blocks, { kind = "other", spans = {}, items = {}, field = nil })
+		end
 		return
 	end
 	local rows = table_rows(node)
@@ -1269,7 +1338,7 @@ walk = function(ctx: Ctx, node: Node, style: string?)
 	end
 	if tag == "pre" then
 		flush(ctx)
-		table.insert(ctx.section.blocks, other_block())
+		table.insert(ctx.section.blocks, pre_block(node))
 		return
 	end
 	if tag == "table" then
@@ -1287,12 +1356,22 @@ walk = function(ctx: Ctx, node: Node, style: string?)
 			return
 		end
 		flush(ctx)
-		table.insert(ctx.section.blocks, other_block())
+		table.insert(ctx.section.blocks, picture_block(node.attrs["alt"] or ""))
 		return
 	end
 	if tag == "svg" then
 		flush(ctx)
-		table.insert(ctx.section.blocks, other_block())
+		local alt = node.attrs["aria-label"]
+		if alt == nil or string.find(alt, "%S") == nil then
+			alt = ""
+			for _, kid in node.kids do
+				if kid.element and kid.name == "title" then
+					alt = text_content(kid)
+					break
+				end
+			end
+		end
+		table.insert(ctx.section.blocks, picture_block(alt :: string))
 		return
 	end
 	if HEADING[tag] then
@@ -1419,7 +1498,7 @@ local function fill_questions(sections: { Section })
 	for _, section in sections do
 		local title = spans_text(section.title)
 		local previous = ""
-		local lead: { string } = {}
+		local lead: { Lead } = {}
 		for _, block in section.blocks do
 			local field = block.field
 			if block.kind == "field" and field ~= nil then
@@ -1449,12 +1528,28 @@ local function fill_questions(sections: { Section })
 				previous = ""
 			else
 				previous = if block.kind == "text" then spans_text(block.spans) else ""
-				local lines = if block.kind == "text" then { block.spans } elseif block.kind == "list" then block.items else {}
-				for _, spans in lines do
-					local line = collapse_text(spans_text(spans))
+				if block.kind == "text" then
+					local line = collapse_text(spans_text(block.spans))
 					if line ~= "" then
-						table.insert(lead, line)
+						table.insert(lead, { kind = "text", text = line })
 					end
+				elseif block.kind == "list" then
+					local items: { string } = {}
+					for _, spans in block.items do
+						local line = collapse_text(spans_text(spans))
+						if line ~= "" then
+							table.insert(items, line)
+						end
+					end
+					if #items > 0 then
+						table.insert(lead, { kind = "list", items = items, ordered = block.ordered })
+					end
+				elseif block.kind == "pre" or block.kind == "mermaid" then
+					table.insert(lead, { kind = block.kind, text = block.text })
+				elseif block.kind == "table" then
+					table.insert(lead, { kind = "table", rows = block.rows, head = block.head })
+				elseif block.kind == "picture" then
+					table.insert(lead, { kind = "picture", text = block.alt })
 				end
 			end
 		end

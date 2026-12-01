@@ -55,6 +55,25 @@ A final answer does not wait. The card folds and the next card opens while omp t
 If omp refuses it, the card comes back with the reason. For an intermediate answer,
 the option shows a spinner, then a check before the next question appears.
 
+## Swipe through a deck
+
+An agent can ask a run of yes/no questions as a deck of cards (omp's swipe deck).
+The card shows omp's deck: the card on top, with its place (`2 of 5`), and its buttons.
+
+- Swipe the card right for its yes, or left for its no. Or choose ♥ or ✕.
+- Choose ↑ to skip the card. On the card, a swipe up scrolls Simul instead.
+- Choose ↺ to take back the last answer.
+- `⌃1`, `⌃2` and `⌃3` choose yes, no and skip.
+
+Each answer goes to omp at once, and the next card comes up.
+When every card has an answer, the card shows the tally. Choose **Submit** to send it.
+**Submit** also sends the answers so far before the last card; omp counts the rest as skipped.
+
+![A deck card with its buttons](../assets/screenshots/dialog-deck.png)
+
+A form can also hold tables, code, lists and diagrams beside its questions.
+The card shows them in each question's group, as omp does. A picture inside a group shows its description; open the pane to see the picture.
+
 ## Keys on the selected card
 
 | Key | Action |

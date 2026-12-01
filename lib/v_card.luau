@@ -738,7 +738,8 @@ end
 -- needs a back button"). Its caps show `h` while the dialog has the keys.
 -- `go` sits beside it; with no earlier question the go button alone.
 local function nav_row(ctx: C.ViewCtx, agent: C.Agent, live: C.Live, answer: C.Answering?, go: any?): any?
-	local back = live.step == "review" or (live.step == "question" and (live.at or 1) > 1 and (live.of or 0) > 1)
+	-- A swipe deck has no tabs and no Back (lib/ask.luau `read_deck`).
+	local back = live.deck == nil and (live.step == "review" or (live.step == "question" and (live.at or 1) > 1 and (live.of or 0) > 1))
 	if not back then
 		return go
 	end
@@ -894,7 +895,12 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			for n, label in dialog.options do
 				local note = if live.note ~= nil and live.note.n == n then live.note.text else nil
 				local row = option_row(agent, n, label, live, picked[n] == true, answer)
-				table.insert(rows, dialog_field(ctx, agent, "note" .. n, "Add a note on " .. label .. "…", false, note, if at_stop(stop, "option", n) then cursor_on(row) else row))
+				-- A deck's card takes no note: its rows are its verdicts alone.
+				if live.deck ~= nil then
+					table.insert(rows, row)
+				else
+					table.insert(rows, dialog_field(ctx, agent, "note" .. n, "Add a note on " .. label .. "…", false, note, if at_stop(stop, "option", n) then cursor_on(row) else row))
+				end
 			end
 			if live.more ~= nil and live.more > 0 then
 				table.insert(rows, U.text("ar-card-note", string.format("%d more option%s in its pane", live.more, if live.more == 1 then "" else "s"), "more"))

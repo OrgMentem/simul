@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.310.0
+
+- **The kata layer lists Ready and Blocked separately.** Open total shows
+  a count without a list. If your saved kata sheet choices show Open in
+  Row, that choice now shows only the count. Press the sheet's reset once
+  to restore the defaults.
+
 ## Changes in 0.309.4
 
 - **Git's changed count shows Tern's `files` icon** (user, 2026-12-01),

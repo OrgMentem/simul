@@ -35,14 +35,16 @@ map=$tmp/map
 		"$w/many" "$gen/many" "$w/big" "$gen/big" "$w/gone" gone
 } >"$map"
 
-# 201 open issues, all ready, in kata's order (most recently updated first);
-# the only P0 is row 201, past kata's default 200 rows.
+# 201 ready and 65 blocked issues, in kata's order (most recently updated
+# first). Each list's P0 comes last in the input, past the display limit.
 mkdir -p "$gen/many" "$gen/big"
 jq -n -c '[range(1; 202) | . as $i | {
 	uid: "01MANY\($i | tostring | ("0" * (20 - length)) + .)", short_id: "m\($i)", project_uid: "01MANYPROJECT", qualified_id: "many#m\($i)",
 	title: "Many issue \($i)", status: "open", priority: (if $i == 201 then 0 else 3 end) }]' >"$gen/many/rows"
 jq -c '{ kata_api_version: 1, issues: . }' "$gen/many/rows" >"$gen/many/ready.json"
-jq -c '{ kata_api_version: 1, complete: true, truncated: false, issues: . }' "$gen/many/rows" >"$gen/many/list.json"
+jq -c '{ kata_api_version: 1, complete: true, truncated: false, issues: (. + [range(1; 66) | {
+	uid: "01MBLOCKED\(.)", short_id: "b\(.)", project_uid: "01MANYPROJECT", qualified_id: "many#b\(.)",
+	title: "Blocked issue \(.)", status: "open", priority: (if . == 65 then 0 else 3 end) }]) }' "$gen/many/rows" >"$gen/many/list.json"
 # 64 ready issues with 20,000-character titles: an answer over 1 MiB.
 jq -n -c '{ kata_api_version: 1, issues: [range(1; 65) | {
 	uid: "01MBIG\(.)", short_id: "b\(.)", qualified_id: "big#b\(.)", title: ("x" * 20000), status: "open", priority: 2 }] }' >"$gen/big/ready.json"
@@ -85,8 +87,11 @@ run describe -- '{"simul_layer":1,"dirs":[],"forge":[]}'
 jq -e '
 	.simul_layer == 3 and .label == "kata" and .icon == "list-checks" and (.title | type == "string" and length > 0) and .every == 120
 	and has("options") == false
-	and ([.cols[] | { id, kind, lines }] == [{ id: "ready", kind: "num", lines: true }, { id: "open", kind: "num", lines: true }])
-	and .view == { shape: "list", facts: ["ready"], head: ["ready"] } and .actions == [{ kind: "refresh" }]
+	and ([.cols[] | { id, label, kind, unit, lines }] == [
+		{ id: "ready", label: "Ready", kind: "num", unit: "ready", lines: true },
+		{ id: "blocked", label: "Blocked", kind: "num", unit: "blocked", lines: true },
+		{ id: "open", label: "Open total", kind: "num", unit: "open", lines: null }])
+	and .view == { shape: "list", head: ["ready"], facts: ["ready"], start: ["ready"] } and .actions == [{ kind: "refresh" }]
 	and has("dirs") == false' "$tmp/run/describe.out" >/dev/null || fail "describe answer: $(cat "$tmp/run/describe.out")"
 [ ! -s "$tmp/run/describe.log" ] || fail "describe called kata: $(cat "$tmp/run/describe.log")"
 echo "ok   describe: chip, cols with lines, view and the header refresh, no option, without a kata call"
@@ -106,32 +111,44 @@ jq -e --arg w "$w" '(.dirs | keys) == ["\($w)/api", "\($w)/app", "\($w)/empty", 
 	|| fail "folders: $(jq -c '.dirs | keys' "$out")"
 echo "ok   run: folders with no binding (none found, Git folder with no or an unknown remote) get no entry and no error"
 # Each col's lines: order by priority (0 first, none last), tones, the
-# qualified id, P<n> and the owner in sub; the key is the UID. Open lists
-# the blocked P0 too, first. No items outside the lines.
+# qualified id, P<n> and the owner in sub; the key is the UID.
+# The blocked P0 keeps its tone without appearing in the Ready list.
 jq -e --arg w "$w" '.dirs["\($w)/app"] as $a | .dirs["\($w)/site"] as $s |
 	($a.lines.ready | map({ key, text, sub, tone })) == [
 		{ key: "01M81VZ1MPX3CX29VVNT5NM5W8", text: "Fix the login race", sub: "demo#m5w8 · P0", tone: "bad" },
 		{ key: "01M81VZ1NAB67E9MB4XCRAEX5C", text: "Write retry test", sub: "demo#ex5c · P1 · alice", tone: "warn" },
 		{ key: "01M81VZ1NYW7V7KQD4E0Q17FQM", text: "Tidy the readme", sub: "demo#7fqm", tone: null }]
-	and ($a.lines.open | length) == 4
 	and ($s.lines.ready | map({ key, sub, tone })) == [
 		{ key: "01M81W3KB2JR6S9TQ1M4F7G3XE", sub: "site#g3xe · P2 · bob", tone: null },
 		{ key: "01M81W3KA1HZ7C2WQ5V0N8D4PK", sub: "site#d4pk · P3", tone: null }]
-	and ($s.lines.open | map([.sub, .tone])) == [["site#j2yf · P0", "bad"], ["site#g3xe · P2 · bob", null], ["site#d4pk · P3", null]]
+	and ($s.lines.blocked | map([.sub, .tone])) == [["site#j2yf · P0", "bad"]]
 	and all(.dirs[]; has("items") | not)' "$out" >/dev/null \
 	|| fail "lines: $(jq -c '.dirs | map_values(.lines | map_values(map({ key, sub, tone })))' "$out")"
-echo "ok   lines: ready and open issues, lowest priority number first, none last; tones bad (P0) and warn (P1); UID keys"
+echo "ok   lines: ready and blocked issues, lowest priority number first, none last; tones bad (P0) and warn (P1); UID keys"
+for pair in app:demo api:demo site:web empty:empty; do
+	folder=${pair%:*} case_dir=$fixtures/cases/${pair#*:}
+	jq -e --arg dir "$w/$folder" --slurpfile ready "$case_dir/ready.json" --slurpfile open "$case_dir/list.json" '
+		def uids($data): $data[0].issues | map(.uid) | sort;
+		.dirs[$dir] |
+		(.lines | has("open") | not)
+		and ((.lines.ready | map(.key) | sort) == uids($ready))
+		and ((.lines.blocked | map(.key) | sort) == (uids($open) - uids($ready)))
+		and ((.lines.ready | map(.key)) as $keys | all(.lines.blocked[]; .key as $key | $keys | index($key) == null))
+		and .vals.blocked == (.lines.blocked | length)
+		and .vals.blocked == (.vals.open - .vals.ready)' "$out" >/dev/null || fail "issue partition for $folder"
+done
+echo "ok   ready and blocked share no key; blocked is open minus ready; Open total has no lines"
 # Counts, weight and quiet: ready P0 weighs 3; ready P2/P3 only weigh 1 even
 # with an open (blocked) P0; an empty project is quiet with weight 0.
 jq -e --arg w "$w" '.dirs as $d |
-	$d["\($w)/app"].vals == { ready: 3, open: 4 } and $d["\($w)/app"].weight == 3 and ($d["\($w)/app"] | has("quiet") | not)
-	and $d["\($w)/api"].vals == { ready: 3, open: 4 } and $d["\($w)/api"].weight == 3
-	and $d["\($w)/site"].vals == { ready: 2, open: 3 } and $d["\($w)/site"].weight == 1
-	and $d["\($w)/empty"] == { vals: { ready: 0, open: 0 }, weight: 0, quiet: true, lines: { ready: [], open: [] }, title: "kata: 0 ready · 0 open" }' "$out" >/dev/null \
+	$d["\($w)/app"].vals == { ready: 3, blocked: 1, open: 4 } and $d["\($w)/app"].weight == 3 and ($d["\($w)/app"] | has("quiet") | not)
+	and $d["\($w)/api"].vals == { ready: 3, blocked: 1, open: 4 } and $d["\($w)/api"].weight == 3
+	and $d["\($w)/site"].vals == { ready: 2, blocked: 1, open: 3 } and $d["\($w)/site"].weight == 1
+	and $d["\($w)/empty"] == { vals: { ready: 0, blocked: 0, open: 0 }, weight: 0, quiet: true, lines: { ready: [], blocked: [] }, title: "kata: 0 ready · 0 blocked · 0 open" }' "$out" >/dev/null \
 	|| fail "counts: $(jq -c '.dirs | map_values(del(.lines))' "$out")"
 echo "ok   vals, weight 3/1/0 and quiet only with nothing ready"
 # Totals: strings, and the project two folders share counts once.
-jq -e '.totals == [{ label: "Ready", value: "5" }, { label: "Open", value: "7" }]' "$out" >/dev/null || fail "totals: $(jq -c .totals "$out")"
+jq -e '.totals == [{ label: "Ready", value: "5" }, { label: "Blocked", value: "2" }, { label: "Open total", value: "7" }]' "$out" >/dev/null || fail "totals: $(jq -c .totals "$out")"
 echo "ok   totals: string values; a project that two folders share counts once"
 # Each line: one draft action, the same as its tap, in its own folder, with
 # the prompt of the brief.
@@ -164,17 +181,19 @@ sort "$tmp/run/full.log" >"$tmp/run/full.calls"
 } | sort | diff - "$tmp/run/full.calls" >/dev/null || fail "kata calls: $(cat "$tmp/run/full.calls")"
 echo "ok   kata calls: ready and list with --limit 0, --workspace and --json; one call for an unbound folder"
 
-# --- 201 open issues: counted before the clip, the P0 past row 200 first.
+# --- Counts use the full lists; display clips each list after sorting.
 # The stub stops at 200 rows without --limit, as kata does.
 KATA_STUB_MAP=$map KATA_STUB_CASES=$fixtures/cases "$fixtures/kata" list --workspace "$w/many" --json >"$tmp/run/default.json"
 jq -e '(.issues | length) == 200 and .truncated == true' "$tmp/run/default.json" >/dev/null || fail "the stub's default list did not stop at 200"
 run many -- "$(req "$w/many")"
 [ "$(rc many)" = 0 ] || fail "many exited $(rc many): $(cat "$tmp/run/many.err")"
-jq -e --arg w "$w" '.dirs["\($w)/many"] as $m | $m.vals == { ready: 201, open: 201 } and $m.weight == 3
-	and all($m.lines.ready, $m.lines.open; length == 64 and .[0].key == "01MANY00000000000000000201" and .[0].tone == "bad"
-		and .[1].key == "01MANY00000000000000000001")' "$tmp/run/many.out" >/dev/null \
+jq -e --arg w "$w" '.dirs["\($w)/many"] as $m | $m.vals == { ready: 201, blocked: 65, open: 266 } and $m.weight == 3
+	and ($m.lines.ready | length == 64 and .[0].key == "01MANY00000000000000000201" and .[0].tone == "bad"
+		and .[1].key == "01MANY00000000000000000001")
+	and ($m.lines.blocked | length == 64 and .[0].key == "01MBLOCKED65" and .[0].tone == "bad"
+		and .[1].key == "01MBLOCKED1")' "$tmp/run/many.out" >/dev/null \
 	|| fail "many: $(jq -c '.dirs[] | { vals, weight, lines: (.lines | map_values({ n: length, first: .[0].key })) }' "$tmp/run/many.out")"
-echo "ok   201 open issues: all counted, 64 lines in each list, the P0 beyond row 200 first"
+echo "ok   266 open issues: all counted, 64 lines in each list, each P0 first"
 
 # --- Failures: each one exits 1 and names its folder; never an empty list.
 run missing -- "$(req "$w/app" "$w/missing")"
@@ -278,9 +297,12 @@ check(Layers.provider_take("kata", full, true, nil, true) == nil, "the run is re
 local p = Layers.provider("kata") :: any
 check(p.label == "kata" and p.icon == "list-checks" and p.every == 120, "chip")
 check(p.options == nil, "no option")
-check(#p.cols == 2 and p.cols[1].id == "ready" and p.cols[2].id == "open" and p.cols[1].kind == nil and p.cols[2].kind == nil, "cols (num)")
-check(p.cols[1].lines == true and p.cols[2].lines == true, "cols with lines")
-check(p.view.shape == "list" and #p.view.facts == 1 and p.view.facts[1] == "ready" and #p.view.head == 1 and p.view.head[1] == "ready", "view")
+check(#p.cols == 3 and p.cols[1].id == "ready" and p.cols[2].id == "blocked" and p.cols[3].id == "open", "cols")
+check(p.cols[1].lines == true and p.cols[2].lines == true and not p.cols[3].lines, "only Ready and Blocked have lines")
+check(p.view.shape == "list", "view shape")
+for _, place in { "head", "facts", "start" } do
+	check(#p.view[place] == 1 and p.view[place][1] == "ready", "default for " .. place)
+end
 check(#p.actions == 1 and p.actions[1].kind == "refresh", "the header refresh")
 check(#p.totals == #full.totals, "totals kept")
 for i, t in full.totals do
@@ -291,10 +313,11 @@ for dir, raw in full.dirs do
 	folders += 1
 	local f = p.dirs[dir]
 	check(f ~= nil, "folder " .. dir)
-	check(f.vals.ready == raw.vals.ready and f.vals.open == raw.vals.open, "vals " .. dir)
+	check(f.vals.ready == raw.vals.ready and f.vals.blocked == raw.vals.blocked and f.vals.open == raw.vals.open, "vals " .. dir)
 	check(f.quiet == raw.quiet and f.weight == raw.weight and f.title == raw.title, "quiet, weight, title " .. dir)
 	check(f.items == nil, "no items outside the lines of " .. dir)
-	for _, id in { "ready", "open" } do
+	check(not f.lines or f.lines.open == nil, "Open total has no lines in " .. dir)
+	for _, id in { "ready", "blocked" } do
 		local got_list = (f.lines or {})[id] or {}
 		check(#got_list == #raw.lines[id], `every {id} line of {dir}`)
 		for i, it in raw.lines[id] do

@@ -184,7 +184,7 @@ view in the layer's sheet
 
 | Field | Meaning |
 | --- | --- |
-| `cols` | Values for each folder: `id` (lower-case letters, digits and `_`, at most 16 characters, unique), `label` and `kind`. |
+| `cols` | Values for each folder: `id` (lower-case letters, digits and `_`, at most 16 characters, unique), `label` and `kind`. Use a count without lines for a total. See [Lines for a column](#lines-for-a-column). |
 | `cols[].kind` | `num` (the default, `14`), `money` (dollars, `$41.20`), `percent` (`8%`), `delta` (a change in percent, `+43%`), `tokens` (`1.2B`), `age` (epoch seconds, `4m ago`), `meter` (0 to 1, `84%`, drawn as a bar) or `trend` (a list of numbers, oldest first, drawn as a small chart; never a fact). |
 | `cols[].unit` | For a `num` or `tokens` col: the word after the value in a fact (`14 sessions`). A table or bars leave it out, as the column names it. |
 | `cols[].unit_one` | The word when the value is 1 (`1 session`). Default: `unit`. |
@@ -213,6 +213,11 @@ id, or the defaults:
 When you choose another value, Simul runs the provider again at once. With
 more than one Simul pane, the lowest pane number wins.
 
+An option has one value for the header, row and start page. Use options to
+change counts or marks. If an option changes what a list shows, name the
+places it changes in its label. Give a list its own column instead of using
+an option to filter a list that a box puts in a place.
+
 Simul drops a col, total, view field or option that is out of shape, and a
 value for a col the answer does not list. It does not refuse the answer for
 them. The names `agents` and `run` belong to Simul's own layers, and Simul
@@ -227,6 +232,11 @@ When you select **Row**, Simul shows the lines below the layer's row.
 Put each folder's lists in `dirs.*.lines`, by column ID. Each list uses
 the same fields, actions and limits as [items](#items-and-actions).
 Simul ignores lists for columns without `lines: true`.
+
+Give each list its own items. Simul combines the checked lists in a row
+and shows each item key only once. A list that repeats items from another
+list can make a checked box appear to do nothing. For a total, give a
+count in `vals` without `lines: true` or a list in `dirs.*.lines`.
 
 ```json
 {
@@ -518,23 +528,24 @@ the link.
 
 Simul comes with a provider for [kata](https://github.com/kenn-io/kata), a
 local issue tracker. It is an example of a ledger as a layer: it reads and
-drafts, and it never writes to kata. For each project folder that a
-kata project binds, it sends two values, **Ready** (open issues that
-nothing blocks) and **Open**. Each value has its issues as
-[lines](#lines-for-a-column): check a value's **Row** box in the layer's
-sheet to list its issues under the row. By default the header and the
-row show Ready; check Open's **Row** box to list the blocked issues as
-well. Simul shows an issue that both lists hold once. The lowest
-priority number comes first; issues with no priority come last. Each
+drafts, and it never writes to kata. For each project folder that a kata
+project binds, it sends **Ready**, **Blocked** and **Open total**.
+**Ready** lists issues from `kata ready`. **Blocked** lists the other
+open issues. **Open total** counts all open issues and has no list.
+By default, the header, row and start page show **Ready**. Check
+**Blocked** in the **Row** or **Start** column to show that list there.
+The lowest priority number comes first; issues with no priority come last. Each
 issue shows the title, then its id (`project#abc4`), its priority and its
 owner. A P0 issue has the tone `bad` and a P1 issue `warn`. Its card in
 cards by layer is a list, and its header has a refresh button.
 
-Select an issue to open the new-agent form in that folder with a first
-message. The message tells the agent to read the issue with `kata show`,
-to claim it with `kata claim` if nobody owns it, and to close it with
-evidence when the work is verified. You review the message and open the new
-agent yourself. Nothing claims the issue until the agent does.
+On a card, select an issue to open the new-agent form in that folder
+with a first message. On the start page, select an issue to put its
+first message in the current form. The message tells the agent to read
+the issue with `kata show`, to claim it with `kata claim` if nobody owns
+it, and to close it with evidence when the work is verified. You review
+the message and open the new agent yourself. Nothing claims the issue
+until the agent does.
 
 Kata finds a folder's project as it does for its own commands: a
 `.kata.toml` file in the folder or a folder above it, else a Git remote

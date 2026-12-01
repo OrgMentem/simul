@@ -3,9 +3,9 @@
 # docs/reference/layer-providers.md). Simul writes the project folders on
 # stdin; for each folder that a kata project binds (kata's own lookup:
 # .kata.toml at or above the folder, else a registered Git remote), this
-# answers the counts of ready and open issues, each with its issues as
-# lines (`lines: true`), lowest priority number first: the layer's sheet
-# shows a fact's lines when you check its Row box. A tap on an issue drafts
+# answers with separate Ready and Blocked lists, lowest priority number
+# first, and an Open total count without lines. The layer's sheet shows a
+# fact's lines when you check its Row or Start box. A tap on an issue drafts
 # a first message for a new agent in that folder: you review it and start
 # the agent; the agent claims the issue. The provider only reads: it never
 # writes to kata.
@@ -68,16 +68,17 @@ jq -r '.dirs[]? | select(type == "string" and startswith("/") and (test("\n") | 
 
 # The chip, the cols, the view and the header's refresh. A run replaces the
 # cols, the view and the header actions, so every answer carries them. By
-# default the header and the row show the ready count, and the row lists
-# the ready issues; check Open's Row box for the blocked issues too.
+# default the header, row and start page show Ready; check Blocked's Row
+# or Start box for blocked issues too.
 chip='{
 	"simul_layer": 3, "label": "kata", "icon": "list-checks",
 	"title": "Ready work in the kata project of each folder", "every": 120,
 	"cols": [
 		{ "id": "ready", "label": "Ready", "kind": "num", "unit": "ready", "lines": true },
-		{ "id": "open", "label": "Open", "kind": "num", "unit": "open", "lines": true }
+		{ "id": "blocked", "label": "Blocked", "kind": "num", "unit": "blocked", "lines": true },
+		{ "id": "open", "label": "Open total", "kind": "num", "unit": "open" }
 	],
-	"view": { "shape": "list", "facts": ["ready"], "head": ["ready"] },
+	"view": { "shape": "list", "head": ["ready"], "facts": ["ready"], "start": ["ready"] },
 	"actions": [{ "kind": "refresh" }]
 }'
 
@@ -123,16 +124,20 @@ FOLDER_JQ='
 	def list($dir): to_entries | sort_by([(.value | rank), .key]) | map(.value) | .[0:64] | map(item($dir));
 	($r | issues("kata ready")) as $ready
 	| ($o | issues("kata list")) as $open
+	| ($ready | map(.uid)) as $ready_uids
+	| (reduce $ready_uids[] as $uid ({}; .[$uid] = true)) as $ready_set
+	| ($open | map(select($ready_set[.uid] | not))) as $blocked
 	| ($ready | map(.priority) | if any(. == 0) then 3 elif any(. == 1) then 2 elif length > 0 then 1 else 0 end) as $weight
-	| ((($ready + $open)[0].qualified_id // "") | split("#")[0] // "") as $project
+	| (($ready[0].qualified_id // $open[0].qualified_id // "") | split("#")[0] // "") as $project
 	| { dir: $dir,
-		ready_uids: ($ready | map(.uid)),
+		ready_uids: $ready_uids,
+		blocked_uids: ($blocked | map(.uid)),
 		open_uids: ($open | map(.uid)),
 		facts: ({
-			vals: { ready: ($ready | length), open: ($open | length) },
+			vals: { ready: ($ready | length), blocked: ($blocked | length), open: ($open | length) },
 			weight: $weight,
-			title: ("kata\(if $project != "" then " project \($project)" else "" end): \($ready | length) ready · \($open | length) open"),
-			lines: { ready: ($ready | list($dir)), open: ($open | list($dir)) }
+			title: ("kata\(if $project != "" then " project \($project)" else "" end): \($ready | length) ready · \($blocked | length) blocked · \($open | length) open"),
+			lines: { ready: ($ready | list($dir)), blocked: ($blocked | list($dir)) }
 		} + (if ($ready | length) == 0 then { quiet: true } else {} end)) }'
 
 # The message of a failed kata call: its JSON error, else its first line.
@@ -194,7 +199,8 @@ work() {
 		$chip + {
 			totals: [
 				{ label: "Ready", value: (map(.ready_uids[]) | unique | length | tostring) },
-				{ label: "Open", value: (map(.open_uids[]) | unique | length | tostring) }
+				{ label: "Blocked", value: (map(.blocked_uids[]) | unique | length | tostring) },
+				{ label: "Open total", value: (map(.open_uids[]) | unique | length | tostring) }
 			],
 			dirs: (map({ key: .dir, value: .facts }) | from_entries)
 		}' "$tmp/records" >"$tmp/answer" || { echo "kata layer: the answer did not build" >&2; exit 1; }

@@ -590,7 +590,7 @@
 .ar-lb.is-accent, .ar-tt.is-accent { color: var(--sf-c-accent); }
 /* Git's counts and the PR count are quiet: amber and the accent mean
    needs you and working (user, 2026-11-27). Changes no agent works on
-   take the main text colour. Git's counts are Tern's `diff` and `push`
+   take the main text colour. Git's counts are Tern's `file` and `push`
    icons with the number. */
 .ar-lb.is-dirty.is-warn { color: var(--t1); }
 .ar-lb:is(.is-dirty, .is-push) { display: inline-flex; align-items: center; gap: 3px; }

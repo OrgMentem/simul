@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.309.1
+
+- **Git's changed count shows a file icon** (user, 2026-12-01). Tern's
+  `diff` icon (±) read as "plus or minus"; the count of changed files
+  beside a project's name now shows Tern's `file` icon, the same icon as
+  a file on the start page's lines. The commits to push keep the `push`
+  icon.
+
 ## Changes in 0.309.0
 
 - **Git's lines lead with a code** (user, 2026-12-01). A changed file's

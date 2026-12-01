@@ -217,10 +217,11 @@ chip sorts the projects inside each area and keeps the areas in their order.
   how many sessions are older. Select the line of a
   project with an agent that needs you to open that agent's card, the one
   that needs you most.
-- **git** shows a non-default branch, `●N` changed files (including
-  untracked files), and `↑N` commits to push, beside the project's name.
-  Zero counts stay hidden.
-  Changes take the warning colour when no agent works in the project.
+- **git** shows a non-default branch, a file icon with the number of
+  changed files (including untracked files), and an upload icon with the
+  number of commits to push, beside the project's name. Zero counts stay
+  hidden. The changed count takes the main text colour when no agent
+  works in the project.
   Hover for the branch, counts, and last commit age. Select the facts
   to open the folder in Tern's Git block. Check **Row** for a count in the
   layer's sheet to list it under the Git row: **Changed files** gives a

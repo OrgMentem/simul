@@ -408,21 +408,34 @@ end
 -- nothing (user, 2026-11-25: a row that opened the project's page "is not
 -- helpful"). The project's page opens from the header's tile and name.
 -- In the header, Git and Forge show no layer icon: their facts say what
--- they are (user, 2026-11-30). A layer with one fact on one line puts its
--- icon above the number (`is-glyph-top`: Context's start), so it takes the
--- width of the number alone.
+-- they are (user, 2026-11-30). A layer with one fact in the header puts
+-- its icon above that fact (`is-glyph-top`: Context's start), so it takes
+-- the width of the fact alone. A gap's empty slot goes with it: a pair
+-- with one fact (P1 with no P0) stood the fact on its low line, the icon
+-- on its left (user, 2026-12-01).
 local NO_HEAD_ICON: { [string]: boolean } = { git = true, forge = true }
 local function header_widget(col: Facts.Column, cell: Facts.Cell, bits: { Facts.Bit }, first: number, last: number, prefix: string): any
 	local act = cell.act
 	local head = prefix == "preview-"
 	local kids: { any } = {}
 	if not (head and NO_HEAD_ICON[col.id]) then table.insert(kids, U.el("span", { class = "ar-picon" }, { U.icon(col.icon) })) end
-	local glyph_top = head and #kids == 1 and last == first and bits[first].kind ~= "gap"
+	local only: number? = nil
+	if head and #kids == 1 then
+		for i = first, last do
+			if bits[i].kind == "gap" then continue end
+			if only ~= nil then
+				only = nil
+				break
+			end
+			only = i
+		end
+	end
+	if only ~= nil then first, last = only, only end
 	table.insert(kids, if head
 		then stacked_bits(bits, first, last, if cell.tap then cell.title else nil)
 		else U.div("ar-lbits", fact_range(bits, first, last, if cell.tap then cell.title else nil), "bits"))
 	return U.el("span", {
-		class = "ar-hwidget" .. (if glyph_top then " is-glyph-top" else "") .. (if act ~= nil and cell.tap == nil then " is-go" else "") .. Shapes.mac(act, if cell.tap then cell.tap.kind else nil),
+		class = "ar-hwidget" .. (if only ~= nil then " is-glyph-top" else "") .. (if act ~= nil and cell.tap == nil then " is-go" else "") .. Shapes.mac(act, if cell.tap then cell.tap.kind else nil),
 		key = prefix .. col.id,
 		title = if cell.tap then cell.title else col.label .. ": " .. cell.title,
 		actions = if act ~= nil then { click = act } else nil,

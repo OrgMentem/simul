@@ -28,8 +28,9 @@ stands alone. After six facts, **+N** opens the rest. Git's counts show
 Tern's diff and push icons; they and the PR count use the quiet text
 colour, and changes that no agent works on use the main text colour.
 A thin rule stands between two layers. Git and Forge show no layer icon
-in the header. A layer with one fact on one line, such as Context's
-start, shows its icon above the number.
+in the header. A layer with one fact in the header, such as Context's
+start, shows its icon above the fact. This is also true when the other
+fact of its pair is missing.
 
 Under the name, a small dot stands for each agent. The header does not
 get taller. The dots come in this order: agents that need you (warning

@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.310.1
+
+- **A layer with one fact in the header puts its icon above it**
+  (user, 2026-12-01). 0.306.0 did this only for a layer with one fact
+  picked. A layer with two facts picked and one missing (P1 with no P0)
+  kept its icon at the left, and the fact stood on the low line of an
+  empty pair. Now the missing fact's slot goes, and the icon stands above
+  the fact, as Context's does.
+- **Checks.** `tests/view_projects.test.luau` checks a lone fact beside a
+  missing one, and that two facts keep the icon at the left.
+
 ## Changes in 0.310.0
 
 - **The kata layer lists Ready and Blocked separately.** Open total shows

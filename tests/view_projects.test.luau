@@ -1312,6 +1312,19 @@ do
 	check("layers: the widgets keep the layers' order, a rule between them", widgets.c[1].p.key == "preview-tracker" and widgets.c[2].p.key == "sep-forge" and Fake.has_class(widgets.c[2], "ar-hsep") and widgets.c[3].p.key == "preview-forge")
 	check("layers: a widget shows the facts put in the header", labels_of(widgets.c[1]) == "P0 1|P1 2|7 open" and labels_of(widgets.c[3]) == "2 PRs")
 	check("layers: Forge shows no icon in the header; a provider keeps its own", #Fake.by_class(widgets.c[3], "ar-picon") == 0 and #Fake.by_class(widgets.c[1], "ar-picon") == 1)
+	-- One fact in the header puts the layer's icon above it, even when the
+	-- fact's pair partner is missing (user, 2026-12-01: P1 with no P0).
+	tracker.cols = { { id = "p0", label = "P0" }, { id = "p1", label = "P1" } }
+	facts_alpha.vals = { p1 = 1 }
+	ctx.ui.layer_views.tracker = { head = { "p0", "p1" }, row = { "-none" } }
+	local lone = Fake.by_key(head(), "preview-tracker") :: Fake.Node
+	local lone_bits = Fake.by_key(lone, "bits") :: Fake.Node
+	check("layers: a lone fact beside a missing one has its icon above it, with no empty line",
+		Fake.has_class(lone, "is-glyph-top") and #lone_bits.c == 1 and labels_of(lone) == "P1 1" and #Fake.by_class(lone, "ar-hs-pair") == 0, labels_of(lone))
+	facts_alpha.vals = { p0 = 2, p1 = 1 }
+	check("layers: two facts keep the icon at the left", not Fake.has_class(Fake.by_key(head(), "preview-tracker") :: Fake.Node, "is-glyph-top"))
+	tracker.cols, facts_alpha.vals = nil, nil
+	ctx.ui.layer_views.tracker = { head = { "-own" }, row = { "-none" } }
 	ctx.ui.layer_views.forge.head = { "pr", "is" }
 	check("layers: a widget's facts stand in pairs, an odd one alone",
 		#(Fake.by_key(Fake.by_key(head(), "preview-tracker") :: Fake.Node, "bits") :: Fake.Node).c == 2

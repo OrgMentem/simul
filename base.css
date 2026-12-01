@@ -297,7 +297,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 .ar-chip.is-bad {
 	color: var(--sf-c-error);
 }
-.ar-chip.is-ok {
+.ar-chip.is-ok, .ar-tt.is-ok {
 	color: var(--sf-c-success);
 }
 

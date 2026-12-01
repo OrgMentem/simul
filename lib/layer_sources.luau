@@ -194,9 +194,15 @@ local GIT_FACTS = { "branch", "changed", "push" }
 -- The counts beside the name, as the agents' dots are; each count's lines
 -- when you put it in the row (user, 2026-11-27).
 local GIT_VIEW: C.LayerView = { shape = "list", bar = "changed", facts = GIT_FACTS, head = table.clone(GIT_FACTS), row = {} }
-local function git_status(x: string): string
+-- A changed file's status letter (porcelain v2 XY: the index's, else the
+-- work tree's) in the tone Tern's own Git card and editor gutter give it:
+-- added `ok` (green), modified `warn`, deleted and conflicted `bad`,
+-- untracked none (user, 2026-12-01: "context matters"; DESIGN.md, The
+-- Context Rule).
+local GIT_TONE: { [string]: string } = { A = "ok", R = "ok", C = "ok", M = "warn", T = "warn", D = "bad", U = "bad" }
+local function git_lead(x: string): Bit
 	local ch = string.match(x, "[^%.]") or "?"
-	return if ch == "?" then "?" else ch
+	return { text = ch, tone = GIT_TONE[ch] }
 end
 local function git_fact(cwd: string, g: C.LayerGit, working: number, age: string?, last: boolean): Fact?
 	local parts: { [string]: Bit } = {}
@@ -212,13 +218,13 @@ local function git_fact(cwd: string, g: C.LayerGit, working: number, age: string
 	for _, f in g.f or {} do
 		local gone = string.find(f.x, "D", 1, true) ~= nil or string.sub(f.p, 1, 1) == '"'
 		table.insert(files, {
-			key = "f:" .. f.p, text = git_status(f.x) .. "  " .. f.p,
+			key = "f:" .. f.p, lead = git_lead(f.x), text = f.p,
 			tap = if gone then nil else { kind = "open", label = "", title = "Open " .. f.p, path = cwd .. "/" .. f.p, key = "f:" .. f.p },
 		})
 	end
 	if g.d > #files and #files > 0 then table.insert(files, { key = "f:more", text = plural(g.d - #files, "more file", "more files") }) end
 	local commits: { Item } = {}
-	for _, c in g.c or {} do table.insert(commits, { key = "c:" .. c.h, text = c.h .. "  " .. c.s }) end
+	for _, c in g.c or {} do table.insert(commits, { key = "c:" .. c.h, lead = { text = c.h }, text = c.s }) end
 	if g.a > #commits and #commits > 0 then table.insert(commits, { key = "c:more", text = plural(g.a - #commits, "more commit", "more commits") }) end
 	local lines: { [string]: { Item } } = { changed = files, push = commits }
 	if g.s ~= nil then lines.last = { { key = "last", text = g.s } } end
@@ -238,7 +244,7 @@ end
 local function forge_lines(list: { { n: number, t: string, u: string } }?, prefix: string, more: number, word: string, web: string?): { Item }
 	local out: { Item } = {}
 	for _, x in list or {} do
-		table.insert(out, { key = prefix .. tostring(x.n), text = "#" .. tostring(x.n) .. "  " .. x.t,
+		table.insert(out, { key = prefix .. tostring(x.n), lead = { text = "#" .. tostring(x.n) }, text = x.t,
 			tap = { kind = "link", label = "", title = "Open #" .. tostring(x.n), url = x.u, key = prefix .. tostring(x.n) } })
 	end
 	local rest = more - #out

@@ -2406,9 +2406,11 @@ export type LayerBit = { text: string, tone: string?, kind: string?, act: string
 -- worktree's path).
 -- LayerItem: a line under a folder: its text, an optional second line, a
 -- tone and its own actions. `key` is stable while the item stands (the act
--- names it).
+-- names it). `lead` (a built-in's): a short code before the text in the
+-- mono face, muted unless the lead's `tone` colours it (Git's status
+-- letter, a commit's hash, a PR's number; lib/v_layer_shapes.luau label).
 export type LayerAction = { kind: string, label: string, icon: string?, title: string?, prompt: string?, prompt_from: string?, cwd: string?, path: string?, url: string?, key: string? }
-export type LayerItem = { key: string, text: string, sub: string?, tone: string?, mark: string?, tap: LayerAction?, actions: { LayerAction }? }
+export type LayerItem = { key: string, text: string, lead: LayerBit?, sub: string?, tone: string?, mark: string?, tap: LayerAction?, actions: { LayerAction }? }
 -- `row` (a built-in's): the id this fact takes in the row slot, where it
 -- has another form (Agents' Last session: its age in the header, its line
 -- in the row); one line in the sheet stands for both.

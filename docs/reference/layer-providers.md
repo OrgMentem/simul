@@ -327,7 +327,7 @@ the end of their line.
 | `items[].text` | The line's text. Required. |
 | `items[].key` | The item's name. Keep it the same while the item stands. Default: the text. Simul drops later items with the same key. |
 | `items[].sub` | A second line. |
-| `items[].tone` | `bad`, `warn`, `accent` or `strong`. |
+| `items[].tone` | `bad` (red), `warn` (the warning colour), `accent` (the accent colour) or `strong` (the main text colour). It colours the second line, or the text when the item has no second line. |
 | `items[].actions` | Buttons at the end of the item's line. |
 | `items[].tap` | One action for the item's line. The item does not inherit the folder's tap: without its own, the item does nothing. |
 

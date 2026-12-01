@@ -20,6 +20,7 @@
 local C = require("./contracts")
 local LayerAct = require("./layer_act")
 local LayerViews = require("./layer_views")
+local Shapes = require("./v_layer_shapes")
 local U = require("./ui")
 
 local StartLane = {}
@@ -115,18 +116,19 @@ local function line(r: Registry, col: any, cwd: string, item: C.LayerItem, i: nu
 	local glyph: string? = if kind == "draft" then "sparkle" elseif kind == "open" then "file" elseif kind == "link" then "external-link" else nil
 	local kids: { any } = {
 		if glyph ~= nil then U.icon(glyph) else U.el("span", { class = "ar-naf-line-gap", key = "gap" }),
-		U.text("ar-naf-line-title", item.text, "title"),
 	}
+	table.insert(kids, Shapes.label(item, "ar-naf-line-title", "title"))
 	-- Its second line (a ticket's priority and id) says what it is; a draft
 	-- shows as its sparkle, and its tooltip says what a tap does.
 	local state = item.sub or word
-	if state ~= nil then table.insert(kids, U.text("ar-naf-line-state", state, "state")) end
+	if state ~= nil then table.insert(kids, U.text("ar-naf-line-state" .. Shapes.tone(item, true), state, "state")) end
 	if not inert then table.insert(kids, U.tap_field("ar-naf-tap", "tap")) end
-	local title = (item.tap and item.tap.title) or (if item.sub ~= nil then item.text .. "\n" .. item.sub else item.text)
+	local said = if item.lead ~= nil then item.lead.text .. "  " .. item.text else item.text
+	local title = (item.tap and item.tap.title) or (if item.sub ~= nil then said .. "\n" .. item.sub else said)
 	local key = if act ~= nil then "st" .. tostring(r.visit) .. "v" .. tostring(number_of(r, act)) else "sx" .. tostring(i)
 	return U.el("button", {
 		key = key,
-		class = "ar-naf-line is-layer" .. (if item.tone ~= nil then " is-" .. item.tone else "")
+		class = "ar-naf-line is-layer"
 			.. (if kind == "draft" then " is-draft" elseif act == nil then " is-still" else "")
 			.. (if LayerAct.mac_only(nil, kind) then " is-mac" else ""),
 		title = if kind == "draft" then title .. "\nPut its prompt in the message" else title,

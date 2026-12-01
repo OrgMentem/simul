@@ -282,6 +282,24 @@ end
 
 do
 	local Shapes = require("../lib/v_layer_shapes")
+	local items = {
+		{ key = "lint", text = "Lint", sub = "Two files need fixes", tone = "bad" },
+		{ key = "slow", text = "Build is slow", tone = "warn" },
+		{ key = "f:a", lead = { text = "A", tone = "ok" }, text = "notes.md", tone = "strong" },
+	}
+	local root = U.div("root", Shapes.items({ id = "x" } :: any, "/w", { items = items } :: any, {}))
+	local lint, slow, file = Fake.by_key(root, "i-lint"), Fake.by_key(root, "i-slow"), Fake.by_key(root, "i-f:a")
+	check("a tone colours an item's second line, else its text",
+		Fake.has_class(Fake.by_key(lint, "s"), "is-bad") and not Fake.has_class(Fake.by_key(lint, "t"), "is-bad")
+			and Fake.has_class(Fake.by_key(slow, "t"), "is-warn") and not Fake.has_class(slow, "is-warn"))
+	local text = Fake.by_key(file, "t")
+	check("a lead goes before the text in its own tone, and the tooltip says both",
+		text.c[1] == Fake.by_key(file, "l") and Fake.has_class(text.c[1], "is-ok") and not Fake.has_class(text.c[1], "is-strong")
+			and text.c[2].p.text == "notes.md" and Fake.has_class(text, "is-strong") and Fake.by_key(file, "b").p.title == "A  notes.md")
+end
+
+do
+	local Shapes = require("../lib/v_layer_shapes")
 	local stack = {}
 	local vals: { [string]: number } = { total = 8 }
 	local cols: { C.LayerCol } = { { id = "total", label = "Total", stack = stack } }

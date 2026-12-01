@@ -129,16 +129,6 @@
 	align-items: center;
 	justify-content: center;
 }
-.ar-empty-t {
-	color: var(--t1);
-	font-size: 15px;
-	font-weight: 600;
-}
-.ar-lanes.is-loading .ar-empty-t {
-	font-size: 13px;
-	font-weight: 400;
-	color: var(--t2);
-}
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
 /* 641-1100px: two stacks; `n-2` gives equal columns. */

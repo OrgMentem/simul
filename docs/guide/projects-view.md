@@ -225,7 +225,9 @@ chip sorts the projects inside each area and keeps the areas in their order.
   to open the folder in Tern's Git block. Check **Row** for a count in the
   layer's sheet to list it under the Git row: **Changed files** gives a
   line for each changed file (its status letter and path; select one to
-  open it, except a deleted file), **Commits to push** a line for each
+  open it, except a deleted file). The letter takes the colours of Tern's
+  Git card: green for added, the warning colour for modified, red for
+  deleted or conflicted, muted for untracked. **Commits to push** gives a line for each
   commit, and **Last commit** its subject. Git lists up to eight of each,
   then a line with how many more, which opens the Git block.
   Git checks up to 64 folders at a time. It gives visible cards priority

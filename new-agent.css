@@ -586,9 +586,8 @@
 .ar-naf-layer-body .ar-naf-section-name { color: var(--t3); font-weight: 500; }
 .ar-naf-st-bits { flex-wrap: nowrap; gap: 6px; overflow: hidden; }
 .ar-naf-line-gap { flex: none; width: 14px; }
-/* A draft line: its sparkle in the accent; a P0 ticket's state in red; a line that does nothing takes no hover. */
+/* A draft line: its sparkle in the accent; a line that does nothing takes no hover. A layer line's tone: layers.css. */
 .ar-app .ar-naf-line.is-draft > .sf-icon { color: var(--sf-c-accent); }
-.ar-naf-line.is-bad .ar-naf-line-state { color: var(--sf-c-error); }
 .sf-region.sf-region .ar-naf-line.is-still:hover { background: none; }
 
 /* The composer: the message, then its own bar of start options and send. */

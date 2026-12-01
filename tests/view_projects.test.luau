@@ -1222,6 +1222,12 @@ do
 			file ~= nil and string.match(Fake.act(file) or "", "^layer%-act=git|") ~= nil and Fake.act(Fake.by_key(gone, "b") :: Fake.Node) == "git=/work/alpha")
 		check("git lines: the commits to push, then how many more", Fake.by_key(block, "i-c:abc1234") ~= nil
 			and Fake.text(Fake.by_key(block, "i-c:more") :: Fake.Node) == "2 more commits")
+		local commit = Fake.by_key(block, "i-c:abc1234") :: Fake.Node
+		check("git lines: a file's status letter leads its path in Tern's Git colours, a commit's hash its subject, muted",
+			(Fake.by_key(file, "l") :: Fake.Node).p.text == "M" and Fake.has_class(Fake.by_key(file, "l"), "is-warn")
+				and (Fake.by_key(file, "x") :: Fake.Node).p.text == "lib/a.luau" and Fake.has_class(Fake.by_key(gone, "l"), "is-bad")
+				and (Fake.by_key(commit, "l") :: Fake.Node).p.class == "ar-llead" and (Fake.by_key(commit, "l") :: Fake.Node).p.text == "abc1234"
+				and (Fake.by_key(commit, "x") :: Fake.Node).p.text == "Fix the build")
 		ctx.ui.layer_views = { git = { head = { "changed", "push" }, row = { "-none" } }, forge = FORGE_ROW }
 		check("git lines: the header alone draws no lines", Fake.by_key(tree(ctx), "lr-git") == nil and git_widget() ~= nil)
 		ctx.ui.layer_views = classic()

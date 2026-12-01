@@ -259,9 +259,34 @@ end
 
 local STATE_TITLES: { [string]: string } = { check = "Done", stop = "Stopped" }
 
--- A cell's items, each a line under its folder: its text and second line,
--- then its buttons. Without its own tap, the item does the folder's plain
--- act (never the folder's tap), else nothing.
+-- A tone's class (layers.css `.ar-tt`, shared with the facts' `.ar-lb`).
+local function tone_class(tone: string?): string
+	return if tone ~= nil then " ar-tt is-" .. tone else ""
+end
+
+-- An item's tone class for one of its texts: the tone colours its second
+-- line when it has one (the reason: a check's failure, a ticket's
+-- priority), else its text.
+function Shapes.tone(item: C.LayerItem, on_sub: boolean): string
+	return if on_sub == (item.sub ~= nil) then tone_class(item.tone) else ""
+end
+
+-- An item's text in a span of `class`: after its lead (C.LayerItem
+-- `lead`), the code in the mono face and the lead's own tone, when it has
+-- one (layers.css `.ar-llead`). The tone of the item goes on the span.
+function Shapes.label(item: C.LayerItem, class: string, key: string): any
+	local lead = item.lead
+	class ..= Shapes.tone(item, false)
+	if lead == nil then return U.text(class, item.text, key) end
+	return U.el("span", { class = class, key = key }, {
+		U.text("ar-llead" .. tone_class(lead.tone), lead.text, "l"),
+		U.text("ar-lt", item.text, "x"),
+	})
+end
+
+-- A cell's items, each a line under its folder: its lead and text, its
+-- second line, then its buttons. Without its own tap, the item does the
+-- folder's plain act (never the folder's tap), else nothing.
 function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, ui_state: any): { any }
 	local act = if cell.tap then nil else cell.act
 	local out: { any } = {}
@@ -272,12 +297,14 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, ui_state
 		local item = items[i]
 		local tap = item.tap
 		local click = if tap then LayerAct.tap_id(col.id, cwd, item.key, tap) else act
-		local title = (tap and tap.title) or item.text .. (if item.sub ~= nil then "\n" .. item.sub else "")
+		local lead = item.lead
+		local said = if lead ~= nil then lead.text .. "  " .. item.text else item.text
+		local title = (tap and tap.title) or said .. (if item.sub ~= nil then "\n" .. item.sub else "")
 		local kids: { any } = {
 			-- Keep this array dense: Tern drops a child list that starts with nil.
 			U.el("span", { class = "ar-litem-b" .. Shapes.mac(click, if tap then tap.kind else nil), key = "b", title = title, actions = if click ~= nil then { click = click } else nil }, {
-				U.text("ar-litem-t", item.text, "t"),
-				if item.sub ~= nil then U.text("ar-litem-s", item.sub, "s") else nil,
+				Shapes.label(item, "ar-litem-t", "t"),
+				if item.sub ~= nil then U.text("ar-litem-s" .. Shapes.tone(item, true), item.sub, "s") else nil,
 			}),
 		}
 		if item.mark == "play" then
@@ -288,7 +315,7 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, ui_state
 		end
 		local acts = Shapes.actions(col, cwd, item.key, item.actions)
 		if acts ~= nil then table.insert(kids, acts) end
-		local node = U.div("ar-prow ar-litem" .. (if item.tone ~= nil then " is-" .. item.tone else "") .. (if tap then Shapes.mac(nil, tap.kind) else ""), kids, "i-" .. item.key)
+		local node = U.div("ar-prow ar-litem" .. (if tap then Shapes.mac(nil, tap.kind) else ""), kids, "i-" .. item.key)
 		if tap then node.p.title, node.p.actions = title, { click = click } end
 		table.insert(out, node)
 	end

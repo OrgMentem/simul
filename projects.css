@@ -581,10 +581,13 @@
 	font-size: 12px;
 	color: var(--t1);
 }
-/* A provider's tones (docs/reference/layer-providers.md) share these. */
-.ar-lb.is-strong { color: var(--t1); }
-.ar-lb.is-warn { color: var(--sf-c-warning); }
-.ar-lb.is-accent { color: var(--sf-c-accent); }
+/* A provider's tones (docs/reference/layer-providers.md) share these, and
+   so do the tones of the layers' lines and their leads (`.ar-tt`,
+   lib/v_layer_shapes.luau; their `ok` sits with `.ar-chip.is-ok` in
+   base.css, their `bad` below, not bold). */
+.ar-lb.is-strong, .ar-tt.is-strong { color: var(--t1); }
+.ar-lb.is-warn, .ar-tt.is-warn { color: var(--sf-c-warning); }
+.ar-lb.is-accent, .ar-tt.is-accent { color: var(--sf-c-accent); }
 /* Git's counts and the PR count are quiet: amber and the accent mean
    needs you and working (user, 2026-11-27). Changes no agent works on
    take the main text colour. Git's counts are Tern's `diff` and `push`
@@ -593,6 +596,7 @@
 .ar-lb:is(.is-dirty, .is-push) { display: inline-flex; align-items: center; gap: 3px; }
 .sf-region .ar-lb:is(.is-dirty, .is-push) :is(.sf-icon, svg.ico) { width: 12px; height: 12px; }
 .ar-lb.is-bad { color: var(--sf-c-error); font-weight: 600; }
+.ar-tt.is-bad { color: var(--sf-c-error); }
 .ar-lbits {
 	display: flex;
 	flex: 1 1 auto;

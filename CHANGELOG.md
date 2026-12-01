@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.309.0
+
+- **Git's lines lead with a code** (user, 2026-12-01). A changed file's
+  line starts with its status letter, and a commit's line with its hash,
+  in the mono face before the path or subject. The letter takes the
+  colours of Tern's own Git card and editor gutter: green for added, the
+  warning colour for modified, red for deleted or conflicted, muted for
+  untracked. A hash stays muted. Forge's PR and issue lines lead with
+  their muted number the same way.
+- **Line tones show** (`items[].tone`). A layer line's tone had no
+  colour on a project card or in cards by layer, and only `bad` showed on
+  the start page. Now every tone shows everywhere. It colours the line's
+  second line, or its text when it has none, so Health's failing checks
+  are red.
+- DESIGN.md's colour rules gain **The Context Rule**: inside a list whose
+  subject has colours of its own (a Git list), those colours apply where
+  Tern itself uses them. The Git counts beside a project's name stay
+  quiet, because they sit next to the agent lamps.
+
 ## Changes in 0.308.0
 
 - **Dots show the lane, icons show the kind** (user, 2026-11-30: "either

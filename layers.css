@@ -130,6 +130,11 @@
 .ar-litem-b { display: flex; flex: 1 1 120px; flex-direction: column; min-width: 0; }
 .ar-litem-b > *, .ar-lrow-name, .ar-lseg-l, .ar-lact-l, .ar-lcard-n, .ar-lvl, .ar-lvx, .ar-lvname, .ar-larea-w, .ar-ldot-l, .ar-lstats .sf-stats > * > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-litem-s, .ar-llegend, .ar-larea-w { font-size: 11px; color: var(--t3); }
+/* An item's lead (lib/v_layer_shapes.luau Shapes.label): a short code before its text in the mono face, muted, or in
+   its own tone: in a Git list a changed file's status letter takes the colours Tern's own Git card and editor gutter
+   give it (DESIGN.md, The Context Rule). Item tones colour the line's second line, else its text (Shapes.tone, `.ar-tt`
+   in projects.css), on a project card, in cards by layer and on the start page (lib/start_lane.luau). */
+.ar-llead { margin-right: 8px; color: var(--t3); font-family: var(--mono); }
 .ar-llegend, .ar-llegend-entry { display: flex; align-items: center; gap: 4px; max-width: 100%; }
 .ar-ldot { flex: none; width: 8px; height: 8px; margin-left: 4px; border-radius: 2px; }
 .ar-ldot.is-mark, .ar-lmark-l { width: 2px; border-radius: 1px; background: var(--t1); }

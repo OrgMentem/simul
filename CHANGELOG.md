@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.310.2
+
+- **A layer's link button shows its icon.** Its default icon was
+  `external-link`, which Tern does not have, so Rumen's Open in Rumen
+  button and every other link without its own icon was an empty circle.
+  It is now `open`, an arrow up and to the right, also on the start page.
+- **Checks.** `tests/layers.test.luau` checks the new default; a sandbox
+  showed `external-link` empty and `open`, `link` and `refresh` drawn.
+
 ## Changes in 0.310.1
 
 - **A layer with one fact in the header puts its icon above it**

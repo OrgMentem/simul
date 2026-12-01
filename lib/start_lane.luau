@@ -113,7 +113,7 @@ end
 -- `st<visit>v<n>` (StartLane.tap), one without `sx<i>`.
 local function line(r: Registry, col: any, cwd: string, item: C.LayerItem, i: number, inert: boolean): any
 	local act, word, kind = line_act(col, cwd, item)
-	local glyph: string? = if kind == "draft" then "sparkle" elseif kind == "open" then "file" elseif kind == "link" then "external-link" else nil
+	local glyph: string? = if kind == "draft" then "sparkle" elseif kind == "open" then "file" elseif kind == "link" then "open" else nil
 	local kids: { any } = {
 		if glyph ~= nil then U.icon(glyph) else U.el("span", { class = "ar-naf-line-gap", key = "gap" }),
 	}

@@ -359,8 +359,10 @@ Every action can also have:
 
 - `label`: the button's text. Without it the button
   shows only its icon.
-- `icon`: a Tern icon name. Default: `sparkle` for a draft, `file` for an
-  open, `refresh` for a refresh, `external-link` for a link.
+- `icon`: a Tern icon name (`tern docs elements/data`, "Icon names").
+  Default: `sparkle` for a draft, `file` for an open, `refresh` for a
+  refresh, `open` (an arrow up and to the right) for a link. A name Tern
+  does not know draws an empty button.
 - `title`: the tooltip, at most 200 characters. Default: the label, else a
   short text for the kind.
 - `key`: a name for the action. A tap finds an

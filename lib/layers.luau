@@ -202,8 +202,9 @@ local PLACES: { [string]: boolean } = { line = true, row = true, off = true }
 -- The kinds a stacked bar and its parts may have: amounts that add up.
 local SUMS: { [string]: boolean } = { num = true, money = true, tokens = true }
 -- An action's kinds (lib/layer_act.luau), each with its icon and tooltip
--- when the answer gives none.
-local ACTION_ICONS: { [string]: string } = { draft = "sparkle", open = "file", refresh = "refresh", link = "external-link" }
+-- when the answer gives none. Tern names: `external-link` is not one, and
+-- an unknown name draws an empty button (0.310.2).
+local ACTION_ICONS: { [string]: string } = { draft = "sparkle", open = "file", refresh = "refresh", link = "open" }
 local ACTION_TITLES: { [string]: string } = { draft = "New agent with this prompt", open = "Open the file", refresh = "Ask the layer again", link = "Open the link" }
 
 -- A link Simul opens through Tern's link route (`cx:open`): a web address

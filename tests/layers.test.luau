@@ -702,7 +702,7 @@ do
 	check("v2: a tap and a button can open a blank draft in another folder",
 		blank.tap.kind == "draft" and blank.tap.prompt == nil and blank.tap.cwd == "/work/b" and blank.actions[1].cwd == blank.tap.cwd)
 	check("v2: a link keeps a web address with a host or a plugin's scheme",
-		folder.items[7].tap.url == "https://github.com/acme/a/issues/7" and folder.items[7].tap.icon == "external-link"
+		folder.items[7].tap.url == "https://github.com/acme/a/issues/7" and folder.items[7].tap.icon == "open"
 			and folder.items[7].tap.title == "Open the link" and folder.items[8].tap.url == "rumen-project:atlas")
 	check("v2: a script, file, user-part or spaced link is dropped, not the line",
 		folder.items[9].tap == nil and folder.items[10].tap == nil and folder.items[11].tap == nil and folder.items[12].tap == nil and #folder.items == 12)

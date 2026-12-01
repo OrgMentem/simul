@@ -153,6 +153,10 @@ do
 	local stop_text, _, stop_mark = RunLayer.state_line(s, 180)
 	check("run rows use a mark for starting and keep the age of finished runs",
 		boot_text == nil and boot_mark == "play" and done_text == "1m ago" and done_mark == "check" and stop_text == "1m ago" and stop_mark == "stop")
+	local fresh: any = { id = "7", cwd = "/p", key = "k", label = "k", status = "done", started = 100, ended = 150 }
+	local long: any = { id = "8", cwd = "/p", key = "k", label = "k", status = "running", started = 180 - 9 * 86400 }
+	check("run ages write as the roster's: now, not just now, and weeks past a week",
+		RunLayer.state_line(fresh, 180) == "now" and RunLayer.state_line(long, 180) == "running 1w")
 	local card = Runs.widget_view({ boot, done, s }).card
 	check("the widget omits state words but keeps the finished runs' ages", card[1].text == "" and card[1].tone == "accent"
 		and card[2].text:match("^%d+%a+ ago$") ~= nil and card[2].tone == "muted" and card[3].tone == "warn")

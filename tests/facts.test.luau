@@ -216,6 +216,8 @@ do
 	check("values: percent, delta, meter, tokens", t({ id = "p", label = "P", kind = "percent" }, 8.2) == "8%" and t({ id = "d", label = "D", kind = "delta" }, 43) == "+43%"
 		and t({ id = "m", label = "M", kind = "meter" }, 0.84) == "84%" and t({ id = "k", label = "K", kind = "tokens" }, 1.2e9) == "1.2B")
 	check("values: an age counts back from now", t({ id = "a", label = "A", kind = "age" }, 10000 - 240) == "4m ago")
+	check("values: an age writes as the roster's: now, then weeks past a week",
+		t({ id = "a", label = "A", kind = "age" }, 10000 - 30) == "now" and t({ id = "a", label = "A", kind = "age" }, 10000 - 10 * 86400) == "1w ago")
 end
 
 T.done()

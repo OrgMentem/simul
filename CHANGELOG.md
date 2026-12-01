@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.314.1
+
+- **One way to write an age.** The roster wrote `now`, a layer's age
+  fact `4m ago` but `12d ago` past a week, and the run layer `just now`
+  and `running 9d`. Facts and run lines now count as the roster does:
+  `4m`, `3h`, `2d`, `1w`, `5mo` or `1y`. A time that has passed reads
+  `4m ago`, or `now` under a minute; a run under a minute old still reads
+  `running`.
+
 ## Changes in 0.314.0
 
 - **Simul keeps its tab to itself.** The roster block is `fullscreen`

@@ -10,6 +10,7 @@ local C = require("./contracts")
 local Sources = require("./layer_sources")
 local LayerViews = require("./layer_views")
 local LayerAct = require("./layer_act")
+local Model = require("./model")
 
 local Facts = {}
 
@@ -90,15 +91,6 @@ local function big(v: number): string
 	return if v == math.floor(v) then tostring(v) else string.format("%.1f", v)
 end
 
--- How long ago an epoch second was: now, 4m, 3h, 2d ago.
-local function ago(t: number, now: number): string
-	local s = math.max(now - t, 0)
-	if s < 60 then return "now" end
-	if s < 3600 then return string.format("%dm ago", s // 60) end
-	if s < 86400 then return string.format("%dh ago", s // 3600) end
-	return string.format("%dd ago", s // 86400)
-end
-
 -- One value as text, by its col's kind (C.LayerCol): money $413 or $18.57,
 -- percent 8%, delta +43%, tokens 1.2B, age 4m ago, meter 84%; a plain
 -- number with its unit (14 sessions) unless `bare` (a table cell or a bar,
@@ -115,7 +107,7 @@ function Facts.value_text(c: C.LayerCol, v: any, now: number, bare: boolean?): s
 	elseif c.kind == "meter" then
 		text = string.format("%d%%", math.floor(v * 100 + 0.5))
 	elseif c.kind == "age" then
-		return ago(v, now)
+		return Model.age(now - v, true)
 	elseif c.kind == "tokens" then
 		text = big(v)
 	else

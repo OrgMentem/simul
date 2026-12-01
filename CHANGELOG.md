@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.309.4
+
+- **Git's changed count shows Tern's `files` icon** (user, 2026-12-01),
+  a stack of pages with round corners, in place of 0.309.1's `file`,
+  whose corners were sharp. The user picked it from a probe of the Tern
+  icons that render (`files`, `doc`, `note`, `sticky-note`, `copy`,
+  `clipboard` and others). The commits to push keep the `push` icon.
+
 ## Changes in 0.309.3
 
 - **A form that an agent asks from an `eval` cell can be answered on the

@@ -327,15 +327,16 @@ local function fact_range(bits: { Facts.Bit }, first: number, last: number, titl
 				if bits[j].kind == b.kind then key = nil; break end
 			end
 		end
-		-- Git's counts: Tern's `file` and `push` icons with the number, no
+		-- Git's counts: Tern's `files` and `push` icons with the number, no
 		-- dot or arrow glyph (user, 2026-11-27: the dot and the colours
-		-- meant other things; projects.css keeps them quiet). `file`, not
-		-- `diff`: its ± read as plus or minus (user, 2026-12-01).
+		-- meant other things; projects.css keeps them quiet). `files`, not
+		-- `diff` (its ± read as plus or minus) nor `file` (sharp corners):
+		-- The user's pick from a probe of the icons that render, 2026-12-01.
 		local text: string? = b.text
 		local kids: { any }? = nil
 		if b.kind == "dirty" or b.kind == "push" then
 			text = nil
-			kids = { U.icon(if b.kind == "dirty" then "file" else "push"), U.el("span", { key = "n", text = string.match(b.text, "%d+") or b.text }) }
+			kids = { U.icon(if b.kind == "dirty" then "files" else "push"), U.el("span", { key = "n", text = string.match(b.text, "%d+") or b.text }) }
 		end
 		table.insert(out, U.el("span", { class = class, text = text, title = if b.act ~= nil then "Open " .. b.text else title or b.text, key = key or tostring(i), actions = if b.act ~= nil then { click = b.act } else nil }, kids))
 	end

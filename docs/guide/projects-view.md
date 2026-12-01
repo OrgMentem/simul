@@ -217,7 +217,7 @@ chip sorts the projects inside each area and keeps the areas in their order.
   how many sessions are older. Select the line of a
   project with an agent that needs you to open that agent's card, the one
   that needs you most.
-- **git** shows a non-default branch, a file icon with the number of
+- **git** shows a non-default branch, a stacked-files icon with the number of
   changed files (including untracked files), and an upload icon with the
   number of commits to push, beside the project's name. Zero counts stay
   hidden. The changed count takes the main text colour when no agent

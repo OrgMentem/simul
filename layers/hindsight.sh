@@ -162,7 +162,10 @@ find "$agent_dir/sessions" -maxdepth 2 -type f -name '*.jsonl' -print0 2>/dev/nu
 		/"type":"session"/ { print FILENAME "\t" title "\t" $0; nextfile }' 2>/dev/null \
 	| jq -R -r 'split("\t") | select(length == 3) | (.[1] | fromjson? // {}) as $t | (.[2] | fromjson? // {}) as $s
 		| select(($s.id | type == "string") and ($s.cwd | type == "string") and ($s.cwd | startswith("/")) and ([$s.id, $s.cwd, .[0]] | all(test("[\t\n]") | not)))
-		| [$s.id, $s.cwd, .[0], ($t.title // "" | tostring | gsub("[[:cntrl:]]"; " "))] | join("\t")' >"$tmp/sessions"
+		| [$s.id, $s.cwd, .[0],
+			# The start of the session in epoch seconds (0 when unknown): a retain comes after it.
+			($s.timestamp | if type == "string" then (sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601? // 0) else 0 end | floor | tostring),
+			($t.title // "" | tostring | gsub("[[:cntrl:]]"; " "))] | join("\t")' >"$tmp/sessions"
 
 # --- Brief: a recall on the folder's tag, as a first message.
 if [ "$act" = brief ]; then
@@ -173,7 +176,7 @@ if [ "$act" = brief ]; then
 	post /memories/recall "$tmp/recall.body" "$tmp/recall" || fail "the recall for $tag failed: $(why "$tmp/recall")"
 	jq -e '.results | type == "array"' "$tmp/recall" >/dev/null 2>&1 || fail "the recall answer is out of shape"
 	jq -n -c --rawfile sessions "$tmp/sessions" --slurpfile r "$tmp/recall" --arg tag "$tag" --arg dir "$act_dir" '
-		($sessions | split("\n") | map(split("\t") | select(length == 4) | { key: .[0], value: { title: .[3], cwd: .[1] } }) | from_entries) as $s
+		($sessions | split("\n") | map(split("\t") | select(length == 5) | { key: .[0], value: { title: .[4], cwd: .[1] } }) | from_entries) as $s
 		| def clip($n): if length > $n then .[0:$n - 1] + "…" else . end;
 		def day: if type == "string" then .[0:10] else "" end;
 		($r[0].results | map(select(.text | type == "string")) | .[0:15]
@@ -254,11 +257,11 @@ now=$(date +%s)
 mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"; }
 find "$agent_dir/sessions" -maxdepth 2 -type f -name '*.jsonl' -mtime -8 2>/dev/null >"$tmp/recent"
 awk -F "$tab" 'FILENAME == ARGV[1] { dir[$0] = 1; next } FILENAME == ARGV[2] { recent[$0] = 1; next }
-	($2 in dir) && ($3 in recent)' "$tmp/dirs" "$tmp/recent" "$tmp/sessions" | while IFS="$tab" read -r id cwd file title; do
+	($2 in dir) && ($3 in recent)' "$tmp/dirs" "$tmp/recent" "$tmp/sessions" | while IFS="$tab" read -r id cwd file start title; do
 	at=$(mtime "$file") || continue
 	[ $((now - at)) -le "$WINDOW_S" ] && [ $((now - at)) -ge "$IDLE_S" ] || continue
 	grep -q -m 1 '"role":"user"' "$file" || continue
-	printf '%s\t%s\t%s\t%s\n' "$cwd" "$id" "$at" "$title"
+	printf '%s\t%s\t%s\t%s\t%s\n' "$cwd" "$id" "$at" "$start" "$title"
 done >"$tmp/due"
 
 # fetch KIND <LIST: GETs the path of each "tag<TAB>path" line of LIST into
@@ -289,10 +292,13 @@ collect() {
 	jq -s 'add // {}' "$tmp/$1.each" >"$tmp/$1.json"
 }
 
-# The documents of each tag of Simul's folders from the window (their
-# session ids and the newest write); a tag with none there gets its newest
-# document. A tag needs it when it has memories or a due session.
-since=$(jq -n -r --argjson s $((now - WINDOW_S - 86400)) '$s | todate')
+# The documents of each tag of Simul's folders since the start of its
+# oldest due session (a session written to in the window can have reached
+# memory before it), at least the window: their session ids and the newest
+# write; a tag with none there gets its newest document. A tag needs it
+# when it has memories or a due session.
+oldest=$(cut -f4 "$tmp/due" | awk -v d=$((now - WINDOW_S)) '$1 > 0 && $1 < d { d = $1 } END { print d }')
+since=$(jq -n -r --argjson s $((oldest - 86400)) '$s | todate')
 cut -f1 "$tmp/due" | sort -u >"$tmp/due_dirs"
 jq -r 'select(.count > 0) | .tag' "$tmp/tags" >"$tmp/has_tags"
 awk -F "$tab" 'FILENAME == ARGV[1] { due[$0] = 1; next } FILENAME == ARGV[2] { has[$0] = 1; next }
@@ -317,7 +323,7 @@ fetch exact <"$tmp/exact.list"
 collect exact 'if (.total | type) == "number" then .total else error("no total") end'
 
 jq -R 'split("\t") | select(length == 3)' "$tmp/req_tags" | jq -s . >"$tmp/req_tags.json"
-jq -R 'split("\t") | select(length == 4) | { dir: .[0], id: .[1], at: (.[2] | tonumber), title: .[3] }' "$tmp/due" | jq -s . >"$tmp/due.json"
+jq -R 'split("\t") | select(length == 5) | { dir: .[0], id: .[1], at: (.[2] | tonumber), title: .[4] }' "$tmp/due" | jq -s . >"$tmp/due.json"
 jq -R 'split("\t") | select(length == 2) | { dir: .[0], tag: .[1] }' "$tmp/gone_tags" | jq -s . >"$tmp/gone.json"
 jq -s . "$tmp/tags" >"$tmp/tags.json"
 jq -s . "$tmp/models" >"$tmp/models.json"

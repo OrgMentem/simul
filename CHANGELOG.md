@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.312.1
+
+- **Fewer false missed sessions.** The Hindsight layer looked for a
+  session's document only in the last 8 days. A long session written to
+  this week but last retained before then showed as missed. The layer now
+  reads each tag's documents from the start of its oldest due session. On
+  the live bank this took `~/@dev/tern-plugins` from 30 missed sessions
+  to 28.
+- **Checks.** `tests/hindsight_layer.test.sh` adds a 12-day session that
+  reached memory 11 days ago; 0.312.0 fails it.
+
 ## Changes in 0.312.0
 
 - **The Hindsight layer finds missed sessions.** A Hindsight document

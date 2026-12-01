@@ -68,6 +68,12 @@ session s-old "Old work" "$w/simul" $((10 * 86400)) user # out of the window
 session s-ran "Ran here" "$w/ran" 86400 user             # missed, no memories
 session s-elsewhere "Elsewhere" "$w/live-only" 7200 user # not a Simul folder
 session s-gone "Gone" "$w/old" 7200 user                 # gone folder: names old
+# A long session: started 12 days ago, in memory 11 days ago, written to 2
+# days ago. Its document predates the window but not the session.
+f="$s/-simul/x_s-long.jsonl"
+printf '{"type":"title","title":"Long work"}\n{"type":"session","id":"s-long","timestamp":"%s","cwd":"%s"}\n{"type":"message","message":{"role":"user"}}\n' \
+	"$(jq -n -r --argjson s $((now - 12 * 86400)) '$s | todate | sub("Z$"; ".379Z")')" "$w/simul" >"$f"
+touch -t "$(stamp $((now - 2 * 86400)))" "$f"
 printf 'not json\n{"type":"message"}\n{"type":"message"}\n{"type":"session","id":"x","cwd":"%s"}\n' "$w/quiet" >"$s/-junk.jsonl"
 mkdir -p "$s/-junk" && mv "$s/-junk.jsonl" "$s/-junk/d.jsonl"
 
@@ -88,7 +94,8 @@ jq -n --argjson now "$now" --arg w "$w" '
 		{ id: "d2", session_id: "s-older", tags: ["project:simul"], updated_at: iso($now - 5 * 86400) },
 		{ id: "d3", session_id: "s-big", tags: ["project:big"], updated_at: iso($now - 20 * 86400) },
 		{ id: "d4", session_id: "s-app", tags: ["project:app"], updated_at: iso($now - 86400) },
-		{ id: "d5", session_id: "s-x", tags: ["project:live-only"], updated_at: iso($now - 600) }],
+		{ id: "d5", session_id: "s-x", tags: ["project:live-only"], updated_at: iso($now - 600) },
+		{ id: "d6", session_id: "s-long", tags: ["project:simul"], updated_at: iso($now - 11 * 86400) }],
 	exact: { "project:Big": 7, "project:old": 40, "project:alias": 0 },
 	models: [
 		{ id: "project-decisions-simul", name: "Project Decisions", tags: ["project:simul"],

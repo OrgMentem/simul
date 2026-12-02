@@ -13,12 +13,13 @@ local function irc(id)
 end
 
 function Cases.run()
+	-- The harness binds os.time when each production module loads.
+	local path, now = "/fixture/time_irc.jsonl", 1793840200
+	H.time = function() return now end
 	local Primary = require("../../lib/primary")
 	local Gateway = require("../../lib/gateway")
 	local Transcript = require("../../lib/transcript")
 	local C = require("../../lib/contracts")
-	local path, now = "/fixture/time_irc.jsonl", os.time()
-	H.time = function() return now end
 	local feed = {
 		schema = 1, writer = "tern-radar-feed", session_id = "irc", session_file = path,
 		pid = 42, bound_at = now - 10, updated_at = now, heartbeat_s = 60, seq = 1, rev = 1,

@@ -59,16 +59,17 @@ RULES = [
          pattern=r"\b(?:lens(?:es)?|integrations?)\b"),
     dict(covers=[("Focus", "lens")], pattern=r"\b(?:focus lens|focus lenses)\b"),
     dict(covers=[("Sphere", "area"), ("Other", "no area")],
-         pattern=r"\bno area\b|\bno areas configured\b|\b(?:shown|choose|open|close|selected|matching) areas\b|\b(?:area rows?|areas file)\b|^Areas$"),
+         pattern=r"\bno area\b|\bno areas configured\b|\b(?:shown|choose|open|close|selected|matching) areas\b|\b(?:area rows?|areas file)\b|^Areas?$",
+         labels=True),
     dict(covers=[("Other", "unplaced"), ("Other", "uncategorized")],
-         pattern=r"\b(?:unplaced|uncategorized) projects?\b|^(?:Unplaced|Uncategorized)$"),
+         pattern=r"\b(?:unplaced|uncategorized) projects?\b|^(?:Unplaced|Uncategorized)$", labels=True),
     dict(covers=[("Discovery", "repository cards"), ("Repository card", "repo card")],
-         pattern=r"^Repository cards$|\brepo cards?\b"),
+         pattern=r"^Repository cards$|\brepo cards?\b", labels=True),
     dict(covers=[("Discovery", "autodiscovery"), ("Restricted list", "private list"),
                  ("Restricted list", "gated list"), ("Restricted list", "allow list")],
          pattern=r"\b(?:auto[- ]?discovery|(?:private|gated|allow) lists?)\b"),
     dict(covers=[("Edit spheres", "Arrange"), ("Edit spheres", "organise")],
-         pattern=r"^Arrange$|\borganise (?:spheres|projects)\b"),
+         pattern=r"^Arrange$|\borganise (?:spheres|projects)\b", labels=True),
     dict(covers=[("Suggestion", "recommendation"), ("Suggestion", "proposal")],
          pattern=r"\bauto-add (?:recommendations?|proposals?)\b"),
     dict(covers=[("Weight", "rank"), ("Weight", "score")], pattern=r"\b(?:rank(?:s|ed|ing)?|scores?)\b"),
@@ -250,6 +251,11 @@ def doc_lines(path):
     return [re.sub(r"`[^`]*`", "``", line) for line in text.splitlines()]
 
 
+def markdown_label(line):
+    line = re.sub(r"^#{1,6}[ \t]+|[ \t]+#+$", "", line.strip())
+    return re.sub(r"(\*{1,3}|_{1,3})(?=\S)(.+?\S|\S)\1(?!\w)", r"\2", line)
+
+
 def luau_strings(path):
     """The one-line string literals of a Luau file that hold words, with
     their line numbers; comments, shell scripts, log lines and errors (they
@@ -278,8 +284,18 @@ def luau_strings(path):
                 end, body, step = j, src[i + 1:j], 1
             start = src.rfind("\n", 0, i) + 1
             logged = re.search(r"\b(?:tern\.log\.\w+|error|print|warn\w*)\s*\(", src[start:i])
-            if not logged and "\n" not in body and "\\n" not in body and re.search(r"[A-Za-z]{2,} [A-Za-z]{2,}", body):
-                out.append((line, body))
+            # The converter must read the v1 key and replace it with the v2 key.
+            v1_key = path == Path("lib/spheres.luau") and body == "areas" and (
+                src[start:src.find("\n", end)].strip() in {
+                    'local legacy = J.get(tree, "areas")',
+                    'elseif key == "areas" then J.set(out, "spheres", spheres)',
+                }
+            )
+            if not logged and not v1_key and "\n" not in body and "\\n" not in body:
+                if re.search(r"[A-Za-z]{2,} [A-Za-z]{2,}", body):
+                    out.append((line, body, False))
+                elif re.fullmatch(r"[A-Za-z]{2,}", body.strip()):
+                    out.append((line, body.strip(), True))
             line += src.count("\n", i, end)
             i = end + step
             continue
@@ -288,7 +304,7 @@ def luau_strings(path):
     return out
 
 
-texts = []
+texts, labels = [], []
 for path in sorted(Path("docs").rglob("*.md")) + sorted(Path("docs/assets/diagrams").glob("*.svg")):
     if path == Path("docs/changelog.md"):
         continue
@@ -296,7 +312,8 @@ for path in sorted(Path("docs").rglob("*.md")) + sorted(Path("docs/assets/diagra
 for path in sorted(Path("lib").glob("*.luau")) + sorted(Path(".").glob("*.luau")):
     if path.name == "tern.d.luau":
         continue
-    texts += [(path, number, body) for number, body in luau_strings(path)]
+    for number, body, label_only in luau_strings(path):
+        (labels if label_only else texts).append((path, number, body))
 
 
 def sentences(units):
@@ -340,14 +357,16 @@ for rule in RULES:
     pattern = re.compile(rule["pattern"], 0 if rule.get("case") else re.IGNORECASE)
     skip = rule.get("skip", {})
     terms = sorted({term for term, _ in rule["covers"]})
-    for path, number, line in texts:
+    for path, number, line in (texts + labels if rule.get("labels") else texts):
         if path.name in skip:
             continue
+        if rule.get("labels") and path.suffix == ".md":
+            line = markdown_label(line)
         match = pattern.search(line)
         if match:
             fail(f"{path}:{number}: {match.group()!r}: CONTEXT.md says {' or '.join(terms)}")
 
 if failures:
     sys.exit(f"{failures} problems with the terms of CONTEXT.md")
-print(f"ok {len(texts)} lines use CONTEXT.md's terms ({len(RULES) + len(SENTENCE_RULES)} rules, {len(CONTEXT_ONLY)} words left to a reader)")
+print(f"ok {len(texts) + len(labels)} lines use CONTEXT.md's terms ({len(RULES) + len(SENTENCE_RULES)} rules, {len(CONTEXT_ONLY)} words left to a reader)")
 PY

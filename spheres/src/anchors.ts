@@ -150,7 +150,12 @@ function gitRemotes(common: string): string[] {
 export function projectFacts(p: string, cache?: FactsCache, git = true): ProjectFacts & { worktree: Anchors["worktree"] } {
 	const real = canonicalPath(p);
 	const { anchors, repo, worktree } = anchorsOfCanonical(real);
-	const root = repo?.top ?? real;
+	let root = repo?.top ?? real;
+	if (!repo) {
+		try {
+			if (fs.statSync(real, { throwIfNoEntry: false })?.isFile()) root = path.dirname(real);
+		} catch { /* The anchor still applies when permissions hide the path type. */ }
+	}
 	let facts = cache?.get(root);
 	if (!facts) {
 		let kata_project: string | null = null;

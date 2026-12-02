@@ -1068,7 +1068,7 @@ function Contracts.read_sphere_policy(raw: any): SpherePolicy?
 	local state = raw.state
 	if state ~= "applied" and state ~= "not_configured" and state ~= "unavailable" and state ~= "degraded" then return nil end
 	local reason = raw.reason
-	return { state = state, reason = if type(reason) == "string" and #reason <= 40 and string.match(reason, "^[a-z_]+$") then reason else nil }
+	return { state = state, reason = if type(reason) == "string" and #reason <= 40 and string.match(reason, "^[a-z][a-z0-9_]*$") then reason else nil }
 end
 
 export type Agent = {

@@ -510,6 +510,20 @@ do
 	Store.reset()
 	local w = world(ENV)
 	local legacy = "/tmp/xdg/simul/areas.json" -- v1 source
+	w.files[legacy] = '{"version":1,"areas":[]}'
+	local migrations = 0
+	w.io.hash = function(bytes) return bytes end
+	w.io.spawn = function() migrations += 1 end
+	local view = Store.view(w.io, {}, HOME)
+	check("readers leave migration to the host", not view.writable and view.reg.state == "unavailable" and migrations == 0)
+	local ok = write(w, {}, function() return nil end)
+	check("a window cannot migrate or create the v2 file over a pending migration", not ok and migrations == 0 and w.files[REG] == nil)
+end
+
+do
+	Store.reset()
+	local w = world(ENV)
+	local legacy = "/tmp/xdg/simul/areas.json" -- v1 source
 	local settled = '{"version":2,"spheres":[{"name":"source"}],"editors":{"simul":{"migrated_from":{"path":"'
 		.. legacy .. '","sha256":"sha:original","at":1800000000}}}}'
 	w.files[REG], w.files[legacy] = settled, "original"

@@ -11,8 +11,11 @@ export function findWords(file: string, text: string): string[] {
 	// The checker and its tests name the words they check.
 	if (exempt.test(file)) return [];
 	const out: string[] = [];
-	for (const [i, line] of text.split("\n").entries())
+	for (const [i, line] of text.split("\n").entries()) {
+		// The installer must name the v1 links it removes.
+		if (/^(?:spheres\/)?install\.sh$/.test(file) && /^legacy_(?:ext="\$ext_dir\/agent-areas\.ts"|bin="\$bin_dir\/agent-areas")$/.test(line)) continue;
 		if (retired.test(line) || camel.test(line)) out.push(`${file}:${i + 1}: ${line.trim().slice(0, 160)}`);
+	}
 	return out;
 }
 

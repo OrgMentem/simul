@@ -199,8 +199,55 @@ t=$(newtmp '{"linked":true}')
 sh "$SCRIPT" "$link" "$link.lock" "$t" absent </dev/null
 check "a dangling link creates the real file and keeps the link" $([ $? = 0 ] && cmp -s "$target" "$link" && [ -L "$link" ] && [ ! -e "$target.lock" ] && echo 0 || echo 1)
 
+# Pause after both locks are held, then create or retarget the destination.
+legacy=$tmp/legacy.json
+printf '%s\n' '{"version":1}' >"$legacy"
+for mode in create appeared directory retarget; do
+	dest=$tmp/migrate-$mode.json
+	original=$dest
+	if [ "$mode" = retarget ]; then
+		original=$tmp/replaced-link-target.json
+		ln -s "$original" "$dest"
+	fi
+	in=$tmp/migrate-in
+	out=$tmp/migrate-out
+	mkfifo "$in" "$out"
+	sh "$SCRIPT" --migrate "$dest" "$legacy" "$tmp/no-source" <"$in" >"$out" &
+	child=$!
+	exec 3>"$in" 4<"$out"
+	read -r ready work <&4
+	[ "$ready" = ready ] || exit 1
+	printf '%s\n' migrated >"$work/new"
+	case $mode in
+		appeared) printf '%s\n' external >"$dest" ;;
+		directory) mkdir "$dest" ;;
+		retarget)
+			rm "$dest"
+			ln -s "$tmp/new-link-target.json" "$dest"
+			printf '%s\n' external >"$tmp/new-link-target.json"
+			;;
+	esac
+	printf 'commit\n' >&3
+	exec 3>&- 4<&-
+	wait "$child"
+	rc=$?
+	case $mode in
+		create)  [ "$rc" = 0 ] && [ "$(cat "$dest")" = migrated ] ;;
+		appeared) [ "$rc" = 4 ] && [ "$(cat "$dest")" = external ] ;;
+		directory) [ "$rc" = 4 ] && [ -d "$dest" ] && [ ! -e "$dest/new" ] ;;
+		retarget) [ "$rc" = 4 ] && [ ! -e "$original" ] && [ "$(cat "$dest")" = external ] ;;
+	esac
+	check "migration commit: $mode" $?
+	check "migration releases locks and removes the temp file: $mode" $([ ! -e "$original.lock" ] && [ ! -e "$legacy.lock" ] && [ ! -e "$work" ] && echo 0 || echo 1)
+	rm "$in" "$out"
+done
+
 ln -s "$dir" "$tmp/folder-alias"
 check "project paths resolve through folder links" $(sh "$SCRIPT" --folders "$tmp/folder-alias" "$dir" | cmp -s - <(printf '%s\0%s\0' "$dir" "$dir") && echo 0 || echo 1)
+ln -s "$target" "$dir/marker"
+check "the resolver follows file links and paths below folder links" $(sh "$SCRIPT" --folders "$dir/marker" "$tmp/folder-alias/absent" | cmp -s - <(printf '%s\0%s\0' "$target" "$dir/absent") && echo 0 || echo 1)
+ln -s .. "$dir/parent-marker"
+check "a marker link to a parent resolves outside its folder" $(sh "$SCRIPT" --folders "$dir/parent-marker" | cmp -s - <(printf '%s\0' "${dir%/*}") && echo 0 || echo 1)
 
 # The Luau wrapper holds the shared JSON fixtures, byte for byte.
 check "tests/fixtures/spheres/fixtures.luau matches the JSON files (run wrap.sh)" $(bash tests/fixtures/spheres/wrap.sh | cmp -s - tests/fixtures/spheres/fixtures.luau && echo 0 || echo 1)

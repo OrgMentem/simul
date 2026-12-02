@@ -106,7 +106,11 @@ fi
 if [ "$1" = --folders ]; then
 	shift
 	for path do
-		real=$(cd -P -- "$path" 2>/dev/null && pwd -P) || real=$path
+		if [ -d "$path" ]; then
+			real=$(cd -P -- "$path" 2>/dev/null && pwd -P) || real=
+		else
+			real=$(resolve_path "$path") || real=
+		fi
 		printf '%s\0' "$real"
 	done
 	exit 0
@@ -143,7 +147,11 @@ if [ "$1" = --migrate ]; then
 	IFS= read -r choice || fail 1 "the host stopped the migration"
 	[ "$choice" != abort ] || exit 0
 	[ "$choice" = commit ] && [ -f "$work/new" ] || fail 1 "no migrated text"
-	mv -f "$work/new" "$reg" || fail 1 "could not rename the migrated text over $reg"
+	[ "$(resolve_path "$2")" = "$reg" ] || fail 4 ""
+	link "$work/new" "$reg" 2>/dev/null || {
+		[ -e "$reg" ] || [ -L "$reg" ] || fail 1 "could not create $reg"
+		fail 4 ""
+	}
 	exit 0
 fi
 

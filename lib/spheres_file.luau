@@ -278,7 +278,7 @@ local function note_divergence(io: Io, paths: Paths, text: string)
 	end
 end
 
--- Resolve folder aliases in one child. tern.fs has no realpath operation.
+-- Resolve paths in one child. tern.fs has no realpath operation.
 function Store.real_folders(io: Io, folders: { string }, done: ({ [string]: string }) -> ())
 	local argv = command(io, "--folders")
 	for _, folder in folders do table.insert(argv, folder) end
@@ -286,10 +286,10 @@ function Store.real_folders(io: Io, folders: { string }, done: ({ [string]: stri
 		local out: { [string]: string } = {}
 		if result.status == 0 and type(result.stdout) == "string" then
 			local next_folder = 1
-			for value in string.gmatch(result.stdout, "([^%z]+)%z") do
+			for value in string.gmatch(result.stdout, "([^%z]*)%z") do
 				local folder = folders[next_folder]
 				if folder == nil then break end
-				out[folder] = value
+				if value ~= "" then out[folder] = value end
 				next_folder += 1
 			end
 		end
@@ -447,9 +447,8 @@ function Store.view(io: Io, entries: { any }, home: string): View
 			view.readonly = "Simul cannot read the file (" .. tostring(text) .. ")"
 			view.reg = Spheres.read(nil, home, view.readonly)
 		elseif text == nil and (old_version_exists(io, paths) or migration_failed[file] ~= nil) then
-			Store.migrate(io)
 			local migration = migration_failed[file]
-			view.readonly = if migration then migration.why else "Simul is migrating the spheres file"
+			view.readonly = if migration then migration.why else "The Simul host must migrate the spheres file"
 			view.reg = Spheres.read(nil, home, view.readonly)
 			if migration then view.reg.problems = migration.problems or { { code = migration.reason or "migration_refused", at = "" } } end
 		else
@@ -528,13 +527,7 @@ local function attempt(io: Io, job: any, tries: number)
 		return
 	end
 	if text == nil and old_version_exists(io, paths) then
-		Store.migrate(io, function(result)
-			if result.effect == "written" or result.effect == "existing" or result.effect == "none" then
-				attempt_safe(io, job, tries)
-			else
-				finish(false, result.why)
-			end
-		end)
+		finish(false, "The Simul host must migrate the spheres file")
 		return
 	end
 	local reg = Spheres.read(text, job.home)

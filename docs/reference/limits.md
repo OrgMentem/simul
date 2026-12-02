@@ -58,7 +58,7 @@ See [Spheres in omp](../guide/spheres-in-omp.md) for what the extension applies.
 - Simul's classifier does not load the extension. If you restrict its model, first choose a different classifier model in Simul.
 - A `seance` session loads no extension, so it blocks no models and its reads do not count as touches.
 - If a check fails with an error, the extension refuses the tool call or subagent. A failed check of a model you pick cannot stop the prompt.
-- A touch switches a blocked model already in use only in the main session and its normal subagents.
+- A touch can switch a blocked model in the main session and in normal subagents that run there.
 - A later touch cannot switch the model of an isolated task or a subagent in a worker thread.
 
 ### Touches
@@ -72,7 +72,7 @@ See [Spheres in omp](../guide/spheres-in-omp.md) for what the extension applies.
 - A write to a new path in a sphere does not add its denials.
 - A read of an isolated task's copy counts as a read of the source path only in the main session or a normal subagent.
 - A tool call in an isolated task does not count as a touch. The task keeps the policy it received when it started.
-- A tool call in a subagent in a worker thread does not count as a touch.
+- A normal subagent in a worker thread follows the parent session's tool denies. Its own tool calls do not narrow the policy.
 
 ## Other windows and agent detection
 

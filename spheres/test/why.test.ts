@@ -245,7 +245,7 @@ describe("the report", () => {
 		const reg = { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: `${H}/work`, allow: ["g"] }], lists: { g: { restricted: true, items: [] } } };
 		const r = whyReport(input(session(`${H}/work/proj`, { reg }), { modelPolicy: false }));
 		expect(r.policy).toEqual({ modelPolicy: false });
-		expect(whyText(r, H).split("\n").filter(l => l.startsWith("model policy"))).toEqual(["model policy: none (no restricted list names a model, no sphere names a deny); the extension acted at startup only"]);
+		expect(whyText(r, H).split("\n").filter(l => l.startsWith("model policy"))).toEqual(["model policy: none"]);
 	});
 
 	test("no spheres file: one line", () => {

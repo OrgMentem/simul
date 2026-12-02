@@ -152,6 +152,7 @@ local F = {}
 F.current = nil :: any
 local spheres_file_key: string? = nil
 local which_cache: { [string]: { string } } = {}
+local folder_cache: { [string]: { string } } = {}
 local runtime_io: any = nil
 local focus_text: string? = nil
 local focus_blocked: string? = nil
@@ -159,9 +160,12 @@ local focus_value: any = nil
 local focus_off = false
 local file_checked: string? = nil
 local file_valid = false
-local folder_cache: { [string]: { string } } = {}
 local aliases: { [string]: string } = {}
 local pending_aliases: { [string]: boolean } = {}
+local marker_aliases: { [string]: string } = {}
+local pending_markers: { [string]: boolean } = {}
+local config_input: Spheres.SpheresFile? = nil
+local config_real: Spheres.SpheresFile? = nil
 local focus_source: string? = nil
 
 -- Tern's file API does not expose real paths. Resolve new paths as a batch,
@@ -176,7 +180,7 @@ local function request_aliases(io: any, folders: { string })
 			aliases[folder] = value
 			if value ~= folder then changed = true end
 		end
-		if changed then which_cache, folder_cache = {}, {} end
+		if changed then which_cache, folder_cache, config_real = {}, {}, nil end
 	end)
 end
 
@@ -187,11 +191,30 @@ local function collect(reg: Spheres.SpheresFile, cwd: string?, folders: { string
 	end
 end
 
-local function display(cwd: string, counterpart: string?, reg: Spheres.SpheresFile, fs: any, roots: { [string]: Spheres.RootFacts }): { string }
+local function marker_resolver(paths: { string }): (string) -> string?
+	return function(path)
+		if not pending_markers[path] then
+			pending_markers[path] = true
+			table.insert(paths, path)
+		end
+		return marker_aliases[path]
+	end
+end
+
+local function request_markers(io: any, paths: { string })
+	if #paths == 0 then return end
+	Store.real_folders(io, paths, function(found)
+		for _, path in paths do
+			marker_aliases[path], pending_markers[path] = found[path], nil
+		end
+	end)
+end
+
+local function display(cwd: string, counterpart: string?, reg: Spheres.SpheresFile, fs: any, roots: { [string]: Spheres.RootFacts }, marker_path: ((string) -> string?)?): { string }
 	if #reg.spheres == 0 then return {} end
 	local path = aliases[cwd] or cwd
 	local primary = if counterpart then aliases[counterpart] or counterpart else nil
-	return Spheres.display_names(Spheres.project_facts(path, primary, fs, reg, roots), reg, reg.home)
+	return Spheres.display_names(Spheres.project_facts(path, primary, fs, reg, roots, marker_path), reg, reg.home)
 end
 
 -- Contract §1. Fixtures fail closed unless their state directory is temporary.
@@ -232,18 +255,32 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 	local used: { [string]: { string } } = {}
 	local awaiting: { string } = {}
 	local roots: { [string]: Spheres.RootFacts } = {}
+	local runtime = io == runtime_io
+	local function resolve(path: string): string?
+		collect(reg, path, awaiting)
+		return aliases[path]
+	end
+	local markers: { string } = {}
+	local marker_path = if runtime then marker_resolver(markers) else nil
+	if runtime then
+		if config_input ~= reg or config_real == nil then
+			config_input, config_real = reg, Spheres.canonical(reg, resolve)
+		end
+		reg = config_real :: Spheres.SpheresFile
+	end
+	local dynamic = reg.has_remotes or next(reg.markers) ~= nil
 	for _, agent in agents do
 		if locals ~= nil and locals[agent.pane] ~= true then
 			spheres[agent.pane] = {}
 		else
 			local anchor = (agent.cwd or "") .. "\0" .. (agent.home or "")
-			local hit = which_cache[anchor]
+			local hit = used[anchor] or (if dynamic then nil else which_cache[anchor])
 			if hit == nil then
-				if io == runtime_io then
+				if runtime then
 					collect(reg, agent.cwd, awaiting)
 					collect(reg, agent.home, awaiting)
 				end
-				hit = display(agent.cwd or "", agent.home, reg, io.fs, roots)
+				hit = display(agent.cwd or "", agent.home, reg, io.fs, roots, marker_path)
 			end
 			spheres[agent.pane] = hit
 			used[anchor] = hit
@@ -251,6 +288,7 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 	end
 	which_cache = used
 	request_aliases(io, awaiting)
+	request_markers(io, markers)
 	local path = F.path(io.getenv)
 	local ok, text = false, nil
 	if path ~= nil then ok, text = pcall(io.fs.read, path, 64 * 1024) end
@@ -291,7 +329,7 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 			direct = direct, unknown = unknown, source = source, blocked = blocked,
 		}
 	end
-	F.current = { spheres = spheres, focus = focus_value, spheres_file = key, home = home, reg = reg, fs = io.fs, roots = roots, real = io == runtime_io }
+	F.current = { spheres = spheres, focus = focus_value, spheres_file = key, home = home, reg = reg, fs = io.fs, roots = roots, real = runtime, dynamic = dynamic }
 end
 
 -- Keep the raw snapshot and its visible projection together. Rows stay shared,
@@ -318,28 +356,31 @@ end
 function F.folders(places: { any }, background: { any }, anchor: (string) -> string?)
 	local snapshot = F.current
 	if snapshot == nil then return end
-	local out, used = {}, {}
+	local out: { [string]: { string } } = {}
 	local awaiting: { string } = {}
+	local markers: { string } = {}
+	local marker_path = if snapshot.real then marker_resolver(markers) else nil
 	for _, rows in { places, background } do
 		for _, row in rows do
 			local cwd = row.cwd
 			if type(cwd) == "string" and out[cwd] == nil then
-				local hit = folder_cache[cwd]
+				local hit = if snapshot.dynamic then nil else folder_cache[cwd]
 				if hit == nil then
 					local counterpart = anchor(cwd)
 					if snapshot.real then
 						collect(snapshot.reg, cwd, awaiting)
 						collect(snapshot.reg, counterpart, awaiting)
 					end
-					hit = display(cwd, counterpart, snapshot.reg, snapshot.fs, snapshot.roots)
+					hit = display(cwd, counterpart, snapshot.reg, snapshot.fs, snapshot.roots, marker_path)
 				end
-				out[cwd], used[cwd] = hit, hit
+				out[cwd] = hit
 			end
 		end
 	end
-	folder_cache = used
+	if not snapshot.dynamic then folder_cache = out end
 	snapshot.folder_spheres = out
 	if snapshot.real then request_aliases(runtime_io, awaiting) end
+	if snapshot.real then request_markers(runtime_io, markers) end
 end
 
 return F

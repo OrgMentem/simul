@@ -54,3 +54,45 @@ export function layoutJson(text: string, pointer = false): { text: string; dupli
 	const out = value("", "");
 	return { text: `${out}\n`, duplicates };
 }
+
+// Keep original lexemes out of the parsed values so policy and merge code use ordinary values.
+const sources = new WeakMap<object, Map<string, { value: unknown; source: string }>>();
+
+export function parseJsonSources(text: string): unknown {
+	return JSON.parse(text, function (this: object, key: string, value: unknown, context?: { source: string }) {
+		if (typeof context?.source === "string" && typeof value !== "boolean" && value !== null && context.source !== JSON.stringify(value)) {
+			let fields = sources.get(this);
+			if (!fields) sources.set(this, fields = new Map());
+			fields.set(key, { value, source: context.source });
+		}
+		return value;
+	});
+}
+
+/** Carry the source of each unchanged scalar through an object or array copy. */
+export function copyJsonSources(keys: object, target: object, from = keys): void {
+	const fields = sources.get(from);
+	if (!fields || from === target) return;
+	for (const [key, entry] of fields) {
+		if (!Object.hasOwn(keys, key) || !Object.hasOwn(target, key) || !Object.is(entry.value, Reflect.get(target, key))) continue;
+		let dest = sources.get(target);
+		if (!dest) sources.set(target, dest = new Map());
+		if (!dest.has(key)) dest.set(key, entry);
+	}
+}
+
+export function stringifyJsonSources(value: unknown, space?: number): string {
+	return JSON.stringify(value, function (this: object, key, current) {
+		const entry = sources.get(this)?.get(key);
+		if (entry && Object.is(entry.value, current)) return JSON.rawJSON(entry.source);
+		return current;
+	}, space);
+}
+
+export function copyUnchangedJsonSources(original: unknown, copy: unknown): void {
+	if (original === copy || original === null || typeof original !== "object" || copy === null || typeof copy !== "object") return;
+	if (Array.isArray(original) !== Array.isArray(copy)) return;
+	copyJsonSources(original, copy);
+	for (const key of Object.keys(copy)) if (Object.hasOwn(original, key))
+		copyUnchangedJsonSources(Reflect.get(original, key), Reflect.get(copy, key));
+}

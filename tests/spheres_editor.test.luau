@@ -213,10 +213,31 @@ TextEdit.set(B.S.field.buf, "Not Valid")
 check("a name that is not valid stays in the field with why", not B.field_commit(ctx) and B.S.field.bad ~= nil)
 B.S.field = nil
 -- Remove and undo.
+do
+	local configured = tree()
+	J.set(configured, "placements", J.obj())
+	local placements = J.get(configured, "placements")
+	J.set(placements, "/held", "dev")
+	J.set(placements, "/reassigned", "dev")
+	J.set(Spheres.find(configured, "papers"), "also_use", J.arr({ "dev" }))
+	files[REG] = J.encode(configured)
+	Store.forget()
+end
 B.act(ctx, nil, "bx-del", "1", function() return true end)
 check("remove", Spheres.find(tree(), "dev") == nil and B.S.removed ~= nil)
+check("remove clears inbound references", J.get(J.get(tree(), "placements"), "/held") == nil
+	and #J.get(Spheres.find(tree(), "papers"), "also_use").items == 0)
+do
+	local newer = tree()
+	J.set(J.get(newer, "placements"), "/reassigned", J.null)
+	table.insert(J.get(Spheres.find(newer, "papers"), "also_use").items, "later")
+	files[REG] = J.encode(newer)
+end
 B.act(ctx, nil, "bx-undo", nil, function() return true end)
 check("undo puts it back where it was", J.get(J.get(tree(), "spheres").items[1], "name") == "dev")
+check("undo restores references without replacing newer values",
+	J.get(J.get(tree(), "placements"), "/held") == "dev" and J.get(J.get(tree(), "placements"), "/reassigned") == J.null
+	and table.concat(J.get(Spheres.find(tree(), "papers"), "also_use").items, ",") == "dev,later")
 check("a removed seed sphere stays removed after later writes", (function()
 	B.act(ctx, nil, "bx-del", "1", function() return true end)
 	B.act(ctx, nil, "bx-mode", "list", function() return true end)

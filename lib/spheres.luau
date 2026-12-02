@@ -321,6 +321,43 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 	return reg
 end
 
+-- Use the same path form on both sides of a membership comparison.
+function Spheres.canonical(reg: SpheresFile, resolve: (string) -> string?): SpheresFile
+	if not reg.present then return reg end
+	local out = table.clone(reg)
+	out.spheres = table.clone(reg.spheres)
+	for i, sphere in reg.spheres do
+		local folder = Spheres.projects_folder(sphere, reg.home)
+		local real = if folder then resolve(folder) or folder else nil
+		local entry = sphere
+		if real ~= folder then
+			entry = table.clone(sphere)
+			entry.projects_folder = real
+		end
+		for j, add in sphere.auto_adds do
+			if add.kind == "folder" then
+				local path = resolve(add.value)
+				if path and path ~= add.value then
+					if entry == sphere then entry = table.clone(sphere) end
+					if entry.auto_adds == sphere.auto_adds then entry.auto_adds = table.clone(sphere.auto_adds) end
+					entry.auto_adds[j] = { kind = "folder", value = path }
+				end
+			end
+		end
+		out.spheres[i] = entry
+	end
+	out.placements = {}
+	for _, key in keys(J.get(reg.tree, "placements")) do
+		local normal = folder_path(key, reg.home)
+		if normal then
+			local placement = J.get(J.get(reg.tree, "placements"), key)
+			local real = resolve(normal) or normal
+			if placement == reg.placements[normal] and out.placements[real] == nil then out.placements[real] = placement end
+		end
+	end
+	return out
+end
+
 function Spheres.projects_folder(d: Sphere, home: string): string?
 	return folder_path(d.projects_folder, home)
 end
@@ -727,6 +764,18 @@ function Spheres.add(tree: any, path: string, home: string, name: string?, from:
 	return free, nil
 end
 
+local function rename_editor_references(tree: any, old: string, new: string?)
+	local editor = J.get(J.get(tree, "editors"), Spheres.EDITOR)
+	for _, prefix in { "pattern-kept:", "repos:" } do
+		local key = prefix .. old
+		local value = J.get(editor, key)
+		if value ~= nil then
+			J.del(editor, key)
+			if new then J.set(editor, prefix .. new, value) end
+		end
+	end
+end
+
 local function rename_references(tree: any, old: string, new: string?)
 	local placements = J.get(tree, "placements")
 	for k = #keys(placements), 1, -1 do
@@ -743,36 +792,68 @@ local function rename_references(tree: any, old: string, new: string?)
 			end
 		end
 	end
-	local editor = J.get(J.get(tree, "editors"), Spheres.EDITOR)
-	for _, prefix in { "pattern-kept:", "repos:" } do
-		local key = prefix .. old
-		local value = J.get(editor, key)
-		if value ~= nil then
-			J.del(editor, key)
-			if new then J.set(editor, prefix .. new, value) end
-		end
-	end
+	rename_editor_references(tree, old, new)
 end
 
+local function references(tree: any, name: string): ({ string }, { [string]: { number } })
+	local placed, used = {}, {}
+	local placements = J.get(tree, "placements")
+	for _, path in keys(placements) do
+		if J.get(placements, path) == name then table.insert(placed, path) end
+	end
+	for _, node in sphere_nodes(tree) do
+		local source = J.get(node, "name")
+		if source ~= name and Spheres.valid_name(source) then
+			for i, target in items(J.get(node, "also_use")) do
+				if target == name then
+					if used[source] == nil then used[source] = {} end
+					table.insert(used[source], i)
+				end
+			end
+		end
+	end
+	return placed, used
+end
+
+export type RemovedReferences = { placements: { string }, uses: { [string]: { number } } }
+
 -- Removes the sphere `name`: its node and where it was, for an undo.
-function Spheres.remove(tree: any, name: string): (any, number?)
+function Spheres.remove(tree: any, name: string): (any, number?, RemovedReferences?)
 	local node, i = Spheres.find(tree, name)
 	if node == nil or i == nil then
 		return nil, nil
 	end
+	local placements, uses = references(tree, name)
 	rename_references(tree, name, nil)
 	table.remove(sphere_nodes(tree), i)
-	return node, i
+	return node, i, { placements = placements, uses = uses }
 end
 
 -- Puts a removed sphere back at `at` (or the end). Nil, or why not: its name
 -- or its projects folder is another sphere's now.
-function Spheres.insert(tree: any, node: any, at: number?): string?
+function Spheres.insert(tree: any, node: any, at: number?, refs: RemovedReferences?): string?
 	if Spheres.find(tree, J.get(node, "name")) ~= nil then
 		return "another sphere has its name now"
 	end
 	local items = sphere_nodes(tree)
 	table.insert(items, math.clamp(at or (#items + 1), 1, #items + 1), node)
+	if refs then
+		local name = J.get(node, "name")
+		if #refs.placements > 0 then
+			local placements = J.get(tree, "placements")
+			if J.is_obj(placements) then
+				for _, path in refs.placements do
+					if J.get(placements, path) == nil then J.set(placements, path, name) end
+				end
+			end
+		end
+		for source, indices in refs.uses do
+			local uses = J.get(Spheres.find(tree, source), "also_use")
+			if J.is_arr(uses) and not table.find(uses.items, name) then
+				for _, i in indices do table.insert(uses.items, math.min(i, #uses.items + 1), name) end
+			end
+		end
+	end
 	return nil
 end
 
@@ -859,10 +940,11 @@ function Spheres.sync_pattern(tree: any, folders: { string }, home: string): ({ 
 		end
 	end
 	local added, removed, kept = {}, {}, {}
-	local items = sphere_nodes(tree)
+	local nodes = sphere_nodes(tree)
 	local i = 1
-	while i <= #items do
-		local node = items[i]
+	local protected: { [string]: boolean }? = nil
+	while i <= #nodes do
+		local node = nodes[i]
 		local projects_folder = first_path(node, home)
 		local name = J.get(node, "name")
 		local note = if Spheres.valid_name(name) then "pattern-kept:" .. name else nil
@@ -876,9 +958,26 @@ function Spheres.sync_pattern(tree: any, folders: { string }, home: string): ({ 
 					own = false
 				end
 			end
+			if own and type(name) == "string" then
+				if protected == nil then
+					local inbound: { [string]: boolean } = {}
+					local placements = J.get(tree, "placements")
+					for _, key in keys(placements) do
+						local target = J.get(placements, key)
+						if type(target) == "string" then inbound[target] = true end
+					end
+					for _, sphere in nodes do
+						for _, target in items(J.get(sphere, "also_use")) do
+							if type(target) == "string" then inbound[target] = true end
+						end
+					end
+					protected = inbound
+				end
+				own = not (protected :: { [string]: boolean })[name]
+			end
 			if own then
-				if type(name) == "string" then rename_references(tree, name, nil) end
-				table.remove(items, i)
+				if type(name) == "string" then rename_editor_references(tree, name, nil) end
+				table.remove(nodes, i)
 				table.insert(removed, J.get(node, "name"))
 				continue
 			end
@@ -1018,6 +1117,12 @@ function Spheres.convert_v1(text: string, home: string): (any, { MigrationEntry 
 	local seen: { [string]: boolean } = {}
 	for index, node in legacy.items do
 		local from = "/areas/" .. (index - 1)
+		for _, key in { "auto_adds", "also_use" } do
+			if J.get(node, key) ~= nil then
+				return nil, report, { code = "v1_key_collides", at = from .. "/" .. key },
+					"the old entry already has an " .. key .. " key"
+			end
+		end
 		local name = J.get(node, "name")
 		if not Spheres.valid_name(name) then
 			note("invalid_sphere_name", from .. "/name")
@@ -1046,12 +1151,16 @@ function Spheres.convert_v1(text: string, home: string): (any, { MigrationEntry 
 		if old_paths ~= nil and not J.is_arr(old_paths) then note("invalid_path", from .. "/paths") end
 		for k, path in items(old_paths) do
 			local path_from = from .. "/paths/" .. (k - 1)
+			local bare_home = path == "~"
+			if bare_home then path = "~/" end
 			if folder_path(path, home) == nil then
 				note("invalid_path", path_from)
 			elseif old_folder ~= false and folder == J.null then
 				folder = path
+				if bare_home then note("path_spelling_changed", path_from, to .. "/projects_folder") end
 				note("path_became_projects_folder", path_from, to .. "/projects_folder")
 			else
+				if bare_home then note("path_spelling_changed", path_from, to .. "/auto_adds/" .. #adds .. "/value") end
 				note("path_became_auto_add", path_from, to .. "/auto_adds/" .. #adds .. "/value")
 				table.insert(adds, folder_add(path))
 			end
@@ -1171,6 +1280,7 @@ function Spheres.kata_project(text: string): string?
 	for _, line in string.split(text, "\n") do
 		local section = string.match(line, "^%s*%[([^%]]+)%]")
 		if section then
+			section = string.match(section, "^%s*(.-)%s*$") :: string
 			project = section == "project" or section == '"project"' or section == "'project'"
 		elseif project then
 			local rhs = string.match(line, "^%s*name%s*=%s*(.*)$")
@@ -1186,60 +1296,50 @@ function Spheres.kata_project(text: string): string?
 	return nil
 end
 
-export type RootFacts = { remotes: { string }, root_entries: { string }, kata_project: string? }
+export type RootFacts = { remotes: { string }, root_entries: { string }, kata_project: string?, primary: string? }
 
 -- Use the window's known primary anchor when it has one. A linked checkout
 -- supplies its own root entries, and shares the common repository config.
-function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: SpheresFile, by_root: { [string]: RootFacts }?): ProjectFacts
+function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: SpheresFile, by_root: { [string]: RootFacts }?, resolve: ((string) -> string?)?): ProjectFacts
 	local path = Spheres.norm(cwd, reg.home)
 	if path == nil then return { anchors = {}, project_keys = {} } end
 	counterpart = Spheres.norm(counterpart, reg.home)
-	local root, dot_git = path, nil
-	if fs ~= nil then
-		local dir: string? = path
-		while dir do
-			local candidate = dir .. "/.git"
-			if exists(fs, candidate) then root, dot_git = dir, candidate; break end
-			dir = parent(dir)
-		end
+	if fs == nil then
+		local anchors = { path }
+		if counterpart and counterpart ~= path then table.insert(anchors, counterpart) end
+		return { anchors = anchors, project_keys = { path } }
 	end
-	local primary, config_dir = nil, dot_git
-	if dot_git then
-		local clue = read_text(fs, dot_git, 4096)
-		local gitdir = if clue then string.match(clue, "^gitdir:%s*([^\r\n]-)%s*$") else nil
-		if gitdir then
-			config_dir = relative_to(root, gitdir)
-			if config_dir then
-				local common = read_text(fs, config_dir .. "/commondir", 4096)
-				if common then
-					local common_dir = string.match(common, "^%s*(.-)%s*$") :: string
-					config_dir = relative_to(config_dir, common_dir)
-				else
-					config_dir = string.match(config_dir, "^(.-)/worktrees/[^/]+$") or config_dir
-				end
+	local root, dot_git = path, nil
+	local dir: string? = path
+	while dir do
+		local candidate = (if dir == "/" then "" else dir) .. "/.git"
+		if exists(fs, candidate) then root, dot_git = dir, candidate; break end
+		dir = parent(dir)
+	end
+	local known = if by_root then by_root[root] else nil
+	if known == nil then
+		local primary, config_dir = nil, dot_git
+		if dot_git then
+			local clue = read_text(fs, dot_git, 4096)
+			local gitdir = if clue then string.match(clue, "^gitdir:%s*([^\r\n]-)%s*$") else nil
+			if gitdir then
+				config_dir = relative_to(root, gitdir)
 				if config_dir then
-					primary = string.match(config_dir, "^(.*)/%.git$")
-					if primary == "" then primary = "/" end
+					local common = read_text(fs, config_dir .. "/commondir", 4096)
+					if common then
+						local common_dir = string.match(common, "^%s*(.-)%s*$") :: string
+						config_dir = relative_to(config_dir, common_dir)
+					else
+						config_dir = string.match(config_dir, "^(.-)/worktrees/[^/]+$") or config_dir
+					end
+					if config_dir then
+						primary = string.match(config_dir, "^(.*)/%.git$")
+						if primary == "" then primary = "/" end
+					end
 				end
 			end
 		end
-	end
-	local current_suffix = if root == "/" and root ~= path then path else string.sub(path, #root + 1)
-	if primary == nil and counterpart ~= nil and dot_git ~= nil then
-		if current_suffix == "" then
-			primary = counterpart
-		elseif string.sub(counterpart, -#current_suffix) == current_suffix then
-			primary = string.sub(counterpart, 1, -#current_suffix - 1)
-		end
-	end
-	local facts: ProjectFacts = { anchors = { path }, project_keys = { root } }
-	local anchor = counterpart or (if primary then primary .. current_suffix else nil)
-	if anchor and anchor ~= path then table.insert(facts.anchors, anchor) end
-	if primary and primary ~= root then table.insert(facts.project_keys, primary) end
-	if fs == nil then return facts end
-	local known: RootFacts? = if by_root then by_root[root] else nil
-	if known == nil then
-		known = { remotes = {}, root_entries = {} } :: RootFacts
+		known = { remotes = {}, root_entries = {}, primary = primary }
 		if reg.has_remotes and config_dir then
 			local config = read_text(fs, config_dir .. "/config", 1024 * 1024)
 			if config then known.remotes = Spheres.git_remotes(config) end
@@ -1248,8 +1348,12 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 		for marker in reg.markers do
 			if string.sub(marker, 1, 5) == "kata:" then
 				need_kata = true
-			elseif exists(fs, root .. "/" .. marker) then
-				table.insert(known.root_entries, marker)
+			else
+				local candidate = (if root == "/" then "" else root) .. "/" .. marker
+				if exists(fs, candidate) then
+					local real = if resolve then resolve(candidate) else candidate
+					if real and Spheres.under(real, root) then table.insert(known.root_entries, marker) end
+				end
 			end
 		end
 		if need_kata then
@@ -1259,7 +1363,22 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 		if by_root then by_root[root] = known end
 	end
 	local root_facts = known :: RootFacts
-	facts.remotes, facts.root_entries, facts.kata_project = root_facts.remotes, root_facts.root_entries, root_facts.kata_project
+	local primary = root_facts.primary
+	local current_suffix = if root == "/" and root ~= path then path else string.sub(path, #root + 1)
+	if primary == nil and counterpart ~= nil and dot_git ~= nil then
+		if current_suffix == "" then
+			primary = counterpart
+		elseif string.sub(counterpart, -#current_suffix) == current_suffix then
+			primary = string.sub(counterpart, 1, -#current_suffix - 1)
+		end
+	end
+	local facts: ProjectFacts = {
+		anchors = { path }, project_keys = { root },
+		remotes = root_facts.remotes, root_entries = root_facts.root_entries, kata_project = root_facts.kata_project,
+	}
+	local anchor = counterpart or (if primary then primary .. current_suffix else nil)
+	if anchor and anchor ~= path then table.insert(facts.anchors, anchor) end
+	if primary and primary ~= root then table.insert(facts.project_keys, primary) end
 	return facts
 end
 

@@ -79,10 +79,10 @@ fi
 check_spheres() {
 	# list exits 0 even if it cannot read the file. Inspect the result, but do not print the spheres.
 	if ! "$1" list --json | bun -e '
-		const { spheres_file: file } = await Bun.stdin.json();
+		const file = (await Bun.stdin.json())[process.argv[1]];
 		if (file?.present === true || (file?.present === false && file.reason === "no file")) process.exit(0);
 		process.exit(1);
-	'; then
+	' "${3:-spheres_file}"; then
 		fail "simul list failed ($1)"
 	fi
 	printf 'ok: spheres file check (%s)\n' "$2"
@@ -91,6 +91,9 @@ check_spheres() {
 check_spheres "$cli" 'new release'
 if [[ -n $previous && -f $previous/bin/simul ]]; then
 	check_spheres "$previous/bin/simul" 'previous release'
+elif [[ -n $previous && -f $previous/agent-areas/bin/agent-areas ]]; then
+	# The v1 rollback release exposes a different reader and result key.
+	check_spheres "$previous/agent-areas/bin/agent-areas" 'previous release' areas_file
 fi
 
 if (( full )); then

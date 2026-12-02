@@ -152,7 +152,7 @@ local function parse(text: string, reject_duplicates: boolean?): any
 	local function str(is_key: boolean): string
 		local parts: { string } = {}
 		while true do
-			local s, e = string.find(text, '^[^"\\%c]+', i)
+			local s, e = string.find(text, '^[^"\\%z\1-\31]+', i)
 			if s ~= nil then
 				table.insert(parts, string.sub(text, s, e))
 				i = (e :: number) + 1

@@ -11,8 +11,10 @@ You need Bun and omp on `PATH`. Set `release_dir` as in
 [Install a packaged release](../install.md#install-a-packaged-release).
 
 1. Run `sh "$release_dir/spheres/install.sh"`.
-2. Run `simul doctor` and check for `ok`.
-3. Restart your omp sessions to load the extension.
+2. Repeat the install for each named profile that has the old extension.
+3. Check that `simul-spheres.ts` is the only spheres extension in each extension folder.
+4. Run `simul doctor --extension FILE` with the path to each installed `simul-spheres.ts`. Check for `ok`.
+5. Restart your omp sessions to load the extension.
 
 The installer links the extension into `~/.omp/agent/extensions`, or into
 `extensions` under `PI_CODING_AGENT_DIR` if you set it. For a named profile,
@@ -20,6 +22,9 @@ set `OMP_EXTENSIONS_DIR` to the profile's extension folder before you run
 the installer. The installer puts `simul` in `~/.local/bin`. Set
 `SIMUL_BIN_DIR` to use a different folder. Add that folder to `PATH` if
 your shell cannot find `simul`.
+
+When you upgrade, the installer removes the old `agent-areas.ts` and
+`agent-areas` entries in the selected folders only if they are symbolic links.
 
 To remove both links, run `sh "$release_dir/spheres/install.sh" --remove`
 with the same folder settings. Then restart omp.
@@ -113,8 +118,10 @@ from a script, set `VISUAL=` and set `EDITOR` to a program that rewrites
 the file it receives as its first argument.
 
 The command checks the text and writes only to a file with `owner: "tools"`.
-If no file exists, it opens an empty spheres file. An unchanged edit does
-not create a file. Warnings do not stop a write.
+If the spheres file is missing and a valid v1 file exists, `simul edit`
+converts it first. This creates `spheres.json` even if you make no edits.
+If neither file exists, the command opens an empty file and writes nothing
+unless you change it. Warnings do not stop a write.
 
 | Exit code | Meaning |
 | --- | --- |

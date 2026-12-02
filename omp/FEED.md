@@ -142,7 +142,7 @@ keeps the field.
 
 Without the bridge, the feed uses `unavailable` with `extension_unavailable`
 if a spheres file or either v1 file exists. Otherwise it uses `not_configured`.
-The feed checks for these files once at session start without reading them.
+The feed checks for these files on each write without reading them.
 
 ### 4.3 Turn facts (lib/transcript.luau `Transcript.parse`)
 
@@ -773,13 +773,17 @@ Two omp facts (omp 19.2.1, probed 2026-11-28) make the flags wrong for a pane:
 | Model | Another value is a model selector and runs as omp's `temporary` pick, the word `/switch` records: Ctrl+P then moves through your roles. A `:level` suffix (a level's name or, as omp reads it, a unique prefix of two letters or more: `med`, `hi`) is a level unless the catalogue has an id that ends with it (`glm-4.7:max`), as omp resolves it. |
 | Failure | No selector resolves or has a key: omp runs its default model, and a warning in the pane says so. |
 
-When the version 1 sphere policy bridge is present, the feed checks each
-resolved candidate in selector order. It passes the resolved `provider/id`,
-without a thinking level unless it is part of the model ID. The feed skips
-denied candidates before calling `pi.setModel`. If the policy denies all
-resolved candidates, the feed does not set a model and warns in the pane.
-Without the bridge, model selection works as above. The policy extension
-writes no `model_change` at `session_start`, so the freshness rule does not change.
+The feed captures the requested role's selectors when its factory runs,
+before `session_start` handlers can rewrite the role. When the version 1
+sphere policy bridge is present, the feed checks the resolved candidates in
+that original order. It uses omp's model identifier, including an
+`@upstream` pin and any suffix that belongs to the model ID, without the
+thinking level. The feed skips denied candidates before calling
+`pi.setModel`. If the policy denies all resolved candidates, the feed sets
+no model and warns in the pane. The policy extension can correct the model
+in `before_agent_start`. Without the bridge, model selection works as above.
+The policy extension writes no `model_change` at `session_start`, so the
+freshness rule does not change.
 
 The extension that does not load (another profile, `--no-extensions`) starts
 omp on its default model and level. Simul's feed is optional, so the

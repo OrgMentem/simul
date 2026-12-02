@@ -173,7 +173,7 @@ do
 		["/primary/.git/worktrees/linked/commondir"] = "../..\n",
 		["/primary/.git/config"] = '  [REMOTE "one"]\n URL = "https://github.com/Acme/Tools.git" # a comment\n url = git@github.com:Acme/Other\n [core]\n url = ignore\n',
 		["/linked/docs/mkdocs.yml"] = "",
-		["/linked/.kata.toml"] = "[other]\nname = 'wrong'\n[project]\nname = 'tools' # right\n",
+		["/linked/.kata.toml"] = "[other]\nname = 'wrong'\n[ project ]\nname = 'tools' # right\n",
 	}
 	local read = {}
 	local fs = {
@@ -191,6 +191,8 @@ do
 	local which = Spheres.which(a, reg, "/u")
 	check("linked checkout: display comes from root placement, with all holding spheres", which.display == "remote"
 		and table.concat(which.spheres, ",") == "remote,primary,marked,kata")
+	local outside = Spheres.project_facts("/linked/src", nil, fs, reg, {}, function() return "/outside/mkdocs.yml" end)
+	check("a marker link outside the checkout does not match", #outside.root_entries == 0)
 end
 
 for _, case in cases("seed") do
@@ -318,6 +320,18 @@ do
 	check("sync keeps one another tool gave keys, without the mark", list_text(kept) == "[clients]" and J.get(Spheres.find(tree, "clients"), "from") == nil and J.get(Spheres.find(tree, "clients"), "deny") ~= nil)
 	check("sync clears only removed spheres' repository switches", Spheres.editor_value(tree, "repos:pim") == nil and Spheres.editor_value(tree, "repos:clients") == true)
 	check("sync never touches a sphere it did not make", Spheres.find(tree, "dev") ~= nil and list_text(a2) == "[research]")
+end
+
+do
+	local tree = J.decode([[{"version":2,"spheres":[
+		{"name":"placed","projects_folder":"/placed","from":"pattern"},
+		{"name":"used","projects_folder":"/used","from":"pattern"},
+		{"name":"source","also_use":["used"]}],"placements":{"/repo":"placed"}}]])
+	local _, _, kept = Spheres.sync_pattern(tree, {}, "/u")
+	check("sync keeps spheres with placements or inbound bundle references", list_text(kept) == "[placed,used]"
+		and J.get(Spheres.find(tree, "placed"), "from") == nil and J.get(Spheres.find(tree, "used"), "from") == nil
+		and J.get(J.get(tree, "placements"), "/repo") == "placed"
+		and J.get(Spheres.find(tree, "source"), "also_use").items[1] == "used")
 end
 
 -- Names from folders.

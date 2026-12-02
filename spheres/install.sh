@@ -8,6 +8,9 @@ ext_dir=${OMP_EXTENSIONS_DIR:-${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}/extension
 bin_dir=${SIMUL_BIN_DIR:-$HOME/.local/bin}
 ext_link="$ext_dir/simul-spheres.ts"
 bin_link="$bin_dir/simul"
+# Links from the v1 installer.
+legacy_ext="$ext_dir/agent-areas.ts"
+legacy_bin="$bin_dir/agent-areas"
 
 case ${1:-} in
 	--remove)
@@ -28,6 +31,12 @@ ext_source="$here/extension/simul-spheres.ts"
 bin_source="$here/../bin/simul"
 for source in "$ext_source" "$bin_source"; do
 	[ -f "$source" ] || { echo "missing $source" >&2; exit 1; }
+done
+for link in "$legacy_ext" "$legacy_bin"; do
+	if [ -e "$link" ] && [ ! -L "$link" ]; then
+		echo "$link exists and is not a link; not touching it" >&2
+		exit 1
+	fi
 done
 for link in "$ext_link" "$bin_link"; do
 	if [ -e "$link" ] && [ ! -L "$link" ]; then
@@ -70,6 +79,12 @@ if ! rename_link "$bin_stage/link" "$bin_link"; then
 	fi
 	exit 1
 fi
+for link in "$legacy_ext" "$legacy_bin"; do
+	if [ -L "$link" ]; then
+		rm "$link"
+		echo "removed $link"
+	fi
+done
 echo "linked $ext_link -> $ext_source"
 echo "linked $bin_link -> $bin_source"
 echo "restart omp sessions to load the extension"

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { canonicalPath, legacySphereSources, readSpherePolicy, sha256 } from "../src/index.ts";
+import { canonicalPath, convertLegacy, legacySphereSources, migrateSpheresFile, readSpherePolicy, sha256 } from "../src/index.ts";
 
 const modulePath = path.resolve(import.meta.dir, "../src/index.ts");
 const cli = path.resolve(import.meta.dir, "../../bin/simul");
@@ -98,4 +98,137 @@ test("CLI readers do not migrate, but edit creates a v2 file before opening the 
 	const r = readSpherePolicy(file, [source], dir);
 	expect(r.file.present && r.file.raw.editors).toMatchObject({ simul: { migrated_from: { path: source, sha256: sha256(legacy) } } });
 	expect(fs.readFileSync(source, "utf8")).toBe(legacy);
+}));
+
+test("migration preserves the exact values of untouched metadata", () => scratch(async (dir, file, source) => {
+	const text = legacy.replace('"owner":"tools"', '"owner":"tools","count":9007199254740993,"editors":{"simul":{"scale":1.0}}')
+		.replace('"paths"', '"extra":[1.0,"\\u0041"],"paths"');
+	fs.writeFileSync(source, text);
+	expect(migrateSpheresFile(file, [source], dir).effect).toBe("written");
+	const output = fs.readFileSync(file, "utf8");
+	expect(output).toContain('"count": 9007199254740993');
+	expect(output).toContain('"scale": 1.0');
+	expect(output).toMatch(/"extra": \[\s+1\.0,\s+"\\u0041"\s+\]/);
+}));
+
+test("a v1 sphere cannot carry the v2 also_use field", () => {
+	expect(convertLegacy('{"version":1,"areas":[{"name":"source","also_use":["another"]}]}', "/home/user"))
+		.toEqual({ file: null, problems: [{ code: "v1_key_collides", at: "/areas/0/also_use" }] });
+});
+
+test("migration refuses a destination retargeted after it discovers the locks", () => scratch(async (dir, file, source) => {
+	const a = path.join(dir, "a.json"), b = path.join(dir, "b.json");
+	fs.symlinkSync(a, file);
+	fs.mkdirSync(`${a}.lock`);
+	fs.writeFileSync(`${a}.lock/pid`, `${process.pid}\n`);
+	const child = Bun.spawn([process.execPath, "-e", `
+		import * as fs from "node:fs";
+		import * as path from "node:path";
+		const [source, file, first, next] = process.argv.slice(1);
+		const watched = fs.watch(path.dirname(source), (_event, name) => {
+			if (name !== path.basename(source) + ".lock") return;
+			watched.close();
+			fs.symlinkSync(next, file + ".new");
+			fs.renameSync(file + ".new", file);
+			fs.rmSync(first + ".lock", { recursive: true });
+		});
+		console.log("ready");
+	`, source, file, a, b], { stdout: "pipe" });
+	try {
+		expect(new TextDecoder().decode((await child.stdout.getReader().read()).value)).toBe("ready\n");
+		const result = migrateSpheresFile(file, [source], dir);
+		expect(await child.exited).toBe(0);
+		expect(result).toMatchObject({ effect: "refused", file: { reason: "migration_refused" } });
+		expect(fs.readlinkSync(file)).toBe(b);
+		expect(fs.existsSync(a)).toBe(false);
+		expect(fs.existsSync(b)).toBe(false);
+	} finally { if (child.exitCode === null) child.kill(); }
+}));
+
+test("import merges a null-root sphere by its first folder and keeps its numeric text", () => scratch(async (dir, file, _source, env) => {
+	const input = path.join(dir, "import.yml");
+	fs.writeFileSync(input, "domains:\n  imported:\n    root: ~/source\n    also:\n      - ~/other\n");
+	fs.writeFileSync(file, '{"version":2,"owner":"tools","count":9007199254740993,"spheres":[{"name":"source","projects_folder":null,"auto_adds":[{"kind":"remote","value":"host/source"},{"kind":"folder","value":"~/source"}],"extra":{"scale":1.0}}]}');
+	const before = fs.readFileSync(file, "utf8");
+	const preview = Bun.spawnSync([cli, "import", "--from", input, "--dry-run"], { env });
+	expect(preview.exitCode).toBe(0);
+	expect(preview.stdout.toString()).toContain('"count": 9007199254740993');
+	expect(preview.stdout.toString()).toContain('"scale": 1.0');
+	expect(fs.readFileSync(file, "utf8")).toBe(before);
+	const result = Bun.spawnSync([cli, "import", "--from", input], { env });
+	expect(result.exitCode).toBe(0);
+	const after = fs.readFileSync(file, "utf8");
+	expect(after).toContain('"count": 9007199254740993');
+	expect(after).toContain('"scale": 1.0');
+	expect(JSON.parse(after).spheres).toEqual([{
+		name: "source", projects_folder: null, extra: { scale: 1 },
+		auto_adds: [{ kind: "remote", value: "host/source" }, { kind: "folder", value: "~/source" }, { kind: "folder", value: "~/other" }],
+	}]);
+}));
+
+test("CLI readers write parser problems only to stderr", () => scratch(async (dir, file, _source, env) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "source", projects_folder: dir, allow: "allow", deny: "deny" }] }));
+	for (const args of [["which", dir, "--json"], ["explain", dir], ["list", "--json"], ["focus", "get", "--json"]]) {
+		const result = Bun.spawnSync([cli, ...args], { env });
+		expect(result.exitCode).toBe(0);
+		if (args.includes("--json")) expect(JSON.parse(result.stdout.toString())).toBeObject();
+		else expect(result.stdout.toString()).toContain("in_sphere");
+		expect(result.stderr.toString()).toContain("unknown_list at /spheres/0/allow");
+		expect(result.stderr.toString()).toContain("unknown_list at /spheres/0/deny");
+	}
+}));
+
+test("the installer replaces v1 links but refuses a v1 regular file", () => scratch(async (dir) => {
+	const installer = path.resolve(import.meta.dir, "../install.sh");
+	const extensions = path.join(dir, "extensions"), bin = path.join(dir, "bin");
+	fs.mkdirSync(extensions); fs.mkdirSync(bin);
+	// The names installed by the v1 release.
+	const oldExt = path.join(extensions, "agent-areas.ts"), oldBin = path.join(bin, "agent-areas");
+	fs.writeFileSync(oldExt, "keep");
+	fs.symlinkSync("missing-cli", oldBin);
+	const install = () => Bun.spawnSync(["sh", installer], { env: { ...process.env, OMP_EXTENSIONS_DIR: extensions, SIMUL_BIN_DIR: bin } });
+	expect(install().exitCode).toBe(1);
+	expect(fs.readFileSync(oldExt, "utf8")).toBe("keep");
+	expect(fs.readlinkSync(oldBin)).toBe("missing-cli");
+	expect(fs.existsSync(path.join(bin, "simul"))).toBe(false);
+	fs.unlinkSync(oldExt);
+	fs.symlinkSync("missing-extension", oldExt);
+	const result = install();
+	expect(result.exitCode).toBe(0);
+	expect(result.stdout.toString()).toContain(`removed ${oldExt}`);
+	expect(result.stdout.toString()).toContain(`removed ${oldBin}`);
+	expect(fs.readdirSync(extensions)).toEqual(["simul-spheres.ts"]);
+	expect(fs.readdirSync(bin)).toEqual(["simul"]);
+}));
+
+test("the release gate calls the v1 reader when there is no previous simul binary", () => scratch(async (dir) => {
+	const release = path.join(dir, "release"), previous = path.join(dir, "previous"), tools = path.join(dir, "tools");
+	const state = path.join(dir, "state");
+	const write = (file: string, text: string, mode?: number) => {
+		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.writeFileSync(file, text, { mode });
+	};
+	fs.mkdirSync(path.join(release, "spheres"), { recursive: true });
+	write(path.join(release, "tests/fixtures/spheres/wrap.sh"), "");
+	write(path.join(release, "tests/fixtures/spheres/fixtures.luau"), "");
+	write(path.join(release, "bin/simul"), '#!/bin/sh\n[ "$1" = doctor ] || printf \'%s\\n\' \'{"spheres_file":{"present":true}}\'\n', 0o755);
+	write(path.join(tools, "luau"), "#!/bin/sh\nexit 0\n", 0o755);
+	write(path.join(tools, "omp"), '#!/bin/sh\nprintf "stub\\n"\n', 0o755);
+	// The v1 path and result key are part of the rollback interface.
+	write(path.join(previous, "agent-areas/bin/agent-areas"), '#!/bin/sh\n[ "$*" = "list --json" ] && printf \'%s\\n\' "$V1_RESULT"\n', 0o755);
+	const hash = Bun.spawnSync(["bash", "-c", "find spheres tests/fixtures/spheres bin/simul -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256 | shasum -a 256"], { cwd: release });
+	expect(hash.exitCode).toBe(0);
+	fs.writeFileSync(state, `${hash.stdout.toString().split(" ")[0]} stub missing\n`);
+	const run = (result: object) => Bun.spawnSync(["bash", path.resolve(import.meta.dir, "../../tools/release-gate")], {
+		env: { ...process.env, HOME: dir, PATH: `${tools}:${process.env.PATH}`, TERN_RELEASE_DIR: release, TERN_RELEASE_PREVIOUS: previous,
+			SIMUL_RELEASE_GATE_STATE: state, V1_RESULT: JSON.stringify(result) },
+	});
+	for (const file of [{ present: true }, { present: false, reason: "no file" }]) {
+		const passed = run({ areas_file: file });
+		expect(passed.exitCode).toBe(0);
+		expect(passed.stdout.toString()).toContain("ok: spheres file check (previous release)");
+	}
+	const refused = run({ areas_file: { present: false, reason: "wrong version" } });
+	expect(refused.exitCode).toBe(1);
+	expect(refused.stderr.toString()).toContain("release gate: simul list failed");
 }));

@@ -17,6 +17,12 @@ local function cases(file)
 	return J.get(J.decode(Fixtures[file]), "cases").items
 end
 
+for _, reason in { "v1_conflict", "migration_refused", "unreadable", "invalid_file", "wrong_version",
+	"plan_failed", "rollback_failed", "deny_skipped", "rewrite_failed", "needs_restart", "extension_unavailable" } do
+	local policy = C.read_sphere_policy({ state = "unavailable", reason = reason })
+	check("the policy reader preserves " .. reason, policy ~= nil and policy.reason == reason)
+end
+
 for _, case in cases("focus") do
 	local reg = Spheres.read(text(J.get(case, "spheres_file")), J.get(case, "home"))
 	for _, query in J.get(case, "queries").items do
@@ -80,9 +86,13 @@ do
 	local current = new_roster(saved)
 	V.resolve(current)
 	check("A v2 saved choice restores Choose", current.focus_view.kind == "choose" and V.view(current)[1] == "source")
-	local old = new_roster({ identity = saved.identity, areas = { "source" } }) -- v1 saved key
+	local old = new_roster({ identity = '"Work"|direct|"papers"', areas = { "source" } }) -- v1 saved key
+	old.focus_restored = V.load({ focus = V.dump(old, table.clone) })
 	V.resolve(old)
-	check("A v1 saved choice restores All", old.focus_view.kind == "all" and V.view(old) == nil)
+	check("A v1 saved Choose under direct Focus restores All once", old.focus_view.kind == "all" and V.view(old) == nil and old.focus_ended == nil)
+	old.list.focus = { mode = "Personal", view = { "source" } }
+	V.resolve(old)
+	check("The next Focus change ends the restored All", old.focus_view.kind == "follow")
 end
 
 do

@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalPath } from "./anchors.ts";
-import { layoutJson } from "./json-text.ts";
+import { copyJsonSources, layoutJson, parseJsonSources } from "./json-text.ts";
 import { folderPath, isMap, array, listName, NAME_RE, pointer, type FileReason, type Raw, type Problem, type SpheresFile, readSpheresFile, spheresFileFrom } from "./spheres-file.ts";
 import { linkTarget, withLock, writeJsonAtomic } from "./write.ts";
 
@@ -22,7 +22,7 @@ export function legacySphereSources(env = process.env, home = os.homedir()): str
 export function convertLegacy(text: string, home: string): Conversion {
 	let raw: unknown;
 	const refuse = (code: string, at = ""): Conversion => ({ file: null, problems: [{ code, at }] });
-	try { raw = JSON.parse(text); } catch { return refuse("invalid_json"); }
+	try { raw = parseJsonSources(text); } catch { return refuse("invalid_json"); }
 	const { duplicates } = layoutJson(text, true);
 	if (duplicates.length) return { file: null, problems: duplicates.map(({ where, key }) => ({ code: "duplicate_json_key", at: `${where}/${pointer(key)}` })) };
 	if (!isMap(raw) || raw.version !== 1) return refuse("wrong_version", "/version");
@@ -32,6 +32,7 @@ export function convertLegacy(text: string, home: string): Conversion {
 	const spheres: Raw[] = [];
 	const lists: Record<string, Raw> = Object.create(null);
 	const file: Raw = { ...rest, version: 2, spheres };
+	copyJsonSources(rest, file, raw);
 	const report: MigrationChange[] = [];
 	const note = (code: string, from: string, to: string | null = null) => report.push({ code, from, to });
 	note("version_changed", "/version", "/version");
@@ -77,26 +78,29 @@ export function convertLegacy(text: string, home: string): Conversion {
 	const seen = new Set<string>();
 	for (const [i, entry] of areas.entries()) {
 		const from = `/areas/${i}`;
+		if (isMap(entry)) for (const key of ["auto_adds", "also_use"])
+			if (Object.hasOwn(entry, key)) return refuse("v1_key_collides", `${from}/${key}`);
 		if (!isMap(entry) || typeof entry.name !== "string" || !NAME_RE.test(entry.name)) { note("invalid_sphere_name", `${from}/name`); continue; }
 		const { name, paths, projects_folder, allow, deny, remove, ...extra } = entry;
 		if (seen.has(name)) { note("duplicate_sphere_name", `${from}/name`); continue; }
 		seen.add(name);
 		const to = `/spheres/${spheres.length}`;
 		const sphere: Raw = { name, ...extra, projects_folder: null };
+		copyJsonSources(extra, sphere, entry);
 		spheres.push(sphere);
 		if (projects_folder !== undefined) note(projects_folder === false ? "projects_folder_disabled" : "obsolete_projects_folder", `${from}/projects_folder`, projects_folder === false ? `${to}/projects_folder` : null);
 		const adds: Raw[] = [];
 		if (paths !== undefined && !Array.isArray(paths)) note("invalid_path", `${from}/paths`);
-		for (const [n, p] of array(paths).entries()) {
+		for (const [n, original] of array(paths).entries()) {
 			const at = `${from}/paths/${n}`;
-			if (!folderPath(p, home)) note("invalid_path", at);
-			else if (projects_folder !== false && sphere.projects_folder === null) {
-				sphere.projects_folder = p;
-				note("path_became_projects_folder", at, `${to}/projects_folder`);
-			} else {
-				note("path_became_auto_add", at, `${to}/auto_adds/${adds.length}/value`);
-				adds.push({ kind: "folder", value: p });
-			}
+			const p = original === "~" ? "~/" : original;
+			if (!folderPath(p, home)) { note("invalid_path", at); continue; }
+			const primary = projects_folder !== false && sphere.projects_folder === null;
+			const dest = primary ? `${to}/projects_folder` : `${to}/auto_adds/${adds.length}/value`;
+			if (original === "~") note("path_spelling_changed", at, dest);
+			if (primary) sphere.projects_folder = p;
+			else adds.push({ kind: "folder", value: p });
+			note(primary ? "path_became_projects_folder" : "path_became_auto_add", at, dest);
 		}
 		if (adds.length) sphere.auto_adds = adds;
 		const refs = (key: "allow" | "deny", source: unknown, names: Map<string, string>) => {
@@ -148,7 +152,14 @@ export function chooseLegacy(sources: Source[]): Source | string[] | null {
 export function recordMigration(file: Raw, source: Source, at: number): Raw {
 	const editors = isMap(file.editors) ? file.editors : {};
 	const simul = isMap(editors.simul) ? editors.simul : {};
-	return { ...file, editors: { ...editors, simul: { ...simul, migrated_from: { path: source.path, sha256: sha256(source.text), at } } } };
+	const { migrated_from: _, ...kept } = simul;
+	const nextSimul = { ...kept, migrated_from: { path: source.path, sha256: sha256(source.text), at } };
+	const nextEditors = { ...editors, simul: nextSimul };
+	const next = { ...file, editors: nextEditors };
+	copyJsonSources(kept, nextSimul, simul);
+	copyJsonSources(editors, nextEditors);
+	copyJsonSources(file, next);
+	return next;
 }
 function migrationHash(file: SpheresFile): { path: string; digest: string; changed: boolean } | null {
 	if (!file.present || !isMap(file.raw.editors) || !isMap(file.raw.editors.simul)) return null;
@@ -220,6 +231,8 @@ export function migrateSpheresFile(file: string, paths: readonly string[], home:
 	}
 	const target = canonicalPath(linkTarget(file));
 	return withLock(`${source.path}.lock`, () => withLock(`${target}.lock`, () => {
+		if (canonicalPath(linkTarget(file)) !== target)
+			return refusal("migration_refused", "the spheres file target changed while taking the locks");
 		const after = readSpheresFile(target, home);
 		if (!missing(after)) return existing(after);
 		let locked: Source | string[] | null;

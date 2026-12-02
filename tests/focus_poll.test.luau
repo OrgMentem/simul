@@ -210,3 +210,56 @@ assert(table.concat(F.current.focus.view, ",") == "oss" and not F.matches(3), "b
 print("ok   follow_focus off: mode still read, view nil in roster, export and jumps; mapped kept")
 Spheres.which = which
 print("ok   sphere poll: first 30, quiet 0, render 0; linked worktree, remote host, spheres file invalidation and merged rows")
+
+do
+	local Store = require("../lib/spheres_file")
+	Store.reset()
+	local config = "/tmp/focus-test/config/simul/spheres.json"
+	local repo = "/real/one"
+	local marker, git = repo .. "/guide", repo .. "/.git"
+	local files = { [config] = [[{"version":2,"spheres":[
+		{"name":"folder","projects_folder":"/linked-projects"},
+		{"name":"placed"},{"name":"marked","auto_adds":[{"kind":"marker","value":"guide"}]},
+		{"name":"remote","auto_adds":[{"kind":"remote","value":"example.com/shared/*"}]}
+	],"placements":{"/linked-placement":"placed"}}]], [git] = "",
+		[git .. "/config"] = '[remote "origin"]\nurl = https://example.com/private/repo\n' }
+	local paths = { ["/linked-projects"] = "/real/projects", ["/linked-placement"] = "/elsewhere", ["/session-link"] = "/elsewhere" }
+	local seen = {}
+	local fake = { getenv = io.getenv, now = io.now, fs = {
+		exists = function(path)
+			seen[path] = (seen[path] or 0) + 1
+			return files[path] ~= nil
+		end,
+		read = function(path)
+			seen["read:" .. path] = (seen["read:" .. path] or 0) + 1
+			return assert(files[path])
+		end,
+	}, plugin_dir = "/plugin", run = function(argv, _, done)
+		assert(argv[3] == "--folders")
+		local out = {}
+		for i = 4, #argv do table.insert(out, (paths[argv[i]] or argv[i]) .. "\0") end
+		done({ status = 0, stdout = table.concat(out) })
+	end }
+	local active = { { pane = 1, cwd = repo .. "/src" }, { pane = 2, cwd = repo .. "/test" },
+		{ pane = 3, cwd = "/session-link" }, { pane = 4, cwd = "/real/projects/folder" } }
+	local get_io = Store.io
+	Store.io = function() return fake end
+	F.poll(active)
+	Store.io = get_io
+	assert(seen[marker] == 1 and seen["read:" .. git] == 1 and seen["read:" .. git .. "/config"] == 1,
+		"subfolders share Git and marker facts")
+	F.poll(active)
+	assert(F.current.spheres[4][1] == "folder", "a configured projects folder resolves through a link")
+	assert(F.current.spheres[3][1] == "placed", "a placement key and agent folder resolve to the same path")
+	assert(F.current.spheres[1][1] == nil, "the project initially has no matching marker or remote")
+	files[marker] = ""
+	F.poll(active)
+	F.poll(active)
+	assert(F.current.spheres[1][1] == "marked" and F.current.spheres[2][1] == "marked",
+		"both subfolders see a new marker after its real path resolves")
+	files[git .. "/config"] = '[remote "origin"]\nurl = https://example.com/shared/repo\n'
+	F.poll(active)
+	assert(F.current.spheres[1][1] == "remote", "the next poll sees the new Git remote")
+	assert(seen[marker] == 5 and seen["read:" .. git .. "/config"] == 5, "each poll refreshes the root facts once")
+	print("ok   configured links and per-poll root facts")
+end

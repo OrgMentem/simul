@@ -85,7 +85,7 @@ function V.resolve(roster: any)
 	local restored = roster.focus_restored
 	roster.focus_restored = nil
 	if previous == nil and restored ~= nil then
-		if restored.identity == identity then
+		if restored.legacy_choose or restored.identity == identity then
 			roster.focus_override = restored.override
 		elseif follow and restored.identity ~= "off" then
 			roster.focus_ended = { override = restored.override, mode = file.mode }
@@ -128,6 +128,9 @@ function V.dump(roster: any, array: (any) -> any): any?
 	elseif roster.focus_restored ~= nil then
 		identity, override = roster.focus_restored.identity, roster.focus_restored.override
 	end
+	if roster.focus_view == nil and roster.focus_restored ~= nil and roster.focus_restored.legacy_choose then
+		return { identity = identity, legacy_choose = true }
+	end
 	if identity == nil or override == nil then return nil end
 	local function names(list: { string }?): any?
 		return if list ~= nil then array(table.clone(list)) else nil
@@ -137,9 +140,12 @@ function V.dump(roster: any, array: (any) -> any): any?
 end
 
 -- The record V.dump saved, or nil when it is not one. V.resolve gives it back.
-function V.load(saved: any): { identity: string, override: any }?
+function V.load(saved: any): { identity: string, override: any, legacy_choose: boolean? }?
 	local raw = if type(saved) == "table" then saved.focus else nil
-	if type(raw) ~= "table" or type(raw.identity) ~= "string" then return nil end
+	if type(raw) ~= "table" then return nil end
+	local saved_identity: any = (raw :: any).identity
+	if type(saved_identity) ~= "string" then return nil end
+	local identity = saved_identity :: string
 	local function names(list: any): { string }?
 		if type(list) ~= "table" then return nil end
 		local out = {}
@@ -148,10 +154,14 @@ function V.load(saved: any): { identity: string, override: any }?
 		end
 		return out
 	end
-	if raw.all == true then return { identity = raw.identity, override = { all = true, before = names(raw.before) } } end
+	if raw.all == true then return { identity = identity, override = { all = true, before = names(raw.before) } } end
 	local spheres = names(raw.spheres)
-	-- The old saved choice does not carry over.
-	return { identity = raw.identity, override = if spheres then { spheres = spheres } else { all = true } }
+	if spheres then return { identity = identity, override = { spheres = spheres } } end
+	-- A v1 Choose does not carry its selection or its direct Focus identity.
+	if raw.legacy_choose == true or type(raw.areas) == "table" then
+		return { identity = identity, override = { all = true }, legacy_choose = true }
+	end
+	return nil
 end
 
 -- "Stop following Focus" (lib/focus_controls.luau): after the roster turned
@@ -321,7 +331,7 @@ function V.prepare(roster: any, past: any, layers: any)
 	if list == nil or roster.focus_view == nil then roster.focus_folders = nil; return end
 	local cache = roster.focus_folders
 	if cache == nil or cache.text ~= list.focus_spheres_file or cache.home ~= list.focus_home then
-		cache = { text = list.focus_spheres_file, home = list.focus_home, reg = Spheres.read(list.focus_spheres_file, list.focus_home), spheres = {}, real = {} }
+		cache = { text = list.focus_spheres_file, home = list.focus_home, reg = Spheres.read(list.focus_spheres_file, list.focus_home), spheres = {}, real = {}, markers = {}, pending_markers = {} }
 		roster.focus_folders = cache
 	end
 	local spheres = table.clone(list.folder_spheres or {})
@@ -329,19 +339,37 @@ function V.prepare(roster: any, past: any, layers: any)
 	local fs = if t then t.fs else nil
 	local roots: { [string]: Spheres.RootFacts } = {}
 	local paths: { string } = {}
+	local markers: { string } = {}
+	local function resolve(path: string): string?
+		if t ~= nil and cache.real[path] == nil then
+			cache.real[path] = path
+			table.insert(paths, path)
+		end
+		return cache.real[path]
+	end
+	local function marker_path(path: string): string?
+		if not cache.pending_markers[path] then
+			cache.pending_markers[path] = true
+			table.insert(markers, path)
+		end
+		return cache.markers[path]
+	end
+	if cache.canonical == nil then cache.canonical = Spheres.canonical(cache.reg, resolve) end
+	local reg = cache.canonical
+	local dynamic = reg.has_remotes or next(reg.markers) ~= nil
 	local function folder(cwd: string, anchor: string?)
 		if spheres[cwd] ~= nil then return end
 		local key = cwd .. "\0" .. (anchor or "")
-		local hit = cache.spheres[key]
+		local hit = if dynamic then nil else cache.spheres[key]
 		if hit == nil then
-			local cwd_real, anchor_real = cache.real[cwd], if anchor ~= nil then cache.real[anchor] else nil
-			if t ~= nil and #cache.reg.spheres > 0 then
-				if cwd_real == nil then cache.real[cwd] = cwd; table.insert(paths, cwd) end
-				if anchor ~= nil and anchor_real == nil then cache.real[anchor] = anchor; table.insert(paths, anchor) end
+			local cwd_real, anchor_real = cwd, anchor
+			if #reg.spheres > 0 then
+				cwd_real = resolve(cwd) or cwd
+				if anchor ~= nil then anchor_real = resolve(anchor) or anchor end
 			end
-			local facts = Spheres.project_facts(cwd_real or cwd, anchor_real or anchor, fs, cache.reg, roots)
-			hit = Spheres.display_names(facts, cache.reg, cache.home or "")
-			cache.spheres[key] = hit
+			local facts = Spheres.project_facts(cwd_real, anchor_real, fs, reg, roots, marker_path)
+			hit = Spheres.display_names(facts, reg, cache.home or "")
+			if not dynamic then cache.spheres[key] = hit end
 		end
 		spheres[cwd] = hit
 	end
@@ -359,8 +387,16 @@ function V.prepare(roster: any, past: any, layers: any)
 			for path, real in found do
 				if path ~= real then
 					cache.real[path] = real
+					cache.canonical = nil
 					cache.spheres = {}
 				end
+			end
+		end)
+	end
+	if #markers > 0 then
+		Store.real_folders(Store.io(), markers, function(found)
+			for _, path in markers do
+				cache.markers[path], cache.pending_markers[path] = found[path], nil
 			end
 		end)
 	end

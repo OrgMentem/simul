@@ -1046,13 +1046,14 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 			if S.saving[control] ~= nil then return true end
 			local removed: any = nil
 			B.write(ctx, ROW.list, function(tree: any): string?
+				removed = nil
 				local retained = Spheres.editor_value(tree, "pattern-kept:" .. name)
 				local on = RP.read(tree).spheres[name]
 				local last = Spheres.editor_value(tree, "last") == name
-				local node, at = Spheres.remove(tree, name)
+				local node, at, references = Spheres.remove(tree, name)
 				if node ~= nil then
 					if last then Spheres.set_editor(tree, "last", nil) end
-					removed = { node = node, at = at, name = name, retained = retained, on = on, last = last }
+					removed = { node = node, at = at, name = name, retained = retained, on = on, last = last, references = references }
 				end
 				return nil
 			end, function(ok)
@@ -1064,7 +1065,7 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 		if removed ~= nil then
 			S.removed = nil
 			B.write(ctx, ROW.list, function(tree: any): string?
-				local why = Spheres.insert(tree, J.copy(removed.node), removed.at)
+				local why = Spheres.insert(tree, J.copy(removed.node), removed.at, removed.references)
 				if why == nil and removed.on then RP.set_sphere(tree, removed.name, true) end
 				if why == nil and removed.retained ~= nil then
 					Spheres.set_editor(tree, "pattern-kept:" .. removed.name, removed.retained)

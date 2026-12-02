@@ -2679,7 +2679,7 @@ local function bring_back(cx: WindowCx, pane: number): boolean
 		moved = true
 	end
 	if not moved then
-		moved = worked("arrange", function()
+		moved = worked("place in tab", function()
 			return cx.layout:arrange({ session = session, tabs = { { blocks = { pane } } }, rest = "keep" })
 		end)
 	end

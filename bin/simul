@@ -36,6 +36,7 @@ import {
 } from "../spheres/src/index.ts";
 import { doctor } from "../spheres/src/doctor.ts";
 import { whyCli } from "../spheres/src/why-cli.ts";
+import { copyUnchangedJsonSources, stringifyJsonSources } from "../spheres/src/json-text.ts";
 
 const HOME = os.homedir();
 const F = files();
@@ -70,6 +71,10 @@ function loadSpheresFile(): SpheresFile {
 	migrationReport(result);
 	const r = result.file;
 	if (!r.present && r.reason !== "no file") console.error(`simul: spheres file: ${r.reason}`);
+	for (const { code, at } of r.problems) {
+		if (!r.present && code === r.reason && !at) continue;
+		console.error(`simul: spheres file: ${code}${at ? ` at ${at}` : ""}`);
+	}
 	return r;
 }
 function ensureWritableMigration(create: boolean): SpheresFile {
@@ -232,8 +237,10 @@ function cmdImport(args: string[]): number {
 	const entries = readImportYml(from);
 	const registry = ensureWritableMigration(!dry);
 	if (dry) {
-		const { raw } = seedMerge(registry.present ? registry.raw : null, "import", entries, HOME);
-		console.log(JSON.stringify(raw, null, 2));
+		const start = registry.present ? registry.raw : null;
+		const { raw } = seedMerge(start, "import", entries, HOME);
+		copyUnchangedJsonSources(start, raw);
+		console.log(stringifyJsonSources(raw, 2));
 		return 0;
 	}
 	let changes: ReturnType<typeof seedMerge>["changes"] = [];

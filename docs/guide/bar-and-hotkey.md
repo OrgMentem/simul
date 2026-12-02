@@ -13,6 +13,9 @@ or press the hotkey to go to an agent.
 5. Source the item script from `sketchybarrc`.
 6. Load the Hammerspoon module below to enable clicks and the hotkey.
 
+After you update Simul, copy `plugins/simul.sh` again as in step 3.
+The old script rejects attention schema 3 and hides the item.
+
 The first marker sits closest to the notch. The bar shows up to six lines and
 three dots in queue order. A crew has one marker, for its member that is first
 in the queue, as its card in the Agents view. `+n` counts the agents without a marker.
@@ -114,7 +117,7 @@ One Tern window supplies the queue. Here is a schema 3 example:
 | `deadline`, `ttl` | Cache expiry in Unix seconds and cache lifetime in seconds. Both are `null` when the lifetime is unknown. |
 | `since` | Time the agent began waiting or finished its turn, in Unix seconds. |
 | `seen` | Whether you have seen the agent since then. Treat a missing field as `false`. |
-| `queue[].spheres` | The holding spheres of a queue entry, in [match order](../reference/spheres-file.md#3-which-spheres-hold-a-folder). An empty array means none. |
+| `queue[].spheres` | An array with the entry's [display sphere](../reference/spheres-file.md#3-which-spheres-hold-a-folder). The array is empty for Other, including Other by hand. |
 
 A focused pane can remain unseen if its turn ended behind another app.
 Tern clears its alert when you look. Simul replaces the file atomically

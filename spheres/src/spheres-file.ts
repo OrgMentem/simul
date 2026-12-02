@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import { normalize } from "./paths.ts";
+import { parseJsonSources } from "./json-text.ts";
 
 export type Raw = Record<string, unknown>;
 export type ItemKind = "model" | "provider" | "tool" | "skill" | "mcp" | "agent" | "extension";
@@ -105,6 +106,8 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 		const base = `/spheres/${index}`;
 		const refs = (key: "also_use" | "allow" | "deny") => {
 			const out = new Set<string>();
+			if (key !== "also_use" && entry[key] !== undefined && !Array.isArray(entry[key]))
+				report("unknown_list", `${base}/${key}`, key === "deny" ? { sphere: name } : undefined);
 			for (const [i, v] of array(entry[key]).entries()) {
 				const at = `${base}/${key}/${i}`;
 				if (key === "also_use") {
@@ -154,7 +157,7 @@ export function spherePointer(file: Extract<SpheresFile, { present: true }>, nam
 }
 export function parseSpheresFile(text: string | null, home: string): SpheresFile {
 	if (text === null) return { present: false, reason: "no file", problems: [] };
-	try { return spheresFileFrom(JSON.parse(text), home); }
+	try { return spheresFileFrom(parseJsonSources(text), home); }
 	catch { return unavailable("invalid_file"); }
 }
 export function readSpheresFile(file: string, home: string): SpheresFile {

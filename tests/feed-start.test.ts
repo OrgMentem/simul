@@ -4,6 +4,15 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { mock } from "bun:test";
+
+// Standalone Bun has no omp runtime. Give the formatter omp's model shape.
+mock.module("@oh-my-pi/pi-coding-agent/config/model-resolver", () => ({
+	formatModelStringWithRouting(model: Model) {
+		const upstream = model.compat?.openRouterRouting.only[0];
+		return `${model.provider}/${model.id}${upstream ? `@${upstream}` : ""}`;
+	},
+}));
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-feed-start-"));
 const previous = process.env.SIMUL_FEED_DIR;
@@ -33,7 +42,8 @@ const roles: Record<string, string> = {
 	routed: "router/sonnet@anthropic:high",
 	policy: "router/sonnet@anthropic:high,fixture/glm:max",
 };
-const catalog: Record<string, { provider: string; id: string; pin?: string }> = {
+type Model = { provider: string; id: string; compat?: { openRouterRouting: { only: string[] } } };
+const catalog: Record<string, Model> = {
 	"fixture/opus": { provider: "fixture", id: "opus" },
 	"fixture/sol": { provider: "fixture", id: "sol" },
 	"fixture/nokey": { provider: "fixture", id: "nokey" },
@@ -41,7 +51,8 @@ const catalog: Record<string, { provider: string; id: string; pin?: string }> = 
 	"local/custom:latest": { provider: "local", id: "custom:latest" },
 	// A literal id that ends like a thinking level.
 	"fixture/glm:max": { provider: "fixture", id: "glm:max" },
-	"router/sonnet@anthropic": { provider: "router", id: "sonnet", pin: "@anthropic" },
+	"router/sonnet@anthropic": { provider: "router", id: "sonnet", compat: { openRouterRouting: { only: ["anthropic"] } } },
+	"openrouter/vendor/sonnet@anthropic": { provider: "openrouter", id: "vendor/sonnet", compat: { openRouterRouting: { only: ["anthropic"] } } },
 };
 
 function harness(branch: Entry[] = []) {
@@ -51,12 +62,13 @@ function harness(branch: Entry[] = []) {
 		on() {},
 		pi: { settings: { getModelRole: (role: string) => roles[role] } },
 		// omp's setModel records the model under role `default`.
-		async setModel(model: { provider: string; id: string; pin?: string }) {
+		async setModel(model: Model) {
 			calls.push(`model ${model.provider}/${model.id}`);
 			if (model.id === "nokey") return false;
-			branch.push({ type: "model_change", role: "default", model: `${model.provider}/${model.id}${model.pin ?? ""}` });
+			const upstream = model.compat?.openRouterRouting.only[0];
+			branch.push({ type: "model_change", role: "default", model: `${model.provider}/${model.id}${upstream ? `@${upstream}` : ""}` });
 			// The pinned fixture model cannot run the session's level: omp records a thinking change after the model.
-			if (model.pin !== undefined) branch.push({ type: "thinking_level_change" });
+			if (upstream !== undefined) branch.push({ type: "thinking_level_change" });
 			return true;
 		},
 		setThinkingLevel(level: string) { calls.push(`level ${level}`); },
@@ -75,7 +87,7 @@ function harness(branch: Entry[] = []) {
 
 try {
 	// After the env above: the module reads its feed folder and start once, at load.
-	const { default: install, startOn } = await import("../omp/simul-feed.ts");
+	const { default: install, startOn, startSelection } = await import("../omp/simul-feed.ts");
 	assert.equal(process.env.SIMUL_START_MODEL, undefined, "the start model leaves the environment at load");
 	assert.equal(process.env.SIMUL_START_THINKING, undefined, "so does the start level");
 
@@ -98,7 +110,7 @@ try {
 
 	const run = async (start: { model: string | null; thinking: string | null }, branch: Entry[] = []) => {
 		const h = harness(branch);
-		await startOn(h.api as never, h.ctx as never, start);
+		await startOn(h.api as never, h.ctx as never, start, start.model === null ? null : startSelection(h.api as never, start.model));
 		return h;
 	};
 
@@ -134,18 +146,43 @@ try {
 	assert.match(h.notes[0] ?? "", /could not start on fixture\/missing/);
 
 	// The bridge writes no branch entry. omp's own initial entries are enough.
-	for (const allowed of ["router/sonnet", "fixture/glm:max", null]) {
+	for (const allowed of ["router/sonnet@anthropic", "fixture/glm:max", null]) {
 		const checked: string[] = [];
 		publishPolicy("applied", undefined, ref => {
 			checked.push(ref);
 			return ref === allowed;
 		});
 		h = await run({ model: "policy", thinking: null }, [{ type: "model_change" }, { type: "thinking_level_change" }]);
-		assert.deepEqual(checked, allowed === "router/sonnet" ? [allowed] : ["router/sonnet", "fixture/glm:max"]);
-		assert.deepEqual(h.calls, allowed === "router/sonnet"
+		assert.deepEqual(checked, allowed === "router/sonnet@anthropic" ? [allowed] : ["router/sonnet@anthropic", "fixture/glm:max"]);
+		assert.deepEqual(h.calls, allowed === "router/sonnet@anthropic"
 			? ["model router/sonnet", "entry router/sonnet@anthropic policy", "level high"]
 			: allowed === "fixture/glm:max" ? ["model fixture/glm:max", "entry fixture/glm:max policy"] : []);
 		if (allowed === null) assert.match(h.notes[0] ?? "", /sphere policy denies all resolved candidates/);
+	}
+	for (const ref of ["router/sonnet@anthropic", "openrouter/vendor/sonnet@anthropic"]) {
+		publishPolicy("applied", undefined, candidate => candidate !== ref);
+		h = await run({ model: `${ref}:high`, thinking: null });
+		assert.deepEqual(h.calls, [], `a deny for ${ref} alone stops the start`);
+	}
+
+	for (const policyFirst of [true, false]) {
+		roles.rewritten = "fixture/opus";
+		process.env.SIMUL_START_MODEL = "rewritten";
+		const { default: installFresh } = await import(`../omp/simul-feed.ts?policy-first=${policyFirst}`);
+		const { api, ctx, calls, notes } = harness([{ type: "model_change" }]);
+		let start: ((event: unknown, ctx: unknown) => unknown) | undefined;
+		installFresh({
+			...api,
+			on(name: string, handler: (event: unknown, ctx: unknown) => unknown) { if (name === "session_start") start = handler; },
+		});
+		const live = { ...ctx, mode: "tui", agent: { kind: "main" }, cwd: dir, setTimeout: () => 0, setInterval: () => 0, clearTimer() {} };
+		publishPolicy("applied", undefined, ref => ref !== "fixture/opus");
+		const rewriteRole = () => { roles.rewritten = "fixture/sol"; };
+		if (policyFirst) rewriteRole();
+		await start!({}, live);
+		if (!policyFirst) rewriteRole();
+		assert.deepEqual(calls, [], `the denied role must not start on its retry candidate (policy first: ${policyFirst})`);
+		assert.match(notes[0] ?? "", /sphere policy denies all resolved candidates/);
 	}
 	delete globals[policyKey];
 
@@ -179,11 +216,11 @@ try {
 		const file = path.join(config, name);
 		fs.mkdirSync(path.dirname(file), { recursive: true });
 		fs.writeFileSync(file, "not JSON");
-		const configured = await startFeed();
-		assert.deepEqual(configured.read().sphere_policy, fallback, name);
+		feed.heartbeat();
+		assert.deepEqual(feed.read().sphere_policy, fallback, name);
 		fs.unlinkSync(file);
-		configured.heartbeat();
-		assert.deepEqual(configured.read().sphere_policy, fallback, "the feed caches file existence at start");
+		feed.heartbeat();
+		assert.deepEqual(feed.read().sphere_policy, absent, "the feed sees the file disappear too");
 	}
 	const active = await startFeed();
 	let rev = active.read().rev;
@@ -213,7 +250,7 @@ try {
 	}
 	h = await run({ model: "smol", thinking: null }, [{ type: "model_change" }]);
 	h = harness(h.ctx.sessionManager.getBranch());
-	await startOn(h.api as never, h.ctx as never, { model: "slow", thinking: null });
+	await startOn(h.api as never, h.ctx as never, { model: "slow", thinking: null }, startSelection(h.api as never, "slow"));
 	assert.deepEqual(h.calls, [], "a second start of the same session (a restore before any prompt) does nothing");
 	console.log("ok   start: a restore, resume or fork keeps the session's own model and level");
 	h = await run({ model: "smol", thinking: "high" }, [{ type: "model_change" }, { type: "thinking_level_change" }]);

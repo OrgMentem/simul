@@ -229,12 +229,13 @@ function idle(t: Tree): boolean {
 }
 
 /**
- * The spheres file defines no model policy: no restricted list names a model pattern, and no sphere names a deny. Then
- * the model checks leave every model to omp, also one that the person's own `disabledProviders` denies.
+ * No model policy means no restricted model pattern and no sphere deny that names a model or provider.
+ * In that case the model checks leave every model to omp.
  */
 export function noModelPolicy(t: Tree): boolean {
 	const reg = t.classContext.spheresFile;
-	return t.rule.restricted.length === 0 && (!reg.present || reg.spheres.every(d => d.deny.length === 0));
+	return t.rule.restricted.length === 0 && (!reg.present || reg.spheres.every(d =>
+		d.deny.every(name => !reg.lists[name]?.items.some(item => item.startsWith("model:") || item.startsWith("provider:")))));
 }
 
 /** `tool_call`: dev/spheres/design-history.md §4. Never throws: a throw of its own blocks the tool with the message. */
@@ -292,7 +293,7 @@ export function touch(t: Tree, tool: string, input: unknown, cwd: string): Promi
 			await Promise.all([...t.sessions.values()].map(entry => entry.filterTools?.()));
 			const moves: { entry: Entry; from: string; to: ModelRef }[] = [];
 			let failure: string | null = null;
-			for (const entry of t.sessions.values()) {
+			if (t.modelPolicy) for (const entry of t.sessions.values()) {
 				const cur = entry.model();
 				if (!cur || modelAllowed(t.name(cur), plan)) continue;
 				const to = strict(t, entry, plan);

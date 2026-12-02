@@ -6170,6 +6170,56 @@ return {
   "about": "Resolve the legacy sources and compare the migrated file and stable report entries.",
   "cases": [
     {
+      "name": "Bare home becomes a valid projects folder",
+      "home": "/home/user",
+      "spheres_file": null,
+      "sources": {
+        "simul": {"path": "/home/user/.config/simul/areas.json", "text": "{\"version\":1,\"areas\":[{\"name\":\"home\",\"paths\":[\"~\"]}]}"},
+        "agent_areas": null
+      },
+      "operations": [{"trigger":"reader","effect":"memory"}],
+      "expect": {
+        "file": {"version":2,"spheres":[{"name":"home","projects_folder":"~/"}]},
+        "report": [
+          {"code":"version_changed","from":"/version","to":"/version"},
+          {"code":"key_renamed","from":"/areas","to":"/spheres"},
+          {"code":"path_spelling_changed","from":"/areas/0/paths/0","to":"/spheres/0/projects_folder"},
+          {"code":"path_became_projects_folder","from":"/areas/0/paths/0","to":"/spheres/0/projects_folder"}
+        ]
+      }
+    },
+    {
+      "name": "Refuse a v1 entry with a v2 policy key",
+      "home": "/home/user",
+      "spheres_file": null,
+      "sources": {
+        "simul": {"path": "/home/user/.config/simul/areas.json", "text": "{\"version\":1,\"areas\":[{\"name\":\"source\",\"auto_adds\":[],\"also_use\":[]}]}"},
+        "agent_areas": null
+      },
+      "operations": [{"trigger":"reader","effect":"refused"},{"trigger":"host","effect":"refused"}],
+      "expect": {
+        "file": null, "report": [], "state": "unavailable", "reason": "migration_refused",
+        "problems": [{"code":"v1_key_collides","at":"/areas/0/auto_adds"}]
+      }
+    },
+    {
+      "name": "Accept U+007F in a v1 string",
+      "home": "/home/user",
+      "spheres_file": null,
+      "sources": {
+        "simul": {"path": "/home/user/.config/simul/areas.json", "text": "{\"version\":1,\"areas\":[],\"note\":\"before\u007fafter\"}"},
+        "agent_areas": null
+      },
+      "operations": [{"trigger":"reader","effect":"memory"}],
+      "expect": {
+        "file": {"version":2,"spheres":[],"note":"before\u007fafter"},
+        "report": [
+          {"code":"version_changed","from":"/version","to":"/version"},
+          {"code":"key_renamed","from":"/areas","to":"/spheres"}
+        ]
+      }
+    },
+    {
       "name": "Readers convert in memory; migration by host or writing CLI commands creates the file",
       "home": "/home/user",
       "spheres_file": null,

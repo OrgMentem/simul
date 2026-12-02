@@ -40,8 +40,8 @@ export function isReport(x: unknown): x is WhyReport {
 	if (a !== null && !(isRec(a) && recs(a.bundles) && recs(a.remove) && recs(a.settings) && recs(a.writes) && strs(a.warnings))) return false;
 	const p = x.policy;
 	const policyOk =
-		p === null || (isRec(p) && p.modelPolicy === false) ||
-		(isRec(p) && p.modelPolicy === true && (p.broken === null || typeof p.broken === "string") && span(p.allow) && span(p.deny) &&
+		p === null || (isRec(p) && p.modelPolicy === false && !Object.hasOwn(p, "touches")) ||
+		(isRec(p) && typeof p.modelPolicy === "boolean" && (p.broken === null || typeof p.broken === "string") && span(p.allow) && span(p.deny) &&
 			recs(p.restricted) && p.restricted.every((q: Record<string, any>) => strs(q.lists) && isRec(q.models) && isRec(q.models.byProvider)) &&
 			recs(p.denyInForce) && p.denyInForce.every((l: Record<string, any>) => strs(l.spheres) && recs(l.patterns) && l.patterns.every((q: Record<string, any>) => isRec(q.models) && isRec(q.models.byProvider))) &&
 			recs(p.touches) && p.touches.every((t: Record<string, any>) => strs(t.spheres) && strs(t.dropped) && strs(t.added)) && recs(p.writes));

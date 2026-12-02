@@ -2,8 +2,10 @@ import { expect, mock, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { POLICY_BRIDGE, type PolicyBridge, type Raw, type WhyReport } from "../src/index.ts";
+import * as workerThreads from "node:worker_threads";
+import { POLICY_BRIDGE, whyText, type PolicyBridge, type Raw, type WhyReport } from "../src/index.ts";
 import { fakeRoles } from "./roles.ts";
+import { isReport } from "../src/why-cli.ts";
 
 const pool = ["studio/locked", "studio/open", "local/safe"];
 const models = pool.map(ref => {
@@ -39,7 +41,7 @@ mock.module("@oh-my-pi/pi-coding-agent/config/registry", () => ({
 }));
 mock.module("@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots", () => ({ injectOmpExtensionCliRoots() {} }));
 mock.module("@oh-my-pi/pi-coding-agent/extensibility/extensions/loader", () => ({
-	discoverExtensionPaths: async () => [],
+	discoverExtensionPaths: async (paths: string[], _cwd: string, _disabled: string[], options?: { ambient: boolean }) => options?.ambient === false ? paths : [],
 	importExtensionModule() { throw new Error("this fixture should not load a bundle module"); },
 }));
 mock.module("@oh-my-pi/pi-utils", () => ({ getWorktreesDir: () => "/no-task-copies" }));
@@ -51,7 +53,7 @@ mock.module("../extension/roles.ts", () => ({
 const { default: extension } = await import("../extension/simul-spheres.ts");
 
 type Handler = (event: Raw, ctx: object) => unknown;
-function host(cwd: string, opts: { loaded?: boolean } = {}) {
+function host(cwd: string, opts: { loaded?: boolean; child?: boolean } = {}) {
 	const settings: FakeSettings = {
 		base: {
 			modelRoles: { default: "studio/locked" }, "retry.fallbackChains": { default: ["studio/open", "local/safe"] },
@@ -68,7 +70,7 @@ function host(cwd: string, opts: { loaded?: boolean } = {}) {
 	let current = models[0];
 	let command!: { handler(args: string, ctx: object): Promise<void> };
 	const ctx = {
-		cwd, agent: { id: "main", kind: "main" }, hasUI: true, ui: { notify: (line: string) => notices.push(line) },
+		cwd, agent: { id: opts.child ? "child" : "main", kind: opts.child ? "sub" : "main" }, hasUI: true, ui: { notify: (line: string) => notices.push(line) },
 		modelRegistry: { getAvailable: () => models, awaitInitialBackgroundRefresh: () => Promise.resolve(), isBackgroundRefreshPending: () => false },
 		models: { current: () => current, list: () => models, resolve: (s: string) => {
 			const ref = s === "@default" ? (settingsRead(settings, "modelRoles").value as Record<string, string>).default : s;
@@ -102,7 +104,7 @@ function host(cwd: string, opts: { loaded?: boolean } = {}) {
 
 async function scratch(run: (dir: string, file: string) => Promise<void>) {
 	const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "spheres-extension-")));
-	const prior = new Map(["XDG_CONFIG_HOME", "SIMUL_SPHERES", "SIMUL_SPHERES_STARTUP", "SIMUL_SPHERES_MODULES", "SIMUL_SPHERES_TEST_FAULT"].map(key => [key, process.env[key]]));
+	const prior = new Map(["XDG_CONFIG_HOME", "SIMUL_SPHERES", "SIMUL_SPHERES_STARTUP", "SIMUL_SPHERES_MODULES", "SIMUL_SPHERES_TOOL_POLICY", "SIMUL_SPHERES_TEST_FAULT"].map(key => [key, process.env[key]]));
 	delete process.env.SIMUL_SPHERES;
 	delete process.env.SIMUL_SPHERES_TEST_FAULT;
 	const file = path.join(dir, "simul", "spheres.json");
@@ -166,6 +168,59 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 	} finally { await next.emit("session_shutdown"); }
 }));
 
+test("a worker uses the parent start tool policy and does not narrow on touch", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
+	fs.mkdirSync(cwd); fs.mkdirSync(other);
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "work", projects_folder: cwd, deny: ["no-grep"] }, { name: "client", projects_folder: other, deny: ["no-read"] }],
+		lists: { "no-grep": { items: ["tool:grep"] }, "no-read": { items: ["tool:read"] } },
+	}));
+	const parent = host(cwd);
+	await parent.bind();
+	try {
+		await parent.emit("session_start");
+		expect(await parent.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true });
+		const child = host(other, { child: true });
+		const actual = { ...workerThreads };
+		mock.module("node:worker_threads", () => ({ ...actual, isMainThread: false }));
+		try { await child.bind(); }
+		finally { mock.module("node:worker_threads", () => actual); }
+		await child.emit("session_start");
+		expect(child.toolChanges).toEqual([["read", "write"]]);
+		expect(await child.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true, reason: expect.stringContaining("no-grep") });
+		expect(await child.emit("tool_call", { toolName: "read", input: { path: touched } })).toBeUndefined();
+		expect(child.toolChanges).toEqual([["read", "write"]]);
+	} finally { await parent.emit("session_shutdown"); }
+}));
+
+test("a file touch finds its folder marker and /why reports tool-only narrowing", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
+	fs.mkdirSync(cwd); fs.mkdirSync(other);
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	fs.writeFileSync(path.join(other, "project.marker"), "");
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "client", projects_folder: null, auto_adds: [{ kind: "marker", value: "project.marker" }], deny: ["no-read"] }],
+		lists: { "no-read": { items: ["tool:read"] } },
+	}));
+	const h = host(cwd);
+	await h.bind();
+	try {
+		await h.emit("session_start");
+		expect(await h.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("no-read") });
+		const report = await h.report();
+		expect(isReport(report)).toBe(true);
+		expect(report.policy).toMatchObject({
+			modelPolicy: false, deny: { start: [], now: ["no-read"] },
+			touches: [{ path: touched, spheres: ["client"], dropped: [], added: ["no-read"] }],
+		});
+		expect(whyText(report, dir)).toContain("added deny no-read");
+		expect(h.toolChanges).toEqual([["write", "grep"]]);
+	} finally { await h.emit("session_shutdown"); }
+}));
+
 for (const [reason, state, input] of [
 	[undefined, "not_configured", null],
 	["wrong_version", "unavailable", { version: 3, spheres: [] }],
@@ -188,6 +243,28 @@ test("a loaded extension keeps deny_skipped even when start-only settings change
 		await checkState(h, "degraded", "deny_skipped");
 		expect(h.settings.overlay.disabledExtensions).toEqual(["extension-module:runner"]);
 	} finally { await h.emit("session_shutdown"); }
+}));
+
+test("an explicit hook-only module cannot be unloaded and degrades the policy", () => scratch(async (dir, file) => {
+	const hook = path.join(dir, "hooks-only.ts");
+	fs.writeFileSync(hook, 'export default pi => pi.on("session_start", () => {});');
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["x"] }], lists: { x: { items: ["extension:hooks-only"] } } }));
+	const h = host(dir);
+	process.argv.push(`--extension=${hook}`);
+	try { await h.bind(); }
+	finally { process.argv.pop(); }
+	try {
+		await h.emit("session_start");
+		await checkState(h, "degraded", "deny_skipped");
+	} finally { await h.emit("session_shutdown"); }
+}));
+
+test("a non-array deny on the start sphere degrades the policy", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: "x" }], lists: { x: { items: ["tool:grep"] } } }));
+	const h = host(dir);
+	await h.bind();
+	try { await h.emit("session_start"); await checkState(h, "degraded", "deny_skipped"); }
+	finally { await h.emit("session_shutdown"); }
 }));
 
 for (const reason of ["plan_failed", "rewrite_failed", "rollback_failed"] as const)

@@ -8,17 +8,27 @@ export type Change =
 	| { kind: "rename"; from: string; to: string }
 	| { kind: "unmark"; name: string };
 
-/** Seed or import by normalized projects folder; keep existing path spelling and keys. */
+/** Seed or import by projects folder, or by the first folder auto-add when it is null. */
 export function seedMerge(start: Raw | null, source: "seed" | "import", entries: Entry[], home: string): { raw: Raw; changes: Change[] } {
 	if (start && start.owner !== "tools") throw new Refused("owner-hand", "programs do not write a hand-owned spheres file");
 	const raw: Raw = start ? structuredClone(start) : { version: 2, owner: "tools", spheres: [] };
 	const spheres = array(raw.spheres);
 	const changes: Change[] = [];
 	const taken = (n: string, except?: Raw) => spheres.some(d => isMap(d) && d !== except && d.name === n);
+	const mergeKey = (sphere: Raw) => {
+		const p = folderPath(sphere.projects_folder, home);
+		if (p !== null || sphere.projects_folder !== null) return p;
+		for (const add of array(sphere.auto_adds)) {
+			if (!isMap(add) || add.kind !== "folder") continue;
+			const folder = folderPath(add.value, home);
+			if (folder !== null) return folder;
+		}
+		return null;
+	};
 	for (const e of entries) {
-		const first = folderPath(e.projects_folder, home);
+		const first = mergeKey(e);
 		if (first === null || !NAME_RE.test(e.name)) continue;
-		const found = spheres.find((d): d is Raw => isMap(d) && folderPath(d.projects_folder, home) === first);
+		const found = spheres.find((d): d is Raw => isMap(d) && mergeKey(d) === first);
 		if (!found) {
 			let name = e.name;
 			for (let i = 2; taken(name); i++) {

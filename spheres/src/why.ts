@@ -36,6 +36,7 @@ export interface WhyInput {
 		written: readonly Write[];
 		/** The spheres file defines a model policy (noModelPolicy is false). */
 		modelPolicy: boolean;
+		toolPolicy?: boolean;
 	} | null;
 	/** The session's current model; null when it has none. */
 	model: ModelName | null;
@@ -79,8 +80,9 @@ export interface WhyWrite {
 	now: unknown;
 }
 
-export interface WhyPolicy {
-	modelPolicy: true;
+export type WhyPolicy = ({ modelPolicy: true } | { modelPolicy: false }) & WhyPolicyDetails;
+
+interface WhyPolicyDetails {
 	broken: string | null;
 	/** The pool was read while omp's background model refresh ran: the counts can change (dev/spheres/design-history.md "A model list that grows" §4). */
 	listLoading: boolean;
@@ -101,7 +103,7 @@ export interface WhyReport {
 	warnings: readonly string[];
 	start: { folder: string; spheres: string[]; envSpheres: SpheresChange | null };
 	attach: (AttachSources & { writes: { id: string; before: unknown; now: unknown }[]; warnings: string[] }) | null;
-	/** null with no spheres file; `{ modelPolicy: false }`: the extension acts at startup only. */
+	/** Null when no policy applies; the short form means there are no live policy changes to report. */
 	policy: WhyPolicy | { modelPolicy: false } | null;
 	session: {
 		model: { name: string; allowed: boolean | null } | null;
@@ -154,12 +156,12 @@ export function whyReport(input: WhyInput): WhyReport {
 		warnings: [...plan.warnings],
 	};
 	let policy: WhyReport["policy"] = null;
-	if (tree && !tree.modelPolicy) policy = { modelPolicy: false };
+	if (tree && !tree.modelPolicy && !tree.toolPolicy && !tree.state.touches.length) policy = { modelPolicy: false };
 	else if (tree) {
 		const { state, rule, sources } = tree;
 		const spheresOf = (name: string) => [...new Set([...(own(plan.denySpheres, name) ?? []), ...state.touches.flatMap(t => own(t.denySpheres, name) ?? [])])];
 		policy = {
-			modelPolicy: true,
+			...(tree.modelPolicy ? { modelPolicy: true } : { modelPolicy: false }),
 			broken: tree.broken,
 			listLoading: input.listLoading,
 			allow: { start: [...state.start.allow], now: [...state.allow] },
@@ -223,10 +225,10 @@ export function whyText(r: WhyReport, home: string): string {
 		for (const w of a.warnings) out.push(`warning: ${w}`);
 	}
 	const p = r.policy;
-	if (p && !p.modelPolicy) out.push("model policy: none (no restricted list names a model, no sphere names a deny); the extension acted at startup only");
-	else if (p) {
+	if (p && !p.modelPolicy) out.push("model policy: none");
+	if (p && "touches" in p) {
 		if (p.broken) out.push(`BROKEN: ${p.broken}`);
-		if (p.listLoading) out.push("model list: omp's background refresh is still running; the counts below can change");
+		if (p.modelPolicy && p.listLoading) out.push("model list: omp's background refresh is still running; the counts below can change");
 		out.push(`allow: ${list(p.allow.now)} (at start: ${list(p.allow.start)}); deny: ${list(p.deny.now)} (at start: ${list(p.deny.start)})`);
 		for (const x of p.restricted) out.push(`restricted ${x.pattern} (${x.lists.join(", ")}): ${x.allowedHere ? "allowed here" : "not allowed here"}; ${counted(x.models)}`);
 		for (const l of p.denyInForce) {

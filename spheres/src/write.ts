@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isMap, type Raw } from "./spheres-file.ts";
+import { copyUnchangedJsonSources, parseJsonSources, stringifyJsonSources } from "./json-text.ts";
 
 export type RefusedCode = "owner-hand" | "unreadable" | "lock-busy";
 
@@ -13,7 +14,7 @@ export class Refused extends Error {
 
 /** Two-space JSON with a final newline, via a temp file in the same folder and a rename. */
 export function writeJsonAtomic(file: string, value: unknown): void {
-	writeTextAtomic(file, JSON.stringify(value, null, 2) + "\n");
+	writeTextAtomic(file, stringifyJsonSources(value, 2) + "\n");
 }
 
 /** Text via a temp file in the same folder and a rename. */
@@ -137,7 +138,7 @@ export function readForWrite(file: string): Raw | null {
 export function rawForWrite(file: string, text: string): Raw {
 	let raw: unknown;
 	try {
-		raw = JSON.parse(text);
+		raw = parseJsonSources(text);
 	} catch {
 		throw new Refused("unreadable", `${file} is not JSON; not writing`);
 	}
@@ -151,9 +152,12 @@ export function rawForWrite(file: string, text: string): Raw {
 export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw, opts: { timeoutMs?: number } = {}): Raw {
 	const target = linkTarget(file);
 	return withLock(`${target}.lock`, () => {
-		const next = change(readForWrite(target));
-		rawForWrite(target, JSON.stringify(next));
-		writeJsonAtomic(target, next);
+		const start = readForWrite(target);
+		const next = change(start);
+		copyUnchangedJsonSources(start, next);
+		const text = stringifyJsonSources(next, 2);
+		rawForWrite(target, text);
+		writeTextAtomic(target, text + "\n");
 		return next;
 	}, opts);
 }

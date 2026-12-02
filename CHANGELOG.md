@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.314.4
+
+- **The cold choices stay in view on a short card.** With the phone's
+  keyboard up, a step taken again from its tab showed its tabs, its
+  question and its buttons, and its rows sat out of sight under the
+  buttons. A step now scrolls to its selected row, above the buttons.
+  While a reply is typed, the card's text also gives way to the drawer,
+  as it does when no reply is typed: it kept half the card before.
+
 ## Changes in 0.314.3
 
 - **A role switch from the menu stops on the role.** After a model

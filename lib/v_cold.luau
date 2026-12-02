@@ -796,7 +796,9 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 	-- card, a projects card in its project card), as lib/v_drawer.luau does.
 	local lit_row = rows[ask_cursor(st, step, rows)]
 	local card = if ctx.card_path ~= nil then ctx.card_path(agent) else C.path_card(agent.lane, agent.pane)
-	local lit = if lit_row ~= nil then card .. ".quick.drawer." .. step .. "." .. lit_row else nil
+	-- Where the drawer sits, for the reveal of a step's picked row (show_row).
+	st.base = card .. ".quick.drawer"
+	local lit = if lit_row ~= nil then st.base .. "." .. step .. "." .. lit_row else nil
 	local function way_of(q: Cold.Prices, id: string): any?
 		if id == "keep" then return { id = "keep", price = q.price, after = f.tokens, estimate = false, off = not q.fits } end
 		for _, w in q.ways do if w.id == id then return w end end
@@ -1006,6 +1008,28 @@ local function ask_pick(s: any, pane: number, st: any, item: string, f: Cold.Fac
 	st.cursor = nil
 end
 
+-- The roster's reveal (roster.luau `queue_frame`, "nearest"); wired there.
+V.reveal = function(_roster: any, _path: string) end
+
+-- After a step or a row changes, the step's picked row comes into sight. A
+-- short card (a phone with its keyboard up) has room for the tabs, the
+-- question and the buttons, and a step taken again kept its rows out of
+-- sight under the buttons (user, 2026-12-02: "space gets lost so i cant see
+-- the response options"). The drawer's bottom scroll padding (cold.css)
+-- keeps the row above them. The Review has no rows: its scroll stays.
+local function show_row(roster: any, pane: number)
+	local s = state(roster.ui)
+	local st = s.ask[pane]
+	local agent = agent_of(roster, pane)
+	local f = if agent ~= nil then facts(context(roster), agent) else nil
+	if st == nil or st.base == nil or f == nil or f.summary == nil then return end
+	local steps = ask_steps(f, st)
+	local step = steps[math.clamp(st.tab, 1, #steps)]
+	local rows = ask_rows(f, step, if st.warm ~= true then picked(s, pane, f) else nil)
+	local row = rows[ask_cursor(st, step, rows)]
+	if row ~= nil then V.reveal(roster, st.base .. "." .. step .. "." .. row) end
+end
+
 -- A `select` on the drawer: a step's tab or a row. False when it is not the
 -- drawer's. Its path names the card it sits in; an open crew card in the
 -- agents view draws its picked tab's parts (Crew.card), so there the agent
@@ -1032,6 +1056,7 @@ function V.select(roster: any, ev: any): boolean
 		ask_pick(s, pane, st, item, f)
 	end
 	redraw(roster)
+	show_row(roster, pane)
 	return true
 end
 
@@ -1065,6 +1090,7 @@ local function ask_key(roster: any, key: any): boolean
 	else
 		return false
 	end
+	show_row(roster, pane)
 	return true
 end
 
@@ -1177,7 +1203,10 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		end
 	elseif act == "cold-next" then
 		local st = s.ask[tonumber(value) or -1]
-		if st ~= nil then st.tab, st.cursor = st.tab + 1, nil end
+		if st ~= nil then
+			st.tab, st.cursor = st.tab + 1, nil
+			show_row(roster, tonumber(value) :: number)
+		end
 	elseif act == "cold-pick" then
 		-- The drawer's Done (or Send): its answers, with the role of the model step.
 		local pane_text, way = string.match(value or "", "^(%d+):(%a+)$")

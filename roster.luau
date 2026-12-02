@@ -6821,6 +6821,11 @@ require("./lib/v_cold").calls = function(pane: number): number?
 	return if work ~= nil then work.calls else nil
 end
 
+-- The cold drawer's reveal of a step's picked row (lib/v_cold.luau show_row).
+require("./lib/v_cold").reveal = function(r: any, path: string)
+	queue_frame(r, { path }, nil, "nearest")
+end
+
 -- What the controls of omp's drawer in the open card call (lib/drawer.luau).
 require("./lib/drawer").wire({
 	perform = perform,

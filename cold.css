@@ -90,19 +90,28 @@
    shrink weight dwarfs the drawer's (a weight under 1 would leave space
    unshrunk); then the drawer's steps scroll and its buttons stay at its
    foot (user, 2026-11-21: "i cant scroll to click submit"). The selector
-   outweighs the phone's `.ar-card.is-open > *` and the text's floor. The
+   outweighs the phone's `.ar-card.is-open > *`, the text's floor and the
+   phone's typing rule (cards.css `.ar-app.is-replying`, seven classes),
+   which gave the text an even share with the drawer while the keyboard was
+   up: the text kept half the card and the steps a row (user, 2026-12-02:
+   "space gets lost so i cant see the response options"). `:not(#x)`
+   weighs as an id and matches every card: the bytes a class chain would
+   take are not left under the styles' margin (tests/styles.test.sh). The
    frame takes omp's drawer's place (Tern's own `0 12px 8px` margin moves
    into the frame's) and draws its edge with `::after`: Tern draws a
    scroller's shadow at its scrolled place, so on the drawer the edge slid
    away with the steps. */
-.ar-card.is-open:has(> .ar-cold-ask) > :is(.ar-card-body,.ar-card-scroll) { flex-shrink: 1000; min-height: 18px; }
+.ar-card.is-open:not(#x):has(> .ar-cold-ask) > :is(.ar-card-body,.ar-card-scroll) { flex-shrink: 1000; min-height: 18px; }
 .ar-card.is-open > .ar-cold-ask {
 	position: relative; display: flex; flex: 0 1 auto; min-height: 0; flex-direction: column;
 	margin: 6px 22px 12px; border-radius: 12px; overflow: hidden;
 }
 .ar-cold-ask::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--l1); pointer-events: none; }
+/* The bottom scroll padding keeps a revealed row above the sticky buttons
+   (lib/v_cold.luau show_row): a short card (the keyboard up) put a step's
+   picked row under them, with only its tabs and question in sight. */
 .ar-cold-ask > .sf-col[data-role='omp.editor.ask'] {
-	flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+	flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 0 0 64px;
 	gap: 10px; margin: 0; padding: 10px 6px 0; border: 0; border-radius: 0; box-shadow: none;
 }
 .ar-cold-ask > .sf-col[data-role='omp.editor.ask'] > .sf-row[data-role='omp.actions']:last-child {

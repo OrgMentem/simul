@@ -912,7 +912,8 @@ JSON
 		t click "$edit"
 		sphere_wait '.sph-list' == 2
 		if [ "$size" = phone-side ]; then
-			in_view '.is-sphere-edit .sf-ov-body' '.sph-list:last-child .sph-choices' y
+			# Publishing is the fixture's only list with an Allow choice.
+			in_view '.is-sphere-edit .sf-ov-body' '.sph-list .sph-choices:has(> .ar-btn:nth-child(3))' y
 		fi
 		frame "$size-sheet"
 		off='.sph-list .sph-choices .ar-btn:first-child'

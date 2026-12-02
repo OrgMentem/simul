@@ -97,8 +97,10 @@ nav:
       - The bar item and the hotkey: guide/bar-and-hotkey.md
       - The widget: guide/widget.md
       - Shown areas and Focus: guide/areas-and-focus.md
+      - Agent areas in omp: guide/agent-areas.md
       - Layer providers: reference/layer-providers.md
       - The layout file: reference/layout-file.md
+      - The areas file: reference/areas-file.md
   - How it decides:
       - Why an agent needs you: decides/index.md
       - How the queue is ordered: decides/queue.md

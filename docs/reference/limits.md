@@ -37,6 +37,41 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - A tap on a control behind the layers menu, or a key with the menu up, only closes the menu. A tap past a card's line order list or an ⓘ text closes it and still acts.
 - An ⓘ text near the foot of a sheet can run past the sheet's edge until you scroll.
 
+## Agent areas in omp
+
+See [Agent areas in omp](../guide/agent-areas.md) for what the extension applies.
+
+### Model restrictions
+
+- If the extension fails to load or fails at startup, it blocks no models. Check the omp startup messages and run `agent-areas why`.
+- Model choices made directly in `eval`, live voice or remote memory can skip the model restrictions.
+- An alias that matches none of the patterns in a restricted list does not count as restricted by that list.
+- If you pick a blocked model and no allowed model can replace it, omp warns you but keeps the model.
+- If the `default` role has no allowed model at startup, omp warns you but keeps the starting model.
+- A request already in progress at a touch, including a title request, can still use the old model. It contains no text from after the touch.
+- After a touch, a subagent can still retry on a newly blocked model from the retry chain it received at startup.
+- Before omp's first model refresh completes, a title, compaction, judge or advisor can use the shorter model list.
+- After a later refresh, the restrictions do not account for changes until the next prompt, and a refresh that leaves the model count unchanged does not cause a new check.
+- Do not configure `agent-areas/blocked` as a model. omp uses that name when a role has no allowed model.
+- Simul's classifier does not load the extension. If you restrict its model, first choose a different classifier model in Simul.
+- A `seance` session loads no extension, so it blocks no models and its reads do not count as touches.
+- If a check fails with an error, the extension refuses the tool call or subagent. A failed check of a model you pick cannot stop the prompt.
+- A touch switches a blocked model already in use only in the main session and its normal subagents.
+- A later touch cannot switch the model of an isolated task or a subagent in a worker thread.
+
+### Touches
+
+- The shell tool counts the working folder you specify with `cwd`. In the command, it expands `$HOME` and `${HOME}` in words and in values after `=`, then skips any candidate that still contains `$`.
+  Only absolute or `~` paths other than `/` count in the command, and only if the path exists or its immediate parent exists and is not `/`. Reads inside a script do not count.
+- Reads inside `eval` and MCP servers do not count. An absolute or home-relative path in the input to a custom or MCP tool can count.
+- Text that you paste gives the extension no path and does not count as a touch.
+- A path outside every area does not change the policy. To remove allowances on a touch there, add an area for the folder with no allowances.
+- A call that creates and reads a path in the same call does not count as a touch on that path.
+- A write to a new path in an area does not add its denials.
+- A read of an isolated task's copy counts as a read of the source path only in the main session or a normal subagent.
+- A tool call in an isolated task does not count as a touch. The task keeps the policy it received when it started.
+- A tool call in a subagent in a worker thread does not count as a touch.
+
 ## Other windows and agent detection
 
 - The bar follows one window: the one with the longest queue. It does not add their queues together.

@@ -89,21 +89,9 @@ use another tool.
 Use another tool on Linux, on Windows, or on a Mac where Tern has no Full
 Disk Access. A focus file wins over the Mac's Focus: delete it to follow
 the Mac again.
-Your tool writes `${XDG_STATE_HOME:-$HOME/.local/state}/simul/focus.json`:
-
-```json
-{"version":1,"mode":"Work","modes":["Work","Personal"],"looks":{"Work":{"symbol":"briefcase.fill","tint":"systemBlueColor"}},"at":1794450000,"by":"my-hook"}
-```
-
-- `version` must be `1`.
-- `mode` is the exact Focus name. Set it to `null` or omit it for no Focus.
-- `modes` lists every Focus name. `looks` maps names to optional `symbol` and `tint` strings.
-- `at` is the time in Unix seconds. `by` names the writer.
-- `areas` is optional: area names to show, in place of the **Settings → Projects → Focus** checks.
-
-Keep `modes` and `looks` as they are if your tool cannot supply them.
-Write a temporary file in the same folder, then rename it over
-`focus.json`. The last writer wins. This short script reports **Work**:
+Your tool writes `${XDG_STATE_HOME:-$HOME/.local/state}/simul/focus.json`.
+See [the focus file format](../reference/areas-file.md#4-the-focus) for
+the keys and rules. This short script reports **Work**:
 
 ```sh
 dir=${XDG_STATE_HOME:-$HOME/.local/state}/simul
@@ -116,9 +104,12 @@ Write `"mode":null` the same way to clear it.
 
 ## Area files
 
-Simul keeps areas in `${XDG_CONFIG_HOME:-~/.config}/simul/areas.json`, next
-to its other settings. Simul uses the `agent-areas` file format (version 1)
-but not its file, and needs no other program.
+Simul uses its own areas file next to its other settings. The optional
+omp extension and command use a separate file in
+[the same format](../reference/areas-file.md). Simul does not need the
+extension. To share Simul's file with omp, see
+[Use one areas file](agent-areas.md#use-one-areas-file).
+
 For help choosing areas, select **New agent** in Settings → Projects → Areas. Review the first message, then send it when you want omp to look at your folders.
 
 An area's first folder is its projects folder unless `projects_folder` is

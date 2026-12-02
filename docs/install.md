@@ -56,6 +56,19 @@ Check for its status file in `~/.omp/run/simul/`, or in `SIMUL_FEED_DIR` if
 you set it. To remove the extension link, run the script with `--remove`,
 then restart omp again.
 
+### Add agent areas to omp
+
+The optional [agent areas extension](guide/agent-areas.md) gives omp
+the tools and settings for the folder where each session starts.
+
+1. Run `sh "$release_dir/agent-areas/install.sh"` with Bun and omp on `PATH`.
+2. Run `agent-areas doctor` and check for `ok`.
+3. Restart your omp sessions.
+
+To remove the extension and the `agent-areas` command, run the script with
+`--remove`, then restart omp. The [guide](guide/agent-areas.md#install)
+shows how to choose an omp profile and where to put the command.
+
 ### Show the queue in the bar
 
 In Tern's palette, choose **Edit widgets…** and add **Plugin segments**.

@@ -580,6 +580,36 @@ function Cases.run(R)
 	focus_node(layer, Fake.by_key(layer, "field"), "layer")
 	layer = View.layer(st, R.ctx(roster))
 	check("after a name tap the list buttons preserve that typing field", Fake.by_key(Fake.by_key(layer, "off"), "editor") ~= nil)
+	leave()
+
+	local many = J.obj()
+	for i = 1, 599 do J.set(many, "~/unrelated-" .. i, "destination") end
+	J.set(many, "~/place-link", "client")
+	scene('"projects_folder":"~/none"', { { name = "one", cwd = placed } }, J.encode(many))
+	send_click(draw(), "Pick one")
+	delay["--folders"] = true
+	act("sph:to", "destination")
+	check("large placement checks start one batch without writing", #deferred == 1 and pending == nil)
+	table.remove(deferred, 1)()
+	flush_probes()
+	check("Move waits for the next placement batch", #deferred == 1 and pending == nil)
+	preflight_deadline()
+	finish_paths()
+	check("the whole placement check shares one deadline and a late batch cannot write",
+		st.busy == nil and pending == nil and read().placements[alias] == "client")
+
+	act("sph:to", "destination")
+	if st.sheet then act("sph:confirm") end
+	persist()
+	placements = J.get(J.decode(H.files[FILE]), "placements")
+	check("Move updates its alias with 600 placement keys", #placements.keys == 600 and J.get(placements, "~/place-link") == "destination")
+	send_click(draw(), "Pick one")
+	act("sph:to", Mode.AUTO)
+	if st.sheet then act("sph:confirm") end
+	persist()
+	J.del(many, "~/place-link")
+	placements = J.get(J.decode(H.files[FILE]), "placements")
+	check("Auto clears its alias and leaves all 599 other placements intact", J.encode(placements) == J.encode(many))
 end
 
 return Cases

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import fixture from "../../tests/fixtures/spheres/access.json";
-import { itemDecision, startOnlyItems, type Item, type ItemDecision } from "../src/plan.ts";
+import { itemDecision, planStartup, type Item, type ItemDecision, type Plan } from "../src/plan.ts";
 import { parseSpheresFile, splitItem, type SpheresFile } from "../src/spheres-file.ts";
-import { starPattern, which, type Which } from "../src/which.ts";
+import { starPattern, which, type ProjectFacts } from "../src/which.ts";
 
 function concrete(text: string): Item | null {
 	const [kind, raw] = splitItem(text)!;
@@ -15,7 +15,7 @@ function concrete(text: string): Item | null {
 		const routed = /^([^/]+\/[^@]+)@.+$/.exec(raw);
 		return routed ? { kind, id: routed[1], routed: raw } : { kind, id: raw };
 	}
-	if (kind === "skill" && /[*?[]/.test(raw)) return null;
+	if (kind === "skill" && /[*?\[\]{}!\\]/.test(raw)) return null;
 	return { kind, id: raw };
 }
 
@@ -24,17 +24,30 @@ function projectFacts(root: string, key: string, remotes: string[] = []) {
 	return { anchors: paths, project_keys: paths, remotes, kata_project: null };
 }
 
-function decision(file: SpheresFile, { allow, deny }: Which, item: Item): ItemDecision {
-	const result = itemDecision(file, allow, deny, item);
-	if (!result.open || item.kind !== "skill") return result;
-	// At startup, ignoredSkills closes a restricted skill glob unless an
-	// allowed list names the same glob. Concrete itemDecision does not do this.
-	for (const [text, { list }] of startOnlyItems(file, allow, deny)) {
-		const [kind, pattern] = splitItem(text)!;
-		if (kind === "skill" && /[*?[]/.test(pattern) && new Bun.Glob(pattern).match(item.id))
-			return { open: false, reason: "restricted", list };
-	}
-	return result;
+function decisions(file: SpheresFile, facts: ProjectFacts & { anchors: string[] }, home: string) {
+	const { deny, allow } = which(facts, file, home);
+	let startup: Plan | undefined;
+	return (item: Item): ItemDecision => {
+		const result = itemDecision(file, allow, deny, item);
+		if (item.kind !== "skill") return result;
+		startup ??= planStartup({
+			spheresFile: file, anchors: facts.anchors, project: facts, home,
+			read: () => undefined, refuse: () => null, isDir: () => false, pathKey: path => path,
+		});
+		for (const { list, setting, value } of startup.sources.remove) {
+			if ((setting === "disabledExtensions" && value === `skill:${item.id}`) ||
+				(setting === "skills.ignoredSkills" && new Bun.Glob(value).match(item.id)))
+				return { open: false, reason: deny.includes(list) ? "deny" : "restricted", list };
+		}
+		return result.open ? result : { open: true, reason: "unlisted", list: null };
+	};
+}
+
+function patternTakes(file: SpheresFile, list: string, pattern: string, item: Item): boolean {
+	const [kind, id] = splitItem(pattern)!;
+	if (kind === "skill") return item.kind === kind && (/[*?[]/.test(id) ? new Bun.Glob(id).match(item.id) : id === item.id);
+	const single = { ...file, lists: { [list]: { restricted: false, items: [pattern] } } };
+	return itemDecision(single, [], [list], item).reason === "deny";
 }
 
 for (const c of fixture.cases) test(`access: ${c.name}`, () => {
@@ -53,15 +66,15 @@ for (const c of fixture.cases) test(`access: ${c.name}`, () => {
 			continue;
 		}
 		const facts = projectFacts(root, key, remotes);
-		const was = which(facts, before, home);
-		const now = which(facts, after, home);
+		const was = decisions(before, facts, home);
+		const now = decisions(after, facts, home);
 		const items: Item[] = [];
 		witnesses.set(root, items);
 		for (const text of texts) {
 			const item = concrete(text);
 			if (!item) continue;
-			const prior = decision(before, was, item);
-			if (prior.reason !== "deny" || !decision(after, now, item).open) continue;
+			const prior = was(item);
+			if (prior.reason !== "deny" || !now(item).open) continue;
 			items.push(item);
 			const id = JSON.stringify([prior.list, text]);
 			const keys = opened.get(id);
@@ -73,10 +86,8 @@ for (const c of fixture.cases) test(`access: ${c.name}`, () => {
 		const root = probe.root ?? probe.key;
 		const facts = projectFacts(root, probe.key, probe.remotes);
 		const item = concrete(probe.item)!;
-		const was = which(facts, before, home);
-		const now = which(facts, after, home);
-		const prior = decision(before, was, item);
-		const later = decision(after, now, item);
+		const prior = decisions(before, facts, home)(item);
+		const later = decisions(after, facts, home)(item);
 		expect([prior.reason, later.reason]).toEqual([probe.was, probe.now]);
 		if (prior.reason === "deny" && later.open) {
 			witnesses.get(root)?.push(item);
@@ -87,25 +98,35 @@ for (const c of fixture.cases) test(`access: ${c.name}`, () => {
 			}
 		}
 	}
-	const actual = [...opened].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([id, keys]) => {
+	const expectedOpen = c.expect.filter(([, , state]) => state === "opened");
+	const uncertain = c.expect.filter(([, , state]) => state === "uncertain");
+	const actual = [...opened].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).flatMap(([id, keys]) => {
 		const [list, text] = JSON.parse(id);
-		return [list, text, "opened", ...keys.sort()];
+		const [, , , ...expectedKeys] = expectedOpen.find(([l, t]) => l === list && t === text) ?? [];
+		const reported = keys.filter(key => {
+			if (expectedKeys.includes(key)) return true;
+			// If Luau declines to prove a concrete opening, its warning
+			// must still cover it.
+			const item = concrete(text)!;
+			expect(uncertain.some(([l, pattern, , ...roots]) => l === list && roots.includes(key) &&
+				patternTakes(before, list, pattern, item))).toBe(true);
+			return false;
+		});
+		return reported.length ? [[list, text, "opened", ...reported.sort()]] : [];
 	});
-	expect(actual).toEqual(c.expect.filter(([, , state]) => state === "opened"));
+	expect(actual).toEqual(expectedOpen);
 	expect([...unknown.keys()].sort()).toEqual((c.unknown ?? []).map(e => e.root));
 	for (const { root, lists } of c.unknown ?? []) {
 		const probes = unknown.get(root)!;
 		for (const { list, patterns } of lists) {
 			for (const text of patterns) {
 				expect(before.lists[list].items).toContain(text);
-				const single = { ...before, lists: { [list]: { restricted: false, items: [text] } } };
-				expect(probes.some(p => p.list === list && itemDecision(single, [], [list], p.item).reason === "deny")).toBe(true);
+				expect(probes.some(p => p.list === list && patternTakes(before, list, text, p.item))).toBe(true);
 			}
 		}
 		for (const { list, item } of probes) {
 			const patterns = lists.find(l => l.list === list)?.patterns ?? [];
-			const selected = { ...before, lists: { [list]: { restricted: false, items: patterns } } };
-			expect(itemDecision(selected, [], [list], item).reason).toBe("deny");
+			expect(patterns.some(pattern => patternTakes(before, list, pattern, item))).toBe(true);
 		}
 	}
 	for (const [list, text, state, ...keys] of c.expect) {
@@ -113,8 +134,7 @@ for (const c of fixture.cases) test(`access: ${c.name}`, () => {
 		// The CLI decides about actual items, not possible ones. Check that
 		// each uncertain pattern has a concrete counterexample to safety.
 		expect(before.lists[list].items).toContain(text);
-		const single = { ...before, lists: { [list]: { restricted: false, items: [text] } } };
 		for (const key of keys)
-			expect(witnesses.get(key)?.some(item => itemDecision(single, [], [list], item).reason === "deny")).toBe(true);
+			expect(witnesses.get(key)?.some(item => patternTakes(before, list, text, item))).toBe(true);
 	}
 });

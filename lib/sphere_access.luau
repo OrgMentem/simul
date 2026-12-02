@@ -29,25 +29,8 @@ type PatternsByList = { [string]: Names }
 local thinking = { off = true, minimal = true, low = true, medium = true, high = true,
 	xhigh = true, max = true, auto = true }
 
-local skill_escapes: { [string]: string } = { b = "\b", n = "\n", r = "\r", t = "\t" }
-
-local function skill_escape(char: string): string
-	return skill_escapes[char] or char
-end
-
 local function literal(text: string): string
 	return (string.gsub(text, "[^%w]", "%%%0"))
-end
-
--- A skill glob bracket expression. An unmatched '[' is literal.
-local function bracket(id: string, start: number): (string?, number, boolean)
-	local close = string.find(id, "]", start + 1, true)
-	if not close then return nil, start, false end
-	local first = string.sub(id, start + 1, start + 1)
-	local negative = first == "!" or first == "^"
-	local body = string.sub(id, start + (if negative then 2 else 1), close - 1)
-	if body == "" or string.find(body, "[\\[\128-\255]") then return nil, start, true end
-	return "[" .. (if negative then "^" else "") .. string.gsub(body, "[%%^]", "%%%0") .. "]", close, false
 end
 
 local function model_id(id: string): string
@@ -72,24 +55,28 @@ local function compile(text: string): Item
 	end
 	local skill = kind == "skill"
 	local skill_glob = skill and string.find(raw, "[*?%[]") ~= nil
+	-- Bun.Glob has operators and escapes that Lua patterns cannot express.
+	-- Startup also writes some of these as literal disabledExtensions names.
+	if skill and string.find(raw, "[?%[%]{}!\\]") then
+		return { text = text, kind = kind, id = id, wildcard = true, prefix = "", suffix = "",
+			opaque = true, skill_glob = skill_glob }
+	end
 	local function unescape(s: string): string
-		if skill then return (string.gsub(s, "\\(.)", skill_escape)) end
-		return if kind == "model" then s else (string.gsub(s, "\\([*\\])", "%1"))
+		return if kind == "provider" or kind == "tool" then (string.gsub(s, "\\([*\\])", "%1")) else s
 	end
 	local parts = {}
 	local from, at, count = 1, 1, 0
 	local first, last
-	-- The CLI's matcher handles Unicode model case folds and extra skill
-	-- glob forms that Lua patterns cannot express. Never use them to prove safety.
+	-- The model matcher also folds some non-ASCII letters. Lua does not.
 	local simple, slashless = true, skill and not string.find(id, "/", 1, true)
 	local opaque = kind == "model" and string.find(id, "[\128-\255]") ~= nil
 	local across = not skill
 	while at <= #id do
 		local char = string.sub(id, at, at)
 		local part, stop
-		if char == "\\" and kind ~= "model" then
+		if char == "\\" and (kind == "provider" or kind == "tool") then
 			local next_char = string.sub(id, at + 1, at + 1)
-			if next_char ~= "" and (skill or next_char == "*" or next_char == "\\") then
+			if next_char == "*" or next_char == "\\" then
 				at += 2
 				continue
 			end
@@ -107,16 +94,6 @@ local function compile(text: string): Item
 			else
 				part = "[^/]*"
 			end
-		elseif skill and char == "?" then
-			part, stop = "[^/][\128-\191]*", at
-			simple = false
-		elseif skill and char == "[" then
-			local unknown
-			part, stop, unknown = bracket(id, at)
-			opaque = opaque or unknown == true
-			if part then simple, slashless = false, false end
-		elseif skill and char == "{" then
-			opaque = true
 		end
 		if part then
 			first = first or at
@@ -168,8 +145,8 @@ end
 -- Proof of containment, not a test against the pattern's spelling. A single
 -- star between fixed ends can cover any narrower sequence with those ends.
 local function covers(wide: Item, narrow: Item): boolean
-	if wide.text == narrow.text then return true end
 	if wide.opaque or narrow.opaque then return false end
+	if wide.text == narrow.text then return true end
 	if wide.kind ~= narrow.kind then
 		return wide.kind == "provider" and narrow.kind == "model"
 			and wide.simple == true and wide.prefix == "" and wide.suffix == ""
@@ -337,9 +314,16 @@ local function may_take(rules: { Rule }, item: Item): boolean
 	return false
 end
 
-local function closed_by_policy(item: Item, deny: { Rule }, restrict: { Rule }, allow: { Rule }): boolean
-	for _, rule in deny do
-		if covers(rule.item, item) then return true end
+-- The same entry from the same list can still be in force. This checks
+-- policy provenance, not whether two patterns have the same effect.
+local function retains(kept: Rule, rule: Rule): boolean
+	return (kept.list == rule.list and kept.item == rule.item) or covers(kept.item, rule.item)
+end
+
+local function closed_by_policy(rule: Rule, deny: { Rule }, restrict: { Rule }, allow: { Rule }): boolean
+	local item = rule.item
+	for _, source in deny do
+		if retains(source, rule) then return true end
 	end
 	for _, rule in restrict do
 		if covers(rule.item, item) then
@@ -357,10 +341,10 @@ local function possible_lifts(by_list: PatternsByList, known_before: { Rule }, k
 	local function include(rule: Rule, conditional: { Rule }?)
 		if conditional then
 			for _, kept in conditional do
-				if covers(kept.item, rule.item) then return end
+				if retains(kept, rule) then return end
 			end
 		end
-		if closed_by_policy(rule.item, known_after, restrict, allow) then return end
+		if closed_by_policy(rule, known_after, restrict, allow) then return end
 		local patterns = by_list[rule.list]
 		if not patterns then patterns = {}; by_list[rule.list] = patterns end
 		patterns[rule.item.text] = true
@@ -473,7 +457,7 @@ function Access.opened(before: Spheres.SpheresFile, after: Spheres.SpheresFile,
 		end
 		for _, rule in was do
 			local item = rule.item
-			if not opened[item.text] and not closed_by_policy(item, deny, later.restricted, allow) then
+			if not opened[item.text] and not closed_by_policy(rule, deny, later.restricted, allow) then
 				add(groups, rule, item.text, root, true)
 				result.status = "uncertain"
 			end

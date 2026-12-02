@@ -9631,7 +9631,6 @@ return {
         ["patterns", "skill:send-*", "uncertain", "~/work/app"],
         ["patterns", "skill:send-it", "opened", "~/work/app"],
         ["patterns", "skill:ship-[ab]?", "uncertain", "~/work/app"],
-        ["patterns", "skill:ship-a1", "opened", "~/work/app"],
         ["patterns", "tool:pub*", "uncertain", "~/work/app"],
         ["patterns", "tool:publish", "opened", "~/work/app"],
         ["patterns", "tool:read\\*", "opened", "~/work/app"]
@@ -9892,10 +9891,56 @@ return {
         }
       },
       "expect": [
-        ["plain", "skill:foobar*", "uncertain", "~/work/app"],
-        ["plain", "skill:foobar-prod", "opened", "~/work/app"]
+        ["plain", "skill:foobar*", "uncertain", "~/work/app"]
       ],
       "probes": [{ "key": "~/work/app", "item": "skill:foo\u0008ar-prod", "was": "deny", "now": "deny" }]
+    },
+    {
+      "name": "a negated star does not cover a negated question mark",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["question", "star"] }],
+        "lists": {
+          "question": { "items": ["skill:!private?"] },
+          "star": { "items": ["skill:!private*"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["star"] }],
+        "lists": {
+          "question": { "items": ["skill:!private?"] },
+          "star": { "items": ["skill:!private*"] }
+        }
+      },
+      "expect": [["question", "skill:!private?", "uncertain", "~/work/app"]],
+      "probes": [
+        { "key": "~/work/app", "item": "skill:privateab", "was": "deny", "now": "unlisted" },
+        { "key": "~/work/app", "item": "skill:public", "was": "deny", "now": "deny" }
+      ]
+    },
+    {
+      "name": "an escaped skill name stays literal in disabledExtensions",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["plain", "escaped"] }],
+        "lists": {
+          "plain": { "items": ["skill:release-notes"] },
+          "escaped": { "items": ["skill:release\\-notes"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["escaped"] }],
+        "lists": {
+          "plain": { "items": ["skill:release-notes"] },
+          "escaped": { "items": ["skill:release\\-notes"] }
+        }
+      },
+      "expect": [["plain", "skill:release-notes", "uncertain", "~/work/app"]],
+      "probes": [{ "key": "~/work/app", "item": "skill:release-notes", "was": "deny", "now": "unlisted" }]
     },
     {
       "name": "a three-star skill glob does not cover a globstar",

@@ -680,19 +680,40 @@ local function prepare(st, request, deadline, done)
 	end
 	if st.io.now() >= deadline then deliver(true); return end
 	tern.timer(deadline - st.io.now(), function() deliver(true) end)
+	local function refresh(cache, paths, markers, complete)
+		local first = 1
+		local function batch()
+			if finished or states[st.ui] ~= st then return end
+			if st.io.now() >= deadline then deliver(true); return end
+			if first > #paths then complete(); return end
+			local last = math.min(first + PREFLIGHT_PATHS - 1, #paths)
+			local chunk = if first == 1 and last == #paths then paths else table.move(paths, first, last, 1, {})
+			first = last + 1
+			Store.refresh_paths(st.io, cache, chunk, markers, nil, nil, function()
+				if first > #paths then batch() else tern.timer(0, batch) end
+			end)
+		end
+		batch()
+	end
 	tern.timer(0, function()
 		if finished or states[st.ui] ~= st then return end
 		local now = st.io.now()
-		local function want(cache, pending, path)
-			if #pending < PREFLIGHT_PATHS then Store.lookup_path(cache, path, now, pending) end
+		local function want(cache, pending, path, limit)
+			if #pending < (limit or PREFLIGHT_PATHS) then Store.lookup_path(cache, path, now, pending) end
 			return cache.values[path] or nil
 		end
 		local reg = table.clone(request.before)
 		reg.has_remotes, reg.markers = false, sample.marker_kinds
 		local need_signals = request.before.has_remotes or request.after.has_remotes
 		local checkout_paths, seen, paths = {}, {}, {}
-		local function resolve(path) return want(sample.real, paths, path) end
-		for path in request.extra do resolve(path) end
+		-- A placement edit must check every possible alias. Read the keys in
+		-- batches instead of counting them against the optional path budget.
+		for path in request.extra do Store.lookup_path(sample.real, path, now, paths) end
+		if next(request.extra) ~= nil then
+			for path in request.before.placements do Store.lookup_path(sample.real, path, now, paths) end
+		end
+		local limit = #paths + PREFLIGHT_PATHS
+		local function resolve(path) return want(sample.real, paths, path, limit) end
 		for _, policy in { request.before, request.after } do
 			Spheres.canonical(policy, resolve)
 			for marker in policy.markers do
@@ -733,13 +754,12 @@ local function prepare(st, request, deadline, done)
 			end
 			tern.timer(0, batch)
 		end
-		Store.refresh_paths(st.io, sample.real, paths, false, nil, nil, function()
+		refresh(sample.real, paths, false, function()
 			local derived, markers = {}, {}
 			scan({ real = function(path) return want(sample.real, derived, path) end,
 				marker = function(path) return want(sample.markers, markers, path) end }, function()
-				Store.refresh_paths(st.io, sample.real, derived, false, nil, nil, function()
-					if finished or states[st.ui] ~= st then return end
-					Store.refresh_paths(st.io, sample.markers, markers, true, nil, nil, function()
+				refresh(sample.real, derived, false, function()
+					refresh(sample.markers, markers, true, function()
 						scan({ real = function(path) return sample.real.values[path] or nil end,
 							marker = function(path) return sample.markers.values[path] or nil end }, function()
 							local roots = {}

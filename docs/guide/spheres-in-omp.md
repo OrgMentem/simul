@@ -139,6 +139,19 @@ With `focus mode`, repeat `--known NAME` for known names and
 with `focus set`, `focus clear` or `focus mode` to name the writer.
 See [The focus file](../reference/focus-file.md#the-focus-file).
 
+### Folder move commands
+
+Use [**Move folder** in Checks](project-page.md#move-a-project-folder) if you
+need Simul to stop and resume agents. The CLI handles the changes on disk
+only. These commands print JSON:
+
+| Command | What it does |
+| --- | --- |
+| `simul move plan --from SRC --to DST --json` | Preview a folder move without writing. Use `--projects FILE` to include a JSON list of other project folders. |
+| `simul move apply --plan FILE --exec-id ID --json` | Apply a saved plan and record the outcome. Use `--only ID` with the same execution ID to retry a named change after a successful folder move. |
+| `simul move check --plan FILE --json` | Check what still needs attention after the folder move. |
+| `simul move status --exec-id ID --json` | Read the recorded outcome for a folder move. |
+
 ### Edit the spheres file
 
 Run `simul edit` to open a copy of the spheres file. The command

@@ -64,6 +64,80 @@ Simul does not offer this action for worktrees that another system
 manages. It refuses to remove a task clone that holds uncommitted
 changes, a stash or a commit that no remote holds.
 
+#### Move a project folder
+
+In **Checks**, look for **Its folder is outside the projects folder of {sphere}**.
+This check appears when you place a project by hand in a sphere but its folder
+is outside that sphere's projects folder. The destination keeps the folder name.
+
+1. Choose **Move folder to …** to open the preview. If an agent is working,
+   choose **Move folder when it finishes** or **Move folder when they finish**.
+   If an agent needs an answer, answer first. Simul also blocks the folder move
+   if the destination already exists.
+2. Review the destination and the changes in the sheet. Wait for the search
+   under **Left for you** to finish before you confirm.
+3. Choose **Move folder**, **Stop and move folder** or **Wait and move folder**.
+   Choose **Cancel** to leave without moving the folder.
+
+**Move folder with agent** opens a draft in **New agent** in the sphere's
+projects folder, outside the folder you want to move. Review the draft
+before you send it. The draft asks the agent to review the move and wait
+for your approval.
+
+##### Read the preview
+
+Check the sync warning first if one appears. It shows what other devices
+receive when the folder enters a synced folder, or which copies they remove
+when it leaves. If the folder moves between two different synced folders,
+Simul shows both effects.
+
+The sheet lists the agents that stop and resume. It shows the extra cost
+of the next turn when Simul can estimate it. The agents' jobs stop. Each
+agent resumes its session in its pane at the new path, keeping its
+subfolder if it has one.
+
+**Simul changes** lists what Simul updates: omp sessions and history, the
+spheres file, linked worktrees, other projects' Git remotes and links.
+**Left for you** lists the steps you need to take and why. It also lists
+files that still name the old path, with a line count for each file.
+
+Open **Where Simul searched** with ⓘ to see the scope. Simul checks the
+project folder and known projects' manifests, remotes and links. It also
+checks `~/.config`, `~/Library/LaunchAgents`, Syncthing and Obsidian
+settings, the chezmoi source folder, `~/.omp/agent`, `~/bin`, your dotfiles
+and your crontab. It skips history, caches, backups and generated files
+such as builds and environments. If Simul cannot finish the search, it says
+so in the sheet. Files elsewhere can still name the old path.
+
+##### While Simul waits
+
+After you choose **Wait and move folder**, the check shows the destination
+and the agents that still need to finish. Choose **Cancel** to stop waiting.
+Simul checks the plan again before it acts. If the plan changes, Simul
+does not move the folder under the old plan. Review the sheet again if it opens.
+
+##### Check the new folder
+
+Look for the new path under **Folders** and review **Checks** for work
+that still needs attention:
+
+- For a change that failed, choose **Retry** to try that change only.
+  Choose **Fix with agent** to open a draft instead.
+- For a step under **Left for you** or files that still name the old path,
+  choose **Fix with agent** to open a draft. Choose **Mark done** after
+  you finish the work yourself. A check also passes if Simul finds that
+  the work no longer applies.
+- If **Simul could not verify the folder move** appears, read both paths
+  and the location of `.project-move-incomplete.json` in the check.
+  Inspect the folders, the marker if present, and the omp sessions before
+  you take any action. Do not retry the folder move or delete the marker.
+  Simul does not resume the agents or make further changes in this case.
+
+The next prompt you send from each resumed agent's card begins with
+`Note: this project's folder moved from {old path} to {new path}.`
+Simul adds the note once. It does not add the note to dialog answers
+or slash commands. See [Folder move limits](../reference/limits.md#folder-moves).
+
 ### The start of a new agent
 
 *Needs omp.*

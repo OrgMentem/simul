@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.324.0
+
+- **Move a project folder into its sphere's projects folder.** Open
+  **Checks** from the project page or from the bulb in **Edit spheres**.
+  Review what Simul changes, what sync tools copy or remove, and what
+  Simul leaves for you. Simul waits for working agents and resumes
+  their sessions at the new path. After the folder move, **Checks**
+  shows the work that still needs attention.
+- **Folder moves clear Undo in Edit spheres.** **Move to…** still
+  changes a project's sphere without moving its folder on disk.
+
 ## Changes in 0.323.0
 
 - **Edit spheres in Projects.** Pick projects or drag them to a sphere

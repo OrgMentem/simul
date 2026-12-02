@@ -31,6 +31,13 @@ denies from spheres whose automatic matches hold it. Use **New** and
 **Create** to make a sphere for your picks. Use **Undo** to take back an
 edit. **Find** keeps your picks, but folding a sphere clears the picks it hides.
 
+**Move to…** changes which sphere holds the project. It never moves the
+folder on disk. If a card shows the bulb **Its folder can move to …**,
+select it to open **Checks** on the project page. Use
+[**Move folder**](project-page.md#move-a-project-folder) there to move the
+folder on disk. A completed folder move clears the **Undo** history in
+**Edit spheres**.
+
 You can also drag a card to a sphere or to a destination in the bar.
 Drag a sphere's header to change the order. On the phone, touch and hold
 before you drag. When you finish, choose **Done** in the bottom bar.

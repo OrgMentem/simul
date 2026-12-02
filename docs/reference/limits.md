@@ -56,12 +56,23 @@ Use [Find and resume sessions](../guide/find-sessions.md) to look for an agent o
 Use [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) to change
 which spheres hold your projects.
 
-- Moving a project to a sphere does not move its folder on disk.
 - Use `simul edit` to create or change the contents of a list.
 - You can draft an auto-add from a card's signals or a suggestion. You cannot type one in Edit spheres.
 - A destination does not preview the bundles that a project would get.
 - **Allow again?** checks the items that the lists name, including patterns, for projects Simul knows about. It asks if Simul cannot tell whether an edit lifts a deny. It does not check projects Simul has never seen.
 - A reload of Simul ends Edit spheres. It drops a draft, the picks and the Undo steps; the changes you made stay in the file.
+
+## Folder moves
+
+*Needs omp.*
+
+Review **Left for you** in the [folder move sheet](../guide/project-page.md#read-the-preview).
+
+- Simul leaves any references it finds in rumen, kata and chezmoi files for you to update.
+- Simul leaves shells for you to update because Tern cannot tell whether a shell prompt is empty.
+- The note about the new path reaches only prompts you send from the agent's Simul card.
+- Simul handles one folder move at a time.
+- omp refuses to move a folder across filesystems.
 
 ## Spheres in omp
 

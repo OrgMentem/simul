@@ -47,6 +47,10 @@ local function with_error(st, control, node)
 	return if err then U.div("sph-control", { node, err }, "act-" .. Mode.segment(control)) else node
 end
 
+local function checking(st, control)
+	return if st.busy == control then U.wait_spinner("Checking project access") else nil
+end
+
 local function chip(st, key, add, act, class, title, tail, icon)
 	return action(if act then "button" else "span", key, "sph-chip" .. (class or ""), title or Mode.signal_text(add, st.home), act,
 		{ U.icon(icon or ICON[add.kind]), U.text("sph-chip-t", Mode.signal_text(add, st.home), "t"), tail })
@@ -193,6 +197,7 @@ local function group(st, ctx, name, cards, sphere, suggestions, path, draw)
 				U.text("ar-pgcount", U.plural(count, "project", "projects"), "count") },
 			{ role = "button", ["aria-expanded"] = tostring(not folded) }),
 	}
+	if st.busy and st.busy == "head:" .. name then table.insert(head_kids, checking(st, st.busy)) end
 	if sphere then
 		local compact = kit(st, sphere)
 		compact.p.class ..= " is-compact"
@@ -308,10 +313,12 @@ local function target(st, t, enabled, droppable, strip_key)
 	local node = action("button", key, class, title, if active then dest else nil,
 		labeled(U.text("ar-btn-l", t.label, "t"), if t.sphere then orb() elseif t.icon then U.icon(t.icon) else nil))
 	if active and (t.key == Mode.NEW or t.key == Mode.TARGETS) then
-		U.keep_tap(node, dest)
-		local tap = node.c[#node.c]
-		st.draw.typing["main.app.row." .. strip_key .. "." .. key .. "." .. tap.p.key .. ".editor"] = t.key
+		node.p.class ..= " ar-keep-control"
+		table.insert(node.c, U.tap_field("ar-keep-tap", "trigger"))
+		st.draw.typing["main.app.row." .. strip_key .. "." .. key .. ".trigger.editor"] = true
 	end
+	local wait = checking(st, key)
+	if wait then table.insert(node.c, wait) end
 	if droppable then
 		node.p.drop = "sph:drop"
 		st.draw.targets["main.app.row." .. strip_key .. "." .. key] = t.key
@@ -330,7 +337,7 @@ function V.bar(st)
 	if undo then
 		local act = if st.reason or st.busy then nil else "sph:undo"
 		table.insert(kids, action("button", "undo", "ar-btn sph-undo", "Undo: " .. undo.label .. " (u)", act,
-			{ U.icon("undo"), U.text("ar-btn-l", "Undo", "l") }))
+			{ checking(st, "undo") or U.icon("undo"), U.text("ar-btn-l", "Undo", "l") }))
 	end
 	local live = d ~= nil or #st.picks > 0
 	if d and d.remove then
@@ -361,8 +368,11 @@ function V.bar(st)
 		local preview = Mode.preview(st)
 		local label = (if d.remove then "Remove" else "Auto-add") .. " · " .. preview.count
 		local enabled = (d.remove or d.target) and not st.busy and not preview.error
-		table.insert(kids, U.button("apply", label, if enabled then "sph:apply" else nil, { class = if enabled then "is-primary" else "is-off",
-			title = preview.error or (if d.remove or d.target then label .. " (⏎)" else "Choose a sphere first") }))
+		local apply = U.button("apply", label, if enabled then "sph:apply" else nil, { class = if enabled then "is-primary" else "is-off",
+			title = preview.error or (if d.remove or d.target then label .. " (⏎)" else "Choose a sphere first") })
+		local wait = checking(st, "apply")
+		if wait then table.insert(apply.c, 1, wait) end
+		table.insert(kids, apply)
 	end
 	table.insert(kids, Info.mark(st.ui, "spheres-about", "About editing spheres", {
 		"Auto-adds take projects that match a folder, Git remote, or marker file, now and later.",
@@ -463,8 +473,11 @@ function V.layer(st, ctx)
 	local body, title, icon, sub, controls = {}, "", "", "", {}
 	local cancel = U.button("cancel", if st.reason then "Close" else "Cancel", if st.busy then nil else "sph:cancel")
 	local function commit(key, label, danger)
-		return with_error(st, key, U.button(key, label, if st.reason or st.busy then nil else "sph:" .. key,
-			{ class = if danger then "is-danger" elseif st.busy then "is-off" else "is-primary" }))
+		local node = U.button(key, label, if st.reason or st.busy then nil else "sph:" .. key,
+			{ class = if danger then "is-danger" elseif st.busy then "is-off" else "is-primary" })
+		local wait = if key == "confirm" and st.busy then U.wait_spinner("Checking project access") else checking(st, key)
+		if wait then table.insert(node.c, 1, wait) end
+		return with_error(st, key, node)
 	end
 	if sheet.kind == "edit" then
 		title, icon = sheet.name, ""
@@ -480,9 +493,12 @@ function V.layer(st, ctx)
 		local choices = Mode.choices(st)
 		for _, t in choices do
 			local title = t.label .. (if t.current then " · Current" else "")
-			table.insert(body, action("button", "choice-" .. Mode.segment(t.key), "sph-choice-row" .. (if t.current then " is-current" else ""),
-				title, if t.current then nil else "sph:to=" .. t.key, labeled(U.text("sph-value", t.label, "t"),
-					if t.sphere then orb() elseif t.icon then U.icon(t.icon) else nil, if t.current then U.text("ar-faint", "Current", "current") else nil)))
+			local is_waiting = checking(st, "to:" .. t.key)
+			local choice = action("button", "choice-" .. Mode.segment(t.key), "sph-choice-row" .. (if t.current then " is-current" else ""),
+				title, if t.current or st.busy then nil else "sph:to=" .. t.key, labeled(U.text("sph-value", t.label, "t"),
+					is_waiting or (if t.sphere then orb() elseif t.icon then U.icon(t.icon) else nil),
+					if t.current then U.text("ar-faint", "Current", "current") else nil))
+			table.insert(body, with_error(st, "to:" .. t.key, choice))
 		end
 		if #choices == 0 then table.insert(body, U.text("ar-faint", "No matching spheres", "empty")) end
 		controls = { cancel }

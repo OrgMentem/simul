@@ -322,10 +322,10 @@ function Store.lookup_path(cache: PathCache, path: string, now: number, batch: {
 	return cache.values[path] or nil
 end
 
-function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, markers: boolean, changed: (() -> ())?, notify_initial: boolean?)
+function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, markers: boolean, changed: (() -> ())?, notify_initial: boolean?, done: (() -> ())?)
 	local start = 1
 	local function next_batch()
-		if start > #batch then return end
+		if start > #batch then if done then done() end; return end
 		local last = math.min(start + PATH_BATCH - 1, #batch)
 		local paths: { string } = if last == #batch and start == 1 then batch else table.move(batch, start, last, 1, {})
 		start = last + 1

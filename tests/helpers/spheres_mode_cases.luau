@@ -33,6 +33,7 @@ function Cases.run(R)
 	local pending = nil
 	local broken_config, path_aliases = false, {}
 	local delay, deferred = {}, {}
+	local remote_config, kata_names = {}, {}
 	H.tern.process.run = function(argv, opts, done)
 		if argv[3] == "--folders" or argv[3] == "--markers" then
 			local parts = {}
@@ -45,9 +46,12 @@ function Cases.run(R)
 		elseif string.match(argv[2] or "", "/sphere%-signals%.sh$") then
 			local parts = {}
 			for path in string.gmatch(opts.stdin, "([^%z]+)%z") do
-				table.insert(parts, if broken_config and path == "/test/two" then "?\0\0\0" else "0\0\0\0")
+				local remote = remote_config[path]
+				local payload = (if remote then "remote.origin.url\n" .. remote .. "\0" else "") .. "\0" .. (kata_names[path] or "") .. "\0"
+				table.insert(parts, if broken_config and path == "/test/two" then "?\0\0\0" else "0\0" .. payload)
 			end
-			done({ status = 0, stdout = table.concat(parts) })
+			local result = { status = 0, stdout = table.concat(parts) }
+			if delay.signals then table.insert(deferred, function() done(result) end) else done(result) end
 		elseif argv[3] == FILE then
 			assert(pending == nil)
 			pending = function(conflict)
@@ -82,6 +86,7 @@ function Cases.run(R)
 	end
 	local function act(name, value, ev)
 		R.perform(roster, name, value, nil, ev)
+		flush_probes()
 		return draw()
 	end
 	local function patch(f)
@@ -109,6 +114,7 @@ function Cases.run(R)
 	end
 	local function key(name, text)
 		assert(H.block.key(roster, { name = name, text = text }, H.cx))
+		flush_probes()
 		return draw()
 	end
 	local function finish_paths()
@@ -117,6 +123,17 @@ function Cases.run(R)
 		table.clear(deferred)
 		draw()
 		flush_probes()
+	end
+	local function preflight_deadline()
+		for i = #H.timers, 1, -1 do
+			if H.timers[i].ms == 2500 then
+				H.clock += 2500
+				table.remove(H.timers, i).fn()
+				flush_probes()
+				return
+			end
+		end
+		error("expected a preflight deadline")
 	end
 
 	roster.ui.view = "projects"
@@ -159,7 +176,9 @@ function Cases.run(R)
 		local trigger = click_path(main, title)
 		focus_node(main, Fake.by_key(trigger, "editor"), "main")
 		local kind = if title == "Name a new sphere" then "new" else "targets"
-		check(title .. " opens on the field focus", st.sheet and st.sheet.kind == kind)
+		check(title .. " does not open on overlay focus alone", st.sheet == nil)
+		main = send_click(main, title)
+		check(title .. " opens on the parent click", st.sheet and st.sheet.kind == kind)
 		local layer = View.layer(st, R.ctx(roster))
 		focus_node(layer, Fake.by_key(layer, "field"), "layer")
 		layer = View.layer(st, R.ctx(roster))
@@ -205,6 +224,7 @@ function Cases.run(R)
 		table.insert(J.get(list, "items").items, "mcp:calendar")
 	end)
 	pending(true)
+	flush_probes()
 	check("a changed opening on CAS retry renews consent", pending == nil and #st.undo == 0 and st.sheet.kind == "confirm"
 		and #st.sheet.result.lists[1].items == 2 and #read().spheres[1].deny == 1)
 	act("sph:confirm")
@@ -411,9 +431,54 @@ function Cases.run(R)
 	st.real.until_at[policy] = H.clock
 	delay["--folders"] = true
 	local stale = turn_off()
+	check("the expired path waits before it can write", stale == nil and pending == nil and st.busy == "save")
+	preflight_deadline()
+	stale = st.sheet.result
 	check("an expired policy path does not prove that a deny will stay closed", stale and stale.status == "uncertain" and pending == nil)
 	finish_paths()
 	leave()
+
+	path_aliases[policy] = "/test/old-deny-folder"
+	scene('"projects_folder":"~/deny-link"', { { name = "one", cwd = other } })
+	path_aliases[policy] = other
+	local retargeted = turn_off()
+	check("preflight follows a retargeted policy link even inside the cache lifetime",
+		st.real.until_at[policy] > H.clock and st.real.values[policy] ~= other
+			and retargeted and retargeted.status == "opened" and pending == nil)
+	leave()
+
+	local alias_rule = "/test/rule-alias"
+	path_aliases[alias_rule] = other
+	scene('"projects_folder":"~/rule-alias"', { { name = "one", cwd = other } })
+	check("a symlinked projects folder supplies board membership", st.snap.cards[1].group == "client")
+	leave()
+	scene('"auto_adds":[{"kind":"folder","value":"~/rule-alias"}]', { { name = "one", cwd = other } })
+	send_click(draw(), "Pick one")
+	local card = st.snap.by_id[st.picks[1]]
+	local rule = Mode.card_signals(st, card)[1]
+	check("a symlinked auto-add supplies membership and retains the raw value for Remove",
+		card.group == "client" and rule.wins and rule.add.value == alias_rule)
+	act("sph:signal", card.id .. "|" .. rule.id)
+	check("Remove previews the checkout that matched through a symlink",
+		Mode.preview(st).count == 1 and Mode.preview(st).moves[card.id] == Mode.OTHER)
+	leave()
+
+	for _, kind in { "remote", "marker" } do
+		local root = "/test/changed-" .. kind
+		local value = if kind == "remote" then "github.com/clients/*" else "kata:client"
+		scene('"auto_adds":[{"kind":"' .. kind .. '","value":"' .. value .. '"}]', { { name = "one", cwd = root } })
+		if kind == "remote" then remote_config[root] = "https://github.com/clients/app.git" else kata_names[root] = "client" end
+		delay.signals = true
+		local waiting = turn_off()
+		local layer = View.layer(st, R.ctx(roster))
+		check("Save shows its spinner and waits for fresh " .. kind .. " facts",
+			waiting == nil and pending == nil and Fake.by_key(Fake.by_key(layer, "save"), "wait") ~= nil)
+		finish_paths()
+		local refreshed = st.sheet.result
+		check("preflight detects a new " .. kind .. " before the cached result expires",
+			refreshed and refreshed.status == "opened" and pending == nil)
+		leave()
+	end
 
 	local older = "/test/older-checkout"
 	local scope = "/test/denied"
@@ -422,6 +487,8 @@ function Cases.run(R)
 	st.real.until_at[older] = H.clock
 	delay["--folders"] = true
 	stale = turn_off()
+	preflight_deadline()
+	stale = st.sheet.result
 	check("an expired checkout anchor does not prove that a deny will stay closed",
 		stale and stale.status == "uncertain" and stale.unknown[1] and stale.unknown[1].root == "~/older-checkout" and pending == nil)
 	finish_paths()
@@ -433,6 +500,8 @@ function Cases.run(R)
 	delay["--markers"] = true
 	scene('"auto_adds":[{"kind":"marker","value":".obsidian"}]', { { name = "first", cwd = first }, { name = "second", cwd = second } })
 	local marker = turn_off()
+	preflight_deadline()
+	marker = st.sheet.result
 	check("every anchor in a shared checkout keeps its unresolved marker",
 		st.snap.by_path[first].markers_pending and st.snap.by_path[second].markers_pending
 			and marker and marker.status == "uncertain" and pending == nil)
@@ -460,6 +529,8 @@ function Cases.run(R)
 	draw()
 	flush_probes()
 	local unresolved = turn_off()
+	preflight_deadline()
+	unresolved = st.sheet.result
 	check("consent is uncertain while the git-derived path is still pending",
 		st.snap.by_path[worktree_sub].path_unknown and unresolved and unresolved.status == "uncertain" and pending == nil)
 	finish_paths()

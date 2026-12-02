@@ -1,6 +1,7 @@
 --!strict
 -- Signals for project roots, collected without disk reads in the view.
 local Spheres = require("./spheres")
+local Edits = require("./sphere_edits")
 
 export type Signals = { root: string, remotes: { string }, orgs: { string }, markers: { string }, kata: string? }
 
@@ -12,7 +13,7 @@ export type Project = {
 	which: Spheres.Which?, -- nil while the facts needed for membership are unknown
 }
 type Changed = () -> ()
-type Pending = { path: string, changed: { [Changed]: boolean } }
+type Pending = { path: string, changed: { [Changed]: boolean }, settled: { [Changed]: boolean }? }
 type Cached = { value: Signals, until_at: number, complete: boolean }
 
 local TTL_MS = 15000 -- same as the spheres path cache
@@ -26,7 +27,7 @@ local function collect(root: string, obsidian: string, remotes: { string }, mani
 		if remote == nil then continue end
 		-- Only offer prefixes that the spheres file can use as remote patterns.
 		local prefix = string.match(remote, "^([^/@:%s\\*]+/[^/*]+)/[^/]")
-		if prefix ~= nil and not seen_org[prefix] then
+		if prefix ~= nil and not seen_org[prefix] and Edits.valid_remote_pattern(prefix .. "/*") then
 			seen_org[prefix] = true
 			table.insert(orgs, prefix .. "/*")
 		end
@@ -67,9 +68,11 @@ local function new(api: any)
 			local fields = string.gmatch(if result then result.stdout else "", "([^%z]*)%z")
 			local expires = api.now() + TTL_MS
 			local changed: { [Changed]: boolean } = {}
+			local settled = {}
 			for _, root in roots do
 				local req = pending[root]
 				pending[root] = nil
+				if req.settled then for callback in req.settled do table.insert(settled, callback) end end
 				local obsidian = fields()
 				local remotes = {}
 				local entry = fields()
@@ -100,6 +103,7 @@ local function new(api: any)
 			busy = false
 			schedule()
 			for callback in changed do callback() end
+			for _, callback in settled do callback() end
 		end
 		local argv = { "/bin/sh", api.plugin.dir .. "/tools/sphere-signals.sh" }
 		local ok = pcall(api.process.run, argv, { stdin = table.concat(paths, "\0") .. "\0", timeout_ms = TIMEOUT_MS }, finish)
@@ -113,8 +117,13 @@ local function new(api: any)
 		end
 	end
 
-	local function want(projects: { Project }, changed: Changed)
-		if api == nil or #projects == 0 then return end
+	local function want(projects: { Project }, changed: Changed?, done: Changed?)
+		if api == nil or #projects == 0 then if done then done() end; return end
+		local left = 0
+		local function settled()
+			left -= 1
+			if left == 0 and done then done() end
+		end
 		local now = api.now()
 		local home: string? = nil
 		for _, project in projects do
@@ -130,21 +139,31 @@ local function new(api: any)
 				pending[root] = req
 				table.insert(queue, root)
 			end
-			req.changed[changed] = true
+			if changed then req.changed[changed] = true end
+			if done then
+				local waiting = req.settled or {}
+				req.settled = waiting
+				if not waiting[settled] then waiting[settled] = true; left += 1 end
+			end
 		end
 		schedule()
+		if left == 0 and done then done() end
 	end
 
 	local function of(root: string): Signals?
 		local hit = cache[root]
 		return if hit then hit.value else nil
 	end
-	local function complete(root: string): boolean
+	local function available(root: string): boolean
 		local hit = cache[root]
 		return hit ~= nil and hit.complete
 	end
-	return { of = of, want = want, complete = complete }
+	local function complete(root: string): boolean
+		local hit = cache[root]
+		return hit ~= nil and hit.complete and pending[root] == nil and api.now() < hit.until_at
+	end
+	return { of = of, want = want, complete = complete, available = available }
 end
 
 local cache = new(tern)
-return { of = cache.of, want = cache.want, complete = cache.complete, new = new }
+return { of = cache.of, want = cache.want, complete = cache.complete, available = cache.available, new = new }

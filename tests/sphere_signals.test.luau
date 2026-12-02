@@ -56,8 +56,9 @@ assert(#timers == 0, "known empty results also have a TTL")
 print("ok incomplete roots retry while known empty roots remain cached")
 
 now = 15000
+assert(not signal.complete(root.root) and signal.available(root.root), "expiry removes the remote and kata facts from decisions")
 signal.want({ root, note }, changed)
-assert(signal.of(root.root) == sig, "a stale value stays available during refresh")
+assert(not signal.complete(root.root) and signal.of(root.root) == sig, "pending refresh allows display, not consent")
 dispatch().done({ status = -1, stdout = record(true, upstream .. origin .. inline .. duplicates, kata) })
 assert(signal.of(root.root) == sig and signal.complete(root.root), "remote order does not invalidate unchanged signals")
 assert(not signal.complete(note.root) and notifications == 3, "a failed refresh marks its cached signals incomplete")
@@ -89,3 +90,12 @@ while #timers > 0 do
 end
 assert(batches > 1 and signal.complete(many[21].root) and notifications == 5 + batches)
 print("ok bounded batches drain the queue and notify once per batch")
+
+local host = project("/remote-with-space")
+local settled = false
+signal.want({ host, host }, nil, function() assert(not settled); settled = true end)
+dispatch().done({ status = 0, stdout = record(false, "remote.origin.url\nhttps://git.example/a b/app.git\0", "fresh") })
+assert(settled and signal.complete(host.root))
+sig = assert(signal.of(host.root))
+assert(#sig.remotes == 1 and #sig.orgs == 0, "a raw remote never offers a pattern the editor rejects")
+print("ok suggestions and edits use the same remote pattern validation")

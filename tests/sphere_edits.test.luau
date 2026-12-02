@@ -367,4 +367,23 @@ do
 	check(J.encode(t) == initial, "Undo restores the alias at its original position")
 end
 
+do
+	local t = tree()
+	local function resolved(path: string): string?
+		return if path == HOME .. "/main" then "/real/checkout" else path
+	end
+	local initial = J.encode(t)
+	local inverse = assert(Edits.apply(t, { kind = "delete", name = "dev" }, HOME, resolved))
+	local removed = J.encode(t)
+	for _, resolve in {
+		function(path: string): string? return if path == HOME .. "/main" then nil else path end,
+		function(path: string): string? return if path == HOME .. "/main" then "/real/different" else path end,
+	} do
+		local undone, why = Edits.apply(t, inverse, HOME, resolve)
+		check(undone == nil and why ~= nil and J.encode(t) == removed, "Undo Delete refuses a missing or retargeted placement alias")
+	end
+	assert(Edits.apply(t, inverse, HOME, resolved))
+	check(J.encode(t) == initial, "Undo Delete restores the original resolved placement and spelling")
+end
+
 print("ok " .. count .. " sphere edit checks")

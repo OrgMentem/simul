@@ -381,7 +381,11 @@ local function folder_holders(tree: any, folder: string, home: string): { [strin
 	return holders
 end
 
-local function delete(tree: any, name: string, home: string): (Op?, string?)
+function Edits.valid_remote_pattern(pattern: string): boolean
+	return string.match(pattern, "^[^/@:%s%z\\*]+/[^/%s%z\\*]+/%*$") ~= nil
+end
+
+local function delete(tree: any, name: string, home: string, resolve: ResolvePath?): (Op?, string?)
 	-- Spheres.remove records the inbound references, but not the order of
 	-- their object keys or the editor's private keys.
 	if has_twin(tree, name) then return nil, changed end
@@ -394,34 +398,42 @@ local function delete(tree: any, name: string, home: string): (Op?, string?)
 	local placements = J.get(tree, "placements")
 	local positions: { Slot } = {}
 	local paths: { [string]: boolean } = {}
+	local targets: { [string]: string } = {}
 	if J.is_obj(placements) then
 		for at, key in placements.keys do
 			if J.get(placements, key) == name then
 				table.insert(positions, { key = key, value = name, at = at })
-				local path = Spheres.norm(key, home)
-				if path then paths[path] = true end
+				local path = placement_path(key, home, resolve)
+				if path then paths[path], targets[key] = true, path
+				elseif resolve then return nil, checking_path end
 			end
 		end
 	end
 	-- Another spelling of a removed key can take its place while it is absent.
-	local function aliases(obj: any, base: string): { Slot }
+	local function aliases(obj: any, base: string, map: ResolvePath?): { Slot }?
 		local out = {}
 		if not J.is_obj(obj) then return out end
 		for _, key in obj.keys do
 			local value = J.get(obj, key)
-			local path = Spheres.norm(key, base)
+			local path = placement_path(key, base, map)
+			if path == nil and map then return nil end
 			if value ~= name and path and paths[path] then
 				table.insert(out, { key = key, value = value })
 			end
 		end
 		return out
 	end
-	local expected_aliases = if next(paths) ~= nil then aliases(placements, home) else {}
+	local expected_aliases = if next(paths) ~= nil then aliases(placements, home, resolve) else {}
+	if not expected_aliases then return nil, checking_path end
 	for _, entry in expected_aliases do entry.value = J.copy(entry.value) end
-	local function aliases_match(obj: any, base: string): boolean
+	local function aliases_match(obj: any, base: string, current_resolve: ResolvePath?): boolean
 		if next(paths) == nil then return true end
-		local live = aliases(obj, base)
-		if #live ~= #expected_aliases then return false end
+		local match = true
+		for key, expected in targets do
+			if placement_path(key, base, current_resolve) ~= expected then match = false end
+		end
+		local live = aliases(obj, base, current_resolve)
+		if not match or not live or #live ~= #expected_aliases then return false end
 		for i, entry in live do
 			if entry.key ~= expected_aliases[i].key or not same(entry.value, expected_aliases[i].value) then return false end
 		end
@@ -440,7 +452,7 @@ local function delete(tree: any, name: string, home: string): (Op?, string?)
 	if J.get(editor(tree), "last") == name then J.del(editor(tree), "last") end
 	local folder = J.get(node, "projects_folder")
 	local expected_holders = if type(folder) == "string" then folder_holders(tree, folder, home) else nil
-	return restore(function(latest, latest_home)
+	return restore(function(latest, latest_home, current_resolve)
 		local post = references(latest, name)
 		if post == nil or next(post.placements) ~= nil or next(post.uses) ~= nil then return nil, changed end
 		if expected_holders and type(folder) == "string" then
@@ -457,7 +469,7 @@ local function delete(tree: any, name: string, home: string): (Op?, string?)
 			if J.get(mine, entry.key) ~= nil or (entry.value ~= nil and not J.is_obj(mine)) then return nil, changed end
 		end
 		local current = J.get(latest, "placements")
-		if not aliases_match(current, latest_home) then return nil, changed end
+		if not aliases_match(current, latest_home, current_resolve) then return nil, changed end
 		for _, target in dependencies do
 			if Spheres.find(latest, target) == nil then return nil, missing(target) end
 		end
@@ -488,15 +500,15 @@ local function delete(tree: any, name: string, home: string): (Op?, string?)
 		if #positions > 0 then put_all(current, positions) end
 		if J.is_obj(mine) then put_all(mine, keys, true) end
 		local expected = node
-		return restore(function(again, again_home)
+		return restore(function(again, again_home, again_resolve)
 			if not same(Spheres.find(again, name), expected) or not same_refs(references(again, name), before)
-				or not aliases_match(J.get(again, "placements"), again_home) then
+				or not aliases_match(J.get(again, "placements"), again_home, again_resolve) then
 				return nil, changed
 			end
 			for _, entry in keys do
 				if not same(J.get(editor(again), entry.key), entry.value) then return nil, changed end
 			end
-			return delete(again, name, again_home)
+			return delete(again, name, again_home, again_resolve)
 		end), nil
 	end), nil
 end
@@ -605,7 +617,7 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?): (O
 			return redo, nil
 		end), nil
 	end
-	if op.kind == "delete" then return delete(tree, op.name, home) end
+	if op.kind == "delete" then return delete(tree, op.name, home, resolve) end
 	if op.kind == "rename" then
 		local err = check_name(op.to)
 		if err then return nil, err end
@@ -661,7 +673,7 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?): (O
 		local add = op.add
 		local input = add.value
 		if op.kind == "auto_add" then
-			if add.kind == "remote" and not string.match(input, "^[^/@:%s%z\\*]+/[^/%s%z\\*]+/%*$") then
+			if add.kind == "remote" and not Edits.valid_remote_pattern(input) then
 				return nil, "Invalid auto-add: " .. add.value
 			end
 			if add.kind == "folder" and input == "~" then input = "~/" end

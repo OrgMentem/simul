@@ -47,16 +47,16 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `,` | Settings |
 | `?` | Keys |
 
-## Areas and Focus
+## Spheres and Focus
 
 | Keys | Does |
 | --- | --- |
-| `⇥` | Open areas |
+| `⇥` | Open spheres |
 | `↑` `↓` | Choose a row |
-| `←` `→` | Change shown areas |
+| `←` `→` | Change shown spheres |
 | `space` | Activate and stay |
 | `⏎` | Activate and close |
-| `⇥` `esc` | Close areas |
+| `⇥` `esc` | Close spheres |
 | `e` | All or follow Focus |
 
 ## Agents view

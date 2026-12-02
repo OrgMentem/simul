@@ -33,7 +33,7 @@ a name that starts with the text, then a name with a word that starts with it
 A search matches a project's folder only when it contains a `/`,
 so `work` does not find every project under `/work`, but `/work/` does.
 
-When a Focus is on, the list shows the projects in its areas only.
+When a Focus is on, the list shows the projects in its spheres only.
 A search also finds the other projects and lists them after the ones in the Focus.
 
 If you enter a full path or `~/` path that matches no project, choose
@@ -65,12 +65,12 @@ It shows how often the project you wanted was the first card.
 
 1. Choose **New project** or press `Ctrl+Option+N`.
 2. Enter a name. Simul previews the folder, using lowercase letters and dashes for a plain name.
-3. Check the parent folder. Choose another area if you want a different location.
+3. Check the parent folder. Choose another sphere if you want a different location.
 4. Press `Enter` or choose the next arrow. The message screen shows the folder name and a **new** tag.
 
-Simul uses the only selected area with a projects folder, or the last area you used, or the first available area.
-Choose the projects folder for each area in [**Settings → Projects → Areas**](settings.md#areas).
-If no area has a projects folder, Simul uses your saved new-projects folder.
+Simul uses the only selected sphere with a projects folder, or the last sphere you used, or the first available sphere.
+Choose the projects folder for each sphere in [**Settings → Projects → Spheres**](settings.md#spheres).
+If no sphere has a projects folder, Simul uses your saved new-projects folder.
 If you have not set one, it uses the first folder in `SIMUL_ROOTS`, or your home folder if the list is empty.
 To set `SIMUL_ROOTS`, separate the folder paths with colons.
 

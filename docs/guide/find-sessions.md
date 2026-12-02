@@ -8,7 +8,7 @@
 3. Press `⏎` to open the first match and keep the query. Press `esc` or
    click × to clear it. On a phone, ‹ closes the keyboard and keeps the query.
 
-Both views share the query and respect the areas in view. The lane counts
+Both views share the query and respect the spheres in view. The lane counts
 show matches; the **Agents** tab shows the total. A project stays whole
 if its name or folder matches. Otherwise only its matching lines and the
 **New agent** control stay. A project with no match disappears.
@@ -42,7 +42,7 @@ In **Agents**, **History N** lists up to 50 matches, newest first, with
 title, folder, and age. It sits under **Idle** on a wide display or under
 the visible lane on a narrow display. If there are more matches, narrow
 the query. In **Projects**, matches in the project's folder appear on
-its card. **Other folders** holds the rest, grouped by area if grouping
+its card. **Other folders** holds the rest, grouped by sphere if grouping
 is on.
 
 Select a result to resume its session in a new Tern tab in that folder.

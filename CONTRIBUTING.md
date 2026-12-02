@@ -12,7 +12,7 @@ Simul: a task, what a visible thing means, a setting, or a fix for a problem.
 - **No source names.** No `.luau` files, functions, `tern.kv` keys, action
   ids, CSS classes or repository paths such as `tools/` and `dev/`.
   A file format that people's own programs read or write (layer providers,
-  the attention file, the areas file) is documented on its feature's page.
+  the attention file, the spheres file) is documented on its feature's page.
 - **No rationale or proof.** Design decisions, requests, benchmark numbers,
   probes and sandbox checks go in `dev/`. A known limit gets one plain line
   in `docs/reference/limits.md`.
@@ -84,13 +84,14 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   events, the Simul message inbox included. `tools/inbox-check.sh` is not in the
   runner: run it in a Tern pane to check the inbox with a real omp and an
   open `ask` form. It opens one tab and makes one short model call.
-- `tests/agent_areas.test.sh` runs the tests in `agent-areas/` and needs Bun.
+- `tests/spheres.test.sh` runs the tests in `spheres/` and needs Bun.
 - `tern-release` runs `tools/release-gate` before every Simul release. The
   gate checks the shared fixtures with the Luau tests, starts omp through
-  `agent-areas doctor`, and checks that the new and the previous release
-  can read the areas file in use. If `agent-areas/`, the fixtures, the omp
-  version, or `~/.omp/agent/config.yml` (including its absence) differs from
-  the last full pass, the gate also runs the Bun tests and the oracle without
+  `simul doctor`, and checks that the new release can read the spheres file
+  in use. It checks the previous release too if it has `bin/simul`. If
+  `spheres/`, `bin/simul`, the fixtures, the omp version, or
+  `~/.omp/agent/config.yml` (including its absence) differs from the last
+  full pass, the gate also runs the Bun tests and the oracle without
   model calls. The oracle always runs its synthetic cases and runs the
   real-config cases only when the config file exists. The gate does not run
   the startup probes.

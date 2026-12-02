@@ -52,7 +52,7 @@ Clicking the item opens `hammerspoon://simul` and performs the same action.
 The module is a template for the hotkey, the bar clicks and the kanata
 layer. Simul does not need it, and you can change or drop any binding.
 It does not read the Focus: Simul does that itself (see
-[Shown areas and Focus](areas-and-focus.md)).
+[Shown spheres and Focus](spheres-and-focus.md)).
 
 For `tern plugin install`, add this to `~/.hammerspoon/init.lua` on macOS:
 
@@ -89,12 +89,12 @@ port and send commands. Hold `a` and press a key:
 ## Read the attention file
 
 Simul writes `${XDG_STATE_HOME:-~/.local/state}/simul/attention.json`.
-One Tern window supplies the queue. Here is a schema 2 example:
+One Tern window supplies the queue. Here is a schema 3 example:
 
 ```json
-{"schema":2,"live":true,"at":1760500000,"window":"main",
- "queue":[{"pane":123,"project":"simul","title":"Fix the cache drain","state":"expiring","deadline":1760500060,"ttl":300,"since":1760499900,"seen":false},
-          {"pane":124,"project":"web","title":null,"state":"cold","deadline":1760499000,"ttl":300,"since":1760498000,"seen":true}],
+{"schema":3,"live":true,"at":1760500000,"window":"main",
+ "queue":[{"pane":123,"project":"simul","title":"Fix the cache drain","state":"expiring","deadline":1760500060,"ttl":300,"since":1760499900,"seen":false,"spheres":["tools"]},
+          {"pane":124,"project":"web","title":null,"state":"cold","deadline":1760499000,"ttl":300,"since":1760498000,"seen":true,"spheres":[]}],
  "active":124}
 ```
 
@@ -106,7 +106,7 @@ One Tern window supplies the queue. Here is a schema 2 example:
 | `window` | Name of the Tern window that supplies the queue (`main`, `2`, and so on). Missing when `live` is `false`. |
 | `queue` | Agents that need you, in [queue order](../decides/queue.md), with one entry for each crew (its first member in the queue). An empty list means no agent needs you. |
 | `active` | Focused pane in the window that supplies the queue, or `null` if that pane is outside the queue. |
-| `focus` | The Focus Simul follows: `mode` (its name, or `null`) and `view` (the areas it shows, or `null` for all). The queue holds only agents in view. |
+| `focus` | The Focus Simul follows: `mode` (its name, or `null`) and `view` (the spheres it shows, or `null` for all). The queue holds only agents in view. |
 | `elsewhere` | How many agents that need you are out of view. |
 | `pane`, `project` | Tern pane number and project name for a queue entry. |
 | `title` | Session title, or `null` if the name repeats the project or program. |
@@ -114,7 +114,7 @@ One Tern window supplies the queue. Here is a schema 2 example:
 | `deadline`, `ttl` | Cache expiry in Unix seconds and cache lifetime in seconds. Both are `null` when the lifetime is unknown. |
 | `since` | Time the agent began waiting or finished its turn, in Unix seconds. |
 | `seen` | Whether you have seen the agent since then. Treat a missing field as `false`. |
-| `areas` | The areas of a queue entry, deepest first; `[]` for none. |
+| `queue[].spheres` | The holding spheres of a queue entry, in [match order](../reference/spheres-file.md#3-which-spheres-hold-a-folder). An empty array means none. |
 
 A focused pane can remain unseen if its turn ended behind another app.
 Tern clears its alert when you look. Simul replaces the file atomically

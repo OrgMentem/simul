@@ -108,34 +108,35 @@ Choose **Restore defaults** to replace the list with the built-in actions. See [
 | --- | --- | --- |
 | Start budget | 32k | Sets the most tokens a new agent should start with: **32k**, **16k**, **24k**, **48k** or **Off**. omp's own start is about 20k, so a project over 32k adds about 10k of its own. A project over the budget gets a failing check with a fix, and the Context layer marks the budget on every bar. See [Projects](projects-view.md#health-and-context). |
 
-### Areas
+### Spheres
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Area setup | — | **New agent** opens the new-agent form in your home folder. Review the first message before sending it. The message asks omp to propose areas and wait for your agreement before writing the file or moving folders. |
-| Area source | List | Enter names and folders in order, or choose **Regex** to match whole folder paths. The info button shows the shared areas file. |
-| Area names and folders | Existing areas, or your configured project roots | Add, rename, reorder or remove an area. Drag an area by the dots at its right end to reorder it (on the phone, touch and hold, then drag). The first area is the default for a new project. Removing an area leaves its folders in place. |
-| Repositories as projects | Off | Include repositories under the area's folders that had an omp session or a commit in the last 30 days. Open **N of M repositories included** to leave one out or include an older repository. |
-| Regex | Empty | Preview matching folders, then press `Enter` to save them as areas. Use `~` for your home folder. |
+| Sphere setup | — | **New agent** opens the new-agent form in your home folder. Review the first message before sending it. The message asks omp to propose spheres and wait for your agreement before writing the file or moving folders. |
+| Sphere source | List | Enter names and folders in order, or choose **Regex** to match whole folder paths. The info button shows the shared spheres file. |
+| Sphere names and folders | Existing spheres, or your configured project roots | Add, rename, reorder or remove a sphere. The first folder is its projects folder. Other folders are folder auto-adds. Drag a sphere by the dots at its right end to reorder it (on the phone, touch and hold, then drag). Removing a sphere leaves its folders in place. |
+| Repositories as projects | Off | Include repositories under the sphere's folders that had an omp session or a commit in the last 30 days. Open **N of M repositories included** to leave one out or include an older repository. |
+| Regex | Empty | Preview matching folders, then press `Enter` to save them as spheres. Use `~` for your home folder. |
 
-The first change saves the list if there is no areas file yet.
-See [Shown areas and Focus](areas-and-focus.md) to select areas for Simul.
+The first change saves the list if there is no spheres file yet.
+For remote or marker auto-adds, placements and lists, use [`simul edit`](spheres-in-omp.md#edit-the-spheres-file).
+See [Shown spheres and Focus](spheres-and-focus.md) to select spheres for Simul.
 
 ### Focus
 
-Each check selects an area for a Focus. With no checks for a Focus,
+Each check selects a sphere for a Focus. With no checks for a Focus,
 Simul shows everything. On a Mac, Simul reads the Focus from macOS when
 Tern has Full Disk Access; elsewhere, from a focus file that your own
 script writes. A line above the checks says where the Focus comes from. When
 Simul cannot read one, the line says so, and its info button says what to
-do. See [Shown areas and Focus](areas-and-focus.md) for setup.
+do. See [Shown spheres and Focus](spheres-and-focus.md) for setup.
 
-To follow or stop following a Focus, select **Find**: the areas show above its field.
+To follow or stop following a Focus, select **Find**: the spheres show above its field.
 
 ## Use the keyboard
 
 - Choose a tab with `1` (Alerts), `2` (Replies), `3` (Display) or `4` (Projects). Use `Tab` or `Shift+Tab` to move between tabs.
-- Use `↑` and `↓` or `j` and `k` to select a row on any tab. On Projects, only **Start budget** takes the cursor. Click or tap the Areas and Focus controls.
+- Use `↑` and `↓` or `j` and `k` to select a row on any tab. On Projects, only **Start budget** takes the cursor. Click or tap the Spheres and Focus controls.
 - Press `Enter` or `Space` to toggle a switch, step through a choice or edit a field. Use `←` and `→` or `h` and `l` for choices.
 - A **(default)** label marks an unchanged row. On any tab, press `Backspace` outside a field to restore the selected row's default.
 - While editing a quick reply, `Tab` switches fields and digits enter text. `Enter` saves; `Esc` cancels the edit. Changing tabs saves the field.

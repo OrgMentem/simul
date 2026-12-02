@@ -56,17 +56,17 @@ Check for its status file in `~/.omp/run/simul/`, or in `SIMUL_FEED_DIR` if
 you set it. To remove the extension link, run the script with `--remove`,
 then restart omp again.
 
-### Add agent areas to omp
+### Add spheres to omp
 
-The optional [agent areas extension](guide/agent-areas.md) gives omp
+The optional [spheres extension](guide/spheres-in-omp.md) gives omp
 the tools and settings for the folder where each session starts.
 
-1. Run `sh "$release_dir/agent-areas/install.sh"` with Bun and omp on `PATH`.
-2. Run `agent-areas doctor` and check for `ok`.
+1. Run `sh "$release_dir/spheres/install.sh"` with Bun and omp on `PATH`.
+2. Run `simul doctor` and check for `ok`.
 3. Restart your omp sessions.
 
-To remove the extension and the `agent-areas` command, run the script with
-`--remove`, then restart omp. The [guide](guide/agent-areas.md#install)
+To remove the extension and the `simul` command, run the script with
+`--remove`, then restart omp. The [guide](guide/spheres-in-omp.md#install)
 shows how to choose an omp profile and where to put the command.
 
 ### Show the queue in the bar
@@ -75,7 +75,7 @@ In Tern's palette, choose **Edit widgets…** and add **Plugin segments**.
 The counts appear when an agent is open. You can also add
 [Simul: needs you](guide/widget.md) as a separate widget. On macOS, you can
 set up the [SketchyBar item and hotkey](guide/bar-and-hotkey.md) or
-[follow the Mac's Focus](guide/areas-and-focus.md).
+[follow the Mac's Focus](guide/spheres-and-focus.md).
 
 ### Change the keys
 

@@ -22,7 +22,7 @@ conversation at the cold-input price.
 - **Pick up earlier work.** Group agents by project and
   [find or resume a closed omp session](docs/guide/find-sessions.md).
   Give each project a [display name and a mark](docs/guide/projects-view.md#the-projects-page) to recognise it in Projects and New Agent.
-- **Give omp the tools for each folder.** Use the optional [agent areas extension](docs/guide/agent-areas.md).
+- **Choose what omp can use in each folder.** Use the optional [spheres extension](docs/guide/spheres-in-omp.md).
 
 Simul takes its name from a chess exhibition. One player makes a move on
 each board in turn. In a clock simul, all the clocks run at once.

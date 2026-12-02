@@ -1,26 +1,26 @@
-# Shown areas and Focus
+# Shown spheres and Focus
 
-Use areas to show only agents and projects in selected folders. You can
-choose areas in each window or let the active Focus choose them.
-With no areas or Focus configured, all agents stay visible.
+Use spheres to show only agents and projects in selected folders. You can
+choose spheres in each window or let the active Focus choose them.
+With no spheres or Focus configured, all agents stay visible.
 
-## Choose areas in this window
+## Choose spheres in this window
 
-1. In **Settings → Projects → Areas**, create an area and add its folders.
-2. Select **Find**. The areas show above its field: the area rows, then **Follow Focus**, **All** and **Choose**. In Find, `Tab` moves the keys to them.
-3. Pick **Choose** and select the areas to show. Pick **All** to show everything.
+1. In **Settings → Projects → Spheres**, create a sphere and add its folders.
+2. Select **Find**. The spheres show above its field: the sphere rows, then **Follow Focus**, **All** and **Choose**. In Find, `Tab` moves the keys to them.
+3. Pick **Choose** and select the spheres to show. Pick **All** to show everything.
    Each window keeps its pick when Simul reloads.
 
-When you have at least one area, **Projects** groups cards by area.
-Unmatched cards appear under **No area**.
-The folder of a closed session determines its area. Find returns matches
-only from the areas in view.
-The areas fold into the eye in Find as you type, so the matches have the
-room. Select the eye to show the areas again, or to fold them. On the
+When you have at least one sphere, **Projects** groups cards by their
+[display sphere](../reference/spheres-file.md#3-which-spheres-hold-a-folder).
+Cards without a display sphere appear under **Other**. Find uses the
+folder of each session to show matches for the current choice.
+The spheres fold into the eye in Find as you type, so the matches have the
+room. Select the eye to show the spheres again, or to fold them. On the
 [phone](phone.md), the keyboard stays up while you choose. The eye names the
-areas in view (on a phone, its accent says some areas are out of view), and
+spheres in view (on a phone, its accent says some spheres are out of view), and
 a count beside it says how many agents out of view need you. With Find
-closed, select the eye to open Find with the areas shown. On a phone with
+closed, select the eye to open Find with the spheres shown. On a phone with
 Find closed, only the count shows: a small slashed eye and the number on
 the outline of Find.
 
@@ -35,24 +35,24 @@ Simul cannot read one.
 1. Let Simul read the Focus:
     - On a Mac, give Tern Full Disk Access. See [Use the Mac's Focus](#use-the-macs-focus).
     - On Linux or Windows, use your own script. See [Use another tool](#use-another-tool).
-2. In **Settings → Projects → Focus**, choose which areas to show for each Focus.
+2. In **Settings → Projects → Focus**, choose which spheres to show for each Focus.
 3. Turn on a Focus. Select **Find** and choose **Follow Focus** above its field.
    Look for the Focus name and badge. With no Focus on, **Follow Focus** is
-   dimmed, and the areas say why in place of the area rows. You can still
+   dimmed, and the spheres say why in place of the sphere rows. You can still
    choose it, and every agent shows until a Focus comes on. Choose **All**
-   or **Choose** to see the area rows.
+   or **Choose** to see the sphere rows.
 
-A Focus with no selected areas shows everything. Agents with no area stay
+A Focus with no selected spheres shows everything. Agents with no sphere stay
 visible when you follow a Focus.
 
 When a Focus comes on or ends, the view follows it again, also after you
-picked **All** or **Choose**. The areas above Find then say which Focus came on
+picked **All** or **Choose**. The spheres above Find then say which Focus came on
 and offer **Stop following Focus**, which gives your view back. This also
 applies to a Focus that changed while Simul was reloading.
 
 ## Stop following the Focus
 
-The areas above Find offer **Stop following Focus** where following changes your
+The spheres above Find offer **Stop following Focus** where following changes your
 view: as soon as you pick **All** or **Choose** while you follow (they
 say that your pick lasts until your Focus changes), when a Focus change ends
 your **All** or **Choose**, and while no Focus is on. Select it to turn
@@ -60,7 +60,7 @@ following off. Your **All** or **Choose** stays, or Simul starts at **All**.
 Focus changes then no longer change your view, and your choice stays when
 Simul reloads. Use `e` to switch between **All** and your last **Choose**.
 
-The areas above Find always offer **Follow Focus**, **All** and **Choose**.
+The spheres above Find always offer **Follow Focus**, **All** and **Choose**.
 Select **Follow Focus** to turn following on again. Following on or off
 applies to every window.
 Choose **Edit mapping** to open [**Settings → Projects → Focus**](settings.md#focus) without changing whether Simul follows Focus.
@@ -90,29 +90,23 @@ Use another tool on Linux, on Windows, or on a Mac where Tern has no Full
 Disk Access. A focus file wins over the Mac's Focus: delete it to follow
 the Mac again.
 Your tool writes `${XDG_STATE_HOME:-$HOME/.local/state}/simul/focus.json`.
-See [the focus file format](../reference/areas-file.md#4-the-focus) for
+See [the focus file format](../reference/spheres-file.md#4-the-focus) for
 the keys and rules. This short script reports **Work**:
 
 ```sh
 dir=${XDG_STATE_HOME:-$HOME/.local/state}/simul
 mkdir -p "$dir"
-printf '{"version":1,"mode":"Work","at":%s,"by":"my-hook"}\n' "$(date +%s)" > "$dir/.focus.tmp"
+printf '{"version":2,"mode":"Work","at":%s,"by":"my-hook"}\n' "$(date +%s)" > "$dir/.focus.tmp"
 mv "$dir/.focus.tmp" "$dir/focus.json"
 ```
 
 Write `"mode":null` the same way to clear it.
 
-## Area files
+## The shared spheres file
 
-Simul uses its own areas file next to its other settings. The optional
-omp extension and command use a separate file in
-[the same format](../reference/areas-file.md). Simul does not need the
-extension. To share Simul's file with omp, see
-[Use one areas file](agent-areas.md#use-one-areas-file).
+Simul and the optional [spheres extension for omp](spheres-in-omp.md) use
+[the same spheres file](../reference/spheres-file.md). Simul does not need
+the extension to show spheres.
 
-For help choosing areas, select **New agent** in Settings → Projects → Areas. Review the first message, then send it when you want omp to look at your folders.
-
-An area's first folder is its projects folder unless `projects_folder` is
-`false`. If no area supplies a projects folder, the new-project form uses
-its configured roots.
-Choose which repositories appear as projects in [**Settings → Projects → Areas**](settings.md#areas).
+For help choosing spheres, select **New agent** in [**Settings → Projects → Spheres**](settings.md#spheres).
+Review the first message before you send it.

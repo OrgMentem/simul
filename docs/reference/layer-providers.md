@@ -40,7 +40,7 @@ letters, digits, `-` and `_`, at most 32 characters. It cannot be `agents`,
 `history` for an old layer that Agents now includes, and `repos` only for
 internal polling. Neither has a chip or layer card. Choose
 repositories to show as projects in
-[**Settings → Projects → Areas**](../guide/settings.md#areas).
+[**Settings → Projects → Spheres**](../guide/settings.md#spheres).
 Simul checks every provider, regardless of how many you install. It ignores
 folders. Simul remembers which chips are on, by id.
 
@@ -117,7 +117,7 @@ The program writes one JSON object to standard output and exits 0:
 | `icon` | no | A Tern icon name, for example `list-checks`, `bug`, `flag` or `box`: lower-case letters, digits, `-` and `:`, at most 40 characters. Default `plug`. |
 | `title` | no | The chip's tooltip, at most 200 characters. Default: the label. |
 | `every` | no | Seconds between runs while Simul asks for the provider: 30 to 3600, default 180. |
-| `wants` | no | The context Simul adds to each run's request: `lanes`, `git`, `past`, `checks`, `areas` or `carded` (see [Context](#context)). Simul reads it from the describe answer and ignores other names. |
+| `wants` | no | The context Simul adds to each run's request: `lanes`, `git`, `past`, `checks`, `spheres` or `carded` (see [Context](#context)). Simul reads it from the describe answer and ignores other names. |
 | `dirs` | no | Facts by absolute folder. Simul keeps every folder in the answer; a card shows the facts of its own folder. A run replaces all the facts of the last run. |
 | `dirs.*.bits` | yes, unless the folder has `vals` | The facts, in display order. Each fact needs `text`. |
 | `dirs.*.bits[].tone` | no | `bad` (red, bold), `warn` (amber), `accent` (the accent colour) or `strong` (the main text colour). Without it the fact uses the line's quiet colour. |
@@ -283,8 +283,8 @@ kinds in `wants` in the describe answer. Each run's request then has a
 | `lanes` | The agents in the folder by lane: `needs` (needs you), `working`, `idle`. Every folder of `dirs` has an entry. |
 | `git` | `branch`, `default` (whether it is the default branch), `changed` (changed files), `ahead` (commits to push) and `last_commit` (epoch seconds, 0 with no commit). Only Git folders. While a provider that wants `git` is on, Simul checks up to 64 folders every 30 seconds, even when the **git** chip is off. Other folders keep their last results until their turn. |
 | `past` | `sessions` (past omp sessions in the folder), `last_at` (epoch seconds) and `last_title` (at most 120 characters) of the newest. Only folders with a past session. |
-| `carded` | `true` if any Simul pane's area focus includes a project card from an agent or a session in this folder. `false` if all Simul panes hide the card or only a repository choice in Settings › Projects › Areas adds the folder. Every request folder has an entry. |
-| `areas` | The area's name, as Simul groups the project. Simul omits folders without a known area. When panes have different names, the lowest pane with a name wins. |
+| `carded` | `true` if any Simul pane shows a project card from an agent or a session in this folder. `false` if all Simul panes hide the card or only a repository choice in Settings › Projects › Spheres adds the folder. Every request folder has an entry. |
+| `spheres` | Use `wants: ["spheres"]` to get `context.spheres`, a map from folders to their display sphere names. Simul omits folders in **Other**. When panes have different names, the lowest pane with a name wins. |
 | `checks` | What a new agent starts with: `total` tokens and the `shared`, `above` and `own` parts. `failing` counts the checks that failed. `at` gives the time of the check in epoch seconds. Simul omits a folder if its check has not run, is running or failed to finish. |
 
 `shared` counts tokens common to projects. `above` counts what parent folders

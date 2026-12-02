@@ -183,7 +183,7 @@ _Avoid_: bit, badge, chip (a chip turns a layer on)
 What one card in Projects stands for: a project (cards by project, each
 with its agents and the layers' facts about its folder) or a layer (cards
 by layer, each with a line for each folder the layer has facts about). The
-chips, find and the areas apply to both.
+chips, find and the spheres apply to both.
 _Avoid_: mode, view (Agents and Projects are the views), layout
 
 **Weight**:
@@ -209,3 +209,115 @@ _Avoid_: style, layout, mode
 **Sheet** (of a layer):
 The small panel a chip's pen opens, with the layer's view choices.
 _Avoid_: settings (Simul's own sheet), config, menu
+
+## Spheres
+
+**Sphere**:
+A named group of projects for one part of your work or life, with what
+agents there get: bundles, and the lists that it denies or allows.
+_Avoid_: area (the old name), group, domain, space, workspace
+
+**Projects folder**:
+A sphere's own folder: new projects go there, the folders in it join the
+sphere, and its `.agents` folder is the sphere's own bundle.
+_Avoid_: base, home, root
+
+**Auto-add**:
+A sphere's standing order to take every project that matches a folder, a
+Git remote such as `github.com/acme/*`, or a marker file such as a kata
+project, now and later.
+_Avoid_: rule (an omp rule is a bundle item), filter, signal (the fact that it reads)
+
+**Suggestion**:
+An auto-add that Simul proposes from the projects in Other, drawn dashed;
+you add it or dismiss it.
+_Avoid_: recommendation, proposal, inbox
+
+**Placed by hand**:
+A project that you put in a sphere or in Other yourself. Auto-adds do not
+move it, and Auto gives it back to them.
+_Avoid_: pinned (you pin a command), locked, override, manual
+
+**Other**:
+The projects in no sphere. A project in Other by hand gets no bundle, but
+it keeps the denies of every sphere whose automatic match still holds it.
+_Avoid_: no area, unplaced, uncategorized
+
+**Project**:
+A folder that Simul shows as one card in Projects, with its agents and the
+layers' facts about it.
+_Avoid_: repo (a project need not be one), workspace, directory
+
+**Discovery**:
+The setting for which folders Simul shows as projects besides those where
+agents ran: repositories active in the last 7 or 30 days, or none.
+_Avoid_: repository cards (the old row's name), autodiscovery, scan
+
+**Repository card**:
+The card of a project that only Discovery shows: a repository with no agent
+sessions. In Other these cards fold behind "N repositories".
+_Avoid_: repo card, suggestion
+
+**Edit spheres**:
+The mode of Projects in which you move projects between spheres, add or
+remove auto-adds, and open a sphere's sheet. It changes settings only,
+never the disk.
+_Avoid_: Arrange (design E's name), edit mode, organise
+
+**Move** (to a sphere):
+Putting a project in another sphere or in Other. It changes settings only,
+and Undo takes it back.
+_Avoid_: place, assign, file, move folder (that is the disk)
+
+**Folder move**:
+Moving a project's folder on disk with `omp mv`, with its sessions. Every
+button that does it names the folder ("Move folder to …"); Undo cannot
+take it back.
+_Avoid_: move (alone), relocate, rename
+
+**Bundle**:
+A folder of agent items (skills, agents, rules, MCP servers) that sessions
+load. Every sphere that holds a project gives its own bundle and the
+bundles that it also uses.
+_Avoid_: pack, profile, plugin
+
+**Also use**:
+The other spheres' bundles that a sphere's agents get as well as its own.
+_Avoid_: inherit, import, include
+
+**List**:
+A named set of items that you define, each with its kind (`model:`,
+`provider:`, `tool:`, `mcp:`, `skill:`, `agent:`, `extension:`) and a pattern;
+one list can mix kinds. A sphere denies or allows a list; a bundle never does.
+_Avoid_: limit, grant, group, policy
+
+**Restricted list**:
+A list whose items agents can use only where a sphere allows it; a lock
+marks it. An item that no restricted list takes is open until a deny takes
+it.
+_Avoid_: private list, gated list, allow list
+
+**Allow**:
+A sphere's choice to open a restricted list to its agents. A project gets
+the allows of the first sphere in match order and any spheres tied with it.
+_Avoid_: grant, enable, permit
+
+**Deny**:
+A sphere's choice that its agents cannot use what a list takes. A project
+gets the denies of every sphere that holds it, and a deny always wins over
+an allow.
+_Avoid_: limit, block ("blocked" is an agent's reason), remove (the old file's key)
+
+**Focus**:
+Apple's Focus. Simul follows it to choose which spheres show; it never
+changes what agents get.
+_Avoid_: mode (in text), lens
+
+**Shown spheres**:
+The spheres that Simul shows now: Follow Focus, All, or the ones you choose.
+_Avoid_: focus (for Simul's own choice), scope, view
+
+**Preset** (planned):
+What one run adds for an agent: a model, more bundles, more denies. It
+belongs to the run, not to a sphere.
+_Avoid_: role, profile

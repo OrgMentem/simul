@@ -96,11 +96,11 @@ nav:
   - Integrations:
       - The bar item and the hotkey: guide/bar-and-hotkey.md
       - The widget: guide/widget.md
-      - Shown areas and Focus: guide/areas-and-focus.md
-      - Agent areas in omp: guide/agent-areas.md
+      - Shown spheres and Focus: guide/spheres-and-focus.md
+      - Spheres in omp: guide/spheres-in-omp.md
       - Layer providers: reference/layer-providers.md
       - The layout file: reference/layout-file.md
-      - The areas file: reference/areas-file.md
+      - The spheres file: reference/spheres-file.md
   - How it decides:
       - Why an agent needs you: decides/index.md
       - How the queue is ordered: decides/queue.md

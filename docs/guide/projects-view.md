@@ -3,7 +3,7 @@
 Open **Projects** to see agents that share a project on one card. On a wide
 window the cards fill three columns. Named Tern sessions with a known
 project still get a card when no agent runs there.
-Choose repositories in [**Settings → Projects → Areas**](settings.md#areas) to show them
+Choose repositories in [**Settings → Projects → Spheres**](settings.md#spheres) to show them
 as projects even when they have no agent. Select the project name to open
 its page, or press `n` to open a new agent in that folder.
 If a project already uses the repository's folder, you see one card. If only
@@ -176,7 +176,7 @@ rises over the bottom row on a phone, at most half the screen high. The
 cards behind it stay in sight and keep their scroll. A tap on a card or a
 control behind the menu only closes the menu. With Find open, the layers
 button puts the keyboard away and keeps your query. The eye beside it shows
-the [areas](areas-and-focus.md).
+the [spheres](spheres-and-focus.md).
 
 The menu lists the layers in their order. Select a layer's name to turn it
 on or off; a check marks the layers that are on. Agents is on until you
@@ -197,8 +197,8 @@ choose **Needs you first**, **Name**, or a number from a layer that is on,
 such as Git's changed files. Select the current order to reverse it:
 **Needs you first** becomes **Needs you last**, and **Name** switches
 between **A to Z** and **Z to A**. A project with no value for the number
-goes last in either direction. When the grid groups projects by area, the
-chip sorts the projects inside each area and keeps the areas in their order.
+goes last in either direction. When the grid groups projects by sphere, the
+chip sorts the projects inside each sphere and keeps the spheres in their order.
 
 - **agents** shows the project's agents and its past sessions. By default,
   a card shows only the dots of its agents under the name (see
@@ -364,11 +364,11 @@ day, one folder at a time.
   three parts: what every project
   starts with (the start of a new agent in an empty folder: omp's prompt,
   tools, your own skills, MCP servers and files), what the folders above
-  the project add (an area's `AGENTS.md`, and the skills and MCP servers of
-  an area's `.agents` bundle), and what the project adds itself (its context
+  the project add (a sphere's `AGENTS.md`, and the skills and MCP servers of
+  a sphere's `.agents` bundle), and what the project adds itself (its context
   files, and the skills and MCP servers of its own config). With a
   [start budget](settings.md#start-budget) set, a line across every bar marks it, and a
-  start over it is bold. While projects are grouped by area, each area's
+  start over it is bold. While projects are grouped by sphere, each sphere's
   group says what its folders above add. Select a project's bar to open
   the project page at its start.
 
@@ -453,7 +453,7 @@ A bars card draws the first number among those
 facts as a bar for each project, and its title names that fact (Context's
 legend names its three parts instead). Both change as you check and
 uncheck facts. Totals, when the layer gives them, sit above. While
-projects are grouped by area, a list or bars card groups its lines by area
+projects are grouped by sphere, a list or bars card groups its lines by sphere
 too.
 Each card names the order of its lines in a chip at the end of its head.
 Select the chip to choose: **Heaviest first** (the lines that need a look

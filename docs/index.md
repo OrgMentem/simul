@@ -20,7 +20,7 @@ they need, then reply there or jump to the agent's pane.
 
 - Use Simul on your [phone](guide/phone.md) or change its [settings](guide/settings.md).
 - Add the [queue widget](guide/widget.md) or the [SketchyBar item and hotkey](guide/bar-and-hotkey.md).
-- Limit Simul to [selected areas or the current Focus](guide/areas-and-focus.md).
+- Limit Simul to [selected spheres or the current Focus](guide/spheres-and-focus.md).
 
 ## Reference
 

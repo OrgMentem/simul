@@ -5,7 +5,7 @@
 - A small Mac pane can use phone controls. While the phone holds the pane, menus and drawers on the Mac can use the phone layout.
 - Lane changes can jump during another card action, a resize, or when a lane or the all-clear panel appears or disappears.
 - Cards do not glide between lanes before Tern 0.9.27, and the lit half of a toggle (Agents and Projects, the lane toggle, By project and By layer) does not slide there either. The slide was checked in Tern's phone client on a Mac, not yet on an iPhone.
-- Dragging a quick action or an area in Settings needs Tern 0.9.32 or newer, on the Mac and on the phone. On an older Tern, `⌥↑` and `⌥↓` still move a quick action; areas cannot be reordered there. A line cannot be dragged while you edit a field or while an areas change is being saved. A drop that cannot be saved shows in its new place for about 1.5 seconds, then goes back.
+- Dragging a quick action or a sphere in Settings needs Tern 0.9.32 or newer, on the Mac and on the phone. On an older Tern, `⌥↑` and `⌥↓` still move a quick action; spheres cannot be reordered there. A line cannot be dragged while you edit a field or while a spheres change is being saved. A drop that cannot be saved shows in its new place for about 1.5 seconds, then goes back.
 - Closing a sheet or the cold-cache panel by clicking or tapping outside it needs Tern 0.9.38 or newer.
 
 ## Cache, compaction, and cold returns
@@ -28,7 +28,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 
 - [Find for closed sessions](../guide/find-sessions.md) cannot search whole conversations. History shows at most 50 matches.
 - Results grow during the first scan. Later changes can take five minutes to appear; opening Find can refresh them sooner. A project's older-session count and its session explorer use the same scan.
-- Without an area projects folder, the older root setting can include a folder that an area excludes.
+- Without a sphere projects folder, the older root setting can include a folder that a sphere excludes.
 - In Projects, Find misses repository lines and branch names. A query in Find hides the repositories card, and `j` and `k` skip its lines.
 - The work line has no tap action. Git facts show only local state, with no fetch or behind count.
 - [Layer providers](layer-providers.md) run on the Mac. Their chips accept no actions, cannot add queue entries and update at most once every 30 seconds.
@@ -37,13 +37,15 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - A tap on a control behind the layers menu, or a key with the menu up, only closes the menu. A tap past a card's line order list or an ⓘ text closes it and still acts.
 - An ⓘ text near the foot of a sheet can run past the sheet's edge until you scroll.
 
-## Agent areas in omp
+## Spheres in omp
 
-See [Agent areas in omp](../guide/agent-areas.md) for what the extension applies.
+See [Spheres in omp](../guide/spheres-in-omp.md) for what the extension applies.
+
+- A tool deny is a guard rail. It does not isolate the session.
 
 ### Model restrictions
 
-- If the extension fails to load or fails at startup, it blocks no models. Check the omp startup messages and run `agent-areas why`.
+- If the extension fails to load or fails at startup, it blocks no models. Check the omp startup messages and run `simul why`.
 - Model choices made directly in `eval`, live voice or remote memory can skip the model restrictions.
 - An alias that matches none of the patterns in a restricted list does not count as restricted by that list.
 - If you pick a blocked model and no allowed model can replace it, omp warns you but keeps the model.
@@ -52,7 +54,7 @@ See [Agent areas in omp](../guide/agent-areas.md) for what the extension applies
 - After a touch, a subagent can still retry on a newly blocked model from the retry chain it received at startup.
 - Before omp's first model refresh completes, a title, compaction, judge or advisor can use the shorter model list.
 - After a later refresh, the restrictions do not account for changes until the next prompt, and a refresh that leaves the model count unchanged does not cause a new check.
-- Do not configure `agent-areas/blocked` as a model. omp uses that name when a role has no allowed model.
+- Do not configure `simul-spheres/blocked` as a model. omp uses that name when a role has no allowed model.
 - Simul's classifier does not load the extension. If you restrict its model, first choose a different classifier model in Simul.
 - A `seance` session loads no extension, so it blocks no models and its reads do not count as touches.
 - If a check fails with an error, the extension refuses the tool call or subagent. A failed check of a model you pick cannot stop the prompt.
@@ -65,9 +67,9 @@ See [Agent areas in omp](../guide/agent-areas.md) for what the extension applies
   Only absolute or `~` paths other than `/` count in the command, and only if the path exists or its immediate parent exists and is not `/`. Reads inside a script do not count.
 - Reads inside `eval` and MCP servers do not count. An absolute or home-relative path in the input to a custom or MCP tool can count.
 - Text that you paste gives the extension no path and does not count as a touch.
-- A path outside every area does not change the policy. To remove allowances on a touch there, add an area for the folder with no allowances.
+- A path outside every sphere does not change the policy. To remove allowances on a touch there, add a sphere for the folder with no allowances.
 - A call that creates and reads a path in the same call does not count as a touch on that path.
-- A write to a new path in an area does not add its denials.
+- A write to a new path in a sphere does not add its denials.
 - A read of an isolated task's copy counts as a read of the source path only in the main session or a normal subagent.
 - A tool call in an isolated task does not count as a touch. The task keeps the policy it received when it started.
 - A tool call in a subagent in a worker thread does not count as a touch.
@@ -123,7 +125,7 @@ See [Agent areas in omp](../guide/agent-areas.md) for what the extension applies
 - A Tern session with several projects supplies one agentless card: its namesake or the project with the most panes.
 - An unseen session needs a local repository beside a known project's folder. Simul remembers at most 32 sessions per window.
 - Missing Tern details can leave only the pane title or command as a name and allow duplicate notices.
-- Context's parts are estimates. omp names no source for a skill or an MCP tool, so a folder with agent config of its own counts an area bundle's skills and MCP servers as its own. Each reading runs omp twice.
+- Context's parts are estimates. omp names no source for a skill or an MCP tool, so a folder with agent config of its own counts a sphere bundle's skills and MCP servers as its own. Each reading runs omp twice.
 
 ## Tern runtime and background updates
 

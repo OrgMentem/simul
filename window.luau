@@ -1077,12 +1077,14 @@ end
 -- composer sits in its dock region; the nodes are found by their roles, so a
 -- pane without omp's composer reads nothing and the row shows no meter. The
 -- composer gives omp's guess at your next message (`simul.prediction`), which
--- the card puts in its reply field. The same read says whether the pane has a
--- surface at all (`drawn`): Tern answers nil for a pane it draws no surface
--- for (proven in a sandbox, 2026-11-04). An agent that waits for input is
--- read at every poll, outside the budget, with the dialog read's size: its
--- dock also holds the ask dialog (`read_dialogs` takes the tree, returned by
--- pane), so one read serves both. Both parsers walk the same `SurfaceTree`.
+-- the card puts in its reply field. The composer's own slot is read first
+-- (`simul.COMPOSER_READ`): a few nodes, whatever omp's subagent tray above it
+-- holds. The dock read follows when that finds no composer (an older omp,
+-- another program, no surface), and says whether the pane has a surface at
+-- all (`drawn`): Tern answers nil for a pane it draws no surface for (proven
+-- in a sandbox, 2026-11-04). An agent that waits for input is read at every
+-- poll, outside the budget, with the dialog read's size: its dock also holds
+-- the ask dialog (`read_dialogs` takes the tree, returned by pane).
 local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.Turns?): { [number]: any }
 	local started = tern.now()
 	local live: { [number]: boolean } = {}
@@ -1099,22 +1101,35 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			-- A poll a little early (the timer's jitter) still reads.
 			local due = held == nil or started - held.at >= CONTEXT_EVERY_MS - 250
 			if waiting or (due and tern.now() - started < CONTEXT_BUDGET_MS) then
-				local ok, tree = pcall(function()
-					if waiting then
-						return cx.session:surface(agent.pane, { as = "table", root = "dock", nodes = Ask.MAX_NODES })
-					end
-					return cx.session:surface(agent.pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
-				end)
-				held = {
-					context = if ok then simul.context(tree) else nil,
-					composer = if ok then simul.composer(tree) else nil,
-					drawn = if ok then type(tree) == "table" else nil,
-					at = started,
-				}
-				contexts[agent.pane] = held
-				if waiting then
-					docks[agent.pane] = if ok and type(tree) == "table" then tree else false
+				-- Another program (Claude Code, Codex) has no omp composer slot.
+				local omp = agent.program == nil or agent.program == "omp"
+				local got: boolean, slot: any = false, nil
+				if omp then
+					got, slot = pcall(function()
+						return cx.session:surface(agent.pane, simul.COMPOSER_READ)
+					end)
 				end
+				local composer = if got then simul.composer(slot) else nil
+				local context = if composer ~= nil then simul.context(slot) else nil
+				local drawn: boolean? = if composer ~= nil then true else nil
+				if waiting or composer == nil then
+					local ok, tree = pcall(function()
+						if waiting then
+							return cx.session:surface(agent.pane, { as = "table", root = "dock", nodes = Ask.MAX_NODES })
+						end
+						return cx.session:surface(agent.pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
+					end)
+					if composer == nil then
+						composer = if ok then simul.composer(tree) else nil
+						context = if ok then simul.context(tree) else nil
+						drawn = if ok then type(tree) == "table" else nil
+					end
+					if waiting then
+						docks[agent.pane] = if ok and type(tree) == "table" then tree else false
+					end
+				end
+				held = { context = context, composer = composer, drawn = drawn, at = started }
+				contexts[agent.pane] = held
 			end
 			-- omp's own meter, read in the last two rounds, beats the feed: the
 			-- feed reads the context again only on an event or its 60 s

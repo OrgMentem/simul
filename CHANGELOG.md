@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.318.2
+
+- **Cards show omp's own context meter for a session that ran many
+  subagents, and omp's guess at your next message when omp offers one.**
+  Before, the subagent tray hid both: the card took the context from the
+  feed, which can lag, and the reply field showed no guess. Simul now
+  reads omp's input field directly.
+
 ## Changes in 0.318.1
 
 - **Simul reaches an omp session that ran many subagents.** omp lists

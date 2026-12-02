@@ -1648,6 +1648,11 @@ simul.DOCK_READ = { as = "table", root = "dock", depth = 12, nodes = simul.DOCK_
 -- Why a send refuses a dock read that left nodes out (`simul.cut`): what is
 -- missing may hold omp's composer or its newest queued message.
 simul.CUT_READ = "its pane holds more than Simul can read"
+-- omp 19.4's composer alone: its dock slot `dock/composer` holds the field
+-- and the context meter (14 nodes, probed 2026-12-02), past any subagent
+-- tray. Tern answers nil for an id the pane lacks, as it does for a pane
+-- with no surface, so a nil answer proves nothing about the pane.
+simul.COMPOSER_READ = { as = "table", root = "dock/composer", depth = 12, nodes = 300 } :: { [string]: any }
 
 -- omp's composer field in a pane's surface tree: the `editor` node of the row
 -- with the role `omp.composer.line` (omp 18.16, Tern 0.9.10: id

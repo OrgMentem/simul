@@ -51,6 +51,17 @@ Use [Find and resume sessions](../guide/find-sessions.md) to look for an agent o
 - With the layers menu open, a tap or key outside it closes the menu without acting on the control behind it.
 - A tap outside a card's line order list or an ⓘ closes it and still acts on what you tap.
 
+## Edit spheres
+
+Use [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) to change
+which spheres hold your projects.
+
+- Moving a project to a sphere does not move its folder on disk.
+- Use `simul edit` to create or change the contents of a list.
+- You can draft an auto-add from a card's signals or a suggestion. You cannot type one in Edit spheres.
+- A destination does not preview the bundles that a project would get.
+- **Allow again?** checks the items that the lists name, including patterns, for projects Simul knows about. It asks if Simul cannot tell whether an edit lifts a deny. It does not check projects Simul has never seen.
+
 ## Spheres in omp
 
 *Needs omp.*

@@ -88,12 +88,20 @@ projects stay first. Among the other projects, those with no value for a
 numeric sort go last in either direction. If Projects groups the cards
 by sphere, the sort changes the order inside each sphere.
 
+When you have spheres, Projects shows each card in its display sphere.
+Cards without a display sphere appear in **Other**. Use
+[**Edit spheres**](spheres-and-focus.md#edit-spheres) to move them.
+
 ## See projects with no agents
 
 Look for a project card even when no agent runs there. A named Tern session
 with a known project can have a card of its own.
 
-To see Git repositories as projects, use [**Settings → Projects → Spheres**](settings.md#spheres).
+Turn on [**Discovery** in Settings → Projects](settings.md#spheres)
+to see active Git repositories as project cards. If a repository card
+in **Other** has no agent, it folds behind **N repositories**. Select
+that label to see the cards. Find opens the list while you search.
+
 A repository shares a card if a project already uses its folder. If only
 the name matches, Simul includes the parent folder, as in `app (work)`.
 It can also add a number if that name is in use.

@@ -7,21 +7,89 @@ Choose which spheres Simul shows in **Find**, or select **Follow Focus**.
 If you have neither spheres nor a Focus, Simul shows all agents.
 Shown spheres do not change [what an omp session gets](spheres-in-omp.md#what-a-session-gets).
 
+## Edit spheres
+
+Open **Edit spheres** to change which spheres hold your projects. Choose
+the sphere button beside the sort control in Projects, or use
+[Settings → Projects → **Edit spheres**](settings.md#spheres).
+To start with one card picked, choose **Move to a sphere** from its menu.
+If you own the spheres file by hand, you can view the board but cannot change it.
+
+![Two picked projects in Edit spheres](../assets/screenshots/spheres-picks-wide-light.png#only-light)
+![Two picked projects in Edit spheres](../assets/screenshots/spheres-picks-wide-dark.png#only-dark)
+
+### Move projects by hand
+
+Pick one or more cards, then select a sphere or **Other**. If you do not
+see the sphere you want, open **Move to…** and enter its name. A pin marks
+a project you moved by hand. Choose **Auto** to let the auto-adds decide
+again. If more than one sphere holds a picked project, Simul lists them
+with the display sphere first.
+
+**Other** by hand keeps a project out of every sphere. It still keeps the
+denies from spheres whose automatic matches hold it. Use **New** and
+**Create** to make a sphere for your picks. Use **Undo** to take back an
+edit. **Find** keeps your picks, but folding a sphere clears the picks it hides.
+
+You can also drag a card to a sphere or to a destination in the bar.
+Drag a sphere's header to change the order. On the phone, touch and hold
+before you drag. When you finish, choose **Done** in the bottom bar.
+See [Edit spheres keys](../reference/keys.md#edit-spheres) to apply a draft,
+undo, find a project or leave with the keyboard.
+
+### Draft an auto-add
+
+Pick a card to see its signals, such as a folder, a Git remote
+organisation, a marker file or a kata project. Simul highlights the
+match that gives the card its display sphere.
+
+1. Select an unused signal to draft an auto-add. Select an existing auto-add to draft its removal.
+2. Choose a destination for a new auto-add. To use a new sphere, choose **New**, enter its name and choose **Use name**.
+3. Check which cards would move, then choose **Auto-add** or **Remove**. An auto-add also takes matching projects in the future.
+
+Change the projects folder in the sphere's sheet. You cannot remove
+its match as an auto-add. Select a dashed suggestion on a sphere or
+on **Other** to draft it. Use the bulb on **Other** to step through
+suggestions. Select the crossed-out eye to dismiss a suggestion, or
+use **Undo** to bring it back.
+
+### Change a sphere's settings
+
+Select the pencil on a sphere's header to open its sheet. Change its name
+or projects folder. The projects folder takes matching projects, holds
+new projects and supplies the sphere's own bundle from `.agents` if
+present. The sheet shows the sphere's bundles. Use **Also use** to add
+or remove bundles from other spheres.
+
+Under **Lists**, check the items in each list. Choose **Off** to make no
+choice for that list in this sphere, **Deny** to close its items, or
+**Allow** to open a restricted list. A deny still wins. Choose **Save**
+to keep your changes. Choose **Delete** to remove the sphere. **Undo**
+brings the sphere back with its references.
+
+If an edit might lift a deny, Simul asks **Allow again?**. Review the
+lists and projects in the sheet before you continue. Simul
+[checks what it knows and asks when it is not sure](../reference/limits.md#edit-spheres).
+Choose **Cancel** to keep the deny in place.
+
+On the [phone](phone.md#projects-on-the-phone), the Edit spheres bar
+replaces the usual bottom bar.
+
 ## Choose spheres in this window
 
 Use **Choose** to show selected spheres in the current window.
 
-1. Add a sphere and its folders in [**Settings → Projects → Spheres**](settings.md#spheres).
-   Simul can now show projects in that sphere.
+1. Add any spheres you need in [**Edit spheres**](#edit-spheres).
+   Simul can now show projects in those spheres.
 2. Open **Find**. The controls for shown spheres appear above the field.
 3. Select **Choose**. Simul shows a check beside each selected sphere.
 4. Select a sphere. Its check shows whether its cards appear.
 
 To show everything, select **All**.
 
-When you have at least one sphere, [**Projects**](projects-view.md)
-shows each card in its [display sphere](../reference/spheres-file.md#3-which-spheres-hold-a-folder).
-Cards without a display sphere appear in **Other**.
+In [Projects](projects-view.md), each card appears in its
+[display sphere](../reference/spheres-file.md#3-which-spheres-hold-a-folder)
+or in **Other**.
 Find matches sessions in the shown spheres by their folders.
 
 When you type in **Find**, the sphere controls fold into the eye. Select
@@ -126,8 +194,8 @@ These commands keep `modes` and `looks`.
 
 ## The shared spheres file
 
-Use [**Settings → Projects → Spheres**](settings.md#spheres) to edit
-spheres for Simul. The optional [spheres extension for omp](spheres-in-omp.md)
+Use [**Edit spheres**](#edit-spheres) to change spheres for Simul.
+The optional [spheres extension for omp](spheres-in-omp.md)
 reads [the same spheres file](../reference/spheres-file.md).
 Simul can show spheres without the extension.
 

@@ -9,6 +9,7 @@ local HEADINGS: { [string]: string } = {
 	focus = "Spheres and Focus",
 	agents = "Agents view",
 	projects = "Projects view",
+	["Edit spheres"] = "Edit spheres",
 	page = "Project page",
 	cards = "Cards (both views)",
 	answer = "A dialog with the keys",

@@ -56,6 +56,16 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⇥` `esc` | Close spheres |
 | `e` | All or follow Focus |
 
+## Edit spheres
+
+| Keys | Does |
+| --- | --- |
+| `esc` | Cancel draft, clear picks, or leave |
+| `⏎` | Apply draft |
+| `u` | Undo |
+| `/` | Find projects |
+| `?` | Keys |
+
 ## Agents view
 
 | Keys | Does |

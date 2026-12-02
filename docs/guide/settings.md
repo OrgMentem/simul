@@ -162,36 +162,31 @@ The total includes omp's own starting context, which can use about 20,000 tokens
 
 ### Spheres
 
-Use **Spheres** to name sets of projects and choose their folders. Select the info button beside **Sphere source** to see the path to the shared spheres file.
+Select **Edit spheres** to [move projects and change spheres](spheres-and-focus.md#edit-spheres).
+Select the info button beside **Spheres** to see the path to the shared spheres file.
+If the file does not exist, your first saved change creates it.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Sphere source | List | **List** lets you enter sphere names and folders. **Regex** lets you match whole folder paths. |
-| Sphere name and folders | Spheres from the shared file | Use **Sphere name** and **Projects folder: ~/…** to name the sphere and set its projects folder. Use **Add a folder** to enter a folder auto-add. |
-| Repositories as projects | Off | Shows repositories under the sphere's folders if they have an omp session or a commit in the last 30 days. Open **N of M repositories included** to leave one out or include an older repository. |
-| Regex | Empty | Takes a pattern that matches the full folder path. Use `~` for your home folder. |
+| Discovery | Off, or 30 d if the shared file already enabled repositories for a sphere with a projects folder | **7 d** or **30 d** shows Git repositories with a commit or an omp session within that period. **Off** stops Discovery. |
+| Sphere source | List | **List** uses the spheres you set in **Edit spheres**. **Regex** matches whole folder paths. |
+| Regex | Empty | Matches the full folder path. Use `~` for your home folder. |
+| New project's default sphere | Last sphere used for a new project, or the first available sphere | Shows the sphere Simul normally selects in the new-agent form. If exactly one available sphere is among the spheres shown in Find, the form selects that sphere instead. |
 
-Simul shows spheres from the shared file. It can also suggest spheres from folders you already set for new projects.
+Simul looks for repositories in projects folders, folder auto-adds and folders of recent omp sessions.
+See [repository cards in Projects](projects-view.md#see-projects-with-no-agents).
 
-In **List**, use **Add a sphere: ~/…** to add a sphere. Use its trash button to remove it. Its folders stay in place. To change the order:
+To set spheres from a pattern:
 
-- On desktop, drag the sphere by its grip.
-- On the phone, touch and hold the grip, then drag it.
-
-To set spheres from a pattern in **Regex**:
-
-1. Enter a pattern in the **Regex** field. Simul previews the matching folders.
-2. Choose **Save** or press `⏎`. Simul saves the matches as spheres.
-
-If no spheres file exists, your first saved change creates it.
-
-Use [`simul edit`](spheres-in-omp.md#edit-the-spheres-file) to edit remote or marker auto-adds, projects you moved by hand, and lists. See [Shown spheres and Focus](spheres-and-focus.md) to choose which spheres Simul shows.
+1. Select **Regex** beside **Sphere source**.
+2. Enter a pattern in the **Regex** field. Simul previews the matching folders.
+3. Choose **Save** or press `⏎`. Simul saves the matches as spheres.
 
 #### Sphere setup
 
 *Needs omp.*
 
-Use **Sphere setup** to draft a request for help with your spheres:
+Select the sparkle beside **Edit spheres** to draft a request for help with your spheres:
 
 1. Choose **New agent**. The new-agent form opens in your home folder.
 2. Review the first message. It asks omp to suggest spheres and wait for your agreement before it writes the file or moves folders.

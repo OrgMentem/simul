@@ -66,11 +66,9 @@ The form sends nothing at this step.
 4. Choose the forward arrow or press `⏎`. The message screen shows
    the folder and the **New** tag.
 
-Choose a sphere's projects folder in [**Settings → Projects → Spheres**](settings.md#spheres).
-If the form offers just one of the shown spheres, it selects that sphere.
-Otherwise, it selects the last sphere you used or the first sphere it offers.
-If the form offers no sphere, see [**Settings → Projects**](settings.md#projects)
-for where Simul puts the folder.
+Set a sphere's projects folder in [Edit spheres](spheres-and-focus.md#change-a-spheres-settings).
+See [Settings → Projects](settings.md#spheres) for how the form selects a sphere.
+If the form offers no sphere, see [Folder for new projects](settings.md#folder-for-new-projects).
 
 Use a folder name other than `.`, `..`, `/`, `~` or `~name`. If the
 folder already exists, it must be empty or contain only `.git`.

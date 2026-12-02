@@ -130,6 +130,13 @@ If a project card shows **＋**, tap it to open the message field for a new agen
 
 ![An open agent card inside its project card](../assets/screenshots/phone-projects-open.png)
 
+Tap **N repositories** in **Other** to unfold the repository cards that
+[Discovery](settings.md#spheres) finds. Tap **Edit spheres** beside the
+sort control to move projects between spheres. Touch and hold a card or
+a sphere's header to drag it.
+
+![Two picked projects in Edit spheres on the phone](../assets/screenshots/phone-spheres-picks.png)
+
 ## Settings that matter on the phone
 
 Open **Settings** to change the controls on the phone:

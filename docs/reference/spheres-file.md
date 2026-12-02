@@ -95,6 +95,18 @@ Write each item as `kind:pattern`. Readers report and skip invalid items.
 A deny wins over an allow. An item in any restricted list needs a match
 in an allowed list, even if no sphere names the restricted list.
 Other items stay open unless a deny matches.
+At startup, a restricted skill glob stays closed unless an allowed
+list names the exact same glob text. A deny still wins.
+
+### Discovery
+
+Use `editors.simul` to include or exclude a repository while
+[Discovery](../guide/settings.md#spheres) is on. Use absolute or `~/` paths
+after the colon and set each entry to `true`.
+
+- `repo-in:PATH` includes a repository without an activity check.
+- `repo-out:PATH` excludes a repository from Discovery and wins over `repo-in:`.
+- `repos:NAME` no longer controls discovery for a sphere. Simul only reads it to pick the initial Discovery setting.
 
 ## 3. Which spheres hold a folder
 

@@ -123,7 +123,7 @@ Open the menu where you see the project, past session, closed-window agent, dial
 
 | Where | Entries |
 | --- | --- |
-| Project header or space between lines | **Open terminal here**, **Open in git block**, **Copy path**, **Copy header text**. **Dismiss all that need you** moves agents from **Needs you** to **Idle** without closing them. It needs at least two such agents in the project. |
+| Project header or space between lines | **Open terminal here**, **Open in git block**, **Copy path**, **Copy header text**. **Move to a sphere** opens [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) with the project picked. **Dismiss all that need you** moves agents from **Needs you** to **Idle** without closing them. It needs at least two such agents in the project. |
 | Past session's line | **Open terminal here**, **Copy session file path**, **Copy path**, **Copy resume command**, **Copy line text**. |
 | Row for an agent in a closed window | **Open terminal here**, **Copy path**, **Copy row text**. |
 | Option in an omp dialog | **Add a note** opens a note field for that option. |

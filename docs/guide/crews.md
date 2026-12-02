@@ -15,9 +15,11 @@ Workers who need you come next.
 A dot shows the agent's lane. An icon shows why it needs you.
 A ring marks an agent waiting for a busy agent.
 
-A worker sends task questions and failures to its parent. You see a
-failure if Simul cannot report it to its parent. A worker can also
-need you for an open form or a turn you started.
+A worker sends task questions to its parent. It reports a failure after
+any retries, and only for a turn its parent started. You see the failure
+if you started the turn, cancelled a retry or Simul cannot report it
+to the parent. A worker can also need you for an open form or a turn
+you started.
 
 To find a worker, see [Find and resume sessions](find-sessions.md).
 

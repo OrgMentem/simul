@@ -12,8 +12,10 @@ After you [install Simul](../install.md), follow these steps on the Mac, Linux o
 
     If you see **Projects**, press `1` for **Agents**.
     Simul shows your agent on a card. The lanes group cards by state: **Working**, **Needs you**, and **Idle**.
-    The [queue](../decides/queue.md) is the order of the cards in **Needs you**.
-    The next and previous **Needs you** commands follow this order.
+
+    The [queue](../decides/queue.md) puts the agents in **Needs you** in order.
+    The next and previous **Needs you** commands follow that agent order.
+    Agents in a crew share one card. The crew's first agent in the queue sets the card's place.
 
 4. Select the agent's tab. Tern returns you to the agent's pane.
 5. Ask the agent to read the project's README and explain what the project does. The agent starts a turn.
@@ -21,14 +23,15 @@ After you [install Simul](../install.md), follow these steps on the Mac, Linux o
 7. Select **Working**. The agent's card appears in this lane while the agent works.
 
     For a pane with no title, the card can use the program or project name.
-    If the card has already left **Working**, go to step 9.
-    If the card shows in **Idle**, read the reply in the agent's pane.
-    To try the jump, turn [**Auto-dismiss reports**](settings.md#classifier) off for this exercise.
-    Then repeat from step 4 with a new task.
 
-8. Wait for the turn to end. With the default settings, the card moves to **Needs you** in this exercise.
+8. Wait for the turn to end if the card is still in **Working**. The card can move to **Needs you** when Simul sees the turn end.
 
-    If you turn on **Auto-dismiss reports**, Simul can move a finished turn to **Idle**.
+    Go to step 9 only if the card appears in **Needs you**.
+    For a card in **Idle**, read the reply in the agent's pane.
+    Before you retry with omp, turn [**Auto-dismiss reports (experimental)**](settings.md#classifier) off for this exercise.
+    To try again, go back to step 4 with a new task.
+
+    **Auto-dismiss reports (experimental)** needs omp. It can move a finished turn to **Idle**.
     See [Why an agent needs you](../decides/index.md) for the reasons an agent joins **Needs you**.
 
 9. Select **Needs you**. You see the agent's card in the queue.

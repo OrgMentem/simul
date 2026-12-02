@@ -44,8 +44,8 @@ to fold it. For taps, see [Phone](phone.md#browse-and-open-cards).
 - Choose **×** or press `x` to close the pane.
 - To end only the turn:
 
-    1. Choose **Stop** when it appears, or press `i` on a working agent.
-    2. Confirm.
+    1. Choose **Stop** when it appears, or press `i` on a working agent. A sheet opens.
+    2. Choose **Interrupt**. The turn stops and the pane stays open.
 
 The omp answer bubble hides passwords; **Timed out** means omp submitted
 preset answers, and **Question cancelled** means it sent none.
@@ -77,10 +77,11 @@ outside it to move the lane. Press `?` for [shortcuts](../reference/keys.md).
 
 ### Read the rail
 
-The rail shows one mark, or pip, beside the cards for each card in lane
-order. Select a pip to open its card. The wide pip marks the open card.
-Bright pips in Needs you mark cards you have not seen since they began
-waiting.
+A Needs you or Working lane shows its rail when it has an open card and
+at least two cards. Each pip marks one card, in lane order. Select a pip
+to open its card. The open card's pip stays wide and bright. In Needs
+you, a bright pip for any other card means you have not seen that card
+since it began waiting.
 
 In Idle, an orange pip marks a warm cache: the model can still reuse its
 input. It cannot reuse a cold cache. A red pip and count mark a cache at
@@ -95,8 +96,8 @@ Open the card to read the full title. Hover over the project mark for
 its name. A spinner can mark work or a handoff. A working card shows
 its age in the header after the first minute.
 
-Select **↳** to open the parent or the turn sender. The parent spawned
-the agent. The turn sender sent the message that began this turn.
+Select **↳** to open the card of the parent or the turn sender. The
+parent spawned the agent. The turn sender sent the message that began this turn.
 **↳ Lead closed** is a label and opens nothing.
 
 Hover over a Needs you badge for its [reason](../decides/index.md) and

@@ -378,6 +378,26 @@ check("layout: a list under a line of its own keeps its items and their numbers"
 check("layout: a quote that is a whole bold run takes its stars", decision.lines[1].runs[1].text == "**Your decision:**" and decision.lines[1].runs[1].mark == 4, decision.lines[1].runs[1].text)
 local across = Asks.items(agent_of({ text = "Choose:\n1. Alpha\n2. Beta", reason = { kind = "asks", source = "classifier", requests = { { quote = "Choose:\n1. Alpha", kind = "decide" } } } }))
 check("layout: a quote over a line break keeps its block one line, so it stays marked", (Asks.layout(across, "Choose:\n1. Alpha\n2. Beta") :: Asks.Layout).paths[1] ~= nil)
+local HEADED = "## Bot responses\n- **Codex:** it did not review. You can comment to try again later.\n## More\nAfter."
+local headed = Asks.layout(Asks.items(agent_of({ text = HEADED, reason = { kind = "asks", source = "classifier", requests = { { quote = "You can comment to try again later.", kind = "decide" } } } })), HEADED) :: Asks.Layout
+local hlines = headed.parts[1].lines or {}
+check("layout: a heading over a marked list draws as a heading without its marks, and ends the list",
+	#hlines == 4 and hlines[1].head and hlines[1].runs[1].text == "Bot responses" and hlines[2].item
+		and hlines[3].head and hlines[3].runs[1].text == "More" and not hlines[4].head and hlines[4].cont == nil and hlines[4].depth == nil,
+	hlines[1] and hlines[1].runs[1].text)
+local function lay_of(text: string, quote: string): Asks.Layout
+	return Asks.layout(Asks.items(agent_of({ text = text, reason = { kind = "asks", source = "classifier", requests = { { quote = quote, kind = "decide" } } } })), text) :: Asks.Layout
+end
+local own = lay_of("## Choose a plan\n- Plan A", "## Choose a plan")
+check("layout: a mark that starts in a heading's marks keeps the line whole and marked",
+	own.paths[1] == ".b1.l1.m1" and not (own.parts[1].lines :: { Asks.Line })[1].head, own.paths[1])
+local nested = (lay_of("- Outer\n  ## Details\n  - Choose a plan", "Choose a plan").parts[1].lines :: { Asks.Line })
+check("layout: an indented heading stays under its item, and the item after it keeps its depth",
+	nested[2].head and nested[2].depth == 0 and nested[3].depth == 1, tostring(nested[3].depth))
+local seven = (lay_of("####### Literal text\n- Choose a plan", "Choose a plan").parts[1].lines :: { Asks.Line })
+check("layout: seven hashes are no heading, nor hashes behind a tab",
+	not seven[1].head and seven[1].runs[1].text == "####### Literal text"
+		and not (lay_of("\t## Literal text\n- Choose a plan", "Choose a plan").parts[1].lines :: { Asks.Line })[1].head)
 
 -- Tables -------------------------------------------------------------------------------
 

@@ -903,9 +903,29 @@ function Asks.layout(items: { Item }, text: string): Layout?
 							task = if box == nil then nil elseif box == " " then "open" else "done",
 							runs = runs(row.s + skip, row.e, "." .. key .. "." .. lkey) })
 					else
+						-- A heading line (`## Bot responses` over its list) draws
+						-- bold without its marks; at the margin it ends the list
+						-- above it. A mark that starts in the marks keeps the line
+						-- as it is, so the mark keeps its place.
 						local pad = #(string.match(row.line, "^(%s*)") :: string)
-						table.insert(lines, { key = lkey, item = false, head = false, depth = if seen then math.max(#indents - 1, 0) else nil, cont = seen or nil,
-							runs = runs(row.s + pad, row.e, "." .. key .. "." .. lkey) })
+						local hash = string.match(row.line, "^ ? ? ?(#+%s+)")
+						if hash ~= nil and #(string.match(hash, "^#+") :: string) > 6 then
+							hash = nil
+						end
+						if hash ~= nil then
+							for _, f in found do
+								if f.s >= row.s and f.s < row.s + pad + #hash then
+									hash = nil
+									break
+								end
+							end
+						end
+						if hash ~= nil and pad == 0 then
+							indents, seen = {}, false
+						end
+						local skip = pad + (if hash ~= nil then #hash else 0)
+						table.insert(lines, { key = lkey, item = false, head = hash ~= nil, depth = if seen then math.max(#indents - 1, 0) else nil, cont = seen or nil,
+							runs = runs(row.s + skip, row.e, "." .. key .. "." .. lkey) })
 					end
 				end
 			elseif quoted then

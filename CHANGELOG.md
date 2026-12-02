@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.314.2
+
+- **Headings over a marked list.** A reply section with an ask in it
+  showed its heading as `## Bot responses` in plain text when a list
+  followed the heading without a blank line. The card now draws the
+  heading bold, without its `#` marks, as it does elsewhere.
+
 ## Changes in 0.314.1
 
 - **One way to write an age.** The roster wrote `now`, a layer's age

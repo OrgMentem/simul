@@ -1,0 +1,148 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { refresh, stop, track } from "./procs.ts";
+import { rpcSession } from "./rpc.ts";
+import { launchEnv } from "./why-cli.ts";
+
+export interface DoctorOptions {
+	/** The extension file under test; linked into the scratch agent folder. */
+	extension: string;
+	/** The scratch observer extension (probes/observer.ts). */
+	observer: string;
+	/** omp executable. */
+	omp: string;
+	/** Seconds per launch. */
+	timeout: number;
+	/** Keep the scratch root. */
+	keep: boolean;
+	/** Parent folder for the scratch root. */
+	tmp: string;
+	log(line: string): void;
+}
+
+export interface Launch {
+	skill: boolean;
+	/** The bundle's always-apply rule is in the system prompt at session_start. */
+	rule: boolean;
+	mcp: boolean;
+	/** The bundle's extension module was bound (the extension binds it with omp's `importExtensionModule`). */
+	module: boolean;
+	seconds: number;
+}
+
+export interface DoctorResult {
+	ok: boolean;
+	root: string;
+	launches: Launch[];
+	/** The bundle's rule is still in the system prompt after `/new`, when omp reads the rules again. */
+	ruleAfterNew: boolean;
+}
+
+/**
+ * Two interactive launches of omp in a pseudo-terminal, with one scratch agent folder and its agent.db,
+ * the same extension link and an unchanged file. Each launch must show the sphere's unique skill and rule in the
+ * system prompt (observer at session_start), start the sphere's MCP server (marker file), and bind the
+ * sphere's extension module (its own marker file; omp's discovery does not load it, so the extension binds it
+ * through `importExtensionModule`, dev/spheres/design-history.md "When the extension did not load" §3).
+ * The first launch passes even for a deferred extension; the second shows whether the extension stays early.
+ * Then one RPC launch sends `new_session` and `/observe`: omp reads the rules again at `/new` (and at each prompt)
+ * outside its startup discovery scope, so the rule stays only when the bundle is one of omp's CLI roots
+ * (dev/spheres/design-history.md "Bundles and `remove`").
+ */
+export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
+	const root = fs.mkdtempSync(path.join(o.tmp, "simul-spheres-doctor-"));
+	const tag = path.basename(root).slice(-6).toLowerCase().replace(/[^a-z0-9]/g, "x");
+	const skill = `doctor-skill-${tag}`;
+	const rule = `doctor-rule-${tag}`;
+	const d = (...p: string[]) => path.join(root, ...p);
+	for (const p of ["agent/extensions", "config/simul", "state", "data", "cache", "wt", "domain/.agents/skills", "domain/.agents/rules", "domain/work"]) fs.mkdirSync(d(p), { recursive: true });
+	fs.writeFileSync(d("agent", "config.yml"), 'memory:\n  backend: "off"\nautolearn:\n  enabled: false\n');
+	// RPC mode starts only with a model. One with no credential (`auth: none`) at a closed port: no request reaches it,
+	// because the RPC launch sends no prompt to a model.
+	fs.writeFileSync(d("agent", "models.yml"), "providers:\n  doctor-co:\n    baseUrl: http://127.0.0.1:9/v1\n    api: openai-completions\n    auth: none\n    models:\n      - id: doctor-model\n");
+	fs.symlinkSync(path.resolve(o.extension), d("agent", "extensions", "simul-spheres.ts"));
+	fs.symlinkSync(path.resolve(o.observer), d("agent", "extensions", "zz-doctor-observer.ts"));
+	fs.mkdirSync(d("domain", ".agents", "skills", skill));
+	fs.writeFileSync(d("domain", ".agents", "skills", skill, "SKILL.md"), `---\nname: ${skill}\ndescription: simul doctor skill ${skill}. Use for nothing.\n---\n\n# ${skill}\n`);
+	fs.writeFileSync(d("domain", ".agents", "rules", `${rule}.md`), `---\nalwaysApply: true\n---\n${rule}: simul doctor rule. It asks for nothing.\n`);
+	fs.writeFileSync(d("mcp-marker.sh"), `#!/bin/sh\necho "$1" >> "${d("markers.txt")}"\nexec cat >/dev/null\n`);
+	fs.chmodSync(d("mcp-marker.sh"), 0o755);
+	fs.writeFileSync(d("domain", ".agents", "mcp.json"), `${JSON.stringify({ mcpServers: { "doctor-mcp": { command: d("mcp-marker.sh"), args: ["doctor-mcp"] } } }, null, 2)}\n`);
+	// The bundle's extension module: omp's discovery does not list the bundle, so only the extension binds it.
+	fs.writeFileSync(d("domain", ".agents", "doctor-module.ts"), `import * as fs from "node:fs";\nexport default function () {\n\tfs.appendFileSync(${JSON.stringify(d("module-marker.txt"))}, "bound\\n");\n}\n`);
+	// The work folder is a git repo, so omp's own project discovery stops there and only the extension can attach the bundle.
+	Bun.spawnSync(["git", "init", "-q", d("domain", "work")]);
+	fs.writeFileSync(d("config", "simul", "spheres.json"), `${JSON.stringify({ version: 2, owner: "tools", spheres: [{ name: "doctor", projects_folder: d("domain") }] }, null, 2)}\n`);
+
+	const made: Record<string, string> = {};
+	for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("PI_") && k !== "OMPCODE" && k !== "SIMUL_SPHERES" && !k.startsWith("SIMUL_SPHERES_")) made[k] = v;
+	Object.assign(made, {
+		// omp's config root is ~/<PI_CONFIG_DIR>; it holds loader caches even with a scratch agent folder.
+		// A relative name that climbs out of HOME keeps every omp write inside the scratch root.
+		PI_CONFIG_DIR: path.relative(os.homedir(), d("omp-root")),
+		PI_CODING_AGENT_DIR: d("agent"),
+		XDG_CONFIG_HOME: d("config"),
+		XDG_STATE_HOME: d("state"),
+		XDG_DATA_HOME: d("data"),
+		XDG_CACHE_HOME: d("cache"),
+		OMP_WORKTREE_DIR: d("wt"),
+		SIMUL_SPHERES_OBSERVE: d("observe.jsonl"),
+		SIMUL_SPHERES_OBSERVE_SKILLS: `${skill},${rule}`,
+		TERM: made.TERM ?? "xterm-256color",
+	});
+	// The launches run in no pane: without the variables of the caller's terminal (dev/spheres/design-history.md "See the policy outside a
+	// session" §1); Tern's TERM_PROGRAM would start omp's native surface, and TERN_* name the caller's own panes.
+	const env = launchEnv(made);
+
+	const launches: Launch[] = [];
+	for (let i = 1; i <= 2; i++) {
+		for (const f of ["observe.jsonl", "markers.txt", "module-marker.txt"]) fs.rmSync(d(f), { force: true });
+		const started = Date.now();
+		// `script` gives omp a pseudo-terminal. Its stdin must be a real pipe that stays open: Bun's pipes are
+		// sockets (script fails in tcgetattr), and /dev/null ends the session at EOF.
+		const proc = Bun.spawn(["sh", "-c", 'sleep "$0" | script -q /dev/null "$1" --no-session', String(o.timeout + 5), o.omp], { cwd: d("domain", "work"), env, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+		// The shell, `sleep`, `script` and omp (in its own terminal session): each is recorded while it runs and
+		// stopped by its process id (src/procs.ts), also on a throw and on SIGINT or SIGTERM of the CLI.
+		track(proc.pid);
+		let launch: Launch = { skill: false, rule: false, mcp: false, module: false, seconds: 0 };
+		try {
+			while (Date.now() - started < o.timeout * 1000) {
+				await Bun.sleep(250);
+				refresh();
+				const seen = fs.existsSync(d("observe.jsonl")) ? fs.readFileSync(d("observe.jsonl"), "utf8") : "";
+				const line = seen.split("\n").filter(Boolean).map(l => JSON.parse(l)).find(x => x.agent?.kind === "main");
+				launch = { skill: line?.skills?.[skill] === true, rule: line?.skills?.[rule] === true, mcp: fs.existsSync(d("markers.txt")), module: fs.existsSync(d("module-marker.txt")), seconds: (Date.now() - started) / 1000 };
+				if (line && launch.mcp && launch.module) break;
+			}
+		} finally {
+			await stop(proc.pid);
+		}
+		await proc.exited;
+		launches.push(launch);
+		o.log(`launch ${i}: skill ${launch.skill ? "yes" : "no"}, rule ${launch.rule ? "yes" : "no"}, mcp ${launch.mcp ? "yes" : "no"}, module ${launch.module ? "yes" : "no"} (${launch.seconds.toFixed(1)} s)`);
+	}
+	fs.rmSync(d("observe.jsonl"), { force: true });
+	const commandLine = () =>
+		(fs.existsSync(d("observe.jsonl")) ? fs.readFileSync(d("observe.jsonl"), "utf8") : "").split("\n").filter(Boolean).map(l => JSON.parse(l)).find(x => x.event === "command");
+	const r = await rpcSession({
+		omp: o.omp,
+		cwd: d("domain", "work"),
+		env,
+		args: ["--no-session"],
+		commands: [{ id: "new", type: "new_session" }],
+		stages: [{ after: seen => "new" in seen.responses, commands: [{ id: "observe", type: "prompt", message: "/observe" }] }],
+		done: () => commandLine() !== undefined,
+		timeoutMs: o.timeout * 1000,
+		settleMs: 0,
+	});
+	const ruleAfterNew = commandLine()?.skills?.[rule] === true;
+	const why = ruleAfterNew ? "" : ` (ready ${r.ready ? "yes" : "no"}, closed ${r.eof ? "yes" : "no"}, timed out ${r.timedOut ? "yes" : "no"}, observed ${commandLine() ? "yes" : "no"}; ${r.stderr.trim().split("\n").slice(-2).join(" | ")})`;
+	o.log(`after /new: rule ${ruleAfterNew ? "yes" : "no"}${why}`);
+	const ok = launches.every(l => l.skill && l.rule && l.mcp && l.module) && ruleAfterNew;
+	// omp exits on the hangup of its terminal; give it time to close agent.db before the folder goes.
+	await Bun.sleep(1500);
+	if (!o.keep) fs.rmSync(root, { recursive: true, force: true });
+	return { ok, root, launches, ruleAfterNew };
+}
+

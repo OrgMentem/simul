@@ -1,5 +1,39 @@
 # Simul changelog
 
+## Changes in 0.321.0
+
+- **Spheres group your projects.** Find them under Settings → Projects →
+  **Spheres**, with **Other** for projects in no sphere. Use
+  **Open spheres**, **Change shown spheres** and **Close spheres**.
+  See [Shown spheres and Focus](docs/guide/spheres-and-focus.md).
+- **Simul keeps spheres in a new file and converts the old one once.**
+  The spheres file is `~/.config/simul/spheres.json`
+  ([The spheres file](docs/reference/spheres-file.md)). At its first
+  start, Simul converts your v1 file into it and keeps the old file
+  unchanged. It reports anything it could not convert. A sphere takes
+  projects from its projects folder, from auto-adds (a folder, a Git
+  remote or a marker file) and from projects you place by hand. Each
+  project shows in one sphere. For now, change auto-adds, placements and
+  lists with `simul edit`.
+- **Spheres allow or deny lists.** A list can hold models, providers,
+  tools, MCP servers, skills, agents and extensions. A sphere allows a
+  restricted list or denies any list, and a deny always wins. omp refuses
+  a denied tool and hides it from the agent.
+- **Use `simul` to work with spheres from the shell.** Set `SIMUL_SPHERES`
+  to change what a session gets. The omp extension is `simul-spheres.ts`.
+  Link both with `sh "$release_dir/spheres/install.sh"` ([Spheres in
+  omp](docs/guide/spheres-in-omp.md)).
+- **Simul skips start models that the loaded sphere policy denies.** With no
+  policy loaded, Simul sets the requested start model as before. If the
+  policy denies every requested choice, the session starts on omp's current
+  model. The policy switches to an allowed model before the first prompt
+  when it can.
+- **A card shows when a session's denies did not load.** An icon on the
+  agent's card says so, and its tip gives the reason.
+- **Layer providers and the attention file use the new word.** Providers
+  ask with `wants: ["spheres"]` and get `context.spheres`.
+  `attention.json` is schema 3, with `queue[].spheres`.
+
 ## Changes in 0.320.0
 
 - **`⌃1` sends the quick action that fits the card.** The specific actions

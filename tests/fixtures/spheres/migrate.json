@@ -1,0 +1,1445 @@
+{
+  "about": "Resolve the legacy sources and compare the migrated file and stable report entries.",
+  "cases": [
+    {
+      "name": "Readers convert in memory; migration by host or writing CLI commands creates the file",
+      "home": "/home/user",
+      "spheres_file": null,
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "memory"
+        },
+        {
+          "trigger": "host",
+          "effect": "written",
+          "migrated_from": {
+            "path": "/home/user/.config/simul/areas.json",
+            "sha256": "692e1ad1a3cac953a3b4b552dc35b87776f83a7d67d6e4e56e0ae2840977131c",
+            "at": 1800000000
+          }
+        },
+        {
+          "trigger": "edit",
+          "effect": "written",
+          "migrated_from": {
+            "path": "/home/user/.config/simul/areas.json",
+            "sha256": "692e1ad1a3cac953a3b4b552dc35b87776f83a7d67d6e4e56e0ae2840977131c",
+            "at": 1800000000
+          }
+        },
+        {
+          "trigger": "import",
+          "effect": "written",
+          "migrated_from": {
+            "path": "/home/user/.config/simul/areas.json",
+            "sha256": "692e1ad1a3cac953a3b4b552dc35b87776f83a7d67d6e4e56e0ae2840977131c",
+            "at": 1800000000
+          }
+        }
+      ],
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ],
+          "owner": "tools"
+        },
+        "report": [
+          {
+            "code": "version_changed",
+            "from": "/version",
+            "to": "/version"
+          },
+          {
+            "code": "key_renamed",
+            "from": "/areas",
+            "to": "/spheres"
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/0/paths/0",
+            "to": "/spheres/0/projects_folder"
+          }
+        ]
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\"\n}\n"
+        },
+        "agent_areas": null
+      }
+    },
+    {
+      "name": "A focus write does not migrate spheres",
+      "home": "/home/user",
+      "spheres_file": null,
+      "operations": [
+        {
+          "trigger": "focus",
+          "effect": "none"
+        }
+      ],
+      "expect": {
+        "file": null,
+        "report": []
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\"\n}\n"
+        },
+        "agent_areas": null
+      }
+    },
+    {
+      "name": "An existing v2 file wins even if the v1 file differs",
+      "home": "/home/user",
+      "spheres_file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "papers",
+            "projects_folder": "~/papers"
+          }
+        ],
+        "owner": "hand"
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "existing"
+        },
+        {
+          "trigger": "host",
+          "effect": "existing"
+        },
+        {
+          "trigger": "edit",
+          "effect": "existing"
+        },
+        {
+          "trigger": "import",
+          "effect": "existing"
+        }
+      ],
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "papers",
+              "projects_folder": "~/papers"
+            }
+          ],
+          "owner": "hand"
+        },
+        "report": []
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\"\n}\n"
+        },
+        "agent_areas": null
+      }
+    },
+    {
+      "name": "An existing invalid file also prevents migration",
+      "home": "/home/user",
+      "spheres_file": "{ broken",
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "existing"
+        },
+        {
+          "trigger": "host",
+          "effect": "existing"
+        }
+      ],
+      "expect": {
+        "file": "{ broken",
+        "report": []
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\"\n}\n"
+        },
+        "agent_areas": null
+      }
+    },
+    {
+      "name": "No v1 and no v2 file means there is nothing to migrate",
+      "home": "/home/user",
+      "spheres_file": null,
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "none"
+        },
+        {
+          "trigger": "host",
+          "effect": "none"
+        }
+      ],
+      "expect": {
+        "file": null,
+        "report": []
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": null,
+        "agent_areas": null
+      }
+    },
+    {
+      "name": "The first valid path wins and other valid paths become folder auto-adds",
+      "home": "/home/user",
+      "spheres_file": null,
+      "operations": [
+        {
+          "trigger": "host",
+          "effect": "written",
+          "migrated_from": {
+            "path": "/home/user/.config/simul/areas.json",
+            "sha256": "410a5d00bcf06b1bb9ee5b438ebf9fa12501abed57654db9c50c8e26af695467",
+            "at": 1800000000
+          }
+        }
+      ],
+      "note": "spec ambiguity: migration keeps the spelling of valid paths and unknown sphere keys, as v1 writers do.",
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/source/",
+              "auto_adds": [
+                {
+                  "kind": "folder",
+                  "value": "/srv/clients/shared"
+                },
+                {
+                  "kind": "folder",
+                  "value": "~/papers"
+                }
+              ],
+              "modes": ["Work", " Work"],
+              "bundles": ["~/kits/review"],
+              "settings": {
+                "theme": "day"
+              },
+              "from": "seed",
+              "x-note": {
+                "text": "keep"
+              }
+            },
+            {
+              "name": "papers",
+              "projects_folder": null
+            }
+          ],
+          "owner": "hand",
+          "editors": {
+            "simul": {
+              "seeded": true,
+              "pattern-kept:source": true,
+              "repos:source": true,
+              "repo-out:~/source/editor": true
+            },
+            "editor": {
+              "window": "main"
+            }
+          },
+          "x-root": {
+            "flag": true
+          }
+        },
+        "report": [
+          {
+            "code": "version_changed",
+            "from": "/version",
+            "to": "/version"
+          },
+          {
+            "code": "key_renamed",
+            "from": "/areas",
+            "to": "/spheres"
+          },
+          {
+            "code": "invalid_sphere_name",
+            "from": "/areas/0/name",
+            "to": null
+          },
+          {
+            "code": "invalid_path",
+            "from": "/areas/1/paths/0",
+            "to": null
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/1/paths/1",
+            "to": "/spheres/0/projects_folder"
+          },
+          {
+            "code": "path_became_auto_add",
+            "from": "/areas/1/paths/2",
+            "to": "/spheres/0/auto_adds/0/value"
+          },
+          {
+            "code": "invalid_path",
+            "from": "/areas/1/paths/3",
+            "to": null
+          },
+          {
+            "code": "path_became_auto_add",
+            "from": "/areas/1/paths/4",
+            "to": "/spheres/0/auto_adds/1/value"
+          },
+          {
+            "code": "duplicate_sphere_name",
+            "from": "/areas/2/name",
+            "to": null
+          },
+          {
+            "code": "invalid_path",
+            "from": "/areas/3/paths/0",
+            "to": null
+          }
+        ]
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"Invalid name\",\n      \"paths\": [\n        \"~/ignored\"\n      ]\n    },\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"relative/start\",\n        \"~/source/\",\n        \"/srv/clients/shared\",\n        7,\n        \"~/papers\"\n      ],\n      \"modes\": [\n        \"Work\",\n        \" Work\"\n      ],\n      \"bundles\": [\n        \"~/kits/review\"\n      ],\n      \"settings\": {\n        \"theme\": \"day\"\n      },\n      \"from\": \"seed\",\n      \"x-note\": {\n        \"text\": \"keep\"\n      }\n    },\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/ignored\"\n      ]\n    },\n    {\n      \"name\": \"papers\",\n      \"paths\": [\n        \"relative/start\"\n      ]\n    }\n  ],\n  \"owner\": \"hand\",\n  \"editors\": {\n    \"simul\": {\n      \"seeded\": true,\n      \"pattern-kept:source\": true,\n      \"repos:source\": true,\n      \"repo-out:~/source/editor\": true\n    },\n    \"editor\": {\n      \"window\": \"main\"\n    }\n  },\n  \"x-root\": {\n    \"flag\": true\n  }\n}\n"
+        },
+        "agent_areas": null
+      }
+    },
+    {
+      "name": "Only JSON false disables the projects folder",
+      "home": "/home/user",
+      "spheres_file": null,
+      "operations": [
+        {
+          "trigger": "host",
+          "effect": "written",
+          "migrated_from": {
+            "path": "/home/user/.config/simul/areas.json",
+            "sha256": "07c58be8d8145610931db9ca3a307c067fab2f57a8d4e02986631b716c9cbc46",
+            "at": 1800000000
+          }
+        }
+      ],
+      "note": "spec ambiguity: an absent owner stays absent; v1 and v2 readers both interpret it as hand.",
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "runner",
+              "projects_folder": null,
+              "auto_adds": [
+                {
+                  "kind": "folder",
+                  "value": "~/source/runner"
+                },
+                {
+                  "kind": "folder",
+                  "value": "~/papers/runner"
+                }
+              ]
+            },
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            },
+            {
+              "name": "papers",
+              "projects_folder": "~/papers"
+            },
+            {
+              "name": "clients",
+              "projects_folder": "~/clients"
+            }
+          ]
+        },
+        "report": [
+          {
+            "code": "version_changed",
+            "from": "/version",
+            "to": "/version"
+          },
+          {
+            "code": "key_renamed",
+            "from": "/areas",
+            "to": "/spheres"
+          },
+          {
+            "code": "projects_folder_disabled",
+            "from": "/areas/0/projects_folder",
+            "to": "/spheres/0/projects_folder"
+          },
+          {
+            "code": "invalid_path",
+            "from": "/areas/0/paths/0",
+            "to": null
+          },
+          {
+            "code": "path_became_auto_add",
+            "from": "/areas/0/paths/1",
+            "to": "/spheres/0/auto_adds/0/value"
+          },
+          {
+            "code": "path_became_auto_add",
+            "from": "/areas/0/paths/2",
+            "to": "/spheres/0/auto_adds/1/value"
+          },
+          {
+            "code": "obsolete_projects_folder",
+            "from": "/areas/1/projects_folder",
+            "to": null
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/1/paths/0",
+            "to": "/spheres/1/projects_folder"
+          },
+          {
+            "code": "obsolete_projects_folder",
+            "from": "/areas/2/projects_folder",
+            "to": null
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/2/paths/0",
+            "to": "/spheres/2/projects_folder"
+          },
+          {
+            "code": "obsolete_projects_folder",
+            "from": "/areas/3/projects_folder",
+            "to": null
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/3/paths/0",
+            "to": "/spheres/3/projects_folder"
+          }
+        ]
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"runner\",\n      \"paths\": [\n        \"relative/start\",\n        \"~/source/runner\",\n        \"~/papers/runner\"\n      ],\n      \"projects_folder\": false\n    },\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ],\n      \"projects_folder\": true\n    },\n    {\n      \"name\": \"papers\",\n      \"paths\": [\n        \"~/papers\"\n      ],\n      \"projects_folder\": 0\n    },\n    {\n      \"name\": \"clients\",\n      \"paths\": [\n        \"~/clients\"\n      ],\n      \"projects_folder\": \"false\"\n    }\n  ]\n}\n"
+        },
+        "agent_areas": null
+      }
+    },
+    {
+      "name": "List collisions take the next free name and deny references follow it",
+      "home": "/home/user",
+      "spheres_file": null,
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "memory"
+        }
+      ],
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/source",
+              "allow": ["routes"],
+              "deny": ["routes (deny 2)", "local"]
+            },
+            {
+              "name": "papers",
+              "projects_folder": "~/papers",
+              "deny": ["routes (deny) (deny)"]
+            }
+          ],
+          "owner": "tools",
+          "lists": {
+            "routes": {
+              "restricted": true,
+              "items": ["model:*/frontier-*"]
+            },
+            "routes (deny)": {
+              "restricted": true,
+              "items": ["model:example/notes"]
+            },
+            "routes (deny 2)": {
+              "restricted": false,
+              "items": ["model:example/private", "provider:example-studio"]
+            },
+            "routes (deny) (deny)": {
+              "restricted": false,
+              "items": ["model:example/double"]
+            },
+            "local": {
+              "restricted": false,
+              "items": ["model:example/local"]
+            }
+          }
+        },
+        "report": [
+          {
+            "code": "version_changed",
+            "from": "/version",
+            "to": "/version"
+          },
+          {
+            "code": "key_renamed",
+            "from": "/areas",
+            "to": "/spheres"
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/0/paths/0",
+            "to": "/spheres/0/projects_folder"
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/1/paths/0",
+            "to": "/spheres/1/projects_folder"
+          },
+          {
+            "code": "list_converted",
+            "from": "/restricted/routes",
+            "to": "/lists/routes"
+          },
+          {
+            "code": "item_converted",
+            "from": "/restricted/routes/models/0",
+            "to": "/lists/routes/items/0"
+          },
+          {
+            "code": "list_converted",
+            "from": "/restricted/routes (deny)",
+            "to": "/lists/routes (deny)"
+          },
+          {
+            "code": "item_converted",
+            "from": "/restricted/routes (deny)/models/0",
+            "to": "/lists/routes (deny)/items/0"
+          },
+          {
+            "code": "list_renamed",
+            "from": "/deny/routes",
+            "to": "/lists/routes (deny 2)"
+          },
+          {
+            "code": "item_converted",
+            "from": "/deny/routes/models/0",
+            "to": "/lists/routes (deny 2)/items/0"
+          },
+          {
+            "code": "item_converted",
+            "from": "/deny/routes/disabledProviders/0",
+            "to": "/lists/routes (deny 2)/items/1"
+          },
+          {
+            "code": "list_renamed",
+            "from": "/deny/routes (deny)",
+            "to": "/lists/routes (deny) (deny)"
+          },
+          {
+            "code": "item_converted",
+            "from": "/deny/routes (deny)/models/0",
+            "to": "/lists/routes (deny) (deny)/items/0"
+          },
+          {
+            "code": "list_converted",
+            "from": "/deny/local",
+            "to": "/lists/local"
+          },
+          {
+            "code": "item_converted",
+            "from": "/deny/local/models/0",
+            "to": "/lists/local/items/0"
+          },
+          {
+            "code": "unknown_list",
+            "from": "/areas/0/allow/1",
+            "to": null
+          },
+          {
+            "code": "unknown_list",
+            "from": "/areas/0/deny/1",
+            "to": null
+          },
+          {
+            "code": "reference_renamed",
+            "from": "/areas/0/deny/0",
+            "to": "/spheres/0/deny/0"
+          },
+          {
+            "code": "reference_renamed",
+            "from": "/areas/1/deny/0",
+            "to": "/spheres/1/deny/0"
+          }
+        ]
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ],\n      \"allow\": [\n        \"routes\",\n        \"unknown\"\n      ],\n      \"deny\": [\n        \"routes\",\n        \"unknown\",\n        \"local\"\n      ]\n    },\n    {\n      \"name\": \"papers\",\n      \"paths\": [\n        \"~/papers\"\n      ],\n      \"deny\": [\n        \"routes (deny)\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\",\n  \"restricted\": {\n    \"routes\": {\n      \"models\": [\n        \"*/frontier-*\"\n      ]\n    },\n    \"routes (deny)\": {\n      \"models\": [\n        \"example/notes\"\n      ]\n    }\n  },\n  \"deny\": {\n    \"routes\": {\n      \"models\": [\n        \"example/private\"\n      ],\n      \"disabledProviders\": [\n        \"example-studio\"\n      ]\n    },\n    \"routes (deny)\": {\n      \"models\": [\n        \"example/double\"\n      ]\n    },\n    \"local\": {\n      \"models\": [\n        \"example/local\"\n      ]\n    }\n  }\n}\n"
+        },
+        "agent_areas": null
+      }
+    },
+    {
+      "name": "Remove becomes a deny that survives an environment drop of a matching sphere",
+      "home": "/home/user",
+      "spheres_file": null,
+      "operations": [
+        {
+          "trigger": "host",
+          "effect": "written",
+          "migrated_from": {
+            "path": "/home/user/.config/simul/areas.json",
+            "sha256": "6ff6081bbfd0d5f293f34cee13f587e0ee2f39af7bebfa94267380b8e0c97971",
+            "at": 1800000000
+          }
+        }
+      ],
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "clients",
+              "projects_folder": "~/clients",
+              "deny": ["client-models", "clients (remove)"]
+            }
+          ],
+          "owner": "tools",
+          "lists": {
+            "client-models": {
+              "restricted": false,
+              "items": ["model:example/private"]
+            },
+            "clients (remove)": {
+              "restricted": false,
+              "items": ["skill:publish", "skill:edit-[ab]?", "mcp:notes", "agent:editor", "extension:runner"]
+            }
+          }
+        },
+        "report": [
+          {
+            "code": "version_changed",
+            "from": "/version",
+            "to": "/version"
+          },
+          {
+            "code": "key_renamed",
+            "from": "/areas",
+            "to": "/spheres"
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/0/paths/0",
+            "to": "/spheres/0/projects_folder"
+          },
+          {
+            "code": "list_converted",
+            "from": "/deny/client-models",
+            "to": "/lists/client-models"
+          },
+          {
+            "code": "item_converted",
+            "from": "/deny/client-models/models/0",
+            "to": "/lists/client-models/items/0"
+          },
+          {
+            "code": "remove_became_deny",
+            "from": "/areas/0/remove",
+            "to": "/spheres/0/deny/1"
+          },
+          {
+            "code": "item_converted",
+            "from": "/areas/0/remove/0",
+            "to": "/lists/clients (remove)/items/0"
+          },
+          {
+            "code": "item_converted",
+            "from": "/areas/0/remove/1",
+            "to": "/lists/clients (remove)/items/1"
+          },
+          {
+            "code": "item_converted",
+            "from": "/areas/0/remove/2",
+            "to": "/lists/clients (remove)/items/2"
+          },
+          {
+            "code": "item_converted",
+            "from": "/areas/0/remove/3",
+            "to": "/lists/clients (remove)/items/3"
+          },
+          {
+            "code": "item_converted",
+            "from": "/areas/0/remove/4",
+            "to": "/lists/clients (remove)/items/4"
+          },
+          {
+            "code": "invalid_remove_item",
+            "from": "/areas/0/remove/5",
+            "to": null
+          },
+          {
+            "code": "invalid_remove_item",
+            "from": "/areas/0/remove/6",
+            "to": null
+          },
+          {
+            "code": "deny_survives_env_drop",
+            "from": "/areas/0/remove",
+            "to": "/lists/clients (remove)"
+          }
+        ]
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"clients\",\n      \"paths\": [\n        \"~/clients\"\n      ],\n      \"deny\": [\n        \"client-models\"\n      ],\n      \"remove\": [\n        \"skill:publish\",\n        \"skill:edit-[ab]?\",\n        \"mcp:notes\",\n        \"agent:editor\",\n        \"extension-module:runner\",\n        \"extension:wrong\",\n        7\n      ]\n    }\n  ],\n  \"owner\": \"tools\",\n  \"deny\": {\n    \"client-models\": {\n      \"models\": [\n        \"example/private\"\n      ]\n    }\n  }\n}\n"
+        },
+        "agent_areas": null
+      }
+    },
+    {
+      "name": "A remove list uses a free name when the preferred name already exists",
+      "home": "/home/user",
+      "spheres_file": null,
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "memory"
+        }
+      ],
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "clients",
+              "projects_folder": "~/clients",
+              "deny": ["clients (remove)", "clients (remove 2)"]
+            }
+          ],
+          "lists": {
+            "clients (remove)": {
+              "restricted": false,
+              "items": ["model:example/private"]
+            },
+            "clients (remove 2)": {
+              "restricted": false,
+              "items": ["skill:publish"]
+            }
+          }
+        },
+        "report": [
+          {
+            "code": "version_changed",
+            "from": "/version",
+            "to": "/version"
+          },
+          {
+            "code": "key_renamed",
+            "from": "/areas",
+            "to": "/spheres"
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/0/paths/0",
+            "to": "/spheres/0/projects_folder"
+          },
+          {
+            "code": "list_converted",
+            "from": "/deny/clients (remove)",
+            "to": "/lists/clients (remove)"
+          },
+          {
+            "code": "item_converted",
+            "from": "/deny/clients (remove)/models/0",
+            "to": "/lists/clients (remove)/items/0"
+          },
+          {
+            "code": "remove_became_deny",
+            "from": "/areas/0/remove",
+            "to": "/spheres/0/deny/1"
+          },
+          {
+            "code": "item_converted",
+            "from": "/areas/0/remove/0",
+            "to": "/lists/clients (remove 2)/items/0"
+          },
+          {
+            "code": "deny_survives_env_drop",
+            "from": "/areas/0/remove",
+            "to": "/lists/clients (remove 2)"
+          }
+        ]
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"clients\",\n      \"paths\": [\n        \"~/clients\"\n      ],\n      \"deny\": [\n        \"clients (remove)\"\n      ],\n      \"remove\": [\n        \"skill:publish\"\n      ]\n    }\n  ],\n  \"deny\": {\n    \"clients (remove)\": {\n      \"models\": [\n        \"example/private\"\n      ]\n    }\n  }\n}\n"
+        },
+        "agent_areas": null
+      }
+    },
+    {
+      "name": "The old standalone path alone is a source",
+      "home": "/home/user",
+      "spheres_file": null,
+      "at": 1800000000,
+      "sources": {
+        "simul": null,
+        "agent_areas": {
+          "path": "/home/user/.config/agent-areas/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\"\n}\n"
+        }
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "memory"
+        },
+        {
+          "trigger": "host",
+          "effect": "written",
+          "migrated_from": {
+            "path": "/home/user/.config/agent-areas/areas.json",
+            "sha256": "692e1ad1a3cac953a3b4b552dc35b87776f83a7d67d6e4e56e0ae2840977131c",
+            "at": 1800000000
+          }
+        }
+      ],
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ],
+          "owner": "tools"
+        },
+        "report": [
+          {
+            "code": "version_changed",
+            "from": "/version",
+            "to": "/version"
+          },
+          {
+            "code": "key_renamed",
+            "from": "/areas",
+            "to": "/spheres"
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/0/paths/0",
+            "to": "/spheres/0/projects_folder"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Links from both legacy paths to the same real file give one source",
+      "home": "/home/user",
+      "spheres_file": null,
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\"\n}\n"
+        },
+        "agent_areas": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\"\n}\n"
+        }
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "memory"
+        },
+        {
+          "trigger": "host",
+          "effect": "written",
+          "migrated_from": {
+            "path": "/home/user/.config/simul/areas.json",
+            "sha256": "692e1ad1a3cac953a3b4b552dc35b87776f83a7d67d6e4e56e0ae2840977131c",
+            "at": 1800000000
+          }
+        }
+      ],
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ],
+          "owner": "tools"
+        },
+        "report": [
+          {
+            "code": "version_changed",
+            "from": "/version",
+            "to": "/version"
+          },
+          {
+            "code": "key_renamed",
+            "from": "/areas",
+            "to": "/spheres"
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/0/paths/0",
+            "to": "/spheres/0/projects_folder"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Distinct files with the same bytes give one source",
+      "home": "/home/user",
+      "spheres_file": null,
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\"\n}\n"
+        },
+        "agent_areas": {
+          "path": "/home/user/.config/agent-areas/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\"\n}\n"
+        }
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "memory"
+        },
+        {
+          "trigger": "host",
+          "effect": "written",
+          "migrated_from": {
+            "path": "/home/user/.config/simul/areas.json",
+            "sha256": "692e1ad1a3cac953a3b4b552dc35b87776f83a7d67d6e4e56e0ae2840977131c",
+            "at": 1800000000
+          }
+        }
+      ],
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ],
+          "owner": "tools"
+        },
+        "report": [
+          {
+            "code": "version_changed",
+            "from": "/version",
+            "to": "/version"
+          },
+          {
+            "code": "key_renamed",
+            "from": "/areas",
+            "to": "/spheres"
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/0/paths/0",
+            "to": "/spheres/0/projects_folder"
+          }
+        ]
+      },
+      "note": "spec ambiguity: for byte-identical sources at different paths the Simul path supplies the provenance because Simul was the shared v1 store."
+    },
+    {
+      "name": "Distinct files with unequal bytes conflict even if their JSON is equal",
+      "home": "/home/user",
+      "spheres_file": null,
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\"\n}\n"
+        },
+        "agent_areas": {
+          "path": "/home/user/.config/agent-areas/areas.json",
+          "text": "{\"version\":1,\"areas\":[{\"name\":\"source\",\"paths\":[\"~/source\"]}],\"owner\":\"tools\"}"
+        }
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "refused"
+        },
+        {
+          "trigger": "host",
+          "effect": "refused"
+        }
+      ],
+      "expect": {
+        "file": null,
+        "report": [],
+        "state": "unavailable",
+        "reason": "v1_conflict",
+        "conflict_paths": ["/home/user/.config/simul/areas.json", "/home/user/.config/agent-areas/areas.json"]
+      }
+    },
+    {
+      "name": "Malformed JSON refuses migration",
+      "home": "/home/user",
+      "spheres_file": null,
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{ broken"
+        },
+        "agent_areas": null
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "refused"
+        },
+        {
+          "trigger": "host",
+          "effect": "refused"
+        }
+      ],
+      "expect": {
+        "file": null,
+        "report": [],
+        "state": "unavailable",
+        "reason": "migration_refused",
+        "problems": [
+          {
+            "code": "invalid_json",
+            "at": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "A wrong version refuses migration",
+      "home": "/home/user",
+      "spheres_file": null,
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 2,\n  \"spheres\": []\n}\n"
+        },
+        "agent_areas": null
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "refused"
+        },
+        {
+          "trigger": "host",
+          "effect": "refused"
+        }
+      ],
+      "expect": {
+        "file": null,
+        "report": [],
+        "state": "unavailable",
+        "reason": "migration_refused",
+        "problems": [
+          {
+            "code": "wrong_version",
+            "at": "/version"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A wrong areas envelope refuses migration",
+      "home": "/home/user",
+      "spheres_file": null,
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": {\n    \"source\": {}\n  }\n}\n"
+        },
+        "agent_areas": null
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "refused"
+        },
+        {
+          "trigger": "host",
+          "effect": "refused"
+        }
+      ],
+      "expect": {
+        "file": null,
+        "report": [],
+        "state": "unavailable",
+        "reason": "migration_refused",
+        "problems": [
+          {
+            "code": "invalid_areas",
+            "at": "/areas"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Duplicate JSON keys refuses migration",
+      "home": "/home/user",
+      "spheres_file": null,
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\"version\":1,\"areas\":[{\"name\":\"source\",\"name\":\"papers\"}]}"
+        },
+        "agent_areas": null
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "refused"
+        },
+        {
+          "trigger": "host",
+          "effect": "refused"
+        }
+      ],
+      "expect": {
+        "file": null,
+        "report": [],
+        "state": "unavailable",
+        "reason": "migration_refused",
+        "problems": [
+          {
+            "code": "duplicate_json_key",
+            "at": "/areas/0/name"
+          }
+        ]
+      }
+    },
+    {
+      "name": "An existing v2 spheres key refuses migration",
+      "home": "/home/user",
+      "spheres_file": null,
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [],\n  \"spheres\": []\n}\n"
+        },
+        "agent_areas": null
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "refused"
+        },
+        {
+          "trigger": "host",
+          "effect": "refused"
+        }
+      ],
+      "expect": {
+        "file": null,
+        "report": [],
+        "state": "unavailable",
+        "reason": "migration_refused",
+        "problems": [
+          {
+            "code": "v2_key_present",
+            "at": "/spheres"
+          }
+        ]
+      }
+    },
+    {
+      "name": "An existing v2 placement key refuses migration",
+      "home": "/home/user",
+      "spheres_file": null,
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [],\n  \"placements\": {}\n}\n"
+        },
+        "agent_areas": null
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "refused"
+        },
+        {
+          "trigger": "host",
+          "effect": "refused"
+        }
+      ],
+      "expect": {
+        "file": null,
+        "report": [],
+        "state": "unavailable",
+        "reason": "migration_refused",
+        "problems": [
+          {
+            "code": "v2_key_present",
+            "at": "/placements"
+          }
+        ]
+      }
+    },
+    {
+      "name": "An existing v2 list key refuses migration",
+      "home": "/home/user",
+      "spheres_file": null,
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [],\n  \"lists\": {}\n}\n"
+        },
+        "agent_areas": null
+      },
+      "operations": [
+        {
+          "trigger": "reader",
+          "effect": "refused"
+        },
+        {
+          "trigger": "host",
+          "effect": "refused"
+        }
+      ],
+      "expect": {
+        "file": null,
+        "report": [],
+        "state": "unavailable",
+        "reason": "migration_refused",
+        "problems": [
+          {
+            "code": "v2_key_present",
+            "at": "/lists"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A legacy change after migration warns without merging",
+      "home": "/home/user",
+      "spheres_file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "papers",
+            "projects_folder": "~/papers"
+          }
+        ],
+        "owner": "tools",
+        "editors": {
+          "simul": {
+            "migrated_from": {
+              "path": "/home/user/.config/simul/areas.json",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "at": 1800000000
+            }
+          }
+        }
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ]\n    }\n  ],\n  \"owner\": \"tools\"\n}\n"
+        },
+        "agent_areas": null
+      },
+      "operations": [
+        {
+          "trigger": "host",
+          "effect": "existing",
+          "warnings": ["legacy_changed"]
+        },
+        {
+          "trigger": "reader",
+          "effect": "existing",
+          "warnings": ["legacy_changed"]
+        }
+      ],
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "papers",
+              "projects_folder": "~/papers"
+            }
+          ],
+          "owner": "tools",
+          "editors": {
+            "simul": {
+              "migrated_from": {
+                "path": "/home/user/.config/simul/areas.json",
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "at": 1800000000
+              }
+            }
+          }
+        },
+        "report": []
+      }
+    },
+    {
+      "name": "Generated names fit 64 characters and do not take a reserved original name",
+      "home": "/home/user",
+      "spheres_file": null,
+      "operations": [
+        {
+          "trigger": "host",
+          "effect": "written",
+          "migrated_from": {
+            "path": "/home/user/.config/simul/areas.json",
+            "sha256": "9859e30f886ba51942610662bda96aecd81a2d477e3d36d25f04d599d9a2b41c",
+            "at": 1800000000
+          }
+        }
+      ],
+      "expect": {
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/source",
+              "allow": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+              "deny": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny 2)", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny)"]
+            }
+          ],
+          "lists": {
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+              "restricted": true,
+              "items": []
+            },
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny 2)": {
+              "restricted": false,
+              "items": [
+                "model:example/private",
+                "provider:st\\*dio",
+                "provider:st\\\\dio"
+              ]
+            },
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny)": {
+              "restricted": false,
+              "items": ["model:example/editor"]
+            }
+          }
+        },
+        "report": [
+          {
+            "code": "version_changed",
+            "from": "/version",
+            "to": "/version"
+          },
+          {
+            "code": "key_renamed",
+            "from": "/areas",
+            "to": "/spheres"
+          },
+          {
+            "code": "path_became_projects_folder",
+            "from": "/areas/0/paths/0",
+            "to": "/spheres/0/projects_folder"
+          },
+          {
+            "code": "list_converted",
+            "from": "/restricted/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "to": "/lists/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "code": "list_renamed",
+            "from": "/deny/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "to": "/lists/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny 2)"
+          },
+          {
+            "code": "item_converted",
+            "from": "/deny/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/models/0",
+            "to": "/lists/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny 2)/items/0"
+          },
+          {
+            "code": "item_converted",
+            "from": "/deny/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/disabledProviders/0",
+            "to": "/lists/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny 2)/items/1"
+          },
+          {
+            "code": "item_converted",
+            "from": "/deny/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/disabledProviders/1",
+            "to": "/lists/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny 2)/items/2"
+          },
+          {
+            "code": "list_converted",
+            "from": "/deny/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny)",
+            "to": "/lists/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny)"
+          },
+          {
+            "code": "item_converted",
+            "from": "/deny/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny)/models/0",
+            "to": "/lists/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny)/items/0"
+          },
+          {
+            "code": "reference_renamed",
+            "from": "/areas/0/deny/0",
+            "to": "/spheres/0/deny/0"
+          }
+        ]
+      },
+      "at": 1800000000,
+      "sources": {
+        "simul": {
+          "path": "/home/user/.config/simul/areas.json",
+          "text": "{\n  \"version\": 1,\n  \"areas\": [\n    {\n      \"name\": \"source\",\n      \"paths\": [\n        \"~/source\"\n      ],\n      \"allow\": [\n        \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n      ],\n      \"deny\": [\n        \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n        \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny)\"\n      ]\n    }\n  ],\n  \"restricted\": {\n    \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\": {\n      \"models\": []\n    }\n  },\n  \"deny\": {\n    \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\": {\n      \"models\": [\n        \"example/private\"\n      ],\n      \"disabledProviders\": [\n        \"st*dio\",\n        \"st\\\\dio\"\n      ]\n    },\n    \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (deny)\": {\n      \"models\": [\n        \"example/editor\"\n      ]\n    }\n  }\n}\n"
+        },
+        "agent_areas": null
+      }
+    }
+  ]
+}

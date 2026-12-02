@@ -1,0 +1,610 @@
+{
+  "about": "Seed and import v2 spheres with the v1 merge rules.",
+  "cases": [
+    {
+      "name": "A seed followed by an import uses the imported name and clears the seed mark",
+      "home": "/home/user",
+      "start": null,
+      "steps": [
+        {
+          "source": "seed",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ]
+        },
+        {
+          "source": "import",
+          "entries": [
+            {
+              "name": "development",
+              "projects_folder": "~/source"
+            },
+            {
+              "name": "papers",
+              "projects_folder": "~/papers",
+              "auto_adds": [
+                {
+                  "kind": "folder",
+                  "value": "~/source/editor"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "written",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "development",
+              "projects_folder": "~/source"
+            },
+            {
+              "name": "papers",
+              "projects_folder": "~/papers",
+              "auto_adds": [
+                {
+                  "kind": "folder",
+                  "value": "~/source/editor"
+                }
+              ]
+            }
+          ],
+          "owner": "tools"
+        }
+      }
+    },
+    {
+      "name": "Importing before a seed gives the same spheres",
+      "home": "/home/user",
+      "start": null,
+      "steps": [
+        {
+          "source": "import",
+          "entries": [
+            {
+              "name": "development",
+              "projects_folder": "~/source"
+            },
+            {
+              "name": "papers",
+              "projects_folder": "~/papers",
+              "auto_adds": [
+                {
+                  "kind": "folder",
+                  "value": "~/source/editor"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "seed",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "written",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "development",
+              "projects_folder": "~/source"
+            },
+            {
+              "name": "papers",
+              "projects_folder": "~/papers",
+              "auto_adds": [
+                {
+                  "kind": "folder",
+                  "value": "~/source/editor"
+                }
+              ]
+            }
+          ],
+          "owner": "tools"
+        }
+      }
+    },
+    {
+      "name": "A seed alone sets the seed mark",
+      "home": "/home/user",
+      "start": null,
+      "steps": [
+        {
+          "source": "seed",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "written",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/source",
+              "from": "seed"
+            }
+          ],
+          "owner": "tools"
+        }
+      }
+    },
+    {
+      "name": "An import keeps the name a person chose and adds folders and absent keys",
+      "home": "/home/user",
+      "start": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "code",
+            "projects_folder": "~/source"
+          }
+        ],
+        "owner": "tools"
+      },
+      "steps": [
+        {
+          "source": "import",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "~/source",
+              "auto_adds": [
+                {
+                  "kind": "folder",
+                  "value": "~/extra"
+                }
+              ],
+              "deny": ["local"]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "written",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "code",
+              "projects_folder": "~/source",
+              "auto_adds": [
+                {
+                  "kind": "folder",
+                  "value": "~/extra"
+                }
+              ],
+              "deny": ["local"]
+            }
+          ],
+          "owner": "tools"
+        }
+      }
+    },
+    {
+      "name": "An import keeps existing keys and adds only keys that were absent",
+      "home": "/home/user",
+      "start": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/source",
+            "allow": ["a"]
+          }
+        ],
+        "owner": "tools"
+      },
+      "steps": [
+        {
+          "source": "import",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "~/source",
+              "allow": ["b"],
+              "deny": ["c"]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "written",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/source",
+              "allow": ["a"],
+              "deny": ["c"]
+            }
+          ],
+          "owner": "tools"
+        }
+      }
+    },
+    {
+      "name": "A different folder under an existing name takes a number",
+      "home": "/home/user",
+      "start": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/code"
+          }
+        ],
+        "owner": "tools"
+      },
+      "steps": [
+        {
+          "source": "seed",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "written",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/code"
+            },
+            {
+              "name": "source-2",
+              "projects_folder": "~/source",
+              "from": "seed"
+            }
+          ],
+          "owner": "tools"
+        }
+      }
+    },
+    {
+      "name": "The number increases until a name is free",
+      "home": "/home/user",
+      "start": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/code"
+          },
+          {
+            "name": "source-2",
+            "projects_folder": "~/papers"
+          }
+        ],
+        "owner": "tools"
+      },
+      "steps": [
+        {
+          "source": "seed",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "written",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/code"
+            },
+            {
+              "name": "source-2",
+              "projects_folder": "~/papers"
+            },
+            {
+              "name": "source-3",
+              "projects_folder": "~/source",
+              "from": "seed"
+            }
+          ],
+          "owner": "tools"
+        }
+      }
+    },
+    {
+      "name": "An import cannot take a name, but still clears the seed mark",
+      "home": "/home/user",
+      "start": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/code"
+          },
+          {
+            "name": "source-2",
+            "projects_folder": "~/source",
+            "from": "seed"
+          }
+        ],
+        "owner": "tools"
+      },
+      "steps": [
+        {
+          "source": "import",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "written",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/code"
+            },
+            {
+              "name": "source-2",
+              "projects_folder": "~/source"
+            }
+          ],
+          "owner": "tools"
+        }
+      }
+    },
+    {
+      "name": "Merge compares normalized paths but keeps existing path spelling",
+      "home": "/home/user",
+      "start": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/source/"
+          }
+        ],
+        "owner": "tools"
+      },
+      "steps": [
+        {
+          "source": "seed",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "/home/user/source"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "unchanged",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/source/"
+            }
+          ],
+          "owner": "tools"
+        }
+      }
+    },
+    {
+      "name": "The seeder preserves keys it does not use",
+      "home": "/home/user",
+      "start": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "papers",
+            "projects_folder": "~/papers",
+            "x-note": 1
+          }
+        ],
+        "owner": "tools",
+        "x-root": ["/srv/code"],
+        "editors": {
+          "editor": {
+            "note": true
+          }
+        },
+        "placements": {
+          "~/papers/review": null
+        }
+      },
+      "steps": [
+        {
+          "source": "seed",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "written",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "papers",
+              "projects_folder": "~/papers",
+              "x-note": 1
+            },
+            {
+              "name": "source",
+              "projects_folder": "~/source",
+              "from": "seed"
+            }
+          ],
+          "owner": "tools",
+          "x-root": ["/srv/code"],
+          "editors": {
+            "editor": {
+              "note": true
+            }
+          },
+          "placements": {
+            "~/papers/review": null
+          }
+        }
+      }
+    },
+    {
+      "name": "A hand file cannot be seeded",
+      "home": "/home/user",
+      "start": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "papers",
+            "projects_folder": "~/papers",
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "~/source/editor"
+              }
+            ]
+          }
+        ],
+        "owner": "hand"
+      },
+      "steps": [
+        {
+          "source": "seed",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "~/source"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "owner_hand",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "papers",
+              "projects_folder": "~/papers",
+              "auto_adds": [
+                {
+                  "kind": "folder",
+                  "value": "~/source/editor"
+                }
+              ]
+            }
+          ],
+          "owner": "hand"
+        }
+      }
+    },
+    {
+      "name": "An import adds folder auto-adds without duplicating a folder or removing another kind",
+      "home": "/home/user",
+      "start": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/source",
+            "auto_adds": [
+              {
+                "kind": "remote",
+                "value": "github.com/acme/*"
+              },
+              {
+                "kind": "folder",
+                "value": "~/papers/"
+              }
+            ]
+          }
+        ],
+        "owner": "tools"
+      },
+      "steps": [
+        {
+          "source": "import",
+          "entries": [
+            {
+              "name": "source",
+              "projects_folder": "~/source",
+              "auto_adds": [
+                {
+                  "kind": "folder",
+                  "value": "/home/user/papers"
+                },
+                {
+                  "kind": "folder",
+                  "value": "~/clients"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "written",
+        "file": {
+          "version": 2,
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "~/source",
+              "auto_adds": [
+                {
+                  "kind": "remote",
+                  "value": "github.com/acme/*"
+                },
+                {
+                  "kind": "folder",
+                  "value": "~/papers/"
+                },
+                {
+                  "kind": "folder",
+                  "value": "~/clients"
+                }
+              ]
+            }
+          ],
+          "owner": "tools"
+        }
+      }
+    }
+  ]
+}

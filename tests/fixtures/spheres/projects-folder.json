@@ -1,0 +1,226 @@
+{
+  "about": "Find the folder for a new project, with no fallback to auto-adds.",
+  "cases": [
+    {
+      "name": "Explicit projects folder holds new projects",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/source",
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "~/extra"
+              }
+            ]
+          }
+        ]
+      },
+      "sphere": "source",
+      "expect": {
+        "projects_folder": "/home/user/source"
+      }
+    },
+    {
+      "name": "Tilde and dot segments normalize",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/source//editor/../x/"
+          }
+        ]
+      },
+      "sphere": "source",
+      "expect": {
+        "projects_folder": "/home/user/source/x"
+      }
+    },
+    {
+      "name": "An absolute projects folder does not depend on home",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "/srv/code/"
+          }
+        ]
+      },
+      "sphere": "source",
+      "expect": {
+        "projects_folder": "/srv/code"
+      }
+    },
+    {
+      "name": "A folder auto-add does not provide the projects folder",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "/srv/code"
+              }
+            ]
+          }
+        ]
+      },
+      "sphere": "source",
+      "expect": {
+        "projects_folder": null
+      }
+    },
+    {
+      "name": "A remote or marker auto-add does not provide the projects folder",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "auto_adds": [
+              {
+                "kind": "remote",
+                "value": "github.com/acme/*"
+              },
+              {
+                "kind": "marker",
+                "value": ".obsidian"
+              }
+            ]
+          }
+        ]
+      },
+      "sphere": "source",
+      "expect": {
+        "projects_folder": null
+      }
+    },
+    {
+      "name": "Null means no projects folder",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": null,
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "~/source"
+              }
+            ]
+          }
+        ]
+      },
+      "sphere": "source",
+      "expect": {
+        "projects_folder": null
+      }
+    },
+    {
+      "name": "A relative projects folder is not valid",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "relative/path",
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "/srv/code"
+              }
+            ]
+          }
+        ]
+      },
+      "sphere": "source",
+      "expect": {
+        "projects_folder": null
+      }
+    },
+    {
+      "name": "A tilde for another home does not expand",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~other/source"
+          }
+        ]
+      },
+      "sphere": "source",
+      "expect": {
+        "projects_folder": null
+      }
+    },
+    {
+      "name": "A v1 false flag is not a v2 path",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": false,
+            "paths": ["~/source"]
+          }
+        ]
+      },
+      "sphere": "source",
+      "expect": {
+        "projects_folder": null
+      }
+    },
+    {
+      "name": "A v1 true flag is not a v2 path",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": true,
+            "paths": ["~/source"]
+          }
+        ]
+      },
+      "sphere": "source",
+      "expect": {
+        "projects_folder": null
+      }
+    },
+    {
+      "name": "The root is a valid absolute projects folder",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "/"
+          }
+        ]
+      },
+      "sphere": "source",
+      "expect": {
+        "projects_folder": "/"
+      }
+    }
+  ]
+}

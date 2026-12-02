@@ -1,0 +1,1068 @@
+{
+  "about": "Find the holding spheres and the display sphere from path, Git and marker facts.",
+  "cases": [
+    {
+      "name": "Folders and anchors",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/source/"
+          },
+          {
+            "name": "runner",
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "~/source/runner//"
+              }
+            ],
+            "projects_folder": "~/papers"
+          },
+          {
+            "name": "clients",
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "~/source/runner"
+              },
+              {
+                "kind": "folder",
+                "value": "~/clients/shared"
+              }
+            ]
+          },
+          {
+            "name": "editor",
+            "projects_folder": "relative/path"
+          },
+          {
+            "name": "archive",
+            "projects_folder": "~/archive",
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "~/source/runner/deep"
+              }
+            ]
+          }
+        ]
+      },
+      "queries": [
+        {
+          "name": "The folder itself matches",
+          "project": {
+            "folder": "~/source",
+            "anchors": ["~/source"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/source"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "source",
+                "rank": 3
+              }
+            ],
+            "display": "source"
+          }
+        },
+        {
+          "name": "A descendant matches",
+          "project": {
+            "folder": "~/source/editor/src",
+            "anchors": ["~/source/editor/src"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/source/editor/src"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "source",
+                "rank": 3
+              }
+            ],
+            "display": "source"
+          }
+        },
+        {
+          "name": "A prefix without a separator does not match",
+          "project": {
+            "folder": "~/sourcebase/editor",
+            "anchors": ["~/sourcebase/editor"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/sourcebase/editor"]
+          },
+          "expect": {
+            "holding": [],
+            "display": null
+          }
+        },
+        {
+          "name": "Normalize anchors before the folder comparison",
+          "project": {
+            "folder": "~/source//editor/./src/../",
+            "anchors": ["~/source//editor/./src/../"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/source//editor/./src/../"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "source",
+                "rank": 3
+              }
+            ],
+            "display": "source"
+          }
+        },
+        {
+          "name": "The deepest matching folder wins, then file order",
+          "project": {
+            "folder": "~/source/runner/x",
+            "anchors": ["~/source/runner/x"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/source/runner/x"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "runner",
+                "rank": 3
+              },
+              {
+                "sphere": "clients",
+                "rank": 3
+              },
+              {
+                "sphere": "source",
+                "rank": 3
+              }
+            ],
+            "display": "runner"
+          }
+        },
+        {
+          "name": "The deepest auto-add can beat earlier spheres",
+          "project": {
+            "folder": "~/source/runner/deep/x",
+            "anchors": ["~/source/runner/deep/x"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/source/runner/deep/x"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "archive",
+                "rank": 3
+              },
+              {
+                "sphere": "runner",
+                "rank": 3
+              },
+              {
+                "sphere": "clients",
+                "rank": 3
+              },
+              {
+                "sphere": "source",
+                "rank": 3
+              }
+            ],
+            "display": "archive"
+          }
+        },
+        {
+          "name": "A projects folder is also a folder match",
+          "project": {
+            "folder": "~/papers/notes",
+            "anchors": ["~/papers/notes"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/papers/notes"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "runner",
+                "rank": 3
+              }
+            ],
+            "display": "runner"
+          }
+        },
+        {
+          "name": "The home anchor can use bare tilde",
+          "project": {
+            "folder": "/home/user",
+            "anchors": ["~"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/home/user"]
+          },
+          "expect": {
+            "holding": [],
+            "display": null
+          }
+        },
+        {
+          "name": "An invalid sphere path does not match",
+          "project": {
+            "folder": "~/relative/path",
+            "anchors": ["~/relative/path"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/relative/path"]
+          },
+          "expect": {
+            "holding": [],
+            "display": null
+          }
+        },
+        {
+          "name": "An invalid anchor does not match",
+          "project": {
+            "folder": "relative/path",
+            "anchors": ["relative/path"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["relative/path"]
+          },
+          "expect": {
+            "holding": [],
+            "display": null
+          }
+        },
+        {
+          "name": "The real path can be different from the incoming path",
+          "project": {
+            "folder": "/tmp/link",
+            "anchors": ["~/source/editor"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/link"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "source",
+                "rank": 3
+              }
+            ],
+            "display": "source"
+          }
+        },
+        {
+          "name": "A Git subfolder still supplies its independent project root key",
+          "project": {
+            "folder": "~/clients/shared/runner/src",
+            "anchors": ["~/clients/shared/runner/src"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/clients/shared/runner"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "clients",
+                "rank": 3
+              }
+            ],
+            "display": "clients"
+          }
+        },
+        {
+          "name": "A linked worktree can match its primary checkout",
+          "project": {
+            "folder": "/tmp/wt/runner/src",
+            "anchors": ["/tmp/wt/runner/src", "~/source/runner/src"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/wt/runner", "~/source/runner"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "runner",
+                "rank": 3
+              },
+              {
+                "sphere": "clients",
+                "rank": 3
+              },
+              {
+                "sphere": "source",
+                "rank": 3
+              }
+            ],
+            "display": "runner"
+          }
+        },
+        {
+          "name": "The worktree does not match without the primary checkout anchor",
+          "project": {
+            "folder": "/tmp/wt/runner/src",
+            "anchors": ["/tmp/wt/runner/src"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/wt/runner"]
+          },
+          "expect": {
+            "holding": [],
+            "display": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "Remote normal form and globs",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "editor",
+            "auto_adds": [
+              {
+                "kind": "remote",
+                "value": "GITHUB.COM/acme/Editor"
+              }
+            ]
+          },
+          {
+            "name": "acme",
+            "auto_adds": [
+              {
+                "kind": "remote",
+                "value": "github.com/acme/*"
+              }
+            ]
+          },
+          {
+            "name": "runner",
+            "auto_adds": [
+              {
+                "kind": "remote",
+                "value": "github.com/*/runner"
+              }
+            ]
+          },
+          {
+            "name": "plain",
+            "auto_adds": [
+              {
+                "kind": "remote",
+                "value": "github.com/acme/*editor*"
+              }
+            ]
+          }
+        ]
+      },
+      "queries": [
+        {
+          "name": "SCP URL loses its user and .git suffix",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": ["git@github.com:acme/Editor.git"],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "editor",
+                "rank": 2
+              },
+              {
+                "sphere": "acme",
+                "rank": 2
+              }
+            ],
+            "display": "editor"
+          }
+        },
+        {
+          "name": "SSH URL loses its user, port, trailing slash and suffix",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": ["ssh://git@GitHub.COM:2222/acme/Editor.git/"],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "editor",
+                "rank": 2
+              },
+              {
+                "sphere": "acme",
+                "rank": 2
+              }
+            ],
+            "display": "editor"
+          }
+        },
+        {
+          "name": "HTTPS URL loses its scheme and port and folds the host",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": ["https://GitHub.COM:443/acme/Editor.git"],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "editor",
+                "rank": 2
+              },
+              {
+                "sphere": "acme",
+                "rank": 2
+              }
+            ],
+            "display": "editor"
+          }
+        },
+        {
+          "name": "User and password in a URL do not become part of the match",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": ["https://bot:example@github.com/acme/Editor/"],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "editor",
+                "rank": 2
+              },
+              {
+                "sphere": "acme",
+                "rank": 2
+              }
+            ],
+            "display": "editor"
+          }
+        },
+        {
+          "name": "The path compares with case, including glob literals",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": ["https://github.com/acme/editor"],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "acme",
+                "rank": 2
+              },
+              {
+                "sphere": "plain",
+                "rank": 2
+              }
+            ],
+            "display": "acme"
+          }
+        },
+        {
+          "name": "A star matches zero or many characters, including separators",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": ["https://github.com/acme/editor", "https://github.com/acme/team/deep/runner.git"],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "acme",
+                "rank": 2
+              },
+              {
+                "sphere": "runner",
+                "rank": 2
+              },
+              {
+                "sphere": "plain",
+                "rank": 2
+              }
+            ],
+            "display": "acme"
+          }
+        },
+        {
+          "name": "The match checks all URLs and keeps a sphere once",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": ["https://other.example/acme/editor", "git@github.com:acme/Editor.git", "https://github.com/acme/Editor.git", "https://github.com/acme/runner.git"],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "editor",
+                "rank": 2
+              },
+              {
+                "sphere": "acme",
+                "rank": 2
+              },
+              {
+                "sphere": "runner",
+                "rank": 2
+              }
+            ],
+            "display": "editor"
+          }
+        },
+        {
+          "name": "A different host and path case do not match",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": ["https://git.example/acme/Editor", "https://github.com/Acme/Editor"],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [],
+            "display": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "Markers and rank",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "docs",
+            "auto_adds": [
+              {
+                "kind": "marker",
+                "value": "docs/mkdocs.yml"
+              }
+            ]
+          },
+          {
+            "name": "notes",
+            "auto_adds": [
+              {
+                "kind": "marker",
+                "value": ".obsidian"
+              }
+            ]
+          },
+          {
+            "name": "kata",
+            "auto_adds": [
+              {
+                "kind": "marker",
+                "value": "kata:tools"
+              }
+            ]
+          },
+          {
+            "name": "remote",
+            "auto_adds": [
+              {
+                "kind": "remote",
+                "value": "github.com/acme/*"
+              }
+            ]
+          },
+          {
+            "name": "source",
+            "projects_folder": "~/source"
+          },
+          {
+            "name": "multi",
+            "auto_adds": [
+              {
+                "kind": "marker",
+                "value": ".obsidian"
+              },
+              {
+                "kind": "remote",
+                "value": "github.com/acme/*"
+              },
+              {
+                "kind": "folder",
+                "value": "~/source/editor"
+              }
+            ]
+          }
+        ]
+      },
+      "queries": [
+        {
+          "name": "A nested marker is relative to the Git root",
+          "project": {
+            "folder": "/tmp/editor/src",
+            "anchors": ["/tmp/editor/src"],
+            "remotes": [],
+            "root_entries": ["docs", "docs/mkdocs.yml"],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "docs",
+                "rank": 1
+              }
+            ],
+            "display": "docs"
+          }
+        },
+        {
+          "name": "A directory name alone and a similar marker do not match",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": [],
+            "root_entries": ["docs", ".obsidian-old", "src/docs/mkdocs.yml", "docs/MkDocs.yml"],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [],
+            "display": null
+          }
+        },
+        {
+          "name": "The .kata.toml project name matches independently of the folder name",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": [],
+            "root_entries": [".kata.toml"],
+            "kata_project": "tools",
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "kata",
+                "rank": 1
+              }
+            ],
+            "display": "kata"
+          }
+        },
+        {
+          "name": "The .kata.toml project name compares exactly",
+          "project": {
+            "folder": "/tmp/tools",
+            "anchors": ["/tmp/tools"],
+            "remotes": [],
+            "root_entries": [".kata.toml"],
+            "kata_project": "Tools",
+            "project_keys": ["/tmp/tools"]
+          },
+          "expect": {
+            "holding": [],
+            "display": null
+          }
+        },
+        {
+          "name": "A .kata.toml without a project name does not match",
+          "project": {
+            "folder": "/tmp/tools",
+            "anchors": ["/tmp/tools"],
+            "remotes": [],
+            "root_entries": [".kata.toml"],
+            "kata_project": null,
+            "project_keys": ["/tmp/tools"]
+          },
+          "expect": {
+            "holding": [],
+            "display": null
+          }
+        },
+        {
+          "name": "The first sphere wins a marker tie",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": [],
+            "root_entries": [".obsidian", "docs/mkdocs.yml"],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "docs",
+                "rank": 1
+              },
+              {
+                "sphere": "notes",
+                "rank": 1
+              },
+              {
+                "sphere": "multi",
+                "rank": 1
+              }
+            ],
+            "display": "docs"
+          }
+        },
+        {
+          "name": "Remote beats marker, with file order on a remote tie",
+          "project": {
+            "folder": "/tmp/editor",
+            "anchors": ["/tmp/editor"],
+            "remotes": ["https://github.com/acme/editor"],
+            "root_entries": [".obsidian", "docs/mkdocs.yml"],
+            "kata_project": null,
+            "project_keys": ["/tmp/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "remote",
+                "rank": 2
+              },
+              {
+                "sphere": "multi",
+                "rank": 2
+              },
+              {
+                "sphere": "docs",
+                "rank": 1
+              },
+              {
+                "sphere": "notes",
+                "rank": 1
+              }
+            ],
+            "display": "remote"
+          }
+        },
+        {
+          "name": "Folder beats remote and each sphere keeps only its best match",
+          "project": {
+            "folder": "~/source/editor",
+            "anchors": ["~/source/editor"],
+            "remotes": ["https://github.com/acme/editor"],
+            "root_entries": [".obsidian", "docs/mkdocs.yml", ".kata.toml"],
+            "kata_project": "tools",
+            "project_keys": ["~/source/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "multi",
+                "rank": 3
+              },
+              {
+                "sphere": "source",
+                "rank": 3
+              },
+              {
+                "sphere": "remote",
+                "rank": 2
+              },
+              {
+                "sphere": "docs",
+                "rank": 1
+              },
+              {
+                "sphere": "notes",
+                "rank": 1
+              },
+              {
+                "sphere": "kata",
+                "rank": 1
+              }
+            ],
+            "display": "multi"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Placement and Other",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/source"
+          },
+          {
+            "name": "papers",
+            "projects_folder": "~/papers"
+          },
+          {
+            "name": "remote",
+            "auto_adds": [
+              {
+                "kind": "remote",
+                "value": "github.com/acme/*"
+              }
+            ]
+          }
+        ],
+        "placements": {
+          "~/source//editor/": "papers",
+          "~/source/runner": null,
+          "~/source/broken": "no-sphere",
+          "~/papers/notes": "papers",
+          "~/clients/project": "papers"
+        }
+      },
+      "queries": [
+        {
+          "name": "A named placement wins over automatic matches",
+          "project": {
+            "folder": "/home/user/source/editor",
+            "anchors": ["/home/user/source/editor"],
+            "remotes": ["https://github.com/acme/editor"],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/home/user/source/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "papers",
+                "rank": 4
+              },
+              {
+                "sphere": "source",
+                "rank": 3
+              },
+              {
+                "sphere": "remote",
+                "rank": 2
+              }
+            ],
+            "display": "papers"
+          }
+        },
+        {
+          "name": "Null changes display to Other without erasing automatic matches",
+          "project": {
+            "folder": "~/source/runner",
+            "anchors": ["~/source/runner"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/source/runner"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "source",
+                "rank": 3
+              }
+            ],
+            "display": null
+          }
+        },
+        {
+          "name": "An unknown placement falls back to Auto",
+          "project": {
+            "folder": "~/source/broken",
+            "anchors": ["~/source/broken"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/source/broken"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "source",
+                "rank": 3
+              }
+            ],
+            "display": "source"
+          }
+        },
+        {
+          "name": "A placement upgrades the rank of an automatic match without duplicating it",
+          "project": {
+            "folder": "~/papers/notes",
+            "anchors": ["~/papers/notes"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/papers/notes"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "papers",
+                "rank": 4
+              }
+            ],
+            "display": "papers"
+          }
+        },
+        {
+          "name": "A placement can hold a project with no automatic match",
+          "project": {
+            "folder": "~/clients/project",
+            "anchors": ["~/clients/project"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/clients/project"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "papers",
+                "rank": 4
+              }
+            ],
+            "display": "papers"
+          }
+        },
+        {
+          "name": "A folder inside the same checkout uses the root placement",
+          "project": {
+            "folder": "~/clients/project/src",
+            "anchors": ["~/clients/project/src"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/clients/project"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "papers",
+                "rank": 4
+              }
+            ],
+            "display": "papers"
+          }
+        },
+        {
+          "name": "A linked worktree can use the primary checkout placement",
+          "project": {
+            "folder": "/tmp/wt/editor/src",
+            "anchors": ["/tmp/wt/editor/src", "~/source/editor/src"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/wt/editor", "~/source/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "papers",
+                "rank": 4
+              },
+              {
+                "sphere": "source",
+                "rank": 3
+              }
+            ],
+            "display": "papers"
+          }
+        },
+        {
+          "name": "The project key does not follow a mere folder anchor",
+          "project": {
+            "folder": "/tmp/wt/editor/src",
+            "anchors": ["/tmp/wt/editor/src", "~/source/editor/src"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/wt/editor"]
+          },
+          "expect": {
+            "holding": [
+              {
+                "sphere": "source",
+                "rank": 3
+              }
+            ],
+            "display": "source"
+          }
+        },
+        {
+          "name": "A placement on an outer folder does not take an independent nested project",
+          "project": {
+            "folder": "~/clients/project/editor",
+            "anchors": ["~/clients/project/editor"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["~/clients/project/editor"]
+          },
+          "expect": {
+            "holding": [],
+            "display": null
+          }
+        },
+        {
+          "name": "No placement and no match means Other",
+          "project": {
+            "folder": "/tmp/runner",
+            "anchors": ["/tmp/runner"],
+            "remotes": [],
+            "root_entries": [],
+            "kata_project": null,
+            "project_keys": ["/tmp/runner"]
+          },
+          "expect": {
+            "holding": [],
+            "display": null
+          }
+        }
+      ]
+    }
+  ]
+}

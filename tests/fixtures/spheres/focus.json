@@ -1,0 +1,912 @@
+{
+  "about": "Resolve Focus, metadata and card membership, then check explicit focus writes.",
+  "cases": [
+    {
+      "name": "Read errors and supported versions",
+      "home": "/home/user",
+      "spheres_file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "modes": ["Work"]
+          },
+          {
+            "name": "runner",
+            "modes": ["Work", "Personal"],
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "~/source/runner"
+              }
+            ]
+          },
+          {
+            "name": "personal",
+            "modes": ["Personal", "", 7, "Sleep"]
+          },
+          {
+            "name": "papers",
+            "modes": ["Work", "Work"]
+          },
+          {
+            "name": "clients",
+            "modes": "Work"
+          },
+          {
+            "name": "quiet",
+            "modes": ["Do Not Disturb"]
+          },
+          {
+            "name": "Invalid",
+            "modes": ["Work"]
+          },
+          {
+            "name": "source",
+            "modes": ["Personal"]
+          },
+          {
+            "name": "night",
+            "modes": ["Night"]
+          }
+        ]
+      },
+      "queries": [
+        {
+          "name": "No focus file shows everything",
+          "file": null,
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "Invalid JSON shows everything",
+          "file": "{ broken",
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A non-object shows everything",
+          "file": [
+            {
+              "version": 2,
+              "mode": "Work"
+            }
+          ],
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A file without a supported version shows everything",
+          "file": {
+            "mode": "Work"
+          },
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A future version shows everything",
+          "file": {
+            "version": 3,
+            "mode": "Work",
+            "modes": ["Work"],
+            "looks": {
+              "Work": {
+                "symbol": "briefcase.fill"
+              }
+            }
+          },
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "Modes and direct choices",
+      "home": "/home/user",
+      "spheres_file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "modes": ["Work"]
+          },
+          {
+            "name": "runner",
+            "modes": ["Work", "Personal"],
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "~/source/runner"
+              }
+            ]
+          },
+          {
+            "name": "personal",
+            "modes": ["Personal", "", 7, "Sleep"]
+          },
+          {
+            "name": "papers",
+            "modes": ["Work", "Work"]
+          },
+          {
+            "name": "clients",
+            "modes": "Work"
+          },
+          {
+            "name": "quiet",
+            "modes": ["Do Not Disturb"]
+          },
+          {
+            "name": "Invalid",
+            "modes": ["Work"]
+          },
+          {
+            "name": "source",
+            "modes": ["Personal"]
+          },
+          {
+            "name": "night",
+            "modes": ["Night"]
+          }
+        ]
+      },
+      "queries": [
+        {
+          "name": "A mode selects spheres in file order, once each",
+          "file": {
+            "version": 2,
+            "mode": "Work"
+          },
+          "expect": {
+            "view": ["source", "runner", "papers"],
+            "mode": "Work",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "An invalid or repeated sphere entry contributes no modes",
+          "file": {
+            "version": 2,
+            "mode": "Personal"
+          },
+          "expect": {
+            "view": ["runner", "personal"],
+            "mode": "Personal",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A mode on a sphere without a projects folder still applies",
+          "file": {
+            "version": 2,
+            "mode": "Night"
+          },
+          "expect": {
+            "view": ["night"],
+            "mode": "Night",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "Invalid entries in a sphere mode list are ignored",
+          "file": {
+            "version": 2,
+            "mode": "Sleep"
+          },
+          "expect": {
+            "view": ["personal"],
+            "mode": "Sleep",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A mode can contain spaces",
+          "file": {
+            "version": 2,
+            "mode": "Do Not Disturb"
+          },
+          "expect": {
+            "view": ["quiet"],
+            "mode": "Do Not Disturb",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A nonmatching mode shows everything: \"Driving\"",
+          "file": {
+            "version": 2,
+            "mode": "Driving"
+          },
+          "expect": {
+            "view": null,
+            "mode": "Driving",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A nonmatching mode shows everything: \"work\"",
+          "file": {
+            "version": 2,
+            "mode": "work"
+          },
+          "expect": {
+            "view": null,
+            "mode": "work",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A nonmatching mode shows everything: \" Work\"",
+          "file": {
+            "version": 2,
+            "mode": " Work"
+          },
+          "expect": {
+            "view": null,
+            "mode": " Work",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "An empty, invalid or null mode is absent: \"\"",
+          "file": {
+            "version": 2,
+            "mode": ""
+          },
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "An empty, invalid or null mode is absent: 7",
+          "file": {
+            "version": 2,
+            "mode": 7
+          },
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "An empty, invalid or null mode is absent: null",
+          "file": {
+            "version": 2,
+            "mode": null
+          },
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A direct choice wins and the spheres file gives the order",
+          "file": {
+            "version": 2,
+            "spheres": ["papers", "source", "missing", "source", 7],
+            "mode": "Personal"
+          },
+          "expect": {
+            "view": ["source", "papers"],
+            "mode": "Personal",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "An empty direct choice does not fall back to the mode",
+          "file": {
+            "version": 2,
+            "spheres": [],
+            "mode": "Work"
+          },
+          "expect": {
+            "view": null,
+            "mode": "Work",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "Unknown names in a direct choice do not fall back to the mode",
+          "file": {
+            "version": 2,
+            "spheres": ["missing"],
+            "mode": "Work"
+          },
+          "expect": {
+            "view": null,
+            "mode": "Work",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "Wrong case in a direct choice does not match",
+          "file": {
+            "version": 2,
+            "spheres": ["Source"]
+          },
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A null direct choice leaves the mode to decide",
+          "file": {
+            "version": 2,
+            "spheres": null,
+            "mode": "Work"
+          },
+          "expect": {
+            "view": ["source", "runner", "papers"],
+            "mode": "Work",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A direct choice of the wrong type leaves the mode to decide",
+          "file": {
+            "version": 2,
+            "spheres": "papers",
+            "mode": "Work"
+          },
+          "expect": {
+            "view": ["source", "runner", "papers"],
+            "mode": "Work",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "Legacy keys do not select spheres in a v2 file",
+          "file": {
+            "version": 2,
+            "areas": ["source"],
+            "domains": ["papers"]
+          },
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "Metadata and legacy Focus",
+      "home": "/home/user",
+      "spheres_file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "modes": ["Work"]
+          },
+          {
+            "name": "runner",
+            "modes": ["Work", "Personal"],
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "~/source/runner"
+              }
+            ]
+          },
+          {
+            "name": "personal",
+            "modes": ["Personal", "", 7, "Sleep"]
+          },
+          {
+            "name": "papers",
+            "modes": ["Work", "Work"]
+          },
+          {
+            "name": "clients",
+            "modes": "Work"
+          },
+          {
+            "name": "quiet",
+            "modes": ["Do Not Disturb"]
+          },
+          {
+            "name": "Invalid",
+            "modes": ["Work"]
+          },
+          {
+            "name": "source",
+            "modes": ["Personal"]
+          },
+          {
+            "name": "night",
+            "modes": ["Night"]
+          }
+        ]
+      },
+      "queries": [
+        {
+          "name": "Known modes keep writer order and do not change the view",
+          "file": {
+            "version": 2,
+            "mode": "Personal",
+            "modes": ["Work", " Work", "Work", "", 7, "Sleep"],
+            "at": 1800000000,
+            "by": "runner"
+          },
+          "expect": {
+            "view": ["runner", "personal"],
+            "mode": "Personal",
+            "modes": ["Work", " Work", "Sleep"],
+            "looks": {},
+            "at": 1800000000,
+            "by": "runner"
+          }
+        },
+        {
+          "name": "Known modes and looks alone do not set focus",
+          "file": {
+            "version": 2,
+            "modes": ["Work"],
+            "looks": {
+              "Work": {
+                "symbol": "briefcase.fill",
+                "tint": "systemBlueColor"
+              }
+            }
+          },
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": ["Work"],
+            "looks": {
+              "Work": {
+                "symbol": "briefcase.fill",
+                "tint": "systemBlueColor"
+              }
+            },
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "Only nonempty exact look names with valid fields remain",
+          "file": {
+            "version": 2,
+            "mode": "Work",
+            "looks": {
+              "Work": {
+                "symbol": "briefcase.fill",
+                "tint": "",
+                "style": "extra"
+              },
+              "work": {
+                "tint": "systemTealColor",
+                "symbol": 7
+              },
+              " Work": {
+                "symbol": "book.fill"
+              },
+              "Gone": {
+                "tint": "systemIndigoColor"
+              },
+              "": {
+                "symbol": "ignore"
+              },
+              "Bad": "not an object",
+              "Wrong": ["briefcase.fill"],
+              "Null": null,
+              "Empty": {},
+              "BothBad": {
+                "symbol": "",
+                "tint": 7
+              }
+            }
+          },
+          "expect": {
+            "view": ["source", "runner", "papers"],
+            "mode": "Work",
+            "modes": [],
+            "looks": {
+              "Work": {
+                "symbol": "briefcase.fill"
+              },
+              "work": {
+                "tint": "systemTealColor"
+              },
+              " Work": {
+                "symbol": "book.fill"
+              },
+              "Gone": {
+                "tint": "systemIndigoColor"
+              }
+            },
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A non-array modes value and non-object looks value are empty",
+          "file": {
+            "version": 2,
+            "modes": "Work",
+            "looks": [
+              {
+                "symbol": "briefcase.fill"
+              }
+            ]
+          },
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A v1 file keeps metadata but not either direct choice key",
+          "file": {
+            "version": 1,
+            "areas": ["personal"],
+            "spheres": ["quiet"],
+            "mode": "Work",
+            "modes": ["Work", "Personal"],
+            "looks": {
+              "Work": {
+                "symbol": "briefcase.fill"
+              }
+            },
+            "at": 1800000000,
+            "by": "editor"
+          },
+          "expect": {
+            "view": ["source", "runner", "papers"],
+            "mode": "Work",
+            "modes": ["Work", "Personal"],
+            "looks": {
+              "Work": {
+                "symbol": "briefcase.fill"
+              }
+            },
+            "at": 1800000000,
+            "by": "editor"
+          }
+        },
+        {
+          "name": "A v1 direct choice without a mode shows everything",
+          "file": {
+            "version": 1,
+            "areas": ["source"]
+          },
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "Card filtering and writes",
+      "home": "/home/user",
+      "spheres_file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "modes": ["Work"]
+          },
+          {
+            "name": "runner",
+            "modes": ["Work", "Personal"],
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "~/source/runner"
+              }
+            ]
+          },
+          {
+            "name": "personal",
+            "modes": ["Personal", "", 7, "Sleep"]
+          },
+          {
+            "name": "papers",
+            "modes": ["Work", "Work"]
+          },
+          {
+            "name": "clients",
+            "modes": "Work"
+          },
+          {
+            "name": "quiet",
+            "modes": ["Do Not Disturb"]
+          },
+          {
+            "name": "Invalid",
+            "modes": ["Work"]
+          },
+          {
+            "name": "source",
+            "modes": ["Personal"]
+          },
+          {
+            "name": "night",
+            "modes": ["Night"]
+          }
+        ]
+      },
+      "queries": [
+        {
+          "name": "A card uses its display sphere rather than all of its holding spheres",
+          "file": {
+            "version": 2,
+            "spheres": ["source"]
+          },
+          "cards": [
+            {
+              "display": "runner",
+              "holding": ["runner", "source"],
+              "expect": false
+            },
+            {
+              "display": "source",
+              "holding": ["source"],
+              "expect": true
+            },
+            {
+              "display": null,
+              "holding": ["source"],
+              "expect": false
+            },
+            {
+              "display": null,
+              "holding": [],
+              "expect": false
+            }
+          ],
+          "expect": {
+            "view": ["source"],
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "All matches cards with or without a display sphere",
+          "file": null,
+          "cards": [
+            {
+              "display": "source",
+              "holding": ["source"],
+              "expect": true
+            },
+            {
+              "display": null,
+              "holding": [],
+              "expect": true
+            }
+          ],
+          "expect": {
+            "view": null,
+            "mode": null,
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A mode write uses version 2 and ends the direct choice",
+          "file": {
+            "version": 2,
+            "spheres": ["papers"],
+            "mode": "Personal",
+            "modes": ["Work", "Personal"],
+            "looks": {
+              "Work": {
+                "symbol": "briefcase.fill"
+              }
+            }
+          },
+          "write": {
+            "kind": "mode",
+            "value": "Work",
+            "at": 1800000000,
+            "by": "runner",
+            "expect": {
+              "version": 2,
+              "mode": "Work",
+              "modes": ["Work", "Personal"],
+              "looks": {
+                "Work": {
+                  "symbol": "briefcase.fill"
+                }
+              },
+              "at": 1800000000,
+              "by": "runner"
+            }
+          },
+          "expect": {
+            "view": ["papers"],
+            "mode": "Personal",
+            "modes": ["Work", "Personal"],
+            "looks": {
+              "Work": {
+                "symbol": "briefcase.fill"
+              }
+            },
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "A direct write converts v1 to v2 and keeps the mode and looks",
+          "file": {
+            "version": 1,
+            "areas": ["source"],
+            "mode": "Work",
+            "modes": ["Work"],
+            "looks": {
+              "Work": {
+                "symbol": "briefcase.fill"
+              }
+            }
+          },
+          "write": {
+            "kind": "spheres",
+            "value": ["papers"],
+            "at": 1800000000,
+            "by": "runner",
+            "expect": {
+              "version": 2,
+              "spheres": ["papers"],
+              "mode": "Work",
+              "modes": ["Work"],
+              "looks": {
+                "Work": {
+                  "symbol": "briefcase.fill"
+                }
+              },
+              "at": 1800000000,
+              "by": "runner"
+            }
+          },
+          "expect": {
+            "view": ["source", "runner", "papers"],
+            "mode": "Work",
+            "modes": ["Work"],
+            "looks": {
+              "Work": {
+                "symbol": "briefcase.fill"
+              }
+            },
+            "at": null,
+            "by": null
+          }
+        },
+        {
+          "name": "Clearing a direct choice preserves the current mode",
+          "file": {
+            "version": 2,
+            "spheres": ["papers"],
+            "mode": "Personal"
+          },
+          "write": {
+            "kind": "spheres",
+            "value": null,
+            "at": 1800000000,
+            "by": "runner",
+            "expect": {
+              "version": 2,
+              "spheres": null,
+              "mode": "Personal",
+              "at": 1800000000,
+              "by": "runner"
+            }
+          },
+          "expect": {
+            "view": ["papers"],
+            "mode": "Personal",
+            "modes": [],
+            "looks": {},
+            "at": null,
+            "by": null
+          }
+        }
+      ]
+    }
+  ]
+}

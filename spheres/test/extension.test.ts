@@ -1,0 +1,205 @@
+import { expect, mock, test } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { POLICY_BRIDGE, type PolicyBridge, type Raw, type WhyReport } from "../src/index.ts";
+import { fakeRoles } from "./roles.ts";
+
+const pool = ["studio/locked", "studio/open", "local/safe"];
+const models = pool.map(ref => {
+	const [provider, id] = ref.split("/");
+	return { provider, id };
+});
+const modelRef = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`;
+const bindings = globalThis as Record<symbol, PolicyBridge | undefined>;
+const kind = (id: string) => id === "modelRoles" || id === "retry.fallbackChains" ? "record" : "array";
+const settingsRead = (settings: FakeSettings, id: string) => ({ kind: kind(id), value: settings.overlay[id] ?? settings.base[id] });
+let fault = "";
+interface FakeSettings {
+	base: Raw;
+	overlay: Raw;
+	getCwd(): string;
+	getProjectSettings(): Raw;
+	getGlobalSettings(): Raw;
+	overlayLayers(): { overrides: Raw };
+	hasRuntimeOverride(): boolean;
+}
+
+mock.module("@oh-my-pi/pi-coding-agent/config/registry", () => ({
+	lookup: (id: string) => ({
+		id, segments: [id], type: kind(id), definition: {},
+		get: (s: FakeSettings) => settingsRead(s, id).value,
+		override(s: FakeSettings, value: unknown) {
+			if (fault === "rewrite_failed" && id === "modelRoles") throw new Error("the role setting refused the write");
+			s.overlay[id] = value;
+		},
+		clearOverride: (s: FakeSettings) => { if (fault === "rollback_failed") throw new Error("cannot undo setting"); delete s.overlay[id]; },
+		pinDefault() {}, assertWritable() {},
+	}),
+}));
+mock.module("@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots", () => ({ injectOmpExtensionCliRoots() {} }));
+mock.module("@oh-my-pi/pi-coding-agent/extensibility/extensions/loader", () => ({
+	discoverExtensionPaths: async () => [],
+	importExtensionModule() { throw new Error("this fixture should not load a bundle module"); },
+}));
+mock.module("@oh-my-pi/pi-utils", () => ({ getWorktreesDir: () => "/no-task-copies" }));
+mock.module("../extension/roles.ts", () => ({
+	modelName(m: Parameters<typeof modelRef>[0]) { const ref = modelRef(m); return { plain: ref, routed: ref }; },
+	roleResolver: (settings: FakeSettings) => fakeRoles(id => settingsRead(settings, id), pool),
+}));
+// Load the extension after installing the isolated host module mocks.
+const { default: extension } = await import("../extension/simul-spheres.ts");
+
+type Handler = (event: Raw, ctx: object) => unknown;
+function host(cwd: string, opts: { loaded?: boolean } = {}) {
+	const settings: FakeSettings = {
+		base: {
+			modelRoles: { default: "studio/locked" }, "retry.fallbackChains": { default: ["studio/open", "local/safe"] },
+			extensions: [], disabledExtensions: [], "skills.ignoredSkills": [], "task.disabledAgents": [], "skills.customDirectories": [], disabledProviders: [],
+		},
+		overlay: {}, getCwd: () => cwd, getProjectSettings: () => ({}), getGlobalSettings: () => ({}),
+		overlayLayers: () => ({ overrides: settings.overlay }), hasRuntimeOverride: () => true,
+	};
+	const events = new Map<string, Handler[]>();
+	const notices: string[] = [];
+	const changes: string[] = [];
+	const toolChanges: string[][] = [];
+	let active = ["read", "write", "grep"];
+	let current = models[0];
+	let command!: { handler(args: string, ctx: object): Promise<void> };
+	const ctx = {
+		cwd, agent: { id: "main", kind: "main" }, hasUI: true, ui: { notify: (line: string) => notices.push(line) },
+		modelRegistry: { getAvailable: () => models, awaitInitialBackgroundRefresh: () => Promise.resolve(), isBackgroundRefreshPending: () => false },
+		models: { current: () => current, list: () => models, resolve: (s: string) => {
+			const ref = s === "@default" ? (settingsRead(settings, "modelRoles").value as Record<string, string>).default : s;
+			return models.find(m => modelRef(m) === ref);
+		} },
+	};
+	const pi = {
+		pi: { settings }, logger: { warn: () => {} }, cwd, registerMessageRenderer() {},
+		on(name: string, f: Handler) { const list = events.get(name) ?? []; list.push(f); events.set(name, list); },
+		registerCommand(name: string, config: typeof command) { if (name === "why") command = config; },
+		getActiveTools: () => [...active],
+		getAllTools: () => [],
+		getCommands: () => opts.loaded ? [{ name: "runner", source: "extension", path: path.join(cwd, "runner.ts") }] : [],
+		async setActiveTools(names: string[]) { active = [...names]; toolChanges.push(names); },
+		async setModel(model: typeof current) { current = model; changes.push(modelRef(model)); return true; },
+	};
+	return {
+		pi, settings, changes, toolChanges,
+		bind: () => extension(pi as unknown as Parameters<typeof extension>[0]),
+		async emit(name: string, event: Raw = {}) {
+			let result: unknown;
+			for (const f of events.get(name) ?? []) result = (await f(event, ctx)) ?? result;
+			return result;
+		},
+		async report(): Promise<WhyReport> {
+			await command.handler("--json", ctx);
+			return JSON.parse(notices.at(-1)!);
+		},
+	};
+}
+
+async function scratch(run: (dir: string, file: string) => Promise<void>) {
+	const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "spheres-extension-")));
+	const prior = new Map(["XDG_CONFIG_HOME", "SIMUL_SPHERES", "SIMUL_SPHERES_STARTUP", "SIMUL_SPHERES_MODULES", "SIMUL_SPHERES_TEST_FAULT"].map(key => [key, process.env[key]]));
+	delete process.env.SIMUL_SPHERES;
+	delete process.env.SIMUL_SPHERES_TEST_FAULT;
+	const file = path.join(dir, "simul", "spheres.json");
+	fs.mkdirSync(path.dirname(file));
+	process.env.XDG_CONFIG_HOME = dir;
+	try { await run(dir, file); }
+	finally {
+		for (const [key, value] of prior) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		fault = "";
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+async function checkState(h: ReturnType<typeof host>, state: PolicyBridge["state"], reason?: PolicyBridge["reason"]) {
+	expect(bindings[POLICY_BRIDGE]).toBeDefined();
+	expect([bindings[POLICY_BRIDGE]?.state, bindings[POLICY_BRIDGE]?.reason]).toEqual([state, reason]);
+	const why = await h.report();
+	expect([why.state, why.reason]).toEqual([state, reason]);
+}
+
+test("publishes the start rule, filters and refuses tools, then replaces the bridge and narrows", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
+	fs.mkdirSync(cwd); fs.mkdirSync(other);
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	fs.writeFileSync(file, JSON.stringify({ version: 2, owner: "tools",
+		spheres: [{ name: "work", projects_folder: cwd, allow: ["allowed"], deny: ["no-grep"] }, { name: "client", projects_folder: other, deny: ["client-data"] }],
+		lists: { closed: { restricted: true, items: ["provider:studio"] }, allowed: { restricted: true, items: ["model:studio/open"] }, "no-grep": { items: ["tool:grep"] }, "client-data": { items: ["tool:read", "skill:publish-*"] } },
+	}));
+	const h = host(cwd);
+	await h.bind();
+	try {
+		const start = bindings[POLICY_BRIDGE]!;
+		expect([start.version, start.cwd, start.state]).toEqual([1, cwd, "applied"]);
+		expect(typeof start.binding).toBe("string");
+		expect(start.modelAllowed("studio/locked:low")).toBe(false);
+		expect(start.modelAllowed("studio/open@pin:medium")).toBe(true);
+		await h.emit("session_start");
+		expect(h.changes).toEqual([]);
+		expect(h.toolChanges).toEqual([["read", "write"]]);
+		await checkState(h, "applied");
+		await h.emit("before_agent_start");
+		expect(h.changes).toEqual(["studio/open"]);
+		expect(await h.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true, reason: expect.stringContaining("no-grep") });
+		expect(await h.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("client-data") });
+		expect(h.changes).toEqual(["studio/open", "local/safe"]);
+		expect(h.toolChanges).toEqual([["read", "write"], ["write"]]);
+		const narrowed = bindings[POLICY_BRIDGE]!;
+		expect(narrowed).not.toBe(start);
+		expect(narrowed.binding).toBe(start.binding);
+		expect(narrowed.modelAllowed("studio/open")).toBe(false);
+		await checkState(h, "degraded", "needs_restart");
+		expect(h.settings.overlay["skills.ignoredSkills"]).toBeUndefined();
+	} finally { await h.emit("session_shutdown"); }
+	expect(bindings[POLICY_BRIDGE]).toBeUndefined();
+	const next = host(cwd);
+	await next.bind();
+	try {
+		expect(bindings[POLICY_BRIDGE]?.binding).not.toBeUndefined();
+		expect(bindings[POLICY_BRIDGE]?.modelAllowed("studio/open")).toBe(true);
+	} finally { await next.emit("session_shutdown"); }
+}));
+
+for (const [reason, state, input] of [
+	[undefined, "not_configured", null],
+	["wrong_version", "unavailable", { version: 3, spheres: [] }],
+	["invalid_file", "unavailable", "{"],
+	["deny_skipped", "degraded", { version: 2, spheres: [], lists: { bad: { restricted: true, items: ["mcp:b*"] } } }],
+] as const) test(`the bridge and /why agree: ${reason ?? state}`, () => scratch(async (dir, file) => {
+	if (input !== null) fs.writeFileSync(file, typeof input === "string" ? input : JSON.stringify(input));
+	const h = host(dir);
+	await h.bind();
+	try { await h.emit("session_start"); await checkState(h, state, reason); }
+	finally { await h.emit("session_shutdown"); }
+}));
+
+test("a loaded extension keeps deny_skipped even when start-only settings change", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["x"] }], lists: { x: { items: ["extension:runner"] } } }));
+	const h = host(dir, { loaded: true });
+	await h.bind();
+	try {
+		await h.emit("session_start");
+		await checkState(h, "degraded", "deny_skipped");
+		expect(h.settings.overlay.disabledExtensions).toEqual(["extension-module:runner"]);
+	} finally { await h.emit("session_shutdown"); }
+}));
+
+for (const reason of ["plan_failed", "rewrite_failed", "rollback_failed"] as const)
+	test(`the bridge and /why agree after ${reason}`, () => scratch(async (dir, file) => {
+		fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["closed"] }], lists: { closed: { items: ["model:studio/locked", "skill:publish"] } } }));
+		fault = reason;
+		if (reason !== "rewrite_failed") process.env.SIMUL_SPHERES_TEST_FAULT = "after-first-write";
+		const h = host(dir);
+		await h.bind();
+		try {
+			await h.emit("session_start");
+			await checkState(h, reason === "rewrite_failed" ? "degraded" : "unavailable", reason);
+			expect(bindings[POLICY_BRIDGE]?.modelAllowed("studio/locked")).toBe(reason !== "rewrite_failed");
+		} finally { await h.emit("session_shutdown"); }
+	}));

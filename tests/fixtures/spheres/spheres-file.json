@@ -1,0 +1,1059 @@
+{
+  "about": "Read the v2 spheres file. A file with errors in individual entries still supplies valid entries.",
+  "cases": [
+    {
+      "name": "No file",
+      "home": "/home/user",
+      "file": null,
+      "expect": {
+        "state": "missing",
+        "parsed": null,
+        "problems": []
+      }
+    },
+    {
+      "name": "The file exists but cannot be read",
+      "home": "/home/user",
+      "file": null,
+      "read_error": "unreadable",
+      "expect": {
+        "state": "unavailable",
+        "parsed": null,
+        "problems": [
+          {
+            "code": "unreadable",
+            "at": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "The text is not JSON",
+      "home": "/home/user",
+      "file": "{ not json",
+      "expect": {
+        "state": "unavailable",
+        "parsed": null,
+        "problems": [
+          {
+            "code": "invalid_file",
+            "at": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "JSON null is not an object",
+      "home": "/home/user",
+      "file": "null",
+      "expect": {
+        "state": "unavailable",
+        "parsed": null,
+        "problems": [
+          {
+            "code": "invalid_file",
+            "at": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "A JSON array is not an object",
+      "home": "/home/user",
+      "file": [],
+      "expect": {
+        "state": "unavailable",
+        "parsed": null,
+        "problems": [
+          {
+            "code": "invalid_file",
+            "at": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "Another version is unavailable",
+      "home": "/home/user",
+      "file": {
+        "version": 1,
+        "areas": []
+      },
+      "expect": {
+        "state": "unavailable",
+        "parsed": null,
+        "problems": [
+          {
+            "code": "wrong_version",
+            "at": "/version"
+          }
+        ]
+      }
+    },
+    {
+      "name": "The version must be numeric",
+      "home": "/home/user",
+      "file": {
+        "version": "2",
+        "spheres": []
+      },
+      "expect": {
+        "state": "unavailable",
+        "parsed": null,
+        "problems": [
+          {
+            "code": "wrong_version",
+            "at": "/version"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A missing version is unavailable",
+      "home": "/home/user",
+      "file": {
+        "spheres": []
+      },
+      "expect": {
+        "state": "unavailable",
+        "parsed": null,
+        "problems": [
+          {
+            "code": "wrong_version",
+            "at": "/version"
+          }
+        ]
+      }
+    },
+    {
+      "name": "The spheres key must hold an array",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": {
+          "source": {}
+        }
+      },
+      "expect": {
+        "state": "unavailable",
+        "parsed": null,
+        "problems": [
+          {
+            "code": "invalid_file",
+            "at": "/spheres"
+          }
+        ]
+      }
+    },
+    {
+      "name": "An old key does not replace spheres",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "areas": []
+      },
+      "expect": {
+        "state": "unavailable",
+        "parsed": null,
+        "problems": [
+          {
+            "code": "invalid_file",
+            "at": "/spheres"
+          }
+        ]
+      }
+    },
+    {
+      "name": "An empty array is valid and no owner means hand",
+      "home": "/home/user",
+      "file": "{\"version\":2,\"spheres\":[]}",
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [],
+          "placements": {},
+          "lists": {}
+        },
+        "problems": []
+      }
+    },
+    {
+      "name": "An unknown owner means hand",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [],
+        "owner": "everyone"
+      },
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [],
+          "placements": {},
+          "lists": {}
+        },
+        "problems": []
+      }
+    },
+    {
+      "name": "Names start with ASCII letters or digits and contain one to 32 characters",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "Source"
+          },
+          {
+            "name": "has space"
+          },
+          {
+            "name": ""
+          },
+          {
+            "name": "-start"
+          },
+          {
+            "name": "_start"
+          },
+          {
+            "name": "abcdefghijklmnopqrstuvwxyz0123456"
+          },
+          {},
+          {
+            "name": "a"
+          },
+          {
+            "name": "0_a-b"
+          },
+          {
+            "name": "abcdefghijklmnopqrstuvwxyz012345"
+          },
+          {
+            "name": "réseau"
+          },
+          7
+        ]
+      },
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [
+            {
+              "name": "a",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            },
+            {
+              "name": "0_a-b",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            },
+            {
+              "name": "abcdefghijklmnopqrstuvwxyz012345",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            }
+          ],
+          "placements": {},
+          "lists": {}
+        },
+        "problems": [
+          {
+            "code": "invalid_sphere_name",
+            "at": "/spheres/0/name"
+          },
+          {
+            "code": "invalid_sphere_name",
+            "at": "/spheres/1/name"
+          },
+          {
+            "code": "invalid_sphere_name",
+            "at": "/spheres/2/name"
+          },
+          {
+            "code": "invalid_sphere_name",
+            "at": "/spheres/3/name"
+          },
+          {
+            "code": "invalid_sphere_name",
+            "at": "/spheres/4/name"
+          },
+          {
+            "code": "invalid_sphere_name",
+            "at": "/spheres/5/name"
+          },
+          {
+            "code": "invalid_sphere_name",
+            "at": "/spheres/6/name"
+          },
+          {
+            "code": "invalid_sphere_name",
+            "at": "/spheres/10/name"
+          },
+          {
+            "code": "invalid_sphere_name",
+            "at": "/spheres/11/name"
+          }
+        ]
+      }
+    },
+    {
+      "name": "The first occurrence of a sphere name wins",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/source"
+          },
+          {
+            "name": "source",
+            "projects_folder": "~/code"
+          },
+          {
+            "name": "papers"
+          }
+        ],
+        "owner": "tools"
+      },
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "tools",
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "/home/user/source",
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            },
+            {
+              "name": "papers",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            }
+          ],
+          "placements": {},
+          "lists": {}
+        },
+        "problems": [
+          {
+            "code": "duplicate_sphere_name",
+            "at": "/spheres/1/name"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Invalid paths do not remove a sphere",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "relative/path",
+            "bundles": ["~/kits/review", "relative/kit", 7],
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "relative/path"
+              }
+            ]
+          },
+          {
+            "name": "papers",
+            "projects_folder": null
+          }
+        ]
+      },
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": ["/home/user/kits/review"],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            },
+            {
+              "name": "papers",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            }
+          ],
+          "placements": {},
+          "lists": {}
+        },
+        "problems": [
+          {
+            "code": "invalid_projects_folder",
+            "at": "/spheres/0/projects_folder"
+          },
+          {
+            "code": "invalid_bundle",
+            "at": "/spheres/0/bundles/1"
+          },
+          {
+            "code": "invalid_bundle",
+            "at": "/spheres/0/bundles/2"
+          },
+          {
+            "code": "invalid_auto_add",
+            "at": "/spheres/0/auto_adds/0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Auto-adds keep valid entries in their original order",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "projects_folder": "~/source//editor/./..//",
+            "auto_adds": [
+              {
+                "kind": "folder",
+                "value": "/srv/clients/shared/"
+              },
+              {
+                "kind": "remote",
+                "value": "github.com/acme/*"
+              },
+              {
+                "kind": "marker",
+                "value": "docs/mkdocs.yml"
+              },
+              {
+                "kind": "marker",
+                "value": "kata:tools"
+              },
+              {
+                "kind": "tag",
+                "value": "tools"
+              },
+              {
+                "kind": "remote",
+                "value": "https://github.com/acme/editor"
+              },
+              {
+                "kind": "marker",
+                "value": "/docs/mkdocs.yml"
+              },
+              {
+                "kind": "marker",
+                "value": "../mkdocs.yml"
+              },
+              {
+                "kind": "marker",
+                "value": "kata:"
+              },
+              {
+                "kind": "folder",
+                "value": 7
+              },
+              false
+            ]
+          }
+        ]
+      },
+      "note": "spec ambiguity: marker paths stay inside the project root; a parent segment that escapes it is invalid.",
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": "/home/user/source",
+              "auto_adds": [
+                {
+                  "kind": "folder",
+                  "value": "/srv/clients/shared"
+                },
+                {
+                  "kind": "remote",
+                  "value": "github.com/acme/*"
+                },
+                {
+                  "kind": "marker",
+                  "value": "docs/mkdocs.yml"
+                },
+                {
+                  "kind": "marker",
+                  "value": "kata:tools"
+                }
+              ],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            }
+          ],
+          "placements": {},
+          "lists": {}
+        },
+        "problems": [
+          {
+            "code": "invalid_auto_add",
+            "at": "/spheres/0/auto_adds/4"
+          },
+          {
+            "code": "invalid_auto_add",
+            "at": "/spheres/0/auto_adds/5"
+          },
+          {
+            "code": "invalid_auto_add",
+            "at": "/spheres/0/auto_adds/6"
+          },
+          {
+            "code": "invalid_auto_add",
+            "at": "/spheres/0/auto_adds/7"
+          },
+          {
+            "code": "invalid_auto_add",
+            "at": "/spheres/0/auto_adds/8"
+          },
+          {
+            "code": "invalid_auto_add",
+            "at": "/spheres/0/auto_adds/9"
+          },
+          {
+            "code": "invalid_auto_add",
+            "at": "/spheres/0/auto_adds/10"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Modes are exact and unique, and provenance only has two values",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "modes": ["Work", "Work", "work", " Work", "", 7],
+            "from": "seed"
+          },
+          {
+            "name": "papers",
+            "modes": "Work",
+            "from": "pattern"
+          },
+          {
+            "name": "clients",
+            "from": "other"
+          }
+        ]
+      },
+      "note": "spec ambiguity: malformed modes and provenance use v1 defaults without a problem.",
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": ["Work", "work", " Work"],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": "seed"
+            },
+            {
+              "name": "papers",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": "pattern"
+            },
+            {
+              "name": "clients",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            }
+          ],
+          "placements": {},
+          "lists": {}
+        },
+        "problems": []
+      }
+    },
+    {
+      "name": "List names, kinds and restrictions have boundaries",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [],
+        "lists": {
+          "": {
+            "items": []
+          },
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+            "items": []
+          },
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+            "items": []
+          },
+          "frontier": {
+            "restricted": true,
+            "items": ["model:*/frontier-*", "provider:example", "tool:read", "mcp:notes", "skill:review-*", "agent:editor", "extension:runner", "other:read", "model:", "tool", 7]
+          },
+          "ordinary": {
+            "items": ["tool:write"]
+          },
+          "empty": {
+            "restricted": false,
+            "items": []
+          }
+        }
+      },
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [],
+          "placements": {},
+          "lists": {
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+              "restricted": false,
+              "items": []
+            },
+            "frontier": {
+              "restricted": true,
+              "items": ["model:*/frontier-*", "provider:example", "tool:read", "mcp:notes", "skill:review-*", "agent:editor", "extension:runner"]
+            },
+            "ordinary": {
+              "restricted": false,
+              "items": ["tool:write"]
+            },
+            "empty": {
+              "restricted": false,
+              "items": []
+            }
+          }
+        },
+        "problems": [
+          {
+            "code": "invalid_list_name",
+            "at": "/lists/"
+          },
+          {
+            "code": "invalid_list_name",
+            "at": "/lists/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          {
+            "code": "invalid_list_item",
+            "at": "/lists/frontier/items/7"
+          },
+          {
+            "code": "invalid_list_item",
+            "at": "/lists/frontier/items/8"
+          },
+          {
+            "code": "invalid_list_item",
+            "at": "/lists/frontier/items/9"
+          },
+          {
+            "code": "invalid_list_item",
+            "at": "/lists/frontier/items/10"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Unknown references do not enter the parsed file",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "also_use": ["papers", "missing"],
+            "allow": ["frontier", "missing", "ordinary"],
+            "deny": ["ordinary", "frontier", "missing"]
+          },
+          {
+            "name": "papers"
+          }
+        ],
+        "placements": {
+          "~/source/editor": "papers",
+          "~/source/runner": null,
+          "~/source/missing": "missing",
+          "relative/path": "papers"
+        },
+        "lists": {
+          "frontier": {
+            "restricted": true,
+            "items": []
+          },
+          "ordinary": {
+            "items": []
+          }
+        }
+      },
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": ["papers"],
+              "bundles": [],
+              "allow": ["frontier"],
+              "deny": ["ordinary", "frontier"],
+              "settings": {},
+              "from": null
+            },
+            {
+              "name": "papers",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            }
+          ],
+          "placements": {
+            "/home/user/source/editor": "papers",
+            "/home/user/source/runner": null
+          },
+          "lists": {
+            "frontier": {
+              "restricted": true,
+              "items": []
+            },
+            "ordinary": {
+              "restricted": false,
+              "items": []
+            }
+          }
+        },
+        "problems": [
+          {
+            "code": "unknown_sphere",
+            "at": "/spheres/0/also_use/1"
+          },
+          {
+            "code": "unknown_list",
+            "at": "/spheres/0/allow/1"
+          },
+          {
+            "code": "allow_open_list",
+            "at": "/spheres/0/allow/2"
+          },
+          {
+            "code": "unknown_list",
+            "at": "/spheres/0/deny/2"
+          },
+          {
+            "code": "unknown_sphere",
+            "at": "/placements/~0~1source~1missing"
+          },
+          {
+            "code": "invalid_placement_path",
+            "at": "/placements/relative~1path"
+          }
+        ]
+      }
+    },
+    {
+      "name": "An editor changes its own key and keeps all other data",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "source",
+            "from": "seed",
+            "x-note": "keep"
+          }
+        ],
+        "owner": "tools",
+        "editors": {
+          "simul": {
+            "seeded": true
+          },
+          "runner": {
+            "note": "keep"
+          }
+        },
+        "x-extra": [
+          1,
+          {
+            "keep": true
+          }
+        ]
+      },
+      "editor_patch": {
+        "id": "simul",
+        "values": {
+          "mode": "pattern"
+        }
+      },
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "tools",
+          "spheres": [
+            {
+              "name": "source",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": "seed"
+            }
+          ],
+          "placements": {},
+          "lists": {}
+        },
+        "problems": [],
+        "write": {
+          "result": "written",
+          "file": {
+            "version": 2,
+            "spheres": [
+              {
+                "name": "source",
+                "from": "seed",
+                "x-note": "keep"
+              }
+            ],
+            "owner": "tools",
+            "editors": {
+              "simul": {
+                "seeded": true,
+                "mode": "pattern"
+              },
+              "runner": {
+                "note": "keep"
+              }
+            },
+            "x-extra": [
+              1,
+              {
+                "keep": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "A program cannot patch an editor key in a hand file",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [
+          {
+            "name": "papers"
+          }
+        ],
+        "owner": "hand"
+      },
+      "editor_patch": {
+        "id": "simul",
+        "values": {
+          "seeded": true
+        }
+      },
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [
+            {
+              "name": "papers",
+              "projects_folder": null,
+              "auto_adds": [],
+              "modes": [],
+              "also_use": [],
+              "bundles": [],
+              "allow": [],
+              "deny": [],
+              "settings": {},
+              "from": null
+            }
+          ],
+          "placements": {},
+          "lists": {}
+        },
+        "problems": [],
+        "write": {
+          "result": "owner_hand",
+          "file": {
+            "version": 2,
+            "spheres": [
+              {
+                "name": "papers"
+              }
+            ],
+            "owner": "hand"
+          }
+        }
+      }
+    },
+    {
+      "name": "The editor creates a tools file when no file exists",
+      "home": "/home/user",
+      "file": null,
+      "editor_patch": {
+        "id": "simul",
+        "values": {
+          "seeded": true
+        }
+      },
+      "expect": {
+        "state": "missing",
+        "parsed": null,
+        "problems": [],
+        "write": {
+          "result": "written",
+          "file": {
+            "version": 2,
+            "spheres": [],
+            "owner": "tools",
+            "editors": {
+              "simul": {
+                "seeded": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "An asterisk is invalid for each exact-only kind",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [],
+        "lists": {
+          "data": {
+            "restricted": true,
+            "items": ["mcp:notes*", "agent:editor*", "extension:runner*", "mcp:notes", "agent:editor", "extension:runner"]
+          }
+        }
+      },
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [],
+          "placements": {},
+          "lists": {
+            "data": {
+              "restricted": true,
+              "items": ["mcp:notes", "agent:editor", "extension:runner"]
+            }
+          }
+        },
+        "problems": [
+          {
+            "code": "exact_item_wildcard",
+            "at": "/lists/data/items/0"
+          },
+          {
+            "code": "exact_item_wildcard",
+            "at": "/lists/data/items/1"
+          },
+          {
+            "code": "exact_item_wildcard",
+            "at": "/lists/data/items/2"
+          }
+        ]
+      }
+    }
+  ]
+}

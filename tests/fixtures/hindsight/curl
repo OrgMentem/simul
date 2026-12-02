@@ -1,6 +1,6 @@
 #!/bin/sh
 # A stub curl for tests/hindsight_layer.test.sh: answers the Hindsight
-# calls of layers/hindsight.sh from HS_STUB_DATA (a JSON object: stats,
+# calls of connectors/hindsight/layer.sh from HS_STUB_DATA (a JSON object: stats,
 # tags, docs, exact by tag, models, failed, pending, recall) and logs each
 # call's arguments to HS_STUB_LOG, one call a line. It takes the arguments
 # the provider passes: -H @FILE (the headers), -X POST, --data-binary @FILE,

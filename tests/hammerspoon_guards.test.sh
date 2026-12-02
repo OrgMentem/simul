@@ -10,7 +10,7 @@ import os
 import subprocess
 import tempfile
 
-source = Path('hammerspoon/simul.lua').read_text()
+source = Path('connectors/hammerspoon/simul.lua').read_text()
 guards = [
     ('hotkey delete', '    M.hotkey:delete()', '    -- keep the hotkey', 'start again drops the old hotkey'),
     ('kanata stop', '    M.kanata_timer:stop()', '    -- keep the timer', 'stop ends every timer'),

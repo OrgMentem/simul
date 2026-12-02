@@ -6,7 +6,7 @@ or press the hotkey to go to an agent.
 ## Set up SketchyBar
 
 1. Install `jq`.
-2. Open the `sketchybar` folder in the Simul package.
+2. Open the `connectors/sketchybar` folder in the Simul package.
 3. Copy `items/simul.sh` and `plugins/simul.sh` into the matching folders in your SketchyBar configuration.
 4. On stock SketchyBar, change the item position from `q` to `left` or `right`.
    The `q` position works on forks that support a slot left of the notch.
@@ -58,15 +58,15 @@ For `tern plugin install`, add this to `~/.hammerspoon/init.lua` on macOS:
 
 ```lua
 local home = assert(os.getenv("HOME"))
-local file = home .. "/Library/Application Support/Tern/plugins/simul/hammerspoon/simul.lua"
+local file = home .. "/Library/Application Support/Tern/plugins/simul/connectors/hammerspoon/simul.lua"
 local simul = assert(loadfile(file))()
 simul.start()
 ```
 
-For `tern plugin link DIR`, load `DIR/hammerspoon/simul.lua` instead. If the
+For `tern plugin link DIR`, load `DIR/connectors/hammerspoon/simul.lua` instead. If the
 module's folder is on `package.path`, you can use `require("simul")`.
 For an installation under `~/.local/share/tern-plugins`, load
-`~/.local/share/tern-plugins/simul/current/hammerspoon/simul.lua`.
+`~/.local/share/tern-plugins/simul/current/connectors/hammerspoon/simul.lua`.
 After installing or replacing the module, choose **Reload Config** in
 Hammerspoon or run `open -g hammerspoon://reload`.
 

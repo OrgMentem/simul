@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Hindsight layer provider (layers/hindsight.sh) against a stub curl
+# The Hindsight layer provider (connectors/hindsight/layer.sh) against a stub curl
 # (tests/fixtures/hindsight/curl) that answers Hindsight's calls from a
 # generated bank, with Git folders, a linked worktree, folders that share a
 # tag, an omp config and session store in a temporary home. Then Simul's
@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d /tmp/simul-hindsight-test.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
-provider=$PWD/layers/hindsight.sh
+provider=$PWD/connectors/hindsight/layer.sh
 mkdir -p "$tmp/bin" "$tmp/run/tmp" "$tmp/home/.omp/agent/sessions"
 ln -s "$PWD/tests/fixtures/hindsight/curl" "$tmp/bin/curl"
 [ -x /usr/bin/jq ] || { echo "FAIL the test needs /usr/bin/jq"; exit 1; }

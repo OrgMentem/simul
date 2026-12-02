@@ -2021,7 +2021,7 @@ function simul.attention_json(file: Attention, json: any): any
 	return out
 end
 
--- What the bar item drew (sketchybar/plugins/simul.sh): besides the pill it
+-- What the bar item drew (connectors/sketchybar/plugins/simul.sh): besides the pill it
 -- writes `bar-markers` beside attention.json, one line `<at> <window> <pane>
 -- <pane> ...` (the file's time, the window that wrote it or `-`, and the panes
 -- in marker order, the head first). The marker commands jump by that line, not

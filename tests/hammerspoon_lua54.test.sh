@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 command -v uv >/dev/null 2>&1 || { echo 'FAIL Lua 5.4 parse requires uv and lupa; check not skipped' >&2; exit 1; }
-uv run --no-project --with lupa python - "${HAMMERSPOON_SOURCE:-hammerspoon/simul.lua}" <<'PY'
+uv run --no-project --with lupa python - "${HAMMERSPOON_SOURCE:-connectors/hammerspoon/simul.lua}" <<'PY'
 import pathlib
 import sys
 try:

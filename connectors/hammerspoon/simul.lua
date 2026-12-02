@@ -3,7 +3,7 @@
 --
 -- Loaded from ~/.hammerspoon/init.lua, by require with this folder on
 -- package.path, or by loadfile on the release's full path:
--- ~/.local/share/tern-plugins/simul/current/hammerspoon/simul.lua
+-- ~/.local/share/tern-plugins/simul/current/connectors/hammerspoon/simul.lua
 -- Call `.start()` to bind the hotkey, the URL and the kanata listener.
 --
 -- A template, not a requirement: Simul works without Hammerspoon, and the

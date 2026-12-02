@@ -1080,7 +1080,7 @@ end
 -- The cache clock ----------------------------------------------------------------
 
 -- The cache clock at `now`: its fill (0..1, rounded to 5 %) and its tone, by
--- the bar's rule (sketchybar/plugins/simul.sh; tests/samples/tones.json
+-- the bar's rule (connectors/sketchybar/plugins/simul.sh; tests/samples/tones.json
 -- runs through both). The list's `left_s` is a snapshot, so the time left comes
 -- from `deadline`. No deadline: cold when the cache said so, else unknown with
 -- a full line. A deadline: cold at 0 s or less; red in the last quarter of the

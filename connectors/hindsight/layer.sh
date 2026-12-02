@@ -39,8 +39,8 @@
 # or a run over DEADLINE_S exits 1 and says why: Simul keeps the last facts.
 #
 # Install (once), from the live release so it follows Simul's updates:
-#   ln -s ~/.local/share/tern-plugins/simul/current/layers/hindsight.sh ~/.config/simul/layers/hindsight
-# Test: echo '{"simul_layer":1,"dirs":["'"$PWD"'"],"forge":[]}' | layers/hindsight.sh | jq .
+#   ln -s ~/.local/share/tern-plugins/simul/current/connectors/hindsight/layer.sh ~/.config/simul/layers/hindsight
+# Test: echo '{"simul_layer":1,"dirs":["'"$PWD"'"],"forge":[]}' | connectors/hindsight/layer.sh | jq .
 umask 077
 for c in jq curl git; do
 	command -v "$c" >/dev/null 2>&1 || { echo "hindsight layer: $c is not on the PATH" >&2; exit 1; }

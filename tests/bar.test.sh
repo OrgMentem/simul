@@ -1,5 +1,5 @@
 #!/bin/bash
-# The bar script (sketchybar/plugins/simul.sh) with a stub `sketchybar`:
+# The bar script (connectors/sketchybar/plugins/simul.sh) with a stub `sketchybar`:
 # the pill-shape flag and the problem note are private files (mode 600) in a
 # private folder, whatever the umask; a file the bar cannot use (not JSON, not
 # schema 2, not readable) or a missing jq hides the pill and says why once on
@@ -9,7 +9,7 @@
 # for the marker commands. Exits non-zero when a check fails.
 set -u
 cd "$(dirname "$0")/.." || exit 1
-SCRIPT=sketchybar/plugins/simul.sh
+SCRIPT=connectors/sketchybar/plugins/simul.sh
 command -v jq >/dev/null || { echo "FAIL jq is missing"; exit 1; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bar-test.XXXXXX") || exit 1

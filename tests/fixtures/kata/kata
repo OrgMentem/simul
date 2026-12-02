@@ -1,5 +1,5 @@
 #!/bin/sh
-# A stub kata 0.23.0 for layers/kata.sh: its tests and its sandbox proof. It
+# A stub kata 0.23.0 for connectors/kata/layer.sh: its tests and its sandbox proof. It
 # never reaches a kata daemon or a ledger.
 #
 # It answers `ready` and `list` by the folder of --workspace. KATA_STUB_MAP

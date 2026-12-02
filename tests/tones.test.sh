@@ -1,6 +1,6 @@
 #!/bin/bash
 # The cache vectors of tests/samples/tones.json through the real bar script
-# (sketchybar/plugins/simul.sh): each becomes the only entry of an
+# (connectors/sketchybar/plugins/simul.sh): each becomes the only entry of an
 # attention.json, and the first marker's colour and height must match the tone
 # the vector expects. One more check ties the Luau model to the same vectors:
 # tests/tones.test.luau lists them too, and the lists must be equal.
@@ -11,7 +11,7 @@
 set -u
 cd "$(dirname "$0")/.."
 
-SCRIPT=sketchybar/plugins/simul.sh
+SCRIPT=connectors/sketchybar/plugins/simul.sh
 VECTORS=tests/samples/tones.json
 command -v jq >/dev/null || { echo "FAIL jq is missing"; exit 1; }
 

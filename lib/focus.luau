@@ -111,8 +111,8 @@
 -- | 71 | root_class/new readiness, roster.luau:5346; lib/v_new.luau:456 | view | Derived classes and readiness use the drawn list. |
 -- | 72 | ctx_of, roster.luau:507 | view | All views receive a cached focus-only list; raw work uses roster.list. |
 -- | 73 | publish.channel, window.luau:193; publish.luau:77 | raw | Atomic delivery and heartbeat never depend on visibility. |
--- | 74 | Hammerspoon read_state/go, hammerspoon/simul.lua:131,166 | view | Existing reader consumes the filtered export unchanged. |
--- | 75 | SketchyBar jq, sketchybar/plugins/simul.sh:121 | view | Existing reader consumes the filtered export unchanged. |
+-- | 74 | Hammerspoon read_state/go, connectors/hammerspoon/simul.lua:131,166 | view | Existing reader consumes the filtered export unchanged. |
+-- | 75 | SketchyBar jq, connectors/sketchybar/plugins/simul.sh:121 | view | Existing reader consumes the filtered export unchanged. |
 -- | 76 | Crew.sync/crew_active, roster.luau:508,808,1250 | view | Active input follows the projected crew, not a hidden raw member. |
 -- | 77 | card_path crew resolution, roster.luau:675,684 | view | Editor and reveal paths name the card that actually draws. |
 -- | 78 | on_focus reply/dialog/clear fields, roster.luau:4924,5072,5114,5129,5142 | view | A tap edits or clears only the member whose field draws. |

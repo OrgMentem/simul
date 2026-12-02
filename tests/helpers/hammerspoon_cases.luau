@@ -1,5 +1,5 @@
 --!nonstrict
--- The hotkey and the kanata listener of hammerspoon/simul.lua on a fake
+-- The hotkey and the kanata listener of connectors/hammerspoon/simul.lua on a fake
 -- machine: `hs`, `os` and `io` are fakes, the module is loaded from its source
 -- text with `loadstring`, and the checks drive its public functions. Called by
 -- tests/hammerspoon.test.sh.

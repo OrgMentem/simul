@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "$PWD/tests/.hammerspoon.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-source=${HAMMERSPOON_SOURCE:-hammerspoon/simul.lua}
+source=${HAMMERSPOON_SOURCE:-connectors/hammerspoon/simul.lua}
 # Long strings keep every byte, including Lua escapes, unchanged.
 if grep -qF ']========]' "$source"; then echo 'FAIL source string delimiter collision'; exit 1; fi
 {

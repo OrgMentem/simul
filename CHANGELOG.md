@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.315.0
+
+- **The files for other programs moved to `connectors/`.** The Hammerspoon
+  module is now `connectors/hammerspoon/simul.lua`, the SketchyBar item
+  `connectors/sketchybar/`, and the kata and Hindsight layer providers
+  `connectors/kata/layer.sh` and `connectors/hindsight/layer.sh`. Change the
+  `loadfile` path in `~/.hammerspoon/init.lua`, then reload Hammerspoon.
+  Point your `kata` and `hindsight` links at the new files, for example
+  `ln -sfn ~/.local/share/tern-plugins/simul/current/connectors/kata/layer.sh "${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers/kata"`.
+  The omp extension stays in `omp/`.
+
 ## Changes in 0.314.6
 
 - **omp's questions in a card keep the keyboard down too.** A tap on a

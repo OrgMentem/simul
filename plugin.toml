@@ -1,7 +1,7 @@
 schema = 1
 id = "simul"
 name = "Simul"
-version = "0.314.6"
+version = "0.315.0"
 description = "Simul shows which coding agents need you and whose cache goes cold first. Reply from a card, open a new agent, or resume a session. Projects shows cards by project or by layer: agents, Git changes and other project facts."
 icon = "app-omp"
 host = "host.luau"
@@ -21,7 +21,7 @@ window = "window.luau"
 # info.css is Simul's one ⓘ (lib/info.luau); view-menu.css (find's view
 # menu, the sorts, the row's phone count badges) comes last, over layers.css,
 # focus.css and top.css; tour.css (the first-run tour, lib/tour.luau) after it.
-styles = ["base.css", "top.css", "lanes.css", "cards.css", "carousel.css", "rail.css", "projects.css", "layers.css", "sheets.css", "new-agent.css", "page.css", "quick.css", "widget.css", "arrival.css", "focus.css", "cold.css", "askcard.css", "drawer.css", "info.css", "view-menu.css", "tour.css"]
+styles = ["styles/base.css", "styles/top.css", "styles/lanes.css", "styles/cards.css", "styles/carousel.css", "styles/rail.css", "styles/projects.css", "styles/layers.css", "styles/sheets.css", "styles/new-agent.css", "styles/page.css", "styles/quick.css", "styles/widget.css", "styles/arrival.css", "styles/focus.css", "styles/cold.css", "styles/askcard.css", "styles/drawer.css", "styles/info.css", "styles/view-menu.css", "styles/tour.css"]
 
 # The roster. "Show Simul" opens it or goes to the open one; a palette
 # row that adds another roster would only duplicate it.

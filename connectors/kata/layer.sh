@@ -33,8 +33,8 @@
 # binding") and the issue fields in FOLDER_JQ.
 #
 # Install (once), from the live release so it follows Simul's updates:
-#   ln -s ~/.local/share/tern-plugins/simul/current/layers/kata.sh ~/.config/simul/layers/kata
-# Test: echo '{"simul_layer":1,"dirs":["'"$PWD"'"],"forge":[]}' | layers/kata.sh | jq .
+#   ln -s ~/.local/share/tern-plugins/simul/current/connectors/kata/layer.sh ~/.config/simul/layers/kata
+# Test: echo '{"simul_layer":1,"dirs":["'"$PWD"'"],"forge":[]}' | connectors/kata/layer.sh | jq .
 umask 077
 command -v jq >/dev/null 2>&1 || { echo "kata layer: jq is not on the PATH" >&2; exit 1; }
 command -v kata >/dev/null 2>&1 || { echo "kata layer: kata is not on the PATH" >&2; exit 1; }

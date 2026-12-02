@@ -571,13 +571,13 @@ Install it with one symbolic link to the live release:
 ```sh
 d="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers"
 mkdir -p "$d"
-ln -s ~/.local/share/tern-plugins/simul/current/layers/kata.sh "$d/kata"
+ln -s ~/.local/share/tern-plugins/simul/current/connectors/kata/layer.sh "$d/kata"
 ```
 
 The chip **kata** shows within 30 seconds. To remove the layer, delete the
 link.
 
-To show another ledger, copy `layers/kata.sh` from Simul's folder and give
+To show another ledger, copy `connectors/kata/layer.sh` from Simul's folder and give
 the copy a new id. Keep the request, the deadline, the failure rules and
 the shape of the answer. Change two parts:
 
@@ -660,7 +660,7 @@ Install it with one symbolic link to the live release:
 ```sh
 d="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers"
 mkdir -p "$d"
-ln -s ~/.local/share/tern-plugins/simul/current/layers/hindsight.sh "$d/hindsight"
+ln -s ~/.local/share/tern-plugins/simul/current/connectors/hindsight/layer.sh "$d/hindsight"
 ```
 
 The chip **Hindsight** shows within 30 seconds. To remove the layer, delete

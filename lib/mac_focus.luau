@@ -9,7 +9,7 @@
 -- change in about 1 s). User, 2026-11-25: Hammerspoon keeps the hotkeys
 -- only; Simul follows the Focus itself.
 --
--- Parsing (moved from hammerspoon/simul.lua, brief 2b3): every
+-- Parsing (moved from connectors/hammerspoon/simul.lua, brief 2b3): every
 -- modeConfigurations entry with a name is a Focus, whatever its identifier
 -- (a person's own Focus has one like com.apple.donotdisturb.mode.<symbol>).
 -- Names sort; a repeated name keeps the lowest identifier's look. A mode

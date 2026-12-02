@@ -1,5 +1,5 @@
 #!/bin/bash
-# The kata layer provider (layers/kata.sh) against a stub kata
+# The kata layer provider (connectors/kata/layer.sh) against a stub kata
 # (tests/fixtures/kata/kata) that answers by its arguments and by folder,
 # from cases captured from kata 0.23.0. Then Simul's own parser
 # (Layers.provider_take) takes the provider's actual answer.
@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d /tmp/simul-kata-test.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 fixtures=$PWD/tests/fixtures/kata
-provider=$PWD/layers/kata.sh
+provider=$PWD/connectors/kata/layer.sh
 mkdir -p "$tmp/bin" "$tmp/nojq" "$tmp/w" "$tmp/gen" "$tmp/run"
 ln -s "$fixtures/kata" "$tmp/bin/kata"
 ln -s "$fixtures/kata" "$tmp/nojq/kata"

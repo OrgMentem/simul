@@ -17,17 +17,18 @@ local function dispatch()
 	table.remove(timers, 1)()
 	return requests[#requests]
 end
-local function record(obsidian, config, kata)
-	return (if obsidian then "1" else "0") .. "\0" .. (config or "") .. "\0" .. (kata or "") .. "\0"
+local function record(obsidian, remotes, kata)
+	return (if obsidian then "1" else "0") .. "\0" .. (remotes or "") .. "\0" .. (kata or "") .. "\0"
 end
 local function project(root)
 	return { id = root, root = root, key = root }
 end
 
-local origin = '[remote "origin"]\n\turl = git@GH.Example:Org/Repo.git\n'
-local upstream = '[remote "upstream"]\n\turl = https://alice@GL.Example:443/team/sub/project.git/\n'
-local duplicates = '[remote "mirror"]\n\turl = "ssh://git@gh.example/Org/Repo.git" # alias\n\turl = /tmp/local.git\n'
-local kata = '[project]\nname = "tools" # keep this name\n'
+local origin = "remote.origin.url\ngit@GH.Example:Org/Repo.git\0"
+local upstream = "remote.upstream.url\nhttps://alice@GL.Example:443/team/sub/project.git/\0"
+local duplicates = "remote.mirror.url\nssh://git@gh.example/Org/Repo.git\0remote.mirror.url\n/tmp/local.git\0"
+local inline = "remote.inline.url\nhttps://github.com/acme/app.git\0"
+local kata = "tools"
 local root, note = project("~/linked worktree"), project("/note\nproject")
 local second = 0
 signal.want({ root, note, root }, changed)
@@ -35,11 +36,11 @@ signal.want({ root }, function() second += 1 end)
 assert(signal.of(root.root) == nil and #requests == 0, "want does not start the helper inline")
 local first = dispatch()
 assert(first.stdin == "/home/user/linked worktree\0" .. note.root .. "\0", "queue deduplicates roots and preserves path bytes")
-first.done({ status = -1, timed_out = true, stdout = record(true, origin .. upstream .. duplicates, kata) .. "1\0unfinished" })
+first.done({ status = -1, timed_out = true, stdout = record(true, origin .. upstream .. duplicates .. inline, kata) .. "1\0unfinished" })
 local sig = assert(signal.of(root.root))
 assert(sig.root == root.root and table.concat(sig.remotes, ",") ==
-	"/tmp/local.git,git@GH.Example:Org/Repo.git,https://alice@GL.Example:443/team/sub/project.git/,ssh://git@gh.example/Org/Repo.git")
-assert(table.concat(sig.orgs, ",") == "gh.example/Org/*,gl.example/team/*")
+	"/tmp/local.git,git@GH.Example:Org/Repo.git,https://alice@GL.Example:443/team/sub/project.git/,https://github.com/acme/app.git,ssh://git@gh.example/Org/Repo.git")
+assert(table.concat(sig.orgs, ",") == "gh.example/Org/*,github.com/acme/*,gl.example/team/*")
 assert(table.concat(sig.markers, ",") == ".obsidian,kata:tools" and sig.kata == "tools")
 assert(signal.complete(root.root) and not signal.complete(note.root))
 assert(signal.of(note.root) == nil and notifications == 1 and second == 1, "only complete roots from a timed-out batch change")
@@ -57,7 +58,7 @@ print("ok incomplete roots retry while known empty roots remain cached")
 now = 15000
 signal.want({ root, note }, changed)
 assert(signal.of(root.root) == sig, "a stale value stays available during refresh")
-dispatch().done({ status = -1, stdout = record(true, upstream .. origin .. duplicates, kata) })
+dispatch().done({ status = -1, stdout = record(true, upstream .. origin .. inline .. duplicates, kata) })
 assert(signal.of(root.root) == sig and signal.complete(root.root), "remote order does not invalidate unchanged signals")
 assert(not signal.complete(note.root) and notifications == 3, "a failed refresh marks its cached signals incomplete")
 signal.want({ root, note }, changed)

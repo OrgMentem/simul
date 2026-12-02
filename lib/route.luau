@@ -976,7 +976,7 @@ function Route.spheres_key(key: any): string?
 	return ({
 		escape = "sph:escape", esc = "sph:escape", enter = "sph:enter", u = "sph:undo",
 		["/"] = "sph:find", ["?"] = "sph:keys",
-	})[key.name]
+	})[char(key)]
 end
 
 -- The command for a key, or nil when the key is not the block's.

@@ -105,7 +105,8 @@
 .sf-layer .is-sphere-edit .sf-ov-card { width: 480px; max-width: calc(100% - 12px); }
 .sf-layer .is-sphere-edit .ar-sheet-f { justify-content: flex-end; gap: 6px; }
 .sf-layer .ar-sheet-layer.is-sphere-edit .sf-ov-body { overflow-y: auto; }
-.sph-sheet { gap: 5px; padding: 4px 16px 14px; overflow: visible; font: 13px/1.35 var(--sans); }
+.sph-sheet { gap: 5px; overflow: visible; font: 13px/1.35 var(--sans); }
+.sph-sheet > .ar-keep-inner { padding: 4px 16px 14px; }
 .sph-sheet [data-role='sph-name'], .sph-sheet [data-role='sph-path'] { box-sizing: border-box; width: 100%; height: 38px; padding: 8px; border: 1px solid var(--l2); border-radius: var(--ar-rf); background: var(--chip-bg); color: var(--t1); box-shadow: none; }
 .sph-sheet [data-role].focused { border-color: var(--ar-field-on); }
 .sph-sheet [data-role='sph-path'], .sph-sheet .is-path .sph-value, .sph-item-text { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }

@@ -6244,7 +6244,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			or (value == "grid-sort" and ui.view == "projects" and ui.page == nil and ui.pivot ~= "layer")) then
 			close_search(roster, false)
 		end
-		local reveal = require("./lib/v_layer_sheet").act(ui, act, value or "")
+		local reveal = require("./lib/v_layer_sheet").act(ui, act, value or "", SphereView.mode.get(ui) ~= nil)
 		if reveal ~= nil then roster.layer_reveal = reveal end
 		-- An option goes to the provider's request.
 		if act == "layer-view" then want_layers(roster) end
@@ -6885,6 +6885,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 		local app = U.div("ar-app sph-app" .. (if ctx.settings.bar_hide then " is-barless" else "")
 			.. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. C.pane_class((C.desk(ui))),
 			{ U.div("ar-body", { board }, "body"), SphereView.bar(spheres) }, "app")
+		if ui.vm_sort_open then app.p.actions = { click = "pop-close" } end
 		SphereView.tour(spheres, app)
 		return U.node("col", nil, { app })
 	end
@@ -7054,7 +7055,7 @@ tern.block.define("roster", {
 	view = function(roster: Roster, cx: BlockCx): BlockView
 		roster.cx = cx
 		local ui = roster.ui
-		require("./lib/pop").prepare(ui)
+		require("./lib/pop").prepare(ui, SphereView.mode.get(ui) ~= nil)
 		C.note_size(roster.ui, cx.cols, cx.rows)
 		if roster.excess then
 			return {
@@ -7303,6 +7304,16 @@ tern.block.define("roster", {
 			return true
 		end
 		local spheres = SphereView.mode.get(roster.ui)
+		-- A sphere field or sheet keeps its own ⌘Z. Otherwise this chord
+		-- undoes the newest pending agent close; plain `u` stays with the mode.
+		if type(key) == "table" and key.name == "z" and key.meta == true and key.shift ~= true and key.ctrl ~= true and key.alt ~= true
+			and (not spheres or (not spheres.sheet and not spheres.find))
+			and roster.ui.editing == nil and roster.ui.sheet == nil and roster.ui.search_open ~= true and roster.ui.page == nil
+			and require("./lib/close_undo").view(roster) ~= nil then
+			perform(roster, "close-undo", nil, nil, nil)
+			cx:render()
+			return true
+		end
 		if spheres and roster.ui.sheet == nil then
 			if Route.spheres_key(key) == "sph:keys" and not spheres.sheet and not spheres.find and not spheres.tour_drawn then
 				open_sheet(roster, "keys", nil, nil)
@@ -7346,15 +7357,6 @@ tern.block.define("roster", {
 		-- popovers, the cold choices and a marked request's pop-out above did
 		-- not take (lib/tour.luau).
 		if require("./lib/tour").key(roster.ui, key) then
-			cx:render()
-			return true
-		end
-		-- ⌘Z takes the newest held close back too, while no field has the keys
-		-- (a field's ⌘Z stays its own undo); `u` goes through Route.key.
-		if type(key) == "table" and key.name == "z" and key.meta == true and key.shift ~= true and key.ctrl ~= true and key.alt ~= true
-			and roster.ui.editing == nil and roster.ui.sheet == nil and roster.ui.search_open ~= true and roster.ui.page == nil
-			and require("./lib/close_undo").view(roster) ~= nil then
-			perform(roster, "close-undo", nil, nil, nil)
 			cx:render()
 			return true
 		end

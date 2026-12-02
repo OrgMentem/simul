@@ -18,6 +18,8 @@ mkdir -p "$outside/subfolder" "$direct/sub/.git" "$root/.hidden/skip/.git" "$roo
 sessions="$tmp/custom sessions"
 mkdir -p "$sessions/-any"
 jq -nc --arg cwd "$outside/subfolder" '{type:"session",cwd:$cwd}' >"$sessions/-any/2000-01-01T00-00Z_resumed.jsonl"
+session_alias="$tmp/session alias"
+ln -s "$sessions" "$session_alias"
 excluded="$root/excluded"
 home_repo="$HOME/not-a-root"
 symlink_target="$tmp/symlink target"
@@ -33,7 +35,7 @@ stamp=$(date +%s)
 request=$(jq -nc --argjson at "$stamp" --arg home "$HOME" --arg root "$root" --arg nested "$nested" \
 	--arg excluded "$excluded" '{at:$at,input:[7,[$root,$root,$nested,$home],[],[$excluded],$home]}')
 discover() {
-	GIT_TRACE="$tmp/trace" sh tools/layers.sh repos "$sessions" <<<"$1"
+	GIT_TRACE="$tmp/trace" sh tools/layers.sh repos "$session_alias" <<<"$1"
 }
 out=$(discover "$request")
 jq -e '.repos_partial and .scan.more' <<<"$out" >/dev/null
@@ -60,6 +62,26 @@ assert_discovery "$out"
 logs=$(grep -c 'built-in: git log ' "$tmp/trace" || :)
 [ "$logs" = 3 ] || { echo "FAIL expected one git log per real root, saw $logs calls"; exit 1; }
 echo 'ok   Discovery: partial cursor, exact resumed-session activity, exclusions, no home or symlink walk, cached commits'
+
+# A cursor for the old store must not delay discovery in the new store.
+# Keep the old store in place so stale session facts still look valid there.
+old_store=$(discover "$request")
+jq -e '.scan.more' <<<"$old_store" >/dev/null
+new_sessions="$tmp/new sessions"
+mkdir -p "$new_sessions/-any" "$tmp/linked session logs"
+jq -nc --arg cwd "$stale" '{type:"session",cwd:$cwd}' >"$new_sessions/-any/active.jsonl"
+cp "$sessions/-any/2000-01-01T00-00Z_resumed.jsonl" "$tmp/linked session logs/ignored.jsonl"
+ln -s "$tmp/linked session logs" "$new_sessions/-linked"
+ln -s "$tmp/linked session logs/ignored.jsonl" "$new_sessions/-any/ignored.jsonl"
+rm "$session_alias"
+ln -s "$new_sessions" "$session_alias"
+retargeted=$(jq -c --argjson request "$request" '$request + {scan:.scan}' <<<"$old_store")
+retargeted_out=$(discover "$retargeted")
+jq -e --arg stale "$stale" --arg outside "$outside" '
+	.scan.more and any(.repos[]; .c == $stale and .session_at > 0)
+	and (any(.repos[]; .c == $outside) | not)
+' <<<"$retargeted_out" >/dev/null
+echo 'ok   Discovery follows the configured store, restarts on retarget, and skips links inside the store'
 
 # A parent of home is not permission to enter home. Both a direct exclusion
 # and an exclusion through a symlink must protect the same real repository.

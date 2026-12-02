@@ -46,4 +46,16 @@ local found = Mode.choices(st)
 check("Move to list filters target names", #found == 1 and found[1].key == "notes")
 Text.set(latest, "unmatched")
 check("Move to list reports no match", #Mode.choices(st) == 0)
+
+local ordered = Spheres.read([[{"version":2,"spheres":[
+	{"name":"remote","auto_adds":[{"kind":"remote","value":"example.com/acme/*"}]},
+	{"name":"folder","projects_folder":"~/work","auto_adds":[{"kind":"folder","value":"~/work/one"}]}
+]}]], home)
+one.group, one.hits = "folder", nil
+one.signals.markers = { ".obsidian" }
+st.snap.reg = ordered
+hits = Mode.card_signals(st, one)
+check("The display sphere's rule comes before other matches and unused signals",
+	hits[1].sphere == "folder" and hits[1].wins and hits[2].sphere == "folder"
+		and hits[3].sphere == "remote" and hits[4].sphere == nil and hits[4].add.value == ".obsidian")
 T.done()

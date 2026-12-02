@@ -88,8 +88,11 @@ local function group_line(st, name, sphere, suggestions, wide_kit)
 	local children, chips = {}, {}
 	for _, sug in suggestions or {} do table.insert(chips, suggestion(st, sug)) end
 	if sphere then
+		local seen = {}
 		for _, add in sphere.auto_adds do
 			local id = add.kind .. "|" .. add.value
+			if seen[id] then continue end
+			seen[id] = true
 			local lit = st.draft and st.draft.remove == name and st.draft.add.kind == add.kind and st.draft.add.value == add.value
 			table.insert(chips, chip(st, "add-" .. Mode.segment(id), add, if st.reason then nil else "sph:rule=" .. name .. "|" .. id,
 				if lit then " is-on" else nil, "Auto-add: " .. Mode.signal_text(add, st.home)))
@@ -216,14 +219,12 @@ local function group(st, ctx, name, cards, sphere, suggestions, path, draw)
 		local body = grid(st, ctx, main, "cards", id .. ".body", draw)
 		if body then table.insert(content, body) end
 		if #repos > 0 then
-			local preview = Mode.preview(st)
-			local open = st.repos_open or st.find
-			if not open then
-				for _, item in repos do if preview.moves[item.card.id] then open = true; break end end
-			end
+			local open, forced = Mode.repos_visible(st)
 			local what = U.plural(#repos, "repository", "repositories")
-			table.insert(content, action("button", "repos-toggle", "sph-repos", (if open then "Fold " else "Show ") .. what, "sph:repos",
-				{ U.icon("branch"), U.text("", what, "t"), U.icon(if open then "chev" else "chev-r") }, { ["aria-expanded"] = tostring(open == true) }))
+			table.insert(content, action(if forced then "div" else "button", "repos-toggle", "sph-repos",
+				if forced then what else (if open then "Fold " else "Show ") .. what, if forced then nil else "sph:repos",
+				{ U.icon("branch"), U.text("", what, "t"), if forced then nil else U.icon(if open then "chev" else "chev-r") },
+				{ ["aria-expanded"] = tostring(open) }))
 			if open then
 				local rows = grid(st, ctx, repos, "repos", id .. ".body", draw)
 				if rows then table.insert(content, rows) end
@@ -236,7 +237,7 @@ local function group(st, ctx, name, cards, sphere, suggestions, path, draw)
 end
 
 function V.board(st, ctx, head, sort)
-	local draw = { cards = {}, groups = {}, targets = {}, heads = {}, order = {} }
+	local draw = { cards = {}, groups = {}, targets = {}, typing = {}, heads = {}, order = {} }
 	for _, sphere in st.snap.reg.spheres do table.insert(draw.order, sphere.name) end
 	local order_key = "spheres:" .. table.concat(draw.order, "|")
 	draw.order_id = "main.app.body.projects.inner." .. order_key
@@ -303,8 +304,14 @@ local function target(st, t, enabled, droppable, strip_key)
 	if t.key == Mode.NEW then title = "Name a new sphere" end
 	if t.key == Mode.TARGETS then title = "Choose a sphere by name" end
 	if t.current then title = t.label .. " · Current" end
-	local node = action("button", key, class, title, if enabled and not st.busy then dest else nil,
+	local active = enabled and not st.busy
+	local node = action("button", key, class, title, if active then dest else nil,
 		labeled(U.text("ar-btn-l", t.label, "t"), if t.sphere then orb() elseif t.icon then U.icon(t.icon) else nil))
+	if active and (t.key == Mode.NEW or t.key == Mode.TARGETS) then
+		U.keep_tap(node, dest)
+		local tap = node.c[#node.c]
+		st.draw.typing["main.app.row." .. strip_key .. "." .. key .. "." .. tap.p.key .. ".editor"] = t.key
+	end
 	if droppable then
 		node.p.drop = "sph:drop"
 		st.draw.targets["main.app.row." .. strip_key .. "." .. key] = t.key
@@ -490,7 +497,7 @@ function V.layer(st, ctx)
 			end
 		end
 		if #sheet.result.unknown > 0 then
-			table.insert(body, heading("unknown", "Missing project signals", "warn"))
+			table.insert(body, heading("unknown", "Unresolved paths or signals", "warn"))
 			for _, unknown in sheet.result.unknown do
 				local base = "unknown-" .. Mode.segment(unknown.root)
 				table.insert(body, U.text("", access_names(st, ctx, { unknown.root }), base))
@@ -501,7 +508,20 @@ function V.layer(st, ctx)
 		end
 		controls = { cancel, commit("confirm", sheet.job.verb) }
 	end
-	local panel = Sheets.panel(ctx, "sphere-edit", icon, title, sub, U.div("ar-sheet-b sph-sheet", body, "body"), Sheets.foot(controls))
+	local typing = sheet.field ~= nil and not st.reason
+	if typing then
+		-- Buttons still run on click, not focus: a drag can start on them.
+		local function keep(node)
+			if node.k == "el" and node.p.tag == "button" and node.p.actions and node.p.actions.click then
+				node.p.class = (node.p.class or "") .. " ar-keep-control"
+				table.insert(node.c, U.tap_field("ar-keep-tap", "preserve"))
+			else
+				for _, child in node.c or {} do keep(child) end
+			end
+		end
+		for _, child in body do keep(child) end
+	end
+	local panel = Sheets.panel(ctx, "sphere-edit", icon, title, sub, U.keep_scroll("ar-sheet-b sph-sheet", body, "body", typing), Sheets.foot(controls))
 	if (ctx.ui.settings_rows or 40) <= 22 then panel.p.size = if sheet.kind == "new" then "md" else 0.85 end
 	panel.p.actions.outside = "sph:cancel"
 	return U.node("col", nil, { U.div("ar-sheet-layer is-sphere-edit", { panel }, "scrim") })

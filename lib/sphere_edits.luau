@@ -353,6 +353,19 @@ local function rename(tree: any, from: string, to: string, repair_from: Slot?, r
 	end), nil
 end
 
+local function folder_holders(tree: any, folder: string, home: string): { [string]: boolean }
+	local holders: { [string]: boolean } = {}
+	local path = Spheres.norm(folder, home)
+	if path == nil then return holders end
+	for _, node in members(tree, "spheres") do
+		local name, raw = J.get(node, "name"), J.get(node, "projects_folder")
+		if Spheres.valid_name(name) and raw ~= "~" and Spheres.norm(raw, home) == path then
+			holders[name] = true
+		end
+	end
+	return holders
+end
+
 local function delete(tree: any, name: string, home: string): (Op?, string?)
 	-- Spheres.remove records the inbound references, but not the order of
 	-- their object keys or the editor's private keys.
@@ -411,11 +424,18 @@ local function delete(tree: any, name: string, home: string): (Op?, string?)
 	if self_use then J.set(node, "also_use", J.copy(self_use)) end
 	if J.get(editor(tree), "last") == name then J.del(editor(tree), "last") end
 	local folder = J.get(node, "projects_folder")
+	local expected_holders = if type(folder) == "string" then folder_holders(tree, folder, home) else nil
 	return restore(function(latest, latest_home)
 		local post = references(latest, name)
 		if post == nil or next(post.placements) ~= nil or next(post.uses) ~= nil then return nil, changed end
-		if type(folder) == "string" and Spheres.find_projects_folder(latest, folder, latest_home) ~= nil then
-			return nil, changed
+		if expected_holders and type(folder) == "string" then
+			local holders = folder_holders(latest, folder, latest_home)
+			for holder in holders do
+				if not expected_holders[holder] then return nil, changed end
+			end
+			for holder in expected_holders do
+				if not holders[holder] then return nil, changed end
+			end
 		end
 		local mine = editor(latest)
 		for _, entry in keys do

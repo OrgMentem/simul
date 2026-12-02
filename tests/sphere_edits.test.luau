@@ -108,6 +108,25 @@ roundtrip({ kind = "delete", name = "dev" }, function(t)
 		and #member(t, "notes", "also_use").items == 0 and Spheres.editor_value(t, "last") == nil
 		and Spheres.editor_value(t, "repos:dev") == nil and Spheres.editor_value(t, "pattern-kept:dev") == nil, "Delete clears inbound references and editor keys")
 end, "Delete")
+
+local shared_folder = [[{"version":2,"owner":"tools","spheres":[
+	{"name":"dev","projects_folder":"~/dev"},{"name":"papers","projects_folder":"/home/test/dev/."},{"name":"notes"}
+]}]]
+roundtrip({ kind = "delete", name = "dev" }, function(t)
+	check(order(t) == "papers,notes" and member(t, "papers", "projects_folder") == "/home/test/dev/.",
+		"Delete leaves the other holder of the shared projects folder")
+end, "Delete with a shared projects folder", shared_folder)
+
+do
+	local t = tree(shared_folder)
+	local undo = run(t, { kind = "delete", name = "dev" })
+	J.set(sphere(t, "notes"), "projects_folder", "~/dev")
+	refused(t, undo, "Undo delete refuses a new holder of the shared projects folder")
+	J.del(sphere(t, "notes"), "projects_folder")
+	run(t, { kind = "folder", sphere = "papers", path = "~/papers" })
+	refused(t, undo, "Undo delete refuses the loss of a holder of the shared projects folder")
+end
+
 roundtrip({ kind = "rename", from = "dev", to = "source" }, function(t)
 	check(order(t) == "source,papers,notes" and placement(t, "~/main") == "source" and member(t, "source", "from") == nil
 		and member(t, "papers", "also_use").items[2] == "source" and Spheres.editor_value(t, "last") == "source"

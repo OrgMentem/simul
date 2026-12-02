@@ -18,12 +18,13 @@ for _, case in J.get(fixture, "cases").items do
 			id = root, root = Spheres.norm(root, home) :: string, key = key,
 			primary = if root == key then nil else Spheres.norm(key, home),
 			incomplete = J.get(project, "incomplete"),
+			identity_incomplete = J.get(project, "identity_incomplete"),
 			facts = { anchors = anchors, project_keys = anchors, remotes = if remotes then remotes.items else nil },
 		})
 	end
 	local before = Spheres.read(J.encode(J.get(case, "before")), home)
 	local after = Spheres.read(J.encode(J.get(case, "after")), home)
-	local result = Access.opened(before, after, projects, home)
+	local result = Access.opened(before, after, projects, home, J.get(case, "policy_paths_unknown"))
 	local got = {}
 	for _, list in result.lists do
 		for _, item in list.items do

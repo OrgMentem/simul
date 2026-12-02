@@ -1,10 +1,12 @@
 --!strict
 -- Named items which a change would open. No inventory or disk reads.
+local J = require("./ojson")
 local Spheres = require("./spheres")
 
 local Access = {}
 export type Project = {
 	id: string, root: string, primary: string?, key: string, facts: Spheres.ProjectFacts, incomplete: boolean?,
+	identity_incomplete: boolean?,
 }
 export type ItemResult = { text: string, uncertain: boolean, keys: { string } }
 export type ListResult = { list: string, items: { ItemResult } }
@@ -242,23 +244,58 @@ local function in_force(p: Policy, facts: Spheres.ProjectFacts, home: string): (
 	return deny, allow
 end
 
--- The same auto-add tests the same missing fact in either tree. A later
--- deny behind that auto-add covers earlier hits without knowing the fact.
-local function denies_by_signal(p: Policy): RulesBySignal
+local function index_denies(out: RulesBySignal, p: Policy, signal: string, names: { string })
+	local rules = out[signal]
+	for _, name in names do
+		for _, rule in p.lists[name] do
+			if not rules then rules = {}; out[signal] = rules end
+			table.insert(rules, rule)
+		end
+	end
+end
+
+-- Index conditions that can stay true on the same completion of the facts.
+local function denies_by_signal(p: Policy, paths: boolean, placements: boolean, home: string): RulesBySignal
 	local out: RulesBySignal = {}
+	local by_name: { [string]: { string } } = {}
 	for _, sphere in p.reg.spheres do
 		if #sphere.deny == 0 then continue end
+		if placements then by_name[sphere.name] = sphere.deny end
 		for _, add in sphere.auto_adds do
-			if add.kind == "folder" then continue end
-			local signal = add.kind .. "\0" .. add.value
-			local rules = out[signal]
-			if not rules then rules = {}; out[signal] = rules end
-			for _, name in sphere.deny do
-				for _, rule in p.lists[name] do table.insert(rules, rule) end
+			if add.kind ~= "folder" then
+				index_denies(out, p, add.kind .. "\0" .. add.value, sphere.deny)
+			elseif paths then
+				index_denies(out, p, "folder\0" .. add.value, sphere.deny)
 			end
+		end
+		if paths then
+			local folder = Spheres.projects_folder(sphere, home)
+			if folder then index_denies(out, p, "folder\0" .. folder, sphere.deny) end
+		end
+	end
+	if placements then
+		for path, sphere in p.reg.placements do
+			local deny = by_name[sphere]
+			if deny then index_denies(out, p, "placement\0" .. path, deny) end
 		end
 	end
 	return out
+end
+
+local function placements_can_shadow(before: Spheres.SpheresFile, after: Spheres.SpheresFile, policy_paths_unknown: boolean?): boolean
+	for path in after.placements do
+		if before.placements[path] == nil then return true end
+	end
+	if not policy_paths_unknown then return false end
+	-- When paths can alias, removing or reordering a raw key can change
+	-- which placement wins, even if another spelling stays in both maps.
+	local a, b = J.get(before.tree, "placements"), J.get(after.tree, "placements")
+	local ak, bk = if J.is_obj(a) then a.keys else {}, if J.is_obj(b) then b.keys else {}
+	if #ak ~= #bk then return true end
+	for i, key in ak do
+		if key ~= bk[i] then return true end
+	end
+	return false
 end
 
 local function possible_allows(p: Policy): { Rule }
@@ -316,7 +353,7 @@ local function closed_by_policy(item: Item, deny: { Rule }, restrict: { Rule }, 
 end
 
 local function possible_lifts(by_list: PatternsByList, known_before: { Rule }, known_after: { Rule },
-	earlier: RulesBySignal, later: RulesBySignal, restrict: { Rule }, allow: { Rule }, know_remotes: boolean)
+	earlier: RulesBySignal, later: RulesBySignal, restrict: { Rule }, allow: { Rule }, facts: Spheres.ProjectFacts)
 	local function include(rule: Rule, conditional: { Rule }?)
 		if conditional then
 			for _, kept in conditional do
@@ -331,7 +368,8 @@ local function possible_lifts(by_list: PatternsByList, known_before: { Rule }, k
 
 	for _, rule in known_before do include(rule, nil) end
 	for signal, rules in earlier do
-		if know_remotes and starts(signal, "remote\0") then continue end
+		if facts.remotes ~= nil and starts(signal, "remote\0") then continue end
+		if facts.root_entries ~= nil and starts(signal, "marker\0") and not starts(signal, "marker\0kata:") then continue end
 		local conditional = later[signal]
 		for _, rule in rules do include(rule, conditional) end
 	end
@@ -360,9 +398,17 @@ local function sorted(names: Names): { string }
 end
 
 function Access.opened(before: Spheres.SpheresFile, after: Spheres.SpheresFile,
-	projects: { Project }, home: string): Result
+	projects: { Project }, home: string, policy_paths_unknown: boolean?): Result
 	local result: Result = { status = "safe", lists = {}, unknown = {} }
 	if #projects == 0 then return result end
+	local has_deny = false
+	for _, sphere in before.spheres do
+		for _, name in sphere.deny do
+			if #before.lists[name].items > 0 then has_deny = true; break end
+		end
+		if has_deny then break end
+	end
+	if not has_deny then return result end
 
 	local items: { [string]: Item } = {}
 	for _, reg in { before, after } do
@@ -377,20 +423,39 @@ function Access.opened(before: Spheres.SpheresFile, after: Spheres.SpheresFile,
 	local unknown: { [string]: PatternsByList } = {}
 	local earlier: RulesBySignal?
 	local later_signals: RulesBySignal?
+	local earlier_paths: RulesBySignal?
+	local later_paths: RulesBySignal?
 	local all_allows: { Rule }?
 	for _, project in projects do
 		local root = Spheres.short(project.root, home)
-		local was = in_force(prior, project.facts, home)
-		if project.incomplete then
-			local by_list = unknown[root]
-			if not by_list then by_list = {}; unknown[root] = by_list end
-			earlier = earlier or denies_by_signal(prior)
-			later_signals = later_signals or denies_by_signal(later)
+		local paths_unknown = policy_paths_unknown or project.identity_incomplete
+		local facts = project.facts
+		if paths_unknown then
+			-- Only remote and marker matches survive every possible path resolution.
+			facts = { anchors = {}, project_keys = {}, remotes = facts.remotes,
+				root_entries = facts.root_entries, kata_project = facts.kata_project }
+		end
+		local was = in_force(prior, facts, home)
+		if paths_unknown or project.incomplete then
+			local signals_before, signals_after
+			if paths_unknown then
+				earlier_paths = earlier_paths or denies_by_signal(prior, true, true, home)
+				later_paths = later_paths or denies_by_signal(later, true, not placements_can_shadow(before, after, policy_paths_unknown), home)
+				signals_before, signals_after = earlier_paths, later_paths
+			else
+				earlier = earlier or denies_by_signal(prior, false, false, home)
+				later_signals = later_signals or denies_by_signal(later, false, false, home)
+				signals_before, signals_after = earlier, later_signals
+			end
 			all_allows = all_allows or possible_allows(later)
-			local deny = in_force(later, project.facts, home)
+			local deny = in_force(later, facts, home)
 			close_skill_globs(deny, later.restricted, all_allows)
-			possible_lifts(by_list, was, deny, earlier, later_signals, later.restricted, all_allows, project.facts.remotes ~= nil)
-			result.status = "uncertain"
+			local by_list = unknown[root] or {}
+			possible_lifts(by_list, was, deny, signals_before, signals_after, later.restricted, all_allows, facts)
+			if next(by_list) ~= nil then
+				unknown[root] = by_list
+				result.status = "uncertain"
+			end
 			continue
 		end
 		if #was == 0 then continue end

@@ -103,7 +103,7 @@ end
 -- An act of the view menu or a sheet. Returns the layer whose card the
 -- roster scrolls into view (a sheet that opens, a choice made in it), else
 -- nil.
-function Sheet.act(ui: any, act: string, value: string): string?
+function Sheet.act(ui: any, act: string, value: string, edit_board: boolean?): string?
 	if act == "layers" then
 		if string.sub(value, 1, 6) == "items:" then
 			require("./v_layer_shapes").expand(ui, string.sub(value, 7))
@@ -115,7 +115,7 @@ function Sheet.act(ui: any, act: string, value: string): string?
 			return nil
 		end
 		-- The menu's own values: the sort.
-		if require("./view_menu").act(ui, value) then return nil end
+		if require("./view_menu").act(ui, value, edit_board) then return nil end
 		-- `menu` (the layers' button) opens or closes the menu; `close`
 		-- closes it.
 		local open = if value == "close" then false else ui.layers_open ~= true

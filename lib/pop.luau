@@ -58,13 +58,13 @@ end
 -- (a view or pivot switch, a page, a sheet or the marked pop-out leave
 -- none behind that would take the next tap). Under a sheet the project
 -- palette's draft stays, and so does a tip the sheet opened.
-function Pop.prepare(ui: any)
+function Pop.prepare(ui: any, edit_board: boolean?)
 	if ui.sheet or ui.ask_pop then
 		local kind = raw_kind(ui)
 		if kind ~= nil and kind ~= "palette" then Pop.close_all(ui, true) end
 		return
 	end
-	if ui.view ~= "projects" or ui.page or ui.pivot == "layer" then ui.vm_sort_open = nil end
+	if ui.view ~= "projects" or ui.page or (ui.pivot == "layer" and not edit_board) then ui.vm_sort_open = nil end
 	if ui.view ~= "projects" or ui.page or ui.pivot ~= "layer" then ui.vm_lines_open = nil end
 	if ui.layers_open or ui.layer_edit then ui.vm_sort_open, ui.vm_lines_open = nil, nil end
 	if ui.page and ui.page.edit then ui.layers_open, ui.layer_edit, ui.focus_panel, ui.focus_cursor = nil, nil, nil, nil end

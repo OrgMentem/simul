@@ -6,6 +6,7 @@ local Edits = require("./sphere_edits")
 local J = require("./ojson")
 local Model = require("./model")
 local Page = require("./v_page")
+local Probe = require("./probe")
 local Spheres = require("./spheres")
 local Editor = require("./spheres_editor")
 local Store = require("./spheres_file")
@@ -20,7 +21,7 @@ local states = setmetatable({}, { __mode = "k" })
 local histories = setmetatable({}, { __mode = "k" })
 local TOUR_SEEN = "spheres_tour_seen_v1"
 local BAR = "main.app.row."
-local FIELD = "layer.scrim.sheet.body."
+local FIELD = "layer.scrim.sheet.body.inner."
 Mode.OTHER, Mode.NEW, Mode.AUTO, Mode.TARGETS = "-", "+", "~", "*"
 Mode.STRIP = 6
 Mode.INLINE = 2
@@ -36,6 +37,22 @@ end
 
 function Mode.segment(value)
 	return (string.gsub(value, "[^%w%-_]", function(c) return string.format("%%%02X", string.byte(c)) end))
+end
+
+local function equal_array(a, b, same_item)
+	if a == b then return true end
+	if not a or not b or #a ~= #b then return false end
+	for i, item in a do
+		if not (if same_item then same_item(item, b[i]) else item == b[i]) then return false end
+	end
+	return true
+end
+
+local function equal_keys(a, b)
+	if a == b then return true end
+	for key in a or {} do if not b or b[key] == nil then return false end end
+	for key in b or {} do if not a or a[key] == nil then return false end end
+	return true
 end
 
 local function same(a, b)
@@ -79,6 +96,11 @@ local function clear(st)
 	st.draft, st.target_cache = nil, nil
 end
 
+local function checkout(path, home)
+	local normal = Spheres.norm(path, home)
+	return if normal then Probe.canon(normal) else nil
+end
+
 local function known(st, ctx, repos)
 	local list = ctx.raw_list or ctx.list
 	local cards, roots, ids = {}, {}, {}
@@ -86,35 +108,72 @@ local function known(st, ctx, repos)
 	raw_ctx.list = list
 	if list and repos then repos = Model.named_repos(list, repos) end
 	for index, project in if list then Model.projects(list, ctx.now, repos) else {} do
-		local root = Spheres.norm(Page.primary(raw_ctx, project), st.home)
+		local menu_path = checkout(Page.primary(raw_ctx, project), st.home)
+		local folders = Page.folders(raw_ctx, project)
+		local entry_path = st.entry_path
+		if entry_path and (not st.entry_name or st.entry_name == project.name) and table.find(folders, entry_path) then
+			menu_path = entry_path
+		end
+		-- The card's folder can be the primary checkout even when the
+		-- agent runs in a linked checkout. Prefer an active agent at the
+		-- displayed path, then an active worktree of that checkout.
+		local active
+		for _, a in project.agents do
+			local path = checkout(a.cwd, st.home)
+			if path == menu_path then active = path; break end
+			if not active and checkout(a.home, st.home) == menu_path then active = path end
+		end
+		local root = active or menu_path
 		if root == nil or project.name == "" then continue end
 		local id = "pk:" .. #root .. ":" .. Mode.segment(root .. project.name)
 		if ids[id] then continue end
 		ids[id] = true
-		local card = { id = id, path = root, project = project, index = index }
+		local card = { id = id, path = root, menu_path = menu_path, project = project, index = index }
 		table.insert(cards, card)
 		for _, a in project.agents do
-			local dir = Spheres.norm(a.cwd, st.home)
-			local primary = Spheres.norm(a.home, st.home)
+			local dir = checkout(a.cwd, st.home)
+			local primary = checkout(a.home, st.home)
 			if dir then roots[dir] = { card = card, primary = primary or (roots[dir] or {}).primary } end
 		end
-		for _, dir in Page.folders(raw_ctx, project) do
-			dir = Spheres.norm(dir, st.home)
+		for _, dir in folders do
+			dir = checkout(dir, st.home)
 			if dir and not roots[dir] then roots[dir] = { card = card } end
 		end
 		if not roots[root] then roots[root] = { card = card } end
 	end
 	for path in ctx.spheres_history or {} do
-		local dir = Spheres.norm(path, st.home)
+		local dir = checkout(path, st.home)
 		if dir and not roots[dir] then roots[dir] = {} end
 	end
 	return cards, roots
 end
 
-local function record(st, path, entry, facts, path_unknown, markers_pending)
+-- A fresh roster read (or a claim changing Past.view's table) need not
+-- replace the board's inputs. Only the displayed card facts and checkout
+-- paths matter here, not the agent records or the sessions in a directory.
+local function same_card(a, b)
+	return a.id == b.id and a.menu_path == b.menu_path and a.index == b.index
+		and a.project.cwd == b.project.cwd and a.project.repo == b.project.repo and a.project.color == b.project.color
+end
+
+local function same_roots(a, b)
+	if not equal_keys(a, b) then return false end
+	for path, entry in a do
+		local old = b[path]
+		if entry.primary ~= old.primary or (entry.card and entry.card.id) ~= (old.card and old.card.id) then return false end
+	end
+	return true
+end
+
+local function record(st, path, entry, facts, path_unknown, markers_pending, old)
 	local root, primary = facts.project_keys[1], facts.project_keys[2]
+	if old and old.counterpart == entry.primary and old.path_unknown == path_unknown and old.markers_pending == markers_pending
+		and equal_array(facts.anchors, old.facts.anchors) and equal_array(facts.project_keys, old.facts.project_keys)
+		and equal_array(facts.root_entries, old.facts.root_entries) and facts.kata_project == old.facts.kata_project then
+		return old
+	end
 	return {
-		id = if entry.card then entry.card.id else path, path = path, root = root, primary = primary,
+		id = path, path = path, root = root, primary = primary,
 		key = Edits.key(root, primary, st.home), facts = facts, markers_pending = markers_pending,
 		path_unknown = path_unknown,
 		counterpart = entry.primary,
@@ -127,21 +186,28 @@ local function collect(st, reg)
 	for _, sphere in reg.spheres do snap.names[sphere.name] = sphere end
 	local checked, by_path = {}, {}
 	for path, entry in st.roots do
-		local base = st.records and st.records[path]
+		local base = st.records[path]
 		if base == nil or base.counterpart ~= entry.primary then
-			local facts = { anchors = { path }, project_keys = { path } }
-			if entry.primary and entry.primary ~= path then
-				table.insert(facts.anchors, entry.primary)
-				table.insert(facts.project_keys, entry.primary)
+			base = entry.fallback
+			if not base then
+				local facts = { anchors = { path }, project_keys = { path } }
+				if entry.primary and entry.primary ~= path then
+					table.insert(facts.anchors, entry.primary)
+					table.insert(facts.project_keys, entry.primary)
+				end
+				base = record(st, path, entry, facts, true, true)
+				entry.fallback = base
 			end
-			base = record(st, path, entry, facts, true, true)
 		end
-		local p = table.clone(base)
-		local sig = Signals.of(p.root)
-		p.signals, p.signals_unknown = sig, not Signals.complete(p.root)
-		if sig then
-			p.facts = table.clone(p.facts)
-			p.facts.remotes, p.facts.kata_project = sig.remotes, sig.kata
+		local p = st.snap and st.snap.by_path[path]
+		local sig, unknown = Signals.of(base.root), not Signals.complete(base.root)
+		if not p or p.base ~= base or p.signals ~= sig or p.signals_unknown ~= unknown then
+			p = table.clone(base)
+			p.base, p.signals, p.signals_unknown = base, sig, unknown
+			if sig then
+				p.facts = table.clone(p.facts)
+				p.facts.remotes, p.facts.kata_project = sig.remotes, sig.kata
+			end
 		end
 		by_path[path] = p
 		-- Distinct anchors in one checkout can have distinct folder matches.
@@ -156,18 +222,22 @@ local function collect(st, reg)
 			snap.by_root[root] = snap.by_root[root] or entry.card
 		end
 	end
+	snap.by_path = by_path
 	for _, p in st.raw do
 		local rec = by_path[p.path]
-		local which = Spheres.which(rec.facts, reg, st.home)
-		local pin
-		for _, k in rec.facts.project_keys do
-			pin = reg.placements[k]
-			if pin ~= nil then break end
+		local card = st.snap and st.snap.reg == reg and st.snap.by_id[p.id]
+		if not card or card.record ~= rec or not same_card(p, card) then
+			local which = Spheres.which(rec.facts, reg, st.home)
+			local pin
+			for _, k in rec.facts.project_keys do
+				pin = reg.placements[k]
+				if pin ~= nil then break end
+			end
+			card = table.clone(rec)
+			card.id, card.project, card.index, card.menu_path, card.record = p.id, p.project, p.index, p.menu_path, rec
+			card.group, card.pin, card.which = which.display or Mode.OTHER, pin, which
+			card.incomplete = rec.path_unknown or rec.signals_unknown or rec.markers_pending
 		end
-		local card = table.clone(rec)
-		card.id, card.project, card.index = p.id, p.project, p.index
-		card.group, card.pin, card.which = which.display or Mode.OTHER, pin, which
-		card.incomplete = rec.path_unknown or rec.signals_unknown or rec.markers_pending
 		if not card.incomplete then
 			local members = snap.members[card.group]
 			if members == nil then members = {}; snap.members[card.group] = members end
@@ -190,16 +260,26 @@ local function suggestions(st)
 	end, st.dismissed)
 end
 
+local function policy_registry(reg, resolve)
+	local unknown = false
+	local resolved = Spheres.canonical(reg, function(path)
+		local real = resolve(path)
+		if real == nil then unknown = true end
+		return real
+	end)
+	return resolved, unknown
+end
+
 -- Resolve paths and markers in batches. Build membership facts outside
 -- the view. Always probe the marker signals a person can draft.
 local function want(st)
 	st.polling = true
-	local known, file = st.roots, st.view.text
+	local known, source = st.roots, st.source_reg
 	local reg = table.clone(st.view.reg)
 	reg.has_remotes = false
 	reg.markers = table.clone(reg.markers)
 	reg.markers[".obsidian"] = true
-	local roots, records, cursor = {}, {}, nil
+	local roots, updates, cursor = {}, {}, nil
 	if st.paths_changed == nil then
 		st.paths_changed = function()
 			if states[st.ui] ~= st then return end
@@ -214,7 +294,7 @@ local function want(st)
 	end
 	local function batch()
 		if states[st.ui] ~= st then return end
-		if known ~= st.roots or st.view.text ~= file then
+		if known ~= st.roots or source ~= st.source_reg then
 			st.polling, st.next_probe = false, 0
 			st.render()
 			return
@@ -223,6 +303,8 @@ local function want(st)
 		local function resolve(path)
 			return Store.lookup_path(st.real, path, now, real)
 		end
+		-- Warm the same resolver for the policy side of the next write.
+		if cursor == nil then policy_registry(source, resolve) end
 		local finished = false
 		for _ = 1, 24 do
 			local path, entry = next(known, cursor)
@@ -236,17 +318,23 @@ local function want(st)
 				if st.marker_paths.values[marker] == nil then pending = true end
 				return found
 			end)
-			local r = record(st, path, entry, facts, real_path == nil or (entry.primary ~= nil and real_primary == nil), pending)
-			records[path] = r
+			if facts.root_entries then table.sort(facts.root_entries) end
+			local old = st.records[path]
+			local r = record(st, path, entry, facts, real_path == nil or (entry.primary ~= nil and real_primary == nil), pending, old)
+			if old ~= r then updates[path] = r end
 			table.insert(requested, r)
 		end
 		Store.refresh_paths(st.io, st.real, real, false, st.paths_changed, true)
 		Store.refresh_paths(st.io, st.marker_paths, markers, true, st.paths_changed, true)
 		Signals.want(requested, st.signals_changed)
 		if finished then
-			st.records, st.prepared_markers, st.polling = records, reg.markers, false
-			st.signal_revision += 1
-			st.render()
+			st.polling = false
+			if next(updates) or not equal_keys(st.prepared_markers, reg.markers) then
+				for path, r in updates do st.records[path] = r end
+				st.prepared_markers = reg.markers
+				st.signal_revision += 1
+				st.render()
+			end
 		else
 			tern.timer(0, batch)
 		end
@@ -259,13 +347,24 @@ function Mode.sync(st, ctx)
 	st.view, st.reason = view, Mode.reason(view)
 	local raw_list, repos = ctx.raw_list or ctx.list, ctx.raw_repo_projects or ctx.repo_projects
 	local primary, history = ctx.settings.primary, ctx.spheres_history
-	local changed = st.raw == nil or st.raw_list ~= raw_list or st.repos ~= repos or st.primary ~= primary or st.history ~= history
+	local changed = st.raw == nil
+	if changed or st.raw_list ~= raw_list or st.repos ~= repos or st.primary ~= primary or st.history ~= history or st.entry_changed then
+		local inputs_changed = changed or st.raw_list ~= raw_list or st.repos ~= repos or st.primary ~= primary or st.entry_changed
+			or not equal_keys(st.history, history)
+		st.raw_list, st.repos, st.primary, st.history, st.entry_changed = raw_list, repos, primary, history, nil
+		if inputs_changed then
+			local raw, roots = known(st, ctx, repos)
+			if changed or not equal_array(raw, st.raw, same_card) then
+				st.raw, changed = raw, true
+			end
+			if st.roots == nil or not same_roots(roots, st.roots) then
+				for path in st.records do if not roots[path] then st.records[path] = nil end end
+				st.roots, changed = roots, true
+			end
+		end
+	end
 	local file_changed = st.source_reg ~= view.reg and (st.text ~= view.text or st.file_exists ~= view.exists
 		or st.seed ~= ctx.settings.project_root or st.seed_roots ~= ctx.roots_env or st.source_reg == nil or st.source_reg.present ~= view.reg.present)
-	if changed then
-		st.raw_list, st.repos, st.primary, st.history = raw_list, repos, primary, history
-		st.raw, st.roots = known(st, ctx, repos)
-	end
 	if file_changed then
 		st.entries = Store.seed_entries(ctx.settings.project_root, ctx.roots_env, st.home)
 		st.source_reg, st.seed, st.seed_roots = view.reg, ctx.settings.project_root, ctx.roots_env
@@ -293,21 +392,23 @@ function Mode.open(ctx, render, focus, cwd, name, current)
 		st = {
 			ui = ui, home = Editor.home(), picked = {}, picks = {}, undo = histories[ui] or {}, folds = {}, more = {}, query = buffer(),
 			dismissed = Suggest.dismissed(), io = Store.io(), real = Store.path_cache(), marker_paths = Store.path_cache(),
-			signal_revision = 0, tour = if seen then nil else 1,
+			records = {}, signal_revision = 0, tour = if seen then nil else 1,
 		}
 		states[ui] = st
 		histories[ui] = st.undo
 	end
 	st.render, st.focus, st.current = render, focus, current
+	local path = checkout(cwd, st.home)
+	if path and (st.entry_path ~= path or st.entry_name ~= name) then
+		st.entry_path, st.entry_name, st.entry_changed = path, name, true
+	end
 	Mode.sync(st, ctx)
-	if cwd ~= nil then
-		local path = Spheres.norm(cwd, st.home)
+	if path then
+		clear(st)
 		for _, card in st.snap.cards do
-			if (name and card.project.name == name) or (name == nil and card.path == path) then
-				clear(st)
+			if (name == nil or card.project.name == name) and (card.menu_path == path or card.path == path) then
 				pick(st, card.id, true)
 				st.folds[card.group] = nil
-				if card.project.repo then st.repos_open = true end
 				break
 			end
 		end
@@ -435,11 +536,15 @@ function Mode.card_signals(st, card)
 		hit.id = hit_id(hit)
 		if not seen[hit.id] then table.insert(out, hit); seen[hit.id] = true end
 	end
-	for _, h in Spheres.explain(card.facts, st.snap.reg, st.home) do
-		if h.value then
-			local signal = { kind = h.kind, value = h.value }
-			add(signal, h.sphere, h.winning)
-			seen[hit_id({ add = signal })] = true
+	local explained = Spheres.explain(card.facts, st.snap.reg, st.home)
+	for order = 1, 3 do
+		for _, h in explained do
+			local rank = if h.winning then 1 elseif h.sphere == card.group then 2 else 3
+			if h.value and rank == order then
+				local signal = { kind = h.kind, value = h.value }
+				add(signal, h.sphere, h.winning)
+				seen[hit_id({ add = signal })] = true
+			end
 		end
 	end
 	add({ kind = "folder", value = Spheres.norm(card.key, st.home) })
@@ -480,8 +585,10 @@ local function access_projects(snap, before, after)
 	for i, p in snap.projects do
 		local raw_unknown = need_remotes and (p.path_unknown or p.signals_unknown)
 		local markers_unknown = need_markers and (not markers_known or p.markers_pending or p.signals_unknown)
-		if p.path_unknown or (p.primary == nil and p.signals_unknown) or raw_unknown or markers_unknown then
+		local identity_unknown = p.path_unknown or (p.primary == nil and p.signals_unknown)
+		if identity_unknown or raw_unknown or markers_unknown then
 			p = table.clone(p)
+			p.identity_incomplete = identity_unknown
 			if (raw_unknown and p.facts.remotes ~= nil) or markers_unknown or p.path_unknown then
 				p.facts = table.clone(p.facts)
 				if raw_unknown then p.facts.remotes = nil end
@@ -494,14 +601,6 @@ local function access_projects(snap, before, after)
 		out[i] = p
 	end
 	return out
-end
-
-local function equal_array(a, b, same_item)
-	if #a ~= #b then return false end
-	for i, item in a do
-		if not (if same_item then same_item(item, b[i]) else item == b[i]) then return false end
-	end
-	return true
 end
 
 local function same_access(a, b)
@@ -532,7 +631,15 @@ local function write(st, job, confirmed)
 		inverse, why = Edits.apply(tree, job.op, st.home)
 		if not inverse then return why end
 		local after = parse(tree, st.home)
-		local result = Access.opened(before, after, access_projects(st.snap, before, after), st.home)
+		local now, paths = st.io.now(), {}
+		local function resolve(path)
+			return Store.lookup_path(st.real, path, now, paths)
+		end
+		local canonical_before, before_unknown = policy_registry(before, resolve)
+		local canonical_after, after_unknown = policy_registry(after, resolve)
+		Store.refresh_paths(st.io, st.real, paths, false, st.paths_changed, true)
+		local projects = access_projects(st.snap, canonical_before, canonical_after)
+		local result = Access.opened(canonical_before, canonical_after, projects, st.home, before_unknown or after_unknown)
 		if result.status ~= "safe" and not (confirmed and same_access(confirmed.result, result)) then
 			ask = { result = result, job = job, kind = "confirm" }
 			return "This change needs approval"
@@ -552,6 +659,7 @@ local function write(st, job, confirmed)
 				push(st, { op = inverse, label = job.label })
 			end
 			st.sheet = nil
+			if job.back and job.back.field then st.focus("main.app") end
 			if job.clear then clear(st) end
 			if job.rename then
 				local from, to = job.rename[1], job.rename[2]
@@ -578,13 +686,15 @@ local function move(st, to, create)
 	if create then table.insert(ops, { kind = "create", name = create }) end
 	for _, id in st.picks do
 		local card = st.snap.by_id[id]
-		if card == nil or seen[card.key] then continue end
+		if card == nil then continue end
+		local pair = card.root .. "\0" .. (card.primary or "")
+		if seen[pair] then continue end
 		if to == Mode.AUTO then
 			if card.pin ~= nil then table.insert(ops, { kind = "auto", root = card.root, primary = card.primary }) end
 		else
 			table.insert(ops, { kind = "place", root = card.root, primary = card.primary, to = if to == Mode.OTHER then nil else to })
 		end
-		seen[card.key] = true
+		seen[pair] = true
 	end
 	if #ops == 0 then return end
 	local verb = if create then "Create" elseif to == Mode.AUTO then "Auto" else "Move"
@@ -670,6 +780,27 @@ local function save(st, sheet)
 		op = { kind = "batch", ops = ops }, verb = "Save", label = "Edit " .. old, control = "save", back = sheet,
 		rename = if name ~= old then { old, name } else nil,
 	})
+end
+
+local function other_repo(card)
+	return card.group == Mode.OTHER and card.project.repo
+end
+
+local function repos_forced(st)
+	if st.find then return true end
+	if not st.draft then return false end
+	for id, dest in Mode.preview(st).moves do
+		local card = st.snap.by_id[id]
+		if card.project.repo and (other_repo(card) or dest == Mode.OTHER) then return true end
+	end
+	return false
+end
+
+function Mode.repos_visible(st)
+	if repos_forced(st) then return true, true end
+	if st.repos_open then return true end
+	for _, id in st.picks do if other_repo(st.snap.by_id[id]) then return true end end
+	return false
 end
 
 function Mode.folded(st, group)
@@ -762,14 +893,15 @@ function Mode.act(st, act, value, ev)
 			end
 		end
 	elseif act == "sph:repos" then
-		st.repos_open = not st.repos_open or nil
-		if not st.repos_open and not st.find and not Mode.preview(st).groups[Mode.OTHER] then
+		local open, forced = Mode.repos_visible(st)
+		if forced then return end
+		if open then
+			st.repos_open = nil
 			for i = #st.picks, 1, -1 do
 				local id = st.picks[i]
-				local c = st.snap.by_id[id]
-				if c.group == Mode.OTHER and c.project.repo then pick(st, id, false) end
+				if other_repo(st.snap.by_id[id]) then pick(st, id, false) end
 			end
-		end
+		else st.repos_open = true end
 	elseif act == "sph:more" then st.more[v] = not st.more[v] or nil
 	elseif act == "sph:pick" and st.snap.by_id[v] then
 		local on = not st.picked[v]
@@ -868,7 +1000,7 @@ end
 
 local function field(st, id)
 	if st.sheet then
-		local key = string.match(id, "^layer%.scrim%.sheet%.body%.([^%.]+)$")
+		local key = string.match(id, "^layer%.scrim%.sheet%.body%.inner%.([^%.]+)$")
 		if key == "field" or key == "folder" then return st.sheet[key], key end
 		return nil
 	end
@@ -879,6 +1011,15 @@ end
 function Mode.event(st, ev)
 	if ev.ev ~= "focus" and ev.ev ~= "edit" then return false end
 	local id = ev.id or ""
+	if st.sheet and string.match(id, "^layer%.scrim%.sheet%.body%.inner%..+%.editor$") then
+		if ev.ev == "focus" and st.sheet.field and not st.reason then st.focus(FIELD .. (st.sheet.focus or "field")) end
+		return true
+	end
+	local target = st.draw and st.draw.typing and st.draw.typing[id]
+	if target then
+		if ev.ev == "focus" then Mode.act(st, "sph:to", target) end
+		return true
+	end
 	if st.find and not st.sheet and (string.match(id, "%.preserve%.editor$") or string.match(id, "%.keep%-stay%.editor$")) then
 		if ev.ev == "focus" then st.focus(Mode.FIND_PATH) end
 		return true

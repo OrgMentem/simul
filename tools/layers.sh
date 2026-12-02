@@ -155,15 +155,21 @@ sub choices {
 my %in = choices($include, 1);
 my %out = choices($exclude, 1);
 my %root = choices($roots, 0);
-my $session_root = path_key($sessions);
+# The configured session store may be an alias. Its children still must
+# pass the same real-path checks as the rest of the scan.
+my $session_root = resolve_dir(path_key($sessions));
+undef $session_root if defined($session_root) && ($session_root eq '/' || $session_root eq $home_root);
 my $state = $request->{scan} // {};
 my $cache = $state->{cache} //= {};
 my $stack = $state->{stack} //= [];
+if (($state->{session_root} // '') ne ($session_root // '')) {
+	@$stack = ();
+	$state->{session_root} = $session_root;
+}
 if (!@$stack) {
 	$state->{generation}++;
 	delete $state->{capped};
-	push @$stack, { dir => $session_root, kind => 'index' }
-		if defined($session_root) && $session_root ne '' && $session_root ne $home_root;
+	push @$stack, { dir => $session_root, kind => 'index' } if defined $session_root;
 	push @$stack, map { { dir => $_, kind => 'root' } } sort keys %root;
 }
 my $generation = $state->{generation};

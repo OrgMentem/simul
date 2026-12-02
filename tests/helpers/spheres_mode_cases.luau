@@ -6,6 +6,8 @@ local Mode = View.mode
 local Store = require("../../lib/spheres_file")
 local S = require("../../lib/spheres")
 local J = require("../../lib/ojson")
+local Past = require("../../lib/past")
+local Close = require("../../lib/close_undo")
 local sample = require("../samples/model")
 local Cases = {}
 
@@ -13,7 +15,7 @@ local FILE = "/test/.config/simul/spheres.json"
 local FIXTURE = [[{"version":2,"owner":"tools","spheres":[
  {"name":"client","deny":["client data"],"auto_adds":[{"kind":"remote","value":"github.com/client/*"}]},
  {"name":"public","auto_adds":[{"kind":"folder","value":"~/two"}]},
- {"name":"work","projects_folder":"~/work"},
+ {"name":"work","projects_folder":"~/work","auto_adds":[{"kind":"folder","value":"~/work/hidden"},{"kind":"folder","value":"/test/work/hidden"}]},
  {"name":"desk"},{"name":"lab"},{"name":"notes"},{"name":"ops"}
  ],"lists":{"client data":{"items":["mcp:notion"]}},
  "placements":{"~/one":"client","~/work/hidden":"client"},"editors":{"simul":{"seeded":1}}}]]
@@ -28,10 +30,15 @@ function Cases.run(R)
 	H.files[FILE] = FIXTURE
 	H.tern.fs.write = function(path, bytes) H.files[path] = bytes end
 	local pending = nil
-	local broken_config = false
+	local broken_config, path_aliases = false, {}
 	H.tern.process.run = function(argv, opts, done)
 		if argv[3] == "--folders" or argv[3] == "--markers" then
-			done({ status = 0, stdout = opts.stdin })
+			local parts = {}
+			for path in string.gmatch(opts.stdin, "([^%z]+)%z") do
+				local alias = path_aliases[path]
+				table.insert(parts, (if alias == false then "" else alias or path) .. "\0")
+			end
+			done({ status = 0, stdout = table.concat(parts) })
 		elseif string.match(argv[2] or "", "/sphere%-signals%.sh$") then
 			local parts = {}
 			for path in string.gmatch(opts.stdin, "([^%z]+)%z") do
@@ -94,7 +101,7 @@ function Cases.run(R)
 		local act, value = string.match(Fake.act(node) or "", "^([^=]+)=(.*)$")
 		act = act or Fake.act(node)
 		assert(act)
-		H.block.event(roster, { ev = "action", act = act, value = value }, H.cx)
+		H.block.event(roster, { ev = "action", act = act, value = value, id = Fake.event_id(root, node, "main") }, H.cx)
 		return draw()
 	end
 	local function key(name, text)
@@ -120,6 +127,48 @@ function Cases.run(R)
 	main = send_click(main, "Fold client")
 	check("Folding drops picks and their drag sources", #st.picks == 0 and not Fake.find(main, function(n) return n.p.title == "Pick one" end))
 	main = send_click(main, "Show client")
+
+	-- The real view allocates a new history table on every draw during a claim.
+	Past.claim("a-claimed-session", now + 60)
+	act("sph:rule", "public|folder|/test/two")
+	local cached = Mode.preview(st)
+	draw()
+	check("a session claim does not discard the draft counts on each draw", Mode.preview(st) == cached)
+	H.clock += Store.PATH_MS
+	draw()
+	flush_probes()
+	check("an unchanged periodic probe keeps the draft counts", Mode.preview(st) == cached)
+	key("escape")
+
+	-- The field that opens the sheet must receive the first touch, not a button.
+	main = send_click(draw(), "Pick one")
+	local function focus_node(root, node, region)
+		H.block.event(roster, { ev = "focus", id = Fake.event_id(root, node, region) }, H.cx)
+	end
+	for _, title in { "Name a new sphere", "Choose a sphere by name" } do
+		local trigger = click_path(main, title)
+		focus_node(main, Fake.by_key(trigger, "editor"), "main")
+		local kind = if title == "Name a new sphere" then "new" else "targets"
+		check(title .. " opens on the field focus", st.sheet and st.sheet.kind == kind)
+		local layer = View.layer(st, R.ctx(roster))
+		local preserve = Fake.by_key(Fake.by_key(layer, "keep-stay"), "editor")
+		focus_node(layer, preserve, "layer")
+		local input = Fake.by_key(layer, "field")
+		local path = Fake.event_id(layer, input, "layer")
+		check("a tap on the sheet background returns typing to the field", roster.frame.focus == path)
+		H.block.event(roster, { ev = "edit", id = path, from = 0, to = #input.p.text, text = "ops", cursor = 3 }, H.cx)
+		check("the sheet accepts the resulting edit", st.sheet.field.text == "ops")
+		main = key("escape")
+	end
+	key("escape")
+
+	roster.ui.pivot = "layer"
+	send_click(draw(), "Sort projects by Needs you first")
+	main = H.block.view(roster, H.cx).main
+	send_click(main, "Sort by Name, A to Z")
+	main = H.block.view(roster, H.cx).main
+	check("the edit board's sort works without changing Cards by layer",
+		roster.ui.pivot == "layer" and Fake.find(main, function(n) return n.p.title == "Sort projects by Name, A to Z" end))
 
 	-- Saving a deny change evaluates projects even when Focus or Find hides them.
 	roster.list.focus = { view = { "public" }, mode = "Work" }
@@ -206,6 +255,115 @@ function Cases.run(R)
 	check("the read-only sphere sheet has no Save or Delete", Fake.by_key(layer, "save") == nil and Fake.by_key(layer, "delete") == nil)
 	act("sph:delete")
 	check("a stale Delete cannot write a hand-owned file", pending == nil and read().spheres[1].name == "client")
+
+	act("sph:cancel")
+	act("sph:done")
+	broken_config = false
+	H.files[FILE] = [[{"version":2,"owner":"tools","spheres":[{"name":"plain"}],"editors":{"simul":{"seeded":1}}}]]
+	Store.forget()
+	roster.raw_repo_projects = { { n = "discovered", c = "/test/discovered" } }
+	main = act("sph:open")
+	st = Mode.get(roster.ui)
+	check("the repository list starts folded", Fake.by_key(main, "repos") == nil)
+	main = key("/", "/")
+	main = send_click(main, "Pick discovered")
+	main = key("escape")
+	check("a repository picked during Find stays visible", #st.picks == 1 and Fake.by_key(main, "repos") ~= nil)
+	main = send_click(main, "Fold 1 repository")
+	check("explicit fold drops the newly hidden repository pick", #st.picks == 0 and Fake.by_key(main, "repos") == nil)
+	send_click(main, "Pick one")
+	act("sph:to", "plain")
+	check("moving with no prior deny does not ask before the probes finish", not st.sheet and pending)
+	persist()
+	act("sph:done")
+
+	-- One checkout has two agents; Focus can show the other. The linked
+	-- worktree has its own placement, not a placement on the main checkout.
+	local active, primary, common = "/test/linked", "/test/right", "/test/right/.git"
+	H.files[active .. "/.git"] = "gitdir: " .. common .. "/worktrees/linked\n"
+	H.files[common .. "/worktrees/linked/commondir"] = "../..\n"
+	path_aliases["/test/client-link"] = active
+	H.files[FILE] = [[{"version":2,"owner":"tools","spheres":[
+		{"name":"client","projects_folder":"~/client-link","deny":["client data"]},
+		{"name":"plain"},{"name":"destination"}],
+		"placements":{"~/linked":"plain"},"lists":{"client data":{"items":["mcp:notion"]}},
+		"editors":{"simul":{"seeded":1}}}]]
+	Store.forget()
+	local agents = {}
+	for i, path in { "/test/wrong", "/test/wrong", active } do
+		local agent = table.clone(sample.list.agents[8])
+		agent.pane, agent.project, agent.cwd, agent.home = 200 + i, "app", path, if path == active then primary else nil
+		table.insert(agents, agent)
+	end
+	local with_agents = table.clone(list)
+	with_agents.agents = agents
+	R.adopt(roster, with_agents, now)
+	roster.ui.view = "agents"
+	local hooks = { api = H.tern, confirm = function() end, refresh = R.refilter }
+	assert(Close.hold(roster, { kind = "close", pane = 201 }, 201, hooks))
+	local function menu_pick(path)
+		return act("sph:pick-open", #path .. ":" .. path .. "app")
+	end
+	menu_pick("/test/stale")
+	st = Mode.get(roster.ui)
+	check("a menu path that has gone never picks a project by name alone", #st.picks == 0)
+	main = menu_pick(primary)
+	flush_probes()
+	local chosen = st.snap.by_id[st.picks[1]]
+	check("the menu picks the named checkout even when another checkout has more agents",
+		chosen and chosen.root == active and chosen.primary == primary)
+	check("Auto is available for the active worktree's placement", Fake.by_key(draw(), "to:~") ~= nil)
+	act("sph:to", "destination")
+	persist()
+	check("Move updates the active worktree's existing placement", read().placements[active] == "destination" and read().placements[primary] == nil)
+	menu_pick(primary)
+	act("sph:to", "~")
+	persist()
+	check("Auto clears the active worktree's existing placement", read().placements[active] == nil)
+
+	act("sph:edit", "client")
+	act("sph:list", "off|client data")
+	H.block.key(roster, { name = "z", meta = true }, H.cx)
+	check("a sphere sheet does not undo an agent close", Close.held(roster, 201))
+	act("sph:save")
+	local again = st.sheet and st.sheet.result
+	check("turning Off a deny on a symlinked projects folder asks", again and again.status == "opened" and pending == nil)
+	act("sph:cancel")
+	act("sph:cancel")
+	assert(H.block.key(roster, { name = "z", meta = true }, H.cx))
+	check("Command-Z on the board undoes the pending agent close", not Close.held(roster, 201))
+
+	for _, source in { "folder auto-add", "placement" } do
+		patch(function(tree)
+			local sphere = J.get(tree, "spheres").items[1]
+			J.set(sphere, "projects_folder", nil)
+			J.set(sphere, "auto_adds", if source == "folder auto-add" then J.decode(' [{"kind":"folder","value":"~/client-link"}] ') else nil)
+			J.set(tree, "placements", if source == "placement" then J.decode('{"~/client-link":"client"}') else nil)
+		end)
+		draw()
+		flush_probes()
+		act("sph:edit", "client")
+		act("sph:list", "off|client data")
+		act("sph:save")
+		local opened = st.sheet and st.sheet.result
+		check("turning Off a deny matched by a symlinked " .. source .. " asks", opened and opened.status == "opened" and pending == nil)
+		act("sph:cancel")
+		act("sph:cancel")
+	end
+
+	patch(function(tree)
+		local sphere = J.get(tree, "spheres").items[1]
+		J.set(sphere, "projects_folder", "~/unknown-policy-path")
+		J.set(tree, "placements", nil)
+	end)
+	path_aliases["/test/unknown-policy-path"] = false
+	draw()
+	flush_probes()
+	act("sph:edit", "client")
+	act("sph:list", "off|client data")
+	act("sph:save")
+	check("an unresolved policy path is uncertain instead of safe",
+		st.sheet and st.sheet.result and st.sheet.result.status == "uncertain" and pending == nil)
 end
 
 return Cases

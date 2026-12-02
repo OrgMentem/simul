@@ -45,9 +45,13 @@ for (const c of fixture.cases) test(`access: ${c.name}`, () => {
 	const texts = new Set([before, after].flatMap(file => Object.values(file.lists).flatMap(list => list.items)));
 	const opened = new Map<string, string[]>();
 	const witnesses = new Map<string, Item[]>();
+	const incompleteRoots = new Set<string>();
 	const unknown = new Map<string, { list: string; item: Item }[]>();
-	for (const { key, remotes, incomplete, root = key } of c.projects) {
-		if (incomplete) { unknown.set(root, []); continue; }
+	for (const { key, remotes, incomplete, identity_incomplete, root = key } of c.projects) {
+		if (incomplete || identity_incomplete || c.policy_paths_unknown) {
+			incompleteRoots.add(root);
+			continue;
+		}
 		const facts = projectFacts(root, key, remotes);
 		const was = which(facts, before, home);
 		const now = which(facts, after, home);
@@ -76,7 +80,11 @@ for (const c of fixture.cases) test(`access: ${c.name}`, () => {
 		expect([prior.reason, later.reason]).toEqual([probe.was, probe.now]);
 		if (prior.reason === "deny" && later.open) {
 			witnesses.get(root)?.push(item);
-			unknown.get(root)?.push({ list: prior.list!, item });
+			if (incompleteRoots.has(root)) {
+				const found = unknown.get(root) ?? [];
+				found.push({ list: prior.list!, item });
+				unknown.set(root, found);
+			}
 		}
 	}
 	const actual = [...opened].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([id, keys]) => {

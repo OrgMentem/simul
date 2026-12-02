@@ -19,8 +19,7 @@ local TTL_MS = 15000 -- same as the spheres path cache
 local BATCH = 8 -- keep even a batch of full-size configs within the process output cap
 local TIMEOUT_MS = 3000
 
-local function collect(root: string, obsidian: string, config: string, manifest: string): Signals
-	local remotes = Spheres.git_remotes(config)
+local function collect(root: string, obsidian: string, remotes: { string }, manifest_name: string): Signals
 	local orgs, seen_org = {}, {}
 	for _, raw in remotes do
 		local remote = Spheres.normal_remote(raw)
@@ -35,8 +34,7 @@ local function collect(root: string, obsidian: string, config: string, manifest:
 	table.sort(remotes)
 	table.sort(orgs)
 	local markers = if obsidian == "1" then { ".obsidian" } else {}
-	local kata = if manifest ~= "" then Spheres.kata_project(manifest) else nil
-	if kata == "" or (kata ~= nil and string.find(kata, "%z")) then kata = nil end
+	local kata = if manifest_name ~= "" then manifest_name else nil
 	if kata ~= nil then table.insert(markers, "kata:" .. kata) end
 	return { root = root, remotes = remotes, orgs = orgs, markers = markers, kata = kata }
 end
@@ -72,14 +70,23 @@ local function new(api: any)
 			for _, root in roots do
 				local req = pending[root]
 				pending[root] = nil
-				local obsidian, config, manifest = fields(), fields(), fields()
+				local obsidian = fields()
+				local remotes = {}
+				local entry = fields()
+				while entry ~= nil and entry ~= "" do
+					-- Git -z separates each key from its value with the first LF.
+					local split = string.find(entry, "\n", 1, true)
+					table.insert(remotes, if split then string.sub(entry, split + 1) else entry)
+					entry = fields()
+				end
+				local manifest_name = fields()
 				local old = cache[root]
-				if (obsidian ~= "0" and obsidian ~= "1") or config == nil or manifest == nil then
+				if (obsidian ~= "0" and obsidian ~= "1") or entry == nil or manifest_name == nil then
 					-- Keep the last values for display, but do not use them for decisions.
 					if old == nil or not old.complete then continue end
 					old.complete = false
 				else
-					local value = collect(root, obsidian, config, manifest)
+					local value = collect(root, obsidian, remotes, manifest_name)
 					if old ~= nil and same(old.value, value) then
 						old.until_at = expires
 						if old.complete then continue end

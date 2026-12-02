@@ -944,4 +944,8 @@ do
 	check("project selection remains independent", Route.selected(ctx).pane == 106)
 end
 
+check("Edit spheres distinguishes slash from the typed question mark",
+	Route.spheres_key({ name = "/", text = "?", shift = true }) == "sph:keys"
+		and Route.spheres_key({ name = "/", text = "/" }) == "sph:find")
+
 T.done()

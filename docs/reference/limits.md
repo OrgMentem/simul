@@ -61,6 +61,7 @@ which spheres hold your projects.
 - You can draft an auto-add from a card's signals or a suggestion. You cannot type one in Edit spheres.
 - A destination does not preview the bundles that a project would get.
 - **Allow again?** checks the items that the lists name, including patterns, for projects Simul knows about. It asks if Simul cannot tell whether an edit lifts a deny. It does not check projects Simul has never seen.
+- A reload of Simul ends Edit spheres. It drops a draft, the picks and the Undo steps; the changes you made stay in the file.
 
 ## Spheres in omp
 

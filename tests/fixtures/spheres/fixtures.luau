@@ -9994,6 +9994,150 @@ return {
       ]
     },
     {
+      "name": "deleting a placement sphere names the deny of an unresolved primary",
+      "projects": [{ "root": "~/checkouts/app", "key": "~/checkouts/app", "identity_incomplete": true, "remotes": [] }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "placed", "deny": ["gate"] }],
+        "placements": { "~/primary/app": "placed" },
+        "lists": { "gate": { "items": ["tool:publish"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [],
+        "lists": { "gate": { "items": ["tool:publish"] } }
+      },
+      "expect": [],
+      "unknown": [{ "root": "~/checkouts/app", "lists": [{ "list": "gate", "patterns": ["tool:publish"] }] }],
+      "probes": [
+        { "root": "~/checkouts/app", "key": "~/primary/app", "item": "tool:publish", "was": "deny", "now": "unlisted" }
+      ]
+    },
+    {
+      "name": "a retry with an added placement deny names the new pattern",
+      "projects": [{ "root": "~/checkouts/app", "key": "~/checkouts/app", "identity_incomplete": true, "remotes": [] }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "placed", "deny": ["gate"] }],
+        "placements": { "~/primary/app": "placed" },
+        "lists": { "gate": { "items": ["tool:upload", "tool:publish"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [],
+        "lists": { "gate": { "items": ["tool:upload", "tool:publish"] } }
+      },
+      "expect": [],
+      "unknown": [{ "root": "~/checkouts/app", "lists": [{ "list": "gate", "patterns": ["tool:publish", "tool:upload"] }] }],
+      "probes": [
+        { "root": "~/checkouts/app", "key": "~/primary/app", "item": "tool:publish", "was": "deny", "now": "unlisted" },
+        { "root": "~/checkouts/app", "key": "~/primary/app", "item": "tool:upload", "was": "deny", "now": "unlisted" }
+      ]
+    },
+    {
+      "name": "unresolved identity can reach projects folders and folder auto-adds",
+      "projects": [{ "root": "~/checkouts/app", "key": "~/checkouts/app", "identity_incomplete": true, "remotes": [] }],
+      "before": {
+        "version": 2,
+        "spheres": [
+          { "name": "folder", "projects_folder": "~/primary", "deny": ["publish"] },
+          { "name": "auto", "auto_adds": [{ "kind": "folder", "value": "~/primary" }], "deny": ["upload"] },
+          { "name": "keep", "projects_folder": "~/primary", "deny": ["keep"] }
+        ],
+        "lists": { "publish": { "items": ["tool:publish"] }, "upload": { "items": ["tool:upload"] }, "keep": { "items": ["tool:keep"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "keep", "projects_folder": "~/primary", "deny": ["keep"] }],
+        "lists": { "publish": { "items": ["tool:publish"] }, "upload": { "items": ["tool:upload"] }, "keep": { "items": ["tool:keep"] } }
+      },
+      "expect": [],
+      "unknown": [
+        { "root": "~/checkouts/app", "lists": [
+          { "list": "publish", "patterns": ["tool:publish"] },
+          { "list": "upload", "patterns": ["tool:upload"] }
+        ] }
+      ],
+      "probes": [
+        { "root": "~/checkouts/app", "key": "~/primary/app", "item": "tool:publish", "was": "deny", "now": "unlisted" },
+        { "root": "~/checkouts/app", "key": "~/primary/app", "item": "tool:upload", "was": "deny", "now": "unlisted" },
+        { "root": "~/checkouts/app", "key": "~/primary/app", "item": "tool:keep", "was": "deny", "now": "deny" }
+      ]
+    },
+    {
+      "name": "a new active placement can shadow a retained unresolved primary placement",
+      "projects": [{ "root": "~/checkouts/app", "key": "~/checkouts/app", "identity_incomplete": true, "remotes": [] }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "placed", "deny": ["gate"] }],
+        "placements": { "~/primary/app": "placed" },
+        "lists": { "gate": { "items": ["tool:publish"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "placed", "deny": ["gate"] }],
+        "placements": { "~/primary/app": "placed", "~/checkouts/app": null },
+        "lists": { "gate": { "items": ["tool:publish"] } }
+      },
+      "expect": [],
+      "unknown": [{ "root": "~/checkouts/app", "lists": [{ "list": "gate", "patterns": ["tool:publish"] }] }],
+      "probes": [
+        { "root": "~/checkouts/app", "key": "~/primary/app", "item": "tool:publish", "was": "deny", "now": "unlisted" }
+      ]
+    },
+    {
+      "name": "unknown remotes cannot lift a deny in an unrelated folder or placement",
+      "projects": [{ "key": "~/work/app", "incomplete": true }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "other", "projects_folder": "~/elsewhere", "deny": ["gate"] }],
+        "placements": { "~/different/app": "other" },
+        "lists": { "gate": { "items": ["tool:publish"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [],
+        "lists": { "gate": { "items": ["tool:publish"] } }
+      },
+      "expect": [],
+      "probes": [{ "key": "~/work/app", "item": "tool:publish", "was": "unlisted", "now": "unlisted" }]
+    },
+    {
+      "name": "an incomplete record is safe when no sphere denies any item",
+      "projects": [{ "key": "~/work/app", "identity_incomplete": true, "incomplete": true }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work" }]
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work" }],
+        "placements": { "~/work/app": "work" }
+      },
+      "expect": [],
+      "probes": [{ "key": "~/work/app", "item": "tool:publish", "was": "unlisted", "now": "unlisted" }]
+    },
+    {
+      "name": "an unresolved policy folder can hold a checkout with known facts",
+      "policy_paths_unknown": true,
+      "projects": [{ "key": "~/work/app", "remotes": [] }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work-link", "deny": ["gate"] }],
+        "lists": { "gate": { "items": ["tool:publish"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work-link" }],
+        "lists": { "gate": { "items": ["tool:publish"] } }
+      },
+      "expect": [],
+      "unknown": [{ "root": "~/work/app", "lists": [{ "list": "gate", "patterns": ["tool:publish"] }] }],
+      "probes": [
+        { "root": "~/work/app", "key": "~/work-link/app", "item": "tool:publish", "was": "deny", "now": "unlisted" }
+      ]
+    },
+    {
       "name": "an allow without a deny does not ask",
       "projects": [{ "key": "~/work/app" }],
       "before": {

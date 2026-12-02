@@ -108,14 +108,14 @@ function M.layers_button(ctx: any): any?
 end
 
 -- The menu's own values of `layers=`; true when it took one.
-function M.act(ui: any, value: string): boolean
+function M.act(ui: any, value: string, edit_board: boolean?): boolean
 	if value == "close" or value == "menu" then
 		ui.vm_sort_open, ui.focus_panel, ui.focus_cursor = nil, nil, nil
 		return false
 	end
 	-- A tap on the menu's own empty room: nothing (the content's tap closes it).
 	if value == "stay" then return true end
-	if ui.view ~= "projects" or ui.pivot == "layer" or ui.page ~= nil then
+	if ui.view ~= "projects" or (ui.pivot == "layer" and not edit_board) or ui.page ~= nil then
 		return value == "grid-sort" or value == "sort-fallback" or string.sub(value, 1, 5) == "sort:"
 	end
 	if value == "grid-sort" then

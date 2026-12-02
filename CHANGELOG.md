@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.314.6
+
+- **omp's questions in a card keep the keyboard down too.** A tap on a
+  question's tab, its text or a button raised the iPhone's keyboard, as
+  in the cold choices before 0.314.5. Only an option row or a field now
+  takes the keyboard.
+- **The cold choices hold the card still.** Going back to a step, or on
+  to the Review, scrolled the lanes as if another card opened. 0.314.4
+  scrolled each step's picked row into view, and that scroll moved the
+  lane too. The scroll is gone: with the keyboard down the rows fit.
+
 ## Changes in 0.314.5
 
 - **A step's tab no longer raises the phone's keyboard.** In the cold

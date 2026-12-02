@@ -81,7 +81,8 @@
    role (`ar.cold.ask`), not omp's `omp.editor.ask`: on the phone a tap on
    anything in an `omp.editor.ask` but a list row raised the keyboard, a
    tab too (user, 2026-12-02: "only pops on tapping a tab"). So the frame
-   takes the fill Tern gives `omp.editor.ask` (its `light-dark()` below). */
+   takes the fill Tern gives `omp.editor.ask` (its `light-dark()` below), and
+   the 14 px over the tabs it had (Tern's `omp.ask.head` takes 6 px back). */
 /* A card shorter than the drawer (a phone) keeps the drawer inside it: the
    card's text gives way first, down to the 18 px the context line fades
    over (cards.css; with none the line would cover the card's reason row),
@@ -107,12 +108,9 @@
 	margin: 6px 22px 12px; border-radius: 12px; overflow: hidden;
 }
 .ar-cold-ask::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--l1); pointer-events: none; }
-/* The bottom scroll padding keeps a revealed row above the sticky buttons
-   (lib/v_cold.luau show_row): a short card (the keyboard up) put a step's
-   picked row under them, with only its tabs and question in sight. */
 .ar-cold-ask > .sf-col[data-role='ar.cold.ask'] {
-	flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 0 0 64px;
-	gap: 10px; margin: 0; padding: 10px 6px 0; border: 0; border-radius: 0; box-shadow: none;
+	flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+	gap: 10px; margin: 0; padding: 20px 6px 0; border: 0; border-radius: 0; box-shadow: none;
 	background: light-dark(rgb(from var(--pop-bg) r g b / 100%), var(--raise));
 }
 .ar-cold-ask > .sf-col[data-role='ar.cold.ask'] > .sf-row[data-role='omp.actions']:last-child {

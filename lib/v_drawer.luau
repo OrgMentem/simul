@@ -1082,6 +1082,10 @@ convert = function(node: any, m: Ctx, path: string, key: string?): any?
 	local own = key or V.key(node.id)
 	local p = table.clone(node.p or {})
 	p.key = own
+	-- The drawer's own role, not omp's `omp.editor.ask`: on the phone a tap in
+	-- an `omp.editor*` col on anything but a list row raised the keyboard
+	-- (drawer.css `ar.dw.ask`; user, 2026-12-02).
+	if key == "drawer" and p.role == "omp.editor.ask" then p.role = "ar.dw.ask" end
 	local mine = path .. "." .. own
 	if key ~= "drawer" or (m.live.step ~= "custom" and m.live.step ~= "note") then
 		return U.node(node.k, p, kids_of(node, m, mine))

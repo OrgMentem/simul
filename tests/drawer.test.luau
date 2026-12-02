@@ -168,7 +168,7 @@ local ctx = ctx_of(list, FORM)
 local drawn = VDrawer.card(ctx, agent, stub_field)
 check("the open card draws the drawer", drawn ~= nil and Fake.has_class(drawn, "ar-dw") and drawn.p.key == "ask")
 local all = paths(drawn, FORM)
-local root = find(all, function(node) return node.p.role == "omp.editor.ask" end)
+local root = find(all, function(node) return node.p.role == "ar.dw.ask" end)
 check("omp's root is the drawer, keyed `drawer`", root ~= nil and root.node.p.key == "drawer"
 	and root.path == C.path_card("needs", FORM) .. ".scroll.inner.ask.drawer", if root ~= nil then root.path else "no root")
 -- A field's options: the list in its wrapper (omp 18.22's form body is an
@@ -252,7 +252,7 @@ do
 	check("Hide draws omp's hidden bar", bar ~= nil and bar ~= false)
 	VDrawer.hide(ctx.ui, FORM, "another ask")
 	local open = VDrawer.card(ctx, agent, stub_field)
-	check("a fold of another ask leaves this one open", open ~= nil and find(paths(open, FORM), function(node) return node.p.role == "omp.editor.ask" end) ~= nil)
+	check("a fold of another ask leaves this one open", open ~= nil and find(paths(open, FORM), function(node) return node.p.role == "ar.dw.ask" end) ~= nil)
 	VDrawer.hide(ctx.ui, FORM, nil)
 end
 

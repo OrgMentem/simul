@@ -9,7 +9,7 @@
 	margin: 4px 0 2px;
 }
 
-.ar-dw > .sf-col[data-role='omp.editor.ask'],
+.ar-dw > .sf-col[data-role='ar.dw.ask'],
 .ar-dw > .sf-col[data-role='omp.editor.ask.hidden'],
 .ar-dw > .sf-col[data-role='omp.overlay.hook-editor'] {
 	gap: 10px;
@@ -18,7 +18,24 @@
 	box-shadow: inset 0 0 0 1px var(--l1);
 }
 
-.ar-dw > .sf-col:is([data-role='omp.editor.ask'], [data-role='omp.overlay.hook-editor']) > .sf-row[data-role='omp.actions']:last-child {
+/* The drawer's own role (lib/v_drawer.luau convert), not omp's
+   `omp.editor.ask`: on the phone a tap in an `omp.editor*` col on anything
+   but a list row raised the keyboard (user, 2026-12-02). It keeps the fill,
+   the margin and the inset over the tabs that it had as `omp.editor.ask`
+   (Tern's `omp.ask.head` takes 6 px back with a negative margin). */
+.ar-dw > .sf-col[data-role='ar.dw.ask'] {
+	margin: 0 12px 8px;
+	padding-top: 20px;
+	background: light-dark(rgb(from var(--pop-bg) r g b / 100%), var(--raise));
+}
+
+/* What Tern gives a form under `omp.editor.ask` (omp 18.22's HTML forms). */
+.ar-dw > .sf-col[data-role='ar.dw.ask'] .sf-col[data-role='omp.ask.form'] {
+	gap: 24px;
+	padding: 6px 12px 4px;
+}
+
+.ar-dw > .sf-col:is([data-role='ar.dw.ask'], [data-role='omp.overlay.hook-editor']) > .sf-row[data-role='omp.actions']:last-child {
 	flex-wrap: nowrap;
 	gap: 8px;
 	margin: 2px -6px 0;
@@ -103,7 +120,7 @@
 
 /* A one-line field (omp's well, omp 19's input) keeps one line's height, as
    omp draws it. */
-.sf-col:is([data-role='omp.editor.ask'], [data-role='omp.ask.card']) .ar-dw-group.is-line .sf-editor {
+.sf-col:is([data-role='ar.dw.ask'], [data-role='omp.ask.card']) .ar-dw-group.is-line .sf-editor {
 	min-height: 36px;
 }
 
@@ -192,7 +209,7 @@
 	}
 }
 
-	.ar-dw > .sf-col:is([data-role='omp.editor.ask'], [data-role='omp.overlay.hook-editor'], [data-role='omp.ask.card']) > .sf-row[data-role='omp.actions']:last-child {
+	.ar-dw > .sf-col:is([data-role='ar.dw.ask'], [data-role='omp.overlay.hook-editor'], [data-role='omp.ask.card']) > .sf-row[data-role='omp.actions']:last-child {
 		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: 8px 6px;

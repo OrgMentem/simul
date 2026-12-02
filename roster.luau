@@ -6353,7 +6353,8 @@ local function on_focus(roster: Roster, id: string)
 			if act == "new-here" and not Projects.has_plus(ctx_of(roster), value) then return end
 			perform(roster, act or keep, value, nil, nil)
 		end
-		if (searching or (keep == "fc-open" and ui.search_open)) and ui.sheet == nil then
+		-- `fc-ffo`, find's eye with find closed, opened find (lib/focus_controls.luau).
+		if (searching or ((keep == "fc-open" or keep == "fc-ffo") and ui.search_open)) and ui.sheet == nil then
 			focus_search(roster)
 		elseif ui.sheet ~= nil then
 			local path = Sheets.field_path(ui.sheet)
@@ -6747,6 +6748,11 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- its card, so each render settles omp 19's folded choices' kinds.
 	if roster.list ~= nil then
 		require("./lib/form_answers").kinds(roster.list)
+	end
+	-- The areas over find: shown or folded (lib/find_areas.luau). When they
+	-- begin to fold, one more render after the fold drops them.
+	if require("./lib/find_areas").sync(ui, ui.search_open == true, Search.buffer(ui).text, tern.now()) then
+		require("./lib/fx").render_later(roster, require("./lib/find_areas").FOLD_MS + 20)
 	end
 	-- The one row is the foot row at every size (lib/v_row.luau; 0.197.0,
 	-- the header on a wide window from 0.93.0).

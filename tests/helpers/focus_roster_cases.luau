@@ -76,24 +76,14 @@ function Cases.run(R)
 		local function tap(act,value) R.perform(r,act,value,nil,nil) end
 		tap("layers","menu")
 		local panel=VM.panel(R.ctx(r))
-		local tabs=Fake.by_key(panel,"tabs")
-		local order={}
-		for _,kid in tabs.c or {} do table.insert(order,kid.p.key) end
-		check("the eye keeps the Layers and Areas tabs",
-			order[1]=="layers" and order[2]=="areas"
-			and Fake.act(Fake.by_key(tabs,"layers"))=="layers=tab:layers"
-			and Fake.act(Fake.by_key(tabs,"areas"))=="layers=tab:areas" and Fake.by_key(panel,"sort0")==nil)
-		check("the eye opens at the area rows",Fake.by_key(panel,"r1")~=nil and Fake.by_key(panel,"pivot")==nil)
-		tap("layers","tab:layers")
-		local shown=VM.panel(R.ctx(r))
-		check("the Layers tab shows the pivot and the layer rows",Fake.by_key(shown,"pivot")~=nil and Fake.by_key(shown,"r1")==nil)
+		check("the layers' button opens the layers alone: the pivot and the layer rows",
+			Fake.by_key(panel,"pivot")~=nil and Fake.by_key(panel,"areas")==nil and Fake.by_key(panel,"r1")==nil
+			and Fake.by_key(panel,"tabs")==nil and Fake.by_key(panel,"sort0")==nil)
 		tap("layers","menu")
+		check("a second tap closes it",VM.panel(R.ctx(r))==nil and not r.ui.layers_open)
 		tap("layers","menu")
-		check("the eye opens at Areas again after a Layers visit",Fake.by_key(VM.panel(R.ctx(r)),"r1")~=nil)
-		tap("layers","tab:areas")
-		check("the Areas tab shows the area rows",Fake.by_key(VM.panel(R.ctx(r)),"r1")~=nil)
 		tap("layers","grid-sort")
-		check("a tap on the sort chip behind the eye switches to the sort list",not r.ui.layers_open and r.ui.vm_sort_open)
+		check("a tap on the sort chip behind the menu switches to the sort list",not r.ui.layers_open and r.ui.vm_sort_open)
 		r.ui.vm_sort_open=nil
 		r.ui.search_open=true
 		TextEdit.set(Search.buffer(r.ui),"ledger")
@@ -605,7 +595,7 @@ function Cases.boundaries(R)
 	check("newly visible need increments count animation",r.bumped_at.needs~=nil)
 	Past.set({}); Layers.reset()
 	local failures={}
-	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native,Cases.side_question} do
+	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native,Cases.find_areas,Cases.side_question} do
 		local ok,err=pcall(run,R)
 		if not ok then table.insert(failures,tostring(err)); print("REGRESSION "..tostring(err)) end
 	end
@@ -1026,15 +1016,54 @@ function Cases.override_surfaces(R)
 	Past.set({}); Layers.reset()
 end
 
+-- 0.316.0: the areas over find through the real roster (lib/find_areas.luau):
+-- find's eye and the area rows are keep-typing fields, so find and its
+-- keyboard stay; render_main folds the areas as text comes and draws once
+-- more after the fold.
+function Cases.find_areas(R)
+	local VM=require("../../lib/view_menu")
+	local FindAreas=require("../../lib/find_areas")
+	local r=R.init(H.cx,nil)
+	R.adopt(r,scene("Work"),os.time())
+	local u=r.ui
+	local function draw() R.render(r,R.ctx(r)) end
+	local function areas() return Fake.by_key(VM.panel(R.ctx(r)),"areas") end
+	local function tap(path) r.frame.focus=nil; R.focus(r,path) end
+	local EYE="main.app.row.find.scope.keep-"
+	check("find's closed eye is a keep-typing field",Fake.path(Row.render(R.ctx(r)),"row.find.scope.keep-fc-ffo.editor")~=nil)
+	tap(EYE.."fc-ffo.editor"); draw()
+	check("the closed eye opens find with the areas over it and the keyboard up",u.search_open and r.frame.focus==Search.ROW and areas()~=nil)
+	check("the open eye is the fold's field",Fake.path(Row.render(R.ctx(r)),"row.find.scope.keep-fc-ff.editor")~=nil)
+	tap("main.app.row.find.vm.areas.list.inner.r1.keep-focus-area=dev.editor"); draw()
+	check("a tap on an area row keeps find, its keyboard and the areas",u.search_open and r.frame.focus==Search.ROW and areas()~=nil and r.focus_view.kind=="choose")
+	local timers=#H.timers
+	TextEdit.set(Search.buffer(u),"ledger"); draw()
+	local later=false
+	for i=timers+1,#H.timers do if H.timers[i].ms==FindAreas.FOLD_MS+20 then later=true end end
+	local folding=VM.panel(R.ctx(r))
+	check("typing folds them, with one render after the fold",folding~=nil and Fake.has_class(folding,"is-folding") and later)
+	H.clock+=FindAreas.FOLD_MS+20; draw()
+	check("the render after the fold drops them, find open",areas()==nil and u.search_open)
+	tap(EYE.."fc-ff.editor"); draw()
+	check("the eye's tap unfolds them over the text, keyboard up",areas()~=nil and u.search_open and r.frame.focus==Search.ROW)
+	R.perform(r,"search-keep",nil,nil,nil); draw()
+	check("keeping the filter closes find and its areas",not u.search_open and u.find_areas==nil and areas()==nil)
+	R.perform(r,"search",nil,nil,nil); draw()
+	check("find opens over a kept filter with them folded",u.search_open and areas()==nil and Search.buffer(u).text=="ledger")
+	R.perform(r,"search-keep",nil,nil,nil); draw()
+	tap(EYE.."fc-ffo.editor"); draw()
+	check("the closed eye shows them over a kept filter",u.search_open and areas()~=nil and Search.buffer(u).text=="ledger")
+end
+
 function Cases.controls_native(R)
 	local r=R.init(H.cx,nil)
 	R.adopt(r,scene("Work"),os.time())
 	local function open()
-		-- ⇥'s menu closes before find opens again (a key in it goes to find).
-		r.ui.focus_panel=nil; r.ui.layers_open=nil
+		-- ⇥'s cursor ends before find opens again (a key in it goes to find).
+		r.ui.focus_panel=nil
 		R.perform(r,"search",nil,nil,nil)
 		TextEdit.set(Search.buffer(r.ui),"dev")
-		r.ui.focus_panel=true; r.ui.layers_open=true; r.ui.focus_cursor=1
+		r.ui.focus_panel=true; r.ui.focus_cursor=1
 	end
 	local function edit(text,id)
 		H.block.event(r,{ev="edit",id=id or Search.ROW,from=0,to=3,text=text,cursor=#text,len=3},H.cx)

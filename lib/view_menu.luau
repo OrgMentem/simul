@@ -1,36 +1,50 @@
 --!strict
--- The view menu: what you see (user, 2026-11-23: "im considering moving the
+-- The view menu: the layers (user, 2026-11-23: "im considering moving the
 -- layers toggle to the current find/filter pane (effectively becoming a
 -- 'what you can see' menu). this would avoid a floating button over the
--- content on mobile"; then prototype/view-menu, design B2, 2026-11-24).
+-- content on mobile"; then prototype/view-menu, design B2, 2026-11-24), and
+-- find's areas (0.316.0, lib/find_areas.luau).
 --
--- Find's eye opens it. The eye is a plain button, so a tap opens the menu
--- without the keyboard; with find open it drops the keyboard and keeps the
--- filter (roster.luau, `layers=menu`) and opens at Areas (user, 2026-11-29:
--- "clicking the display icon from the find page should open focus, not
--- layers"). ⇥ in find opens it at Areas with keep-typing rows instead
--- (lib/focus_controls.luau). Layers | Areas tabs sit at its foot, nearest
--- the thumb; each tab's list scrolls under its fixed head.
--- Projects has both tabs; Agents has the areas only.
+-- Find's pill holds two controls before its magnifier (0.316.0, the user,
+-- 2026-12-02, prototype/find-focus: "current eye menu becomes a layer menu
+-- when on projects/layer screens. none yet on agents screen"; "change it to
+-- a layers icon - eye will be focus"):
+--   layers  Projects only: Tern's layers icon opens this menu. A plain
+--           button, so the tap opens it without the keyboard; with find
+--           open it drops the keyboard and keeps the filter (roster.luau,
+--           `layers=menu`).
+--   eye     focus, wherever areas are on (M.eye): with find open it folds
+--           or unfolds the areas over the field; closed, it opens find
+--           with them. Keep-typing fields, so the keyboard comes up or
+--           stays.
 --
--- Layers: the head holds the pivot. The rows show the
--- layers in their order (check, icon, name, then the pen while on); a row
--- drags to a new place (Tern 0.9.32 `drag`). A pen's sheet takes the menu's
--- place in the menu's own box; ‹ comes back.
+-- The areas over find (`find_areas`): with find open and its text empty,
+-- or by the eye, the area rows and then the focus line (Follow Focus |
+-- All | Choose, ⓘ, Edit mapping) stand right over the field, all
+-- keep-typing fields; typing folds them into the eye. ⇥ in find puts the
+-- keys' cursor in them (lib/focus_controls.luau).
+--
+-- The layers: the head holds the pivot. The rows show the layers in their
+-- order (check, icon, name, then the pen while on); a row drags to a new
+-- place (Tern 0.9.32 `drag`). A pen's sheet takes the menu's place in the
+-- menu's own box; ‹ comes back.
 --
 -- No scrim (user, 2026-11-24: "i want to be able to scroll the content
 -- behind the menu, without the menu closing"): the content keeps its
 -- scroll; a tap on its empty room closes the menu (roster.luau gives the
 -- root that tap while the menu is up) and a tap on a control there only
--- closes it (M.outside). The Mac's menu hangs from find's pill; a phone's
--- rises over the row, half the block at most.
+-- closes it (lib/pop.luau). The Mac's menu hangs from find's pill; a
+-- phone's rises over the row, half the block at most.
 --
--- Acts (`layers=`): `menu` the eye, `close`, `stay` (the menu's own empty
--- room), `tab:layers|areas`. The project grid uses `grid-sort` to open its
--- list and `sort:<key>` to pick an order. State: `ui.layers_open`,
--- `ui.vm_tab`, `ui.vm_sort_open`, `ui.vm_sort_n`/`vm_sort_at` (the chip’s pop), `ui.vm_drag_ids` (the rows' order for a drop).
+-- Acts (`layers=`): `menu` the layers button, `close`, `stay` (the menu's
+-- own empty room). The project grid uses `grid-sort` to open its list and
+-- `sort:<key>` to pick an order. State: `ui.layers_open`,
+-- `ui.vm_sort_open`, `ui.vm_sort_n`/`vm_sort_at` (the chip’s pop),
+-- `ui.vm_drag_ids` (the rows' order for a drop); the areas over find keep
+-- theirs in `ui.find_areas`.
 local U = require("./ui")
 local Sort = require("./project_sort")
+local FindAreas = require("./find_areas")
 
 local M = {}
 
@@ -42,35 +56,54 @@ local function Sheet(): any
 	return require("./v_layer_sheet")
 end
 
--- The eye in find's pill: in Projects always (the layers), in Agents when
--- areas are on. No count of the layers that are on (user, 2026-11-24: "a
--- count of the number of seen layers in the navbar is low value and
--- confuses the user"). The Mac names the areas in view; a phone has no
--- room, so its eye turns the accent while some areas are out of view. A
--- phone's kept filter (find closed) leaves the pill to the filter: the eye
--- comes back with find open.
-function M.eye(ctx: any, open_find: boolean, active: boolean): any?
+-- The eye: focus. With areas on it names those in view (the Mac; a phone
+-- has no room, so its eye turns the accent while some are out of view)
+-- and counts the agents out of view that need you, in quiet ink: no
+-- warning colour (user, 2026-12-02: "the user has opted to focus
+-- (probably) so calling them so loudly is counterproductive"). Find open,
+-- its chevron says what a tap does; closed, a phone draws only the count,
+-- a slashed eye and the number on Find's outline (view-menu.css; round 6,
+-- design B), or nothing when none hidden needs you.
+function M.eye(ctx: any, open_find: boolean): any?
 	local ui = ctx.ui
-	local areas = F().ready(ctx)
-	local projects = ui.view == "projects"
-	if not areas and not projects then return nil end
-	if active and not open_find and Sheet().narrow(ui) then return nil end
-	local open = M.up(ui)
+	if not F().ready(ctx) or ui.sheet ~= nil or ui.page ~= nil then return nil end
+	local shown = open_find and (FindAreas.shown(ui) or ui.focus_panel == true)
+	local words = F().words(ctx.focus_view, ctx.focus_counts)
+	local need = ctx.focus_counts.need
 	local kids: { any } = { U.div("ar-fc-eye", { U.icon("eye") }, "badge") }
-	local words = if areas then F().words(ctx.focus_view, ctx.focus_counts) else "All"
 	if words ~= "All" then table.insert(kids, U.text("ar-fc-name", words, "name")) end
-	for _, mark in F().marks(ctx) do table.insert(kids, mark) end
-	table.insert(kids, U.icon(if open then "chev-up" else "chev"))
-	local title = if projects then "What you see: layers" .. (if areas then " and areas" else "") else "What you see: areas"
-	if words ~= "All" then title ..= " (" .. words .. ")" end
-	return U.el("button", {
+	if need > 0 then
+		table.insert(kids, U.text("ar-fc-n", tostring(need), "n"))
+		table.insert(kids, U.div("ar-fc-hid", { U.icon("eye-off"), U.text("", tostring(need), "n") }, "hid"))
+	end
+	if open_find then table.insert(kids, U.icon(if shown then "chev" else "chev-up")) end
+	local title = (if shown then "Hide" else "Show") .. " the areas in view" .. (if words ~= "All" then " (" .. words .. ")" else "")
+		.. (if need > 0 then " · " .. tostring(need) .. " hidden " .. (if need == 1 then "agent needs" else "agents need") .. " you" else "")
+	return U.keep_tap(U.el("button", {
 		key = "scope",
-		class = "ar-fc-scope ar-vm-eye" .. (if open then " is-on" else "") .. (if words ~= "All" then " is-some" else "")
-			.. (if areas and ctx.focus_counts.need > 0 then " has-need" else ""),
+		class = "ar-fc-scope ar-vm-eye is-focus" .. (if shown then " is-on" else "") .. (if words ~= "All" then " is-some" else "")
+			.. (if need > 0 then " has-need" else ""),
 		title = title,
-		attrs = { ["aria-label"] = title, ["aria-expanded"] = tostring(open), ["aria-haspopup"] = "dialog" },
+		attrs = { ["aria-label"] = title, ["aria-expanded"] = tostring(shown) },
+	}, kids), if open_find then "fc-ff" else "fc-ffo")
+end
+
+-- The layers' button, in Projects: Tern's layers icon, then the chevron.
+-- No count of the layers that are on (user, 2026-11-24: "a count of the
+-- number of seen layers in the navbar is low value and confuses the
+-- user"). A phone's kept filter leaves the pill to the filter and the
+-- eye (view-menu.css): the button comes back with find open or cleared.
+function M.layers_button(ctx: any): any?
+	local ui = ctx.ui
+	if ui.view ~= "projects" then return nil end
+	local open = M.up(ui)
+	return U.el("button", {
+		key = "layers-menu",
+		class = "ar-fc-scope ar-vm-eye is-layers" .. (if open then " is-on" else ""),
+		title = "What you see: layers",
+		attrs = { ["aria-label"] = "What you see: layers", ["aria-expanded"] = tostring(open), ["aria-haspopup"] = "dialog" },
 		actions = { click = "layers=menu" },
-	}, kids)
+	}, { U.div("ar-fc-eye", { U.icon("layers") }, "badge"), U.icon(if open then "chev-up" else "chev") })
 end
 
 -- The menu's own values of `layers=`; true when it took one.
@@ -81,11 +114,6 @@ function M.act(ui: any, value: string): boolean
 	end
 	-- A tap on the menu's own empty room: nothing (the content's tap closes it).
 	if value == "stay" then return true end
-	if string.sub(value, 1, 4) == "tab:" then
-		ui.vm_tab = string.sub(value, 5)
-		ui.vm_sort_open = nil
-		return true
-	end
 	if ui.view ~= "projects" or ui.pivot == "layer" or ui.page ~= nil then
 		return value == "grid-sort" or value == "sort-fallback" or string.sub(value, 1, 5) == "sort:"
 	end
@@ -172,20 +200,37 @@ function M.dragged(ui: any, ev: any): (string?, string?)
 	return "layer-view", name .. ":order:" .. table.concat(out, ",")
 end
 
--- The areas: the lens row (Edit mapping at its end) and the rows. Opened by
--- ⇥ from find, its controls keep the keyboard and show the cursor.
-local function areas(ctx: any): any
-	local top, list = F().body(ctx, not F().open(ctx))
-	return U.div("ar-vm-sec is-areas", { top, list }, "areas")
-end
-
 -- The area rows' scroller path, for the cursor's field focus: the Mac's
--- menu is in find's pill, a phone's follows the row (M.floating).
+-- areas hang from find's pill, a phone's follow the row (M.floating).
 function M.areas_path(ui: any): string
 	return (if Sheet().narrow(ui) then "main.app.vm" else "main.app.row.find.vm") .. ".areas.list.inner"
 end
 
--- The menu, or a layer's sheet in its place (nil when neither is up).
+-- The areas over find (lib/find_areas.luau): the note, the area rows in
+-- their scroller, then the focus line right over the field. All of it
+-- keeps the keyboard: its controls are keep-typing fields, and one field
+-- lies behind its gaps and padding. It takes no click of its own: a
+-- click after a field's focus would close find (roster.luau `perform`).
+-- ⇥'s cursor keeps it up over text that would fold it.
+local function find_areas(ctx: any): any?
+	local ui = ctx.ui
+	if ui.search_open ~= true or not F().ready(ctx) or ui.sheet ~= nil or ui.page ~= nil then return nil end
+	local keys = ui.focus_panel == true
+	local folding = not keys and FindAreas.folding(ui)
+	if not keys and not folding and not FindAreas.shown(ui) then return nil end
+	local top, list, note = F().body(ctx)
+	local kids: { any } = {}
+	if note ~= nil then table.insert(kids, note) end
+	table.insert(kids, list)
+	table.insert(kids, top)
+	return U.el("div", { key = "vm", class = "ar-vm is-keys" .. (if folding then " is-folding" else ""), attrs = { role = "dialog", ["aria-label"] = "Areas in view" } }, {
+		U.tap_field("ar-keep-back", "keep-stay"),
+		U.div("ar-vm-sec is-areas", kids, "areas"),
+	})
+end
+
+-- The areas over find, the layers' menu, or a layer's sheet in the menu's
+-- place (nil when none is up).
 function M.panel(ctx: any): any?
 	local ui = ctx.ui
 	local S = Sheet()
@@ -196,30 +241,10 @@ function M.panel(ctx: any): any?
 		-- Its own empty room takes `stay`, so a tap there never closes it.
 		return U.el("div", { key = "vm", class = "ar-vm is-sheet" .. (if S.narrow(ui) then " ar-lsheet" else ""), actions = { click = "layers=stay" } }, { S.card(ui, layer, col) })
 	end
-	if ui.layers_open ~= true then return nil end
-	local has_layers = ui.view == "projects"
-	local has_areas = F().ready(ctx)
-	if not has_layers and not has_areas then return nil end
-	local kids: { any } = {}
-	if has_layers and has_areas then
-		local tab = if ui.vm_tab == "layers" then "layers" else "areas"
-		table.insert(kids, if tab == "areas" then areas(ctx) else layers(ctx))
-		-- No count on Layers (the eye has none either); Areas names those in view.
-		local function tab_kids(id: string, parts: { any }): { any }
-			if tab == id then table.insert(parts, 1, U.pill("vm-tab")) end
-			return parts
-		end
-		table.insert(kids, U.el("div", U.slide({ key = "tabs", class = "ar-vm-tabs" }), {
-			button("layers", "ar-vm-tab" .. (if tab == "layers" then " is-on" else ""), "Layers", "layers=tab:layers",
-				tab_kids("layers", { U.icon("layers"), U.text("ar-vm-tl", "Layers", "l") })),
-			button("areas", "ar-vm-tab" .. (if tab == "areas" then " is-on" else ""), "Areas", "layers=tab:areas",
-				tab_kids("areas", { U.icon("eye"), U.text("ar-vm-tl", "Areas", "l"), U.text("ar-vm-tn", F().words(ctx.focus_view, ctx.focus_counts), "n") })),
-		}))
-	else
-		table.insert(kids, if has_areas then areas(ctx) else layers(ctx))
-	end
-	local keys = if has_areas and F().open(ctx) then " is-keys" else ""
-	return U.el("div", { key = "vm", class = "ar-vm" .. keys, attrs = { role = "dialog", ["aria-label"] = "What you see" }, actions = { click = "layers=stay" } }, kids)
+	local areas = find_areas(ctx)
+	if areas ~= nil then return areas end
+	if ui.layers_open ~= true or ui.view ~= "projects" then return nil end
+	return U.el("div", { key = "vm", class = "ar-vm", attrs = { role = "dialog", ["aria-label"] = "What you see: layers" }, actions = { click = "layers=stay" } }, { layers(ctx) })
 end
 
 -- The Mac's menu hangs from find's pill, over the eye (v_row.luau).

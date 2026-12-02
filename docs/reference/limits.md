@@ -4,7 +4,7 @@
 
 - A small Mac pane can use phone controls. While the phone holds the pane, menus and drawers on the Mac can use the phone layout.
 - Lane changes can jump during another card action, a resize, or when a lane or the all-clear panel appears or disappears.
-- Cards do not glide between lanes before Tern 0.9.27, and the lit half of a toggle (Agents and Projects, the lane toggle, By project and By layer, the menu's Layers and Areas tabs) does not slide there either. The slide was checked in Tern's phone client on a Mac, not yet on an iPhone.
+- Cards do not glide between lanes before Tern 0.9.27, and the lit half of a toggle (Agents and Projects, the lane toggle, By project and By layer) does not slide there either. The slide was checked in Tern's phone client on a Mac, not yet on an iPhone.
 - Dragging a quick action or an area in Settings needs Tern 0.9.32 or newer, on the Mac and on the phone. On an older Tern, `⌥↑` and `⌥↓` still move a quick action; areas cannot be reordered there. A line cannot be dragged while you edit a field or while an areas change is being saved. A drop that cannot be saved shows in its new place for about 1.5 seconds, then goes back.
 - Closing a sheet or the cold-cache panel by clicking or tapping outside it needs Tern 0.9.38 or newer.
 
@@ -34,7 +34,7 @@ See [Cold agents and compaction](../guide/cold-returns.md) for the choices and p
 - [Layer providers](layer-providers.md) run on the Mac. Their chips accept no actions, cannot add queue entries and update at most once every 30 seconds.
 - Dragging a layer to a new place needs Tern 0.9.32 or newer, on the Mac and on the phone; an older Tern has no way to change the layers' order.
 - A layer's panel on the new agent's first message page shows facts only for a folder that has a project card. A folder you type as a path, or a project the current filter hides, shows Agents alone. A provider runs only while its chip is on, so a layer that is off has no panel. A draft there that asks its provider for the prompt (`prompt_from: "run"`) does nothing; a draft with its own prompt fills the message.
-- A tap on a control behind the eye's menu, or a key with the menu up, only closes the menu. A tap past a card's line order list or an ⓘ text closes it and still acts.
+- A tap on a control behind the layers menu, or a key with the menu up, only closes the menu. A tap past a card's line order list or an ⓘ text closes it and still acts.
 - An ⓘ text near the foot of a sheet can run past the sheet's edge until you scroll.
 
 ## Other windows and agent detection

@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.316.0
+
+- **The areas show above Find.** Select Find and the area rows stand over
+  its field, with **Follow Focus**, **All** and **Choose** right above it.
+  On a phone the keyboard stays up while you choose. Typing folds the
+  areas into the eye in Find, so the matches have the room; select the
+  eye to show them again. The eye with Find closed opens Find with the
+  areas shown. The menu's **Areas** tab is gone.
+- **Layers have their own button.** In Projects, Tern's layers icon at the
+  start of Find opens the layers menu. Agents has no layers button.
+- **A quiet count of hidden agents that need you.** The eye counts the
+  agents out of view that need you in quiet ink, not in the warning
+  colour: you chose to focus. On a phone with Find closed, the eye is no
+  button of its own: only the count shows, a small slashed eye and the
+  number on Find's outline, and none when no hidden agent needs you.
+
 ## Changes in 0.315.0
 
 - **The files for other programs moved to `connectors/`.** The Hammerspoon

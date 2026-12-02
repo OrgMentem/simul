@@ -187,7 +187,7 @@ function Lines.head(ctx: any, col: any, shape: string): { any }
 			U.div("ar-vm-sorthead", {
 				U.text("ar-vm-h", "Sort lines by", "h"),
 				require("./info").mark(ui, "lines:" .. col.id, "About the lines' order", {
-					"To move this card, drag its layer in the eye menu. Lines do not drag: choose their order below.",
+					"To move this card, drag its layer in the layers menu. Lines do not drag: choose their order below.",
 					"Heaviest first: " .. (col.weighs or "the layer puts the lines that need a look first."),
 					"Project order follows the project cards and their sort. A fact sorts high to low. A line with no value goes last. Tap the order in use to turn it round.",
 				}),

@@ -75,7 +75,7 @@ local function trigger(act: string?, value: any): string?
 	if act == "layers" then
 		if value == "menu" then return "view" end
 		if value == "grid-sort" then return "projects" end
-	elseif act == "fc-open" or act == "layer-edit" and value ~= "back" and value ~= "close" then return "view"
+	elseif act == "layer-edit" and value ~= "back" and value ~= "close" then return "view"
 	elseif act == "vm-lines" and string.match(value or "", ":open$") then return "lines"
 	elseif act == "stream-pick" then return "hud"
 	elseif act == "page-appearance" or act == "page-title" or act == "page-logo" then return "palette" end

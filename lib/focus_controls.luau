@@ -1,23 +1,26 @@
 --!strict
 -- Design D controls. Decisions: focus_ui.luau header and dev/areas-focus-decisions.md.
--- Rendering reads only the roster projection and counts. The areas live in
--- the view menu's Areas tab (lib/view_menu.luau): find's eye opens it with
--- plain buttons; ⇥ in find opens it with keep-typing fields and a cursor
--- (`ui.focus_panel`), so the keys below drive it while find keeps the keyboard.
+-- Rendering reads only the roster projection and counts. The areas stand
+-- over find while it is open (0.316.0, lib/view_menu.luau `find_areas`,
+-- lib/find_areas.luau), their controls keep-typing fields; find's eye
+-- folds and unfolds them. ⇥ in find puts the keys' cursor in them
+-- (`ui.focus_panel`), so the keys below drive them while find keeps the
+-- keyboard.
 local U = require("./ui")
 local C = require("./contracts")
 local Identity = require("./focus_ui")
 local Search = require("./search")
 local NativeEdit = require("./native_edit")
+local FindAreas = require("./find_areas")
 local F = {}
 
 function F.ready(ctx: any): boolean
 	return ctx.focus_view ~= nil and ctx.focus_counts ~= nil
 end
 
--- Whether ⇥ opened the menu's areas from find: its keys drive them.
+-- Whether ⇥ put the keys' cursor in the areas over find: its keys drive them.
 function F.open(ctx: any): boolean
-	return F.ready(ctx) and ctx.ui.search_open == true and ctx.ui.focus_panel == true and ctx.ui.layers_open == true
+	return F.ready(ctx) and ctx.ui.search_open == true and ctx.ui.focus_panel == true
 		and ctx.ui.sheet == nil and ctx.ui.page == nil
 end
 
@@ -64,27 +67,12 @@ local function words(view: any, counts: any): string
 end
 F.words = words
 
--- The eye's mark after its words: agents out of view that need you (their
--- count). A Focus that maps to no area gets no mark here: every agent shows,
--- so it is low risk (user, 2026-11-25: "i dont think it should be shown on
--- the navbar at all"); a line atop the menu's area list says it.
-function F.marks(ctx: any): { any }
-	if not F.ready(ctx) then return {} end
-	if ctx.focus_counts.need > 0 then
-		return { U.div("ar-fc-need", { U.icon("eye-off"), U.text("", tostring(ctx.focus_counts.need), "count") }, "need") }
-	end
-	return {}
-end
-
--- `plain`: a button with its own tap (the menu opened from the eye, with no
--- keyboard); else a keep-typing field (⇥ from find).
-local function control(key: string, class: string, label: string, act: string, kids: { any }, on: boolean?, plain: boolean?): any
-	local node = U.el("button", {
+-- A keep-typing field: its tap keeps the keyboard in find.
+local function control(key: string, class: string, label: string, act: string, kids: { any }, on: boolean?): any
+	return U.keep_tap(U.el("button", {
 		key = key, class = class, title = label,
 		attrs = { ["aria-label"] = label, ["aria-pressed"] = if on ~= nil then tostring(on) else nil },
-		actions = if plain then { click = act } else nil,
-	}, kids)
-	return if plain then node else U.keep_tap(node, act)
+	}, kids), act)
 end
 
 -- Why "Follow Focus" is dimmed, or nil. While it is the choice this stands
@@ -130,13 +118,13 @@ local function stack(projects: { any }, ctx: C.ViewCtx): any
 	return U.div("ar-fc-stack", kids, "stack")
 end
 
--- The areas' parts in the menu: the lens row (with ⓘ and Edit mapping at
--- its end) and the area rows in their scroller. `plain`: buttons with their
--- own taps; else keep-typing fields, with the cursor (`ui.focus_cursor`: 0
--- the lens, 1..n the rows, n + 1 Edit mapping).
-function F.body(ctx: any, plain: boolean?): (any, any)
+-- The areas' parts over find: the lens line (with ⓘ and Edit mapping at
+-- its end), the area rows in their scroller and the note for their top,
+-- all keep-typing fields, with ⇥'s cursor (`ui.focus_cursor`: 0 the lens,
+-- 1..n the rows, n + 1 Edit mapping).
+function F.body(ctx: any): (any, any, any?)
 	local view, counts, ui = ctx.focus_view, ctx.focus_counts, ctx.ui
-	local cur = if plain then nil else ui.focus_cursor
+	local cur = ui.focus_cursor
 	local parts, lit = F.parts(view)
 	local lens = {}
 	for _, part in parts do
@@ -146,7 +134,7 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 		table.insert(kids, U.text("ar-fc-label", label, "label"))
 		local dim = part == "follow" and not follow_present(view)
 		table.insert(lens, control(part, "ar-fc-seg" .. (if part == lit then " is-on" else "") .. (if dim then " is-dim" else "") .. (if cur == 0 and part == lit then " is-cur" else ""),
-			if dim then label .. " (no Focus is on)" else label, "focus-" .. part, kids, part == lit, plain))
+			if dim then label .. " (no Focus is on)" else label, "focus-" .. part, kids, part == lit))
 	end
 	local rows = {}
 	local function row(data: any, index: number, none: boolean)
@@ -156,7 +144,7 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 				U.div("ar-fc-check", if data.in_view then { U.icon("check") } else {}, "check"),
 				U.text("ar-fc-area", name, "name"), stack(data.projects, ctx),
 				U.text("ar-fc-count", if data.once_need > 0 then tostring(data.once_need) else "", "count"),
-			}, data.in_view, plain))
+			}, data.in_view))
 	end
 	local hint = if view.kind == "follow" then dim_reason(view) else nil
 	if hint ~= nil then
@@ -167,21 +155,17 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 	end
 	-- One quiet line atop the rows (user, 2026-11-25: "a simple text line
 	-- at the top of the area list"): a focus file whose areas are all
-	-- unknown, else what is out of view. It lies over the gap under the tabs
-	-- and takes no height, so the menu keeps its size from tab to tab (user,
-	-- 2026-11-25: "no new row of height"); in "All" the count squeezed the
-	-- tabs on a phone.
-	local note = if F.unresolved(view) then "Focus file names no known area: showing all areas"
+	-- unknown, else what is out of view.
+	local words = if F.unresolved(view) then "Focus file names no known area: showing all areas"
 		elseif counts.hidden > 0 then tostring(counts.hidden) .. (if counts.hidden == 1 then " agent" else " agents") .. " hidden"
 			.. (if counts.need > 0 then " · " .. tostring(counts.need) .. (if counts.need == 1 then " needs" else " need") .. " you" else "")
 		else nil
 	local top_kids: { any } = {
 		U.div("ar-fc-lens", lens, "lens"),
 		-- ⓘ's text hangs from it (lib/info.luau), over the rows however far they scroll.
-		require("./info").mark(ui, "areas", "About shown areas", info(view, counts), { keep = not plain }),
-		control("map", "ar-fc-info ar-vm-map" .. (if cur == (if hint ~= nil then 0 else #rows) + 1 then " is-cur" else ""), "Edit mapping (Settings › Projects)", "fc-map", { U.icon("sliders") }, nil, plain),
+		require("./info").mark(ui, "areas", "About shown areas", info(view, counts), { keep = true }),
+		control("map", "ar-fc-info ar-vm-map" .. (if cur == (if hint ~= nil then 0 else #rows) + 1 then " is-cur" else ""), "Edit mapping (Settings › Projects)", "fc-map", { U.icon("sliders") }),
 	}
-	if note then table.insert(top_kids, U.text("ar-fc-note", note, "note")) end
 	-- Where following bites, the way out (user, 2026-11-25, design E of
 	-- prototype/follow-focus): under the dimmed reason, and atop the rows
 	-- when a Focus change ended your All or Choose (its button gives that
@@ -192,22 +176,21 @@ function F.body(ctx: any, plain: boolean?): (any, any)
 	-- Taps only: the keyboard cursor stays on the rows and Edit mapping.
 	local stop = "Stop following Focus"
 	if hint ~= nil then
-		table.insert(rows, control("stop", "ar-btn ar-fc-stop", stop, "focus-stop", { U.icon("eye-off"), U.text("", stop, "t") }, nil, plain))
+		table.insert(rows, control("stop", "ar-btn ar-fc-stop", stop, "focus-stop", { U.icon("eye-off"), U.text("", stop, "t") }))
 	elseif ctx.focus_ended ~= nil and view.kind == "follow" then
 		local mode = ctx.focus_ended.mode
 		table.insert(rows, 1, U.div("ar-fc-ended", {
 			U.text("ar-fc-et", if mode ~= nil then mode .. " came on, so the view follows it." else "Your Focus ended, so the view follows Focus again.", "t"),
-			control("stop", "ar-btn is-primary ar-fc-stop", stop, "focus-stop", { U.text("", stop, "t") }, nil, plain),
+			control("stop", "ar-btn is-primary ar-fc-stop", stop, "focus-stop", { U.text("", stop, "t") }),
 		}, "ended"))
 	elseif view.follow ~= false and view.kind ~= "follow" then
 		table.insert(rows, 1, U.div("ar-fc-ended", {
 			U.text("ar-fc-et", (if view.kind == "all" then "Every agent shows" else "Your areas show") .. " until your Focus changes.", "t"),
-			control("stop", "ar-btn ar-fc-stop", stop, "focus-stop", { U.text("", stop, "t") }, nil, plain),
+			control("stop", "ar-btn ar-fc-stop", stop, "focus-stop", { U.text("", stop, "t") }),
 		}, "keep"))
 	end
-	local top = U.div("ar-fc-top", top_kids, "top")
-	local list = if plain then U.div("ar-fc-list", rows, "list") else U.keep_scroll("ar-fc-list", rows, "list", true)
-	return top, list
+	local note = if words ~= nil then U.text("ar-fc-note", words, "note") else nil
+	return U.div("ar-fc-top", top_kids, "top"), U.keep_scroll("ar-fc-list", rows, "list", true), note
 end
 
 -- The roster provides its existing action, field-focus and reveal paths.
@@ -218,21 +201,31 @@ function F.act(ctx: any, act: string, value: string?, n: number?, key: any, run:
 	local ui = ctx.ui
 	if act == "fc-open" then
 		if F.open(ctx) then
-			ui.focus_panel, ui.focus_cursor, ui.layers_open = nil, nil, nil
+			ui.focus_panel, ui.focus_cursor = nil, nil
 			focus(nil)
 			return true
 		end
 		run("search", nil, nil, nil)
 		ui.focus_panel, ui.focus_cursor = true, 0
-		ui.layers_open, ui.vm_tab, ui.layer_edit, ui.vm_sort_open = true, "areas", nil, nil
+		ui.layers_open, ui.layer_edit, ui.vm_sort_open = nil, nil, nil
 		return true
 	end
-	-- The menu opened from the eye (no keyboard): only Edit mapping is a `fc-` act.
-	if not F.open(ctx) and ui.layers_open == true then
-		if act == "fc-map" then
-			ui.layers_open = nil
-			run("sheet-settings", "projects.focus", nil, nil)
-		end
+	-- Find's eye (lib/view_menu.luau): with find closed it opens find with
+	-- the areas shown; open, it folds or unfolds them, ending ⇥'s cursor.
+	if act == "fc-ffo" then
+		FindAreas.reveal(ui)
+		run("search", nil, nil, nil)
+		return true
+	end
+	if ui.search_open ~= true then return true end
+	if act == "fc-ff" then
+		ui.focus_panel, ui.focus_cursor = nil, nil
+		FindAreas.toggle(ui, Search.buffer(ui).text)
+		return true
+	end
+	-- A tap on Edit mapping in the areas over find.
+	if act == "fc-map" and not F.open(ctx) then
+		run("sheet-settings", "projects.focus", nil, nil)
 		return true
 	end
 	if not F.open(ctx) then return true end
@@ -241,7 +234,7 @@ function F.act(ctx: any, act: string, value: string?, n: number?, key: any, run:
 	local last = (if hinted then 0 else #counts.areas + (if F.no_area(counts) then 1 else 0)) + 1
 	local cur = math.clamp(ui.focus_cursor or 0, 0, last)
 	local function close()
-		ui.focus_panel, ui.focus_cursor, ui.layers_open = nil, nil, nil
+		ui.focus_panel, ui.focus_cursor = nil, nil
 		focus(nil)
 	end
 	if act == "fc-close" then close()

@@ -148,7 +148,7 @@ do
 	check("‹ goes back to the menu; × closes all", (Sheet.act(mac, "layer-edit", "back") == nil and mac.layer_edit == nil and mac.layers_open == true)
 		and (Sheet.act(mac, "layer-edit", "git") ~= nil and Sheet.act(mac, "layer-edit", "close") == nil and mac.layers_open == nil and mac.layer_edit == nil))
 	Sheet.act(mac, "layers", "grid-sort")
-	check("Esc closes the grid sort without opening the eye menu", mac.vm_sort_open == true and Sheet.escape(mac)
+	check("Esc closes the grid sort without opening the layers menu", mac.vm_sort_open == true and Sheet.escape(mac)
 		and mac.vm_sort_open == nil and mac.layers_open == nil and not Sheet.escape(mac))
 	for _, state in { { view = "agents" }, { view = "projects", pivot = "layer" }, { view = "projects", page = {} } } do
 		for _, value in { "grid-sort", "sort:name", "sort-fallback" } do
@@ -160,7 +160,6 @@ do
 		end
 	end
 	Sheet.act(mac, "layers", "menu")
-	check("a tab keeps the menu up", Sheet.act(mac, "layers", "tab:areas") == nil and mac.vm_tab == "areas" and mac.layers_open == true)
 	check("a tap on the menu's own room does nothing", Sheet.act(mac, "layers", "stay") == nil and mac.layers_open == true)
 
 	local phone: any = { settings_cols = 48, settings_rows = 51 }
@@ -198,7 +197,7 @@ do
 	check("a drop becomes the layers' new order", a == "layer-view" and v == "git:order:git,agents,run,health,context,forge", tostring(v))
 	local b = VM.dragged(phone.ui, { act = "vm-drag", item = "main.app.vm.layers.list.nope", value = 1 })
 	check("a drop of an unknown row does nothing", b == nil)
-	check("the eye menu has no project sort", Fake.by_key(root, "sort0") == nil and Fake.by_key(root, "sortpop") == nil)
+	check("the layers menu has no project sort", Fake.by_key(root, "sort0") == nil and Fake.by_key(root, "sortpop") == nil)
 	check("the pivot is one button that switches", Fake.act(Fake.by_key(root, "pivot") :: Fake.Node) == "pivot=layer")
 	phone.ui.pivot = "layer"
 	root = U.div("app", Sheet.floating(phone), "app")

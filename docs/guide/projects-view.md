@@ -170,16 +170,15 @@ come with Simul. A [layer provider](../reference/layer-providers.md) that
 you install adds its own layer. Only available sources have a layer, and
 Simul remembers your choices.
 
-Select the eye at the start of **Find** in the bottom row to open its menu,
-**What you see**. In Projects it has two tabs at its foot, **Layers** and **Areas**
-(Areas only when [areas](areas-and-focus.md) are on). The eye opens the
-menu at **Areas** when it has that tab. The menu hangs from
-Find on the Mac, and rises over the bottom row on a phone, at most half the
-screen high. The cards behind it stay in sight and keep their scroll. A tap
-on a card or a control behind the menu only closes the menu. With Find open,
-the eye puts the keyboard away and keeps your query.
+Select the layers button at the start of **Find** in the bottom row to open
+the layers menu, **What you see**. The menu hangs from Find on the Mac, and
+rises over the bottom row on a phone, at most half the screen high. The
+cards behind it stay in sight and keep their scroll. A tap on a card or a
+control behind the menu only closes the menu. With Find open, the layers
+button puts the keyboard away and keeps your query. The eye beside it shows
+the [areas](areas-and-focus.md).
 
-**Layers** lists the layers in their order. Select a layer's name to turn it
+The menu lists the layers in their order. Select a layer's name to turn it
 on or off; a check marks the layers that are on. Agents is on until you
 turn it off. To change the order, press and drag a layer to its new place
 (on a phone, touch and hold, then drag). The dots at the right end of each
@@ -384,7 +383,7 @@ folder's count shows them as every project's until the next reading.
 
 ### Place a layer and shape its card
 
-A layer that is on has a pen on its row in the eye's menu. Select the pen to
+A layer that is on has a pen on its row in the layers menu. Select the pen to
 open the layer's sheet. Its rows:
 
 - **Facts** lists the facts that the layer can show, each with an example
@@ -421,9 +420,9 @@ into view. The sheet takes the menu's place, in the menu's own box, so the
 cards stay in sight. Select `‹` to go back to the menu, or `×` to close. On
 the Mac, `Esc` goes back, and a second `Esc` closes the menu.
 
-![A layer's sheet on the Mac, in the eye's menu above Find](../assets/screenshots/projects-layer-sheet-wide-dark.png)
+![A layer's sheet on the Mac, in the layers menu above Find](../assets/screenshots/projects-layer-sheet-wide-dark.png)
 
-![A layer's sheet on a phone, in the eye's menu above the bottom row](../assets/screenshots/phone-layer-sheet.png){ width="320" }
+![A layer's sheet on a phone, in the layers menu above the bottom row](../assets/screenshots/phone-layer-sheet.png){ width="320" }
 
 ### Cards by project or by layer
 
@@ -431,7 +430,7 @@ The pivot chooses what each card stands for. It is a toggle with two
 halves: the lit half shows its word (**By project** or **By layer**; on a phone, **Project** or **Layer**), and the other half shows its icon.
 Click or tap either half to switch. The toggle is in the bottom row (on a
 narrow screen, at the opposite end of the row from the lane toggle) and at
-the head of the eye's menu's **Layers**. From Agents, a tap on the row's
+the head of the layers menu. From Agents, a tap on the row's
 toggle opens Projects as you left it.
 
 **Cards by project** shows the facts you select for each header and row.

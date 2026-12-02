@@ -124,7 +124,7 @@ script writes. A line above the checks says where the Focus comes from. When
 Simul cannot read one, the line says so, and its info button says what to
 do. See [Shown areas and Focus](areas-and-focus.md) for setup.
 
-To follow or stop following a Focus, open the eye in Find and choose the **Areas** tab.
+To follow or stop following a Focus, select **Find**: the areas show above its field.
 
 ## Use the keyboard
 

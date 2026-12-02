@@ -123,8 +123,8 @@ function Top.layers(ctx: C.ViewCtx): any
 		attrs = { ["aria-label"] = title },
 		actions = { click = act },
 	}), kids)
-	-- The layers themselves live in the view menu behind find's eye
-	-- (lib/view_menu.luau), which has this toggle too.
+	-- The layers themselves live in the view menu behind find's layers
+	-- button (lib/view_menu.luau), which has this toggle too.
 	return U.div("ar-layers", { if ctx.ui.search_open then U.keep_tap(toggle, act) else toggle }, "layers")
 end
 

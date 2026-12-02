@@ -15,9 +15,11 @@
 --           an older omp (0.133.0: the fleet's care card, which went) and
 --           the other thumb (the layers: the floating button, 0.193.0)
 --   find    the search's field in the row (Search.ROW): a tap raises the
---           keyboard and typing filters the lanes; ‹ or ⏎ keeps the filter
---           and opens the first match. No hold: it is a field, and a hold in
---           a field opened the pane's menu on the iPhone (Stencil item 21)
+--           keyboard with the areas over the field (lib/find_areas.luau),
+--           and typing folds them into find's eye and filters the lanes;
+--           ‹ or ⏎ keeps the filter and opens the first match. No hold: it
+--           is a field, and a hold in a field opened the pane's menu on the
+--           iPhone (Stencil item 21)
 --   new     ＋, the new-agent form; its search's field lies over it, so the
 --           tap raises the keyboard, and the row becomes ‹ and that field as
 --           find's does (user, 2026-11-11: "pop the keyboard to filter on
@@ -348,14 +350,16 @@ end
 -- jobs (user, 2026-11-11: "find/filter"); the phone draws the magnifier
 -- alone in a round button (0.98.0; user, 2026-11-12: icons "might look
 -- better than text"). A filter shows as a funnel and its text with its ×.
--- Open: the field alone, its × keeps the keyboard up.
+-- Open: the field alone, its × keeps the keyboard up. Before them, the
+-- layers' button (Projects) and find's eye, focus (lib/view_menu.luau).
 local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	local ui = ctx.ui
 	local buf = Search.buffer(ui)
 	local active = Search.active(ui)
 	local kids: { any } = {}
-	-- Find's eye opens the view menu: the layers and the areas (lib/view_menu.luau).
-	local scope = ViewMenu.eye(ctx, open, active)
+	local layers = ViewMenu.layers_button(ctx)
+	if layers ~= nil then table.insert(kids, layers) end
+	local scope = ViewMenu.eye(ctx, open)
 	if scope ~= nil then table.insert(kids, scope) end
 	if not open then
 		local look: { any } = { U.icon(if active then "funnel" else "search") }
@@ -380,7 +384,7 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 		table.insert(kids, U.ibutton("x", "x", "Clear Find (esc)", "search-clear", "ar-row-x"))
 	end
 	table.insert(kids, ViewMenu.inline(ctx))
-	return U.div("ar-row-find" .. (if open then " is-open" else "") .. (if active then " is-active" else "") .. (if scope ~= nil then " has-focus" else ""), kids, "find")
+	return U.div("ar-row-find" .. (if open then " is-open" else "") .. (if active then " is-active" else "") .. (if scope ~= nil or layers ~= nil then " has-focus" else ""), kids, "find")
 end
 
 -- New ----------------------------------------------------------------------------------

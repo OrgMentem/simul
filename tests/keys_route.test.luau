@@ -58,7 +58,7 @@ for _, view in { "agents", "projects" } do
 	add(view .. "/undo", held)
 	add(view .. "/focus-rest", context({ view = view }), "focus-rest")
 	for _, panel in { false, true } do
-		focus = context({ view = view, search_open = true, focus_panel = panel, layers_open = panel or nil })
+		focus = context({ view = view, search_open = true, focus_panel = panel })
 		add(view .. "/focus-search/" .. tostring(panel), focus, if panel then "focus" else "search")
 	end
 	add(view .. "/search", context({ view = view, search_open = true }), "search")

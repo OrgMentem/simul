@@ -7,7 +7,7 @@ With no areas or Focus configured, all agents stay visible.
 ## Choose areas in this window
 
 1. In **Settings → Projects → Areas**, create an area and add its folders.
-2. Select the eye at the start of **Find**. The menu opens at the **Areas** tab. In Find, `Tab` opens it too.
+2. Select **Find**. The areas show above its field: the area rows, then **Follow Focus**, **All** and **Choose**. In Find, `Tab` moves the keys to them.
 3. Pick **Choose** and select the areas to show. Pick **All** to show everything.
    Each window keeps its pick when Simul reloads.
 
@@ -15,10 +15,14 @@ When you have at least one area, **Projects** groups cards by area.
 Unmatched cards appear under **No area**.
 The folder of a closed session determines its area. Find returns matches
 only from the areas in view.
-On the [phone](phone.md), the eye opens the menu without the keyboard. In
-Agents the eye's menu holds the areas alone. The eye names the areas in
-view (on a phone, its accent says some areas are out of view), and an
-eye-off count says how many agents out of view need you.
+The areas fold into the eye in Find as you type, so the matches have the
+room. Select the eye to show the areas again, or to fold them. On the
+[phone](phone.md), the keyboard stays up while you choose. The eye names the
+areas in view (on a phone, its accent says some areas are out of view), and
+a count beside it says how many agents out of view need you. With Find
+closed, select the eye to open Find with the areas shown. On a phone with
+Find closed, only the count shows: a small slashed eye and the number on
+the outline of Find.
 
 ## Follow the Focus
 
@@ -32,9 +36,9 @@ Simul cannot read one.
     - On a Mac, give Tern Full Disk Access. See [Use the Mac's Focus](#use-the-macs-focus).
     - On Linux or Windows, use your own script. See [Use another tool](#use-another-tool).
 2. In **Settings → Projects → Focus**, choose which areas to show for each Focus.
-3. Turn on a Focus. Open the eye's **Areas** and choose **Follow Focus**.
+3. Turn on a Focus. Select **Find** and choose **Follow Focus** above its field.
    Look for the Focus name and badge. With no Focus on, **Follow Focus** is
-   dimmed, and the menu says why in place of the area rows. You can still
+   dimmed, and the areas say why in place of the area rows. You can still
    choose it, and every agent shows until a Focus comes on. Choose **All**
    or **Choose** to see the area rows.
 
@@ -42,21 +46,21 @@ A Focus with no selected areas shows everything. Agents with no area stay
 visible when you follow a Focus.
 
 When a Focus comes on or ends, the view follows it again, also after you
-picked **All** or **Choose**. The Areas menu then says which Focus came on
-and offers **Stop following Focus**, which gives your view back. This also
+picked **All** or **Choose**. The areas above Find then say which Focus came on
+and offer **Stop following Focus**, which gives your view back. This also
 applies to a Focus that changed while Simul was reloading.
 
 ## Stop following the Focus
 
-The Areas menu offers **Stop following Focus** where following changes your
-view: as soon as you pick **All** or **Choose** while you follow (the menu
-says that your pick lasts until your Focus changes), when a Focus change ends
+The areas above Find offer **Stop following Focus** where following changes your
+view: as soon as you pick **All** or **Choose** while you follow (they
+say that your pick lasts until your Focus changes), when a Focus change ends
 your **All** or **Choose**, and while no Focus is on. Select it to turn
 following off. Your **All** or **Choose** stays, or Simul starts at **All**.
 Focus changes then no longer change your view, and your choice stays when
 Simul reloads. Use `e` to switch between **All** and your last **Choose**.
 
-The eye's **Areas** tab always offers **Follow Focus**, **All** and **Choose**.
+The areas above Find always offer **Follow Focus**, **All** and **Choose**.
 Select **Follow Focus** to turn following on again. Following on or off
 applies to every window.
 Choose **Edit mapping** to open [**Settings → Projects → Focus**](settings.md#focus) without changing whether Simul follows Focus.

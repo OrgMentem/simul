@@ -1,7 +1,7 @@
 --!strict
 -- Each layer's sheet (dev/composable-projects-view.md, "Layer views";
 -- user, 2026-11-21, of the layer-views prototype: "3"). The layers
--- themselves live in the view menu behind find's eye (lib/view_menu.luau):
+-- themselves live in the view menu behind find's layers button (lib/view_menu.luau):
 -- a row's pen opens that layer's sheet in the menu's place, in the menu's
 -- own box: its card in cards by layer, then where each of its facts shows
 -- on project cards and its options (lib/v_layer_values.luau). ‹ goes back
@@ -114,13 +114,12 @@ function Sheet.act(ui: any, act: string, value: string): string?
 			require("./v_layer_shapes").toggle(ui, value)
 			return nil
 		end
-		-- The menu's own values: its tabs and the sort.
+		-- The menu's own values: the sort.
 		if require("./view_menu").act(ui, value) then return nil end
-		-- `menu` (the eye) opens or closes the menu, opening at Areas;
-		-- `close` closes it.
+		-- `menu` (the layers' button) opens or closes the menu; `close`
+		-- closes it.
 		local open = if value == "close" then false else ui.layers_open ~= true
 		ui.layers_open = if open then true else nil
-		if open then ui.vm_tab = nil end
 		ui.layer_edit = nil
 		return nil
 	end

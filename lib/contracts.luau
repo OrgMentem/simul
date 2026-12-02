@@ -1605,17 +1605,18 @@ export type Ui = {
 	-- the layer's suggestion; the layers' order (lib/layer_views.luau). Saved.
 	layer_views: { [string]: { shape: string?, head: { string }?, row: { string }?, start: { string }?, opts: { [string]: string }?, place: string? } }?,
 	layer_order: { string }?,
-	-- The view menu (lib/view_menu.luau): it is up, its tab ("layers" or
-	-- "areas"), the sort's list is open, the sort's pick count and time
-	-- (the chip's pop), the layer rows' order for a drop, and the layer
-	-- whose sheet is open in its place.
+	-- The view menu (lib/view_menu.luau): it is up, the sort's list is open,
+	-- the sort's pick count and time (the chip's pop), the layer rows' order
+	-- for a drop, and the layer whose sheet is open in its place.
 	layers_open: boolean?,
-	vm_tab: string?,
 	vm_sort_open: boolean?,
 	vm_sort_n: number?,
 	vm_sort_at: number?,
 	vm_drag_ids: { string }?,
 	layer_edit: string?,
+	-- The areas over find (lib/find_areas.luau): shown, or folded into
+	-- find's eye. Never saved.
+	find_areas: any?,
 	-- The project cards' sort (lib/project_sort.luau): its key and whether
 	-- it runs the other way. Saved (`sort`).
 	vm_sort: string?,

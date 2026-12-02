@@ -77,18 +77,19 @@
 .ar-fc-name { min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* With a count of agents out of view that need you, the row has no room for
    the words below 760 px: they went to a lone "…" (user, 2026-11-25). The
-   count stays; the words come back in the menu's Follow Focus tab. */
+   count stays; the focus line over find names the mode. */
 @media (max-width: 760px) { .ar-fc-scope.has-need .ar-fc-name { display: none; } }
 .ar-app .ar-row .ar-fbadge { width: 16px; height: 16px; }
 .ar-app .ar-row .ar-fbadge .sf-icon { width: 10px; height: 10px; color: inherit; }
-.ar-fc-eye, .ar-fc-need { display: flex; flex: none; align-items: center; gap: 3px; }
-.ar-fc-need { color: var(--sf-c-warning); font: 600 12px/1 var(--sans); }
+.ar-fc-eye { display: flex; flex: none; align-items: center; gap: 3px; }
 .ar-app .ar-fc-scope > .sf-icon { width: 11px; height: 11px; color: var(--t3); }
-.ar-app .ar-fc-need .sf-icon { width: 12px; height: 12px; }
-/* Atop the area rows, over the gap under the tabs (view-menu.css places it):
-   no height of its own (user, 2026-11-25: "no new row of height"). */
-.ar-fc-note { position: absolute; left: 0; right: 0; z-index: 1; overflow: hidden; padding: 0 10px; background: rgb(from var(--pop-bg) r g b / 100%); color: var(--t3); font: 11px/13px var(--sans); text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
-.ar-info.is-open ~ .ar-fc-note { display: none; }
+/* The eye's count of agents out of view that need you, quiet: you chose
+   the focus (user, 2026-12-02). A phone with find closed draws it as
+   `.ar-fc-hid` on Find's outline instead (view-menu.css). */
+.ar-fc-n { color: var(--t3); font: 600 11px/1 var(--sans); }
+.ar-fc-hid { display: none; }
+/* What is out of view, atop the area rows: one quiet line. */
+.ar-fc-note { flex: none; overflow: hidden; padding: 2px 10px 6px; color: var(--t3); font: 11px/13px var(--sans); text-overflow: ellipsis; white-space: nowrap; }
 .ar-app .ar-row .has-focus .ar-row-look { padding-left: 10px; }
 .ar-app .ar-row .has-focus .ar-row-field:not(.is-closed) .sf-input { padding-left: 10px; }
 @media (max-width: 640px) {
@@ -107,7 +108,7 @@
 }
 /* end short copy */
 
-/* The areas' parts, in the view menu's Areas tab (view-menu.css). */
+/* The areas' parts, over find (view-menu.css places them). */
 .ar-fc-top { display: flex; flex: none; align-items: center; gap: 4px; padding-bottom: 6px; }
 .ar-fc-lens { display: flex; flex: 1 1 0; min-width: 0; height: 36px; padding: 2px; box-sizing: border-box; border-radius: var(--ar-ri); background: var(--well); }
 .ar-app .ar-fc-seg.ar-fc-seg { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 100%; padding: 0 7px; border-radius: 8px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }

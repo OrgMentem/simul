@@ -358,7 +358,7 @@ local function tap(node)
 end
 tap(head.c[1])
 local picker = Fake.by_key(Fake.by_key(tree(flat_ctx), "grid-sort"), "sortpop")
-check("opening the grid sort leaves the eye menu closed", picker.p.attrs["aria-label"] == "Sort projects by"
+check("opening the grid sort leaves the layers menu closed", picker.p.attrs["aria-label"] == "Sort projects by"
 	and not flat_ctx.ui.layers_open)
 tap(Fake.by_key(picker, "name"))
 local sorted = tree(flat_ctx)

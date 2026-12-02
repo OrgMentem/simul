@@ -1,6 +1,8 @@
 --!nonstrict
 local F = require("../lib/focus_controls")
 local VM = require("../lib/view_menu")
+local FindAreas = require("../lib/find_areas")
+local TextEdit = require("../lib/textedit")
 local Info = require("../lib/info")
 local Search = require("../lib/search")
 local U = require("../lib/ui")
@@ -24,20 +26,6 @@ local function action(node) return node.p.actions and node.p.actions.click end
 local function keep(node,act)
 	return Fake.by_key(node,"keep-"..act)~=nil
 end
--- Find's eye: a plain button (no keyboard) that opens the view menu, with
--- the count of hidden agents that need you.
-local eye=VM.eye(ctx,false,false)
-check("eye in Agents while areas are on",eye~=nil and r.focus_counts.hidden>0)
-check("eye opens the view menu with its own tap",action(eye)=="layers=menu" and not keep(eye,"fc-open"))
-check("eye shows raw unique hidden need",#Fake.by_class(eye,"ar-fc-need")==1 and string.find(Fake.text(eye),tostring(r.focus_counts.need),1,true)~=nil)
--- The menu opened from the eye: plain buttons.
-r.ui.layers_open=true
-local plain=VM.panel(ctx)
-check("eye's menu shows the areas alone in Agents",plain~=nil and Fake.by_key(plain,"areas")~=nil and Fake.by_key(plain,"tabs")==nil)
-check("eye's menu rows are plain buttons",action(Fake.by_key(plain,"r1"))=="focus-area=dev" and not keep(plain,"focus-area=dev"))
-Search.Focus.change(r,"focus-all"); ctx=refresh()
-r.ui.layers_open=nil
-r.ui.search_open=true; ctx=refresh()
 local calls, focuses={},{}
 local function run(act,value,n,key)
 	table.insert(calls,{act,value,n,key})
@@ -46,9 +34,40 @@ local function run(act,value,n,key)
 end
 local function focus(path) table.insert(focuses,path or "field") end
 local function act(name,value,n,key) return F.act(ctx,name,value,n,key,run,focus) end
--- ⇥ from find: the menu at Areas, its controls keep the keyboard.
+-- One render's look at find (roster.luau `render_main`).
+local function sync(now) return FindAreas.sync(r.ui,r.ui.search_open==true,Search.buffer(r.ui).text,now or 0) end
+-- Find's eye with find closed: focus, and the count of hidden agents that
+-- need you in quiet ink (a phone draws it as the badge on Find's outline).
+-- Its tap opens find with the areas over the field: a keep-typing field,
+-- so the keyboard comes up, and no click.
+local eye=VM.eye(ctx,false)
+check("eye in Agents while areas are on",eye~=nil and r.focus_counts.hidden>0 and r.focus_counts.need>0)
+check("closed eye's tap opens find, keeping the keyboard",keep(eye,"fc-ffo") and action(eye)==nil)
+check("eye counts the hidden need quietly",Fake.text(Fake.by_class(eye,"ar-fc-n")[1])==tostring(r.focus_counts.need) and #Fake.by_class(eye,"ar-fc-warning")==0)
+check("eye carries the phone's badge with the same count",string.find(Fake.text(Fake.by_class(eye,"ar-fc-hid")[1]),tostring(r.focus_counts.need),1,true)~=nil)
+act("fc-ffo"); sync()
+check("find opens with the areas over its field",r.ui.search_open and calls[#calls][1]=="search" and FindAreas.shown(r.ui))
+local up=VM.panel(ctx)
+local sec=Fake.by_key(up,"areas")
+check("the areas: the note, the rows, then the focus line nearest the field",sec~=nil and #sec.c==3
+	and sec.c[1].p.key=="note" and sec.c[2].p.key=="list" and sec.c[3].p.key=="top")
+check("the areas take no click: a click after a field's focus closes find",action(up)==nil and #Fake.by_class(up,"ar-keep-back")>0)
+check("their rows keep the keyboard",keep(Fake.by_key(up,"r1"),"focus-area=dev") and action(Fake.by_key(up,"r1"))==nil)
+local open_eye=VM.eye(ctx,true)
+check("open eye folds them, keeping the keyboard",keep(open_eye,"fc-ff") and Fake.has_class(open_eye,"is-on"))
+act("fc-ff")
+check("its tap folds them: drawn folding once, then gone",sync(0)==true and Fake.has_class(VM.panel(ctx),"is-folding")
+	and sync(FindAreas.FOLD_MS)==false and VM.panel(ctx)==nil and not Fake.has_class(VM.eye(ctx,true),"is-on"))
+act("fc-ff"); sync()
+check("a second tap unfolds them",FindAreas.shown(r.ui) and VM.panel(ctx)~=nil and not Fake.has_class(VM.panel(ctx),"is-folding"))
+Search.Focus.change(r,"focus-all"); ctx=refresh()
+-- ⇥ from find: the keys' cursor in the areas, over text that folded them.
+TextEdit.set(Search.buffer(r.ui),"zz"); sync(0); sync(FindAreas.FOLD_MS)
+check("text folds the areas",VM.panel(ctx)==nil)
 act("fc-open")
-check("tab opens the menu's areas with the lens cursor",F.open(ctx) and r.ui.layers_open==true and r.ui.vm_tab=="areas" and r.ui.focus_cursor==0 and r.ui.focus_override==nil)
+check("tab puts the lens cursor in the areas",F.open(ctx) and r.ui.focus_cursor==0 and r.ui.focus_override==nil and r.ui.layers_open==nil
+	and VM.panel(ctx)~=nil and Fake.has_class(VM.eye(ctx,true),"is-on"))
+TextEdit.set(Search.buffer(r.ui),""); sync()
 local tree=VM.panel(ctx)
 for _,name in {"focus-follow","focus-all","focus-choose","info=areas","fc-map"} do check("field control "..name,keep(tree,name)) end
 for i,row in r.focus_counts.areas do
@@ -68,29 +87,29 @@ act("fc-lens","1"); check("dock lens direction calls All",calls[#calls][1]=="foc
 act("fc-lens","1"); check("lens arrow calls Choose",calls[#calls][1]=="focus-choose")
 act("fc-move","1"); check("down moves into the menu's first area",r.ui.focus_cursor==1 and focuses[#focuses]=="main.app.row.find.vm.areas.list.inner.r1")
 act("fc-activate"); check("space calls area and stays",calls[#calls][1]=="focus-area" and calls[#calls][2]=="dev" and F.open(ctx))
-act("fc-activate","close"); check("enter calls area and closes the menu",calls[#calls][1]=="focus-area" and not F.open(ctx) and r.ui.layers_open==nil and focuses[#focuses]=="field")
-act("fc-open"); act("fc-close"); check("close returns field",not F.open(ctx) and r.ui.layers_open==nil and r.ui.search_open and focuses[#focuses]=="field")
+act("fc-activate","close"); check("enter calls area and ends the cursor",calls[#calls][1]=="focus-area" and not F.open(ctx) and focuses[#focuses]=="field")
+act("fc-open"); act("fc-close"); check("close returns field",not F.open(ctx) and r.ui.search_open and focuses[#focuses]=="field")
 act("fc-open"); check("second open resets lens cursor",F.open(ctx) and r.ui.focus_cursor==0)
 act("fc-move",nil,-1); check("up wraps to Edit mapping",r.ui.focus_cursor==#r.focus_counts.areas+2)
 check("the cursor marks Edit mapping",string.find(Fake.by_key(VM.panel(ctx),"map").p.class or "","is-cur",1,true)~=nil)
 act("fc-move",nil,-1); act("fc-activate")
 check("no area keyboard toggles All",calls[#calls][1]=="focus-toggle-all")
 act("fc-type",nil,nil,{name="x",text="x"})
-check("other key returns to search only",not F.open(ctx) and r.ui.layers_open==nil and calls[#calls][1]=="search-edit")
-act("fc-open"); act("fc-open"); check("tab again closes the menu",not F.open(ctx) and r.ui.layers_open==nil)
+check("other key returns to search only",not F.open(ctx) and calls[#calls][1]=="search-edit")
+act("fc-open"); act("fc-open"); check("tab again ends the cursor",not F.open(ctx))
 act("fc-open"); act("fc-map")
 check("Edit mapping opens the Focus table in Settings › Projects",calls[#calls][1]=="sheet-settings" and calls[#calls][2]=="projects.focus" and not F.open(ctx))
 for _,bad in {"unmapped","domains"} do
 	r.focus_override=nil; list.focus={mode=if bad=="unmapped" then "Work" else nil,view=nil,how=bad,direct=if bad=="domains" then {"missing"} else nil,unknown=if bad=="domains" then {"missing"} else nil}
-	ctx=refresh(); r.ui.search_open=true; r.ui.focus_panel=true; r.ui.layers_open=true
-	check(bad.." eye has no warning",#Fake.by_class(VM.eye(ctx,true,false),"ar-fc-warning")==0 and #Fake.by_class(VM.eye(ctx,true,false),"ar-fc-need")==0)
+	ctx=refresh(); r.ui.search_open=true; r.ui.focus_panel=true
+	check(bad.." eye has no warning",#Fake.by_class(VM.eye(ctx,true),"ar-fc-warning")==0)
 	check(bad.." lens has no warning",#Fake.by_class(VM.panel(ctx),"ar-fc-warning")==0 and #Fake.by_class(VM.panel(ctx),"ar-fc-seg")==3)
 	local note=#Fake.by_class(VM.panel(ctx),"ar-fc-note")
 	if bad=="unmapped" then check("unmapped Focus is by design: no note",note==0)
 	else check(bad.." list says why",note==1 and string.find(Fake.text(VM.panel(ctx)),"showing all areas",1,true)~=nil) end
 	for _,row in r.focus_counts.areas do check(bad.." row in view",row.in_view) end
 end
-list=copy(list); list.focus={mode=nil,view=nil,how="absent"}; list.focus_areas_file=nil; r.list=list; ctx=refresh(); r.ui.focus_panel=true; r.ui.layers_open=true
+list=copy(list); list.focus={mode=nil,view=nil,how="absent"}; list.focus_areas_file=nil; r.list=list; ctx=refresh(); r.ui.focus_panel=true
 check("no areas file has no area rows",#r.focus_counts.areas==0)
 local segs=Fake.by_class(VM.panel(ctx),"ar-fc-seg")
 check("no Focus on: Follow Focus stays, dimmed, beside All and Choose",#segs==3 and Fake.has_class(segs[1],"is-dim") and not Fake.has_class(segs[2],"is-dim"))
@@ -99,28 +118,28 @@ local hint=Fake.by_class(VM.panel(ctx),"ar-fc-hint")
 check("dimmed Follow Focus: its reason stands in place of the area rows",#hint==1 and string.find(Fake.text(hint[1]),"No program reports your Focus yet",1,true)~=nil and #Fake.by_class(VM.panel(ctx),"ar-fc-row")==0)
 check("dimmed Follow Focus offers to stop following",string.find(Fake.text(VM.panel(ctx)),"Stop following Focus",1,true)~=nil)
 for _,block in {"sheet","page","closed"} do
-	r.ui.sheet=nil; r.ui.page=nil; r.ui.search_open=true; r.ui.focus_panel=true; r.ui.layers_open=true
+	r.ui.sheet=nil; r.ui.page=nil; r.ui.search_open=true; r.ui.focus_panel=true
 	if block=="sheet" then r.ui.sheet={kind="keys"} elseif block=="page" then r.ui.page={} else r.ui.search_open=false end
 	check(block.." gives the keys back",not F.open(ctx))
 end
-r.ui.sheet=nil; r.ui.page=nil; r.ui.layers_open=nil
+r.ui.sheet=nil; r.ui.page=nil
 
 -- 0.234.0: a Focus change that ends All says so and offers to stop following.
 list=copy(sample.list); for _,a in list.agents do a.areas={"dev"} end
 list.focus_home="/test"; list.focus_areas_file='{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}'
 list.focus={mode="Work",view={"dev"},how="mode"}; r.list=list; r.settings={}; ctx=refresh()
-r.ui.search_open=nil; r.ui.focus_panel=nil; r.ui.layers_open=true
+r.ui.search_open=true; r.ui.focus_panel=nil; r.ui.find_areas=nil; sync()
 check("no note while nothing ended",#Fake.by_class(VM.panel(ctx),"ar-fc-ended")==0)
 Search.Focus.change(r,"focus-all"); ctx=refresh()
 -- 0.244.0: a pick while following lasts until the Focus changes, and the
--- menu offers to keep it at once.
-local keep=Fake.by_class(VM.panel(ctx),"ar-fc-ended")
-check("All while following says it lasts until the Focus changes, and its button stops following",#keep==1
-	and string.find(Fake.text(keep[1]),"until your Focus changes",1,true)~=nil and action(Fake.by_key(keep[1],"stop"))=="focus-stop")
+-- areas offer to keep it at once, as a keep-typing field like the rest.
+local kept=Fake.by_class(VM.panel(ctx),"ar-fc-ended")
+check("All while following says it lasts until the Focus changes, and its button stops following",#kept==1
+	and string.find(Fake.text(kept[1]),"until your Focus changes",1,true)~=nil and keep(Fake.by_key(kept[1],"stop"),"focus-stop"))
 list.focus={mode="Personal",view={"pim"},how="mode"}; ctx=refresh()
 local ended=Fake.by_class(VM.panel(ctx),"ar-fc-ended")
 check("the note names the Focus that came on",#ended==1 and string.find(Fake.text(ended[1]),"Personal came on",1,true)~=nil)
-check("its button stops following",Fake.by_key(ended[1],"stop")~=nil and action(Fake.by_key(ended[1],"stop"))=="focus-stop")
+check("its button stops following",Fake.by_key(ended[1],"stop")~=nil and keep(Fake.by_key(ended[1],"stop"),"focus-stop"))
 Search.Focus.change(r,"focus-follow"); ctx=refresh()
 check("any pick drops the note",#Fake.by_class(VM.panel(ctx),"ar-fc-ended")==0)
 

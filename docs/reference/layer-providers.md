@@ -644,7 +644,7 @@ The totals above the layer's table show:
   the folder was renamed or moved. The layer counts only the memories that
   have no other tag, because no session recalls them. The layer finds the
   live folders in Simul's projects and in omp's session store. When there
-  are orphans, the card's header has **Fix orphan tags**. It drafts a
+  are orphan tags, the card's header has **Fix orphan tags**. It drafts a
   first message that lists each orphan tag, its counts and the folders
   where omp used it.
 

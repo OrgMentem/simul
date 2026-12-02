@@ -1,11 +1,7 @@
 /* Design S: choices belong to the existing context line, never a new band.
    The note's title prefixes (lib/v_cold.luau V.line) mark a cold line. */
-[data-surface^='plugin.simul.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='Cold ·'],
-[data-surface^='plugin.simul.'] .ar-card.is-open > .sf-meter[data-role^='ar.context'][title^='Summary ·'] { cursor: pointer; pointer-events: auto; }
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context'][title^='Cold ·'] .sf-mt-total,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context.neutral'][title^='Cold ·'] .sf-mt-total,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context'][title^='Summary ·'] .sf-mt-total,
-[data-surface^='plugin.simul.'] .sf-meter[data-role='ar.context.neutral'][title^='Summary ·'] .sf-mt-total { display: block; color: var(--sf-c-warning); opacity: 1; }
+[data-surface^='plugin.simul.'] .ar-card.is-open > .sf-meter[data-role^='ar.context']:is([title^='Cold ·'],[title^='Summary ·']) { cursor: pointer; pointer-events: auto; }
+[data-surface^='plugin.simul.'] .sf-meter:is([data-role='ar.context'],[data-role='ar.context.neutral']):is([title^='Cold ·'],[title^='Summary ·']) .sf-mt-total { display: block; color: var(--sf-c-warning); opacity: 1; }
 .ar-cold-anchor { position: relative; flex: none; height: 0; overflow: visible; z-index: 20; }
 .sf-region.sf-region button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer; }
 
@@ -78,10 +74,14 @@
 	.ar-card.has-cold-held > .ar-card-body { flex: 1 1 0; max-height: none; }
 }
 
-/* With the summary the choices are omp's ask drawer in the open card
-   (lib/v_cold.luau ask_drawer). Tern's stylesheet draws omp's drawer by role;
-   these rules only place it and give back what the roster's button reset takes
-   from omp's buttons outside a dock. */
+/* With the summary the choices sit in the open card in omp's ask drawer's
+   shape (lib/v_cold.luau ask_drawer). Tern's stylesheet draws its parts by
+   role; these rules place it and give back what the roster's button reset
+   takes from omp's buttons outside a dock. The drawer itself has its own
+   role (`ar.cold.ask`), not omp's `omp.editor.ask`: on the phone a tap on
+   anything in an `omp.editor.ask` but a list row raised the keyboard, a
+   tab too (user, 2026-12-02: "only pops on tapping a tab"). So the frame
+   takes the fill Tern gives `omp.editor.ask` (its `light-dark()` below). */
 /* A card shorter than the drawer (a phone) keeps the drawer inside it: the
    card's text gives way first, down to the 18 px the context line fades
    over (cards.css; with none the line would cover the card's reason row),
@@ -110,11 +110,12 @@
 /* The bottom scroll padding keeps a revealed row above the sticky buttons
    (lib/v_cold.luau show_row): a short card (the keyboard up) put a step's
    picked row under them, with only its tabs and question in sight. */
-.ar-cold-ask > .sf-col[data-role='omp.editor.ask'] {
+.ar-cold-ask > .sf-col[data-role='ar.cold.ask'] {
 	flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 0 0 64px;
 	gap: 10px; margin: 0; padding: 10px 6px 0; border: 0; border-radius: 0; box-shadow: none;
+	background: light-dark(rgb(from var(--pop-bg) r g b / 100%), var(--raise));
 }
-.ar-cold-ask > .sf-col[data-role='omp.editor.ask'] > .sf-row[data-role='omp.actions']:last-child {
+.ar-cold-ask > .sf-col[data-role='ar.cold.ask'] > .sf-row[data-role='omp.actions']:last-child {
 	position: sticky; bottom: 0; z-index: 1; flex: none; background: inherit;
 	flex-wrap: nowrap; justify-content: flex-end; gap: 8px; margin: 2px -6px 0; padding: 10px; box-shadow: inset 0 1px 0 var(--l1);
 }

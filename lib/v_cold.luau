@@ -659,9 +659,12 @@ local function popup(ctx: any, agent: any, f: Cold.Facts): { any }
 end
 
 -- The choices of a card with the idle summary, in the open card as omp's ask
--- drawer draws a question: its node kinds and roles (`omp.editor.ask`,
--- `omp.ask.questions`, `omp.ask.option`, `omp.ask.answers`, `omp.btn`, …), so
--- Tern draws it as omp's drawer. Its steps:
+-- drawer draws a question: its node kinds and roles (`omp.ask.questions`,
+-- `omp.ask.option`, `omp.ask.answers`, `omp.btn`, …), so Tern draws its
+-- parts as omp's. The drawer's own role is `ar.cold.ask`, not omp's
+-- `omp.editor.ask`: on the phone a tap in an `omp.editor.ask` (a tab, the
+-- question, a button; not a list row) raised the keyboard (cold.css). Its
+-- steps:
 --   warm    only while the full context is still cached (Facts.undo, the
 --           cache line's dotted stretch): it, or the summary. The full
 --           context ends the choice: no role, no method.
@@ -980,7 +983,7 @@ local function ask_drawer(ctx: any, agent: any, f: Cold.Facts): any
 		table.insert(acts, ask_button("done", if held then "Send" else "Done", if ready ~= nil then "cold-pick=" .. pane .. ":" .. ready else nil, true))
 	end
 	table.insert(kids, U.node("row", { key = "actions", role = "omp.actions" }, acts))
-	return U.div("ar-cold-ask", { U.node("col", { key = "drawer", role = "omp.editor.ask" }, kids) }, "quick")
+	return U.div("ar-cold-ask", { U.node("col", { key = "drawer", role = "ar.cold.ask" }, kids) }, "quick")
 end
 
 -- An answer, from a tap or the keys; it moves on to the next step, as omp's

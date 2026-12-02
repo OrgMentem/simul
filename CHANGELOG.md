@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.314.5
+
+- **A step's tab no longer raises the phone's keyboard.** In the cold
+  choices, a tap on a tab, the question or a button raised the iPhone's
+  keyboard, and the short card then hid the choices. Only an option row
+  left it down. The drawer now carries a role of its own instead of omp's
+  editor role, which made Tern take any other tap in it for typing.
+
 ## Changes in 0.314.4
 
 - **The cold choices stay in view on a short card.** With the phone's

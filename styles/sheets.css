@@ -722,10 +722,9 @@
 	}
 }
 
-/* The settings lists that Tern's `drag` reorders (quick actions, spheres:
-   lib/v_quick.luau, lib/spheres_editor.luau): a column with the body's gap,
-   each row with the eye menu's grip (view-menu.css `.ar-grip`), on the Mac
-   and the phone alike. */
+/* The Settings quick actions list (lib/v_quick.luau): a column with the
+   body's gap. Tern's drag uses the eye menu's grip (view-menu.css `.ar-grip`)
+   on the Mac and the phone. */
 .ar-set-drag { display: flex; flex-direction: column; gap: inherit; }
 
 /* Spheres (lib/spheres_editor.luau). */
@@ -735,20 +734,8 @@
 .ar-bx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .sf-region.sf-region .ar-naf-pill.is-on { border: 1px solid var(--sf-c-accent); color: var(--t1); }
 .ar-bx-bad { color: var(--sf-c-error); }
-.ar-bx-pair { flex-wrap: wrap; }
-.ar-bx-pair > .ar-bx-f { flex: 1 1 100px; }
 /* The sphere source's label and its ⓘ, on one line. */
 .ar-set-b.ar-bx-lab { flex-direction: row; align-items: center; gap: 6px; }
-/* A phone: the name, its chip and buttons on one line, the folder under them at full width. */
-@media (max-width: 520px) {
-	.ar-bx-pair > .ar-bx-f { order: 1; flex: 1 1 100%; }
-	.ar-bx-pair > .ar-bx-f:first-child { order: 0; flex: 1 1 0; }
-	.sf-region.sf-region .ar-bx-pair > .ar-set-r { align-items: center; }
-}
-.ar-bx-switch { display: flex; align-items: center; gap: 12px; min-height: 34px; }
-.ar-bx-switch.is-repo { padding-left: 12px; border-left: 2px solid var(--l2); }
-.ar-bx-switch .is-action { cursor: pointer; }
-.ar-bx-switch .is-action:hover .ar-set-l { color: var(--sf-c-accent); }
 
 /* The classifier model row (lib/model_pick.luau): label and hint on the left,
    the field (its preview shows the choice and the model a role names) and

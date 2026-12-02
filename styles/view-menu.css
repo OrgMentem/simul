@@ -24,7 +24,6 @@
 .ar-vm-head { position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px 0 2px; }
 /* Both sort lists' heads (Sort projects by, Sort lines by): sentence case. */
 .ar-vm-h { flex: 1 1 auto; color: var(--t3); font: 600 11.5px/1 var(--sans); }
-.ar-vm-head > .ar-fill { flex: 1 1 auto; }
 @keyframes ar-vm-pop {
 	0% { background: rgb(from var(--accent) r g b / 55%); transform: scale(1.08); }
 	30% { background: rgb(from var(--accent) r g b / 40%); transform: none; }

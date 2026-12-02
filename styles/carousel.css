@@ -178,262 +178,124 @@
    headers), under the z order below, so the open card is over the cards
    that pass behind it. */
 .sf-region.sf-region .ar-lane {
-	& .ar-card.cs.cs-from-o0.cs-roll-a {
-		animation: ar-cs-card-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 1;
+		--cs-from-transform: none;
 	}
-	& .ar-card.cs.cs-from-a1.cs-roll-a {
-		animation: ar-cs-card-a-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(4px) scale(0.955);
 	}
-	& .ar-card.cs.cs-from-a2.cs-roll-a {
-		animation: ar-cs-card-a-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(10px) scale(0.91);
 	}
-	& .ar-card.cs.cs-from-a3.cs-roll-a {
-		animation: ar-cs-card-a-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(18px) scale(0.87);
 	}
-	& .ar-card.cs.cs-from-b1.cs-roll-a {
-		animation: ar-cs-card-a-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(-4px) scale(0.955);
 	}
-	& .ar-card.cs.cs-from-b2.cs-roll-a {
-		animation: ar-cs-card-a-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(-10px) scale(0.91);
 	}
-	& .ar-card.cs.cs-from-b3.cs-roll-a {
-		animation: ar-cs-card-a-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(-18px) scale(0.87);
 	}
-	& .ar-card.cs.cs-from-o0.cs-roll-b {
-		animation: ar-cs-card-b-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
+		animation: ar-cs-lane-a 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
-	& .ar-card.cs.cs-from-a1.cs-roll-b {
-		animation: ar-cs-card-b-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs.cs-from-a2.cs-roll-b {
-		animation: ar-cs-card-b-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs.cs-from-a3.cs-roll-b {
-		animation: ar-cs-card-b-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs.cs-from-b1.cs-roll-b {
-		animation: ar-cs-card-b-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs.cs-from-b2.cs-roll-b {
-		animation: ar-cs-card-b-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs.cs-from-b3.cs-roll-b {
-		animation: ar-cs-card-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
+		animation: ar-cs-lane-b 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
 }
 .sf-region.sf-region .ar-lane.is-idle {
-	& .ar-card.cs.cs-from-o0.cs-roll-a {
-		animation: ar-cs-idle-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 1;
+		--cs-from-transform: none;
 	}
-	& .ar-card.cs.cs-from-a1.cs-roll-a {
-		animation: ar-cs-idle-a-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(2px) scale(0.955);
 	}
-	& .ar-card.cs.cs-from-a2.cs-roll-a {
-		animation: ar-cs-idle-a-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(5px) scale(0.91);
 	}
-	& .ar-card.cs.cs-from-a3.cs-roll-a {
-		animation: ar-cs-idle-a-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(9px) scale(0.87);
 	}
-	& .ar-card.cs.cs-from-b1.cs-roll-a {
-		animation: ar-cs-idle-a-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(-2px) scale(0.955);
 	}
-	& .ar-card.cs.cs-from-b2.cs-roll-a {
-		animation: ar-cs-idle-a-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(-5px) scale(0.91);
 	}
-	& .ar-card.cs.cs-from-b3.cs-roll-a {
-		animation: ar-cs-idle-a-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(-9px) scale(0.87);
 	}
-	& .ar-card.cs.cs-from-o0.cs-roll-b {
-		animation: ar-cs-idle-b-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
+		animation: ar-cs-lane-a 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
-	& .ar-card.cs.cs-from-a1.cs-roll-b {
-		animation: ar-cs-idle-b-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs.cs-from-a2.cs-roll-b {
-		animation: ar-cs-idle-b-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs.cs-from-a3.cs-roll-b {
-		animation: ar-cs-idle-b-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs.cs-from-b1.cs-roll-b {
-		animation: ar-cs-idle-b-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs.cs-from-b2.cs-roll-b {
-		animation: ar-cs-idle-b-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs.cs-from-b3.cs-roll-b {
-		animation: ar-cs-idle-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
+		animation: ar-cs-lane-b 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
 }
 .sf-region.sf-region .ar-pbox {
-	& .cs.cs-from-o0.cs-roll-a {
-		animation: ar-cs-line-a-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .cs.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 1;
+		--cs-from-transform: none;
 	}
-	& .cs.cs-from-a1.cs-roll-a {
-		animation: ar-cs-line-a-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .cs.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(1px) scale(0.955);
 	}
-	& .cs.cs-from-a2.cs-roll-a {
-		animation: ar-cs-line-a-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .cs.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(3px) scale(0.91);
 	}
-	& .cs.cs-from-a3.cs-roll-a {
-		animation: ar-cs-line-a-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .cs.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(6px) scale(0.87);
 	}
-	& .cs.cs-from-b1.cs-roll-a {
-		animation: ar-cs-line-a-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .cs.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(-1px) scale(0.955);
 	}
-	& .cs.cs-from-b2.cs-roll-a {
-		animation: ar-cs-line-a-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .cs.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(-3px) scale(0.91);
 	}
-	& .cs.cs-from-b3.cs-roll-a {
-		animation: ar-cs-line-a-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .cs.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
+		--cs-from-opacity: 0.85;
+		--cs-from-transform: translateY(-6px) scale(0.87);
 	}
-	& .cs.cs-from-o0.cs-roll-b {
-		animation: ar-cs-line-b-o0 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
+		animation: ar-cs-line-a 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
-	& .cs.cs-from-a1.cs-roll-b {
-		animation: ar-cs-line-b-a1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .cs.cs-from-a2.cs-roll-b {
-		animation: ar-cs-line-b-a2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .cs.cs-from-a3.cs-roll-b {
-		animation: ar-cs-line-b-a3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .cs.cs-from-b1.cs-roll-b {
-		animation: ar-cs-line-b-b1 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .cs.cs-from-b2.cs-roll-b {
-		animation: ar-cs-line-b-b2 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .cs.cs-from-b3.cs-roll-b {
-		animation: ar-cs-line-b-b3 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
+		animation: ar-cs-line-b 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 	}
 }
-@keyframes ar-cs-card-a-o0 {
-	from { opacity: 1; transform: none; translate: 0 calc(var(--j) * var(--h)); }
+@keyframes ar-cs-lane-a {
+	from { opacity: var(--cs-from-opacity); transform: var(--cs-from-transform); translate: 0 calc(var(--j) * var(--h)); }
 }
-@keyframes ar-cs-card-a-a1 {
-	from { opacity: 0.85; transform: translateY(4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
+@keyframes ar-cs-lane-b {
+	from { opacity: var(--cs-from-opacity); transform: var(--cs-from-transform); translate: 0 calc(var(--j) * var(--h)); }
 }
-@keyframes ar-cs-card-a-a2 {
-	from { opacity: 0.85; transform: translateY(10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
+@keyframes ar-cs-line-a {
+	from { opacity: var(--cs-from-opacity); transform: var(--cs-from-transform); }
 }
-@keyframes ar-cs-card-a-a3 {
-	from { opacity: 0.85; transform: translateY(18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-card-a-b1 {
-	from { opacity: 0.85; transform: translateY(-4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-card-a-b2 {
-	from { opacity: 0.85; transform: translateY(-10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-card-a-b3 {
-	from { opacity: 0.85; transform: translateY(-18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-card-b-o0 {
-	from { opacity: 1; transform: none; translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-card-b-a1 {
-	from { opacity: 0.85; transform: translateY(4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-card-b-a2 {
-	from { opacity: 0.85; transform: translateY(10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-card-b-a3 {
-	from { opacity: 0.85; transform: translateY(18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-card-b-b1 {
-	from { opacity: 0.85; transform: translateY(-4px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-card-b-b2 {
-	from { opacity: 0.85; transform: translateY(-10px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-card-b-b3 {
-	from { opacity: 0.85; transform: translateY(-18px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-a-o0 {
-	from { opacity: 1; transform: none; translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-a-a1 {
-	from { opacity: 0.85; transform: translateY(2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-a-a2 {
-	from { opacity: 0.85; transform: translateY(5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-a-a3 {
-	from { opacity: 0.85; transform: translateY(9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-a-b1 {
-	from { opacity: 0.85; transform: translateY(-2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-a-b2 {
-	from { opacity: 0.85; transform: translateY(-5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-a-b3 {
-	from { opacity: 0.85; transform: translateY(-9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-b-o0 {
-	from { opacity: 1; transform: none; translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-b-a1 {
-	from { opacity: 0.85; transform: translateY(2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-b-a2 {
-	from { opacity: 0.85; transform: translateY(5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-b-a3 {
-	from { opacity: 0.85; transform: translateY(9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-b-b1 {
-	from { opacity: 0.85; transform: translateY(-2px) scale(0.955); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-b-b2 {
-	from { opacity: 0.85; transform: translateY(-5px) scale(0.91); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-idle-b-b3 {
-	from { opacity: 0.85; transform: translateY(-9px) scale(0.87); translate: 0 calc(var(--j) * var(--h)); }
-}
-@keyframes ar-cs-line-a-o0 {
-	from { opacity: 1; transform: none; }
-}
-@keyframes ar-cs-line-a-a1 {
-	from { opacity: 0.85; transform: translateY(1px) scale(0.955); }
-}
-@keyframes ar-cs-line-a-a2 {
-	from { opacity: 0.85; transform: translateY(3px) scale(0.91); }
-}
-@keyframes ar-cs-line-a-a3 {
-	from { opacity: 0.85; transform: translateY(6px) scale(0.87); }
-}
-@keyframes ar-cs-line-a-b1 {
-	from { opacity: 0.85; transform: translateY(-1px) scale(0.955); }
-}
-@keyframes ar-cs-line-a-b2 {
-	from { opacity: 0.85; transform: translateY(-3px) scale(0.91); }
-}
-@keyframes ar-cs-line-a-b3 {
-	from { opacity: 0.85; transform: translateY(-6px) scale(0.87); }
-}
-@keyframes ar-cs-line-b-o0 {
-	from { opacity: 1; transform: none; }
-}
-@keyframes ar-cs-line-b-a1 {
-	from { opacity: 0.85; transform: translateY(1px) scale(0.955); }
-}
-@keyframes ar-cs-line-b-a2 {
-	from { opacity: 0.85; transform: translateY(3px) scale(0.91); }
-}
-@keyframes ar-cs-line-b-a3 {
-	from { opacity: 0.85; transform: translateY(6px) scale(0.87); }
-}
-@keyframes ar-cs-line-b-b1 {
-	from { opacity: 0.85; transform: translateY(-1px) scale(0.955); }
-}
-@keyframes ar-cs-line-b-b2 {
-	from { opacity: 0.85; transform: translateY(-3px) scale(0.91); }
-}
-@keyframes ar-cs-line-b-b3 {
-	from { opacity: 0.85; transform: translateY(-6px) scale(0.87); }
+@keyframes ar-cs-line-b {
+	from { opacity: var(--cs-from-opacity); transform: var(--cs-from-transform); }
 }
 .sf-region.sf-region .ar-lane {
 	& .ar-card.cs.cs-q1:is(.cs-roll-a,.cs-roll-b) {
@@ -588,19 +450,19 @@
    the top (a px under the slot; 38 px in the idle lane, a row and its gap):
    the header of the card before the open one. */
 .ar-lane-body {
-	scroll-padding-top: 43px;
+	scroll-padding-top: var(--cs-peek, 43px);
 }
 .ar-lane.is-idle .ar-lane-body {
-	scroll-padding-top: 38px;
+	scroll-padding-top: var(--cs-idle-peek, 38px);
 }
 /* The needs and working lane that holds the open card (`has-rail`,
    lib/v_lanes.luau) has no bottom padding or fade: the next header ends
    at its foot, whole. The idle lane always has its rail, so it keeps both. */
 .ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
-	padding-bottom: 0;
-	scroll-padding-bottom: 0;
-	-webkit-mask-image: none;
-	mask-image: none;
+	padding-bottom: var(--cs-foot, 0);
+	scroll-padding-bottom: var(--cs-foot, 0);
+	-webkit-mask-image: var(--cs-fade, none);
+	mask-image: var(--cs-fade, none);
 }
 /* The open card is as tall as the lane body's content box leaves between
    the header of the card before it and the header of the card after it,
@@ -610,32 +472,32 @@
    to the bottom card, so it fills to the bottom"); a lone card takes the
    whole lane. A parked agent's row has no open form. */
 .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-	height: calc(100% - 82px);
+	height: var(--cs-mid, calc(100% - 82px));
 }
 .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-	height: calc(100% - 76px);
+	height: var(--cs-imid, calc(100% - 76px));
 }
 .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-	height: calc(100% - 38px);
+	height: var(--cs-first, calc(100% - 38px));
 }
 /* Only the working lane spaces its cards with a margin (lanes.css). */
 .ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-	margin-top: 0;
+	margin-top: var(--cs-first-gap, 0);
 }
 .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
-	height: calc(100% - 38px);
+	height: var(--cs-ifirst, calc(100% - 38px));
 }
 .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
-	height: calc(100% - 44px);
+	height: var(--cs-last, calc(100% - 44px));
 }
 .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
-	height: calc(100% - 38px);
+	height: var(--cs-ilast, calc(100% - 38px));
 }
 .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
-	height: 100%;
+	height: var(--cs-only, 100%);
 }
 .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
-	height: 100%;
+	height: var(--cs-only, 100%);
 }
 /* A short lane (a short window) would leave the
    open card too little room for its header, text and reply field: it
@@ -643,25 +505,25 @@
    floor, the context line, two rows of quick replies and the reply field)
    and the header after it goes below the fold. */
 .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
-	min-height: 320px;
+	min-height: var(--cs-min, 320px);
 }
 .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-	min-height: 226px;
+	min-height: var(--cs-idle-min, 226px);
 }
 /* The text box (a dialog's scroller) takes what the header, the context
    line, the answer area and the cache line leave, and scrolls. */
 :where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > * {
-	flex: none;
+	flex: var(--cs-fixed, none);
 }
 :where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
-	flex: 1 1 auto;
-	min-height: 64px;
-	max-height: none;
+	flex: var(--cs-text-flex, 1 1 auto);
+	min-height: var(--cs-text-min, 64px);
+	max-height: var(--cs-body-max, none);
 }
 :where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
-	flex: 1 1 auto;
-	min-height: 64px;
-	max-height: none;
+	flex: var(--cs-text-flex, 1 1 auto);
+	min-height: var(--cs-text-min, 64px);
+	max-height: var(--cs-scroll-max, none);
 }
 /* The other cards of the open card's lane, and under the `quiet` setting
    every card of the other lanes: the header alone (36 px, 50 on the
@@ -671,221 +533,129 @@
    hidden) clips it: no `display` changes, so the two stacks can undo it.
    A one-line idle or parked row is a header already. */
 .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
-	height: 36px;
+	height: var(--cs-head, 36px);
 }
 .sf-region.sf-region {
 	& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
-		flex: none;
-		padding-top: 0;
-		padding-bottom: 0;
+		flex: var(--cs-fixed, none);
+		padding-top: var(--cs-main-pad, 0);
+		padding-bottom: var(--cs-main-pad, 0);
 		background: var(--ar-head);
 	}
 	& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
-		flex: none;
-		height: 34px;
+		flex: var(--cs-fixed, none);
+		height: var(--cs-band, 34px);
 		box-sizing: border-box;
-		margin-top: 0;
-		padding-top: 6px;
-		padding-bottom: 6px;
+		margin-top: var(--cs-band-gap, 0);
+		padding-top: var(--cs-band-top, 6px);
+		padding-bottom: var(--cs-band-bottom, 6px);
 		background: none;
 	}
 	/* Each header around the open card stays a positioned box. It held the
 	   cache bar on its bottom edge until the cache line moved to the card's
 	   top edge for good (0.124.0); kept so nothing drawn on it moves. */
 	& .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
-		position: relative;
+		position: var(--cs-position, relative);
 	}
 }
 .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	white-space: var(--cs-wrap, nowrap);
+	overflow: var(--cs-overflow, hidden);
+	text-overflow: var(--cs-ellipsis, ellipsis);
 }
 
 /* The two stacks: each lane is too short for the layout (at 760 x 900 the
    open card's text was cut), so every card keeps its own height and
    contents and only the zoom and the roll play (no travel). */
 @media (max-width: 1100px) {
-	.ar-lane-body {
-		scroll-padding-top: 0;
-	}
-	.ar-lane.is-idle .ar-lane-body {
-		scroll-padding-top: 0;
-	}
-	.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
-		padding-bottom: 24px;
-		scroll-padding-bottom: 24px;
-		-webkit-mask-image: var(--ar-scroll-fade);
-		mask-image: var(--ar-scroll-fade);
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		height: auto;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		height: auto;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-		height: auto;
-	}
-	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-		margin-top: 8px;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
-		height: auto;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
-		height: auto;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
-		height: auto;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
-		height: auto;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
-		height: auto;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
-		min-height: 0;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		min-height: 0;
-	}
-	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > * {
-		flex: 0 1 auto;
-	}
-	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
-		flex: 0 1 auto;
-		min-height: 0;
-		max-height: var(--ar-body-h);
-	}
-	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
-		flex: 0 1 auto;
-		min-height: 0;
-		max-height: var(--ar-scroll-h);
-	}
-	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
-		height: auto;
+	.ar-app {
+		--cs-mid: auto;
+		--cs-first: auto;
+		--cs-last: auto;
+		--cs-imid: auto;
+		--cs-ifirst: auto;
+		--cs-ilast: auto;
+		--cs-only: auto;
+		--cs-peek: 0;
+		--cs-idle-peek: 0;
+		--cs-foot: 24px;
+		--cs-fade: var(--ar-scroll-fade);
+		--cs-first-gap: 8px;
+		--cs-min: 0;
+		--cs-idle-min: 0;
+		--cs-fixed: 0 1 auto;
+		--cs-text-flex: 0 1 auto;
+		--cs-text-min: 0;
+		--cs-body-max: var(--ar-body-h);
+		--cs-scroll-max: var(--ar-scroll-h);
+		--cs-head: auto;
+		--cs-band: auto;
+		--cs-main-pad: 9px;
+		--cs-band-gap: -9px;
+		--cs-band-top: 9px;
+		--cs-band-bottom: 8px;
+		--cs-position: static;
+		--cs-wrap: normal;
+		--cs-overflow: visible;
+		--cs-ellipsis: clip;
 	}
 	.sf-region.sf-region {
 		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
-			flex: 0 1 auto;
-			padding-top: 9px;
-			padding-bottom: 9px;
 			background: none;
 		}
 		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
-			flex: 0 1 auto;
-			height: auto;
-			margin-top: -9px;
-			padding-top: 9px;
-			padding-bottom: 8px;
 			background: var(--ar-head);
 		}
 		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-crew-heading {
 			background: none;
 		}
-		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
-			position: static;
-		}
-	}
-	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
-		white-space: normal;
-		overflow: visible;
-		text-overflow: clip;
 	}
 	.sf-region.sf-region .ar-lane .ar-card.cs {
 		--j: 0;
 	}
 }
 /* pane copy (tools/pane_css.py) */
-:where(.pw-1100) .ar-lane-body {
-	scroll-padding-top: 0;
-}
-:where(.pw-1100) .ar-lane.is-idle .ar-lane-body {
-	scroll-padding-top: 0;
-}
-:where(.pw-1100) .ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
-	padding-bottom: 24px;
-	scroll-padding-bottom: 24px;
-	-webkit-mask-image: var(--ar-scroll-fade);
-	mask-image: var(--ar-scroll-fade);
-}
-:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-	height: auto;
-}
-:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-	height: auto;
-}
-:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-	height: auto;
-}
-:where(.pw-1100) .ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-	margin-top: 8px;
-}
-:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
-	height: auto;
-}
-:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
-	height: auto;
-}
-:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
-	height: auto;
-}
-:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
-	height: auto;
-}
-:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
-	height: auto;
-}
-:where(.pw-1100) .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
-	min-height: 0;
-}
-:where(.pw-1100) .ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-	min-height: 0;
-}
-:where(.pw-1100) :where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > * {
-	flex: 0 1 auto;
-}
-:where(.pw-1100) :where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
-	flex: 0 1 auto;
-	min-height: 0;
-	max-height: var(--ar-body-h);
-}
-:where(.pw-1100) :where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
-	flex: 0 1 auto;
-	min-height: 0;
-	max-height: var(--ar-scroll-h);
-}
-:where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
-	height: auto;
+.ar-app:where(.pw-1100) {
+	--cs-mid: auto;
+	--cs-first: auto;
+	--cs-last: auto;
+	--cs-imid: auto;
+	--cs-ifirst: auto;
+	--cs-ilast: auto;
+	--cs-only: auto;
+	--cs-peek: 0;
+	--cs-idle-peek: 0;
+	--cs-foot: 24px;
+	--cs-fade: var(--ar-scroll-fade);
+	--cs-first-gap: 8px;
+	--cs-min: 0;
+	--cs-idle-min: 0;
+	--cs-fixed: 0 1 auto;
+	--cs-text-flex: 0 1 auto;
+	--cs-text-min: 0;
+	--cs-body-max: var(--ar-body-h);
+	--cs-scroll-max: var(--ar-scroll-h);
+	--cs-head: auto;
+	--cs-band: auto;
+	--cs-main-pad: 9px;
+	--cs-band-gap: -9px;
+	--cs-band-top: 9px;
+	--cs-band-bottom: 8px;
+	--cs-position: static;
+	--cs-wrap: normal;
+	--cs-overflow: visible;
+	--cs-ellipsis: clip;
 }
 .sf-region.sf-region {
 	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
-		flex: 0 1 auto;
-		padding-top: 9px;
-		padding-bottom: 9px;
 		background: none;
 	}
 	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
-		flex: 0 1 auto;
-		height: auto;
-		margin-top: -9px;
-		padding-top: 9px;
-		padding-bottom: 8px;
 		background: var(--ar-head);
 	}
 	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-crew-heading {
 		background: none;
 	}
-	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
-		position: static;
-	}
-}
-:where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
-	white-space: normal;
-	overflow: visible;
-	text-overflow: clip;
 }
 .sf-region.sf-region :where(.pw-1100) .ar-lane .ar-card.cs {
 	--j: 0;
@@ -896,91 +666,44 @@
    (user, 2026-11-27: "the bottom border of the next cards header is
    blurred under the navbar"); a snoozed card keeps an idle row's slot. */
 @media (max-width: 640px) {
-	.ar-lane-body {
-		scroll-padding-top: 57px;
-	}
-	.ar-lane.is-idle .ar-lane-body {
-		scroll-padding-top: 38px;
-	}
-	.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
-		padding-bottom: 0;
-		scroll-padding-bottom: 0;
-		-webkit-mask-image: none;
-		mask-image: none;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		height: calc(100% - 113px);
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		height: calc(100% - 80px);
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-		height: calc(100% - 56px);
-	}
-	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-		margin-top: 0;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
-		height: calc(100% - 42px);
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
-		height: calc(100% - 57px);
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
-		height: calc(100% - 38px);
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
-		height: 100%;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
-		height: 100%;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
-		min-height: 320px;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		min-height: 226px;
-	}
-	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > * {
-		flex: none;
-	}
-	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
-		flex: 1 1 auto;
-		min-height: 64px;
-		max-height: none;
-	}
-	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
-		flex: 1 1 auto;
-		min-height: 64px;
-		max-height: none;
-	}
-	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) {
-		height: 50px;
+	.ar-app {
+		--cs-peek: 57px;
+		--cs-idle-peek: 38px;
+		--cs-mid: calc(100% - 113px);
+		--cs-first: calc(100% - 56px);
+		--cs-last: calc(100% - 57px);
+		--cs-imid: calc(100% - 80px);
+		--cs-ifirst: calc(100% - 42px);
+		--cs-head: 50px;
+		--cs-band: 48px;
+		--cs-band-top: 13px;
+		--cs-band-bottom: 13px;
+		--cs-ilast: calc(100% - 38px);
+		--cs-only: 100%;
+		--cs-foot: 0;
+		--cs-fade: none;
+		--cs-first-gap: 0;
+		--cs-min: 320px;
+		--cs-idle-min: 226px;
+		--cs-fixed: none;
+		--cs-text-flex: 1 1 auto;
+		--cs-text-min: 64px;
+		--cs-body-max: none;
+		--cs-scroll-max: none;
+		--cs-main-pad: 0;
+		--cs-band-gap: 0;
+		--cs-position: relative;
+		--cs-wrap: nowrap;
+		--cs-overflow: hidden;
+		--cs-ellipsis: ellipsis;
 	}
 	.sf-region.sf-region {
 		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
-			flex: none;
-			padding-top: 0;
-			padding-bottom: 0;
 			background: var(--ar-head);
 		}
 		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
-			flex: none;
-			height: 48px;
-			box-sizing: border-box;
-			margin-top: 0;
-			padding-top: 13px;
-			padding-bottom: 13px;
 			background: none;
 		}
-		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) {
-			position: relative;
-		}
-	}
-	.ar-card:is(.cs-above,.cs-below,.cs-quiet):is(.is-needs,.is-working) .ar-card-title {
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
 	}
 	.sf-region.sf-region .ar-lane .ar-card.cs {
 		--j: var(--jj, 0);
@@ -1007,50 +730,21 @@
 /* On its side the open card fills the lane and scrolls inside itself;
    its text box has the taller cap and its reply stays sticky (cards.css). */
 @media (max-height: 500px) {
-	.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
-		padding-bottom: 0;
-		scroll-padding-bottom: 0;
-		-webkit-mask-image: none;
-		mask-image: none;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		height: 100%;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		height: 100%;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-		height: 100%;
-	}
-	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-		margin-top: 8px;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
-		height: 100%;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
-		height: 100%;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
-		height: 100%;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
-		height: 100%;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
-		height: 100%;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
-		min-height: 0;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		min-height: 0;
-	}
-	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
-		max-height: var(--ar-tall-h);
-	}
-	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
-		max-height: var(--ar-tall-h);
+	.ar-app {
+		--cs-mid: 100%;
+		--cs-first: 100%;
+		--cs-last: 100%;
+		--cs-imid: 100%;
+		--cs-ifirst: 100%;
+		--cs-ilast: 100%;
+		--cs-only: 100%;
+		--cs-foot: 0;
+		--cs-fade: none;
+		--cs-first-gap: 8px;
+		--cs-min: 0;
+		--cs-idle-min: 0;
+		--cs-body-max: var(--ar-tall-h);
+		--cs-scroll-max: var(--ar-tall-h);
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-open:not(.is-parked) {
 		width: 100%;
@@ -1075,56 +769,21 @@
 
 /* The portrait phone with its keyboard keeps its existing layout. */
 @media (max-width: 520px) and (max-height: 500px) {
-	.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
-		padding-bottom: 0;
-		scroll-padding-bottom: 0;
-		-webkit-mask-image: none;
-		mask-image: none;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		height: auto;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		height: auto;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-		height: auto;
-	}
-	.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-		margin-top: 8px;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
-		height: auto;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
-		height: auto;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
-		height: auto;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
-		height: auto;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
-		height: auto;
-	}
-	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
-		min-height: 0;
-	}
-	.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-		min-height: 0;
-	}
-	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
-		max-height: var(--ar-tall-h);
-	}
-	:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
-		max-height: var(--ar-tall-h);
-	}
-	.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
-		padding-bottom: 24px;
-		scroll-padding-bottom: 24px;
-		-webkit-mask-image: var(--ar-scroll-fade);
-		mask-image: var(--ar-scroll-fade);
+	.ar-app {
+		--cs-mid: auto;
+		--cs-first: auto;
+		--cs-last: auto;
+		--cs-imid: auto;
+		--cs-ifirst: auto;
+		--cs-ilast: auto;
+		--cs-only: auto;
+		--cs-foot: 24px;
+		--cs-fade: var(--ar-scroll-fade);
+		--cs-first-gap: 8px;
+		--cs-min: 0;
+		--cs-idle-min: 0;
+		--cs-body-max: var(--ar-tall-h);
+		--cs-scroll-max: var(--ar-tall-h);
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-open:not(.is-parked) {
 		overflow-y: hidden;

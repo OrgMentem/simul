@@ -50,7 +50,7 @@
 	/* Inset label tips from the title line, not the icon or the whole row.
 	   The roster reveals the tip in whichever part of Settings scrolls. */
 	& .ar-sheet-layer.is-settings {
-		& :is(.ar-set-top, .ar-bx-lab, .ar-bx-pair, .ar-bx-tip-line) {
+		& :is(.ar-set-top, .ar-bx-lab, .ar-bx-tip-line) {
 			position: relative;
 			& .ar-info { position: static; }
 			& .ar-info-pop { left: 0; right: auto; }

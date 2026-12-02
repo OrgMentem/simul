@@ -15,7 +15,7 @@
 @keyframes ar-ld-run { from { transform: translateX(0); } to { transform: translateX(-100%); } }
 
 /* The card's overlay (a closed card is its header). */
-.ar-ld-fx { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 2; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.ar-ld-fx { position: absolute; inset: 0; z-index: 2; border-radius: inherit; overflow: hidden; pointer-events: none; }
 @keyframes ar-ld-fade { to { opacity: 0; } }
 @keyframes ar-ld-pop { 0% { opacity: 0; transform: scale(0); } 100% { opacity: 1; transform: none; } }
 /* Full strength over the carousel's fade and Spotlight's (cards.css), back
@@ -77,7 +77,7 @@
 .ar-ld-dot { position: absolute; top: 7px; left: 24px; width: 11px; height: 11px; box-sizing: border-box; border: 2px solid var(--ar-surface); border-radius: 6px; background: var(--ar-ld-hot); animation: ar-ld-pop 480ms cubic-bezier(0.3, 1.7, 0.5, 1) 900ms both; }
 .ar-ld-dot.is-out, .ar-ld-fl.is-out, .ar-ld-own.is-out, .ar-ld-new.is-out { animation: ar-ld-fade 400ms ease-out both; }
 /* The next card is itself new: no banner; an edge, a wash and `new`. */
-.ar-ld-own { position: absolute; top: 0; left: 0; right: 0; bottom: 0; box-sizing: border-box; border: 1.5px solid var(--ar-ld-hot); border-radius: inherit; background: rgb(from var(--ar-ld-hot) r g b / 10%); animation: ar-ld-show 300ms ease-out both; }
+.ar-ld-own { position: absolute; inset: 0; box-sizing: border-box; border: 1.5px solid var(--ar-ld-hot); border-radius: inherit; background: rgb(from var(--ar-ld-hot) r g b / 10%); animation: ar-ld-show 300ms ease-out both; }
 @keyframes ar-ld-show { 0% { opacity: 0; } }
 .ar-ld-new { align-self: center; animation: ar-ld-pop 420ms cubic-bezier(0.3, 1.7, 0.5, 1) 150ms both; }
 

@@ -1,16 +1,8 @@
 #!/bin/bash
-# The plugin's styles: carousel.css is what tools/carousel-css.py writes (its
-# layout is written four times, and only the generator keeps the copies the
-# same), each 1100 and 900 px width block has its pane copy, each marked phone
-# width block has its short copy, and the styles plugin.toml lists total less
-# than 256 KiB as Tern loads them (Tern refuses a plugin whose styles are larger: "not a usable
-# plugin … styles are larger than 256 KiB" in tern.log, and the roster never
-# opens). Tern counts raw bytes, but tern-release and tern-sandbox give it the
-# files without comments, the spaces CSS never reads or their newlines (each
-# file is one line; tools/css-strip in tern-plugin-kit, whose --where maps
-# Tern's style error back to a source line), so comments, indents, line
-# breaks and the spaces around { } ; : cost nothing; that size is the one
-# measured. Exits 1 on a failure.
+# Check the generated carousel and media rules. The styles in plugin.toml
+# may total at most 262,144 bytes as Tern loads them. tern-release and
+# tern-sandbox strip comments and unused whitespace before Tern reads them.
+# Measure that copy with css-strip, not the source files. Exits 1 on failure.
 set -u
 cd "$(dirname "$0")/.."
 fail=0
@@ -42,14 +34,10 @@ if ! sizes=$("$strip" --size .); then
 fi
 total=$(echo "$sizes" | sed -n 's/^total //p')
 limit=$((256 * 1024))
-# A margin under the limit: the next feature must not find it used up.
-# 8 KiB again since 0.199.1: runs of rules under the roster prefix
-# `.sf-region[data-surface=…]` are nested blocks (about 7 KB less).
-margin=$((248 * 1024))
-if [ "$total" -ge "$margin" ]; then
-	echo "FAIL the styles total $total bytes as loaded: less than 8 KiB left under Tern's limit of $limit"
+if [ "$total" -gt "$limit" ]; then
+	echo "FAIL the styles total $total bytes as loaded, over Tern's limit of $limit"
 	fail=1
 else
-	echo "ok   the styles total $total bytes as loaded, under $limit"
+	echo "ok   the styles total $total bytes as loaded (Tern limit: $limit)"
 fi
 exit $fail

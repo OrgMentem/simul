@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.323.0
+
+- **Edit spheres in Projects.** Pick projects or drag them to a sphere
+  or **Other**. Add auto-adds from a card's signals or from suggestions.
+  Open a sphere's sheet to change its projects folder, bundles and list
+  choices. Simul asks **Allow again?** if an edit might lift a deny.
+  Use **Undo** to take back an edit. Moving a card leaves its folder on disk.
+- **Discovery shows active Git repositories.** Choose **7 d**, **30 d**
+  or **Off** in Settings → Projects. Discovery defaults to **Off** unless
+  you already enabled repositories for a sphere, in which case it starts
+  at **30 d**. Expand **N repositories** in **Other** to see its folded cards.
+- **Settings → Projects has fewer sphere rows.** **Edit spheres** replaces
+  the rows for adding, naming, ordering and deleting individual spheres
+  and editing their folders. **Discovery** replaces the per-sphere
+  repository switches and the repository inclusion lists. The setup
+  prompt, **Sphere source** and the default sphere for new projects stay.
+
 ## Changes in 0.322.0
 
 - **The working stream shows messages to subagents as messages.** omp

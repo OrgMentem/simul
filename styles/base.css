@@ -255,9 +255,6 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 .sf-region.sf-region .ar-pold {
 	height: 20px;
 	font-size: 11.5px;
-}
-.ar-chip,
-.sf-region.sf-region .ar-pold {
 	border-radius: var(--ar-rp);
 }
 .ar-chip {

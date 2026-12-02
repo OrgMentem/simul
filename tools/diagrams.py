@@ -330,34 +330,37 @@ def marks() -> Diagram:
 def quick() -> Diagram:
     d = Diagram("quick", 736, 524, "Which quick replies appear?",
                 "On a classified turn, count only the asks. Steps and waits do not count.",
-                "With no asks, use keep going. With several asks, use the ask tray. A single ask gets replies that fit the request. "
+                "With only steps or waits, use keep going or ship. A report gets the buttons review, show, ship and next? in that order. "
+                "With several asks, use the ask tray or decide. A single ask gets replies that fit the request. "
                 "A single choice sends immediately. For several choices, the round ask button opens the toggles; review them before sending. "
+                "An open question or several choices also get decide. "
                 "Phrase rules, failures and working agents have their own quick replies.")
-    d.box(32, 92, 212, 62, "card", "No asks", ["Use keep going."])
+    d.box(32, 92, 212, 62, "card", "No asks", ["keep going, ship, review…"])
     d.box(32, 166, 212, 62, "ask", "One ask", ["Find the request at right."])
-    d.box(32, 240, 212, 62, "card", "Two or more asks", ["Use the ask tray."])
+    d.box(32, 240, 212, 62, "card", "Two or more asks", ["Ask tray, or decide."])
     d.arrow((244, 197), (284, 197))
     d.box(284, 92, 420, 242, "ask", "Replies for one ask", [
         "!Yes or no: choose yes or no.",
         "",
         "!Pick one: choose an item to send its words now.",
-        "No recommendation? Try you decide or advise me.",
+        "No recommendation? Try decide or advise.",
         "!Pick several: the round ask button opens the toggles.",
-        "Review your draft before sending.",
+        "Review your draft before sending, or use decide.",
         "",
-        "!Open question: type in the reply field.",
+        "!Open question: type in the field, or use decide.",
         "!Sign-in: done sends “Done, I signed in.”",
     ], gap=20)
     d.text(32, 366, "Other quick replies", "strong")
     d.box(32, 380, 388, 120, "rule", "Phrase rules or a signal", [
-        "Question: yes or no. Offer: keep going.",
-        "Failed turn: retry or work through it.",
-        "Blocked to-do: work through it.",
+        "Question: yes or no. Offer: keep going or ship.",
+        "Failed turn: retry or unblock.",
+        "Blocked to-do: unblock.",
+        "Report: review, show, ship, next?",
     ])
     d.box(436, 380, 268, 120, "card", "Working agent", [
-        "status or recap: ask about work.",
+        "status: ask about work.",
         "wrap up: finish the current step.",
-        "then test: test after the turn.",
+        "test: test after the turn.",
     ])
     return d
 

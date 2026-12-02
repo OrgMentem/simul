@@ -164,6 +164,7 @@ See [Agent areas in omp](../guide/agent-areas.md) for what the extension applies
 - A deck card (omp's swipe deck) swipes left and right only, so a vertical drag on it still scrolls Simul; skip with ↑.
 - A picture inside a form's question group shows its description on the card, not the picture. A picture in the form's opening text and on a deck card shows.
 - A form an agent asks from an `eval` cell (`tool.ask(…)`) reaches the card through Simul's omp extension. An omp keeps the extension it started with, so an omp that started before a Simul update can lack this. Its card then gets the form only when the cell writes it as one plain string or reads it from a file (`read("local://…")` or a full path). Otherwise, answer in the pane.
+- The send counts in **Settings › Replies** count what Simul queued, so a send the agent refused still counts. A text held for **interrupt and send** does not count if Simul reloads before it goes.
 
 ## Classifier and progress
 

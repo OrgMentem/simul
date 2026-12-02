@@ -4070,7 +4070,11 @@ end
 -- `still`: a send drawn for one turn (a quick reply's option or a sign-in's
 -- done) goes only while it holds, also when a cold cache held the send first
 -- (lib/v_cold.luau): the turn may have changed meanwhile.
-local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?, still: (() -> boolean)?)
+-- `via` says where the text came from, for the send counts
+-- (lib/send_counts.luau): "field" (the reply field: an unedited guess or
+-- typed), "option", "action:<key>", or a source a held or delayed send kept;
+-- nil (the card menu's commands, a crew's reminder) counts nothing.
+local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?, still: (() -> boolean)?, via: string?)
 	local ui = roster.ui
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
@@ -4114,6 +4118,12 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- (the field holds other text); a card not on screen has no field to say
 	-- it, so the notice does.
 	local draft = Reply.draft(ui, agent, os.time())
+	-- Told apart now: a hold or a cold cache's delay can change the field
+	-- before the text goes (Reply.replace, the interrupt drop the guess).
+	local source = if via ~= "field" then via
+		elseif prompt == nil and draft.predicted ~= nil and draft.buf.text == draft.predicted then "guess"
+		elseif prompt == nil and draft.composed ~= nil and draft.buf.text == draft.composed then "option"
+		else "typed"
 	local text = submitted or prompt or Reply.text(draft)
 	local composer = answer == nil and not literal
 	local wanted = if composer then C.reply_text(agent.program, text) else text
@@ -4141,7 +4151,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			notice(roster, why or "omp would not run this")
 			return
 		elseif verdict == "hold" and prompt == nil then
-			draft.after_turn = true
+			draft.after_turn, draft.held_source = true, source
 			if draft.predicted ~= nil then
 				draft.dropped, draft.predicted = draft.predicted, nil
 			end
@@ -4196,7 +4206,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if make_action(roster, "interrupt", pane, identity_of(agent), nil) == nil then
 			return
 		end
-		draft.stopping, draft.stop_at = true, nil
+		draft.stopping, draft.stop_at, draft.held_source = true, nil, source
 		if draft.predicted ~= nil then
 			-- The guess is your pick now: a new one does not replace it.
 			draft.dropped, draft.predicted = draft.predicted, nil
@@ -4221,7 +4231,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, wanted,
-		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still) end,
+		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still, source) end,
 		function(command) do_send(roster, pane, "/" .. command, nil) end, still) then
 		save_now(roster)
 		leave_editor(roster)
@@ -4248,7 +4258,12 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- A command held for the turn's end is on its way now (a menu's command
 	-- sent beside it leaves the hold on the field's text).
 	if prompt == nil then
-		draft.after_turn = nil
+		draft.after_turn, draft.held_source = nil, nil
+	end
+	-- The send counts (lib/send_counts.luau); a dialog's answer is no reply.
+	if source ~= nil and answer == nil then
+		local kind, key = string.match(source, "^(action):(.+)$")
+		require("./lib/send_counts").add(tern, agent, kind or source, key, roster.settings.actions or {}, os.time())
 	end
 	-- A note's text: the record that opened omp's note is done with, and the
 	-- options show the note at once until omp's list does (lib/saving.luau;
@@ -4314,7 +4329,7 @@ send_stopped = function(roster: Roster)
 				-- outbox (`do_send` drops it then), so a send refused now is
 				-- tried again at the next look.
 				draft.stopping, draft.stop_at = nil, nil
-				do_send(roster, draft.pane, nil)
+				do_send(roster, draft.pane, nil, nil, nil, nil, nil, draft.held_source)
 			elseif draft.stopping then
 				-- The interrupt's ack says only that omp got its esc: a turn
 				-- that goes on (a tool that cannot stop, or Tern still listing
@@ -4799,14 +4814,15 @@ local function do_quick(roster: Roster, pane: number, n: number, keyed: boolean?
 	local wanted = C.reply_text(agent.program, text)
 	local steering = Model.steers(agent)
 	local draft = Reply.draft(roster.ui, agent, os.time())
+	local via = "action:" .. require("./lib/send_counts").id(a)
 	if steering and C.is_command(wanted) and require("./lib/commands").check(wanted, true) == "hold" then
 		if Reply.typed(draft) == "" and not Reply.in_flight(draft) and not draft.stopping and not draft.after_turn then
 			Reply.replace(draft, text)
-			do_send(roster, pane, nil)
+			do_send(roster, pane, nil, nil, nil, nil, nil, via)
 		end
 		return
 	end
-	do_send(roster, pane, text, if not steering then nil elseif a.mode == "after" and not C.is_slash(wanted) then "follow_up" else "steer")
+	do_send(roster, pane, text, if not steering then nil elseif a.mode == "after" and not C.is_slash(wanted) then "follow_up" else "steer", nil, nil, nil, via)
 	-- The send names its action, so its button shows it (lib/v_quick.luau).
 	if Reply.in_flight(draft) and draft.sent_text == text then
 		draft.quick = at
@@ -4830,7 +4846,7 @@ local function edit_key(roster: Roster, key: any)
 	end
 	local quick = if result ~= nil then tonumber(string.match(result, "^quick:(%d+)$")) else nil
 	if result == "send" then
-		do_send(roster, agent.pane, nil)
+		do_send(roster, agent.pane, nil, nil, nil, nil, nil, "field")
 	elseif quick ~= nil then
 		-- A dialog's field takes no quick reply: its agent waits on the dialog.
 		if Model.can_send(agent) then
@@ -5306,6 +5322,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local effect = Asks.act(ui, agent, act, value, Reply.typed(draft), Asks.text(build_detail(roster), agent))
 			if effect.text ~= nil then
 				Reply.replace(draft, effect.text)
+				-- The answer the marks wrote counts as the agent's option while
+				-- it holds a pick of theirs and stays as they wrote it
+				-- (lib/send_counts.luau); a written answer or a problem is your
+				-- own text, and so is the field once no pick is left in it.
+				local picked = false
+				for _, pick in Asks.read(Asks.items(agent), effect.text) do
+					if pick ~= "answer" and pick ~= "fails" then
+						picked = true
+					end
+				end
+				draft.composed = if picked then effect.text else nil
 				if effect.cursor ~= nil then
 					draft.buf.cursor = effect.cursor
 				end
@@ -6211,14 +6238,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = tonumber(pane_text or value) or ui.editing or target_pane(roster, nil)
 		local mode: C.Mode? = if mode_text ~= nil and MODE_SET[mode_text] then mode_text :: C.Mode else nil
 		if pane ~= nil then
-			do_send(roster, pane, nil, mode)
+			do_send(roster, pane, nil, mode, nil, nil, nil, "field")
 		end
 	elseif act == "send-mode" then
 		-- ⌃1..⌃3 (or ⌘⏎ again) in the field of a working agent whose send waits.
 		local pane = ui.choosing
 		local mode = MODE_BY_N[n or 1]
 		if pane ~= nil and mode ~= nil then
-			do_send(roster, pane, nil, mode)
+			do_send(roster, pane, nil, mode, nil, nil, nil, "field")
 		end
 	elseif act == "unchoose" then
 		-- Back to the text: the modes give way to the send button.
@@ -6314,7 +6341,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if agent ~= nil and text ~= nil and Model.can_send(agent) then
 			do_send(roster, agent.pane, text, nil, nil, true, function(): boolean
 				return option(roster.list) == text
-			end)
+			end, "option")
 		end
 	elseif act == "quick-done" then
 		-- The bar's "done" for a turn whose one ask is a sign-in
@@ -6335,7 +6362,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if agent ~= nil and asked(shown) and Model.can_send(agent) then
 			do_send(roster, agent.pane, Asks.SIGNED_IN, nil, nil, true, function(): boolean
 				return asked(roster.list)
-			end)
+			end, "option")
 		end
 	elseif act == "answer" or act == "answer-check" then
 		-- An option of a dialog: `answer=7:2` (a tap), or ⌃n on the card in focus.

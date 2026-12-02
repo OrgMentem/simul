@@ -69,6 +69,12 @@ To change the order of the buttons, drag a line by the dots at its right end to 
 A warning identifies duplicate button text, unknown commands and commands omp refuses while working.
 Another warning tells you if no action uses the **any turn** state. With the classifier off, phrase rules decide asks and offers.
 
+Simul counts your sends from its cards, on the Mac and on the phone. Under each state, the preview shows how your sends went while that state held:
+omp's guess sent as it was, a quick action, one of the agent's options, or text you typed or edited.
+One send counts in every state that held, so the rows overlap; **any turn** holds every reply to an idle agent.
+Each line in the list also shows how often you sent that action. An edited action starts a new count.
+Dialog answers and the commands of a card's menu do not count. Use the counts to find the buttons you never use.
+
 Use the trash or clear both fields to remove a button. **Undo** restores it.
 Choose **Restore defaults** to replace the list with the built-in actions. See [Reply to an agent](replying.md) for what each button sends.
 

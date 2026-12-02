@@ -140,6 +140,9 @@
 .ar-qa-prev-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ar-qa-prev-s { flex: none; display: flex; align-items: center; gap: 2px; width: 120px; font: 12px var(--sans); color: var(--t2); }
 .ar-qa-minis { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+/* The buttons and, under them, how your sends went while the state held
+   (lib/send_counts.luau, `ar-lquiet`): the line never squeezes the name. */
+.ar-qa-prev-b { flex: 1; min-width: 0; }
 .sf-region.sf-region {
 & .ar-qa-mini {
 	display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 0; border-radius: 7px;

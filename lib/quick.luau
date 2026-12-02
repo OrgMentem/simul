@@ -46,7 +46,7 @@ end
 -- The states that the phrase rules decide while the classifier is off.
 -- Stuck comes from a blocked to-do (a signal) either way: the classifier
 -- answers asks, awaits or done, never blocked (Reasons.classify_reason).
-Quick.RULED = { asks = true, offers = true } :: { [string]: boolean }
+Quick.RULED = { asks = true, offers = true, done = true } :: { [string]: boolean }
 
 -- The requests of a classified turn that ask (decide, tell, sign in;
 -- lib/asks.luau), required or not (0.186.0: no part of the card reads
@@ -124,6 +124,23 @@ function Quick.holds(when: C.When, agent: C.Agent): boolean
 	elseif when == "choice" then
 		local q = single(agent)
 		return q ~= nil and q.answer == "choice"
+	elseif when == "open" then
+		-- An ask that yes, no or a pick does not answer: two or more asks, or
+		-- one open or pick-several ask. Not beside a sign-in: that gets
+		-- "done", and "decide" would hand the sign-in to the agent.
+		local asks = if k == "asks" then asks_of(agent) else nil
+		if asks == nil or #asks == 0 then
+			return false
+		end
+		for _, q in asks do
+			if C.request_group(q.kind) == "sign_in" then
+				return false
+			end
+		end
+		local q = asks[1]
+		return #asks > 1 or q.answer == "open" or q.answer == "several"
+	elseif when == "done" then
+		return k == "done"
 	elseif when == "offers" then
 		local asks = if k == "asks" then asks_of(agent) else nil
 		if asks ~= nil then
@@ -168,17 +185,22 @@ export type Item = { n: number, a: C.QuickAction }
 -- plain "yes" or "no" would not answer the turn, so an action that shows only
 -- when it asks is left out (user, 2026-11-11: yes and no only when the
 -- classifier is off or the turn asks one thing; 2026-11-12: not for a pick
--- between options, which gets "you decide" and "advise me"; the marks,
+-- between options, which gets "decide" and "advise"; the marks,
 -- lib/v_asks.luau, answer each request by name).
 function Quick.items(actions: { C.QuickAction }, agent: C.Agent, no_plain: boolean?): { Item }
-	-- An option the agent recommends stands for "you decide", and the
-	-- recommendation answers "advise me" (0.128.0): actions that show only
+	-- An option the agent recommends stands for "decide", and the
+	-- recommendation answers "advise" (0.128.0): actions that show only
 	-- for a pick leave the row (lib/v_quick.luau draws the options).
 	local q = single(agent)
 	local starred = q ~= nil and q.answer == "choice" and q.options ~= nil and q.recommended ~= nil
 	local out: { Item } = {}
 	for n, a in actions do
-		local pick_only = #a.when == 1 and a.when[1] == "choice"
+		local pick_only = #a.when > 0
+		for _, w in a.when do
+			if w ~= "choice" and w ~= "open" then
+				pick_only = false
+			end
+		end
 		if Quick.fits(a, agent) and not (no_plain and asks_only(a)) and not (starred and pick_only) then
 			table.insert(out, { n = n, a = a })
 		end
@@ -313,6 +335,13 @@ function Quick.sample(when: C.When, ruled: boolean): C.Agent
 			source = "classifier",
 			need = "The agent's question",
 			requests = { { quote = "The agent's question", kind = "decide", need = "Pick one of its options", required = true, only_user = true, answer = "choice" } },
+		}
+	elseif when == "open" then
+		a.reason = {
+			kind = "asks",
+			source = "classifier",
+			need = "The agent's question",
+			requests = { { quote = "The agent's question", kind = "decide", need = "Answer in words", required = true, only_user = true, answer = "open" } },
 		}
 	elseif when ~= "turn" then
 		a.reason = {

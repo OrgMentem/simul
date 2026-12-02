@@ -59,13 +59,18 @@ end
 -- again, and an edited prediction is your own text from then on: the guess
 -- itself stays out of the field (`dropped`), so a ⌫ or ⌘⌫ that empties it
 -- leaves it empty, as the × does. A gate's warning (`armed`) is for the text
--- it saw: an edit drops it, so the next send asks again.
+-- it saw: an edit drops it, so the next send asks again. A held text you
+-- edit counts as typed when it goes, a command a menu queued too
+-- (lib/send_counts.luau).
 local function touched(draft: C.Draft)
 	if draft.predicted ~= nil then
 		draft.dropped = draft.predicted
 	end
 	draft.predicted = nil
 	draft.armed = nil
+	if draft.held_source ~= nil or draft.after_turn or draft.stopping then
+		draft.held_source = "typed"
+	end
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end

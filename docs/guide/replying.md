@@ -173,18 +173,24 @@ Change the buttons, their order, their prompts and when they appear in [**Settin
 | --- | --- | --- |
 | **yes** | One plain yes-or-no ask | `yes` |
 | **no** | Same | “No, do not do that. Tell me in two sentences what you would do instead.” |
-| **you decide** | One choice without a recommendation | “You decide: pick the option you recommend and go ahead.” |
-| **advise me** | Same | Asks for a recommendation and its reason, then asks the agent to wait for your choice. |
-| **keep going** | No asks | Asks the agent to continue outstanding work and work through ordinary errors. |
-| **continue** | Any finished turn | `.` |
+| **decide** | One choice without a recommendation, an open question, or several asks, unless one is a sign-in | “You decide: use your best judgement on each question, go ahead, and tell me what you chose.” |
+| **advise** | One choice without a recommendation | Asks for a recommendation and its reason, then asks the agent to wait for your choice. |
 | **retry** | The turn failed | `/retry` |
-| **work through it** | Failed turn or blocked to-do | Asks the agent to diagnose the blocker and try another way. |
-| **simplify** | A reply of at least 560 characters, or an ask | A `/btw` explanation for someone who has not seen the agent's work. |
-| **recap** | Finished or working | A `/btw` recap of findings, work and next steps. |
+| **unblock** | Failed turn or blocked to-do | Asks the agent to diagnose the blocker and try another way. |
+| **keep going** | No asks, but steps or waits | Asks the agent to continue outstanding work and work through ordinary errors. |
+| **review** | A report with no requests | Asks the agent to have a subagent review the change, fix real findings and review again. |
+| **show** | A report with no requests | Asks the agent to show the change where you can see it, such as a preview or screenshots in the chat, and to tell you what to check. |
+| **ship** | A report with no requests, or no asks but steps or waits | “Ship it: commit this work and release it the way this project does.” |
+| **next?** | A report with no requests | Asks what else to improve and what to do next: the best options by value, with a recommendation and a brief reason. |
+| **explain** | A reply of at least 560 characters | A `/btw` explanation for someone who has not seen the agent's work. |
 | **hand off** | Context at 60% or more | `/handoff` |
 | **status** | Working | A `/btw` question about current and remaining work. |
 | **wrap up** | Working | A steer to finish the current step, stop and give a short recap. |
-| **then test** | Working | A follow-up to run the tests and fix failures before reporting. |
+| **test** | Working | A follow-up to run the tests and fix failures before reporting. |
+| **continue** | Any finished turn | `.` |
+| **recap** | Any finished turn | A `/btw` recap of findings, work and next steps. |
+
+**continue** and **recap** come last, so `⌃1` sends the action that fits the card.
 
 omp treats a lone `c` or `.` as “continue” without adding a message to the transcript.
 The card shows the agent working again when work resumes. **After the turn** queues it instead. Other agents get the literal text.
@@ -192,21 +198,21 @@ The card shows the agent working again when work resumes. **After the turn** que
 ### Answer buttons
 
 On a classified turn, one ask gets the buttons below, even if the reply also contains steps.
-With only steps or waits, the bar offers **keep going**. With multiple asks, use the ask tray instead of **yes** or **no**.
+With only steps or waits, the bar offers **keep going** and **ship**; a report with no requests gets **review**, **show**, **ship** and **next?**. With multiple asks, the bar offers **decide** unless one is a sign-in; use the ask tray to answer each one.
 Every button on the bar sends. The round ask button at its right end is the only one that opens a picker: the ask tray, or the pop-out of a marked request. Its face counts the open asks.
 
 | One ask | What the bar offers |
 | --- | --- |
 | Yes or no | **yes**, **no**. |
-| Pick one option | Each option sends its own words immediately. A star marks the recommendation. With no recommendation, the bar also offers **you decide** and **advise me**. |
-| Pick one, no options listed | **you decide**, **advise me**. |
-| Pick several | The round ask button opens the toggles; review the draft before sending. |
-| Open question | Type in the field. Its hint tells you what the agent asks. |
+| Pick one option | Each option sends its own words immediately. A star marks the recommendation. With no recommendation, the bar also offers **decide** and **advise**. |
+| Pick one, no options listed | **decide**, **advise**. |
+| Pick several | **decide**. The round ask button opens the toggles; review the draft before sending. |
+| Open question | **decide**, or type in the field. Its hint tells you what the agent asks. |
 | Sign-in | **done** sends “Done, I signed in.” immediately. |
 
 If the question or its options change, the old option or **done** sends nothing, even after a cold-cache warning.
-With phrase rules or a signal, a question gets **yes** and **no**; an offer gets **keep going**.
-A failure gets **retry** and **work through it**; a blocked to-do gets **work through it**.
+With phrase rules or a signal, a question gets **yes** and **no**; an offer gets **keep going** and **ship**; a report gets **review**, **show**, **ship** and **next?**.
+A failure gets **retry** and **unblock**; a blocked to-do gets **unblock**.
 
 ## Receipt states
 

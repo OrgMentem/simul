@@ -1469,6 +1469,12 @@ export type Draft = {
 	-- A command such as /compact remote waits in the field until the turn ends
 	-- when lib/commands.luau `check` returns "hold".
 	after_turn: boolean?,
+	-- Where a text held for the turn's end or for "interrupt and send" came
+	-- from, so it counts as that when it goes (lib/send_counts.luau; not saved).
+	held_source: string?,
+	-- The answer the marks on the reply last wrote into the field (lib/asks.luau):
+	-- sent as it is, it counts as the agent's option (not saved).
+	composed: string?,
 	-- Sends omp took into its queue (a steer or follow-up to a working agent),
 	-- oldest first, pinned over the field until the transcript shows them; the
 	-- field is free for the next one (user, 2026-11-04: "queued messages
@@ -1710,7 +1716,7 @@ export type Ui = {
 -- a, settings p"): its button text, what it sends, the states a card shows it
 -- in (lib/quick.luau), and how it goes to a working agent: `nil` now (a
 -- steer), `after` its turn (omp's follow-up queue).
-export type When = "asks" | "choice" | "offers" | "failed" | "blocked" | "long" | "context" | "working" | "turn"
+export type When = "asks" | "choice" | "open" | "offers" | "done" | "failed" | "blocked" | "long" | "context" | "working" | "turn"
 export type QuickAction = { label: string, prompt: string, when: { When }, mode: ("after")? }
 
 export type Settings = {
@@ -1944,21 +1950,33 @@ end
 -- whole task, keep users informed, reports for a low-context reader). Their
 -- button text is lowercase (kit C9 exception; user, 2026-11-16: "revert all
 -- the buttons to lower case").
+-- Revision 3 (0.320.0; user, 2026-12-02): specific actions lead and the
+-- fallbacks (continue, recap) go last, so ⌃1 is the likely send; explain
+-- only for a long reply; recap only once a turn ends (status covers a
+-- working agent); decide also for an open ask or several asks; for a
+-- report, the steps after it in order (review, show, ship, next?; ship also
+-- when the agent offers more; the user gave their text). Button text is short,
+-- one word where one word is clear (the user: "i prefer shorter or one word
+-- quick actions").
 Contracts.ACTIONS = {
 	{ label = "yes", prompt = "yes", when = { "asks" } },
 	{ label = "no", prompt = "No, do not do that. Tell me in two sentences what you would do instead.", when = { "asks" } },
-	{ label = "you decide", prompt = "You decide: pick the option you recommend and go ahead.", when = { "choice" } },
-	{ label = "advise me", prompt = "Which option do you recommend, and why? Answer in a few sentences, then wait for my choice.", when = { "choice" } },
-	{ label = "keep going", prompt = "Keep going. Do not stop while you still owe work I asked for. Carry on with the parts that do not need my answer, and work through ordinary errors before you stop.", when = { "offers" } },
-	{ label = "continue", prompt = ".", when = { "turn" } },
+	{ label = "decide", prompt = "You decide: use your best judgement on each question, go ahead, and tell me what you chose.", when = { "choice", "open" } },
+	{ label = "advise", prompt = "Which option do you recommend, and why? Answer in a few sentences, then wait for my choice.", when = { "choice" } },
 	{ label = "retry", prompt = "/retry", when = { "failed" } },
-	{ label = "work through it", prompt = "This is not a hard blocker. Diagnose it first, then work through it with the access you have: wait and retry, fix the request, or use another tool or source. Stop only for a blocker someone set on purpose.", when = { "blocked", "failed" } },
-	{ label = "simplify", prompt = "/btw explain your last response for an intelligent but low-context reader. The person reading has not seen your tool calls, your reasoning or the files you opened. Write mostly in the style of ASD-STE100 Simplified Technical English.", when = { "long", "asks" } },
-	{ label = "recap", prompt = "/btw give a short recap that stands on its own: what you found, what you did, and what is next.", when = { "turn", "working" } },
+	{ label = "unblock", prompt = "This is not a hard blocker. Diagnose it first, then work through it with the access you have: wait and retry, fix the request, or use another tool or source. Stop only for a blocker someone set on purpose.", when = { "failed", "blocked" } },
+	{ label = "keep going", prompt = "Keep going. Do not stop while you still owe work I asked for. Carry on with the parts that do not need my answer, and work through ordinary errors before you stop.", when = { "offers" } },
+	{ label = "review", prompt = "Have a task subagent review the change against the base. Fix real findings, then re-review. Report when it is clean.", when = { "done" } },
+	{ label = "show", prompt = "Show me the change where I can see it: a sandbox, a preview, or screenshots in this chat. Tell me what to check.", when = { "done" } },
+	{ label = "ship", prompt = "Ship it: commit this work and release it the way this project does.", when = { "offers", "done" } },
+	{ label = "next?", prompt = "What else would you improve, and what should we do next? List the best options by value, with your recommendation and brief rationale.", when = { "done" } },
+	{ label = "explain", prompt = "/btw explain your last response for an intelligent but low-context reader. The person reading has not seen your tool calls, your reasoning or the files you opened. Write mostly in the style of ASD-STE100 Simplified Technical English.", when = { "long" } },
 	{ label = "hand off", prompt = "/handoff", when = { "context" } },
 	{ label = "status", prompt = "/btw say in a few words what you are doing now and what is left.", when = { "working" } },
 	{ label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop. Close with a short recap that stands on its own: what you found, what you did, and what is next.", when = { "working" } },
-	{ label = "then test", prompt = "When you finish, run the tests and fix what fails before you report.", when = { "working" }, mode = "after" },
+	{ label = "test", prompt = "When you finish, run the tests and fix what fails before you report.", when = { "working" }, mode = "after" },
+	{ label = "continue", prompt = ".", when = { "turn" } },
+	{ label = "recap", prompt = "/btw give a short recap that stands on its own: what you found, what you did, and what is next.", when = { "turn" } },
 } :: { QuickAction }
 
 -- The states in the order the settings show them: key, short name, and what
@@ -1966,7 +1984,9 @@ Contracts.ACTIONS = {
 Contracts.WHEN = {
 	{ key = "asks", short = "asks", long = "the agent asks you for something" },
 	{ key = "choice", short = "choice", long = "the agent asks you to pick one option" },
+	{ key = "open", short = "open ask", long = "the agent asks an open question or several things" },
 	{ key = "offers", short = "offers", long = "the agent offers more or stops early" },
+	{ key = "done", short = "done", long = "the agent reports and asks nothing" },
 	{ key = "failed", short = "failed", long = "the turn fails" },
 	{ key = "blocked", short = "stuck", long = "the agent says it is stuck" },
 	{ key = "long", short = "long reply", long = "the reply is long" },
@@ -2027,12 +2047,89 @@ end
 -- and Contracts.read_actions adds each default that came later, once: a
 -- default you remove after that stays removed, since the list then saves at
 -- this revision (window.luau change_setting writes it with every setting).
-Contracts.ACTIONS_REV = 2
-local ADDED_IN: { [string]: number } = { ["you decide"] = 2, ["advise me"] = 2 }
+Contracts.ACTIONS_REV = 3
+local ADDED_IN: { [string]: number } = { decide = 2, advise = 2, review = 3, show = 3, ship = 3, ["next?"] = 3 }
 
--- Adds to a saved list the defaults that came after revision `rev`, each
--- after the default before it that the list still has (else at the end),
--- unless the list has its button text or its prompt already.
+-- The defaults of revision 2 by their button text then: `now` names the
+-- revision 3 default each became, `prompt` is set where its text changed,
+-- and `when` holds its states then, in the settings' order. A saved action
+-- still exactly like one of these (button text, prompt, states, mode) is
+-- unedited: revision 3 replaces it with `now`, its new text and states.
+local REV_2: { [string]: { now: string, prompt: string?, when: { When } } } = {
+	yes = { now = "yes", when = { "asks" } },
+	no = { now = "no", when = { "asks" } },
+	["you decide"] = { now = "decide", prompt = "You decide: pick the option you recommend and go ahead.", when = { "choice" } },
+	["advise me"] = { now = "advise", when = { "choice" } },
+	["keep going"] = { now = "keep going", when = { "offers" } },
+	continue = { now = "continue", when = { "turn" } },
+	retry = { now = "retry", when = { "failed" } },
+	["work through it"] = { now = "unblock", when = { "failed", "blocked" } },
+	simplify = { now = "explain", when = { "asks", "long" } },
+	recap = { now = "recap", when = { "working", "turn" } },
+	["hand off"] = { now = "hand off", when = { "context" } },
+	status = { now = "status", when = { "working" } },
+	["wrap up"] = { now = "wrap up", when = { "working" } },
+	["then test"] = { now = "test", when = { "working" } },
+}
+
+local function default_of(label: string): QuickAction?
+	for _, d in Contracts.ACTIONS do
+		if d.label == label then
+			return d
+		end
+	end
+	return nil
+end
+
+-- The revision 3 default that saved action `a` is the unedited revision 2
+-- form of, or nil.
+local function unedited_2(a: QuickAction): QuickAction?
+	local old = REV_2[a.label]
+	local d = if old ~= nil then default_of(old.now) else nil
+	if old == nil or d == nil then
+		return nil
+	end
+	local same = a.prompt == (old.prompt or d.prompt) and a.mode == d.mode and table.concat(a.when, ",") == table.concat(old.when, ",")
+	return if same then d else nil
+end
+
+-- Revision 3 on a saved list: an unedited continue and recap move to the
+-- end, in that order, as the fallbacks; then each unedited default takes its
+-- revision 3 form (its new button text, text and states). Both judge
+-- "unedited" against revision 2.
+local function migrate_3(out: { QuickAction })
+	for _, label in { "continue", "recap" } do
+		for i, a in out do
+			if a.label == label and unedited_2(a) ~= nil then
+				table.insert(out, table.remove(out, i) :: QuickAction)
+				break
+			end
+		end
+	end
+	-- A default whose new button text one of your own actions has already
+	-- keeps its old text, so the list never gets two buttons with one name.
+	local function taken(label: string, except: number): boolean
+		for j, b in out do
+			if j ~= except and string.lower(b.label) == string.lower(label) then
+				return true
+			end
+		end
+		return false
+	end
+	for i, a in out do
+		local d = unedited_2(a)
+		if d ~= nil and (d.label == a.label or not taken(d.label, i)) then
+			out[i] = { label = d.label, prompt = d.prompt, when = table.clone(d.when), mode = d.mode }
+		end
+	end
+end
+
+-- Adds to a saved list the defaults that came after revision `rev`, unless
+-- the list has its button text or its prompt already. Each goes after the
+-- default before it that the list still has, and never before a default
+-- this pass added (so the new ones keep their order, even past a match the
+-- list holds higher up); with neither, before the first later default the
+-- list has (an unedited continue that migrate_3 put last), else at the end.
 local function add_new_defaults(out: { QuickAction }, rev: number)
 	local function at(a: QuickAction): number?
 		for i, b in out do
@@ -2042,15 +2139,24 @@ local function add_new_defaults(out: { QuickAction }, rev: number)
 		end
 		return nil
 	end
-	local after = 0
-	for _, d in Contracts.ACTIONS do
+	local after, added = 0, 0
+	for k, d in Contracts.ACTIONS do
 		local found = at(d)
 		if found ~= nil then
 			after = found
 		elseif (ADDED_IN[d.label] or 1) > rev and #out < Contracts.LIMIT.actions then
-			local pos = if after > 0 then after + 1 else #out + 1
+			local pos = math.max(after, added) + 1
+			if after == 0 and added == 0 then
+				pos = #out + 1
+				for j = k + 1, #Contracts.ACTIONS do
+					local later = at(Contracts.ACTIONS[j])
+					if later ~= nil and later < pos then
+						pos = later
+					end
+				end
+			end
 			table.insert(out, pos, { label = d.label, prompt = d.prompt, when = table.clone(d.when), mode = d.mode })
-			after = pos
+			after, added = pos, pos
 		end
 	end
 end
@@ -2098,6 +2204,9 @@ function Contracts.read_actions(raw: any): { QuickAction }
 			end
 		end
 		local rev = if type(settings.actions_rev) == "number" then settings.actions_rev else 1
+		if rev < 3 then
+			migrate_3(out)
+		end
 		if rev < Contracts.ACTIONS_REV then
 			add_new_defaults(out, rev)
 		end

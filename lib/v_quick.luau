@@ -22,6 +22,7 @@ local C = require("./contracts")
 local Commands = require("./commands")
 local Palette = require("./palette")
 local Quick = require("./quick")
+local SendCounts = require("./send_counts")
 local TextEdit = require("./textedit")
 local U = require("./ui")
 local Asks = require("./asks")
@@ -60,7 +61,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 	-- when every option has one (cards.css), since the reply's list says what
 	-- each is. "which of these" takes more than one tap, so the ask button
 	-- answers it (lib/v_asks.luau ask_button), not the bar.
-	-- Quick.items leaves "you decide" and "advise me" out when the agent
+	-- Quick.items leaves "decide" and "advise" out when the agent
 	-- recommends an option: the starred option says the same, by name. The
 	-- bar answers the turn's one ask, whatever steps stand beside it
 	-- (0.186.0, lib/asks.luau Asks.asks).
@@ -178,13 +179,17 @@ end
 
 -- A field of a line: the editor is always in the tree (a tap lands on it),
 -- the preview covers it while closed; a closed line's label shows the button
--- itself (`preview`).
-local function field(part: string, buf: any, active: boolean, placeholder: string, label: string?, preview: any?): any
+-- itself (`preview`). `sub`: a quiet line under the preview, which the
+-- closed editor covers too, so a tap on it edits as one on the button.
+local function field(part: string, buf: any, active: boolean, placeholder: string, label: string?, preview: any?, sub: string?): any
 	local kids: { any } = {}
 	if label ~= nil then
 		table.insert(kids, U.text("ar-field-l", label))
 	end
 	table.insert(kids, preview or U.text("ar-set-preview ar-qa-p-" .. part .. (if buf.text == "" then " is-empty" else ""), if buf.text == "" then placeholder else buf.text, "preview"))
+	if sub ~= nil then
+		table.insert(kids, U.text("ar-qa-sends ar-lquiet", sub, "sends"))
+	end
 	table.insert(kids, U.node("editor", { key = "editor", class = "ar-set-input is-" .. part, text = buf.text, cursor = TextEdit.cursor16(buf), placeholder = placeholder, maxLines = if part == "prompt" then 4 else 1 }))
 	return U.div("ar-field ar-pref-field ar-qa-f is-" .. part .. (if active then " is-active" else ""), kids, part)
 end
@@ -315,17 +320,22 @@ end
 -- the states the phrase rules decide say so; with no action on any turn, a
 -- warning: a finished turn whose reason is missed or late shows no button.
 -- Its heading folds the states away (`qa-prev`); the notes stay, as they
--- warn about the list itself.
-local function preview_block(actions: { C.QuickAction }, ruled: boolean, open: boolean): any
+-- warn about the list itself. `counts` (lib/send_counts.luau): under each
+-- state, a line of how your sends went while it held.
+local function preview_block(actions: { C.QuickAction }, ruled: boolean, open: boolean, counts: SendCounts.Counts?): any
 	local rows: { any } = {}
 	for _, w in (if open then C.WHEN else {}) do
 		local by_rules = ruled and Quick.RULED[w.key] == true
+		local sent = if counts ~= nil then SendCounts.summary(counts.states[w.key]) else nil
 		table.insert(rows, U.el("div", { key = w.key, class = "ar-qa-prev-row" .. (if by_rules then " is-ruled" else "") }, {
 			U.el("span", { key = "s", class = "ar-qa-prev-s", title = if by_rules then "Local phrase rules decide this state" else nil }, {
 				U.text("ar-qa-prev-n", w.short, "n"),
 				if by_rules then U.text("ar-qa-ruled", "Rules", "r") else nil,
 			}),
-			mini_row(actions, w.key, ruled),
+			U.div("ar-qa-prev-b", {
+				mini_row(actions, w.key, ruled),
+				if sent ~= nil then U.text("ar-qa-prev-c ar-lquiet", sent, "c") else nil,
+			}, "b"),
 		}))
 	end
 	local kids: { any } = { U.el("button", {
@@ -339,6 +349,9 @@ local function preview_block(actions: { C.QuickAction }, ruled: boolean, open: b
 	end
 	if not Quick.any_turn(actions) then
 		table.insert(notes, { tone = "warn", text = "No action uses “any turn”. A missing or late reason can leave a card without buttons." })
+	end
+	if open and counts ~= nil then
+		table.insert(notes, { tone = "info", text = "Sends from Simul since " .. SendCounts.day(counts.since) .. ", under each state that held. One send can count in several states." })
 	end
 	local node = notes_node("notes", notes)
 	if node ~= nil then
@@ -389,7 +402,7 @@ end
 
 -- One action's line, closed: drag it by its grip (or any part that is not a
 -- field or a button) to a new place; ⌥↑ and ⌥↓ move the line at the cursor.
-local function closed_row(ctx: C.ViewCtx, a: C.QuickAction, n: number, i: number, cur: string): any
+local function closed_row(ctx: C.ViewCtx, a: C.QuickAction, n: number, i: number, cur: string, counts: SendCounts.Counts?): any
 	local side: { any } = {}
 	local notes = Quick.notes(a.prompt, known(ctx))
 	if #notes > 0 and notes[1].tone == "warn" then
@@ -398,9 +411,10 @@ local function closed_row(ctx: C.ViewCtx, a: C.QuickAction, n: number, i: number
 	table.insert(side, state_pills(a, n))
 	table.insert(side, U.ibutton("del", "trash", "Remove quick action", "qa-del=" .. n, "ar-qa-del"))
 	table.insert(side, U.grip())
+	local sent = if counts ~= nil then counts.actions[SendCounts.id(a)] else nil
 	return U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set" .. cur }, {
 		U.div("ar-set-r ar-qa-fields is-closed", {
-			field("label", { text = a.label, cursor = 0 }, false, "Button text", nil, preview(a)),
+			field("label", { text = a.label, cursor = 0 }, false, "Button text", nil, preview(a), if sent ~= nil then string.format("%d %s", sent, if sent == 1 then "send" else "sends") else nil),
 			field("prompt", { text = a.prompt, cursor = 0 }, false, "Message or /command", nil),
 		}, "r"),
 		U.div("ar-qa-side", side, "b"),
@@ -437,7 +451,9 @@ function VQuick.settings_page(ctx: C.ViewCtx, sheet: C.Sheet, extra: any, first:
 	if extra.field ~= "quick" or extra.qa_count == nil then extra.qa_count = #actions end
 	local count = extra.qa_count
 	local open = if extra.qa_prev ~= nil then extra.qa_prev == true else not fold
-	local body: { any } = { head_row(extra), preview_block(actions, ctx.settings.classify_model == "off", open) }
+	-- The send counts, read once for the page (lib/send_counts.luau).
+	local counts = SendCounts.read(tern)
+	local body: { any } = { head_row(extra), preview_block(actions, ctx.settings.classify_model == "off", open, counts) }
 	local rows: { any }, after: { any } = {}, {}
 	for n = 1, #actions + 1 do
 		local i = first + n
@@ -446,7 +462,7 @@ function VQuick.settings_page(ctx: C.ViewCtx, sheet: C.Sheet, extra: any, first:
 		if extra.field == "quick" and sheet.sel == i and extra.edit ~= nil then
 			line = edit_row(ctx, extra, n, i, cur)
 		elseif actions[n] ~= nil then
-			line = closed_row(ctx, actions[n], n, i, cur)
+			line = closed_row(ctx, actions[n], n, i, cur, counts)
 		elseif #actions < C.LIMIT.actions then
 			-- The line after the last: a tap on it edits a new action.
 			line = U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set is-add" .. cur }, {

@@ -1,5 +1,37 @@
 # Simul changelog
 
+## Changes in 0.320.0
+
+- **`⌃1` sends the quick action that fits the card.** The specific actions
+  come first, and **continue** and **recap** come last. A failed turn now
+  gives `⌃1` to **retry**, not to **continue**.
+- **A report gets its next steps.** On a turn that reports and asks
+  nothing, four new actions follow in this order: **review** has a
+  subagent review the change, **show** asks the agent to show the change in
+  a sandbox, a preview or screenshots, **ship** asks it to commit and
+  release the work the way the project does, and **next?** asks for the
+  best next options with a recommendation. **ship** also shows when the
+  agent offers more work. The new **done** state shows them.
+- **Decide answers open questions too.** The new **open ask** state holds
+  for an open question, a pick of several items, or two or more asks,
+  unless one of them is a sign-in. **decide** now shows there, and it asks
+  the agent to say what it chose.
+- **Shorter buttons.** The quick actions use one word where one word is
+  clear: **you decide** is now **decide**, **advise me** **advise**,
+  **work through it** **unblock**, **simplify** **explain**, and **then
+  test** **test**.
+- **Fewer buttons.** **explain** shows only for a long reply, and **recap**
+  only once a turn ends: **status** covers a working agent.
+- **Settings counts your sends.** Under each state, the preview in
+  **Settings › Replies** shows how your sends from Simul went while that
+  state held: omp's guess, a quick action, one of the agent's options, or
+  your own text. Each quick action shows how often you sent it. Use the
+  counts to find the buttons you never use.
+- **Your saved quick actions update.** Each default you did not edit takes
+  its new button text, text and states, an unedited **continue** and
+  **recap** move to the end, and the new report actions come after **keep
+  going**. Your edits stay.
+
 ## Changes in 0.319.3
 
 - **A card you dismiss or snooze moves without a notice.** The notice

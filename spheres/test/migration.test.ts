@@ -122,18 +122,21 @@ test("migration refuses a destination retargeted after it discovers the locks", 
 	fs.symlinkSync(a, file);
 	fs.mkdirSync(`${a}.lock`);
 	fs.writeFileSync(`${a}.lock/pid`, `${process.pid}\n`);
+	// The child polls for the v1 lock rather than waiting for a file-system
+	// event: under load (the release gate) an FSEvents delivery can take
+	// longer than the writer's lock wait, and the test then saw lock-busy.
 	const child = Bun.spawn([process.execPath, "-e", `
 		import * as fs from "node:fs";
-		import * as path from "node:path";
 		const [source, file, first, next] = process.argv.slice(1);
-		const watched = fs.watch(path.dirname(source), (_event, name) => {
-			if (name !== path.basename(source) + ".lock") return;
-			watched.close();
-			fs.symlinkSync(next, file + ".new");
-			fs.renameSync(file + ".new", file);
-			fs.rmSync(first + ".lock", { recursive: true });
-		});
 		console.log("ready");
+		const deadline = Date.now() + 10000;
+		while (!fs.existsSync(source + ".lock")) {
+			if (Date.now() > deadline) process.exit(2);
+			Bun.sleepSync(1);
+		}
+		fs.symlinkSync(next, file + ".new");
+		fs.renameSync(file + ".new", file);
+		fs.rmSync(first + ".lock", { recursive: true });
 	`, source, file, a, b], { stdout: "pipe" });
 	try {
 		expect(new TextDecoder().decode((await child.stdout.getReader().read()).value)).toBe("ready\n");

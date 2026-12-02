@@ -1,33 +1,30 @@
 # The widget
 
-![The widget bar: Plugin segments, then the queue widget as a ring and as text](../assets/screenshots/widget.png)
+On the Mac, Linux and Windows, add **Simul: needs you** to Tern's widget bar. It shows the queue for that window. See [Compatibility](../reference/compatibility.md).
 
-In Tern 0.9.17 or later, open the palette, choose **Edit widgets…**, and
-place **Simul: needs you**. The widget bar appears when you place your first
-widget. Each window can show the widget, the status segments, or both.
-The widget counts only that window's agents.
-The iPhone does not show a widget bar.
+1. Choose **Edit widgets…** from Tern's palette. Tern opens its widget editor.
+2. Add **Simul: needs you**. Tern shows it in the widget bar and opens the bar if this is your first widget.
+
+You can use it alongside [**Plugin segments**](../install.md#show-the-queue-in-the-bar).
+
+![Plugin segments and the queue widget as a ring and as text](../assets/screenshots/widget.png)
 
 ## Read the widget
 
-| Style | What you see |
-| --- | --- |
-| Text | `4 need you · W3 dialog · 4m`: four agents need you. The first is W3, with a dialog and four minutes of warm cache left. |
-| Ring | The first agent's remaining cache lifetime. A full ring means a fresh cache; an empty ring means cold or unknown. |
+Use the text to see who needs you first. The ring shows how much of that agent's [cache lifetime](../concepts/prompt-cache.md) remains.
 
-Text shows the first agent's title tag, or a shortened title if it has no tag.
-It omits minutes when the cache is cold or unknown. `· 2 failed` counts
-failed turns behind the first agent. If the first agent failed, its reason
-reads `failed`. An empty queue reads `All clear`.
+- In `4 need you · W3 dialog · 4m`, four cards need you. The first shows W3, with a dialog and four minutes of warm cache left. Each [crew](crews.md) counts as one card. The text uses a shortened title when the agent has no title tag. It omits minutes if the cache is cold or unknown.
+- A full ring means the cache is fresh. An empty ring means the cache is cold or unknown.
 
-Both styles use the error tone if any queued turn failed. Otherwise,
-they use the warning tone if an agent needs you and the muted tone when clear.
+The error colour means a turn in the queue failed. The text shows the first agent's reason and adds `· 2 failed` for two failures farther down. The warning colour means an agent needs you. A muted ring or **All clear** means the queue is empty.
 
 ## Go to an agent
 
-Click the widget to go to the first agent. With an empty queue, it opens Simul.
-In Tern 0.9.27, hover for up to six agents with their reasons and cache times.
-Choose **Jump** beside an agent to jump directly to it.
-The card shows the first agent's cache and lifetime, the queue order, how
-many more agents need you, and the working and idle counts. Older clients
-show the queue details in a tooltip.
+Click the widget to go to the first agent in the queue. If the queue is empty, the widget opens Simul.
+
+To choose an agent from the hover card:
+
+1. Hover over the widget. The card lists up to six entries in queue order, one per **Needs you** card. It shows their reasons and cache times, the number of other entries, and the Working and Idle counts. It also shows the first agent's cache details.
+2. Choose **Jump** beside an entry. Tern opens that agent's pane.
+
+Older clients show the details in a tooltip without **Jump**. See [Compatibility](../reference/compatibility.md).

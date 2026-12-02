@@ -28,7 +28,7 @@ A **Needs you** card shows what the agent needs or how its turn ended.
 - **Set up Simul**
 
     Use Simul on your [iPhone](guide/phone.md) or change its [settings](guide/settings.md).
-    Use [areas or **Follow Focus**](guide/areas-and-focus.md) to choose what Simul shows.
+    Choose which spheres Simul shows or select **Follow Focus**. See [Shown spheres and Focus](guide/spheres-and-focus.md).
     This does not change what agents can do.
 
 - **The queue**

@@ -89,8 +89,12 @@ nav:
       - The Agents view: guide/agents-view.md
       - Crews: guide/crews.md
       - Projects: guide/projects-view.md
+      - The project page: guide/project-page.md
+      - Project layers: guide/project-layers.md
+      - Run commands: guide/run-commands.md
       - Find and resume sessions: guide/find-sessions.md
       - Reply to an agent: guide/replying.md
+      - Marks and quick replies: guide/reply-actions.md
       - Answer a dialog: guide/dialogs.md
       - New agent: guide/new-agent.md
       - Cold agents and compaction: guide/cold-returns.md
@@ -102,8 +106,13 @@ nav:
       - Shown spheres and Focus: guide/spheres-and-focus.md
       - Spheres in omp: guide/spheres-in-omp.md
       - Layer providers: reference/layer-providers.md
+      - Provider requests and answers: reference/layer-provider-contract.md
+      - Provider values and lists: reference/layer-provider-values.md
+      - Provider items and actions: reference/layer-provider-actions.md
+      - Provider examples: reference/layer-provider-examples.md
       - The layout file: reference/layout-file.md
       - The spheres file: reference/spheres-file.md
+      - The focus file: reference/focus-file.md
   - How it decides:
       - Why an agent needs you: decides/index.md
       - How the queue is ordered: decides/queue.md

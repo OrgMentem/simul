@@ -1,91 +1,90 @@
 # Phone
 
+*Phone only.*
+
+Use Simul on the iPhone to read messages and reply to agents on the Mac.
+
 ## Open Simul on the iPhone
 
-Choose **Show Simul** in Tern's palette. The command needs Simul in Tern's
-Plugins folder on the iPhone. See [Install](../install.md).
+After you [install Simul](../install.md), open it from the iPhone's palette.
 
-Keep a Tern window open on the Mac. It supplies the agent data and handles
-your actions. Until the phone receives the agent list, it says `loading agents…`.
+1. Keep a Tern window open on the Mac. It supplies the agent list and handles your actions.
+2. Choose **Show Simul** from Tern's palette on the iPhone. Simul shows placeholders until it receives the list.
 
-![Agents view in portrait with the bottom bar](../assets/screenshots/phone-needs.png)
+![The Agents view and the bottom bar](../assets/screenshots/phone-needs.png)
 
 ## Use the bottom bar
 
-With the controls on the right-thumb layout, read the table from top to bottom
-for their order from left to right.
+Use the toggles to switch between [Agents](agents-view.md) and [Projects](projects-view.md).
 
-| Control | Tap | Touch and hold |
-| --- | --- | --- |
-| Projects toggle | Open Projects as you left it. In Projects, a tap on either half switches between cards by project (folder) and cards by layer (columns). The lit half shows its word. A dot means an agent in another window needs you. | See which windows need you, show the tour again, open Settings, or switch thumbs. |
-| Find | Open the keyboard and type to find a card. Tap **‹** or press Return to keep the query and open the first match. Tap **×** to clear it. | Opens the pane menu. |
-| **＋** | Choose a project for a new agent. | Focuses the field. |
-| Lane toggle | Switch between Needs you and Working, or return from Idle to Needs you. From Projects, return to Agents. The lit lane shows its name and count. The rail shows the open card's position. The other lane shows its count. The working icon spins while agents work. | Review **Restart older omp**, open a recent agent, or go to the first Idle, warm, or cold card. |
+- Tap the projects toggle to return to Projects. In Projects, tap it again to switch between cards by project and cards by layer.
+- Tap the lane toggle to switch between **Needs** and **Working**, or to return to **Needs** from **Idle**. From Projects, the toggle returns you to Agents. The numbers count cards. The Working count can also include agents from crews in **Needs you**. See [Read the Working count](crews.md#read-the-working-count).
+- Tap **＋** to choose a project for a [new agent](#new-agent).
 
-The lane menu lists up to five recent agents, newest at the bottom. It skips
-the open card and its two neighbors, which you can reach with a tap.
+Touch and hold the lane toggle to open a recent agent or go to Idle. **Idle: warm** and **Idle: cold** open the first card of their kind when those choices appear. The menu offers **Restart older omp** when it has agents to review. See [Troubleshooting](../reference/troubleshooting.md#an-agent-still-uses-an-older-omp).
 
-![Lane menu with recent agents and idle choices](../assets/screenshots/phone-hold-lanes.png)
+![The lane menu with recent agents and Idle choices](../assets/screenshots/phone-hold-lanes.png)
 
-Find shows a funnel and the text of the active query. Tap the history
-icon beside **×** to include closed sessions without closing the keyboard.
-In Projects, the first match opens inside its project.
-See [Find and resume sessions](find-sessions.md).
+A dot on the projects toggle means an agent in another window needs you. Touch and hold the toggle to see which windows have agents that need you. An entry for an open window shows its count and does not switch windows. For an entry for a closed window, see [Troubleshooting](../reference/troubleshooting.md#an-agent-is-in-a-closed-window).
 
-The view menu lists windows with agents that need you. An open window's row shows its count but does not switch windows.
-For a closed window, see [An agent is in a closed window](../reference/troubleshooting.md#an-agent-is-in-a-closed-window).
-A narrow Mac window has the same bottom bar but no hold menus; use the [keys](../reference/keys.md).
+The same menu offers **Show the tour**, **Settings**, and **Left thumb** or **Right thumb**. A narrow Mac window shows the same bar without the hold menus. Use [Simul keys](../reference/keys.md) there.
 
-In Projects, tap the layers button at the start of Find to open the layers
-menu (**What you see**) over the bar, at most half the screen high. The
-cards behind it keep their scroll. Touch and hold a layer, then drag it to
-change the order. A layer's pen opens its sheet in the menu's place. See
-[Layers](projects-view.md#layers). Tap Find to show the
-[spheres](spheres-and-focus.md) above its field; typing folds them into the eye
-in Find. With Find closed, a small slashed eye and a number on its outline
-count the agents out of view that need you. On a narrow phone, each count
-in the bar is a small badge on its button, and a zero shows none.
+### Find a card
+
+Use Find to narrow the cards in Agents or Projects.
+
+1. Tap Find's magnifying glass or funnel. Find opens and the keyboard appears.
+2. Type in **Find**. Simul narrows the list as you type.
+3. Tap the back arrow. Simul keeps the query and closes the keyboard. If the first match is an agent, its card opens in the lane or project.
+
+Return also closes Find and keeps the query. When you close Find with a query, it shows a funnel. Tap **×** to clear the query. If matches include closed sessions, tap the history icon to show them without putting the keyboard away. See [Find and resume sessions](find-sessions.md).
+
+If you use [Shown spheres](spheres-and-focus.md), tap the eye in Find to choose which spheres to show. When Find is closed, a slashed eye with a number counts the agents out of view that need you.
+
+### Open the layers menu
+
+In Projects, tap the layers button beside Find to open [the layers menu](project-layers.md#layers). If a query hides the button, open Find or clear the query. Tap a layer's pen to open its sheet. See [Change the order of layers](project-layers.md#change-the-order-of-layers) for how to drag a layer by its grip.
+
+![A layer's sheet in Projects](../assets/screenshots/phone-layer-sheet.png)
 
 ## Browse and open cards
 
-**Browse with taps.** Tap a card to open it. Tap the header above it for the
-previous card, or the header below it for the next. Keep tapping the same
-spot to move through the lane. Scroll inside the message to read it without moving the lane.
+Tap a card to open it and read the message. Scroll inside the message to read it without moving the lane.
 
-![Open card between the previous and next headers](../assets/screenshots/phone-carousel.png)
+- Tap the header above or below the open card to open the previous or next card.
+- Tap the open card's own header to fold it.
+- Double-tap a header to open the agent's pane on the Mac. On some cards, a tap on the message also opens the pane.
 
-**Close with a header tap.** Tap the open card's own header to close it.
-On the first card, its header takes the place of the previous header.
-To open the agent's pane on the Mac, double-tap its header or tap its message.
+![An open card with the headers of nearby cards](../assets/screenshots/phone-carousel.png)
 
-On a [code block](agents-view.md#use-a-code-block), tap **Copy** to copy the code or **Run** to see its output inside the card.
+To dismiss an agent:
 
-![Shell output under a command on the open card](../assets/screenshots/code-phone.png)
+1. Touch and hold the **Needs you** card's header. The card menu opens.
+2. Choose **Dismiss**. The agent leaves the queue and its pane stays open.
 
-Tap the check mark on a Needs you card to dismiss it. The bar tells you where it went.
-A working card has **×** and a stop control in its empty reply field.
-On an open idle card, **×** closes the card. A parked agent offers **Bring back**.
-For a red context percentage and the handoff action, see [The Agents view](agents-view.md).
+Tap **×** to close the pane, or choose **Stop** on a working card to end only the turn. If the card has an empty reply field, look for **Stop** there. Choose **Bring back** to put a parked agent back in a tab. See [The Agents view](agents-view.md#open-a-card) for close and stop confirmations.
 
-**With the keyboard up.** Tap the reply field or a dialog's answer field.
-The card grows taller and keeps the field in view. The bottom bar, lane
-facts, and quick replies disappear. The next card shows only its header.
-Tap the card to put the keyboard away before you close the card.
+On a [code block](agents-view.md#use-a-code-block), tap **Copy** to copy the code or **Run** to see the output inside the card.
 
-![Open card while typing a reply](../assets/screenshots/phone-keyboard.png)
+![Output from a command in an open card](../assets/screenshots/code-phone.png)
 
 ## Reply or answer a dialog
 
-Type in the reply field and tap the send button on its right. A quick reply
-sends immediately; its keyboard shortcut still works while the buttons are hidden.
+Use the reply field on an open card to send a message.
 
-In a dialog, scroll from the agent's message to the question.
-Tap an option to answer, or select the options and send your choices.
-Tap the answer field or an option's pencil to type. If the card says
-`answer in its pane`, double-tap the header to open the pane on the Mac.
-See [Answer a dialog](dialogs.md).
+1. Tap the reply field. The keyboard opens and the bottom bar and quick replies disappear.
+2. Type your reply. The card keeps the field in view.
+3. Tap the send button in the field. The card shows the send state.
 
-![Dialog with answer options on the phone](../assets/screenshots/phone-dialog-options.png)
+Tap the card outside the field to put the keyboard away.
+
+Tap a quick reply to send it immediately. Its [shortcut](../reference/keys.md) works while the buttons are out of view. See [Reply to an agent](replying.md).
+
+![A reply field with the keyboard open](../assets/screenshots/phone-keyboard.png)
+
+On an omp dialog card, scroll past the agent's message to the question. See [Choose an answer](dialogs.md#choose-an-answer) for the steps for **Next** and **Submit**. If the card says **Answer in its pane**, double-tap the header to open the pane on the Mac.
+
+![A dialog with answer options](../assets/screenshots/phone-dialog-options.png)
 
 ### Paste an image
 
@@ -105,45 +104,48 @@ See [Paste an image](replying.md#paste-an-image) and [Known limits](../reference
 
 ## New agent
 
-1. Tap **＋** in the bottom bar. The keyboard opens with **Find a project**.
-2. Tap a project, or type and press Return for the first match. For a new project, enter its name and tap the arrow.
-3. Type the prompt and tap send. The agent opens on the Mac.
+*Needs omp. Phone only.*
 
-    ![First message for a new project](../assets/screenshots/phone-new-agent-project.png)
+Use the new agent form to choose where the agent works and send its first message.
 
-To leave the form, tap its grab bar or **×**. A downward swipe does not close it.
-See [New agent](new-agent.md).
+1. Tap **＋**. The keyboard opens at **Find a project**.
+2. Tap a project. The message field opens for that project.
+3. Enter your message in **What should the agent do?**. The send button becomes available when the message is ready.
+4. Tap the send button. Simul opens the agent on the Mac.
+
+![The first message for a new project](../assets/screenshots/phone-new-agent-project.png)
+
+You can also use **Find a project** to choose a project:
+
+1. Type a project name. Simul lists the matches.
+2. Press Return. The message field opens for the first match.
+
+To work in a new folder, choose [**New project**](new-agent.md#new-project). The back arrow beside the message returns to the project list if you chose a project there. For a new project, it returns to the name. The back arrow on **Find a project** closes the form. See [Change folders or close the form](new-agent.md#change-folders-or-close-the-form) for other cases.
 
 ## Projects on the phone
 
-Tap the folder in the bottom bar. Project cards fill one column.
-Tap a project's header to fold it. Tap an agent's line to open its card in
-place; tap the agent's header to return to the line.
+Tap the projects toggle for [Projects](projects-view.md). Tap a project's header to fold it. Tap an agent's line to open its card in the project. Tap the agent's header to return to its line.
 
-Tap the project's **＋** to type a prompt for a new agent in that project.
-To reopen a closed session from its project card, see [Find and resume sessions](find-sessions.md).
+If a project card shows **＋**, tap it to open the message field for a new agent in that project. To reopen a closed session from its project card, see [Find and resume sessions](find-sessions.md).
 
-![Agent open inside its project card](../assets/screenshots/phone-projects-open.png)
+![An open agent card inside its project card](../assets/screenshots/phone-projects-open.png)
 
 ## Settings that matter on the phone
 
-Open [Settings](settings.md) from the header or hold the projects toggle.
+Open **Settings** to change the controls on the phone:
 
-- **Settings → Display → Controls side** mirrors the controls and lane rail. The back arrow stays left of Find. With the rail on the left, tap just inside the screen edge; Tern uses the edge for its back gesture.
-- **Settings → Display → Hide Tern top bar** hides the bar only on the Simul tab, upright and on its side. Upright, swipe from the left edge to open Tern's menu. On its side, Tern has no such swipe: turn the phone upright to switch tabs. This setting does not affect the Mac.
+1. Touch and hold the projects toggle. Its menu opens.
+2. Choose **Settings**. The settings sheet opens.
 
-Tap outside a sheet to close it. Notices such as `busy, try again` appear at the bottom.
+See [the phone settings](settings.md#phone).
+
+- If **Controls side** puts the rail on the left, tap inside the screen edge to select a card. Tern uses the edge for its back gesture.
+- If **Hide Tern top bar** is on, swipe in from the left edge to open Tern's menu. Turn the phone upright first if you have it on its side.
+
+Look below the cards for notices such as **Busy, try again**. For when you can tap outside a sheet to close it, see [Known limits](../reference/limits.md#phone-layout-and-motion).
 
 ## On its side
 
-Turn the iPhone sideways to give the current lane the full height.
-Needs you and Idle use two columns. Working keeps one, and the lane header disappears.
-An open card fills the lane. Scroll inside it: the header and shortcuts can
-scroll out of view, but the reply field stays at the bottom.
+Turn the phone sideways to give the open lane more room. Scroll inside an open card to read it. Its reply field stays in reach when the header scrolls out of view.
 
-Quick replies fit in one row. The bottom bar keeps its portrait controls,
-with more room for Find. Turning the phone upright restores one column,
-even with the keyboard open.
-
-![Open idle card with the landscape bottom bar](../assets/screenshots/phone-side-idle.png)
-
+![An open Idle card with the phone on its side](../assets/screenshots/phone-side-idle.png)

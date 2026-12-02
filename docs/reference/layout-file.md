@@ -1,15 +1,14 @@
 # The layout file
 
-The layout file holds layout settings that the layers' sheets and chips
-cannot set. It is one JSON file, and every Simul window uses it. Today it
-holds one setting: the order of the widgets beside a project's name.
+Use the layout file to set the order of the widgets beside a project's name.
+Every Simul window uses the same JSON file.
 
 ## Where it is
 
-Make the file `$XDG_CONFIG_HOME/simul/layout.json` (default
-`~/.config/simul/layout.json`). It may be a symbolic link. Simul reads it
-every 30 seconds, so a change shows within half a minute. You do not have
-to reload anything.
+The layout file does not work on Windows.
+Save a JSON object at `$XDG_CONFIG_HOME/simul/layout.json` to change the order.
+If `XDG_CONFIG_HOME` is unset or empty, use `~/.config/simul/layout.json`.
+The file can be a symbolic link. Simul reads it every 30 seconds, without a reload.
 
 ```json
 {
@@ -19,37 +18,34 @@ to reload anything.
 
 ## Settings
 
-| Field | Meaning |
-| --- | --- |
-| `header_order` | The order of the widgets beside a project's name on its card. Name layers by id: `agents`, `git`, `health`, `context`, `forge`, or a [layer provider's](layer-providers.md) id. The layers you name come first, in your order. The other layers follow in the layers' order. An empty list, `null`, or no field uses the layers' order. |
+Use `header_order` to name the layers in the order you want their widgets to appear.
+Use layer IDs: `agents`, `git`, `health`, `context`, `forge`, or a [layer provider's ID](layer-providers.md#install-a-provider).
+The layers you name come first. Other layers follow in the order you set in the [layers menu](../guide/project-layers.md#layers).
+An empty list, `null` or no `header_order` uses the order from the menu for all layers.
 
-The layers' order, which you set by dragging the layers in the layers menu,
-still orders the rows on a project card, the cards by layer and the menu
-(see [Projects view](../guide/projects-view.md#layers)). A widget shows only
-for a layer that is on and that has facts in its header slot.
+A widget appears only when its layer is on and has facts to show in the header.
+The menu's order still applies to the rows on a project card, the cards by layer and the menu itself.
 
 ## When the file is wrong
 
-Simul checks the whole file before it uses it. If a setting is wrong, Simul
-ignores the whole file and keeps the last good settings. These are wrong:
+Check Tern's log if Simul does not use your file. A message starts with `simul host: ignored …`.
+Simul keeps the last good settings and logs each problem once:
 
-- a file larger than 64 KiB, or one Simul cannot read within 5 seconds;
-- text that is not a JSON object;
-- a `header_order` that is not a list;
-- an entry that is not a layer id (lower-case letters, digits, `-` and `_`,
-  at most 32 characters);
-- the same layer twice.
+- The file is larger than 64 KiB or Simul cannot read it within 5 seconds.
+- The file does not contain a JSON object.
+- `header_order` has a value other than a list or `null`.
+- An entry is not a string of 1 to 32 characters.
+- An entry does not start with a lower-case letter or digit.
+- An entry contains characters other than lower-case letters, digits, `-` or `_`.
+- The list repeats a layer ID.
 
-Simul writes the reason to Tern's log once (`simul host: ignored …`). Simul
-ignores fields that it does not know. If you delete the file, the defaults
-come back.
+Simul ignores fields it does not know. Delete the file to use the order from the layers menu again.
 
-Check a file before you save it (this checks the same rules for
-`header_order`):
+Use this command to check the JSON object and the entries in `header_order`:
 
 ```sh
 f="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layout.json"
-jq -e 'type == "object" and ((.header_order // []) | type == "array"
+jq -e 'type == "object" and ((.header_order | if . == null then [] else . end) | type == "array"
   and all(type == "string" and test("^[a-z0-9][a-z0-9_-]{0,31}$"))
   and (unique | length) == length)' "$f"
 ```

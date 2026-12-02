@@ -20,7 +20,7 @@ A jump can switch Tern sessions.
 
 **All agents clear** means this window's queue is empty.
 The queue follows the active Focus when Simul follows it.
-See [Shown areas and Focus](../guide/areas-and-focus.md).
+See [Shown spheres and Focus](../guide/spheres-and-focus.md).
 
 ## Restart omp agents
 

@@ -1,162 +1,226 @@
 # Settings
 
-Press `,` or choose the sliders icon. Settings opens beside the cards on a
-wide pane and below it on a narrow or short pane. On the phone, the tabs sit
-in the bottom row beside **Close**. Settings persist across windows.
+On the Mac, Linux and Windows, press `,` or choose **Simul settings** from [Tern's palette](../reference/palette.md). In a wide pane, you can also choose the sliders icon.
+
+On the phone, see [how to open Settings](phone.md#settings-that-matter-on-the-phone). Your settings apply across windows.
+
+Choose **Alerts**, **Replies**, **Display** or **Projects**. On the phone, look for the tabs beside **Close**. Choose **Close** to return to Simul.
 
 ![Alerts settings](../assets/screenshots/settings-alerts-wide-light.png#only-light)
 ![Alerts settings](../assets/screenshots/settings-alerts-wide-dark.png#only-dark)
 
 ## Alerts
 
+Choose which sounds and banners announce an agent. Set when Simul alerts you about a snoozed or dismissed card.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Arrival sound | Off | Plays a sound when an agent starts waiting for your input or when its turn ends in completion or failure. |
-| Simul arrival banner | On | Names each agent as it enters Needs you. With this off, the card still shines, its badge appears and its rail pip pulses. |
-| Tern agent banners | Hide | Controls Tern's banners for a finished, failed or waiting agent. **Hide** suppresses them; **Show** lets Tern show them. Bells and failed shell commands still show. |
-| Snooze alert | 5 minutes | Wakes a snoozed card before its cache goes cold. Choose 2, 5, 10 or 15 minutes. You can change the alert on each snoozed card. See [The prompt cache](../concepts/prompt-cache.md). |
-| Dismissed cards | Stay idle | **Stay idle** leaves dismissed cards in Idle and turns the rail pip and Idle count red at the alert. **Return** puts the card back in Needs you. |
+| Arrival sound | Off | Plays when an agent starts waiting for input or when its turn finishes or fails. |
+| Simul arrival banner | On | Shows the name of an agent that enters **Needs you**. If you turn off the banner, Simul still highlights the card's arrival and pulses its rail pip. |
+| Tern agent banners | Hide | **Hide** hides Tern's banners for finished, failed or waiting agents. **Show** lets Tern show them. **Fallback** lets Tern show them when Simul cannot show its own. |
+| Snooze alert | 5m | Sets how long before the cache goes cold a snoozed card wakes by default. Choose **2m**, **5m**, **10m** or **15m**. You can change the alert per card. Simul can adjust the wake time before idle compaction or when little cache time remains. See [Snooze before compaction](cold-returns.md#snooze-before-compaction). |
+| Dismissed cards | Stay idle | At the snooze alert, **Stay idle** leaves the card in **Idle** and turns its rail pip and the Idle count red. **Return** moves the card back to **Needs you**. |
 
-With **Arrival sound** on, you hear a sound on the Mac and Linux:
+Turn on **Arrival sound** to hear a sound on the Mac or Linux:
 
 - The Mac plays Glass.
 - Linux plays the freedesktop `message` sound with `pw-play` or, if `pw-play` is missing, with `paplay`.
 - Simul plays no sound on other systems.
 
-Simul stays silent for the focused pane, panes Tern already announced and panes outside the areas in view.
-Simul usually plays one sound in one window, even when several agents start waiting at once.
+Simul stays silent for the focused pane and for panes that Tern already announced. When Simul follows Focus, it also stays silent for panes that the active Focus leaves out. Simul usually plays one sound in one window, even when several agents start waiting at once.
 
-The two banner settings control announcements while Simul is the focused pane of the visible tab.
+The two banner settings control announcements while Simul is the focused pane of the visible tab. Tern still shows bells and failed shell commands.
 
-Choose **Fallback** to show Tern's banner only when Simul cannot show its own:
+With **Fallback**, you can get a Tern banner in these cases:
 
-- You are looking at another lane or the Projects view.
-- The reply field, Find, a sheet or a project page is open.
-- You turned off **Simul arrival banner**.
-
-With this choice, Simul in the unfocused pane of a split shows no banner of its own. Tern shows its banner there.
+- You are looking at another lane or the **Projects** view.
+- You have the reply field, **Find**, a sheet or a project page open.
+- You turn off **Simul arrival banner**.
+- Simul is in an unfocused pane of a split.
 
 ## Replies
 
+Choose what Return does in a reply or a new agent's first message.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Return key | Auto | **Auto** sends in a large pane and adds a line on the phone or in a small pane. Choose **Send** or **New line** to use the same action everywhere. |
+| Return key | Auto | **Auto** sends in a large pane and adds a line on the phone or in a small pane. **Send** and **New line** use the same action everywhere. |
 
 ### Classifier
 
-The classifier reads finished turns for requests. Ask marks and auto dismiss need it.
+*Needs omp.*
+
+Choose which model reads finished turns for requests. Use **Ask marks** to show those requests on the open card.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Classifier model | `@smol` | Chooses the omp role or model that reads finished turns. Simul sends each turn that ended by itself, with no question open and no blocked to-do, to this model through omp as a request on your omp account's quota. The model thinks at low effort. To choose another effort, end a model with a level, for example `mistral-api/zai-glm-5-3-flash:high`: `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`, as the model allows. A role always uses low. Under the field, a line counts the last 20 calls with the model you chose: their median and slowest time, the most output tokens of the 4,000 allowed, and how many answers Simul dropped. The ⓘ says what makes a good choice. Choose **Off** to send nothing and use phrase rules alone. See [Why an agent needs you](../decides/index.md) and [Privacy](../reference/privacy.md). |
-| Ask marks | On | Marks requests on the open card. Tap a mark to draft a reply. See [Reply to an agent](replying.md). |
-| Auto-dismiss reports | Off | Moves a finished turn to Idle if the classifier finds no request. This experimental setting can dismiss a turn that needs you. See [Why an agent needs you](../decides/index.md). |
+| Classifier model | `@smol` | Selects an omp role or model. **Off** uses local phrase rules without sending a classifier request. It hides ask marks and prevents new turns from qualifying for auto-dismissal. |
+| Ask marks | On | Shows marks on requests from the classifier. Select a mark to draft an answer. See [Marks on a reply](reply-actions.md#marks-on-a-reply). |
+| Auto-dismiss reports (experimental) | Off | Can dismiss a finished turn when the classifier marks it **done**. See [which reports qualify](../decides/index.md#reports-that-leave-by-themselves). |
+
+Simul can classify an omp turn that ends on its own, without an open dialog or a blocked to-do. omp makes the request on your account quota. See [Privacy and data](../reference/privacy.md#finished-turn-classifier) for what the classifier sends.
+
+The classifier uses low effort for a role or a model with no effort in its name. To change a model's effort, add a suffix such as `:high` to the model name. The model may support `off` (also `none`), `minimal`, `low`, `medium`, `high`, `xhigh` or `max`.
+
+Select the info button beside **Classifier model** for help choosing a model. The line below the field shows the median and slowest times from up to 20 recent calls with your selection. It also shows the highest output token count, when available, and how many answers Simul dropped. The output limit is 4,000 tokens per call.
 
 ### Cold cache
 
-The ⓘ beside **Ask about the summary** also shows how often Simul asked before a send without a plan, and how often you took its recommendation.
+*Needs omp.*
+
+Choose when to see a cost warning for an expired [prompt cache](../concepts/prompt-cache.md). Set when Simul asks you to keep a summary or restore more context.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Cold cache warning | $1 | Warns when the estimated next send reaches $0.50, $1, $2 or $5. **Off** stops the warning. Cards with a summary still show their choices. See [Cold agents and compaction](cold-returns.md). |
-| Ask about the summary | When unsure | **Always** asks before sending without a plan. **Never** uses the recommendation unless the model or role changes while Simul prepares it. **When unsure** also asks if the recommendation is uncertain or the full context is still cached. See [Cold agents and compaction](cold-returns.md). |
-| Idle compaction | Off in omp | Shows omp's setting. Change it in omp, not in Simul. See [Cold agents and compaction](cold-returns.md). |
+| Cold cache warning | $1 | Sets the estimated cost at which Simul can warn about the next send. Choose **$0.50**, **$1**, **$2** or **$5**. **Off** stops the warning. Cards with a summary still show their choices. |
+| Ask about the summary | When unsure | Applies to eligible replies to idle agents with a summary when you send without a plan. **Always** asks. **When unsure** asks when the recommendation is uncertain, the model gives no answer, or Simul can restore the full context from the cache. **Never** follows the recommendation. A model or role change during the check makes Simul ask in any of these modes. |
+| Idle compaction | Off in omp | Shows whether omp shortens the context of an idle agent. See [Check whether idle compaction is on](cold-returns.md#check-whether-idle-compaction-is-on) to change it in omp. |
+
+Select the info button beside **Ask about the summary** to see how often Simul asked on sends without a plan. It also shows how often you took its recommendation.
+
+The recommendation uses the model for the global `judge` role in omp. With no global `judge` selector, Simul uses `typesafe/jev-1.14` through OpenRouter.
+
+See [Privacy and data](../reference/privacy.md#cold-return-recommendations) for when Simul sends a model request or uses a local check.
 
 ### Quick actions
 
-Use this list to change the [quick replies](replying.md) on a card. It starts with
-the built-in buttons. The preview shows each state's buttons and their keys.
-Tap **Preview by state** to fold or open it; it starts folded on the phone.
+Use this list to choose the [quick replies](reply-actions.md#quick-replies) on a card. The list starts with the built-in actions. Open **Preview by state** to see which buttons and keys a card offers in each state. The preview starts folded on the phone and in small panes.
 
-1. Tap a button in the preview to edit it, or choose **Add action**.
-2. Enter the button text and the message or command to send. If you leave one field empty, Simul uses the other field for both.
-3. Tap the state chips to choose when the button appears. For text sent to a working agent, choose **steer** or **after the turn**.
-4. Choose **Save**.
+1. Select a button in the preview or choose **Add action**. Simul opens the action's fields.
+2. Enter a **Button text**. The preview shows it on the button.
+3. Enter a **Message or /command**. This sets what the button sends. If you leave one field empty, Simul uses the other for both.
+4. Select the states in which the button should appear. Any match can make the card show the button.
+5. For a message to a working omp agent, choose **steer** or **after the turn**. See [Send to a working agent](replying.md#send-to-a-working-agent) for what each choice does.
+6. Choose **Save** to apply the change.
 
-To change the order of the buttons, drag a line by the dots at its right end to its new place (on the phone, touch and hold, then drag), or press `⌥↑` and `⌥↓` on the selected line.
+Cards show matching actions in list order. To move an action:
 
-A warning identifies duplicate button text, unknown commands and commands omp refuses while working.
-Another warning tells you if no action uses the **any turn** state. With the classifier off, phrase rules decide asks and offers.
+- On desktop, drag the action by its grip or select it and press `⌥↑` or `⌥↓`.
+- On the phone, touch and hold the grip, then drag it.
 
-Simul counts your sends from its cards, on the Mac and on the phone. Under each state, the preview shows how your sends went while that state held:
-omp's guess sent as it was, a quick action, one of the agent's options, or text you typed or edited.
-One send counts in every state that held, so the rows overlap; **any turn** holds every reply to an idle agent.
-Each line in the list also shows how often you sent that action. An edited action starts a new count.
-Dialog answers and the commands of a card's menu do not count. Use the counts to find the buttons you never use.
+Simul points out duplicate button text and commands the agents do not list. An agent without the command reads it as text. Simul also tells you if it holds a command until the turn ends. If no action uses **any turn**, a card can have no buttons when the reason is missing or late. The preview marks the states that use local phrase rules when the classifier is off.
 
-Use the trash or clear both fields to remove a button. **Undo** restores it.
-Choose **Restore defaults** to replace the list with the built-in actions. See [Reply to an agent](replying.md) for what each button sends.
+The preview counts messages you send from cards, including on the phone. It shows unedited omp guesses, quick actions, the agent's options and text you type or edit. A message counts in each state that applies, so the rows can overlap. **any turn** counts replies to idle agents. The counts omit dialog answers and commands from a card's menu.
+
+An action's row also shows how often you send that action. A change to its button text or message starts a new count.
+
+To remove an action, choose its trash button or save it with both fields empty. Choose **Undo** to restore it. Choose **Restore defaults** to replace the list with the built-in actions.
 
 ## Display
+
+Choose how cards stand out and whether to show agents from other windows.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | Palette | Signal | Colours the rail, reason marks, project reason icons and marks in crew cards and the new-agent form. |
-| Active card | Desktop: Ring; Phone: Spotlight | Marks the card that has the keys, with one line for the desktop and one for the phone. **Ring** outlines it; **Spotlight** fades the other cards. The cards just above and below the active card fade less, and less again while the active card is folded. A desktop window, even a narrow one, uses the desktop line. See [The Agents view](agents-view.md). |
-| Compact other lanes | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
-| All windows | Off | Includes agents from open and closed windows in the lanes and counts. A tag names the window. With this off, a note names another window that needs you. |
+| Active card | Desktop: Ring; Phone: Spotlight | **Ring** outlines the card that has the keys. **Spotlight** dims the other cards. A desktop window uses the **Desktop** choice even when it is narrow. |
+| Compact other lanes | Off | Folds and dims the cards in other lanes while a card is open. You still see their headers. |
+| All windows | Off | Includes agents from open and closed Tern windows in the lanes and counts. A tag names the window. See [See agents in another window](agents-view.md#see-agents-in-another-window) for the note you can see with this setting off. |
 
-Choose **Palette** to tell why an agent needs you. **Needs you** totals keep their warning colour.
-All palettes use the failure colour for failures, blocked agents and panes marked **not drawn**.
+Choose **Palette** to tell why an agent needs you. **Needs you** totals keep their warning colour. All palettes use the failure colour for failures, blocked agents and panes marked **not drawn**.
 
 - **Signal** uses the warning colour for requests for your answer. Other reasons stay muted.
 - **Multicolour** uses the warning colour for dialogs and waiting agents. It uses separate theme colours for asks and steps, and the theme's success colour for completed work.
 - **Mono** mutes the other reasons.
 
-The palette changes pip colours. Unseen **Needs you** pips and the open card's pip stand out in every palette.
-An agent's dot shows its lane. A reason icon shows why the agent needs you.
+The palette changes pip colours. Unseen **Needs you** pips and the open card's pip stand out in every palette. See [Read the rail](agents-view.md#read-the-rail).
 
 ### Keys
 
+Choose which key hints you see under the controls on desktop.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Key hints | Learning | Sets the line of keys under the foot row on the Mac. **Learning** removes a key's hint after you use the key three times (`?` after one use). When you know `h` `l`, `j` `k` and `?`, the card's other keys go too; `?` and the card's menu still show them. A sheet or a field shows its own hints until you learn them. With no hints left, the line folds away. **Always** shows every key that works now. **Off** shows none; the line appears only for a short notice. **Reset hints** shows every hint again. To see the tour again, press `?` and choose **Show the tour**. |
+| Key hints | Learning | **Learning** hides hints as you use the keys. **Always** keeps the hints for keys that work now. **Off** hides the hints. The line can still appear for a short notice. |
+
+In **Learning**, a hint goes away after you use its key three times while the hint shows. For `?`, one use is enough. When you learn the lane and card keys (`h`, `l`, `j`, `k` or the arrows) and `?`, the other hints for the views go away too. Sheets and fields show their own hints until you learn them. The line goes away when it has nothing to show.
+
+Choose **Reset hints** to clear what Simul has learnt. The [Keys sheet](../reference/keys.md) and the [card menu](../reference/menus.md) still list shortcuts. See [The first-run tour](agents-view.md#the-first-run-tour) to see the tour again.
 
 ### Phone
 
+Use the **Phone** settings to change the controls on a narrow screen. See [Phone](phone.md#settings-that-matter-on-the-phone) for how to reach Tern's menu with the top bar hidden.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Controls side | Right | Puts the lane toggle and rail on the **Right** or **Left** on a narrow screen. See [Phone](phone.md). |
-| Hide Tern top bar | On | Hides the bar on Simul's tab only, upright and on its side. Upright, swipe from the left edge for Tern's menu; on its side, turn the phone upright first. See [Phone](phone.md). |
+| Controls side | Right | Puts the lane toggle and rail on the **Right** or **Left** on the phone or in a small desktop pane. |
+| Hide Tern top bar | On | Hides Tern's top bar on the phone while the Simul tab shows, upright or on its side. |
 
 ## Projects
 
 ### Start budget
 
+*Needs omp.*
+
+Set the token count that flags a project's starting context. When the project exceeds the budget, the **Health** layer shows a failing check with a way to address it. The **Context** layer marks the budget on its bars.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Start budget | 32k | Sets the most tokens a new agent should start with: **32k**, **16k**, **24k**, **48k** or **Off**. omp's own start is about 20k, so a project over 32k adds about 10k of its own. A project over the budget gets a failing check with a fix, and the Context layer marks the budget on every bar. See [Projects](projects-view.md#health-and-context). |
+| Start budget | 32k | Sets the budget to **16k**, **24k**, **32k** or **48k** tokens. **Off** removes the budget check and the mark on the bars. |
+
+The total includes omp's own starting context, which can use about 20,000 tokens. See [Health and Context](project-page.md#health-and-context).
 
 ### Spheres
 
+Use **Spheres** to name sets of projects and choose their folders. Select the info button beside **Sphere source** to see the path to the shared spheres file.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Sphere setup | — | **New agent** opens the new-agent form in your home folder. Review the first message before sending it. The message asks omp to propose spheres and wait for your agreement before writing the file or moving folders. |
-| Sphere source | List | Enter names and folders in order, or choose **Regex** to match whole folder paths. The info button shows the shared spheres file. |
-| Sphere names and folders | Existing spheres, or your configured project roots | Add, rename, reorder or remove a sphere. The first folder is its projects folder. Other folders are folder auto-adds. Drag a sphere by the dots at its right end to reorder it (on the phone, touch and hold, then drag). Removing a sphere leaves its folders in place. |
-| Repositories as projects | Off | Include repositories under the sphere's folders that had an omp session or a commit in the last 30 days. Open **N of M repositories included** to leave one out or include an older repository. |
-| Regex | Empty | Preview matching folders, then press `Enter` to save them as spheres. Use `~` for your home folder. |
+| Sphere source | List | **List** lets you enter sphere names and folders. **Regex** lets you match whole folder paths. |
+| Sphere name and folders | Spheres from the shared file | Use **Sphere name** and **Projects folder: ~/…** to name the sphere and set its projects folder. Use **Add a folder** to enter a folder auto-add. |
+| Repositories as projects | Off | Shows repositories under the sphere's folders if they have an omp session or a commit in the last 30 days. Open **N of M repositories included** to leave one out or include an older repository. |
+| Regex | Empty | Takes a pattern that matches the full folder path. Use `~` for your home folder. |
 
-The first change saves the list if there is no spheres file yet.
-For remote or marker auto-adds, placements and lists, use [`simul edit`](spheres-in-omp.md#edit-the-spheres-file).
-See [Shown spheres and Focus](spheres-and-focus.md) to select spheres for Simul.
+Simul shows spheres from the shared file. It can also suggest spheres from folders you already set for new projects.
+
+In **List**, use **Add a sphere: ~/…** to add a sphere. Use its trash button to remove it. Its folders stay in place. To change the order:
+
+- On desktop, drag the sphere by its grip.
+- On the phone, touch and hold the grip, then drag it.
+
+To set spheres from a pattern in **Regex**:
+
+1. Enter a pattern in the **Regex** field. Simul previews the matching folders.
+2. Choose **Save** or press `⏎`. Simul saves the matches as spheres.
+
+If no spheres file exists, your first saved change creates it.
+
+Use [`simul edit`](spheres-in-omp.md#edit-the-spheres-file) to edit remote or marker auto-adds, projects you moved by hand, and lists. See [Shown spheres and Focus](spheres-and-focus.md) to choose which spheres Simul shows.
+
+#### Sphere setup
+
+*Needs omp.*
+
+Use **Sphere setup** to draft a request for help with your spheres:
+
+1. Choose **New agent**. The new-agent form opens in your home folder.
+2. Review the first message. It asks omp to suggest spheres and wait for your agreement before it writes the file or moves folders.
+3. Send the message. omp opens with the request.
 
 ### Focus
 
-Each check selects a sphere for a Focus. With no checks for a Focus,
-Simul shows everything. On a Mac, Simul reads the Focus from macOS when
-Tern has Full Disk Access; elsewhere, from a focus file that your own
-script writes. A line above the checks says where the Focus comes from. When
-Simul cannot read one, the line says so, and its info button says what to
-do. See [Shown spheres and Focus](spheres-and-focus.md) for setup.
+Select a check to include a sphere when Simul follows that Focus. A Focus with no checks shows everything. Simul follows Focus by default.
 
-To follow or stop following a Focus, select **Find**: the spheres show above its field.
+Read the line above the checks to see where Simul gets the Focus. If Simul cannot read one, select the info button for help. See [Shown spheres and Focus](spheres-and-focus.md#follow-the-focus) to set up or change the current Focus source.
+
+Use [**Find**](spheres-and-focus.md#stop-following-the-focus) to change whether Simul follows Focus. The checks in **Settings** only change which spheres a Focus shows.
+
+### Folder for new projects
+
+When the [new-agent form](new-agent.md#new-project) offers no sphere, Simul picks the folder for a new project in this order:
+
+1. The saved folder for new projects, if you have one.
+2. The first entry in `SIMUL_ROOTS`, if it has one.
+3. Your home folder.
+
+Separate entries in `SIMUL_ROOTS` with colons (`:`).
 
 ## Use the keyboard
 
-- Choose a tab with `1` (Alerts), `2` (Replies), `3` (Display) or `4` (Projects). Use `Tab` or `Shift+Tab` to move between tabs.
-- Use `↑` and `↓` or `j` and `k` to select a row on any tab. On Projects, only **Start budget** takes the cursor. Click or tap the Spheres and Focus controls.
-- Press `Enter` or `Space` to toggle a switch, step through a choice or edit a field. Use `←` and `→` or `h` and `l` for choices.
-- A **(default)** label marks an unchanged row. On any tab, press `Backspace` outside a field to restore the selected row's default.
-- While editing a quick reply, `Tab` switches fields and digits enter text. `Enter` saves; `Esc` cancels the edit. Changing tabs saves the field.
-- Press `Esc` outside an editor, choose **Close** or click outside the sheet to return to Simul.
+Use the [Settings sheet keys](../reference/keys.md#settings-sheet) to select tabs and change settings on desktop. On **Projects**, only **Start budget** takes the row cursor. Select the **Spheres** and **Focus** controls directly.
+
+A **(default)** label identifies a setting at its default. The keys for the sheet include a shortcut to restore the selected setting.
+
+While you edit a quick action, the digit keys enter text. Use the field-switch key to move between fields. Press `⏎` to save the edit. The close key cancels the edit first. Changing tabs saves the edit.
+
+Choose **Close** or click outside the sheet to return to Simul.

@@ -1,87 +1,128 @@
 # Find and resume sessions
 
+Use **Find** to narrow the cards in **Agents** and **Projects**. To
+continue a closed omp session, find it by name or browse a project's past
+sessions.
+
 ## Find an agent
 
-1. Open **Find** in either view or press `/`.
-2. Type words from the agent's title, project, or folder. Every word must
-   match. Find ignores case and does not read live message text.
-3. Press `⏎` to open the first match and keep the query. Press `esc` or
-   click × to clear it. On a phone, ‹ closes the keyboard and keeps the query.
+Use **Find** in either view. Both views keep the same query and follow
+your choice in [**Shown spheres**](spheres-and-focus.md).
 
-Both views share the query and respect the areas in view. The lane counts
-show matches; the **Agents** tab shows the total.
+1. Select **Find** or press `/`. The field opens.
+2. Type words from the agent's title, project name or folder. Simul
+   updates the cards as you type. Each word must match. Case does not
+   matter. Find does not look at live messages.
+3. Press `⏎` to close the field and keep the query. If the first result
+   is an agent, Simul opens its card.
 
-- In **Agents**, Find keeps the whole crew if one crew member matches.
-- In **Projects**, Find keeps the whole project if its name or folder matches.
-  If only lines match, Find narrows the agent and session lines to those matches. Other layer rows can stay.
-  A project with no match disappears.
+The lane counts show cards. The **Agents** tab counts agents, including
+crew members.
 
-Use `window:2` to find agents in a closed window, or `window:first` to find
-agents in the first window. These queries work even with
-**[Settings → Display → All windows](settings.md#display)** off.
+- In **Agents**, Find keeps the whole [crew](crews.md) if one crew member
+  matches.
+- In **Projects**, Find keeps the whole project if its name or folder
+  matches. If only its lines match, Find shows only the matching agent
+  and session lines. Other layer rows can stay. A project without a
+  match disappears.
 
-Opening an agent or another tool leaves the field and keeps the query.
-Lane headers, view tabs, project controls, and scrolling the results keep
-the phone keyboard open. The funnel marks an active query even when the
-field is closed. A history icon beside it marks closed results.
+In **Agents**, type `window:2` for agents in closed window 2 or
+`window:first` for the first window. These queries work when
+[**Settings → Display → All windows**](settings.md#display) is off.
+
+A funnel marks a query when the field is closed. A history icon
+beside it means Find includes closed sessions. To clear the query,
+select **×** or press `esc` while the field is open.
+
+On the [phone](phone.md#use-the-bottom-bar), tap **Done** (the back arrow)
+to close the keyboard and keep the query.
 
 ## Find closed sessions
 
-The history control next to × searches all indexed closed omp sessions.
-It matches each word against the title, folder, or the first 400 bytes of
-the first prompt. It includes sessions too old for the project explorer
-and folders without a project card. Active and resuming sessions stay out.
+*Needs omp.*
 
-The control shows **+N closed** when off and **N closed** when on. On a
-narrow or short display it shows the history icon and count. Tapping it
-keeps the phone keyboard open.
+Use **Find** to look for a closed omp session, even if its folder has
+no project card.
 
-- Simul turns on closed results when they match and no agent or project
-  history line already matches.
-- If you turn closed results off, they stay off until you clear the query.
-- If you turn closed results on, they stay on for later queries.
+1. Open **Find**. The field is ready for your query.
+2. Type words from the session's title, folder, project display name
+   or the first 400 bytes of its first prompt. Each word must match.
+   If closed sessions match, a history control appears next to **×**.
+3. If the history control is off, select it. Simul adds the closed
+   results. It leaves out sessions it sees as active or is resuming.
+4. Select a session from the results below. omp [resumes it in a new Tern tab](#resume-a-past-session).
 
-In **Agents**, **History N** lists up to 50 matches, newest first, with
-title, folder, and age. It sits under **Idle** on a wide display or under
-the visible lane on a narrow display. If there are more matches, narrow
-the query. In **Projects**, matches in the project's folder appear on
-its card. **Other folders** holds the rest, grouped by sphere if grouping
-is on.
+**+N closed** means the extra closed results are off. **N closed** means
+they are on. On narrow or short screens, look for the history icon and
+the count. Simul can turn on closed results if nothing else matches.
+If you turn them off, they stay off until you clear the query. If you
+turn them on, they stay on for later queries.
 
-Select a result to resume its session in a new Tern tab in that folder.
-See [Known limits](../reference/limits.md) for index and refresh details.
+- In **Agents**, look for **History** under **Idle** or below the lane on
+  a small screen. It gives the total count and lists up to 50 matches,
+  newest first, with the title, folder name and age. To narrow the
+  results, add words to Find.
+- In **Projects**, switch to [**By project**](project-layers.md#cards-by-project-or-by-layer).
+  The **Last session** row shows the newest matching session for the project.
+  Open the card and turn on
+  [**Row** for **Last session**](projects-view.md#read-a-project-card) to
+  see it. Use the [session explorer](#browse-a-projects-past-sessions)
+  for older matches. **Other folders** holds matches without a project
+  card. When **Projects** shows spheres, each sphere can have its own
+  **Other folders** card.
+
+See [Known limits](../reference/limits.md#find-and-project-history) for how
+soon results appear.
 
 ## Browse a project's past sessions
 
-In **Projects**, a card shows the project's most recent closed omp session.
-Use `j` or `k` to move through agent and history lines. On a history line,
-the dock shows the session title and age.
+*Needs omp.*
 
-Select **N older ›** or press `o` on the project to open its session
-explorer. **N** counts every older closed session in the project's folder,
-and the explorer lists all of them, 50 at a time: select **Show more** at
-the end of the list, or move past the last row. When closed results are on,
-**N older** counts the matches in Find.
+In **Projects**, use **By project** to browse closed omp sessions by
+folder. Open the project card to see its **Last session** row when
+[**Row** is on for **Last session**](projects-view.md#read-a-project-card).
+Use `j` or `k` to move through agent and session lines. On a session
+line, the dock shows its title and age.
 
-The explorer shows the title, age, and turn count. Select a session to see
-its duration, model, first request, last reply, and the paths of files it
-changed. On a phone, the summary replaces the list. Use the back control
-to return to the list.
+1. Select **N older** on the **Last session** row or press `o` on the
+   project. The session explorer lists past sessions, newest first.
+2. To see more sessions, choose **Show N more** or move past the last
+   visible row. Simul adds up to 50 rows. The list shows the title,
+   age and turn count when available.
+3. Select a session to read its summary. It can show the duration,
+   model, **First prompt**, **Last reply** and **Files** the agent changed.
 
-Use `j` and `k` or `↑` and `↓` to move. Press `esc` to close the explorer.
+**N older** counts all older sessions in the folder when Find is clear.
+When Find includes closed sessions, it counts the older matches.
+
+On a narrow screen, the summary replaces the list. Choose **Sessions**
+to go back. See [Simul keys](../reference/keys.md#session-explorer) for the
+explorer's shortcuts.
 
 ![A project's older sessions in the explorer](../assets/screenshots/projects-older.png)
 
 ## Resume a past session
 
-1. Select the latest history line on a project card, or press `⏎` on it.
-   For an older session, choose **resume** or press `⏎` in the explorer.
-2. Stay on Simul. Simul opens a new tab without taking focus and
-   moves it into the project's Tern session. The history line now shows
-   the previous session.
-3. Look for a spinner beside the title at the top of the project card.
-   When the agent appears, its card opens in place. Simul clears Find
-   if it would hide the agent.
+*Needs omp.*
 
-If you see `Simul could not resume a session` or `the session did not resume`, the history line returns so you can try again.
-When you close the resumed agent, its session returns to the latest history line within a few seconds.
+To continue in the same folder, choose a session from **History**, a
+project card or the session explorer.
+
+1. Select the session line, or choose **Resume** in the explorer.
+   You can also press `⏎` on a project history line or in the explorer.
+   Tern opens a new tab without taking focus. If Simul finds a Tern
+   session for the folder, it puts the tab there.
+2. In **Projects**, look for a spinner beside the session title if the
+   project card is open. The history line can show the previous session
+   while omp opens.
+3. When the agent appears, look for its open card in Simul. Simul clears
+   Find if the query would hide the agent.
+
+On the [phone](phone.md), Tern opens the new tab on the Mac.
+
+If you see **Simul could not resume a session** or **The session did not
+resume**, the history line returns so you can try again. After you close
+the resumed agent, its session can return to the latest history line
+within a few seconds.
+See [Known limits](../reference/limits.md#session-folders-and-project-cards)
+for folders that a project card's history can miss.

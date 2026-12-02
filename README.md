@@ -1,45 +1,43 @@
 # Simul
 
-Simul is a Tern plugin that shows which coding agents need your attention.
-When Simul knows when their warm prompt caches expire, it puts the earliest
-deadline first. Jump to that agent before the next turn has to read the
-conversation at the cold-input price.
+Simul is a Tern plugin that works with omp, Claude Code, Codex, Copilot and other coding agents in Tern.
+See which agent needs you next. Reply in Simul or jump to the agent's pane.
 
-[Install Simul](docs/install.md) · [Read the guide](docs/index.md) ·
+[Install Simul](docs/install.md) · [Get started](docs/guide/basics.md) ·
 [See what changed](CHANGELOG.md)
 
-![The Agents view with a finished turn open in Needs you, one agent in Working, and two in Idle](docs/assets/screenshots/roster-overview.webp)
+![Needs you shows a request for feedback, a failed turn and a finished turn. One agent is working and two are idle.](docs/assets/screenshots/roster-overview.webp)
 
 ## What you can do
 
-- **See who needs you.** The Agents view separates agents into **Needs you**,
-  **Working**, and **Idle**. It tracks omp, Claude Code, Codex, Copilot,
-  and other agents that Tern recognizes.
-- **Jump straight to the agent.** Use Tern's palette or Simul. On macOS,
-  you can also use the [SketchyBar item or hotkey](docs/guide/bar-and-hotkey.md).
-- **Reply without leaving Simul.** Read the agent's last message, send
-  a [reply](docs/guide/replying.md), or [answer a dialog](docs/guide/dialogs.md).
-- **Pick up earlier work.** Group agents by project and
-  [find or resume a closed omp session](docs/guide/find-sessions.md).
-  Give each project a [display name and a mark](docs/guide/projects-view.md#the-projects-page) to recognise it in Projects and New Agent.
-- **Choose what omp can use in each folder.** Use the optional [spheres extension](docs/guide/spheres-in-omp.md).
+Open the [**Agents** view](docs/guide/agents-view.md) to see **Needs you**,
+**Working** and **Idle**.
 
-Simul takes its name from a chess exhibition. One player makes a move on
-each board in turn. In a clock simul, all the clocks run at once.
-[Why the name](docs/concepts/name.md) tells the rest of the story.
+- Use the [queue](docs/decides/queue.md) to see which agent to visit next.
+- [Jump to an agent](docs/reference/palette.md) from Tern's palette or its card in Simul.
+- On the Mac, use the [SketchyBar item or hotkey](docs/guide/bar-and-hotkey.md)
+  to jump to an agent.
+- Read the last message on a card or [send a reply](docs/guide/replying.md).
+  You can also [answer an omp dialog](docs/guide/dialogs.md) from the card.
+- Open [**Projects**](docs/guide/projects-view.md) to see your agents by folder.
+  [Give a project a display name and mark](docs/guide/project-page.md#change-the-name-or-mark)
+  to recognise it in **Projects** and **New agent**.
+- [Find or resume a closed omp session](docs/guide/find-sessions.md) in Simul.
+- Use the optional [spheres extension](docs/guide/spheres-in-omp.md)
+  to choose what omp can use in each folder.
+
+Read [Why the name](docs/concepts/name.md) to see how a chess exhibition
+gave Simul its name.
 
 ## Get started
 
-1. Follow [Install](docs/install.md) and check for `simul` in `tern plugin list`.
-2. Choose **Show Simul** in Tern's palette.
-3. Let an agent finish a turn. Then try **Jump to next agent that needs you**.
+If you use an iPhone, see [Phone](docs/guide/phone.md).
 
-The [first-use guide](docs/guide/basics.md#jump-to-an-agent) explains what to expect.
-Check [Privacy and data](docs/reference/privacy.md) before using the classifier
+Read [Privacy and data](docs/reference/privacy.md) before using the classifier
 or cold-return recommendations.
 
 ## Documentation
 
-- [Guide](docs/index.md): the Agents and Projects views, replies, and phone use.
-- [Reference](docs/reference/keys.md): keys, menus, troubleshooting, compatibility, and limits.
-- [Contributing](CONTRIBUTING.md): documentation rules, tests, and the documentation build.
+- Read the [guide](docs/index.md) for the Agents and Projects views, replies and phone use.
+- Look up [Simul keys](docs/reference/keys.md) or see the other reference pages in the [documentation](docs/index.md#where-to-go-next).
+- See [Contributing](CONTRIBUTING.md) for the documentation rules, tests and site build.

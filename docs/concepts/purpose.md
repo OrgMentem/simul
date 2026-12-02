@@ -1,11 +1,13 @@
 # What Simul is for
 
-When several agents finish at once, you need to know which one needs an
-answer and which one has only sent a report.
+Open **Needs you** to see which agents need an answer and which have a
+finished turn. A card shows [why the agent needs you](../decides/index.md)
+or how its turn ended.
 
-Simul shows [why an agent needs you](../decides/index.md) on its card.
-You can [reply](../guide/replying.md) or [answer a dialog](../guide/dialogs.md)
-without opening the agent's pane. If a report needs no reply, you can dismiss it.
+Open a card to [reply](../guide/replying.md). If the card offers an omp
+dialog, you can [answer it there](../guide/dialogs.md).
+If the turn needs no reply, see [how to dismiss the card](../guide/agents-view.md#open-a-card).
 
-When several agents need you, the [queue](../decides/queue.md) puts the
-ones with the least time left on a warm cache first.
+Use the [queue](../decides/queue.md) to decide which agent to visit next.
+The queue takes the state of each agent's [prompt cache](prompt-cache.md)
+into account.

@@ -1,49 +1,66 @@
 # Privacy and data
 
-Simul can send agent text to a model provider for two features. The settings
-for one feature do not control the other.
+Check what Simul sends when you use the finished-turn classifier or reply to a cold agent.
+Each feature can send agent text to a model provider. Each has its own controls.
 
-| Feature | When Simul sends a request | What it sends |
-| --- | --- | --- |
-| Finished-turn classifier | When it classifies a finished turn. | Up to 20,000 characters of visible agent text, keeping the end, and up to 2,000 characters of the prompt that began the turn. omp sends the request to the provider of the model you choose in [Settings](../guide/settings.md). |
-| Cold-return judge | When you send a reply without a plan after an eligible idle summary and the full context is no longer available for the cache-only choice. | Conversation before the summary, the summary, the last reply, and your new message. A TypeSafe decisions model receives the request through OpenRouter. |
+## Finished-turn classifier
 
-## Control the requests
+*Needs omp.*
 
-- **Classifier:** In Simul, open **Settings → Replies → Classifier model**
-  and choose **Off** to use local phrase rules. Simul also uses those rules
-  if omp does not run, lacks a credential, or returns no usable result.
-  In some cases, the classifier makes a second request to separate requests
-  that the model grouped together. It sends the first answer back with a
-  note about the items it needs to separate.
-- **Cold returns:** To skip the judge for a reply, [choose a plan before you
-  send](../guide/cold-returns.md#pick-first-then-send). **Ask about the
-  summary** controls when the drawer opens, not whether Simul requests a
-  recommendation. If omp has no `judge` role,
-  Simul uses `typesafe/jev-1.14`. If the role names a model that does not
-  support TypeSafe decisions, Simul uses its local check alone.
+In [**Settings → Replies → Classifier model**](../guide/settings.md#classifier), choose the model that reads finished turns.
+Choose **Off** to use local phrase rules without sending a request.
+Simul also uses phrase rules if omp cannot run, lacks a credential or returns no usable answer.
 
-For the full rules, see [Why an agent needs you](../decides/index.md)
-and [Read the recommendation](../guide/cold-returns.md#read-the-recommendation).
+omp sends the request to the provider for the model you choose.
+The request includes up to 20,000 characters of visible agent text, keeping the end.
+It includes up to 2,000 characters of the prompt that began the turn.
+If the model puts requests together, Simul can repeat the request with the first answer and a note asking the model to split them.
+
+See [Why an agent needs you](../decides/index.md) for how Simul reads finished turns.
+
+## Cold-return recommendations
+
+*Needs omp.*
+
+To skip the request for a reply, [choose a plan before you send](../guide/cold-returns.md#pick-first-then-send).
+If you have an eligible idle summary and no plan, Simul can request a recommendation when you first choose **Send**.
+When Simul uses the cache-only choice, it sends no request.
+
+The recommendation uses a TypeSafe decisions model through OpenRouter.
+The request includes conversation from before the summary, which can include tool calls and results.
+It also includes the summary, the last agent reply and your new message.
+
+[**Ask about the summary**](../guide/settings.md#cold-cache) controls when Simul opens the drawer.
+It does not turn the request off.
+If your omp `judge` role names a model that does not support TypeSafe decisions, Simul uses only its local check.
+
+See [Read the recommendation](../guide/cold-returns.md#read-the-recommendation) for what Simul shows.
 
 ## Forge counts
 
-The optional **forge** layer looks up pull request and issue counts for
-project remotes. It sends repository identifiers to GitHub through `gh`,
-or to the Forgejo or Gitea host using its configured token. It does not
-send agent conversations. See [Layers](../guide/projects-view.md#layers).
+Use [**Forge**](../guide/project-layers.md#forge) to see pull request and issue counts.
+The layer sends repository identifiers to GitHub through `gh`.
+For Forgejo or Gitea, it sends them to that host with the configured token.
+It does not send agent conversations.
 
 ## Local files
 
+Check these files to see what Simul keeps or reads on your device.
+
 - The optional [omp feed](../install.md#add-the-omp-feed) writes status files
-  to `~/.omp/run/simul/` by default. While an `ask` waits, it also writes the
-  ask's whole form there (`<session>.ask`, readable only by you) and removes
-  it when the ask ends.
+  to `~/.omp/run/simul/` unless you set `SIMUL_FEED_DIR`. While an omp `ask`
+  dialog waits, the feed can save its full form to `<session>.ask` in the same folder.
+  The file permissions give the owner read and write access only (`0600`).
+  The feed removes the file when the dialog ends.
 - Find for closed sessions reads local omp session files. See
   [Find and resume sessions](../guide/find-sessions.md) for what it matches
-  and [Feature limits](limits.md#find-and-project-history) for index details.
+  and [Known limits](limits.md#find-and-project-history) for what it indexes.
 - The [bar export](../guide/bar-and-hotkey.md) includes queue titles, project
-  names, and cache state. It defaults to
-  `${XDG_STATE_HOME:-~/.local/state}/simul/attention.json`.
+  names and cache state. See that guide for the path and file format.
 - The cold-return log at `~/.local/share/simul/cold-offers.jsonl` records
   `offer` and `choice` events. It contains no message or transcript text.
+- Tern keeps `new-agent-picks.jsonl` in Simul's plugin data folder. It keeps
+  up to 1,000 records of when you opened an agent and how you chose its project
+  in **New agent**. A record can include the project's position in the list,
+  the number of projects shown and whether the form highlighted the first project.
+  It stores no folder paths or message text.

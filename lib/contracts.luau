@@ -529,6 +529,11 @@ Contracts.TIME = {
 	receipt_timeout_s = 60, -- then `delivery not confirmed`
 	stop_wait_s = 30, -- "interrupt and send": a turn still running this long after the interrupt did not stop
 	receipt_last = 12, -- transcript messages read per receipt check
+	-- A failed read of the open card's whole message goes out again after
+	-- each of these, then the card says the message is unavailable. The
+	-- window reads omp's chat, which holds no reply yet while omp loads a
+	-- resumed session (a 92 MB session, 2026-12-02).
+	full_retry_s = { 2, 5, 10 },
 	-- The classifier's request to its omp child (lib/gateway.luau), which
 	-- needs no omp start since 0.297.0. A timeout leaves that turn to the
 	-- phrase rules; Gateway.TIMEOUTS of them in a row rest the classifier.

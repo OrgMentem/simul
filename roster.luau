@@ -142,8 +142,11 @@ type Roster = {
 	frame: Frame,
 	frame_timer: any,
 	tap: Route.Tap?, -- the card a tap just opened or closed: a second tap within Route.DOUBLE_MS jumps
-	failed_full: { pane: number, since: number }?,
+	-- The open card's last failed message read: its idle spell, the reads that
+	-- failed in it and when the last one did (os.time; `retry_due`).
+	failed_full: { pane: number, since: number, tries: number, at: number }?,
 	full_since: number?,
+	full_local: { key: string, has: boolean }?, -- the open card's spell and whether the host held its message at the last look (`full_moved`)
 	-- The empty stored outbox (its gen, "" for none) that this roster's lost
 	-- text requests wait under, since when, and the last look that saw it
 	-- (os.time; sync_acks).
@@ -1754,13 +1757,20 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- may back up past a character and leave the text under the
 				-- limit, so cut_text alone would call it whole.
 				full.text, full.cut = ack.text, detail == "cut"
+				-- A retry that got the message ends the spell's failures.
+				if roster.failed_full ~= nil and roster.failed_full.pane == record.pane then
+					roster.failed_full = nil
+				end
 			end
 			remove_record(roster, id)
 			return true
 		elseif final then
 			if full ~= nil and full.id == id and record.pane ~= nil then
 				local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane)
-				roster.failed_full = { pane = record.pane, since = if agent ~= nil then agent.since else 0 }
+				local since = if agent ~= nil then agent.since else 0
+				local failed = roster.failed_full
+				local tries = if failed ~= nil and failed.pane == record.pane and failed.since == since then failed.tries + 1 else 1
+				roster.failed_full = { pane = record.pane, since = since, tries = tries, at = os.time() }
 			end
 			remove_record(roster, id)
 			return true
@@ -2154,6 +2164,32 @@ local function text_request_pending(roster: Roster): boolean
 	return false
 end
 
+-- A failed message read has tries left while TIME.full_retry_s names a wait
+-- after it; one is due once that wait has passed.
+local function retries_left(failed: { tries: number }): boolean
+	return failed.tries <= #C.TIME.full_retry_s
+end
+
+local function retry_due(failed: { tries: number, at: number }, now: number): boolean
+	return retries_left(failed) and now - failed.at >= C.TIME.full_retry_s[failed.tries]
+end
+
+-- Whether the stored outbox holds a record of another copy of this block
+-- (Tern's app beside the daemon, `sync_acks`): a retry writes the whole
+-- outbox and would drop it, a send among them, so the retry waits.
+local function others_stored(roster: Roster): boolean
+	local ok, box = pcall(tern.kv.get, C.out_key(roster.pane))
+	if not ok or type(box) ~= "table" or type(box.records) ~= "table" then
+		return false
+	end
+	for _, record in box.records do
+		if type(record) == "table" and record.gen ~= roster.ui.gen then
+			return true
+		end
+	end
+	return false
+end
+
 -- Whether the open card shows the agent's whole message: an idle agent's last
 -- turn, or the message an agent that waits on a dialog wrote with its question.
 local function shows_full(agent: C.Agent): boolean
@@ -2179,7 +2215,7 @@ local function ensure_full(roster: Roster)
 		return
 	end
 	local failed = roster.failed_full
-	if failed ~= nil and failed.pane == agent.pane and failed.since == agent.since then
+	if failed ~= nil and failed.pane == agent.pane and failed.since == agent.since and (not retry_due(failed, os.time()) or others_stored(roster)) then
 		return
 	end
 	if text_request_pending(roster) then
@@ -2191,6 +2227,10 @@ local function ensure_full(roster: Roster)
 	if record ~= nil then
 		ui.full = { pane = agent.pane, id = record.id, text = nil }
 		roster.full_since = agent.since
+	elseif failed ~= nil and failed.pane == agent.pane and failed.since == agent.since then
+		-- A retry the outbox refused (full, or its write failed) waits its
+		-- wait again rather than being due at every look.
+		failed.at = os.time()
 	end
 end
 
@@ -2215,7 +2255,7 @@ local function build_detail(roster: Roster): C.Detail?
 			local full = ui.full
 			if full ~= nil and full.pane == pane and full.text ~= nil then
 				text, window_cut = full.text, full.cut == true
-			elseif roster.failed_full ~= nil and roster.failed_full.pane == pane and roster.failed_full.since == agent.since then
+			elseif roster.failed_full ~= nil and roster.failed_full.pane == pane and roster.failed_full.since == agent.since and not retries_left(roster.failed_full) then
 				unavailable = true
 			else
 				pending = true
@@ -2249,6 +2289,29 @@ local function build_detail(roster: Roster): C.Detail?
 		stream = if fixture.enabled then fixture.stream(pane) else Transcript.stream(pane),
 		jobs = if fixture.enabled then fixture.jobs(pane) else Transcript.jobs(pane),
 	}
+end
+
+-- The open card's message can come after the card asked for it: the host's
+-- own read lands after the window's read failed (omp still loaded the
+-- session), or a failed read is due again (`retry_due`). Neither changes the
+-- list. Returns whether the view must render; `look` then calls
+-- `ensure_full`, which sends a due read.
+local function full_moved(roster: Roster, now: number): boolean
+	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, C.open_pane(roster.ui))
+	if agent == nil or not shows_full(agent) then
+		roster.full_local = nil
+		return false
+	end
+	local key = tostring(agent.pane) .. ":" .. tostring(agent.since)
+	local has = local_text(agent.pane, if agent.state == "waiting_input" then agent else nil) ~= nil
+	local was = roster.full_local
+	roster.full_local = { key = key, has = has }
+	if has then
+		return was == nil or was.key ~= key or not was.has
+	end
+	local failed = roster.failed_full
+	return failed ~= nil and failed.pane == agent.pane and failed.since == agent.since and retry_due(failed, now)
+		and not text_request_pending(roster) and not stale_now(roster) and not others_stored(roster)
 end
 
 -- Reading ---------------------------------------------------------------------------------------------
@@ -2324,6 +2387,9 @@ local function look(roster: Roster): boolean
 			due = true
 			break
 		end
+	end
+	if full_moved(roster, now) then
+		due = true
 	end
 	if due then
 		ensure_full(roster)
@@ -6701,6 +6767,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		frame_timer = nil,
 		tap = nil,
 		failed_full = nil,
+		full_local = nil,
 		logo_blobs = {},
 		focus_symbol_blobs = {},
 		image_blobs = {},

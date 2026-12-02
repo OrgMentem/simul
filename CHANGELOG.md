@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.317.1
+
+- **A card shows its message after you resume a session.** The card no
+  longer says "Message unavailable" while omp is still loading the
+  session. Simul asks again after 2, 5 and 10 seconds. It also shows the
+  message as soon as Simul has read the session itself. The card says the
+  message is unavailable only when all of these tries fail.
+
 ## Changes in 0.317.0
 
 - **Simul has new tool names for agents.** Use `simul_message` to send a

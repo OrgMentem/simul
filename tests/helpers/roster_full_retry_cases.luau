@@ -1,0 +1,156 @@
+--!nonstrict
+-- The open card's whole message after a failed read. Resuming a session opens
+-- omp in a new pane that is idle at once, before omp has loaded the session:
+-- the window's read of omp's chat finds no reply (user, 2026-12-02, a 92 MB
+-- session showed "Message unavailable" after the resume). The read goes out
+-- again after each of TIME.full_retry_s, and the host's own read, when it
+-- lands later, shows the message without a change of the list.
+local H = require("./focus_runtime")
+local C = require("../../lib/contracts")
+local Transcript = require("../../lib/transcript")
+local sample = require("../samples/model")
+local Cases = {}
+
+local function check(name, ok, detail)
+	assert(ok, name .. (if detail then ": " .. detail else ""))
+	print("ok roster full retry: " .. name)
+end
+
+local function copy(value)
+	if type(value) ~= "table" then return value end
+	local out = {}
+	for k, v in value do out[k] = copy(v) end
+	return out
+end
+
+local function text_records(roster)
+	local out = {}
+	for _, record in roster.outbox do
+		if record.act == "text" then table.insert(out, record) end
+	end
+	return out
+end
+
+-- The window's answer to every text record the roster holds: no reply found,
+-- or with `text` the message.
+local function answer_all(roster, text)
+	local acks = {}
+	for _, record in text_records(roster) do
+		acks[record.id] = if text ~= nil
+			then { status = "done", gen = "window", at = os.time(), text = text }
+			else { status = "failed", detail = "unavailable", gen = "window", at = os.time() }
+	end
+	H.values[C.ack_key(H.cx.pane)] = { schema = C.SCHEMA, gen = "window", acks = acks }
+end
+
+local function fail_all(roster)
+	answer_all(roster, nil)
+end
+
+-- A look that renders only for the steady minute and nothing else.
+local function quiet(R, roster)
+	roster.minute = os.time() // 60
+	return R.look(roster) == false
+end
+
+-- The feed of a resumed omp: the turn before the resume ended with `text`.
+local function feed(text)
+	return {
+		pid = 7, bound_at = 1, rev = 1, tools = {}, subagents = {},
+		turn = { started_at = 1, working = false, replies = {},
+			last = { id = "t1", at = 2, stop = "stop", final_tail = text, final_chars = #text } },
+	}
+end
+
+function Cases.run(R)
+	local retries = #C.TIME.full_retry_s
+	local roster = R.init(H.cx, nil)
+	local list = copy(sample.list)
+	list.at = os.time()
+	R.adopt(roster, list, os.time())
+	roster.ui.view, roster.ui.open = "agents", 101
+	R.full(roster)
+	check("the open idle card asks the window for its message", #text_records(roster) == 1)
+
+	for try = 1, retries do
+		fail_all(roster)
+		R.look(roster)
+		check("failure " .. try .. ": the card still waits", R.detail(roster).pending and not R.detail(roster).unavailable)
+		check("failure " .. try .. ": no read before its wait", #text_records(roster) == 0)
+		-- Set from the clock right before the look, so only a second that
+		-- ends within this one statement's gap can move it.
+		roster.failed_full.at = os.time() - (C.TIME.full_retry_s[try] - 1)
+		R.look(roster)
+		check("failure " .. try .. ": no read a second before its wait ends", #text_records(roster) == 0)
+		roster.failed_full.at -= 1
+		R.look(roster)
+		check("failure " .. try .. ": the read goes out again", #text_records(roster) == 1)
+	end
+	fail_all(roster)
+	R.look(roster)
+	check("after the last retry fails the card says the message is unavailable",
+		R.detail(roster).unavailable and not R.detail(roster).pending)
+	roster.failed_full.at -= 3600
+	R.look(roster)
+	check("no read goes out after the retries", #text_records(roster) == 0)
+
+	-- The host links the pane and reads the feed only now: the open card
+	-- renders the message though the list did not change.
+	Transcript.adopt_feed(101, feed("The PR table is updated."), false)
+	check("the host's message makes the view render", R.look(roster) == true)
+	local detail = R.detail(roster)
+	check("the card shows the host's message", detail.text == "The PR table is updated." and not detail.unavailable and not detail.pending)
+	R.look(roster)
+	check("the message renders once, not at every look", quiet(R, roster))
+
+	-- A retry that gets the message ends the failures: no read and no render
+	-- follows it.
+	roster.ui.open = 103
+	R.full(roster)
+	fail_all(roster)
+	R.look(roster)
+	roster.failed_full.at -= C.TIME.full_retry_s[1]
+	R.look(roster)
+	check("the next card's read goes out again", #text_records(roster) == 1)
+	answer_all(roster, "The message of 103")
+	R.look(roster)
+	check("the retry's message shows", R.detail(roster).text == "The message of 103" and not R.detail(roster).pending)
+	check("a retry that worked leaves no failure", roster.failed_full == nil)
+	R.look(roster)
+	check("a retry that worked renders once, not at every look", quiet(R, roster) and #text_records(roster) == 0)
+
+	-- Another copy of this block (Tern's app beside the daemon) stored a send:
+	-- a retry would write over it, so it waits, without a render at each look.
+	roster.ui.open = 104
+	R.full(roster)
+	fail_all(roster)
+	R.look(roster)
+	roster.failed_full.at -= C.TIME.full_retry_s[1]
+	local other = { schema = C.SCHEMA, block = H.cx.pane, gen = "other",
+		records = { { id = "send", gen = "other", act = "send", pane = 104, at = os.time() } } }
+	H.values[C.out_key(H.cx.pane)] = other
+	R.look(roster)
+	check("a due retry does not write over another copy's send", H.values[C.out_key(H.cx.pane)] == other and #text_records(roster) == 0)
+	check("the card waits while the retry waits", R.detail(roster).pending and quiet(R, roster))
+	H.values[C.out_key(H.cx.pane)] = { schema = C.SCHEMA, block = H.cx.pane, gen = "other", records = {} }
+	R.look(roster)
+	check("the retry goes once the other copy's record is gone", #text_records(roster) == 1)
+
+	-- A full outbox refuses the retry: it waits its wait again, without a
+	-- render at each look.
+	answer_all(roster, "The message of 104")
+	R.look(roster)
+	roster.ui.open = 108
+	R.full(roster)
+	fail_all(roster)
+	R.look(roster)
+	roster.failed_full.at -= C.TIME.full_retry_s[2]
+	for i = 1, C.LIMIT.out_records do
+		table.insert(roster.outbox, { id = "busy" .. i, gen = roster.ui.gen, act = "dismiss", pane = 109, at = os.time() })
+	end
+	R.look(roster)
+	check("a full outbox refuses the retry", #text_records(roster) == 0)
+	check("a refused retry waits again, without a render at each look", quiet(R, roster) and #text_records(roster) == 0)
+end
+
+return Cases

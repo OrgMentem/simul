@@ -640,12 +640,12 @@ The totals above the layer's table show:
   pages of 100, about 1,000 at most, and the list can change between two
   reads, so the count is not exact.
 - **Queued**: the operations that wait. It is amber from 50.
-- **Orphan tags**: project tags that no folder on this Mac maps to. Usually
+- **Lost tags**: project tags that no folder on this Mac maps to. Usually
   the folder was renamed or moved. The layer counts only the memories that
   have no other tag, because no session recalls them. The layer finds the
   live folders in Simul's projects and in omp's session store. When there
-  are orphan tags, the card's header has **Fix orphan tags**. It drafts a
-  first message that lists each orphan tag, its counts and the folders
+  are lost tags, the card's header has **Fix lost tags**. It drafts a
+  first message that lists each lost tag, its counts and the folders
   where omp used it.
 
 The layer reads omp's own settings: `HINDSIGHT_API_URL`,

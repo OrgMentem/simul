@@ -171,8 +171,8 @@ run full -- "$req"
 ok full
 out=$tmp/run/full.out
 jq -e --slurpfile chip "$tmp/run/describe.out" 'del(.dirs, .totals, .actions) == ($chip[0] | del(.actions))
-	and .actions[0] == { kind: "refresh" } and (.actions[1] | .kind == "draft" and .prompt_from == "run" and .key == "orphans")' "$out" >/dev/null \
-	|| fail "the run does not repeat the describe answer with the orphan fix: $(jq -c 'del(.dirs)' "$out")"
+	and .actions[0] == { kind: "refresh" } and (.actions[1] | .kind == "draft" and .prompt_from == "run" and .key == "lost")' "$out" >/dev/null \
+	|| fail "the run does not repeat the describe answer with the lost-tag fix: $(jq -c 'del(.dirs)' "$out")"
 jq -e --arg w "$w" '(.dirs | keys) == (["a/app", "b/app", "Big", "ran", "simul", "wt"] | map("\($w)/\(.)") | sort)' "$out" >/dev/null \
 	|| fail "folders: $(jq -c '.dirs | keys' "$out")"
 echo "ok   folders: those with memories or a missed session; none for a folder without them or one that is gone"
@@ -215,9 +215,9 @@ jq -e '.totals == [
 	{ label: "Last write", value: "10m ago" },
 	{ label: "Failed, 24h", value: "2", tone: "bad", sub: "1 refresh mental model · 1 retain" },
 	{ label: "Queued", value: "3" },
-	{ label: "Orphan tags", value: "2", tone: "warn", sub: "old 40 · Big 7" }]' "$out" >/dev/null \
+	{ label: "Lost tags", value: "2", tone: "warn", sub: "old 40 · Big 7" }]' "$out" >/dev/null \
 	|| fail "totals: $(jq -c .totals "$out")"
-echo "ok   totals: failures of the last day by type, the queue, and orphan tags (not aliased, live or empty tags)"
+echo "ok   totals: failures of the last day by type, the queue, and lost tags (not aliased, live or empty tags)"
 
 calls=$tmp/run/full.log
 [ "$(grep -c -- 'start_date=' "$calls")" = 4 ] || fail "window reads: $(grep -- 'start_date=' "$calls")"
@@ -278,7 +278,7 @@ run insert_24h HS_STUB_DATA="$many" HS_STUB_FAILED_SHIFT=insert -- "$req"
 run remove_24h HS_STUB_DATA="$many" HS_STUB_FAILED_SHIFT=remove -- "$req"
 run page2fail_24h HS_STUB_DATA="$many" HS_STUB_FAIL='offset=99' -- "$req"
 run baddate_24h HS_STUB_DATA="$tmp/bad.json" -- "$req"
-run draft_many HS_STUB_DATA="$many" -- "$(jq -c '. + { act: { key: "orphans", dir: "", item: "" } }' <<<"$req")"
+run draft_many HS_STUB_DATA="$many" -- "$(jq -c '. + { act: { key: "lost", dir: "", item: "" } }' <<<"$req")"
 expect() {
 	ok "$1"
 	[ "$(failed_value "$1") $(page_reads "$1")" = "$2" ] || fail "$1: $(failed_total "$1"), $(page_reads "$1") reads; want $2"
@@ -346,7 +346,7 @@ check(p.label == "Hindsight" and p.icon == "brain" and p.every == 600, "chip")
 check(#p.cols == 5, "cols")
 check(p.view.shape == "table" and p.view.start[1] == "models", "view")
 check(#p.totals == 5 and p.totals[5].sub == "old 40 · Big 7", "totals")
-check(#p.actions == 2 and p.actions[2].kind == "draft" and p.actions[2].key == "orphans", "the orphan fix")
+check(#p.actions == 2 and p.actions[2].kind == "draft" and p.actions[2].key == "lost", "the lost-tag fix")
 local opt = (p.options or {})[1]
 check(p.options ~= nil and #p.options == 1 and opt.id == "window" and opt.label == "Failures"
 	and table.concat(opt.values, " ") == "1h 24h 7d 30d" and opt.default == "24h", "the Failures option")
@@ -401,17 +401,17 @@ ok brief_empty
 jq -r .prompt "$tmp/run/brief_empty.out" | grep -qF 'Memory has nothing on this project yet.' || fail "empty brief: $(cat "$tmp/run/brief_empty.out")"
 echo "ok   brief of a folder without memories says so"
 
-run orphans -- "$(act orphans "" "")"
-ok orphans
-jq -e --arg home "$tmp/home" '.cwd == $home' "$tmp/run/orphans.out" >/dev/null || fail "orphans cwd: $(jq -c .cwd "$tmp/run/orphans.out")"
-jq -r .prompt "$tmp/run/orphans.out" >"$tmp/orphans.txt"
-grep -qxF -- "- project:old: 40 / 40; omp ran in $w/old" "$tmp/orphans.txt" || fail "orphans list: $(cat "$tmp/orphans.txt")"
-grep -qxF -- "- project:Big: 7 / 12" "$tmp/orphans.txt" || fail "orphans list: $(cat "$tmp/orphans.txt")"
-! grep -q 'project:alias\|project:live-only' "$tmp/orphans.txt" || fail "orphans list has a covered tag"
-grep -qF 'wait for my yes before any write' "$tmp/orphans.txt" || fail "orphans: no confirmation step"
-grep -qF 'PATCH http://hs.test:8888/v1/default/banks/pre-user/documents/<id> with {"add_tags": ["<new>"]}' "$tmp/orphans.txt" || fail "orphans: no PATCH step"
-! grep -q sekrit "$tmp/orphans.txt" || fail "the orphan draft holds the token"
-echo "ok   orphan fix: every orphan with its counts and old folder, a plan first, the token out of the prompt"
+run lost -- "$(act lost "" "")"
+ok lost
+jq -e --arg home "$tmp/home" '.cwd == $home' "$tmp/run/lost.out" >/dev/null || fail "lost cwd: $(jq -c .cwd "$tmp/run/lost.out")"
+jq -r .prompt "$tmp/run/lost.out" >"$tmp/lost.txt"
+grep -qxF -- "- project:old: 40 / 40; omp ran in $w/old" "$tmp/lost.txt" || fail "lost list: $(cat "$tmp/lost.txt")"
+grep -qxF -- "- project:Big: 7 / 12" "$tmp/lost.txt" || fail "lost list: $(cat "$tmp/lost.txt")"
+! grep -q 'project:alias\|project:live-only' "$tmp/lost.txt" || fail "lost list has a covered tag"
+grep -qF 'wait for my yes before any write' "$tmp/lost.txt" || fail "lost: no confirmation step"
+grep -qF 'PATCH http://hs.test:8888/v1/default/banks/pre-user/documents/<id> with {"add_tags": ["<new>"]}' "$tmp/lost.txt" || fail "lost: no PATCH step"
+! grep -q sekrit "$tmp/lost.txt" || fail "the lost-tag draft holds the token"
+echo "ok   lost-tag fix: every lost tag with its counts and old folder, a plan first, the token out of the prompt"
 
 run merge -- "$(act merge "$w/Big" project:Big)"
 ok merge

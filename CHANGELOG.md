@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.319.1
+
+- **The Hindsight layer says lost tags, not orphan tags.** The total
+  **Orphan tags** is now **Lost tags**, and the header's **Fix orphan
+  tags** draft is now **Fix lost tags**. A lost tag is a project tag that
+  no folder on this Mac maps to any more.
+
 ## Changes in 0.319.0
 
 - **Agent areas come with Simul.** The omp extension that gives each

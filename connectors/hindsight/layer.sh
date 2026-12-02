@@ -13,7 +13,7 @@
 #   show on the new-agent form.
 # - Split tags: a tag that differs from the folder's only in case (omp
 #   lowercases since 2026), with a Merge draft.
-# - Orphan tags (totals): project tags that no folder on this Mac maps to
+# - Lost tags (totals): project tags that no folder on this Mac maps to
 #   any more (renamed or moved), counted by the memories with no other tag,
 #   which no session recalls; the card's header drafts a fix.
 # - Bank health (totals): the last write, the failed operations by type in
@@ -109,8 +109,8 @@ scoping=${scoping:-per-project-tagged}
 
 # The chip, the cols, the view, the Failures option and the header's
 # refresh. A run replaces the cols, the view and the header actions, so
-# every answer carries them (a run adds the orphan fix to the header when
-# there are orphans).
+# every answer carries them (a run adds the lost-tag fix to the header when
+# there are lost tags).
 chip='{
 	"simul_layer": 3, "label": "Hindsight", "icon": "brain",
 	"title": "omp memory in Hindsight: memories, missed sessions and context models per project tag, and tags no folder uses", "every": 600,
@@ -255,7 +255,7 @@ jq -e '.total | type == "number"' "$tmp/pending" >/dev/null 2>&1 || fail "the op
 
 # omp's tag of each folder that exists: Simul's folders, then the other
 # session folders. A session folder that is gone keeps its name's tag, so
-# an orphan tag can name where it was.
+# a lost tag can name where it was.
 while IFS= read -r d; do
 	[ -d "$d" ] && tag_of "$d"
 done <"$tmp/dirs" >"$tmp/req_tags"
@@ -330,7 +330,7 @@ jq -r --slurpfile tags "$tmp/tags" 'to_entries[] | select(.value.newest == null)
 fetch last <"$tmp/last.list"
 collect last 'if (.items | type) == "array" then (.items[0].updated_at // null) else error("no items") end'
 
-# The orphan candidates, tags that no live folder maps to: the memories
+# The lost-tag candidates, tags that no live folder maps to: the memories
 # with that tag and no other one, which no session recalls.
 cut -f2 "$tmp/req_tags" "$tmp/other_tags" | sort -u | jq -R . | jq -s . >"$tmp/live.json"
 jq -r -s --slurpfile live "$tmp/live.json" '
@@ -396,7 +396,7 @@ jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 		now: $now,
 		total: $stats[0].total_nodes,
 		bank_last: ($newest[0].items[0].updated_at | epoch),
-		orphans: ([$tags[0][] | select($is_live[.tag] | not) | { tag, count, alone: ($exact[0][.tag] // 0), was: ($was[.tag] // []) }
+		lost: ([$tags[0][] | select($is_live[.tag] | not) | { tag, count, alone: ($exact[0][.tag] // 0), was: ($was[.tag] // []) }
 			| select(.alone > 0)] | sort_by(-.alone, .tag)),
 		failed: [$failed[] | select((.created_at | epoch) >= $cut) | .operation_type // .task_type // "other"],
 		failed_full: $more,
@@ -411,8 +411,8 @@ jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 					stale: (.is_stale == true and (((.last_refreshed_at | epoch) // 0) < $now - 86400)) }] }]
 	}' >"$tmp/picture.json" || fail "building the picture failed"
 
-# --- Drafts that need the picture: the orphan fix and a split-tag merge.
-if [ "$act" = orphans ] || [ "$act" = merge ]; then
+# --- Drafts that need the picture: the lost-tag fix and a split-tag merge.
+if [ "$act" = lost ] || [ "$act" = merge ]; then
 	jq -c --arg act "$act" --arg dir "$act_dir" --arg item "$act_item" --arg api "$api" --arg home "$HOME" \
 		--arg config "$agent_dir/config.yml" '
 		def plural($k; $one; $many): "\($k) \(if $k == 1 then $one else $many end)";
@@ -422,11 +422,11 @@ if [ "$act" = orphans ] || [ "$act" = merge ]; then
 			+ "3. Add the new tag to each, keeping the old one: PATCH \($api)/documents/<id> with {\"add_tags\": [\"<new>\"]}.\n"
 			+ "4. Count the memories left only under the old tag before and after: GET \($api)/memories/list?tags=<old>&tags_match=exact&limit=1. Observations rebuild after a tag change; if the count does not drop, tell me. Delete nothing.\n"
 			+ "The token is hindsight.apiToken in \($config) (Authorization: Bearer); never print it.";
-		if $act == "orphans" then
+		if $act == "lost" then
 			{ simul_layer: 3, cwd: $home, prompt: (
 				"Some of omp'"'"'s Hindsight memories sit under project tags that no folder on this Mac uses any more, so no session recalls them. omp tags a folder project: + the lower-case name of its main Git checkout.\n\n"
-				+ "Orphan tags (memories only under the tag / all under it):\n"
-				+ (.orphans | map("- \(.tag): \(.alone) / \(.count)" + (if (.was | length) > 0 then "; omp ran in \(.was[0:3] | join(", "))" else "" end)) | join("\n"))
+				+ "Lost tags (memories only under the tag / all under it):\n"
+				+ (.lost | map("- \(.tag): \(.alone) / \(.count)" + (if (.was | length) > 0 then "; omp ran in \(.was[0:3] | join(", "))" else "" end)) | join("\n"))
 				+ "\n\nFind where each folder went (moved or renamed checkouts, Git remotes, omp'"'"'s session store in ~/.omp/agent/sessions). A tag with no clear new folder stays as it is: say so.\n\n" + steps) }
 		else
 			(.dirs[] | select(.dir == $dir)) as $d
@@ -446,13 +446,13 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 	def big: if . >= 1e6 then "\(. / 1e5 | round / 10)M" elif . >= 1e3 then "\(. / 1e2 | round / 10)k" else "\(.)" end;
 	def plural($k; $one; $many): "\($k) \(if $k == 1 then $one else $many end)";
 	def clip($n): if length > $n then .[0:$n - 1] + "…" else . end;
-	.orphans as $orphans
+	.lost as $lost
 	| .dirs as $all
 	| ([.failed[] | select(test("retain"))] | length) as $failed_retains
 	| $chip + {
-		actions: ($chip.actions + (if ($orphans | length) > 0 then
-			[{ kind: "draft", prompt_from: "run", key: "orphans", label: "Fix orphan tags", icon: "wrench",
-				title: "Draft a first message for an agent that moves the orphan tags to their folders" }] else [] end)),
+		actions: ($chip.actions + (if ($lost | length) > 0 then
+			[{ kind: "draft", prompt_from: "run", key: "lost", label: "Fix lost tags", icon: "wrench",
+				title: "Draft a first message for an agent that moves the lost tags to their folders" }] else [] end)),
 		totals: [
 			{ label: "Memories", value: (.total | big) },
 			{ label: "Last write", value: (if .bank_last != null then ago(.bank_last) else "never" end) },
@@ -460,12 +460,12 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 				+ (if (.failed | length) > 0 then { tone: (if $failed_retains > 0 then "bad" else "warn" end),
 					sub: (.failed | group_by(.) | map("\(length) \(.[0] | gsub("_"; " "))") | join(" · ")) } else {} end)),
 			({ label: "Queued", value: (.pending | tostring) } + (if .pending >= 50 then { tone: "warn" } else {} end)),
-			({ label: "Orphan tags", value: ($orphans | length | tostring) }
-				+ (if ($orphans | length) > 0 then { tone: "warn",
-					sub: ($orphans[0:4] | map("\(.tag | ltrimstr("project:")) \(.alone | big)") | join(" · ")) } else {} end))
+			({ label: "Lost tags", value: ($lost | length | tostring) }
+				+ (if ($lost | length) > 0 then { tone: "warn",
+					sub: ($lost[0:4] | map("\(.tag | ltrimstr("project:")) \(.alone | big)") | join(" · ")) } else {} end))
 		],
 		dirs: ([$all[] | . as $d
-			| ($orphans | map(select(.tag != $d.tag and (.tag | ascii_downcase) == $d.tag))) as $split
+			| ($lost | map(select(.tag != $d.tag and (.tag | ascii_downcase) == $d.tag))) as $split
 			| ([$d.models[] | select(.failed != null and (.refreshed == null or .failed > .refreshed))] | length) as $broken
 			| ([$d.models[] | select(.stale)] | length) as $stale
 			| select($d.units > 0 or ($split | length) > 0 or ($d.missed | length) > 0)

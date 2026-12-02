@@ -104,8 +104,13 @@
 .ar-vm.is-sheet { justify-content: flex-start; padding: 0; }
 .ar-vm.is-sheet > .ar-ledit { flex: none; }
 @media (max-width: 640px) {
-	/* Half the screen at most (user, 2026-11-24): the cards above stay in sight. */
-	.ar-vm { left: 6px; right: 6px; bottom: 64px; width: auto; max-height: 50%; padding: 10px; border-radius: 22px; }
+	/* Half the screen at most (user, 2026-11-24): the cards above stay in
+	   sight. 6 px over the row (user, 2026-12-02: "close the gap between
+	   the find and pane"). */
+	.ar-vm { left: 6px; right: 6px; bottom: 58px; width: auto; max-height: 50%; padding: 10px; border-radius: 22px; }
+	/* The areas over find take the room the keyboard leaves, to 8 px under
+	   the top (user, 2026-12-02: "would prefer to show more rows"). */
+	.ar-vm.is-keys { max-height: calc(100% - 66px); }
 	.ar-vm .ar-fc-top .ar-info-pop.ar-info-pop { bottom: 58px; }
 	.ar-vm-line { min-height: 48px; }
 	.ar-app .ar-vm-row.ar-vm-row { height: 48px; font-size: 15px; }
@@ -132,7 +137,7 @@
 		position: absolute; top: 6.5px; right: 6px; z-index: 3; width: auto; height: auto; margin: 0; padding: 0; background: none; transform: translate(50%, -50%);
 		&::after, & > :is(.ar-fc-eye, .ar-fc-n), &:not(:has(.ar-fc-hid)) { display: none; }
 	}
-	.ar-row-find:not(.is-open) .ar-fc-hid { display: flex; align-items: center; gap: 1.5px; height: 13px; padding: 0 3px 1px; box-sizing: border-box; border-radius: 7px; background: var(--ar-surface); color: var(--t3); font: 500 10px/1 var(--sans); }
+	.ar-row-find:not(.is-open) .ar-fc-hid { display: flex; align-items: center; gap: 1.5px; height: 13px; padding: 0 3px 1px; border-radius: 7px; background: var(--ar-surface); color: var(--t3); font: 500 10px/1 var(--sans); }
 	/* Tern draws eye-off low in its box (ink 4–24 of 24 units): up 1 px,
 	   on the digit's centre line. */
 	.ar-app .ar-row .ar-fc-hid .sf-icon { width: 9px; height: 9px; transform: translateY(-1px); }
@@ -151,7 +156,7 @@
 }
 /* A phone on its side: the menu keeps its Mac width over the row. */
 @media (max-height: 500px) {
-	.ar-vm { left: 6px; right: auto; bottom: 64px; width: 380px; max-height: calc(100% - 76px); }
+	.ar-vm { left: 6px; right: auto; bottom: 58px; width: 380px; max-height: calc(100% - 66px); }
 	.ar-vm .ar-fc-top .ar-info-pop.ar-info-pop { bottom: 58px; }
 	/* Leave the fade and the foot row clear. */
 	.ar-grid-sort .ar-vm-sortlist { max-height: clamp(38px, calc(100vh - 280px), 152px); }
@@ -202,5 +207,5 @@
 	animation: ar-info-in 140ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
-	.ar-app.ar-app :is(.ar-vm, .ar-vm-sortpop, .ar-s-hc, .ar-pg-appearance), .ar-app.ar-app .ar-vm.is-folding { animation: none; }
+	.ar-app.ar-app :is(.ar-vm, .ar-vm-sortpop, .ar-s-hc, .ar-pg-appearance, .ar-vm.is-folding) { animation: none; }
 }

@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.316.1
+
+- **The areas above Find are taller on a phone.** With the keyboard up
+  they take the room up to the top of Simul, so you see more area rows
+  at once (seven instead of three on an iPhone with the keyboard). The
+  layers menu still takes half the screen at most.
+- **The areas and the layers menu sit closer to the bottom row:** 6 px
+  above it on a phone instead of 12 px.
+
 ## Changes in 0.316.0
 
 - **The areas show above Find.** Select Find and the area rows stand over

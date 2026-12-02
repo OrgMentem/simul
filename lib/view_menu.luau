@@ -34,7 +34,8 @@
 -- scroll; a tap on its empty room closes the menu (roster.luau gives the
 -- root that tap while the menu is up) and a tap on a control there only
 -- closes it (lib/pop.luau). The Mac's menu hangs from find's pill; a
--- phone's rises over the row, half the block at most.
+-- phone's rises 6 px over the row, half the block at most, and the areas
+-- over find take the room the keyboard leaves (view-menu.css).
 --
 -- Acts (`layers=`): `menu` the layers button, `close`, `stay` (the menu's
 -- own empty room). The project grid uses `grid-sort` to open its list and

@@ -2496,13 +2496,10 @@ function simul.restart_line(launch: Launch, bin: string?): string?
 	if string.find(program, "/", 1, true) or string.find(program, "\\", 1, true) then
 		program = bin or "omp"
 	end
-	local args = table.move(launch.argv, 2, #launch.argv, 1, {})
-	local words: { string } = { simul.shell_quote(program) }
-	for _, arg in simul.restart_argv(args) do
-		table.insert(words, simul.shell_quote(arg))
-	end
-	table.insert(words, "--resume")
-	table.insert(words, simul.shell_quote(launch.file :: string))
+	local command = simul.restart_command(launch, program)
+	if command == nil then return nil end
+	local words = table.create(#command)
+	for i, word in command do words[i] = simul.shell_quote(word) end
 	local line = table.concat(words, " ")
 	if launch.cwd ~= "" and launch.shell_cwd ~= nil and launch.cwd ~= launch.shell_cwd then
 		line = "cd -- " .. simul.shell_quote(launch.cwd) .. " && " .. line

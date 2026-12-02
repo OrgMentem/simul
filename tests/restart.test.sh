@@ -1,9 +1,9 @@
 #!/bin/bash
-# The shell scripts of window.luau that restart an agent, run
+# The shell scripts that restart or bring an agent, run
 # against a stub Tern CLI and stub omp processes: a restart takes the layout
 # lock (in this user's own folder) before it stops omp, so a lock it cannot take
 # leaves omp running; a failure after omp stopped says so and where to resume.
-# The scripts are cut out of window.luau; their waits are shortened. Exits
+# The test extracts the scripts from their Luau modules and shortens their waits. Exits
 # non-zero when a check fails.
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -25,19 +25,19 @@ check() {
 	fi
 }
 
-# The text of `local NAME = [==[ ... ]==]` in window.luau.
+# The text of a Luau long string assigned to a local or module field.
 script_of() {
-	awk -v name="$1" '
-		$0 == "local " name " = [==[" { on = 1; next }
+	awk -v assignment="$2" '
+		$0 == assignment " = [==[" { on = 1; next }
 		on && $0 == "]==]" { exit }
 		on { print }
-	' window.luau
+	' "$1"
 }
-own=$(script_of OWN_RESTART_SCRIPT)
-shell_restart=$(script_of RESTART_SCRIPT)
-bring=$(script_of BRING_SCRIPT)
+own=$(script_of lib/restart.luau Restart.DIRECT)
+shell_restart=$(script_of lib/restart.luau Restart.SHELL)
+bring=$(script_of window.luau "local BRING_SCRIPT")
 for s in "$own" "$shell_restart" "$bring"; do
-	[ -n "$s" ] || { echo "FAIL a script is missing from window.luau"; exit 1; }
+	[ -n "$s" ] || { echo "FAIL a script is missing from lib/restart.luau or window.luau"; exit 1; }
 done
 # Waits of 15 s and 30 s shortened to 0.3 s and 0.6 s.
 own=${own//-ge 150/-ge 3}

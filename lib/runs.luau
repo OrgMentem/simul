@@ -23,6 +23,8 @@ local C = require("./contracts")
 local Code = require("./code")
 local Kv = require("./kv")
 local Model = require("./model")
+local Move = require("./folder_move")
+local Keys = require("./move_keys")
 
 local Runs = {}
 
@@ -207,6 +209,7 @@ local function add(cx: any, p: any): (boolean, string?)
 	if not ok or wait == nil then return false, "Tern's prompt did not open" end
 	wait:next(function(text: string?, _err: string?, later: any)
 		if type(text) ~= "string" or string.find(text, "%S") == nil then return end
+		if Move.fenced(cwd) then return end
 		local label, cmd = Runs.parse(text)
 		if label == nil then
 			if later ~= nil then pcall(function() later:toast("error", "Simul cannot run that command", "One line, with no tab or escape") end) end
@@ -246,6 +249,7 @@ function Runs.act(cx: any, p: any): (boolean, string?)
 	Runs.load(cx)
 	if not state.loaded then return false, "Simul could not read its runs yet" end
 	local op = p.op
+	if Move.fenced(p.cwd) then return false, "This folder is moving" end
 	if op == "run" then
 		return start(cx, p)
 	elseif op == "add" then
@@ -253,12 +257,13 @@ function Runs.act(cx: any, p: any): (boolean, string?)
 	elseif op == "forget" then
 		return forget(p)
 	elseif op == "stop-all" then
-		for _, r in state.runs do stop(cx, r) end
+		for _, r in state.runs do if not Move.fenced(r.cwd) then stop(cx, r) end end
 		state.dirty = true
 		return true, nil
 	end
 	local r, i = by_id(p.run)
 	if r == nil then return false, "that run is gone" end
+	if Move.fenced(r.cwd) then return false, "This folder is moving" end
 	if op == "stop" then
 		stop(cx, r)
 	elseif op == "log" then
@@ -386,6 +391,70 @@ function Runs.tick(cx: any)
 	end
 	state.dirty = false
 	pcall(tern.chrome.refresh)
+end
+
+-- Each window captures and acts only on its own live runs.
+function Runs.move_snapshot(cx: any, root: string): { Run }
+	Runs.load(cx)
+	local out = {}
+	for _, r in state.runs do
+		if live(r) and Keys.under(r.cwd, root) then table.insert(out, table.clone(r)) end
+	end
+	return out
+end
+
+function Runs.move_stop(cx: any, entry: Run, done: (string, string?) -> ())
+	Runs.load(cx)
+	local r = by_id(entry.id)
+	if r == nil or r.pane ~= entry.pane or r.cmd ~= entry.cmd or r.cwd ~= entry.cwd then
+		done("refused", "The run changed before it stopped")
+		return
+	end
+	local pane = pane_info(cx, r.pane)
+	if not ours(pane, r) then done("refused", "Simul cannot verify the running command"); return end
+	local stopped, why = pcall(function() cx:run(r.pane, "\3") end)
+	if not stopped then done("uncertain", tostring(why)); return end
+	r.stopping = true
+	local deadline = tern.now() + 12000
+	local function verify(fresh: any)
+		if fresh == nil then done("uncertain", "The run's window closed"); return end
+		local info = pane_info(fresh, r.pane)
+		if info == nil or (info.at_prompt == true and info.running == nil and info.busy ~= true) then
+			r.status, r.ended = "stopped", now_s()
+			state.dirty = true
+			Runs.tick(fresh)
+			done("stopped", nil)
+		elseif tern.now() >= deadline then
+			done("uncertain", "Simul cannot verify that the run stopped")
+		else
+			tern.timer(200, verify)
+		end
+	end
+	tern.timer(200, verify)
+end
+
+function Runs.move_resume(cx: any, entry: Run, cwd: string?, prior: boolean, execution: string): (boolean, string?)
+	Runs.load(cx)
+	if not cwd then return false, "The run's new folder cannot be found" end
+	local existing = find(cwd, entry.key)
+	if existing ~= nil and existing.id ~= entry.id then
+		if (existing :: any).folder_move == execution then return true, nil end
+		return false, "A run already exists at the destination"
+	end
+	if prior then return false, "Simul cannot verify whether this run already started" end
+	local old = by_id(entry.id)
+	if old ~= nil and old.status ~= "stopped" then return false, "The old run did not stop" end
+	local ok, why = start(cx, { cwd = cwd, key = entry.key, label = entry.label, cmd = entry.cmd })
+	if not ok then return false, why end
+	local new = find(cwd, entry.key)
+	if new then (new :: any).folder_move = execution end
+	if cwd ~= entry.cwd then
+		local _, index = by_id(entry.id)
+		if index then table.remove(state.runs, index) end
+	end
+	state.dirty = true
+	Runs.tick(cx)
+	return true, nil
 end
 
 -- The widget: nothing while no run goes or failed; else the counts, and a

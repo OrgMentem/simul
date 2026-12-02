@@ -3322,12 +3322,44 @@ local Probing = {
 	baseline = nil :: Probe.Baseline?,
 }
 
+Probing.Move = require("./lib/folder_move")
+Probing.FENCE = "folder_move_host_fence_v1"
+Probing.JOB = "folder_move_probe_job_v1"
+
+function Probing.fence()
+	local active = Probing.Move.active_fence()
+	if active == nil then return end
+	local fence = { id = active.id, ready = not Probing.Move.fenced(Probing.active_probe) }
+	for id, job in tern.kv.get(Probing.JOB) or {} do
+		if Probing.Move.fenced(job.cwd) or Probing.Move.destructive(job.path) then
+			fence.ready = false
+			if id ~= Probing.active_job then fence.error = "Simul cannot verify that a folder job from before the reload has stopped" end
+		end
+	end
+	local before = tern.kv.get(Probing.FENCE)
+	local kv = require("./lib/kv")
+	if not kv.equal(before, fence) then kv.set(host_api, Probing.FENCE, fence) end
+end
+
+function Probing.set_job(action: any?)
+	if action == nil and Probing.active_job == nil then return end
+	local jobs = table.clone(tern.kv.get(Probing.JOB) or {})
+	if action then
+		local id = tostring(tern.now()) .. ":" .. tostring({})
+		jobs[id], Probing.active_job = action, id
+	elseif Probing.active_job then
+		jobs[Probing.active_job], Probing.active_job = nil, nil
+	end
+	require("./lib/kv").set(host_api, Probing.JOB, if next(jobs) then jobs else nil)
+end
+
 -- Drop work already consumed from kv on a change of ownership. In particular,
 -- never replay a removal whose process may already have completed. Fresh kv
 -- requests remain available to the next poll; old callbacks cannot continue.
 function Probing.reset()
 	Probing.generation += 1
 	Probing.busy, Probing.loaded = false, false
+	Probing.active_job, Probing.active_probe = nil, nil
 	table.clear(Probing.probes)
 	table.clear(Probing.removals)
 	Probing.baseline = nil
@@ -3370,7 +3402,7 @@ function Probing.publish(projects: { [string]: any })
 			end
 		end
 	end
-	require("./lib/kv").set(host_api, Probing.PUBLISHED, { schema = 1, projects = projects })
+	require("./lib/kv").shared(host_api, Probing.PUBLISHED, { schema = 1, projects = projects })
 end
 
 -- `busy` on or off for a folder's probe (a placeholder when it has none yet).
@@ -3429,13 +3461,14 @@ function Probing.save_history(cwd: string, list: { Probe.Snapshot })
 			projects[key] = nil
 		end
 	end
-	require("./lib/kv").set(host_api, Probing.HISTORY, { schema = 1, projects = projects })
+	require("./lib/kv").shared(host_api, Probing.HISTORY, { schema = 1, projects = projects })
 end
 
 -- Publishes what a probe found. `parsed` nil: the probe failed (`why`), and the
 -- published probe keeps its last numbers. `leftovers` nil: the worktree look
 -- failed, and the last orphans stand.
 function Probing.store(cwd: string, version: string?, parsed: Probe.Parsed?, why: string?, leftovers: { Probe.Leftover }?)
+	if Probing.Move.fenced(cwd) then return end
 	local now = os.time()
 	local projects = Probing.projects()
 	local shadowed: { Probe.Shadowed }? = nil
@@ -3463,6 +3496,7 @@ end
 
 -- After a removal: the new orphans and the result, for the folder's probe.
 function Probing.settle(cwd: string, leftovers: { Probe.Leftover }?, note: string?)
+	if Probing.Move.fenced(cwd) then return end
 	local projects = Probing.projects()
 	local value = projects[cwd]
 	if type(value) ~= "table" then
@@ -3688,7 +3722,10 @@ function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
 			Probing.settle(cwd, leftovers, refusal :: string)
 			return done()
 		end
+		if Probing.Move.fenced(cwd) or Probing.Move.destructive(path) then return done() end
 		Probing.run("remove", { how, bin, cwd, path }, cwd, Probing.REMOVE_TIMEOUT_MS, fail, function(result, run_why)
+			-- A killed wrapper does not prove that all of its children stopped.
+			if result and result.status < 0 then Probing.active_job = nil end
 			local note: string?
 			if result ~= nil and not result.timed_out then
 				note = Probe.read_removal(result.stdout, result.stderr, name)
@@ -3712,18 +3749,25 @@ function Probing.take()
 	local kv = require("./lib/kv")
 	local requests = Probing.read(Probing.REQUESTS)
 	if type(requests) == "table" then
-		for cwd in requests do
-			if type(cwd) == "string" and string.sub(cwd, 1, 1) == "/" and not table.find(Probing.probes, cwd) and #Probing.probes < Probing.QUEUE_MAX then
+		local retained = {}
+		for cwd, at in requests do
+			if type(cwd) ~= "string" or string.sub(cwd, 1, 1) ~= "/" then continue end
+			if Probing.Move.fenced(cwd) then
+				local active = Probing.Move.state().active
+				if active and (cwd == active.to or string.sub(cwd, 1, #active.to + 1) == active.to .. "/") then retained[cwd] = at end
+			elseif not table.find(Probing.probes, cwd) and #Probing.probes < Probing.QUEUE_MAX then
 				table.insert(Probing.probes, cwd)
 			end
 		end
-		-- Shared with the roster, which writes it.
-		kv.shared(host_api, Probing.REQUESTS, nil)
+		if not kv.equal(requests, retained) or next(retained) == nil then
+			kv.shared(host_api, Probing.REQUESTS, if next(retained) then retained else nil)
+		end
 	end
 	local actions = Probing.read(Probing.ACTIONS)
 	if type(actions) == "table" then
 		for _, action in actions do
 			if type(action) == "table" and action.op == "remove-worktree" and type(action.cwd) == "string" and type(action.path) == "string" and string.sub(action.cwd, 1, 1) == "/" and #Probing.removals < Probing.QUEUE_MAX then
+				if Probing.Move.fenced(action.cwd) or Probing.Move.destructive(action.path) then continue end
 				local again = false
 				for _, queued in Probing.removals do
 					again = again or (queued.cwd == action.cwd and queued.path == action.path)
@@ -3746,19 +3790,26 @@ function Probing.pump()
 	local function idle()
 		if generation ~= Probing.generation then return end
 		if not primary.owns() then Probing.reset(); return end
+		Probing.set_job(nil)
+		Probing.active_probe = nil
 		Probing.busy = false
 		Probing.pump()
 	end
-	local action = table.remove(Probing.removals, 1)
-	if action ~= nil then
+	while #Probing.removals > 0 do
+		local action = table.remove(Probing.removals, 1)
+		if Probing.Move.fenced(action.cwd) or Probing.Move.destructive(action.path) then continue end
+		Probing.set_job(action)
 		Probing.busy = true
 		Probing.remove(action, idle)
 		return
 	end
-	local cwd = table.remove(Probing.probes, 1)
-	if cwd ~= nil then
+	while #Probing.probes > 0 do
+		local cwd = table.remove(Probing.probes, 1)
+		if Probing.Move.fenced(cwd) then continue end
+		Probing.active_probe = cwd
 		Probing.busy = true
 		Probing.probe(cwd, idle)
+		return
 	end
 end
 
@@ -3780,6 +3831,7 @@ function Probing.poll()
 	end
 	Probing.take()
 	Probing.pump()
+	Probing.fence()
 end
 
 -- Fence repairs as well as publishers, including Store's pointer and legacy
@@ -3788,6 +3840,7 @@ primary.protect({
 	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY,
 	Contracts.LINKS_KEY, Contracts.CLASSIFIER_KEY, Contracts.CLASSIFY_STATS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
 	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY, ColdCatalog.KEY,
+	Probing.JOB, Probing.FENCE,
 	Contracts.store_key(Contracts.TURNS_KEY), Contracts.store_key(VERSIONS_KEY), Contracts.store_key(Past.KEY),
 })
 local was_primary = false

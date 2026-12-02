@@ -144,9 +144,6 @@ local BACKGROUND_HIDE_S = 60
 local RESTARTS_KEY = "restarts"
 local RESTART_SETTLE_S = 120
 local RESTART_GRACE_S = 10
--- How long one restart may take, in milliseconds: the most its script waits
--- (30 s for the layout lock, 15 s for omp to exit) and the Tern CLI's calls.
-local RESTART_TIMEOUT_MS = 70000
 -- How often a pane's context is read again, and the most one poll spends on
 -- reading them, in milliseconds. Tern disables a hook that runs over 50 ms.
 local CONTEXT_EVERY_MS = 3000
@@ -491,6 +488,9 @@ local Cross: {
 	-- Tern 0.9.17's widget bar: Simul's queue widget (lib/widget.luau).
 	Widget: typeof(require("./lib/widget")),
 	Cold: typeof(require("./lib/cold_window")),
+	Restart: any,
+	FolderMove: any,
+	MoveWindow: any,
 	-- A new agent's first message is still watched (lib/actions.luau
 	-- `watch_starts`): `act_for` looks at it while its roster holds nothing.
 	starting: boolean?,
@@ -499,6 +499,9 @@ local Cross: {
 	-- (lib/actions.luau `handle`, `ctx.listed`).
 	listed: boolean?,
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, published = 0, chased = {}, waiting = {} } :: any
+Cross.Restart = require("./lib/restart")
+Cross.FolderMove = require("./lib/folder_move")
+Cross.MoveWindow = require("./lib/folder_move_window")
 
 function Cross.visible(): { Agent }
 	return Cross.Focus.visible(agents)
@@ -1838,6 +1841,7 @@ local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now:
 	if now - places_at < TIME.places_s then
 		return
 	end
+	if Cross.FolderMove.active_fence() then return end
 	places_at = now
 	local ok, rows = pcall(session_rows, cx, locals, panes)
 	if not ok then
@@ -2476,6 +2480,13 @@ end
 local watch_started = tern.runtime.os == "windows"
 local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 	tern.sleep(SLEEP_MS):next(sleep_loop)
+	if cx ~= nil then
+		Perf.call(perf, "sleep.move", Cross.MoveWindow.tick, cx, function(_owner: WindowCx, memory: Places.Memory)
+			place_memory = memory
+			place_memory_sig = Places.signature(memory)
+			places_at = 0
+		end)
+	end
 	Perf.call(perf, "sleep", drive, 2, cx)
 	if timer_paused then
 		Perf.call(perf, "sleep.act", act_step, cx)
@@ -3065,113 +3076,6 @@ local function background_done(pane: number)
 	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
 end
 
--- One restart, in the pane's shell. Arguments: the Tern CLI, the id
--- of the pane, omp's pid, its session file and the line to type. It checks that
--- omp is still the pane's foreground program, stops it with SIGTERM (omp
--- restores the terminal and exits), lets the pane go quiet, clears the
--- shell's line with Ctrl-C, then types the line and Enter. The Ctrl-C is for an
--- omp Tern no longer draws: Tern's answers to its last frames ("unknown
--- surface") reach the shell as typed text once omp exits, and zsh reads
--- their ESC _ as insert-last-word, which left a broken line with an open quote
--- (sandbox, 2026-11-04). At an empty prompt it only draws a new one. A failure
--- prints its reason on stderr; one after omp stopped (exits 6 to 8) says so and
--- where to resume it.
-local RESTART_SCRIPT = [==[
-PATH=/usr/bin:/bin
-cli=$1; pane=$2; pid=$3; file=$4; line=$5
-[ -f "$file" ] || { echo "its session file is gone" >&2; exit 2; }
-fg=$("$cli" process "$pane" --json 2>/dev/null | tr -d '\n ')
-case $fg in
-  *"\"foreground\":{\"pid\":$pid,"*) ;;
-  *) echo "omp is no longer the pane's foreground program" >&2; exit 3 ;;
-esac
-kill -TERM "$pid" 2>/dev/null || { echo "cannot stop omp" >&2; exit 4; }
-i=0
-while kill -0 "$pid" 2>/dev/null; do
-  i=$((i + 1))
-  if [ "$i" -ge 150 ]; then echo "omp did not exit within 15 s" >&2; exit 5; fi
-  sleep 0.1
-done
-"$cli" wait "$pane" --until idle=300 --timeout 5 >/dev/null 2>&1 || true
-"$cli" send "$pane" keys ctrl+c >/dev/null 2>&1 || { echo "omp stopped but the shell's line was not cleared; resume it from its project's past sessions" >&2; exit 8; }
-"$cli" wait "$pane" --until idle=200 --timeout 3 >/dev/null 2>&1 || true
-"$cli" send "$pane" text "$line" >/dev/null 2>&1 || { echo "omp stopped but nothing was typed in its pane; resume it from its project's past sessions" >&2; exit 6; }
-"$cli" send "$pane" keys enter >/dev/null 2>&1 || { echo "omp stopped but Enter was not pressed in its pane; press it there" >&2; exit 7; }
-]==]
-
--- One restart of an omp that is its pane's own program: no shell is left to
--- type into, so a new pane takes its place. Arguments: the Tern CLI, the
--- id of the pane, omp's pid, its session file, its directory, then the
--- command (`simul.restart_command`). It checks omp as above, takes the layout
--- lock, keeps the pane open (so its tab stays), stops omp, splits a pane
--- beside it that runs the command, then closes the old pane, which leaves the
--- new one in its place. Two such moves at once put a new pane in the wrong tab
--- or in none, so the whole move runs one restart at a time (a lock directory
--- in this user's own folder, mode 700, never a link; one older than a minute
--- is left over from a killed run), with a pause for the window to apply it.
--- The lock comes before the SIGTERM: a lock that cannot be taken (exit 11, 12)
--- leaves omp running. A failure after omp stopped (exit 9) says so and where
--- to resume it. It prints the id of the new pane (what `tern split` prints),
--- so the restart's mark can follow the agent there.
-local OWN_RESTART_SCRIPT = [==[
-PATH=/usr/bin:/bin
-umask 077
-cli=$1; pane=$2; pid=$3; file=$4; cwd=$5; shift 5
-[ -f "$file" ] || { echo "its session file is gone" >&2; exit 2; }
-fg=$("$cli" process "$pane" --json 2>/dev/null | tr -d '\n ')
-case $fg in
-  *"\"foreground\":{\"pid\":$pid,"*) ;;
-  *) echo "omp is no longer the pane's foreground program" >&2; exit 3 ;;
-esac
-uid=$(id -u)
-t=${TMPDIR:-}
-[ -n "$t" ] || t=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || t=
-[ -n "$t" ] || t=/tmp
-t=${t%/}
-dir=$t/simul-restart-$uid
-mkdir -m 700 "$dir" 2>/dev/null
-[ -n "$(find "$dir" -prune -type d -user "$uid" -perm 700 2>/dev/null)" ] || { echo "no folder of its own for the restart lock; omp still runs" >&2; exit 12; }
-lock=$dir/layout.lock
-i=0
-until mkdir "$lock" 2>/dev/null; do
-  [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null
-  i=$((i + 1))
-  if [ "$i" -ge 300 ]; then echo "another restart held the pane layout for 30 s; omp still runs" >&2; exit 11; fi
-  sleep 0.1
-done
-trap 'rmdir "$lock" 2>/dev/null' EXIT
-"$cli" process "$pane" --json 2>/dev/null | tr -d '\n ' | grep -q "\"foreground\":{\"pid\":$pid," || { echo "omp is no longer the pane's foreground program; omp still runs" >&2; exit 3; }
-"$cli" keep-open "$pane" on >/dev/null 2>&1 || { echo "cannot keep its pane open" >&2; exit 8; }
-kill -TERM "$pid" 2>/dev/null || { "$cli" keep-open "$pane" off >/dev/null 2>&1; echo "cannot stop omp" >&2; exit 4; }
-i=0
-while kill -0 "$pid" 2>/dev/null; do
-  i=$((i + 1))
-  if [ "$i" -ge 150 ]; then echo "omp did not exit within 15 s" >&2; exit 5; fi
-  sleep 0.1
-done
-if [ -n "$cwd" ]; then
-  new=$("$cli" split "$pane" right --cwd "$cwd" -- "$@") || { echo "omp stopped but did not start in a new pane; resume it from its project's past sessions" >&2; exit 9; }
-else
-  new=$("$cli" split "$pane" right -- "$@") || { echo "omp stopped but did not start in a new pane; resume it from its project's past sessions" >&2; exit 9; }
-fi
-"$cli" close "$pane" >/dev/null 2>&1 || { echo "omp runs again in a new pane, but the old one did not close" >&2; exit 10; }
-sleep 0.5
-printf '%s\n' "$new"
-]==]
-
--- Drops a pane's restart mark after a failed restart: its next idle may be a
--- real finished turn.
-local function forget_restart(pane: number)
-	local ok, raw = pcall(tern.kv.get, RESTARTS_KEY)
-	local marks = simul.restarts(if ok then raw else nil)
-	if marks[tostring(pane)] ~= nil then
-		marks[tostring(pane)] = nil
-		pcall(require("./lib/kv").shared, tern, RESTARTS_KEY, marks)
-	end
-end
-
--- Restarts `targets` on the newest omp, each in its own pane and shell.
--- Each agent is checked again first: the list may be a second old.
 local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?)
 	local success_toast = palette == true
 	if success_toast then
@@ -3195,123 +3099,11 @@ local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?)
 		end
 		return
 	end
-	local locals = local_panes(cx)
-	local done: { string } = {}
-	local failed: { { name: string, reason: string } } = {}
-	local latest: string? = nil
-	local pending = 0
-	local function finish(now_cx: WindowCx?)
-		if pending > 0 then
-			return
-		end
-		pcall(require("./lib/kv").shared, tern, VERSIONS_REQUEST_KEY, os.time())
-		local text, detail = simul.restart_notice(done, failed, latest, success_toast)
-		if text == nil then return end
-		if #failed > 0 then
-			tern.log.warn("simul restart", text, detail or "")
-		end
-		if now_cx then
-			now_cx:toast(if #failed == 0 then "success" else "error", text, detail)
-		end
-	end
-	for _, agent in targets do
-		latest = latest or agent.latest
-		local blocker = simul.restart_blocker(agent)
-		local launch = agent.launch
-		local cli = if locals == nil or locals[agent.pane] == true then tern_cli() else nil
-		-- Under a shell the new omp is typed at its prompt; as the pane's own
-		-- program it starts in a new pane that takes the old one's place.
-		local args: { string }? = nil
-		if launch ~= nil and cli ~= nil then
-			if launch.shell ~= nil then
-				local line = simul.restart_line(launch, versions_bin)
-				if line ~= nil then
-					args = { "/bin/sh", "-c", RESTART_SCRIPT, "sh", cli, tostring(agent.pane), tostring(launch.pid), launch.file :: string, line }
-				end
-			else
-				local command = simul.restart_command(launch, versions_bin)
-				if command ~= nil then
-					local own = { "/bin/sh", "-c", OWN_RESTART_SCRIPT, "sh", cli, tostring(agent.pane), tostring(launch.pid), launch.file :: string, launch.cwd }
-					table.move(command, 1, #command, #own + 1, own)
-					args = own
-				end
-			end
-		end
-		if blocker ~= nil then
-			table.insert(failed, { name = agent.name, reason = blocker })
-		elseif restarting[agent.pane] then
-			table.insert(failed, { name = agent.name, reason = "already restarting" })
-		elseif args == nil then
-			table.insert(failed, { name = agent.name, reason = "the host half has not found the Tern CLI for this pane" })
-		else
-			local pane = agent.pane
-			local name = agent.name
-			local own = launch ~= nil and launch.shell == nil
-			restarting[pane] = true
-			local ok_raw, raw = pcall(tern.kv.get, RESTARTS_KEY)
-			local marks = simul.restarts(if ok_raw then raw else nil)
-			marks[tostring(pane)] = simul.restart_mark(agent, os.time())
-			pcall(require("./lib/kv").shared, tern, RESTARTS_KEY, marks)
-			pending += 1
-			local started, err = pcall(tern.process.run, args, { timeout_ms = RESTART_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
-				pending -= 1
-				restarting[pane] = nil
-				if result.status == 0 then
-					table.insert(done, name)
-					local new = if own then tonumber(string.match(result.stdout, "%d+")) else nil
-					local ok_done, raw_done = pcall(tern.kv.get, RESTARTS_KEY)
-					local held = simul.restarts(if ok_done then raw_done else nil)
-					local mark = held[tostring(pane)]
-					local Kv = require("./lib/kv")
-					local carried = false
-					if new ~= nil and new ~= pane then
-						-- The agent now runs in the new pane: what Simul knows of
-						-- it by pane goes along (lib/moves.luau), while that pane
-						-- runs its session. The move is stored first, so a host
-						-- that reads the old mark done also reads where its agent
-						-- went. The spell moves now onto omp's idle start there,
-						-- else with the new pane's mark once a poll sees it.
-						local Moves = require("./lib/moves")
-						local session = if launch ~= nil and launch.file ~= nil then require("./lib/feed").session_id(launch.file :: string) else nil
-						local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
-						pcall(Kv.shared, tern, Moves.KEY, Moves.record(if ok_moves then raw_moves else nil, pane, new, os.time(), session))
-						local spells = simul.move_spell(load_since(), pane, new, mark, os.time())
-						if spells ~= nil then
-							carried = true
-							pcall(Kv.shared, tern, SINCE_KEY, spells)
-						end
-					end
-					if mark ~= nil then
-						mark.done = os.time()
-						-- Unless its spell moved, the mark goes along too, so
-						-- omp's start there is no finished turn and a turn the
-						-- restart came during stays one. That pane's first idle
-						-- settles it, as for a restart in a shell, or takes the
-						-- old pane's spell (`from`).
-						if new ~= nil and not carried then
-							local moved = table.clone(mark)
-							moved.done = nil
-							moved.from = if new ~= pane then pane else nil
-							held[tostring(new)] = moved
-						end
-						pcall(Kv.shared, tern, RESTARTS_KEY, held)
-					end
-				else
-					local reason = simul.restart_reason(result.status, result.timed_out, result.stderr or "", RESTART_TIMEOUT_MS // 1000)
-					table.insert(failed, { name = name, reason = reason })
-					forget_restart(pane)
-				end
-				finish(now_cx)
-			end)
-			if not started then
-				pending -= 1
-				restarting[pane] = nil
-				table.insert(failed, { name = name, reason = "cannot run /bin/sh: " .. tostring(err) })
-				forget_restart(pane)
-			end
-		end
-	end
-	finish(if pending == 0 then cx else nil)
+	Cross.Restart.normal(cx, targets, {
+		cli = tern_cli(), bin = versions_bin, locals = local_panes(cx), toast = success_toast,
+		restarting = restarting, key = RESTARTS_KEY, since_key = SINCE_KEY,
+		load_since = load_since, versions_key = VERSIONS_REQUEST_KEY, fence = Cross.FolderMove.fenced,
+	})
 end
 
 -- The idle agents that run an older omp, restarted on the newest.
@@ -3633,6 +3425,7 @@ end
 -- home folder instead, with no error (probed 2026-11-01), and `exists` of
 -- `<dir>/.` is true only for a folder.
 local function open_omp(cx: any, cwd: string, file: string?, options: { worktree: boolean?, model: string?, thinking: string? }?): (number?, string?)
+	if Cross.FolderMove.fenced(cwd) then return nil, "This folder is moving" end
 	local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 	if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
 		return nil, "no such directory: " .. cwd
@@ -3676,6 +3469,7 @@ local real_verbs = {
 	-- holds an attachment (`simul.attached`): the composer path would refuse,
 	-- and `ask` keeps all of it in omp's recall.
 	ask = function(cx: any, pane: number, text: string, literal: boolean?): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local field = if literal then nil else read_composer(cx, pane)
 		local typed = if field ~= nil then field.text else ""
 		if string.find(typed, "%S") ~= nil and not simul.attached(typed) then
@@ -3689,11 +3483,13 @@ local real_verbs = {
 		end)
 	end,
 	steer = function(cx: any, pane: number, text: string): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		return through_composer(cx, pane, text, function(field: simul.Composer)
 			cx.session:event(pane, { ev = "action", id = field.id, act = "submit", sf = field.sf })
 		end)
 	end,
 	follow_up = function(cx: any, pane: number, text: string): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		return through_composer(cx, pane, text, function(_field: simul.Composer)
 			cx:run(pane, FOLLOW_UP_KEY)
 		end)
@@ -3704,6 +3500,7 @@ local real_verbs = {
 	-- was typed there, so the message leaves omp (the events reach omp in
 	-- order, as in through_composer).
 	recall = function(cx: any, pane: number, text: string): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local ok, tree = pcall(function()
 			return cx.session:surface(pane, simul.DOCK_READ)
 		end)
@@ -3754,6 +3551,7 @@ local real_verbs = {
 	-- composer (Claude Code, Codex) gets the Ctrl-C; a cut read gets nothing,
 	-- since its composer may lie past the read's end.
 	interrupt = function(cx: any, pane: number): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local field, why = read_composer(cx, pane)
 		if why == simul.CUT_READ then
 			return false, why
@@ -3767,6 +3565,7 @@ local real_verbs = {
 		end)
 	end,
 	stop = function(cx: any, pane: number): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		return attempt(function()
 			cx.agents:stop(pane)
 		end)
@@ -3812,6 +3611,7 @@ local real_verbs = {
 	-- in a new tab here, moved into the session that holds most of its
 	-- project's agents, as a resumed past session is. Each failure is a toast.
 	bring = function(_cx: any, pane: number, window: string, cwd: string, file: string): (boolean, string?)
+		if Cross.FolderMove.fenced(cwd, pane) then return false, "This folder is moving" end
 		local cli = tern_cli()
 		if cli == nil then
 			return false, "the host half has not found the Tern CLI"
@@ -3962,6 +3762,7 @@ local real_verbs = {
 	-- typed, so no model turn starts (sandbox, 2026-11-09, a real omp:
 	-- /extensions and /context opened in a new full-width tab).
 	omp_screen = function(cx: any, cwd: string, screen: string): (number?, string?)
+		if Cross.FolderMove.fenced(cwd) then return nil, "This folder is moving" end
 		local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
 			return nil, "no such directory: " .. cwd
@@ -4164,6 +3965,7 @@ local real_verbs = {
 	-- One event to the pane's surface: omp takes it as a click or an edit in
 	-- its dialog (proven in a 0.9.9 sandbox with real omps, 2026-11-02).
 	event = function(cx: any, pane: number, ev: Ask.Event): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		return attempt(function()
 			cx.session:event(pane, ev)
 		end)
@@ -4172,6 +3974,7 @@ local real_verbs = {
 	-- and `n` as keys (proven in a 0.9.9 sandbox with real omps 18.15,
 	-- 2026-11-02, also with the agent's tab in the background).
 	keys = function(cx: any, pane: number, text: string): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		return attempt(function()
 			cx:run(pane, text)
 		end)

@@ -466,22 +466,24 @@ end
 export type Hooks = { send: (payload: { [string]: any }) -> (), ui: any, window: string? }
 
 local function set_pin(cwd: string, key: string, on: boolean)
+	if require("./folder_move").fenced(cwd) then return end
 	local all = pins()
 	local list: { string } = {}
 	for _, k in all[cwd] or {} do if k ~= key then table.insert(list, k) end end
 	if on then table.insert(list, key) end
 	all[cwd] = if #list > 0 then list else nil
-	Kv.set(tern, C.RUN_PINS_KEY, all)
+	Kv.shared(tern, C.RUN_PINS_KEY, all)
 end
 
 function RunLayer.move_up(cwd: string, key: string)
+	if require("./folder_move").fenced(cwd) then return end
 	local all = pins()
 	local list = all[cwd]
 	if list == nil then return end
 	local i = table.find(list, key)
 	if i == nil or i == 1 then return end
 	list[i], list[i - 1] = list[i - 1], list[i]
-	Kv.set(tern, C.RUN_PINS_KEY, all)
+	Kv.shared(tern, C.RUN_PINS_KEY, all)
 end
 
 local function command(cwd: string, key: string): Cmd?

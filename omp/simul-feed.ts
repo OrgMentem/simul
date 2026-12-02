@@ -247,6 +247,26 @@ let spawnedAs: Lineage | null = (() => {
 	try { return lineageOf(JSON.parse(raw)); } catch { return null; }
 })();
 
+type SpherePolicy = {
+	state: "unavailable" | "degraded" | "applied" | "not_configured";
+	reason?: string;
+};
+type SpherePolicyBridge = SpherePolicy & { version: 1; modelAllowed(ref: string): boolean };
+const SPHERE_POLICY = Symbol.for("simul-spheres.policy");
+function spherePolicyBridge(): SpherePolicyBridge | undefined {
+	const bridge = (globalThis as typeof globalThis & { [SPHERE_POLICY]?: SpherePolicyBridge })[SPHERE_POLICY];
+	return bridge?.version === 1 ? bridge : undefined;
+}
+
+function sphereConfigExists(): boolean {
+	const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+	// A v1 file (STEP4 §7) still counts: the policy extension converts it in
+	// memory until Simul migrates it. The feed never reads these files.
+	return fs.existsSync(path.join(config, "simul", "spheres.json"))
+		|| fs.existsSync(path.join(config, "simul", "areas.json"))
+		|| fs.existsSync(path.join(config, "agent-areas", "areas.json"));
+}
+
 // A start on a model (FEED.md §9.1): what `omp --model` and `--thinking` take,
 // passed as SIMUL_START_MODEL (a role's name or a model selector) and
 // SIMUL_START_THINKING, read once at load and removed like SPAWN_ENV. omp
@@ -308,6 +328,9 @@ export async function startOn(pi: FeedApi, ctx: FeedCtx, start: { model: string 
 		const ownNamed = own === null && named !== undefined ? str(scope?.getModelRole?.(name)) : null;
 		const role = own !== null ? start.model : ownNamed !== null ? name : "temporary";
 		if (level === null && ownNamed !== null && named !== "inherit") level = named ?? null;
+		const policy = spherePolicyBridge();
+		let denied = false;
+		let eligible = false;
 		let started = false;
 		for (const selector of (own ?? ownNamed ?? start.model).split(",").map(s => s.trim()).filter(s => s !== "")) {
 			// omp matches a literal id with the suffix (`glm-4.7:max`) before it reads
@@ -317,10 +340,17 @@ export async function startOn(pi: FeedApi, ctx: FeedCtx, start: { model: string 
 			const literal = tail !== undefined && whole !== undefined && (str(whole.id) ?? "").endsWith(`:${raw}`);
 			const model = literal || tail === undefined ? whole : obj(ctx.models?.resolve?.(head)) ?? whole;
 			const suffix = literal ? undefined : tail;
-			const id = str(model?.provider) !== null && str(model?.id) !== null ? `${str(model?.provider)}/${str(model?.id)}` : null;
+			const provider = str(model?.provider), modelId = str(model?.id);
+			if (!model || provider === null || modelId === null) continue;
+			const id = `${provider}/${modelId}`;
+			if (policy && !policy.modelAllowed(id)) {
+				denied = true;
+				continue;
+			}
+			eligible = true;
 			const before = sm?.getBranch?.();
 			const from = Array.isArray(before) ? before.length : 0;
-			if (!model || id === null || !pi.setModel || !(await pi.setModel(model))) continue;
+			if (!pi.setModel || !(await pi.setModel(model))) continue;
 			// The model as omp's own entry for setModel names it (a thinking change
 			// for the new model may follow that entry).
 			const after = sm?.getBranch?.();
@@ -330,7 +360,10 @@ export async function startOn(pi: FeedApi, ctx: FeedCtx, start: { model: string 
 			started = true;
 			break;
 		}
-		if (!started) ctx.ui?.notify(`Simul: omp could not start on ${start.model}; it runs its default model.`, "warning");
+		if (!started) {
+			const reason = denied && !eligible ? " The sphere policy denies all resolved candidates." : "";
+			ctx.ui?.notify(`Simul: omp could not start on ${start.model}; it runs its default model.${reason}`, "warning");
+		}
 	}
 	if (level !== null) pi.setThinkingLevel?.(level);
 	pi.appendEntry?.(STARTED, start);
@@ -1486,6 +1519,7 @@ class Feed {
 	// lineage when its session entry could not be written.
 	spawned: { session: string | null; lineage: Lineage } | undefined;
 	#lastBody: string | undefined;
+	#sphereConfigExists = sphereConfigExists();
 	#writtenPath: string | undefined;
 	#seq = 0; // writes, heartbeats included
 	#rev = 0; // writes whose content changed
@@ -3006,6 +3040,10 @@ class Feed {
 		const lastTool = this.tools.length > 0 ? this.tools[this.tools.length - 1] : null;
 		const cache = this.cache;
 		const last = this.last;
+		const policy = spherePolicyBridge();
+		const spherePolicy: SpherePolicy = policy ? { state: policy.state, reason: policy.reason }
+			: this.#sphereConfigExists ? { state: "unavailable", reason: "extension_unavailable" }
+			: { state: "not_configured" };
 		return JSON.stringify({
 			schema: SCHEMA,
 			writer: WRITER,
@@ -3022,6 +3060,7 @@ class Feed {
 			inbox: typeof this.pi.sendUserMessage === "function" && /^(19\.([1-9]|\d{2,})|[2-9]\d|\d{3,})\./.test(this.version ?? "") ? INBOX_VERSION : null,
 			heartbeat_s: HEARTBEAT_S,
 			state: this.stateName,
+			sphere_policy: spherePolicy,
 			state_since: round3(this.stateSince),
 			wait: wait ? { kind: wait.kind, label: wait.label, since: round3(wait.since) } : null,
 			compacting: this.compacting,

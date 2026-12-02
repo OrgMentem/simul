@@ -121,12 +121,28 @@ value it stands in for.
 | Key | Type | Meaning | Hook | Replaces |
 | --- | --- | --- | --- | --- |
 | `state` | S | `"working"`, `"idle"` or `"waiting-for-input"`. Waiting wins over working: an open `ask`, a tool approval prompt or a plan review. Working: between `agent_start` and an `agent_end` without `willContinue`. | `agent_start`, `agent_end`, `tool_execution_start/end` (ask), `tool_approval_requested/resolved`, `plan_review_requested/resolved` | Tern's `agent_state` stays the card's source; this is a cross-check and the only state for panes Tern does not report |
+| `sphere_policy` | object | `{ state: S, reason?: S }`: the session's sphere policy. See below. | every write | — |
 | `state_since` | T | When `state` last changed. | same | — |
 | `wait` | object? | The newest open wait: `{ kind: "ask" \| "approval" \| "plan_review", label: S, since: T }`. `label`: the ask's first question (≤ 600), the approval reason, or the plan title. | same | — |
 | `compacting` | B | An automatic compaction runs. | `auto_compaction_start/end`, `session_compact` | — |
 | `retrying` | B | omp waits to retry a failed request. | `auto_retry_start/end` | — |
 | `run` | object | The agent loop: `{ started_at: T?, ended_at: T?, will_continue: B }`. `will_continue`: the last `agent_end` had a continuation scheduled. | `agent_start`, `agent_end` | — |
 | `step` | object | The last LLM step: `{ index: N?, started_at: T?, ended_at: T? }`. | `turn_start`, `turn_end` | — |
+
+The feed reads the policy bridge (`Symbol.for("simul-spheres.policy")`, version 1)
+on every write. A change in `sphere_policy` advances `rev`. The size guard
+keeps the field.
+
+| State | Meaning | Reasons |
+| --- | --- | --- |
+| `unavailable` | The session runs without the policy. | `v1_conflict`, `migration_refused`, `unreadable`, `invalid_file`, `wrong_version`, `plan_failed`, `rollback_failed`, `extension_unavailable` |
+| `degraded` | The policy applies, but a deny or restriction does not. | `deny_skipped`, `rewrite_failed`, `needs_restart` |
+| `applied` | Every deny and restriction applies. | — |
+| `not_configured` | There is no spheres file or v1 file. | — |
+
+Without the bridge, the feed uses `unavailable` with `extension_unavailable`
+if a spheres file or either v1 file exists. Otherwise it uses `not_configured`.
+The feed checks for these files once at session start without reading them.
 
 ### 4.3 Turn facts (lib/transcript.luau `Transcript.parse`)
 
@@ -756,6 +772,14 @@ Two omp facts (omp 19.2.1, probed 2026-11-28) make the flags wrong for a pane:
 | Role | A name with a selector in omp's roles (`getModelRole`), also with a `:level` (`slow:low`, as `--model` takes it), runs that role: its selectors in order, the first that resolves and has a key (`pi.setModel`), then a `model_change` naming the role, with the model as omp's own entry for `setModel` names it (which records role `default`, and may add a thinking change after it; an `@upstream` pin stays). The level: the thinking variable, else the name's `:level`, else the selector's. The session's `default` stays your config's. |
 | Model | Another value is a model selector and runs as omp's `temporary` pick, the word `/switch` records: Ctrl+P then moves through your roles. A `:level` suffix (a level's name or, as omp reads it, a unique prefix of two letters or more: `med`, `hi`) is a level unless the catalogue has an id that ends with it (`glm-4.7:max`), as omp resolves it. |
 | Failure | No selector resolves or has a key: omp runs its default model, and a warning in the pane says so. |
+
+When the version 1 sphere policy bridge is present, the feed checks each
+resolved candidate in selector order. It passes the resolved `provider/id`,
+without a thinking level unless it is part of the model ID. The feed skips
+denied candidates before calling `pi.setModel`. If the policy denies all
+resolved candidates, the feed does not set a model and warns in the pane.
+Without the bridge, model selection works as above. The policy extension
+writes no `model_change` at `session_start`, so the freshness rule does not change.
 
 The extension that does not load (another profile, `--no-extensions`) starts
 omp on its default model and level. Simul's feed is optional, so the

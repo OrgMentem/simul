@@ -7,6 +7,18 @@ import * as path from "node:path";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "simul-feed-start-"));
 const previous = process.env.SIMUL_FEED_DIR;
+const previousConfig = process.env.XDG_CONFIG_HOME;
+const config = path.join(dir, "config");
+process.env.XDG_CONFIG_HOME = config;
+const policyKey = Symbol.for("simul-spheres.policy");
+const globals = globalThis as typeof globalThis & { [policyKey]?: {
+	version: number; binding: object; cwd: string; state: string; reason?: string; modelAllowed(ref: string): boolean;
+} };
+const previousPolicy = globals[policyKey];
+delete globals[policyKey];
+function publishPolicy(state: string, reason?: string, modelAllowed = (_ref: string) => true) {
+	globals[policyKey] = { version: 1, binding: {}, cwd: dir, state, reason, modelAllowed };
+}
 process.env.SIMUL_FEED_DIR = dir;
 // The pane's start: smol at a level that is no level, which is ignored.
 process.env.SIMUL_START_MODEL = "smol";
@@ -19,6 +31,7 @@ const roles: Record<string, string> = {
 	fast: "fixture/nokey:low,fixture/sol:medium",
 	// An upstream pin, which omp's own entry for the model keeps.
 	routed: "router/sonnet@anthropic:high",
+	policy: "router/sonnet@anthropic:high,fixture/glm:max",
 };
 const catalog: Record<string, { provider: string; id: string; pin?: string }> = {
 	"fixture/opus": { provider: "fixture", id: "opus" },
@@ -119,6 +132,75 @@ try {
 	h = await run({ model: "fixture/missing", thinking: "low" });
 	assert.deepEqual(h.calls, ["level low"], "nothing resolves: no model change, the level still applies");
 	assert.match(h.notes[0] ?? "", /could not start on fixture\/missing/);
+
+	// The bridge writes no branch entry. omp's own initial entries are enough.
+	for (const allowed of ["router/sonnet", "fixture/glm:max", null]) {
+		const checked: string[] = [];
+		publishPolicy("applied", undefined, ref => {
+			checked.push(ref);
+			return ref === allowed;
+		});
+		h = await run({ model: "policy", thinking: null }, [{ type: "model_change" }, { type: "thinking_level_change" }]);
+		assert.deepEqual(checked, allowed === "router/sonnet" ? [allowed] : ["router/sonnet", "fixture/glm:max"]);
+		assert.deepEqual(h.calls, allowed === "router/sonnet"
+			? ["model router/sonnet", "entry router/sonnet@anthropic policy", "level high"]
+			: allowed === "fixture/glm:max" ? ["model fixture/glm:max", "entry fixture/glm:max policy"] : []);
+		if (allowed === null) assert.match(h.notes[0] ?? "", /sphere policy denies all resolved candidates/);
+	}
+	delete globals[policyKey];
+
+	const startFeed = async () => {
+		const { api, ctx } = harness();
+		const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+		const timeouts = new Map<number, () => void>();
+		const intervals = new Map<number, () => void>();
+		install({
+			...api,
+			on(name: string, handler: (event: unknown, ctx: unknown) => unknown) { handlers.set(name, handler); },
+		} as Parameters<typeof install>[0]);
+		const live = {
+			...ctx, mode: "tui", agent: { kind: "main" }, cwd: dir,
+			sessionManager: { ...ctx.sessionManager, getSessionId: () => "policy" },
+			setTimeout(fn: () => void, ms: number) { timeouts.set(ms, fn); return ms; },
+			setInterval(fn: () => void, ms: number) { intervals.set(ms, fn); return ms; },
+			clearTimer() {},
+		};
+		await handlers.get("session_start")!({}, live);
+		const file = path.join(dir, "policy.json");
+		const read = (): { sphere_policy: unknown; rev: number } => JSON.parse(fs.readFileSync(file, "utf8"));
+		timeouts.get(250)!();
+		return { read, heartbeat: intervals.get(60000)! };
+	};
+	const fallback = { state: "unavailable", reason: "extension_unavailable" };
+	const absent = { state: "not_configured" };
+	const feed = await startFeed();
+	assert.deepEqual(feed.read().sphere_policy, absent);
+	for (const name of ["simul/spheres.json", "simul/areas.json", "agent-areas/areas.json"]) {
+		const file = path.join(config, name);
+		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.writeFileSync(file, "not JSON");
+		const configured = await startFeed();
+		assert.deepEqual(configured.read().sphere_policy, fallback, name);
+		fs.unlinkSync(file);
+		configured.heartbeat();
+		assert.deepEqual(configured.read().sphere_policy, fallback, "the feed caches file existence at start");
+	}
+	const active = await startFeed();
+	let rev = active.read().rev;
+	for (const [state, reason] of [
+		["applied", undefined], ["degraded", "needs_restart"],
+		["unavailable", "invalid_file"], ["not_configured", undefined],
+	] as const) {
+		publishPolicy(state, reason);
+		active.heartbeat();
+		const doc = active.read();
+		assert.deepEqual(doc.sphere_policy, reason === undefined ? { state } : { state, reason });
+		assert.equal(doc.rev, ++rev, "a policy state change advances rev");
+	}
+	active.heartbeat();
+	assert.equal(active.read().rev, rev, "an unchanged policy does not advance rev");
+	delete globals[policyKey];
+	console.log("ok   sphere policy: start candidates, file fallback, and live status revisions");
 	console.log("ok   start: selectors in order; a model that does not resolve says so in the pane");
 
 	for (const [what, branch] of [
@@ -142,4 +224,8 @@ try {
 	fs.rmSync(dir, { recursive: true, force: true });
 	if (previous === undefined) delete process.env.SIMUL_FEED_DIR;
 	else process.env.SIMUL_FEED_DIR = previous;
+	if (previousConfig === undefined) delete process.env.XDG_CONFIG_HOME;
+	else process.env.XDG_CONFIG_HOME = previousConfig;
+	if (previousPolicy === undefined) delete globals[policyKey];
+	else globals[policyKey] = previousPolicy;
 }

@@ -21,6 +21,28 @@ Simul: a task, what a visible thing means, a setting, or a fix for a problem.
 - **One screenshot for each state.** When both a light and a dark capture of
   a state exist, show them as a pair with Material's `#only-light` and
   `#only-dark` suffixes. Phone screenshots go on the Phone page only.
+- **Use plain sentences.** Write short, active sentences in the present tense,
+  with one idea per sentence. Use the terms in `CONTEXT.md` and British spelling.
+- **Open with what the reader sees and does.** Apply this rule to each section
+  with prose, after any requirement line. A heading that only groups subsections
+  needs no opening. Put steps in numbered lists. List any differences between
+  the Mac, Linux, Windows and the phone, with one complete sentence per item.
+- **Explain meaning and use.** Omit layout detail that Simul or a screenshot
+  already shows. Explain what a state means, such as what a colour signals.
+  Keep details that help the reader find a control.
+- **Keep full tables on their own pages.** Keep the full tables for keys, menus
+  and settings on Simul keys, Right-click menus and Settings. Link to those
+  pages from other pages. Keep the command list on the Install page.
+  The test `tests/docs_commands.test.sh` checks that list.
+- **State requirements first.** Use an italic line directly under the section
+  heading only for these forms: `*Needs omp.*`, `*Mac only.*`, `*Phone only.*`,
+  `*Needs omp. Mac only.*` or `*Needs omp. Phone only.*`. For any other set of
+  platforms, name them in the opening sentence with what the reader sees and
+  does. A `*Needs omp.*` line can still come first.
+  Keep the minimum Tern and omp versions on the Compatibility page.
+- **Keep pages under about 1,500 words.** Count the words in the page's Markdown
+  file with `wc -w`. The lookup pages for keys, menus, settings and limits have no
+  word limit.
 
 `tests/docs_style.test.sh` fails on Simul versions, owner quotes, source
 names, repository paths and test provenance in `docs/`.

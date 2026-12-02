@@ -6,9 +6,10 @@ local Editor = require("./spheres_editor")
 local Sheets = require("./v_sheets")
 local Spheres = require("./spheres")
 local Text = require("./textedit")
+local Move = require("./v_move")
 local U = require("./ui")
 
-local V = { mode = Mode }
+local V = { mode = Mode, home = Editor.home }
 local ICON = { folder = "folder", projects_folder = "folder-plus", remote = "link", marker = "tag" }
 
 local function orb()
@@ -157,6 +158,11 @@ local function card_node(st, ctx, card, label)
 	if st.find then table.insert(head, U.tap_field("sph-keep", "preserve")) end
 	if card.pin ~= nil then
 		table.insert(head, action("span", "pin", "sph-pin", "Placed by hand in " .. Mode.label(card.group), nil, { U.icon("pin") }))
+	end
+	local offer = Move.eligible(st.snap.reg, card.root or card.path)
+	if offer then
+		table.insert(head, U.ibutton("folder-move", "lightbulb", "Its folder can move to " .. Spheres.short(offer.to, st.home),
+			"page-at=checks:" .. offer.from, "sph-bulb ar-mv-bulb"))
 	end
 	if dest then
 		local name = Mode.label(dest)

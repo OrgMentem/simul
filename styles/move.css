@@ -1,0 +1,12 @@
+.sf-layer[data-surface='plugin.simul.roster'] .is-move-folder .sf-ov-card { width: 540px; }
+.ar-mv-body { padding: 4px 16px 14px; gap: 5px; }
+.ar-mv-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; font: 13px/1.35 var(--sans); }
+.ar-mv-row .ico { align-self: center; flex: none; color: var(--t2); }
+.ar-mv-row.is-warn .ico { color: var(--warn); }
+.ar-mv-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ar-mv-tail { flex: none; max-width: 38%; color: var(--t2); font-size: 12px; text-align: right; overflow-wrap: anywhere; }
+.ar-mv-detail { padding-left: 22px; font: 12px/1.4 var(--sans); color: var(--t2); overflow-wrap: anywhere; }
+.ar-mv-left { align-items: center; justify-content: space-between; }
+.ar-mv-heading { overflow-wrap: anywhere; }
+.ar-mv-check .ar-btn { white-space: normal; overflow-wrap: anywhere; }
+.ar-mv-bulb { flex: none; }

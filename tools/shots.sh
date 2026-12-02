@@ -36,6 +36,7 @@ there. With no MODE it captures the full set the docs use. Modes:
              Set SIMUL_SPHERES_SHOTS=DIR for the full review set instead.
              With that directory set, SIMUL_SPHERES_SIZE can select
              wide-dark, wide-light, narrow, phone or phone-side.
+  moves      Move folder flow at five sizes (SIMUL_MOVE_SHOTS or /tmp/simul-move-shots)
   -h, --help this text; nothing is started
 USAGE
 }
@@ -47,7 +48,7 @@ if [ $# -gt 0 ]; then
 		usage
 		exit 0
 		;;
-	asks | dialog | rail | active | idle | cold | crews | new-agent | settings | stream | native | widget | case | code | layers | tour | spheres) ;;
+	asks | dialog | rail | active | idle | cold | crews | new-agent | settings | stream | native | widget | case | code | layers | tour | spheres | moves) ;;
 	*)
 		echo "shots.sh: unknown mode '$1'" >&2
 		usage >&2
@@ -697,8 +698,9 @@ fi
 
 # Edit spheres reads real files. Give the fixture a private checkout tree and
 # a version 2 spheres file; no path resolves against the person's home.
-if [ "$MODE" = spheres ]; then
+if [ "$MODE" = spheres ] || [ "$MODE" = moves ]; then
 	review=${SIMUL_SPHERES_SHOTS:-}
+	if [ "$MODE" = moves ]; then review=${SIMUL_MOVE_SHOTS:-/tmp/simul-move-shots}; fi
 	if [ -n "$review" ]; then
 		OUT=$review
 		case ${SIMUL_SPHERES_SIZE:-} in
@@ -752,6 +754,17 @@ if [ "$MODE" = spheres ]; then
   "editors": { "simul": { "seeded": 1, "repos:acme": true } }
 }
 JSON
+	if [ "$MODE" = moves ]; then
+		# Only the scratch roster sees this backend, which cannot move anything.
+		awk '{sub(/^local R = require\("\.\/folder_move"\)$/, "local R = require(\"./fixture_moves\")"); print}' \
+			"$source/lib/v_move.luau" >"$here/lib/v_move.luau"
+		grep -Fxq 'local R = require("./fixture_moves")' "$here/lib/v_move.luau"
+		cp "$source/tools/move-shot-fixture.luau" "$here/lib/fixture_moves.luau"
+		cat >"$XDG_CONFIG_HOME/simul/spheres.json" <<'JSON'
+{"version":2,"owner":"tools","spheres":[{"name":"acme","projects_folder":"~/acme"}],"placements":{"~/work/ledger-app":"acme"},"editors":{"simul":{"seeded":1}}}
+JSON
+		mkdir -p "$SIMUL_SPHERES_HOME/acme"
+	fi
 	sphere_wait() {
 		local i
 		for ((i = 0; i < 20; i++)); do
@@ -821,6 +834,32 @@ JSON
 			phone-side) t size 874 402; t ctl phone on; t ctl home-indicator 21 ;;
 		esac
 	}
+	if [ "$MODE" = moves ]; then
+		for size in "${sizes[@]}"; do
+			t stop >/dev/null 2>&1 || true
+			start
+			scenario baseline
+			device "$size"
+			t key 2
+			t click '.sph-toggle'
+			sphere_wait '.sph-bar'
+			in_view .sph-board '.ar-mv-bulb' y
+			t click '.ar-mv-bulb'
+			sphere_wait '.ar-mv-check'
+			frame "$size-check"
+			t click '.ar-mv-check .ar-btn:first-child'
+			sphere_wait '.ar-mv-body'
+			frame "$size-preview"
+			t click '.is-move-folder .ar-sheet-f .is-primary'
+			sphere_wait '.is-move-folder' == 0
+			frame "$size-waiting"
+			t click '.ar-mv-check .ar-btn'
+			sphere_wait '.ar-mv-check' == 3
+			frame "$size-after"
+		done
+		t log
+		exit
+	fi
 	drag() {
 		local size=$1 from='.sph-card-head[title="Pick papyrus"]' to='.sph-group:has(.sph-fold[title="Fold acme"])' x y tx ty
 		# The short window cannot keep both groups in view. Its bar can

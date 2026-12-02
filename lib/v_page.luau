@@ -232,16 +232,16 @@ local function check_row(page: C.PageUi, check: any, i: number, cwd: string?): a
 		table.insert(acts, button(
 			"f" .. j,
 			if confirm then fix.label .. "? tap again" else fix.label,
-			"page-fix=" .. id .. (if fix.kind == "remove-worktree" then ":" .. tostring(fix.path) else ""),
-			if confirm then "is-danger" else nil,
+			if check.move then fix.action else "page-fix=" .. id .. (if fix.kind == "remove-worktree" then ":" .. tostring(fix.path) else ""),
+			if confirm then "is-danger" elseif check.move and not fix.action then "is-off" else nil,
 			FIX_ICONS[fix.kind]
 		))
 	end
-	return U.div("ar-pg-fix", {
-		U.el("span", { class = "ar-pg-x", key = "x" }, { U.icon("x-circle") }),
+	return U.div("ar-pg-fix" .. (if check.move then " ar-mv-check" else ""), {
+		U.el("span", { class = "ar-pg-x", key = "x" }, { U.icon(check.icon or "x-circle") }),
 		U.div("ar-pg-sb", { U.text("ar-pg-ft", check.text, "t"), if check.sub ~= nil then U.text("ar-pg-sh", check.sub, "s") else nil }, "b"),
 		if #acts > 0 then U.div("ar-pg-fa", acts, "acts") else nil,
-	}, "c" .. i)
+	}, if check.move then "mv-" .. check.id else "c" .. i)
 end
 
 -- Checks.of(probe, cwd, budget) for the probe of the primary folder; `none`
@@ -253,34 +253,36 @@ function Page.checks(probe: any, cwd: string?, budget: number?): { any }
 	return Checks.of(probe, cwd, budget)
 end
 
-local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: number?): any
+local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: number?, moves: { any }): any
 	local rows: { any } = {}
 	local passes = 0
 	local shown: { any } = {}
+	for _, check in moves do
+		check.move = true
+		if check.ok then
+			passes += 1
+			table.insert(shown, U.div("ar-pg-pass", { U.icon("check"), U.text("ar-pg-ft", check.text, "t") }, "move-pass"))
+		else
+			table.insert(rows, check_row(page, check, 0, cwd))
+		end
+	end
 	if type(probe) ~= "table" then
-		table.insert(rows, U.text("ar-pg-m", "Not probed yet", "none"))
+		if #rows == 0 then table.insert(rows, U.text("ar-pg-m", "Not probed yet", "none")) end
 	elseif probe.ok ~= true then
 		table.insert(rows, U.text("ar-pg-m", "The probe failed: " .. tostring(probe.error or "no reason given"), "none"))
 	else
-		local checks = Page.checks(probe, cwd, budget)
-		local failing = 0
-		for i, check in checks do
+		for i, check in Page.checks(probe, cwd, budget) do
 			if check.ok then
 				passes += 1
 				table.insert(shown, U.div("ar-pg-pass", { U.icon("check"), U.text("ar-pg-ft", check.text, "t") }, "p" .. i))
 			else
-				failing += 1
 				table.insert(rows, check_row(page, check, i, cwd))
 			end
 		end
-		if failing == 0 then
-			table.insert(rows, U.text("ar-pg-m", "Every check passes", "none"))
-		end
-		if page.passing then
-			for _, row in shown do
-				table.insert(rows, row)
-			end
-		end
+		if #rows == 0 then table.insert(rows, U.text("ar-pg-m", "Every check passes", "none")) end
+	end
+	if page.passing then
+		for _, row in shown do table.insert(rows, row) end
 	end
 	if type(probe) == "table" and type(probe.note) == "string" and probe.note ~= "" then
 		table.insert(rows, U.text("ar-pg-m", probe.note, "note")) -- c11-ok: a removal refusal or consequence.
@@ -404,19 +406,23 @@ function Page.render(ctx: C.ViewCtx): any?
 	end
 	local project = Page.project(ctx, page.name)
 	if project == nil and ctx.focus_view ~= nil and ctx.focus_view.spheres ~= nil then return nil end
+	-- The host imports Page for probe checks, not its roster views.
+	local Move = require("./v_move")
+	local reg = if project then require("./spheres_editor").view(ctx).reg else nil
 	local folders = if project ~= nil then Page.folders(ctx, project) else {}
+	for i, folder in folders do folders[i] = Move.path(folder) end
 	local cwd = folders[1]
 	local probe: any = if cwd ~= nil and ctx.probes ~= nil then ctx.probes[cwd] else nil
 	local side = { look_card(ctx, page), folders_card(folders) }
 	-- The Run layer's commands of the card's own folder, where its Run row
 	-- reads them (lib/run_layer.luau), else the primary one.
-	local run_cwd = if project ~= nil and project.cwd ~= nil then project.cwd else cwd
+	local run_cwd = if project ~= nil and project.cwd ~= nil then Move.path(project.cwd) else cwd
 	if run_cwd ~= nil then
 		table.insert(side, require("./run_layer").page_card(run_cwd, { block = block, setting = setting, button = button }))
 	end
 	table.insert(side, omp_card(cwd))
 	local body = U.div("ar-pg-cols", {
-		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings)), start_card(page, probe, ctx.now) }, "main"),
+		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), Move.checks(reg, run_cwd, project)), start_card(page, probe, ctx.now) }, "main"),
 		U.div("ar-pg-side", side, "side"),
 	}, "cols")
 	-- A tap outside the open palette cancels the edit (lib/pop.luau `outside`).
@@ -618,7 +624,11 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 	local project = Page.project(ctx, page.name)
 	local cwd = if project ~= nil then Page.primary(ctx, project) else nil
 	local settings = ctx.settings
-	if act == "page-close" then
+	if string.sub(act, 1, 8) == "page-mv-" then
+		local Move = require("./v_move")
+		local reg = if project then require("./spheres_editor").view(ctx).reg else nil
+		Move.page_act(ctx, reg, Move.path(if project then project.cwd or cwd else cwd), project, act, value, hooks.open_new)
+	elseif act == "page-close" then
 		ui.page = nil
 	elseif act == "page-pass" then
 		page.passing = not page.passing

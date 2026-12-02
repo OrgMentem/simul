@@ -1734,6 +1734,7 @@ end
 local function absorb(roster: Roster, id: string, ack: any): boolean
 	local ui = roster.ui
 	local status: string = ack.status
+	Reply.move_ack(id, status, ack.detail)
 	local changed = false
 	local touched = false
 	for _, draft in ui.drafts do
@@ -2417,6 +2418,12 @@ local function look(roster: Roster): boolean
 	local probes_wanted = (auto or HealthLayers.pending()) and roster.probes_look ~= now
 	if probes_wanted then roster.probes_look = now end
 	if (roster.ui.page ~= nil or probes_wanted) and require("./lib/v_page").poll(roster) then
+		due = true
+	end
+	if require("./lib/v_move").poll(roster, function(from: string, to: string)
+		SphereView.mode.after_folder_move(roster.ui)
+		require("./lib/move_keys").view(roster.ui, roster.view_state, from, to)
+	end) then
 		due = true
 	end
 	if probes_wanted then
@@ -4267,7 +4274,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
-	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer, mode, submitted)
+	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer, mode, submitted, agent.omp_session)
 	if record == nil then
 		if prompt ~= nil or Reply.in_flight(draft) then
 			notice(roster, "The last send is still on its way")
@@ -4279,6 +4286,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- a reload in between brings the text back with a notice, never loses it.
 	save_now(roster)
 	if not append(roster, record) then
+		Reply.move_ack(record.id, "not_sent")
 		-- Refused: the draft is as it was and the id is free again.
 		draft.state, draft.detail, draft.id, ui.counter = before.state, before.detail, before.id, before.counter
 		save_now(roster)
@@ -5300,12 +5308,20 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end)
 		return
 	end
+	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" then
+		require("./lib/v_move").act(ctx_of(roster), act, value)
+		return
+	end
 	if string.sub(act, 1, 5) == "page-" then
 		-- A project's page (lib/v_page.luau): what it needs of this file comes in
 		-- as hooks (roster.luau is at Luau's local limit).
 		local Page = require("./lib/v_page")
 		if act == "page-open" or act == "page-at" then
 			leave_editor(roster)
+			if act == "page-at" and value and string.sub(value, 1, 7) == "checks:" then
+				local spheres = SphereView.mode.get(ui)
+				if spheres then SphereView.mode.act(spheres, "sph:done", nil, nil) end
+			end
 		end
 		if act == "page-key" then
 			local page = ui.page
@@ -6339,7 +6355,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				if draft.recalling ~= fid then
 					-- The text omp holds: the images as mentions, each long paste put in.
 					local shown = Images.expand(held.text, held.images)
-					local record = make_action(roster, "recall", pane, draft.identity, { draft = fid, text = require("./lib/pastes").expand(shown, held.pastes) or shown })
+					local text = Reply.move_wire(fid, require("./lib/pastes").expand(shown, held.pastes) or shown)
+					local record = make_action(roster, "recall", pane, draft.identity, { draft = fid, text = text })
 					if record ~= nil then
 						draft.recalling, held.refusal = fid, nil
 					end
@@ -7185,7 +7202,7 @@ tern.block.define("roster", {
 		-- up; one that no longer draws (its card closed, its turn ended) goes,
 		-- so ⎋ is not taken for it.
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
-		local layer = Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx)
+		local layer = require("./lib/v_move").sheet(ctx, SphereView.home) or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx)
 		local spheres = SphereView.mode.get(ui)
 		if spheres and layer == nil then layer = SphereView.layer(spheres, ctx) end
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
@@ -7305,6 +7322,17 @@ tern.block.define("roster", {
 		if require("./lib/new_model_pick").key(roster, key, function(p: string) queue_frame(roster, nil, p) end) then
 			cx:render()
 			return true
+		end
+		do
+			local move = require("./lib/v_move")
+			local open = move.run.state().sheet
+			if open then
+				if type(key) == "table" and key.name == "escape" then
+					move.run.cancel(open.generation)
+					cx:render()
+				end
+				return true
+			end
 		end
 		local spheres = SphereView.mode.get(roster.ui)
 		-- A sphere field or sheet keeps its own ⌘Z. Otherwise this chord

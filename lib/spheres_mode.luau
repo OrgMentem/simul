@@ -391,6 +391,10 @@ local function want(st)
 	end
 	tern.timer(0, batch)
 end
+function Mode.after_folder_move(ui)
+	local undo = histories[ui]
+	if undo then table.clear(undo) end
+end
 
 function Mode.sync(st, ctx)
 	local view = Editor.view(ctx)

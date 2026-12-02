@@ -1,0 +1,425 @@
+--!nonstrict
+local U = require("./ui")
+local S = require("./spheres")
+local Model = require("./model")
+local Cold = require("./cold")
+local Info = require("./info")
+local R = require("./folder_move")
+local V = { run = R }
+local views = setmetatable({}, { __mode = "k" })
+
+function V.poll(roster, on_move)
+	local ui = roster.ui
+	local data = views[ui]
+	if not data then data = { seen = {} }; views[ui] = data end
+	local state = R.state()
+	local visible = ui.page ~= nil or state.sheet ~= nil
+	local signature = if visible then tern.json.encode(state) else nil
+	local changed = signature ~= data.signature
+	data.signature = signature
+	for i = #state.records, 1, -1 do
+		local r = state.records[i]
+		if r.id and r.disk and r.disk.outcome == "success" and not data.seen[r.id] then
+			data.seen[r.id] = true
+			on_move(r.from, r.to)
+			changed = true
+		end
+	end
+	return changed
+end
+
+function V.path(path)
+	if not path then return nil end
+	local records = R.state().records
+	for i = #records, 1, -1 do
+		local r = records[i]
+		if r.disk and r.disk.outcome == "success" and S.under(path, r.from) then path = r.to .. string.sub(path, #r.from + 1) end
+	end
+	return path
+end
+local SEARCHED = {
+	"Simul searched ~/.config, ~/Library/LaunchAgents, Syncthing's and Obsidian's settings, ~/.local/share/chezmoi, ~/.omp/agent, ~/bin, your dotfiles and crontab, your other projects' manifests, remotes and links, and the folder itself.",
+	"It leaves out history that keeps the old path (logs, caches, backups, .git, omp's sessions) and what tools make in the folder: node_modules, environments and builds.",
+	"A file elsewhere can still name the folder.",
+}
+
+local function shortener(home)
+	return function(path) return S.short(path, home) end
+end
+local function parent(path) return string.match(path, "^(.*)/[^/]+$") end
+local function title(s) return (string.gsub(string.gsub(s or "Agent", "^[^%w]+", ""), "^%u[%u%d]*:%s*", "")) end
+
+function V.eligible(reg, cwd)
+	if not cwd or not reg then return nil end
+	local from = S.norm(cwd, reg.home)
+	if not from then return nil end
+	local placement = reg.placements[from]
+	if type(placement) ~= "string" then return nil end
+	for _, sphere in reg.spheres do
+		if sphere.name ~= placement then continue end
+		local home = S.projects_folder(sphere, reg.home)
+		if not home or S.under(from, home) or S.under(home, from) then return nil end
+		local to = home .. "/" .. (string.match(from, "[^/]+$") or "")
+		return { from = from, to = to, sphere = sphere.name, home = home }
+	end
+	return nil
+end
+
+function V.offer(reg, cwd, project)
+	local target = project and V.eligible(reg, cwd)
+	if not target then return nil end
+	target.project = project.name
+	return R.offer(target)
+end
+
+local function known_projects(ctx)
+	local out, seen = {}, {}
+	for _, project in Model.projects(ctx.raw_list or ctx.list, ctx.now, ctx.raw_repo_projects or ctx.repo_projects) do
+		local cwd = project.cwd
+		if cwd and not seen[cwd] then
+			seen[cwd] = true
+			table.insert(out, cwd)
+		end
+	end
+	table.sort(out)
+	return out
+end
+
+function V.costs(ctx)
+	local agents = (ctx.raw_list or ctx.list).agents
+	local costs, catalog = {}, tern.kv.get(Cold.CATALOG_KEY)
+	for _, a in agents do
+		if Cold.cold(a, ctx.now) then
+			costs[a.pane] = { text = "cold", why = "Its cache has expired already: the restart adds nothing" }
+		else
+			local copy = table.clone(a)
+			copy.cache = { tone = "cold", ttl = if type(a.cache) == "table" then a.cache.ttl else nil }
+			if Cold.model_key(a.model_key) == nil then
+				for key, model in if type(catalog) == "table" then catalog.models or {} else {} do
+					if model.name == a.model then copy.model_key = key; break end
+				end
+			end
+			local f = Cold.facts(copy, ctx.now, catalog, nil, Cold.settings(nil), nil)
+			if f then
+				local n = Cold.short(f.tokens)
+				local extra = f.here.price and f.here.price - f.tokens * f.here.model.cost.cacheRead / 1e6
+				costs[a.pane] = { text = if extra and extra > 0 then "+" .. Cold.money(extra) else n,
+					why = "Its next turn reads " .. n .. " tokens without the cache" }
+			end
+		end
+	end
+	R.set_costs(costs)
+end
+
+local function agents(list)
+	local idle, working, asking = {}, {}, {}
+	for _, a in list or {} do
+		local group = if a.state == "idle" then idle elseif a.state == "waiting_input" then asking else working
+		table.insert(group, title(a.title))
+	end
+	return idle, working, asking
+end
+
+local function names(list)
+	return table.concat(list, ", ", 1, math.min(2, #list)) .. (if #list > 2 then " and " .. (#list - 2) .. " more" else "")
+end
+
+local function change(c)
+	if c.kind == "omp_mv" then return "omp sessions and history", "omp mv", "folder"
+	elseif c.kind == "worktree" then return "git worktree repair", c.path, "branch"
+	elseif c.kind == "remote" then return c.repo, "git remote", "link"
+	end
+	return c.file or c.path or c.target or c.id, c.tool or "Simul", "file"
+end
+
+local function loss(fix, label, action)
+	return { label = label, action = action, kind = fix }
+end
+
+local function fix_agent(label, path, brief)
+	return { kind = "move-agent", label = label, at = path, brief = brief }
+end
+
+local MANUAL_TOOLS = { venv = "Python", uv_tool = "uv tool", cmake = "CMake", poetry = "Poetry", pipenv = "Pipenv" }
+
+local function manual_label(m, from, short)
+	local file = m.file or m.todo
+	local relative = if S.under(file, from) then string.match(from, "[^/]+$") .. string.sub(file, #from + 1) else short(file)
+	return relative, m.tool or MANUAL_TOOLS[m.kind] or m.kind
+end
+
+local function manual_brief(m, from, to, base)
+	local child = string.match(m.id, "^[^:]+:(.+)$")
+	if m.kind == "venv" and child then
+		return base .. "Its Python environment " .. to .. "/" .. child .. " still names the old place in its scripts. Make it again the way this project makes it"
+			.. " (uv.lock: `uv sync`; poetry.lock: `poetry install`; else a new venv from its requirements) and check that its commands run. Show me the commands and wait for my go-ahead before you delete the old one."
+	elseif (m.kind == "direnv" or m.kind == "mise") and child then
+		local cmd = if m.kind == "mise" then "mise trust" else "direnv allow"
+		return base .. m.kind .. " trusts " .. child .. " by its path, so it blocks it at the new place. Show me " .. to .. "/" .. child
+			.. " and wait for my go-ahead before you run `" .. cmd .. "` there."
+	elseif m.kind == "uv_tool" then
+		return base .. "The uv tool " .. m.file .. " was installed in editable mode from the old place, so it fails now. Install it again from " .. to
+			.. " (`uv tool install --editable " .. to .. " --force`) and check that `" .. m.file .. "` runs. Show me the command and wait for my go-ahead."
+	elseif m.kind == "docker" and m.compose and #m.compose == 1 then
+		return base .. "The containers of Docker Compose project " .. m.compose[1].project .. " still mount the old place. Check their mounts (`docker inspect`, Mounts[].Source)"
+			.. " and read their compose files from the label com.docker.compose.project.config_files; a file under " .. from .. " is now at the same place under "
+			.. to .. ", and any other path stays as it is. Show me how you would stop them and start them again with that project name and those files,"
+			.. " and wait for my go-ahead before you stop anything."
+	end
+	return base .. (m.todo or m.file) .. ". Show me the change and wait for my go-ahead."
+end
+
+local function followups(r, out, short)
+	local from, to = short(r.from), short(r.to)
+	local plan = r.check or r.plan or {}
+	local marked = r.marked or {}
+	local base = "I moved " .. from .. " to " .. to .. " with `omp mv`. "
+	local at = parent(r.to)
+	local changes = {}
+	for _, c in r.plan and r.plan.changes or {} do changes[c.id] = c end
+	local function add(id, icon, text, sub, fixes)
+		for i, f in fixes do f.action = f.action or "page-mv-fix=" .. r.id .. ":" .. id .. ":" .. i end
+		table.insert(out, { id = r.id .. ":" .. id, icon = icon, text = text, sub = sub, fixes = fixes })
+	end
+	if r.phase == "unknown" or r.outcome == "unknown" then
+		local marker = (r.disk and r.disk.marker) or r.marker or (r.to .. "/.project-move-incomplete.json")
+		add("unknown", "warn", "Simul could not verify the folder move", from .. " → " .. to .. " · " .. short(marker), {})
+		return
+	end
+	for _, f in r.failed or {} do
+		local item, tool = change(changes[f.id] or f)
+		local why = f.why or "no reason given"
+		if f.kind and f.kind ~= "disk" then
+			add("failed:" .. f.id, "x-circle", f.file or f.id, why, {})
+			continue
+		end
+		add("failed:" .. f.id, "x-circle", tool .. " did not change " .. item, why, {
+			{ kind = "retry", label = "Retry", target = f.id },
+			fix_agent("Fix with agent", at, base .. tool .. " did not change " .. item .. ": " .. why
+				.. ". Change " .. from .. " to " .. to .. " there, show me the diff, and wait for my go-ahead."),
+		})
+	end
+	local manual = table.clone(plan.manual or {})
+	for _, m in r.manual or {} do table.insert(manual, m) end
+	for _, m in manual do
+		if not marked[m.id] then
+			local todo = m.todo or m.file
+			add("manual:" .. m.id, "hand", todo, m.why, {
+				fix_agent("Fix with agent", at, manual_brief(m, from, to, base)),
+				{ kind = "mark", label = "Mark done", target = m.id },
+			})
+		end
+	end
+	local found = r.found or plan.found or {}
+	if #found > 0 and not marked.found then
+		local files, counted, done = {}, {}, {}
+		for _, hit in found do
+			table.insert(files, short(hit.file)); table.insert(counted, hit.file .. " (" .. U.plural(hit.lines, "line", "lines") .. ")")
+		end
+		for _, id in r.done or {} do if changes[id] then table.insert(done, (change(changes[id]))) end end
+		add("found", "hand", U.plural(#files, "file", "files") .. (if #files == 1 then " still names " else " still name ") .. from,
+			table.concat(files, ", "), {
+				fix_agent("Fix with agent", at, "I moved " .. from .. " to " .. to .. " with `omp mv`, and Simul changed " .. table.concat(done, ", ")
+					.. ". These still name " .. from .. ": " .. table.concat(counted, ", ") .. ". Change each one that should follow the move to " .. to
+					.. ", and leave history such as logs as it is. Show me each change and wait for my go-ahead before you make it."),
+				{ kind = "mark", label = "Mark done", target = "found" },
+			})
+	end
+end
+
+function V.checks(reg, cwd, project)
+	local out = {}
+	if not cwd or not project then return out end
+	local short = shortener(if reg then reg.home else "")
+	local offer = V.offer(reg, cwd, project)
+	for _, r in R.state().records do
+		if r.from ~= cwd and r.to ~= cwd then continue end
+		if r.phase == "waiting" then
+			local _, working, asking = agents(if offer then offer.agents else r.agents)
+			local active = if #asking > 0 then asking else working
+			table.insert(out, { id = "folder", text = "Its folder moves to " .. short(r.to) .. " when " .. (if #active == 1 then "its agent finishes" else "its agents finish"),
+				sub = if #asking > 0 then "Answer its question first: " .. names(asking) elseif #working > 0 then "Still working: " .. names(working) else nil,
+				fixes = { loss("cancel", "Cancel", "move-cancel=" .. r.generation) } })
+			return out
+		elseif r.phase == "unknown" or r.outcome == "unknown" then
+			followups(r, out, short)
+			return out
+		elseif r.phase == "finished" then
+			if r.disk and r.disk.outcome == "success" then
+				if r.to == cwd then followups(r, out, short) end
+			elseif r.from == cwd then
+				for _, f in r.failed or {} do
+					table.insert(out, { id = "recover-" .. r.id .. ":" .. f.id, icon = "warn",
+						text = "Simul could not restore " .. (f.file or f.id), sub = f.why, fixes = {} })
+				end
+			end
+			break
+		elseif r.phase == "stopping" or r.phase == "moving" or r.phase == "resuming" then
+			table.insert(out, { id = "folder", icon = "folder", text = "Its folder moves to " .. short(r.to),
+				sub = if r.phase == "stopping" then "Simul stops its agents first"
+					elseif r.phase == "resuming" then "Simul checks its agents and runs" else nil, fixes = {} })
+			return out
+		end
+	end
+	if not offer then
+		for _, sphere in reg and reg.spheres or {} do
+			local home = S.projects_folder(sphere, reg.home)
+			if home and S.under(cwd, home) then
+				table.insert(out, { id = "folder", ok = true, text = "Its folder is in the projects folder of " .. sphere.name, fixes = {} }); break
+			end
+		end
+		return out
+	end
+	local from, to = short(offer.from), short(offer.to)
+	local idle, working, asking = agents(offer.agents)
+	local label, sub = "Move folder to " .. to, from .. " · placed by hand"
+	local enabled = not offer.exists and #asking == 0
+	if offer.exists then sub = to .. " already exists"
+	elseif #asking > 0 then sub = "Answer its question first: " .. names(asking)
+	elseif #working > 0 then
+		sub = "Still working: " .. names(working)
+		label = if #working == 1 then "Move folder when it finishes" else "Move folder when they finish"
+	elseif #idle > 0 then
+		sub = (if #idle == 1 then "Its agent stops and resumes there: " else "Its " .. #idle .. " agents stop and resume there: ") .. names(idle)
+	end
+	local brief = "Move " .. from .. " to " .. to .. ": it is in the " .. offer.sphere .. " sphere by hand, and the projects folder of " .. offer.sphere
+		.. " is " .. short(offer.home) .. ". First list what names " .. from .. " outside it: links into or out of it, its git worktrees, and the configs that name it (look in ~/.config, ~/Library/LaunchAgents, the chezmoi source, Syncthing and Obsidian). Show me the list and wait for my go-ahead. Then move it with `omp mv " .. from .. " " .. to
+		.. "`, which moves its omp history too and refuses while an omp session is open in it; run `git worktree repair` in it if it has linked worktrees; change its path in the spheres file (~/.config/simul/spheres.json); and fix each item on the list."
+	local agent = fix_agent("Move folder with agent", offer.home, brief)
+	agent.action = "page-mv-agent=" .. offer.to
+	table.insert(out, { id = "folder", text = "Its folder is outside the projects folder of " .. offer.sphere, sub = sub,
+		fixes = { loss("open", label, if enabled then "page-mv-open=" .. offer.to else nil), agent } })
+	return out
+end
+
+function V.page_act(ctx, reg, cwd, project, act, value, open_new)
+	for _, check in V.checks(reg, cwd, project) do
+		for _, fix in check.fixes do
+			if fix.action ~= act .. "=" .. (value or "") then continue end
+			if fix.kind == "open" then
+				V.costs(ctx)
+				local offer = V.offer(reg, cwd, project)
+				offer.projects = known_projects(ctx)
+				R.open(offer)
+			elseif fix.kind == "move-agent" then open_new(fix.at, fix.brief)
+			elseif fix.kind == "retry" or fix.kind == "mark" then
+				local id = string.match(check.id, "^([^:]+):")
+				if fix.kind == "retry" then R.retry(id, fix.target) else R.mark_done(id, fix.target) end
+			end
+			return
+		end
+	end
+end
+
+local function row(key, icon, label, tail, warn)
+	return U.div("ar-mv-row" .. (if warn then " is-warn" else ""), {
+		if type(icon) == "string" then U.icon(icon) else icon,
+		U.text("ar-mv-label", label, "text"), tail,
+	}, key)
+end
+
+local function detail(key, text) return U.text("ar-mv-detail", text, key) end
+local function heading(key, text) return U.text("ar-sheet-group ar-mv-heading", text, key) end
+local function bytes(n)
+	for _, unit in { { 1e9, "GB" }, { 1e6, "MB" }, { 1e3, "KB" } } do
+		if n >= unit[1] then return string.format("%.3g %s", n / unit[1], unit[2]) end
+	end
+	return n .. " B"
+end
+
+function V.sheet(ctx, home)
+	local r = R.state().sheet
+	if not r then return nil end
+	local short = shortener(home())
+	local Sheets = require("./v_sheets")
+	local plan = r.plan
+	local list = r.agents or {}
+	local _, working, asking = agents(list)
+	local wait = #working > 0 and #asking == 0
+	local label = if wait then "Move folder when " .. (if #working == 1 then "1 agent finishes" else #working .. " agents finish") .. "?"
+		elseif #list > 0 then "Stop " .. U.plural(#list, "agent", "agents") .. " and move folder?" else "Move folder?"
+	local body = {}
+	for i, sync in plan and plan.sync or {} do
+		local whom = if sync.devices == nil then "your other devices" else U.plural(sync.devices, "other device", "other devices")
+		local consequence = if sync["end"] == "into" then (if sync.size then bytes(sync.size) else "The whole project") .. " goes to " .. whom
+			.. (if (sync.generated or 0) > 0 and #(sync.generated_names or {}) > 0 then ", " .. bytes(sync.generated) .. " of it " .. table.concat(sync.generated_names, " and ") else "")
+			else "It leaves the synced folder, so " .. whom .. (if sync.devices == 1 then " removes its copy" else " remove their copy")
+		table.insert(body, row("sync-" .. i, "warn", sync.service .. " syncs " .. short(sync.root), nil, true))
+		table.insert(body, detail("sync-why-" .. i, consequence))
+	end
+	for i, a in list do
+		local why = if type(a.cost) == "table" then a.cost.why else a.why
+		local cost = (if type(a.cost) == "table" then a.cost.text else a.cost) or ""
+		if a.state ~= "idle" then cost = "working" .. (if cost == "" then "" else " · " .. cost) end
+		local tail = if cost == "" then nil else U.el("span", { key = "cost", class = "ar-mv-tail", text = cost, title = why, attrs = { ["aria-label"] = why } })
+		table.insert(body, row("a-" .. i, U.lamp(a.state), title(a.title), tail))
+	end
+	if #list > 0 then table.insert(body, detail("resume", "Each resumes in its pane and learns the new path at your next prompt; its jobs stop")) end
+	if plan then
+		table.insert(body, heading("changes", "Simul changes"))
+		local ordered = { omp_mv = 1, spheres_file = 2, worktree = 3, remote = 4, link = 5 }
+		local changes = table.clone(plan.changes or {})
+		table.sort(changes, function(a,b) return (ordered[a.kind] or 6) < (ordered[b.kind] or 6) end)
+		local worktrees = 0
+		for _, c in changes do if c.kind == "worktree" then worktrees += 1 end end
+		for i, c in changes do
+			if c.kind == "worktree" and worktrees == 0 then continue end
+			local text, who, icon = change(c)
+			if c.kind == "worktree" then
+				who = U.plural(worktrees, "worktree", "worktrees")
+				worktrees = 0
+			elseif c.path or c.file or c.repo then
+				text = short(text)
+			end
+			table.insert(body, row("c-" .. i, icon, text, U.text("ar-mv-tail", who, "who")))
+		end
+	end
+	local manual, found = if plan then plan.manual or {} else {}, if plan then plan.found or {} else {}
+	local shells = #(r.shells or {})
+	local complete = plan and plan.searched and plan.searched.complete
+	local empty = complete and #manual + #found + shells == 0
+	local left = if empty then "No other file in the folders Simul searched names " .. short(r.from) else "Left for you"
+	table.insert(body, U.div("ar-mv-row ar-mv-left", { heading("label", left), Info.mark(ctx.ui, "move-searched", "Where Simul searched", SEARCHED, { align = "end" }) }, "left"))
+	if not plan and not r.error then table.insert(body, U.wait_spinner("Checking the folder move")) end
+	if plan and not complete then table.insert(body, detail("incomplete", "Simul could not finish searching all folders.")) end
+	for i, m in manual do
+		local text, tool = manual_label(m, r.from, short)
+		table.insert(body, row("m-" .. i, "hand", text, U.text("ar-mv-tail", tool, "tool")))
+		if m.why then table.insert(body, detail("why-" .. i, m.why)) end
+	end
+	for i, f in found do table.insert(body, row("f-" .. i, "hand", short(f.file), U.text("ar-mv-tail", U.plural(f.lines, "line", "lines"), "lines"))) end
+	if shells > 0 then
+		table.insert(body, row("shells", "terminal", "Run cd -- " .. short(r.to) .. " in " .. U.plural(shells, "shell", "shells")))
+	end
+	local refusal = if plan and type(plan.refuse) == "string" then plan.refuse else nil
+	if r.message then table.insert(body, detail("message", r.message)) end
+	if refusal or r.error then
+		local why = if refusal == "exists" then short(r.to) .. " already exists"
+			elseif refusal then "Simul cannot move this folder: " .. refusal else r.error
+		table.insert(body, detail("error", why))
+	end
+	local go = if plan and r.digest and not r.error and not refusal and #asking == 0 then "move-" .. (if wait then "wait" else "confirm") .. "=" .. r.generation .. ":" .. r.digest else nil
+	local cancel = "move-cancel=" .. r.generation
+	local panel = Sheets.panel(ctx, "move-folder", "folder-open", label, short(r.to),
+		U.keep_scroll("ar-sheet-b ar-mv-body", body, "body"),
+		Sheets.foot({
+			U.button("cancel", "Cancel", cancel),
+			U.button("go", if wait then "Wait and move folder" elseif #list > 0 then "Stop and move folder" else "Move folder", go,
+				{ class = "is-primary" .. (if go then "" else " is-off") }),
+		}, nil))
+	panel.p.actions.outside = cancel
+	return U.node("col", nil, { U.div("ar-sheet-layer is-move-folder", { panel }, "scrim") })
+end
+
+function V.act(ctx, act, value)
+	if act == "move-cancel" then R.cancel(value)
+	elseif act == "move-confirm" or act == "move-wait" then
+		local generation, digest = string.match(value or "", "^([^:]+):(.+)$")
+		if generation and digest then
+			V.costs(ctx)
+			if act == "move-confirm" then R.confirm(digest, generation) else R.wait(digest, generation) end
+		end
+	end
+end
+
+return V

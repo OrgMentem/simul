@@ -11,6 +11,7 @@ export interface PolicyBridge extends Omit<PolicyState, "reason"> {
 	binding: string;
 	cwd: string;
 	reason?: UnavailableReason | DegradedReason;
+	settled: Promise<void>;
 	modelAllowed(plain: string, routed?: string): boolean;
 }
 export const POLICY_BRIDGE = Symbol.for("simul-spheres.policy");

@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as workerThreads from "node:worker_threads";
-import { POLICY_BRIDGE, whyText, type PolicyBridge, type Raw, type WhyReport } from "../src/index.ts";
+import { modelAllowed, planPolicy, POLICY_BRIDGE, spheresFileFrom, whyText, type PolicyBridge, type Raw, type WhyReport } from "../src/index.ts";
 import { fakeRoles } from "./roles.ts";
 import { isReport } from "../src/why-cli.ts";
 import { readWorkerStartup, workerStartupPath } from "../extension/worker-startup.ts";
@@ -95,7 +95,10 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean } = {}) {
 		pi: { settings }, logger: { warn: () => {} }, cwd, registerMessageRenderer() {},
 		on(name: string, f: Handler) { const list = events.get(name) ?? []; list.push(f); events.set(name, list); },
 		registerCommand(name: string, config: typeof command) { if (name === "why") command = config; },
-		getActiveTools: () => [...active],
+		getActiveTools: () => {
+			if (fault === "session_start") throw new Error("session start failed");
+			return [...active];
+		},
 		getAllTools: () => [],
 		getCommands: () => opts.loaded ? [{ name: "runner", source: "extension", path: path.join(cwd, "runner.ts") }] : [],
 		async setActiveTools(names: string[]) { active = [...names]; toolChanges.push(names); },
@@ -151,13 +154,22 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 	}));
 	const h = host(cwd);
 	await h.bind();
+	const firstSettlement = bindings[POLICY_BRIDGE]!.settled;
 	try {
 		const start = bindings[POLICY_BRIDGE]!;
 		expect([start.version, start.cwd, start.state]).toEqual([1, cwd, "applied"]);
 		expect(typeof start.binding).toBe("string");
 		expect(start.modelAllowed("studio/locked", "studio/locked:low")).toBe(false);
 		expect(start.modelAllowed("studio/open", "studio/open@pin:medium")).toBe(true);
+		let started = false;
+		const roles = start.settled.then(() => {
+			started = true;
+			return settingsRead(h.settings, "modelRoles").value;
+		});
+		await Promise.resolve();
+		expect(started).toBe(false);
 		await h.emit("session_start");
+		expect(await roles).toMatchObject({ default: "studio/open" });
 		expect(h.changes).toEqual([]);
 		expect(h.toolChanges).toEqual([["read", "write"]]);
 		await checkState(h, "applied");
@@ -170,6 +182,7 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 		const narrowed = bindings[POLICY_BRIDGE]!;
 		expect(narrowed).not.toBe(start);
 		expect(narrowed.binding).toBe(start.binding);
+		expect(narrowed.settled).toBe(start.settled);
 		expect(narrowed.modelAllowed("studio/open")).toBe(false);
 		await checkState(h, "degraded", "needs_restart");
 		expect(h.settings.overlay["skills.ignoredSkills"]).toBeUndefined();
@@ -179,6 +192,7 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 	await next.bind();
 	try {
 		expect(bindings[POLICY_BRIDGE]?.binding).not.toBeUndefined();
+		expect(bindings[POLICY_BRIDGE]?.settled).not.toBe(firstSettlement);
 		expect(bindings[POLICY_BRIDGE]?.modelAllowed("studio/open")).toBe(true);
 	} finally { await next.emit("session_shutdown"); }
 }));
@@ -247,7 +261,7 @@ test("running and new workers follow parent narrowing but worker touches do not 
 		expect(late.toolChanges).toEqual([["write"]]);
 		expect(await late.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("no-read") });
 		expect(await early.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("no-read") });
-		expect(early.toolChanges).toEqual([["read", "write"]]);
+		expect(early.toolChanges).toEqual([["read", "write"], ["write"]]);
 		const valid = fs.readFileSync(snapshot, "utf8");
 		const foreign = { ...JSON.parse(valid), key: "foreign-process" };
 		fs.writeFileSync(snapshot, JSON.stringify(foreign));
@@ -360,21 +374,58 @@ for (const flag of ["-e", "--extension", "--hook", "--trusted-extension"])
 	} finally { await h.emit("session_shutdown"); }
 }));
 
-test("the bridge matches a revision in both plain and routed model names", () => scratch(async (dir, file) => {
-	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "work", projects_folder: dir, deny: ["closed"] }],
-		lists: { closed: { items: ["model:openrouter/vendor/model@rev", "model:openrouter/vendor/other@rev@anthropic"] } } }));
+test("the bridge and session policy match the same IDs and thinking suffixes", () => scratch(async (dir, file) => {
+	const raw = { version: 2, spheres: [{ name: "work", projects_folder: dir, deny: ["closed"] }],
+		lists: { closed: { items: ["model:openrouter/vendor/model@rev", "model:openrouter/vendor/other@rev@anthropic", "model:fixture/glm:max"] } } };
+	fs.writeFileSync(file, JSON.stringify(raw));
+	const rule = planPolicy({ spheresFile: spheresFileFrom(raw, dir), allow: [], deny: ["closed"], read: () => undefined });
 	const h = host(dir);
 	await h.bind();
 	try {
 		const bridge = bindings[POLICY_BRIDGE]!;
-		expect(bridge.modelAllowed("openrouter/vendor/model@rev", "openrouter/vendor/model@rev@anthropic")).toBe(false);
-		expect(bridge.modelAllowed("openrouter/vendor/model@rev@anthropic")).toBe(true);
-		expect(bridge.modelAllowed("openrouter/vendor/model@rev")).toBe(false);
-		expect(bridge.modelAllowed("openrouter/vendor/model@rev:low")).toBe(true);
-		expect(bridge.modelAllowed("openrouter/vendor/other@rev", "openrouter/vendor/other@rev@anthropic")).toBe(false);
-		expect(bridge.modelAllowed("openrouter/vendor/other@rev", "openrouter/vendor/other@rev@google")).toBe(true);
+		for (const [plain, routed, allowed] of [
+			["openrouter/vendor/model@rev", "openrouter/vendor/model@rev@anthropic", false],
+			["openrouter/vendor/model@rev@anthropic", undefined, true],
+			["openrouter/vendor/other@rev", "openrouter/vendor/other@rev@anthropic:low", false],
+			["openrouter/vendor/other@rev", "openrouter/vendor/other@rev@google", true],
+			["fixture/glm:max", undefined, false],
+			["fixture/glm:low", "fixture/glm:low", false],
+		] as const) {
+			expect(modelAllowed({ plain, routed: routed ?? plain }, rule)).toBe(allowed);
+			expect(bridge.modelAllowed(plain, routed)).toBe(allowed);
+		}
 	} finally { await h.emit("session_shutdown"); }
 }));
+
+test("the bridge settles when the session start handler throws", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["closed"] }],
+		lists: { closed: { items: ["model:studio/locked"] } } }));
+	const h = host(dir);
+	await h.bind();
+	try {
+		const bridge = bindings[POLICY_BRIDGE]!;
+		let settled = false;
+		void bridge.settled.then(() => { settled = true; });
+		await Promise.resolve();
+		expect(settled).toBe(false);
+		fault = "session_start";
+		await expect(h.emit("session_start")).rejects.toThrow("session start failed");
+		await bridge.settled;
+		expect(settled).toBe(true);
+	} finally { await h.emit("session_shutdown"); }
+}));
+
+for (const configured of [false, true])
+	test(`the bridge settles before session start when there are no model rules (file: ${configured})`, () => scratch(async (dir, file) => {
+		if (configured) fs.writeFileSync(file, '{"version":2,"spheres":[],"lists":{"tools":{"items":["tool:grep"],"restricted":true}}}');
+		const h = host(dir);
+		await h.bind();
+		try {
+			const bridge = bindings[POLICY_BRIDGE]!;
+			await bridge.settled;
+			expect(bridge.state).toBe(configured ? "applied" : "not_configured");
+		} finally { await h.emit("session_shutdown"); }
+	}));
 
 test("a non-array deny on the start sphere degrades the policy", () => scratch(async (dir, file) => {
 	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: "x" }], lists: { x: { items: ["tool:grep"] } } }));

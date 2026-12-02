@@ -199,10 +199,13 @@ could not convert or had to change. It leaves both old paths unchanged.
 If the paths refer to different files with different content, or if the
 source is invalid, Simul reports the problem and does not convert it.
 
-A volume without hard links, such as exFAT or some network volumes, stops
+If the destination volume does not support hard links, Simul stops
 migration with `no_exclusive_create`. Simul leaves the old file unchanged.
-Put `~/.config/simul` on a volume that supports hard links, or write
-`spheres.json` by hand.
+The destination is `$XDG_CONFIG_HOME/simul/spheres.json` if you set
+`XDG_CONFIG_HOME`, or `~/.config/simul/spheres.json` otherwise. If the path
+is a symbolic link, its final target is the destination. Put the
+destination on a volume that supports hard links, or write `spheres.json`
+there by hand.
 
 Once the spheres file exists, Simul uses it and does not merge later changes
 from the old file. `simul edit` and `simul import` can also create the

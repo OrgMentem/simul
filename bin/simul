@@ -32,7 +32,7 @@ import * as path from "node:path";
 import {
 	canonicalSpheresFile, editSpheresFile, files, focusLooks, focusMode, focusView, knownModes, readFocus, writeMode, Refused, seedMerge,
 	updateSpheresFile, whichExplain, writeFocus, isMap, type Entry, type Look, type SpheresFile, type Migration,
-	legacySphereSources, readSpherePolicy, migrateSpheresFile, projectFacts, tied, validFocus,
+	legacySphereSources, readSpherePolicy, previewSpherePolicy, migrateSpheresFile, projectFacts, tied, validFocus,
 } from "../spheres/src/index.ts";
 import { doctor } from "../spheres/src/doctor.ts";
 import { whyCli } from "../spheres/src/why-cli.ts";
@@ -78,7 +78,7 @@ function loadSpheresFile(): SpheresFile {
 	return r;
 }
 function ensureWritableMigration(create: boolean): SpheresFile {
-	const result = create ? migrateSpheresFile(F.spheresFile, legacy, HOME) : readSpherePolicy(F.spheresFile, legacy, HOME);
+	const result = create ? migrateSpheresFile(F.spheresFile, legacy, HOME) : previewSpherePolicy(F.spheresFile, legacy, HOME);
 	migrationReport(result);
 	if (!result.file.present && result.file.reason !== "no file") throw new Refused("unreadable", `${F.spheresFile}: ${result.file.reason}`);
 	return result.file;

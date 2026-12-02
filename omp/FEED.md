@@ -16,7 +16,7 @@ a reader needs nothing from the TypeScript.
 | Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds messages (§9); `<session_id>.ask` holds the open ask's form (§4.10). |
 | Atomicity | The writer uses a temp file and same-directory `rename`. Readers must still guard reads and decode, validate nested fields and retain the last good value on failure. Tern's own `tern.fs.write` is not atomic (0.9.12 overlap probe); do not reuse that API as an atomic replacement. |
 | Size | At most 61 440 bytes (see §6). Read with `tern.fs.read(path, 65536)` inside `pcall`: that call raises on a larger file and on a missing file. Typical size: 2–8 KB. |
-| Created | Within 250 ms after omp binds the session (`session_start`), before the first assistant message. omp itself writes no transcript until then, so this closes the "fresh omp has no file" gap (O10). |
+| Created | Within 250 ms after omp binds the session (`session_start`) or finishes a pending start-model choice (§9.1). omp writes no transcript at bind, so the feed closes the "fresh omp has no file" gap (O10). |
 | Rewritten | Within 250 ms after any change, at most 4 times a second. A write with no change in content is skipped. |
 | Heartbeat | Rewritten every `heartbeat_s` (60) seconds even with no change: `updated_at` and `seq` move, `rev` does not. |
 | Removed | On `session_shutdown` (omp exits normally). When the session changes inside one process (`/new`, `/resume`, fork, branch), the file of the new `session_id` is written and the old file is removed. |
@@ -767,26 +767,30 @@ Two omp facts (omp 19.2.1, probed 2026-11-28) make the flags wrong for a pane:
 | Item | Value |
 | --- | --- |
 | Variables | `SIMUL_START_MODEL`: a role's name or a model selector, as `--model` takes it (`[A-Za-z0-9._:/@,+-]`, at most 200). `SIMUL_START_THINKING`: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `auto`. Read once when the extension loads and removed from its process's environment, so a bash call or a nested omp does not inherit them. Another value is ignored. |
-| When | The main binding's first `session_start`, in a handler omp awaits. omp holds a prompt typed into the pane until it finishes (probed with a 3 s handler: the first turn ran on the start model), and the inbox reader takes no message before it, so a spawned agent's first prompt also runs on the start model. |
+| When | The main binding's first `session_start` starts the choice. The first feed write, inbox delivery, and agent request wait until the choice finishes. |
 | Not when | The active branch has a `message`, a `simul-start` custom entry (the extension writes it after a start) or a `model_change` that names a role: a restore, a resume or a fork, also of a session that its start or a Ctrl+P before any prompt changed. The session keeps its own model and level. A `thinking_level_change` does not count: omp writes one at a new session's start when the `default` role or `defaultThinkingLevel` fixes a level. |
 | Role | A name with a selector in omp's roles (`getModelRole`), also with a `:level` (`slow:low`, as `--model` takes it), runs that role: its selectors in order, the first that resolves and has a key (`pi.setModel`), then a `model_change` naming the role, with the model as omp's own entry for `setModel` names it (which records role `default`, and may add a thinking change after it; an `@upstream` pin stays). The level: the thinking variable, else the name's `:level`, else the selector's. The session's `default` stays your config's. |
 | Model | Another value is a model selector and runs as omp's `temporary` pick, the word `/switch` records: Ctrl+P then moves through your roles. A `:level` suffix (a level's name or, as omp reads it, a unique prefix of two letters or more: `med`, `hi`) is a level unless the catalogue has an id that ends with it (`glm-4.7:max`), as omp resolves it. |
 | Failure | No selector resolves or has a key: omp runs its default model, and a warning in the pane says so. |
 
-The feed captures the requested role's selectors when its factory runs,
-before `session_start` handlers can rewrite the role. It expands nested
-aliases with configured values, skips cycles and chains deeper than 16
-aliases, and leaves other selectors for omp to resolve. When the version 1
-sphere policy bridge is present, the feed checks the resolved candidates in
-the captured order. It passes the literal `provider/id` to `modelAllowed`
+When the version 1 sphere policy bridge provides `settled`, the feed
+schedules the choice for when that promise resolves, or after 5 seconds if
+it does not resolve. The feed returns from `session_start` without waiting,
+so the policy's handler can run in either order. If the session closes or
+switches first, the feed cancels the choice. Without the promise, the feed
+chooses at once.
+
+When the choice runs, omp resolves the candidates against the current
+settings, including nested aliases and built-in defaults. If the bridge
+exists, the feed checks each resolved candidate in selector order. It
+passes the literal `provider/id` to `modelAllowed`
 and passes omp's routed name as a second argument only for a pinned model.
 Neither argument includes a thinking level.
 The feed skips denied candidates before calling
 `pi.setModel`. If the policy denies all resolved candidates, the feed sets
 no model and warns in the pane. The policy extension can correct the model
-in `before_agent_start`. Without the bridge, model selection works as above.
-The policy extension writes no `model_change` at `session_start`, so the
-freshness rule does not change.
+in `before_agent_start`. The policy extension writes no `model_change` at
+`session_start`, so the freshness rule does not change.
 
 The extension that does not load (another profile, `--no-extensions`) starts
 omp on its default model and level. Simul's feed is optional, so the

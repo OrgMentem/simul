@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { isMainThread, threadId } from "node:worker_threads";
-import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
 import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { injectOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
@@ -185,7 +185,11 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 
 	// The touch handlers (dev/spheres/design-history.md "The touch rule at run time"), registered before any write: a throw here
 	// ends the factory before the first allowance. A worker and an isolated child register none (brief 3B2).
-	if (role === "main" || role === "child") registerTouch(pi, () => gt[TREE]);
+	const settlement = role === "main" ? Promise.withResolvers<void>() : undefined;
+	let afterPolicyStart: ((ctx: ExtensionContext) => void) | undefined;
+	if (role === "main" || role === "child") registerTouch(pi, () => gt[TREE], settlement && (ctx => {
+		try { afterPolicyStart?.(ctx); } finally { settlement.resolve(); }
+	}));
 	// `/why` (dev/spheres/design-history.md "See the policy" §4): the main call registers it before any write, also with no spheres file, so
 	// the text `/why` never becomes a prompt to a model.
 	if (role === "main") registerWhy(pi, () => g[STATE], () => gt[TREE]);
@@ -226,6 +230,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 						snapshot = current;
 						tools = current.tools;
 						file = spheresFileFrom({ version: 2, spheres: [], lists: tools.lists }, HOME);
+						return true;
 					});
 			}
 			trace({ role, cwd, start, status, wrote: [], bound: modules });
@@ -276,8 +281,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		}
 		published = tree?.state;
 		bridges[POLICY_BRIDGE] = {
-			version: 1, binding, cwd, ...state.policyState,
-			modelAllowed: (plain, routed) => !rule || !live || modelAllowed({ plain, routed: routed ?? plain, verbatimPlain: true }, rule),
+			version: 1, binding, cwd, ...state.policyState, settled: settlement!.promise,
+			modelAllowed: (plain, routed) => !rule || !live || modelAllowed({ plain, routed: routed ?? plain }, rule),
 		};
 	};
 	// Two sets (dev/spheres/design-history.md "The touch rule" §4): the attach set, and the policy set that a touch replaces.
@@ -289,6 +294,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 	};
 	pi.on("session_shutdown", (_event, ctx) => {
 		if (ctx.agent.kind !== "main" || g[STATE] !== state) return;
+		settlement!.resolve();
 		if (bridges[POLICY_BRIDGE]?.binding === binding) delete bridges[POLICY_BRIDGE];
 		delete gt[TREE];
 		delete g[STATE];
@@ -309,6 +315,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			delete process.env[WORKER_POLICY];
 			trace({ role, cwd, start, status: state.status, wrote: [], bound: [] });
 			publish();
+			settlement!.resolve();
 			return;
 		}
 		state.plan = p;
@@ -421,28 +428,27 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		process.env.SIMUL_SPHERES_STARTUP = "applied";
 		process.env.SIMUL_SPHERES_MODULES = JSON.stringify(modules);
 		publish(tree);
+		if (!tree.modelPolicy) settlement!.resolve();
 		// Explicit extensions also leave command and tool provenance in the live host.
-		if (closedModules.size) pi.on("session_start", (_event, ctx) => {
-			if (ctx.agent.kind !== "main") return;
-			const paths = [
-				...pi.getCommands().filter(command => command.source === "extension").map(command => command.path),
-				...pi.getAllTools().filter(tool => tool.sourceInfo?.source === "extension").map(tool => tool.sourceInfo?.path),
-			];
-			for (const name of new Set(paths.filter((p): p is string => Boolean(p && path.isAbsolute(p))).map(moduleName))) {
-				if (!closedModules.has(name)) continue;
-				if (loaded.has(name)) continue;
-				loaded.add(name);
-				const warning = `extension ${name} already loaded before its deny applied`;
-				state.warnings.push(warning);
-				pi.logger.warn(`simul-spheres: ${warning}`);
-				update(undefined, "deny_skipped");
+		afterPolicyStart = ctx => {
+			if (closedModules.size) {
+				const paths = [
+					...pi.getCommands().filter(command => command.source === "extension").map(command => command.path),
+					...pi.getAllTools().filter(tool => tool.sourceInfo?.source === "extension").map(tool => tool.sourceInfo?.path),
+				];
+				for (const name of new Set(paths.filter((p): p is string => Boolean(p && path.isAbsolute(p))).map(moduleName))) {
+					if (!closedModules.has(name)) continue;
+					if (loaded.has(name)) continue;
+					loaded.add(name);
+					const warning = `extension ${name} already loaded before its deny applied`;
+					state.warnings.push(warning);
+					pi.logger.warn(`simul-spheres: ${warning}`);
+					update(undefined, "deny_skipped");
+				}
 			}
-		});
+			if (ctx.hasUI && p.warnings.length) ctx.ui.notify(`simul-spheres: ${p.warnings.join("; ")}`, "warning");
+		};
 		trace({ role, cwd, start, status: state.status, spheres: p.spheres, allow: p.allow, deny: p.deny, bundles: p.bundles, wrote: written(), bound: modules, warnings: p.warnings });
-		if (p.warnings.length)
-			pi.on("session_start", (_event, ctx) => {
-				if (ctx.hasUI && ctx.agent.kind === "main") ctx.ui.notify(`simul-spheres: ${p.warnings.join("; ")}`, "warning");
-			});
 	} catch (error) {
 		state.status = "failed";
 		delete gt[TREE];
@@ -460,6 +466,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		pi.logger.warn(`simul-spheres: ${String(error)}`);
 		trace({ role, cwd, start, status: state.status, wrote, undone: !failedUndo, error: String(error) });
 		publish();
+		settlement!.resolve();
 	}
 }
 
@@ -492,62 +499,65 @@ function registerFixedTools(pi: ExtensionAPI, file: SpheresFile, { allow, deny }
 	registerToolChecks(pi, id => itemDecision(file, allow, deny, { kind: "tool", id }));
 }
 
-function registerToolChecks(pi: ExtensionAPI, decide: (id: string) => ItemDecision, refresh?: () => void): void {
+function activeToolFilter(pi: ExtensionAPI, open: (id: string) => boolean, order: string[] = []): () => Promise<void> {
+	let hidden = new Set<string>();
+	return async () => {
+		const active = pi.getActiveTools();
+		const available = new Set([...active, ...hidden]);
+		order = [...order.filter(id => available.has(id)), ...active.filter(id => !order.includes(id))];
+		const kept = order.filter(open);
+		hidden = new Set(order.filter(id => !kept.includes(id)));
+		if (!Bun.deepEquals(active, kept)) await pi.setActiveTools(kept);
+	};
+}
+
+function registerToolChecks(pi: ExtensionAPI, decide: (id: string) => ItemDecision, refresh?: () => true | undefined): void {
+	const filter = activeToolFilter(pi, id => decide(id).open);
 	pi.on("session_start", async () => {
 		refresh?.();
-		const active = pi.getActiveTools();
-		const kept = active.filter(id => decide(id).open);
-		if (kept.length !== active.length) await pi.setActiveTools(kept);
+		await filter();
 	});
-	pi.on("tool_call", event => {
-		refresh?.();
+	pi.on("tool_call", async event => {
+		if (refresh?.()) await filter();
 		const d = decide(event.toolName);
 		if (!d.open) return { block: true, reason: d.list === null ? "simul-spheres: the worker tool policy is unavailable" : `simul-spheres: ${event.toolName} is closed by list ${d.list} (${d.reason})` };
 	});
 }
 
-function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined): void {
+function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, settle?: (ctx: ExtensionContext) => void): void {
 	// The main session's wait for omp's first background model refresh (dev/spheres/design-history.md "A model list that grows" §2).
 	let refresh: AbortController | null = null;
 	pi.on("session_start", async (_event, ctx) => {
-		const t = tree();
-		if (!t) return;
 		const main = ctx.agent.kind === "main";
-		let hidden = new Set<string>();
-		let order = pi.getActiveTools();
-		const filterTools = async () => {
-			const active = pi.getActiveTools();
-			const available = new Set([...active, ...hidden]);
-			order = [...order.filter(n => available.has(n)), ...active.filter(n => !order.includes(n))];
-			const { allow, deny } = t.state;
-			const kept = order.filter(id => itemDecision(t.classContext.spheresFile, allow, deny, { kind: "tool", id }).open);
-			hidden = new Set(order.filter(n => !kept.includes(n)));
-			if (!Bun.deepEquals(active, kept)) await pi.setActiveTools(kept);
-		};
-		const entry: Entry = {
-			id: ctx.agent.id,
-			main,
-			selector: main ? "@default" : childSelector(ctx.sessionManager.getEntries()),
-			model: () => ctx.models.current(),
-			resolve: spec => ctx.models.resolve(spec),
-			setModel: m => pi.setModel(asModel(m)),
-			notify: (line, kind) => (ctx.hasUI ? ctx.ui.notify(line, kind) : pi.logger.warn(line)),
-			filterTools,
-		};
-		// The main session writes the whole policy before its first request (dev/spheres/design-history.md "Restricted models" §4).
-		if (main) {
-			// Made before the start awaits (a model switch can take up to 5 s), so a shutdown during the start aborts it too.
-			refresh?.abort();
-			const ac = new AbortController();
-			refresh = ac;
-			await startTree(t, entry, () => roleResolver(pi.pi.settings, ctx.modelRegistry), () => ctx.modelRegistry.getAvailable("all").length);
-			// Not awaited: the start and the first prompt never wait for discovery.
-			watchRefresh(t, signal => ctx.modelRegistry.awaitInitialBackgroundRefresh(signal), ac.signal);
-		} else {
-			await register(t, entry);
-			await filterTools();
+		try {
+			const t = tree();
+			if (!t) return;
+			const filterTools = activeToolFilter(pi, id => itemDecision(t.classContext.spheresFile, t.state.allow, t.state.deny, { kind: "tool", id }).open, pi.getActiveTools());
+			const entry: Entry = {
+				id: ctx.agent.id,
+				main,
+				selector: main ? "@default" : childSelector(ctx.sessionManager.getEntries()),
+				model: () => ctx.models.current(),
+				resolve: spec => ctx.models.resolve(spec),
+				setModel: m => pi.setModel(asModel(m)),
+				notify: (line, kind) => (ctx.hasUI ? ctx.ui.notify(line, kind) : pi.logger.warn(line)),
+				filterTools,
+			};
+			if (main) {
+				// Make the controller before awaiting the policy, so shutdown can abort the refresh.
+				refresh?.abort();
+				const ac = new AbortController();
+				refresh = ac;
+				await startTree(t, entry, () => roleResolver(pi.pi.settings, ctx.modelRegistry), () => ctx.modelRegistry.getAvailable("all").length);
+				watchRefresh(t, signal => ctx.modelRegistry.awaitInitialBackgroundRefresh(signal), ac.signal);
+			} else {
+				await register(t, entry);
+				await filterTools();
+			}
+			trace({ role: "tree", event: "session", id: entry.id, main, selector: entry.selector, sessions: t.sessions.size });
+		} finally {
+			if (main) settle?.(ctx);
 		}
-		trace({ role: "tree", event: "session", id: entry.id, main, selector: entry.selector, sessions: t.sessions.size });
 	});
 	pi.on("session_shutdown", async (_event, ctx) => {
 		if (ctx.agent.kind === "main") refresh?.abort();

@@ -476,7 +476,7 @@ do
 		and #J.get(Spheres.find(t, "paper"), "also_use").items == 0 and Spheres.editor_value(t, "repos:work") == nil)
 end
 
-do
+for _, change in { "missing", "new duplicate", "new duplicate with changed fields" } do
 	files[REG] = [[{"version":2,"owner":"tools","spheres":[{"name":"target"},{"name":"source","also_use":["target"]}]}]]
 	Store.forget()
 	local editor = ctx_of(nil)
@@ -485,14 +485,22 @@ do
 	test_io.warn = function(message) table.insert(notices, message) end
 	B.act(editor, nil, "bx-del", "1", function() end)
 	local newer = tree()
-	assert(Spheres.rename(newer, "source", "replacement") == nil)
+	local rows = J.get(newer, "spheres").items
+	if change == "missing" then
+		assert(Spheres.rename(newer, "source", "replacement") == nil)
+	else
+		table.insert(rows, J.copy(rows[1]))
+		table.insert(J.get(rows[1], "also_use").items, "later")
+		if change == "new duplicate with changed fields" then J.set(rows[1], "projects_folder", "/later") end
+	end
 	files[REG] = J.encode(newer)
 	B.act(editor, nil, "bx-undo", nil, function() end)
 	local restored = tree()
-	check("undo warns about a missing source without modifying its replacement",
+	check("undo warns without modifying the wrong source: " .. change,
 		Spheres.find(restored, "target") ~= nil and #notices == 1
 		and string.find(notices[1], "no unique source", 1, true) ~= nil
-		and #J.get(Spheres.find(restored, "replacement"), "also_use").items == 0)
+		and J.equal(J.get(restored, "spheres").items[2], rows[1])
+		and J.equal(J.get(restored, "spheres").items[3], rows[2]))
 	test_io.warn = nil
 end
 

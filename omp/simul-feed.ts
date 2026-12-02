@@ -251,7 +251,11 @@ type SpherePolicy = {
 	state: "unavailable" | "degraded" | "applied" | "not_configured";
 	reason?: string;
 };
-type SpherePolicyBridge = SpherePolicy & { version: 1; modelAllowed(plain: string, routed?: string): boolean };
+type SpherePolicyBridge = SpherePolicy & {
+	version: 1;
+	settled?: Promise<void>;
+	modelAllowed(plain: string, routed?: string): boolean;
+};
 const SPHERE_POLICY = Symbol.for("simul-spheres.policy");
 function spherePolicyBridge(): SpherePolicyBridge | undefined {
 	const bridge = (globalThis as typeof globalThis & { [SPHERE_POLICY]?: SpherePolicyBridge })[SPHERE_POLICY];
@@ -308,71 +312,43 @@ function levelOf(value: string): [string, string | undefined, string | undefined
 // whose start, or a Ctrl+P before any prompt, wrote one) keeps the session's
 // own model and level. A thinking change does not count: omp writes one at a
 // new session's start when the `default` role or `defaultThinkingLevel`
-// fixes a level. omp holds the first prompt until `session_start` handlers
-// finish (probed 2026-11-28, a 3 s handler), so the first turn runs on this
-// model.
+// fixes a level. The inbox and before_agent_start wait for the choice.
 const STARTED = "simul-start";
-type StartSelector = { selector: string; aliasLevel: string | undefined };
-type StartSelection = { role: string; selectors: StartSelector[]; level: string | null };
-const START_ALIAS_DEPTH = 16;
+const START_POLICY_WAIT_MS = 5000;
+type StartRequest = NonNullable<typeof startWith>;
 
-export function startSelection(pi: FeedApi, model: string): StartSelection {
-	const scope = pi.pi?.settings as SettingsScope | undefined;
-	const [name, named] = levelOf(model);
-	const own = str(scope?.getModelRole?.(model));
-	const ownNamed = own === null && named !== undefined ? str(scope?.getModelRole?.(name)) : null;
-	const role = own !== null ? model : ownNamed !== null ? name : "temporary";
-	const seen = new Set<string>();
-	if (own !== null || ownNamed !== null) seen.add(role);
-	const selectors: StartSelector[] = [];
-	const collect = (value: string, depth: number, aliasLevel?: string) => {
-		for (const part of value.split(",")) {
-			const selector = part.trim();
-			if (!selector) continue;
-			const [base, suffix] = levelOf(selector);
-			const alias = base === "*" ? "default" : base.startsWith("@") ? base.slice(1)
-				: base.startsWith("pi/") ? base.slice(3) : null;
-			const configured = alias === null ? null : str(scope?.getModelRole?.(alias));
-			if (alias === null || configured === null) {
-				selectors.push({ selector, aliasLevel });
-				continue;
-			}
-			// Only a configured alias expands here. omp resolves other selectors at start.
-			if (depth >= START_ALIAS_DEPTH || seen.has(alias)) continue;
-			seen.add(alias);
-			collect(configured, depth + 1, aliasLevel ?? (suffix === "inherit" ? undefined : suffix));
-			seen.delete(alias);
-		}
-	};
-	collect(own ?? ownNamed ?? model, 0);
-	return {
-		role,
-		selectors,
-		level: ownNamed !== null && named !== "inherit" ? named ?? null : null,
-	};
-}
-
-export async function startOn(pi: FeedApi, ctx: FeedCtx, start: { model: string | null; thinking: string | null }, selection: StartSelection | null): Promise<void> {
-	const sm = ctx.sessionManager;
-	const branch = sm?.getBranch?.();
-	if (!Array.isArray(branch) || branch.some(item => {
+function canStart(ctx: FeedCtx): boolean {
+	const branch = ctx.sessionManager?.getBranch?.();
+	return Array.isArray(branch) && !branch.some(item => {
 		const entry = obj(item);
 		return entry?.type === "message" || (entry?.type === "custom" && entry.customType === STARTED)
 			|| (entry?.type === "model_change" && str(entry.role) !== null);
-	})) return;
+	});
+}
+
+export async function startOn(pi: FeedApi, ctx: FeedCtx, start: StartRequest, signal?: AbortSignal): Promise<void> {
+	if (signal?.aborted || !canStart(ctx)) return;
+	const sm = ctx.sessionManager;
 	let level = start.thinking;
-	if (selection !== null) {
-		const { role, selectors } = selection;
-		level ??= selection.level;
+	if (start.model !== null) {
+		const scope = pi.pi?.settings as SettingsScope | undefined;
+		const [name, named] = levelOf(start.model);
+		const own = str(scope?.getModelRole?.(start.model));
+		const ownNamed = own === null && named !== undefined ? str(scope?.getModelRole?.(name)) : null;
+		const role = own !== null ? start.model : ownNamed !== null ? name : "temporary";
+		if (level === null && ownNamed !== null && named !== "inherit") level = named ?? null;
 		const policy = spherePolicyBridge();
 		// This omp-only module is absent when standalone Bun loads the feed without the policy.
 		const format = policy
 			? (await import("@oh-my-pi/pi-coding-agent/config/model-resolver")).formatModelStringWithRouting
 			: undefined;
+		if (signal?.aborted) return;
 		let denied = false;
 		let eligible = false;
 		let started = false;
-		for (const { selector, aliasLevel } of selectors) {
+		for (const part of (own ?? ownNamed ?? start.model).split(",")) {
+			const selector = part.trim();
+			if (!selector) continue;
 			// omp matches a literal id with the suffix (`glm-4.7:max`) before it reads
 			// the suffix as a thinking level; another suffix is part of the id.
 			const [head, tail, raw] = levelOf(selector);
@@ -391,14 +367,16 @@ export async function startOn(pi: FeedApi, ctx: FeedCtx, start: { model: string 
 			eligible = true;
 			const before = sm?.getBranch?.();
 			const from = Array.isArray(before) ? before.length : 0;
-			if (!pi.setModel || !(await pi.setModel(model))) continue;
+			if (!pi.setModel) break;
+			const applied = await pi.setModel(model);
+			if (signal?.aborted) return;
+			if (!applied) continue;
 			// The model as omp's own entry for setModel names it (a thinking change
 			// for the new model may follow that entry).
 			const after = sm?.getBranch?.();
 			const written = Array.isArray(after) ? after.slice(from).map(obj).findLast(entry => entry?.type === "model_change") : undefined;
 			sm?.appendModelChange?.(str(written?.model) ?? routed, role);
-			const selectedLevel = aliasLevel ?? suffix;
-			if (level === null && selectedLevel !== undefined && selectedLevel !== "inherit") level = selectedLevel;
+			if (level === null && suffix !== undefined && suffix !== "inherit") level = suffix;
 			started = true;
 			break;
 		}
@@ -1546,6 +1524,8 @@ class Feed {
 	// extensions, skills and prompt templates; null when omp has no such API.
 	readonly commands: CommandRow[] | null;
 	closed = false;
+	startChoice: Promise<void> | undefined;
+	#startAbort: AbortController | undefined;
 	#timer: unknown = undefined;
 	#heartbeat: unknown = undefined;
 	#jobTimer: unknown = undefined;
@@ -1703,6 +1683,40 @@ class Feed {
 		this.#writtenPath = writtenPath;
 	}
 
+	chooseStart(start: StartRequest, settled: Promise<void> | undefined): Promise<void> {
+		const controller = new AbortController();
+		this.#startAbort = controller;
+		const { signal } = controller;
+		const choose = async () => {
+			if (settled !== undefined) {
+				const ctx = this.ctx;
+				const cap = Promise.withResolvers<void>();
+				const timer = ctx.setTimeout?.(cap.resolve, START_POLICY_WAIT_MS);
+				signal.addEventListener("abort", cap.resolve, { once: true });
+				try {
+					await Promise.race([settled, cap.promise]);
+				} finally {
+					signal.removeEventListener("abort", cap.resolve);
+					if (timer !== undefined) ctx.clearTimer?.(timer);
+				}
+			}
+			await startOn(this.pi, this.ctx, start, signal);
+		};
+		this.startChoice = choose().catch(err => report(this.pi, "start model", err)).finally(() => {
+			if (this.#startAbort !== controller) return;
+			this.#startAbort = undefined;
+			this.startChoice = undefined;
+			this.dirty();
+		});
+		return this.startChoice;
+	}
+
+	#cancelStart(): void {
+		this.#startAbort?.abort();
+		this.#startAbort = undefined;
+		this.startChoice = undefined;
+	}
+
 	start(): void {
 		this.#heartbeat = this.ctx.setInterval?.(() => {
 			// omp rewrites the history with no event an extension sees (`/shake`,
@@ -1747,6 +1761,7 @@ class Feed {
 
 	// A switch, branch or tree move: the facts belong to another history.
 	resetSession(): void {
+		this.#cancelStart();
 		this.#needsReplay = true;
 		this.#lastBody = undefined;
 		this.#compactionDirty = true;
@@ -2695,7 +2710,7 @@ class Feed {
 	// Write ------------------------------------------------------------------
 
 	flush(heartbeat: boolean): void {
-		if (this.closed) return;
+		if (this.closed || this.startChoice !== undefined) return;
 		const ctx = this.ctx;
 		const sm = ctx.sessionManager;
 		this.#replayIfNeeded();
@@ -2753,6 +2768,7 @@ class Feed {
 
 	close(): void {
 		this.closed = true;
+		this.#cancelStart();
 		for (const timer of [this.#timer, this.#heartbeat, this.#jobTimer, this.#watchTimer, this.#inboxTimer]) {
 			if (timer === undefined) continue;
 			try {
@@ -3476,9 +3492,6 @@ function report(pi: FeedApi, where: string, err: unknown): void {
 // ---------------------------------------------------------------------------
 
 export default function simulFeed(pi: FeedApi) {
-	// The policy can rewrite roles at session_start. Keep the requested selectors as configured.
-	const startModel = startWith?.model ?? null;
-	const selection = startModel === null ? null : startSelection(pi, startModel);
 	// Each binding owns a short cache; no state crosses child sessions.
 	let inspected: { until: number; panes: Obj[] } | undefined;
 	const run = async (args: string[], signal?: AbortSignal) => {
@@ -3768,7 +3781,7 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	const readInbox = (f: Feed) => {
 		// A spawned omp's first prompt waits until its start model is set (§9.1).
-		if (f.closed || inboxTaking !== 0 || startWith !== null || pi.sendUserMessage === undefined) return;
+		if (f.closed || inboxTaking !== 0 || startWith !== null || f.startChoice !== undefined || pi.sendUserMessage === undefined) return;
 		const session = str(f.ctx.sessionManager?.getSessionId?.());
 		if (session === null || !/^[A-Za-z0-9._-]+$/.test(session)) return;
 		const folder = path.join(INBOX_DIR, session);
@@ -3846,25 +3859,26 @@ export default function simulFeed(pi: FeedApi) {
 
 	// Session lifecycle ------------------------------------------------------
 
-	// One handler that omp awaits (the wrapper `on` returns nothing): a start
-	// model (§9.1) is set before the first prompt typed into the pane, and
-	// readInbox takes nothing while `startWith` is set.
-	pi.on("session_start", async (_event, ctx) => {
-		const start = startWith;
+	pi.on("session_start", (_event, ctx) => {
 		try {
-			if (bind(ctx) === "main" && start !== null) await startOn(pi, ctx, start, selection);
-			else if (inSub(ctx)) {
+			if (bind(ctx) === "main") {
+				const start = startWith;
+				startWith = null;
+				if (start === null || feed === undefined || feed.closed || !canStart(ctx)) return;
+				const settled = spherePolicyBridge()?.settled;
+				const choice = feed.chooseStart(start, settled);
+				// omp can dispatch these hooks serially. Let the policy hook run before waiting for it.
+				return settled === undefined ? choice : undefined;
+			}
+			if (inSub(ctx)) return (async () => {
 				const active = await pi.getActiveTools?.();
 				if (Array.isArray(active) && active.some(name => Object.hasOwn(SIMUL_TOOLS, name))) {
 					await pi.setActiveTools?.(active.filter((name): name is string => typeof name === "string" && !Object.hasOwn(SIMUL_TOOLS, name)));
 				}
-			}
+			})().catch(err => report(pi, "session_start", err));
 		} catch (err) {
 			report(pi, "session_start", err);
-		} finally {
-			startWith = null;
 		}
-		return undefined;
 	});
 
 	const resession = (f: Feed, ctx: FeedCtx | undefined) => {
@@ -4269,6 +4283,7 @@ export default function simulFeed(pi: FeedApi) {
 	pi.on("before_agent_start", async (event, ctx) => {
 		try {
 			if (bind(ctx) !== "main") return undefined;
+			if (feed?.startChoice !== undefined) await feed.startChoice;
 			const prompt = str(obj(event)?.prompt) ?? "";
 			// omp joins queued messages into one prompt: every input it delivers
 			// goes (up to the last one in it), so none can vouch for a later prompt.

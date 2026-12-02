@@ -187,10 +187,13 @@ function sourcesAt(paths: readonly string[]): Source[] {
 function refusal(reason: FileReason, message: string, problems: Problem[] = [{ code: reason, at: "" }]): Migration {
 	return { effect: "refused", file: { present: false, reason, problems }, warnings: [message], report: [] };
 }
-function resolveSource(src: Source | string[] | null, empty: SpheresFile, home: string, write?: (raw: Raw) => Migration | undefined, at = Math.floor(Date.now() / 1000)): Migration {
+function resolveSource(src: Source | string[] | null, empty: SpheresFile, home: string, options: {
+	write?: (raw: Raw) => Migration | undefined; at?: number; preview?: boolean;
+} = {}): Migration {
+	const { write, at = Math.floor(Date.now() / 1000), preview } = options;
 	if (!src) return { effect: "none", file: empty, report: [], warnings: [] };
 	if (Array.isArray(src)) return { ...refusal("v1_conflict", `v1 spheres sources differ: ${src.join(" and ")}`), conflict_paths: src };
-	const converted = convertLegacy(bytes(src).toString("utf8"), home, Boolean(write));
+	const converted = convertLegacy(bytes(src).toString("utf8"), home, Boolean(write || preview));
 	if (!converted.file) return refusal("migration_refused", `${src.path}: ${converted.problems.map(p => `${p.code}${p.at ? ` at ${p.at}` : ""}`).join("; ")}`, converted.problems);
 	const file = write ? recordMigration(converted.file, src, at) : converted.file;
 	const raced = write?.(file);
@@ -201,10 +204,19 @@ function resolveSource(src: Source | string[] | null, empty: SpheresFile, home: 
 
 /** Read only. Recheck the destination after conversion so a concurrent migration wins. */
 export function readSpherePolicy(file: string, paths: readonly string[], home: string, readSources = sourcesAt): Migration {
+	return readPolicy(file, paths, home, readSources, false);
+}
+
+/** Convert v1 in memory for a writer preview, without taking locks or creating v2. */
+export function previewSpherePolicy(file: string, paths: readonly string[], home: string): Migration {
+	return readPolicy(file, paths, home, sourcesAt, true);
+}
+
+function readPolicy(file: string, paths: readonly string[], home: string, readSources: typeof sourcesAt, preview: boolean): Migration {
 	const before = readSpheresFile(file, home);
 	if (!missing(before)) return existing(before);
 	let result: Migration;
-	try { result = resolveSource(chooseLegacy(readSources(paths)), before, home); }
+	try { result = resolveSource(chooseLegacy(readSources(paths)), before, home, { preview }); }
 	catch (e) { result = refusal("unreadable", String(e)); }
 	const after = readSpheresFile(file, home);
 	return missing(after) ? result : existing(after);
@@ -231,12 +243,12 @@ export function migrateSpheresFile(file: string, paths: readonly string[], home:
 		try { locked = chooseLegacy(sourcesAt(paths)); }
 		catch (e) { return refusal("unreadable", String(e)); }
 		if (locked && !Array.isArray(locked) && locked.path !== source.path) return refusal("migration_refused", "the v1 source changed while taking the lock");
-		return resolveSource(locked, after, home, raw => {
+		return resolveSource(locked, after, home, { at, write: raw => {
 			if (canonicalPath(linkTarget(file)) !== target)
 				return refusal("migration_refused", "the spheres file target changed before publication");
 			const result = createJsonAtomic(target, raw);
 			if (result === "unsupported") return refusal("migration_refused", "no_exclusive_create: the spheres file volume does not support exclusive creation", [{ code: "no_exclusive_create", at: "" }]);
 			return result === "exists" ? existing(readSpheresFile(target, home)) : undefined;
-		}, at);
+		} });
 	}));
 }

@@ -407,7 +407,6 @@ export interface PolicyInput {
 export interface ModelName {
 	plain: string;
 	routed: string;
-	verbatimPlain?: boolean;
 }
 
 /** What a model must pass to stay or to be picked (modelAllowed). Patterns as written in the spheres file. */
@@ -503,10 +502,10 @@ export function modelPattern(pattern: string): RegExp {
 
 /** Match a compiled rule item against the plain and routed names. */
 export function patternMatches(pattern: string, model: ModelName): boolean {
-	const plain = model.verbatimPlain ? model.plain : model.plain.replace(THINKING_RE, "");
+	const plain = model.plain.replace(THINKING_RE, "");
 	if (pattern.startsWith("provider:")) return providerPattern(pattern.slice(9)).re.test(plain.split("/", 1)[0]);
 	const re = modelPattern(pattern.startsWith("model:") ? pattern.slice(6) : pattern);
-	return re.test(plain) || ((!model.verbatimPlain || model.routed !== model.plain) && re.test(model.routed.replace(THINKING_RE, "")));
+	return re.test(model.routed.replace(THINKING_RE, "")) || re.test(plain);
 }
 
 function matchesAny(patterns: readonly string[], model: ModelName): boolean {

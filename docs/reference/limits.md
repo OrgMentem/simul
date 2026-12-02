@@ -72,7 +72,7 @@ See [Spheres in omp](../guide/spheres-in-omp.md) for what the extension applies.
 - A write to a new path in a sphere does not add its denials.
 - A read of an isolated task's copy counts as a read of the source path only in the main session or a normal subagent.
 - A tool call in an isolated task does not count as a touch. The task keeps the policy it received when it started.
-- A normal subagent in a worker thread follows its parent's tool denies: a later touch in the parent reaches it at its next tool call. If it cannot read its parent's policy, it keeps the denies it got when it started. The subagent's own tool calls do not narrow the policy.
+- A normal subagent in a worker thread follows its parent's tool denies. A later touch in the parent reaches the subagent at its next tool call. If the subagent cannot read the newer policy, it keeps the last policy it read. The subagent's own tool calls do not narrow the policy.
 
 ## Other windows and agent detection
 

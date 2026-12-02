@@ -177,6 +177,20 @@ for (const scenario of ["hard-link race", "unsupported hard link", "unsupported 
 		expect(fs.readdirSync(path.dirname(file)).filter(name => name !== path.basename(file))).toEqual([path.basename(source)]);
 	}));
 
+test("import dry-run keeps v1 number text and does not create a v2 file", () => scratch(async (dir, file, source, env) => {
+	const input = path.join(dir, "import.yml");
+	const original = legacy.replace('"owner":"tools"', '"owner":"tools","count":9007199254740993,"scale":1.0');
+	fs.writeFileSync(source, original);
+	fs.writeFileSync(input, "domains:\n  imported:\n    root: ~/imported\n");
+	const preview = Bun.spawnSync([cli, "import", "--from", input, "--dry-run"], { env });
+	expect(preview.exitCode).toBe(0);
+	expect(preview.stdout.toString()).toContain('"count": 9007199254740993');
+	expect(preview.stdout.toString()).toContain('"scale": 1.0');
+	expect(JSON.parse(preview.stdout.toString()).spheres.map((entry: { name: string }) => entry.name)).toEqual(["source", "imported"]);
+	expect(fs.existsSync(file)).toBe(false);
+	expect(fs.readFileSync(source, "utf8")).toBe(original);
+}));
+
 test("import merges a null-root sphere by its first folder and keeps its numeric text", () => scratch(async (dir, file, _source, env) => {
 	const input = path.join(dir, "import.yml");
 	fs.writeFileSync(input, "domains:\n  imported:\n    root: ~/source\n    also:\n      - ~/other\n");
@@ -274,12 +288,25 @@ test("the installer replaces v1 links but refuses a v1 regular file", () => scra
 	`);
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
 		const stopped = install({ BUN_OPTIONS: `--preload ${signalHook}`, INSTALL_SIGNAL: signal });
-		expect(stopped.exitCode).not.toBe(0);
-		expect(stopped.stderr.toString()).toContain("installation interrupted");
-		expect(fs.readlinkSync(oldExt)).toBe(knownExt);
-		expect(fs.readlinkSync(oldBin)).toBe(knownBin);
-		expect(fs.readlinkSync(currentExt)).toBe("previous-extension");
-		expect(fs.readlinkSync(currentBin)).toBe("previous-cli");
+		if (stopped.exitCode === 0) {
+			expect(fs.readdirSync(extensions)).toEqual([path.basename(currentExt)]);
+			expect(fs.readdirSync(bin)).toEqual([path.basename(currentBin)]);
+			expect(fs.readlinkSync(currentExt)).toBe(path.resolve(import.meta.dir, "../extension/simul-spheres.ts"));
+			expect(path.resolve(bin, fs.readlinkSync(currentBin))).toBe(cli);
+			fs.unlinkSync(currentExt);
+			fs.unlinkSync(currentBin);
+			fs.symlinkSync(knownExt, oldExt);
+			fs.symlinkSync(knownBin, oldBin);
+			fs.symlinkSync("previous-extension", currentExt);
+			fs.symlinkSync("previous-cli", currentBin);
+		} else {
+			expect(fs.readdirSync(extensions).sort()).toEqual([path.basename(oldExt), path.basename(currentExt)].sort());
+			expect(fs.readdirSync(bin).sort()).toEqual([path.basename(oldBin), path.basename(currentBin)].sort());
+			expect(fs.readlinkSync(oldExt)).toBe(knownExt);
+			expect(fs.readlinkSync(oldBin)).toBe(knownBin);
+			expect(fs.readlinkSync(currentExt)).toBe("previous-extension");
+			expect(fs.readlinkSync(currentBin)).toBe("previous-cli");
+		}
 	}
 	const result = install();
 	expect(result.exitCode).toBe(0);

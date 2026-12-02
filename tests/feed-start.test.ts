@@ -21,12 +21,13 @@ const config = path.join(dir, "config");
 process.env.XDG_CONFIG_HOME = config;
 const policyKey = Symbol.for("simul-spheres.policy");
 const globals = globalThis as typeof globalThis & { [policyKey]?: {
-	version: number; binding: object; cwd: string; state: string; reason?: string; modelAllowed(plain: string, routed?: string): boolean;
+	version: number; binding: object; cwd: string; state: string; reason?: string; settled?: Promise<void>;
+	modelAllowed(plain: string, routed?: string): boolean;
 } };
 const previousPolicy = globals[policyKey];
 delete globals[policyKey];
-function publishPolicy(state: string, reason?: string, modelAllowed: (plain: string, routed?: string) => boolean = () => true) {
-	globals[policyKey] = { version: 1, binding: {}, cwd: dir, state, reason, modelAllowed };
+function publishPolicy(state: string, reason?: string, modelAllowed: (plain: string, routed?: string) => boolean = () => true, settled?: Promise<void>) {
+	globals[policyKey] = { version: 1, binding: {}, cwd: dir, state, reason, modelAllowed, settled };
 }
 process.env.SIMUL_FEED_DIR = dir;
 // The pane's start: smol at a level that is no level, which is ignored.
@@ -61,6 +62,7 @@ const catalog: Record<string, Model> = {
 function harness(branch: Entry[] = []) {
 	const calls: string[] = [];
 	const notes: string[] = [];
+	let current: Model = catalog["fixture/opus"];
 	const api = {
 		on() {},
 		pi: { settings: { getModelRole: (role: string) => roles[role] } },
@@ -68,6 +70,7 @@ function harness(branch: Entry[] = []) {
 		async setModel(model: Model) {
 			calls.push(`model ${model.provider}/${model.id}`);
 			if (model.id === "nokey") return false;
+			current = model;
 			const upstream = model.compat?.openRouterRouting.only[0];
 			branch.push({ type: "model_change", role: "default", model: `${model.provider}/${model.id}${upstream ? `@${upstream}` : ""}` });
 			// The pinned fixture model cannot run the session's level: omp records a thinking change after the model.
@@ -78,6 +81,7 @@ function harness(branch: Entry[] = []) {
 		appendEntry(customType: string) { branch.push({ type: "custom", customType }); },
 	};
 	const ctx = {
+		get model() { return current; },
 		models: { resolve: (spec: string) => spec === "@smol" && roles.smol === undefined ? catalog["fixture/fable"] : catalog[spec] },
 		sessionManager: {
 			getBranch: () => branch,
@@ -90,7 +94,7 @@ function harness(branch: Entry[] = []) {
 
 try {
 	// After the env above: the module reads its feed folder and start once, at load.
-	const { default: install, startOn, startSelection } = await import("../omp/simul-feed.ts");
+	const { default: install, startOn } = await import("../omp/simul-feed.ts");
 	assert.equal(process.env.SIMUL_START_MODEL, undefined, "the start model leaves the environment at load");
 	assert.equal(process.env.SIMUL_START_THINKING, undefined, "so does the start level");
 
@@ -113,7 +117,7 @@ try {
 
 	const run = async (start: { model: string | null; thinking: string | null }, branch: Entry[] = []) => {
 		const h = harness(branch);
-		await startOn(h.api as never, h.ctx as never, start, start.model === null ? null : startSelection(h.api as never, start.model));
+		await startOn(h.api as never, h.ctx as never, start);
 		return h;
 	};
 
@@ -196,48 +200,96 @@ try {
 		]);
 	}
 
+	const bindStart = async (tag: string, model: string, resolve?: (spec: string) => Model | undefined) => {
+		process.env.SIMUL_START_MODEL = model;
+		// The module reads the start model at load. Each session has its own module.
+		const { default: installFresh } = await import(`../omp/simul-feed.ts?start=${tag}`);
+		const { api, ctx, calls, notes } = harness([{ type: "model_change" }]);
+		const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+		const timeouts = new Map<number, { ms: number; fn: () => void }>();
+		let nextTimer = 0;
+		installFresh({
+			...api,
+			on(name: string, handler: (event: unknown, ctx: unknown) => unknown) { handlers.set(name, handler); },
+		});
+		const live = {
+			...ctx, get model() { return ctx.model; },
+			models: resolve ? { resolve } : ctx.models, mode: "tui", agent: { kind: "main" }, cwd: dir,
+			sessionManager: { ...ctx.sessionManager, getSessionId: () => tag },
+			setTimeout(fn: () => void, ms: number) { timeouts.set(++nextTimer, { ms, fn }); return nextTimer; },
+			setInterval: () => 0,
+			clearTimer(id: number) { timeouts.delete(id); },
+		};
+		const fire = (ms: number) => {
+			// The stale-file sweep also uses 5 s. The start cap is the later timer.
+			const timer = [...timeouts].findLast(([, entry]) => entry.ms === ms);
+			assert.ok(timer, `missing timer for ${ms} ms`);
+			timeouts.delete(timer[0]);
+			timer[1].fn();
+		};
+		return { calls, notes, fire, emit: (event: string) => handlers.get(event)!({}, live), file: path.join(dir, `${tag}.json`) };
+	};
+
 	for (const nested of [false, true]) {
 		for (const policyFirst of [true, false]) {
-			roles.quick = nested ? "@indirect" : "fixture/opus";
+			const smol = roles.smol;
+			delete roles.smol;
+			roles.quick = nested ? "@indirect" : "@smol";
 			roles.indirect = "@chooser";
 			roles.chooser = "fixture/opus";
-			process.env.SIMUL_START_MODEL = "quick";
-			// Each order gets a fresh module because it reads the start model at load.
-			const { default: installFresh } = await import(`../omp/simul-feed.ts?nested=${nested}&policy-first=${policyFirst}`);
-			const { api, ctx, calls, notes } = harness([{ type: "model_change" }]);
-			let start: ((event: unknown, ctx: unknown) => unknown) | undefined;
-			installFresh({
-				...api,
-				on(name: string, handler: (event: unknown, ctx: unknown) => unknown) { if (name === "session_start") start = handler; },
-			});
-			// Like omp, a resolver that receives an alias follows the live role values.
-			const resolve = (selector: string): Model | undefined =>
-				selector.startsWith("@") ? resolve(roles[selector.slice(1)]) : catalog[selector];
-			const live = {
-				...ctx, models: { resolve }, mode: "tui", agent: { kind: "main" }, cwd: dir,
-				setTimeout: () => 0, setInterval: () => 0, clearTimer() {},
+			// An unset @smol falls back to omp's built-in default. A configured alias follows the live role.
+			const resolve = (spec: string): Model | undefined => spec.startsWith("@")
+				? resolve(roles[spec.slice(1)] ?? "fixture/opus") : catalog[spec];
+			const p = await bindStart(`order-${nested}-${policyFirst}`, "quick", resolve);
+			const settled = Promise.withResolvers<void>();
+			publishPolicy("applied", undefined, plain => plain !== "fixture/opus", settled.promise);
+			const rewriteRole = () => {
+				roles[nested ? "chooser" : "smol"] = "fixture/sol";
+				settled.resolve();
 			};
-			publishPolicy("applied", undefined, ref => ref !== "fixture/opus");
-			const rewrittenRole = nested ? "chooser" : "quick";
-			if (policyFirst) roles[rewrittenRole] = "fixture/sol";
-			await start!({}, live);
-			if (!policyFirst) roles[rewrittenRole] = "fixture/sol";
-			assert.deepEqual(calls, [], `the denied role must not start on its retry candidate (nested: ${nested}, policy first: ${policyFirst})`);
-			assert.match(notes[0] ?? "", /sphere policy denies all resolved candidates/);
+			if (policyFirst) rewriteRole();
+			assert.equal(p.emit("session_start"), undefined, "the feed must let the next session_start handler run");
+			p.fire(250);
+			assert.equal(fs.existsSync(p.file), false, "the first write waits for the model choice");
+			if (!policyFirst) {
+				assert.deepEqual(p.calls, [], "the feed must wait for the policy to rewrite the role");
+				rewriteRole();
+			}
+			await p.emit("before_agent_start");
+			assert.deepEqual(p.calls, ["model fixture/sol", "entry fixture/sol quick"], `nested: ${nested}, policy first: ${policyFirst}`);
+			assert.deepEqual(p.notes, []);
+			p.fire(250);
+			assert.equal(JSON.parse(fs.readFileSync(p.file, "utf8")).model, "fixture/sol", "the first write has the chosen model");
+			roles.smol = smol;
 		}
 	}
+
+	const slowPolicy = await bindStart("slow-policy", "smol");
+	publishPolicy("applied", undefined, undefined, new Promise<void>(() => {}));
+	assert.equal(slowPolicy.emit("session_start"), undefined);
+	const ready = slowPolicy.emit("before_agent_start");
+	assert.deepEqual(slowPolicy.calls, []);
+	slowPolicy.fire(5000);
+	await ready;
+	assert.deepEqual(slowPolicy.calls, ["model fixture/sol", "entry fixture/sol smol", "level auto"], "the 5 s timer releases the choice");
+
+	const closing = await bindStart("closing", "smol");
+	const settled = Promise.withResolvers<void>();
+	publishPolicy("applied", undefined, undefined, settled.promise);
+	assert.equal(closing.emit("session_start"), undefined);
+	const closed = closing.emit("before_agent_start");
+	closing.emit("session_shutdown");
+	settled.resolve();
+	await closed;
+	assert.deepEqual(closing.calls, [], "a closed session cannot choose a model");
+	assert.equal(fs.existsSync(closing.file), false);
+
+	const oldBridge = await bindStart("old-bridge", "routed");
+	publishPolicy("applied");
+	await oldBridge.emit("session_start");
+	assert.deepEqual(oldBridge.calls, ["model router/sonnet", "entry router/sonnet@anthropic routed", "level high"],
+		"a bridge without a settlement promise does not defer a pinned start");
 	delete globals[policyKey];
-	roles.cycle = "@loop, @smol:high";
-	roles.loop = "pi/cycle";
-	h = await run({ model: "cycle", thinking: null });
-	assert.deepEqual(h.calls, ["model fixture/sol", "entry fixture/sol cycle", "level high"],
-		"a cycle does not block the next alias or its level");
-	for (let i = 0; i < 32; i++) roles[`deep-${i}`] = `@deep-${i + 1}`;
-	roles["deep-32"] = "fixture/opus";
-	roles.deep = "@deep-0, fixture/sol";
-	h = await run({ model: "deep", thinking: null });
-	assert.deepEqual(h.calls, ["model fixture/sol", "entry fixture/sol deep"],
-		"an alias chain beyond the depth limit does not block the next selector");
 
 	const startFeed = async () => {
 		const { api, ctx } = harness();
@@ -303,7 +355,7 @@ try {
 	}
 	h = await run({ model: "smol", thinking: null }, [{ type: "model_change" }]);
 	h = harness(h.ctx.sessionManager.getBranch());
-	await startOn(h.api as never, h.ctx as never, { model: "slow", thinking: null }, startSelection(h.api as never, "slow"));
+	await startOn(h.api as never, h.ctx as never, { model: "slow", thinking: null });
 	assert.deepEqual(h.calls, [], "a second start of the same session (a restore before any prompt) does nothing");
 	console.log("ok   start: a restore, resume or fork keeps the session's own model and level");
 	h = await run({ model: "smol", thinking: "high" }, [{ type: "model_change" }, { type: "thinking_level_change" }]);

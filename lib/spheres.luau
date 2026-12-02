@@ -795,7 +795,7 @@ local function rename_references(tree: any, old: string, new: string?)
 	rename_editor_references(tree, old, new)
 end
 
-type InboundUse = { source: any, indices: { number }, remaining: any, duplicate: boolean, ambiguous: boolean }
+type InboundUse = { source: any, indices: { number }, remaining: any, duplicate: boolean, ambiguous: boolean, named: number }
 export type RemovedReferences = { placements: { string }, uses: { InboundUse } }
 
 local function same_source(node: any, source: any): boolean
@@ -838,9 +838,13 @@ local function references(tree: any, name: string, removed_at: number): RemovedR
 				local remaining = J.get(source, "also_use")
 				for i = #indices, 1, -1 do table.remove(remaining.items, indices[i]) end
 				J.del(source, "also_use")
+				local source_name = J.get(source, "name")
+				local named = 1
 				local duplicate, ambiguous = false, false
 				for j, other in nodes do
-					if j == at or j == removed_at or not same_source(other, source) then continue end
+					if j == at or j == removed_at or J.get(other, "name") ~= source_name then continue end
+					named += 1
+					if not same_source(other, source) then continue end
 					duplicate = true
 					if same_remaining(J.get(other, "also_use"), remaining, name) then
 						ambiguous = true
@@ -848,7 +852,7 @@ local function references(tree: any, name: string, removed_at: number): RemovedR
 					end
 				end
 				table.insert(refs.uses, { source = source, indices = indices, remaining = remaining,
-					duplicate = duplicate, ambiguous = ambiguous })
+					duplicate = duplicate, ambiguous = ambiguous, named = named })
 			end
 		end
 	end
@@ -858,7 +862,12 @@ end
 local function find_use(nodes: { any }, ref: InboundUse): any
 	if ref.ambiguous then return nil end
 	local exact, candidate, many = nil, nil, false
+	local source_name, named = J.get(ref.source, "name"), 0
 	for _, node in nodes do
+		if J.get(node, "name") ~= source_name then continue end
+		named += 1
+		-- A new row can match the snapshot of an original row that changed.
+		if named > ref.named then return nil end
 		if not same_source(node, ref.source) then continue end
 		local uses = J.get(node, "also_use")
 		if J.equal(uses, ref.remaining) then

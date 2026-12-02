@@ -146,13 +146,27 @@ ends it); `turn.steers` lists the message's envelope. Before 0.195.1 such a
 steer started a turn, so the steering agent became the sender of the rest of
 a turn you had prompted: when it took the receiver's reply, the finished
 receiver went to idle, not to Needs you. A steer you type (no envelope)
-still starts a turn; an agent message without an envelope (omp's own) is a
-hidden message. `turn.prompt_env` keeps its older meaning, the newest
+still starts a turn. An agent-attributed user message without an envelope
+is hidden. `turn.prompt_env` keeps its older meaning, the newest
 envelope the turn took, so older readers still see a joined message as
 taken. These are the transcript fold's
 rules, applied to the same messages as omp emits them (`message_end`), and at
 bind time to the session's own entries (so a resumed or reloaded session has
 its facts at once).
+
+
+A native omp message (`irc:incoming`) also starts a turn when it is the
+first message of a live omp run. The writer tracks the first message after
+`agent_start`, even before an assistant responds. It takes the text from
+`details.message`, not from omp's `<irc>` wrapper. `turn.start_irc` names
+the sender; `turn.start_env` stays absent. If this turn later takes a
+Simul message, `turn.prompt_env` and `turn.steers` still record that delivery.
+An omp message that opens a turn does not change Simul's open requests or
+cause an automatic report. Any later `irc:incoming` in the same run stays
+hidden, including one after a complete reply. The session file does not
+say whether the message woke omp or interrupted it, so the transcript
+reader and replay keep every `irc:incoming` hidden. After a restart, the
+reply reads as a later reply of the preceding turn until the next turn.
 
 A turn can hold several **replies** (complete ended messages, `stopReason`
 `"stop"` or `"length"`): after a reply, a hidden message can make omp go on
@@ -181,12 +195,13 @@ part of the work, not a kind.
 | `turn.prompt_env.expects_reply` | B | Whether the sender requests a reply. False never implies waiting. | edge `awaits` |
 | `turn.prompt_env.reply_to` | S? | Id of the message this message answers, with the same id syntax. | closes that edge |
 | `turn.start_env` | object? | The envelope of the prompt that began this turn, with the keys of `turn.prompt_env`; absent when that prompt had none (you began the turn). A steer never replaces it. Written with `turn.steers`. | `TurnFacts.prompt_env` |
+| `turn.start_irc` | object? | `{ id: S, from: S, label: S? }` for a native omp message that began a live turn. `id` and `from` are nonempty opaque strings, at most 64 code points each. `label` is a single line of at most 200 code points, absent when empty. | `TurnFacts.start_irc`, `Stream.start_irc` |
 | `turn.task` | S? | The request this turn works on, fixed when the turn began: `turn.start_env.id` when that envelope expects a reply, else the request that the hand it answers was about while that request still waits for a reply (§4.3, the report's `re:`): the writer records, for every hand this agent sends to a turn's sender (before any steer from that sender in the turn), the request that turn worked on, so the answer to a question, and the reply to an acknowledgement of that answer, both work on it; `null` when there is none, also for a turn you began and for a follow-up to a report that answered its request. A later hand that answers it does not clear it. Writers before 0.225.1 omit it. | `TurnFacts.task`: only a reply to it keeps a worker reported (`Links.prepare`) |
 | `turn.re_question` | B? | Whether the prompt that began this turn answers a question of this agent, fixed when the turn began (like `turn.task`; a steer never changes it): `true` when `turn.start_env.reply_to` names a hand of this session that expected a reply, `false` when it names one that expected none (a report, a reply or a message, the automatic report included: its id is known before the delivery waits for the receipt, and a `simul-answered` entry keeps it across a replay), `null` when there is no start envelope, no `reply_to`, or a hand id this writer does not know (the writer keeps its newest 64 hands). Writers before this field omit it. | `TurnFacts.re_question`: used by `Links` `request`: `false` makes the turn's request known: none (an answer to a report asks for nothing, and no request closed), unless `turn.task` names an open one |
 | `turn.steers` | object[] | Another agent's messages that omp took into this turn as steers (above), oldest first, at most 16 (the newest kept), each an envelope with the keys of `turn.prompt_env`. Each counts as delivered: a reply among them closes its request, a request among them is taken. Always sent, `[]` when there are none; writers before 0.195.1 omit it, and their `turn.prompt_env` began the turn. Resets with `turn.hands`. | `TurnFacts.steers` |
 | `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended. | `Transcript.say(pane)` |
 | `turn.work` | object? | Optional whole-turn tally: `{ kinds: [{ name: S, n: N }], calls: N, failed: N, thoughts: N }`. See the rules below. | `Transcript.work(pane)` |
-| `turn.prompt` | S? | The user prompt that began this turn, text parts joined with `\n`, clipped to 2 000 code points; the size guard can cut it to 400 and then 80 (§6), and never removes it. | `Transcript.stream(pane).prompt` |
+| `turn.prompt` | S? | The prompt that began this turn: text parts joined with `\n`, or `details.message` for an omp message. The writer clips it to 2 000 code points; the size guard can cut it to 400 and then 80 (§6), and never removes it. | `Transcript.stream(pane).prompt` |
 | `turn.answers` | object[]? | The user's newest `ask` answers in this turn, one per named form field in form order, at most 8: `{ question: S, answer: S }` as omp's result `details.answers` gives them (a multi-select's labels joined with `, `, free text as `Other: …`, `""` when left empty), question ≤ 600 and answer ≤ 600 code points. A password field's answer is masked as `•` (at most 12). Sent only when this turn showed the `ask` call (its form names the password fields). An omp before HTML forms gives `{ question, selectedOptions, customInput }` (or `results` of those), mapped to the same rows. `[]` until one is answered. Writers before 0.81.1 omit the field: the reader then requests transcript detail and takes the answers the transcript read after `turn.started_at`. | `Stream.answers` |
 | `turn.answers_at` | T? | When `turn.answers` arrived. | `Stream.answers_at` |
 | `turn.answers_timed_out` | B? | True when omp's timeout submitted the form's preselected values, not the user. | `Stream.answers_timed_out` |
@@ -573,7 +588,8 @@ and the masked answers come only from there.
 | host `Link.version = cache.runtime_version(entries)` | `omp_version` |
 | host `Link.written = cache.written(entries)` | `written_at` |
 | host `Link.changed`, `size`, `mtime`, `xseen`, `xat`, `read`, `level` | not needed: `rev` and `changed_at` |
-| host `Link.facts` (`Contracts.TurnFacts`) | `{ at = read time, turn = turn.last.id, turn_at = turn.last.at, text = turn.last.text, progress = todo.progress, tool = { name = tool.name, target = tool.target }, step = the current step derived from turn.items, handoffs = turn.hands, turn_started = turn.started_at, prompt_from = turn.prompt_from, prompt_env = turn.start_env when turn.steers is present, else turn.prompt_env, steers = turn.steers when it is not empty, dialog = dialog, omp_session = session_id, lineage = lineage, task = turn.task }`; keep `reason` from the previous facts while `turn` is unchanged, as `Transcript.parse` does; keep `handoffs` from the previous facts while `turn.hands` is absent and `turn_started` is unchanged, and `prompt_env` while the writer sends no `turn.steers`, the new one is absent and `turn_started` is unchanged |
+| host `Link.facts` (`Contracts.TurnFacts`) | `{ at = read time, turn = turn.last.id, turn_at = turn.last.at, text = turn.last.text, progress = todo.progress, tool = { name = tool.name, target = tool.target }, step = the current step derived from turn.items, handoffs = turn.hands, turn_started = turn.started_at, prompt_from = turn.prompt_from, start_irc = turn.start_irc, prompt_env = turn.start_env when turn.steers is present, else turn.prompt_env, steers = turn.steers when it is not empty, dialog = dialog, omp_session = session_id, lineage = lineage, task = turn.task }`; keep `reason` from the previous facts while `turn` is unchanged, as `Transcript.parse` does; keep `handoffs` from the previous facts while `turn.hands` is absent and `turn_started` is unchanged, and `prompt_env` while the writer sends no `turn.steers` or `turn.start_irc`, the new one is absent and `turn_started` is unchanged |
+| `Transcript.stream(pane).start_irc` | `turn.start_irc`; the bubble names `label`, else `Agent <from>`, and shows the body without looking for local attachments. |
 | `Transcript.turn_replies(pane)` (the phrase rules and the classifier's blocks) | `turn.replies` (`tail`, `after`), then `turn.last.final_tail` with `turn.last.after` |
 | `Transcript.final_text(pane)` (open card) | `turn.last.final_tail` when `final_chars <= 6000`; else the transcript (§8) |
 | `Transcript.earlier(pane)` (open card) | `turn.replies` and `turn.last.after`; a reply whose `tail` is shorter than `chars` (or `null`) asks for the transcript (§8), whose whole replies stand in once its fold reached the same `turn.last.id` with as many replies. A `null` tail (the size guard) keeps the turn from the classifier until then. |

@@ -235,6 +235,34 @@ local function exact(ledger, id)
 	return nil
 end
 
+
+do
+	local agents = {
+		agent(1, "idle", 10, "LEAD", {}, "awaits"),
+		spawned(agent(2, "working", 11, "WORKER"), 1),
+	}
+	local direct = step(agents, nil, 12)
+	agents[1].hands = { { to = 2, at = 20 }, { to = 2, at = 21, id = "exact-ask", expects_reply = true } }
+	agents[2].turn_started = 22
+	agents[2].start_irc = { id = "wake", from = "412/Helper" }
+	local woke, _, list = step(agents, direct, 23)
+	local legacy = exact(woke, nil)
+	check("an IRC wake leaves the earlier user cut and does not infer a sender pane",
+		agents[2].user_prompt_at == 11 and agents[2].prompt_sender == nil and woke.turns["2"].cut == 11)
+	check("an IRC wake does not take a legacy message or an exact request",
+		legacy ~= nil and legacy.to_turn == nil and L.edge(legacy, agents, 23) == "queued"
+		and exact(woke, "exact-ask").to_turn == nil)
+	check("IRC provenance does not change the worker's crew", #list.crews == 1 and list.crews[1].root == 1)
+	agents[2].steers = { envelope("exact-ask", 1, true) }
+	local taken = step(agents, woke, 24)
+	check("a Simul steer during the IRC turn still takes its exact request", exact(taken, "exact-ask").to_turn == 22)
+	agents[2].turn_started, agents[2].steers = 25, nil
+	agents[2].start_irc = { id = "wake2", from = "412/Helper" }
+	local later = step(agents, taken, 26)
+	check("a later IRC wake does not close an already open request",
+		exact(later, "exact-ask").to_turn == 22 and agents[2].user_prompt_at == 11)
+end
+
 -- Exact provenance beats both a misleading sender prefix and a nearer timestamp.
 do
 	local agents = {
@@ -408,6 +436,11 @@ do
 	local states = { ["1"] = { state = "idle", at = 29 }, ["2"] = { state = "working", at = 21 } }
 	L.publish(api, facts, states, { true, true }, 30)
 	check("host publishes envelope facts without title matching", exact(ledger, "host-request").to_turn == 21 and ledger.turns["2"].env.id == "host-request")
+	facts[2].turn_started, facts[2].prompt_env = 35, nil
+	facts[2].start_irc = { id = "omp-wake", from = "456/Helper" }
+	L.publish(api, facts, states, { true, true }, 36)
+	check("host keeps the request open across an IRC wake", exact(ledger, "host-request") ~= nil
+		and exact(ledger, "host-request").to_turn == 21 and ledger.turns["2"].cut == nil)
 	facts[1].turn_started, facts[1].prompt_env = 41, envelope("host-reply", 2, false, "host-request")
 	facts[2].handoffs = { { to = 1, at = 40, id = "host-reply", expects_reply = false, reply_to = "host-request" } }
 	states["1"].state = "working"

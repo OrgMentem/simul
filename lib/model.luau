@@ -492,6 +492,7 @@ local function read_agent(v: any): C.Agent?
 		hands = read_hands(t.hands),
 		prompt_from = str(t.prompt_from),
 		prompt_env = read_prompt_env(t.prompt_env),
+		start_irc = C.read_start_irc(t.start_irc),
 		steers = read_steers(t.steers),
 		omp_session = if type(t.omp_session) == "string" and string.match(t.omp_session, "^[A-Za-z0-9._%-]+$") then t.omp_session else nil,
 		lineage = C.read_lineage(t.lineage),

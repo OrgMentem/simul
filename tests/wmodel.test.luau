@@ -44,6 +44,7 @@ local function build(agents: { simul.Agent }, facts: { [number]: C.TurnFacts }?,
 		local f = if facts then facts[a.pane] else nil
 		if f then
 			a.hands, a.turn_started, a.prompt_from = f.handoffs or a.hands, f.turn_started or a.turn_started, f.prompt_from or a.prompt_from
+			a.start_irc = f.start_irc
 			a.intent_kind = if f.reason then f.reason.kind else a.intent_kind
 		end
 	end
@@ -619,6 +620,23 @@ do
 	local loop_a = build({ finished(1, NOW - 100, { hands = { { to = 2, at = NOW - 30 } } }), mk(2, "working", NOW - 100) })
 	local loop_b = build({ finished(1, NOW - 100), mk(2, "working", NOW - 100) })
 	check("the key changes when a message joins a crew", WModel.key(loop_a) ~= WModel.key(loop_b))
+end
+
+
+do
+	local function pair(): { simul.Agent }
+		return {
+			finished(1, NOW - 100, { hands = { { to = 2, at = NOW - 3 } } }),
+			mk(2, "working", NOW - 2, { turn_started = NOW - 2 }),
+		}
+	end
+	local facts = tf({ start_irc = { id = "notice", from = "412/Helper" } })
+	local with_irc = build(pair(), { [2] = facts })
+	local legacy = build(pair())
+	check("window keeps IRC provenance and does not assign a sender pane",
+		legacy.agents[2].prompt_sender == 1 and with_irc.agents[2].prompt_sender == nil
+		and with_irc.agents[2].start_irc ~= nil and with_irc.agents[2].start_irc.from == "412/Helper"
+		and WModel.key(with_irc) ~= WModel.key(legacy))
 end
 
 -- The places: the projects of the window's Tern sessions.

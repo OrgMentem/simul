@@ -249,6 +249,7 @@ function Feed.validate(value: any, path: string): Value?
 		or not optional(turn.prompt_env, Feed.prompt_env) or not optional(turn.start_env, Feed.prompt_env)
 		or not optional(turn.work, work) or not optional(turn.task, Feed.message_id)
 		or not optional(turn.re_question, boolean) then return nil end
+	if turn.start_irc ~= nil and (C.read_start_irc(turn.start_irc) == nil or turn.start_env ~= nil or turn.started_at == nil) then return nil end
 	if (turn.prompt ~= nil and not bounded(turn.prompt, C.LIMIT.prompt))
 		or (turn.answers ~= nil and not array(turn.answers, C.LIMIT.answered, answer))
 		or not optional(turn.answers_at, number) or not optional(turn.answers_timed_out, boolean)
@@ -381,11 +382,13 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	-- for older readers. An older writer starts a turn at every prompt, so its
 	-- `prompt_env` began the turn (omp/FEED.md §4.3).
 	local steers = value.turn.steers
+	local start_irc = C.read_start_irc(value.turn.start_irc)
 	local facts: C.TurnFacts = {
 		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
 		text = if last then last.text else nil, progress = if todo then todo.progress else nil,
 		tool = value.tool, step = step, handoffs = value.turn.hands, turn_started = value.turn.started_at,
-		prompt_from = value.turn.prompt_from, prompt_env = if steers ~= nil then value.turn.start_env else value.turn.prompt_env,
+		prompt_from = value.turn.prompt_from, start_irc = start_irc,
+		prompt_env = if start_irc ~= nil then nil elseif steers ~= nil then value.turn.start_env else value.turn.prompt_env,
 		steers = if steers ~= nil and #steers > 0 then steers else nil, dialog = value.dialog, feed = value,
 		omp_session = value.session_id, lineage = C.read_lineage(value.lineage), task = value.turn.task,
 		re_question = value.turn.re_question,
@@ -393,7 +396,7 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	if value.turn.hands == nil and previous and previous.turn_started == facts.turn_started then
 		facts.handoffs = previous.handoffs
 	end
-	if steers == nil and facts.prompt_env == nil and previous and previous.turn_started == facts.turn_started then
+	if start_irc == nil and steers == nil and facts.prompt_env == nil and previous and previous.turn_started == facts.turn_started then
 		facts.prompt_env = previous.prompt_env
 	end
 	if previous and facts.turn == previous.turn then facts.reason = previous.reason end

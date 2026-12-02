@@ -66,6 +66,11 @@ do
 		tagged.agents[2].window = 7
 		local read = Model.read(tagged)
 		check("read: an agent of another window keeps its window name, a wrong type drops it", read ~= nil and read.agents[1].window == "2" and read.agents[2].window == nil and list.agents[1].window == nil)
+		tagged.agents[1].start_irc = { id = "note:42", from = "412/Helper", label = "Helper" }
+		tagged.agents[2].start_irc = { id = "broken", from = "" }
+		local irc = Model.read(tagged)
+		check("read: valid IRC origin survives across windows and malformed origin drops",
+			irc ~= nil and irc.agents[1].start_irc ~= nil and irc.agents[1].start_irc.label == "Helper" and irc.agents[2].start_irc == nil)
 		local dialog = list.agents[1].dialog
 		check("read: a dialog keeps its options", dialog ~= nil and #dialog.options == 2)
 		local outdated = list.agents[8].omp

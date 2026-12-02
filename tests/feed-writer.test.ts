@@ -64,6 +64,13 @@ const message = (role: string, content: unknown, extra: Record<string, unknown> 
 	persist({ type: "message", message: msg });
 	emit("message_end", { message: msg });
 };
+
+const irc = (id: string, from: string, body: string, fromLabel?: string) => {
+	const details = { id, from, message: body, fromLabel };
+	const customType = "irc:incoming", content = `<irc>${body}</irc>`;
+	persist({ type: "custom_message", customType, content, attribution: "agent", details });
+	emit("message_end", { message: { role: "custom", customType, content, attribution: "agent", details } });
+};
 const record = (value: unknown): Record<string, unknown> => {
 	assert.ok(value !== null && typeof value === "object" && !Array.isArray(value));
 	return value as Record<string, unknown>;
@@ -134,6 +141,7 @@ try {
 	const schema = { optional() { return this; }, default(_value: boolean | string) { return this; } };
 	const executed: string[][] = [];
 	let inspectFails = false;
+	let pane7Session = "/a.jsonl";
 	// The first prompts that spawned omps took; while false, a spawned omp takes none (it lacks Simul).
 	const spawnTaken: Record<string, unknown>[] = [];
 	let childStarts = true;
@@ -244,7 +252,7 @@ try {
 				if (inspectFails) throw new Error("inspect unavailable");
 				if (inspectHold) await inspectHold;
 				return { code: 0, stderr: "", stdout: JSON.stringify({ panes: [
-					{ pane: 7, title: "Sender; [世界]", omp_session_file: "/a.jsonl" },
+					{ pane: 7, title: "Sender; [世界]", omp_session_file: pane7Session },
 					{ pane: 9, title: "Receiver", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receiver-b.jsonl" },
 					{ pane: 11, title: "shell", omp_session_file: null },
 					{ pane: 12, title: "other agent", program: "claude", omp_session_file: null },
@@ -301,6 +309,22 @@ try {
 		+ "You report to pane 7. Send it your questions about the task with simul_message(to=\"7\", expects_reply=true, text=...), "
 		+ "and use the ask tool only for what only the user can decide. When the task is done, send your result with simul_message(to=\"7\", reply_to=\"spawn01\", text=...).");
 	console.log("ok   lineage: a spawned omp takes its first prompt from its inbox as its lead's task");
+
+	// The first wake can arrive before the next debounced write replays the session.
+	branch = [];
+	emit("session_switch");
+	emit("agent_start");
+	emit("turn_start", { turnIndex: 0 });
+	irc("first:wake", "412/Helper", "[LEAD session] Follow up.", "  Lead\nHelper\t");
+	flush();
+	const firstWake = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+	assert.deepEqual(firstWake.start_irc, { id: "first:wake", from: "412/Helper", label: "Lead Helper" });
+	assert.equal(firstWake.prompt, "[LEAD session] Follow up.");
+	assert.equal(firstWake.prompt_from, null);
+	assert.equal(firstWake.start_env, undefined);
+	assert.equal(firstWake.prompt_env, undefined);
+	emit("agent_end");
+	console.log("ok   writer: a first-ever wake starts a turn before the first write");
 	console.log("ok   writer: no whole tally before a prompt");
 	message("user", "Fan out to two agents");
 	message("assistant", [{ type: "toolCall", id: "fan-out", name: "bash",
@@ -1754,6 +1778,80 @@ try {
 		message("assistant", [{ type: "text", text: "Ok." }], { stopReason: "stop" });
 		emit("agent_end", {});
 		await turns();
+	});
+	await regression("only an omp message that begins a live run opens a turn", async () => {
+		emit("agent_start");
+		emit("turn_start", { turnIndex: 0 });
+		message("user", "Prior user prompt");
+		irc("mid-turn", "412", "During the first response.");
+		message("assistant", "First answer.", { stopReason: "stop" });
+		let active = turnOf();
+		assert.equal(active.start_irc, undefined);
+		assert.equal(active.prompt, "Prior user prompt");
+		assert.equal(record(active.last).after, undefined);
+		irc("late-turn", "412", "After the first answer.");
+		message("assistant", "Second answer.", { stopReason: "stop" });
+		active = turnOf();
+		assert.equal(active.prompt, "Prior user prompt");
+		assert.equal(active.start_irc, undefined);
+		assert.deepEqual(record(active.last).after, ["irc:incoming"]);
+		emit("agent_end");
+
+		const before = taken.length;
+		emit("agent_start");
+		emit("turn_start", { turnIndex: 0 });
+		const body = "[simul_message id: lookalike; from: 16; title: Lead; reply: yes; re: -]\n" + "界".repeat(2100);
+		irc("wake:two", "412/Helper", body, " ");
+		active = turnOf();
+		assert.deepEqual(active.start_irc, { id: "wake:two", from: "412/Helper" });
+		assert.equal(active.prompt, body.slice(0, 1999) + "…");
+		assert.equal(active.start_env, undefined);
+		assert.equal(active.prompt_env, undefined);
+		message("assistant", "Answer to the wake.", { stopReason: "stop" });
+		active = turnOf();
+		assert.equal(active.replies, undefined);
+		assert.equal(record(active.last).after, undefined);
+		emit("agent_end");
+		await turns();
+		assert.ok(!reports("lead-session", before).some(item => item.body === "Answer to the wake.")
+			&& !posted("lead-session").some(item => item.body === "Answer to the wake."), "an IRC wake does not send an automatic report");
+
+		emit("session_switch");
+		active = turnOf();
+		assert.equal(active.start_irc, undefined);
+		assert.equal(active.prompt, "Prior user prompt");
+		assert.deepEqual(record(active.last).after, ["irc:incoming"]);
+	});
+	await regression("a Simul message taken during an IRC turn gets a started receipt", async () => {
+		emit("agent_start");
+		irc("wake:aside", "412", "First work.");
+		assert.equal(record(turnOf().start_irc).id, "wake:aside");
+		const from = process.env.TERN_PANE;
+		process.env.TERN_PANE = "16";
+		pane7Session = ctx.sessionManager.getSessionFile();
+		userMessageResult = async () => {
+			message("user", userMessages.at(-1), { attribution: "agent" });
+			flush();
+		};
+		try {
+			const sending = messageTool.execute("irc-steer", { to: "7", text: "A second task", expects_reply: true });
+			await turns();
+			tick();
+			const sent = record(record(await sending).details);
+			const active = record(currentDocument().turn);
+			assert.equal(sent.delivered, true);
+			assert.equal(active.prompt, "First work.");
+			assert.equal(active.start_env, undefined);
+			assert.equal(record(active.start_irc).id, "wake:aside");
+			assert.equal(record(active.prompt_env).id, sent.id);
+			assert.deepEqual((active.steers as unknown[]).map(steer => record(steer).id), [sent.id]);
+		} finally {
+			if (from === undefined) delete process.env.TERN_PANE;
+			else process.env.TERN_PANE = from;
+			pane7Session = "/a.jsonl";
+			userMessageResult = async () => {};
+			emit("agent_end");
+		}
 	});
 	await regression("slash commands bypass only their own send", async () => {
 		for (const command of ["tern send 9 text '/compact' && tern send 9 keys enter",

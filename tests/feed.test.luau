@@ -112,6 +112,33 @@ do
 	check("maximum id and absent reply validate", Feed.validate(value, PATH) ~= nil)
 end
 
+
+do
+	local value: any = sample()
+	value.turn.prompt_from = nil
+	value.turn.start_irc = { id = "notice:42", from = "423/Review", label = string.rep("界", 200) }
+	local steer = { id = "taken", from_pane = 7, from_title = "Lead", expects_reply = true }
+	value.turn.prompt_env, value.turn.steers = steer, { steer }
+	check("an IRC turn with a Simul steer validates", Feed.validate(value, PATH) ~= nil)
+	local facts = Feed.facts(value, NOW)
+	check("IRC origin projects independently from Simul steers", facts.start_irc ~= nil and facts.start_irc.id == "notice:42"
+		and facts.start_irc.from == "423/Review" and facts.prompt_env == nil and facts.steers[1] == steer)
+	value.turn.start_irc.label = nil
+	check("IRC sender label is optional", Feed.validate(value, PATH) ~= nil)
+	for _, bad in {
+		false, {}, { id = "", from = "423" }, { id = string.rep("x", 65), from = "423" },
+		{ id = "valid", from = "" }, { id = "valid", from = string.rep("界", 65) },
+		{ id = "valid", from = "423", label = "" }, { id = "valid", from = "423", label = "A\nB" },
+		{ id = "valid", from = "423", label = string.rep("界", 201) },
+	} do
+		value.turn.start_irc = bad
+		check("malformed IRC origin rejects the feed", Feed.validate(value, PATH) == nil)
+	end
+	value.turn.start_irc = { id = "valid", from = "423" }
+	value.turn.start_env = steer
+	check("an IRC turn cannot also start with a Simul envelope", Feed.validate(value, PATH) == nil)
+end
+
 -- A writer that folds another agent's steer into the running turn sends
 -- `turn.steers` and names the prompt that began the turn in `start_env`;
 -- its `prompt_env` is the newest envelope, for older readers. An older

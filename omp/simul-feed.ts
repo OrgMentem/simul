@@ -194,6 +194,7 @@ const PREFIX = new RegExp(`^${WS}*\\[([^\\]\\n]+) session\\]`);
 const HEADING = new RegExp(`^#+${WS}*`);
 
 type PromptEnv = { id: string; from_pane: number; from_title: string; expects_reply: boolean; reply_to?: string };
+type IrcStart = { id: string; from: string; label?: string };
 type Hand = { to: number; at: number; id?: string; expects_reply?: boolean; reply_to?: string; delivered?: true };
 type MessageArgs = { to: string; text: string; expects_reply?: boolean; reply_to?: string };
 // What a message is to its receiver (FEED.md §9): its envelope says so in words.
@@ -456,13 +457,14 @@ function promptEnv(text: string): PromptEnv | undefined {
 		expects_reply: match[4] === "yes", ...(match[5] === "-" ? {} : { reply_to: match[5] }) };
 }
 
-// Another agent's message that omp took into the running turn: its envelope,
-// else undefined. Such a message arrives as an aside (FEED.md §9) while the
-// turn works, or as a steer (`steering`, Simul before 0.213.0) at any point
-// of the turn. It belongs to the turn that runs, so the turn keeps the
-// prompt that began it and that prompt's sender (FEED.md §4.3).
-function agentSteer(message: Obj, working: boolean): PromptEnv | undefined {
-	return message.steering === true || (working && message.attribution === "agent") ? promptEnv(textOf(message.content)) : undefined;
+// An omp message opens a turn only when the live run begins with it (FEED.md §4.3).
+function ircOpening(message: Obj): { origin: IrcStart; body: string } | undefined {
+	if (message.role !== "custom" || message.customType !== "irc:incoming") return;
+	const details = obj(message.details);
+	const id = str(details?.id), from = str(details?.from), body = details?.message;
+	if (id === null || clip(id, 64) !== id || from === null || clip(from, 64) !== from || typeof body !== "string") return;
+	const label = typeof details?.fromLabel === "string" ? clip(details.fromLabel.replace(/[\s\u0085]+/g, " ").trim(), 200) : "";
+	return { origin: label === "" ? { id, from } : { id, from, label }, body };
 }
 
 // The prompt a receiver gives its omp for a message (FEED.md §9), built from
@@ -1512,11 +1514,10 @@ class Feed {
 
 	// Live state from lifecycle hooks.
 	agentActive = false;
-	// Whether the run that omp started (`agent_start`) has no model message
-	// yet; null until the first run of this binding (replayed messages). An
-	// agent's message after the run's first model message joins that run's
-	// turn: omp gives a run asides that arrive after its last reply too.
+	// A Simul message can open a live run until its first model message or
+	// an IRC message opens the turn. Null in replay, where we have no run hooks.
 	runFresh: boolean | null = null;
+	firstRunMessage = false;
 	stateName = "idle";
 	stateSince = nowS();
 	waits = new Map<string, Wait>();
@@ -1543,6 +1544,7 @@ class Feed {
 	working = true;
 	promptFrom: string | null = null;
 	promptEnv: PromptEnv | undefined;
+	startIrc: IrcStart | undefined;
 	// The request this turn works on (`task()` when the turn began), for
 	// readers: a later hand that answers it must not change it.
 	turnTask: string | undefined;
@@ -1685,6 +1687,8 @@ class Feed {
 		this.autoCompactionId = null;
 		this.retrying = false;
 		this.retryCancelled = false;
+		this.runFresh = null;
+		this.firstRunMessage = false;
 		this.subs.clear();
 		this.spawns = [];
 		this.taskLines.clear();
@@ -1706,6 +1710,7 @@ class Feed {
 		this.working = true;
 		this.promptFrom = null;
 		this.promptEnv = undefined;
+		this.startIrc = undefined;
 		this.turnTask = undefined;
 		this.steers = [];
 		this.steerSeq.clear();
@@ -1816,6 +1821,25 @@ class Feed {
 		this.askFile = null;
 	}
 
+	beginRun(): void {
+		// A first run can start before the initial debounced write. Replay
+		// before the opening message arrives, so the write cannot erase it.
+		this.#replayIfNeeded();
+		this.runFresh = true;
+		this.firstRunMessage = true;
+	}
+
+	liveMessage(message: Obj, at: number): void {
+		const first = this.firstRunMessage;
+		this.firstRunMessage = false;
+		const opening = first ? ircOpening(message) : undefined;
+		if (opening !== undefined) {
+			this.#refresh = null;
+			this.#startTurn(opening.body, at, undefined, opening.origin);
+			this.runFresh = false; // a Simul aside already has a turn to join
+		} else this.foldMessage(message, at, null);
+	}
+
 	// Fold (Transcript.parse, one message at a time) ---------------------------
 
 	foldMessage(message: Obj, at: number, entryId: string | null): void {
@@ -1836,7 +1860,11 @@ class Feed {
 	// keeps its prompt, its sender and its hands, and the message counts as
 	// delivered (`turn.steers`).
 	#foldUser(message: Obj, at: number): void {
-		const steer = this.turnStarted !== null ? agentSteer(message, this.runFresh === null ? this.working : !this.runFresh) : undefined;
+		const text = textOf(message.content);
+		const env = promptEnv(text);
+		const agent = message.attribution === "agent";
+		const running = this.runFresh === null ? this.working : !this.runFresh;
+		const steer = this.turnStarted !== null && (message.steering === true || (running && agent)) ? env : undefined;
 		if (steer !== undefined) {
 			this.steers = this.steers.filter(item => item.id !== steer.id);
 			this.steers.push(steer);
@@ -1849,15 +1877,18 @@ class Feed {
 			this.#wentOn("agent");
 			return;
 		}
-		const simulMessage = message.attribution === "agent" && promptEnv(textOf(message.content)) !== undefined;
-		if (message.synthetic === true || (message.attribution === "agent" && !simulMessage)) {
-			this.#wentOn(message.attribution === "agent" ? "agent" : "custom");
+		if (message.synthetic === true || (agent && env === undefined)) {
+			this.#wentOn(agent ? "agent" : "custom");
 			return;
 		}
+		this.#startTurn(text, at, env);
+	}
+
+	#startTurn(text: string, at: number, env?: PromptEnv, irc?: IrcStart): void {
 		this.#newReplies();
 		this.retryCancelled = false;
 		this.turnStarted = at;
-		this.prompt = clip(textOf(message.content), LIMIT.prompt);
+		this.prompt = clip(text, LIMIT.prompt);
 		this.answers = undefined;
 		this.answersAt = undefined;
 		this.answersTimedOut = false;
@@ -1868,7 +1899,8 @@ class Feed {
 		this.itemsWhole = true;
 		this.hands = [];
 		this.bashHands.clear();
-		this.promptEnv = promptEnv(textOf(message.content));
+		this.promptEnv = env;
+		this.startIrc = irc;
 		if (this.promptEnv !== undefined) this.#asked(this.promptEnv);
 		this.turnTask = this.task();
 		this.turnReQuestion = this.promptEnv?.reply_to !== undefined ? this.sent.get(this.promptEnv.reply_to) : undefined;
@@ -1883,7 +1915,7 @@ class Feed {
 		this.workKinds.clear();
 		this.workCalls.clear();
 		this.say = null;
-		this.promptFrom = PREFIX.exec(textOf(message.content))?.[1] ?? null;
+		this.promptFrom = irc === undefined ? PREFIX.exec(text)?.[1] ?? null : null;
 		if (this.promptFrom !== null && Buffer.byteLength(this.promptFrom) > 40) this.promptFrom = null;
 	}
 
@@ -2591,10 +2623,7 @@ class Feed {
 		if (this.closed) return;
 		const ctx = this.ctx;
 		const sm = ctx.sessionManager;
-		if (this.#needsReplay) {
-			this.#needsReplay = false;
-			this.#replay();
-		}
+		this.#replayIfNeeded();
 		this.#watchCacheRefresh();
 		if (this.#compactionDirty) this.#refreshCompaction();
 		this.#watchModel();
@@ -2846,6 +2875,12 @@ class Feed {
 		if (nowS() - last.ended_local > 5) last.id = last.ts !== null ? `ts:${last.ts}` : `at:${last.at}`;
 	}
 
+	#replayIfNeeded(): void {
+		if (!this.#needsReplay) return;
+		this.#needsReplay = false;
+		this.#replay();
+	}
+
 	// Rebuilds the folded facts from the session's own entries: after a
 	// resume, a switch, a branch, a reload or a late extension load.
 	#replay(): void {
@@ -3012,6 +3047,7 @@ class Feed {
 				// steers into the turn (FEED.md §4.3).
 				prompt_env: this.steers.at(-1) ?? this.promptEnv,
 				start_env: this.promptEnv,
+				start_irc: this.startIrc,
 				task: this.turnTask ?? null,
 				re_question: this.turnReQuestion ?? null,
 				steers: this.steers.map(steer => ({ ...steer })),
@@ -3112,6 +3148,7 @@ class Feed {
 		doc.rev = this.#rev;
 		doc.changed_at = round3(this.#changedAt);
 		let text = JSON.stringify(doc);
+		const cutPrompt = doc.turn.start_irc === undefined ? clipPrompt : clip;
 		const steps: Array<() => void> = [
 			() => { for (const item of doc.turn.items) delete item.out; },
 			() => { for (const item of doc.turn.items) if (item.k === "think") delete item.text; },
@@ -3158,13 +3195,13 @@ class Feed {
 			() => { delete doc.turn.hands; }, // unknown, never a truncated fan-out; transcript fallback supplies it
 			() => { for (const job of doc.jobs ?? []) delete job.command; },
 			// Cut before any drop: the prompt's head (its message envelope, its first lines) is what the card shows.
-			() => { if (typeof doc.turn.prompt === "string") doc.turn.prompt = clipPrompt(doc.turn.prompt, PROMPT_SHED); },
+			() => { if (typeof doc.turn.prompt === "string") doc.turn.prompt = cutPrompt(doc.turn.prompt, PROMPT_SHED); },
 			// A missing field is what an older writer sends: the reader takes the answers from the transcript.
 			() => { delete doc.turn.answers; delete doc.turn.answers_at; delete doc.turn.answers_timed_out; delete doc.turn.answers_cancelled; },
 			() => { doc.commands = null; }, // unknown: the reader treats null as no catalog
 			() => { doc.models = null; }, // no prices: the cold-return catalog takes another feed's, or its own read
 			// The prompt is never dropped: its head still names the turn when nothing else fits.
-			() => { if (typeof doc.turn.prompt === "string") doc.turn.prompt = clipPrompt(doc.turn.prompt, PROMPT_LAST); },
+			() => { if (typeof doc.turn.prompt === "string") doc.turn.prompt = cutPrompt(doc.turn.prompt, PROMPT_LAST); },
 		];
 		for (const step of steps) {
 			if (Buffer.byteLength(text) <= MAX_BYTES) break;
@@ -3195,6 +3232,7 @@ type FeedDoc = {
 		items_omitted: number;
 		hands?: Array<{ to: number; at: number }>;
 		prompt?: unknown;
+		start_irc?: IrcStart;
 		answers?: unknown;
 		answers_at?: unknown;
 		answers_timed_out?: unknown;
@@ -3873,7 +3911,7 @@ export default function simulFeed(pi: FeedApi) {
 			// A prompt from the inbox started its turn: the next message may go (a steer now).
 			inboxTaking = 0;
 			feed.run = { started_at: nowS(), ended_at: null, will_continue: false };
-			feed.runFresh = true;
+			feed.beginRun();
 			feed.setState();
 			feed.dirty();
 		} else if (r === "sub") {
@@ -3888,6 +3926,7 @@ export default function simulFeed(pi: FeedApi) {
 		const r = bind(ctx);
 		const willContinue = event.willContinue === true;
 		if (r === "main" && feed !== undefined && !feed.closed) {
+			feed.firstRunMessage = false;
 			feed.run.ended_at = nowS();
 			feed.run.will_continue = willContinue;
 			if (!willContinue) {
@@ -4187,7 +4226,7 @@ export default function simulFeed(pi: FeedApi) {
 		const r = bind(ctx);
 		const message = obj(event.message);
 		if (r === "main" && feed !== undefined && !feed.closed) {
-			if (message) feed.foldMessage(message, nowS(), null);
+			if (message) feed.liveMessage(message, nowS());
 			if (message?.role === "user") feed.compactionChanged();
 			feed.dirty();
 		} else if (r === "sub" && message?.role === "toolResult" && Object.hasOwn(SIMUL_TOOLS, String(message.toolName)) && message.isError !== true) {

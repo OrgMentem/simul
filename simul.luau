@@ -90,6 +90,7 @@ export type Agent = {
 	turn_started: number?,
 	prompt_from: string?,
 	prompt_env: Contracts.PromptEnv?,
+	start_irc: Contracts.IrcStart?,
 	steers: { Contracts.PromptEnv }?,
 	task: string?, -- TurnFacts.task: the request this turn works on
 	re_question: boolean?, -- TurnFacts.re_question
@@ -966,7 +967,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 			pane = a.pane, title = a.name, project = a.project, cwd = a.cwd, state = a.state :: Contracts.State,
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,
 			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn, handing_off = a.handing_off,
-			prompt_env = a.prompt_env, steers = a.steers, task = a.task, re_question = a.re_question,
+			prompt_env = a.prompt_env, start_irc = a.start_irc, steers = a.steers, task = a.task, re_question = a.re_question,
 			omp_session = a.omp_session, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
 			reason = if a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" } else nil,
 		}

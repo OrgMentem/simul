@@ -1326,7 +1326,7 @@ kick_classify = function()
 		local facts = if link ~= nil then link.facts else nil
 		local replies = Transcript.turn_replies(best_pane)
 		local model = classify_model()
-		if link ~= nil and facts ~= nil and facts.turn == best.turn and replies ~= nil and model ~= nil and wants_transcript(best_pane, link, best.turn) then
+		if link ~= nil and facts ~= nil and facts.turn == best.turn and facts.start_irc == nil and replies ~= nil and model ~= nil and wants_transcript(best_pane, link, best.turn) then
 			link.want_blocks, link.xseen = best.turn, nil
 			best.wait = true
 			kick_extract()
@@ -1339,9 +1339,10 @@ kick_classify = function()
 		end
 		pending[best_pane] = nil
 		if facts ~= nil and facts.turn == best.turn and replies ~= nil then
-			local input = if model ~= nil then Transcript.classify_input(best_pane, Reasons.who(facts.prompt_env ~= nil or facts.prompt_from ~= nil)) else nil
+			local from_agent = facts.start_irc ~= nil or facts.prompt_env ~= nil or facts.prompt_from ~= nil
+			local input = if model ~= nil then Transcript.classify_input(best_pane, Reasons.who(from_agent)) else nil
 			if model ~= nil and input ~= nil then
-				if link ~= nil and link.feed_fresh and not Transcript.blocks_ready(best_pane) and logged_turn[best_pane] ~= best.turn then
+				if facts.start_irc == nil and link ~= nil and link.feed_fresh and not Transcript.blocks_ready(best_pane) and logged_turn[best_pane] ~= best.turn then
 					logged_turn[best_pane] = best.turn
 					tern.log.warn("simul host: classifier input is the feed's reply ends only; the transcript did not reach the turn's last message", best_pane)
 				end

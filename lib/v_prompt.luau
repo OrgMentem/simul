@@ -182,18 +182,28 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		end
 		local clipped = U.clipped(prompt, C.LIMIT.prompt)
 		-- Agent prompts name their sender and omit the transport metadata.
-		local envelope = Transcript.envelope(prompt)
-		local from = Transcript.prefix(prompt)
-		if envelope ~= nil then
-			from = if string.find(envelope.from_title, "%S") then envelope.from_title else "Pane " .. envelope.from_pane
-			prompt = Transcript.message_body(prompt) or ""
-		elseif from ~= nil then
-			prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
+		local irc = stream.start_irc
+		local from: string?
+		if irc ~= nil then
+			from = irc.label or ("Agent " .. irc.from)
+		else
+			local envelope = Transcript.envelope(prompt)
+			if envelope ~= nil then
+				from = if string.find(envelope.from_title, "%S") then envelope.from_title else "Pane " .. envelope.from_pane
+				prompt = Transcript.message_body(prompt) or ""
+			else
+				from = Transcript.prefix(prompt)
+				if from ~= nil then prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1) end
+			end
 		end
 		-- The images it names show as thumbnails over the bubble, in place of
 		-- their `@` paths (lib/images.luau).
-		local thumbs, text = Images.sent(ctx, prompt)
-		prompt = if thumbs ~= nil then (string.match(text, "^%s*(.-)%s*$") or text) else text
+		local thumbs: any
+		if irc == nil then
+			local text: string
+			thumbs, text = Images.sent(ctx, prompt)
+			prompt = if thumbs ~= nil then (string.match(text, "^%s*(.-)%s*$") or text) else text
+		end
 		cuttable = long and text_lines(prompt, BUBBLE_CHARS) > Prompt.CLAMP_LINES
 		bubble = U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
 			U.div("ar-prompt-b" .. (if string.find(prompt, "%S") == nil then " is-empty" else ""), {

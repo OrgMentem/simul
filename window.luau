@@ -1464,6 +1464,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				agent.hands = if facts.turn_started ~= nil then facts.handoffs else nil
 				agent.turn_started = facts.turn_started
 				agent.prompt_env = facts.prompt_env
+				agent.start_irc = facts.start_irc
 				agent.steers = if facts.turn_started ~= nil then facts.steers else nil
 				agent.task = if facts.turn_started ~= nil then facts.task else nil
 				agent.re_question = if facts.turn_started ~= nil then facts.re_question else nil

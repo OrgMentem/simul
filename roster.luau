@@ -6952,9 +6952,9 @@ tern.block.define("roster", {
 		end
 		ctx.detail = build_detail(roster)
 		-- The images the open card's prompt names (lib/images.luau `Images.sent`).
-		local sent = if ctx.detail ~= nil and ctx.detail.stream ~= nil then ctx.detail.stream.prompt else nil
-		if sent ~= nil then
-			for _, path in Images.mentioned(sent) do
+		local stream = if ctx.detail ~= nil then ctx.detail.stream else nil
+		if stream ~= nil and stream.start_irc == nil and stream.prompt ~= nil then
+			for _, path in Images.mentioned(stream.prompt) do
 				local shown = image_of(roster, cx, path)
 				if shown ~= nil then
 					local found = ctx.images or {}

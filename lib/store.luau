@@ -38,6 +38,7 @@ local function shape(key: string, value: any): boolean
 		if type(value.panes) ~= "table" then return false end
 		for pane, facts in value.panes do
 			if tonumber(pane) == nil or type(facts) ~= "table" or type(facts.at) ~= "number" then return false end
+			if facts.start_irc ~= nil and C.read_start_irc(facts.start_irc) == nil then return false end
 			for _, field in { "turn", "text", "prompt_from" } do
 				if facts[field] ~= nil and type(facts[field]) ~= "string" then return false end
 			end

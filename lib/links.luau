@@ -32,6 +32,7 @@ end
 -- A prefix identifies a sender even after a queued message waited for a turn.
 -- Without one, the most recent incoming message identifies the receiving turn.
 local function origin(a: C.Agent, agents: Agents, edges: { SavedEdge }): number?
+	if a.start_irc ~= nil then return nil end
 	if a.prompt_env then return a.prompt_env.from_pane end
 	if a.prompt_sender ~= nil then return a.prompt_sender end
 	local best: SavedEdge? = nil
@@ -93,6 +94,12 @@ local function reports_on(hand: C.Hand, want: string?): boolean
 	return hand.expects_reply ~= true and (hand.reply_to ~= nil or hand.expects_reply == false)
 end
 
+-- A legacy shell message has no envelope. A later turn can be evidence
+-- it arrived, except when omp names a native message as the opener.
+local function legacy_delivered(a: C.Agent, at: number): boolean
+	return a.start_irc == nil and a.turn_started ~= nil and a.turn_started >= at
+end
+
 function L.edge(e: SavedEdge, agents: Agents, now: number): string
 	local a, r = agents[e.from], agents[e.to]
 	if not live(a) or not live(r) or a.dismissed or r.dismissed or now - e.at > L.KEEP then return "closed" end
@@ -105,7 +112,8 @@ function L.edge(e: SavedEdge, agents: Agents, now: number): string
 		if busy(r) then return "queued" end
 		return if now - e.at < L.GRACE then "pending" else "not_taken"
 	end
-	if r.turn_started and r.turn_started >= e.at then
+	if r.start_irc ~= nil and e.to_turn ~= nil then return if e.awaits then "taken" else "closed" end
+	if legacy_delivered(r, e.at) then
 		if e.to_turn and e.to_turn ~= r.turn_started and r.prompt_sender == nil then return "closed" end
 		return "taken"
 	end
@@ -187,14 +195,16 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 				if incoming.to == e.from and incoming.from == sender then e.root = incoming.root or incoming.from; break end
 			end
 		end
-		if e.from_turn and a.turn_started and a.turn_started > e.from_turn and sender == nil then continue end
-		if r.turn_started and r.turn_started >= e.at then
+		if e.from_turn and a.turn_started and a.turn_started > e.from_turn and sender == nil and a.start_irc == nil then continue end
+		if legacy_delivered(r, e.at) then
 			if e.to_turn == nil then
 				if r.prompt_env ~= nil or origin(r, agents, all) ~= a.pane then continue end
 				e.to_turn = r.turn_started
 			elseif e.to_turn ~= r.turn_started and (not e.awaits or returned(r, a.pane, e.at, nil)) then
 				continue
 			end
+		elseif r.start_irc ~= nil and e.to_turn ~= nil and returned(r, a.pane, e.at, nil) then
+			continue
 		end
 		local driving = busy(a) and a.turn_started ~= nil and e.at >= a.turn_started
 		local judging = e.expects_reply == nil and not e.conversation and a.state == "idle" and a.lane == "needs" and a.reason == nil
@@ -245,7 +255,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 				elseif e.to == pane then
 					local d = agents[e.from]
 					if busy(d) and d.turn_started and e.at >= d.turn_started and a.turn_started
-						and (if e.id then delivered(e, a) else a.turn_started >= e.at) then driver = e.from end
+						and (if e.id then delivered(e, a) else legacy_delivered(a, e.at)) then driver = e.from end
 					if e.id == nil and a.turn_started and e.at > a.turn_started and now - e.at < L.GRACE then reply = true end
 				end
 			end
@@ -286,7 +296,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 					if receiver and (if hand.id then
 						(hand.reply_to ~= nil or (known and want == nil and reports_on(hand, nil)))
 							and (open[hand.id] or took(receiver, hand.id, pane) ~= nil)
-						else receiver.turn_started ~= nil and receiver.turn_started >= hand.at) then res = { lane = "idle" }; break end
+						else legacy_delivered(receiver, hand.at)) then res = { lane = "idle" }; break end
 				end
 			end
 			if res == nil then res = { lane = a.own_lane or a.lane } end
@@ -533,6 +543,11 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 		local same = type(prev) == "table" and prev.started == started
 		local after = if same then prev.after elseif type(prev) == "table" then prev.started else nil
 		local prior_cut = if same then prev.prior_cut elseif type(prev) == "table" then prev.cut else nil
+		if a.start_irc ~= nil then
+			a.prompt_sender, a.user_prompt_at = nil, prior_cut
+			turn.started, turn.cut, turn.after, turn.prior_cut = started, prior_cut, after, prior_cut
+			continue
+		end
 		-- A steer never began the turn: the provenance that an older reader took
 		-- from one (the feed's newest envelope, omp/FEED.md §4.3) is not restored.
 		local stale = same and a.prompt_env == nil and type(prev.env) == "table"
@@ -710,7 +725,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			lane = if state == "working" then "working" elseif f.turn then "needs" else "idle",
 			since = s.at or now, seen = false, dismissed = s.dismissed == true, alert = false,
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
-			prompt_from = f.prompt_from, prompt_env = f.prompt_env, steers = if f.turn_started ~= nil then f.steers else nil, reason = f.reason,
+			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = f.reason,
 			task = if f.turn_started ~= nil then f.task else nil,
 			re_question = if f.turn_started ~= nil then f.re_question else nil,
 			omp_session = f.omp_session, lineage = f.lineage,

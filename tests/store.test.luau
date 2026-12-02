@@ -116,6 +116,11 @@ do
 	envelope.value = { schema = C.SCHEMA, at = 2, panes = "wrong" }
 	check("bad payload shape retains last good", reader.get(C.TURNS_KEY) == good)
 	envelope.value = valid
+	local bad_irc = copy(valid)
+	bad_irc.panes["7"].start_irc = { id = "bad", from = 7 }
+	envelope.value = bad_irc
+	check("bad IRC origin retains last good turn facts", reader.get(C.TURNS_KEY) == good)
+	envelope.value = valid
 	local rev = envelope.rev
 	envelope.rev += 2
 	check("reused slot envelope rejects a later revision", reader.get(C.TURNS_KEY) == good)

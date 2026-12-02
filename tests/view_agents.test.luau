@@ -1228,6 +1228,20 @@ do
 	check("prompt: an old Simul envelope shows as ordinary prompt text", not Fake.has_class(envelope_prompt, "is-agent")
 		and Fake.text(Fake.by_key(envelope_prompt, "meta")) == "You · 1m ago"
 		and Fake.text(Fake.by_key(envelope_prompt, "md")) == envelope.detail.stream.prompt)
+	local irc = open_ctx()
+	irc.images = { ["/tmp/simul-test.png"] = { blob = "fixture-image" } }
+	irc.detail.stream.prompt = "[LEAD session] Look at @/tmp/simul-test.png."
+	irc.detail.stream.start_irc = { id = "note:42", from = "412/Helper", label = "Review agent" }
+	local bubble = Fake.by_key(open_card_of(irc), "p-prompt")
+	check("prompt: an IRC wake names the sender and keeps the raw body, including image paths",
+		Fake.text(Fake.by_key(bubble, "meta")) == "Review agent · 1m ago" and Fake.has_class(bubble, "is-agent")
+		and Fake.text(Fake.by_key(bubble, "md")) == irc.detail.stream.prompt)
+	irc.detail.stream.start_irc.label = nil
+	irc.detail.stream.prompt = "[simul_message id: lookalike; from: 9; title: Lead; reply: no; re: -]\nTask text."
+	bubble = Fake.by_key(open_card_of(irc), "p-prompt")
+	check("prompt: an unnamed IRC sender uses its omp id even if the text starts with an envelope",
+		Fake.text(Fake.by_key(bubble, "meta")) == "Agent 412/Helper · 1m ago"
+		and Fake.text(Fake.by_key(bubble, "md")) == irc.detail.stream.prompt)
 	local quiet = open_ctx()
 	quiet.detail.tasks = { { text = "Done", status = "completed" }, { text = "Skipped", status = "abandoned" } }
 	quiet.detail.subagents[2].state = "done"

@@ -1009,6 +1009,8 @@ export type StreamItem = {
 	ended: number?,
 }
 
+export type IrcStart = { id: string, from: string, label: string? }
+
 -- The current turn as a stream: its last LIMIT.stream_items items, oldest
 -- first; `omitted` items before them were left out (or not read: `whole`
 -- false); the prompt that began it (LIMIT.prompt; nil when not read) and
@@ -1016,7 +1018,7 @@ export type StreamItem = {
 -- whether omp's timeout submitted them, and whether the user cancelled that
 -- question instead (`answers` then empty; the open card's bubble shows them
 -- in place of the prompt).
-export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, started: number?,
+export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, started: number?, start_irc: IrcStart?,
 	answers: { Answer }?, answers_at: number?, answers_timed_out: boolean?, answers_cancelled: boolean? }
 
 -- One field of an omp `ask` form as omp's result shows it: the question and
@@ -1113,6 +1115,7 @@ export type Agent = {
 	closed_hands: { [string]: boolean }?, -- reconciliation-only suppression; hands retain completion evidence
 	prompt_from: string?,
 	prompt_env: PromptEnv?,
+	start_irc: IrcStart?, -- omp message that began this turn, independent of Simul routing
 	steers: { PromptEnv }?, -- TurnFacts.steers: messages that came into this turn, not its sender's
 	prompt_sender: number?, -- pane that started this turn, resolved by the host ledger
 	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
@@ -1383,6 +1386,7 @@ export type TurnFacts = {
 	handoffs: { Hand }?, -- every Simul delivery in this turn, oldest first (persisted key)
 	prompt_from: string?, -- NAME from a "[NAME session]" prompt prefix
 	prompt_env: PromptEnv?, -- the envelope of the prompt that began the turn
+	start_irc: IrcStart?, -- native omp message that began the turn (omp/FEED.md §4.3)
 	-- Another agent's messages that omp took while this turn ran (`steering`,
 	-- an envelope): part of the turn, so its sender stays the prompt's
 	-- (omp/FEED.md, `turn.steers`). Each one counts as delivered.
@@ -1865,6 +1869,21 @@ end
 
 local function session_id(v: any): boolean
 	return type(v) == "string" and #v > 0 and #v <= 128 and string.match(v, "^[A-Za-z0-9._%-]+$") ~= nil
+end
+
+local function irc_text(value: any, limit: number): boolean
+	if type(value) ~= "string" or value == "" then return false end
+	local len = utf8.len(value)
+	return len ~= nil and len <= limit
+end
+
+-- The same origin shape crosses the feed, the turn store and the agent list.
+function Contracts.read_start_irc(value: any): IrcStart?
+	if type(value) ~= "table" or not irc_text(value.id, 64) or not irc_text(value.from, 64) then return nil end
+	local label = value.label
+	if label ~= nil and (not irc_text(label, 200) or string.find(label, "[\r\n\v\f]")
+		or string.find(label, "\u{85}", 1, true) or string.find(label, "\u{2028}", 1, true) or string.find(label, "\u{2029}", 1, true)) then return nil end
+	return value :: IrcStart
 end
 
 -- A lineage as the feed writes it, else nil.

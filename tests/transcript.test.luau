@@ -1026,6 +1026,30 @@ do
 	check("gap: a prefix from before the gap is not rebuilt", rebuilt.prompt_from == nil)
 end
 
+do
+	local pane = 5098
+	local facts = Transcript.parse(pane, {
+		{ type = "message", id = "prompt", message = { role = "user", content = "Old prompt." } },
+		{ type = "message", id = "before", message = { role = "assistant", content = "Old reply.", stopReason = "stop" } },
+		{ type = "custom_message", customType = "irc:incoming", content = "<irc>New work.</irc>" },
+		{ type = "message", id = "after", message = { role = "assistant", content = "New reply.", stopReason = "stop" } },
+	}, nil, 101)
+	local earlier, after = Transcript.earlier(pane)
+	check("transcript fallback leaves an omp message inside the last turn", facts.start_irc == nil
+		and earlier ~= nil and earlier[1].text == "Old reply." and after ~= nil and after[1] == "irc:incoming")
+	Transcript.adopt_feed(pane, { pid = 7, bound_at = 100, rev = 1, tools = {}, subagents = {}, turn = {
+		started_at = 102, working = false, items = {}, prompt = "New work.",
+		start_irc = { id = "note:42", from = "412/Helper", label = "Review agent" },
+		last = { id = "after", at = 103, stop = "stop", final_tail = "New reply.", final_chars = 10 },
+	} }, true)
+	local stream = Transcript.stream(pane)
+	local input = Transcript.classify_input(pane, Reasons.who(true))
+	check("the live feed gives the IRC turn's own prompt and reply to the card and classifier",
+		stream ~= nil and stream.start_irc ~= nil and stream.start_irc.label == "Review agent"
+		and stream.prompt == "New work." and input ~= nil and input.who == "another agent"
+		and input.opening == "New work." and #input.blocks == 1 and input.blocks[1].text == "New reply.")
+end
+
 -- The open working card: what omp said, failed calls and subagents ----------
 
 do

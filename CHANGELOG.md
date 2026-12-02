@@ -18,6 +18,10 @@
   as a message from you. After a restart or resume, Simul no longer recovers
   deliveries, question history or automatic reports from the old tool calls
   and prompts.
+- **Cards show which omp agent started a turn.** When an omp message starts
+  a turn, the card shows the sender and the message above the reply. Messages
+  that arrive during a run stay in that turn. After a restart, an earlier
+  wake can appear as a later reply to the preceding prompt.
 
 ## Changes in 0.316.0
 

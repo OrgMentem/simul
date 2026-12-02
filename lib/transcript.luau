@@ -1043,6 +1043,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	local detail = if preserve_detail or same then old else nil
 	local memo = fresh()
 	local turn = value.turn
+	local start_irc = C.read_start_irc(turn.start_irc)
 	local prior = adopted[pane]
 	if prior ~= nil and (prior.pid ~= value.pid or prior.bound_at ~= value.bound_at) then
 		reads[pane] = nil
@@ -1056,7 +1057,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	if old ~= nil and old.started == turn.started_at then memo.pending_hands = old.pending_hands end
 	memo.say = turn.say
 	memo.prompt = turn.prompt
-	if turn.items ~= nil then
+	if turn.items ~= nil or start_irc ~= nil then
 		-- A writer before 0.81.0 sends no `answers`: the transcript's, when
 		-- they came in this turn (after its prompt).
 		local seen = asked[pane]
@@ -1071,11 +1072,11 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 			for _, row in answers do table.insert(rows :: { C.Answer }, { question = row.question, answer = row.answer }) end
 		end
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
-			prompt = turn.prompt, started = turn.started_at, answers = rows,
+			prompt = turn.prompt, started = turn.started_at, start_irc = start_irc, answers = rows,
 			answers_at = if own then (seen :: Asked).at else turn.answers_at,
 			answers_timed_out = if own then (seen :: Asked).timed_out else turn.answers_timed_out,
 			answers_cancelled = if own then (seen :: Asked).cancelled else turn.answers_cancelled }
-		for _, item in turn.items do table.insert((memo.stream :: C.Stream).items, table.clone(item)) end
+		for _, item in turn.items or {} do table.insert((memo.stream :: C.Stream).items, table.clone(item)) end
 		Transcript.release(pane)
 	elseif detail ~= nil then
 		memo.stream = detail.stream
@@ -1120,7 +1121,8 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 			dropped = true
 		end
 	end
-	local fold = folds[pane]
+	-- The transcript cannot separate a live IRC turn from the one before it.
+	local fold = if start_irc == nil then folds[pane] else nil
 	if not whole and fold ~= nil and fold.final_id ~= nil and fold.final_id == memo.final_id and #fold.earlier == count then
 		memo.earlier = fold.earlier
 	elseif dropped then

@@ -8,7 +8,7 @@
 # Tern refuses a plugin whose styles total more than 256 KiB, and this repo's
 # commented styles are larger, so `main` itself does not install. The release
 # folder that tools/tern-release builds has stripped styles (css-strip); this
-# script copies that folder without docs/, dev/, tests/, .impeccable/, .github/,
+# script copies that folder without docs/, dev/, tests/, .github/,
 # mkdocs.yml and .tern-release.json, checks the style size, installs the copy into a scratch
 # Tern config folder (it must list as ready), then commits it on `release`
 # with the parent of the previous release, and tags it v<version>.
@@ -43,7 +43,7 @@ git -C "$repo" cat-file -e "$commit^{commit}" 2>/dev/null || { echo "source comm
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 pkg=$tmp/simul
-rsync -a --exclude /docs/ --exclude /dev/ --exclude /tests/ --exclude /.impeccable/ --exclude /.github/ \
+rsync -a --exclude /docs/ --exclude /dev/ --exclude /tests/ --exclude /.github/ \
 	--exclude /mkdocs.yml --exclude /site/ --exclude /.cache/ --exclude /.tern-release.json \
 	--exclude .DS_Store "$src/" "$pkg/"
 

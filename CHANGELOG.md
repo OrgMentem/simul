@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.318.3
+
+- **A touch and hold or a drag on the area list no longer picks an area**
+  (user, 2026-12-02: "often it selects an area instead of scrolling").
+  On the phone, Tern sends a field's focus for a touch and hold, and for
+  a drag that scrolls nothing, as for a tap. Each area row, and **Stop
+  following Focus**, acted on that focus. They now act on their click,
+  which Tern sends only for a tap. Their fields still keep find's
+  keyboard up.
+
 ## Changes in 0.318.2
 
 - **Cards show omp's own context meter for a session that ran many

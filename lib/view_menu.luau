@@ -211,9 +211,11 @@ end
 -- their scroller, then the focus line right over the field. All of it
 -- keeps the keyboard: its controls are keep-typing fields, and a field
 -- lies behind the rest (the section's, as U.keep_scroll's, and the
--- menu's for its padding). It takes no click of its own: a click after a
--- field's focus would close find (roster.luau `perform`). ⇥'s cursor
--- keeps it up over text that would fold it.
+-- menu's for its padding). The rows and Stop following Focus act on their
+-- click, so a hold or a drag on them picks nothing (lib/focus_controls.luau
+-- `list_control`); their acts return before `perform` would close find.
+-- The menu takes no click of its own. ⇥'s cursor keeps it up over text
+-- that would fold it.
 local function find_areas(ctx: any): any?
 	local ui = ctx.ui
 	if ui.search_open ~= true or not F().ready(ctx) or ui.sheet ~= nil or ui.page ~= nil then return nil end

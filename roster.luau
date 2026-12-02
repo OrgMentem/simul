@@ -7438,8 +7438,10 @@ tern.block.define("roster", {
 			-- tap on another card after an open is a tap of its own (the
 			-- carousel's next or previous card). Any click ends the window; a
 			-- tap on a card starts a new one.
+			-- The Areas acts carry an area's name, which may start with digits,
+			-- never a pane (lib/focus_controls.luau `list_control`).
 			local tap = roster.tap
-			local second = if act == "layer-act" then nil else Route.second_tap(tap, act, value, tern.now())
+			local second = if act == "layer-act" or string.sub(act, 1, 6) == "focus-" then nil else Route.second_tap(tap, act, value, tern.now())
 			roster.tap = nil
 			if second ~= nil then
 				if tap ~= nil and tap.closed then

@@ -1034,7 +1034,13 @@ function Cases.find_areas(R)
 	tap(EYE.."fc-ffo.editor"); draw()
 	check("the closed eye opens find with the areas over it and the keyboard up",u.search_open and r.frame.focus==Search.ROW and areas()~=nil)
 	check("the open eye is the fold's field",Fake.path(Row.render(R.ctx(r)),"row.find.scope.keep-fc-ff.editor")~=nil)
-	tap("main.app.row.find.vm.areas.list.inner.r1.keep-focus-area=dev.editor"); draw()
+	-- The phone sends the row field's focus alone for a touch and hold or a
+	-- drag that scrolls nothing: the keyboard stays and no area is picked.
+	-- A tap also sends the row's click, which picks it.
+	local was=r.focus_view.kind
+	tap("main.app.row.find.vm.areas.list.inner.r1.keep-stay.editor"); draw()
+	check("a hold on an area row keeps find, its keyboard and the areas, and picks nothing",u.search_open and r.frame.focus==Search.ROW and areas()~=nil and r.focus_view.kind==was and was~="choose")
+	H.block.event(r,{ev="action",act="focus-area",value="dev",id="main.app.row.find.vm.areas.list.inner.r1"},H.cx); draw()
 	check("a tap on an area row keeps find, its keyboard and the areas",u.search_open and r.frame.focus==Search.ROW and areas()~=nil and r.focus_view.kind=="choose")
 	local timers=#H.timers
 	TextEdit.set(Search.buffer(u),"ledger"); draw()

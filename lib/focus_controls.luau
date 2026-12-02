@@ -75,6 +75,21 @@ local function control(key: string, class: string, label: string, act: string, k
 	}, kids), act)
 end
 
+-- A control in the rows' scroller acts on its click, which Tern sends only
+-- for a tap. Its field only keeps the keyboard in find (`keep-stay`): the
+-- phone also sends a field's focus for a touch and hold, or a drag that
+-- scrolls nothing, so a field that acted picked an area when you meant to
+-- scroll (user, 2026-12-02: "often it selects an area instead of
+-- scrolling"). As the start page's lines (0.293.1).
+local function list_control(key: string, class: string, label: string, act: string, kids: { any }, on: boolean?): any
+	table.insert(kids, U.tap_field("ar-keep-tap", "keep-stay"))
+	return U.el("button", {
+		key = key, class = class .. " ar-keep-control", title = label,
+		attrs = { ["aria-label"] = label, ["aria-pressed"] = if on ~= nil then tostring(on) else nil },
+		actions = { click = act },
+	}, kids)
+end
+
 -- Why "Follow Focus" is dimmed, or nil. While it is the choice this stands
 -- in place of the area rows, so the reason is seen at once (user,
 -- 2026-11-25: "the hint text should be in place of the area list so users
@@ -139,7 +154,7 @@ function F.body(ctx: any): (any, any, any?)
 	local rows = {}
 	local function row(data: any, index: number, none: boolean)
 		local name = if none then "No area" else data.name
-		table.insert(rows, control("r" .. tostring(index), "ar-fc-row" .. (if data.in_view then " is-on" else "") .. (if none then " is-none" else "") .. (if cur == index then " is-cur" else ""), name,
+		table.insert(rows, list_control("r" .. tostring(index), "ar-fc-row" .. (if data.in_view then " is-on" else "") .. (if none then " is-none" else "") .. (if cur == index then " is-cur" else ""), name,
 			if none then "focus-toggle-all" else "focus-area=" .. name, {
 				U.div("ar-fc-check", if data.in_view then { U.icon("check") } else {}, "check"),
 				U.text("ar-fc-area", name, "name"), stack(data.projects, ctx),
@@ -176,17 +191,17 @@ function F.body(ctx: any): (any, any, any?)
 	-- Taps only: the keyboard cursor stays on the rows and Edit mapping.
 	local stop = "Stop following Focus"
 	if hint ~= nil then
-		table.insert(rows, control("stop", "ar-btn ar-fc-stop", stop, "focus-stop", { U.icon("eye-off"), U.text("", stop, "t") }))
+		table.insert(rows, list_control("stop", "ar-btn ar-fc-stop", stop, "focus-stop", { U.icon("eye-off"), U.text("", stop, "t") }))
 	elseif ctx.focus_ended ~= nil and view.kind == "follow" then
 		local mode = ctx.focus_ended.mode
 		table.insert(rows, 1, U.div("ar-fc-ended", {
 			U.text("ar-fc-et", if mode ~= nil then mode .. " came on, so the view follows it." else "Your Focus ended, so the view follows Focus again.", "t"),
-			control("stop", "ar-btn is-primary ar-fc-stop", stop, "focus-stop", { U.text("", stop, "t") }),
+			list_control("stop", "ar-btn is-primary ar-fc-stop", stop, "focus-stop", { U.text("", stop, "t") }),
 		}, "ended"))
 	elseif view.follow ~= false and view.kind ~= "follow" then
 		table.insert(rows, 1, U.div("ar-fc-ended", {
 			U.text("ar-fc-et", (if view.kind == "all" then "Every agent shows" else "Your areas show") .. " until your Focus changes.", "t"),
-			control("stop", "ar-btn ar-fc-stop", stop, "focus-stop", { U.text("", stop, "t") }),
+			list_control("stop", "ar-btn ar-fc-stop", stop, "focus-stop", { U.text("", stop, "t") }),
 		}, "keep"))
 	end
 	local note = if words ~= nil then U.text("ar-fc-note", words, "note") else nil

@@ -26,6 +26,11 @@ local function action(node) return node.p.actions and node.p.actions.click end
 local function keep(node,act)
 	return Fake.by_key(node,"keep-"..act)~=nil
 end
+-- A control in the rows' scroller: its click acts, its field only keeps the
+-- keyboard, so a hold or a drag that sends only the focus picks nothing.
+local function clicks(node,act)
+	return node~=nil and action(node)==act and Fake.by_key(node,"keep-stay")~=nil and not keep(node,act)
+end
 local calls, focuses={},{}
 local function run(act,value,n,key)
 	table.insert(calls,{act,value,n,key})
@@ -56,7 +61,7 @@ check("the areas: the note, the rows, then the focus line nearest the field",sec
 -- the menu's own field takes its padding.
 check("the areas take no click, and a field lies behind their gaps",action(up)==nil and Fake.has_class(up,"ar-keep-active")
 	and Fake.has_class(sec,"ar-keep-inner") and sec.c[1].p.key=="keep-stay" and Fake.by_key(up,"keep-stay")~=nil)
-check("their rows keep the keyboard",keep(Fake.by_key(up,"r1"),"focus-area=dev") and action(Fake.by_key(up,"r1"))==nil)
+check("their rows act on a click, and their fields only keep the keyboard",clicks(Fake.by_key(up,"r1"),"focus-area=dev"))
 local open_eye=VM.eye(ctx,true)
 check("open eye folds them, keeping the keyboard",keep(open_eye,"fc-ff") and Fake.has_class(open_eye,"is-on"))
 act("fc-ff")
@@ -79,11 +84,11 @@ local tree=VM.panel(ctx)
 for _,name in {"focus-follow","focus-all","focus-choose","info=areas","fc-map"} do check("field control "..name,keep(tree,name)) end
 for i,row in r.focus_counts.areas do
 	local drawn=Fake.by_key(tree,"r"..i)
-	check("row from counts "..row.name,drawn~=nil and keep(drawn,"focus-area="..row.name))
+	check("row from counts "..row.name,clicks(drawn,"focus-area="..row.name))
 	check("row count "..row.name,Fake.text(Fake.by_key(drawn,"count"))==(if row.once_need>0 then tostring(row.once_need) else ""))
 	check("project stack from counts "..row.name,#Fake.by_class(drawn,"ar-fc-tile")==math.min(3,#row.projects))
 end
-check("no area toggles All, never joins Choose",keep(tree,"focus-toggle-all"))
+check("no area toggles All, never joins Choose",clicks(Fake.by_class(tree,"is-none")[1],"focus-toggle-all"))
 check("no prose before info",#Fake.by_class(tree,"ar-info-pop")==0)
 Info.act(ctx.ui,"info","areas"); tree=VM.panel(ctx)
 check("info hangs its prose from the lens row, over the list",#Fake.by_class(Fake.by_key(tree,"top"),"ar-info-pop")==1 and #Fake.by_class(Fake.by_key(tree,"list"),"ar-info-pop")==0)
@@ -142,11 +147,11 @@ Search.Focus.change(r,"focus-all"); ctx=refresh()
 -- areas offer to keep it at once, as a keep-typing field like the rest.
 local kept=Fake.by_class(VM.panel(ctx),"ar-fc-ended")
 check("All while following says it lasts until the Focus changes, and its button stops following",#kept==1
-	and string.find(Fake.text(kept[1]),"until your Focus changes",1,true)~=nil and keep(Fake.by_key(kept[1],"stop"),"focus-stop"))
+	and string.find(Fake.text(kept[1]),"until your Focus changes",1,true)~=nil and clicks(Fake.by_key(kept[1],"stop"),"focus-stop"))
 list.focus={mode="Personal",view={"pim"},how="mode"}; ctx=refresh()
 local ended=Fake.by_class(VM.panel(ctx),"ar-fc-ended")
 check("the note names the Focus that came on",#ended==1 and string.find(Fake.text(ended[1]),"Personal came on",1,true)~=nil)
-check("its button stops following",Fake.by_key(ended[1],"stop")~=nil and keep(Fake.by_key(ended[1],"stop"),"focus-stop"))
+check("its button stops following",clicks(Fake.by_key(ended[1],"stop"),"focus-stop"))
 Search.Focus.change(r,"focus-follow"); ctx=refresh()
 check("any pick drops the note",#Fake.by_class(VM.panel(ctx),"ar-fc-ended")==0)
 

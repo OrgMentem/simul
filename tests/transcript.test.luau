@@ -961,6 +961,12 @@ do
 	check("tools: one call over the limit keeps the last LIMIT, oldest first", tools ~= nil and #tools == L and tools[1].target == "src/f2.ts" and tools[L].target == "src/f" .. (L + 1) .. ".ts" and tools[1].name == "read", show(tools))
 	check("tools: the last one is facts.tool", tools ~= nil and facts.tool ~= nil and tools[#tools].name == facts.tool.name and tools[#tools].target == facts.tool.target)
 	check("tools: a call keeps its id and its whole input for the open card", tools ~= nil and tools[L].id == "k" .. (L + 1) and tools[L].full == "src/f" .. (L + 1) .. ".ts" and facts.tool.id == nil and facts.tool.full == nil, show(tools))
+	-- A message to a subagent (omp's write to agent://<id>) keeps its text, not its address.
+	Transcript.parse(95, { { type = "message", id = "w1", message = { role = "assistant", stopReason = "toolUse",
+		content = { { type = "toolCall", id = "m1", name = "write", arguments = { path = "agent://Access", content = "Check the focus order." } } } } } }, nil, 1)
+	local sent = Transcript.tools(95)
+	check("tools: a message to a subagent keeps its text for the open card", sent ~= nil and sent[1].full == "Check the focus order." and sent[1].target == "agent://Access", show(sent))
+	Transcript.forget(95)
 
 	-- The list carries across reads.
 	local more = Transcript.parse(pane, { call(L + 2) }, facts, 2)

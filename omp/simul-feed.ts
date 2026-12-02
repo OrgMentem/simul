@@ -773,10 +773,15 @@ function targetOf(value: unknown): string | null {
 	return line(found, LIMIT.tool);
 }
 
-// transcript.luau full_of: the first non-blank text argument, cut.
+// transcript.luau full_of: the first non-blank text argument, cut; a write to
+// an omp `agent://` URL (a message to a subagent) gives its text or nothing,
+// never its address.
 function fullOf(value: unknown): string | null {
 	const args = obj(value);
 	if (!args) return null;
+	if (typeof args.path === "string" && args.path.startsWith("agent://") && args.content !== undefined) {
+		return typeof args.content === "string" && NON_WS.test(args.content) ? clip(args.content, LIMIT.tool_full) : null;
+	}
 	for (const key of ["command", "input", "path", "file_path", "pattern", "query", "url", "task"]) {
 		const v = args[key];
 		if (typeof v === "string" && NON_WS.test(v)) return clip(v, LIMIT.tool_full);

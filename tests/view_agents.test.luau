@@ -1149,6 +1149,55 @@ do
 	table.insert(together.detail.stream.items, { k = "call", name = "bash", target = "true", started = NOW - 2, ended = NOW - 1 })
 	local together_body = Fake.by_key(open_card_of(together), "body")
 	check("stream: a call still runs after a later call ended", Fake.by_key(Fake.by_key(together_body, "i8"), "r") ~= nil and Fake.has_class(Fake.by_key(Fake.by_key(together_body, "i8"), "r"), "is-live") and string.sub(Fake.text(Fake.by_key(together_body, "g8")), 1, 7) == "Working")
+	-- Messages to subagents (omp's write to agent://<id>): a run of them is
+	-- one line; each opens to its text, and its result shows unless it is
+	-- the plain "Delivered to X." receipt.
+	local sent = open_ctx()
+	sent.detail.stream.items = {
+		{ k = "call", name = "write", target = "agent://Access", full = "Check the focus order.", out = "Delivered to Access.", started = NOW - 9, ended = NOW - 9 },
+		{ k = "call", name = "write", target = "agent://Signals", full = "Rename the signal.", out = "No agent Signals.", failed = true, started = NOW - 9, ended = NOW - 9 },
+		{ k = "call", name = "write", target = "agent://Access", full = "Then run the tests.", out = "Queued for Access (was parked; revived).", started = NOW - 8, ended = NOW - 8 },
+		{ k = "call", name = "read", target = "agent://Access", full = "agent://Access", out = "Done.", started = NOW - 5, ended = NOW - 4 },
+		{ k = "call", name = "write", target = "agent://Mode", full = "Ship it.", out = "Delivered to Mode.", started = NOW - 3, ended = NOW - 3 },
+		{ k = "text", text = "Sent." },
+	}
+	local sent_body = Fake.by_key(open_card_of(sent), "body")
+	check("stream: a fold counts messages to subagents as messages", Fake.text(Fake.by_key(sent_body, "g1")) == "Worked 1s · 4\u{a0}messages · 1\u{a0}read · 1\u{a0}failed", Fake.text(Fake.by_key(sent_body, "g1")))
+	Stream.toggle(sent.ui, "105:f1")
+	Stream.toggle(sent.ui, "105:m1")
+	Stream.toggle(sent.ui, "105:c5")
+	sent_body = Fake.by_key(open_card_of(sent), "body")
+	local run = Fake.by_key(sent_body, "i1")
+	check("stream: messages in a row are one line naming each agent once", Fake.text(Fake.by_key(run, "t")) == "Messaging Access, Signals"
+		and Fake.text(Fake.by_key(run, "x")) == "1\u{a0}failed" and Fake.by_key(sent_body, "i2") == nil and Fake.by_key(sent_body, "i3") == nil)
+	check("stream: the open line shows each message under its agent, and results that say more than delivered",
+		Fake.text(Fake.by_key(run, "k1")) == "Access" and Fake.text(Fake.by_key(run, "in1")) == "Check the focus order."
+		and Fake.text(Fake.by_key(run, "k2")) == "Signals · failed" and Fake.text(Fake.by_key(run, "out2")) == "No agent Signals."
+		and Fake.text(Fake.by_key(run, "in3")) == "Then run the tests." and Fake.by_key(run, "out1") == nil
+		and Fake.text(Fake.by_key(run, "out3")) == "Queued for Access (was parked; revived).")
+	check("stream: a subagent's result keeps its output", Fake.text(Fake.by_key(Fake.by_key(sent_body, "i4"), "t")) == "Reading Access's result")
+	local lone = Fake.by_key(sent_body, "i5")
+	check("stream: a lone message opens to its text, without the delivery note", Fake.text(Fake.by_key(lone, "t")) == "Messaging Mode"
+		and Fake.text(Fake.by_key(lone, "ik")) == "Message" and Fake.text(Fake.by_key(lone, "in")) == "Ship it." and Fake.by_key(lone, "out") == nil)
+	sent.detail.stream.items[5].full = "agent://Mode"
+	local old = Fake.by_key(Fake.by_key(open_card_of(sent), "body"), "i5")
+	check("stream: an address from an older feed is no message text; its receipt shows instead", Fake.by_key(old, "in") == nil and Fake.text(Fake.by_key(old, "out")) == "Delivered to Mode.")
+	-- A message opened while it ran stays open once it joins the one before
+	-- it, even when that one was opened and closed on its own line.
+	local joining = open_ctx()
+	joining.detail.stream.items = {
+		{ k = "call", name = "write", target = "agent://Access", full = "One.", started = NOW - 2, ended = NOW - 2 },
+		{ k = "call", name = "write", target = "agent://Mode", full = "Two.", started = NOW - 1 },
+	}
+	Stream.toggle(joining.ui, "105:f1")
+	Stream.toggle(joining.ui, "105:c1")
+	Stream.toggle(joining.ui, "105:c1")
+	Stream.toggle(joining.ui, "105:c2")
+	check("stream: a running message opens on its own line", Fake.text(Fake.by_key(Fake.by_key(Fake.by_key(open_card_of(joining), "body"), "i2"), "in")) == "Two.")
+	joining.detail.stream.items[2].ended = NOW
+	check("stream: once it ends and joins the group, the group is open", Fake.text(Fake.by_key(Fake.by_key(Fake.by_key(open_card_of(joining), "body"), "i1"), "in2")) == "Two.")
+	Stream.toggle(joining.ui, "105:m1")
+	check("stream: a tap then closes the group", Fake.by_key(Fake.by_key(Fake.by_key(open_card_of(joining), "body"), "i1"), "io") == nil)
 	check("stream: conditional foot segments, no prompt segment", Fake.by_key(open_card, "s-prompt") == nil and Fake.text(Fake.by_key(open_card, "s-plan")) == "6/9" and Fake.text(Fake.by_key(open_card, "s-activity")) == "2")
 	Stream.pick(c.ui, "105:plan")
 	local panel = Fake.by_key(open_card_of(c), "hc")

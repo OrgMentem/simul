@@ -363,6 +363,17 @@ try {
 	assert.equal(value.turn.work.calls, 13);
 	console.log("ok   writer: finished turn retains its tally");
 
+	message("user", "Message a subagent");
+	message("assistant", [{ type: "toolCall", id: "to-access", name: "write",
+		arguments: { path: "agent://Access", content: "Check the focus order." } }], { stopReason: "toolUse" });
+	value = flush();
+	assert.equal(value.turn.items.find(item => item.k === "call")?.full, "Check the focus order.");
+	assert.equal(value.turn.items.find(item => item.k === "call")?.target, "agent://Access");
+	assert.equal(value.tools.at(-1)?.full, "Check the focus order.");
+	message("assistant", [{ type: "toolCall", id: "to-mode", name: "write", arguments: { path: "agent://Mode", content: " " } }], { stopReason: "toolUse" });
+	assert.equal(flush().tools.at(-1)?.full, null, "a message with no text has no input, never its address");
+	console.log("ok   writer: a message to a subagent keeps its text as the call's input, not its address");
+
 	message("user", "Next turn");
 	value = flush();
 	assert.deepEqual(value.turn.work, { kinds: [], calls: 0, failed: 0, thoughts: 0 });

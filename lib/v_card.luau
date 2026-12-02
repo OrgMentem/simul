@@ -1118,10 +1118,12 @@ local TOOL_ICON: { [string]: string } = {
 
 -- A tool call as a short line in plain words (0.87.0, lib/steps.luau:
 -- "Searching the code", not `rg -n …`): its kind's icon and the words. A tap
--- on a stream line shows its input. Exported for the card's main area.
+-- on a stream line shows its input. An omp `agent://` call (a message to a
+-- subagent, its result) takes the subagents' icon, not a file's.
+-- Exported for the card's main area.
 function Card.tool_summary(tool: C.Tool): (string, string)
 	local name = string.lower(tool.name)
-	local icon = TOOL_ICON[name] or (if string.find(name, "^browse") then "globe" else "wrench")
+	local icon = if Steps.agent_call(tool) ~= nil then "users" else TOOL_ICON[name] or (if string.find(name, "^browse") then "globe" else "wrench")
 	return icon, Steps.words(tool)
 end
 

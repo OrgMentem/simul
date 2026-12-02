@@ -13,7 +13,11 @@
 --   thought   a step with thoughts and no calls: an italic title line that
 --             opens to its text
 --   live      the call that runs now (started, not ended), with a spinner
--- A call opens to its input and the end of its output. At the body's foot a
+-- A call opens to its input and the end of its output. A message to a
+-- subagent (omp's `write` to `agent://<id>`) opens to its text, and to its
+-- result only when that says more than "Delivered to X."; two or more in a
+-- row are one line (`Messaging Access, Signals, Mode`) that opens to each
+-- text under its agent's name. At the body's foot a
 -- pill in the style of omp's HUD in Tern holds the segments that have
 -- something: the plan (while a to-do is open) and agents & jobs (while a
 -- subagent or one of omp's background jobs runs; the turn's prompt sits at
@@ -154,6 +158,27 @@ local function group(items: { C.StreamItem }, offset: number): { Group }
 	return out
 end
 
+local function as_tool(item: C.StreamItem): C.Tool
+	return { name = item.name or "", target = item.target, full = item.full, failed = item.failed }
+end
+
+local function is_message(item: C.StreamItem): boolean
+	return item.k == "call" and Steps.agent_call(as_tool(item)) == "message"
+end
+
+-- A message's text. A feed or transcript before Simul 0.322.0 sent the
+-- address (the call's path) as its input: that is no text.
+local function message_text(item: C.StreamItem): string?
+	return if item.full ~= nil and item.full ~= item.target then item.full else nil
+end
+
+-- Whether a message's result shows: any but the plain "Delivered to X.",
+-- which says no more than its line; that too when the text is missing (an
+-- older feed), so the open message has something to show.
+local function shows_result(item: C.StreamItem, body: string?): boolean
+	return item.failed == true or body == nil or not Steps.routine_receipt(item.out)
+end
+
 local function fold_text(g: Group, live: boolean, now: number): (string, number)
 	local order: { string } = {}
 	local by: { [string]: number } = {}
@@ -163,7 +188,7 @@ local function fold_text(g: Group, live: boolean, now: number): (string, number)
 		if item.k == "think" then
 			thoughts += 1
 		elseif item.k == "call" then
-			local name = string.gsub(item.name or "", "_", " ")
+			local name = string.gsub(Steps.count_kind(as_tool(item)), "_", " ")
 			if by[name] == nil then
 				by[name] = 0
 				table.insert(order, name)
@@ -197,10 +222,6 @@ local function spinner(): any
 	return U.el("span", { class = "ar-s-spin" }, { U.node("spinner", { style = "braille", tone = "accent" }) })
 end
 
-local function as_tool(item: C.StreamItem): C.Tool
-	return { name = item.name or "", target = item.target, full = item.full, failed = item.failed }
-end
-
 -- One call: its line, and open, its input and output.
 local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, kit: Kit, live: boolean): any
 	local id = "c" .. tostring(i)
@@ -226,15 +247,94 @@ local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, 
 		return U.div("ar-s-callw", { row }, "i" .. tostring(i))
 	end
 	local io: { any } = {}
-	if item.full ~= nil then
-		table.insert(io, U.text("ar-s-io-k", "Input", "ik"))
-		table.insert(io, U.text("ar-s-io", item.full :: string, "in"))
+	local message = is_message(item)
+	local body = if message then message_text(item) else item.full
+	if body ~= nil then
+		table.insert(io, U.text("ar-s-io-k", if message then "Message" else "Input", "ik"))
+		table.insert(io, U.text("ar-s-io", body :: string, "in"))
 	end
-	if item.out ~= nil then
+	if item.out ~= nil and (not message or shows_result(item, body)) then
 		table.insert(io, U.text("ar-s-io-k", if live then "Output so far" else "Output", "ok"))
 		table.insert(io, U.text("ar-s-io" .. (if item.failed then " is-failed" else ""), item.out :: string, "out"))
 	end
+	if #io == 0 then
+		return U.div("ar-s-callw", { row }, "i" .. tostring(i))
+	end
 	return U.div("ar-s-callw", { row, U.div("ar-s-io-box", io, "io") }, "i" .. tostring(i))
+end
+
+-- A group of messages keeps its own state (`m<first>`) once tapped. One never
+-- tapped opens while one of its messages is open: a message opened on its
+-- own line (while it ran, or before the next one joined it) stays open in
+-- its group. That group is then marked open, so the next tap closes it (as
+-- `fold_open`).
+local function group_open(ui: C.Ui, pane: number, id: string, idx: { number }): boolean
+	local key = tostring(pane) .. ":" .. id
+	local state = if ui.folds ~= nil then ui.folds[key] else nil
+	if state ~= nil then
+		return state
+	end
+	for _, i in idx do
+		if is_open(ui, pane, "c" .. tostring(i)) then
+			local folds = ui.folds or {}
+			folds[key] = true
+			ui.folds = folds
+			return true
+		end
+	end
+	return false
+end
+
+-- Two or more messages to subagents in a row: one line that names the
+-- agents, each address once, in order; open, each message's text under its
+-- agent's name, and its result when that says more than "Delivered to X.".
+-- Its id is its first call's number.
+local function messages_node(ui: C.Ui, pane: number, items: { C.StreamItem }, idx: { number }): any
+	local id = "m" .. tostring(idx[1])
+	local isopen = group_open(ui, pane, id, idx)
+	local names: { string } = {}
+	local seen: { [string]: boolean } = {}
+	local failed = 0
+	for _, item in items do
+		local _, to = Steps.agent_call(as_tool(item))
+		local address = item.target :: string
+		if not seen[address] then
+			seen[address] = true
+			table.insert(names, Steps.recipient(to :: string))
+		end
+		if item.failed then
+			failed += 1
+		end
+	end
+	local kids: { any } = {
+		U.el("span", { class = "ar-s-ic" }, { U.icon("users") }),
+		U.text("ar-s-call-t", "Messaging " .. table.concat(names, ", "), "t"),
+	}
+	if failed > 0 then
+		table.insert(kids, U.text("ar-s-bad", if failed == #items then "Failed" else tostring(failed) .. "\u{a0}failed", "x"))
+	end
+	local row = U.el("button", {
+		key = "r",
+		class = "ar-s-call" .. (if failed == #items then " is-failed" else "") .. (if isopen then " is-open" else ""),
+		actions = { click = "stream-toggle=" .. tostring(pane) .. ":" .. id },
+	}, kids)
+	if not isopen then
+		return U.div("ar-s-callw", { row }, "i" .. tostring(idx[1]))
+	end
+	local io: { any } = {}
+	for k, item in items do
+		local _, to = Steps.agent_call(as_tool(item))
+		local n = tostring(idx[k])
+		table.insert(io, U.text("ar-s-io-k", Steps.recipient(to :: string) .. (if item.failed then " · failed" else ""), "k" .. n))
+		local body = message_text(item)
+		if body ~= nil then
+			table.insert(io, U.text("ar-s-io", body, "in" .. n))
+		end
+		if item.out ~= nil and shows_result(item, body) then
+			table.insert(io, U.text("ar-s-io" .. (if item.failed then " is-failed" else ""), item.out :: string, "out" .. n))
+		end
+	end
+	return U.div("ar-s-callw", { row, U.div("ar-s-io-box", io, "io") }, "i" .. tostring(idx[1]))
 end
 
 -- One thought: an italic line, its title cut to one line; open, its whole
@@ -326,13 +426,24 @@ local function stream_nodes(ctx: C.ViewCtx, pane: number, cwd: string, stream: C
 			}
 			if isopen then
 				local inner: { any } = {}
-				for k, item in g.items do
-					local at = g.idx[k]
-					if item.k == "call" and not runs[at] then
+				local k = 1
+				while k <= #g.items do
+					local item, at = g.items[k], g.idx[k]
+					-- Messages to subagents in a row are one line.
+					local last = k
+					if is_message(item) and not runs[at] then
+						while last < #g.items and is_message(g.items[last + 1]) and not runs[g.idx[last + 1]] do
+							last += 1
+						end
+					end
+					if last > k then
+						table.insert(inner, messages_node(ui, pane, table.move(g.items, k, last, 1, {}), table.move(g.idx, k, last, 1, {})))
+					elseif item.k == "call" and not runs[at] then
 						table.insert(inner, call_node(ui, pane, at, item, kit, false))
 					elseif item.k == "think" then
 						table.insert(inner, think_node(ui, pane, at, item))
 					end
+					k = last + 1
 				end
 				if #inner > 0 then
 					table.insert(fold, U.div("ar-s-fold-in", inner, "in"))

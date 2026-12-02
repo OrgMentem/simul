@@ -1,5 +1,17 @@
 # Simul changelog
 
+## Changes in 0.322.0
+
+- **The working stream shows messages to subagents as messages.** omp
+  agents message their subagents through `agent://` addresses. The stream
+  showed these as file writes, such as "Writing Access", with the address
+  as the input. Now a line says **Messaging Access** and opens to the
+  message text. Messages sent one after another share one line, such as
+  **Messaging Access, Signals, Mode**. A plain "Delivered to Access."
+  result stays hidden. A queued, partial or failed delivery still shows.
+  Folds count messages, not edits, and a message no longer counts as a
+  changed file. See [Read the working stream](docs/guide/agents-view.md#read-the-working-stream).
+
 ## Changes in 0.321.0
 
 - **Spheres group your projects.** Find them under Settings → Projects →

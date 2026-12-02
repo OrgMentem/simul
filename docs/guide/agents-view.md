@@ -152,6 +152,10 @@ items the stream omits.
 
 1. Open a **Worked** or **Working** line to see tool calls and thoughts.
 2. Open a call for its input and output, or a thought for its full text.
+3. Open a message to a subagent for its text. Messages sent one after
+   another share one line, such as **Messaging Access, Signals**. A plain
+   "Delivered" result stays hidden. A queued, partial or failed delivery
+   shows.
 
 Scroll up to stop following. To follow again, select **↓** (which can
 show `↓ N new`) or scroll to the end.

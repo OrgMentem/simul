@@ -220,6 +220,56 @@ function Steps.command_words(command: string): string
 	return "Running " .. name
 end
 
+-- An omp `agent://` call (omp's internal URLs, its agent-protocol.ts): what
+-- it does and the agent it names. A write to `agent://<id>` (or `all`, a
+-- `?progress` update, another omp's `agent://<pid>/<id>`) is a "message"; a
+-- write to `agent://<id>/model` or `/effort` changes its "settings"; a read
+-- returns its "result" (`agent://<id>/<json path>`, `agent://<pid>/<id>`).
+-- Nil for any other call.
+function Steps.agent_call(tool: { name: string, target: string? }): (string?, string?)
+	local name = string.lower(tool.name)
+	local target = tool.target
+	if (name ~= "write" and name ~= "read") or target == nil then
+		return nil, nil
+	end
+	local host, path = string.match(target, "^agent://([^/?#%s]+)([^?#]*)")
+	if host == nil then
+		return nil, nil
+	end
+	local parts: { string } = {}
+	for part in string.gmatch(path :: string, "[^/]+") do
+		table.insert(parts, part)
+	end
+	-- Another omp's agent: its pid, then the agent's id (none: its main
+	-- agent), named `<pid>/<id>` so two omps' `Access` differ.
+	local id = if string.match(host, "^%d+$") and parts[1] ~= nil then host .. "/" .. table.remove(parts, 1) :: string else host
+	if name == "read" then
+		return "result", id
+	end
+	if #parts == 1 and (parts[1] == "model" or parts[1] == "effort") then
+		return "settings", id
+	end
+	return "message", id
+end
+
+-- omp's receipt for a message that reached one live agent, which says no
+-- more than the message's line does. Any other result (queued, a broadcast's
+-- count, a failure) says something new.
+function Steps.routine_receipt(out: string?): boolean
+	return out ~= nil and string.match(out, "^Delivered to [^\n]+%.$") ~= nil
+end
+
+-- The agents a message goes to, as a line names them.
+function Steps.recipient(id: string): string
+	return if id == "all" then "all subagents" else id
+end
+
+-- The kind a stream fold counts a call as: its tool's name, or
+-- `agent_message` for a message to a subagent (a `write`, not an edit).
+function Steps.count_kind(tool: { name: string, target: string? }): string
+	return if Steps.agent_call(tool) == "message" then "agent_message" else tool.name
+end
+
 -- A tool call in plain words (the step line and the stream's call lines).
 function Steps.words(tool: { name: string, target: string?, full: string? }): string
 	local name = string.lower(tool.name)
@@ -228,6 +278,14 @@ function Steps.words(tool: { name: string, target: string?, full: string? }): st
 		return if input ~= nil and input ~= "" then Steps.command_words(input) else "Running a command"
 	end
 	local target = tool.target
+	local act, agent = Steps.agent_call(tool)
+	if act == "message" then
+		return "Messaging " .. Steps.recipient(agent :: string)
+	elseif act == "settings" then
+		return "Changing " .. (agent :: string) .. "'s settings"
+	elseif act == "result" then
+		return if agent == "peers" then "Checking other agents" else "Reading " .. (agent :: string) .. "'s result"
+	end
 	if name == "read" then
 		return if target ~= nil then "Reading " .. short_path(target) else "Reading files"
 	elseif name == "edit" or name == "ast_edit" then
@@ -285,6 +343,8 @@ function Steps.count_words(name: string, n: number): string?
 		return counted(n, "web lookup", "web lookups")
 	elseif tool == "task" then
 		return counted(n, "subagent", "subagents")
+	elseif tool == "agent_message" then
+		return counted(n, "message", "messages")
 	end
 	return nil
 end
@@ -357,7 +417,9 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 		end
 		local name = string.lower(item.name :: string)
 		local running = item == last and item.ended == nil and not item.failed
-		if (name == "edit" or name == "write" or name == "ast_edit") and not running and not item.failed and item.target ~= nil then
+		-- A write to agent:// is a message, not a changed file.
+		if (name == "edit" or name == "write" or name == "ast_edit") and not running and not item.failed and item.target ~= nil
+			and Steps.agent_call({ name = name, target = item.target }) == nil then
 			local file = short_path(item.target :: string)
 			if not edited[file] then
 				edited[file] = true
@@ -367,7 +429,8 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 		if name == "bash" and not running and Steps.words({ name = name, target = item.target, full = item.full }) == "Running tests" then
 			out.tests = if item.failed then "fail" else "pass"
 		end
-		if last ~= nil and item.failed and item.full ~= nil and item.full == last.full and item.name == last.name then
+		-- The target too: a message's input is its text, the same text can go to several agents.
+		if last ~= nil and item.failed and item.full ~= nil and item.full == last.full and item.name == last.name and item.target == last.target then
 			fails += 1
 		end
 	end

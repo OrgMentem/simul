@@ -27,6 +27,36 @@ end
 check("words: an edit names its file", Steps.words({ name = "edit", target = "/work/app/lanes.css" }) == "Editing lanes.css")
 check("counts: commands and edits", Steps.count_words("bash", 3) == "3\u{a0}commands" and Steps.count_words("edit", 1) == "1\u{a0}edit")
 check("counts: an unknown tool keeps its name", Steps.count_words("lsp", 2) == nil)
+-- omp's agent:// calls: a write messages a subagent, a read takes its result.
+for _, case in {
+	{ "write", "agent://Access", "Messaging Access" },
+	{ "write", "agent://all", "Messaging all subagents" },
+	{ "write", "agent://Access/model", "Changing Access's settings" },
+	{ "read", "agent://Access", "Reading Access's result" },
+	{ "read", "agent://peers", "Checking other agents" },
+	{ "write", "/work/agent.md", "Writing agent.md" },
+	{ "write", "agent://Access?progress", "Messaging Access" },
+	{ "write", "agent://Access/", "Messaging Access" },
+	{ "write", "agent://12345/Access", "Messaging 12345/Access" },
+	{ "write", "agent://12345/Access/effort", "Changing 12345/Access's settings" },
+	{ "write", "agent://Access/model?x=1", "Changing Access's settings" },
+	{ "read", "agent://12345/Access", "Reading 12345/Access's result" },
+	{ "read", "agent://Parent.Child/reports/0", "Reading Parent.Child's result" },
+} do
+	local said = Steps.words({ name = case[1], target = case[2] })
+	check("words: " .. case[1] .. " " .. case[2], said == case[3], said)
+end
+check("counts: a message to a subagent is a message, not an edit", Steps.count_kind({ name = "write", target = "agent://Access" }) == "agent_message"
+	and Steps.count_words("agent message", 2) == "2\u{a0}messages" and Steps.count_kind({ name = "write", target = "a.ts" }) == "write")
+check("receipts: only a plain delivery is routine", Steps.routine_receipt("Delivered to Access.") and not Steps.routine_receipt("Queued for Access (was parked; revived).")
+	and not Steps.routine_receipt("Broadcast delivered to 1 of 2 peer(s).\n- A: delivered\n- B: failed — not running") and not Steps.routine_receipt(nil))
+local function send(to: string, failed: boolean?, started: number, ended: number?): any
+	return { k = "call", name = "write", target = "agent://" .. to, full = "Report back.", failed = failed, started = started, ended = ended }
+end
+local spread = Steps.facts({ send("A", true, 1, 2), send("B", true, 2, 3), send("C", true, 3, 4), send("D", nil, 100) })
+check("facts: the same text failing for different agents is not one stuck step", spread == nil or spread.fails == nil)
+local sent = Steps.facts({ send("A", nil, 1, 2), send("B", nil, 3) })
+check("facts: a message is no changed file", sent == nil or sent.files == nil)
 
 local function call(name: string, full: string, failed: boolean?, started: number?, ended: number?): any
 	return { k = "call", name = name, target = full, full = full, failed = failed, started = started, ended = ended }

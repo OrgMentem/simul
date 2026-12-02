@@ -562,10 +562,15 @@ end
 
 -- A tool call's whole input for the open card, when its line is tapped: a
 -- command as written, else the first text argument (a path, a pattern, a
--- query, an edit's input), cut at LIMIT.tool_full.
+-- query, an edit's input), cut at LIMIT.tool_full. A write to an omp
+-- `agent://` URL is a message to a subagent: its text or nothing, never its
+-- address.
 local function full_of(args: any): string?
 	if type(args) ~= "table" then
 		return nil
+	end
+	if type(args.path) == "string" and string.sub(args.path, 1, 8) == "agent://" and args.content ~= nil then
+		return if type(args.content) == "string" and string.match(args.content, "%S") then Progress.clip(args.content, C.LIMIT.tool_full) else nil
 	end
 	for _, key in { "command", "input", "path", "file_path", "pattern", "query", "url", "task" } do
 		local value = args[key]

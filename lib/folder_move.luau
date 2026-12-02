@@ -4,8 +4,20 @@ local Kv = require("./kv")
 local Keys = require("./move_keys")
 
 local Move = { KEY = "folder_moves_v1", REQUEST = "folder_move_request_v1", NOTES = "folder_move_notes_v1" }
+Move.CANCEL = "folder_move_cancel_v1:"
+Move.PROJECTS = "folder_move_projects_v1:"
+local GRACE_MS = 5000
 local costs = {}
 local DOING = { stopping = true, moving = true, resuming = true, unknown = true }
+
+function Move.removal_exited(stage, receipt)
+	return stage == "prepare" or (stage == "launch" and (receipt == "exited\n" or receipt == "sealed\n"))
+end
+
+function Move.project_step(cwd, action)
+	if Move.fenced(cwd) then return false, "This folder is moving" end
+	return action()
+end
 
 local function map(value)
 	return if type(value) == "table" then value else {}
@@ -40,11 +52,11 @@ local function signature(r, permit_idle, hash)
 	table.sort(runs, function(a, b) return a.owner .. a.id < b.owner .. b.id end)
 	table.sort(shells, function(a, b) return a.pane < b.pane end)
 	local parts = {}
-	encode({ r.plan.id, r.from, r.to, r.sphere, r.blocker }, parts)
+	encode({ r.plan.id, r.from, r.to, r.sphere, r.home, r.projects, r.project_rows, r.blocker }, parts)
 	encode("agents", parts)
 	for _, a in agents do
 		encode({ a.pane, a.owner, a.session, a.file, a.profile, a.pid, a.started,
-			a.cwd, a.kind, a.argv, a.executable, a.shell, a.shell_cwd,
+			a.cwd, a.cwd_id, a.kind, a.argv, a.executable, a.shell, a.shell_cwd,
 			if permit_idle and a.state == "idle" then permit_idle[tostring(a.pane)] or a.state else a.state,
 			a.cost, a.title }, parts)
 	end
@@ -67,7 +79,7 @@ local function blocked(r)
 	for _, a in r.agents do
 		if a.state == "waiting_input" then return "An agent waits for an answer" end
 		if a.state ~= "idle" and a.state ~= "working" then return "Simul cannot verify an agent's state" end
-		if not a.session or not a.file or not a.argv or not a.started or not a.profile then
+		if not a.session or not a.file or not a.argv or not a.started or not a.profile or not a.cwd_id then
 			return "Simul cannot verify an agent's launch or session"
 		end
 		if Keys.canon(a.profile) ~= Keys.canon(r.plan.omp_profile) then return "An agent uses a different omp profile" end
@@ -87,6 +99,45 @@ local function merged_disk(r, disk)
 	for _, row in r.failed or {} do if row.kind ~= "disk" then table.insert(keep, row) end end
 	r.failed = keep
 	for _, row in disk.failed or {} do failed(r, row.id, row.why, nil, "disk") end
+end
+
+local function shell_rows(r)
+	local counts, dirs, out = {}, {}, {}
+	for _, shell in r.shells do
+		local cwd = Keys.path(shell.cwd, r.from, r.to)
+		if not cwd then continue end
+		if not counts[cwd] then table.insert(dirs, cwd) end
+		counts[cwd] = (counts[cwd] or 0) + 1
+	end
+	table.sort(dirs)
+	for _, cwd in dirs do
+		local count = counts[cwd]
+		table.insert(out, { id = "shells:" .. cwd, kind = "shells", file = cwd,
+			todo = "Run cd -- '" .. cwd:gsub("'", "'\\''") .. "' in " .. count .. (if count == 1 then " shell" else " shells"),
+			why = "Tern cannot verify that these shells have empty input lines" })
+	end
+	return out
+end
+
+local function open_leftovers(r)
+	local plan = r.check or r.plan or {}
+	if not r.marked.found and #(plan.found or {}) > 0 then return true end
+	for _, rows in { plan.manual or {}, r.manual or {} } do
+		for _, row in rows do if not r.marked[row.id] then return true end end
+	end
+	return false
+end
+
+local function compact(r)
+	local plan = r.plan
+	local changes = {}
+	for _, c in plan and plan.changes or {} do
+		table.insert(changes, { id = c.id, kind = c.kind, path = c.path, file = c.file, repo = c.repo, name = c.name })
+	end
+	return { id = r.id, owner = r.owner, project = r.project, from = r.from, to = r.to, phase = "finished",
+		disk = if r.disk then { outcome = r.disk.outcome } else nil, failed = r.failed, done = r.done, marked = r.marked or {},
+		manual = r.manual, shells = if #r.shells > 0 then r.shells else nil,
+		plan = if plan then { id = plan.id, changes = changes, manual = plan.manual, found = plan.found, searched = plan.searched } else nil }
 end
 
 -- io's jobs call back only after they have proof. An absent or lost callback
@@ -110,11 +161,21 @@ function Move.new(io)
 		self.busy = true
 		local args = table.pack(...)
 		args.n += 1
-		args[args.n] = function(...)
+		local completed = false
+		local function finish(...)
+			if completed then return end
+			completed = true
 			self.busy = false
-			cb(...)
+			if not io.owns or io.owns() then cb(...) end
 		end
-		io[method](table.unpack(args, 1, args.n))
+		args[args.n] = finish
+		local ok, why = pcall(function()
+			io[method](table.unpack(args, 1, args.n))
+		end)
+		if not ok then
+			if completed then error(why, 0) end
+			finish(nil, tostring(why))
+		end
 	end
 
 	local function sheet(r, message)
@@ -128,20 +189,19 @@ function Move.new(io)
 	local function finish(r)
 		view.active = nil
 		if r.disk and r.disk.outcome == "success" then
-			r.phase = "finished"
-			table.insert(view.records, 1, r)
+			table.insert(view.records, 1, compact(r))
 		else
 			if #r.failed > 0 then
-				local old = table.clone(r)
-				old.phase = "finished"
-				table.insert(view.records, 1, old)
+				table.insert(view.records, 1, compact(r))
 			end
 			-- Obtain fresh consent. Do not let the old pane facts authorize a stop.
-			sheet({ from = r.from, to = r.to, sphere = r.sphere, project = r.project, projects = r.projects,
-				costs = r.costs }, r.error)
+			sheet({ from = r.from, to = r.to, sphere = r.sphere, home = r.home, owner = r.owner,
+				project = r.project, projects = r.projects, project_rows = r.project_rows, costs = r.costs }, r.error)
+			if io.release then io.release(r) end
 			return
 		end
 		save()
+		if io.release then io.release(r) end
 		if io.finished and not r.proof_failed then io.finished(r) end
 	end
 
@@ -151,35 +211,64 @@ function Move.new(io)
 	end
 
 	local function reconcile(r)
-		job("status", function(status, why)
+		local function inspect(status, why)
 			if not status then r.error = why; save(); return end
-			if status.live then return end
-			self.reloading = nil
+			if status.live then self.absent_since = nil; return end
 			local disk = status.journal
-			if disk and (disk.exec_id ~= r.id or disk.id ~= r.plan.id or disk.from ~= r.plan.from or disk.to ~= r.plan.to) then
+			if not disk or disk.outcome == "pending" then
+				self.absent_since = self.absent_since or io.now()
+				if not r.dispatched and not status.launch and not disk then
+					self.reloading = nil
+					abort(r, r.error or "The move stopped before omp mv")
+				elseif io.seal and io.now() - self.absent_since >= GRACE_MS then
+					job("seal", function(sealed, err)
+						if sealed and sealed.journal and sealed.journal.outcome ~= "pending" and not sealed.live then inspect(sealed)
+						elseif err then r.error = err; save() end
+					end, r)
+				end
+				return
+			end
+			local tombstone = disk.exec_id == r.id and disk.outcome == "refused" and disk.refused == "never_launched"
+				and disk.id == nil and disk.from == nil and disk.to == nil
+			if not tombstone and (disk.exec_id ~= r.id or disk.id ~= r.plan.id or disk.from ~= r.plan.from or disk.to ~= r.plan.to) then
 				r.phase, r.error = "unknown", "The move journal does not match this execution"
-			elseif disk and disk.outcome == "success" then
+			elseif disk.outcome == "success" then
+				if self.reloading and io.recover then
+					job("recover", function(result, err)
+						if not result or result.outcome ~= "success" or result.exec_id ~= r.id or result.id ~= r.plan.id then
+							r.error = err or "Simul cannot verify the recovered journal"; save(); return
+						end
+						self.reloading = nil
+						merged_disk(r, result)
+						r.phase = "resuming"
+						save()
+					end, r)
+					return
+				end
 				merged_disk(r, disk)
 				r.phase = "resuming"
-			elseif (disk and (disk.outcome == "refused" or disk.outcome == "pending")) or (not disk and not r.dispatched) then
-				if disk then merged_disk(r, disk) end
-				abort(r, (disk and disk.refused) or r.error or "The move stopped before omp mv")
+			elseif disk.outcome == "refused" then
+				if not tombstone then merged_disk(r, disk) end
+				abort(r, if tombstone then "The move helper did not start" else disk.refused or r.error)
 			else
-				if disk then merged_disk(r, disk) end
+				merged_disk(r, disk)
 				r.phase, r.error = "unknown", "Simul cannot verify the outcome of omp mv"
 			end
+			self.reloading = nil
 			save()
-		end, r)
+		end
+		job("status", inspect, r)
 	end
 
 	local function cancelled(r)
 		if not io.cancelled or not io.cancelled(r.generation) then return false end
 		view.active, view.sheet = nil, nil
 		save()
+		if io.ack_cancel then io.ack_cancel(r.generation) end
 		return true
 	end
 
-	local function preview(r, action)
+	local function scan_preview(r, action)
 		job("scan", function(inventory, why)
 			if cancelled(r) then return end
 			if not inventory then
@@ -205,13 +294,7 @@ function Move.new(io)
 						table.insert(fresh.shells, { pane = a.pane, owner = a.owner, cwd = a.shell_cwd, program = "shell" })
 					end
 				end
-				fresh.manual = {}
-				if #fresh.shells > 0 then
-					local count = #fresh.shells
-					table.insert(fresh.manual, { id = "shells", kind = "shells", file = fresh.to,
-						todo = "Run cd -- " .. fresh.to .. " in " .. count .. (if count == 1 then " shell" else " shells"),
-						why = "Tern cannot verify that these shells have empty input lines" })
-				end
+				fresh.manual = shell_rows(fresh)
 				fresh.digest = signature(fresh, nil, io.hash)
 				fresh.error = blocked(fresh)
 				if action == "open" then
@@ -256,6 +339,30 @@ function Move.new(io)
 		end, r)
 	end
 
+	local function preview(r, action)
+		if not io.offer then return scan_preview(r, action) end
+		job("offer", function(offer, why)
+			if cancelled(r) then return end
+			if not offer then
+				local stale = table.clone(r)
+				stale.error, stale.digest, stale.attempted = why or "The project no longer offers a folder move", nil, true
+				sheet(stale, "The move plan changed. Review it again.")
+				return
+			end
+			local fresh = table.clone(r)
+			for _, k in { "from", "to", "sphere", "home", "project", "projects", "project_rows" } do fresh[k] = offer[k] end
+			fresh.key_image = offer.key_image
+			if action ~= "open" and (r.to ~= fresh.to or r.sphere ~= fresh.sphere or r.home ~= fresh.home
+				or not Kv.equal(r.projects, fresh.projects) or not Kv.equal(r.project_rows, fresh.project_rows)) then
+				fresh.plan, fresh.digest = nil, nil
+				sheet(fresh, "The move plan changed. Review it again.")
+				action = "open"
+			end
+			if view.active then view.active = fresh else view.sheet = fresh end
+			scan_preview(fresh, action)
+		end, r)
+	end
+
 	local function stop(r, items, method)
 		for _, entry in items do
 			if entry.stop == "stopped" then continue end
@@ -266,7 +373,13 @@ function Move.new(io)
 			entry.stop = "intent"
 			save()
 			job(method, function(result, why)
-				entry.stop = result
+				entry.stop = if method == "stop_agent" and result ~= "stopped" and result ~= "refused" then "intent" else result
+				if method == "stop_run" and result ~= "stopped" then
+					entry.resume = "failed"
+					local text = "Stop " .. entry.label .. " yourself"
+					table.insert(r.manual, { id = "run-stop:" .. entry.id, kind = "run-stop", todo = text, file = entry.cwd, why = why })
+					failed(r, "run-stop:" .. entry.id, why or "Simul cannot verify that the run stopped", text, "recovery")
+				end
 				if result ~= "stopped" then abort(r, why or "An agent or run changed before it stopped") else save() end
 			end, r, entry)
 			return true
@@ -321,9 +434,42 @@ function Move.new(io)
 		finish(r)
 	end
 
+	local function reconcile_retry()
+		local retry = view.retry
+		job("status", function(status)
+			if not status or status.live then self.retry_gap = nil; return end
+			local disk = status.journal
+			local old
+			for _, record in view.records do if record.id == retry.id then old = record; break end end
+			if not old or not disk or disk.exec_id ~= retry.id or disk.id ~= old.plan.id or disk.outcome ~= "success" then return end
+			if retry.attempt and (retry.returned or not Kv.equal(retry.previous_launch, status.launch)
+				or table.find(disk.done or {}, retry.change)) then
+				merged_disk(old, disk)
+				old.disk = { outcome = disk.outcome }
+				view.retry, self.retry_gap = nil, nil
+				save()
+				return
+			end
+			self.retry_gap = self.retry_gap or io.now()
+			if retry.attempt and io.now() - self.retry_gap < GRACE_MS then return end
+			-- Only this change can run again. The CLI lock and its expected and
+			-- desired operands protect against another late attempt.
+			retry.attempt, retry.previous_launch, self.retry_gap = true, status.launch, nil
+			save()
+			job("retry", function()
+				retry.returned = true
+				save()
+			end, old, retry.change)
+		end, retry)
+	end
+
 	function self.tick()
+		if io.owns and not io.owns() then return end
 		loaded()
 		if self.busy then return end
+		local current = view.active or view.sheet
+		if current and not DOING[current.phase] and cancelled(current) then return end
+		if view.retry then reconcile_retry(); return end
 		local req = io.receive()
 		if req and req.token ~= view.received then
 			view.received = req.token
@@ -345,16 +491,17 @@ function Move.new(io)
 				for _, old in view.records do
 					if old.id ~= req.id or not old.disk or old.disk.outcome ~= "success" then continue end
 					if req.op == "mark" then
-						old.marked[req.change] = true; save(); return
+						old.marked[req.change] = true
+						if not open_leftovers(old) then old.shells = nil end
+						save()
+						return
 					end
 					if view.active ~= nil then return end
 					for _, row in old.failed do
 						if row.id == req.change and row.kind == "disk" and req.change ~= "omp" then
-							job("retry", function(disk, why)
-								if disk and disk.outcome == "success" then merged_disk(old, disk)
-								else failed(old, row.id, why or "Simul cannot verify the change", nil, "disk") end
-								save()
-							end, old, req.change)
+							view.retry = { id = old.id, change = req.change }
+							save()
+							reconcile_retry()
 							return
 						end
 					end
@@ -384,7 +531,7 @@ function Move.new(io)
 				if stop(r, r.agents, "stop_agent") or stop(r, r.runs, "stop_run") then return end
 				job("rescan", function(ok, why)
 					if not ok then abort(r, why or "An agent changed before omp mv"); return end
-					r.phase, r.dispatched = "moving", true
+					r.phase, r.dispatched, r.dispatched_at = "moving", true, io.now()
 					save()
 					job("apply", function(result)
 						if result and result.outcome == "pending" and result.refused == "moves_locked" then
@@ -405,11 +552,15 @@ function Move.new(io)
 			self.checked_at = io.now() + 10000
 			self.check_index = (self.check_index or 0) % #view.records + 1
 			local old = view.records[self.check_index]
-			if old.disk and old.disk.outcome == "success" then
+			if old.disk and old.disk.outcome == "success" and open_leftovers(old) then
 				job("check", function(check)
 					if check and check.id == old.plan.id then
-						old.check = check
-						if check.shells_done then old.manual = {} end
+						old.check = require("./move_search").merge(old, check)
+						old.plan.manual, old.plan.found, old.plan.searched = nil, nil, nil
+						for i = #old.manual, 1, -1 do
+							if check.shells_done and old.manual[i].kind == "shells" then table.remove(old.manual, i) end
+						end
+						if not open_leftovers(old) then old.shells = nil end
 						save()
 					end
 				end, old)
@@ -465,14 +616,31 @@ local function request(record)
 	Kv.shared(tern, Move.REQUEST, record)
 end
 
+function Move.publish_projects(owner, projects, rows)
+	if type(owner) ~= "string" then return end
+	local key = Move.PROJECTS .. owner
+	local ordered = table.clone(rows or {})
+	table.sort(ordered, function(a, b) return a.cwd < b.cwd end)
+	local paths = table.clone(projects or {})
+	table.sort(paths)
+	local previous = tern.kv.get(key)
+	local now = os.time()
+	if not previous or now - (previous.at or 0) >= 10 or not Kv.equal(previous.projects, paths) or not Kv.equal(previous.rows, ordered) then
+		Kv.set(tern, key, { projects = paths, rows = ordered, at = now })
+	end
+end
+
 function Move.open(offer)
-	request({ op = "open", ctx = { from = offer.from, to = offer.to, sphere = offer.sphere,
-		project = offer.project, projects = offer.projects }, costs = costs })
+	Move.publish_projects(offer.owner, offer.projects, offer.project_rows)
+	request({ op = "open", ctx = { from = offer.from, to = offer.to, sphere = offer.sphere, home = offer.home, owner = offer.owner,
+		project = offer.project, projects = offer.projects, project_rows = offer.project_rows }, costs = costs })
 end
 
 function Move.confirm(digest, generation) request({ op = "confirm", digest = digest, generation = generation, costs = costs }) end
 function Move.wait(digest, generation) request({ op = "wait", digest = digest, generation = generation, costs = costs }) end
-function Move.cancel(generation) request({ op = "cancel", generation = generation }) end
+function Move.cancel(generation, api)
+	if type(generation) == "string" then Kv.shared(api or tern, Move.CANCEL .. generation, true) end
+end
 function Move.retry(id, change) request({ op = "retry", id = id, change = change }) end
 function Move.mark_done(id, leftover) request({ op = "mark", id = id, change = leftover }) end
 function Move.notes() return if tern then map(tern.kv.get(Move.NOTES)) else {} end

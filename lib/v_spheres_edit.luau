@@ -162,7 +162,7 @@ local function card_node(st, ctx, card, label)
 	local offer = Move.eligible(st.snap.reg, card.root or card.path)
 	if offer then
 		table.insert(head, U.ibutton("folder-move", "lightbulb", "Its folder can move to " .. Spheres.short(offer.to, st.home),
-			"page-at=checks:" .. offer.from, "sph-bulb ar-mv-bulb"))
+			"page-move-at=" .. #project.name .. ":" .. project.name .. offer.from, "sph-bulb ar-mv-bulb"))
 	end
 	if dest then
 		local name = Mode.label(dest)

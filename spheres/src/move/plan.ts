@@ -1,8 +1,8 @@
 import * as path from "node:path";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
-import { Budget, type Change, type LinkChange, type Manual, type Plan, cmp, digest, dirIdentity, endpoints, envPath, lstat, ompProfile, ordered, rebase, sameIdentity } from "./common.ts";
-import { remoteChanges, worktreeChanges } from "./git.ts";
+import { Budget, type Change, type LinkChange, type Manual, type Plan, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, lstat, ompProfile, ordered, rebase, sameIdentity } from "./common.ts";
+import { remoteFindings, worktreeChanges } from "./git.ts";
 import { externalManual, localFacts, localManual, type LocalFacts } from "./manual.ts";
 import { linkChange, searchReferences, searchRoots, walk } from "./search.ts";
 import { sphereChange } from "./spheres.ts";
@@ -23,10 +23,10 @@ function knownFiles(changes: Change[], manual: Manual[], at: (p: string) => stri
 	return out;
 }
 
-export function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] = []): Plan {
+export function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] = [], context: SphereContext = { sphere: null, projects_folder: null }): Plan {
 	const budget = new Budget(), ends = endpoints(envPath(rawFrom), envPath(rawTo)), { from, to, source, parent } = ends;
 	const projects = ordered(rawProjects.map(p => canonicalPath(envPath(p))));
-	const plan: Plan = { version: 1, id: "", ...ends, omp_profile: ompProfile(), projects,
+	const plan: Plan = { version: 1, id: "", ...ends, ...context, omp_profile: ompProfile(), projects,
 		needles: ordered([from, envPath(rawFrom)]), sync: [], changes: [], manual: [], found: [], searched: budget.search([]) };
 	if (!ends.refuse && source && parent) {
 		const configs = syncthingConfigs(), roots = searchRoots(from, projects, configs, budget);
@@ -52,9 +52,12 @@ export function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] =
 		plan.changes.push({ id: "omp", kind: "omp_mv", target: to, expected: { source, parent }, desired: { destination: source } });
 		const spheres = sphereChange(from, to, budget);
 		if (spheres) plan.changes.push(spheres);
-		plan.changes.push(...worktreeChanges(repos, from, to, budget), ...remoteChanges(projects, from, to, budget));
+		const worktrees = worktreeChanges(repos, from, to, budget);
+		const remotes = remoteFindings(projects, from, to, budget);
+		plan.changes.push(...worktrees, ...remotes.changes);
 		plan.sync = syncRows(from, to, configs, budget);
-		plan.manual = [...localManual(local, from, from, budget), ...externalManual(from, from, to, budget)].sort((a, b) => cmp(a.id, b.id));
+		plan.manual = [...localManual(local, from, from, budget), ...externalManual(from, from, to, budget), ...remotes.manual]
+			.sort((a, b) => cmp(a.id, b.id));
 		scan(roots.filter(r => r.path !== from));
 		plan.changes.push(...links.values());
 		plan.changes.sort(executionOrder);
@@ -76,7 +79,9 @@ export function checkPlan(plan: Plan) {
 		const fact = localFacts(file, entry.isDirectory());
 		if (fact) local.push(fact);
 	});
-	const manual = [...localManual(local, project, from, budget, project === to ? plan.manual : undefined), ...externalManual(from, project, to, budget, plan.manual)];
+	const remotes = remoteFindings(plan.projects.map(at), from, to, budget);
+	const manual = [...localManual(local, project, from, budget, project === to ? plan.manual : undefined),
+		...externalManual(from, project, to, budget, plan.manual), ...remotes.manual];
 	const found = searchReferences(roots, project, plan.needles, knownFiles(plan.changes, manual, at), budget);
 	if (budget.incomplete.size) {
 		const ids = new Set(manual.map(m => m.id));

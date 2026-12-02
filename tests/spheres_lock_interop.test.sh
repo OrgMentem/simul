@@ -149,6 +149,30 @@ check "spheres writes after the main and break lock holder dies" agent_write age
 check "spheres' break-lock write preserves Simul's write" file_has simul-stale agent-stale simul-break agent-break
 check "spheres removes both dead locks" no_debris
 
+# A previous writer can die after mkdir and before it publishes its pid.
+mkdir "$lock"
+touch -t 200001010000 "$lock"
+prepare simul-ownerless "$tmp/live.before" "$dir/.spheres.json.simul-ownerless.tmp"
+check "Simul replaces an ownerless main lock" \
+  sh "$script" "$reg" "$lock" "$dir/.spheres.json.simul-ownerless.tmp" present <"$tmp/live.before"
+check "Simul's ownerless-lock write survives" file_has simul-stale agent-stale simul-break agent-break simul-ownerless
+check "Simul leaves no ownerless lock or temp file" no_debris
+
+mkdir "$lock"
+check "spheres waits for a fresh ownerless main lock" agent_write agent-ownerless busy
+check "spheres leaves a fresh ownerless main lock empty" test ! -e "$lock/pid"
+touch -t 200001010000 "$lock"
+check "spheres replaces an ownerless main lock" agent_write agent-ownerless write
+check "spheres preserves both ownerless-lock writes" file_has simul-stale agent-stale simul-break agent-break simul-ownerless agent-ownerless
+check "spheres leaves no ownerless lock or temp file" no_debris
+
+hold_lock
+mkdir "$lock.break"
+touch -t 200001010000 "$lock.break"
+leave_dead_lock
+check "spheres replaces an ownerless break lock before reclaiming a dead holder" agent_write agent-ownerless-break write
+check "spheres removes the ownerless break lock" no_debris
+
 until_exists() {
   local deadline=$((SECONDS + 5))
   until [[ -e $1 ]]; do

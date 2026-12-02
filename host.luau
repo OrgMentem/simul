@@ -3325,19 +3325,57 @@ local Probing = {
 Probing.Move = require("./lib/folder_move")
 Probing.FENCE = "folder_move_host_fence_v1"
 Probing.JOB = "folder_move_probe_job_v1"
+Probing.REMOVE_RECEIPT = [==[
+set -u
+receipt=$1; shift
+umask 077
+(set -C; printf 'running %s\n' "$$" >"$receipt") || exit 74
+"$@"
+code=$?
+if [ "$code" -lt 128 ]; then printf 'exited\n' >"$receipt"; fi
+exit "$code"
+]==]
+Probing.sealing = {}
+
+function Probing.seal_removed_job(id: string, receipt: string)
+	if Probing.sealing[id] then return end
+	Probing.sealing[id] = true
+	local ok = pcall(tern.process.run,
+		{ "/bin/sh", "-c", [[umask 077; set -C; printf 'sealed\n' >"$1"]], "sh", receipt },
+		{ timeout_ms = 3000 }, function() Probing.sealing[id] = nil end)
+	if not ok then Probing.sealing[id] = nil end
+end
 
 function Probing.fence()
 	local active = Probing.Move.active_fence()
 	if active == nil then return end
 	local fence = { id = active.id, ready = not Probing.Move.fenced(Probing.active_probe) }
-	for id, job in tern.kv.get(Probing.JOB) or {} do
-		if Probing.Move.fenced(job.cwd) or Probing.Move.destructive(job.path) then
+	local jobs = tern.kv.get(Probing.JOB) or {}
+	local changed = false
+	local remove = {}
+	for id, job in jobs do
+		if not (Probing.Move.fenced(job.cwd) or Probing.Move.destructive(job.path)) then continue end
+		local receipt = nil
+		if job.receipt then
+			local ok, text = pcall(tern.fs.read, job.receipt, 128)
+			if ok then receipt = text end
+		end
+		if id ~= Probing.active_job and Probing.Move.removal_exited(job.stage, receipt) then
+			if receipt == "exited\n" then table.insert(remove, job.receipt) end
+			jobs[id] = nil
+			changed = true
+		else
 			fence.ready = false
-			if id ~= Probing.active_job then fence.error = "Simul cannot verify that a folder job from before the reload has stopped" end
+			if id ~= Probing.active_job and job.stage == "launch" and receipt == nil and job.receipt
+				and os.time() - (job.at or 0) >= 5 then
+				Probing.seal_removed_job(id, job.receipt)
+			end
 		end
 	end
 	local before = tern.kv.get(Probing.FENCE)
 	local kv = require("./lib/kv")
+	if changed then kv.set(host_api, Probing.JOB, if next(jobs) then jobs else nil) end
+	for _, path in remove do pcall(tern.fs.remove, path) end
 	if not kv.equal(before, fence) then kv.set(host_api, Probing.FENCE, fence) end
 end
 
@@ -3345,12 +3383,18 @@ function Probing.set_job(action: any?)
 	if action == nil and Probing.active_job == nil then return end
 	local jobs = table.clone(tern.kv.get(Probing.JOB) or {})
 	if action then
-		local id = tostring(tern.now()) .. ":" .. tostring({})
+		local id = tern.sha256(tostring(tern.now()) .. tostring({})):sub(1, 24)
+		action.stage = "launch"
+		action.at = os.time()
+		action.receipt = tern.plugin.data .. "/worktree-remove-" .. id
 		jobs[id], Probing.active_job = action, id
-	elseif Probing.active_job then
-		jobs[Probing.active_job], Probing.active_job = nil, nil
+		require("./lib/kv").set(host_api, Probing.JOB, jobs)
+		return action.receipt
 	end
+	local job = jobs[Probing.active_job]
+	jobs[Probing.active_job], Probing.active_job = nil, nil
 	require("./lib/kv").set(host_api, Probing.JOB, if next(jobs) then jobs else nil)
+	if job and job.receipt then pcall(tern.fs.remove, job.receipt) end
 end
 
 -- Drop work already consumed from kv on a change of ownership. In particular,
@@ -3518,6 +3562,12 @@ function Probing.run(mode: string, args: { string }, cwd: string, timeout_ms: nu
 	local argv: { string } = { "/bin/bash", tern.plugin.dir .. "/tools/probe.sh", mode }
 	for _, arg in args do
 		table.insert(argv, arg)
+	end
+	if mode == "remove" then
+		local receipt = Probing.set_job({ cwd = cwd, path = args[4] })
+		local wrapped: { string } = { "/bin/bash", "-c", Probing.REMOVE_RECEIPT, "sh", receipt }
+		table.move(argv, 1, #argv, #wrapped + 1, wrapped)
+		argv = wrapped
 	end
 	local started, err = pcall(function()
 		tern.process.run(argv, { cwd = cwd, timeout_ms = timeout_ms }, function(result: ProcessResult, _cx: any)
@@ -3725,7 +3775,7 @@ function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
 		if Probing.Move.fenced(cwd) or Probing.Move.destructive(path) then return done() end
 		Probing.run("remove", { how, bin, cwd, path }, cwd, Probing.REMOVE_TIMEOUT_MS, fail, function(result, run_why)
 			-- A killed wrapper does not prove that all of its children stopped.
-			if result and result.status < 0 then Probing.active_job = nil end
+			if result and (result.status < 0 or result.status >= 128) then Probing.active_job = nil end
 			local note: string?
 			if result ~= nil and not result.timed_out then
 				note = Probe.read_removal(result.stdout, result.stderr, name)
@@ -3798,7 +3848,6 @@ function Probing.pump()
 	while #Probing.removals > 0 do
 		local action = table.remove(Probing.removals, 1)
 		if Probing.Move.fenced(action.cwd) or Probing.Move.destructive(action.path) then continue end
-		Probing.set_job(action)
 		Probing.busy = true
 		Probing.remove(action, idle)
 		return
@@ -4129,6 +4178,7 @@ end)
 pcall(function()
 	tern.process.run({ "/bin/sh", "-c", 'echo "PPID=$PPID"; ps -o pid=,args= -p $PPID' }, { timeout_ms = 5000 }, function(result: ProcessResult, _cx: any)
 		if result.status ~= 0 or result.timed_out or not primary.identify(result.stdout) then return end
+		pcall(function() require("./lib/move_notes").start(tern, result.stdout, primary.owns) end)
 		-- Do not wait for the next timer to adopt a same-process lease.
 		local ok, failure = pcall(function()
 			if fixture.enabled then

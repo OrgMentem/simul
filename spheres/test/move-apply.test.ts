@@ -147,8 +147,14 @@ test("one executor lock survives the worker while its omp helper remains alive",
 	});
 	try {
 		// The subprocess holds the lock until its fixture receives release. Wait for that real handoff.
-		for (let i = 0; i < 100 && !fs.existsSync(ready); i++) await Bun.sleep(10);
-		expect(fs.existsSync(ready)).toBe(true);
+		const deadline = performance.now() + 3500;
+		while (!fs.existsSync(ready) && running.exitCode === null && running.signalCode === null && performance.now() < deadline)
+			await Bun.sleep(10);
+		if (!fs.existsSync(ready)) {
+			running.kill("SIGKILL");
+			const stderr = await new Response(running.stderr).text();
+			throw new Error(`The running test executor did not reach its gate: ${stderr}`);
+		}
 		const check = () => d.json<{ journal: Journal; live: boolean }>(["status", "--exec-id", "active"]);
 		expect(check()).toMatchObject({ live: true, journal: { outcome: "pending", pid: running.pid } });
 		expect(d.apply(p, "second").refused).toBe("moves_locked");
@@ -165,7 +171,7 @@ test("one executor lock survives the worker while its omp helper remains alive",
 		if (!fs.existsSync(release)) put(release);
 		await running.exited;
 	}
-});
+}, 8000);
 
 test("omp confirmation preserves whitespace in the destination name", () => {
 	f = fixture();

@@ -91,23 +91,38 @@ function lockPid(lockDir: string): number | null {
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-/**
- * Remove a lock whose pid is dead. A second lock (`.break`) makes the re-check and removal one step,
- * so a writer acting on an old reading cannot remove a lock that another writer took meanwhile.
- * The `.break` lock follows the same rule: removed only when its own pid is dead.
- */
-function breakStale(lockDir: string, deadPid: number): boolean {
-	const brk = `${lockDir}.break`;
+// The shell writer uses the same grace period. rmdir never removes a pid that arrives meanwhile.
+function oldOwnerlessLock(lock: string): boolean {
 	try {
-		fs.mkdirSync(brk);
-	} catch (e) {
+		const stat = fs.lstatSync(lock);
+		return stat.isDirectory() && Date.now() - stat.mtimeMs >= 30_000 && lockPid(lock) === null;
+	} catch { return false; }
+}
+
+function reapOwnerlessLock(lock: string): boolean {
+	if (!oldOwnerlessLock(lock)) return false;
+	try { fs.rmdirSync(lock); return true; }
+	catch { return false; }
+}
+
+/**
+ * Reap a dead or abandoned lock. A second lock (`.break`) guards the re-check so a writer
+ * acting on an old reading cannot remove a lock another writer took meanwhile.
+ * Respect a fresh ownerless `.break` just as we respect a fresh ownerless main lock.
+ */
+function breakStale(lockDir: string, deadPid: number | null): boolean {
+	const brk = `${lockDir}.break`;
+	try { fs.mkdirSync(brk); }
+	catch (e) {
 		if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
 		const holder = lockPid(brk);
 		if (holder !== null && !pidAlive(holder)) fs.rmSync(brk, { recursive: true, force: true });
+		else if (holder === null) reapOwnerlessLock(brk);
 		return false;
 	}
 	try {
 		fs.writeFileSync(path.join(brk, "pid"), `${process.pid}\n`);
+		if (deadPid === null) return reapOwnerlessLock(lockDir);
 		if (lockPid(lockDir) !== deadPid) return false;
 		fs.rmSync(lockDir, { recursive: true, force: true });
 		return true;
@@ -116,19 +131,15 @@ function breakStale(lockDir: string, deadPid: number): boolean {
 	}
 }
 
-/** CONTRACT §5 lock. Retries for timeoutMs; removes another lock only when its pid is dead; never by age. */
+/** CONTRACT §5 lock. A fresh ownerless lock may be between mkdir and the pid write. */
 export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number } = {}): T {
 	const deadline = Date.now() + (opts.timeoutMs ?? 2000);
 	fs.mkdirSync(path.dirname(lockDir), { recursive: true });
 	for (;;) {
-		try {
-			fs.mkdirSync(lockDir);
-			break;
-		} catch (e) {
-			if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-		}
+		try { fs.mkdirSync(lockDir); break; }
+		catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
 		const pid = lockPid(lockDir);
-		if (pid !== null && !pidAlive(pid) && breakStale(lockDir, pid)) continue;
+		if ((pid === null ? oldOwnerlessLock(lockDir) : !pidAlive(pid)) && breakStale(lockDir, pid)) continue;
 		if (Date.now() >= deadline)
 			throw new Refused("lock-busy", `the spheres file is locked by ${pid === null ? "another program" : `process ${pid}`} (${lockDir})`);
 		sleep(50);

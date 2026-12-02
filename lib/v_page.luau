@@ -160,6 +160,19 @@ function Page.name_of(ctx: C.ViewCtx, cwd: string): string?
 	return nil
 end
 
+local function open_project(ctx: C.ViewCtx, page: C.PageUi, move: any): Model.Project?
+	local to: string? = move.destination(page)
+	if to and ctx.list then
+		for _, project in Model.projects(ctx.list, ctx.now, ctx.repo_projects) do
+			if project.cwd and Probe.canon(project.cwd) == to then
+				page.name = project.name
+				return project
+			end
+		end
+	end
+	return Page.project(ctx, page.name)
+end
+
 -- Parts -----------------------------------------------------------------------------
 
 local function signed(n: number): string
@@ -404,25 +417,26 @@ function Page.render(ctx: C.ViewCtx): any?
 	if page == nil then
 		return nil
 	end
-	local project = Page.project(ctx, page.name)
-	if project == nil and ctx.focus_view ~= nil and ctx.focus_view.spheres ~= nil then return nil end
 	-- The host imports Page for probe checks, not its roster views.
 	local Move = require("./v_move")
+	local project = open_project(ctx, page, Move)
+	if project == nil and ctx.focus_view ~= nil and ctx.focus_view.spheres ~= nil then return nil end
 	local reg = if project then require("./spheres_editor").view(ctx).reg else nil
 	local folders = if project ~= nil then Page.folders(ctx, project) else {}
-	for i, folder in folders do folders[i] = Move.path(folder) end
-	local cwd = folders[1]
+	if project then Move.bind(page, if project.cwd then Probe.canon(project.cwd) else folders[1]) end
+	for i, folder in folders do folders[i] = Move.page_path(page, folder) end
+	local cwd = Move.target(page) or folders[1]
 	local probe: any = if cwd ~= nil and ctx.probes ~= nil then ctx.probes[cwd] else nil
 	local side = { look_card(ctx, page), folders_card(folders) }
 	-- The Run layer's commands of the card's own folder, where its Run row
 	-- reads them (lib/run_layer.luau), else the primary one.
-	local run_cwd = if project ~= nil and project.cwd ~= nil then Move.path(project.cwd) else cwd
+	local run_cwd = if project ~= nil and project.cwd ~= nil then Move.page_path(page, Probe.canon(project.cwd)) else cwd
 	if run_cwd ~= nil then
 		table.insert(side, require("./run_layer").page_card(run_cwd, { block = block, setting = setting, button = button }))
 	end
 	table.insert(side, omp_card(cwd))
 	local body = U.div("ar-pg-cols", {
-		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), Move.checks(reg, run_cwd, project)), start_card(page, probe, ctx.now) }, "main"),
+		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), Move.checks(reg, Move.target(page) or run_cwd, project)), start_card(page, probe, ctx.now) }, "main"),
 		U.div("ar-pg-side", side, "side"),
 	}, "cols")
 	-- A tap outside the open palette cancels the edit (lib/pop.luau `outside`).
@@ -552,7 +566,7 @@ end
 
 -- Opens the page of project `name`; asks for a probe when the folder has none
 -- or a day-old one.
-function Page.open(roster: any, name: string, hooks: Hooks)
+function Page.open(roster: any, name: string, hooks: Hooks, target: string?)
 	if name == "" then
 		return
 	end
@@ -561,7 +575,7 @@ function Page.open(roster: any, name: string, hooks: Hooks)
 	Page.poll(roster)
 	local ctx = hooks.ctx()
 	local project = Page.project(ctx, name)
-	local cwd = if project ~= nil then Page.primary(ctx, project) else nil
+	local cwd = target or (if project ~= nil then Page.primary(ctx, project) else nil)
 	if cwd == nil then
 		return
 	end
@@ -588,9 +602,20 @@ local SECTIONS: { [string]: boolean } = { checks = true, start = true, top = tru
 -- The page's acts. True when `act` was one of them.
 function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boolean
 	local ui = roster.ui
-	if act == "page-open" or act == "page-at" then
+	if act == "page-open" or act == "page-at" or act == "page-move-at" then
 		local name, section = value or "", nil
-		if act == "page-at" then
+		local target: string? = nil
+		if act == "page-move-at" then
+			-- The bulb names a project and one of its folders. Use its
+			-- byte-length so a colon in either name stays unambiguous.
+			local size, rest = string.match(value or "", "^(%d+):(.*)$")
+			local n = tonumber(size)
+			if not n or not rest or n < 1 or n >= #rest then return true end
+			name, target, section = string.sub(rest, 1, n), Probe.canon(string.sub(rest, n + 1)), "checks"
+			local ctx = hooks.ctx()
+			local project = Page.project(ctx, name)
+			if not project or not table.find(known(ctx, project), target :: string) then return true end
+		elseif act == "page-at" then
 			local at, cwd = string.match(value or "", "^(%a+):(/.*)$")
 			if at == nil or not SECTIONS[at] then return true end
 			name, section = Page.name_of(hooks.ctx(), cwd :: string) or "", at
@@ -600,7 +625,8 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 			hooks.notice("Save or cancel the project changes first.")
 			return true
 		end
-		Page.open(roster, name, hooks)
+		Page.open(roster, name, hooks, target)
+		if target and ui.page then require("./v_move").bind(ui.page, target, true) end
 		if section ~= nil and section ~= "top" and ui.page ~= nil then
 			hooks.reveal("main.app.body.pg.scroll.cols.main." .. section)
 		end
@@ -621,13 +647,22 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		hooks.notice("Save or cancel the project changes first.")
 		return true
 	end
-	local project = Page.project(ctx, page.name)
-	local cwd = if project ~= nil then Page.primary(ctx, project) else nil
+	local Move = require("./v_move")
+	local project = open_project(ctx, page, Move)
+	local cwd = Move.target(page) or (if project ~= nil then Page.primary(ctx, project) else nil)
 	local settings = ctx.settings
 	if string.sub(act, 1, 8) == "page-mv-" then
-		local Move = require("./v_move")
 		local reg = if project then require("./spheres_editor").view(ctx).reg else nil
-		Move.page_act(ctx, reg, Move.path(if project then project.cwd or cwd else cwd), project, act, value, hooks.open_new)
+		local fallback = if project and project.cwd then Move.page_path(page, Probe.canon(project.cwd)) else cwd
+		local target = Move.target(page)
+		if target and project and target ~= fallback then
+			local known_target = false
+			for _, folder in known(ctx, project) do
+				if Move.page_path(page, folder) == target then known_target = true; break end
+			end
+			if not known_target then return true end
+		end
+		Move.page_act(ctx, reg, target or fallback, project, act, value, hooks.open_new, Move.owner(roster))
 	elseif act == "page-close" then
 		ui.page = nil
 	elseif act == "page-pass" then

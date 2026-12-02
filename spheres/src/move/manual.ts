@@ -116,12 +116,45 @@ function references(file: string, from: string, direct: boolean) {
 			return isUnder(p, from) || isUnder(canonicalPath(p), from);
 		} catch { return false; }
 	}
-	return s.split(/\r?\n/).some(line => path.isAbsolute(line) && isUnder(path.resolve(line), from));
+	return s.split(/\r?\n/).some(line => {
+		if (!line || line.startsWith("#") || /^import[ \t]/.test(line)) return false;
+		const p = path.resolve(path.dirname(file), line);
+		return isUnder(p, from) || isUnder(canonicalPath(p), from);
+	});
 }
 
 function sitePackages(env: string, budget: Budget): string[] {
 	const lib = path.join(env, "lib");
 	return entries(lib, budget, true).filter(e => e.name.startsWith("python") && e.isDirectory()).map(e => path.join(lib, e.name, "site-packages"));
+}
+
+function* editableEntries(site: string, from: string, budget: Budget, legacy: boolean) {
+	for (const entry of entries(site, budget, true)) {
+		if (!budget.left) { budget.mark(site); return; }
+		const p = path.join(site, entry.name);
+		if (entry.isDirectory() && entry.name.endsWith(".dist-info")) {
+			const direct = path.join(p, "direct_url.json");
+			if (references(direct, from, true)) yield { path: direct, name: entry.name.replace(/-[^-]+\.dist-info$/, "") };
+		} else if (legacy && entry.isFile() && /\.(pth|egg-link)$/.test(entry.name) && references(p, from, false)) {
+			yield { path: p, name: entry.name.replace(/^__editable__\./, "").replace(/\.(pth|egg-link)$/, "") };
+		}
+	}
+}
+
+function pipUserSites(h: string, budget: Budget) {
+	const base = process.env.PYTHONUSERBASE;
+	if (base) {
+		const dir = envPath(base);
+		return [...sitePackages(dir, budget), path.join(dir, "lib/python/site-packages")];
+	}
+	const sites = sitePackages(path.join(h, ".local"), budget);
+	if (process.platform === "darwin") {
+		const lib = path.join(h, "Library", "Python");
+		for (const entry of entries(lib, budget, true)) {
+			if (/^\d+\.\d+$/.test(entry.name) && entry.isDirectory()) sites.push(path.join(lib, entry.name, "lib/python/site-packages"));
+		}
+	}
+	return sites;
 }
 
 export function externalManual(from: string, project: string, to: string, budget: Budget, prior?: Manual[]): Manual[] {
@@ -136,14 +169,7 @@ export function externalManual(from: string, project: string, to: string, budget
 			if (!tool.isDirectory()) continue;
 			let hit: string | undefined;
 			for (const site of sitePackages(path.join(root, tool.name), budget)) {
-				for (const entry of entries(site, budget, true)) {
-					if (!budget.left) { budget.mark(root); break; }
-					const p = path.join(site, entry.name);
-					if (entry.isDirectory() && entry.name.endsWith(".dist-info")) {
-						const direct = path.join(p, "direct_url.json");
-						if (references(direct, from, true)) { hit = direct; break; }
-					} else if (kind === "pipx" && entry.isFile() && /\.(pth|egg-link)$/.test(entry.name) && references(p, from, false)) { hit = p; break; }
-				}
+				for (const found of editableEntries(site, from, budget, kind === "pipx")) { hit = found.path; break; }
 				if (hit) break;
 			}
 			if (hit) {
@@ -152,6 +178,14 @@ export function externalManual(from: string, project: string, to: string, budget
 				rows.set(id, { id, kind, file: tool.name, todo: `Install the ${toolName} ${tool.name} again`,
 					why: `It runs the code in ${from}, so it fails until you install it again from the new place`, evidence: evidence(hit) });
 			}
+		}
+	}
+	for (const site of pipUserSites(h, budget)) {
+		for (const found of editableEntries(site, from, budget, true)) {
+			const id = `pip:${site}:${found.name}`;
+			if (!rows.has(id)) rows.set(id, { id, kind: "pip", file: found.path,
+				todo: `Install the pip package ${found.name} again`,
+				why: `Its editable install still names ${from}`, evidence: evidence(found.path) });
 		}
 	}
 	const cache = process.env.XDG_CACHE_HOME || path.join(h, ".cache");

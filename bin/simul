@@ -12,10 +12,10 @@
 //   simul edit
 //   simul doctor [--extension FILE] [--timeout SECONDS] [--tmp DIR] [--keep]
 //   simul why [DIR] [--json] [--models] [--timeout SECONDS] [--omp FILE]
-//   simul move plan --from SRC --to DST [--projects FILE|-] --json
-//   simul move apply --plan FILE|- --exec-id ID [--journal FILE] [--only ID ...] --json
-//   simul move check --plan FILE|- --json
-//   simul move status --exec-id ID --json
+//   simul move plan --from SRC --to DST [--sphere NAME --projects-folder PATH] [--projects FILE|-] --json
+//   simul move apply --exec-id ID [--plan FILE|-] [--sphere NAME --projects-folder PATH] [--only ID ...] --json
+//   simul move check --plan FILE|- | --exec-id ID --json
+//   simul move status|seal|recover --exec-id ID --json
 //
 // why: start your own omp in DIR (default: this folder) over RPC, print its /why report, stop it. A new start,
 // not a running session. Examples:
@@ -41,8 +41,9 @@ import {
 import { doctor } from "../spheres/src/doctor.ts";
 import { whyCli } from "../spheres/src/why-cli.ts";
 import { readForWrite } from "../spheres/src/write.ts";
-import { applyMove, statusMove, validatedPlan } from "../spheres/src/move/apply.ts";
+import { applyMove, enrollMove, recoverMove, sealMove, statusMove, storedMovePlan, validatedPlan } from "../spheres/src/move/apply.ts";
 import { checkPlan, makePlan } from "../spheres/src/move/plan.ts";
+import { envPath, type SphereContext } from "../spheres/src/move/common.ts";
 
 const HOME = os.homedir();
 const F = files();
@@ -329,22 +330,34 @@ function cmdMove(args: string[]): number {
 	function jsonFile(file: string): unknown {
 		return JSON.parse(fs.readFileSync(file === "-" ? 0 : file, "utf8"));
 	}
+	function sphereContext(): SphereContext {
+		const sphere = takeOpt(args, "--sphere"), folder = takeOpt(args, "--projects-folder");
+		if ((sphere !== undefined || folder !== undefined) && (!sphere || !folder))
+			throw new Usage("--sphere and --projects-folder are required together");
+		return { sphere: sphere ?? null, projects_folder: folder ? envPath(folder) : null };
+	}
 	let result: unknown;
 	switch (sub) {
 		case "plan": {
 			const from = required("--from"), to = required("--to");
 			const file = takeOpt(args, "--projects");
+			const context = sphereContext();
 			noMore(args);
 			const projects = file ? jsonFile(file) : [];
 			if (!Array.isArray(projects) || projects.some(p => typeof p !== "string" || !p))
 				throw new Usage("--projects must name a JSON array of folder paths");
-			result = makePlan(from, to, projects);
+			result = makePlan(from, to, projects, context);
 			break;
 		}
 		case "apply": {
-			const planFile = required("--plan"), journal = takeOpt(args, "--journal");
+			const journal = takeOpt(args, "--journal");
 			const id = takeOpt(args, "--exec-id") ?? (journal && path.basename(journal, ".json"));
 			if (!id) throw new Usage("--exec-id is required");
+			if (!enrollMove(id)) {
+				result = { ...statusMove(id).journal, version: 1, exec_id: id, outcome: "pending", moved: false, refused: "moves_locked" };
+				break;
+			}
+			const planFile = takeOpt(args, "--plan"), context = sphereContext();
 			const only: string[] = [];
 			for (let i = args.indexOf("--only"); i >= 0; i = args.indexOf("--only")) {
 				let end = i + 1;
@@ -353,13 +366,19 @@ function cmdMove(args: string[]): number {
 				only.push(...args.splice(i, end - i).slice(1));
 			}
 			noMore(args);
-			result = applyMove(validatedPlan(jsonFile(planFile)), id, only, journal);
+			if (!planFile && !only.length) throw new Usage("--plan is required for a new move");
+			const plan = planFile ? validatedPlan(jsonFile(planFile)) : storedMovePlan(id);
+			if ((!only.length || context.sphere !== null) &&
+				(context.sphere !== plan.sphere || context.projects_folder !== plan.projects_folder))
+				throw new Usage("The sphere context does not match the move plan");
+			result = applyMove(plan, id, only, journal);
 			break;
 		}
 		case "check": {
-			const file = required("--plan");
+			const file = takeOpt(args, "--plan"), id = takeOpt(args, "--exec-id");
 			noMore(args);
-			result = checkPlan(validatedPlan(jsonFile(file)));
+			if ((!file && !id) || (file && id)) throw new Usage("Provide one of --plan or --exec-id");
+			result = checkPlan(file ? validatedPlan(jsonFile(file)) : storedMovePlan(id!));
 			break;
 		}
 		case "status": {
@@ -368,7 +387,13 @@ function cmdMove(args: string[]): number {
 			result = statusMove(id);
 			break;
 		}
-		default: throw new Usage("move plan|apply|check|status");
+		case "seal": case "recover": {
+			const id = required("--exec-id");
+			noMore(args);
+			result = sub === "seal" ? sealMove(id) : recoverMove(id);
+			break;
+		}
+		default: throw new Usage("move plan|apply|check|status|seal|recover");
 	}
 	console.log(JSON.stringify(result));
 	return 0;

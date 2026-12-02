@@ -28,20 +28,24 @@ export interface SpheresChange extends Operand<{ path: string; parent: Identity 
 	drops: { path: string; sphere: string }[];
 }
 export type Change = OmpChange | LinkChange | WorktreeChange | RemoteChange | SpheresChange;
-export type ManualKind = "venv" | "direnv" | "mise" | "uv_tool" | "pipx" | "docker" | "cmake" | "poetry" | "pipenv";
+export type ManualKind = "venv" | "direnv" | "mise" | "uv_tool" | "pipx" | "pip" | "docker" | "cmake" | "poetry" | "pipenv" | "remote_config";
 export interface Manual {
 	id: string; kind: ManualKind; file: string; todo: string; why: string;
 	evidence?: { path: string; stamp: string };
 	compose?: { project?: string; files: string[]; cwd?: string }[];
 }
 export interface Hit { file: string; lines: number }
-export interface Search { complete: boolean; ms: number; incomplete?: string[]; roots: string[] }
+export interface Search {
+	complete: boolean; ms: number; incomplete?: string[]; roots: string[];
+	coverage: { root: string; complete: boolean }[];
+}
 export interface SyncRow {
 	service: string; root: string; end: "into" | "out"; devices?: number; size?: number;
 	generated?: number; generated_names?: string[];
 	identity: string;
 }
-export interface Plan {
+export interface SphereContext { sphere: string | null; projects_folder: string | null }
+export interface Plan extends SphereContext {
 	version: 1; id: string; from: string; to: string; refuse: Refusal | null; omp_profile: string;
 	source: Identity | null; parent: Identity | null; projects: string[]; needles: string[];
 	sync: SyncRow[]; changes: Change[]; manual: Manual[]; found: Hit[]; searched: Search;
@@ -89,7 +93,8 @@ export function digest(plan: Plan): string {
 		projects: ordered(plan.projects), needles: ordered(plan.needles), changes: [...plan.changes].sort(byId), manual: [...plan.manual].sort(byId),
 		found: [...plan.found].sort((a, b) => cmp(a.file, b.file)),
 		sync: [...plan.sync].sort((a, b) => cmp(`${a.identity}:${a.end}`, `${b.identity}:${b.end}`)),
-		searched: { ...coverage, roots: ordered(coverage.roots), incomplete: ordered(coverage.incomplete ?? []) },
+		searched: { ...coverage, roots: ordered(coverage.roots), incomplete: ordered(coverage.incomplete ?? []),
+			coverage: [...coverage.coverage].sort((a, b) => cmp(a.root, b.root)) },
 	})).digest("hex");
 }
 
@@ -123,8 +128,13 @@ export class Budget {
 	get left() { return Math.max(0, Math.floor(this.start + this.max - performance.now())); }
 	mark(root: string) { this.incomplete.add(root); }
 	search(roots: string[]): Search {
-		return { complete: !this.incomplete.size, ms: Math.round(performance.now() - this.start),
-			...(this.incomplete.size ? { incomplete: ordered(this.incomplete) } : {}), roots: ordered(roots) };
+		const incomplete = ordered(this.incomplete);
+		const listed = ordered(roots);
+		const contains = (p: string, root: string) => p === root || (path.isAbsolute(root) && isUnder(p, root));
+		const all = ordered([...listed, ...incomplete.filter(p => !listed.some(root => contains(p, root)))]);
+		return { complete: !incomplete.length, ms: Math.round(performance.now() - this.start),
+			...(incomplete.length ? { incomplete } : {}), roots: listed,
+			coverage: all.map(root => ({ root, complete: !incomplete.some(p => contains(p, root)) })) };
 	}
 }
 export function run(argv: string[], timeout: number, opts: { cwd?: string; env?: NodeJS.ProcessEnv; fd?: number } = {}) {

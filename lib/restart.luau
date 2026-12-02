@@ -23,28 +23,30 @@ function Restart.plan(cli, launch, pane, bin)
 	return nil
 end
 
-function Restart.record_move(old, new, session)
+function Restart.record_move(old, new, session, api)
 	if new == old then return end
-	local stored = tern.kv.get(Moves.KEY)
-	Kv.shared(tern, Moves.KEY, Moves.record(stored, old, new, os.time(), session))
+	api = api or tern
+	local stored = api.kv.get(Moves.KEY)
+	Kv.shared(api, Moves.KEY, Moves.record(stored, old, new, os.time(), session))
 end
 
-local function forget(pane, key)
-	local marks = Simul.restarts(tern.kv.get(key))
+local function forget(api, pane, key)
+	local marks = Simul.restarts(api.kv.get(key))
 	if marks[tostring(pane)] then
 		marks[tostring(pane)] = nil
-		Kv.shared(tern, key, marks)
+		Kv.shared(api, key, marks)
 	end
 end
 
 function Restart.normal(cx, targets, opts)
+	local api = opts.api or tern
 	local done, failed, pending, latest = {}, {}, 0, nil
 	local function finish(next_cx)
 		if pending > 0 then return end
-		Kv.shared(tern, opts.versions_key, os.time())
+		pcall(Kv.shared, api, opts.versions_key, os.time())
 		local text, detail = Simul.restart_notice(done, failed, latest, opts.toast)
 		if not text then return end
-		if #failed > 0 then tern.log.warn("simul restart", text, detail or "") end
+		if #failed > 0 then api.log.warn("simul restart", text, detail or "") end
 		if next_cx then next_cx:toast(if #failed == 0 then "success" else "error", text, detail) end
 	end
 	for _, agent in targets do
@@ -54,52 +56,67 @@ function Restart.normal(cx, targets, opts)
 		local argv = if opts.locals == nil or opts.locals[pane] then Restart.plan(opts.cli, launch, pane, opts.bin) else nil
 		local reason = blocker or (if opts.restarting[pane] then "already restarting" elseif not argv then "the host half has not found the Tern CLI for this pane" else nil)
 		if reason then table.insert(failed, { name = name, reason = reason }); continue end
+		pcall(function()
+			local marks = Simul.restarts(api.kv.get(opts.key))
+			marks[tostring(pane)] = Simul.restart_mark(agent, os.time())
+			Kv.shared(api, opts.key, marks)
+		end)
 		opts.restarting[pane] = true
-		local marks = Simul.restarts(tern.kv.get(opts.key))
-		marks[tostring(pane)] = Simul.restart_mark(agent, os.time())
-		Kv.shared(tern, opts.key, marks)
 		pending += 1
-		local started, err = pcall(tern.process.run, argv, { timeout_ms = TIMEOUT_MS }, function(result, next_cx)
+		local function result_of(result, next_cx)
 			pending -= 1
 			opts.restarting[pane] = nil
 			if result.status == 0 then
 				table.insert(done, name)
 				local new = if not launch.shell then tonumber(string.match(result.stdout, "%d+")) else nil
-				local held = Simul.restarts(tern.kv.get(opts.key))
-				local mark, carried = held[tostring(pane)], false
-				if new and new ~= pane then
-					Restart.record_move(pane, new, Feed.session_id(launch.file))
-					local spells = Simul.move_spell(opts.load_since(), pane, new, mark, os.time())
-					if spells then carried = true; Kv.shared(tern, opts.since_key, spells) end
-				end
-				if mark then
-					mark.done = os.time()
-					if new and not carried then
-						local moved = table.clone(mark)
-						moved.done, moved.from = nil, if new ~= pane then pane else nil
-						held[tostring(new)] = moved
+				local marked, why = pcall(function()
+					local held = Simul.restarts(api.kv.get(opts.key))
+					local mark, carried = held[tostring(pane)], false
+					if new and new ~= pane then
+						Restart.record_move(pane, new, Feed.session_id(launch.file), api)
+						local spells = Simul.move_spell(opts.load_since(), pane, new, mark, os.time())
+						if spells then carried = true; Kv.shared(api, opts.since_key, spells) end
 					end
-					Kv.shared(tern, opts.key, held)
-				end
+					if mark then
+						mark.done = os.time()
+						if new and not carried then
+							local moved = table.clone(mark)
+							moved.done, moved.from = nil, if new ~= pane then pane else nil
+							held[tostring(new)] = moved
+						end
+						Kv.shared(api, opts.key, held)
+					end
+				end)
+				if not marked then api.log.warn("simul restart bookkeeping", tostring(why)) end
 			else
 				table.insert(failed, { name = name, reason = Simul.restart_reason(result.status, result.timed_out, result.stderr or "", TIMEOUT_MS // 1000) })
-				forget(pane, opts.key)
+				pcall(forget, api, pane, opts.key)
 			end
 			finish(next_cx)
+		end
+		local started, err = pcall(function()
+			api.process.run(argv, { timeout_ms = TIMEOUT_MS }, result_of)
 		end)
 		if not started then
 			pending -= 1
 			opts.restarting[pane] = nil
 			table.insert(failed, { name = name, reason = "cannot run /bin/sh: " .. tostring(err) })
-			forget(pane, opts.key)
+			pcall(forget, api, pane, opts.key)
 		end
 	end
 	finish(if pending == 0 then cx else nil)
 end
 
--- The owner checks the current Tern state and identity in this callback, not
--- in the code that showed the preview or a helper that signals later.
-function Restart.stop(cx, entry, current)
+-- Tern does not expose its exact session link in the synchronous API. The
+-- owner's recent inspect snapshot supplies it. A /new between that snapshot
+-- and the signal can resume the previous session; both session files remain.
+function Restart.stop(cx, entry, current, now)
+	local pane = cx.session:pane(entry.pane)
+	if not current or not pane or not pane.at_prompt or pane.exited ~= nil
+		or pane.cwd ~= current.snap_cwd or pane.title ~= current.snap_title
+		or not current.snap_at or now - current.snap_at > 3000 then
+		return false, "The pane changed since Simul checked its omp session"
+	end
 	if not current or current.state ~= "idle" or current.file ~= entry.file or current.session ~= entry.session
 		or current.pid ~= entry.pid or current.started ~= entry.started or current.cwd ~= entry.cwd then
 		return false, "The agent is no longer idle in the same session"
@@ -108,7 +125,7 @@ function Restart.stop(cx, entry, current)
 	return ok and signal.signaled == true, if ok then nil else tostring(signal)
 end
 
-function Restart.resume(cx, entry, file, cwd, info)
+function Restart.resume(cx, entry, file, cwd, info, physical)
 	local launch = table.clone(entry)
 	launch.file, launch.cwd = file, cwd
 	if entry.kind == "shell" then
@@ -118,10 +135,28 @@ function Restart.resume(cx, entry, file, cwd, info)
 	elseif not info or info.exited == nil then
 		return nil, "The original agent pane is no longer available"
 	end
-	local argv = Simul.restart_command(launch, entry.executable or entry.argv[1])
+	local argv = Simul.restart_command(launch, entry.executable or entry.argv[1], true)
 	if not argv then return nil, "The resume command cannot run" end
-	local words = { "/usr/bin/env", "-u", "OMP_PROFILE", Simul.shell_quote("PI_CODING_AGENT_DIR=" .. entry.profile) }
-	for _, arg in argv do table.insert(words, Simul.shell_quote(arg)) end
+	local quote = Simul.shell_quote
+	local words = {}
+	if physical then
+		local guard = [=[
+set -eu
+where=$1; expected=$2; shift 2
+[ "$(pwd -P)" = "$where" ] || exit 72
+case $(uname -s) in
+  Darwin) actual=$(/usr/bin/stat -f '%d:%i' .) ;;
+  *) actual=$(stat -c '%d:%i' .) ;;
+esac
+[ "$actual" = "$expected" ] || exit 72
+exec "$@"
+]=]
+		words = { "/bin/sh", "-c", quote(guard), "sh", quote(physical), quote(entry.cwd_id) }
+	end
+	for _, arg in { "/usr/bin/env", "-u", "OMP_PROFILE", "PI_CODING_AGENT_DIR=" .. entry.profile } do
+		table.insert(words, quote(arg))
+	end
+	for _, arg in argv do table.insert(words, quote(arg)) end
 	return cx.layout:split(entry.pane, "right", { cwd = cwd, command = table.concat(words, " ") }, { focus = false })
 end
 

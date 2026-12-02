@@ -70,45 +70,92 @@ local function project(api, dir)
 	end)
 end
 
-local function project_name(api, r)
-	local repos, seen = {}, {}
-	for _, path in r.projects or {} do
-		if type(path) ~= "string" then continue end
-		local dir = Keys.path(path, r.from, r.to) or path
-		if seen[dir] then continue end
-		seen[dir] = true
-		table.insert(repos, { n = project(api, dir), c = dir })
+local FIELDS = { "primary", "logos", "pins", "colors", "display_names", "mark_kinds", "mark_icons" }
+
+function Keys.capture(api, r)
+	local rows, seen = {}, {}
+	for _, row in r.project_rows or {} do
+		if seen[row.cwd] then continue end
+		seen[row.cwd] = true
+		table.insert(rows, { cwd = row.cwd, name = row.name, fixed = row.fixed == true })
 	end
-	if not seen[r.to] then table.insert(repos, { n = project(api, r.to), c = r.to }) end
-	if #r.agents > 0 then return project(api, r.to) end
-	for _, repo in Model.named_repos({ agents = {} }, repos) do
-		if repo.c == r.to then return repo.n end
+	if not seen[r.from] and type(r.project) == "string" then
+		table.insert(rows, { cwd = r.from, name = r.project, fixed = #(r.agents or {}) > 0 })
 	end
-	return project(api, r.to)
+	local settings = api.kv.get("settings") or {}
+	local fields = {}
+	for _, name in FIELDS do
+		if type(settings[name]) == "table" then fields[name] = settings[name] end
+	end
+	return { rows = rows, fields = fields }
+end
+
+-- Assign all new names in one pass before using any of them as a settings key.
+local function names_after(api, r, rows)
+	local names, repos, anchors = {}, {}, {}
+	for _, row in rows do
+		local cwd = Keys.path(row.cwd, r.from, r.to) or row.cwd
+		local base = project(api, cwd)
+		if row.fixed then
+			names[cwd] = base
+			table.insert(anchors, { cwd = cwd, project = base })
+		else
+			table.insert(repos, { c = cwd, n = base })
+		end
+	end
+	for _, row in Model.named_repos({ agents = anchors }, repos) do names[row.c] = row.n end
+	local changed = {}
+	for _, row in rows do
+		local name = names[Keys.path(row.cwd, r.from, r.to) or row.cwd]
+		if name ~= row.name then changed[row.name] = name end
+	end
+	return changed
 end
 
 local function settings(api, raw, r, issues)
+	local image = r.key_image or Keys.capture(api, r)
+	local names = names_after(api, r, image.rows)
 	local result
-	local old_name, new_name = r.project, project_name(api, r)
-	local function replace(field, name, dest, value)
-		local values = raw[field]
-		if name ~= dest and values[dest] ~= nil then conflict(issues, field, dest); return end
+	for _, field in FIELDS do
+		local expected = image.fields[field] or {}
+		local current = raw[field] or {}
+		local moves, touched = {}, {}
+		for old, value in expected do
+			local dest = names[old] or old
+			local path = if field == "primary" or field == "logos" then Keys.path(value, r.from, r.to) else nil
+			if dest ~= old or path then moves[old] = { dest, path or value } end
+		end
+		local again = true
+		while again do
+			again = false
+			for old, move in moves do
+				local dest = move[1]
+				if dest ~= old and expected[dest] ~= nil and (not moves[dest] or moves[dest][1] == dest) then
+					conflict(issues, field, dest)
+					moves[old], again = nil, true
+				end
+			end
+		end
+		if next(moves) == nil then continue end
+		local desired = table.clone(expected)
+		for old, move in moves do desired[old] = nil; touched[old], touched[move[1]] = true, true end
+		for _, move in moves do desired[move[1]] = move[2] end
+		local initial, finished = true, true
+		for key in touched do
+			initial = initial and Kv.equal(current[key], expected[key])
+			finished = finished and Kv.equal(current[key], desired[key])
+		end
+		if finished then continue end
+		if not initial then
+			for key in touched do
+				if not Kv.equal(current[key], expected[key]) then conflict(issues, field, key) end
+			end
+			continue
+		end
+		local next_field = table.clone(current)
+		for key in touched do next_field[key] = desired[key] end
 		result = result or table.clone(raw)
-		if result[field] == values then result[field] = table.clone(values) end
-		result[field][name] = nil
-		result[field][dest] = value
-	end
-	for _, field in { "primary", "logos" } do
-		for name, path in raw[field] or {} do
-			local dest = Keys.path(path, r.from, r.to)
-			if dest then replace(field, name, if name == old_name then new_name else name, dest) end
-		end
-	end
-	if type(old_name) == "string" and old_name ~= new_name then
-		for _, field in { "pins", "colors", "display_names", "mark_kinds", "mark_icons" } do
-			local values = raw[field]
-			if type(values) == "table" and values[old_name] ~= nil then replace(field, old_name, new_name, values[old_name]) end
-		end
+		result[field] = next_field
 	end
 	return result
 end

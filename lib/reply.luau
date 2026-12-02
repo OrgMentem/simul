@@ -12,48 +12,61 @@ local Pastes = require("./pastes")
 local Commands = require("./commands")
 local TextEdit = require("./textedit")
 local ReturnKey = require("./return_key")
-local Kv = require("./kv")
+local MoveNotes = require("./move_notes")
 
 local Reply = {}
 
-local NOTE_SLOT = "folder_move_note_v1:"
-local NOTE_SEND = "folder_move_note_send_v1:"
+type PendingMove = { record: C.Action, ready: () -> (), until_at: number }
+local pending_moves: { [any]: { [string]: PendingMove } } = setmetatable({}, { __mode = "k" })
 
--- These receipts belong to the send, not to the draft. An ack can arrive
--- after the draft or the block that dispatched it is gone.
-function Reply.move_note(session: string?, id: string): string?
-	if not session then return nil end
-	local note = require("./folder_move").notes()[session]
-	if not note then return nil end
-	local text = "Note: this project's folder moved from " .. note.from .. " to " .. note.to .. "."
-	local slot = NOTE_SLOT .. note.id .. ":" .. session
-	local prior: any = tern.kv.get(slot)
-	if prior and (prior.id ~= id or prior.done) then return nil end
-	if not prior then
-		Kv.shared(tern, NOTE_SEND .. id, slot)
-		Kv.shared(tern, slot, { id = id, text = text })
+function Reply.hold_move(roster: any, record: C.Action, session: string?, ready: () -> ()): boolean
+	if not session then return false end
+	local ok, wanted = pcall(MoveNotes.request, tern, record.id, session)
+	if not ok then pcall(MoveNotes.settle, tern, record.id, false); return false end
+	if not wanted then return false end
+	local pending = pending_moves[roster] or {}
+	pending[record.id] = { record = record, ready = ready, until_at = tern.now() + 1000 }
+	pending_moves[roster] = pending
+	return true
+end
+
+function Reply.poll_moves(roster: any): boolean
+	local pending = pending_moves[roster]
+	if not pending then return false end
+	local changed = false
+	for id, item in pending do
+		local ok, note = pcall(MoveNotes.decision, tern, id)
+		local timeout = tern.now() >= item.until_at
+		if not (ok and note ~= nil) and not timeout then continue end
+		pending[id] = nil
+		local payload = item.record.payload
+		-- A note is a courtesy. A late or unavailable grant cannot hold
+		-- back the prompt or consume the note.
+		if not timeout and ok and note and note ~= "" and payload and pcall(MoveNotes.include, tern, id) then
+			payload.text = note .. "\n\n" .. payload.text
+		else
+			pcall(MoveNotes.settle, tern, id, false)
+		end
+		item.ready()
+		changed = true
 	end
-	return text
+	if next(pending) == nil then pending_moves[roster] = nil end
+	return changed
 end
 
 function Reply.move_wire(id: string, wire: string): string
-	local slot = tern.kv.get(NOTE_SEND .. id)
-	local receipt: any = if type(slot) == "string" then tern.kv.get(slot) else nil
-	return if receipt and receipt.id == id and receipt.text then receipt.text .. "\n\n" .. wire else wire
+	local ok, note = pcall(function()
+		if MoveNotes.included(tern, id) then return MoveNotes.decision(tern, id) end
+		return nil
+	end)
+	return if ok and note and note ~= "" then note .. "\n\n" .. wire else wire
 end
 
 function Reply.move_ack(id: string, status: string, detail: string?)
 	local recalled = status == "done" and detail == "recalled"
 	local delivered = not recalled and (status == "sent" or status == "done")
 	if not delivered and not recalled and status ~= "not_sent" and status ~= "not_delivered" and status ~= "refused" and status ~= "failed" then return end
-	local send = NOTE_SEND .. id
-	local slot = tern.kv.get(send)
-	if type(slot) ~= "string" then return end
-	local receipt: any = tern.kv.get(slot)
-	if receipt and receipt.id == id and not receipt.done then
-		Kv.shared(tern, slot, if delivered then { id = id, done = true } else false)
-	end
-	Kv.shared(tern, send, false)
+	pcall(MoveNotes.settle, tern, id, delivered)
 end
 
 -- States in which the send is in flight: the draft neither sends again nor
@@ -300,7 +313,7 @@ end
 -- `mode` is how a working agent takes it (C.Mode). A prediction sent from
 -- the field does not fill it again.
 -- `submitted` freezes a delayed field send and keeps its normal image handling.
-function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string, field: number? }?, mode: C.Mode?, submitted: string?, session: string?): C.Action?
+function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string, field: number? }?, mode: C.Mode?, submitted: string?, session: string?): (C.Action?, string?)
 	-- `sent_text` is the field's own text (its image and paste tokens), which
 	-- `sent` clears; the payload names the images as omp's mentions
 	-- (Images.expand) and holds each long paste (Pastes.expand). A paste
@@ -330,10 +343,6 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	end
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
-	if session and answer == nil and not C.is_slash(wire) then
-		local note = Reply.move_note(session, id)
-		if note then wire = note .. "\n\n" .. wire end
-	end
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
 	draft.sent_digest, draft.sent_pastes = digest, pastes
 	draft.quick, draft.armed = nil, nil
@@ -352,7 +361,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 		identity = draft.identity,
 		payload = payload,
 		at = now,
-	}
+	}, if answer == nil and not C.is_command(C.reply_text("omp", wire)) then session else nil
 end
 
 -- The queued send `id` of the draft (Draft.flights) and its index, or nil.

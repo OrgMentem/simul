@@ -843,6 +843,9 @@ JSON
 			t key 2
 			t click '.sph-toggle'
 			sphere_wait '.sph-bar'
+			sphere_wait '.sph-tour-card'
+			t click '.sph-tour-card .ar-tour-top button'
+			sphere_wait '.sph-tour-card' == 0
 			in_view .sph-board '.ar-mv-bulb' y
 			t click '.ar-mv-bulb'
 			sphere_wait '.ar-mv-check'

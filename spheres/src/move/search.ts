@@ -73,16 +73,41 @@ export function walk(roots: Root[], project: string, budget: Budget, visit: (fil
 	}
 }
 
+// Resolve each component before consuming the next "..". The optional view maps a future path
+// to the original tree so an internal relative link that still works need not be changed.
+function linkDestination(base: string, raw: string, view?: { from: string; to: string }): string | null {
+	let dir = path.isAbsolute(raw) ? "/" : base, followed = 0;
+	const pending = raw.split("/").reverse();
+	while (pending.length) {
+		const part = pending.pop()!;
+		if (!part || part === ".") continue;
+		if (part === "..") { dir = path.dirname(dir); continue; }
+		const next = path.join(dir, part);
+		const physical = view ? rebase(next, view.to, view.from) : next;
+		const st = lstat(physical);
+		if (st?.isSymbolicLink()) {
+			if (++followed > 40) return null;
+			const target = fs.readlinkSync(physical);
+			if (path.isAbsolute(target)) dir = "/";
+			pending.push(...target.split("/").reverse());
+		} else {
+			if (st && !st.isDirectory() && pending.length) return null;
+			if (!st && pending.includes("..")) return null;
+			dir = next;
+		}
+	}
+	return dir;
+}
+
 export function linkChange(file: string, from: string, to: string): LinkChange | null {
 	const parent = dirIdentity(path.dirname(file));
 	if (!parent) return null;
-	const old = fs.readlinkSync(file), abs = path.resolve(path.dirname(file), old);
-	const dest = isUnder(abs, from) ? abs : canonicalPath(abs);
-	if (!isUnder(dest, from)) return null;
+	const old = fs.readlinkSync(file), dest = linkDestination(path.dirname(file), old);
+	if (!dest || !isUnder(dest, from)) return null;
 	const nextFile = rebase(file, from, to), nextTarget = rebase(dest, from, to);
 	const desired = path.isAbsolute(old) ? nextTarget : path.relative(path.dirname(nextFile), nextTarget) || ".";
 	// A relative link which already points to the same relative place needs no rewrite.
-	if (old === desired || (!path.isAbsolute(old) && path.resolve(path.dirname(nextFile), old) === nextTarget)) return null;
+	if (old === desired || (!path.isAbsolute(old) && linkDestination(path.dirname(nextFile), old, { from, to }) === nextTarget)) return null;
 	return { id: `link:${file}`, kind: "link", path: file, old, new: desired, target: { path: file, parent }, expected: old, desired };
 }
 
@@ -96,11 +121,12 @@ export function searchReferences(roots: Root[], project: string, needles: string
 		const rel = path.relative(project, file).split("/");
 		return rel.length <= 1 || !generatedNames.includes(rel[0]);
 	}
-	function rg(paths: string[], globs: string[], cwd?: string) {
-		if (!binary || !paths.length) return;
-		if (!budget.left) { paths.forEach(p => budget.mark(path.resolve(cwd ?? "", p))); return; }
-		const r = run([binary, ...options, ...globs.flatMap(g => ["--glob", g]), ...needles.flatMap(needle => ["-e", needle]), "--", ...paths], budget.left, { cwd });
-		if (r.status !== 0 && r.status !== 1) paths.forEach(p => budget.mark(path.resolve(cwd ?? "", p)));
+	function rg(root: string, globs: string[], cwd?: string) {
+		if (!binary) return;
+		const where = path.resolve(cwd ?? "", root);
+		if (!budget.left) { budget.mark(where); return; }
+		const r = run([binary, ...options, ...globs.flatMap(g => ["--glob", g]), ...needles.flatMap(needle => ["-e", needle]), "--", root], budget.left, { cwd });
+		if (r.status !== 0 && r.status !== 1) budget.mark(where);
 		for (const m of (r.stdout || "").matchAll(/([^\0]+)\0(\d+)\r?\n/g)) {
 			const file = path.resolve(cwd ?? "", m[1]);
 			if (include(file)) hits.set(file, Number(m[2]));
@@ -117,12 +143,10 @@ export function searchReferences(roots: Root[], project: string, needles: string
 	}
 	if (binary) {
 		const generated = generatedNames.map(name => `!/${name}/**`);
-		if (roots.some(root => root.path === project)) rg(["."], [...excludes, ...generated], project);
-		for (const paths of [regular, others]) {
-			// Keep argv below the OS limit when many projects use long paths.
-			const globs = paths === others ? [...manifests, ...excludes] : excludes;
-			for (let i = 0; i < paths.length; i += 64) rg(paths.slice(i, i + 64), globs);
-		}
+		const projectGlobs = [...excludes, ...generated], manifestGlobs = [...manifests, ...excludes];
+		if (roots.some(root => root.path === project)) rg(".", projectGlobs, project);
+		for (const root of regular) rg(root, excludes);
+		for (const root of others) rg(root, manifestGlobs);
 	} else {
 		// Tern does not ship a standalone rg. Use the same limits on installations without it.
 		const glob = (pattern: string) => new RegExp(`^${pattern.split("*").map(p => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);

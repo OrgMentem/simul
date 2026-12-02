@@ -2422,7 +2422,7 @@ end
 -- its value; the session selectors go, and so do positionals (the first
 -- prompt, `@file` arguments), which are already in the transcript. Everything
 -- after `--` is prompt text.
-function simul.restart_argv(args: { string }): { string }
+function simul.restart_argv(args: { string }, omit_cwd: boolean?): { string }
 	local kept: { string } = {}
 	local i = 1
 	while i <= #args do
@@ -2433,7 +2433,7 @@ function simul.restart_argv(args: { string }): { string }
 		if string.sub(arg, 1, 1) == "-" then
 			local takes = consumes_value(arg, args[i + 1])
 			local flag = if string.sub(arg, 1, 2) == "--" then (string.match(arg, "^([^=]*)") :: string) else arg
-			if ONE_SHOT_FLAGS[flag] then
+			if ONE_SHOT_FLAGS[flag] or (omit_cwd and flag == "--cwd") then
 				if takes then
 					i += 1
 				end
@@ -2515,13 +2515,13 @@ end
 -- to type into). Tern starts it without the user's shell setup, so the program
 -- is `bin`, the newest omp, by its path; a bare name stays only when `bin` is
 -- unknown. Nil without a session file.
-function simul.restart_command(launch: Launch, bin: string?): { string }?
+function simul.restart_command(launch: Launch, bin: string?, omit_cwd: boolean?): { string }?
 	if launch.file == nil then
 		return nil
 	end
 	local args = table.move(launch.argv, 2, #launch.argv, 1, {})
 	local out: { string } = { bin or launch.argv[1] }
-	for _, arg in simul.restart_argv(args) do
+	for _, arg in simul.restart_argv(args, omit_cwd) do
 		table.insert(out, arg)
 	end
 	table.insert(out, "--resume")

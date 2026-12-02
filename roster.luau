@@ -247,7 +247,7 @@ local function copy_text(roster: Roster, text: any)
 end
 
 local function new_gen(): string
-	return string.format("%x%x", os.time(), math.floor(tern.now()) % 65536)
+	return string.format("%x%x%08x", os.time(), math.floor(tern.now()) % 65536, math.random(0, 0x7fffffff))
 end
 
 -- A cursor entry; nil clears it.
@@ -2341,7 +2341,7 @@ local send_stopped: (roster: Roster) -> ()
 -- the two `at`s.
 local function look(roster: Roster): boolean
 	local now = os.time()
-	local due = false
+	local due = Reply.poll_moves(roster)
 	local beat: number? = nil
 	local current = false
 	if roster.list ~= nil then
@@ -2420,10 +2420,10 @@ local function look(roster: Roster): boolean
 	if (roster.ui.page ~= nil or probes_wanted) and require("./lib/v_page").poll(roster) then
 		due = true
 	end
-	if require("./lib/v_move").poll(roster, function(from: string, to: string)
+	if require("./lib/v_move").poll(roster, function(from: string, to: string, stale_page: boolean)
 		SphereView.mode.after_folder_move(roster.ui)
-		require("./lib/move_keys").view(roster.ui, roster.view_state, from, to)
-	end) then
+		if stale_page then require("./lib/move_keys").view(roster.ui, roster.view_state, from, to) end
+	end, function() return ctx_of(roster) end) then
 		due = true
 	end
 	if probes_wanted then
@@ -4274,7 +4274,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
-	local record = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer, mode, submitted, agent.omp_session)
+	local record, note_session = Reply.action(ui, draft, roster.pane, os.time(), prompt, answer, mode, submitted, agent.omp_session)
 	if record == nil then
 		if prompt ~= nil or Reply.in_flight(draft) then
 			notice(roster, "The last send is still on its way")
@@ -4285,67 +4285,62 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- The draft (text, id, `sending`) is saved before the record is written:
 	-- a reload in between brings the text back with a notice, never loses it.
 	save_now(roster)
-	if not append(roster, record) then
-		Reply.move_ack(record.id, "not_sent")
-		-- Refused: the draft is as it was and the id is free again.
-		draft.state, draft.detail, draft.id, ui.counter = before.state, before.detail, before.id, before.counter
-		save_now(roster)
-		return
-	end
-	-- A command held for the turn's end is on its way now (a menu's command
-	-- sent beside it leaves the hold on the field's text).
-	if prompt == nil then
-		draft.after_turn, draft.held_source = nil, nil
-	end
-	-- The send counts (lib/send_counts.luau); a dialog's answer is no reply.
-	if source ~= nil and answer == nil then
-		local kind, key = string.match(source, "^(action):(.+)$")
-		require("./lib/send_counts").add(tern, agent, kind or source, key, roster.settings.actions or {}, os.time())
-	end
-	-- A note's text: the record that opened omp's note is done with, and the
-	-- options show the note at once until omp's list does (lib/saving.luau;
-	-- user, 2026-11-13: a fast save showed the note's field again, empty).
-	if answer ~= nil and answer.step == "note" and dialog ~= nil and live ~= nil then
-		local key = tostring(pane)
-		local answers = ui.answers
-		if answers ~= nil and answers[key] ~= nil and answers[key].pick == "note" then
-			answers[key] = nil
+	local function dispatch()
+		if draft.id ~= record.id then
+			Reply.move_ack(record.id, "not_sent")
+			return
 		end
-		local held = ui.answer_input
-		local n = if held ~= nil and held.pane == pane then tonumber(string.match(held.key, "^note(%d+)$")) else nil
-		local base = if live.step == "question" then dialog elseif held ~= nil then held.before else nil
-		if held ~= nil and n ~= nil and base ~= nil and base.question == dialog.question then
-			local Saving = require("./lib/saving")
-			local line = Saving.line(text)
-			local shown = Saving.with_note(base, n, line)
-			if shown ~= nil then
-				local saving = ui.saving or {}
-				saving[key] = { id = record.id, question = dialog.question, n = n, text = line, base = base, truth = agent.dialog, at = os.time() }
-				ui.saving = saving
-				agent.dialog = shown
+		if not append(roster, record) then
+			Reply.move_ack(record.id, "not_sent")
+			draft.state, draft.detail, draft.id = before.state, before.detail, before.id
+			-- Another draft may have sent while the note waited.
+			if not note_session then ui.counter = before.counter end
+			save_now(roster)
+			return
+		end
+		-- A menu's command sent beside a hold leaves that hold in place.
+		if prompt == nil then
+			draft.after_turn, draft.held_source = nil, nil
+		end
+		if source ~= nil and answer == nil then
+			local kind, key = string.match(source, "^(action):(.+)$")
+			require("./lib/send_counts").add(tern, agent, kind or source, key, roster.settings.actions or {}, os.time())
+		end
+		-- The options show a dialog note until omp's list shows it.
+		if answer ~= nil and answer.step == "note" and dialog ~= nil and live ~= nil then
+			local key = tostring(pane)
+			local answers = ui.answers
+			if answers ~= nil and answers[key] ~= nil and answers[key].pick == "note" then
+				answers[key] = nil
+			end
+			local held = ui.answer_input
+			local n = if held ~= nil and held.pane == pane then tonumber(string.match(held.key, "^note(%d+)$")) else nil
+			local base = if live.step == "question" then dialog elseif held ~= nil then held.before else nil
+			if held ~= nil and n ~= nil and base ~= nil and base.question == dialog.question then
+				local Saving = require("./lib/saving")
+				local line = Saving.line(text)
+				local shown = Saving.with_note(base, n, line)
+				if shown ~= nil then
+					local saving = ui.saving or {}
+					saving[key] = { id = record.id, question = dialog.question, n = n, text = line, base = base, truth = agent.dialog, at = os.time() }
+					ui.saving = saving
+					agent.dialog = shown
+				end
 			end
 		end
-	end
-	Route.Crew.clear(ui, Search.current(roster, os.time()), pane)
-	if ui.choosing == pane then
-		ui.choosing = nil
-	end
-	-- Every typed send leaves the field, a steer or follow-up too, so the
-	-- card has the keys again and a lane key needs no Esc first (user,
-	-- 2026-11-24). The field empties once omp holds the text (Reply.on_ack).
-	-- As with Esc, the phone's keyboard goes down and the open card takes
-	-- its place again.
-	if prompt == nil then
-		leave_editor(roster)
-		if mode ~= nil then
-			place_open(roster)
+		Route.Crew.clear(ui, Search.current(roster, os.time()), pane)
+		if ui.choosing == pane then ui.choosing = nil end
+		-- Leave the field so the card has its keys again.
+		if prompt == nil then
+			leave_editor(roster)
+			if mode ~= nil then place_open(roster) end
+		end
+		-- Only a plain reply ends the wait and folds the card.
+		if answer == nil and mode == nil and (literal or not C.is_command(wanted)) then
+			fold_sent(roster, agent, record.id)
 		end
 	end
-	-- A plain reply (not an answer, a steer or a slash command, which may
-	-- leave the agent waiting) ends the wait: its card folds out now.
-	if answer == nil and mode == nil and (literal or not C.is_command(wanted)) then
-		fold_sent(roster, agent, record.id)
-	end
+	if not Reply.hold_move(roster, record, note_session, dispatch) then dispatch() end
 end
 
 send_stopped = function(roster: Roster)
@@ -5309,19 +5304,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	end
 	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" then
-		require("./lib/v_move").act(ctx_of(roster), act, value)
+		local move = require("./lib/v_move")
+		move.act(ctx_of(roster), act, value, move.owner(roster))
 		return
 	end
 	if string.sub(act, 1, 5) == "page-" then
 		-- A project's page (lib/v_page.luau): what it needs of this file comes in
 		-- as hooks (roster.luau is at Luau's local limit).
 		local Page = require("./lib/v_page")
-		if act == "page-open" or act == "page-at" then
+		if act == "page-open" or act == "page-at" or act == "page-move-at" then
 			leave_editor(roster)
-			if act == "page-at" and value and string.sub(value, 1, 7) == "checks:" then
-				local spheres = SphereView.mode.get(ui)
-				if spheres then SphereView.mode.act(spheres, "sph:done", nil, nil) end
-			end
 		end
 		if act == "page-key" then
 			local page = ui.page
@@ -5336,6 +5328,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 			return
 		end
+		local before_page = ui.page
 		Page.act(roster, act, value, {
 			ctx = function(): C.ViewCtx
 				return ctx_of(roster)
@@ -5368,6 +5361,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				queue_frame(roster, { path }, nil, "start")
 			end,
 		})
+		if act == "page-move-at" and ui.page ~= before_page then
+			local spheres = SphereView.mode.get(ui)
+			if spheres then SphereView.mode.act(spheres, "sph:done", nil, nil) end
+		end
 		return
 	end
 	if act == "session-glimpse" and value ~= nil then
@@ -6797,6 +6794,7 @@ local function adopt_outbox(roster: Roster)
 	local map: any = if ack_ok and type(acks) == "table" and type(acks.acks) == "table" then acks.acks else {}
 	for _, draft in roster.ui.drafts do
 		if ack_ok and draft.id ~= nil and Route.lost(draft.state, record_of(roster, draft.id) ~= nil, map[draft.id] ~= nil) then
+			Reply.move_ack(draft.id, "not_sent")
 			local ack: C.Ack = { status = "failed", gen = roster.ui.gen, at = os.time(), detail = "not sent: Simul reloaded" }
 			Reply.on_ack(draft, ack)
 		end
@@ -7202,7 +7200,8 @@ tern.block.define("roster", {
 		-- up; one that no longer draws (its card closed, its turn ended) goes,
 		-- so ⎋ is not taken for it.
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
-		local layer = require("./lib/v_move").sheet(ctx, SphereView.home) or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx)
+		local move = require("./lib/v_move")
+		local layer = move.sheet(ctx, SphereView.home, move.owner(roster)) or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx)
 		local spheres = SphereView.mode.get(ui)
 		if spheres and layer == nil then layer = SphereView.layer(spheres, ctx) end
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
@@ -7325,7 +7324,7 @@ tern.block.define("roster", {
 		end
 		do
 			local move = require("./lib/v_move")
-			local open = move.run.state().sheet
+			local open = move.owned_sheet(move.owner(roster))
 			if open then
 				if type(key) == "table" and key.name == "escape" then
 					move.run.cancel(open.generation)

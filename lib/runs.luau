@@ -403,34 +403,76 @@ function Runs.move_snapshot(cx: any, root: string): { Run }
 	return out
 end
 
-function Runs.move_stop(cx: any, entry: Run, done: (string, string?) -> ())
+-- Capture the foreground program and the shell's descendants by start time.
+-- The prompt alone is not evidence that a child ignored by Ctrl-C is gone.
+function Runs.move_processes(processes: any, foreground: number, shell: number): any?
+	if foreground == shell or foreground == nil or shell == nil then return nil end
+	local tracked, family = {}, { [shell] = true, [foreground] = true }
+	local changed = true
+	while changed do
+		changed = false
+		for _, p in processes do
+			if p.pid == shell or not (family[p.pid] or family[p.parent]) then continue end
+			if type(p.started) ~= "number" or p.started <= 0 then return nil end
+			tracked[p.pid] = p.started
+			if not family[p.pid] then family[p.pid], changed = true, true end
+		end
+	end
+	return if tracked[foreground] then tracked else nil
+end
+
+function Runs.move_exited(tracked: any, processes: any): boolean
+	for _, p in processes do
+		if tracked[p.pid] ~= nil and (type(p.started) ~= "number" or p.started <= 0 or tracked[p.pid] == p.started) then return false end
+	end
+	return true
+end
+
+function Runs.move_stop(cx: any, entry: Run, process: any, allowed: () -> boolean, done: (string, string?) -> ())
 	Runs.load(cx)
 	local r = by_id(entry.id)
 	if r == nil or r.pane ~= entry.pane or r.cmd ~= entry.cmd or r.cwd ~= entry.cwd then
 		done("refused", "The run changed before it stopped")
 		return
 	end
-	local pane = pane_info(cx, r.pane)
-	if not ours(pane, r) then done("refused", "Simul cannot verify the running command"); return end
-	local stopped, why = pcall(function() cx:run(r.pane, "\3") end)
-	if not stopped then done("uncertain", tostring(why)); return end
-	r.stopping = true
-	local deadline = tern.now() + 12000
-	local function verify(fresh: any)
-		if fresh == nil then done("uncertain", "The run's window closed"); return end
-		local info = pane_info(fresh, r.pane)
-		if info == nil or (info.at_prompt == true and info.running == nil and info.busy ~= true) then
-			r.status, r.ended = "stopped", now_s()
-			state.dirty = true
-			Runs.tick(fresh)
-			done("stopped", nil)
-		elseif tern.now() >= deadline then
-			done("uncertain", "Simul cannot verify that the run stopped")
-		else
-			tern.timer(200, verify)
-		end
+	local shell = process.child.pid
+	local foreground = process.foreground.pid
+	local function sample(now: any, receive: (any, any) -> ())
+		if now == nil then done("uncertain", "The run's window closed"); return end
+		now.procs:list({ limit = 5000 }):next(function(list: any, err: string?, fresh: any)
+			if not fresh or not list or list.more ~= 0 or not list["local"] then
+				done("uncertain", err or "Simul cannot verify local processes")
+			else
+				receive(list.processes, fresh)
+			end
+		end)
 	end
-	tern.timer(200, verify)
+	sample(cx, function(processes, fresh)
+		local tracked = Runs.move_processes(processes, foreground, shell)
+		if not tracked or not allowed() or not ours(pane_info(fresh, r.pane), r) then
+			done("uncertain", "Simul cannot identify the run's processes")
+			return
+		end
+		local stopped, why = pcall(function() fresh:run(r.pane, "\3") end)
+		if not stopped then done("uncertain", tostring(why)); return end
+		r.stopping = true
+		local deadline = tern.now() + 12000
+		local function verify(later: any)
+			sample(later, function(found, current)
+				if Runs.move_exited(tracked, found) and not ours(pane_info(current, r.pane), r) then
+					r.status, r.ended = "stopped", now_s()
+					state.dirty = true
+					Runs.tick(current)
+					done("stopped", nil)
+				elseif tern.now() >= deadline then
+					done("uncertain", "Simul cannot verify that the run's processes stopped")
+				else
+					tern.timer(300, verify)
+				end
+			end)
+		end
+		tern.timer(300, verify)
+	end)
 end
 
 function Runs.move_resume(cx: any, entry: Run, cwd: string?, prior: boolean, execution: string): (boolean, string?)

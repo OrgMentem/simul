@@ -2,6 +2,9 @@ local Move = require("../lib/folder_move")
 local Keys = require("../lib/move_keys")
 local Kv = require("../lib/kv")
 local Restart = require("../lib/restart")
+local Window = require("../lib/folder_move_window")
+local Runs = require("../lib/runs")
+local Simul = require("../simul")
 
 local FROM, TO, PROFILE = "/tmp/one", "/tmp/projects/one", "/tmp/profile"
 local function copy(value)
@@ -14,11 +17,17 @@ end
 local function agent(pane, state)
 	return { pane = pane, owner = "main", session = "s-" .. pane, state = state or "idle", title = "Agent " .. pane,
 		file = PROFILE .. "/sessions/prj/2026_s-" .. pane .. ".jsonl", cwd = FROM .. "/sub", profile = PROFILE,
-		pid = 100 + pane, started = 123, kind = "direct", argv = { "omp", "--debug" } }
+		pid = 100 + pane, started = 123, cwd_id = "1:10", kind = "direct", argv = { "omp", "--debug" } }
+end
+
+local function fake_kv()
+	local data = {}
+	return { kv = { get = function(k) return copy(data[k]) end, set = function(k, v) data[k] = copy(v) end } }
 end
 
 local function harness()
 	local h = { time = 0, serial = 0, agents = { agent(3) }, calls = {}, plan_id = "disk-sha", expect = "success" }
+	h.cancel_api = fake_kv()
 	local function log(name, ...)
 		table.insert(h.calls, { name, ... })
 	end
@@ -32,18 +41,25 @@ local function harness()
 		load = function() return copy(h.view) end,
 		save = function(view) h.view = copy(view) end,
 		receive = function() local req = h.req; h.req = nil; return req end,
-		cancelled = function(gen) return h.req and h.req.op == "cancel" and h.req.generation == gen end,
+		cancelled = function(gen)
+			return h.cancel_api.kv.get(Move.CANCEL .. gen) == true or (h.req and h.req.op == "cancel" and h.req.generation == gen)
+		end,
+		ack_cancel = function(gen) h.cancel_api.kv.set(Move.CANCEL .. gen, nil) end,
 		now = function() return h.time end,
 		id = id,
 		hash = function(text) return text end,
 		scan = function(_, done)
+			if h.scan_raises then error("inventory unavailable") end
 			local agents = {}
 			for _, a in h.agents do if not a.stopped then table.insert(agents, copy(a)) end end
 			local runs = if h.run and not h.run.stopped then { copy(h.run) } else {}
-			if h.hold_scan then h.scan_result = function() done({ agents = agents, runs = runs, shells = {} }) end
-			else done({ agents = agents, runs = runs, shells = {} }) end
+			local result = { agents = agents, runs = runs, shells = copy(h.shells or {}) }
+			if h.hold_scan then h.scan_result = function() done(result) end else done(result) end
 		end,
-		plan = function(_, done) done({ id = h.plan_id, from = FROM, to = TO, omp_profile = PROFILE }) end,
+		offer = function(r, done) done(h.offer or r) end,
+		plan = function(r, done)
+			done({ id = h.plan_id, from = r.from, to = r.to, omp_profile = PROFILE }, nil, nil, "test wire")
+		end,
 		fenced = function() return h.no_fence ~= true end,
 		stop_agent = function(r, entry, done)
 			assert(h.view.active.phase == "stopping" and h.view.active.id == r.id)
@@ -62,6 +78,7 @@ local function harness()
 		stop_run = function(_, entry, done)
 			assert(h.run.owner == entry.owner and h.run.pane == entry.pane and h.agents[1].stopped)
 			log("stop_run")
+			if h.unverified_run then return done("uncertain", "a child did not exit") end
 			h.run.stopped = true
 			done("stopped")
 		end,
@@ -77,10 +94,16 @@ local function harness()
 		apply = function(r, done)
 			assert(h.view.active.phase == "moving" and h.view.active.dispatched)
 			log("apply", r.id)
+			if h.launch_gap then h.late_journal = jobs(r); return end
 			h.journal = jobs(r)
 			if not h.lose_apply then done(h.journal) end
 		end,
-		status = function(_, done) log("status"); done({ live = h.live, journal = copy(h.journal) }) end,
+		status = function(_, done) log("status"); done({ live = h.live, launch = copy(h.launch), journal = copy(h.journal) }) end,
+		seal = function(r, done)
+			log("seal", r.id)
+			done({ journal = { exec_id = r.id, outcome = "refused", refused = "never_launched" } })
+		end,
+		recover = function(r, done) log("recover", r.id); done(copy(h.journal)) end,
 		keys = function(_, done) log("keys"); done({}) end,
 		resume_agent = function(r, entry, moved, prior, done)
 			assert(entry.stop == "stopped")
@@ -105,9 +128,12 @@ local function harness()
 			log("retry", change)
 			local result = jobs(r)
 			result.failed, result.done = {}, { "omp", "link:x" }
+			h.journal = result
+			h.launch = { pid = 401, started = "retry" }
+			if h.lose_retry then return end
 			done(result)
 		end,
-		check = function(r, done) done({ id = r.plan.id, found = {} }) end,
+		check = function(r, done) log("check"); done({ id = r.plan.id, found = {} }) end,
 	}
 	function h.reload() h.coordinator = Move.new(io) end
 	function h.tick(n)
@@ -219,6 +245,7 @@ do
 	h.lose_stop = true
 	h.open(); h.confirm(); h.tick()
 	assert(h.view.active.phase == "stopping" and h.view.active.agents[1].stop == "intent")
+	h.reload(); h.tick()
 	h.reload(); h.tick(8)
 	assert(h.count("apply") == 0 and h.count("resume") == 1 and h.path("resume") == FROM .. "/sub")
 end
@@ -316,7 +343,10 @@ end
 do
 	local p = agent(10)
 	local signals, launched = {}, nil
+	local live = { at_prompt = true, cwd = p.cwd, title = "Original session" }
+	p.snap_at, p.snap_cwd, p.snap_title = 300, p.cwd, live.title
 	local cx = {
+		session = { pane = function() return live end },
 		procs = { signal = function(_, pid, signal)
 			table.insert(signals, { pid, signal })
 			return { signaled = true }
@@ -330,15 +360,232 @@ do
 	}
 	local other = copy(p)
 	other.session = "s-other"
-	assert(not Restart.stop(cx, p, other))
+	assert(not Restart.stop(cx, p, other, 400))
 	other.session, other.state = p.session, "working"
-	assert(not Restart.stop(cx, p, other))
-	assert(#signals == 0 and Restart.stop(cx, p, p) and signals[1][1] == p.pid and signals[1][2] == "terminate")
+	assert(not Restart.stop(cx, p, other, 400))
+	live.title = "Another session"
+	assert(not Restart.stop(cx, p, p, 400))
+	live.title = p.snap_title
+	live.at_prompt = false
+	assert(not Restart.stop(cx, p, p, 400))
+	live.at_prompt = true
+	assert(not Restart.stop(cx, p, p, 3400))
+	assert(#signals == 0 and Restart.stop(cx, p, p, 400) and signals[1][1] == p.pid and signals[1][2] == "terminate")
 	p.kind = "shell"
+	p.argv = { "omp", "--cwd", FROM, "--debug", "--cwd=" .. FROM .. "/sub" }
 	local moved_file = PROFILE .. "/sessions/new/2026_s-10.jsonl"
 	assert(Restart.resume(cx, p, moved_file, TO .. "/sub", { at_prompt = true }) == 20)
 	assert(launched.cwd == TO .. "/sub" and string.find(launched.command, moved_file, 1, true))
 	assert(not string.find(launched.command, p.file, 1, true))
+	assert(not string.find(launched.command, "--cwd", 1, true) and string.find(launched.command, "--debug", 1, true))
+	assert(table.find(Simul.restart_command(p, nil), "--cwd") ~= nil)
+end
+
+-- R1, D2: a late helper enrolls during the launch gap. Recover the journal
+-- after it exits, before any pane or state operation.
+do
+	local h = harness()
+	h.launch_gap = true
+	h.open(); h.confirm(); h.tick(2)
+	h.reload(); h.tick()
+	assert(h.view.active.phase == "moving" and h.count("seal") == 0)
+	h.launch, h.live = { pid = 400, started = "apply" }, true
+	h.tick(3)
+	assert(h.count("resume") == 0 and h.count("seal") == 0)
+	h.live, h.journal = false, h.late_journal
+	h.tick(6)
+	assert(h.count("recover") == 1 and h.count("resume") == 1 and h.count("apply") == 1)
+end
+
+do
+	local h = harness()
+	h.launch_gap = true
+	h.open(); h.confirm(); h.tick(2)
+	h.reload(); h.tick(2)
+	assert(h.count("seal") == 0 and h.count("resume") == 0)
+	h.tick(7)
+	assert(h.count("seal") == 1 and h.path("resume") == FROM .. "/sub" and h.count("apply") == 1)
+end
+
+-- R2: another command reply and a second owner reload cannot replace the
+-- stop receipt for the same execution and pane.
+do
+	local api = fake_kv()
+	local a, b = agent(3), agent(4)
+	Window.stop_receipt(api, "move-a", a, { phase = "signaled" })
+	api.kv.set("folder_move_owner_v1:main", { token = "next-command", phase = "done" })
+	Window.stop_receipt(api, "move-a", b, { phase = "done", value = "refused" })
+	Window.stop_receipt(api, "another-execution", a, { phase = "intent" })
+	assert(Window.stop_receipt(api, "move-a", a).phase == "signaled")
+end
+
+-- R4: a directory with the same name or an alias to a different subfolder
+-- cannot authorize a resume.
+do
+	assert(Window.directory_proof(TO .. "/sub", "3:15", { path = "/private" .. TO .. "/sub", id = "3:15" }))
+	assert(not Window.directory_proof(TO .. "/sub", "3:15", { path = TO .. "/sub", id = "3:16" }))
+	assert(not Window.directory_proof(TO .. "/sub", "3:15", { path = TO, id = "3:15" }))
+end
+
+-- R6: neither project step can perform its side effect on a fenced path.
+do
+	local calls = 0
+	local before = Move.fenced
+	Move.fenced = function(path) return Keys.under(path, TO) end
+	local function mutate() calls += 1; return true end
+	assert(not Move.project_step(TO, mutate))
+	assert(not Move.project_step(TO .. "/repo", mutate))
+	assert(Move.project_step("/tmp/unrelated", mutate))
+	assert(calls == 1)
+	Move.fenced = before
+end
+
+-- R7: movement of the sphere's projects folder invalidates both a stale
+-- confirmation and consent that was waiting for an agent.
+for _, waiting in { false, true } do
+	local h = harness()
+	if waiting then h.agents[1].state = "working" end
+	local previous = h.open()
+	if waiting then h.confirm("wait"); h.agents[1].state = "idle" end
+	h.offer = { from = FROM, to = "/tmp/other/one", sphere = "other", home = "/tmp/other", projects = { "/tmp/third" } }
+	if waiting then h.tick() else h.confirm() end
+	assert(h.view.sheet.to == h.offer.to and h.view.sheet.generation ~= previous.generation)
+	assert(h.count("stop") == 0)
+end
+
+-- R8: a live Retry survives a reload; its journal replaces the failed row.
+do
+	local h = harness()
+	h.disk_fail, h.lose_retry = { { id = "link:x", why = "it changed" } }, true
+	h.open(); h.confirm(); h.tick(9)
+	h.ask("retry", { id = h.view.records[1].id, change = "link:x" })
+	h.live = true
+	h.reload(); h.tick(4)
+	assert(h.view.retry and h.count("retry") == 1)
+	h.live = false
+	h.tick()
+	assert(not h.view.retry and #h.view.records[1].failed == 0 and h.count("apply") == 1)
+end
+
+-- R9: a preparation has no child to wait for. A launched removal must
+-- prove child exit; an absent or partial receipt does not prove it.
+do
+	assert(Move.removal_exited("prepare"))
+	assert(not Move.removal_exited("launch") and not Move.removal_exited("launch", "running 52\n"))
+	assert(Move.removal_exited("launch", "exited\n"))
+	assert(Move.removal_exited("launch", "sealed\n"))
+end
+
+-- R10: a grandchild can survive the foreground command. PID reuse is not
+-- evidence that the original run is still alive.
+do
+	local tracked = Runs.move_processes({
+		{ pid = 5, parent = 4, started = 144 }, { pid = 4, parent = 3, started = 143 },
+		{ pid = 3, parent = 2, started = 129 },
+	}, 3, 2)
+	assert(not Runs.move_exited(tracked, { { pid = 5, started = 144 } }))
+	assert(Runs.move_exited(tracked, { { pid = 5, started = 210 } }))
+	assert(not Runs.move_exited(tracked, { { pid = 5 } }))
+	local h = harness()
+	h.run = { id = "docs", pane = 6, owner = "2", cwd = FROM, label = "Docs", key = "docs", cmd = "serve" }
+	h.unverified_run = true
+	h.open(); h.confirm(); h.tick(9)
+	assert(h.view.records[1].manual[1].todo == "Stop Docs yourself")
+	assert(h.count("resume_run") == 0 and h.count("apply") == 0)
+end
+
+-- R11: both projects keep their own settings when the unsuffixed name
+-- changes owner. A second reconciliation does not swap them again.
+do
+	local api = fake_kv()
+	api.fs = { exists = function() return false end }
+	local a, b, dest = "/tmp/aa/one", "/tmp/bb/one", "/tmp/zz/one"
+	local r = { from = a, to = dest, project = "one", project_rows = {
+		{ cwd = a, name = "one" }, { cwd = b, name = "one (bb)" },
+	} }
+	api.kv.set("settings", { colors = { one = "blue", ["one (bb)"] = "green" }, primary = { one = a } })
+	r.key_image = Keys.capture(api, r)
+	for _ = 1, 2 do assert(#Keys.apply(api, r) == 0) end
+	local settings = api.kv.get("settings")
+	assert(settings.colors.one == "green" and settings.colors["one (zz)"] == "blue")
+	assert(settings.colors["one (bb)"] == nil and settings.primary["one (zz)"] == dest)
+end
+
+-- R13: retain a live coordinator, then elect another live window on expiry.
+do
+	local windows = { main = { at = 2000 }, ["2"] = { at = 11000 } }
+	assert(Window.elect(windows, 11999, "main") == "main")
+	assert(Window.elect(windows, 16000, "main") == "2")
+	assert(Window.elect(windows, 25000, "2") == nil)
+end
+
+-- R14: an exception before a callback reaches the ordinary error path and
+-- leaves the next request free to run.
+do
+	local h = harness()
+	h.scan_raises = true
+	h.open()
+	assert(h.view.sheet.error:find("inventory unavailable", 1, true) and not h.coordinator.busy)
+	h.scan_raises = false
+	assert(h.open().digest)
+end
+
+-- R15: retain UI facts without launch details or wire data. Do not wake the
+-- CLI to check a finished move with no leftover.
+do
+	local h = harness()
+	h.open(); h.confirm(); h.tick(15)
+	local r = h.view.records[1]
+	assert(r.phase == "finished" and r.project == "one")
+	assert(r.agents == nil and r.plan_json == nil and r.disk.exec_id == nil)
+	h.reload(); h.tick(20)
+	assert(h.count("check") == 0)
+end
+
+-- R16: each shell keeps its subfolder; a path with a quote remains one shell
+-- argument. Shells at the same subfolder share a row.
+do
+	local h = harness()
+	h.shells = {
+		{ pane = 7, owner = "main", cwd = FROM .. "/a'b", program = "zsh" },
+		{ pane = 8, owner = "main", cwd = FROM .. "/a'b", program = "zsh" },
+		{ pane = 9, owner = "2", cwd = FROM .. "/different", program = "zsh" },
+	}
+	local rows = h.open().manual
+	assert(#rows == 2 and rows[1].todo == "Run cd -- '" .. TO .. "/a'\\''b' in 2 shells")
+	assert(rows[2].file == TO .. "/different")
+end
+
+-- R17: restart bookkeeping can fail before and after dispatch without
+-- leaving the pane marked as restarting or blocking another restart.
+do
+	local a, dispatches = agent(3), 0
+	a.launch, a.name = copy(a), "Run"
+	local api = {
+		kv = { get = function() error("read failed") end, set = function() error("write failed") end },
+		log = { warn = function() end },
+		process = { run = function(_, _, done) dispatches += 1; done({ status = 0, stdout = "5" }) end },
+	}
+	local opts = { api = api, key = "restart", versions_key = "versions", restarting = {}, cli = "/tmp/stub", fence = function() return false end }
+	Restart.normal(nil, { a }, opts)
+	Restart.normal(nil, { a }, opts)
+	assert(dispatches == 2 and not opts.restarting[a.pane])
+end
+
+-- R18: a command from another roster cannot displace cancellation while
+-- the coordinator is waiting for an outstanding read.
+do
+	local h = harness()
+	h.agents[1].state = "working"
+	h.open(); h.confirm("wait")
+	h.hold_scan, h.agents[1].state = true, "idle"
+	h.tick()
+	local generation = h.view.active.generation
+	Move.cancel(generation, h.cancel_api)
+	h.ask("open", { ctx = { from = FROM, to = TO, owner = "another-roster" } })
+	h.scan_result()
+	assert(not h.view.active and h.count("stop") == 0)
+	assert(h.cancel_api.kv.get(Move.CANCEL .. generation) == nil)
 end
 
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

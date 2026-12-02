@@ -10,12 +10,41 @@ local Kv = require("./kv")
 local Restart = require("./restart")
 local Runs = require("./runs")
 local Code = require("./code")
+local Spheres = require("./spheres")
+local SphereStore = require("./spheres_file")
 
 local Window = { FENCE = "folder_move_host_fence_v1" }
-local INVENTORY, COMMAND = "folder_move_inventory_v1", "folder_move_command_v1"
-local second, sent, owner_busy, coordinator = 0, nil, nil, nil
+local INVENTORY, COMMAND, LEADER = "folder_move_inventory_v1", "folder_move_command_v1", "folder_move_leader_v1"
+local second, sent, owner_busy, coordinator, window_name = -math.huge, nil, nil, nil, nil
 local PLACEHOLDER = "This window cannot verify the pane"
 local function owner_key(name) return "folder_move_owner_v1:" .. name end
+function Window.stop_key(execution, entry)
+	return "folder_move_stop_v1:" .. execution .. ":" .. entry.owner .. ":" .. tostring(entry.pane)
+end
+
+function Window.stop_receipt(api, execution, entry, receipt)
+	local key = Window.stop_key(execution, entry)
+	local before = api.kv.get(key)
+	if receipt and not (before and before.phase == "done" and before.value == "stopped") then
+		Kv.shared(api, key, receipt)
+		return receipt
+	end
+	return before
+end
+
+function Window.elect(inventory, now, incumbent)
+	local held = incumbent and inventory[incumbent]
+	if held and now >= held.at and now - held.at < 12000 then return incumbent end
+	local lead
+	for name, row in inventory do
+		if now >= row.at and now - row.at < 12000 and (not lead or name < lead) then lead = name end
+	end
+	return lead
+end
+
+local function owns()
+	return window_name ~= nil and Window.elect(tern.kv.get(INVENTORY) or {}, tern.now(), tern.kv.get(LEADER)) == window_name
+end
 local function clock() return tern.now() end
 local function token()
 	local hex = tern.sha256(tostring(clock()) .. tostring({}) .. tostring(math.random()))
@@ -44,6 +73,37 @@ local function move_job(op, args, stdin, ms, done)
 end
 
 local canon, under = Keys.canon, Keys.under
+
+local DIRECTORY_IDS = [==[
+set -eu
+PATH=/usr/bin:/bin
+case $(uname -s) in
+  Darwin) identity() { stat -f '%d:%i' .; } ;;
+  *) identity() { stat -c '%d:%i' .; } ;;
+esac
+for dir do
+  [ -d "$dir/." ] || exit 2
+  (cd -- "$dir"; printf '%s\t%s\t%s\n' "$dir" "$(pwd -P)" "$(identity)")
+done
+]==]
+
+function Window.directory_proof(path, expected, actual)
+	return expected ~= nil and actual ~= nil and canon(actual.path) == canon(path) and actual.id == expected
+end
+
+local function directories(paths, done)
+	if #paths == 0 then return done({}) end
+	local argv = { "/bin/sh", "-c", DIRECTORY_IDS, "sh" }
+	for _, path in paths do table.insert(argv, path) end
+	process(argv, 3000, nil, function(result, fresh)
+		if result.status ~= 0 then return done(nil, fresh) end
+		local out = {}
+		for path, real, id in result.stdout:gmatch("([^\t\n]+)\t([^\t\n]+)\t(%d+:%d+)\n") do
+			out[path] = { path = real, id = id }
+		end
+		done(out, fresh)
+	end)
+end
 
 local function rows(cx, source)
 	local panes, all, parked, shells, agents = {}, {}, {}, {}, {}
@@ -172,20 +232,37 @@ local function window_inventory(cx, r, done)
 			local run_panes = {}
 			for _, run in runs do run.owner = owner; run_panes[run.pane] = true end
 			for i = #shells, 1, -1 do if run_panes[shells[i].pane] then table.remove(shells, i) end end
-			done({ agents = fresh_agents, runs = runs, shells = shells, parked = parked_pids })
+			local paths, seen = {}, {}
+			for _, a in fresh_agents do
+				if a.file and not seen[a.cwd] then
+					seen[a.cwd] = true
+					table.insert(paths, a.cwd)
+				end
+			end
+			directories(paths, function(identity)
+				for _, a in fresh_agents do
+					local at = identity and identity[a.cwd]
+					if at and canon(at.path) == canon(a.cwd) then a.cwd_id = at.id end
+				end
+				done({ agents = fresh_agents, runs = runs, shells = shells, parked = parked_pids })
+			end)
 		end)
 	end)
 end
 
 local function verify_agent(cx, r, entry, done)
+	local at = clock()
 	capture(cx, { entry.pane }, function(info, by_pane, why, fresh)
 		if not info or not fresh then return done(nil, why or PLACEHOLDER, fresh) end
+		local snapshot = fresh.session:pane(entry.pane)
 		procs(fresh, r.from, function(sampled, err, latest)
 			if not sampled or not latest then return done(nil, err or PLACEHOLDER, latest) end
 			local agents = rows(latest, r.from)
 			for _, a in agents do
 				if a.pane == entry.pane then
 					enrich(a, inspect_rows(info)[entry.pane], by_pane[entry.pane], sampled, r)
+					a.snap_at = at
+					a.snap_cwd, a.snap_title = snapshot and snapshot.cwd, snapshot and snapshot.title
 					return done(a, nil, latest)
 				end
 			end
@@ -194,11 +271,18 @@ local function verify_agent(cx, r, entry, done)
 	end)
 end
 
+local session_file
+
 local function wait_exit(cx, entry, started, done)
 	if not cx then return done("uncertain", PLACEHOLDER) end
 	cx.procs:find(entry.pid):next(function(p, err, fresh)
 		if err then return done("uncertain", err) end
-		if not p or p.started ~= entry.started then return done("stopped") end
+		if not p or p.started ~= entry.started then
+			return session_file(entry, entry.cwd, false, function(file)
+				if file == entry.file then done("stopped")
+				else done("uncertain", "Resume its session yourself: " .. entry.file) end
+			end)
+		end
 		if clock() - started > 15000 then return done("uncertain", "omp did not exit within 15 s") end
 		tern.timer(200, function(next_cx) wait_exit(next_cx, entry, started, done) end)
 	end)
@@ -221,7 +305,11 @@ local function stop_agent(cx, cmd, save, done)
 		verify_agent(now, r, entry, function(current, why, fresh)
 			if not live_cmd(cmd) then return done("refused", "The stop expired") end
 			if not current then return done("refused", why) end
-			local ok, reason = Restart.stop(fresh, entry, current)
+			if clock() - current.snap_at > 3000 then
+				tern.timer(0, signal)
+				return
+			end
+			local ok, reason = Restart.stop(fresh, entry, current, clock())
 			if not ok then return done("refused", reason) end
 			save("signaled")
 			wait_exit(fresh, entry, clock(), done)
@@ -245,9 +333,11 @@ find "$profile/sessions" -maxdepth 2 -type f -name "*_$id.jsonl" -print | while 
   printf '@@ %s\n' "$file"
   head -c 12288 "$file" | head -n 2
   printf '\n'
+  tail -c 12288 "$file" | tail -n 8
+  printf '\n'
 done
 ]==]
-local function session_file(entry, cwd, moved, done)
+session_file = function(entry, cwd, moved, done)
 	process({ "/bin/sh", "-c", SESSION, "sh", entry.profile, entry.session }, 3000, nil, function(result, fresh)
 		if result.status ~= 0 then return done(nil, fresh) end
 		local match, file
@@ -257,9 +347,12 @@ local function session_file(entry, cwd, moved, done)
 				if Feed.session_id(file) ~= entry.session or (not moved and file ~= entry.file) then file = nil end
 			elseif file then
 				local ok, data = pcall(tern.json.decode, line)
-				if ok and type(data) == "table" and data.type == "session" and data.id == entry.session and canon(data.cwd) == canon(cwd) then
-					if match then return done(nil, fresh) end
-					match = file
+				if ok and type(data) == "table" and data.type == "session" then
+					if data.id ~= entry.session then return done(nil, fresh) end
+					if canon(data.cwd) == canon(cwd) then
+						if match and match ~= file then return done(nil, fresh) end
+						match = file
+					end
 				end
 			end
 		end
@@ -307,12 +400,17 @@ local function resume_agent(cx, cmd, prior, done)
 			if prior or cmd.prior then return done(false, "Simul cannot verify whether this agent already resumed") end
 			local old = fresh.session:pane(entry.pane)
 			if not old then return done(false, "The original pane is gone") end
-			local function launch(latest)
-				if not latest or not live_cmd(cmd) then return done(false, "The resume expired") end
-				local pane_info = latest.session:pane(entry.pane)
-				local ok, pane, err = pcall(Restart.resume, latest, entry, file, cwd, pane_info)
-				if not ok or not pane then return done(false, tostring(err or pane)) end
-				tern.timer(250, function(later) look(file, later, clock() + 6000, pane) end)
+			local function launch(_latest)
+				directories({ cwd }, function(identity, latest)
+					if not latest or not live_cmd(cmd) then return done(false, "The resume expired") end
+					if not Window.directory_proof(cwd, entry.cwd_id, identity and identity[cwd]) then
+						return done(false, "Simul cannot verify the original subfolder at " .. cwd)
+					end
+					local pane_info = latest.session:pane(entry.pane)
+					local ok, pane, err = pcall(Restart.resume, latest, entry, file, cwd, pane_info, identity[cwd].path)
+					if not ok or not pane then return done(false, tostring(err or pane)) end
+					tern.timer(250, function(later) look(file, later, clock() + 6000, pane) end)
+				end)
 			end
 			if entry.kind == "shell" then
 				capture(fresh, { entry.pane }, function(_, by_pane, err, latest)
@@ -332,31 +430,44 @@ local function resume_agent(cx, cmd, prior, done)
 end
 
 local function owner_tick(cx, cmd, name, places)
-	if not cmd or not cmd.owners[name] or owner_busy or not live_cmd(cmd) then return end
+	if not cmd or not cmd.owners[name] or not live_cmd(cmd) then return end
+	if owner_busy and clock() <= owner_busy.until_ms then return end
 	local key = owner_key(name)
 	local was = tern.kv.get(key)
 	if was and was.token == cmd.token and was.phase == "done" then return end
 	local prior = was and was.token == cmd.token and was.phase or nil
+	local stopping = cmd.op == "stop_agent" or cmd.op == "stop_run" or cmd.op == "recover_agent"
+	local receipt = if stopping then Window.stop_receipt(tern, cmd.move.id, cmd.entry) else nil
 	local function save(phase, value, why)
+		if stopping then Window.stop_receipt(tern, cmd.move.id, cmd.entry, { phase = phase, value = value, why = why }) end
+		local current = tern.kv.get(COMMAND)
+		if not current or current.token ~= cmd.token then return end
 		Kv.set(tern, key, { token = cmd.token, phase = phase, value = value, why = why, op = cmd.op,
 			execution = cmd.move.id, pane = cmd.entry and cmd.entry.pane })
 	end
 	local function finish(value, why)
-		owner_busy = nil
+		if owner_busy == cmd then owner_busy = nil end
 		save("done", value, why)
 	end
-	owner_busy = cmd.token
+	owner_busy = cmd
 	if cmd.op == "scan" then window_inventory(cx, cmd.move, finish)
 	elseif cmd.op == "places" then places(cx, Keys.places(tern, name, cmd.move.from, cmd.move.to)); finish(true)
-	elseif cmd.op == "recover_agent" then wait_exit(cx, cmd.entry, clock(), finish)
-	elseif cmd.op == "stop_agent" then
-		if prior == "signaled" then wait_exit(cx, cmd.entry, clock(), finish)
-		elseif prior then finish("uncertain", "Simul cannot verify whether it stopped this agent")
-		else save("intent"); stop_agent(cx, cmd, save, finish) end
+	elseif stopping then
+		if receipt and receipt.phase == "done" then finish(receipt.value, receipt.why)
+		elseif receipt and receipt.phase == "signaled" then wait_exit(cx, cmd.entry, clock(), finish)
+		elseif receipt or cmd.op == "recover_agent" then finish("uncertain", "Simul cannot verify whether it stopped this pane")
+		elseif cmd.op == "stop_agent" then save("intent"); stop_agent(cx, cmd, save, finish)
+		else
+			save("intent")
+			capture(cx, { cmd.entry.pane }, function(_, by_pane, why, fresh)
+				local data = by_pane and by_pane[cmd.entry.pane]
+				if not fresh or not data or not data.child or not data.foreground then
+					return finish("uncertain", why or "Simul cannot identify the run's processes")
+				end
+				Runs.move_stop(fresh, cmd.entry, data, function() return live_cmd(cmd) end, finish)
+			end)
+		end
 	elseif cmd.op == "resume_agent" then save("intent"); resume_agent(cx, cmd, prior, finish)
-	elseif cmd.op == "stop_run" then
-		if prior then finish("uncertain", "Simul cannot verify whether it stopped this run")
-		else save("intent"); Runs.move_stop(cx, cmd.entry, finish) end
 	elseif cmd.op == "resume_run" then
 		save("intent")
 		local cwd = if cmd.moved then Keys.path(cmd.entry.cwd, cmd.move.from, cmd.move.to) else cmd.entry.cwd
@@ -380,15 +491,18 @@ local function windows(done)
 end
 
 local function command(op, r, owners, entry, moved, prior, timeout, done)
+	if not owns() then return done(nil, "The move coordinator changed") end
 	local cmd = { op = op, move = { id = r.id, from = r.from, to = r.to }, owners = owners, token = token(),
 		entry = entry, moved = moved, prior = prior, until_ms = clock() + timeout }
-	Kv.set(tern, COMMAND, cmd)
+	Kv.shared(tern, COMMAND, cmd)
 	local function wait_for(cx)
 		local answers = {}
 		for name in owners do
-			local result = tern.kv.get(owner_key(name))
+			local ok, result = pcall(tern.kv.get, owner_key(name))
+			if not ok then return done(nil, tostring(result), cx) end
 			if not result or result.token ~= cmd.token or result.phase ~= "done" then
-				if not live_cmd(cmd) then return done(nil, "The owning window did not verify its panes", cx) end
+				local checked, live = pcall(live_cmd, cmd)
+				if not checked or not live then return done(nil, "The owning window did not verify its panes", cx) end
 				tern.timer(100, wait_for)
 				return
 			end
@@ -400,7 +514,9 @@ local function command(op, r, owners, entry, moved, prior, timeout, done)
 end
 
 local function scan(r, done)
+	local lease = coordinator
 	windows(function(owners, why)
+		if lease ~= coordinator or not owns() then return done(nil, "The move coordinator changed") end
 		if not owners then return done(nil, why) end
 		command("scan", r, owners, nil, nil, nil, 9000, function(answers, err, cx)
 			if not answers then return done(nil, err) end
@@ -466,7 +582,8 @@ end
 
 local io = {
 	load = function() return tern.kv.get(Move.KEY) end,
-	save = function(view) Kv.set(tern, Move.KEY, view) end,
+	save = function(view) if owns() then Kv.shared(tern, Move.KEY, view) end end,
+	owns = owns,
 	receive = function()
 		local req = tern.kv.get(Move.REQUEST)
 		if not req or req.token == sent then return nil end
@@ -474,8 +591,36 @@ local io = {
 		return req
 	end,
 	cancelled = function(generation)
-		local req = tern.kv.get(Move.REQUEST)
-		return req and req.op == "cancel" and req.generation == generation
+		return tern.kv.get(Move.CANCEL .. generation) == true
+	end,
+	ack_cancel = function(generation) Kv.shared(tern, Move.CANCEL .. generation, nil) end,
+	offer = function(r, done)
+		local conf = SphereStore.paths(tern.getenv)
+		local reg = conf and Spheres.read(SphereStore.read_text(tern.fs, conf.spheres_file), tern.getenv("HOME"))
+		if not reg or not reg.present then return done(nil, "Simul cannot read the sphere placement") end
+		local placement = reg.placements[r.from]
+		if placement == nil then
+			for path, name in reg.placements do if canon(path) == canon(r.from) then placement = name; break end end
+		end
+		for _, sphere in reg.spheres do
+			if sphere.name ~= placement then continue end
+			local home = Spheres.projects_folder(sphere, reg.home)
+			if not home or under(r.from, home) or under(home, r.from) then break end
+			local live_projects = r.owner and tern.kv.get(Move.PROJECTS .. r.owner)
+			if r.owner and (not live_projects or os.time() - (live_projects.at or 0) > 20) then
+				return done(nil, "Simul cannot verify the current project list")
+			end
+			local project = r.project
+			for _, row in live_projects and live_projects.rows or {} do
+				if canon(row.cwd) == canon(r.from) then project = row.name; break end
+			end
+			local context = { from = r.from, to = home .. "/" .. r.from:match("[^/]+$"), sphere = sphere.name, home = home,
+				project = project, projects = (live_projects and live_projects.projects) or r.projects,
+				project_rows = (live_projects and live_projects.rows) or r.project_rows }
+			context.key_image = Keys.capture(tern, context)
+			return done(context)
+		end
+		done(nil, "The project no longer offers a folder move")
 	end,
 	now = clock, id = token, hash = function(text) return tern.sha256(text) end,
 	scan = scan,
@@ -492,9 +637,12 @@ local io = {
 		return fence.ready == true, fence.error
 	end,
 	plan = function(r, done)
-		move_job("plan", { "--from", r.from, "--to", r.to, "--projects", "-" }, tern.json.encode(tern.json.array(r.projects or {})), 12000, done)
+		move_job("plan", { "--from", r.from, "--to", r.to, "--sphere", r.sphere, "--projects-folder", r.home, "--projects", "-" },
+			tern.json.encode(tern.json.array(r.projects or {})), 12000, done)
 	end,
 	status = function(r, done) move_job("status", { "--exec-id", r.id }, nil, 3000, done) end,
+	seal = function(r, done) move_job("seal", { "--exec-id", r.id }, nil, 3000, done) end,
+	recover = function(r, done) move_job("recover", { "--exec-id", r.id }, nil, 120000, done) end,
 	preflight = function(r, done)
 		move_job("status", { "--exec-id", r.id }, nil, 3000, function(status, err)
 			if not status then return done(false, err or "Simul cannot check the moves lock") end
@@ -502,11 +650,13 @@ local io = {
 			done(status.journal == nil, "The execution id already has a journal")
 		end)
 	end,
-	apply = function(r, done) move_job("apply", { "--exec-id", r.id, "--plan", "-" }, r.plan_json, 240000, done) end,
-	retry = function(r, change, done) move_job("apply", { "--exec-id", r.id, "--plan", "-", "--only", change }, r.plan_json, 30000, done) end,
+	apply = function(r, done)
+		move_job("apply", { "--exec-id", r.id, "--sphere", r.sphere, "--projects-folder", r.home, "--plan", "-" }, r.plan_json, 240000, done)
+	end,
+	retry = function(r, change, done) move_job("apply", { "--exec-id", r.id, "--only", change }, nil, 30000, done) end,
 	check = function(r, done)
-		move_job("check", { "--plan", "-" }, r.plan_json, 10000, function(result)
-			if result then result.shells_done = shells_done(r) end
+		move_job("check", { "--exec-id", r.id }, nil, 10000, function(result)
+			if result then result.shells_done = r.shells == nil or shells_done(r) end
 			done(result)
 		end)
 	end,
@@ -525,18 +675,17 @@ local io = {
 	resume_agent = function(r, entry, moved, prior, done) pane_job("resume_agent", r, entry, moved, prior, done) end,
 	resume_run = function(r, entry, moved, prior, done) pane_job("resume_run", r, entry, moved, prior, done) end,
 	recover_stop = function(r, entry, resume, done)
-		local was = tern.kv.get(owner_key(entry.owner))
-		local agent = resume == "resume_agent"
-		if not was or was.execution ~= r.id or was.pane ~= entry.pane or was.op ~= (if agent then "stop_agent" else "stop_run") then
-			return done("uncertain", "Simul has no stop receipt for this pane")
-		end
+		local was = Window.stop_receipt(tern, r.id, entry)
+		if not was then return done("uncertain", "Simul has no stop receipt for this pane") end
 		if was.phase == "done" then return done(was.value, was.why) end
-		if agent and was.phase == "signaled" then return pane_job("recover_agent", r, entry, nil, nil, done) end
+		if resume == "resume_agent" and was.phase == "signaled" then return pane_job("recover_agent", r, entry, nil, nil, done) end
 		done("uncertain", "Simul cannot verify that it stopped this pane")
 	end,
 	keys = function(r, done)
 		local issues = Keys.apply(tern, r)
+		local lease = coordinator
 		windows(function(owners, why)
+			if lease ~= coordinator or not owns() then return done(issues) end
 			if not owners then table.insert(issues, { id = "places", why = why, file = r.to }); return done(issues) end
 			command("places", r, owners, nil, nil, nil, 8000, function(answers, err)
 				if not answers then table.insert(issues, { id = "places", why = err, file = r.to }) end
@@ -545,11 +694,21 @@ local io = {
 		end)
 	end,
 	finished = function(r) Keys.request_probes(tern, r) end,
+	release = function(r)
+		for _, entries in { r.agents, r.runs } do
+			for _, entry in entries do Kv.shared(tern, Window.stop_key(r.id, entry), nil) end
+		end
+	end,
 }
 
 function Window.tick(cx, places)
 	if tern.runtime.os == "windows" or tern.getenv("SIMUL_FIXTURE") == "1" then return end
+	if not window_name then
+		Kv.fence(tern, Move.KEY, owns)
+		Kv.fence(tern, COMMAND, owns)
+	end
 	local name = C.window_name(cx:window_key())
+	window_name = name
 	if clock() - second >= 5000 then
 		second = clock()
 		local inventory = tern.kv.get(INVENTORY) or {}
@@ -557,14 +716,19 @@ function Window.tick(cx, places)
 		inventory[name] = { at = clock(), agents = agents, shells = shells }
 		Kv.shared(tern, INVENTORY, inventory)
 	end
-	if name == "main" then
+	if owns() then
+		if tern.kv.get(LEADER) ~= name then Kv.shared(tern, LEADER, name) end
 		if not coordinator then
-			-- A previous VM's command must not dispatch during reconciliation.
-			-- Its owner's durable receipt remains available.
-			if Move.active_fence() then Kv.set(tern, COMMAND, nil) end
-			coordinator = Move.new(io)
+			if Move.active_fence() then Kv.shared(tern, COMMAND, nil) end
+			local owned = table.clone(io)
+			local instance
+			owned.owns = function() return coordinator == instance and owns() end
+			instance = Move.new(owned)
+			coordinator = instance
 		end
 		coordinator.tick()
+	else
+		coordinator = nil
 	end
 	owner_tick(cx, tern.kv.get(COMMAND), name, places)
 end

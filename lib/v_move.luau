@@ -2,41 +2,83 @@
 local U = require("./ui")
 local S = require("./spheres")
 local Model = require("./model")
+local canon = require("./probe").canon
 local Cold = require("./cold")
 local Info = require("./info")
 local R = require("./folder_move")
 local V = { run = R }
 local views = setmetatable({}, { __mode = "k" })
+local pages = setmetatable({}, { __mode = "k" })
 
-function V.poll(roster, on_move)
+function V.owner(roster)
+	return tostring(roster.pane) .. "." .. roster.ui.gen
+end
+
+function V.owned_sheet(owner)
+	local sheet = R.state().sheet
+	return if owner and sheet and sheet.owner == owner then sheet else nil
+end
+
+function V.bind(page, cwd, selected)
+	if not cwd then return end
+	local prior = pages[page]
+	if prior then return end
+	local older = {}
+	for _, r in R.state().records do
+		if r.id and (r.phase == "finished" or (r.disk and r.disk.outcome == "success")) then older[r.id] = true end
+	end
+	pages[page] = { project = page.name, cwd = canon(cwd), selected = selected, older = older }
+end
+
+function V.target(page)
+	local bound = pages[page]
+	return if bound and (bound.selected or bound.moved_from) then bound.cwd else nil
+end
+
+function V.destination(page)
+	local bound = pages[page]
+	return if bound and bound.moved_from then bound.cwd else nil
+end
+
+function V.page_path(page, path)
+	local bound = pages[page]
+	if path and bound and bound.moved_from then
+		local current = canon(path)
+		if S.under(current, bound.moved_from) then return bound.cwd .. string.sub(current, #bound.moved_from + 1) end
+	end
+	return path
+end
+
+function V.poll(roster, on_move, context)
 	local ui = roster.ui
 	local data = views[ui]
+	local initial = data == nil
 	if not data then data = { seen = {} }; views[ui] = data end
 	local state = R.state()
-	local visible = ui.page ~= nil or state.sheet ~= nil
+	local owner = V.owner(roster)
+	if context and ((state.sheet and state.sheet.owner == owner)
+		or (state.active and state.active.owner == owner and state.active.phase == "waiting")) then
+		V.publish(context(), owner)
+	end
+	local visible = ui.page ~= nil or (state.sheet and state.sheet.owner == owner)
 	local signature = if visible then tern.json.encode(state) else nil
 	local changed = signature ~= data.signature
 	data.signature = signature
 	for i = #state.records, 1, -1 do
 		local r = state.records[i]
-		if r.id and r.disk and r.disk.outcome == "success" and not data.seen[r.id] then
+		if r.phase == "finished" and r.id and r.disk and r.disk.outcome == "success" and not data.seen[r.id] then
 			data.seen[r.id] = true
-			on_move(r.from, r.to)
+			local bound = pages[ui.page]
+			local from = canon(r.from)
+			local stale = bound and bound.project == r.project and bound.cwd == from and not bound.older[r.id]
+			if stale then bound.moved_from, bound.cwd = bound.moved_from or from, canon(r.to) end
+			if not initial then on_move(r.from, r.to, stale == true) end
 			changed = true
 		end
 	end
 	return changed
 end
 
-function V.path(path)
-	if not path then return nil end
-	local records = R.state().records
-	for i = #records, 1, -1 do
-		local r = records[i]
-		if r.disk and r.disk.outcome == "success" and S.under(path, r.from) then path = r.to .. string.sub(path, #r.from + 1) end
-	end
-	return path
-end
 local SEARCHED = {
 	"Simul searched ~/.config, ~/Library/LaunchAgents, Syncthing's and Obsidian's settings, ~/.local/share/chezmoi, ~/.omp/agent, ~/bin, your dotfiles and crontab, your other projects' manifests, remotes and links, and the folder itself.",
 	"It leaves out history that keeps the old path (logs, caches, backups, .git, omp's sessions) and what tools make in the folder: node_modules, environments and builds.",
@@ -54,11 +96,19 @@ function V.eligible(reg, cwd)
 	local from = S.norm(cwd, reg.home)
 	if not from then return nil end
 	local placement = reg.placements[from]
+	if placement == nil then
+		local normal = canon(from)
+		local alias = if from ~= normal then normal else "/private" .. from
+		if canon(alias) == normal then
+			placement = reg.placements[alias]
+			if placement ~= nil then from = alias end
+		end
+	end
 	if type(placement) ~= "string" then return nil end
 	for _, sphere in reg.spheres do
 		if sphere.name ~= placement then continue end
 		local home = S.projects_folder(sphere, reg.home)
-		if not home or S.under(from, home) or S.under(home, from) then return nil end
+		if not home or S.under(canon(from), canon(home)) or S.under(canon(home), canon(from)) then return nil end
 		local to = home .. "/" .. (string.match(from, "[^/]+$") or "")
 		return { from = from, to = to, sphere = sphere.name, home = home }
 	end
@@ -73,16 +123,24 @@ function V.offer(reg, cwd, project)
 end
 
 local function known_projects(ctx)
-	local out, seen = {}, {}
+	local out, rows, seen = {}, {}, {}
 	for _, project in Model.projects(ctx.raw_list or ctx.list, ctx.now, ctx.raw_repo_projects or ctx.repo_projects) do
 		local cwd = project.cwd
-		if cwd and not seen[cwd] then
-			seen[cwd] = true
-			table.insert(out, cwd)
+		if cwd then
+			table.insert(rows, { name = project.name, cwd = cwd, fixed = not project.repo or #project.agents > 0 })
+			if not seen[cwd] then
+				seen[cwd] = true
+				table.insert(out, cwd)
+			end
 		end
 	end
 	table.sort(out)
-	return out
+	return out, rows
+end
+
+function V.publish(ctx, owner)
+	local projects, rows = known_projects(ctx)
+	R.publish_projects(owner, projects, rows)
 end
 
 function V.costs(ctx)
@@ -126,7 +184,7 @@ end
 
 local function change(c)
 	if c.kind == "omp_mv" then return "omp sessions and history", "omp mv", "folder"
-	elseif c.kind == "worktree" then return "git worktree repair", c.path, "branch"
+	elseif c.kind == "worktree" then return c.path, "git worktree repair", "branch"
 	elseif c.kind == "remote" then return c.repo, "git remote", "link"
 	end
 	return c.file or c.path or c.target or c.id, c.tool or "Simul", "file"
@@ -210,7 +268,11 @@ local function followups(r, out, short)
 			})
 		end
 	end
-	local found = r.found or plan.found or {}
+	local found = plan.found or {}
+	local incomplete = plan.searched and not plan.searched.complete
+	if incomplete then
+		add("coverage", "warn", "Simul could not finish searching all folders.", nil, {})
+	end
 	if #found > 0 and not marked.found then
 		local files, counted, done = {}, {}, {}
 		for _, hit in found do
@@ -232,8 +294,10 @@ function V.checks(reg, cwd, project)
 	if not cwd or not project then return out end
 	local short = shortener(if reg then reg.home else "")
 	local offer = V.offer(reg, cwd, project)
+	cwd = canon(cwd)
 	for _, r in R.state().records do
-		if r.from ~= cwd and r.to ~= cwd then continue end
+		local from, to = canon(r.from), canon(r.to)
+		if from ~= cwd and to ~= cwd then continue end
 		if r.phase == "waiting" then
 			local _, working, asking = agents(if offer then offer.agents else r.agents)
 			local active = if #asking > 0 then asking else working
@@ -246,11 +310,12 @@ function V.checks(reg, cwd, project)
 			return out
 		elseif r.phase == "finished" then
 			if r.disk and r.disk.outcome == "success" then
-				if r.to == cwd then followups(r, out, short) end
-			elseif r.from == cwd then
+				if to == cwd then followups(r, out, short) end
+			elseif from == cwd then
 				for _, f in r.failed or {} do
 					table.insert(out, { id = "recover-" .. r.id .. ":" .. f.id, icon = "warn",
-						text = "Simul could not restore " .. (f.file or f.id), sub = f.why, fixes = {} })
+						text = if f.kind == "recovery" and f.file then f.file else "Simul could not restore " .. (f.file or f.id),
+						sub = f.why, fixes = {} })
 				end
 			end
 			break
@@ -292,14 +357,15 @@ function V.checks(reg, cwd, project)
 	return out
 end
 
-function V.page_act(ctx, reg, cwd, project, act, value, open_new)
+function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
 	for _, check in V.checks(reg, cwd, project) do
 		for _, fix in check.fixes do
 			if fix.action ~= act .. "=" .. (value or "") then continue end
 			if fix.kind == "open" then
 				V.costs(ctx)
 				local offer = V.offer(reg, cwd, project)
-				offer.projects = known_projects(ctx)
+				offer.projects, offer.project_rows = known_projects(ctx)
+				offer.owner = owner
 				R.open(offer)
 			elseif fix.kind == "move-agent" then open_new(fix.at, fix.brief)
 			elseif fix.kind == "retry" or fix.kind == "mark" then
@@ -327,8 +393,8 @@ local function bytes(n)
 	return n .. " B"
 end
 
-function V.sheet(ctx, home)
-	local r = R.state().sheet
+function V.sheet(ctx, home, owner)
+	local r = V.owned_sheet(owner)
 	if not r then return nil end
 	local short = shortener(home())
 	local Sheets = require("./v_sheets")
@@ -355,6 +421,11 @@ function V.sheet(ctx, home)
 		table.insert(body, row("a-" .. i, U.lamp(a.state), title(a.title), tail))
 	end
 	if #list > 0 then table.insert(body, detail("resume", "Each resumes in its pane and learns the new path at your next prompt; its jobs stop")) end
+	for i, run in r.runs or {} do
+		local path = if run.cwd and S.under(run.cwd, r.from) then r.to .. string.sub(run.cwd, #r.from + 1) else r.to
+		table.insert(body, row("run-" .. i, "terminal", run.label or run.cmd or run.id))
+		table.insert(body, detail("run-detail-" .. i, "Simul stops it and starts it again in " .. short(path)))
+	end
 	if plan then
 		table.insert(body, heading("changes", "Simul changes"))
 		local ordered = { omp_mv = 1, spheres_file = 2, worktree = 3, remote = 4, link = 5 }
@@ -366,7 +437,7 @@ function V.sheet(ctx, home)
 			if c.kind == "worktree" and worktrees == 0 then continue end
 			local text, who, icon = change(c)
 			if c.kind == "worktree" then
-				who = U.plural(worktrees, "worktree", "worktrees")
+				text, who = "git worktree repair", U.plural(worktrees, "worktree", "worktrees")
 				worktrees = 0
 			elseif c.path or c.file or c.repo then
 				text = short(text)
@@ -411,11 +482,17 @@ function V.sheet(ctx, home)
 	return U.node("col", nil, { U.div("ar-sheet-layer is-move-folder", { panel }, "scrim") })
 end
 
-function V.act(ctx, act, value)
-	if act == "move-cancel" then R.cancel(value)
+function V.act(ctx, act, value, owner)
+	local state = R.state()
+	local sheet = state.sheet
+	if act == "move-cancel" then
+		if (sheet and sheet.owner == owner and sheet.generation == value)
+			or (state.active and state.active.phase == "waiting" and state.active.generation == value) then
+			R.cancel(value)
+		end
 	elseif act == "move-confirm" or act == "move-wait" then
 		local generation, digest = string.match(value or "", "^([^:]+):(.+)$")
-		if generation and digest then
+		if sheet and sheet.owner == owner and generation == sheet.generation and digest then
 			V.costs(ctx)
 			if act == "move-confirm" then R.confirm(digest, generation) else R.wait(digest, generation) end
 		end

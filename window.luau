@@ -3721,10 +3721,10 @@ local real_verbs = {
 	-- folder): lib/new_folder.luau. Never on the phone, which runs no window
 	-- half; its start reaches the Mac's.
 	make_folder = function(_cx: any, cwd: string): (boolean, string?)
-		if tern.runtime.os == "ios" then
-			return false, "a folder is made on the Mac"
-		end
-		return require("./lib/new_folder").prepare(tern.fs, cwd)
+		return Cross.FolderMove.project_step(cwd, function()
+			if tern.runtime.os == "ios" then return false, "a folder is made on the Mac" end
+			return require("./lib/new_folder").prepare(tern.fs, cwd)
+		end)
 	end,
 	-- A temp agent's folder: a new one in this user's own temporary folder,
 	-- made by a shell (lib/new_folder.luau `temp_argv`, tools/private-dir.sh);
@@ -3747,14 +3747,14 @@ local real_verbs = {
 	-- `git init` in it, started here; `done` gets how it ended, with the
 	-- callback's fresh `cx` (lib/actions.luau `Actions.dispatch` then opens omp).
 	init_repo = function(_cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
-		local Folder = require("./lib/new_folder")
-		local started, err = pcall(tern.process.run, Folder.init_argv(cwd), { timeout_ms = 15000 }, function(result: ProcessResult, now_cx: WindowCx?)
-			done(result.status == 0, if result.status == 0 then nil else Folder.init_failure(result.status, result.timed_out, result.stderr), now_cx)
+		return Cross.FolderMove.project_step(cwd, function()
+			local Folder = require("./lib/new_folder")
+			local started, err = pcall(tern.process.run, Folder.init_argv(cwd), { timeout_ms = 15000 }, function(result: ProcessResult, now_cx: WindowCx?)
+				done(result.status == 0, if result.status == 0 then nil else Folder.init_failure(result.status, result.timed_out, result.stderr), now_cx)
+			end)
+			if not started then return false, "cannot run /bin/sh: " .. plain_error(err) end
+			return true, nil
 		end)
-		if not started then
-			return false, "cannot run /bin/sh: " .. plain_error(err)
-		end
-		return true, nil
 	end,
 	-- One of omp's own screens (/extensions, /context, /model, /settings) in a
 	-- new tab in `cwd`, shown. `cx.agents:start` holds the prompt until omp's

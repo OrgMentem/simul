@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
-import { dlopen } from "bun:ffi";
+import { dlopen, ptr } from "bun:ffi";
 import { canonicalPath } from "../anchors.ts";
 import { files, isUnder } from "../paths.ts";
 import { type Change, type Identity, type LinkChange, type Plan, digest, dirIdentity, endpoints, envPath, lstat, ompProfile, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
@@ -11,8 +11,8 @@ import { applySpheres } from "./spheres.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 export interface Result {
-	version: 1; id: string; exec_id: string; moved: boolean; refused: string | null; done: string[];
-	failed: { id: string; why: string }[]; outcome: Outcome; from: string; to: string; marker: string;
+	version: 1; id: string | null; exec_id: string; moved: boolean; refused: string | null; done: string[];
+	failed: { id: string; why: string }[]; outcome: Outcome; from: string | null; to: string | null; marker: string | null;
 }
 export interface Journal extends Result {
 	pid: number; started: number; omp_profile: string; steps: string[];
@@ -25,6 +25,8 @@ export function executionId(id: string): string {
 	return id;
 }
 export function journalFile(id: string): string { return path.join(stateDir(), `${executionId(id)}.json`); }
+const storedPlanPath = (id: string) => path.join(stateDir(), `${executionId(id)}.plan`);
+const launchPath = (id: string) => path.join(stateDir(), `${executionId(id)}.launch`);
 
 // flock uses an open file description. The omp child inherits it as fd 3, so the lock survives a lost executor.
 // Never unlink this file: another process can already hold the open file description for its inode.
@@ -33,6 +35,65 @@ const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dyli
 });
 const LOCK_SH = 1, LOCK_EX = 2, LOCK_NB = 4;
 function lockPath(dir: string) { return path.join(dir, ".lock"); }
+
+const darwin = process.platform === "darwin" ? dlopen("/usr/lib/libSystem.B.dylib", {
+	proc_pidinfo: { args: ["i32", "i32", "u64", "ptr", "i32"], returns: "i32" },
+}) : null;
+
+function processStart(pid: number): string | null {
+	if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fff_ffff) return null;
+	if (darwin) {
+		// Darwin's proc_bsdinfo has the start seconds and microseconds in its last 16 bytes.
+		const buf = new Uint8Array(136);
+		if (darwin.symbols.proc_pidinfo(pid, 3, 0n, ptr(buf), buf.length) !== buf.length) return null;
+		const info = new DataView(buf.buffer);
+		if (info.getUint32(4, true) === 5) return null; // SZOMB
+		return `${info.getBigUint64(120, true)}:${info.getBigUint64(128, true)}`;
+	}
+	try {
+		const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+		const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+		if (fields[0] === "Z" || !fields[19]) return null;
+		const boot = fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+		return `${boot}:${fields[19]}`;
+	} catch { return null; }
+}
+
+interface Launch { pid: number; started: string }
+function readLaunch(id: string): Launch | null {
+	const file = launchPath(id);
+	if (!lstat(file)?.isFile()) return null;
+	return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+function launchLive(launch: Launch | null) {
+	return launch && processStart(launch.pid) === launch.started;
+}
+
+export function enrollMove(id: string) {
+	const file = launchPath(id), dir = path.dirname(file);
+	hook("before:enroll");
+	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const started = processStart(process.pid);
+	if (!started) throw new Error("Could not identify the move executor");
+	// Enrollment does not wait for the execution lock. Only the launch records serialize here.
+	const fd = fs.openSync(path.join(dir, ".enroll"), fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o600);
+	try {
+		if (kernel.symbols.flock(fd, LOCK_EX) !== 0) throw new Error("Could not lock the move launch records");
+		if (launchLive(readLaunch(id))) return false;
+		save(file, { pid: process.pid, started } satisfies Launch);
+		hook("after:enroll");
+		return true;
+	} finally { fs.closeSync(fd); }
+}
+
+function withMoveLock<T>(file: string, locked: (fd: number) => T, busy: () => T): T {
+	const dir = path.dirname(file);
+	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const fd = fs.openSync(lockPath(dir), fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o600);
+	try { return kernel.symbols.flock(fd, LOCK_EX | LOCK_NB) === 0 ? locked(fd) : busy(); }
+	finally { fs.closeSync(fd); }
+}
 
 function readJournal(file: string): Journal | null {
 	if (!lstat(file)) return null;
@@ -43,37 +104,36 @@ function readJournal(file: string): Journal | null {
 	return j;
 }
 
-export function statusMove(id: string): { journal: Journal | null; live: boolean } {
-	const file = journalFile(id);
-	let fd: number;
-	try { fd = fs.openSync(lockPath(path.dirname(file)), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); }
-	catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return { journal: readJournal(file), live: false };
-		throw error;
+interface Status { journal: Journal | null; live: boolean; launch: Launch | null }
+function snapshot(id: string, lockBusy: boolean): Status {
+	const journal = readJournal(journalFile(id)), launch = readLaunch(id);
+	const live = lockBusy || Boolean(launchLive(launch));
+	if (!live && journal?.outcome === "pending" && journal.intent) unknownOutcome(journal);
+	if (!live && journal?.outcome === "success") {
+		const settled = new Set([...journal.done, ...journal.failed.map(row => row.id)]);
+		for (const id of journal.steps) {
+			if (!settled.has(id)) journal.failed.push({ id, why: "The move stopped before this repair finished" });
+		}
 	}
-	try {
-		const live = kernel.symbols.flock(fd, LOCK_SH | LOCK_NB) !== 0;
-		const journal = readJournal(file);
-		if (!live && journal?.outcome === "pending" && journal.intent) {
-			journal.outcome = "unknown";
-			journal.refused = "omp did not leave a confirmed outcome";
-			journal.marker = markerFor(journal) ?? journal.marker;
-		}
-		if (!live && journal?.outcome === "success") {
-			const settled = new Set([...journal.done, ...journal.failed.map(row => row.id)]);
-			for (const id of journal.steps) {
-				if (!settled.has(id)) journal.failed.push({ id, why: "The move stopped before this repair finished" });
-			}
-		}
-		return { live, journal };
-	} finally { fs.closeSync(fd); }
+	return { live, journal, launch };
 }
 
-function save(file: string, journal: Journal) {
-	const tmp = path.join(path.dirname(file), `.${journal.exec_id}.${randomUUID()}.tmp`);
+export function statusMove(id: string): Status {
+	let fd: number;
+	try { fd = fs.openSync(lockPath(path.dirname(journalFile(id))), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); }
+	catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return snapshot(id, false);
+		throw error;
+	}
+	try { return snapshot(id, kernel.symbols.flock(fd, LOCK_SH | LOCK_NB) !== 0); }
+	finally { fs.closeSync(fd); }
+}
+
+function save(file: string, value: unknown) {
+	const tmp = path.join(path.dirname(file), `.move-${randomUUID()}.tmp`);
 	const fd = fs.openSync(tmp, "wx", 0o600);
 	try {
-		try { fs.writeFileSync(fd, JSON.stringify(journal) + "\n"); fs.fsyncSync(fd); }
+		try { fs.writeFileSync(fd, JSON.stringify(value) + "\n"); fs.fsyncSync(fd); }
 		finally { fs.closeSync(fd); }
 		fs.renameSync(tmp, file);
 		syncFile(path.dirname(file));
@@ -84,6 +144,28 @@ const markerName = ".project-move-incomplete.json";
 function markerFor(plan: Pick<Plan, "from" | "to" | "omp_profile">) {
 	const paths = [path.join(plan.to, markerName), path.join(plan.from, markerName), path.join(plan.omp_profile, markerName)];
 	return paths.find(p => lstat(p)) ?? null;
+}
+
+function unknownOutcome(j: Journal) {
+	j.outcome = "unknown";
+	j.refused = "omp did not leave a confirmed outcome";
+	if (j.from && j.to) j.marker = markerFor({ from: j.from, to: j.to, omp_profile: j.omp_profile }) ?? j.marker;
+}
+
+export function sealMove(id: string): Status {
+	const file = journalFile(id);
+	return withMoveLock(file, () => {
+		const journal = readJournal(file), launch = readLaunch(id);
+		if (launchLive(launch)) return { journal, launch, live: true };
+		if (journal && journal.outcome !== "pending") return snapshot(id, false);
+		const sealed: Journal = journal ?? { version: 1, exec_id: id, id: null, from: null, to: null, marker: null,
+			outcome: "pending", moved: false, refused: null, done: [], failed: [], steps: [],
+			pid: launch?.pid ?? 0, started: 0, omp_profile: "" };
+		if (sealed.intent) unknownOutcome(sealed);
+		else { sealed.outcome = "refused"; sealed.refused = "never_launched"; }
+		save(file, sealed);
+		return { journal: sealed, launch, live: false };
+	}, () => statusMove(id));
 }
 
 function hook(point: string) {
@@ -165,6 +247,50 @@ export function validatedPlan(value: unknown): Plan {
 	return p;
 }
 
+export function storedMovePlan(id: string): Plan {
+	const journal = readJournal(journalFile(id));
+	if (journal?.outcome !== "success") throw new Error("This execution has no confirmed omp move");
+	const plan = validatedPlan(JSON.parse(fs.readFileSync(storedPlanPath(id), "utf8")));
+	if (journal.id !== plan.id) throw new Error("The stored plan does not match the move journal");
+	return plan;
+}
+
+function repair(plan: Plan, file: string, j: Journal, only: Set<string>) {
+	const { from, to } = plan, done = new Set(j.done);
+	const failed = new Set(j.failed.map(row => row.id));
+	const at = (p: string) => rebase(p, from, to);
+	for (const change of [...plan.changes].sort(executionOrder)) {
+		if (change.kind === "omp_mv" || done.has(change.id) || (only.size ? !only.has(change.id) : failed.has(change.id))) continue;
+		j.failed = j.failed.filter(row => row.id !== change.id);
+		try {
+			effect(change.id, () => {
+				if (canonicalPath(to) !== to || !sameIdentity(dirIdentity(to), plan.source) || lstat(from) || markerFor(plan))
+					throw new Error("The destination no longer proves this move");
+				if (change.kind === "worktree") applyWorktree(change, at, effect);
+				else if (change.kind === "link") applyLink(change, at);
+				else if (change.kind === "remote") applyRemote(change, at, j.exec_id, effect);
+				else applySpheres(change, from, to, at);
+			});
+			j.done.push(change.id);
+		} catch (e) { j.failed.push({ id: change.id, why: why(e) }); }
+		save(file, j);
+	}
+	return j;
+}
+
+export function recoverMove(id: string): Result {
+	const file = journalFile(id);
+	return withMoveLock(file, () => {
+		const j = readJournal(file);
+		if (j?.outcome !== "success") throw new Error("Recovery requires a confirmed omp move");
+		return repair(storedMovePlan(id), file, j, new Set());
+	}, () => {
+		const j = readJournal(file);
+		if (!j) throw new Error("The moves lock is busy");
+		return { ...j, refused: "moves_locked" };
+	});
+}
+
 export function applyMove(plan: Plan, id: string, only: string[], givenJournal?: string): Result {
 	const file = journalFile(id), dir = path.dirname(file);
 	if (givenJournal && envPath(givenJournal) !== file && canonicalPath(envPath(givenJournal)) !== file)
@@ -177,48 +303,26 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 	for (const change of selected) {
 		if (change === "omp" || !plan.changes.some(c => c.id === change)) throw new Error(`Cannot retry move change ${change}`);
 	}
-	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const lock = fs.openSync(lockPath(dir), fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o600);
-	try {
-		if (kernel.symbols.flock(lock, LOCK_EX | LOCK_NB) !== 0) return { ...fresh, refused: "moves_locked" };
+	return withMoveLock(file, lock => {
 		const saved = readJournal(file);
+		if (saved?.refused === "never_launched") return saved;
 		if (saved && (saved.id !== plan.id || saved.from !== from || saved.to !== to || saved.omp_profile !== plan.omp_profile))
 			throw new Error("The execution id belongs to a different move plan");
 		const j = saved ?? fresh;
 		if (j.outcome === "pending" && j.intent) {
-			j.outcome = "unknown";
-			j.refused = "omp did not leave a confirmed outcome";
-			j.marker = markerFor(plan) ?? j.marker;
+			unknownOutcome(j);
 			save(file, j);
 		}
 		if (only.length && j.outcome !== "success") return { ...j, refused: j.refused ?? "Retry needs a confirmed omp move" };
 		if (j.outcome === "refused" || j.outcome === "unknown") return j;
 		j.pid = fresh.pid; j.started = fresh.started;
+		if (!saved) save(storedPlanPath(id), plan);
 		save(file, j);
 		if (j.outcome === "pending") {
 			if (plan.refuse) { j.outcome = "refused"; j.refused = plan.refuse; save(file, j); return j; }
 			launchOmp(plan, j, file, lock);
 			if (j.outcome !== "success") return j;
 		}
-		const at = (p: string) => rebase(p, from, to);
-		const done = new Set(j.done);
-		const runChange = (change: Exclude<Change, { kind: "omp_mv" }>) => {
-			if (canonicalPath(to) !== to || !sameIdentity(dirIdentity(to), plan.source) || lstat(from) || markerFor(plan))
-				throw new Error("The destination no longer proves this move");
-			if (change.kind === "worktree") applyWorktree(change, at, effect);
-			else if (change.kind === "link") applyLink(change, at);
-			else if (change.kind === "remote") applyRemote(change, at, id, effect);
-			else applySpheres(change, from, to, at);
-		};
-		for (const change of [...plan.changes].sort(executionOrder)) {
-			if (change.kind === "omp_mv" || done.has(change.id) || (only.length && !selected.has(change.id))) continue;
-			j.failed = j.failed.filter(row => row.id !== change.id);
-			try {
-				effect(change.id, () => runChange(change));
-				done.add(change.id); j.done.push(change.id);
-			} catch (e) { j.failed.push({ id: change.id, why: why(e) }); }
-			save(file, j);
-		}
-		return j;
-	} finally { fs.closeSync(lock); }
+		return repair(plan, file, j, selected);
+	}, () => ({ ...fresh, refused: "moves_locked" }));
 }

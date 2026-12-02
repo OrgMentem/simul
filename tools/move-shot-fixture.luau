@@ -6,9 +6,11 @@ local agent = { pane = 8, state = "working", title = "LEAD: Finish the release",
 function V.offer(ctx) ctx.agents = { agent }; return ctx end
 function V.state() return state end
 function V.set_costs() end
+function V.publish_projects() end
 function V.open(offer)
 	local from, to = offer.from, offer.to
-	local r = { from = from, to = to, agents = {agent}, generation = "preview", digest = "fixture", phase = "planned" }
+	local r = { from = from, to = to, project = offer.project, owner = offer.owner,
+		agents = {agent}, generation = "preview", digest = "fixture", phase = "planned" }
 	r.plan = {
 		sync = {{ service = "Syncthing", root = to:match("^(.*)/"), ["end"] = "into", size = 1.4e9,
 			devices = 2, generated = 1.2e9, generated_names = {"node_modules", ".venv"} }},
@@ -27,11 +29,13 @@ function V.wait()
 	state.sheet = nil
 	r.phase = "waiting"
 	state.records = { r }
+	state.active = r
 end
 function V.cancel()
 	local r = state.records[1]
 	if r and r.phase == "waiting" then
 		-- A fixture transition for the next capture; no disk move occurs.
+		state.active = nil
 		r.phase, r.id = "finished", "fixture"
 		r.disk = { outcome = "success" }
 		r.done = { "omp", "sphere" }

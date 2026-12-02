@@ -1,5 +1,5 @@
 #!/bin/sh
-# The spheres writer and migration share the v1 mkdir/pid/.break protocol.
+# The spheres writer and migration share the v1 directory/pid/.break protocol.
 # Usage: spheres-write.sh REG LOCK TMP present|absent (stdin: prior text)
 #        spheres-write.sh --migrate REG LEGACY1 LEGACY2
 #        spheres-write.sh --folders|--markers (stdin: NUL-separated paths)
@@ -57,16 +57,29 @@ alive() {
 	kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1
 }
 
-# Removes LOCK when its pid is still the dead one read before ($1).
+# The Bun writer uses the same grace period. A fresh empty lock may still be acquiring a pid.
+old_ownerless_lock() {
+	[ -z "$(pid_in "$1")" ] &&
+		perl -e 'my @s = lstat $ARGV[0]; exit(!(@s && -d _ && time() - $s[9] >= 30))' -- "$1"
+}
+
+reap_ownerless_lock() {
+	old_ownerless_lock "$1" && rmdir "$1" 2>/dev/null
+}
+
+# Removes LOCK when it is still old and empty, or its pid is still the dead one read before ($1).
 break_stale() {
 	if ! mkdir "$lock.break" 2>/dev/null; then
 		h=$(pid_in "$lock.break")
 		[ -n "$h" ] && ! alive "$h" && rm -rf "$lock.break"
+		[ -n "$h" ] || reap_ownerless_lock "$lock.break"
 		return 1
 	fi
 	echo $$ >"$lock.break/pid"
 	r=1
-	if [ "$(pid_in "$lock")" = "$1" ]; then
+	if [ -z "$1" ]; then
+		reap_ownerless_lock "$lock" && r=0
+	elif [ "$(pid_in "$lock")" = "$1" ]; then
 		rm -rf "$lock" && r=0
 	fi
 	rm -rf "$lock.break"
@@ -78,7 +91,9 @@ acquire() {
 	while ! mkdir "$lock" 2>/dev/null; do
 		[ -d "${lock%/*}" ] || fail 1 "no folder ${lock%/*}"
 		p=$(pid_in "$lock")
-		if [ -n "$p" ] && ! alive "$p" && break_stale "$p"; then
+		if [ -n "$p" ]; then
+			if ! alive "$p" && break_stale "$p"; then continue; fi
+		elif old_ownerless_lock "$lock" && break_stale ""; then
 			continue
 		fi
 		tries=$((tries + 1))

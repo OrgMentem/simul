@@ -127,6 +127,23 @@ function relativeTo(root: Root, endpoint: string): string | null {
 	return root.ignore?.(rel) ? null : rel;
 }
 
+function dropboxIgnored(from: string, budget: Budget): string[] | null {
+	const ms = Math.min(450, budget.left), xattr = Bun.which("xattr");
+	if (!ms || !xattr) return null;
+	const r = run([xattr, "-r", "-s", from], ms);
+	if (r.status !== 0) return null;
+	const ignored: string[] = [];
+	for (const line of r.stdout.split("\n")) {
+		if (!budget.left) return null;
+		if (!line) continue;
+		const at = line.lastIndexOf(": ");
+		const file = line.slice(0, at);
+		if (at < 0 || !isUnder(file, from)) return null;
+		if (line.slice(at + 2) === "com.dropbox.ignored") ignored.push(path.relative(from, file));
+	}
+	return ignored;
+}
+
 function sizes(from: string, into: { root: Root; rel: string }[], budget: Budget) {
 	const ms = Math.min(650, budget.left);
 	if (!ms || into.every(({ root }) => root.sizeUnknown)) return [];
@@ -148,13 +165,16 @@ function sizes(from: string, into: { root: Root; rel: string }[], budget: Budget
 		const parent = path.dirname(r.rel), p = rows.get(parent === "." ? "" : parent);
 		if (p) p.blocks -= r.total;
 	}
+	const dropbox = into.some(({ root }) => root.service.toLowerCase() === "dropbox") ? dropboxIgnored(from, budget) : null;
 	return into.map(({ root, rel }) => {
-		if (root.sizeUnknown) return {};
+		const isDropbox = root.service.toLowerCase() === "dropbox";
+		if (root.sizeUnknown || (isDropbox && dropbox === null)) return {};
 		let size = 0, generated = 0;
 		const names = new Set<string>();
 		for (const row of rows.values()) {
 			if (!budget.left) return {};
 			if (root.ignore?.(path.join(rel, row.rel))) continue;
+			if (isDropbox && dropbox!.some(ignored => !ignored || row.rel === ignored || row.rel.startsWith(`${ignored}/`))) continue;
 			const bytes = Math.max(0, row.blocks) * 1024;
 			size += bytes;
 			const name = row.rel.split("/", 1)[0];

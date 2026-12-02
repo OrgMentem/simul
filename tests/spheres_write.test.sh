@@ -85,12 +85,15 @@ t=$(newtmp '{"v":6}')
 sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg"
 check "a dead pid's lock is removed and the write goes through" $([ $? = 0 ] && [ "$(cat "$reg")" = '{"v":6}' ] && [ ! -e "$lock" ] && [ ! -e "$lock.break" ] && echo 0 || echo 1)
 
-# A lock with no pid file (another writer between mkdir and its pid): waited on, never removed.
+# Preserve a fresh ownerless lock during publication. Reclaim an old empty lock after a crash.
 mkdir "$lock"
 t=$(newtmp '{"v":7}')
 sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg" >/dev/null
-check "a lock with no pid yet: refused, not removed" $([ $? = 3 ] && [ -d "$lock" ] && echo 0 || echo 1)
-rmdir "$lock"
+check "a fresh ownerless lock remains busy" $([ $? = 3 ] && [ -d "$lock" ] && echo 0 || echo 1)
+touch -t 200001010000 "$lock"
+t=$(newtmp '{"v":7}')
+sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg"
+check "an old ownerless lock is reclaimed and the write goes through" $([ $? = 0 ] && [ "$(cat "$reg")" = '{"v":7}' ] && [ ! -e "$lock" ] && echo 0 || echo 1)
 
 # Two writers that read the same text: one writes, the other gets exit 4 (Simul then reads again).
 printf '%s\n' '{"v":8}' >"$reg"

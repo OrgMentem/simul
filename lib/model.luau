@@ -972,12 +972,12 @@ function Model.settled_place(ctx: C.ViewCtx, list: C.List, lane: C.Lane, at: num
 end
 
 
--- The note for agents dismissed out of the needs-you lane between two lists
--- (user, 2026-10-31: a dismissed card seemed to vanish): where they went,
--- "moved to idle until it changes". When every
--- one of them was dismissed automatically (the experimental `auto_dismiss`
--- setting), the note says so: "a report moved to idle by itself". nil when no
--- agent left the queue that way, or with no list before.
+-- The note for reports the experimental `auto_dismiss` setting took out of
+-- the needs-you lane between two lists: "a report moved to idle by itself".
+-- A card you dismiss or snooze yourself gets no note (user, 2026-12-02: the
+-- notice displaced the phone's nav row); its glide, the lane's count pop and
+-- its own mark show where it went. nil when no report left that way, or with
+-- no list before.
 function Model.dismissed_note(before: C.List?, after: C.List): string?
 	if before == nil then
 		return nil
@@ -988,14 +988,11 @@ function Model.dismissed_note(before: C.List?, after: C.List): string?
 			queued[agent.pane] = true
 		end
 	end
-	local count, auto, mixed = 0, 0, false
+	local count, mixed = 0, false
 	local lane: C.Lane? = nil
 	for _, agent in after.agents do
-		if queued[agent.pane] and agent.dismissed then
+		if queued[agent.pane] and agent.dismissed and agent.auto_dismissed then
 			count += 1
-			if agent.auto_dismissed then
-				auto += 1
-			end
 			if lane == nil then
 				lane = agent.lane
 			elseif lane ~= agent.lane then
@@ -1005,16 +1002,12 @@ function Model.dismissed_note(before: C.List?, after: C.List): string?
 	end
 	if count == 0 then
 		return nil
-	elseif auto == count and not mixed then
-		return if count == 1
-			then "A report moved to " .. (lane :: C.Lane) .. " by itself"
-			else string.format("%d reports moved to %s by themselves", count, lane :: C.Lane)
-	elseif count == 1 then
-		return "Moved to " .. (lane :: C.Lane) .. " until it changes"
 	elseif mixed then
-		return string.format("%d left the queue until they change", count)
+		return string.format("%d reports left the queue by themselves", count)
+	elseif count == 1 then
+		return "A report moved to " .. (lane :: C.Lane) .. " by itself"
 	end
-	return string.format("%d moved to %s until they change", count, lane :: C.Lane)
+	return string.format("%d reports moved to %s by themselves", count, lane :: C.Lane)
 end
 
 -- Facts and ages ---------------------------------------------------------------

@@ -1419,8 +1419,8 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	if not Search.Focus.same(previous_view, view) then
 		Lanes.release(ui)
 	end
-	-- A dismissed card leaves the lane in front of the user: the dock (the bar on
-	-- a phone) says where it went.
+	-- A report auto_dismiss took out of the queue: the dock (the bar on a
+	-- phone) says where it went. Your own dismissals and snoozes say nothing.
 	local note = Model.dismissed_note(before_visible, after_visible :: C.List)
 	if note ~= nil then
 		notice(roster, note)

@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.319.3
+
+- **A card you dismiss or snooze moves without a notice.** The notice
+  "Moved to idle until it changes" pushed the nav row on the phone. The
+  card's glide, the idle count and the card's mark show where it went. A
+  report that auto dismiss takes out still gets its notice.
+
 ## Changes in 0.319.2
 
 - **The new-agent message field starts one line tall.** It grows as you

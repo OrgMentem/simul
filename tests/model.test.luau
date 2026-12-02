@@ -530,7 +530,7 @@ do
 	check("the tiers hold the idle lane in its order", #idle > 0 and tiers[1].agents[1] == idle[1])
 end
 
--- dismissed_note: where a dismissed card went.
+-- dismissed_note: only a report auto_dismiss took out of the queue gets a note.
 do
 	local before = list_of({
 		agent(1, "needs", "idle", NOW - 60, { queue = 1 }),
@@ -548,16 +548,15 @@ do
 		return copy
 	end
 	local idle1 = { lane = "idle", dismissed = true }
-	check("dismissed_note: one dismissed card says where it went", Model.dismissed_note(before, after({ [1] = idle1 })) == "Moved to idle until it changes")
-	check("dismissed_note: a dismissed parked agent goes to idle", Model.dismissed_note(before, after({ [2] = { lane = "idle", state = "parked", parked = true, dismissed = true } })) == "Moved to idle until it changes")
-	check("dismissed_note: two in one list are counted", Model.dismissed_note(before, after({ [1] = idle1, [3] = idle1 })) == "2 moved to idle until they change")
+	check("dismissed_note: a card you dismiss gets no note", Model.dismissed_note(before, after({ [1] = idle1 })) == nil)
+	check("dismissed_note: a card you snooze gets no note", Model.dismissed_note(before, after({ [1] = { lane = "idle", dismissed = true, snoozed = true } })) == nil)
 	check("dismissed_note: an answered agent that starts working is no dismissal", Model.dismissed_note(before, after({ [1] = { lane = "working", state = "working" } })) == nil)
 	check("dismissed_note: an agent dismissed before says nothing again", Model.dismissed_note(before, after({ [4] = { since = NOW } })) == nil)
 	check("dismissed_note: no note for the first list", Model.dismissed_note(nil, before) == nil)
 	local auto1 = { lane = "idle", dismissed = true, auto_dismissed = true }
 	check("dismissed_note: a report that left by itself says so", Model.dismissed_note(before, after({ [1] = auto1 })) == "A report moved to idle by itself")
 	check("dismissed_note: two that left by themselves are counted", Model.dismissed_note(before, after({ [1] = auto1, [3] = auto1 })) == "2 reports moved to idle by themselves")
-	check("dismissed_note: one by hand and one by itself read as plain dismissals", Model.dismissed_note(before, after({ [1] = idle1, [3] = auto1 })) == "2 moved to idle until they change")
+	check("dismissed_note: one by hand and one by itself counts the report alone", Model.dismissed_note(before, after({ [1] = idle1, [3] = auto1 })) == "A report moved to idle by itself")
 end
 
 -- age ------------------------------------------------------------------------------

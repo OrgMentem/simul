@@ -36,7 +36,7 @@ import {
 } from "../spheres/src/index.ts";
 import { doctor } from "../spheres/src/doctor.ts";
 import { whyCli } from "../spheres/src/why-cli.ts";
-import { stringifyJsonSources } from "../spheres/src/json-text.ts";
+import { readForWrite } from "../spheres/src/write.ts";
 
 const HOME = os.homedir();
 const F = files();
@@ -237,9 +237,9 @@ function cmdImport(args: string[]): number {
 	const entries = readImportYml(from);
 	const registry = ensureWritableMigration(!dry);
 	if (dry) {
-		const start = registry.present ? registry.raw : null;
+		const start = readForWrite(F.spheresFile) ?? (registry.present ? registry.raw : null);
 		const { raw } = seedMerge(start, "import", entries, HOME);
-		console.log(stringifyJsonSources(raw, 2));
+		console.log(JSON.stringify(raw, null, 2));
 		return 0;
 	}
 	let changes: ReturnType<typeof seedMerge>["changes"] = [];

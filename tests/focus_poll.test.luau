@@ -250,7 +250,7 @@ do
 		end
 		assert(argv[3] == "--folders")
 		local out = {}
-		for i = 4, #argv do table.insert(out, (paths[argv[i]] or argv[i]) .. "\0") end
+		for path in string.gmatch(opts.stdin, "([^%z]+)%z") do table.insert(out, (paths[path] or path) .. "\0") end
 		done({ status = 0, stdout = table.concat(out) })
 	end }
 	local active = { { pane = 1, cwd = repo .. "/src" }, { pane = 2, cwd = repo .. "/test" },

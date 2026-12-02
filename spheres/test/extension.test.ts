@@ -6,7 +6,7 @@ import * as workerThreads from "node:worker_threads";
 import { POLICY_BRIDGE, whyText, type PolicyBridge, type Raw, type WhyReport } from "../src/index.ts";
 import { fakeRoles } from "./roles.ts";
 import { isReport } from "../src/why-cli.ts";
-import { workerStartupPath } from "../extension/worker-startup.ts";
+import { readWorkerStartup, workerStartupPath } from "../extension/worker-startup.ts";
 
 const pool = ["studio/locked", "studio/open", "local/safe"];
 const models = pool.map(ref => {
@@ -17,6 +17,7 @@ const modelRef = (m: { provider: string; id: string }) => `${m.provider}/${m.id}
 const bindings = globalThis as Record<symbol, PolicyBridge | undefined>;
 const kind = (id: string) => id === "modelRoles" || id === "retry.fallbackChains" ? "record" : "array";
 const settingsRead = (settings: FakeSettings, id: string) => ({ kind: kind(id), value: settings.overlay[id] ?? settings.base[id] });
+let worktreesRoot = "/no-task-copies";
 let fault = "";
 interface FakeSettings {
 	base: Raw;
@@ -52,18 +53,12 @@ mock.module("@oh-my-pi/pi-coding-agent/cli/args", () => ({
 		return result;
 	},
 }));
-mock.module("@oh-my-pi/pi-coding-agent/config/model-selector", () => ({
-	splitUpstreamRouting(ref: string) {
-		const i = ref.lastIndexOf("@");
-		if (i > 0) return { base: ref.slice(0, i), upstream: ref.slice(i + 1) };
-	},
-}));
 mock.module("@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots", () => ({ injectOmpExtensionCliRoots() {} }));
 mock.module("@oh-my-pi/pi-coding-agent/extensibility/extensions/loader", () => ({
 	discoverExtensionPaths: async (paths: string[], _cwd: string, _disabled: string[], options?: { ambient: boolean }) => options?.ambient === false ? paths : [],
 	importExtensionModule() { throw new Error("this fixture should not load a bundle module"); },
 }));
-mock.module("@oh-my-pi/pi-utils", () => ({ getWorktreesDir: () => "/no-task-copies" }));
+mock.module("@oh-my-pi/pi-utils", () => ({ getWorktreesDir: () => worktreesRoot }));
 mock.module("../extension/roles.ts", () => ({
 	modelName(m: Parameters<typeof modelRef>[0]) { const ref = modelRef(m); return { plain: ref, routed: ref }; },
 	roleResolver: (settings: FakeSettings) => fakeRoles(id => settingsRead(settings, id), pool),
@@ -123,12 +118,13 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean } = {}) {
 
 async function scratch(run: (dir: string, file: string) => Promise<void>) {
 	const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "spheres-extension-")));
-	const prior = new Map(["XDG_CONFIG_HOME", "SIMUL_SPHERES", "SIMUL_SPHERES_STARTUP", "SIMUL_SPHERES_MODULES", "SIMUL_SPHERES_TOOL_POLICY", "SIMUL_SPHERES_TEST_FAULT"].map(key => [key, process.env[key]]));
+	const prior = new Map(["HOME", "XDG_CONFIG_HOME", "SIMUL_SPHERES", "SIMUL_SPHERES_STARTUP", "SIMUL_SPHERES_MODULES", "SIMUL_SPHERES_TOOL_POLICY", "SIMUL_SPHERES_TEST_FAULT"].map(key => [key, process.env[key]]));
 	delete process.env.SIMUL_SPHERES;
 	delete process.env.SIMUL_SPHERES_TEST_FAULT;
 	const file = path.join(dir, "simul", "spheres.json");
 	fs.mkdirSync(path.dirname(file));
 	process.env.XDG_CONFIG_HOME = dir;
+	process.env.HOME = dir;
 	try { await run(dir, file); }
 	finally {
 		for (const [key, value] of prior) if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -159,8 +155,8 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 		const start = bindings[POLICY_BRIDGE]!;
 		expect([start.version, start.cwd, start.state]).toEqual([1, cwd, "applied"]);
 		expect(typeof start.binding).toBe("string");
-		expect(start.modelAllowed("studio/locked:low")).toBe(false);
-		expect(start.modelAllowed("studio/open@pin:medium")).toBe(true);
+		expect(start.modelAllowed("studio/locked", "studio/locked:low")).toBe(false);
+		expect(start.modelAllowed("studio/open", "studio/open@pin:medium")).toBe(true);
 		await h.emit("session_start");
 		expect(h.changes).toEqual([]);
 		expect(h.toolChanges).toEqual([["read", "write"]]);
@@ -187,7 +183,7 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 	} finally { await next.emit("session_shutdown"); }
 }));
 
-test("new workers inherit narrowing while an existing worker keeps its own tool policy", () => scratch(async (dir, file) => {
+test("running and new workers follow parent narrowing but worker touches do not narrow", () => scratch(async (dir, file) => {
 	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
 	fs.mkdirSync(cwd); fs.mkdirSync(other);
 	const touched = path.join(other, "input.txt");
@@ -197,8 +193,20 @@ test("new workers inherit narrowing while an existing worker keeps its own tool 
 		lists: { "no-grep": { items: ["tool:grep"] }, "no-read": { items: ["tool:read"] } },
 	}));
 	const parent = host(cwd);
+	const snapshotPath = workerStartupPath();
+	const dead = Bun.spawn(["true"]);
+	expect(await dead.exited).toBe(0);
+	const abandoned = path.join(path.dirname(snapshotPath), `${dead.pid}-Abandoned.json`);
+	fs.mkdirSync(path.dirname(snapshotPath), { mode: 0o700, recursive: true });
+	fs.writeFileSync(snapshotPath, '{"key":"stale","state":{"status":"no spheres file"}}', { mode: 0o600 });
+	fs.writeFileSync(abandoned, "old", { mode: 0o600 });
 	await parent.bind();
 	try {
+		expect(fs.existsSync(abandoned)).toBe(false);
+		expect(readWorkerStartup()?.status).toBe("applied");
+		const snapshotCache = {};
+		const before = readWorkerStartup(snapshotCache);
+		expect(readWorkerStartup(snapshotCache)).toBe(before);
 		await parent.emit("session_start");
 		const startWorker = async () => {
 			const child = host(other, { child: true });
@@ -215,12 +223,14 @@ test("new workers inherit narrowing while an existing worker keeps its own tool 
 		expect(await early.emit("tool_call", { toolName: "read", input: { path: touched } })).toBeUndefined();
 		expect(await parent.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true });
 		const snapshot = workerStartupPath();
+		expect(readWorkerStartup(snapshotCache)?.tools?.deny).toEqual(["no-grep", "no-read"]);
 		expect(fs.statSync(path.dirname(snapshot)).mode & 0o777).toBe(0o700);
 		expect(fs.statSync(snapshot).mode & 0o777).toBe(0o600);
 		expect(path.basename(snapshot)).toMatch(new RegExp(`^${process.pid}-[A-Za-z0-9]+\\.json$`));
 		const moduleURL = new URL("../extension/worker-startup.ts", import.meta.url).href;
 		const source = URL.createObjectURL(new Blob([`
 			import { readWorkerStartup } from ${JSON.stringify(moduleURL)};
+			process.env.HOME = ${JSON.stringify(dir)};
 			postMessage(readWorkerStartup()?.tools?.deny ?? []);
 		`], { type: "application/javascript" }));
 		const worker = new Worker(source);
@@ -236,8 +246,21 @@ test("new workers inherit narrowing while an existing worker keeps its own tool 
 		const late = await startWorker();
 		expect(late.toolChanges).toEqual([["write"]]);
 		expect(await late.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("no-read") });
-		expect(await early.emit("tool_call", { toolName: "read", input: { path: touched } })).toBeUndefined();
+		expect(await early.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("no-read") });
 		expect(early.toolChanges).toEqual([["read", "write"]]);
+		const valid = fs.readFileSync(snapshot, "utf8");
+		const foreign = { ...JSON.parse(valid), key: "foreign-process" };
+		fs.writeFileSync(snapshot, JSON.stringify(foreign));
+		expect(readWorkerStartup()).toBeUndefined();
+		fs.writeFileSync(snapshot, valid);
+		fs.renameSync(snapshot, `${snapshot}.real`);
+		fs.symlinkSync(`${snapshot}.real`, snapshot);
+		expect(readWorkerStartup()).toBeUndefined();
+		fs.unlinkSync(snapshot);
+		fs.renameSync(`${snapshot}.real`, snapshot);
+		fs.chmodSync(path.dirname(snapshot), 0o770);
+		expect(readWorkerStartup()).toBeUndefined();
+		fs.chmodSync(path.dirname(snapshot), 0o700);
 		fs.chmodSync(snapshot, 0o644);
 		const fallback = await startWorker();
 		expect(fallback.toolChanges).toEqual([["read", "write"]]);
@@ -249,6 +272,25 @@ test("new workers inherit narrowing while an existing worker keeps its own tool 
 		expect(await unavailable.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true });
 	} finally { await parent.emit("session_shutdown"); }
 	expect(fs.existsSync(workerStartupPath())).toBe(false);
+}));
+
+test("an isolated worker without a snapshot or spheres file keeps its tools", () => scratch(async (dir) => {
+	worktreesRoot = path.join(dir, "copies");
+	const cwd = path.join(worktreesRoot, "tabc", "m");
+	fs.mkdirSync(cwd, { recursive: true });
+	delete process.env.SIMUL_SPHERES_STARTUP;
+	const child = host(cwd, { child: true });
+	const actual = { ...workerThreads };
+	mock.module("node:worker_threads", () => ({ ...actual, isMainThread: false }));
+	try {
+		await child.bind();
+		await child.emit("session_start");
+		expect(child.toolChanges).toEqual([]);
+		expect(await child.emit("tool_call", { toolName: "grep", input: {} })).toBeUndefined();
+	} finally {
+		worktreesRoot = "/no-task-copies";
+		mock.module("node:worker_threads", () => actual);
+	}
 }));
 
 test("a file touch finds its folder marker and /why reports tool-only narrowing", () => scratch(async (dir, file) => {
@@ -325,10 +367,12 @@ test("the bridge matches a revision in both plain and routed model names", () =>
 	await h.bind();
 	try {
 		const bridge = bindings[POLICY_BRIDGE]!;
-		expect(bridge.modelAllowed("openrouter/vendor/model@rev@anthropic")).toBe(false);
-		expect(bridge.modelAllowed("openrouter/vendor/model@next@anthropic")).toBe(true);
-		expect(bridge.modelAllowed("openrouter/vendor/other@rev@anthropic")).toBe(false);
-		expect(bridge.modelAllowed("openrouter/vendor/other@rev@google")).toBe(true);
+		expect(bridge.modelAllowed("openrouter/vendor/model@rev", "openrouter/vendor/model@rev@anthropic")).toBe(false);
+		expect(bridge.modelAllowed("openrouter/vendor/model@rev@anthropic")).toBe(true);
+		expect(bridge.modelAllowed("openrouter/vendor/model@rev")).toBe(false);
+		expect(bridge.modelAllowed("openrouter/vendor/model@rev:low")).toBe(true);
+		expect(bridge.modelAllowed("openrouter/vendor/other@rev", "openrouter/vendor/other@rev@anthropic")).toBe(false);
+		expect(bridge.modelAllowed("openrouter/vendor/other@rev", "openrouter/vendor/other@rev@google")).toBe(true);
 	} finally { await h.emit("session_shutdown"); }
 }));
 

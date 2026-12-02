@@ -113,6 +113,15 @@ describe("spheres file writer", () => {
 			expect(text).toContain('"scale": 1.0');
 		}
 	});
+	test("a spread update retains raw number text and plain readers still return numbers", () => {
+		const file = path.join(dir, "spheres.json");
+		fs.writeFileSync(file, '{"version":2,"owner":"tools","spheres":[],"count":9007199254740993,"scale":1.0}');
+		updateSpheresFile(file, raw => ({ ...raw!, flag: true }));
+		const text = fs.readFileSync(file, "utf8");
+		expect(text).toContain('"count": 9007199254740993');
+		expect(text).toContain('"scale": 1.0');
+		expect(readSpheresFile(file, "/Users/u")).toMatchObject({ present: true, raw: { count: 9007199254740992, scale: 1, flag: true } });
+	});
 	test("a symbolic link stays: the lock and the write are at the file that it names", () => {
 		const real = path.join(dir, "simul", "spheres.json");
 		fs.mkdirSync(path.dirname(real));

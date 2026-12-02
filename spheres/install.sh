@@ -32,13 +32,14 @@ bin_source="$here/../bin/simul"
 for source in "$ext_source" "$bin_source"; do
 	[ -f "$source" ] || { echo "missing $source" >&2; exit 1; }
 done
-bun - "$HOME" "$ext_link" "$bin_link" "$legacy_ext" "$legacy_bin" "$ext_source" "$bin_source" <<'JS'
+bun - "$HOME" "$ext_link" "$bin_link" "$legacy_ext" "$legacy_bin" "$ext_source" "$bin_source" <<'JS' &
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 const [home, ext, bin, oldExt, oldBin, extSource, binSource] = process.argv.slice(2);
 const v1 = path.basename(oldBin);
 const v1Data = path.join(home, ".local", "share", v1) + path.sep;
+const releases = path.join(home, ".local", "share", "tern-plugins", "simul") + path.sep;
 const groups = [
 	{ link: ext, source: extSource, old: oldExt, suffix: path.join(v1, "extension", path.basename(oldExt)) },
 	{ link: bin, source: binSource, old: oldBin, suffix: path.join(v1, "bin", v1) },
@@ -48,6 +49,18 @@ const stages = [];
 const created = [];
 let failed = false;
 let rollbackFailed = false;
+let interrupted;
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => { interrupted ??= signal; });
+
+function checkSignal() {
+	if (interrupted) throw new Error(`installation interrupted by ${interrupted}`);
+}
+
+// Give the signal handlers a turn after each filesystem operation we may need to undo.
+async function checkpoint() {
+	await Bun.sleep(0);
+	checkSignal();
+}
 
 function isLink(file) {
 	const stat = fs.lstatSync(file, { throwIfNoEntry: false });
@@ -56,9 +69,11 @@ function isLink(file) {
 	return true;
 }
 
-function move(from, to) {
+async function move(from, to) {
+	checkSignal();
 	fs.renameSync(from, to);
 	undo.push([to, from]);
+	await checkpoint();
 }
 
 try {
@@ -70,7 +85,11 @@ try {
 		g.hadOld = isLink(g.old);
 		if (g.hadOld) {
 			const target = path.resolve(path.dirname(g.old), fs.readlinkSync(g.old));
-			if (!target.endsWith(path.sep + g.suffix) && !target.startsWith(v1Data))
+			const release = target.startsWith(releases) ? target.slice(releases.length).split("/") : [];
+			const releaseId = release[0] === "releases" || release[0] === "versions" ? release[1] : release[0];
+			const isRelease = releaseId === "current" || /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(releaseId ?? "");
+			const underStore = target.startsWith(v1Data) || isRelease;
+			if (!underStore || !target.endsWith(path.sep + g.suffix))
 				throw new Error(`${g.old} does not point to a v1 install; not touching it`);
 		}
 	}
@@ -81,12 +100,13 @@ try {
 		g.stage = fs.mkdtempSync(path.join(parent, ".simul-spheres-install."));
 		stages.push(g.stage);
 		fs.symlinkSync(g.source, path.join(g.stage, "new"));
+		await checkpoint();
 	}
 	for (const g of groups)
-		if (g.hadOld) move(g.old, path.join(g.stage, "legacy"));
+		if (g.hadOld) await move(g.old, path.join(g.stage, "legacy"));
 	for (const g of groups) {
-		if (g.hadLink) move(g.link, path.join(g.stage, "previous"));
-		move(path.join(g.stage, "new"), g.link);
+		if (g.hadLink) await move(g.link, path.join(g.stage, "previous"));
+		await move(path.join(g.stage, "new"), g.link);
 	}
 } catch (error) {
 	failed = true;
@@ -111,5 +131,18 @@ if (failed) process.exit(1);
 for (const g of groups) if (g.hadOld) console.log(`removed ${g.old}`);
 for (const g of groups) console.log(`linked ${g.link} -> ${g.source}`);
 JS
+child=$!
+forward() {
+	kill -TERM "$child" 2>/dev/null || :
+}
+trap forward INT TERM HUP
+status=0
+while :; do
+	wait "$child" && { status=0; break; }
+	status=$?
+	kill -0 "$child" 2>/dev/null || break
+done
+trap - INT TERM HUP
+[ "$status" -eq 0 ] || exit "$status"
 echo "restart omp sessions to load the extension"
 echo "next: simul doctor"

@@ -46,9 +46,11 @@ modules below directly.
 
 The extension publishes `globalThis[Symbol.for("simul-spheres.policy")]`
 for its main binding. The bridge has a version, binding, working folder,
-policy state, optional reason and `modelAllowed(ref)`. It holds no omp
-object. The extension replaces the bridge when policy changes and removes
-it on disposal if it still owns the bridge.
+policy state, optional reason and `modelAllowed(plain, routed?)`. Pass the
+literal `provider/id` as `plain`. Pass omp's routed name as `routed` only
+for an upstream pin. The bridge holds no omp object. The extension replaces
+the bridge when policy changes and removes it on disposal if it still owns
+the bridge.
 
 The feed uses `modelAllowed` to check startup model candidates. The policy
 extension checks the current model in `before_agent_start`, rather than

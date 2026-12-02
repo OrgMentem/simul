@@ -1,5 +1,5 @@
 import { array, folderPath, isMap, NAME_RE, type Raw } from "./spheres-file.ts";
-import { copyUnchangedJsonSources } from "./json-text.ts";
+import { parseWriterJson } from "./json-text.ts";
 import { Refused } from "./write.ts";
 
 export interface Entry extends Raw { name: string; projects_folder: string | null; auto_adds?: unknown[] }
@@ -12,9 +12,7 @@ export type Change =
 /** Seed or import by projects folder, or by the first folder auto-add when it is null. */
 export function seedMerge(start: Raw | null, source: "seed" | "import", entries: Entry[], home: string): { raw: Raw; changes: Change[] } {
 	if (start && start.owner !== "tools") throw new Refused("owner-hand", "programs do not write a hand-owned spheres file");
-	const raw: Raw = start ? structuredClone(start) : { version: 2, owner: "tools", spheres: [] };
-	// This is a copy of the input, before applying any changes.
-	copyUnchangedJsonSources(start, raw);
+	const raw: Raw = start ? parseWriterJson(JSON.stringify(start)) as Raw : { version: 2, owner: "tools", spheres: [] };
 	const spheres = array(raw.spheres);
 	const changes: Change[] = [];
 	const taken = (n: string, except?: Raw) => spheres.some(d => isMap(d) && d !== except && d.name === n);
@@ -56,10 +54,7 @@ export function seedMerge(start: Raw | null, source: "seed" | "import", entries:
 				addPaths.push(a.value as string);
 				return true;
 			});
-			if (added.length) {
-				found.auto_adds = [...oldAdds, ...structuredClone(added)];
-				copyUnchangedJsonSources(oldAdds, found.auto_adds);
-			}
+			if (added.length) found.auto_adds = [...oldAdds, ...structuredClone(added)];
 			for (const [key, value] of Object.entries(e)) {
 				if (["name", "projects_folder", "auto_adds", "from"].includes(key) || Object.hasOwn(found, key)) continue;
 				Object.defineProperty(found, key, { value: structuredClone(value), writable: true, enumerable: true, configurable: true });
@@ -71,11 +66,7 @@ export function seedMerge(start: Raw | null, source: "seed" | "import", entries:
 			const old = String(found.name);
 			if (old !== e.name && !taken(e.name, found)) {
 				found.name = e.name;
-				for (const sphere of spheres) if (isMap(sphere) && Array.isArray(sphere.also_use)) {
-					const oldRefs = sphere.also_use;
-					sphere.also_use = oldRefs.map(n => n === old ? e.name : n);
-					copyUnchangedJsonSources(oldRefs, sphere.also_use);
-				}
+				for (const sphere of spheres) if (isMap(sphere) && Array.isArray(sphere.also_use)) sphere.also_use = sphere.also_use.map(n => n === old ? e.name : n);
 				if (isMap(raw.placements)) for (const [key, value] of Object.entries(raw.placements)) if (value === old) raw.placements[key] = e.name;
 				if (isMap(raw.editors) && isMap(raw.editors.simul)) for (const prefix of ["pattern-kept:", "repos:"]) {
 					const fields = raw.editors.simul;

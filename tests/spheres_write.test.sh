@@ -242,32 +242,28 @@ for mode in create appeared directory retarget; do
 	rm "$in" "$out"
 done
 
-# On disks without hard links, only a no-clobber rename may create the file.
-fallback_script=$tmp/write-fallback.sh
+# A volume without hard links must refuse migration, never rename into place.
+unsupported_script=$tmp/write-unsupported.sh
 {
 	cat <<'SH'
 link() {
-	if [ "$FALLBACK_CASE" = denied ]; then echo 'Permission denied' >&2
-	else echo 'Operation not supported' >&2; fi
+	case "$LINK_CASE" in
+		dangling) ln -s "$2.target" "$2" ;;
+		denied) echo 'Permission denied' >&2; return 1 ;;
+	esac
+	echo 'Operation not supported' >&2
 	return 1
 }
-mv() {
-	case "$1" in -nh|-nT) ;; *) return 99 ;; esac
-	case "$FALLBACK_CASE" in
-		appeared) printf '%s\n' external >"$3" ;;
-		directory) mkdir "$3" ;;
-	esac
-	command mv "$@"
-}
+mv() { echo 'unexpected migration rename' >&2; return 99; }
 SH
 	cat "$SCRIPT"
-} >"$fallback_script"
-for mode in create appeared directory denied; do
-	dest=$tmp/fallback-$mode.json
-	in=$tmp/fallback-in
-	out=$tmp/fallback-out
+} >"$unsupported_script"
+for mode in unsupported dangling denied; do
+	dest=$tmp/no-exclusive-create-$mode.json
+	in=$tmp/no-exclusive-create-in
+	out=$tmp/no-exclusive-create-out
 	mkfifo "$in" "$out"
-	FALLBACK_CASE=$mode sh "$fallback_script" --migrate "$dest" "$legacy" "$tmp/no-source" <"$in" >"$out" &
+	LINK_CASE=$mode sh "$unsupported_script" --migrate "$dest" "$legacy" "$tmp/no-source" <"$in" >"$out" &
 	child=$!
 	exec 3>"$in" 4<"$out"
 	read -r ready work <&4
@@ -280,21 +276,21 @@ for mode in create appeared directory denied; do
 	result=$(cat <&4)
 	exec 4<&-
 	case $mode in
-		create) [ "$rc" = 0 ] && [ "$(cat "$dest")" = migrated ] ;;
-		appeared) [ "$rc" = 4 ] && [ "$(cat "$dest")" = external ] ;;
-		directory) [ "$rc" = 4 ] && [ -d "$dest" ] && [ -z "$(ls -A "$dest")" ] ;;
+		unsupported) [ "$rc" = 5 ] && [ ! -e "$dest" ] && [[ "$result" = *"does not support exclusive creation"* ]] ;;
+		dangling) [ "$rc" = 4 ] && [ -L "$dest" ] && [ "$(readlink "$dest")" = "$dest.target" ] && [ ! -e "$dest.target" ] ;;
 		denied) [ "$rc" = 1 ] && [ ! -e "$dest" ] && [[ "$result" = *"Permission denied"* ]] ;;
 	esac
 	check "migration without a hard link: $mode" $?
+	check "refused migration keeps its old file and releases both locks: $mode" $([ "$(cat "$legacy")" = '{"version":1}' ] && [ ! -e "$legacy.lock" ] && [ ! -e "$dest.lock" ] && [ ! -e "$work" ] && echo 0 || echo 1)
 	rm "$in" "$out"
 done
 
 ln -s "$dir" "$tmp/folder-alias"
-check "project paths resolve through folder links" $(sh "$SCRIPT" --folders "$tmp/folder-alias" "$dir" | cmp -s - <(printf '%s\0%s\0' "$dir" "$dir") && echo 0 || echo 1)
+check "project paths resolve through folder links" $(printf '%s\0%s\0' "$tmp/folder-alias" "$dir" | sh "$SCRIPT" --folders | cmp -s - <(printf '%s\0%s\0' "$dir" "$dir") && echo 0 || echo 1)
 ln -s "$target" "$dir/marker"
-check "the resolver follows file links and paths below folder links" $(sh "$SCRIPT" --folders "$dir/marker" "$tmp/folder-alias/absent" | cmp -s - <(printf '%s\0%s\0' "$target" "$dir/absent") && echo 0 || echo 1)
+check "the resolver follows file links and paths below folder links" $(printf '%s\0%s\0' "$dir/marker" "$tmp/folder-alias/absent" | sh "$SCRIPT" --folders | cmp -s - <(printf '%s\0%s\0' "$target" "$dir/absent") && echo 0 || echo 1)
 ln -s .. "$dir/parent-marker"
-check "a marker link to a parent resolves outside its folder" $(sh "$SCRIPT" --folders "$dir/parent-marker" | cmp -s - <(printf '%s\0' "${dir%/*}") && echo 0 || echo 1)
+check "a marker link to a parent resolves outside its folder" $(printf '%s\0' "$dir/parent-marker" | sh "$SCRIPT" --markers | cmp -s - <(printf '%s\0' "${dir%/*}") && echo 0 || echo 1)
 
 markers=() marker_results=()
 for (( i=0; i<800; i++ )); do
@@ -303,6 +299,14 @@ for (( i=0; i<800; i++ )); do
 done
 check "one marker process resolves a 1600-path batch and records misses" $(
 	printf '%s\0' "${markers[@]}" | sh "$SCRIPT" --markers | cmp -s - <(printf '%s\0' "${marker_results[@]}") && echo 0 || echo 1
+)
+folders=() folder_results=()
+for (( i=0; i<4000; i++ )); do
+	folders+=("$tmp/folder-alias/archived/$i")
+	folder_results+=("$dir/archived/$i")
+done
+check "the folder resolver handles archived paths under a symlinked ancestor" $(
+	printf '%s\0' "${folders[@]}" | sh "$SCRIPT" --folders | cmp -s - <(printf '%s\0' "${folder_results[@]}") && echo 0 || echo 1
 )
 
 # The Luau wrapper holds the shared JSON fixtures, byte for byte.

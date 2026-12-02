@@ -69,6 +69,7 @@ RULES = [
                  r"|\b(?:setting|switch|toggle):?\s+repository cards\b"
                  r"|\bSettings\s*→(?:[^→]*→)*\s*repository cards\b"
                  r"|^\|\s*repository cards\s*\|\s*(?:on|off)\s*\|"),
+    dict(covers=[("Discovery", "repository cards")], suffix=".luau", pattern=r"^repository cards$"),
     dict(covers=[("Repository card", "repo card")], pattern=r"\brepo cards?\b"),
     dict(covers=[("Discovery", "autodiscovery"), ("Restricted list", "private list"),
                  ("Restricted list", "gated list"), ("Restricted list", "allow list")],
@@ -361,9 +362,12 @@ for rule in SENTENCE_RULES:
 for rule in RULES:
     pattern = re.compile(rule["pattern"], 0 if rule.get("case") else re.IGNORECASE)
     skip = rule.get("skip", {})
+    suffix = rule.get("suffix")
     terms = sorted({term for term, _ in rule["covers"]})
     for path, number, line in (texts + labels if rule.get("labels") else texts):
         if path.name in skip:
+            continue
+        if suffix and path.suffix != suffix:
             continue
         if rule.get("labels") and path.suffix == ".md":
             line = markdown_label(line)

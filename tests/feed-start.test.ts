@@ -21,11 +21,11 @@ const config = path.join(dir, "config");
 process.env.XDG_CONFIG_HOME = config;
 const policyKey = Symbol.for("simul-spheres.policy");
 const globals = globalThis as typeof globalThis & { [policyKey]?: {
-	version: number; binding: object; cwd: string; state: string; reason?: string; modelAllowed(ref: string): boolean;
+	version: number; binding: object; cwd: string; state: string; reason?: string; modelAllowed(plain: string, routed?: string): boolean;
 } };
 const previousPolicy = globals[policyKey];
 delete globals[policyKey];
-function publishPolicy(state: string, reason?: string, modelAllowed = (_ref: string) => true) {
+function publishPolicy(state: string, reason?: string, modelAllowed: (plain: string, routed?: string) => boolean = () => true) {
 	globals[policyKey] = { version: 1, binding: {}, cwd: dir, state, reason, modelAllowed };
 }
 process.env.SIMUL_FEED_DIR = dir;
@@ -48,6 +48,8 @@ const catalog: Record<string, Model> = {
 	"fixture/sol": { provider: "fixture", id: "sol" },
 	"fixture/nokey": { provider: "fixture", id: "nokey" },
 	"fixture/fable": { provider: "fixture", id: "fable" },
+	"fixture/model@rev": { provider: "fixture", id: "model@rev" },
+	"pi/my-model": { provider: "pi", id: "my-model" },
 	"local/custom:latest": { provider: "local", id: "custom:latest" },
 	// A literal id that ends like a thinking level.
 	"fixture/glm:max": { provider: "fixture", id: "glm:max" },
@@ -76,7 +78,7 @@ function harness(branch: Entry[] = []) {
 		appendEntry(customType: string) { branch.push({ type: "custom", customType }); },
 	};
 	const ctx = {
-		models: { resolve: (spec: string) => catalog[spec] },
+		models: { resolve: (spec: string) => spec === "@smol" && roles.smol === undefined ? catalog["fixture/fable"] : catalog[spec] },
 		sessionManager: {
 			getBranch: () => branch,
 			appendModelChange(model: string, role?: string) { calls.push(`entry ${model} ${role}`); branch.push({ type: "model_change", role, model }); },
@@ -146,10 +148,22 @@ try {
 	assert.deepEqual(h.calls, ["level low"], "nothing resolves: no model change, the level still applies");
 	assert.match(h.notes[0] ?? "", /could not start on fixture\/missing/);
 
+	const smol = roles.smol;
+	delete roles.smol;
+	roles.quick = "@smol";
+	h = await run({ model: "quick", thinking: null });
+	roles.smol = smol;
+	assert.deepEqual(h.calls, ["model fixture/fable", "entry fixture/fable quick"],
+		"omp resolves an unconfigured built-in alias with no policy bridge");
+	h = await run({ model: "pi/my-model", thinking: null });
+	assert.deepEqual(h.calls, ["model pi/my-model", "entry pi/my-model temporary"],
+		"omp resolves a literal provider/id that has the legacy alias prefix");
+
 	// The bridge writes no branch entry. omp's own initial entries are enough.
 	for (const allowed of ["router/sonnet@anthropic", "fixture/glm:max", null]) {
 		const checked: string[] = [];
-		publishPolicy("applied", undefined, ref => {
+		publishPolicy("applied", undefined, (plain, routed) => {
+			const ref = routed ?? plain;
 			checked.push(ref);
 			return ref === allowed;
 		});
@@ -161,21 +175,25 @@ try {
 		if (allowed === null) assert.match(h.notes[0] ?? "", /sphere policy denies all resolved candidates/);
 	}
 	for (const ref of ["router/sonnet@anthropic", "openrouter/vendor/sonnet@anthropic"]) {
-		publishPolicy("applied", undefined, candidate => candidate !== ref);
+		publishPolicy("applied", undefined, (_plain, routed) => routed !== ref);
 		h = await run({ model: `${ref}:high`, thinking: null });
 		assert.deepEqual(h.calls, [], `a deny for ${ref} alone stops the start`);
 	}
 
 	{
-		const checked: string[] = [];
-		publishPolicy("applied", undefined, ref => {
-			checked.push(ref);
-			const pinAt = ref.lastIndexOf("@");
-			return (pinAt === -1 ? ref : ref.slice(0, pinAt)) !== "openrouter/vendor/model@rev";
+		const checked: [plain: string, routed?: string][] = [];
+		publishPolicy("applied", undefined, (...names) => {
+			checked.push(names);
+			return !names[0].endsWith("@rev");
 		});
 		h = await run({ model: "openrouter/vendor/model@rev@anthropic:high", thinking: null });
-		assert.deepEqual(checked, ["openrouter/vendor/model@rev@anthropic"]);
 		assert.deepEqual(h.calls, [], "a deny of the model ID, including its revision, also denies the pinned model");
+		h = await run({ model: "fixture/model@rev", thinking: null });
+		assert.deepEqual(h.calls, [], "a deny of a literal ID does not split it at the at-sign");
+		assert.deepEqual(checked, [
+			["openrouter/vendor/model@rev", "openrouter/vendor/model@rev@anthropic"],
+			["fixture/model@rev"],
+		]);
 	}
 
 	for (const nested of [false, true]) {

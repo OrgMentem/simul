@@ -1064,8 +1064,10 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 		local removed = S.removed
 		if removed ~= nil then
 			S.removed = nil
+			local skipped = 0
 			B.write(ctx, ROW.list, function(tree: any): string?
-				local why = Spheres.insert(tree, J.copy(removed.node), removed.at, removed.references)
+				local why, count = Spheres.insert(tree, J.copy(removed.node), removed.at, removed.references)
+				skipped = count
 				if why == nil and removed.on then RP.set_sphere(tree, removed.name, true) end
 				if why == nil and removed.retained ~= nil then
 					Spheres.set_editor(tree, "pattern-kept:" .. removed.name, removed.retained)
@@ -1074,6 +1076,14 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 					Spheres.set_editor(tree, "last", removed.name)
 				end
 				return why
+			end, function(ok)
+				if not ok or skipped == 0 then return end
+				local message = "Undo of " .. tostring(removed.name) .. " skipped " .. tostring(skipped)
+					.. " inbound also_use references: no unique source"
+				local warn: ((string) -> ())? = get_io().warn
+				local api = t()
+				if warn then warn(message)
+				elseif api then api.log.warn("simul spheres: " .. message) end
 			end)
 		end
 	elseif act == "bx-walk" then

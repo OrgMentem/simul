@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalPath } from "./anchors.ts";
-import { copyJsonSources, layoutJson, parseJsonSources } from "./json-text.ts";
+import { layoutJson, numericValue, parseWriterJson } from "./json-text.ts";
 import { folderPath, isMap, array, listName, NAME_RE, pointer, type FileReason, type Raw, type Problem, type SpheresFile, readSpheresFile, spheresFileFrom } from "./spheres-file.ts";
 import { createJsonAtomic, linkTarget, withLock } from "./write.ts";
 
@@ -19,20 +19,19 @@ export function legacySphereSources(env = process.env, home = os.homedir()): str
 }
 
 /** Convert a v1 file without changing the source. Pointers on the left describe the v1 keys. */
-export function convertLegacy(text: string, home: string): Conversion {
+export function convertLegacy(text: string, home: string, forWrite = false): Conversion {
 	let raw: unknown;
 	const refuse = (code: string, at = ""): Conversion => ({ file: null, problems: [{ code, at }] });
-	try { raw = parseJsonSources(text); } catch { return refuse("invalid_json"); }
+	try { raw = forWrite ? parseWriterJson(text) : JSON.parse(text); } catch { return refuse("invalid_json"); }
 	const { duplicates } = layoutJson(text, true);
 	if (duplicates.length) return { file: null, problems: duplicates.map(({ where, key }) => ({ code: "duplicate_json_key", at: `${where}/${pointer(key)}` })) };
-	if (!isMap(raw) || raw.version !== 1) return refuse("wrong_version", "/version");
+	if (!isMap(raw) || numericValue(raw.version) !== 1) return refuse("wrong_version", "/version");
 	if (!Array.isArray(raw.areas)) return refuse("invalid_areas", "/areas");
 	for (const key of ["spheres", "placements", "lists"]) if (Object.hasOwn(raw, key)) return refuse("v2_key_present", `/${key}`);
 	const { areas, restricted, deny, ...rest } = raw;
 	const spheres: Raw[] = [];
 	const lists: Record<string, Raw> = Object.create(null);
 	const file: Raw = { ...rest, version: 2, spheres };
-	copyJsonSources(rest, file, raw);
 	const report: MigrationChange[] = [];
 	const note = (code: string, from: string, to: string | null = null) => report.push({ code, from, to });
 	note("version_changed", "/version", "/version");
@@ -85,7 +84,6 @@ export function convertLegacy(text: string, home: string): Conversion {
 		for (const key of ["auto_adds", "also_use"]) if (Object.hasOwn(entry, key)) note("v1_key_dropped", `${from}/${key}`);
 		const to = `/spheres/${spheres.length}`;
 		const sphere: Raw = { name, ...extra, projects_folder: null };
-		copyJsonSources(extra, sphere, entry);
 		spheres.push(sphere);
 		if (projects_folder !== undefined) note(projects_folder === false ? "projects_folder_disabled" : "obsolete_projects_folder", `${from}/projects_folder`, projects_folder === false ? `${to}/projects_folder` : null);
 		const adds: Raw[] = [];
@@ -151,14 +149,7 @@ export function chooseLegacy(sources: Source[]): Source | string[] | null {
 export function recordMigration(file: Raw, source: Source, at: number): Raw {
 	const editors = isMap(file.editors) ? file.editors : {};
 	const simul = isMap(editors.simul) ? editors.simul : {};
-	const { migrated_from: _, ...kept } = simul;
-	const nextSimul = { ...kept, migrated_from: { path: source.path, sha256: sha256(source.text), at } };
-	const nextEditors = { ...editors, simul: nextSimul };
-	const next = { ...file, editors: nextEditors };
-	copyJsonSources(kept, nextSimul, simul);
-	copyJsonSources(editors, nextEditors);
-	copyJsonSources(file, next);
-	return next;
+	return { ...file, editors: { ...editors, simul: { ...simul, migrated_from: { path: source.path, sha256: sha256(source.text), at } } } };
 }
 function migrationHash(file: SpheresFile): { path: string; digest: string; changed: boolean } | null {
 	if (!file.present || !isMap(file.raw.editors) || !isMap(file.raw.editors.simul)) return null;
@@ -199,12 +190,13 @@ function refusal(reason: FileReason, message: string, problems: Problem[] = [{ c
 function resolveSource(src: Source | string[] | null, empty: SpheresFile, home: string, write?: (raw: Raw) => Migration | undefined, at = Math.floor(Date.now() / 1000)): Migration {
 	if (!src) return { effect: "none", file: empty, report: [], warnings: [] };
 	if (Array.isArray(src)) return { ...refusal("v1_conflict", `v1 spheres sources differ: ${src.join(" and ")}`), conflict_paths: src };
-	const converted = convertLegacy(bytes(src).toString("utf8"), home);
+	const converted = convertLegacy(bytes(src).toString("utf8"), home, Boolean(write));
 	if (!converted.file) return refusal("migration_refused", `${src.path}: ${converted.problems.map(p => `${p.code}${p.at ? ` at ${p.at}` : ""}`).join("; ")}`, converted.problems);
 	const file = write ? recordMigration(converted.file, src, at) : converted.file;
 	const raced = write?.(file);
 	if (raced) return raced;
-	return { effect: write ? "written" : "memory", file: spheresFileFrom(file, home), report: converted.report, warnings: [] };
+	const parsed = write ? JSON.parse(JSON.stringify(file)) : file;
+	return { effect: write ? "written" : "memory", file: spheresFileFrom(parsed, home), report: converted.report, warnings: [] };
 }
 
 /** Read only. Recheck the destination after conversion so a concurrent migration wins. */
@@ -242,7 +234,9 @@ export function migrateSpheresFile(file: string, paths: readonly string[], home:
 		return resolveSource(locked, after, home, raw => {
 			if (canonicalPath(linkTarget(file)) !== target)
 				return refusal("migration_refused", "the spheres file target changed before publication");
-			return createJsonAtomic(target, raw) ? undefined : existing(readSpheresFile(target, home));
+			const result = createJsonAtomic(target, raw);
+			if (result === "unsupported") return refusal("migration_refused", "no_exclusive_create: the spheres file volume does not support exclusive creation", [{ code: "no_exclusive_create", at: "" }]);
+			return result === "exists" ? existing(readSpheresFile(target, home)) : undefined;
 		}, at);
 	}));
 }

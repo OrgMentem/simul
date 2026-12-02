@@ -1097,8 +1097,8 @@ local function repair_projects(roster: Roster)
 	set_cursor(ui, "projects", if first ~= nil then first.pane else nil)
 end
 
-local function derive_search(roster: Roster)
-	Search.refresh(roster, Past.view(os.time()), Layers.view(), os.time(), true)
+local function derive_search(roster: Roster, prepare_folders: boolean?)
+	Search.refresh(roster, Past.view(os.time()), Layers.view(), os.time(), prepare_folders ~= false)
 	roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else Search.current(roster, os.time()))
 	-- A close waiting for its undo time is out of the keyboard order: j and k
 	-- never land on its undo line (lib/close_undo.luau).
@@ -1116,9 +1116,9 @@ local function derive_search(roster: Roster)
 	end
 end
 
-function refilter(roster: Roster)
+function refilter(roster: Roster, prepare_folders: boolean?)
 	local prev, open = roster.order, roster.ui.open
-	derive_search(roster)
+	derive_search(roster, prepare_folders)
 	repair(roster, prev)
 	-- A filtered-out card closes rather than opening a different agent.
 	if open ~= nil and not Search.Focus.hidden(roster, open) and roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, open) == nil then
@@ -2458,8 +2458,9 @@ local function look(roster: Roster): boolean
 		-- The cards' older counts and the explorer come from the index too.
 		due = true
 	end
-	if Search.Focus.needs_projection(roster, tern.now()) then
-		refilter(roster)
+	if Search.Focus.refresh_folders(roster, tern.now()) then
+		refilter(roster, false)
+		want_layers(roster)
 		due = true
 	end
 	if roster.out_dirty then

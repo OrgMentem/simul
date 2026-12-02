@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isMap, type Raw } from "./spheres-file.ts";
-import { parseJsonSources, stringifyJsonSources, trackJsonWrites } from "./json-text.ts";
+import { numericValue, parseWriterJson } from "./json-text.ts";
 
 export type RefusedCode = "owner-hand" | "unreadable" | "lock-busy";
 
@@ -14,12 +14,12 @@ export class Refused extends Error {
 
 /** Two-space JSON with a final newline, via a temp file in the same folder and a rename. */
 export function writeJsonAtomic(file: string, value: unknown): void {
-	writeTextAtomic(file, stringifyJsonSources(value, 2) + "\n");
+	writeTextAtomic(file, JSON.stringify(value, null, 2) + "\n");
 }
 
 /** Publish a new file without replacing a destination that appeared after the locked read. */
-export function createJsonAtomic(file: string, value: unknown): boolean {
-	const text = stringifyJsonSources(value, 2) + "\n";
+export function createJsonAtomic(file: string, value: unknown): "created" | "exists" | "unsupported" {
+	const text = JSON.stringify(value, null, 2) + "\n";
 	const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
 	const fd = fs.openSync(tmp, "wx");
 	try {
@@ -28,24 +28,11 @@ export function createJsonAtomic(file: string, value: unknown): boolean {
 			fs.linkSync(tmp, file);
 		} catch (error) {
 			const { code } = error as NodeJS.ErrnoException;
-			if (code === "EEXIST") return false;
-			if (code !== "ENOSYS" && code !== "ENOTSUP" && code !== "EOPNOTSUPP") throw error;
-			if (fs.lstatSync(file, { throwIfNoEntry: false })) return false;
-			const staged = fs.lstatSync(tmp);
-			const moved = Bun.spawnSync(["mv", process.platform === "darwin" ? "-nh" : "-nT", tmp, file]);
-			const destination = fs.lstatSync(file, { throwIfNoEntry: false });
-			if (fs.lstatSync(tmp, { throwIfNoEntry: false }) && destination) return false;
-			// Darwin mv can move into a directory that appeared after the check.
-			if (destination?.isDirectory()) {
-				const inside = path.join(file, path.basename(tmp));
-				const entry = fs.lstatSync(inside, { throwIfNoEntry: false });
-				if (entry?.dev === staged.dev && entry.ino === staged.ino) fs.unlinkSync(inside);
-				return false;
-			}
-			if (moved.exitCode !== 0 || destination?.dev !== staged.dev || destination.ino !== staged.ino)
-				throw new Error(`could not create ${file}: ${moved.stderr.toString().trim()}`);
+			if (code === "EEXIST") return "exists";
+			if (code === "ENOSYS" || code === "ENOTSUP" || code === "EOPNOTSUPP") return "unsupported";
+			throw error;
 		}
-		return true;
+		return "created";
 	} finally {
 		fs.rmSync(tmp, { force: true });
 	}
@@ -172,24 +159,23 @@ export function readForWrite(file: string): Raw | null {
 export function rawForWrite(file: string, text: string): Raw {
 	let raw: unknown;
 	try {
-		raw = parseJsonSources(text);
+		raw = parseWriterJson(text);
 	} catch {
 		throw new Refused("unreadable", `${file} is not JSON; not writing`);
 	}
-	if (!isMap(raw) || raw.version !== 2 || !Array.isArray(raw.spheres))
+	if (!isMap(raw) || numericValue(raw.version) !== 2 || !Array.isArray(raw.spheres))
 		throw new Refused("unreadable", `${file} is not a version 2 spheres file; not writing`);
 	if (raw.owner !== "tools") throw new Refused("owner-hand", `${file} has owner "${raw.owner ?? "hand"}"; programs do not write it`);
 	return raw;
 }
 
-/** Update under the target lock. Change the original objects in place, or copy known unchanged fields before editing. */
+/** Update under the target lock, preserving unchanged raw number values. */
 export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw, opts: { timeoutMs?: number } = {}): Raw {
 	const target = linkTarget(file);
 	return withLock(`${target}.lock`, () => {
 		const start = readForWrite(target);
-		trackJsonWrites(start);
 		const next = change(start);
-		const text = stringifyJsonSources(next, 2);
+		const text = JSON.stringify(next, null, 2);
 		rawForWrite(target, text);
 		writeTextAtomic(target, text + "\n");
 		return next;

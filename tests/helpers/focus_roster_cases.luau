@@ -49,7 +49,62 @@ local function contains(list,pane)
 	for _,a in list.agents do if a.pane==pane then return true end end
 	return false
 end
+local function folder_refresh(R)
+	local Store = require("../../lib/spheres_file")
+	local old_view, old_want, old_run, old_clock = Past.view, Layers.want, H.tern.process.run, H.clock
+	local list = scene(nil)
+	local cwd = "/archive/marker-only"
+	local marker = cwd .. "/guide"
+	list.focus_spheres_file = [[{"version":2,"spheres":[{"name":"marked","auto_adds":[{"kind":"marker","value":"guide"}]}]}]]
+	table.insert(list.places, { name = "archived", cwd = cwd })
+	Past.view = function() return { [cwd] = { { at = os.time(), title = "older", file = "older.jsonl" } } } end
+	H.files[marker] = ""
+	local pending, folder_reads = nil, 0
+	H.tern.process.run = function(argv, opts, done)
+		if argv[3] == "--markers" then
+			assert(opts.stdin == marker .. "\0")
+			pending = done
+		elseif argv[3] == "--folders" then
+			folder_reads += 1
+			done({ status = 0, stdout = opts.stdin })
+		else
+			old_run(argv, opts, done)
+		end
+	end
+	local r = R.init(H.cx, nil)
+	local provider_sphere, provider_calls = nil, 0
+	Layers.want = function(owner, _, _, _, _, _, spheres)
+		if owner == r.pane then
+			provider_calls += 1
+			provider_sphere = spheres and spheres[cwd]
+		end
+	end
+	R.adopt(r, list, os.time())
+	r.ui.view, r.ui.lane, r.ui.open = "agents", "needs", 102
+	R.look(r)
+	local base_calls, base_reads = provider_calls, folder_reads
+	table.clear(r.frame.reveals)
+	H.clock += Store.PATH_MS
+	R.look(r)
+	check("an expired cache probes folders without revealing the open card or updating providers",
+		folder_reads > base_reads and #r.frame.reveals == 0 and provider_calls == base_calls)
+	pending({ status = 0, stdout = marker .. "\0" })
+	R.look(r)
+	check("a resolved marker updates provider context on the same look", provider_sphere == "marked"
+		and provider_calls == base_calls + 1 and r.focus_folders.folders[cwd][1] == "marked")
+	table.clear(r.frame.reveals)
+	H.clock += Store.PATH_MS
+	R.look(r)
+	pending({ status = 0, stdout = cwd .. "/other-guide\0" })
+	R.look(r)
+	check("a new in-root marker target leaves the open card and provider context alone",
+		#r.frame.reveals == 0 and provider_calls == base_calls + 1 and r.focus_folders.folders[cwd][1] == "marked")
+	Past.view, Layers.want, H.tern.process.run, H.clock = old_view, old_want, old_run, old_clock
+	H.files[marker] = nil
+end
+
 function Cases.run(R)
+	folder_refresh(R)
 	do
 		local FocusUi=require("../../lib/focus_ui")
 		local action=FocusUi.act

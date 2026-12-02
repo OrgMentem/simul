@@ -775,12 +775,12 @@ Two omp facts (omp 19.2.1, probed 2026-11-28) make the flags wrong for a pane:
 
 The feed captures the requested role's selectors when its factory runs,
 before `session_start` handlers can rewrite the role. It expands nested
-aliases from the same settings and skips missing aliases, cycles, and
-chains deeper than 16 aliases. When the version 1 sphere policy bridge is
-present, the feed checks the resolved candidates in the captured order.
-It uses omp's model identifier with any `@upstream` pin and any suffix
-that belongs to the model ID. It omits the thinking level.
-The bridge separates the pin at the last `@`, so an `@` in the model ID stays.
+aliases with configured values, skips cycles and chains deeper than 16
+aliases, and leaves other selectors for omp to resolve. When the version 1
+sphere policy bridge is present, the feed checks the resolved candidates in
+the captured order. It passes the literal `provider/id` to `modelAllowed`
+and passes omp's routed name as a second argument only for a pinned model.
+Neither argument includes a thinking level.
 The feed skips denied candidates before calling
 `pi.setModel`. If the policy denies all resolved candidates, the feed sets
 no model and warns in the pane. The policy extension can correct the model

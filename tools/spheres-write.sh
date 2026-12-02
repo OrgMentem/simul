@@ -2,9 +2,9 @@
 # The spheres writer and migration share the v1 mkdir/pid/.break protocol.
 # Usage: spheres-write.sh REG LOCK TMP present|absent (stdin: prior text)
 #        spheres-write.sh --migrate REG LEGACY1 LEGACY2
-#        spheres-write.sh --folders DIR ...
-#        spheres-write.sh --markers (stdin: NUL-separated paths)
-# Exit: 0 complete; 3 held (stdout: pid); 4 changed; 1 error (stdout: cause).
+#        spheres-write.sh --folders|--markers (stdin: NUL-separated paths)
+# Exit: 0 complete; 3 held (stdout: pid); 4 changed; 5 no exclusive create;
+#       1 error (stdout: cause).
 PATH=/usr/bin:/bin
 tmp= work= held= lock=
 
@@ -104,31 +104,37 @@ if [ "$1" = --resolve ]; then
 	exit $?
 fi
 
-if [ "$1" = --folders ]; then
-	shift
-	for path do
-		if [ -d "$path" ]; then
-			real=$(cd -P -- "$path" 2>/dev/null && pwd -P) || real=
-		else
-			real=$(resolve_path "$path") || real=
-		fi
-		printf '%s\0' "$real"
-	done
-	exit 0
-fi
-
-if [ "$1" = --markers ]; then
-	shift
+if [ "$1" = --folders ] || [ "$1" = --markers ]; then
 	# One process for all paths. Flush each result so a timeout keeps the prefix.
-	exec perl -MCwd=abs_path -e '
+	exec perl -MCwd=abs_path,getcwd -e '
+		sub resolve_folder {
+			my ($path, $depth) = @_;
+			return undef if $depth >= 40;
+			if ($path !~ m{^/}) { $path = getcwd() . "/" . $path; }
+			my $real = abs_path($path);
+			return $real if defined $real && !-l $path;
+			$path =~ s{/+$}{} unless $path eq "/";
+			my ($parent, $leaf) = $path =~ m{^(.*)/([^/]*)$};
+			return undef unless defined $parent;
+			$parent = resolve_folder($parent || "/", $depth + 1);
+			return undef unless defined $parent;
+			$real = ($parent eq "/" ? "" : $parent) . "/" . $leaf;
+			if (-l $real) {
+				my $next = readlink($real);
+				return undef unless defined $next;
+				return resolve_folder($next =~ m{^/} ? $next : "$parent/$next", $depth + 1);
+			}
+			return $real;
+		}
+		my $strict = shift @ARGV eq "--markers";
 		$| = 1;
 		local $/ = "\0";
 		while (defined(my $path = <STDIN>)) {
 			chomp $path;
-			my $real = -e $path ? abs_path($path) : undef;
+			my $real = $strict ? (-e $path ? abs_path($path) : undef) : resolve_folder($path, 0);
 			print($real // "", "\0");
 		}
-	'
+	' -- "$1"
 fi
 
 trap release EXIT
@@ -166,26 +172,10 @@ if [ "$1" = --migrate ]; then
 	if ! link_error=$(LC_ALL=C link "$work/new" "$reg" 2>&1); then
 		[ ! -e "$reg" ] && [ ! -L "$reg" ] || fail 4 ""
 		case $link_error in
-			*"Operation not supported"*|*"Not supported"*|*"Function not implemented"*) ;;
+			*"Operation not supported"*|*"Not supported"*|*"Function not implemented"*)
+				fail 5 "The volume does not support exclusive creation of the spheres file" ;;
 			*) fail 1 "could not create $reg: $link_error" ;;
 		esac
-		# No hard links here. Keep a copy to verify our no-clobber rename.
-		staged="$work/${work##*/}.new"
-		cp "$work/new" "$staged" || fail 1 "could not stage $reg"
-		[ "$(resolve_path "$2")" = "$reg" ] && [ ! -e "$reg" ] && [ ! -L "$reg" ] || fail 4 ""
-		if [ "$(uname -s)" = Darwin ]; then
-			mv -nh "$staged" "$reg"
-		else
-			mv -nT "$staged" "$reg"
-		fi || {
-			[ ! -e "$reg" ] && [ ! -L "$reg" ] || fail 4 ""
-			fail 1 "could not create $reg"
-		}
-		[ ! -e "$staged" ] || fail 4 ""
-		if [ ! -L "$reg" ] && [ -d "$reg" ] && cmp -s "$work/new" "$reg/${staged##*/}"; then
-			rm -f "$reg/${staged##*/}"
-		fi
-		[ "$(resolve_path "$2")" = "$reg" ] && [ -f "$reg" ] && cmp -s "$work/new" "$reg" || fail 4 ""
 	fi
 	exit 0
 fi

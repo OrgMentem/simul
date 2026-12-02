@@ -316,7 +316,7 @@ do
 		{"name":"source","also_use":["independent"]},
 		{"name":"source","also_use":["target"]},
 		{"name":"source","also_use":["survivor"]}]}]]
-	for _, change in { "unchanged", "reordered", "removed" } do
+	for _, change in { "unchanged", "reordered", "inserted", "removed", "ambiguous" } do
 		local original = J.decode(duplicates)
 		local node, at, refs = Spheres.remove(original, "target")
 		local next_tree = J.decode(J.encode(original))
@@ -324,10 +324,13 @@ do
 		local first, second = nodes[1], nodes[2]
 		if change == "reordered" then nodes[1], nodes[2] = second, first end
 		if change == "removed" then table.remove(nodes, 2) end
-		local why = Spheres.insert(next_tree, node, at, refs)
-		check("undo restores only to the exact duplicate entry: " .. change, why == nil
+		if change == "inserted" then table.insert(nodes, 1, (J.decode('{"name":"new"}'))) end
+		if change == "ambiguous" then table.insert(nodes, J.copy(second)) end
+		local why, skipped = Spheres.insert(next_tree, node, at, refs)
+		local missed = change == "removed" or change == "ambiguous"
+		check("undo restores only to the exact duplicate entry: " .. change, why == nil and skipped == (if missed then 1 else 0)
 			and table.concat(J.get(first, "also_use").items, ",") == "independent"
-			and table.concat(J.get(second, "also_use").items, ",") == (if change == "unchanged" then "target" else "")
+			and table.concat(J.get(second, "also_use").items, ",") == (if missed then "" else "target")
 			and (change ~= "removed" or table.concat(J.get(nodes[3], "also_use").items, ",") == "survivor"))
 	end
 end

@@ -540,4 +540,70 @@ do
 		and string.find(notices[1], legacy, 1, true) ~= nil and w.files[REG] == settled and w.runs == 0)
 end
 
+do
+	Store.reset()
+	local w = world(ENV)
+	local legacy = "/tmp/xdg/simul/areas.json" -- v1 source
+	local old = '{"version":1,"areas":[]}'
+	local work = "/tmp/migration"
+	w.files[legacy], w.files[work .. "/first"], w.files[work .. "/second"] = old, legacy, ""
+	local process, result, command
+	local reports = 0
+	w.io.hash = function(bytes) return bytes end
+	w.io.report = function() reports += 1 end
+	w.io.spawn = function(_, callbacks)
+		process = callbacks
+		return { write = function(_, value) command = value end }
+	end
+	Store.migrate(w.io, function(got) result = got end)
+	process.stdout("ready " .. work)
+	assert(command == "commit\n")
+	process.stdout("The volume does not support exclusive creation of the spheres file")
+	process.exit({ status = 5 })
+	check("the host records no_exclusive_create without reporting a migration",
+		result.effect == "refused" and result.reason == "migration_refused" and result.problems[1].code == "no_exclusive_create"
+		and reports == 0 and w.files[REG] == nil and w.files[legacy] == old)
+end
+
+do
+	local at, reply = 0, nil
+	local reads = {}
+	local io = { now = function() return at end, plugin_dir = "/plugin",
+		run = function(argv, opts: any, done)
+			assert(argv[3] == "--folders" and argv[4] == nil)
+			local paths = {}
+			for path in string.gmatch(opts.stdin, "([^%z]+)%z") do table.insert(paths, path) end
+			table.insert(reads, #paths)
+			if reply ~= nil then
+				done(reply)
+			else
+				local out = {}
+				for _, path in paths do table.insert(out, "/real" .. path .. "\0") end
+				done({ status = 0, stdout = table.concat(out) })
+			end
+		end }
+	local cache = Store.path_cache()
+	local batch = {}
+	for i = 1, 4000 do Store.lookup_path(cache, "/archive/" .. i, at, batch) end
+	Store.refresh_paths(io, cache, batch, false)
+	check("the resolver refreshes 4000 archived folders in bounded batches", #reads > 1
+		and math.max(table.unpack(reads)) < 4000 and cache.values["/archive/4000"] == "/real/archive/4000")
+	at += Store.PATH_MS
+	batch = {}
+	Store.lookup_path(cache, "/archive/1", at, batch)
+	Store.lookup_path(cache, "/archive/2", at, batch)
+	reply = { status = -1, stdout = "/changed/1\0/unfinished" }
+	Store.refresh_paths(io, cache, batch, false)
+	batch = {}
+	local first = Store.lookup_path(cache, "/archive/1", at, batch)
+	local second = Store.lookup_path(cache, "/archive/2", at, batch)
+	check("a timed-out batch updates the prefix and retries the old value of the omitted record",
+		first == "/changed/1" and second == "/real/archive/2" and #batch == 1 and batch[1] == "/archive/2")
+	reply = { status = 0, stdout = "\0" }
+	Store.refresh_paths(io, cache, batch, false)
+	batch = {}
+	check("an explicit empty record clears the old value and does not retry it immediately",
+		Store.lookup_path(cache, "/archive/2", at, batch) == nil and #batch == 0)
+end
+
 T.done()

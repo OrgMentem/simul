@@ -1,6 +1,5 @@
 import * as fs from "node:fs";
 import { normalize } from "./paths.ts";
-import { parseJsonSources } from "./json-text.ts";
 
 export type Raw = Record<string, unknown>;
 export type ItemKind = "model" | "provider" | "tool" | "skill" | "mcp" | "agent" | "extension";
@@ -27,7 +26,7 @@ export type SpheresFile =
 	| { present: false; reason: FileReason | "no file"; problems: Problem[] };
 
 export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-export const isMap = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isMap = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v) && !JSON.isRawJSON(v);
 export const array = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
 export const names = (v: unknown): string[] => [...new Set(array(v).filter((x): x is string => typeof x === "string" && x !== ""))];
 export const pointer = (part: string) => part.replaceAll("~", "~0").replaceAll("/", "~1");
@@ -157,7 +156,7 @@ export function spherePointer(file: Extract<SpheresFile, { present: true }>, nam
 }
 export function parseSpheresFile(text: string | null, home: string): SpheresFile {
 	if (text === null) return { present: false, reason: "no file", problems: [] };
-	try { return spheresFileFrom(parseJsonSources(text), home); }
+	try { return spheresFileFrom(JSON.parse(text), home); }
 	catch { return unavailable("invalid_file"); }
 }
 export function readSpheresFile(file: string, home: string): SpheresFile {

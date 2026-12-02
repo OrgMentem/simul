@@ -251,7 +251,7 @@ type SpherePolicy = {
 	state: "unavailable" | "degraded" | "applied" | "not_configured";
 	reason?: string;
 };
-type SpherePolicyBridge = SpherePolicy & { version: 1; modelAllowed(ref: string): boolean };
+type SpherePolicyBridge = SpherePolicy & { version: 1; modelAllowed(plain: string, routed?: string): boolean };
 const SPHERE_POLICY = Symbol.for("simul-spheres.policy");
 function spherePolicyBridge(): SpherePolicyBridge | undefined {
 	const bridge = (globalThis as typeof globalThis & { [SPHERE_POLICY]?: SpherePolicyBridge })[SPHERE_POLICY];
@@ -332,14 +332,13 @@ export function startSelection(pi: FeedApi, model: string): StartSelection {
 			const [base, suffix] = levelOf(selector);
 			const alias = base === "*" ? "default" : base.startsWith("@") ? base.slice(1)
 				: base.startsWith("pi/") ? base.slice(3) : null;
-			if (alias === null) {
+			const configured = alias === null ? null : str(scope?.getModelRole?.(alias));
+			if (alias === null || configured === null) {
 				selectors.push({ selector, aliasLevel });
 				continue;
 			}
-			// Never pass an unresolved alias to the live settings in ctx.models.resolve.
+			// Only a configured alias expands here. omp resolves other selectors at start.
 			if (depth >= START_ALIAS_DEPTH || seen.has(alias)) continue;
-			const configured = str(scope?.getModelRole?.(alias));
-			if (configured === null) continue;
 			seen.add(alias);
 			collect(configured, depth + 1, aliasLevel ?? (suffix === "inherit" ? undefined : suffix));
 			seen.delete(alias);
@@ -383,8 +382,9 @@ export async function startOn(pi: FeedApi, ctx: FeedCtx, start: { model: string 
 			const suffix = literal ? undefined : tail;
 			const provider = str(model?.provider), modelId = str(model?.id);
 			if (!model || provider === null || modelId === null) continue;
-			const id = format ? format(model as Parameters<typeof format>[0]) : `${provider}/${modelId}`;
-			if (policy && !policy.modelAllowed(id)) {
+			const plain = `${provider}/${modelId}`;
+			const routed = format ? format(model as Parameters<typeof format>[0]) : plain;
+			if (policy && !(routed === plain ? policy.modelAllowed(plain) : policy.modelAllowed(plain, routed))) {
 				denied = true;
 				continue;
 			}
@@ -396,7 +396,7 @@ export async function startOn(pi: FeedApi, ctx: FeedCtx, start: { model: string 
 			// for the new model may follow that entry).
 			const after = sm?.getBranch?.();
 			const written = Array.isArray(after) ? after.slice(from).map(obj).findLast(entry => entry?.type === "model_change") : undefined;
-			sm?.appendModelChange?.(str(written?.model) ?? id, role);
+			sm?.appendModelChange?.(str(written?.model) ?? routed, role);
 			const selectedLevel = aliasLevel ?? suffix;
 			if (level === null && selectedLevel !== undefined && selectedLevel !== "inherit") level = selectedLevel;
 			started = true;

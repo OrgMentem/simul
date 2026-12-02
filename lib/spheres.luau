@@ -795,7 +795,7 @@ local function rename_references(tree: any, old: string, new: string?)
 	rename_editor_references(tree, old, new)
 end
 
-type InboundUse = { source: any, at: number, indices: { number }, remaining: any, duplicate: boolean }
+type InboundUse = { source: any, indices: { number }, remaining: any, duplicate: boolean, ambiguous: boolean }
 export type RemovedReferences = { placements: { string }, uses: { InboundUse } }
 
 local function same_source(node: any, source: any): boolean
@@ -847,14 +847,30 @@ local function references(tree: any, name: string, removed_at: number): RemovedR
 						break
 					end
 				end
-				if not ambiguous then
-					table.insert(refs.uses, { source = source, at = if at < removed_at then at else at - 1,
-						indices = indices, remaining = remaining, duplicate = duplicate })
-				end
+				table.insert(refs.uses, { source = source, indices = indices, remaining = remaining,
+					duplicate = duplicate, ambiguous = ambiguous })
 			end
 		end
 	end
 	return refs
+end
+
+local function find_use(nodes: { any }, ref: InboundUse): any
+	if ref.ambiguous then return nil end
+	local exact, candidate, many = nil, nil, false
+	for _, node in nodes do
+		if not same_source(node, ref.source) then continue end
+		local uses = J.get(node, "also_use")
+		if J.equal(uses, ref.remaining) then
+			if exact ~= nil then return nil end
+			exact = uses
+		end
+		if candidate ~= nil then many = true end
+		candidate = uses
+	end
+	-- A unique source may have edits to other references. When there was a
+	-- duplicate, the recorded post-delete list identifies the exact entry.
+	return exact or (if not many and not ref.duplicate then candidate else nil)
 end
 
 -- Removes the sphere `name`: its node and where it was, for an undo.
@@ -869,14 +885,15 @@ function Spheres.remove(tree: any, name: string): (any, number?, RemovedReferenc
 	return node, i, refs
 end
 
--- Puts a removed sphere back at `at` (or the end). Nil, or why not: its name
--- or its projects folder is another sphere's now.
-function Spheres.insert(tree: any, node: any, at: number?, refs: RemovedReferences?): string?
+-- Puts a removed sphere back at `at` (or the end). Returns a refusal, if any,
+-- and the number of inbound references it could not restore.
+function Spheres.insert(tree: any, node: any, at: number?, refs: RemovedReferences?): (string?, number)
 	if Spheres.find(tree, J.get(node, "name")) ~= nil then
-		return "another sphere has its name now"
+		return "another sphere has its name now", 0
 	end
 	local items = sphere_nodes(tree)
 	local insert_at = math.clamp(at or (#items + 1), 1, #items + 1)
+	local skipped = 0
 	if refs then
 		local name = J.get(node, "name")
 		if #refs.placements > 0 then
@@ -888,28 +905,16 @@ function Spheres.insert(tree: any, node: any, at: number?, refs: RemovedReferenc
 			end
 		end
 		for _, ref in refs.uses do
-			local source = items[ref.at]
-			local uses = J.get(source, "also_use")
-			if same_source(source, ref.source) and J.is_arr(uses) and not table.find(uses.items, name) then
-				-- A duplicate with the same fields needs a distinct post-delete list.
-				local unchanged = J.equal(uses, ref.remaining)
-				if ref.duplicate and not unchanged then continue end
-				local ambiguous = false
-				for i, other in items do
-					if i ~= ref.at and same_source(other, ref.source)
-						and (not unchanged or J.equal(J.get(other, "also_use"), ref.remaining)) then
-						ambiguous = true
-						break
-					end
-				end
-				if not ambiguous then
-					for _, i in ref.indices do table.insert(uses.items, math.min(i, #uses.items + 1), name) end
-				end
+			local uses = find_use(items, ref)
+			if uses == nil then
+				skipped += 1
+			elseif not table.find(uses.items, name) then
+				for _, i in ref.indices do table.insert(uses.items, math.min(i, #uses.items + 1), name) end
 			end
 		end
 	end
 	table.insert(items, insert_at, node)
-	return nil
+	return nil, skipped
 end
 
 -- A person renames a sphere: the `from` mark goes (§6). Nil, or why not.

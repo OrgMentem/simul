@@ -413,7 +413,7 @@ do
 				assert(opts.stdin == marker .. "\0")
 				pending = done
 			else
-				done({ status = 0, stdout = argv[4] .. "\0" })
+				done({ status = 0, stdout = opts.stdin })
 			end
 		end },
 	}
@@ -427,13 +427,13 @@ do
 	local closed = { ["/closed"] = { { file = "past.jsonl", title = "old", at = NOW } } }
 	Search.refresh(roster, closed, nil, NOW, true)
 	check("an unresolved marker leaves the closed session in Other", roster.focus_past["/closed"] == closed["/closed"]
-		and not Search.Focus.needs_projection(roster, NOW * 1000))
+		and not Search.Focus.refresh_folders(roster, NOW * 1000))
 	pending({ status = 0, stdout = marker .. "\0" })
-	local due = Search.Focus.needs_projection(roster, NOW * 1000)
-	if due then Search.refresh(roster, closed, nil, NOW, true) end
+	local due = Search.Focus.refresh_folders(roster, NOW * 1000)
+	if due then Search.refresh(roster, closed, nil, NOW, false) end
 	check("a resolved marker schedules projection of a closed session without new data", due
 		and roster.focus_past["/closed"] == nil and roster.focus_folders.folders["/closed"][1] == "marked"
-		and not Search.Focus.needs_projection(roster, NOW * 1000))
+		and not Search.Focus.refresh_folders(roster, NOW * 1000))
 	env.tern = original_tern
 	store_env.tern = original_store_tern
 end

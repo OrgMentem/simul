@@ -100,7 +100,7 @@ test("CLI readers do not migrate, but edit creates a v2 file before opening the 
 	expect(fs.readFileSync(source, "utf8")).toBe(legacy);
 }));
 
-test("migration preserves the exact values of untouched metadata", () => scratch(async (dir, file, source) => {
+test("migration preserves the exact number text in untouched metadata", () => scratch(async (dir, file, source) => {
 	const text = legacy.replace('"owner":"tools"', '"owner":"tools","count":9007199254740993,"editors":{"simul":{"scale":1.0}}')
 		.replace('"paths"', '"extra":[1.0,"\\u0041"],"paths"');
 	fs.writeFileSync(source, text);
@@ -108,7 +108,7 @@ test("migration preserves the exact values of untouched metadata", () => scratch
 	const output = fs.readFileSync(file, "utf8");
 	expect(output).toContain('"count": 9007199254740993');
 	expect(output).toContain('"scale": 1.0');
-	expect(output).toMatch(/"extra": \[\s+1\.0,\s+"\\u0041"\s+\]/);
+	expect(output).toMatch(/"extra": \[\s+1\.0,\s+"A"\s+\]/);
 }));
 
 test("a retained v1 entry drops the v2 also_use field", () => {
@@ -146,7 +146,7 @@ test("migration refuses a destination retargeted after it discovers the locks", 
 	} finally { if (child.exitCode === null) child.kill(); }
 }));
 
-for (const scenario of ["hard-link race", "rename race", "rename without a competitor"])
+for (const scenario of ["hard-link race", "unsupported hard link", "unsupported hard link with a dangling destination"])
 	test(`migration publication: ${scenario}`, () => scratch(async (dir, file, source) => {
 		const result = Bun.spawnSync([process.execPath, "-e", `
 			const fs = require("node:fs");
@@ -154,30 +154,27 @@ for (const scenario of ["hard-link race", "rename race", "rename without a compe
 			const competing = '{"version":2,"spheres":[],"owner":"hand"}';
 			const link = fs.linkSync;
 			fs.linkSync = (temp, target) => {
+				if (${scenario === "unsupported hard link with a dangling destination"}) fs.symlinkSync("other-file", target);
 				if (${scenario !== "hard-link race"}) throw Object.assign(new Error("unsupported"), { code: "ENOTSUP" });
 				fs.writeFileSync(target, competing);
 				link(temp, target);
 			};
-			if (${scenario === "rename race"}) {
-				const spawn = Bun.spawnSync.bind(Bun);
-				Bun.spawnSync = (command, ...args) => {
-					if (command[0] === "mv") fs.writeFileSync(file, competing);
-					return spawn(command, ...args);
-				};
-			}
 			// Load the writer after installing the link failure.
 			const { migrateSpheresFile } = await import(${JSON.stringify(modulePath)});
-			console.log(migrateSpheresFile(file, [source], home).effect);
+			console.log(JSON.stringify(migrateSpheresFile(file, [source], home)));
 		`, file, source, dir]);
 		expect(result.exitCode).toBe(0);
-		if (scenario === "rename without a competitor") {
-			expect(result.stdout.toString().trim()).toBe("written");
-			expect(JSON.parse(fs.readFileSync(file, "utf8"))).toMatchObject({ version: 2, spheres: [{ name: "source" }] });
-		} else {
-			expect(result.stdout.toString().trim()).toBe("existing");
+		const migrated = JSON.parse(result.stdout.toString());
+		if (scenario === "hard-link race") {
+			expect(migrated.effect).toBe("existing");
 			expect(fs.readFileSync(file, "utf8")).toBe('{"version":2,"spheres":[],"owner":"hand"}');
+		} else {
+			expect(migrated).toMatchObject({ effect: "refused", file: { reason: "migration_refused", problems: [{ code: "no_exclusive_create", at: "" }] } });
+			if (scenario === "unsupported hard link") expect(fs.existsSync(file)).toBe(false);
+			else expect(fs.readlinkSync(file)).toBe("other-file");
 		}
-		expect(fs.readdirSync(path.dirname(file)).sort()).toEqual([path.basename(source), path.basename(file)]);
+		expect(fs.readFileSync(source, "utf8")).toBe(legacy);
+		expect(fs.readdirSync(path.dirname(file)).filter(name => name !== path.basename(file))).toEqual([path.basename(source)]);
 	}));
 
 test("import merges a null-root sphere by its first folder and keeps its numeric text", () => scratch(async (dir, file, _source, env) => {
@@ -220,8 +217,8 @@ test("the installer replaces v1 links but refuses a v1 regular file", () => scra
 	// The names installed by the v1 release.
 	const oldExt = path.join(extensions, "agent-areas.ts"), oldBin = path.join(bin, "agent-areas");
 	fs.writeFileSync(oldExt, "keep");
-	const knownBin = "../.local/share/agent-areas/current/other-cli";
-	const knownExt = "../release/agent-areas/extension/agent-areas.ts";
+	const knownBin = "../.local/share/agent-areas/current/agent-areas/bin/agent-areas";
+	const knownExt = "../.local/share/tern-plugins/simul/versions/0.319.1/agent-areas/extension/agent-areas.ts";
 	fs.symlinkSync(knownBin, oldBin);
 	const install = (extra: Record<string, string> = {}) => Bun.spawnSync(["sh", installer],
 		{ env: { ...process.env, HOME: dir, OMP_EXTENSIONS_DIR: extensions, SIMUL_BIN_DIR: bin, ...extra } });
@@ -236,6 +233,10 @@ test("the installer replaces v1 links but refuses a v1 regular file", () => scra
 	expect(fs.readlinkSync(oldBin)).toBe(knownBin);
 	expect(fs.readdirSync(extensions)).toEqual([path.basename(oldExt)]);
 	expect(fs.readdirSync(bin)).toEqual([path.basename(oldBin)]);
+	fs.unlinkSync(oldExt);
+	fs.symlinkSync("../release/agent-areas/extension/agent-areas.ts", oldExt);
+	expect(install().exitCode).toBe(1);
+	expect(fs.readlinkSync(oldExt)).toBe("../release/agent-areas/extension/agent-areas.ts");
 	fs.unlinkSync(oldExt);
 	fs.symlinkSync(knownExt, oldExt);
 
@@ -261,6 +262,25 @@ test("the installer replaces v1 links but refuses a v1 regular file", () => scra
 	expect(fs.readlinkSync(currentBin)).toBe("previous-cli");
 	expect(fs.readdirSync(extensions).sort()).toEqual([path.basename(oldExt), path.basename(currentExt)].sort());
 	expect(fs.readdirSync(bin).sort()).toEqual([path.basename(oldBin), path.basename(currentBin)].sort());
+	const signalHook = path.join(dir, "send-signal.cjs");
+	fs.writeFileSync(signalHook, `
+		const fs = require("node:fs"), path = require("node:path");
+		const rename = fs.renameSync;
+		fs.renameSync = (from, to) => {
+			rename(from, to);
+			if (path.basename(from) === "new" && to === ${JSON.stringify(currentExt)})
+				process.kill(process.ppid, process.env.INSTALL_SIGNAL);
+		};
+	`);
+	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+		const stopped = install({ BUN_OPTIONS: `--preload ${signalHook}`, INSTALL_SIGNAL: signal });
+		expect(stopped.exitCode).not.toBe(0);
+		expect(stopped.stderr.toString()).toContain("installation interrupted");
+		expect(fs.readlinkSync(oldExt)).toBe(knownExt);
+		expect(fs.readlinkSync(oldBin)).toBe(knownBin);
+		expect(fs.readlinkSync(currentExt)).toBe("previous-extension");
+		expect(fs.readlinkSync(currentBin)).toBe("previous-cli");
+	}
 	const result = install();
 	expect(result.exitCode).toBe(0);
 	expect(result.stdout.toString()).toContain(`removed ${oldExt}`);

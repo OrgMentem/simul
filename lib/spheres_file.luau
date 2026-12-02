@@ -282,12 +282,7 @@ end
 -- helper times out before it finishes the rest of the batch.
 local function real_paths(io: Io, paths: { string }, markers: boolean, done: ({ [string]: string | false }) -> ())
 	local argv = command(io, if markers then "--markers" else "--folders")
-	local opts: any = { timeout_ms = 3000 }
-	if markers then
-		opts.stdin = table.concat(paths, "\0") .. "\0"
-	else
-		for _, path in paths do table.insert(argv, path) end
-	end
+	local opts = { timeout_ms = 3000, stdin = table.concat(paths, "\0") .. "\0" }
 	local ok = pcall(io.run, argv, opts, function(result: any)
 		local out: { [string]: string | false } = {}
 		if type(result.stdout) == "string" then
@@ -310,6 +305,7 @@ export type PathCache = {
 	pending: { [string]: boolean },
 }
 Store.PATH_MS = 15000
+local PATH_BATCH = 512
 
 function Store.path_cache(): PathCache
 	return { values = {}, until_at = {}, pending = {} }
@@ -324,20 +320,30 @@ function Store.lookup_path(cache: PathCache, path: string, now: number, batch: {
 end
 
 function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, markers: boolean, changed: (() -> ())?)
-	if #batch == 0 then return end
-	real_paths(io, batch, markers, function(found)
-		local at = io.now() + Store.PATH_MS
-		local dirty = false
-		for _, path in batch do
-			local value, old = found[path], cache.values[path]
-			cache.pending[path] = nil
-			cache.values[path] = value
-			cache.until_at[path] = if value ~= nil then at else nil
-			local default = if markers then false else path
-			if (value or default) ~= (old or default) then dirty = true end
-		end
-		if dirty and changed then changed() end
-	end)
+	local start = 1
+	local function next_batch()
+		if start > #batch then return end
+		local last = math.min(start + PATH_BATCH - 1, #batch)
+		local paths: { string } = if last == #batch and start == 1 then batch else table.move(batch, start, last, 1, {})
+		start = last + 1
+		real_paths(io, paths, markers, function(found)
+			local at = io.now() + Store.PATH_MS
+			local dirty = false
+			for _, path in paths do
+				local value = found[path]
+				cache.pending[path] = nil
+				-- An absent record did not finish. Keep its old value and retry.
+				if value == nil then continue end
+				local old = cache.values[path]
+				cache.values[path], cache.until_at[path] = value, at
+				local default = if markers then false else path
+				if (value or default) ~= (old or default) then dirty = true end
+			end
+			if dirty and changed then changed() end
+			next_batch()
+		end)
+	end
+	next_batch()
 end
 
 function Store.migrate(io: Io, done: ((Migration) -> ())?)
@@ -450,6 +456,10 @@ function Store.migrate(io: Io, done: ((Migration) -> ())?)
 					finish(result)
 				elseif exit.status == 4 and tries < Store.TRIES then
 					start(tries + 1)
+				elseif exit.status == 5 then
+					local rejected = refusal("migration_refused", error_line or "The volume does not support exclusive creation of the spheres file")
+					rejected.problems = { { code = "no_exclusive_create", at = "" } }
+					finish(rejected)
 				else
 					finish(refusal("migration_refused", "Simul cannot migrate the spheres file: "
 						.. (if exit.status == 3 then "a file lock is held by " .. (error_line or "another process")

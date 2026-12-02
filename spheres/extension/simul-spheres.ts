@@ -9,7 +9,6 @@ import * as path from "node:path";
 import { isMainThread, threadId } from "node:worker_threads";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
-import { splitUpstreamRouting } from "@oh-my-pi/pi-coding-agent/config/model-selector";
 import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { injectOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
 import { discoverExtensionPaths, importExtensionModule } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
@@ -24,6 +23,7 @@ import {
 } from "../src/index.ts";
 import { modelName, roleResolver } from "./roles.ts";
 import { readWorkerStartup, removeWorkerStartup, writeWorkerStartup, type WorkerStartup, type WorkerTools } from "./worker-startup.ts";
+import type { ItemDecision } from "../src/plan.ts";
 
 const STATE = Symbol.for("simul-spheres.startup");
 const WORKER_POLICY = "SIMUL_SPHERES_TOOL_POLICY";
@@ -194,11 +194,18 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		// A child writes no setting: the root's overrides already reach it, and a later narrowing
 		// (brief 3) must not be put back.
 		if (role === "worker") {
-			const snapshot = readWorkerStartup();
+			if (isolated) {
+				const fixed = plan();
+				if (fixed.plan) registerFixedTools(pi, fixed.spheresFile, fixed.plan);
+				trace({ role, cwd, start, status: fixed.plan ? "applied" : fixed.spheresFile.present ? "failed" : fixed.spheresFile.reason, wrote: [], bound: [] });
+				return;
+			}
+			const cache: Parameters<typeof readWorkerStartup>[0] = {};
+			let snapshot = readWorkerStartup(cache);
 			const status = snapshot?.status ?? process.env.SIMUL_SPHERES_STARTUP ?? "unknown";
 			let modules: string[] = [];
 			let tools: WorkerTools | undefined;
-			if (status === "applied" && !isolated) {
+			if (status === "applied") {
 				if (snapshot) {
 					modules = snapshot.modules ?? [];
 					tools = snapshot.tools;
@@ -209,14 +216,17 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 				} catch { /* An incomplete fallback cannot grant access. */ }
 			}
 			await bind(pi, modules, cwd);
-			const fixed = isolated && status === "applied" ? plan() : null;
-			if (fixed?.plan) registerFixedTools(pi, fixed.spheresFile, fixed.plan);
-			else if (tools) registerFixedTools(pi, spheresFileFrom({ version: 2, spheres: [], lists: tools.lists }, HOME), tools);
-			else if (status !== "failed" && status !== "no spheres file") {
-				const reason = "simul-spheres: the worker tool policy is unavailable";
-				pi.logger.warn(reason);
-				pi.on("session_start", async () => { await pi.setActiveTools([]); });
-				pi.on("tool_call", () => ({ block: true, reason }));
+			if (tools || (status !== "failed" && status !== "no spheres file")) {
+				let file = tools && spheresFileFrom({ version: 2, spheres: [], lists: tools.lists }, HOME);
+				registerToolChecks(pi, id => tools && file
+					? itemDecision(file, tools.allow, tools.deny, { kind: "tool", id })
+					: { open: false, reason: "deny", list: null }, () => {
+						const current = readWorkerStartup(cache);
+						if (!current?.tools || current === snapshot) return;
+						snapshot = current;
+						tools = current.tools;
+						file = spheresFileFrom({ version: 2, spheres: [], lists: tools.lists }, HOME);
+					});
 			}
 			trace({ role, cwd, start, status, wrote: [], bound: modules });
 			return;
@@ -267,7 +277,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		published = tree?.state;
 		bridges[POLICY_BRIDGE] = {
 			version: 1, binding, cwd, ...state.policyState,
-			modelAllowed: ref => !rule || !live || modelAllowed({ plain: splitUpstreamRouting(ref)?.base ?? ref, routed: ref }, rule),
+			modelAllowed: (plain, routed) => !rule || !live || modelAllowed({ plain, routed: routed ?? plain, verbatimPlain: true }, rule),
 		};
 	};
 	// Two sets (dev/spheres/design-history.md "The touch rule" §4): the attach set, and the policy set that a touch replaces.
@@ -479,15 +489,20 @@ function globModel(spec: string, models: readonly ModelRef[]): ModelRef | undefi
 }
 
 function registerFixedTools(pi: ExtensionAPI, file: SpheresFile, { allow, deny }: Pick<Plan, "allow" | "deny">): void {
-	const decide = (id: string) => itemDecision(file, allow, deny, { kind: "tool", id });
+	registerToolChecks(pi, id => itemDecision(file, allow, deny, { kind: "tool", id }));
+}
+
+function registerToolChecks(pi: ExtensionAPI, decide: (id: string) => ItemDecision, refresh?: () => void): void {
 	pi.on("session_start", async () => {
+		refresh?.();
 		const active = pi.getActiveTools();
 		const kept = active.filter(id => decide(id).open);
 		if (kept.length !== active.length) await pi.setActiveTools(kept);
 	});
 	pi.on("tool_call", event => {
+		refresh?.();
 		const d = decide(event.toolName);
-		if (!d.open) return { block: true, reason: `simul-spheres: ${event.toolName} is closed by list ${d.list} (${d.reason})` };
+		if (!d.open) return { block: true, reason: d.list === null ? "simul-spheres: the worker tool policy is unavailable" : `simul-spheres: ${event.toolName} is closed by list ${d.list} (${d.reason})` };
 	});
 }
 

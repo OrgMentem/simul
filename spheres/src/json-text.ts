@@ -55,70 +55,14 @@ export function layoutJson(text: string, pointer = false): { text: string; dupli
 	return { text: `${out}\n`, duplicates };
 }
 
-// Keep original lexemes out of the parsed values so policy and merge code use ordinary values.
-type Source = { value: unknown; source: string; get?: () => unknown };
-const sources = new WeakMap<object, Map<string, Source>>();
-
-function originalSource(object: object, key: string): Source | undefined {
-	const entry = sources.get(object)?.get(key);
-	return entry?.get && Object.getOwnPropertyDescriptor(object, key)?.get !== entry.get ? undefined : entry;
+/** Keep a non-round-tripping number with its JSON text on the writer path only. */
+export function parseWriterJson(text: string): unknown {
+	return JSON.parse(text, (_key, value, context?: { source: string }) =>
+		typeof value === "number" && context && context.source !== JSON.stringify(value) ? JSON.rawJSON(context.source) : value);
 }
 
-/** An assignment is a write even when JavaScript rounds both values to the same number. */
-export function trackJsonWrites(value: unknown): void {
-	if (value === null || typeof value !== "object") return;
-	for (const child of Object.values(value)) trackJsonWrites(child);
-	const fields = sources.get(value);
-	if (!fields) return;
-	for (const [key, entry] of fields) {
-		const get = () => entry.value;
-		fields.set(key, { ...entry, get });
-		Object.defineProperty(value, key, {
-			enumerable: true, configurable: true, get,
-			set(next) {
-				Object.defineProperty(this, key, { value: next, enumerable: true, configurable: true, writable: true });
-				fields.delete(key);
-			},
-		});
-	}
-}
-
-export function parseJsonSources(text: string): unknown {
-	return JSON.parse(text, function (this: object, key: string, value: unknown, context?: { source: string }) {
-		if (typeof context?.source === "string" && typeof value !== "boolean" && value !== null && context.source !== JSON.stringify(value)) {
-			let fields = sources.get(this);
-			if (!fields) sources.set(this, fields = new Map());
-			fields.set(key, { value, source: context.source });
-		}
-		return value;
-	});
-}
-
-/** Carry the source of each unchanged scalar through an object or array copy. */
-export function copyJsonSources(keys: object, target: object, from = keys): void {
-	const fields = sources.get(from);
-	if (!fields || from === target) return;
-	for (const key of fields.keys()) {
-		const entry = originalSource(from, key);
-		if (!entry || !Object.hasOwn(keys, key) || !Object.hasOwn(target, key) || !Object.is(entry.value, Reflect.get(target, key))) continue;
-		let dest = sources.get(target);
-		if (!dest) sources.set(target, dest = new Map());
-		if (!dest.has(key)) dest.set(key, { source: entry.source, value: entry.value });
-	}
-}
-
-export function stringifyJsonSources(value: unknown, space?: number): string {
-	return JSON.stringify(value, function (this: object, key, current) {
-		const entry = originalSource(this, key);
-		if (entry && Object.is(entry.value, current)) return JSON.rawJSON(entry.source);
-		return current;
-	}, space);
-}
-
-export function copyUnchangedJsonSources(original: unknown, copy: unknown): void {
-	if (original === copy || original === null || typeof original !== "object" || copy === null || typeof copy !== "object") return;
-	if (Array.isArray(original) !== Array.isArray(copy)) return;
-	copyJsonSources(original, copy);
-	for (const key of Object.keys(copy)) if (Object.hasOwn(original, key))
-		copyUnchangedJsonSources(Reflect.get(original, key), Reflect.get(copy, key));
+/** Interpret a known numeric field without changing its spelling in the object. */
+export function numericValue(value: unknown): unknown {
+	if (JSON.isRawJSON(value) && value && typeof value === "object" && "rawJSON" in value) return Number(value.rawJSON);
+	return value;
 }

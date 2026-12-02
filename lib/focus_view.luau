@@ -324,11 +324,6 @@ function V.others(others: { C.Other }, view: { string }?): { C.Other }
 	return out
 end
 
-function V.needs_projection(roster: any, now: number): boolean
-	local cache = roster.focus_folders
-	return cache ~= nil and (cache.dirty == true or (cache.check_at or math.huge) <= now)
-end
-
 -- Called by derive_search at list/past/layer changes, never ctx_of/render.
 -- The spheres file travels with the list: a render cannot mix two spheres file reads.
 function V.prepare(roster: any, past: any, layers: any)
@@ -343,6 +338,7 @@ function V.prepare(roster: any, past: any, layers: any)
 		roster.focus_folders = cache
 	end
 	cache.dirty = nil
+	cache.past, cache.layers = past, layers
 	local spheres = table.clone(list.folder_spheres or {})
 	local t: any = tern
 	local fs = if t then t.fs else nil
@@ -410,6 +406,23 @@ function V.prepare(roster: any, past: any, layers: any)
 			cache.dirty = true
 		end)
 	end
+end
+
+-- Refresh the folder cache without changing the roster's projection. The
+-- caller needs to project again only if a folder's display sphere changed.
+function V.refresh_folders(roster: any, now: number): boolean
+	local cache = roster.focus_folders
+	if cache == nil or (not cache.dirty and (cache.check_at or math.huge) > now) then return false end
+	local previous = cache.folders
+	V.prepare(roster, cache.past, cache.layers)
+	local current = roster.focus_folders.folders
+	for cwd, names in previous do
+		if not V.same(names, current[cwd]) then return true end
+	end
+	for cwd in current do
+		if previous[cwd] == nil then return true end
+	end
+	return false
 end
 
 function V.past(past: any, folders: any, view: { string }?, ui: C.Ui?): any

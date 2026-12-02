@@ -476,4 +476,24 @@ do
 		and #J.get(Spheres.find(t, "paper"), "also_use").items == 0 and Spheres.editor_value(t, "repos:work") == nil)
 end
 
+do
+	files[REG] = [[{"version":2,"owner":"tools","spheres":[{"name":"target"},{"name":"source","also_use":["target"]}]}]]
+	Store.forget()
+	local editor = ctx_of(nil)
+	local notices = {}
+	local test_io: any = io
+	test_io.warn = function(message) table.insert(notices, message) end
+	B.act(editor, nil, "bx-del", "1", function() end)
+	local newer = tree()
+	assert(Spheres.rename(newer, "source", "replacement") == nil)
+	files[REG] = J.encode(newer)
+	B.act(editor, nil, "bx-undo", nil, function() end)
+	local restored = tree()
+	check("undo warns about a missing source without modifying its replacement",
+		Spheres.find(restored, "target") ~= nil and #notices == 1
+		and string.find(notices[1], "no unique source", 1, true) ~= nil
+		and #J.get(Spheres.find(restored, "replacement"), "also_use").items == 0)
+	test_io.warn = nil
+end
+
 T.done()

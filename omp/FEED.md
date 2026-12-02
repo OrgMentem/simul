@@ -774,11 +774,14 @@ Two omp facts (omp 19.2.1, probed 2026-11-28) make the flags wrong for a pane:
 | Failure | No selector resolves or has a key: omp runs its default model, and a warning in the pane says so. |
 
 The feed captures the requested role's selectors when its factory runs,
-before `session_start` handlers can rewrite the role. When the version 1
-sphere policy bridge is present, the feed checks the resolved candidates in
-that original order. It uses omp's model identifier, including an
-`@upstream` pin and any suffix that belongs to the model ID, without the
-thinking level. The feed skips denied candidates before calling
+before `session_start` handlers can rewrite the role. It expands nested
+aliases from the same settings and skips missing aliases, cycles, and
+chains deeper than 16 aliases. When the version 1 sphere policy bridge is
+present, the feed checks the resolved candidates in the captured order.
+It uses omp's model identifier with any `@upstream` pin and any suffix
+that belongs to the model ID. It omits the thinking level.
+The bridge separates the pin at the last `@`, so an `@` in the model ID stays.
+The feed skips denied candidates before calling
 `pi.setModel`. If the policy denies all resolved candidates, the feed sets
 no model and warns in the pane. The policy extension can correct the model
 in `before_agent_start`. Without the bridge, model selection works as above.

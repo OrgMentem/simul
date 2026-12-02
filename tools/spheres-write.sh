@@ -3,6 +3,7 @@
 # Usage: spheres-write.sh REG LOCK TMP present|absent (stdin: prior text)
 #        spheres-write.sh --migrate REG LEGACY1 LEGACY2
 #        spheres-write.sh --folders DIR ...
+#        spheres-write.sh --markers (stdin: NUL-separated paths)
 # Exit: 0 complete; 3 held (stdout: pid); 4 changed; 1 error (stdout: cause).
 PATH=/usr/bin:/bin
 tmp= work= held= lock=
@@ -116,6 +117,20 @@ if [ "$1" = --folders ]; then
 	exit 0
 fi
 
+if [ "$1" = --markers ]; then
+	shift
+	# One process for all paths. Flush each result so a timeout keeps the prefix.
+	exec perl -MCwd=abs_path -e '
+		$| = 1;
+		local $/ = "\0";
+		while (defined(my $path = <STDIN>)) {
+			chomp $path;
+			my $real = -e $path ? abs_path($path) : undef;
+			print($real // "", "\0");
+		}
+	'
+fi
+
 trap release EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -148,10 +163,30 @@ if [ "$1" = --migrate ]; then
 	[ "$choice" != abort ] || exit 0
 	[ "$choice" = commit ] && [ -f "$work/new" ] || fail 1 "no migrated text"
 	[ "$(resolve_path "$2")" = "$reg" ] || fail 4 ""
-	link "$work/new" "$reg" 2>/dev/null || {
-		[ -e "$reg" ] || [ -L "$reg" ] || fail 1 "could not create $reg"
-		fail 4 ""
-	}
+	if ! link_error=$(LC_ALL=C link "$work/new" "$reg" 2>&1); then
+		[ ! -e "$reg" ] && [ ! -L "$reg" ] || fail 4 ""
+		case $link_error in
+			*"Operation not supported"*|*"Not supported"*|*"Function not implemented"*) ;;
+			*) fail 1 "could not create $reg: $link_error" ;;
+		esac
+		# No hard links here. Keep a copy to verify our no-clobber rename.
+		staged="$work/${work##*/}.new"
+		cp "$work/new" "$staged" || fail 1 "could not stage $reg"
+		[ "$(resolve_path "$2")" = "$reg" ] && [ ! -e "$reg" ] && [ ! -L "$reg" ] || fail 4 ""
+		if [ "$(uname -s)" = Darwin ]; then
+			mv -nh "$staged" "$reg"
+		else
+			mv -nT "$staged" "$reg"
+		fi || {
+			[ ! -e "$reg" ] && [ ! -L "$reg" ] || fail 4 ""
+			fail 1 "could not create $reg"
+		}
+		[ ! -e "$staged" ] || fail 4 ""
+		if [ ! -L "$reg" ] && [ -d "$reg" ] && cmp -s "$work/new" "$reg/${staged##*/}"; then
+			rm -f "$reg/${staged##*/}"
+		fi
+		[ "$(resolve_path "$2")" = "$reg" ] && [ -f "$reg" ] && cmp -s "$work/new" "$reg" || fail 4 ""
+	fi
 	exit 0
 fi
 

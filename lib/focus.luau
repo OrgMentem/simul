@@ -152,7 +152,8 @@ local F = {}
 F.current = nil :: any
 local spheres_file_key: string? = nil
 local which_cache: { [string]: { string } } = {}
-local folder_cache: { [string]: { string } } = {}
+type FolderHit = { names: { string }, counterpart: string? }
+local folder_cache: { [string]: FolderHit } = {}
 local runtime_io: any = nil
 local focus_text: string? = nil
 local focus_blocked: string? = nil
@@ -160,60 +161,29 @@ local focus_value: any = nil
 local focus_off = false
 local file_checked: string? = nil
 local file_valid = false
-local aliases: { [string]: string } = {}
-local pending_aliases: { [string]: boolean } = {}
-local marker_aliases: { [string]: string } = {}
-local pending_markers: { [string]: boolean } = {}
+local aliases = Store.path_cache()
+local marker_aliases = Store.path_cache()
 local config_input: Spheres.SpheresFile? = nil
 local config_real: Spheres.SpheresFile? = nil
+local config_paths: { string } = {}
 local focus_source: string? = nil
 
--- Tern's file API does not expose real paths. Resolve new paths as a batch,
--- then recheck their membership on the next poll.
-local function request_aliases(io: any, folders: { string })
-	if #folders == 0 then return end
-	Store.real_folders(io, folders, function(found)
-		local changed = false
-		for _, folder in folders do
-			pending_aliases[folder] = nil
-			local value = found[folder] or folder
-			aliases[folder] = value
-			if value ~= folder then changed = true end
-		end
-		if changed then which_cache, folder_cache, config_real = {}, {}, nil end
-	end)
+local function aliases_changed()
+	which_cache, folder_cache, config_real = {}, {}, nil
 end
 
-local function collect(reg: Spheres.SpheresFile, cwd: string?, folders: { string })
-	if reg.present and cwd ~= nil and cwd ~= "" and aliases[cwd] == nil and not pending_aliases[cwd] then
-		pending_aliases[cwd] = true
-		table.insert(folders, cwd)
-	end
+local function collect(reg: Spheres.SpheresFile, path: string?, now: number, batch: { string })
+	if reg.present and path ~= nil and path ~= "" then Store.lookup_path(aliases, path, now, batch) end
 end
 
-local function marker_resolver(paths: { string }): (string) -> string?
-	return function(path)
-		if not pending_markers[path] then
-			pending_markers[path] = true
-			table.insert(paths, path)
-		end
-		return marker_aliases[path]
-	end
-end
-
-local function request_markers(io: any, paths: { string })
-	if #paths == 0 then return end
-	Store.real_folders(io, paths, function(found)
-		for _, path in paths do
-			marker_aliases[path], pending_markers[path] = found[path], nil
-		end
-	end)
+local function marker_resolver(now: number, batch: { string }): (string) -> string?
+	return function(path) return Store.lookup_path(marker_aliases, path, now, batch) end
 end
 
 local function display(cwd: string, counterpart: string?, reg: Spheres.SpheresFile, fs: any, roots: { [string]: Spheres.RootFacts }, marker_path: ((string) -> string?)?): { string }
 	if #reg.spheres == 0 then return {} end
-	local path = aliases[cwd] or cwd
-	local primary = if counterpart then aliases[counterpart] or counterpart else nil
+	local path = aliases.values[cwd] or cwd
+	local primary = if counterpart then aliases.values[counterpart] or counterpart else nil
 	return Spheres.display_names(Spheres.project_facts(path, primary, fs, reg, roots, marker_path), reg, reg.home)
 end
 
@@ -256,15 +226,18 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 	local awaiting: { string } = {}
 	local roots: { [string]: Spheres.RootFacts } = {}
 	local runtime = io == runtime_io
-	local function resolve(path: string): string?
-		collect(reg, path, awaiting)
-		return aliases[path]
-	end
+	local now = if runtime then io.now() else 0
 	local markers: { string } = {}
-	local marker_path = if runtime then marker_resolver(markers) else nil
+	local marker_path = if runtime then marker_resolver(now, markers) else nil
 	if runtime then
 		if config_input ~= reg or config_real == nil then
-			config_input, config_real = reg, Spheres.canonical(reg, resolve)
+			config_paths = {}
+			config_input, config_real = reg, Spheres.canonical(reg, function(path)
+				table.insert(config_paths, path)
+				return Store.lookup_path(aliases, path, now, awaiting)
+			end)
+		else
+			for _, path in config_paths do Store.lookup_path(aliases, path, now, awaiting) end
 		end
 		reg = config_real :: Spheres.SpheresFile
 	end
@@ -273,13 +246,13 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 		if locals ~= nil and locals[agent.pane] ~= true then
 			spheres[agent.pane] = {}
 		else
+			if runtime then
+				collect(reg, agent.cwd, now, awaiting)
+				collect(reg, agent.home, now, awaiting)
+			end
 			local anchor = (agent.cwd or "") .. "\0" .. (agent.home or "")
 			local hit = used[anchor] or (if dynamic then nil else which_cache[anchor])
 			if hit == nil then
-				if runtime then
-					collect(reg, agent.cwd, awaiting)
-					collect(reg, agent.home, awaiting)
-				end
 				hit = display(agent.cwd or "", agent.home, reg, io.fs, roots, marker_path)
 			end
 			spheres[agent.pane] = hit
@@ -287,8 +260,6 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 		end
 	end
 	which_cache = used
-	request_aliases(io, awaiting)
-	request_markers(io, markers)
 	local path = F.path(io.getenv)
 	local ok, text = false, nil
 	if path ~= nil then ok, text = pcall(io.fs.read, path, 64 * 1024) end
@@ -329,7 +300,10 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 			direct = direct, unknown = unknown, source = source, blocked = blocked,
 		}
 	end
-	F.current = { spheres = spheres, focus = focus_value, spheres_file = key, home = home, reg = reg, fs = io.fs, roots = roots, real = runtime, dynamic = dynamic }
+	F.current = {
+		spheres = spheres, focus = focus_value, spheres_file = key, home = home, reg = reg, fs = io.fs,
+		roots = roots, real = runtime, dynamic = dynamic, now = now, paths = awaiting, markers = markers,
+	}
 end
 
 -- Keep the raw snapshot and its visible projection together. Rows stay shared,
@@ -357,30 +331,36 @@ function F.folders(places: { any }, background: { any }, anchor: (string) -> str
 	local snapshot = F.current
 	if snapshot == nil then return end
 	local out: { [string]: { string } } = {}
-	local awaiting: { string } = {}
-	local markers: { string } = {}
-	local marker_path = if snapshot.real then marker_resolver(markers) else nil
+	local used: { [string]: FolderHit } = {}
+	local marker_path = if snapshot.real then marker_resolver(snapshot.now, snapshot.markers) else nil
 	for _, rows in { places, background } do
 		for _, row in rows do
 			local cwd = row.cwd
 			if type(cwd) == "string" and out[cwd] == nil then
 				local hit = if snapshot.dynamic then nil else folder_cache[cwd]
-				if hit == nil then
-					local counterpart = anchor(cwd)
-					if snapshot.real then
-						collect(snapshot.reg, cwd, awaiting)
-						collect(snapshot.reg, counterpart, awaiting)
-					end
-					hit = display(cwd, counterpart, snapshot.reg, snapshot.fs, snapshot.roots, marker_path)
+				local counterpart = if hit then hit.counterpart else anchor(cwd)
+				if snapshot.real then
+					collect(snapshot.reg, cwd, snapshot.now, snapshot.paths)
+					collect(snapshot.reg, counterpart, snapshot.now, snapshot.paths)
 				end
-				out[cwd] = hit
+				if hit then
+					out[cwd] = hit.names
+				else
+					out[cwd] = display(cwd, counterpart, snapshot.reg, snapshot.fs, snapshot.roots, marker_path)
+				end
+				if not snapshot.dynamic then used[cwd] = hit or { names = out[cwd], counterpart = counterpart } end
 			end
 		end
 	end
-	if not snapshot.dynamic then folder_cache = out end
+	if not snapshot.dynamic then folder_cache = used end
 	snapshot.folder_spheres = out
-	if snapshot.real then request_aliases(runtime_io, awaiting) end
-	if snapshot.real then request_markers(runtime_io, markers) end
+	if snapshot.real then
+		-- The agents and these folders share one root cache and one probe batch.
+		local paths, markers = snapshot.paths, snapshot.markers
+		snapshot.paths, snapshot.markers = {}, {}
+		Store.refresh_paths(runtime_io, aliases, paths, false, aliases_changed)
+		Store.refresh_paths(runtime_io, marker_aliases, markers, true)
+	end
 end
 
 return F

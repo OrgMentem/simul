@@ -8,6 +8,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { isMainThread, threadId } from "node:worker_threads";
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
+import { parseArgs } from "@oh-my-pi/pi-coding-agent/cli/args";
+import { splitUpstreamRouting } from "@oh-my-pi/pi-coding-agent/config/model-selector";
 import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { injectOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots";
 import { discoverExtensionPaths, importExtensionModule } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
@@ -18,26 +20,13 @@ import {
 	taskCopyRelative, tooLarge, touch, TREE, type Plan, type SettingHandle, type SettingView, type Tree, touchDeadline, SET_MODEL_MS, SPAWN_MS,
 	watchRefresh, whyReport, whyText, type Write, type PolicyState, type PolicyBridge, type DegradedReason, type UnavailableReason,
 	POLICY_BRIDGE, policyState, hasSkippedDeny, itemDecision, modelAllowed, startOnlyItems, projectFacts, type FactsCache, ReplaceError,
-	type SpheresFile, type SphereList, spheresFileFrom,
+	type SpheresFile, spheresFileFrom,
 } from "../src/index.ts";
 import { modelName, roleResolver } from "./roles.ts";
+import { readWorkerStartup, removeWorkerStartup, writeWorkerStartup, type WorkerStartup, type WorkerTools } from "./worker-startup.ts";
 
 const STATE = Symbol.for("simul-spheres.startup");
 const WORKER_POLICY = "SIMUL_SPHERES_TOOL_POLICY";
-type WorkerPolicy = Pick<Plan, "allow" | "deny"> & { lists: Record<string, SphereList> };
-
-function explicitExtensions(): string[] {
-	const paths: string[] = [];
-	for (let i = 2; i < process.argv.length; i++) {
-		const arg = process.argv[i];
-		if (arg === "--") break;
-		if (arg === "-e" || arg === "--extension") {
-			const value = process.argv[++i];
-			if (value) paths.push(value);
-		} else if (arg.startsWith("--extension=")) paths.push(arg.slice("--extension=".length));
-	}
-	return paths;
-}
 
 interface StartupState {
 	status: "pending" | "applied" | "failed" | "no spheres file";
@@ -205,18 +194,30 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		// A child writes no setting: the root's overrides already reach it, and a later narrowing
 		// (brief 3) must not be put back.
 		if (role === "worker") {
-			// A worker thread has its own globalThis; the main thread's result reaches it through the env.
-			const status = process.env.SIMUL_SPHERES_STARTUP ?? "unknown";
+			const snapshot = readWorkerStartup();
+			const status = snapshot?.status ?? process.env.SIMUL_SPHERES_STARTUP ?? "unknown";
 			let modules: string[] = [];
-			let tools: WorkerPolicy | undefined;
-			try {
-				modules = status === "applied" && !isolated ? JSON.parse(process.env.SIMUL_SPHERES_MODULES ?? "[]") : [];
-				if (status === "applied" && !isolated && process.env[WORKER_POLICY]) tools = JSON.parse(process.env[WORKER_POLICY]);
-			} catch {}
+			let tools: WorkerTools | undefined;
+			if (status === "applied" && !isolated) {
+				if (snapshot) {
+					modules = snapshot.modules ?? [];
+					tools = snapshot.tools;
+				} else try {
+					modules = JSON.parse(process.env.SIMUL_SPHERES_MODULES ?? "[]");
+					const fallback = process.env[WORKER_POLICY];
+					if (fallback) tools = JSON.parse(fallback);
+				} catch { /* An incomplete fallback cannot grant access. */ }
+			}
 			await bind(pi, modules, cwd);
 			const fixed = isolated && status === "applied" ? plan() : null;
 			if (fixed?.plan) registerFixedTools(pi, fixed.spheresFile, fixed.plan);
 			else if (tools) registerFixedTools(pi, spheresFileFrom({ version: 2, spheres: [], lists: tools.lists }, HOME), tools);
+			else if (status !== "failed" && status !== "no spheres file") {
+				const reason = "simul-spheres: the worker tool policy is unavailable";
+				pi.logger.warn(reason);
+				pi.on("session_start", async () => { await pi.setActiveTools([]); });
+				pi.on("tool_call", () => ({ block: true, reason }));
+			}
 			trace({ role, cwd, start, status, wrote: [], bound: modules });
 			return;
 		}
@@ -233,14 +234,40 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 	const bridges = globalThis as Record<symbol, PolicyBridge | undefined>;
 	const binding = crypto.randomUUID();
 	let published: Tree["state"] | undefined;
+	const clearSnapshot = () => {
+		try { removeWorkerStartup(); }
+		catch (error) { pi.logger.warn(`simul-spheres: cannot remove worker startup snapshot: ${String(error)}`); }
+	};
+	const publishSnapshot = (snapshot: WorkerStartup) => {
+		try { writeWorkerStartup(snapshot); }
+		catch (error) {
+			clearSnapshot();
+			pi.logger.warn(`simul-spheres: cannot publish worker startup snapshot: ${String(error)}`);
+		}
+	};
+	process.once("exit", clearSnapshot);
 	const publish = (tree?: Tree) => {
 		if (g[STATE] !== state) return;
 		const rule = tree?.rule;
 		const live = state.policyState.state !== "unavailable";
+		const file = tree?.classContext.spheresFile;
+		if (state.status === "applied" && tree && published !== tree.state && file?.present) {
+			const { allow, deny } = tree.state;
+			const lists = Object.fromEntries(Object.entries(file.lists).flatMap(([name, list]) => {
+				if (!list.restricted && !deny.includes(name)) return [];
+				const items = list.items.filter(item => item.startsWith("tool:"));
+				return items.length ? [[name, { restricted: list.restricted, items }]] : [];
+			}));
+			const tools: WorkerTools = { allow: [...allow], deny: [...deny], lists };
+			if (!published) process.env[WORKER_POLICY] = JSON.stringify(tools);
+			publishSnapshot({ status: "applied", modules: state.modules, tools });
+		} else if (state.status === "failed" || state.status === "no spheres file") {
+			publishSnapshot({ status: state.status });
+		}
 		published = tree?.state;
 		bridges[POLICY_BRIDGE] = {
 			version: 1, binding, cwd, ...state.policyState,
-			modelAllowed: ref => !rule || !live || modelAllowed({ plain: ref.split("@", 1)[0], routed: ref }, rule),
+			modelAllowed: ref => !rule || !live || modelAllowed({ plain: splitUpstreamRouting(ref)?.base ?? ref, routed: ref }, rule),
 		};
 	};
 	// Two sets (dev/spheres/design-history.md "The touch rule" §4): the attach set, and the policy set that a touch replaces.
@@ -255,6 +282,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		if (bridges[POLICY_BRIDGE]?.binding === binding) delete bridges[POLICY_BRIDGE];
 		delete gt[TREE];
 		delete g[STATE];
+		process.off("exit", clearSnapshot);
+		clearSnapshot();
 		delete process.env[WORKER_POLICY];
 		try { undo(); } catch (error) { pi.logger.warn(`simul-spheres: ${String(error)}`); }
 	});
@@ -286,7 +315,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		// omp has a runner inventory, but does not expose the runner to extension handlers.
 		// Before claiming success, check explicit CLI paths too, even for hook-only modules.
 		if (closedModules.size) {
-			const explicit = explicitExtensions();
+			const args = parseArgs(process.argv.slice(2));
+			const explicit = [...args.extensions ?? [], ...args.hooks ?? [], ...(args.trustedExtensions ?? []).map(file => path.resolve(file))];
 			if (explicit.length) for (const file of await discoverExtensionPaths(explicit, cwd, Array.isArray(disabled) ? disabled : [], { ambient: false })) {
 				if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
 				for (const name of [moduleName(file), moduleName(canonicalPath(file))]) if (closedModules.has(name)) loaded.add(name);
@@ -380,15 +410,6 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		state.status = "applied";
 		process.env.SIMUL_SPHERES_STARTUP = "applied";
 		process.env.SIMUL_SPHERES_MODULES = JSON.stringify(modules);
-		if (spheresFile.present) {
-			const lists = Object.fromEntries(Object.entries(spheresFile.lists).flatMap(([name, list]) => {
-				if (!list.restricted && !p.deny.includes(name)) return [];
-				const items = list.items.filter(item => item.startsWith("tool:"));
-				return items.length ? [[name, { restricted: list.restricted, items }]] : [];
-			}));
-			const tools: WorkerPolicy = { allow: p.allow, deny: p.deny, lists };
-			process.env[WORKER_POLICY] = JSON.stringify(tools);
-		}
 		publish(tree);
 		// Explicit extensions also leave command and tool provenance in the live host.
 		if (closedModules.size) pi.on("session_start", (_event, ctx) => {

@@ -312,15 +312,43 @@ function levelOf(value: string): [string, string | undefined, string | undefined
 // finish (probed 2026-11-28, a 3 s handler), so the first turn runs on this
 // model.
 const STARTED = "simul-start";
-type StartSelection = { role: string; selectors: string[]; level: string | null };
+type StartSelector = { selector: string; aliasLevel: string | undefined };
+type StartSelection = { role: string; selectors: StartSelector[]; level: string | null };
+const START_ALIAS_DEPTH = 16;
+
 export function startSelection(pi: FeedApi, model: string): StartSelection {
 	const scope = pi.pi?.settings as SettingsScope | undefined;
 	const [name, named] = levelOf(model);
 	const own = str(scope?.getModelRole?.(model));
 	const ownNamed = own === null && named !== undefined ? str(scope?.getModelRole?.(name)) : null;
+	const role = own !== null ? model : ownNamed !== null ? name : "temporary";
+	const seen = new Set<string>();
+	if (own !== null || ownNamed !== null) seen.add(role);
+	const selectors: StartSelector[] = [];
+	const collect = (value: string, depth: number, aliasLevel?: string) => {
+		for (const part of value.split(",")) {
+			const selector = part.trim();
+			if (!selector) continue;
+			const [base, suffix] = levelOf(selector);
+			const alias = base === "*" ? "default" : base.startsWith("@") ? base.slice(1)
+				: base.startsWith("pi/") ? base.slice(3) : null;
+			if (alias === null) {
+				selectors.push({ selector, aliasLevel });
+				continue;
+			}
+			// Never pass an unresolved alias to the live settings in ctx.models.resolve.
+			if (depth >= START_ALIAS_DEPTH || seen.has(alias)) continue;
+			const configured = str(scope?.getModelRole?.(alias));
+			if (configured === null) continue;
+			seen.add(alias);
+			collect(configured, depth + 1, aliasLevel ?? (suffix === "inherit" ? undefined : suffix));
+			seen.delete(alias);
+		}
+	};
+	collect(own ?? ownNamed ?? model, 0);
 	return {
-		role: own !== null ? model : ownNamed !== null ? name : "temporary",
-		selectors: (own ?? ownNamed ?? model).split(",").map(s => s.trim()).filter(Boolean),
+		role,
+		selectors,
 		level: ownNamed !== null && named !== "inherit" ? named ?? null : null,
 	};
 }
@@ -345,7 +373,7 @@ export async function startOn(pi: FeedApi, ctx: FeedCtx, start: { model: string 
 		let denied = false;
 		let eligible = false;
 		let started = false;
-		for (const selector of selectors) {
+		for (const { selector, aliasLevel } of selectors) {
 			// omp matches a literal id with the suffix (`glm-4.7:max`) before it reads
 			// the suffix as a thinking level; another suffix is part of the id.
 			const [head, tail, raw] = levelOf(selector);
@@ -369,7 +397,8 @@ export async function startOn(pi: FeedApi, ctx: FeedCtx, start: { model: string 
 			const after = sm?.getBranch?.();
 			const written = Array.isArray(after) ? after.slice(from).map(obj).findLast(entry => entry?.type === "model_change") : undefined;
 			sm?.appendModelChange?.(str(written?.model) ?? id, role);
-			if (level === null && suffix !== undefined && suffix !== "inherit") level = suffix;
+			const selectedLevel = aliasLevel ?? suffix;
+			if (level === null && selectedLevel !== undefined && selectedLevel !== "inherit") level = selectedLevel;
 			started = true;
 			break;
 		}

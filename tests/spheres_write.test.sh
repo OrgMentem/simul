@@ -242,12 +242,68 @@ for mode in create appeared directory retarget; do
 	rm "$in" "$out"
 done
 
+# On disks without hard links, only a no-clobber rename may create the file.
+fallback_script=$tmp/write-fallback.sh
+{
+	cat <<'SH'
+link() {
+	if [ "$FALLBACK_CASE" = denied ]; then echo 'Permission denied' >&2
+	else echo 'Operation not supported' >&2; fi
+	return 1
+}
+mv() {
+	case "$1" in -nh|-nT) ;; *) return 99 ;; esac
+	case "$FALLBACK_CASE" in
+		appeared) printf '%s\n' external >"$3" ;;
+		directory) mkdir "$3" ;;
+	esac
+	command mv "$@"
+}
+SH
+	cat "$SCRIPT"
+} >"$fallback_script"
+for mode in create appeared directory denied; do
+	dest=$tmp/fallback-$mode.json
+	in=$tmp/fallback-in
+	out=$tmp/fallback-out
+	mkfifo "$in" "$out"
+	FALLBACK_CASE=$mode sh "$fallback_script" --migrate "$dest" "$legacy" "$tmp/no-source" <"$in" >"$out" &
+	child=$!
+	exec 3>"$in" 4<"$out"
+	read -r ready work <&4
+	[ "$ready" = ready ] || exit 1
+	printf '%s\n' migrated >"$work/new"
+	printf 'commit\n' >&3
+	exec 3>&-
+	wait "$child"
+	rc=$?
+	result=$(cat <&4)
+	exec 4<&-
+	case $mode in
+		create) [ "$rc" = 0 ] && [ "$(cat "$dest")" = migrated ] ;;
+		appeared) [ "$rc" = 4 ] && [ "$(cat "$dest")" = external ] ;;
+		directory) [ "$rc" = 4 ] && [ -d "$dest" ] && [ -z "$(ls -A "$dest")" ] ;;
+		denied) [ "$rc" = 1 ] && [ ! -e "$dest" ] && [[ "$result" = *"Permission denied"* ]] ;;
+	esac
+	check "migration without a hard link: $mode" $?
+	rm "$in" "$out"
+done
+
 ln -s "$dir" "$tmp/folder-alias"
 check "project paths resolve through folder links" $(sh "$SCRIPT" --folders "$tmp/folder-alias" "$dir" | cmp -s - <(printf '%s\0%s\0' "$dir" "$dir") && echo 0 || echo 1)
 ln -s "$target" "$dir/marker"
 check "the resolver follows file links and paths below folder links" $(sh "$SCRIPT" --folders "$dir/marker" "$tmp/folder-alias/absent" | cmp -s - <(printf '%s\0%s\0' "$target" "$dir/absent") && echo 0 || echo 1)
 ln -s .. "$dir/parent-marker"
 check "a marker link to a parent resolves outside its folder" $(sh "$SCRIPT" --folders "$dir/parent-marker" | cmp -s - <(printf '%s\0' "${dir%/*}") && echo 0 || echo 1)
+
+markers=() marker_results=()
+for (( i=0; i<800; i++ )); do
+	markers+=("$dir/marker" "$dir/absent")
+	marker_results+=("$target" "")
+done
+check "one marker process resolves a 1600-path batch and records misses" $(
+	printf '%s\0' "${markers[@]}" | sh "$SCRIPT" --markers | cmp -s - <(printf '%s\0' "${marker_results[@]}") && echo 0 || echo 1
+)
 
 # The Luau wrapper holds the shared JSON fixtures, byte for byte.
 check "tests/fixtures/spheres/fixtures.luau matches the JSON files (run wrap.sh)" $(bash tests/fixtures/spheres/wrap.sh | cmp -s - tests/fixtures/spheres/fixtures.luau && echo 0 || echo 1)

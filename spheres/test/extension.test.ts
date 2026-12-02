@@ -6,6 +6,7 @@ import * as workerThreads from "node:worker_threads";
 import { POLICY_BRIDGE, whyText, type PolicyBridge, type Raw, type WhyReport } from "../src/index.ts";
 import { fakeRoles } from "./roles.ts";
 import { isReport } from "../src/why-cli.ts";
+import { workerStartupPath } from "../extension/worker-startup.ts";
 
 const pool = ["studio/locked", "studio/open", "local/safe"];
 const models = pool.map(ref => {
@@ -38,6 +39,24 @@ mock.module("@oh-my-pi/pi-coding-agent/config/registry", () => ({
 		clearOverride: (s: FakeSettings) => { if (fault === "rollback_failed") throw new Error("cannot undo setting"); delete s.overlay[id]; },
 		pinDefault() {}, assertWritable() {},
 	}),
+}));
+mock.module("@oh-my-pi/pi-coding-agent/cli/args", () => ({
+	parseArgs(args: string[]) {
+		const result = { extensions: [] as string[], hooks: [] as string[], trustedExtensions: [] as string[] };
+		for (let i = 0; i < args.length; i++) {
+			const match = /^(-e|--extension|--hook|--trusted-extension)(?:=(.*))?$/.exec(args[i]);
+			if (!match) continue;
+			const field = match[1] === "--hook" ? "hooks" : match[1] === "--trusted-extension" ? "trustedExtensions" : "extensions";
+			result[field].push(match[2] ?? args[++i]);
+		}
+		return result;
+	},
+}));
+mock.module("@oh-my-pi/pi-coding-agent/config/model-selector", () => ({
+	splitUpstreamRouting(ref: string) {
+		const i = ref.lastIndexOf("@");
+		if (i > 0) return { base: ref.slice(0, i), upstream: ref.slice(i + 1) };
+	},
 }));
 mock.module("@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots", () => ({ injectOmpExtensionCliRoots() {} }));
 mock.module("@oh-my-pi/pi-coding-agent/extensibility/extensions/loader", () => ({
@@ -168,7 +187,7 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 	} finally { await next.emit("session_shutdown"); }
 }));
 
-test("a worker uses the parent start tool policy and does not narrow on touch", () => scratch(async (dir, file) => {
+test("new workers inherit narrowing while an existing worker keeps its own tool policy", () => scratch(async (dir, file) => {
 	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
 	fs.mkdirSync(cwd); fs.mkdirSync(other);
 	const touched = path.join(other, "input.txt");
@@ -181,18 +200,55 @@ test("a worker uses the parent start tool policy and does not narrow on touch", 
 	await parent.bind();
 	try {
 		await parent.emit("session_start");
+		const startWorker = async () => {
+			const child = host(other, { child: true });
+			const actual = { ...workerThreads };
+			mock.module("node:worker_threads", () => ({ ...actual, isMainThread: false }));
+			try { await child.bind(); }
+			finally { mock.module("node:worker_threads", () => actual); }
+			await child.emit("session_start");
+			return child;
+		};
+		const early = await startWorker();
+		expect(early.toolChanges).toEqual([["read", "write"]]);
+		expect(await early.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true, reason: expect.stringContaining("no-grep") });
+		expect(await early.emit("tool_call", { toolName: "read", input: { path: touched } })).toBeUndefined();
 		expect(await parent.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true });
-		const child = host(other, { child: true });
-		const actual = { ...workerThreads };
-		mock.module("node:worker_threads", () => ({ ...actual, isMainThread: false }));
-		try { await child.bind(); }
-		finally { mock.module("node:worker_threads", () => actual); }
-		await child.emit("session_start");
-		expect(child.toolChanges).toEqual([["read", "write"]]);
-		expect(await child.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true, reason: expect.stringContaining("no-grep") });
-		expect(await child.emit("tool_call", { toolName: "read", input: { path: touched } })).toBeUndefined();
-		expect(child.toolChanges).toEqual([["read", "write"]]);
+		const snapshot = workerStartupPath();
+		expect(fs.statSync(path.dirname(snapshot)).mode & 0o777).toBe(0o700);
+		expect(fs.statSync(snapshot).mode & 0o777).toBe(0o600);
+		expect(path.basename(snapshot)).toMatch(new RegExp(`^${process.pid}-[A-Za-z0-9]+\\.json$`));
+		const moduleURL = new URL("../extension/worker-startup.ts", import.meta.url).href;
+		const source = URL.createObjectURL(new Blob([`
+			import { readWorkerStartup } from ${JSON.stringify(moduleURL)};
+			postMessage(readWorkerStartup()?.tools?.deny ?? []);
+		`], { type: "application/javascript" }));
+		const worker = new Worker(source);
+		try {
+			const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+			worker.onmessage = event => resolve(event.data);
+			worker.onerror = reject;
+			expect(await promise).toEqual(["no-grep", "no-read"]);
+		} finally {
+			worker.terminate();
+			URL.revokeObjectURL(source);
+		}
+		const late = await startWorker();
+		expect(late.toolChanges).toEqual([["write"]]);
+		expect(await late.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("no-read") });
+		expect(await early.emit("tool_call", { toolName: "read", input: { path: touched } })).toBeUndefined();
+		expect(early.toolChanges).toEqual([["read", "write"]]);
+		fs.chmodSync(snapshot, 0o644);
+		const fallback = await startWorker();
+		expect(fallback.toolChanges).toEqual([["read", "write"]]);
+		expect(await fallback.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true });
+		expect(await fallback.emit("tool_call", { toolName: "read", input: { path: touched } })).toBeUndefined();
+		delete process.env.SIMUL_SPHERES_TOOL_POLICY;
+		const unavailable = await startWorker();
+		expect(unavailable.toolChanges).toEqual([[]]);
+		expect(await unavailable.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true });
 	} finally { await parent.emit("session_shutdown"); }
+	expect(fs.existsSync(workerStartupPath())).toBe(false);
 }));
 
 test("a file touch finds its folder marker and /why reports tool-only narrowing", () => scratch(async (dir, file) => {
@@ -245,17 +301,34 @@ test("a loaded extension keeps deny_skipped even when start-only settings change
 	} finally { await h.emit("session_shutdown"); }
 }));
 
-test("an explicit hook-only module cannot be unloaded and degrades the policy", () => scratch(async (dir, file) => {
+for (const flag of ["-e", "--extension", "--hook", "--trusted-extension"])
+	test(`${flag}: an explicit hook-only module degrades the policy`, () => scratch(async (dir, file) => {
 	const hook = path.join(dir, "hooks-only.ts");
 	fs.writeFileSync(hook, 'export default pi => pi.on("session_start", () => {});');
 	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["x"] }], lists: { x: { items: ["extension:hooks-only"] } } }));
 	const h = host(dir);
-	process.argv.push(`--extension=${hook}`);
+	const n = process.argv.length;
+	if (flag === "-e") process.argv.push(flag, hook);
+	else process.argv.push(`${flag}=${hook}`);
 	try { await h.bind(); }
-	finally { process.argv.pop(); }
+	finally { process.argv.length = n; }
 	try {
 		await h.emit("session_start");
 		await checkState(h, "degraded", "deny_skipped");
+	} finally { await h.emit("session_shutdown"); }
+}));
+
+test("the bridge matches a revision in both plain and routed model names", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "work", projects_folder: dir, deny: ["closed"] }],
+		lists: { closed: { items: ["model:openrouter/vendor/model@rev", "model:openrouter/vendor/other@rev@anthropic"] } } }));
+	const h = host(dir);
+	await h.bind();
+	try {
+		const bridge = bindings[POLICY_BRIDGE]!;
+		expect(bridge.modelAllowed("openrouter/vendor/model@rev@anthropic")).toBe(false);
+		expect(bridge.modelAllowed("openrouter/vendor/model@next@anthropic")).toBe(true);
+		expect(bridge.modelAllowed("openrouter/vendor/other@rev@anthropic")).toBe(false);
+		expect(bridge.modelAllowed("openrouter/vendor/other@rev@google")).toBe(true);
 	} finally { await h.emit("session_shutdown"); }
 }));
 

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isMap, type Raw } from "./spheres-file.ts";
-import { copyUnchangedJsonSources, parseJsonSources, stringifyJsonSources } from "./json-text.ts";
+import { parseJsonSources, stringifyJsonSources, trackJsonWrites } from "./json-text.ts";
 
 export type RefusedCode = "owner-hand" | "unreadable" | "lock-busy";
 
@@ -15,6 +15,40 @@ export class Refused extends Error {
 /** Two-space JSON with a final newline, via a temp file in the same folder and a rename. */
 export function writeJsonAtomic(file: string, value: unknown): void {
 	writeTextAtomic(file, stringifyJsonSources(value, 2) + "\n");
+}
+
+/** Publish a new file without replacing a destination that appeared after the locked read. */
+export function createJsonAtomic(file: string, value: unknown): boolean {
+	const text = stringifyJsonSources(value, 2) + "\n";
+	const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
+	const fd = fs.openSync(tmp, "wx");
+	try {
+		try { fs.writeFileSync(fd, text); } finally { fs.closeSync(fd); }
+		try {
+			fs.linkSync(tmp, file);
+		} catch (error) {
+			const { code } = error as NodeJS.ErrnoException;
+			if (code === "EEXIST") return false;
+			if (code !== "ENOSYS" && code !== "ENOTSUP" && code !== "EOPNOTSUPP") throw error;
+			if (fs.lstatSync(file, { throwIfNoEntry: false })) return false;
+			const staged = fs.lstatSync(tmp);
+			const moved = Bun.spawnSync(["mv", process.platform === "darwin" ? "-nh" : "-nT", tmp, file]);
+			const destination = fs.lstatSync(file, { throwIfNoEntry: false });
+			if (fs.lstatSync(tmp, { throwIfNoEntry: false }) && destination) return false;
+			// Darwin mv can move into a directory that appeared after the check.
+			if (destination?.isDirectory()) {
+				const inside = path.join(file, path.basename(tmp));
+				const entry = fs.lstatSync(inside, { throwIfNoEntry: false });
+				if (entry?.dev === staged.dev && entry.ino === staged.ino) fs.unlinkSync(inside);
+				return false;
+			}
+			if (moved.exitCode !== 0 || destination?.dev !== staged.dev || destination.ino !== staged.ino)
+				throw new Error(`could not create ${file}: ${moved.stderr.toString().trim()}`);
+		}
+		return true;
+	} finally {
+		fs.rmSync(tmp, { force: true });
+	}
 }
 
 /** Text via a temp file in the same folder and a rename. */
@@ -148,13 +182,13 @@ export function rawForWrite(file: string, text: string): Raw {
 	return raw;
 }
 
-/** CONTRACT §5: lock, read, change, temp file + rename, unlock; through a symbolic link, at the file it names. */
+/** Update under the target lock. Change the original objects in place, or copy known unchanged fields before editing. */
 export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw, opts: { timeoutMs?: number } = {}): Raw {
 	const target = linkTarget(file);
 	return withLock(`${target}.lock`, () => {
 		const start = readForWrite(target);
+		trackJsonWrites(start);
 		const next = change(start);
-		copyUnchangedJsonSources(start, next);
 		const text = stringifyJsonSources(next, 2);
 		rawForWrite(target, text);
 		writeTextAtomic(target, text + "\n");

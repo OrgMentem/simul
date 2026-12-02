@@ -36,7 +36,7 @@ import {
 } from "../spheres/src/index.ts";
 import { doctor } from "../spheres/src/doctor.ts";
 import { whyCli } from "../spheres/src/why-cli.ts";
-import { copyUnchangedJsonSources, stringifyJsonSources } from "../spheres/src/json-text.ts";
+import { stringifyJsonSources } from "../spheres/src/json-text.ts";
 
 const HOME = os.homedir();
 const F = files();
@@ -239,7 +239,6 @@ function cmdImport(args: string[]): number {
 	if (dry) {
 		const start = registry.present ? registry.raw : null;
 		const { raw } = seedMerge(start, "import", entries, HOME);
-		copyUnchangedJsonSources(start, raw);
 		console.log(stringifyJsonSources(raw, 2));
 		return 0;
 	}

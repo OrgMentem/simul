@@ -225,6 +225,7 @@ do
 		[git .. "/config"] = '[remote "origin"]\nurl = https://example.com/private/repo\n' }
 	local paths = { ["/linked-projects"] = "/real/projects", ["/linked-placement"] = "/elsewhere", ["/session-link"] = "/elsewhere" }
 	local seen = {}
+	local marker_batches, partial = {}, false
 	local fake = { getenv = io.getenv, now = io.now, fs = {
 		exists = function(path)
 			seen[path] = (seen[path] or 0) + 1
@@ -234,7 +235,19 @@ do
 			seen["read:" .. path] = (seen["read:" .. path] or 0) + 1
 			return assert(files[path])
 		end,
-	}, plugin_dir = "/plugin", run = function(argv, _, done)
+	}, plugin_dir = "/plugin", run = function(argv, opts: any, done)
+		if argv[3] == "--markers" then
+			local batch = {}
+			for path in string.gmatch(opts.stdin, "([^%z]+)%z") do table.insert(batch, path) end
+			table.insert(marker_batches, batch)
+			if partial then
+				partial = false
+				done({ status = -1, stdout = batch[1] .. "\0/incomplete" })
+				return
+			end
+			done({ status = 0, stdout = opts.stdin })
+			return
+		end
 		assert(argv[3] == "--folders")
 		local out = {}
 		for i = 4, #argv do table.insert(out, (paths[argv[i]] or argv[i]) .. "\0") end
@@ -242,24 +255,48 @@ do
 	end }
 	local active = { { pane = 1, cwd = repo .. "/src" }, { pane = 2, cwd = repo .. "/test" },
 		{ pane = 3, cwd = "/session-link" }, { pane = 4, cwd = "/real/projects/folder" } }
+	local spare = "/spare"
+	local function poll()
+		F.poll(active)
+		F.folders({ { cwd = spare } }, {}, function() return nil end)
+	end
 	local get_io = Store.io
 	Store.io = function() return fake end
-	F.poll(active)
+	poll()
 	Store.io = get_io
 	assert(seen[marker] == 1 and seen["read:" .. git] == 1 and seen["read:" .. git .. "/config"] == 1,
 		"subfolders share Git and marker facts")
-	F.poll(active)
+	poll()
 	assert(F.current.spheres[4][1] == "folder", "a configured projects folder resolves through a link")
 	assert(F.current.spheres[3][1] == "placed", "a placement key and agent folder resolve to the same path")
 	assert(F.current.spheres[1][1] == nil, "the project initially has no matching marker or remote")
-	files[marker] = ""
-	F.poll(active)
-	F.poll(active)
+	files[marker], files[spare .. "/guide"] = "", ""
+	partial = true
+	poll()
+	assert(#marker_batches == 1 and #marker_batches[1] == 2, "the agents and folders share one marker process")
+	poll()
+	assert(#marker_batches == 2 and #marker_batches[2] == 1 and marker_batches[2][1] == spare .. "/guide",
+		"a timeout retains the complete record and retries only the missing record")
+	assert(F.current.folder_spheres[spare][1] == nil, "an incomplete result cannot match a folder")
 	assert(F.current.spheres[1][1] == "marked" and F.current.spheres[2][1] == "marked",
 		"both subfolders see a new marker after its real path resolves")
 	files[git .. "/config"] = '[remote "origin"]\nurl = https://example.com/shared/repo\n'
-	F.poll(active)
+	poll()
+	assert(#marker_batches == 2 and F.current.folder_spheres[spare][1] == "marked", "a quiet poll reuses completed marker paths")
 	assert(F.current.spheres[1][1] == "remote", "the next poll sees the new Git remote")
 	assert(seen[marker] == 5 and seen["read:" .. git .. "/config"] == 5, "each poll refreshes the root facts once")
 	print("ok   configured links and per-poll root facts")
+
+	files[config] = [[{"version":2,"spheres":[{"name":"folder","projects_folder":"/linked-projects"}]}]]
+	active[5] = { pane = 5, cwd = "/new/projects/folder" }
+	clock += Store.CACHE_MS
+	poll()
+	assert(F.current.spheres[4][1] == "folder" and F.current.spheres[5][1] == nil)
+	paths["/linked-projects"] = "/new/projects"
+	clock += Store.PATH_MS
+	poll()
+	poll()
+	assert(F.current.spheres[4][1] == nil and F.current.spheres[5][1] == "folder",
+		"after its cache expires, a retargeted folder link changes static membership without a file edit")
+	print("ok   path aliases expire and invalidate static membership")
 end

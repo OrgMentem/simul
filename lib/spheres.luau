@@ -795,27 +795,67 @@ local function rename_references(tree: any, old: string, new: string?)
 	rename_editor_references(tree, old, new)
 end
 
-local function references(tree: any, name: string): ({ string }, { [string]: { number } })
-	local placed, used = {}, {}
+type InboundUse = { source: any, at: number, indices: { number }, remaining: any, duplicate: boolean }
+export type RemovedReferences = { placements: { string }, uses: { InboundUse } }
+
+local function same_source(node: any, source: any): boolean
+	if not J.is_arr(J.get(node, "also_use")) or #node.keys ~= #source.keys + 1 then return false end
+	for _, key in source.keys do
+		if not J.equal(J.get(node, key), J.get(source, key)) then return false end
+	end
+	return true
+end
+
+local function same_remaining(uses: any, remaining: any, removed: string): boolean
+	local kept = 0
+	for _, target in uses.items do
+		if target ~= removed then
+			kept += 1
+			if not J.equal(target, remaining.items[kept]) then return false end
+		end
+	end
+	return kept == #remaining.items
+end
+
+local function references(tree: any, name: string, removed_at: number): RemovedReferences
+	local refs: RemovedReferences = { placements = {}, uses = {} }
 	local placements = J.get(tree, "placements")
 	for _, path in keys(placements) do
-		if J.get(placements, path) == name then table.insert(placed, path) end
+		if J.get(placements, path) == name then table.insert(refs.placements, path) end
 	end
-	for _, node in sphere_nodes(tree) do
-		local source = J.get(node, "name")
-		if source ~= name and Spheres.valid_name(source) then
+	local nodes = sphere_nodes(tree)
+	for at, node in nodes do
+		if at ~= removed_at then
+			local indices: { number }? = nil
 			for i, target in items(J.get(node, "also_use")) do
 				if target == name then
-					if used[source] == nil then used[source] = {} end
-					table.insert(used[source], i)
+					if indices == nil then indices = {} end
+					table.insert(indices :: { number }, i)
+				end
+			end
+			if indices then
+				local source = J.copy(node)
+				local remaining = J.get(source, "also_use")
+				for i = #indices, 1, -1 do table.remove(remaining.items, indices[i]) end
+				J.del(source, "also_use")
+				local duplicate, ambiguous = false, false
+				for j, other in nodes do
+					if j == at or j == removed_at or not same_source(other, source) then continue end
+					duplicate = true
+					if same_remaining(J.get(other, "also_use"), remaining, name) then
+						ambiguous = true
+						break
+					end
+				end
+				if not ambiguous then
+					table.insert(refs.uses, { source = source, at = if at < removed_at then at else at - 1,
+						indices = indices, remaining = remaining, duplicate = duplicate })
 				end
 			end
 		end
 	end
-	return placed, used
+	return refs
 end
-
-export type RemovedReferences = { placements: { string }, uses: { [string]: { number } } }
 
 -- Removes the sphere `name`: its node and where it was, for an undo.
 function Spheres.remove(tree: any, name: string): (any, number?, RemovedReferences?)
@@ -823,10 +863,10 @@ function Spheres.remove(tree: any, name: string): (any, number?, RemovedReferenc
 	if node == nil or i == nil then
 		return nil, nil
 	end
-	local placements, uses = references(tree, name)
+	local refs = references(tree, name, i)
 	rename_references(tree, name, nil)
 	table.remove(sphere_nodes(tree), i)
-	return node, i, { placements = placements, uses = uses }
+	return node, i, refs
 end
 
 -- Puts a removed sphere back at `at` (or the end). Nil, or why not: its name
@@ -836,7 +876,7 @@ function Spheres.insert(tree: any, node: any, at: number?, refs: RemovedReferenc
 		return "another sphere has its name now"
 	end
 	local items = sphere_nodes(tree)
-	table.insert(items, math.clamp(at or (#items + 1), 1, #items + 1), node)
+	local insert_at = math.clamp(at or (#items + 1), 1, #items + 1)
 	if refs then
 		local name = J.get(node, "name")
 		if #refs.placements > 0 then
@@ -847,13 +887,28 @@ function Spheres.insert(tree: any, node: any, at: number?, refs: RemovedReferenc
 				end
 			end
 		end
-		for source, indices in refs.uses do
-			local uses = J.get(Spheres.find(tree, source), "also_use")
-			if J.is_arr(uses) and not table.find(uses.items, name) then
-				for _, i in indices do table.insert(uses.items, math.min(i, #uses.items + 1), name) end
+		for _, ref in refs.uses do
+			local source = items[ref.at]
+			local uses = J.get(source, "also_use")
+			if same_source(source, ref.source) and J.is_arr(uses) and not table.find(uses.items, name) then
+				-- A duplicate with the same fields needs a distinct post-delete list.
+				local unchanged = J.equal(uses, ref.remaining)
+				if ref.duplicate and not unchanged then continue end
+				local ambiguous = false
+				for i, other in items do
+					if i ~= ref.at and same_source(other, ref.source)
+						and (not unchanged or J.equal(J.get(other, "also_use"), ref.remaining)) then
+						ambiguous = true
+						break
+					end
+				end
+				if not ambiguous then
+					for _, i in ref.indices do table.insert(uses.items, math.min(i, #uses.items + 1), name) end
+				end
 			end
 		end
 	end
+	table.insert(items, insert_at, node)
 	return nil
 end
 
@@ -1117,12 +1172,6 @@ function Spheres.convert_v1(text: string, home: string): (any, { MigrationEntry 
 	local seen: { [string]: boolean } = {}
 	for index, node in legacy.items do
 		local from = "/areas/" .. (index - 1)
-		for _, key in { "auto_adds", "also_use" } do
-			if J.get(node, key) ~= nil then
-				return nil, report, { code = "v1_key_collides", at = from .. "/" .. key },
-					"the old entry already has an " .. key .. " key"
-			end
-		end
 		local name = J.get(node, "name")
 		if not Spheres.valid_name(name) then
 			note("invalid_sphere_name", from .. "/name")
@@ -1132,10 +1181,14 @@ function Spheres.convert_v1(text: string, home: string): (any, { MigrationEntry 
 			continue
 		end
 		seen[name] = true
+		for _, key in { "auto_adds", "also_use" } do
+			if J.get(node, key) ~= nil then note("v1_key_dropped", J.pointer(from, key)) end
+		end
 		local to = "/spheres/" .. #spheres.items
 		local sphere = J.obj()
 		for _, key in keys(node) do
-			if key ~= "paths" and key ~= "projects_folder" and key ~= "allow" and key ~= "deny" and key ~= "remove" then
+			if key ~= "paths" and key ~= "projects_folder" and key ~= "allow" and key ~= "deny" and key ~= "remove"
+				and key ~= "auto_adds" and key ~= "also_use" then
 				J.set(sphere, key, J.get(node, key))
 			end
 		end
@@ -1284,6 +1337,14 @@ function Spheres.kata_project(text: string): string?
 			project = section == "project" or section == '"project"' or section == "'project'"
 		elseif project then
 			local rhs = string.match(line, "^%s*name%s*=%s*(.*)$")
+				or string.match(line, "^%s*'name'%s*=%s*(.*)$")
+			if rhs == nil then
+				local key, value = string.match(line, '^%s*(".-")%s*=%s*(.*)$')
+				if key then
+					key = string.gsub(key, "\\U0000(%x%x%x%x)", "\\u%1")
+					if J.decode(key) == "name" then rhs = value end
+				end
+			end
 			if rhs then
 				local literal = string.match(rhs, "^'([^']*)'%s*[#]?.*$")
 				if literal then return literal end

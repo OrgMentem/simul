@@ -6189,17 +6189,41 @@ return {
       }
     },
     {
-      "name": "Refuse a v1 entry with a v2 policy key",
+      "name": "Drop v2 policy keys from a retained v1 entry",
       "home": "/home/user",
       "spheres_file": null,
       "sources": {
         "simul": {"path": "/home/user/.config/simul/areas.json", "text": "{\"version\":1,\"areas\":[{\"name\":\"source\",\"auto_adds\":[],\"also_use\":[]}]}"},
         "agent_areas": null
       },
-      "operations": [{"trigger":"reader","effect":"refused"},{"trigger":"host","effect":"refused"}],
+      "operations": [{"trigger":"reader","effect":"memory"}],
       "expect": {
-        "file": null, "report": [], "state": "unavailable", "reason": "migration_refused",
-        "problems": [{"code":"v1_key_collides","at":"/areas/0/auto_adds"}]
+        "file": {"version":2,"spheres":[{"name":"source","projects_folder":null}]},
+        "report": [
+          {"code":"version_changed","from":"/version","to":"/version"},
+          {"code":"key_renamed","from":"/areas","to":"/spheres"},
+          {"code":"v1_key_dropped","from":"/areas/0/auto_adds","to":null},
+          {"code":"v1_key_dropped","from":"/areas/0/also_use","to":null}
+        ]
+      }
+    },
+    {
+      "name": "Ignore v2 policy keys on skipped invalid and duplicate v1 entries",
+      "home": "/home/user",
+      "spheres_file": null,
+      "sources": {
+        "simul": {"path": "/home/user/.config/simul/areas.json", "text": "{\"version\":1,\"areas\":[{\"name\":\"source\"},{\"name\":\"source\",\"also_use\":[]},{\"name\":\"INVALID\",\"also_use\":[]}]}"},
+        "agent_areas": null
+      },
+      "operations": [{"trigger":"reader","effect":"memory"}],
+      "expect": {
+        "file": {"version":2,"spheres":[{"name":"source","projects_folder":null}]},
+        "report": [
+          {"code":"version_changed","from":"/version","to":"/version"},
+          {"code":"key_renamed","from":"/areas","to":"/spheres"},
+          {"code":"duplicate_sphere_name","from":"/areas/1/name","to":null},
+          {"code":"invalid_sphere_name","from":"/areas/2/name","to":null}
+        ]
       }
     },
     {

@@ -56,7 +56,32 @@ export function layoutJson(text: string, pointer = false): { text: string; dupli
 }
 
 // Keep original lexemes out of the parsed values so policy and merge code use ordinary values.
-const sources = new WeakMap<object, Map<string, { value: unknown; source: string }>>();
+type Source = { value: unknown; source: string; get?: () => unknown };
+const sources = new WeakMap<object, Map<string, Source>>();
+
+function originalSource(object: object, key: string): Source | undefined {
+	const entry = sources.get(object)?.get(key);
+	return entry?.get && Object.getOwnPropertyDescriptor(object, key)?.get !== entry.get ? undefined : entry;
+}
+
+/** An assignment is a write even when JavaScript rounds both values to the same number. */
+export function trackJsonWrites(value: unknown): void {
+	if (value === null || typeof value !== "object") return;
+	for (const child of Object.values(value)) trackJsonWrites(child);
+	const fields = sources.get(value);
+	if (!fields) return;
+	for (const [key, entry] of fields) {
+		const get = () => entry.value;
+		fields.set(key, { ...entry, get });
+		Object.defineProperty(value, key, {
+			enumerable: true, configurable: true, get,
+			set(next) {
+				Object.defineProperty(this, key, { value: next, enumerable: true, configurable: true, writable: true });
+				fields.delete(key);
+			},
+		});
+	}
+}
 
 export function parseJsonSources(text: string): unknown {
 	return JSON.parse(text, function (this: object, key: string, value: unknown, context?: { source: string }) {
@@ -73,17 +98,18 @@ export function parseJsonSources(text: string): unknown {
 export function copyJsonSources(keys: object, target: object, from = keys): void {
 	const fields = sources.get(from);
 	if (!fields || from === target) return;
-	for (const [key, entry] of fields) {
-		if (!Object.hasOwn(keys, key) || !Object.hasOwn(target, key) || !Object.is(entry.value, Reflect.get(target, key))) continue;
+	for (const key of fields.keys()) {
+		const entry = originalSource(from, key);
+		if (!entry || !Object.hasOwn(keys, key) || !Object.hasOwn(target, key) || !Object.is(entry.value, Reflect.get(target, key))) continue;
 		let dest = sources.get(target);
 		if (!dest) sources.set(target, dest = new Map());
-		if (!dest.has(key)) dest.set(key, entry);
+		if (!dest.has(key)) dest.set(key, { source: entry.source, value: entry.value });
 	}
 }
 
 export function stringifyJsonSources(value: unknown, space?: number): string {
 	return JSON.stringify(value, function (this: object, key, current) {
-		const entry = sources.get(this)?.get(key);
+		const entry = originalSource(this, key);
 		if (entry && Object.is(entry.value, current)) return JSON.rawJSON(entry.source);
 		return current;
 	}, space);

@@ -195,6 +195,13 @@ do
 	check("a marker link outside the checkout does not match", #outside.root_entries == 0)
 end
 
+for _, source in { '[ project ]\n"name" = "example"', "[project]\n'name' = 'example'",
+	[[[project]
+"\u006e\U00000061me" = "example"]] } do
+	check("a quoted TOML project name key matches: " .. string.match(source, "[^\n]+$"),
+		Spheres.kata_project(source) == "example")
+end
+
 for _, case in cases("seed") do
 	local start = J.get(case, "start")
 	local tree = if start == J.null then nil else start
@@ -302,6 +309,27 @@ do
 		and same_list({ "g" }, J.get(Spheres.find(back, "dev"), "allow")), out)
 	check("editors.simul holds the editor's keys", Spheres.editor_value(back, "mode") == "pattern" and Spheres.editor_value(back, "seeded") == 1)
 	check("the top-level key order is kept", table.concat(back.keys, ",") == "version,owner,x-top,spheres,editors")
+end
+
+do
+	local duplicates = [[{"version":2,"spheres":[{"name":"target"},
+		{"name":"source","also_use":["independent"]},
+		{"name":"source","also_use":["target"]},
+		{"name":"source","also_use":["survivor"]}]}]]
+	for _, change in { "unchanged", "reordered", "removed" } do
+		local original = J.decode(duplicates)
+		local node, at, refs = Spheres.remove(original, "target")
+		local next_tree = J.decode(J.encode(original))
+		local nodes = J.get(next_tree, "spheres").items
+		local first, second = nodes[1], nodes[2]
+		if change == "reordered" then nodes[1], nodes[2] = second, first end
+		if change == "removed" then table.remove(nodes, 2) end
+		local why = Spheres.insert(next_tree, node, at, refs)
+		check("undo restores only to the exact duplicate entry: " .. change, why == nil
+			and table.concat(J.get(first, "also_use").items, ",") == "independent"
+			and table.concat(J.get(second, "also_use").items, ",") == (if change == "unchanged" then "target" else "")
+			and (change ~= "removed" or table.concat(J.get(nodes[3], "also_use").items, ",") == "survivor"))
+	end
 end
 
 -- The pattern sync: adds the folders it matches, removes what it made and no

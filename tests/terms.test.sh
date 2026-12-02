@@ -63,8 +63,13 @@ RULES = [
          labels=True),
     dict(covers=[("Other", "unplaced"), ("Other", "uncategorized")],
          pattern=r"\b(?:unplaced|uncategorized) projects?\b|^(?:Unplaced|Uncategorized)$", labels=True),
-    dict(covers=[("Discovery", "repository cards"), ("Repository card", "repo card")],
-         pattern=r"^Repository cards$|\brepo cards?\b", labels=True),
+    # Repository cards are valid; only the old name for the setting is not.
+    dict(covers=[("Discovery", "repository cards")], labels=True,
+         pattern=r"\brepository cards (?:setting|switch|toggle)\b"
+                 r"|\b(?:setting|switch|toggle):?\s+repository cards\b"
+                 r"|\bSettings\s*→(?:[^→]*→)*\s*repository cards\b"
+                 r"|^\|\s*repository cards\s*\|\s*(?:on|off)\s*\|"),
+    dict(covers=[("Repository card", "repo card")], pattern=r"\brepo cards?\b"),
     dict(covers=[("Discovery", "autodiscovery"), ("Restricted list", "private list"),
                  ("Restricted list", "gated list"), ("Restricted list", "allow list")],
          pattern=r"\b(?:auto[- ]?discovery|(?:private|gated|allow) lists?)\b"),

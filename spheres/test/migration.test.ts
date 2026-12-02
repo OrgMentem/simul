@@ -111,9 +111,10 @@ test("migration preserves the exact values of untouched metadata", () => scratch
 	expect(output).toMatch(/"extra": \[\s+1\.0,\s+"\\u0041"\s+\]/);
 }));
 
-test("a v1 sphere cannot carry the v2 also_use field", () => {
+test("a retained v1 entry drops the v2 also_use field", () => {
 	expect(convertLegacy('{"version":1,"areas":[{"name":"source","also_use":["another"]}]}', "/home/user"))
-		.toEqual({ file: null, problems: [{ code: "v1_key_collides", at: "/areas/0/also_use" }] });
+		.toMatchObject({ file: { spheres: [{ name: "source", projects_folder: null }] },
+			report: expect.arrayContaining([{ code: "v1_key_dropped", from: "/areas/0/also_use", to: null }]) });
 });
 
 test("migration refuses a destination retargeted after it discovers the locks", () => scratch(async (dir, file, source) => {
@@ -144,6 +145,40 @@ test("migration refuses a destination retargeted after it discovers the locks", 
 		expect(fs.existsSync(b)).toBe(false);
 	} finally { if (child.exitCode === null) child.kill(); }
 }));
+
+for (const scenario of ["hard-link race", "rename race", "rename without a competitor"])
+	test(`migration publication: ${scenario}`, () => scratch(async (dir, file, source) => {
+		const result = Bun.spawnSync([process.execPath, "-e", `
+			const fs = require("node:fs");
+			const [file, source, home] = process.argv.slice(1);
+			const competing = '{"version":2,"spheres":[],"owner":"hand"}';
+			const link = fs.linkSync;
+			fs.linkSync = (temp, target) => {
+				if (${scenario !== "hard-link race"}) throw Object.assign(new Error("unsupported"), { code: "ENOTSUP" });
+				fs.writeFileSync(target, competing);
+				link(temp, target);
+			};
+			if (${scenario === "rename race"}) {
+				const spawn = Bun.spawnSync.bind(Bun);
+				Bun.spawnSync = (command, ...args) => {
+					if (command[0] === "mv") fs.writeFileSync(file, competing);
+					return spawn(command, ...args);
+				};
+			}
+			// Load the writer after installing the link failure.
+			const { migrateSpheresFile } = await import(${JSON.stringify(modulePath)});
+			console.log(migrateSpheresFile(file, [source], home).effect);
+		`, file, source, dir]);
+		expect(result.exitCode).toBe(0);
+		if (scenario === "rename without a competitor") {
+			expect(result.stdout.toString().trim()).toBe("written");
+			expect(JSON.parse(fs.readFileSync(file, "utf8"))).toMatchObject({ version: 2, spheres: [{ name: "source" }] });
+		} else {
+			expect(result.stdout.toString().trim()).toBe("existing");
+			expect(fs.readFileSync(file, "utf8")).toBe('{"version":2,"spheres":[],"owner":"hand"}');
+		}
+		expect(fs.readdirSync(path.dirname(file)).sort()).toEqual([path.basename(source), path.basename(file)]);
+	}));
 
 test("import merges a null-root sphere by its first folder and keeps its numeric text", () => scratch(async (dir, file, _source, env) => {
 	const input = path.join(dir, "import.yml");
@@ -185,14 +220,47 @@ test("the installer replaces v1 links but refuses a v1 regular file", () => scra
 	// The names installed by the v1 release.
 	const oldExt = path.join(extensions, "agent-areas.ts"), oldBin = path.join(bin, "agent-areas");
 	fs.writeFileSync(oldExt, "keep");
-	fs.symlinkSync("missing-cli", oldBin);
-	const install = () => Bun.spawnSync(["sh", installer], { env: { ...process.env, OMP_EXTENSIONS_DIR: extensions, SIMUL_BIN_DIR: bin } });
+	const knownBin = "../.local/share/agent-areas/current/other-cli";
+	const knownExt = "../release/agent-areas/extension/agent-areas.ts";
+	fs.symlinkSync(knownBin, oldBin);
+	const install = (extra: Record<string, string> = {}) => Bun.spawnSync(["sh", installer],
+		{ env: { ...process.env, HOME: dir, OMP_EXTENSIONS_DIR: extensions, SIMUL_BIN_DIR: bin, ...extra } });
 	expect(install().exitCode).toBe(1);
 	expect(fs.readFileSync(oldExt, "utf8")).toBe("keep");
-	expect(fs.readlinkSync(oldBin)).toBe("missing-cli");
+	expect(fs.readlinkSync(oldBin)).toBe(knownBin);
 	expect(fs.existsSync(path.join(bin, "simul"))).toBe(false);
 	fs.unlinkSync(oldExt);
-	fs.symlinkSync("missing-extension", oldExt);
+	fs.symlinkSync("unrelated-extension", oldExt);
+	expect(install().exitCode).toBe(1);
+	expect(fs.readlinkSync(oldExt)).toBe("unrelated-extension");
+	expect(fs.readlinkSync(oldBin)).toBe(knownBin);
+	expect(fs.readdirSync(extensions)).toEqual([path.basename(oldExt)]);
+	expect(fs.readdirSync(bin)).toEqual([path.basename(oldBin)]);
+	fs.unlinkSync(oldExt);
+	fs.symlinkSync(knownExt, oldExt);
+
+	const currentExt = path.join(extensions, "simul-spheres.ts"), currentBin = path.join(bin, "simul");
+	fs.symlinkSync("previous-extension", currentExt);
+	fs.symlinkSync("previous-cli", currentBin);
+	const fault = path.join(dir, "deny-rename.cjs");
+	fs.writeFileSync(fault, `
+		const fs = require("node:fs"), path = require("node:path");
+		const rename = fs.renameSync;
+		fs.renameSync = (from, to) => {
+			if (path.basename(from) === "new" && to === ${JSON.stringify(currentBin)})
+				throw Object.assign(new Error("simulated rename permission failure"), { code: "EACCES" });
+			rename(from, to);
+		};
+	`);
+	const refused = install({ BUN_OPTIONS: `--preload ${fault}` });
+	expect(refused.exitCode).toBe(1);
+	expect(refused.stderr.toString()).toContain("simulated rename permission failure");
+	expect(fs.readlinkSync(oldExt)).toBe(knownExt);
+	expect(fs.readlinkSync(oldBin)).toBe(knownBin);
+	expect(fs.readlinkSync(currentExt)).toBe("previous-extension");
+	expect(fs.readlinkSync(currentBin)).toBe("previous-cli");
+	expect(fs.readdirSync(extensions).sort()).toEqual([path.basename(oldExt), path.basename(currentExt)].sort());
+	expect(fs.readdirSync(bin).sort()).toEqual([path.basename(oldBin), path.basename(currentBin)].sort());
 	const result = install();
 	expect(result.exitCode).toBe(0);
 	expect(result.stdout.toString()).toContain(`removed ${oldExt}`);

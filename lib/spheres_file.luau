@@ -278,24 +278,66 @@ local function note_divergence(io: Io, paths: Paths, text: string)
 	end
 end
 
--- Resolve paths in one child. tern.fs has no realpath operation.
-function Store.real_folders(io: Io, folders: { string }, done: ({ [string]: string }) -> ())
-	local argv = command(io, "--folders")
-	for _, folder in folders do table.insert(argv, folder) end
-	local ok = pcall(io.run, argv, { timeout_ms = 3000 }, function(result: any)
-		local out: { [string]: string } = {}
-		if result.status == 0 and type(result.stdout) == "string" then
-			local next_folder = 1
+-- Resolve each path in a batch. A complete NUL record is valid even if the
+-- helper times out before it finishes the rest of the batch.
+local function real_paths(io: Io, paths: { string }, markers: boolean, done: ({ [string]: string | false }) -> ())
+	local argv = command(io, if markers then "--markers" else "--folders")
+	local opts: any = { timeout_ms = 3000 }
+	if markers then
+		opts.stdin = table.concat(paths, "\0") .. "\0"
+	else
+		for _, path in paths do table.insert(argv, path) end
+	end
+	local ok = pcall(io.run, argv, opts, function(result: any)
+		local out: { [string]: string | false } = {}
+		if type(result.stdout) == "string" then
+			local i = 1
 			for value in string.gmatch(result.stdout, "([^%z]*)%z") do
-				local folder = folders[next_folder]
-				if folder == nil then break end
-				if value ~= "" then out[folder] = value end
-				next_folder += 1
+				local path = paths[i]
+				if path == nil then break end
+				out[path] = if value ~= "" then value else false
+				i += 1
 			end
 		end
 		done(out)
 	end)
 	if not ok then done({}) end
+end
+
+export type PathCache = {
+	values: { [string]: string | false },
+	until_at: { [string]: number },
+	pending: { [string]: boolean },
+}
+Store.PATH_MS = 15000
+
+function Store.path_cache(): PathCache
+	return { values = {}, until_at = {}, pending = {} }
+end
+
+function Store.lookup_path(cache: PathCache, path: string, now: number, batch: { string }): string?
+	if now >= (cache.until_at[path] or 0) and not cache.pending[path] then
+		cache.pending[path] = true
+		table.insert(batch, path)
+	end
+	return cache.values[path] or nil
+end
+
+function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, markers: boolean, changed: (() -> ())?)
+	if #batch == 0 then return end
+	real_paths(io, batch, markers, function(found)
+		local at = io.now() + Store.PATH_MS
+		local dirty = false
+		for _, path in batch do
+			local value, old = found[path], cache.values[path]
+			cache.pending[path] = nil
+			cache.values[path] = value
+			cache.until_at[path] = if value ~= nil then at else nil
+			local default = if markers then false else path
+			if (value or default) ~= (old or default) then dirty = true end
+		end
+		if dirty and changed then changed() end
+	end)
 end
 
 function Store.migrate(io: Io, done: ((Migration) -> ())?)

@@ -2458,6 +2458,10 @@ local function look(roster: Roster): boolean
 		-- The cards' older counts and the explorer come from the index too.
 		due = true
 	end
+	if Search.Focus.needs_projection(roster, tern.now()) then
+		refilter(roster)
+		due = true
+	end
 	if roster.out_dirty then
 		flush_outbox(roster)
 		if not roster.out_dirty then

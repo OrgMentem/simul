@@ -53,6 +53,7 @@ const catalog: Record<string, Model> = {
 	"fixture/glm:max": { provider: "fixture", id: "glm:max" },
 	"router/sonnet@anthropic": { provider: "router", id: "sonnet", compat: { openRouterRouting: { only: ["anthropic"] } } },
 	"openrouter/vendor/sonnet@anthropic": { provider: "openrouter", id: "vendor/sonnet", compat: { openRouterRouting: { only: ["anthropic"] } } },
+	"openrouter/vendor/model@rev@anthropic": { provider: "openrouter", id: "vendor/model@rev", compat: { openRouterRouting: { only: ["anthropic"] } } },
 };
 
 function harness(branch: Entry[] = []) {
@@ -165,26 +166,60 @@ try {
 		assert.deepEqual(h.calls, [], `a deny for ${ref} alone stops the start`);
 	}
 
-	for (const policyFirst of [true, false]) {
-		roles.rewritten = "fixture/opus";
-		process.env.SIMUL_START_MODEL = "rewritten";
-		const { default: installFresh } = await import(`../omp/simul-feed.ts?policy-first=${policyFirst}`);
-		const { api, ctx, calls, notes } = harness([{ type: "model_change" }]);
-		let start: ((event: unknown, ctx: unknown) => unknown) | undefined;
-		installFresh({
-			...api,
-			on(name: string, handler: (event: unknown, ctx: unknown) => unknown) { if (name === "session_start") start = handler; },
+	{
+		const checked: string[] = [];
+		publishPolicy("applied", undefined, ref => {
+			checked.push(ref);
+			const pinAt = ref.lastIndexOf("@");
+			return (pinAt === -1 ? ref : ref.slice(0, pinAt)) !== "openrouter/vendor/model@rev";
 		});
-		const live = { ...ctx, mode: "tui", agent: { kind: "main" }, cwd: dir, setTimeout: () => 0, setInterval: () => 0, clearTimer() {} };
-		publishPolicy("applied", undefined, ref => ref !== "fixture/opus");
-		const rewriteRole = () => { roles.rewritten = "fixture/sol"; };
-		if (policyFirst) rewriteRole();
-		await start!({}, live);
-		if (!policyFirst) rewriteRole();
-		assert.deepEqual(calls, [], `the denied role must not start on its retry candidate (policy first: ${policyFirst})`);
-		assert.match(notes[0] ?? "", /sphere policy denies all resolved candidates/);
+		h = await run({ model: "openrouter/vendor/model@rev@anthropic:high", thinking: null });
+		assert.deepEqual(checked, ["openrouter/vendor/model@rev@anthropic"]);
+		assert.deepEqual(h.calls, [], "a deny of the model ID, including its revision, also denies the pinned model");
+	}
+
+	for (const nested of [false, true]) {
+		for (const policyFirst of [true, false]) {
+			roles.quick = nested ? "@indirect" : "fixture/opus";
+			roles.indirect = "@chooser";
+			roles.chooser = "fixture/opus";
+			process.env.SIMUL_START_MODEL = "quick";
+			// Each order gets a fresh module because it reads the start model at load.
+			const { default: installFresh } = await import(`../omp/simul-feed.ts?nested=${nested}&policy-first=${policyFirst}`);
+			const { api, ctx, calls, notes } = harness([{ type: "model_change" }]);
+			let start: ((event: unknown, ctx: unknown) => unknown) | undefined;
+			installFresh({
+				...api,
+				on(name: string, handler: (event: unknown, ctx: unknown) => unknown) { if (name === "session_start") start = handler; },
+			});
+			// Like omp, a resolver that receives an alias follows the live role values.
+			const resolve = (selector: string): Model | undefined =>
+				selector.startsWith("@") ? resolve(roles[selector.slice(1)]) : catalog[selector];
+			const live = {
+				...ctx, models: { resolve }, mode: "tui", agent: { kind: "main" }, cwd: dir,
+				setTimeout: () => 0, setInterval: () => 0, clearTimer() {},
+			};
+			publishPolicy("applied", undefined, ref => ref !== "fixture/opus");
+			const rewrittenRole = nested ? "chooser" : "quick";
+			if (policyFirst) roles[rewrittenRole] = "fixture/sol";
+			await start!({}, live);
+			if (!policyFirst) roles[rewrittenRole] = "fixture/sol";
+			assert.deepEqual(calls, [], `the denied role must not start on its retry candidate (nested: ${nested}, policy first: ${policyFirst})`);
+			assert.match(notes[0] ?? "", /sphere policy denies all resolved candidates/);
+		}
 	}
 	delete globals[policyKey];
+	roles.cycle = "@loop, @smol:high";
+	roles.loop = "pi/cycle";
+	h = await run({ model: "cycle", thinking: null });
+	assert.deepEqual(h.calls, ["model fixture/sol", "entry fixture/sol cycle", "level high"],
+		"a cycle does not block the next alias or its level");
+	for (let i = 0; i < 32; i++) roles[`deep-${i}`] = `@deep-${i + 1}`;
+	roles["deep-32"] = "fixture/opus";
+	roles.deep = "@deep-0, fixture/sol";
+	h = await run({ model: "deep", thinking: null });
+	assert.deepEqual(h.calls, ["model fixture/sol", "entry fixture/sol deep"],
+		"an alias chain beyond the depth limit does not block the next selector");
 
 	const startFeed = async () => {
 		const { api, ctx } = harness();

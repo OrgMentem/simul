@@ -324,6 +324,11 @@ function V.others(others: { C.Other }, view: { string }?): { C.Other }
 	return out
 end
 
+function V.needs_projection(roster: any, now: number): boolean
+	local cache = roster.focus_folders
+	return cache ~= nil and (cache.dirty == true or (cache.check_at or math.huge) <= now)
+end
+
 -- Called by derive_search at list/past/layer changes, never ctx_of/render.
 -- The spheres file travels with the list: a render cannot mix two spheres file reads.
 function V.prepare(roster: any, past: any, layers: any)
@@ -331,43 +336,57 @@ function V.prepare(roster: any, past: any, layers: any)
 	if list == nil or roster.focus_view == nil then roster.focus_folders = nil; return end
 	local cache = roster.focus_folders
 	if cache == nil or cache.text ~= list.focus_spheres_file or cache.home ~= list.focus_home then
-		cache = { text = list.focus_spheres_file, home = list.focus_home, reg = Spheres.read(list.focus_spheres_file, list.focus_home), spheres = {}, real = {}, markers = {}, pending_markers = {} }
+		cache = {
+			text = list.focus_spheres_file, home = list.focus_home, reg = Spheres.read(list.focus_spheres_file, list.focus_home),
+			spheres = {}, real = Store.path_cache(), markers = Store.path_cache(), config_paths = {},
+		}
 		roster.focus_folders = cache
 	end
+	cache.dirty = nil
 	local spheres = table.clone(list.folder_spheres or {})
 	local t: any = tern
 	local fs = if t then t.fs else nil
+	local io = if t then Store.io() else nil
+	local now = if io then io.now() else 0
 	local roots: { [string]: Spheres.RootFacts } = {}
 	local paths: { string } = {}
 	local markers: { string } = {}
+	local check_at = nil :: number?
+	local function lookup(resolved: Store.PathCache, path: string, batch: { string }): string?
+		if io == nil then return nil end
+		local real = Store.lookup_path(resolved, path, now, batch)
+		local deadline = if resolved.pending[path] then now + Store.PATH_MS else resolved.until_at[path]
+		check_at = math.min(check_at or math.huge, deadline)
+		return real
+	end
 	local function resolve(path: string): string?
-		if t ~= nil and cache.real[path] == nil then
-			cache.real[path] = path
-			table.insert(paths, path)
-		end
-		return cache.real[path]
+		return lookup(cache.real, path, paths)
 	end
 	local function marker_path(path: string): string?
-		if not cache.pending_markers[path] then
-			cache.pending_markers[path] = true
-			table.insert(markers, path)
-		end
-		return cache.markers[path]
+		return lookup(cache.markers, path, markers)
 	end
-	if cache.canonical == nil then cache.canonical = Spheres.canonical(cache.reg, resolve) end
+	if cache.canonical == nil then
+		cache.config_paths = {}
+		cache.canonical = Spheres.canonical(cache.reg, function(path)
+			table.insert(cache.config_paths, path)
+			return resolve(path)
+		end)
+	else
+		for _, path in cache.config_paths do resolve(path) end
+	end
 	local reg = cache.canonical
 	local dynamic = reg.has_remotes or next(reg.markers) ~= nil
 	local function folder(cwd: string, anchor: string?)
 		if spheres[cwd] ~= nil then return end
 		local key = cwd .. "\0" .. (anchor or "")
 		local hit = if dynamic then nil else cache.spheres[key]
+		local cwd_real, anchor_real = cwd, anchor
+		if #reg.spheres > 0 then
+			cwd_real = resolve(cwd) or cwd
+			if anchor ~= nil then anchor_real = resolve(anchor) or anchor end
+		end
 		if hit == nil then
-			local cwd_real, anchor_real = cwd, anchor
-			if #reg.spheres > 0 then
-				cwd_real = resolve(cwd) or cwd
-				if anchor ~= nil then anchor_real = resolve(anchor) or anchor end
-			end
-			local facts = Spheres.project_facts(cwd_real, anchor_real, fs, reg, roots, marker_path)
+			local facts = Spheres.project_facts(cwd_real, anchor_real, fs, reg, roots, if io then marker_path else nil)
 			hit = Spheres.display_names(facts, reg, cache.home or "")
 			if not dynamic then cache.spheres[key] = hit end
 		end
@@ -382,22 +401,13 @@ function V.prepare(roster: any, past: any, layers: any)
 	for cwd in past do folder(cwd, nil) end
 	for _, repo in if layers ~= nil then layers.repos or {} else {} do folder(repo.c, nil) end
 	cache.folders = spheres
-	if #paths > 0 then
-		Store.real_folders(Store.io(), paths, function(found)
-			for path, real in found do
-				if path ~= real then
-					cache.real[path] = real
-					cache.canonical = nil
-					cache.spheres = {}
-				end
-			end
+	cache.check_at = check_at
+	if io then
+		Store.refresh_paths(io, cache.real, paths, false, function()
+			cache.canonical, cache.spheres, cache.dirty = nil, {}, true
 		end)
-	end
-	if #markers > 0 then
-		Store.real_folders(Store.io(), markers, function(found)
-			for _, path in markers do
-				cache.markers[path], cache.pending_markers[path] = found[path], nil
-			end
+		Store.refresh_paths(io, cache.markers, markers, true, function()
+			cache.dirty = true
 		end)
 	end
 end

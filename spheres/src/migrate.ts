@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { canonicalPath } from "./anchors.ts";
 import { copyJsonSources, layoutJson, parseJsonSources } from "./json-text.ts";
 import { folderPath, isMap, array, listName, NAME_RE, pointer, type FileReason, type Raw, type Problem, type SpheresFile, readSpheresFile, spheresFileFrom } from "./spheres-file.ts";
-import { linkTarget, withLock, writeJsonAtomic } from "./write.ts";
+import { createJsonAtomic, linkTarget, withLock } from "./write.ts";
 
 export interface MigrationChange { code: string; from: string; to: string | null }
 export interface Source { path: string; text: string | Uint8Array }
@@ -78,12 +78,11 @@ export function convertLegacy(text: string, home: string): Conversion {
 	const seen = new Set<string>();
 	for (const [i, entry] of areas.entries()) {
 		const from = `/areas/${i}`;
-		if (isMap(entry)) for (const key of ["auto_adds", "also_use"])
-			if (Object.hasOwn(entry, key)) return refuse("v1_key_collides", `${from}/${key}`);
 		if (!isMap(entry) || typeof entry.name !== "string" || !NAME_RE.test(entry.name)) { note("invalid_sphere_name", `${from}/name`); continue; }
-		const { name, paths, projects_folder, allow, deny, remove, ...extra } = entry;
+		const { name, paths, projects_folder, allow, deny, remove, auto_adds: _adds, also_use: _also, ...extra } = entry;
 		if (seen.has(name)) { note("duplicate_sphere_name", `${from}/name`); continue; }
 		seen.add(name);
+		for (const key of ["auto_adds", "also_use"]) if (Object.hasOwn(entry, key)) note("v1_key_dropped", `${from}/${key}`);
 		const to = `/spheres/${spheres.length}`;
 		const sphere: Raw = { name, ...extra, projects_folder: null };
 		copyJsonSources(extra, sphere, entry);
@@ -197,13 +196,14 @@ function sourcesAt(paths: readonly string[]): Source[] {
 function refusal(reason: FileReason, message: string, problems: Problem[] = [{ code: reason, at: "" }]): Migration {
 	return { effect: "refused", file: { present: false, reason, problems }, warnings: [message], report: [] };
 }
-function resolveSource(src: Source | string[] | null, empty: SpheresFile, home: string, write?: (raw: Raw) => void, at = Math.floor(Date.now() / 1000)): Migration {
+function resolveSource(src: Source | string[] | null, empty: SpheresFile, home: string, write?: (raw: Raw) => Migration | undefined, at = Math.floor(Date.now() / 1000)): Migration {
 	if (!src) return { effect: "none", file: empty, report: [], warnings: [] };
 	if (Array.isArray(src)) return { ...refusal("v1_conflict", `v1 spheres sources differ: ${src.join(" and ")}`), conflict_paths: src };
 	const converted = convertLegacy(bytes(src).toString("utf8"), home);
 	if (!converted.file) return refusal("migration_refused", `${src.path}: ${converted.problems.map(p => `${p.code}${p.at ? ` at ${p.at}` : ""}`).join("; ")}`, converted.problems);
 	const file = write ? recordMigration(converted.file, src, at) : converted.file;
-	write?.(file);
+	const raced = write?.(file);
+	if (raced) return raced;
 	return { effect: write ? "written" : "memory", file: spheresFileFrom(file, home), report: converted.report, warnings: [] };
 }
 
@@ -239,6 +239,10 @@ export function migrateSpheresFile(file: string, paths: readonly string[], home:
 		try { locked = chooseLegacy(sourcesAt(paths)); }
 		catch (e) { return refusal("unreadable", String(e)); }
 		if (locked && !Array.isArray(locked) && locked.path !== source.path) return refusal("migration_refused", "the v1 source changed while taking the lock");
-		return resolveSource(locked, after, home, raw => writeJsonAtomic(target, raw), at);
+		return resolveSource(locked, after, home, raw => {
+			if (canonicalPath(linkTarget(file)) !== target)
+				return refusal("migration_refused", "the spheres file target changed before publication");
+			return createJsonAtomic(target, raw) ? undefined : existing(readSpheresFile(target, home));
+		}, at);
 	}));
 }

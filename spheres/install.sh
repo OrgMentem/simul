@@ -32,60 +32,84 @@ bin_source="$here/../bin/simul"
 for source in "$ext_source" "$bin_source"; do
 	[ -f "$source" ] || { echo "missing $source" >&2; exit 1; }
 done
-for link in "$legacy_ext" "$legacy_bin"; do
-	if [ -e "$link" ] && [ ! -L "$link" ]; then
-		echo "$link exists and is not a link; not touching it" >&2
-		exit 1
-	fi
-done
-for link in "$ext_link" "$bin_link"; do
-	if [ -e "$link" ] && [ ! -L "$link" ]; then
-		echo "$link exists and is not a link; not touching it" >&2
-		exit 1
-	fi
-	if [ -L "$link" ] && [ -d "$link" ]; then
-		echo "$link links to a directory; not touching it" >&2
-		exit 1
-	fi
-done
-mkdir -p "$ext_dir" "$bin_dir"
-ext_stage=
-bin_stage=
-cleanup() {
-	[ -z "$ext_stage" ] || rm -rf "$ext_stage"
-	[ -z "$bin_stage" ] || rm -rf "$bin_stage"
-}
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
-ext_stage=$(mktemp -d "$ext_dir/.simul-spheres-install.XXXXXX") || exit 1
-bin_stage=$(mktemp -d "$bin_dir/.simul-spheres-install.XXXXXX") || exit 1
-ln -s "$ext_source" "$ext_stage/link" || exit 1
-ln -s "$bin_source" "$bin_stage/link" || exit 1
+bun - "$HOME" "$ext_link" "$bin_link" "$legacy_ext" "$legacy_bin" "$ext_source" "$bin_source" <<'JS'
+import * as fs from "node:fs";
+import * as path from "node:path";
 
-rename_link() {
-	bun -e 'require("node:fs").renameSync(process.argv[1], process.argv[2])' "$1" "$2"
+const [home, ext, bin, oldExt, oldBin, extSource, binSource] = process.argv.slice(2);
+const v1 = path.basename(oldBin);
+const v1Data = path.join(home, ".local", "share", v1) + path.sep;
+const groups = [
+	{ link: ext, source: extSource, old: oldExt, suffix: path.join(v1, "extension", path.basename(oldExt)) },
+	{ link: bin, source: binSource, old: oldBin, suffix: path.join(v1, "bin", v1) },
+];
+const undo = [];
+const stages = [];
+const created = [];
+let failed = false;
+let rollbackFailed = false;
+
+function isLink(file) {
+	const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+	if (!stat) return false;
+	if (!stat.isSymbolicLink()) throw new Error(`${file} exists and is not a link; not touching it`);
+	return true;
 }
 
-# Save the old link itself, including a relative or dangling target.
-if [ -L "$ext_link" ]; then
-	cp -P "$ext_link" "$ext_stage/old"
-fi
-rename_link "$ext_stage/link" "$ext_link"
-if ! rename_link "$bin_stage/link" "$bin_link"; then
-	if [ -L "$ext_stage/old" ]; then
-		rename_link "$ext_stage/old" "$ext_link"
-	else
-		rm "$ext_link"
-	fi
-	exit 1
-fi
-for link in "$legacy_ext" "$legacy_bin"; do
-	if [ -L "$link" ]; then
-		rm "$link"
-		echo "removed $link"
-	fi
-done
-echo "linked $ext_link -> $ext_source"
-echo "linked $bin_link -> $bin_source"
+function move(from, to) {
+	fs.renameSync(from, to);
+	undo.push([to, from]);
+}
+
+try {
+	// Check every link before changing any file.
+	for (const g of groups) {
+		g.hadLink = isLink(g.link);
+		if (g.hadLink && fs.statSync(g.link, { throwIfNoEntry: false })?.isDirectory())
+			throw new Error(`${g.link} links to a directory; not touching it`);
+		g.hadOld = isLink(g.old);
+		if (g.hadOld) {
+			const target = path.resolve(path.dirname(g.old), fs.readlinkSync(g.old));
+			if (!target.endsWith(path.sep + g.suffix) && !target.startsWith(v1Data))
+				throw new Error(`${g.old} does not point to a v1 install; not touching it`);
+		}
+	}
+	for (const g of groups) {
+		const parent = path.dirname(g.link);
+		const first = fs.mkdirSync(parent, { recursive: true });
+		if (first) created.push([parent, first]);
+		g.stage = fs.mkdtempSync(path.join(parent, ".simul-spheres-install."));
+		stages.push(g.stage);
+		fs.symlinkSync(g.source, path.join(g.stage, "new"));
+	}
+	for (const g of groups)
+		if (g.hadOld) move(g.old, path.join(g.stage, "legacy"));
+	for (const g of groups) {
+		if (g.hadLink) move(g.link, path.join(g.stage, "previous"));
+		move(path.join(g.stage, "new"), g.link);
+	}
+} catch (error) {
+	failed = true;
+	console.error(error.message);
+	for (const [from, to] of undo.reverse()) {
+		try { fs.renameSync(from, to); }
+		catch (restore) {
+			rollbackFailed = true;
+			console.error(`cannot restore ${to} from ${from}: ${restore.message}`);
+		}
+	}
+} finally {
+	if (!rollbackFailed) for (const dir of stages) fs.rmSync(dir, { recursive: true });
+	if (failed && !rollbackFailed) for (const [parent, first] of created.reverse()) {
+		for (let dir = path.resolve(parent); ; dir = path.dirname(dir)) {
+			fs.rmdirSync(dir);
+			if (dir === path.resolve(first)) break;
+		}
+	}
+}
+if (failed) process.exit(1);
+for (const g of groups) if (g.hadOld) console.log(`removed ${g.old}`);
+for (const g of groups) console.log(`linked ${g.link} -> ${g.source}`);
+JS
 echo "restart omp sessions to load the extension"
 echo "next: simul doctor"

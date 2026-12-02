@@ -98,6 +98,21 @@ describe("spheres file writer", () => {
 		expect(text).toBe(JSON.stringify(expected, null, 2) + "\n");
 		expect(fs.readdirSync(dir)).toEqual(["spheres.json"]);
 	});
+	test("an explicit equal number replaces its old spelling without changing an untouched number", () => {
+		const file = path.join(dir, "spheres.json");
+		const original = '{"version":2,"owner":"tools","spheres":[],"count":9007199254740993,"extra":{"scale":1.0}}';
+		for (const copy of [true, false]) {
+			fs.writeFileSync(file, original);
+			updateSpheresFile(file, raw => {
+				if (copy) return { ...raw!, count: 9007199254740992 };
+				raw!.count = 9007199254740992;
+				return raw!;
+			});
+			const text = fs.readFileSync(file, "utf8");
+			expect(text).toContain('"count": 9007199254740992');
+			expect(text).toContain('"scale": 1.0');
+		}
+	});
 	test("a symbolic link stays: the lock and the write are at the file that it names", () => {
 		const real = path.join(dir, "simul", "spheres.json");
 		fs.mkdirSync(path.dirname(real));

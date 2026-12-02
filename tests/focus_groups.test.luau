@@ -399,4 +399,43 @@ local layer_grid = tree(flat_ctx)
 check("layer cards keep only their own line sort chips", not Fake.by_key(layer_grid, "grid-sort")
 	and Fake.act(Fake.by_key(Fake.by_key(layer_grid, "l-agents"), "order")) == "vm-lines=agents:open")
 
+do
+	local env = getfenv(Search.Focus.prepare)
+	local original_tern = env.tern
+	local store_env = getfenv(require("../lib/spheres_file").io)
+	local original_store_tern = store_env.tern
+	local marker, pending = "/closed/guide", nil
+	env.tern = {
+		plugin = { dir = "/plugin" }, now = function() return NOW * 1000 end,
+		fs = { exists = function(path) return path == marker end },
+		process = { run = function(argv, opts, done)
+			if argv[3] == "--markers" then
+				assert(opts.stdin == marker .. "\0")
+				pending = done
+			else
+				done({ status = 0, stdout = argv[4] .. "\0" })
+			end
+		end },
+	}
+	store_env.tern = env.tern
+	local list = copy(sample.list)
+	list.agents, list.folder_spheres, list.facts.others = {}, {}, {}
+	list.focus = { mode = "Work", view = { "work" } }
+	list.focus_home = "/test"
+	list.focus_spheres_file = [[{"version":2,"spheres":[{"name":"work"},{"name":"marked","auto_adds":[{"kind":"marker","value":"guide"}]}]}]]
+	local roster = { list = list, ui = { cursor = {}, drafts = {} } }
+	local closed = { ["/closed"] = { { file = "past.jsonl", title = "old", at = NOW } } }
+	Search.refresh(roster, closed, nil, NOW, true)
+	check("an unresolved marker leaves the closed session in Other", roster.focus_past["/closed"] == closed["/closed"]
+		and not Search.Focus.needs_projection(roster, NOW * 1000))
+	pending({ status = 0, stdout = marker .. "\0" })
+	local due = Search.Focus.needs_projection(roster, NOW * 1000)
+	if due then Search.refresh(roster, closed, nil, NOW, true) end
+	check("a resolved marker schedules projection of a closed session without new data", due
+		and roster.focus_past["/closed"] == nil and roster.focus_folders.folders["/closed"][1] == "marked"
+		and not Search.Focus.needs_projection(roster, NOW * 1000))
+	env.tern = original_tern
+	store_env.tern = original_store_tern
+end
+
 T.done()

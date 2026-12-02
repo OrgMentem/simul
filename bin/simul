@@ -12,6 +12,10 @@
 //   simul edit
 //   simul doctor [--extension FILE] [--timeout SECONDS] [--tmp DIR] [--keep]
 //   simul why [DIR] [--json] [--models] [--timeout SECONDS] [--omp FILE]
+//   simul move plan --from SRC --to DST [--projects FILE|-] --json
+//   simul move apply --plan FILE|- --exec-id ID [--journal FILE] [--only ID ...] --json
+//   simul move check --plan FILE|- --json
+//   simul move status --exec-id ID --json
 //
 // why: start your own omp in DIR (default: this folder) over RPC, print its /why report, stop it. A new start,
 // not a running session. Examples:
@@ -37,6 +41,8 @@ import {
 import { doctor } from "../spheres/src/doctor.ts";
 import { whyCli } from "../spheres/src/why-cli.ts";
 import { readForWrite } from "../spheres/src/write.ts";
+import { applyMove, statusMove, validatedPlan } from "../spheres/src/move/apply.ts";
+import { checkPlan, makePlan } from "../spheres/src/move/plan.ts";
 
 const HOME = os.homedir();
 const F = files();
@@ -312,6 +318,62 @@ async function cmdWhy(args: string[]): Promise<number> {
 	return whyCli({ dir, json, models, timeoutMs: timeout * 1000, omp, env: process.env, home: HOME, out: l => console.log(l), err: l => console.error(l) });
 }
 
+function cmdMove(args: string[]): number {
+	const sub = args.shift();
+	takeFlag(args, "--json");
+	function required(flag: string): string {
+		const value = takeOpt(args, flag);
+		if (!value) throw new Usage(`${flag} is required`);
+		return value;
+	}
+	function jsonFile(file: string): unknown {
+		return JSON.parse(fs.readFileSync(file === "-" ? 0 : file, "utf8"));
+	}
+	let result: unknown;
+	switch (sub) {
+		case "plan": {
+			const from = required("--from"), to = required("--to");
+			const file = takeOpt(args, "--projects");
+			noMore(args);
+			const projects = file ? jsonFile(file) : [];
+			if (!Array.isArray(projects) || projects.some(p => typeof p !== "string" || !p))
+				throw new Usage("--projects must name a JSON array of folder paths");
+			result = makePlan(from, to, projects);
+			break;
+		}
+		case "apply": {
+			const planFile = required("--plan"), journal = takeOpt(args, "--journal");
+			const id = takeOpt(args, "--exec-id") ?? (journal && path.basename(journal, ".json"));
+			if (!id) throw new Usage("--exec-id is required");
+			const only: string[] = [];
+			for (let i = args.indexOf("--only"); i >= 0; i = args.indexOf("--only")) {
+				let end = i + 1;
+				while (end < args.length && !args[end].startsWith("--")) end++;
+				if (end === i + 1) throw new Usage("--only needs a change id");
+				only.push(...args.splice(i, end - i).slice(1));
+			}
+			noMore(args);
+			result = applyMove(validatedPlan(jsonFile(planFile)), id, only, journal);
+			break;
+		}
+		case "check": {
+			const file = required("--plan");
+			noMore(args);
+			result = checkPlan(validatedPlan(jsonFile(file)));
+			break;
+		}
+		case "status": {
+			const id = required("--exec-id");
+			noMore(args);
+			result = statusMove(id);
+			break;
+		}
+		default: throw new Usage("move plan|apply|check|status");
+	}
+	console.log(JSON.stringify(result));
+	return 0;
+}
+
 function main(argv: string[]): number | Promise<number> {
 	const [cmd, ...args] = argv;
 	switch (cmd) {
@@ -323,6 +385,7 @@ function main(argv: string[]): number | Promise<number> {
 		case "edit": return cmdEdit(args);
 		case "doctor": return cmdDoctor(args);
 		case "why": return cmdWhy(args);
+		case "move": return cmdMove(args);
 		case "help": case "-h": case "--help":
 			console.log(fs.readFileSync(import.meta.path, "utf8").split("\n").filter(l => l.startsWith("//")).map(l => l.slice(3)).join("\n"));
 			return 0;

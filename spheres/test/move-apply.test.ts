@@ -1,0 +1,199 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { afterEach, expect, test } from "bun:test";
+import { assertChanges, changesFixture, cli, fixture, git, manualFixture, put, repo, type Fixture } from "./move-fixture.ts";
+import type { Journal } from "../src/move/apply.ts";
+import type { Hit, Manual, Plan, Search } from "../src/move/common.ts";
+
+let f: Fixture | undefined;
+afterEach(() => { f?.cleanup(); f = undefined; });
+
+test("real omp moves a throwaway profile and the Git, link, and spheres edits", () => {
+	f = fixture();
+	const d = changesFixture(f), omp = Bun.which("omp");
+	const env = omp ? { SIMUL_OMP_BIN: omp, OMP_PROFILE: "move-bun-fixture" } : {};
+	const plan = f.plan([d.other], env);
+	const out = f.apply(plan, "real-move", env);
+	expect(out).toMatchObject({ moved: true, refused: null, outcome: "success", failed: [], done: plan.changes.map(c => c.id) });
+	assertChanges(f, d);
+	if (omp) expect(fs.existsSync(path.join(f.home, ".omp/profiles/move-bun-fixture/agent/sessions"))).toBe(true);
+	expect(f.apply(plan, "real-move", env).done).toEqual(out.done);
+	if (!omp) expect(f.callsCount()).toBe(1);
+}, 7500);
+
+test.each(["refused", "unknown", "wrong", "gone"])("omp result %s stops all post-move edits and never relaunches", outcome => {
+	f = fixture();
+	const link = path.join(f.search, "link");
+	fs.symlinkSync(f.from, link);
+	const p = f.plan(), env = { MOVE_OUTCOME: outcome };
+	const r = f.apply(p, "outcome", env);
+	expect(r.outcome).toBe(outcome === "refused" ? "refused" : "unknown");
+	expect(r.moved).toBe(false);
+	expect(fs.readlinkSync(link)).toBe(f.from);
+	if (outcome === "refused") expect(r.refused).toBe("busy session");
+	if (outcome === "unknown") expect(fs.existsSync(r.marker)).toBe(true);
+	expect(f.apply(p, "outcome", env).outcome).toBe(r.outcome);
+	expect(f.apply(p, "outcome", env, [`link:${link}`]).outcome).toBe(r.outcome);
+	expect(f.callsCount()).toBe(1);
+});
+
+test("retry has no precommit route and only applies the selected failed change", () => {
+	f = fixture();
+	const { link, abs, other } = changesFixture(f);
+	const p = f.plan([other]);
+	const id = `link:${link}`;
+	expect(f.apply(p, "retry", undefined, [id]).moved).toBe(false);
+	expect(f.callsCount()).toBe(0);
+	fs.unlinkSync(link); fs.symlinkSync("bad", link);
+	fs.unlinkSync(abs); fs.symlinkSync("other", abs);
+	const r = f.apply(p, "retry");
+	expect(r.failed.map(c => c.id)).toEqual([`link:${abs}`, id]);
+	expect(r.moved).toBe(true);
+	expect(fs.readlinkSync(link)).toBe("bad");
+	fs.unlinkSync(link); fs.symlinkSync(path.relative(f.search, f.from), link);
+	fs.unlinkSync(abs); fs.symlinkSync(path.join(f.from, "child"), abs);
+	expect(f.apply(p, "retry", undefined, [id]).failed.map(c => c.id)).toEqual([`link:${abs}`]);
+	expect(fs.realpathSync(link)).toBe(f.to);
+	expect(fs.readlinkSync(abs)).toBe(path.join(f.from, "child"));
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "retry", "--only", "omp"], p).stderr).toContain("Cannot retry move change omp");
+	expect(f.callsCount()).toBe(1);
+});
+
+test("source replacement and concurrent changes never overwrite unexpected values", () => {
+	f = fixture();
+	const { wt, other } = changesFixture(f), p = f.plan([other]);
+	fs.renameSync(f.from, path.join(f.root, "taken-away"));
+	fs.mkdirSync(f.from);
+	expect(f.apply(p, "replaced").outcome).toBe("refused");
+	expect(f.callsCount()).toBe(0);
+	fs.rmdirSync(f.from); fs.renameSync(path.join(f.root, "taken-away"), f.from);
+	git(other, "remote", "set-url", "--push", "origin", "/unrelated");
+	put(path.join(wt, ".git"), "gitdir: /do/not/overwrite\n");
+	const data = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
+	data.placements[f.from] = null;
+	put(f.spheres, data);
+	const r = f.apply(p, "conflicts");
+	expect(r.moved).toBe(true);
+	expect(r.failed.map(c => c.id)).toEqual([`wt:${wt}`, `remote:${other}:origin:push`, "spheres"]);
+	expect(git(other, "config", "--get", "remote.origin.pushurl")).toBe("/unrelated");
+	expect(fs.readFileSync(path.join(wt, ".git"), "utf8")).toBe("gitdir: /do/not/overwrite\n");
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).placements[f.from]).toBeNull();
+});
+
+test("a changed destination rule does not discard the hand placement", () => {
+	f = fixture();
+	const d = changesFixture(f), plan = f.plan([d.other]);
+	const policy = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
+	policy.spheres.push({ name: "newer", auto_adds: [{ kind: "folder", value: f.to }] });
+	put(f.spheres, policy);
+	expect(f.apply(plan).failed).toEqual([{ id: "spheres", why: `${f.to} no longer has the planned display sphere` }]);
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).placements[f.from]).toBe("work");
+});
+
+test("moving a linked checkout resumes its external backlink repair", () => {
+	f = fixture();
+	const primary = path.join(f.root, "primary");
+	fs.rmdirSync(f.from);
+	repo(primary);
+	git(primary, "worktree", "add", "-qb", "linked", f.from);
+	const plan = f.plan(), id = `wt:${f.from}`;
+	const crashed = f.cmd(["apply", "--plan", "-", "--exec-id", "backlink"], plan, { SIMUL_MOVE_TEST_CRASH: `after:${id}:gitdir` });
+	expect(crashed.signal).toBe("SIGKILL");
+	expect(f.apply(plan, "backlink")).toMatchObject({ outcome: "success", failed: [], done: ["omp", id] });
+	expect(git(primary, "worktree", "list", "--porcelain")).toContain(`worktree ${f.to}`);
+	expect(git(f.to, "rev-parse", "--show-toplevel")).toBe(f.to);
+	expect(f.callsCount()).toBe(1);
+});
+
+for (const point of ["before:omp", "after:omp", "before:wt", "after:gitfile", "after:wt", "before:link", "after:link",
+	"before:remote", "after:remote", "after:lock", "after:publish", "before:spheres", "after:spheres"]) {
+	test(`crash and resume ${point}`, () => {
+		f = fixture();
+		const d = changesFixture(f), p = f.plan([d.other]);
+		const [when, kind] = point.split(":");
+		const name = kind === "omp" || kind === "spheres" ? kind : kind === "gitfile" ? `wt:${d.wt}:gitfile`
+			: kind === "lock" || kind === "publish" ? `remote:${d.other}:origin:fetch:${kind}`
+			: p.changes.find(c => c.id.startsWith(`${kind}:`))!.id;
+		const crash = f.cmd(["apply", "--plan", "-", "--exec-id", "crash"], p, { SIMUL_MOVE_TEST_CRASH: `${when}:${name}` });
+		expect(crash.signal).toBe("SIGKILL");
+		const status = f.json<{ journal: Journal; live: boolean }>(["status", "--exec-id", "crash"]);
+		expect(status.live).toBe(false);
+		if (point === "before:omp") expect(status.journal.outcome).toBe("pending");
+		else {
+			expect(status.journal.outcome).toBe("success");
+			expect(status.journal.failed.length).toBeGreaterThan(0);
+		}
+		const out = f.apply(p, "crash");
+		expect(out.failed).toEqual([]);
+		expect(out.done).toEqual(p.changes.map(c => c.id));
+		assertChanges(f, d);
+		expect(f.callsCount()).toBe(1);
+	});
+}
+
+test.each(["before-launch:omp", "after-side-effect:omp"])("unconfirmed omp intent remains unknown at %s", (point) => {
+	f = fixture();
+	const p = f.plan(), r = f.cmd(["apply", "--plan", "-", "--exec-id", "uncertain"], p, { SIMUL_MOVE_TEST_CRASH: point });
+	expect(r.signal).toBe("SIGKILL");
+	expect(f.json<{ journal: Journal; live: boolean }>(["status", "--exec-id", "uncertain"]).journal.outcome).toBe("unknown");
+	expect(f.apply(p, "uncertain").outcome).toBe("unknown");
+	expect(f.callsCount()).toBe(point.startsWith("before") ? 0 : 1);
+});
+
+test("one executor lock survives the worker while its omp helper remains alive", async () => {
+	const d = f = fixture(), p = d.plan(), ready = path.join(d.root, "ready"), release = path.join(d.root, "release");
+	const running = Bun.spawn([process.execPath, cli, "move", "apply", "--plan", "-", "--exec-id", "active", "--json"], {
+		env: { ...d.env, MOVE_READY: ready, MOVE_RELEASE: release }, stdin: new Blob([JSON.stringify(p)]), stdout: "pipe", stderr: "pipe",
+	});
+	try {
+		// The subprocess holds the lock until its fixture receives release. Wait for that real handoff.
+		for (let i = 0; i < 100 && !fs.existsSync(ready); i++) await Bun.sleep(10);
+		expect(fs.existsSync(ready)).toBe(true);
+		const check = () => d.json<{ journal: Journal; live: boolean }>(["status", "--exec-id", "active"]);
+		expect(check()).toMatchObject({ live: true, journal: { outcome: "pending", pid: running.pid } });
+		expect(d.apply(p, "second").refused).toBe("moves_locked");
+		running.kill("SIGKILL");
+		await running.exited;
+		expect(check().live).toBe(true);
+		expect(d.apply(p, "second").refused).toBe("moves_locked");
+		put(release);
+		for (let i = 0; i < 60 && check().live; i++) await Bun.sleep(10);
+		expect(check()).toMatchObject({ live: false, journal: { outcome: "unknown" } });
+		expect(fs.existsSync(d.to)).toBe(true);
+		expect(d.callsCount()).toBe(1);
+	} finally {
+		if (!fs.existsSync(release)) put(release);
+		await running.exited;
+	}
+});
+
+test("omp confirmation preserves whitespace in the destination name", () => {
+	f = fixture();
+	const to = `${f.to} `;
+	const plan = f.json<Plan>(["plan", "--from", f.from, "--to", to]);
+	expect(f.apply(plan)).toMatchObject({ outcome: "success", to });
+	expect(fs.existsSync(to)).toBe(true);
+});
+
+test("check clears fixed evidence and reports current stale references at the new path", () => {
+	f = fixture();
+	const { dockerData } = manualFixture(f);
+	const ref = path.join(f.from, "settings.json");
+	put(ref, f.from);
+	const p = f.plan();
+	expect(f.apply(p).outcome).toBe("success");
+	const check = () => f!.json<{ manual: Manual[]; found: Hit[]; searched: Search }>(["check", "--plan", "-"], p);
+	expect(check().found).toEqual([{ file: path.join(f.to, "settings.json"), lines: 1 }]);
+	expect(check().manual.map(m => m.kind)).toEqual(p.manual.map(m => m.kind));
+	put(path.join(f.to, "settings.json"), f.to);
+	put(path.join(f.to, ".venv", "pyvenv.cfg"), `command = python -m venv ${f.to}/.venv\n`);
+	put(path.join(f.to, "build", "CMakeCache.txt"), `CMAKE_HOME_DIRECTORY:INTERNAL=${f.to}`);
+	put(dockerData, []);
+	put(path.join(f.bin, "direnv"), `#!/bin/sh\nprintf '{"state":{"foundRC":{"path":"%s/.envrc","allowed":0}}}\n' "$PWD"\n`, 0o755);
+	const after = check();
+	expect(after.searched.complete).toBe(true);
+	expect(after.found).toEqual([{ file: path.join(f.to, ".envrc"), lines: 1 }]);
+	expect(after.manual.map(m => m.kind)).toEqual(["mise", "mise", "pipenv", "pipx", "poetry", "uv_tool"]);
+	put(path.join(f.to, ".envrc"), `export APP=${f.to}\n`);
+	expect(check().found).toEqual([]);
+});

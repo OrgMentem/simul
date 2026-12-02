@@ -1,0 +1,152 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { canonicalPath } from "../anchors.ts";
+import { isUnder } from "../paths.ts";
+
+export interface Identity { dev: string; ino: string }
+export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent";
+export interface Operand<T, V> { target: T; expected: V; desired: V }
+export interface OmpChange extends Operand<string, { source: Identity; parent: Identity } | { destination: Identity }> {
+	id: "omp"; kind: "omp_mv";
+}
+export interface LinkChange extends Operand<{ path: string; parent: Identity }, string> {
+	id: string; kind: "link"; path: string; old: string; new: string;
+}
+export interface WorktreeFile { path: string; parent: Identity; slot: "gitfile" | "gitdir" }
+export interface WorktreeChange extends Operand<WorktreeFile[], string[]> {
+	id: string; kind: "worktree"; path: string; identity: Identity;
+}
+export interface RemoteChange extends Operand<{ file: string; parent: Identity; key: string }, string[]> {
+	id: string; kind: "remote"; repo: string; name: string; dir: "fetch" | "push"; old: string; new: string;
+}
+export interface SphereOperands { placements: Record<string, unknown>; folders: Record<string, { projects_folder?: unknown; auto_adds?: unknown }> }
+export interface SpheresChange extends Operand<{ path: string; parent: Identity }, SphereOperands> {
+	id: "spheres"; kind: "spheres_file"; file: string; conflict?: string;
+	drops: { path: string; sphere: string }[];
+}
+export type Change = OmpChange | LinkChange | WorktreeChange | RemoteChange | SpheresChange;
+export type ManualKind = "venv" | "direnv" | "mise" | "uv_tool" | "pipx" | "docker" | "cmake" | "poetry" | "pipenv";
+export interface Manual {
+	id: string; kind: ManualKind; file: string; todo: string; why: string;
+	evidence?: { path: string; stamp: string };
+	compose?: { project?: string; files: string[]; cwd?: string }[];
+}
+export interface Hit { file: string; lines: number }
+export interface Search { complete: boolean; ms: number; incomplete?: string[]; roots: string[] }
+export interface SyncRow {
+	service: string; root: string; end: "into" | "out"; devices?: number; size?: number;
+	generated?: number; generated_names?: string[];
+	identity: string;
+}
+export interface Plan {
+	version: 1; id: string; from: string; to: string; refuse: Refusal | null; omp_profile: string;
+	source: Identity | null; parent: Identity | null; projects: string[]; needles: string[];
+	sync: SyncRow[]; changes: Change[]; manual: Manual[]; found: Hit[]; searched: Search;
+}
+
+export const home = () => os.homedir();
+export const cmp = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+export const ordered = (xs: Iterable<string>) => [...new Set(xs)].sort(cmp);
+export const envPath = (p: string) => path.resolve(p === "~" || p.startsWith("~/") ? home() + p.slice(1) : p);
+export const rebase = (p: string, from: string, to: string) => from !== to && isUnder(p, from) ? path.join(to, path.relative(from, p)) : p;
+export function lstat(p: string): fs.BigIntStats | undefined {
+	try { return fs.lstatSync(p, { bigint: true }); }
+	catch (error) { if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return; throw error; }
+}
+export function identity(st: fs.BigIntStats | undefined): Identity | null {
+	return st ? { dev: String(st.dev), ino: String(st.ino) } : null;
+}
+export const sameIdentity = (a: Identity | null, b: Identity | null) => a !== null && b !== null && a.dev === b.dev && a.ino === b.ino;
+export function dirIdentity(p: string): Identity | null {
+	const stat = lstat(p);
+	return stat?.isDirectory() ? identity(stat) : null;
+}
+export function text(p: string): string | null {
+	try {
+		const fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+		try {
+			const st = fs.fstatSync(fd);
+			return st.isFile() && st.size <= 2_000_000 ? fs.readFileSync(fd, "utf8") : null;
+		} finally { fs.closeSync(fd); }
+	} catch { return null; }
+}
+export function canonicalJSON(v: unknown): string {
+	if (Array.isArray(v)) return `[${v.map(canonicalJSON).join(",")}]`;
+	if (v && typeof v === "object" && !JSON.isRawJSON(v)) {
+		const r = v as Record<string, unknown>;
+		return `{${Object.keys(r).filter(k => r[k] !== undefined).sort(cmp).map(k => `${JSON.stringify(k)}:${canonicalJSON(r[k])}`).join(",")}}`;
+	}
+	return JSON.stringify(v) ?? "null";
+}
+export const equal = (a: unknown, b: unknown) => canonicalJSON(a) === canonicalJSON(b);
+export function digest(plan: Plan): string {
+	const { id: _id, searched: { ms: _ms, ...coverage }, ...material } = plan;
+	const byId = <T extends { id: string }>(a: T, b: T) => cmp(a.id, b.id);
+	return createHash("sha256").update(canonicalJSON({ ...material,
+		projects: ordered(plan.projects), needles: ordered(plan.needles), changes: [...plan.changes].sort(byId), manual: [...plan.manual].sort(byId),
+		found: [...plan.found].sort((a, b) => cmp(a.file, b.file)),
+		sync: [...plan.sync].sort((a, b) => cmp(`${a.identity}:${a.end}`, `${b.identity}:${b.end}`)),
+		searched: { ...coverage, roots: ordered(coverage.roots), incomplete: ordered(coverage.incomplete ?? []) },
+	})).digest("hex");
+}
+
+export function endpoints(from: string, to: string) {
+	const src = lstat(from), dst = lstat(to);
+	const a = canonicalPath(from), b = canonicalPath(to);
+	const source = src?.isDirectory() ? identity(src) : null;
+	const destParent = path.dirname(b), parent = dirIdentity(destParent);
+	let refuse: Refusal | null = null;
+	if (src?.isSymbolicLink() || dst?.isSymbolicLink()) refuse = "symlink";
+	else if (!source) refuse = "not_dir";
+	else if (a === b || sameIdentity(source, identity(dst))) refuse = "same";
+	else if (isUnder(b, a)) refuse = "inside";
+	else if (dst) refuse = "exists";
+	else if (!parent) refuse = "no_parent";
+	else if (source.dev !== parent.dev) refuse = "cross_fs";
+	return { from: a, to: b, source, parent, refuse };
+}
+
+export function ompProfile(): string {
+	// omp prioritizes a named profile over PI_CODING_AGENT_DIR.
+	const profile = process.env.OMP_PROFILE;
+	return canonicalPath(profile ? path.join(home(), ".omp", "profiles", profile, "agent")
+		: envPath(process.env.PI_CODING_AGENT_DIR || path.join(home(), ".omp", "agent")));
+}
+
+export class Budget {
+	readonly start = performance.now();
+	readonly incomplete = new Set<string>();
+	constructor(readonly max = 3000) {}
+	get left() { return Math.max(0, Math.floor(this.start + this.max - performance.now())); }
+	mark(root: string) { this.incomplete.add(root); }
+	search(roots: string[]): Search {
+		return { complete: !this.incomplete.size, ms: Math.round(performance.now() - this.start),
+			...(this.incomplete.size ? { incomplete: ordered(this.incomplete) } : {}), roots: ordered(roots) };
+	}
+}
+export function run(argv: string[], timeout: number, opts: { cwd?: string; env?: NodeJS.ProcessEnv; fd?: number } = {}) {
+	const { cwd, env, fd } = opts;
+	return spawnSync(argv[0], argv.slice(1), { cwd, env, timeout: Math.max(1, timeout), killSignal: "SIGKILL",
+		encoding: "utf8", maxBuffer: 16 * 1024 * 1024, stdio: fd === undefined ? ["ignore", "pipe", "pipe"] : ["ignore", "pipe", "pipe", fd] });
+}
+
+export const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" };
+for (const k of ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"])
+	delete gitEnv[k];
+
+export function requireParent(file: string, expected: Identity) {
+	const parent = path.dirname(file);
+	if (canonicalPath(parent) !== parent || !sameIdentity(dirIdentity(parent), expected))
+		throw new Error(`${parent} no longer names the planned folder`);
+}
+export function requireRegular(file: string) {
+	if (!lstat(file)?.isFile()) throw new Error(`${file} is no longer a regular file`);
+}
+
+export function syncFile(file: string) {
+	const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+	try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+}

@@ -72,16 +72,13 @@ local function fixture(view)
 		{ n = "repo-oss", c = "/oss/repo", t = NOW },
 		{ n = "repo-personal", c = "/personal/repo", t = NOW },
 		{ n = "repo-none", c = "/unlisted", t = NOW },
-		{ n = "repo-old", c = "/empty/old", t = NOW - RP.ACTIVE_S - 1 },
+		{ n = "repo-old", c = "/empty/old", t = NOW - 30 * 86400 - 1 },
 	}, git = {}, forge = {}, providers = {}, have = { forge = false } }
 	local roster = { list = list, ui = ui }
 	local settings = {
 		sound = false, all_windows = false, quiet = false, actions = C.default_actions() }
 	local function context()
-		local spheres = Spheres.read(list.focus_spheres_file)
-		roster.raw_repo_projects = RP.chosen(spheres.spheres, layers.repos, {
-			spheres = { dev = true, oss = true, pim = true, empty = true }, inc = {}, out = {},
-		}, "/test", NOW)
+		roster.raw_repo_projects = RP.chosen(layers.repos, { inc = {}, out = {} }, NOW, "30")
 		Search.refresh(roster, past, layers, NOW, true)
 		local filtered = roster.filtered
 		return { list = Search.current(roster, NOW), raw_list = list, ui = ui, settings = settings, now = NOW,
@@ -142,10 +139,19 @@ end
 -- Every scenario checks uniqueness, nonempty headers and actual reveal paths.
 local function inspect(label, ctx)
 	local root = tree(ctx)
+	local expected, hidden = 0, 0
+	local closed = not ctx.ui.sph_repos_grid and not Search.active(ctx.ui)
+	for _, project in Model.projects(ctx.list, NOW, ctx.repo_projects) do
+		if ctx.matched_projects == nil or ctx.matched_projects[project.name] ~= nil then
+			if closed and project.repo and Projects.sphere_for(ctx, project) == nil then hidden += 1
+			else expected += 1 end
+		end
+	end
 	local seen, folders, n = {}, {}, 0
 	for _, group in Fake.by_class(root, "ar-pgroup") do
 		local cards = Fake.by_class(group, "ar-pbox")
-		check(label .. ": no empty header " .. group.p.key, #cards > 0)
+		local toggle = Fake.by_key(group, "repos-toggle")
+		check(label .. ": no empty header " .. group.p.key, #cards > 0 or toggle ~= nil)
 		local count = 0
 		for _, card in cards do
 			if not Fake.has_class(card, "is-other") then
@@ -155,11 +161,8 @@ local function inspect(label, ctx)
 				if cwd then folders[cwd] = true end
 			end
 		end
-		check(label .. ": project count", Fake.by_key(Fake.by_key(group, "head"), "count").p.text == tostring(count) .. (if count == 1 then " project" else " projects"))
-	end
-	local expected = 0
-	for _, project in Model.projects(ctx.list, NOW, ctx.repo_projects) do
-		if ctx.matched_projects == nil or ctx.matched_projects[project.name] ~= nil then expected += 1 end
+		local total = count + (if toggle ~= nil and closed then hidden else 0)
+		check(label .. ": project count", Fake.by_key(Fake.by_key(group, "head"), "count").p.text == tostring(total) .. (if total == 1 then " project" else " projects"))
 	end
 	check(label .. ": every project once", n == expected)
 	for _, entry in Projects.order(ctx) do check(label .. ": reveal resolves", Fake.path(root, entry.path) ~= nil) end
@@ -189,7 +192,14 @@ check("no-sphere and remote are last", placement(root, "scratch") == "Other" and
 check("Other by hand overrides a matching folder", placement(root, "by-hand") == "Other")
 check("an existing project does not gain a duplicate card", #Fake.all(root, function(node) return Fake.act(node) == "fold=p:shared" end) == 1)
 check("selected repo projects use their display sphere", placement(root, "repo-shared") == "oss" and placement(root, "repo-oss") == "oss")
-check("a repository outside all spheres has no project", not repos["/unlisted"])
+local toggle = Fake.by_key(root, "repos-toggle")
+check("Other starts with a closed repository fold", toggle ~= nil and Fake.act(toggle) == "sph:repos-grid"
+	and string.find(Fake.text(toggle), "1 repository", 1, true) ~= nil
+	and not repos["/unlisted"] and placement(root, "repo-none") == nil)
+ctx.ui.sph_repos_grid = true
+local opened_root, opened_repos = inspect("open Other repository fold", ctx)
+check("opening the repository fold shows the card in Other", opened_repos["/unlisted"] and placement(opened_root, "repo-none") == "Other")
+ctx.ui.sph_repos_grid = nil
 check("an old unselected repository adds no project or sphere header", Fake.by_key(root, "g-empty") == nil and not repos["/empty/old"])
 
 do
@@ -270,7 +280,9 @@ for _, entry in Projects.order(pinned.context()) do check("fold removes navigati
 local before = fixture(nil)
 before.list.focus, before.list.focus_spheres_file, before.list.folder_spheres = nil, nil, nil
 for _, a in before.list.agents do a.spheres = nil end
-local before_root = tree(before.context())
+local before_ctx = before.context()
+before_ctx.repo_projects = nil
+local before_root = tree(before_ctx)
 check("absent spheres file has no group headers", #Fake.by_class(before_root, "ar-pgroup") == 0 and #Fake.by_class(before_root, "ar-pbox") > 0)
 
 -- Cached spheres file/folders must suffice: all rendering/navigation calls reject Spheres.which.
@@ -341,9 +353,12 @@ local grouped_tree = tree(flat_ctx)
 -- A spheres file with no sphere draws the same flat layout as the switch.
 local flat_baseline = table.clone(flat_ctx)
 flat_baseline.focus_spheres_file = Spheres.read('{"version":2,"spheres":[]}')
+flat_baseline.repo_projects = nil
 local expected_flat, expected_order = tree(flat_baseline), Projects.order(flat_baseline)
 Projects.GROUP_BY_SPHERE = false
-local flat_tree, flat_order = tree(flat_ctx), Projects.order(flat_ctx)
+local bare_flat = table.clone(flat_ctx)
+bare_flat.repo_projects = nil
+local flat_tree, flat_order = tree(bare_flat), Projects.order(bare_flat)
 check("group switch preserves focus", flat_ctx.focus_view ~= nil)
 check("group switch restores exact flat tree and masonry", equal(flat_tree, expected_flat))
 check("flat projects start with the grid sort", Fake.by_key(flat_tree, "inner").c[1].p.key == "grid-sort")
@@ -358,27 +373,31 @@ end
 for _, pane in { 2, 3, 4, 5, 8, 9 } do check("flat focus keeps display sphere or Other " .. pane, shown[pane] == true) end
 check("flat focus hides cards whose display sphere is not shown", shown[1] == nil and shown[6] == nil and shown[7] == nil)
 local folders = {}
-for _, card in Fake.by_class(flat_tree, "ar-pbox") do
+local repos_flat_tree = tree(flat_ctx)
+for _, card in Fake.by_class(repos_flat_tree, "ar-pbox") do
 	local cwd = plus_target("flat focus", card)
-	local path = node_path(flat_tree, Fake.by_key(Fake.by_class(card, "ar-pnew")[1], "editor"))
+	local path = node_path(repos_flat_tree, Fake.by_key(Fake.by_class(card, "ar-pnew")[1], "editor"))
 	check("flat editor uses an ordinary project path", string.match(path, "^main%.app%.body%.projects%.inner%.c%d+%.p%d+%.keep%-new%-here=[^.]+%.editor$") ~= nil)
 	folders[cwd] = true
 end
 check("flat focus keeps selected repository projects in shown spheres", folders["/work/repo"] and folders["/personal/repo"])
-check("flat focus hides repos in other spheres and unselected repositories", not folders["/work/shared/repo"] and not folders["/oss/repo"] and not folders["/unlisted"])
+check("flat focus hides repos in other spheres and keeps repositories in Other", not folders["/work/shared/repo"] and not folders["/oss/repo"] and folders["/unlisted"])
 Projects.GROUP_BY_SPHERE = true
 check("restoring group switch restores grouped tree", equal(tree(flat_ctx), grouped_tree))
 
 local head = Fake.by_key(grouped_tree, "inner").c[1]
-check("one chip before all spheres shows the default order", head.p.key == "grid-sort"
+local function sort_chip(root)
+	return Fake.find(root, function(node) return Fake.act(node) == "layers=grid-sort" end)
+end
+check("the grid sort shows the default order before the sphere groups", head.p.key == "grid-sort"
 	and #Fake.by_class(grouped_tree, "ar-grid-sort") == 1
-	and Fake.act(head.c[1]) == "layers=grid-sort" and Fake.text(head) == "Needs you first")
+	and Fake.text(sort_chip(head)) == "Needs you first")
 local Sheet = require("../lib/v_layer_sheet")
 local function tap(node)
 	local act, value = string.match(Fake.act(node), "^([^=]+)=(.*)$")
 	Sheet.act(flat_ctx.ui, act, value)
 end
-tap(head.c[1])
+tap(sort_chip(head))
 local picker = Fake.by_key(Fake.by_key(tree(flat_ctx), "grid-sort"), "sortpop")
 check("opening the grid sort leaves the layers menu closed", picker.p.attrs["aria-label"] == "Sort projects by"
 	and not flat_ctx.ui.layers_open)
@@ -386,14 +405,14 @@ tap(Fake.by_key(picker, "name"))
 local sorted = tree(flat_ctx)
 check("choosing Name closes the list and keeps the sphere order", not Fake.by_key(sorted, "sortpop")
 	and names(sorted) == names(grouped_tree) and #Fake.by_class(sorted, "ar-vm-sorted") == 0
-	and Fake.by_key(sorted, "grid-sort").c[1].p.title == "Sort projects by Name, A to Z")
-tap(Fake.by_key(sorted, "grid-sort").c[1])
+	and sort_chip(sorted).p.title == "Sort projects by Name, A to Z")
+tap(sort_chip(sorted))
 tap(Fake.by_key(Fake.by_key(tree(flat_ctx), "sortpop"), "name"))
-check("choosing Name again reverses the sort", Fake.by_key(tree(flat_ctx), "grid-sort").c[1].p.title == "Sort projects by Name, Z to A")
+check("choosing Name again reverses the sort", sort_chip(tree(flat_ctx)).p.title == "Sort projects by Name, Z to A")
 flat_ctx.ui.vm_sort = "removed:fact"
-tap(Fake.by_key(tree(flat_ctx), "grid-sort").c[1])
+tap(sort_chip(tree(flat_ctx)))
 tap(Fake.by_key(Fake.by_key(tree(flat_ctx), "sortpop"), "today"))
-check("a missing fact reverses the default shown in its place", Fake.text(Fake.by_key(tree(flat_ctx), "grid-sort")) == "Needs you last")
+check("a missing fact reverses the default shown in its place", Fake.text(sort_chip(tree(flat_ctx))) == "Needs you last")
 flat_ctx.ui.pivot = "layer"
 local layer_grid = tree(flat_ctx)
 check("layer cards keep only their own line sort chips", not Fake.by_key(layer_grid, "grid-sort")

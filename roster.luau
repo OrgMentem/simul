@@ -45,6 +45,7 @@ local Transcript = require("./lib/transcript")
 local Subagents = require("./lib/subagents")
 local Carousel = require("./lib/carousel")
 local U = require("./lib/ui")
+local SphereView = require("./lib/v_spheres_edit")
 local ViewState = require("./lib/view_state")
 -- The fixture (2,300 lines) compiles only for a fixture run; the stub answers
 -- `enabled`, the only field read outside one.
@@ -111,10 +112,10 @@ type Roster = {
 	ui: C.Ui,
 	list: C.List?,
 	filtered: Search.Result?,
-	raw_repo_projects: { C.LayerRepo }?, -- chosen before focus; nil when no sphere is on
+	raw_repo_projects: { C.LayerRepo }?, -- Discovery's choices before Focus
 	repo_names: { list: C.List, chosen: { C.LayerRepo }, named: { C.LayerRepo } }?,
 	repo_projects: { C.LayerRepo }?, -- Search.refresh limits these to the current focus
-	repo_input: { text: string?, repos: { C.LayerRepo }, minute: number, root: string? }?,
+	repo_input: { text: string?, repos: { C.LayerRepo }?, choice: string, default: string, expiry: number? }?,
 	repos_wanted: boolean?,
 	-- All or Choose (lib/focus_view.luau); the block state keeps it (FocusView.dump).
 	focus_override: { all: boolean?, spheres: { string }?, before: { string }? }?,
@@ -387,6 +388,7 @@ local function read_settings(raw: any): C.Settings
 		active_card_phone = base.active_card_phone,
 		key_hints = base.key_hints,
 		start_budget = base.start_budget,
+		discovery = base.discovery,
 		project_root = base.project_root,
 		actions = C.read_actions(raw),
 		pins = C.read_pins(if type(raw) == "table" then raw.pins else nil),
@@ -423,7 +425,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.classify_model),
 		tostring(s.project_root),
 		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.active_card), tostring(s.active_card_phone), tostring(s.key_hints),
-		tostring(s.start_budget),
+		tostring(s.start_budget), tostring(s.discovery),
 		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 		map_sig(s.display_names), map_sig(s.mark_kinds), map_sig(s.mark_icons),
 	}, "\2") -- project names and labels can contain "|", but not control characters
@@ -646,6 +648,8 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		summaries = Past.summaries(),
 		layers = if sheet and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then Layers.view() else (roster :: any).focus_layers or Layers.view(),
 		repo_projects = roster.repo_projects,
+		raw_repo_projects = roster.raw_repo_projects,
+		spheres_history = if SphereView.mode.get(roster.ui) then Past.view(now) else nil,
 		roots_env = tern.getenv("SIMUL_ROOTS"),
 		-- The classifier's last failure (kv `classifier_v1`, the host writes it),
 		-- for the settings sheet's classifier row; read only while it is open.
@@ -1152,18 +1156,22 @@ local function sync_repo_projects(roster: Roster, now: number): boolean
 	local SpheresEditor = require("./lib/spheres_editor")
 	local RP = require("./lib/repo_projects")
 	local view = SpheresEditor.view({ settings = roster.settings, roots_env = tern.getenv("SIMUL_ROOTS") } :: any)
-	local repos, minute, root = Layers.view().repos, now // 60, roster.settings.project_root
 	local old = roster.repo_input
+	local default = if old ~= nil and old.text == view.text then old.default else RP.default(view.reg, view.pending)
+	local choice = roster.settings.discovery or default
+	local wanted = choice ~= "off"
+	local repos = if wanted then Layers.view().repos else nil
 	local changed = false
-	if old == nil or old.text ~= view.text or old.repos ~= repos or old.root ~= root or (roster.raw_repo_projects ~= nil and old.minute ~= minute) then
-		roster.repo_input = { text = view.text, repos = repos, minute = minute, root = root }
-		local choices = RP.read(view.reg.tree)
-		local chosen = if RP.any(choices, view.reg.spheres) then RP.chosen(view.reg.spheres, repos, choices, SpheresEditor.home(), now) else nil
+	if old == nil or old.text ~= view.text or old.repos ~= repos or old.choice ~= choice or (old.expiry ~= nil and now >= old.expiry) then
+		local chosen, expiry
+		if repos ~= nil then
+			chosen, expiry = RP.chosen(repos, RP.read(view.reg.tree, SpheresEditor.home(), tern.runtime.os == "macos"), now, choice)
+			if #chosen == 0 then chosen = nil end
+		end
+		roster.repo_input = { text = view.text, repos = repos, choice = choice, default = default, expiry = expiry }
 		changed = chosen ~= nil or roster.raw_repo_projects ~= nil
 		roster.raw_repo_projects = chosen
 	end
-	local sheet = roster.ui.sheet
-	local wanted = roster.raw_repo_projects ~= nil or (sheet ~= nil and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS)
 	if wanted ~= roster.repos_wanted then
 		roster.repos_wanted = wanted
 		changed = true
@@ -2438,6 +2446,11 @@ local function look(roster: Roster): boolean
 	-- their sum moves when either does.
 	local layers_rev = Layers.rev() + require("./lib/layout").rev()
 	local repos_changed = sync_repo_projects(roster, now)
+	local spheres = SphereView.mode.get(roster.ui)
+	if spheres and tern.now() >= (spheres.next_check or 0) then
+		spheres.next_check = tern.now() + 1500
+		due = true
+	end
 	if repos_changed or layers_rev ~= roster.layers_rev then
 		roster.layers_rev = layers_rev
 		derive_search(roster)
@@ -3627,9 +3640,13 @@ local function toggle_setting(roster: Roster, name: string, chosen: string?, ste
 			if C.read_choice(name, chosen) ~= chosen then return end
 			value = chosen
 		else
+			local current = values[name]
+			if current == nil and name == "discovery" then
+				current = if roster.repo_input ~= nil then roster.repo_input.default else "off"
+			end
 			local at = 1
 			for i, option in options do
-				if option[1] == values[name] then
+				if option[1] == current then
 					at = i
 				end
 			end
@@ -3647,6 +3664,10 @@ local function toggle_setting(roster: Roster, name: string, chosen: string?, ste
 		roster.pending[name] = { value = value, expires = os.time() + PENDING_S }
 		values[name] = value
 		roster.settings_sig = settings_sig(roster.settings)
+		if name == "discovery" and sync_repo_projects(roster, os.time()) then
+			refilter(roster)
+			want_layers(roster)
+		end
 	end
 end
 
@@ -3660,7 +3681,8 @@ local function reset_setting(roster: Roster, row: number?)
 		if field.name == "classify_model" then
 			toggle_setting(roster, field.name, C.CLASSIFY.model)
 		elseif options ~= nil then
-			toggle_setting(roster, field.name, options[1][1])
+			local default = if field.name == "discovery" and roster.repo_input ~= nil then roster.repo_input.default else field.default
+			toggle_setting(roster, field.name, default :: string)
 		elseif (roster.settings :: any)[field.name] ~= field.default then
 			toggle_setting(roster, field.name)
 		end
@@ -5130,6 +5152,34 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
 	-- other act closes the open one, as a tap past a popover would.
 	if require("./lib/info").act(ui, act, value) then return end
+	if act == "sph:open" or act == "sph:pick-open" then
+		if ui.sheet and ui.sheet.kind ~= "settings" then return end
+		close_sheet(roster)
+		if ui.search_open then close_search(roster, true) end
+		ui.view, ui.page, ui.open, ui.open_in_projects, ui.editing, ui.ask_pop = "projects", nil, nil, nil, nil, nil
+		ui.vm_sort_open, ui.layers_open, roster.pivot_hold = nil, nil, nil
+		require("./lib/pop").close_all(ui)
+		local cwd, name
+		if act == "sph:pick-open" and value then
+			local n, rest = string.match(value, "^(%d+):(.+)$")
+			if n and rest then cwd, name = string.sub(rest, 1, tonumber(n)), string.sub(rest, tonumber(n) + 1) end
+		end
+		local ctx: any = ctx_of(roster)
+		ctx.spheres_history = ctx.spheres_history or Past.view(ctx.now)
+		SphereView.mode.open(ctx, function() pcall(function() roster.cx:render() end) end,
+			function(path: string) queue_frame(roster, nil, path) end, cwd, name, function() return ctx_of(roster) end)
+		return
+	elseif act == "sph:repos-grid" then
+		(ui :: any).sph_repos_grid = not (ui :: any).sph_repos_grid
+		return
+	elseif string.sub(act, 1, 4) == "sph:" then
+		local st = SphereView.mode.get(ui)
+		if st then
+			SphereView.mode.sync(st, ctx_of(roster))
+			SphereView.mode.act(st, act, value, key)
+		end
+		return
+	end
 	if require("./lib/line_order").act(ui, act, value) then return end
 	if act == "layer-act" then
 		-- The start page visit whose line made this act (on_focus sets
@@ -5791,7 +5841,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			require("./lib/model_pick").toggle_off(roster.settings.classify_model or C.CLASSIFY.model, (roster :: any).mp_api)
 		elseif setting ~= nil and options ~= nil then
 			if n == 0 then
-				toggle_setting(roster, setting.name, options[1][1])
+				reset_setting(roster)
 			else
 				toggle_setting(roster, setting.name, nil, n or 1)
 			end
@@ -6828,6 +6878,16 @@ end
 
 local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local ui = roster.ui
+	local spheres = SphereView.mode.get(ui)
+	if spheres then
+		SphereView.mode.sync(spheres, ctx)
+		local board = Projects.render(ctx)
+		local app = U.div("ar-app sph-app" .. (if ctx.settings.bar_hide then " is-barless" else "")
+			.. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. C.pane_class((C.desk(ui))),
+			{ U.div("ar-body", { board }, "body"), SphereView.bar(spheres) }, "app")
+		SphereView.tour(spheres, app)
+		return U.node("col", nil, { app })
+	end
 	-- The page or layer a closed new-agent form opened from (`leave_new`),
 	-- unless another sheet opened since. A page comes back only while its
 	-- project is in the list (a Focus change or its last session's close
@@ -7122,6 +7182,8 @@ tern.block.define("roster", {
 		-- so ⎋ is not taken for it.
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
 		local layer = Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx)
+		local spheres = SphereView.mode.get(ui)
+		if spheres and layer == nil then layer = SphereView.layer(spheres, ctx) end
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
 			layer = require("./lib/v_asks").popover(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
 			if layer == nil then
@@ -7132,7 +7194,7 @@ tern.block.define("roster", {
 		if layer == nil and ui.sheet == nil and open_agent ~= nil then
 			layer = require("./lib/v_cold").popover(ctx, open_agent, card_path(roster, open_agent))
 		end
-		local view = { main = main, dock = Dock.render(ctx), layer = layer }
+		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		if roster.view_state.pending then
 			local focus = if ui.sheet ~= nil then Sheets.field_path(ui.sheet)
 				elseif ui.search_open then Search.ROW
@@ -7240,6 +7302,19 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
+		local spheres = SphereView.mode.get(roster.ui)
+		if spheres and roster.ui.sheet == nil then
+			if Route.spheres_key(key) == "sph:keys" and not spheres.sheet and not spheres.find and not spheres.tour_drawn then
+				open_sheet(roster, "keys", nil, nil)
+				cx:render()
+				return true
+			end
+			if SphereView.mode.key(spheres, key) then
+				cx:render()
+				return true
+			end
+			return false
+		end
 		if paste_into(roster, key) then
 			return true
 		end
@@ -7344,6 +7419,11 @@ tern.block.define("roster", {
 			return
 		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
+		local spheres = SphereView.mode.get(roster.ui)
+		if spheres and SphereView.mode.event(spheres, ev) then
+			cx:render()
+			return
+		end
 		-- The tour card's buttons (lib/tour.luau), with the layout that drew them.
 		if ev.ev == "action" and type(ev.act) == "string" and require("./lib/tour").act(roster.ui, ev.act, ev.value) then
 			cx:render()
@@ -7483,7 +7563,7 @@ tern.block.define("roster", {
 					perform(roster, "jump", tostring(second), nil, nil)
 				end
 			else
-				perform(roster, act, value, nil, nil)
+				perform(roster, act, value, nil, if string.sub(act, 1, 4) == "sph:" then ev else nil)
 				if act == "info" and value ~= nil and roster.ui.info == value then
 					local path = require("./lib/info").settings_path(ev.id)
 					if path ~= nil then queue_frame(roster, { path }, nil, "nearest") end
@@ -7498,15 +7578,6 @@ tern.block.define("roster", {
 					cx:render()
 				end)
 				return
-			end
-			local sheet = roster.ui.sheet
-			if sheet and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then
-				local SpheresEditor = require("./lib/spheres_editor")
-				SpheresEditor.bind(roster)
-				if SpheresEditor.change(ctx_of(roster), ev) then
-					cx:render()
-					return
-				end
 			end
 			local row = Sheets.parse_switch(ev.id)
 			local field = if row ~= nil then Sheets.SETTINGS[row] else nil

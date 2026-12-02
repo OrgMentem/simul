@@ -1,17 +1,15 @@
 #!/bin/sh
-# Reads git status and commits, forge counts and lists, and the repos under
-# ROOTS. Writes nothing to those repositories or a forge; temporary files
-# only assemble one JSON object on stdout. Git never refreshes the index.
+# Reads Git facts, forge facts, or a bounded pass of repository discovery.
+# Writes nothing to repositories or a forge. Git never refreshes the index.
 # The layer providers (docs/reference/layer-providers.md) add the rest.
 #
-#   layers.sh GIT FORGE REPOS ROOTS SESSIONS [FORGE_DIR...] < git-folders
+#   layers.sh GIT FORGE [FORGE_DIR...] < git-folders
+#   layers.sh repos SESSIONS < discovery-request
 #   layers.sh have
 #
-# GIT, FORGE, REPOS are 1 or 0. ROOTS is a colon-separated list of folders
-# whose repos can become project cards. Look one level below each root, or
-# one more level inside a folder without .git. SESSIONS is omp's session
-# directory. Git reads one folder per line on stdin. Only the current forge
-# batch goes in argv, so large git reads do not exceed the argument limit.
+# GIT and FORGE are 1 or 0. Git reads one folder per line on stdin.
+# Discovery takes a window, explicit folders and the private cursor from
+# its last pass. It also reads recent omp session headers in SESSIONS.
 # `have` says whether this machine can read a forge: {"forge":bool}.
 #
 # Forge facts come, per card folder, from the forge its origin names: GitHub
@@ -24,9 +22,9 @@
 #                     "s":subject,"f":[{"x":XY status,"p":path}],"c":[{"h":short hash,"s":subject}]}},
 #          "forge":{dir:{"pr":open PRs,"is":open issues,"u":"host/owner/repo",
 #                       "prs":[{"n":number,"t":title,"u":URL}],"iss":[{"n":number,"t":title,"u":URL}]}},
-#          "repos":[{"n":name,"c":dir,"t":last commit epoch,"s":sessions,"l":newest session day (optional)}],
 #          "forge_failed":[dir, ...]}
-# The subject and lists are optional. Each list holds up to eight entries.
+# Discovery returns only the selected repos, its partial flag and the
+# private scan cursor. Discovery never reads status.
 # A forge read that FAILED is not one that answered with nothing. A folder
 # whose read failed (gh gave no data, or its Forgejo refused the token, was out
 # of reach or had a server error) is named in "forge_failed" and has no entry
@@ -86,8 +84,352 @@ if [ "$1" = have ]; then
 	exit 0
 fi
 
-want_git=$1; want_forge=$2; want_repos=$3; roots=$4; sessions=$5
-shift 5
+if [ "$1" = repos ]; then
+	# fd 3 keeps the JSON request separate from the Perl source. Use core
+	# modules only; spheres-write.sh already uses Perl for filesystem facts.
+	exec perl -MJSON::PP -MCwd=abs_path -MTime::HiRes=time,alarm - "$2" 3<&0 <<'PERL'
+use strict;
+use warnings;
+use utf8;
+
+open my $in, '<&=3' or die "discovery request: $!";
+my $request = decode_json(do { local $/; <$in> });
+close $in;
+my ($days, $roots, $include, $exclude, $home) = @{$request->{input}};
+my $sessions = shift;
+utf8::decode($sessions);
+my $at = $request->{at};
+my $cutoff = $at - $days * 86400;
+my $deadline = time() + 1.25;
+my $walk_until = $deadline - 0.35;
+my ($folders, $probes) = (96, 48);
+my $max_entries = 256;
+my $max_offset = 65536;
+my $max_repos = 1024;
+my $max_results = 256;
+
+# Only macOS's spelling of its own aliased folders may differ. Do not
+# resolve a configured path or a child symlink to a different folder.
+sub path_key {
+	my ($path) = @_;
+	return unless defined($path) && !ref($path) && $path =~ m{^/} && $path !~ /[[:cntrl:]]/;
+	$path =~ s{/+$}{};
+	$path = "/private$path" if $^O eq 'darwin' && $path =~ m{^/(?:tmp|var|etc)(?:/|$)};
+	return $path;
+}
+sub resolve_dir {
+	my ($path) = @_;
+	return unless defined($path) && -d $path;
+	my $real = abs_path($path);
+	return defined($real) && utf8::decode($real) ? $real : undef;
+}
+sub real_dir {
+	my ($path) = @_;
+	my $real = resolve_dir($path);
+	return defined($real) && $real eq $path ? $real : undef;
+}
+my $home_key = path_key($home);
+my $home_root = resolve_dir($home_key) // $home_key // '';
+sub project_folder {
+	my ($path) = @_;
+	my $real = real_dir(path_key($path));
+	return defined($real) && $real ne '/' && $real ne $home_root ? $real : undef;
+}
+sub choices {
+	my ($paths, $follow) = @_;
+	my %set;
+	for my $path (@{ref($paths) eq 'ARRAY' ? $paths : []}) {
+		$path =~ s{^~(?=/)}{$home_root};
+		my $key = path_key($path);
+		next unless defined($key) && $key ne '' && $key ne $home_root;
+		$set{$key} = $key;
+		# Aliases are for matching overrides only. They never give the
+		# scanner permission to enter a different folder.
+		if ($follow) {
+			my $real = resolve_dir($key);
+			$set{$real} //= $key if defined($real) && $real ne $home_root && $real ne '/';
+		}
+	}
+	return %set;
+}
+my %in = choices($include, 1);
+my %out = choices($exclude, 1);
+my %root = choices($roots, 0);
+my $session_root = path_key($sessions);
+my $state = $request->{scan} // {};
+my $cache = $state->{cache} //= {};
+my $stack = $state->{stack} //= [];
+if (!@$stack) {
+	$state->{generation}++;
+	delete $state->{capped};
+	push @$stack, { dir => $session_root, kind => 'index' }
+		if defined($session_root) && $session_root ne '' && $session_root ne $home_root;
+	push @$stack, map { { dir => $_, kind => 'root' } } sort keys %root;
+}
+my $generation = $state->{generation};
+my $cache_size = scalar keys %$cache;
+my @evict;
+my $eviction_ready;
+
+sub active {
+	my ($dir, $commit, $session) = @_;
+	return $in{$dir} || ($commit > 0 && $commit >= $cutoff) || ($session > 0 && $session >= $cutoff);
+}
+
+sub make_room {
+	if (!$eviction_ready) {
+		$eviction_ready = 1;
+		@evict = sort { $cache->{$a}{checked} <=> $cache->{$b}{checked} || $a cmp $b }
+			grep { !active($_, $cache->{$_}{t}, $cache->{$_}{session_at} // 0) } keys %$cache;
+	}
+	while (@evict) {
+		my $dir = shift @evict;
+		my $row = $cache->{$dir};
+		next if !$row || active($dir, $row->{t}, $row->{session_at} // 0);
+		delete $cache->{$dir};
+		--$cache_size;
+		return 1;
+	}
+	return 0;
+}
+
+sub git_marker {
+	my ($dir) = @_;
+	return !-l "$dir/.git" && (-d "$dir/.git" || -f "$dir/.git");
+}
+
+sub last_commit {
+	my ($dir) = @_;
+	my $pid = open my $git, '-|';
+	return undef unless defined $pid;
+	if (!$pid) {
+		open STDERR, '>', '/dev/null' or exit 1;
+		$ENV{GIT_NO_LAZY_FETCH} = 1;
+		exec 'git', '--no-optional-locks', '-c', 'core.fsmonitor=false',
+			'-c', 'log.showSignature=false', '-C', $dir, 'log', '-1', '--all', '--format=%ct' or exit 1;
+	}
+	my $stamp;
+	my $ok = eval {
+		local $SIG{ALRM} = sub { die "git timed out\n" };
+		alarm(0.35);
+		$stamp = <$git>;
+		close $git;
+		1;
+	};
+	alarm(0);
+	if (!$ok) {
+		kill 'KILL', $pid;
+		close $git;
+		return undef;
+	}
+	return defined($stamp) && $stamp =~ /^(\d+)\s*$/ ? 0 + $1 : 0;
+}
+
+# A new root or a stale Git fact needs a probe. Preserve the step that
+# found one when this pass has no probe left.
+sub visit {
+	my ($dir, $base, $session_at, $source) = @_;
+	return 1 if $dir eq $home_root || $out{$dir};
+	my $row = $cache->{$dir};
+	my $probe = !$row || $at - $row->{checked} >= 120;
+	return 0 if $probe && !$probes;
+	if ($probe) {
+		--$probes;
+		my $last = last_commit($dir);
+		if (!defined $last) {
+			$state->{capped} = 1;
+			$last = $row ? $row->{t} : 0;
+		}
+		if (!$row) {
+			if ($cache_size >= $max_repos) {
+				return 1 unless active($dir, $last, $session_at // 0);
+				if (!make_room()) {
+					$state->{capped} = 1;
+					return 1;
+				}
+			}
+			$row = $cache->{$dir} = {};
+			++$cache_size;
+		}
+		$row->{t} = $last;
+		$row->{checked} = $at;
+	}
+	if (($row->{generation} // 0) != $generation) {
+		$row->{generation} = $generation;
+		delete @$row{qw(base session_at source)};
+	}
+	$row->{base} = $base if defined $base;
+	if (defined($session_at) && $session_at > ($row->{session_at} // 0)) {
+		$row->{session_at} = $session_at;
+		$row->{source} = $source;
+	}
+	return 1;
+}
+
+sub session_project {
+	my ($file) = @_;
+	my @stat = lstat $file;
+	return if !@stat || !-f _ || -l _ || $stat[9] < $cutoff;
+	open my $fh, '<:raw', $file or return;
+	my $header;
+	my $bytes = read($fh, $header, 8192);
+	close $fh;
+	return if !$bytes;
+	my ($line) = split /\n/, $header, 2;
+	my $entry = eval { decode_json($line) };
+	return unless ref($entry) eq 'HASH' && ($entry->{type} // '') eq 'session';
+	my $dir = project_folder($entry->{cwd});
+	for (1..32) {
+		last unless defined $dir && $dir ne $home_root && $dir ne '/';
+		return ($dir, $stat[9]) if git_marker($dir);
+		$dir =~ s{/[^/]+$}{};
+	}
+	return;
+}
+
+my %checked_frames;
+while (@$stack && $folders && time() < $walk_until) {
+	my $frame = $stack->[0];
+	my ($dir, $kind) = @$frame{qw(dir kind)};
+	if (!exists $checked_frames{$dir}) {
+		--$folders;
+		$checked_frames{$dir} = $dir ne $home_root && defined real_dir($dir);
+	}
+	if (!$checked_frames{$dir}) {
+		shift @$stack;
+		next;
+	}
+	if (!$frame->{entries}) {
+		if ($kind eq 'root' && git_marker($dir)) {
+			last unless visit($dir, $dir);
+			shift @$stack;
+			next;
+		}
+		if (!opendir(my $dh, $dir)) {
+			shift @$stack;
+			next;
+		} else {
+			# An ordinal works across process starts, including on macOS
+			# where Perl cannot always give us a usable directory cookie.
+			# Replay names only; do not repeat stats or repository probes.
+			my $offset = $frame->{offset} // 0;
+			my $replay = $offset;
+			while ($replay > 0) {
+				if (!defined(scalar readdir $dh)) {
+					$frame->{eof} = 1;
+					last;
+				}
+				--$replay;
+				last if $replay % 256 == 0 && time() >= $walk_until;
+			}
+			my @entries;
+			my $left = $max_entries;
+			while (!$replay && !$frame->{eof} && $left-- && time() < $walk_until) {
+				if ($offset >= $max_offset) {
+					$state->{capped} = 1;
+					$frame->{eof} = 1;
+					last;
+				}
+				my $name = readdir $dh;
+				if (!defined $name) {
+					$frame->{eof} = 1;
+					last;
+				}
+				++$offset;
+				next if $name =~ /^\./ || $name =~ /[[:cntrl:]]/;
+				utf8::decode($name) or next;
+				push @entries, $name;
+			}
+			$frame->{offset} = $offset;
+			closedir $dh;
+			$frame->{entries} = \@entries;
+			$frame->{index} = 0;
+		}
+	}
+	next unless $folders;
+	my $name = $frame->{entries}[$frame->{index}];
+	if (!defined $name) {
+		if ($frame->{eof}) { shift @$stack }
+		else { delete $frame->{entries} }
+		next;
+	}
+	--$folders;
+	my $path = "$dir/$name";
+	if ($kind eq 'sessions') {
+		if ($name =~ /\.jsonl$/) {
+			my ($root, $stamp) = session_project($path);
+			last if defined $root && !visit($root, undef, $stamp, $path);
+		}
+	} elsif ($path ne $home_root && !-l $path && -d $path) {
+		if ($kind eq 'index') {
+			unshift @$stack, { dir => $path, kind => 'sessions' };
+		} elsif (git_marker($path)) {
+			last unless visit($path, $frame->{base} // $dir);
+		} elsif ($kind eq 'root') {
+			unshift @$stack, { dir => $path, kind => 'child', base => $dir };
+		}
+	}
+	$frame->{index}++;
+}
+
+$state->{more} = @$stack ? JSON::PP::true : JSON::PP::false;
+if (!@$stack) {
+	for my $dir (keys %$cache) {
+		delete $cache->{$dir} if $cache->{$dir}{generation} != $generation;
+	}
+}
+sub in_root {
+	my ($dir, $base) = @_;
+	return 0 unless defined($base) && $root{$base} && defined real_dir($base);
+	return 1 if $dir eq $base;
+	return 0 if index($dir, "$base/") != 0 || git_marker($base);
+	my $suffix = substr($dir, length($base) + 1);
+	return 1 if $suffix !~ m{/};
+	my ($parent) = $suffix =~ m{^([^/]+)/[^/]+$};
+	return defined($parent) && !git_marker("$base/$parent");
+}
+
+sub known_session {
+	my ($dir, $source) = @_;
+	return 0 unless defined($source) && defined($session_root) && index($source, "$session_root/") == 0;
+	my ($slug) = substr($source, length($session_root) + 1) =~ m{^([^/]+)/[^/]+\.jsonl$};
+	return 0 unless defined($slug) && defined real_dir("$session_root/$slug");
+	my ($current, $stamp) = session_project($source);
+	return defined($current) && $current eq $dir ? $stamp : 0;
+}
+
+sub activity {
+	my ($row) = @_;
+	my $session = $row->{session_at} // 0;
+	return $session > $row->{t} ? $session : $row->{t};
+}
+
+my @eligible = sort { activity($cache->{$b}) <=> activity($cache->{$a}) || $a cmp $b }
+	grep { !$out{$_} && active($_, $cache->{$_}{t}, $cache->{$_}{session_at} // 0) } keys %$cache;
+my @selected;
+my $partial = $state->{more} || $state->{capped};
+my $checks = $max_results;
+for my $dir (@eligible) {
+	if (!$checks-- || time() >= $deadline) {
+		$partial = 1;
+		last;
+	}
+	# A prior pass is not proof that a path stayed inside the scan. Validate
+	# each row before it leaves the private cache, even on a partial pass.
+	next unless defined project_folder($dir) && git_marker($dir);
+	my $row = $cache->{$dir};
+	my $session = known_session($dir, $row->{source});
+	next unless ($session || in_root($dir, $row->{base})) && active($dir, $row->{t}, $session);
+	my ($name) = $dir =~ m{([^/]+)$};
+	push @selected, { c => $dir, n => $name, t => $row->{t},
+		($session ? (session_at => $session) : ()), ($in{$dir} ? (included_by => $in{$dir}) : ()) };
+}
+print encode_json({ repos => \@selected, repos_partial => $partial ? JSON::PP::true : JSON::PP::false, scan => $state });
+PERL
+fi
+
+want_git=$1; want_forge=$2
+shift 2
 tmp=$(mktemp -d /tmp/ar-layers.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' 0
 trap 'exit 1' HUP INT TERM
@@ -157,73 +499,6 @@ if [ "$want_git" = 1 ]; then
 	done
 fi
 
-# A .git file (worktree) counts too. The globs skip dot folders at both
-# levels. Never descend into a repo or below a grandchild of a root.
-repo_dirs() {
-	IFS=:
-	set -f
-	for root in $roots; do
-		set +f
-		[ -n "$root" ] || continue
-		for child in "${root%/}"/*/; do
-			[ -d "$child" ] || continue
-			if [ -e "$child.git" ]; then
-				printf '%s\n' "${child%/}"
-			else
-				for nested in "$child"*/; do
-					[ -e "$nested.git" ] && printf '%s\n' "${nested%/}"
-				done
-			fi
-		done
-	done
-}
-
-# Match cache.slugs: prefer the home-relative name, then the absolute name.
-# A transcript copied between those folders still counts as one session.
-repo_sessions() {
-	count=0; last=
-	[ -d "$sessions" ] || return 0
-	case "$1" in /*) ;; *) return 0 ;; esac
-	relative=
-	if [ -n "$HOME" ]; then
-		case "$1" in
-			"$HOME") relative=- ;;
-			"$HOME"/*) relative=$(printf '%s' "${1#"$HOME"}" | tr / -) ;;
-		esac
-	fi
-	case "$1" in
-		/tmp|/tmp/*|/var|/var/*|/etc|/etc/*) whole=/private$1 ;;
-		*) whole=$1 ;;
-	esac
-	absolute=--$(printf '%s' "${whole#/}" | tr / -)--
-	previous=
-	for slug in "$relative" "$absolute"; do
-		[ -n "$slug" ] && [ -d "$sessions/$slug" ] || continue
-		for file in "$sessions/$slug"/*.jsonl; do
-			[ -f "$file" ] || continue
-			name=${file##*/}
-			[ -n "$previous" ] && [ -f "$previous/$name" ] && continue
-			count=$((count + 1))
-			case "$name" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T*)
-				day=${name%%T*}
-				[ "$day" \> "$last" ] && last=$day
-			esac
-		done
-		previous=$sessions/$slug
-	done
-}
-
-: >"$tmp/repos"
-if [ "$want_repos" = 1 ]; then
-	# Roots can overlap. Read each repo once, reusing a card's commit time.
-	repo_dirs | sort -u |
-		awk -F '\t' 'FILENAME == ARGV[1] { t[$1] = $6; next } { print (($0 in t) ? t[$0] : "-") "\t" $0 }' "$tmp/git" - |
-	while IFS="$tab" read -r t d; do
-		[ "$t" != "-" ] || t=$(rgit -C "$d" log -1 --format=%ct 2>/dev/null)
-		repo_sessions "$d"
-		printf '%s\t%s\t%s\t%s\t%s\n' "${d##*/}" "$d" "${t:-0}" "$count" "$last"
-	done >"$tmp/repos"
-fi
 
 # Forge gives counts and optional lists for each card folder's origin.
 # A failed list call must not turn a good count into a failed repo read.
@@ -322,7 +597,6 @@ jq -n -c \
 	--rawfile subjects "$tmp/git.subjects" \
 	--rawfile paths "$tmp/git.paths" \
 	--rawfile commits "$tmp/git.commits" \
-	--rawfile repos "$tmp/repos" \
 	--slurpfile forge "$tmp/forge" \
 	--rawfile faildir "$tmp/faildir" '
 	def rows($s): $s | split("\n") | map(select(length > 0) | split("\t"));
@@ -342,6 +616,5 @@ jq -n -c \
 				+ (if $cs[$d] != null then {c: ($cs[$d] | map({h: .[0], s: .[1]}))} else {} end))}
 		) | from_entries),
 		forge: $ff,
-		repos: (rows($repos) | map({n: .[0], c: .[1], t: (.[2] | tonumber), s: (.[3] | tonumber)} + (if .[4] != "" then {l: .[4]} else {} end)) | sort_by(-.t)),
 		forge_failed: ($fd - ($ff | keys))
 	}' 2>/dev/null

@@ -135,6 +135,8 @@ local function repo_of(raw: any): C.LayerRepo?
 	local l = raw.l
 	return {
 		n = raw.n, c = raw.c, t = t,
+		session_at = epoch(raw.session_at),
+		included_by = if type(raw.included_by) == "string" then raw.included_by else nil,
 		s = if type(s) == "number" and s >= 0 and s % 1 == 0 then s else nil,
 		l = if type(l) == "string" and string.match(l, "^%d%d%d%d%-%d%d%-%d%d$") then l else nil,
 	}
@@ -824,6 +826,11 @@ function Layers.merge(raw: any, asked: C.LayersAsk)
 		end)
 		if not same(repos, store.repos) then
 			store.repos = repos
+			changed = true
+		end
+		local partial = if raw.repos_partial == true then true else nil
+		if store.repos_partial ~= partial then
+			store.repos_partial = partial
 			changed = true
 		end
 	end

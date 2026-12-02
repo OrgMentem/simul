@@ -81,6 +81,7 @@ local Sources = require("./layer_sources")
 local Page = require("./v_page")
 local Search = require("./search")
 local Spheres = require("./spheres")
+local SphereView = require("./v_spheres_edit")
 
 local Projects = {}
 Projects.GROUP_BY_SPHERE = true
@@ -106,7 +107,7 @@ end
 
 -- No sphere yet: no group headers, not one "Other" header over every card.
 local function grouped(ctx: C.ViewCtx): boolean
-	return Projects.GROUP_BY_SPHERE and #group_spheres_file(ctx).spheres > 0
+	return Projects.GROUP_BY_SPHERE and (#group_spheres_file(ctx).spheres > 0 or (ctx.repo_projects and #ctx.repo_projects > 0) == true)
 end
 
 local function known_group(reg: Spheres.SpheresFile, name: string?): string
@@ -1148,10 +1149,15 @@ local function project_grid(boxes: { Box }, ctx: C.ViewCtx, other: any?, other_c
 	end, boxes[1] ~= nil and boxes[1].group ~= nil)
 end
 
--- All project-card states share one grid head. Layer cards have their own.
+-- Normal cards and Edit spheres share the grid header.
+local function project_head(ctx: C.ViewCtx, spheres: any?): any
+	local head = require("./project_sort").grid_head(ctx) or U.div("ar-grid-sort", {}, "grid-sort")
+	table.insert(head.c, 1, SphereView.toggle(ctx, spheres))
+	return head
+end
+
 local function project_view(ctx: C.ViewCtx, class: string, children: { any }): any
-	local head = require("./project_sort").grid_head(ctx)
-	if head ~= nil then table.insert(children, 1, head) end
+	if ctx.list ~= nil then table.insert(children, 1, project_head(ctx)) end
 	return U.keep_scroll(class, children, "projects", ctx.ui.search_open == true)
 end
 
@@ -1160,7 +1166,25 @@ end
 local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 	local children: { any } = {}
 	for _, group in groups do
-		local body = if #group.boxes > 0 then project_grid(group.boxes, ctx, nil, nil) else {}
+		local shown, repos = group.boxes, 0
+		local q = Search.active(ctx.ui)
+		local expanded = q or (ctx.ui :: any).sph_repos_grid == true
+		if group.name == "" then
+			if not expanded then shown = {} end
+			for _, box in group.boxes do
+				if box.project.repo then repos += 1 end
+				if not expanded and not box.project.repo then table.insert(shown, box) end
+			end
+		end
+		local body = if #shown > 0 then project_grid(shown, ctx, nil, nil) else {}
+		if repos > 0 and not q then
+			local label = U.plural(repos, "repository", "repositories")
+			table.insert(body, U.el("button", {
+				key = "repos-toggle", class = "sph-repos", actions = { click = "sph:repos-grid" },
+				title = (if expanded then "Fold " else "Show ") .. label,
+				attrs = { ["aria-expanded"] = tostring(expanded) },
+			}, { U.icon("branch"), U.text("", label, "t"), U.icon(if expanded then "chev" else "chev-r") }))
+		end
 		if group.other ~= nil then table.insert(body, other_card(group.other, ctx)) end
 		table.insert(children, U.div("ar-pgroup", {
 			U.div("ar-pghead" .. (if group.name == "" then " is-none" else ""), {
@@ -1224,6 +1248,13 @@ end
 
 function Projects.render(ctx: C.ViewCtx): any
 	columns_ctx = nil
+	local edit = SphereView.mode.get(ctx.ui)
+	if edit then
+		local function sort(boxes: { any })
+			require("./project_sort").apply(boxes, ctx)
+		end
+		return SphereView.board(edit, ctx, project_head(ctx, edit), sort)
+	end
 	if Projects.pivot(ctx) == "layer" then return layer_render(ctx) end
 	local list = ctx.list
 	local boxes, heights = layout(ctx)
@@ -1268,6 +1299,7 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 	end
 	local boxes = layout(ctx)
 	for _, box in boxes do
+		if box.group == "" and box.project.repo and not Search.active(ctx.ui) and (ctx.ui :: any).sph_repos_grid ~= true then continue end
 		if folded(box.project, ctx) then
 			continue
 		end

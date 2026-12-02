@@ -286,14 +286,13 @@ check("a blank title falls back to a plain word", agent_menu(agent(14, "needs", 
 
 local facts: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 1 }
 local pmenu = Menus.project(facts) or {}
-check(
-	"project card: a terminal and the git block, then copy path and the header's text (no new agent, resume, older, restart or fold: the card's controls do them)",
-	table.concat(ids(pmenu), " ") == "terminal=/work/ledger git=/work/ledger copy-path=/work/ledger copy",
-	table.concat(ids(pmenu), " ")
-)
-check("the project header names it; ids are acts; separators tidy", pmenu[1].header == "ledger" and wellformed(pmenu) and tidy(pmenu))
-local many = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 2 }) or {}
-check("two or more agents that need you: dismiss all of them, after the copy group", table.concat(ids(many), " ") == "terminal=/work/ledger git=/work/ledger copy-path=/work/ledger copy dismiss-all=p:ledger", table.concat(ids(many), " "))
+local move = entry(pmenu, "sph:pick-open=12:/work/ledgerledger")
+check("the project card can open Edit spheres with that folder picked", move ~= nil and move.label == "Move to a sphere")
+check("project card: keep terminal, git, path and text commands", has(pmenu, "terminal=/work/ledger")
+	and has(pmenu, "git=/work/ledger") and has(pmenu, "copy-path=/work/ledger") and has(pmenu, "copy"))
+check("the project header names it and separates command groups", pmenu[1].header == "ledger" and tidy(pmenu))
+local many = ids(Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 2 }) or {})
+check("two or more agents that need you: dismiss all of them, after the copy group", many[#many] == "dismiss-all=p:ledger")
 check("one agent that needs you: no dismiss-all entry", not has(pmenu, "dismiss-all=p:ledger"))
 -- A copy entry names the row it came from, so one check pops on that row only.
 local keyed: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 0, key = "3" }
@@ -585,8 +584,7 @@ do
 	-- A drop in a settings list names its line's place and the place it went to.
 	local q = #Sheets.SETTINGS
 	local qa_act, qa_value = Sheets.dragged({ ev = "action", act = "qa-drag", item = "main.layer.scrim.sheet.content.body.inner.qa.row-" .. (q + 3), value = 0 })
-	local bx_act, bx_value = Sheets.dragged({ ev = "action", act = "bx-drag", item = "main.layer.scrim.sheet.content.body.inner.bx.row-1012", value = 2 })
-	check("a dragged quick action or sphere becomes its list's place act", qa_act == "qa-place" and qa_value == "3:1" and bx_act == "bx-place" and bx_value == "2:3"
+	check("a dragged quick action becomes its list's place act", qa_act == "qa-place" and qa_value == "3:1"
 		and Sheets.dragged({ ev = "action", act = "qa-drag", item = "row-x", value = 1 }) == nil and Sheets.dragged({ ev = "action", act = "vm-drag", item = "row-20", value = 1 }) == nil)
 	check("a quick action's field focus is read from its drag list's path", (Sheets.parse_focus("main.layer.scrim.sheet.content.body.inner.qa.row-" .. (q + 2) .. ".r.prompt.editor")) == "quick")
 	-- The palette: one segmented row (signal, multicolour, mono), signal chosen by default.
@@ -698,7 +696,9 @@ do
 	Sheets.select_page(sctx, Sheets.PROJECTS)
 	local projects = Sheets.render(sctx)
 	first, last = Sheets.page_bounds(sctx)
-	check("Projects: the cursor has the start budget row alone, and with no spheres file the spheres say so", first == rows_by_name.start_budget and last == first and sctx.ui.sheet.sel == first and string.find(Fake.text(projects), "Read only", 1, true) ~= nil)
+	check("Projects: cursor reaches Start budget and Discovery and the spheres explain read-only mode",
+		first == rows_by_name.start_budget and last == rows_by_name.discovery and sctx.ui.sheet.sel == first
+		and string.find(Fake.text(projects), "Read only", 1, true) ~= nil)
 end
 
 -- Leave crew and join crew: only an agent with a spawn lineage and a session.

@@ -493,7 +493,7 @@ function Cases.boundaries(R)
 	check("the old Repos chip alone does not request discovery",not Layers.wanted().repos and not R.ctx(r).repo_projects)
 	u.sheet=Route.sheet("settings"); Route.extra(u.sheet).page=4
 	R.look(r)
-	check("Settings › Projects (its spheres) requests all discovered repositories even with active focus",Layers.wanted().repos and #R.ctx(r).layers.repos==3)
+	check("Settings › Projects does not turn Discovery on", not Layers.wanted().repos and not R.ctx(r).repo_projects)
 	local actions=#r.outbox
 	act(r,"bx-start")
 	local setup=Route.extra(u.sheet).form
@@ -501,7 +501,7 @@ function Cases.boundaries(R)
 		and string.find(setup.prompt.text,"spheres.json",1,true)~=nil and #r.outbox==actions)
 	u.sheet=nil
 	R.look(r)
-	check("leaving Spheres stops discovery when no sphere is on",not Layers.wanted().repos)
+	check("Discovery stays off after leaving Settings",not Layers.wanted().repos)
 	file=string.sub(file,1,-2)..',"editors":{"simul":{"repos:dev":true,"repos:pim":true,"repo-in:/work/repo":true,"repo-out:/work/out":true}}}'
 	H.clock+=2000
 	R.look(r)
@@ -512,6 +512,8 @@ function Cases.boundaries(R)
 	local text=Fake.text(Projects.render(ctx))
 	check("repo projects respect focus and the folder switches",string.find(text,"visible-repo",1,true)~=nil and not string.find(text,"hidden-repo",1,true) and not string.find(text,"left-out",1,true))
 	check("the repo project page opens",Page.project(ctx,"visible-repo").cwd=="/work/repo")
+	act(r,"choice","discovery:off")
+	check("explicit Off immediately stops discovery after a legacy opt-in",not Layers.wanted().repos and not R.ctx(r).repo_projects)
 	H.values.settings=saved
 	SpheresEditor.use(nil)
 	u.sheet=Sessions.open({ui=u,past=Past.view(os.time())},"/personal/empty-pim")

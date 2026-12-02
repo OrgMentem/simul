@@ -2486,36 +2486,52 @@ local LAYERS_REAL = not fixture.enabled or tern.getenv("SIMUL_LAYERS") == "real"
 local layer_polls = {
 	git = { at = -math.huge, key = nil :: string?, busy = false, reader = Layers.git_reader() },
 	context = { at = -math.huge, key = nil :: string?, busy = false, reader = Layers.git_reader() },
-	repos = { at = -math.huge, key = nil :: string?, busy = false },
+	repos = { at = -math.huge, key = nil :: string?, busy = false, scan = nil :: any, config = nil :: any },
 	forge = { at = -math.huge, key = nil :: string?, busy = false },
 }
 local have_poll = { at = -math.huge, busy = false }
 
--- The roots for repository discovery: the spheres' folders, else the new
--- projects folder setting, SIMUL_ROOTS or home (lib/new_folder.luau).
-local function layer_roots(): string
+-- The key names only the collection inputs, not unrelated sphere edits.
+local function discovery_input(): (string?, string?)
 	local ok, raw = pcall(tern.kv.get, "settings")
-	local setting = simul.settings(if ok then raw else nil).project_root
-	local roots = tern.getenv("SIMUL_ROOTS")
-	-- The spheres (Simul's spheres file's spheres, lib/spheres_editor.luau) when there are any.
-	local ok_spheres, spheres = pcall(function()
-		return require("./lib/spheres_editor").layer_roots(setting, roots)
-	end)
-	if ok_spheres and spheres ~= nil then
-		return spheres
+	if not ok then return nil, nil end
+	local settings = simul.settings(raw)
+	if settings.discovery == "off" then return nil, nil end
+	local editor = require("./lib/spheres_editor")
+	local RP = require("./lib/repo_projects")
+	local view = editor.view({ settings = settings, roots_env = tern.getenv("SIMUL_ROOTS") } :: any)
+	local poll = layer_polls.repos
+	local cached = poll.config
+	if cached ~= nil and cached.view == view and cached.choice == settings.discovery then
+		return cached.input, if cached.input ~= nil then sessions_dir() else nil
 	end
-	return require("./lib/new_folder").layer_roots(setting, roots, HOME)
+	local days = tonumber(settings.discovery or RP.default(view.reg, view.pending))
+	if days == nil then
+		poll.config = { view = view, choice = settings.discovery }
+		return nil, nil
+	end
+	local home = editor.home()
+	local choices = RP.read(view.reg.tree, home, tern.runtime.os == "macos")
+	local inc, out = {}, {}
+	for folder in choices.inc do table.insert(inc, folder) end
+	for folder in choices.out do table.insert(out, folder) end
+	table.sort(inc)
+	table.sort(out)
+	-- An array gives the key a fixed order at every read.
+	local input = tern.json.encode({ days, editor.layer_roots(view, home), inc, out, home })
+	poll.config = { view = view, choice = settings.discovery, input = input }
+	return input, sessions_dir()
 end
 
 -- Runs tools/layers.sh with `args`; `take` gets its decoded JSON object.
-local function spawn_layers(args: { string }, take: (raw: any) -> (), job: { busy: boolean }, git_folders: string?, on_timeout: (() -> ())?)
+local function spawn_layers(args: { string }, take: (raw: any) -> (), job: { busy: boolean }, stdin: string?, on_timeout: (() -> ())?)
 	local argv = { "/bin/sh", tern.plugin.dir .. "/tools/layers.sh" }
 	for _, arg in args do
 		table.insert(argv, arg)
 	end
 	job.busy = true
 	local started, err = pcall(function()
-		tern.process.run(argv, { stdin = git_folders, timeout_ms = LAYERS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		tern.process.run(argv, { stdin = stdin, timeout_ms = if args[1] == "repos" then 3000 else LAYERS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			job.busy = false
 			if result.status ~= 0 or result.timed_out then
 				if result.timed_out and on_timeout ~= nil then on_timeout() end
@@ -3028,7 +3044,7 @@ local function run_git(now: number, dirs: { string }, shown: number, key: string
 	if not layer_due(poll, key, now, if #reader.halves > 0 then 0 else LAYERS_S) then return end
 	local batch = Layers.git_batch(reader, dirs, shown, now)
 	if #batch == 0 then return end -- only slow folders and none due
-	spawn_layers({ "1", "0", "0", "", "" }, function(raw: any)
+	spawn_layers({ "1", "0" }, function(raw: any)
 		if context then
 			Layers.set_context_git(raw, batch)
 		else
@@ -3063,7 +3079,7 @@ local function run_layers(now: number)
 	end
 	if layer_due(layer_polls.forge, if on.forge then folders else nil, now, FORGE_S) then
 		local batch = Layers.forge_batch(dirs, shown)
-		local args = { "0", "1", "0", "", "" }
+		local args = { "0", "1" }
 		table.move(batch, 1, #batch, #args + 1, args)
 		spawn_layers(args, function(raw: any)
 			Layers.merge(raw, { git = false, forge = true, repos = false, dirs = batch })
@@ -3074,13 +3090,23 @@ local function run_layers(now: number)
 			end
 		end, layer_polls.forge)
 	end
-	if on.repos and layer_polls.repos.busy then return end -- no need to read discovery settings yet
-	local roots = if on.repos then layer_roots() else ""
-	local sessions = if on.repos then sessions_dir() else ""
-	if layer_due(layer_polls.repos, if on.repos then roots .. "\n" .. sessions else nil, now, LAYERS_S) then
-		spawn_layers({ "0", "0", "1", roots, sessions }, function(raw: any)
+	local poll = layer_polls.repos
+	local input, sessions
+	if on.repos then input, sessions = discovery_input() end
+	local key = if input ~= nil then input .. "\n" .. (sessions or "") else nil
+	if key ~= poll.key then
+		poll.scan = nil
+		Layers.merge({ repos = {}, repos_partial = key ~= nil }, { git = false, forge = false, repos = true })
+	end
+	local interval = if poll.scan ~= nil and poll.scan.more == true then 0 else LAYERS_S
+	if layer_due(poll, key, now, interval) then
+		local request = { input = tern.json.decode(input :: string), scan = poll.scan, at = now }
+		spawn_layers({ "repos", sessions or "" }, function(raw: any)
+			local current, current_sessions = discovery_input()
+			if poll.key ~= key or current ~= input or current_sessions ~= sessions then return end
+			poll.scan = raw.scan
 			Layers.merge(raw, { git = false, forge = false, repos = true })
-		end, layer_polls.repos)
+		end, poll, tern.json.encode(request))
 	end
 end
 

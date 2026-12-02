@@ -60,12 +60,6 @@ check("parse: two lines are refused", parsed("/a\n/b") == "nil|one line, no cont
 check("parse: too long is refused", parsed("/" .. string.rep("a", 600)) == "nil|at most 512 characters")
 check("read_setting: only valid strings", NewFolder.read_setting("~/@dev/") == "~/@dev" and NewFolder.read_setting("x") == nil and NewFolder.read_setting(true) == nil and NewFolder.read_setting("") == nil)
 
--- The repos layer's folders.
-check("layers: the setting alone, ~ expanded", NewFolder.layer_roots("~/@dev", "/a:/b", "/Users/e") == "/Users/e/@dev" and NewFolder.layer_roots("~", nil, "/Users/e") == "/Users/e")
-check("layers: a full path setting", NewFolder.layer_roots("/srv/p", nil, "/Users/e") == "/srv/p")
-check("layers: SIMUL_ROOTS as it is", NewFolder.layer_roots(nil, "/a:/b", "/Users/e") == "/a:/b")
-check("layers: else the home folder", NewFolder.layer_roots(nil, nil, "/Users/e") == "/Users/e" and NewFolder.layer_roots("bad", nil, "/Users/e") == "/Users/e")
-
 -- What the name field makes of its text.
 local function resolved(text: string, root: string?): string
 	local cwd, name = NewFolder.resolve(text, root or "~/@dev")

@@ -367,6 +367,10 @@ end
 function Menus.project(facts: ProjectFacts, place: Place?): { Entry }?
 	local out: { Entry } = { { header = Menus.clip(facts.label or facts.name, "Unknown project") } }
 	local cwd = facts.cwd
+	if cwd ~= nil and facts.name ~= "" then
+		table.insert(out, item("sph:pick-open=" .. #cwd .. ":" .. cwd .. facts.name, "Move to a sphere"))
+		table.insert(out, "-")
+	end
 	if cwd ~= nil and mac_window(place) then
 		table.insert(out, item("terminal=" .. cwd, "Open terminal here"))
 		table.insert(out, item("git=" .. cwd, "Open in git block"))

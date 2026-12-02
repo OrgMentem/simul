@@ -319,7 +319,7 @@ function Store.lookup_path(cache: PathCache, path: string, now: number, batch: {
 	return cache.values[path] or nil
 end
 
-function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, markers: boolean, changed: (() -> ())?)
+function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, markers: boolean, changed: (() -> ())?, notify_initial: boolean?)
 	local start = 1
 	local function next_batch()
 		if start > #batch then return end
@@ -337,7 +337,7 @@ function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, marker
 				local old = cache.values[path]
 				cache.values[path], cache.until_at[path] = value, at
 				local default = if markers then false else path
-				if (value or default) ~= (old or default) then dirty = true end
+				if (notify_initial and old == nil) or (value or default) ~= (old or default) then dirty = true end
 			end
 			if dirty and changed then changed() end
 			next_batch()

@@ -89,7 +89,8 @@ do
 	check("Alerts no longer holds the cold cache rows", Fake.by_key(trees[Sheets.ALERTS], "cold-cost") == nil and Fake.by_key(trees[Sheets.ALERTS], "idle-compaction") == nil)
 	local projects = trees[Sheets.PROJECTS]
 	check("Projects holds the spheres and the Focus table, with no Follow Focus switch",
-		Fake.by_key(projects, "g-spheres") ~= nil and Fake.by_key(projects, "g-focus") ~= nil and Fake.by_key(projects, "focus") ~= nil
+		Fake.act(Fake.by_key(projects, "edit")) == "sph:open"
+			and Fake.by_key(projects, "g-focus") ~= nil and Fake.by_key(projects, "focus") ~= nil
 			and Fake.by_key(projects, "follow") == nil and string.find(Fake.text(projects), "Follow Focus", 1, true) == nil)
 end
 
@@ -100,17 +101,20 @@ check("Projects bottom sheet uses the available height", Fake.by_key(Sheets.rend
 Sheets.select_page(ctx, 1)
 check("other bottom sheets keep their size", Fake.by_key(Sheets.render(ctx), "sheet").p.size == 0.85)
 Sheets.select_page(ctx, Sheets.PROJECTS)
-local budget = nil
+local budget, discovery = nil, nil
 for i, field in Sheets.SETTINGS do
 	if field.name == "start_budget" then budget = i end
+	if field.name == "discovery" then discovery = i end
 end
 local first, last = Sheets.page_bounds(ctx)
-check("Projects' cursor has the start budget row alone", first == budget and last == budget and ctx.ui.sheet.sel == budget)
+check("Projects' cursor starts at Start budget and can reach Discovery", first == budget and last == discovery and ctx.ui.sheet.sel == budget)
 local moves = { up = "sheet-move", down = "sheet-move", j = "sheet-move", k = "sheet-move", enter = "sheet-change", space = "sheet-change", backspace = "settings-reset", left = "setting-step", right = "setting-step" }
 for name, act in moves do
 	local command = key(ctx, name)
 	check("Projects row key reaches the budget row: " .. name, command ~= nil and command.act == act)
 end
+ctx.ui.sheet.sel = discovery
+check("Discovery takes the settings keys", key(ctx, "right").act == "setting-step" and key(ctx, "backspace").act == "settings-reset")
 check("Projects escape closes", key(ctx, "escape").act == "sheet-cancel")
 check("Projects comma closes", key(ctx, ",").act == "sheet-cancel")
 check("Projects choice hint shows", Route.holds(Route.state(ctx), "sheet:settings-choice"))

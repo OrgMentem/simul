@@ -1,16 +1,15 @@
 --!nonstrict
 -- Run with: luau tests/spheres_editor.test.luau
--- Settings › Spheres and the new-project step's spheres (lib/spheres_editor.luau) on an
--- in-memory spheres file and home folder: the pending seed, "+ folder", the projects folder
--- used last, renames, the read-only state, pattern mode over Simul's walk
--- (no hidden folder, no ~/Library, no repository's inside), the repos
--- discovery roots and repository switches.
+-- Settings › Projects and the sphere picker, with a fixture filesystem:
+-- the pending seed, "+ folder", the projects folder used last, and Regex.
 local Fake = require("./helpers/fake_ui")
 local U = require("../lib/ui")
 local J = require("../lib/ojson")
 local Spheres = require("../lib/spheres")
 local Store = require("../lib/spheres_file")
 local B = require("../lib/spheres_editor")
+local Sheets = require("../lib/v_sheets")
+local Route = require("../lib/route")
 local TextEdit = require("../lib/textedit")
 
 U.use(Fake.ui)
@@ -164,88 +163,39 @@ check("a typed path is used as typed", (function()
 end)())
 check("the home folder and / are never a projects folder", B.valid_path("~") == nil and B.valid_path("/") == nil and B.valid_path("~/@x/../y") == nil and B.valid_path("~/code/") == "~/code")
 
--- Settings › Spheres, list mode.
+-- Settings opens Edit spheres, with a separate prompt and no per-sphere
+-- controls. The existing last-used choice is still the new-project default.
 local body = page(ctx)
-check("list mode: a line per sphere with its name and projects folder fields", Fake.by_key(body, "bxf-name-1") ~= nil and Fake.by_key(body, "bxf-path-2") ~= nil and string.find(Fake.text(body), "~/@research", 1, true) ~= nil)
-check("list mode: the projects folder used last is marked", string.find(Fake.text(body), "Last used", 1, true) ~= nil)
-check("list mode: remove and the add line", Fake.find(body, function(n) return Fake.act(n) == "bx-del=1" end) ~= nil and Fake.by_key(body, "bxf-add") ~= nil)
-local function has_path(tree: any, id: string): boolean
-	local full = B.field_path(id)
-	local rest = string.match(full, "%.inner%.(.*)$")
+check("the Spheres row opens Edit spheres and keeps the setup prompt",
+	Fake.act(Fake.by_key(body, "edit")) == "sph:open" and Fake.act(Fake.by_key(body, "agent")) == "bx-start")
+check("List mode shows one source control and the project's default, not sphere fields",
+	Fake.text(Fake.by_key(body, "default")) == "research" and Fake.by_key(body, "bxf-name-1") == nil
+	and Fake.act(Fake.by_key(body, "pattern")) == "bx-mode=pattern")
+local function has_pattern_path(tree: any): boolean
+	local rest = string.match(B.field_path(), "%.inner%.(.*)$")
 	return Fake.path(tree, "body." .. rest) ~= nil
 end
-check("each field's path names its editor in the page", has_path(body, "name-1") and has_path(body, "path-2") and has_path(body, "add"))
-check("the field paths are the rows' editors, in the spheres' drag list", B.field_path("name-2") == "layer.scrim.sheet.content.body.inner.bx.row-1012.r.pair.bxf-name-2.editor")
--- The sphere switch includes active repositories. Both the row and switch write the same choice.
-ctx.layers = { repos = {
-	{ n = "current", c = HOME .. "/@research/current", t = 1 },
-	{ n = "older", c = HOME .. "/@research/older", t = 0 },
-} }
-body = page(ctx)
-check("the sphere counts active repositories", string.find(Fake.text(body), "1 of 2 active in the last 30 days", 1, true) ~= nil)
-local sphere_key = "bxsw-sphere-research"
-check("the sphere switch handles a native change", B.change(ctx, { id = "row." .. sphere_key .. ".sw", value = true }))
-body = page(ctx)
-check("the repository list starts folded", string.find(Fake.text(body), "1 of 2 repositories included", 1, true) ~= nil and Fake.find(body, function(n) return n.k == "switch" and n.p.aria == "older" end) == nil)
-B.act(ctx, nil, "bx-fold", "research", function() end)
-body = page(ctx)
-local repo_switch = Fake.find(body, function(n) return n.k == "switch" and n.p.aria == "older" end)
-check("an older repository starts off", repo_switch ~= nil and repo_switch.p.on == false)
-local old_row = Fake.find(body, function(n) return n.p.key == "text" and Fake.text(n):find("older", 1, true) ~= nil end)
-B.act(ctx, nil, "bx-switch", Fake.act(old_row):match("^bx%-switch=(.+)$"), function() end)
-check("the row includes an older repository", Spheres.editor_value(tree(), "repo-in:" .. HOME .. "/@research/older") == true and Fake.text(page(ctx)):find("2 of 2 repositories included", 1, true) ~= nil)
--- The same tap can arrive after another roster already included the repository.
-B.act(ctx, nil, "bx-switch", Fake.act(old_row):match("^bx%-switch=(.+)$"), function() end)
-check("a stale row applies its drawn target instead of reversing a newer choice", Spheres.editor_value(tree(), "repo-in:" .. HOME .. "/@research/older") == true)
--- A poll can also replace the repository snapshot before the tap arrives.
-ctx.layers.repos[2] = { n = "older", c = HOME .. "/@research/older", t = 1 }
-B.act(ctx, nil, "bx-switch", Fake.act(old_row):match("^bx%-switch=(.+)$"), function() end)
-check("a newly active repository needs no inclusion override", Spheres.editor_value(tree(), "repo-in:" .. HOME .. "/@research/older") == nil and Spheres.editor_value(tree(), "repo-out:" .. HOME .. "/@research/older") == nil)
--- Rename: the from mark goes, and `last` follows.
-B.field_begin(ctx, "name-2")
-TextEdit.set(B.S.field.buf, "papers")
-check("a rename commits", B.field_commit(ctx))
-local t2 = tree()
-check("the sphere switch follows its new name", Spheres.editor_value(t2, "repos:papers") == true and Spheres.editor_value(t2, "repos:research") == nil)
-check("a rename is written; its from mark goes; last follows", Spheres.find(t2, "papers") ~= nil and J.get(Spheres.find(t2, "papers"), "from") == nil and Spheres.editor_value(t2, "last") == "papers")
-B.field_begin(ctx, "name-1")
-TextEdit.set(B.S.field.buf, "Not Valid")
-check("a name that is not valid stays in the field with why", not B.field_commit(ctx) and B.S.field.bad ~= nil)
-B.S.field = nil
--- Remove and undo.
 do
-	local configured = tree()
-	J.set(configured, "placements", J.obj())
-	local placements = J.get(configured, "placements")
-	J.set(placements, "/held", "dev")
-	J.set(placements, "/reassigned", "dev")
-	J.set(Spheres.find(configured, "papers"), "also_use", J.arr({ "dev" }))
-	files[REG] = J.encode(configured)
+	ctx.ui.sheet = Route.sheet("settings")
+	Route.extra(ctx.ui.sheet).page = Sheets.PROJECTS
+	local discovery = function()
+		local rendered = Sheets.render(ctx)
+		return Fake.all(rendered, function(n) return string.find(Fake.act(n) or "", "^choice=discovery:") ~= nil end)
+	end
+	local kept = discovery()
+	check("Discovery offers 7 d, 30 d and Off in that order, with Off selected by default",
+		#kept == 3 and Fake.text(kept[1]) == "7 d" and Fake.text(kept[2]) == "30 d"
+		and Fake.text(kept[3]) == "Off" and Fake.has_class(kept[3], "is-on"))
+	local legacy = tree()
+	Spheres.set_editor(legacy, "repos:dev", true)
+	files[REG] = J.encode(legacy)
 	Store.forget()
+	kept = discovery()
+	check("the legacy opt-in selects 30 d without an explicit setting", Fake.has_class(kept[2], "is-on"))
+	ctx.settings.discovery = "7"
+	check("an explicit 7 d setting wins over the legacy default", Fake.has_class(discovery()[1], "is-on"))
+	ctx.ui.sheet = nil
 end
-B.act(ctx, nil, "bx-del", "1", function() return true end)
-check("remove", Spheres.find(tree(), "dev") == nil and B.S.removed ~= nil)
-check("remove clears inbound references", J.get(J.get(tree(), "placements"), "/held") == nil
-	and #J.get(Spheres.find(tree(), "papers"), "also_use").items == 0)
-do
-	local newer = tree()
-	J.set(J.get(newer, "placements"), "/reassigned", J.null)
-	table.insert(J.get(Spheres.find(newer, "papers"), "also_use").items, "later")
-	files[REG] = J.encode(newer)
-end
-B.act(ctx, nil, "bx-undo", nil, function() return true end)
-check("undo puts it back where it was", J.get(J.get(tree(), "spheres").items[1], "name") == "dev")
-check("undo restores references without replacing newer values",
-	J.get(J.get(tree(), "placements"), "/held") == "dev" and J.get(J.get(tree(), "placements"), "/reassigned") == J.null
-	and table.concat(J.get(Spheres.find(tree(), "papers"), "also_use").items, ",") == "dev,later")
-check("a removed seed sphere stays removed after later writes", (function()
-	B.act(ctx, nil, "bx-del", "1", function() return true end)
-	B.act(ctx, nil, "bx-mode", "list", function() return true end)
-	B.field_begin(ctx, "add")
-	TextEdit.set(B.S.field.buf, "~/@pim")
-	B.field_commit(ctx)
-	return Spheres.find(tree(), "dev") == nil and Spheres.find(tree(), "pim") ~= nil
-end)())
 
 -- Pattern mode over Simul's walk.
 local walk = B.walk(true)
@@ -288,26 +238,29 @@ do
 end
 B.act(ctx, nil, "bx-mode", "pattern", function() return true end)
 check("the mode is written to editors.simul", Spheres.editor_value(tree(), "mode") == "pattern" and B.view(ctx).mode == "pattern")
-B.field_begin(ctx, "pattern")
+B.field_begin(ctx)
 TextEdit.set(B.S.field.buf, "~/@[^/]+")
 check("⏎ on a pattern that passes writes it", B.field_commit(ctx))
 local t3 = tree()
-check("the pattern's folders become spheres marked from pattern; the pattern is stored", J.get(Spheres.find(t3, "dev"), "from") == "pattern" and J.get(Spheres.find(t3, "pim"), "from") == nil and Spheres.editor_value(t3, "pattern") == "~/@[^/]+", files[REG])
+check("the regex adds a sphere for a new match and keeps existing sphere ownership",
+	J.get(Spheres.find(t3, "pim"), "from") == "pattern"
+	and J.get(Spheres.find(t3, "dev"), "from") == "seed"
+	and Spheres.editor_value(t3, "pattern") == "~/@[^/]+", files[REG])
 local pbody = page(ctx)
-check("pattern mode: the pattern field's path names its editor", has_path(pbody, "pattern"))
+check("pattern mode: the pattern field's path names its editor", has_pattern_path(pbody))
 check("pattern mode: the preview names each match", string.find(Fake.text(pbody), "Matches 3 folders", 1, true) ~= nil and #Fake.by_class(Fake.by_key(pbody, "m"), "ar-chip") == 3)
 
 -- Repository discovery reads the sphere folders.
-check("repository discovery reads every sphere's folders", B.layer_roots(nil, nil) == "/Users/u/@research:/Users/u/@pim:/Users/u/@dev", tostring(B.layer_roots(nil, nil)))
+check("repository discovery reads every sphere's folders", table.concat(B.layer_roots(B.view(ctx), HOME), ":") == "/Users/u/@dev:/Users/u/@pim:/Users/u/@research")
 
 local opened
 B.act(ctx, nil, "bx-start", nil, function(cwd, brief) opened = { cwd, brief } end)
 check("Start opens the home composer with the shared file in its brief", opened[1] == HOME and string.find(opened[2], REG, 1, true) ~= nil)
 
--- Each roster has its own drafts, choice and undo (review of 29c966b).
+-- A roster keeps its own regex draft and sphere choice.
 do
 	local other = ctx_of("~/@dev")
-	B.field_begin(ctx, "add")
+	B.field_begin(ctx)
 	B.state(other.ui)
 	check("a field being typed in one roster is not the other's", B.state(other.ui).field == nil and B.state(ctx.ui).field ~= nil)
 	B.state(ctx.ui).field = nil
@@ -321,12 +274,15 @@ Store.forget()
 local before = files[REG]
 local hbody = page(ctx)
 check("owner hand: the page says read only and why", string.find(Fake.text(hbody), "Read only", 1, true) ~= nil and string.find(Fake.text(hbody), "hand", 1, true) ~= nil)
-check("owner hand: no mode switch, no remove, no add line, Start still opens the composer", Fake.find(hbody, function(n) return Fake.act(n) == "bx-del=1" end) == nil and Fake.by_key(hbody, "bxf-add") == nil and Fake.act(Fake.by_key(hbody, "go")) == "bx-start" and Fake.find(hbody, function(n) return Fake.act(n) == "bx-mode=pattern" end) == nil)
-B.act(ctx, nil, "bx-del", "1", function() return true end)
+check("owner hand: can open a read-only board or the setup composer, but cannot change source",
+	Fake.act(Fake.by_key(hbody, "edit")) == "sph:open"
+	and Fake.act(Fake.by_key(hbody, "agent")) == "bx-start"
+	and Fake.find(hbody, function(n) return Fake.act(n) == "bx-mode=pattern" end) == nil)
+B.act(ctx, nil, "bx-mode", "pattern", function() return true end)
 check("owner hand: an act changes nothing", files[REG] == before)
 check("owner hand: its spheres are still spheres for the step", B.on(ctx) and B.making(ctx, sheet) ~= nil and Fake.by_key(B.making(ctx, sheet), "add") == nil)
 
--- A removal waits on the write, not on the registry edit inside the write.
+-- A pending regex save stays local to the roster that made it.
 do
 	files[REG] = string.gsub(before, '"hand"', '"tools"')
 	local run = io.run
@@ -337,20 +293,16 @@ do
 	B.use(io)
 	local left = ctx_of(nil)
 	local right = ctx_of(nil)
-	B.act(left, nil, "bx-del", "1", function() end)
-	local writing = page(left)
-	local mark = Fake.find(writing, function(n) return Fake.has_class(n, "ar-wait") end)
-	check("only the pressed removal breathes until the writer answers", mark ~= nil and mark.p.title == "Removing sphere"
-		and Fake.act(Fake.by_key(writing, "del")) == nil and Fake.by_key(writing, "undo") == nil
-		and Fake.act(Fake.by_key(page(right), "del")) == "bx-del=1")
+	B.field_begin(left)
+	TextEdit.set(B.state(left.ui).field.buf, "~/@[^/]+")
+	check("a regex save is pending only on its own roster", B.field_commit(left)
+		and B.state(left.ui).saving.field ~= nil and B.state(right.ui).saving.field == nil)
 	local settle = finish :: any
 	settle()
-	local strip = Fake.by_class(page(left), "is-undo")[1]
-	check("a successful write leaves the name and Undo", strip ~= nil and Fake.by_key(strip, "t").p.text == "pim"
-		and Fake.find(strip, function(n) return Fake.act(n) == "bx-undo" end) ~= nil)
+	check("the pending save settles with the edited pattern", B.state(left.ui).saving.field == nil
+		and Spheres.editor_value(tree(), "pattern") == "~/@[^/]+")
 	io.run = run
 end
-
 -- Retained pattern sphere: the editor alone presents and restores the note.
 do
 	files[REG] = J.encode(J.decode([[{"version":2,"owner":"tools","spheres":[
@@ -372,21 +324,6 @@ do
 	local function page()
 		return U.div("", B.settings_page(ctx), "body")
 	end
-	local list = page()
-	local row = Fake.by_key(list, "row-1011")
-	local info = Fake.by_key(row, "info-retained-mapped")
-	check("retained: Spheres row has one info icon after reading the file", info ~= nil and #Fake.all(row, function(n) return n.k == "icon" and n.p.name == "info" end) == 1)
-	check("retained: reason is only behind info, not visible prose", info ~= nil
-		and string.find(Fake.text(row), "no longer matches", 1, true) == nil)
-	require("../lib/info").act(ctx.ui, "info", "retained:mapped")
-	check("retained: info opens the reason beside its icon", string.find(Fake.text(Fake.by_key(Fake.by_key(page(), "row-1011"), "info-retained-mapped")), "other settings or folders", 1, true) ~= nil)
-	require("../lib/info").act(ctx.ui, "info", "retained:mapped")
-	check("retained: a manual row has no info reason", Fake.by_key(Fake.by_key(list, "row-1013"), "info-retained-mapped") == nil)
-	B.act(ctx, nil, "bx-del", "1", function() return false end)
-	check("retained: removing a sphere removes its reason", Spheres.editor_value(J.decode(files[REG]), "pattern-kept:mapped") == nil)
-	B.act(ctx, nil, "bx-undo", nil, function() return false end)
-	check("retained: undo restores the sphere and its reason", Spheres.find(J.decode(files[REG]), "mapped") ~= nil
-		and Spheres.editor_value(J.decode(files[REG]), "pattern-kept:mapped") == true)
 	apply(function(t) Spheres.set_editor(t, "mode", "pattern"); return nil end)
 	local pattern = page()
 	local retained = Fake.by_key(pattern, "retained-mapped")
@@ -404,15 +341,10 @@ do
 	end)
 	tree = J.decode(files[REG])
 	check("retained: rename moves the editor reason", Spheres.editor_value(tree, "pattern-kept:mapped") == nil and Spheres.editor_value(tree, "pattern-kept:renamed") == true)
-	check("retained: false metadata is not a reason", Fake.by_key(Fake.by_key(page(), "row-1013"), "retained") == nil)
 	apply(function(t) Spheres.set_editor(t, "mode", "pattern"); return nil end)
 	local false_pattern = page()
 	check("retained: pattern mode ignores false metadata", Fake.by_key(false_pattern, "retained-manual") == nil
 		and string.find(Fake.text(Fake.by_key(false_pattern, "others")), "manual", 1, true) ~= nil)
-	apply(function(t) Spheres.set_editor(t, "mode", "list"); return nil end)
-	B.act(ctx, nil, "bx-del", "3", function() return false end)
-	B.act(ctx, nil, "bx-undo", nil, function() return false end)
-	check("retained: undo preserves false metadata exactly", Spheres.editor_value(J.decode(files[REG]), "pattern-kept:manual") == false)
 	apply(function(t)
 		Spheres.sync_pattern(t, { "~/mapped", "~/matched" }, HOME)
 		return nil
@@ -423,85 +355,8 @@ do
 	check("retained: matching another sphere leaves unmatched reasons intact", Spheres.editor_value(tree, "pattern-kept:folders") == true and Spheres.editor_value(tree, "pattern-kept:invalid-path") == true)
 	apply(function(t) return Spheres.set_projects_folder(t, "folders", "~/new-folder", HOME) end)
 	check("retained: a manual projects folder change clears the old reason", Spheres.editor_value(J.decode(files[REG]), "pattern-kept:folders") == nil)
-	B.act(ctx, nil, "bx-del", "1", function() return false end)
-	B.act(ctx, nil, "bx-undo", nil, function() return false end)
-	check("retained: undo of an ordinary sphere adds no reason", Spheres.find(J.decode(files[REG]), "renamed") ~= nil
-		and Spheres.editor_value(J.decode(files[REG]), "pattern-kept:renamed") == nil)
-	B.act(ctx, nil, "bx-del", "5", function() return false end)
-	apply(function(t) return (select(2, Spheres.add(t, "~/replacement", HOME, "invalid-path"))) end)
-	B.act(ctx, nil, "bx-undo", nil, function() return false end)
-	tree = J.decode(files[REG])
-	check("retained: refused undo does not give the replacement a reason", J.get(Spheres.find(tree, "invalid-path"), "projects_folder") == "~/replacement"
-		and Spheres.editor_value(tree, "pattern-kept:invalid-path") == nil)
-end
-
-do
-	files[REG] = [[{"version":2,"owner":"tools","spheres":[
-		{"name":"dev","projects_folder":"~/@dev","auto_adds":[{"kind":"remote","value":"git.example/work/*"},{"kind":"folder","value":"~/shared","keep":7}]},
-		{"name":"paper","also_use":["dev"]}
-	],"placements":{"/work/chosen":"dev"},"editors":{"simul":{"seeded":1,"repos:dev":true}}}]]
-	Store.forget()
-	local ctx = ctx_of(nil)
-	local body = page(ctx)
-	local row = Fake.by_key(body, "row-1011")
-	check("the projects folder and then the folder auto-add use separate fields",
-		Fake.text(Fake.by_key(row, "bxf-path-1")):find("~/@dev", 1, true) ~= nil
-		and Fake.text(Fake.by_key(row, "bxf-folder-1-2")):find("~/shared", 1, true) ~= nil
-		and Fake.by_key(row, "bxf-folder-1-1") == nil)
-	local function edit(id, value)
-		B.field_begin(ctx, id)
-		TextEdit.set(B.S.field.buf, value)
-		assert(B.field_commit(ctx))
-	end
-	edit("path-1", "~/projects")
-	edit("folder-1-2", "~/collaboration")
-	edit("folder-1-0", "~/lab")
-	local t = tree()
-	local sphere = Spheres.find(t, "dev")
-	local adds = J.get(sphere, "auto_adds").items
-	check("folder edits preserve the remote and extra keys",
-		J.get(sphere, "projects_folder") == "~/projects" and J.get(adds[1], "kind") == "remote"
-		and J.get(adds[2], "value") == "~/collaboration" and J.number(J.get(adds[2], "keep")) == 7
-		and J.get(adds[3], "kind") == "folder" and J.get(adds[3], "value") == "~/lab")
-	edit("folder-1-2", "")
-	adds = J.get(Spheres.find(tree(), "dev"), "auto_adds").items
-	check("clearing a folder removes only that auto-add", #adds == 2 and J.get(adds[2], "value") == "~/lab")
-	edit("name-1", "work")
-	t = tree()
-	check("renaming from Settings updates references in one write", J.get(J.get(t, "placements"), "/work/chosen") == "work"
-		and J.get(Spheres.find(t, "paper"), "also_use").items[1] == "work" and Spheres.editor_value(t, "repos:work") == true)
-	B.act(ctx, nil, "bx-del", "1", function() end)
-	t = tree()
-	check("deleting from Settings returns placements to Auto and drops references", J.get(J.get(t, "placements"), "/work/chosen") == nil
-		and #J.get(Spheres.find(t, "paper"), "also_use").items == 0 and Spheres.editor_value(t, "repos:work") == nil)
-end
-
-for _, change in { "missing", "new duplicate", "new duplicate with changed fields" } do
-	files[REG] = [[{"version":2,"owner":"tools","spheres":[{"name":"target"},{"name":"source","also_use":["target"]}]}]]
-	Store.forget()
-	local editor = ctx_of(nil)
-	local notices = {}
-	local test_io: any = io
-	test_io.warn = function(message) table.insert(notices, message) end
-	B.act(editor, nil, "bx-del", "1", function() end)
-	local newer = tree()
-	local rows = J.get(newer, "spheres").items
-	if change == "missing" then
-		assert(Spheres.rename(newer, "source", "replacement") == nil)
-	else
-		table.insert(rows, J.copy(rows[1]))
-		table.insert(J.get(rows[1], "also_use").items, "later")
-		if change == "new duplicate with changed fields" then J.set(rows[1], "projects_folder", "/later") end
-	end
-	files[REG] = J.encode(newer)
-	B.act(editor, nil, "bx-undo", nil, function() end)
-	local restored = tree()
-	check("undo warns without modifying the wrong source: " .. change,
-		Spheres.find(restored, "target") ~= nil and #notices == 1
-		and string.find(notices[1], "no unique source", 1, true) ~= nil
-		and J.equal(J.get(restored, "spheres").items[2], rows[1])
-		and J.equal(J.get(restored, "spheres").items[3], rows[2]))
-	test_io.warn = nil
+	check("retained: manually moving a folder keeps unrelated retained reasons",
+		Spheres.editor_value(J.decode(files[REG]), "pattern-kept:invalid-path") == true)
 end
 
 T.done()

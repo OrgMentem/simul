@@ -75,6 +75,13 @@ local KEYS: { Key } = {
 	{ scope = "focus", keys = { "⇥", "esc" }, label = "Close spheres", act = "fc-close", when = "focus-panel" },
 	{ scope = "focus", keys = { "e" }, label = "All or follow Focus", act = "focus-toggle-all", when = "focus-toggle" },
 
+	-- Edit spheres, whose board and fields own the input before Projects.
+	{ scope = "Edit spheres", keys = { "esc" }, label = "Cancel draft, clear picks, or leave", act = "sph:escape" },
+	{ scope = "Edit spheres", keys = { "⏎" }, label = "Apply draft", act = "sph:enter" },
+	{ scope = "Edit spheres", keys = { "u" }, label = "Undo", act = "sph:undo" },
+	{ scope = "Edit spheres", keys = { "/" }, label = "Find projects", act = "sph:find" },
+	{ scope = "Edit spheres", keys = { "?" }, label = "Keys", act = "sph:keys" },
+
 	-- Agents view.
 	{ scope = "agents", keys = { "h", "l" }, label = "Lane (also ← →)", when = "always" },
 	{ scope = "agents", keys = { "j", "k" }, label = "Card (also ↑ ↓)", when = "always" },

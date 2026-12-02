@@ -2,7 +2,7 @@
 # Capture Simul documentation images from a synthetic fixture in a disposable sandbox.
 # With no argument, capture projects, roster layouts, dialogs, the composer and replies.
 # Select asks, dialog, rail, active, idle, cold, crews, new-agent, settings, stream,
-# native, widget, case, code, layers or tour to capture that group. Images go to docs/assets/screenshots.
+# native, widget, case, code, layers, tour or spheres to capture that group.
 # The settings checks keep their images in a temporary directory.
 # `tools/shots.sh --help` lists the modes and where each writes. The argument is
 # read first: an unknown mode, an empty one or a second argument is an error that
@@ -32,6 +32,10 @@ there. With no MODE it captures the full set the docs use. Modes:
              phone-projects-layers.png, phone-layer-sheet.png
   tour       tour-lanes-wide-dark.png, tour-card-wide-light.png (the
              first-run tour, which every other mode skips)
+  spheres    spheres-picks-wide-*.png, phone-spheres-picks.png
+             Set SIMUL_SPHERES_SHOTS=DIR for the full review set instead.
+             With that directory set, SIMUL_SPHERES_SIZE can select
+             wide-dark, wide-light, narrow, phone or phone-side.
   -h, --help this text; nothing is started
 USAGE
 }
@@ -43,7 +47,7 @@ if [ $# -gt 0 ]; then
 		usage
 		exit 0
 		;;
-	asks | dialog | rail | active | idle | cold | crews | new-agent | settings | stream | native | widget | case | code | layers | tour) ;;
+	asks | dialog | rail | active | idle | cold | crews | new-agent | settings | stream | native | widget | case | code | layers | tour | spheres) ;;
 	*)
 		echo "shots.sh: unknown mode '$1'" >&2
 		usage >&2
@@ -691,6 +695,243 @@ if [ "$MODE" = tour ]; then
 	exit
 fi
 
+# Edit spheres reads real files. Give the fixture a private checkout tree and
+# a version 2 spheres file; no path resolves against the person's home.
+if [ "$MODE" = spheres ]; then
+	review=${SIMUL_SPHERES_SHOTS:-}
+	if [ -n "$review" ]; then
+		OUT=$review
+		case ${SIMUL_SPHERES_SIZE:-} in
+			'') sizes=(wide-dark wide-light narrow phone phone-side) ;;
+			wide-dark|wide-light|narrow|phone|phone-side) sizes=("$SIMUL_SPHERES_SIZE") ;;
+			*) echo "Unknown SIMUL_SPHERES_SIZE: $SIMUL_SPHERES_SIZE" >&2; exit 2 ;;
+		esac
+	else
+		sizes=(wide-dark wide-light phone)
+	fi
+	scratch=$(mktemp -d /tmp/simul-spheres-shots.XXXXXX)
+	scratch=$(cd "$scratch" && pwd -P)
+	trap 'if [ "$?" -ne 0 ]; then t log >&2 || true; fi; t stop >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
+	source=$here
+	here=$scratch/plugin
+	export SIMUL_SPHERES_HOME=$scratch/home XDG_CONFIG_HOME=$scratch/config XDG_STATE_HOME=$scratch/state
+	export SIMUL_FIXTURE_ROOT=$SIMUL_SPHERES_HOME/work
+	mkdir -p "$OUT" "$here" "$SIMUL_FIXTURE_ROOT" "$XDG_CONFIG_HOME/simul"
+	rsync -a --exclude=.git --exclude=docs --exclude=dev --exclude=tests "$source/" "$here/"
+	# Session paths are literal; project paths also use SIMUL_FIXTURE_ROOT.
+	awk -v root="$SIMUL_SPHERES_HOME" '{ gsub(/\/work\//, root "/work/"); print }' \
+		"$source/prototype/fixture.luau" >"$here/prototype/fixture.luau"
+	grep -Eo '/work/[a-z][a-z0-9-]*|project = "[a-z][a-z0-9-]*"' "$source/prototype/fixture.luau" | sort -u | while IFS= read -r project; do
+		case $project in
+			/work/*) mkdir -p "$SIMUL_SPHERES_HOME$project" ;;
+			project*) project=${project#*\"}; mkdir -p "$SIMUL_FIXTURE_ROOT/${project%\"}" ;;
+		esac
+	done
+	for project in ledger-app mailroom atlas-docs; do
+		mkdir -p "$SIMUL_SPHERES_HOME/work/$project/.git"
+		printf '[remote \"origin\"]\n\turl = https://github.example/client/%s.git\n' "$project" >"$SIMUL_SPHERES_HOME/work/$project/.git/config"
+	done
+	for project in kiln-tools orbit-maps; do
+		printf '[project]\nname = "tools"\n' >"$SIMUL_SPHERES_HOME/work/$project/.kata.toml"
+	done
+	mkdir -p "$SIMUL_SPHERES_HOME/work/quill-notes/.obsidian"
+	cat >"$XDG_CONFIG_HOME/simul/spheres.json" <<'JSON'
+{
+  "version": 2,
+  "owner": "tools",
+  "spheres": [
+    { "name": "acme", "projects_folder": "~/acme", "auto_adds": [{ "kind": "folder", "value": "~/work/ledger-app" }, { "kind": "folder", "value": "~/work/mailroom" }], "also_use": ["notes"], "deny": ["Client data"] },
+    { "name": "oss", "auto_adds": [{ "kind": "folder", "value": "~/work/papyrus" }, { "kind": "folder", "value": "~/work/raven-kit" }], "allow": ["Publishing"] },
+    { "name": "notes", "auto_adds": [{ "kind": "marker", "value": ".obsidian" }], "also_use": ["oss"] },
+    { "name": "ops" }, { "name": "docs" }, { "name": "studio" }, { "name": "desk" }
+  ],
+  "lists": {
+    "Client data": { "items": ["model:demo/*", "tool:web_search", "mcp:notion"] },
+    "Publishing": { "restricted": true, "items": ["skill:publish", "mcp:npm"] }
+  },
+  "editors": { "simul": { "seeded": 1, "repos:acme": true } }
+}
+JSON
+	sphere_wait() {
+		local i
+		for ((i = 0; i < 20; i++)); do
+			if t ctl tree "$1" | jq -e ".count ${2:->} ${3:-0}" >/dev/null; then return; fi
+			sleep 0.2
+		done
+		echo "Expected $1 count ${2:->} ${3:-0}" >&2
+		t ctl tree '.sph-error, .is-sphere-edit .sf-ov-title, .sph-undo' >&2
+		t log >&2
+		return 1
+	}
+	rect() { t ctl tree "$1" | jq -er '.nodes[0].rect | map(round) | @tsv'; }
+	center() {
+		local x y w h
+		read -r x y w h < <(rect "$1")
+		printf '%s %s\n' "$((x + w / 2))" "$((y + h / 2))"
+	}
+	# Tern's tree gives rects beyond the visible part of a scroller. Wheel
+	# over that scroller before sending input, not over the hidden target.
+	in_view() {
+		local scroller=$1 node=$2 axis=$3 x y left top width height delta i bar_top
+		sphere_wait "$node"
+		for ((i = 0; i < 4; i++)); do
+			read -r x y < <(center "$node")
+			read -r left top width height < <(rect "$scroller")
+			if [ "$scroller" = .sph-board ]; then
+				bar_top=$(rect .sph-bar | cut -f2)
+				if ((bar_top < top + height)); then height=$((bar_top - top)); fi
+			fi
+			if [ "$axis" = x ]; then
+				if ((x > left + 6 && x < left + width - 6)); then return; fi
+				delta=$((x - left - width / 2))
+				t ctl move "$((left + width / 2))" "$((top + height / 2))" >/dev/null
+				t ctl wheel "$delta" 0 >/dev/null
+			else
+				if ((y > top + 6 && y < top + height - 16)); then return; fi
+				delta=$((y - top - height / 2))
+				t ctl move "$((left + width / 2))" "$((top + height / 2))" >/dev/null
+				t ctl wheel 0 "$delta" >/dev/null
+			fi
+			sleep 0.3
+		done
+		echo "Expected $node in view of $scroller" >&2
+		return 1
+	}
+	pick() {
+		local card=".sph-card-head[title=\"Pick $1\"]"
+		in_view .sph-board "$card" y
+		t click "$card"
+		sphere_wait ".sph-card-head[title=\"Picked: $1\"]"
+	}
+	point_click() {
+		local x y
+		read -r x y < <(center "$1")
+		t ctl click "$x" "$y"
+	}
+	frame() { t ctl move 2 2 >/dev/null; t shot "$OUT/$1.png"; }
+	leave_spheres() {
+		t click '.sph-done'
+		sphere_wait '.sph-bar' == 0
+	}
+	device() {
+		case $1 in
+			wide-dark|wide-light) t size 1280 860; t theme "${1#wide-}" ;;
+			narrow) t size 760 900; t theme dark ;;
+			phone) t size 390 844; t ctl phone on; t ctl home-indicator 34 ;;
+			phone-side) t size 874 402; t ctl phone on; t ctl home-indicator 21 ;;
+		esac
+	}
+	drag() {
+		local size=$1 from='.sph-card-head[title="Pick papyrus"]' to='.sph-group:has(.sph-fold[title="Fold acme"])' x y tx ty
+		# The short window cannot keep both groups in view. Its bar can
+		# accept the same drop without scrolling back to the group.
+		if [ "$size" = phone-side ]; then to='.sph-target[title="Move to acme"]'; fi
+		in_view .sph-board "$from" y
+		read -r x y < <(center "$from")
+		read -r tx ty < <(center "$to")
+		if [[ $size == phone* ]]; then
+			t ctl touch down 1 "$x" "$y"
+			sleep 0.72
+			t ctl touch move 1 "$x" "$((y - 20))" steps 3
+			t ctl touch move 1 "$tx" "$ty" steps 8
+		else
+			t ctl down "$x" "$y"
+			t ctl move "$x" "$((y - 30))"
+			t ctl move "$tx" "$ty"
+		fi
+		sphere_wait '.sph-card.sf-lifted'
+		sphere_wait '.sph-group.sf-drop-at, .sph-target.sf-drop-at'
+		# The normal shot helper resizes the window, which ends the drag.
+		"$SB" --plugin "$here" "$NAME" shot "$OUT/$size-drag.png"
+		if [[ $size == phone* ]]; then t ctl touch up 1 "$tx" "$ty"; else t ctl up "$tx" "$ty"; fi
+		sphere_wait '.sph-pin[title="Placed by hand in acme"]'
+		t click '.sph-undo'
+		# Undo lifts the deny the drag put on papyrus. Consent belongs to
+		# this disposable fixture, not to the user's own configuration.
+		sphere_wait '.sph-access'
+		t click '.is-sphere-edit .ar-sheet-f .is-primary'
+		sphere_wait '.sph-pin[title="Placed by hand in acme"]' == 0
+	}
+	start
+	scenario baseline
+	t key 2
+	for size in "${sizes[@]}"; do
+		device "$size"
+		t click '.sph-toggle'
+		sphere_wait '.sph-toggle.is-on'
+		sphere_wait '.sph-chip.is-suggest[title*="client/*"]'
+		if [ "$size" = "${sizes[0]}" ]; then
+			sphere_wait '.sph-tour-card'
+			if [ -n "$review" ] && [ "$size" = wide-dark ]; then frame "$size-tour"; fi
+			t click '.sph-tour-card .ar-tour-top button'
+			sphere_wait '.sph-tour-card' == 0
+		fi
+		sphere_wait '.sph-target[title="Move to acme"].is-off'
+		if [ -n "$review" ]; then frame "$size-rest"; fi
+		pick ledger-app
+		pick mailroom
+		sphere_wait '.sph-card.is-picked' == 2
+		if [ -z "$review" ]; then
+			case $size in
+				wide-*) frame "spheres-picks-$size" ;;
+				phone) frame phone-spheres-picks ;;
+			esac
+			leave_spheres
+			continue
+		fi
+		frame "$size-picks"
+		move='.sph-target[title="Choose a sphere by name"]'
+		in_view .sph-strip "$move" x
+		point_click "$move"
+		sphere_wait '.sph-choice-row'
+		frame "$size-move-to"
+		t click '.is-sphere-edit .ar-sheet-f button'
+		sphere_wait '.sph-sheet' == 0
+		new='.sph-target[title="Name a new sphere"]'
+		in_view .sph-strip "$new" x
+		point_click "$new"
+		sphere_wait '.is-sphere-edit [title="Sphere name"]'
+		frame "$size-new"
+		t click '.is-sphere-edit .ar-sheet-f button'
+		sphere_wait '.sph-sheet' == 0
+		in_view .sph-board '.sph-card-head[title="Picked: mailroom"]' y
+		t click '.sph-card-head[title="Picked: mailroom"]'
+		in_view .sph-board '.sph-card-head[title="Picked: ledger-app"]' y
+		t click '.sph-card-head[title="Picked: ledger-app"]'
+		sphere_wait '.sph-card.is-picked' == 0
+		suggestion='.sph-chip.is-suggest[title*="client/*"]'
+		in_view .sph-board "$suggestion" y
+		t click "$suggestion"
+		sphere_wait '.sph-bar.has-draft'
+		frame "$size-draft"
+		edit='.sph-kit button[title="Edit sphere acme"]'
+		leave_spheres
+		t click '.sph-toggle'
+		sphere_wait '.sph-bar'
+		in_view .sph-board "$edit" y
+		t click "$edit"
+		sphere_wait '.sph-list' == 2
+		if [ "$size" = phone-side ]; then
+			in_view '.is-sphere-edit .sf-ov-body' '.sph-list:last-child .sph-choices' y
+		fi
+		frame "$size-sheet"
+		off='.sph-list .sph-choices .ar-btn:first-child'
+		in_view '.is-sphere-edit .sf-ov-body' "$off" y
+		point_click "$off"
+		t click '.is-sphere-edit .ar-sheet-f .is-primary'
+		sphere_wait '.sph-access'
+		frame "$size-allow-again"
+		t click '.is-sphere-edit .ar-sheet-f button'
+		sphere_wait '.sph-list' == 2
+		t click '.is-sphere-edit .ar-sheet-f button:not(.is-danger,.is-primary)'
+		sphere_wait '.sph-sheet' == 0
+		drag "$size"
+		leave_spheres
+	done
+	t log
+	exit
+fi
+
 # Cards by layer on the Mac and phone, then the Tracker sheet on each.
 if [ "${1:-}" = layers ]; then
 	start
@@ -726,6 +967,9 @@ if [ "${1:-}" = layers ]; then
 	t log
 	exit
 fi
+
+# Edit spheres needs its own sandbox with a private file and checkout tree.
+SIMUL_SPHERES_SHOTS= "$here/tools/shots.sh" spheres
 
 start
 

@@ -71,7 +71,7 @@ function NewFolder.read_setting(raw: any): string?
 end
 
 -- The folder in effect and where it comes from: the setting, else the first
--- entry of SIMUL_ROOTS (colon-separated, as tools/layers.sh reads it),
+-- entry of SIMUL_ROOTS (colon-separated),
 -- else the home folder (`~`); without a trailing slash. `source` is
 -- "setting", "SIMUL_ROOTS" or "default".
 function NewFolder.effective(setting: string?, roots: string?): (string, string)
@@ -98,21 +98,6 @@ function NewFolder.root(setting: string?, roots: string?, forced: string?): stri
 		return if trimmed == "" then NewFolder.DEFAULT_ROOT else trimmed
 	end
 	return (NewFolder.effective(setting, roots))
-end
-
--- Fallback roots for repository discovery when no sphere supplies folders:
--- the setting's one folder (`~` expanded), else SIMUL_ROOTS, else home.
-function NewFolder.layer_roots(setting: string?, roots: string?, home: string): string
-	local set = NewFolder.read_setting(setting)
-	if set == nil then
-		return if roots ~= nil and roots ~= "" then roots else home
-	end
-	if set == "~" then
-		return home
-	elseif string.sub(set, 1, 2) == "~/" then
-		return home .. string.sub(set, 2)
-	end
-	return set
 end
 
 -- Whether a typed name is a path (a full path or one under the home folder),

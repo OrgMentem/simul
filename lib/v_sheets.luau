@@ -72,6 +72,7 @@ Sheets.SETTINGS = {
 	{ name = "thumb", label = "Controls side", hint = "Moves the lane toggle and rail to the chosen side", default = "right", page = 3, head = "Phone" },
 	{ name = "bar_hide", label = "Hide Tern top bar", hint = "Gives Simul the full screen on your phone", default = true, page = 3 },
 	{ name = "start_budget", label = "Start budget", hint = "Flags projects whose new agents would start above this many tokens", default = "32000", page = 4 },
+	{ name = "discovery", label = "Discovery", hint = "Shows repositories with a recent Git commit or omp session", default = "off", page = 4 },
 	{ name = "return_key", label = "Return key", hint = "Auto sends in large panes and adds a line on phones or in small panes", default = "auto", page = 2 },
 	{ name = "classify_model", label = "Classifier model", hint = "Reads finished turns for requests; sends prompt and visible text on your omp quota; Off sends nothing", default = C.CLASSIFY.model, page = 2, head = "Classifier" },
 	{ name = "ask_marks", label = "Ask marks", hint = "Tap request marks to draft replies", default = true, page = 2 },
@@ -104,17 +105,16 @@ function Sheets.row_path(sheet: C.Sheet): string
 	return C.path_sheet_row(sheet.sel, sheet.kind, if quick then "qa" else nil)
 end
 
--- A drop in one of the settings lists (Tern's `drag`: `{act, item = <row
--- path>, value = <0-based index>}`) as the list's own act: `qa-place` or
--- `bx-place`, valued `<from>:<to>` (1-based places in the list), or nil.
+-- A drop in the quick actions list (Tern's `drag`: `{act, item = <row
+-- path>, value = <0-based index>}`) as `qa-place`, valued `<from>:<to>`
+-- (1-based places in the list), or nil.
 function Sheets.dragged(ev: any): (string?, string?)
-	if (ev.act ~= "qa-drag" and ev.act ~= "bx-drag") or type(ev.value) ~= "number" or type(ev.item) ~= "string" then return nil, nil end
+	if ev.act ~= "qa-drag" or type(ev.value) ~= "number" or type(ev.item) ~= "string" then return nil, nil end
 	local row = tonumber(string.match(ev.item, "row%-(%d+)$"))
 	if row == nil then return nil, nil end
-	local first = if ev.act == "qa-drag" then #Sheets.SETTINGS else SpheresEditor.LIST_ROW
-	local from = row - first
+	local from = row - #Sheets.SETTINGS
 	if from < 1 then return nil, nil end
-	return (if ev.act == "qa-drag" then "qa-place" else "bx-place"), from .. ":" .. (math.floor(ev.value) + 1)
+	return "qa-place", from .. ":" .. (math.floor(ev.value) + 1)
 end
 
 -- The settings rows' layout: each row's setting and tab, in row order. An
@@ -312,7 +312,7 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 	local on = values[field.name] == true
 	local right: { any } = {}
 	if options ~= nil then
-		local current = C.read_choice(field.name, values[field.name])
+		local current = C.read_choice(field.name, values[field.name] or field.default)
 		local segments: { any } = {}
 		for _, option in options do
 			local button = U.button(option[1], option[2], "choice=" .. field.name .. ":" .. option[1], {
@@ -321,7 +321,7 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 			-- "(default)" sits under the chosen button itself, only when the
 			-- chosen one is the default: under the group it read as naming
 			-- the last button (user, 2026-11-16).
-			table.insert(segments, U.div("ar-set-sw", if current == option[1] and option[1] == options[1][1]
+			table.insert(segments, U.div("ar-set-sw", if current == option[1] and option[1] == field.default
 				then { button, U.text("ar-set-d", "(default)", "d") }
 				else { button }))
 		end
@@ -377,10 +377,21 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local page = Sheets.page(sheet)
 	local body: { any } = {}
+	local discovery: any = nil
 	for i, field in Sheets.SETTINGS do
 		if field.page == page then
-			if field.head ~= nil then table.insert(body, group(field.head)) end
-			table.insert(body, setting_row(ctx, sheet, i, field))
+			if field.name == "discovery" then
+				local discovery_field = table.clone(field)
+				local view = SpheresEditor.view(ctx)
+				discovery_field.default = require("./repo_projects").default(view.reg, view.pending)
+				if ctx.layers ~= nil and ctx.layers.repos_partial and (ctx.settings.discovery or discovery_field.default) ~= "off" then
+					discovery_field.hint ..= "; some repositories may be missing"
+				end
+				discovery = setting_row(ctx, sheet, i, discovery_field)
+			else
+				if field.head ~= nil then table.insert(body, group(field.head)) end
+				table.insert(body, setting_row(ctx, sheet, i, field))
+			end
 		end
 	end
 	if page == Sheets.REPLIES then
@@ -393,8 +404,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		table.insert(body, group("Quick actions"))
 		for _, node in VQuick.settings_page(ctx, sheet, extra, #Sheets.SETTINGS, touch(ctx)) do table.insert(body, node) end
 	elseif page == Sheets.PROJECTS then
-		table.insert(body, group("Spheres"))
-		for _, node in SpheresEditor.settings_page(ctx) do table.insert(body, node) end
+		for _, node in SpheresEditor.settings_page(ctx, discovery) do table.insert(body, node) end
 		table.insert(body, group("Focus"))
 		for _, node in require("./focus_ui").settings_page(ctx) do table.insert(body, node) end
 	end

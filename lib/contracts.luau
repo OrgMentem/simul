@@ -1812,6 +1812,7 @@ export type Settings = {
 	-- check (lib/checks.luau), and the Context layer draws it as a mark
 	-- across every bar (lib/health_layers.luau).
 	start_budget: string?,
+	discovery: string?, -- "7", "30" or "off"; nil uses the legacy migration default
 	-- The quick actions, in card order (Contracts.read_actions); defaults: ACTIONS.
 	actions: { QuickAction },
 	-- The original PNG path stays even when the project uses an initial or icon.
@@ -1832,10 +1833,9 @@ export type Settings = {
 	display_names: { [string]: string }?, -- canonical project name -> display name
 }
 
--- The settings that pick one of a few values: their values and button
--- labels, the default first. The settings sheet draws each as one segmented
--- row (`choice=<name>:<value>`), ← → step through it, and the window accepts
--- only these values.
+-- The setting choices in display and key order. The settings sheet draws
+-- each as a segmented row (`choice=<name>:<value>`), ← → step through it,
+-- and the window accepts only these values.
 Contracts.CHOICES = {
 	return_key = { { "auto", "Auto" }, { "send", "Send" }, { "newline", "New line" } },
 	palette = { { "signal", "Signal" }, { "multicolour", "Multicolour" }, { "mono", "Mono" } },
@@ -1847,6 +1847,7 @@ Contracts.CHOICES = {
 	key_hints = { { "learn", "Learning" }, { "always", "Always" }, { "off", "Off" } },
 	tern_banners = { { "hide", "Hide" }, { "fallback", "Fallback" }, { "show", "Show" } },
 	start_budget = { { "32000", "32k" }, { "16000", "16k" }, { "24000", "24k" }, { "48000", "48k" }, { "off", "Off" } },
+	discovery = { { "7", "7 d" }, { "30", "30 d" }, { "off", "Off" } },
 } :: { [string]: { { string } } }
 
 -- The start budget in tokens, nil when it is off (Settings.start_budget).
@@ -1867,7 +1868,7 @@ function Contracts.read_choice(name: string, value: any): string?
 			return value
 		end
 	end
-	return options[1][1]
+	return if name == "discovery" then "off" else options[1][1]
 end
 
 -- An omp role (`@name`) or model selector (`provider/id`,
@@ -2495,10 +2496,10 @@ export type Work = {
 -- LayerForge: open PRs `pr` and issues `is` of the folder's origin, from
 -- GitHub (gh), a Forgejo token, or a provider that fills forge; `u` its
 -- repository (`host/owner/repo`), from Simul's own read only.
--- LayerRepo: a git repo under a sphere's folder (tools/layers.sh: one level
--- down, or two inside a folder that is no repo), its name `n`, folder `c`,
--- last commit `t`, omp session count `s` and newest session day `l`
--- (YYYY-MM-DD, UTC); newest commit first (lib/repo_projects.luau).
+-- LayerRepo: a Git repository found near a discovery root or by an omp
+-- session. It has a name `n`, folder `c`, last commit time `t`, and latest
+-- omp session activity time `session_at`. The feed can also give the
+-- session count `s` and newest start day `l` (YYYY-MM-DD, UTC).
 -- LayerProvider: one provider's chip (`id` its file name before the first
 -- dot; `label`, `icon`, `title`), its run interval `every` in seconds,
 -- whether it can fill forge counts, and its facts by folder: ordered
@@ -2517,7 +2518,7 @@ export type LayerForge = {
 	pr: number, is: number, u: string?,
 	prs: { { n: number, t: string, u: string } }?, iss: { { n: number, t: string, u: string } }?,
 }
-export type LayerRepo = { n: string, c: string, t: number, s: number?, l: string? }
+export type LayerRepo = { n: string, c: string, t: number, session_at: number?, included_by: string?, s: number?, l: string? }
 -- LayerLanes: the agents of one folder by lane, as a roster counts them.
 export type LayerLanes = { needs: number, working: number, idle: number }
 -- LayerBit: one fact's text, tone and look; `act` what a tap on it alone
@@ -2608,6 +2609,7 @@ export type Layers = {
 	git: { [string]: LayerGit },
 	forge: { [string]: LayerForge },
 	repos: { LayerRepo },
+	repos_partial: boolean?,
 	providers: { LayerProvider },
 	have: LayersHave,
 }

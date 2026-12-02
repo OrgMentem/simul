@@ -969,6 +969,16 @@ local function view_key(state: State, key: any): Command?
 	return nil
 end
 
+-- The edit board owns plain keys. Its fields and confirmation decide which
+-- of these verbs is valid; no project-line command can leak through.
+function Route.spheres_key(key: any): string?
+	if type(key) ~= "table" or not plain(key) then return nil end
+	return ({
+		escape = "sph:escape", esc = "sph:escape", enter = "sph:enter", u = "sph:undo",
+		["/"] = "sph:find", ["?"] = "sph:keys",
+	})[key.name]
+end
+
 -- The command for a key, or nil when the key is not the block's.
 function Route.key(state: State, key: any): Command?
 	if type(key.name) ~= "string" then

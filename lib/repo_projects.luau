@@ -1,23 +1,7 @@
 --!strict
--- Repositories as projects (0.197.0; user, 2026-11-21: the Repos chip
--- "doesnt match the pivot/rotate of the other layers ... i think the real fix
--- is to add them as projects", then design C of the sphere-repos prototype:
--- "A with exclusions"). Settings › Projects (Spheres) decides: a sphere's switch "Its
--- repositories are projects" takes the git repositories under its folders
--- that were active in the last 30 days (an omp session or a commit); each
--- repository's own switch, under the sphere's folded list, leaves one out or
--- takes an older one in. A chosen repository with no project card yet is a
--- project with no agent: a card in cards by project, a line in each layer's
--- card in cards by layer.
---
--- The choices are Simul's own keys in the spheres file (`editors.simul`,
--- lib/spheres.luau `set_editor`): `repos:<sphere>` true for a sphere that is on,
--- `repo-in:<folder>` / `repo-out:<folder>` true for a repository whose choice
--- differs from its sphere's default. The repositories come from the host's
--- layers poll (tools/layers.sh, C.LayerRepo).
---
--- Pure: callers pass the spheres file's tree or spheres, the repositories and
--- the time.
+-- Discovery applies to the whole repository feed, not just to repositories
+-- in spheres. The old per-sphere switches no longer affect it. Folder
+-- overrides in editors.simul still apply while Discovery is on.
 
 local C = require("./contracts")
 local Spheres = require("./spheres")
@@ -25,119 +9,74 @@ local J = require("./ojson")
 
 local RP = {}
 
--- An omp session or a commit within this long makes a repository active.
-RP.ACTIVE_S = 30 * 86400
-
 export type Choices = {
-	spheres: { [string]: boolean }, -- spheres whose repositories are projects
 	inc: { [string]: boolean }, -- folders taken in although not active
 	out: { [string]: boolean }, -- folders left out although active
 }
 
-local SPHERE, IN, OUT = "repos:", "repo-in:", "repo-out:"
+local IN, OUT = "repo-in:", "repo-out:"
 
 -- The choices in a spheres file's tree (absent or malformed: none).
-function RP.read(tree: any): Choices
-	local out: Choices = { spheres = {}, inc = {}, out = {} }
+function RP.read(tree: any, home: string, macos: boolean?): Choices
+	local out: Choices = { inc = {}, out = {} }
 	local mine = J.get(J.get(tree, "editors"), Spheres.EDITOR)
 	if not J.is_obj(mine) then return out end
 	for _, key in (mine :: any).keys do
 		if J.get(mine, key) ~= true then continue end
-		if string.sub(key, 1, #SPHERE) == SPHERE then
-			out.spheres[string.sub(key, #SPHERE + 1)] = true
-		elseif string.sub(key, 1, #IN) == IN then
-			out.inc[string.sub(key, #IN + 1)] = true
+		local target, offset
+		if string.sub(key, 1, #IN) == IN then
+			target, offset = out.inc, #IN + 1
 		elseif string.sub(key, 1, #OUT) == OUT then
-			out.out[string.sub(key, #OUT + 1)] = true
+			target, offset = out.out, #OUT + 1
+		end
+		if target ~= nil and offset ~= nil then
+			local folder = Spheres.norm(string.sub(key, offset), home)
+			if folder ~= nil then
+				if macos then
+					local top = string.match(folder, "^/([^/]+)")
+					if top == "tmp" or top == "var" or top == "etc" then folder = "/private" .. folder end
+				end
+				target[folder] = true
+			end
 		end
 	end
 	return out
 end
 
--- A switch left behind by an external edit must not keep discovery running.
-function RP.any(choices: Choices, spheres: { Spheres.Sphere }): boolean
-	for _, sphere in spheres do
-		if sphere.projects_folder ~= nil and choices.spheres[sphere.name] then return true end
+-- An enabled switch in the current spheres file grants the upgrade its
+-- original 30 day window. A stale key for a removed sphere grants nothing.
+function RP.default(reg: Spheres.SpheresFile, pending: { [string]: boolean }?): string
+	for _, sphere in reg.spheres do
+		if (pending == nil or not pending[sphere.name]) and Spheres.projects_folder(sphere, reg.home) ~= nil
+			and Spheres.editor_value(reg.tree, "repos:" .. sphere.name) == true then
+			return "30"
+		end
 	end
-	return false
+	return "off"
 end
 
--- An omp session or a commit within RP.ACTIVE_S of `now`.
-function RP.active(repo: C.LayerRepo, now: number): boolean
-	if repo.t > 0 and repo.t >= now - RP.ACTIVE_S then return true end
-	local day = repo.l
-	return day ~= nil and day >= (os.date("!%Y-%m-%d", now - RP.ACTIVE_S) :: string)
-end
-
--- Whether a repository of a sphere that is on is a project.
-function RP.included(choices: Choices, repo: C.LayerRepo, now: number): boolean
-	if choices.out[repo.c] then return false end
-	if choices.inc[repo.c] then return true end
-	return RP.active(repo, now)
-end
-
--- Repository discovery is opt-in for spheres with a projects folder.
--- For those spheres, also scan every folder auto-add.
-function RP.folders(sphere: Spheres.Sphere, home: string): { string }
-	local folder = Spheres.projects_folder(sphere, home)
-	local bases: { string } = {}
-	if folder == nil then return bases end
-	if folder ~= "/" then table.insert(bases, folder) end
-	for _, add in sphere.auto_adds do
-		if add.kind == "folder" and add.value ~= "/" then table.insert(bases, add.value) end
-	end
-	return bases
-end
-
-function RP.of_sphere(sphere: Spheres.Sphere, repos: { C.LayerRepo }, home: string): { C.LayerRepo }
-	local bases = RP.folders(sphere, home)
+-- The selected repositories and the next second when an automatic card
+-- expires. Folder overrides do not expire.
+function RP.chosen(repos: { C.LayerRepo }, choices: Choices, now: number, value: string?): ({ C.LayerRepo }, number?)
+	local span = tonumber(C.read_choice("discovery", value))
 	local out: { C.LayerRepo } = {}
+	if span == nil then return out, nil end
+	span *= 86400
+	local next_expiry: number? = nil
 	for _, repo in repos do
-		for _, b in bases do
-			if Spheres.under(repo.c, b) and repo.c ~= b then
+		if choices.out[repo.c] then continue end
+		if choices.inc[repo.c] or (repo.included_by ~= nil and choices.inc[repo.included_by]) then
+			table.insert(out, repo)
+		else
+			local at = math.max(repo.t, repo.session_at or 0)
+			local expiry = at + span + 1
+			if at > 0 and now < expiry then
 				table.insert(out, repo)
-				break
+				if next_expiry == nil or expiry < next_expiry then next_expiry = expiry end
 			end
 		end
 	end
-	table.sort(out, function(a: C.LayerRepo, b: C.LayerRepo): boolean return a.c < b.c end)
-	return out
-end
-
--- The chosen repositories, in the spheres' order, each once.
-function RP.chosen(spheres: { Spheres.Sphere }, repos: { C.LayerRepo }, choices: Choices, home: string, now: number): { C.LayerRepo }
-	local out: { C.LayerRepo } = {}
-	local seen: { [string]: boolean } = {}
-	for _, sphere in spheres do
-		if not choices.spheres[sphere.name] then continue end
-		for _, repo in RP.of_sphere(sphere, repos, home) do
-			if not seen[repo.c] and RP.included(choices, repo, now) then
-				seen[repo.c] = true
-				table.insert(out, repo)
-			end
-		end
-	end
-	return out
-end
-
--- Writers: changes to the spheres file's tree, for lib/spheres_file.luau's
--- write. A key set, or removed only when it is there, so a removal never
--- adds an empty `editors.simul`.
-local function set(tree: any, key: string, value: boolean?)
-	if value == nil and Spheres.editor_value(tree, key) == nil then return end
-	Spheres.set_editor(tree, key, value)
-end
-
--- A sphere's switch.
-function RP.set_sphere(tree: any, name: string, on: boolean)
-	set(tree, SPHERE .. name, if on then true else nil)
-end
-
--- A repository's switch: `included` is the new state, `default` what its
--- sphere's rule gives it; the same as the rule keeps no key.
-function RP.set_repo(tree: any, folder: string, included: boolean, default: boolean)
-	set(tree, IN .. folder, if included and not default then true else nil)
-	set(tree, OUT .. folder, if not included and default then true else nil)
+	return out, next_expiry
 end
 
 

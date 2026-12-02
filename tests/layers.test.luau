@@ -95,6 +95,12 @@ do
 	raw.repos = { { n = "a", c = "/work/a", t = 100, s = 0 } }
 	Layers.merge(raw, REPOS)
 	check("merge: zero sessions need no day", Layers.view().repos[1].s == 0 and Layers.view().repos[1].l == nil)
+	Layers.merge({ repos = { { n = "active", c = "/work/active", t = 0, session_at = 1000 } }, repos_partial = true }, REPOS)
+	check("merge retains exact session activity and marks a partial feed",
+		Layers.view().repos[1].session_at == 1000 and Layers.view().repos_partial == true)
+	Layers.merge({ repos = {}, repos_partial = false }, REPOS)
+	check("a complete empty feed clears both the cards and partial mark",
+		#Layers.view().repos == 0 and Layers.view().repos_partial == nil)
 end
 
 do

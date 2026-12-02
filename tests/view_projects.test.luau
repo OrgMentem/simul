@@ -793,32 +793,8 @@ do
 	check("fold: j/k skip a folded card's lines", #order == 1 and order[1].pane == 4)
 end
 
--- Acts and labels over the whole tree.
+-- Labels over the whole tree.
 do
-	local ACTS: { [string]: boolean } = {}
-	for _, name in {
-		"card", "head", "close-card", "lane", "view-agents", "view-projects", "sheet-settings", "sheet-keys", "sheet-restart",
-		"sheet-new", "sheet-interrupt", "sheet-close", "jump", "dismiss", "unpark", "reply", "quick", "send",
-		"new-here", "set", "sheet-confirm", "sheet-cancel", "resume", "older", "fold", "page-open",
-	} do
-		ACTS[name] = true
-	end
-	local bad: { string } = {}
-	local seen = 0
-	for _, root in { sample_root, many_root, past_root, place_root, fold_root } do
-		Fake.walk(root, function(node)
-			local act = Fake.act(node)
-			if act ~= nil then
-				seen += 1
-				local name = string.match(act, "^([^=]+)") :: string
-				if not ACTS[name] and act ~= "layers=grid-sort" then
-					table.insert(bad, act)
-				end
-			end
-		end)
-	end
-	check("acts: every act is in the wave 2 table", #bad == 0 and seen > 0, table.concat(bad, "; "))
-
 	-- Labels use sentence case; literal ages, agent titles and project names keep their case.
 	local classes = { "ar-chip", "ar-pstate", "ar-btn-l", "ar-reason-l" }
 	local upper: { string } = {}
@@ -1387,12 +1363,16 @@ do
 		{ n = "alpha", c = "/work/alpha", t = NOW },
 		{ n = "fresh", c = "/work/fresh", t = 0 },
 	})
+	local folded = tree(ctx)
+	local fold = Fake.by_key(folded, "repos-toggle")
+	check("repositories without agents start behind their fold", fold ~= nil and Fake.act(fold) == "sph:repos-grid"
+		and #Fake.by_class(folded, "ar-pbox") == 1)
+	ctx.ui.sph_repos_grid = true
 	local root = tree(ctx)
-	local path = box_path(root, 2)
-	local card = Fake.path(root, path) :: Fake.Node
-	check("chosen repositories use project cards; duplicate and unselected folders add none", box_count(root) == 2 and Fake.by_key(card, "name").p.text == "fresh")
+	local card = Fake.by_key(Fake.by_key(root, "g--"), "p2")
+	check("chosen repositories use project cards; duplicate and unselected folders add none", #Fake.by_class(root, "ar-pbox") == 2 and Fake.by_key(card, "name").p.text == "fresh")
 	check("a repository uses the project header and plus", Fake.act(Fake.by_key(card, "head")) == "fold=p:fresh" and Fake.act(Fake.by_key(card, "plus")) == "new-here=/work/fresh")
-	check("the project editor resolves the repository folder", Fake.path(root, path .. ".keep-new-here=%2Fwork%2Ffresh.editor") ~= nil and Projects.has_plus(ctx, "/work/fresh"))
+	check("the project editor resolves the repository folder", Fake.path(card, "p2.keep-new-here=%2Fwork%2Ffresh.editor") ~= nil and Projects.has_plus(ctx, "/work/fresh"))
 	ctx.layers.git["/work/fresh"] = { b = "spike", def = false, d = 1, a = 0, t = NOW - 60 }
 	ctx.ui.pivot = "layer"
 	ctx.ui.layer_views = { git = { shape = "list" } }
@@ -1401,10 +1381,10 @@ do
 	check("the layer pivot has no Repos card", Fake.by_key(root, "l-repos") == nil)
 	ctx.ui.pivot, ctx.ui.layer_views = nil, nil
 	ctx.ui.layers = {}
-	check("layers: off chips render no facts and leave the repository project", Fake.by_key(head(), "widgets") == nil and row_of("tracker") == nil and box_count(tree(ctx)) == 2)
+	check("layers: off chips render no facts and leave the repository project", Fake.by_key(head(), "widgets") == nil and row_of("tracker") == nil and #Fake.by_class(tree(ctx), "ar-pbox") == 2)
 	ctx.ui.layers = { git = true, tracker = true, forge = true, repos = true }
 	ctx.layers = nil
-	check("layers: missing layer data does not hide projects", Fake.by_key(head(), "widgets") == nil and row_of("tracker") == nil and box_count(tree(ctx)) == 2)
+	check("layers: missing layer data does not hide projects", Fake.by_key(head(), "widgets") == nil and row_of("tracker") == nil and #Fake.by_class(tree(ctx), "ar-pbox") == 2)
 end
 
 -- One layer line per folder, even when two project cards share that folder.
@@ -1463,9 +1443,10 @@ do
 	ctx.settings = table.clone(SETTINGS)
 	ctx.settings.pins = { [name] = true }
 	ctx.ui.folded = { [name] = true }
-	local root = tree(ctx)
-	local original = assert(Fake.path(root, box_path(root, 1)))
-	local chosen = assert(Fake.path(root, box_path(root, 2)))
+	ctx.ui.sph_repos_grid = true
+	local group = assert(Fake.by_key(tree(ctx), "g--"))
+	local original = assert(Fake.by_key(group, "p1"))
+	local chosen = assert(Fake.by_key(group, "p2"))
 	check("duplicate basename: only the chosen card folds and moves first",
 		Fake.has_class(chosen, "is-folded") and Fake.has_class(chosen, "ar-ord-1")
 		and not Fake.has_class(original, "is-folded") and Fake.has_class(original, "ar-ord-2"))

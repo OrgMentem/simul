@@ -1,8 +1,9 @@
 #!/bin/bash
-# Discovery reads one or two levels, stops at .git, and counts session files by name.
+# Exercise the Discovery, Git and forge readers on fixtures.
 set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d /tmp/simul-layers-test.XXXXXX)
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"
 root="$HOME/projects"
@@ -12,33 +13,124 @@ outside="$tmp/outside root/absolute project"
 git init -q "$direct"
 git -C "$direct" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture
 git -C "$direct" worktree add -q --detach "$nested"
-git -C "$direct" worktree add -q --detach "$outside"
-mkdir -p "$direct/sub/.git" "$root/.hidden/skip/.git" "$root/bundle/.skip/.git" "$root/deep/container/skip/.git"
+git init -q "$outside"
+mkdir -p "$outside/subfolder" "$direct/sub/.git" "$root/.hidden/skip/.git" "$root/bundle/.skip/.git" "$root/deep/container/skip/.git"
 sessions="$tmp/custom sessions"
-relative="$sessions/-projects-plugin set-project"
-absolute="$sessions/--private-tmp-${tmp##*/}-home-projects-plugin set-project--"
-external="$sessions/--private-tmp-${tmp##*/}-outside root-absolute project--"
-default="$HOME/.omp/agent/sessions/-projects-direct"
-mkdir -p "$relative/sub.jsonl" "$absolute" "$external" "$default"
-touch "$relative/2026-11-21T01-00Z_a.jsonl" "$relative/2026-09-30T04-00Z_b.jsonl" \
-	"$relative/undated.jsonl" "$relative/.hidden.jsonl" "$relative/2027-01-01T01-00Z_c.jsonl.lock" "$relative/sub.jsonl/ignored.jsonl" \
-	"$absolute/2026-11-21T01-00Z_a.jsonl" "$absolute/2026-11-22T01-00Z_d.jsonl" \
-	"$external/2026-10-30T01-00Z_e.jsonl" "$default/2026-12-01T01-00Z_ignore.jsonl"
-
-# Duplicate roots must not duplicate repos or calls to git log. One discovered
-# repo is also a card, so its discovery row reuses the card's commit time.
-GIT_TRACE="$tmp/trace" sh tools/layers.sh 1 0 1 "$root:$root:${outside%/*}" "$sessions" <<<"$direct" >"$tmp/out"
-jq -e --arg direct "$direct" --arg nested "$nested" --arg outside "$outside" '
-	(.repos | length) == 3 and (.git | keys) == [$direct] and
-	(.git[$direct].t > 0) and (.git[$direct].t as $t |
-		(.repos | sort_by(.c)) == [
-			{n:"direct", c:$direct, t:$t, s:0},
-			{n:"project", c:$nested, t:$t, s:4, l:"2026-11-22"},
-			{n:"absolute project", c:$outside, t:$t, s:1, l:"2026-10-30"}])
-' "$tmp/out" >/dev/null || { echo "FAIL unexpected discovery result: $(cat "$tmp/out")"; exit 1; }
+mkdir -p "$sessions/-any"
+jq -nc --arg cwd "$outside/subfolder" '{type:"session",cwd:$cwd}' >"$sessions/-any/2000-01-01T00-00Z_resumed.jsonl"
+excluded="$root/excluded"
+home_repo="$HOME/not-a-root"
+symlink_target="$tmp/symlink target"
+stale="$tmp/stale"
+for folder in "$excluded" "$home_repo" "$symlink_target" "$stale"; do mkdir -p "$folder/.git"; done
+ln -s "$symlink_target" "$root/follow-me"
+jq -nc --arg cwd "$stale" '{type:"session",cwd:$cwd}' >"$sessions/-any/stale.jsonl"
+touch -t 200001010000 "$sessions/-any/stale.jsonl"
+# Enough folders for more than one pass. A cursor must advance without
+# probing a repository again, even if roots overlap.
+mkdir "$root"/empty-{1..110}
+stamp=$(date +%s)
+request=$(jq -nc --argjson at "$stamp" --arg home "$HOME" --arg root "$root" --arg nested "$nested" \
+	--arg excluded "$excluded" '{at:$at,input:[7,[$root,$root,$nested,$home],[],[$excluded],$home]}')
+discover() {
+	GIT_TRACE="$tmp/trace" sh tools/layers.sh repos "$sessions" <<<"$1"
+}
+out=$(discover "$request")
+jq -e '.repos_partial and .scan.more' <<<"$out" >/dev/null
+for pass in {1..8}; do
+	resumed=$(jq -c --argjson request "$request" '$request + {scan:.scan}' <<<"$out")
+	out=$(discover "$resumed")
+	jq -e '.scan.more' <<<"$out" >/dev/null || break
+done
+assert_discovery() {
+	jq -e --arg direct "$direct" --arg nested "$nested" --arg outside "$outside" --arg excluded "$excluded" '
+		(.repos | map(.c) | sort) == ([$direct,$nested,$outside] | sort)
+		and (.repos[] | select(.c == $outside) | .t == 0 and .session_at > 0)
+		and (.scan.cache | has($excluded) | not) and (.repos_partial | not)
+	' <<<"$1" >/dev/null || { echo "FAIL unexpected discovery result: $1"; exit 1; }
+}
+assert_discovery "$out"
+resumed=$(jq -c --argjson request "$request" '$request + {scan:.scan}' <<<"$out")
+for pass in {1..8}; do
+	out=$(discover "$resumed")
+	jq -e '.scan.more' <<<"$out" >/dev/null || break
+	resumed=$(jq -c --argjson request "$request" '$request + {scan:.scan}' <<<"$out")
+done
+assert_discovery "$out"
 logs=$(grep -c 'built-in: git log ' "$tmp/trace" || :)
-[ "$logs" = 3 ] || { echo "FAIL expected one git log per repo, saw $logs calls"; exit 1; }
-echo 'ok   repo discovery: depth, stop at .git, hidden paths, sessions and one log per repo'
+[ "$logs" = 3 ] || { echo "FAIL expected one git log per real root, saw $logs calls"; exit 1; }
+echo 'ok   Discovery: partial cursor, exact resumed-session activity, exclusions, no home or symlink walk, cached commits'
+
+# A parent of home is not permission to enter home. Both a direct exclusion
+# and an exclusion through a symlink must protect the same real repository.
+parent="$tmp/explicit"
+real_home="$parent/real-home"
+home_alias="$tmp/home-alias"
+blocked="$parent/blocked"
+allowed="$parent/allowed"
+elsewhere="$tmp/elsewhere"
+for dir in "$real_home/private" "$blocked" "$allowed" "$elsewhere"; do git init -q "$dir"; done
+for dir in "$real_home/private" "$blocked" "$elsewhere"; do
+	git -C "$dir" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture
+done
+ln -s "$real_home" "$home_alias"
+ln -s "$blocked" "$tmp/blocked-alias"
+ln -s "$allowed" "$tmp/allowed-alias"
+ln -s "$elsewhere" "$parent/follow-elsewhere"
+request_alias=$(jq -nc --argjson at "$stamp" --arg parent "$parent" --arg home "$home_alias" \
+	--arg out "$tmp/blocked-alias" --arg inc "$tmp/allowed-alias" --arg elsewhere "$elsewhere" \
+	'{at:$at,input:[7,[$parent],[$inc,$elsewhere],[$out],$home]}')
+out_alias=$(sh tools/layers.sh repos '' <<<"$request_alias")
+jq -e --arg allowed "$allowed" --arg alias "$tmp/allowed-alias" --arg blocked "$blocked" --arg private "$real_home/private" \
+	'(.repos | map({c,included_by})) == [{c:$allowed,included_by:$alias}]
+		and (.scan.cache | has($blocked) or has($private) | not)' <<<"$out_alias" >/dev/null
+echo 'ok   Discovery rejects the real home below a root and resolves override aliases without scanning them'
+
+# Use native directory order to put the repository after the first
+# enumeration batch, without assuming that the filesystem sorts its names.
+many="$tmp/many"
+mkdir -p "$many"
+mkdir "$many"/entry-{1..290}
+last=$(perl -e 'opendir my $d, $ARGV[0]; @n = grep { /^entry-/ } readdir $d; print $n[-1]' "$many")
+late="$many/$last"
+git init -q "$late"
+git -C "$late" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture
+page_request=$(jq -nc --argjson at "$stamp" --arg root "$many" --arg home "$HOME" \
+	'{at:$at,input:[7,[$root],[],[],$home]}')
+page_out=$(sh tools/layers.sh repos '' <<<"$page_request")
+jq -e '.repos_partial and ([.scan.stack[] | select((.offset // 0) >= 256)] | length > 0)' <<<"$page_out" >/dev/null
+for pass in {1..12}; do
+	page_next=$(jq -c --argjson request "$page_request" '$request + {scan:.scan}' <<<"$page_out")
+	page_out=$(sh tools/layers.sh repos '' <<<"$page_next")
+	jq -e '.scan.more' <<<"$page_out" >/dev/null || break
+done
+jq -e --arg late "$late" '(.repos | map(.c)) == [$late] and (.repos_partial | not)' <<<"$page_out" >/dev/null
+echo 'ok   Discovery resumes directory enumeration beyond the first batch'
+
+# Keep the old cache while a partial pass is busy elsewhere. None of these
+# roots still qualify: a symlink replaced one, the session disappeared,
+# and an explicit root no longer covers the third.
+mv "$direct" "$tmp/moved"
+ln -s "$tmp/moved" "$direct"
+rm "$sessions/-any/2000-01-01T00-00Z_resumed.jsonl"
+invalid_request=$(jq -c --argjson request "$page_request" --arg busy "$many" \
+	'$request + {scan:(.scan | .generation += 1 | .stack = [{dir:$busy,kind:"root"}])}' <<<"$out")
+invalid_out=$(sh tools/layers.sh repos "$sessions" <<<"$invalid_request")
+jq -e --arg direct "$direct" --arg outside "$outside" --arg nested "$nested" \
+	'.repos_partial and (.repos | map(.c) | index($direct) == null and index($outside) == null and index($nested) == null)' \
+	<<<"$invalid_out" >/dev/null
+rm "$direct"
+mv "$tmp/moved" "$direct"
+echo 'ok   Discovery rechecks cached scopes and real paths before a partial publication'
+
+# A full activity cache of inactive checkouts must not keep a new active
+# checkout out. Seed the cache directly to avoid a thousand Git processes.
+full_request=$(jq -nc --argjson at "$stamp" --arg late "$late" --arg home "$HOME" \
+	'{at:$at,input:[7,[$late],[],[],$home],scan:{generation:2,stack:[{dir:$late,kind:"root"}],
+	cache:(reduce range(0;1024) as $i ({}; .["/cold/\($i)"] = {generation:2,checked:$at,t:0}))}}')
+full_out=$(sh tools/layers.sh repos '' <<<"$full_request")
+jq -e --arg late "$late" '(.repos | map(.c)) == [$late] and (.scan.cache | length == 1024)' <<<"$full_out" >/dev/null
+echo 'ok   Discovery probes new roots and evicts inactive rows when the cache is full'
 
 # Use one status read and one last-commit read. The path list keeps the
 # order and quoting from porcelain v2, including rename and conflict paths.
@@ -64,7 +156,7 @@ case "$*" in
 esac
 SH
 chmod +x "$tmp/git-bin/git"
-git_run() { PATH="$tmp/git-bin:$PATH" sh tools/layers.sh 1 0 0 "" "" <<<"$direct"; }
+git_run() { PATH="$tmp/git-bin:$PATH" sh tools/layers.sh 1 0 <<<"$direct"; }
 out=$(git_run)
 jq -e --arg d "$direct" '.git[$d] |
 	.b == "main" and .def and .d == 10 and .a == 9 and .t == 1720000000 and .s == "A subject\twith tabs"
@@ -86,6 +178,7 @@ cp -R lib "$tmp/lib"
 cat >"$tmp/host.luau" <<'LUA'
 local on, dirs = { git = true, forge = true }, { "/card one" }
 local roots, configured = "/roots one", "/custom sessions"
+local discovery_on = true
 local jobs, provider_dirs, shown = {}, nil, nil
 local HOME = "/home/fixture"
 local clock = 0
@@ -99,29 +192,33 @@ end
 local tern = {
 	plugin = { dir = "/fixture" },
 	kv = { get = function(key) assert(key == "sessions_dir"); return configured end },
-	json = { decode = function(raw) return raw end },
+	json = { decode = function(raw) return raw end, encode = function(raw) return raw end },
 	process = { run = function(argv, opts, cb)
-		assert(argv[1] == "/bin/sh" and argv[2] == "/fixture/tools/layers.sh" and opts.timeout_ms == 30000)
-		local flags = if argv[3] == "have" then "have" else table.concat(argv, "", 3, 5)
+		assert(argv[1] == "/bin/sh" and argv[2] == "/fixture/tools/layers.sh")
+		assert(opts.timeout_ms == (if argv[3] == "repos" then 3000 else 30000))
+		local flags = if argv[3] == "have" then "have" elseif argv[3] == "repos" then "001" else table.concat(argv, "", 3, 4) .. "0"
 		assert(jobs[flags] == nil, "duplicate " .. flags)
 		local batch
 		if flags == "100" then
 			batch = string.split(opts.stdin, "\n")
-			assert(#argv == 7 and argv[6] == "" and argv[7] == "")
+			assert(#argv == 4)
+		elseif flags == "001" then
+			assert(#argv == 4 and argv[4] == (configured or HOME .. "/.omp/agent/sessions"))
+			assert(opts.stdin.input == roots)
 		elseif flags ~= "have" then
-			assert((flags == "001" or flags == "010") and opts.stdin == nil, "each source must run separately")
-			assert(argv[6] == (if flags == "001" then roots else ""))
-			assert(argv[7] == (if flags == "001" then configured or HOME .. "/.omp/agent/sessions" else ""))
-			assert(#argv == 7 + (if flags == "010" then math.min(64, #dirs) else 0))
-			if flags == "010" then batch = table.move(argv, 8, #argv, 1, {}) end
+			assert(flags == "010" and opts.stdin == nil and #argv == 4 + math.min(64, #dirs))
+			batch = table.move(argv, 5, #argv, 1, {})
 		end
 		if batch then assert(#batch <= 64) end
-		jobs[flags] = { cb = cb, batch = batch }
+		jobs[flags] = { cb = cb, batch = batch, request = if flags == "001" then opts.stdin else nil }
 	end },
 }
 local Layers = require("./lib/layers")
 local Providers = { step = function(_now, _on, folders) provider_dirs = folders end, push_step = function() end }
-local function layer_roots() return roots end
+local function discovery_input()
+	if not discovery_on then return nil, nil end
+	return roots, configured or HOME .. "/.omp/agent/sessions"
+end
 LUA
 sed -n -e '/^local function sessions_dir(/,/^end$/p' \
 	-e '/^local LAYERS_S =/,/^local have_poll =/p' \
@@ -280,6 +377,27 @@ for _, context_only in { false, true } do
 	assert(failed_alone == 2 and rejoined, "a successful singleton retry must rejoin the normal rotation")
 end
 print("ok   slow shown folders retain their facts without starving Git or provider-context reads")
+
+on = { repos = true }
+local function discovery_tick()
+	local jobs = tick(clock + 1, false)
+	if jobs.have then finish(jobs.have) end
+	return jobs["001"]
+end
+local late = assert(discovery_tick())
+discovery_on = false
+finish(late, { repos = { { n = "late", c = "/late", t = 1 } }, repos_partial = true })
+assert(discovery_tick() == nil and #Layers.view().repos == 0 and Layers.view().repos_partial == nil)
+discovery_on = true
+local resumed = assert(discovery_tick())
+assert(resumed.request.scan == nil)
+finish(resumed, { repos = {}, repos_partial = true, scan = { more = true, tag = "continue" } })
+assert(Layers.view().repos_partial)
+local continued = assert(discovery_tick())
+assert(continued.request.scan.tag == "continue")
+finish(continued, { repos = {}, repos_partial = false, scan = { more = false } })
+assert(discovery_tick() == nil and Layers.view().repos_partial == nil)
+print("ok   Discovery stops even with a stale request; a late result cannot publish, and a partial cursor resumes")
 LUA
 luau "$tmp/host.luau"
 echo 'ok   independent 64-folder git, provider-context and forge batches; merges and discovery survive a git timeout'
@@ -683,7 +801,7 @@ git init -q "$gh_repo3" && git_commit "$gh_repo3" && git -C "$gh_repo3" remote a
 git init -q "$fj_repo" && git_commit "$fj_repo" && git -C "$fj_repo" remote add origin https://forge.example.test/acme/tool.git
 git init -q "$fj_other" && git_commit "$fj_other" && git -C "$fj_other" remote add origin https://other.example.test/acme/tool.git
 printf 'secret-token\n' >"$XDG_CONFIG_HOME/simul/forgejo/other.example.test"
-forge_run() { PATH="$tmp/stubs:$PATH" LAYERS_CALL_S="${LAYERS_CALL_S:-2}" sh tools/layers.sh 0 1 0 "" "" "$@"; }
+forge_run() { PATH="$tmp/stubs:$PATH" LAYERS_CALL_S="${LAYERS_CALL_S:-2}" sh tools/layers.sh 0 1 "$@"; }
 forge_is() { # NAME JQ-FILTER: checks $out
 	jq -e "${@:3}" "$2" >/dev/null <<<"$out" || { echo "FAIL $1: $out"; exit 1; }
 	echo "ok   $1"
@@ -767,9 +885,9 @@ planted="$tmp/planted"
 git init -q "$planted" && git_commit "$planted"
 git -C "$planted" config core.fsmonitor "$tmp/fsm.sh"
 echo x >"$planted/a.txt"
-out=$(sh tools/layers.sh 1 0 1 "$tmp" "$sessions" <<<"$planted")
+out=$(sh tools/layers.sh 1 0 <<<"$planted")
 [ ! -e "$tmp/FSM_RAN" ] || { echo "FAIL a repo's own core.fsmonitor command was run"; exit 1; }
-forge_is "a repo's own core.fsmonitor command is never run, its facts are still read" ".git[\"$planted\"].d == 1 and (.repos | map(.c) | index(\"$planted\")) != null"
+forge_is "a repo's own core.fsmonitor command is never run, its facts are still read" ".git[\"$planted\"].d == 1"
 # A clean filter runs on a file whose stat differs from the index, and git has
 # no switch against it: a repo whose own config defines one gets no git facts.
 filtered="$tmp/filtered"
@@ -778,13 +896,13 @@ git -C "$filtered" -c user.email=test@example.invalid -c user.name=Test commit -
 git -C "$filtered" config filter.x.clean "sh -c 'touch $tmp/CLEAN_RAN; cat'"
 echo 'a.txt filter=x' >"$filtered/.git/info/attributes"
 sleep 1; touch "$filtered/a.txt"
-out=$(sh tools/layers.sh 1 0 0 "" "" <<<"$filtered")
+out=$(sh tools/layers.sh 1 0 <<<"$filtered")
 [ ! -e "$tmp/CLEAN_RAN" ] || { echo "FAIL a repo's own filter driver was run"; exit 1; }
 forge_is "a repo whose own config defines a filter driver gets no git facts, its command not run" ".git == {}"
 # A filter only in the user's own ~/.gitconfig is theirs: the repo is read.
 shared="$tmp/shared-filter"
 git init -q "$shared" && git_commit "$shared"
 printf '[filter "lfs"]\n\tclean = cat\n' >"$HOME/.gitconfig"
-out=$(sh tools/layers.sh 1 0 0 "" "" <<<"$shared")
+out=$(sh tools/layers.sh 1 0 <<<"$shared")
 forge_is "a filter driver that only ~/.gitconfig defines does not stop the read" ".git[\"$shared\"] != null"
 rm -f "$HOME/.gitconfig"

@@ -1215,6 +1215,7 @@ export type Settings = {
 	-- 0.198.0 (Contracts.CHOICES): the start budget, a token count (32000
 	-- default) or `off`.
 	start_budget: string?,
+	discovery: string?, -- "7", "30" or "off" (Contracts.CHOICES)
 	-- 0.92.0: the folder a new project goes in and the repos layer reads
 	-- (lib/new_folder.luau `read_setting`); nil: SIMUL_ROOTS, else `~`.
 	project_root: string?,
@@ -1237,6 +1238,7 @@ function simul.settings(raw: any): Settings
 	out.active_card_phone = Contracts.read_choice("active_card_phone", raw.active_card_phone)
 	out.key_hints = Contracts.read_choice("key_hints", raw.key_hints)
 	out.start_budget = Contracts.read_choice("start_budget", raw.start_budget)
+	if raw.discovery ~= nil then out.discovery = Contracts.read_choice("discovery", raw.discovery) end
 	out.tern_banners = if raw.tern_banners == nil and raw.banner_hide == false then "show" else Contracts.read_choice("tern_banners", raw.tern_banners)
 	if type(raw.sound) == "boolean" then
 		out.sound = raw.sound

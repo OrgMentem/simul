@@ -4295,9 +4295,15 @@ export default function simulFeed(pi: FeedApi) {
 	});
 
 	// The cache lifetime the request asks for, by provider; the next
-	// cache-using answer of that provider carries it.
-	main("before_provider_request", (f, event, ctx) => {
-		f.requested.set(str(ctx?.model?.provider) ?? "", requestedTtl(event.payload));
+	// cache-using answer of that provider carries it. omp 19.4 builds this
+	// event's context with the request's model fixed (`createContext(model)`),
+	// so the feed keeps its own context: bound to this one, `ctx.model` stayed
+	// on the request's model after a Ctrl+P, and the feed paired that model
+	// with the new role (Simul then pressed past the role, 2026-12-02).
+	on("before_provider_request", (event, ctx) => {
+		if (role !== "main" || feed === undefined || feed.closed) return;
+		feed.requested.set(str(ctx?.model?.provider) ?? "", requestedTtl(event.payload));
+		feed.dirty();
 	});
 
 	// Subagents -------------------------------------------------------------

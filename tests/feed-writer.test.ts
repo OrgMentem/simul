@@ -657,6 +657,15 @@ try {
 	assert.deepEqual(record(currentDocument().cache), { ...previousCache, reset: "model" });
 	assert.equal(record(currentDocument().context).window, 500000);
 	assert.deepEqual(record(currentDocument().context).thresholds, { warn: 0.12, bad: 0.34 }, "a switch refreshes resolved steps");
+	// omp 19.4 fixes `ctx.model` in a provider request's context to that
+	// request's model; a later Ctrl+P must still show in `model`.
+	const request = handlers.get("before_provider_request");
+	assert.ok(request, "before_provider_request");
+	request({ payload: {} }, { ...ctx, model: { provider: "openai-codex", id: "gpt-6.1-terra" } });
+	ctx.model = { provider: "anthropic", id: "claude-opus-5-5" };
+	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
+	flush();
+	assert.equal(currentDocument().model, "anthropic/claude-opus-5-5", "a request's fixed context does not hide a later switch");
 	ctx.model = { id: "provider-unknown" };
 	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
 	flush();

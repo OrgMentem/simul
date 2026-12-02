@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.314.3
+
+- **A role switch from the menu stops on the role.** After a model
+  request, the feed kept writing the request's model: a Ctrl+P to smol
+  showed as opus on smol. Simul read that as default, pressed on past
+  smol, and stopped with "the session came back to a role it had". The
+  feed now writes the model the session runs on. Agents started before
+  this release keep the old feed writer until they restart.
+
 ## Changes in 0.314.2
 
 - **Headings over a marked list.** A reply section with an ask in it

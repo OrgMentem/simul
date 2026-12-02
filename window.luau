@@ -3548,12 +3548,21 @@ end
 -- byte the pane's terminal gets for ⌃Q.
 local FOLLOW_UP_KEY = "\x11"
 
--- omp's composer in the pane, read fresh right before text goes into it.
-local function read_composer(cx: any, pane: number): simul.Composer?
+-- omp's composer in the pane, read fresh right before text goes into it, or
+-- why it has none to show: a failed read, a read that left out the part of
+-- the dock it may be in (`simul.CUT_READ`), or a pane with no omp composer.
+local function read_composer(cx: any, pane: number): (simul.Composer?, string?)
 	local ok, tree = pcall(function()
-		return cx.session:surface(pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
+		return cx.session:surface(pane, simul.DOCK_READ)
 	end)
-	return if ok then simul.composer(tree) else nil
+	if not ok then
+		return nil, "its pane cannot be read"
+	end
+	local field = simul.composer(tree)
+	if field ~= nil then
+		return field, nil
+	end
+	return nil, if simul.cut(tree) then simul.CUT_READ else "its pane shows no omp composer"
 end
 
 -- omp's BTW sheet (a /btw answer, `simul.btw_close`) holds Tern's `ask`
@@ -3576,9 +3585,9 @@ end
 -- omp in order (probed 2026-11-04 with a draft in the field; an `edit`
 -- replaces the field's whole text, its offsets in UTF-16 units).
 local function through_composer(cx: any, pane: number, text: string, press: (field: simul.Composer) -> ()): (boolean, string?)
-	local field = read_composer(cx, pane)
+	local field, why = read_composer(cx, pane)
 	if field == nil then
-		return false, "its pane shows no omp composer"
+		return false, why
 	end
 	-- What omp's field holds goes back after the send as words only, and omp
 	-- drops an attachment whose marker the sent text lacks: the send waits,
@@ -3681,10 +3690,15 @@ local real_verbs = {
 	-- order, as in through_composer).
 	recall = function(cx: any, pane: number, text: string): (boolean, string?)
 		local ok, tree = pcall(function()
-			return cx.session:surface(pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
+			return cx.session:surface(pane, simul.DOCK_READ)
 		end)
 		if not ok then
 			return false, "its pane cannot be read"
+		end
+		-- A cut read may leave out omp's newest queued message, which its Edit
+		-- gives back whichever row it is on.
+		if simul.cut(tree) then
+			return false, simul.CUT_READ
 		end
 		local field = simul.composer(tree)
 		if field == nil then
@@ -3722,9 +3736,13 @@ local real_verbs = {
 	-- omp's own interrupt (its esc), through its composer: Tern's
 	-- `cx.agents:interrupt` sends Ctrl-C, which omp 18.16 takes as "clear the
 	-- field" and goes on working (probed 2026-11-04). An agent with no omp
-	-- composer (Claude Code, Codex) gets the Ctrl-C.
+	-- composer (Claude Code, Codex) gets the Ctrl-C; a cut read gets nothing,
+	-- since its composer may lie past the read's end.
 	interrupt = function(cx: any, pane: number): (boolean, string?)
-		local field = read_composer(cx, pane)
+		local field, why = read_composer(cx, pane)
+		if why == simul.CUT_READ then
+			return false, why
+		end
 		return attempt(function()
 			if field ~= nil then
 				cx.session:event(pane, { ev = "action", id = field.id, act = "interrupt", sf = field.sf })

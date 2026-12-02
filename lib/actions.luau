@@ -37,7 +37,7 @@ local Actions = {}
 -- as Tern gives.
 local MAIN_ROWS = { as = "table", root = "main", depth = 1, nodes = 5000 }
 -- The read of a pane's dock: omp's composer, its queue and its working label.
-local DOCK_READ = { as = "table", root = "dock", depth = 12, nodes = 300 }
+local DOCK_READ = simul.DOCK_READ
 
 -- The calls that reach agents and panes. The window builds them from the
 -- callback's fresh `cx` (cx.agents:ask, transcript, interrupt, stop;
@@ -1677,7 +1677,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 					-- after this send proves it started (Commands.outcome).
 					local loader_before: boolean? = nil
 					if name == "handoff" or alias ~= nil then
-						local dock_read = ctx.verbs.surface(cx, d.pane, { as = "table", root = "dock", depth = 12, nodes = 300 })
+						local dock_read = ctx.verbs.surface(cx, d.pane, DOCK_READ)
 						loader_before = if Commands.handing_off(if type(dock_read) == "table" then dock_read.main else nil) then true else nil
 					end
 					d.command = {
@@ -1753,7 +1753,7 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, previous: string?)
 		local whole = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = row.id, depth = 8, nodes = 400 }))
 		table.insert(rows, whole or row)
 	end
-	local dock = region(ctx.verbs.surface(cx, d.pane, { as = "table", root = "dock", depth = 12, nodes = 300 }))
+	local dock = region(ctx.verbs.surface(cx, d.pane, DOCK_READ))
 	local loader = Commands.handing_off(dock)
 	-- The loader that was there before the send has gone: a loader from now
 	-- on is this send's.
@@ -1833,6 +1833,10 @@ local BOUNCE_S = 2
 -- newest. Such a send never arrives unless sent again. A long paste that omp
 -- folds into a marker in its composer is not found, and waits as before.
 function Actions.bounced(dock: any, text: string): boolean
+	-- A cut read may leave out the queue row that holds the text.
+	if simul.cut(dock) then
+		return false
+	end
 	local field = simul.composer(dock)
 	local want = trim(text)
 	if field == nil or want == "" or string.find(field.text, want, 1, true) == nil then

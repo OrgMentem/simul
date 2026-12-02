@@ -1637,6 +1637,18 @@ function simul.context(tree: any): Context?
 	return nil
 end
 
+-- How Simul reads a pane's dock (`cx.session:surface` options) for omp's
+-- composer and queue. omp 19.4 draws its subagent tray before both, 15
+-- nodes for each subagent the session started: a session with 42 had 631
+-- tray nodes, and a 300-node read ended inside the tray (probed
+-- 2026-12-02), so a send said the pane had no composer. 5000 is Tern's most;
+-- the walks below look at as many.
+simul.DOCK_NODES = 5000
+simul.DOCK_READ = { as = "table", root = "dock", depth = 12, nodes = simul.DOCK_NODES } :: { [string]: any }
+-- Why a send refuses a dock read that left nodes out (`simul.cut`): what is
+-- missing may hold omp's composer or its newest queued message.
+simul.CUT_READ = "its pane holds more than Simul can read"
+
 -- omp's composer field in a pane's surface tree: the `editor` node of the row
 -- with the role `omp.composer.line` (omp 18.16, Tern 0.9.10: id
 -- `j.line/input`, under `omp.editor`; the field itself has no role). `text` is
@@ -1658,7 +1670,7 @@ function simul.composer(tree: any): Composer?
 		end
 	end
 	local visited = 0
-	while #stack > 0 and visited < 500 do
+	while #stack > 0 and visited < simul.DOCK_NODES do
 		local node = table.remove(stack) :: any
 		visited += 1
 		local props = node.p
@@ -1684,6 +1696,37 @@ function simul.composer(tree: any): Composer?
 		end
 	end
 	return nil
+end
+
+-- Whether a surface read left nodes out: Tern's `more` on the tree or on a
+-- node of it. A composer missing from such a read may lie past its end.
+function simul.cut(tree: any): boolean
+	if type(tree) ~= "table" then
+		return false
+	end
+	if type(tree.more) == "number" and tree.more > 0 then
+		return true
+	end
+	local stack: { any } = {}
+	for _, region in { tree.layer, tree.dock, tree.main } do
+		if type(region) == "table" then
+			table.insert(stack, region)
+		end
+	end
+	local visited = 0
+	while #stack > 0 and visited < simul.DOCK_NODES do
+		local node = table.remove(stack) :: any
+		visited += 1
+		if type(node.more) == "number" and node.more > 0 then
+			return true
+		end
+		if type(node.c) == "table" then
+			for _, child in node.c do
+				table.insert(stack, child)
+			end
+		end
+	end
+	return false
 end
 
 -- Whether a composer text holds an attachment: an image, a video or a folded
@@ -1773,7 +1816,7 @@ function simul.queue(tree: any): { Queued }
 		end
 	end
 	local visited = 0
-	while #stack > 0 and visited < 800 do
+	while #stack > 0 and visited < simul.DOCK_NODES do
 		local node = table.remove(stack) :: any
 		visited += 1
 		local props = node.p

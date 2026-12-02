@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.318.1
+
+- **Simul reaches an omp session that ran many subagents.** omp lists
+  each subagent in a tray above its input field. With more than about 18
+  subagents, Simul read only the tray. A slash command, a steer, an
+  "after the turn" message or a recall then failed with "its pane shows no
+  omp composer", and stop cleared omp's input field instead of stopping
+  the turn. Simul now reads the whole dock. If a dock is still too large,
+  the card says "its pane holds more than Simul can read".
+
 ## Changes in 0.318.0
 
 - **You choose the window of the Hindsight layer's Failed total.** Use

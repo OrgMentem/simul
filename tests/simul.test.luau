@@ -693,6 +693,25 @@ do
 	local mixed = simul.composer(dock({ text = "" }, { dialog_editor }))
 	check("another editor in the dock is not the composer", mixed ~= nil and mixed.id == "j.line/input" and mixed.ghost == nil)
 	check("no composer, no guess", simul.composer({ main = { id = "dock", k = "col", c = {} } }) == nil and simul.composer("text") == nil and simul.prediction(nil, "idle") == nil)
+	-- omp 19.4 draws its subagent tray before the composer: 42 cards made
+	-- 631 nodes there (2026-12-02), past the walk's old 500.
+	local cards = {}
+	for i = 1, 60 do
+		local kids = {}
+		for k = 1, 14 do
+			table.insert(kids, { id = `tray/{i}/{k}`, k = "text", p = { text = "x" } })
+		end
+		table.insert(cards, { id = `tray/{i}`, k = "col", p = { role = "omp.tray.card" }, c = kids })
+	end
+	local tray = { id = "tray", k = "col", p = { role = "omp.tray" }, c = cards }
+	local behind = simul.composer(dock({ text = "half" }, { tray }))
+	check("composer is found behind a 900-node tray", behind ~= nil and behind.id == "j.line/input" and behind.text == "half")
+	check("a whole read is not cut", not simul.cut(dock({ text = "" }, { tray })))
+	local short = { id = "tray", k = "col", p = { role = "omp.tray" }, c = { cards[1] }, more = 840 }
+	local cut = { main = { id = "dock", k = "col", c = { short }, more = 14 } }
+	check("a read that ends in the tray is cut and has no composer", simul.cut(cut) and simul.composer(cut) == nil)
+	check("a cut deep in the tree counts", simul.cut({ main = { id = "dock", k = "col", c = { short } } }))
+	check("a tree-level more counts", simul.cut({ more = 3 }) and not simul.cut("text") and not simul.cut(nil))
 end
 
 -- attached: omp's attachment markers and chips in its composer text (omp

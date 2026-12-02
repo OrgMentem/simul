@@ -595,8 +595,8 @@
 	display: flex;
 	flex: 0 1 auto;
 	flex-direction: column;
-	/* Min: one line and the bar. */
-	min-height: 96px;
+	/* Min: one 19.5px line of message (34.5px with its padding), the bar (48px) and the border. */
+	min-height: 84.5px;
 	overflow: hidden;
 	max-height: 55%;
 	box-sizing: border-box;
@@ -606,7 +606,8 @@
 }
 .ar-app .ar-naf-field.is-message > .sf-editor {
 	flex: 1 1 auto;
-	min-height: 76px;
+	/* One line to start; the box grows with the text up to the field's share. */
+	min-height: 34.5px;
 	overflow-y: auto;
 	padding: 9px 10px 6px;
 	border: none;
@@ -881,7 +882,6 @@
 	/* The details scroll with the keyboard up (0.64.5); the composer keeps at
 	   most half the room. */
 	.ar-app .ar-naf-field.is-message { max-height: 50%; }
-	.ar-app .ar-naf-field.is-message > .sf-editor { min-height: 40px; }
 	.ar-app .ar-naf-images { max-height: 40px; }
 }
 /* The phone with its keyboard up keeps its padding: nothing moves. */

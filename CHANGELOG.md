@@ -1,5 +1,11 @@
 # Simul changelog
 
+## Changes in 0.319.2
+
+- **The new-agent message field starts one line tall.** It grows as you
+  type, up to its share of the form, and then scrolls. Before, the empty
+  field was three lines tall.
+
 ## Changes in 0.319.1
 
 - **The Hindsight layer says lost tags, not orphan tags.** The total

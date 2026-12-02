@@ -1,7 +1,7 @@
 #!/bin/sh
 # A stub curl for tests/hindsight_layer.test.sh: answers the Hindsight
 # calls of connectors/hindsight/layer.sh from HS_STUB_DATA (a JSON object: stats,
-# tags, docs, exact by tag, models, failed, pending, recall) and logs each
+# tags, docs, exact by tag, models, failed (newest first), pending, recall) and logs each
 # call's arguments to HS_STUB_LOG, one call a line. It takes the arguments
 # the provider passes: -H @FILE (the headers), -X POST, --data-binary @FILE,
 # -o OUT, then -- URL.
@@ -10,6 +10,13 @@
 #   HS_STUB_DOWN=1: no server (exit 7).
 #   HS_STUB_FAIL: a URL part that answers HTTP 500.
 #   HS_STUB_BAD: a URL part that answers a list instead of an object.
+#   HS_STUB_FAILED_SHIFT: before each later page of failed operations, insert
+#     (a new failure on top), remove (the newest failure leaves the list) or
+#     tie (rows 0, 99 and 100 come back as 100, 99, 0, as rows with one
+#     created_at can).
+#   HS_STUB_FAILED_TOTAL: the total to report for failed operations.
+#   HS_STUB_FAILED_DOUBLE=1: a later page of failed operations comes as two
+#     JSON objects, the first with a row whose date does not parse.
 printf '%s\n' "$*" >>"$HS_STUB_LOG"
 headers='' out='' url='' method=GET body=''
 while [ $# -gt 0 ]; do
@@ -64,7 +71,17 @@ GET/mental-models)
 	;;
 GET/operations)
 	case $(param status) in
-	failed) jq -c --argjson limit "$(num limit 100)" '{ total: (.failed | length), operations: .failed[0:$limit] }' "$HS_STUB_DATA" ;;
+	failed) jq -c --argjson off "$(num offset 0)" --argjson limit "$(num limit 100)" --arg shift "${HS_STUB_FAILED_SHIFT:-}" \
+		--arg total "${HS_STUB_FAILED_TOTAL:-}" --arg double "${HS_STUB_FAILED_DOUBLE:-}" '
+		# Hindsight trims a limit over 100.
+		.failed as $all
+		| (if $off == 0 or $shift == "" then $all
+		   elif $shift == "insert" then [$all[0] + { id: "op-new" }] + $all
+		   elif $shift == "tie" then $all[1:99] + [$all[100], $all[99], $all[0]] + $all[101:]
+		   else $all[1:] end) as $ops
+		| { total: (if $total == "" then ($ops | length) else ($total | tonumber) end),
+			operations: $ops[$off:$off + ([$limit, 100] | min)] }
+		| if $double != "" and $off > 0 then (.operations[1].created_at = "2026-13-01T00:00:00.123456+00:00"), . else . end' "$HS_STUB_DATA" ;;
 	pending) jq -c '{ total: .pending, operations: [] }' "$HS_STUB_DATA" ;;
 	*) echo "curl stub: operations without a status" >&2; exit 3 ;;
 	esac

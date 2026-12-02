@@ -108,7 +108,8 @@ jq -n --argjson now "$now" --arg w "$w" '
 	failed: [
 		{ operation_type: "retain", created_at: iso($now - 600) },
 		{ operation_type: "refresh_mental_model", created_at: iso($now - 7200) },
-		{ operation_type: "retain", created_at: iso($now - 3 * 86400) }],
+		{ operation_type: "retain", created_at: iso($now - 3 * 86400) },
+		{ operation_type: "retain", created_at: iso($now - 10 * 86400) }],
 	pending: 3,
 	recall: { "project:simul": { results: [
 		{ text: "Older fact", type: "world", mentioned_at: iso($now - 9 * 86400), metadata: { session_id: "s-kept" } },
@@ -153,10 +154,11 @@ jq -e '
 	and ([.cols[] | [.id, .kind, .lines]] == [
 		["units", "num", null], ["last", "age", null], ["missed", "num", true], ["models", "num", true], ["split", "num", true]])
 	and .view == { shape: "table", head: ["missed", "split"], facts: ["units", "last", "missed"], start: ["models"] }
+	and .options == { window: { label: "Failures", values: ["1h", "24h", "7d", "30d"], default: "24h" } }
 	and .actions == [{ kind: "refresh" }] and has("dirs") == false' "$tmp/run/describe.out" >/dev/null \
 	|| fail "describe answer: $(cat "$tmp/run/describe.out")"
 [ ! -s "$tmp/run/describe.log" ] || fail "describe called Hindsight: $(cat "$tmp/run/describe.log")"
-echo "ok   describe: chip, cols, table view, start page and refresh, without a Hindsight call"
+echo "ok   describe: chip, cols, table view, start page, the Failures option and refresh, without a Hindsight call"
 
 run scoped HINDSIGHT_SCOPING=per-project -- '{"simul_layer":1,"dirs":[],"forge":[]}'
 refused scoped "project tags need per-project-tagged"
@@ -226,6 +228,80 @@ for t in simul big app ran; do grep -qF -- "/documents?tags=project%3A$t&start_d
 ! grep -q sekrit "$calls" || fail "the token was on a command line"
 echo "ok   calls: window reads per tag, one newest read, exact counts; the token only in the headers file"
 
+# --- The Failures option sets the window of the Failed total; an unknown
+# value is the default, 24h.
+failed_total() { jq -c '.totals[2]' "$tmp/run/$1.out"; }
+failed_value() { jq -r '.totals[2].value' "$tmp/run/$1.out"; }
+page_reads() { grep -c -- '/operations?status=failed&' "$tmp/run/$1.log"; }
+with() { jq -c --arg win "$1" '. + { options: { window: $win } }' <<<"$req"; }
+for win in 1h 7d 30d 2h; do
+	run "window_$win" -- "$(with "$win")"
+	ok "window_$win"
+done
+run window_nl -- "$(jq -c '. + { options: { window: "1h\n" } }' <<<"$req")"
+ok window_nl
+[ "$(failed_total window_1h)" = '{"label":"Failed, 1h","value":"1","tone":"bad","sub":"1 retain"}' ] || fail "1h: $(failed_total window_1h)"
+[ "$(failed_total window_7d)" = '{"label":"Failed, 7d","value":"3","tone":"bad","sub":"1 refresh mental model · 2 retain"}' ] \
+	|| fail "7d: $(failed_total window_7d)"
+[ "$(failed_total window_30d)" = '{"label":"Failed, 30d","value":"4","tone":"bad","sub":"1 refresh mental model · 3 retain"}' ] \
+	|| fail "30d: $(failed_total window_30d)"
+for r in window_2h window_nl; do
+	[ "$(failed_total "$r")" = "$(failed_total full)" ] || fail "an unknown window ($r): $(failed_total "$r")"
+done
+# A short page ends the list: one read, even when its last failure is in the window.
+[ "$(page_reads full) $(page_reads window_30d)" = "1 1" ] || fail "reads of a short page: $(page_reads full), $(page_reads window_30d)"
+echo "ok   Failures option: 1h, 7d and 30d set the Failed total's window; an unknown value keeps 24h; a short page is one read"
+
+# Paging: failed retains 10 minutes apart, the newest 5 minutes old, each
+# with an id. Pages of 100 overlap by one; a read stops at the page that
+# ends before the window or the list, or after 10 pages.
+ops() {
+	jq --argjson now "$now" --argjson n "$1" 'def iso($s): $s | todate | sub("Z$"; ".123456+00:00");
+		.failed = [range(0; $n) | { id: "op-\(.)", operation_type: "retain", created_at: iso($now - 300 - 600 * .) }]' "$data"
+}
+many=$tmp/many.json
+ops 1100 >"$many"
+ops 150 >"$tmp/end.json"
+jq '.failed[150].created_at = "2026-13-01T00:00:00.123456+00:00"' "$many" >"$tmp/bad.json"
+# A batch and its 100 retains, all with one created_at.
+jq --argjson now "$now" 'def iso($s): $s | todate | sub("Z$"; ".123456+00:00");
+	.failed = [range(0; 101) | { id: "op-\(.)", operation_type: (if . == 0 then "batch_retain" else "retain" end), created_at: iso($now - 300) }]' \
+	"$data" >"$tmp/tie.json"
+run many_1h HS_STUB_DATA="$many" -- "$(with 1h)"
+run many_24h HS_STUB_DATA="$many" -- "$req"
+run many_7d HS_STUB_DATA="$many" -- "$(with 7d)"
+run end_7d HS_STUB_DATA="$tmp/end.json" -- "$(with 7d)"
+run stale_7d HS_STUB_DATA="$tmp/end.json" HS_STUB_FAILED_TOTAL=100 -- "$(with 7d)"
+run double_24h HS_STUB_DATA="$many" HS_STUB_FAILED_DOUBLE=1 -- "$req"
+run tie_24h HS_STUB_DATA="$tmp/tie.json" HS_STUB_FAILED_SHIFT=tie -- "$req"
+run insert_24h HS_STUB_DATA="$many" HS_STUB_FAILED_SHIFT=insert -- "$req"
+run remove_24h HS_STUB_DATA="$many" HS_STUB_FAILED_SHIFT=remove -- "$req"
+run page2fail_24h HS_STUB_DATA="$many" HS_STUB_FAIL='offset=99' -- "$req"
+run baddate_24h HS_STUB_DATA="$tmp/bad.json" -- "$req"
+run draft_many HS_STUB_DATA="$many" -- "$(jq -c '. + { act: { key: "orphans", dir: "", item: "" } }' <<<"$req")"
+expect() {
+	ok "$1"
+	[ "$(failed_value "$1") $(page_reads "$1")" = "$2" ] || fail "$1: $(failed_total "$1"), $(page_reads "$1") reads; want $2"
+}
+expect many_1h "6 1"
+expect many_24h "144+ 2"
+expect many_7d "991+ 10"
+expect end_7d "150+ 2"
+expect stale_7d "150+ 2"
+expect double_24h "100+ 2"
+expect tie_24h "100+ 2"
+[ "$(jq -r '.totals[2].sub' "$tmp/run/tie_24h.out")" = "1 batch retain · 99 retain" ] || fail "tie: $(failed_total tie_24h)"
+expect insert_24h "100+ 2"
+expect remove_24h "100+ 2"
+expect page2fail_24h "100+ 2"
+expect baddate_24h "100+ 2"
+ok draft_many
+[ "$(page_reads draft_many)" = 1 ] || fail "a draft read later pages: $(page_reads draft_many)"
+[ "$(grep -- '/operations?status=failed&' "$tmp/run/many_7d.log" | grep -o 'offset=[0-9]*' | tr '\n' ' ')" \
+	= "offset=0 offset=99 offset=198 offset=297 offset=396 offset=495 offset=594 offset=693 offset=792 offset=891 " ] \
+	|| fail "page offsets: $(grep -- '/operations?status=failed&' "$tmp/run/many_7d.log" | grep -o 'offset=[0-9]*' | tr '\n' ' ')"
+echo "ok   failed operations: overlapping pages to the window's or the list's end, at most 10, never for a draft, never exact (+); a moved list, a failed later read or a row that does not parse stops the paging"
+
 # --- Simul's parser takes the answer.
 long_string() {
 	local text eq=""
@@ -271,6 +347,9 @@ check(#p.cols == 5, "cols")
 check(p.view.shape == "table" and p.view.start[1] == "models", "view")
 check(#p.totals == 5 and p.totals[5].sub == "old 40 · Big 7", "totals")
 check(#p.actions == 2 and p.actions[2].kind == "draft" and p.actions[2].key == "orphans", "the orphan fix")
+local opt = (p.options or {})[1]
+check(p.options ~= nil and #p.options == 1 and opt.id == "window" and opt.label == "Failures"
+	and table.concat(opt.values, " ") == "1h 24h 7d 30d" and opt.default == "24h", "the Failures option")
 local folders = 0
 for dir, raw in full.dirs do
 	folders += 1

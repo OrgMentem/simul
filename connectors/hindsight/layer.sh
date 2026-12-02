@@ -16,8 +16,9 @@
 # - Orphan tags (totals): project tags that no folder on this Mac maps to
 #   any more (renamed or moved), counted by the memories with no other tag,
 #   which no session recalls; the card's header drafts a fix.
-# - Bank health (totals): the last write, failed operations in the last 24
-#   hours by type, and the queued operations.
+# - Bank health (totals): the last write, the failed operations by type in
+#   the Failures window (an option: 1h, 24h, 7d or 30d; default 24h), and
+#   the queued operations.
 # - Brief (each folder's tap): drafts a first message for a new agent from
 #   a recall on the folder's tag: the relevant facts, newest first, and the
 #   past sessions they came from.
@@ -57,6 +58,12 @@ started=$(date +%s)
 tab=$(printf '\t')
 
 fail() { echo "hindsight layer: $1" >&2; exit 1; }
+# jq: epoch, the epoch seconds of an ISO 8601 time with a zone, else null.
+epoch_def='def epoch: if type != "string" then null else
+	(capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\\.[0-9]+)?(?<z>Z|[+-][0-9]{2}:[0-9]{2})$") // null) as $m
+	| if $m == null then null
+	  else ($m.d + "Z" | fromdateiso8601) - (if $m.z == "Z" then 0
+		else (($m.z[1:3] | tonumber) * 3600 + ($m.z[4:6] | tonumber) * 60) * (if $m.z[0:1] == "-" then -1 else 1 end) end) end end;'
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/hindsight-simul.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' 0
@@ -68,6 +75,13 @@ jq -r '.dirs[]? | select(type == "string" and startswith("/") and (test("\n") | 
 act=$(jq -r '.act.key // "" | select(type == "string")' "$tmp/req")
 act_dir=$(jq -r '.act.dir // "" | select(type == "string")' "$tmp/req")
 act_item=$(jq -r '.act.item // "" | select(type == "string")' "$tmp/req")
+# The window of the Failed total: the Failures option Simul sends, else 24h.
+case $(jq -r '.options | objects | .window | strings | select(. == "1h" or . == "24h" or . == "7d" or . == "30d")' "$tmp/req") in
+1h) window=1h failed_s=3600 ;;
+7d) window=7d failed_s=604800 ;;
+30d) window=30d failed_s=2592000 ;;
+*) window=24h failed_s=86400 ;;
+esac
 
 # omp's hindsight.KEY in config.yml: a two-space key in the top-level
 # hindsight block, without quotes or a trailing comment.
@@ -93,9 +107,10 @@ scoping=${HINDSIGHT_SCOPING:-$(setting scoping)}
 scoping=${scoping:-per-project-tagged}
 [ "$scoping" = per-project-tagged ] || fail "omp's Hindsight scoping is $scoping; project tags need per-project-tagged"
 
-# The chip, the cols, the view and the header's refresh. A run replaces the
-# cols, the view and the header actions, so every answer carries them (a
-# run adds the orphan fix to the header when there are orphans).
+# The chip, the cols, the view, the Failures option and the header's
+# refresh. A run replaces the cols, the view and the header actions, so
+# every answer carries them (a run adds the orphan fix to the header when
+# there are orphans).
 chip='{
 	"simul_layer": 3, "label": "Hindsight", "icon": "brain",
 	"title": "omp memory in Hindsight: memories, missed sessions and context models per project tag, and tags no folder uses", "every": 600,
@@ -107,6 +122,7 @@ chip='{
 		{ "id": "split", "label": "Split tags", "kind": "num", "unit": "split tags", "unit_one": "split tag", "lines": true }
 	],
 	"view": { "shape": "table", "head": ["missed", "split"], "facts": ["units", "last", "missed"], "start": ["models"] },
+	"options": { "window": { "label": "Failures", "values": ["1h", "24h", "7d", "30d"], "default": "24h" } },
 	"actions": [{ "kind": "refresh" }]
 }'
 
@@ -116,18 +132,19 @@ if [ ! -s "$tmp/dirs" ] && [ -z "$act" ]; then
 	exit 0
 fi
 
-# GET PATH OUT / post PATH BODY OUT: the bank's PATH into OUT, within the
-# deadline (at most 10 s a call); the reason of a failure goes to OUT.why.
+# GET PATH OUT [MAX] / post PATH BODY OUT: the bank's PATH into OUT, within
+# the deadline (at most MAX s a call, default 10); the reason of a failure
+# goes to OUT.why.
 printf 'Accept: application/json\nContent-Type: application/json\n' >"$tmp/headers"
 [ -z "$token" ] || printf 'Authorization: Bearer %s\n' "$token" >>"$tmp/headers"
 api="$url/v1/default/banks/$(printf '%s' "$bank" | jq -s -R -r @uri)"
 left() {
 	left=$((DEADLINE_S - ($(date +%s) - started)))
 	[ "$left" -gt 0 ] || { echo "the run took over $DEADLINE_S seconds" >"$1.why"; return 1; }
-	[ "$left" -le 10 ] || left=10
+	[ "$left" -le "${2:-10}" ] || left=${2:-10}
 }
 get() {
-	left "$2" || return 1
+	left "$2" "${3:-10}" || return 1
 	curl -sS -f --connect-timeout 3 --max-time "$left" -H "@$tmp/headers" -o "$2" -- "$api$1" </dev/null 2>"$2.why"
 }
 post() {
@@ -228,12 +245,13 @@ while :; do
 	[ "$page" -lt 20 ] || fail "the bank has over 2,000 mental models"
 done
 
-# Failed operations, newest first (the last 100 is enough for a day), and
-# the queue.
-get "/operations?status=failed&limit=100" "$tmp/failed" || fail "reading the failed operations failed: $(why "$tmp/failed")"
+# The newest 100 failed operations (more are read at the end, while time
+# remains) and the queue.
+get "/operations?status=failed&limit=100&offset=0" "$tmp/page0" || fail "reading the failed operations failed: $(why "$tmp/page0")"
+jq -e '(.operations | type == "array") and all(.operations[]; .created_at | type == "string")' "$tmp/page0" >/dev/null 2>&1 \
+	|| fail "the operations answer is out of shape"
 get "/operations?status=pending&limit=1" "$tmp/pending" || fail "reading the queued operations failed: $(why "$tmp/pending")"
-jq -e '(.operations | type == "array") and all(.operations[]; .created_at | type == "string")' "$tmp/failed" >/dev/null 2>&1 \
-	&& jq -e '.total | type == "number"' "$tmp/pending" >/dev/null 2>&1 || fail "the operations answer is out of shape"
+jq -e '.total | type == "number"' "$tmp/pending" >/dev/null 2>&1 || fail "the operations answer is out of shape"
 
 # omp's tag of each folder that exists: Simul's folders, then the other
 # session folders. A session folder that is gone keeps its name's tag, so
@@ -328,19 +346,49 @@ jq -R 'split("\t") | select(length == 2) | { dir: .[0], tag: .[1] }' "$tmp/gone_
 jq -s . "$tmp/tags" >"$tmp/tags.json"
 jq -s . "$tmp/models" >"$tmp/models.json"
 
+# More failed operations when the window reaches past the first page, as
+# late as possible so they never hold up a needed read: pages of 100 that
+# overlap by one, never for a draft, each while 3 s of the deadline remain
+# (5 s at most), up to 10 pages, until a page ends before the window or is
+# short (the list's end; Hindsight's total can be older than its rows). A
+# later page counts only when it is one JSON object whose first row is the
+# last row of the page before, whose other rows each have an id not counted
+# yet (rows with one created_at can come in another order on each read),
+# and whose rows all parse; else the paging stops there. Hindsight gives no
+# snapshot, and its list can change between two reads, so a count over more
+# than one page is never exact ("+"). Like the base, the first page counts
+# its first JSON value only, and alone it gives an exact count.
+cut=$((now - failed_s))
+more=false
+jq -c -s '.[0].operations[]' "$tmp/page0" >"$tmp/failed"
+cp "$tmp/page0" "$tmp/page"
+off=0
+while [ -z "$act" ] && jq -s -e --argjson cut "$cut" "$epoch_def"'
+	.[0] | (.operations | length) == 100 and ((.operations[-1].created_at | epoch) // 0) >= $cut' "$tmp/page" >/dev/null 2>&1; do
+	more=true
+	prev=$(jq -s -r '.[0].operations[-1] | .operation_id // .id // empty | strings' "$tmp/page")
+	off=$((off + 99))
+	budget=$((DEADLINE_S - ($(date +%s) - started) - 3))
+	if [ -z "$prev" ] || [ "$off" -ge 990 ] || [ "$budget" -lt 1 ] \
+		|| ! get "/operations?status=failed&limit=100&offset=$off" "$tmp/page" $((budget < 5 ? budget : 5)) \
+		|| ! jq -s -e --arg prev "$prev" --slurpfile seen "$tmp/failed" "$epoch_def"'
+			($seen | map(.operation_id // .id | strings | { key: ., value: true }) | from_entries) as $counted
+			| length == 1 and (.[0] | (.operations | type == "array") and (.operations[0] | .operation_id // .id) == $prev
+			and (.operations[1:] | map(.operation_id // .id) | all(type == "string") and (unique | length) == length and all($counted[.] | not))
+			and all(.operations[]; ((.created_at | epoch) | type == "number")
+				and ((.operation_type // .task_type // "other") | type == "string")))' "$tmp/page" >/dev/null 2>&1; then
+		break
+	fi
+	jq -c '.operations[1:][]' "$tmp/page" >>"$tmp/failed"
+done
+
 # The whole picture as one object; the answer and the drafts read it.
-jq -n --argjson now "$now" \
+jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 	--slurpfile stats "$tmp/stats" --slurpfile newest "$tmp/newest" --slurpfile tags "$tmp/tags.json" \
 	--slurpfile dirtags "$tmp/req_tags.json" --slurpfile live "$tmp/live.json" --slurpfile win "$tmp/win.json" \
 	--slurpfile last "$tmp/last.json" --slurpfile exact "$tmp/exact.json" --slurpfile due "$tmp/due.json" \
 	--slurpfile gone "$tmp/gone.json" --slurpfile models "$tmp/models.json" \
-	--slurpfile failed "$tmp/failed" --slurpfile pending "$tmp/pending" '
-	# Epoch seconds of an ISO 8601 time with a zone, else null.
-	def epoch: if type != "string" then null else
-		(capture("^(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\\.[0-9]+)?(?<z>Z|[+-][0-9]{2}:[0-9]{2})$") // null) as $m
-		| if $m == null then null
-		  else ($m.d + "Z" | fromdateiso8601) - (if $m.z == "Z" then 0
-			else (($m.z[1:3] | tonumber) * 3600 + ($m.z[4:6] | tonumber) * 60) * (if $m.z[0:1] == "-" then -1 else 1 end) end) end end;
+	--slurpfile failed "$tmp/failed" --slurpfile pending "$tmp/pending" "$epoch_def"'
 	($tags[0] | map({ key: .tag, value: .count }) | from_entries) as $count
 	| ($live[0] | map({ key: ., value: true }) | from_entries) as $is_live
 	| ($gone[0] | group_by(.tag) | map({ key: .[0].tag, value: map(.dir) }) | from_entries) as $was
@@ -350,8 +398,8 @@ jq -n --argjson now "$now" \
 		bank_last: ($newest[0].items[0].updated_at | epoch),
 		orphans: ([$tags[0][] | select($is_live[.tag] | not) | { tag, count, alone: ($exact[0][.tag] // 0), was: ($was[.tag] // []) }
 			| select(.alone > 0)] | sort_by(-.alone, .tag)),
-		failed: [$failed[0].operations[] | select((.created_at | epoch) >= $now - 86400) | .operation_type // .task_type // "other"],
-		failed_full: (($failed[0].operations | length) == 100 and (($failed[0].operations[-1].created_at | epoch) >= $now - 86400)),
+		failed: [$failed[] | select((.created_at | epoch) >= $cut) | .operation_type // .task_type // "other"],
+		failed_full: $more,
 		pending: $pending[0].total,
 		dirs: [$dirtags[0][] | .[0] as $dir | .[1] as $tag | .[2] as $root
 			| ($win[0][$tag] // { sessions: [], newest: null }) as $w
@@ -390,7 +438,7 @@ if [ "$act" = orphans ] || [ "$act" = merge ]; then
 fi
 
 # --- The answer.
-jq -c --argjson chip "$chip" '
+jq -c --argjson chip "$chip" --arg window "$window" '
 	.now as $now
 	| def ago($s): ($now - $s) as $d
 		| if $d < 60 then "now" elif $d < 3600 then "\($d / 60 | floor)m ago"
@@ -408,7 +456,7 @@ jq -c --argjson chip "$chip" '
 		totals: [
 			{ label: "Memories", value: (.total | big) },
 			{ label: "Last write", value: (if .bank_last != null then ago(.bank_last) else "never" end) },
-			({ label: "Failed, 24h", value: "\(.failed | length)\(if .failed_full then "+" else "" end)" }
+			({ label: "Failed, \($window)", value: "\(.failed | length)\(if .failed_full then "+" else "" end)" }
 				+ (if (.failed | length) > 0 then { tone: (if $failed_retains > 0 then "bad" else "warn" end),
 					sub: (.failed | group_by(.) | map("\(length) \(.[0] | gsub("_"; " "))") | join(" · ")) } else {} end)),
 			({ label: "Queued", value: (.pending | tostring) } + (if .pending >= 50 then { tone: "warn" } else {} end)),

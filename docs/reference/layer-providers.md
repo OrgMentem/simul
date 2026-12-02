@@ -632,8 +632,13 @@ share one tag, and the tooltip says so.
 The totals above the layer's table show:
 
 - **Memories** and **Last write** for the whole bank.
-- **Failed, 24h**: the operations that failed in the last day, by type.
-  The value is red when a retain failed.
+- **Failed**: the operations that failed in a window, by type. The value
+  is red when a retain failed. Choose the window with **Failures** in the
+  layer's sheet: 1 hour, 24 hours (the default), 7 days or 30 days. With 1
+  hour, a failure stops showing an hour after it. When the window holds
+  100 failures or more, the value ends with `+`: the layer reads them in
+  pages of 100, about 1,000 at most, and the list can change between two
+  reads, so the count is not exact.
 - **Queued**: the operations that wait. It is amber from 50.
 - **Orphan tags**: project tags that no folder on this Mac maps to. Usually
   the folder was renamed or moved. The layer counts only the memories that

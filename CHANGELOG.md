@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.318.0
+
+- **You choose the window of the Hindsight layer's Failed total.** Use
+  **Failures** in the layer's sheet: 1 hour, 24 hours (the default), 7
+  days or 30 days. With 1 hour, a failure stops showing an hour after it,
+  so a fixed fault stops showing red sooner. When the window holds 100
+  failures or more, the layer counts up to about 1,000 of them, and the
+  value ends with `+` because the count is not exact.
+
 ## Changes in 0.317.1
 
 - **A card shows its message after you resume a session.** The card no

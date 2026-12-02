@@ -78,6 +78,7 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean } = {}) {
 	};
 	const events = new Map<string, Handler[]>();
 	const notices: string[] = [];
+	const warnings: string[] = [];
 	const changes: string[] = [];
 	const toolChanges: string[][] = [];
 	let active = ["read", "write", "grep"];
@@ -92,7 +93,7 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean } = {}) {
 		} },
 	};
 	const pi = {
-		pi: { settings }, logger: { warn: () => {} }, cwd, registerMessageRenderer() {},
+		pi: { settings }, logger: { warn: (message: string) => warnings.push(message) }, cwd, registerMessageRenderer() {},
 		on(name: string, f: Handler) { const list = events.get(name) ?? []; list.push(f); events.set(name, list); },
 		registerCommand(name: string, config: typeof command) { if (name === "why") command = config; },
 		getActiveTools: () => {
@@ -105,7 +106,7 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean } = {}) {
 		async setModel(model: typeof current) { current = model; changes.push(modelRef(model)); return true; },
 	};
 	return {
-		pi, settings, changes, toolChanges,
+		pi, settings, changes, toolChanges, warnings,
 		bind: () => extension(pi as unknown as Parameters<typeof extension>[0]),
 		async emit(name: string, event: Raw = {}) {
 			let result: unknown;
@@ -154,22 +155,22 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 	}));
 	const h = host(cwd);
 	await h.bind();
-	const firstSettlement = bindings[POLICY_BRIDGE]!.settled;
+	const firstAfterRoles = bindings[POLICY_BRIDGE]!.afterRoles;
 	try {
 		const start = bindings[POLICY_BRIDGE]!;
 		expect([start.version, start.cwd, start.state]).toEqual([1, cwd, "applied"]);
 		expect(typeof start.binding).toBe("string");
 		expect(start.modelAllowed("studio/locked", "studio/locked:low")).toBe(false);
 		expect(start.modelAllowed("studio/open", "studio/open@pin:medium")).toBe(true);
-		let started = false;
-		const roles = start.settled.then(() => {
-			started = true;
-			return settingsRead(h.settings, "modelRoles").value;
-		});
-		await Promise.resolve();
-		expect(started).toBe(false);
 		await h.emit("session_start");
-		expect(await roles).toMatchObject({ default: "studio/open" });
+		let called = false;
+		const job = start.afterRoles(() => {
+			expect(settingsRead(h.settings, "modelRoles").value).toMatchObject({ default: "studio/open" });
+			called = true;
+		});
+		expect(called).toBe(true);
+		expect(job).toBeInstanceOf(Promise);
+		await job;
 		expect(h.changes).toEqual([]);
 		expect(h.toolChanges).toEqual([["read", "write"]]);
 		await checkState(h, "applied");
@@ -182,7 +183,7 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 		const narrowed = bindings[POLICY_BRIDGE]!;
 		expect(narrowed).not.toBe(start);
 		expect(narrowed.binding).toBe(start.binding);
-		expect(narrowed.settled).toBe(start.settled);
+		expect(narrowed.afterRoles).toBe(firstAfterRoles);
 		expect(narrowed.modelAllowed("studio/open")).toBe(false);
 		await checkState(h, "degraded", "needs_restart");
 		expect(h.settings.overlay["skills.ignoredSkills"]).toBeUndefined();
@@ -192,7 +193,7 @@ test("publishes the start rule, filters and refuses tools, then replaces the bri
 	await next.bind();
 	try {
 		expect(bindings[POLICY_BRIDGE]?.binding).not.toBeUndefined();
-		expect(bindings[POLICY_BRIDGE]?.settled).not.toBe(firstSettlement);
+		expect(bindings[POLICY_BRIDGE]?.afterRoles).not.toBe(firstAfterRoles);
 		expect(bindings[POLICY_BRIDGE]?.modelAllowed("studio/open")).toBe(true);
 	} finally { await next.emit("session_shutdown"); }
 }));
@@ -397,35 +398,108 @@ test("the bridge and session policy match the same IDs and thinking suffixes", (
 	} finally { await h.emit("session_shutdown"); }
 }));
 
-test("the bridge settles when the session start handler throws", () => scratch(async (dir, file) => {
+test("session_start rewrites roles, then runs and awaits queued jobs in order", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["closed"] }],
+		lists: { closed: { items: ["model:studio/locked"] } } }));
+	const h = host(dir);
+	await h.bind();
+	const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+	const calls: string[] = [];
+	let rewrittenRoles: unknown;
+	try {
+		const bridge = bindings[POLICY_BRIDGE]!;
+		expect(bridge.afterRoles(async () => {
+			rewrittenRoles = settingsRead(h.settings, "modelRoles").value;
+			calls.push("first");
+			entered.resolve();
+			await release.promise;
+			calls.push("finished");
+		})).toBeUndefined();
+		expect(bridge.afterRoles(() => { calls.push("second"); })).toBeUndefined();
+		expect(calls).toEqual([]);
+		let returned = false;
+		const start = h.emit("session_start").then(() => { returned = true; });
+		await entered.promise;
+		expect(rewrittenRoles).toMatchObject({ default: "studio/open" });
+		expect(calls).toEqual(["first"]);
+		expect(returned).toBe(false);
+		release.resolve();
+		await start;
+		expect(calls).toEqual(["first", "finished", "second"]);
+	} finally {
+		release.resolve();
+		await h.emit("session_shutdown");
+	}
+}));
+
+test("startup logs job errors and still runs later jobs", () => scratch(async (dir, file) => {
 	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["closed"] }],
 		lists: { closed: { items: ["model:studio/locked"] } } }));
 	const h = host(dir);
 	await h.bind();
 	try {
 		const bridge = bindings[POLICY_BRIDGE]!;
-		let settled = false;
-		void bridge.settled.then(() => { settled = true; });
-		await Promise.resolve();
-		expect(settled).toBe(false);
+		let later = false;
+		bridge.afterRoles(async () => { throw new Error("queued job failed"); });
+		bridge.afterRoles(() => { later = true; });
+		await h.emit("session_start");
+		expect(later).toBe(true);
+		await bridge.afterRoles(() => { throw new Error("immediate job failed"); });
+		expect(h.warnings).toEqual([
+			expect.stringContaining("queued job failed"), expect.stringContaining("immediate job failed"),
+		]);
+	} finally { await h.emit("session_shutdown"); }
+}));
+
+test("a failed session start still runs the queued jobs", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["closed"] }],
+		lists: { closed: { items: ["model:studio/locked"] } } }));
+	const h = host(dir);
+	await h.bind();
+	try {
+		const bridge = bindings[POLICY_BRIDGE]!;
+		let called = false;
+		expect(bridge.afterRoles(() => { called = true; })).toBeUndefined();
 		fault = "session_start";
 		await expect(h.emit("session_start")).rejects.toThrow("session start failed");
-		await bridge.settled;
-		expect(settled).toBe(true);
+		expect(called).toBe(true);
 	} finally { await h.emit("session_shutdown"); }
 }));
 
 for (const configured of [false, true])
-	test(`the bridge settles before session start when there are no model rules (file: ${configured})`, () => scratch(async (dir, file) => {
+	test(`afterRoles runs at once with no model rules (file: ${configured})`, () => scratch(async (dir, file) => {
 		if (configured) fs.writeFileSync(file, '{"version":2,"spheres":[],"lists":{"tools":{"items":["tool:grep"],"restricted":true}}}');
 		const h = host(dir);
 		await h.bind();
 		try {
 			const bridge = bindings[POLICY_BRIDGE]!;
-			await bridge.settled;
+			let called = false;
+			const job = bridge.afterRoles(() => { called = true; });
+			expect(called).toBe(true);
+			expect(job).toBeInstanceOf(Promise);
+			await job;
 			expect(bridge.state).toBe(configured ? "applied" : "not_configured");
 		} finally { await h.emit("session_shutdown"); }
 	}));
+
+test("shutdown before session start drops jobs and closes the old bridge", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["closed"] }],
+		lists: { closed: { items: ["model:studio/locked"] } } }));
+	const h = host(dir);
+	await h.bind();
+	const bridge = bindings[POLICY_BRIDGE]!;
+	const calls: string[] = [];
+	expect(bridge.afterRoles(() => { calls.push("queued"); })).toBeUndefined();
+	await h.emit("session_shutdown");
+	expect(bridge.afterRoles(() => { calls.push("after shutdown"); })).toBeUndefined();
+	const next = host(dir);
+	await next.bind();
+	try {
+		await h.emit("session_start");
+		await next.emit("session_start");
+		expect(calls).toEqual([]);
+	} finally { await next.emit("session_shutdown"); }
+}));
 
 test("a non-array deny on the start sphere degrades the policy", () => scratch(async (dir, file) => {
 	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: "x" }], lists: { x: { items: ["tool:grep"] } } }));
@@ -443,6 +517,12 @@ for (const reason of ["plan_failed", "rewrite_failed", "rollback_failed"] as con
 		const h = host(dir);
 		await h.bind();
 		try {
+			if (reason !== "rewrite_failed") {
+				let called = false;
+				const job = bindings[POLICY_BRIDGE]!.afterRoles(() => { called = true; });
+				expect(called).toBe(true);
+				await job;
+			}
 			await h.emit("session_start");
 			await checkState(h, reason === "rewrite_failed" ? "degraded" : "unavailable", reason);
 			expect(bindings[POLICY_BRIDGE]?.modelAllowed("studio/locked")).toBe(reason !== "rewrite_failed");

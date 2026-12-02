@@ -253,7 +253,7 @@ type SpherePolicy = {
 };
 type SpherePolicyBridge = SpherePolicy & {
 	version: 1;
-	settled?: Promise<void>;
+	afterRoles?(job: () => Promise<void>): Promise<void> | undefined;
 	modelAllowed(plain: string, routed?: string): boolean;
 };
 const SPHERE_POLICY = Symbol.for("simul-spheres.policy");
@@ -312,9 +312,8 @@ function levelOf(value: string): [string, string | undefined, string | undefined
 // whose start, or a Ctrl+P before any prompt, wrote one) keeps the session's
 // own model and level. A thinking change does not count: omp writes one at a
 // new session's start when the `default` role or `defaultThinkingLevel`
-// fixes a level. The inbox and before_agent_start wait for the choice.
+// fixes a level. omp waits for session_start before handling the first prompt.
 const STARTED = "simul-start";
-const START_POLICY_WAIT_MS = 5000;
 type StartRequest = NonNullable<typeof startWith>;
 
 function canStart(ctx: FeedCtx): boolean {
@@ -1524,7 +1523,6 @@ class Feed {
 	// extensions, skills and prompt templates; null when omp has no such API.
 	readonly commands: CommandRow[] | null;
 	closed = false;
-	startChoice: Promise<void> | undefined;
 	#startAbort: AbortController | undefined;
 	#timer: unknown = undefined;
 	#heartbeat: unknown = undefined;
@@ -1683,38 +1681,32 @@ class Feed {
 		this.#writtenPath = writtenPath;
 	}
 
-	chooseStart(start: StartRequest, settled: Promise<void> | undefined): Promise<void> {
+	get starting(): boolean {
+		return this.#startAbort !== undefined;
+	}
+
+	chooseStart(start: StartRequest, policy: SpherePolicyBridge | undefined): Promise<void> | undefined {
 		const controller = new AbortController();
 		this.#startAbort = controller;
-		const { signal } = controller;
 		const choose = async () => {
-			if (settled !== undefined) {
-				const ctx = this.ctx;
-				const cap = Promise.withResolvers<void>();
-				const timer = ctx.setTimeout?.(cap.resolve, START_POLICY_WAIT_MS);
-				signal.addEventListener("abort", cap.resolve, { once: true });
-				try {
-					await Promise.race([settled, cap.promise]);
-				} finally {
-					signal.removeEventListener("abort", cap.resolve);
-					if (timer !== undefined) ctx.clearTimer?.(timer);
+			try {
+				await startOn(this.pi, this.ctx, start, controller.signal);
+			} catch (err) {
+				report(this.pi, "start model", err);
+			} finally {
+				if (this.#startAbort === controller) {
+					this.#startAbort = undefined;
+					this.dirty();
 				}
 			}
-			await startOn(this.pi, this.ctx, start, signal);
 		};
-		this.startChoice = choose().catch(err => report(this.pi, "start model", err)).finally(() => {
-			if (this.#startAbort !== controller) return;
-			this.#startAbort = undefined;
-			this.startChoice = undefined;
-			this.dirty();
-		});
-		return this.startChoice;
+		// The policy's startup hook awaits a queued choice. Do not wait for it here.
+		return policy?.afterRoles ? policy.afterRoles(choose) : choose();
 	}
 
 	#cancelStart(): void {
 		this.#startAbort?.abort();
 		this.#startAbort = undefined;
-		this.startChoice = undefined;
 	}
 
 	start(): void {
@@ -2710,7 +2702,7 @@ class Feed {
 	// Write ------------------------------------------------------------------
 
 	flush(heartbeat: boolean): void {
-		if (this.closed || this.startChoice !== undefined) return;
+		if (this.closed || this.starting) return;
 		const ctx = this.ctx;
 		const sm = ctx.sessionManager;
 		this.#replayIfNeeded();
@@ -3781,7 +3773,7 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	const readInbox = (f: Feed) => {
 		// A spawned omp's first prompt waits until its start model is set (§9.1).
-		if (f.closed || inboxTaking !== 0 || startWith !== null || f.startChoice !== undefined || pi.sendUserMessage === undefined) return;
+		if (f.closed || inboxTaking !== 0 || startWith !== null || f.starting || pi.sendUserMessage === undefined) return;
 		const session = str(f.ctx.sessionManager?.getSessionId?.());
 		if (session === null || !/^[A-Za-z0-9._-]+$/.test(session)) return;
 		const folder = path.join(INBOX_DIR, session);
@@ -3865,10 +3857,7 @@ export default function simulFeed(pi: FeedApi) {
 				const start = startWith;
 				startWith = null;
 				if (start === null || feed === undefined || feed.closed || !canStart(ctx)) return;
-				const settled = spherePolicyBridge()?.settled;
-				const choice = feed.chooseStart(start, settled);
-				// omp can dispatch these hooks serially. Let the policy hook run before waiting for it.
-				return settled === undefined ? choice : undefined;
+				return feed.chooseStart(start, spherePolicyBridge());
 			}
 			if (inSub(ctx)) return (async () => {
 				const active = await pi.getActiveTools?.();
@@ -4283,7 +4272,6 @@ export default function simulFeed(pi: FeedApi) {
 	pi.on("before_agent_start", async (event, ctx) => {
 		try {
 			if (bind(ctx) !== "main") return undefined;
-			if (feed?.startChoice !== undefined) await feed.startChoice;
 			const prompt = str(obj(event)?.prompt) ?? "";
 			// omp joins queued messages into one prompt: every input it delivers
 			// goes (up to the last one in it), so none can vouch for a later prompt.

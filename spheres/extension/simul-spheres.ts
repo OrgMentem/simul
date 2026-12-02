@@ -185,11 +185,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 
 	// The touch handlers (dev/spheres/design-history.md "The touch rule at run time"), registered before any write: a throw here
 	// ends the factory before the first allowance. A worker and an isolated child register none (brief 3B2).
-	const settlement = role === "main" ? Promise.withResolvers<void>() : undefined;
-	let afterPolicyStart: ((ctx: ExtensionContext) => void) | undefined;
-	if (role === "main" || role === "child") registerTouch(pi, () => gt[TREE], settlement && (ctx => {
-		try { afterPolicyStart?.(ctx); } finally { settlement.resolve(); }
-	}));
+	if (role === "child") registerTouch(pi, () => gt[TREE]);
 	// `/why` (dev/spheres/design-history.md "See the policy" §4): the main call registers it before any write, also with no spheres file, so
 	// the text `/why` never becomes a prompt to a model.
 	if (role === "main") registerWhy(pi, () => g[STATE], () => gt[TREE]);
@@ -245,6 +241,28 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 	}
 
 	const state: StartupState = { status: "pending", start, plan: null, attach: [], modules: [], policyState: { state: "not_configured" }, warnings: [] };
+	type StartJob = Parameters<PolicyBridge["afterRoles"]>[0];
+	let pendingStartJobs: StartJob[] | undefined = [];
+	const runStartJob = async (job: StartJob) => {
+		try { await job(); }
+		catch (error) { pi.logger.warn(`simul-spheres: afterRoles job failed: ${String(error)}`); }
+	};
+	const afterRoles: PolicyBridge["afterRoles"] = job => {
+		if (g[STATE] !== state) return;
+		if (!pendingStartJobs) return runStartJob(job);
+		pendingStartJobs.push(job);
+	};
+	let afterPolicyStart: ((ctx: ExtensionContext) => void) | undefined;
+	registerTouch(pi, () => g[STATE] === state ? gt[TREE] : undefined, async ctx => {
+		if (g[STATE] !== state) return;
+		try { afterPolicyStart?.(ctx); }
+		finally {
+			if (pendingStartJobs) {
+				for (const job of pendingStartJobs) await runStartJob(job);
+				pendingStartJobs = undefined;
+			}
+		}
+	});
 	g[STATE] = state;
 	const bridges = globalThis as Record<symbol, PolicyBridge | undefined>;
 	const binding = crypto.randomUUID();
@@ -281,7 +299,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		}
 		published = tree?.state;
 		bridges[POLICY_BRIDGE] = {
-			version: 1, binding, cwd, ...state.policyState, settled: settlement!.promise,
+			version: 1, binding, cwd, ...state.policyState, afterRoles,
 			modelAllowed: (plain, routed) => !rule || !live || modelAllowed({ plain, routed: routed ?? plain }, rule),
 		};
 	};
@@ -294,7 +312,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 	};
 	pi.on("session_shutdown", (_event, ctx) => {
 		if (ctx.agent.kind !== "main" || g[STATE] !== state) return;
-		settlement!.resolve();
+		if (pendingStartJobs) pendingStartJobs.length = 0;
+		pendingStartJobs = undefined;
 		if (bridges[POLICY_BRIDGE]?.binding === binding) delete bridges[POLICY_BRIDGE];
 		delete gt[TREE];
 		delete g[STATE];
@@ -314,8 +333,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			delete process.env.SIMUL_SPHERES_MODULES;
 			delete process.env[WORKER_POLICY];
 			trace({ role, cwd, start, status: state.status, wrote: [], bound: [] });
+			pendingStartJobs = undefined;
 			publish();
-			settlement!.resolve();
 			return;
 		}
 		state.plan = p;
@@ -427,8 +446,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		state.status = "applied";
 		process.env.SIMUL_SPHERES_STARTUP = "applied";
 		process.env.SIMUL_SPHERES_MODULES = JSON.stringify(modules);
+		if (!tree.modelPolicy) pendingStartJobs = undefined;
 		publish(tree);
-		if (!tree.modelPolicy) settlement!.resolve();
 		// Explicit extensions also leave command and tool provenance in the live host.
 		afterPolicyStart = ctx => {
 			if (closedModules.size) {
@@ -465,8 +484,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		delete process.env[WORKER_POLICY];
 		pi.logger.warn(`simul-spheres: ${String(error)}`);
 		trace({ role, cwd, start, status: state.status, wrote, undone: !failedUndo, error: String(error) });
+		pendingStartJobs = undefined;
 		publish();
-		settlement!.resolve();
 	}
 }
 
@@ -524,7 +543,7 @@ function registerToolChecks(pi: ExtensionAPI, decide: (id: string) => ItemDecisi
 	});
 }
 
-function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, settle?: (ctx: ExtensionContext) => void): void {
+function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, finishStart?: (ctx: ExtensionContext) => Promise<void>): void {
 	// The main session's wait for omp's first background model refresh (dev/spheres/design-history.md "A model list that grows" §2).
 	let refresh: AbortController | null = null;
 	pi.on("session_start", async (_event, ctx) => {
@@ -556,7 +575,7 @@ function registerTouch(pi: ExtensionAPI, tree: () => Tree | undefined, settle?: 
 			}
 			trace({ role: "tree", event: "session", id: entry.id, main, selector: entry.selector, sessions: t.sessions.size });
 		} finally {
-			if (main) settle?.(ctx);
+			if (main) await finishStart?.(ctx);
 		}
 	});
 	pi.on("session_shutdown", async (_event, ctx) => {

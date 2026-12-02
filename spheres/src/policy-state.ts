@@ -11,7 +11,8 @@ export interface PolicyBridge extends Omit<PolicyState, "reason"> {
 	binding: string;
 	cwd: string;
 	reason?: UnavailableReason | DegradedReason;
-	settled: Promise<void>;
+	/** Run in the caller's startup after the roles are ready, or queue for the policy's startup handler. */
+	afterRoles(job: () => Promise<void> | void): Promise<void> | undefined;
 	modelAllowed(plain: string, routed?: string): boolean;
 }
 export const POLICY_BRIDGE = Symbol.for("simul-spheres.policy");

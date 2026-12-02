@@ -767,18 +767,18 @@ Two omp facts (omp 19.2.1, probed 2026-11-28) make the flags wrong for a pane:
 | Item | Value |
 | --- | --- |
 | Variables | `SIMUL_START_MODEL`: a role's name or a model selector, as `--model` takes it (`[A-Za-z0-9._:/@,+-]`, at most 200). `SIMUL_START_THINKING`: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` or `auto`. Read once when the extension loads and removed from its process's environment, so a bash call or a nested omp does not inherit them. Another value is ignored. |
-| When | The main binding's first `session_start` starts the choice. The first feed write, inbox delivery, and agent request wait until the choice finishes. |
+| When | The main binding's first `session_start` applies the choice. omp waits for startup before taking a prompt. The first feed write and inbox delivery also wait for the choice. |
 | Not when | The active branch has a `message`, a `simul-start` custom entry (the extension writes it after a start) or a `model_change` that names a role: a restore, a resume or a fork, also of a session that its start or a Ctrl+P before any prompt changed. The session keeps its own model and level. A `thinking_level_change` does not count: omp writes one at a new session's start when the `default` role or `defaultThinkingLevel` fixes a level. |
 | Role | A name with a selector in omp's roles (`getModelRole`), also with a `:level` (`slow:low`, as `--model` takes it), runs that role: its selectors in order, the first that resolves and has a key (`pi.setModel`), then a `model_change` naming the role, with the model as omp's own entry for `setModel` names it (which records role `default`, and may add a thinking change after it; an `@upstream` pin stays). The level: the thinking variable, else the name's `:level`, else the selector's. The session's `default` stays your config's. |
 | Model | Another value is a model selector and runs as omp's `temporary` pick, the word `/switch` records: Ctrl+P then moves through your roles. A `:level` suffix (a level's name or, as omp reads it, a unique prefix of two letters or more: `med`, `hi`) is a level unless the catalogue has an id that ends with it (`glm-4.7:max`), as omp resolves it. |
 | Failure | No selector resolves or has a key: omp runs its default model, and a warning in the pane says so. |
 
-When the version 1 sphere policy bridge provides `settled`, the feed
-schedules the choice for when that promise resolves, or after 5 seconds if
-it does not resolve. The feed returns from `session_start` without waiting,
-so the policy's handler can run in either order. If the session closes or
-switches first, the feed cancels the choice. Without the promise, the feed
-chooses at once.
+When the version 1 sphere policy bridge provides `afterRoles`, the feed
+gives it the model choice. If the policy still needs to rewrite roles, its
+`session_start` handler runs and awaits the choice after the rewrite.
+Otherwise the feed's handler runs and awaits it. Without `afterRoles`, the
+feed chooses at once in its own handler. If the session closes or switches
+before the choice runs, the feed cancels it.
 
 When the choice runs, omp resolves the candidates against the current
 settings, including nested aliases and built-in defaults. If the bridge
@@ -789,8 +789,8 @@ Neither argument includes a thinking level.
 The feed skips denied candidates before calling
 `pi.setModel`. If the policy denies all resolved candidates, the feed sets
 no model and warns in the pane. The policy extension can correct the model
-in `before_agent_start`. The policy extension writes no `model_change` at
-`session_start`, so the freshness rule does not change.
+in `before_agent_start`. The policy's role rewrite writes no `model_change`,
+so the freshness rule does not change.
 
 The extension that does not load (another profile, `--no-extensions`) starts
 omp on its default model and level. Simul's feed is optional, so the

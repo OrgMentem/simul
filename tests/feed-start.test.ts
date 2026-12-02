@@ -20,14 +20,43 @@ const previousConfig = process.env.XDG_CONFIG_HOME;
 const config = path.join(dir, "config");
 process.env.XDG_CONFIG_HOME = config;
 const policyKey = Symbol.for("simul-spheres.policy");
+type AfterRoles = (job: () => Promise<void>) => Promise<void> | undefined;
 const globals = globalThis as typeof globalThis & { [policyKey]?: {
-	version: number; binding: object; cwd: string; state: string; reason?: string; settled?: Promise<void>;
+	version: number; binding: object; cwd: string; state: string; reason?: string;
+	afterRoles?: AfterRoles;
 	modelAllowed(plain: string, routed?: string): boolean;
 } };
 const previousPolicy = globals[policyKey];
 delete globals[policyKey];
-function publishPolicy(state: string, reason?: string, modelAllowed: (plain: string, routed?: string) => boolean = () => true, settled?: Promise<void>) {
-	globals[policyKey] = { version: 1, binding: {}, cwd: dir, state, reason, modelAllowed, settled };
+function publishPolicy(
+	state: string,
+	reason?: string,
+	modelAllowed: (plain: string, routed?: string) => boolean = () => true,
+	afterRoles?: AfterRoles,
+) {
+	globals[policyKey] = { version: 1, binding: {}, cwd: dir, state, reason, modelAllowed, afterRoles };
+}
+
+function policyStartup() {
+	let ready = false;
+	let queued: (() => Promise<void>) | undefined;
+	return {
+		afterRoles(job: () => Promise<void>) {
+			if (ready) return job();
+			queued = job;
+			return undefined;
+		},
+		async sessionStart(rewrittenRole?: string) {
+			try {
+				if (rewrittenRole !== undefined) roles[rewrittenRole] = "fixture/sol";
+			} finally {
+				ready = true;
+				const job = queued;
+				queued = undefined;
+				await job?.();
+			}
+		},
+	};
 }
 process.env.SIMUL_FEED_DIR = dir;
 // The pane's start: smol at a level that is no level, which is ignored.
@@ -200,34 +229,36 @@ try {
 		]);
 	}
 
-	const bindStart = async (tag: string, model: string, resolve?: (spec: string) => Model | undefined) => {
+	const bindStart = async (tag: string, model: string, resolve?: (spec: string) => Model | undefined, beforeSet?: () => Promise<void>) => {
 		process.env.SIMUL_START_MODEL = model;
 		// The module reads the start model at load. Each session has its own module.
 		const { default: installFresh } = await import(`../omp/simul-feed.ts?start=${tag}`);
 		const { api, ctx, calls, notes } = harness([{ type: "model_change" }]);
 		const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-		const timeouts = new Map<number, { ms: number; fn: () => void }>();
-		let nextTimer = 0;
+		let flush: (() => void) | undefined;
 		installFresh({
 			...api,
 			on(name: string, handler: (event: unknown, ctx: unknown) => unknown) { handlers.set(name, handler); },
+			async setModel(model: Model) {
+				if (beforeSet !== undefined) await beforeSet();
+				return api.setModel(model);
+			},
 		});
 		const live = {
 			...ctx, get model() { return ctx.model; },
 			models: resolve ? { resolve } : ctx.models, mode: "tui", agent: { kind: "main" }, cwd: dir,
 			sessionManager: { ...ctx.sessionManager, getSessionId: () => tag },
-			setTimeout(fn: () => void, ms: number) { timeouts.set(++nextTimer, { ms, fn }); return nextTimer; },
+			setTimeout(fn: () => void, ms: number) { if (ms === 250) flush = fn; return ms; },
 			setInterval: () => 0,
-			clearTimer(id: number) { timeouts.delete(id); },
+			clearTimer() {},
 		};
-		const fire = (ms: number) => {
-			// The stale-file sweep also uses 5 s. The start cap is the later timer.
-			const timer = [...timeouts].findLast(([, entry]) => entry.ms === ms);
-			assert.ok(timer, `missing timer for ${ms} ms`);
-			timeouts.delete(timer[0]);
-			timer[1].fn();
+		const write = () => {
+			assert.ok(flush, "a feed write must be pending");
+			const run = flush;
+			flush = undefined;
+			run();
 		};
-		return { calls, notes, fire, emit: (event: string) => handlers.get(event)!({}, live), file: path.join(dir, `${tag}.json`) };
+		return { calls, notes, write, emit: (event: string) => handlers.get(event)!({}, live), file: path.join(dir, `${tag}.json`) };
 	};
 
 	for (const nested of [false, true]) {
@@ -240,55 +271,57 @@ try {
 			// An unset @smol falls back to omp's built-in default. A configured alias follows the live role.
 			const resolve = (spec: string): Model | undefined => spec.startsWith("@")
 				? resolve(roles[spec.slice(1)] ?? "fixture/opus") : catalog[spec];
-			const p = await bindStart(`order-${nested}-${policyFirst}`, "quick", resolve);
-			const settled = Promise.withResolvers<void>();
-			publishPolicy("applied", undefined, plain => plain !== "fixture/opus", settled.promise);
-			const rewriteRole = () => {
-				roles[nested ? "chooser" : "smol"] = "fixture/sol";
-				settled.resolve();
-			};
-			if (policyFirst) rewriteRole();
-			assert.equal(p.emit("session_start"), undefined, "the feed must let the next session_start handler run");
-			p.fire(250);
-			assert.equal(fs.existsSync(p.file), false, "the first write waits for the model choice");
-			if (!policyFirst) {
-				assert.deepEqual(p.calls, [], "the feed must wait for the policy to rewrite the role");
-				rewriteRole();
+			const settingModel = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			const p = await bindStart(`order-${nested}-${policyFirst}`, "quick", resolve, () => {
+				settingModel.resolve();
+				return release.promise;
+			});
+			const policy = policyStartup();
+			publishPolicy("applied", undefined, plain => plain !== "fixture/opus", policy.afterRoles);
+			const rewrittenRole = nested ? "chooser" : "smol";
+			let last: unknown;
+			if (policyFirst) {
+				await policy.sessionStart(rewrittenRole);
+				last = p.emit("session_start");
+			} else {
+				assert.equal(p.emit("session_start"), undefined, "the feed must let the policy's handler run");
+				assert.deepEqual(p.calls, [], "the feed waits for the policy to rewrite the role");
+				last = policy.sessionStart(rewrittenRole);
 			}
-			await p.emit("before_agent_start");
+			assert.ok(last instanceof Promise, "the last startup handler awaits the model choice");
+			let finished = false;
+			const done = last.then(() => { finished = true; });
+			await Promise.race([settingModel.promise, done]);
+			assert.equal(finished, false, "startup does not return while setModel is in flight");
+			p.write();
+			assert.equal(fs.existsSync(p.file), false, "the first write waits for the model choice");
+			release.resolve();
+			await done;
 			assert.deepEqual(p.calls, ["model fixture/sol", "entry fixture/sol quick"], `nested: ${nested}, policy first: ${policyFirst}`);
 			assert.deepEqual(p.notes, []);
-			p.fire(250);
+			p.write();
 			assert.equal(JSON.parse(fs.readFileSync(p.file, "utf8")).model, "fixture/sol", "the first write has the chosen model");
 			roles.smol = smol;
 		}
 	}
 
-	const slowPolicy = await bindStart("slow-policy", "smol");
-	publishPolicy("applied", undefined, undefined, new Promise<void>(() => {}));
-	assert.equal(slowPolicy.emit("session_start"), undefined);
-	const ready = slowPolicy.emit("before_agent_start");
-	assert.deepEqual(slowPolicy.calls, []);
-	slowPolicy.fire(5000);
-	await ready;
-	assert.deepEqual(slowPolicy.calls, ["model fixture/sol", "entry fixture/sol smol", "level auto"], "the 5 s timer releases the choice");
-
-	const closing = await bindStart("closing", "smol");
-	const settled = Promise.withResolvers<void>();
-	publishPolicy("applied", undefined, undefined, settled.promise);
-	assert.equal(closing.emit("session_start"), undefined);
-	const closed = closing.emit("before_agent_start");
-	closing.emit("session_shutdown");
-	settled.resolve();
-	await closed;
-	assert.deepEqual(closing.calls, [], "a closed session cannot choose a model");
-	assert.equal(fs.existsSync(closing.file), false);
+	for (const event of ["session_shutdown", "session_switch"]) {
+		const closing = await bindStart(`cancel-${event}`, "smol");
+		const policy = policyStartup();
+		publishPolicy("applied", undefined, undefined, policy.afterRoles);
+		assert.equal(closing.emit("session_start"), undefined);
+		closing.emit(event);
+		await policy.sessionStart();
+		assert.deepEqual(closing.calls, [], `a choice cannot run after ${event}`);
+		assert.equal(fs.existsSync(closing.file), false);
+	}
 
 	const oldBridge = await bindStart("old-bridge", "routed");
 	publishPolicy("applied");
 	await oldBridge.emit("session_start");
 	assert.deepEqual(oldBridge.calls, ["model router/sonnet", "entry router/sonnet@anthropic routed", "level high"],
-		"a bridge without a settlement promise does not defer a pinned start");
+		"a bridge without afterRoles does not defer a pinned start");
 	delete globals[policyKey];
 
 	const startFeed = async () => {

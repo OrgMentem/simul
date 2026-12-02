@@ -69,7 +69,7 @@ function Cases.run()
 		.. '[{"type":"text","text":"Choose the deployment region before I run the command."},{"type":"toolCall","id":"tool","name":"read"}]}}\n'
 		.. '{"type":"message","message":{"role":"toolResult","toolCallId":"tool"}}\n'
 		.. assistant("final", "The command finished.")
-	local function finish(id, body, final_id, final_text, replies)
+	local function finish(id, body, final_id, final_text, replies, steers)
 		now += 1
 		feed = table.clone(feed)
 		feed.seq, feed.rev = feed.seq + 1, feed.rev + 1
@@ -80,6 +80,7 @@ function Cases.run()
 			start_irc = { id = id, from = "412/Helper" }, items = {}, hands = {}, answers = {},
 			last = { id = final_id, at = now - 1, stop = "stop", text = final_text, final_tail = final_text, final_chars = #final_text },
 			replies = replies,
+			steers = steers,
 		}
 		H.clock += 1000
 		host.tick()
@@ -107,6 +108,25 @@ function Cases.run()
 	assert(has("This is the first reply.") and has("This is the second reply.") and not has("The command finished."),
 		"the classifier receives the recovered replies from the matching turn only")
 	print("ok   host: the transcript restores earlier replies from the matching IRC turn")
+
+	transcript ..= irc("many-asides") .. assistant("first-aside-reply", "First answer before the asides.")
+	local steers = {}
+	for i = 1, C.LIMIT.steers + 1 do
+		local id = "aside-" .. i
+		local envelope = "[simul_message id: " .. id .. "; from: 7; title: Helper; reply: no; re: -]\nA note for the same task."
+		transcript ..= '{"type":"message","message":{"role":"user","attribution":"agent","content":' .. json.quote(envelope) .. '}}\n'
+		if i > 1 then table.insert(steers, { id = id, from_pane = 7, from_title = "Helper", expects_reply = false }) end
+	end
+	transcript ..= assistant("last-aside-reply", "Last answer after the asides.")
+	finish("many-asides", "Review the same task.", "last-aside-reply", "Last answer after the asides.", {
+		{ chars = #"First answer before the asides." },
+	}, steers)
+	replies = assert(Transcript.turn_replies(7), "the card restores the first reply even when the feed has dropped the first aside")
+	assert(#replies == 2 and replies[1].text == "First answer before the asides.", "the card keeps both replies in the IRC turn")
+	prompt = assert(prompts[3], "the classifier gets the IRC turn with seventeen asides")
+	assert(has("First answer before the asides.") and has("Last answer after the asides.")
+		and not has("Only this tail fit."), "the classifier gets both replies from the IRC turn only")
+	print("ok   host: older asides do not split an IRC turn")
 end
 
 return Cases

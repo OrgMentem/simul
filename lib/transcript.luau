@@ -756,6 +756,7 @@ type Fold = {
 	-- began mid-turn, or a fold started again from a later offset, is not).
 	opened: boolean?,
 	start_irc: string?, -- the live opener seen by this fold, if any
+	irc_end: string?, -- the feed's final reply seen after that opener
 	chars: number,
 	before: string,
 	before_kinds: { string }?,
@@ -1748,6 +1749,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	local memo = fresh()
 	local fold = new_fold()
 	local start_irc = if live_turn ~= nil then C.read_start_irc(live_turn.start_irc) else nil
+	local irc_end = if start_irc ~= nil and live_turn ~= nil and not live_turn.working and live_turn.last ~= nil
+		then live_turn.last.id else nil
 	if prev ~= nil then
 		facts.turn = prev.turn
 		facts.turn_at = prev.turn_at
@@ -1771,6 +1774,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		reads[pane] = nil
 		posts[pane] = nil
 	end
+	if irc_end ~= nil and fold.final_id == irc_end then fold.irc_end = irc_end end
 	memo.feed = nil
 	memo.jobs = nil
 	local hand_seen: { [string]: boolean } = {}
@@ -1940,10 +1944,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			local agent = message.attribution == "agent"
 			local env = Transcript.envelope(text)
 			local taken = message.steering == true or (memo.working and agent)
-			if not taken and agent and env ~= nil and start_irc ~= nil and fold.start_irc == start_irc.id then
-				for _, aside in (live_turn :: Feed.Value).steers or {} do
-					if aside.id == env.id then taken = true; break end
-				end
+			-- Between the live IRC opener and its final reply, the feed knows
+			-- the turn kept running, even after a complete reply and after an
+			-- older aside fell out of its list.
+			if not taken and agent and env ~= nil and start_irc ~= nil and fold.start_irc == start_irc.id
+				and (irc_end == nil or fold.irc_end ~= irc_end) then
+				taken = true
 			end
 			local steer = if taken and facts.turn_started ~= nil then env else nil
 			-- A message with no turn working starts a turn; other injected messages stay hidden.
@@ -2114,6 +2120,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				memo.stop = stopped
 				memo.working = false
 				ended_turn(fold, facts.turn :: string, memo.final, stopped == "stop" or stopped == "length")
+				if irc_end ~= nil and facts.turn == irc_end then fold.irc_end = irc_end end
 			else
 				-- A tool call with no prompt before it (omp goes on by itself after
 				-- a compaction or another agent's message) is a turn in progress too.

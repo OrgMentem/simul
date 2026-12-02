@@ -1048,6 +1048,26 @@ do
 		and stream.prompt == "New work." and not Transcript.blocks_ready(pane))
 end
 
+do
+	local pane = 5099
+	local start_irc = { id = "live-opener", from = "412/Helper" }
+	local working = { started_at = 100, working = true, prompt = "First task.", start_irc = start_irc }
+	local prev = Transcript.parse(pane, {
+		{ type = "custom_message", customType = "irc:incoming", details = { id = "live-opener" } },
+		{ type = "message", id = "end", message = { role = "assistant", content = "The first task is done.", stopReason = "stop" } },
+	}, nil, 101, working)
+	local finished = { started_at = 100, working = false, prompt = "First task.", start_irc = start_irc, last = { id = "end" } }
+	prev = Transcript.parse(pane, {
+		{ type = "message", id = "outside", message = { role = "assistant", content = "Another reply.", stopReason = "stop" } },
+	}, prev, 102, finished)
+	local facts = Transcript.parse(pane, {
+		{ type = "message", message = { role = "user", attribution = "agent",
+			content = "[simul_message id: new-job; from: 4; title: Lead; reply: no; re: -]\nStart another task." } },
+	}, prev, 103, finished)
+	check("a Simul message after the matched final reply starts its own turn",
+		facts.prompt_env ~= nil and facts.prompt_env.id == "new-job" and facts.steers == nil)
+end
+
 -- The open working card: what omp said, failed calls and subagents ----------
 
 do

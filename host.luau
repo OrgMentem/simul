@@ -1326,7 +1326,7 @@ kick_classify = function()
 		local facts = if link ~= nil then link.facts else nil
 		local replies = Transcript.turn_replies(best_pane)
 		local model = classify_model()
-		if link ~= nil and facts ~= nil and facts.turn == best.turn and facts.start_irc == nil and replies ~= nil and model ~= nil and wants_transcript(best_pane, link, best.turn) then
+		if link ~= nil and facts ~= nil and facts.turn == best.turn and replies ~= nil and model ~= nil and wants_transcript(best_pane, link, best.turn) then
 			link.want_blocks, link.xseen = best.turn, nil
 			best.wait = true
 			kick_extract()
@@ -1342,7 +1342,7 @@ kick_classify = function()
 			local from_agent = facts.start_irc ~= nil or facts.prompt_env ~= nil or facts.prompt_from ~= nil
 			local input = if model ~= nil then Transcript.classify_input(best_pane, Reasons.who(from_agent)) else nil
 			if model ~= nil and input ~= nil then
-				if facts.start_irc == nil and link ~= nil and link.feed_fresh and not Transcript.blocks_ready(best_pane) and logged_turn[best_pane] ~= best.turn then
+				if link ~= nil and link.feed_fresh and not Transcript.blocks_ready(best_pane) and logged_turn[best_pane] ~= best.turn then
 					logged_turn[best_pane] = best.turn
 					tern.log.warn("simul host: classifier input is the feed's reply ends only; the transcript did not reach the turn's last message", best_pane)
 				end
@@ -1574,7 +1574,8 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 		-- previous of nil would start the fold again and lose the turn's earlier
 		-- blocks (the classifier's input).
 		local previous = if link.feed_fresh then (link.detail_facts or (if state.offset >= 0 then { at = now } :: Contracts.TurnFacts else nil)) else link.facts
-		local facts = Transcript.parse(pane, entries, if first and restart then nil else previous, now)
+		local facts = Transcript.parse(pane, entries, if first and restart then nil else previous, now,
+			if link.feed_fresh then link.feed_value.turn else nil)
 		-- The session's id is in its file name; its lineage only the feed
 		-- gives (the entry sits before a tail read), so a read that starts
 		-- over keeps the one the last facts of the same session had.
@@ -3201,7 +3202,11 @@ local function poll_feeds(now: number)
 					-- and a long turn lost its start (Simul 0.185.3). A new
 					-- binding (another omp, a rebind) starts over.
 					local prev = link.feed_value
-					local same = prev ~= nil and prev.pid == value.pid and prev.bound_at == value.bound_at and link.read ~= nil
+					-- The previous read may have passed the opener before the feed named it.
+					local old_irc = if prev ~= nil and prev.turn.start_irc ~= nil then prev.turn.start_irc.id else nil
+					local new_irc = if value.turn.start_irc ~= nil then value.turn.start_irc.id else nil
+					local origin_changed = old_irc ~= new_irc
+					local same = prev ~= nil and prev.pid == value.pid and prev.bound_at == value.bound_at and link.read ~= nil and not origin_changed
 					if link.feed_detail then
 						-- The open card keeps its stream until the read is done, and
 						-- a new turn's card does not show the last one's (Transcript.hold).
@@ -3213,7 +3218,7 @@ local function poll_feeds(now: number)
 						link.xseen = nil
 					else
 						link.detail_facts = nil
-						if link.feed_detail then
+						if link.feed_detail or origin_changed then
 							-- The read starts over; one in its slices stops
 							-- (`read_gen`).
 							link.size, link.mtime, link.xseen = nil, nil, nil

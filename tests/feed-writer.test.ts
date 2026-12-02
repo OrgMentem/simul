@@ -833,6 +833,19 @@ try {
 	console.log("ok   writer: the size guard drops the earlier replies' tails, never their lengths");
 	assert.equal(currentDocument().tools_full_omitted, true, "the size guard marks the tool rows it cut");
 
+	emit("agent_start");
+	emit("turn_start", { turnIndex: 0 });
+	irc("pressured-wake", "412/Helper", "Review the release.");
+	for (let i = 0; i < 5; i += 1) message("assistant", `${i}: ` + "界".repeat(6000), { stopReason: "stop" });
+	message("toolResult", [], { toolCallId: "wake-todo", toolName: "todo", details: { phases: [{ name: "Work", tasks }] } });
+	turn = turnOf();
+	assert.equal(record(turn.start_irc).id, "pressured-wake");
+	assert.equal((turn.replies as unknown[]).length, 4);
+	assert.ok((turn.replies as unknown[]).every(r => record(r).tail === null && record(r).chars === 6003));
+	assert.ok(fs.statSync(path.join(dir, "fixture.json")).size <= 61440);
+	emit("agent_end");
+	console.log("ok   writer: an IRC turn keeps its opener id when the size guard drops earlier replies");
+
 	// Four long replies over the size guard: the later ones' tails are cut to
 	// the last 1500 code points before the guard drops any of them; the
 	// first keeps the end the phrase rules read.

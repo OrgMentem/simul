@@ -17,7 +17,7 @@ cp tests/helpers/*.luau "$copy/tests/helpers/"
 cp tests/samples/*.luau "$copy/tests/samples/"
 for file in lib/*.luau simul.luau cache.luau publish.luau roster.luau host.luau; do
   case "$file" in lib/*) runtime='../tests/helpers/focus_runtime';; *) runtime='./tests/helpers/focus_runtime';; esac
-  { printf 'setfenv(1, setmetatable({tern = require("%s").tern}, {__index = getfenv()}))\n' "$runtime"; cat "$file"; } > "$copy/$file"
+  { printf 'setfenv(1, setmetatable({tern = require("%s").tern, os = setmetatable({time = require("%s").time or os.time}, {__index = os})}, {__index = getfenv()}))\n' "$runtime" "$runtime"; cat "$file"; } > "$copy/$file"
 done
 # host.luau requires the roster first; the roster is only loaded here.
 echo 'return {}' >> "$copy/roster.luau"

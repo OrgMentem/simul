@@ -422,7 +422,7 @@ do
 		and facts.handoffs[1].expects_reply == true and facts.handoffs[1].reply_to == "h_1")
 	facts = Transcript.parse(pane, { success }, facts, 106)
 	check("message id deduplicates result rereads", #facts.handoffs == 1)
-	facts = Transcript.parse(pane, { call("bad", "handoff", { to = "8", text = "Work" }),
+	facts = Transcript.parse(pane, { call("bad", "simul_message", { to = "8", text = "Work" }),
 		result("bad", true, { id = "h_3", to = 8, expects_reply = false }),
 		result("invalid", false, { id = "bad id", to = 8, expects_reply = false }) }, facts, 107)
 	check("failed and malformed results add no edges", #facts.handoffs == 1)
@@ -1031,7 +1031,7 @@ do
 	local facts = Transcript.parse(pane, {
 		{ type = "message", id = "prompt", message = { role = "user", content = "Old prompt." } },
 		{ type = "message", id = "before", message = { role = "assistant", content = "Old reply.", stopReason = "stop" } },
-		{ type = "custom_message", customType = "irc:incoming", content = "<irc>New work.</irc>" },
+		{ type = "custom_message", customType = "irc:incoming", details = { id = "note:42" } },
 		{ type = "message", id = "after", message = { role = "assistant", content = "New reply.", stopReason = "stop" } },
 	}, nil, 101)
 	local earlier, after = Transcript.earlier(pane)
@@ -1043,11 +1043,9 @@ do
 		last = { id = "after", at = 103, stop = "stop", final_tail = "New reply.", final_chars = 10 },
 	} }, true)
 	local stream = Transcript.stream(pane)
-	local input = Transcript.classify_input(pane, Reasons.who(true))
-	check("the live feed gives the IRC turn's own prompt and reply to the card and classifier",
+	check("the live feed shows the IRC sender and body without adopting the older fold",
 		stream ~= nil and stream.start_irc ~= nil and stream.start_irc.label == "Review agent"
-		and stream.prompt == "New work." and input ~= nil and input.who == "another agent"
-		and input.opening == "New work." and #input.blocks == 1 and input.blocks[1].text == "New reply.")
+		and stream.prompt == "New work." and not Transcript.blocks_ready(pane))
 end
 
 -- The open working card: what omp said, failed calls and subagents ----------

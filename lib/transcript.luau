@@ -128,8 +128,30 @@ index($0, "{\"type\":\"custom\",\"customType\":\"tool_execution_start\"") == 1 &
   print "{\"type\":\"tool_start\",\"toolName\":\"ask\"," substr($0, RSTART, RLENGTH) "}"
   next
 }
+# The opening id comes from details, not from the id of the entry.
+# Keep at most 64 escaped Unicode code points (12 JSON bytes each).
+function irc_id(line, tail, i) {
+  if (!match(line, /,"details":\{/)) return ""
+  tail = substr(line, RSTART + RLENGTH)
+  for (i = 0; i < 8 && match(tail, /^"([^"\\]|\\.)*":("([^"\\]|\\.)*"|true|false|null|[-+0-9.eE]+)[,}]/); i++) {
+    if (index(tail, "\"id\":\"") == 1) {
+      if (RLENGTH <= 776) return substr(tail, 1, RLENGTH - 1)
+      return ""
+    }
+    if (substr(tail, RLENGTH, 1) == "}") return ""
+    tail = substr(tail, RLENGTH + 1)
+  }
+  return ""
+}
 index($0, "{\"type\":\"custom_message\"") == 1 {
   kind = match($0, /"customType":"[^"]*"/) ? substr($0, RSTART, RLENGTH) "," : ""
+  if (kind == "\"customType\":\"irc:incoming\",") {
+    opening = irc_id($0)
+    if (opening != "") {
+      stub = "{" kind "\"type\":\"custom_message\",\"details\":{" opening "}}"
+      if (length(stub) <= cap) { print stub; next }
+    }
+  }
   if (kind == "\"customType\":\"background-tan-dispatch\"," &&
       match($0, /,"details":\{("(jobId|work)":"([^"\\]|\\.)*",)*"sessionFile":/)) {
     tail = substr($0, RSTART + RLENGTH)
@@ -733,6 +755,7 @@ type Fold = {
 	-- The fold saw the turn's prompt, so `blocks` is the whole turn (a read that
 	-- began mid-turn, or a fold started again from a later offset, is not).
 	opened: boolean?,
+	start_irc: string?, -- the live opener seen by this fold, if any
 	chars: number,
 	before: string,
 	before_kinds: { string }?,
@@ -1121,8 +1144,8 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 			dropped = true
 		end
 	end
-	-- The transcript cannot separate a live IRC turn from the one before it.
-	local fold = if start_irc == nil then folds[pane] else nil
+	local fold = folds[pane]
+	if fold ~= nil and fold.start_irc ~= (if start_irc ~= nil then start_irc.id else nil) then fold = nil end
 	if not whole and fold ~= nil and fold.final_id ~= nil and fold.final_id == memo.final_id and #fold.earlier == count then
 		memo.earlier = fold.earlier
 	elseif dropped then
@@ -1719,10 +1742,12 @@ end
 -- entries are skipped. `reason` carries over from `prev` only while `turn` is
 -- unchanged. It also keeps the pane's whole to-do list, final text and open
 -- question in memory for `tasks`, `final_text` and `stop`.
-function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, now: number): C.TurnFacts
+-- `live_turn` is the current validated feed turn; only it can name an IRC opener.
+function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, now: number, live_turn: Feed.Value?): C.TurnFacts
 	local facts: C.TurnFacts = { at = now }
 	local memo = fresh()
 	local fold = new_fold()
+	local start_irc = if live_turn ~= nil then C.read_start_irc(live_turn.start_irc) else nil
 	if prev ~= nil then
 		facts.turn = prev.turn
 		facts.turn_at = prev.turn_at
@@ -1760,7 +1785,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	end
 
 	-- A new prompt starts a turn: what the last turn handed over and asked ends.
-	local function prompted(text: string?, at: number?)
+	local function prompted(text: string?, at: number?, irc: C.IrcStart?)
 		memo.started = at
 		facts.handoffs = nil
 		table.clear(hand_seen)
@@ -1773,15 +1798,16 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.working = true
 		memo.tools = {}
 		reset_work(memo, at, text ~= nil)
-		memo.stream = { items = {}, omitted = 0, whole = text ~= nil, started = at,
+		memo.stream = { items = {}, omitted = 0, whole = text ~= nil, started = at, start_irc = irc,
 			prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil }
 		memo.say = nil
 		memo.subs = {}
 		fold = new_fold()
 		fold.opened = text ~= nil
+		fold.start_irc = if irc ~= nil then irc.id else nil
 		memo.prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil
-		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
-		facts.prompt_env = if text ~= nil then Transcript.envelope(text) else nil
+		facts.prompt_from = if text ~= nil and irc == nil then Transcript.prefix(text) else nil
+		facts.prompt_env = if text ~= nil and irc == nil then Transcript.envelope(text) else nil
 		facts.steers = nil
 		facts.task = nil
 		-- Only omp's feed knows the requests a turn may still owe (`task`).
@@ -1874,6 +1900,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			continue
 		end
 		if entry.type == "custom_message" then
+			if start_irc ~= nil and entry.customType == "irc:incoming" and type(entry.details) == "table" and entry.details.id == start_irc.id then
+				-- The live feed knows which native message woke omp. Replay alone does not.
+				local turn = live_turn :: Feed.Value
+				prompted(turn.prompt, turn.started_at, start_irc)
+				continue
+			end
 			if entry.customType == "background-tan-dispatch" and type(entry.details) == "table" then
 				local file = entry.details.sessionFile
 				local dir = Transcript.sub_dir(sessions[pane])
@@ -1905,11 +1937,17 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- (`steers`, the newest LIMIT.steers kept). It arrives as an aside
 			-- from another agent while the turn works (§9), or as a steer
 			-- (Simul before 0.213.0) at any point of the turn.
-			local taken = message.steering == true or (memo.working and message.attribution == "agent")
-			local steer = if taken and facts.turn_started ~= nil then Transcript.envelope(text) else nil
-			-- A message with no turn working starts a turn; any other message
-			-- omp or an agent injected is a hidden message.
-			local simul_message = message.attribution == "agent" and Transcript.envelope(text) ~= nil
+			local agent = message.attribution == "agent"
+			local env = Transcript.envelope(text)
+			local taken = message.steering == true or (memo.working and agent)
+			if not taken and agent and env ~= nil and start_irc ~= nil and fold.start_irc == start_irc.id then
+				for _, aside in (live_turn :: Feed.Value).steers or {} do
+					if aside.id == env.id then taken = true; break end
+				end
+			end
+			local steer = if taken and facts.turn_started ~= nil then env else nil
+			-- A message with no turn working starts a turn; other injected messages stay hidden.
+			local simul_message = agent and env ~= nil
 			if steer ~= nil then
 				local steers = facts.steers or {}
 				for i = #steers, 1, -1 do

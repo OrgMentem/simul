@@ -1,0 +1,112 @@
+--!nonstrict
+-- Drive the host's feed, transcript, and classifier path without an omp process.
+local H = require("./focus_runtime")
+local json = require("./json")
+local Cases = {}
+
+local function assistant(id, text)
+	return '{"type":"message","id":' .. json.quote(id) .. ',"message":{"role":"assistant","stopReason":"stop","content":' .. json.quote(text) .. '}}\n'
+end
+
+local function irc(id)
+	return '{"type":"custom_message","customType":"irc:incoming","details":{"id":' .. json.quote(id) .. '}}\n'
+end
+
+function Cases.run()
+	local Primary = require("../../lib/primary")
+	local Gateway = require("../../lib/gateway")
+	local Transcript = require("../../lib/transcript")
+	local C = require("../../lib/contracts")
+	local path, now = "/fixture/time_irc.jsonl", os.time()
+	H.time = function() return now end
+	local feed = {
+		schema = 1, writer = "tern-radar-feed", session_id = "irc", session_file = path,
+		pid = 42, bound_at = now - 10, updated_at = now, heartbeat_s = 60, seq = 1, rev = 1,
+		state = "working", state_since = now - 5, compacting = false, retrying = false,
+		run = { will_continue = false }, step = {}, tools = {}, subagents = {}, tools_full_omitted = true,
+		turn = { started_at = now - 5, working = true, prompt = "Older task.", items = {}, hands = {}, answers = {} },
+	}
+	H.values[Primary.KEY] = { w = "old-host", at = now, since = now, daemon = true, pid = 31 }
+	H.values.settings = { classify_model = "@smol" }
+	H.values.tern = "/opt/tern"
+	H.files["/test/.omp/run/simul/irc.json"] = "fixture feed"
+	H.tern.on = function() end
+	H.tern.pane = { list = function() return { { pane = 7, title = "Review" } } end }
+	H.tern.json.decode = function(text)
+		if text == "fixture feed" then return feed end
+		return json.decode(text)
+	end
+	local prompts = {}
+	Gateway.ask = function(body, _path, _version, done)
+		table.insert(prompts, body.messages[1].content)
+		done({ error = "fixture does not call a model", kind = "skipped" })
+	end
+	local transcript = '{"type":"message","id":"user","message":{"role":"user","content":"Older task."}}\n'
+		.. assistant("old", "Older reply outside this turn.") .. irc("earlier-interrupt") .. irc("wake")
+	local read_offsets = {}
+	H.tern.process.run = function(argv, _opts, callback)
+		local out = ""
+		if argv[2] == "inspect" then
+			out = '{"panes":[{"pane":7,"omp_session_file":' .. json.quote(path) .. '}]}'
+		elseif argv[1] == "/bin/ps" then
+			out = "42\n"
+		elseif argv[1] == "/usr/bin/stat" and argv[#argv] == path then
+			out = string.format("%d 1 %s\n", #transcript, path)
+		elseif argv[1] == "/bin/sh" and argv[5] == path then
+			local offset = tonumber(argv[6])
+			table.insert(read_offsets, offset)
+			out = string.format("@@ %d 1:2 %d %d 0\n", #transcript, #transcript, if offset < 0 then 1 else 0)
+				.. string.sub(transcript, math.max(0, offset) + 1)
+		elseif argv[3] ~= nil and string.find(argv[3], 'echo "PPID=$PPID"', 1, true) then
+			out = "PPID=31\n31 tern daemon\n"
+		end
+		if callback then callback({ status = 0, stdout = out, stderr = "" }, H.cx) end
+	end
+	local host = require("../../host")
+	assert(#read_offsets > 0 and #prompts == 0, "the reader passed the opener while the old feed still showed work")
+
+	transcript ..= '{"type":"message","id":"call","message":{"role":"assistant","stopReason":"toolUse","content":'
+		.. '[{"type":"text","text":"Choose the deployment region before I run the command."},{"type":"toolCall","id":"tool","name":"read"}]}}\n'
+		.. '{"type":"message","message":{"role":"toolResult","toolCallId":"tool"}}\n'
+		.. assistant("final", "The command finished.")
+	local function finish(id, body, final_id, final_text, replies)
+		now += 1
+		feed = table.clone(feed)
+		feed.seq, feed.rev = feed.seq + 1, feed.rev + 1
+		feed.updated_at = now
+		feed.state, feed.tools_full_omitted = "idle", false
+		feed.turn = {
+			started_at = now - 3, working = false, prompt = body,
+			start_irc = { id = id, from = "412/Helper" }, items = {}, hands = {}, answers = {},
+			last = { id = final_id, at = now - 1, stop = "stop", text = final_text, final_tail = final_text, final_chars = #final_text },
+			replies = replies,
+		}
+		H.clock += 1000
+		host.tick()
+	end
+	finish("wake", "Review the command.", "final", "The command finished.")
+	local prompt = assert(prompts[1], "the host sends one classifier request")
+	local function has(text) return string.find(prompt, text, 1, true) ~= nil end
+	assert(read_offsets[#read_offsets] == -1, "the feed opener change restarts the transcript from before the opener")
+	assert(has(string.format(C.CLASSIFY.opening_head, "another agent") .. "\n<<<\nReview the command.\n>>>"),
+		"the host identifies the IRC sender to the classifier")
+	assert(has("Choose the deployment region before I run the command."), "the classifier reads text before tool calls")
+	assert(not has("Older reply outside this turn."), "the classifier does not import the preceding reply")
+	print("ok   host: IRC provenance and text before tool calls reach the classifier")
+
+	transcript ..= irc("pressured") .. assistant("one", "This is the first reply.")
+		.. irc("aside") .. assistant("two", "This is the second reply.") .. assistant("three", "Only this tail fit.")
+	finish("pressured", "Review all replies.", "three", "Only this tail fit.", {
+		{ chars = #"This is the first reply." }, { chars = #"This is the second reply.", after = { "irc:incoming" } },
+	})
+	local replies = assert(Transcript.turn_replies(7), "the host recovers replies dropped by the size guard")
+	assert(#replies == 3 and replies[1].text == "This is the first reply." and replies[2].text == "This is the second reply.",
+		"the card's earlier replies come from the matching IRC turn only")
+	assert(#prompts == 2, "the host classifies the recovered replies")
+	prompt = prompts[2]
+	assert(has("This is the first reply.") and has("This is the second reply.") and not has("The command finished."),
+		"the classifier receives the recovered replies from the matching turn only")
+	print("ok   host: the transcript restores earlier replies from the matching IRC turn")
+end
+
+return Cases

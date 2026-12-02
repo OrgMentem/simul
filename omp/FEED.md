@@ -154,7 +154,6 @@ rules, applied to the same messages as omp emits them (`message_end`), and at
 bind time to the session's own entries (so a resumed or reloaded session has
 its facts at once).
 
-
 A native omp message (`irc:incoming`) also starts a turn when it is the
 first message of a live omp run. The writer tracks the first message after
 `agent_start`, even before an assistant responds. It takes the text from
@@ -163,10 +162,12 @@ the sender; `turn.start_env` stays absent. If this turn later takes a
 Simul message, `turn.prompt_env` and `turn.steers` still record that delivery.
 An omp message that opens a turn does not change Simul's open requests or
 cause an automatic report. Any later `irc:incoming` in the same run stays
-hidden, including one after a complete reply. The session file does not
-say whether the message woke omp or interrupted it, so the transcript
-reader and replay keep every `irc:incoming` hidden. After a restart, the
-reply reads as a later reply of the preceding turn until the next turn.
+hidden, including one after a complete reply. The transcript reader uses an
+`irc:incoming` entry as the turn's start only when its `details.id` matches
+the live feed's `start_irc.id`. It uses that boundary to recover earlier
+replies and the text before tool calls. Without the live marker, replay and
+the transcript reader keep every `irc:incoming` hidden. After a restart,
+the reply reads as a later reply of the preceding turn until the next turn.
 
 A turn can hold several **replies** (complete ended messages, `stopReason`
 `"stop"` or `"length"`): after a reply, a hidden message can make omp go on
@@ -251,7 +252,7 @@ Its pane and id take precedence over legacy title and time matching.
 A reply with `expects_reply = true` closes its request but stays open as a new question.
 Closed edges no longer create crews; their delivery facts still place completed responders in idle.
 
-Since 0.316.0, the writer and the transcript parser recognize only the
+Since 0.317.0, the writer and the transcript parser recognize only the
 `simul_message` envelope and tool names `simul_message` and `simul_spawn`.
 A running omp keeps its old writer until it restarts. Its feed facts still
 work, but Simul shows raw envelope and wrapper text as "You" when it reads

@@ -195,6 +195,13 @@ printf '%s\n' "$HD" "$AC" > "$f"
 reader "$f" -1 - $big 65536 262144
 check "hidden messages: a role inside details or arguments does not decide the kind" 'body_is "{\"customType\":\"async-result\",\"type\":\"custom_message\"}" "$AC"'
 
+# IRC wake matching uses only the bounded details id. The entry's id and body stay out.
+IRC='{"type":"custom_message","customType":"irc:incoming","content":"<irc>work</irc>","details":{"from":"412/Helper","progress":false,"id":"notice:\"42","message":"work"},"id":"entry-1"}'
+IRCBIG='{"type":"custom_message","customType":"irc:incoming","details":{"id":"'"$(head -c 800 /dev/zero | tr '\0' x)"'"},"id":"entry-2"}'
+printf '%s\n' "$IRC" "$IRCBIG" > "$f"
+reader "$f" -1 - $big 65536 262144
+check "IRC stubs keep the escaped details id and omit an overlong id" 'body_is "{\"customType\":\"irc:incoming\",\"type\":\"custom_message\",\"details\":{\"id\":\"notice:\\\"42\"}}" "{\"customType\":\"irc:incoming\",\"type\":\"custom_message\"}"'
+
 # Dispatches keep the JSON-escaped path, never the work copied into both
 # content and details. Two long requests cannot crowd out the user prompt.
 work=$(head -c 70000 /dev/zero | tr '\0' x)

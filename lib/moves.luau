@@ -12,7 +12,7 @@
 -- links ledger to the new pane (`Links.publish`) and to read every pane id
 -- that a feed or a transcript still gives for the old pane as the new pane
 -- (`Moves.facts`): a lead's steers from its worker, a worker's envelope from
--- its lead, a handoff's `to`. Only the windows write the record (`Kv.shared`).
+-- its lead, a message's `to`. Only the windows write the record (`Kv.shared`).
 local C = require("./contracts")
 
 local Moves = {}
@@ -186,7 +186,7 @@ local function moved_hands(hands: { C.Hand }?, map: Map): { C.Hand }?
 end
 
 -- `facts` with every pane id a moved pane's pane now: the envelopes' sender,
--- the handoffs' receiver and the lineage's parent pane. The same table when
+-- the messages' receiver and the lineage's parent pane. The same table when
 -- none names a moved pane; else a copy (the facts may be read-only, from kv).
 function Moves.facts(facts: C.TurnFacts, map: Map): C.TurnFacts
 	if next(map) == nil then
@@ -194,18 +194,18 @@ function Moves.facts(facts: C.TurnFacts, map: Map): C.TurnFacts
 	end
 	local prompt_env = moved_env(facts.prompt_env, map)
 	local steers = moved_envs(facts.steers, map)
-	local handoffs = moved_hands(facts.handoffs, map)
+	local hands = moved_hands(facts.handoffs, map)
 	local lineage = facts.lineage
 	if lineage ~= nil and map[lineage.parent_pane] ~= nil then
 		local copy = table.clone(lineage)
 		copy.parent_pane = map[lineage.parent_pane]
 		lineage = copy
 	end
-	if prompt_env == facts.prompt_env and steers == facts.steers and handoffs == facts.handoffs and lineage == facts.lineage then
+	if prompt_env == facts.prompt_env and steers == facts.steers and hands == facts.handoffs and lineage == facts.lineage then
 		return facts
 	end
 	local out = table.clone(facts)
-	out.prompt_env, out.steers, out.handoffs, out.lineage = prompt_env, steers, handoffs, lineage
+	out.prompt_env, out.steers, out.handoffs, out.lineage = prompt_env, steers, hands, lineage
 	return out
 end
 

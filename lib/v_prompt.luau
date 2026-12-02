@@ -186,7 +186,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		local from = Transcript.prefix(prompt)
 		if envelope ~= nil then
 			from = if string.find(envelope.from_title, "%S") then envelope.from_title else "Pane " .. envelope.from_pane
-			prompt = Transcript.handoff_body(prompt) or ""
+			prompt = Transcript.message_body(prompt) or ""
 		elseif from ~= nil then
 			prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1)
 		end

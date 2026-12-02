@@ -251,9 +251,9 @@ function Steps.words(tool: { name: string, target: string?, full: string? }): st
 		return "Using the desktop"
 	elseif name == "wait" then
 		return "Waiting"
-	elseif name == "handoff" then
+	elseif name == "simul_message" then
 		return "Messaging another agent"
-	elseif name == "spawn" then
+	elseif name == "simul_spawn" then
 		return "Spawning an agent"
 	elseif name == "todo" then
 		return "Updating the plan"
@@ -384,7 +384,7 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 end
 
 -- What a running `wait` call waits for (C.Waits), from the feed's subagents
--- and background jobs and the turn's handoffs. `since`: when the call began;
+-- and background jobs and the turn's messages. `since`: when the call began;
 -- what ended after it counts as done. omp lists a subagent's async task as a
 -- job too (kind `task`, its id the subagent's name): the subagent row stays.
 function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?, since: number?): C.Waits

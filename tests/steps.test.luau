@@ -75,7 +75,7 @@ local one, one_note = Steps.wait_lines(Steps.waits({ subs[1] }, nil, nil, 20))
 check("wait: one subagent is named, with its step", one == "Waiting for FixTotals" and one_note == "Editing steps.luau", one_note)
 local _, failed, is_bad = Steps.wait_lines({ subagents = { { name = "A", state = "running" } }, jobs = { { label = "Build", status = "failed" } } })
 check("wait: a failed job is bad", failed == "Build failed · waiting for the rest" and is_bad)
-check("wait: a handoff reply", (Steps.wait_lines(Steps.waits(nil, nil, { { to = 3, at = 1, expects_reply = true } }, 20))) == "Waiting for a reply")
+check("wait: a message reply", (Steps.wait_lines(Steps.waits(nil, nil, { { to = 3, at = 1, expects_reply = true } }, 20))) == "Waiting for a reply")
 check("step: the wait line replaces a lead", Steps.step({ lead = "Waiting now.", waits = waits }, { name = "wait" }) == line)
 check("signal: a wait is never long", Steps.signal(long, { name = "wait" }, 3600) == nil)
 

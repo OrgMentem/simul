@@ -11,6 +11,16 @@
 
 ## Changes in 0.316.0
 
+- **Simul has new tool names for agents.** Use `simul_message` to send a
+  message and `simul_spawn` to open an agent. omp’s `/handoff` still
+  compacts its context. Running omp sessions keep the old tool names until
+  you restart them. Cards that read an old prompt can show its routing text
+  as a message from you. After a restart or resume, Simul no longer recovers
+  deliveries, question history or automatic reports from the old tool calls
+  and prompts.
+
+## Changes in 0.316.0
+
 - **The areas show above Find.** Select Find and the area rows stand over
   its field, with **Follow Focus**, **All** and **Choose** right above it.
   On a phone the keyboard stays up while you choose. Typing folds the

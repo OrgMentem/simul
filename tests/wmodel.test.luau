@@ -381,14 +381,14 @@ do
 	check("auto dismiss: an agent already dismissed is not taken again", not due(ended({ dismissed = true }), done()))
 	local list = build({ finished(1, since, { dismissed = true, auto_dismissed = true }), finished(2, since, { dismissed = true }) })
 	check("auto dismiss: the list marks only the automatic dismissal", find(list, 1).auto_dismissed == true and find(list, 2).auto_dismissed == nil and find(list, 2).dismissed)
-	-- crews: a handoff the receiver has not taken (an untagged one, past the
+	-- crews: a message the receiver has not taken (an untagged one, past the
 	-- 60 s grace) puts the sender in needs you for that failure, which
 	-- outranks its judged report: it never leaves by itself.
 	local sender = ended({ hands = { { to = 2, at = since - 120 } } })
 	local receiver = mk(2, "idle", since - 2000, { turn_started = since - 2000 })
 	simul.place({ sender, receiver }, NOW)
 	local reported: C.Turns = { schema = C.SCHEMA, at = NOW, panes = { ["1"] = tf({ turn_at = since, reason = done() }) } }
-	check("auto dismiss: a sender whose handoff was not taken stays, whatever the judge read",
+	check("auto dismiss: a sender whose message was not taken stays, whatever the judge read",
 		sender.link_reason ~= nil and sender.link_reason.kind == "not_taken"
 			and #WModel.auto_dismissals({ sender, receiver }, reported, true) == 0)
 end
@@ -618,7 +618,7 @@ do
 	check("the key changes on a new dialog", WModel.key(dialog_a) ~= WModel.key(dialog_b))
 	local loop_a = build({ finished(1, NOW - 100, { hands = { { to = 2, at = NOW - 30 } } }), mk(2, "working", NOW - 100) })
 	local loop_b = build({ finished(1, NOW - 100), mk(2, "working", NOW - 100) })
-	check("the key changes when a handoff joins a crew", WModel.key(loop_a) ~= WModel.key(loop_b))
+	check("the key changes when a message joins a crew", WModel.key(loop_a) ~= WModel.key(loop_b))
 end
 
 -- The places: the projects of the window's Tern sessions.

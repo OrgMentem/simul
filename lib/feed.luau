@@ -42,20 +42,20 @@ local function boolean(value: any): boolean
 	return type(value) == "boolean"
 end
 
-function Feed.handoff_id(value: any): boolean
+function Feed.message_id(value: any): boolean
 	return text(value) and #value <= 64 and string.match(value, "^[A-Za-z0-9_-]+$") ~= nil
 end
 
 function Feed.prompt_env(value: any): boolean
-	return type(value) == "table" and Feed.handoff_id(value.id)
+	return type(value) == "table" and Feed.message_id(value.id)
 		and integer(value.from_pane) and value.from_pane > 0 and text(value.from_title)
-		and boolean(value.expects_reply) and optional(value.reply_to, Feed.handoff_id)
+		and boolean(value.expects_reply) and optional(value.reply_to, Feed.message_id)
 end
 
 function Feed.hand(value: any): boolean
 	return type(value) == "table" and integer(value.to) and value.to > 0 and number(value.at)
-		and optional(value.id, Feed.handoff_id) and optional(value.expects_reply, boolean)
-		and optional(value.reply_to, Feed.handoff_id) and optional(value.delivered, boolean)
+		and optional(value.id, Feed.message_id) and optional(value.expects_reply, boolean)
+		and optional(value.reply_to, Feed.message_id) and optional(value.delivered, boolean)
 end
 
 local function array(value: any, maximum: number, valid: (any) -> boolean): boolean
@@ -247,7 +247,7 @@ function Feed.validate(value: any, path: string): Value?
 	if type(turn) ~= "table" or not boolean(turn.working) or not optional(turn.started_at, number)
 		or not optional(turn.prompt_from, text) or not optional(turn.say, text)
 		or not optional(turn.prompt_env, Feed.prompt_env) or not optional(turn.start_env, Feed.prompt_env)
-		or not optional(turn.work, work) or not optional(turn.task, Feed.handoff_id)
+		or not optional(turn.work, work) or not optional(turn.task, Feed.message_id)
 		or not optional(turn.re_question, boolean) then return nil end
 	if (turn.prompt ~= nil and not bounded(turn.prompt, C.LIMIT.prompt))
 		or (turn.answers ~= nil and not array(turn.answers, C.LIMIT.answered, answer))

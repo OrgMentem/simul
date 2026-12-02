@@ -2171,10 +2171,10 @@ local function askshape(): { Spec }
 	return specs
 end
 
--- A reminder and a one-way handoff (0.74.0): FAULTS asked four things, then
+-- A reminder and a one-way message (0.74.0): FAULTS asked four things, then
 -- got a message meant for another agent, forwarded it to SANDBX and ended by
 -- pointing back to its four questions. SANDBX works on the forwarded message,
--- in its own card (no crew: the handoff is one-way).
+-- in its own card (no crew: the message is one-way).
 local function reminder(): { Spec }
 	local base = by_pane(baseline())
 	local back = "The orbit-maps decisions in my last message still need your answer."

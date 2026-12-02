@@ -1,5 +1,5 @@
 --!strict
--- Open handoffs, placement, and crew projection. No Tern or fixture dependency.
+-- Open messages, placement, and crew projection. No Tern or fixture dependency.
 local C = require("./contracts")
 local Kv = require("./kv")
 local Primary = require("./primary")
@@ -30,7 +30,7 @@ local function returned(a: C.Agent, to: number, at: number, id: string?): boolea
 end
 
 -- A prefix identifies a sender even after a queued message waited for a turn.
--- Without one, the most recent incoming handoff identifies the receiving turn.
+-- Without one, the most recent incoming message identifies the receiving turn.
 local function origin(a: C.Agent, agents: Agents, edges: { SavedEdge }): number?
 	if a.prompt_env then return a.prompt_env.from_pane end
 	if a.prompt_sender ~= nil then return a.prompt_sender end
@@ -54,7 +54,7 @@ local function delivered(e: SavedEdge, receiver: C.Agent): boolean
 	return env ~= nil and env.id == e.id and env.from_pane == e.from
 end
 
--- The envelope of handoff `id` from pane `from` that `receiver` took: the
+-- The envelope of message `id` from pane `from` that `receiver` took: the
 -- prompt that began its turn, or a message that turn took as a steer while it
 -- ran (TurnFacts.steers). Nil when it took neither.
 local function took(receiver: C.Agent, id: string?, from: number): C.PromptEnv?
@@ -159,7 +159,7 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 		if e.from == e.to or L.edge(e, agents, now) == "closed" then continue end
 		if L.cancelled(e, agents) then continue end
 		if e.id then
-			-- An exact reply closes only its request, never another handoff to this pane.
+			-- An exact reply closes only its request, never another message to this pane.
 			local env = a.prompt_env
 			local replied = env ~= nil and env.from_pane == e.to and env.reply_to == e.id
 			for _, steer in a.steers or {} do
@@ -452,8 +452,8 @@ function L.answered_lead(facts: C.TurnFacts, choice: C.Report?): C.Hand?
 	return nil
 end
 
--- An edge's key in a leave's list of cancelled messages: its handoff id, else
--- (a legacy handoff) its time.
+-- An edge's key in a leave's list of cancelled messages: its message id, else
+-- (a legacy message) its time.
 function L.edge_key(e: { id: string?, at: number }): string
 	return if e.id ~= nil then "id:" .. e.id else "at:" .. tostring(e.at)
 end
@@ -514,7 +514,7 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 					closed[h.id] = true
 					continue
 				end
-				-- A receiver with no facts yet (a pane `spawn` just opened, whose
+				-- A receiver with no facts yet (a pane `simul_spawn` just opened, whose
 				-- omp has not written its feed) closes the edge in reconcile only
 				-- until it shows up: knowing the id now would keep the edge shut for
 				-- the sender's whole turn, and the waiting lead in needs you.

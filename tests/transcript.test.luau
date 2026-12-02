@@ -10,7 +10,7 @@ local json = require("./helpers/json")
 
 local todo_basic = require("./samples/transcripts/todo_basic")
 local malformed = require("./samples/transcripts/malformed")
-local handoffs = require("./samples/transcripts/handoffs")
+local shell_sends = require("./samples/transcripts/shell_sends")
 local prompts = require("./samples/transcripts/prompts")
 local ask_open = require("./samples/transcripts/ask_open")
 local ask_answered = require("./samples/transcripts/ask_answered")
@@ -61,7 +61,7 @@ local function decode(lines: { string }, from: number?, to: number?): ({ any }, 
 	return out, skipped
 end
 
--- handoff and prefix ----------------------------------------------------------
+-- message and prefix ----------------------------------------------------------
 
 do
 	local cases: { { command: string, want: number? } } = {
@@ -94,16 +94,16 @@ do
 		{ command = "t$ern run 52 z" },
 	}
 	for _, case in cases do
-		local found = Transcript.handoffs(case.command)
-		check("handoffs(" .. string.format("%q", case.command) .. ")", found[#found] == case.want, show(found))
+		local found = Transcript.shell_sends(case.command)
+		check("shell_sends(" .. string.format("%q", case.command) .. ")", found[#found] == case.want, show(found))
 	end
-	check("handoffs: fan-out keeps both targets", table.concat(Transcript.handoffs("tern send 8 text first; tern send 9 text second"), ",") == "8,9")
+	check("shell sends: fan-out keeps both targets", table.concat(Transcript.shell_sends("tern send 8 text first; tern send 9 text second"), ",") == "8,9")
 	-- A pasted blob is one long word: reading it takes linear time.
 	local blob = string.rep("a", 20000) .. "; tern run 55 x"
 	local began = os.clock()
-	local found = Transcript.handoffs(blob)
+	local found = Transcript.shell_sends(blob)
 	local took = os.clock() - began
-	check("handoffs: a 20 KB word stays linear", found[1] == 55 and took < 0.02, string.format("%.1f ms", took * 1000))
+	check("shell sends: a 20 KB word stays linear", found[1] == 55 and took < 0.02, string.format("%.1f ms", took * 1000))
 	check("prefix: NAME", Transcript.prefix("[PLAN session] do it") == "PLAN")
 	check("prefix: leading spaces", Transcript.prefix("  [OPS session] x") == "OPS")
 	check("prefix: nothing after the bracket", Transcript.prefix("[PLAN session]") == "PLAN")
@@ -202,7 +202,7 @@ do
 	}
 	local facts = Transcript.parse(1, entries, prev, 10)
 	check("oversized: a lost todo result makes progress unavailable, never the stale one", facts.progress ~= nil and facts.progress.unavailable == true and facts.progress.current == nil, show(facts.progress))
-	check("oversized: a lost prompt clears handoffs and prefix", facts.handoffs == nil and facts.prompt_from == nil)
+	check("oversized: a lost prompt clears messages and prefix", facts.handoffs == nil and facts.prompt_from == nil)
 	local only_reply = Transcript.parse(1, decode({ '{"gap":"line"}' }), prev, 10)
 	check("oversized: a lost reply preserves other facts", only_reply.progress ~= nil and only_reply.progress.current == "stale" and only_reply.handoffs ~= nil)
 end
@@ -232,7 +232,7 @@ do
 	check("final_text: that message's text", Transcript.final_text(pane) == "The totals now round half up and the totals suite passes.")
 	check("stop: how it ended", Transcript.stop(pane) == "stop" and Transcript.finished(pane) == true)
 	check("facts carry the time of the fold", facts.at == at(10, 5, 0))
-	check("no handoffs, dialog or prefix in an ordinary turn", facts.handoffs == nil and facts.dialog == nil and facts.prompt_from == nil)
+	check("no messages, dialog or prefix in an ordinary turn", facts.handoffs == nil and facts.dialog == nil and facts.prompt_from == nil)
 	check("no blocked reasons without a blocked task", #Transcript.blocked(pane) == 0)
 	check("another pane keeps nothing of this one", Transcript.tasks(12) == nil and Transcript.final_text(12) == nil and Transcript.finished(12) == false)
 
@@ -373,17 +373,18 @@ do
 	check("4 MiB: a todo result kept in front of a cut read counts", kept.progress ~= nil and kept.progress.unavailable == nil and kept.progress.total == 4, show(kept.progress))
 end
 
--- parse: handoffs ---------------------------------------------------------------
+-- parse: messages ---------------------------------------------------------------
 
 do
 	local pane = 5051
-	local header = "[handoff id: h_1; from: 4; title: ✓ Peer 世界; reply: yes; re: h-0]"
+	local header = "[simul_message id: h_1; from: 4; title: ✓ Peer 世界; reply: yes; re: h-0]"
 	local env = Transcript.envelope(header .. "\nDo the work")
 	check("envelope keeps readable title and correlation", env ~= nil and env.id == "h_1" and env.from_pane == 4
 		and env.from_title == "✓ Peer 世界" and env.expects_reply and env.reply_to == "h-0")
-	local notify = Transcript.envelope("[handoff id: notice; from: 5; title: ; reply: no; re: -]")
+	local notify = Transcript.envelope("[simul_message id: notice; from: 5; title: ; reply: no; re: -]")
+	check("the old Simul envelope is no longer routing metadata", Transcript.envelope("[handoff id: old; from: 5; title: ; reply: no; re: -]") == nil)
 	check("envelope accepts empty title and notification", notify ~= nil and notify.from_title == "" and not notify.expects_reply and notify.reply_to == nil)
-	local huge = Transcript.envelope("[handoff id: huge; from: 4; title: " .. string.rep("界", 100000) .. "; reply: no; re: -]\nTask")
+	local huge = Transcript.envelope("[simul_message id: huge; from: 4; title: " .. string.rep("界", 100000) .. "; reply: no; re: -]\nTask")
 	check("envelope clips parsed titles to 200 characters", huge ~= nil and utf8.len(huge.from_title) == 200
 		and string.sub(huge.from_title, -3) == "…")
 	for _, text in {
@@ -406,12 +407,12 @@ do
 			content = { { type = "toolCall", id = id, name = name, arguments = args } } })
 	end
 	local function result(id, failed, details)
-		return entry({ role = "toolResult", toolName = "handoff", toolCallId = id, isError = failed, details = details })
+		return entry({ role = "toolResult", toolName = "simul_message", toolCallId = id, isError = failed, details = details })
 	end
 	local facts = Transcript.parse(pane, { entry({ role = "user", content = header .. "\nDo the work" }),
-		call("send", "handoff", { to = "7", text = "Work", expects_reply = true, reply_to = "h_1" }) }, nil, 100)
+		call("send", "simul_message", { to = "7", text = "Work", expects_reply = true, reply_to = "h_1" }) }, nil, 100)
 	check("prompt projects envelope without legacy prefix", facts.prompt_env ~= nil and facts.prompt_env.id == "h_1" and facts.prompt_from == nil)
-	check("handoff call alone creates no edge", facts.handoffs == nil)
+	check("message call alone creates no edge", facts.handoffs == nil)
 	Transcript.adopt_feed(pane, { pid = 1, bound_at = 1, rev = 1,
 		turn = { working = true, started_at = 100 }, tools = {}, subagents = {} }, true)
 	local success = result("send", false, { id = "h_2", to = 7, expects_reply = true, reply_to = "h_1", future = {} })
@@ -420,14 +421,17 @@ do
 		and facts.handoffs[1].id == "h_2" and facts.handoffs[1].at == 100
 		and facts.handoffs[1].expects_reply == true and facts.handoffs[1].reply_to == "h_1")
 	facts = Transcript.parse(pane, { success }, facts, 106)
-	check("handoff id deduplicates result rereads", #facts.handoffs == 1)
+	check("message id deduplicates result rereads", #facts.handoffs == 1)
 	facts = Transcript.parse(pane, { call("bad", "handoff", { to = "8", text = "Work" }),
 		result("bad", true, { id = "h_3", to = 8, expects_reply = false }),
 		result("invalid", false, { id = "bad id", to = 8, expects_reply = false }) }, facts, 107)
 	check("failed and malformed results add no edges", #facts.handoffs == 1)
 	local orphan = Transcript.parse(5052, { result("lost", false, { id = "orphan", to = 9, expects_reply = false }) }, nil, 108)
 	check("successful result works when call is outside read", orphan.handoffs ~= nil and orphan.handoffs[1].id == "orphan")
-	local spawned = Transcript.parse(5053, { entry({ role = "toolResult", toolName = "spawn", toolCallId = "sp", isError = false,
+	local old = Transcript.parse(5099, { entry({ role = "toolResult", toolName = "handoff", toolCallId = "old", isError = false,
+		details = { id = "old", to = 21, expects_reply = true } }) }, nil, 109)
+	check("the old tool result does not record a delivery", old.handoffs == nil)
+	local spawned = Transcript.parse(5053, { entry({ role = "toolResult", toolName = "simul_spawn", toolCallId = "sp", isError = false,
 		details = { id = "sp_1", to = 21, expects_reply = true, spawn = true, reports_to = "parent" } }) }, nil, 109)
 	check("a spawn result is a hand with its reply wish", spawned.handoffs ~= nil and spawned.handoffs[1].id == "sp_1"
 		and spawned.handoffs[1].to == 21 and spawned.handoffs[1].expects_reply == true)
@@ -442,7 +446,7 @@ end
 -- A transcript read keeps a hand's receipt (`delivered`): the lead's turn
 -- took it, so the report counts while the feed is away.
 do
-	local kept = Transcript.parse(5071, { { type = "message", message = { role = "toolResult", toolName = "handoff", toolCallId = "r2",
+	local kept = Transcript.parse(5071, { { type = "message", message = { role = "toolResult", toolName = "simul_message", toolCallId = "r2",
 		isError = false, details = { id = "r2", to = 4, expects_reply = false, reply_to = "t1", delivered = true } } } }, nil, 1001)
 	check("a hand keeps the receipt that the receiver took it", kept.handoffs ~= nil and kept.handoffs[1].delivered == true)
 end
@@ -457,8 +461,8 @@ do
 	end
 	local facts = Transcript.parse(pane, {
 		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
-		entry({ role = "toolResult", toolName = "handoff", toolCallId = "h", isError = false, details = { id = "out_1", to = 7, expects_reply = true } }),
-		entry({ role = "user", content = "[handoff id: st_1; from: 4; title: Lead; reply: yes; re: -]\nCheck this", steering = true, timestamp = 1006000 }),
+		entry({ role = "toolResult", toolName = "simul_message", toolCallId = "h", isError = false, details = { id = "out_1", to = 7, expects_reply = true } }),
+		entry({ role = "user", content = "[simul_message id: st_1; from: 4; title: Lead; reply: yes; re: -]\nCheck this", steering = true, timestamp = 1006000 }),
 		entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Done" } }, timestamp = 1009000 }),
 	}, nil, 1010)
 	check("an agent's steer keeps the turn's start, sender and hands", facts.turn_started == 1000 and facts.prompt_env == nil
@@ -472,57 +476,57 @@ do
 	local aborted = Transcript.parse(5055, {
 		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
 		entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Done" } }, timestamp = 1009000 }),
-		entry({ role = "user", content = "[handoff id: st_2; from: 4; title: Lead; reply: no; re: -]\nStop", steering = true, timestamp = 1012000 }),
+		entry({ role = "user", content = "[simul_message id: st_2; from: 4; title: Lead; reply: no; re: -]\nStop", steering = true, timestamp = 1012000 }),
 		entry({ role = "assistant", stopReason = "aborted", content = {}, timestamp = 1013000 }),
 	}, nil, 1013)
 	check("an abort after a steer that followed a complete reply ends the turn", aborted.turn_at == 1013 and aborted.turn_started == 1000)
-	-- Simul 0.213.0: a handoff arrives as an agent's aside (no steering
+	-- Simul 0.213.0: a message arrives as an agent's aside (no steering
 	-- flag). While the turn works it joins that turn; with no turn working it
 	-- starts one. An agent's message without an envelope stays hidden.
 	local aside = Transcript.parse(5056, {
 		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
 		entry({ role = "assistant", stopReason = "toolUse", content = { { type = "toolCall", id = "r", name = "read", arguments = {} } }, timestamp = 1001000 }),
 		entry({ role = "toolResult", toolName = "read", toolCallId = "r", isError = false, timestamp = 1002000 }),
-		entry({ role = "user", content = "[handoff id: as_1; from: 4; title: Lead; reply: no; re: -]\n<handoff from-pane=\"4\" kind=\"message\">\nNote\n\nMore\n</handoff>", attribution = "agent", timestamp = 1003000 }),
+		entry({ role = "user", content = "[simul_message id: as_1; from: 4; title: Lead; reply: no; re: -]\n<simul-message from-pane=\"4\" kind=\"message\">\nNote\n\nMore\n</simul-message>", attribution = "agent", timestamp = 1003000 }),
 		entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Done" } }, timestamp = 1004000 }),
 		entry({ role = "user", content = "omp's own note", attribution = "agent", timestamp = 1005000 }),
 	}, nil, 1006)
 	check("an agent's aside while the turn works joins it", aside.turn_started == 1000 and aside.steers ~= nil and aside.steers[1].id == "as_1")
 	local next_turn = Transcript.parse(5056, {
-		entry({ role = "user", content = "[handoff id: as_2; from: 4; title: Lead; reply: yes; re: -]\n<handoff from-pane=\"4\" kind=\"request\">\nNote\n\nGo\n</handoff>", attribution = "agent", timestamp = 1007000 }),
+		entry({ role = "user", content = "[simul_message id: as_2; from: 4; title: Lead; reply: yes; re: -]\n<simul-message from-pane=\"4\" kind=\"request\">\nNote\n\nGo\n</simul-message>", attribution = "agent", timestamp = 1007000 }),
 	}, aside, 1007)
-	check("an agent's handoff with no turn working starts one", next_turn.turn_started == 1007 and next_turn.prompt_env ~= nil
+	check("an agent's message with no turn working starts one", next_turn.turn_started == 1007 and next_turn.prompt_env ~= nil
 		and next_turn.prompt_env.id == "as_2" and next_turn.steers == nil)
 end
 
 do
-	local lines = lines_of(handoffs)
+	local lines = lines_of(shell_sends)
 	local pane = 51
 	local f1 = Transcript.parse(pane, decode(lines, 1, 8), nil, at(12, 1, 0))
-	check("handoffs: every target of both commands survives", f1.handoffs ~= nil and #f1.handoffs == 3 and f1.handoffs[3].to == 44 and f1.handoffs[3].at == at(12, 0, 30), show(f1.handoffs))
-	check("handoff: the turn ended, and it ended with a handoff", f1.turn == "h008" and Transcript.finished(pane) == true)
-	check("handoff: the tool is the last call", f1.tool ~= nil and f1.tool.name == "bash")
+	check("shell sends: every target of both commands survives", f1.handoffs ~= nil and #f1.handoffs == 3 and f1.handoffs[3].to == 44 and f1.handoffs[3].at == at(12, 0, 30), show(f1.handoffs))
+	check("message: the turn ended, and it ended with a message", f1.turn == "h008" and Transcript.finished(pane) == true)
+	check("message: the tool is the last call", f1.tool ~= nil and f1.tool.name == "bash")
 
 	local f2 = Transcript.parse(pane, decode(lines, 9, 9), f1, at(12, 10, 0))
-	check("handoffs: a new prompt clears this turn's hands", f2.handoffs == nil and f2.prompt_from == "BUILD" and f2.turn_started == at(12, 10, 0), show(f2))
-	check("handoff: a prompt after the turn means it is not finished", Transcript.finished(pane) == false and f2.turn == "h008")
+	check("shell sends: a new prompt clears this turn's hands", f2.handoffs == nil and f2.prompt_from == "BUILD" and f2.turn_started == at(12, 10, 0), show(f2))
+	check("message: a prompt after the turn means it is not finished", Transcript.finished(pane) == false and f2.turn == "h008")
 
 	local f3 = Transcript.parse(pane, decode(lines, 10, 11), f2, at(12, 10, 15))
-	check("handoffs: quoted examples add nothing", f3.handoffs == nil)
+	check("shell sends: quoted examples add nothing", f3.handoffs == nil)
 
 	local f4 = Transcript.parse(pane, decode(lines, 12, 14), f3, at(12, 11, 0))
-	check("handoffs: a full CLI path adds the next turn's target", f4.handoffs ~= nil and #f4.handoffs == 1 and f4.handoffs[1].to == 45 and f4.handoffs[1].at == at(12, 10, 20) and f4.turn == "h014", show(f4.handoffs))
+	check("shell sends: a full CLI path adds the next turn's target", f4.handoffs ~= nil and #f4.handoffs == 1 and f4.handoffs[1].to == 45 and f4.handoffs[1].at == at(12, 10, 20) and f4.turn == "h014", show(f4.handoffs))
 
 	local f5 = Transcript.parse(pane, {}, f4, at(13, 10, 10))
-	check("handoffs: a turn's hands do not expire after an hour", f5.handoffs ~= nil and #f5.handoffs == 1 and f5.handoffs[1].at == at(12, 10, 20), show(f5.handoffs))
+	check("shell sends: a turn's hands do not expire after an hour", f5.handoffs ~= nil and #f5.handoffs == 1 and f5.handoffs[1].at == at(12, 10, 20), show(f5.handoffs))
 	local f6 = Transcript.parse(pane, {}, f5, at(14, 0, 0))
-	check("handoffs: the turn keeps its hands until a new prompt", f6.handoffs ~= nil and f6.handoffs[1].to == 45)
+	check("shell sends: the turn keeps its hands until a new prompt", f6.handoffs ~= nil and f6.handoffs[1].to == 45)
 
 	-- Reading the same entries again does not count them twice.
 	local again = Transcript.parse(pane, decode(lines, 12, 14), f4, at(12, 11, 30))
-	check("handoffs: rereading entries does not duplicate edges", again.handoffs ~= nil and #again.handoffs == 1, show(again.handoffs))
+	check("shell sends: rereading entries does not duplicate edges", again.handoffs ~= nil and #again.handoffs == 1, show(again.handoffs))
 
-	-- Every handoff remains, not only an hourly sample.
+	-- Every message remains, not only an hourly sample.
 	local many: { any } = {}
 	for i = 1, 70 do
 		table.insert(many, {
@@ -537,8 +541,8 @@ do
 		})
 	end
 	local capped = Transcript.parse(52, many, nil, at(15, 5, 0))
-	check("handoffs: more than sixty targets stay in turn order", capped.handoffs ~= nil and #capped.handoffs == 70 and capped.handoffs[1].at == at(15, 0, 1) and capped.handoffs[70].at == at(15, 0, 70))
-	check("handoffs: millisecond message timestamps convert to seconds", capped.handoffs ~= nil and capped.handoffs[70].to == 8)
+	check("shell sends: more than sixty targets stay in turn order", capped.handoffs ~= nil and #capped.handoffs == 70 and capped.handoffs[1].at == at(15, 0, 1) and capped.handoffs[70].at == at(15, 0, 70))
+	check("shell sends: millisecond message timestamps convert to seconds", capped.handoffs ~= nil and capped.handoffs[70].to == 8)
 end
 
 -- parse: prompt_from -------------------------------------------------------------
@@ -989,8 +993,8 @@ end
 
 do
 	local pane = 97
-	local lines = lines_of(handoffs)
-	-- The first turn of the handoffs sample ends with a handoff; then a prompt and
+	local lines = lines_of(shell_sends)
+	-- The first turn of the shell sends sample ends with a message; then a prompt and
 	-- a tool call in the next turn, a question open, a prefix set.
 	local before = Transcript.parse(pane, decode(lines, 1, 9), nil, at(12, 10, 5))
 	before = Transcript.parse(pane, {
@@ -1015,7 +1019,7 @@ do
 		'{"type":"message","id":"g3","timestamp":"2026-10-29T12:12:10.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Sent."}],"stopReason":"stop"}}',
 	}), before, at(12, 13, 0))
 	check(
-		"gap: entries after the gap rebuild the turn, the handoff and the tools",
+		"gap: entries after the gap rebuild the turn, the message and the tools",
 		rebuilt.turn == "g3" and rebuilt.turn_at == at(12, 12, 10) and rebuilt.handoffs ~= nil and rebuilt.handoffs[1].to == 55 and rebuilt.dialog == nil and #(Transcript.tools(pane) or {}) == 1 and Transcript.finished(pane) == true,
 		show(rebuilt)
 	)

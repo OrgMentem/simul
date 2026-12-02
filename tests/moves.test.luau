@@ -50,7 +50,7 @@ do
 	check("the facts given are left as they were",
 		facts.prompt_env.from_pane == 7 and env.from_pane == 2 and facts.handoffs[1].to == 7 and facts.lineage.parent_pane == 7)
 	check("parts that name no moved pane are shared", out.steers[2] == facts.steers[2] and out.handoffs[2] == facts.handoffs[2])
-	check("a handoff read as going to the new pane says so", out.handoffs[1].moved == true and facts.handoffs[1].moved == nil and out.handoffs[2].moved == nil)
+	check("a message read as going to the new pane says so", out.handoffs[1].moved == true and facts.handoffs[1].moved == nil and out.handoffs[2].moved == nil)
 end
 
 T.done()

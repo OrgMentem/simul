@@ -1,8 +1,8 @@
 -- Synthetic omp session lines of a driver agent that hands work to other
 -- agents with `tern run <pane>` and `tern send <pane>` in bash tool calls.
--- First turn: two handoffs (one command holds two). Second turn (new prompt at
+-- First turn: two messages (one command holds two). Second turn (new prompt at
 -- 12:10:00): a command that only looks like one ("intern run 5"), then a real
--- handoff through the Tern CLI's full path.
+-- message through the Tern CLI's full path.
 return [==[
 {"type":"message","id":"h001","timestamp":"2026-10-29T12:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"Ask the review agent and the build agent for their status."}],"attribution":"user"}}
 {"type":"message","id":"h002","timestamp":"2026-10-29T12:00:10.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"bash","arguments":{"command":"git status --short"}}],"stopReason":"toolUse"}}

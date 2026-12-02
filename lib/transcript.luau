@@ -3,7 +3,7 @@
 -- changed omp session file; this module builds the reader's argv, keeps the
 -- complete lines of its answer, and folds the decoded entries into `TurnFacts`
 -- (lib/contracts.luau): progress (lib/progress.luau), the last tool call, a
--- handoff (`tern run|send <pane>` in a bash tool call), the "[NAME session]"
+-- message (`tern run|send <pane>` in a bash tool call), the "[NAME session]"
 -- prompt prefix, an open omp `ask` dialog, and the turn id a reason keys on.
 -- Pure: no `tern` call at load time or anywhere else, so the plain `luau` CLI
 -- runs its tests.
@@ -142,7 +142,7 @@ index($0, "{\"type\":\"custom_message\"") == 1 {
   next
 }
 index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
-(index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\"") || index($0, "\"toolName\":\"handoff\"") || index($0, "\"toolName\":\"spawn\""))) {
+(index($0, "\"role\":\"toolResult\"") && (index($0, "\"toolName\":\"todo\"") || index($0, "\"toolName\":\"ask\"") || index($0, "\"toolName\":\"simul_message\"") || index($0, "\"toolName\":\"simul_spawn\""))) {
   c = (index($0, "\"role\":\"assistant\"") && (index($0, "\"name\":\"ask\"") || index($0, "tool.ask("))) ? ask_cap : cap
   if (length($0) > c) print substr($0, 1, c + 1); else print $0
   next
@@ -347,7 +347,7 @@ local SHELL_KEYWORDS: { [string]: boolean } = {
 -- `if`, `then`, `time` and the like) must be `tern` or a path ending in
 -- `/tern`. A `tern run 9` inside a quoted argument or after `echo` is text. The
 -- Every target in a shell line, in execution order.
-function Transcript.handoffs(command: string): { number }
+function Transcript.shell_sends(command: string): { number }
 	local found: { number } = {}
 	local words: { string } = {}
 	-- The word being read, as pieces joined once it ends: joining a string per
@@ -447,7 +447,7 @@ end
 function Transcript.envelope(text: string): C.PromptEnv?
 	local line = string.match(text, "^([^\n]*)") or ""
 	local id, pane, title, reply, re = string.match(line,
-		"^%[handoff id: ([A-Za-z0-9_-]+); from: (%d+); title: ([^;%]\r\n]*); reply: (%a+); re: ([A-Za-z0-9_-]+)%]\r?$")
+		"^%[simul_message id: ([A-Za-z0-9_-]+); from: (%d+); title: ([^;%]\r\n]*); reply: (%a+); re: ([A-Za-z0-9_-]+)%]\r?$")
 	if id == nil or (reply ~= "yes" and reply ~= "no") then return nil end
 	if title == nil or utf8.len(title) == nil then return nil end
 	local env = { id = id, from_pane = tonumber(pane), from_title = Progress.clip(title, 200),
@@ -455,19 +455,14 @@ function Transcript.envelope(text: string): C.PromptEnv?
 	return if Feed.prompt_env(env) then env :: C.PromptEnv else nil
 end
 
--- What a handoff prompt says, without its transport text: the body of its
--- <handoff> element (omp/FEED.md §9), also when a clip cut its end, else the
--- text after the envelope line and its "Answer with handoff(…)." line (Simul
--- before 0.213.0). Nil when the text has no envelope.
-function Transcript.handoff_body(text: string): string?
+-- The body of a Simul message, without the envelope or the opening and closing
+-- tags (omp/FEED.md §9). A clip can cut the closing tag. Nil without an envelope.
+function Transcript.message_body(text: string): string?
 	if Transcript.envelope(text) == nil then return nil end
 	local rest = string.match(text, "^[^\n]*\n(.*)$") or ""
-	local body = string.match(rest, "^<handoff [^\n]*>\n[^\n]*\n\n(.*)$")
+	local body = string.match(rest, "^<simul%-message [^\n]*>\n[^\n]*\n\n(.*)$")
 	if body ~= nil then
-		return string.match(body, "^(.*)\n</handoff>") or body
-	end
-	if string.match(string.match(rest, "^([^\n]*)") or "", "^Answer with handoff%([^\r\n]*%)%.\r?$") then
-		rest = string.match(rest, "^[^\n]*\n(.*)$") or ""
+		return string.match(body, "^(.*)\n</simul%-message>") or body
 	end
 	return rest
 end
@@ -1807,7 +1802,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		if type(gap) == "string" then
 			-- A cap left something out: a todo result may be gone.
 			if gap == "read" then
-				-- Bytes before this point are unseen: the turn, its text, handoff,
+				-- Bytes before this point are unseen: the turn, its text, message,
 				-- prefix, question and tool calls may be from before the gap. Entries
 				-- after the gap rebuild them.
 				facts.turn = nil
@@ -1910,9 +1905,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- (Simul before 0.213.0) at any point of the turn.
 			local taken = message.steering == true or (memo.working and message.attribution == "agent")
 			local steer = if taken and facts.turn_started ~= nil then Transcript.envelope(text) else nil
-			-- A handoff with no turn working starts a turn; any other message
+			-- A message with no turn working starts a turn; any other message
 			-- omp or an agent injected is a hidden message.
-			local handoff = message.attribution == "agent" and Transcript.envelope(text) ~= nil
+			local simul_message = message.attribution == "agent" and Transcript.envelope(text) ~= nil
 			if steer ~= nil then
 				local steers = facts.steers or {}
 				for i = #steers, 1, -1 do
@@ -1925,7 +1920,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				-- works again, so an abort that follows ends it.
 				memo.working = true
 				went_on(fold, "agent")
-			elseif message.synthetic == true or (message.attribution == "agent" and not handoff) then
+			elseif message.synthetic == true or (message.attribution == "agent" and not simul_message) then
 				went_on(fold, if message.attribution == "agent" then "agent" else "custom")
 			else
 				prompted(text, at)
@@ -2000,13 +1995,13 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 						end
 						if name == "bash" and type(part.arguments) == "table" and type(part.arguments.command) == "string" then
 							local hands: { C.Hand } = {}
-							for _, to in Transcript.handoffs(part.arguments.command) do
+							for _, to in Transcript.shell_sends(part.arguments.command) do
 								local hand = { to = to, at = at }
 								table.insert(hands, hand)
 								handed(hand)
 							end
 							if type(part.id) == "string" then memo.pending_hands[part.id] = hands end
-						elseif name == "handoff" and type(part.id) == "string" and type(part.arguments) == "table" then
+						elseif name == "simul_message" and type(part.id) == "string" and type(part.arguments) == "table" then
 							local args = part.arguments
 							local to = if type(args.to) == "string" and string.match(args.to, "^%d+$") then tonumber(args.to) else nil
 							local hand = { to = to, at = at, expects_reply = if args.expects_reply == nil then false else args.expects_reply,
@@ -2098,13 +2093,13 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			local call_id = message.toolCallId
 			local pending = if type(call_id) == "string" then memo.pending_hands[call_id] else nil
 			if message.isError ~= true then
-				if message.toolName == "handoff" or message.toolName == "spawn" then
+				if message.toolName == "simul_message" or message.toolName == "simul_spawn" then
 					local details = message.details
 					if type(details) == "table" then
 						local hand = { to = details.to, at = if pending and pending[1] then pending[1].at else at,
 							id = details.id, expects_reply = details.expects_reply, reply_to = details.reply_to,
 							delivered = if details.delivered == true then true else nil }
-						if Feed.hand(hand) and Feed.handoff_id(hand.id) and type(hand.expects_reply) == "boolean" then
+						if Feed.hand(hand) and Feed.message_id(hand.id) and type(hand.expects_reply) == "boolean" then
 							handed(hand :: C.Hand)
 						end
 					end

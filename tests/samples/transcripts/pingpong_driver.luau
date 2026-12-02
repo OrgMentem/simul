@@ -7,7 +7,7 @@
 --   09:04:10) and ends its turn; the worker's reply opens its next turn
 --   (09:02:02, 09:03:31, 09:05:01). In round 3 the planner's turn ends three
 --   seconds before the worker's prompt arrives.
---   09:05:40 the planner's turn ends WITHOUT a handoff (it asks the user a question).
+--   09:05:40 the planner's turn ends WITHOUT a message (it asks the user a question).
 --   09:20:00 the user answers; the planner hands work to the worker again (09:20:30)
 --   while the worker hands work back to it (pingpong_worker.luau, 09:20:35): both
 --   turns end with no prompt arriving, a crossed stop.

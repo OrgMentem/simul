@@ -62,12 +62,12 @@ local function step(agents, ledger, now)
 	return saved, placed, list
 end
 
--- Handoff alone is not an await. No prefix is required for a taken message.
+-- Message alone is not an await. No prefix is required for a taken message.
 do
 	local agents = { agent(1, "idle", 10, "ROOT", { { to = 2, at = 20 } }, "done"), agent(2, "working", 21, "WORKER") }
 	local saved, placed, list = step(agents, nil, 30)
 	check("one-way sender stays in needs", placed[1].lane == "needs")
-	check("a one-way handoff after its sender's turn forms no crew", #list.crews == 0 and agents[2].prompt_sender == 1)
+	check("a one-way message after its sender's turn forms no crew", #list.crews == 0 and agents[2].prompt_sender == 1)
 	agents[1].reason.kind = "awaits"
 	local _, waiting = step(agents, saved, 30)
 	check("explicit await waits on a working receiver", waiting[1].lane == "working" and waiting[1].under == 2)
@@ -97,10 +97,10 @@ do
 	local saved, placed = step(agents, nil, 30)
 	check("same-turn live driver holds an ordinary receiver", placed[2].lane == "working" and placed[2].under == 1)
 	agents[1].state, agents[1].lane = "idle", "needs"
-	check("pending classification keeps the handoff", #L.read(step(agents, saved, 39)) == 1)
+	check("pending classification keeps the message", #L.read(step(agents, saved, 39)) == 1)
 	agents[1].reason = { kind = "done", source = "rules" }
 	local ended, released = step(agents, saved, 40)
-	check("ended one-way handoff closes", #L.read(ended) == 0 and released[2].lane == "needs")
+	check("ended one-way message closes", #L.read(ended) == 0 and released[2].lane == "needs")
 	agents[1].state, agents[1].reason = "working", { kind = "awaits", source = "rules" }
 	local _, silent = step(agents, nil, 40)
 	check("silent finish beats a live driver", silent[2].lane == "needs" and silent[2].kind == "unanswered")
@@ -126,7 +126,7 @@ for _, target in { 1, 2 } do
 	local closed = step(agents, saved, 51)
 	check("direct prompt closes endpoint " .. target, #L.read(closed) == 0)
 	local again = step(agents, closed, 52)
-	check("closed handoff does not resurrect on next poll " .. target, #L.read(again) == 0)
+	check("closed message does not resurrect on next poll " .. target, #L.read(again) == 0)
 end
 for _, state in { "dismissed", "exited", "missing" } do
 	local agents = { agent(1, "idle", 10, "ROOT", { { to = 2, at = 20 } }, "awaits"), agent(2, "working", 21, "WORKER") }
@@ -186,7 +186,7 @@ do
 	local agents = { agent(1, "idle", 10, "SCOUT", { { to = 2, at = 20 } }, "done"),
 		agent(2, "idle", 21, "WRITER", { { to = 3, at = 30 } }, "done"), agent(3, "working", 31, "EDITOR") }
 	local saved, placed, list = step(agents, nil, 40)
-	check("pipeline closes upstream handoff and keeps the one-way edge out of crews", #L.read(saved) == 1 and #list.crews == 0)
+	check("pipeline closes upstream message and keeps the one-way edge out of crews", #L.read(saved) == 1 and #list.crews == 0)
 	check("pipeline does not invent waits", placed[1].lane == "needs" and placed[2].lane == "needs")
 	local ring = { agent(1, "idle", 10, "ONE", { { to = 2, at = 20 } }, "awaits"),
 		agent(2, "idle", 10, "TWO", { { to = 3, at = 20 } }, "awaits"), agent(3, "idle", 10, "THREE", { { to = 1, at = 20 } }, "awaits") }
@@ -330,7 +330,7 @@ do
 	agents[2].prompt_from = "OLD"
 	agents[4].prompt_from, agents[4].prompt_env = "OLD", envelope("mixed", 3, false)
 	local saved, placed, list = step(agents, nil, 101)
-	check("old and new handoffs coexist in one ledger", #L.read(saved) == 2)
+	check("old and new messages coexist in one ledger", #L.read(saved) == 2)
 	check("legacy matching remains intact beside exact matching", agents[2].prompt_sender == 1 and agents[4].prompt_sender == 3)
 	check("only the legacy sender inherits the judge's wait", placed[1].lane == "working" and placed[3].lane == "needs")
 end
@@ -608,7 +608,7 @@ do
 	check("an answer to a question with no task stays unknown", follow_up(true, reply).lane == "needs")
 end
 
--- The handoff's receipt says the lead's turn took the report: that is enough,
+-- The message's receipt says the lead's turn took the report: that is enough,
 -- also when no read of the lead's feed ever showed it (the lead went on to
 -- your prompt in between and is idle again). Without the receipt the report
 -- reads as not taken.
@@ -641,12 +641,12 @@ do
 	check("a window without the lead idles a worker whose report the host kept", placed[2].lane == "idle")
 end
 
-check("phrase rules recognize an explicit awaited handoff", Reasons.rules({ { text = "I handed the key check to VAULT and wait for its answer." } }, {}).kind == "awaits")
-check("handoff words alone never imply await", Reasons.rules({ { text = "I handed the key check to VAULT." } }, {}).kind == "done")
+check("phrase rules recognize an explicit awaited message", Reasons.rules({ { text = "I handed the key check to VAULT and wait for its answer." } }, {}).kind == "awaits")
+check("message words alone never imply await", Reasons.rules({ { text = "I handed the key check to VAULT." } }, {}).kind == "done")
 check("phrase rules reject an explicit refusal to wait", Reasons.rules({ { text = "I handed the check to VAULT but do not wait for its answer." } }, {}).kind == "done")
 -- A classifier `awaits` is about a build, a review or a person as often as an
--- agent. With no handoff in the turn there is no edge to wait on: the agent
--- stays in needs you and nothing nests; with a handoff that has no id it
+-- agent. With no message in the turn there is no edge to wait on: the agent
+-- stays in needs you and nothing nests; with a message that has no id it
 -- still stands for the wait on that receiver, as the judge's did.
 do
 	local function classified(hands, kind)
@@ -656,17 +656,17 @@ do
 	end
 	local no_hand = classified(nil, "awaits")
 	local saved, placed, list = step(no_hand, nil, 30)
-	check("a classified wait on a build or a person with no handoff nests nothing", #L.read(saved) == 0 and #list.crews == 0
+	check("a classified wait on a build or a person with no message nests nothing", #L.read(saved) == 0 and #list.crews == 0
 		and placed[1].lane == "needs" and placed[1].under == nil and placed[2].lane == "working" and placed[2].under == nil)
 	local handed = classified({ { to = 2, at = 20 } }, "awaits")
 	local _, waiting, crewed = step(handed, nil, 30)
-	check("a classified wait still stands for an older handoff without an id", waiting[1].lane == "working" and waiting[1].under == 2)
+	check("a classified wait still stands for an older message without an id", waiting[1].lane == "working" and waiting[1].under == 2)
 	local reported = classified({ { to = 2, at = 20 } }, "done")
 	local _, quiet = step(reported, nil, 30)
-	check("a classified report with a handoff does not wait", quiet[1].lane == "needs" and quiet[1].under == nil)
+	check("a classified report with a message does not wait", quiet[1].lane == "needs" and quiet[1].under == nil)
 	local asked = classified({ { to = 2, at = 20 } }, "asks")
 	local _, ask = step(asked, nil, 30)
-	check("a classified request with a handoff does not wait", ask[1].lane == "needs" and ask[1].under == nil)
+	check("a classified request with a message does not wait", ask[1].lane == "needs" and ask[1].under == nil)
 end
 -- Crews come from reports-to by omp session (CONTEXT.md: crew, loose child,
 -- leave crew, cancelled message).
@@ -852,13 +852,13 @@ do
 	ledger = carried
 	L.publish(api, { [1] = lead, [3] = { at = 32, turn_started = 32, omp_session = "s9" } }, states, { [1] = true, [3] = true }, 32, nil, {}, { [3] = true })
 	check("a carried edge to a pane that runs another session goes", exact(ledger, "late") == nil and exact(ledger, "own") ~= nil)
-	-- A handoff the host first read after its receiver moved: Moves.facts
+	-- A message the host first read after its receiver moved: Moves.facts
 	-- named the new pane, and the edge goes the same way.
 	ledger = nil
 	local sender = { at = 32, turn = "x", turn_at = 31, turn_started = 30, omp_session = "s1",
 		handoffs = Moves.facts({ handoffs = { { to = 2, at = 31, id = "fresh", expects_reply = true } } } :: any, { [2] = 3 }).handoffs }
 	L.publish(api, { [1] = sender, [3] = { at = 32, turn_started = 20, omp_session = "s2" } }, states, { [1] = true, [3] = true }, 32)
-	check("an edge made from a handoff read as going to the new pane is marked", exact(ledger, "fresh") ~= nil and exact(ledger, "fresh").moved == true)
+	check("an edge made from a message read as going to the new pane is marked", exact(ledger, "fresh") ~= nil and exact(ledger, "fresh").moved == true)
 	-- The host no longer reads pane 2 as pane 3 then (Moves.read leaves the move out).
 	sender = table.clone(sender)
 	sender.handoffs = { { to = 2, at = 31, id = "fresh", expects_reply = true } }

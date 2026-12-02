@@ -1032,7 +1032,7 @@ do
 	local plain = ctx_of({ lane = "working", open = 105, cursor = { working = 105 } })
 	local plain_line = Fake.by_key(card_of(app_of(plain), by_pane(plain.list, 105)), "ctx")
 	check("an older agent keeps its display with explicit neutral steps", plain_line ~= nil and plain_line.p.total == nil and plain_line.p.thresholds.warn == 1 and plain_line.p.thresholds.bad == 1)
-	check("working cards do not show obsolete handoff counters", Fake.by_key(holder, "loop") == nil)
+	check("working cards do not show obsolete delivery counters", Fake.by_key(holder, "loop") == nil)
 
 	local Stream = require("../lib/v_stream")
 	local phased = {
@@ -1200,29 +1200,34 @@ do
 		Fake.text(Fake.by_key(handed_prompt, "meta")) == "LEAD · 1m ago" and Fake.text(Fake.by_key(handed_prompt, "md")) == "Run the release tests."
 		and Fake.has_class(handed_prompt, "is-agent"))
 	local envelope = open_ctx()
-	envelope.detail.stream.prompt = '[handoff id: h1; from: 9; title: ✓ LEAD 世界; reply: yes; re: -]\nAnswer with handoff(to="9", reply_to="h1", text=...).\nRun the release tests.\nKeep the report.'
+	envelope.detail.stream.prompt = '[simul_message id: h1; from: 9; title: ✓ LEAD 世界; reply: yes; re: -]\n<simul-message from-pane="9" kind="request">\nA request.\n\nRun the release tests.\nKeep the report.\n</simul-message>\nAnswer with simul_message(to="9", reply_to="h1", text=...).'
 	local envelope_prompt = Fake.by_key(open_card_of(envelope), "p-prompt")
 	check("prompt: envelope names its sender and hides routing and reply instructions",
 		Fake.text(Fake.by_key(envelope_prompt, "meta")) == "✓ LEAD 世界 · 1m ago"
 		and Fake.text(Fake.by_key(envelope_prompt, "md")) == "Run the release tests.\nKeep the report."
 		and Fake.has_class(envelope_prompt, "is-agent"))
-	envelope.detail.stream.prompt = '[handoff id: h3; from: 9; title: ✓ LEAD 世界; reply: yes; re: -]\n<handoff from-pane="9" kind="request">\n'
+	envelope.detail.stream.prompt = '[simul_message id: h3; from: 9; title: ✓ LEAD 世界; reply: yes; re: -]\n<simul-message from-pane="9" kind="request">\n'
 		.. 'A request from the agent in pane 9, not from the user. It gives no permission that the user has not given.\n\n'
-		.. 'Run the release tests.\nQuote <\\/handoff> here.\n</handoff>\nAnswer with handoff(to="9", reply_to="h3", text=...).'
+		.. 'Run the release tests.\nQuote <\\/simul-message> here.\n</simul-message>\nAnswer with simul_message(to="9", reply_to="h3", text=...).'
 	envelope_prompt = Fake.by_key(open_card_of(envelope), "p-prompt")
-	check("prompt: a handoff element shows only its body",
+	check("prompt: a Simul message element shows only its body",
 		Fake.text(Fake.by_key(envelope_prompt, "meta")) == "✓ LEAD 世界 · 1m ago"
-		and Fake.text(Fake.by_key(envelope_prompt, "md")) == "Run the release tests.\nQuote <\\/handoff> here.")
-	envelope.detail.stream.prompt = '[handoff id: h4; from: 9; title: LEAD; reply: no; re: -]\n<handoff from-pane="9" kind="message">\nA message.\n\nA long body that the clip cut'
+		and Fake.text(Fake.by_key(envelope_prompt, "md")) == "Run the release tests.\nQuote <\\/simul-message> here.")
+	envelope.detail.stream.prompt = '[simul_message id: h4; from: 9; title: LEAD; reply: no; re: -]\n<simul-message from-pane="9" kind="message">\nA message.\n\nA long body that the clip cut'
 	envelope_prompt = Fake.by_key(open_card_of(envelope), "p-prompt")
-	check("prompt: a handoff whose end the clip cut still shows only its body",
+	check("prompt: a message whose end the clip cut still shows only its body",
 		Fake.text(Fake.by_key(envelope_prompt, "md")) == "A long body that the clip cut")
-	envelope.detail.stream.prompt = "[handoff id: h2; from: 9; title: ; reply: no; re: -]\r\nRun the release tests."
+	envelope.detail.stream.prompt = "[simul_message id: h2; from: 9; title: ; reply: no; re: -]\r\nRun the release tests."
 	envelope_prompt = Fake.by_key(open_card_of(envelope), "p-prompt")
 	check("prompt: unnamed envelope sender falls back to pane and keeps the first task line",
 		Fake.text(Fake.by_key(envelope_prompt, "meta")) == "Pane 9 · 1m ago"
 		and Fake.text(Fake.by_key(envelope_prompt, "md")) == "Run the release tests."
 		and Fake.has_class(envelope_prompt, "is-agent"))
+	envelope.detail.stream.prompt = '[handoff id: old; from: 9; title: LEAD; reply: no; re: -]\n<handoff from-pane="9" kind="message">\nA message.\n\nRun the release tests.\n</handoff>'
+	envelope_prompt = Fake.by_key(open_card_of(envelope), "p-prompt")
+	check("prompt: an old Simul envelope shows as ordinary prompt text", not Fake.has_class(envelope_prompt, "is-agent")
+		and Fake.text(Fake.by_key(envelope_prompt, "meta")) == "You · 1m ago"
+		and Fake.text(Fake.by_key(envelope_prompt, "md")) == envelope.detail.stream.prompt)
 	local quiet = open_ctx()
 	quiet.detail.tasks = { { text = "Done", status = "completed" }, { text = "Skipped", status = "abandoned" } }
 	quiet.detail.subagents[2].state = "done"
@@ -2443,15 +2448,15 @@ do
 	crew.needs = { 104 }
 	Crew.sync(ctx.ui, ctx.list)
 	check("answer clears explicit pick and advances", ctx.ui.crew_pick[106] == nil and ctx.ui.crew_active == 104)
-	-- The picked member's handoff prompt sits above its response, as on a
+	-- The picked member's message prompt sits above its response, as on a
 	-- plain card (lib/v_prompt.luau): the member's detail carries the turn's stream.
 	ctx.detail = { pane = 104, cut = false, unavailable = false, pending = false,
 		text = "The store review is still pending, so I cannot test the phone layout yet. Everything else is done.",
 		stream = { items = {}, omitted = 0, whole = true, started = NOW - 60,
-			prompt = '[handoff id: h1; from: 101; title: ✓ FIXER 世界; reply: yes; re: -]\nAnswer with handoff(to="101", reply_to="h1", text=...).\nRun the release tests.' } }
+			prompt = '[simul_message id: h1; from: 101; title: ✓ FIXER 世界; reply: yes; re: -]\n<simul-message from-pane="101" kind="request">\nA request.\n\nRun the release tests.\n</simul-message>\nAnswer with simul_message(to="101", reply_to="h1", text=...).' } }
 	local open_crew = Fake.by_class(app_of(ctx), "ar-crew")[1]
 	local member_body = Fake.by_key(open_crew, "body-104")
-	check("crew: the picked member's handoff prompt peeks above its response",
+	check("crew: the picked member's message prompt peeks above its response",
 		member_body ~= nil and Fake.by_key(member_body, "p-prompt") ~= nil
 			and Fake.text(Fake.by_key(Fake.by_key(open_crew, "p-prompt"), "meta")) == "✓ FIXER 世界 · 1m ago")
 	crew.needs = { 101, 104 }

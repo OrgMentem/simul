@@ -513,8 +513,8 @@ function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
 	-- answers a wait (Reasons.WAKES) ends it: the awaits rule reads only the
 	-- replies from the last one such a message made omp write. The kinds name
 	-- neither the sender nor the job, so a message from one of two receivers,
-	-- or from an unrelated agent, also ends the wait. Only a handoff with no id
-	-- takes its wait from this kind (lib/links.luau); the handoff tool's own
+	-- or from an unrelated agent, also ends the wait. Only a message with no id
+	-- takes its wait from this kind (lib/links.luau); the `simul_message` tool's own
 	-- `expects_reply` decides the rest.
 	local from = 1
 	for i = 2, #turn do

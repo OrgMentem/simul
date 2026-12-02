@@ -430,7 +430,7 @@ do
 	local stopped = row_at(stopped_root, 1, 1)
 	local stopped_chips = if stopped then Fake.by_class(stopped, "ar-reason") else {}
 	check(
-		"row: unanswered work has a chip with its own glyph (a handoff state is muted in the signal palette)",
+		"row: unanswered work has a chip with its own glyph (a message state is muted in the signal palette)",
 		#stopped_chips == 1 and Fake.has_class(stopped_chips[1], "is-t-mute") and state_of(stopped :: Fake.Node) == "unanswered"
 	)
 	local asking = row_at(sample_root, i_of("ledger-app"), 101)

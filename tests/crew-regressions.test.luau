@@ -34,7 +34,7 @@ do
 	agents[1].hands = { { to = 2, at = 20 } }
 	local resolved = L.prepare(agents, ledger)
 	local edges = L.reconcile(agents, L.read(ledger), 30)
-	check("1 delayed handoff resolves the same receiving turn", resolved["2"].from == 1 and #edges == 1)
+	check("1 delayed message resolves the same receiving turn", resolved["2"].from == 1 and #edges == 1)
 	local nextLedger = saved(edges, resolved)
 	agents[2].turn_started = 40
 	local prompted = L.prepare(agents, nextLedger)
@@ -79,7 +79,7 @@ do
 	check("3 unmatched crews leave no stale crew metadata", missing and #missing.list.agents == 0 and #(missing.list.crews or {}) == 0)
 end
 
--- 4. The host must match the named sender, not the newest competing handoff.
+-- 4. The host must match the named sender, not the newest competing message.
 do
 	local ledger
 	local values = {}

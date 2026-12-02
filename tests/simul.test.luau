@@ -463,7 +463,7 @@ end
 
 -- Where the cache does not decide (cold or unknown), the reason does: a
 -- question open in the pane, then asks, offers, blocked or failed, a failed
--- handoff or a wait on someone else, then done or finished; longest wait first within each.
+-- message or a wait on someone else, then done or finished; longest wait first within each.
 -- A warm cache still goes first, by its deadline, whatever its reason.
 do
 	local now = 10000
@@ -1740,7 +1740,7 @@ do
 	end
 end
 
--- Crew placement controls attention; a handoff alone does not imply waiting.
+-- Crew placement controls attention; a message alone does not imply waiting.
 do
 	local a = agent(1, "idle", 30, { from = "working", turn_started = 10, hands = { { to = 2, at = 20 } } })
 	local b = agent(2, "working", 21, { turn_started = 21 })

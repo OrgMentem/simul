@@ -18,7 +18,7 @@
 --    window restarts it from there.
 -- 4. Turn facts. One bounded reader process per changed transcript
 --    (`lib/transcript.luau`) gives its new candidate lines; the facts folded
---    from them (to-do progress, the last tool, handoffs between agents, an open
+--    from them (to-do progress, the last tool, messages between agents, an open
 --    question, the finished turn) go to `tern.kv` (`turns_v2`). A finished turn
 --    gets its reason from the classifier's omp child (`lib/gateway.luau`), else from phrase rules
 --    (`lib/reasons.luau`).
@@ -926,10 +926,10 @@ local TRIM_LEVELS = 7
 -- Stores `turns_v2` when the facts changed, at most every TICK_MS, under
 -- LIMIT.turns_bytes. When the encoded value is over it, the least useful facts
 -- go first, one level at a time over the panes whose transcript changed longest
--- ago: the handoff times and the turn's text (cards then show Tern's last
+-- ago: the message times and the turn's text (cards then show Tern's last
 -- message), the last tool, the to-do detail (the counts stay), the dialog's
 -- options, the reason's sentence, the prompt prefix, the progress. The turn,
--- its time, the handoff, the dialog's question and the reason's kind stay. A
+-- its time, the message, the dialog's question and the reason's kind stay. A
 -- value still over then loses whole panes, oldest first.
 --
 -- Each pane is encoded once per level, and the value's size is the sum of its

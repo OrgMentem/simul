@@ -73,9 +73,9 @@ SENTENCE_RULES = [
 # reader can tell a split from a fair use.
 CONTEXT_ONLY = {
     ("You", "owner"): "a file's owner",
-    ("New agent", "spawn"): "an agent spawns; the noun names omp's tool",
+    ("New agent", "spawn"): "an agent can spawn another agent; you open a new agent",
     ("Parent", "root"): "folder roots, a root process",
-    ("Child", "spawn"): "the noun names omp's tool and its spawns",
+    ("Child", "spawn"): "a spawn is the act of opening a child, not the child",
     ("Subagent", "child"): "a crew term of its own",
     ("Subagent", "worker"): "a crew term of its own",
     ("Job", "run"): "a verb everywhere",

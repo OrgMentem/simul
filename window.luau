@@ -1446,7 +1446,7 @@ local function read_turns(): Contracts.Turns?
 	return require("./lib/store").get(tern, Contracts.TURNS_KEY)
 end
 
--- Copies handoffs and prompt provenance onto each agent for crew placement,
+-- Copies messages and prompt provenance onto each agent for crew placement,
 -- and returns the facts of this window's own panes for
 -- the list. The host keys them by this machine's panes, like the cache, so a
 -- remote pane that shares an id with a local one gets none.

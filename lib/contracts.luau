@@ -206,7 +206,7 @@ Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 
 -- Transcript facts per pane. Writer: the host half.
 Contracts.TURNS_KEY = "turns_v2"
-Contracts.LINKS_KEY = "links_v1" -- open handoffs by sender; host is the only writer
+Contracts.LINKS_KEY = "links_v1" -- open messages by sender; host is the only writer
 Contracts.CLASSIFIER_KEY = "classifier_v1" -- the classifier's last failure (ClassifierFailure); host is the only writer, deleted after an answer
 Contracts.CLASSIFY_STATS_KEY = "classifier_stats_v1" -- the classifier's last calls (ClassifyStats); host is the only writer
 Contracts.CLASSIFY_STATS_N = 20
@@ -965,7 +965,7 @@ export type Step = { lead: string?, since: number?, fails: number?, files: numbe
 -- What a running `wait` call waits for (user, 2026-11-30: "Using wait" is
 -- opaque): the subagents and omp background jobs that run, or ended since the
 -- call began; `doing` is a running subagent's last call in plain words. `reply`:
--- a handoff of this turn expects a reply. omp's `wait` takes no input, so this
+-- a message of this turn expects a reply. omp's `wait` takes no input, so this
 -- is everything that can wake it, not what the call names.
 export type WaitSub = { name: string, state: string, doing: string? }
 export type WaitJob = { label: string, status: string, caption: string? }
@@ -1033,7 +1033,7 @@ export type Job = { id: string, kind: string?, label: string, command: string?, 
 export type PromptEnv = { id: string, from_pane: number, from_title: string, expects_reply: boolean, reply_to: string? }
 -- Who spawned an omp session and whom it reports to (CONTEXT.md: spawn,
 -- reports to), from the session's newest `tern-radar-lineage` entry (the
--- spawn tool's; omp/FEED.md `lineage`). `parent_session` names the parent by
+-- `simul_spawn` tool's; omp/FEED.md `lineage`). `parent_session` names the parent by
 -- its omp session id, so a parent that resumed in another pane is still found.
 export type ReportsTo = "parent" | "user"
 export type Lineage = { parent_session: string, parent_pane: number, reports_to: ReportsTo, spawn_id: string, at: number }
@@ -1041,7 +1041,7 @@ export type Lineage = { parent_session: string, parent_pane: number, reports_to:
 -- choice and when, and the lead's messages your leaves cancelled. A choice
 -- older than the session's lineage does not count.
 export type Report = { reports_to: ReportsTo, at: number, cancelled: { string }? }
--- `delivered`: the receiver's turn took it (the handoff's receipt, omp/FEED.md `turn.hands`).
+-- `delivered`: the receiver's turn took it (the message's receipt, omp/FEED.md `turn.hands`).
 export type Hand = { to: number, at: number, id: string?, expects_reply: boolean?, reply_to: string?, delivered: boolean? }
 export type Edge = { from: number, to: number, at: number, awaits: boolean, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Ledger = { schema: number, panes: { [string]: { Edge } } }
@@ -1380,7 +1380,7 @@ export type TurnFacts = {
 	tool: Tool?,
 	step: Step?,
 	turn_started: number?, -- epoch s of the current/last prompt
-	handoffs: { Hand }?, -- every handoff in this turn, oldest first
+	handoffs: { Hand }?, -- every Simul delivery in this turn, oldest first (persisted key)
 	prompt_from: string?, -- NAME from a "[NAME session]" prompt prefix
 	prompt_env: PromptEnv?, -- the envelope of the prompt that began the turn
 	-- Another agent's messages that omp took while this turn ran (`steering`,

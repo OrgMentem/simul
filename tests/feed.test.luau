@@ -76,7 +76,7 @@ do
 	local value = extended()
 	value.turn.prompt_env.future = {}
 	value.turn.hands[1].future = {}
-	check("handoff additions accept unknown fields", Feed.validate(value, PATH) ~= nil)
+	check("message additions accept unknown fields", Feed.validate(value, PATH) ~= nil)
 	local facts = Feed.facts(value, NOW)
 	check("prompt envelope projects unchanged", facts.prompt_env == value.turn.prompt_env)
 	check("hand metadata projects unchanged", facts.handoffs[1].id == "h_2" and facts.handoffs[1].expects_reply == false and facts.handoffs[1].reply_to == "h_1")
@@ -105,7 +105,7 @@ do
 	for i, mutate in invalid do
 		local bad = extended()
 		mutate(bad)
-		check("invalid handoff addition rejects " .. i, Feed.validate(bad, PATH) == nil)
+		check("invalid message addition rejects " .. i, Feed.validate(bad, PATH) == nil)
 	end
 	value.turn.prompt_env.id = string.rep("a", 64)
 	value.turn.prompt_env.reply_to = nil
@@ -292,8 +292,8 @@ local malformed = {
 	{ "step index", function(v) v.step.index = {} end },
 	{ "turn shape", function(v) v.turn = {} end },
 	{ "turn text", function(v) v.turn.say = {} end },
-	{ "handoff destination", function(v) v.turn.hands[1].to = "7" end },
-	{ "handoff time", function(v) v.turn.hands[1].at = "now" end },
+	{ "message destination", function(v) v.turn.hands[1].to = "7" end },
+	{ "message time", function(v) v.turn.hands[1].at = "now" end },
 	{ "array object", function(v) v.turn.hands = { bad = 1 } end },
 	{ "array hole", function(v) v.turn.hands = { [1] = { to = 7, at = 985 }, [3] = { to = 8, at = 986 } } end },
 	{ "last shape", function(v) v.turn.last = 3 end },

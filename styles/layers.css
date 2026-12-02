@@ -113,7 +113,7 @@
 /* A phone's sheet has three boxes per fact (Header, Row, Start): the fact's name keeps the room, its example goes. */
 .ar-lsheet .ar-lvx { display: none; }
 /* Health and Context (0.198.0, lib/health_layers.luau): a layer's action buttons, items under a folder, a stacked bar with a
-   mark and its legend, and area groups in a layer card. `.ar-lacts .x.x` (0,3,0) wins over Tern's button reset (0,2,1);
+   mark and its legend, and sphere groups in a layer card. `.ar-lacts .x.x` (0,3,0) wins over Tern's button reset (0,2,1);
    `.ar-app .ar-litem.ar-litem` matches `.ar-app .ar-prow.ar-prow` (projects.css) and comes later. */
 .ar-lacts { display: flex; max-width: 100%; flex-wrap: wrap; gap: 4px; }
 .ar-lrow, .ar-lline:not(.ar-lbar), .ar-litem { flex-wrap: wrap; }
@@ -128,8 +128,8 @@
 .ar-lblock { display: flex; flex-direction: column; }
 .ar-app .ar-litem.ar-litem { min-height: 30px; padding-left: 36px; border-top: 0; font-size: 12px; }
 .ar-litem-b { display: flex; flex: 1 1 120px; flex-direction: column; min-width: 0; }
-.ar-litem-b > *, .ar-lrow-name, .ar-lseg-l, .ar-lact-l, .ar-lcard-n, .ar-lvl, .ar-lvx, .ar-lvname, .ar-larea-w, .ar-ldot-l, .ar-lstats .sf-stats > * > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ar-litem-s, .ar-llegend, .ar-larea-w { font-size: 11px; color: var(--t3); }
+.ar-litem-b > *, .ar-lrow-name, .ar-lseg-l, .ar-lact-l, .ar-lcard-n, .ar-lvl, .ar-lvx, .ar-lvname, .ar-lsphere-w, .ar-ldot-l, .ar-lstats .sf-stats > * > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-litem-s, .ar-llegend, .ar-lsphere-w { font-size: 11px; color: var(--t3); }
 /* An item's lead (lib/v_layer_shapes.luau Shapes.label): a short code before its text in the mono face, muted, or in
    its own tone: in a Git list a changed file's status letter takes the colours Tern's own Git card and editor gutter
    give it (DESIGN.md, The Context Rule). Item tones colour the line's second line, else its text (Shapes.tone, `.ar-tt`
@@ -152,8 +152,8 @@
 .ar-lbars, .ar-lmark { display: flex; height: 100%; gap: 1px; border-radius: 3px; overflow: hidden; }
 .ar-lmark { position: absolute; inset: -3px 0; height: auto; overflow: visible; }
 .ar-lmark-l { border: 1px solid var(--well); border-width: 0 1px; }
-.ar-larea { display: flex; gap: 8px; margin: 0 12px; padding: 9px 0 3px; border-top: 1px solid var(--l1); }
-.ar-larea-n { font-size: 11.5px; font-weight: 600; color: var(--t2); }
+.ar-lsphere { display: flex; gap: 8px; margin: 0 12px; padding: 9px 0 3px; border-top: 1px solid var(--l1); }
+.ar-lsphere-n { font-size: 11.5px; font-weight: 600; color: var(--t2); }
 /* Only the title sticks. Layer actions and the legend scroll with the rows. */
 .ar-lcard > .ar-lacts, .ar-lcard > .ar-llegend { box-sizing: border-box; padding: 6px 12px; }
 .ar-lcard > .ar-llegend { flex-wrap: wrap; }

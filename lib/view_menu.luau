@@ -3,7 +3,7 @@
 -- layers toggle to the current find/filter pane (effectively becoming a
 -- 'what you can see' menu). this would avoid a floating button over the
 -- content on mobile"; then prototype/view-menu, design B2, 2026-11-24), and
--- find's areas (0.316.0, lib/find_areas.luau).
+-- find's spheres (0.316.0, lib/find_spheres.luau).
 --
 -- Find's pill holds two controls before its magnifier (0.316.0, the user,
 -- 2026-12-02, prototype/find-focus: "current eye menu becomes a layer menu
@@ -13,13 +13,13 @@
 --           button, so the tap opens it without the keyboard; with find
 --           open it drops the keyboard and keeps the filter (roster.luau,
 --           `layers=menu`).
---   eye     focus, wherever areas are on (M.eye): with find open it folds
---           or unfolds the areas over the field; closed, it opens find
+--   eye     focus, wherever spheres are on (M.eye): with find open it folds
+--           or unfolds the spheres over the field; closed, it opens find
 --           with them. Keep-typing fields, so the keyboard comes up or
 --           stays.
 --
--- The areas over find (`find_areas`): with find open and its text empty,
--- or by the eye, the area rows and then the focus line (Follow Focus |
+-- The spheres over find (`find_spheres`): with find open and its text empty,
+-- or by the eye, the sphere rows and then the focus line (Follow Focus |
 -- All | Choose, ⓘ, Edit mapping) stand right over the field, all
 -- keep-typing fields; typing folds them into the eye. ⇥ in find puts the
 -- keys' cursor in them (lib/focus_controls.luau).
@@ -34,18 +34,18 @@
 -- scroll; a tap on its empty room closes the menu (roster.luau gives the
 -- root that tap while the menu is up) and a tap on a control there only
 -- closes it (lib/pop.luau). The Mac's menu hangs from find's pill; a
--- phone's rises 6 px over the row, half the block at most, and the areas
+-- phone's rises 6 px over the row, half the block at most, and the spheres
 -- over find take the room the keyboard leaves (view-menu.css).
 --
 -- Acts (`layers=`): `menu` the layers button, `close`, `stay` (the menu's
 -- own empty room). The project grid uses `grid-sort` to open its list and
 -- `sort:<key>` to pick an order. State: `ui.layers_open`,
 -- `ui.vm_sort_open`, `ui.vm_sort_n`/`vm_sort_at` (the chip’s pop),
--- `ui.vm_drag_ids` (the rows' order for a drop); the areas over find keep
--- theirs in `ui.find_areas`.
+-- `ui.vm_drag_ids` (the rows' order for a drop); the spheres over find keep
+-- theirs in `ui.find_spheres`.
 local U = require("./ui")
 local Sort = require("./project_sort")
-local FindAreas = require("./find_areas")
+local FindSpheres = require("./find_spheres")
 
 local M = {}
 
@@ -57,7 +57,7 @@ local function Sheet(): any
 	return require("./v_layer_sheet")
 end
 
--- The eye: focus. With areas on it names those in view (the Mac; a phone
+-- The eye: focus. With spheres on it names those in view (the Mac; a phone
 -- has no room, so its eye turns the accent while some are out of view)
 -- and counts the agents out of view that need you, in quiet ink: no
 -- warning colour (user, 2026-12-02: "the user has opted to focus
@@ -68,7 +68,7 @@ end
 function M.eye(ctx: any, open_find: boolean): any?
 	local ui = ctx.ui
 	if not F().ready(ctx) or ui.sheet ~= nil or ui.page ~= nil then return nil end
-	local shown = open_find and (FindAreas.shown(ui) or ui.focus_panel == true)
+	local shown = open_find and (FindSpheres.shown(ui) or ui.focus_panel == true)
 	local words = F().words(ctx.focus_view, ctx.focus_counts)
 	local need = ctx.focus_counts.need
 	local kids: { any } = { U.div("ar-fc-eye", { U.icon("eye") }, "badge") }
@@ -78,7 +78,7 @@ function M.eye(ctx: any, open_find: boolean): any?
 		table.insert(kids, U.div("ar-fc-hid", { U.icon("eye-off"), U.text("", tostring(need), "n") }, "hid"))
 	end
 	if open_find then table.insert(kids, U.icon(if shown then "chev" else "chev-up")) end
-	local title = (if shown then "Hide" else "Show") .. " the areas in view" .. (if words ~= "All" then " (" .. words .. ")" else "")
+	local title = (if shown then "Hide" else "Show") .. " the spheres in view" .. (if words ~= "All" then " (" .. words .. ")" else "")
 		.. (if need > 0 then " · " .. tostring(need) .. " hidden " .. (if need == 1 then "agent needs" else "agents need") .. " you" else "")
 	return U.keep_tap(U.el("button", {
 		key = "scope",
@@ -163,7 +163,7 @@ end
 
 -- What a card stands for (Top.PIVOTS): the row's pivot toggle, here too so
 -- the row's toggle can later open another page. Like the row's toggles, a
--- tap anywhere on it switches (user, 2026-11-24: "the by Area/Layer toggle
+-- tap anywhere on it switches (user, 2026-11-24: "the by Sphere/Layer toggle
 -- should occur wherever the user clicks on the toggle, not just the unseen
 -- side").
 local function pivot_seg(ctx: any): any
@@ -201,13 +201,13 @@ function M.dragged(ui: any, ev: any): (string?, string?)
 	return "layer-view", name .. ":order:" .. table.concat(out, ",")
 end
 
--- The area rows' scroller path, for the cursor's field focus: the Mac's
--- areas hang from find's pill, a phone's follow the row (M.floating).
-function M.areas_path(ui: any): string
-	return (if Sheet().narrow(ui) then "main.app.vm" else "main.app.row.find.vm") .. ".areas.list.inner"
+-- The sphere rows' scroller path, for the cursor's field focus: the Mac's
+-- spheres hang from find's pill, a phone's follow the row (M.floating).
+function M.spheres_path(ui: any): string
+	return (if Sheet().narrow(ui) then "main.app.vm" else "main.app.row.find.vm") .. ".spheres.list.inner"
 end
 
--- The areas over find (lib/find_areas.luau): the note, the area rows in
+-- The spheres over find (lib/find_spheres.luau): the note, the sphere rows in
 -- their scroller, then the focus line right over the field. All of it
 -- keeps the keyboard: its controls are keep-typing fields, and a field
 -- lies behind the rest (the section's, as U.keep_scroll's, and the
@@ -216,25 +216,25 @@ end
 -- `list_control`); their acts return before `perform` would close find.
 -- The menu takes no click of its own. ⇥'s cursor keeps it up over text
 -- that would fold it.
-local function find_areas(ctx: any): any?
+local function find_spheres(ctx: any): any?
 	local ui = ctx.ui
 	if ui.search_open ~= true or not F().ready(ctx) or ui.sheet ~= nil or ui.page ~= nil then return nil end
 	local keys = ui.focus_panel == true
-	local folding = not keys and FindAreas.folding(ui)
-	if not keys and not folding and not FindAreas.shown(ui) then return nil end
+	local folding = not keys and FindSpheres.folding(ui)
+	if not keys and not folding and not FindSpheres.shown(ui) then return nil end
 	local top, list, note = F().body(ctx)
 	-- The field first: the focus line's buttons draw over it.
 	local kids: { any } = { U.tap_field("ar-keep-back", "keep-stay") }
 	if note ~= nil then table.insert(kids, note) end
 	table.insert(kids, list)
 	table.insert(kids, top)
-	return U.el("div", { key = "vm", class = "ar-vm is-keys ar-keep-active" .. (if folding then " is-folding" else ""), attrs = { role = "dialog", ["aria-label"] = "Areas in view" } }, {
+	return U.el("div", { key = "vm", class = "ar-vm is-keys ar-keep-active" .. (if folding then " is-folding" else ""), attrs = { role = "dialog", ["aria-label"] = "Spheres in view" } }, {
 		U.tap_field("ar-keep-back", "keep-stay"),
-		U.div("ar-vm-sec is-areas ar-keep-inner", kids, "areas"),
+		U.div("ar-vm-sec is-spheres ar-keep-inner", kids, "spheres"),
 	})
 end
 
--- The areas over find, the layers' menu, or a layer's sheet in the menu's
+-- The spheres over find, the layers' menu, or a layer's sheet in the menu's
 -- place (nil when none is up).
 function M.panel(ctx: any): any?
 	local ui = ctx.ui
@@ -246,8 +246,8 @@ function M.panel(ctx: any): any?
 		-- Its own empty room takes `stay`, so a tap there never closes it.
 		return U.el("div", { key = "vm", class = "ar-vm is-sheet" .. (if S.narrow(ui) then " ar-lsheet" else ""), actions = { click = "layers=stay" } }, { S.card(ui, layer, col) })
 	end
-	local areas = find_areas(ctx)
-	if areas ~= nil then return areas end
+	local spheres = find_spheres(ctx)
+	if spheres ~= nil then return spheres end
 	if ui.layers_open ~= true or ui.view ~= "projects" then return nil end
 	return U.el("div", { key = "vm", class = "ar-vm", attrs = { role = "dialog", ["aria-label"] = "What you see: layers" }, actions = { click = "layers=stay" } }, { layers(ctx) })
 end

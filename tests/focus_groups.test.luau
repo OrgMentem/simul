@@ -2,7 +2,7 @@
 -- Run with: luau tests/focus_groups.test.luau
 -- Production grouping and paths through the same projection/cache as the roster.
 local C = require("../lib/contracts")
-local Areas = require("../lib/areas")
+local Spheres = require("../lib/spheres")
 local Fake = require("./helpers/fake_ui")
 local RP = require("../lib/repo_projects")
 local Model = require("../lib/model")
@@ -27,37 +27,42 @@ local function equal(a, b)
 	for key in b do if a[key] == nil then return false end end
 	return true
 end
-local REG = [[{"version":1,"areas":[
-{"name":"dev","paths":["/work"]},
-{"name":"oss","paths":["/work/shared","/oss"]},
-{"name":"pim","paths":["/personal"]},
-{"name":"empty","paths":["/empty"]}
-]}]]
-local function agent(pane, name, cwd, areas)
+local REG = [[{"version":2,"spheres":[
+{"name":"dev","projects_folder":"/work"},
+{"name":"oss","projects_folder":"/work/shared","auto_adds":[{"kind":"folder","value":"/oss"}]},
+{"name":"pim","projects_folder":"/personal"},
+{"name":"empty","projects_folder":"/empty"}
+],"placements":{"/work/by-hand":null}}]]
+local function agent(pane, name, cwd, spheres)
 	return { pane = pane, lane = "idle", state = "idle", since = NOW - 60,
-		title = "agent " .. pane, project = name, cwd = cwd, areas = areas,
+		title = "agent " .. pane, project = name, cwd = cwd, spheres = spheres,
 		seen = false, dismissed = false, alert = false }
 end
 local function fixture(view)
 	local list = copy(sample.list)
+	local reg = Spheres.read(REG, "/test")
+	local function display(cwd, counterpart)
+		return Spheres.display_names(Spheres.project_facts(cwd, counterpart, nil, reg), reg, reg.home)
+	end
 	list.agents = {
-		agent(1, "shared", "/work/shared", { "oss", "dev" }),
+		agent(1, "shared", "/work/shared", display("/work/shared")),
 		agent(2, "dev-only", "/work/one", { "dev" }),
 		agent(3, "personal", "/personal/one", { "pim" }),
 		agent(4, "scratch", "/scratch", {}),
 		-- The folder looks local, but the poll says this agent is remote.
 		agent(5, "remote", "/work/remote", {}),
-		agent(6, "worktree", "/tmp/wt", { "oss", "dev" }),
+		agent(6, "worktree", "/tmp/wt", display("/tmp/wt", "/work/shared")),
 		agent(7, "union", "/oss/union", { "oss" }),
 		agent(8, "union", "/work/union", { "dev" }),
+		agent(9, "by-hand", "/work/by-hand", display("/work/by-hand")),
 	}
 	list.agents[6].home = "/work/shared"
 	list.places = { { name = "past-only", cwd = "/work/shared/past" }, { name = "past-none", cwd = "/loose" } }
 	list.crews, list.background = nil, nil
 	list.facts.others = {}
 	list.focus = { mode = if view ~= nil then "Work" else nil, view = view }
-	list.focus_areas_file, list.focus_home = REG, "/test"
-	list.folder_areas = { ["/work/shared/past"] = { "oss", "dev" }, ["/loose"] = {} }
+	list.focus_spheres_file, list.focus_home = REG, "/test"
+	list.folder_spheres = { ["/work/shared/past"] = display("/work/shared/past"), ["/loose"] = {} }
 	local past = { ["/work/shared/past"] = { { file = "past.jsonl", title = "older work", at = NOW - 90, cwd = "/work/shared/past" } } }
 	local ui = { view = "projects", lane = "idle", cursor = {}, drafts = {}, gen = "g", counter = 0, layers = { repos = true }, layer_views = { agents = { head = { "new" }, row = { "-lines", "session" } } } }
 	local layers = { repos = {
@@ -73,9 +78,9 @@ local function fixture(view)
 	local settings = {
 		sound = false, all_windows = false, quiet = false, actions = C.default_actions() }
 	local function context()
-		local areas = Areas.read(list.focus_areas_file)
-		roster.raw_repo_projects = RP.chosen(areas.areas, layers.repos, {
-			areas = { dev = true, oss = true, pim = true, empty = true }, inc = {}, out = {},
+		local spheres = Spheres.read(list.focus_spheres_file)
+		roster.raw_repo_projects = RP.chosen(spheres.spheres, layers.repos, {
+			spheres = { dev = true, oss = true, pim = true, empty = true }, inc = {}, out = {},
 		}, "/test", NOW)
 		Search.refresh(roster, past, layers, NOW, true)
 		local filtered = roster.filtered
@@ -86,7 +91,7 @@ local function fixture(view)
 			layers = roster.focus_layers or layers,
 			repo_projects = roster.repo_projects,
 			focus_folders = if roster.focus_folders then roster.focus_folders.folders else nil,
-			focus_areas_file = if roster.focus_folders then roster.focus_folders.reg else nil }
+			focus_spheres_file = if roster.focus_folders then roster.focus_folders.reg else nil }
 	end
 	return { list = list, roster = roster, ui = ui, settings = settings, layers = layers, past = past, context = context }
 end
@@ -163,41 +168,58 @@ end
 
 local overridden = fixture({"dev"})
 overridden.context()
-overridden.roster.focus_override = {areas={"oss"}}
+overridden.roster.focus_override = {spheres={"oss"}}
 local chosen_tree = inspect("Choose oss",overridden.context())
 check("Choose group ignores file view",placement(chosen_tree,"shared")=="oss")
 overridden.roster.focus_override = {all=true}
 local all_tree = inspect("All override",overridden.context())
-check("All group restores first areas file area",placement(all_tree,"shared")=="dev")
-check("All group restores no-area project",placement(all_tree,"scratch")=="No area")
+check("All keeps the display sphere",placement(all_tree,"shared")=="oss")
+check("All group restores no-sphere project",placement(all_tree,"scratch")=="Other")
 
 local all = fixture(nil)
 local ctx = all.context()
 local root, repos = inspect("no focus", ctx)
-check("areas file order then no area", names(root) == "dev,oss,pim,No area")
-check("area header rejects old public text", string.find(names(root), "no domain", 1, true) == nil)
-check("two areas choose areas file not deepest order", placement(root, "shared") == "dev")
-check("union of agent memberships", placement(root, "union") == "dev")
-check("past-only uses folder", placement(root, "past-only") == "dev")
-check("worktree uses poll membership", placement(root, "worktree") == "dev")
-check("no-area and remote are last", placement(root, "scratch") == "No area" and placement(root, "remote") == "No area")
+check("spheres file order then no sphere", names(root) == "dev,oss,pim,Other")
+check("sphere header rejects old public text", string.find(names(root), "no domain", 1, true) == nil)
+check("deepest folder wins despite sphere file order", placement(root, "shared") == "oss")
+check("the card groups by the folder it represents", placement(root, "union") == "oss")
+check("past-only uses its folder's display sphere", placement(root, "past-only") == "oss")
+check("worktree uses its poll display sphere", placement(root, "worktree") == "oss")
+check("no-sphere and remote are last", placement(root, "scratch") == "Other" and placement(root, "remote") == "Other")
+check("Other by hand overrides a matching folder", placement(root, "by-hand") == "Other")
 check("an existing project does not gain a duplicate card", #Fake.all(root, function(node) return Fake.act(node) == "fold=p:shared" end) == 1)
-check("selected repo projects use the first matching area", placement(root, "repo-shared") == "dev" and placement(root, "repo-oss") == "oss")
-check("a repository outside all areas has no project", not repos["/unlisted"])
-check("an old unselected repository adds no project or area header", Fake.by_key(root, "g-empty") == nil and not repos["/empty/old"])
+check("selected repo projects use their display sphere", placement(root, "repo-shared") == "oss" and placement(root, "repo-oss") == "oss")
+check("a repository outside all spheres has no project", not repos["/unlisted"])
+check("an old unselected repository adds no project or sphere header", Fake.by_key(root, "g-empty") == nil and not repos["/empty/old"])
+
+do
+	local f = fixture(nil)
+	f.ui.pivot, f.ui.layers.git = "layer", true
+	f.layers.git["/work/shared"] = { b = "topic", d = 1, a = 0, t = NOW }
+	f.layers.git["/work/by-hand"] = { b = "topic", d = 1, a = 0, t = NOW }
+	local git = Fake.by_key(tree(f.context()), "l-git")
+	local by_project, current = {}, nil
+	for _, child in git.c do
+		if Fake.has_class(child, "ar-lsphere") then current = Fake.text(Fake.by_key(child, "n")) end
+		local name = Fake.by_key(child, "name")
+		if current ~= nil and name ~= nil then by_project[Fake.act(name)] = current end
+	end
+	check("layer lines follow the same display sphere and Other placement as project cards",
+		by_project["page-open=shared"] == "oss" and by_project["page-open=by-hand"] == "Other")
+end
 
 for _, view in { { "oss" }, { "oss", "dev" }, { "pim" }, {} } do
 	local f = fixture(view)
 	local focused, shown = inspect("focus " .. table.concat(view, ","), f.context())
 	if #view == 0 then
-		check("empty view keeps only the no-area group", names(focused) == "No area" and placement(focused, "scratch") == "No area" and placement(focused, "shared") == nil)
+		check("empty view keeps Other, including Other by hand", names(focused) == "Other" and placement(focused, "scratch") == "Other" and placement(focused, "by-hand") == "Other" and placement(focused, "shared") == nil)
 	elseif view[1] == "oss" then
-		check("first matching areas file area in view", placement(focused, "shared") == (if #view == 1 then "oss" else "dev"))
-		check("past folder follows view", placement(focused, "past-only") == (if #view == 1 then "oss" else "dev"))
-		check("focused no-area cards stay", placement(focused, "scratch") == "No area" and placement(focused, "remote") == "No area")
+		check("both shown-sphere choices keep the display sphere", placement(focused, "shared") == "oss")
+		check("past folder stays in its display sphere", placement(focused, "past-only") == "oss")
+		check("focused no-sphere cards stay", placement(focused, "scratch") == "Other" and placement(focused, "remote") == "Other")
 		check("focus hides nonmember repositories and keeps members", not shown["/personal/repo"] and shown["/oss/repo"])
 	else
-		check("only personal group and no area", names(focused) == "pim,No area" and placement(focused, "shared") == nil)
+		check("only personal group and no sphere", names(focused) == "pim,Other" and placement(focused, "shared") == nil)
 	end
 end
 
@@ -206,7 +228,7 @@ engaged.ui.open, engaged.ui.open_in_projects, engaged.ui.editing = 3, true, 3
 engaged.ui.drafts[3] = { text = "keep this draft", cursor = 15 }
 engaged.ui.cursor.projects = 3
 local held = inspect("engaged outside view", engaged.context())
-check("engaged target uses first own area", placement(held, "personal") == "pim")
+check("engaged target uses first own sphere", placement(held, "personal") == "pim")
 for _, entry in Projects.order(engaged.context()) do
 	if entry.pane == 3 then check("engaged reply path resolves", Fake.path(held, entry.path .. ".reply.editor") ~= nil) end
 end
@@ -221,12 +243,12 @@ engaged.ui.page = { name = "personal", edit = "path" }
 check("page edit retains target", placement(inspect("page target", engaged.context()), "personal") == "pim")
 engaged.ui.page = nil
 engaged.ui.editing = 4
-check("engaged unknown stays in no area", placement(inspect("engaged no area", engaged.context()), "scratch") == "No area")
+check("engaged unknown stays in no sphere", placement(inspect("engaged no sphere", engaged.context()), "scratch") == "Other")
 
 local filtered = fixture(nil)
 filtered.ui.search = { text = "past-only", cursor = 9 }
 local searched = inspect("search", filtered.context())
-check("search omits empty area headers", names(searched) == "dev" and placement(searched, "repo-dev") == nil)
+check("search omits empty sphere headers", names(searched) == "oss" and placement(searched, "repo-dev") == nil)
 filtered.ui.search.text = "repo-personal"
 local matched = inspect("repository project search", filtered.context())
 check("search finds a repository without agents", names(matched) == "pim" and placement(matched, "repo-personal") == "pim")
@@ -239,38 +261,38 @@ local pinned = fixture(nil)
 pinned.settings.pins = { personal = true, shared = true }
 pinned.ui.folded = { shared = true }
 local pinned_root = inspect("pinned and folded", pinned.context())
-check("pins do not reorder areas", names(pinned_root) == "dev,oss,pim,No area")
-check("fold keeps same grouping", placement(pinned_root, "shared") == "dev")
+check("pins do not reorder spheres", names(pinned_root) == "dev,oss,pim,Other")
+check("fold keeps same grouping", placement(pinned_root, "shared") == "oss")
 for _, entry in Projects.order(pinned.context()) do check("fold removes navigation line", entry.pane ~= 1) end
 
--- No file: before the first poll, or with no area yet, the cards stay flat:
--- no "No area" header over every card.
+-- No file: before the first poll, or with no sphere yet, the cards stay flat:
+-- no "Other" header over every card.
 local before = fixture(nil)
-before.list.focus, before.list.focus_areas_file, before.list.folder_areas = nil, nil, nil
-for _, a in before.list.agents do a.areas = nil end
+before.list.focus, before.list.focus_spheres_file, before.list.folder_spheres = nil, nil, nil
+for _, a in before.list.agents do a.spheres = nil end
 local before_root = tree(before.context())
-check("absent areas file has no group headers", #Fake.by_class(before_root, "ar-pgroup") == 0 and #Fake.by_class(before_root, "ar-pbox") > 0)
+check("absent spheres file has no group headers", #Fake.by_class(before_root, "ar-pgroup") == 0 and #Fake.by_class(before_root, "ar-pbox") > 0)
 
--- Cached areas file/folders must suffice: all rendering/navigation calls reject Areas.which.
-local original_read, original_which = Areas.read, Areas.which
+-- Cached spheres file/folders must suffice: all rendering/navigation calls reject Spheres.which.
+local original_read, original_which = Spheres.read, Spheres.which
 local reads, which = 0, 0
-Areas.read = function(...) reads += 1; return original_read(...) end
-Areas.which = function(...) which += 1; error("D.which during render") end
+Spheres.read = function(...) reads += 1; return original_read(...) end
+Spheres.which = function(...) which += 1; error("D.which during render") end
 inspect("cached render", ctx)
-check("cached render never reads or computes areas", reads == 0 and which == 0)
+check("cached render never reads or computes spheres", reads == 0 and which == 0)
 -- The optional cache fallback parses snapshot text once, then retains it.
 local fallback = table.clone(ctx)
-fallback.focus_areas_file = nil
+fallback.focus_spheres_file = nil
 inspect("snapshot fallback", fallback)
 local first_reads = reads
 inspect("snapshot cache", fallback)
 check("snapshot parse cached", reads == first_reads)
-Areas.read, Areas.which = original_read, original_which
+Spheres.read, Spheres.which = original_read, original_which
 
--- Reordered areas file changes ownership without changing membership or duplicating cards.
+-- Changing the group order does not change which sphere holds a project.
 local reordered = fixture(nil)
-reordered.list.focus_areas_file = [[{"version":1,"areas":[{"name":"oss","paths":["/work/shared","/oss"]},{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]}]}]]
-check("areas file reorder changes first match", placement(inspect("areas file reorder", reordered.context()), "shared") == "oss")
+reordered.list.focus_spheres_file = [[{"version":2,"spheres":[{"name":"oss","projects_folder":"/work/shared","auto_adds":[{"kind":"folder","value":"/oss"}]},{"name":"dev","projects_folder":"/work"},{"name":"pim","projects_folder":"/personal"}]}]]
+check("reordering spheres does not move a card to a different sphere", placement(inspect("spheres file reorder", reordered.context()), "shared") == "oss")
 
 -- Duplicate discoveries cannot duplicate a project card or its editor.
 local duplicates = fixture(nil)
@@ -282,7 +304,7 @@ local cards_only = fixture(nil)
 cards_only.ui.layers.repos = nil
 check("obsolete chip has no effect", equal(root, inspect("no repos chip", cards_only.context())))
 
--- Group ownership comes from all the live rows, not the project's folder.
+-- A live project's group comes from its representative agent, not a separate folder read.
 -- Repos and past-only cards use the prepared folder cache, not the poll's
 -- narrower place-only map.
 local cached = fixture(nil)
@@ -293,7 +315,7 @@ cached_ctx.focus_folders["/work/repo"] = { "pim" }
 local cached_root = inspect("prepared folder cache", cached_ctx)
 check("prepared past folder wins", placement(cached_root, "past-only") == "pim")
 check("prepared repo folder wins", placement(cached_root, "repo-dev") == "pim")
-check("live rows do not use folder fallback", placement(cached_root, "remote") == "No area")
+check("live rows do not use folder fallback", placement(cached_root, "remote") == "Other")
 
 local per_group = fixture(nil)
 local per_group_ctx = per_group.context()
@@ -314,13 +336,13 @@ end
 local flat = fixture({ "dev", "pim" })
 flat.settings.pins = { personal = true }
 local flat_ctx = flat.context()
-check("area grouping defaults on", Projects.GROUP_BY_AREA == true)
+check("sphere grouping defaults on", Projects.GROUP_BY_SPHERE == true)
 local grouped_tree = tree(flat_ctx)
--- An areas file with no area draws the same flat layout as the switch.
+-- A spheres file with no sphere draws the same flat layout as the switch.
 local flat_baseline = table.clone(flat_ctx)
-flat_baseline.focus_areas_file = Areas.read('{"version":1,"areas":[]}')
+flat_baseline.focus_spheres_file = Spheres.read('{"version":2,"spheres":[]}')
 local expected_flat, expected_order = tree(flat_baseline), Projects.order(flat_baseline)
-Projects.GROUP_BY_AREA = false
+Projects.GROUP_BY_SPHERE = false
 local flat_tree, flat_order = tree(flat_ctx), Projects.order(flat_ctx)
 check("group switch preserves focus", flat_ctx.focus_view ~= nil)
 check("group switch restores exact flat tree and masonry", equal(flat_tree, expected_flat))
@@ -333,8 +355,8 @@ for _, entry in flat_order do
 	check("flat keyboard path resolves", Fake.path(flat_tree, entry.path) ~= nil)
 	if entry.pane ~= nil then shown[entry.pane] = true end
 end
-for _, pane in { 1, 2, 3, 4, 5, 6, 8 } do check("flat focus keeps member or no-area " .. pane, shown[pane] == true) end
-check("flat focus hides nonmember 7", shown[7] == nil)
+for _, pane in { 2, 3, 4, 5, 8, 9 } do check("flat focus keeps display sphere or Other " .. pane, shown[pane] == true) end
+check("flat focus hides cards whose display sphere is not shown", shown[1] == nil and shown[6] == nil and shown[7] == nil)
 local folders = {}
 for _, card in Fake.by_class(flat_tree, "ar-pbox") do
 	local cwd = plus_target("flat focus", card)
@@ -342,13 +364,13 @@ for _, card in Fake.by_class(flat_tree, "ar-pbox") do
 	check("flat editor uses an ordinary project path", string.match(path, "^main%.app%.body%.projects%.inner%.c%d+%.p%d+%.keep%-new%-here=[^.]+%.editor$") ~= nil)
 	folders[cwd] = true
 end
-check("flat focus keeps selected repository projects", folders["/work/repo"] and folders["/work/shared/repo"] and folders["/personal/repo"])
-check("flat focus hides nonmembers and unselected repositories", not folders["/oss/repo"] and not folders["/unlisted"])
-Projects.GROUP_BY_AREA = true
+check("flat focus keeps selected repository projects in shown spheres", folders["/work/repo"] and folders["/personal/repo"])
+check("flat focus hides repos in other spheres and unselected repositories", not folders["/work/shared/repo"] and not folders["/oss/repo"] and not folders["/unlisted"])
+Projects.GROUP_BY_SPHERE = true
 check("restoring group switch restores grouped tree", equal(tree(flat_ctx), grouped_tree))
 
 local head = Fake.by_key(grouped_tree, "inner").c[1]
-check("one chip before all areas shows the default order", head.p.key == "grid-sort"
+check("one chip before all spheres shows the default order", head.p.key == "grid-sort"
 	and #Fake.by_class(grouped_tree, "ar-grid-sort") == 1
 	and Fake.act(head.c[1]) == "layers=grid-sort" and Fake.text(head) == "Needs you first")
 local Sheet = require("../lib/v_layer_sheet")
@@ -362,7 +384,7 @@ check("opening the grid sort leaves the layers menu closed", picker.p.attrs["ari
 	and not flat_ctx.ui.layers_open)
 tap(Fake.by_key(picker, "name"))
 local sorted = tree(flat_ctx)
-check("choosing Name closes the list and keeps the area order", not Fake.by_key(sorted, "sortpop")
+check("choosing Name closes the list and keeps the sphere order", not Fake.by_key(sorted, "sortpop")
 	and names(sorted) == names(grouped_tree) and #Fake.by_class(sorted, "ar-vm-sorted") == 0
 	and Fake.by_key(sorted, "grid-sort").c[1].p.title == "Sort projects by Name, A to Z")
 tap(Fake.by_key(sorted, "grid-sort").c[1])

@@ -15,7 +15,7 @@
 --           an older omp (0.133.0: the fleet's care card, which went) and
 --           the other thumb (the layers: the floating button, 0.193.0)
 --   find    the search's field in the row (Search.ROW): a tap raises the
---           keyboard with the areas over the field (lib/find_areas.luau),
+--           keyboard with the spheres over the field (lib/find_spheres.luau),
 --           and typing folds them into find's eye and filters the lanes;
 --           ‹ or ⏎ keeps the filter and opens the first match. No hold: it
 --           is a field, and a hold in a field opened the pane's menu on the
@@ -472,7 +472,7 @@ local function new_row(sheet: C.Sheet): { any }
 			actions = { click = if naming then "new-name-off" else "sheet-cancel" },
 		}, { U.icon("arrow-left") }),
 	}
-	local inner: { any } = { field(buf.text, TextEdit.cursor16(buf), if naming then (require("./areas_editor").placeholder(sheet) or "Name the new project") else "Find a project", false) }
+	local inner: { any } = { field(buf.text, TextEdit.cursor16(buf), if naming then (require("./spheres_editor").placeholder(sheet) or "Name the new project") else "Find a project", false) }
 	if not naming and buf.text ~= "" then
 		table.insert(inner, U.keep_tap(U.ibutton("x", "x", "Clear the text", "new-filter-clear", "ar-row-x"), "new-filter-clear"))
 	end

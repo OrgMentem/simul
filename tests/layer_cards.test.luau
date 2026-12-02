@@ -201,8 +201,8 @@ do
 end
 
 -- Health and Context (lib/health_layers.luau): items and actions under a
--- line, a stacked bar with its legend and mark, and area groups with the
--- layer's notes while the view groups by area.
+-- line, a stacked bar with its legend and mark, and sphere groups with the
+-- layer's notes while the view groups by sphere.
 do
 	local function probe(own: number, failing: boolean): any
 		return {
@@ -213,7 +213,7 @@ do
 			orphans = {},
 		}
 	end
-	local area: { [string]: string } = { ["/w/a"] = "dev", ["/w/b"] = "ops" }
+	local sphere: { [string]: string } = { ["/w/a"] = "dev", ["/w/b"] = "ops" }
 	local hcols = Facts.columns({
 		layers = layers,
 		on = { health = true, context = true },
@@ -226,7 +226,7 @@ do
 		probes = { ["/w/a"] = probe(3000, true), ["/w/b"] = probe(500, false) },
 		folders = { "/w/a", "/w/b" },
 		budget = 22000,
-		area = function(cwd: string): string? return area[cwd] end,
+		sphere = function(cwd: string): string? return sphere[cwd] end,
 	})
 	local grouped: { LayerCards.Row } = {
 		{ cwd = "/w/a", name = "a", page = "page-open=a", group = "dev" },
@@ -243,9 +243,25 @@ do
 	local legend = Fake.text(Fake.by_key(context, "legend") :: Fake.Node)
 	check("context: the legend names the parts and the budget, not the fact", legend:find("Every project", 1, true) ~= nil and legend:find("Budget 22k", 1, true) ~= nil and legend:find("Start", 1, true) == nil, legend)
 	check("context: each folder's bar is a stack with the mark", #Fake.by_class(context, "ar-ltrack") == 2 and #Fake.by_class(context, "ar-lmark-l") == 2)
-	local groups = Fake.by_class(context, "ar-larea")
-	check("context: a group per area, each with its note", #groups == 2 and Fake.text(groups[1]):find("dev", 1, true) ~= nil and Fake.text(groups[1]):find("folders above add nothing", 1, true) ~= nil)
+	local groups = Fake.by_class(context, "ar-lsphere")
+	check("context: a group per sphere, each with its note", #groups == 2 and Fake.text(groups[1]):find("dev", 1, true) ~= nil and Fake.text(groups[1]):find("folders above add nothing", 1, true) ~= nil)
 	check("context: a bar's figure is in tokens", Fake.text(context):find("23k", 1, true) ~= nil, Fake.text(context))
+	local Shapes = require("../lib/v_layer_shapes")
+	local env = getfenv(Shapes.body)
+	local previous = env.tern
+	env.tern = { ui = {
+		table = function(_, rows) return Fake.ui.node("table", { rows = rows }) end,
+	} }
+	local tables = U.div("root", LayerCards.render({ settings = {}, ui = { layer_views = { context = { shape = "table" } } } } :: any,
+		hcols, { { cwd = "/w/a", name = "a", page = "page-open=a", group = "" }, grouped[2] }, 3, bits) :: { any }, "projects")
+	env.tern = previous
+	local ctx_card = Fake.by_key(tables, "l-context") :: Fake.Node
+	local table_groups = Fake.by_class(ctx_card, "ar-lsphere")
+	local ops, other = Fake.by_key(ctx_card, "table-ops"), Fake.by_key(ctx_card, "table-")
+	check("a layer table groups projects and puts Other last", #table_groups == 2
+		and Fake.text(Fake.by_key(table_groups[1], "n")) == "ops" and Fake.text(Fake.by_key(table_groups[2], "n")) == "Other"
+		and ops ~= nil and other ~= nil and Shapes.row_folder((ops.c :: any)[1].c[2].p.rows[1].id) == "/w/b"
+		and Shapes.row_folder((other.c :: any)[1].c[2].p.rows[1].id) == "/w/a")
 end
 
 do

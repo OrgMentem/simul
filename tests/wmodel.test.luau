@@ -80,6 +80,22 @@ local function find(list: C.List, pane: number): C.Agent
 	error("no agent " .. pane)
 end
 
+do
+	local Model = require("../lib/model")
+	local function policy(reason: string): C.List
+		return build({ mk(3, "working", NOW - 20) }, { [3] = tf({ feed = {
+			updated_at = NOW, sphere_policy = { state = "unavailable", reason = reason },
+		} }) })
+	end
+	local list = policy("invalid_file")
+	local read = Model.read(list)
+	local agent = find(read :: C.List, 3)
+	check("the roster keeps the feed's policy without moving the agent to Needs you", agent.sphere_policy ~= nil
+		and agent.sphere_policy.state == "unavailable" and agent.sphere_policy.reason == "invalid_file"
+		and agent.lane == "working" and list.facts.counts.needs == 0)
+	check("a new policy reason updates the roster even if the lane is unchanged", WModel.key(list) ~= WModel.key(policy("wrong_version")))
+end
+
 local function length(text: string?): number
 	return if text == nil then 0 else (utf8.len(text) or #text)
 end

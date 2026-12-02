@@ -356,7 +356,7 @@ end
 -- one agent says its kind; totals of the lane keep the warning colour. An
 -- agent in the working lane that does not work itself (it waits on an agent
 -- that does, lib/links.luau) is `is-waits`: a ring, not the filled dot
--- (cards.css; user, 2026-11-30: the idle AREAS lead showed the working dot).
+-- (cards.css; user, 2026-11-30: the idle SPHERES lead showed the working dot).
 function U.lane_class(lane: string, agent: C.Agent, palette: string?): string
 	if U.waits(lane, agent) then
 		return "is-waits"

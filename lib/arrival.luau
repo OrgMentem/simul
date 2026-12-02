@@ -29,7 +29,7 @@
 -- the headers next to the open card and the rail hold still ("should the
 -- guard be applied to the rail as well?"). A banner shows only on a still
 -- lane, and its hold starts then. It takes taps ARM_MS after it shows (its
--- hit area comes then; a tap before it reaches what is under the banner),
+-- hit sphere comes then; a tap before it reaches what is under the banner),
 -- keeps its card while it shows, and takes taps through its way out and
 -- TAIL_MS after. Hidden or moved, it waits for a still lane again.
 --
@@ -46,7 +46,7 @@ local U = require("./ui")
 local Arrival = {}
 
 -- The hold (the user: "F/6s"), the way out after it (arrival.css), and the tap
--- guard's times: still lane, arming, the hit area's tail, how long a landing
+-- guard's times: still lane, arming, the hit sphere's tail, how long a landing
 -- may wait to show its banner, and how long a card may wait for a still thumb.
 local HOLD_MS = 6000
 local OUT_MS = 440
@@ -87,7 +87,7 @@ export type State = {
 	shown: { [number]: { at: number, host: string, side: string } }, -- the banners on screen
 	owned: { [number]: number }, -- the landings shown in place as the next card itself
 	spent: { [number]: boolean }, -- the landings whose banner ran its hold: never again
-	ghosts: { [number]: { side: string, till: number } }, -- hit areas kept a moment after a list change moved their banner
+	ghosts: { [number]: { side: string, till: number } }, -- hit spheres kept a moment after a list change moved their banner
 	held_key: string?, -- the list key Arrival.hold last took in with a card kept out
 	held_since: number?,
 	input_at: number, -- the last tap, key, roll, or the lane coming into view
@@ -359,7 +359,7 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 			if ban ~= nil and (own or not looking or ban.host ~= host or ban.side ~= sd) then
 				-- Moved by a list change, not by input, from one next card's
 				-- header to another's (the same place under the open card): its
-				-- hit area stays there a moment, so a tap on its way opens it.
+				-- hit sphere stays there a moment, so a tap on its way opens it.
 				if looking and not own and not by_input and now - ban.at >= ARM_MS
 					and tonumber(ban.host) ~= nil and below ~= nil then
 					s.ghosts[pane] = { side = ban.side, till = now + ARM_MS }
@@ -446,7 +446,7 @@ function Arrival.view(roster: any, ctx: C.ViewCtx): any?
 	}
 end
 
--- Whether `L` draws banners (or a moved banner's hit area) on the card with
+-- Whether `L` draws banners (or a moved banner's hit sphere) on the card with
 -- `pane` (the next card).
 local function hosts(L: any, pane: number): boolean
 	return L.looking == true and L.next == pane and (L.side.l ~= nil or L.side.r ~= nil or #L.ghosts > 0)
@@ -546,8 +546,8 @@ local function mark_of(ctx: C.ViewCtx, item: any): any?
 	return U.div("ar-ld-mk", kids, "mk")
 end
 
--- The banner of landing `b` on side `sd`, then its hit area once armed. The
--- banner takes no taps; the hit area lies over the same box and stays still
+-- The banner of landing `b` on side `sd`, then its hit sphere once armed. The
+-- banner takes no taps; the hit sphere lies over the same box and stays still
 -- while the banner moves. A tap there is a tap on the card's header.
 local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 	local agent = b.agent
@@ -609,8 +609,8 @@ local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string): { any }
 	return out
 end
 
--- The banners there are, one a side, each with its hit area once armed, and
--- (`ghosts`, on the next card only) the hit areas a list change left a moment
+-- The banners there are, one a side, each with its hit sphere once armed, and
+-- (`ghosts`, on the next card only) the hit spheres a list change left a moment
 -- where their banner was.
 local function banners(ctx: C.ViewCtx, L: any, ghosts: boolean): { any }
 	local kids: { any } = {}
@@ -635,7 +635,7 @@ end
 -- The arrival on a lane card, never the open card: the overlay (the new
 -- card's sheen and badge, or the next card itself marked: an edge, a wash and
 -- the hold's line) and the nodes for its header (on the next card: the
--- banners and their hit areas).
+-- banners and their hit spheres).
 function Arrival.parts(ctx: C.ViewCtx, agent: C.Agent, d: number?): (any?, { any })
 	local L = ctx.arrival
 	if L == nil or d == nil or d == 0 then

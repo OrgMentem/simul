@@ -4,7 +4,7 @@ local F = require("./hammerspoon_fake")
 local cases = require("./hammerspoon_cases")
 return function(source)
 	local eq = F.eq
-	local live = '{"schema":2,"live":true,"at":1000}'
+	local live = '{"schema":3,"live":true,"at":1000}'
 	local f = F.new(source, live)
 	eq(#f.timers + #f.hotkeys + #f.reads, 0, "load has no side effects")
 	eq(f.M.start(), f.M, "start returns the module")

@@ -4,7 +4,7 @@
 -- queue", "We don't want a new primitive, so we'll use the red rails and the
 -- cache indicator line", "snooze it is"). 0.83.0, from the tier-nav
 -- prototype (design B; user, 2026-11-10: "the header is above the scrollable
--- area in the idle lane, and the user cant up/down smoothly between all cards
+-- sphere in the idle lane, and the user cant up/down smoothly between all cards
 -- in that lane like before", then "release B with snooze changes").
 --
 -- Snooze is a dismissal that keeps its needs-you card: the agent leaves the

@@ -262,6 +262,7 @@ function Feed.validate(value: any, path: string): Value?
 	if value.commands ~= nil and not array(value.commands, 200, command) then value.commands = nil end
 	if value.compaction ~= nil then value.compaction = require("./cold").compaction(value.compaction) end
 	if value.restore ~= nil then value.restore = require("./cold").restore(value.restore) end
+	value.sphere_policy = C.read_sphere_policy(value.sphere_policy)
 	-- omp's settings, keys and model prices this omp holds (FEED.md §4.9): bad reads as absent.
 	value.idle_compaction = require("./idle").read(value.idle_compaction)
 	value.roles = Feed.roles(value.roles)

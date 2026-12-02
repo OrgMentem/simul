@@ -2491,18 +2491,18 @@ local layer_polls = {
 }
 local have_poll = { at = -math.huge, busy = false }
 
--- The roots for repository discovery: the areas' folders, else the new
+-- The roots for repository discovery: the spheres' folders, else the new
 -- projects folder setting, SIMUL_ROOTS or home (lib/new_folder.luau).
 local function layer_roots(): string
 	local ok, raw = pcall(tern.kv.get, "settings")
 	local setting = simul.settings(if ok then raw else nil).project_root
 	local roots = tern.getenv("SIMUL_ROOTS")
-	-- The areas (Simul's areas file's areas, lib/areas_editor.luau) when there are any.
-	local ok_areas, areas = pcall(function()
-		return require("./lib/areas_editor").layer_roots(setting, roots)
+	-- The spheres (Simul's spheres file's spheres, lib/spheres_editor.luau) when there are any.
+	local ok_spheres, spheres = pcall(function()
+		return require("./lib/spheres_editor").layer_roots(setting, roots)
 	end)
-	if ok_areas and areas ~= nil then
-		return areas
+	if ok_spheres and spheres ~= nil then
+		return spheres
 	end
 	return require("./lib/new_folder").layer_roots(setting, roots, HOME)
 end
@@ -3957,6 +3957,11 @@ local function tick()
 	if not ok then
 		warn_once("step", "tick failed", tostring(err))
 	end
+end
+
+do
+	local SpheresFile = require("./lib/spheres_file")
+	SpheresFile.start()
 end
 
 if fixture.enabled then

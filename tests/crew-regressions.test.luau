@@ -132,8 +132,8 @@ do
 		w[1].lineage = { parent_session = w[2], parent_pane = w[3], reports_to = "parent", spawn_id = "sp" .. w[1].pane, at = 1 }
 		w[1].reports_to = "parent"
 	end
-	for _, x in { lead, a, b, solo } do x.areas = { "dev" } end
-	mid.areas = { "ops" }
+	for _, x in { lead, a, b, solo } do x.spheres = { "dev" } end
+	mid.spheres = { "ops" }
 	local source = list({ lead, a, mid, b, solo })
 	L.project(source, {})
 	local function order(l)

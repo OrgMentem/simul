@@ -86,7 +86,7 @@ local function hint(row: Keys.Key, index: number, caps: boolean, save: boolean):
 end
 
 -- `caps`: the hint shows its key (not the send button outside the editor,
--- where ⌘⏎ does not work, nor `?` from the areas panel, where it types).
+-- where ⌘⏎ does not work, nor `?` from the spheres panel, where it types).
 type Entry = { row: Keys.Key, index: number, caps: boolean }
 
 -- The hints the dock draws for `ctx`, in order.

@@ -108,12 +108,12 @@ function Pop.outside(ui: any, ev: any): boolean
 	if kind == "palette" and (string.find(id, ".pg.head.", 1, true) or string.sub(id, -8) == ".pg.head") then return false end
 	if kind == "view" then
 		if string.match(id, "%.vm%.") or string.match(id, "%.vm$") then return false end
-		-- The areas' acts are the menu's own wherever they come from (the
+		-- The spheres' acts are the menu's own wherever they come from (the
 		-- Mac dock's hints send them too).
 		local act = ev.act or ""
 		if string.sub(act, 1, 3) == "fc-" or string.sub(act, 1, 6) == "focus-" then return false end
 		if ev.ev == "focus" and id == require("./search").ROW then
-			-- Areas opened from find (⇥) keep find; a tap on find otherwise
+			-- Spheres opened from find (⇥) keep find; a tap on find otherwise
 			-- closes the menu and still focuses find.
 			if not ui.focus_panel then Pop.close_all(ui) end
 			return false

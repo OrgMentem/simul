@@ -28,16 +28,16 @@ setup() {
 printf '%s\n' "$*" >>"${0%/bin/sketchybar}/sketchybar.calls"
 SH
   chmod +x "$XDG_STATE_HOME/bin/sketchybar"
-  cat >"$XDG_CONFIG_HOME/simul/areas.json" <<'JSON'
+  cat >"$XDG_CONFIG_HOME/simul/spheres.json" <<'JSON'
 {
-  "version": 1,
+  "version": 2,
   "owner": "tools",
-  "areas": [
-    { "name": "dev", "paths": ["/Users/fixture/@dev"], "modes": ["Work", "Development"] },
-    { "name": "oss", "paths": ["/Users/fixture/@dev/rumen"], "projects_folder": false, "modes": ["Work"] },
-    { "name": "research", "paths": ["/Users/fixture/@research", "/Users/fixture/@dev/zotio"], "modes": ["Work", "Study", "Deep Work"] },
-    { "name": "pim", "paths": ["/Users/fixture/@pim"], "modes": ["Personal", "Café"] },
-    { "name": "clients", "paths": ["/Users/fixture/@clients"], "modes": ["Study"] }
+  "spheres": [
+    { "name": "dev", "projects_folder": "/Users/fixture/@dev", "modes": ["Work", "Development"] },
+    { "name": "oss", "auto_adds": [{"kind": "folder", "value": "/Users/fixture/@dev/rumen"}], "modes": ["Work"] },
+    { "name": "research", "projects_folder": "/Users/fixture/@research", "auto_adds": [{"kind": "folder", "value": "/Users/fixture/@dev/zotio"}], "modes": ["Work", "Study", "Deep Work"] },
+    { "name": "pim", "projects_folder": "/Users/fixture/@pim", "modes": ["Personal", "Café"] },
+    { "name": "clients", "projects_folder": "/Users/fixture/@clients", "modes": ["Study"] }
   ],
   "editors": { "simul": { "seeded": 1 } }
 }
@@ -57,7 +57,7 @@ case ${1:-start} in
     tmp=$(mktemp "${FOCUS%/*}/.focus.XXXXXX")
     trap 'rm -f "$tmp"' EXIT
     jq -n --arg mode "$*" --argjson at "$(date +%s)" '{
-      version:1,mode:(if $mode == "" then null else $mode end),
+      version:2,mode:(if $mode == "" then null else $mode end),
       modes:["Work","Personal","Study","Sleep","Do Not Disturb","Reduce Interruptions"],
       looks:{
         Work:{symbol:"person.lanyardcard.fill",tint:"systemTealColor"},

@@ -30,18 +30,18 @@ end
 local function scene(mode)
 	local list=copy(sample.list)
 	list.at=os.time(); list.focus={mode=mode,view=if mode=="Work" then {"dev"} elseif mode=="Personal" then {"pim"} else nil}
-	for _,a in list.agents do a.areas=if a.project=="ledger-app" then {"dev"} else {"pim"} end
-	list.agents[1].areas={"pim"}
+	for _,a in list.agents do a.spheres=if a.project=="ledger-app" then {"dev"} else {"pim"} end
+	list.agents[1].spheres={"pim"}
 	list.places={{name="empty-dev",cwd="/work/empty-dev"},{name="empty-pim",cwd="/personal/empty-pim"}}
 	list.focus_home="/test"
-	list.focus_areas_file='{"version":1,"areas":[{"name":"dev","paths":["/work"],"modes":["Work"]},{"name":"pim","paths":["/personal"],"modes":["Personal"]}]}'
+	list.focus_spheres_file='{"version":2,"spheres":[{"name":"dev","projects_folder":"/work","modes":["Work"]},{"name":"pim","projects_folder":"/personal","modes":["Personal"]}]}'
 	list.agents[1].dialog=nil; list.agents[1].state="idle"
 	list.agents[3].state="waiting_input"
 	list.agents[3].dialog={question="choice",options={"a","b"},live={step="question",multi=true,picked={false,true}}}
-	list.folder_areas={["/work/empty-dev"]={"dev"},["/personal/empty-pim"]={"pim"},["/work/bg"]={"dev"},["/personal/bg"]={"pim"}}
-	list.background={{pane=901,window="closed",title="hidden background",project="bg-pim",cwd="/personal/bg",areas={"pim"}}, {pane=902,window="closed",title="shown background",project="bg-dev",cwd="/work/bg",areas={"dev"}}}
+	list.folder_spheres={["/work/empty-dev"]={"dev"},["/personal/empty-pim"]={"pim"},["/work/bg"]={"dev"},["/personal/bg"]={"pim"}}
+	list.background={{pane=901,window="closed",title="hidden background",project="bg-pim",cwd="/personal/bg",spheres={"pim"}}, {pane=902,window="closed",title="shown background",project="bg-dev",cwd="/work/bg",spheres={"dev"}}}
 	for _,row in list.background do row.since=os.time()-60; row.working=false; row.needs=false end
-	list.facts.others={{window="other",needs=8,working=7,idle=6,bar=false,focus_agents={{areas={"dev"},lane="needs"},{areas={"pim"},lane="needs"}}}}
+	list.facts.others={{window="other",needs=8,working=7,idle=6,bar=false,focus_agents={{spheres={"dev"},lane="needs"},{spheres={"pim"},lane="needs"}}}}
 	return list
 end
 local function count(list) return #list.agents end
@@ -77,7 +77,7 @@ function Cases.run(R)
 		tap("layers","menu")
 		local panel=VM.panel(R.ctx(r))
 		check("the layers' button opens the layers alone: the pivot and the layer rows",
-			Fake.by_key(panel,"pivot")~=nil and Fake.by_key(panel,"areas")==nil and Fake.by_key(panel,"r1")==nil
+			Fake.by_key(panel,"pivot")~=nil and Fake.by_key(panel,"spheres")==nil and Fake.by_key(panel,"r1")==nil
 			and Fake.by_key(panel,"tabs")==nil and Fake.by_key(panel,"sort0")==nil)
 		tap("layers","menu")
 		check("a second tap closes it",VM.panel(R.ctx(r))==nil and not r.ui.layers_open)
@@ -234,7 +234,7 @@ function Cases.layer_taps(R)
 	r.tap = {pane = 12, at = H.clock}
 	click(row); draft()
 	check("a numeric layer id cannot complete a double tap on an agent", r.tap == nil)
-	for _, pivot in {"area", "layer"} do
+	for _, pivot in {"sphere", "layer"} do
 		r.ui.pivot = if pivot == "layer" then "layer" else nil
 		local root = Projects.render(R.ctx(r))
 		local item = Fake.by_key(root, "i-report")
@@ -428,9 +428,9 @@ function Cases.boundaries(R)
 	u.editing=nil
 	local ctx=R.ctx(r)
 	check("ctx past hides excluded folder",ctx.past["/personal/empty-pim"]==nil and ctx.past["/work/empty-dev"]~=nil)
-	local AreasEditor=require("../../lib/areas_editor")
-	local file=r.list.focus_areas_file
-	AreasEditor.use({getenv=H.tern.getenv,now=H.tern.now,fs={exists=function() return true end,read=function() return file end},plugin_dir="."})
+	local SpheresEditor=require("../../lib/spheres_editor")
+	local file=r.list.focus_spheres_file
+	SpheresEditor.use({getenv=H.tern.getenv,now=H.tern.now,fs={exists=function() return true end,read=function() return file end},plugin_dir="."})
 	local saved=H.values.settings
 	H.values.settings={}
 	u.view="projects"; u.layers={repos=true,git=true}
@@ -438,15 +438,15 @@ function Cases.boundaries(R)
 	check("the old Repos chip alone does not request discovery",not Layers.wanted().repos and not R.ctx(r).repo_projects)
 	u.sheet=Route.sheet("settings"); Route.extra(u.sheet).page=4
 	R.look(r)
-	check("Settings › Projects (its areas) requests all discovered repositories even with active focus",Layers.wanted().repos and #R.ctx(r).layers.repos==3)
+	check("Settings › Projects (its spheres) requests all discovered repositories even with active focus",Layers.wanted().repos and #R.ctx(r).layers.repos==3)
 	local actions=#r.outbox
 	act(r,"bx-start")
 	local setup=Route.extra(u.sheet).form
 	check("Start opens a draft in home without sending it",u.sheet.kind=="new" and setup.cwd=="/test"
-		and string.find(setup.prompt.text,"areas.json",1,true)~=nil and #r.outbox==actions)
+		and string.find(setup.prompt.text,"spheres.json",1,true)~=nil and #r.outbox==actions)
 	u.sheet=nil
 	R.look(r)
-	check("leaving Areas stops discovery when no area is on",not Layers.wanted().repos)
+	check("leaving Spheres stops discovery when no sphere is on",not Layers.wanted().repos)
 	file=string.sub(file,1,-2)..',"editors":{"simul":{"repos:dev":true,"repos:pim":true,"repo-in:/work/repo":true,"repo-out:/work/out":true}}}'
 	H.clock+=2000
 	R.look(r)
@@ -458,7 +458,7 @@ function Cases.boundaries(R)
 	check("repo projects respect focus and the folder switches",string.find(text,"visible-repo",1,true)~=nil and not string.find(text,"hidden-repo",1,true) and not string.find(text,"left-out",1,true))
 	check("the repo project page opens",Page.project(ctx,"visible-repo").cwd=="/work/repo")
 	H.values.settings=saved
-	AreasEditor.use(nil)
+	SpheresEditor.use(nil)
 	u.sheet=Sessions.open({ui=u,past=Past.view(os.time())},"/personal/empty-pim")
 	check("sessions consumer keeps engaged folder",#Sessions.list(R.ctx(r),u.sheet)==1)
 	u.sheet=nil
@@ -506,7 +506,7 @@ function Cases.boundaries(R)
 		local earlier={n="aaa",c="/work/earlier",t=0}
 		local function publish(mode,repos)
 			local list=scene(mode)
-			list.folder_areas[target.c],list.folder_areas[earlier.c]={"dev"},{"dev"}
+			list.folder_spheres[target.c],list.folder_spheres[earlier.c]={"dev"},{"dev"}
 			r.raw_repo_projects=repos
 			R.adopt(r,list,os.time())
 		end
@@ -534,7 +534,7 @@ function Cases.boundaries(R)
 		check("delayed focus ignores a removed repository",not u.sheet)
 		publish("Personal",{earlier,target})
 		R.focus(r,event)
-		check("delayed focus ignores a repository outside the visible area",not u.sheet)
+		check("delayed focus ignores a repository outside the visible sphere",not u.sheet)
 		publish("Work",{earlier,target})
 		u.search_open=true
 		TextEdit.set(Search.buffer(u),"ledger-app")
@@ -570,7 +570,7 @@ function Cases.boundaries(R)
 	u.lane="idle"; u.cursor.idle=nil; u.open=nil
 	act(r,"tier-next")
 	check("idle tier navigation cannot select hidden card",u.open==nil)
-	local idle=scene("Work"); idle.agents[8].snoozed=true; idle.agents[9].areas={"dev"}
+	local idle=scene("Work"); idle.agents[8].snoozed=true; idle.agents[9].spheres={"dev"}
 	r,u=fresh(idle); u.lane="idle"; u.cursor.idle=nil; u.open=nil
 	act(r,"tier-next")
 	check("idle navigation skips hidden earlier tier",u.open==109)
@@ -588,14 +588,14 @@ function Cases.boundaries(R)
 	R.adopt(r,scene("Work"),os.time())
 	check("hidden arrival creates no animation",r.arrived_at[102]==nil)
 	-- Both refresh sides use the current view, including its projected counts.
-	before=scene("Work"); before.agents[1].areas={"pim"}
+	before=scene("Work"); before.agents[1].spheres={"pim"}
 	r,u=fresh(before); r.bumped_at={}
-	local after=scene("Work"); after.agents[1].areas={"dev"}
+	local after=scene("Work"); after.agents[1].spheres={"dev"}
 	R.adopt(r,after,os.time())
 	check("newly visible need increments count animation",r.bumped_at.needs~=nil)
 	Past.set({}); Layers.reset()
 	local failures={}
-	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native,Cases.find_areas,Cases.side_question} do
+	for _,run in {Cases.crew_regression,Cases.new_regression,Cases.form_states,Cases.override_actions,Cases.override_surfaces,Cases.controls_native,Cases.find_spheres,Cases.side_question} do
 		local ok,err=pcall(run,R)
 		if not ok then table.insert(failures,tostring(err)); print("REGRESSION "..tostring(err)) end
 	end
@@ -701,7 +701,7 @@ function Cases.crew_regression(R)
 	R.perform(r,"dismiss","101",nil,nil)
 	check("visible dismissal preserves hidden crew pick",u.crew_pick[101]==102)
 	-- A visible member whose root is hidden becomes its own card.
-	list=copy(list); list.agents[2].areas={"pim"}; list.agents[1].areas={"dev"}
+	list=copy(list); list.agents[2].spheres={"pim"}; list.agents[1].spheres={"dev"}
 	r=R.init(H.cx,nil); R.adopt(r,list,os.time())
 	check("member field path uses projected card",R.card(r,list.agents[1])==C.path_card("needs",102))
 	list=scene("Work")
@@ -808,22 +808,22 @@ function Cases.override_actions(R)
 	local ctx=act("focus-all")
 	check("roster All action restores exact raw list",ctx.list==list and r.focus_view.kind=="all")
 	check("second roster remains follow",R.ctx(second).list~=list and second.focus_override==nil)
-	ctx=act("focus-area","dev")
-	check("area toggle from All starts all areas file areas",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")=="pim")
-	ctx=act("focus-area","pim")
-	check("last area off keeps empty Choose",#ctx.list.agents==0 and r.focus_view.kind=="choose")
-	ctx=act("focus-area","dev")
-	check("area on enters Choose",#ctx.list.agents==2 and r.focus_view.areas[1]=="dev")
+	ctx=act("focus-sphere","dev")
+	check("sphere toggle from All starts all spheres file spheres",r.focus_view.kind=="choose" and table.concat(r.focus_view.spheres,",")=="pim")
+	ctx=act("focus-sphere","pim")
+	check("last sphere off keeps empty Choose",#ctx.list.agents==0 and r.focus_view.kind=="choose")
+	ctx=act("focus-sphere","dev")
+	check("sphere on enters Choose",#ctx.list.agents==2 and r.focus_view.spheres[1]=="dev")
 	local kept=r.focus_override
-	act("focus-area",""); act("focus-area","missing")
-	check("no area and unknown names never join Choose",r.focus_override==kept)
+	act("focus-sphere",""); act("focus-sphere","missing")
+	check("no sphere and unknown names never join Choose",r.focus_override==kept)
 	act("focus-toggle-all")
 	check("toggle All from Choose",r.focus_view.kind=="all")
 	act("focus-toggle-all")
 	check("toggle All returns to follow",r.focus_override==nil and r.focus_view.kind=="follow")
 	act("focus-all"); act("focus-follow")
 	check("follow ends override",r.focus_override==nil and #R.ctx(r).list.agents==2)
-	act("focus-area","pim")
+	act("focus-sphere","pim")
 	local release=Lanes.release; local releases=0
 	Lanes.release=function(...) releases+=1; return release(...) end
 	local mapped=copy(list); mapped.focus.view={"pim"}
@@ -840,7 +840,7 @@ function Cases.override_actions(R)
 	H.block.event(r,{ev="action",act="focus-follow"},H.cx)
 	ctx=R.ctx(r)
 	check("override change while editor open retains target",r.ui.editing==102 and contains(ctx.list,102) and r.focus_override==nil)
-	act("focus-area","dev")
+	act("focus-sphere","dev")
 	check("empty Choose retains editor",contains(R.ctx(r).list,102) and #R.ctx(r).list.agents==1)
 	act("focus-all")
 	check("All retains editor and draft",r.ui.editing==102 and r.ui.drafts["102"]==draft and draft.buf.text=="held")
@@ -864,16 +864,16 @@ function Cases.override_actions(R)
 		R.perform(p,"focus-all",nil,nil,nil)
 		local kept=reload(p,scene("Work"))
 		check("reload keeps All under the same Focus",kept.focus_view.kind=="all" and kept.focus_override.all==true)
-		R.perform(p,"focus-area","dev",nil,nil)
+		R.perform(p,"focus-sphere","dev",nil,nil)
 		kept=reload(p,scene("Work"))
 		check("reload keeps Choose under the same Focus",kept.focus_view.kind=="choose"
-			and #kept.focus_view.areas==1 and kept.focus_view.areas[1]=="pim")
+			and #kept.focus_view.spheres==1 and kept.focus_view.spheres[1]=="pim")
 		kept=reload(reload(p,nil),scene("Work"))
-		check("a reload before the first list keeps Choose for the next one",kept.focus_view.kind=="choose" and kept.focus_view.areas[1]=="pim")
+		check("a reload before the first list keeps Choose for the next one",kept.focus_view.kind=="choose" and kept.focus_view.spheres[1]=="pim")
 		local changed=reload(p,scene("Personal"))
 		check("a Focus that changed meanwhile ends Choose and offers it back",changed.focus_override==nil
 			and changed.focus_view.kind=="follow" and changed.focus_ended~=nil
-			and changed.focus_ended.override.areas[1]=="pim" and changed.focus_ended.mode=="Personal")
+			and changed.focus_ended.override.spheres[1]=="pim" and changed.focus_ended.mode=="Personal")
 		local bare=scene("Work"); bare.focus=nil
 		local dropped=reload(p,bare)
 		check("a list with no Focus drops the kept Choose",dropped.focus_restored==nil and dropped.focus_override==nil)
@@ -882,11 +882,11 @@ function Cases.override_actions(R)
 		local before_settings=H.values.settings
 		H.values.settings={follow_focus=false}
 		local off=R.init(H.cx,nil); R.adopt(off,scene("Work"),os.time())
-		R.perform(off,"focus-area","dev",nil,nil)
+		R.perform(off,"focus-sphere","dev",nil,nil)
 		kept=reload(off,scene("Personal"))
 		check("with Follow Focus off a reload keeps Choose across a Focus change",kept.focus_view.kind=="choose"
-			and kept.focus_view.areas[1]=="pim" and kept.focus_ended==nil)
-		-- 0.244.0: Settings has no Follow Focus switch; the Areas menu's Follow
+			and kept.focus_view.spheres[1]=="pim" and kept.focus_ended==nil)
+		-- 0.244.0: Settings has no Follow Focus switch; the Spheres menu's Follow
 		-- Focus turns following on again.
 		R.perform(off,"focus-follow",nil,nil,nil)
 		check("Follow Focus with following off turns it on and follows",off.settings.follow_focus==true
@@ -895,11 +895,11 @@ function Cases.override_actions(R)
 		-- keeps that Choose, with following off.
 		H.values.settings={}
 		local keep=R.init(H.cx,nil); R.adopt(keep,scene("Work"),os.time())
-		R.perform(keep,"focus-area","dev",nil,nil)
-		local chosen=table.concat(keep.focus_view.areas,",")
+		R.perform(keep,"focus-sphere","dev",nil,nil)
+		local chosen=table.concat(keep.focus_view.spheres,",")
 		R.perform(keep,"focus-stop",nil,nil,nil)
 		check("Stop following Focus keeps the Choose picked while following",keep.settings.follow_focus==false
-			and keep.focus_view~=nil and keep.focus_view.kind=="choose" and table.concat(keep.focus_view.areas,",")==chosen)
+			and keep.focus_view~=nil and keep.focus_view.kind=="choose" and table.concat(keep.focus_view.spheres,",")==chosen)
 		H.values.settings=before_settings
 	end
 	local settings=H.values.settings
@@ -908,8 +908,8 @@ function Cases.override_actions(R)
 		local shared, personal = "/test/shared", "/test/personal"
 		local roster, projects = R.init(H.cx,nil), scene("Work")
 		projects.places = { { name = "shared", cwd = shared }, { name = "personal", cwd = personal } }
-		projects.folder_areas[shared], projects.folder_areas[personal] = { "dev", "pim" }, { "pim" }
-		Layers.provider_take("focusctx", { simul_layer = 2, label = "Focus", wants = { "carded", "areas" } }, false)
+		projects.folder_spheres[shared], projects.folder_spheres[personal] = { "dev" }, { "pim" }
+		Layers.provider_take("focusctx", { simul_layer = 2, label = "Focus", wants = { "carded", "spheres" } }, false)
 		roster.ui.layers = { focusctx = true }
 		R.adopt(roster, projects, os.time())
 		local function request()
@@ -917,27 +917,27 @@ function Cases.override_actions(R)
 			return Layers.context("focusctx", dirs, function() return {} end)
 		end
 		local work, old_key = request()
-		check("provider sees the shared card in dev and no card for the hidden personal folder",
-			work.areas[shared] == "dev" and work.carded[shared] == true and work.carded[personal] == false)
+		check("provider sees both display spheres but only the card in view",
+			work.spheres[shared] == "dev" and work.spheres[personal] == "pim" and work.carded[shared] == true and work.carded[personal] == false)
 		R.perform(roster, "focus-all", nil, nil, nil)
-		R.perform(roster, "focus-area", "dev", nil, nil)
+		R.perform(roster, "focus-sphere", "dev", nil, nil)
 		local home, new_key = request()
-		check("changing focus updates the provider area and card without a poll",
-			home.areas[shared] == "pim" and home.carded[shared] == true and home.carded[personal] == true and old_key ~= new_key)
+		check("changing focus updates which cards show without changing the provider's display spheres",
+			home.spheres[shared] == "dev" and home.spheres[personal] == "pim" and home.carded[shared] == false and home.carded[personal] == true and old_key ~= new_key)
 		Layers.provider_drop("focusctx")
 	end
 	H.values.settings=settings
 end
 
 function Cases.override_surfaces(R)
-	local AreasEditor=require("../../lib/areas_editor")
-	local Store=require("../../lib/areas_file")
+	local SpheresEditor=require("../../lib/spheres_editor")
+	local Store=require("../../lib/spheres_file")
 	local list=scene("Work")
-	local areas_file=list.focus_areas_file
-	AreasEditor.use({
+	local spheres_file=list.focus_spheres_file
+	SpheresEditor.use({
 		getenv=function(k) return ({HOME="/test",XDG_CONFIG_HOME="/tmp/focus-override"})[k] end,
-		fs={exists=function() return true end,read=function() return areas_file end},
-		now=function() return 0 end,run=function() error("no areas file writes") end,plugin_dir=".",
+		fs={exists=function() return true end,read=function() return spheres_file end},
+		now=function() return 0 end,run=function() error("no spheres file writes") end,plugin_dir=".",
 	})
 	Store.reset()
 	Past.set({["/work/empty-dev"]={{file="dev.jsonl",title="dev history",at=os.time()}},
@@ -948,7 +948,7 @@ function Cases.override_surfaces(R)
 		local r=R.init(H.cx,nil); R.adopt(r,copy(list),os.time())
 		if kind=="all" then R.perform(r,"focus-all",nil,nil,nil)
 		elseif kind=="choose" then
-			R.perform(r,"focus-all",nil,nil,nil); R.perform(r,"focus-area","dev",nil,nil)
+			R.perform(r,"focus-all",nil,nil,nil); R.perform(r,"focus-sphere","dev",nil,nil)
 		end
 		local ctx=R.ctx(r)
 		local n=if kind=="follow" then 2 elseif kind=="all" then 10 else 8
@@ -975,10 +975,10 @@ function Cases.override_surfaces(R)
 		end
 		r.ui.page={name="papyrus"}; ctx=R.ctx(r)
 		check(kind.." project page",(Page.render(ctx)~=nil)==(kind~="follow")); r.ui.page=nil
-		AreasEditor.begin(r.ui,ctx)
-		check(kind.." new-project default",AreasEditor.state(r.ui).sel==(if kind=="choose" then "pim" else "dev"))
-		local names={}; for _,p in AreasEditor.projects(ctx) do names[p.name]=true end
-		check(kind.." Areas editor retains raw projects",names.papyrus and names["empty-dev"] and names["empty-pim"])
+		SpheresEditor.begin(r.ui,ctx)
+		check(kind.." new-project default",SpheresEditor.state(r.ui).sel==(if kind=="choose" then "pim" else "dev"))
+		local names={}; for _,p in SpheresEditor.projects(ctx) do names[p.name]=true end
+		check(kind.." Spheres editor retains raw projects",names.papyrus and names["empty-dev"] and names["empty-pim"])
 		r.ui.view="agents"
 		TextEdit.set(Search.buffer(r.ui),"Publish"); R.refilter(r)
 		check(kind.." search",#r.filtered.list.agents==(if kind=="follow" then 0 else 1))
@@ -1007,7 +1007,7 @@ function Cases.override_surfaces(R)
 		quiet.facts.counts={needs=0,working=0,idle=10}
 		R.adopt(r,quiet,os.time()); r.ui.view="agents"; ctx=R.ctx(r)
 		check(kind.." all-clear follows roster counts",Fake.find(Lanes.render(ctx),function(node) return node.p.title=="All clear" end)~=nil)
-		R.perform(r,"focus-follow",nil,nil,nil); R.perform(r,"focus-area","dev",nil,nil)
+		R.perform(r,"focus-follow",nil,nil,nil); R.perform(r,"focus-sphere","dev",nil,nil)
 		r.ui.open=nil; r.ui.cursor={}; r.ui.lane="needs"
 		ctx=R.ctx(r)
 		check(kind.." empty Choose all-clear counts",Top.counts(ctx.list).needs==0 and #ctx.list.agents==0)
@@ -1016,49 +1016,49 @@ function Cases.override_surfaces(R)
 	Past.set({}); Layers.reset()
 end
 
--- 0.316.0: the areas over find through the real roster (lib/find_areas.luau):
--- find's eye and the area rows are keep-typing fields, so find and its
--- keyboard stay; render_main folds the areas as text comes and draws once
+-- 0.316.0: the spheres over find through the real roster (lib/find_spheres.luau):
+-- find's eye and the sphere rows are keep-typing fields, so find and its
+-- keyboard stay; render_main folds the spheres as text comes and draws once
 -- more after the fold.
-function Cases.find_areas(R)
+function Cases.find_spheres(R)
 	local VM=require("../../lib/view_menu")
-	local FindAreas=require("../../lib/find_areas")
+	local FindSpheres=require("../../lib/find_spheres")
 	local r=R.init(H.cx,nil)
 	R.adopt(r,scene("Work"),os.time())
 	local u=r.ui
 	local function draw() R.render(r,R.ctx(r)) end
-	local function areas() return Fake.by_key(VM.panel(R.ctx(r)),"areas") end
+	local function spheres() return Fake.by_key(VM.panel(R.ctx(r)),"spheres") end
 	local function tap(path) r.frame.focus=nil; R.focus(r,path) end
 	local EYE="main.app.row.find.scope.keep-"
 	check("find's closed eye is a keep-typing field",Fake.path(Row.render(R.ctx(r)),"row.find.scope.keep-fc-ffo.editor")~=nil)
 	tap(EYE.."fc-ffo.editor"); draw()
-	check("the closed eye opens find with the areas over it and the keyboard up",u.search_open and r.frame.focus==Search.ROW and areas()~=nil)
+	check("the closed eye opens find with the spheres over it and the keyboard up",u.search_open and r.frame.focus==Search.ROW and spheres()~=nil)
 	check("the open eye is the fold's field",Fake.path(Row.render(R.ctx(r)),"row.find.scope.keep-fc-ff.editor")~=nil)
 	-- The phone sends the row field's focus alone for a touch and hold or a
-	-- drag that scrolls nothing: the keyboard stays and no area is picked.
+	-- drag that scrolls nothing: the keyboard stays and no sphere is picked.
 	-- A tap also sends the row's click, which picks it.
 	local was=r.focus_view.kind
-	tap("main.app.row.find.vm.areas.list.inner.r1.keep-stay.editor"); draw()
-	check("a hold on an area row keeps find, its keyboard and the areas, and picks nothing",u.search_open and r.frame.focus==Search.ROW and areas()~=nil and r.focus_view.kind==was and was~="choose")
-	H.block.event(r,{ev="action",act="focus-area",value="dev",id="main.app.row.find.vm.areas.list.inner.r1"},H.cx); draw()
-	check("a tap on an area row keeps find, its keyboard and the areas",u.search_open and r.frame.focus==Search.ROW and areas()~=nil and r.focus_view.kind=="choose")
+	tap("main.app.row.find.vm.spheres.list.inner.r1.keep-stay.editor"); draw()
+	check("a hold on a sphere row keeps find, its keyboard and the spheres, and picks nothing",u.search_open and r.frame.focus==Search.ROW and spheres()~=nil and r.focus_view.kind==was and was~="choose")
+	H.block.event(r,{ev="action",act="focus-sphere",value="dev",id="main.app.row.find.vm.spheres.list.inner.r1"},H.cx); draw()
+	check("a tap on a sphere row keeps find, its keyboard and the spheres",u.search_open and r.frame.focus==Search.ROW and spheres()~=nil and r.focus_view.kind=="choose")
 	local timers=#H.timers
 	TextEdit.set(Search.buffer(u),"ledger"); draw()
 	local later=false
-	for i=timers+1,#H.timers do if H.timers[i].ms==FindAreas.FOLD_MS+20 then later=true end end
+	for i=timers+1,#H.timers do if H.timers[i].ms==FindSpheres.FOLD_MS+20 then later=true end end
 	local folding=VM.panel(R.ctx(r))
 	check("typing folds them, with one render after the fold",folding~=nil and Fake.has_class(folding,"is-folding") and later)
-	H.clock+=FindAreas.FOLD_MS+20; draw()
-	check("the render after the fold drops them, find open",areas()==nil and u.search_open)
+	H.clock+=FindSpheres.FOLD_MS+20; draw()
+	check("the render after the fold drops them, find open",spheres()==nil and u.search_open)
 	tap(EYE.."fc-ff.editor"); draw()
-	check("the eye's tap unfolds them over the text, keyboard up",areas()~=nil and u.search_open and r.frame.focus==Search.ROW)
+	check("the eye's tap unfolds them over the text, keyboard up",spheres()~=nil and u.search_open and r.frame.focus==Search.ROW)
 	R.perform(r,"search-keep",nil,nil,nil); draw()
-	check("keeping the filter closes find and its areas",not u.search_open and u.find_areas==nil and areas()==nil)
+	check("keeping the filter closes find and its spheres",not u.search_open and u.find_spheres==nil and spheres()==nil)
 	R.perform(r,"search",nil,nil,nil); draw()
-	check("find opens over a kept filter with them folded",u.search_open and areas()==nil and Search.buffer(u).text=="ledger")
+	check("find opens over a kept filter with them folded",u.search_open and spheres()==nil and Search.buffer(u).text=="ledger")
 	R.perform(r,"search-keep",nil,nil,nil); draw()
 	tap(EYE.."fc-ffo.editor"); draw()
-	check("the closed eye shows them over a kept filter",u.search_open and areas()~=nil and Search.buffer(u).text=="ledger")
+	check("the closed eye shows them over a kept filter",u.search_open and spheres()~=nil and Search.buffer(u).text=="ledger")
 end
 
 function Cases.controls_native(R)

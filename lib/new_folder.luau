@@ -100,7 +100,7 @@ function NewFolder.root(setting: string?, roots: string?, forced: string?): stri
 	return (NewFolder.effective(setting, roots))
 end
 
--- Fallback roots for repository discovery when no area supplies folders:
+-- Fallback roots for repository discovery when no sphere supplies folders:
 -- the setting's one folder (`~` expanded), else SIMUL_ROOTS, else home.
 function NewFolder.layer_roots(setting: string?, roots: string?, home: string): string
 	local set = NewFolder.read_setting(setting)

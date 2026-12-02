@@ -102,7 +102,7 @@ local function steps(mode: string?, touch: boolean): { Step }
 		} },
 		CACHE,
 		{ title = "Find", delta = true, body = {
-			"Press ", { "/" }, " to open Find. Type an agent name, project name, or folder path. If you see an eye icon, select it to choose which Areas to show.",
+			"Press ", { "/" }, " to open Find. Type an agent name, project name, or folder path. Select the eye icon to choose which spheres to show.",
 		} },
 		{ title = "New agent", delta = true, body = {
 			"Press ", { "n" }, " to choose a project for a new agent.",

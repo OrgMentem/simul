@@ -1,6 +1,6 @@
 --!strict
 -- A card by layer's line order (prototype/view-menu round 3, design B2,
--- 2026-11-24; the user: "i notice sort only appears on the `by Area` toggle -
+-- 2026-11-24; the user: "i notice sort only appears on the `by Sphere` toggle -
 -- do layers not sort? should they?"). Cards by layer keep your layer order
 -- (the view menu's drag); what sorts is the lines inside each card, one
 -- layer at a time, because a fact means something only inside its own
@@ -12,7 +12,7 @@
 --              order for a list or table card. Not "Needs you first": that is
 --              the project sort's lane order (user, 2026-11-24)
 --   "project"  the project cards' order: the project sort in use, pins first,
---              by area while the view groups by area (lib/v_projects.luau)
+--              by sphere while the view groups by sphere (lib/v_projects.luau)
 --   "f:<id>"   one of the layer's number facts, high to low (the prefix
 --              keeps a fact named "project" apart); a bars card
 --              starts on its bar's fact, today's order there

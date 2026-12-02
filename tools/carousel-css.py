@@ -343,7 +343,7 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
    open card. The lane snaps to its cards instead: a small wheel or swipe
    springs back to the carousel's rest (the open card under the header before
    it, the lane's scroll-padding-top), a longer one rests with a card's header
-   at the top. Only a lane with an open card has snap areas; not while a reply
+   at the top. Only a lane with an open card has snap spheres; not while a reply
    is typed, so the reveal of the field above the phone's keyboard stays. */
 .ar-app:not(.is-replying) .ar-lane-body {{
 	scroll-snap-type: y proximity;

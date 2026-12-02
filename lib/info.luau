@@ -42,7 +42,7 @@ function Info.settings_path(trigger: string?): string?
 end
 
 -- The ⓘ and, while open, its callout. `text`: one string per paragraph.
--- `label`: what the ⓘ is about ("About shown areas").
+-- `label`: what the ⓘ is about ("About shown spheres").
 function Info.mark(ui: any, id: string, label: string, text: { string }, opts: Opts?): any
 	local o: Opts = opts or {}
 	local open = Info.open(ui, id)

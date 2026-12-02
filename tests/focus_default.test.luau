@@ -1,19 +1,19 @@
 --!nonstrict
 -- Run with: luau tests/focus_default.test.luau
--- In-memory areas file only; no host filesystem or runtime API.
-local B = require("../lib/areas_editor")
-local Store = require("../lib/areas_file")
-local areas_file = [[{"version":1,"owner":"tools","areas":[
- {"name":"dev","paths":["~/@dev"]},
- {"name":"pim","paths":["~/@pim"]},
- {"name":"set","paths":["~/@set"],"projects_folder":false},
- {"name":"home","paths":["~"]},
- {"name":"root","paths":["/"]}
+-- In-memory spheres file only; no host filesystem or runtime API.
+local B = require("../lib/spheres_editor")
+local Store = require("../lib/spheres_file")
+local spheres_file = [[{"version":2,"owner":"tools","spheres":[
+ {"name":"dev","projects_folder":"~/@dev"},
+ {"name":"pim","projects_folder":"~/@pim"},
+ {"name":"set","auto_adds":[{"kind":"folder","value":"~/@set"}]},
+ {"name":"home","projects_folder":"~"},
+ {"name":"root","projects_folder":"/"}
 ],"editors":{"simul":{"seeded":1,"last":"pim"}}}]]
-local path = "/tmp/focus-default/simul/areas.json"
+local path = "/tmp/focus-default/simul/spheres.json"
 B.use({
  getenv = function(k) return ({HOME="/Users/fixture", XDG_CONFIG_HOME="/tmp/focus-default"})[k] end,
- fs = { exists=function(p) return p == path end, read=function(p) assert(p == path); return areas_file end },
+ fs = { exists=function(p) return p == path end, read=function(p) assert(p == path); return spheres_file end },
  now=function() return 0 end, run=function() error("must not write") end, plugin_dir=".",
 })
 Store.reset()
@@ -21,7 +21,7 @@ local T = require("./helpers/check")
 local check = T.check
 local function ctx(view)
  return {ui={}, settings={actions={}}, now=0,
-  list={agents={}, places={}, background={}, focus={view=view}}, focus_view={kind="follow",areas=view}}
+  list={agents={}, places={}, background={}, focus={view=view}}, focus_view={kind="follow",spheres=view}}
 end
 local function resolve(c)
  return B.resolve(c, {filter={text="My project"}})
@@ -37,25 +37,25 @@ for _, case in {
 } do
  local c = ctx(case[2])
  B.begin(c.ui, c)
- check(case[1], resolve(c).area.name == case[3])
+ check(case[1], resolve(c).sphere.name == case[3])
 end
 local c = ctx({"dev"})
 B.begin(c.ui, c)
-check("single area path", resolve(c).cwd == "~/@dev/my-project")
-c.focus_view.areas = {"pim"}
-check("mode change preserves entry default", resolve(c).area.name == "dev")
-B.next_area(c, 1)
-check("manual selection wins", resolve(c).area.name == "pim")
-c.focus_view.areas = {"dev"}
-check("mode change preserves manual selection", resolve(c).area.name == "pim")
+check("single sphere path", resolve(c).cwd == "~/@dev/my-project")
+c.focus_view.spheres = {"pim"}
+check("mode change preserves entry default", resolve(c).sphere.name == "dev")
+B.next_sphere(c, 1)
+check("manual selection wins", resolve(c).sphere.name == "pim")
+c.focus_view.spheres = {"dev"}
+check("mode change preserves manual selection", resolve(c).sphere.name == "pim")
 B.begin(c.ui, c)
-check("next entry uses current mode", resolve(c).area.name == "dev")
+check("next entry uses current mode", resolve(c).sphere.name == "dev")
 local typed = {filter={text="/tmp/typed-project"}}
 check("explicit path wins", B.resolve(c, typed).cwd == "/tmp/typed-project")
-c.focus_view.areas = {"pim"}
+c.focus_view.spheres = {"pim"}
 check("mode change preserves typed path", B.resolve(c, typed).cwd == "/tmp/typed-project" and typed.filter.text == "/tmp/typed-project")
 
--- Areas file maintenance must retain the project hidden by Work.
+-- Spheres file maintenance must retain the project hidden by Work.
 c = ctx({"dev"})
 c.raw_list = {agents={}, background={}, places={
  {name="alpha", cwd="/Users/fixture/@dev/alpha", session=1},
@@ -64,8 +64,8 @@ c.raw_list = {agents={}, background={}, places={
 local projects = B.projects(c)
 local hidden = false
 for _, p in projects do if p.name == "notes" then hidden = true end end
-check("Areas projects retains hidden project", hidden)
-check("Areas held retains hidden project", table.find(B.held(c, "~/@pim"), "notes") ~= nil)
+check("Spheres projects retains hidden project", hidden)
+check("Spheres held retains hidden project", table.find(B.held(c, "~/@pim"), "notes") ~= nil)
 local result = B.check(c, "^~/@dev$", {folders={{path="/Users/fixture/@dev",depth=1,repo=false}},cut=false})
 check("pattern check reports hidden project outside pattern", result.ok and table.find(result.outside, "notes") ~= nil)
 

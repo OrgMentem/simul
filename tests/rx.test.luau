@@ -1,6 +1,6 @@
 --!nonstrict
 -- Run with: luau tests/rx.test.luau
--- The pattern dialect of Settings › Areas (lib/rx.luau): what it matches,
+-- The pattern dialect of Settings › Spheres (lib/rx.luau): what it matches,
 -- what it refuses, and that a nested repeat cannot stall a draw.
 local Rx = require("../lib/rx")
 

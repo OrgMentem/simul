@@ -1,28 +1,28 @@
 --!strict
--- Areas: the folders new projects go in, kept as the areas of Simul's
--- areas file (lib/areas.luau, lib/areas_file.luau). The user,
+-- Spheres: the folders new projects go in, kept as the spheres of Simul's
+-- spheres file (lib/spheres.luau, lib/spheres_file.luau). The user,
 -- 2026-11-12: "the new agent feature really begs some form of base or
 -- grouping of projects, I think, for most users. The current flat structure
 -- is potentially going to overwhelm or frustrate users that are used to
--- having groupings in Claude and ChatGPT." Two places only (areas prototype,
+-- having groupings in Claude and ChatGPT." Two places only (spheres prototype,
 -- rounds 3 to 5):
---   the new-project step, basic: the areas as pills, the one used last
+--   the new-project step, basic: the spheres as pills, the one used last
 --     chosen, the folder line following the pill, ⇥ the next one; in list
---     mode a small "+ folder" adds an area
---   Settings › Projects, its Areas group: a mode switch,
---     list     one line per area: its name and its projects folder (its first
+--     mode a small "+ folder" adds a sphere
+--   Settings › Projects, its Spheres group: a mode switch,
+--     list     one line per sphere: its name and its projects folder (its first
 --              path), the projects it holds, ↑ ↓ to order, a trash with undo,
 --              an add line
 --     pattern  one pattern (lib/rx.luau) over Simul's own walk of the home
 --              folder (lib/walk.luau), checked and previewed; ⏎ writes the
---              folders it matches as areas marked `"from": "pattern"`
--- The regex, retained-area reasons, the mode and the
--- area used last are Simul's own keys in the areas file (`editors.simul`).
--- An areas file that is not Simul's to write (`"owner": "hand"`, another version, not JSON)
--- shows read only, with why. With no areas at all (no areas file and no
+--              folders it matches as spheres marked `"from": "pattern"`
+-- The regex, retained-sphere reasons, the mode and the
+-- sphere used last are Simul's own keys in the spheres file (`editors.simul`).
+-- A spheres file that is not Simul's to write (`"owner": "hand"`, another version, not JSON)
+-- shows read only, with why. With no spheres at all (no spheres file and no
 -- older folder to seed), the step stays as it was (one folder).
 --
--- State: the areas file is the file; this module keeps only what is on the
+-- State: the spheres file is the file; this module keeps only what is on the
 -- screen now (the field with the typing, an undo, the last write's error,
 -- the open repository lists), in the host VM that draws the rosters.
 
@@ -31,8 +31,8 @@ local U = require("./ui")
 local TextEdit = require("./textedit")
 local NewFolder = require("./new_folder")
 local J = require("./ojson")
-local Areas = require("./areas")
-local Store = require("./areas_file")
+local Spheres = require("./spheres")
+local Store = require("./spheres_file")
 local Rx = require("./rx")
 local Walk = require("./walk")
 local RP = require("./repo_projects")
@@ -44,11 +44,11 @@ B.WALK_MS = 60000
 -- The settings rows' keys (the page has no row cursor: its controls take taps and fields).
 B.FIRST = 1000
 local ROW = { agent = 1000, ro = 1001, mode = 1002, add = 1005, pattern = 1006, list = 1010 }
--- The area rows are `row-<LIST_ROW + n>`, in the `bx` drag list (Sheets.dragged).
+-- The sphere rows are `row-<LIST_ROW + n>`, in the `bx` drag list (Sheets.dragged).
 B.LIST_ROW = ROW.list
 
 -- What one roster's screen holds now, by its `ui` table (each roster in the
--- host VM has its own; only the areas file and walk caches are shared). Every
+-- host VM has its own; only the spheres file and walk caches are shared). Every
 -- entry point takes the roster's `ui` (or a ctx that holds it) and makes its
 -- state the current one, `B.S`; a callback that runs later (a write's end) keeps the state it started with.
 export type State = {
@@ -56,7 +56,7 @@ export type State = {
 	removed: any, -- { node, at, name }
 	error: any, -- the last write's refusal: { why, row }
 	saving: { [number | string]: number },
-	sel: string?, -- the step's chosen area
+	sel: string?, -- the step's chosen sphere
 	adding: boolean, -- the step's "+ folder"
 	draft: string?, -- the pattern field's text, before ⏎
 	open: { [string]: boolean },
@@ -100,7 +100,7 @@ local function t(): any
 	return tern
 end
 
--- Without `tern` (the tests' plain `luau`), or after B.use: no areas file,
+-- Without `tern` (the tests' plain `luau`), or after B.use: no spheres file,
 -- no disk; the views draw the "off" state.
 local NO_IO = {
 	getenv = function(_name: string): string?
@@ -119,13 +119,13 @@ local function trim(text: string): string
 end
 
 -- The home folder Simul resolves `~` against. A sandbox may give it a fake
--- one under /tmp (SIMUL_AREAS_HOME), so its shots show no real folder.
+-- one under /tmp (SIMUL_SPHERES_HOME), so its shots show no real folder.
 function B.home(): string
 	local api = t()
 	if api == nil then
 		return io and io.getenv("HOME") or ""
 	end
-	local fake = api.getenv("SIMUL_AREAS_HOME")
+	local fake = api.getenv("SIMUL_SPHERES_HOME")
 	if fake ~= nil and api.getenv("SIMUL_FIXTURE") ~= nil and string.match(fake, "^/tmp/.") ~= nil then
 		return fake
 	end
@@ -139,7 +139,7 @@ local function get_io(): any
 	return io
 end
 
--- For the tests: the areas file's io (lib/areas_file.luau Io).
+-- For the tests: the spheres file's io (lib/spheres_file.luau Io).
 function B.use(test_io: any)
 	io = test_io
 	Store.forget()
@@ -154,15 +154,15 @@ function B.view(ctx: C.ViewCtx): Store.View
 end
 
 local function short(path: string): string
-	return Areas.short(path, B.home())
+	return Spheres.short(path, B.home())
 end
 
 local function norm(path: string): string?
-	return Areas.norm(path, B.home())
+	return Spheres.norm(path, B.home())
 end
 
-local function projects_folder_of(d: Areas.Area): string?
-	return d.paths[1]
+local function projects_folder_of(d: Spheres.Sphere): string?
+	return d.projects_folder
 end
 
 -- A folder as a projects folder takes it: `~/…` or a full path, not `~` or `/` itself,
@@ -187,7 +187,7 @@ function B.valid_path(text: string): (string?, string?)
 		return nil, "not the top folder /"
 	end
 	if p == "~" or n == B.home() then
-		return nil, "not the home folder itself: every folder in it would join this area"
+		return nil, "not the home folder itself: every folder in it would join this sphere"
 	end
 	return short(n :: string), nil
 end
@@ -199,7 +199,7 @@ function B.projects(ctx: C.ViewCtx?): { { name: string, cwd: string } }
 	if ctx == nil then
 		return {}
 	end
-	-- Areas file checks describe all known projects, not the lens.
+	-- Spheres file checks describe all known projects, not the lens.
 	if ctx.raw_list ~= nil then
 		local raw = table.clone(ctx)
 		raw.list = ctx.raw_list
@@ -215,14 +215,14 @@ function B.projects(ctx: C.ViewCtx?): { { name: string, cwd: string } }
 	local out = {}
 	for _, pr in list do
 		local cwd = norm(pr.cwd)
-		if cwd ~= nil and cwd ~= home and not Areas.under(home, cwd) then
+		if cwd ~= nil and cwd ~= home and not Spheres.under(home, cwd) then
 			table.insert(out, { name = pr.name, cwd = cwd })
 		end
 	end
 	return out
 end
 
--- The known projects under `path` (not the folder itself), by name.
+-- The known projects in `path`, by name.
 function B.held(ctx: C.ViewCtx?, path: string): { string }
 	local p = norm(path)
 	local names: { string } = {}
@@ -230,7 +230,7 @@ function B.held(ctx: C.ViewCtx?, path: string): { string }
 		return names
 	end
 	for _, pr in B.projects(ctx) do
-		if pr.cwd ~= p and Areas.under(pr.cwd, p) then
+		if Spheres.under(pr.cwd, p) then
 			table.insert(names, pr.name)
 		end
 	end
@@ -369,7 +369,7 @@ function B.check(ctx: C.ViewCtx?, pattern: string, walk: Walk.Result): Check
 		local inside = false
 		for _, m in out.matches do
 			local mp = norm(m)
-			if mp ~= nil and pr.cwd ~= mp and Areas.under(pr.cwd, mp) then
+			if mp ~= nil and pr.cwd ~= mp and Spheres.under(pr.cwd, mp) then
 				inside = true
 			end
 		end
@@ -383,7 +383,7 @@ end
 
 -- Writing ----------------------------------------------------------------------------------
 
--- Writes one change to the areas file; `row` is where a refusal shows.
+-- Writes one change to the spheres file; `row` is where a refusal shows.
 function B.write(ctx: C.ViewCtx, row: number?, change: (tree: any) -> string?, after: ((ok: boolean) -> ())?, control: string?)
 	local S = cur(ctx)
 	local target = control or row or "background"
@@ -402,14 +402,14 @@ function B.write(ctx: C.ViewCtx, row: number?, change: (tree: any) -> string?, a
 	end)
 end
 
--- The areas --------------------------------------------------------------------------
+-- The spheres --------------------------------------------------------------------------
 
--- The areas a new project can go in: each with a projects folder that is not ~.
-function B.areas(view: Store.View): { Areas.Area }
-	local out: { Areas.Area } = {}
+-- The spheres a new project can go in: each with a projects folder that is not ~.
+function B.spheres(view: Store.View): { Spheres.Sphere }
+	local out: { Spheres.Sphere } = {}
 	local home = B.home()
-	for _, d in view.reg.areas do
-		local n = Areas.projects_folder(d, home)
+	for _, d in view.reg.spheres do
+		local n = Spheres.projects_folder(d, home)
 		if n ~= nil and n ~= home and n ~= "/" then
 			table.insert(out, d)
 		end
@@ -417,7 +417,7 @@ function B.areas(view: Store.View): { Areas.Area }
 	return out
 end
 
-local function find(list: { Areas.Area }, name: string?): Areas.Area?
+local function find(list: { Spheres.Sphere }, name: string?): Spheres.Sphere?
 	for _, d in list do
 		if d.name == name then
 			return d
@@ -426,9 +426,9 @@ local function find(list: { Areas.Area }, name: string?): Areas.Area?
 	return nil
 end
 
--- The step's default: the area used last, else the first.
-local function default(view: Store.View, areas: { Areas.Area }): Areas.Area?
-	return find(areas, view.last) or areas[1]
+-- The step's default: the sphere used last, else the first.
+local function default(view: Store.View, spheres: { Spheres.Sphere }): Spheres.Sphere?
+	return find(spheres, view.last) or spheres[1]
 end
 
 -- The new-project step -------------------------------------------------------------------
@@ -439,19 +439,19 @@ function B.begin(ui: any, ctx: C.ViewCtx?)
 	S.adding = false
 	-- Capture once on entry. Later polls must not change a draft's projects folder.
 	if ctx ~= nil then
-		local names = if ctx.focus_view ~= nil then ctx.focus_view.areas else nil
+		local names = if ctx.focus_view ~= nil then ctx.focus_view.spheres else nil
 		local view = B.view(ctx)
-		local areas = B.areas(view)
-		local focused: Areas.Area? = nil
+		local spheres = B.spheres(view)
+		local focused: Spheres.Sphere? = nil
 		if names ~= nil then
-			for _, area in areas do
-				if table.find(names, area.name) ~= nil then
+			for _, sphere in spheres do
+				if table.find(names, sphere.name) ~= nil then
 					if focused ~= nil then focused = nil; break end
-					focused = area
+					focused = sphere
 				end
 			end
 		end
-		local chosen = focused or default(view, areas)
+		local chosen = focused or default(view, spheres)
 		if chosen ~= nil then S.sel = chosen.name end
 	end
 end
@@ -460,12 +460,12 @@ function B.adding(ui: any): boolean
 	return B.state(ui).adding
 end
 
-local function chosen(view: Store.View, areas: { Areas.Area }): Areas.Area?
+local function chosen(view: Store.View, spheres: { Spheres.Sphere }): Spheres.Sphere?
 	local S = B.S
-	return find(areas, S.sel) or default(view, areas)
+	return find(spheres, S.sel) or default(view, spheres)
 end
 
-export type Resolved = { cwd: string?, name: string?, area: Areas.Area?, why: string, adding: string? }
+export type Resolved = { cwd: string?, name: string?, sphere: Spheres.Sphere?, why: string, adding: string? }
 
 function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
 	local S = cur(ctx)
@@ -476,33 +476,33 @@ function B.resolve(ctx: C.ViewCtx, extra: any): Resolved
 		if p == nil then
 			return { why = if text == "" then "Type the folder's path" else why or "" }
 		end
-		return { why = "⏎ adds an area with this projects folder (Settings › Projects keeps it) and chooses it", adding = p }
+		return { why = "⏎ adds a sphere with this projects folder (Settings › Projects keeps it) and chooses it", adding = p }
 	end
 	if NewFolder.is_path(text) then
 		local cwd, name = NewFolder.resolve(text, "~")
 		return { cwd = cwd, name = name, why = "A path from / or ~ is used as typed" }
 	end
-	local areas = B.areas(view)
-	local d = chosen(view, areas)
+	local spheres = B.spheres(view)
+	local d = chosen(view, spheres)
 	if d == nil then
-		return { why = "No areas" }
+		return { why = "No spheres" }
 	end
-	local why = if d.name == view.last then "The area you used last"
-		elseif d == areas[1] then "The first area"
-		else "The area you picked"
+	local why = if d.name == view.last then "The sphere you used last"
+		elseif d == spheres[1] then "The first sphere"
+		else "The sphere you picked"
 	local name = NewFolder.slug(text)
 	local root = short(norm(projects_folder_of(d) :: string) :: string)
 	if name == "" then
-		return { area = d, why = why }
+		return { sphere = d, why = why }
 	end
-	return { cwd = root .. "/" .. name, name = name, area = d, why = why }
+	return { cwd = root .. "/" .. name, name = name, sphere = d, why = why }
 end
 
--- Whether the step shows areas: some area can take a new project, or the
--- areas file may be written (so "+ folder" can add the first).
+-- Whether the step shows spheres: some sphere can take a new project, or the
+-- spheres file may be written (so "+ folder" can add the first).
 function B.on(ctx: C.ViewCtx): boolean
 	local view = B.view(ctx)
-	return #B.areas(view) > 0
+	return #B.spheres(view) > 0
 end
 
 -- ⏎ in the name field. "stay" (a folder was added: still naming), the projects folder
@@ -518,16 +518,25 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 			return "nudge", nil
 		end
 		local path = r.adding :: string
-		local have = Areas.find_projects_folder(view.reg.tree or Areas.fresh(), path, B.home())
-		if have ~= nil and J.get(have, "projects_folder") == false then
-			S.error = { row = ROW.add, why = "This area has no projects folder" }
-			return "nudge", nil
+		local home = B.home()
+		local have = Spheres.find_projects_folder(view.reg.tree, path, home)
+		if have == nil then
+			local folder = Spheres.norm(path, home)
+			for _, sphere in view.reg.spheres do
+				if sphere.projects_folder ~= nil then continue end
+				for _, add in sphere.auto_adds do
+					if add.kind == "folder" and add.value == folder then
+						S.error = { row = ROW.add, why = "Set a projects folder for " .. sphere.name .. " in Settings" }
+						return "nudge", nil
+					end
+				end
+			end
 		end
 		if have ~= nil then
 			S.sel = J.get(have, "name")
 		else
 			B.write(ctx, ROW.add, function(tree: any): string?
-				local name, why = Areas.add(tree, path, B.home())
+				local name, why = Spheres.add(tree, path, B.home())
 				if name ~= nil then
 					S.sel = name
 				end
@@ -538,7 +547,7 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 		TextEdit.set(extra.filter, "")
 		return "stay", nil
 	end
-	local d = chosen(view, B.areas(view))
+	local d = chosen(view, B.spheres(view))
 	if d == nil then
 		return "nudge", nil
 	end
@@ -546,7 +555,7 @@ function B.finish(ctx: C.ViewCtx, sheet: any): (string, string?)
 	return "message", short(norm(projects_folder_of(d) :: string) :: string)
 end
 
--- A new project started in an area: it becomes the one used last.
+-- A new project started in a sphere: it becomes the one used last.
 function B.started(ctx: C.ViewCtx, extra: any)
 	local name = extra.bx_base
 	if type(name) ~= "string" or NewFolder.is_path(trim(extra.form and extra.form.fresh and extra.form.fresh.name or "")) then
@@ -557,29 +566,29 @@ function B.started(ctx: C.ViewCtx, extra: any)
 		return
 	end
 	B.write(ctx, nil, function(tree: any): string?
-		if Areas.find(tree, name) == nil then
+		if Spheres.find(tree, name) == nil then
 			return nil
 		end
-		Areas.set_editor(tree, "last", name)
+		Spheres.set_editor(tree, "last", name)
 		return nil
 	end)
 end
 
-function B.next_area(ctx: C.ViewCtx, step: number): boolean
+function B.next_sphere(ctx: C.ViewCtx, step: number): boolean
 	local S = cur(ctx)
 	local view = B.view(ctx)
-	local areas = B.areas(view)
-	if #areas == 0 or S.adding then
+	local spheres = B.spheres(view)
+	if #spheres == 0 or S.adding then
 		return false
 	end
-	local cur = chosen(view, areas)
+	local cur = chosen(view, spheres)
 	local at = 1
-	for i, d in areas do
+	for i, d in spheres do
 		if d == cur then
 			at = i
 		end
 	end
-	S.sel = areas[(at - 1 + step) % #areas + 1].name
+	S.sel = spheres[(at - 1 + step) % #spheres + 1].name
 	return true
 end
 
@@ -593,12 +602,12 @@ local function chip(key: string, label: string, act: string, class: string, titl
 end
 
 -- The step's block over the name field (lib/v_new.luau `making`), or nil
--- when there are no areas (the step is as it was).
+-- when there are no spheres (the step is as it was).
 function B.making(ctx: C.ViewCtx, extra: any): any?
 	local S = cur(ctx)
 	local view = B.view(ctx)
-	local areas = B.areas(view)
-	if #areas == 0 and not S.adding then
+	local spheres = B.spheres(view)
+	if #spheres == 0 and not S.adding then
 		return nil
 	end
 	local r = B.resolve(ctx, extra)
@@ -611,21 +620,21 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 	elseif r.cwd ~= nil then
 		path = short(norm(r.cwd :: string) or (r.cwd :: string))
 	else
-		path = (if r.area ~= nil then short(norm(projects_folder_of(r.area) :: string) :: string) else "~") .. "/name"
+		path = (if r.sphere ~= nil then short(norm(projects_folder_of(r.sphere) :: string) :: string) else "~") .. "/name"
 		empty = true
 	end
-	local sel = if S.adding then nil else chosen(view, areas)
+	local sel = if S.adding then nil else chosen(view, spheres)
 	local kids: { any } = {}
-	for i, d in areas do
+	for i, d in spheres do
 		local projects_folder = short(norm(projects_folder_of(d) :: string) :: string)
 		local on = sel ~= nil and d.name == sel.name
 		table.insert(kids, chip("b" .. i, d.name, "bx-pick=" .. d.name, if on then "is-on" else "", projects_folder .. " · " .. #B.held(ctx, projects_folder) .. " projects · ⇥ next"))
 	end
 	if view.mode == "list" and view.writable then
-		table.insert(kids, chip("add", "+ Folder", "bx-add", "is-add" .. (if S.adding then " is-on" else ""), "Add an area (Settings › Projects keeps it)"))
+		table.insert(kids, chip("add", "+ Folder", "bx-add", "is-add" .. (if S.adding then " is-on" else ""), "Add a sphere (Settings › Projects keeps it)"))
 	end
 	local lines: { any } = {
-		U.text("ar-naf-making-h", if S.adding then "Add an area" else "New project", "h"),
+		U.text("ar-naf-making-h", if S.adding then "Add a sphere" else "New project", "h"),
 		U.text("ar-naf-making-path" .. (if empty then " is-empty" else "") .. (if nudged then " is-nudge" else ""), path, if nudged then "path" .. tostring(extra.nudge) else "path"),
 		U.text("ar-set-h", U.sentence(r.why), "why"),
 		U.div("ar-bx-chips", kids, "chips"),
@@ -636,11 +645,25 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 	return U.div("ar-naf-making ar-bx-making", lines, "making")
 end
 
--- Fields (Settings › Projects, Areas) ---------------------------------------------------------
+-- Fields (Settings › Projects, Spheres) ---------------------------------------------------------
 
--- A field's row, its group (the area rows sit in the `bx` drag list) and
+-- A field's row, its group (the sphere rows sit in the `bx` drag list) and
 -- its path inside the row.
+local function folder_field(id: string): (number?, number?)
+	local row_index, add_index = string.match(id, "^folder%-(%d+)%-(%d+)$")
+	return tonumber(row_index), tonumber(add_index)
+end
+
+local function auto_adds(tree: any, name: string): any
+	local adds = J.get(Spheres.find(tree, name), "auto_adds")
+	return if J.is_arr(adds) then adds else nil
+end
+
 local function field_row(id: string): (number, string?, string)
+	local row_index = folder_field(id)
+	if row_index ~= nil then
+		return ROW.list + row_index, "bx", ".r.folders.bxf-" .. id
+	end
 	local kind, n = string.match(id, "^(%a+)%-(%d+)$")
 	if kind ~= nil then
 		return ROW.list + (tonumber(n) :: number), "bx", ".r.pair.bxf-" .. id
@@ -667,9 +690,17 @@ end
 local function field_text(ctx: C.ViewCtx, id: string): string
 	local S = B.S
 	local view = B.view(ctx)
+	local row_index, add_index = folder_field(id)
+	if row_index ~= nil and add_index ~= nil then
+		local sphere = view.reg.spheres[row_index]
+		local adds = if sphere then auto_adds(view.reg.tree, sphere.name) else nil
+		local add = if adds then adds.items[add_index] else nil
+		local value = if J.get(add, "kind") == "folder" then J.get(add, "value") else nil
+		return if type(value) == "string" then value else ""
+	end
 	local kind, n = string.match(id, "^(%a+)%-(%d+)$")
 	if kind ~= nil then
-		local d = view.reg.areas[tonumber(n) :: number]
+		local d = view.reg.spheres[tonumber(n) :: number]
 		if d == nil then
 			return ""
 		end
@@ -687,6 +718,13 @@ function B.field_begin(ctx: C.ViewCtx, id: string)
 	end
 	local text = field_text(ctx, id)
 	S.field = { id = id, buf = { text = text, cursor = utf8.len(text) or #text } }
+	local row_index, add_index = folder_field(id)
+	if row_index ~= nil then
+		local sphere = B.view(ctx).reg.spheres[row_index]
+		if sphere ~= nil then
+			S.field.sphere, S.field.add_index, S.field.before = sphere.name, add_index, text
+		end
+	end
 end
 
 -- A key or an edit changed the field: the pattern's check follows each key.
@@ -702,9 +740,9 @@ end
 local function write_pattern(ctx: C.ViewCtx, pattern: string, matches: { string }, control: string?)
 	local S = B.S
 	B.write(ctx, ROW.pattern, function(tree: any): string?
-		Areas.sync_pattern(tree, matches, B.home())
-		Areas.set_editor(tree, "pattern", pattern)
-		Areas.set_editor(tree, "mode", "pattern")
+		Spheres.sync_pattern(tree, matches, B.home())
+		Spheres.set_editor(tree, "pattern", pattern)
+		Spheres.set_editor(tree, "mode", "pattern")
 		return nil
 	end, function(ok: boolean)
 		if ok then
@@ -724,7 +762,42 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 	local text = trim(f.buf.text)
 	local kind, n = string.match(f.id, "^(%a+)%-(%d+)$")
 	local home = B.home()
-	if f.id == "add" then
+	if f.sphere ~= nil then
+		if text ~= f.before then
+			local p: string?, why: string?
+			if text ~= "" then
+				p, why = B.valid_path(text)
+				if p == nil then
+					f.bad = why
+					return false
+				end
+			end
+			local row_index = folder_field(f.id) :: number
+			local name, index, before = f.sphere, f.add_index, f.before
+			B.write(ctx, ROW.list + row_index, function(tree: any): string?
+				local node = Spheres.find(tree, name)
+				if node == nil then return "the sphere no longer exists" end
+				local adds = auto_adds(tree, name)
+				if index == 0 then
+					if adds == nil then
+						adds = J.arr()
+						J.set(node, "auto_adds", adds)
+					end
+					local add = J.obj()
+					J.set(add, "kind", "folder")
+					J.set(add, "value", p)
+					table.insert(adds.items, add)
+				else
+					local add = if adds then adds.items[index] else nil
+					if J.get(add, "kind") ~= "folder" or J.get(add, "value") ~= before then
+						return "the folder changed; edit it again"
+					end
+					if p ~= nil then J.set(add, "value", p) else table.remove(adds.items, index) end
+				end
+				return nil
+			end, nil, "field")
+		end
+	elseif f.id == "add" then
 		if text ~= "" then
 			local p, why = B.valid_path(text)
 			if p == nil then
@@ -732,40 +805,48 @@ function B.field_commit(ctx: C.ViewCtx): boolean
 				return false
 			end
 			B.write(ctx, ROW.add, function(tree: any): string?
-				return (select(2, Areas.add(tree, p :: string, home)))
+				return (select(2, Spheres.add(tree, p :: string, home)))
 			end, nil, "field")
 		end
 	elseif kind == "name" then
-		local d = view.reg.areas[tonumber(n) :: number]
+		local d = view.reg.spheres[tonumber(n) :: number]
 		if d ~= nil and text ~= d.name then
-			if not Areas.valid_name(text) then
+			if not Spheres.valid_name(text) then
 				f.bad = "Use 1–32 letters (a–z), digits, hyphens or underscores, starting with a letter or digit"
 				return false
 			end
-			if find(view.reg.areas, text) ~= nil then
-				f.bad = "Area name already in use: " .. text
+			if find(view.reg.spheres, text) ~= nil then
+				f.bad = "Sphere name already in use: " .. text
 				return false
 			end
 			local old = d.name
 			B.write(ctx, ROW.list + (tonumber(n) :: number), function(tree: any): string?
-				local why = Areas.rename(tree, old, text)
-				if why == nil and Areas.editor_value(tree, "last") == old then
-					Areas.set_editor(tree, "last", text)
+				local why = Spheres.rename(tree, old, text)
+				if why == nil and Spheres.editor_value(tree, "last") == old then
+					Spheres.set_editor(tree, "last", text)
 				end
 				return why
 			end, nil, "field")
 		end
 	elseif kind == "path" then
-		local d = view.reg.areas[tonumber(n) :: number]
+		local d = view.reg.spheres[tonumber(n) :: number]
 		if d ~= nil and text ~= (projects_folder_of(d) or "") then
-			local p, why = B.valid_path(text)
-			if p == nil then
-				f.bad = why
-				return false
+			local p: string?, why: string?
+			if text ~= "" then
+				p, why = B.valid_path(text)
+				if p == nil then
+					f.bad = why
+					return false
+				end
 			end
 			local name = d.name
 			B.write(ctx, ROW.list + (tonumber(n) :: number), function(tree: any): string?
-				return Areas.set_projects_folder(tree, name, p :: string, home)
+				if p ~= nil then return Spheres.set_projects_folder(tree, name, p, home) end
+				local node = Spheres.find(tree, name)
+				if node == nil then return "the sphere no longer exists" end
+				J.del(node, "projects_folder")
+				Spheres.set_editor(tree, "pattern-kept:" .. name, nil)
+				return nil
 			end, nil, "field")
 		end
 	elseif f.id == "pattern" then
@@ -804,8 +885,8 @@ function B.key(ctx: C.ViewCtx, key: any, focus: (path: string) -> ()): boolean
 	return true
 end
 
--- The roster's key hook: a key for an areas field of Settings › Projects, or ⇥ (⇧⇥)
--- over the areas while a new project is named. True when used.
+-- The roster's key hook: a key for a spheres field of Settings › Projects, or ⇥ (⇧⇥)
+-- over the spheres while a new project is named. True when used.
 function B.roster_key(ctx: C.ViewCtx, sheet: any, key: any, focus: (path: string) -> ()): boolean
 	local S = cur(ctx)
 	if sheet.kind == "settings" then
@@ -813,7 +894,7 @@ function B.roster_key(ctx: C.ViewCtx, sheet: any, key: any, focus: (path: string
 	end
 	local plain = not key.alt and not key.ctrl and not key.meta
 	if sheet.kind == "new" and sheet.step == 1 and sheet.naming == true and key.name == "tab" and plain then
-		return B.next_area(ctx, if key.shift then -1 else 1)
+		return B.next_sphere(ctx, if key.shift then -1 else 1)
 	end
 	return false
 end
@@ -879,9 +960,9 @@ local function write_switch(ctx: C.ViewCtx, key: string, want: boolean): boolean
 	if entry == nil then return false end
 	if S.saving[key] ~= nil or not B.view(ctx).writable then return true end
 	B.write(ctx, ROW.list, function(tree: any): string?
-		if Areas.find(tree, entry.name) == nil then return "area no longer exists" end
+		if Spheres.find(tree, entry.name) == nil then return "sphere no longer exists" end
 		if entry.folder == nil then
-			RP.set_area(tree, entry.name, want)
+			RP.set_sphere(tree, entry.name, want)
 			return nil
 		end
 		local layers = ctx.layers
@@ -919,12 +1000,13 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 	elseif act == "bx-start" then
 		local file = view.path
 		if file == nil then return true end
-		open_new(B.home(), "Help me sort out where my projects live. The areas file is " .. file
-			.. " (version 1): areas, each a name and folders; the first folder is where new projects go. Keep every key you do not change, editors too.\n\n"
-			.. "Look at my folders under ~ (git repositories are projects) and my omp sessions in ~/.omp/agent/sessions, then propose areas. "
-			.. "If a better layout would help, propose folder moves as a list, and move nothing until I agree; after a move, find what still points at the old place (worktrees, remotes, configs). "
-			.. "When I agree, write the whole new text to a temp file in the same folder. "
-			.. "Rename it over the areas file only if the areas file still matches what you read; otherwise read it again and redo the change.")
+		open_new(B.home(), "Help me organize my projects. Look at my folders under ~ and my omp sessions in ~/.omp/agent/sessions. "
+			.. "Suggest spheres. If you suggest folder moves, list them first. Move nothing until I agree.\n\n"
+			.. "The spheres file is " .. file .. ". Use version 2, for example:\n"
+			.. '{"version":2,"owner":"tools","spheres":[{"name":"work","projects_folder":"~/work","auto_adds":[{"kind":"folder","value":"~/shared"}]}]}\n\n'
+			.. "New projects go in projects_folder. An extra folder goes in auto_adds. "
+			.. "Keep all keys you do not change, including placements, lists, and editors. "
+			.. "Do not write a file that does not have owner tools. When I approve the changes, make them with `simul edit` so it locks the file.")
 	elseif act == "bx-fold" and value ~= nil then
 		S.open[value] = not S.open[value]
 	elseif act == "bx-switch" and value ~= nil then
@@ -936,7 +1018,7 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 		local mode = if value == "pattern" then "pattern" else "list"
 		if mode ~= view.mode and S.saving[ROW.mode] == nil then
 			B.write(ctx, ROW.mode, function(tree: any): string?
-				Areas.set_editor(tree, "mode", mode)
+				Spheres.set_editor(tree, "mode", mode)
 				return nil
 			end)
 		end
@@ -944,31 +1026,33 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 		-- A row dragged from place `from` to place `to` (Sheets.dragged), on
 		-- the order this roster shows; a file that no longer has that order
 		-- (a change saved meanwhile, here or in another window) refuses it
-		-- (Areas.place), rather than moving the area somewhere else.
+		-- (Spheres.place), rather than moving the sphere somewhere else.
 		local from, to = string.match(value or "", "^(%d+):(%d+)$")
-		local d = view.reg.areas[tonumber(from) or 0]
-		local target = view.reg.areas[math.min(tonumber(to) or 0, #view.reg.areas)]
+		local d = view.reg.spheres[tonumber(from) or 0]
+		local target = view.reg.spheres[math.min(tonumber(to) or 0, #view.reg.spheres)]
 		if d ~= nil and target ~= nil and d ~= target then
 			local name, at = d.name, target.name
 			local seen: { string } = {}
-			for _, a in view.reg.areas do table.insert(seen, a.name) end
+			for _, a in view.reg.spheres do table.insert(seen, a.name) end
 			B.write(ctx, ROW.list, function(tree: any): string?
-				return if Areas.place(tree, name, at, seen) then nil else "the areas changed meanwhile: drag it again"
+				return if Spheres.place(tree, name, at, seen) then nil else "the spheres changed meanwhile: drag it again"
 			end)
 		end
 	elseif act == "bx-del" then
-		local d = view.reg.areas[tonumber(value or "") or 0]
+		local d = view.reg.spheres[tonumber(value or "") or 0]
 		if d ~= nil then
 			local name = d.name
 			local control = "del:" .. name
 			if S.saving[control] ~= nil then return true end
 			local removed: any = nil
 			B.write(ctx, ROW.list, function(tree: any): string?
-				local retained = Areas.editor_value(tree, "pattern-kept:" .. name)
-				local on = RP.read(tree).areas[name]
-				local node, at = Areas.remove(tree, name)
+				local retained = Spheres.editor_value(tree, "pattern-kept:" .. name)
+				local on = RP.read(tree).spheres[name]
+				local last = Spheres.editor_value(tree, "last") == name
+				local node, at = Spheres.remove(tree, name)
 				if node ~= nil then
-					removed = { node = node, at = at, name = name, retained = retained, on = on }
+					if last then Spheres.set_editor(tree, "last", nil) end
+					removed = { node = node, at = at, name = name, retained = retained, on = on, last = last }
 				end
 				return nil
 			end, function(ok)
@@ -980,10 +1064,13 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 		if removed ~= nil then
 			S.removed = nil
 			B.write(ctx, ROW.list, function(tree: any): string?
-				local why = Areas.insert(tree, J.copy(removed.node), removed.at)
-				if why == nil and removed.on then RP.set_area(tree, removed.name, true) end
+				local why = Spheres.insert(tree, J.copy(removed.node), removed.at)
+				if why == nil and removed.on then RP.set_sphere(tree, removed.name, true) end
 				if why == nil and removed.retained ~= nil then
-					Areas.set_editor(tree, "pattern-kept:" .. removed.name, removed.retained)
+					Spheres.set_editor(tree, "pattern-kept:" .. removed.name, removed.retained)
+				end
+				if why == nil and removed.last and Spheres.editor_value(tree, "last") == nil then
+					Spheres.set_editor(tree, "last", removed.name)
 				end
 				return why
 			end)
@@ -1002,7 +1089,7 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 	return true
 end
 
--- Settings › Projects, Areas ------------------------------------------------------------------
+-- Settings › Projects, Spheres ------------------------------------------------------------------
 
 local function row(k: number, class: string, kids: { any }): any
 	return U.el("div", { key = "row-" .. k, class = "ar-set ar-bx-set " .. class }, kids)
@@ -1039,19 +1126,19 @@ local function held_line(ctx: C.ViewCtx, path: string, walk: Walk.Result?): any
 	return U.text("ar-set-h", if #held == 0 and n == 0 then "No projects or sessions" else text, "held")
 end
 
-local function repo_rows(ctx: C.ViewCtx, view: Store.View, area: Areas.Area, choices: RP.Choices, left: { any })
+local function repo_rows(ctx: C.ViewCtx, view: Store.View, sphere: Spheres.Sphere, choices: RP.Choices, left: { any })
 	local S = B.S
-	local repos = RP.of_area(area, if ctx.layers then ctx.layers.repos or {} else {}, B.home())
+	local repos = RP.of_sphere(sphere, if ctx.layers then ctx.layers.repos or {} else {}, B.home())
 	local function switch(kind: string, label: string, hint: string, on: boolean, repo: C.LayerRepo?)
-		local key = switch_id(kind, area.name) .. (if repo then switch_id("path", repo.c) else "")
+		local key = switch_id(kind, sphere.name) .. (if repo then switch_id("path", repo.c) else "")
 		local pending = S.saving[key] ~= nil
 		local active = view.writable and not pending
 		local props: any = { key = "text", class = "ar-set-b" .. (if active then " is-action" else "") }
 		if active then props.actions = { click = "bx-switch=" .. key .. (if on then ":0" else ":1") } end
 		local kids = { U.el("div", props, { U.text("ar-set-l", label, "l"), U.text("ar-set-h", hint, "h") }) }
 		if view.writable then
-			S.switches[key] = { name = area.name, folder = if repo then repo.c else nil }
-			table.insert(kids, if pending then U.wait_spinner("Saving area") else U.node("switch", { key = "sw", on = on, aria = label }))
+			S.switches[key] = { name = sphere.name, folder = if repo then repo.c else nil }
+			table.insert(kids, if pending then U.wait_spinner("Saving sphere") else U.node("switch", { key = "sw", on = on, aria = label }))
 		else
 			table.insert(kids, U.chip(if on then "On" else "Off", nil, "state"))
 		end
@@ -1062,17 +1149,17 @@ local function repo_rows(ctx: C.ViewCtx, view: Store.View, area: Areas.Area, cho
 		if RP.active(repo, ctx.now) then active += 1 end
 		if RP.included(choices, repo, ctx.now) then included += 1 end
 	end
-	local on = choices.areas[area.name] == true
+	local on = choices.spheres[sphere.name] == true
 	-- No repository under it: a note, not a switch that can do nothing (one
 	-- that is on stays, so it can go off).
 	if #repos == 0 and not on then
 		table.insert(left, U.text("ar-set-h", "No Git repositories", "repos"))
 		return
 	end
-	switch("area", "Repositories as projects", string.format("%d of %d active in the last 30 days", active, #repos), on, nil)
+	switch("sphere", "Repositories as projects", string.format("%d of %d active in the last 30 days", active, #repos), on, nil)
 	if not on or #repos == 0 then return end
-	local open = S.open[area.name] == true
-	table.insert(left, U.el("button", { key = "fold", class = "ar-qa-link", actions = { click = "bx-fold=" .. area.name } }, {
+	local open = S.open[sphere.name] == true
+	table.insert(left, U.el("button", { key = "fold", class = "ar-qa-link", actions = { click = "bx-fold=" .. sphere.name } }, {
 		U.icon(if open then "chev" else "chev-r"), U.text("ar-qa-link-t", string.format("%d of %d repositories included", included, #repos), "count"),
 	}))
 	if not open then return end
@@ -1094,8 +1181,8 @@ end
 
 -- A title alone never reaches a phone: ⓘ opens its text (lib/info.luau).
 local function retained_info(ctx: C.ViewCtx, name: string, align: string?): any
-	return require("./info").mark(ctx.ui, "retained:" .. name, "Why this area stays",
-		{ "The pattern no longer matches this area. Simul keeps it because it has other settings or folders." }, { align = align })
+	return require("./info").mark(ctx.ui, "retained:" .. name, "Why this sphere stays",
+		{ "The pattern no longer matches this sphere. Simul keeps it because it has other settings or folders." }, { align = align })
 end
 
 local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
@@ -1107,30 +1194,30 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			U.el("button", { key = "undo", class = "ar-qa-link", actions = { click = "bx-undo" } }, { U.text("ar-qa-link-t", "Undo", "t") }),
 		}))
 	end
-	local areas = B.areas(view)
-	local def = default(view, areas)
+	local spheres = B.spheres(view)
+	local def = default(view, spheres)
 	local choices = RP.read(view.reg.tree)
 	-- The last walk only: a fresh walk of the home folder is too slow for a
 	-- render (regex mode and ↻ walk; the counts follow them).
 	local walk = if walk_cache ~= nil then walk_cache.result else nil
-	-- The area rows sit in one list that Tern's `drag` reorders (a drop is
+	-- The sphere rows sit in one list that Tern's `drag` reorders (a drop is
 	-- `bx-drag`, Sheets.dragged turns it into `bx-place`); not while a field
 	-- has the typing, whose row would move under it, nor while this roster's
-	-- change is being saved (another window's is caught by Areas.place).
+	-- change is being saved (another window's is caught by Spheres.place).
 	local still = not writable or S.field ~= nil or next(S.saving) ~= nil
 	local rows: { any } = {}
-	for n, d in view.reg.areas do
+	for n, d in view.reg.spheres do
 		local f = S.field
 		local projects_folder = projects_folder_of(d)
 		local pair = {
-			edit_field("name-" .. n, "Area name", d.name, true, not writable),
-			edit_field("path-" .. n, "~/…", projects_folder or "", true, not writable),
+			edit_field("name-" .. n, "Sphere name", d.name, true, not writable),
+			edit_field("path-" .. n, "Projects folder: ~/…", projects_folder or "", true, not writable),
 		}
 		local left: { any } = {}
-		if f ~= nil and (f.id == "name-" .. n or f.id == "path-" .. n) and f.bad then
+		if f ~= nil and f.bad and (f.id == "name-" .. n or f.id == "path-" .. n or folder_field(f.id) == n) then
 			table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
 		elseif projects_folder == nil then
-			table.insert(left, U.text("ar-set-h ar-bx-bad", "No valid projects folder", "bad"))
+			table.insert(left, U.text("ar-set-h", "No projects folder", "held"))
 		else
 			table.insert(left, held_line(ctx, projects_folder, walk))
 		end
@@ -1142,9 +1229,6 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		elseif d.from == "seed" then
 			table.insert(notes, "From previous settings")
 		end
-		if #d.paths > 1 then
-			table.insert(notes, "Other folders: " .. table.concat(table.move(d.paths, 2, #d.paths, 1, {}), ", "))
-		end
 		if #notes > 0 then
 			table.insert(left, U.text("ar-set-h", table.concat(notes, " · "), "notes"))
 		end
@@ -1153,7 +1237,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(left, err)
 		end
 		local side: { any } = {}
-		if Areas.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
+		if Spheres.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
 			table.insert(side, retained_info(ctx, d.name))
 		end
 		if def ~= nil and def.name == d.name then
@@ -1161,7 +1245,7 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 		if writable then
 			local pending = S.saving["del:" .. d.name] ~= nil
-			local label = if pending then "Removing area" else "Remove area, keep folder"
+			local label = if pending then "Removing sphere" else "Remove sphere, keep folder"
 			local del = U.ibutton("del", "trash", label, if not pending then "bx-del=" .. n else nil, "ar-qa-del")
 			if pending then del.c[1] = U.wait_glyph("trash", label, "g", true) end
 			table.insert(side, del)
@@ -1170,15 +1254,25 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		-- Let the controls wrap together so a phone keeps the fields wide.
 		if #side > 0 then table.insert(pair, U.div("ar-set-r", side, "side")) end
 		table.insert(left, 1, U.div("ar-set-r ar-bx-pair", pair, "pair"))
-		if not d.no_projects_folder then repo_rows(ctx, view, d, choices, left) end
+		local adds = auto_adds(view.reg.tree, d.name)
+		local fields: { any } = {}
+		for index, add in if adds then adds.items else {} do
+			local value = J.get(add, "value")
+			if J.get(add, "kind") == "folder" and type(value) == "string" then
+				table.insert(fields, edit_field("folder-" .. n .. "-" .. index, "Folder auto-add", value, true, not writable))
+			end
+		end
+		if writable then table.insert(fields, edit_field("folder-" .. n .. "-0", "Add a folder", nil, true)) end
+		if #fields > 0 then table.insert(left, 2, U.div("ar-set-r ar-bx-pair", fields, "folders")) end
+		if projects_folder ~= nil then repo_rows(ctx, view, d, choices, left) end
 		table.insert(rows, row(ROW.list + n, "ar-bx-rule" .. (if n == 1 then " is-first" else ""), {
 			U.div("ar-set-b ar-bx-col", left, "r"),
 		}))
 	end
 	table.insert(body, U.el("div", { key = "bx", class = "ar-set-drag", drag = if still then nil else "bx-drag" }, rows))
-	if S.saving[ROW.list] ~= nil then table.insert(body, U.wait_spinner("Saving areas")) end
+	if S.saving[ROW.list] ~= nil then table.insert(body, U.wait_spinner("Saving spheres")) end
 	if writable then
-		local add_kids: { any } = { U.div("ar-set-r", { edit_field("add", "Add area: ~/…", nil, true) }, "w") }
+		local add_kids: { any } = { U.div("ar-set-r", { edit_field("add", "Add a sphere: ~/…", nil, true) }, "w") }
 		local f = S.field
 		if f ~= nil and f.id == "add" and f.bad then
 			table.insert(add_kids, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
@@ -1189,21 +1283,19 @@ local function list_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 		table.insert(body, row(ROW.add, "is-add", { U.div("ar-set-b ar-bx-col", add_kids, "r") }))
 	end
-	local outside: { string } = {}
-	for _, pr in B.projects(ctx) do
-		local inside = false
-		for _, d in areas do
-			local b = norm(projects_folder_of(d) :: string)
-			if b ~= nil and pr.cwd ~= b and Areas.under(pr.cwd, b) then
-				inside = true
-			end
+	-- Use the poll's display spheres only while they describe this file.
+	-- The next poll reflects any edit that changes which projects are in Other.
+	local list = ctx.raw_list or ctx.list
+	local folders = ctx.focus_folders
+	if list ~= nil and folders ~= nil and view.text == list.focus_spheres_file and #view.reg.spheres > 0 then
+		local outside: { string } = {}
+		for _, pr in B.projects(ctx) do
+			local membership = folders[pr.cwd]
+			if membership ~= nil and #membership == 0 then table.insert(outside, pr.name) end
 		end
-		if not inside then
-			table.insert(outside, pr.name)
+		if #outside > 0 then
+			table.insert(body, U.text("ar-set-h", "Projects in Other: " .. some(outside, 12), "outside"))
 		end
-	end
-	if #outside > 0 then
-		table.insert(body, U.text("ar-set-h", "Outside all areas: " .. some(outside, 12), "outside"))
 	end
 end
 
@@ -1217,13 +1309,13 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		U.text("ar-set-l", "Regex", "l"),
 		U.div("ar-set-r", { edit_field("pattern", "~/(code|work/[^/]+)", draft, true, not view.writable) }, "w"),
 	}
-	if S.saving[ROW.pattern] ~= nil then table.insert(left, U.wait_spinner("Saving areas")) end
+	if S.saving[ROW.pattern] ~= nil then table.insert(left, U.wait_spinner("Saving spheres")) end
 	if f ~= nil and f.id == "pattern" and f.bad then
 		table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(f.bad), "bad"))
 	elseif c.error ~= nil then
 		table.insert(left, U.text("ar-set-h ar-bx-bad", U.sentence(c.error), "err"))
 	else
-		table.insert(left, U.text("ar-set-h", "Matches " .. #c.matches .. (if #c.matches == 1 then " folder" else " folders") .. (if trim(draft) ~= view.pattern then " · Save to sync areas" else ""), "ok"))
+		table.insert(left, U.text("ar-set-h", "Matches " .. #c.matches .. (if #c.matches == 1 then " folder" else " folders") .. (if trim(draft) ~= view.pattern then " · Save to sync spheres" else ""), "ok"))
 		for i, w in c.warns do
 			table.insert(left, U.text("ar-set-h", w, "w" .. i))
 		end
@@ -1232,7 +1324,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		local have = 0
 		local chips: { any } = {}
 		for j, m in c.matches do
-			local d = if view.reg.tree ~= nil then Areas.find_projects_folder(view.reg.tree, m, B.home()) else nil
+			local d = if view.reg.tree ~= nil then Spheres.find_projects_folder(view.reg.tree, m, B.home()) else nil
 			if d ~= nil then
 				have += 1
 			end
@@ -1241,15 +1333,15 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 			table.insert(chips, U.el("span", {
 				key = "m" .. j,
 				class = "ar-chip" .. (if d ~= nil then " is-ok" else ""),
-				title = m .. " · " .. held .. " projects · " .. n .. " omp sessions" .. (if d ~= nil then " · Area " .. tostring(J.get(d, "name")) else " · Not an area yet"),
+				title = m .. " · " .. held .. " projects · " .. n .. " omp sessions" .. (if d ~= nil then " · Sphere " .. tostring(J.get(d, "name")) else " · Not a sphere yet"),
 				text = m .. " · " .. held .. " · " .. n,
 			}))
 		end
-		table.insert(left, U.text("ar-set-h", "Folder · projects · omp sessions · colour marks existing areas", "legend"))
+		table.insert(left, U.text("ar-set-h", "Folder · projects · omp sessions · colour marks existing spheres", "legend"))
 		table.insert(left, U.div("ar-bx-chips", chips, "m"))
 		if trim(draft) == view.pattern and have < #c.matches and view.writable then
 			table.insert(left, U.el("button", { key = "sync", class = "ar-qa-link", actions = if S.saving[ROW.pattern] == nil then { click = "bx-sync" } else nil }, {
-				U.text("ar-qa-link-t", (#c.matches - have) .. " new · Sync areas", "t"),
+				U.text("ar-qa-link-t", (#c.matches - have) .. " new · Sync spheres", "t"),
 			}))
 		end
 		if #c.outside > 0 then
@@ -1261,8 +1353,8 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		table.insert(left, err)
 	end
 	local others: { string } = {}
-	for _, d in view.reg.areas do
-		if Areas.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
+	for _, d in view.reg.spheres do
+		if Spheres.editor_value(view.reg.tree, "pattern-kept:" .. d.name) == true then
 			table.insert(left, U.div("ar-set-r ar-bx-tip-line", {
 				U.text("ar-set-l", d.name, "name"),
 				retained_info(ctx, d.name, "start"),
@@ -1272,7 +1364,7 @@ local function pattern_page(ctx: C.ViewCtx, view: Store.View, body: { any })
 		end
 	end
 	if #others > 0 then
-		table.insert(left, U.text("ar-set-h", "Other areas (edit in List): " .. some(others, 8), "others"))
+		table.insert(left, U.text("ar-set-h", "Other spheres (edit in List): " .. some(others, 8), "others"))
 	end
 	table.insert(left, U.text("ar-set-h ar-bx-dialect", "Match the full path (~ is home) · . [a-z] [^/] \\w \\d * + ? ( | )", "dia"))
 	table.insert(left, U.el("button", { key = "walk", class = "ar-qa-link", actions = { click = "bx-walk" } }, {
@@ -1289,8 +1381,8 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 	table.clear(S.switches)
 	table.insert(body, row(ROW.agent, "ar-bx-rule", {
 		U.div("ar-set-b", {
-			U.text("ar-set-l", "Area setup", "l"),
-			U.text("ar-set-h", "Open an agent to suggest areas from your folders", "h"),
+			U.text("ar-set-l", "Sphere setup", "l"),
+			U.text("ar-set-h", "Open an agent to suggest spheres from your folders", "h"),
 		}, "b"),
 		-- Plain while a field is open: the foot's Save is then the one primary (kit C6).
 		U.el("button", { key = "go", class = "ar-btn" .. (if not view.path then " is-off" elseif S.field ~= nil then "" else " is-primary"), actions = if view.path then { click = "bx-start" } else nil }, {
@@ -1298,12 +1390,12 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 		}),
 	}))
 	if view.path == nil or not view.writable then
-		local why = view.readonly or view.off or "The areas file is off"
+		local why = view.readonly or view.off or "The spheres file is off"
 		table.insert(body, row(ROW.ro, "ar-bx-rule ar-bx-ro", {
 			U.div("ar-set-b ar-bx-col", {
 				U.text("ar-set-l", "Read only", "l"),
 				U.text("ar-set-h", U.sentence(why), "why"),
-				U.text("ar-set-h", "Edit " .. (if view.path ~= nil then short(view.path) else "the areas file") .. " directly or set \"owner\": \"tools\" for Simul", "how"),
+				U.text("ar-set-h", "Edit " .. (if view.path ~= nil then short(view.path) else "the spheres file") .. " directly or set \"owner\": \"tools\" for Simul", "how"),
 			}, "r"),
 		}))
 	end
@@ -1311,14 +1403,14 @@ function B.settings_page(ctx: C.ViewCtx): { any }
 		local saving_mode = S.saving[ROW.mode] ~= nil
 		table.insert(body, row(ROW.mode, "ar-bx-rule", {
 			U.div("ar-set-b ar-bx-lab", {
-				U.text("ar-set-l", "Area source", "l"),
-				require("./info").mark(ctx.ui, "areas-file", "Areas file",
-					{ "Simul saves areas in " .. short(view.path :: string) .. "." .. (if view.exists then "" else " Your first change creates the file.") }, { align = "start" }),
+				U.text("ar-set-l", "Sphere source", "l"),
+				require("./info").mark(ctx.ui, "spheres-file", "Spheres file",
+					{ "Simul saves spheres in " .. short(view.path :: string) .. "." .. (if view.exists then "" else " Your first change creates the file.") }, { align = "start" }),
 			}, "b"),
 			U.div("ar-set-r", { U.div("ar-choice-segments", {
 				U.button("list", "List", if not saving_mode then "bx-mode=list" else nil, { class = "ar-choice" .. (if view.mode == "list" then " is-on" else ""), title = "Enter each projects folder" }),
 				U.button("pattern", "Regex", if not saving_mode then "bx-mode=pattern" else nil, { class = "ar-choice" .. (if view.mode == "pattern" then " is-on" else ""), title = "Match folder paths with a regex" }),
-			}, "seg"), if saving_mode then U.wait_spinner("Saving area source") else nil }, "r"),
+			}, "seg"), if saving_mode then U.wait_spinner("Saving sphere source") else nil }, "r"),
 		}))
 		local err = error_line(ROW.mode)
 		if err ~= nil then
@@ -1337,19 +1429,18 @@ end
 
 -- Repository discovery ---------------------------------------------------------------------------
 
--- Every area's folders when it has a projects folder, `~` expanded, colon-separated (tools/layers.sh).
--- With no area folders, return nil so the host uses the older roots, as the new-project step does.
+-- Every sphere's folders when it has a projects folder, `~` expanded, colon-separated (tools/layers.sh).
+-- With no sphere folders, return nil so the host uses the older roots, as the new-project step does.
 function B.layer_roots(project_root: string?, roots: string?): string?
-	local view = Store.view(get_io(), Store.seed_entries(project_root, roots, B.home()), B.home())
+	local home = B.home()
+	local view = Store.view(get_io(), Store.seed_entries(project_root, roots, home), home)
 	local out: { string } = {}
 	local seen: { [string]: boolean } = {}
-	for _, d in view.reg.areas do
-		if d.no_projects_folder then continue end
-		for _, p in d.paths do
-			local n = norm(p)
-			if n ~= nil and n ~= "/" and not seen[n] then
-				seen[n] = true
-				table.insert(out, n)
+	for _, d in view.reg.spheres do
+		for _, folder in RP.folders(d, home) do
+			if not seen[folder] then
+				seen[folder] = true
+				table.insert(out, folder)
 			end
 		end
 	end

@@ -111,13 +111,13 @@ type Roster = {
 	ui: C.Ui,
 	list: C.List?,
 	filtered: Search.Result?,
-	raw_repo_projects: { C.LayerRepo }?, -- chosen before focus; nil when no area is on
+	raw_repo_projects: { C.LayerRepo }?, -- chosen before focus; nil when no sphere is on
 	repo_names: { list: C.List, chosen: { C.LayerRepo }, named: { C.LayerRepo } }?,
 	repo_projects: { C.LayerRepo }?, -- Search.refresh limits these to the current focus
 	repo_input: { text: string?, repos: { C.LayerRepo }, minute: number, root: string? }?,
 	repos_wanted: boolean?,
 	-- All or Choose (lib/focus_view.luau); the block state keeps it (FocusView.dump).
-	focus_override: { all: boolean?, areas: { string }?, before: { string }? }?,
+	focus_override: { all: boolean?, spheres: { string }?, before: { string }? }?,
 	-- The override a reload gave back, until the first list with a Focus resolves it.
 	focus_restored: { identity: string, override: any }?,
 	-- The All or Choose a Focus change ended, and that Focus (lib/focus_view.luau); memory only.
@@ -629,7 +629,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		focus_others = (roster :: any).focus_others,
 		focus_counts = roster.focus_counts,
 		focus_folders = if focus ~= nil then focus.folders else nil,
-		focus_areas_file = if focus ~= nil then focus.reg else nil,
+		focus_spheres_file = if focus ~= nil then focus.reg else nil,
 		probes = roster.probes,
 		visible = if filtered ~= nil then filtered.list else nil,
 		matched_projects = if filtered ~= nil then filtered.projects else nil,
@@ -1146,19 +1146,19 @@ local function close_search(roster: Roster, clear: boolean)
 end
 
 
--- The areas file shares the settings editor's cache. Read the choices again
+-- The spheres file shares the settings editor's cache. Read the choices again
 -- when the file or discovery changes, or when a chosen repo can age out.
 local function sync_repo_projects(roster: Roster, now: number): boolean
-	local AreasEditor = require("./lib/areas_editor")
+	local SpheresEditor = require("./lib/spheres_editor")
 	local RP = require("./lib/repo_projects")
-	local view = AreasEditor.view({ settings = roster.settings, roots_env = tern.getenv("SIMUL_ROOTS") } :: any)
+	local view = SpheresEditor.view({ settings = roster.settings, roots_env = tern.getenv("SIMUL_ROOTS") } :: any)
 	local repos, minute, root = Layers.view().repos, now // 60, roster.settings.project_root
 	local old = roster.repo_input
 	local changed = false
 	if old == nil or old.text ~= view.text or old.repos ~= repos or old.root ~= root or (roster.raw_repo_projects ~= nil and old.minute ~= minute) then
 		roster.repo_input = { text = view.text, repos = repos, minute = minute, root = root }
 		local choices = RP.read(view.reg.tree)
-		local chosen = if RP.any(choices, view.reg.areas) then RP.chosen(view.reg.areas, repos, choices, AreasEditor.home(), now) else nil
+		local chosen = if RP.any(choices, view.reg.spheres) then RP.chosen(view.reg.spheres, repos, choices, SpheresEditor.home(), now) else nil
 		changed = chosen ~= nil or roster.raw_repo_projects ~= nil
 		roster.raw_repo_projects = chosen
 	end
@@ -1197,12 +1197,13 @@ function want_layers(roster: Roster)
 	local now = os.time()
 	local raw = Model.projects(list, now, if roster.repo_names then roster.repo_names.named else nil)
 	local focus = (roster :: any).focus_folders
-	local area_ctx: Projects.AreaCtx = { list = list, focus_view = roster.focus_view, focus_folders = if focus then focus.folders else nil, focus_areas_file = if focus then focus.reg else nil }
-	local areas: { [string]: string } = {}
+	local sphere_ctx: Projects.SphereCtx = { list = list, focus_folders = if focus then focus.folders else nil, focus_spheres_file = if focus then focus.reg else nil }
+	local spheres: { [string]: string } = {}
 	for _, project in raw do
 		local cwd = project.cwd
 		if cwd ~= nil and cwd ~= "" then
 			table.insert(dirs, cwd)
+			spheres[cwd] = spheres[cwd] or Projects.sphere_for(sphere_ctx, project)
 			if project.repo then
 				repo_dirs = repo_dirs or {}
 				repo_dirs[cwd] = true
@@ -1214,7 +1215,7 @@ function want_layers(roster: Roster)
 			lanes[cwd] = n
 		end
 	end
-	-- Keep polling all folders, but describe the cards the area focus shows.
+	-- Keep polling all folders, but describe the cards the sphere focus shows.
 	local scope: C.List? = (roster :: any).focus_scope
 	local shown = if scope ~= nil and scope ~= list then Model.projects(scope, now, roster.repo_projects) else raw
 	local shown_dirs: { [string]: boolean }? = if shown == raw then nil else {}
@@ -1223,12 +1224,11 @@ function want_layers(roster: Roster)
 		local cwd = project.cwd
 		if cwd ~= nil and cwd ~= "" then
 			if shown_dirs ~= nil then shown_dirs[cwd] = true end
-			if areas[cwd] == nil then areas[cwd] = Projects.area_for(area_ctx, project) end
 			if not project.repo then carded[cwd] = true end
 		end
 	end
 	Past.want(roster.pane, dirs)
-	Layers.want(roster.pane, on, dirs, lanes, opts, repo_dirs, areas, carded, shown_dirs)
+	Layers.want(roster.pane, on, dirs, lanes, opts, repo_dirs, spheres, carded, shown_dirs)
 end
 
 -- A session being resumed gives way to its agent's own line once the list
@@ -3707,9 +3707,9 @@ local function sheet_change(roster: Roster)
 		elseif field == "model" then
 			require("./lib/model_pick").commit(sheet, (roster :: any).mp_api)
 			return
-		elseif Sheets.page(sheet) == Sheets.PROJECTS and require("./lib/areas_editor").state(roster.ui).field ~= nil then
-			-- Settings › Projects: "save" commits the areas field with the typing.
-			if require("./lib/areas_editor").field_commit(ctx_of(roster)) then
+		elseif Sheets.page(sheet) == Sheets.PROJECTS and require("./lib/spheres_editor").state(roster.ui).field ~= nil then
+			-- Settings › Projects: "save" commits the spheres field with the typing.
+			if require("./lib/spheres_editor").field_commit(ctx_of(roster)) then
 				queue_frame(roster, nil, "main.app")
 			end
 			return
@@ -3799,11 +3799,11 @@ local function sheet_cancel(roster: Roster)
 		focus_field(roster, sheet, nil)
 		return
 	end
-	-- Esc in an areas field of Settings › Projects stops the typing (lib/areas_editor.luau).
-	local AreasEditor = require("./lib/areas_editor")
-	local areas = AreasEditor.state(roster.ui)
-	if sheet.kind == "settings" and areas.field ~= nil then
-		areas.field = nil
+	-- Esc in a spheres field of Settings › Projects stops the typing (lib/spheres_editor.luau).
+	local SpheresEditor = require("./lib/spheres_editor")
+	local spheres = SpheresEditor.state(roster.ui)
+	if sheet.kind == "settings" and spheres.field ~= nil then
+		spheres.field = nil
 		queue_frame(roster, nil, "main.app")
 		return
 	end
@@ -3905,12 +3905,12 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		return
 	end
 	if record ~= nil and sheet.kind == "new" and Route.extra(sheet).bx_base ~= nil then
-		-- A new project in an area: that area becomes the one used last (lib/areas_editor.luau).
+		-- A new project in a sphere: that sphere becomes the one used last (lib/spheres_editor.luau).
 		local extra = Route.extra(sheet)
 		if extra.form ~= nil and extra.form.fresh ~= nil and extra.form.fresh.kind == "project" then
-			local AreasEditor = require("./lib/areas_editor")
-			AreasEditor.bind(roster)
-			AreasEditor.started(ctx_of(roster), extra)
+			local SpheresEditor = require("./lib/spheres_editor")
+			SpheresEditor.bind(roster)
+			SpheresEditor.started(ctx_of(roster), extra)
 		end
 	end
 	local hand_to: number? = nil
@@ -5161,7 +5161,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end,
 			open_file = function(path: string) make_action(roster, "open-file" :: C.ActKind, nil, nil, { path = path }) end,
 			open_url = function(url: string) perform(roster, "open-url", url, nil, nil) end,
-			-- The cards this roster shows (its area focus applied).
+			-- The cards this roster shows (its sphere focus applied).
 			shown = function(cwd: string): boolean
 				local scope: C.List? = (roster :: any).focus_scope or roster.list
 				if scope == nil then return false end
@@ -5203,8 +5203,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			function(path) queue_frame(roster, if path ~= nil then { path } else nil, Search.ROW) end)
 		return
 	end
-	if act == "focus-follow" or act == "focus-all" or act == "focus-area" or act == "focus-toggle-all" or act == "focus-choose" then
-		-- Follow Focus in the Areas menu turns following back on (0.244.0:
+	if act == "focus-follow" or act == "focus-all" or act == "focus-sphere" or act == "focus-toggle-all" or act == "focus-choose" then
+		-- Follow Focus in the Spheres menu turns following back on (0.244.0:
 		-- Settings has no switch for it; "Stop following Focus" turns it off).
 		if act == "focus-follow" and roster.settings.follow_focus == false then toggle_setting(roster, "follow_focus") end
 		Search.current(roster, os.time())
@@ -5215,7 +5215,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 		return
 	end
-	-- "Stop following Focus" in the Areas menu (lib/focus_controls.luau):
+	-- "Stop following Focus" in the Spheres menu (lib/focus_controls.luau):
 	-- follow_focus goes off, then the All or Choose a Focus change ended
 	-- comes back (Search.Focus.stop), else the one picked while following.
 	if act == "focus-stop" then
@@ -5229,15 +5229,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	end
 	if act == "focus-map" then
-		require("./lib/areas_editor").bind(roster)
+		require("./lib/spheres_editor").bind(roster)
 		require("./lib/focus_ui").act(ctx_of(roster), act, value)
 		return
 	end
 	if string.sub(act, 1, 3) == "bx-" then
-		-- Settings › Projects' areas and the new-project step's areas (lib/areas_editor.luau).
-		local AreasEditor = require("./lib/areas_editor")
-		AreasEditor.bind(roster)
-		AreasEditor.act(ctx_of(roster), if ui.sheet ~= nil then Route.extra(ui.sheet) else nil, act, value, function(cwd: string, brief: string)
+		-- Settings › Projects' spheres and the new-project step's spheres (lib/spheres_editor.luau).
+		local SpheresEditor = require("./lib/spheres_editor")
+		SpheresEditor.bind(roster)
+		SpheresEditor.act(ctx_of(roster), if ui.sheet ~= nil then Route.extra(ui.sheet) else nil, act, value, function(cwd: string, brief: string)
 			open_sheet(roster, "new", cwd, brief)
 		end)
 		return
@@ -5555,7 +5555,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			-- A save that fails keeps its page, so the keys still reach the field.
 			if extra.field == "quick" and not commit_quick(roster) then return end
 			if extra.field == "model" then require("./lib/model_pick").stop(sheet, (roster :: any).mp_api) end
-			require("./lib/areas_editor").state(ui).field = nil
+			require("./lib/spheres_editor").state(ui).field = nil
 			local page = requested or ((Sheets.page(sheet) - 1 + (n or 1)) % #Sheets.PAGES + 1)
 			Sheets.select_page(ctx_of(roster), page)
 			-- A tab opens at its first row, or at the heading of the group named
@@ -5639,14 +5639,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				-- ⏎, the keyboard's return or the arrow in the name field: the
 				-- message in the folder the name makes; a name that makes none
 				-- shakes its folder line.
-				-- With areas (lib/areas_editor.luau), the chosen projects folder is where the name
+				-- With spheres (lib/spheres_editor.luau), the chosen projects folder is where the name
 				-- goes, and "+ folder" adds a projects folder and stays on the name.
-				local AreasEditor = require("./lib/areas_editor")
-				AreasEditor.bind(roster)
+				local SpheresEditor = require("./lib/spheres_editor")
+				SpheresEditor.bind(roster)
 				local how, root = "message", extra.root or require("./lib/new_folder").DEFAULT_ROOT
 				extra.bx_base = nil
-				if AreasEditor.adding(ui) or AreasEditor.on(ctx) then
-					local made, projects_folder = AreasEditor.finish(ctx, sheet)
+				if SpheresEditor.adding(ui) or SpheresEditor.on(ctx) then
+					local made, projects_folder = SpheresEditor.finish(ctx, sheet)
 					how, root = made, projects_folder or root
 				end
 				if how == "stay" or (how == "message" and New.finish_name(sheet, root)) then
@@ -5724,7 +5724,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "new" then
 			if act == "new-project" then
-				require("./lib/areas_editor").begin(ui, ctx_of(roster))
+				require("./lib/spheres_editor").begin(ui, ctx_of(roster))
 				New.begin_name(sheet, ctx_of(roster))
 			else
 				-- The roster's own count of temp taps keeps two starts of one second apart.
@@ -5736,10 +5736,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "new-name-off" then
 		local sheet = ui.sheet
-		local AreasEditor = require("./lib/areas_editor")
-		if sheet ~= nil and sheet.kind == "new" and AreasEditor.adding(ui) then
+		local SpheresEditor = require("./lib/spheres_editor")
+		if sheet ~= nil and sheet.kind == "new" and SpheresEditor.adding(ui) then
 			-- Esc (or ‹) while adding a projects folder goes back to the name.
-			AreasEditor.state(ui).adding = false
+			SpheresEditor.state(ui).adding = false
 			TextEdit.set(Route.extra(sheet).filter, "")
 		elseif sheet ~= nil and sheet.kind == "new" then
 			New.end_name(sheet)
@@ -6209,7 +6209,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 			-- From Projects, the tap's own render keeps the cards it drew and
 			-- changes only the toggle; the new cards follow PIVOT_HOLD_MS later
-			-- (user, 2026-11-24: the Area/Layer toggle lagged on the iPhone
+			-- (user, 2026-11-24: the Sphere/Layer toggle lagged on the iPhone
 			-- where the lane toggle did not: a lane tap changes a few classes,
 			-- a pivot tap about two thirds of the tree, and the toggle waited
 			-- for all of it). The cursor's reveal goes with the new cards.
@@ -6327,7 +6327,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local k = tonumber(k_text or "")
 		local Asks = require("./lib/asks")
 		-- The option the card asks now, in `list`: the shown list for the
-		-- tap, the whole one for a send a cold cache held (a focus area that
+		-- tap, the whole one for a send a cold cache held (a focus sphere that
 		-- hides the card meanwhile changes nothing it asks).
 		local function option(list: any): string?
 			local agent = if pane ~= nil then Route.Crew.agent(list, pane) else nil
@@ -6419,10 +6419,10 @@ local function on_focus(roster: Roster, id: string)
 		ui.choosing = nil
 	end
 	if ui.sheet ~= nil and ui.sheet.kind == "settings" and Sheets.page(ui.sheet) == Sheets.PROJECTS then
-		-- An areas field of Settings › Projects takes the typing (lib/areas_editor.luau).
-		local AreasEditor = require("./lib/areas_editor")
-		AreasEditor.bind(roster)
-		local path = AreasEditor.focus(ctx_of(roster), id)
+		-- A spheres field of Settings › Projects takes the typing (lib/spheres_editor.luau).
+		local SpheresEditor = require("./lib/spheres_editor")
+		SpheresEditor.bind(roster)
+		local path = SpheresEditor.focus(ctx_of(roster), id)
 		if path ~= nil then
 			queue_frame(roster, nil, path)
 			return
@@ -6843,10 +6843,10 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if roster.list ~= nil then
 		require("./lib/form_answers").kinds(roster.list)
 	end
-	-- The areas over find: shown or folded (lib/find_areas.luau). When they
+	-- The spheres over find: shown or folded (lib/find_spheres.luau). When they
 	-- begin to fold, one more render after the fold drops them.
-	if require("./lib/find_areas").sync(ui, ui.search_open == true, Search.buffer(ui).text, tern.now()) then
-		require("./lib/fx").render_later(roster, require("./lib/find_areas").FOLD_MS + 20)
+	if require("./lib/find_spheres").sync(ui, ui.search_open == true, Search.buffer(ui).text, tern.now()) then
+		require("./lib/fx").render_later(roster, require("./lib/find_spheres").FOLD_MS + 20)
 	end
 	-- The one row is the foot row at every size (lib/v_row.luau; 0.197.0,
 	-- the header on a wide window from 0.93.0).
@@ -7244,12 +7244,12 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
-		-- The areas fields of Settings › Projects, and ⇥ over the areas while naming a new
-		-- project (lib/areas_editor.luau).
+		-- The spheres fields of Settings › Projects, and ⇥ over the spheres while naming a new
+		-- project (lib/spheres_editor.luau).
 		if roster.ui.sheet ~= nil and type(key) == "table" then
-			local AreasEditor = require("./lib/areas_editor")
-			AreasEditor.bind(roster)
-			if AreasEditor.roster_key(ctx_of(roster), roster.ui.sheet, key, function(path: string)
+			local SpheresEditor = require("./lib/spheres_editor")
+			SpheresEditor.bind(roster)
+			if SpheresEditor.roster_key(ctx_of(roster), roster.ui.sheet, key, function(path: string)
 				queue_frame(roster, nil, path)
 			end) then
 				cx:render()
@@ -7441,7 +7441,7 @@ tern.block.define("roster", {
 			if not require("./lib/model_pick").edit(roster.ui.sheet, ev) and not require("./lib/focus_controls").native(ctx_of(roster), ev,
 				function(a, v, direction, input) perform(roster, a, v, direction, input) end,
 				function(_) focus_search(roster) end)
-				and not require("./lib/areas_editor").edit(roster.ui, ev) and not require("./lib/native").event(roster, ev, native_hooks()) then
+				and not require("./lib/spheres_editor").edit(roster.ui, ev) and not require("./lib/native").event(roster, ev, native_hooks()) then
 				return
 			end
 		elseif ev.ev == "action" and type(ev.act) == "string" then
@@ -7465,7 +7465,7 @@ tern.block.define("roster", {
 			-- tap on another card after an open is a tap of its own (the
 			-- carousel's next or previous card). Any click ends the window; a
 			-- tap on a card starts a new one.
-			-- The Areas acts carry an area's name, which may start with digits,
+			-- The Spheres acts carry a sphere's name, which may start with digits,
 			-- never a pane (lib/focus_controls.luau `list_control`).
 			local tap = roster.tap
 			local second = if act == "layer-act" or string.sub(act, 1, 6) == "focus-" then nil else Route.second_tap(tap, act, value, tern.now())
@@ -7496,9 +7496,9 @@ tern.block.define("roster", {
 			end
 			local sheet = roster.ui.sheet
 			if sheet and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then
-				local AreasEditor = require("./lib/areas_editor")
-				AreasEditor.bind(roster)
-				if AreasEditor.change(ctx_of(roster), ev) then
+				local SpheresEditor = require("./lib/spheres_editor")
+				SpheresEditor.bind(roster)
+				if SpheresEditor.change(ctx_of(roster), ev) then
 					cx:render()
 					return
 				end

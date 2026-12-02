@@ -1,28 +1,28 @@
 --!strict
 -- Focus structure decisions (brief 2b2a, 2026-11-14).
 -- 1. Roster badges and the matrix read list.focus.known/looks, never files.
---    Before the first poll they show areas file modes with the neutral
+--    Before the first poll they show spheres file modes with the neutral
 --    compass fallback. The next list supplies the looks. known_present records
 --    whether the usable focus file has a modes array (including an empty one).
--- 2. Columns: known modes in writer order; current mode if absent; areas file
---    modes in first-appearance order. A areas file name missing from a present
+-- 2. Columns: known modes in writer order; current mode if absent; spheres file
+--    modes in first-appearance order. A spheres file name missing from a present
 --    modes array has a dim fallback badge and a quiet alert mark. Only info
 --    explains it. An absent array never implies that a name became stale.
--- 3. Without a focus file, show areas file modes. With no mode names, retain
---    area rows, no columns, one quiet state line and info. One quiet line
+-- 3. Without a focus file, show spheres file modes. With no mode names, retain
+--    sphere rows, no columns, one quiet state line and info. One quiet line
 --    says where the Focus comes from: this Mac (lib/mac_focus.luau), a
 --    written focus file (it wins), or nothing yet; then info leads with the
 --    how-to (F.howto): Full Disk Access for Tern on a Mac, a script
 --    elsewhere (user, 2026-11-25: Simul follows the Mac's Focus itself;
---    Hammerspoon keeps the hotkeys only). With no areas file,
---    match Areas' pending-file state, not its pending seed areas as real data.
+--    Hammerspoon keeps the hotkeys only). With no spheres file,
+--    match Spheres' pending-file state, not its pending seed spheres as real data.
 -- 4. Named C13 exception: Apple's moon identity stays INSIDE its filled tinted
 --    mode badge. Simul snooze remains a bare outline moon, never a filled badge.
 --    Compare both in one sandbox shot before accepting the distinction.
--- 5. Every project card appears once, under the first matching areas file area
---    in the resolved roster view (all areas when nil). A past-only card uses its folder.
+-- 5. Every project card appears once, under the first matching spheres file sphere
+--    in the resolved roster view (all spheres when nil). A past-only card uses its folder.
 --    Each group has its own repos card AFTER its project cards, containing only
---    its repos. Unmatched cards use no area; no card means no header.
+--    its repos. Unmatched cards use no sphere; no card means no header.
 --    Keep the engaged-target rule: a retained out-of-view card needs a group
 --    until its editor/sheet releases the keys; do not drop it during grouping.
 -- Brief 2b2b supplies the roster's resolved view; the matrix still describes the file.
@@ -33,10 +33,10 @@
 -- Under the 253952-byte gate, 2b2a may add at most 13310 bytes. No style removed.
 --
 -- Focus controls decisions (brief 2b2c).
--- Q1. Unmapped modes and direct names with no known area show everything.
+-- Q1. Unmapped modes and direct names with no known sphere show everything.
 -- The scope stays absent at rest; open search shows the mode (neutral Focus
 -- for direct names), a muted warn mark and no count. The follow lens has the
--- same mark; all area rows are checked. Only info explains the reason.
+-- same mark; all sphere rows are checked. Only info explains the reason.
 -- Q2. On touch layouts the scope drops its name when the needs count shows.
 -- The badge preserves identity without squeezing the find field. The panel
 -- is a bottom sheet, calc(100% - 12px), above the foot row; no keyboard notes.
@@ -50,14 +50,14 @@
 -- before search; closed-panel Tab applies only to search, never to a reply
 -- or card. Closed-panel e is a view key only: search and every editor type it.
 -- Arrow, space, Enter, Escape and Tab panel keys never reach card routing.
--- Other text closes the panel and edits search, as prototype Areas.key does.
+-- Other text closes the panel and edits search, as prototype Spheres.key does.
 -- ui holds only panel open/cursor/info. The roster owns the view and every
 -- override transition; Choose initialization belongs in focus_view, not UI.
 
 local U = require("./ui")
 local C = require("./contracts")
-local Areas = require("./areas")
-local AreasEditor = require("./areas_editor")
+local Spheres = require("./spheres")
+local SpheresEditor = require("./spheres_editor")
 
 local F = {}
 
@@ -74,10 +74,10 @@ F.TINTS = {
 F.GLYPH = "compass"
 
 -- What to do while Simul has no Focus to follow, or nil once it has a
--- source (or before the first poll). The Areas menu (lib/focus_controls.luau)
+-- source (or before the first poll). The Spheres menu (lib/focus_controls.luau)
 -- and the Focus table in Settings › Projects say the same steps.
 F.FDA = "In System Settings › Privacy & Security › Full Disk Access, switch on Tern."
-F.SCRIPT = "a script write ~/.local/state/simul/focus.json in the format in Shown areas and Focus."
+F.SCRIPT = "a script write ~/.local/state/simul/focus.json in the format in Shown spheres and Focus."
 function F.howto(focus: C.Focus?): { string }?
 	if focus == nil or focus.source ~= nil then return nil end
 	if focus.blocked == "denied" then return { F.FDA, "Or have " .. F.SCRIPT } end
@@ -105,17 +105,17 @@ function F.badge(mode: Mode, class: string?, symbols: { [string]: string }?): an
 	}, { if blob ~= nil then U.node("image", { blob = blob }) else U.icon(F.GLYPH) })
 end
 
-export type Column = { mode: Mode, areas: { [string]: boolean }, missing: boolean, empty: boolean, current: boolean }
+export type Column = { mode: Mode, spheres: { [string]: boolean }, missing: boolean, empty: boolean, current: boolean }
 
--- Areas file order is display order. The file's optional modes array is not
+-- Spheres file order is display order. The file's optional modes array is not
 -- interchangeable with an empty array: only the latter can mark old names.
-function F.columns(reg: Areas.AreasFile, focus: C.Focus?): { Column }
+function F.columns(reg: Spheres.SpheresFile, focus: C.Focus?): { Column }
 	local out: { Column } = {}
 	local by: { [string]: Column } = {}
 	local known: { [string]: boolean } = {}
 	local function add(name: string)
 		if by[name] ~= nil then return end
-		local col = { mode = F.mode_of(name, focus), areas = {}, missing = false, empty = true, current = focus ~= nil and focus.mode == name }
+		local col = { mode = F.mode_of(name, focus), spheres = {}, missing = false, empty = true, current = focus ~= nil and focus.mode == name }
 		by[name] = col
 		table.insert(out, col)
 	end
@@ -124,11 +124,11 @@ function F.columns(reg: Areas.AreasFile, focus: C.Focus?): { Column }
 		add(name)
 	end
 	if focus ~= nil and focus.mode ~= nil then add(focus.mode) end
-	for _, name in Areas.modes(reg) do add(name) end
-	for _, area in reg.areas do
-		for _, name in area.modes do
+	for _, name in Spheres.modes(reg) do add(name) end
+	for _, sphere in reg.spheres do
+		for _, name in sphere.modes do
 			local col = by[name]
-			col.areas[area.name], col.empty = true, false
+			col.spheres[sphere.name], col.empty = true, false
 			col.missing = focus ~= nil and focus.known_present == true and known[name] ~= true
 		end
 	end
@@ -143,39 +143,39 @@ end
 function F.settings_page(ctx: C.ViewCtx): { any }
 	local list = ctx.raw_list or ctx.list
 	local focus = if list ~= nil then list.focus else nil
-	local view = AreasEditor.view(ctx)
-	-- The editor's pending seeds are not areas file areas yet.
-	local reg = if view.exists then view.reg else Areas.read(nil)
+	local view = SpheresEditor.view(ctx)
+	-- The editor's pending seeds are not spheres file spheres yet.
+	local reg = if view.exists then view.reg else Spheres.read(nil)
 	local columns = F.columns(reg, focus)
-	local state = AreasEditor.state(ctx.ui)
+	local state = SpheresEditor.state(ctx.ui)
 	local ex = extra(ctx)
 	-- Before the first poll nothing is known, so nothing is said.
 	local howto = F.howto(focus)
 	local status = if not view.writable then "Read only"
-		elseif not view.exists then "Add an area to create the areas file"
+		elseif not view.exists then "Add a sphere to create the spheres file"
 		elseif #columns == 0 and howto == nil then "No Focus modes" else ""
 	-- With no source the how-to leads: the callout scrolls past 320 px.
 	local info: { string } = table.clone(howto or {})
 	if focus ~= nil and focus.source == "file" then
 		table.insert(info, "The focus file takes precedence. To follow macOS Focus, remove ~/.local/state/simul/focus.json.")
 	end
-	table.insert(info, "A check includes the area. A tint marks the active Focus. An eye means that Focus shows all areas.")
+	table.insert(info, "A check includes the sphere. A tint marks the active Focus. An eye means that Focus shows all spheres.")
 	if #columns > 0 then
 		table.insert(info, "A warning marks a Focus mode that the source no longer lists.")
 	end
-	if not view.writable then table.insert(info, 'Edit the areas file directly or set "owner": "tools" for Simul.')
-	elseif not view.exists then table.insert(info, "Add an area to create the areas file.")
-	elseif #columns == 0 and howto == nil then table.insert(info, "The source and the areas file list no Focus modes.") end
-	-- Following has no switch here (0.244.0): the Areas menu's Follow Focus
+	if not view.writable then table.insert(info, 'Edit the spheres file directly or set "owner": "tools" for Simul.')
+	elseif not view.exists then table.insert(info, "Add a sphere to create the spheres file.")
+	elseif #columns == 0 and howto == nil then table.insert(info, "The source and the spheres file list no Focus modes.") end
+	-- Following has no switch here (0.244.0): the Spheres menu's Follow Focus
 	-- turns it on and its Stop following Focus off. This table feeds it.
 	local following = ctx.settings.follow_focus ~= false
 	if not following then
-		table.insert(info, "To follow Focus again, open Areas in Find and choose Follow Focus.")
+		table.insert(info, "To follow Focus again, open Spheres in Find and choose Follow Focus.")
 	end
 	local body: { any } = {}
 	if status ~= "" then table.insert(body, U.text("ar-fmap-status", status, "status")) end
 	if not view.writable then
-		table.insert(body, U.text("ar-fmap-status", U.sentence(view.readonly or view.off or "The areas file is read only"), "readonly-reason"))
+		table.insert(body, U.text("ar-fmap-status", U.sentence(view.readonly or view.off or "The spheres file is read only"), "readonly-reason"))
 	end
 	local verb = if following then "Follows" else "Reads"
 	local from = if focus == nil then nil
@@ -188,8 +188,8 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 	local names: { any } = { U.div("ar-fmap-corner", {
 		require("./info").mark(ctx.ui, "focus-map", "Focus table help", info, { align = "start" }),
 	}, "corner") }
-	for _, area in reg.areas do
-		table.insert(names, U.text("ar-fmap-name", area.name, "d-" .. area.name))
+	for _, sphere in reg.spheres do
+		table.insert(names, U.text("ar-fmap-name", sphere.name, "d-" .. sphere.name))
 	end
 	local cols: { any } = {}
 	local saving = next(state.saving) ~= nil
@@ -203,17 +203,17 @@ function F.settings_page(ctx: C.ViewCtx): { any }
 			U.text("ar-fmap-mode", col.mode.name, "name"),
 			U.div("ar-fmap-marks", marks, "marks"),
 		}, "head") }
-		for _, area in reg.areas do
-			local on = col.areas[area.name] == true
-			local pending = ex.focus_pending == area.name .. "|" .. col.mode.name and saving
-			local failed = ex.focus_target == area.name .. "|" .. col.mode.name and state.error ~= nil and state.error.row == 1000
-			local label = (if on then "Remove from " else "Include in ") .. col.mode.name .. ": " .. area.name
+		for _, sphere in reg.spheres do
+			local on = col.spheres[sphere.name] == true
+			local pending = ex.focus_pending == sphere.name .. "|" .. col.mode.name and saving
+			local failed = ex.focus_target == sphere.name .. "|" .. col.mode.name and state.error ~= nil and state.error.row == 1000
+			local label = (if on then "Remove from " else "Include in ") .. col.mode.name .. ": " .. sphere.name
 			table.insert(cells, U.el("button", {
-				key = "d-" .. area.name,
+				key = "d-" .. sphere.name,
 				class = "ar-fmap-cell" .. (if on then " is-on" else "") .. (if not view.writable then " is-readonly" else "") .. (if pending then " is-pending" else "") .. (if failed then " is-failed" else ""),
 				title = label,
 				attrs = { ["aria-label"] = label, ["aria-pressed"] = tostring(on), ["aria-disabled"] = tostring(not view.writable or saving) },
-				actions = if not view.writable or saving then nil else { click = "focus-map=" .. area.name .. "|" .. col.mode.name },
+				actions = if not view.writable or saving then nil else { click = "focus-map=" .. sphere.name .. "|" .. col.mode.name },
 			}, { U.div("ar-fmap-check", if failed then { U.icon("x-circle") } elseif on then { U.icon("check") } else {}, "check") }))
 		end
 		table.insert(cols, U.div("ar-fmap-col ar-ft-" .. col.mode.tone .. (if col.current then " is-current" else "") .. (if col.missing then " is-missing" else ""), cells, "m" .. tostring(i)))
@@ -235,10 +235,10 @@ function F.act(ctx: C.ViewCtx, act: string, value: string?): boolean
 	-- Page 4 is Settings › Projects (lib/v_sheets.luau `Sheets.PROJECTS`).
 	if sheet == nil or sheet.kind ~= "settings" or (sheet :: any).page ~= 4 then return true end
 	local ex = extra(ctx)
-	local area, mode = string.match(value or "", "^([^|]+)|(.+)$")
-	if area == nil or mode == nil then return true end
-	local view = AreasEditor.view(ctx)
-	if not view.exists or not view.writable or next(AreasEditor.state(ctx.ui).saving) ~= nil then return true end
+	local sphere, mode = string.match(value or "", "^([^|]+)|(.+)$")
+	if sphere == nil or mode == nil then return true end
+	local view = SpheresEditor.view(ctx)
+	if not view.exists or not view.writable or next(SpheresEditor.state(ctx.ui).saving) ~= nil then return true end
 	local list = ctx.raw_list or ctx.list
 	local found = false
 	for _, col in F.columns(view.reg, if list ~= nil then list.focus else nil) do
@@ -246,8 +246,8 @@ function F.act(ctx: C.ViewCtx, act: string, value: string?): boolean
 	end
 	if not found then return true end
 	ex.focus_pending, ex.focus_target = value, value
-	AreasEditor.write(ctx, 1000, function(tree: any): string?
-		return Areas.toggle_mode(tree, area, mode)
+	SpheresEditor.write(ctx, 1000, function(tree: any): string?
+		return Spheres.toggle_mode(tree, sphere, mode)
 	end, function()
 		ex.focus_pending = nil
 	end)

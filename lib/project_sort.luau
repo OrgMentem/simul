@@ -9,8 +9,8 @@
 -- reverse sort?"): "down" is the larger first (high to low, Z to A, needs
 -- you first), "up" the smaller first. A fact and today's order start down,
 -- Name starts up (A to Z). A project with no value goes after the others
--- either way, in today's order. With areas grouped, the sort works inside
--- each area; the areas keep your order. Cards by project only. Kept in
+-- either way, in today's order. With spheres grouped, the sort works inside
+-- each sphere; the spheres keep your order. Cards by project only. Kept in
 -- `ui.vm_sort` and `ui.vm_sort_rev`, saved with the roster (`sort`).
 local U = require("./ui")
 local Sort = {}
@@ -162,8 +162,8 @@ local function pop(ctx: any): any
 		U.div("ar-vm-sorthead", {
 			U.text("ar-vm-h", heading, "h"),
 			require("./info").mark(ctx.ui, "sort", "About the sort", {
-				"Sorts the cards by project; with areas grouped, inside each area, and the areas keep your order.",
-				"A project with no value goes last. Tap the order in use to turn it round.",
+				"Simul sorts projects within each sphere. The spheres stay in your order.",
+				"A project with no value goes last. Select the current order again to reverse it.",
 			}),
 		}, "head"),
 		U.div("ar-vm-sortlist", rows, "list"),

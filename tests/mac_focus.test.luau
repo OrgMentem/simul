@@ -4,7 +4,7 @@
 -- Hand-written synthetic documents; no private DB data.
 local Mac = require("../lib/mac_focus")
 local J = require("../lib/ojson")
-local Areas = require("../lib/areas")
+local Spheres = require("../lib/spheres")
 
 local function eq(actual, expected, label)
 	assert(actual == expected, "FAIL " .. label .. ": got " .. tostring(actual) .. ", expected " .. tostring(expected))
@@ -75,14 +75,14 @@ eq(Mac.parse(nil, nil).error, "configurations", "parse: undecodable files")
 
 -- The text lib/focus.luau reads ----------------------------------------------------------
 local text = Mac.text(parse(assertions({ "com.apple.donotdisturb.mode.leaffill", 5 }), config()))
-local areas_file = Areas.read('{"version":1,"areas":[{"name":"garden","paths":["~/garden"],"modes":["Deep Work ✦"]}]}')
-local focus = Areas.focus(text, areas_file)
+local spheres_file = Spheres.read('{"version":2,"spheres":[{"name":"garden","projects_folder":"~/garden","modes":["Deep Work ✦"]}]}')
+local focus = Spheres.focus(text, spheres_file)
 eq(focus.mode, "Deep Work ✦", "text: Simul reads the own Focus's name")
-eq(focus.view and focus.view[1], "garden", "text: an area mapped to an own Focus is in view")
-eq(Areas.looks(text)["Deep Work ✦"].tint, "systemGreenColor", "text: looks carry over")
-eq(#Areas.known(text), 5, "text: every Focus is known")
+eq(focus.view and focus.view[1], "garden", "text: a sphere mapped to an own Focus is in view")
+eq(Spheres.looks(text)["Deep Work ✦"].tint, "systemGreenColor", "text: looks carry over")
+eq(#Spheres.known(text), 5, "text: every Focus is known")
 eq(J.get(J.decode(text), "by"), Mac.BY, "text: by names the Mac")
-eq(Areas.focus(Mac.text(parse(assertions(), config())), areas_file).how, "none", "text: no Focus on")
+eq(Spheres.focus(Mac.text(parse(assertions(), config())), spheres_file).how, "none", "text: no Focus on")
 
 -- Reading ---------------------------------------------------------------------------------
 local files: { [string]: any } = {}
@@ -103,11 +103,11 @@ t, why = Mac.read(fs, getenv)
 eq(t == nil and why, "denied", "read: TCC refusal is denied (no Full Disk Access)")
 files[db .. "ModeConfigurations.json"], files[db .. "Assertions.json"] = enc(config()), enc(assertions({ "com.apple.focus.work", 1 }))
 t = Mac.read(fs, getenv)
-eq(Areas.focus(t, areas_file).mode, "Work", "read: the active Focus")
+eq(Spheres.focus(t, spheres_file).mode, "Work", "read: the active Focus")
 files[db .. "Assertions.json"] = '{"data":[{"storeAssertionRecords":[{"assertionDetails"'
 eq(Mac.read(fs, getenv), t, "read: a half-written file keeps the last good Focus")
 files[db .. "Assertions.json"] = enc(assertions())
-eq(Areas.focus(Mac.read(fs, getenv), areas_file).how, "none", "read: the Focus ends")
+eq(Spheres.focus(Mac.read(fs, getenv), spheres_file).how, "none", "read: the Focus ends")
 files[db .. "Assertions.json"] = false
 t, why = Mac.read(fs, getenv)
 eq(t == nil and why, "denied", "read: losing access is news, not the last good Focus")
@@ -124,7 +124,7 @@ eq(Mac.folder(getenv), "/tmp/fake-db", "read: a sandbox reads its temp folder")
 local F = require("../lib/focus")
 local db2 = "/tmp/mac-focus-test/db/"
 local disk: { [string]: any } = {
-	["/tmp/mac-focus-test/config/simul/areas.json"] = '{"version":1,"areas":[{"name":"garden","paths":["~/garden"],"modes":["Deep Work ✦"]},{"name":"dev","paths":["~/dev"],"modes":["Work"]}]}',
+	["/tmp/mac-focus-test/config/simul/spheres.json"] = '{"version":2,"spheres":[{"name":"garden","projects_folder":"~/garden","modes":["Deep Work ✦"]},{"name":"dev","projects_folder":"~/dev","modes":["Work"]}]}',
 	[db2 .. "ModeConfigurations.json"] = enc(config()),
 	[db2 .. "Assertions.json"] = enc(assertions({ "com.apple.donotdisturb.mode.leaffill", 3 })),
 }
@@ -144,11 +144,11 @@ local agents = { { pane = 1, cwd = "/Users/u/garden/app" }, { pane = 2, cwd = "/
 F.poll(agents, pio, { [1] = true, [2] = true })
 eq(F.current.focus.source, "mac", "poll: with no focus file Simul follows the Mac")
 eq(F.current.focus.mode, "Deep Work ✦", "poll: a person's own Focus is the mode")
-eq(F.matches(1) and not F.matches(2), true, "poll: an own Focus shows only its areas")
+eq(F.matches(1) and not F.matches(2), true, "poll: an own Focus shows only its spheres")
 disk["/tmp/mac-focus-test/state/simul/focus.json"] = '{"version":1,"mode":"Work","by":"my-hook"}'
 F.poll(agents, pio, { [1] = true, [2] = true })
 eq(F.current.focus.source == "file" and F.current.focus.mode == "Work", true, "poll: a written focus file wins over the Mac")
-disk["/tmp/mac-focus-test/state/simul/focus.json"] = '{"version":2,"mode":"Work"}'
+disk["/tmp/mac-focus-test/state/simul/focus.json"] = '{"version":3,"mode":"Work"}'
 F.poll(agents, pio, { [1] = true, [2] = true })
 eq(F.current.focus.source, "mac", "poll: a file of another version is no writer; the Mac again")
 disk["/tmp/mac-focus-test/state/simul/focus.json"] = nil

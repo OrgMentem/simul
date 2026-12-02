@@ -385,7 +385,7 @@ function Shapes.legend(col: Facts.Column): any?
 end
 
 -- The layer's totals as Tern's stats tiles, or nil (a card draws them once,
--- above its area groups).
+-- above its sphere groups).
 function Shapes.stats(col: Facts.Column): any?
 	if col.totals == nil or #col.totals == 0 then return nil end
 	local tiles: { any } = table.create(#col.totals)
@@ -414,7 +414,9 @@ end
 
 -- A table: a row per project; a column per fact the row slot picks, in its
 -- order (Shapes.picked), then the layer's trends as charts.
-local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [string]: Row }, ctx: C.ViewCtx): any
+export type TableSpec = { heads: { any }, shown: { C.LayerCol }, tops: { [string]: number } }
+
+function Shapes.table_spec(col: Facts.Column): TableSpec
 	local heads: { any } = { { id = "name", head = "Project", priority = 9, truncate = "end" } }
 	local tops: { [string]: number } = {}
 	local shown: { C.LayerCol } = Shapes.picked(col, true)
@@ -428,6 +430,11 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 		local align = if c.kind == "meter" or c.kind == "trend" or c.id == LayerViews.OWN then "start" else "end"
 		table.insert(heads, { id = c.id, head = c.label, align = align, priority = #shown - i, grow = 1 })
 	end
+	return { heads = heads, shown = shown, tops = tops }
+end
+
+local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [string]: Row }, ctx: C.ViewCtx, spec: TableSpec, key: string): any
+	local heads, shown, tops = spec.heads, spec.shown, spec.tops
 	local rows: { any } = {}
 	local selected: string? = nil
 	for _, l in lines do
@@ -460,10 +467,10 @@ local function table_body(col: Facts.Column, lines: { Facts.Line }, by: { [strin
 	-- Give every column room before Tern chooses which columns to hide.
 	local ruler: { any } = {}
 	for i in heads do table.insert(ruler, U.el("span", { key = tostring(i) })) end
-	return U.div("ar-ltable", { U.div("ar-ltable-inner", { U.div("ar-lruler", ruler, "width"), native }, "inner") }, "table")
+	return U.div("ar-ltable", { U.div("ar-ltable-inner", { U.div("ar-lruler", ruler, "width"), native }, "inner") }, key)
 end
 
--- A bars card's value and scale, once per column (a card with area groups
+-- A bars card's value and scale, once per column (a card with sphere groups
 -- draws its bars in several runs on one scale). Weak keys: a render's
 -- columns go with it.
 local scales: { [any]: { c: C.LayerCol, top: number, hi: number } } = setmetatable({}, { __mode = "k" }) :: any
@@ -513,10 +520,10 @@ end
 -- The card body of a shape other than a list: the table or the bars of the
 -- lines given (the layer's quiet ones are folded by the caller; its totals,
 -- Shapes.stats, come first).
-function Shapes.body(shape: string, col: Facts.Column, lines: { Facts.Line }, by: { [string]: Row }, ctx: C.ViewCtx): { any }
+function Shapes.body(shape: string, col: Facts.Column, lines: { Facts.Line }, by: { [string]: Row }, ctx: C.ViewCtx, spec: TableSpec?, key: string?): { any }
 	local out: { any } = {}
 	if shape == "table" then
-		table.insert(out, table_body(col, lines, by, ctx))
+		table.insert(out, table_body(col, lines, by, ctx, spec or Shapes.table_spec(col), key or "table"))
 	elseif shape == "bars" then
 		for _, node in bars_body(col, lines, by, ctx) do table.insert(out, node) end
 	end

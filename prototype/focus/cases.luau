@@ -1,22 +1,22 @@
 --!strict
 -- Focus data fixture (contract 2b9e8c9). The
--- fixture's `focus` scenario: five areas in a areas file, agents in every
--- lane spread over them, agents in no area, a project in two areas, an
+-- fixture's `focus` scenario: five spheres in a spheres file, agents in every
+-- lane spread over them, agents in no sphere, a project in two spheres, an
 -- agent in a linked worktree (its second anchor is the main checkout, from
 -- simul.repo), and an agent in `pim` that comes to need you 12 s after the
 -- scenario starts (a hidden agent that comes to need you).
 --
 -- Callers: prototype/fixture.luau (`dir`, `sessions`, `specs`, `adjust`),
--- prototype/focus/run (the areas file).
+-- prototype/focus/run (the spheres file).
 
 local simul = require("../../simul")
 
 local Cases = {}
 
--- The fixture's home folder (fixture.luau FIXTURE_HOME): `~` in the areas file.
+-- The fixture's home folder (fixture.luau FIXTURE_HOME): `~` in the spheres file.
 Cases.HOME = "/Users/fixture"
 
--- The areas file is prototype/focus/run's (it writes it at the start): dev
+-- The spheres file is prototype/focus/run's (it writes it at the start): dev
 -- ~/@dev, oss ~/@dev/rumen (rumen is in oss and dev), research ~/@research
 -- and ~/@dev/zotio (zotio is in research and dev), pim ~/@pim, clients
 -- ~/@clients.
@@ -83,7 +83,7 @@ function Cases.background(): { any }
 end
 
 -- The agent in a linked worktree: omp's `worktree.onStart` puts it outside
--- ~/@dev, so its cwd is in no area; its second anchor is.
+-- ~/@dev, so its cwd is in no sphere; its second anchor is.
 local WORKTREE = "~/.omp/wt/raven-kit-focus"
 local WORKTREE_GIT = "gitdir: " .. Cases.HOME .. "/@dev/raven-kit/.git/worktrees/raven-kit-focus\n"
 
@@ -132,7 +132,7 @@ function Cases.specs(): { any }
 		{
 			pane = 9509, state = "idle", title = "\u{eafe} SCOPES: Read the contract", project = "config-scopes", age = 420,
 			model = "Opus 5.5", from = "working", alert = true, session = 9, result = "done", context = 0.24, version = "0.70.0",
-			text = "Section 4 leaves the agent in no area to Simul. Hide it or show it?", cache = { age = 420, ttl = 3600 },
+			text = "Section 4 leaves the agent in no sphere to Simul. Hide it or show it?", cache = { age = 420, ttl = 3600 },
 		},
 		-- pim
 		{
@@ -156,7 +156,7 @@ function Cases.specs(): { any }
 			tool = { name = "read", target = "samples/12.md" },
 		},
 		idle(9514, "Write the review note", "client-essays", 21600, "The note is in review.md."),
-		-- no area
+		-- no sphere
 		{
 			pane = 9515, state = "waiting_input", title = "Try the new parser", project = "scratch", age = 360,
 			model = "Sonnet 5.5", alert = true, session = 15, version = "0.70.0", context = 0.12,

@@ -57,7 +57,7 @@ local TONES: { [string]: boolean } = { bad = true, warn = true, accent = true, s
 local BIT_LOOKS = { branch = true, dirty = true, push = true, pr = true, issue = true, age = true } :: { [string]: boolean }
 -- The context a provider may ask for in its describe answer (`wants`), and
 -- that Simul then adds to its request for its folders.
-Layers.CONTEXT = { lanes = true, git = true, past = true, checks = true, areas = true, carded = true } :: { [string]: boolean }
+Layers.CONTEXT = { lanes = true, git = true, past = true, checks = true, spheres = true, carded = true } :: { [string]: boolean }
 -- A past session's title in the context is cut to this many characters.
 Layers.MAX_PAST_TITLE = 120
 
@@ -69,7 +69,7 @@ local store: C.Layers = empty()
 local revision = 0
 -- What each roster shows: its chips, its cards' folders, the agents in
 -- each folder by lane, and the options it chose by layer id.
-type Want = { on: C.LayersOn, dirs: { string }, repo_dirs: { [string]: boolean }?, areas: { [string]: string }?, carded: { [string]: boolean }, shown_dirs: { [string]: boolean }?, lanes: { [string]: C.LayerLanes }, opts: { [string]: { [string]: string } } }
+type Want = { on: C.LayersOn, dirs: { string }, repo_dirs: { [string]: boolean }?, spheres: { [string]: string }?, carded: { [string]: boolean }, shown_dirs: { [string]: boolean }?, lanes: { [string]: C.LayerLanes }, opts: { [string]: { [string]: string } } }
 local wants: { [number]: Want } = {}
 type Query = { on: C.LayersOn, dirs: { string }, provider_dirs: { string }, shown: number, all_dirs: { string }, rank: { [string]: number } }
 local query: Query? = nil
@@ -1046,10 +1046,10 @@ end
 
 -- What roster `owner` shows: its chips, its cards' folders, the agents in
 -- each folder by lane and the options it chose by layer id; nil forgets it.
--- `repo_dirs` marks folders present only because an area selected a repository.
--- `shown_dirs` marks every card in the area focus (nil means all folders).
+-- `repo_dirs` marks folders present only because a sphere selected a repository.
+-- `shown_dirs` marks every card in the sphere focus (nil means all folders).
 -- `carded` is the provider flag, which excludes repo-only cards.
-function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: { [string]: C.LayerLanes }?, opts: { [string]: { [string]: string } }?, repo_dirs: { [string]: boolean }?, areas: { [string]: string }?, carded: { [string]: boolean }?, shown_dirs: { [string]: boolean }?)
+function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: { [string]: C.LayerLanes }?, opts: { [string]: { [string]: string } }?, repo_dirs: { [string]: boolean }?, spheres: { [string]: string }?, carded: { [string]: boolean }?, shown_dirs: { [string]: boolean }?)
 	query = nil
 	if on == nil then
 		wants[owner] = nil
@@ -1062,7 +1062,7 @@ function Layers.want(owner: number, on: C.LayersOn?, dirs: { string }?, lanes: {
 			if (shown_dirs == nil or shown_dirs[dir]) and (repo_dirs == nil or not repo_dirs[dir]) then cards[dir] = true end
 		end
 	end
-	wants[owner] = { on = on, dirs = folders, lanes = lanes or {}, opts = opts or {}, repo_dirs = repo_dirs, areas = areas, carded = cards, shown_dirs = shown_dirs }
+	wants[owner] = { on = on, dirs = folders, lanes = lanes or {}, opts = opts or {}, repo_dirs = repo_dirs, spheres = spheres, carded = cards, shown_dirs = shown_dirs }
 end
 
 -- The options provider `id`'s next run carries: for each option it offers,
@@ -1171,10 +1171,10 @@ function Layers.context(id: string, dirs: { string }, past: (now: number) -> { [
 					if want.carded[dir] then part[dir] = true; break end
 				end
 				table.insert(key, if part[dir] then "1" else "0")
-			elseif kind == "areas" then
+			elseif kind == "spheres" then
 				local first = math.huge
 				for owner, want in wants do
-					local name = if want.areas ~= nil then want.areas[dir] else nil
+					local name = if want.spheres ~= nil then want.spheres[dir] else nil
 					if name ~= nil and owner < first then first, part[dir] = owner, name end
 				end
 				local name = part[dir] or ""

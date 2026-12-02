@@ -1,58 +1,59 @@
 --!strict
 -- Roster projection. Stored lists, drafts and timers remain raw. The caller
--- prepares folder areas on data changes; rendering only reads the cache.
+-- prepares folder spheres on data changes; rendering only reads the cache.
 --
 -- Focus override decisions (brief 2b2b).
 -- 1. Roster.focus_override: nil follows, {all=true} shows all,
---    {areas={...}} chooses. Mac and phone share one record; another roster
+--    {spheres={...}} chooses. Mac and phone share one record; another roster
 --    has its own. The block state keeps it with the Focus identity it was
 --    picked under (V.dump, V.load; 2026-11-25, 0.235.0): a reload gives it
 --    back under that identity, and a Focus that changed meanwhile ends it
 --    as a live change does. Nothing writes it to ui, kv, the focus file,
 --    or a window half.
 --    Search.refresh resolves Roster.focus_view before ANY projection. It holds
---    kind, areas (nil means all), file, how, and unknown names separately
+--    kind, spheres (nil means all), file, how, and unknown names separately
 --    from the raw list. All returns that exact list, without copying it.
--- 2. A changed mode name (including none), or a changed direct areas list,
---    ends the override. Areas file mode-map edits do not: Choose must survive
+-- 2. A changed mode name (including none), or a changed direct spheres list,
+--    ends the override. Spheres file mode-map edits do not: Choose must survive
 --    editing the matrix. Direct names use the file's order, including unknown
 --    names; metadata and looks do not change identity. A list with no focus
 --    clears everything; the next starts at follow. Follow explicitly ends the override.
--- 3. A area toggle starts from the current view; plain All starts from every
---    areas file area, then applies the toggle. No-area agents stay in every
+-- 3. A sphere toggle starts from the current view; plain All starts from every
+--    spheres file sphere, then applies the toggle. No-sphere agents stay in every
 --    view, Choose included (Contracts.in_view). An empty Choose set shows only
---    them, not All: unchecking the last area must not bring every agent back.
---    No area is never a selectable area.
+--    them, not All: unchecking the last sphere must not bring every agent back.
+--    No sphere is never a selectable sphere.
 -- 4. Counts use this roster's raw list, including all_windows' pane-deduped
 --    merged list. Each hidden need counts once under its first out-of-view
---    areas file area, else no area. Engagement keeps drawing its target but
---    does not change area membership or counts. Export elsewhere stays the
+--    spheres file sphere, else no sphere. Engagement keeps drawing its target but
+--    does not change sphere membership or counts. Export elsewhere stays the
 --    lease holder's own hidden needs under the file's view.
 -- 5. An unmapped mode and a direct list with no known names both show all.
---    The resolved view keeps the file, how ("unmapped" or "areas"), and the
+--    The resolved view keeps the file, how ("unmapped" or "spheres"), and the
 --    unknown direct names for the later panel. Unknown names need poll metadata:
 --    the resolved file view alone cannot distinguish two unknown direct lists.
 -- Jumps within a roster read its resolved view; window/head jumps keep the
 -- file's view. No jump changes the override. No controls or CSS in this brief.
 -- 2b2c extends these actions with focus-choose: FocusControls.key's lens arrows pass
--- through All. All remembers the previous area set on focus_override;
--- Choose restores it, or takes every areas file area when none was saved.
+-- through All. All remembers the previous sphere set on focus_override;
+-- Choose restores it, or takes every spheres file sphere when none was saved.
 -- The override's existing lifetime clears this memory too. Never keep a
--- second view in ui, and never include no-area or stale areas file names.
+-- second view in ui, and never include no-sphere or stale spheres file names.
 -- 2026-11-25 (0.234.0): the follow_focus setting (Contracts.Settings), on
 -- by default. Off, nil means All, `e` swaps All and Choose (Choose takes the
 -- set All remembered), and the identity leaves out the Focus, so All and
 -- Choose last until the setting comes back on. Turning it on or off ends any
--- override. Since 0.244.0 the Areas menu alone turns it: "Stop following
+-- override. Since 0.244.0 the Spheres menu alone turns it: "Stop following
 -- Focus" off, and "Follow Focus" on (roster.luau turns the setting on before
 -- V.change, which refuses a follow while it is off).
 -- A Focus change that ends All or Choose while following is on keeps it in
--- `roster.focus_ended` (memory only, like the override), so the Areas menu
+-- `roster.focus_ended` (memory only, like the override), so the Spheres menu
 -- can offer "Stop following Focus" and V.stop can give that view back
 -- (user, 2026-11-25, design E of prototype/follow-focus). Any pick, the
 -- setting turning off, or a list with no Focus drops it.
 local C = require("./contracts")
-local Areas = require("./areas")
+local Spheres = require("./spheres")
+local Store = require("./spheres_file")
 local Links = require("./links")
 local V = {}
 
@@ -101,12 +102,12 @@ function V.resolve(roster: any)
 	local kind = if override == nil then (if follow then "follow" else "all") elseif override.all then "all" else "choose"
 	-- `mapped` comes from a window that reads the setting; an older one sends `view` alone.
 	local mapped = file.mapped or file.view
-	local areas = if override == nil then (if follow then mapped else nil) elseif override.all then nil else override.areas
-	roster.focus_view = { kind = kind, areas = areas, file = file, how = file.how, unknown = file.unknown, identity = identity, follow = follow }
+	local spheres = if override == nil then (if follow then mapped else nil) elseif override.all then nil else override.spheres
+	roster.focus_view = { kind = kind, spheres = spheres, file = file, how = file.how, unknown = file.unknown, identity = identity, follow = follow }
 end
 
 function V.view(roster: any): { string }?
-	return if roster.focus_view ~= nil then roster.focus_view.areas else nil
+	return if roster.focus_view ~= nil then roster.focus_view.spheres else nil
 end
 
 function V.same(a: { string }?, b: { string }?): boolean
@@ -132,7 +133,7 @@ function V.dump(roster: any, array: (any) -> any): any?
 		return if list ~= nil then array(table.clone(list)) else nil
 	end
 	if override.all then return { identity = identity, all = true, before = names(override.before) } end
-	return { identity = identity, areas = names(override.areas) }
+	return { identity = identity, spheres = names(override.spheres) }
 end
 
 -- The record V.dump saved, or nil when it is not one. V.resolve gives it back.
@@ -148,9 +149,9 @@ function V.load(saved: any): { identity: string, override: any }?
 		return out
 	end
 	if raw.all == true then return { identity = raw.identity, override = { all = true, before = names(raw.before) } } end
-	local areas = names(raw.areas)
-	if areas == nil then return nil end
-	return { identity = raw.identity, override = { areas = areas } }
+	local spheres = names(raw.spheres)
+	-- The old saved choice does not carry over.
+	return { identity = raw.identity, override = if spheres then { spheres = spheres } else { all = true } }
 end
 
 -- "Stop following Focus" (lib/focus_controls.luau): after the roster turned
@@ -174,32 +175,32 @@ function V.change(roster: any, act: string, name: string?): boolean
 		local before = if roster.focus_override ~= nil and roster.focus_override.all then roster.focus_override.before else V.view(roster)
 		roster.focus_override = { all = true, before = if before ~= nil then table.clone(before) else nil }
 	elseif act == "focus-toggle-all" then
-		-- Off, nothing follows: `e` goes back to the areas All remembered.
+		-- Off, nothing follows: `e` goes back to the spheres All remembered.
 		if not V.following(roster) then return V.change(roster, "focus-choose") end
 		roster.focus_override = nil
 	elseif act == "focus-choose" then
 		local cache = roster.focus_folders
 		if cache == nil then return false end
 		local current = if roster.focus_override ~= nil and roster.focus_override.all then roster.focus_override.before else V.view(roster)
-		local areas = {}
-		for _, area in cache.reg.areas do
-			if current == nil or table.find(current, area.name) ~= nil then table.insert(areas, area.name) end
+		local spheres = {}
+		for _, sphere in cache.reg.spheres do
+			if current == nil or table.find(current, sphere.name) ~= nil then table.insert(spheres, sphere.name) end
 		end
-		roster.focus_override = { areas = areas }
-	elseif act == "focus-area" then
+		roster.focus_override = { spheres = spheres }
+	elseif act == "focus-sphere" then
 		local cache = roster.focus_folders
 		if cache == nil then return false end
 		local known = false
-		for _, area in cache.reg.areas do if area.name == name then known = true; break end end
-		if not known then return false end -- no-area and stale names are not Choose members
+		for _, sphere in cache.reg.spheres do if sphere.name == name then known = true; break end end
+		if not known then return false end -- no-sphere and stale names are not Choose members
 		local current = V.view(roster)
-		local areas = {}
-		for _, area in cache.reg.areas do
-			local on = current == nil or table.find(current, area.name) ~= nil
-			if area.name == name then on = not on end
-			if on then table.insert(areas, area.name) end
+		local spheres = {}
+		for _, sphere in cache.reg.spheres do
+			local on = current == nil or table.find(current, sphere.name) ~= nil
+			if sphere.name == name then on = not on end
+			if on then table.insert(spheres, sphere.name) end
 		end
-		roster.focus_override = { areas = areas }
+		roster.focus_override = { spheres = spheres }
 	else
 		return false
 	end
@@ -210,7 +211,7 @@ function V.hidden(roster: any, pane: number?): boolean
 	local list, view = roster.list, V.view(roster)
 	if view == nil or pane == nil or list == nil then return false end
 	for _, a in list.agents do
-		if a.pane == pane then return not C.in_view(a.areas, view) end
+		if a.pane == pane then return not C.in_view(a.spheres, view) end
 	end
 	return false
 end
@@ -240,7 +241,7 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 	local named = {}
 	for _, a in list.agents do
 		local page_pin = ui ~= nil and ui.page ~= nil and ui.page.edit ~= nil and ui.page.name == a.project
-		if not C.in_view(a.areas, view) and a.pane ~= pin and a.pane ~= pinned_root and not page_pin then continue end
+		if not C.in_view(a.spheres, view) and a.pane ~= pin and a.pane ~= pinned_root and not page_pin then continue end
 		-- Crew projection mutates only these copies, never the raw rows.
 		local copy = table.clone(a)
 		if copy.own_lane ~= nil then copy.lane = copy.own_lane end
@@ -258,7 +259,7 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 			if copy.state == "idle" then facts.restartable += 1 end
 		end
 	end
-	local folders = list.folder_areas or {}
+	local folders = list.folder_spheres or {}
 	for _, place in list.places or {} do
 		local page_pin = ui ~= nil and ui.page ~= nil and ui.page.edit ~= nil and ui.page.name == place.name
 		if C.in_view(folders[place.cwd], view) or page_pin then
@@ -305,7 +306,7 @@ function V.others(others: { C.Other }, view: { string }?): { C.Other }
 		if other.focus_agents ~= nil or view ~= nil then
 			copy.needs, copy.working, copy.idle = 0, 0, 0
 			for _, a in other.focus_agents or {} do
-				if C.in_view(a.areas, view) then (copy :: any)[a.lane] += 1 end
+				if C.in_view(a.spheres, view) then (copy :: any)[a.lane] += 1 end
 			end
 		end
 		table.insert(out, copy)
@@ -314,35 +315,55 @@ function V.others(others: { C.Other }, view: { string }?): { C.Other }
 end
 
 -- Called by derive_search at list/past/layer changes, never ctx_of/render.
--- The areas file travels with the list: a render cannot mix two areas file reads.
+-- The spheres file travels with the list: a render cannot mix two spheres file reads.
 function V.prepare(roster: any, past: any, layers: any)
 	local list = roster.list
 	if list == nil or roster.focus_view == nil then roster.focus_folders = nil; return end
 	local cache = roster.focus_folders
-	if cache == nil or cache.text ~= list.focus_areas_file or cache.home ~= list.focus_home then
-		cache = { text = list.focus_areas_file, home = list.focus_home, reg = Areas.read(list.focus_areas_file), areas = {} }
+	if cache == nil or cache.text ~= list.focus_spheres_file or cache.home ~= list.focus_home then
+		cache = { text = list.focus_spheres_file, home = list.focus_home, reg = Spheres.read(list.focus_spheres_file, list.focus_home), spheres = {}, real = {} }
 		roster.focus_folders = cache
 	end
-	local areas = table.clone(list.folder_areas or {})
+	local spheres = table.clone(list.folder_spheres or {})
+	local t: any = tern
+	local fs = if t then t.fs else nil
+	local roots: { [string]: Spheres.RootFacts } = {}
+	local paths: { string } = {}
 	local function folder(cwd: string, anchor: string?)
-		if areas[cwd] ~= nil then return end
+		if spheres[cwd] ~= nil then return end
 		local key = cwd .. "\0" .. (anchor or "")
-		local hit = cache.areas[key]
+		local hit = cache.spheres[key]
 		if hit == nil then
-			hit = Areas.which(if anchor ~= nil then { cwd, anchor } else { cwd }, cache.reg, cache.home or "").areas
-			cache.areas[key] = hit
+			local cwd_real, anchor_real = cache.real[cwd], if anchor ~= nil then cache.real[anchor] else nil
+			if t ~= nil and #cache.reg.spheres > 0 then
+				if cwd_real == nil then cache.real[cwd] = cwd; table.insert(paths, cwd) end
+				if anchor ~= nil and anchor_real == nil then cache.real[anchor] = anchor; table.insert(paths, anchor) end
+			end
+			local facts = Spheres.project_facts(cwd_real or cwd, anchor_real or anchor, fs, cache.reg, roots)
+			hit = Spheres.display_names(facts, cache.reg, cache.home or "")
+			cache.spheres[key] = hit
 		end
-		areas[cwd] = hit
+		spheres[cwd] = hit
 	end
 	for _, a in list.agents do
 		-- Agent anchors already came from the window's project_of. Do not infer
-		-- areas for remote agents whose window explicitly sent no areas.
-		if a.cwd ~= "" then areas[a.cwd] = a.areas or {} end
+		-- spheres for remote agents whose window explicitly sent no spheres.
+		if a.cwd ~= "" then spheres[a.cwd] = a.spheres or {} end
 		if a.home ~= nil then folder(a.home, nil) end
 	end
 	for cwd in past do folder(cwd, nil) end
 	for _, repo in if layers ~= nil then layers.repos or {} else {} do folder(repo.c, nil) end
-	cache.folders = areas
+	cache.folders = spheres
+	if #paths > 0 then
+		Store.real_folders(Store.io(), paths, function(found)
+			for path, real in found do
+				if path ~= real then
+					cache.real[path] = real
+					cache.spheres = {}
+				end
+			end
+		end)
+	end
 end
 
 function V.past(past: any, folders: any, view: { string }?, ui: C.Ui?): any

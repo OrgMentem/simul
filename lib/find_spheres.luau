@@ -1,30 +1,30 @@
 --!strict
--- The areas over find (0.316.0; user, 2026-12-02, prototype/find-focus,
+-- The spheres over find (0.316.0; user, 2026-12-02, prototype/find-focus,
 -- six rounds: "putting the focus options above the find menu. focus tab
--- line below the areas, above the find field. on tap on find in navbar,
+-- line below the spheres, above the find field. on tap on find in navbar,
 -- keyboard pops with find active and focus above. on typing, focus folds
 -- to give full view of search results"; then "the folded state should not
 -- take a row. rather, use the existing eye in the find field").
 --
--- While find is open the areas stand over its field (lib/view_menu.luau)
+-- While find is open the spheres stand over its field (lib/view_menu.luau)
 -- unless they are folded into find's eye. The text decides by default:
 -- some text folds them, none shows them, so find opens with them and a
--- filter kept from before opens folded. The eye's tap (FindAreas.toggle)
+-- filter kept from before opens folded. The eye's tap (FindSpheres.toggle)
 -- decides instead until the text changes again; the eye with find closed
--- opens find with them shown (FindAreas.reveal), over a kept filter too.
+-- opens find with them shown (FindSpheres.reveal), over a kept filter too.
 --
--- State, `ui.find_areas` (never saved: lib/view_state.luau keeps a list of
--- fields): the text the last render saw, whether the areas showed, the
+-- State, `ui.find_spheres` (never saved: lib/view_state.luau keeps a list of
+-- fields): the text the last render saw, whether the spheres showed, the
 -- eye's pick (nil: the text decides), when they began to fold
 -- (tern.now() ms) and whether this render draws that fold. Nil while find
 -- is closed; `{ pick = true }` alone is a reveal that find's opening takes.
-local FindAreas = {}
+local FindSpheres = {}
 
 export type State = { text: string?, shown: boolean?, pick: boolean?, fold_at: number?, folding: boolean? }
 
--- How long the fold plays before the render without the areas
+-- How long the fold plays before the render without the spheres
 -- (view-menu.css plays it a little longer, so the node goes first).
-FindAreas.FOLD_MS = 170
+FindSpheres.FOLD_MS = 170
 
 local function active(text: string): boolean
 	return string.find(text, "%S") ~= nil
@@ -32,16 +32,16 @@ end
 
 -- One render's look at find: whether it is open, its text, the time.
 -- Calling it again with the same inputs changes nothing. True when the
--- areas began to fold just now: the caller draws again after FOLD_MS.
-function FindAreas.sync(ui: any, open: boolean, text: string, now: number): boolean
-	local st: State? = ui.find_areas
+-- spheres began to fold just now: the caller draws again after FOLD_MS.
+function FindSpheres.sync(ui: any, open: boolean, text: string, now: number): boolean
+	local st: State? = ui.find_spheres
 	if not open then
-		ui.find_areas = nil
+		ui.find_spheres = nil
 		return false
 	end
 	if st == nil or st.text == nil then
 		local pick = if st ~= nil then st.pick else nil
-		ui.find_areas = { text = text, shown = if pick ~= nil then pick else not active(text), pick = pick }
+		ui.find_spheres = { text = text, shown = if pick ~= nil then pick else not active(text), pick = pick }
 		return false
 	end
 	local s = st :: State
@@ -52,7 +52,7 @@ function FindAreas.sync(ui: any, open: boolean, text: string, now: number): bool
 	local started = s.shown == true and not want
 	if started then
 		s.fold_at = now
-	elseif want or (s.fold_at ~= nil and now - (s.fold_at :: number) >= FindAreas.FOLD_MS) then
+	elseif want or (s.fold_at ~= nil and now - (s.fold_at :: number) >= FindSpheres.FOLD_MS) then
 		s.fold_at = nil
 	end
 	s.shown = want
@@ -60,34 +60,34 @@ function FindAreas.sync(ui: any, open: boolean, text: string, now: number): bool
 	return started
 end
 
--- Whether the areas stand over find in this render.
-function FindAreas.shown(ui: any): boolean
-	local st: State? = ui.find_areas
+-- Whether the spheres stand over find in this render.
+function FindSpheres.shown(ui: any): boolean
+	local st: State? = ui.find_spheres
 	return st ~= nil and st.shown == true
 end
 
 -- Whether this render draws them folding away.
-function FindAreas.folding(ui: any): boolean
-	local st: State? = ui.find_areas
+function FindSpheres.folding(ui: any): boolean
+	local st: State? = ui.find_spheres
 	return st ~= nil and st.shown ~= true and st.folding == true
 end
 
--- The eye's tap with find open: fold the areas, or unfold them. `keys`:
+-- The eye's tap with find open: fold the spheres, or unfold them. `keys`:
 -- ⇥'s cursor held them up, so they show whatever the text says, and the
 -- tap folds them.
-function FindAreas.toggle(ui: any, text: string, keys: boolean?)
-	local st: State? = ui.find_areas
+function FindSpheres.toggle(ui: any, text: string, keys: boolean?)
+	local st: State? = ui.find_spheres
 	if st == nil or st.text == nil then
-		ui.find_areas = { pick = not keys and active(text) }
+		ui.find_spheres = { pick = not keys and active(text) }
 		return
 	end
 	local s = st :: State
 	s.pick = not keys and s.shown ~= true
 end
 
--- The eye's tap with find closed: find opens with the areas shown.
-function FindAreas.reveal(ui: any)
-	ui.find_areas = { pick = true }
+-- The eye's tap with find closed: find opens with the spheres shown.
+function FindSpheres.reveal(ui: any)
+	ui.find_spheres = { pick = true }
 end
 
-return FindAreas
+return FindSpheres

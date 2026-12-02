@@ -1,28 +1,29 @@
 #!/bin/bash
-# tools/areas-write.sh, the lock and rename of Simul's areas file
-# (docs/reference/areas-file.md §5), on a temp areas_file: a free lock, a lock held by a live
+# tools/spheres-write.sh, the lock and rename of Simul's spheres file
+# (compare and swap protocol), on a temp spheres_file: a free lock, a lock held by a live
 # pid (refused after about 2 s, exit 3, the file unchanged), a lock whose pid
 # is dead (removed, the write goes through), a file another program changed
 # after Simul's read (exit 4, nothing written), no file yet, and the shared
 # fixtures' wrapper. XDG_CONFIG_HOME and XDG_STATE_HOME point at the temp
-# folder, and the real ~/.config/simul/areas.json must be exactly
+# folder, and the real ~/.config/simul/spheres.json must be exactly
 # as it was before (or still absent).
 set -u
 cd "$(dirname "$0")/.."
-SCRIPT=$PWD/tools/areas-write.sh
+SCRIPT=$PWD/tools/spheres-write.sh
 fail=0
 check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 
-tmp=$(mktemp -d /tmp/ar-areas-test.XXXXXX)
+tmp=$(mktemp -d /tmp/ar-spheres-test.XXXXXX)
+tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 export XDG_CONFIG_HOME=$tmp/config XDG_STATE_HOME=$tmp/state
 dir=$XDG_CONFIG_HOME/simul
-reg=$dir/areas.json
+reg=$dir/spheres.json
 lock=$reg.lock
 mkdir -p "$dir"
 
-newtmp() { t=$dir/.areas.json.test-$RANDOM.tmp; printf '%s\n' "$1" >"$t"; echo "$t"; }
+newtmp() { t=$dir/.spheres.json.test-$RANDOM.tmp; printf '%s\n' "$1" >"$t"; echo "$t"; }
 
 # No file yet: created.
 t=$(newtmp '{"v":1}')
@@ -103,19 +104,19 @@ check "two writers on the same read: one writes, the other is told the file chan
 # Prepare requests through the production Luau writer, then execute its real
 # lock/compare/rename script. The CLI has no filesystem API, so only IO is fake.
 mkdir -p "$tmp/lib"
-cp lib/areas.luau lib/areas_file.luau lib/ojson.luau "$tmp/lib/"
+cp lib/spheres.luau lib/spheres_file.luau lib/ojson.luau "$tmp/lib/"
 cat >"$tmp/mode-requests.luau" <<'LUA'
 local J = require("./lib/ojson")
-local Areas = require("./lib/areas")
-local Store = require("./lib/areas_file")
-local path = "/tmp/focus-writer/simul/areas.json"
+local Spheres = require("./lib/spheres")
+local Store = require("./lib/spheres_file")
+local path = "/tmp/focus-writer/simul/spheres.json"
 local initial = J.encode(J.decode([[{
-  "version":1,"owner":"tools","unknown":{"z":17,"a":[false,null]},
-  "areas":[
-    {"name":"dev","paths":["~/dev"],"allow":["g"],"deny":["l"],"projects_folder":false,"from":"pattern","unknown":{"z":1,"a":2}},
-    {"name":"pim","paths":["~/pim"],"modes":["Personal"],"from":"seed"}
+  "version":2,"owner":"tools","unknown":{"z":17,"a":[false,null]},
+  "spheres":[
+    {"name":"dev","allow":["g"],"deny":["l"],"projects_folder":null,"from":"pattern","unknown":{"z":1,"a":2}},
+    {"name":"pim","projects_folder":"~/pim","modes":["Personal"],"from":"seed"}
   ],
-  "restricted":{"g":{"unknown":true}},"deny":{"l":{}},"neutral":["/usr"],
+  "lists":{"g":{"restricted":true,"items":[],"unknown":true},"l":{"items":[]}},"x-root":["/usr"],
   "editors":{"other":{"untouched":true},"simul":{"seeded":1}}
 }]]))
 local files = { [path] = initial }
@@ -145,7 +146,7 @@ local io = {
 for _ = 1, 2 do
 	local done = false
 	Store.change(io, {}, "/Users/u", function(tree)
-		return Areas.toggle_mode(tree, "dev", "Work")
+		return Spheres.toggle_mode(tree, "dev", "Work")
 	end, function(ok, why) assert(ok, why); done = true end)
 	assert(done)
 end
@@ -155,7 +156,7 @@ local hand = files[path]
 local refused = false
 Store.change(io, {}, "/Users/u", function(tree)
 	changed += 1
-	return Areas.toggle_mode(tree, "dev", "Work")
+	return Spheres.toggle_mode(tree, "dev", "Work")
 end, function(ok, why) refused = not ok and why ~= nil end)
 assert(refused and changed == 0 and runs == 2 and writes == 2 and files[path] == hand, "hand must write nothing")
 print(J.encode(J.arr(requests)))
@@ -170,17 +171,17 @@ assert len(requests) == 2
 for i, request in enumerate(requests):
     before, after = json.loads(request["before"]), json.loads(request["after"])
     assert request["mode"] == "present"
-    assert [d["name"] for d in after["areas"]] == ["dev", "pim"]
-    assert after["areas"][0].get("modes") == (["Work"] if i == 0 else None)
+    assert [d["name"] for d in after["spheres"]] == ["dev", "pim"]
+    assert after["spheres"][0].get("modes") == (["Work"] if i == 0 else None)
     for value in (before, after):
-        value["areas"][0].pop("modes", None)
+        value["spheres"][0].pop("modes", None)
     assert before == after, "a mode tap changes no other value"
     # The ordered encoding also preserves every object's key order.
     assert json.dumps(before) == json.dumps(after), "a mode tap reorders no key"
     (root / f"mode-{i}.before").write_text(request["before"])
     (root / f"mode-{i}.after").write_text(request["after"])
 PY
-check "mode taps: grants, limits, projects folder, from, unknown keys and area/key order survive" $?
+check "mode taps: grants, limits, projects folder, from, unknown keys and sphere/key order survive" $?
 cp "$tmp/mode-0.before" "$reg"
 for i in 0 1; do
 	t=$(newtmp "")
@@ -190,7 +191,18 @@ for i in 0 1; do
 	check "mode tap $i: real writer adds/removes the mode" $([ "$rc" = 0 ] && cmp -s "$reg" "$tmp/mode-$i.after" && [ ! -e "$lock" ] && [ ! -e "$t" ] && echo 0 || echo 1)
 done
 
+# A linked destination can be missing, including its parent directory.
+link=$dir/link.json
+target=$tmp/target/new/spheres.json
+ln -s "../../target/new/spheres.json" "$link"
+t=$(newtmp '{"linked":true}')
+sh "$SCRIPT" "$link" "$link.lock" "$t" absent </dev/null
+check "a dangling link creates the real file and keeps the link" $([ $? = 0 ] && cmp -s "$target" "$link" && [ -L "$link" ] && [ ! -e "$target.lock" ] && echo 0 || echo 1)
+
+ln -s "$dir" "$tmp/folder-alias"
+check "project paths resolve through folder links" $(sh "$SCRIPT" --folders "$tmp/folder-alias" "$dir" | cmp -s - <(printf '%s\0%s\0' "$dir" "$dir") && echo 0 || echo 1)
+
 # The Luau wrapper holds the shared JSON fixtures, byte for byte.
-check "tests/fixtures/agent-areas/fixtures.luau matches the JSON files (run wrap.sh)" $(bash tests/fixtures/agent-areas/wrap.sh | cmp -s - tests/fixtures/agent-areas/fixtures.luau && echo 0 || echo 1)
+check "tests/fixtures/spheres/fixtures.luau matches the JSON files (run wrap.sh)" $(bash tests/fixtures/spheres/wrap.sh | cmp -s - tests/fixtures/spheres/fixtures.luau && echo 0 || echo 1)
 
 exit $fail

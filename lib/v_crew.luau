@@ -3,6 +3,7 @@
 local C = require("./contracts")
 local U = require("./ui")
 local Model = require("./model")
+local Marks = require("./v_marks")
 local Crew = {}
 
 function Crew.find(list: C.List?, root: number?): C.Crew?
@@ -160,7 +161,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 			U.icon("tree"),
 			U.text("ar-crew-title-t", C.project_label(ctx.settings, root.project) .. " · " .. (string.match(root.title, ":%s*(.+)$") or root.title), "t"),
 		}, "title"),
-		Crew.lamps(ctx, crew, names),
+		Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil),
 	}, "head")
 	local head = { heading }
 	if not open and crew.needs[1] ~= nil then
@@ -264,11 +265,18 @@ end
 -- child): one by name, several by count with the names in the title, so the
 -- mark keeps one width however many there are (six untagged `omp` workers
 -- spelt out squeezed the crew's title to a column of letters on a phone).
-function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }): any
-	local kids, loose = {}, {}
+function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, picked: number?): any
+	local kids, loose, policies = {}, {}, nil
 	for _, pane in Crew.order(crew) do
-		if pane == crew.root then continue end
 		local member = Crew.agent(ctx.list, pane)
+		if member ~= nil and pane ~= picked then
+			local tip = Marks.policy_tip(member)
+			if tip ~= nil then
+				policies = policies or {}
+				table.insert(policies, (names[pane] or Crew.short(member)) .. ": " .. tip)
+			end
+		end
+		if pane == crew.root then continue end
 		if member ~= nil then
 			local lane = member.lane
 			local said = if lane == "needs" then Model.reason_label(member) or lane elseif U.waits(lane, member) then "waiting on another agent" else lane
@@ -280,6 +288,7 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }): 
 	local n = #crew.members - 1
 	table.insert(kids, U.text("ar-crew-n", tostring(n), "n"))
 	local out = { U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids) }
+	if policies ~= nil then table.insert(out, 1, Marks.policy_mark(table.concat(policies, "\n"))) end
 	if #loose > 0 then
 		local names = table.concat(loose, ", ")
 		local said = if #loose == 1 then loose[1] else tostring(#loose)

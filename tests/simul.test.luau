@@ -604,7 +604,7 @@ do
 	check("an entry says whether the user has seen its agent", unseen_queue[1].seen == false and seen_queue[1].seen == true)
 	check("the queue key changes when the user sees an agent, so the bar dims it at once", simul.queue_key(unseen_queue) ~= simul.queue_key(seen_queue))
 	local file = simul.attention_file(queue, true, now)
-	check("the file carries schema, live, time and queue", file.schema == 2 and file.live and file.at == now and file.queue == queue)
+	check("the file carries schema, live, time and queue", file.schema == 3 and file.live and file.at == now and file.queue == queue)
 	local stale = simul.attention_file(queue, false, now)
 	check("a stale file has no queue", not stale.live and stale.queue == nil)
 end
@@ -1114,16 +1114,16 @@ do
 	check("an agent with no program and no link takes the rule for its model", cache.facts({ program = nil, model = "gpt-5.6-sol", since = 5000 }, nil, nil).ttl == 1800)
 	local entry = { pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600 }
 	local cold = { pane = 8, project = "api", state = "cold", since = 500 }
-	local keyed = simul.file_key({ schema = 2, live = true, at = 5, queue = { entry, cold } })
+	local keyed = simul.file_key({ schema = 3, live = true, at = 5, queue = { entry, cold } })
 	check("file_key reads the queue of a live file as queue_key spells it", keyed == simul.queue_key({ entry, cold }))
-	check("file_key of a live file with no queue is the empty key", simul.file_key({ schema = 2, live = true, at = 5 }) == "-" and simul.file_key({ schema = 2, live = true, queue = {} }) == "-")
-	check("file_key of a stale, foreign or broken file is nil", simul.file_key({ schema = 2, live = false }) == nil and simul.file_key({ schema = 1, live = true }) == nil and simul.file_key("x") == nil and simul.file_key({ schema = 2, live = true, queue = { { pane = "7" } } }) == nil)
+	check("file_key of a live file with no queue is the empty key", simul.file_key({ schema = 3, live = true, at = 5 }) == "-" and simul.file_key({ schema = 3, live = true, queue = {} }) == "-")
+	check("file_key of a stale, foreign or broken file is nil", simul.file_key({ schema = 3, live = false }) == nil and simul.file_key({ schema = 1, live = true }) == nil and simul.file_key("x") == nil and simul.file_key({ schema = 3, live = true, queue = { { pane = "7" } } }) == nil)
 	check("the active agent is the focused pane only when it is queued", simul.active({ entry, cold }, 8) == 8 and simul.active({ entry, cold }, 99) == nil and simul.active({ entry }, nil) == nil)
 	check("the key changes with the active agent", simul.queue_key({ entry, cold }, 7) ~= simul.queue_key({ entry, cold }, 8) and simul.queue_key({ entry, cold }, 7) ~= simul.queue_key({ entry, cold }))
-	check("file_key reads the active agent", simul.file_key({ schema = 2, live = true, queue = { entry, cold }, active = 8 }) == simul.queue_key({ entry, cold }, 8))
+	check("file_key reads the active agent", simul.file_key({ schema = 3, live = true, queue = { entry, cold }, active = 8 }) == simul.queue_key({ entry, cold }, 8))
 	local seen_entry = { pane = 9, project = "web", state = "warm", deadline = 900, ttl = 300, since = 700, seen = true }
-	check("file_key reads seen, so a written file matches what the window meant to write", simul.file_key({ schema = 2, live = true, queue = { entry, seen_entry } }) == simul.queue_key({ entry, seen_entry }))
-	check("an older file without seen reads as unseen", simul.file_key({ schema = 2, live = true, queue = { entry } }) == simul.queue_key({ { pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600, seen = false } }))
+	check("file_key reads seen, so a written file matches what the window meant to write", simul.file_key({ schema = 3, live = true, queue = { entry, seen_entry } }) == simul.queue_key({ entry, seen_entry }))
+	check("an older file without seen reads as unseen", simul.file_key({ schema = 3, live = true, queue = { entry } }) == simul.queue_key({ { pane = 7, project = "web", state = "warm", deadline = 900, ttl = 300, since = 600, seen = false } }))
 	local stale_active = simul.attention_file({ entry }, false, 5, 7)
 	check("a stale file has no active agent", stale_active.active == nil and simul.attention_file({ entry }, true, 5, 7).active == 7)
 end

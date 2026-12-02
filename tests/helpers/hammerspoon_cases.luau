@@ -165,7 +165,7 @@ return function(source: string)
 		end,
 	}
 
-	local chunk = loadstring(source, "=simul")
+	local chunk = getfenv(0).loadstring(source, "=simul")
 	setfenv(chunk, setmetatable({ hs = hs, os = fake_os, io = fake_io }, { __index = getfenv(0) }))
 	local M = chunk()
 
@@ -175,7 +175,7 @@ return function(source: string)
 		for i = 1, queued do
 			table.insert(queue, string.format('{"pane":%d,"project":"p"}', i))
 		end
-		return string.format('{"schema":2,"live":%s,"at":%d,"queue":[%s]}', tostring(live), S.now - at_age, table.concat(queue, ","))
+		return string.format('{"schema":3,"live":%s,"at":%d,"queue":[%s]}', tostring(live), S.now - at_age, table.concat(queue, ","))
 	end
 	-- Tern comes to the front: the poll timer's next tick posts the chord.
 	local function tick(index: number)

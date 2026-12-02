@@ -116,7 +116,7 @@ end
 local rows = Route.rows(Route.state(ctx))
 local acts = {}
 for _, row in rows do table.insert(acts, row.act) end
-check("search dock has the areas key and its two editor commands", table.concat(acts, ",") == "fc-open,search-keep,search-clear")
+check("search dock has the spheres key and its two editor commands", table.concat(acts, ",") == "fc-open,search-keep,search-clear")
 ui.sheet = Route.sheet("keys")
 check("sheet precedes search", act({ name = "escape" }) == "sheet-cancel")
 ui.sheet = nil
@@ -125,7 +125,7 @@ check("clear resets buffer and active icon", buf.text == "" and not Search.activ
 
 -- Find's closed sessions (lib/archive.luau): the chip's count, on by itself
 -- when nothing live matches, off until the search is cleared, cards and the
--- other-folders card, the areas in view.
+-- other-folders card, the spheres in view.
 local Archive = require("../lib/archive")
 Archive.reset()
 Archive.set({

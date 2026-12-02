@@ -58,7 +58,7 @@
 /* At the foot at every size (user, 2026-11-21: "the desktop navrow should be bottom screen, like mobile"). Wide: the Mac's set, 34px, the base sizes below. Narrow: the phone's set, 44px, gives way to a focused field (`:has()`). `thumb` = `left` mirrors, the open row excepted. No `min-width` or comma lists in Tern media queries. */
 .ar-row { display: flex; flex: none; align-items: center; gap: 8px; padding: 7px 14px; }
 /* Edge fade, no rule over the row (user, 2026-11-28: "a small translucent
-   gradient ... same as the top/bottom of a cards content area"): the
+   gradient ... same as the top/bottom of a cards content sphere"): the
    content above runs down to the row and fades to clear over its last
    14px, a transparency mask as the card text under the header, so it sinks
    into the row on any pane, glass too. The new-agent form has no fade: its

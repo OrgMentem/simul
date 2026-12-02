@@ -586,7 +586,7 @@ do
 	local q = #Sheets.SETTINGS
 	local qa_act, qa_value = Sheets.dragged({ ev = "action", act = "qa-drag", item = "main.layer.scrim.sheet.content.body.inner.qa.row-" .. (q + 3), value = 0 })
 	local bx_act, bx_value = Sheets.dragged({ ev = "action", act = "bx-drag", item = "main.layer.scrim.sheet.content.body.inner.bx.row-1012", value = 2 })
-	check("a dragged quick action or area becomes its list's place act", qa_act == "qa-place" and qa_value == "3:1" and bx_act == "bx-place" and bx_value == "2:3"
+	check("a dragged quick action or sphere becomes its list's place act", qa_act == "qa-place" and qa_value == "3:1" and bx_act == "bx-place" and bx_value == "2:3"
 		and Sheets.dragged({ ev = "action", act = "qa-drag", item = "row-x", value = 1 }) == nil and Sheets.dragged({ ev = "action", act = "vm-drag", item = "row-20", value = 1 }) == nil)
 	check("a quick action's field focus is read from its drag list's path", (Sheets.parse_focus("main.layer.scrim.sheet.content.body.inner.qa.row-" .. (q + 2) .. ".r.prompt.editor")) == "quick")
 	-- The palette: one segmented row (signal, multicolour, mono), signal chosen by default.
@@ -683,7 +683,7 @@ do
 	sctx.ui.settings_cols, sctx.ui.settings_rows = 100, 20
 	check("a short pane uses a drawer", Fake.by_key(Sheets.render(sctx), "sheet").p.side == "bottom")
 	sctx.ui.settings_cols, sctx.ui.settings_rows = nil, nil
-	-- The new projects folder (0.92.0) left the settings rows for the areas (0.98.0).
+	-- The new projects folder (0.92.0) left the settings rows for the spheres (0.98.0).
 	check("no tab has a new projects folder row", rows_by_name.project_root == nil)
 	Sheets.select_page(sctx, Sheets.REPLIES)
 	local replies = Sheets.render(sctx)
@@ -698,7 +698,7 @@ do
 	Sheets.select_page(sctx, Sheets.PROJECTS)
 	local projects = Sheets.render(sctx)
 	first, last = Sheets.page_bounds(sctx)
-	check("Projects: the cursor has the start budget row alone, and with no areas file the areas say so", first == rows_by_name.start_budget and last == first and sctx.ui.sheet.sel == first and string.find(Fake.text(projects), "Read only", 1, true) ~= nil)
+	check("Projects: the cursor has the start budget row alone, and with no spheres file the spheres say so", first == rows_by_name.start_budget and last == first and sctx.ui.sheet.sel == first and string.find(Fake.text(projects), "Read only", 1, true) ~= nil)
 end
 
 -- Leave crew and join crew: only an agent with a spawn lineage and a session.

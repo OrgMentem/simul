@@ -4,34 +4,32 @@
 --    without a safe point between the snapshot and that assignment. Real
 --    and fixture polls call the same step. Other publishes and exports reuse
 --    this matching pair, even during a yielded poll. WModel.build carries
---    list.focus and each agent's cached areas; renders never read a file.
+--    list.focus and each agent's cached spheres; renders never read a file.
 --    No new poll starts across a safe point. The keys appear with the
---    window's first poll (Simul 0.229.0: areas and Focus are no longer behind
+--    window's first poll (Simul 0.229.0: spheres and Focus are no longer behind
 --    a setting).
 -- 2. Each window reads independently. Normally their focus differs by at most
---    one 3 s poll; areas file changes can add Store.CACHE_MS (1.5 s). A paused
+--    one 3 s poll; spheres file changes can add Store.CACHE_MS (1.5 s). A paused
 --    or sleeping window has no finite bound. The lease holder's snapshot is
---    the export's; merged rows keep their originating window's areas.
--- 3. The host needs no focus. Its stale export has no focus key. Its repos
---    roots respect projects_folder:false.
--- 4. Only a poll calls Areas.which, cached by cwd + the main-checkout
---    anchor from project_of/simul.repo. Areas file content changes clear the
+--    the export's; merged rows keep their originating window's spheres.
+-- 3. A stale export has no focus key. Repository discovery uses spheres
+--    with a projects folder.
+-- 4. Only a poll calls Spheres.which, cached by cwd + the main-checkout
+--    anchor from project_of/simul.repo. Spheres file content changes clear the
 --    cache. A quiet poll and a render make zero calls. Remote agents have
---    no areas: areas file paths describe this Mac, not another host's disk.
--- 5. Live schema 2 adds focus:{mode:string|null,view:[names]|null}; nil view
---    means everything. Every queue row adds areas:[names], deepest first,
---    including [] for no match. live:false adds no keys. Semantic keys
---    include focus/areas; there is no timer write beyond the existing
---    heartbeat. The readers remain unchanged.
+--    no spheres: spheres file paths describe this Mac, not another host's disk.
+-- 5. Schema 3 live exports include the Focus mode and view when known.
+--    Every queue item names its display sphere or has an empty list for Other.
+--    Export keys distinguish changes to the Focus and the display sphere.
 -- Tests inject file IO into the poll boundary. The fixture sandbox route
 -- uses SIMUL_FIXTURE_EXPORT=1, temp XDG_CONFIG_HOME/XDG_STATE_HOME, and a
 -- sketchybar stub first on PATH. Simul never writes focus.json (in Simul's
--- own state folder): any script may (docs/guide/areas-and-focus.md). With
+-- own state folder): any script may (docs/guide/spheres-and-focus.md). With
 -- no focus file, Simul reads the Mac's own Focus (lib/mac_focus.luau): a
 -- written file wins, so a person's own writer overrides the Mac. `source`
 -- says which ("file" or "mac"); `blocked` says why neither was read
 -- ("denied": Tern has no Full Disk Access), so Settings › Projects and the
--- Areas menu can say what to do. prototype/focus/run owns manual fixture writes.
+-- Spheres menu can say what to do. prototype/focus/run owns manual fixture writes.
 
 -- Focus reach decision (brief 2b1b). References below name the 66887ce tree;
 -- function names remain the anchors when implementation moves the lines.
@@ -44,10 +42,10 @@
 -- | 4 | Top.counts/lane headers, lib/v_top.luau:19; lib/v_lanes.luau:287 | view | Counts describe drawn agents. |
 -- | 5 | Row.lane_rows/lane_toggle, lib/v_row.luau:166,203 | view | Toggle and hold counts agree. |
 -- | 6 | Projects.layout/summary/order, lib/v_projects.luau:220,345,697 | view | Project cards, folded counts and navigation agree. |
--- | 7 | Projects.repos_of, lib/v_projects.luau:289 | view | Repos without agents also have areas. |
+-- | 7 | Projects.repos_of, lib/v_projects.luau:289 | view | Repos without agents also have spheres. |
 -- | 8 | NewAgent.projects/rows, lib/new_agent.luau:29,79 | view | New-agent choices hide excluded projects. |
 -- | 9 | Page.project/folders/primary, lib/v_page.luau:102,114,125,137 | view | A project page cannot expose hidden folders. |
--- | 10 | Sessions.list/selected, lib/v_sessions.luau:40,69 | view | Past sessions inherit their folder's areas. |
+-- | 10 | Sessions.list/selected, lib/v_sessions.luau:40,69 | view | Past sessions inherit their folder's spheres. |
 -- | 11 | Arrival.lane_node, lib/arrival.luau:186 | view | Recent arrival cards cannot leak hidden agents. |
 -- | 12 | Row.recent rows, lib/v_row.luau:147 | view | Recent-agent hold lists only visible agents. |
 -- | 13 | Crew.card/rows, lib/v_crew.luau | view | Hidden crew members cannot leak through roots or tabs. |
@@ -60,8 +58,8 @@
 -- | 20 | Route.selected/project_cwd/context, lib/route.luau:198,217,319 | view | Keys and dock actions cannot target a hidden selection. |
 -- | 21 | confirmation sheets and ask popover, lib/v_sheets.luau:403,496; roster.luau:5473 | view + engaged pin | Keep an engaged agent sheet drawn until the user leaves. |
 -- | 22 | project-wide dismiss/restart choices, roster.luau:2727,4696; window.luau:3037 | view | A bulk action only offers the visible scope. |
--- | 23 | AreasEditor.held/projects, lib/areas_editor.luau:198,220 | raw | Areas file editor labels retain all known projects. |
--- | 24 | new-project default, lib/areas_editor.luau:405 | view | One area with a projects folder overrides last-used only on entry. |
+-- | 23 | SpheresEditor.held/projects, lib/spheres_editor.luau:198,220 | raw | Spheres file editor labels retain all known projects. |
+-- | 24 | new-project default, lib/spheres_editor.luau:405 | view | One sphere with a projects folder overrides last-used only on entry. |
 -- | 25 | widget queue, window.luau:778,801 | view | Its head must equal the export head. |
 -- | 26 | chrome lane counts, window.luau:798 | view | Chrome counts the file's view, never a roster search. |
 -- | 27 | WModel.summary/read_others, lib/wmodel.luau:840; window.luau:1561 | view | Summary needs count matches the file's view. |
@@ -126,11 +124,10 @@
 -- Q3. Search.derive accepts an explicit view. It first derives a focus-only
 -- list, then applies existing search. Brief 2b2b resolves roster.focus_view
 -- before every roster projection; the window still uses F.current.
--- Contracts.in_view is the only match rule: nil view matches all; otherwise
--- intersect areas, and no areas (remote included) match every view.
--- Directory areas are cached by areas file text and anchors on data changes:
+-- Contracts.in_view matches the display sphere. A nil view or Other always matches.
+-- Directory spheres are cached by spheres file text and anchors on data changes:
 -- poll-owned places/background use the window snapshot; roster-only repos
--- and past directories use its areas file snapshot. No render calls Areas.which.
+-- and past directories use its spheres file snapshot. No render calls Spheres.which.
 -- Q4. Six retained states: ui.cursor (selection), ui.drafts (reply buffers),
 -- roster.forms/ui.checks/ui.answers (form choices), roster.close_undo (close
 -- and timer), ui.open/open_in_projects/folded (card state), roster.tap and
@@ -145,15 +142,15 @@
 -- it in queue_key. It counts the lease holder's OWN hidden needs, not all
 -- windows or background sessions. Schema stays 2; readers stay unchanged.
 
-local Areas = require("./areas")
+local Spheres = require("./spheres")
 local J = require("./ojson")
 local Mac = require("./mac_focus")
-local Store = require("./areas_file")
+local Store = require("./spheres_file")
 local C = require("./contracts")
 local F = {}
 
 F.current = nil :: any
-local areas_file_key: string? = nil
+local spheres_file_key: string? = nil
 local which_cache: { [string]: { string } } = {}
 local runtime_io: any = nil
 local focus_text: string? = nil
@@ -163,6 +160,39 @@ local focus_off = false
 local file_checked: string? = nil
 local file_valid = false
 local folder_cache: { [string]: { string } } = {}
+local aliases: { [string]: string } = {}
+local pending_aliases: { [string]: boolean } = {}
+local focus_source: string? = nil
+
+-- Tern's file API does not expose real paths. Resolve new paths as a batch,
+-- then recheck their membership on the next poll.
+local function request_aliases(io: any, folders: { string })
+	if #folders == 0 then return end
+	Store.real_folders(io, folders, function(found)
+		local changed = false
+		for _, folder in folders do
+			pending_aliases[folder] = nil
+			local value = found[folder] or folder
+			aliases[folder] = value
+			if value ~= folder then changed = true end
+		end
+		if changed then which_cache, folder_cache = {}, {} end
+	end)
+end
+
+local function collect(reg: Spheres.SpheresFile, cwd: string?, folders: { string })
+	if reg.present and cwd ~= nil and cwd ~= "" and aliases[cwd] == nil and not pending_aliases[cwd] then
+		pending_aliases[cwd] = true
+		table.insert(folders, cwd)
+	end
+end
+
+local function display(cwd: string, counterpart: string?, reg: Spheres.SpheresFile, fs: any, roots: { [string]: Spheres.RootFacts }): { string }
+	if #reg.spheres == 0 then return {} end
+	local path = aliases[cwd] or cwd
+	local primary = if counterpart then aliases[counterpart] or counterpart else nil
+	return Spheres.display_names(Spheres.project_facts(path, primary, fs, reg, roots), reg, reg.home)
+end
 
 -- Contract §1. Fixtures fail closed unless their state directory is temporary.
 function F.path(getenv: (string) -> string?): string?
@@ -176,14 +206,14 @@ function F.path(getenv: (string) -> string?): string?
 		if home == "" then return nil end
 		state = home .. "/.local/state"
 	end
-	return state .. "/simul/focus.json"
+	return (state :: string) .. "/simul/focus.json"
 end
 
--- The only production entry point that computes areas. Tests inject IO;
+-- The only production entry point that computes spheres. Tests inject IO;
 -- the runtime creates it on the first poll, never on a render. `off`: the
 -- follow_focus setting is off (Contracts.Settings). The Focus is still read
 -- for the Focus table in Settings › Projects, but `view` is nil, so the export, the jumps and
--- the notices show every area; `mapped` keeps what the Focus maps to, so a
+-- the notices show every sphere; `mapped` keeps what the Focus maps to, so a
 -- roster that turns following on draws it before the next poll.
 function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: boolean?)
 	if io == nil then
@@ -193,38 +223,41 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 	local home = io.getenv("HOME") or ""
 	local view = Store.view(io, {}, home)
 	local reg, key = view.reg, view.text
-	local areas_file_changed = key ~= areas_file_key
-	if key ~= areas_file_key then
-		areas_file_key = key
-		which_cache = {}
-		folder_cache = {}
+	local spheres_file_changed = key ~= spheres_file_key
+	if spheres_file_changed then
+		spheres_file_key = key
+		which_cache, folder_cache = {}, {}
 	end
-	local areas: { [number]: { string } } = {}
+	local spheres: { [number]: { string } } = {}
 	local used: { [string]: { string } } = {}
+	local awaiting: { string } = {}
+	local roots: { [string]: Spheres.RootFacts } = {}
 	for _, agent in agents do
 		if locals ~= nil and locals[agent.pane] ~= true then
-			areas[agent.pane] = {}
+			spheres[agent.pane] = {}
 		else
 			local anchor = (agent.cwd or "") .. "\0" .. (agent.home or "")
 			local hit = which_cache[anchor]
 			if hit == nil then
-				local anchors = { agent.cwd or "" }
-				if agent.home ~= nil then table.insert(anchors, agent.home) end
-				hit = Areas.which(anchors, reg, home).areas
+				if io == runtime_io then
+					collect(reg, agent.cwd, awaiting)
+					collect(reg, agent.home, awaiting)
+				end
+				hit = display(agent.cwd or "", agent.home, reg, io.fs, roots)
 			end
-			areas[agent.pane] = hit
+			spheres[agent.pane] = hit
 			used[anchor] = hit
 		end
 	end
 	which_cache = used
+	request_aliases(io, awaiting)
 	local path = F.path(io.getenv)
 	local ok, text = false, nil
 	if path ~= nil then ok, text = pcall(io.fs.read, path, 64 * 1024) end
 	text = if ok and type(text) == "string" then text else nil
-	-- Only a version 1 file overrides the Mac; another one is no writer.
+	-- A supported Focus file overrides the Mac.
 	if text ~= nil and text ~= file_checked then
-		local raw = J.decode(text)
-		file_checked, file_valid = text, J.is_obj(raw) and J.number(J.get(raw, "version")) == 1
+		file_checked, file_valid = text, Spheres.focus_file(text) ~= nil
 	end
 	if text ~= nil and not file_valid then text = nil end
 	local source, blocked = if text ~= nil then "file" else nil, nil
@@ -232,18 +265,17 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 		text, blocked = Mac.read(io.fs, io.getenv)
 		if text ~= nil then source = "mac" end
 	end
-	if focus_value == nil or areas_file_changed or text ~= focus_text or blocked ~= focus_blocked or (off == true) ~= focus_off then
-		focus_text, focus_blocked, focus_off = text, blocked, off == true
-		local focus = Areas.focus(text, reg)
-		local raw = if text ~= nil then J.decode(text) else nil
-		if not J.is_obj(raw) or J.number(J.get(raw, "version")) ~= 1 then raw, source = nil, nil end
+	if focus_value == nil or spheres_file_changed or text ~= focus_text or source ~= focus_source or blocked ~= focus_blocked or (off == true) ~= focus_off then
+		focus_text, focus_source, focus_blocked, focus_off = text, source, blocked, off == true
+		local focus = Spheres.focus(text, reg)
+		local raw = Spheres.focus_file(text)
 		local by, at = J.get(raw, "by"), J.number(J.get(raw, "at"))
 		local direct, unknown = nil, {}
-		local names = J.get(raw, "areas")
+		local names = Spheres.focus_direct(raw)
 		if J.is_arr(names) then
 			direct = {}
 			local known = {}
-			for _, area in reg.areas do known[area.name] = true end
+			for _, sphere in reg.spheres do known[sphere.name] = true end
 			for _, name in names.items do
 				if type(name) == "string" and name ~= "" then
 					table.insert(direct, name)
@@ -253,13 +285,13 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 		end
 		focus_value = {
 			mode = focus.mode, view = if off then nil else focus.view, mapped = focus.view, how = focus.how,
-			known = Areas.known(text), looks = Areas.looks(text),
+			known = Spheres.known(text), looks = Spheres.looks(text),
 			known_present = J.is_arr(J.get(raw, "modes")),
 			by = if type(by) == "string" then by else nil, at = at,
 			direct = direct, unknown = unknown, source = source, blocked = blocked,
 		}
 	end
-	F.current = { areas = areas, focus = focus_value, areas_file = key, home = home, reg = reg }
+	F.current = { spheres = spheres, focus = focus_value, spheres_file = key, home = home, reg = reg, fs = io.fs, roots = roots, real = io == runtime_io }
 end
 
 -- Keep the raw snapshot and its visible projection together. Rows stay shared,
@@ -270,7 +302,7 @@ function F.visible(agents: { any }): { any }
 	if snapshot.raw ~= agents then
 		local visible = {}
 		for _, agent in agents do
-			if C.in_view(snapshot.areas[agent.pane], snapshot.focus.view) then table.insert(visible, agent) end
+			if C.in_view(snapshot.spheres[agent.pane], snapshot.focus.view) then table.insert(visible, agent) end
 		end
 		snapshot.raw, snapshot.visible = agents, visible
 	end
@@ -279,29 +311,35 @@ end
 
 function F.matches(pane: number): boolean
 	local snapshot = F.current
-	return snapshot == nil or C.in_view(snapshot.areas[pane], snapshot.focus.view)
+	return snapshot == nil or C.in_view(snapshot.spheres[pane], snapshot.focus.view)
 end
 
--- Poll-owned directories use the exact areas file already read by poll.
+-- Poll-owned directories use the exact spheres file already read by poll.
 function F.folders(places: { any }, background: { any }, anchor: (string) -> string?)
 	local snapshot = F.current
 	if snapshot == nil then return end
 	local out, used = {}, {}
+	local awaiting: { string } = {}
 	for _, rows in { places, background } do
 		for _, row in rows do
 			local cwd = row.cwd
 			if type(cwd) == "string" and out[cwd] == nil then
 				local hit = folder_cache[cwd]
 				if hit == nil then
-					local home = anchor(cwd)
-					hit = Areas.which(if home ~= nil then { cwd, home } else { cwd }, snapshot.reg, snapshot.home).areas
+					local counterpart = anchor(cwd)
+					if snapshot.real then
+						collect(snapshot.reg, cwd, awaiting)
+						collect(snapshot.reg, counterpart, awaiting)
+					end
+					hit = display(cwd, counterpart, snapshot.reg, snapshot.fs, snapshot.roots)
 				end
 				out[cwd], used[cwd] = hit, hit
 			end
 		end
 	end
 	folder_cache = used
-	snapshot.folder_areas = out
+	snapshot.folder_spheres = out
+	if snapshot.real then request_aliases(runtime_io, awaiting) end
 end
 
 return F

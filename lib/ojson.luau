@@ -2,9 +2,7 @@
 -- JSON that keeps what another program wrote: the order of an object's keys,
 -- null members, empty objects as `{}` and empty arrays as `[]`, and numbers
 -- as their own text. `tern.json` loses all four (its decode drops null members
--- and the key order), and Simul's areas file is a file other programs may
--- write: Simul changes only its own keys and writes every other key back
--- as it found it (docs/reference/areas-file.md §2, §5).
+-- and the key order). The spheres file keeps those values across editor writes.
 --
 -- Values: an object is `{ t = "o", keys = { … }, map = { [key] = value } }`,
 -- an array `{ t = "a", items = { … } }`, a number `{ t = "n", raw = "1.50" }`,
@@ -50,6 +48,11 @@ end
 
 function J.get(o: any, key: string): any
 	return if J.is_obj(o) then o.map[key] else nil
+end
+
+-- A child in a JSON Pointer.
+function J.pointer(parent: string, key: string): string
+	return parent .. "/" .. (string.gsub(string.gsub(key, "~", "~0"), "/", "~1"))
 end
 
 -- Sets `key`; a new key goes last.
@@ -127,13 +130,13 @@ end
 
 -- Decoding ------------------------------------------------------------------------------
 
-local function decode_error(why: string, at: number)
-	error({ json = why .. " at byte " .. at }, 0)
+local function decode_error(why: string, at: number, duplicate: string?)
+	error({ json = why .. " at byte " .. at, duplicate = duplicate }, 0)
 end
 
 -- `text` as a value; raises `{ json = why }` on text that is not one JSON
 -- value (trailing text included).
-local function parse(text: string): any
+local function parse(text: string, reject_duplicates: boolean?): any
 	local i = 1
 	local n = #text
 
@@ -142,7 +145,7 @@ local function parse(text: string): any
 		i = (e :: number) + 1
 	end
 
-	local value: () -> any
+	local value: (pointer: string) -> any
 
 	-- after the opening quote; `is_key`: a lone surrogate is refused, not
 	-- replaced, so two keys never become one (U+FFFD and a lone surrogate)
@@ -160,7 +163,8 @@ local function parse(text: string): any
 				return table.concat(parts)
 			elseif c == "\\" then
 				local esc = string.sub(text, i + 1, i + 1)
-				local simple = ({ ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }) [esc]
+				local escapes: { [string]: string } = { ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+				local simple = escapes[esc]
 				if simple ~= nil then
 					table.insert(parts, simple)
 					i += 2
@@ -199,7 +203,7 @@ local function parse(text: string): any
 		end
 	end
 
-	function value(): any
+	function value(pointer: string): any
 		ws()
 		local c = string.sub(text, i, i)
 		if c == "{" then
@@ -222,11 +226,11 @@ local function parse(text: string): any
 					decode_error("no : after a key", i)
 				end
 				i += 1
-				local v = value()
-				if o.map[k] == nil then
-					table.insert(o.keys, k)
+				local child = if reject_duplicates then J.pointer(pointer, k) else ""
+				if reject_duplicates and o.map[k] ~= nil then
+					decode_error("a duplicate key " .. child, i, child)
 				end
-				o.map[k] = v
+				J.set(o, k, value(child))
 				ws()
 				local d = string.sub(text, i, i)
 				i += 1
@@ -245,7 +249,7 @@ local function parse(text: string): any
 				return J.arr(items)
 			end
 			while true do
-				table.insert(items, value())
+				table.insert(items, value(if reject_duplicates then pointer .. "/" .. #items else ""))
 				ws()
 				local d = string.sub(text, i, i)
 				i += 1
@@ -283,7 +287,7 @@ local function parse(text: string): any
 		return { t = "n", raw = raw }
 	end
 
-	local v = value()
+	local v = value("")
 	ws()
 	if i <= n then
 		decode_error("text after the value", i)
@@ -291,13 +295,12 @@ local function parse(text: string): any
 	return v
 end
 
--- The value of `text`, or nil and why it is not JSON.
-function J.decode(text: string): (any, string?)
-	local ok, v = pcall(parse, text)
-	if ok then
-		return v, nil
-	end
-	return nil, if type(v) == "table" and v.json ~= nil then v.json else tostring(v)
+-- The value of `text`, or nil and the error. A strict read also gives a duplicate key's pointer.
+function J.decode(text: string, reject_duplicates: boolean?): (any, string?, string?)
+	local ok, v = pcall(parse, text, reject_duplicates)
+	if ok then return v, nil, nil end
+	if type(v) == "table" and v.json ~= nil then return nil, v.json, v.duplicate end
+	return nil, tostring(v), nil
 end
 
 -- Encoding ------------------------------------------------------------------------------
@@ -351,7 +354,7 @@ local function emit(v: any, indent: string, out: { string })
 	end
 end
 
--- `v` with two-space indents and a final newline (docs/reference/areas-file.md §5).
+-- `v` with two-space indents and a final newline.
 function J.encode(v: any): string
 	local out: { string } = {}
 	emit(v, "", out)

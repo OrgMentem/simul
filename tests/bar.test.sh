@@ -2,7 +2,7 @@
 # The bar script (connectors/sketchybar/plugins/simul.sh) with a stub `sketchybar`:
 # the pill-shape flag and the problem note are private files (mode 600) in a
 # private folder, whatever the umask; a file the bar cannot use (not JSON, not
-# schema 2, not readable) or a missing jq hides the pill and says why once on
+# schema 3, not readable) or a missing jq hides the pill and says why once on
 # stderr, with the file's path and how to align export_dir with
 # SIMUL_STATE; a missing file, which Simul not running also leaves, is quiet; a
 # healthy file clears the note; the markers it drew are written beside the file
@@ -57,7 +57,7 @@ bar() {
 good() {
 	local now
 	now=$(date +%s)
-	jq -n --argjson now "$now" '{schema: 2, live: true, at: $now, active: null,
+	jq -n --argjson now "$now" '{schema: 3, live: true, at: $now, active: null,
 		queue: [{pane: 1, project: "ledger-app", title: null, state: "warm", deadline: ($now + 600), ttl: 3600, since: $now, seen: false}]}' >"$state/attention.json"
 }
 DIAG="$xdg/sketchybar/simul-diagnosed"
@@ -80,7 +80,7 @@ check "a rewritten shown flag is mode 600 again" "$(yes_no '[ "$(mode "$SHOWN")"
 # last; mode 600; gone once nothing is drawn.
 MARKERS="$state/bar-markers"
 now=$(date +%s)
-printf '{"schema":2,"live":true,"at":%s,"window":"2","queue":[
+printf '{"schema":3,"live":true,"at":%s,"window":"2","queue":[
  {"pane":31,"project":"a","state":"cold","deadline":%s,"ttl":3600,"since":1},
  {"pane":32,"project":"b","state":"warm","deadline":%s,"ttl":3600,"since":1},
  {"pane":33,"project":"c","state":"warm","deadline":%s,"ttl":3600,"since":1}]}' "$now" "$((now - 10))" "$((now + 900))" "$((now + 1800))" >"$state/attention.json"
@@ -91,17 +91,17 @@ check "no tmp file is left beside it" "$(yes_no '[ -z "$(ls -A "$state" | grep t
 # The bar's draw is what the file keeps: a run that cannot draw removes it, and
 # between runs nothing reorders it (the commands read this file, not a clock).
 # SketchyBar rejects an update: the old markers stay on screen, so the old map stays.
-printf '{"schema":2,"live":true,"at":%s,"window":"2","queue":[{"pane":99,"project":"z","state":"warm","deadline":%s,"ttl":3600,"since":1}]}' "$now" "$((now + 900))" >"$state/attention.json"
+printf '{"schema":3,"live":true,"at":%s,"window":"2","queue":[{"pane":99,"project":"z","state":"warm","deadline":%s,"ttl":3600,"since":1}]}' "$now" "$((now + 900))" >"$state/attention.json"
 before=$(cat "$MARKERS")
 STUB_EXIT=1 bar
 check "a rejected draw keeps the previous markers file" "$(yes_no '[ "$(cat "$MARKERS")" = "$before" ]')" "$(cat "$MARKERS" 2>&1)"
 check "a rejected draw leaves no tmp file" "$(yes_no '[ -z "$(ls -A "$state" | grep tmp)" ]')"
 bar
 check "the next accepted draw replaces it" "$(yes_no '[ "$(cat "$MARKERS")" = "$now 2 99" ]')" "$(cat "$MARKERS" 2>&1)"
-printf '{"schema":2,"live":true,"at":%s,"queue":[{"pane":5,"project":"a","state":"warm","deadline":%s,"ttl":3600,"since":1}]}' "$now" "$((now + 900))" >"$state/attention.json"
+printf '{"schema":3,"live":true,"at":%s,"queue":[{"pane":5,"project":"a","state":"warm","deadline":%s,"ttl":3600,"since":1}]}' "$now" "$((now + 900))" >"$state/attention.json"
 bar
 check "a file with no window names none" "$(yes_no '[ "$(cat "$MARKERS")" = "$now - 5" ]')" "$(cat "$MARKERS" 2>&1)"
-printf '{"schema":2,"live":true,"at":%s,"window":"main","queue":[]}' "$now" >"$state/attention.json"
+printf '{"schema":3,"live":true,"at":%s,"window":"main","queue":[]}' "$now" >"$state/attention.json"
 bar
 check "an empty queue removes the drawn markers" "$(yes_no '[ ! -e "$MARKERS" ]')"
 good
@@ -109,7 +109,7 @@ bar
 check "a drawn pill writes them again" "$(yes_no '[ -s "$MARKERS" ]')"
 # SketchyBar rejects the hide: the markers stay on screen, so the map stays and
 # the flag stays, and the next accepted run hides and removes both.
-printf '{"schema":2,"live":true,"at":%s,"window":"main","queue":[]}' "$now" >"$state/attention.json"
+printf '{"schema":3,"live":true,"at":%s,"window":"main","queue":[]}' "$now" >"$state/attention.json"
 before=$(cat "$MARKERS")
 STUB_EXIT=1 bar
 check "a rejected hide keeps the drawn markers" "$(yes_no '[ "$(cat "$MARKERS")" = "$before" ]')" "$(cat "$MARKERS" 2>&1)"
@@ -152,54 +152,54 @@ check "the problem is said again after a healthy run" "$(yes_no '[ -s "$tmp/err"
 # Another schema.
 printf '{"schema":1,"live":true,"at":%s,"queue":[]}' "$(date +%s)" >"$state/attention.json"
 bar
-check "schema 1: said, with the file" "$(yes_no 'grep -q "schema 2" "$tmp/err" && grep -qF "$state/attention.json" "$tmp/err"')" "$(cat "$tmp/err")"
+check "schema 1: said, with the file" "$(yes_no 'grep -q "schema 3" "$tmp/err" && grep -qF "$state/attention.json" "$tmp/err"')" "$(cat "$tmp/err")"
 printf '[]' >"$state/attention.json"
 rm -f "$DIAG"
 bar
-check "not an object: said" "$(yes_no 'grep -q "schema 2" "$tmp/err"')"
+check "not an object: said" "$(yes_no 'grep -q "schema 3" "$tmp/err"')"
 : >"$state/attention.json"
 rm -f "$DIAG"
 bar
-check "an empty file: said" "$(yes_no 'grep -q "schema 2" "$tmp/err"')"
+check "an empty file: said" "$(yes_no 'grep -q "schema 3" "$tmp/err"')"
 
 # The two real shapes of a file that stops exporting: a window writes
 # `queue: null` and `active: null`, the host half omits both. Both are quiet.
 rm -f "$DIAG"
 now=$(date +%s)
-printf '{"schema":2,"live":false,"at":%s,"window":"main","queue":null,"active":null}' "$now" >"$state/attention.json"
+printf '{"schema":3,"live":false,"at":%s,"window":"main","queue":null,"active":null}' "$now" >"$state/attention.json"
 bar
 check "live false with queue null (a window's stop) is quiet" "$(yes_no '[ ! -s "$tmp/err" ] && [ ! -e "$DIAG" ]')" "$(cat "$tmp/err")"
-printf '{"schema":2,"live":false,"at":%s}' "$now" >"$state/attention.json"
+printf '{"schema":3,"live":false,"at":%s}' "$now" >"$state/attention.json"
 bar
 check "live false with no queue (the host's mark) is quiet" "$(yes_no '[ ! -s "$tmp/err" ] && [ ! -e "$DIAG" ]')" "$(cat "$tmp/err")"
-printf '{"schema":2,"live":true,"at":%s,"queue":null}' "$now" >"$state/attention.json"
+printf '{"schema":3,"live":true,"at":%s,"queue":null}' "$now" >"$state/attention.json"
 bar
-check "live true with no queue is still a bad file" "$(yes_no 'grep -q "schema 2" "$tmp/err"')"
+check "live true with no queue is still a bad file" "$(yes_no 'grep -q "schema 3" "$tmp/err"')"
 # Only `live: false` hides quietly: a missing or non-boolean `live` is a bad file.
 rm -f "$DIAG"
-printf '{"schema":2,"at":%s,"queue":[{"pane":1,"project":"p"}]}' "$now" >"$state/attention.json"
+printf '{"schema":3,"at":%s,"queue":[{"pane":1,"project":"p"}]}' "$now" >"$state/attention.json"
 bar
-check "a file with no live field is a bad file, said" "$(yes_no 'grep -q "schema 2" "$tmp/err"')" "$(cat "$tmp/err")"
+check "a file with no live field is a bad file, said" "$(yes_no 'grep -q "schema 3" "$tmp/err"')" "$(cat "$tmp/err")"
 check "a file with no live field hides the pill" "$(yes_no 'grep -qx "drawing=off" "$tmp/log" || [ ! -s "$tmp/log" ]')"
 rm -f "$DIAG"
-printf '{"schema":2,"live":"false","at":%s,"queue":[]}' "$now" >"$state/attention.json"
+printf '{"schema":3,"live":"false","at":%s,"queue":[]}' "$now" >"$state/attention.json"
 bar
-check "a live that is not a boolean is a bad file, said" "$(yes_no 'grep -q "schema 2" "$tmp/err"')" "$(cat "$tmp/err")"
+check "a live that is not a boolean is a bad file, said" "$(yes_no 'grep -q "schema 3" "$tmp/err"')" "$(cat "$tmp/err")"
 rm -f "$DIAG"
-printf '{"schema":2,"live":null,"at":%s,"queue":[]}' "$now" >"$state/attention.json"
+printf '{"schema":3,"live":null,"at":%s,"queue":[]}' "$now" >"$state/attention.json"
 bar
-check "a null live is a bad file, said" "$(yes_no 'grep -q "schema 2" "$tmp/err"')" "$(cat "$tmp/err")"
+check "a null live is a bad file, said" "$(yes_no 'grep -q "schema 3" "$tmp/err"')" "$(cat "$tmp/err")"
 
 # Healthy empty queue, a file that says live false and a stale file are quiet.
 rm -f "$DIAG"
 now=$(date +%s)
-printf '{"schema":2,"live":true,"at":%s,"queue":[]}' "$now" >"$state/attention.json"
+printf '{"schema":3,"live":true,"at":%s,"queue":[]}' "$now" >"$state/attention.json"
 bar
 check "an empty queue is quiet" "$(yes_no '[ ! -s "$tmp/err" ]')" "$(cat "$tmp/err")"
-printf '{"schema":2,"live":false,"at":%s,"queue":[]}' "$now" >"$state/attention.json"
+printf '{"schema":3,"live":false,"at":%s,"queue":[]}' "$now" >"$state/attention.json"
 bar
 check "live false is quiet" "$(yes_no '[ ! -s "$tmp/err" ]')" "$(cat "$tmp/err")"
-printf '{"schema":2,"live":true,"at":%s,"queue":[{"pane":1,"project":"p"}]}' "$((now - 1000))" >"$state/attention.json"
+printf '{"schema":3,"live":true,"at":%s,"queue":[{"pane":1,"project":"p"}]}' "$((now - 1000))" >"$state/attention.json"
 bar
 check "a stale file is quiet" "$(yes_no '[ ! -s "$tmp/err" ]')" "$(cat "$tmp/err")"
 

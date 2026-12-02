@@ -16,7 +16,7 @@ Search.ROW = "main.app.row.find.field.editor"
 Search.REVEAL = "main.app.row"
 -- Find's closed sessions (0.134.0; user, 2026-11-16, design C of
 -- prototype/closed-find): every closed session whose title, first prompt or
--- folder matches, in the areas in view (lib/archive.luau). `on`: the chip is
+-- folder matches, in the spheres in view (lib/archive.luau). `on`: the chip is
 -- on (`ui.closed_on`), or turned on by itself (`auto`: nothing live matches,
 -- no agent, closed window's agent or past-session line, but closed sessions
 -- do; the user: "auto enable the closed toggle when nothing is found in the
@@ -76,7 +76,7 @@ local function project_terms(name: string, names: { [string]: string }?): string
 	return if label then name .. "\n" .. label else name
 end
 
--- `keep(cwd)`: whether a closed session's folder is in the areas in view (nil:
+-- `keep(cwd)`: whether a closed session's folder is in the spheres in view (nil:
 -- every folder).
 function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number, view: { string }?, keep: ((string) -> boolean)?, names: { [string]: string }?, repos: { C.LayerRepo }?): Result?
 	list = Search.Focus.list(list, view, ui)
@@ -181,8 +181,8 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	return { list = visible, projects = projects, past = sessions, closed = { all = all, on = on, auto = auto, orphans = orphans } }
 end
 
--- Data refreshes prepare directory areas; a change of engagement only
--- rebuilds the pure projection, keeping Areas.which out of every render.
+-- Data refreshes prepare directory spheres; a change of engagement only
+-- rebuilds the pure projection, keeping Spheres.which out of every render.
 function Search.refresh(roster: any, past: any, layers: any, now: number, prepare: boolean?)
 	local list, ui = roster.list, roster.ui
 	local names = if roster.settings then roster.settings.display_names else nil
@@ -204,8 +204,8 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 		roster.filtered = Search.derive(list, past, ui, now, nil, nil, names, roster.repo_projects)
 		return
 	end
-	-- The closed sessions' folders get their areas too (lib/archive.luau), so
-	-- the areas in view filter them as they filter agents.
+	-- The closed sessions' folders get their spheres too (lib/archive.luau), so
+	-- the spheres in view filter them as they filter agents.
 	local archive = Archive.revision()
 	if prepare or roster.focus_folders == nil or roster.focus_archive ~= archive then
 		local with = table.clone(past or {})
@@ -219,7 +219,7 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	roster.focus_pin, roster.focus_sheet = Search.Focus.engaged(ui), ui.sheet
 	roster.focus_page_edit = ui.page ~= nil and ui.page.edit ~= nil
 	local view = Search.Focus.view(roster)
-	local folders = if roster.focus_folders ~= nil then roster.focus_folders.folders else list.folder_areas
+	local folders = if roster.focus_folders ~= nil then roster.focus_folders.folders else list.folder_spheres
 	roster.focus_scope = Search.Focus.list(list, view, ui)
 	roster.focus_others = if view ~= nil then roster.focus_scope.facts.others else Search.Focus.others(list.facts.others, view)
 	roster.focus_past = Search.Focus.past(past, folders, view, ui)

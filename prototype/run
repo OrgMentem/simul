@@ -17,7 +17,7 @@
 # window's sessions), error (every refresh fails: one toast), noquestion (the
 # question cannot be read), otherwindow (a second window holds the bar),
 # windows (a second window's whole list, merged in with the `all_windows`
-# setting), huge (a final message over 64 KiB) and perf.
+# setting), huge (a final message over 64 KiB), policy (two sphere policy marks), and perf.
 #
 # The stubbed `ask` outcome (sent, not_delivered, unconfirmed, changed, unreadable) is the
 # palette command `plugin.simul.fixture-send-<outcome>`; `fixture-stall` stalls the
@@ -30,10 +30,10 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
-NAME=simul-play
+NAME=${SIMUL_SANDBOX_NAME:-simul-play}
 export SIMUL_FIXTURE=1
 # The scenario names of fixture.SCENARIOS; each is the palette command `fixture-<name>`.
-SCENARIOS="baseline empty calm busy3 lean pair quiet busy6 stale undrawn background error noquestion otherwindow windows huge perf"
+SCENARIOS="baseline empty calm busy3 lean pair quiet busy6 stale undrawn background error noquestion otherwindow windows huge perf policy"
 # The panes of the fixture's perf scenario (fixture.files()), and the working agent whose
 # transcript the feeder grows.
 FIRST_PANE=9001

@@ -1,7 +1,7 @@
 --!nonstrict
 -- Run with: luau tests/focus_page.test.luau
 -- Settings' tabs (0.244.0): Alerts, Replies, Display and Projects. Each tab
--- draws its own settings rows; Projects holds the start budget, the areas and
+-- draws its own settings rows; Projects holds the start budget, the spheres and
 -- the Focus table (once the Focus tab, with a Follow Focus switch it no
 -- longer has).
 local C = require("../lib/contracts")
@@ -88,8 +88,8 @@ do
 			and Fake.by_key(replies, "idle-compaction") ~= nil and Fake.by_key(replies, "g-quick-actions") ~= nil)
 	check("Alerts no longer holds the cold cache rows", Fake.by_key(trees[Sheets.ALERTS], "cold-cost") == nil and Fake.by_key(trees[Sheets.ALERTS], "idle-compaction") == nil)
 	local projects = trees[Sheets.PROJECTS]
-	check("Projects holds the areas and the Focus table, with no Follow Focus switch",
-		Fake.by_key(projects, "g-areas") ~= nil and Fake.by_key(projects, "g-focus") ~= nil and Fake.by_key(projects, "focus") ~= nil
+	check("Projects holds the spheres and the Focus table, with no Follow Focus switch",
+		Fake.by_key(projects, "g-spheres") ~= nil and Fake.by_key(projects, "g-focus") ~= nil and Fake.by_key(projects, "focus") ~= nil
 			and Fake.by_key(projects, "follow") == nil and string.find(Fake.text(projects), "Follow Focus", 1, true) == nil)
 end
 

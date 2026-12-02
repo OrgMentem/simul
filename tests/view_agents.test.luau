@@ -1500,9 +1500,9 @@ do
 	local open = lost({ open = 101 })
 	local root = app_of(open)
 	local card = card_of(root, by_pane(open.list, 101))
-	local area = Fake.by_key(card, "undrawn")
-	local restart = if area ~= nil then Fake.by_key(area, "restart") else nil
-	check("the open undrawn card says why its pane looks blank", area ~= nil and string.find(text_of(area), "Tern stopped drawing this agent", 1, true) ~= nil)
+	local sphere = Fake.by_key(card, "undrawn")
+	local restart = if sphere ~= nil then Fake.by_key(sphere, "restart") else nil
+	check("the open undrawn card says why its pane looks blank", sphere ~= nil and string.find(text_of(sphere), "Tern stopped drawing this agent", 1, true) ~= nil)
 	check("its restart opens the restart sheet for that agent", restart ~= nil and Fake.act(restart) == "sheet-restart=101")
 	check("it has no reply field and no quick replies", Fake.path(root, C.path_editor("needs", 101)) == nil and Fake.by_key(card, "reply") == nil and Fake.by_key(card, "quick") == nil)
 	local waiting = lost({ open = 102 })
@@ -2315,6 +2315,36 @@ do
 	check("another card is not the cursor, whatever the lane cursor says", not Fake.has_class(off, "is-cursor") and not Fake.has_class(off, "is-remembered"))
 end
 
+do
+	local Card = require("../lib/v_card")
+	local ctx = ctx_of({ lane = "working", cursor = { working = 105 } })
+	local agent = by_pane(ctx.list, 105)
+	for _, example in {
+		{ "unavailable", "invalid_file", "Sphere denies did not load: the spheres file is invalid" },
+		{ "degraded", "needs_restart", "Sphere policy is incomplete: a new deny needs an agent restart" },
+		{ "applied" }, { "not_configured" }, {},
+	} do
+		local state, reason, tip = unpack(example)
+		agent.sphere_policy = if state ~= nil then { state = state, reason = reason } else nil
+		for _, open in { false, true } do
+			ctx.ui.open = if open then agent.pane else nil
+			local card = Card.member(ctx, agent, { lane = true })
+			local marks = Fake.by_class(card, "ar-sphere-policy")
+			local mark = marks[1]
+			local detail = (state or "absent") .. (if open then " open" else " closed")
+			if tip ~= nil then
+				check("one policy icon with a reason: " .. detail, #marks == 1 and mark.p.title == tip
+					and #mark.c == 1 and mark.c[1].k == "icon")
+				if open then
+					check("the open header holds the policy mark: " .. detail, Fake.by_key(Fake.by_key(card, "head"), "sphere-policy") == mark)
+				end
+			else
+				check("no policy mark: " .. detail, #marks == 0)
+			end
+		end
+	end
+end
+
 -- Closed windows' agents share the three activity lanes only when requested.
 do
 	local behind = {
@@ -2432,6 +2462,16 @@ do
 	w3.crew, w2.crew, w3.hidden_in_crew, w2.hidden_in_crew = 106, 106, true, true
 	ctx.list.crews = { { root = 106, members = { 106, 101, 104 }, needs = { 101, 104 }, lane = "needs", edges = {} } }
 	local crew = ctx.list.crews[1]
+	w3.sphere_policy = { state = "degraded", reason = "deny_skipped" }
+	ctx.ui.open = nil
+	local closed_policy = Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew")[1], "ar-sphere-policy")
+	check("crew marks show an affected worker's reason", #closed_policy == 1 and string.find(closed_policy[1].p.title, "omp skipped a deny or restriction", 1, true) ~= nil)
+	ctx.ui.open = 106
+	local picked_card = Fake.by_class(app_of(ctx), "ar-crew")[1]
+	check("the picked member's policy moves to its open header without a duplicate",
+		#Fake.by_class(picked_card, "ar-sphere-policy") == 1
+		and Fake.by_key(Fake.by_key(picked_card, "member-main"), "sphere-policy") ~= nil)
+	w3.sphere_policy = nil
 	local tree = app_of(ctx)
 	check("crew draws once", #Fake.by_class(tree, "ar-crew") == 1 and Fake.path(tree, C.path_card("needs", 101)) == nil)
 	local crew_card = Fake.by_class(tree, "ar-crew")[1]

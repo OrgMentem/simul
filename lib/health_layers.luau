@@ -272,31 +272,31 @@ function HealthLayers.context_fact(probe: any, cwd: string, budget: number?): an
 	}
 end
 
--- Context's note for each area while the view groups by area: what the
+-- Context's note for each sphere while the view groups by sphere: what the
 -- folders above add to each of its probed projects, one figure when they
 -- agree, else the range.
-local function area_notes(probes: { [string]: any }?, folders: { string }, area_of: (cwd: string) -> string?): { [string]: string }
+local function sphere_notes(probes: { [string]: any }?, folders: { string }, sphere_of: (cwd: string) -> string?): { [string]: string }
 	local low: { [string]: number } = {}
 	local high: { [string]: number } = {}
 	for _, cwd in folders do
-		local area = area_of(cwd)
+		local sphere = sphere_of(cwd)
 		local probe = HealthLayers.probe_of(probes, cwd)
-		if area == nil or type(probe) ~= "table" or probe.ok ~= true or type(probe.total) ~= "number" then
+		if sphere == nil or type(probe) ~= "table" or probe.ok ~= true or type(probe.total) ~= "number" then
 			continue
 		end
 		local above = (Probe.split(probe, cwd) :: Probe.Split).above
-		low[area] = math.min(low[area] or above, above)
-		high[area] = math.max(high[area] or above, above)
+		low[sphere] = math.min(low[sphere] or above, above)
+		high[sphere] = math.max(high[sphere] or above, above)
 	end
 	local out: { [string]: string } = {}
-	for area, lo in low do
-		local hi = high[area]
+	for sphere, lo in low do
+		local hi = high[sphere]
 		if hi == 0 then
-			out[area] = "folders above add nothing"
+			out[sphere] = "folders above add nothing"
 		elseif lo == hi then
-			out[area] = "folders above add " .. Probe.k(hi) .. " to each project"
+			out[sphere] = "folders above add " .. Probe.k(hi) .. " to each project"
 		else
-			out[area] = "folders above add " .. Probe.k(lo) .. " to " .. Probe.k(hi)
+			out[sphere] = "folders above add " .. Probe.k(lo) .. " to " .. Probe.k(hi)
 		end
 	end
 	return out
@@ -358,7 +358,7 @@ HealthLayers.CONTEXT = {
 	place = "row",
 	default_on = false,
 	own_rows = false,
-	wants = { "probes", "folders", "budget", "area" },
+	wants = { "probes", "folders", "budget", "sphere" },
 	shown = always,
 	refresh = HealthLayers.refresh,
 	answer = function(ctx: any): any
@@ -396,7 +396,7 @@ HealthLayers.CONTEXT = {
 				mark = if budget ~= nil then { value = budget, label = "Budget " .. Probe.k(budget) } else nil,
 			},
 			dirs = dirs,
-			notes = if ctx.area ~= nil then area_notes(ctx.probes, folders, ctx.area) else nil,
+			notes = if ctx.sphere ~= nil then sphere_notes(ctx.probes, folders, ctx.sphere) else nil,
 		}
 	end,
 }

@@ -642,8 +642,8 @@
 }
 /* end short copy */
 
-/* Each area stacks masonry bands without flex wrapping: Tern omits a
-   wrapped row from the area's height. Other folders follows the last band. */
+/* Each sphere stacks masonry bands without flex wrapping: Tern omits a
+   wrapped row from the sphere's height. Other folders follows the last band. */
 .ar-projects.is-grouped { flex-flow: column nowrap; align-items: stretch; gap: 24px; }
 .ar-pgroup { display: flex; flex: none; align-items: flex-start; min-width: 0; gap: 10px; }
 .ar-pgroup + .ar-pgroup { padding-top: 14px; border-top: 1px solid var(--l1); }

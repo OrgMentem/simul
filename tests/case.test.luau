@@ -43,9 +43,9 @@ assert(C.default_actions()[1].label == "yes" and C.default_actions()[1].prompt =
 assert(C.read_actions({ actions = { { label = "my LABEL", prompt = "my PROMPT", when = { "turn" } } }, actions_rev = 1 })[1].label == "my LABEL")
 print("ok defaults change without changing saved labels or prompts")
 
-assert(U.sentence("no area missing") == "No area missing")
+assert(U.sentence("no sphere missing") == "No sphere missing")
 assert(U.sentence("omp is not installed") == "omp is not installed")
-assert(U.sentence("No area missing") == "No area missing")
+assert(U.sentence("No sphere missing") == "No sphere missing")
 assert(U.text("literal", "lowercase user title").p.text == "lowercase user title")
 assert(U.text("literal", "/tmp/aB").p.text == "/tmp/aB")
 assert(U.text("literal", "@smol").p.text == "@smol")

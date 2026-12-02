@@ -452,7 +452,7 @@ local Cross: {
 	-- every call (about 0.07 ms awake, four times that in App Nap), and the
 	-- poll's safe points and drivers ask for it many times a second.
 	Slice: any,
-	Focus: any, -- lib/focus: each poll's areas and Focus snapshot
+	Focus: any, -- lib/focus: each poll's spheres and Focus snapshot
 	visible: () -> { Agent },
 	matches: (number) -> boolean,
 	folders: () -> (),
@@ -872,11 +872,11 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		places = places,
 		dialogs = dialogs,
 		background = background,
-		areas = if Cross.Focus.current ~= nil then Cross.Focus.current.areas else nil,
+		spheres = if Cross.Focus.current ~= nil then Cross.Focus.current.spheres else nil,
 		focus = if Cross.Focus.current ~= nil then Cross.Focus.current.focus else nil,
-		focus_areas_file = if Cross.Focus.current ~= nil then Cross.Focus.current.areas_file else nil,
+		focus_spheres_file = if Cross.Focus.current ~= nil then Cross.Focus.current.spheres_file else nil,
 		focus_home = if Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,
-		folder_areas = if Cross.Focus.current ~= nil then Cross.Focus.current.folder_areas else nil,
+		folder_spheres = if Cross.Focus.current ~= nil then Cross.Focus.current.folder_spheres else nil,
 	})
 	-- The slash commands these agents' omp sessions know from extensions,
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
@@ -1904,7 +1904,7 @@ local function export_step(window: string, now: number, focused: number?)
 	local dir = publish.dir()
 	local snapshot = Cross.Focus.current
 	local focus = if snapshot ~= nil then snapshot.focus else nil
-	local queue = simul.queue_entries(Cross.visible(), now, if snapshot ~= nil then snapshot.areas else nil)
+	local queue = simul.queue_entries(Cross.visible(), now, if snapshot ~= nil then snapshot.spheres else nil)
 	local elsewhere: number? = nil
 	if snapshot ~= nil then
 		elsewhere = 0

@@ -627,7 +627,7 @@ do
 	local dirs = { app, repo }
 	local probe: any = { total = 100, at = 77, ok = true, baseline = 70, config_here = true }
 	local probes = { ["/tmp/app"] = probe }
-	Layers.provider_take("ctx", { simul_layer = 2, label = "Ctx", wants = { "areas", "checks", "carded" } }, false)
+	Layers.provider_take("ctx", { simul_layer = 2, label = "Ctx", wants = { "spheres", "checks", "carded" } }, false)
 	Layers.want(1, { ctx = true }, dirs, nil, nil, { [repo] = true }, { [app] = "apps" })
 	local function snapshot(budget: number?): (any, string)
 		return Layers.context("ctx", dirs, function() error("unexpected past read") end, probes, budget)
@@ -637,8 +637,13 @@ do
 	check("context: only completed probe summaries, keyed by the request folder", summary ~= nil and summary.total == 100
 		and summary.shared == 70 and summary.own == 30 and summary.above == 0 and summary.at == 77
 		and summary.failing == 0 and summary.baseline == nil and summary.config_here == nil and ctx.checks[repo] == nil)
-	check("context: a repo-only folder is not carded; omit folders with no area", ctx.carded[app] == true and ctx.carded[repo] == false
-		and ctx.areas[app] == "apps" and ctx.areas[repo] == nil)
+	check("context: a repo-only folder is not carded; omit folders with no sphere", ctx.carded[app] == true and ctx.carded[repo] == false
+		and ctx.spheres[app] == "apps" and ctx.spheres[repo] == nil)
+	check("a provider may ask for only spheres", (function()
+		Layers.provider_take("sphere-only", { simul_layer = 1, label = "Sphere only", wants = { "spheres" } }, false)
+		local request = Layers.context("sphere-only", dirs, function() error("unexpected past read") end) :: any
+		return request.spheres[app] == "apps" and request.spheres[repo] == nil and next(request, "spheres") == nil
+	end)())
 	local over, budget_key = snapshot(99)
 	check("context: a changed check count changes the key without a new probe", over.checks[app].failing == 1 and budget_key ~= key)
 	probe.busy = true
@@ -650,7 +655,7 @@ do
 	check("context: a card on another roster takes priority", promoted.carded[repo] and promoted_key ~= key)
 	Layers.want(1, { ctx = true }, dirs, nil, nil, { [repo] = true }, { [app] = "tools" })
 	local moved, moved_key = snapshot(nil)
-	check("context: the lowest roster's named area wins and a move changes the key", moved.areas[app] == "tools" and moved_key ~= promoted_key)
+	check("context: the lowest roster's named sphere wins and a move changes the key", moved.spheres[app] == "tools" and moved_key ~= promoted_key)
 end
 
 do

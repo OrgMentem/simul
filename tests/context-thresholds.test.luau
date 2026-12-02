@@ -72,7 +72,7 @@ local raw = clone(sample.list)
 raw.agents[1].context, raw.agents[1].context_thresholds = 0.42, custom
 raw.agents[2].context, raw.agents[2].context_thresholds = 0.72, custom
 raw.agents[3].context, raw.agents[3].context_thresholds = 1, nil
-for i, agent in raw.agents do agent.areas = if i <= 3 then { "dev" } else { "other" } end
+for i, agent in raw.agents do agent.spheres = if i <= 3 then { "dev" } else { "other" } end
 local list = Model.read(raw)
 check("list keeps resolved shares", list.agents[1].context_thresholds.warn == 0.23 and list.agents[2].context_thresholds.bad == 0.61)
 local visible = Focus.list(list, { "dev" }, { drafts = {}, cursor = {}, folded = {}, view = "agents" })

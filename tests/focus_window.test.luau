@@ -1,6 +1,6 @@
 --!nonstrict
 local F = require("../lib/focus")
-local Areas = require("../lib/areas")
+local Spheres = require("../lib/spheres")
 local W = require("../lib/wmodel")
 local R = require("../simul")
 local T = { commands = {}, events = {}, store = {}, writes = {}, jumps = {}, notices = 0, sounds = 0 }
@@ -16,44 +16,44 @@ T.tern = {
  process={run=function() T.sounds+=1 end},log={warn=noop,info=noop},
  fs={exists=function() return false end},
 }
-local areas_file='{"version":1,"areas":[{"name":"work","paths":["/work"],"modes":["Work"]},{"name":"home","paths":["/home"]}]}'
+local spheres_file='{"version":2,"spheres":[{"name":"work","projects_folder":"/work","modes":["Work"]},{"name":"home","projects_folder":"/home"}]}'
 local mode='{"version":1,"mode":"Work"}'
 local reads, calls, anchors = 0, 0, 0
-local which=Areas.which
-Areas.which=function(...) calls+=1 return which(...) end
+local which=Spheres.which
+Spheres.which=function(...) calls+=1 return which(...) end
 local io={getenv=function(k) return ({HOME="/u",XDG_CONFIG_HOME="/tmp/focus-window/config",XDG_STATE_HOME="/tmp/focus-window/state"})[k] end, now=function() return 100000 end,
- fs={exists=function() return true end,read=function(path) reads+=1 return if string.find(path,"focus.json",1,true) then mode else areas_file end}}
+ fs={exists=function() return true end,read=function(path) reads+=1 return if string.find(path,"focus.json",1,true) then mode else spheres_file end}}
 T.agents={}
 for i,cwd in {"/home/a","/work/b","/work/c","/home/d"} do
  T.agents[i]={pane=i,cwd=cwd,name="agent"..i,project="p"..i,program="omp",state="waiting_input",since=i,alert=false,focused=false}
 end
 R.place(T.agents,100)
 assert(F.visible(T.agents)==T.agents and F.matches(1) and reads==0 and calls==0,"before the first poll every agent shows and nothing is read")
--- A fifth agent in no area (a remote one, or a folder no area lists) stays in
+-- A fifth agent in no sphere (a remote one, or a folder no sphere lists) stays in
 -- the Work view; the four-agent roster below keeps its two-agent view.
 local loose={pane=5,cwd="/none",name="agent5",project="p5",program="omp",state="waiting_input",since=5,alert=false,focused=false}
 local five={T.agents[1],T.agents[2],T.agents[3],T.agents[4],loose}
 R.place(five,100)
 F.poll(five,io)
-assert(#F.visible(five)==3 and F.matches(5) and not F.matches(1) and not F.matches(4),"no area shows; another area hides")
+assert(#F.visible(five)==3 and F.matches(5) and not F.matches(1) and not F.matches(4),"no sphere shows; another sphere hides")
 F.poll(T.agents,io)
 assert(#F.visible(T.agents)==2 and F.visible(T.agents)==F.visible(T.agents))
 local function folder_anchor(cwd) anchors+=1 return if cwd=="/wt" then "/work/repo" else nil end
 F.folders({{cwd="/work/b"}},{{cwd="/wt"}},folder_anchor)
-assert(F.current.folder_areas["/wt"][1]=="work")
+assert(F.current.folder_spheres["/wt"][1]=="work")
 local n=calls
 F.poll(T.agents,io)
 F.folders({{cwd="/work/b"}},{{cwd="/wt"}},folder_anchor)
-assert(calls==n and anchors==2,"quiet folder poll does no area or anchor work")
+assert(calls==n and anchors==2,"quiet folder poll does no sphere or anchor work")
 local snapshot=F.current
-local other={window="other",needs=99,working=99,idle=99,focus_agents={{areas={"home"},lane="needs"},{areas={"work"},lane="idle"}}}
-local list=W.build({window="main",gen="g",now=100,agents=T.agents,queue=R.attention(T.agents,100),others={other},focus=snapshot.focus,areas=snapshot.areas,focus_areas_file=snapshot.areas_file,focus_home=snapshot.home,folder_areas=snapshot.folder_areas})
+local other={window="other",needs=99,working=99,idle=99,focus_agents={{spheres={"home"},lane="needs"},{spheres={"work"},lane="idle"}}}
+local list=W.build({window="main",gen="g",now=100,agents=T.agents,queue=R.attention(T.agents,100),others={other},focus=snapshot.focus,spheres=snapshot.spheres,focus_spheres_file=snapshot.spheres_file,focus_home=snapshot.home,folder_spheres=snapshot.folder_spheres})
 assert(#list.agents==4 and list.facts.counts.needs==4,"transport stays raw")
 assert(list.facts.others[1].needs==0 and list.facts.others[1].idle==1,"local view, not remote totals")
 local summary=W.summary(list)
 assert(summary.needs==2 and #summary.focus_agents==4)
-assert(list.focus==snapshot.focus and list.focus_areas_file==areas_file)
-local queue=R.queue_entries(F.visible(T.agents),100,snapshot.areas)
+assert(list.focus==snapshot.focus and list.focus_spheres_file==spheres_file)
+local queue=R.queue_entries(F.visible(T.agents),100,snapshot.spheres)
 local wire=R.attention_json(R.attention_file(queue,true,100,nil,snapshot.focus,2),T.tern.json)
 assert(wire.elsewhere==2 and #wire.queue==2)
 assert(R.file_key(wire)==R.queue_key(queue,nil,snapshot.focus,2))
@@ -64,7 +64,7 @@ assert(R.lease_step(nil,"g",100,0,0)=="yield")
 local held={owner="other",at=100,dir="/tmp",n=0,rev=1,merged_at=100,merged_until=120}
 assert(R.lease_step(held,"g",101,2,4)=="take","visible queue wins independently of merged freshness")
 assert(R.lease_merged_fresh(held,101) and not R.lease_merged_fresh(held,121),"merged read freshness fence stays intact")
-Areas.which=which
+Spheres.which=which
 function T.run(api)
  api.setup(T.agents,F)
  do
@@ -95,23 +95,23 @@ function T.run(api)
  api.publish(cx)
  -- Fresh 0.117.1 records can survive the reload in the unchanged kv keys.
  local C = require("../lib/contracts")
- local legacy = W.build({window="2",gen="legacy",now=100,agents=T.agents,queue={},others={},focus=focus,areas=snapshot.areas,focus_areas_file=areas_file,folder_areas=snapshot.folder_areas})
- for _, row in legacy.agents do row.domains=row.areas; row.areas=nil end
- legacy.focus_registry=legacy.focus_areas_file; legacy.focus_areas_file=nil
- legacy.folder_domains=legacy.folder_areas; legacy.folder_areas=nil
+ local legacy = W.build({window="2",gen="legacy",now=100,agents=T.agents,queue={},others={},focus=focus,spheres=snapshot.spheres,focus_spheres_file=spheres_file,folder_spheres=snapshot.folder_spheres})
+ for _, row in legacy.agents do row.domains=row.spheres; row.spheres=nil end
+ legacy.focus_registry=legacy.focus_spheres_file; legacy.focus_spheres_file=nil
+ legacy.folder_domains=legacy.folder_spheres; legacy.folder_spheres=nil
  legacy.facts.others={{window="3",needs=1,working=0,idle=0,bar=false,focus_agents={{domains={"work"},lane="needs"}}}}
  local legacy_summary={schema=C.SCHEMA,gen="legacy",at=100,needs=1,working=0,idle=0,focus_agents={{domains={"work"},lane="needs"}}}
  T.store[C.win_key("2")]=legacy_summary
  T.store[C.win_list_key("2")]=legacy
  api.cached(cx,100)
  local rows=T.published.facts.others[1].focus_agents
- assert(#rows==1 and #rows[1].areas==0 and rows[1].domains==nil,"old summary publishes without aliasing domains")
+ assert(#rows==1 and #rows[1].spheres==0 and rows[1].domains==nil,"old summary publishes without aliasing domains")
  local cached=api.read("main",100)
- assert(#cached==1 and cached[1].agents[1].areas==nil,"old list has no agent areas")
- assert(cached[1].focus_areas_file==nil and cached[1].folder_areas==nil,"old list has no renamed caches")
- assert(#cached[1].facts.others[1].focus_agents[1].areas==0,"old nested summary has no areas")
+ assert(#cached==1 and cached[1].agents[1].spheres==nil,"old list has no agent spheres")
+ assert(cached[1].focus_spheres_file==nil and cached[1].folder_spheres==nil,"old list has no renamed caches")
+ assert(#cached[1].facts.others[1].focus_agents[1].spheres==0,"old nested summary has no spheres")
  assert(type(W.key(cached[1]))=="string" and type(W.key(W.merge(T.published,cached,100,nil)))=="string","old cached list reaches publication")
- assert(legacy.agents[1].domains~=nil and legacy_summary.focus_agents[1].areas==nil,"read boundaries do not mutate old records")
+ assert(legacy.agents[1].domains~=nil and legacy_summary.focus_agents[1].spheres==nil,"read boundaries do not mutate old records")
  T.store[C.win_key("2")]=nil;T.store[C.win_list_key("2")]=nil
  api.cached(cx,100)
  print("ok cached 0.117.1 summary and list publish without old-field aliases")

@@ -14,7 +14,7 @@
 -- A text field inside a sheet is an `editor` node under a keyed wrapper:
 -- `body.inner.qa.row-<n>.r.label.editor` and `….r.prompt.editor` (a quick
 -- reply's button text and prompt in settings; `qa` is the quick actions'
--- `drag` list, `bx` the areas'; the add line sits after the list, at
+-- `drag` list, `bx` the spheres'; the add line sits after the list, at
 -- `body.inner.row-<n>`). The new-agent flow uses
 -- `main.app.new.body.prompt.editor` for both its filter and message.
 -- `Sheets.field_path` names the focus target; `parse_focus` reads its event.
@@ -28,7 +28,7 @@ local Route = require("./route")
 local Sessions = require("./v_sessions")
 local U = require("./ui")
 local VQuick = require("./v_quick")
-local AreasEditor = require("./areas_editor")
+local SpheresEditor = require("./spheres_editor")
 local ModelPick = require("./model_pick")
 
 local Sheets = {}
@@ -45,9 +45,9 @@ export type Setting = { name: string, label: string, hint: string, default: bool
 -- then "consider a minimal set of tab groupings"). Each tab answers one
 -- question: Alerts, how and when Simul calls you; Replies, how it reads a
 -- turn and what happens when you answer; Display, what it shows and how it
--- looks on this screen; Projects, where projects live, which areas each
--- Focus shows and how large a start may be. Projects holds the areas
--- (lib/areas_editor.luau) and the Focus table (lib/focus_ui.luau), which
+-- looks on this screen; Projects, where projects live, which spheres each
+-- Focus shows and how large a start may be. Projects holds the spheres
+-- (lib/spheres_editor.luau) and the Focus table (lib/focus_ui.luau), which
 -- were tabs of their own.
 Sheets.PAGES = { "Alerts", "Replies", "Display", "Projects" }
 Sheets.ALERTS, Sheets.REPLIES, Sheets.DISPLAY, Sheets.PROJECTS = 1, 2, 3, 4
@@ -86,7 +86,7 @@ local SCOPE_NAMES: { [string]: string } = {
 	answer = "A dialog with the keys (⇥ on its card)",
 	editor = "Reply editor",
 	page = "A project's page",
-	focus = "Areas",
+	focus = "Spheres",
 }
 
 -- The settings rows: the toggles, then one per quick action and the line
@@ -111,7 +111,7 @@ function Sheets.dragged(ev: any): (string?, string?)
 	if (ev.act ~= "qa-drag" and ev.act ~= "bx-drag") or type(ev.value) ~= "number" or type(ev.item) ~= "string" then return nil, nil end
 	local row = tonumber(string.match(ev.item, "row%-(%d+)$"))
 	if row == nil then return nil, nil end
-	local first = if ev.act == "qa-drag" then #Sheets.SETTINGS else AreasEditor.LIST_ROW
+	local first = if ev.act == "qa-drag" then #Sheets.SETTINGS else SpheresEditor.LIST_ROW
 	local from = row - first
 	if from < 1 then return nil, nil end
 	return (if ev.act == "qa-drag" then "qa-place" else "bx-place"), from .. ":" .. (math.floor(ev.value) + 1)
@@ -142,7 +142,7 @@ function Sheets.page_named(name: string): number?
 end
 
 -- The open tab's cursor rows: its settings rows, then on Replies the quick
--- actions. The areas and the Focus table on Projects have no row cursor:
+-- actions. The spheres and the Focus table on Projects have no row cursor:
 -- their controls take taps and fields.
 function Sheets.page_bounds(ctx: C.ViewCtx): (number, number)
 	local sheet = ctx.ui.sheet
@@ -203,7 +203,7 @@ function Sheets.field_path(sheet: C.Sheet): string?
 	if field == "quick" then
 		return if extra.part == nil then nil else Sheets.row_path(sheet) .. ".r." .. extra.part .. ".editor"
 	elseif sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then
-		return AreasEditor.active_path(sheet)
+		return SpheresEditor.active_path(sheet)
 	end
 	return ModelPick.field_path(sheet)
 end
@@ -393,17 +393,17 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		table.insert(body, group("Quick actions"))
 		for _, node in VQuick.settings_page(ctx, sheet, extra, #Sheets.SETTINGS, touch(ctx)) do table.insert(body, node) end
 	elseif page == Sheets.PROJECTS then
-		table.insert(body, group("Areas"))
-		for _, node in AreasEditor.settings_page(ctx) do table.insert(body, node) end
+		table.insert(body, group("Spheres"))
+		for _, node in SpheresEditor.settings_page(ctx) do table.insert(body, node) end
 		table.insert(body, group("Focus"))
 		for _, node in require("./focus_ui").settings_page(ctx) do table.insert(body, node) end
 	end
 	-- While a quick action is edited the footer stops or saves the edit, so a
 	-- touch screen needs no ⏎; otherwise it closes the sheet.
-	local areas_field = page == Sheets.PROJECTS and AreasEditor.state(ctx.ui).field ~= nil
-	local areas_saving = page == Sheets.PROJECTS and AreasEditor.state(ctx.ui).saving.field ~= nil
+	local spheres_field = page == Sheets.PROJECTS and SpheresEditor.state(ctx.ui).field ~= nil
+	local spheres_saving = page == Sheets.PROJECTS and SpheresEditor.state(ctx.ui).saving.field ~= nil
 	local model_field = ModelPick.editing(sheet)
-	local editing_field = extra.field == "quick" or areas_field or model_field
+	local editing_field = extra.field == "quick" or spheres_field or model_field
 	local buttons: { any } = if editing_field
 		then {
 			U.button("cancel", "Cancel", "sheet-cancel", { caps = row_for("sheet-cancel", "sheet:settings") }),
@@ -411,16 +411,16 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			U.button("close", "Close", "settings-close", { class = "ar-pref-close" }),
 		}
 		else { U.button("close", "Close", "settings-close", { class = "ar-pref-close", caps = row_for("sheet-cancel", "sheet:settings") }) }
-	if areas_saving then
-		local save = U.button("save", "Save", nil, { class = "is-primary", title = "Saving areas" })
-		table.insert(save.c, 1, U.wait_spinner("Saving areas"))
+	if spheres_saving then
+		local save = U.button("save", "Save", nil, { class = "is-primary", title = "Saving spheres" })
+		table.insert(save.c, 1, U.wait_spinner("Saving spheres"))
 		if editing_field then buttons[2] = save else table.insert(buttons, 1, save) end
 	end
 	-- Only an open field says its keys (what esc does to the text you typed
 	-- is not visible). Browsing needs no words: the rows, tabs and Close say it.
 	local note = if extra.field == "quick"
 		then "⏎ save · ⇥ next field · esc cancel"
-		elseif areas_field then "⏎ save · esc cancel"
+		elseif spheres_field then "⏎ save · esc cancel"
 		elseif model_field then "↑↓ choose · ⏎ select · esc cancel"
 		else nil
 	if note ~= nil then table.insert(buttons, 1, U.text("ar-sheet-note", note, "note")) end
@@ -439,7 +439,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	-- A second copy of the tabs in the foot row, left of Close: shown only on
 	-- a phone, upright or on its side (sheets.css, kit C12 R3). A field's
 	-- Cancel and Save take that row while it is edited, so the copy goes.
-	if not editing_field and not areas_saving then
+	if not editing_field and not spheres_saving then
 		table.insert(buttons, 1, U.div("ar-pref-tabs ar-pref-foot-tabs", tabs, "tabs"))
 	end
 	local side = if touch(ctx) then "bottom" else "right"

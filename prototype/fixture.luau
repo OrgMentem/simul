@@ -136,6 +136,7 @@ type Message = { role: string, text: string }
 
 fixture.SCENARIOS = {
 	"baseline",
+	"policy",
 	"code",
 	"focus",
 	"crew-asks",
@@ -633,7 +634,7 @@ end
 -- Find's closed sessions (lib/archive.luau) in place of the host's index: the
 -- past sessions above with their canned first prompts, plus sessions the
 -- past look never lists: older ones, and folders with no project card. Under
--- the `focus` scenario they sit under its home (areas: @dev dev, @pim pim,
+-- the `focus` scenario they sit under its home (spheres: @dev dev, @pim pim,
 -- scratch none); the archive-only files resume as unknown sessions.
 local ARCHIVE: { { project: string, home: string, title: string, age: number, prompt: string } } = {
 	{ project = "ledger-app", home = "@dev/ledger-app", title = "Port the cron schedule to UTC", age = 14 * 86400, prompt = "The nightly cron runs at local time and skips a day at DST. Move it to UTC." },
@@ -964,7 +965,7 @@ end
 -- every case they draw: checks that fail or pass, a stale or failed probe,
 -- one never probed, and starts over and under a 24k budget. `above`: a
 -- context file in /work (the folder above every fixture project) that the
--- project's area would add; `own`: the project's own .omp/AGENTS.md.
+-- project's sphere would add; `own`: the project's own .omp/AGENTS.md.
 -- `seed`: what the host has when it starts (Probing.poll): ok, none or
 -- failed. `age` in days.
 local PROBES: { [string]: { seed: string, age: number?, above: string?, own: number?, shadowed: boolean?, lost: boolean?, orphans: number?, error: string? } } = {
@@ -1311,6 +1312,7 @@ type Spec = {
 	after: { string }?,
 	context: number?,
 	context_thresholds: C.ContextThresholds?,
+	sphere_policy: C.SpherePolicy?,
 	idle_summary: boolean?,
 	version: string?, -- the omp it runs
 	cache: CacheSpec?,
@@ -2446,6 +2448,15 @@ local function specs_of(name: string): { Spec }
 	local built: { Spec }
 	if name == "empty" then
 		built = {}
+	elseif name == "policy" then
+		built = baseline()
+		for _, spec in built do
+			if spec.pane == 9005 then
+				spec.sphere_policy = { state = "unavailable", reason = "invalid_file" }
+			elseif spec.pane == 9004 then
+				spec.sphere_policy = { state = "degraded", reason = "needs_restart" }
+			end
+		end
 	elseif name == "context-thresholds" then
 		built = {}
 		for i, example in {
@@ -3009,6 +3020,7 @@ function fixture.turns(now: number): C.Turns
 		if view.state == "waiting_input" then
 			facts.dialog = asked(spec)
 		end
+		if spec.sphere_policy ~= nil then facts.feed = { updated_at = now, sphere_policy = spec.sphere_policy } end
 		if (spec.pane >= 9214 and spec.pane <= 9217) or spec.feed == true then
 			local changed = mutations().cold[tostring(spec.pane)] or {}
 			local own = COMPACT_OWN[spec.pane]
@@ -3329,9 +3341,9 @@ function fixture.others(now: number): { C.Other }
 		return {
 			{ window = "2", needs = 2, working = 1, idle = 0, bar = false,
 				focus_agents = {
-					{ areas = { "dev" }, lane = "needs" },
-					{ areas = { "pim" }, lane = "needs" },
-					{ areas = {}, lane = "working" },
+					{ spheres = { "dev" }, lane = "needs" },
+					{ spheres = { "pim" }, lane = "needs" },
+					{ spheres = {}, lane = "working" },
 				},
 			},
 		}

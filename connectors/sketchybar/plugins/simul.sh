@@ -41,13 +41,13 @@
 #          It is the project, or the session title when another agent that is
 #          not cold needs you in the same project. The front app comes from
 #          $INFO on front_app_switched, else from lsappinfo.
-# Hidden:  no file, schema != 2, live false, queue empty, or `at` older than
+# Hidden:  no file, schema != 3, live false, queue empty, or `at` older than
 #          STALE_AFTER: the plugin rewrites the file at least every minute, so
 #          an old file means its window stopped. It stays while Tern is the
 #          front app: the pill does not hide while you work in Tern.
 # Broken:  the pill is hidden as for no file, and a line on stderr (SketchyBar's
 #          log) says why, once per problem: jq missing, the file there but not
-#          readable, not JSON, or not schema 2. It names the file and how to
+#          readable, not JSON, or not schema 3. It names the file and how to
 #          align export_dir with SIMUL_STATE. A missing file is quiet: Simul
 #          may not have written one yet, and a writer in another folder looks
 #          the same.
@@ -130,7 +130,7 @@ def until_drop($left; $ttl):
   | if $h <= $line_min then $left
     else $left - ($h - 0.5 - $line_min) * $ttl / ($line_max - $line_min) end;
 (now | floor) as $now
-| if (type != "object") or .schema != 2
+| if (type != "object") or .schema != 3
   then "invalid"
   elif (.live | type) != "boolean"
   then "invalid"
@@ -242,9 +242,9 @@ elif [[ -r "$FILE" ]]; then
         case "${out%%$'\n'*}" in
         on | off) diagnose ok ;;
         *)
-            # "invalid" (not an object, schema other than 2, no `at` or `queue`)
+            # "invalid" (not an object, schema other than 3, no `at` or `queue`)
             # or nothing at all (an empty file).
-            diagnose "invalid:$FILE" "$FILE is not an attention.json of schema 2 (update the Tern plugin or this script, or $ALIGN)"
+            diagnose "invalid:$FILE" "$FILE is not an attention.json of schema 3 (update the Tern plugin or this script, or $ALIGN)"
             out=off
             ;;
         esac

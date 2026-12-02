@@ -9,14 +9,14 @@ mkdir -p "$work/config/simul" "$work/lib" "$work/tests/helpers"
 cp lib/*.luau "$work/lib/"
 cp cache.luau "$work/"
 cp tests/helpers/fake_ui.luau "$work/tests/helpers/"
-reg=$work/config/simul/areas.json
+reg=$work/config/simul/spheres.json
 cat > "$reg" <<'JSON'
-{"version":1,"owner":"tools","areas":[{"name":"dev","paths":["~/dev"],"allow":["g"],"deny":["l"],"projects_folder":false,"from":"pattern","unknown":{"x":2}},{"name":"pim","paths":["~/pim"],"modes":["Personal"]}],"restricted":{"g":{}},"deny":{"l":{}},"editors":{"simul":{"seeded":1}},"unknown_top":[2,1]}
+{"version":2,"owner":"tools","spheres":[{"name":"dev","projects_folder":"~/dev","allow":["g"],"deny":["l"],"projects_folder":false,"from":"pattern","unknown":{"x":2}},{"name":"pim","projects_folder":"~/pim","modes":["Personal"]}],"lists":{"g":{"restricted":true,"items":[]},"l":{"items":[]}},"editors":{"simul":{"seeded":1}},"unknown_top":[2,1]}
 JSON
 cp "$reg" "$work/original.json"
 cat > "$work/tap.luau" <<'LUA'
 local F = require("./lib/focus_ui")
-local B = require("./lib/areas_editor")
+local B = require("./lib/spheres_editor")
 local U = require("./lib/ui")
 local Fake = require("./tests/helpers/fake_ui")
 local data = require("./data")
@@ -27,7 +27,7 @@ B.use({getenv=function(k) return ({HOME="/Users/fixture",XDG_CONFIG_HOME=data.co
  now=function() return 1 end,plugin_dir=data.root,
  fs={exists=function(p) return files[p]~=nil end,read=function(p) return files[p] end,write=function(p,t) files[p]=t end,mkdir=function() end,remove=function(p) files[p]=nil end},
  run=function(argv,opts,_cb)
-  assert(argv[2]==data.root.."/tools/areas-write.sh" and argv[3]==data.path and argv[6]=="present")
+  assert(argv[2]==data.root.."/tools/spheres-write.sh" and argv[3]==data.path and argv[6]=="present")
   assert(opts.stdin==data.text)
   ran=true
   print(files[argv[5]])
@@ -60,17 +60,17 @@ PY
 for action in add remove; do
   cp "$reg" "$work/expected"
   prepare false > "$work/next"
-  bash tools/areas-write.sh "$reg" "$reg.lock" "$work/next" present < "$work/expected"
+  bash tools/spheres-write.sh "$reg" "$reg.lock" "$work/next" present < "$work/expected"
   python3 - "$reg" "$work/original.json" "$action" <<'PY'
 import json,sys
 from collections import OrderedDict
 path,original,action=sys.argv[1:]
 a=json.load(open(path),object_pairs_hook=OrderedDict)
 b=json.load(open(original),object_pairs_hook=OrderedDict)
-if action=='add': assert a['areas'][0].pop('modes')==['Work']
-else: assert 'modes' not in a['areas'][0]
+if action=='add': assert a['spheres'][0].pop('modes')==['Work']
+else: assert 'modes' not in a['spheres'][0]
 assert a==b, 'tap must preserve every other key and its order'
-assert list(a)==list(b) and list(a['areas'][0])==list(b['areas'][0])
+assert list(a)==list(b) and list(a['spheres'][0])==list(b['spheres'][0])
 print('ok real matrix tap '+action)
 PY
 done

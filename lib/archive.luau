@@ -122,7 +122,7 @@ function Archive.lookup(file: string): Entry?
 	return entries[file]
 end
 
--- The folders the sessions ran in, each once (the areas need them).
+-- The folders the sessions ran in, each once (the spheres need them).
 local folders_memo: { rev: number, out: { string } }? = nil
 function Archive.folders(): { string }
 	if folders_memo ~= nil and folders_memo.rev == revision then

@@ -243,7 +243,7 @@ local ALLOW = {
 	{ surface = "page-edit", act = "page-key", keys = edit_keys,
 		reason = "The logo path field accepts ordinary typing and caret/editing keys." },
 	{ surface = "focus", act = "fc-type", keys = edit_keys,
-		reason = "The areas panel forwards ordinary typing and backspace to the search field." },
+		reason = "The spheres panel forwards ordinary typing and backspace to the search field." },
 	{ surface = "new", act = "new-backspace", keys = { backspace = true },
 		reason = "A nonempty first message deletes text; KEYS advertises Back only while the message is empty." },
 

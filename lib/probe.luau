@@ -154,8 +154,8 @@ function Probe.short(full: string, folder: string): string
 end
 
 -- Paths in a folder that bring a new agent skills, rules, MCP servers or
--- extensions through omp's project discovery or the bundle code in agent-areas/.
--- The bundle is the area folder's `.agents`. A bare `.agents/bin` or
+-- extensions through omp's project discovery or the bundle code in spheres/.
+-- The bundle is the sphere folder's `.agents`. A bare `.agents/bin` or
 -- `.omp/AGENTS.md` is not one.
 Probe.CONFIG = {
 	".agents/skills", ".agents/rules", ".agents/mcp.json", ".agents/extensions",
@@ -176,10 +176,10 @@ end
 -- The start in three parts (0.198.0, the Context layer and the budget check):
 -- `shared` what every project starts with, `above` what the folders above add,
 -- `own` what the project adds. Context files go by where they live: inside
--- `cwd` is `own`, in a folder above it (an area's or a parent folder's
+-- `cwd` is `own`, in a folder above it (a sphere's or a parent folder's
 -- AGENTS.md, also in its `.omp` or `.claude`) is `above`. Since 0.203.0
 -- `shared` is the baseline, the start of an empty folder; the rest (skills, MCP
--- servers and rules from the folder's own config or an area's bundle) is `own`
+-- servers and rules from the folder's own config or a sphere's bundle) is `own`
 -- when the folder has config of its own, else `above`. A probe without a
 -- baseline counts all of the rest as `shared`, as before. Nil without a
 -- total. Estimates, as the parts are (above).

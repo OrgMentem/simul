@@ -12,12 +12,12 @@ end
 local list = copy(sample.list)
 list.focus = {mode="Work", view={"dev"}, how="mode"}
 list.focus_home = "/test"
-list.focus_areas_file = '{"version":1,"areas":[{"name":"dev","paths":["/work"]},{"name":"pim","paths":["/personal"]},{"name":"oss","paths":["/oss"]}]}'
-for _, a in list.agents do a.areas = if a.pane == 101 then {"dev"} else {"pim"} end
-list.agents[1].areas = {}
-list.folder_areas = {["/work/place"]={"dev"}, ["/personal/place"]={"pim"}}
+list.focus_spheres_file = '{"version":2,"spheres":[{"name":"dev","projects_folder":"/work"},{"name":"pim","projects_folder":"/personal"},{"name":"oss","projects_folder":"/oss"}]}'
+for _, a in list.agents do a.spheres = if a.pane == 101 then {"dev"} else {"pim"} end
+list.agents[1].spheres = {}
+list.folder_spheres = {["/work/place"]={"dev"}, ["/personal/place"]={"pim"}}
 list.places = {{name="work",cwd="/work/place"},{name="personal",cwd="/personal/place"}}
-list.facts.others = {{window="other",needs=1,working=0,idle=0,focus_agents={{lane="needs",areas={"dev"}},{lane="needs",areas={"pim"}}}}}
+list.facts.others = {{window="other",needs=1,working=0,idle=0,focus_agents={{lane="needs",spheres={"dev"}},{lane="needs",spheres={"pim"}}}}}
 local past = {["/work/past"]={{file="dev.jsonl"}},["/personal/past"]={{file="pim.jsonl"}}}
 local layers = {repos={{n="work",c="/work/repo"},{n="personal",c="/personal/repo"}}}
 local function roster()
@@ -27,7 +27,7 @@ local r, second = roster(), roster()
 local function refresh(target) Search.refresh(target or r,past,layers,sample.now,true) end
 refresh(); refresh(second)
 check("follow resolves before projection",r.focus_view.kind=="follow" and #r.focus_scope.agents==2 and r.focus_scope.agents[1].pane==102 and #r.focus_scope.places==1)
-check("follow file identity",r.focus_view.file==list.focus and r.focus_view.areas==list.focus.view)
+check("follow file identity",r.focus_view.file==list.focus and r.focus_view.spheres==list.focus.view)
 r.focus_override={all=true}; refresh()
 check("All returns raw list itself",r.focus_scope==list and Search.current(r,sample.now)==list)
 check("All restores earlier past and layer projections",r.focus_past==past and r.focus_layers==layers)
@@ -35,21 +35,21 @@ check("All restores other-window totals separately",r.focus_others[1].needs==2 a
 check("another roster still follows",second.focus_view.kind=="follow" and #second.focus_scope.agents==2)
 r.ui.search.text="Publish"; refresh()
 check("All searches raw agents",#r.filtered.list.agents==1)
-r.ui.search.text=""; r.focus_override={areas={"pim"}}; refresh()
-check("Choose uses its own areas, plus the no-area agent",r.focus_view.kind=="choose" and #r.focus_scope.agents==9 and #r.focus_scope.places==1 and r.focus_scope.places[1].name=="personal")
+r.ui.search.text=""; r.focus_override={spheres={"pim"}}; refresh()
+check("Choose uses its own spheres, plus the no-sphere agent",r.focus_view.kind=="choose" and #r.focus_scope.agents==9 and #r.focus_scope.places==1 and r.focus_scope.places[1].name=="personal")
 check("Choose projects past and layers",r.focus_past["/work/past"]==nil and r.focus_past["/personal/past"]~=nil and #r.focus_layers.repos==1 and r.focus_layers.repos[1].n=="personal")
 check("Choose hidden checks",Search.Focus.hidden(r,101) and not Search.Focus.hidden(r,104) and not Search.Focus.hidden(r,102))
 check("raw focus untouched",list.focus.mode=="Work" and table.concat(list.focus.view,",")=="dev" and #list.agents==10)
-r.focus_override={areas={}}; refresh()
-check("empty Choose hides every area agent",#r.focus_scope.agents==1 and r.focus_scope.agents[1].pane==102 and #r.focus_layers.repos==0 and next(r.focus_past)==nil)
+r.focus_override={spheres={}}; refresh()
+check("empty Choose hides every sphere agent",#r.focus_scope.agents==1 and r.focus_scope.agents[1].pane==102 and #r.focus_layers.repos==0 and next(r.focus_past)==nil)
 r.focus_override={all=true}; list.focus={mode="Personal",view={"pim"},how="mode"}; refresh()
 check("mode change ends override",r.focus_override==nil and r.focus_view.kind=="follow")
 r.focus_override={all=true}; list.focus={view=nil,how="none"}; refresh()
 check("mode to none ends override",r.focus_override==nil)
 r.focus_override={all=true}; list.focus={mode="Work",view={"dev"},how="mode"}; refresh()
 check("none to mode ends override",r.focus_override==nil)
-r.focus_override={areas={"pim"}}; list.focus={mode="Work",view={"oss"},how="mode",at=22,by="changed",looks={}}; refresh()
-check("mapping and metadata changes keep Choose",r.focus_override~=nil and r.focus_view.kind=="choose" and r.focus_view.areas[1]=="pim")
+r.focus_override={spheres={"pim"}}; list.focus={mode="Work",view={"oss"},how="mode",at=22,by="changed",looks={}}; refresh()
+check("mapping and metadata changes keep Choose",r.focus_override~=nil and r.focus_view.kind=="choose" and r.focus_view.spheres[1]=="pim")
 list.focus={mode="Work",view=nil,how="domains",direct={"missing"},unknown={"missing"}}; refresh()
 check("direct list added ends override",r.focus_override==nil)
 check("unknown direct focus retains reason and names",r.focus_scope==list and r.focus_view.how=="domains" and r.focus_view.unknown[1]=="missing")
@@ -90,14 +90,14 @@ check("All remembers follow set",r.focus_override.before[1]=="dev")
 act("focus-all")
 check("repeated All retains remembered set",r.focus_override.before[1]=="dev")
 act("focus-choose")
-check("Choose restores follow through All",table.concat(r.focus_view.areas,",")=="dev")
-act("focus-area","pim"); act("focus-all"); act("focus-choose")
-check("Choose restores earlier Choose",table.concat(r.focus_view.areas,",")=="dev,pim")
-act("focus-area","dev"); act("focus-area","pim"); act("focus-all"); act("focus-choose")
-check("Choose restores remembered empty set",#r.focus_view.areas==0)
+check("Choose restores follow through All",table.concat(r.focus_view.spheres,",")=="dev")
+act("focus-sphere","pim"); act("focus-all"); act("focus-choose")
+check("Choose restores earlier Choose",table.concat(r.focus_view.spheres,",")=="dev,pim")
+act("focus-sphere","dev"); act("focus-sphere","pim"); act("focus-all"); act("focus-choose")
+check("Choose restores remembered empty set",#r.focus_view.spheres==0)
 act("focus-follow"); r.list.focus={how="none"}; refresh(); act("focus-all"); act("focus-choose")
-check("plain All initializes every areas file area",table.concat(r.focus_view.areas,",")=="dev,pim,oss")
-check("Choose never includes no area",not table.find(r.focus_view.areas,""))
+check("plain All initializes every spheres file sphere",table.concat(r.focus_view.spheres,",")=="dev,pim,oss")
+check("Choose never includes no sphere",not table.find(r.focus_view.spheres,""))
 for _,ending in {"mode","direct","follow","off","reload"} do
 	r.list.focus={mode="Work",view={"dev"},how="mode"}; refresh()
 	act("focus-all")
@@ -109,35 +109,35 @@ for _,ending in {"mode","direct","follow","off","reload"} do
 	else r=roster(); refresh() end
 	check(ending.." clears remembered override",r.focus_override==nil)
 	act("focus-choose")
-	check(ending.." Choose starts from current follow",Search.Focus.same(r.focus_view.areas,r.list.focus.view))
+	check(ending.." Choose starts from current follow",Search.Focus.same(r.focus_view.spheres,r.list.focus.view))
 end
 
 -- follow_focus off (0.233.0): All by default, no Follow Focus, and the
 -- Focus no longer ends All or Choose. The window sends view = nil and
--- keeps the Focus's areas in `mapped`.
+-- keeps the Focus's spheres in `mapped`.
 local FC = require("../lib/focus_controls")
 r=roster(); r.list.focus={mode="Work",view={"dev"},how="mode"}; refresh()
-r.focus_override={areas={"pim"}}; refresh()
+r.focus_override={spheres={"pim"}}; refresh()
 r.settings.follow_focus=false
 check("turning following off ends the override",Search.current(r,sample.now)==list and r.focus_override==nil)
-check("off starts at All with every agent",r.focus_view.kind=="all" and r.focus_view.areas==nil and r.focus_scope==list)
+check("off starts at All with every agent",r.focus_view.kind=="all" and r.focus_view.spheres==nil and r.focus_scope==list)
 check("off still offers Follow Focus (the roster turns following on when it is picked)",table.concat((FC.parts(r.focus_view)),",")=="follow,all,choose")
 check("off, the view refuses a follow until the setting is on",not Search.Focus.change(r,"focus-follow"))
 r.list.focus={mode="Work",view=nil,mapped={"dev"},how="mode"}; refresh()
-check("off ignores the Focus's areas",r.focus_view.kind=="all" and r.focus_scope==list)
-act("focus-area","pim")
-check("off: a toggle starts Choose",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")=="dev,oss")
+check("off ignores the Focus's spheres",r.focus_view.kind=="all" and r.focus_scope==list)
+act("focus-sphere","pim")
+check("off: a toggle starts Choose",r.focus_view.kind=="choose" and table.concat(r.focus_view.spheres,",")=="dev,oss")
 act("focus-toggle-all")
 check("off: e goes to All and remembers Choose",r.focus_view.kind=="all" and table.concat(r.focus_override.before,",")=="dev,oss")
 act("focus-toggle-all")
-check("off: e comes back to that Choose, not to Follow Focus",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")=="dev,oss")
+check("off: e comes back to that Choose, not to Follow Focus",r.focus_view.kind=="choose" and table.concat(r.focus_view.spheres,",")=="dev,oss")
 r.list.focus={mode="Personal",view=nil,mapped={"pim"},how="mode"}; refresh()
-check("off: a Focus change keeps Choose",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")=="dev,oss")
+check("off: a Focus change keeps Choose",r.focus_view.kind=="choose" and table.concat(r.focus_view.spheres,",")=="dev,oss")
 r.list.focus={view=nil,how="none"}; refresh()
 check("off: the Focus ending keeps Choose",r.focus_view.kind=="choose")
 r.list.focus={mode="Personal",view=nil,mapped={"pim"},how="mode"}; refresh()
 r.settings.follow_focus=true; Search.current(r,sample.now)
-check("back on ends Choose and follows the mapped areas before the next poll",r.focus_override==nil and r.focus_view.kind=="follow" and table.concat(r.focus_view.areas,",")=="pim")
+check("back on ends Choose and follows the mapped spheres before the next poll",r.focus_override==nil and r.focus_view.kind=="follow" and table.concat(r.focus_view.spheres,",")=="pim")
 check("on: Follow Focus is a part again",table.concat((FC.parts(r.focus_view)),",")=="follow,all,choose")
 local simul = require("../simul")
 check("follow_focus is on by default; a stored false and a toggle turn it off",simul.settings(nil).follow_focus==true and simul.settings({}).follow_focus==true
@@ -145,17 +145,17 @@ check("follow_focus is on by default; a stored false and a toggle turn it off",s
 
 -- 0.234.0: a Focus change that ends Choose is kept for "Stop following Focus".
 r=roster(); r.list.focus={mode="Work",view={"dev"},how="mode"}; refresh()
-act("focus-area","pim")
-local chosen=table.concat(r.focus_view.areas,",")
+act("focus-sphere","pim")
+local chosen=table.concat(r.focus_view.spheres,",")
 r.list.focus={mode="Personal",view={"pim"},how="mode"}; refresh()
-check("a Focus change keeps the Choose it ended",r.focus_view.kind=="follow" and r.focus_ended~=nil and r.focus_ended.mode=="Personal" and table.concat(r.focus_ended.override.areas,",")==chosen)
+check("a Focus change keeps the Choose it ended",r.focus_view.kind=="follow" and r.focus_ended~=nil and r.focus_ended.mode=="Personal" and table.concat(r.focus_ended.override.spheres,",")==chosen)
 local ended=r.focus_ended
 r.settings.follow_focus=false; Search.current(r,sample.now)
 check("turning following off drops the record",r.focus_ended==nil and r.focus_view.kind=="all")
 Search.Focus.stop(r,ended); Search.current(r,sample.now)
-check("stop gives the ended Choose back with following off",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")==chosen and not r.focus_view.follow)
+check("stop gives the ended Choose back with following off",r.focus_view.kind=="choose" and table.concat(r.focus_view.spheres,",")==chosen and not r.focus_view.follow)
 r.list.focus={mode="Work",view=nil,mapped={"dev"},how="mode"}; refresh()
-check("and the next Focus change keeps it",r.focus_view.kind=="choose" and table.concat(r.focus_view.areas,",")==chosen)
+check("and the next Focus change keeps it",r.focus_view.kind=="choose" and table.concat(r.focus_view.spheres,",")==chosen)
 r.settings.follow_focus=true; refresh()
 r.list.focus={mode="Personal",view={"pim"},how="mode"}; refresh()
 check("a Focus change with nothing picked records nothing",r.focus_ended==nil)

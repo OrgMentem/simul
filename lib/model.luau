@@ -64,15 +64,10 @@ local function tbl(v: any): { [any]: any }?
 	return nil
 end
 
-local function read_areas(v: any): { string }?
+local function read_spheres(v: any): { string }?
 	if type(v) ~= "table" then return nil end
-	local out: { string } = {}
-	for _, name in ipairs(v) do
-		if type(name) == "string" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_%-]*$") then
-			table.insert(out, name)
-		end
-	end
-	return out
+	local name = v[1]
+	return if type(name) == "string" and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_%-]*$") then { name } else {}
 end
 
 -- role -> model selector (C.Agent.role_overrides); bad entries are dropped.
@@ -460,7 +455,8 @@ local function read_agent(v: any): C.Agent?
 		title = title,
 		project = project,
 		home = str(t.home),
-		areas = if t.areas ~= nil then read_areas(t.areas) else nil,
+		spheres = read_spheres(t.spheres),
+		sphere_policy = C.read_sphere_policy(t.sphere_policy),
 		cwd = cwd,
 		session = num(t.session),
 		program = str(t.program),
@@ -520,22 +516,22 @@ local function read_agent(v: any): C.Agent?
 	}
 end
 
-function Model.read_focus_agents(raw: any): { { areas: { string }, lane: C.Lane } }?
+function Model.read_focus_agents(raw: any): { { spheres: { string }, lane: C.Lane } }?
 	if type(raw) ~= "table" then return nil end
-	local out: { { areas: { string }, lane: C.Lane } } = {}
+	local out: { { spheres: { string }, lane: C.Lane } } = {}
 	for _, row in raw do
 		if type(row) == "table" and LANES[row.lane] then
-			table.insert(out, { areas = read_areas(row.areas) or {}, lane = row.lane :: C.Lane })
+			table.insert(out, { spheres = read_spheres(row.spheres) or {}, lane = row.lane :: C.Lane })
 		end
 	end
 	return out
 end
 
-local function read_folder_areas(raw: any): { [string]: { string } }?
+local function read_folder_spheres(raw: any): { [string]: { string } }?
 	if type(raw) ~= "table" then return nil end
 	local out = {}
 	for folder, names in raw do
-		if type(folder) == "string" then out[folder] = read_areas(names) end
+		if type(folder) == "string" then out[folder] = read_spheres(names) end
 	end
 	return out
 end
@@ -701,9 +697,9 @@ function Model.read(raw: any): C.List?
 		agents = agents,
 		crews = crews,
 		focus = if t.focus ~= nil then C.read_focus(t.focus) else nil,
-		focus_areas_file = if t.focus ~= nil then str(t.focus_areas_file) else nil,
+		focus_spheres_file = if t.focus ~= nil then str(t.focus_spheres_file) else nil,
 		focus_home = if t.focus ~= nil then str(t.focus_home) else nil,
-		folder_areas = if t.focus ~= nil then read_folder_areas(t.folder_areas) else nil,
+		folder_spheres = if t.focus ~= nil then read_folder_spheres(t.folder_spheres) else nil,
 		facts = {
 			counts = counts,
 			in_crews = in_crews,
@@ -1190,6 +1186,18 @@ local function common_cwd(agents: { C.Agent }): string?
 	return best
 end
 
+-- Use the display sphere of the folder that the project card represents.
+-- A live remote agent does not inherit the membership of a local folder.
+function Model.project_sphere(project: Project, folders: { [string]: { string } }?): string?
+	local cwd = project.cwd
+	if cwd == nil then return nil end
+	for _, agent in project.agents do
+		if (agent.home or agent.cwd) == cwd then return if agent.spheres ~= nil then agent.spheres[1] else nil end
+	end
+	local membership = if folders ~= nil then folders[cwd] else nil
+	return if membership ~= nil then membership[1] else nil
+end
+
 -- `dir`: the folder of a place or chosen repository with no agent.
 local function make_project(name: string, agents: { C.Agent }, dir: string?): Project
 	local project: Project = {
@@ -1240,7 +1248,7 @@ function Model.named_repos(list: C.List, repos: { C.LayerRepo }): { C.LayerRepo 
 		taken[place.name], folders[place.cwd] = true, true
 	end
 
-	-- Folder order, not area or discovery order, decides who keeps a shared name.
+	-- Folder order, not sphere or discovery order, decides who keeps a shared name.
 	local ordered = table.clone(repos)
 	table.sort(ordered, function(a: C.LayerRepo, b: C.LayerRepo): boolean
 		return if a.c == b.c then a.n < b.n else a.c < b.c

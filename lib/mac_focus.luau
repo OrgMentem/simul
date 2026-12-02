@@ -19,7 +19,7 @@
 -- wins; a missing date sorts last. That is a deterministic policy, not a
 -- proved Apple rule. Wrong types count as absent.
 --
--- The result is focus file text (version 1, `by` "this Mac", no `at`), so
+-- The result is focus file text (version 2, `by` "this Mac", no `at`), so
 -- lib/focus.luau reads it exactly as a written focus file. A read or parse
 -- that fails after a good one keeps the good one: Apple may be mid-write,
 -- and a 3 s flash of "no Focus" would show every agent.
@@ -97,7 +97,7 @@ end
 -- Focus file text for a snapshot.
 function M.text(s: Snapshot): string
 	local root = J.obj()
-	J.set(root, "version", J.num(1))
+	J.set(root, "version", J.num(2))
 	J.set(root, "mode", s.mode or J.null)
 	J.set(root, "modes", J.arr(table.clone(s.modes) :: { any }))
 	local looks = J.obj()

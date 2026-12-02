@@ -78,7 +78,7 @@ while [ "$i" -lt "$count" ]; do
 		tries=$((tries + 1))
 		t0=$(date +%s)
 		jq -n --argjson vec "$vec" --argjson now "$t0" '{
-			schema: 2, live: true, at: $now, active: null,
+			schema: 3, live: true, at: $now, active: null,
 			queue: [{
 				pane: 1, project: "ledger-app", title: null, state: $vec.state,
 				deadline: (if $vec.left == null then null else $now + $vec.left end),

@@ -1,13 +1,13 @@
 --!nonstrict
--- The real poll's area/focus step, with injected files, then its consumers.
+-- The real poll's sphere/focus step, with injected files, then its consumers.
 local F = require("../lib/focus")
-local Areas = require("../lib/areas")
+local Spheres = require("../lib/spheres")
 local simul = require("../simul")
 local W = require("../lib/wmodel")
 local Model = require("../lib/model")
 local json = { null = newproxy(), array = function(t) return t or {} end }
 local home = "/Users/u"
-local areas_file = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'
+local spheres_file = '{"version":2,"spheres":[{"name":"dev","projects_folder":"~/@dev","modes":["Work"]},{"name":"oss","auto_adds":[{"kind":"folder","value":"~/@dev/rumen"}],"modes":["Work"]}]}'
 local reads, calls, clock = 0, 0, 0
 local focus_reads = 0
 local focus_text = '{"version":1,"mode":"Work","modes":["Work","Personal"],"looks":{"Work":{"symbol":"briefcase.fill"}},"by":"test","at":42}'
@@ -18,14 +18,14 @@ local io = {
 			focus_reads += 1
 			return assert(focus_text, "absent")
 		end
-		assert(path == "/tmp/focus-test/config/simul/areas.json", path)
+		assert(path == "/tmp/focus-test/config/simul/spheres.json", path)
 		reads += 1
-		return areas_file
+		return spheres_file
 	end },
 	now = function() return clock end,
 }
-local which = Areas.which
-Areas.which = function(...)
+local which = Spheres.which
+Spheres.which = function(...)
 	calls += 1
 	return which(...)
 end
@@ -43,54 +43,54 @@ agents[1].cwd, agents[1].home = wt, main
 local function build(on)
 	simul.place(agents, 100)
 	local snapshot = if on then F.current else nil
-	return W.build({window="main", gen="g", now=100, agents=agents, queue=simul.attention(agents, 100), others={}, areas=if snapshot ~= nil then snapshot.areas else nil, focus=if snapshot ~= nil then snapshot.focus else nil})
+	return W.build({window="main", gen="g", now=100, agents=agents, queue=simul.attention(agents, 100), others={}, spheres=if snapshot ~= nil then snapshot.spheres else nil, focus=if snapshot ~= nil then snapshot.focus else nil})
 end
 assert(reads == 0 and calls == 0 and F.current == nil, "no IO before the first poll")
-assert(build(false).agents[1].areas == nil)
+assert(build(false).agents[1].spheres == nil)
 F.poll(agents, io, locals)
 assert(calls == 30, "first poll: 30 distinct anchors")
-for _, a in agents do assert(F.current.areas[a.pane] ~= nil, "new agents and the snapshot commit as a pair") end
+for _, a in agents do assert(F.current.spheres[a.pane] ~= nil, "new agents and the snapshot commit as a pair") end
 assert(focus_reads == 1 and F.current.focus.mode == "Work" and F.current.focus.source == "file")
 assert(F.current.focus.by == "test" and F.current.focus.at == 42 and #F.current.focus.known == 2)
 assert(F.current.focus.looks.Work.symbol == "briefcase.fill")
-assert(table.concat(F.current.areas[1], ",") == "oss,dev", "linked worktree uses its main checkout")
+assert(table.concat(F.current.spheres[1], ",") == "oss", "linked worktree uses the display sphere of its main checkout")
 local first = build(true)
 -- The poll exports before publishing. A file change between those consumers
 -- must not trigger a second read or give the roster another value.
 local snapshot = F.current
-local queue = simul.queue_entries(agents, 100, snapshot.areas)
+local queue = simul.queue_entries(agents, 100, snapshot.spheres)
 local exported = simul.attention_json(simul.attention_file(queue, true, 100, nil, snapshot.focus), json)
 local saved_text = focus_text
 focus_text = '{"version":1,"mode":"Personal"}'
 local same_poll = build(true)
 assert(same_poll.focus == snapshot.focus and exported.focus.mode == same_poll.focus.mode)
 assert(table.concat(exported.focus.view, ",") == table.concat(same_poll.focus.view, ","))
-assert(table.concat(exported.queue[1].areas, ",") == table.concat(snapshot.areas[exported.queue[1].pane], ","))
+assert(table.concat(exported.queue[1].spheres, ",") == table.concat(snapshot.spheres[exported.queue[1].pane], ","))
 assert(focus_reads == 1)
 focus_text = saved_text
 assert(simul.file_key(exported) == simul.queue_key(queue, nil, snapshot.focus))
 assert(simul.attention_file(queue, false, 100, nil, snapshot.focus).focus == nil)
 local key = W.key(first)
 local decoded = Model.read(first)
-assert(table.concat(decoded.agents[1].areas, ",") == "oss,dev")
+assert(table.concat(decoded.agents[1].spheres, ",") == "oss")
 assert(decoded.focus.mode == "Work" and decoded.focus.by == "test" and decoded.focus.looks.Work.symbol == "briefcase.fill")
 do
-	assert(exported.schema == 2 and exported.queue[1].domains == nil, "export carries areas, never domains")
+	assert(exported.schema == 3 and exported.queue[1].domains == nil, "export carries spheres, never domains")
 	assert(first.agents[1].domains == nil and first.focus_registry == nil and first.folder_domains == nil, "raw list has no old fields")
 	local summary = W.summary(first)
-	assert(summary.focus_agents[1].areas ~= nil and summary.focus_agents[1].domains == nil, "summary carries only areas")
+	assert(summary.focus_agents[1].spheres ~= nil and summary.focus_agents[1].domains == nil, "summary carries only spheres")
 	local raw = table.clone(first)
 	raw.agents = {table.clone(first.agents[1])}
-	raw.agents[1].domains, raw.agents[1].areas = {"old"}, nil
-	raw.focus_registry, raw.focus_areas_file = areas_file, nil
-	raw.folder_domains, raw.folder_areas = {["/old"]={"old"}}, nil
+	raw.agents[1].domains, raw.agents[1].spheres = {"old"}, nil
+	raw.focus_registry, raw.focus_spheres_file = spheres_file, nil
+	raw.folder_domains, raw.folder_spheres = {["/old"]={"old"}}, nil
 	raw.facts = table.clone(first.facts)
 	raw.facts.others = {{window="old",needs=1,working=0,idle=0,focus_agents={{lane="needs",domains={"old"}}}}}
 	local refused = Model.read(raw)
-	assert(refused.agents[1].areas == nil and refused.agents[1].domains == nil, "reader refuses old agent field")
-	assert(refused.focus_areas_file == nil and refused.focus_registry == nil, "reader refuses old file field")
-	assert(refused.folder_areas == nil and refused.folder_domains == nil, "reader refuses old folder field")
-	assert(#refused.facts.others[1].focus_agents[1].areas == 0 and refused.facts.others[1].focus_agents[1].domains == nil, "reader refuses old summary field")
+	assert(refused.agents[1].spheres == nil and refused.agents[1].domains == nil, "reader refuses old agent field")
+	assert(refused.focus_spheres_file == nil and refused.focus_registry == nil, "reader refuses old file field")
+	assert(refused.folder_spheres == nil and refused.folder_domains == nil, "reader refuses old folder field")
+	assert(#refused.facts.others[1].focus_agents[1].spheres == 0 and refused.facts.others[1].focus_agents[1].domains == nil, "reader refuses old summary field")
 	print("ok raw transport and export refuse every old field")
 end
 clock += 3000
@@ -113,21 +113,21 @@ assert(rendered ~= nil and focus_reads == 2 and calls == 30, "one real lane rend
 assert(calls == 30, "render model: zero which calls")
 locals[2] = nil
 F.poll(agents, io, locals)
-assert(#F.current.areas[2] == 0, "remote path cannot match this Mac's areas file")
+assert(#F.current.spheres[2] == 0, "remote path cannot match this Mac's spheres file")
 clock += 3000
-areas_file = '{"version":1,"areas":[]}'
+spheres_file = '{"version":2,"spheres":[]}'
 F.poll(agents, io, locals)
-assert(calls == 59 and #F.current.areas[1] == 0, "areas file change clears all local anchor results")
+assert(calls == 30 and #F.current.spheres[1] == 0, "an empty spheres file clears the old matches without checking folders")
 local remote = table.clone(first)
 remote.window = "other"
 remote.agents = {table.clone(first.agents[1])}
 remote.agents[1].pane = 99
 local merged = W.merge(build(true), {remote}, 100)
 for _, a in merged.agents do
-	if a.pane == 99 then assert(table.concat(a.areas, ",") == "oss,dev") end
+	if a.pane == 99 then assert(table.concat(a.spheres, ",") == "oss") end
 end
 local off_merged = W.merge(build(false), {remote}, 100)
-for _, a in off_merged.agents do assert(a.areas == nil, "a list built before its first poll drops another window's old area data") end
+for _, a in off_merged.agents do assert(a.spheres == nil, "a list built before its first poll drops another window's old sphere data") end
 assert(off_merged.focus == nil)
 assert(focus_reads == 4)
 focus_text = "not JSON"
@@ -140,7 +140,7 @@ assert(F.current.focus.view == nil and focus_reads == 6)
 assert(F.current.focus.source == nil and F.current.focus.blocked == "absent" and Model.read(build(true)).focus.source == nil, "no focus file: no source, in the roster too")
 focus_text = '{"version":1,"mode":"Personal"}'
 assert(F.path(function(k) return ({HOME="/Users/real", SIMUL_FIXTURE="1"})[k] end) == nil)
-areas_file = '{"version":1,"areas":[{"name":"dev","paths":["~/@dev"],"modes":["Work"]},{"name":"oss","paths":["~/@dev/rumen"],"projects_folder":false,"modes":["Work"]}]}'
+spheres_file = '{"version":2,"spheres":[{"name":"dev","projects_folder":"~/@dev","modes":["Work"]},{"name":"oss","auto_adds":[{"kind":"folder","value":"~/@dev/rumen"}],"modes":["Work"]}]}'
 clock += 3000
 F.poll(agents, io, locals)
 local read_before, focus_before, which_before = reads, focus_reads, calls
@@ -151,19 +151,19 @@ for _ = 1, 1000 do
 end
 local elapsed = os.clock() - began
 assert(reads - read_before == 1000 and focus_reads - focus_before == 1000 and calls == which_before)
-print(string.format("ok   unchanged poll cost: 1 areas file + 1 focus read, 0 which; injected IO 30 agents, 1000 polls %.3f ms total / %.3f us each", elapsed * 1000, elapsed * 1e6 / 1000))
+print(string.format("ok   unchanged poll cost: 1 spheres file + 1 focus read, 0 which; injected IO 30 agents, 1000 polls %.3f ms total / %.3f us each", elapsed * 1000, elapsed * 1e6 / 1000))
 local before_text_change = calls
-areas_file ..= "\n"
+spheres_file ..= "\n"
 clock += 3000
 F.poll(agents, io, locals)
-assert(calls == before_text_change + 29, "changed areas file file text clears the cache even when decoded content matches")
+assert(calls == before_text_change + 29, "changed spheres file file text clears the cache even when decoded content matches")
 clock += 3000
 F.poll(agents, io, locals)
 assert(calls == before_text_change + 29, "a rebuilt view with unchanged text keeps the cache")
-print("ok   areas file text changes invalidate lookup results; unchanged text retains them")
+print("ok   spheres file text changes invalidate lookup results; unchanged text retains them")
 local function export_on()
 	local current = F.current
-	local entries = simul.queue_entries(agents, 100, if current ~= nil then current.areas else nil)
+	local entries = simul.queue_entries(agents, 100, if current ~= nil then current.spheres else nil)
 	return simul.attention_json(simul.attention_file(entries, true, 100, nil, if current ~= nil then current.focus else nil), json)
 end
 for _, case in {
@@ -171,7 +171,8 @@ for _, case in {
 	{ '{"version":1,"modes":["Work"]}', true },
 	{ '{"version":1}', false },
 	{ '{"version":1,"modes":{}}', false },
-	{ '{"version":2,"modes":[]}', false },
+	{ '{"version":2,"modes":[]}', true },
+	{ '{"version":3,"modes":[]}', false },
 	{ 'broken', false },
 } do
 	focus_text = case[1]
@@ -180,7 +181,7 @@ for _, case in {
 	assert(Model.read(build(true)).focus.known_present == case[2], "roster preserves array presence")
 end
 print("ok   known modes presence: empty, populated, absent, malformed and unsupported version")
-focus_text = '{"version":1,"mode":"Work","areas":["missing","dev","missing","other"]}'
+focus_text = '{"version":2,"mode":"Work","spheres":["missing","dev","missing","other"]}'
 F.poll(agents, io, locals)
 local direct = Model.read(build(true)).focus
 assert(table.concat(direct.direct, ",") == "missing,dev,missing,other")
@@ -193,13 +194,13 @@ print("ok   poll retains direct identity and unknown names only in roster transp
 -- follow_focus off (0.233.0): the Focus is still read, but nothing follows it.
 focus_text = '{"version":1,"mode":"Work"}'
 F.poll(agents, io, locals)
-assert(table.concat(F.current.focus.view, ",") == "dev,oss", "on: the Focus's areas are the view")
+assert(table.concat(F.current.focus.view, ",") == "dev,oss", "on: the Focus's spheres are the view")
 F.poll(agents, io, locals, true)
 local off = Model.read(build(true)).focus
 assert(off.mode == "Work" and off.view == nil, "off: the mode is read, the view is everything")
 assert(table.concat(off.mapped, ",") == "dev,oss", "off: the roster still gets what the Focus maps to")
-assert(export_on().focus.view == json.null, "off: the export shows every area")
-focus_text = '{"version":1,"mode":"Work","areas":["oss"]}'
+assert(export_on().focus.view == json.null, "off: the export shows every sphere")
+focus_text = '{"version":2,"mode":"Work","spheres":["oss"]}'
 F.poll(agents, io, locals)
 assert(not F.matches(3) and #F.visible(agents) < 30, "on: an agent in dev alone is out of an oss view")
 F.poll(agents, io, locals, true)
@@ -207,5 +208,5 @@ assert(F.matches(3) and #F.visible(agents) == 30, "off: jumps and notices see ev
 F.poll(agents, io, locals)
 assert(table.concat(F.current.focus.view, ",") == "oss" and not F.matches(3), "back on: the view returns at the next poll")
 print("ok   follow_focus off: mode still read, view nil in roster, export and jumps; mapped kept")
-Areas.which = which
-print("ok   area poll: first 30, quiet 0, render 0; linked worktree, remote host, areas file invalidation and merged rows")
+Spheres.which = which
+print("ok   sphere poll: first 30, quiet 0, render 0; linked worktree, remote host, spheres file invalidation and merged rows")

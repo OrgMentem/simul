@@ -82,7 +82,7 @@
 .ar-ld-new { align-self: center; animation: ar-ld-pop 420ms cubic-bezier(0.3, 1.7, 0.5, 1) 150ms both; }
 
 /* The banner: half the next card's header row (`ar-ld-host`), left for a card
-   above the open one, right for one below. No taps: its hit area lies over it. */
+   above the open one, right for one below. No taps: its hit sphere lies over it. */
 .sf-region.sf-region {
 & .ar-card.ar-ld-host .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { position: relative; }
 & .ar-ld-ban { position: absolute; top: 0; bottom: 0; z-index: 3; display: block; width: 50%; padding: 0; border: 0; background: none; text-align: left; pointer-events: none; }

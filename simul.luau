@@ -1883,7 +1883,7 @@ function simul.percent(value: number): number
 end
 
 -- The export: `attention.json`, which the SketchyBar item and the Hammerspoon
--- hotkey read. Schema 2: `{ schema, live, at, window, queue, active }`; `window`
+-- hotkey read. Schema 3: `{ schema, live, at, window, queue, active }`; `window`
 -- names the window that wrote the file (the host half's stale mark has none);
 -- `queue` is every
 -- needs-you card (`simul.cards`: a crew once), in the order of `simul.attention` (its first entry
@@ -1892,7 +1892,7 @@ end
 -- `active` is the pane of the queued agent in front of the user, nil when the
 -- focused pane is not in the queue; `live` is false, with neither, once no Tern
 -- window exports any more.
-simul.EXPORT_SCHEMA = 2
+simul.EXPORT_SCHEMA = 3
 
 export type Entry = {
 	pane: number,
@@ -1911,7 +1911,7 @@ export type Entry = {
 	-- The user has seen it since it began to wait or finished its turn
 	-- (`simul.seen`): the bar dims its marker.
 	seen: boolean,
-	areas: { string }?,
+	spheres: { string }?,
 }
 
 export type Attention = { schema: number, live: boolean, at: number, window: string?, queue: { Entry }?, active: number?, focus: Contracts.Focus?, elsewhere: number? }
@@ -1930,7 +1930,7 @@ end
 -- The queue at `now` as the file carries it: one entry per needs-you card
 -- (`simul.cards`, a crew at its most urgent member). The project falls back
 -- to the agent's name when its directory is unknown.
-function simul.queue_entries(agents: { Agent }, now: number, areas: { [number]: { string } }?): { Entry }
+function simul.queue_entries(agents: { Agent }, now: number, spheres: { [number]: { string } }?): { Entry }
 	local out: { Entry } = {}
 	for _, agent in simul.cards(simul.attention(agents, now)) do
 		local state = cache.state(agent.cache, now)
@@ -1944,7 +1944,7 @@ function simul.queue_entries(agents: { Agent }, now: number, areas: { [number]: 
 			ttl = if state.ttl ~= nil then math.floor(state.ttl + 0.5) else nil,
 			since = agent.since,
 			seen = simul.seen(agent),
-			areas = if areas ~= nil then areas[agent.pane] or {} else nil,
+			spheres = if spheres ~= nil then spheres[agent.pane] or {} else nil,
 		})
 	end
 	return out
@@ -1971,7 +1971,7 @@ function simul.queue_key(queue: { Entry }, active: number?, focus: Contracts.Foc
 	local parts = table.create(#queue)
 	for i, entry in queue do
 		parts[i] = entry_key(entry)
-		if focus ~= nil then parts[i] ..= "|areas:" .. table.concat(entry.areas or {}, ",") end
+		if entry.spheres ~= nil and entry.spheres[1] ~= nil then parts[i] ..= "|sphere:" .. entry.spheres[1] end
 	end
 	local text = if #queue == 0 then "-" else table.concat(parts, ";")
 	if focus ~= nil then text ..= "|focus:" .. Contracts.focus_key(focus) end
@@ -1998,15 +1998,7 @@ function simul.file_key(raw: any): string?
 		if type(entry) ~= "table" or type(entry.pane) ~= "number" or type(entry.project) ~= "string" or type(entry.state) ~= "string" or type(entry.since) ~= "number" then
 			return nil
 		end
-		local areas: { string }? = nil
-		if focus ~= nil then
-			areas = {}
-			if type(entry.areas) == "table" then
-				for _, name in ipairs(entry.areas) do
-					if type(name) == "string" then table.insert(areas :: { string }, name) end
-				end
-			end
-		end
+		local sphere = if type(entry.spheres) == "table" then entry.spheres[1] else nil
 		table.insert(out, {
 			pane = entry.pane,
 			project = entry.project,
@@ -2016,7 +2008,7 @@ function simul.file_key(raw: any): string?
 			ttl = if type(entry.ttl) == "number" then entry.ttl else nil,
 			since = entry.since,
 			seen = entry.seen == true,
-			areas = areas,
+			spheres = if type(sphere) == "string" then { sphere } else nil,
 		})
 	end
 	return simul.queue_key(out, active, focus, elsewhere)
@@ -2055,7 +2047,8 @@ function simul.attention_json(file: Attention, json: any): any
 				ttl = if entry.ttl ~= nil then entry.ttl else json.null,
 				since = entry.since, seen = entry.seen,
 			}
-			if file.focus ~= nil then row.areas = json.array(table.clone(entry.areas or {})) end
+			local sphere = if entry.spheres ~= nil then entry.spheres[1] else nil
+			row.spheres = json.array(if sphere ~= nil then { sphere } else {})
 			table.insert(items, row)
 		end
 		out.queue = items

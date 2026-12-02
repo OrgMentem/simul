@@ -1,5 +1,5 @@
 --!strict
--- The folders a regex can match in Settings › Projects (Areas). The walk runs
+-- The folders a regex can match in Settings › Projects (Spheres). The walk runs
 -- breadth first from the home folder, 3 levels, at most 2000 folders; hidden
 -- folders, ~/Library and node_modules are left out, and a git repository (a
 -- folder with `.git`) is listed but not walked into (a project's inside holds

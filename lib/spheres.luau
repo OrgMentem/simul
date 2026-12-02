@@ -1,0 +1,1285 @@
+--!strict
+-- Spheres file reads, membership and editor changes. Writers keep the raw tree.
+
+local J = require("./ojson")
+
+local Spheres = {}
+
+Spheres.VERSION = 2
+Spheres.EDITOR = "simul"
+
+export type AutoAdd = { kind: string, value: string }
+export type Sphere = {
+	name: string,
+	projects_folder: string?,
+	auto_adds: { AutoAdd },
+	modes: { string },
+	also_use: { string },
+	bundles: { string },
+	allow: { string },
+	deny: { string },
+	settings: any,
+	from: string?,
+}
+export type Problem = { code: string, at: string }
+export type List = { restricted: boolean, items: { string } }
+export type SpheresFile = {
+	present: boolean,
+	state: string,
+	why: string?,
+	owner: string,
+	spheres: { Sphere },
+	placements: { [string]: any },
+	lists: { [string]: List },
+	problems: { Problem },
+	tree: any,
+	home: string,
+	has_remotes: boolean,
+	markers: { [string]: boolean },
+}
+
+-- Paths (§3) -----------------------------------------------------------------------------
+
+-- The normal form: `~` and a leading `~/` become `home`; repeated `/`, `.`
+-- segments and a trailing `/` go; `..` removes the segment before it. Nil for
+-- a path that is not absolute after this.
+function Spheres.norm(path: any, home: string): string?
+	if type(path) ~= "string" or path == "" or string.find(path, "%z") then
+		return nil
+	end
+	local p = path
+	if p == "~" then
+		p = home
+	elseif string.sub(p, 1, 2) == "~/" then
+		p = home .. string.sub(p, 2)
+	end
+	if string.sub(p, 1, 1) ~= "/" then
+		return nil
+	end
+	local out: { string } = {}
+	for seg in string.gmatch(p, "[^/]+") do
+		if seg == ".." then
+			table.remove(out)
+		elseif seg ~= "." then
+			table.insert(out, seg)
+		end
+	end
+	return "/" .. table.concat(out, "/")
+end
+
+local function folder_path(value: any, home: string): string?
+	return if value == "~" then nil else Spheres.norm(value, home)
+end
+
+-- A normal path is under a normal folder when it is equal to it or continues
+-- it after a `/`.
+function Spheres.under(path: string, folder: string): boolean
+	if folder == "/" then
+		return true
+	end
+	return path == folder or string.sub(path, 1, #folder + 1) == folder .. "/"
+end
+
+function Spheres.depth(path: string): number
+	if path == "/" then
+		return 0
+	end
+	local _, n = string.gsub(path, "/", "")
+	return n
+end
+
+-- `path` as `~/…` when it is under `home`.
+function Spheres.short(path: string, home: string): string
+	if path == home then
+		return "~"
+	elseif home ~= "" and string.sub(path, 1, #home + 1) == home .. "/" then
+		return "~" .. string.sub(path, #home + 1)
+	end
+	return path
+end
+
+-- Names (§2): 1 to 32 of a-z 0-9 - _, starting with a letter or a digit.
+function Spheres.valid_name(name: any): boolean
+	return type(name) == "string" and #name >= 1 and #name <= 32 and string.match(name, "^[a-z0-9][a-z0-9_%-]*$") ~= nil
+end
+
+-- A sphere name made from a folder's last name: `~/@dev` is `dev`,
+-- `~/@pim/Notes.vault` is `notes-vault`; "home" for the home folder itself.
+function Spheres.name_for(path: string, home: string?): string
+	local p = Spheres.norm(path, home or "") or path
+	if home ~= nil and p == home then
+		return "home"
+	end
+	local last = string.match(p, "([^/]+)$") or ""
+	local name = string.gsub(string.lower(last), "[^a-z0-9_%-]+", "-")
+	name = string.gsub(name, "^[%-_]+", "")
+	name = string.sub(name, 1, 32)
+	name = string.gsub(name, "[%-_]+$", "")
+	return if name == "" then "sphere" else name
+end
+
+-- `name`, else `name-2`, `name-3`, … the first that `taken` lacks (§6).
+function Spheres.free_name(name: string, taken: { [string]: boolean }): string
+	if not taken[name] then
+		return name
+	end
+	local n = 2
+	while true do
+		local suffix = "-" .. n
+		local candidate = string.sub(name, 1, 32 - #suffix) .. suffix
+		if not taken[candidate] then
+			return candidate
+		end
+		n += 1
+	end
+end
+
+local function items(v: any): { any }
+	return if J.is_arr(v) then v.items else {}
+end
+
+local function keys(v: any): { string }
+	return if J.is_obj(v) then v.keys else {}
+end
+
+local function strings(v: any): { string }
+	local out: { string } = {}
+	for _, item in items(v) do
+		if type(item) == "string" and item ~= "" and table.find(out, item) == nil then
+			table.insert(out, item)
+		end
+	end
+	return out
+end
+
+local function marker_path(value: string): string?
+	if string.sub(value, 1, 1) == "/" or string.sub(value, 1, 2) == "~/" or string.find(value, "%z") then return nil end
+	local parts: { string } = {}
+	for part in string.gmatch(value, "[^/]+") do
+		if part == ".." then
+			if #parts == 0 then return nil end
+			table.remove(parts)
+		elseif part ~= "." then
+			table.insert(parts, part)
+		end
+	end
+	return if #parts > 0 then table.concat(parts, "/") else nil
+end
+
+local function remote_pattern(value: string): string?
+	if string.find(value, "//", 1, true) or string.find(value, "%z") then return nil end
+	local host, path = string.match(value, "^([^/@:%s\\]+)/(.+)$")
+	return if host and path then string.lower(host) .. "/" .. path else nil
+end
+
+local item_kinds = { model = true, provider = true, tool = true, mcp = true, skill = true, agent = true, extension = true }
+local exact_kinds = { mcp = true, agent = true, extension = true }
+
+local function absent(home: string, why: string?, code: string?, at: string?): SpheresFile
+	return {
+		present = false, state = if why then "unavailable" else "missing", why = why,
+		owner = "hand", spheres = {}, placements = {}, lists = {}, tree = nil, home = home,
+		problems = if code then { { code = code, at = at or "" } } else {},
+		has_remotes = false, markers = {},
+	}
+end
+
+function Spheres.read(text: string?, home: string?, unreadable: string?): SpheresFile
+	local base = home or ""
+	if unreadable then return absent(base, unreadable, "unreadable") end
+	if text == nil then return absent(base) end
+	local tree, err = J.decode(text)
+	if tree == nil then return absent(base, "not JSON (" .. tostring(err) .. ")", "invalid_file") end
+	if not J.is_obj(tree) then return absent(base, "not a JSON object", "invalid_file") end
+	local version = J.get(tree, "version")
+	if J.number(version) ~= Spheres.VERSION then
+		return absent(base, "version " .. (if J.is_num(version) then version.raw else "missing") .. ", not 2", "wrong_version", "/version")
+	end
+	local list = J.get(tree, "spheres")
+	if not J.is_arr(list) then return absent(base, "its spheres is not a list", "invalid_file", "/spheres") end
+	local reg = absent(base)
+	reg.present, reg.state, reg.tree = true, "read", tree
+	reg.owner = if J.get(tree, "owner") == "tools" then "tools" else "hand"
+	local function problem(code: string, at: string)
+		table.insert(reg.problems, { code = code, at = at })
+	end
+	local lists = J.get(tree, "lists")
+	for _, name in keys(lists) do
+		local at, node = J.pointer("/lists", name), J.get(lists, name)
+		if name == "" or (utf8.len(name) or #name) > 64 then
+			problem("invalid_list_name", at)
+		elseif not J.is_obj(node) then
+			problem("invalid_list", at)
+		else
+			local parsed: List = { restricted = J.get(node, "restricted") == true, items = {} }
+			reg.lists[name] = parsed
+			local raw_items = J.get(node, "items")
+			if raw_items ~= nil and not J.is_arr(raw_items) then problem("invalid_list_item", at .. "/items") end
+			for index, item in items(raw_items) do
+				local kind, pattern
+				if type(item) == "string" then kind, pattern = string.match(item, "^([^:]+):(.+)$") end
+				local item_at = at .. "/items/" .. (index - 1)
+				if kind == nil or not item_kinds[kind] then
+					problem("invalid_list_item", item_at)
+				elseif exact_kinds[kind] and string.find(pattern :: string, "*", 1, true) then
+					problem("exact_item_wildcard", item_at)
+				else
+					table.insert(parsed.items, item)
+				end
+			end
+		end
+	end
+	local seen: { [string]: boolean } = {}
+	local indices: { number } = {}
+	for index, node in list.items do
+		local at = "/spheres/" .. (index - 1)
+		local name = J.get(node, "name")
+		if not Spheres.valid_name(name) then
+			problem("invalid_sphere_name", at .. "/name")
+		elseif seen[name] then
+			problem("duplicate_sphere_name", at .. "/name")
+		else
+			seen[name] = true
+			table.insert(indices, index)
+			local folder, from, settings = J.get(node, "projects_folder"), J.get(node, "from"), J.get(node, "settings")
+			if folder == J.null then folder = nil end
+			if folder ~= nil and not folder_path(folder, base) then
+				problem("invalid_projects_folder", at .. "/projects_folder")
+				folder = nil
+			end
+			local sphere: Sphere = {
+				name = name, projects_folder = folder, auto_adds = {}, modes = strings(J.get(node, "modes")),
+				also_use = {}, bundles = {}, allow = {}, deny = {},
+				settings = if J.is_obj(settings) then settings else J.obj(),
+				from = if from == "seed" or from == "pattern" then from else nil,
+			}
+			for k, add in items(J.get(node, "auto_adds")) do
+				local kind, value = J.get(add, "kind"), J.get(add, "value")
+				if type(value) == "string" then
+					if kind == "folder" then
+						value = folder_path(value, base)
+					elseif kind == "remote" then
+						value = remote_pattern(value)
+					elseif kind == "marker" then
+						if string.sub(value, 1, 5) == "kata:" then
+							if #value == 5 or string.find(value, "%z") then value = nil end
+						else
+							value = marker_path(value)
+						end
+					else
+						value = nil
+					end
+				else
+					value = nil
+				end
+				if value == nil then
+					problem("invalid_auto_add", at .. "/auto_adds/" .. (k - 1))
+				else
+					table.insert(sphere.auto_adds, { kind = kind, value = value })
+					if kind == "remote" then reg.has_remotes = true end
+					if kind == "marker" then reg.markers[value] = true end
+				end
+			end
+			for k, path in items(J.get(node, "bundles")) do
+				local valid = folder_path(path, base)
+				if valid then table.insert(sphere.bundles, valid)
+				else problem("invalid_bundle", at .. "/bundles/" .. (k - 1)) end
+			end
+			table.insert(reg.spheres, sphere)
+		end
+	end
+	for index, sphere in reg.spheres do
+		local n = indices[index]
+		local node, at = list.items[n], "/spheres/" .. (n - 1)
+		for _, field in { "also_use", "allow", "deny" } do
+			local target = if field == "also_use" then sphere.also_use elseif field == "allow" then sphere.allow else sphere.deny
+			for k, name in items(J.get(node, field)) do
+				local known = reg.lists[name]
+				local ref = at .. "/" .. field .. "/" .. (k - 1)
+				if field == "also_use" then
+					if not seen[name] then problem("unknown_sphere", ref)
+					elseif name ~= sphere.name and table.find(target, name) == nil then table.insert(target, name) end
+				elseif known == nil then
+					problem("unknown_list", ref)
+				elseif field == "allow" and not known.restricted then
+					problem("allow_open_list", ref)
+				elseif table.find(target, name) == nil then
+					table.insert(target, name)
+				end
+			end
+		end
+	end
+	local placements = J.get(tree, "placements")
+	for _, path in keys(placements) do
+		local normal, name = folder_path(path, base), J.get(placements, path)
+		local at = J.pointer("/placements", path)
+		if not normal then problem("invalid_placement_path", at)
+		elseif name == J.null or seen[name] then
+			if reg.placements[normal] == nil then reg.placements[normal] = name end
+		else problem("unknown_sphere", at) end
+	end
+	return reg
+end
+
+function Spheres.projects_folder(d: Sphere, home: string): string?
+	return folder_path(d.projects_folder, home)
+end
+
+export type Focus = { view: { string }?, how: string, mode: string? }
+export type Look = { symbol: string?, tint: string? }
+
+function Spheres.focus_file(text: string?): any
+	local raw = if text ~= nil then J.decode(text) else nil
+	local version = J.number(J.get(raw, "version"))
+	return if version == 1 or version == 2 then raw else nil
+end
+
+function Spheres.focus_direct(raw: any): any
+	return if J.number(J.get(raw, "version")) == 2 then J.get(raw, "spheres") else nil
+end
+
+-- §4: a direct list decides alone, else the exact mode; no match means all.
+function Spheres.focus(text: string?, reg: SpheresFile): Focus
+	local raw = Spheres.focus_file(text)
+	local mode = J.get(raw, "mode")
+	mode = if type(mode) == "string" and mode ~= "" then mode else nil
+	local direct = Spheres.focus_direct(raw)
+	local out: { string } = {}
+	if J.is_arr(direct) then
+		local want: { [string]: boolean } = {}
+		for _, name in direct.items do
+			if type(name) == "string" then want[name] = true end
+		end
+		for _, d in reg.spheres do
+			if want[d.name] then table.insert(out, d.name) end
+		end
+		return { view = if #out > 0 then out else nil, how = "spheres", mode = mode }
+	end
+	if mode == nil then return { how = "none" } end
+	for _, d in reg.spheres do
+		if table.find(d.modes, mode) ~= nil then table.insert(out, d.name) end
+	end
+	return { view = if #out > 0 then out else nil, how = if #out > 0 then "mode" else "unmapped", mode = mode }
+end
+
+function Spheres.known(text: string?): { string }
+	local out: { string } = {}
+	for _, mode in strings(J.get(Spheres.focus_file(text), "modes")) do
+		if mode ~= "" and table.find(out, mode) == nil then table.insert(out, mode) end
+	end
+	return out
+end
+
+function Spheres.looks(text: string?): { [string]: Look }
+	local out: { [string]: Look } = {}
+	local looks = J.get(Spheres.focus_file(text), "looks")
+	if not J.is_obj(looks) then return out end
+	for _, name in looks.keys do
+		local look = looks.map[name]
+		if name ~= "" and J.is_obj(look) then
+			local symbol, tint = J.get(look, "symbol"), J.get(look, "tint")
+			symbol = if type(symbol) == "string" and symbol ~= "" then symbol else nil
+			tint = if type(tint) == "string" and tint ~= "" then tint else nil
+			if symbol ~= nil or tint ~= nil then out[name] = { symbol = symbol, tint = tint } end
+		end
+	end
+	return out
+end
+
+-- Every mode some sphere lists, in the order they first appear.
+function Spheres.modes(reg: SpheresFile): { string }
+	local out: { string } = {}
+	for _, d in reg.spheres do
+		for _, mode in d.modes do
+			if table.find(out, mode) == nil then
+				table.insert(out, mode)
+			end
+		end
+	end
+	return out
+end
+
+-- Every editor may change `modes` (§2). Keep the ordered tree and every
+-- other key intact; removing the last mode removes the optional key.
+function Spheres.toggle_mode(tree: any, name: string, mode: string): string?
+	local node = Spheres.find(tree, name)
+	if node == nil then
+		return "no sphere " .. name
+	end
+	if mode == "" then
+		return "a Focus has a name"
+	end
+	local cur = J.get(node, "modes")
+	local items: { any } = if J.is_arr(cur) then cur.items else {}
+	local kept: { any } = {}
+	local found = false
+	for _, item in items do
+		if item == mode then
+			found = true
+		else
+			table.insert(kept, item)
+		end
+	end
+	if not found then
+		table.insert(kept, mode)
+	end
+	if #kept == 0 then
+		J.del(node, "modes")
+	else
+		J.set(node, "modes", J.arr(kept))
+	end
+	return nil
+end
+
+export type ProjectFacts = {
+	anchors: { string },
+	project_keys: { string },
+	remotes: { string }?,
+	root_entries: { string }?,
+	kata_project: string?,
+}
+export type Holding = { sphere: string, rank: number }
+export type Which = { spheres: { string }, holding: { Holding }, display: string?, other_by_hand: boolean }
+
+function Spheres.normal_remote(url: string): string?
+	local body = string.match(url, "^%s*(.-)%s*$") :: string
+	if string.match(body, "^[/%.]") or string.match(body, "^%a:") or string.find(body, "%z") then return nil end
+	local scheme_body = string.match(body, "^[%a][%w+%.%-]*://(.+)$")
+	local host, path
+	if scheme_body then
+		host, path = string.match(scheme_body, "^([^/]+)/(.+)$")
+		if host then host = string.gsub(string.gsub(host, "^.*@", ""), ":%d+$", "") end
+	else
+		body = string.gsub(body, "^[^/@:]+@", "")
+		host, path = string.match(body, "^(%[[^%]]+%]):/?(.+)$")
+		if not host then host, path = string.match(body, "^([^/:%s]+):/?(.+)$") end
+	end
+	if not host or host == "" then return nil end
+	if path == nil then return nil end
+	local trimmed = string.gsub(string.gsub(path, "/+$", ""), "%.git$", "")
+	return if trimmed ~= "" then string.lower(host) .. "/" .. trimmed else nil
+end
+
+function Spheres.which(facts: ProjectFacts, reg: SpheresFile, home: string): Which
+	local anchors: { string } = {}
+	for _, anchor in facts.anchors do
+		local normal = Spheres.norm(anchor, home)
+		if normal then table.insert(anchors, normal) end
+	end
+	local placement
+	for _, key in facts.project_keys do
+		local normal = Spheres.norm(key, home)
+		if normal then placement = reg.placements[normal] end
+		if placement ~= nil then break end
+	end
+	local remotes: { string } = {}
+	if reg.has_remotes then
+		for _, url in facts.remotes or {} do
+			local normal = Spheres.normal_remote(url)
+			if normal then table.insert(remotes, normal) end
+		end
+	end
+	local entries: { [string]: boolean } = {}
+	for _, path in facts.root_entries or {} do entries[path] = true end
+	local function folder_depth(path: string, best: number): number
+		for _, anchor in anchors do
+			if Spheres.under(anchor, path) then return math.max(best, Spheres.depth(path)) end
+		end
+		return best
+	end
+	type Hit = { name: string, rank: number, depth: number, at: number }
+	local hits: { Hit } = {}
+	for at, sphere in reg.spheres do
+		if placement == sphere.name then
+			table.insert(hits, { name = sphere.name, rank = 4, depth = 0, at = at })
+			continue
+		end
+		local folder = Spheres.projects_folder(sphere, home)
+		local best = if folder then folder_depth(folder, -1) else -1
+		local rank = 0
+		for _, add in sphere.auto_adds do
+			if add.kind == "folder" then
+				best = folder_depth(add.value, best)
+			elseif best < 0 and rank < 2 and #remotes > 0 and add.kind == "remote" then
+				local pattern = "^" .. string.gsub(add.value, "[^%w_/]", function(c)
+					return if c == "*" then ".*" else "%" .. c
+				end) .. "$"
+				for _, remote in remotes do
+					if string.match(remote, pattern) then rank = 2; break end
+				end
+			elseif best < 0 and rank == 0 and add.kind == "marker" then
+				if string.sub(add.value, 1, 5) == "kata:" then
+					if string.sub(add.value, 6) == facts.kata_project then rank = 1 end
+				elseif entries[add.value] then
+					rank = 1
+				end
+			end
+		end
+		if best >= 0 then rank = 3 end
+		if rank > 0 then table.insert(hits, { name = sphere.name, rank = rank, depth = best, at = at }) end
+	end
+	table.sort(hits, function(a: Hit, b: Hit): boolean
+		if a.rank ~= b.rank then return a.rank > b.rank end
+		if a.depth ~= b.depth then return a.depth > b.depth end
+		return a.at < b.at
+	end)
+	local out: Which = { spheres = {}, holding = {}, other_by_hand = placement == J.null }
+	for _, hit in hits do
+		table.insert(out.spheres, hit.name)
+		table.insert(out.holding, { sphere = hit.name, rank = hit.rank })
+	end
+	if not out.other_by_hand then out.display = out.spheres[1] end
+	return out
+end
+
+-- The tree ------------------------------------------------------------------------------
+
+-- A new spheres file: `"owner": "tools"`, no spheres (§5).
+function Spheres.fresh(): any
+	local tree = J.obj()
+	J.set(tree, "version", J.num(Spheres.VERSION))
+	J.set(tree, "owner", "tools")
+	J.set(tree, "spheres", J.arr())
+	return tree
+end
+
+-- Whether a program may write the file whose text is `text` (nil: no file,
+-- which a program may create): only a version 2 spheres file with
+-- `"owner": "tools"`. Else false and why, for the person.
+function Spheres.writable(text: string?, parsed: SpheresFile?): (boolean, string?)
+	if text == nil then
+		return true, nil
+	end
+	local reg = parsed or Spheres.read(text)
+	if not reg.present then
+		return false, "the file is " .. (reg.why or "not a spheres file") .. ": Simul cannot use it and does not write it"
+	end
+	if reg.owner ~= "tools" then
+		return false, 'its owner is "' .. tostring(J.get(reg.tree, "owner") or "hand") .. '": a person edits it by hand, so Simul only reads it'
+	end
+	return true, nil
+end
+
+local function sphere_nodes(tree: any): { any }
+	local list = J.get(tree, "spheres")
+	return if J.is_arr(list) then list.items else {}
+end
+
+local function first_path(node: any, home: string): string?
+	return folder_path(J.get(node, "projects_folder"), home)
+end
+
+local function taken_names(tree: any, except: any?): { [string]: boolean }
+	local taken: { [string]: boolean } = {}
+	for _, node in sphere_nodes(tree) do
+		local name = J.get(node, "name")
+		if type(name) == "string" and node ~= except then
+			taken[name] = true
+		end
+	end
+	return taken
+end
+
+-- The sphere node named `name` and its index, or nil.
+function Spheres.find(tree: any, name: string): (any, number?)
+	for i, node in sphere_nodes(tree) do
+		if J.get(node, "name") == name then
+			return node, i
+		end
+	end
+	return nil, nil
+end
+
+-- The sphere node whose projects folder is `path` (normal form compared), or nil.
+function Spheres.find_projects_folder(tree: any, path: string, home: string): any
+	local want = Spheres.norm(path, home)
+	if want == nil then
+		return nil
+	end
+	for _, node in sphere_nodes(tree) do
+		if first_path(node, home) == want then
+			return node
+		end
+	end
+	return nil
+end
+
+-- Seeding (§6) -----------------------------------------------------------------------------
+
+-- Merges `entries` (sphere objects) into `tree` (nil: no spheres file) by first
+-- path: an entry whose first path no sphere has is added (its name made free
+-- with -2, -3, …; a `seed` marks it `"from": "seed"`); a sphere that has it
+-- gets the entry's paths and keys it lacks. An `import` gives a sphere
+-- marked `seed` the imported name when no other sphere has it, and removes
+-- the mark. Returns the tree, or nil and why when the owner is not tools.
+function Spheres.merge(tree: any, entries: { any }, source: string, home: string): (any, string?)
+	local out = if tree ~= nil then J.copy(tree) else Spheres.fresh()
+	if J.get(out, "owner") ~= "tools" then
+		return nil, "owner is not tools"
+	end
+	if not J.is_arr(J.get(out, "spheres")) then
+		J.set(out, "spheres", J.arr())
+	end
+	local list = J.get(out, "spheres")
+	for _, entry in entries do
+		local projects_folder = first_path(entry, home)
+		local found = if projects_folder ~= nil then Spheres.find_projects_folder(out, projects_folder, home) else nil
+		if found == nil then
+			local node = J.copy(entry)
+			local name = J.get(node, "name")
+			J.set(node, "name", Spheres.free_name(if type(name) == "string" then name else "sphere", taken_names(out)))
+			if source == "seed" then
+				J.set(node, "from", "seed")
+			end
+			table.insert(list.items, node)
+		else
+			local have = J.get(found, "auto_adds")
+			local seen: { [string]: boolean } = { [projects_folder :: string] = true }
+			for _, add in items(have) do
+				local n = if J.get(add, "kind") == "folder" then folder_path(J.get(add, "value"), home) else nil
+				if n ~= nil then seen[n] = true end
+			end
+			for _, add in items(J.get(entry, "auto_adds")) do
+				local n = if J.get(add, "kind") == "folder" then folder_path(J.get(add, "value"), home) else nil
+				if n ~= nil and not seen[n] then
+					if not J.is_arr(have) then
+						have = J.arr()
+						J.set(found, "auto_adds", have)
+					end
+					seen[n] = true
+					table.insert(have.items, J.copy(add))
+				end
+			end
+			for _, key in entry.keys do
+				if key ~= "name" and key ~= "projects_folder" and key ~= "auto_adds" and key ~= "from" and J.get(found, key) == nil then
+					J.set(found, key, J.copy(entry.map[key]))
+				end
+			end
+			if source == "import" and J.get(found, "from") == "seed" then
+				local name = J.get(entry, "name")
+				if Spheres.valid_name(name) and not taken_names(out, found)[name] then
+					Spheres.rename(out, J.get(found, "name"), name)
+				end
+				J.del(found, "from")
+			end
+		end
+	end
+	return out, nil
+end
+
+-- The editor's changes -------------------------------------------------------------------
+
+-- `editors.simul`, made when absent.
+function Spheres.editor(tree: any): any
+	local editors = J.get(tree, "editors")
+	if not J.is_obj(editors) then
+		editors = J.obj()
+		J.set(tree, "editors", editors)
+	end
+	local mine = J.get(editors, Spheres.EDITOR)
+	if not J.is_obj(mine) then
+		mine = J.obj()
+		J.set(editors, Spheres.EDITOR, mine)
+	end
+	return mine
+end
+
+-- A value of `editors.simul` as Lua (a string, a number or a boolean), or nil.
+function Spheres.editor_value(tree: any, key: string): any
+	local mine = J.get(J.get(tree, "editors"), Spheres.EDITOR)
+	local v = J.get(mine, key)
+	if J.is_num(v) then
+		return tonumber(v.raw)
+	elseif type(v) == "string" or type(v) == "boolean" then
+		return v
+	end
+	return nil
+end
+
+-- Sets a key of `editors.simul` (nil removes it).
+function Spheres.set_editor(tree: any, key: string, value: any)
+	local mine = Spheres.editor(tree)
+	if value == nil then
+		J.del(mine, key)
+	else
+		J.set(mine, key, if type(value) == "number" then J.num(value) else value)
+	end
+end
+
+-- A new sphere at the end: `{ "name", "paths": [path] }` (plus `from`). Its
+-- name is `name` or the folder's, made free. Returns the name, or nil and why.
+function Spheres.add(tree: any, path: string, home: string, name: string?, from: string?): (string?, string?)
+	if Spheres.find_projects_folder(tree, path, home) ~= nil then
+		return nil, "a sphere has this projects folder already"
+	end
+	local node = J.obj()
+	local wanted = name or Spheres.name_for(path, home)
+	if name ~= nil and not Spheres.valid_name(name) then
+		return nil, "a name is 1 to 32 of a-z 0-9 - _, from a letter or a digit"
+	end
+	local free = Spheres.free_name(wanted, taken_names(tree))
+	J.set(node, "name", free)
+	J.set(node, "projects_folder", if path == "~" then "~/" else path)
+	if from ~= nil then
+		J.set(node, "from", from)
+	end
+	table.insert(sphere_nodes(tree), node)
+	return free, nil
+end
+
+local function rename_references(tree: any, old: string, new: string?)
+	local placements = J.get(tree, "placements")
+	for k = #keys(placements), 1, -1 do
+		local key = placements.keys[k]
+		if J.get(placements, key) == old then
+			if new then J.set(placements, key, new) else J.del(placements, key) end
+		end
+	end
+	for _, node in sphere_nodes(tree) do
+		local uses = items(J.get(node, "also_use"))
+		for k = #uses, 1, -1 do
+			if uses[k] == old then
+				if new then uses[k] = new else table.remove(uses, k) end
+			end
+		end
+	end
+	local editor = J.get(J.get(tree, "editors"), Spheres.EDITOR)
+	for _, prefix in { "pattern-kept:", "repos:" } do
+		local key = prefix .. old
+		local value = J.get(editor, key)
+		if value ~= nil then
+			J.del(editor, key)
+			if new then J.set(editor, prefix .. new, value) end
+		end
+	end
+end
+
+-- Removes the sphere `name`: its node and where it was, for an undo.
+function Spheres.remove(tree: any, name: string): (any, number?)
+	local node, i = Spheres.find(tree, name)
+	if node == nil or i == nil then
+		return nil, nil
+	end
+	rename_references(tree, name, nil)
+	table.remove(sphere_nodes(tree), i)
+	return node, i
+end
+
+-- Puts a removed sphere back at `at` (or the end). Nil, or why not: its name
+-- or its projects folder is another sphere's now.
+function Spheres.insert(tree: any, node: any, at: number?): string?
+	if Spheres.find(tree, J.get(node, "name")) ~= nil then
+		return "another sphere has its name now"
+	end
+	local items = sphere_nodes(tree)
+	table.insert(items, math.clamp(at or (#items + 1), 1, #items + 1), node)
+	return nil
+end
+
+-- A person renames a sphere: the `from` mark goes (§6). Nil, or why not.
+function Spheres.rename(tree: any, old: string, new: string): string?
+	local node = Spheres.find(tree, old)
+	if node == nil then
+		return "no sphere " .. old
+	end
+	if old == new then
+		return nil
+	end
+	if not Spheres.valid_name(new) then
+		return "a name is 1 to 32 of a-z 0-9 - _, from a letter or a digit"
+	end
+	if Spheres.find(tree, new) ~= nil then
+		return "another sphere is called " .. new
+	end
+	rename_references(tree, old, new)
+	J.set(node, "name", new)
+	J.del(node, "from")
+	return nil
+end
+
+-- The projects folder of `name` becomes `path`; its other paths stay.
+function Spheres.set_projects_folder(tree: any, name: string, path: string, home: string): string?
+	local node = Spheres.find(tree, name)
+	if node == nil then
+		return "no sphere " .. name
+	end
+	local other = Spheres.find_projects_folder(tree, path, home)
+	if other ~= nil and other ~= node then
+		return "sphere " .. tostring(J.get(other, "name")) .. " has this projects folder"
+	end
+	J.set(node, "projects_folder", if path == "~" then "~/" else path)
+	if Spheres.editor_value(tree, "pattern-kept:" .. name) ~= nil then
+		Spheres.set_editor(tree, "pattern-kept:" .. name, nil)
+	end
+	return nil
+end
+
+-- Moves the sphere `name` to the place of the sphere `at` (a drag): before it
+-- when it moves up, after it when it moves down; the others keep their order.
+-- `seen` is the list's order the drag was made on: the spheres Spheres.read
+-- shows (an object with a valid name, the first of each name). False when
+-- the file no longer shows that order (a change saved meanwhile, from this
+-- window or another), or when the move would carry the shown sphere past a
+-- hidden one of its name, which would then be the one shown.
+function Spheres.place(tree: any, name: string, at: string, seen: { string }): boolean
+	local items = sphere_nodes(tree)
+	local first: { [string]: number } = {}
+	local order: { string } = {}
+	for k, node in items do
+		local n = J.get(node, "name")
+		if J.is_obj(node) and Spheres.valid_name(n) and first[n] == nil then
+			first[n] = k
+			table.insert(order, n)
+		end
+	end
+	local i, j = first[name], first[at]
+	if table.concat(order, "\n") ~= table.concat(seen, "\n") or i == nil or j == nil or i == j then
+		return false
+	end
+	for k = i + 1, j - 1 do
+		if J.get(items[k], "name") == name then
+			return false
+		end
+	end
+	table.insert(items, j, table.remove(items, i))
+	return true
+end
+
+-- A pattern's folders into the spheres file: each folder that is no sphere's
+-- projects folder becomes a sphere marked `"from": "pattern"`; a sphere the pattern
+-- made earlier whose folder it no longer matches goes, unless it holds other
+-- keys or folders (then only its mark goes, and it stays). Record that reason
+-- in editors.simul, not in the sphere. Returns added, removed and kept.
+function Spheres.sync_pattern(tree: any, folders: { string }, home: string): ({ string }, { string }, { string })
+	local want: { [string]: boolean } = {}
+	for _, f in folders do
+		local n = Spheres.norm(f, home)
+		if n ~= nil then
+			want[n] = true
+		end
+	end
+	local added, removed, kept = {}, {}, {}
+	local items = sphere_nodes(tree)
+	local i = 1
+	while i <= #items do
+		local node = items[i]
+		local projects_folder = first_path(node, home)
+		local name = J.get(node, "name")
+		local note = if Spheres.valid_name(name) then "pattern-kept:" .. name else nil
+		if note ~= nil and projects_folder ~= nil and want[projects_folder] and Spheres.editor_value(tree, note) ~= nil then
+			Spheres.set_editor(tree, note, nil)
+		end
+		if J.get(node, "from") == "pattern" and (projects_folder == nil or not want[projects_folder]) then
+			local own = true
+			for _, key in node.keys do
+				if key ~= "name" and key ~= "projects_folder" and key ~= "from" then
+					own = false
+				end
+			end
+			if own then
+				if type(name) == "string" then rename_references(tree, name, nil) end
+				table.remove(items, i)
+				table.insert(removed, J.get(node, "name"))
+				continue
+			end
+			J.del(node, "from")
+			if note ~= nil then
+				Spheres.set_editor(tree, note, true)
+			end
+			table.insert(kept, J.get(node, "name"))
+		end
+		i += 1
+	end
+	for _, f in folders do
+		if Spheres.find_projects_folder(tree, f, home) == nil then
+			local name = Spheres.add(tree, f, home, nil, "pattern")
+			if name ~= nil then
+				table.insert(added, name)
+			end
+		end
+	end
+	return added, removed, kept
+end
+
+-- Convert the v1 format. This is the only reader of its keys.
+export type MigrationEntry = { code: string, from: string, to: string? }
+
+local function folder_add(path: string): any
+	local node = J.obj()
+	J.set(node, "kind", "folder")
+	J.set(node, "value", path)
+	return node
+end
+
+local function generated_name(base: string, label: string, reserved: { [string]: boolean }): string
+	local n = 1
+	while true do
+		local suffix = " (" .. label .. (if n == 1 then "" else " " .. n) .. ")"
+		local stop = (utf8.offset(base, 65 - #suffix) or (#base + 1)) - 1
+		local name = string.sub(base, 1, stop) .. suffix
+		if not reserved[name] then
+			reserved[name] = true
+			return name
+		end
+		n += 1
+	end
+end
+
+function Spheres.convert_v1(text: string, home: string): (any, { MigrationEntry }, Problem?, string?)
+	local report: { MigrationEntry } = {}
+	local function note(code: string, from: string, to: string?)
+		table.insert(report, { code = code, from = from, to = to })
+	end
+	local tree, why, duplicate = J.decode(text, true)
+	if tree == nil then
+		return nil, report, { code = if duplicate then "duplicate_json_key" else "invalid_json", at = duplicate or "" }, why
+	end
+	if J.number(J.get(tree, "version")) ~= 1 then
+		return nil, report, { code = "wrong_version", at = "/version" }, "the old file does not have version 1"
+	end
+	local legacy = J.get(tree, "areas")
+	if not J.is_arr(legacy) then
+		return nil, report, { code = "invalid_areas", at = "/areas" }, "the old file has no areas array"
+	end
+	for _, v2 in { "spheres", "placements", "lists" } do
+		if J.get(tree, v2) ~= nil then
+			return nil, report, { code = "v2_key_present", at = "/" .. v2 }, "the old file already has a " .. v2 .. " key"
+		end
+	end
+	local out = J.obj()
+	local spheres = J.arr()
+	local lists = J.obj()
+	local restricted = J.get(tree, "restricted")
+	local denied = J.get(tree, "deny")
+	for _, key in tree.keys do
+		if key == "version" then J.set(out, key, J.num(2))
+		elseif key == "areas" then J.set(out, "spheres", spheres)
+		elseif key ~= "restricted" and key ~= "deny" then J.set(out, key, J.get(tree, key)) end
+	end
+	note("version_changed", "/version", "/version")
+	note("key_renamed", "/areas", "/spheres")
+
+	local reserved: { [string]: boolean } = {}
+	for _, section in { restricted, denied } do
+		for _, name in keys(section) do reserved[name] = true end
+	end
+	local allow_names: { [string]: string } = {}
+	local deny_names: { [string]: string } = {}
+	local function put_list(name: string, is_restricted: boolean, converted: { any })
+		local record = J.obj()
+		J.set(record, "restricted", is_restricted)
+		J.set(record, "items", J.arr(converted))
+		J.set(lists, name, record)
+	end
+	for _, field in { "restricted", "deny" } do
+		local is_restricted = field == "restricted"
+		local section = if is_restricted then restricted else denied
+		local names = if is_restricted then allow_names else deny_names
+		if section ~= nil and not J.is_obj(section) then note("invalid_list", "/" .. field) end
+		for _, name in keys(section) do
+			local from = J.pointer("/" .. field, name)
+			local node = J.get(section, name)
+			if name == "" or (utf8.len(name) or #name) > 64 then
+				note("invalid_list_name", from)
+				continue
+			elseif not J.is_obj(node) then
+				note("invalid_list", from)
+				continue
+			end
+			local chosen = if not is_restricted and allow_names[name] then generated_name(name, "deny", reserved) else name
+			names[name] = chosen
+			local to = J.pointer("/lists", chosen)
+			note(if chosen == name then "list_converted" else "list_renamed", from, to)
+			local converted: { any } = {}
+			for _, key in if is_restricted then { "models" } else { "models", "disabledProviders" } do
+				local raw_items = J.get(node, key)
+				if raw_items ~= nil and not J.is_arr(raw_items) then note("invalid_list_item", from .. "/" .. key) end
+				for k, value in items(raw_items) do
+					local item_from = from .. "/" .. key .. "/" .. (k - 1)
+					if type(value) ~= "string" or value == "" then
+						note("invalid_list_item", item_from)
+					else
+						local item = if key == "models" then "model:" .. value
+							else "provider:" .. string.gsub(value, "[\\*]", "\\%0")
+						note("item_converted", item_from, to .. "/items/" .. #converted)
+						table.insert(converted, item)
+					end
+				end
+			end
+			for _, key in keys(node) do
+				if key ~= "models" and (is_restricted or key ~= "disabledProviders") then
+					note("obsolete_list_key", J.pointer(from, key))
+				end
+			end
+			put_list(chosen, is_restricted, converted)
+		end
+	end
+
+	local seen: { [string]: boolean } = {}
+	for index, node in legacy.items do
+		local from = "/areas/" .. (index - 1)
+		local name = J.get(node, "name")
+		if not Spheres.valid_name(name) then
+			note("invalid_sphere_name", from .. "/name")
+			continue
+		elseif seen[name] then
+			note("duplicate_sphere_name", from .. "/name")
+			continue
+		end
+		seen[name] = true
+		local to = "/spheres/" .. #spheres.items
+		local sphere = J.obj()
+		for _, key in keys(node) do
+			if key ~= "paths" and key ~= "projects_folder" and key ~= "allow" and key ~= "deny" and key ~= "remove" then
+				J.set(sphere, key, J.get(node, key))
+			end
+		end
+		local old_folder = J.get(node, "projects_folder")
+		local folder: any = J.null
+		local adds: { any } = {}
+		if old_folder == false then
+			note("projects_folder_disabled", from .. "/projects_folder", to .. "/projects_folder")
+		elseif old_folder ~= nil then
+			note("obsolete_projects_folder", from .. "/projects_folder")
+		end
+		local old_paths = J.get(node, "paths")
+		if old_paths ~= nil and not J.is_arr(old_paths) then note("invalid_path", from .. "/paths") end
+		for k, path in items(old_paths) do
+			local path_from = from .. "/paths/" .. (k - 1)
+			if folder_path(path, home) == nil then
+				note("invalid_path", path_from)
+			elseif old_folder ~= false and folder == J.null then
+				folder = path
+				note("path_became_projects_folder", path_from, to .. "/projects_folder")
+			else
+				note("path_became_auto_add", path_from, to .. "/auto_adds/" .. #adds .. "/value")
+				table.insert(adds, folder_add(path))
+			end
+		end
+		J.set(sphere, "projects_folder", folder)
+		if #adds > 0 then J.set(sphere, "auto_adds", J.arr(adds)) end
+		for _, field in { "allow", "deny" } do
+			local names = if field == "allow" then allow_names else deny_names
+			local converted: { any } = {}
+			local raw_refs = J.get(node, field)
+			if raw_refs ~= nil and not J.is_arr(raw_refs) then note("unknown_list", from .. "/" .. field) end
+			for k, reference in items(raw_refs) do
+				local ref = from .. "/" .. field .. "/" .. (k - 1)
+				local chosen = names[reference]
+				if chosen == nil then
+					note("unknown_list", ref)
+				else
+					if reference ~= chosen then note("reference_renamed", ref, to .. "/" .. field .. "/" .. #converted) end
+					table.insert(converted, chosen)
+				end
+			end
+			if field == "deny" then
+				local remove_items: { any } = {}
+				local indices: { number } = {}
+				local raw_remove = J.get(node, "remove")
+				if raw_remove ~= nil and not J.is_arr(raw_remove) then note("invalid_remove_item", from .. "/remove") end
+				for k, item in items(raw_remove) do
+					local kind, value
+					if type(item) == "string" then kind, value = string.match(item, "^([^:]+):(.+)$") end
+					if kind == "extension-module" then kind = "extension"
+					elseif kind ~= "agent" and kind ~= "mcp" and kind ~= "skill" then kind = nil end
+					if kind then
+						table.insert(remove_items, kind .. ":" .. (value :: string))
+						table.insert(indices, k - 1)
+					else
+						note("invalid_remove_item", from .. "/remove/" .. (k - 1))
+					end
+				end
+				if #remove_items > 0 then
+					local chosen = generated_name(name, "remove", reserved)
+					local list_at = J.pointer("/lists", chosen)
+					note("remove_became_deny", from .. "/remove", to .. "/deny/" .. #converted)
+					table.insert(converted, chosen)
+					for k, old_index in indices do
+						note("item_converted", from .. "/remove/" .. old_index, list_at .. "/items/" .. (k - 1))
+					end
+					note("deny_survives_env_drop", from .. "/remove", list_at)
+					put_list(chosen, false, remove_items)
+				end
+			end
+			if #converted > 0 then J.set(sphere, field, J.arr(converted)) end
+		end
+		table.insert(spheres.items, sphere)
+	end
+	if #lists.keys > 0 then J.set(out, "lists", lists) end
+	return out, report
+end
+
+local function read_text(fs: any, path: string, limit: number): string?
+	local ok, value = pcall(fs.read, path, limit)
+	return if ok and type(value) == "string" then value else nil
+end
+
+local function exists(fs: any, path: string): boolean
+	local ok, yes = pcall(fs.exists, path)
+	return ok and yes == true
+end
+
+local function relative_to(dir: string, path: string): string?
+	return Spheres.norm(if string.sub(path, 1, 1) == "/" then path else dir .. "/" .. path, "")
+end
+
+local function parent(path: string): string?
+	return if path == "/" then nil else (string.match(path, "^(.+)/[^/]+$") or "/")
+end
+
+local git_escapes: { [string]: string } = { n = "\n", t = "\t", b = "\b" }
+
+local function unquote_git(raw: string): string
+	local value: { string } = {}
+	local quoted, escaped = false, false
+	for i = 1, #raw do
+		local c = string.sub(raw, i, i)
+		if escaped then
+			table.insert(value, git_escapes[c] or c)
+			escaped = false
+		elseif c == "\\" then
+			escaped = true
+		elseif c == '"' then
+			quoted = not quoted
+		elseif not quoted and (c == ";" or c == "#") then
+			break
+		else
+			table.insert(value, c)
+		end
+	end
+	return string.match(table.concat(value), "^%s*(.-)%s*$") :: string
+end
+
+function Spheres.git_remotes(text: string): { string }
+	local remotes: { string } = {}
+	local remote = false
+	for _, line in string.split((string.gsub(text, "\\\r?\n", "")), "\n") do
+		local section = string.match(line, "^%s*%[([^%]]+)%]")
+		if section then
+			remote = string.match(string.lower(section), '^remote%s+"') ~= nil or string.match(string.lower(section), "^remote%.") ~= nil
+		elseif remote then
+			local key, value = string.match(line, "^%s*([%w%-]+)%s*=%s*(.-)%s*$")
+			if key and string.lower(key) == "url" then table.insert(remotes, unquote_git(value :: string)) end
+		end
+	end
+	return remotes
+end
+
+function Spheres.kata_project(text: string): string?
+	local project = false
+	for _, line in string.split(text, "\n") do
+		local section = string.match(line, "^%s*%[([^%]]+)%]")
+		if section then
+			project = section == "project" or section == '"project"' or section == "'project'"
+		elseif project then
+			local rhs = string.match(line, "^%s*name%s*=%s*(.*)$")
+			if rhs then
+				local literal = string.match(rhs, "^'([^']*)'%s*[#]?.*$")
+				if literal then return literal end
+				local basic = string.match(rhs, '^(".-")%s*$') or string.match(rhs, '^(".-")%s*#')
+				local decoded = if basic then J.decode(basic) else nil
+				return if type(decoded) == "string" then decoded else nil
+			end
+		end
+	end
+	return nil
+end
+
+export type RootFacts = { remotes: { string }, root_entries: { string }, kata_project: string? }
+
+-- Use the window's known primary anchor when it has one. A linked checkout
+-- supplies its own root entries, and shares the common repository config.
+function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: SpheresFile, by_root: { [string]: RootFacts }?): ProjectFacts
+	local path = Spheres.norm(cwd, reg.home)
+	if path == nil then return { anchors = {}, project_keys = {} } end
+	counterpart = Spheres.norm(counterpart, reg.home)
+	local root, dot_git = path, nil
+	if fs ~= nil then
+		local dir: string? = path
+		while dir do
+			local candidate = dir .. "/.git"
+			if exists(fs, candidate) then root, dot_git = dir, candidate; break end
+			dir = parent(dir)
+		end
+	end
+	local primary, config_dir = nil, dot_git
+	if dot_git then
+		local clue = read_text(fs, dot_git, 4096)
+		local gitdir = if clue then string.match(clue, "^gitdir:%s*([^\r\n]-)%s*$") else nil
+		if gitdir then
+			config_dir = relative_to(root, gitdir)
+			if config_dir then
+				local common = read_text(fs, config_dir .. "/commondir", 4096)
+				if common then
+					local common_dir = string.match(common, "^%s*(.-)%s*$") :: string
+					config_dir = relative_to(config_dir, common_dir)
+				else
+					config_dir = string.match(config_dir, "^(.-)/worktrees/[^/]+$") or config_dir
+				end
+				if config_dir then
+					primary = string.match(config_dir, "^(.*)/%.git$")
+					if primary == "" then primary = "/" end
+				end
+			end
+		end
+	end
+	local current_suffix = if root == "/" and root ~= path then path else string.sub(path, #root + 1)
+	if primary == nil and counterpart ~= nil and dot_git ~= nil then
+		if current_suffix == "" then
+			primary = counterpart
+		elseif string.sub(counterpart, -#current_suffix) == current_suffix then
+			primary = string.sub(counterpart, 1, -#current_suffix - 1)
+		end
+	end
+	local facts: ProjectFacts = { anchors = { path }, project_keys = { root } }
+	local anchor = counterpart or (if primary then primary .. current_suffix else nil)
+	if anchor and anchor ~= path then table.insert(facts.anchors, anchor) end
+	if primary and primary ~= root then table.insert(facts.project_keys, primary) end
+	if fs == nil then return facts end
+	local known: RootFacts? = if by_root then by_root[root] else nil
+	if known == nil then
+		known = { remotes = {}, root_entries = {} } :: RootFacts
+		if reg.has_remotes and config_dir then
+			local config = read_text(fs, config_dir .. "/config", 1024 * 1024)
+			if config then known.remotes = Spheres.git_remotes(config) end
+		end
+		local need_kata = false
+		for marker in reg.markers do
+			if string.sub(marker, 1, 5) == "kata:" then
+				need_kata = true
+			elseif exists(fs, root .. "/" .. marker) then
+				table.insert(known.root_entries, marker)
+			end
+		end
+		if need_kata then
+			local config = read_text(fs, root .. "/.kata.toml", 64 * 1024)
+			if config then known.kata_project = Spheres.kata_project(config) end
+		end
+		if by_root then by_root[root] = known end
+	end
+	local root_facts = known :: RootFacts
+	facts.remotes, facts.root_entries, facts.kata_project = root_facts.remotes, root_facts.root_entries, root_facts.kata_project
+	return facts
+end
+
+-- Only the display sphere controls the card's view; Other keeps its old rule.
+function Spheres.display_names(facts: ProjectFacts, reg: SpheresFile, home: string): { string }
+	local name = Spheres.which(facts, reg, home).display
+	return if name then { name } else {}
+end
+
+-- Focus writes retain only the fields in the Focus format.
+function Spheres.focus_write(text: string?, kind: string, value: any, at: number, by: string): string
+	local raw, out = Spheres.focus_file(text), J.obj()
+	J.set(out, "version", J.num(2))
+	for _, key in { "mode", "modes", "looks", "spheres" } do
+		local v = if key == kind then value elseif key ~= "spheres" then J.get(raw, key) else nil
+		if v ~= nil then J.set(out, key, v) end
+	end
+	J.set(out, "at", J.num(at))
+	J.set(out, "by", by)
+	return J.encode(out)
+end
+
+return Spheres

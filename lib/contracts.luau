@@ -23,33 +23,30 @@ local Contracts = {}
 Contracts.SCHEMA = 2
 
 -- The one focus match rule, shared by both VMs. A nil view is everything.
--- Items with no areas (remote agents, folders in no area) are in every view:
+-- Items with no spheres (remote agents, folders in no sphere) are in every view:
 -- no Focus or choice can place them, so hiding them would hide an agent that
 -- waits for the person (user, 2026-11-15).
-function Contracts.in_view(areas: { string }?, view: { string }?): boolean
-	if view == nil or areas == nil or #areas == 0 then return true end
-	for _, name in areas do
-		if table.find(view, name) ~= nil then return true end
-	end
-	return false
+function Contracts.in_view(spheres: { string }?, view: { string }?): boolean
+	if view == nil or spheres == nil or #spheres == 0 then return true end
+	return table.find(view, spheres[1]) ~= nil
 end
 
 export type Focus = {
 	mode: string?, view: { string }?, how: string?,
-	-- The areas the Focus maps to, also while follow_focus is off (`view`
+	-- The spheres the Focus maps to, also while follow_focus is off (`view`
 	-- is then nil); nil means everything.
 	mapped: { string }?,
 	known: { string }?, looks: { [string]: { symbol: string?, tint: string? } }?,
 	known_present: boolean?,
 	by: string?, at: number?,
-	direct: { string }?, -- direct file names before areas file resolution; nil means no list
-	unknown: { string }?, -- direct names absent from this poll's areas file
+	direct: { string }?, -- direct file names before spheres file resolution; nil means no list
+	unknown: { string }?, -- direct names absent from this poll's spheres file
 	source: string?, -- where the Focus came from: "file" (a written focus file) or "mac" (macOS itself)
 	blocked: string?, -- with no source, why the Mac was not read: "denied" (no Full Disk Access), "absent", "error"
 }
 
 export type RosterFocus = {
-	kind: "follow" | "all" | "choose", areas: { string }?,
+	kind: "follow" | "all" | "choose", spheres: { string }?,
 	file: Focus, how: string?, unknown: { string }?,
 	follow: boolean, -- the follow_focus setting this view was resolved with
 }
@@ -1061,6 +1058,19 @@ export type Omp = { version: string?, latest: string?, outdated: boolean }
 -- What the block saw; the window checks it again right before an action.
 export type Identity = { pane: number, cwd: string, session: number?, state: State, since: number }
 
+export type SpherePolicy = {
+	state: "applied" | "not_configured" | "unavailable" | "degraded",
+	reason: string?,
+}
+
+function Contracts.read_sphere_policy(raw: any): SpherePolicy?
+	if type(raw) ~= "table" then return nil end
+	local state = raw.state
+	if state ~= "applied" and state ~= "not_configured" and state ~= "unavailable" and state ~= "degraded" then return nil end
+	local reason = raw.reason
+	return { state = state, reason = if type(reason) == "string" and #reason <= 40 and string.match(reason, "^[a-z_]+$") then reason else nil }
+end
+
 export type Agent = {
 	pane: number,
 	lane: Lane,
@@ -1070,7 +1080,8 @@ export type Agent = {
 	project: string, -- "" when unknown
 	cwd: string,
 	home: string?, -- `cwd` in the main checkout when the agent runs in a linked worktree (omp's `worktree.onStart`)
-	areas: { string }?, -- enabled window poll only; deepest first
+	spheres: { string }?, -- the display sphere, or empty for Other
+	sphere_policy: SpherePolicy?,
 	session: number?,
 	program: string?, -- the pane's program; only omp expands its reply shortcuts
 	omp_session: string?, -- the omp session id (the feed's `session_id`)
@@ -1167,7 +1178,7 @@ export type Agent = {
 }
 
 -- Another window's counts, for the note.
-export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { { areas: { string }, lane: Lane } }? }
+export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { { spheres: { string }, lane: Lane } }? }
 
 export type Facts = {
 	-- Needs you counts cards (a crew once: Contracts.lane_counts); working and
@@ -1251,9 +1262,9 @@ export type List = {
 	facts: Facts,
 	places: { Place }?, -- nil in a list from before 0.23.0
 	focus: Focus?, -- snapshot from the window's enabled poll
-	focus_areas_file: string?, -- exact areas file text from this poll, for roster-only folders
-	focus_home: string?, -- expansion home of that areas file snapshot
-	folder_areas: { [string]: { string } }?, -- poll-owned places and background folders
+	focus_spheres_file: string?, -- exact spheres file text from this poll, for roster-only folders
+	focus_home: string?, -- expansion home of that spheres file snapshot
+	folder_spheres: { [string]: { string } }?, -- poll-owned places and background folders
 	background: { Background }?, -- nil in a list from before 0.36.0
 }
 
@@ -1269,7 +1280,7 @@ export type Summary = {
 	needs: number,
 	working: number,
 	idle: number,
-	focus_agents: { { areas: { string }, lane: Lane } }?,
+	focus_agents: { { spheres: { string }, lane: Lane } }?,
 	lists: { [string]: number }?,
 }
 
@@ -1629,9 +1640,9 @@ export type Ui = {
 	vm_sort_at: number?,
 	vm_drag_ids: { string }?,
 	layer_edit: string?,
-	-- The areas over find (lib/find_areas.luau): shown, or folded into
+	-- The spheres over find (lib/find_spheres.luau): shown, or folded into
 	-- find's eye. Never saved.
-	find_areas: any?,
+	find_spheres: any?,
 	-- The project cards' sort (lib/project_sort.luau): its key and whether
 	-- it runs the other way. Saved (`sort`).
 	vm_sort: string?,
@@ -1761,11 +1772,11 @@ export type Settings = {
 	-- by default since 0.169.0.
 	bar_hide: boolean?,
 	-- Whether a roster starts at "Follow Focus" and the window's export and
-	-- jumps take the Focus's areas (0.234.0; user, 2026-11-25: "build the
+	-- jumps take the Focus's spheres (0.234.0; user, 2026-11-25: "build the
 	-- follow mac focus setting, on by default"). Off: Simul still reads the
 	-- Focus for the Focus table in Settings › Projects, but no view follows
 	-- it; a roster starts at "All" and keeps "All" or "Choose" across Focus
-	-- changes (lib/focus_view.luau). Nil reads as on. Since 0.244.0 the Areas
+	-- changes (lib/focus_view.luau). Nil reads as on. Since 0.244.0 the Spheres
 	-- menu turns it (Follow Focus, Stop following Focus); Settings has no switch.
 	follow_focus: boolean?,
 	-- Which banners announce an agent while the roster is the focused pane of
@@ -2484,7 +2495,7 @@ export type Work = {
 -- LayerForge: open PRs `pr` and issues `is` of the folder's origin, from
 -- GitHub (gh), a Forgejo token, or a provider that fills forge; `u` its
 -- repository (`host/owner/repo`), from Simul's own read only.
--- LayerRepo: a git repo under an area's folder (tools/layers.sh: one level
+-- LayerRepo: a git repo under a sphere's folder (tools/layers.sh: one level
 -- down, or two inside a folder that is no repo), its name `n`, folder `c`,
 -- last commit `t`, omp session count `s` and newest session day `l`
 -- (YYYY-MM-DD, UTC); newest commit first (lib/repo_projects.luau).
@@ -2634,10 +2645,10 @@ export type CarouselView = {
 -- `layers`: the layer chips' facts (lib/layers.luau `Layers.view`).
 export type ViewCtx = {
 	list: List?,
-	raw_list: List?, -- correctness work and areas file editing never use the focus projection
+	raw_list: List?, -- correctness work and spheres file editing never use the focus projection
 	visible: List?, -- one derived list for filtered lanes and their counts
 	focus_folders: { [string]: { string } }?,
-	focus_areas_file: any?, -- the roster's cached areas Reg; avoids a contracts/areas cycle
+	focus_spheres_file: any?, -- the roster's cached spheres Reg; avoids a contracts/spheres cycle
 	focus_view: RosterFocus?, -- resolved before projection; never written onto the raw list
 	focus_ended: { override: any, mode: string? }?, -- a Focus change ended All or Choose (lib/focus_view.luau)
 	focus_others: { Other }?, -- roster-only totals; All leaves list identity intact
@@ -2774,7 +2785,7 @@ function Contracts.card_on_screen(ui: Ui, pane: number): boolean
 end
 
 -- A sheet row's node path. `group` is the key of a list the row sits in
--- inside the settings body (`qa` the quick actions, `bx` the areas: their
+-- inside the settings body (`qa` the quick actions, `bx` the spheres: their
 -- `drag` containers, lib/v_sheets.luau `row_path`).
 function Contracts.path_sheet_row(n: number, kind: SheetKind, group: string?): string
 	return (if kind == "settings" then "layer.scrim.sheet.content.body.inner." .. (if group ~= nil then group .. "." else "") .. "row-" else "layer.scrim.sheet.body.row-") .. tostring(n)

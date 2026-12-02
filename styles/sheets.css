@@ -722,13 +722,13 @@
 	}
 }
 
-/* The settings lists that Tern's `drag` reorders (quick actions, areas:
-   lib/v_quick.luau, lib/areas_editor.luau): a column with the body's gap,
+/* The settings lists that Tern's `drag` reorders (quick actions, spheres:
+   lib/v_quick.luau, lib/spheres_editor.luau): a column with the body's gap,
    each row with the eye menu's grip (view-menu.css `.ar-grip`), on the Mac
    and the phone alike. */
 .ar-set-drag { display: flex; flex-direction: column; gap: inherit; }
 
-/* Areas (lib/areas_editor.luau). */
+/* Spheres (lib/spheres_editor.luau). */
 .ar-bx-f { flex: 1 1 0; min-width: 0; }
 .ar-bx-f.ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
 .ar-bx-f.is-mono * { font-family: var(--mono); }
@@ -737,7 +737,7 @@
 .ar-bx-bad { color: var(--sf-c-error); }
 .ar-bx-pair { flex-wrap: wrap; }
 .ar-bx-pair > .ar-bx-f { flex: 1 1 100px; }
-/* The area source's label and its ⓘ, on one line. */
+/* The sphere source's label and its ⓘ, on one line. */
 .ar-set-b.ar-bx-lab { flex-direction: row; align-items: center; gap: 6px; }
 /* A phone: the name, its chip and buttons on one line, the folder under them at full width. */
 @media (max-width: 520px) {

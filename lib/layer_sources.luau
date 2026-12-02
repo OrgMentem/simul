@@ -37,8 +37,8 @@ export type Item = C.LayerItem
 -- options it offers (its describe answer's). `fact_cols`: the facts you can
 -- pick when they are not its `cols` (a built-in's parts). `actions`: the
 -- buttons on its card's header (Health's Probe all). `notes`: a short note
--- for each area group of its card in cards by layer (Context: what the
--- folders above add), by area name (Context.area).
+-- for each sphere group of its card in cards by layer (Context: what the
+-- folders above add), by sphere name (Context.sphere).
 export type Answer = { cols: { C.LayerCol }?, totals: { C.LayerTotal }?, view: C.LayerView?, dirs: { [string]: Fact }, options: { C.LayerOption }?, fact_cols: { C.LayerCol }?, actions: { Action }?, notes: { [string]: string }? }
 
 -- An agent count by lane for one folder (lib/v_projects.luau sums them).
@@ -71,9 +71,9 @@ export type Context = {
 	folders: { string }?,
 	-- The start budget in tokens (Contracts.budget), nil when it is off.
 	budget: number?,
-	-- A folder's area while the view groups by area (Answer.notes' keys);
+	-- A folder's sphere while the view groups by sphere (Answer.notes' keys);
 	-- nil when it does not.
-	area: ((cwd: string) -> string?)?,
+	sphere: ((cwd: string) -> string?)?,
 	-- The roster's ui: your choices of each layer's facts and of the
 	-- layers' order (lib/layer_views.luau); nil: the layers' own.
 	ui: any?,
@@ -86,7 +86,7 @@ export type Context = {
 -- (`ui.layers_off`); else off until turned on (`ui.layers`). `own_rows`: as
 -- a row, the layer draws lines of its own (agent lines, the last-session
 -- line), not a fact row (LayerViews.LINES). `wants`: the context it reads
--- (Context: lanes, past, carded, probes, folders, budget, area). `shown`:
+-- (Context: lanes, past, carded, probes, folders, budget, sphere). `shown`:
 -- whether its chip shows (forge: this machine can read one). `answer`: its
 -- facts, or nil while it has none to give (no store yet). `refresh`: runs
 -- the source now for these folders (a `refresh` action, lib/layer_act.luau);

@@ -35,7 +35,7 @@ export type Cell = { bits: { Bit }, title: string, act: string?, tap: Sources.Ac
 -- suggests (C.LayerCol; lib/layer_views.luau puts your choices over it).
 -- `options`: the choices a provider offers. `fact_cols`: the facts you can
 -- pick (a provider's cols, a built-in's parts); `slots`: where each shows.
--- `actions`: the buttons on its card's header; `notes`: a note per area
+-- `actions`: the buttons on its card's header; `notes`: a note per sphere
 -- group; `refresh`: the source's (a `refresh` action needs it).
 export type Column = {
 	id: string,

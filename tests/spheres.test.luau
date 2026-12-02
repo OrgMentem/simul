@@ -1,0 +1,337 @@
+--!nonstrict
+-- The shared file, membership, migration and seed cases.
+local J = require("../lib/ojson")
+local Spheres = require("../lib/spheres")
+local Store = require("../lib/spheres_file")
+local F = require("./fixtures/spheres/fixtures")
+
+local T = require("./helpers/check")
+local check = T.check
+
+local function plain(v: any): any
+	if type(v) ~= "table" or v == J.null then
+		return if v == J.null then "null" else v
+	elseif v.t == "n" then
+		return tonumber(v.raw)
+	elseif v.t == "a" then
+		local out = {}
+		for _, item in v.items do
+			table.insert(out, plain(item))
+		end
+		return out
+	end
+	local out = {}
+	for _, k in v.keys do
+		out[k] = plain(v.map[k])
+	end
+	return out
+end
+
+local function list_text(list: { string }): string
+	return "[" .. table.concat(list, ",") .. "]"
+end
+
+local function same_list(a: { string }, b: any): boolean
+	return list_text(a) == list_text(plain(b))
+end
+
+-- ojson: order, null, empty containers and number text round-trip.
+do
+	local text = '{\n  "b": 1.50,\n  "a": null,\n  "o": {},\n  "l": [],\n  "s": "x\\"y\\u00e9\\n",\n  "n": [true, false, -0.5e3]\n}\n'
+	local v = J.decode(text)
+	check("ojson keeps the key order", v ~= nil and table.concat(v.keys, ",") == "b,a,o,l,s,n")
+	local out = J.encode(v)
+	local again = J.decode(out)
+	check("ojson round-trips the value", again ~= nil and J.equal(v, again))
+	check("ojson keeps null members, empty {} and [] and the number's text", string.find(out, '"a": null', 1, true) ~= nil and string.find(out, '"o": {}', 1, true) ~= nil and string.find(out, '"l": []', 1, true) ~= nil and string.find(out, '"b": 1.50', 1, true) ~= nil, out)
+	check("ojson writes two-space indents and a final newline", string.sub(out, 1, 6) == '{\n  "b' and string.sub(out, -2) == "}\n")
+	check("ojson refuses trailing text", J.decode('{"a":1} x') == nil)
+	check("ojson refuses a trailing comma", J.decode('[1,]') == nil)
+	check("ojson refuses a leading zero", J.decode('[01]') == nil)
+	-- \u escapes as other programs write them (Python's json.dump writes a
+	-- character above U+FFFF as a surrogate pair), and refusals with a reason.
+	check("ojson joins a surrogate pair", J.decode('"\\ud83d\\ude00"') == "😀")
+	local pair = J.decode('{"n":"\\ud83d\\ude00x"}')
+	local pair_back = if pair ~= nil then J.decode(J.encode(pair)) else nil
+	check("ojson writes a joined pair back as the character", pair_back ~= nil and J.get(pair_back, "n") == "😀x")
+	check("ojson takes a high surrogate with no low one as U+FFFD", J.decode('"\\ud83dx"') == "\u{FFFD}x" and J.decode('"\\ud83d\\u0041"') == "\u{FFFD}A")
+	check("ojson takes a lone low surrogate as U+FFFD, valid UTF-8", J.decode('"\\ude00"') == "\u{FFFD}" and utf8.len(J.decode('"\\ud83d"') :: string) == 1)
+	-- In a key a lone surrogate is refused: as U+FFFD it would merge with a key that is U+FFFD.
+	local key_v, key_why = J.decode('{"\\ud800":1,"\\ufffd":2}')
+	check("ojson refuses a lone surrogate in a key, so no member is lost", key_v == nil and key_why ~= nil and string.find(key_why, "lone surrogate in a key", 1, true) ~= nil, tostring(key_why))
+	local pair_key = J.decode('{"\\ud83d\\ude00":1,"\\ufffd":2}')
+	check("ojson keeps a key that is a surrogate pair and a key that is U+FFFD apart", pair_key ~= nil and #pair_key.keys == 2)
+	for _, case in { { '"\\u12"', "bad \\u escape" }, { '"\\q"', "bad escape" }, { '"abc', "no end" }, { '"a\tb"', "control character" } } do
+		local v, why = J.decode(case[1])
+		check("ojson refuses " .. string.format("%q", case[1]) .. " with its reason", v == nil and why ~= nil and string.find(why, case[2], 1, true) ~= nil, tostring(why))
+	end
+end
+
+local function text(raw)
+	return if raw == J.null then nil elseif type(raw) == "string" then raw else J.encode(raw)
+end
+
+local function cases(file)
+	return J.get(J.decode(F[file]), "cases").items
+end
+
+local function object(fields)
+	local out = J.obj()
+	local names = {}
+	for key in fields do table.insert(names, key) end
+	table.sort(names)
+	for _, key in names do
+		local value = fields[key]
+		J.set(out, key, if type(value) == "number" then J.num(value) else value)
+	end
+	return out
+end
+
+local function records(list, build)
+	local out = {}
+	for _, value in list do table.insert(out, build(value)) end
+	return J.arr(out)
+end
+
+local function unordered(got, want)
+	if #got.items ~= #want.items then return false end
+	local used = {}
+	for _, value in got.items do
+		local i = nil
+		for k, expected in want.items do
+			if not used[k] and J.equal(value, expected) then i = k; break end
+		end
+		if i == nil then return false end
+		used[i] = true
+	end
+	return true
+end
+
+local function parsed(reg, home)
+	if not reg.present then return J.null end
+	local lists = {}
+	for name, list in reg.lists do
+		lists[name] = object({ restricted = list.restricted, items = J.arr(list.items) })
+	end
+	local spheres = records(reg.spheres, function(sphere)
+		return object({ name = sphere.name, projects_folder = Spheres.projects_folder(sphere, home) or J.null,
+			auto_adds = records(sphere.auto_adds, object), modes = J.arr(sphere.modes),
+			also_use = J.arr(sphere.also_use), bundles = J.arr(sphere.bundles),
+			allow = J.arr(sphere.allow), deny = J.arr(sphere.deny), settings = sphere.settings, from = sphere.from or J.null })
+	end)
+	return object({ owner = reg.owner, spheres = spheres, lists = object(lists), placements = object(reg.placements) })
+end
+
+for _, case in cases("spheres-file") do
+	local home, input = J.get(case, "home"), text(J.get(case, "file"))
+	local reg = Spheres.read(input, home, J.get(case, "read_error"))
+	local want = J.get(case, "expect")
+	local name = J.get(case, "name")
+	local got = parsed(reg, home)
+	local problems = records(reg.problems, object)
+	check("file: " .. name, reg.state == J.get(want, "state") and J.equal(got, J.get(want, "parsed"))
+		and unordered(problems, J.get(want, "problems")), J.encode(object({ parsed = got, problems = problems })))
+	local patch = J.get(case, "editor_patch")
+	if J.is_obj(patch) then
+		assert(J.get(patch, "id") == Spheres.EDITOR)
+		local expected = J.get(want, "write")
+		local tree = reg.tree
+		local writable = Spheres.writable(input, reg)
+		if writable then
+			tree = tree or Spheres.fresh()
+			local values = J.get(patch, "values")
+			for _, key in values.keys do Spheres.set_editor(tree, key, J.get(values, key)) end
+		end
+		check("editor: " .. name, (if writable then "written" else "owner_hand") == J.get(expected, "result")
+			and J.equal(tree, J.get(expected, "file")), J.encode(tree))
+	end
+end
+
+for _, case in cases("membership") do
+	local home = J.get(case, "home")
+	local reg = Spheres.read(text(J.get(case, "file")), home)
+	for _, query in J.get(case, "queries").items do
+		local facts = plain(J.get(query, "project"))
+		if facts.kata_project == "null" then facts.kata_project = nil end
+		local got = Spheres.which(facts, reg, home)
+		local matches = records(got.holding, object)
+		local want = J.get(query, "expect")
+		check("membership: " .. J.get(query, "name"), J.equal(matches, J.get(want, "holding"))
+			and (got.display or J.null) == J.get(want, "display"), J.encode(matches))
+	end
+end
+
+do
+	local reg = Spheres.read([[{"version":2,"spheres":[
+		{"name":"primary","projects_folder":"/primary"},
+		{"name":"remote","auto_adds":[{"kind":"remote","value":"github.com/Acme/*"}]},
+		{"name":"marked","auto_adds":[{"kind":"marker","value":"docs/mkdocs.yml"}]},
+		{"name":"kata","auto_adds":[{"kind":"marker","value":"kata:tools"}]}],
+		"placements":{"/primary":"remote"}}]], "/u")
+	local files = {
+		["/linked/.git"] = "gitdir: ../primary/.git/worktrees/linked\n",
+		["/primary/.git/worktrees/linked/commondir"] = "../..\n",
+		["/primary/.git/config"] = '  [REMOTE "one"]\n URL = "https://github.com/Acme/Tools.git" # a comment\n url = git@github.com:Acme/Other\n [core]\n url = ignore\n',
+		["/linked/docs/mkdocs.yml"] = "",
+		["/linked/.kata.toml"] = "[other]\nname = 'wrong'\n[project]\nname = 'tools' # right\n",
+	}
+	local read = {}
+	local fs = {
+		exists = function(path) return files[path] ~= nil end,
+		read = function(path) read[path] = (read[path] or 0) + 1; return assert(files[path], path) end,
+	}
+	local roots = {}
+	local a = Spheres.project_facts("/linked/src", nil, fs, reg, roots)
+	local b = Spheres.project_facts("/linked/test", nil, fs, reg, roots)
+	check("linked checkout: active markers, common config and primary anchor", a.anchors[2] == "/primary/src"
+		and a.project_keys[2] == "/primary" and a.kata_project == "tools" and a.root_entries[1] == "docs/mkdocs.yml"
+		and #a.remotes == 2 and a.remotes[2] == "git@github.com:Acme/Other")
+	check("linked checkout: project facts are shared across subfolders", b.anchors[2] == "/primary/test"
+		and read["/primary/.git/config"] == 1 and read["/linked/.kata.toml"] == 1)
+	local which = Spheres.which(a, reg, "/u")
+	check("linked checkout: display comes from root placement, with all holding spheres", which.display == "remote"
+		and table.concat(which.spheres, ",") == "remote,primary,marked,kata")
+end
+
+for _, case in cases("seed") do
+	local start = J.get(case, "start")
+	local tree = if start == J.null then nil else start
+	local home = J.get(case, "home")
+	local outcome = "unchanged"
+	for _, step in J.get(case, "steps").items do
+		local next_tree = Spheres.merge(tree, J.get(step, "entries").items, J.get(step, "source"), home)
+		if next_tree == nil then outcome = "owner_hand"
+		elseif not J.equal(next_tree, tree) then outcome = "written"; tree = next_tree end
+	end
+	local expected = J.get(case, "expect")
+	local function ordered(t)
+		local copy = J.copy(t)
+		table.sort(J.get(copy, "spheres").items, function(a, b) return J.get(a, "name") < J.get(b, "name") end)
+		return copy
+	end
+	check("seed: " .. J.get(case, "name"), outcome == J.get(expected, "result")
+		and J.equal(ordered(tree), ordered(J.get(expected, "file"))), J.encode(tree))
+end
+
+-- The fixture uses two v1 source locations. Hashing is a host primitive;
+-- the shell interop test checks the real hash of the original source.
+for _, case in cases("migrate") do
+	local home, input = J.get(case, "home"), text(J.get(case, "spheres_file"))
+	local source_tree = J.get(case, "sources")
+	local function source(key)
+		local node = J.get(source_tree, key)
+		return if J.is_obj(node) then plain(node) else nil
+	end
+	local first, second = source("simul"), source("agent_areas")
+	for _, operation in J.get(case, "operations").items do
+		local expected, stamp = J.get(case, "expect"), J.get(operation, "migrated_from")
+		local trigger = J.get(operation, "trigger")
+		local hashed = nil
+		local got = Store.plan_migration(trigger, input, first, second, home, J.number(J.get(case, "at")), function(bytes)
+			hashed = bytes
+			return J.get(stamp, "sha256") or string.rep("b", 64)
+		end)
+		local wanted_file = J.copy(J.get(expected, "file"))
+		if J.is_obj(stamp) then J.set(Spheres.editor(wanted_file), "migrated_from", stamp) end
+		local got_file = if got.effect == "existing" and type(wanted_file) ~= "string" then J.decode(got.file) else got.file or J.null
+		if J.is_obj(got_file) then got_file = J.decode(J.encode(got_file)) end
+		local report = records(got.report, function(entry)
+			return object({ code = entry.code, from = entry.from, to = entry.to or J.null })
+		end)
+		local notes = J.get(expected, "problems")
+		local paths = J.get(expected, "conflict_paths")
+		local wants_warnings = J.get(operation, "warnings") or J.arr()
+		check("migrate " .. trigger .. ": " .. J.get(case, "name"), got.effect == J.get(operation, "effect")
+			and got.state == J.get(expected, "state") and got.reason == J.get(expected, "reason")
+			and J.equal(got_file, wanted_file) and unordered(report, J.get(expected, "report"))
+			and unordered(records(got.problems or {}, object), notes or J.arr())
+			and J.equal(J.arr(got.conflict_paths or {}), paths or J.arr()) and J.equal(J.arr(got.warnings or {}), wants_warnings)
+			and (not stamp or hashed == (first or second).text), J.encode(object({ file = got_file, report = report, effect = got.effect })))
+	end
+end
+
+
+-- The editor's changes keep what it does not own.
+do
+	local home = "/Users/u"
+	local text = '{\n  "version": 2,\n  "owner": "tools",\n  "x-top": { "keep": [1, null] },\n  "spheres": [\n    { "name": "dev", "projects_folder": "~/@dev", "auto_adds": [{ "kind": "folder", "value": "~/code" }], "allow": ["g"], "x-note": null },\n    { "name": "pim", "projects_folder": "~/@pim", "from": "seed" }\n  ],\n  "editors": { "other": { "k": 1 } }\n}\n'
+	local tree = J.decode(text)
+	check("rename removes the from mark", Spheres.rename(tree, "pim", "notes") == nil and J.get(Spheres.find(tree, "notes"), "from") == nil)
+	check("rename refuses a taken name", Spheres.rename(tree, "notes", "dev") ~= nil)
+	check("rename refuses a name that is not valid", Spheres.rename(tree, "notes", "Not Valid") ~= nil)
+	check("set_projects_folder leaves the folder auto-add in place", Spheres.set_projects_folder(tree, "dev", "~/@devel", home) == nil
+		and J.get(Spheres.find(tree, "dev"), "projects_folder") == "~/@devel"
+		and J.get(J.get(Spheres.find(tree, "dev"), "auto_adds").items[1], "value") == "~/code")
+	local added = Spheres.add(tree, "~/@research", home)
+	check("add names a sphere after its folder", added == "research")
+	check("add refuses a second sphere with the same projects folder", (Spheres.add(tree, "/Users/u/@research/", home)) == nil)
+	local function order(): string
+		local names = {}
+		for _, n in J.get(tree, "spheres").items do table.insert(names, J.get(n, "name")) end
+		return table.concat(names, ",")
+	end
+	local function names(): { string }
+		return string.split(order(), ",")
+	end
+	check("place moves a sphere up to before its target", Spheres.place(tree, "research", "notes", names()) and order() == "dev,research,notes")
+	check("place moves a sphere down to after its target", Spheres.place(tree, "dev", "notes", names()) and order() == "research,notes,dev")
+	check("place moves a sphere up to before its target", Spheres.place(tree, "dev", "research", names()) and order() == "dev,research,notes")
+	check("place refuses an unknown sphere or the same place", not Spheres.place(tree, "dev", "dev", names()) and not Spheres.place(tree, "nope", "dev", names()))
+	check("place refuses an order the file no longer has", not Spheres.place(tree, "dev", "notes", { "research", "dev", "notes" }) and order() == "dev,research,notes")
+	check("place refuses when the file shows a sphere the drag did not", not Spheres.place(tree, "dev", "research", { "dev", "notes" }) and order() == "dev,research,notes")
+	-- The list shows the first sphere of each name; a second one stays behind it.
+	local twin = J.decode('{"version":2,"spheres":[{"name":"a","projects_folder": "~/one"},{"name":"b","projects_folder": "~/b"},{"name":"a","projects_folder": "~/two"},{"name":"c","projects_folder": "~/c"}]}')
+	local function twins(): string
+		local out = {}
+		for _, n in J.get(twin, "spheres").items do table.insert(out, J.get(n, "name") .. ":" .. J.get(n, "projects_folder")) end
+		return table.concat(out, ",")
+	end
+	check("place moves the shown sphere over a hidden twin of another name", Spheres.place(twin, "b", "a", { "a", "b", "c" }) and twins() == "b:~/b,a:~/one,a:~/two,c:~/c")
+	check("place refuses to carry the shown sphere past its hidden twin", not Spheres.place(twin, "a", "c", { "b", "a", "c" }) and twins() == "b:~/b,a:~/one,a:~/two,c:~/c")
+	local node, at = Spheres.remove(tree, "research")
+	check("remove gives the node back for an undo", node ~= nil and at == 2 and Spheres.find(tree, "research") == nil)
+	check("insert puts it back", Spheres.insert(tree, node, at) == nil and J.get(J.get(tree, "spheres").items[2], "name") == "research")
+	Spheres.set_editor(tree, "mode", "pattern")
+	Spheres.set_editor(tree, "seeded", 1)
+	local out = J.encode(tree)
+	local back = J.decode(out)
+	check("other tools' keys survive: top level, sphere and editors", J.equal(J.get(back, "x-top"), J.get(J.decode(text), "x-top"))
+		and J.get(Spheres.find(back, "dev"), "x-note") == J.null and J.get(J.get(J.get(back, "editors"), "other"), "k").raw == "1"
+		and same_list({ "g" }, J.get(Spheres.find(back, "dev"), "allow")), out)
+	check("editors.simul holds the editor's keys", Spheres.editor_value(back, "mode") == "pattern" and Spheres.editor_value(back, "seeded") == 1)
+	check("the top-level key order is kept", table.concat(back.keys, ",") == "version,owner,x-top,spheres,editors")
+end
+
+-- The pattern sync: adds the folders it matches, removes what it made and no
+-- longer matches, keeps a pattern sphere that another tool gave keys.
+do
+	local home = "/Users/u"
+	local tree = Spheres.fresh()
+	Spheres.add(tree, "~/@dev", home)
+	local added = Spheres.sync_pattern(tree, { "~/@dev", "~/@pim", "~/@clients" }, home)
+	check("sync adds the folders no sphere has as its projects folder", list_text(added) == "[pim,clients]" and J.get(Spheres.find(tree, "pim"), "from") == "pattern" and J.get(Spheres.find(tree, "dev"), "from") == nil)
+	J.set(Spheres.find(tree, "clients"), "deny", J.arr({ "client-data" }))
+	Spheres.set_editor(tree, "repos:pim", true)
+	Spheres.set_editor(tree, "repos:clients", true)
+	local a2, removed, kept = Spheres.sync_pattern(tree, { "~/@research" }, home)
+	check("sync removes a pattern sphere it no longer matches", list_text(removed) == "[pim]" and Spheres.find(tree, "pim") == nil)
+	check("sync keeps one another tool gave keys, without the mark", list_text(kept) == "[clients]" and J.get(Spheres.find(tree, "clients"), "from") == nil and J.get(Spheres.find(tree, "clients"), "deny") ~= nil)
+	check("sync clears only removed spheres' repository switches", Spheres.editor_value(tree, "repos:pim") == nil and Spheres.editor_value(tree, "repos:clients") == true)
+	check("sync never touches a sphere it did not make", Spheres.find(tree, "dev") ~= nil and list_text(a2) == "[research]")
+end
+
+-- Names from folders.
+for _, case in { { "~/@dev", "dev" }, { "~/@pim/Notes.vault", "notes-vault" }, { "~/@dev/+forks", "forks" }, { "/Users/u", "home" }, { "~/___", "sphere" } } do
+	check("name_for " .. case[1] .. " is " .. case[2], Spheres.name_for(case[1], "/Users/u") == case[2], Spheres.name_for(case[1], "/Users/u"))
+end
+check("free_name counts up", Spheres.free_name("dev", { dev = true, ["dev-2"] = true }) == "dev-3")
+
+-- Writable: no file yes; hand, another version, not JSON no.
+check("no file may be created", (Spheres.writable(nil)))
+check("owner tools may be written", (Spheres.writable('{"version":2,"owner":"tools","spheres":[]}')))
+check("owner hand is read only", not Spheres.writable('{"version":2,"owner":"hand","spheres":[]}'))
+check("no owner is hand", not Spheres.writable('{"version":2,"spheres":[]}'))
+check("another version is never written", not Spheres.writable('{"version":1,"owner":"tools","spheres":[]}'))
+check("text that is not JSON is never written", not Spheres.writable("{ nope"))
+
+T.done()

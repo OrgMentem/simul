@@ -83,7 +83,7 @@ end
 -- desktop, the projects/layers is not a toggle. it should look more like
 -- mobile"): two halves, the lit one with its word, the other its icon, and
 -- a tap anywhere switches to the other. The words are "By project" and "By
--- layer" (user, 2026-11-24; "by Area" and "by Layer" before), so the lit
+-- layer" (user, 2026-11-24; "by Sphere" and "by Layer" before), so the lit
 -- half never reads as the Layers button beside it. A phone row has no room
 -- for "By project" below about 400 px, so it shows `short` (top.css).
 Top.PIVOTS = {

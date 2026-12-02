@@ -3,7 +3,7 @@
 -- layer that is on, a line per folder that the layer has facts about. The
 -- same fact table (lib/facts.luau) feeds the cards by project, so a layer
 -- reads the same in both pivots. The rows are the project cards' folders in
--- their order (find and areas already applied), then, with the repos chip on,
+-- their order (find and spheres already applied), then, with the repos chip on,
 -- the repositories without a card.
 --
 -- A card lists its folders heaviest first; the folders whose facts the layer
@@ -38,8 +38,8 @@ export type Stop = { file: string, path: string, act: string? }
 LayerCards.stops = {} :: { Stop }
 
 -- One row of the table: a folder, the name its tile and label come from,
--- what a tap on its name does (`page`: the project's page), its area while
--- the view groups by area (`group`; dev/composable-projects-view.md row
+-- what a tap on its name does (`page`: the project's page), its sphere while
+-- the view groups by sphere (`group`; dev/composable-projects-view.md row
 -- 19), and its place among the project cards with their sort (`sorted`;
 -- only while a card's lines go by Project order, lib/line_order.luau).
 export type Row = { cwd: string, name: string, page: string, group: string?, sorted: number? }
@@ -95,15 +95,20 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	local order: { string } = {}
 	local groups: { string } = {}
 	local seen: { [string]: boolean } = {}
+	local grouped = false
 	for _, row in rows do
 		by[row.cwd] = row
 		table.insert(order, row.cwd)
-		if row.group ~= nil and not seen[row.group] then
-			seen[row.group] = true
-			table.insert(groups, row.group)
+		local name = row.group
+		if name ~= nil then
+			grouped = true
+			if name ~= "" and not seen[name] then
+				seen[name] = true
+				table.insert(groups, name)
+			end
 		end
 	end
-	if #groups > 0 and not seen[""] then table.insert(groups, "") end
+	if grouped then table.insert(groups, "") end
 	-- Project order is the project cards' order, their sort included (user,
 	-- 2026-11-24). The other orders keep the order before that sort as their tie.
 	local pick = (ctx.ui.vm_lines or {})[col.id]
@@ -168,17 +173,15 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	local height = HEIGHT.head + HEIGHT.gap + (if legend ~= nil then HEIGHT.legend else 0)
 	if head_acts ~= nil then height += HEIGHT.line end
 	local stops: { CardStop } = {}
-	-- A table or bars card's totals, once above any area group.
+	-- A table or bars card's totals, once above any sphere group.
 	local totals = if view.shape ~= "list" then Shapes.stats(col) else nil
 	if totals ~= nil then
 		table.insert(kids, totals)
 		height += 90
 	end
-	-- While the view groups by area, a list or bars card draws each area's
-	-- lines under its name and the layer's note for it (Answer.notes); a
-	-- table stays one table.
+	-- Keep the layer's sort within each display sphere. Draw Other last.
 	local runs: { { name: string?, lines: { Facts.Line } } } = {}
-	if #groups > 0 and view.shape ~= "table" then
+	if grouped then
 		local by_group: { [string]: { Facts.Line } } = {}
 		for _, l in loud do
 			local g = by[l.cwd].group or ""
@@ -195,18 +198,20 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	else
 		table.insert(runs, { name = nil, lines = loud })
 	end
+	local table_spec = if view.shape == "table" then Shapes.table_spec(col) else nil
 	for _, run in runs do
+		local table_key = if table_spec == nil then nil elseif run.name == nil then "table" else "table-" .. run.name
 		if run.name ~= nil then
 			local g = run.name :: string
 			local note = if col.notes ~= nil then col.notes[g] else nil
-			table.insert(kids, U.div("ar-larea", {
-				U.text("ar-larea-n", if g == "" then "No area" else g, "n"),
-				if note ~= nil then U.el("span", { class = "ar-larea-w", key = "w", text = note, title = note }) else nil,
+			table.insert(kids, U.div("ar-lsphere", {
+				U.text("ar-lsphere-n", if g == "" then "Other" else g, "n"),
+				if note ~= nil then U.el("span", { class = "ar-lsphere-w", key = "w", text = note, title = note }) else nil,
 			}, "g-" .. g))
 			height += HEIGHT.group
 		end
 		for _, l in run.lines do
-			table.insert(stops, { file = Shapes.stop_id(col.id, l.cwd), act = l.cell.act, suffix = if view.shape == "table" then ".table" else "." .. Shapes.folder_key(l.cwd) })
+			table.insert(stops, { file = Shapes.stop_id(col.id, l.cwd), act = l.cell.act, suffix = "." .. (table_key or Shapes.folder_key(l.cwd)) })
 		end
 		if view.shape == "list" then
 			for _, l in run.lines do
@@ -215,7 +220,7 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 				height += h
 			end
 		else
-			for _, node in Shapes.body(view.shape, col, run.lines, by :: any, ctx) do table.insert(kids, node) end
+			for _, node in Shapes.body(view.shape, col, run.lines, by :: any, ctx, table_spec, table_key) do table.insert(kids, node) end
 			height += #run.lines * HEIGHT.line + (if view.shape == "table" then 30 else 0)
 		end
 	end
@@ -243,17 +248,17 @@ function LayerCards.band_prefix(ordinal: number): string
 	return if ordinal <= LayerCards.BAND then "" else band_key(ordinal) .. "."
 end
 
--- An area stacks complete rows. A flat scroller owns the first row's
+-- A sphere stacks complete rows. A flat scroller owns the first row's
 -- columns directly; each later band keeps its own narrow-layout ordinals.
-function LayerCards.grid(count: number, columns: number, fill: ({ { any } }, number, number) -> (), area: boolean?): { any }
+function LayerCards.grid(count: number, columns: number, fill: ({ { any } }, number, number) -> (), sphere: boolean?): { any }
 	local out: { any } = {}
 	for first = 1, math.max(1, count), LayerCards.BAND do
 		local stacks: { { any } } = {}
 		for k = 1, columns do stacks[k] = {} end
 		fill(stacks, first, math.min(first + LayerCards.BAND - 1, count))
-		local cols = if first == 1 and not area then out else {}
+		local cols = if first == 1 and not sphere then out else {}
 		for k, stack in stacks do table.insert(cols, U.div("ar-pcol", stack, "c" .. tostring(k))) end
-		if area then
+		if sphere then
 			table.insert(out, U.div("ar-pgcols", cols, if first == 1 then "cols" else band_key(first)))
 		elseif first > 1 then
 			table.insert(out, U.div("ar-pband", cols, band_key(first)))

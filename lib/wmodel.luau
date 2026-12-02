@@ -41,11 +41,11 @@ export type Input = {
 	-- The agents in the sessions of closed windows (the host half's look),
 	-- in their roster order; the list carries at most LIMIT.background.
 	background: { C.Background }?,
-	areas: { [number]: { string } }?,
+	spheres: { [number]: { string } }?,
 	focus: C.Focus?,
-	focus_areas_file: string?,
+	focus_spheres_file: string?,
 	focus_home: string?,
-	folder_areas: { [string]: { string } }?,
+	folder_spheres: { [string]: { string } }?,
 }
 
 local LIMIT = C.LIMIT
@@ -483,7 +483,7 @@ function WModel.build(input: Input): C.List
 			handing_off = agent.handing_off,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
 		}
-		if input.areas ~= nil then row.areas = input.areas[agent.pane] or {} end
+		if input.spheres ~= nil then row.spheres = input.spheres[agent.pane] or {} end
 		if facts and facts.reason and facts.reason.kind == "awaits" then row.reason = facts.reason end
 		-- The final message's whole length, from the feed (quick actions' `long`).
 		local feed_last = if facts ~= nil and type(facts.feed) == "table" and type(facts.feed.turn) == "table" then facts.feed.turn.last else nil
@@ -492,6 +492,7 @@ function WModel.build(input: Input): C.List
 		end
 		local feed = if facts ~= nil then facts.feed else nil
 		if Feed.fresh(feed, now) then
+			row.sphere_policy = feed.sphere_policy
 			row.compaction = feed.compaction
 			row.restore = feed.restore
 			row.session_file = if type(feed.session_file) == "string" then feed.session_file else nil
@@ -608,9 +609,9 @@ function WModel.build(input: Input): C.List
 		at = now,
 		agents = agents,
 		focus = input.focus,
-		focus_areas_file = if input.focus ~= nil then input.focus_areas_file else nil,
+		focus_spheres_file = if input.focus ~= nil then input.focus_spheres_file else nil,
 		focus_home = if input.focus ~= nil then input.focus_home else nil,
-		folder_areas = if input.focus ~= nil then input.folder_areas else nil,
+		folder_spheres = if input.focus ~= nil then input.folder_spheres else nil,
 		facts = {
 			counts = counts,
 			next_cold_s = next_cold,
@@ -643,11 +644,11 @@ function WModel.key(list: C.List): string
 	table.insert(lines, table.concat({ list.window, list.gen }, "\t"))
 	if list.focus ~= nil then table.insert(lines, "focus:" .. C.focus_key(list.focus, true)) end
 	if list.focus ~= nil then
-		table.insert(lines, "areas-file:" .. (list.focus_areas_file or "") .. "\0" .. (list.focus_home or ""))
+		table.insert(lines, "spheres-file:" .. (list.focus_spheres_file or "") .. "\0" .. (list.focus_home or ""))
 		local dirs = {}
-		for cwd in list.folder_areas or {} do table.insert(dirs, cwd) end
+		for cwd in list.folder_spheres or {} do table.insert(dirs, cwd) end
 		table.sort(dirs)
-		for _, cwd in dirs do table.insert(lines, "folder:" .. cwd .. "\0" .. table.concat((list.folder_areas :: any)[cwd], ",")) end
+		for _, cwd in dirs do table.insert(lines, "folder:" .. cwd .. "\0" .. table.concat((list.folder_spheres :: any)[cwd], ",")) end
 	end
 	for _, agent in list.agents do
 		local thresholds = agent.context_thresholds
@@ -666,7 +667,9 @@ function WModel.key(list: C.List): string
 			local keys = agent.omp_keys
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
 		end
-		if list.focus ~= nil and agent.areas ~= nil then table.insert(parts, "areas:" .. table.concat(agent.areas, ",")) end
+		if list.focus ~= nil and agent.spheres ~= nil then table.insert(parts, "spheres:" .. table.concat(agent.spheres, ",")) end
+		local policy = agent.sphere_policy
+		if policy ~= nil then table.insert(parts, "sphere-policy:" .. policy.state .. ":" .. (policy.reason or "")) end
 		local reason = agent.reason
 		if reason ~= nil then
 			table.insert(parts, reason.kind)
@@ -776,7 +779,7 @@ function WModel.key(list: C.List): string
 	for _, other in facts.others do
 		table.insert(others, table.concat({ other.window, field(other.needs), field(other.working), field(other.idle), field(other.bar) }, ","))
 		if list.focus ~= nil then
-			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.areas, ",")) end
+			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.spheres, ",")) end
 		end
 	end
 	table.insert(
@@ -849,7 +852,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 				listed[agent.pane] = true
 				local copy = table.clone(agent)
 				copy.window = list.window
-				if own.focus == nil then copy.areas = nil end
+				if own.focus == nil then copy.spheres = nil end
 				table.insert(agents, copy)
 				if agent.project ~= "" and not named[agent.project] then
 					named[agent.project] = true
@@ -939,9 +942,9 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		rev = own.rev,
 		at = own.at,
 		focus = own.focus,
-		focus_areas_file = own.focus_areas_file,
+		focus_spheres_file = own.focus_spheres_file,
 		focus_home = own.focus_home,
-		folder_areas = own.folder_areas,
+		folder_spheres = own.folder_spheres,
 		agents = agents,
 		facts = facts,
 		places = own.places,
@@ -960,13 +963,13 @@ function WModel.summary(list: C.List): C.Summary
 	if list.focus ~= nil then
 		-- One row per count (Contracts.lane_counts): an agent outside needs
 		-- you by its own lane, and each card in needs you once (a crew there
-		-- by its lead's areas).
-		local rows: { { areas: { string }, lane: C.Lane } } = {}
+		-- by its lead's spheres).
+		local rows: { { spheres: { string }, lane: C.Lane } } = {}
 		local view = list.focus.view
 		summary.needs, summary.working, summary.idle = 0, 0, 0
 		local function add(agent: C.Agent, lane: C.Lane)
-			table.insert(rows, { areas = agent.areas or {}, lane = lane })
-			if C.in_view(agent.areas, view) then
+			table.insert(rows, { spheres = agent.spheres or {}, lane = lane })
+			if C.in_view(agent.spheres, view) then
 				(summary :: any)[lane] += 1
 			end
 		end
@@ -989,7 +992,7 @@ function WModel.others(others: { C.Other }, focus: C.Focus?): { C.Other }
 		if other.focus_agents ~= nil or focus.view ~= nil then
 			row.needs, row.working, row.idle = 0, 0, 0
 			for _, agent in other.focus_agents or {} do
-				if C.in_view(agent.areas, focus.view) then
+				if C.in_view(agent.spheres, focus.view) then
 					(row :: any)[agent.lane] += 1
 				end
 			end

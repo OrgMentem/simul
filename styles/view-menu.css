@@ -1,23 +1,23 @@
-/* The view menu behind find's layers button and the areas over find
+/* The view menu behind find's layers button and the spheres over find
    (lib/view_menu.luau), the project sort's chip and list
    (lib/project_sort.luau), each card by layer's line order chip
    (lib/line_order.luau), and the row's phone count badges. */
 .ar-app:has(> .ar-vm) { position: relative; }
-/* The eye and the layers' button: the areas scope's look (focus.css). */
+/* The eye and the layers' button: the spheres scope's look (focus.css). */
 .ar-vm-eye.is-some .ar-fc-eye .sf-icon { color: var(--sf-c-accent); }
 /* The menu rises from the row with no scrim: the cards behind it keep
    their scroll, and a tap on them closes it (roster.luau). */
 .ar-app > .ar-row:has(.ar-vm-eye.is-on, .ar-vm) { position: relative; z-index: 7; }
 /* Background tap fields can take a phone touch before the popover does.
-   Leave the cards and the app's outside-click action in place. The areas
+   Leave the cards and the app's outside-click action in place. The spheres
    over find keep the keyboard, so the projects' fields stay for them. */
 .ar-app:has(.ar-vm:not(.is-keys), .ar-vm-sortpop) .ar-projects :is(.ar-pnew.is-closed, .ar-keep-tap, .ar-keep-back) { display: none; }
 /* The Mac: it hangs from find's pill, over the eye; a phone: over the row. */
 .ar-vm { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 6; display: flex; flex-direction: column; gap: 6px; width: 380px; max-height: min(640px, calc(100vh - 140px)); box-sizing: border-box; padding: 8px; border: 1px solid var(--l2); border-radius: 18px; background: rgb(from var(--pop-bg) r g b / 100%); box-shadow: 0 18px 42px -14px rgb(0 0 0 / 45%); color: var(--t1); font-family: var(--sans); overflow-y: auto; animation: ar-fc-open 180ms ease-out; }
-/* Find open hides the layers' menu; the areas over find (`is-keys`) stay. */
+/* Find open hides the layers' menu; the spheres over find (`is-keys`) stay. */
 .ar-app:has(.ar-row.is-open) .ar-vm:not(.is-keys) { display: none; }
 .ar-vm-sec { position: relative; display: flex; flex-direction: column; flex: none; }
-/* The list scrolls inside the menu; the areas' focus line stays put. */
+/* The list scrolls inside the menu; the spheres' focus line stays put. */
 .ar-vm:not(.is-sheet) { overflow: hidden; }
 .ar-vm:not(.is-sheet) > .ar-vm-sec { flex: 1 1 auto; min-height: 0; gap: 0; }
 .ar-vm:not(.is-sheet) > .ar-vm-sec > :is(.ar-vm-list, .ar-fc-list) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -81,7 +81,7 @@
 .ar-app .ar-vm-b.ar-vm-b { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 18px; background: none; color: var(--t2); }
 .ar-vm-b .sf-icon { width: 14px; height: 14px; }
 .ar-vm :is(.ar-vm-row, .ar-vm-b, .ar-fc-row, .ar-fc-seg:not(.is-on), .ar-fc-info):hover { background: var(--sf-shade); }
-/* The areas over find (lib/view_menu.luau `find_areas`): the note, the
+/* The spheres over find (lib/view_menu.luau `find_spheres`): the note, the
    rows, then the focus line right over the field, a hairline above it.
    The line positions nothing, so ⓘ's text takes its place from the
    section (.ar-vm-sec) and covers the rows, over the line it hangs from.
@@ -93,13 +93,13 @@
 .ar-vm .ar-fc-top .ar-info { position: static; }
 .ar-vm .ar-fc-top .ar-info-pop.ar-info-pop { top: 0; right: 0; bottom: 48px; left: 0; width: auto; max-width: none; max-height: none; }
 /* Typing folds them toward the field; the render without them comes a
-   little before the fold ends (lib/find_areas.luau FOLD_MS). */
+   little before the fold ends (lib/find_spheres.luau FOLD_MS). */
 @keyframes ar-fc-fold { to { opacity: 0; transform: translateY(18px); } }
 .ar-app.ar-app .ar-vm.is-folding { animation: ar-fc-fold 200ms ease-in; }
-/* With few area rows (none yet: a new user's first look) the text would
+/* With few sphere rows (none yet: a new user's first look) the text would
    have a line or two of room, so an open ⓘ gives the rows that much height;
    a list taller than that keeps its size (0.229.0). */
-.is-areas:has(.ar-info.is-open) > .ar-fc-list { min-height: 200px; }
+.is-spheres:has(.ar-info.is-open) > .ar-fc-list { min-height: 200px; }
 /* A layer's sheet takes the menu's place in the menu's own box. */
 .ar-vm.is-sheet { justify-content: flex-start; padding: 0; }
 .ar-vm.is-sheet > .ar-ledit { flex: none; }
@@ -108,7 +108,7 @@
 	   sight. 6 px over the row (user, 2026-12-02: "close the gap between
 	   the find and pane"). */
 	.ar-vm { left: 6px; right: 6px; bottom: 58px; width: auto; max-height: 50%; padding: 10px; border-radius: 22px; }
-	/* The areas over find take the room the keyboard leaves, to 8 px under
+	/* The spheres over find take the room the keyboard leaves, to 8 px under
 	   the top (user, 2026-12-02: "would prefer to show more rows"). */
 	.ar-vm.is-keys { max-height: calc(100% - 66px); }
 	.ar-vm .ar-fc-top .ar-info-pop.ar-info-pop { bottom: 58px; }
@@ -116,7 +116,7 @@
 	.ar-app .ar-vm-row.ar-vm-row { height: 48px; font-size: 15px; }
 	.ar-app .ar-vm-b.ar-vm-b { width: 44px; height: 44px; border-radius: 22px; }
 	.ar-app .ar-row .ar-vm-eye > .sf-icon { display: none; }
-	/* No room to name the areas: the eye's accent says some are out of view. */
+	/* No room to name the spheres: the eye's accent says some are out of view. */
 	.ar-app .ar-vm-eye .ar-fc-name { display: none; }
 	/* Find idle: the layers' button and the magnifier are two equal cells,
 	   40 px with room, down to 32 px each in a full row. The pill gives
@@ -163,7 +163,7 @@
 }
 @media (max-width: 640px) and (max-height: 500px) {
 	.ar-grid-sort .ar-vm-sortlist { max-height: clamp(46px, calc(100vh - 280px), 184px); }
-	/* An upright phone with its keyboard up: the areas over find keep the
+	/* An upright phone with its keyboard up: the spheres over find keep the
 	   phone's width, not the side's 380 px. */
 	.ar-vm.is-keys { left: 6px; right: 6px; width: auto; }
 }

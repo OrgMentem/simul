@@ -66,13 +66,13 @@ local KEYS: { Key } = {
 	{ scope = "views", keys = { "," }, label = "Settings", act = "sheet-settings", when = "always" },
 	{ scope = "views", keys = { "?" }, label = "Keys", act = "sheet-keys", when = "always" },
 
-	-- Shown areas and Focus (Settings › Projects holds the areas and the Focus table).
-	{ scope = "focus", keys = { "⇥" }, label = "Open areas", act = "fc-open", when = "focus-open" },
+	-- Shown spheres and Focus (Settings › Projects holds the spheres and the Focus table).
+	{ scope = "focus", keys = { "⇥" }, label = "Open spheres", act = "fc-open", when = "focus-open" },
 	{ scope = "focus", keys = { "↑", "↓" }, label = "Choose a row", when = "focus-panel" },
-	{ scope = "focus", keys = { "←", "→" }, label = "Change shown areas", when = "focus-panel" },
+	{ scope = "focus", keys = { "←", "→" }, label = "Change shown spheres", when = "focus-panel" },
 	{ scope = "focus", keys = { "space" }, label = "Activate and stay", act = "fc-activate", when = "focus-panel" },
 	{ scope = "focus", keys = { "⏎" }, label = "Activate and close", act = "fc-activate=close", when = "focus-panel" },
-	{ scope = "focus", keys = { "⇥", "esc" }, label = "Close areas", act = "fc-close", when = "focus-panel" },
+	{ scope = "focus", keys = { "⇥", "esc" }, label = "Close spheres", act = "fc-close", when = "focus-panel" },
 	{ scope = "focus", keys = { "e" }, label = "All or follow Focus", act = "focus-toggle-all", when = "focus-toggle" },
 
 	-- Agents view.

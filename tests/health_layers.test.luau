@@ -26,8 +26,8 @@ Page.api = {
 local NOW = 1000000
 local CWD = "/work/dev/ledger"
 local MINE = CWD .. "/.omp/AGENTS.md"
-local AREA = "/work/dev/AGENTS.md"
-local AREA_OMP = "/work/.omp/AGENTS.md"
+local SPHERE = "/work/dev/AGENTS.md"
+local SPHERE_OMP = "/work/.omp/AGENTS.md"
 local USER = "/Users/me/.omp/agent/AGENTS.md"
 local SIBLING = "/work/dev/ledger-old/AGENTS.md"
 
@@ -37,9 +37,9 @@ local function probe(change: ((any) -> ())?): any
 		ok = true,
 		total = 26000,
 		files = {
-			loaded = { USER, AREA, AREA_OMP, MINE },
+			loaded = { USER, SPHERE, SPHERE_OMP, MINE },
 			shadowed = {},
-			tokens = { [USER] = 1100, [AREA] = 1500, [AREA_OMP] = 400, [MINE] = 2000 },
+			tokens = { [USER] = 1100, [SPHERE] = 1500, [SPHERE_OMP] = 400, [MINE] = 2000 },
 		},
 		orphans = {},
 	}
@@ -65,7 +65,7 @@ do
 	check("split: no total, no split", Probe.split(probe(function(v: any) v.total = nil end), CWD) == nil)
 	-- 26000 in all: own files 2000, files above 1900, so 22100 is neither;
 	-- an empty folder starts with 20000, which leaves 2100 of skills and MCP
-	-- servers that came with this folder's config or an area's bundle.
+	-- servers that came with this folder's config or a sphere's bundle.
 	local mine = Probe.split(probe(function(v: any)
 		v.baseline, v.config_here = 20000, true
 	end), CWD) :: Probe.Split
@@ -75,7 +75,7 @@ do
 	local bundle = Probe.split(probe(function(v: any)
 		v.baseline = 20000
 	end), CWD) :: Probe.Split
-	check("split: with a baseline and no config of its own, the folders above add it (an area's bundle)",
+	check("split: with a baseline and no config of its own, the folders above add it (a sphere's bundle)",
 		bundle.shared == 20000 and bundle.own == 2000 and bundle.above == 4000,
 		string.format("%d %d %d", bundle.own, bundle.above, bundle.shared))
 	local big = Probe.split(probe(function(v: any)
@@ -98,7 +98,7 @@ do
 	check("budget: a start over it fails, with the parts and a fix that asks first",
 		over ~= nil and not over.ok and over.text == "The start is 26k, 2k over the 24k budget"
 			and over.sub == "This project adds 2k · folders above 1.9k · every project 22.1k"
-			and over.fixes[1].kind == "agent" and string.find(over.fixes[1].brief or "", "wait for my go-ahead", 1, true) ~= nil,
+			and over.fixes[1].kind == "agent" and string.find(over.fixes[1].brief or "", "Wait for my approval before you write anything.", 1, true) ~= nil,
 		if over ~= nil then over.text .. " / " .. tostring(over.sub) else nil)
 	local under = budget_check(Checks.of(probe(), CWD, 32000)) :: Checks.Check
 	check("budget: a start under it passes", under ~= nil and under.ok)
@@ -167,12 +167,12 @@ do
 		probes = { [CWD] = probe(), [other] = probe(function(v: any) v.files.loaded = { USER } end), ["/work/ops/mail"] = probe(function(v: any) v.files.loaded = { USER } end) },
 		budget = 24000,
 		now = NOW,
-		area = function(cwd: string): string? return if string.find(cwd, "/work/dev/", 1, true) then "dev" else "ops" end,
+		sphere = function(cwd: string): string? return if string.find(cwd, "/work/dev/", 1, true) then "dev" else "ops" end,
 	})
 	check("context: the budget is the mark", grouped.view.mark.value == 24000 and grouped.view.mark.label == "Budget 24k")
-	check("context: an area's note gives the range the folders above add, or nothing",
+	check("context: a sphere's note gives the range the folders above add, or nothing",
 		grouped.notes.dev == "folders above add 0 to 1.9k" and grouped.notes.ops == "folders above add nothing", tostring(grouped.notes.dev))
-	check("context: no areas, no notes", HealthLayers.CONTEXT.answer({ folders = { CWD }, probes = {}, now = NOW }).notes == nil)
+	check("context: no spheres, no notes", HealthLayers.CONTEXT.answer({ folders = { CWD }, probes = {}, now = NOW }).notes == nil)
 end
 
 do

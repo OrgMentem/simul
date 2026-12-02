@@ -2276,7 +2276,7 @@
 /* Touch sizes, quick replies in one row. */
 
 @media (max-height: 500px) {
-	/* Two cards in a row share its height: the click area takes the extra, so
+	/* Two cards in a row share its height: the click sphere takes the extra, so
 	   both cards end level. */
 	.sf-region.sf-region .ar-lane.is-needs .ar-card-main {
 		flex: 1 1 auto;

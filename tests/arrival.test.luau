@@ -156,7 +156,7 @@ do
 		table.insert(acts, Fake.act(hit) or "")
 	end
 	table.sort(acts)
-	check("then its hit area taps the new card's header", table.concat(acts, ",") == "head=102,head=103", table.concat(acts, ","))
+	check("then its hit sphere taps the new card's header", table.concat(acts, ",") == "head=102,head=103", table.concat(acts, ","))
 	clock = 1100 + 6000 + 200
 	ctx = ctx_of(roster)
 	ctx.arrival = Arrival.view(roster, ctx)
@@ -166,7 +166,7 @@ do
 	clock = 1100 + 6000 + 440 + 300 + 50
 	ctx = ctx_of(roster)
 	ctx.arrival = Arrival.view(roster, ctx)
-	check("after the way out and its tail, the banner and its hit area are gone", #classes(card_fx(ctx, next_card, 1), "ar-ld-ban") == 0
+	check("after the way out and its tail, the banner and its hit sphere are gone", #classes(card_fx(ctx, next_card, 1), "ar-ld-ban") == 0
 		and #classes(card_fx(ctx, next_card, 1), "ar-ld-hit") == 0)
 end
 
@@ -240,7 +240,7 @@ do
 			local member = by_pane(list, pane)
 			member.lineage, member.reports_to = { parent_session = "lead", parent_pane = 106, reports_to = "parent", spawn_id = "sp" .. pane, at = 1 }, "parent"
 		end
-		for _, agent in list.agents do agent.areas = { "dev" } end
+		for _, agent in list.agents do agent.spheres = { "dev" } end
 	end
 	after.crews[1].needs = { 105, 106 }
 	clock = 40000
@@ -326,7 +326,7 @@ do
 end
 
 -- A list change that moves an armed banner's header (another card left or
--- came in) keeps its hit area there a moment: a tap already on its way still
+-- came in) keeps its hit sphere there a moment: a tap already on its way still
 -- opens the card it was for. A move by input (a step) keeps none.
 do
 	local roster = roster_of(101)
@@ -355,11 +355,11 @@ do
 		return table.concat(out, ",")
 	end
 	local now_next = by_pane(roster.list, 103)
-	check("a banner moved by a list change leaves its hit area for a moment", string.find(acts(card_fx(ctx, now_next, 1)), "ghost-102:head=102", 1, true) ~= nil, acts(card_fx(ctx, now_next, 1)))
+	check("a banner moved by a list change leaves its hit sphere for a moment", string.find(acts(card_fx(ctx, now_next, 1)), "ghost-102:head=102", 1, true) ~= nil, acts(card_fx(ctx, now_next, 1)))
 	clock = 2400
 	ctx = ctx_of(roster)
 	ctx.arrival = Arrival.view(roster, ctx)
-	check("then only the banner's own hit area is left", string.find(acts(card_fx(ctx, now_next, 1)), "ghost", 1, true) == nil and string.find(acts(card_fx(ctx, now_next, 1)), "head=102", 1, true) ~= nil, acts(card_fx(ctx, now_next, 1)))
+	check("then only the banner's own hit sphere is left", string.find(acts(card_fx(ctx, now_next, 1)), "ghost", 1, true) == nil and string.find(acts(card_fx(ctx, now_next, 1)), "head=102", 1, true) ~= nil, acts(card_fx(ctx, now_next, 1)))
 	roster.ui.open = 102
 	clock = 4000
 	ctx = ctx_of(roster)
@@ -368,7 +368,7 @@ do
 end
 
 -- When the next card leaves and the banners move to the open card itself, no
--- kept hit area goes with them: that place showed no banner a moment ago.
+-- kept hit sphere goes with them: that place showed no banner a moment ago.
 do
 	local roster = roster_of(104)
 	clock = 0
@@ -391,7 +391,7 @@ do
 	local ghosts = Fake.all(anchor, function(n: any): boolean
 		return type(n.p.key) == "string" and string.find(n.p.key, "ghost", 1, true) ~= nil
 	end)
-	check("a banner that moves onto the open card leaves no hit area there", anchor ~= nil and #ghosts == 0 and #classes(anchor, "ar-ld-hit") == 0)
+	check("a banner that moves onto the open card leaves no hit sphere there", anchor ~= nil and #ghosts == 0 and #classes(anchor, "ar-ld-hit") == 0)
 end
 
 -- One banner a side: a newer landing there waits behind it (+N).

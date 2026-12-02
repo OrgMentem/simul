@@ -37,6 +37,16 @@ end
 
 check("complete schema validates", Feed.validate(sample(), PATH) ~= nil)
 do
+	local value: any = sample()
+	value.sphere_policy = { state = "degraded", reason = "needs_restart" }
+	local valid = Feed.validate(value, PATH)
+	check("a feed carries the policy state and reason", valid ~= nil
+		and valid.sphere_policy.state == "degraded" and valid.sphere_policy.reason == "needs_restart")
+	value.sphere_policy = { state = false, reason = "needs_restart" }
+	local invalid = Feed.validate(value, PATH)
+	check("an invalid policy field does not discard the other feed facts", invalid ~= nil and invalid.sphere_policy == nil)
+end
+do
 	local value = sample()
 	value.cache.reset = "miss"
 	check("a refresh miss keeps the feed and its last warm request", Feed.validate(value, PATH) ~= nil

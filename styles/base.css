@@ -119,7 +119,7 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn
    in one place; user, 2026-11-18, design A2 of the composer prototype): the
    edge turns --ar-field-on and the caret blinks. Each line names the element
    that draws that field's edge: the reply's (and a dialog note's) editor, a
-   sheet field's editor (settings, project page, replies, areas, model), the
+   sheet field's editor (settings, project page, replies, spheres, model), the
    open find pill, the new-agent search, the new-agent message's box. A find
    filter kept after its field closes keeps its accent edge (top.css): it is a
    state, not the typing. */

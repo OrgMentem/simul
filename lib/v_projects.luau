@@ -59,15 +59,13 @@
 -- (lib/v_card.luau). Needs-you agents come first among the lines, as in the
 -- agents view's lanes.
 --
--- With GROUP_BY_AREA on and at least one area, the poll areas file orders groups.
--- Each card occurs once. Past-only cards use the cached folder areas; live cards use their
--- agents' areas. Each group owns its masonry.
--- Grouped paths insert `g-<area>.body.cols` before a project's column.
--- `g--` names the no-area group.
--- The projection already retains engaged targets: an out-of-view target
--- stays under its first own areas file area, never an unrelated area.
+-- The spheres file orders the groups. Each project card uses its display
+-- sphere, even while it sits outside the view to keep an open card in reach.
+-- Grouped paths insert `g-<sphere>.body.cols` before a project's column.
+-- `g--` names the Other group.
 
 local C = require("./contracts")
+local Marks = require("./v_marks")
 local Carousel = require("./carousel")
 local Card = require("./v_card")
 local Model = require("./model")
@@ -82,10 +80,10 @@ local Sources = require("./layer_sources")
 
 local Page = require("./v_page")
 local Search = require("./search")
-local Areas = require("./areas")
+local Spheres = require("./spheres")
 
 local Projects = {}
-Projects.GROUP_BY_AREA = true
+Projects.GROUP_BY_SPHERE = true
 
 local UNKNOWN = "Unknown project"
 
@@ -93,62 +91,42 @@ local UNKNOWN = "Unknown project"
 type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number, group: string? }
 type Group = { name: string, boxes: { Box }, other: { C.ClosedSession }? }
 
--- Areas file order belongs to the poll snapshot, not the order of Areas.which's
--- deepest-first membership. Reuse the roster cache when it is available.
-local areas_file_text: string? = nil
-local areas_file: Areas.AreasFile? = nil
-export type AreaCtx = { list: C.List?, focus_areas_file: any?, focus_view: C.RosterFocus?, focus_folders: { [string]: { string } }? }
-local function group_areas_file(ctx: AreaCtx): Areas.AreasFile
-	if ctx.focus_areas_file ~= nil then return ctx.focus_areas_file end
-	local text = if ctx.list ~= nil then ctx.list.focus_areas_file else nil
-	if areas_file == nil or areas_file_text ~= text then
-		areas_file_text, areas_file = text, Areas.read(text)
+-- Reuse the poll's spheres file from the roster cache when it is available.
+local spheres_file_text: string? = nil
+local spheres_file: Spheres.SpheresFile? = nil
+export type SphereCtx = { list: C.List?, focus_spheres_file: any?, focus_folders: { [string]: { string } }? }
+local function group_spheres_file(ctx: SphereCtx): Spheres.SpheresFile
+	if ctx.focus_spheres_file ~= nil then return ctx.focus_spheres_file end
+	local text = if ctx.list ~= nil then ctx.list.focus_spheres_file else nil
+	if spheres_file == nil or spheres_file_text ~= text then
+		spheres_file_text, spheres_file = text, Spheres.read(text)
 	end
-	return areas_file :: Areas.AreasFile
+	return spheres_file :: Spheres.SpheresFile
 end
 
--- No area yet: no group headers, not one "No area" header over every card.
+-- No sphere yet: no group headers, not one "Other" header over every card.
 local function grouped(ctx: C.ViewCtx): boolean
-	return Projects.GROUP_BY_AREA and #group_areas_file(ctx).areas > 0
+	return Projects.GROUP_BY_SPHERE and #group_spheres_file(ctx).spheres > 0
 end
 
-local function group_of(ctx: AreaCtx, reg: Areas.AreasFile, areas: { [string]: boolean }): string
-	local view = if ctx.focus_view ~= nil then ctx.focus_view.areas else nil
-	local first: string? = nil
-	for _, area in reg.areas do
-		if areas[area.name] then
-			if first == nil then first = area.name end
-			if view == nil or table.find(view, area.name) ~= nil then return area.name end
-		end
+local function known_group(reg: Spheres.SpheresFile, name: string?): string
+	if name ~= nil then
+		for _, sphere in reg.spheres do if sphere.name == name then return name end end
 	end
-	-- The upstream projection retains an engaged target outside the view.
-	-- Keep it under its first own areas file area until it releases the keys.
-	return first or ""
+	return ""
 end
 
-local function folder_group(ctx: AreaCtx, reg: Areas.AreasFile, cwd: string?): string
-	local folders = ctx.focus_folders or (if ctx.list ~= nil then ctx.list.folder_areas else nil)
-	local areas: { [string]: boolean } = {}
-	for _, name in if folders ~= nil and cwd ~= nil then folders[cwd] or {} else {} do areas[name] = true end
-	return group_of(ctx, reg, areas)
+local function folder_spheres(ctx: SphereCtx): { [string]: { string } }?
+	return ctx.focus_folders or (if ctx.list ~= nil then ctx.list.folder_spheres else nil)
 end
 
-local function project_group(ctx: AreaCtx, reg: Areas.AreasFile, project: Model.Project): string
-	-- Only a card with no live agents takes its folder's membership. In
-	-- particular, a remote agent's empty membership must not become local.
-	if #project.agents == 0 then return folder_group(ctx, reg, project.cwd) end
-	local areas: { [string]: boolean } = {}
-	for _, agent in project.agents do
-		for _, name in agent.areas or {} do areas[name] = true end
-	end
-	return group_of(ctx, reg, areas)
+local function project_group(ctx: SphereCtx, reg: Spheres.SpheresFile, project: Model.Project): string
+	return known_group(reg, Model.project_sphere(project, folder_spheres(ctx)))
 end
 
--- The provider request uses the same area as the card, without the empty
--- name the card uses to draw its "No area" group.
-function Projects.area_for(ctx: AreaCtx, project: Model.Project): string?
-	if ctx.focus_areas_file == nil and (ctx.list == nil or ctx.list.focus_areas_file == nil) then return nil end
-	local name = project_group(ctx, group_areas_file(ctx), project)
+-- The provider gets the same display sphere as the card, with no key for Other.
+function Projects.sphere_for(ctx: SphereCtx, project: Model.Project): string?
+	local name = project_group(ctx, group_spheres_file(ctx), project)
 	return if name ~= "" then name else nil
 end
 
@@ -170,17 +148,17 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 	local working: { [string]: number } = {}
 	local carded: { [string]: boolean } = {}
 	local folders: { string } = {}
-	local areas: { [string]: string } = {}
+	local spheres: { [string]: string } = {}
 	local lanes: { [string]: { needs: number, working: number, idle: number } } = {}
-	local reg = if grouped(ctx) then group_areas_file(ctx) else nil
+	local reg = if grouped(ctx) then group_spheres_file(ctx) else nil
 	if ctx.list ~= nil then
 		for _, project in Model.projects(ctx.list, ctx.now, ctx.repo_projects) do
 			if project.cwd ~= nil then
 				working[project.cwd] = (working[project.cwd] or 0) + project.working
 				if not carded[project.cwd] then
 					table.insert(folders, project.cwd)
-					-- The card's area, as layer_render groups its lines.
-					if reg ~= nil then areas[project.cwd] = project_group(ctx, reg, project) end
+					-- The card's sphere, as layer_render groups its lines.
+					if reg ~= nil then spheres[project.cwd] = project_group(ctx, reg, project) end
 				end
 				carded[project.cwd] = true
 				local n = lanes[project.cwd] or { needs = 0, working = 0, idle = 0 }
@@ -210,7 +188,7 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 		probes = ctx.probes,
 		folders = folders,
 		budget = C.budget(ctx.settings),
-		area = if reg ~= nil then function(cwd: string): string? return areas[cwd] end else nil,
+		sphere = if reg ~= nil then function(cwd: string): string? return spheres[cwd] end else nil,
 		ui = ctx.ui,
 		window = if ctx.list ~= nil then ctx.list.window else nil,
 	})
@@ -719,7 +697,7 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 		end
 	end
 	if grouped(ctx) then
-		local reg = group_areas_file(ctx)
+		local reg = group_spheres_file(ctx)
 		local by: { [string]: { Box } } = {}
 		for _, box in boxes do
 			local name = project_group(ctx, reg, box.project)
@@ -729,7 +707,7 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 		end
 		boxes = {}
 		local names: { string } = {}
-		for _, area in reg.areas do table.insert(names, area.name) end
+		for _, sphere in reg.spheres do table.insert(names, sphere.name) end
 		table.insert(names, "")
 		for _, name in names do
 			for _, box in by[name] or {} do
@@ -737,7 +715,7 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 			end
 		end
 	end
-	-- Columns and ordinals restart in each area: its grid is its own, and
+	-- Columns and ordinals restart in each sphere: its grid is its own, and
 	-- projects.css orders a narrow layout by the card's ordinal.
 	local heights: { number } = table.create(Projects.COLUMNS, 0)
 	local previous: string? = nil
@@ -763,25 +741,27 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 	return boxes, heights
 end
 
--- Find's closed sessions without a project share an area's "Other folders" card.
+-- Find's closed sessions without a project share a sphere's "Other folders" card.
 local function groups_of(ctx: C.ViewCtx, boxes: { Box }): { Group }
-	local reg = group_areas_file(ctx)
+	local reg = group_spheres_file(ctx)
 	local by: { [string]: Group } = {}
 	local function group(name: string): Group
 		if by[name] == nil then by[name] = { name = name, boxes = {} } end
 		return by[name]
 	end
+	local folders = folder_spheres(ctx)
 	for _, box in boxes do
 		table.insert(group(box.group :: string).boxes, box)
 	end
 	for _, entry in if ctx.closed ~= nil and ctx.closed.on then ctx.closed.orphans else {} do
-		local g = group(folder_group(ctx, reg, entry.cwd))
+		local membership = if folders ~= nil then folders[entry.cwd] else nil
+		local g = group(known_group(reg, if membership ~= nil then membership[1] else nil))
 		if g.other == nil then g.other = {} end
 		table.insert(g.other :: { C.ClosedSession }, entry)
 	end
 	local out: { Group } = {}
-	for _, area in reg.areas do
-		if by[area.name] ~= nil then table.insert(out, by[area.name]) end
+	for _, sphere in reg.spheres do
+		if by[sphere.name] ~= nil then table.insert(out, by[sphere.name]) end
 	end
 	if by[""] ~= nil then table.insert(out, by[""]) end
 	return out
@@ -935,6 +915,8 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	end
 	local lamp = if agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) elseif needs then U.lamp("needs") else U.lamp("idle")
 	local trail = { state_node(agent, ctx.now, ctx.settings.palette) }
+	local policy = Marks.policy(agent)
+	if policy ~= nil then table.insert(trail, 1, policy) end
 	-- A copy from this line's menu: a check pops on it (C11).
 	local copied = Card.copied(ctx, "a" .. tostring(agent.pane))
 	if copied ~= nil then
@@ -1182,7 +1164,7 @@ local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 		if group.other ~= nil then table.insert(body, other_card(group.other, ctx)) end
 		table.insert(children, U.div("ar-pgroup", {
 			U.div("ar-pghead" .. (if group.name == "" then " is-none" else ""), {
-				U.text("ar-pgname", if group.name == "" then "No area" else group.name, "name"),
+				U.text("ar-pgname", if group.name == "" then "Other" else group.name, "name"),
 				U.text("ar-pgcount", U.plural(#group.boxes, "project", "projects"), "count"),
 			}, "head"),
 			U.div("ar-pgbody", body, "body"),
@@ -1197,7 +1179,7 @@ function Projects.pivot(ctx: C.ViewCtx): string
 	return if ctx.ui.pivot == "layer" then "layer" else "project"
 end
 
--- Cards by layer use the same projects, search, pins and areas as cards by project.
+-- Cards by layer use the same projects, search, pins and spheres as cards by project.
 local function layer_render(ctx: C.ViewCtx): any
 	local list = ctx.list
 	if list == nil then
@@ -1205,9 +1187,9 @@ local function layer_render(ctx: C.ViewCtx): any
 	end
 	local rows: { LayerCards.Row } = {}
 	local shown: { [string]: boolean } = {}
-	-- Each folder's area while the view groups by area (the layer cards
+	-- Each folder's sphere while the view groups by sphere (the layer cards
 	-- group their lines by it).
-	local reg = if grouped(ctx) then group_areas_file(ctx) else nil
+	local reg = if grouped(ctx) then group_spheres_file(ctx) else nil
 	-- Rank the project, not its folder: two project cards can share a folder.
 	local cols = columns(ctx)
 	local sorted: { [string]: number }? = nil

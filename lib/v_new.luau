@@ -441,10 +441,10 @@ end
 -- Step 1 while naming a new project: the folder the name makes and what the
 -- start does, over the search row whose field is the name.
 local function making(ctx: C.ViewCtx, extra: any, root: string): any
-	-- With areas (Settings › Projects), their pills and the chosen projects folder's folder.
-	local areas = require("./areas_editor").making(ctx, extra)
-	if areas ~= nil then
-		return areas
+	-- With spheres (Settings › Projects), their pills and the chosen projects folder's folder.
+	local spheres = require("./spheres_editor").making(ctx, extra)
+	if spheres ~= nil then
+		return spheres
 	end
 	local cwd = NewFolder.resolve(extra.filter.text, root)
 	-- A name that makes no folder shakes the line that shows it (keyed by the
@@ -473,7 +473,7 @@ local function search_row(extra: any, active: boolean, inert: boolean, naming: b
 			key = "editor",
 			text = extra.filter.text,
 			cursor = TextEdit.cursor16(extra.filter),
-			placeholder = if naming then (require("./areas_editor").placeholder(extra) or "Name the new project") else "Find a project",
+			placeholder = if naming then (require("./spheres_editor").placeholder(extra) or "Name the new project") else "Find a project",
 		}),
 	}
 	if naming then

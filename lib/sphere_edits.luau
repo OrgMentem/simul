@@ -21,9 +21,10 @@ export type Op =
 	| Restore
 	| Batch
 type Batch = { kind: "batch", ops: { Op } }
-type Restore = { kind: "restore", run: (tree: any, home: string) -> (Op?, string?) }
+type ResolvePath = (string) -> string?
+type Restore = { kind: "restore", run: (tree: any, home: string, resolve: ResolvePath?) -> (Op?, string?) }
 
-local function restore(run: (any, string) -> (Op?, string?)): Restore
+local function restore(run: (any, string, ResolvePath?) -> (Op?, string?)): Restore
 	return { kind = "restore", run = run }
 end
 
@@ -183,17 +184,25 @@ local function members(node: any, field: string): { any }
 	return if J.is_arr(arr) then arr.items else {}
 end
 
-local function placement_slots(placements: any, active: string, primary: string?, home: string): { Slot }
+local function placement_path(key: string, home: string, resolve: ResolvePath?): string?
+	local normal = Spheres.norm(key, home)
+	return if normal and resolve then resolve(normal) else normal
+end
+
+local checking_path = "A placement path is still unresolved. Try again after the path check."
+
+local function placement_slots(placements: any, active: string, primary: string?, home: string, resolve: ResolvePath?): ({ Slot }, boolean)
 	local out: { Slot } = {}
+	local unknown = false
 	if J.is_obj(placements) then
 		for at, key in placements.keys do
-			local normal = Spheres.norm(key, home)
-			if normal and (normal == active or normal == primary) then
+			local path = placement_path(key, home, resolve)
+			if path and (path == active or path == primary) then
 				table.insert(out, { key = key, value = J.get(placements, key), at = at })
-			end
+			elseif path == nil and resolve then unknown = true end
 		end
 	end
-	return out
+	return out, unknown
 end
 
 local function placements_edit(tree: any, active: string, primary: string?, home: string, before: { Slot }, to: { Slot }, clear: Slot?): Op
@@ -216,10 +225,16 @@ local function placements_edit(tree: any, active: string, primary: string?, home
 	if clear and #obj.keys == 0 then put(tree, clear) end
 	local has_parent = J.is_obj(J.get(tree, "placements"))
 	local expected_parent = if not has_parent then J.copy(J.get(tree, "placements")) else nil
-	return restore(function(latest, latest_home)
+	return restore(function(latest, latest_home, resolve)
 		local live = J.get(latest, "placements")
 		if (has_parent and not J.is_obj(live)) or (not has_parent and not same(live, expected_parent)) then return nil, changed end
-		local current = placement_slots(live, active, primary, latest_home)
+		local current, unknown = placement_slots(live, active, primary, latest_home, resolve)
+		for _, entry in before do
+			local path = placement_path(entry.key, latest_home, resolve)
+			if path == nil then unknown = true
+			elseif path ~= active and path ~= primary then return nil, changed end
+		end
+		if unknown then return nil, checking_path end
 		if #current ~= #to then return nil, changed end
 		for i, entry in current do
 			if entry.key ~= to[i].key or not same(entry.value, to[i].value) then return nil, changed end
@@ -515,12 +530,12 @@ local function order_undo(name: string, from: number, to: number, seen: { string
 	end)
 end
 
-local function apply(tree: any, op: Op, home: string): (Op?, string?)
-	if op.kind == "restore" then return op.run(tree, home) end
+local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?): (Op?, string?)
+	if op.kind == "restore" then return op.run(tree, home, resolve) end
 	if op.kind == "batch" then
 		local inverses: { Op } = {}
 		for _, step in op.ops do
-			local inverse, err = apply(tree, step, home)
+			local inverse, err = apply(tree, step, home, resolve)
 			if err then return nil, err end
 			if inverse then table.insert(inverses, inverse) end
 		end
@@ -538,7 +553,8 @@ local function apply(tree: any, op: Op, home: string): (Op?, string?)
 		if active == nil or (op.primary ~= nil and primary == nil) then
 			return nil, "Use an absolute or ~/ project path."
 		end
-		local existing = placement_slots(J.get(tree, "placements"), active, primary, home)
+		local existing, unknown = placement_slots(J.get(tree, "placements"), active, primary, home, resolve)
+		if unknown then return nil, checking_path end
 		for i = 2, #existing do
 			if not same(existing[1].value, existing[i].value) then
 				return nil, "The checkout and its primary have conflicting placements."
@@ -706,10 +722,12 @@ end
 
 -- Use a working tree for a batch. A late refusal cannot leave its earlier
 -- steps applied. Single edits validate their own scope before writing.
-function Edits.apply(tree: any, op: Op, home: string): (Op?, string?)
-	if op.kind ~= "batch" then return apply(tree, op, home) end
+-- A placement caller that supplies a resolver gives the active and primary
+-- roots in resolved form. Resolve file keys to that same form before editing.
+function Edits.apply(tree: any, op: Op, home: string, resolve: ResolvePath?): (Op?, string?)
+	if op.kind ~= "batch" then return apply(tree, op, home, resolve) end
 	local pending = J.copy(tree)
-	local inverse, err = apply(pending, op, home)
+	local inverse, err = apply(pending, op, home, resolve)
 	if inverse and same(tree, pending) then return nil, nil end
 	if inverse then tree.keys, tree.map = pending.keys, pending.map end
 	return inverse, err

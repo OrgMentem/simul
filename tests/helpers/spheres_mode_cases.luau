@@ -7,6 +7,7 @@ local Store = require("../../lib/spheres_file")
 local S = require("../../lib/spheres")
 local J = require("../../lib/ojson")
 local Past = require("../../lib/past")
+local Archive = require("../../lib/archive")
 local Close = require("../../lib/close_undo")
 local sample = require("../samples/model")
 local Cases = {}
@@ -31,6 +32,7 @@ function Cases.run(R)
 	H.tern.fs.write = function(path, bytes) H.files[path] = bytes end
 	local pending = nil
 	local broken_config, path_aliases = false, {}
+	local delay, deferred = {}, {}
 	H.tern.process.run = function(argv, opts, done)
 		if argv[3] == "--folders" or argv[3] == "--markers" then
 			local parts = {}
@@ -38,7 +40,8 @@ function Cases.run(R)
 				local alias = path_aliases[path]
 				table.insert(parts, (if alias == false then "" else alias or path) .. "\0")
 			end
-			done({ status = 0, stdout = table.concat(parts) })
+			local result = { status = 0, stdout = table.concat(parts) }
+			if delay[argv[3]] then table.insert(deferred, function() done(result) end) else done(result) end
 		elseif string.match(argv[2] or "", "/sphere%-signals%.sh$") then
 			local parts = {}
 			for path in string.gmatch(opts.stdin, "([^%z]+)%z") do
@@ -108,6 +111,13 @@ function Cases.run(R)
 		assert(H.block.key(roster, { name = name, text = text }, H.cx))
 		return draw()
 	end
+	local function finish_paths()
+		table.clear(delay)
+		for _, done in deferred do done() end
+		table.clear(deferred)
+		draw()
+		flush_probes()
+	end
 
 	roster.ui.view = "projects"
 	local before = draw()
@@ -151,6 +161,8 @@ function Cases.run(R)
 		local kind = if title == "Name a new sphere" then "new" else "targets"
 		check(title .. " opens on the field focus", st.sheet and st.sheet.kind == kind)
 		local layer = View.layer(st, R.ctx(roster))
+		focus_node(layer, Fake.by_key(layer, "field"), "layer")
+		layer = View.layer(st, R.ctx(roster))
 		local preserve = Fake.by_key(Fake.by_key(layer, "keep-stay"), "editor")
 		focus_node(layer, preserve, "layer")
 		local input = Fake.by_key(layer, "field")
@@ -364,6 +376,139 @@ function Cases.run(R)
 	act("sph:save")
 	check("an unresolved policy path is uncertain instead of safe",
 		st.sheet and st.sheet.result and st.sheet.result.status == "uncertain" and pending == nil)
+	act("sph:cancel")
+	act("sph:cancel")
+	act("sph:done")
+
+	local function scene(source, places, placement)
+		local override = table.clone(list)
+		override.places, override.focus = places, nil
+		R.adopt(roster, override, now)
+		roster.raw_repo_projects, roster.repo_projects = nil, nil
+		H.files[FILE] = '{"version":2,"owner":"tools","spheres":[{"name":"client","deny":["client data"],' .. source
+			.. '},{"name":"destination"}],"lists":{"client data":{"items":["mcp:notion"]}},"editors":{"simul":{"seeded":1}},'
+			.. '"placements":' .. (placement or '{}') .. '}'
+		Store.forget()
+		act("sph:open")
+		st = Mode.get(roster.ui)
+		flush_probes()
+	end
+	local function turn_off()
+		act("sph:edit", "client")
+		act("sph:list", "off|client data")
+		act("sph:save")
+		return st.sheet and st.sheet.result
+	end
+	local function leave()
+		while st.sheet do act("sph:cancel") end
+		act("sph:done")
+	end
+	local other = "/test/old-checkout"
+	local policy = "/test/deny-link"
+	path_aliases[policy] = "/test/old-deny-folder"
+	scene('"projects_folder":"~/deny-link"', { { name = "one", cwd = other } })
+	path_aliases[policy] = other
+	st.real.until_at[policy] = H.clock
+	delay["--folders"] = true
+	local stale = turn_off()
+	check("an expired policy path does not prove that a deny will stay closed", stale and stale.status == "uncertain" and pending == nil)
+	finish_paths()
+	leave()
+
+	local older = "/test/older-checkout"
+	local scope = "/test/denied"
+	scene('"projects_folder":"' .. scope .. '"', { { name = "one", cwd = older } })
+	path_aliases[older] = scope
+	st.real.until_at[older] = H.clock
+	delay["--folders"] = true
+	stale = turn_off()
+	check("an expired checkout anchor does not prove that a deny will stay closed",
+		stale and stale.status == "uncertain" and stale.unknown[1] and stale.unknown[1].root == "~/older-checkout" and pending == nil)
+	finish_paths()
+	leave()
+
+	local shared, first, second = "/test/shared", "/test/shared/first", "/test/shared/second"
+	H.files[shared .. "/.git"] = ""
+	H.files[shared .. "/.obsidian"] = ""
+	delay["--markers"] = true
+	scene('"auto_adds":[{"kind":"marker","value":".obsidian"}]', { { name = "first", cwd = first }, { name = "second", cwd = second } })
+	local marker = turn_off()
+	check("every anchor in a shared checkout keeps its unresolved marker",
+		st.snap.by_path[first].markers_pending and st.snap.by_path[second].markers_pending
+			and marker and marker.status == "uncertain" and pending == nil)
+	finish_paths()
+	act("sph:cancel")
+	act("sph:cancel")
+	local stable_markers = st.snap
+	delay["--markers"] = true
+	H.clock += Store.PATH_MS
+	draw()
+	flush_probes()
+	check("the board keeps unchanged marker results while they refresh", st.snap == stable_markers)
+	finish_paths()
+	leave()
+
+	local worktree, main_root, main_link = "/test/worktree", "/test/main", "/test/main-link"
+	local worktree_sub = worktree .. "/src"
+	scene('"projects_folder":"~/main/src"', { { name = "one", cwd = worktree_sub } })
+	H.files[worktree .. "/.git"] = "gitdir: " .. main_link .. "/.git/worktrees/w\n"
+	H.files[main_link .. "/.git/worktrees/w/commondir"] = "../..\n"
+	path_aliases[main_link] = main_root
+	path_aliases[main_link .. "/src"] = main_root .. "/src"
+	delay["--folders"] = true
+	patch(function(tree) J.set(J.get(tree, "editors"), "probe", J.obj()) end)
+	draw()
+	flush_probes()
+	local unresolved = turn_off()
+	check("consent is uncertain while the git-derived path is still pending",
+		st.snap.by_path[worktree_sub].path_unknown and unresolved and unresolved.status == "uncertain" and pending == nil)
+	finish_paths()
+	act("sph:cancel")
+	act("sph:cancel")
+	local linked = st.snap.by_path[worktree_sub]
+	local inherited = turn_off()
+	check("a git-derived primary and its anchor resolve through symbolic links",
+		linked.primary == main_root and linked.facts.anchors[2] == main_root .. "/src"
+			and inherited and inherited.status == "opened" and pending == nil)
+	leave()
+
+	local from_archive, from_past = "/test/other/archive", "/test/other/past"
+	Archive.set({ { file = "/tmp/archive-only.jsonl", at = now, cwd = from_archive, title = "Archive only" } })
+	Past.set({ [from_past] = { { file = "/tmp/claimed.jsonl", at = now, title = "Claimed", cwd = from_past } } })
+	Past.claim("/tmp/claimed.jsonl", now + 60)
+	scene('"projects_folder":"~/other"', {})
+	local history = turn_off()
+	local keys = history and history.lists[1] and history.lists[1].items[1].keys
+	check("access includes archive-only and claimed Past checkouts even without repository cards",
+		#st.snap.cards == 0 and keys and table.find(keys, "~/other/archive") and table.find(keys, "~/other/past"))
+	leave()
+
+	local placed, alias = "/test/placed", "/test/place-link"
+	path_aliases[alias] = placed
+	scene('"projects_folder":"~/none"', { { name = "one", cwd = placed } }, '{"~/place-link":"client"}')
+	main = send_click(draw(), "Pick one")
+	check("a symbolic link placement is visible on the checkout card", Fake.by_key(main, "to:~") ~= nil)
+	act("sph:to", "destination")
+	if st.sheet then act("sph:confirm") end
+	persist()
+	local placements = J.get(J.decode(H.files[FILE]), "placements")
+	check("Move updates an aliased placement without adding a second key",
+		#placements.keys == 1 and J.get(placements, "~/place-link") == "destination")
+	key("u", "u")
+	if st.sheet then act("sph:confirm") end
+	persist()
+	placements = J.get(J.decode(H.files[FILE]), "placements")
+	check("Undo restores the original key spelling and value", #placements.keys == 1 and J.get(placements, "~/place-link") == "client")
+
+	act("sph:edit", "client")
+	local layer = View.layer(st, R.ctx(roster))
+	local off = Fake.by_key(layer, "off")
+	check("an unfocused edit sheet leaves the list mode buttons under the finger", Fake.by_key(off, "editor") == nil)
+	H.block.event(roster, { ev = "action", id = Fake.event_id(layer, off, "layer"), act = "sph:list", value = "off|client data" }, H.cx)
+	check("tapping Off changes the list without focusing a name field", st.sheet.modes["client data"] == "off" and st.sheet.focus == nil)
+	focus_node(layer, Fake.by_key(layer, "field"), "layer")
+	layer = View.layer(st, R.ctx(roster))
+	check("after a name tap the list buttons preserve that typing field", Fake.by_key(Fake.by_key(layer, "off"), "editor") ~= nil)
 end
 
 return Cases

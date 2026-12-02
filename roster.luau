@@ -623,6 +623,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	Model.colors = roster.settings.colors or {}
 	local focus = (roster :: any).focus_folders
 	local sheet = roster.ui.sheet
+	local editing_spheres = SphereView.mode.get(roster.ui) ~= nil
 	return {
 		list = list,
 		raw_list = roster.list,
@@ -649,7 +650,8 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		layers = if sheet and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then Layers.view() else (roster :: any).focus_layers or Layers.view(),
 		repo_projects = roster.repo_projects,
 		raw_repo_projects = roster.raw_repo_projects,
-		spheres_history = if SphereView.mode.get(roster.ui) then Past.view(now) else nil,
+		spheres_history = if editing_spheres then Past.all() else nil,
+		spheres_archive = if editing_spheres then require("./lib/archive").folders() else nil,
 		roots_env = tern.getenv("SIMUL_ROOTS"),
 		-- The classifier's last failure (kv `classifier_v1`, the host writes it),
 		-- for the settings sheet's classifier row; read only while it is open.
@@ -5165,7 +5167,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if n and rest then cwd, name = string.sub(rest, 1, tonumber(n)), string.sub(rest, tonumber(n) + 1) end
 		end
 		local ctx: any = ctx_of(roster)
-		ctx.spheres_history = ctx.spheres_history or Past.view(ctx.now)
+		ctx.spheres_history = Past.all()
+		ctx.spheres_archive = require("./lib/archive").folders()
 		SphereView.mode.open(ctx, function() pcall(function() roster.cx:render() end) end,
 			function(path: string) queue_frame(roster, nil, path) end, cwd, name, function() return ctx_of(roster) end)
 		return

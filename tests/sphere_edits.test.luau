@@ -349,4 +349,22 @@ do
 	check(#matches == 8 and matches[1].kind == "placement" and matches[1].sphere == "remote" and matches[1].winning, "Explain retains lower matches on a sphere that wins by a placement")
 end
 
+do
+	local t = tree()
+	local function aliases(path: string): string?
+		return if path == HOME .. "/main" then "/real/checkout" else path
+	end
+	local initial = J.encode(t)
+	local inverse = assert(Edits.apply(t, { kind = "auto", root = "/real/checkout" }, HOME, aliases))
+	check(J.get(J.get(t, "placements"), "~/main") == nil, "Auto clears the aliased slot")
+	local function retargeted(path: string): string?
+		return if path == HOME .. "/main" then "/a/different/checkout" else path
+	end
+	local removed = J.encode(t)
+	local undone, why = Edits.apply(t, inverse, HOME, retargeted)
+	check(undone == nil and why ~= nil and J.encode(t) == removed, "Undo refuses to recreate a placement on a retargeted alias")
+	assert(Edits.apply(t, inverse, HOME, aliases))
+	check(J.encode(t) == initial, "Undo restores the alias at its original position")
+end
+
 print("ok " .. count .. " sphere edit checks")

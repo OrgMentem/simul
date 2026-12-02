@@ -311,11 +311,14 @@ function Store.path_cache(): PathCache
 	return { values = {}, until_at = {}, pending = {} }
 end
 
-function Store.lookup_path(cache: PathCache, path: string, now: number, batch: { string }): string?
-	if now >= (cache.until_at[path] or 0) and not cache.pending[path] then
+-- Display callers may use the last target. Policy decisions need a fresh one.
+function Store.lookup_path(cache: PathCache, path: string, now: number, batch: { string }, fresh_only: boolean?): string?
+	local expired = now >= (cache.until_at[path] or 0)
+	if expired and not cache.pending[path] then
 		cache.pending[path] = true
 		table.insert(batch, path)
 	end
+	if fresh_only and (expired or cache.pending[path]) then return nil end
 	return cache.values[path] or nil
 end
 

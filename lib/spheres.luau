@@ -1417,18 +1417,20 @@ function Spheres.kata_project(text: string): string?
 	return nil
 end
 
-export type RootFacts = { remotes: { string }, root_entries: { string }, kata_project: string?, primary: string? }
+type MarkerPaths = { [string]: string | false }
+export type RootFacts = { remotes: { string }, root_entries: { string }, kata_project: string?, primary: string?, marker_paths: MarkerPaths? }
 
 -- Use the window's known primary anchor when it has one. A linked checkout
 -- supplies its own root entries, and shares the common repository config.
-function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: SpheresFile, by_root: { [string]: RootFacts }?, resolve: ((string) -> string?)?): ProjectFacts
+function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: SpheresFile, by_root: { [string]: RootFacts }?,
+	resolve: ((string) -> string?)?, track_markers: boolean?): (ProjectFacts, MarkerPaths?)
 	local path = Spheres.norm(cwd, reg.home)
-	if path == nil then return { anchors = {}, project_keys = {} } end
+	if path == nil then return { anchors = {}, project_keys = {} }, nil end
 	counterpart = Spheres.norm(counterpart, reg.home)
 	if fs == nil then
 		local anchors = { path }
 		if counterpart and counterpart ~= path then table.insert(anchors, counterpart) end
-		return { anchors = anchors, project_keys = { path } }
+		return { anchors = anchors, project_keys = { path } }, nil
 	end
 	local root, dot_git = path, nil
 	local dir: string? = path
@@ -1466,6 +1468,8 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 			if config then known.remotes = Spheres.git_remotes(config) end
 		end
 		local need_kata = false
+		local marker_paths: MarkerPaths? = if track_markers then {} else nil
+		known.marker_paths = marker_paths
 		for marker in reg.markers do
 			if string.sub(marker, 1, 5) == "kata:" then
 				need_kata = true
@@ -1473,6 +1477,7 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 				local candidate = (if root == "/" then "" else root) .. "/" .. marker
 				if exists(fs, candidate) then
 					local real = if resolve then resolve(candidate) else candidate
+					if marker_paths then marker_paths[candidate] = real or false end
 					if real and Spheres.under(real, root) then table.insert(known.root_entries, marker) end
 				end
 			end
@@ -1500,7 +1505,7 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 	local anchor = counterpart or (if primary then primary .. current_suffix else nil)
 	if anchor and anchor ~= path then table.insert(facts.anchors, anchor) end
 	if primary and primary ~= root then table.insert(facts.project_keys, primary) end
-	return facts
+	return facts, root_facts.marker_paths
 end
 
 -- Only the display sphere controls the card's view; Other keeps its old rule.

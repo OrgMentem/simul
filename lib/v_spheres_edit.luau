@@ -508,7 +508,7 @@ function V.layer(st, ctx)
 		end
 		controls = { cancel, commit("confirm", sheet.job.verb) }
 	end
-	local typing = sheet.field ~= nil and not st.reason
+	local typing = sheet.focus ~= nil and not st.reason
 	if typing then
 		-- Buttons still run on click, not focus: a drag can start on them.
 		local function keep(node)

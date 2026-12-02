@@ -49,9 +49,13 @@ act("fc-ffo"); sync()
 check("find opens with the areas over its field",r.ui.search_open and calls[#calls][1]=="search" and FindAreas.shown(r.ui))
 local up=VM.panel(ctx)
 local sec=Fake.by_key(up,"areas")
-check("the areas: the note, the rows, then the focus line nearest the field",sec~=nil and #sec.c==3
-	and sec.c[1].p.key=="note" and sec.c[2].p.key=="list" and sec.c[3].p.key=="top")
-check("the areas take no click: a click after a field's focus closes find",action(up)==nil and #Fake.by_class(up,"ar-keep-back")>0)
+check("the areas: the note, the rows, then the focus line nearest the field",sec~=nil and #sec.c==4
+	and sec.c[2].p.key=="note" and sec.c[3].p.key=="list" and sec.c[4].p.key=="top")
+-- Every gap keeps the keyboard: the section is a keep-typing scroller's
+-- inner with its field first (the focus line's buttons draw over it), and
+-- the menu's own field takes its padding.
+check("the areas take no click, and a field lies behind their gaps",action(up)==nil and Fake.has_class(up,"ar-keep-active")
+	and Fake.has_class(sec,"ar-keep-inner") and sec.c[1].p.key=="keep-stay" and Fake.by_key(up,"keep-stay")~=nil)
 check("their rows keep the keyboard",keep(Fake.by_key(up,"r1"),"focus-area=dev") and action(Fake.by_key(up,"r1"))==nil)
 local open_eye=VM.eye(ctx,true)
 check("open eye folds them, keeping the keyboard",keep(open_eye,"fc-ff") and Fake.has_class(open_eye,"is-on"))
@@ -67,6 +71,9 @@ check("text folds the areas",VM.panel(ctx)==nil)
 act("fc-open")
 check("tab puts the lens cursor in the areas",F.open(ctx) and r.ui.focus_cursor==0 and r.ui.focus_override==nil and r.ui.layers_open==nil
 	and VM.panel(ctx)~=nil and Fake.has_class(VM.eye(ctx,true),"is-on"))
+act("fc-ff"); sync(0)
+check("the eye's tap ends the cursor and folds the areas it held up",not F.open(ctx) and VM.panel(ctx)==nil and not FindAreas.shown(r.ui))
+act("fc-open")
 TextEdit.set(Search.buffer(r.ui),""); sync()
 local tree=VM.panel(ctx)
 for _,name in {"focus-follow","focus-all","focus-choose","info=areas","fc-map"} do check("field control "..name,keep(tree,name)) end

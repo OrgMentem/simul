@@ -219,8 +219,9 @@ function F.act(ctx: any, act: string, value: string?, n: number?, key: any, run:
 	end
 	if ui.search_open ~= true then return true end
 	if act == "fc-ff" then
+		local keys = ui.focus_panel == true
 		ui.focus_panel, ui.focus_cursor = nil, nil
-		FindAreas.toggle(ui, Search.buffer(ui).text)
+		FindAreas.toggle(ui, Search.buffer(ui).text, keys)
 		return true
 	end
 	-- A tap on Edit mapping in the areas over find.

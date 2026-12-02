@@ -72,15 +72,17 @@ function FindAreas.folding(ui: any): boolean
 	return st ~= nil and st.shown ~= true and st.folding == true
 end
 
--- The eye's tap with find open: fold the areas, or unfold them.
-function FindAreas.toggle(ui: any, text: string)
+-- The eye's tap with find open: fold the areas, or unfold them. `keys`:
+-- ⇥'s cursor held them up, so they show whatever the text says, and the
+-- tap folds them.
+function FindAreas.toggle(ui: any, text: string, keys: boolean?)
 	local st: State? = ui.find_areas
 	if st == nil or st.text == nil then
-		ui.find_areas = { pick = active(text) }
+		ui.find_areas = { pick = not keys and active(text) }
 		return
 	end
 	local s = st :: State
-	s.pick = s.shown ~= true
+	s.pick = not keys and s.shown ~= true
 end
 
 -- The eye's tap with find closed: find opens with the areas shown.

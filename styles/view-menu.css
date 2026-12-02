@@ -9,8 +9,9 @@
    their scroll, and a tap on them closes it (roster.luau). */
 .ar-app > .ar-row:has(.ar-vm-eye.is-on, .ar-vm) { position: relative; z-index: 7; }
 /* Background tap fields can take a phone touch before the popover does.
-   Leave the cards and the app's outside-click action in place. */
-.ar-app:has(.ar-vm, .ar-vm-sortpop) .ar-projects :is(.ar-pnew.is-closed, .ar-keep-tap, .ar-keep-back) { display: none; }
+   Leave the cards and the app's outside-click action in place. The areas
+   over find keep the keyboard, so the projects' fields stay for them. */
+.ar-app:has(.ar-vm:not(.is-keys), .ar-vm-sortpop) .ar-projects :is(.ar-pnew.is-closed, .ar-keep-tap, .ar-keep-back) { display: none; }
 /* The Mac: it hangs from find's pill, over the eye; a phone: over the row. */
 .ar-vm { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 6; display: flex; flex-direction: column; gap: 6px; width: 380px; max-height: min(640px, calc(100vh - 140px)); box-sizing: border-box; padding: 8px; border: 1px solid var(--l2); border-radius: 18px; background: rgb(from var(--pop-bg) r g b / 100%); box-shadow: 0 18px 42px -14px rgb(0 0 0 / 45%); color: var(--t1); font-family: var(--sans); overflow-y: auto; animation: ar-fc-open 180ms ease-out; }
 /* Find open hides the layers' menu; the areas over find (`is-keys`) stay. */
@@ -18,7 +19,7 @@
 .ar-vm-sec { position: relative; display: flex; flex-direction: column; flex: none; }
 /* The list scrolls inside the menu; the areas' focus line stays put. */
 .ar-vm:not(.is-sheet) { overflow: hidden; }
-.ar-vm:not(.is-sheet) > .ar-vm-sec { flex: 1 1 auto; min-height: 0; }
+.ar-vm:not(.is-sheet) > .ar-vm-sec { flex: 1 1 auto; min-height: 0; gap: 0; }
 .ar-vm:not(.is-sheet) > .ar-vm-sec > :is(.ar-vm-list, .ar-fc-list) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .ar-vm-head { position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px 0 2px; }
 /* Both sort lists' heads (Sort projects by, Sort lines by): sentence case. */
@@ -85,8 +86,10 @@
    The line positions nothing, so ⓘ's text takes its place from the
    section (.ar-vm-sec) and covers the rows, over the line it hangs from.
    Hung from the ⓘ, a text taller than the rows grew the menu (user,
-   2026-11-25). */
-.ar-vm .ar-fc-top { padding: 6px 0 0; border-top: 1px solid var(--l1); }
+   2026-11-25). The section is a keep-typing scroller's inner (base.css,
+   its field drawn first), and the menu's own field takes its padding. */
+.ar-vm > .ar-keep-back { display: block; }
+.ar-vm .ar-fc-top { position: static; padding: 6px 0 0; border-top: 1px solid var(--l1); }
 .ar-vm .ar-fc-top .ar-info { position: static; }
 .ar-vm .ar-fc-top .ar-info-pop.ar-info-pop { top: 0; right: 0; bottom: 48px; left: 0; width: auto; max-width: none; max-height: none; }
 /* Typing folds them toward the field; the render without them comes a

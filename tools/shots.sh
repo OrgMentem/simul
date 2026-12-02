@@ -698,12 +698,12 @@ if [ "${1:-}" = layers ]; then
 	t theme dark
 	t size 1280 860
 	t key 2
-	t click '.ar-vm-eye'
+	t click '.ar-vm-eye.is-layers'
 	for chip in 'Git' 'Tracker' 'omp 7d' 'Forge'; do
 		t click ".ar-vm-row[title^=\"Turn on $chip:\"]"
 	done
-	# The menu stays up beside the cards until the eye closes it.
-	t click '.ar-vm-eye'
+	# The menu stays up beside the cards until the layers button closes it.
+	t click '.ar-vm-eye.is-layers'
 	sleep 0.6
 	t click '.ar-row-pivot[title="Cards by layer"]'
 	shot projects-layers-wide-dark
@@ -711,7 +711,7 @@ if [ "${1:-}" = layers ]; then
 	shot projects-layers-wide-light
 	t theme dark
 	t click '.ar-row-pivot[title="Cards by project"]'
-	t click '.ar-vm-eye'
+	t click '.ar-vm-eye.is-layers'
 	t click '.ar-vm-b[title^="Tracker"]'
 	shot projects-layer-sheet-wide-dark
 	t click '.ar-lcard-b[title="Close"]'
@@ -720,7 +720,7 @@ if [ "${1:-}" = layers ]; then
 	t size 390 844
 	t ctl phone on
 	shot phone-projects-layers
-	t click '.ar-vm-eye'
+	t click '.ar-vm-eye.is-layers'
 	t click '.ar-vm-b[title^="Tracker"]'
 	shot phone-layer-sheet
 	t log
@@ -738,7 +738,7 @@ t key 2
 shot projects-dots-wide-dark
 # The agent lines, the plus and the last-session line, from the Agents sheet;
 # the rest of the run keeps them.
-t click '.ar-vm-eye'
+t click '.ar-vm-eye.is-layers'
 t click '.ar-vm-b[title^="Agents"]'
 for lane in 'needs you' working idle; do t click "[title=\"Show $lane in the row\"]"; done
 t click '[title="Show new agent in the header"]'

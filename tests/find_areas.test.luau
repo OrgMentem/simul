@@ -33,6 +33,10 @@ look(false, "kept", 1200)
 check("closing find drops the state", ui.find_areas == nil and drawn() == "none")
 look(true, "kept", 1300)
 check("a kept filter opens folded, with no fold to draw", drawn() == "none")
+-- ⇥'s cursor held them up over the text: the eye's tap folds them, though
+-- the text alone had folded them already.
+FindAreas.toggle(ui, "kept", true)
+check("a tap that ends the cursor leaves them folded", look(true, "kept", 1310) == false and drawn() == "none")
 look(false, "kept", 1400)
 FindAreas.reveal(ui)
 check("a reveal waits for find to open", drawn() == "none")
@@ -43,5 +47,9 @@ ui = {}
 FindAreas.toggle(ui, "kept")
 look(true, "kept", 0)
 check("a tap before the first look shows them over text", drawn() == "shown")
+ui = {}
+look(true, "", 0)
+FindAreas.toggle(ui, "", true)
+check("a tap that ends the cursor over an empty field folds them", look(true, "", 10) == true and drawn() == "folding")
 
 T.done()

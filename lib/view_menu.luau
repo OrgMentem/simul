@@ -208,10 +208,11 @@ end
 
 -- The areas over find (lib/find_areas.luau): the note, the area rows in
 -- their scroller, then the focus line right over the field. All of it
--- keeps the keyboard: its controls are keep-typing fields, and one field
--- lies behind its gaps and padding. It takes no click of its own: a
--- click after a field's focus would close find (roster.luau `perform`).
--- ⇥'s cursor keeps it up over text that would fold it.
+-- keeps the keyboard: its controls are keep-typing fields, and a field
+-- lies behind the rest (the section's, as U.keep_scroll's, and the
+-- menu's for its padding). It takes no click of its own: a click after a
+-- field's focus would close find (roster.luau `perform`). ⇥'s cursor
+-- keeps it up over text that would fold it.
 local function find_areas(ctx: any): any?
 	local ui = ctx.ui
 	if ui.search_open ~= true or not F().ready(ctx) or ui.sheet ~= nil or ui.page ~= nil then return nil end
@@ -219,13 +220,14 @@ local function find_areas(ctx: any): any?
 	local folding = not keys and FindAreas.folding(ui)
 	if not keys and not folding and not FindAreas.shown(ui) then return nil end
 	local top, list, note = F().body(ctx)
-	local kids: { any } = {}
+	-- The field first: the focus line's buttons draw over it.
+	local kids: { any } = { U.tap_field("ar-keep-back", "keep-stay") }
 	if note ~= nil then table.insert(kids, note) end
 	table.insert(kids, list)
 	table.insert(kids, top)
-	return U.el("div", { key = "vm", class = "ar-vm is-keys" .. (if folding then " is-folding" else ""), attrs = { role = "dialog", ["aria-label"] = "Areas in view" } }, {
+	return U.el("div", { key = "vm", class = "ar-vm is-keys ar-keep-active" .. (if folding then " is-folding" else ""), attrs = { role = "dialog", ["aria-label"] = "Areas in view" } }, {
 		U.tap_field("ar-keep-back", "keep-stay"),
-		U.div("ar-vm-sec is-areas", kids, "areas"),
+		U.div("ar-vm-sec is-areas ar-keep-inner", kids, "areas"),
 	})
 end
 

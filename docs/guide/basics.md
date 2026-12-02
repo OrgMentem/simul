@@ -1,63 +1,49 @@
 # Get started
 
+Use Simul in Tern to see which agents need you. If you use an iPhone, see [Phone](phone.md).
+
 ## Jump to an agent
 
-1. [Install Simul](../install.md) and open two coding agents in Tern.
-2. Give one agent a short task. While it works, choose **Show Simul** from
-   Tern's palette.
-3. Wait for the agent to finish. Its card moves from **Working** to **Needs
-   you**.
-4. Choose **Jump to next agent that needs you** from the palette. Tern
-   focuses the agent's pane. Choose **Back to the pane before
-   the jump** to return to Simul.
+After you [install Simul](../install.md), follow these steps on the Mac, Linux or Windows. Use a project with a README for this exercise.
 
-The jump cycles through the [**Needs you** queue](../decides/queue.md), most urgent first.
-Use **Jump to the agent that needs you most** to go directly to the first card.
+1. Open one coding agent in a Tern window with no other agents. Tern shows the agent's pane.
+2. Choose **Show Simul** from Tern's palette. Tern shows Simul.
+3. If the first-run tour opens, follow it or choose **Skip tour**. When it closes, you see the **Agents** view.
 
-## Status line
+    If you see **Projects**, press `1` for **Agents**.
+    Simul shows your agent on a card. The lanes group cards by state: **Working**, **Needs you**, and **Idle**.
+    The [queue](../decides/queue.md) is the order of the cards in **Needs you**.
+    The next and previous **Needs you** commands follow this order.
 
-The **Plugin segments** widget shows `2 needs you · 1 working`. Select the
-first count to jump to the first agent in the queue. Select **working** to
-open Simul. The counts hide when no agent is open. The
-[queue widget](widget.md) is a separate option.
+4. Select the agent's tab. Tern returns you to the agent's pane.
+5. Ask the agent to read the project's README and explain what the project does. The agent starts a turn.
+6. While the agent works, choose **Show Simul** from the palette. Tern returns you to the **Agents** view.
+7. Select **Working**. The agent's card appears in this lane while the agent works.
 
-See [Install](../install.md) to add the counts to the bar.
+    For a pane with no title, the card can use the program or project name.
+    If the card has already left **Working**, go to step 9.
+    If the card shows in **Idle**, read the reply in the agent's pane.
+    To try the jump, turn [**Auto-dismiss reports**](settings.md#classifier) off for this exercise.
+    Then repeat from step 4 with a new task.
 
-Cards show elapsed time as `now`, `3m`, `2h`, or `3d`, for example.
-The name comes from the pane title, then the program name, then the project.
+8. Wait for the turn to end. With the default settings, the card moves to **Needs you** in this exercise.
 
-Tern announces agents you are not looking at; Simul adds no other notice.
-Choose which banners appear on Simul in [**Settings → Alerts**](settings.md#alerts).
+    If you turn on **Auto-dismiss reports**, Simul can move a finished turn to **Idle**.
+    See [Why an agent needs you](../decides/index.md) for the reasons an agent joins **Needs you**.
 
-## Sound
+9. Select **Needs you**. You see the agent's card in the queue.
 
-Turn on [**Settings → Alerts → Arrival sound**](settings.md#alerts)
-to hear when an agent starts waiting or ends a turn. Simul skips the focused
-pane and any pane Tern has already announced. Only one window plays the sound.
+10. If the card is closed, click its header. The card opens and shows the reply.
 
-macOS plays Glass. Linux plays the `message` sound with `pw-play` or `paplay`.
-Other systems stay silent.
+    **Message unavailable · open the pane** means you need to read the reply in the agent's pane.
 
-## Keyboard flow
+11. Choose **Jump to next agent that needs you** from the palette. Tern focuses the agent's pane.
+12. Choose **Back to the pane before the jump** from the palette. Tern returns you to Simul.
 
-| macOS keys | Palette command | Result |
-| --- | --- | --- |
-| ⌥⌘j | Jump to next agent that needs you | Cycle forward. An empty queue shows “All agents clear”. |
-| ⌃⌥⌘j | Jump to the agent that needs you most | Go to the first agent. |
-| ⌃⌥⌘k | Jump to previous agent that needs you | Cycle backward. From outside the queue, go to the last agent. |
-| ⌥⌘J | Back to the pane before the jump | Return to the starting pane. Press again to go forward. |
-| ⌃⌥⌘h | Jump to the agent you were on before | Switch between the last two agents, however you reached them. |
-| ⌃⌥⌘n | Dismiss this agent until it changes | Skip this agent until its state changes and jump to the next. |
-| ⌃⌥⌘1 to ⌃⌥⌘5 | Jump to the agent at bar marker N | Go to that marker. Marker 1 sits against the notch. |
-| ⌃⌥⌘m | Show Simul | Open Simul. |
-| None | Jump to next agent waiting for input | Cycle through waiting agents, longest wait first. |
-| None | Jump to next idle agent | Cycle through idle agents, most recently idle first. |
+## What to do next
 
-Each jump switches Tern sessions if needed. Selecting a row or opening Simul
-also sets the starting pane for the jump back. An uppercase letter includes Shift.
-On Linux and Windows, only two shortcuts exist: Ctrl+Alt+j jumps to the next agent that needs you, and Ctrl+Alt+Shift+j goes back.
-Run every other command from the palette, or bind a key in [Change the keys](../install.md#change-the-keys).
-On the iPhone, the palette has only **Show Simul**, with no shortcut.
+- Read [The Agents view](agents-view.md) to learn what else the cards show.
+- Use [Reply to an agent](replying.md) to send your next message from Simul.
+- See [**Settings → Alerts**](settings.md#alerts) to choose banners or turn on **Arrival sound**.
 
-See [Simul keys](../reference/keys.md) for shortcuts inside Simul.
-Use the palette to open [Settings](settings.md) or [restart an omp agent](../reference/troubleshooting.md).
+See [Palette commands](../reference/palette.md) for other ways to jump.

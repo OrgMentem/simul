@@ -11,6 +11,58 @@ Each agent keeps its own draft when you move to another card. A mark on the card
 
 ![A card with a draft in its reply field](../assets/screenshots/reply-draft.png)
 
+## Paste an image
+
+Paste an image from the Mac's clipboard to add it to a message. For the phone, see [Paste an image](phone.md#paste-an-image).
+
+1. Copy an image to the Mac's clipboard.
+2. Click the reply field or the new agent's message field. The cursor appears in the field.
+3. Press `⌘V`. If Simul saves the image, a numbered token appears. Simul shows a matching thumbnail when it can preview the image.
+
+Simul can preview PNG, JPEG, GIF and WebP images. Simul sends an intact token as an `@` mention of the file. omp attaches the image.
+A broken token goes as text.
+To remove the image, choose **×** on its thumbnail. A form answer can show an image token without attaching the image.
+
+If the dock says `The Mac's clipboard holds no image`, Simul could not get a supported image from the Mac's clipboard.
+Copy the image again on the Mac.
+If Simul names a folder where it cannot save the image, check that you own the folder and only you can use it.
+You can attach an image file instead.
+
+### Attach an image file
+
+Use the full path to attach an image file:
+
+1. Type `@` at the start of a word.
+2. Type the full path immediately after the `@`. Simul shows a thumbnail if it can preview the file.
+
+Put double quotes around the path if it contains spaces.
+
+You can also paste an image file from Finder:
+
+1. Copy the image file in Finder.
+2. Paste it into the reply field or the new agent's message field. Simul inserts a numbered token and shows a thumbnail if it can preview the file.
+
+## Paste a long text
+
+Paste text to see it in the field or as a numbered token.
+
+1. Paste the text into the reply field, a dialog answer or the new agent's message field.
+
+    Simul uses a numbered token for more than 10 lines or more than 1,000 characters if it can save the text.
+    The token appears at once if Tern does not ask.
+    A dialog answer sends the text itself and shows no tile. In a reply or new agent's message, the tile shows the token's number, size and opening text.
+
+2. If Tern asks **Allow paste?**, choose **Paste Anyway** or **Sanitize and Paste**. Both choices keep the line breaks.
+
+3. If you see a tile, choose how to send the paste:
+    - **Inline** sends the text itself. Simul selects this choice when you paste.
+    - **Wrapped** puts the text in `<attachment>` tags.
+    - **File** sends the file's path.
+
+To remove the paste, choose **×** on its tile. A token that no longer names a paste goes as plain text.
+If Simul cannot save the file, it keeps the text in the field and shows a notice.
+See [Known limits](../reference/limits.md#display-and-alerts) for paste limits.
+
 ## omp's guess
 
 With `composer.predictions` on in omp, an idle agent can suggest your next message.
@@ -115,7 +167,7 @@ They need the [classifier](../decides/index.md); a turn that uses phrase rules h
 | Step: something to check, run, change, use or send | An underline without a number. | Type your answer in the field. |
 | Wait | No mark. | No control. |
 
-Marks use the [Agents view palette](agents-view.md). They can appear in a list, quote or table cell.
+Marks use the palette in [**Settings → Display → Palette**](settings.md#display). They can appear in a list, quote or table cell.
 A mark cannot span blocks or table cells, overlap an earlier mark, or appear in a code block.
 Double-clicking marked reply text does not jump to the agent.
 

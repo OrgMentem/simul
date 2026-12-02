@@ -26,6 +26,7 @@ Choose **Other…** or **Your own answer…** to type instead of picking an opti
 Press `⌘⏎` or choose **Answer** to accept the text.
 **Back to the options** closes the field. If you open the field in omp,
 you can also see it on the card. On the phone, tap the field to open the keyboard.
+See [Paste a long text](replying.md#paste-a-long-text) and [Paste an image](replying.md#paste-an-image) for the limits on pasted answers.
 
 ![The field for your own answer](../assets/screenshots/dialog-own.png)
 

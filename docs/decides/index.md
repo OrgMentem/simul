@@ -20,7 +20,7 @@ reason. A wait for a working partner can keep an agent out of **needs you**.
 | 2 | Tern says the agent needs input. | **dialog** for an open [omp question](../guide/dialogs.md); otherwise **waiting**. |
 | 3 | The turn failed. | **failed**, with a red cross. |
 | 4 | Nobody took a message, or the receiver finished without replying. | **Not started** or **finished without replying**. |
-| 5 | The agent finished its turn and explicitly waits for a visible partner. | The agent waits with its [crew](../guide/agents-view.md). |
+| 5 | The agent finished its turn and explicitly waits for a visible partner. | The agent waits with its [crew](../guide/crews.md). |
 | 6 | Another agent's message started the turn, and the agent replied to that agent. That agent took the reply or holds it in its queue. | Nothing: the report went to that agent, so the agent moves to idle, even after a failed or blocked turn. |
 | 7 | The agent marked a to-do as blocked and gave a reason. | **blocked**, followed by the reason. |
 | 8 | The agent finished a turn with text. | The classifier or the phrase rules supply the reason. |

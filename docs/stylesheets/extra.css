@@ -1,0 +1,70 @@
+.mdx-hero {
+  border-bottom: 0.05rem solid var(--md-default-fg-color--lightest);
+  background-color: var(--md-default-bg-color);
+}
+
+.mdx-hero__inner {
+  display: flex;
+  flex-direction: column;
+  gap: 1.4rem;
+  padding: 2rem 0.8rem;
+}
+
+.mdx-hero__copy h1 {
+  margin: 0 0 0.6rem;
+  color: var(--md-default-fg-color);
+  font-weight: 700;
+}
+
+.mdx-hero__copy p {
+  max-width: 66ch;
+  margin: 0 0 1rem;
+}
+
+.mdx-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mdx-hero__actions .md-button:not(.md-button--primary, :hover, :focus) {
+  color: var(--md-default-fg-color);
+}
+
+.mdx-hero .mdx-hero__actions .md-button:is(:hover, :focus) {
+  background-color: var(--md-accent-fg-color);
+  border-color: var(--md-accent-fg-color);
+  color: var(--md-accent-bg-color);
+  opacity: 1;
+}
+
+.mdx-hero__actions .md-button:focus-visible,
+.mdx-hero__art:focus-visible {
+  outline: 0.1rem solid var(--md-default-fg-color);
+  outline-offset: 0.15rem;
+}
+
+.mdx-hero__art-label {
+  display: inline-block;
+  margin-top: 0.4rem;
+  text-decoration: underline;
+}
+
+.mdx-hero__art:is(:hover, :focus) .mdx-hero__art-label {
+  color: var(--md-default-fg-color);
+}
+
+.mdx-hero__image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 0.05rem solid var(--md-default-fg-color--lightest);
+  border-radius: 0.35rem;
+}
+
+@media screen and (max-width: 44.9375em) {
+  .mdx-hero__inner {
+    gap: 1rem;
+    padding-block: 1.4rem;
+  }
+}

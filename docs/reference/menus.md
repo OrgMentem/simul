@@ -100,6 +100,25 @@ back. The card then says why above its reply field, until the session's
 role, model or thinking level changes. If another card is open, or the card
 shows a dialog instead of its reply field, a short notice says it too.
 
+### Read the context line
+
+*Needs omp.*
+
+The line below an open omp card's message can show the context window
+size, the session's role, model and thinking level, or a cache note.
+
+| What you see | Meaning |
+| --- | --- |
+| `41%` and a fill | The session uses 41% of its context window. The colour follows omp's thresholds. |
+| Red percentage on a closed card | The session reached omp's error threshold. |
+| Neutral line | omp supplies no colour thresholds. Other agents can show a plain divider. |
+| `1M` alone | The context window size. The session can use the configured `default` role, model and thinking level, or Simul may not know the model. |
+| `slow · off · 1M` | `slow` is the role. `off` is the session's thinking level and differs from the role's usual level. `1M` is the window size. |
+| `xhigh(auto)` | omp chose this thinking level for the last prompt. It can choose a different level for the next prompt. |
+| `temporary · claude-fable-5-2:high` | The session uses a model with no role and shows its thinking level. You can see this after `/switch` or a model choice in the new-agent form. |
+| `claude-fable-5-2:xhigh(auto)` | The model can come from the session's own `default` role, as with `omp --model`. Simul can also show the model when it cannot tell which role the session uses. |
+| `cold 410K` | Sending to a cold cache would use about 410,000 tokens of context. See [Cold agents and compaction](../guide/cold-returns.md). |
+
 ## Project, session and dialog entries
 
 | Where | Entries |

@@ -1,30 +1,51 @@
-# Simul
+---
+template: home.html
+---
 
-Simul shows which Tern agents are waiting for you. Use the Agents view to see what
-they need, then reply there or jump to the agent's pane.
+## What you can do
 
-## Start here
+Simul shows which coding agents in Tern need you. [Install Simul](install.md)
+to reply in the Agents view or jump to an agent's pane.
 
-1. [Install Simul](install.md) in Tern.
-2. [Get started](guide/basics.md#jump-to-an-agent) with your first jump.
-3. Read [The Agents view](guide/agents-view.md) to see what each card shows.
+A **Needs you** card shows what the agent needs or how its turn ended.
 
-## Work with agents
+## Where to go next
 
-- [Reply to an agent](guide/replying.md) or [answer a dialog](guide/dialogs.md) from its card.
-- [Find and resume sessions](guide/find-sessions.md) when you need an earlier omp conversation.
-- Open [Projects](guide/projects-view.md) to see agents by project.
-- See [how Simul decides](decides/index.md) why an agent needs you and [how it orders the queue](decides/queue.md).
+<div class="grid cards" markdown>
 
-## Set up your workspace
+- **First steps**
 
-- Use Simul on your [phone](guide/phone.md) or change its [settings](guide/settings.md).
-- Add the [queue widget](guide/widget.md) or the [SketchyBar item and hotkey](guide/bar-and-hotkey.md).
-- Limit Simul to [selected spheres or the current Focus](guide/spheres-and-focus.md).
+    [Jump to an agent](guide/basics.md#jump-to-an-agent) after you install Simul.
 
-## Reference
+    See what each card shows in [The Agents view](guide/agents-view.md).
 
-Look up [keys](reference/keys.md), [menus](reference/menus.md), or [compatibility](reference/compatibility.md).
-Read about [privacy](reference/privacy.md) or [troubleshoot a problem](reference/troubleshooting.md).
+- **Work with agents**
 
-About Simul: [the name](concepts/name.md), [its purpose](concepts/purpose.md), and [credits](concepts/credits.md).
+    [**Projects**](guide/projects-view.md) groups your agents by the repository or folder they work in.
+    [Reply to an agent](guide/replying.md) or [answer an omp dialog](guide/dialogs.md) from its card.
+    [Resume an earlier omp session](guide/find-sessions.md).
+
+- **Set up Simul**
+
+    Use Simul on your [iPhone](guide/phone.md) or change its [settings](guide/settings.md).
+    Use [areas or **Follow Focus**](guide/areas-and-focus.md) to choose what Simul shows.
+    This does not change what agents can do.
+
+- **The queue**
+
+    See [why an agent needs you](decides/index.md).
+    Read [how the queue is ordered](decides/queue.md) and what [the prompt cache](concepts/prompt-cache.md) does.
+    Add the [queue widget](guide/widget.md).
+    On the Mac, add the [SketchyBar item and hotkey](guide/bar-and-hotkey.md).
+
+- **Reference**
+
+    Look up [keyboard shortcuts](reference/keys.md), [right-click menus](reference/menus.md) or [compatibility](reference/compatibility.md).
+    Read about [privacy](reference/privacy.md) or [troubleshoot a problem](reference/troubleshooting.md).
+
+- **About Simul**
+
+    Read about [its purpose](concepts/purpose.md) and [why it is called Simul](concepts/name.md).
+    See the [credits](concepts/credits.md).
+
+</div>

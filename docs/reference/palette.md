@@ -1,0 +1,43 @@
+# Palette commands
+
+On the Mac, Linux and Windows, use these commands in Tern's palette.
+Opening Simul or jumping within the same window saves the pane you leave.
+A jump can switch Tern sessions.
+
+| Palette command | Result |
+| --- | --- |
+| Show Simul | Open Simul or return to its pane. |
+| Simul settings | Open Simul and show **Settings** unless another sheet is open. |
+| Jump to next agent that needs you | Cycle forward through the **Needs you** queue. From outside the queue, go to the first agent. |
+| Jump to the agent that needs you most | Go to the first agent in the queue. |
+| Jump to next agent waiting for input | Cycle through waiting agents, longest wait first. |
+| Jump to next idle agent | Cycle through idle agents, most recently idle first. |
+| Back to the pane before the jump | Return to the pane you left, even if it has no agent. Use the command again to go forward. |
+| Jump to previous agent that needs you | Cycle backward through the queue. From outside the queue, go to the last agent. |
+| Jump to the agent you were on before | Go to the most recently focused eligible agent in this window's history. Repeat to switch between two agents. |
+| Dismiss this agent until it changes, then jump to the next | Take the focused agent out of **Needs you**. Jump to the next agent only if another remains in the queue. |
+| Jump to the agent at bar marker 1<br>Jump to the agent at bar marker 2<br>Jump to the agent at bar marker 3<br>Jump to the agent at bar marker 4<br>Jump to the agent at bar marker 5 | Go to the agent at that marker. A marker is a line or dot in SketchyBar for an agent or crew. Without the bar, the command uses that number in this window's queue. See [The bar item and the hotkey](../guide/bar-and-hotkey.md). |
+
+**All agents clear** means this window's queue is empty.
+The queue follows the active Focus when Simul follows it.
+See [Shown areas and Focus](../guide/areas-and-focus.md).
+
+## Restart omp agents
+
+*Needs omp.*
+
+On the Mac, Linux and Windows, these commands restart eligible agents directly.
+They do not open a review sheet. See [Troubleshooting](troubleshooting.md#an-agent-still-uses-an-older-omp).
+
+| Palette command | Result |
+| --- | --- |
+| Restart idle agents that run an older omp | Restart eligible idle agents on the newest omp. |
+| Restart this omp agent on the newest omp | Restart the focused omp agent on the newest omp if it can restart. |
+
+## Default shortcuts
+
+- On the Mac, [Simul keys → Global](keys.md#global) lists the default shortcuts.
+- On Linux and Windows, only **Jump to next agent that needs you** (`Ctrl+Alt+j`) and **Back to the pane before the jump** (`Ctrl+Alt+Shift+j`) have default shortcuts.
+- On the iPhone, **Show Simul** is the only Simul command in the palette, and it has no shortcut.
+
+See [Install → Change the keys](../install.md#change-the-keys) to bind other shortcuts.

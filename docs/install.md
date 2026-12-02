@@ -71,8 +71,21 @@ shows how to choose an omp profile and where to put the command.
 
 ### Show the queue in the bar
 
-In Tern's palette, choose **Edit widgets…** and add **Plugin segments**.
-The counts appear when an agent is open. You can also add
+On the Mac, Linux and Windows, the widget bar can show the queue counts.
+
+1. Choose **Edit widgets…** from Tern's palette.
+2. Add **Plugin segments**.
+
+The widget shows counts such as `2 needs you · 1 working`. Select **needs
+you** to cycle through the queue. From outside the queue, it takes you to the
+first agent. If the count is zero, it opens Simul instead. Select **working**
+to open Simul.
+
+The counts hide when there are no open agents to count in
+this window. The counts follow the active Focus when Simul follows it.
+See [Shown areas and Focus](guide/areas-and-focus.md).
+
+You can also add
 [Simul: needs you](guide/widget.md) as a separate widget. On macOS, you can
 set up the [SketchyBar item and hotkey](guide/bar-and-hotkey.md) or
 [follow the Mac's Focus](guide/spheres-and-focus.md).
@@ -101,4 +114,4 @@ and it has no key.
 
 If a chord already belongs to your keymap preset, Tern leaves out the
 plugin's binding. The palette commands still work. See
-[Simul keys](reference/keys.md) and [Get started](guide/basics.md) for the default shortcuts.
+[Simul keys](reference/keys.md) and [Palette commands](reference/palette.md) for the default shortcuts.

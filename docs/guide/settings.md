@@ -11,11 +11,20 @@ in the bottom row beside **Close**. Settings persist across windows.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Arrival sound | Off | Plays a sound in one window when an agent starts waiting or finishes a turn that Tern did not announce. |
+| Arrival sound | Off | Plays a sound when an agent starts waiting for your input or when its turn ends in completion or failure. |
 | Simul arrival banner | On | Names each agent as it enters Needs you. With this off, the card still shines, its badge appears and its rail pip pulses. |
 | Tern agent banners | Hide | Controls Tern's banners for a finished, failed or waiting agent. **Hide** suppresses them; **Show** lets Tern show them. Bells and failed shell commands still show. |
 | Snooze alert | 5 minutes | Wakes a snoozed card before its cache goes cold. Choose 2, 5, 10 or 15 minutes. You can change the alert on each snoozed card. See [The prompt cache](../concepts/prompt-cache.md). |
 | Dismissed cards | Stay idle | **Stay idle** leaves dismissed cards in Idle and turns the rail pip and Idle count red at the alert. **Return** puts the card back in Needs you. |
+
+With **Arrival sound** on, you hear a sound on the Mac and Linux:
+
+- The Mac plays Glass.
+- Linux plays the freedesktop `message` sound with `pw-play` or, if `pw-play` is missing, with `paplay`.
+- Simul plays no sound on other systems.
+
+Simul stays silent for the focused pane, panes Tern already announced and panes outside the areas in view.
+Simul usually plays one sound in one window, even when several agents start waiting at once.
 
 The two banner settings control announcements while Simul is the focused pane of the visible tab.
 
@@ -82,10 +91,20 @@ Choose **Restore defaults** to replace the list with the built-in actions. See [
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Palette | Signal | Sets the colours of the rail, reason pills and project icons. Choose **Signal**, **Multicolour** or **Mono**. See [The Agents view](agents-view.md). |
+| Palette | Signal | Colours the rail, reason marks, project reason icons and marks in crew cards and the new-agent form. |
 | Active card | Desktop: Ring; Phone: Spotlight | Marks the card that has the keys, with one line for the desktop and one for the phone. **Ring** outlines it; **Spotlight** fades the other cards. The cards just above and below the active card fade less, and less again while the active card is folded. A desktop window, even a narrow one, uses the desktop line. See [The Agents view](agents-view.md). |
 | Compact other lanes | Off | While a card is open, fades the cards in other lanes and shows only their headers. |
 | All windows | Off | Includes agents from open and closed windows in the lanes and counts. A tag names the window. With this off, a note names another window that needs you. |
+
+Choose **Palette** to tell why an agent needs you. **Needs you** totals keep their warning colour.
+All palettes use the failure colour for failures, blocked agents and panes marked **not drawn**.
+
+- **Signal** uses the warning colour for requests for your answer. Other reasons stay muted.
+- **Multicolour** uses the warning colour for dialogs and waiting agents. It uses separate theme colours for asks and steps, and the theme's success colour for completed work.
+- **Mono** mutes the other reasons.
+
+The palette changes pip colours. Unseen **Needs you** pips and the open card's pip stand out in every palette.
+An agent's dot shows its lane. A reason icon shows why the agent needs you.
 
 ### Keys
 

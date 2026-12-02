@@ -21,6 +21,7 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
+  custom_dir: overrides
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -56,6 +57,7 @@ theme:
 # (tools/diagrams.py writes the SVGs and this file).
 extra_css:
   - stylesheets/diagrams.css
+  - stylesheets/extra.css
 
 extra:
   # Suppress the "Made with Zensical/Material for MkDocs" footer notice.
@@ -85,6 +87,7 @@ nav:
   - Get started: guide/basics.md
   - Guide:
       - The Agents view: guide/agents-view.md
+      - Crews: guide/crews.md
       - Projects: guide/projects-view.md
       - Find and resume sessions: guide/find-sessions.md
       - Reply to an agent: guide/replying.md
@@ -107,6 +110,7 @@ nav:
       - The prompt cache: concepts/prompt-cache.md
   - Reference:
       - Simul keys: reference/keys.md
+      - Palette commands: reference/palette.md
       - Right-click menus: reference/menus.md
       - Troubleshooting: reference/troubleshooting.md
       - Compatibility: reference/compatibility.md

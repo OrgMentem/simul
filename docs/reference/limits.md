@@ -87,17 +87,20 @@ See [Spheres in omp](../guide/spheres-in-omp.md) for what the extension applies.
 - [Code blocks](../guide/agents-view.md#use-a-code-block) offer only **Copy** when Simul does not know the agent's folder or shows only part of the message.
 - Bottom rail markers can disappear in a short pane. Use `j` and `k` to reach their cards.
 - A reload can lose scrolling, animation progress and text selection outside fields.
-- Only long omp replies keep a reading position, separately on each client. Working, dialog and parked cards keep none. In a crew card, each member's tab keeps its own.
-- Filtering a card away, opening Projects, closing the card's agent, restarting or reading enough newer replies can discard its position.
+- Only long omp replies keep a reading position, separately on each client. Working, dialog and parked cards keep none. Each crew member's tab keeps its own position.
+- A new reply clears the saved position. So does a card moving to another lane or an agent joining or leaving a crew.
+  Simul loses the position when Find hides the card, you open Projects, or you close the agent.
+  Reloading Simul or restarting Tern clears the positions. Simul forgets older positions as you read newer replies.
+- A finished long reply opens at the top without a saved position. A working stream opens at the end and follows new activity.
 - Column count follows window width, so split panes can crowd cards. If the selected lane empties, press `h` or `l` before `j` or `k`.
 - Phone fields lack autocorrect, suggestions, dictation, space-bar caret movement, selection handles and Speak. You cannot select a card's text on the phone.
 - In a nonempty field, Home, End, `⌘←` and `⌘→` move the caret even if you bind them to an omp option.
 - Return inserts a line at the cursor in Simul rather than replacing a selection. An image-only paste over selected text can delete it without attaching anything.
-- Phone image paste reads the Mac clipboard through Universal Clipboard, because Tern sends Simul no image from the phone. When Universal Clipboard brings nothing, the dock says **the Mac's clipboard holds no image**. The spinning tile can wait up to 10 seconds for the image. Check the thumbnail for a stale image.
+- When you [paste an image on the phone](../guide/phone.md#paste-an-image), the spinning tile can wait up to 10 seconds for the image. Check the thumbnail for a stale image.
 - On the phone, a touch and hold in a field opens Tern's pane menu and puts the keyboard away. After **Paste**, tap the field to type again. Tern sets this; a plugin cannot change it.
-- Tern 0.9.34 asks **Allow paste?** before it gives Simul a pasted text with line breaks, as it asks for a terminal. **Paste Anyway** and **Sanitize and Paste** both keep the lines. **Cancel** pastes nothing. Tern sets this; a plugin cannot change it. Whether the phone asks too was not checked.
+- Tern can ask **Allow paste?** before Simul receives pasted text with line breaks. See [Paste a long text](../guide/replying.md#paste-a-long-text) for the choices. **Cancel** pastes nothing.
 - A long paste's file lives in your private temporary folder, and macOS removes old files there. The first long paste right after Simul starts can stay in the field while Simul finds that folder. A draft whose file is gone does not send and says so. A paste sent as **File** names a path that the agent can no longer read after macOS removes the file.
-- A long paste's token ends with its own space. If you delete that space and type a digit after the token, the token names another paste or none, and it sends as plain text.
+- A long paste's token ends with its own space. If you delete that space and type a digit after the token, you can change which paste it names or break the token.
 - A send or a new agent's first message can hold up to 1 MiB.
 - A hidden window can delay sounds and exports. A turn that ends without a completion status can enter the queue without a sound.
 - Tern announces a pane only once until you look at it or act on it. A second finish or wait can be silent.

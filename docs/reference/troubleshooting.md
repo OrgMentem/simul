@@ -2,6 +2,8 @@
 
 ## An agent still uses an older omp
 
+*Needs omp.*
+
 Updating omp does not change a running session. To restart idle agents:
 
 1. On the Mac, press `r` (**Restart older omp**; the dock names it until you have used it). On the phone, hold the lane toggle and choose **Restart older omp · N**.
@@ -10,7 +12,10 @@ Updating omp does not change a running session. To restart idle agents:
 4. Read the result in the notice. The restart resumes the same session with the same flags, except the start model and thinking level: the session keeps the role, model and level it runs.
 
 The review skips agents that start working or waiting for input. It never adds a newly idle agent after you open the sheet.
-If Simul cannot refresh the list, it blocks confirmation. The command palette also offers restart review without opening Simul.
+If Simul cannot refresh the list, it blocks confirmation.
+
+The restart commands in [Palette commands](palette.md#restart-omp-agents) restart eligible agents without a review sheet.
+The phone does not show these commands.
 
 Simul looks for Tern's managed omp first, then checks `~/.local/bin`, `~/.bun/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`, in that order.
 If the shell starts an older omp instead, check which `omp` your shell finds. See [Known limits](limits.md) for what a restart loses.
@@ -48,11 +53,20 @@ If omp has not written a session file yet, quit it in its pane instead.
 ## An agent is in a closed window
 
 Closing a Tern window leaves its sessions running. Restart Tern to reopen the window with its agents intact.
-To find an agent without restarting:
+Use Find to see the window's rows without restarting.
+The closed-window note and menu row appear only when **All windows** is off and at least one agent in that window needs you.
 
-1. On the Mac, click the closed-window note. On the phone, hold the lane toggle and tap **Window N is closed: …**.
-2. Or use Find. Enter `window:2` for window 2, or `window:first` for the first window. Title, project and folder also match.
-3. Check the window tag on the row. Find shows closed-window agents even when Simul does not normally list them.
+- On the Mac, click the closed-window note to show the window's rows in Find.
+- On the phone, follow these steps:
+    1. Hold the **Projects** toggle. A menu opens.
+    2. Choose **Window N is closed: …** or **The first window is closed: …**. Find shows the window's rows.
+
+You can also use Find directly:
+
+1. In **Agents**, open **Find**.
+2. Type `window:2` for window 2, or `window:first` for the first window. Find shows the window's rows.
+
+Check the window tag on the row.
 
 | Row action | What happens |
 | --- | --- |

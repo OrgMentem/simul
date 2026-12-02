@@ -8,10 +8,13 @@
 3. Press `⏎` to open the first match and keep the query. Press `esc` or
    click × to clear it. On a phone, ‹ closes the keyboard and keeps the query.
 
-Both views share the query and respect the spheres in view. The lane counts
-show matches; the **Agents** tab shows the total. A project stays whole
-if its name or folder matches. Otherwise only its matching lines and the
-**New agent** control stay. A project with no match disappears.
+Both views share the query and respect the areas in view. The lane counts
+show matches; the **Agents** tab shows the total.
+
+- In **Agents**, Find keeps the whole crew if one crew member matches.
+- In **Projects**, Find keeps the whole project if its name or folder matches.
+  If only lines match, Find narrows the agent and session lines to those matches. Other layer rows can stay.
+  A project with no match disappears.
 
 Use `window:2` to find agents in a closed window, or `window:first` to find
 agents in the first window. These queries work even with

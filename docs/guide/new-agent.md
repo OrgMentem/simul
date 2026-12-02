@@ -114,7 +114,7 @@ project card shows no line for that agent, the card opens in the agents view.
 On the phone, only a tap selects a line. A touch and hold or a drag on a line
 does nothing, and the keyboard stays up.
 
-1. Enter the first message. You can paste images. The field grows and then scrolls as you type.
+1. Enter the first message. You can [paste an image](replying.md#paste-an-image) or [paste a long text](replying.md#paste-a-long-text). The field grows and then scrolls as you type.
 2. Choose any options for the new agent in the composer's bar.
 3. Choose the round send button. The message also follows [**Settings → Replies → Return key**](settings.md#replies).
 

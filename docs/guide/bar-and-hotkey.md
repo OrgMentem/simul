@@ -45,8 +45,8 @@ The item hides when the queue is empty or the attention file is stale or missing
 
 | Where you press Hyper+A (⌃⌥⌘A) | What happens |
 | --- | --- |
-| Outside Tern | Bring Tern forward and go to the first agent (⌃⌥⌘J). An empty queue does nothing. When the attention file is stale or missing, Tern still comes forward and decides. An alert says when Tern is not running or does not come forward. |
-| Inside Tern | Go to the next agent (⌥⌘J). Press again to cycle through the queue. |
+| Outside Tern | Bring Tern forward and go to the first agent (⌃⌥⌘j). An empty queue does nothing. When the attention file is stale or missing, Tern still comes forward and decides. An alert says when Tern is not running or does not come forward. |
+| Inside Tern | Go to the next agent (⌥⌘j). Press again to cycle through the queue. |
 
 Clicking the item opens `hammerspoon://simul` and performs the same action.
 

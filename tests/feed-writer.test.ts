@@ -661,11 +661,16 @@ try {
 	// request's model; a later Ctrl+P must still show in `model`.
 	const request = handlers.get("before_provider_request");
 	assert.ok(request, "before_provider_request");
-	request({ payload: {} }, { ...ctx, model: { provider: "openai-codex", id: "gpt-6.1-terra" } });
+	request({ payload: { prompt_cache_retention: "24h" } }, { ...ctx, model: { provider: "openai-codex", id: "gpt-6.1-terra" } });
 	ctx.model = { provider: "anthropic", id: "claude-opus-5-5" };
 	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
 	flush();
 	assert.equal(currentDocument().model, "anthropic/claude-opus-5-5", "a request's fixed context does not hide a later switch");
+	message("assistant", [{ type: "text", text: "Cached on terra." }], {
+		stopReason: "stop", provider: "openai-codex", model: "gpt-6.1-terra",
+		usage: { input: 100, cacheRead: 900, totalTokens: 1000 },
+	});
+	assert.equal(record(flush() && currentDocument().cache).ttl_requested, 86400, "the request's own provider keeps its asked lifetime");
 	ctx.model = { id: "provider-unknown" };
 	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
 	flush();

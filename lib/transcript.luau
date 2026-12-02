@@ -1743,14 +1743,16 @@ end
 -- entries are skipped. `reason` carries over from `prev` only while `turn` is
 -- unchanged. It also keeps the pane's whole to-do list, final text and open
 -- question in memory for `tasks`, `final_text` and `stop`.
--- `live_turn` is the current validated feed turn; only it can name an IRC opener.
-function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, now: number, live_turn: Feed.Value?): C.TurnFacts
+-- Only the live feed can name an IRC opener and tell when its run ended.
+function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, now: number, live_feed: Feed.Value?): C.TurnFacts
 	local facts: C.TurnFacts = { at = now }
 	local memo = fresh()
 	local fold = new_fold()
+	local live_turn = if live_feed ~= nil then live_feed.turn else nil
 	local start_irc = if live_turn ~= nil then C.read_start_irc(live_turn.start_irc) else nil
-	local irc_end = if start_irc ~= nil and live_turn ~= nil and not live_turn.working and live_turn.last ~= nil
-		then live_turn.last.id else nil
+	-- `turn.working` clears after each complete reply, even within a run.
+	local irc_end = if start_irc ~= nil and live_feed ~= nil and live_feed.run.ended_at ~= nil
+		and not live_feed.run.will_continue and live_turn.last ~= nil then live_turn.last.id else nil
 	if prev ~= nil then
 		facts.turn = prev.turn
 		facts.turn_at = prev.turn_at

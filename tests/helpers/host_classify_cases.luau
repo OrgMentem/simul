@@ -75,6 +75,7 @@ function Cases.run()
 		feed.seq, feed.rev = feed.seq + 1, feed.rev + 1
 		feed.updated_at = now
 		feed.state, feed.tools_full_omitted = "idle", false
+		feed.run = { started_at = now - 3, ended_at = now, will_continue = false }
 		feed.turn = {
 			started_at = now - 3, working = false, prompt = body,
 			start_irc = { id = id, from = "412/Helper" }, items = {}, hands = {}, answers = {},

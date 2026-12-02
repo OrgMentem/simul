@@ -1575,7 +1575,7 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 		-- blocks (the classifier's input).
 		local previous = if link.feed_fresh then (link.detail_facts or (if state.offset >= 0 then { at = now } :: Contracts.TurnFacts else nil)) else link.facts
 		local facts = Transcript.parse(pane, entries, if first and restart then nil else previous, now,
-			if link.feed_fresh then link.feed_value.turn else nil)
+			if link.feed_fresh then link.feed_value else nil)
 		-- The session's id is in its file name; its lineage only the feed
 		-- gives (the entry sits before a tail read), so a read that starts
 		-- over keeps the one the last facts of the same session had.

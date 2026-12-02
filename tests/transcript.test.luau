@@ -1051,12 +1051,18 @@ end
 do
 	local pane = 5099
 	local start_irc = { id = "live-opener", from = "412/Helper" }
-	local working = { started_at = 100, working = true, prompt = "First task.", start_irc = start_irc }
+	local working = {
+		run = { started_at = 100, will_continue = false },
+		turn = { started_at = 100, working = true, prompt = "First task.", start_irc = start_irc },
+	}
 	local prev = Transcript.parse(pane, {
 		{ type = "custom_message", customType = "irc:incoming", details = { id = "live-opener" } },
 		{ type = "message", id = "end", message = { role = "assistant", content = "The first task is done.", stopReason = "stop" } },
 	}, nil, 101, working)
-	local finished = { started_at = 100, working = false, prompt = "First task.", start_irc = start_irc, last = { id = "end" } }
+	local finished = {
+		run = { started_at = 100, ended_at = 101, will_continue = false },
+		turn = { started_at = 100, working = false, prompt = "First task.", start_irc = start_irc, last = { id = "end" } },
+	}
 	prev = Transcript.parse(pane, {
 		{ type = "message", id = "outside", message = { role = "assistant", content = "Another reply.", stopReason = "stop" } },
 	}, prev, 102, finished)
@@ -1066,6 +1072,46 @@ do
 	}, prev, 103, finished)
 	check("a Simul message after the matched final reply starts its own turn",
 		facts.prompt_env ~= nil and facts.prompt_env.id == "new-job" and facts.steers == nil)
+end
+
+do
+	local pane = 5100
+	local first, last = "First reply before the aside.", "Last reply after the aside."
+	local feed = {
+		pid = 7, bound_at = 99, rev = 1, tools = {}, subagents = {},
+		run = { started_at = 100, will_continue = false },
+		turn = {
+			started_at = 100, working = false, prompt = "Review the release.",
+			start_irc = { id = "wake-before-aside", from = "412/Helper" },
+			last = { id = "first", at = 101, stop = "stop", final_tail = first, final_chars = #first },
+		},
+	}
+	local prev = Transcript.parse(pane, {
+		{ type = "custom_message", customType = "irc:incoming", details = { id = "wake-before-aside" } },
+		{ type = "message", id = "first", message = { role = "assistant", stopReason = "stop", content = first } },
+	}, nil, 101, feed)
+	for i, run in {
+		{ started_at = 100, will_continue = false },
+		{ started_at = 100, ended_at = 102, will_continue = true },
+	} do
+		feed.run = run
+		Transcript.adopt_feed(pane, feed, true)
+		prev = Transcript.parse(pane, {
+			{ type = "message", message = { role = "user", attribution = "agent",
+				content = "[simul_message id: aside-" .. i .. "; from: 4; title: Lead; reply: no; re: -]\nCheck the result." } },
+		}, prev, 102, feed)
+	end
+	feed.rev = 2
+	feed.run = { started_at = 100, ended_at = 104, will_continue = false }
+	feed.turn.last = { id = "final", at = 103, stop = "stop", final_tail = last, final_chars = #last }
+	feed.turn.replies = { { chars = #first } }
+	Transcript.parse(pane, {
+		{ type = "message", id = "final", message = { role = "assistant", stopReason = "stop", content = last } },
+	}, prev, 104, feed)
+	Transcript.adopt_feed(pane, feed, true)
+	local replies = Transcript.turn_replies(pane)
+	check("asides read before the final revision keep both IRC replies",
+		replies ~= nil and #replies == 2 and replies[1].text == first and replies[2].text == last)
 end
 
 -- The open working card: what omp said, failed calls and subagents ----------

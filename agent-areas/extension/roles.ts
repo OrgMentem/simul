@@ -1,0 +1,173 @@
+// omp's role and chain resolution for planPolicy (dev/agent-areas/design-history.md "Restricted models" §3 and §8).
+// Imported by extension/agent-areas.ts and by the oracle probe (probes/oracle-ext.ts) through relative
+// specifiers, so omp rewrites its `@oh-my-pi/*` imports.
+import type { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
+import type { Api, Model as AiModel } from "@oh-my-pi/pi-ai";
+import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import {
+	formatModelStringWithRouting, normalizeModelPatternList, resolveAdvisorRoleSelection, resolveModelRoleValue, resolveRoleChain, rolePriorityDefaults,
+} from "@oh-my-pi/pi-coding-agent/config/model-resolver";
+import { getKnownRoleIds, getRoleInfo, isKindRole, MODEL_ROLE_IDS, roleCandidatePool } from "@oh-my-pi/pi-coding-agent/config/model-roles";
+import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
+import type { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
+import {
+	formatRetryFallbackSelector, isRetryFallbackWildcardKey, parseRetryFallbackSelector, parseRetryFallbackWildcard,
+} from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
+import { splitUpstreamRouting } from "@oh-my-pi/pi-coding-agent/config/model-selector";
+import type { ModelName, ModelRef, RoleCandidate, RoleResolver } from "../src/index.ts";
+
+type Model = AiModel<Api>;
+type Keep = (model: ModelName) => boolean;
+
+/** A model's name for the rule: `provider/id`, and omp's own form with an `@upstream` pin. */
+export function modelName(m: ModelRef): ModelName {
+	return { plain: `${m.provider}/${m.id}`, routed: formatModelStringWithRouting(m as unknown as Model) };
+}
+
+/**
+ * omp's role and chain resolution over the process-wide settings and omp's `ModelRegistry`, for one plan: make a
+ * new one for each plan, so it reads the settings as they are then (a plan made after the baseline is
+ * restored resolves the baseline).
+ *
+ * `exact: true` is the oracle (dev/agent-areas/design-history.md §8): every call asks omp again (`roleCandidatePool`,
+ * `resolveRoleChain`). The default caches, inside this one plan, the pools, each pool filtered by a `keep`,
+ * each model's name and each selector resolved over a pool, and walks a role chain itself with omp's
+ * `resolveModelRoleValue`, as `resolveRoleChain` does (`config/model-resolver.ts:1646-1690`).
+ */
+export function roleResolver(settings: Settings, modelRegistry: ModelRegistry, opts: { exact?: boolean } = {}): RoleResolver {
+	const exact = opts.exact === true;
+	function memo<K, V>(map: Map<K, V>, key: K, make: () => V): V {
+		if (exact) return make();
+		let v = map.get(key);
+		if (v === undefined) {
+			v = make();
+			map.set(key, v);
+		}
+		return v;
+	}
+	const names = new WeakMap<object, ModelName>();
+	const nameOf = (m: Model): ModelName => {
+		if (exact) return modelName(m);
+		let n = names.get(m);
+		if (!n) {
+			n = modelName(m);
+			names.set(m, n);
+		}
+		return n;
+	};
+	const once = new Map<string, unknown>();
+	const chains = () => memo(once, "chains", () => (lookup("retry.fallbackChains")?.get(settings) ?? {}) as Record<string, unknown>);
+	const all = () => memo(once, "all", () => modelRegistry.getAvailable("all")) as Model[];
+	const chat = () => memo(once, "chat", () => modelRegistry.getAvailable()) as Model[];
+	const rolePools = new Map<unknown, Model[]>();
+	// roleCandidatePool is getAvailable("all") filtered by the role's `accepts` (config/model-roles.ts).
+	const rolePool = (role: string) =>
+		exact ? roleCandidatePool(role, settings, modelRegistry) : memo(rolePools, getRoleInfo(role, settings).accepts, () => all().filter(getRoleInfo(role, settings).accepts));
+	const filtered = new Map<Model[], Map<Keep, Model[]>>();
+	const filter = (pool: Model[], keep: Keep) => {
+		const byKeep = memo(filtered, pool, () => new Map<Keep, Model[]>());
+		return memo(byKeep, keep, () => pool.filter(m => keep(nameOf(m))));
+	};
+	type Resolved = { model: Model | undefined; thinkingLevel: unknown };
+	const resolved = new Map<Model[], Map<string, Resolved>>();
+	const resolve = (selector: string, pool: Model[]): Resolved => {
+		const bySelector = memo(resolved, pool, () => new Map<string, Resolved>());
+		return memo(bySelector, selector, () => resolveModelRoleValue(selector, pool, { settings }));
+	};
+
+	/**
+	 * A role's candidates over one pool, each model once, in attempt order. omp's retry gives a chat role
+	 * with no chain of its own the `default` chain (expandDefaultRetryFallbackChains); resolveRoleChain gives
+	 * it the built-in defaults. Both views count: the role's value, the default chain, then the rest.
+	 */
+	const ordered = (role: string, pool: Model[]) => {
+		const out: { model: Model; level: unknown; routed: string }[] = [];
+		const add = (model: Model, level: unknown) => {
+			const routed = nameOf(model).routed;
+			if (!out.some(c => c.routed === routed)) out.push({ model, level, routed });
+		};
+		const cs = chains();
+		const own = cs[role];
+		const primary = settings.getModelRole(role)?.trim() || `@${role}`;
+		if (!Array.isArray(own) && role !== "default" && !isKindRole(role) && Array.isArray(cs.default)) {
+			for (const selector of [primary, ...cs.default]) {
+				if (typeof selector !== "string") continue;
+				const r = resolve(selector, pool);
+				if (r.model) add(r.model, r.thinkingLevel);
+			}
+		}
+		if (exact) for (const c of resolveRoleChain(role, settings, pool)) add(c.model, c.thinkingLevel);
+		else
+			for (const selector of [primary, ...(Array.isArray(own) ? own : rolePriorityDefaults(role))]) {
+				if (typeof selector !== "string") continue;
+				const r = resolve(selector, pool);
+				if (r.model) add(r.model, r.thinkingLevel);
+			}
+		return out;
+	};
+	const candidate = (model: Model, level: unknown): RoleCandidate => ({ name: nameOf(model), selector: formatRetryFallbackSelector(model, level as ThinkingLevel | undefined) });
+	const roles = () => [...new Set<string>([...MODEL_ROLE_IDS, ...getKnownRoleIds(settings), ...Object.keys(chains()).filter(k => !k.includes("/"))])];
+
+	return {
+		roles,
+		chain: (role, keep) => ordered(role, filter(rolePool(role), keep)).map(c => candidate(c.model, c.level)),
+		// The role's own pool, the chat pool (`getAvailable()`: ctx.models, the advisor, skill descriptions) and
+		// every kind (`getAvailable("all")`): a comma list can resolve to another model in each.
+		reach: (role, keep) => [rolePool(role), chat(), all()].flatMap(pool => ordered(role, filter(pool, keep)).map(c => nameOf(c.model))),
+		entry: (selector, keep) => {
+			const every = filter(all(), keep);
+			if (isRetryFallbackWildcardKey(selector)) {
+				// A `provider/*` entry swaps the failing model's provider: it can reach any model of that provider under the prefix.
+				const { provider, idPrefix } = parseRetryFallbackWildcard(selector, p => modelRegistry.hasProvider(p));
+				return every.filter(m => m.provider === provider && (idPrefix === undefined || m.id.startsWith(`${idPrefix}/`))).map(nameOf);
+			}
+			// Retry parses an entry as an exact model, and resolves its text over the chat pool; a role chain
+			// resolves it as a pattern over every kind. Each counts.
+			const parsed = parseRetryFallbackSelector(selector, modelRegistry);
+			const found = parsed ? modelRegistry.find(parsed.provider, parsed.id) : undefined;
+			const hit = found && keep(nameOf(found)) ? found : undefined;
+			const matched = [every, filter(chat(), keep)].map(pool => resolve(selector, pool).model);
+			return [hit, ...matched].filter((m): m is Model => m !== undefined).map(nameOf);
+		},
+		advisor: keep => {
+			// The advisor consumer resolves over the chat pool (session/session-advisors.ts:1194).
+			const pool = filter(chat(), keep);
+			const sel = resolveAdvisorRoleSelection(settings, pool);
+			const pick = sel ? candidate(sel.model, sel.thinkingLevel) : undefined;
+			const value = settings.getModelRole("advisor")?.trim();
+			const own = chains().advisor;
+			const named: RoleCandidate[] = [];
+			if (value) {
+				for (const selector of [...normalizeModelPatternList(value), ...(Array.isArray(own) ? own : [])]) {
+					if (typeof selector !== "string") continue;
+					const r = resolve(selector, pool);
+					if (!r.model) continue;
+					const c = candidate(r.model, r.thinkingLevel);
+					if (c.name.routed !== pick?.name.routed && !named.some(x => x.name.routed === c.name.routed)) named.push(c);
+				}
+			}
+			return { pick, configured: Boolean(value), named };
+		},
+		universe: () => {
+			const cs = chains();
+			const entries = Object.values(cs).flatMap(c => (Array.isArray(c) ? c.filter((e): e is string => typeof e === "string") : []));
+			const models = new Set<Model>([...all(), ...chat()]);
+			// modelRegistry.find, which retry and `entry` use, looks a provider's whole catalog up, credentials ignored.
+			for (const provider of new Set(entries.flatMap(e => parseRetryFallbackSelector(e, modelRegistry)?.provider ?? []))) for (const m of modelRegistry.getProviderModels(provider)) models.add(m);
+			// omp pins a model to an upstream only for a selector that names one (matchPatternWithContext).
+			const texts = [
+				...Object.values(settings.getModelRoles()).filter((v): v is string => typeof v === "string"),
+				...entries,
+				...roles().flatMap(r => rolePriorityDefaults(r)),
+			];
+			const pins = new Set(texts.flatMap(t => normalizeModelPatternList(t)).flatMap(p => splitUpstreamRouting(p)?.upstream ?? []));
+			const out: ModelName[] = [];
+			for (const m of models) {
+				const n = nameOf(m);
+				out.push(n);
+				for (const u of pins) out.push({ plain: n.plain, routed: `${n.plain}@${u}` });
+			}
+			return out;
+		},
+	};
+}

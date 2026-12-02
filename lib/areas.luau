@@ -1,9 +1,8 @@
 --!strict
--- Simul's areas file, in the agent-areas file format (`~/@dev/agent-areas/CONTRACT.md`, version 1,
--- amendments 1–5): reading it, `which` for a path, the seed merge, and the
--- changes Simul's editor makes. Pure: the file and the lock are
--- lib/areas_file.luau's; the tests run every case of the contract's
--- fixtures (tests/fixtures/agent-areas/) under the plain `luau` CLI.
+-- Simul's pure areas file operations: read, `which`, seed and editor changes.
+-- See `docs/reference/areas-file.md` for the version 1 format.
+-- lib/areas_file.luau handles the file and lock. The Luau and agent-areas/
+-- tests share the cases in tests/fixtures/agent-areas/.
 --
 -- An area is a name and its folders; the first folder is its projects folder, where
 -- Simul puts a new project of that area. The

@@ -1,5 +1,5 @@
 --!strict
--- Simul's areas file on disk (format: agent-areas CONTRACT.md §1, §5, §6,
+-- Simul's areas file on disk (format: agent-areas docs/reference/areas-file.md §1, §5, §6,
 -- at Simul's own path since 0.230.0): where it is,
 -- reading it (cached for a moment in the VM that asks: the file is the one
 -- truth, and another program may change it at any time), and Simul's writes.

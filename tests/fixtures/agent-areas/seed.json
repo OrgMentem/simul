@@ -1,21 +1,21 @@
 {
   "contract": 1,
-  "about": "Cases for seeding the areas file from an older store. CONTRACT.md section 6 defines the rules. Each case applies its steps in order to `start` (null = no areas file). `source` is `seed` (a program that knows only folders, such as Simul) or `import` (the CLI import of domains.yml). The order of the `areas` array is not compared; names, paths and keys are.",
+  "about": "Cases for seeding the areas file from an older store. docs/reference/areas-file.md section 6 defines the rules. Each case applies its steps in order to `start` (null = no areas file). `source` is `seed` (a program that knows only folders, such as Simul) or `import` (the CLI import of domains.yml). The order of the `areas` array is not compared; names, paths and keys are.",
   "home": "/Users/u",
   "cases": [
     {
       "name": "a seed, then an import: the import gives the name and removes the mark",
       "start": null,
       "steps": [
-        { "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] },
+        { "source": "seed", "entries": [{ "name": "dev", "paths": ["~/source"] }] },
         { "source": "import", "entries": [
-          { "name": "development", "paths": ["~/@dev"] },
-          { "name": "research", "paths": ["~/@research", "~/@dev/zotio"] }
+          { "name": "development", "paths": ["~/source"] },
+          { "name": "research", "paths": ["~/papers", "~/source/citer"] }
         ] }
       ],
       "expect": { "version": 1, "owner": "tools", "areas": [
-        { "name": "development", "paths": ["~/@dev"] },
-        { "name": "research", "paths": ["~/@research", "~/@dev/zotio"] }
+        { "name": "development", "paths": ["~/source"] },
+        { "name": "research", "paths": ["~/papers", "~/source/citer"] }
       ] }
     },
     {
@@ -23,92 +23,92 @@
       "start": null,
       "steps": [
         { "source": "import", "entries": [
-          { "name": "development", "paths": ["~/@dev"] },
-          { "name": "research", "paths": ["~/@research", "~/@dev/zotio"] }
+          { "name": "development", "paths": ["~/source"] },
+          { "name": "research", "paths": ["~/papers", "~/source/citer"] }
         ] },
-        { "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }
+        { "source": "seed", "entries": [{ "name": "dev", "paths": ["~/source"] }] }
       ],
       "expect": { "version": 1, "owner": "tools", "areas": [
-        { "name": "development", "paths": ["~/@dev"] },
-        { "name": "research", "paths": ["~/@research", "~/@dev/zotio"] }
+        { "name": "development", "paths": ["~/source"] },
+        { "name": "research", "paths": ["~/papers", "~/source/citer"] }
       ] }
     },
     {
       "name": "a seed alone carries the mark",
       "start": null,
-      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/source"] }] }],
       "expect": { "version": 1, "owner": "tools", "areas": [
-        { "name": "dev", "paths": ["~/@dev"], "from": "seed" }
+        { "name": "dev", "paths": ["~/source"], "from": "seed" }
       ] }
     },
     {
       "name": "an area that a person named keeps its name; the import adds what it lacks",
-      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "code", "paths": ["~/@dev"] }] },
-      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev", "~/extra"], "deny": ["x"] }] }],
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "code", "paths": ["~/source"] }] },
+      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/source", "~/extra"], "deny": ["x"] }] }],
       "expect": { "version": 1, "owner": "tools", "areas": [
-        { "name": "code", "paths": ["~/@dev", "~/extra"], "deny": ["x"] }
+        { "name": "code", "paths": ["~/source", "~/extra"], "deny": ["x"] }
       ] }
     },
     {
       "name": "a key that is there is not changed; a missing key is added",
-      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/@dev"], "allow": ["a"] }] },
-      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev"], "allow": ["b"], "remove": ["skill:x"] }] }],
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/source"], "allow": ["a"] }] },
+      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/source"], "allow": ["b"], "remove": ["skill:x"] }] }],
       "expect": { "version": 1, "owner": "tools", "areas": [
-        { "name": "dev", "paths": ["~/@dev"], "allow": ["a"], "remove": ["skill:x"] }
+        { "name": "dev", "paths": ["~/source"], "allow": ["a"], "remove": ["skill:x"] }
       ] }
     },
     {
       "name": "a new first path whose name is taken gets a number",
       "start": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/code"] }] },
-      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/source"] }] }],
       "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/code"] },
-        { "name": "dev-2", "paths": ["~/@dev"], "from": "seed" }
+        { "name": "dev-2", "paths": ["~/source"], "from": "seed" }
       ] }
     },
     {
       "name": "the number goes up until the name is free",
       "start": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/code"] }, { "name": "dev-2", "paths": ["~/x"] }] },
-      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/source"] }] }],
       "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/code"] },
         { "name": "dev-2", "paths": ["~/x"] },
-        { "name": "dev-3", "paths": ["~/@dev"], "from": "seed" }
+        { "name": "dev-3", "paths": ["~/source"], "from": "seed" }
       ] }
     },
     {
       "name": "an import cannot give a name that another area has; the mark still goes",
       "start": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/code"] },
-        { "name": "dev-2", "paths": ["~/@dev"], "from": "seed" }
+        { "name": "dev-2", "paths": ["~/source"], "from": "seed" }
       ] },
-      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "steps": [{ "source": "import", "entries": [{ "name": "dev", "paths": ["~/source"] }] }],
       "expect": { "version": 1, "owner": "tools", "areas": [
         { "name": "dev", "paths": ["~/code"] },
-        { "name": "dev-2", "paths": ["~/@dev"] }
+        { "name": "dev-2", "paths": ["~/source"] }
       ] }
     },
     {
       "name": "first paths are compared after normalization",
-      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/@dev/"] }] },
-      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["/Users/u/@dev"] }] }],
-      "expect": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/@dev/"] }] }
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/source/"] }] },
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["/Users/u/source"] }] }],
+      "expect": { "version": 1, "owner": "tools", "areas": [{ "name": "dev", "paths": ["~/source/"] }] }
     },
     {
       "name": "keys the seeder does not know are kept",
-      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "pim", "paths": ["~/@pim"], "x-note": 1 }], "x-old": ["/usr"], "editors": { "other-tool": { "k": true } } },
-      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "start": { "version": 1, "owner": "tools", "areas": [{ "name": "personal", "paths": ["~/personal"], "x-note": 1 }], "x-old": ["/usr"], "editors": { "other-tool": { "k": true } } },
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/source"] }] }],
       "expect": { "version": 1, "owner": "tools", "areas": [
-        { "name": "pim", "paths": ["~/@pim"], "x-note": 1 },
-        { "name": "dev", "paths": ["~/@dev"], "from": "seed" }
+        { "name": "personal", "paths": ["~/personal"], "x-note": 1 },
+        { "name": "dev", "paths": ["~/source"], "from": "seed" }
       ], "x-old": ["/usr"], "editors": { "other-tool": { "k": true } } }
     },
     {
       "name": "owner hand: a program does not write",
-      "start": { "version": 1, "owner": "hand", "areas": [{ "name": "pim", "paths": ["~/@pim"] }] },
-      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/@dev"] }] }],
+      "start": { "version": 1, "owner": "hand", "areas": [{ "name": "personal", "paths": ["~/personal"] }] },
+      "steps": [{ "source": "seed", "entries": [{ "name": "dev", "paths": ["~/source"] }] }],
       "refused": true,
-      "expect": { "version": 1, "owner": "hand", "areas": [{ "name": "pim", "paths": ["~/@pim"] }] }
+      "expect": { "version": 1, "owner": "hand", "areas": [{ "name": "personal", "paths": ["~/personal"] }] }
     }
   ]
 }

@@ -154,8 +154,9 @@ function Probe.short(full: string, folder: string): string
 end
 
 -- Paths in a folder that bring a new agent skills, rules, MCP servers or
--- extensions (omp's project discovery, and an agent-areas bundle, which is the
--- area folder's `.agents`). A bare `.agents/bin` or `.omp/AGENTS.md` is not one.
+-- extensions through omp's project discovery or the bundle code in agent-areas/.
+-- The bundle is the area folder's `.agents`. A bare `.agents/bin` or
+-- `.omp/AGENTS.md` is not one.
 Probe.CONFIG = {
 	".agents/skills", ".agents/rules", ".agents/mcp.json", ".agents/extensions",
 	".agent/skills", ".agent/rules",

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Simul's write of its areas file (agent-areas file format, CONTRACT.md §5), run by
+# Simul's write of its areas file (agent-areas file format, docs/reference/areas-file.md §5), run by
 # lib/areas_file.luau through tern.process.run (tern.fs has no rename and
 # no exclusive create). Simul has read the areas file, changed only its own
 # keys and written the new text to TMP (a file in the areas file's folder);

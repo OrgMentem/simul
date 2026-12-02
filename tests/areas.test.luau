@@ -1,9 +1,8 @@
 --!nonstrict
 -- Run with: luau tests/areas.test.luau
--- The agent-areas contract (lib/areas.luau, lib/ojson.luau): every case
--- of the vendored fixtures which.json, areas-file.json and seed.json
--- (tests/fixtures/agent-areas, commit in CONTRACT_COMMIT), then the
--- editor's own changes: unknown keys kept, the rename mark, the pattern sync.
+-- Run the shared which, areas-file and seed cases through lib/areas.luau
+-- and lib/ojson.luau. Then check that the editor preserves unknown keys
+-- and handles the rename mark and pattern sync.
 local J = require("../lib/ojson")
 local Areas = require("../lib/areas")
 local F = require("./fixtures/agent-areas/fixtures")

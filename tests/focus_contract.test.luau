@@ -1,5 +1,5 @@
 --!nonstrict
--- Contract 2b9e8c9 through production functions. No prototype writer or UI.
+-- Run the shared focus and projects folder cases through lib/areas.luau.
 local J = require("../lib/ojson")
 local Areas = require("../lib/areas")
 local Fixtures = require("./fixtures/agent-areas/fixtures")

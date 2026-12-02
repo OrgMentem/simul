@@ -1,9 +1,9 @@
 #!/bin/bash
 # tools/areas-write.sh, the lock and rename of Simul's areas file
-# (CONTRACT.md §5), on a temp areas_file: a free lock, a lock held by a live
+# (docs/reference/areas-file.md §5), on a temp areas_file: a free lock, a lock held by a live
 # pid (refused after about 2 s, exit 3, the file unchanged), a lock whose pid
 # is dead (removed, the write goes through), a file another program changed
-# after Simul's read (exit 4, nothing written), no file yet, and the vendored
+# after Simul's read (exit 4, nothing written), no file yet, and the shared
 # fixtures' wrapper. XDG_CONFIG_HOME and XDG_STATE_HOME point at the temp
 # folder, and the real ~/.config/simul/areas.json must be exactly
 # as it was before (or still absent).
@@ -190,18 +190,7 @@ for i in 0 1; do
 	check "mode tap $i: real writer adds/removes the mode" $([ "$rc" = 0 ] && cmp -s "$reg" "$tmp/mode-$i.after" && [ ! -e "$lock" ] && [ ! -e "$t" ] && echo 0 || echo 1)
 done
 
-# The vendored fixtures: the Luau wrapper is the JSON files, byte for byte.
+# The Luau wrapper holds the shared JSON fixtures, byte for byte.
 check "tests/fixtures/agent-areas/fixtures.luau matches the JSON files (run wrap.sh)" $(bash tests/fixtures/agent-areas/wrap.sh | cmp -s - tests/fixtures/agent-areas/fixtures.luau && echo 0 || echo 1)
-repo=${AGENT_AREAS_REPO:-$HOME/@dev/agent-areas}
-commit=$(cat tests/fixtures/agent-areas/CONTRACT_COMMIT)
-if git -C "$repo" cat-file -e "$commit" 2>/dev/null; then
-	same=0
-	for f in which areas-file focus focus-modes focus-looks seed projects-folder; do
-		git -C "$repo" show "$commit:fixtures/$f.json" | cmp -s - "tests/fixtures/agent-areas/$f.json" || same=1
-	done
-	check "the vendored fixtures are the contract's at $commit" $same
-else
-	echo "ok   (skipped: $repo has no commit $commit)"
-fi
 
 exit $fail

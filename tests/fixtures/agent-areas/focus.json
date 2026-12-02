@@ -1,13 +1,13 @@
 {
   "contract": 1,
-  "about": "Cases for the focus view. CONTRACT.md section 4 defines the rules. `file: null` means the focus file does not exist.",
+  "about": "Cases for the focus view. docs/reference/areas-file.md section 4 defines the rules. `file: null` means the focus file does not exist.",
   "areas_file": {
     "version": 1,
     "areas": [
-      { "name": "dev", "paths": ["~/@dev"] },
-      { "name": "oss", "paths": ["~/@dev/rumen"] },
-      { "name": "pim", "paths": ["~/@pim"] },
-      { "name": "research", "paths": ["~/@research"] }
+      { "name": "dev", "paths": ["~/source"] },
+      { "name": "oss", "paths": ["~/source/runner"] },
+      { "name": "personal", "paths": ["~/personal"] },
+      { "name": "research", "paths": ["~/papers"] }
     ]
   },
   "resolve": [
@@ -18,16 +18,16 @@
     { "name": "the view is in areas-file order", "file": { "version": 1, "areas": ["research", "dev"], "at": 1794450000, "by": "test" }, "expect": ["dev", "research"] },
     { "name": "an unknown name is dropped", "file": { "version": 1, "areas": ["dev", "nope"], "at": 1794450000, "by": "test" }, "expect": ["dev"] },
     { "name": "no known name is left, so everything", "file": { "version": 1, "areas": ["nope"], "at": 1794450000, "by": "test" }, "expect": null },
-    { "name": "a repeated name counts once", "file": { "version": 1, "areas": ["pim", "pim"], "at": 1794450000, "by": "test" }, "expect": ["pim"] },
+    { "name": "a repeated name counts once", "file": { "version": 1, "areas": ["personal", "personal"], "at": 1794450000, "by": "test" }, "expect": ["personal"] },
     { "name": "another version is read as no focus", "file": { "version": 2, "areas": ["dev"], "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "a value of the wrong type is read as no focus", "file": { "version": 1, "areas": "dev", "at": 1794450000, "by": "test" }, "expect": null },
     { "name": "the old key domains has no meaning: with no areas and no mode the view is everything", "file": { "version": 1, "domains": ["dev"], "at": 1794450000, "by": "test" }, "expect": null }
   ],
   "matches": [
-    { "name": "no focus shows an item in an area", "view": null, "areas": ["pim"], "expect": true },
+    { "name": "no focus shows an item in an area", "view": null, "areas": ["personal"], "expect": true },
     { "name": "no focus shows an item in no area", "view": null, "areas": [], "expect": true },
     { "name": "one shared name is enough", "view": ["dev"], "areas": ["oss", "dev"], "expect": true },
-    { "name": "no shared name", "view": ["dev"], "areas": ["pim"], "expect": false },
+    { "name": "no shared name", "view": ["dev"], "areas": ["personal"], "expect": false },
     { "name": "an item in no area does not match a focus; what a consumer does with it is its own choice", "view": ["dev"], "areas": [], "expect": false }
   ]
 }

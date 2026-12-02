@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.319.0
+
+- **Agent areas come with Simul.** The omp extension that gives each
+  session the skills, agents, MCP servers, settings and model limits of its
+  area, and the `agent-areas` command, are now part of each Simul release.
+  Link them with `sh "$release_dir/agent-areas/install.sh"`
+  ([Agent areas in omp](docs/guide/agent-areas.md)). The areas file and its
+  format ([The areas file](docs/reference/areas-file.md)), the command,
+  `/why` and `AGENT_AREAS` work as before. A link to an older agent-areas
+  folder keeps working until you replace it.
+- **A release checks the agent areas code before it goes live.** The
+  release checks the areas file format, starts omp to load the extension
+  and to check its model choices (with no model call), and checks that the
+  new and the previous release both read your areas file. If a check
+  fails, the live release stays.
+
 ## Changes in 0.318.3
 
 - **A touch and hold or a drag on the area list no longer picks an area**

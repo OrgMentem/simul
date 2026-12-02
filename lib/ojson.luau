@@ -4,7 +4,7 @@
 -- as their own text. `tern.json` loses all four (its decode drops null members
 -- and the key order), and Simul's areas file is a file other programs may
 -- write: Simul changes only its own keys and writes every other key back
--- as it found it (CONTRACT.md §2, §5).
+-- as it found it (docs/reference/areas-file.md §2, §5).
 --
 -- Values: an object is `{ t = "o", keys = { … }, map = { [key] = value } }`,
 -- an array `{ t = "a", items = { … } }`, a number `{ t = "n", raw = "1.50" }`,
@@ -351,7 +351,7 @@ local function emit(v: any, indent: string, out: { string })
 	end
 end
 
--- `v` with two-space indents and a final newline (CONTRACT.md §5).
+-- `v` with two-space indents and a final newline (docs/reference/areas-file.md §5).
 function J.encode(v: any): string
 	local out: { string } = {}
 	emit(v, "", out)

@@ -62,9 +62,9 @@ state)
 	printf '@@ version %s\n' "$("$bin" --version 2>/dev/null | head -n 1)"
 	printf '@@ state\n'
 	printf '{"id":"1","type":"get_state"}\n' | "$bin" --mode rpc --no-session 2>/dev/null
-	# The baseline: no context file, skill folder, MCP file or agent-areas
-	# area reaches an empty folder under TMPDIR (outside the home folder), so
-	# its start holds only what every project gets. Same omp, close to the
+	# An empty folder under TMPDIR (outside the home folder) has no context
+	# files, skill folders, MCP files or areas from agent-areas/. Its start
+	# holds only what every project gets. Same omp, close to the
 	# same moment: the host shares one for two minutes (Probe.shared_baseline).
 	if [ "${2:-}" != --no-baseline ] && base=$(mktemp -d "${TMPDIR:-/tmp}/simul-baseline.XXXXXX" 2>/dev/null); then
 		printf '@@ baseline\n'

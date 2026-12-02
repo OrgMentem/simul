@@ -154,7 +154,9 @@ for _, case in cases("membership") do
 		local facts = plain(J.get(query, "project"))
 		if facts.kata_project == "null" then facts.kata_project = nil end
 		local got = Spheres.which(facts, reg, home)
-		local matches = records(got.holding, object)
+		local matches = records(got.holding, function(hit)
+			return object({ sphere = hit.sphere, rank = hit.rank })
+		end)
 		local want = J.get(query, "expect")
 		check("membership: " .. J.get(query, "name"), J.equal(matches, J.get(want, "holding"))
 			and (got.display or J.null) == J.get(want, "display"), J.encode(matches))

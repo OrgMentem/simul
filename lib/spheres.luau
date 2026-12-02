@@ -172,6 +172,20 @@ local function remote_pattern(value: string): string?
 	return if host and path then string.lower(host) .. "/" .. path else nil
 end
 
+-- Match an auto-add by the same value that the spheres file reader uses.
+function Spheres.auto_add_value(kind: string, value: any, home: string): string?
+	if type(value) ~= "string" then return nil end
+	if kind == "folder" then return folder_path(value, home) end
+	if kind == "remote" then return remote_pattern(value) end
+	if kind == "marker" then
+		if string.sub(value, 1, 5) == "kata:" then
+			return if #value > 5 and not string.find(value, "%z") then value else nil
+		end
+		return marker_path(value)
+	end
+	return nil
+end
+
 local item_kinds = { model = true, provider = true, tool = true, mcp = true, skill = true, agent = true, extension = true }
 local exact_kinds = { mcp = true, agent = true, extension = true }
 
@@ -254,24 +268,8 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 				from = if from == "seed" or from == "pattern" then from else nil,
 			}
 			for k, add in items(J.get(node, "auto_adds")) do
-				local kind, value = J.get(add, "kind"), J.get(add, "value")
-				if type(value) == "string" then
-					if kind == "folder" then
-						value = folder_path(value, base)
-					elseif kind == "remote" then
-						value = remote_pattern(value)
-					elseif kind == "marker" then
-						if string.sub(value, 1, 5) == "kata:" then
-							if #value == 5 or string.find(value, "%z") then value = nil end
-						else
-							value = marker_path(value)
-						end
-					else
-						value = nil
-					end
-				else
-					value = nil
-				end
+				local kind = J.get(add, "kind")
+				local value = Spheres.auto_add_value(kind, J.get(add, "value"), base)
 				if value == nil then
 					problem("invalid_auto_add", at .. "/auto_adds/" .. (k - 1))
 				else
@@ -475,8 +473,10 @@ export type ProjectFacts = {
 	root_entries: { string }?,
 	kata_project: string?,
 }
-export type Holding = { sphere: string, rank: number }
+export type MatchSource = { kind: "placement" } | { kind: "projects_folder" | "folder" | "remote" | "marker", value: string }
+export type Holding = { sphere: string, rank: number, depth: number, at: number, by: MatchSource }
 export type Which = { spheres: { string }, holding: { Holding }, display: string?, other_by_hand: boolean }
+export type Explanation = { sphere: string?, kind: string, value: string?, winning: boolean }
 
 function Spheres.normal_remote(url: string): string?
 	local body = string.match(url, "^%s*(.-)%s*$") :: string
@@ -497,7 +497,7 @@ function Spheres.normal_remote(url: string): string?
 	return if trimmed ~= "" then string.lower(host) .. "/" .. trimmed else nil
 end
 
-function Spheres.which(facts: ProjectFacts, reg: SpheresFile, home: string): Which
+local function match_project(facts: ProjectFacts, reg: SpheresFile, home: string, explain: { Explanation }?): Which
 	local anchors: { string } = {}
 	for _, anchor in facts.anchors do
 		local normal = Spheres.norm(anchor, home)
@@ -509,6 +509,9 @@ function Spheres.which(facts: ProjectFacts, reg: SpheresFile, home: string): Whi
 		if normal then placement = reg.placements[normal] end
 		if placement ~= nil then break end
 	end
+	if explain and placement ~= nil then
+		table.insert(explain, { sphere = if placement == J.null then nil else placement, kind = "placement", winning = placement == J.null })
+	end
 	local remotes: { string } = {}
 	if reg.has_remotes then
 		for _, url in facts.remotes or {} do
@@ -518,55 +521,98 @@ function Spheres.which(facts: ProjectFacts, reg: SpheresFile, home: string): Whi
 	end
 	local entries: { [string]: boolean } = {}
 	for _, path in facts.root_entries or {} do entries[path] = true end
-	local function folder_depth(path: string, best: number): number
+	local function folder_depth(path: string): number
 		for _, anchor in anchors do
-			if Spheres.under(anchor, path) then return math.max(best, Spheres.depth(path)) end
+			if Spheres.under(anchor, path) then return Spheres.depth(path) end
 		end
-		return best
+		return -1
 	end
-	type Hit = { name: string, rank: number, depth: number, at: number }
-	local hits: { Hit } = {}
+	local hits: { Holding } = {}
 	for at, sphere in reg.spheres do
-		if placement == sphere.name then
-			table.insert(hits, { name = sphere.name, rank = 4, depth = 0, at = at })
-			continue
+		local placed = placement == sphere.name
+		if placed then
+			local by: MatchSource = { kind = "placement" }
+			table.insert(hits, { sphere = sphere.name, rank = 4, depth = 0, at = at, by = by })
+			if not explain then continue end
 		end
 		local folder = Spheres.projects_folder(sphere, home)
-		local best = if folder then folder_depth(folder, -1) else -1
+		local best = if folder then folder_depth(folder) else -1
 		local rank = 0
+		local kind: "projects_folder" | "folder" | "remote" | "marker" = "projects_folder"
+		local value = folder
+		if explain and best >= 0 then
+			table.insert(explain, { sphere = sphere.name, kind = "projects_folder", value = folder, winning = false })
+		end
 		for _, add in sphere.auto_adds do
 			if add.kind == "folder" then
-				best = folder_depth(add.value, best)
-			elseif best < 0 and rank < 2 and #remotes > 0 and add.kind == "remote" then
+				local depth = folder_depth(add.value)
+				if explain and depth >= 0 then
+					table.insert(explain, { sphere = sphere.name, kind = "folder", value = add.value, winning = false })
+				end
+				if depth > best then
+					best, kind, value = depth, "folder", add.value
+				end
+			elseif (explain or (best < 0 and rank < 2)) and #remotes > 0 and add.kind == "remote" then
 				local pattern = "^" .. string.gsub(add.value, "[^%w_/]", function(c)
 					return if c == "*" then ".*" else "%" .. c
 				end) .. "$"
 				for _, remote in remotes do
-					if string.match(remote, pattern) then rank = 2; break end
+					if string.match(remote, pattern) then
+						if explain then
+							table.insert(explain, { sphere = sphere.name, kind = "remote", value = add.value, winning = false })
+						end
+						if best < 0 and rank < 2 then rank, kind, value = 2, "remote", add.value end
+						break
+					end
 				end
-			elseif best < 0 and rank == 0 and add.kind == "marker" then
-				if string.sub(add.value, 1, 5) == "kata:" then
-					if string.sub(add.value, 6) == facts.kata_project then rank = 1 end
-				elseif entries[add.value] then
-					rank = 1
+			elseif (explain or (best < 0 and rank == 0)) and add.kind == "marker" then
+				local found = if string.sub(add.value, 1, 5) == "kata:"
+					then string.sub(add.value, 6) == facts.kata_project
+					else entries[add.value]
+				if found then
+					if explain then
+						table.insert(explain, { sphere = sphere.name, kind = "marker", value = add.value, winning = false })
+					end
+					if best < 0 and rank == 0 then rank, kind, value = 1, "marker", add.value end
 				end
 			end
 		end
 		if best >= 0 then rank = 3 end
-		if rank > 0 then table.insert(hits, { name = sphere.name, rank = rank, depth = best, at = at }) end
+		if not placed and rank > 0 and value then
+			table.insert(hits, { sphere = sphere.name, rank = rank, depth = best, at = at, by = { kind = kind, value = value } })
+		end
 	end
-	table.sort(hits, function(a: Hit, b: Hit): boolean
+	table.sort(hits, function(a: Holding, b: Holding): boolean
 		if a.rank ~= b.rank then return a.rank > b.rank end
 		if a.depth ~= b.depth then return a.depth > b.depth end
 		return a.at < b.at
 	end)
-	local out: Which = { spheres = {}, holding = {}, other_by_hand = placement == J.null }
+	local out: Which = { spheres = {}, holding = hits, other_by_hand = placement == J.null }
 	for _, hit in hits do
-		table.insert(out.spheres, hit.name)
-		table.insert(out.holding, { sphere = hit.name, rank = hit.rank })
+		table.insert(out.spheres, hit.sphere)
 	end
 	if not out.other_by_hand then out.display = out.spheres[1] end
+	if explain and out.display then
+		local by = hits[1].by
+		local value = if by.kind == "placement" then nil else by.value
+		for _, rule in explain do
+			if rule.sphere == out.display and rule.kind == by.kind and rule.value == value then
+				rule.winning = true
+				break
+			end
+		end
+	end
 	return out
+end
+
+function Spheres.which(facts: ProjectFacts, reg: SpheresFile, home: string): Which
+	return match_project(facts, reg, home)
+end
+
+function Spheres.explain(facts: ProjectFacts, reg: SpheresFile, home: string): { Explanation }
+	local rules: { Explanation } = {}
+	match_project(facts, reg, home, rules)
+	return rules
 end
 
 -- The tree ------------------------------------------------------------------------------

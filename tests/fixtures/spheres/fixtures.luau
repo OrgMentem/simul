@@ -9440,4 +9440,576 @@ return {
   ]
 }
 ]==],
+	["access"] = [==[
+{
+  "home": "/home/test",
+  "cases": [
+    {
+      "name": "a lower match keeps a deny in force",
+      "projects": [{ "key": "~/work/client/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [
+          { "name": "client", "projects_folder": "~/work/client", "deny": ["client"] },
+          { "name": "work", "projects_folder": "~/work", "deny": ["work"] }
+        ],
+        "lists": {
+          "client": { "items": ["tool:web_search", "tool:publish"] },
+          "work": { "items": ["tool:web_*"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [
+          { "name": "client", "projects_folder": "~/work/client" },
+          { "name": "work", "projects_folder": "~/work", "deny": ["work"] }
+        ],
+        "lists": {
+          "client": { "items": ["tool:web_search", "tool:publish"] },
+          "work": { "items": ["tool:web_*"] }
+        }
+      },
+      "expect": [["client", "tool:publish", "opened", "~/work/client/app"]]
+    },
+    {
+      "name": "lifting a deny does not lift a restriction without an allow",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["private"] }],
+        "lists": { "private": { "restricted": true, "items": ["model:*/review", "mcp:notion"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work" }],
+        "lists": { "private": { "restricted": true, "items": ["model:*/review", "mcp:notion"] } }
+      },
+      "expect": []
+    },
+    {
+      "name": "a narrower allow takes effect after a wider deny goes",
+      "projects": [{ "key": "~/work/app" }, { "key": "~/personal/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["wide"], "allow": ["narrow"] }],
+        "lists": {
+          "wide": { "restricted": true, "items": ["model:ACME/*:LOW", "tool:send*"] },
+          "narrow": { "restricted": true, "items": ["model:acme/Foo:high", "tool:send:mail"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "allow": ["narrow"] }],
+        "lists": {
+          "wide": { "restricted": true, "items": ["model:ACME/*:LOW", "tool:send*"] },
+          "narrow": { "restricted": true, "items": ["model:acme/Foo:high", "tool:send:mail"] }
+        }
+      },
+      "expect": [
+        ["wide", "model:ACME/*:LOW", "uncertain", "~/work/app"],
+        ["wide", "model:acme/Foo:high", "opened", "~/work/app"],
+        ["wide", "tool:send*", "uncertain", "~/work/app"],
+        ["wide", "tool:send:mail", "opened", "~/work/app"]
+      ]
+    },
+    {
+      "name": "every top tie gives allows but a shallower match does not",
+      "projects": [{ "key": "~/work/deep/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [
+          { "name": "deep", "projects_folder": "~/work/deep/app", "deny": ["one", "two", "three"] },
+          { "name": "first", "projects_folder": "~/work/deep", "allow": ["one"] },
+          { "name": "second", "auto_adds": [{ "kind": "folder", "value": "~/work/deep" }], "allow": ["two"] },
+          { "name": "shallow", "projects_folder": "~/work", "allow": ["three"] }
+        ],
+        "lists": {
+          "one": { "restricted": true, "items": ["mcp:notes"] },
+          "two": { "restricted": true, "items": ["agent:review"] },
+          "three": { "restricted": true, "items": ["extension:tracing"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [
+          { "name": "first", "projects_folder": "~/work/deep", "allow": ["one"] },
+          { "name": "second", "auto_adds": [{ "kind": "folder", "value": "~/work/deep" }], "allow": ["two"] },
+          { "name": "shallow", "projects_folder": "~/work", "allow": ["three"] }
+        ],
+        "lists": {
+          "one": { "restricted": true, "items": ["mcp:notes"] },
+          "two": { "restricted": true, "items": ["agent:review"] },
+          "three": { "restricted": true, "items": ["extension:tracing"] }
+        }
+      },
+      "expect": [
+        ["one", "mcp:notes", "opened", "~/work/deep/app"],
+        ["two", "agent:review", "opened", "~/work/deep/app"]
+      ]
+    },
+    {
+      "name": "Other by hand keeps automatic denies and loses all allows",
+      "projects": [{ "key": "~/work/app", "remotes": ["git@github.com:acme/app.git"] }],
+      "before": {
+        "version": 2,
+        "placements": { "~/work/app": "manual" },
+        "spheres": [
+          { "name": "manual", "deny": ["wide"] },
+          { "name": "work", "projects_folder": "~/work", "allow": ["private"], "deny": ["folder"] },
+          { "name": "remote", "auto_adds": [{ "kind": "remote", "value": "github.com/acme/*" }], "deny": ["git"] }
+        ],
+        "lists": {
+          "wide": { "items": ["agent:private", "tool:write", "tool:read", "mcp:wiki"] },
+          "private": { "restricted": true, "items": ["agent:private"] },
+          "folder": { "items": ["tool:write"] },
+          "git": { "items": ["mcp:wiki"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "placements": { "~/work/app": null },
+        "spheres": [
+          { "name": "manual", "deny": ["wide"] },
+          { "name": "work", "projects_folder": "~/work", "allow": ["private"], "deny": ["folder"] },
+          { "name": "remote", "auto_adds": [{ "kind": "remote", "value": "github.com/acme/*" }], "deny": ["git"] }
+        ],
+        "lists": {
+          "wide": { "items": ["agent:private", "tool:write", "tool:read", "mcp:wiki"] },
+          "private": { "restricted": true, "items": ["agent:private"] },
+          "folder": { "items": ["tool:write"] },
+          "git": { "items": ["mcp:wiki"] }
+        }
+      },
+      "expect": [["wide", "tool:read", "opened", "~/work/app"]]
+    },
+    {
+      "name": "wildcards depend on kind and provider matches can take models",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "allow": ["named"], "deny": ["patterns"] }],
+        "lists": {
+          "patterns": { "restricted": true, "items": [
+            "model:other/*", "provider:ac*", "tool:pub*", "tool:read\\*",
+            "skill:send-*", "skill:ship-[ab]?", "mcp:notion", "agent:review", "extension:trace",
+            "mcp:notio?", "agent:re[xy]", "extension:tra?e"
+          ] },
+          "named": { "restricted": true, "items": [
+            "model:other/chat", "model:acme/chat", "provider:acme", "provider:Acme", "tool:publish", "tool:readme",
+            "skill:send-*", "skill:ship-[ab]?",
+            "tool:read\\*", "skill:send-it", "skill:ship-a1", "skill:ship-c1", "mcp:notion", "mcp:notiox",
+            "agent:review", "agent:rex", "extension:trace", "extension:traXe"
+          ] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "allow": ["named"] }],
+        "lists": {
+          "patterns": { "restricted": true, "items": [
+            "model:other/*", "provider:ac*", "tool:pub*", "tool:read\\*",
+            "skill:send-*", "skill:ship-[ab]?", "mcp:notion", "agent:review", "extension:trace",
+            "mcp:notio?", "agent:re[xy]", "extension:tra?e"
+          ] },
+          "named": { "restricted": true, "items": [
+            "model:other/chat", "model:acme/chat", "provider:acme", "provider:Acme", "tool:publish", "tool:readme",
+            "skill:send-*", "skill:ship-[ab]?",
+            "tool:read\\*", "skill:send-it", "skill:ship-a1", "skill:ship-c1", "mcp:notion", "mcp:notiox",
+            "agent:review", "agent:rex", "extension:trace", "extension:traXe"
+          ] }
+        }
+      },
+      "expect": [
+        ["patterns", "agent:review", "opened", "~/work/app"],
+        ["patterns", "extension:trace", "opened", "~/work/app"],
+        ["patterns", "mcp:notion", "opened", "~/work/app"],
+        ["patterns", "model:acme/chat", "opened", "~/work/app"],
+        ["patterns", "model:other/*", "uncertain", "~/work/app"],
+        ["patterns", "model:other/chat", "opened", "~/work/app"],
+        ["patterns", "provider:ac*", "uncertain", "~/work/app"],
+        ["patterns", "provider:acme", "opened", "~/work/app"],
+        ["patterns", "skill:send-*", "uncertain", "~/work/app"],
+        ["patterns", "skill:send-it", "opened", "~/work/app"],
+        ["patterns", "skill:ship-[ab]?", "uncertain", "~/work/app"],
+        ["patterns", "skill:ship-a1", "opened", "~/work/app"],
+        ["patterns", "tool:pub*", "uncertain", "~/work/app"],
+        ["patterns", "tool:publish", "opened", "~/work/app"],
+        ["patterns", "tool:read\\*", "opened", "~/work/app"]
+      ]
+    },
+    {
+      "name": "only a skill glob needs the same text in an allowed list",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["narrow"] }],
+        "lists": {
+          "narrow": { "restricted": true, "items": ["tool:read-*", "skill:ship-[ab]?"] },
+          "wide": { "restricted": true, "items": ["tool:*", "skill:*"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "allow": ["wide"] }],
+        "lists": {
+          "narrow": { "restricted": true, "items": ["tool:read-*", "skill:ship-[ab]?"] },
+          "wide": { "restricted": true, "items": ["tool:*", "skill:*"] }
+        }
+      },
+      "expect": [
+        ["narrow", "tool:read-*", "uncertain", "~/work/app"]
+      ],
+      "probes": [
+        { "key": "~/work/app", "item": "skill:ship-a1", "was": "deny", "now": "restricted" },
+        { "key": "~/work/app", "item": "tool:read-log", "was": "deny", "now": "allow" }
+      ]
+    },
+    {
+      "name": "a routed model allow can overlap a provider deny",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["deny"], "allow": ["route"] }],
+        "lists": {
+          "deny": { "items": ["provider:ac*", "provider:z*"] },
+          "providers": { "restricted": true, "items": ["provider:*"] },
+          "route": { "restricted": true, "items": ["model:acme/*@mirror"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "allow": ["route"] }],
+        "lists": {
+          "deny": { "items": ["provider:ac*", "provider:z*"] },
+          "providers": { "restricted": true, "items": ["provider:*"] },
+          "route": { "restricted": true, "items": ["model:acme/*@mirror"] }
+        }
+      },
+      "expect": [["deny", "provider:ac*", "uncertain", "~/work/app"]],
+      "probes": [
+        { "key": "~/work/app", "item": "model:acme/chat@mirror", "was": "deny", "now": "allow" },
+        { "key": "~/work/app", "item": "model:zeta/chat@mirror", "was": "deny", "now": "restricted" }
+      ]
+    },
+    {
+      "name": "each item keeps only the keys of projects where it opens",
+      "projects": [{ "key": "~/left/app" }, { "key": "~/right/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [
+          { "name": "left", "projects_folder": "~/left", "deny": ["both"] },
+          { "name": "right", "projects_folder": "~/right", "deny": ["both"] }
+        ],
+        "lists": {
+          "both": { "items": ["tool:one", "tool:two"] },
+          "one": { "items": ["tool:one"] },
+          "two": { "items": ["tool:two"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [
+          { "name": "left", "projects_folder": "~/left", "deny": ["two"] },
+          { "name": "right", "projects_folder": "~/right", "deny": ["one"] }
+        ],
+        "lists": {
+          "both": { "items": ["tool:one", "tool:two"] },
+          "one": { "items": ["tool:one"] },
+          "two": { "items": ["tool:two"] }
+        }
+      },
+      "expect": [
+        ["both", "tool:one", "opened", "~/left/app"],
+        ["both", "tool:two", "opened", "~/right/app"]
+      ]
+    },
+    {
+      "name": "allowing the same glob does not name a concrete item",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["kept"] }],
+        "lists": {
+          "kept": { "restricted": true, "items": ["model:acme/*", "provider:ex*", "skill:ship-[ab]?", "tool:read-*"] },
+          "opens": { "restricted": true, "items": ["model:acme/*", "provider:ex*", "skill:ship-[ab]?", "tool:read-*"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "allow": ["opens"] }],
+        "lists": {
+          "kept": { "restricted": true, "items": ["model:acme/*", "provider:ex*", "skill:ship-[ab]?", "tool:read-*"] },
+          "opens": { "restricted": true, "items": ["model:acme/*", "provider:ex*", "skill:ship-[ab]?", "tool:read-*"] }
+        }
+      },
+      "expect": [
+        ["kept", "model:acme/*", "uncertain", "~/work/app"],
+        ["kept", "provider:ex*", "uncertain", "~/work/app"],
+        ["kept", "skill:ship-[ab]?", "uncertain", "~/work/app"],
+        ["kept", "tool:read-*", "uncertain", "~/work/app"]
+      ],
+      "probes": [
+        { "key": "~/work/app", "item": "model:acme/chat", "was": "deny", "now": "allow" },
+        { "key": "~/work/app", "item": "provider:example", "was": "deny", "now": "allow" },
+        { "key": "~/work/app", "item": "skill:ship-b1", "was": "deny", "now": "allow" },
+        { "key": "~/work/app", "item": "tool:read-log", "was": "deny", "now": "allow" }
+      ]
+    },
+    {
+      "name": "the check includes new item text and groups projects by the old deny",
+      "projects": [{ "key": "~/work/z" }, { "key": "~/outside" }, { "key": "~/work/a" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["old"] }],
+        "lists": { "old": { "items": ["tool:pub*"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work" }],
+        "lists": { "new": { "items": ["tool:publish"] } }
+      },
+      "expect": [
+        ["old", "tool:pub*", "uncertain", "~/work/a", "~/work/z"],
+        ["old", "tool:publish", "opened", "~/work/a", "~/work/z"]
+      ]
+    },
+    {
+      "name": "overlapping globs can open an item that no list names",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["build"], "allow": ["prod"] }],
+        "lists": {
+          "build": { "items": ["tool:build-*"] },
+          "tools": { "restricted": true, "items": ["tool:*"] },
+          "prod": { "restricted": true, "items": ["tool:*-prod"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "allow": ["prod"] }],
+        "lists": {
+          "build": { "items": ["tool:build-*"] },
+          "tools": { "restricted": true, "items": ["tool:*"] },
+          "prod": { "restricted": true, "items": ["tool:*-prod"] }
+        }
+      },
+      "expect": [["build", "tool:build-*", "uncertain", "~/work/app"]],
+      "probes": [
+        { "key": "~/work/app", "item": "tool:build-prod", "was": "deny", "now": "allow" },
+        { "key": "~/work/app", "item": "tool:build-debug", "was": "deny", "now": "restricted" }
+      ]
+    },
+    {
+      "name": "conflicting fixed ends prove globs cannot overlap",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["dev"], "allow": ["prod"] }],
+        "lists": {
+          "dev": { "items": ["tool:build-dev-*", "tool:push-*-stage", "tool:build\\*-debug*"] },
+          "tools": { "restricted": true, "items": ["tool:*"] },
+          "prod": { "restricted": true, "items": ["tool:build-prod-*", "tool:push-*-prod", "tool:buildX-debug*"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "allow": ["prod"] }],
+        "lists": {
+          "dev": { "items": ["tool:build-dev-*", "tool:push-*-stage", "tool:build\\*-debug*"] },
+          "tools": { "restricted": true, "items": ["tool:*"] },
+          "prod": { "restricted": true, "items": ["tool:build-prod-*", "tool:push-*-prod", "tool:buildX-debug*"] }
+        }
+      },
+      "expect": [],
+      "probes": [
+        { "key": "~/work/app", "item": "tool:build-dev-x", "was": "deny", "now": "restricted" },
+        { "key": "~/work/app", "item": "tool:push-x-stage", "was": "deny", "now": "restricted" },
+        { "key": "~/work/app", "item": "tool:build\\*-debug-x", "was": "deny", "now": "restricted" }
+      ]
+    },
+    {
+      "name": "a wider deny proves a lifted glob still closed",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["narrow", "wide"] }],
+        "lists": { "narrow": { "items": ["tool:build-prod-*"] }, "wide": { "items": ["tool:build-*"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["wide"] }],
+        "lists": { "narrow": { "items": ["tool:build-prod-*"] }, "wide": { "items": ["tool:build-*"] } }
+      },
+      "expect": [],
+      "probes": [{ "key": "~/work/app", "item": "tool:build-prod-arm", "was": "deny", "now": "deny" }]
+    },
+    {
+      "name": "a model deny matches the plain name of a routed model",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["deny"], "allow": ["route"] }],
+        "lists": {
+          "deny": { "items": ["model:orchid/chat"] },
+          "models": { "restricted": true, "items": ["model:orchid/*"] },
+          "route": { "restricted": true, "items": ["model:orchid/chat@mirror"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "allow": ["route"] }],
+        "lists": {
+          "deny": { "items": ["model:orchid/chat"] },
+          "models": { "restricted": true, "items": ["model:orchid/*"] },
+          "route": { "restricted": true, "items": ["model:orchid/chat@mirror"] }
+        }
+      },
+      "expect": [
+        ["deny", "model:orchid/chat", "uncertain", "~/work/app"],
+        ["deny", "model:orchid/chat@mirror", "opened", "~/work/app"]
+      ]
+    },
+    {
+      "name": "skill backspace escape is not an escaped literal b",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["plain", "escaped"] }],
+        "lists": {
+          "plain": { "items": ["skill:foobar*"] },
+          "escaped": { "items": ["skill:foo\\bar*"] },
+          "named": { "items": ["skill:foobar-prod"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["escaped"] }],
+        "lists": {
+          "plain": { "items": ["skill:foobar*"] },
+          "escaped": { "items": ["skill:foo\\bar*"] },
+          "named": { "items": ["skill:foobar-prod"] }
+        }
+      },
+      "expect": [
+        ["plain", "skill:foobar*", "uncertain", "~/work/app"],
+        ["plain", "skill:foobar-prod", "opened", "~/work/app"]
+      ],
+      "probes": [{ "key": "~/work/app", "item": "skill:foo\u0008ar-prod", "was": "deny", "now": "deny" }]
+    },
+    {
+      "name": "a three-star skill glob does not cover a globstar",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["recursive", "flat"] }],
+        "lists": {
+          "recursive": { "items": ["skill:flow/**"] },
+          "flat": { "items": ["skill:flow/***"] },
+          "named": { "items": ["skill:flow/team/send"] }
+        }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "deny": ["flat"] }],
+        "lists": {
+          "recursive": { "items": ["skill:flow/**"] },
+          "flat": { "items": ["skill:flow/***"] },
+          "named": { "items": ["skill:flow/team/send"] }
+        }
+      },
+      "expect": [
+        ["recursive", "skill:flow/**", "uncertain", "~/work/app"],
+        ["recursive", "skill:flow/team/send", "opened", "~/work/app"]
+      ],
+      "probes": [{ "key": "~/work/app", "item": "skill:flow/send", "was": "deny", "now": "deny" }]
+    },
+    {
+      "name": "unknown remotes name the possibly lifted deny for each checkout",
+      "projects": [
+        { "root": "~/checkouts/b", "key": "~/work/app", "incomplete": true },
+        { "root": "~/checkouts/a", "key": "~/work/app", "incomplete": true }
+      ],
+      "before": {
+        "version": 2,
+        "spheres": [
+          { "name": "remote", "auto_adds": [{ "kind": "remote", "value": "github.com/acme/*" }], "deny": ["gate"] },
+          { "name": "retains", "auto_adds": [{ "kind": "remote", "value": "github.com/acme/*" }], "deny": ["keep"] }
+        ],
+        "lists": { "gate": { "items": ["tool:publish"] }, "keep": { "items": ["tool:keep"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [
+          { "name": "remote", "deny": ["gate"] },
+          { "name": "retains", "auto_adds": [{ "kind": "remote", "value": "github.com/acme/*" }], "deny": ["keep"] }
+        ],
+        "lists": { "gate": { "items": ["tool:publish"] }, "keep": { "items": ["tool:keep"] } }
+      },
+      "expect": [],
+      "unknown": [
+        { "root": "~/checkouts/a", "lists": [{ "list": "gate", "patterns": ["tool:publish"] }] },
+        { "root": "~/checkouts/b", "lists": [{ "list": "gate", "patterns": ["tool:publish"] }] }
+      ],
+      "probes": [
+        { "root": "~/checkouts/a", "key": "~/work/app", "item": "tool:publish", "remotes": ["git@github.com:acme/app.git"], "was": "deny", "now": "unlisted" },
+        { "root": "~/checkouts/b", "key": "~/work/app", "item": "tool:publish", "remotes": ["git@github.com:acme/app.git"], "was": "deny", "now": "unlisted" },
+        { "root": "~/checkouts/a", "key": "~/work/app", "item": "tool:publish", "remotes": [], "was": "unlisted", "now": "unlisted" },
+        { "root": "~/checkouts/a", "key": "~/work/app", "item": "tool:keep", "remotes": ["git@github.com:acme/app.git"], "was": "deny", "now": "deny" }
+      ]
+    },
+    {
+      "name": "a retry with a new deny item changes the unknown checkout results",
+      "projects": [
+        { "root": "~/checkouts/b", "key": "~/work/app", "incomplete": true },
+        { "root": "~/checkouts/a", "key": "~/work/app", "incomplete": true }
+      ],
+      "before": {
+        "version": 2,
+        "spheres": [
+          { "name": "remote", "auto_adds": [{ "kind": "remote", "value": "github.com/acme/*" }], "deny": ["gate"] },
+          { "name": "retains", "auto_adds": [{ "kind": "remote", "value": "github.com/acme/*" }], "deny": ["keep"] }
+        ],
+        "lists": { "gate": { "items": ["tool:upload", "tool:publish"] }, "keep": { "items": ["tool:keep"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [
+          { "name": "remote", "deny": ["gate"] },
+          { "name": "retains", "auto_adds": [{ "kind": "remote", "value": "github.com/acme/*" }], "deny": ["keep"] }
+        ],
+        "lists": { "gate": { "items": ["tool:upload", "tool:publish"] }, "keep": { "items": ["tool:keep"] } }
+      },
+      "expect": [],
+      "unknown": [
+        { "root": "~/checkouts/a", "lists": [{ "list": "gate", "patterns": ["tool:publish", "tool:upload"] }] },
+        { "root": "~/checkouts/b", "lists": [{ "list": "gate", "patterns": ["tool:publish", "tool:upload"] }] }
+      ],
+      "probes": [
+        { "root": "~/checkouts/a", "key": "~/work/app", "item": "tool:publish", "remotes": ["git@github.com:acme/app.git"], "was": "deny", "now": "unlisted" },
+        { "root": "~/checkouts/b", "key": "~/work/app", "item": "tool:publish", "remotes": ["git@github.com:acme/app.git"], "was": "deny", "now": "unlisted" },
+        { "root": "~/checkouts/a", "key": "~/work/app", "item": "tool:upload", "remotes": ["git@github.com:acme/app.git"], "was": "deny", "now": "unlisted" },
+        { "root": "~/checkouts/b", "key": "~/work/app", "item": "tool:upload", "remotes": ["git@github.com:acme/app.git"], "was": "deny", "now": "unlisted" },
+        { "root": "~/checkouts/a", "key": "~/work/app", "item": "tool:upload", "remotes": [], "was": "unlisted", "now": "unlisted" }
+      ]
+    },
+    {
+      "name": "an allow without a deny does not ask",
+      "projects": [{ "key": "~/work/app" }],
+      "before": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work" }],
+        "lists": { "private": { "restricted": true, "items": ["mcp:notion"] } }
+      },
+      "after": {
+        "version": 2,
+        "spheres": [{ "name": "work", "projects_folder": "~/work", "allow": ["private"] }],
+        "lists": { "private": { "restricted": true, "items": ["mcp:notion"] } }
+      },
+      "expect": [],
+      "probes": [{ "key": "~/work/app", "item": "mcp:notion", "was": "restricted", "now": "allow" }]
+    }
+  ]
+}
+]==],
 }

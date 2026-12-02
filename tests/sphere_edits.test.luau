@@ -1,0 +1,333 @@
+--!strict
+local Edits = require("../lib/sphere_edits")
+local J = require("../lib/ojson")
+local Spheres = require("../lib/spheres")
+
+local HOME = "/home/test"
+local FILE = [[{
+	"version": 2, "owner": "tools", "spheres": [
+		{"name":"dev","from":"pattern","projects_folder":"~/dev","settings":{"precision":1.00},"also_use":["papers"],"auto_adds":[
+			{"kind":"folder","value":"/home/test/cases/./","ticket":null},
+			{"kind":"marker","value":".obsidian"},
+			{"kind":"remote","value":"github.com/Acme/*"}
+		],"deny":["locked","open"]},
+		{"name":"papers","also_use":["notes","dev"],"projects_folder":null},
+		{"name":"notes","also_use":["dev"],"future":false}
+	], "placements": {"~/main":"dev","/somewhere":"papers","~/manual":null,"~/other":"dev"},
+	"lists": {"locked":{"restricted":true,"items":["tool:a"]}, "open":{"items":["tool:b"]}},
+	"editors": {"simul":{"repos:dev":false,"future":42.50,"last":"dev","pattern-kept:dev":true,"end":null}, "another":{"last":"dev"}}
+}]]
+
+local count = 0
+local function check(condition: boolean, label: string)
+	assert(condition, label)
+	count += 1
+end
+
+local function tree(text: string?): any
+	return assert((J.decode(text or FILE)))
+end
+
+local function run(t: any, op: Edits.Op): Edits.Op
+	local inverse, err = Edits.apply(t, op, HOME)
+	assert(inverse, err or "The edit did not change the file.")
+	return inverse
+end
+
+local function refused(t: any, op: Edits.Op, label: string)
+	local before = J.encode(t)
+	local inverse, err = Edits.apply(t, op, HOME)
+	check(inverse == nil and err ~= nil and J.encode(t) == before, label)
+end
+
+local function unchanged(t: any, op: Edits.Op, label: string)
+	local before = J.encode(t)
+	local inverse, err = Edits.apply(t, op, HOME)
+	check(inverse == nil and err == nil and J.encode(t) == before, label)
+end
+
+local function roundtrip(op: Edits.Op, verify: (any) -> (), label: string, input: string?)
+	local t = tree(input)
+	local before = J.encode(t)
+	local inverse = run(t, op)
+	verify(t)
+	local after = J.encode(t)
+	local redo = run(tree(after), inverse)
+	local edited = tree(after)
+	local redo_again = run(edited, inverse)
+	check(J.encode(edited) == before, label .. " restores the exact tree after a fresh read")
+	run(edited, redo_again)
+	check(J.encode(edited) == after, label .. " can redo the edit")
+	local cloned = tree(before)
+	run(cloned, redo)
+	check(J.encode(cloned) == after, label .. " can reuse the inverse on a fresh tree")
+end
+
+local function sphere(t: any, name: string): any
+	return (Spheres.find(t, name))
+end
+
+local function member(t: any, name: string, key: string): any
+	return J.get(sphere(t, name), key)
+end
+
+local function placement(t: any, key: string): any
+	return J.get(J.get(t, "placements"), key)
+end
+
+local function order(t: any): string
+	local names = {}
+	for _, node in J.get(t, "spheres").items do table.insert(names, J.get(node, "name")) end
+	return table.concat(names, ",")
+end
+
+roundtrip({ kind = "place", root = "~/active", primary = "/home/test/main/.", to = "papers" }, function(t)
+	check(placement(t, "~/main") == "papers" and placement(t, "~/active") == nil, "Move keeps an existing key spelling")
+end, "Move to sphere")
+roundtrip({ kind = "place", root = "~/manual", to = "notes" }, function(t)
+	check(placement(t, "~/manual") == "notes", "Move replaces a null placement")
+end, "Move from Other")
+roundtrip({ kind = "place", root = "~/main" }, function(t)
+	check(placement(t, "~/main") == J.null and string.find(J.encode(t), '"~/main": null', 1, true) ~= nil, "Other writes JSON null")
+end, "Move to Other")
+roundtrip({ kind = "place", root = "~/", to = "dev" }, function(t)
+	check(placement(t, "~/") == "dev" and placement(t, "~") == nil, "A new placement for home uses ~/")
+end, "First placement", [[{"version":2,"spheres":[{"name":"dev"}],"future":null}]])
+roundtrip({ kind = "auto", root = "~/active", primary = "~/main" }, function(t)
+	check(placement(t, "~/main") == nil and placement(t, "~/other") == "dev", "Auto removes only this project's placement")
+end, "Auto")
+roundtrip({ kind = "auto", root = "~/manual" }, function(t)
+	check(placement(t, "~/manual") == nil, "Auto removes an explicit null")
+end, "Auto from Other")
+
+roundtrip({ kind = "create", name = "labs", at = 2 }, function(t)
+	check(order(t) == "dev,labs,papers,notes" and J.get(sphere(t, "labs"), "projects_folder") == nil, "Create inserts a folder-less sphere")
+end, "Create")
+roundtrip({ kind = "delete", name = "dev" }, function(t)
+	check(order(t) == "papers,notes" and placement(t, "~/other") == nil and member(t, "papers", "also_use").items[1] == "notes"
+		and #member(t, "notes", "also_use").items == 0 and Spheres.editor_value(t, "last") == nil
+		and Spheres.editor_value(t, "repos:dev") == nil and Spheres.editor_value(t, "pattern-kept:dev") == nil, "Delete clears inbound references and editor keys")
+end, "Delete")
+roundtrip({ kind = "rename", from = "dev", to = "source" }, function(t)
+	check(order(t) == "source,papers,notes" and placement(t, "~/main") == "source" and member(t, "source", "from") == nil
+		and member(t, "papers", "also_use").items[2] == "source" and Spheres.editor_value(t, "last") == "source"
+		and Spheres.editor_value(t, "repos:source") == false and Spheres.editor_value(t, "pattern-kept:source") == true,
+		"Rename follows sphere references, moves the editor keys and clears its provenance")
+end, "Rename")
+roundtrip({ kind = "order", name = "dev", target = "notes", seen = { "dev", "papers", "notes" } }, function(t)
+	check(order(t) == "papers,notes,dev", "Order puts a sphere at the target's place")
+end, "Order")
+roundtrip({ kind = "folder", sphere = "dev", path = "~/src" }, function(t)
+	check(member(t, "dev", "projects_folder") == "~/src" and Spheres.editor_value(t, "pattern-kept:dev") == nil, "Folder sets the projects folder and clears the old pattern note")
+end, "Set projects folder")
+roundtrip({ kind = "folder", sphere = "dev" }, function(t)
+	check(member(t, "dev", "projects_folder") == nil and Spheres.editor_value(t, "pattern-kept:dev") == nil, "Folder clears the projects folder")
+end, "Clear projects folder")
+roundtrip({ kind = "folder", sphere = "papers", path = "~/papers" }, function(t)
+	check(member(t, "papers", "projects_folder") == "~/papers", "Folder can replace a null")
+end, "Replace null folder")
+
+for _, add in {
+	{ kind = "folder", value = "~/sibling" }, { kind = "remote", value = "code.example/Team/*" },
+	{ kind = "marker", value = "docs/ENV" }, { kind = "marker", value = "kata:tools" },
+} do
+	roundtrip({ kind = "auto_add", sphere = "papers", add = add }, function(t)
+		local actual = member(t, "papers", "auto_adds").items[1]
+		check(J.get(actual, "kind") == add.kind and J.get(actual, "value") == add.value, "Auto-add writes the " .. add.value .. " rule")
+	end, "Add " .. add.value)
+end
+roundtrip({ kind = "auto_remove", sphere = "dev", add = { kind = "folder", value = "~/cases" } }, function(t)
+	local autos = member(t, "dev", "auto_adds").items
+	check(#autos == 2 and J.get(autos[1], "value") == ".obsidian" and J.get(autos[2], "value") == "github.com/Acme/*",
+		"Remove matches a normalized folder and keeps the other rules in order")
+end, "Remove auto-add")
+roundtrip({ kind = "auto_remove", sphere = "dev", add = { kind = "remote", value = "github.com/Acme/repo" } }, function(t)
+	local autos = member(t, "dev", "auto_adds").items
+	check(#autos == 1 and J.get(autos[1], "value") == "github.com/Acme/*",
+		"Remove uses the parsed identity of an exact remote and leaves the org rule")
+end, "Remove exact remote", [[{"version":2,"spheres":[{"name":"dev","auto_adds":[
+	{"kind":"remote","value":"GITHUB.com/Acme/repo","extra":null},{"kind":"remote","value":"github.com/Acme/*"}
+]}]}]])
+roundtrip({ kind = "also_use", sphere = "dev", other = "notes", on = true }, function(t)
+	check(table.concat(member(t, "dev", "also_use").items, ",") == "papers,notes", "Also use appends a bundle reference")
+end, "Also use")
+roundtrip({ kind = "also_use", sphere = "papers", other = "notes", on = false }, function(t)
+	check(table.concat(member(t, "papers", "also_use").items, ",") == "dev", "Also use removes only the chosen bundle reference")
+end, "Do not also use")
+
+for _, mode in { "off" :: "off", "deny" :: "deny", "allow" :: "allow" } do
+	local name = if mode == "deny" then "papers" else "dev"
+	roundtrip({ kind = "list", sphere = name, list = "locked", mode = mode }, function(t)
+		local deny = member(t, name, "deny")
+		local allow = member(t, name, "allow")
+		check((J.is_arr(deny) and table.find(deny.items, "locked") ~= nil) == (mode == "deny")
+			and (J.is_arr(allow) and table.find(allow.items, "locked") ~= nil) == (mode == "allow"), "List sets " .. mode)
+	end, "List " .. mode)
+end
+
+roundtrip({ kind = "batch", ops = {
+	{ kind = "create", name = "labs" },
+	{ kind = "auto", root = "~/unused" },
+	{ kind = "also_use", sphere = "labs", other = "dev", on = true },
+	{ kind = "rename", from = "dev", to = "source" },
+	{ kind = "place", root = "~/main", to = "labs" },
+} }, function(t)
+	check(placement(t, "~/main") == "labs" and member(t, "labs", "also_use").items[1] == "source",
+		"Batch applies related steps in sequence and skips no changes")
+end, "Batch")
+
+do
+	local t = tree()
+	local undo = run(t, { kind = "delete", name = "dev" })
+	check(undo.kind == "restore", "Delete returns a restore operation")
+	run(t, { kind = "folder", sphere = "papers", path = "~/papers" })
+	run(t, { kind = "place", root = "~/third", to = "papers" })
+	run(t, undo)
+	check(order(t) == "dev,papers,notes" and member(t, "papers", "projects_folder") == "~/papers"
+		and placement(t, "~/third") == "papers" and member(t, "papers", "also_use").items[2] == "dev", "Undo keeps unrelated changes, even in a referring sphere")
+end
+
+do
+	local t = tree()
+	local undo = run(t, { kind = "batch", ops = {
+		{ kind = "place", root = "~/main", to = "notes" },
+		{ kind = "folder", sphere = "notes", path = "~/notes" },
+	} })
+	check(undo.kind == "batch" and #undo.ops == 2, "Batch returns one inverse step")
+	run(t, { kind = "place", root = "~/main", to = "papers" })
+	refused(t, undo, "The batch does not undo earlier inverse operations when a later guard fails")
+end
+
+do
+	local t = tree()
+	local undo = run(t, { kind = "rename", from = "dev", to = "source" })
+	run(t, { kind = "place", root = "~/main", to = "papers" })
+	refused(t, undo, "Undo rename refuses a changed inbound placement")
+	t = tree()
+	undo = run(t, { kind = "delete", name = "dev" })
+	run(t, { kind = "also_use", sphere = "notes", other = "papers", on = true })
+	refused(t, undo, "Undo delete refuses a changed inbound bundle list")
+	t = tree()
+	undo = run(t, { kind = "order", name = "dev", target = "notes", seen = { "dev", "papers", "notes" } })
+	run(t, { kind = "create", name = "labs" })
+	refused(t, undo, "Undo order refuses an order the person did not see")
+	t = tree()
+	undo = run(t, { kind = "create", name = "labs" })
+	run(t, { kind = "folder", sphere = "labs", path = "~/labs" })
+	refused(t, undo, "Undo create does not delete a sphere someone edited")
+end
+
+do
+	local t = tree()
+	J.set(J.get(t, "placements"), "~/active", "notes")
+	refused(t, { kind = "auto", root = "~/active", primary = "~/main" }, "Auto refuses conflicting checkout placements")
+	refused(t, { kind = "place", root = "~/active", primary = "~/main", to = "papers" }, "Move refuses conflicting checkout placements")
+	J.set(J.get(t, "placements"), "~/active", "dev")
+	local before = J.encode(t)
+	local inverse = run(t, { kind = "auto", root = "~/active", primary = "~/main" })
+	check(placement(t, "~/active") == nil and placement(t, "~/main") == nil, "Auto removes both identical placements")
+	run(t, inverse)
+	check(J.encode(t) == before, "Undo restores both placements at their original keys")
+end
+
+roundtrip({ kind = "place", root = "~/", to = "dev" }, function(t)
+	check(placement(t, "~/") == "dev" and placement(t, "~") == nil, "Move corrects a bare home placement")
+end, "Move from a bare home key", [[{"version":2,"spheres":[{"name":"dev"}],"placements":{"~":"dev"}}]])
+roundtrip({ kind = "delete", name = "dev" }, function(t)
+	check(order(t) == "notes" and #member(t, "notes", "also_use").items == 0, "Delete without editor settings still removes inbound references")
+end, "Delete without editor settings", [[{"version":2,"spheres":[{"name":"dev","also_use":["dev"]},{"name":"notes","also_use":["dev"]}]}]])
+
+do
+	local t = tree()
+	local undo = run(t, { kind = "folder", sphere = "dev", path = "~/src" })
+	run(t, { kind = "folder", sphere = "papers", path = "~/dev" })
+	refused(t, undo, "Undo does not restore a projects folder that another sphere took")
+	t = tree()
+	undo = run(t, { kind = "delete", name = "dev" })
+	run(t, { kind = "folder", sphere = "papers", path = HOME .. "/dev/." })
+	refused(t, undo, "Undo delete does not restore a projects folder that another sphere took")
+	t = tree()
+	run(t, { kind = "list", sphere = "dev", list = "locked", mode = "allow" })
+	undo = run(t, { kind = "list", sphere = "dev", list = "locked", mode = "off" })
+	J.del(J.get(J.get(t, "lists"), "locked"), "restricted")
+	refused(t, undo, "Undo cannot allow a list that became open")
+	t = tree([[{"version":2,"spheres":[{"name":"dev"},{"name":"notes"}],"placements":{"/home/test/./x":"dev"}}]])
+	undo = run(t, { kind = "delete", name = "dev" })
+	run(t, { kind = "place", root = "~/x", to = "notes" })
+	refused(t, undo, "Undo delete does not shadow a new placement for the same path under a new spelling")
+end
+
+do
+	local t = tree()
+	local undo = run(t, { kind = "list", sphere = "dev", list = "locked", mode = "off" })
+	run(t, { kind = "list", sphere = "dev", list = "locked", mode = "allow" })
+	refused(t, undo, "Undo Deny to Off preserves the newer Allow")
+	undo = run(t, { kind = "list", sphere = "dev", list = "locked", mode = "off" })
+	run(t, { kind = "list", sphere = "dev", list = "locked", mode = "deny" })
+	refused(t, undo, "Undo Allow to Off preserves the newer Deny")
+
+	t = tree()
+	undo = run(t, { kind = "list", sphere = "dev", list = "locked", mode = "off" })
+	J.set(J.get(t, "lists"), "other", J.decode([[{"restricted":true}]]))
+	run(t, { kind = "list", sphere = "dev", list = "other", mode = "allow" })
+	run(t, undo)
+	check(table.find(member(t, "dev", "deny").items, "locked") ~= nil
+		and table.find(member(t, "dev", "allow").items, "other") ~= nil, "Undo keeps another list's newer Allow")
+end
+
+local invalid: { Edits.Op } = {
+	{ kind = "create", name = "dev" }, { kind = "create", name = "-a" }, { kind = "create", name = "OtHer" },
+	{ kind = "rename", from = "dev", to = "papers" }, { kind = "rename", from = "dev", to = "other" },
+	{ kind = "place", root = "~/x", to = "missing" }, { kind = "delete", name = "missing" },
+	{ kind = "folder", sphere = "dev", path = "relative" }, { kind = "also_use", sphere = "dev", other = "missing", on = true },
+	{ kind = "list", sphere = "dev", list = "open", mode = "allow" }, { kind = "list", sphere = "dev", list = "missing", mode = "deny" },
+	{ kind = "order", name = "dev", target = "notes", seen = { "papers", "dev", "notes" } },
+	{ kind = "batch", ops = { { kind = "create", name = "labs" }, { kind = "delete", name = "missing" } } },
+}
+for _, op in invalid do refused(tree(), op, "Refuse invalid " .. op.kind) end
+
+for _, add in {
+	{ kind = "folder", value = "relative/folder" }, { kind = "remote", value = "https://github.com/Acme/*" },
+	{ kind = "remote", value = "github.com/Acme/repo" }, { kind = "remote", value = "github.com/*/*" },
+	{ kind = "marker", value = "../.obsidian" }, { kind = "marker", value = "/etc/.obsidian" }, { kind = "marker", value = "kata:" },
+} do refused(tree(), { kind = "auto_add", sphere = "dev", add = add }, "Refuse invalid auto-add " .. add.value) end
+
+unchanged(tree(), { kind = "place", root = "~/main", to = "dev" }, "An identical placement has no inverse")
+unchanged(tree(), { kind = "rename", from = "dev", to = "dev" }, "An identical name has no inverse")
+unchanged(tree(), { kind = "folder", sphere = "papers" }, "An explicit null projects folder already means no folder")
+unchanged(tree(), { kind = "batch", ops = { { kind = "auto", root = "~/unused" } } }, "A batch without change has no inverse")
+unchanged(tree(), { kind = "batch", ops = {
+	{ kind = "create", name = "temporary" }, { kind = "delete", name = "temporary" },
+} }, "A batch with no net change has no inverse")
+
+local reg = Spheres.read(FILE, HOME)
+check(Edits.key("/other", HOME .. "/p", HOME) == "~/p" and Edits.key(HOME, nil, HOME) == "~/", "Placement keys use the primary path and shorten home")
+check(Edits.name_error("valid-2", reg) == nil and Edits.name_error("dev", reg) ~= nil and Edits.name_error("OTHER", reg) ~= nil, "Name validation catches taken and reserved names")
+check(Edits.proposal("Research Notes", reg) == "research-notes" and Edits.proposal("Dev", reg) == nil and Edits.proposal("Other", reg) == nil, "The name proposal does not add an automatic suffix")
+
+do
+	local data = [[{"version":2,"spheres":[{"name":"folder","projects_folder":"~/work","auto_adds":[
+		{"kind":"marker","value":".obsidian"},{"kind":"remote","value":"github.com/Acme/*"},
+		{"kind":"folder","value":"~/work"},{"kind":"folder","value":"~/work/cases"},
+		{"kind":"marker","value":"kata:tools"}]},{"name":"remote","auto_adds":[{"kind":"remote","value":"github.com/Acme/*"}]}]}]]
+	local facts: Spheres.ProjectFacts = { anchors = { "~/work/cases/one" }, project_keys = { "~/work/cases/one" },
+		remotes = { "git@github.com:Acme/Repo.git" }, root_entries = { ".obsidian" }, kata_project = "tools" }
+	local r = Spheres.read(data, HOME)
+	local hit = Spheres.which(facts, r, HOME).holding[1]
+	check(hit.sphere == "folder" and hit.rank == 3 and hit.at == 1 and hit.depth == 4 and hit.by.kind == "folder", "Which reports the deepest winning folder")
+	local matches = Spheres.explain(facts, r, HOME)
+	local n, names = 0, {}
+	for _, match in matches do
+		if match.winning then n += 1; check(match.kind == "folder" and match.value == HOME .. "/work/cases", "Explain marks the winning folder") end
+		names[match.kind] = true
+	end
+	check(#matches == 7 and n == 1 and names.projects_folder and names.marker and names.remote, "Explain includes the rules that lost and distinguishes the projects folder")
+	r.placements[HOME .. "/work/cases/one"] = J.null
+	matches = Spheres.explain(facts, r, HOME)
+	check(#matches == 8 and matches[1].kind == "placement" and matches[1].sphere == nil and matches[1].winning, "Explain distinguishes Other by hand and retains automatic matches")
+	r.placements[HOME .. "/work/cases/one"] = "remote"
+	matches = Spheres.explain(facts, r, HOME)
+	check(#matches == 8 and matches[1].kind == "placement" and matches[1].sphere == "remote" and matches[1].winning, "Explain retains lower matches on a sphere that wins by a placement")
+end
+
+print("ok " .. count .. " sphere edit checks")

@@ -138,7 +138,7 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 			end
 			return
 		end
-		local copy = table.clone(e)
+		local copy = Kv.shallow(e)
 		keys[key] = copy; table.insert(all, copy)
 	end
 	for _, e in retained or {} do add(e) end
@@ -510,7 +510,7 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 	for pane, a in agents do
 		local key = tostring(pane)
 		local prev = old[key]
-		local known = if type(prev) == "table" and type(prev.known) == "table" then table.clone(prev.known) else {}
+		local known = if type(prev) == "table" and type(prev.known) == "table" then Kv.shallow(prev.known) else {}
 		for id, at in observed[pane] or {} do known[id] = at end
 		for id, at in known do
 			if a.turn_started and a.turn_started - at > L.KEEP then known[id] = nil end
@@ -638,7 +638,7 @@ function L.move(ledger: any, moves: { [number]: number }): any
 				if type(e) ~= "table" then continue end
 				local row = e
 				if at(e.from) ~= e.from or at(e.to) ~= e.to then
-					row = table.clone(e)
+					row = Kv.shallow(e)
 					row.from, row.to, row.moved = at(e.from), at(e.to), true
 					changed = true
 				end
@@ -658,10 +658,10 @@ function L.move(ledger: any, moves: { [number]: number }): any
 				local env = turn.env
 				local env_from = if type(env) == "table" then at(env.from_pane) else nil
 				if at(turn.from) ~= turn.from or (env_from ~= nil and env_from ~= env.from_pane) then
-					entry = table.clone(turn)
+					entry = Kv.shallow(turn)
 					entry.from = at(turn.from)
 					if env_from ~= nil and env_from ~= env.from_pane then
-						local copy = table.clone(env)
+						local copy = Kv.shallow(env)
 						copy.from_pane = env_from
 						entry.env = copy
 					end

@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.324.2
+
+- **An agent that starts again in a new pane keeps its card.** Simul
+  could fail to carry the card's lane, crew and messages to the new
+  pane. A folder move then waited at **Simul checks its agents and
+  runs**. After this update, Simul finds the agent in its new pane and
+  finishes the folder move. It does not start the agent a second time.
+- **A folder can move back to a place it left.** Simul refused the move
+  with "could not check every link and worktree" when a project that
+  Simul still knew of no longer existed, such as the folder's old place.
+
 ## Changes in 0.324.1
 
 - **Move folder works while other agents work.** The sheet asked

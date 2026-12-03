@@ -907,7 +907,7 @@ local function exported(facts: Contracts.TurnFacts, level: number): Contracts.Tu
 		out.dialog = { question = out.dialog.question, options = tern.json.array({}) :: { string } }
 	end
 	if level >= 5 and out.reason ~= nil then
-		local reason = table.clone(out.reason)
+		local reason = require("./lib/kv").shallow(out.reason)
 		reason.need = nil
 		reason.earlier = nil
 		out.reason = reason
@@ -3277,14 +3277,14 @@ local function poll_feeds(now: number)
 			Transcript.hold(pane, nil)
 			Transcript.clear_feed(pane)
 			if link.facts ~= nil then
-				local facts = table.clone(link.facts)
+				local facts = require("./lib/kv").shallow(link.facts)
 				facts.feed = nil
 				link.facts = facts
 				turns_dirty = true
 			end
 			local carried = carried_turns[pane]
 			if carried ~= nil and carried.feed ~= nil then
-				carried = table.clone(carried)
+				carried = require("./lib/kv").shallow(carried)
 				carried.feed = nil
 				carried_turns[pane] = carried
 				turns_dirty = true
@@ -3946,7 +3946,6 @@ function Probing.poll()
 		end
 		Probing.loaded = true
 	end
-	Probing.pane_store()
 	Probing.take()
 	Probing.pump()
 	Probing.fence()
@@ -3980,6 +3979,11 @@ end
 
 local function step()
 	elect_primary()
+	-- Persist pane progress even if a later transcript or crew update fails.
+	if was_primary then
+		local ok, why = pcall(Probing.pane_store)
+		if not ok then warn_once("move-pane-store", "cannot read the move pane record", tostring(why)) end
+	end
 	restore_values()
 	local now = os.time()
 	local seen: { [number]: boolean } = {}

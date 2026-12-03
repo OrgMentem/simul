@@ -23,41 +23,41 @@ const manifests = ["package.json", "deno.json*", "bunfig.toml", "pyproject.toml"
 export interface Root { path: string; project?: boolean; crontab?: boolean; configuration?: boolean }
 export function searchRoots(project: string, projects: string[], syncthing: string[], budget: Budget, originalProject = project): Root[] {
 	const roots = new Map<string, Root>();
-	function add(p: string, required: boolean, options?: Pick<Root, "project" | "configuration">) {
+	function add(p: string, options?: Pick<Root, "project" | "configuration">) {
 		try {
 			// Keep a symbolic link as a search item, not an unbounded directory to follow.
 			const abs = envPath(p);
 			const root = rebase(path.join(canonicalPath(path.dirname(abs)), path.basename(abs)), originalProject, project);
-			if (!lstat(root)) { if (required) budget.mark(root); return; }
+			if (!lstat(root)) { if (root === project) budget.mark(root); return; }
 			if (!roots.has(root)) roots.set(root, { path: root, ...options });
 		} catch { budget.unread(p); }
 	}
 	const h = home(), override = process.env.SIMUL_MOVE_SEARCH_ROOTS;
-	add(project, true);
+	add(project);
 	if (override !== undefined) {
 		const list: string[] = override.startsWith("[") ? JSON.parse(override) : override.split(path.delimiter).filter(Boolean);
-		for (const p of list) add(envPath(p), true);
+		for (const p of list) add(envPath(p));
 	} else {
 		const support = path.join(h, "Library", "Application Support");
 		try {
 			const entries = fs.readdirSync(h, { withFileTypes: true }).sort((a, b) => cmp(a.name, b.name));
 			for (const entry of entries) {
 				if (!budget.left) { budget.expire(h); break; }
-				if (entry.name.startsWith(".") && (entry.isFile() || entry.isSymbolicLink())) add(path.join(h, entry.name), false);
+				if (entry.name.startsWith(".") && (entry.isFile() || entry.isSymbolicLink())) add(path.join(h, entry.name));
 			}
 		} catch { budget.unread(h); }
 		roots.set("crontab", { path: "crontab", crontab: true });
-		add(path.join(h, "Library", "LaunchAgents"), false);
-		for (const config of syncthing) add(config, false);
-		add(path.join(h, ".local", "share", "chezmoi"), false);
-		add(path.join(support, "obsidian"), false);
-		add(path.join(h, "bin"), false);
+		add(path.join(h, "Library", "LaunchAgents"));
+		for (const config of syncthing) add(config);
+		add(path.join(h, ".local", "share", "chezmoi"));
+		add(path.join(support, "obsidian"));
+		add(path.join(h, "bin"));
 	}
-	if (override !== undefined) for (const config of syncthing) add(config, false);
-	for (const p of projects) if (!isUnder(p, project)) add(p, true, { project: true });
+	if (override !== undefined) for (const config of syncthing) add(config);
+	for (const p of projects) if (!isUnder(p, project)) add(p, { project: true });
 	if (override === undefined) {
-		add(process.env.XDG_CONFIG_HOME || path.join(h, ".config"), false, { configuration: true });
-		add(ompProfile(), false, { configuration: true });
+		add(process.env.XDG_CONFIG_HOME || path.join(h, ".config"), { configuration: true });
+		add(ompProfile(), { configuration: true });
 	}
 	return [...roots.values()];
 }
@@ -86,10 +86,10 @@ export function walk(roots: Root[], project: string, budget: Budget, visit: (fil
 	const visited = new Set<string>(), history = path.join(ompProfile(), "terminal-sessions");
 	for (const root of roots) {
 		if (root.crontab || isUnder(root.path, history)) continue;
-		if (!budget.left) { budget.expire(root.path); continue; }
 		try {
 			const st = lstat(root.path);
-			if (!st) { budget.mark(root.path); continue; }
+			if (!st) { if (root.path === project) budget.mark(root.path); continue; }
+			if (!budget.left) { budget.expire(root.path); continue; }
 			visit(root.path, st, root);
 			if (!st.isDirectory()) continue;
 			const pending = [root.path];
@@ -127,10 +127,10 @@ export function scanEditRoots(roots: Root[], source: string, budget: Budget, rep
 	const visited = new Set<string>();
 	for (const root of roots) {
 		if (root.crontab || visited.has(root.path)) continue;
-		if (!budget.left) { budget.expire(root.path); return; }
 		try {
 			const st = lstat(root.path);
-			if (!st) { budget.mark(root.path); continue; }
+			if (!st) { if (root.path === source) budget.mark(root.path); continue; }
+			if (!budget.left) { budget.expire(root.path); return; }
 			if (st.isSymbolicLink()) symlink(root.path, root);
 			if (!st.isDirectory()) continue;
 			const findRepos = root.path === source, pending = [root.path];
@@ -260,8 +260,8 @@ export function searchReferences(roots: Root[], project: string, needles: string
 	}
 	for (const root of roots) {
 		if (isUnder(root.path, history)) continue;
-		if (!budget.left) { budget.expire(root.path); continue; }
 		if (root.crontab) {
+			if (!budget.left) { budget.expire(root.path); continue; }
 			const r = run(["crontab", "-l"], budget.left, { env });
 			if (r.status === 0) {
 				const n = needles.reduce((count, needle) => count + r.stdout.split(needle).length - 1, 0);
@@ -270,7 +270,7 @@ export function searchReferences(roots: Root[], project: string, needles: string
 		} else if (binary) {
 			try {
 				const st = lstat(root.path);
-				if (!st) { budget.mark(root.path); continue; }
+				if (!st) { if (root.path === project) budget.mark(root.path); continue; }
 				if (!st.isDirectory() && !st.isFile()) continue;
 				if (st.isFile() && (!include(root.path) || unwanted.some(re => re.test(path.basename(root.path))))) continue;
 				const cwd = st.isDirectory() ? root.path : undefined;

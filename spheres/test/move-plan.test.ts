@@ -130,12 +130,13 @@ test("sync distinguishes roots, excludes ignored content, and honors the Mac swi
 	expect(json<Plan>(["plan", "--from", desktop, "--to", path.join(docs, "next")], undefined, env).sync).toEqual([]);
 });
 
-test("search reports a failed root and a subprocess timeout separately", () => {
+test("search skips a missing optional root and reports a subprocess timeout", () => {
 	f = fixture();
 	const missing = path.join(f.root, "not-there");
-	const incomplete = f.plan([], { SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([missing]) });
-	expect(incomplete.searched).toMatchObject({ complete: false, incomplete: [missing] });
-	expect(incomplete).toMatchObject({ changes_complete: true, refuse: null });
+	const pMissing = f.plan([], { SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([missing]) });
+	expect(pMissing.searched.complete).toBe(true);
+	expect(pMissing.searched.roots).not.toContain(missing);
+	expect(pMissing).toMatchObject({ changes_complete: true, refuse: null });
 	put(path.join(f.bin, "rg"), "#!/bin/sh\nexec sleep 5\n", 0o755);
 	const start = performance.now(), p = f.plan();
 	expect(performance.now() - start).toBeLessThan(3400);
@@ -144,6 +145,23 @@ test("search reports a failed root and a subprocess timeout separately", () => {
 	expect(p.searched.timed_out).toContain(f.from);
 	expect(p.searched.unreadable).toBeUndefined();
 }, 5000);
+
+test("a move back accepts a roster with the destination and another absent project", () => {
+	f = fixture();
+	const { other } = changesFixture(f);
+	const missing = path.join(f.root, "missing-project");
+	expect(f.apply(f.plan([f.from, other]), "out")).toMatchObject({ outcome: "success", failed: [] });
+	const p = f.json<Plan>(["plan", "--from", f.to, "--to", f.from, "--projects", "-"], [f.to, f.from, missing, other]);
+	expect(p).toMatchObject({ refuse: null, changes_complete: true });
+	expect(p.searched.complete).toBe(true);
+	expect(p.projects).toContain(f.from);
+	expect(p.projects).toContain(missing);
+	expect(p.searched.roots).not.toContain(f.from);
+	expect(p.searched.roots).not.toContain(missing);
+	expect(f.apply(p, "back")).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.existsSync(f.from)).toBe(true);
+	expect(fs.existsSync(f.to)).toBe(false);
+});
 
 test("an edit-discovery timeout refuses to move without invoking omp", () => {
 	f = fixture();

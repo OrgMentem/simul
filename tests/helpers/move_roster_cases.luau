@@ -8,6 +8,7 @@ local Reply = require("../../lib/reply")
 local Notes = require("../../lib/move_notes")
 local Search = require("../../lib/move_search")
 local Spheres = require("../../lib/spheres")
+local Store = require("../../lib/spheres_file")
 local U = require("../../lib/ui")
 local sample = require("../samples/model")
 local Cases = {}
@@ -65,6 +66,12 @@ function Cases.run(R)
 	local function has_button(root, key, act)
 		assert(Fake.act(Fake.by_key(root, key)) == act, tostring(act))
 	end
+	-- Stagger the cache ages so only the other placement expires.
+	local warm = H.clock
+	settled(function() return Move.eligible({
+		placements = { [alternate] = "acme" }, spheres = {},
+	}, alternate) end)
+	H.clock += 100
 	has(page(), "Its folder is outside the projects folder of acme")
 	has_button(page(), "f1", "page-mv-open=" .. to)
 	H.files[to] = ""
@@ -76,7 +83,31 @@ function Cases.run(R)
 	has_button(page(), "f1", nil)
 	list = {{ state = "idle", title = "LEAD: Fix it", cost = { text = "cold", why = "cache expired" } }}
 	has(page(), "Its agent stops and resumes there: Fix it")
+	H.clock = warm + Store.PATH_MS
+	delayed[alternate] = true
+	has_button(page(), "f1", "page-mv-open=" .. to)
+	assert(type(delayed[alternate]) == "function", "the other placement is still resolving when the click arrives")
 	tap("page-mv-open", to)
+	local opened = state.sheet
+	assert(opened and opened.from == from and opened.to == to and opened.owner == Move.owner(roster),
+		"refreshing the other placement must not drop the click")
+	delayed[alternate]()
+	delayed[alternate] = nil
+	has_button(page(), "f1", "page-mv-open=" .. to)
+	tap("page-mv-open", to)
+	assert(state.sheet == opened, "a repeat click after resolution must not replace the open sheet")
+
+	state.sheet = nil
+	H.clock = warm + Store.PATH_MS + 100
+	delayed[from] = true
+	assert(not string.find(Fake.text(page()), "Its folder is outside", 1, true),
+		"the page cannot show a new offer while its own folder resolves")
+	assert(type(delayed[from]) == "function")
+	tap("page-mv-open", to)
+	assert(state.sheet and state.sheet.from == from and state.sheet.to == to,
+		"a click on the prior offer must still open the review during its own refresh")
+	delayed[from]()
+	delayed[from] = nil
 	local function sheet() return Move.sheet(R.ctx(roster), Editor.home, Move.owner(roster)) end
 	local reopened = R.init(H.cx, nil)
 	R.adopt(reopened, sample.list, os.time())

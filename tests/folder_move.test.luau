@@ -148,12 +148,20 @@ local function harness()
 			assert(h.view.active.phase == "resuming")
 			if h.broken_keys then assert(h.view.active.failed[1].id == "simul-state") end
 			local target = if moved then Keys.path(entry.cwd, r.from, r.to) else entry.cwd
+			local file = PROFILE .. "/sessions/relocated/" .. entry.file:match("[^/]+$")
 			if prior then
-				assert(h.adopted == entry.session, "a lost callback must not permit another launch")
+				-- The old window cannot see the new pane. The daemon still
+				-- links it to the exact relocated session.
+				assert(Window.resumed_pane(h.adopted, function() return nil end, file, target) == 60)
 				log("adopt", target, entry.session)
 			else
 				log("resume", target, entry.session)
-				if h.lose_resume then h.adopted = entry.session; return end
+				if h.lose_resume then
+					h.adopted = { panes = { { pane = 60, cwd = target, omp_session_file = file },
+						{ pane = 61, cwd = FROM, omp_session_file = file },
+						{ pane = entry.pane, cwd = target, omp_session_file = file, exited = 0 } } }
+					return
+				end
 			end
 			done(true)
 		end,
@@ -319,9 +327,10 @@ do
 	local h = harness()
 	h.lose_resume = true
 	h.open(); h.confirm(); h.tick(5)
-	assert(h.view.active.phase == "resuming" and h.view.active.agents[1].resume == "intent")
+	assert(h.panes.phase == "resuming" and h.panes.agents[1].resume == "intent")
 	h.reload(); h.tick(4)
 	assert(h.count("apply") == 1 and h.count("keys") == 1 and h.count("resume") == 1 and h.count("adopt") == 1)
+	assert(h.panes == nil and h.view.records[1].disk.outcome == "success")
 end
 
 -- The journal decides the result, not the worker callback or a path alone.

@@ -405,25 +405,34 @@ session_file = function(entry, cwd, moved, done)
 	end)
 end
 
+function Window.resumed_pane(info, attached, file, cwd)
+	local candidate
+	for _, row in Simul.background_panes(info) do
+		if row.file ~= file then continue end
+		local pane = attached(row.pane)
+		if pane and pane.exited ~= nil then continue end
+		local actual = if pane and pane.cwd and pane.cwd ~= "" then pane.cwd else row.cwd
+		if canon(actual) ~= canon(cwd) then continue end
+		if candidate then return nil, "More than one pane uses this session" end
+		candidate = row.pane
+	end
+	return candidate
+end
+
 local function resume_agent(cx, cmd, prior, done)
 	local r, entry = cmd.move, cmd.entry
 	local moved = cmd.moved
 	local cwd = if moved then Keys.path(entry.cwd, r.from, r.to) else entry.cwd
 	if not cwd or not tern.fs.exists(cwd .. "/.") then return done(false, "The old place or new place cannot be verified") end
 	if entry.stop ~= "stopped" then return done(false, "Simul cannot verify that it stopped this agent") end
+	local observing = prior or cmd.prior
 	local function look(file, context, until_ms, launched)
 		if not context then return done(false, PLACEHOLDER) end
 		capture(context, {}, function(info, _, why, fresh)
 			if not info or not fresh then return done(false, why or PLACEHOLDER) end
 			if not live_cmd(cmd) then return done(false, "The resume expired") end
-			local candidate
-			for pane, row in inspect_rows(info) do
-				local seen = fresh.session:pane(pane)
-				if row.omp_session_file == file and seen and seen.exited == nil and canon(seen.cwd) == canon(cwd) then
-					if candidate then return done(false, "More than one pane uses this session") end
-					candidate = pane
-				end
-			end
+			local candidate, conflict = Window.resumed_pane(info, function(pane) return fresh.session:pane(pane) end, file, cwd)
+			if conflict then return done(false, conflict) end
 			if candidate then
 				Restart.record_move(entry.pane, candidate, entry.session)
 				if moved then
@@ -438,11 +447,12 @@ local function resume_agent(cx, cmd, prior, done)
 				return done(true)
 			end
 			if until_ms then
-				if clock() >= until_ms then return done(false, "No pane shows the resumed session") end
+				if clock() >= until_ms then
+					return done(false, if observing then "Simul cannot verify whether this agent already resumed" else "No pane shows the resumed session")
+				end
 				tern.timer(250, function(later) look(file, later, until_ms, launched) end)
 				return
 			end
-			if prior or cmd.prior then return done(false, "Simul cannot verify whether this agent already resumed") end
 			local old = fresh.session:pane(entry.pane)
 			if not old then return done(false, "The original pane is gone") end
 			local function launch(_latest)
@@ -470,7 +480,8 @@ local function resume_agent(cx, cmd, prior, done)
 	end
 	session_file(entry, cwd, moved, function(file, fresh)
 		if not file then return done(false, "Simul cannot locate this exact session at the expected folder") end
-		look(file, fresh, nil, nil)
+		-- A durable intent may already have launched omp. Only look for it.
+		look(file, fresh, if observing then clock() + 6000 else nil, nil)
 	end)
 end
 
@@ -597,9 +608,12 @@ end
 
 local function pane_job(op, r, entry, moved, prior, done)
 	local stopping = op == "stop_agent" or op == "recover_agent"
-	command(op, r, { [entry.owner] = true }, entry, moved, prior, if stopping then 45000 else 24000, function(answers, err)
+	-- A prior resume only reads the daemon's inventory. It does not need
+	-- the pane's old window, and cannot launch a replacement.
+	local owner = if op == "resume_agent" and prior then window_name else entry.owner
+	command(op, r, { [owner] = true }, entry, moved, prior, if stopping then 45000 else 24000, function(answers, err)
 		if not answers then return done(if stopping then "uncertain" else false, err) end
-		local result = answers[entry.owner]
+		local result = answers[owner]
 		done(result.value, result.why, result.revision)
 	end)
 end

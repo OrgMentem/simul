@@ -2382,4 +2382,22 @@ do
 	Transcript.forget(pane)
 end
 
+do
+	local pane = 51401
+	local locked = { __metatable = "protected" }
+	local message = setmetatable({ kind = "text", text = "A visible message" }, locked)
+	local job = setmetatable({ id = "probe", label = "Read a file", state = "running" }, locked)
+	Transcript.adopt_feed(pane, { pid = 7, bound_at = 100, rev = 1, tools = {}, subagents = {},
+		turn = { started_at = 102, working = true, items = { message } }, jobs = { job } })
+	local stream, jobs = Transcript.stream(pane), Transcript.jobs(pane)
+	check("protected feed messages and jobs remain visible",
+		stream ~= nil and stream.items[1].text == "A visible message" and jobs ~= nil and jobs[1].id == "probe")
+	local handoffs = setmetatable({ { id = "send", to = 16, at = 101 } }, locked)
+	local steers = setmetatable({ { id = "reply", from_pane = 17, from_title = "Sender", expects_reply = false } }, locked)
+	local facts = Transcript.parse(pane, {}, { at = 102, handoffs = handoffs, steers = steers }, 103)
+	check("protected saved handoffs and messages survive the next fold",
+		facts.handoffs ~= nil and facts.handoffs[1].id == "send" and facts.steers ~= nil and facts.steers[1].id == "reply")
+	Transcript.forget(pane)
+end
+
 T.done()

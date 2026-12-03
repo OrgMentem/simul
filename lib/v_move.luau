@@ -104,7 +104,7 @@ function V.poll(roster, on_move, context)
 			local stale = bound and bound.project == r.project and (bound.cwd == from or bound.source == from) and not bound.older[r.id]
 			if stale then
 				bound.moved_from, bound.moved_source = bound.moved_from or bound.cwd, bound.moved_source or from
-				bound.cwd, bound.source = canon(r.to), nil
+				bound.cwd, bound.source, bound.preview = canon(r.to), nil, nil
 			end
 			if not initial then on_move(r.from, r.to, stale == true) end
 			changed = true
@@ -200,7 +200,10 @@ local function resolved_placement(reg, source)
 	for key, value in reg.placements do
 		local real = resolved_folder(key)
 		if real == nil then
-			if paths.pending[key] then blocked = true end
+			local last = paths.values[key]
+			-- Only an unknown placement or one that named this folder can
+			-- make the match uncertain while it resolves again.
+			if paths.pending[key] and (last == nil or (last and canon(last) == source)) then blocked = true end
 		elseif real == source then
 			if placement ~= nil and placement ~= value then blocked = true end
 			placement = value
@@ -471,6 +474,7 @@ function V.checks(reg, cwd, project, ui)
 		local to_here = to == cwd or to == source
 		if not from_here and not to_here then continue end
 		if r.phase == "waiting" then
+			if bound then bound.preview = nil end
 			local _, working, asking = agents(if offer then offer.agents else r.agents)
 			local active = if #asking > 0 then asking else working
 			table.insert(out, { id = "folder", text = "Its folder moves to " .. short(r.to) .. " when " .. (if #active == 1 then "its agent finishes" else "its agents finish"),
@@ -478,6 +482,7 @@ function V.checks(reg, cwd, project, ui)
 				fixes = { loss("cancel", "Cancel", "move-cancel=" .. r.generation) } })
 			return out
 		elseif r.phase == "unknown" or r.outcome == "unknown" then
+			if bound then bound.preview = nil end
 			followups(r, out, short, ui)
 			return out
 		elseif r.phase == "finished" then
@@ -492,6 +497,7 @@ function V.checks(reg, cwd, project, ui)
 			end
 			break
 		elseif r.phase == "stopping" or r.phase == "moving" or r.phase == "resuming" then
+			if bound then bound.preview = nil end
 			table.insert(out, { id = "folder", icon = "folder", text = "Its folder moves to " .. short(r.to),
 				sub = if r.phase == "stopping" then "Simul stops its agents first"
 					elseif r.phase == "resuming" then "Simul checks its agents and runs" else nil, fixes = {} })
@@ -520,6 +526,9 @@ function V.checks(reg, cwd, project, ui)
 	elseif #idle > 0 then
 		sub = (if #idle == 1 then "Its agent stops and resumes there: " else "Its " .. #idle .. " agents stop and resume there: ") .. names(idle)
 	end
+	if bound then
+		bound.preview, bound.preview_cwd = if enabled then offer else nil, cwd
+	end
 	local brief = "Move " .. from .. " to " .. to .. ": it is in the " .. offer.sphere .. " sphere by hand, and the projects folder of " .. offer.sphere
 		.. " is " .. short(offer.home) .. ". First list what names " .. from .. " outside it: links into or out of it, its git worktrees, and the configs that name it (look in ~/.config, ~/Library/LaunchAgents, the chezmoi source, Syncthing and Obsidian). Show me the list and wait for my go-ahead. Then move it with `omp mv " .. from .. " " .. to
 		.. "`, which moves its omp history too and refuses while an omp session is open in it; run `git worktree repair` in it if it has linked worktrees; change its path in the spheres file (~/.config/simul/spheres.json); and fix each item on the list."
@@ -531,16 +540,26 @@ function V.checks(reg, cwd, project, ui)
 end
 
 function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
+	if act == "page-mv-open" then
+		local bound = ctx.ui.page and pages[ctx.ui.page]
+		local offer = bound and bound.preview
+		if not offer or not project or offer.project ~= project.name or bound.preview_cwd ~= canon(cwd) or offer.to ~= value then return end
+		local state = R.state()
+		local sheet = state.sheet
+		if state.active or (sheet and sheet.from == offer.from and sheet.to == offer.to) then return end
+		-- A tap opens a review of the shown offer, even if its cached
+		-- paths expire before delivery. The coordinator checks them anew.
+		bound.preview = nil
+		V.costs(ctx)
+		offer.projects, offer.project_rows = known_projects(ctx, reg)
+		offer.owner = owner
+		R.open(offer)
+		return
+	end
 	for _, check in V.checks(reg, cwd, project) do
 		for _, fix in check.fixes do
 			if fix.action ~= act .. "=" .. (value or "") then continue end
-			if fix.kind == "open" then
-				V.costs(ctx)
-				local offer = V.offer(reg, cwd, project)
-				offer.projects, offer.project_rows = known_projects(ctx, reg)
-				offer.owner = owner
-				R.open(offer)
-			elseif fix.kind == "move-agent" then open_new(fix.at, fix.brief)
+			if fix.kind == "move-agent" then open_new(fix.at, fix.brief)
 			elseif fix.kind == "retry" or fix.kind == "mark" then
 				local id = string.match(check.id, "^([^:]+):")
 				if fix.kind == "retry" then R.retry(id, fix.target) else R.mark_done(id, fix.target) end

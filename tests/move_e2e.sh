@@ -449,10 +449,13 @@ show_preview() {
 	shot "$label-check"
 	local prior
 	prior=$(jq -r '.folder_move_request_v1.token // ""' "$kv")
-	t ctl tree '.ar-mv-check .ar-btn' >"$artifacts/$label-buttons.json"
-	local x y
-	read -r x y < <(jq -er '.nodes[] | select((.text // "") | startswith("Move folder to ")) | .rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"' "$artifacts/$label-buttons.json") ||
-		fail 'Could not locate the Move folder button'
+	local point x y
+	move_button() {
+		t ctl tree '.ar-mv-check .ar-btn' >"$artifacts/$label-buttons.json" &&
+			point=$(jq -er '.nodes[] | select((.text // "") | startswith("Move folder to ")) | .rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"' "$artifacts/$label-buttons.json")
+	}
+	wait_for 'enabled Move folder button' 8 move_button
+	read -r x y <<<"$point"
 	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
 		start_probe_for_preview >"$artifacts/$label-active-probe.txt"
 	fi
@@ -461,15 +464,7 @@ show_preview() {
 		jq -e --arg prior "$prior" \
 			'.folder_move_request_v1 | .op == "open" and .token != $prior' "$kv" >/dev/null 2>&1
 	}
-	if ! until_for 3 move_requested; then
-		# Resolution or a check can repaint between the tree read and click.
-		# Re-read the control only if that click sent no request.
-		t ctl tree '.ar-mv-check .ar-btn' >"$artifacts/$label-repainted-buttons.json"
-		read -r x y < <(jq -er '.nodes[] | select((.text // "") | startswith("Move folder to ")) | .rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"' "$artifacts/$label-repainted-buttons.json") ||
-			fail 'Could not locate the Move folder button after repaint'
-		if ! move_requested; then t ctl click "$x" "$y" >"$artifacts/$label-repainted-click.json"; fi
-	fi
-	wait_for 'the Move folder click reached the coordinator' 4 move_requested
+	wait_for 'Move folder published a new open request after one click' 8 move_requested
 	wait_for 'move sheet' 8 visible '.ar-mv-body'
 	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
 		probe_gates_preview() {
@@ -671,13 +666,33 @@ if [ "${SIMUL_E2E_CASE:-all}" = cli-failures ]; then
 	exit 0
 fi
 
-# Preserve only sandbox state. The sandbox tool deletes its instance on stop.
-# Restore that state before a background relaunch so the coordinator sees
-# the original pane and execution, not a new Tern workspace.
+# Stop the old host before copying Tern state. Otherwise it can finish recovery
+# after the copy, leaving new journals beside a workspace without its resumed pane.
+# The sandbox tool deletes the instance on stop, so save the state separately.
 restart_sandbox() {
-	local restart=$root/restart
+	local execution=$1 restart=$root/restart
+	local daemon="tern daemon --socket $base/config/daemon.sock"
+	local window="tern --control $base/control.sock"
+	# These are the same instance-scoped process matches as tern-sandbox stop.
+	/usr/bin/pkill -TERM -f "$daemon" || true
+	tclean ctl --control "$base/control.sock" quit >/dev/null 2>&1 || true
+	old_instance_stopped() {
+		local pattern pending=0
+		for pattern in "$window" "$daemon"; do
+			if /usr/bin/pgrep -f "$pattern" >/dev/null; then
+				/usr/bin/pkill -TERM -f "$pattern" || true
+				pending=1
+			fi
+		done
+		[ "$pending" = 0 ]
+	}
+	wait_for 'old sandbox window and daemon stopped' 12 old_instance_stopped
+	[ ! -e "$moves/$execution.json" ] || fail 'The old host sealed the worker before the restart'
 	mkdir "$restart"
 	cp "$kv" "$artifacts/05-before-restart-kv.json"
+	for f in "$base/logs/tern.log" "$base/logs/tern-daemon.log"; do
+		[ ! -f "$f" ] || cp "$f" "$artifacts/05-before-restart-${f##*/}"
+	done
 	rsync -a --exclude '*.sock' --exclude logs --exclude shots --exclude awake --exclude window.log "$base/" "$restart/"
 	t stop
 	started=0
@@ -721,7 +736,7 @@ if [ "${SIMUL_E2E_CASE:-all}" != marker ]; then
 	if [ -s "$moves/$execution.panes" ]; then
 		cp "$moves/$execution.panes" "$artifacts/05-before-restart.panes"
 	fi
-	restart_sandbox
+	restart_sandbox "$execution"
 	sealed() { jq -e '.outcome == "refused" and .refused == "never_launched"' "$moves/$execution.json" >/dev/null 2>&1; }
 	# A cold daemon waits for the old primary lease (30 s), election (4 s),
 	# a discovery retry (12 s), and the absent worker's seal grace (5 s).
@@ -760,6 +775,7 @@ grep -F '~/work/kiln → ~/@alpha/kiln' "$artifacts/06-unknown.txt" >/dev/null &
 j=$(journal "$source" "$dest" unknown)
 jq -e --arg marker "$marker" '.marker == $marker and (.done|length) == 0 and .moved == false' "$j" >/dev/null ||
 	fail 'The unknown journal does not name the real marker'
+cp "$j" "$artifacts/06-marker-journal.json"
 [ "$(mv_count)" = "$before" ] && [ -d "$source" ] && [ ! -e "$dest" ] && [ -f "$marker" ] ||
 	fail 'Simul acted on a move after detecting an incomplete omp marker'
 shasum -a 256 "$worktree/.git" "$second/.git/config" "$spheres" >"$artifacts/06-repairs-after.txt"
@@ -767,3 +783,4 @@ readlink "$link" >"$artifacts/06-link-after.txt"
 cmp "$artifacts/06-repairs-before.txt" "$artifacts/06-repairs-after.txt" &&
 	cmp "$artifacts/06-link-before.txt" "$artifacts/06-link-after.txt" || fail 'The unknown outcome changed a repair target'
 if agent_here "$source/docs"; then fail 'Simul resumed omp after an unknown move outcome'; fi
+printf '06-marker: move %s reports an unknown outcome and leaves the folder at the source\n' "$(jq -er .exec_id "$j")"

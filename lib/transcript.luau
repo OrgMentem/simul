@@ -36,6 +36,7 @@ local Subagents = require("./subagents")
 local Feed = require("./feed")
 local Reasons = require("./reasons")
 local Steps = require("./steps")
+local Kv = require("./kv")
 
 local Transcript = {}
 
@@ -1105,14 +1106,14 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 			answers_at = if own then (seen :: Asked).at else turn.answers_at,
 			answers_timed_out = if own then (seen :: Asked).timed_out else turn.answers_timed_out,
 			answers_cancelled = if own then (seen :: Asked).cancelled else turn.answers_cancelled }
-		for _, item in turn.items or {} do table.insert((memo.stream :: C.Stream).items, table.clone(item)) end
+		for _, item in turn.items or {} do table.insert((memo.stream :: C.Stream).items, Kv.shallow(item)) end
 		Transcript.release(pane)
 	elseif detail ~= nil then
 		memo.stream = detail.stream
 	end
 	if value.jobs ~= nil then
 		memo.jobs = {}
-		for _, job in value.jobs do table.insert(memo.jobs :: { C.Job }, table.clone(job)) end
+		for _, job in value.jobs do table.insert(memo.jobs :: { C.Job }, Kv.shallow(job)) end
 	end
 	memo.ask = if value.dialog ~= nil then "" else nil
 	memo.stop = if last ~= nil then last.stop else nil
@@ -1763,11 +1764,11 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.turn_at = prev.turn_at
 		facts.progress = prev.progress
 		facts.tool = prev.tool
-		facts.handoffs = if prev.handoffs then table.clone(prev.handoffs) else nil
+		facts.handoffs = if prev.handoffs then Kv.shallow(prev.handoffs) else nil
 		facts.turn_started = prev.turn_started
 		facts.prompt_from = prev.prompt_from
 		facts.prompt_env = prev.prompt_env
-		facts.steers = if prev.steers then table.clone(prev.steers) else nil
+		facts.steers = if prev.steers then Kv.shallow(prev.steers) else nil
 		facts.task = prev.task
 		facts.re_question = prev.re_question
 		-- The lineage entry sits at the session's start, out of a tail read:

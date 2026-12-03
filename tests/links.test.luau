@@ -843,6 +843,13 @@ end
 do
 	local Moves = require("../lib/moves")
 	local ledger
+	local function protect(value)
+		if type(value) == "table" and getmetatable(value) == nil then
+			for _, child in value do protect(child) end
+			setmetatable(value, { __metatable = "protected" })
+		end
+		return value
+	end
 	local lease_kv = {}
 	local api = { kv = {
 		get = function(key) return if key == C.LINKS_KEY then ledger else lease_kv[key] end,
@@ -868,7 +875,7 @@ do
 	states["3"], states["2"] = states["2"], nil
 	L.publish(api, { [1] = lead, [3] = worker }, states, { [1] = true, [3] = true }, 32)
 	check("without the move the new pane has no report", ledger ~= before and (ledger.turns["3"] == nil or ledger.turns["3"].reported == nil))
-	ledger = before
+	ledger = protect(before)
 	L.publish(api, { [1] = lead, [3] = worker }, states, { [1] = true, [3] = true }, 32, nil, Moves.read({ schema = 1, panes = { ["2"] = { to = 3, at = 32 } } }, 32))
 	check("the move carries the report to the new pane", ledger.turns["3"].reported == "rep" and ledger.turns["2"] == nil)
 	local agents = {
@@ -905,6 +912,11 @@ do
 		panes = { ["2"] = { { from = 2, to = 1, at = 30, awaits = true, id = "q" } }, ["1"] = { { from = 1, to = 2, at = 20, awaits = false, id = "go" } } },
 		turns = { ["2"] = { started = 20, from = 1, reported = "rep" }, ["1"] = { started = 10, env = envelope("x", 2, false), from = 2 },
 			["5"] = { started = 40, reported = "old" }, ["6"] = { started = 41 } } }
+	local locked = { __metatable = "protected" }
+	-- Simulate the ledger's protected rows from Tern KV.
+	for _, rows in ledger.panes do for _, row in rows do setmetatable(row, locked) end end
+	setmetatable(ledger.turns["1"].env, locked)
+	for _, row in ledger.turns do setmetatable(row, locked) end
 	local moved = L.move(ledger, { [2] = 3, [5] = 6 })
 	check("edges name the new pane", exact(moved, "q").from == 3 and exact(moved, "go").to == 3 and moved.panes["2"] == nil)
 	check("turn entries move with their sender and envelope", moved.turns["3"].reported == "rep" and moved.turns["1"].from == 3 and moved.turns["1"].env.from_pane == 3)

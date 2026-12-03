@@ -672,7 +672,10 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		local root = if project then Move.project_root(reg, project, project.cwd or cwd) else nil
 		local fallback = Move.page_path(page, root)
 		local target = Move.target(page)
-		if target and project and target ~= fallback and not knows_move_folder(ctx, project, page, Move, reg, target) then return true end
+		-- The open action binds to the offer the page drew. The move
+		-- coordinator rechecks it before planning.
+		if act ~= "page-mv-open" and target and project and target ~= fallback
+			and not knows_move_folder(ctx, project, page, Move, reg, target) then return true end
 		Move.page_act(ctx, reg, target or fallback, project, act, value, hooks.open_new, Move.owner(roster))
 	elseif act == "page-close" then
 		ui.page = nil

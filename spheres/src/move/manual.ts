@@ -30,13 +30,18 @@ export function localFacts(file: string, directory: boolean): LocalFacts | undef
 }
 
 function direnvAllowed(file: string, budget: Budget) {
-	if (!budget.left || !Bun.which("direnv")) return false;
+	if (!Bun.which("direnv")) return false;
+	if (!budget.left) { budget.expire(file); return false; }
 	const r = run(["direnv", "status", "--json"], Math.min(350, budget.left), { cwd: path.dirname(file) });
-	if (r.status !== 0) return false;
+	if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT" || r.signal === "SIGKILL") {
+		budget.expire(file);
+		return false;
+	}
+	if (r.status !== 0) { budget.mark(file); return false; }
 	try {
 		const rc = JSON.parse(r.stdout).state.foundRC;
 		return rc?.path === file && rc.allowed === 0;
-	} catch { return false; }
+	} catch { budget.mark(file); return false; }
 }
 
 function miseAllowed(file: string, budget: Budget) {

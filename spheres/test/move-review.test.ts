@@ -176,17 +176,19 @@ test("an absolute link through an unaffected outside alias keeps its raw target"
 	expect(fs.readlinkSync(path.join(f.to, "keep-link"))).toBe(alias);
 });
 
-test("plan and check distinguish completed search roots from missing ones", () => {
+test("plan and check omit absent optional roots without losing references", () => {
 	f = fixture();
 	const missing = path.join(f.root, "missing"), ref = path.join(f.search, "profile");
 	put(ref, f.from);
 	const env = { SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([missing, f.search]) }, p = f.plan([], env);
-	expect(p.searched.coverage).toContainEqual({ root: missing, complete: false });
+	expect(p.searched.complete).toBe(true);
+	expect(p.searched.roots).not.toContain(missing);
 	expect(p.searched.coverage).toContainEqual({ root: f.search, complete: true });
 	expect(p.found).toEqual([{ file: ref, lines: 1 }]);
 	expect(f.apply(p).outcome).toBe("success");
 	const r = f.json<{ found: Hit[]; searched: Search }>(["check", "--exec-id", "test-exec"], undefined, env);
-	expect(r.searched.coverage).toContainEqual({ root: missing, complete: false });
+	expect(r.searched.complete).toBe(true);
+	expect(r.searched.roots).not.toContain(missing);
 	expect(r.searched.coverage).toContainEqual({ root: f.to, complete: true });
 	expect(r.found).toEqual([{ file: ref, lines: 1 }]);
 });

@@ -14,6 +14,7 @@
 -- (`Moves.facts`): a lead's steers from its worker, a worker's envelope from
 -- its lead, a message's `to`. Only the windows write the record (`Kv.shared`).
 local C = require("./contracts")
+local Kv = require("./kv")
 
 local Moves = {}
 
@@ -143,7 +144,7 @@ local function moved_env(env: C.PromptEnv?, map: Map): C.PromptEnv?
 	if env == nil or map[env.from_pane] == nil then
 		return env
 	end
-	local out = table.clone(env)
+	local out = Kv.shallow(env)
 	out.from_pane = map[env.from_pane]
 	return out
 end
@@ -156,7 +157,7 @@ local function moved_envs(envs: { C.PromptEnv }?, map: Map): { C.PromptEnv }?
 	for i, env in envs do
 		local moved = moved_env(env, map) :: C.PromptEnv
 		if moved ~= env then
-			local list = out or table.clone(envs)
+			local list = out or Kv.shallow(envs)
 			list[i] = moved
 			out = list
 		end
@@ -172,12 +173,12 @@ local function moved_hands(hands: { C.Hand }?, map: Map): { C.Hand }?
 	for i, hand in hands do
 		local to = map[hand.to]
 		if to ~= nil then
-			local copy: any = table.clone(hand)
+			local copy: any = Kv.shallow(hand)
 			copy.to = to
 			-- Links.reconcile marks the edge it makes, so it goes when this
 			-- pane runs another session (Links.publish `others`).
 			copy.moved = true
-			local list = out or table.clone(hands)
+			local list = out or Kv.shallow(hands)
 			list[i] = copy
 			out = list
 		end
@@ -197,14 +198,14 @@ function Moves.facts(facts: C.TurnFacts, map: Map): C.TurnFacts
 	local hands = moved_hands(facts.handoffs, map)
 	local lineage = facts.lineage
 	if lineage ~= nil and map[lineage.parent_pane] ~= nil then
-		local copy = table.clone(lineage)
+		local copy = Kv.shallow(lineage)
 		copy.parent_pane = map[lineage.parent_pane]
 		lineage = copy
 	end
 	if prompt_env == facts.prompt_env and steers == facts.steers and hands == facts.handoffs and lineage == facts.lineage then
 		return facts
 	end
-	local out = table.clone(facts)
+	local out = Kv.shallow(facts)
 	out.prompt_env, out.steers, out.handoffs, out.lineage = prompt_env, steers, hands, lineage
 	return out
 end

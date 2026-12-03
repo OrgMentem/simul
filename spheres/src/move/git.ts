@@ -145,6 +145,9 @@ export function remoteFindings(projects: string[], from: string, to: string, bud
 	const readEnv = { ...gitEnv, GIT_CONFIG_COUNT: process.env.GIT_CONFIG_COUNT, GIT_CONFIG_PARAMETERS: process.env.GIT_CONFIG_PARAMETERS };
 	for (const repo of projects) {
 		if (isUnder(repo, from)) continue;
+		try {
+			if (!lstat(repo)?.isDirectory()) continue;
+		} catch { budget.unread(repo); continue; }
 		if (!budget.left) { budget.mark(repo); continue; }
 		const found = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], budget.left, repo);
 		if (found.status !== 0) {

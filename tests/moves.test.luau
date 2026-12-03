@@ -42,6 +42,14 @@ do
 		handoffs = { { to = 7, at = 6, id = "h" }, { to = 9, at = 7 } },
 		lineage = { parent_session = "s7", parent_pane = 7, reports_to = "parent", spawn_id = "sp", at = 1 },
 	}
+	local locked = { __metatable = "protected" }
+	local function protect(value)
+		if type(value) == "table" then
+			for _, child in value do protect(child) end
+			setmetatable(value, locked)
+		end
+	end
+	protect(facts)
 	check("facts that name no moved pane are the same table", Moves.facts(facts, { [100] = 101 }) == facts and Moves.facts(facts, {}) == facts)
 	local out = Moves.facts(facts, { [2] = 3, [7] = 4 })
 	check("every pane id names the agent's pane now",

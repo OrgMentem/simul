@@ -253,3 +253,17 @@ test("check clears fixed evidence and reports current stale references at the ne
 	put(path.join(f.to, ".envrc"), `export APP=${f.to}\n`);
 	expect(check().found).toEqual([]);
 });
+
+test("a timed-out direnv probe does not hide a stale reference", () => {
+	f = fixture();
+	const next = path.join(f.to, ".envrc");
+	put(path.join(f.from, ".envrc"), `export APP=${f.from}\n`);
+	const planned = f.plan();
+	expect(planned.manual.map(row => row.kind)).toEqual(["direnv"]);
+	expect(f.apply(planned).outcome).toBe("success");
+	put(path.join(f.bin, "direnv"), "#!/bin/sh\nexec sleep 3\n", 0o755);
+	const checked = f.json<{ manual: Manual[]; found: Hit[]; searched: Search }>(["check", "--plan", "-"], planned);
+	expect({ found: checked.found, complete: checked.searched.complete }).toEqual({ found: [{ file: next, lines: 1 }], complete: false });
+	expect(checked.searched.timed_out).toContain(next);
+	expect(checked.manual.map(row => row.kind)).toEqual(["direnv"]);
+});

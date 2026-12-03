@@ -777,9 +777,40 @@ local io = {
 		if not fence or fence.id ~= r.id then return false end
 		return fence.ready == true, fence.error
 	end,
-	plan = function(r, done)
-		move_job("plan", { "--from", r.from, "--to", r.to, "--sphere", r.sphere, "--projects-folder", r.home, "--projects", "-" },
-			tern.json.encode(tern.json.array(Kv.shallow(r.projects or {}))), 30000, done)
+	-- `progress(steps)` gets each check the CLI reports (bin/simul --progress),
+	-- read from a file in the plugin's data every 250 ms while the plan runs.
+	plan = function(r, progress, done)
+		local args = { "--from", r.from, "--to", r.to, "--sphere", r.sphere, "--projects-folder", r.home, "--projects", "-" }
+		if r.search_ms then table.insert(args, "--search-ms"); table.insert(args, tostring(r.search_ms)) end
+		local data = tern.plugin.data
+		local listed, names = pcall(tern.fs.list, data)
+		if listed then
+			-- A plan that ran when a window reloaded leaves its file behind.
+			for _, name in names do
+				if string.match(name, "^move%-progress%-") then pcall(tern.fs.remove, data .. "/" .. name) end
+			end
+		end
+		local file = if progress then data .. "/move-progress-" .. token() .. ".json" else nil
+		local running, last = file ~= nil, nil
+		local function look()
+			if not running then return end
+			local read, text = pcall(tern.fs.read, file, 4096)
+			if read and text ~= last then
+				last = text
+				local decoded, steps = pcall(tern.json.decode, text)
+				if decoded and type(steps) == "table" then pcall(progress, steps) end
+			end
+			tern.timer(250, look)
+		end
+		if file then
+			table.insert(args, "--progress"); table.insert(args, file)
+			tern.timer(250, look)
+		end
+		move_job("plan", args, tern.json.encode(tern.json.array(Kv.shallow(r.projects or {}))), 30000, function(...)
+			running = false
+			if file then pcall(tern.fs.remove, file) end
+			done(...)
+		end)
 	end,
 	status = function(r, done) move_job("status", { "--exec-id", r.id }, nil, 3000, done) end,
 	seal = function(r, done) move_job("seal", { "--exec-id", r.id }, nil, 3000, done) end,

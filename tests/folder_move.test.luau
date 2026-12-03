@@ -75,7 +75,13 @@ local function harness()
 			context.key_image = Keys.capture(h.cancel_api, context)
 			done(context)
 		end,
-		plan = function(r, done)
+		plan = function(r, progress, done)
+			log("plan")
+			h.plan_search_ms = r.search_ms
+			if progress then
+				progress({ links = "done", search = "wait" })
+				h.steps_seen = h.view.sheet and copy(h.view.sheet.steps)
+			end
 			local result = { id = h.plan_id, from = r.from, to = r.to, omp_profile = PROFILE, projects = r.projects,
 				changes_complete = h.changes_complete, searched = { ms = h.search_ms } }
 			for k, value in h.plan_extra or {} do result[k] = copy(value) end
@@ -1251,6 +1257,29 @@ do
 	h.confirm()
 	assert(h.count("stop") == 0 and h.view.sheet.generation ~= plan.generation
 		and h.view.sheet.plan.changes[1].edits[1].key == "projects.one.path")
+end
+
+-- The sheet shows the page's agents at once and each check while the plan
+-- runs. Search longer plans once more with a longer search and keeps the
+-- sheet's generation, so consent still works after it.
+do
+	local h = harness()
+	h.hold_scan = true
+	h.ask("open", { ctx = { from = FROM, to = TO, project = "one", sphere = "work", projects = {}, agents = { agent(3) } } })
+	assert(h.view.sheet and not h.view.sheet.plan and h.view.sheet.agents[1].pane == 3)
+	h.hold_scan = false
+	h.scan_result()
+	assert(h.steps_seen and h.steps_seen.links == "done" and h.steps_seen.search == "wait")
+	local p = h.view.sheet
+	assert(p.plan and p.steps == nil and p.search_ms == nil and h.plan_search_ms == nil)
+	h.ask("longer", { generation = p.generation })
+	local q = h.view.sheet
+	assert(h.plan_search_ms == 15000 and q.search_ms == 15000 and not q.longer and q.plan and q.generation == p.generation)
+	h.ask("longer", { generation = q.generation })
+	assert(h.count("plan") == 2)
+	h.confirm()
+	h.tick(10)
+	assert(h.count("apply") == 1 and h.count("resume") == 1)
 end
 
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

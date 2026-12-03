@@ -114,7 +114,8 @@ function V.poll(roster, on_move, context)
 end
 
 local SEARCHED = {
-	"Simul looks in ~/.config, ~/Library/LaunchAgents, Syncthing's and Obsidian's settings, ~/.local/share/chezmoi, the active omp agent folder, ~/bin, your dotfiles and crontab, your other projects' manifests, remotes and links, and the folder itself.",
+	"Simul looks in ~/.config, ~/Library/LaunchAgents, Syncthing's and Obsidian's settings, ~/.local/share/chezmoi, the active omp agent folder, ~/bin, your dotfiles and crontab, and your other projects' manifests, remotes and links. Each place gets a share of the time, and the folder itself comes last.",
+	"In the folder, it lists settings and manifest files and counts the other files that name the old path.",
 	"It leaves out history that keeps the old path (logs, caches, backups, .git, omp's sessions) and tool-managed folders.",
 	"A file elsewhere can still name the folder.",
 }
@@ -741,7 +742,8 @@ function V.sheet(ctx, home, owner)
 	local searched = plan and plan.searched
 	local complete = searched and searched.complete
 	local warnings = search_warnings(searched, short)
-	local empty = complete and #manual + #found + shells + stop_runs == 0
+	local inside = if plan and plan.inside then plan.inside.count or 0 else 0
+	local empty = complete and #manual + #found + shells + stop_runs + inside == 0
 	local left = if empty then "No other file in the folders Simul searched names " .. short(r.from) else "Left for you"
 	table.insert(body, U.div("ar-mv-row ar-mv-left", { heading("label", left), search_info(ctx.ui, "move-searched", warnings, short, searched and searched.skipped) }, "left"))
 	if not plan and not r.error then table.insert(body, U.wait_spinner("Checking the folder move")) end
@@ -771,6 +773,11 @@ function V.sheet(ctx, home, owner)
 		table.insert(body, detail("stop-why-" .. i, "Start it again in " .. short(path)))
 	end
 	for i, f in found do table.insert(body, row("f-" .. i, "hand", short(f.file), U.text("ar-mv-tail", U.plural(f.lines, "line", "lines"), "lines"))) end
+	if inside > 0 then
+		local name = string.match(r.from, "[^/]+$") or short(r.from)
+		table.insert(body, row("inside", "folder", U.plural(inside, "file", "files") .. " inside " .. name .. (if inside == 1 then " names" else " name") .. " the old path"))
+		table.insert(body, detail("inside-why", "Notes and logs keep it as history; Simul leaves them as they are"))
+	end
 	if shells > 0 then
 		table.insert(body, row("shells", "terminal", "Run cd -- " .. short(r.to) .. " in " .. U.plural(shells, "shell", "shells")))
 	end

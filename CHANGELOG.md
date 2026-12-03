@@ -1,5 +1,19 @@
 # Simul changelog
 
+## Changes in 0.328.0
+
+- **The folder move searches where a move can break first.** The search for
+  files that name the old path now starts outside the folder: `~/.config`,
+  your dotfiles, LaunchAgents, the chezmoi source and other projects. It
+  checks the folder itself last, and each place gets a share of the time,
+  so a large folder no longer stops the search before it reaches your
+  settings.
+- **One row for the folder's own history.** The sheet counts the files
+  inside the folder that name the old path, such as notes and logs, in one
+  row. It still lists each settings and manifest file inside the folder.
+- **The agents show at once.** The move sheet names the agents that stop
+  and resume as soon as it opens, before its check ends.
+
 ## Changes in 0.327.0
 
 - **Agents can reopen a session.** The `simul_spawn` tool takes `resume`, an

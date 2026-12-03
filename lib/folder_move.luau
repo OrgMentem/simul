@@ -23,6 +23,8 @@ exit "$code"
 ]==]
 local GRACE_MS = 5000
 local JOB_WAIT_MS = 65000
+-- Search longer on the sheet: the file search's budget in ms (the CLI's own default is 3000).
+local LONGER_SEARCH_MS = 15000
 local costs = {}
 local DOING = { stopping = true, moving = true, resuming = true, unknown = true }
 local host_record
@@ -336,7 +338,7 @@ local function compact(r)
 		disk = r.disk, failed = r.failed, done = r.done, marked = r.marked or {},
 		manual = r.manual, shells = if #r.shells > 0 then r.shells else nil,
 		plan = if plan then { id = plan.id, changes = changes, providers = providers,
-			manual = plan.manual, found = plan.found, searched = plan.searched } else nil }
+			manual = plan.manual, found = plan.found, inside = plan.inside, searched = plan.searched } else nil }
 end
 
 -- io's jobs call back only after they have proof. An absent or lost callback
@@ -552,6 +554,8 @@ function Move.new(io)
 		job("scan", function(inventory, why)
 			if cancelled(r) then return end
 			if not inventory then
+				-- A longer search that fails keeps the plan the sheet already shows.
+				if r.longer then r.longer, r.message = nil, why; save(); return end
 				r.error = why
 				if action ~= "open" then r.digest = nil end
 				save()
@@ -569,9 +573,16 @@ function Move.new(io)
 				save()
 				return
 			end
+			-- The sheet shows each check while the plan runs (lib/v_move.luau).
+			local progress = if action == "open" then function(steps)
+				if view.sheet ~= r then return end
+				r.steps = steps
+				save()
+			end else nil
 			job("plan", function(plan, err, _cx, wire)
 				if cancelled(r) then return end
 				if not plan or Keys.canon(plan.from) ~= Keys.canon(r.from) or Keys.canon(plan.to) ~= Keys.canon(r.to) or type(plan.id) ~= "string" then
+					if r.longer then r.longer, r.message = nil, err or "The longer search did not finish"; save(); return end
 					r.error, r.digest = err or "The folder plan does not match these paths", nil
 					save()
 					return
@@ -580,7 +591,7 @@ function Move.new(io)
 				fresh.plan, fresh.agents, fresh.runs, fresh.shells = plan, inventory.agents, inventory.runs, inventory.shells
 				fresh.plan_json = wire
 				fresh.blocker = inventory.blocker
-				fresh.probe_deadline = nil
+				fresh.probe_deadline, fresh.steps, fresh.longer = nil, nil, nil
 				for _, a in fresh.agents do a.cost = r.costs and r.costs[tostring(a.pane)] end
 				for _, a in fresh.agents do
 					if a.kind == "shell" and Keys.under(a.shell_cwd, fresh.from) then
@@ -633,7 +644,7 @@ function Move.new(io)
 						finish(fresh)
 					else save() end
 				end)
-			end, r)
+			end, r, progress)
 		end, r)
 	end
 
@@ -814,6 +825,13 @@ function Move.new(io)
 				sheet(ctx)
 			elseif req.op == "cancel" and r and r.generation == req.generation and not DOING[r.phase] then
 				view.active, view.sheet = nil, nil; save(); return
+			elseif req.op == "longer" and view.active == nil and r and r.phase == "planned" and r.generation == req.generation
+				and r.plan and not r.longer and (r.search_ms or 0) < LONGER_SEARCH_MS then
+				local again = Kv.shallow(r)
+				again.search_ms, again.longer = LONGER_SEARCH_MS, true
+				view.sheet = again
+				save()
+				scan_preview(again, "open"); return
 			elseif r and r.phase == "planned" and r.digest == req.digest and r.generation == req.generation
 				and r.digest and (req.op == "confirm" or req.op == "wait") then
 				local consent = Kv.shallow(r)
@@ -916,7 +934,7 @@ function Move.new(io)
 				job("check", function(check, _, shells_done)
 					if check and check.id == old.plan.id then
 						old.check = require("./move_search").merge(old, check)
-						old.plan.manual, old.plan.found, old.plan.searched = nil, nil, nil
+						old.plan.manual, old.plan.found, old.plan.inside, old.plan.searched = nil, nil, nil, nil
 						for i = #old.manual, 1, -1 do
 							if shells_done and old.manual[i].kind == "shells" then table.remove(old.manual, i) end
 						end
@@ -1000,8 +1018,9 @@ end
 
 function Move.open(offer)
 	Move.publish_projects(offer.owner, offer.projects, offer.project_rows, costs)
+	-- The agents show on the sheet at once; the scan replaces them before the plan.
 	request({ op = "open", ctx = { from = offer.from, to = offer.to, sphere = offer.sphere, home = offer.home, owner = offer.owner,
-		project = offer.project, projects = offer.projects, project_rows = offer.project_rows }, costs = costs })
+		project = offer.project, projects = offer.projects, project_rows = offer.project_rows, agents = offer.agents }, costs = costs })
 end
 
 function Move.confirm(digest, generation) request({ op = "confirm", digest = digest, generation = generation, costs = costs }) end
@@ -1011,6 +1030,7 @@ function Move.cancel(generation, api)
 end
 function Move.retry(id, change) request({ op = "retry", id = id, change = change }) end
 function Move.stop_run(generation, run) request({ op = "stop-run", generation = generation, run = run }) end
+function Move.search_longer(generation) request({ op = "longer", generation = generation }) end
 function Move.mark_done(id, leftover) request({ op = "mark", id = id, change = leftover }) end
 function Move.notes() return if tern then map(tern.kv.get(Move.NOTES)) else {} end
 

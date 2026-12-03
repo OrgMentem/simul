@@ -223,8 +223,46 @@ test("search omits omp terminal breadcrumbs, not similarly named folders elsewhe
 	const note = path.join(agent, "notes.txt"), projectFile = path.join(f.from, "terminal-sessions", "notes.txt");
 	for (const file of [note, projectFile, path.join(agent, "terminal-sessions", "ttys004")]) put(file, f.from);
 	const p = f.plan([], { SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([agent]) });
-	expect(p.found).toEqual([projectFile, note].sort().map(file => ({ file, lines: 1 })));
+	expect(p.found).toEqual([{ file: note, lines: 1 }]);
+	expect(p.inside).toEqual({ count: 1, lines: 1, files: [{ file: projectFile, lines: 1 }] });
 	expect(p.searched.complete).toBe(true);
+});
+
+test("search lists settings files inside the folder and only counts its other files", () => {
+	f = fixture();
+	const before = f.plan();
+	const history = path.join(f.from, "notes", "history.md"), settings = path.join(f.from, "config", "app.toml");
+	const rule = path.join(f.from, ".agents", "rules", "paths.md"), outside = path.join(f.search, "launch.txt");
+	put(history, `${f.from}\n${f.from}\n`);
+	for (const file of [settings, rule, outside]) put(file, f.from);
+	const p = f.plan();
+	expect(p.found).toEqual([rule, settings, outside].sort().map(file => ({ file, lines: 1 })));
+	expect(p.inside).toEqual({ count: 1, lines: 2, files: [{ file: history, lines: 2 }] });
+	expect(p.id).toBe(before.id);
+	expect(f.cmd(["plan", "--from", f.from, "--to", f.to, "--search-ms", "30001"]).stderr).toContain("--search-ms");
+	expect(f.json<Plan>(["plan", "--from", f.from, "--to", f.to, "--search-ms", "0"]).searched.complete).toBe(false);
+});
+
+test("a slow root cannot use up the search, and the folder itself comes last", () => {
+	f = fixture();
+	const slow = path.join(f.root, "slow"), fast = path.join(f.root, "fast");
+	put(path.join(slow, "big.txt"), f.from);
+	put(path.join(fast, "hit.conf"), f.from);
+	put(path.join(f.bin, "rg"), `#!/bin/sh
+if [ "$PWD" = '${fast}' ]; then printf 'hit.conf\\000%s\\n' 1; exit 0; fi
+exec sleep 5
+`, 0o755);
+	const p = f.plan([], { SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([slow, fast]), SIMUL_MOVE_TEST_SEARCH_MS: "600" });
+	expect(p.found).toEqual([{ file: path.join(fast, "hit.conf"), lines: 1 }]);
+	expect(p.searched.timed_out).toEqual([f.from, slow].sort());
+});
+
+test("plan reports its checks for the sheet while it runs", () => {
+	f = fixture();
+	const file = path.join(f.root, "progress.json");
+	f.json<Plan>(["plan", "--from", f.from, "--to", f.to, "--progress", file]);
+	expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ links: "done", search: "done" });
+	expect(fs.readdirSync(f.root).filter(name => name.startsWith("progress.json."))).toEqual([]);
 });
 
 test("configuration search skips stores and inactive releases but keeps live references", () => {

@@ -254,8 +254,33 @@ export function linkChange(file: string, from: string, to: string): LinkChange |
 	return { id: `link:${file}`, kind: "link", path: file, old, new: desired, target: { path: file, parent }, expected: old, desired };
 }
 
+// What a move can break lives outside the folder, so the search looks there
+// first and in the folder last: the folder's files move with it. Single files
+// and small folders go first, so the time they leave passes to the larger
+// roots after them; each root gets an equal part of the time still left.
+function searchRank(root: Root, project: string) {
+	if (root.path === project) return 5;
+	if (root.project) return 4;
+	if (root.configuration) return 3;
+	if (root.crontab) return 1;
+	try { return lstat(root.path)?.isDirectory() ? 2 : 0; } catch { return 2; }
+}
+
+// A dotfile at the top of the project, a file in a tool's settings folder, or
+// a settings or manifest file anywhere in it can stop working at the new
+// place. Other files inside keep the old path as history: the plan counts them.
+const settingsFolders: Readonly<Record<string, true>> = { ".agents": true, ".claude": true, ".config": true, ".cursor": true,
+	".devcontainer": true, ".github": true, ".gitlab": true, ".idea": true, ".omp": true, ".vscode": true, ".zed": true };
+const settingsNames = /(?:^|[._-])(?:config|settings|conf)(?:[._-]|$)/i;
+function settingsFile(file: string, project: string) {
+	const rel = path.relative(project, file).split(path.sep), name = rel[rel.length - 1];
+	return (rel.length === 1 ? name.startsWith(".") : Object.hasOwn(settingsFolders, rel[0])) || manifestNames.test(name) || settingsNames.test(name);
+}
+
+export interface References { found: Hit[]; inside: Hit[] }
+
 export function searchReferences(roots: Root[], project: string, needles: string[], covered: Set<string>, budget: Budget,
-	manifestIndex?: ReadonlyMap<string, string[]>): Hit[] {
+	manifestIndex?: ReadonlyMap<string, string[]>): References {
 	const hits = new Map<string, number>();
 	const binary = Bun.which("rg"), history = path.join(ompProfile(), "terminal-sessions");
 	const options = ["--no-config", "--hidden", "--no-ignore", "--count-matches", "--fixed-strings", "--null", "--with-filename", "--max-filesize", "1M"];
@@ -266,16 +291,16 @@ export function searchReferences(roots: Root[], project: string, needles: string
 		const rel = path.relative(project, file).split("/");
 		return rel.length <= 1 || !generatedNames.includes(rel[0]);
 	}
-	function failed(result: SpawnSyncReturns<string>, root: string, cwd?: string) {
-		if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT" || result.signal === "SIGKILL") budget.expire(root);
+	function failed(slice: Budget, result: SpawnSyncReturns<string>, root: string, cwd?: string) {
+		if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT" || result.signal === "SIGKILL") slice.expire(root);
 		else if (result.status !== 0 && result.status !== 1) {
 			const errors = result.stderr?.matchAll(/^rg: (.*): (?:Permission denied|Operation not permitted|Input\/output error|Is a directory)\b/gm);
 			let unreadable = false;
 			if (errors) for (const [, file] of errors) {
-				budget.unread(path.resolve(cwd ?? "", file));
+				slice.unread(path.resolve(cwd ?? "", file));
 				unreadable = true;
 			}
-			if (!unreadable) budget.mark(root);
+			if (!unreadable) slice.mark(root);
 		}
 	}
 	// Use the same file and time bounds when Tern has no standalone rg.
@@ -298,60 +323,71 @@ export function searchReferences(roots: Root[], project: string, needles: string
 			if (count) hits.set(file, count);
 		} finally { fs.closeSync(fd); }
 	}
-	for (const root of roots) {
-		if (isUnder(root.path, history)) continue;
+	function searchRoot(root: Root, slice: Budget) {
 		if (root.crontab) {
-			if (!budget.left) { budget.expire(root.path); continue; }
-			const r = run(["crontab", "-l"], budget.left, { env });
+			if (!slice.left) { slice.expire(root.path); return; }
+			const r = run(["crontab", "-l"], slice.left, { env });
 			if (r.status === 0) {
 				const n = needles.reduce((count, needle) => count + r.stdout.split(needle).length - 1, 0);
 				if (n) hits.set(root.path, n);
-			} else if (!r.stderr?.includes("no crontab")) failed(r, root.path);
+			} else if (!r.stderr?.includes("no crontab")) failed(slice, r, root.path);
 		} else if (binary) {
 			try {
 				const st = lstat(root.path);
-				if (!st) { if (root.path === project) budget.mark(root.path); continue; }
-				if (!st.isDirectory() && !st.isFile()) continue;
-				if (st.isFile() && (!include(root.path) || unwanted.test(path.basename(root.path)))) continue;
+				if (!st) { if (root.path === project) slice.mark(root.path); return; }
+				if (!st.isDirectory() && !st.isFile()) return;
+				if (st.isFile() && (!include(root.path) || unwanted.test(path.basename(root.path)))) return;
 				const cwd = st.isDirectory() ? root.path : undefined;
 				const globs = (root.project ? manifests : []).flatMap(glob => ["--iglob", glob]);
 				if (cwd) {
 					let skipRoot = false;
-					walk([root], project, budget, () => {}, { onPruned(file) {
+					walk([root], project, slice, () => {}, { onPruned(file) {
 						if (file === cwd) { skipRoot = true; return; }
 						const match = ripgrepGlob(path.relative(cwd, file));
 						globs.push("--glob", `!/${match}`, "--glob", `!/${match}/**`);
 					} });
-					if (skipRoot) continue;
+					if (skipRoot) return;
 				}
 				if (cwd && isUnder(history, cwd)) globs.push("--glob", `!/${ripgrepGlob(path.relative(cwd, history))}/**`);
 				if (cwd === project) for (const name of generatedNames) globs.push("--glob", `!/${name}/**`);
 				for (const g of excludes) globs.push("--iglob", g);
-				if (!budget.left) { budget.expire(root.path); continue; }
+				if (!slice.left) { slice.expire(root.path); return; }
 				const r = run([binary, ...options, ...globs, ...needles.flatMap(needle => ["-e", needle]),
-					"--", cwd ? "." : root.path], budget.left, { cwd, env });
-				failed(r, root.path, cwd);
+					"--", cwd ? "." : root.path], slice.left, { cwd, env });
+				failed(slice, r, root.path, cwd);
 				for (const m of (r.stdout || "").matchAll(/([^\0]+)\0(\d+)\r?\n/g)) {
 					const file = path.resolve(cwd ?? "", m[1]);
 					if (include(file)) hits.set(file, Number(m[2]));
 				}
-			} catch { budget.unread(root.path); }
+			} catch { slice.unread(root.path); }
 		} else {
 			const indexed = manifestIndex?.get(root.path);
 			if (indexed) {
 				for (const file of indexed) {
-					if (!budget.left) { budget.expire(root.path); break; }
+					if (!slice.left) { slice.expire(root.path); break; }
 					try { read(file); } catch (error) {
-						if ((error as NodeJS.ErrnoException).code !== "ENOENT") budget.unread(file);
+						if ((error as NodeJS.ErrnoException).code !== "ENOENT") slice.unread(file);
 					}
 				}
-				continue;
+				return;
 			}
 			const acceptName = (name: string) => !unwanted.test(name) && (!root.project || manifestNames.test(name));
-			walk([root], project, budget, (file, entry) => {
+			walk([root], project, slice, (file, entry) => {
 				if (entry.isFile() && (file !== root.path || acceptName(path.basename(file)))) read(file);
 			}, { acceptName });
 		}
 	}
-	return ordered(hits.keys()).map(file => ({ file, lines: hits.get(file)! }));
+	const order = roots.filter(root => !isUnder(root.path, history))
+		.map((root, i) => ({ root, i, rank: searchRank(root, project) }))
+		.sort((a, b) => a.rank - b.rank || a.i - b.i);
+	order.forEach(({ root }, i) => {
+		const slice = budget.share(order.length - i);
+		try { searchRoot(root, slice); } finally { budget.merge(slice); }
+	});
+	const references: References = { found: [], inside: [] };
+	for (const file of ordered(hits.keys())) {
+		const hit = { file, lines: hits.get(file)! };
+		(isUnder(file, project) && !settingsFile(file, project) ? references.inside : references.found).push(hit);
+	}
+	return references;
 }

@@ -111,6 +111,9 @@ It also lists each file a [layer provider](../reference/layer-providers.md)
 will update, with the provider's name.
 **Left for you** lists the steps you need to take and why. It also lists
 files that still name the old path, with a line count for each file.
+Inside the folder, it lists only settings and manifest files. It counts
+the other files there that name the old path, such as notes and logs, in
+one row, and Simul leaves them as they are.
 
 - A provider row names the file, the provider and what to do.
 - If the sheet says a provider **did not answer**, check the files that
@@ -118,14 +121,17 @@ files that still name the old path, with a line count for each file.
 - Update the chezmoi sources in this list before you run `chezmoi apply`.
   An unchanged source can put the old path back.
 
-Open **Where Simul searched** with ⓘ to see the scope. Simul checks the
-project folder and known projects' manifests, remotes and links. It also
-checks `~/.config`, `~/Library/LaunchAgents`, Syncthing and Obsidian
-settings, the chezmoi source folder, `~/.omp/agent`, `~/bin`, your dotfiles
-and your crontab. It skips history, logs, databases, session stores,
-caches, backups, binary files, inactive app releases and generated files
-such as builds and environments. If Simul cannot read a file or finish a
-folder, the sheet names it. Files elsewhere can still name the old path.
+Open **Where Simul searched** with ⓘ to see the scope. Simul checks
+`~/.config`, `~/Library/LaunchAgents`, Syncthing and Obsidian settings,
+the chezmoi source folder, `~/.omp/agent`, `~/bin`, your dotfiles, your
+crontab, and known projects' manifests, remotes and links. It checks the
+project folder last, because its files move with it. Each place gets an
+equal share of the 3 seconds that the search can take, so a large folder
+cannot use up the time of the others. It skips history, logs, databases,
+session stores, caches, backups, binary files, inactive app releases and
+generated files such as builds and environments. If Simul cannot read a
+file or finish a folder, the sheet names it. Files elsewhere can still
+name the old path.
 
 ##### While Simul waits
 

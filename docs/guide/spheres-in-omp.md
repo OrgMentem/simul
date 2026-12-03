@@ -147,7 +147,7 @@ only. These commands print JSON:
 
 | Command | What it does |
 | --- | --- |
-| `simul move plan --from SRC --to DST --json` | Preview a folder move without writing. Use `--projects FILE` to include a JSON list of other project folders. |
+| `simul move plan --from SRC --to DST --json` | Preview a folder move without writing. Use `--projects FILE` to include a JSON list of other project folders, and `--search-ms MS` (up to 30000) to let the file search run longer than 3 seconds. |
 | `simul move apply --plan FILE --exec-id ID --json` | Apply a saved plan and record the outcome. Use `--only ID` with the same execution ID to retry a named change after a successful folder move. |
 | `simul move check --plan FILE --json` | Check what still needs attention after the folder move. |
 | `simul move status --exec-id ID --json` | Read the recorded outcome for a folder move. |

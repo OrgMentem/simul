@@ -12,7 +12,7 @@
 //   simul edit
 //   simul doctor [--extension FILE] [--timeout SECONDS] [--tmp DIR] [--keep]
 //   simul why [DIR] [--json] [--models] [--timeout SECONDS] [--omp FILE]
-//   simul move plan --from SRC --to DST [--sphere NAME --projects-folder PATH] [--projects FILE|-] --json
+//   simul move plan --from SRC --to DST [--sphere NAME --projects-folder PATH] [--projects FILE|-] [--search-ms MS] [--progress FILE] --json
 //   simul move apply --exec-id ID [--plan FILE|-] [--sphere NAME --projects-folder PATH] [--only ID ...] --json
 //   simul move check --plan FILE|- | --exec-id ID --json
 //   simul move status|seal|recover --exec-id ID --json
@@ -42,7 +42,7 @@ import { doctor } from "../spheres/src/doctor.ts";
 import { whyCli } from "../spheres/src/why-cli.ts";
 import { readForWrite } from "../spheres/src/write.ts";
 import { applyMove, enrollMove, recoverMove, sealMove, statusMove, storedMovePlan, validatedPlan } from "../spheres/src/move/apply.ts";
-import { checkPlan, makePlan } from "../spheres/src/move/plan.ts";
+import { checkPlan, makePlan, type PlanSteps } from "../spheres/src/move/plan.ts";
 import { envPath, ompProfile, type SphereContext } from "../spheres/src/move/common.ts";
 
 const HOME = os.homedir();
@@ -340,13 +340,21 @@ async function cmdMove(args: string[]): Promise<number> {
 	switch (sub) {
 		case "plan": {
 			const from = required("--from"), to = required("--to");
-			const file = takeOpt(args, "--projects");
+			const file = takeOpt(args, "--projects"), search = takeOpt(args, "--search-ms"), progressFile = takeOpt(args, "--progress");
 			const context = sphereContext();
 			noMore(args);
 			const projects = file ? jsonFile(file) : [];
 			if (!Array.isArray(projects) || projects.some(p => typeof p !== "string" || !p))
 				throw new Usage("--projects must name a JSON array of folder paths");
-			result = await makePlan(from, to, projects, context);
+			const searchMs = search === undefined ? undefined : Number(search);
+			if (searchMs !== undefined && !(Number.isInteger(searchMs) && searchMs >= 0 && searchMs <= 30000))
+				throw new Usage("--search-ms must be a whole number of milliseconds from 0 to 30000");
+			// The sheet reads this file while the plan runs; a rename keeps each read whole.
+			const progress = progressFile ? (steps: PlanSteps) => {
+				const temp = `${progressFile}.${process.pid}`;
+				try { fs.writeFileSync(temp, JSON.stringify(steps)); fs.renameSync(temp, progressFile); } catch { /* the sheet keeps the steps it has */ }
+			} : undefined;
+			result = await makePlan(from, to, projects, context, { searchMs, progress });
 			break;
 		}
 		case "apply": {

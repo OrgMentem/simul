@@ -45,6 +45,15 @@ export interface Manual {
 	compose?: { project?: string; files: string[]; cwd?: string }[];
 }
 export interface Hit { file: string; lines: number }
+// Files inside the moved folder that name its old path but are no settings or
+// manifest file: notes, logs and scripts that keep the path as history. The
+// plan counts them and lists only the first INSIDE_FILES.
+export interface Inside { count: number; lines: number; files: Hit[] }
+export const INSIDE_FILES = 50;
+export function insideSummary(hits: readonly Hit[]): Inside | undefined {
+	if (!hits.length) return undefined;
+	return { count: hits.length, lines: hits.reduce((sum, hit) => sum + hit.lines, 0), files: hits.slice(0, INSIDE_FILES) };
+}
 export interface Search {
 	complete: boolean; ms: number; incomplete?: string[]; roots: string[];
 	unreadable?: string[]; timed_out?: string[]; skipped?: string[];
@@ -64,12 +73,12 @@ export interface Plan extends SphereContext {
 	source: Identity | null; parent: Identity | null; projects: string[]; needles: string[];
 	change_projects: string[]; changes_complete: boolean;
 	providers?: MoveProvider[];
-	sync: SyncRow[]; changes: Change[]; manual: Manual[]; found: Hit[]; searched: Search;
+	sync: SyncRow[]; changes: Change[]; manual: Manual[]; found: Hit[]; inside?: Inside; searched: Search;
 }
 
 export const managedDirectoryNames: Readonly<Record<string, true>> = {
 	node_modules: true, "site-packages": true, __pycache__: true, ".uv-cache": true, ".cache": true,
-	".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true, ".tox": true, ".nox": true, ".gradle": true,
+	".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true, ".hypothesis": true, ".tox": true, ".nox": true, ".gradle": true,
 };
 export const pythonVenvLabel = "Python virtual environments";
 
@@ -196,6 +205,9 @@ export class Budget {
 	readonly skipped = new Set<string>();
 	constructor(readonly max = 3000) {}
 	get left() { return Math.max(0, Math.floor(this.start + this.max - performance.now())); }
+	// An equal part of the time left for the next of `parts` roots. Time that a
+	// root does not use stays in this budget for the roots after it.
+	share(parts: number) { return new Budget(Math.ceil(this.left / Math.max(1, parts))); }
 	mark(root: string) { this.incomplete.add(root); }
 	unread(root: string) { this.unreadable.add(root); this.mark(root); }
 	expire(root: string) { this.timedOut.add(root); this.mark(root); }

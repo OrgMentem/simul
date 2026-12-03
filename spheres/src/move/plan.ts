@@ -1,13 +1,13 @@
 import * as path from "node:path";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
-import { Budget, type Change, type LinkChange, type Manual, type Plan, type ProviderChange, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, layerManual, lstat, ompPaths, ordered, rebase, sameIdentity } from "./common.ts";
+import { Budget, type Change, type LinkChange, type Manual, type Plan, type ProviderChange, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, insideSummary, layerManual, lstat, ompPaths, ordered, rebase, sameIdentity } from "./common.ts";
 import { remoteFindings, worktreeChanges } from "./git.ts";
 import { externalManual, localFacts, localManual, type LocalFacts } from "./manual.ts";
 import { linkChange, scanEditRoots, searchReferences, searchRoots, walk } from "./search.ts";
 import { sphereChange } from "./spheres.ts";
 import { syncRows, syncthingConfigs } from "./sync.ts";
-import { startProviderPlans, type ProviderPlan } from "./providers.ts";
+import { discoverPrograms, startProviderPlans, type ProviderPlan } from "./providers.ts";
 import { chezmoiRows } from "./chezmoi.ts";
 
 const order: Record<Change["kind"], number> = { omp_mv: 0, worktree: 1, link: 2, remote: 3, spheres_file: 4, provider: 5 };
@@ -73,12 +73,27 @@ function knownFiles(changes: Change[], manual: Manual[], at: (p: string) => stri
 	return out;
 }
 
-function referenceBudget() {
-	const limit = Number(process.env.SIMUL_MOVE_TEST_SEARCH_MS ?? 3000);
-	return new Budget(Number.isFinite(limit) ? Math.max(0, Math.min(3000, limit)) : 3000);
+// 3 s by default. The sheet's Search longer asks for more, at most 30 s; the
+// test variable can only make it shorter.
+function referenceBudget(ms = 3000) {
+	const test = process.env.SIMUL_MOVE_TEST_SEARCH_MS, limit = test === undefined ? ms : Math.min(3000, Number(test));
+	return new Budget(Number.isFinite(limit) ? Math.max(0, Math.min(30000, limit)) : 3000);
 }
 
-export async function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] = [], context: SphereContext = { sphere: null, projects_folder: null }): Promise<Plan> {
+// What the sheet shows while a plan runs: each check waits, then is done.
+// Providers are named before they answer.
+type StepState = "wait" | "done";
+export interface PlanSteps { links?: StepState; search?: StepState; providers?: { names: string[]; state: StepState } }
+export interface PlanOptions { searchMs?: number; progress?: (steps: PlanSteps) => void }
+
+export async function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] = [], context: SphereContext = { sphere: null, projects_folder: null },
+	options: PlanOptions = {}): Promise<Plan> {
+	const steps: PlanSteps = {};
+	const report = (update: PlanSteps) => {
+		if (!options.progress) return;
+		Object.assign(steps, update);
+		options.progress({ ...steps });
+	};
 	const limit = Number(process.env.SIMUL_MOVE_TEST_DISCOVERY_MS ?? 5000);
 	const discovery = new Budget(Number.isFinite(limit) ? Math.max(0, Math.min(5000, limit)) : 5000);
 	const ends = endpoints(envPath(rawFrom), envPath(rawTo)), { from, to, source, parent } = ends;
@@ -88,7 +103,11 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 		change_projects: [], changes_complete: true, needles: ordered([from, envPath(rawFrom)]),
 		sync: [], changes: [], manual: [], found: [], searched: discovery.search([]) };
 	if (!ends.refuse && source && parent) {
+		let providerNames: string[] = [];
+		try { providerNames = discoverPrograms().map(program => program.id); } catch { /* startProviderPlans names the unreadable folder */ }
+		report({ links: "wait", search: "wait", ...(providerNames.length ? { providers: { names: providerNames, state: "wait" } } : {}) });
 		const providerPlans = startProviderPlans(from, to);
+		if (providerNames.length) void providerPlans.then(() => report({ providers: { names: providerNames, state: "done" } }));
 		const rootBudget = new Budget(500);
 		const configs = syncthingConfigs(), roots = searchRoots(from, projects, configs, rootBudget);
 		discovery.merge(rootBudget);
@@ -123,6 +142,7 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 			plan.refuse = "changes_incomplete";
 			plan.refuse_at = discovery.incomplete.values().next().value!;
 		}
+		report({ links: "done" });
 		const sync = new Budget(1600);
 		plan.sync = syncRows(from, to, configs, sync);
 		const manual = new Budget(1100);
@@ -134,14 +154,15 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 		});
 		plan.manual = [...localManual(local, from, from, manual), ...externalManual(from, from, to, projects, manual, { venvs }), ...remotes.manual]
 			.sort((a, b) => cmp(a.id, b.id));
-		const search = referenceBudget();
+		const search = referenceBudget(options.searchMs);
 		search.merge(rootBudget);
 		search.merge(sync);
 		search.merge(manual);
 		for (const kind of discovery.skipped) search.skipped.add(kind);
-		plan.found = searchReferences(roots, from, plan.needles, knownFiles(plan.changes, plan.manual, p => p), search,
+		const references = searchReferences(roots, from, plan.needles, knownFiles(plan.changes, plan.manual, p => p), search,
 			plan.changes_complete ? manifestIndex : undefined);
-		const searchMs = Math.round(performance.now() - search.start);
+		report({ search: "done" });
+		const elapsed = Math.round(performance.now() - search.start);
 		const providers = await providerPlans;
 		mergeProviders(plan, providers);
 		const chezmoi = chezmoiRows(plan.changes.flatMap(change => change.kind === "provider" || change.kind === "spheres_file" ? writtenFiles(change) : []));
@@ -149,9 +170,11 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 		plan.manual.sort((a, b) => cmp(a.id, b.id));
 		const claimed = knownFiles(plan.changes, plan.manual, p => p);
 		for (const change of providers.changes) claimed.add(change.file);
-		plan.found = plan.found.filter(hit => !claimed.has(hit.file));
+		plan.found = references.found.filter(hit => !claimed.has(hit.file));
+		const inside = insideSummary(references.inside.filter(hit => !claimed.has(hit.file)));
+		if (inside) plan.inside = inside;
 		search.merge(chezmoi.budget);
-		plan.searched = { ...search.search(roots.map(r => r.path)), ms: searchMs };
+		plan.searched = { ...search.search(roots.map(r => r.path)), ms: elapsed };
 		if (chezmoi.budget.incomplete.size) plan.searched.chezmoi_incomplete = ordered(chezmoi.budget.incomplete);
 	}
 	plan.id = digest(plan);
@@ -175,7 +198,7 @@ export function checkPlan(plan: Plan) {
 	for (const row of plan.manual) if (layerManual(row)) manual.push({ ...row, file: at(row.file) });
 	const budget = referenceBudget();
 	budget.merge(probes);
-	const found = searchReferences(roots, project, plan.needles, knownFiles(plan.changes, manual, at, probes.incomplete), budget);
+	const references = searchReferences(roots, project, plan.needles, knownFiles(plan.changes, manual, at, probes.incomplete), budget);
 	if (budget.incomplete.size) {
 		const ids = new Set(manual.map(m => m.id));
 		for (const row of plan.manual) {
@@ -184,5 +207,7 @@ export function checkPlan(plan: Plan) {
 				manual.push({ ...row, file: at(row.file), evidence: { ...row.evidence, path: at(row.evidence.path) } });
 		}
 	}
-	return { version: 1, id, manual: manual.sort((a, b) => cmp(a.id, b.id)), found, searched: budget.search(roots.map(r => r.path)) };
+	const inside = insideSummary(references.inside);
+	return { version: 1, id, manual: manual.sort((a, b) => cmp(a.id, b.id)), found: references.found, ...(inside ? { inside } : {}),
+		searched: budget.search(roots.map(r => r.path)) };
 }

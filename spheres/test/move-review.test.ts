@@ -70,6 +70,7 @@ test("recover uses the saved plan and leaves recorded failures for explicit Retr
 test("the sphere projects folder binds the consent digest and the apply flags", () => {
 	f = fixture();
 	const opts = ["--sphere", "work", "--projects-folder"], folder = path.dirname(f.to), other = f.root;
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: folder }], placements: { [f.from]: "work" } });
 	const args = ["plan", "--from", f.from, "--to", f.to, ...opts];
 	const one = f.json<Plan>([...args, folder]), two = f.json<Plan>([...args, other]);
 	expect(one).toMatchObject({ sphere: "work", projects_folder: folder });
@@ -80,28 +81,87 @@ test("the sphere projects folder binds the consent digest and the apply flags", 
 	expect(f.json<Result>([...apply, folder], one).outcome).toBe("success");
 });
 
+test.each(["placement", "projects folder"])("apply refuses a stale %s before launching omp", changed => {
+	f = fixture();
+	const folder = path.dirname(f.to), opts = ["--sphere", "work", "--projects-folder", folder];
+	const live = { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: folder }, { name: "other", projects_folder: f.root }],
+		placements: { [f.from]: "work" } };
+	put(f.spheres, live);
+	const p = f.json<Plan>(["plan", "--from", f.from, "--to", f.to, ...opts]);
+	if (changed === "placement") live.placements[f.from] = "other";
+	else live.spheres[0].projects_folder = f.root;
+	put(f.spheres, live);
+	const r = f.json<Result>(["apply", "--plan", "-", "--exec-id", "stale", ...opts], p);
+	expect(r).toMatchObject({ outcome: "refused", refused: "stale_destination", moved: false, done: [] });
+	expect(f.callsCount()).toBe(0);
+	expect(fs.existsSync(f.from)).toBe(true);
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8"))).toEqual(live);
+});
+
+test.each(["existing", "after-rename"])("the omp sessions marker keeps a move unknown: %s", when => {
+	f = fixture();
+	const env = when === "existing" ? {} : { OMP_PROFILE: "marker-fixture", MOVE_OUTCOME: "session-marker" };
+	const plan = f.plan([], env);
+	const profile = when === "existing" ? f.env.PI_CODING_AGENT_DIR : path.join(f.home, ".omp/profiles/marker-fixture/agent");
+	const marker = path.join(profile, "sessions", ".project-move-incomplete.json");
+	expect(plan.omp_profile).toBe(profile);
+	if (when === "existing") put(marker);
+	const r = f.apply(plan, "marked-session", env);
+	expect(r).toMatchObject({ outcome: "unknown", moved: false, marker, done: [] });
+	expect(fs.existsSync(f.from)).toBe(when === "existing");
+	expect(fs.existsSync(marker)).toBe(true);
+	expect(f.apply(plan, "marked-session", env).outcome).toBe("unknown");
+	expect(f.callsCount()).toBe(when === "existing" ? 0 : 1);
+});
+
+test.each(["agent-dir", "named-profile"])("apply pins %s and refuses a different profile", mode => {
+	f = fixture();
+	const agent = path.join(f.root, "custom-agent");
+	const named = mode === "named-profile";
+	const profile = named ? path.join(f.home, ".omp/profiles/work-fixture/agent") : agent;
+	const env = { PI_CODING_AGENT_DIR: path.relative(process.cwd(), agent), OMP_PROFILE: named ? "work-fixture" : undefined,
+		MOVE_OUTCOME: "pinned-profile", MOVE_EXPECT_AGENT_DIR: profile };
+	const p = f.plan([], env);
+	expect(p.omp_profile).toBe(profile);
+	const different = named ? { ...env, OMP_PROFILE: "other-fixture" } : { ...env, PI_CODING_AGENT_DIR: f.env.PI_CODING_AGENT_DIR };
+	expect(f.apply(p, "profile-changed", different)).toMatchObject({ outcome: "refused", moved: false,
+		refused: "The omp profile changed or lies inside the move" });
+	expect(f.callsCount()).toBe(0);
+	expect(f.apply(p, "profile-pinned", env)).toMatchObject({ outcome: "success", moved: true });
+	expect(f.callsCount()).toBe(1);
+});
+
 test("link repair resolves symbolic link components before processing dot-dot", () => {
 	f = fixture();
-	const { from, to, root, search } = f;
-	const inner = path.join(from, "sub", "inner"), outside = path.join(root, "elsewhere", "inner");
+	const { from, to, search } = f;
+	const inner = path.join(from, "sub", "inner"), elsewhere = path.join(path.dirname(from), "elsewhere"), outside = path.join(elsewhere, "inner");
 	fs.mkdirSync(inner, { recursive: true }); fs.mkdirSync(outside, { recursive: true });
-	put(path.join(from, "sub", "leaf"), "in"); put(path.join(root, "elsewhere", "leaf"), "out");
+	put(path.join(from, "sub", "leaf"), "in"); put(path.join(elsewhere, "leaf"), "out");
 	fs.symlinkSync(inner, path.join(search, "bridge"));
 	const absolute = path.join(search, "absolute"), relative = path.join(search, "relative"), escaped = path.join(search, "escaped");
 	fs.symlinkSync(`${search}/bridge/../leaf`, absolute);
 	fs.symlinkSync("bridge/../leaf", relative);
-	fs.symlinkSync(outside, path.join(from, "portal"));
+	fs.symlinkSync(path.relative(from, outside), path.join(from, "portal"));
 	fs.symlinkSync(`${from}/portal/../leaf`, escaped);
+	const portal = path.join(search, "portal");
+	fs.symlinkSync(path.relative(search, path.join(from, "portal")), portal);
 	const missing = path.join(search, "missing");
 	fs.symlinkSync(`${from}/not-there/../sub/leaf`, missing);
+	const plain = path.join(search, "plain");
+	fs.symlinkSync(`${from}/../elsewhere/leaf`, plain);
 	const p = f.plan();
 	expect(p.changes).toContainEqual(expect.objectContaining({ id: `link:${absolute}`, new: path.join(to, "sub", "leaf") }));
 	expect(p.changes).toContainEqual(expect.objectContaining({ id: `link:${relative}`, new: path.relative(search, path.join(to, "sub", "leaf")) }));
-	expect(p.changes.some(c => c.id === `link:${escaped}`)).toBe(false);
+	expect(p.changes).toContainEqual(expect.objectContaining({ id: `link:${escaped}`, new: `${to}/portal/../leaf` }));
+	expect(p.changes).toContainEqual(expect.objectContaining({ id: `link:${portal}`, new: path.relative(search, path.join(to, "portal")) }));
+	expect(p.changes).toContainEqual(expect.objectContaining({ id: `link:${plain}`, new: path.join(elsewhere, "leaf") }));
 	expect(p.changes.some(c => c.id === `link:${missing}`)).toBe(false);
 	expect(f.apply(p)).toMatchObject({ outcome: "success", failed: [] });
 	expect(fs.realpathSync(absolute)).toBe(fs.realpathSync(relative));
 	expect(fs.readFileSync(relative, "utf8")).toBe("in");
+	expect(fs.readFileSync(escaped, "utf8")).toBe("out");
+	expect(fs.realpathSync(portal)).toBe(outside);
+	expect(fs.readFileSync(plain, "utf8")).toBe("out");
 });
 
 test("plan and check distinguish completed search roots from missing ones", () => {
@@ -171,6 +231,26 @@ test("pip user-site finds editable direct URL, egg-link and path file evidence",
 	put(pth, f.to + "\n");
 	const check = f.json<{ manual: Manual[] }>(["check", "--exec-id", "test-exec"], undefined, env);
 	expect(check.manual.filter(r => r.kind === "pip").map(r => r.file)).toEqual([egg, direct]);
+});
+
+test("pip inspects the active and other projects' virtual environments or reports incomplete coverage", () => {
+	f = fixture();
+	const env = path.join(f.root, "active-env"), other = path.join(f.root, "other-project"), nested = path.join(other, "tools", "custom-env");
+	const activePth = path.join(env, "lib/python3.13/site-packages/active.pth");
+	const otherLink = path.join(nested, "lib/python3.12/site-packages/nested.egg-link");
+	put(activePth, `${f.from}\n`);
+	put(path.join(nested, "pyvenv.cfg"));
+	put(otherLink, `${f.from}\n.\n`);
+	const active = { VIRTUAL_ENV: env }, p = f.plan([other], active);
+	expect(p.manual.filter(row => row.kind === "pip").map(row => row.file)).toEqual([activePth, otherLink]);
+	const missing = path.join(f.root, "vanished-env");
+	const incomplete = f.plan([other], { VIRTUAL_ENV: missing });
+	expect(incomplete.searched.coverage).toContainEqual({ root: missing, complete: false });
+	expect(incomplete.manual.filter(row => row.kind === "pip").map(row => row.file)).toEqual([otherLink]);
+	expect(f.apply(p).outcome).toBe("success");
+	put(activePth, `${f.to}\n`);
+	const check = f.json<{ manual: Manual[] }>(["check", "--exec-id", "test-exec"], undefined, active);
+	expect(check.manual.filter(row => row.kind === "pip").map(row => row.file)).toEqual([otherLink]);
 });
 
 test("Dropbox excludes ignored data and omits sizes when xattr cannot read it", () => {

@@ -56,7 +56,7 @@ export function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] =
 		const remotes = remoteFindings(projects, from, to, budget);
 		plan.changes.push(...worktrees, ...remotes.changes);
 		plan.sync = syncRows(from, to, configs, budget);
-		plan.manual = [...localManual(local, from, from, budget), ...externalManual(from, from, to, budget), ...remotes.manual]
+		plan.manual = [...localManual(local, from, from, budget), ...externalManual(from, from, to, projects, budget), ...remotes.manual]
 			.sort((a, b) => cmp(a.id, b.id));
 		scan(roots.filter(r => r.path !== from));
 		plan.changes.push(...links.values());
@@ -73,15 +73,15 @@ export function checkPlan(plan: Plan) {
 	const project = sameIdentity(dirIdentity(to), plan.source) ? to : from;
 	const at = (p: string) => rebase(p, from, project);
 	const local: LocalFacts[] = [];
-	const roots = searchRoots(project, plan.projects.map(at), syncthingConfigs(), budget, from);
+	const projects = plan.projects.map(at), roots = searchRoots(project, projects, syncthingConfigs(), budget, from);
 	walk(roots.filter(r => r.path === project), project, budget, (file, entry) => {
 		if (!entry.isFile() && !entry.isDirectory()) return;
 		const fact = localFacts(file, entry.isDirectory());
 		if (fact) local.push(fact);
 	});
-	const remotes = remoteFindings(plan.projects.map(at), from, to, budget);
+	const remotes = remoteFindings(projects, from, to, budget);
 	const manual = [...localManual(local, project, from, budget, project === to ? plan.manual : undefined),
-		...externalManual(from, project, to, budget, plan.manual), ...remotes.manual];
+		...externalManual(from, project, to, projects, budget, plan.manual), ...remotes.manual];
 	const found = searchReferences(roots, project, plan.needles, knownFiles(plan.changes, manual, at), budget);
 	if (budget.incomplete.size) {
 		const ids = new Set(manual.map(m => m.id));

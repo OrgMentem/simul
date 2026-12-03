@@ -171,6 +171,7 @@ type Roster = {
 	carousel: Carousel.State, -- the carousel's last drawn distances and its roll
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	settle: {}?, -- the last resize's token: its deferred place runs only while no input or resize came after it
+	input_rev: number, -- input that can change an editor while a send waits
 	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
 	stream_second: number?,
 	scroll_box: { pane: number, suffix: string }?, -- the scroller in the last rendered open card
@@ -2423,7 +2424,10 @@ local function look(roster: Roster): boolean
 	if require("./lib/v_move").poll(roster, function(from: string, to: string, stale_page: boolean)
 		SphereView.mode.after_folder_move(roster.ui)
 		if stale_page then require("./lib/move_keys").view(roster.ui, roster.view_state, from, to) end
-	end, function() return ctx_of(roster) end) then
+	end, function()
+		local ctx = ctx_of(roster)
+		return ctx, require("./lib/spheres_editor").view(ctx).reg
+	end) then
 		due = true
 	end
 	if probes_wanted then
@@ -4285,6 +4289,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- The draft (text, id, `sending`) is saved before the record is written:
 	-- a reload in between brings the text back with a notice, never loses it.
 	save_now(roster)
+	local input_rev, editor, open = roster.input_rev, ui.editing, C.open_pane(ui)
+	local view, sheet, page, search = ui.view, ui.sheet, ui.page, ui.search_open
+	local waiting_for_note = false
 	local function dispatch()
 		if draft.id ~= record.id then
 			Reply.move_ack(record.id, "not_sent")
@@ -4328,6 +4335,12 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 				end
 			end
 		end
+		-- The send still belongs to its draft, but the view belongs to
+		-- whichever editor the person used while the note waited.
+		if waiting_for_note and (roster.input_rev ~= input_rev or ui.editing ~= editor or (editor ~= nil and editor ~= pane)
+			or C.open_pane(ui) ~= open or ui.view ~= view or ui.sheet ~= sheet or ui.page ~= page or ui.search_open ~= search) then
+			return
+		end
 		Route.Crew.clear(ui, Search.current(roster, os.time()), pane)
 		if ui.choosing == pane then ui.choosing = nil end
 		-- Leave the field so the card has its keys again.
@@ -4340,7 +4353,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			fold_sent(roster, agent, record.id)
 		end
 	end
-	if not Reply.hold_move(roster, record, note_session, dispatch) then dispatch() end
+	waiting_for_note = Reply.hold_move(roster, record, note_session, dispatch)
+	if not waiting_for_note then dispatch() end
 end
 
 send_stopped = function(roster: Roster)
@@ -5303,7 +5317,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end)
 		return
 	end
-	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" then
+	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" or act == "move-stop-run" then
 		local move = require("./lib/v_move")
 		move.act(ctx_of(roster), act, value, move.owner(roster))
 		return
@@ -6862,6 +6876,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		closing = {},
 		sent_out = {},
 		picks = 0,
+		input_rev = 0,
 		minute = os.time() // 60,
 		frame = { reveals = {}, focus = nil },
 		frame_timer = nil,
@@ -7294,6 +7309,7 @@ tern.block.define("roster", {
 
 	key = function(roster: Roster, key: any, cx: BlockCx): boolean?
 		roster.cx = cx
+		roster.input_rev += 1
 		ViewState.cancel(roster.view_state)
 		roster.settle = nil -- newer input: a resize's deferred place must not follow it
 		if roster.excess then
@@ -7445,6 +7461,7 @@ tern.block.define("roster", {
 			end
 			return
 		end
+		roster.input_rev += 1
 		ViewState.cancel(roster.view_state)
 		roster.settle = nil
 		if roster.excess then

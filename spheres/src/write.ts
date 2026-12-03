@@ -80,72 +80,19 @@ export function pidAlive(pid: number): boolean {
 	}
 }
 
-function lockPid(lockDir: string): number | null {
-	try {
-		const n = Number.parseInt(fs.readFileSync(path.join(lockDir, "pid"), "utf8").trim(), 10);
-		return Number.isInteger(n) && n > 0 ? n : null;
-	} catch {
-		return null;
-	}
-}
+const lockHelper = path.resolve(import.meta.dir, "../../tools/spheres-write.sh");
 
-const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-// The shell writer uses the same grace period. rmdir never removes a pid that arrives meanwhile.
-function oldOwnerlessLock(lock: string): boolean {
-	try {
-		const stat = fs.lstatSync(lock);
-		return stat.isDirectory() && Date.now() - stat.mtimeMs >= 30_000 && lockPid(lock) === null;
-	} catch { return false; }
-}
-
-function reapOwnerlessLock(lock: string): boolean {
-	if (!oldOwnerlessLock(lock)) return false;
-	try { fs.rmdirSync(lock); return true; }
-	catch { return false; }
-}
-
-/**
- * Reap a dead or abandoned lock. A second lock (`.break`) guards the re-check so a writer
- * acting on an old reading cannot remove a lock another writer took meanwhile.
- * Respect a fresh ownerless `.break` just as we respect a fresh ownerless main lock.
- */
-function breakStale(lockDir: string, deadPid: number | null): boolean {
-	const brk = `${lockDir}.break`;
-	try { fs.mkdirSync(brk); }
-	catch (e) {
-		if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-		const holder = lockPid(brk);
-		if (holder !== null && !pidAlive(holder)) fs.rmSync(brk, { recursive: true, force: true });
-		else if (holder === null) reapOwnerlessLock(brk);
-		return false;
-	}
-	try {
-		fs.writeFileSync(path.join(brk, "pid"), `${process.pid}\n`);
-		if (deadPid === null) return reapOwnerlessLock(lockDir);
-		if (lockPid(lockDir) !== deadPid) return false;
-		fs.rmSync(lockDir, { recursive: true, force: true });
-		return true;
-	} finally {
-		fs.rmSync(brk, { recursive: true, force: true });
-	}
-}
-
-/** CONTRACT §5 lock. A fresh ownerless lock may be between mkdir and the pid write. */
+/** CONTRACT §5 lock. Use the same atomic owner publication and reaping as the shell writer. */
 export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number } = {}): T {
-	const deadline = Date.now() + (opts.timeoutMs ?? 2000);
+	const timeout = Math.max(0, opts.timeoutMs ?? 2000);
 	fs.mkdirSync(path.dirname(lockDir), { recursive: true });
-	for (;;) {
-		try { fs.mkdirSync(lockDir); break; }
-		catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
-		const pid = lockPid(lockDir);
-		if ((pid === null ? oldOwnerlessLock(lockDir) : !pidAlive(pid)) && breakStale(lockDir, pid)) continue;
-		if (Date.now() >= deadline)
-			throw new Refused("lock-busy", `the spheres file is locked by ${pid === null ? "another program" : `process ${pid}`} (${lockDir})`);
-		sleep(50);
+	const acquired = Bun.spawnSync(["/bin/sh", lockHelper, "--lock", lockDir, String(process.pid), String(timeout)]);
+	if (acquired.exitCode === 3) {
+		const pid = acquired.stdout.toString().trim();
+		throw new Refused("lock-busy", `the spheres file is locked by ${pid && pid !== "?" ? `process ${pid}` : "another program"} (${lockDir})`);
 	}
+	if (acquired.exitCode !== 0) throw new Error(acquired.stderr.toString().trim() || `Could not lock ${lockDir}`);
 	try {
-		fs.writeFileSync(path.join(lockDir, "pid"), `${process.pid}\n`);
 		const out = fn();
 		if (out instanceof Promise) throw new TypeError("withLock takes a synchronous function");
 		return out;
@@ -194,4 +141,6 @@ export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw
 }
 
 /** Exported for tests only. */
-export const breakStaleForTest = breakStale;
+export function breakStaleForTest(lockDir: string, deadPid: number): boolean {
+	return Bun.spawnSync(["/bin/sh", lockHelper, "--lock", lockDir, String(process.pid), "200", String(deadPid)]).exitCode === 0;
+}

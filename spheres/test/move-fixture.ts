@@ -35,6 +35,16 @@ if [ -n "$MOVE_RELEASE" ]; then while [ ! -f "$MOVE_RELEASE" ]; do sleep .03; do
 case "$MOVE_OUTCOME" in
   refused) echo 'busy session' >&2; exit 9 ;;
   unknown) mv "$2" "$3"; touch "$3/.project-move-incomplete.json"; exit 9 ;;
+  session-marker)
+    mv "$2" "$3" && mkdir -p "$PI_CODING_AGENT_DIR/sessions" &&
+      touch "$PI_CODING_AGENT_DIR/sessions/.project-move-incomplete.json" &&
+      printf '%s\\n' "$3"
+    exit $? ;;
+  pinned-profile)
+    if [ "$PI_CODING_AGENT_DIR" != "$MOVE_EXPECT_AGENT_DIR" ] || [ "\${OMP_PROFILE+x}" = x ]; then
+      echo 'omp did not receive exactly the planned agent directory' >&2
+      exit 42
+    fi ;;
   wrong) mv "$2" "$3"; echo '/wrong'; exit 0 ;;
   gone) exit 0 ;;
 esac
@@ -49,6 +59,7 @@ mv "$2" "$3" && printf '%s\n' "$3"
 		WORKON_HOME: path.join(home, "data/virtualenvs"), POETRY_VIRTUALENVS_PATH: path.join(home, "cache/pypoetry/virtualenvs"),
 		DIRENV_CONFIG: path.join(config, "direnv"), MISE_STATE_DIR: path.join(home, "state/mise"), MISE_CACHE_DIR: path.join(home, "cache/mise"),
 		MISE_TRUSTED_CONFIG_PATHS: undefined, SIMUL_MOVE_TEST_CRASH: undefined,
+		VIRTUAL_ENV: undefined, PYTHONUSERBASE: undefined,
 		GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
 	function cmd(args: string[], input?: object, extra?: NodeJS.ProcessEnv) {
 		return spawnSync(process.execPath, [cli, "move", ...args, "--json"], { encoding: "utf8", timeout: 5000, env: { ...env, ...extra }, input: input && JSON.stringify(input) });

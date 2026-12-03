@@ -1,5 +1,5 @@
 #!/bin/sh
-# The spheres writer and migration share the v1 directory/pid/.break protocol.
+# The shell, Bun writer, and migration use the same directory lock implementation.
 # Usage: spheres-write.sh REG LOCK TMP present|absent (stdin: prior text)
 #        spheres-write.sh --migrate REG LEGACY1 LEGACY2
 #        spheres-write.sh --folders|--markers (stdin: NUL-separated paths)
@@ -53,58 +53,145 @@ pid_in() {
 	case $p in '' | *[!0-9]*) echo ;; *) echo "$p" ;; esac
 }
 
-alive() {
-	kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1
-}
+# The populated directory appears in one exclusive rename. A kernel guard on the parent
+# serializes reapers without leaving a file that can itself become an abandoned lock.
+spheres_lock() {
+	perl -MErrno=EEXIST,ENOTEMPTY,ESRCH -MFcntl=:flock -MFile::Basename=dirname -MFile::Path=remove_tree -MFile::Temp=tempdir -MPOSIX=uname -MTime::HiRes=time,sleep -e '
+		use strict;
+		use warnings;
+		my ($lock, $owner, $timeout, $expected) = @ARGV;
+		my @staging;
+		END { remove_tree($_) for @staging; }
 
-# The Bun writer uses the same grace period. A fresh empty lock may still be acquiring a pid.
-old_ownerless_lock() {
-	[ -z "$(pid_in "$1")" ] &&
-		perl -e 'my @s = lstat $ARGV[0]; exit(!(@s && -d _ && time() - $s[9] >= 30))' -- "$1"
-}
+		sub read_one {
+			my ($file) = @_;
+			open my $fh, "<", $file or return undef;
+			my $v = <$fh>;
+			return undef unless defined $v;
+			$v =~ s/^\s+|\s+$//g;
+			return length($v) ? $v : undef;
+		}
+		sub start_time {
+			my ($pid) = @_;
+			if ($^O eq "linux") {
+				my $s = read_one("/proc/$pid/stat");
+				my $boot = read_one("/proc/sys/kernel/random/boot_id");
+				return undef unless defined($s) && defined($boot) && $s =~ /^\d+\s+\(.*\)\s+(.*)$/s;
+				my @f = split / +/, $1;
+				return defined($f[19]) ? "$boot:$f[19]" : undef;
+			}
+			local $ENV{LC_ALL} = "C";
+			local $ENV{TZ} = "UTC0";
+			open my $ps, "-|", "/bin/ps", "-p", $pid, "-o", "lstart=" or return undef;
+			my $start = <$ps>;
+			close $ps or return undef;
+			return undef unless defined $start;
+			$start =~ s/^\s+|\s+$//g;
+			return length($start) ? $start : undef;
+		}
+		sub lock_state {
+			my ($file) = @_;
+			my @s = lstat $file;
+			return (undef, 0) unless @s && -d _;
+			my $pid = read_one("$file/pid");
+			if (defined($pid) && $pid =~ /^[1-9]\d{0,9}$/ && $pid <= 2147483647) {
+				return ($pid, 1) if !kill(0, $pid) && $! == ESRCH;
+				my $saved = read_one("$file/start");
+				my $start = defined($saved) ? start_time($pid) : undef;
+				return ($pid, defined($start) && $start ne $saved);
+			}
+			# Older writers could leave an empty directory or pid file. Keep the grace period.
+			return (undef, 0) if defined($pid) || time() - $s[9] < 600;
+			opendir my $dir, $file or return (undef, 0);
+			for my $part (readdir $dir) {
+				next if $part eq "." || $part eq "..";
+				return (undef, 0) unless $part eq "pid";
+				my @p = lstat "$file/pid";
+				return (undef, 0) unless @p && -f _ && !$p[7] && time() - $p[9] >= 600;
+			}
+			return (undef, 1);
+		}
+		sub stage {
+			my ($file, $start) = @_;
+			my $dir = tempdir(".spheres-lock.XXXXXXXX", DIR => dirname($file));
+			push @staging, $dir;
+			for my $entry (["pid", $owner], ["start", $start]) {
+				open my $fh, ">", "$dir/$entry->[0]" or die "stage $file: $!";
+				print {$fh} "$entry->[1]\n";
+				close $fh or die "stage $file: $!";
+			}
+			return $dir;
+		}
+		sub publish {
+			my ($stage, $file) = @_;
+			# renameatx_np(RENAME_EXCL) and renameat2(RENAME_NOREPLACE) also protect a fresh legacy empty lock.
+			my $arch = (uname())[4];
+			my ($number, $cwd, $flag) = $^O eq "darwin" ? (488, -2, 4)
+				: $^O eq "linux" && $arch eq "x86_64" ? (316, -100, 1)
+				: $^O eq "linux" && $arch eq "aarch64" ? (276, -100, 1) : ();
+			die "exclusive lock publication is not supported on $^O/$arch\n" unless defined $number;
+			return 1 if syscall($number, $cwd, $stage, $cwd, $file, $flag) == 0;
+			return 0 if $! == EEXIST || $! == ENOTEMPTY;
+			die "could not publish $file: $!\n";
+		}
+		sub reap {
+			my ($start, $expected) = @_;
+			my $breaker = "$lock.break";
+			if (-e $breaker || -l $breaker) {
+				my (undef, $dead) = lock_state($breaker);
+				return 0 unless $dead;
+				remove_tree($breaker);
+			}
+			return 0 unless publish(stage($breaker, $start), $breaker);
+			my ($pid, $dead) = lock_state($lock);
+			my $removed = 0;
+			if ($dead && (!defined($expected) || (defined($pid) && $pid eq $expected))) {
+				remove_tree($lock);
+				$removed = !-e $lock && !-l $lock;
+			}
+			remove_tree($breaker);
+			return $removed;
+		}
 
-reap_ownerless_lock() {
-	old_ownerless_lock "$1" && rmdir "$1" 2>/dev/null
-}
-
-# Removes LOCK when it is still old and empty, or its pid is still the dead one read before ($1).
-break_stale() {
-	if ! mkdir "$lock.break" 2>/dev/null; then
-		h=$(pid_in "$lock.break")
-		[ -n "$h" ] && ! alive "$h" && rm -rf "$lock.break"
-		[ -n "$h" ] || reap_ownerless_lock "$lock.break"
-		return 1
-	fi
-	echo $$ >"$lock.break/pid"
-	r=1
-	if [ -z "$1" ]; then
-		reap_ownerless_lock "$lock" && r=0
-	elif [ "$(pid_in "$lock")" = "$1" ]; then
-		rm -rf "$lock" && r=0
-	fi
-	rm -rf "$lock.break"
-	return $r
+		my $start = start_time($owner);
+		die "could not identify the lock owner\n" unless defined $start;
+		my $stage = defined($expected) ? undef : stage($lock, $start);
+		if (defined $stage && defined(my $gate = $ENV{SIMUL_SPHERES_LOCK_TEST_GATE})) {
+			open my $ready, ">", "$gate/staged" or die $!;
+			print {$ready} "$stage\n";
+			close $ready;
+			my $until = time() + 5;
+			until (-e "$gate/publish") { die "lock test gate timed out\n" if time() >= $until; sleep 0.01; }
+		}
+		open my $guard, "<", dirname($lock) or die "lock directory: $!\n";
+		my $until = time() + $timeout / 1000;
+		my $holder;
+		while (1) {
+			if (flock($guard, LOCK_EX | LOCK_NB)) {
+				if (defined $expected) {
+					my ($pid, $dead) = lock_state($lock);
+					exit($dead && defined($pid) && $pid eq $expected && reap($start, $expected) ? 0 : 3);
+				}
+				exit 0 if publish($stage, $lock);
+				my $dead;
+				($holder, $dead) = lock_state($lock);
+				exit 0 if $dead && reap($start, $holder) && publish($stage, $lock);
+				flock($guard, LOCK_UN) or die "unlock directory: $!\n";
+			}
+			if (time() >= $until) { print(($holder // "?"), "\n"); exit 3; }
+			sleep 0.05;
+		}
+	' -- "$@"
 }
 
 acquire() {
-	tries=0
-	while ! mkdir "$lock" 2>/dev/null; do
-		[ -d "${lock%/*}" ] || fail 1 "no folder ${lock%/*}"
-		p=$(pid_in "$lock")
-		if [ -n "$p" ]; then
-			if ! alive "$p" && break_stale "$p"; then continue; fi
-		elif old_ownerless_lock "$lock" && break_stale ""; then
-			continue
-		fi
-		tries=$((tries + 1))
-		[ "$tries" -ge 20 ] && fail 3 "${p:-?}"
-		sleep 0.1
-	done
-	if ! echo $$ >"$lock/pid"; then
-		rmdir "$lock"
-		fail 1 "could not write $lock/pid"
-	fi
-	held="$1 $held"
+	result=$(spheres_lock "$lock" "$$" 2000)
+	status=$?
+	case $status in
+		0) held="$1 $held" ;;
+		3) fail 3 "$result" ;;
+		*) fail 1 "could not lock $lock" ;;
+	esac
 }
 
 source_path() {
@@ -113,6 +200,12 @@ source_path() {
 		if [ -e "$target" ]; then printf '%s\n' "$target"; fi
 	fi
 }
+
+if [ "$1" = --lock ]; then
+	shift
+	spheres_lock "$@"
+	exit $?
+fi
 
 if [ "$1" = --resolve ]; then
 	resolve_path "$2"

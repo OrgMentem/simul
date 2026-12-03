@@ -7,6 +7,7 @@ local Editor = require("../../lib/spheres_editor")
 local Reply = require("../../lib/reply")
 local Notes = require("../../lib/move_notes")
 local Search = require("../../lib/move_search")
+local Spheres = require("../../lib/spheres")
 local U = require("../../lib/ui")
 local sample = require("../samples/model")
 local Cases = {}
@@ -25,6 +26,7 @@ function Cases.run(R)
 	roster.ui.page = { name = "ledger-app", passing = true }
 	local list = {}
 	local state = { records = {} }
+	local live_offer, live_state = Move.run.offer, Move.run.state
 	Move.run.offer = function(offer) offer.agents, offer.exists = list, H.files[to] ~= nil; return offer end
 	Move.run.state = function() return state end
 	Move.run.open = function(offer)
@@ -50,6 +52,10 @@ function Cases.run(R)
 	has(page(), "Its agent stops and resumes there: Fix it")
 	tap("page-mv-open", to)
 	local function sheet() return Move.sheet(R.ctx(roster), Editor.home, Move.owner(roster)) end
+	local reopened = R.init(H.cx, nil)
+	R.adopt(reopened, sample.list, os.time())
+	assert(reopened.ui.gen ~= roster.ui.gen)
+	assert(Move.sheet(R.ctx(reopened), Editor.home, Move.owner(reopened)), "reload keeps this roster's sheet")
 	assert(Move.sheet(R.ctx(roster), Editor.home, "other-roster") == nil, "U6: only the owner sees the sheet")
 	local confirmed
 	Move.run.confirm = function(digest, generation) confirmed = digest .. ":" .. generation end
@@ -78,11 +84,46 @@ function Cases.run(R)
 	has(preview, "Dev server")
 	has(preview, "Simul stops it and starts it again in " .. to .. "/api")
 	has_button(preview, "go", "move-confirm=preview:plan")
+	local stopped
+	Move.run.stop_run = function(generation, id) stopped = generation .. ":" .. id end
+	r.manual = {{ kind = "run-stop", id = "run-stop:dev", run = "dev", todo = "Stop Dev server yourself" }}
+	local stopped_preview = sheet()
+	has(stopped_preview, "Stop Dev server yourself")
+	has_button(stopped_preview, "go", nil)
+	has_button(stopped_preview, "stop", "move-stop-run=preview:dev")
+	Move.act(R.ctx(roster), "move-stop-run", "preview:dev", "other-roster")
+	tap("move-stop-run", "old-generation:dev")
+	tap("move-stop-run", "preview:other")
+	assert(stopped == nil)
+	tap("move-stop-run", "preview:dev")
+	assert(stopped == "preview:dev")
+	r.manual = nil
 	list[1].state = "working"
 	has(page(), "Move folder when it finishes")
 	has_button(sheet(), "go", "move-wait=preview:plan")
 	state.sheet, state.active, r.phase = nil, r, "waiting"
 	state.records = { r }
+	local fresh = table.clone(sample.list)
+	fresh.places = table.clone(fresh.places or {})
+	table.insert(fresh.places, { name = "new-project", cwd = "/work/new-project" })
+	fresh.agents = table.clone(fresh.agents)
+	fresh.agents[1] = table.clone(fresh.agents[1])
+	fresh.agents[1].cache = { tone = "cold" }
+	local waiting_roster = R.init(H.cx, nil)
+	local refreshed = false
+	Move.run.publish_projects = function(owner, paths, _, costs)
+		assert(owner == r.owner and table.find(paths, "/work/new-project"), "reload publishes the current project list")
+		assert(costs[tostring(fresh.agents[1].pane)].text == "cold", "wait includes current displayed costs")
+		refreshed = true
+	end
+	local function poll_wait()
+		Move.poll(waiting_roster, function() end, function() return R.ctx(waiting_roster) end)
+	end
+	poll_wait()
+	assert(not refreshed, "reload cannot replace the wait's snapshot before its list loads")
+	R.adopt(waiting_roster, fresh, os.time())
+	poll_wait()
+	assert(refreshed, "the same pane owns the wait after a reload")
 	has(page(), "Its folder moves to " .. to .. " when its agent finishes")
 	has_button(page(), "f1", "move-cancel=preview")
 	local cancelled
@@ -149,6 +190,94 @@ function Cases.run(R)
 	assert(state.sheet == nil, "U9: an act naming a different folder must not open a sheet")
 	tap("page-mv-open", "/acme/ledger-mirror")
 	assert(state.sheet and state.sheet.from == alternate)
+
+	-- The board and the page agree on the repository, not the live cwd.
+	do
+		local saved_view, saved_offer, saved_open, saved_publish = Editor.view, Move.run.offer, Move.run.open, Move.run.publish_projects
+		local raw = string.format('{"version":2,"spheres":[{"name":"acme","projects_folder":"/acme"}],"placements":{%q:"acme"}}', from)
+		local reg = Spheres.read(raw, "/test")
+		Editor.view = function() return { reg = reg, text = raw, exists = true, writable = true } end
+		Move.run.offer = live_offer
+		Move.run.publish_projects = function() end
+		H.values.spheres_tour_seen_v1 = 1
+		H.files[from .. "/.git"] = ""
+		local worktree = "/work/ledger-linked"
+		H.files[worktree .. "/.git"] = "gitdir: " .. from .. "/.git/worktrees/ledger-linked\n"
+		H.files[from .. "/.git/worktrees/ledger-linked/commondir"] = "../..\n"
+		local outside_git = from .. "/notes"
+		local nested_git = from .. "/vendor"
+		H.files[nested_git .. "/.git"] = ""
+		for _, anchor in { from .. "/docs", worktree .. "/docs", nested_git .. "/test", outside_git } do
+			if anchor == outside_git then H.files[from .. "/.git"] = nil end
+			local nested = R.init(H.cx, nil)
+			local scene = table.clone(sample.list)
+			local agent = table.clone(scene.agents[1])
+			agent.project, agent.cwd, agent.home, agent.state, agent.title = "ledger-app", anchor, nil, "idle", "Write docs"
+			scene.agents, scene.places = { agent }, {}
+			R.adopt(nested, scene, os.time())
+			local at = function(act, value) R.perform(nested, act, value, nil, nil) end
+			local nested_page = function() return Page.render(R.ctx(nested)) end
+			H.values.folder_move_inventory_v1 = { main = { at = H.clock, agents = { agent } } }
+			local planned
+			Move.run.open = function(offer) planned = offer end
+			assert(Page.project(R.ctx(nested), "ledger-app").cwd == anchor)
+			at("page-open", "ledger-app")
+			if anchor == nested_git .. "/test" then
+				assert(not string.find(Fake.text(nested_page()), "Its folder is outside", 1, true), "a separate nested repository cannot move its ancestor")
+				at("sph:open", nil)
+				assert(not Fake.by_key(R.render(nested, R.ctx(nested)), "folder-move"))
+				continue
+			end
+			has(nested_page(), "Its folder is outside the projects folder of acme")
+			has_button(nested_page(), "f1", "page-mv-open=" .. to)
+			if anchor == from .. "/docs" then has(nested_page(), "Its agent stops and resumes there: Write docs") end
+			at("page-mv-open", to)
+			assert(planned and planned.from == from and table.find(planned.projects, from), "the plan uses the root")
+			at("sph:open", nil)
+			local board = R.render(nested, R.ctx(nested))
+			local bulb = Fake.by_key(board, "folder-move")
+			assert(bulb and Fake.act(bulb) == "page-move-at=" .. #"ledger-app" .. ":ledger-app" .. from)
+			at("page-move-at", #"ledger-app" .. ":ledger-app" .. from)
+			assert(Move.target(nested.ui.page) == from, "Checks accepts the bulb's root even if no agent runs there")
+			has_button(nested_page(), "f1", "page-mv-open=" .. to)
+		end
+		Editor.view, Move.run.offer, Move.run.open, Move.run.publish_projects = saved_view, saved_offer, saved_open, saved_publish
+		H.values.folder_move_inventory_v1 = nil
+	end
+
+	-- The public view reads the plan from kv, where Tern protects decoded
+	-- JSON tables, including every array and record nested in the plan.
+	do
+		local function decoded(v)
+			if type(v) ~= "table" then return v end
+			local row = {}
+			for key, cell in v do row[key] = decoded(cell) end
+			return setmetatable(row, { __metatable = "Tern JSON" })
+		end
+		local fake_state = Move.run.state
+		H.values[Move.run.KEY] = { sheet = {
+			phase = "planned", owner = Move.owner(roster), generation = "cli", digest = "disk-consent",
+			from = from, to = to,
+			agents = decoded({ { pane = 33, title = "Write docs", state = "idle" } }),
+			plan = decoded({
+				version = 1, id = "disk-plan", from = from, to = to, refuse = H.tern.json.null, sync = {},
+				changes = {
+					{ id = "omp", kind = "omp_mv" },
+					{ id = "wt", kind = "worktree", path = "/work/ledger-linked" },
+					{ id = "sphere", kind = "spheres_file", file = "/test/.config/simul/spheres.json" },
+				},
+				manual = {}, found = {}, searched = { complete = true, roots = { from } },
+			}),
+		} }
+		Move.run.state = live_state
+		local preview = sheet()
+		has(preview, "omp sessions and history")
+		has(preview, "git worktree repair")
+		has(preview, "Write docs")
+		has_button(preview, "go", "move-confirm=cli:disk-consent")
+		Move.run.state = fake_state
+		H.values[Move.run.KEY] = nil
+	end
 
 	-- A recheck can retain a newer hit that did not come from the original plan.
 	local check = Search.merge({ from = from, to = to, check = {
@@ -236,6 +365,67 @@ function Cases.run(R)
 	assert(Reply.hold_move(a, next_note, next_session, dispatch))
 	Notes.tick(H.tern)
 	assert(Reply.poll_moves(a) and next_note.payload.text == note .. "\n\nNext prompt", "U2: a prompt without the note does not consume it")
+
+	H.values.folder_move_notes_v1.session.id = "closed-roster"
+	local closed, closed_session = action("No dispatch")
+	assert(Notes.request(H.tern, closed.id, closed_session))
+	Notes.tick(H.tern)
+	assert(Notes.decision(H.tern, closed.id) == note)
+	local spool_write = fs.write
+	fs.write = function(path, text)
+		if path == root .. "/included/" .. closed.id then Notes.tick(H.tern, os.time() + 6) end
+		spool_write(path, text)
+	end
+	assert(not Notes.include(H.tern, closed.id, note) and Notes.decision(H.tern, closed.id) == nil,
+		"expiry wins if the roster wakes after reading an abandoned grant")
+	fs.write = spool_write
+	local resumed, resumed_session = action("Can send again")
+	assert(Reply.hold_move(a, resumed, resumed_session, dispatch))
+	Notes.tick(H.tern)
+	assert(Reply.poll_moves(a) and resumed.payload.text == note .. "\n\nCan send again")
+	Reply.move_ack(resumed.id, "unconfirmed")
+	Notes.tick(H.tern, os.time() + 6)
+	assert(Reply.move_wire(resumed.id, "Can send again") == resumed.payload.text, "the wire stays available to recall")
+	local unsure, unsure_session = action("Do not claim twice")
+	assert(Notes.request(H.tern, unsure.id, unsure_session))
+	Notes.tick(H.tern)
+	assert(Notes.decision(H.tern, unsure.id) == nil, "uncertain delivery retains the slot past its expiry")
+
+	-- A delayed field send still dispatches after focus or new input, but it
+	-- does not close the editor, move focus, or fold the card.
+	for _, change in { "other editor", "new input", "same editor" } do
+		local phone = table.clone(H.cx)
+		phone.cols, phone.rows = 45, 26
+		local send_roster = R.init(phone, nil)
+		local scene = table.clone(sample.list)
+		scene.at = os.time()
+		scene.agents = table.clone(scene.agents)
+		local agent = table.clone(scene.agents[1])
+		agent.state, agent.dialog, agent.cache, agent.omp_session = "idle", nil, nil, "session"
+		scene.agents[1] = agent
+		R.adopt(send_roster, scene, os.time())
+		local send_ui = send_roster.ui
+		send_ui.open, send_ui.editing = agent.pane, agent.pane
+		local typed = Reply.draft(send_ui, agent, os.time())
+		typed.buf.text, typed.buf.cursor = "Keep the keyboard", #"Keep the keyboard"
+		H.values.folder_move_notes_v1.session.id = change
+		R.send(send_roster, agent.pane, nil, nil)
+		assert(#send_roster.outbox == 0 and typed.state == "sending", "the field send waits for its note")
+		if change == "other editor" then
+			send_ui.open, send_ui.editing = scene.agents[2].pane, scene.agents[2].pane
+		elseif change == "new input" then
+			H.block.key(send_roster, { name = "right" }, phone)
+			assert(send_ui.editing == agent.pane, "the new input stays in the editor")
+		end
+		local pending_editor, pending_open, focus = send_ui.editing, send_ui.open, send_roster.frame.focus
+		Notes.tick(H.tern)
+		assert(Reply.poll_moves(send_roster) and #send_roster.outbox == 1)
+		if change == "same editor" then assert(send_ui.editing == nil, "the original editor still closes")
+		else
+			assert(send_ui.editing == pending_editor and send_ui.open == pending_open and send_roster.frame.focus == focus,
+				"a deferred send cannot change a newer editor or its keyboard focus: " .. change)
+		end
+	end
 	print("ok move roster: offer, owned preview, wait, recovery, follow-up, folder identity, Undo and note reservations")
 end
 return Cases

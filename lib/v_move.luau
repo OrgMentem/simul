@@ -3,15 +3,19 @@ local U = require("./ui")
 local S = require("./spheres")
 local Model = require("./model")
 local canon = require("./probe").canon
+local Kv = require("./kv")
 local Cold = require("./cold")
 local Info = require("./info")
 local R = require("./folder_move")
 local V = { run = R }
 local views = setmetatable({}, { __mode = "k" })
 local pages = setmetatable({}, { __mode = "k" })
+local git_roots, git_sample = {}, -1
+local root_facts = { home = "", markers = {} }
 
 function V.owner(roster)
-	return tostring(roster.pane) .. "." .. roster.ui.gen
+	-- Tern keeps the block's pane number when its roster VM reloads.
+	return tostring(roster.pane)
 end
 
 function V.owned_sheet(owner)
@@ -58,7 +62,8 @@ function V.poll(roster, on_move, context)
 	local owner = V.owner(roster)
 	if context and ((state.sheet and state.sheet.owner == owner)
 		or (state.active and state.active.owner == owner and state.active.phase == "waiting")) then
-		V.publish(context(), owner)
+		local ctx, reg = context()
+		V.publish(ctx, owner, reg)
 	end
 	local visible = ui.page ~= nil or (state.sheet and state.sheet.owner == owner)
 	local signature = if visible then tern.json.encode(state) else nil
@@ -91,10 +96,8 @@ end
 local function parent(path) return string.match(path, "^(.*)/[^/]+$") end
 local function title(s) return (string.gsub(string.gsub(s or "Agent", "^[^%w]+", ""), "^%u[%u%d]*:%s*", "")) end
 
-function V.eligible(reg, cwd)
-	if not cwd or not reg then return nil end
-	local from = S.norm(cwd, reg.home)
-	if not from then return nil end
+local function placement_at(reg, from)
+	if not reg then return nil, from end
 	local placement = reg.placements[from]
 	if placement == nil then
 		local normal = canon(from)
@@ -104,6 +107,57 @@ function V.eligible(reg, cwd)
 			if placement ~= nil then from = alias end
 		end
 	end
+	return placement, from
+end
+
+-- Resolve just the Git checkout identity, without reading its remotes or
+-- markers. Edit spheres already has the primary identity of linked trees.
+local function git_root(path, counterpart)
+	if not tern then return nil end
+	local sample = math.floor(tern.now() / 1500)
+	if sample ~= git_sample then table.clear(git_roots); git_sample = sample end
+	local cached = git_roots[path]
+	if cached and cached.counterpart == counterpart then return cached.root end
+	local facts = S.project_facts(path, counterpart, tern.fs, root_facts)
+	local root = facts.project_keys[2] or facts.project_keys[1]
+	if root == path then
+		local ok, exists = pcall(tern.fs.exists, root .. "/.git")
+		if not ok or not exists then root = nil end
+	end
+	git_roots[path] = { counterpart = counterpart, root = root }
+	return root
+end
+
+function V.root(reg, cwd, counterpart)
+	local path = S.norm(cwd, if reg then reg.home else "")
+	if not path then return nil end
+	local root = git_root(path, counterpart)
+	if root then return root end
+	-- A non-Git project can also be named by a hand placement at its
+	-- folder, even when the agent starts several levels below that folder.
+	local at = path
+	while at and reg do
+		local placement, key = placement_at(reg, at)
+		if placement ~= nil then return key end
+		at = parent(at)
+	end
+	return path
+end
+
+function V.project_root(reg, project, cwd)
+	if not cwd then return nil end
+	local path = canon(cwd)
+	for _, agent in project.agents do
+		if agent.home and canon(agent.cwd) == path then
+			return V.root(reg, cwd, agent.home)
+		end
+	end
+	return V.root(reg, cwd)
+end
+
+function V.eligible(reg, cwd)
+	if not cwd or not reg then return nil end
+	local placement, from = placement_at(reg, cwd)
 	if type(placement) ~= "string" then return nil end
 	for _, sphere in reg.spheres do
 		if sphere.name ~= placement then continue end
@@ -122,10 +176,10 @@ function V.offer(reg, cwd, project)
 	return R.offer(target)
 end
 
-local function known_projects(ctx)
+local function known_projects(ctx, reg)
 	local out, rows, seen = {}, {}, {}
 	for _, project in Model.projects(ctx.raw_list or ctx.list, ctx.now, ctx.raw_repo_projects or ctx.repo_projects) do
-		local cwd = project.cwd
+		local cwd = V.project_root(reg, project, project.cwd)
 		if cwd then
 			table.insert(rows, { name = project.name, cwd = cwd, fixed = not project.repo or #project.agents > 0 })
 			if not seen[cwd] then
@@ -138,20 +192,26 @@ local function known_projects(ctx)
 	return out, rows
 end
 
-function V.publish(ctx, owner)
-	local projects, rows = known_projects(ctx)
-	R.publish_projects(owner, projects, rows)
+function V.publish(ctx, owner, reg)
+	if not (ctx.raw_list or ctx.list) then return end
+	local projects, rows = known_projects(ctx, reg)
+	R.publish_projects(owner, projects, rows, V.costs(ctx))
 end
 
 function V.costs(ctx)
-	local agents = (ctx.raw_list or ctx.list).agents
+	local list = ctx.raw_list or ctx.list
+	local agents = if list then list.agents else {}
 	local costs, catalog = {}, tern.kv.get(Cold.CATALOG_KEY)
 	for _, a in agents do
 		if Cold.cold(a, ctx.now) then
-			costs[a.pane] = { text = "cold", why = "Its cache has expired already: the restart adds nothing" }
+			costs[tostring(a.pane)] = { text = "cold", why = "Its cache has expired already: the restart adds nothing" }
 		else
-			local copy = table.clone(a)
-			copy.cache = { tone = "cold", ttl = if type(a.cache) == "table" then a.cache.ttl else nil }
+			local copy = {
+				state = a.state, parked = a.parked, undrawn = a.undrawn, compaction = a.compaction,
+				model = a.model, model_key = a.model_key, current_model = a.current_model, model_role = a.model_role,
+				context = a.context, context_tokens = a.context_tokens, context_total = a.context_total,
+				cache = { tone = "cold", ttl = if type(a.cache) == "table" then a.cache.ttl else nil },
+			}
 			if Cold.model_key(a.model_key) == nil then
 				for key, model in if type(catalog) == "table" then catalog.models or {} else {} do
 					if model.name == a.model then copy.model_key = key; break end
@@ -161,12 +221,13 @@ function V.costs(ctx)
 			if f then
 				local n = Cold.short(f.tokens)
 				local extra = f.here.price and f.here.price - f.tokens * f.here.model.cost.cacheRead / 1e6
-				costs[a.pane] = { text = if extra and extra > 0 then "+" .. Cold.money(extra) else n,
+				costs[tostring(a.pane)] = { text = if extra and extra > 0 then "+" .. Cold.money(extra) else n,
 					why = "Its next turn reads " .. n .. " tokens without the cache" }
 			end
 		end
 	end
 	R.set_costs(costs)
+	return costs
 end
 
 local function agents(list)
@@ -257,17 +318,19 @@ local function followups(r, out, short)
 				.. ". Change " .. from .. " to " .. to .. " there, show me the diff, and wait for my go-ahead."),
 		})
 	end
-	local manual = table.clone(plan.manual or {})
-	for _, m in r.manual or {} do table.insert(manual, m) end
-	for _, m in manual do
-		if not marked[m.id] then
-			local todo = m.todo or m.file
-			add("manual:" .. m.id, "hand", todo, m.why, {
-				fix_agent("Fix with agent", at, manual_brief(m, from, to, base)),
-				{ kind = "mark", label = "Mark done", target = m.id },
-			})
+	local function add_manual(rows)
+		for _, m in rows or {} do
+			if not marked[m.id] then
+				local todo = m.todo or m.file
+				add("manual:" .. m.id, "hand", todo, m.why, {
+					fix_agent("Fix with agent", at, manual_brief(m, from, to, base)),
+					{ kind = "mark", label = "Mark done", target = m.id },
+				})
+			end
 		end
 	end
+	add_manual(plan.manual)
+	add_manual(r.manual)
 	local found = plan.found or {}
 	local incomplete = plan.searched and not plan.searched.complete
 	if incomplete then
@@ -364,7 +427,7 @@ function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
 			if fix.kind == "open" then
 				V.costs(ctx)
 				local offer = V.offer(reg, cwd, project)
-				offer.projects, offer.project_rows = known_projects(ctx)
+				offer.projects, offer.project_rows = known_projects(ctx, reg)
 				offer.owner = owner
 				R.open(offer)
 			elseif fix.kind == "move-agent" then open_new(fix.at, fix.brief)
@@ -429,7 +492,7 @@ function V.sheet(ctx, home, owner)
 	if plan then
 		table.insert(body, heading("changes", "Simul changes"))
 		local ordered = { omp_mv = 1, spheres_file = 2, worktree = 3, remote = 4, link = 5 }
-		local changes = table.clone(plan.changes or {})
+		local changes = if plan.changes then Kv.shallow(plan.changes) else {}
 		table.sort(changes, function(a,b) return (ordered[a.kind] or 6) < (ordered[b.kind] or 6) end)
 		local worktrees = 0
 		for _, c in changes do if c.kind == "worktree" then worktrees += 1 end end
@@ -447,8 +510,10 @@ function V.sheet(ctx, home, owner)
 	end
 	local manual, found = if plan then plan.manual or {} else {}, if plan then plan.found or {} else {}
 	local shells = #(r.shells or {})
+	local stop_runs = 0
+	for _, m in r.manual or {} do if m.kind == "run-stop" then stop_runs += 1 end end
 	local complete = plan and plan.searched and plan.searched.complete
-	local empty = complete and #manual + #found + shells == 0
+	local empty = complete and #manual + #found + shells + stop_runs == 0
 	local left = if empty then "No other file in the folders Simul searched names " .. short(r.from) else "Left for you"
 	table.insert(body, U.div("ar-mv-row ar-mv-left", { heading("label", left), Info.mark(ctx.ui, "move-searched", "Where Simul searched", SEARCHED, { align = "end" }) }, "left"))
 	if not plan and not r.error then table.insert(body, U.wait_spinner("Checking the folder move")) end
@@ -457,6 +522,12 @@ function V.sheet(ctx, home, owner)
 		local text, tool = manual_label(m, r.from, short)
 		table.insert(body, row("m-" .. i, "hand", text, U.text("ar-mv-tail", tool, "tool")))
 		if m.why then table.insert(body, detail("why-" .. i, m.why)) end
+	end
+	for i, m in r.manual or {} do
+		if m.kind ~= "run-stop" then continue end
+		local act = "move-stop-run=" .. r.generation .. ":" .. m.run
+		table.insert(body, row("stop-run-" .. i, "terminal", m.todo, U.button("stop", "Stop", act, { title = m.todo })))
+		if m.why then table.insert(body, detail("stop-why-" .. i, m.why)) end
 	end
 	for i, f in found do table.insert(body, row("f-" .. i, "hand", short(f.file), U.text("ar-mv-tail", U.plural(f.lines, "line", "lines"), "lines"))) end
 	if shells > 0 then
@@ -469,7 +540,7 @@ function V.sheet(ctx, home, owner)
 			elseif refusal then "Simul cannot move this folder: " .. refusal else r.error
 		table.insert(body, detail("error", why))
 	end
-	local go = if plan and r.digest and not r.error and not refusal and #asking == 0 then "move-" .. (if wait then "wait" else "confirm") .. "=" .. r.generation .. ":" .. r.digest else nil
+	local go = if plan and r.digest and not r.error and not refusal and #asking == 0 and stop_runs == 0 then "move-" .. (if wait then "wait" else "confirm") .. "=" .. r.generation .. ":" .. r.digest else nil
 	local cancel = "move-cancel=" .. r.generation
 	local panel = Sheets.panel(ctx, "move-folder", "folder-open", label, short(r.to),
 		U.keep_scroll("ar-sheet-b ar-mv-body", body, "body"),
@@ -489,6 +560,13 @@ function V.act(ctx, act, value, owner)
 		if (sheet and sheet.owner == owner and sheet.generation == value)
 			or (state.active and state.active.phase == "waiting" and state.active.generation == value) then
 			R.cancel(value)
+		end
+	elseif act == "move-stop-run" then
+		local generation, id = string.match(value or "", "^([^:]+):(.+)$")
+		if sheet and sheet.owner == owner and generation == sheet.generation then
+			for _, m in sheet.manual or {} do
+				if m.kind == "run-stop" and m.run == id then R.stop_run(generation, id); break end
+			end
 		end
 	elseif act == "move-confirm" or act == "move-wait" then
 		local generation, digest = string.match(value or "", "^([^:]+):(.+)$")

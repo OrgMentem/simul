@@ -2,10 +2,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
 import { files, isUnder, normalize } from "../paths.ts";
-import { array, isMap, spheresFileFrom, type Raw } from "../spheres-file.ts";
+import { array, isMap, parseSpheresFile, spheresFileFrom, type Raw } from "../spheres-file.ts";
 import { which } from "../which.ts";
 import { linkTarget, readForWrite, withLock, writeJsonAtomic } from "../write.ts";
-import { type Budget, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile } from "./common.ts";
+import { type Budget, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
 
 function operands(raw: Raw, from: string, to: string, knownPlacements: Set<string>, names: Set<string>): SphereOperands {
 	const h = home(), placements: SphereOperands["placements"] = Object.create(null), folders: SphereOperands["folders"] = Object.create(null);
@@ -21,6 +21,17 @@ function operands(raw: Raw, from: string, to: string, knownPlacements: Set<strin
 		if (Object.hasOwn(sphere, "auto_adds")) part.auto_adds = sphere.auto_adds;
 	}
 	return { placements, folders };
+}
+
+export function sphereContextMatches(plan: Plan): boolean {
+	if (plan.sphere === null) return true;
+	if (plan.projects_folder === null) return false;
+	try {
+		const h = home(), live = canonicalSpheresFile(parseSpheresFile(text(linkTarget(files().spheresFile)), h));
+		if (!live.present || live.placements[plan.from] !== plan.sphere) return false;
+		const folder = live.spheres.find(sphere => sphere.name === plan.sphere)?.projects_folder;
+		return folder === canonicalPath(plan.projects_folder) && folder === path.dirname(plan.to);
+	} catch { return false; }
 }
 
 export function sphereChange(from: string, to: string, budget: Budget): SpheresChange | null {

@@ -7,7 +7,7 @@ import { files, isUnder } from "../paths.ts";
 import { type Change, type Identity, type LinkChange, type Plan, digest, dirIdentity, endpoints, envPath, lstat, ompProfile, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
-import { applySpheres } from "./spheres.ts";
+import { applySpheres, sphereContextMatches } from "./spheres.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 export interface Result {
@@ -141,8 +141,10 @@ function save(file: string, value: unknown) {
 }
 
 const markerName = ".project-move-incomplete.json";
+// omp mv uses getAgentDir()/sessions, including when PI_CODING_AGENT_DIR or OMP_PROFILE selects the agent dir.
+const sessionMarker = (profile: string) => path.join(profile, "sessions", markerName);
 function markerFor(plan: Pick<Plan, "from" | "to" | "omp_profile">) {
-	const paths = [path.join(plan.to, markerName), path.join(plan.from, markerName), path.join(plan.omp_profile, markerName)];
+	const paths = [sessionMarker(plan.omp_profile), path.join(plan.to, markerName), path.join(plan.from, markerName)];
 	return paths.find(p => lstat(p)) ?? null;
 }
 
@@ -196,12 +198,18 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 	} else if (!(process.env.SIMUL_OMP_BIN || Bun.which("omp"))) {
 		journal.outcome = "refused";
 		journal.refused = "omp is not on PATH";
+	} else if (!sphereContextMatches(plan)) {
+		journal.outcome = "refused";
+		journal.refused = "stale_destination";
 	} else {
 		hook("before:omp");
 		journal.intent = { source, parent, profile: plan.omp_profile, started: Date.now() };
 		save(file, journal);
 		hook("before-launch:omp");
-		const r = run([process.env.SIMUL_OMP_BIN || "omp", "mv", from, to], 180_000, { cwd: path.dirname(file), fd: lock });
+		// ompProfile already applied named-profile precedence. Pass that exact agent dir to the child.
+		const env: NodeJS.ProcessEnv = { ...process.env, PI_CODING_AGENT_DIR: plan.omp_profile };
+		delete env.OMP_PROFILE;
+		const r = run([process.env.SIMUL_OMP_BIN || "omp", "mv", from, to], 180_000, { cwd: path.dirname(file), fd: lock, env });
 		hook("after-side-effect:omp");
 		const sourceNow = dirIdentity(from), destNow = dirIdentity(to), incomplete = markerFor(plan);
 		const sameParent = canonicalPath(path.dirname(to)) === path.dirname(to) && sameIdentity(parent, dirIdentity(path.dirname(to)));
@@ -278,17 +286,13 @@ function repair(plan: Plan, file: string, j: Journal, only: Set<string>) {
 	return j;
 }
 
-export function recoverMove(id: string): Result {
+export function recoverMove(id: string): Result | { version: 1; exec_id: string; busy: true } {
 	const file = journalFile(id);
-	return withMoveLock(file, () => {
+	return withMoveLock<Result | { version: 1; exec_id: string; busy: true }>(file, () => {
 		const j = readJournal(file);
 		if (j?.outcome !== "success") throw new Error("Recovery requires a confirmed omp move");
 		return repair(storedMovePlan(id), file, j, new Set());
-	}, () => {
-		const j = readJournal(file);
-		if (!j) throw new Error("The moves lock is busy");
-		return { ...j, refused: "moves_locked" };
-	});
+	}, () => ({ version: 1, exec_id: id, busy: true }));
 }
 
 export function applyMove(plan: Plan, id: string, only: string[], givenJournal?: string): Result {
@@ -297,7 +301,7 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 		throw new Error(`The move journal must be ${file}`);
 	if (isUnder(dir, plan.from) || isUnder(dir, plan.to)) throw new Error("The move journal must be outside both folders");
 	const { from, to } = plan, fresh: Journal = { version: 1, id: plan.id, exec_id: id, from, to,
-		marker: path.join(to, markerName), pid: process.pid, started: Math.floor(performance.timeOrigin), omp_profile: plan.omp_profile,
+		marker: sessionMarker(plan.omp_profile), pid: process.pid, started: Math.floor(performance.timeOrigin), omp_profile: plan.omp_profile,
 		moved: false, refused: null, outcome: "pending", done: [], failed: [], steps: plan.changes.filter(c => c.kind !== "omp_mv").map(c => c.id) };
 	const selected = new Set(only);
 	for (const change of selected) {

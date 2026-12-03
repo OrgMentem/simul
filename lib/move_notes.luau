@@ -5,6 +5,7 @@
 local Notes = {}
 local KEY = "folder_move_notes_v1"
 local MAX = 16384
+local GRANT_S = 5
 local daemon = false
 
 function Notes.identify(text)
@@ -23,6 +24,16 @@ local function get(fs, path)
 	return fs.read(path, MAX)
 end
 
+-- A reader must never accept text before its writer finishes the record.
+local function read_text(fs, path)
+	local raw = get(fs, path)
+	if not raw then return nil end
+	local size, text = raw:match("^(%d+)\n(.*)$")
+	return if text and tonumber(size) == #text then text else nil
+end
+
+local function frame(text) return #text .. "\n" .. text end
+
 local function note(api, session)
 	local rows = api.kv.get(KEY)
 	if type(rows) ~= "table" then return nil end
@@ -36,27 +47,31 @@ function Notes.request(api, id, session)
 	if get(api.fs, slot_file(api, move.id, session)) == "done" then return false end
 	assert(safe(id), "Invalid send id")
 	api.fs.mkdir(dir(api) .. "/requests")
-	api.fs.write(file(api, "requests", id), api.json.encode({ session = session, move = move.id }))
+	api.fs.write(file(api, "requests", id), api.json.encode({ session = session, move = move.id, expires = os.time() + GRANT_S }))
 	return true
 end
 
 -- Nil is still waiting. An empty decision explicitly denies the note.
 function Notes.decision(api, id)
 	if not safe(id) then return nil end
-	local raw = get(api.fs, file(api, "decisions", id))
-	if not raw then return nil end
-	local size, text = raw:match("^(%d+)\n(.*)$")
-	return if text and tonumber(size) == #text then text else nil
+	return read_text(api.fs, file(api, "decisions", id))
 end
 
-function Notes.include(api, id)
+function Notes.include(api, id, text)
 	assert(safe(id), "Invalid send id")
+	if Notes.decision(api, id) ~= text then return false end
+	local path = file(api, "included", id)
 	api.fs.mkdir(dir(api) .. "/included")
-	api.fs.write(file(api, "included", id), "note")
+	api.fs.write(path, frame(text))
+	-- The host may revoke the grant while this VM is paused. Recheck it
+	-- after publishing the marker and before putting the note on the wire.
+	if Notes.decision(api, id) == text then return true end
+	api.fs.remove(path)
+	return false
 end
 
 function Notes.included(api, id)
-	return safe(id) and get(api.fs, file(api, "included", id)) == "note"
+	return if safe(id) then read_text(api.fs, file(api, "included", id)) else nil
 end
 
 function Notes.settle(api, id, delivered)
@@ -70,7 +85,7 @@ function Notes.settle(api, id, delivered)
 	end
 end
 
-local function process(api, id)
+local function process(api, id, now)
 	local fs = api.fs
 	local request_file = file(api, "requests", id)
 	local request = api.json.decode(fs.read(request_file, MAX))
@@ -78,16 +93,23 @@ local function process(api, id)
 	local slot = slot_file(api, request.move, request.session)
 	local decision = file(api, "decisions", id)
 	local receipt = file(api, "receipts", id)
+	local included = file(api, "included", id)
 	local status = get(fs, receipt)
+	if status ~= "delivered" and status ~= "not delivered" and type(request.expires) == "number" and now >= request.expires then
+		-- Revoke first. An inclusion that passed its recheck has a marker
+		-- now; an inclusion that starts later cannot pass its recheck.
+		if fs.exists(decision) then fs.remove(decision) end
+		if fs.exists(included) then return false end
+		status = "not delivered"
+	end
 	if status == "delivered" or status == "not delivered" then
 		if get(fs, slot) == id then
 			if status == "delivered" then fs.write(slot, "done") else fs.remove(slot) end
 		end
 		if fs.exists(decision) then fs.remove(decision) end
-		local included = file(api, "included", id)
 		if fs.exists(included) then fs.remove(included) end
 		fs.remove(request_file)
-		fs.remove(receipt)
+		if fs.exists(receipt) then fs.remove(receipt) end
 		return true
 	end
 	if Notes.decision(api, id) ~= nil then return end
@@ -99,13 +121,12 @@ local function process(api, id)
 		if held ~= id and held ~= "done" then return false end
 		if held == id then text = "Note: this project's folder moved from " .. move.from .. " to " .. move.to .. "." end
 	end
-	fs.write(decision, #text .. "\n" .. text)
+	fs.write(decision, frame(text))
 	return true
 end
 
--- Only the primary host calls this. A reload continues from the files. A
--- broken read must not turn a reservation into an empty slot.
-function Notes.tick(api)
+-- Only the primary daemon host writes grants. A reload continues from disk.
+function Notes.tick(api, at)
 	if not daemon then return end
 	local fs, root = api.fs, dir(api)
 	if not fs.exists(root .. "/requests") then return end
@@ -114,9 +135,10 @@ function Notes.tick(api)
 	fs.mkdir(root .. "/slots")
 	fs.mkdir(root .. "/decisions")
 	local handled = 0
+	local now = at or os.time()
 	for _, id in ids do
 		if not safe(id) then continue end
-		local ok, advanced = pcall(process, api, id)
+		local ok, advanced = pcall(process, api, id, now)
 		if ok and advanced then handled += 1 end
 		if handled >= 12 then break end
 	end

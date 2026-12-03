@@ -35,7 +35,7 @@ local function rekey(values, from, to, issues, key, item)
 		local dest = Keys.path(old, from, to)
 		if dest == nil then continue end
 		if values[dest] ~= nil or (out and out[dest] ~= nil) then conflict(issues, key, dest); continue end
-		out = out or table.clone(values)
+		out = out or Kv.shallow(values)
 		out[old], out[dest] = nil, if item then item(value) else value
 	end
 	return out
@@ -50,13 +50,13 @@ local function history(list, from, to)
 			local dest = Keys.path(name or path, from, to)
 			if dest and prefix then dest = prefix .. dest end
 			if dest and snap.items[dest] == nil then
-				items = items or table.clone(snap.items)
+				items = items or Kv.shallow(snap.items)
 				items[path], items[dest] = nil, n
 			end
 		end
 		if items then
-			result = result or table.clone(list)
-			result[i] = table.clone(snap)
+			result = result or Kv.shallow(list)
+			result[i] = Kv.shallow(snap)
 			result[i].items = items
 		end
 	end
@@ -104,23 +104,35 @@ local function names_after(api, r, rows)
 		end
 	end
 	for _, row in Model.named_repos({ agents = anchors }, repos) do names[row.c] = row.n end
-	local changed = {}
+	local first, duplicate, changed, conflicts = {}, {}, {}, {}
 	for _, row in rows do
 		local name = names[Keys.path(row.cwd, r.from, r.to) or row.cwd]
-		if name ~= row.name then changed[row.name] = name end
+		if not name then continue end
+		if first[name] and first[name] ~= row.name then duplicate[name] = true end
+		first[name] = row.name
 	end
-	return changed
+	for _, row in rows do
+		local name = names[Keys.path(row.cwd, r.from, r.to) or row.cwd]
+		if name and duplicate[name] then conflicts[row.name] = name
+		elseif name ~= row.name then changed[row.name] = name end
+	end
+	return changed, conflicts, duplicate
 end
 
 local function settings(api, raw, r, issues)
 	local image = r.key_image or Keys.capture(api, r)
-	local names = names_after(api, r, image.rows)
+	local names, conflicts, duplicates = names_after(api, r, image.rows)
+	for name in duplicates do
+		table.insert(issues, { id = "project-name:" .. name, kind = "state", file = r.to,
+			why = "More than one project would use the name " .. name })
+	end
 	local result
 	for _, field in FIELDS do
 		local expected = image.fields[field] or {}
 		local current = raw[field] or {}
 		local moves, touched = {}, {}
 		for old, value in expected do
+			if conflicts[old] then continue end
 			local dest = names[old] or old
 			local path = if field == "primary" or field == "logos" then Keys.path(value, r.from, r.to) else nil
 			if dest ~= old or path then moves[old] = { dest, path or value } end
@@ -137,7 +149,7 @@ local function settings(api, raw, r, issues)
 			end
 		end
 		if next(moves) == nil then continue end
-		local desired = table.clone(expected)
+		local desired = Kv.shallow(expected)
 		for old, move in moves do desired[old] = nil; touched[old], touched[move[1]] = true, true end
 		for _, move in moves do desired[move[1]] = move[2] end
 		local initial, finished = true, true
@@ -152,9 +164,9 @@ local function settings(api, raw, r, issues)
 			end
 			continue
 		end
-		local next_field = table.clone(current)
+		local next_field = Kv.shallow(current)
 		for key in touched do next_field[key] = desired[key] end
-		result = result or table.clone(raw)
+		result = result or Kv.shallow(raw)
 		result[field] = next_field
 	end
 	return result
@@ -170,11 +182,11 @@ function Keys.apply(api, r)
 			next_value = settings(api, raw, r, issues)
 		elseif key == "probe_history_v1" and type(raw.projects) == "table" then
 			local next_projects = rekey(raw.projects, r.from, r.to, issues, key, function(value) return history(value, r.from, r.to) end)
-			if next_projects then next_value = table.clone(raw); next_value.projects = next_projects end
+			if next_projects then next_value = Kv.shallow(raw); next_value.projects = next_projects end
 		elseif key == "probes_v1" and type(raw.projects) == "table" then
 			for path in raw.projects do
 				if Keys.under(path, r.from) then
-					if not next_value then next_value = table.clone(raw); next_value.projects = table.clone(raw.projects) end
+					if not next_value then next_value = Kv.shallow(raw); next_value.projects = Kv.shallow(raw.projects) end
 					next_value.projects[path] = nil
 				end
 			end
@@ -187,7 +199,7 @@ function Keys.apply(api, r)
 end
 
 function Keys.request_probes(api, r)
-	local requests = table.clone(api.kv.get("probe_requests") or {})
+	local requests = Kv.shallow(api.kv.get("probe_requests") or {})
 	requests[r.to] = os.time()
 	Kv.shared(api, "probe_requests", requests)
 end

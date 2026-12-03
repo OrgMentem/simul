@@ -164,13 +164,23 @@ local function open_project(ctx: C.ViewCtx, page: C.PageUi, move: any): Model.Pr
 	local to: string? = move.destination(page)
 	if to and ctx.list then
 		for _, project in Model.projects(ctx.list, ctx.now, ctx.repo_projects) do
-			if project.cwd and Probe.canon(project.cwd) == to then
+			local root = move.project_root(nil, project, project.cwd)
+			if root and Probe.canon(root) == to then
 				page.name = project.name
 				return project
 			end
 		end
 	end
 	return Page.project(ctx, page.name)
+end
+
+local function knows_move_folder(ctx: C.ViewCtx, project: Model.Project, page: C.PageUi?, move: any, reg: any, target: string): boolean
+	for _, folder in known(ctx, project) do
+		local root = move.project_root(reg, project, folder)
+		if page then root = move.page_path(page, root) end
+		if root and Probe.canon(root) == target then return true end
+	end
+	return false
 end
 
 -- Parts -----------------------------------------------------------------------------
@@ -423,7 +433,8 @@ function Page.render(ctx: C.ViewCtx): any?
 	if project == nil and ctx.focus_view ~= nil and ctx.focus_view.spheres ~= nil then return nil end
 	local reg = if project then require("./spheres_editor").view(ctx).reg else nil
 	local folders = if project ~= nil then Page.folders(ctx, project) else {}
-	if project then Move.bind(page, if project.cwd then Probe.canon(project.cwd) else folders[1]) end
+	local move_root = if project then Move.project_root(reg, project, project.cwd or folders[1]) else nil
+	if move_root then Move.bind(page, move_root) end
 	for i, folder in folders do folders[i] = Move.page_path(page, folder) end
 	local cwd = Move.target(page) or folders[1]
 	local probe: any = if cwd ~= nil and ctx.probes ~= nil then ctx.probes[cwd] else nil
@@ -436,7 +447,7 @@ function Page.render(ctx: C.ViewCtx): any?
 	end
 	table.insert(side, omp_card(cwd))
 	local body = U.div("ar-pg-cols", {
-		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), Move.checks(reg, Move.target(page) or run_cwd, project)), start_card(page, probe, ctx.now) }, "main"),
+		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), Move.checks(reg, Move.target(page) or Move.page_path(page, move_root), project)), start_card(page, probe, ctx.now) }, "main"),
 		U.div("ar-pg-side", side, "side"),
 	}, "cols")
 	-- A tap outside the open palette cancels the edit (lib/pop.luau `outside`).
@@ -614,7 +625,8 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 			name, target, section = string.sub(rest, 1, n), Probe.canon(string.sub(rest, n + 1)), "checks"
 			local ctx = hooks.ctx()
 			local project = Page.project(ctx, name)
-			if not project or not table.find(known(ctx, project), target :: string) then return true end
+			local reg = if project then require("./spheres_editor").view(ctx).reg else nil
+			if not project or not knows_move_folder(ctx, project, nil, require("./v_move"), reg, target :: string) then return true end
 		elseif act == "page-at" then
 			local at, cwd = string.match(value or "", "^(%a+):(/.*)$")
 			if at == nil or not SECTIONS[at] then return true end
@@ -653,15 +665,10 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 	local settings = ctx.settings
 	if string.sub(act, 1, 8) == "page-mv-" then
 		local reg = if project then require("./spheres_editor").view(ctx).reg else nil
-		local fallback = if project and project.cwd then Move.page_path(page, Probe.canon(project.cwd)) else cwd
+		local root = if project then Move.project_root(reg, project, project.cwd or cwd) else nil
+		local fallback = Move.page_path(page, root)
 		local target = Move.target(page)
-		if target and project and target ~= fallback then
-			local known_target = false
-			for _, folder in known(ctx, project) do
-				if Move.page_path(page, folder) == target then known_target = true; break end
-			end
-			if not known_target then return true end
-		end
+		if target and project and target ~= fallback and not knows_move_folder(ctx, project, page, Move, reg, target) then return true end
 		Move.page_act(ctx, reg, target or fallback, project, act, value, hooks.open_new, Move.owner(roster))
 	elseif act == "page-close" then
 		ui.page = nil

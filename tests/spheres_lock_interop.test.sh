@@ -52,7 +52,7 @@ import { existsSync, writeFileSync } from "node:fs";
 
 const [, , module, file, name, mode, gate] = process.argv;
 const { Refused, updateSpheresFile } = await import(module);
-if (gate) {
+if (gate && mode !== "hold") {
   writeFileSync(`${gate}/${name}.ready`, "");
   const deadline = Date.now() + 5000;
   while (!existsSync(`${gate}/start`)) {
@@ -64,6 +64,15 @@ try {
   updateSpheresFile(file, (raw) => {
     if (mode === "busy") throw new Error("spheres entered the live lock");
     if (!raw) throw new Error("spheres file is missing");
+    if (mode === "hold") {
+      writeFileSync(`${gate}/held`, "");
+      const deadline = Date.now() + 7000;
+      const wait = new Int32Array(new SharedArrayBuffer(4));
+      while (!existsSync(`${gate}/finish`)) {
+        if (Date.now() >= deadline) throw new Error("spheres: finish gate timed out");
+        Atomics.wait(wait, 0, 0, 10);
+      }
+    }
     raw.spheres.push({ name, projects_folder: `/interop/${name}` });
     return raw;
   }, mode === "busy" ? { timeoutMs: 150 } : {});
@@ -180,6 +189,35 @@ until_exists() {
     sleep 0.02
   done
 }
+
+paused_publication() (
+  local gate=$tmp/paused-publication candidate=$dir/.spheres.json.paused.tmp
+  local early owner_pid owner_start status=0
+  mkdir "$gate"
+  seed
+  prepare paused "$gate/before" "$candidate"
+  trap 'touch "$gate/publish" "$gate/finish"; wait' EXIT
+  SIMUL_SPHERES_LOCK_TEST_GATE=$gate sh "$script" "$reg" "$lock" "$candidate" present <"$gate/before" >"$gate/result" &
+  early=$!
+  until_exists "$gate/staged" || return 1
+  local staged
+  staged=$(<"$gate/staged")
+  [[ ! -e $lock && -s $staged/pid && -s $staged/start ]] || return 1
+  touch -t 200001010000 "$staged"
+  agent_write owner hold "$gate" &
+  local holder=$!
+  until_exists "$gate/held" || return 1
+  owner_pid=$(<"$lock/pid")
+  owner_start=$(<"$lock/start")
+  touch "$gate/publish"
+  wait "$early" || status=$?
+  [[ $status == 3 && $(<"$gate/result") == "$owner_pid" && $(<"$lock/pid") == "$owner_pid" &&
+    -n $owner_start && $(<"$lock/start") == "$owner_start" ]] || return 1
+  touch "$gate/finish"
+  wait "$holder" && file_has owner && no_debris
+)
+
+check "a paused shell publisher cannot replace the Bun writer's live lock" paused_publication
 
 simul_write() {
   local name=$1 gate=$2 before=$2/$1.before candidate=$dir/.spheres.json.$1.tmp

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
-import { type Budget, type Manual, envPath, home, lstat, rebase, run, text } from "./common.ts";
+import { Budget, type Manual, envPath, home, lstat, rebase, run, text } from "./common.ts";
 
 export function evidence(file: string): Manual["evidence"] {
 	const st = lstat(file);
@@ -157,7 +157,45 @@ function pipUserSites(h: string, budget: Budget) {
 	return sites;
 }
 
-export function externalManual(from: string, project: string, to: string, budget: Budget, prior?: Manual[]): Manual[] {
+function externalVenvs(projects: string[], from: string, project: string, budget: Budget) {
+	const envs = new Set<string>(), visited = new Set<string>();
+	const active = process.env.VIRTUAL_ENV;
+	if (active) {
+		const env = canonicalPath(envPath(active));
+		if (!isUnder(env, project) && !isUnder(env, from)) {
+			try { if (lstat(env)?.isDirectory()) envs.add(env); else budget.mark(env); }
+			catch { budget.mark(env); }
+		}
+	}
+	const skipped = [".git", "node_modules", "sessions", ".cache", "logs", "__pycache__"];
+	for (const root of projects) {
+		if (isUnder(root, project) || isUnder(root, from)) continue;
+		const pending = [root];
+		while (pending.length) {
+			if (!budget.left) { budget.mark(root); break; }
+			const dir = pending.pop()!;
+			if (visited.has(dir) || isUnder(dir, project) || isUnder(dir, from)) continue;
+			visited.add(dir);
+			const list = entries(dir, budget, true);
+			if (list.some(e => e.name === "pyvenv.cfg" && e.isFile())) { envs.add(dir); continue; }
+			for (const e of list) {
+				if (!budget.left) { budget.mark(root); break; }
+				if (skipped.includes(e.name)) continue;
+				const file = path.join(dir, e.name);
+				if (e.isDirectory()) pending.push(file);
+				else if (e.isSymbolicLink()) {
+					try {
+						const env = canonicalPath(file);
+						if (!isUnder(env, project) && !isUnder(env, from) && lstat(path.join(env, "pyvenv.cfg"))?.isFile()) envs.add(env);
+					} catch { budget.mark(file); }
+				}
+			}
+		}
+	}
+	return envs;
+}
+
+export function externalManual(from: string, project: string, to: string, projects: string[], budget: Budget, prior?: Manual[]): Manual[] {
 	const rows = new Map<string, Manual>(), h = home();
 	const data = process.env.XDG_DATA_HOME || path.join(h, ".local", "share");
 	const envRoots: ["uv_tool" | "pipx", string][] = [["uv_tool", process.env.UV_TOOL_DIR || path.join(data, "uv", "tools")],
@@ -180,14 +218,23 @@ export function externalManual(from: string, project: string, to: string, budget
 			}
 		}
 	}
-	for (const site of pipUserSites(h, budget)) {
-		for (const found of editableEntries(site, from, budget, true)) {
+	const sitesSeen = new Set<string>();
+	function scanPipSite(site: string, limit: Budget) {
+		if (sitesSeen.has(site)) return;
+		sitesSeen.add(site);
+		for (const found of editableEntries(site, from, limit, true)) {
 			const id = `pip:${site}:${found.name}`;
 			if (!rows.has(id)) rows.set(id, { id, kind: "pip", file: found.path,
 				todo: `Install the pip package ${found.name} again`,
 				why: `Its editable install still names ${from}`, evidence: evidence(found.path) });
 		}
 	}
+	for (const site of pipUserSites(h, budget)) scanPipSite(site, budget);
+	const venvBudget = new Budget(Math.min(600, budget.left));
+	for (const env of externalVenvs(projects, from, project, venvBudget)) {
+		for (const site of sitePackages(env, venvBudget)) scanPipSite(site, venvBudget);
+	}
+	for (const incomplete of venvBudget.incomplete) budget.mark(incomplete);
 	const cache = process.env.XDG_CACHE_HOME || path.join(h, ".cache");
 	const poetryCache = process.env.POETRY_CACHE_DIR || (process.platform === "darwin" && !process.env.XDG_CACHE_HOME ? path.join(h, "Library", "Caches", "pypoetry") : path.join(cache, "pypoetry"));
 	const poetry = process.env.POETRY_VIRTUALENVS_PATH || path.join(poetryCache, "virtualenvs");

@@ -606,4 +606,35 @@ do
 		Store.lookup_path(cache, "/archive/2", at, batch) == nil and #batch == 0)
 end
 
+-- Current policy follows a retargeted link without waiting for the view
+-- cache. A failed resolution must not return the old policy.
+do
+	local w = world({ HOME = HOME })
+	local first, second = "/tmp/first-spheres", "/tmp/second-spheres"
+	w.files[REG], w.files[first], w.files[second] = "link", "first", "second"
+	local read = w.io.fs.read
+	w.io.fs.read = function(path, cap)
+		if path == REG then error("not a regular file") end
+		return read(path, cap)
+	end
+	local target = first
+	w.io.run = function(argv, _, done)
+		assert(argv[3] == "--resolve" and argv[4] == REG)
+		done(if target then { status = 0, stdout = target .. "\n" } else { status = 2 })
+	end
+	local function expect(text, failed)
+		local invoked = false
+		Store.read_latest(w.io, REG, function(current, why)
+			invoked = true
+			check("fresh symlink read returns the current target", current == text and (why ~= nil) == failed)
+		end)
+		assert(invoked)
+	end
+	expect("first", false)
+	target = second
+	expect("second", false)
+	target = nil
+	expect(nil, true)
+end
+
 T.done()

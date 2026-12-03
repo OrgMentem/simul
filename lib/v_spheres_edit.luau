@@ -159,7 +159,8 @@ local function card_node(st, ctx, card, label)
 	if card.pin ~= nil then
 		table.insert(head, action("span", "pin", "sph-pin", "Placed by hand in " .. Mode.label(card.group), nil, { U.icon("pin") }))
 	end
-	local offer = Move.eligible(st.snap.reg, card.root or card.path)
+	local root = card.primary or Move.root(st.snap.reg, card.root or card.path)
+	local offer = Move.eligible(st.snap.reg, root)
 	if offer then
 		table.insert(head, U.ibutton("folder-move", "lightbulb", "Its folder can move to " .. Spheres.short(offer.to, st.home),
 			"page-move-at=" .. #project.name .. ":" .. project.name .. offer.from, "sph-bulb ar-mv-bulb"))

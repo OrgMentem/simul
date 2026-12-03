@@ -3,15 +3,15 @@ local Keys = require("../lib/move_keys")
 local Kv = require("../lib/kv")
 local Restart = require("../lib/restart")
 local Window = require("../lib/folder_move_window")
-local Runs = require("../lib/runs")
 local Simul = require("../simul")
 
 local FROM, TO, PROFILE = "/tmp/one", "/tmp/projects/one", "/tmp/profile"
-local function copy(value)
+local protected = { __metatable = "protected" }
+local function copy(value, meta)
 	if type(value) ~= "table" then return value end
 	local out = {}
-	for k, v in value do out[k] = copy(v) end
-	return out
+	for k, v in value do out[k] = copy(v, meta) end
+	return if meta then setmetatable(out, meta) else out
 end
 
 local function agent(pane, state)
@@ -38,9 +38,13 @@ local function harness()
 			marker = TO .. "/.project-move-incomplete.json", failed = h.disk_fail }
 	end
 	local io = {
-		load = function() return copy(h.view) end,
+		load = function() return copy(h.view, h.protected and protected) end,
 		save = function(view) h.view = copy(view) end,
-		receive = function() local req = h.req; h.req = nil; return req end,
+		receive = function()
+			local req = h.req
+			h.req = nil
+			return if h.protected then copy(req, protected) else req
+		end,
 		cancelled = function(gen)
 			return h.cancel_api.kv.get(Move.CANCEL .. gen) == true or (h.req and h.req.op == "cancel" and h.req.generation == gen)
 		end,
@@ -54,7 +58,10 @@ local function harness()
 			for _, a in h.agents do if not a.stopped then table.insert(agents, copy(a)) end end
 			local runs = if h.run and not h.run.stopped then { copy(h.run) } else {}
 			local result = { agents = agents, runs = runs, shells = copy(h.shells or {}) }
-			if h.hold_scan then h.scan_result = function() done(result) end else done(result) end
+			if h.hold_scan then
+				h.scan_done = done
+				h.scan_result = function() done(result) end
+			else done(result) end
 		end,
 		offer = function(r, done) done(h.offer or r) end,
 		plan = function(r, done)
@@ -75,14 +82,13 @@ local function harness()
 			end
 			done("refused")
 		end,
-		stop_run = function(_, entry, done)
-			assert(h.run.owner == entry.owner and h.run.pane == entry.pane and h.agents[1].stopped)
-			log("stop_run")
-			if h.unverified_run then return done("uncertain", "a child did not exit") end
+		manual_stop = function(_, entry, done)
+			assert(h.run.owner == entry.owner and h.run.id == entry.id and not h.agents[1].stopped)
+			log("manual_stop")
 			h.run.stopped = true
 			done("stopped")
 		end,
-		recover_stop = function(_, entry, _, done)
+		recover_stop = function(_, entry, done)
 			done(if h.lost_receipt == entry.pane then "stopped" else "uncertain")
 		end,
 		rescan = function(_, done)
@@ -91,23 +97,33 @@ local function harness()
 			assert(h.run == nil or h.run.stopped)
 			done(true)
 		end,
+		destination = function(r, done) done(h.destination or r) end,
 		apply = function(r, done)
 			assert(h.view.active.phase == "moving" and h.view.active.dispatched)
 			log("apply", r.id)
 			if h.launch_gap then h.late_journal = jobs(r); return end
 			h.journal = jobs(r)
-			if not h.lose_apply then done(h.journal) end
+			if not h.lose_apply then done(if h.worker_died then nil else h.journal) end
 		end,
 		status = function(_, done) log("status"); done({ live = h.live, launch = copy(h.launch), journal = copy(h.journal) }) end,
 		seal = function(r, done)
 			log("seal", r.id)
 			done({ journal = { exec_id = r.id, outcome = "refused", refused = "never_launched" } })
 		end,
-		recover = function(r, done) log("recover", r.id); done(copy(h.journal)) end,
-		keys = function(_, done) log("keys"); done({}) end,
+		recover = function(r, done)
+			log("recover", r.id)
+			if h.recovery_busy then done({ exec_id = r.id, busy = true }); return end
+			done(copy(h.journal))
+		end,
+		keys = function(_, done)
+			log("keys")
+			if h.broken_keys then error("settings are unavailable") end
+			done({})
+		end,
 		resume_agent = function(r, entry, moved, prior, done)
 			assert(entry.stop == "stopped")
 			assert(h.view.active.phase == "resuming")
+			if h.broken_keys then assert(h.view.active.failed[1].id == "simul-state") end
 			local target = if moved then Keys.path(entry.cwd, r.from, r.to) else entry.cwd
 			if prior then
 				assert(h.adopted == entry.session, "a lost callback must not permit another launch")
@@ -116,11 +132,6 @@ local function harness()
 				log("resume", target, entry.session)
 				if h.lose_resume then h.adopted = entry.session; return end
 			end
-			done(true)
-		end,
-		resume_run = function(r, entry, moved, prior, done)
-			assert(h.count("resume") == 1 and not prior)
-			log("resume_run", if moved then Keys.path(entry.cwd, r.from, r.to) else entry.cwd)
 			done(true)
 		end,
 		retry = function(r, change, done)
@@ -133,7 +144,7 @@ local function harness()
 			if h.lose_retry then return end
 			done(result)
 		end,
-		check = function(r, done) log("check"); done({ id = r.plan.id, found = {} }) end,
+		check = function(r, done) log("check", r.id); done({ id = r.plan.id, found = {} }, nil, h.shells_closed) end,
 	}
 	function h.reload() h.coordinator = Move.new(io) end
 	function h.tick(n)
@@ -313,7 +324,7 @@ do
 		settings = { primary = { one = FROM .. "/sub" }, logos = { one = FROM .. "/logo.svg" } },
 	}
 	local api = {
-		kv = { get = function(k) return copy(data[k]) end, set = function(k, v) data[k] = copy(v) end },
+		kv = { get = function(k) return copy(data[k], protected) end, set = function(k, v) data[k] = copy(v) end },
 		fs = { exists = function() return false end },
 	}
 	local move = { from = FROM, to = TO, project = "one", agents = {} }
@@ -328,14 +339,22 @@ do
 	assert(data.probe_history_v1.projects[TO][1].at == 3)
 end
 
--- The other owner stops its own run before the rescan and starts it after
--- the agents. The run's command still uses the same subfolder.
+-- A free-form command can detach children. Only an explicit stop can
+-- clear this blocker, and the run does not start again after the move.
 do
 	local h = harness()
-	h.run = { id = "docs", pane = 6, owner = "2", cwd = FROM .. "/guide", label = "Docs", key = "docs", cmd = "serve" }
-	h.open(); h.confirm(); h.tick(12)
-	assert(h.count("stop_run") == 1 and h.count("resume_run") == 1)
-	assert(h.path("resume_run") == TO .. "/guide")
+	h.run = { id = "docs", pane = 6, owner = "2", cwd = FROM .. "/guide", label = "Docs", key = "docs", cmd = "serve &" }
+	local sheet = h.open()
+	assert(sheet.error and sheet.manual[1].todo == "Stop Docs yourself" and sheet.manual[1].run == "docs")
+	h.confirm(); h.tick()
+	assert(not h.view.active and h.count("apply") == 0 and h.count("stop") == 0)
+	h.ask("stop-run", { generation = "old", run = "docs" })
+	assert(h.count("manual_stop") == 0)
+	h.ask("stop-run", { generation = h.view.sheet.generation, run = "docs" })
+	h.tick()
+	assert(h.count("manual_stop") == 1 and not h.view.sheet.error and #h.view.sheet.manual == 0)
+	h.confirm(); h.tick(9)
+	assert(h.count("apply") == 1 and h.run.stopped)
 end
 
 -- The real pane adapter sends no signal for a changed session or working
@@ -374,7 +393,7 @@ do
 	p.kind = "shell"
 	p.argv = { "omp", "--cwd", FROM, "--debug", "--cwd=" .. FROM .. "/sub" }
 	local moved_file = PROFILE .. "/sessions/new/2026_s-10.jsonl"
-	assert(Restart.resume(cx, p, moved_file, TO .. "/sub", { at_prompt = true }) == 20)
+	assert(Restart.resume(cx, copy(p, protected), moved_file, TO .. "/sub", { at_prompt = true }) == 20)
 	assert(launched.cwd == TO .. "/sub" and string.find(launched.command, moved_file, 1, true))
 	assert(not string.find(launched.command, p.file, 1, true))
 	assert(not string.find(launched.command, "--cwd", 1, true) and string.find(launched.command, "--debug", 1, true))
@@ -476,24 +495,6 @@ do
 	assert(Move.removal_exited("launch", "sealed\n"))
 end
 
--- R10: a grandchild can survive the foreground command. PID reuse is not
--- evidence that the original run is still alive.
-do
-	local tracked = Runs.move_processes({
-		{ pid = 5, parent = 4, started = 144 }, { pid = 4, parent = 3, started = 143 },
-		{ pid = 3, parent = 2, started = 129 },
-	}, 3, 2)
-	assert(not Runs.move_exited(tracked, { { pid = 5, started = 144 } }))
-	assert(Runs.move_exited(tracked, { { pid = 5, started = 210 } }))
-	assert(not Runs.move_exited(tracked, { { pid = 5 } }))
-	local h = harness()
-	h.run = { id = "docs", pane = 6, owner = "2", cwd = FROM, label = "Docs", key = "docs", cmd = "serve" }
-	h.unverified_run = true
-	h.open(); h.confirm(); h.tick(9)
-	assert(h.view.records[1].manual[1].todo == "Stop Docs yourself")
-	assert(h.count("resume_run") == 0 and h.count("apply") == 0)
-end
-
 -- R11: both projects keep their own settings when the unsuffixed name
 -- changes owner. A second reconciliation does not swap them again.
 do
@@ -570,6 +571,11 @@ do
 	Restart.normal(nil, { a }, opts)
 	Restart.normal(nil, { a }, opts)
 	assert(dispatches == 2 and not opts.restarting[a.pane])
+	local b = agent(9)
+	b.launch, b.name = copy(b), "Other run"
+	opts.fence = function(_, pane) if pane == a.pane then error("cannot read fence") end; return false end
+	Restart.normal(nil, { a, b }, opts)
+	assert(dispatches == 3 and not opts.restarting[a.pane] and not opts.restarting[b.pane])
 end
 
 -- R18: a command from another roster cannot displace cancellation while
@@ -586,6 +592,134 @@ do
 	h.scan_result()
 	assert(not h.view.active and h.count("stop") == 0)
 	assert(h.cancel_api.kv.get(Move.CANCEL .. generation) == nil)
+end
+
+-- Re-read placement after the rescan. A stale destination cannot run omp mv.
+for _, destination in {
+	{ from = FROM, to = TO, sphere = "different" },
+	{ from = FROM, to = "/tmp/somewhere-else/prj", sphere = "work", home = "/tmp/somewhere-else" },
+} do
+	local h = harness()
+	h.open(); h.confirm()
+	h.destination = destination
+	h.tick(9)
+	assert(h.count("rescan") == 1 and h.count("apply") == 0 and h.path("resume") == FROM .. "/sub")
+end
+
+-- The apply worker can exit after moving the disk but before repairing it.
+-- A recovery result that lacks the lock cannot make agent resume safe.
+for _, reload in { false, true } do
+	local h = harness()
+	h.open(); h.confirm()
+	h.recovery_busy, h.worker_died = true, true
+	h.tick(3)
+	assert(h.count("apply") == 1 and h.count("recover") == 1 and h.count("keys") == 0)
+	if reload then h.reload() end
+	h.tick(2)
+	assert(h.view.active.phase == "moving" and h.count("resume") == 0)
+	h.recovery_busy = false
+	h.tick(5)
+	assert(h.count("apply") == 1 and h.path("resume") == TO .. "/sub")
+end
+
+-- A failed state write becomes a recovery check before the pane resumes.
+do
+	local h = harness()
+	h.broken_keys = true
+	h.open(); h.confirm(); h.tick(9)
+	local row = h.view.records[1].failed[1]
+	assert(row.id == "simul-state" and row.kind == "recovery" and row.why:find("settings are unavailable", 1, true))
+	assert(h.path("resume") == TO .. "/sub")
+end
+
+-- An async inventory read or dispatch error clears the busy state.
+for _, message in { "cannot read the owner", "cannot write the command" } do
+	local h = harness()
+	h.hold_scan = true
+	h.open()
+	h.scan_result = Window.protect_job(h.scan_done, function() error(message) end)
+	h.scan_result()
+	assert(h.view.sheet.error:find(message, 1, true))
+	h.hold_scan = false
+	h.open()
+	assert(h.view.sheet.digest and not h.view.sheet.error)
+end
+
+-- Do not overwrite either project's settings when both names collapse.
+do
+	local api = fake_kv()
+	local root, to = "/tmp/source", "/tmp/target"
+	api.fs = { exists = function(path) return path == to .. "/.git" end }
+	local r = { from = root, to = to, project = "one", project_rows = {
+		{ cwd = root .. "/a", name = "one", fixed = true },
+		{ cwd = root .. "/b", name = "two", fixed = true },
+	} }
+	local image = { primary = { one = root .. "/a", two = root .. "/b" },
+		logos = { one = root .. "/a.jpg", two = root .. "/b.jpg" } }
+	api.kv.set("settings", image)
+	r.key_image = Keys.capture(api, r)
+	local issues = Keys.apply(api, r)
+	assert(#issues == 1 and issues[1].id == "project-name:target")
+	for field, entries in image do
+		for name, value in entries do assert(api.kv.get("settings")[field][name] == value) end
+	end
+end
+
+-- A change in current restart costs requires new consent, even when the
+-- only state change allowed by Wait is from working to idle.
+do
+	local h = harness()
+	h.agents[1].state = "working"
+	h.offer = { from = FROM, to = TO, project = "one", sphere = "work", projects = {}, costs = { ["3"] = { turns = 2 } } }
+	h.open(); h.confirm("wait")
+	assert(h.view.active.phase == "waiting")
+	h.agents[1].state = "idle"
+	h.offer.costs["3"] = { turns = 4 }
+	h.tick()
+	assert(h.view.sheet.agents[1].cost.turns == 4 and not h.view.active and h.count("stop") == 0)
+	assert(h.view.sheet.message == "The move plan changed. Review it again.")
+end
+
+-- Schedule the unresolved check even when newer moves have no work left.
+do
+	local h = harness()
+	local records = {}
+	for i = 1, 25 do
+		records[i] = { id = "settled-" .. i, from = FROM, to = TO, disk = { outcome = "success" },
+			plan = { id = "finished" }, manual = {}, failed = {}, marked = {} }
+	end
+	records[26] = { id = "pending", from = FROM, to = TO, disk = { outcome = "success" },
+		plan = { id = "unresolved", found = { { file = "/tmp/leftover" } } }, manual = {}, failed = {}, marked = {} }
+	h.view = { records = records }
+	h.tick()
+	assert(h.path("check") == "pending" and #h.view.records == 20 and h.view.records[20].id == "settled-20")
+	h.tick(8)
+	assert(h.count("check") == 1)
+end
+
+-- Tern's KV can protect the metatables of the stored request and view.
+do
+	local h = harness()
+	h.protected = true
+	h.agents[1].state = "working"
+	h.open()
+	h.reload()
+	h.confirm("wait")
+	h.tick()
+	h.reload()
+	h.agents[1].state = "idle"
+	h.tick(9)
+	assert(h.count("apply") == 1 and h.path("resume") == TO .. "/sub")
+end
+
+do
+	local h = harness()
+	h.shells = { { pane = 8, owner = "main", cwd = FROM, program = "zsh" } }
+	h.open(); h.confirm(); h.tick(10)
+	assert(h.view.records[1].manual[1].kind == "shells")
+	h.shells_closed = true
+	h.tick(5)
+	assert(#h.view.records[1].manual == 0 and h.view.records[1].shells == nil)
 end
 
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

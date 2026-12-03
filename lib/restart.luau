@@ -52,7 +52,9 @@ function Restart.normal(cx, targets, opts)
 	for _, agent in targets do
 		latest = latest or agent.latest
 		local pane, launch, name = agent.pane, agent.launch, agent.name
-		local blocker = opts.fence(agent.cwd, pane) and "its folder is moving" or Simul.restart_blocker(agent)
+		local checked, moving = pcall(opts.fence, agent.cwd, pane)
+		local blocker = if not checked then "Simul cannot check whether its folder is moving"
+			elseif moving then "its folder is moving" else Simul.restart_blocker(agent)
 		local argv = if opts.locals == nil or opts.locals[pane] then Restart.plan(opts.cli, launch, pane, opts.bin) else nil
 		local reason = blocker or (if opts.restarting[pane] then "already restarting" elseif not argv then "the host half has not found the Tern CLI for this pane" else nil)
 		if reason then table.insert(failed, { name = name, reason = reason }); continue end
@@ -80,7 +82,7 @@ function Restart.normal(cx, targets, opts)
 					if mark then
 						mark.done = os.time()
 						if new and not carried then
-							local moved = table.clone(mark)
+							local moved = Kv.shallow(mark)
 							moved.done, moved.from = nil, if new ~= pane then pane else nil
 							held[tostring(new)] = moved
 						end
@@ -126,7 +128,7 @@ function Restart.stop(cx, entry, current, now)
 end
 
 function Restart.resume(cx, entry, file, cwd, info, physical)
-	local launch = table.clone(entry)
+	local launch = Kv.shallow(entry)
 	launch.file, launch.cwd = file, cwd
 	if entry.kind == "shell" then
 		-- A prompt says nothing about unsubmitted input. Leave that shell

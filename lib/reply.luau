@@ -42,7 +42,11 @@ function Reply.poll_moves(roster: any): boolean
 		local payload = item.record.payload
 		-- A note is a courtesy. A late or unavailable grant cannot hold
 		-- back the prompt or consume the note.
-		if not timeout and ok and note and note ~= "" and payload and pcall(MoveNotes.include, tern, id) then
+		local marked, granted = false, false
+		if not timeout and ok and note and note ~= "" and payload then
+			marked, granted = pcall(MoveNotes.include, tern, id, note)
+		end
+		if marked and granted and payload then
 			payload.text = note .. "\n\n" .. payload.text
 		else
 			pcall(MoveNotes.settle, tern, id, false)
@@ -55,10 +59,7 @@ function Reply.poll_moves(roster: any): boolean
 end
 
 function Reply.move_wire(id: string, wire: string): string
-	local ok, note = pcall(function()
-		if MoveNotes.included(tern, id) then return MoveNotes.decision(tern, id) end
-		return nil
-	end)
+	local ok, note = pcall(MoveNotes.included, tern, id)
 	return if ok and note and note ~= "" then note .. "\n\n" .. wire else wire
 end
 

@@ -49,6 +49,14 @@ local function equal(a: any, b: any): boolean
 end
 Kv.equal = equal
 
+-- Tern can protect a KV or JSON table's metatable. Take only its fields,
+-- not its metatable. Nested values remain shared.
+function Kv.shallow(value: any): any
+	local out = {}
+	for k, v in next, value do out[k] = v end
+	return out
+end
+
 -- A deep copy that keeps each table's metatable (`tern.json.array()` marks an
 -- empty array with one), so a write again encodes as the first did.
 local function copy(value: any): any

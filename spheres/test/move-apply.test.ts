@@ -140,8 +140,12 @@ test.each(["before-launch:omp", "after-side-effect:omp"])("unconfirmed omp inten
 	expect(f.callsCount()).toBe(point.startsWith("before") ? 0 : 1);
 });
 
-test("one executor lock survives the worker while its omp helper remains alive", async () => {
+test("a surviving omp helper blocks new moves and returns busy for recovery", async () => {
 	const d = f = fixture(), p = d.plan(), ready = path.join(d.root, "ready"), release = path.join(d.root, "release");
+	const earlier = path.join(d.root, "earlier"), moved = path.join(d.root, "earlier-destination");
+	fs.mkdirSync(earlier);
+	const done = d.json<Plan>(["plan", "--from", earlier, "--to", moved]);
+	expect(d.apply(done, "completed").outcome).toBe("success");
 	const running = Bun.spawn([process.execPath, cli, "move", "apply", "--plan", "-", "--exec-id", "active", "--json"], {
 		env: { ...d.env, MOVE_READY: ready, MOVE_RELEASE: release }, stdin: new Blob([JSON.stringify(p)]), stdout: "pipe", stderr: "pipe",
 	});
@@ -162,11 +166,12 @@ test("one executor lock survives the worker while its omp helper remains alive",
 		await running.exited;
 		expect(check().live).toBe(true);
 		expect(d.apply(p, "second").refused).toBe("moves_locked");
+		expect(d.json(["recover", "--exec-id", "completed"])).toEqual({ version: 1, exec_id: "completed", busy: true });
 		put(release);
 		for (let i = 0; i < 60 && check().live; i++) await Bun.sleep(10);
 		expect(check()).toMatchObject({ live: false, journal: { outcome: "unknown" } });
 		expect(fs.existsSync(d.to)).toBe(true);
-		expect(d.callsCount()).toBe(1);
+		expect(d.callsCount()).toBe(2);
 	} finally {
 		if (!fs.existsSync(release)) put(release);
 		await running.exited;

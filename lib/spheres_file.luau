@@ -216,6 +216,25 @@ function Store.plan_migration(trigger: string, text: string?, first: Legacy?, se
 	return { effect = if trigger == "reader" then "memory" else "written", file = tree, report = report }
 end
 
+local function resolve_link(io: Io, path: string, done: (string?) -> ())
+	local started = pcall(io.run, command(io, "--resolve", path), { timeout_ms = 3000 }, function(result: any)
+		done(if result.status == 0 then string.match(result.stdout or "", "^(.-)\n$") else nil)
+	end)
+	if not started then done(nil) end
+end
+
+-- A move checks the current policy, not a cached target from an earlier
+-- view. Use the same bounded resolver, but take a fresh look at the link.
+function Store.read_latest(io: Io, path: string, done: (string?, string?) -> ())
+	local ok, text = pcall(Store.read_text, io.fs, path)
+	if ok then done(text, nil); return end
+	resolve_link(io, path, function(real)
+		if real == nil or real == path then done(nil, tostring(text)); return end
+		local read, latest = pcall(Store.read_text, io.fs, real)
+		if read then done(latest, nil) else done(nil, tostring(latest)) end
+	end)
+end
+
 local function refresh_link(io: Io, path: string, done: ((string?) -> ())?)
 	local pending = resolving[path]
 	if pending ~= nil then
@@ -229,10 +248,7 @@ local function refresh_link(io: Io, path: string, done: ((string?) -> ())?)
 		if real ~= nil and resolved[path] ~= real then resolved[path], cache = real, nil end
 		for _, callback in callbacks do callback(real) end
 	end
-	local started = pcall(io.run, command(io, "--resolve", path), { timeout_ms = 3000 }, function(result: any)
-		finish(if result.status == 0 then string.match(result.stdout or "", "^(.-)\n$") else nil)
-	end)
-	if not started then finish(nil) end
+	resolve_link(io, path, finish)
 end
 
 local function read_current(io: Io, path: string): (boolean, any)

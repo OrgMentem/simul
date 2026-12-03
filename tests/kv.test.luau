@@ -280,4 +280,14 @@ do
 	check("and at most TRIES times", n == 1 + Kv.TRIES and store.lease.w == "b", tostring(n))
 end
 
+-- Protected metatables cannot prevent a caller from taking a plain copy.
+do
+	local child = { at = 3 }
+	local stored = setmetatable({ task = child, [1] = "one" }, { __metatable = "protected" })
+	local writable = Kv.shallow(stored)
+	writable[1] = "two"
+	check("shallow copies detach the outer table from protected KV values",
+		getmetatable(writable) == nil and writable.task == child and stored[1] == "one" and writable[1] == "two")
+end
+
 T.done()

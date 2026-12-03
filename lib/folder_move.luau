@@ -23,7 +23,7 @@ local function map(value)
 	return if type(value) == "table" then value else {}
 end
 
-local function sorted(values)
+local function array_copy(values)
 	local out = {}
 	for _, v in values or {} do table.insert(out, v) end
 	return out
@@ -47,7 +47,7 @@ local function encode(value, parts)
 end
 
 local function signature(r, permit_idle, hash)
-	local agents, runs, shells = sorted(r.agents), sorted(r.runs), sorted(r.shells)
+	local agents, runs, shells = array_copy(r.agents), array_copy(r.runs), array_copy(r.shells)
 	table.sort(agents, function(a, b) return a.pane < b.pane end)
 	table.sort(runs, function(a, b) return a.owner .. a.id < b.owner .. b.id end)
 	table.sort(shells, function(a, b) return a.pane < b.pane end)
@@ -76,6 +76,7 @@ end
 local function blocked(r)
 	if r.plan.refuse then return r.plan.refuse end
 	if r.blocker then return r.blocker end
+	if #r.runs > 0 then return "Stop its runs before you move the folder" end
 	for _, a in r.agents do
 		if a.state == "waiting_input" then return "An agent waits for an answer" end
 		if a.state ~= "idle" and a.state ~= "working" then return "Simul cannot verify an agent's state" end
@@ -116,6 +117,11 @@ local function shell_rows(r)
 			todo = "Run cd -- '" .. cwd:gsub("'", "'\\''") .. "' in " .. count .. (if count == 1 then " shell" else " shells"),
 			why = "Tern cannot verify that these shells have empty input lines" })
 	end
+	for _, run in r.runs do
+		table.insert(out, { id = "run-stop:" .. run.id, kind = "run-stop", file = run.cwd,
+			todo = "Stop " .. run.label .. " yourself", run = run.id, owner = run.owner,
+			why = "Simul cannot verify which processes this command started" })
+	end
 	return out
 end
 
@@ -126,6 +132,26 @@ local function open_leftovers(r)
 		for _, row in rows do if not r.marked[row.id] then return true end end
 	end
 	return false
+end
+
+local function prune(records)
+	local settled = 0
+	local kept
+	for i, record in records do
+		if #(record.failed or {}) == 0 and not open_leftovers(record) then
+			settled += 1
+			if settled > 20 then
+				if not kept then kept = table.move(records, 1, i - 1, 1, {}) end
+				continue
+			end
+		end
+		if kept then table.insert(kept, record) end
+	end
+	return kept or records
+end
+
+local function same_destination(a, b)
+	return b ~= nil and a.from == b.from and a.to == b.to and a.sphere == b.sphere and a.home == b.home
 end
 
 local function compact(r)
@@ -145,11 +171,18 @@ end
 function Move.new(io)
 	local self = { busy = false, loaded = false, checked_at = 0 }
 	local view
-	local function save() io.save(view) end
+	local function save()
+		if #view.records > 20 then view.records = prune(view.records) end
+		io.save(view)
+	end
 	local function loaded()
 		if not self.loaded then
 			view = map(io.load())
 			view.records = view.records or {}
+			if #view.records > 20 then
+				local kept = prune(view.records)
+				if kept ~= view.records then view.records = kept; io.save(view) end
+			end
 			local r = view.active
 			if r and r.id then self.reloading = true end
 			if view.sheet and not view.sheet.plan then view.sheet.attempted = nil end
@@ -166,7 +199,10 @@ function Move.new(io)
 			if completed then return end
 			completed = true
 			self.busy = false
-			if not io.owns or io.owns() then cb(...) end
+			if not io.owns then return cb(...) end
+			local ok, owner = pcall(io.owns)
+			if not ok then return cb(nil, tostring(owner)) end
+			if owner then cb(...) end
 		end
 		args[args.n] = finish
 		local ok, why = pcall(function()
@@ -233,9 +269,11 @@ function Move.new(io)
 			if not tombstone and (disk.exec_id ~= r.id or disk.id ~= r.plan.id or disk.from ~= r.plan.from or disk.to ~= r.plan.to) then
 				r.phase, r.error = "unknown", "The move journal does not match this execution"
 			elseif disk.outcome == "success" then
-				if self.reloading and io.recover then
+				if io.recover then
 					job("recover", function(result, err)
-						if not result or result.outcome ~= "success" or result.exec_id ~= r.id or result.id ~= r.plan.id then
+						if result and result.busy == true then return end
+						if not result or result.outcome ~= "success" or result.exec_id ~= r.id or result.id ~= r.plan.id
+							or result.from ~= r.plan.from or result.to ~= r.plan.to then
 							r.error = err or "Simul cannot verify the recovered journal"; save(); return
 						end
 						self.reloading = nil
@@ -249,7 +287,7 @@ function Move.new(io)
 				r.phase = "resuming"
 			elseif disk.outcome == "refused" then
 				if not tombstone then merged_disk(r, disk) end
-				abort(r, if tombstone then "The move helper did not start" else disk.refused or r.error)
+				abort(r, if tombstone then "The move process did not start" else disk.refused or r.error)
 			else
 				merged_disk(r, disk)
 				r.phase, r.error = "unknown", "Simul cannot verify the outcome of omp mv"
@@ -284,7 +322,7 @@ function Move.new(io)
 					save()
 					return
 				end
-				local fresh = table.clone(r)
+				local fresh = Kv.shallow(r)
 				fresh.plan, fresh.agents, fresh.runs, fresh.shells = plan, inventory.agents, inventory.runs, inventory.shells
 				fresh.plan_json = wire
 				fresh.blocker = inventory.blocker
@@ -304,7 +342,7 @@ function Move.new(io)
 				local allowed = if action == "settle" then r.waiting else nil
 				local reversal = false
 				if allowed then
-					fresh.settled = table.clone(r.settled or {})
+					fresh.settled = Kv.shallow(r.settled or {})
 					for _, a in fresh.agents do
 						local pane = tostring(a.pane)
 						if allowed[pane] and a.state == "idle" then fresh.settled[pane] = true
@@ -332,7 +370,6 @@ function Move.new(io)
 				self.proved, self.preflight = nil, nil
 				fresh.done, fresh.failed, fresh.marked = {}, {}, {}
 				for _, a in fresh.agents do a.stop = "planned" end
-				for _, run in fresh.runs do run.stop = "planned" end
 				view.sheet, view.active = nil, fresh
 				save()
 			end, r)
@@ -340,19 +377,21 @@ function Move.new(io)
 	end
 
 	local function preview(r, action)
+		local waiting = action == "settle"
 		if not io.offer then return scan_preview(r, action) end
 		job("offer", function(offer, why)
 			if cancelled(r) then return end
 			if not offer then
-				local stale = table.clone(r)
+				local stale = Kv.shallow(r)
 				stale.error, stale.digest, stale.attempted = why or "The project no longer offers a folder move", nil, true
 				sheet(stale, "The move plan changed. Review it again.")
 				return
 			end
-			local fresh = table.clone(r)
+			local fresh = Kv.shallow(r)
 			for _, k in { "from", "to", "sphere", "home", "project", "projects", "project_rows" } do fresh[k] = offer[k] end
 			fresh.key_image = offer.key_image
-			if action ~= "open" and (r.to ~= fresh.to or r.sphere ~= fresh.sphere or r.home ~= fresh.home
+			if (waiting or action == "open") and offer.costs ~= nil then fresh.costs = offer.costs end
+			if action ~= "open" and (not same_destination(r, fresh)
 				or not Kv.equal(r.projects, fresh.projects) or not Kv.equal(r.project_rows, fresh.project_rows)) then
 				fresh.plan, fresh.digest = nil, nil
 				sheet(fresh, "The move plan changed. Review it again.")
@@ -363,8 +402,8 @@ function Move.new(io)
 		end, r)
 	end
 
-	local function stop(r, items, method)
-		for _, entry in items do
+	local function stop(r)
+		for _, entry in r.agents do
 			if entry.stop == "stopped" then continue end
 			if entry.stop ~= "planned" then
 				abort(r, "Simul cannot verify that it stopped this pane")
@@ -372,15 +411,9 @@ function Move.new(io)
 			end
 			entry.stop = "intent"
 			save()
-			job(method, function(result, why)
-				entry.stop = if method == "stop_agent" and result ~= "stopped" and result ~= "refused" then "intent" else result
-				if method == "stop_run" and result ~= "stopped" then
-					entry.resume = "failed"
-					local text = "Stop " .. entry.label .. " yourself"
-					table.insert(r.manual, { id = "run-stop:" .. entry.id, kind = "run-stop", todo = text, file = entry.cwd, why = why })
-					failed(r, "run-stop:" .. entry.id, why or "Simul cannot verify that the run stopped", text, "recovery")
-				end
-				if result ~= "stopped" then abort(r, why or "An agent or run changed before it stopped") else save() end
+			job("stop_agent", function(result, why)
+				entry.stop = if result ~= "stopped" and result ~= "refused" then "intent" else result
+				if result ~= "stopped" then abort(r, why or "An agent changed before it stopped") else save() end
 			end, r, entry)
 			return true
 		end
@@ -389,7 +422,7 @@ function Move.new(io)
 
 	local function resuming(r)
 		local moved = r.disk and r.disk.outcome == "success"
-		if io.prove and not self.proved and (moved or #r.agents + #r.runs > 0) then
+		if io.prove and not self.proved and (moved or #r.agents > 0) then
 			job("prove", function(ok, why)
 				if ok then self.proved = true; return end
 				r.proof_failed = true
@@ -398,38 +431,41 @@ function Move.new(io)
 			end, r, moved == true)
 			return
 		end
-		if moved and not r.keys then
-			job("keys", function(issues)
-				r.keys = true
-				for _, row in issues or {} do failed(r, row.id, row.why, row.file, row.kind or "state") end
+		if moved and not r.keys and not r.keys_error then
+			job("keys", function(issues, why)
+				if type(issues) ~= "table" then
+					r.keys_error = true
+					failed(r, "simul-state", why or "Simul could not update its own folder settings", r.to, "recovery")
+				else
+					r.keys = true
+					for _, row in issues do failed(r, row.id, row.why, row.file, row.kind or "state") end
+				end
 				save()
 			end, r)
 			return
 		end
-		for _, group in { { r.agents, "resume_agent", "agent:" }, { r.runs, "resume_run", "run:" } } do
-			for _, entry in group[1] do
-				if entry.resume == "done" or entry.resume == "failed" or entry.stop == "planned" or entry.stop == "refused" then continue end
-				if entry.stop == "intent" and io.recover_stop then
-					job("recover_stop", function(result, why)
-						entry.stop = result
-						if result == "uncertain" then
-							entry.resume = "failed"
-							failed(r, group[3] .. tostring(entry.pane), why or "Simul cannot verify that it stopped this pane", entry.cwd, "recovery")
-						end
-						save()
-					end, r, entry, group[2])
-					return
-				end
-				local prior = entry.resume
-				entry.resume = "intent"
-				save()
-				job(group[2], function(ok, why)
-					entry.resume = if ok then "done" else "failed"
-					if not ok then failed(r, group[3] .. tostring(entry.pane), why or "Check the pane before you resume it", entry.cwd, "recovery") end
+		for _, entry in r.agents do
+			if entry.resume == "done" or entry.resume == "failed" or entry.stop == "planned" or entry.stop == "refused" then continue end
+			if entry.stop == "intent" then
+				job("recover_stop", function(result, why)
+					entry.stop = result
+					if result ~= "stopped" and result ~= "refused" then
+						entry.resume = "failed"
+						failed(r, "agent:" .. tostring(entry.pane), why or "Simul cannot verify that it stopped this pane", entry.cwd, "recovery")
+					end
 					save()
-				end, r, entry, moved == true, prior == "intent")
+				end, r, entry)
 				return
 			end
+			local prior = entry.resume
+			entry.resume = "intent"
+			save()
+			job("resume_agent", function(ok, why)
+				entry.resume = if ok then "done" else "failed"
+				if not ok then failed(r, "agent:" .. tostring(entry.pane), why or "Check the pane before you resume it", entry.cwd, "recovery") end
+				save()
+			end, r, entry, moved == true, prior == "intent")
+			return
 		end
 		finish(r)
 	end
@@ -476,17 +512,26 @@ function Move.new(io)
 			save()
 			local r = view.active or view.sheet
 			if req.op == "open" and view.active == nil then
-				local ctx = table.clone(req.ctx)
+				local ctx = Kv.shallow(req.ctx)
 				ctx.costs = req.costs
 				sheet(ctx)
 			elseif req.op == "cancel" and r and r.generation == req.generation and not DOING[r.phase] then
 				view.active, view.sheet = nil, nil; save(); return
 			elseif r and r.phase == "planned" and r.digest == req.digest and r.generation == req.generation
 				and r.digest and (req.op == "confirm" or req.op == "wait") then
-				local consent = table.clone(r)
+				local consent = Kv.shallow(r)
 				consent.costs = req.costs or r.costs
 				view.sheet = consent
 				preview(consent, req.op); return
+			elseif req.op == "stop-run" and r and r.phase == "planned" and r.generation == req.generation then
+				for _, run in r.runs or {} do
+					if run.id ~= req.run then continue end
+					job("manual_stop", function(ok, why)
+						if not ok then r.message = why or "Simul could not stop the run"; save() end
+						self.run_check_at = 0
+					end, r, run)
+					return
+				end
 			elseif req.op == "retry" or req.op == "mark" then
 				for _, old in view.records do
 					if old.id ~= req.id or not old.disk or old.disk.outcome ~= "success" then continue end
@@ -528,18 +573,26 @@ function Move.new(io)
 					if io.now() - r.fence_at > 65000 then abort(r, "Simul could not fence the folder's jobs") end
 					return
 				end
-				if stop(r, r.agents, "stop_agent") or stop(r, r.runs, "stop_run") then return end
+				if stop(r) then return end
 				job("rescan", function(ok, why)
 					if not ok then abort(r, why or "An agent changed before omp mv"); return end
-					r.phase, r.dispatched, r.dispatched_at = "moving", true, io.now()
-					save()
-					job("apply", function(result)
-						if result and result.outcome == "pending" and result.refused == "moves_locked" then
-							r.dispatched = nil
-							r.error = "Another move already holds the moves lock"
-							save()
+					local function apply()
+						r.phase, r.dispatched, r.dispatched_at = "moving", true, io.now()
+						save()
+						job("apply", function(result)
+							if result and result.outcome == "pending" and result.refused == "moves_locked" then
+								r.dispatched = nil
+								r.error = "Another move already holds the moves lock"
+								save()
+							end
+						end, r)
+					end
+					job("destination", function(current, err)
+						if not same_destination(r, current) then
+							abort(r, err or "The destination changed before the move")
+							return
 						end
-						-- The result is a hint. Read the journal before making a decision.
+						apply()
 					end, r)
 				end, r)
 			elseif r.phase == "resuming" then resuming(r) end
@@ -548,22 +601,31 @@ function Move.new(io)
 		if view.sheet and not view.sheet.plan and not view.sheet.digest and not view.sheet.attempted then
 			view.sheet.attempted = true; save(); preview(view.sheet, "open"); return
 		end
+		if view.sheet and #(view.sheet.runs or {}) > 0 and io.now() >= (self.run_check_at or 0) then
+			self.run_check_at = io.now() + 3000
+			if not io.runs_changed or io.runs_changed(view.sheet) then
+				preview(view.sheet, "open")
+				return
+			end
+		end
 		if #view.records > 0 and io.now() >= self.checked_at then
 			self.checked_at = io.now() + 10000
-			self.check_index = (self.check_index or 0) % #view.records + 1
-			local old = view.records[self.check_index]
-			if old.disk and old.disk.outcome == "success" and open_leftovers(old) then
-				job("check", function(check)
+			for _ = 1, #view.records do
+				self.check_index = (self.check_index or 0) % #view.records + 1
+				local old = view.records[self.check_index]
+				if not (old.disk and old.disk.outcome == "success" and open_leftovers(old)) then continue end
+				job("check", function(check, _, shells_done)
 					if check and check.id == old.plan.id then
 						old.check = require("./move_search").merge(old, check)
 						old.plan.manual, old.plan.found, old.plan.searched = nil, nil, nil
 						for i = #old.manual, 1, -1 do
-							if check.shells_done and old.manual[i].kind == "shells" then table.remove(old.manual, i) end
+							if shells_done and old.manual[i].kind == "shells" then table.remove(old.manual, i) end
 						end
 						if not open_leftovers(old) then old.shells = nil end
 						save()
 					end
 				end, old)
+				return
 			end
 		end
 	end
@@ -576,7 +638,7 @@ function Move.state()
 	local raw = map(tern.kv.get(Move.KEY))
 	local function public(record)
 		if not record or not record.plan_json then return record end
-		local out = table.clone(record)
+		local out = Kv.shallow(record)
 		out.plan_json, out.costs = nil, nil
 		return out
 	end
@@ -588,14 +650,14 @@ end
 
 function Move.offer(ctx)
 	if not ctx or not Keys.path(ctx.from, ctx.from, ctx.to) or Keys.under(ctx.from, ctx.to) or Keys.under(ctx.to, ctx.from) then return nil end
-	local offer = table.clone(ctx)
+	local offer = Kv.shallow(ctx)
 	local last = if tern then map(tern.kv.get("folder_move_inventory_v1")) else {}
 	offer.agents = {}
 	for _, inv in last do
 		if tern.now() - inv.at > 10000 then continue end
 		for _, a in inv.agents do
 			if Keys.under(a.cwd, ctx.from) then
-				local row = table.clone(a)
+				local row = Kv.shallow(a)
 				row.cost = costs[tostring(a.pane)]
 				table.insert(offer.agents, row)
 			end
@@ -605,10 +667,14 @@ function Move.offer(ctx)
 	return offer
 end
 
-function Move.set_costs(values)
+local function pane_costs(values)
 	local out = {}
 	for key, value in values do out[tostring(key)] = value end
-	costs = out
+	return out
+end
+
+function Move.set_costs(values)
+	costs = pane_costs(values)
 end
 
 local function request(record)
@@ -616,22 +682,24 @@ local function request(record)
 	Kv.shared(tern, Move.REQUEST, record)
 end
 
-function Move.publish_projects(owner, projects, rows)
+function Move.publish_projects(owner, projects, rows, displayed_costs)
 	if type(owner) ~= "string" then return end
 	local key = Move.PROJECTS .. owner
-	local ordered = table.clone(rows or {})
+	local ordered = array_copy(rows)
 	table.sort(ordered, function(a, b) return a.cwd < b.cwd end)
-	local paths = table.clone(projects or {})
+	local paths = array_copy(projects)
 	table.sort(paths)
 	local previous = tern.kv.get(key)
 	local now = os.time()
-	if not previous or now - (previous.at or 0) >= 10 or not Kv.equal(previous.projects, paths) or not Kv.equal(previous.rows, ordered) then
-		Kv.set(tern, key, { projects = paths, rows = ordered, at = now })
+	local current = if displayed_costs then pane_costs(displayed_costs) else previous and previous.costs
+	if not previous or now - (previous.at or 0) >= 10 or not Kv.equal(previous.projects, paths)
+		or not Kv.equal(previous.rows, ordered) or not Kv.equal(previous.costs, current) then
+		Kv.set(tern, key, { projects = paths, rows = ordered, costs = current, at = now })
 	end
 end
 
 function Move.open(offer)
-	Move.publish_projects(offer.owner, offer.projects, offer.project_rows)
+	Move.publish_projects(offer.owner, offer.projects, offer.project_rows, costs)
 	request({ op = "open", ctx = { from = offer.from, to = offer.to, sphere = offer.sphere, home = offer.home, owner = offer.owner,
 		project = offer.project, projects = offer.projects, project_rows = offer.project_rows }, costs = costs })
 end
@@ -642,6 +710,7 @@ function Move.cancel(generation, api)
 	if type(generation) == "string" then Kv.shared(api or tern, Move.CANCEL .. generation, true) end
 end
 function Move.retry(id, change) request({ op = "retry", id = id, change = change }) end
+function Move.stop_run(generation, run) request({ op = "stop-run", generation = generation, run = run }) end
 function Move.mark_done(id, leftover) request({ op = "mark", id = id, change = leftover }) end
 function Move.notes() return if tern then map(tern.kv.get(Move.NOTES)) else {} end
 

@@ -73,21 +73,29 @@ export function walk(roots: Root[], project: string, budget: Budget, visit: (fil
 	}
 }
 
-// Resolve each component before consuming the next "..". The optional view maps a future path
-// to the original tree so an internal relative link that still works need not be changed.
-function linkDestination(base: string, raw: string, view?: { from: string; to: string }): string | null {
+// Resolve each link before consuming the next "..". Preserve the first address through
+// the source as well: the final target can be outside, through a portal in the source.
+interface LinkRoute { destination: string; through?: { path: string; tail: string; portal: boolean } }
+function resolveLink(base: string, raw: string, from: string, future?: string, track = future === undefined): LinkRoute | null {
 	let dir = path.isAbsolute(raw) ? "/" : base, followed = 0;
-	const pending = raw.split("/").reverse();
+	let through: LinkRoute["through"];
+	const pending = raw.split("/").reverse(), root = future ?? from;
 	while (pending.length) {
 		const part = pending.pop()!;
 		if (!part || part === ".") continue;
 		if (part === "..") { dir = path.dirname(dir); continue; }
 		const next = path.join(dir, part);
-		const physical = view ? rebase(next, view.to, view.from) : next;
-		const st = lstat(physical);
+		if (track && !through && isUnder(next, root))
+			through = { path: next, tail: pending.length ? `/${[...pending].reverse().join("/")}` : "", portal: false };
+		const physical = future ? rebase(next, future, from) : next;
+		const st = future && isUnder(next, from) ? undefined : lstat(physical);
 		if (st?.isSymbolicLink()) {
 			if (++followed > 40) return null;
 			const target = fs.readlinkSync(physical);
+			if (through && !through.portal && isUnder(next, root)) {
+				const end = resolveLink(dir, target, from, future, false);
+				through.portal = end !== null && !isUnder(end.destination, root);
+			}
 			if (path.isAbsolute(target)) dir = "/";
 			pending.push(...target.split("/").reverse());
 		} else {
@@ -96,18 +104,23 @@ function linkDestination(base: string, raw: string, view?: { from: string; to: s
 			dir = next;
 		}
 	}
-	return dir;
+	return { destination: dir, through };
 }
 
 export function linkChange(file: string, from: string, to: string): LinkChange | null {
 	const parent = dirIdentity(path.dirname(file));
 	if (!parent) return null;
-	const old = fs.readlinkSync(file), dest = linkDestination(path.dirname(file), old);
-	if (!dest || !isUnder(dest, from)) return null;
-	const nextFile = rebase(file, from, to), nextTarget = rebase(dest, from, to);
-	const desired = path.isAbsolute(old) ? nextTarget : path.relative(path.dirname(nextFile), nextTarget) || ".";
-	// A relative link which already points to the same relative place needs no rewrite.
-	if (old === desired || (!path.isAbsolute(old) && linkDestination(path.dirname(nextFile), old, { from, to }) === nextTarget)) return null;
+	const old = fs.readlinkSync(file);
+	const resolved = resolveLink(path.dirname(file), old, from);
+	if (!resolved) return null;
+	const inside = isUnder(resolved.destination, from);
+	if (!inside && !resolved.through && !isUnder(file, from)) return null;
+	const nextFile = rebase(file, from, to), nextTarget = rebase(resolved.destination, from, to);
+	const portal = inside ? undefined : resolved.through;
+	const nextAddress = portal?.portal ? rebase(portal.path, from, to) : nextTarget;
+	const tail = portal?.portal ? portal.tail : "";
+	const desired = (path.isAbsolute(old) ? nextAddress : path.relative(path.dirname(nextFile), nextAddress) || ".") + tail;
+	if (old === desired || (!path.isAbsolute(old) && resolveLink(path.dirname(nextFile), old, from, to)?.destination === nextTarget)) return null;
 	return { id: `link:${file}`, kind: "link", path: file, old, new: desired, target: { path: file, parent }, expected: old, desired };
 }
 

@@ -271,8 +271,7 @@ do
 	check("read: an unknown step drops only the live part", d23 ~= nil and d23.live == nil and #d23.options == 1)
 	local d24 = if read ~= nil then read.agents[3].dialog else nil
 	check("read: a review keeps only whole answers", d24 ~= nil and d24.live ~= nil and d24.live.answers ~= nil and #d24.live.answers == 1)
-	-- A form option's notes reach the card (user, 2026-11-13: saved notes
-	-- did not show).
+	-- A form option's notes reach the card.
 	local noted: any = clone(sample.list)
 	noted.agents = {
 		{
@@ -1039,7 +1038,7 @@ do
 		return table.concat(parts, "|")
 	end
 	check("logos: no value gives none", next(C.read_logos(nil)) == nil and next(C.read_logos("x")) == nil)
-	check("logos: names and paths are kept, the paths trimmed", shown(C.read_logos({ rumen = " ~/r.png ", ["orbit-maps"] = "/i.png" })) == "orbit-maps=/i.png|rumen=~/r.png")
+	check("logos: names and paths are kept, the paths trimmed", shown(C.read_logos({ ["orbit-maps"] = " ~/orbit-maps.png ", ["demo-app"] = "/demo-app.png" })) == "demo-app=/demo-app.png|orbit-maps=~/orbit-maps.png")
 	check("logos: an empty path, a name that is not a string or a path that is not one is dropped", shown(C.read_logos({ a = "  ", [1] = "/x.png", b = 7, c = "/c.png" })) == "c=/c.png")
 	check("logos: a path over the limit is dropped", next(C.read_logos({ a = "/" .. string.rep("x", C.LIMIT.logo_path) })) == nil)
 	local many = {}

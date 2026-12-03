@@ -167,7 +167,7 @@ do
 	check("then it goes", gone["2"] == nil and gone["3"] == nil)
 end
 
--- track through a Tern update (user, 2026-11-16 12:49): the app starts again,
+-- Track through a Tern update: the app starts again,
 -- which clears every Tern alert, and the session daemon starts again, which
 -- runs each omp again in its pane. The window listed idle panes as exited
 -- for 2 to 3 s, then idle, and their finished turns left the queue.
@@ -871,33 +871,33 @@ end
 
 -- project: nearest folder with .git, else the folder's own name.
 do
-	local repos = { ["/Users/me/@dev/raven"] = true }
+	local repos = { ["/Users/fixture/Projects/raven-kit"] = true }
 	local function has_git(dir: string): boolean
 		return repos[dir] == true
 	end
-	check("project is the repo root", simul.project("/Users/me/@dev/raven/src/lib", has_git) == "raven")
-	check("project at the root itself", simul.project("/Users/me/@dev/raven", has_git) == "raven")
-	check("project outside a repo is the folder", simul.project("/Users/me/notes/work", has_git) == "work")
+	check("project is the repo root", simul.project("/Users/fixture/Projects/raven-kit/src/lib", has_git) == "raven-kit")
+	check("project at the root itself", simul.project("/Users/fixture/Projects/raven-kit", has_git) == "raven-kit")
+	check("project outside a repo is the folder", simul.project("/Users/fixture/notes/work", has_git) == "work")
 	check("project of unknown cwd is empty", simul.project("", has_git) == "")
-	check("project of a remote cwd is its folder", simul.project("/Users/me/@dev/raven/src", nil) == "src")
+	check("project of a remote cwd is its folder", simul.project("/Users/fixture/Projects/raven-kit/src", nil) == "src")
 	-- A linked worktree (omp's `worktree.onStart: create`) is its main repo's project.
-	local wt = { ["/Users/me/.omp/wt/wt-20261107-002346-5a21faf"] = true, ["/Users/me/@dev/raven"] = true }
-	local files = { ["/Users/me/.omp/wt/wt-20261107-002346-5a21faf"] = "gitdir: /Users/me/@dev/raven/.git/worktrees/wt-20261107-002346-5a21faf\n" }
+	local wt = { ["/Users/fixture/.omp/wt/wt-20000101-000000-abc1234"] = true, ["/Users/fixture/Projects/raven-kit"] = true }
+	local files = { ["/Users/fixture/.omp/wt/wt-20000101-000000-abc1234"] = "gitdir: /Users/fixture/Projects/raven-kit/.git/worktrees/wt-20000101-000000-abc1234\n" }
 	local function wt_git(dir: string): boolean
 		return wt[dir] == true
 	end
 	local function git_file(dir: string): string?
 		return files[dir]
 	end
-	check("a linked worktree is its repo's project", simul.project("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file) == "raven")
-	check("a repo whose .git is a folder keeps its name", simul.project("/Users/me/@dev/raven", wt_git, git_file) == "raven")
-	local _, home = simul.repo("/Users/me/.omp/wt/wt-20261107-002346-5a21faf/src", wt_git, git_file)
-	check("a linked worktree's folder in the main checkout", home == "/Users/me/@dev/raven/src", tostring(home))
-	local _, none = simul.repo("/Users/me/@dev/raven/src", wt_git, git_file)
+	check("a linked worktree is its repo's project", simul.project("/Users/fixture/.omp/wt/wt-20000101-000000-abc1234/src", wt_git, git_file) == "raven-kit")
+	check("a repo whose .git is a folder keeps its name", simul.project("/Users/fixture/Projects/raven-kit", wt_git, git_file) == "raven-kit")
+	local _, home = simul.repo("/Users/fixture/.omp/wt/wt-20000101-000000-abc1234/src", wt_git, git_file)
+	check("a linked worktree's folder in the main checkout", home == "/Users/fixture/Projects/raven-kit/src", tostring(home))
+	local _, none = simul.repo("/Users/fixture/Projects/raven-kit/src", wt_git, git_file)
 	check("the main checkout has no home of its own", none == nil)
-	files["/Users/me/.omp/wt/x"] = "gitdir: /Users/me/@dev/raven/.git/modules/sub\n"
-	wt["/Users/me/.omp/wt/x"] = true
-	check("a submodule's .git file keeps its folder's name", simul.project("/Users/me/.omp/wt/x", wt_git, git_file) == "x")
+	files["/Users/fixture/.omp/wt/x"] = "gitdir: /Users/fixture/Projects/raven-kit/.git/modules/sub\n"
+	wt["/Users/fixture/.omp/wt/x"] = true
+	check("a submodule's .git file keeps its folder's name", simul.project("/Users/fixture/.omp/wt/x", wt_git, git_file) == "x")
 	local win = { ["C:\\work\\repo"] = true }
 	local function win_git(dir: string): boolean
 		return win[dir] == true
@@ -952,8 +952,8 @@ do
 	})
 	check("a turn that used no cache is not a request that counts", skipped ~= nil and skipped.at == 1e9)
 	check("no turn that used the cache gives nothing", cache.observe({ turn(1e12, "anthropic", "m", 0, 0, nil) }) == nil and cache.observe({}) == nil)
-	local dated = cache.observe({ turn(nil, "anthropic", "m", 10, 0, nil, "2026-10-15T00:32:44.302Z") })
-	check("without a message time the entry's own time is used", dated ~= nil and math.abs(dated.at - 1792024364.302) < 0.001)
+	local dated = cache.observe({ turn(nil, "anthropic", "m", 10, 0, nil, "2000-01-01T00:00:00.302Z") })
+	check("without a message time the entry's own time is used", dated ~= nil and math.abs(dated.at - 946684800.302) < 0.001)
 	check("iso reads UTC times", cache.iso("1970-01-01T00:00:01Z") == 1 and cache.iso("2000-02-29T12:00:00Z") == 951825600 and cache.iso("soon") == nil and cache.iso(5) == nil)
 
 	-- A reset after the last turn drops the cache.
@@ -1182,7 +1182,9 @@ do
 	local omp = { program = "omp", model = "claude-opus-5-5", since = 5000 }
 	local links = cache.links({ panes = { ["1"] = { via = "ambiguous", checked = 6000 } } })
 	check("an ambiguous match is an unknown cache state", cache.state(cache.facts(omp, links[1], nil), 5100).state == "unknown")
-	check("slugs follow omp's folder names", table.concat(cache.slugs("/Users/me/@dev/web", "/Users/me"), ",") == "-@dev-web,--Users-me-@dev-web--" and cache.slugs("/Users/me", "/Users/me")[1] == "-" and table.concat(cache.slugs("/tmp/ompask", "/Users/me"), ",") == "--private-tmp-ompask--" and #cache.slugs("rel/path", "/Users/me") == 0)
+	check("slugs follow omp's folder names", table.concat(cache.slugs("/Users/fixture/Projects/example", "/Users/fixture"), ",") == "-Projects-example,--Users-fixture-Projects-example--" and cache.slugs("/Users/fixture", "/Users/fixture")[1] == "-" and table.concat(cache.slugs("/tmp/ompask", "/Users/fixture"), ",") == "--private-tmp-ompask--" and #cache.slugs("rel/path", "/Users/fixture") == 0)
+	check("slugs keep @ in folder names", table.concat(cache.slugs("/Users/fixture/@work/demo", "/Users/fixture"), ",") == "-@work-demo,--Users-fixture-@work-demo--")
+	local transcript = "/Users/fixture/.omp/agent/sessions/-@work-demo/2000-01-01T00-00-00-000Z_00000001.jsonl"
 	check("slugs: a colon or backslash is a dash, as omp writes it (simul-04bfd6d3a409ffb2)",
 		table.concat(cache.slugs("/Users/me/a:b\\c", "/Users/me"), ",") == "-a-b-c,--Users-me-a-b-c--" and cache.slugs("/opt/x:y", nil)[1] == "--opt-x-y--")
 	do
@@ -1203,14 +1205,14 @@ do
 	check("links keeps well formed entries", links2[12] ~= nil and links2[12].ttl == 300 and links2[12].checked == 9 and links2[13] == nil and next(cache.links(nil)) == nil)
 	local inspected = cache.sessions({
 		panes = {
-			{ pane = 957777707009, program = "/bin/zsh", omp_session_file = "/Users/me/.omp/agent/sessions/-@dev-web/2026-10-05T07-34-12-547Z_01a10afc.jsonl", followed = false },
+			{ pane = 4294967337, program = "/bin/zsh", omp_session_file = transcript, followed = false },
 			{ pane = 5, program = "/bin/zsh", omp_session_file = 5 },
 			{ pane = 6, program = "/bin/zsh" },
 			{ pane = 7, omp_session_file = "" },
 			{ pane = "8", omp_session_file = "/x.jsonl" },
 		},
 	})
-	check("sessions reads the transcript Tern names for each pane", inspected[957777707009] == "/Users/me/.omp/agent/sessions/-@dev-web/2026-10-05T07-34-12-547Z_01a10afc.jsonl" and inspected[5] == nil and inspected[6] == nil and inspected[7] == nil and next(cache.sessions("x")) == nil and next(cache.sessions({})) == nil)
+	check("sessions reads the transcript Tern names for each pane", inspected[4294967337] == transcript and inspected[41] == nil and inspected[5] == nil and inspected[6] == nil and inspected[7] == nil and next(cache.sessions("x")) == nil and next(cache.sessions({})) == nil)
 end
 
 -- cache.entries: only the relevant lines of a tail, newest few, no partial first line.
@@ -1255,9 +1257,9 @@ do
 	check("a pane that only reports progress is not an agent", not simul.is_agent(nil, nil, "sleep") and not simul.is_agent(nil, nil, "cargo") and not simul.is_agent(nil, nil, nil))
 	check("an empty model or reply is none", not simul.is_agent("", "", "zsh"))
 	-- Tern 0.9.10 lists other full-screen programs as agent panes too, with no
-	-- model and no message (the user's `rumen tui`, 2026-11-04): only the program
-	-- the pane runs keeps a row, as for an omp whose surface Tern lost.
-	check("a TUI Tern lists as an agent pane is not an agent", not simul.is_agent(nil, nil, "rumen"))
+	-- model and no message: only the program the pane runs keeps a row, as
+	-- for an omp whose surface Tern lost.
+	check("a TUI Tern lists as an agent pane is not an agent", not simul.is_agent(nil, nil, "less"))
 end
 
 -- undrawn: an omp listed bare (no model, no surface) counts as
@@ -1294,19 +1296,19 @@ do
 	check("a pre-release is older than its release", simul.version_compare("18.13.0-rc.1", "18.13.0") == -1 and simul.version_compare("18.13.0", "18.13.0-rc.1") == 1)
 end
 
--- launch: what `tern process --json` said for an omp under zsh (Tern 0.9.5,
--- omp 18.10.4), for a shell whose omp exited, and for omp as a pane's own program.
+-- launch: synthetic `tern process --json` data for omp under zsh, a shell
+-- whose omp exited, and omp as a pane's own program.
 do
-	local file = "/s/-@dev-orbit-maps/a.jsonl"
+	local file = "/s/-work-orbit-maps/a.jsonl"
 	local under_shell = {
-		pane = 7017976561718,
-		child = { pid = 83753, name = "zsh", argv = { "/bin/zsh", "-l" }, cwd = "/Users/me/@dev/orbit-maps" },
-		group = 87709,
-		foreground = { pid = 87709, name = "18.10.4", argv = { "omp" }, cwd = "/Users/me/@dev/orbit-maps" },
+		pane = 42,
+		child = { pid = 101, name = "zsh", argv = { "/bin/zsh", "-l" }, cwd = "/work/orbit-maps" },
+		group = 202,
+		foreground = { pid = 202, name = "18.10.4", argv = { "omp" }, cwd = "/work/orbit-maps" },
 	}
 	local launch = simul.launch(under_shell, file, "18.12.6")
 	check("an omp under a shell: its pid, its shell, and the version from its process before the transcript's",
-		launch ~= nil and launch.pid == 87709 and launch.shell == 83753 and launch.version == "18.10.4" and launch.via == "process" and launch.file == file,
+		launch ~= nil and launch.pid == 202 and launch.shell == 101 and launch.version == "18.10.4" and launch.via == "process" and launch.file == file,
 		launch and tostring(launch.version))
 	local exited = { child = under_shell.child, foreground = under_shell.child }
 	check("a shell whose omp exited has no launch", simul.launch(exited, file, nil) == nil)
@@ -1318,7 +1320,7 @@ end
 
 -- restart_argv: flags stay with their values; the first prompt, the session
 -- selectors and the start model and level go (a resumed session runs its
--- own, FEED.md §9.1).
+-- own).
 do
 	check("the first prompt after a flag without a value is not sent again", join(simul.restart_argv({ "--auto-approve", "In this plugin, merge two" })) == "--auto-approve")
 	check("repeated value flags stay; the prompt goes", join(simul.restart_argv({ "--add-dir", "/a", "--add-dir", "/b", "Read the brief" })) == "--add-dir /a --add-dir /b")

@@ -10,13 +10,13 @@ local simul = require("../lib/simul")
 local T = require("./helpers/check")
 local check = T.check
 
-local HOME = "/Users/me"
-local DEV = HOME .. "/dev"
+local HOME = "/Users/fixture"
+local DEV = HOME .. "/Projects"
 
 -- The fake machine: folders holding `.git`, folders that are gone, and every
 -- `.git` check made.
 local repos: { [string]: boolean } = {}
-for _, dir in { DEV .. "/zotio", DEV .. "/orbit-maps", DEV .. "/orbit-maps-www", DEV .. "/tern-plugins", DEV .. "/courier-kit", HOME .. "/@pim", HOME .. "/.local/share/chezmoi" } do
+for _, dir in { DEV .. "/raven-kit", DEV .. "/orbit-maps", DEV .. "/orbit-maps-www", DEV .. "/pixel-forge", DEV .. "/courier-kit", HOME .. "/@journal", HOME .. "/.local/share/demo-config" } do
 	repos[dir] = true
 end
 local gone: { [string]: boolean } = {}
@@ -55,19 +55,19 @@ end
 
 do
 	local places, memory = Places.derive({
-		session(1, "tern-plugins", { DEV .. "/courier-kit", DEV .. "/tern-plugins", DEV .. "/tern-plugins/web", DEV .. "/tern-plugins/web" }),
-		session(2, "pim", { HOME .. "/@pim", DEV .. "/zotio", HOME .. "/@pim/mail" }),
+		session(1, "pixel-forge", { DEV .. "/courier-kit", DEV .. "/pixel-forge", DEV .. "/pixel-forge/web", DEV .. "/pixel-forge/web" }),
+		session(2, "journal", { HOME .. "/@journal", DEV .. "/raven-kit", HOME .. "/@journal/mail" }),
 		session(3, "Default", { HOME, "/", "relative/path", "" }),
-		session(4, "Zotio", { DEV .. "/zotio" }),
+		session(4, "Raven-Kit", { DEV .. "/raven-kit" }),
 		session(5, "orbit-maps", { DEV .. "/orbit-maps" }),
 		session(6, "orbit-maps too", { DEV .. "/orbit-maps/docs" }),
 	}, {}, IO)
 	check(
 		"derive: the project named like the session (case aside), else the one most panes are in, at the directory most of its panes are in; one card per project",
 		show(places) == table.concat({
-			"tern-plugins@1:" .. DEV .. "/tern-plugins/web",
-			"@pim@2:" .. HOME .. "/@pim",
-			"zotio@4:" .. DEV .. "/zotio",
+			"pixel-forge@1:" .. DEV .. "/pixel-forge/web",
+			"@journal@2:" .. HOME .. "/@journal",
+			"raven-kit@4:" .. DEV .. "/raven-kit",
 			"orbit-maps@5:" .. DEV .. "/orbit-maps",
 		}, ","),
 		show(places)
@@ -75,7 +75,7 @@ do
 	check("derive: the home folder, `/`, a relative path and nothing name no project", memory["3"] == nil)
 	check(
 		"derive: the memory holds each session's project, also one whose card another session has",
-		memory["1"].project == "tern-plugins" and memory["2"].name == "pim" and (memory["6"] :: Places.Memo).project == "orbit-maps" and (memory["6"] :: Places.Memo).cwd == DEV .. "/orbit-maps/docs"
+		memory["1"].project == "pixel-forge" and memory["2"].name == "journal" and (memory["6"] :: Places.Memo).project == "orbit-maps" and (memory["6"] :: Places.Memo).cwd == DEV .. "/orbit-maps/docs"
 	)
 end
 
@@ -83,30 +83,30 @@ end
 
 do
 	local _, first = Places.derive({
-		session(1, "chezmoi", { HOME .. "/.local/share/chezmoi" }),
-		session(2, "zotio", { DEV .. "/zotio" }),
-		session(3, "pim", { HOME .. "/@pim" }),
+		session(1, "demo-config", { HOME .. "/.local/share/demo-config" }),
+		session(2, "raven-kit", { DEV .. "/raven-kit" }),
+		session(3, "journal", { HOME .. "/@journal" }),
 		session(4, "old", { DEV .. "/courier-kit" }),
 	}, {}, IO)
 	local places, memory = Places.derive({
-		session(1, "chezmoi", {}),
-		session(2, "zotio", { DEV .. "/courier-kit" }),
-		session(3, "pim", { DEV .. "/courier-kit" }),
+		session(1, "demo-config", {}),
+		session(2, "raven-kit", { DEV .. "/courier-kit" }),
+		session(3, "journal", { DEV .. "/courier-kit" }),
 	}, first, IO)
 	check(
 		"memory: a session whose last pane closed keeps its project; the remembered one named like the session beats the panes' other projects, an unnamed memo does not",
-		show(places) == "chezmoi@1:" .. HOME .. "/.local/share/chezmoi,zotio@2:" .. DEV .. "/zotio,courier-kit@3:" .. DEV .. "/courier-kit",
+		show(places) == "demo-config@1:" .. HOME .. "/.local/share/demo-config,raven-kit@2:" .. DEV .. "/raven-kit,courier-kit@3:" .. DEV .. "/courier-kit",
 		show(places)
 	)
 	check("memory: a session that is gone leaves the memory", memory["4"] == nil and memory["1"] ~= nil)
 
-	gone[HOME .. "/.local/share/chezmoi"] = true
-	local after, kept = Places.derive({ session(1, "chezmoi", {}) }, memory, IO)
-	gone[HOME .. "/.local/share/chezmoi"] = nil
+	gone[HOME .. "/.local/share/demo-config"] = true
+	local after, kept = Places.derive({ session(1, "demo-config", {}) }, memory, IO)
+	gone[HOME .. "/.local/share/demo-config"] = nil
 	check("memory: a remembered folder that is gone gives no card and is forgotten", #after == 0 and kept["1"] == nil)
 
-	local renumbered = Places.derive({ session(9, "chezmoi", {}) }, first, IO)
-	check("memory: a session with a new id finds its project by its name", show(renumbered) == "chezmoi@9:" .. HOME .. "/.local/share/chezmoi", show(renumbered))
+	local renumbered = Places.derive({ session(9, "demo-config", {}) }, first, IO)
+	check("memory: a session with a new id finds its project by its name", show(renumbered) == "demo-config@9:" .. HOME .. "/.local/share/demo-config", show(renumbered))
 	local named = Places.derive(
 		{ session(9, "simul", {}) },
 		{ ["1"] = { name = "simul", project = "simul", cwd = DEV .. "/simul" } },
@@ -117,23 +117,23 @@ do
 		and not Places.default_named("default") and not Places.default_named("silver yarrow")
 		and not Places.default_named("falling kestrel"))
 	local twice: Places.Memory = {
-		["1"] = { name = "same", project = "zotio", cwd = DEV .. "/zotio" },
+		["1"] = { name = "same", project = "raven-kit", cwd = DEV .. "/raven-kit" },
 		["2"] = { name = "same", project = "courier-kit", cwd = DEV .. "/courier-kit" },
 	}
 	local ambiguous = Places.derive({ session(9, "same", {}) }, twice, IO)
 	check("memory: a name two gone sessions had finds nothing", #ambiguous == 0, show(ambiguous))
-	local listed = Places.derive({ session(1, "same", { DEV .. "/zotio" }), session(9, "same", {}) }, { ["1"] = twice["1"] }, IO)
-	check("memory: a listed session's memo is never taken by a new id", show(listed) == "zotio@1:" .. DEV .. "/zotio", show(listed))
+	local listed = Places.derive({ session(1, "same", { DEV .. "/raven-kit" }), session(9, "same", {}) }, { ["1"] = twice["1"] }, IO)
+	check("memory: a listed session's memo is never taken by a new id", show(listed) == "raven-kit@1:" .. DEV .. "/raven-kit", show(listed))
 
 	-- Tern 0.9.19 reuses window 2. Its new Default session has only a shell
 	-- in HOME, but places_v1:2 still holds the closed window's Default.
-	local _, old = Places.derive({ session(8589934593, "Default", { DEV .. "/zotio" }) }, {}, IO)
+	local _, old = Places.derive({ session(8589934593, "Default", { DEV .. "/raven-kit" }) }, {}, IO)
 	local stored = Places.read_memory(Places.memory_value(old))
 	local fresh, cleaned = Places.derive({ session(12884901889, "Default", { HOME }) }, stored, IO)
 	check("window reuse: the new Default has no stale project card", #fresh == 0, show(fresh))
 	check("window reuse: the old session leaves the stored memory", next(cleaned) == nil)
 	local restored = Places.derive({ session(8589934593, "Default", {}) }, stored, IO)
-	check("window reopen or plugin reload: the same session id keeps its empty project's card", show(restored) == "zotio@8589934593:" .. DEV .. "/zotio", show(restored))
+	check("window reopen or plugin reload: the same session id keeps its empty project's card", show(restored) == "raven-kit@8589934593:" .. DEV .. "/raven-kit", show(restored))
 end
 
 -- The guess -----------------------------------------------------------------------------
@@ -161,7 +161,7 @@ do
 	check("guess: a name with a slash or dots is never looked for", not dotted, table.concat(repo_calls, " "))
 	local from_memory = Places.derive(
 		{ session(3, "orbit-maps-www", {}), session(4, "notes", {}) },
-		{ ["7"] = { name = "x", project = "zotio", cwd = DEV .. "/zotio" } },
+		{ ["7"] = { name = "x", project = "raven-kit", cwd = DEV .. "/raven-kit" } },
 		IO
 	)
 	check(
@@ -196,8 +196,8 @@ end
 
 do
 	local memory: Places.Memory = {
-		["1"] = { name = "zotio", project = "zotio", cwd = DEV .. "/zotio" },
-		["2"] = { name = "pim", project = "@pim", cwd = HOME .. "/@pim" },
+		["1"] = { name = "raven-kit", project = "raven-kit", cwd = DEV .. "/raven-kit" },
+		["2"] = { name = "journal", project = "@journal", cwd = HOME .. "/@journal" },
 	}
 	local back = Places.read_memory(Places.memory_value(memory))
 	check("stored: a memory reads back the same", Places.signature(back) == Places.signature(memory))
@@ -213,7 +213,7 @@ do
 	swapped["1"] = memory["1"]
 	check("stored: the signature does not depend on the order of the memos", Places.signature(swapped) == Places.signature(memory))
 	local moved = table.clone(memory)
-	moved["1"] = { name = "zotio", project = "zotio", cwd = DEV .. "/zotio/web" }
+	moved["1"] = { name = "raven-kit", project = "raven-kit", cwd = DEV .. "/raven-kit/web" }
 	check("stored: the signature changes when a memo does", Places.signature(moved) ~= Places.signature(memory))
 end
 

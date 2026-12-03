@@ -1,1 +1,1 @@
-{"error":{"kind":"validation","code":"validation","message":"stat /tmp/kata-cap.dfsLzz/cap/nope: stat /tmp/kata-cap.dfsLzz/cap/nope: no such file or directory","exit_code":3}}
+{"error":{"kind":"validation","code":"validation","message":"stat /work/kata-fixture/nope: stat /work/kata-fixture/nope: no such file or directory","exit_code":3}}

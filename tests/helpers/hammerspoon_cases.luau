@@ -23,7 +23,7 @@ return function(source: string)
 		S = {
 			now = 1000000,
 			clock = 0,
-			env = { HOME = "/home/u" },
+			env = { HOME = "/home/fixture" },
 			files = {},
 			exec = {},
 			logs = {},
@@ -169,7 +169,7 @@ return function(source: string)
 	setfenv(chunk, setmetatable({ hs = hs, os = fake_os, io = fake_io }, { __index = getfenv(0) }))
 	local M = chunk()
 
-	local STATE = "/home/u/.local/state/simul/attention.json"
+	local STATE = "/home/fixture/.local/state/simul/attention.json"
 	local function state(at_age: number, live: boolean, queued: number): string
 		local queue = {}
 		for i = 1, queued do
@@ -244,7 +244,7 @@ return function(source: string)
 	local KANATA = M.config.kanata_name
 	local function listen(proto: string, addr: string, owner: string, pid: number): string
 		return string.format(
-			"%s       0      0  %s.%d        *.*                    LISTEN                 0            0  131072  131072           %s:%d  00100 00000006 0000000003f32737 00000001 00000800      1      0 000000",
+			"%s       0      0  %s.%d        *.*                    LISTEN                 0            0  131072  131072           %s:%d  00100 00000006 0000000000000001 00000001 00000800      1      0 000000",
 			proto,
 			addr,
 			PORT,
@@ -253,8 +253,8 @@ return function(source: string)
 		)
 	end
 	local HEADER = "Active Internet connections (including servers)\nProto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options           gencnt    flags   flags1 usecnt rtncnt fltrs\n"
-	local OTHER = "tcp4       0      0  127.0.0.1.18790        *.*                    LISTEN                 0            0  131072  131072            rumen:68937  00100 00000006 0000000003f243ac 00000000 00000800      1      0 000000\n"
-	local ESTABLISHED = string.format("tcp4       0      0  127.0.0.1.%d        127.0.0.1.50000        ESTABLISHED       10     20  131072  131072           kanata:99  00100 00000006 0000000003f32738 00000001 00000800      1      0 000000\n", PORT)
+	local OTHER = "tcp4       0      0  127.0.0.1.12345        *.*                    LISTEN                 0            0  131072  131072           demo-server:123  00100 00000006 0000000000000002 00000000 00000800      1      0 000000\n"
+	local ESTABLISHED = string.format("tcp4       0      0  127.0.0.1.%d        127.0.0.1.50000        ESTABLISHED       10     20  131072  131072           kanata:99  00100 00000006 0000000000000003 00000001 00000800      1      0 000000\n", PORT)
 	local NETSTAT = "/usr/sbin/netstat -anv -p tcp"
 
 	local pids = M.listener_pids(HEADER .. OTHER .. ESTABLISHED .. listen("tcp4", "127.0.0.1", "kanata", 321) .. "\n" .. listen("tcp46", "*", "evil", 555) .. "\n", PORT)

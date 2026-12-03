@@ -643,8 +643,8 @@ do
 		end
 	end
 	-- The card's answers draw over omp's even when the agent this render
-	-- holds carries omp's dialog (the user's iPhone: the store held Beta, the
-	-- rows drew omp's Stable).
+	-- holds carries omp's dialog. The stored pick and the pane's pick can
+	-- differ.
 	do
 		local STORED = 9242
 		local stored_list = list_with(STORED, Ask.dialog(read))

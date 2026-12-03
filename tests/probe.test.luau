@@ -1,8 +1,8 @@
 --!strict
 -- Run with: luau tests/probe.test.luau
 -- lib/probe.luau: reads the output of one `omp --mode rpc` get_state call
--- (samples/probe/get_state.luau, cut down from a real run in a folder with a
--- .omp/AGENTS.md, omp 18.18.3, 2026-11-09), splits omp's token count over the
+-- (samples/probe/get_state.luau, a synthetic response for a folder with an
+-- .omp/AGENTS.md file), splits omp's token count over the
 -- parts, finds the shadowed context files, keeps the history and its changes,
 -- and reads the worktree look. No process runs here.
 local Probe = require("../lib/probe")
@@ -41,7 +41,7 @@ end
 local json: Probe.Json = { decode = Json.decode, encode = encode }
 
 local CWD = "/tmp/pt"
-local USER_FILE = "/Users/me/.omp/agent/AGENTS.md"
+local USER_FILE = "/Users/fixture/.omp/agent/AGENTS.md"
 local MINE = CWD .. "/.omp/AGENTS.md"
 
 local function sum(parts: { Probe.Part }): number
@@ -59,7 +59,7 @@ check("the sample parses", parsed ~= nil, why)
 local p = parsed :: Probe.Parsed
 
 check("total is omp's count", p.total == 12345, tostring(p.total))
-check("model and window", p.model == "claude-opus-5-5" and p.window == 1000000)
+check("model and window", p.model == "fixture-model" and p.window == 1000000)
 check("parts add up to the total", math.abs(sum(p.parts) - p.total) <= 1, tostring(sum(p.parts)))
 do
 	local ids = {}
@@ -71,7 +71,7 @@ do
 	for _, part in p.parts do
 		by[part.id] = part.tokens
 	end
-	-- Six tools of about 30 KB of JSON against about 4 KB of prompt: tools lead.
+	-- The tool schemas take more space than the main prompt or the files.
 	check("tools are the biggest part of the sample", by.tools > by.main and by.tools > by.files, tostring(by.tools))
 	check("the skill list is a part of its own", by.skills > 0 and by.skills < by.main)
 	check("labels are set", p.parts[1].label == "Main prompt" and p.parts[3].label == "Tool definitions")
@@ -261,7 +261,7 @@ end
 check("k formats thousands", Probe.k(640) == "640" and Probe.k(6100) == "6.1k" and Probe.k(4000) == "4k" and Probe.k(24310) == "24.3k")
 check("k formats millions, never 1000k", Probe.k(1000000) == "1M" and Probe.k(1200000) == "1.2M" and Probe.k(999960) == "1M" and Probe.k(999940) == "999.9k")
 check("short: inside the folder", Probe.short("/tmp/pt/.omp/AGENTS.md", "/tmp/pt") == ".omp/AGENTS.md")
-check("short: a home folder is ~", Probe.short("/Users/me/.omp/agent/AGENTS.md", "/tmp/pt") == "~/.omp/agent/AGENTS.md")
+check("short: a home folder is ~", Probe.short("/Users/fixture/.omp/agent/AGENTS.md", "/tmp/pt") == "~/.omp/agent/AGENTS.md")
 check("short: a folder with the same prefix is not inside", Probe.short("/tmp/pt2/AGENTS.md", "/tmp/pt") == "/tmp/pt2/AGENTS.md")
 check("version from omp --version", Probe.version("omp/18.18.3") == "18.18.3" and Probe.version("nothing") == nil)
 
@@ -330,11 +330,11 @@ end
 -- Worktrees --------------------------------------------------------------------
 
 do
-	local omp_json = '[{"path":"/Users/me/.omp/wt/tAAA","kind":"task-isolation","orphanReason":"task-isolation leftover (no live task owns it)"},'
-		.. '{"path":"/Users/me/.omp/wt/tBBB","kind":"task-isolation","orphanReason":"task-isolation leftover (no live task owns it)"},'
-		.. '{"path":"/Users/me/.omp/wt/tLIVE","kind":"pr"}]'
+	local omp_json = '[{"path":"/Users/fixture/.omp/wt/tAAA","kind":"task-isolation","orphanReason":"task-isolation leftover (no live task owns it)"},'
+		.. '{"path":"/Users/fixture/.omp/wt/tBBB","kind":"task-isolation","orphanReason":"task-isolation leftover (no live task owns it)"},'
+		.. '{"path":"/Users/fixture/.omp/wt/tLIVE","kind":"pr"}]'
 	local listed = assert(Probe.omp_worktrees(omp_json, json))
-	check("omp's Git list: only entries with an orphan reason", #listed == 2 and listed[1].path == "/Users/me/.omp/wt/tAAA" and listed[1].kind == "task-isolation" and (listed[2].reason or ""):find("leftover", 1, true) ~= nil)
+	check("omp's Git list: only entries with an orphan reason", #listed == 2 and listed[1].path == "/Users/fixture/.omp/wt/tAAA" and listed[1].kind == "task-isolation" and (listed[2].reason or ""):find("leftover", 1, true) ~= nil)
 	check("omp's list: junk cannot authorize a removal", Probe.omp_worktrees("[", json) == nil and Probe.omp_worktrees("{}", json) == nil)
 
 	local porcelain = Probe.porcelain("worktree /r\nHEAD abc\nbranch refs/heads/main\n\nworktree /r-wt/gone\nHEAD def\ndetached\nprunable gitdir file points to non-existent location\n\nworktree /r-wt/live\nHEAD 123\nbranch refs/heads/x\n")
@@ -346,22 +346,22 @@ do
 	check("read_worktrees: identity and the two sections", repo.common == "/r/.git" and repo.origin == "https://example.com/r.git" and porcelain_text:find("worktree /r", 1, true) ~= nil and omp_text:find("[]", 1, true) ~= nil)
 	local no_repo = Probe.read_worktrees("@@ repo \t\n@@ porcelain\n@@ omp\n[]\n")
 	check("read_worktrees: not a repo", no_repo.common == nil and no_repo.origin == nil)
-	local owners = Probe.read_owners("@@ /Users/me/.omp/wt/tAAA\t\t/Users/me/.omp/wt/tAAA/m/.git\thttps://example.com/r.git\n@@ /Users/me/.omp/wt/tBBB\t\t/other/.git\thttps://example.com/other.git\n@@ /gone\t\t\t\n")
-	check("read_owners: identity per path", owners["/Users/me/.omp/wt/tAAA"].origin == "https://example.com/r.git" and owners["/gone"].common == nil and owners["/gone"].origin == nil)
+	local owners = Probe.read_owners("@@ /Users/fixture/.omp/wt/tAAA\t\t/Users/fixture/.omp/wt/tAAA/m/.git\thttps://example.com/r.git\n@@ /Users/fixture/.omp/wt/tBBB\t\t/other/.git\thttps://example.com/other.git\n@@ /gone\t\t\t\n")
+	check("read_owners: identity per path", owners["/Users/fixture/.omp/wt/tAAA"].origin == "https://example.com/r.git" and owners["/gone"].common == nil and owners["/gone"].origin == nil)
 
 	local leftovers = Probe.orphans("/r", repo, listed, porcelain, owners)
 	local summary: { string } = {}
 	for _, entry in leftovers do
 		table.insert(summary, entry.path .. ":" .. tostring(entry.how))
 	end
-	check("orphans: the clone with the repo's origin and the prunable entry", table.concat(summary, " ") == "/Users/me/.omp/wt/tAAA:clone /r-wt/gone:prunable", table.concat(summary, " "))
-	local by_common = Probe.orphans("/r", { common = "/r/.git" }, listed, {}, { ["/Users/me/.omp/wt/tAAA"] = { common = "/r/.git" } })
+	check("orphans: the clone with the repo's origin and the prunable entry", table.concat(summary, " ") == "/Users/fixture/.omp/wt/tAAA:clone /r-wt/gone:prunable", table.concat(summary, " "))
+	local by_common = Probe.orphans("/r", { common = "/r/.git" }, listed, {}, { ["/Users/fixture/.omp/wt/tAAA"] = { common = "/r/.git" } })
 	check("orphans: a linked worktree has the repo's common dir", #by_common == 1 and by_common[1].how == "clone")
 	local linked = Probe.orphans("/r", { common = "/r/.git" }, { { path = "/r-wt/live", kind = "pr-checkout", reason = "x" } }, porcelain, { ["/r-wt/live"] = { common = "/r/.git" } })
 	check("orphans: omp's leftover that git lists is a worktree; git's prunable entry too", #linked == 2 and linked[1].how == "prunable" and linked[2].how == "worktree" and linked[2].path == "/r-wt/live", tostring(linked[1].how))
 	check("orphans: another repo's folder is not ours", #Probe.orphans("/z", { common = "/z/.git", origin = "https://example.com/z.git" }, listed, {}, owners) == 0)
 	check("orphans: no identity, no match", #Probe.orphans("/r", {}, listed, {}, owners) == 0)
-	check("orphans: an empty origin never matches", #Probe.orphans("/r", { origin = "" }, listed, {}, { ["/Users/me/.omp/wt/tAAA"] = { origin = "" } }) == 0)
+	check("orphans: an empty origin never matches", #Probe.orphans("/r", { origin = "" }, listed, {}, { ["/Users/fixture/.omp/wt/tAAA"] = { origin = "" } }) == 0)
 	check("orphans: a path with no look is not matched", #Probe.orphans("/r", { origin = "https://example.com/r.git" }, listed, {}, {}) == 0)
 	local public = Probe.public_orphans(leftovers)
 	check("public orphans keep the kind but not the shell removal method", #public == 2 and public[1].kind == "task-isolation" and (public[1] :: any).how == nil)
@@ -424,7 +424,7 @@ do
 	local changes = { { at = 5, text = "skill list grew", tokens = 250 } }
 	local orphans = { { path = "/w/t1", reason = "leftover" } }
 	local made = Probe.make(5000, "18.18.3", { parsed = p, shadowed = files, changes = changes, orphans = orphans }, nil)
-	check("make: a good probe", made.ok and made.at == 5000 and made.omp == "18.18.3" and made.total == 12345 and made.window == 1000000 and made.model == "claude-opus-5-5" and made.busy == nil and made.error == nil)
+	check("make: a good probe", made.ok and made.at == 5000 and made.omp == "18.18.3" and made.total == 12345 and made.window == 1000000 and made.model == "fixture-model" and made.busy == nil and made.error == nil)
 	check("make: files, changes and orphans", made.files ~= nil and #made.files.loaded == 2 and #made.files.shadowed == 1 and made.files.shadowed[1].by == MINE and made.files.tokens[MINE] == p.tokens[MINE] and #(made.changes :: any) == 1 and #(made.orphans :: any) == 1)
 	local failed = Probe.make(6000, nil, { error = "omp took too long" }, (function(): Probe.ProbeValue
 		local before = Probe.copy(made)

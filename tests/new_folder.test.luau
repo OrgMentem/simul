@@ -25,15 +25,15 @@ end
 
 -- The root: the setting, else the first of SIMUL_ROOTS, else the home folder; a sandbox's own folder wins.
 check("no roots: the home folder", NewFolder.root(nil, nil, nil) == "~" and NewFolder.root(nil, "", nil) == "~")
-check("the first root of a colon list", NewFolder.root(nil, "/Users/e/code:/Users/e/work", nil) == "/Users/e/code")
-check("a trailing slash goes", NewFolder.root(nil, "/Users/e/code/", nil) == "/Users/e/code" and NewFolder.root(nil, "~/@dev/", nil) == "~/@dev" and NewFolder.root(nil, "~/", nil) == "~")
+check("the first root of a colon list", NewFolder.root(nil, "/Users/fixture/code:/Users/fixture/work", nil) == "/Users/fixture/code")
+check("a trailing slash goes", NewFolder.root(nil, "/Users/fixture/code/", nil) == "/Users/fixture/code" and NewFolder.root(nil, "~/@work/", nil) == "~/@work" and NewFolder.root(nil, "~/", nil) == "~")
 check("a root of only slashes is the default", NewFolder.root(nil, "/", nil) == "~")
 check("a plain name under the default root is under the home folder", NewFolder.resolve("Demo App", NewFolder.root(nil, nil, nil)) == "~/demo-app")
-check("the forced root (the fixture's) replaces the roots", NewFolder.root(nil, "/Users/e/code", "/tmp/simul-fixture-projects") == "/tmp/simul-fixture-projects")
-check("the forced root replaces the setting too", NewFolder.root("~/@dev", "/Users/e/code", "/tmp/simul-fixture-projects") == "/tmp/simul-fixture-projects")
-check("an empty first entry is skipped", NewFolder.root(nil, ":/Users/e/code", nil) == "/Users/e/code")
-check("the setting comes before SIMUL_ROOTS", NewFolder.root("~/@dev", "/Users/e/code", nil) == "~/@dev")
-check("an invalid stored setting is ignored", NewFolder.root("projects", "/Users/e/code", nil) == "/Users/e/code" and NewFolder.root("", nil, nil) == "~")
+check("the forced root (the fixture's) replaces the roots", NewFolder.root(nil, "/Users/fixture/code", "/tmp/simul-fixture-projects") == "/tmp/simul-fixture-projects")
+check("the forced root replaces the setting too", NewFolder.root("~/@work", "/Users/fixture/code", "/tmp/simul-fixture-projects") == "/tmp/simul-fixture-projects")
+check("an empty first entry is skipped", NewFolder.root(nil, ":/Users/fixture/code", nil) == "/Users/fixture/code")
+check("the setting comes before SIMUL_ROOTS", NewFolder.root("~/@work", "/Users/fixture/code", nil) == "~/@work")
+check("an invalid stored setting is ignored", NewFolder.root("projects", "/Users/fixture/code", nil) == "/Users/fixture/code" and NewFolder.root("", nil, nil) == "~")
 
 -- Where the root comes from (the settings row's hint).
 local function eff(setting, roots): string
@@ -41,7 +41,7 @@ local function eff(setting, roots): string
 	return root .. "|" .. source
 end
 check("effective: setting", eff("/srv/p/", "/x") == "/srv/p|setting")
-check("effective: SIMUL_ROOTS", eff(nil, "~/@dev:~/@pim") == "~/@dev|SIMUL_ROOTS")
+check("effective: SIMUL_ROOTS", eff(nil, "~/@work:~/@notes") == "~/@work|SIMUL_ROOTS")
 check("effective: default", eff(nil, nil) == "~|default" and eff("", ":") == "~|default")
 
 -- The setting's values.
@@ -50,25 +50,25 @@ local function parsed(text: string): string
 	return tostring(value) .. "|" .. tostring(why)
 end
 check("parse: ~", parsed("~") == "~|nil" and parsed("~/") == "~|nil")
-check("parse: ~/path, slashes trimmed", parsed(" ~/@dev// ") == "~/@dev|nil")
-check("parse: a full path", parsed("/Users/e/code/") == "/Users/e/code|nil")
+check("parse: ~/path, slashes trimmed", parsed(" ~/@work// ") == "~/@work|nil")
+check("parse: a full path", parsed("/Users/fixture/code/") == "/Users/fixture/code|nil")
 check("parse: empty resets", parsed("   ") == "|nil")
 check("parse: a relative path is refused", parsed("code") == "nil|a folder starts with / or ~/" and parsed("./x") == "nil|a folder starts with / or ~/")
 check("parse: ~user is refused", parsed("~user/x") == "nil|a folder starts with / or ~/")
 check("parse: / alone is refused", parsed("/") == "nil|not the top folder /" and parsed("//") == "nil|not the top folder /")
 check("parse: two lines are refused", parsed("/a\n/b") == "nil|one line, no control characters")
 check("parse: too long is refused", parsed("/" .. string.rep("a", 600)) == "nil|at most 512 characters")
-check("read_setting: only valid strings", NewFolder.read_setting("~/@dev/") == "~/@dev" and NewFolder.read_setting("x") == nil and NewFolder.read_setting(true) == nil and NewFolder.read_setting("") == nil)
+check("read_setting: only valid strings", NewFolder.read_setting("~/@work/") == "~/@work" and NewFolder.read_setting("x") == nil and NewFolder.read_setting(true) == nil and NewFolder.read_setting("") == nil)
 
 -- What the name field makes of its text.
 local function resolved(text: string, root: string?): string
-	local cwd, name = NewFolder.resolve(text, root or "~/@dev")
+	local cwd, name = NewFolder.resolve(text, root or "~/@work")
 	return tostring(cwd) .. "|" .. tostring(name)
 end
-check("a plain name goes under the root as its slug", resolved("Demo App") == "~/@dev/demo-app|demo-app")
+check("a plain name goes under the root as its slug", resolved("Demo App") == "~/@work/demo-app|demo-app")
 check("the root is the caller's", resolved("Demo App", "/tmp/x") == "/tmp/x/demo-app|demo-app")
 check("a name with nothing to keep makes no folder", resolved("***") == "nil|nil" and resolved("   ") == "nil|nil" and resolved("") == "nil|nil")
-check("a full path is that folder", resolved("/Users/e/work/Client Site") == "/Users/e/work/Client Site|Client Site")
+check("a full path is that folder", resolved("/Users/fixture/work/Client Site") == "/Users/fixture/work/Client Site|Client Site")
 check("a ~/ path is that folder", resolved("~/work/Client Site/") == "~/work/Client Site|Client Site")
 check("a path keeps its case and spaces", resolved("  ~/Work/My App ") == "~/Work/My App|My App")
 check("the home folder and the root folder are no new project", resolved("~") == "nil|nil" and resolved("/") == "nil|nil" and resolved("~/") == "nil|nil")
@@ -105,11 +105,11 @@ end
 do
 	local a = NewFolder.temp_stamp("1109-142507", 7, 1)
 	local same_low_bits = NewFolder.temp_stamp("1109-142507", 7 + 256, 1)
-	local big_a = NewFolder.temp_stamp("1109-142507", 17592186044417, 1)
-	local big_b = NewFolder.temp_stamp("1109-142507", 17592186044417 + 65536, 1)
+	local big_a = NewFolder.temp_stamp("1109-142507", 12345000000001, 1)
+	local big_b = NewFolder.temp_stamp("1109-142507", 12345000000001 + 65536, 1)
 	check("a temp stamp is the time, the pane and the count", a == "1109-142507-p7-1", a)
 	check("two panes that share their low bits differ", a ~= same_low_bits and big_a ~= big_b, big_a .. " " .. big_b)
-	check("a big pane id (the user's daemon) is whole, not rounded to an exponent", big_a == "1109-142507-p17592186044417-1", big_a)
+	check("a big pane id is whole, not rounded to an exponent", big_a == "1109-142507-p12345000000001-1", big_a)
 	check("two taps of one roster in the same second differ", a ~= NewFolder.temp_stamp("1109-142507", 7, 2))
 	check("the same pane and count give the same name", a == NewFolder.temp_stamp("1109-142507", 7, 1))
 end
@@ -126,14 +126,14 @@ do
 	end
 	check("the guard passes a folder under the project root", ok("/private/tmp/simul-fixture-projects/demo-app"))
 	check("the guard passes a temp folder", ok("/private/tmp/omp-scratch/1109-142507-p7-1"))
-	check("the guard refuses what a /tmp link leads to (the home folder)", not ok("/Users/e/new-project"))
+	check("the guard refuses what a /tmp link leads to (the home folder)", not ok("/Users/fixture/new-project"))
 	check("the guard refuses a real path that only starts like a root", not ok("/private/tmp/simul-fixture-projects-evil/x") and not ok("/private/tmp/omp-scratch2/x"))
 	check("the guard refuses the root itself and a dotted path", not ok("/private/tmp/omp-scratch") and not ok("/private/tmp/omp-scratch/a/../../b"))
 	check("the guard refuses a path the shell could not resolve (a dangling link, a file)", not NewFolder.guard_result(0, "\n/private/tmp\n" .. table.concat(roots, "\n") .. "\n", "/tmp/x") and not NewFolder.guard_result(1, out("/private/tmp/omp-scratch/x"), "/tmp/x"))
 	check("no root, no pass", not NewFolder.guard_result(0, "/private/tmp/x\n/private/tmp\n\n", "/tmp/x"))
 	-- A root that is itself a link out of /tmp is not trusted, whatever lies under it.
-	local linked = { "/Users/e/real-home-root", "/private/tmp/omp-scratch" }
-	check("a root whose real path leaves /tmp is not trusted", not ok("/Users/e/real-home-root/demo", nil, linked))
+	local linked = { "/Users/fixture/real-home-root", "/private/tmp/omp-scratch" }
+	check("a root whose real path leaves /tmp is not trusted", not ok("/Users/fixture/real-home-root/demo", nil, linked))
 	check("the other root still is", ok("/private/tmp/omp-scratch/1109-142507-p7-1", nil, linked))
 	check("a root that only starts like /tmp is not under it", not ok("/private/tmpx/root/a", nil, { "/private/tmpx/root" }))
 	check("a root equal to /tmp is not under it", not ok("/private/tmp/a", nil, { "/private/tmp" }))
@@ -169,8 +169,8 @@ local function fs_of(entries: { [string]: { string } | boolean })
 end
 do
 	local fs = fs_of({})
-	local ok, why = NewFolder.prepare(fs, "/Users/e/@dev/demo-app")
-	check("a missing folder is made", ok and why == nil and fs.made["/Users/e/@dev/demo-app"] == true)
+	local ok, why = NewFolder.prepare(fs, "/Users/fixture/@work/demo-app")
+	check("a missing folder is made", ok and why == nil and fs.made["/Users/fixture/@work/demo-app"] == true)
 	ok, why = NewFolder.prepare(fs_of({ ["/a/b"] = {} }), "/a/b")
 	check("an empty folder is used as it is", ok and why == nil)
 	local lone = fs_of({ ["/a/b"] = { ".git" } })
@@ -189,8 +189,8 @@ end
 
 -- git init.
 do
-	local argv = NewFolder.init_argv("/Users/e/@dev/demo app")
-	check("git init runs in a shell with the folder as an argument, never inside the command", argv[1] == "/bin/sh" and argv[2] == "-c" and string.find(argv[3], "git -C \"$1\" init -q", 1, true) ~= nil and argv[5] == "/Users/e/@dev/demo app" and string.find(argv[3], "demo", 1, true) == nil)
+	local argv = NewFolder.init_argv("/Users/fixture/@work/demo app")
+	check("git init runs in a shell with the folder as an argument, never inside the command", argv[1] == "/bin/sh" and argv[2] == "-c" and string.find(argv[3], "git -C \"$1\" init -q", 1, true) ~= nil and argv[5] == "/Users/fixture/@work/demo app" and string.find(argv[3], "demo", 1, true) == nil)
 	check("a failed git init gives its words", NewFolder.init_failure(128, false, "  fatal: cannot mkdir\n") == "git init: fatal: cannot mkdir")
 	check("a silent failure gives the exit code", NewFolder.init_failure(1, false, "") == "git init exited 1")
 	check("a timeout says so", NewFolder.init_failure(-1, true, "") == "git init took longer than 15 s")

@@ -1,1 +1,1 @@
-{"error":{"kind":"not_found","code":"project_not_initialized","hint":"run \"kata init\" in this workspace","message":"alias local:///tmp/kata-cap.dfsLzz/cap/gitnone is not registered","exit_code":4,"data":{"alias":"local:///tmp/kata-cap.dfsLzz/cap/gitnone"}}}
+{"error":{"kind":"not_found","code":"project_not_initialized","hint":"run \"kata init\" in this workspace","message":"alias local:///work/kata-fixture/gitnone is not registered","exit_code":4,"data":{"alias":"local:///work/kata-fixture/gitnone"}}}

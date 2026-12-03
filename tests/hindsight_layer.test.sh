@@ -42,7 +42,7 @@ other:
 hindsight:
   apiUrl: "http://hs.test:8888/"
   apiToken: 'sekrit-token' # the bearer
-  bankId: user
+  bankId: demo-bank
   bankIdPrefix: pre
   recallTypes:
     - world
@@ -133,7 +133,7 @@ run() {
 	set +e
 	printf '%s' "$1" | env -i HOME="$tmp/home" TMPDIR="$tmp/run/tmp" PATH="$tmp/bin:/usr/bin:/bin" \
 		OMP_PROFILE=work PI_CODING_AGENT_DIR="$tmp/home/other-agent" XDG_DATA_HOME="$tmp/data" \
-		HS_STUB_DATA="$data" HS_STUB_LOG="$tmp/run/$name.log" HS_STUB_BASE=http://hs.test:8888/v1/default/banks/pre-user \
+		HS_STUB_DATA="$data" HS_STUB_LOG="$tmp/run/$name.log" HS_STUB_BASE=http://hs.test:8888/v1/default/banks/pre-demo-bank \
 		HS_STUB_TOKEN=sekrit-token ${extra[@]+"${extra[@]}"} \
 		/bin/sh "$provider" >"$tmp/run/$name.out" 2>"$tmp/run/$name.err"
 	echo $? >"$tmp/run/$name.rc"
@@ -470,7 +470,7 @@ grep -qxF -- "- project:old: 40 / 40; omp ran in $w/old" "$tmp/lost.txt" || fail
 grep -qxF -- "- project:Big: 7 / 12" "$tmp/lost.txt" || fail "lost list: $(cat "$tmp/lost.txt")"
 ! grep -q 'project:alias\|project:live-only' "$tmp/lost.txt" || fail "lost list has a covered tag"
 grep -qF 'wait for my yes before any write' "$tmp/lost.txt" || fail "lost: no confirmation step"
-grep -qF 'PATCH http://hs.test:8888/v1/default/banks/pre-user/documents/<id> with {"add_tags": ["<new>"]}' "$tmp/lost.txt" || fail "lost: no PATCH step"
+grep -qF 'PATCH http://hs.test:8888/v1/default/banks/pre-demo-bank/documents/<id> with {"add_tags": ["<new>"]}' "$tmp/lost.txt" || fail "lost: no PATCH step"
 grep -qF -- "omp's session store in $store" "$tmp/lost.txt" || fail "lost: wrong session store"
 grep -qF -- "hindsight.apiToken in $agent/config.yaml" "$tmp/lost.txt" || fail "lost: wrong config file"
 ! grep -q sekrit "$tmp/lost.txt" || fail "the lost-tag draft holds the token"
@@ -484,7 +484,7 @@ echo "ok   merge: the split tag into the folder's tag, in that folder"
 
 # --- Failures: the run exits 1, writes nothing and says why.
 run down HS_STUB_DOWN=1 -- "$req"
-refused down "reading the bank pre-user at http://hs.test:8888 failed: curl: (7)"
+refused down "reading the bank pre-demo-bank at http://hs.test:8888 failed: curl: (7)"
 run token HS_STUB_TOKEN=other -- "$req"
 refused token "error: 401"
 run tagfail HS_STUB_FAIL='tags=project%3Aold' -- "$req"

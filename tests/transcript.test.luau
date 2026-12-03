@@ -247,7 +247,7 @@ end
 
 -- A list every task of which closed in an earlier turn is not the next turn's
 -- progress: the working card read it as "all 2 to-dos done · wrapping up" the
--- moment the user answered (2026-11-11).
+-- moment the user answered.
 do
 	local pane = 13
 	local function msg(role: string, content: any, extra: any?): any
@@ -672,10 +672,9 @@ do
 end
 
 -- parse: a turn of several replies ----------------------------------------------
--- As in the user's sessions (2026-11-07): after a complete reply, a hidden message
--- (a rule check's `ttsr-injection`, an advisor's review, one of omp's
--- reminders) or a stop hook makes omp go on, and the turn's last message only
--- corrects or adds to the reply.
+-- After a complete reply, a hidden message (a rule check's `ttsr-injection`,
+-- an advisor's review or one of omp's reminders) or a stop hook makes omp
+-- go on. The turn's last message can then correct or add to the reply.
 
 do
 	local function prompt(id: string, text: string): any
@@ -771,9 +770,9 @@ end
 -- parse: omp's notice when it resumes a session -----------------------------------------
 
 do
-	-- As in the user's sessions on 2026-10-30: a turn ends, omp compacts the idle
-	-- session and adds a reminder, every omp exits, and on resume omp writes an
-	-- empty aborted message with the notice in `errorMessage`.
+	-- A turn ends, omp compacts the idle session and adds a reminder, then
+	-- every omp exits. On resume, omp writes an empty aborted message with the
+	-- notice in `errorMessage`.
 	local ended = {
 		{ type = "message", id = "r1", timestamp = "2026-10-29T03:45:00.000Z", message = { role = "user", content = "Review the three branches.", attribution = "user" } },
 		{
@@ -1231,8 +1230,8 @@ do
 	evalRow.tools = { { id = "e1", name = "eval", failed = false, started_at = 100, ended_at = 101 } }
 	evalRow.tools_full_omitted = false
 	check("feed: a tool with no full argument needs no detail read when the size guard cut nothing", not Transcript.feed_needs_detail(evalRow))
-	-- An eval cell can ask (`tool.ask`) and the feed shows no dialog for it
-	-- (2026-11-26, ARENA): one still running reads the transcript for its form.
+	-- An eval cell can ask (`tool.ask`). The feed shows no dialog for it,
+	-- so a running cell reads the transcript for its form.
 	local evalAsking = table.clone(evalRow)
 	evalAsking.tools = { { id = "e2", name = "eval", failed = false, started_at = 100 } }
 	check("feed: a running eval cell reads the transcript (it may ask)", Transcript.feed_needs_detail(evalAsking))
@@ -2099,8 +2098,7 @@ do
 end
 
 -- An agent that posts its findings with `write out://…` and then asks with a
--- form that has no text (2026-11-22, a real session: "The post above this
--- form holds the findings"): the asking card shows the post, then any text
+-- form that has no text: the asking card shows the post, then any text
 -- of the ask's own message. A failed write, another path and an answered
 -- call's posts are not shown with the next call.
 do
@@ -2160,8 +2158,7 @@ do
 end
 
 -- An agent that says what it found in the messages between its tool calls
--- and then asks with a form and no text (2026-11-23, PASTE: five of eight
--- asks showed nothing above the form): the asking card shows that text,
+-- and then asks with a form and no text: the asking card shows that text,
 -- oldest first, with any `out://` post in its place and the ask's own text
 -- last. An answer, and the newest LIMIT.posts, bound what comes back.
 do
@@ -2255,8 +2252,8 @@ do
 		5000000, Transcript.start("/tmp/s.jsonl"))
 	check("ask context: a capped ask answer is told from another capped tool result",
 		stubs[1] == '{"gap":"answer"}' and stubs[2] == '{"gap":"line"}', show(stubs))
-	-- An ask call's entry over the line cap stays whole (its form is the
-	-- card's; 2026-11-26, FAULTS's 75 KB entry).
+	-- An ask call's entry over the line cap stays whole because the card
+	-- needs its form.
 	local long_ask = '{"type":"message","message":{"role":"assistant","content":[{"type":"thinking","thinking":"' .. string.rep("t", cap)
 		.. '"},{"type":"toolCall","id":"a9","name":"ask","arguments":{"html":"<form></form>"}}]}}'
 	local kept = Transcript.advance("@@ 5000000 1:2 5000000 0 0\n" .. long_ask .. "\n", 5000000, Transcript.start("/tmp/s.jsonl"))
@@ -2279,11 +2276,9 @@ do
 	Transcript.forget(pane)
 end
 
--- An ask made from an `eval` cell (2026-11-25, ARENA: a Python cell built a
--- 19-question form, and a JS cell asked with `read("local://4.log")`): the
--- transcript holds only the cell's code. The card's form comes from the file
--- the cell read, beside the session file; a form written in the cell comes
--- from the code. The cell's result is the answer.
+-- An ask made from an `eval` cell: the transcript holds only the cell's
+-- code. The card's form comes from the file beside the session file or
+-- from the code if the cell defines it. The cell's result is the answer.
 do
 	local pane = 79
 	local form = '<form><p>Mark each.</p><fieldset><legend>1. notes.md</legend><p>11 Nov · reach: one project</p><label>Verdict <select name="v1"><option>keep</option><option>undo</option></select></label></fieldset></form>'
@@ -2326,8 +2321,7 @@ do
 end
 
 -- The feed's form file (FEED.md §4.10) gives the open ask's form before the
--- transcript does, and its call alone decides when the host reads it again
--- (2026-11-26, KEYS: the transcript read timed out and the card had no form).
+-- transcript does. Its call alone decides when the host reads it again.
 do
 	local pane = 80
 	local form = '<form><fieldset><legend>Send it?</legend><label><input type="radio" name="send" value="yes"> Yes</label></fieldset></form>'
@@ -2363,7 +2357,7 @@ do
 	Transcript.forget(pane)
 end
 
--- An `eval` cell's ask (2026-12-01, GIT built its form in a Python f-string):
+-- An `eval` cell's ask when the cell builds its form in a Python f-string:
 -- the transcript holds only the cell's code, so the form comes from the
 -- feed's form file, which names the cell (`cell`) as well as the ask's call.
 do

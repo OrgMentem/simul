@@ -12,7 +12,7 @@ end
 -- Commands in plain words: what only sets the scene goes, the first command counts.
 for _, case in {
 	{ "ssh buildbox 'bash -s' -- 2.6.2 < scripts/probe.sh", "Working on buildbox" },
-	{ "set +e; cd ~/@dev/pixel-forge && rg -n 'runs' src | head", "Searching the code" },
+	{ "set +e; cd ~/Projects/demo-app && rg -n 'runs' src | head", "Searching the code" },
 	{ "rumen-patrol --help 2>&1 | head -n 20; cat x", "Checking how rumen-patrol works" },
 	{ "cd ios && xcodebuild -scheme Tern archive", "Building the project" },
 	{ "AGENT=1 bash tests/run.sh", "Running tests" },

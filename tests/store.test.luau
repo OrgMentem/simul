@@ -291,7 +291,7 @@ do
 	check("repair preserves pointer revision monotonicity", f.kv[C.store_key(C.TURNS_KEY)].rev > first_revision)
 end
 
--- simul-0183c4ebdeacaa16: deleting a roster list (window wind_down) publishes
+-- Deleting a roster list (window wind_down) publishes
 -- the tombstone as for any key, then removes the other slot file, which holds
 -- the old list. The pointer and its revision stay, so a later write continues.
 do

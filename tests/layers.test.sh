@@ -771,7 +771,7 @@ luau "$tmp/providers.luau"
 echo 'ok   12 programs and 12 pushed layers, oldest due first, four concurrent runs, safe reads and failure recovery'
 
 # A forge read that failed is not one that answered with nothing, and no repo's
-# own config runs a program (simul-3b87d9612243880b, simul-dd8805621fea225f).
+# own config runs a program.
 # gh and curl are stubs; the repos are real.
 export XDG_CONFIG_HOME="$tmp/xdg"
 mkdir -p "$tmp/stubs" "$XDG_CONFIG_HOME/simul/forgejo"

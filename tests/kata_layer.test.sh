@@ -1,7 +1,7 @@
 #!/bin/bash
 # The kata layer provider (connectors/kata/layer.sh) against a stub kata
 # (tests/fixtures/kata/kata) that answers by its arguments and by folder,
-# from cases captured from kata 0.23.0. Then Simul's own parser
+# from synthetic cases in the kata 0.23.0 format. Then Simul's own parser
 # (Layers.provider_take) takes the provider's actual answer.
 set -eu
 cd "$(dirname "$0")/.."
@@ -213,13 +213,13 @@ echo "ok   run: folders with no binding (none found, Git folder with no or an un
 # The blocked P0 keeps its tone without appearing in the Ready list.
 jq -e --arg w "$w" '.dirs["\($w)/app"] as $a | .dirs["\($w)/site"] as $s |
 	($a.lines.ready | map({ key, text, sub, tone })) == [
-		{ key: "01M81VZ1MPX3CX29VVNT5NM5W8", text: "Fix the login race", sub: "demo#m5w8 · P0", tone: "bad" },
-		{ key: "01M81VZ1NAB67E9MB4XCRAEX5C", text: "Write retry test", sub: "demo#ex5c · P1 · alice", tone: "warn" },
-		{ key: "01M81VZ1NYW7V7KQD4E0Q17FQM", text: "Tidy the readme", sub: "demo#7fqm", tone: null }]
+		{ key: "0000000000000000000000D001", text: "Fix the login race", sub: "demo#d001 · P0", tone: "bad" },
+		{ key: "0000000000000000000000D002", text: "Write retry test", sub: "demo#d002 · P1 · alice", tone: "warn" },
+		{ key: "0000000000000000000000D003", text: "Tidy the readme", sub: "demo#d003", tone: null }]
 	and ($s.lines.ready | map({ key, sub, tone })) == [
-		{ key: "01M81W3KB2JR6S9TQ1M4F7G3XE", sub: "site#g3xe · P2 · bob", tone: null },
-		{ key: "01M81W3KA1HZ7C2WQ5V0N8D4PK", sub: "site#d4pk · P3", tone: null }]
-	and ($s.lines.blocked | map([.sub, .tone])) == [["site#j2yf · P0", "bad"]]
+		{ key: "0000000000000000000000E002", sub: "site#e002 · P2 · bob", tone: null },
+		{ key: "0000000000000000000000E001", sub: "site#e001 · P3", tone: null }]
+	and ($s.lines.blocked | map([.sub, .tone])) == [["site#e003 · P0", "bad"]]
 	and all(.dirs[]; has("items") | not)' "$out" >/dev/null \
 	|| fail "lines: $(jq -c '.dirs | map_values(.lines | map_values(map({ key, sub, tone })))' "$out")"
 echo "ok   lines: ready and blocked issues, lowest priority number first, none last; tones bad (P0) and warn (P1); UID keys"
@@ -251,10 +251,10 @@ echo "ok   totals: string values; a project that two folders share counts once"
 # Each line: one draft action, the same as its tap, in its own folder, with
 # the prompt of the brief.
 expected=$(cat <<'EOF'
-Work on kata issue demo#m5w8: Fix the login race
+Work on kata issue demo#d001: Fix the login race
 
-First run `kata show demo#m5w8 --agent` and read the issue. If it is open and nobody owns it, claim it with `kata claim demo#m5w8 --agent` before you change anything. If another actor owns it, or it is closed, stop and tell me.
-When the work is verified, close it with evidence (`kata close demo#m5w8 --done -m "<what changed and how you verified it>"` with `--test`, `--commit` or `--pr`). If you stop early, leave it open and comment what remains.
+First run `kata show demo#d001 --agent` and read the issue. If it is open and nobody owns it, claim it with `kata claim demo#d001 --agent` before you change anything. If another actor owns it, or it is closed, stop and tell me.
+When the work is verified, close it with evidence (`kata close demo#d001 --done -m "<what changed and how you verified it>"` with `--test`, `--commit` or `--pr`). If you stop early, leave it open and comment what remains.
 EOF
 )
 jq -e --arg w "$w" --arg prompt "$expected" '

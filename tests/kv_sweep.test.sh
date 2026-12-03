@@ -1,5 +1,5 @@
 #!/bin/bash
-# simul-4fe06fbba5c32d99: tools/kv-sweep.sh --stale-lists names both shapes of
+# tools/kv-sweep.sh --stale-lists names both shapes of
 # a closed roster's list, the legacy roster_v2:<pane> and the store pointer
 # store_v1:roster_v2:<pane>, keeps an open pane's (roster_blocks panes or
 # excess), and with --apply removes a removed pointer's slot files, except one
@@ -57,7 +57,7 @@ check "apply removes the stale pointer's slot file" '[ ! -e "$tmp/store-roster_v
 check "apply keeps a slot file another key points at" '[ -f "$tmp/store-roster_v2%3a3-A.json" ] && grep -q "kept store-roster_v2%3a3-A.json" "$tmp/out"'
 check "apply keeps the open panes' files and unnamed files" '[ -f "$tmp/store-roster_v2%3a1-A.json" ] && [ -f "$tmp/store-roster_v2%3a5-A.json" ] && [ -f "$tmp/store-roster_v2%3a6-A.json" ] && [ -f "$tmp/store-roster_winlist_v2%3amain-A.json" ]'
 
-# simul-937659ea8c0b8b6b: the backup holds the slot files the sweep may remove,
+# The backup holds the slot files the sweep may remove,
 # and the printed command puts them back with the old kv.json.
 slots_bak=$(ls -d "$kv".bak-*.slots 2>/dev/null | head -n 1)
 check "apply saves the slot files of the pointers it removes next to the backup" '[ -n "$slots_bak" ] && [ -f "$slots_bak/store-roster_v2%3a3-A.json" ] && [ -f "$slots_bak/store-roster_v2%3a3-B.json" ] && [ "$(ls "$slots_bak" | wc -l | tr -d " ")" -eq 2 ]'

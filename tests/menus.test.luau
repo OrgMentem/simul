@@ -622,7 +622,7 @@ do
 			and off ~= nil and Fake.act(off) == "mp-off" and string.find(off.p.class or "", "is-on", 1, true) == nil
 			and Fake.by_key(classify_node :: Fake.Node, "d") ~= nil and Fake.by_key(classify_node :: Fake.Node, "list") == nil
 	)
-	-- What the classifier sends and whose quota it uses is said on the row (simul-a9d0dbcc2cbd6144).
+	-- What the classifier sends and whose quota it uses is said on the row.
 	local classify_text = Fake.text(classify_node :: Fake.Node)
 	check(
 		"the classifier row says which turns it reads, what it sends on the user's omp quota, and that off sends nothing",
@@ -630,7 +630,7 @@ do
 			and string.find(classify_text, "omp quota", 1, true) ~= nil and string.find(classify_text, "Off sends nothing", 1, true) ~= nil,
 		classify_text
 	)
-	-- Its last failure is drawn under it while the setting still names the model that failed (simul-c8d7c2196fa5ce78).
+	-- Its last failure is drawn under it while the setting still names the model that failed.
 	local function classify_row_now(): Fake.Node
 		Sheets.select_page(sctx, Sheets.SETTINGS[classify_row :: number].page)
 		local node = Fake.by_key(Sheets.render(sctx) :: Fake.Node, "row-" .. tostring(classify_row))

@@ -252,21 +252,21 @@ do
 	-- earlier reply of the turn had asked the route in the same words and
 	-- the issue in other words: the newest reply's order counts.
 	local numbered = Reasons.classify_reason({ requests = {
-		{ quote = "do you want kata through Traefik?", category = 1 },
+		{ quote = "do you want the preview on a separate route?", category = 1 },
 		{ quote = "Invented and not in the text.", category = 2 },
-		{ quote = "may I draft one kata issue?", category = 1 },
+		{ quote = "may I draft one gallery issue?", category = 1 },
 		{ quote = "may I install it now?", category = 1 },
 	} }, input_of({
 		{ after = C.CLASSIFY.AFTER.opening, text = "Phase 3 is done." },
-		{ after = "a", text = "## Decisions\n\n1. **Issue:** may I draft it?\n2. **Route:** do you want kata through Traefik?" },
-		{ after = "b", text = "## Decisions\n\n1. **Issue:** may I draft one kata issue?\n2. **Route:** do you want kata through Traefik?\n3. **Install:** may I install it now?" },
+		{ after = "a", text = "## Decisions\n\n1. **Issue:** may I draft it?\n2. **Route:** do you want the preview on a separate route?" },
+		{ after = "b", text = "## Decisions\n\n1. **Issue:** may I draft one gallery issue?\n2. **Route:** do you want the preview on a separate route?\n3. **Install:** may I install it now?" },
 	}))
 	local nq: { string } = {}
 	for _, r in if numbered ~= nil then numbered.requests :: { C.Request } else {} do
 		table.insert(nq, r.quote)
 	end
 	check("requests follow the reply's numbering; one not in the text stays after the one listed before it",
-		table.concat(nq, "|") == "may I draft one kata issue?|do you want kata through Traefik?||may I install it now?")
+		table.concat(nq, "|") == "may I draft one gallery issue?|do you want the preview on a separate route?||may I install it now?")
 	local sign = ask({ { quote = "Run `make ship` when you are ready.", category = 5 }, { quote = "Or keep SQLite?", category = 4 } })
 	check("main request: sign in comes before do", sign ~= nil and sign.need == "Or keep SQLite?")
 	local step_wait = ask({ { quote = "I am waiting for the ledger agent to reply.", category = 9 }, { quote = "Run `make ship` when you are ready.", category = 5 } })

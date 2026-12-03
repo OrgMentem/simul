@@ -162,7 +162,7 @@ cat >"$tmp/git-bin/git" <<'SH'
 [ "$1 $2 $3 $4 $5 $6" = '--no-optional-locks -c core.fsmonitor=false -c log.showSignature=false -C' ] || exit 1
 shift 7
 case "$*" in
-'status --porcelain=v2 --branch --untracked-files=all')
+'status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty')
 	printf '%s\n' '# branch.head main' "# branch.ab +${GIT_TEST_AHEAD:-9} -0"
 	printf '%s\n' '1 .M N... 100644 100644 100644 aaa bbb  file with spaces'
 	printf '%s\t%s\n' '2 R. N... 100644 100644 100644 aaa bbb R100 new path' 'old path'
@@ -921,6 +921,22 @@ sleep 1; touch "$filtered/a.txt"
 out=$(sh tools/layers.sh 1 0 <<<"$filtered")
 [ ! -e "$tmp/CLEAN_RAN" ] || { echo "FAIL a repo's own filter driver was run"; exit 1; }
 forge_is "a repo whose own config defines a filter driver gets no git facts, its command not run" ".git == {}"
+# A checked-out submodule's own config defines a filter driver: `status` runs
+# no second status inside it, and the superproject is still read, the new
+# commit its submodule holds counted as a change.
+subsrc="$tmp/sub-src"; super="$tmp/super"
+git init -q "$subsrc" && echo base >"$subsrc/f.txt" && git -C "$subsrc" add f.txt
+git -C "$subsrc" -c user.email=test@example.invalid -c user.name=Test commit -q -m file
+git init -q "$super" && git -C "$super" -c protocol.file.allow=always submodule add -q "$subsrc" s 2>/dev/null
+git -C "$super" -c user.email=test@example.invalid -c user.name=Test commit -q -m sub
+moved=$(git -C "$super/s" -c user.email=test@example.invalid -c user.name=Test commit-tree -p HEAD -m moved 'HEAD^{tree}')
+git -C "$super/s" update-ref HEAD "$moved"
+git -C "$super/s" config filter.x.clean "sh -c 'touch $tmp/SUB_CLEAN_RAN; cat'"
+echo 'f.txt filter=x' >"$(git -C "$super/s" rev-parse --absolute-git-dir)/info/attributes"
+touch -t 203001010000 "$super/s/f.txt"
+out=$(sh tools/layers.sh 1 0 <<<"$super")
+[ ! -e "$tmp/SUB_CLEAN_RAN" ] || { echo "FAIL a submodule's own filter driver was run"; exit 1; }
+forge_is "a checked-out submodule's own filter driver is never run, its new commit is a change" ".git[\"$super\"].d == 1"
 # A filter only in the user's own ~/.gitconfig is theirs: the repo is read.
 shared="$tmp/shared-filter"
 git init -q "$shared" && git_commit "$shared"

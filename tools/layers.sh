@@ -47,9 +47,14 @@ umask 077
 # worktree config) is a command it names too, so such a repo is not read with
 # `status` (own_filter). Filters in ~/.gitconfig or the system config, such as
 # git-lfs's, still run; a repo whose own config holds them (`git lfs install
-# --local`) is skipped like any other. Covered: core.fsmonitor, log.showSignature
-# and filter drivers of the repo's own config. Not covered: any other config
-# key that some git version runs on `status`.
+# --local`) is skipped like any other. A checked-out submodule's own config is
+# not obeyed either: plain `status` runs a second status inside it, under that
+# config and its filter drivers, so `status` takes --ignore-submodules=dirty,
+# which reads only the commit the submodule holds and starts no second status
+# (changes inside a submodule are not counted). Covered: core.fsmonitor,
+# log.showSignature, filter drivers of the repo's own config, and the status
+# git would run inside a submodule. Not covered: any other config key that
+# some git version runs on `status`.
 rgit() { git --no-optional-locks -c core.fsmonitor=false -c log.showSignature=false "$@"; }
 # True when the repo in $1 defines a filter driver in its own config.
 own_filter() {
@@ -452,7 +457,7 @@ if [ "$want_git" = 1 ]; then
 	while IFS= read -r d || [ -n "$d" ]; do
 		[ -e "$d/.git" ] || continue
 		own_filter "$d" && continue
-		s=$(rgit -C "$d" status --porcelain=v2 --branch --untracked-files=all 2>/dev/null) || continue
+		s=$(rgit -C "$d" status --porcelain=v2 --branch --untracked-files=all --ignore-submodules=dirty 2>/dev/null) || continue
 		b=$(printf '%s\n' "$s" | sed -n 's/^# branch\.head //p')
 		def=false
 		if [ "$b" = '(detached)' ]; then

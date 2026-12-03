@@ -16,10 +16,16 @@ cat >"$tmp/bin/omp" <<'SH'
 cat "$PROBE_LIST"
 exit "${PROBE_STATUS:-0}"
 SH
-# A git that finds nothing to object to, and records that it ran.
+# A git that finds nothing to object to, and records that it ran. Its work
+# tree is the folder it runs in.
 cat >"$tmp/bin/git" <<'SH'
 #!/bin/sh
 echo "$*" >>"$PROBE_GIT_LOG"
+case " $* " in
+*" rev-parse --show-toplevel "*)
+	while [ "$1" != -C ]; do shift; done
+	cd "$2" && pwd -P ;;
+esac
 exit 0
 SH
 chmod +x "$tmp/bin/omp" "$tmp/bin/git"

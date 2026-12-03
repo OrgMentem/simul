@@ -18,11 +18,13 @@
 #                                | clone). Never git's --force, never `omp
 #                                worktree clear` (that one is global). Prints
 #                                "@@ ok" with an optional consequence, or "@@ refused <cause>". A clone
-#                                with uncommitted changes, or with a commit or
-#                                a stash that no remote holds, stays; --force
-#                                (an operator at a shell: the host never passes
-#                                it) removes a clone with such a commit or stash
-#                                anyway, never one with uncommitted changes.
+#                                with uncommitted changes, with a submodule (its
+#                                repository kept or checked out), or with a
+#                                commit or a stash that no remote holds, stays;
+#                                --force (an operator at a shell: the host never
+#                                passes it) removes a clone with such a commit or
+#                                stash anyway, never one with uncommitted changes
+#                                or a submodule.
 #                                Any other argument (`--help`, `--dry-run`, a
 #                                second option) is refused before anything runs.
 #
@@ -43,7 +45,7 @@ refuse() { printf '@@ refused %s\n' "$*"; exit 0; }
 # program. core.fsmonitor is a command that `git status` (and `worktree
 # remove`, which runs it) executes; log.showSignature runs gpg.program. As in
 # tools/layers.sh. A filter driver is no `-c` option's job: the clone check
-# refuses a clone that defines one.
+# refuses a clone that defines one, or that has a checked-out submodule.
 git() { command git -c core.fsmonitor=false -c log.showSignature=false "$@"; }
 
 # Sets backend for folders that omp must tear down. A broken link still counts.
@@ -156,7 +158,30 @@ sys.exit(not (row.get("kind") == "task-isolation" and isinstance(reason, str) an
 		if [ -n "$(git -C "$m" config --local --includes --get-regexp '^filter\.' 2>/dev/null)" ] || [ -n "$(git -C "$m" config --worktree --includes --get-regexp '^filter\.' 2>/dev/null)" ]; then
 			refuse "its own git config defines a filter driver, which git status would run"
 		fi
-		status=$(git -C "$m" status --porcelain 2>&1) || refuse "git cannot read it: $(printf '%s' "$status" | one_line)"
+		# A submodule: its own changes, commits and stashes are checked nowhere
+		# here, and a plain `status` runs a second status inside a checked-out
+		# one, under its own config (whose filter drivers the check above never
+		# reads). A clone with a submodule repository (.git/modules, which
+		# `git submodule deinit` keeps) or a checked-out submodule (a .git of its
+		# own in the work tree) stays, unread, --force or not, and `status`
+		# never enters one. A submodule never checked out holds nothing.
+		# Git 2.54's extensions.submodulePathConfig may keep a submodule's
+		# repository elsewhere in .git, so such a clone stays too.
+		[ ! -e "$m/.git/modules" ] || refuse "it has a submodule, whose config and work this check does not read"
+		[ "$(git -C "$m" config --local --type=bool --get extensions.submodulePathConfig 2>/dev/null)" != true ] || refuse "it has a submodule, whose config and work this check does not read"
+		# Its work tree must be the folder itself (no core.worktree elsewhere),
+		# so the list, the status and the removal all see the same files.
+		top=$(git -C "$m" rev-parse --show-toplevel 2>&1) || refuse "git cannot read it: $(printf '%s' "$top" | one_line)"
+		[ "$top" = "$(cd "$m" && pwd -P)" ] || refuse "its work tree is not the folder itself"
+		files=$(mktemp "${TMPDIR:-/tmp}/simul-probe.XXXXXX") || refuse "no temporary file for its file list"
+		git -C "$m" ls-files --stage -z >"$files" 2>/dev/null || { rm -f "$files"; refuse "git cannot list its files"; }
+		while IFS= read -r -d '' entry; do
+			case $entry in
+			160*) [ ! -e "$m/${entry#*	}/.git" ] || { rm -f "$files"; refuse "it has a submodule, whose config and work this check does not read"; } ;;
+			esac
+		done <"$files"
+		rm -f "$files"
+		status=$(git -C "$m" status --porcelain --ignore-submodules=dirty 2>&1) || refuse "git cannot read it: $(printf '%s' "$status" | one_line)"
 		[ -z "$status" ] || refuse "it has uncommitted changes"
 		# A commit that exists nowhere else: one that any ref or HEAD holds (a
 		# branch, a tag, a detached HEAD, a stash, notes) and no configured

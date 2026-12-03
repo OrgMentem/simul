@@ -72,6 +72,33 @@ task tagged && c=$(git -C "$WT/tagged/m" commit-tree -p HEAD -m "tagged work" "H
 task lonely && git -C "$WT/lonely/m" remote remove origin
 task dirty --branch v1 && commit "$WT/dirty/m" "detached work" && echo edit >"$WT/dirty/m/a.txt"
 mkdir -p "$WT/nogit" && printf '{}\n' >"$WT/nogit/.omp-isolation-owner.json" && echo notes >"$WT/nogit/work.txt"
+# A submodule checked out in the clone, whose own config defines a filter
+# driver for a file whose stat differs from its index.
+git init -q -b main "$T/subsrc" && echo s >"$T/subsrc/f.txt" && git -C "$T/subsrc" add f.txt && git -C "$T/subsrc" commit -q -m s || exit 1
+task subbed && git -C "$WT/subbed/m" -c protocol.file.allow=always submodule add -q "$T/subsrc" s 2>/dev/null \
+	&& git -C "$WT/subbed/m" commit -q -m sub \
+	&& git -C "$WT/subbed/m/s" config filter.x.clean "sh -c 'touch $T/SUB_CLEAN_RAN; cat'" \
+	&& echo 'f.txt filter=x' >"$(git -C "$WT/subbed/m/s" rev-parse --absolute-git-dir)/info/attributes" \
+	&& touch -t 203001010000 "$WT/subbed/m/s/f.txt" || exit 1
+# A submodule with a commit of its own, its checkout removed by
+# `git submodule deinit`: its repository stays in .git/modules.
+task deinit && git -C "$WT/deinit/m" -c protocol.file.allow=always submodule add -q "$T/subsrc" s 2>/dev/null \
+	&& git -C "$WT/deinit/m" commit -q -m sub && commit "$WT/deinit/m/s" "submodule work" \
+	&& git -C "$WT/deinit/m" submodule deinit -q -f s && [ ! -e "$WT/deinit/m/s/.git" ] || exit 1
+# A repository checked out inside the clone and added as a submodule
+# (`git add` of an embedded repository): no .git/modules, a .git of its own.
+task embedded && git init -q -b main "$WT/embedded/m/e" && commit "$WT/embedded/m/e" "embedded work" \
+	&& git -C "$WT/embedded/m" add e 2>/dev/null && git -C "$WT/embedded/m" commit -q -m embedded \
+	&& [ ! -e "$WT/embedded/m/.git/modules" ] || exit 1
+# A clone whose core.worktree names another folder.
+task elsewhere && mkdir "$T/elsewhere" && git -C "$WT/elsewhere/m" config core.worktree "$T/elsewhere" || exit 1
+# A clone that keeps submodule repositories where its config says (Git 2.54).
+task pathconfig && git -C "$WT/pathconfig/m" config core.repositoryformatversion 1 \
+	&& git -C "$WT/pathconfig/m" config extensions.submodulePathConfig true || exit 1
+# A pushed branch with a submodule that the clone leaves empty (not checked out).
+tree=$({ git -C "$T/seed" ls-tree HEAD && printf '160000 commit %s\ts\n' "$(git -C "$T/seed" rev-parse HEAD)"; } | git -C "$T/seed" mktree) \
+	&& c=$(git -C "$T/seed" commit-tree -p HEAD -m gitlink "$tree") && git -C "$T/seed" push -q origin "$c:refs/heads/withsub" || exit 1
+task unpopulated --branch withsub
 
 # omp lists every one of them as a leftover.
 {
@@ -113,6 +140,18 @@ out=$(remove lonely)
 check "a clone with no remote keeps its commits" "$([ "$out" = "@@ refused it has a commit that exists nowhere else" ] && [ "$(kept lonely)" = ok ] && echo ok || echo bad)" "$out"
 out=$(remove nogit)
 check "a folder with no repository of its own is not read through a parent's" "$([ "$out" = "@@ refused not a Git clone" ] && [ "$(kept nogit)" = ok ] && echo ok || echo bad)" "$out"
+out=$(remove unpopulated)
+check "a submodule that is not checked out holds no work: deleted" "$([ "$out" = "@@ ok" ] && [ "$(gone unpopulated)" = ok ] && echo ok || echo bad)" "$out"
+out=$(remove subbed; remove subbed --force; remove deinit --force; remove embedded --force)
+check "a submodule, checked out, its checkout removed, or embedded, keeps it, --force or not, and its own filter driver never runs" "$([ "$out" = "@@ refused it has a submodule, whose config and work this check does not read
+@@ refused it has a submodule, whose config and work this check does not read
+@@ refused it has a submodule, whose config and work this check does not read
+@@ refused it has a submodule, whose config and work this check does not read" ] && [ "$(kept subbed)" = ok ] && [ "$(kept deinit)" = ok ] && [ "$(kept embedded)" = ok ] && [ ! -e "$T/SUB_CLEAN_RAN" ] && echo ok || echo bad)" "$out"
+out=$(remove elsewhere --force)
+check "a clone whose work tree is another folder keeps it, --force or not" "$([ "$out" = "@@ refused its work tree is not the folder itself" ] && [ "$(kept elsewhere)" = ok ] && echo ok || echo bad)" "$out"
+out=$(remove pathconfig --force)
+# Git before 2.54 cannot read such a clone at all: refused either way.
+check "a clone that keeps submodule repositories where its config says keeps it" "$({ [ "$out" = "@@ refused it has a submodule, whose config and work this check does not read" ] || [[ $out == "@@ refused git cannot read it"* ]]; } && [ "$(kept pathconfig)" = ok ] && echo ok || echo bad)" "$out"
 
 # The operator's override.
 out=$(remove dirty --force)

@@ -548,13 +548,11 @@ function Reasons.rules(turn: { C.Reply }, facts: Facts): C.Reason
 	return { kind = "done", source = "rules" }
 end
 
--- Reminders (user, 2026-11-09: "keep the rule": a reminder of earlier
--- requests counts as a request, and its card leaves the queue as any other). An
--- agent often ends a turn by pointing back: "The orbit-maps decisions in my last
--- message still need your answer." The classifier reads one turn, so it
--- copies that line as the request, and the card showed only the pointer. The
--- card now shows what it points to: the requests of the agent's earlier
--- classified turn. Nothing here changes a lane, the queue or the classifier.
+-- A reminder of an earlier request counts as a request and follows the same
+-- queue rules. For example: "The release decisions in my last message still
+-- need your answer." The classifier reads one turn and copies the reminder
+-- as the request. The card shows the requests from the earlier classified
+-- turn. This changes neither the lane, the queue nor the classifier.
 local BACK_PHRASES = {
 	"last message", "previous message", "earlier message", "last reply", "previous reply", "earlier reply",
 	"last turn", "previous turn", "last update", "previous update", "last report", "previous report",

@@ -1208,8 +1208,8 @@ local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 	return project_view(ctx, "ar-projects is-grouped", children)
 end
 
--- What one card stands for (dev/composable-projects-view.md): `project`
--- (today's cards) or `layer` (lib/v_layer_cards.luau), `ui.pivot`, saved.
+-- Each card represents a project or a layer (lib/v_layer_cards.luau).
+-- The view saves that choice as `ui.pivot`.
 function Projects.pivot(ctx: C.ViewCtx): string
 	return if ctx.ui.pivot == "layer" then "layer" else "project"
 end

@@ -1,9 +1,11 @@
 -- simul.lua: global Hyper+A (⌃⌥⌘A) takes you to the agent that needs you,
 -- and the kanata agent layer (hold `a`) reaches the other Simul commands.
 --
--- Loaded from ~/.hammerspoon/init.lua, by require with this folder on
--- package.path, or by loadfile on the release's full path:
--- ~/.local/share/tern-plugins/simul/current/connectors/hammerspoon/simul.lua
+-- In ~/.hammerspoon/init.lua, use require("simul") if this folder is on
+-- package.path. Otherwise use loadfile with the full path:
+-- ~/.local/share/simul-release/connectors/hammerspoon/simul.lua
+-- If you installed or linked Simul from another folder, use its
+-- connectors/hammerspoon/simul.lua instead.
 -- Call `.start()` to bind the hotkey, the URL and the kanata listener.
 --
 -- A template, not a requirement: Simul works without Hammerspoon, and the

@@ -1,10 +1,9 @@
 --!strict
--- The layer seam (dev/composable-projects-view.md, "The seam"): every layer
--- of the projects view is a source with one shape, the built-ins (agents,
--- git, forge) and each layer provider alike. A source names
--- its chip, says where project cards may show it, and answers facts by
--- folder in the shape a provider's JSON answer has
+-- The built-in layers and layer providers use the same source shape.
+-- A source names its chip and says where project cards can show it.
+-- It supplies facts by folder in the provider's JSON shape
 -- (docs/reference/layer-providers.md), so Facts.columns only merges answers.
+-- Built-in sources include agents, Git and forge.
 -- Pure: no tern, no I/O.
 --
 -- What the built-ins still do that the provider contract cannot say yet:
@@ -27,7 +26,7 @@ export type Bit = C.LayerBit
 -- folder while that fact is in the row (its row form: Health's failing
 -- checks, Git's changed files; a provider's since `simul_layer: 3`);
 -- `actions`: buttons at its line. A provider gives items and actions since
--- `simul_layer: 2` (dev/composable-projects-view.md rows 16 and 17).
+-- `simul_layer: 2`.
 export type Fact = { bits: { Bit }, title: string?, quiet: boolean?, vals: { [string]: any }?, act: string?, weight: number?, tones: { [string]: string }?, parts: { [string]: Bit }?, many: { [string]: { Bit } }?, items: { Item }?, lines: { [string]: { Item } }?, tap: Action?, actions: { Action }? }
 -- A button and a line under a folder (lib/contracts.luau LayerAction and
 -- LayerItem).

@@ -2546,12 +2546,12 @@ export type LayerBit = { text: string, tone: string?, kind: string?, act: string
 -- `tones` a tone per col for the facts drawn from values.
 -- LayerOption: a choice the provider offers (`window`: 24h, 7d, 30d); the
 -- sheet shows it and the request carries what you chose.
--- Since `simul_layer: 2` a provider's too, the built-ins' since 0.198.0
--- (dev/composable-projects-view.md rows 16 to 18): a col's `stack`, the cols
--- whose values add up to this one, drawn as one stacked bar; `view.mark`, a
--- line across every stacked bar at `value` (the start budget), named
--- `label` in the card's legend; a folder's `items` and `actions`, and the
--- layer card header's `actions` (LayerProvider.actions).
+-- Providers support stacks, marks, items and actions since `simul_layer: 2`.
+-- Built-ins support them since 0.198.0. A column's `stack` names the columns
+-- whose values add up to it. Simul draws them as one stacked bar. `view.mark`
+-- draws a line across each stacked bar at `value` (the start budget) and
+-- names it `label` in the legend. Folders have `items` and `actions`.
+-- The layer card can also give its header `actions` (LayerProvider.actions).
 -- LayerAction: a button or a line's tap (lib/layer_act.luau): `draft` opens the new-agent
 -- sheet in `cwd` (else the folder's) with `prompt` and never sends; `open`
 -- opens the file `path`; `link` opens `url` through Tern's link route;

@@ -1,6 +1,5 @@
 --!strict
--- The layout file (dev/composable-projects-view.md, "Your values and
--- provider options": what a layer's sheet cannot set): `layout.json` in
+-- Settings outside the layer sheet go in `layout.json` in
 -- `$XDG_CONFIG_HOME/simul` (else `~/.config/simul`), shared by every window
 -- (docs/reference/layout-file.md). Today it holds one setting:
 --

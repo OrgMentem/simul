@@ -77,15 +77,11 @@ function Top.layer_list(ctx: C.ViewCtx): { Layer }
 	return out
 end
 
--- The pivot (dev/composable-projects-view.md): what a projects card stands
--- for, cards by project or cards by layer (`pivot=project|layer`). Both rows
--- show it as one toggle in the lane toggle's look (user, 2026-11-21: "on
--- desktop, the projects/layers is not a toggle. it should look more like
--- mobile"): two halves, the lit one with its word, the other its icon, and
--- a tap anywhere switches to the other. The words are "By project" and "By
--- layer" (user, 2026-11-24; "by Sphere" and "by Layer" before), so the lit
--- half never reads as the Layers button beside it. A phone row has no room
--- for "By project" below about 400 px, so it shows `short` (top.css).
+-- The pivot selects cards by project or by layer (`pivot=project|layer`).
+-- Both rows use a two-part toggle like the lane toggle. The active half
+-- shows its word and the other half shows its icon. A tap anywhere
+-- switches the pivot. "By project" and "By layer" distinguish this toggle
+-- from the Layers button. A narrow phone row uses the `short` labels.
 Top.PIVOTS = {
 	{ id = "project", icon = "folder", title = "Cards by project", label = "By project", short = "Project" },
 	{ id = "layer", icon = "columns", title = "Cards by layer", label = "By layer", short = "Layer" },

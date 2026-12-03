@@ -1597,18 +1597,16 @@ local function field_steps(have: Field, want: any, out: { edits: { Event }, pick
 	end
 end
 
--- One step of a form's one-shot answer (user, 2026-11-13; dev/research/
--- ask-one-shot/PLAN.md): the events that bring the pane's form (`read`, nil
--- when it shows none) closer to the card's answers (`target`, lib/
--- form_answers.luau), and whether to wait for the next read ("wait"), the
--- answer went ("done"), or it cannot ("refused", and why). Each read
--- decides afresh, so a slow redraw or a field the pane changed only costs a
--- step: on the shown tab, the fields that differ from the card's (edits,
--- picks, one opening); a tab whose fields all agree is done; then the next
--- tab that is not; then Submit (on the last tab, or the Review). omp's note
--- editor, once open, takes its text and Save (Keep for a note the card does
--- not change). After Submit, a pane with no dialog means the answer went;
--- omp's errors refuse it.
+-- One step of a form's one-shot answer. The events bring the pane's form
+-- (`read`, nil when absent) closer to the card's answers (`target`, from
+-- lib/form_answers.luau). The status says to read again ("wait"), stop on
+-- success ("done"), or stop with a reason ("refused").
+-- Each read decides afresh, so a slow redraw or a changed field costs only
+-- one step. On the shown tab, apply the edits, picks and at most one opening.
+-- When all fields agree, move to the next unfinished tab. Then Submit on
+-- the last tab or Review. For an open note editor, enter the text and Save,
+-- or choose Keep if the note is unchanged. An absent dialog after Submit
+-- means the answer went through. An omp error means it did not.
 function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event }, string, string?)
 	if read == nil then
 		if progress.submitted then

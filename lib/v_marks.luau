@@ -17,11 +17,9 @@ local function short(agent: C.Agent): string
 	return simul.short_title(agent.title)
 end
 
--- An agent that has answered its sender works for itself for the rest of the
--- turn, so it drops the mark. Without that, an asker running the answer and
--- the answerer still finishing its turn each named the other (user,
--- 2026-11-12: "both HOME and THUMB show "started by" each other"; THUMB
--- replied to HOME's question and worked on for 77 s).
+-- An agent that answers its sender drops the mark for the rest of its turn.
+-- Otherwise, each agent can name the other as its sender while the first
+-- agent uses the answer and the second agent finishes its turn.
 local function answered(agent: C.Agent, from: number): boolean
 	local env = agent.prompt_env
 	for _, hand in agent.hands or {} do

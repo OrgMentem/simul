@@ -1,16 +1,13 @@
 --!strict
--- The facts the projects view's layer chips add (user, 2026-11-04: "git in
--- the header, rumen a line under"): git (branch, changed paths, commits to
--- push, last commit), forge (open PRs and issues, on a line under the
--- header), and one chip for each layer provider: a program in the providers folder that
--- answers a few short facts per card folder for that same line
--- (docs/reference/layer-providers.md; user, 2026-11-19: rumen leaves Simul
--- for a provider of its own, "so its not there for anyone else"). The host
--- fills the store from tools/layers.sh and the providers (the fixture from
--- canned facts); each roster says which chips it has on and which folders its
--- cards show. The roster block runs in the host process (host.luau requires
--- roster.luau), so both share this module's one instance, as with
--- lib/past.luau.
+-- In Projects, Git adds the branch, changed paths, commits to push and
+-- the last commit. Forge adds open pull requests and issues. Each layer
+-- provider adds a chip and supplies facts for the card folders
+-- (docs/reference/layer-providers.md). Providers let integrations run
+-- outside Simul itself.
+-- The host fills the store from tools/layers.sh and the providers. The
+-- fixture supplies sample facts instead. Each roster says which chips are
+-- on and which folders its cards show. The roster runs in the host process,
+-- so both share this module's instance, as they do with lib/past.luau.
 
 local C = require("./contracts")
 local Limits = require("./layer_limits")
@@ -210,8 +207,8 @@ local ACTION_ICONS: { [string]: string } = { draft = "sparkle", open = "file", r
 local ACTION_TITLES: { [string]: string } = { draft = "New agent with this prompt", open = "Open the file", refresh = "Ask the layer again", link = "Open the link" }
 
 -- A link Simul opens through Tern's link route (`cx:open`): a web address
--- with a host, or a custom scheme a Tern plugin claims (`rumen-project:`,
--- `tern-forge-queue:`), at most MAX_PATH characters and without spaces or
+-- with a host, or a custom scheme a Tern plugin claims (`project-tracker:`),
+-- at most MAX_PATH characters and without spaces or
 -- control characters. Never a file, script or data URL.
 local NO_SCHEME: { [string]: boolean } = { file = true, javascript = true, data = true, vbscript = true, blob = true, about = true }
 function Layers.link_url(v: any): string?

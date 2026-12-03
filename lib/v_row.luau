@@ -290,13 +290,11 @@ function Row.view_rows(ctx: C.ViewCtx): { any }
 	return rows
 end
 
--- The projects toggle (dev/composable-projects-view.md; user, 2026-11-20:
--- "the projects and agents toggles stick to their respective sides"): where
--- the view switch was, as the lane toggle is on the other side, and it works
--- as the lane toggle does ("so it doesn't matter which side you click it will
--- always toggle"): Top.pivot_toggle's halves. In Projects the shown pivot is
--- lit and a tap anywhere switches to the other; from Agents nothing is lit
--- and a tap opens Projects as it was left. It holds the view switch's hold.
+-- The Projects toggle sits opposite the lane toggle and uses the same
+-- two-part control (Top.pivot_toggle). In Projects, it highlights the
+-- current pivot. A tap anywhere switches to the other pivot. In Agents,
+-- neither side is lit, and a tap opens Projects in its last view.
+-- A hold opens the view menu.
 local function projects_toggle(ctx: C.ViewCtx): any
 	local projects = ctx.ui.view == "projects"
 	local kids, act, title = Top.pivot_toggle(ctx, projects, "ar-row-half is-pivot", "views")

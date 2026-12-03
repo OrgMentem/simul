@@ -3,10 +3,9 @@
 -- (`Contracts.jump_url`), and Tern hands it to the link route of the windows
 -- of the roster's pane, where `Jump.route` shows the agent. A roster that runs
 -- on the Mac reaches the Mac's window, even when the tap came from the phone
--- (Tern 0.9.5, tern-bug-notes.md item 6); the phone's window half, when
--- Simul is in the phone's Plugins folder, registers the same route, so a
--- phone that Tern hands the link to switches too. It uses only the `cx` it is
--- given.
+-- (Tern 0.9.5). If Simul is in the phone's Plugins folder, the phone's window
+-- half registers the same route. The phone switches too if Tern hands it
+-- the link. The route uses only the `cx` Tern gives it.
 
 local C = require("./contracts")
 

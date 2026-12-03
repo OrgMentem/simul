@@ -23,11 +23,9 @@ local Subagents = {}
 -- that started it).
 Subagents.RECENT_S = 180
 
--- Lists the session folder's agent files changed in the last `$2` minutes
--- with their change times, one `<mtime> <path>` line each, in one `find`
--- and one `stat`. A stat per file took 8.8 s on a folder of 1493 agent
--- files (the user's pixel-forge session, measured 2026-11-05); this takes 0.02 s
--- there, and old files never reach the block.
+-- Lists the session folder's agent files that changed in the last `$2`
+-- minutes, one `<mtime> <path>` line each. Use `find` to keep old files out
+-- of the block and batch the matching paths to avoid a `stat` per file.
 Subagents.ARGV_SCRIPT = [==[
 [ -d "$1" ] || exit 0
 if [ "$(uname)" = Darwin ]; then

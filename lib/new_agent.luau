@@ -174,9 +174,10 @@ local function word_in(hay: string, needle: string): boolean
 	end
 end
 
--- The one project a message names as a word ("fix the release tests" names
--- release). One in view wins over any a Focus hides ("rumen notes" picks
--- rumen when only notes is hidden); two at one level pick none.
+-- Match the project name as a word ("fix the release tests" names `release`).
+-- A visible project wins over one Focus hides. For example, "archive and
+-- gallery" picks `gallery` if Focus hides `archive`. Two matches at the
+-- same level pick neither.
 local function named_in(pool: { { Project } }, query: string): Project?
 	local q = string.lower(query)
 	for _, projects in pool do

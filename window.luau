@@ -1222,12 +1222,10 @@ local function pane_program(info: PaneInfo?): string?
 	return simul.program(str(info.program))
 end
 
--- The rows of `cx.agents:list()` that are agents (see `simul.is_agent`): a pane
--- that only reports progress is left out here, before anything else sees it.
--- A row with no command takes what its pane runs, when Tern draws the pane as
--- an agent (`infos`, from `pane_infos`): so an omp whose surface Tern lost
--- stays, and another program Tern lists as an agent pane (`rumen tui`) stays
--- out.
+-- Filter `cx.agents:list()` before anything else reads it (simul.is_agent).
+-- If a row has no command, use the pane's program when Tern calls it an
+-- agent pane (`infos`, from `pane_infos`). This keeps omp panes whose surface
+-- Tern lost and excludes other programs, such as full-screen dashboards.
 local function agent_rows(cx: WindowCx, infos: { [number]: PaneInfo }): { AgentBlock }
 	local out: { AgentBlock } = {}
 	for _, item in cx.agents:list() do
@@ -3822,11 +3820,9 @@ local real_verbs = {
 	-- in the current tab); else the agent's pane `beside`, when given, comes
 	-- forward and the block opens beside it, or the block opens as a new tab.
 	git = function(cx: any, cwd: string, beside: number?): (boolean, string?)
-		-- The repository that holds `cwd`, found before the view moves: Tern's
-		-- git block refuses a folder outside one ("is not inside a git
-		-- repository"), which used to arrive as a late toast after the view had
-		-- jumped to the agent (user, 2026-11-10: "it didn't work"; most plugin
-		-- agents run in ~/@dev/tern-plugins, which is no repository).
+		-- Find the Git repository before moving the view. Tern's Git block
+		-- refuses a folder outside a repository. Check here so the error
+		-- arrives before the view jumps to the agent.
 		local repo: string? = cwd
 		while repo ~= nil and not has_git(repo) do
 			local up = string.match(repo, "^(.*)/[^/]+$")

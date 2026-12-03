@@ -1,10 +1,7 @@
 --!strict
--- Health and Context (0.198.0; user, 2026-11-20: "toggle on in the
--- project's view a column for each project for the health report that is
--- currently only accessible under project settings"; five prototype rounds
--- in the HEALTH session, the last on branch `prototype/health-196`). Two
--- built-in layer sources (lib/layer_sources.luau) read from the host's
--- probes (kv `probes_v1`, lib/probe.luau), the ones a project's page shows:
+-- Health and Context are built-in layer sources (lib/layer_sources.luau).
+-- Both read the same host probes as the project page (kv `probes_v1`,
+-- lib/probe.luau):
 --   Health   a row on each project card: "2 failing" with the failing
 --            checks under it as items, each with its fixes as buttons, or
 --            "4 checks pass" (quiet). Its card in cards by layer has Probe all.

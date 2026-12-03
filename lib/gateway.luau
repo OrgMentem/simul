@@ -1,12 +1,8 @@
 --!strict
--- The classifier's omp (0.297.0; user, 2026-11-29): one `omp auth-gateway
--- stdio` child that the host keeps warm, not one omp per call. Measured on
--- the user's turns (dev/research/model-bench, 2026-11-29): a new omp per call was
--- slower on 82 of 111 paired turns, by 0.6 to 0.9 s at the median of each run
--- (the start alone 0.45 s). A call from inside a running omp session, as an
--- extension would make it, was faster than the warm child on 44 of 72 turns,
--- by 0.2 to 0.7 s at the median: not worth a second classifier in every
--- session (two code paths, calls lost when a session exits).
+-- The host keeps one `omp auth-gateway stdio` child ready for classification
+-- to avoid starting omp for each request. One host child also avoids a
+-- second classifier path in every session and can finish a request after
+-- the session exits.
 --
 -- Each request is one JSON line `{ id, path, body }`; omp answers each line by
 -- `id` as its reply comes, so several requests run at once (MAX_IN_FLIGHT, the
@@ -17,11 +13,10 @@
 --
 -- When the classifier rests (PAUSE_S): at once after a real failure (no omp, a
 -- child that cannot start or exits with requests open, a status other than
--- 200, 400, 404 or 422); after TIMEOUTS timeouts in a row. One slow answer no
--- longer rests it: on 2026-11-29 one 16 s answer put the phrase rules in
--- charge for ten minutes. Any answer ends a run of timeouts. A request omp or
--- the model refused (400, 404, 422) rests nothing. A rest ends at whichever
--- comes first: its end on Tern's monotonic clock, so setting the wall clock
+-- 200, 400, 404 or 422); after TIMEOUTS timeouts in a row. One slow answer
+-- does not pause classification. Any answer ends a run of timeouts.
+-- A refusal (400, 404, 422) does not pause classification. A pause ends
+-- at the earlier of its end on Tern's monotonic clock, so setting the wall clock
 -- back cannot stretch it, or `pause_until` in wall time, the end the settings
 -- sheet shows, since the monotonic clock can stop while the Mac sleeps. The
 -- rest lives in this VM: a reload ends it, and the next turn asks omp again.
@@ -48,7 +43,7 @@ Gateway.MAX_AGE_S = 6 * 3600
 Gateway.IDLE_S = 30 * 60
 -- Every request carries one prompt-cache key, so a provider that routes its
 -- cache by key (openai-codex) can read the instructions, the same at the head
--- of every prompt, from cache (2026-11-18, dev/research/classifier-branch).
+-- of every prompt, from cache.
 Gateway.CACHE_KEY = "simul-classifier"
 Gateway.TIMED_OUT = "omp timed out"
 Gateway.SKIPPED = "omp skipped after a recent failure"

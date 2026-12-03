@@ -1570,14 +1570,11 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	elseif followed or ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil then
 		queue_frame(roster, reveal_paths(roster), nil)
 	end
-	-- Tern keeps a lane's scroll anchored while cards above come and go, but
-	-- not one at its top, so the open card must take its place again when it
-	-- is another card (its agent left and the next one opened) or any card
-	-- above it came, went or moved (Carousel.above). The first list after a
-	-- load counts as a change: a reload of the plugin (the host half also
-	-- loads again whenever Tern reloads its settings, see dev/architecture.md
-	-- "A load keeps what the last run stored") draws the lanes anew, scrolled to the top
-	-- (seen in a sandbox, 2026-11-03).
+	-- Tern keeps the lane's scroll position when cards change above the open
+	-- card, except at the top. Reveal the open card again if it changes or
+	-- if a card above it comes, goes or moves (Carousel.above). The first
+	-- list after a plugin reload counts as a change because the redrawn lanes
+	-- start at the top. Tern also reloads the host half when it reloads settings.
 	if ui.open ~= nil and (followed or ui.open ~= open_was or Carousel.above(ui.open, roster.order) ~= above_was) then
 		place_open(roster)
 	end

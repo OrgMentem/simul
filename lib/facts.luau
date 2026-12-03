@@ -1,7 +1,7 @@
 --!strict
--- The fact table (dev/composable-projects-view.md): what the projects view's
--- layers say about each folder, in one shape for every layer. Rows are
--- folders, columns are layers, a cell is one layer's facts about one folder.
+-- The fact table holds what each layer says about each project folder.
+-- Each row is a folder, each column is a layer, and each cell holds the
+-- layer's facts about that folder.
 -- Every layer is a source (lib/layer_sources.luau: the built-ins and each
 -- layer provider) that answers facts by folder; this module only merges the
 -- answers. Both pivots of the projects view read it: cards by project show a

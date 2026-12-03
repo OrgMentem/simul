@@ -1,14 +1,13 @@
 --!strict
--- The shapes a layer's card can take besides its list (dev/composable-
--- projects-view.md, "Layer views"),
--- and the small trend a line can carry. A layer gives values per folder
--- (`cols`, `vals`) and totals; Simul draws them:
+-- The shapes a layer card can take besides its list, and the small trend
+-- a line can show. A layer supplies values per folder (`cols`, `vals`) and
+-- totals. Simul draws them as follows:
 --
 --   table  Tern's table: a row per folder, a column per value (meters and
 --          trends as Tern's meter and spark cells, one scale per column).
---   bars   a line per folder with a bar for one value (`view.bar`), widths
---          on one scale; Simul's CSS flex weights, as Tern's own bars node
---          has no labels (Tern 0.9.29 probe, skill ui-engine.md).
+--   bars   a line per folder with a bar for one value (`view.bar`) on a
+--          shared scale. CSS flex weights set the widths because Tern's
+--          bars node has no labels (Tern 0.9.29).
 --   stats  the layer's totals as Tern's stats tiles, above a table or bars.
 --
 -- Tern's chart builders are not in lib/ui.luau's frozen set, so they come
@@ -206,8 +205,7 @@ function Shapes.facts(col: Facts.Column, cell: Facts.Cell, bit_nodes: (Facts.Cel
 	return out
 end
 
--- Actions, items and stacked bars (0.198.0; dev/composable-projects-view.md
--- rows 16 to 18) ----------------------------------------------------------------
+-- Actions, items and stacked bars -----------------------------------------------
 -- A `refresh` the source cannot run is left out.
 function Shapes.actions(col: Facts.Column, cwd: string?, item: string?, actions: { any }?): any?
 	if actions == nil or #actions == 0 then return nil end

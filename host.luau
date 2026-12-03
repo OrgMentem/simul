@@ -2578,8 +2578,7 @@ end
 -- while its chip is on it runs for the card folders: at once on a chip or
 -- folder change, then every `every` seconds it asks for. Up to four run at
 -- once, never two for one id. A describe and a facts run keep separate due
--- times, not snapshots of the request. User, 2026-11-19: rumen leaves
--- Simul for such a provider, "so its not there for anyone else".
+-- times, not snapshots of the request.
 type ProviderEntry = {
 	path: string, describe_at: number, retry_at: number, facts_due: number?, kicked: boolean?, at: number,
 	dirs_key: string?, forge_key: string?, options_key: string?, context_seen: string, context_at: number?,

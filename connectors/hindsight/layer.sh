@@ -38,8 +38,11 @@
 # wait for your yes before it writes. A failed read, an answer out of shape,
 # or a run over DEADLINE_S exits 1 and says why: Simul keeps the last facts.
 #
-# Install (once), from the live release so it follows Simul's updates:
-#   ln -s ~/.local/share/tern-plugins/simul/current/connectors/hindsight/layer.sh ~/.config/simul/layers/hindsight
+# Link the provider with these commands. If you installed Simul from another
+# folder, use that folder in place of "$HOME/.local/share/simul-release".
+#   d="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers"
+#   mkdir -p "$d"
+#   ln -s "$HOME/.local/share/simul-release/connectors/hindsight/layer.sh" "$d/hindsight"
 # Test: echo '{"simul_layer":1,"dirs":["'"$PWD"'"],"forge":[]}' | connectors/hindsight/layer.sh | jq .
 umask 077
 for c in jq curl git; do

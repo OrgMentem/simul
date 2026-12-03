@@ -35,8 +35,11 @@
 # rules and the answer; replace fetch (the two reads and what counts as "no
 # binding") and the issue fields in FOLDER_JQ.
 #
-# Install (once), from the live release so it follows Simul's updates:
-#   ln -s ~/.local/share/tern-plugins/simul/current/connectors/kata/layer.sh ~/.config/simul/layers/kata
+# Link the provider with these commands. If you installed Simul from another
+# folder, use that folder in place of "$HOME/.local/share/simul-release".
+#   d="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers"
+#   mkdir -p "$d"
+#   ln -s "$HOME/.local/share/simul-release/connectors/kata/layer.sh" "$d/kata"
 # Test: echo '{"simul_layer":1,"dirs":["'"$PWD"'"],"forge":[]}' | connectors/kata/layer.sh | jq .
 umask 077
 command -v jq >/dev/null 2>&1 || { echo "kata layer: jq is not on the PATH" >&2; exit 1; }

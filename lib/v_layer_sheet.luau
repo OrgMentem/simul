@@ -1,8 +1,6 @@
 --!strict
--- Each layer's sheet (dev/composable-projects-view.md, "Layer views";
--- user, 2026-11-21, of the layer-views prototype: "3"). The layers
--- themselves live in the view menu behind find's layers button (lib/view_menu.luau):
--- a row's pen opens that layer's sheet in the menu's place, in the menu's
+-- In the view menu (lib/view_menu.luau), a row's pen opens its layer's
+-- sheet. The sheet replaces the menu in the menu's
 -- own box: its card in cards by layer, then where each of its facts shows
 -- on project cards and its options (lib/v_layer_values.luau). ‹ goes back
 -- to the menu, × closes. While a sheet is open in cards by layer, its

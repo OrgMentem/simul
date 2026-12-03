@@ -290,9 +290,8 @@ function Cold.decide(compaction: Compaction, message: string, jev: any): Decisio
 	return { rule = rule, reason = reason, signals = signals, jev_ms = if valid and finite(jev.ms) then jev.ms else nil }
 end
 
--- The judge's grey band around the snapcompact threshold (0.40), narrowed
--- after the warm-window benchmark (dev/research/cold-warm-bench: a wider
--- flag asked on 62-70% of labelled returns; user, 2026-11-18).
+-- The judge's uncertainty band around the snapcompact threshold (0.40).
+-- A narrow band avoids asking about recommendations far from the threshold.
 Cold.UNSURE = { 0.35, 0.45 }
 
 -- A recommendation Simul should not follow without asking: the judge gave no
@@ -337,14 +336,12 @@ function Cold.near_window(f: Facts): boolean
 	return full ~= nil and full.after / f.here.model.window >= Cold.NEAR
 end
 
--- The recommendation while the full context is still cached: the summary
--- or the cached full context, by cost and room (the warm-window benchmark,
--- dev/research/cold-warm-bench, 2026-11-18: a code rule; the judge's "new
--- work" field added nothing). The summary's cheaper calls win back its
--- dearer first send after a mean 4.9 calls, and the previous stretch passed
--- that in 709 of 731 returns; it also leaves room (mid-task compactions 5%
--- against 19%). `calls`: the agent's last turn's calls, a lower bound of the
--- work ahead; nil when unknown. Nil when the full context is not cached.
+-- When the full context is still cached, choose between it and the summary
+-- by cost and space. The cached full context can cost less on the first send.
+-- The summary leaves more room for new work and can save enough on later
+-- calls to recover that first-send cost. Use the previous turn's call count
+-- (`calls`, nil when unknown) as a lower bound for the work ahead.
+-- Return nil when the full context is not cached.
 function Cold.decide_warm(f: Facts, message: string, calls: number?): Decision?
 	local full = Cold.cached_full(f)
 	if full == nil then return nil end

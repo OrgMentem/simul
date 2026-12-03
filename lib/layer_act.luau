@@ -1,8 +1,8 @@
 --!strict
--- One act for every layer action (0.198.0; dev/composable-projects-view.md
--- rows 16 and 24): `layer-act=<layer>|<folder>|<item key>|<n>`, the n-th
--- action of a layer card's header (empty folder), of a folder's line (empty
--- key) or of one of its items. A line tap uses a key or a content hash. The
+-- Each layer action has the form `layer-act=<layer>|<folder>|<item key>|<n>`.
+-- The last field selects the n-th action in the card header (empty folder),
+-- on a folder line (empty key), or on an item. A tap on a line uses a key
+-- or a content hash. The
 -- roster finds the action again in the fact table, so a node carries no
 -- prompt or path. Four kinds: `draft` fills a new agent's prompt in its
 -- folder and never sends; `open` opens a file; `link` opens a URL through

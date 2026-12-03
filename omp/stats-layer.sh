@@ -21,8 +21,11 @@
 #
 # Without sqlite3 or jq it exits 1, so Simul shows no chip.
 #
-# Install (once), from the live release so it follows Simul's updates:
-#   ln -s ~/.local/share/tern-plugins/simul/current/omp/stats-layer.sh ~/.config/simul/layers/omp
+# Link the provider with these commands. If you installed Simul from another
+# folder, use that folder in place of "$HOME/.local/share/simul-release".
+#   d="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers"
+#   mkdir -p "$d"
+#   ln -s "$HOME/.local/share/simul-release/omp/stats-layer.sh" "$d/omp"
 # Test: echo '{"simul_layer":1,"dirs":["'"$PWD"'"],"forge":[],"options":{"window":"7d"}}' | omp/stats-layer.sh | jq .
 PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH
 export PATH

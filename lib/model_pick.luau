@@ -455,7 +455,7 @@ end
 
 -- What makes a good classifier model and effort, behind the row's ⓘ:
 -- the limits and how efforts behave, with no model names or prices that go
--- stale (dev/research/model-bench, 2026-11-29).
+-- stale.
 local INFO = {
 	"A good classifier answers in a few seconds: until it does, a finished turn shows no reason. An answer that takes too long, or runs past 4,000 tokens, is dropped, and phrase rules read that turn.",
 	"End a model with an effort, such as :low or :high. With no effort, a model and every role run at low. Low suits most models: in tests, more effort seldom read turns better and often ran past the time limit.",

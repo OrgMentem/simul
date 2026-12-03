@@ -15,8 +15,8 @@
 -- UTF-8 bytes. This module converts between them and applies an event.
 -- Pure: no `tern` global, testable with the plain `luau` CLI.
 --
--- Canonical copy: ~/@dev/tern-plugins/simul/lib/native_edit.luau (with
--- tests/native_edit.test.luau). Plugins cannot share code: copy both files.
+-- Canonical copy in Simul: lib/native_edit.luau and tests/native_edit.test.luau.
+-- Plugins cannot share code, so copy both files.
 local NE = {}
 
 -- Length in bytes of the UTF-8 sequence that starts with byte `b`, and its

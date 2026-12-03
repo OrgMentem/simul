@@ -1,5 +1,5 @@
 --!strict
--- Focus structure decisions (brief 2b2a, 2026-11-14).
+-- Focus structure.
 -- 1. Roster badges and the matrix read list.focus.known/looks, never files.
 --    Before the first poll they show spheres file modes with the neutral
 --    compass fallback. The next list supplies the looks. known_present records
@@ -12,10 +12,9 @@
 --    sphere rows, no columns, one quiet state line and info. One quiet line
 --    says where the Focus comes from: this Mac (lib/mac_focus.luau), a
 --    written focus file (it wins), or nothing yet; then info leads with the
---    how-to (F.howto): Full Disk Access for Tern on a Mac, a script
---    elsewhere (user, 2026-11-25: Simul follows the Mac's Focus itself;
---    Hammerspoon keeps the hotkeys only). With no spheres file,
---    match Spheres' pending-file state, not its pending seed spheres as real data.
+--    how-to (F.howto): Full Disk Access for Tern on a Mac or a script elsewhere.
+--    With no spheres file, match Spheres' pending-file state. The pending
+--    seed spheres do not count as real data.
 -- 4. Named C13 exception: Apple's moon identity stays INSIDE its filled tinted
 --    mode badge. Simul snooze remains a bare outline moon, never a filled badge.
 --    Compare both in one sandbox shot before accepting the distinction.
@@ -25,14 +24,10 @@
 --    its repos. Unmatched cards use no sphere; no card means no header.
 --    Keep the engaged-target rule: a retained out-of-view card needs a group
 --    until its editor/sheet releases the keys; do not drop it during grouping.
--- Brief 2b2b supplies the roster's resolved view; the matrix still describes the file.
--- CSS measured before edits: 228471 loaded bytes. Reserve 12171 loaded bytes
--- for 2b2b: prototype b.css 11-65,93-120 (6204); c.css 2-45,101-125 (5340);
--- d.css 1-24 (627), stripped with tern-plugin-kit's css-strip. This conservative
--- envelope includes C's unused menu rules and B's shared settings selectors.
--- Under the 253952-byte gate, 2b2a may add at most 13310 bytes. No style removed.
+-- The roster supplies the resolved view. The matrix describes the file.
+-- Tern limits the combined style sheets to 256 KiB.
 --
--- Focus controls decisions (brief 2b2c).
+-- Focus controls.
 -- Q1. Unmapped modes and direct names with no known sphere show everything.
 -- The scope stays absent at rest; open search shows the mode (neutral Focus
 -- for direct names), a muted warn mark and no count. The follow lens has the

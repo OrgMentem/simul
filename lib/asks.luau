@@ -55,15 +55,13 @@ function Asks.on(settings: C.Settings?): boolean
 	return settings ~= nil and settings.ask_marks ~= false and settings.classify_model ~= "off"
 end
 
--- The asks (0.186.0; user, 2026-11-19, design D of the ask-shape
--- prototype, after the card bench in dev/research/card-bench): a request
--- that waits on your word or your sign-in (decide, tell, sign in) asks,
--- required or not. One ask gets the bar (lib/v_quick.luau), two or more the
--- marks' numbers, the pop-out's ← n of N →, the tray and the ask button's
--- count; a step (use, check) is a quiet mark with no number that never
--- takes the bar; a wait has no mark. No part of the card reads `required`:
--- the bench found it unstable (kappa 0.50 to 0.62 between two runs of the
--- same model), while the request's group held (97 to 98 % the same).
+-- A request for a decision, information or sign-in counts as an ask,
+-- whether or not the agent needs it to continue. One ask gets the bar
+-- (lib/v_quick.luau). Two or more get numbered marks, a pop-out with
+-- navigation, the tray and a count on the ask button. A step (use, check)
+-- gets a quiet, unnumbered mark and no bar. A wait gets no mark.
+-- The card uses the request's group because `required` can vary between
+-- classifier runs on the same reply.
 local ASK: { [string]: boolean } = { decide = true, tell = true, sign_in = true }
 
 -- The asks among `items`, in their order.

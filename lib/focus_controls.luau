@@ -1,5 +1,5 @@
 --!strict
--- Design D controls. Decisions: focus_ui.luau header and dev/spheres-focus-decisions.md.
+-- Focus controls. See lib/focus_ui.luau for the view rules.
 -- Rendering reads only the roster projection and counts. The spheres stand
 -- over find while it is open (0.316.0, lib/view_menu.luau `find_spheres`,
 -- lib/find_spheres.luau), their controls keep-typing fields; find's eye
@@ -24,10 +24,8 @@ function F.open(ctx: any): boolean
 		and ctx.ui.sheet == nil and ctx.ui.page == nil
 end
 
--- The focus file names spheres, and none is known: a real fault (a rename or
--- a typo). A Focus mapped to no sphere is not one: it shows every agent by
--- design (dev/spheres-focus-decisions.md 1; user, 2026-11-25: Sleep and Do
--- Not Disturb are left out on purpose).
+-- A Focus file that names only unknown spheres has an unresolved mapping.
+-- A Focus with no spheres mapped shows every agent without reporting a fault.
 function F.unresolved(view: any): boolean
 	return view.follow ~= false and view.how == "domains" and (view.file.mapped or view.file.view) == nil and #(view.unknown or {}) > 0
 end

@@ -421,10 +421,9 @@ local function folders_card(folders: { string }): any
 end
 
 local function omp_card(cwd: string?): any
-	-- A phone-sized window only (page.css): a tap on the iPhone opens the tab
-	-- on the Mac, and the iPhone shows it in its sidebar without switching
-	-- (the user's iPhone, 2026-11-09; Tern cannot move the phone's view: issue
-	-- 24 of tern-bug-notes.md).
+	-- Show this hint only in a phone-sized window (page.css). A tap on the
+	-- phone opens the tab on the Mac. The phone adds it to its sidebar,
+	-- but Tern cannot switch the phone's view from the Mac.
 	local rows: { any } = {
 		U.div("ar-pg-phone", { U.icon("info"), U.text("ar-pg-phone-t", "Each opens in a new omp tab; on the phone, pick it in the sidebar", "t") }, "phone"),
 	}

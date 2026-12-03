@@ -63,11 +63,10 @@ export type ReadState = { path: string, offset: number, id: string?, size: numbe
 -- (`tool_start`: omp's restore runs a pending ask again). A candidate longer
 -- than the line cap is cut to cap + 1 bytes (`advance` stubs it); an
 -- assistant entry that holds an ask call (`ask_cap`) may take the output cap,
--- since its form is what the card shows (2026-11-26: FAULTS's ask, a 75 KB
--- entry of thinking and a form with tables, became a stub, and the card
--- showed omp's clipped pills). When the candidates exceed the output cap the
--- oldest are left out, except the last todo result, which is kept whenever
--- the read holds one.
+-- so the card can show the form even if it shares a large entry with
+-- thinking text. A stub leaves only the clipped fields omp shows. When
+-- the candidates exceed the output cap, the reader drops the oldest but
+-- keeps the last todo result if it read one.
 local READER = [==[
 PATH=/usr/bin:/bin
 LC_ALL=C
@@ -228,11 +227,9 @@ function Transcript.reader(state: ReadState): { string }
 	}
 end
 
--- A read that failed (Tern's timeout, a killed reader) is tried again while
--- the file stays the same: omp writes nothing while an ask waits, so a read
--- that failed after the ask call was the last one, and the card never had
--- the form ("Answer this form in its pane"; 2026-11-26, KEYS: the reader took
--- 2.7 to 4.4 s over its 4.9 MB file on a loaded Mac, against a 2 s cap).
+-- Retry a failed read even if the file has not changed. A large file can
+-- cause a timeout just after an ask call. omp writes nothing while it waits
+-- for an answer, so without a retry the card never gets the form.
 -- `fails`: the reads of the link that failed in a row. `read_timeout_ms`:
 -- the next read's cap, longer after each failure (2, 4, then 8 s);
 -- `retry_s`: how long after a failure the same file is read again.
@@ -805,19 +802,17 @@ local asked: { [number]: Asked } = {}
 -- call, the `eval` cell that made it (`cell`, the call the transcript holds),
 -- its html (nil while the file did not read; `at`, the last try) and its
 -- parse. It comes before the transcript's (`asked`): a transcript read can
--- time out on a large session file (2026-11-26, KEYS).
+-- time out on a large session file.
 local fed_asks: { [number]: { call: string, cell: string?, html: string?, at: number, form: any? } } = {}
 -- The last ask call whose result the transcript holds, by pane: the feed can
 -- still name it until its next write, and its form is not the next ask's.
 local ended_asks: { [number]: string } = {}
 
--- The arguments of an `ask` an agent made from an `eval` cell
--- (`tool.ask({ html = … })` in JS or Python), whose call the transcript
--- holds only as the cell's code (2026-11-25, ARENA built its 19-question form
--- in Python and asked with `const f = await read("local://4.log"); await
--- tool.ask({html: f.trim()})`: the card showed no legend or text). `html`:
--- the form when the cell writes it as one plain string; else `file`: the
--- path the cell reads (`read("…")`). Nil for any other call.
+-- Recover an `ask` made from an `eval` cell (`tool.ask({ html = … })` in
+-- JS or Python). The transcript holds the cell code, not a separate ask call.
+-- Without the HTML, the card cannot show all the form's text.
+-- Return `html` for a plain string or `file` for the path in a `read("…")`
+-- call. Return nil for other calls.
 local function eval_ask(name: string, args: any): { html: string?, file: string? }?
 	if name ~= "eval" or type(args) ~= "table" or type(args.code) ~= "string" then
 		return nil
@@ -840,18 +835,14 @@ local function eval_ask(name: string, args: any): { html: string?, file: string?
 	return { file = string.match(code, "read%(%s*[\"']([^\"'\n]+)[\"']") }
 end
 
--- The current turn's posts since its last ask answer, oldest first: the
--- text of each assistant message that holds no ask call, and each `write`
--- to an `out://` path (omp shows that file in the chat without ending the
--- turn), by call id; a failed write goes. An agent can put its findings in
--- a post and then ask about them with a form that has no text of its own
--- (2026-11-22: "The post above this form holds the findings"), or say what
--- it found in the messages between its tool calls and then ask (2026-11-23,
--- the user of PASTE's asks: "simul didnt show me the preceeding text, so i had
--- no context"), so the ask call takes them into its `said`. At most
--- LIMIT.posts of each kind, the newest kept, so message texts never push
--- out an `out://` post, which is what an ask names ("the post above"). A
--- message's text (`said`) also gives way first to the card's bytes.
+-- The current turn's posts since the last ask answer, oldest first: assistant
+-- messages without an ask call and successful `write` calls to an `out://`
+-- path. omp shows these writes in chat without ending the turn. An agent can
+-- put its findings in either place and then ask without repeating them.
+-- The ask takes both kinds into `said` so the card keeps that context.
+-- Keep the newest LIMIT.posts of each kind. A message cannot displace an
+-- `out://` post that the form refers to. If the card runs out of space,
+-- drop message text before post text.
 type Post = { id: string?, text: string, said: boolean? }
 local posts: { [number]: { Post } } = {}
 
@@ -1262,8 +1253,7 @@ function Transcript.feed_needs_detail(value: any): boolean
 			if string.lower(tool.name) == "ask" then return true end
 			-- An `eval` cell can ask too (`tool.ask`, `eval_ask`): the feed sees
 			-- only the cell, so one still running reads the transcript for the
-			-- form (2026-11-26, ARENA's 19 questions showed as bare "Verdict"
-			-- rows after 0.250.1 learned to read such a form).
+			-- form, including the legends and other text the feed can omit.
 			if string.lower(tool.name) == "eval" and tool.ended_at == nil then return true end
 		end
 		return false
@@ -1336,8 +1326,8 @@ end
 function Transcript.ask_form(pane: number): any?
 	local fed = fed_asks[pane]
 	local seen = asked[pane]
-	-- The transcript holds an `eval` cell's ask as the cell's call: the code,
-	-- which need not hold the form (2026-12-01, GIT built it in a Python f-string).
+	-- The transcript holds the calling `eval` cell's code. The code can build
+	-- the form at runtime rather than include its HTML directly.
 	local held = if fed ~= nil then fed.cell or fed.call else nil
 	if fed ~= nil and fed.html ~= nil and ended_asks[pane] ~= held and (seen == nil or seen.call == nil or seen.call == held) then
 		if fed.form == nil then

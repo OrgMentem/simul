@@ -1,10 +1,9 @@
 --!strict
--- Each layer's view (dev/composable-projects-view.md, "Layer views"): what
--- a layer shows on project cards and its card in cards by layer. The layer
--- suggests (Facts.Column `view`); your choices, made in a layer's sheet
--- (lib/v_layer_sheet.luau), lie over them and are saved with the view
--- (`ui.layer_views`, `ui.layer_order`, lib/view_state.luau). Pure: no tern,
--- no I/O.
+-- A layer's view controls what it shows on project cards and on its own
+-- card in cards by layer. The layer supplies defaults (Facts.Column `view`).
+-- Choices in the layer's sheet (lib/v_layer_sheet.luau) override the defaults.
+-- Simul saves them with the view (`ui.layer_views`, `ui.layer_order`,
+-- lib/view_state.luau). Pure: no tern, no I/O.
 --
 --   head   the facts of its widget beside the project name
 --   row    the facts of its row on a project card, also its line in cards
@@ -15,9 +14,8 @@
 --          shapes its values allow, Shapes.available)
 --   opts   the values you chose for the options a provider offers
 --
--- Where and what are apart (user, 2026-11-21, after four rounds of the
--- layer-values prototype): each fact can be in the header, in the row, in
--- both or in neither. One order of the layers (`ui.layer_order`) sets the
+-- Each fact can appear in the header, in the row, in both or in neither.
+-- One order of the layers (`ui.layer_order`) sets the
 -- order of the header's widgets, the rows, the cards by layer and the
 -- layers' chips.
 local Limits = require("./layer_limits")

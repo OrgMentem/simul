@@ -1,9 +1,6 @@
 --!strict
--- The rows a layer's sheet has under its card row (lib/v_layer_sheet.luau):
--- its facts and its options (dev/composable-projects-view.md, "Layer
--- views"; user, 2026-11-21, after four rounds of the layer-values
--- prototype on branch `prototype/layer-values`: design A). The layers'
--- order moved to the chips (Reorder, lib/v_layer_sheet.luau).
+-- The rows below a layer sheet's card row set its facts and options
+-- (lib/v_layer_sheet.luau). The Reorder control on the chips sets layer order.
 --
 --   Facts   a line per fact, with an example, a Header box, a Row box and
 --           a Start box: where it shows on project cards and on the

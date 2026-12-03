@@ -1,15 +1,11 @@
 --!strict
--- The projects view by layer (dev/composable-projects-view.md): a card per
--- layer that is on, a line per folder that the layer has facts about. The
--- same fact table (lib/facts.luau) feeds the cards by project, so a layer
--- reads the same in both pivots. The rows are the project cards' folders in
--- their order (find and spheres already applied), then, with the repos chip on,
--- the repositories without a card.
+-- The Projects view by layer shows one card per enabled layer and a line for
+-- each folder that has facts for it. Both layouts use the same fact table
+-- (lib/facts.luau). Rows come from the project cards after Find and sphere
+-- filters apply, followed by repositories without a card if Repos is on.
 --
--- A card lists its folders heaviest first; the folders whose facts the layer
--- calls quiet share one line at its foot (design B of the layer-cards prototype;
--- user, 2026-11-20: "B is the best base. but let the layer decide what gets
--- hidden").
+-- A card lists its folders heaviest first. The layer decides which folders
+-- are quiet. Those folders share one line at the foot of the card.
 --
 -- Node keys: `projects` > `c<k>` (a column) or `band<i>` > `l-<layer id>` >
 -- `head`, then one line per folder keyed by its folder (`f<hex>`) and
@@ -47,11 +43,10 @@ function LayerCards.clear(ui: C.Ui)
 	navigation[ui] = nil
 end
 
--- One row of the table: a folder, the name its tile and label come from,
--- what a tap on its name does (`page`: the project's page), its sphere while
--- the view groups by sphere (`group`; dev/composable-projects-view.md row
--- 19), and its place among the project cards with their sort (`sorted`;
--- only while a card's lines go by Project order, lib/line_order.luau).
+-- One row holds the folder and the name used for its tile and label.
+-- `page` opens the project's page. `group` names the sphere when the view
+-- groups by sphere. `sorted` records the folder's place among the sorted
+-- project cards when the lines use Project order (lib/line_order.luau).
 export type Row = { cwd: string, name: string, page: string, group: string?, sorted: number? }
 
 local HEIGHT = { head = 41, line = 28, gap = 14, item = 30, group = 26, legend = 20 }

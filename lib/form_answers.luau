@@ -1,8 +1,6 @@
 --!strict
--- The card's own answers to an omp 18.18+ HTML form (lib/ask.luau's header),
--- sent to omp in one go at Submit (dev/research/ask-one-shot/PLAN.md; user,
--- 2026-11-13: "pass the whole ask … do the validation in Simul, then pass
--- responses back in one shot").
+-- The card's answers to an omp 18.18+ HTML form (lib/ask.luau).
+-- Simul validates the answers locally and sends them together at Submit.
 --
 -- A store per pane (`State`) holds every field of the form as the `ask`
 -- call's `html` sets it (lib/form.luau). Each field keeps what omp shows

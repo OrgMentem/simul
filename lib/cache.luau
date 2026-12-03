@@ -8,6 +8,7 @@
 -- to it is cheap; once the cache is cold, the next turn pays for the whole
 -- conversation again. `state` answers "does waiting cost me something now".
 --
+-- See THIRD_PARTY_NOTICES.md for the upstream licenses.
 -- Two rules, both from Collie and herdr-cache-alert (MIT, Altan Sarisin):
 --   * MEASURED BEATS DOCUMENTED. A lifetime the transcript itself reports
 --     (`usage.cttl`) outranks any rule.
@@ -638,8 +639,8 @@ end
 
 -- Where omp keeps a session's transcript, relative to its sessions folder: the
 -- candidate folder names for a working directory. omp names the folder after the
--- directory: `-` and the path below the home folder (`/Users/me/@dev/web` is
--- `-@dev-web`), else `--` and the whole path between double dashes
+-- directory: `-` and the path below the home folder (`~/Projects/example`
+-- becomes `-Projects-example`), else `--` and the whole path between double dashes
 -- (`--private-tmp-web--`; omp resolves `/tmp` to `/private/tmp` first). A `:`
 -- or `\` in the path is a `-` too, as each `/` (omp session-paths.ts
 -- encodeRelativeSessionDirName, encodeLegacyAbsoluteSessionDirName). omp also

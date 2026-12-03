@@ -640,7 +640,9 @@ end
 -- candidate folder names for a working directory. omp names the folder after the
 -- directory: `-` and the path below the home folder (`/Users/me/@dev/web` is
 -- `-@dev-web`), else `--` and the whole path between double dashes
--- (`--private-tmp-web--`; omp resolves `/tmp` to `/private/tmp` first). omp also
+-- (`--private-tmp-web--`; omp resolves `/tmp` to `/private/tmp` first). A `:`
+-- or `\` in the path is a `-` too, as each `/` (omp session-paths.ts
+-- encodeRelativeSessionDirName, encodeLegacyAbsoluteSessionDirName). omp also
 -- has a scheme for the temporary folder that this does not follow, so a working
 -- directory there finds no folder and its agent stays unknown.
 function cache.slugs(cwd: string, home: string?): { string }
@@ -652,7 +654,7 @@ function cache.slugs(cwd: string, home: string?): { string }
 		if cwd == home then
 			table.insert(out, "-")
 		elseif string.sub(cwd, 1, #home + 1) == home .. "/" then
-			table.insert(out, "-" .. (string.gsub(string.sub(cwd, #home + 2), "/", "-")))
+			table.insert(out, "-" .. (string.gsub(string.sub(cwd, #home + 2), "[/\\:]", "-")))
 		end
 	end
 	local whole = cwd
@@ -662,7 +664,7 @@ function cache.slugs(cwd: string, home: string?): { string }
 			break
 		end
 	end
-	table.insert(out, "--" .. (string.gsub(string.sub(whole, 2), "/", "-")) .. "--")
+	table.insert(out, "--" .. (string.gsub(string.sub(whole, 2), "[/\\:]", "-")) .. "--")
 	return out
 end
 

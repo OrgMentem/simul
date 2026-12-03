@@ -116,6 +116,15 @@ end
 
 do
 	Layers.reset()
+	Layers.merge({ forge = { ["/work/p"] = { pr = 1, is = 0, u = "git.example.test:3000/acme/p" }, ["/work/q"] = { pr = 1, is = 0, u = "git.example.test:/acme/q" },
+		["/work/r"] = { pr = 1, is = 0, u = "git.example.test:3x/acme/r" } } }, FORGE)
+	local ported = Layers.view().forge
+	check("merge: a repository on an https port keeps it; a bare or bad port drops the repository",
+		ported["/work/p"].u == "git.example.test:3000/acme/p" and ported["/work/q"].u == nil and ported["/work/r"].u == nil)
+end
+
+do
+	Layers.reset()
 	local raw = facts()
 	local g = raw.git["/work/a"]
 	local f = raw.forge["/work/a"]

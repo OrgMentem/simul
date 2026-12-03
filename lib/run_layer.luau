@@ -176,6 +176,7 @@ local state = {
 	own_text = "" :: string, -- your commands, as JSON, as read last
 	own = {} :: { [string]: any },
 	pins = nil :: { [string]: { string } }?,
+	pins_text = "" :: string, -- your pins, as JSON, as read last
 	detected = {} :: { [string]: { at: number, cmds: { Cmd } } },
 }
 
@@ -200,16 +201,44 @@ local function io(): Io
 	return real
 end
 
-local function pins(): { [string]: { string } }
-	if state.pins == nil then
-		local ok, raw = pcall(function() return tern.kv.get(C.RUN_PINS_KEY) end)
-		state.pins = if ok and type(raw) == "table" then raw else {}
-	end
-	return state.pins :: { [string]: { string } }
+-- Your pins (kv `run_pins_v1`) as read last. A folder move rewrites the key
+-- from a window (lib/move_keys.luau), so the tick reads it again by value,
+-- and a pin action changes the value kv holds now, never this copy: a whole
+-- write of an older copy would put back the keys the move rewrote. True when
+-- the pins changed.
+local function read_pins(): boolean
+	local ok, raw = pcall(function() return tern.kv.get(C.RUN_PINS_KEY) end)
+	if not ok then return false end
+	local all = if type(raw) == "table" then raw else {}
+	local ok_e, text = pcall(function() return tern.json.encode(all) end)
+	if not ok_e or type(text) ~= "string" or text == state.pins_text then return false end
+	state.pins_text, state.pins = text, all
+	return true
 end
 
--- The roster's tick: the windows' runs and your commands. True when
--- either changed.
+local function pins(): { [string]: { string } }
+	if state.pins == nil then read_pins() end
+	return state.pins or {}
+end
+
+-- A copy of the pins kv holds now, to change and then write with
+-- `write_pins`; nil when kv cannot be read. It leaves the tick's copy alone:
+-- only the tick (`read_pins`) says the pins changed and draws them. Tern can
+-- protect a kv table, so the copy takes fields (`Kv.shallow`).
+local function current_pins(): { [string]: { string } }?
+	local ok, raw = pcall(function() return tern.kv.get(C.RUN_PINS_KEY) end)
+	if not ok then return nil end
+	return if type(raw) == "table" then Kv.shallow(raw) else {}
+end
+
+local function write_pins(all: { [string]: { string } })
+	Kv.shared(tern, C.RUN_PINS_KEY, all)
+	-- The next tick reads the value back and draws it.
+	state.pins, state.pins_text = all, ""
+end
+
+-- The roster's tick: the windows' runs, your commands and your pins. True
+-- when any of them changed.
 function RunLayer.look(): boolean
 	local parts: { string } = {}
 	local runs: { Run } = {}
@@ -242,12 +271,13 @@ function RunLayer.look(): boolean
 			state.own_text, state.own, changed = text, own, true
 		end
 	end
+	if read_pins() then changed = true end
 	return changed
 end
 
 -- Test seam: the runs and your commands as the windows would report them.
 function RunLayer.set(runs: { Run }, own: { [string]: any }?, pin: { [string]: { string } }?)
-	state.runs, state.own, state.pins = runs, own or {}, pin or {}
+	state.runs, state.own, state.pins, state.pins_text = runs, own or {}, pin or {}, ""
 	state.detected = {}
 end
 
@@ -467,23 +497,26 @@ export type Hooks = { send: (payload: { [string]: any }) -> (), ui: any, window:
 
 local function set_pin(cwd: string, key: string, on: boolean)
 	if require("./folder_move").fenced(cwd) then return end
-	local all = pins()
+	local all = current_pins()
+	if all == nil then return end
 	local list: { string } = {}
 	for _, k in all[cwd] or {} do if k ~= key then table.insert(list, k) end end
 	if on then table.insert(list, key) end
 	all[cwd] = if #list > 0 then list else nil
-	Kv.shared(tern, C.RUN_PINS_KEY, all)
+	write_pins(all)
 end
 
 function RunLayer.move_up(cwd: string, key: string)
 	if require("./folder_move").fenced(cwd) then return end
-	local all = pins()
-	local list = all[cwd]
-	if list == nil then return end
+	local all = current_pins()
+	local found = if all ~= nil then all[cwd] else nil
+	if all == nil or found == nil then return end
+	local list = Kv.shallow(found)
 	local i = table.find(list, key)
 	if i == nil or i == 1 then return end
 	list[i], list[i - 1] = list[i - 1], list[i]
-	Kv.shared(tern, C.RUN_PINS_KEY, all)
+	all[cwd] = list
+	write_pins(all)
 end
 
 local function command(cwd: string, key: string): Cmd?

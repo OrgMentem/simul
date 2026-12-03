@@ -1183,6 +1183,8 @@ do
 	local links = cache.links({ panes = { ["1"] = { via = "ambiguous", checked = 6000 } } })
 	check("an ambiguous match is an unknown cache state", cache.state(cache.facts(omp, links[1], nil), 5100).state == "unknown")
 	check("slugs follow omp's folder names", table.concat(cache.slugs("/Users/me/@dev/web", "/Users/me"), ",") == "-@dev-web,--Users-me-@dev-web--" and cache.slugs("/Users/me", "/Users/me")[1] == "-" and table.concat(cache.slugs("/tmp/ompask", "/Users/me"), ",") == "--private-tmp-ompask--" and #cache.slugs("rel/path", "/Users/me") == 0)
+	check("slugs: a colon or backslash is a dash, as omp writes it (simul-04bfd6d3a409ffb2)",
+		table.concat(cache.slugs("/Users/me/a:b\\c", "/Users/me"), ",") == "-a-b-c,--Users-me-a-b-c--" and cache.slugs("/opt/x:y", nil)[1] == "--opt-x-y--")
 	local links2 = cache.links({ panes = { ["12"] = { via = "exact", at = 5, ttl = 300, provider = "anthropic", checked = 9 }, x = { via = "exact" }, ["13"] = { at = 1 } } })
 	check("links keeps well formed entries", links2[12] ~= nil and links2[12].ttl == 300 and links2[12].checked == 9 and links2[13] == nil and next(cache.links(nil)) == nil)
 	local inspected = cache.sessions({

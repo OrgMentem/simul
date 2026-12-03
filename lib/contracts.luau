@@ -2495,7 +2495,8 @@ export type Work = {
 -- never fetches, so one would be as old as the last fetch.
 -- LayerForge: open PRs `pr` and issues `is` of the folder's origin, from
 -- GitHub (gh), a Forgejo token, or a provider that fills forge; `u` its
--- repository (`host/owner/repo`), from Simul's own read only.
+-- repository (`host[:port]/owner/repo`; the port of an https origin only),
+-- from Simul's own read only.
 -- LayerRepo: a Git repository found near a discovery root or by an omp
 -- session. It has a name `n`, folder `c`, last commit time `t`, and latest
 -- omp session activity time `session_at`. The feed can also give the

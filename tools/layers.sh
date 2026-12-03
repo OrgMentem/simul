@@ -15,12 +15,14 @@
 # Forge facts come, per card folder, from the forge its origin names: GitHub
 # through one `gh api graphql` call; any other host through the Forgejo API
 # with the token in $XDG_CONFIG_HOME/simul/forgejo/<host> (one line; the
-# token goes in a header file, never in argv). A provider may fill the
+# token goes in a header file, never in argv). An https origin on another
+# port than 443 is read on that port, with the token in <host>:<port> only:
+# another port can be another service. A provider may fill the
 # folders neither answers.
 #
 # Output: {"git":{dir:{"b":branch,"def":default branch,"d":changed,"a":ahead,"t":last commit epoch,
 #                     "s":subject,"f":[{"x":XY status,"p":path}],"c":[{"h":short hash,"s":subject}]}},
-#          "forge":{dir:{"pr":open PRs,"is":open issues,"u":"host/owner/repo",
+#          "forge":{dir:{"pr":open PRs,"is":open issues,"u":"host[:port]/owner/repo",
 #                       "prs":[{"n":number,"t":title,"u":URL}],"iss":[{"n":number,"t":title,"u":URL}]}},
 #          "forge_failed":[dir, ...]}
 # Discovery returns only the selected repos, its partial flag and the
@@ -534,18 +536,32 @@ if [ "$want_forge" = 1 ]; then
 		[ $# = 3 ] || continue
 		host=$1; o=$2; r=${3%.git}
 		case "$host$o$r" in *[!A-Za-z0-9._-]*) continue ;; esac
+		# An https origin's port is its forge's web and API port, and names its
+		# token file; an ssh origin's port is the ssh server's, so that one is
+		# dropped.
+		site=$host
+		case $url in
+		https://*)
+			at=${url#https://}; at=${at%%/*}; at=${at##*@}
+			case $at in "$host":*) port=${at#"$host":} ;; *) port= ;; esac
+			case $port in '' | *[!0-9]*) ;; *)
+				# :0443 is :443, the host's own port.
+				while case $port in 0?*) true ;; *) false ;; esac; do port=${port#0}; done
+				[ "$port" = 443 ] || site=$host:$port ;;
+			esac ;;
+		esac
 		if [ "$host" = github.com ] && [ "$have_gh" = 1 ]; then
 			q="$q r$i: repository(owner: \"$o\", name: \"$r\") { pullRequests(states: OPEN, $order) { $fields } issues(states: OPEN, $order) { $fields } }"
 			printf 'r%s\t%s\t%s\n' "$i" "$d" "$host/$o/$r" >>"$tmp/gh.map"
 			i=$((i + 1))
-		elif [ -s "$tokens/$host" ]; then
-			hdr="$tmp/h.$host"
-			[ -f "$hdr" ] || printf 'Authorization: token %s\n' "$(head -n 1 "$tokens/$host" | tr -d '[:space:]')" >"$hdr"
-			( api="https://$host/api/v1/repos/$o/$r"
+		elif [ -s "$tokens/$site" ]; then
+			hdr="$tmp/h.$site"
+			[ -f "$hdr" ] || printf 'Authorization: token %s\n' "$(head -n 1 "$tokens/$site" | tr -d '[:space:]')" >"$hdr"
+			( api="https://$site/api/v1/repos/$o/$r"
 			  code=$(curl -sS -m 10 -H @"$hdr" -o "$tmp/fj.body.$i" -w '%{http_code}' "$api" 2>/dev/null) || code=0
 			  case $code in
 			  2??)
-				repo=$(jq -c --arg u "$host/$o/$r" '
+				repo=$(jq -c --arg u "$site/$o/$r" '
 					select(.open_pr_counter != null and .open_issues_count != null)
 					| {pr: (.open_pr_counter | tonumber), is: (.open_issues_count | tonumber), u: $u}
 				' "$tmp/fj.body.$i" 2>/dev/null) || { printf '%s\n' "$d" >"$tmp/faildir.fj.$i"; exit; }

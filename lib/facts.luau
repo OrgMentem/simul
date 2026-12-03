@@ -77,18 +77,31 @@ local function default_title(label: string, bits: { Bit }): string
 	return label .. ": " .. table.concat(texts, " · ")
 end
 
--- A big number in thousands, millions or billions: 950, 27.9k, 1.2M, 8.9B.
-local BIG_AT: { number } = { 1e9, 1e6, 1e3 }
-local BIG_SUFFIX: { string } = { "B", "M", "k" }
+-- A big number in thousands, millions or billions: 950, 27.9k, 1.2M, 8.9B. A
+-- number that would round to 1000 of one unit reads in the next one: 999,500
+-- is 1M, not 1000k (as lib/probe.luau Probe.k).
+local BIG_AT: { number } = { 1e9, 1e6, 1e3, 1 }
+local BIG_SUFFIX: { string } = { "B", "M", "k", "" }
 local function big(v: number): string
 	local a = math.abs(v)
-	for i, at in BIG_AT do
+	local i = #BIG_AT
+	for j, at in BIG_AT do
 		if a >= at then
-			local n = v / at
-			return (if math.abs(n) >= 100 then string.format("%d", math.floor(n + 0.5)) else (string.gsub(string.format("%.1f", n), "%.0$", ""))) .. BIG_SUFFIX[i]
+			i = j
+			break
 		end
 	end
-	return if v == math.floor(v) then tostring(v) else string.format("%.1f", v)
+	local function spell(at: number): string
+		if at == 1 then return if v == math.floor(v) then tostring(v) else string.format("%.1f", v) end
+		local n = v / at
+		return if math.abs(n) >= 100 then string.format("%d", math.floor(n + 0.5)) else (string.gsub(string.format("%.1f", n), "%.0$", ""))
+	end
+	local text = spell(BIG_AT[i])
+	if i > 1 and math.abs(tonumber(text) or 0) >= 1000 then
+		i -= 1
+		text = spell(BIG_AT[i])
+	end
+	return text .. BIG_SUFFIX[i]
 end
 
 -- One value as text, by its col's kind (C.LayerCol): money $413 or $18.57,

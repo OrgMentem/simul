@@ -407,17 +407,19 @@ end
 -- A token count the way omp writes its context window (pi-utils formatNumber):
 -- "999", "1.5K", "200K", "1M", "1.5M". The feed sends the bare number
 -- (1000000), which ran wide on the context line (user, 2026-11-06: "the
--- total size should be fewer chars, ie 1M").
+-- total size should be fewer chars, ie 1M"). Unlike formatNumber, a count
+-- that would round to 1000 of one unit reads in the next: 999,600 is 1M,
+-- not 1000K.
 function Feed.compact(n: number): string
 	local function trim1(x: number): string
 		local s = string.format("%.1f", x)
 		return if string.sub(s, -2) == ".0" then string.sub(s, 1, -3) else s
 	end
-	if n < 1e3 then return tostring(math.floor(n + 0.5)) end
+	if n < 999.5 then return tostring(math.floor(n + 0.5)) end
 	if n < 1e4 then return trim1(n / 1e3) .. "K" end
-	if n < 1e6 then return tostring(math.floor(n / 1e3 + 0.5)) .. "K" end
+	if n < 999.5e3 then return tostring(math.floor(n / 1e3 + 0.5)) .. "K" end
 	if n < 1e7 then return trim1(n / 1e6) .. "M" end
-	if n < 1e9 then return tostring(math.floor(n / 1e6 + 0.5)) .. "M" end
+	if n < 999.5e6 then return tostring(math.floor(n / 1e6 + 0.5)) .. "M" end
 	return trim1(n / 1e9) .. "B"
 end
 

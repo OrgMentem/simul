@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.324.5
+
+- **Simul follows a named omp profile.** When omp runs with a named
+  profile, Simul, the Hindsight layer and the installers read that
+  profile's settings and sessions.
+- **An agent in a folder with `:` in its path has a cache state.**
+  Simul now finds that agent's sessions, so its card no longer shows the
+  cache as unknown.
+- **Pins stay on a project after a folder move.** The moved project
+  shows its pinned commands. A later pin, unpin or move up no longer
+  puts back the pins of the old place.
+- **Token counts near a unit read in the next unit.** Simul shows
+  `1M`, not `1000k` or `1000K`, and `1B`, not `1000M`.
+- **Forge reads a Forgejo or Gitea on its own port.** For an `https`
+  origin with a port, such as `:3000`, Simul asks that port and its
+  links open there. Put the token for that port in a file named
+  `<host>:<port>`. Simul does not send the token for the host to
+  another port.
+
 ## Changes in 0.324.4
 
 - **A move back no longer asks you to review it again.** Just after a

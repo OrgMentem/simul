@@ -39,6 +39,8 @@ check("restore outcomes outside the feed's set read as absent", Cold.restore({ f
 check("room uses 850K tokens", Cold.room(184500) == 665500)
 check("room clamps at zero", Cold.room(1000000) == 0)
 check("token size formatting", Cold.short(369000) == "369K" and Cold.short(1000000) == "1M")
+check("token size: a count that would round to 1000K reads in millions (simul-8f1994b37d48185a)",
+	Cold.short(999600) == "1M" and Cold.short(999499) == "999K" and Cold.short(999.5) == "1K" and Cold.short(999) == "999")
 check("money formatting", Cold.money(1.476) == "$1.48" and Cold.money(1) == "$1")
 check("thinking suffix strips", Cold.model_key("anthropic/opus:max") == "anthropic/opus")
 check("model id suffix stays", Cold.model_key("openrouter/model:free") == "openrouter/model:free")
@@ -77,6 +79,13 @@ do
 	end
 	check("the session's own model on another role prices the full context cold", full("default").cached == nil and near(full("default").price, 2.952))
 	check("the session's role keeps the cached price", f.here.ways[2].cached == true)
+end
+do
+	-- The feed writes a window of a billion tokens as "1B" (Feed.compact).
+	local now = 10000
+	local agent = { state = "idle", model_key = "x/unknown", model = "Unknown", context = 0.5, context_total = "1B", cache = { deadline = now - 1, ttl = 3600 } }
+	local f = Cold.facts(agent, now, { models = {} }, {}, Cold.settings(nil), nil)
+	check("a context window written in billions reads as one", f ~= nil and f.tokens == 5e8 and (f.here :: any).model.window == 1e9)
 end
 do
 	local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }

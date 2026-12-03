@@ -215,6 +215,9 @@ do
 	check("values: money in dollars, cents below $100", t({ id = "c", label = "C", kind = "money" }, 413.4) == "$413" and t({ id = "c", label = "C", kind = "money" }, 18.571) == "$18.57")
 	check("values: percent, delta, meter, tokens", t({ id = "p", label = "P", kind = "percent" }, 8.2) == "8%" and t({ id = "d", label = "D", kind = "delta" }, 43) == "+43%"
 		and t({ id = "m", label = "M", kind = "meter" }, 0.84) == "84%" and t({ id = "k", label = "K", kind = "tokens" }, 1.2e9) == "1.2B")
+	local tokens = { id = "k", label = "K", kind = "tokens" }
+	check("values: tokens that would round to 1000 of one unit read in the next (simul-8f1994b37d48185a)",
+		t(tokens, 999500) == "1M" and t(tokens, 999.6e6) == "1B" and t(tokens, 999499) == "999k" and t(tokens, 999.96) == "1k" and t(tokens, 950) == "950", t(tokens, 999500))
 	check("values: an age counts back from now", t({ id = "a", label = "A", kind = "age" }, 10000 - 240) == "4m ago")
 	check("values: an age writes as the roster's: now, then weeks past a week",
 		t({ id = "a", label = "A", kind = "age" }, 10000 - 30) == "now" and t({ id = "a", label = "A", kind = "age" }, 10000 - 10 * 86400) == "1w ago")

@@ -134,7 +134,7 @@ order of the latest updates. Select an item to open it or the line that
 counts the rest to open the full list.
 
 - For GitHub, use a signed-in `gh`.
-- For Forgejo or Gitea, put the token on one line in `$XDG_CONFIG_HOME/simul/forgejo/<host>`. The usual path is `~/.config/simul/forgejo/<host>`.
+- For Forgejo or Gitea, put the token on one line in `$XDG_CONFIG_HOME/simul/forgejo/<host>`. The usual path is `~/.config/simul/forgejo/<host>`. When the origin is an `https` address with a port other than 443, Simul reads that port. Name the token file `<host>:<port>` for it.
 - A layer provider can supply Forge counts. These counts have no links, and their Forge row does not open Forge Queue.
 
 If the forge does not know the repository, it supplies no counts. If a

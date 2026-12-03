@@ -125,6 +125,56 @@ do
 	RunLayer.fixture = nil
 end
 
+-- Your pins: a folder move rewrites kv `run_pins_v1` from a window
+-- (lib/move_keys.luau); the roster's copy must follow it, and a pin action
+-- must change kv's value, never write an older copy back
+-- (simul-b72ea9ea6b58c4ed).
+
+do
+	local function encode(v: any): string
+		if type(v) ~= "table" then return string.format("%q", tostring(v)) end
+		local keys, out = {}, {}
+		for k in v do table.insert(keys, k) end
+		table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+		for _, k in keys do table.insert(out, tostring(k) .. ":" .. encode(v[k])) end
+		return "{" .. table.concat(out, ",") .. "}"
+	end
+	local store: { [string]: any } = { run_pins_v1 = { ["/w/old"] = { "npm:dev" } } }
+	local api = {
+		kv = { get = function(k: string): any return store[k] end, set = function(k: string, v: any) store[k] = v end },
+		json = { encode = encode },
+	}
+	getfenv(RunLayer.look).tern = api
+	RunLayer.set({}, {}, nil)
+	RunLayer.look()
+	-- The move, in a window: the pins now sit under the new path.
+	local moved = { ["/w/new"] = { "npm:dev" } }
+	store.run_pins_v1 = moved
+	check("pins: the tick sees a folder move's rewrite", RunLayer.look() == true)
+	check("pins: a tick with nothing new reports no change", RunLayer.look() == false)
+	store.run_pins_v1 = { ["/w/new"] = { "npm:dev" }, ["/w/x"] = { "npm:a" } }
+	-- No tick between the rewrite and the tap: the action reads kv itself.
+	local hooks = { send = function() end, ui = nil }
+	RunLayer.page_act("pin|npm:test|/w/new", hooks)
+	local after = store.run_pins_v1
+	check("pins: a pin after a move keeps the move's keys and adds to them",
+		after["/w/old"] == nil and after["/w/x"] ~= nil and table.concat(after["/w/new"], ",") == "npm:dev,npm:test", encode(after))
+	local written = after["/w/new"]
+	-- Tern can protect a kv table's metatable.
+	local locked = { __metatable = "locked" }
+	store.run_pins_v1 = setmetatable({ ["/w/new"] = setmetatable(written, locked), ["/w/y"] = { "npm:b" } }, locked)
+	RunLayer.page_act("up|npm:test|/w/new", hooks)
+	check("pins: move up changes kv's value, not a copy read before, protected tables too",
+		store.run_pins_v1["/w/y"] ~= nil and table.concat(store.run_pins_v1["/w/new"], ",") == "npm:test,npm:dev", encode(store.run_pins_v1))
+	check("pins: move up leaves the list kv gave it as it was", table.concat(written, ",") == "npm:dev,npm:test")
+	RunLayer.look()
+	store.run_pins_v1 = { ["/w/z"] = { "npm:c" } }
+	RunLayer.page_act("up|npm:gone|/w/new", hooks)
+	check("pins: an action that changes nothing leaves the change for the tick to draw", RunLayer.look() == true)
+	getfenv(RunLayer.look).tern = nil
+	RunLayer.set({}, {}, {})
+end
+
 -- Runs: the pane's state, the URL, a typed command ----------------------------------
 
 do

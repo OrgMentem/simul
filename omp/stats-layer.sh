@@ -91,12 +91,12 @@ fi
 # omp's name for a folder's sessions, as the stats index stores it
 # (session-paths.ts getDefaultSessionDirName, then stats parser.ts
 # extractFolderFromPath): the real path; under the temp folder "-tmp" plus the
-# rest, under home "-" plus the rest, else "--" + path + "--", with / and :
+# rest, under home "-" plus the rest, else "--" + path + "--", with /, : and \
 # as "-"; then a leading "--" and every later "--" become "/". omp picks the
 # temp folder from TMPDIR, which differs between shells, so a folder in a temp
 # folder gets every name it can have had; the names never overlap.
 canon() { (cd "$1" 2>/dev/null && pwd -P); }
-enc() { printf '%s' "$1" | tr '/:' '--'; }
+enc() { printf '%s' "$1" | tr '/:\\' '---'; }
 stats_name() { printf '%s\n' "$1" | sed -e 's#^--#/#' -e 's#--#/#g'; }
 home=$(canon "$HOME")
 tmp_roots=$( { canon "${TMPDIR:-/tmp}"; canon /tmp; } | sort -u)

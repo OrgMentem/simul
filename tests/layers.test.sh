@@ -810,6 +810,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 [ "$(cat "$header")" = 'Authorization: token secret-token' ] || exit 1
+[ -z "${CURL_LOG:-}" ] || printf '%s\n' "$url" >>"$CURL_LOG"
 body=${CURL_BODY:-}; code=${CURL_CODE:-000}
 if [ "${CURL_LISTS:-0}" = 1 ]; then
 	case $url in
@@ -909,6 +910,33 @@ out=$(CURL_LISTS=1 CURL_ISSUE_CODE=503 forge_run "$fj_repo")
 forge_is 'Forgejo omits a failed list but keeps the counts and the other list' '
 	.forge_failed == [] and (.forge[$d] | .pr == 2 and .is == 4 and (.prs | length) == 2 and (has("iss") | not))
 ' --arg d "$fj_repo"
+
+# An https origin's port is the forge's (Gitea and Forgejo serve on :3000 by
+# default), and only a token for that port goes there; an ssh origin's port
+# is the ssh server's (simul-c4b5217a6ec0eb14).
+printf 'secret-token\n' >"$XDG_CONFIG_HOME/simul/forgejo/forge.example.test:3000"
+fj_port="$tmp/fj-port"; fj_user="$tmp/fj-user"; fj_ssh="$tmp/fj-ssh"; fj_443="$tmp/fj-443"; fj_untokened="$tmp/fj-untokened"
+git init -q "$fj_port" && git_commit "$fj_port" && git -C "$fj_port" remote add origin https://forge.example.test:3000/acme/tool.git
+git init -q "$fj_user" && git_commit "$fj_user" && git -C "$fj_user" remote add origin https://me@forge.example.test:3000/acme/tool.git
+git init -q "$fj_ssh" && git_commit "$fj_ssh" && git -C "$fj_ssh" remote add origin ssh://git@forge.example.test:2222/acme/tool.git
+git init -q "$fj_443" && git_commit "$fj_443" && git -C "$fj_443" remote add origin https://forge.example.test:443/acme/tool.git
+fj_0443="$tmp/fj-0443"; fj_03000="$tmp/fj-03000"
+git init -q "$fj_0443" && git_commit "$fj_0443" && git -C "$fj_0443" remote add origin https://forge.example.test:0443/acme/tool.git
+git init -q "$fj_03000" && git_commit "$fj_03000" && git -C "$fj_03000" remote add origin https://forge.example.test:03000/acme/tool.git
+git init -q "$fj_untokened" && git_commit "$fj_untokened" && git -C "$fj_untokened" remote add origin https://forge.example.test:4000/acme/tool.git
+fj_counts='{"open_pr_counter":2,"open_issues_count":4}'
+for case_ in "$fj_port:forge.example.test:3000" "$fj_user:forge.example.test:3000" "$fj_ssh:forge.example.test" "$fj_443:forge.example.test" \
+	"$fj_0443:forge.example.test" "$fj_03000:forge.example.test:3000"; do
+	dir=${case_%%:*}; site=${case_#*:}
+	: >"$tmp/curl.log"
+	out=$(CURL_LOG="$tmp/curl.log" CURL_CODE=200 CURL_BODY=$fj_counts forge_run "$dir")
+	grep -Fxq "https://$site/api/v1/repos/acme/tool" "$tmp/curl.log" || { echo "FAIL ${dir##*/}: no call to https://$site; calls: $(cat "$tmp/curl.log")"; exit 1; }
+	forge_is "Forgejo ${dir##*/}: the API and the repository link use $site" '.forge[$d].u == $u and .forge_failed == []' --arg d "$dir" --arg u "$site/acme/tool"
+done
+: >"$tmp/curl.log"
+out=$(CURL_LOG="$tmp/curl.log" CURL_CODE=200 CURL_BODY=$fj_counts forge_run "$fj_untokened")
+[ ! -s "$tmp/curl.log" ] || { echo "FAIL the host's token went to a port with no token of its own: $(cat "$tmp/curl.log")"; exit 1; }
+forge_is 'Forgejo on a port with no token of its own: not read, nothing sent' '.forge == {} and .forge_failed == []'
 
 # Two forges at once: the host that answered updates, only the one that failed is named.
 printf '#!/bin/sh\nout=; url=\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; url=$1; shift; done\ncase $url in\n*forge.example.test*) printf "%%s" "{\\"open_pr_counter\\":1,\\"open_issues_count\\":1}" >"$out"; printf 200 ;;\n*) printf "{}" >"$out"; printf 401 ;;\nesac\n' >"$tmp/stubs/curl"

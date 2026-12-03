@@ -615,6 +615,9 @@ factValue.context.thresholds = { warn = 0, bad = 1 }
 check("context steps accept normalized limits", Feed.validate(factValue, PATH) ~= nil)
 check("the context window is written as omp writes it", Feed.compact(1000000) == "1M" and Feed.compact(1500000) == "1.5M"
 	and Feed.compact(272000) == "272K" and Feed.compact(8192) == "8.2K" and Feed.compact(999) == "999" and Feed.compact(10000000) == "10M")
+check("the context window: a count that would round to 1000 of one unit reads in the next (simul-8f1994b37d48185a)",
+	Feed.compact(999600) == "1M" and Feed.compact(999499) == "999K" and Feed.compact(999.7e6) == "1B" and Feed.compact(999.4e6) == "999M"
+	and Feed.compact(999.6) == "1K")
 check("stale context is absent", Feed.context(factValue, NOW + 90) == nil)
 check("reported state wins", Feed.state(factValue, "idle", NOW) == "idle")
 check("unknown state uses feed", Feed.state(factValue, "unknown", NOW) == "working")

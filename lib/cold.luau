@@ -85,10 +85,12 @@ function Cold.restore_key(v: Restore?): string
 	return if v == nil then "" else v.from .. "\1" .. v.outcome .. "\1" .. tostring(v.at)
 end
 
+-- A token count: "640", "12K", "1.2M". A count that would round to 1000K
+-- reads in millions. Folder moves parse it back (lib/folder_move.luau).
 function Cold.short(n: number?): string
 	if n == nil then return "?" end
-	if n >= 1e6 then return (string.gsub(string.format("%.1f", n / 1e6), "%.0$", "")) .. "M" end
-	if n >= 1e3 then return tostring(math.floor(n / 1e3 + 0.5)) .. "K" end
+	if n >= 999.5e3 then return (string.gsub(string.format("%.1f", n / 1e6), "%.0$", "")) .. "M" end
+	if n >= 999.5 then return tostring(math.floor(n / 1e3 + 0.5)) .. "K" end
 	return tostring(math.floor(n + 0.5))
 end
 
@@ -205,8 +207,8 @@ function Cold.facts(agent: any, now: number, catalog: any, roles: any, settings:
 	local model = models[key]
 	local window = if type(model) == "table" then model.window else nil
 	if window == nil and type(agent.context_total) == "string" then
-		local n, unit = string.match(agent.context_total, "^(%d+%.?%d*)([KM]?)$")
-		window = if n ~= nil then (tonumber(n) :: number) * (if unit == "M" then 1e6 elseif unit == "K" then 1e3 else 1) else nil
+		local n, unit = string.match(agent.context_total, "^(%d+%.?%d*)([KMB]?)$")
+		window = if n ~= nil then (tonumber(n) :: number) * (if unit == "B" then 1e9 elseif unit == "M" then 1e6 elseif unit == "K" then 1e3 else 1) else nil
 	end
 	local tokens = if finite(agent.context_tokens) then agent.context_tokens elseif finite(agent.context) and window ~= nil then agent.context * window elseif summary ~= nil then summary.after else nil
 	if tokens == nil then return nil end

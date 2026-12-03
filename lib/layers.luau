@@ -298,8 +298,9 @@ local function forge_of(raw: any, own: boolean): C.LayerForge?
 	if pr == nil or is == nil then return nil end
 	local forge: C.LayerForge = { pr = pr, is = is }
 	if own then
-		local u = raw.u
-		if type(u) == "string" and string.match(u, "^[%w%._%-]+/[%w%._%-]+/[%w%._%-]+$") then forge.u = u end
+		-- host[:port]/owner/repo, three plain parts.
+		local port = if type(raw.u) == "string" then string.match(raw.u, "^[%w%._%-]+(:?%d*)/[%w%._%-]+/[%w%._%-]+$") else nil
+		if port ~= nil and port ~= ":" then forge.u = raw.u end
 		forge.prs = forge_list_of(raw.prs)
 		forge.iss = forge_list_of(raw.iss)
 	end

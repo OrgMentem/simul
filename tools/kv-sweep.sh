@@ -199,12 +199,12 @@ for try in 1 2 3 4 5; do
   choose "$snap" 1
   total=$(wc -c <"$snap" | tr -d ' ')
   if [ ${#keys[@]} -eq 0 ]; then
-    rm -f "$backup"
+    rm -rf "$backup" "$slot_backup"
     echo "kv-sweep: no keys named (see --help)" >&2
     exit 2
   fi
   if [ ${#present[@]} -eq 0 ]; then
-    rm -f "$backup"
+    rm -rf "$backup" "$slot_backup"
     echo "kv-sweep: none of these keys is in $file ($total bytes)"
     exit 0
   fi
@@ -246,6 +246,8 @@ for try in 1 2 3 4 5; do
     exit 0
   fi
   echo "kv-sweep: $file changed while the new one was built; try $try of 5" >&2
+  rm -f "$tmp"
+  tmp=
   sleep 0.2
 done
 echo "kv-sweep: the file kept changing; nothing changed (backup $backup)" >&2

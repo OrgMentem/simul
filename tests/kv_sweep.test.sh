@@ -119,6 +119,32 @@ undo1=$(sed -n 's/^kv-sweep: to undo: //p' "$tmp/out10")
 (cd / && eval "$undo1")
 check "the first sweep's undo brings back the original file and its slot file" 'cmp -s "$tw/kv.json" "$tmp/twice.orig" && [ "$(cat "$tw/store-roster_v2%3a10-A.json")" = "{\"slot\":\"10A\"}" ]'
 
+# The file changes on every try while the new one is built (a `chmod` wrapper
+# appends to it right before the recheck): after five tries nothing changed,
+# and no try leaves its temporary copy of kv.json behind.
+mkdir "$tmp/busy" "$tmp/busybin"
+cat >"$tmp/busy/kv.json" <<'EOF'
+{ "store_v1:roster_v2:12": { "file": "store-roster_v2%3a12-A.json", "rev": 1 }, "keep": 1 }
+EOF
+echo '{}' >"$tmp/busy/store-roster_v2%3a12-A.json"
+printf '#!/bin/sh\nprintf " " >>"%s"\nexec /bin/chmod "$@"\n' "$tmp/busy/kv.json" >"$tmp/busybin/chmod"
+chmod +x "$tmp/busybin/chmod"
+PATH="$tmp/busybin:$PATH" bash tools/kv-sweep.sh --file "$tmp/busy/kv.json" --apply store_v1:roster_v2:12 >"$tmp/outbusy" 2>&1
+rc=$?
+check "a file that keeps changing is left as it was, with no temporary copies" '[ "$rc" -ne 0 ] && grep -q "kept changing" "$tmp/outbusy" && [ -z "$(ls -A "$tmp/busy" | grep "^\.kv-sweep\.")" ] && jq -e "has(\"store_v1:roster_v2:12\")" "$tmp/busy/kv.json" >/dev/null'
+# Another writer removes the key while the first try builds the new file: the
+# second try finds nothing to remove and leaves no backup or slot folder.
+mkdir "$tmp/gone" "$tmp/gonebin"
+cat >"$tmp/gone/kv.json" <<'EOF'
+{ "store_v1:roster_v2:13": { "file": "store-roster_v2%3a13-A.json", "rev": 1 }, "keep": 1 }
+EOF
+echo '{}' >"$tmp/gone/store-roster_v2%3a13-A.json"
+printf '#!/bin/sh\nprintf "{ \\"keep\\": 1 }\\n" >"%s"\nexec /bin/chmod "$@"\n' "$tmp/gone/kv.json" >"$tmp/gonebin/chmod"
+chmod +x "$tmp/gonebin/chmod"
+PATH="$tmp/gonebin:$PATH" bash tools/kv-sweep.sh --file "$tmp/gone/kv.json" --apply store_v1:roster_v2:13 >"$tmp/outgone" 2>&1
+rc=$?
+check "a key removed by another writer during the sweep leaves no backup, slot folder or temporary copy" '[ "$rc" = 0 ] && grep -q "none of these keys" "$tmp/outgone" && [ -z "$(ls -A "$tmp/gone" | grep -E "\.bak-|^\.kv-sweep\.")" ]'
+
 # A roster that registers between the choice of its stale list and the move of
 # the new file: the keys are chosen from the snapshot whose hash the move
 # checks, so the sweep chooses again and keeps that roster's pointer and files.

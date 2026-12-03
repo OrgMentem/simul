@@ -168,11 +168,11 @@ Answer:
 }
 ```
 
-- `changes` lists files you can update. Give each file one row with one or more edits. Use `key` to identify the value to change. Simul shows the file and provider under **Simul changes**, with `what` if you supply it.
-- `manual` lists files you leave for someone else to update. Simul shows the file, provider, `todo` and `why` under **Left for you**.
+- `changes` lists files you can update. Give each file one row with one or more edits. Use `key` to identify the value to change. Simul lists the file under **Simul changes** and notes if the provider holds its runs.
+- `manual` lists files you leave for someone else to update. Simul shows the file, `todo`, the provider and `why` under **You change after**.
 - Set `holds` to `true` if you need a `prepare` call. Otherwise, use `false`.
 - Set `refuse` to a reason if the folder move cannot go ahead. Simul shows the reason and disables the button that starts the folder move. Use `null` if you have no objection.
-- If the call fails or times out, Simul shows **Did not answer** with the provider's name under **Left for you**. This row does not stop the folder move.
+- If the call fails or times out, Simul shows **Did not answer** with the provider's name under **You change after**. This row does not stop the folder move.
 
 ### Prepare
 
@@ -289,4 +289,4 @@ Make `prepare`, `apply` and `release` idempotent: Simul can repeat an unanswered
 - Do not leave background processes running after you answer. Simul ends the program's process group at the deadline.
 - Approval covers the provider program's real path and file hash, the changes and edits, the manual rows, the hold and refusal, and the chezmoi rows. If these change during the final recheck, Simul asks for a new review.
 - Simul runs each phase from the program's real path that it checked when it made the plan. It checks the file hash before and after each call. If the program changes during a call, the call fails. Simul does not run a replacement program, even to release a hold.
-- If two providers claim the same file, neither updates it. The same rule applies if Simul also plans to update the file. The sheet puts the conflict under **Left for you**.
+- If two providers claim the same file, neither updates it. The same rule applies if Simul also plans to update the file. The sheet puts the conflict under **You change after**.

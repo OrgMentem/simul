@@ -670,8 +670,14 @@ show_preview() {
 	wait_for 'confirmable plan with one idle agent' 30 visible "$primary"
 	grep -Fx "$(printf 'bun\tplan\t%s\t%s\t%s\t%s' "$home" "$config" "$moves" "$profile")" "$root/invocations" >/dev/null ||
 		fail 'The UI planner did not use the isolated move helper'
+	read -r x y < <(t ctl tree '.ar-mv-fold' |
+		jq -er '.nodes[] | select(.text | test("^[1-9][0-9]* links?$")) | .rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"') ||
+		fail 'Could not locate the links fold'
+	t ctl click "$x" "$y" >/dev/null
+	wait_for 'the links fold shows its paths' 6 visible '.ar-mv-fold-body'
 	shot "$label-preview"
-	for text in 'Stop 1 agent and move folder?' 'Simul changes' 'omp sessions and history' 'spheres.json' 'worktree' 'git remote' 'links/kiln' 'Left for you'; do
+	for text in 'Move kiln' 'Kiln move E2E' 'Stop 1 and move' 'Simul changes' 'omp history' 'spheres.json' \
+		'1 worktree' '1 remote' 'links/kiln' 'You change after'; do
 		grep -F "$text" "$artifacts/$label-preview.txt" >/dev/null || fail "Move preview does not show: $text"
 	done
 	case ${SIMUL_E2E_CASE:-all} in
@@ -834,10 +840,10 @@ rumen_project() {
 
 rumen_preview() {
 	local label=$1 text=$artifacts/$1-preview.txt
-	grep -Fx 'Rumen' "$text" >/dev/null &&
+	grep -Fx 'Rumen holds its runs' "$text" >/dev/null &&
 		grep -Fx "${rumen_file#/private}" "$text" >/dev/null &&
 		grep -Fx "${rollover_file#/private}" "$text" >/dev/null &&
-		grep -E '^Update slots\[[01]\]\.read\.file$' "$text" >/dev/null ||
+		grep -E '^Update slots\[[01]\]\.read\.file' "$text" >/dev/null ||
 		fail 'The move sheet lacks the Rumen config change or the rollover manual row'
 	jq -e --arg file "$rumen_file" --arg manual "$rollover_file" '
 	  .folder_moves_v1.sheet.plan |
@@ -983,15 +989,16 @@ provider_files_unchanged() {
 
 provider_preview() {
 	local label=$1 text=$artifacts/$1-preview.txt
-	for item in "$provider_label" '~/.config/provider-e2e/kiln.json' '1 project path' \
+	for item in "$provider_label holds its runs" 'provider-e2e/kiln.json' \
 		'~/.config/provider-e2e/manual.txt' 'Update the manual kiln reference' \
-		"Change the path in ${chez_source#/private}" 'chezmoi apply would put the old path back'; do
+		"${chez_source#/private}" 'chezmoi apply would put the old path back'; do
 		grep -F "$item" "$text" >/dev/null || fail "Provider preview does not show: $item"
 	done
 	jq -e --arg file "$provider_file" --arg manual "$provider_manual" --arg chez "$chez_source" '
 	  .folder_moves_v1.sheet.plan |
 	  .from as $from | .to as $to |
 	  select(any(.changes[]; .kind == "provider" and .file == $file and
+	    .what == "1 project path" and
 	    .edits == [{key:"project",from:$from,to:$to}]) and
 	    any(.manual[]; .provider == "provider-e2e" and .file == $manual) and
 	    any(.manual[]; .kind == "chezmoi" and .file == $chez) and

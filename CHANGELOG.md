@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.330.0
+
+- **A shorter folder-move sheet.** The sheet is titled **Move** and the
+  project's name, with the parent folders the move goes between. The agents
+  that stop and resume show as chips; the ⓘ beside them says what happens
+  to them. **Simul changes** and **You change after** list paths without
+  icons, and links, worktrees and long file lists fold into one row each.
+- **The checks show while they run.** The sheet keeps its layout while
+  Simul checks the move: **omp history** shows at once, and **Links and
+  worktrees**, the layer providers and the file search each show a spinner
+  until their check ends.
+- **Search longer.** When the file search runs out of time, **Not searched
+  in time** comes first under **You change after**, and **Search longer**
+  runs the search again with 15 seconds.
+
 ## Changes in 0.329.0
 
 - **Approve a settings change from the card** (user, 2026-12-03: "why am

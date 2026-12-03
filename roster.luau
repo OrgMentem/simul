@@ -5338,7 +5338,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end)
 		return
 	end
-	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" or act == "move-stop-run" then
+	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" or act == "move-stop-run"
+		or act == "move-search-longer" or act == "move-fold" then
 		local move = require("./lib/v_move")
 		move.act(ctx_of(roster), act, value, move.owner(roster))
 		return

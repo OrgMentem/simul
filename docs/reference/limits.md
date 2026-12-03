@@ -68,13 +68,13 @@ which spheres hold your projects.
 
 *Needs omp.*
 
-Review **Left for you** in the [folder move sheet](../guide/project-page.md#read-the-preview).
+Review **You change after** in the [folder move sheet](../guide/project-page.md#read-the-preview).
 
 - Rumen's hold is best effort. A manual rumen start can still begin in the
   seconds before Simul moves the folder.
 - Simul does not update chezmoi sources. If Simul cannot check a file's
   chezmoi source, the preview shows that gap.
-- Kata only adds rows under **Left for you**. It does not change files or
+- Kata only adds rows under **You change after**. It does not change files or
   clean up old aliases during a folder move.
 - If a layer provider's program changes in the moment between Simul's check
   and the call, Simul finds out only after the call.

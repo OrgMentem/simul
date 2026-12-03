@@ -23,9 +23,10 @@ click)
         '.sph-toggle:start') next=tour ;;
         '.sph-tour-card .ar-tour-top button:tour') next=browse ;;
         '.ar-mv-bulb:browse') next=check ;;
-        '.ar-mv-check .ar-btn:first-child:check') next=preview ;;
-        '.is-move-folder .ar-sheet-f .is-primary:preview') next=waiting ;;
-        '.ar-mv-check .ar-btn:waiting') next=after ;;
+        '.ar-mv-check .ar-btn:first-child:check') next=loading ;;
+        '.is-move-folder .ar-sheet-f .ar-btn:first-child:preview') next=reopen ;;
+        '.ar-mv-check .ar-btn:first-child:reopen') next=second-preview ;;
+        '.is-move-folder .ar-sheet-f .is-primary:second-preview') next=waiting ;;
         *) exit 1 ;;
     esac
     echo "$next" >"$SIMUL_MOVE_SHOT_STEP"
@@ -36,8 +37,10 @@ ctl)
     tree)
         count=0
         case "$3:$step" in
-        '.sph-bar:tour'|'.sph-tour-card:tour'|'.sph-board:browse'|'.ar-mv-bulb:browse'|'.ar-mv-check:check'|'.ar-mv-body:preview') count=1 ;;
-        '.ar-mv-check:after') count=3 ;;
+        '.sph-bar:tour'|'.sph-tour-card:tour'|'.sph-board:browse'|'.ar-mv-bulb:browse'|'.ar-mv-check:check') count=1 ;;
+        '.is-move-folder .ar-sheet-f .is-off:loading') count=1 ;;
+        '.is-move-folder .ar-sheet-f .is-primary:not(.is-off):preview'|'.is-move-folder .ar-sheet-f .is-primary:not(.is-off):second-preview') count=1 ;;
+        '.ar-mv-check:after') count=4 ;;
         esac
         y=100
         if [ "$3" = .sph-bar ]; then y=760; fi
@@ -45,14 +48,20 @@ ctl)
         ;;
     esac
     ;;
-shot) touch "$2" ;;
+shot)
+    touch "$2"
+    case "$2:$step" in
+        *-loading.png:loading) echo preview >"$SIMUL_MOVE_SHOT_STEP" ;;
+        *-waiting.png:waiting) echo after >"$SIMUL_MOVE_SHOT_STEP" ;;
+    esac
+    ;;
 stop|log|key|size|theme) ;;
 *) exit 1 ;;
 esac
 BASH
 chmod +x "$driver"
 bash tools/shots.sh moves >"$scratch/driver.log" 2>&1 || { cat "$scratch/driver.log"; exit 1; }
-for state in check preview waiting after; do
+for state in check loading preview waiting after; do
     test -f "$SIMUL_MOVE_SHOTS/wide-dark-$state.png"
 done
-printf 'ok move shots: dismiss the sphere tour before the bulb and capture all four states\n'
+printf 'ok move shots: capture the atlas check, loading, preview, wait and result\n'

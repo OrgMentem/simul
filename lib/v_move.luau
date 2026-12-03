@@ -4,7 +4,6 @@ local S = require("./spheres")
 local Model = require("./model")
 local Store = require("./spheres_file")
 local canon = require("./probe").canon
-local Kv = require("./kv")
 local Cold = require("./cold")
 local Info = require("./info")
 local R = require("./folder_move")
@@ -14,6 +13,7 @@ local pages = setmetatable({}, { __mode = "k" })
 local git_roots, git_sample = {}, -1
 local root_facts = { home = "", markers = {} }
 local paths, path_batch, path_revision = Store.path_cache(), {}, 0
+local move_folds = setmetatable({}, { __mode = "k" })
 
 local function resolved_folder(path)
 	if not path or not tern then return nil end
@@ -353,12 +353,12 @@ local function names(list)
 end
 
 local function change(c)
-	if c.kind == "omp_mv" then return "omp sessions and history", "omp mv", "folder"
-	elseif c.kind == "worktree" then return c.path, "git worktree repair", "branch"
-	elseif c.kind == "remote" then return c.repo, "git remote", "link"
-	elseif c.kind == "provider" then return c.file, c.label, "file"
+	if c.kind == "omp_mv" then return "omp sessions and history", "omp mv"
+	elseif c.kind == "worktree" then return c.path, "git worktree repair"
+	elseif c.kind == "remote" then return c.repo, "git remote"
+	elseif c.kind == "provider" then return c.file, c.label
 	end
-	return c.file or c.path or c.target or c.id, c.tool or "Simul", "file"
+	return c.file or c.path or c.target or c.id, c.tool or "Simul"
 end
 
 local function loss(fix, label, action)
@@ -662,19 +662,6 @@ function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
 	end
 end
 
-local function row(key, icon, label, tail, warn, sub, why)
-	local text = if sub or why then U.div("ar-mv-label ar-mv-copy", {
-		U.text("", label, "label"),
-		if sub then U.text("ar-mv-detail", sub, "sub") else nil,
-		if why then U.text("ar-mv-detail", why, "why") else nil,
-	}, "text") else U.text("ar-mv-label", label, "text")
-	return U.div("ar-mv-row" .. (if warn then " is-warn" else "") .. (if sub or why then " has-detail" else ""), {
-		if type(icon) == "string" then U.icon(icon) else icon,
-		text, tail,
-	}, key)
-end
-
-local function detail(key, text) return U.text("ar-mv-detail", text, key) end
 local function heading(key, text) return U.text("ar-sheet-group ar-mv-heading", text, key) end
 local function bytes(n)
 	for _, unit in { { 1e9, "GB" }, { 1e6, "MB" }, { 1e3, "KB" } } do
@@ -683,139 +670,284 @@ local function bytes(n)
 	return n .. " B"
 end
 
+local function sync_consequence(sync)
+	local whom = if sync.devices == nil then "your other devices" else U.plural(sync.devices, "other device", "other devices")
+	return if sync["end"] == "into" then (if sync.size then bytes(sync.size) else "The whole project") .. " goes to " .. whom
+		.. (if (sync.generated or 0) > 0 and #(sync.generated_names or {}) > 0 then ", " .. bytes(sync.generated) .. " of it " .. table.concat(sync.generated_names, " and ") else "")
+		else "It leaves the synced folder, so " .. whom .. (if sync.devices == 1 then " removes its copy" else " remove their copy")
+end
+
+local function refusal_reason(r, refusal, short)
+	if refusal == "provider" or not (refusal or r.error) then return nil end
+	return if refusal == "exists" then short(r.to) .. " already exists"
+		elseif refusal == "changes_incomplete" then "Simul could not check every link and worktree in " .. short(r.plan.refuse_at) .. ", so it cannot move the folder"
+		elseif refusal then "Simul cannot move this folder: " .. refusal else r.error
+end
+
+-- Keep the title and the foot still while the coordinator replaces the checks
+-- with the plan. Build the details of a fold only while it is open.
+local function grouped_row(key, label, tail, sub, style)
+	return U.div("ar-mv-item" .. (if style then " " .. style else ""), {
+		U.div("ar-mv-copy ar-mv-label", {
+			if type(label) == "string" then U.text("", label, "label") else label,
+			if sub then U.text("ar-mv-sub", sub, "why") else nil,
+		}, "text"),
+		tail,
+	}, key)
+end
+
+local function path_text(path)
+	return U.text("ar-mv-path", path, "path")
+end
+
+local function path_phrase(before, path, after)
+	return U.el("span", { key = "phrase" }, {
+		U.text("", before, "before"), path_text(path), if after then U.text("", after, "after") else nil,
+	})
+end
+
+local function grouped_tail(text)
+	return U.text("ar-mv-sub ar-mv-tag", text, "tail")
+end
+
+local function grouped_fold(r, folds, id, label, items, render, remains)
+	local open = folds and folds[id] == true
+	local button = U.el("button", {
+		key = "toggle", class = "ar-mv-item ar-mv-fold" .. (if id == "inside" then " ar-mv-sub" else ""),
+		attrs = { ["aria-expanded"] = tostring(open) },
+		actions = { click = "move-fold=" .. r.generation .. ":" .. id },
+	}, { U.text("ar-mv-label", label, "label"), U.icon(if open then "chev-up" else "chev") })
+	if not open then return U.div("ar-mv-fold-group", { button }, id) end
+	local rows = {}
+	for i, item in items do rows[i] = render(i, item) end
+	if remains and remains > 0 then
+		table.insert(rows, U.text("ar-mv-sub", remains .. " more not listed", "more"))
+	end
+	return U.div("ar-mv-fold-group", { button, U.div("ar-mv-fold-body", rows, "rows") }, id)
+end
+
+local function checked_row(id, label, step, error_text)
+	return grouped_row(id, label, if step ~= "done" and not error_text then U.wait_spinner("Check in progress") else nil)
+end
+
+local function grouped_changes(r, short, folds, out)
+	local plan = r.plan
+	table.insert(out, heading("changes", "Simul changes"))
+	if not plan then
+		local steps = r.steps or {}
+		local providers = steps.providers
+		local names = providers and providers.names
+		table.insert(out, grouped_row("omp", "omp history"))
+		table.insert(out, checked_row("link", "Links and worktrees", steps.links, r.error))
+		-- The CLI names the providers it asks; with none named, there is no row to wait on.
+		if names and #names > 0 then
+			table.insert(out, checked_row("providers", table.concat(names, " · "), providers.state, r.error))
+		end
+		return
+	end
+
+	local groups = { link = {}, worktree = {}, remote = {} }
+	local providers = {}
+	for _, p in plan.providers or {} do if p.holds then providers[p.id] = p end end
+	local provider_rows = {}
+	for i, c in plan.changes or {} do
+		local group = groups[c.kind]
+		if group then
+			table.insert(group, (change(c)))
+		elseif c.kind == "omp_mv" then
+			table.insert(out, grouped_row("omp", "omp history"))
+		elseif c.kind == "spheres_file" then
+			table.insert(out, grouped_row("spheres", path_text("spheres.json")))
+		elseif c.kind == "provider" then
+			local p = providers[c.provider]
+			table.insert(provider_rows, grouped_row("p-" .. i, path_text((c.file:match("/%.config/(.+)$") or short(c.file))),
+				if p then grouped_tail(p.label .. " holds its runs") else nil))
+			providers[c.provider] = nil
+		else
+			local file = change(c)
+			table.insert(out, grouped_row("c-" .. i, path_text(short(file))))
+		end
+	end
+	local function render_path(i, path)
+		return grouped_row("p-" .. i, path_text(short(path)))
+	end
+	for _, kind in { "link", "worktree", "remote" } do
+		local items = groups[kind]
+		if #items > 0 then
+			table.insert(out, grouped_fold(r, folds, kind, U.plural(#items, kind, kind .. "s"), items, render_path))
+		end
+	end
+	for _, p in provider_rows do table.insert(out, p) end
+	-- A provider can hold its runs without changing a file.
+	for i, p in plan.providers or {} do
+		if providers[p.id] then table.insert(out, grouped_row("hold-runs-" .. i, p.label .. " holds its runs")) end
+	end
+end
+
+local function grouped_followups(r, short, folds, out, warnings)
+	local plan = r.plan
+	if not plan then
+		table.insert(out, checked_row("search", path_phrase("Files that name ", short(r.from)), r.steps and r.steps.search, r.error))
+		return 0
+	end
+	local manual, found = plan.manual or {}, plan.found or {}
+	for _, warning in warnings or {} do
+		local paths = warning.paths
+		local timed_out = warning.id == "timed-out"
+		local prefix = if timed_out then "Not searched in time" else warning.heading
+		local label = if paths then path_phrase(prefix .. ": ", short(paths[1]), if #paths > 1 then " and " .. (#paths - 1) .. " more" else nil)
+			else warning.text
+		local longer
+		if timed_out and (r.longer or (r.search_ms or 3000) < 15000) then
+			longer = U.button("longer", "Search longer", if r.longer then nil else "move-search-longer=" .. r.generation, {
+				class = "ar-mv-longer" .. (if r.longer then " is-busy" else ""),
+			})
+			table.insert(longer.c, 1, U.icon("search"))
+		end
+		table.insert(out, grouped_row(warning.id, label, longer, nil, "ar-mv-sub"))
+	end
+	for i, m in manual do
+		local file, tool = manual_label(m, r.from, short)
+		local label = if m.kind == "chezmoi" or not m.todo then path_text(file)
+			elseif m.provider and m.file and m.kind ~= "provider_unavailable" then path_phrase(m.todo .. " · ", file)
+			else m.todo
+		table.insert(out, grouped_row("m-" .. i, label, if tool then grouped_tail(tool) else nil, m.why))
+	end
+	local stop_runs = 0
+	for i, m in r.manual or {} do
+		if m.kind ~= "run-stop" then continue end
+		stop_runs += 1
+		local cwd, from = canon(m.file), canon(r.from)
+		local path = if cwd and S.under(cwd, from) then r.to .. string.sub(cwd, #from + 1) else r.to
+		table.insert(out, grouped_row("stop-run-" .. i, m.todo,
+			U.button("stop", "Stop", "move-stop-run=" .. r.generation .. ":" .. m.run, { title = m.todo }),
+			"Start it again in " .. short(path)))
+	end
+	local shells = #(r.shells or {})
+	if shells > 0 then
+		table.insert(out, grouped_row("shells", path_phrase("Run ", "cd -- " .. short(r.to), " in " .. U.plural(shells, "shell", "shells"))))
+	end
+	local function file_row(i, f)
+		return grouped_row("f-" .. i, path_text(short(f.file)), grouped_tail(U.plural(f.lines, "line", "lines")))
+	end
+	if #found <= 5 then
+		for i, f in found do table.insert(out, file_row(i, f)) end
+	else
+		table.insert(out, grouped_fold(r, folds, "found", U.plural(#found, "file", "files"), found, file_row))
+	end
+	local inside = plan.inside
+	if inside and inside.count > 0 then
+		local phrase = U.plural(inside.count, "file", "files") .. " inside " .. (r.from:match("[^/]+$") or short(r.from))
+			.. (if inside.count == 1 then " names" else " name") .. " the old path"
+		local files = inside.files or {}
+		if #files > 0 then
+			table.insert(out, grouped_fold(r, folds, "inside", phrase, files, file_row, inside.count - #files))
+		else
+			table.insert(out, grouped_row("inside", phrase, nil, nil, "ar-mv-sub"))
+		end
+	elseif #manual + #found + shells + stop_runs == 0 and not warnings then
+		table.insert(out, grouped_row("empty", "Nothing else names the folder in the places Simul searched.", nil, nil, "ar-mv-sub"))
+	end
+	return stop_runs
+end
+
 function V.sheet(ctx, home, owner)
 	local r = V.owned_sheet(owner)
 	if not r then return nil end
 	local short = shortener(home())
 	local Sheets = require("./v_sheets")
-	local plan = r.plan
-	local list = r.agents or {}
+	local body, problems = {}, {}
+	local plan, list = r.plan, r.agents or {}
 	local _, working, asking = agents(list)
 	local wait = #working > 0 and #asking == 0
-	local label = if wait then "Move folder when " .. (if #working == 1 then "1 agent finishes" else #working .. " agents finish") .. "?"
-		elseif #list > 0 then "Stop " .. U.plural(#list, "agent", "agents") .. " and move folder?" else "Move folder?"
-	local body = {}
+	local toggles = move_folds[ctx.ui]
+	local folds = toggles and toggles.generation == r.generation and toggles or nil
 	for i, sync in plan and plan.sync or {} do
-		local whom = if sync.devices == nil then "your other devices" else U.plural(sync.devices, "other device", "other devices")
-		local consequence = if sync["end"] == "into" then (if sync.size then bytes(sync.size) else "The whole project") .. " goes to " .. whom
-			.. (if (sync.generated or 0) > 0 and #(sync.generated_names or {}) > 0 then ", " .. bytes(sync.generated) .. " of it " .. table.concat(sync.generated_names, " and ") else "")
-			else "It leaves the synced folder, so " .. whom .. (if sync.devices == 1 then " removes its copy" else " remove their copy")
-		table.insert(body, row("sync-" .. i, "warn", sync.service .. " syncs " .. short(sync.root), nil, true))
-		table.insert(body, detail("sync-why-" .. i, consequence))
+		table.insert(body, grouped_row("sync-" .. i, path_phrase(sync.service .. " syncs ", short(sync.root)), nil,
+			sync_consequence(sync), "ar-mv-sync"))
 	end
-	for i, a in list do
-		local why = if type(a.cost) == "table" then a.cost.why else a.why
-		local cost = (if type(a.cost) == "table" then a.cost.text else a.cost) or ""
-		if a.state ~= "idle" then cost = "working" .. (if cost == "" then "" else " · " .. cost) end
-		local tail = if cost == "" then nil else U.el("span", { key = "cost", class = "ar-mv-tail", text = cost, title = why, attrs = { ["aria-label"] = why } })
-		table.insert(body, row("a-" .. i, U.lamp(a.state), title(a.title), tail))
-	end
-	if #list > 0 then table.insert(body, detail("resume", "Each resumes in its pane and learns the new path at your next prompt; its jobs stop")) end
-	if plan then
-		table.insert(body, heading("changes", "Simul changes"))
-		local ordered = { omp_mv = 1, spheres_file = 2, worktree = 3, remote = 4, provider = 5, link = 6 }
-		local changes = if plan.changes then Kv.shallow(plan.changes) else {}
-		table.sort(changes, function(a,b) return (ordered[a.kind] or 7) < (ordered[b.kind] or 7) end)
-		local worktrees = 0
-		for _, c in changes do if c.kind == "worktree" then worktrees += 1 end end
-		for i, c in changes do
-			if c.kind == "worktree" and worktrees == 0 then continue end
-			local text, who, icon = change(c)
-			if c.kind == "worktree" then
-				text, who = "git worktree repair", U.plural(worktrees, "worktree", "worktrees")
-				worktrees = 0
-			elseif c.path or c.file or c.repo then
-				text = short(text)
-			end
-			table.insert(body, row("c-" .. i, icon, text, U.text("ar-mv-tail", who, "who"), false, c.what))
+	if #list > 0 then
+		local chips = {}
+		for i, a in list do
+			local clean = (a.title or "Agent"):gsub("^[^%w]+", "")
+			local tag = clean:match("^(%u[%u%d_%-]*):") or U.clip(clean, 22)
+			local cost = if type(a.cost) == "table" then a.cost.text else a.cost
+			local why = if type(a.cost) == "table" then a.cost.why else a.why
+			local state = if a.state == "working" then "Working" elseif a.state == "waiting_input" then "Needs an answer" else nil
+			local tail = if state and cost then state .. " · " .. cost else state or cost
+			chips[i] = U.el("div", { class = "ar-mv-chip", key = "a-" .. i, title = if why then clean .. " — " .. why else clean }, {
+				U.lamp(if a.state == "waiting_input" then "needs" else a.state), U.text("", tag, "tag"),
+				if tail then U.text("ar-mv-sub", tail, "tail") else nil,
+			})
 		end
-		for i, provider in plan.providers or {} do
-			if provider.holds then
-				table.insert(body, row("pause-" .. i, "pause", provider.label .. " pauses its work in this folder during the move"))
-			end
-		end
+		table.insert(body, U.div("ar-mv-agents", {
+			U.div("ar-mv-chips", chips, "chips"),
+			Info.mark(ctx.ui, "move-agents", "What happens to these agents", {
+				"Each resumes in its pane and learns the new path at your next prompt; its jobs stop.",
+			}),
+		}, "agents"))
 	end
-	local manual, found = if plan then plan.manual or {} else {}, if plan then plan.found or {} else {}
-	local shells = #(r.shells or {})
-	local stop_runs = 0
-	for _, m in r.manual or {} do if m.kind == "run-stop" then stop_runs += 1 end end
+	grouped_changes(r, short, folds, body)
 	local searched = plan and plan.searched
-	local complete = searched and searched.complete
 	local warnings = search_warnings(searched, short)
-	local inside = if plan and plan.inside then plan.inside.count or 0 else 0
-	local empty = complete and #manual + #found + shells + stop_runs + inside == 0
-	local left = if empty then "No other file in the folders Simul searched names " .. short(r.from) else "Left for you"
-	table.insert(body, U.div("ar-mv-row ar-mv-left", { heading("label", left), search_info(ctx.ui, "move-searched", warnings, short, searched and searched.skipped) }, "left"))
-	if not plan and not r.error then table.insert(body, U.wait_spinner("Checking the folder move")) end
-	for _, warning in warnings or {} do table.insert(body, detail(warning.id, warning.text)) end
-	for i, m in manual do
-		if m.kind == "provider_unavailable" then
-			table.insert(body, row("m-" .. i, "warn", m.todo, nil, true, m.why))
-			continue
-		elseif m.kind == "chezmoi" then
-			table.insert(body, row("m-" .. i, "hand", "Change the path in " .. short(m.file), U.text("ar-mv-tail", m.label, "tool"), false, m.why))
-			continue
-		end
-		local text, tool = manual_label(m, r.from, short)
-		if m.provider then
-			table.insert(body, row("m-" .. i, "hand", text, U.text("ar-mv-tail", tool, "tool"), false, m.todo, m.why))
-			continue
-		end
-		table.insert(body, row("m-" .. i, "hand", text, U.text("ar-mv-tail", tool, "tool")))
-		if m.why then table.insert(body, detail("why-" .. i, m.why)) end
-	end
-	for i, m in r.manual or {} do
-		if m.kind ~= "run-stop" then continue end
-		local act = "move-stop-run=" .. r.generation .. ":" .. m.run
-		table.insert(body, row("stop-run-" .. i, "terminal", m.todo, U.button("stop", "Stop", act, { title = m.todo })))
-		local cwd, from = canon(m.file), canon(r.from)
-		local path = if cwd and S.under(cwd, from) then r.to .. string.sub(cwd, #from + 1) else r.to
-		table.insert(body, detail("stop-why-" .. i, "Start it again in " .. short(path)))
-	end
-	for i, f in found do table.insert(body, row("f-" .. i, "hand", short(f.file), U.text("ar-mv-tail", U.plural(f.lines, "line", "lines"), "lines"))) end
-	if inside > 0 then
-		local name = string.match(r.from, "[^/]+$") or short(r.from)
-		table.insert(body, row("inside", "folder", U.plural(inside, "file", "files") .. " inside " .. name .. (if inside == 1 then " names" else " name") .. " the old path"))
-		table.insert(body, detail("inside-why", "Notes and logs keep it as history; Simul leaves them as they are"))
-	end
-	if shells > 0 then
-		table.insert(body, row("shells", "terminal", "Run cd -- " .. short(r.to) .. " in " .. U.plural(shells, "shell", "shells")))
-	end
+	local skipped = searched and searched.skipped
+	table.insert(body, U.div("ar-mv-group-head", {
+		heading("label", "You change after"),
+		if warnings or (skipped and #skipped > 0) then search_info(ctx.ui, "move-searched", warnings, short, skipped) else nil,
+	}, "left"))
+	local stop_runs = grouped_followups(r, short, folds, body, warnings)
+
 	local refusal = if plan and type(plan.refuse) == "string" then plan.refuse else nil
 	local message = if refusal == "provider" and r.message == refusal then nil else r.message
 	for i, p in plan and plan.providers or {} do
 		if type(p.refuse) ~= "string" then continue end
 		local text = hold_text(p.label, p.refuse)
-		table.insert(body, row("hold-" .. i, "warn", text, nil, true))
+		table.insert(problems, U.text("ar-mv-problem", text, "hold-" .. i))
 		if message == text then message = nil end
 	end
-	if message then table.insert(body, detail("message", message)) end
-	if refusal ~= "provider" and (refusal or r.error) then
-		local why = if refusal == "exists" then short(r.to) .. " already exists"
-			elseif refusal == "changes_incomplete" then "Simul could not check every link and worktree in " .. short(plan.refuse_at) .. ", so it cannot move the folder"
-			elseif refusal then "Simul cannot move this folder: " .. refusal else r.error
-		table.insert(body, detail("error", why))
-	end
-	local go = if plan and r.digest and not r.error and not refusal and #asking == 0 and stop_runs == 0 then "move-" .. (if wait then "wait" else "confirm") .. "=" .. r.generation .. ":" .. r.digest else nil
+	if #asking > 0 then table.insert(problems, U.text("ar-mv-problem", "Answer first: " .. names(asking), "asking")) end
+	local failure = refusal_reason(r, refusal, short)
+	if message and message ~= failure then table.insert(problems, U.text("ar-mv-problem", message, "message")) end
+	if failure then table.insert(problems, U.text("ar-mv-problem", failure, "error")) end
 	local cancel = "move-cancel=" .. r.generation
-	local panel = Sheets.panel(ctx, "move-folder", "folder-open", label, short(r.to),
-		U.keep_scroll("ar-sheet-b ar-mv-body", body, "body"),
-		Sheets.foot({
-			U.button("cancel", "Cancel", cancel),
-			U.button("go", if wait then "Wait and move folder" elseif #list > 0 then "Stop and move folder" else "Move folder", go,
-				{ class = "is-primary" .. (if go then "" else " is-off") }),
-		}, nil))
+	local go = if plan and r.digest and not r.longer and not r.error and not refusal and #asking == 0 and stop_runs == 0
+		then "move-" .. (if wait then "wait" else "confirm") .. "=" .. r.generation .. ":" .. r.digest else nil
+	local foot = Sheets.foot({
+		U.button("cancel", "Cancel", cancel),
+		U.button("go", if wait then "Wait and move" elseif #list > 0 then "Stop " .. #list .. " and move" else "Move", go,
+			{ class = "is-primary" .. (if go then "" else " is-off") }),
+	}, nil)
+	if #problems > 0 then foot = U.div("ar-mv-footer", { U.div("ar-mv-problems", problems, "problems"), foot }, "foot") end
+	local name = if r.project and r.project ~= "" then r.project else r.from:match("[^/]+$") or short(r.from)
+	local from_parent, to_parent = parent(r.from), parent(r.to)
+	local route = short(if from_parent and from_parent ~= "" then from_parent else "/")
+		.. " → " .. short(if to_parent and to_parent ~= "" then to_parent else "/")
+	local panel = Sheets.panel(ctx, "move-folder", "folder-open", "Move " .. name, route,
+		U.div("ar-sheet-b ar-mv-body", body, "body"), foot)
 	panel.p.actions.outside = cancel
-	return U.node("col", nil, { U.div("ar-sheet-layer is-move-folder", { panel }, "scrim") })
+	local class = "ar-sheet-layer is-move-folder" .. (if panel.p.side == "bottom" then " is-mv-drawer" else "")
+	return U.node("col", nil, { U.div(class, { panel }, "scrim") })
 end
 
-function V.act(ctx, act, value, owner)
+function V.act(ctx: any, act: string, value: string?, owner: string)
 	local state = R.state()
 	local sheet = state.sheet
 	if act == "move-cancel" then
 		if (sheet and sheet.owner == owner and sheet.generation == value)
 			or (state.active and state.active.phase == "waiting" and state.active.generation == value) then
 			R.cancel(value)
+		end
+	elseif act == "move-search-longer" then
+		if sheet and sheet.owner == owner and sheet.generation == value then R.search_longer(value) end
+	elseif act == "move-fold" then
+		local generation, id = string.match(value or "", "^([^:]+):([%a]+)$")
+		if sheet and sheet.owner == owner and generation == sheet.generation and id then
+			local folds = move_folds[ctx.ui]
+			if not folds or folds.generation ~= generation then
+				folds = { generation = generation }
+				move_folds[ctx.ui] = folds
+			end
+			folds[id] = not folds[id]
 		end
 	elseif act == "move-stop-run" then
 		local generation, id = string.match(value or "", "^([^:]+):(.+)$")

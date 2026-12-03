@@ -721,15 +721,24 @@ if [ "$MODE" = spheres ] || [ "$MODE" = moves ]; then
 	mkdir -p "$OUT" "$here" "$SIMUL_FIXTURE_ROOT" "$XDG_CONFIG_HOME/simul"
 	rsync -a --exclude=.git --exclude=docs --exclude=dev --exclude=tests "$source/" "$here/"
 	# Session paths are literal; project paths also use SIMUL_FIXTURE_ROOT.
-	awk -v root="$SIMUL_SPHERES_HOME" '{ gsub(/\/work\//, root "/work/"); print }' \
-		"$source/prototype/fixture.luau" >"$here/prototype/fixture.luau"
-	grep -Eo '/work/[a-z][a-z0-9-]*|project = "[a-z][a-z0-9-]*"' "$source/prototype/fixture.luau" | sort -u | while IFS= read -r project; do
+	# The move review uses the same atlas project as the approved design.
+	awk -v root="$SIMUL_SPHERES_HOME" -v mode="$MODE" '{
+		gsub(/\/work\//, root "/work/")
+		if (mode == "moves") {
+			gsub(/ledger-app/, "atlas")
+			sub(/atlas\.png"/, "ledger-app.png\"")
+		}
+		print
+	}' "$source/prototype/fixture.luau" >"$here/prototype/fixture.luau"
+	grep -Eo '/work/[a-z][a-z0-9-]*|project = "[a-z][a-z0-9-]*"' "$here/prototype/fixture.luau" | sort -u | while IFS= read -r project; do
 		case $project in
 			/work/*) mkdir -p "$SIMUL_SPHERES_HOME$project" ;;
 			project*) project=${project#*\"}; mkdir -p "$SIMUL_FIXTURE_ROOT/${project%\"}" ;;
 		esac
 	done
-	for project in ledger-app mailroom atlas-docs; do
+	repo=ledger-app
+	if [ "$MODE" = moves ]; then repo=atlas; fi
+	for project in "$repo" mailroom atlas-docs; do
 		mkdir -p "$SIMUL_SPHERES_HOME/work/$project/.git"
 		printf '[remote \"origin\"]\n\turl = https://github.example/client/%s.git\n' "$project" >"$SIMUL_SPHERES_HOME/work/$project/.git/config"
 	done
@@ -761,7 +770,7 @@ JSON
 		grep -Fxq 'local R = require("./fixture_moves")' "$here/lib/v_move.luau"
 		cp "$source/tools/move-shot-fixture.luau" "$here/lib/fixture_moves.luau"
 		cat >"$XDG_CONFIG_HOME/simul/spheres.json" <<'JSON'
-{"version":2,"owner":"tools","spheres":[{"name":"acme","projects_folder":"~/acme"}],"placements":{"~/work/ledger-app":"acme"},"editors":{"simul":{"seeded":1}}}
+{"version":2,"owner":"tools","spheres":[{"name":"acme","projects_folder":"~/acme"}],"placements":{"~/work/atlas":"acme"},"editors":{"simul":{"seeded":1}}}
 JSON
 		mkdir -p "$SIMUL_SPHERES_HOME/acme"
 	fi
@@ -842,6 +851,7 @@ JSON
 			start
 			scenario baseline
 			device "$size"
+			if [[ $size == phone* ]]; then t theme dark; fi
 			t key 2
 			t click '.sph-toggle'
 			sphere_wait '.sph-bar'
@@ -853,13 +863,19 @@ JSON
 			sphere_wait '.ar-mv-check'
 			frame "$size-check"
 			t click '.ar-mv-check .ar-btn:first-child'
-			sphere_wait '.ar-mv-body'
+			sphere_wait '.is-move-folder .ar-sheet-f .is-off'
+			sleep 0.8
+			frame "$size-loading"
+			sphere_wait '.is-move-folder .ar-sheet-f .is-primary:not(.is-off)'
 			frame "$size-preview"
+			t click '.is-move-folder .ar-sheet-f .ar-btn:first-child'
+			sphere_wait '.is-move-folder' == 0
+			t click '.ar-mv-check .ar-btn:first-child'
+			sphere_wait '.is-move-folder .ar-sheet-f .is-primary:not(.is-off)'
 			t click '.is-move-folder .ar-sheet-f .is-primary'
 			sphere_wait '.is-move-folder' == 0
 			frame "$size-waiting"
-			t click '.ar-mv-check .ar-btn'
-			sphere_wait '.ar-mv-check' == 3
+			sphere_wait '.ar-mv-check' == 4
 			frame "$size-after"
 		done
 		t log

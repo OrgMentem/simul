@@ -118,8 +118,25 @@ function Cases.run(R)
 	Move.run.confirm = function(digest, generation) confirmed = digest .. ":" .. generation end
 	Move.act(R.ctx(roster), "move-confirm", "preview:plan", "other-roster")
 	assert(not confirmed, "U6: a different roster cannot confirm")
-	assert(Fake.by_key(sheet(), "go") and not Fake.act(Fake.by_key(sheet(), "go")), "the spinner state must block confirmation")
+	local loading = sheet()
+	assert(Fake.by_key(loading, "sheet").p.head == "Move ledger-app")
+	has(loading, "Simul changes")
+	has(loading, "omp history")
+	has(loading, "You change after")
+	has(Fake.by_key(loading, "link"), "Links and worktrees")
+	has(Fake.by_key(loading, "search"), "Files that name")
+	has_button(loading, "go", nil)
+	assert(#Fake.by_class(loading, "ar-wait-spinner") == 2, "the initial checks wait, and no provider has reported")
 	local r = state.sheet
+	r.steps = { links = "done", providers = { names = { "rumen", "kata" }, state = "wait" }, search = "wait" }
+	local partial = sheet()
+	assert(#Fake.by_class(Fake.by_key(partial, "link"), "ar-wait-spinner") == 0)
+	has(Fake.by_key(partial, "providers"), "rumen · kata")
+	assert(#Fake.by_class(Fake.by_key(partial, "providers"), "ar-wait-spinner") == 1)
+	assert(#Fake.by_class(Fake.by_key(partial, "search"), "ar-wait-spinner") == 1)
+	r.steps.providers.state, r.steps.search = "done", "done"
+	assert(#Fake.by_class(sheet(), "ar-wait-spinner") == 0)
+	has_button(sheet(), "go", nil)
 	r.digest = "plan"
 	r.runs = {{ id = "serve", label = "Dev server", cwd = from .. "/api" }}
 	r.manual = {{ kind = "run-stop", id = "run-stop:serve", run = "serve", file = from .. "/api", todo = "Stop Dev server yourself" }}
@@ -153,47 +170,73 @@ function Cases.run(R)
 			incomplete = {"/test/.viminfo", "/test/.config", "/work/other-checkout", "/private/agents", extra_config},
 			chezmoi_incomplete = { extra_config },
 		},
+		inside = { count = 51, lines = 100, files = {{ file = from .. "/notes/design.md", lines = 3 }} },
 		sync = {{ service = "Syncthing", root = "/work", ["end"] = "out", devices = 1 },
 			{ service = "Syncthing", root = "/acme", ["end"] = "into", devices = 2, size = 1.4e9 }},
 	}
 	local preview = sheet()
-	has(preview, "Syncthing syncs /work")
+	has(Fake.by_key(Fake.by_key(preview, "sync-1"), "path"), "/work")
 	has(preview, "1.4 GB goes to 2 other devices")
-	has(preview, "Fix it")
+	has(Fake.by_key(preview, "agents"), "LEAD")
 	has(preview, "cold")
 	has(preview, "Simul changes")
-	has(preview, "Left for you")
+	has(preview, "You change after")
 	local function sheet_row(frame, words)
-		for _, node in Fake.by_class(frame, "ar-mv-row") do
+		for _, node in Fake.by_class(frame, "ar-mv-item") do
 			if string.find(Fake.text(node), words, 1, true) then return node end
 		end
 		error(words)
 	end
 	local ptext = Fake.text(preview)
-	local remote_at = assert(string.find(ptext, "/work/mirror", 1, true))
-	local provider_at = assert(string.find(ptext, "~/.config/rumen/config.yaml", 1, true))
-	local link_at = assert(string.find(ptext, "/tmp/link", 1, true))
-	assert(remote_at < provider_at and provider_at < link_at, "provider files follow remotes and precede links")
-	has(sheet_row(preview, "~/.config/rumen/config.yaml"), "2 project paths Rumen")
-	has(sheet_row(preview, "~/.config/rumen/other.yaml"), "~/.config/rumen/other.yaml Rumen")
-	has(sheet_row(preview, "Rumen pauses its work in this folder during the move"), "Rumen")
-	local pause_at = assert(string.find(ptext, "Queues pauses its work in this folder during the move", 1, true))
-	assert(link_at < pause_at and pause_at < assert(string.find(ptext, "Left for you", 1, true)),
-		"the preview discloses a hold even when that provider changes no files")
-	assert(not string.find(ptext, "Read only pauses", 1, true))
-	local manual = sheet_row(preview, "~/.config/rumen/rollover.yaml")
-	has(manual, "Update the verification root")
+	local link_at = assert(string.find(ptext, "1 link", 1, true))
+	local worktree_at = assert(string.find(ptext, "1 worktree", 1, true))
+	local remote_at = assert(string.find(ptext, "1 remote", 1, true))
+	local provider_at = assert(string.find(ptext, "rumen/config.yaml", 1, true))
+	assert(link_at < worktree_at and worktree_at < remote_at and remote_at < provider_at)
+	has_button(Fake.by_key(preview, "link"), "toggle", "move-fold=preview:link")
+	assert(not string.find(ptext, "/tmp/link", 1, true), "a closed fold does not show its paths")
+	tap("move-fold", "preview:link")
+	has(Fake.by_key(sheet(), "link"), "/tmp/link")
+	has(sheet_row(preview, "rumen/config.yaml"), "Rumen holds its runs")
+	has(preview, "rumen/other.yaml")
+	has(preview, "Queues holds its runs")
+	assert(not string.find(ptext, "Read only holds", 1, true))
+	local manual = sheet_row(preview, "Update the verification root")
+	has(Fake.by_key(manual, "path"), "~/.config/rumen/rollover.yaml")
 	has(manual, "The scanner still names the old folder Rumen")
 	has(sheet_row(preview, "Kata did not answer"), "Kata may still name the old folder")
-	local source = sheet_row(preview, "Change the path in ~/dotfiles/dot_config/rumen/config.yaml")
+	local source = sheet_row(preview, "~/dotfiles/dot_config/rumen/config.yaml")
 	has(source, "chezmoi apply would put the old path back")
-	has(preview, "Simul could not check whether chezmoi manages ~/.config/rumen/other.yaml")
-	assert(not string.find(ptext, "Simul could not check ~/.config/rumen/other.yaml", 1, true))
+	has(Fake.by_key(Fake.by_key(preview, "chezmoi-probe"), "path"), "~/.config/rumen/other.yaml")
+	has(Fake.by_key(Fake.by_key(preview, "incomplete"), "path"), "/private/agents")
 	has(preview, "2 lines")
-	has(preview, "Simul could not read ~/.viminfo")
-	has(preview, "Simul did not finish searching ~/.config and 1 more")
-	has(preview, "Simul could not check /private/agents")
-	assert(not string.find(Fake.text(preview), "/work/other-checkout", 1, true))
+	has(preview, "Could not read:")
+	-- A gap in the search comes first: the person reads it before the rows it may miss.
+	assert(assert(string.find(ptext, "Not searched in time:", 1, true)) < assert(string.find(ptext, "Update the verification root", 1, true)))
+	assert(not string.find(ptext, "/work/other-checkout", 1, true))
+	local inside = Fake.by_key(preview, "inside")
+	has(inside, "51 files inside ledger-app name the old path")
+	has_button(inside, "toggle", "move-fold=preview:inside")
+	assert(not string.find(Fake.text(inside), "notes/design.md", 1, true))
+	tap("move-fold", "preview:inside")
+	inside = Fake.by_key(sheet(), "inside")
+	has(inside, from .. "/notes/design.md")
+	has(inside, "50 more not listed")
+	tap("move-fold", "preview:inside")
+	assert(not string.find(Fake.text(Fake.by_key(sheet(), "inside")), "notes/design.md", 1, true))
+	local searched_longer
+	Move.run.search_longer = function(generation) searched_longer = generation end
+	has_button(preview, "longer", "move-search-longer=preview")
+	Move.act(R.ctx(roster), "move-search-longer", "preview", "other-roster")
+	tap("move-search-longer", "old-generation")
+	assert(searched_longer == nil, "only the owner of the current sheet can search longer")
+	tap("move-search-longer", "preview")
+	assert(searched_longer == "preview")
+	r.search_ms, r.longer = 15000, true
+	has_button(sheet(), "longer", nil)
+	r.longer = nil
+	assert(not Fake.by_key(sheet(), "longer"), "only one longer search is available")
+	r.search_ms = nil
 	has_button(Fake.by_key(preview, "info-move-searched"), "i", "info=move-searched")
 	tap("info", "move-searched")
 	local tip = Fake.by_key(Fake.by_key(sheet(), "info-move-searched"), "pop")
@@ -596,13 +639,13 @@ function Cases.run(R)
 			}),
 		} }
 		Move.run.state = live_state
-		local preview = sheet()
-		has(preview, "omp sessions and history")
-		has(preview, "git worktree repair")
-		has(preview, "Write docs")
-		has_button(preview, "go", "move-confirm=cli:disk-consent")
-		has(preview, "No other file in the folders Simul searched names " .. from)
-		assert(not string.find(Fake.text(preview), "Python virtual environments", 1, true))
+		local decoded_preview = sheet()
+		has(decoded_preview, "omp history")
+		has(decoded_preview, "1 worktree")
+		has(decoded_preview, "Write docs")
+		has_button(decoded_preview, "go", "move-confirm=cli:disk-consent")
+		has(decoded_preview, "Nothing else names the folder in the places Simul searched.")
+		assert(not string.find(Fake.text(decoded_preview), "Python virtual environments", 1, true))
 		tap("info", "move-searched")
 		local skip_tip = Fake.by_key(Fake.by_key(sheet(), "info-move-searched"), "pop")
 		has(skip_tip, "Skipped: Python virtual environments, .gradle")

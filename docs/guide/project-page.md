@@ -74,9 +74,9 @@ is outside that sphere's projects folder. The destination keeps the folder name.
    choose **Move folder when it finishes** or **Move folder when they finish**.
    If an agent needs an answer, answer first. Simul also blocks the folder move
    if the destination already exists.
-2. Review the destination and the changes in the sheet. Wait for the search
-   under **Left for you** to finish before you confirm.
-3. Choose **Move folder**, **Stop and move folder** or **Wait and move folder**.
+2. Check the source and destination in **Move {project}**. Wait for the
+   checks under **Simul changes** and **You change after** to finish.
+3. Choose **Move**, **Stop N and move** or **Wait and move**.
    Choose **Cancel** to leave without moving the folder.
 
 **Move folder with agent** opens a draft in **New agent** in the sphere's
@@ -91,37 +91,44 @@ receive when the folder enters a synced folder, or which copies they remove
 when it leaves. If the folder moves between two different synced folders,
 Simul shows both effects.
 
-The sheet lists the agents that stop and resume. It shows the extra cost
-of the next turn when Simul can estimate it. The agents' jobs stop. Each
-agent resumes its session in its pane at the new path, keeping its
+The agent chips show which agents the move affects. Each chip shows the
+extra cost of the next turn if Simul can estimate it. Select the ⓘ beside
+the chips to see what happens to the agents. Their jobs stop, but each
+agent resumes its session in its pane at the new path. It keeps its
 subfolder if it has one.
 
 A run in the folder blocks the folder move. Choose **Stop** in its row
-under **Left for you**. After the folder move, start the run again in the
-folder that the row names.
+under **You change after**. After the folder move, start the run again
+in the folder that the row names.
 
 A provider can also hold the folder move. The sheet shows the provider
 and the reason. Clear the cause before you try again.
 If a provider refuses just before the folder moves, Simul stops and
 resumes the agents at the old path.
 
-**Simul changes** lists what Simul updates: omp sessions and history, the
-spheres file, linked worktrees, other projects' Git remotes and links.
-It also lists each file a [layer provider](../reference/layer-providers.md)
-will update, with the provider's name.
-**Left for you** lists the steps you need to take and why. It also lists
-files that still name the old path, with a line count for each file.
-Inside the folder, it lists only settings and manifest files. It counts
-the other files there that name the old path, such as notes and logs, in
-one row, and Simul leaves them as they are.
+**Simul changes** lists **omp history**, `spheres.json` and the files that
+[layer providers](../reference/layer-providers.md) update. A provider that
+holds its runs shows that hold here. Select a link, worktree or remote count
+to see its paths.
 
-- A provider row names the file, the provider and what to do.
+**You change after** lists the steps you need to take and why. Files that
+name the old path show a line count. If there are more than five files,
+select the file count to see the list.
+
+Simul lists settings and manifest files inside the folder with the other
+files to review. Select the separate count of files inside the folder
+to see up to 50 other files, such as notes and logs. Simul leaves these
+files as they are.
+
 - If the sheet says a provider **did not answer**, check the files that
-  the row names. The folder move can still go ahead.
+  the provider manages. The folder move can still go ahead.
 - Update the chezmoi sources in this list before you run `chezmoi apply`.
   An unchanged source can put the old path back.
+- If the sheet shows **Not searched in time**, choose **Search longer**
+  for one search with a 15-second budget.
 
-Open **Where Simul searched** with ⓘ to see the scope. Simul checks
+When the sheet shows a gap in the search, select the ⓘ beside
+**You change after** to open **Where Simul searched**. Simul checks
 `~/.config`, `~/Library/LaunchAgents`, Syncthing and Obsidian settings,
 the chezmoi source folder, `~/.omp/agent`, `~/bin`, your dotfiles, your
 crontab, and known projects' manifests, remotes and links. It checks the
@@ -135,7 +142,7 @@ name the old path.
 
 ##### While Simul waits
 
-After you choose **Wait and move folder**, the check shows the destination
+After you choose **Wait and move**, the check shows the destination
 and the agents that still need to finish. Choose **Cancel** to stop waiting.
 Simul checks the plan again before it acts. If the plan changes, Simul
 does not move the folder under the old plan. Review the sheet again if it opens.
@@ -151,7 +158,7 @@ that still needs attention:
   the reason. Choose **Retry** to try that file again.
 - If a provider cannot release its hold, choose **Retry** in its check
   to try the release again.
-- For a step under **Left for you** or files that still name the old path,
+- For a step under **You change after** or files that still name the old path,
   choose **Fix with agent** to open a draft. Choose **Mark done** after
   you finish the work yourself. A check also passes if Simul finds that
   the work no longer applies.

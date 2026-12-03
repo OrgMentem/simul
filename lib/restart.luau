@@ -245,7 +245,7 @@ kill -TERM "$pid" 2>/dev/null || { "$cli" keep-open "$pane" off >/dev/null 2>&1;
 i=0
 while kill -0 "$pid" 2>/dev/null; do
   i=$((i + 1))
-  if [ "$i" -ge 150 ]; then echo "omp did not exit within 15 s" >&2; exit 5; fi
+  if [ "$i" -ge 150 ]; then "$cli" keep-open "$pane" off >/dev/null 2>&1; echo "omp did not exit within 15 s" >&2; exit 5; fi
   sleep 0.1
 done
 if [ -n "$cwd" ]; then

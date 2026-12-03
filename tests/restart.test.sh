@@ -188,6 +188,14 @@ start_omp normal
 out=$(STUB_FAIL=send /bin/sh -c "$shell_restart" sh "$T/tern" 5 "$STUB_PID" "$file" "omp --resume x" 2>&1 >/dev/null); rc=$?
 check "shell restart: a ctrl+c that fails after omp stopped says omp stopped" "$([ "$rc" = 8 ] && [[ $out == *"omp stopped"* ]] && [[ $out == *"resume it"* ]] && echo ok || echo bad)" "$rc $out"
 
+# omp ignores SIGTERM for the whole wait: the pane is no longer kept open, so
+# it closes as usual once omp exits, and no pane is split.
+start_omp stubborn
+: > "$STUB_LOG"
+out=$(/bin/sh -c "$own" sh "$T/tern" 5 "$STUB_PID" "$file" "$T" omp 2>&1 >/dev/null); rc=$?
+check "own restart: omp outliving the SIGTERM wait exits 5 and turns keep-open off again" "$([ "$rc" = 5 ] && grep -q '^keep-open 5 off' "$STUB_LOG" && ! grep -q '^split' "$STUB_LOG" && lock_free && echo ok || echo bad)" "$rc $out $(cat "$STUB_LOG")"
+kill -9 "$STUB_PID" 2>/dev/null
+
 # Bring here: `closed` is printed once the pane closed, so a failure after it
 # (omp outlives its pane) is told from one before it.
 start_omp stubborn

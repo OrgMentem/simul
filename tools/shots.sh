@@ -84,6 +84,27 @@ t() {
 		done
 		return 0
 	fi
+	if [ "$1" = theme ]; then
+		local w h
+		"$SB" --plugin "$here" "$NAME" "$@" || return
+		# A background window can defer an appearance change until it paints.
+		for _ in 1 2 3; do
+			if t ctl state | jq -e --arg theme "$2" '.theme == $theme' >/dev/null; then
+				return 0
+			fi
+			read -r w h < <(t ctl state | jq -r '.viewport | map(round) | @tsv') || return
+			t ctl shot shots-theme >/dev/null || return
+			t size "$((w - 80))" "$h" || return
+			sleep 0.5
+			t size "$w" "$h" || return
+			sleep 0.5
+		done
+		t ctl state | jq -e --arg theme "$2" '.theme == $theme' >/dev/null || {
+			echo "shots.sh: the window did not switch to $2" >&2
+			return 1
+		}
+		return 0
+	fi
 	if [ "$1" = shot ]; then
 		# A covered sandbox can return the previous pixels even when its
 		# tree is current. A real resize forces a paint without taking focus.
@@ -99,10 +120,23 @@ t() {
 skip_tour() {
 	if t ctl tree '.ar-tour-top .ar-btn' | jq -e '.count > 0' >/dev/null; then t click '.ar-tour-top .ar-btn'; fi
 }
+# A background window can open the roster without laying it out. Force a
+# paint, then verify the roster before continuing after a start failure.
+paint_roster() (
+	local dir w h
+	read -r w h < <(t ctl state | jq -er 'select(.focused.label | strings | startswith("Simul")) | .viewport | map(round) | @tsv') || exit
+	dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-start.XXXXXX") || exit
+	trap 'rm -rf "$dir"' EXIT
+	"$SB" --plugin "$here" "$NAME" shot "$dir/paint.png" >/dev/null || exit
+	t size "$((w - 80))" "$h" || exit
+	sleep 0.5
+	t size "$w" "$h" || exit
+	t ctl tree "[data-surface^='plugin.simul.']" | jq -e 'any(.nodes[]?; (.text // "") != "")' >/dev/null
+)
 # A fresh Tern can open its permissions sheet over the roster. Give the
 # roster the keys again; dismissing the sheet alone does not focus it.
 start() {
-	"$SB" --plugin "$here" "$@" "$NAME" start
+	"$SB" --plugin "$here" "$@" "$NAME" start || paint_roster
 	if t ctl tree '.tn-perm-card' | jq -e '.count > 0' >/dev/null; then t key escape; fi
 	# The first-run tours (lib/tour.luau) cover a fresh roster, the Mac's and
 	# then, at phone size, the phone's: Skip tour on both, but for the tour's
@@ -305,12 +339,14 @@ dialog_wide() {
 dialog_phone() {
 	scenario busy6
 	t key escape
+	sleep 0.5
 	t click '.ar-card.is-needs.is-dialog .ar-card-main'
 	sleep 1.5 # Wait for the drawer before scrolling.
 	t ctl move 190 520
 	t ctl wheel 0 600
 	# The pointer leaves the card, so no option shows its hover.
 	t ctl move 380 830
+	t ctl tree '.ar-card.is-open [data-role="omp.ask.questions"]' | jq -e '.count == 1' >/dev/null
 	shot phone-dialog-options
 }
 # The open card's omp buttons on the phone: all on one row with no overlap,
@@ -1156,9 +1192,6 @@ t key escape
 # The lean roster has no parked agents.
 scenario lean
 shot agents-lean
-# --- A dialog answered in omp's drawer on its card (1728 x 1050, dark) ---------
-dialog_wide
-
 scenario baseline
 # --- 390 x 844: the phone layout (desktop renderer; real touch is untested) -----
 t size 390 844
@@ -1166,26 +1199,29 @@ t key 1
 t key escape
 shot phone-needs
 # Show the lane selector's hold menu.
-hold_shot '.ar-row-lane' phone-hold-lanes
-# A tap opens the lane's first card that is not a crew in the carousel's place
-# (the baseline's first card is a crew since 0.67.0: an open crew has no reply
-# field for the next step, and its header is not `.ar-card-head`).
-sleep 0.3
-t click '.ar-lane.is-needs .ar-card:not(.ar-crew) .ar-card-head'
-# A tap on the reply field: the card takes the lane but the next card's
-# header, and the start-an-agent field goes while the field has the keys.
+t key j
+t key escape
+hold_shot '.ar-row-lt:not(.ar-row-pt)' phone-hold-lanes
+# Use a fixture with a reply field and no dialog. Keep the phone shell on
+# while the editor has focus. The reduced height leaves room for the keyboard.
+scenario lean
+t ctl phone on
+t key escape
+t click '.ar-lane.is-needs .ar-card-head'
+sleep 0.5
 t click '.ar-card.is-open .ar-reply .sf-editor'
-# The iOS keyboard leaves about 390 x 460: the reply field and its send button
-# stay in view as it opens and as text comes in (the draft is cleared after).
 t size 390 464
-# The field holds omp's guess: the × clears it before the draft is typed.
-t click '.ar-card.is-open .ar-reply-clear'
-t type 'migrate tonight, after the export'
+sleep 0.5
+t click '.ar-card.is-open .ar-reply .sf-editor'
+t ctl tree '.ar-card.is-open .ar-reply .sf-editor.focused' | jq -e '.count == 1' >/dev/null
+t key cmd+a
+t ctl commit '"migrate tonight, after the export"' | jq -e '.ok' >/dev/null
 shot phone-keyboard
 t key cmd+a
 t key backspace
 t key escape
 t size 390 844
+t ctl phone off
 dialog_phone
 # The carousel: busy6's fourth card open, the header of the third at the
 # lane's top edge and the header of the fifth right above the fade. The dialog
@@ -1238,4 +1274,9 @@ t size 390 844
 t key 2
 t click '.ar-prow'
 shot phone-projects-open
+
+# The wide dialog exercises its own fixture and leaves the roster in a
+# different state, so capture it after the other default views.
+t size 1728 1050
+dialog_wide
 printf 'Screenshots: %s/*.png\n' "$OUT"

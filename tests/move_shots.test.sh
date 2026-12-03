@@ -33,7 +33,7 @@ click)
     ;;
 ctl)
     case $2 in
-    state) echo '{"viewport":[1280,860]}' ;;
+    state) printf '{"viewport":[1280,860],"theme":"%s"}\n' "$(cat "$SIMUL_MOVE_SHOT_STEP.theme" 2>/dev/null || echo dark)" ;;
     tree)
         count=0
         case "$3:$step" in
@@ -56,7 +56,8 @@ shot)
         *-waiting.png:waiting) echo after >"$SIMUL_MOVE_SHOT_STEP" ;;
     esac
     ;;
-stop|log|key|size|theme) ;;
+theme) echo "$2" >"$SIMUL_MOVE_SHOT_STEP.theme" ;;
+stop|log|key|size) ;;
 *) exit 1 ;;
 esac
 BASH

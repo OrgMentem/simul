@@ -42,16 +42,22 @@ export function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] =
 		const configs = syncthingConfigs(), roots = searchRoots(from, projects, configs, rootBudget);
 		discovery.merge(rootBudget);
 		const links = new Map<string, LinkChange>(), repos = new Set<string>(), changeProjects = new Set<string>();
+		const venvs = { folders: new Set<string>(), links: new Set<string>() };
+		const otherProjects = projects.filter(project => !isUnder(project, from));
+		const manifestIndex = Bun.which("rg") ? undefined : new Map<string, string[]>();
 		if (lstat(path.join(from, "HEAD"))?.isFile() && lstat(path.join(from, "objects"))?.isDirectory() &&
 			lstat(path.join(from, "refs"))?.isDirectory()) repos.add(from);
 		scanEditRoots([...roots.filter(root => !root.project), ...roots.filter(root => root.project)], from, discovery, repos, (file, root) => {
+			if (!isUnder(file, from) && otherProjects.some(project => isUnder(file, project))) venvs.links.add(file);
 			if (links.has(file)) return;
 			const link = linkChange(file, from, to);
 			if (link) {
 				links.set(file, link);
 				if (root.project) changeProjects.add(root.path);
 			}
-		});
+		}, dir => {
+			if (otherProjects.some(project => isUnder(dir, project))) venvs.folders.add(dir);
+		}, manifestIndex);
 		plan.changes.push({ id: "omp", kind: "omp_mv", target: to, expected: { source, parent }, desired: { destination: source } });
 		const spheres = sphereChange(from, to, discovery);
 		if (spheres) plan.changes.push(spheres);
@@ -75,13 +81,15 @@ export function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] =
 			const fact = localFacts(file, entry.isDirectory());
 			if (fact) local.push(fact);
 		});
-		plan.manual = [...localManual(local, from, from, manual), ...externalManual(from, from, to, projects, manual), ...remotes.manual]
+		plan.manual = [...localManual(local, from, from, manual), ...externalManual(from, from, to, projects, manual, { venvs }), ...remotes.manual]
 			.sort((a, b) => cmp(a.id, b.id));
 		const search = referenceBudget();
 		search.merge(rootBudget);
 		search.merge(sync);
 		search.merge(manual);
-		plan.found = searchReferences(roots, from, plan.needles, knownFiles(plan.changes, plan.manual, p => p), search);
+		for (const kind of discovery.skipped) search.skipped.add(kind);
+		plan.found = searchReferences(roots, from, plan.needles, knownFiles(plan.changes, plan.manual, p => p), search,
+			plan.changes_complete ? manifestIndex : undefined);
 		plan.searched = search.search(roots.map(r => r.path));
 	}
 	plan.id = digest(plan);
@@ -101,7 +109,7 @@ export function checkPlan(plan: Plan) {
 	});
 	const remotes = remoteFindings(projects, from, to, probes);
 	const manual = [...localManual(local, project, from, probes, project === to ? plan.manual : undefined),
-		...externalManual(from, project, to, projects, probes, plan.manual), ...remotes.manual];
+		...externalManual(from, project, to, projects, probes, { prior: plan.manual }), ...remotes.manual];
 	const budget = referenceBudget();
 	budget.merge(probes);
 	const found = searchReferences(roots, project, plan.needles, knownFiles(plan.changes, manual, at, probes.incomplete), budget);

@@ -230,7 +230,7 @@ function Cases.run(R)
 	has(after, "Simul did not change /tmp/link")
 	has(after, "git worktree repair did not change /work/ledger-test")
 	has(after, "Simul did not finish searching /tmp")
-	has(after, "Simul could not read 4 items")
+	assert(not string.find(Fake.text(after), "Simul could not read", 1, true), "unreadable files are not checks")
 	assert(not string.find(Fake.text(after), "~/.config/private", 1, true))
 	tap("info", "move-searched-move")
 	local after_tip = Fake.by_key(Fake.by_key(page(), "info-move-searched-move"), "pop")
@@ -239,6 +239,21 @@ function Cases.run(R)
 	has(after, "1 file still names " .. from)
 	has(after, "Its folder is in the projects folder of acme")
 	has(after, to)
+	-- Keep the info control even when unreadable files are the only search gap.
+	local saved_check, saved_failed = r.check, r.failed
+	r.check, r.failed = { searched = {
+		complete = false, unreadable = {"/test/.viminfo"}, incomplete = {"/test/.viminfo"},
+		skipped = {"Python virtual environments", "node_modules"},
+	} }, nil
+	tap("info", "move-searched-move")
+	local quiet = page()
+	assert(not string.find(Fake.text(quiet), "Simul could not read", 1, true))
+	has_button(Fake.by_key(quiet, "info-move-searched-move"), "i", "info=move-searched-move")
+	tap("info", "move-searched-move")
+	local quiet_tip = Fake.by_key(Fake.by_key(page(), "info-move-searched-move"), "pop")
+	has(quiet_tip, "~/.viminfo")
+	has(quiet_tip, "Skipped: Python virtual environments, node_modules")
+	r.check, r.failed = saved_check, saved_failed
 	local retried, marked
 	Move.run.retry = function(id, change) retried = id .. ":" .. change end
 	Move.run.mark_done = function(id, change) marked = id .. ":" .. change end
@@ -439,7 +454,8 @@ function Cases.run(R)
 					{ id = "wt", kind = "worktree", path = "/work/ledger-linked" },
 					{ id = "sphere", kind = "spheres_file", file = "/test/.config/simul/spheres.json" },
 				},
-				manual = {}, found = {}, searched = { complete = true, roots = { from } },
+				manual = {}, found = {}, searched = { complete = true, roots = { from },
+					skipped = {"Python virtual environments", ".gradle"} },
 			}),
 		} }
 		Move.run.state = live_state
@@ -448,6 +464,12 @@ function Cases.run(R)
 		has(preview, "git worktree repair")
 		has(preview, "Write docs")
 		has_button(preview, "go", "move-confirm=cli:disk-consent")
+		has(preview, "No other file in the folders Simul searched names " .. from)
+		assert(not string.find(Fake.text(preview), "Python virtual environments", 1, true))
+		tap("info", "move-searched")
+		local skip_tip = Fake.by_key(Fake.by_key(sheet(), "info-move-searched"), "pop")
+		has(skip_tip, "Skipped: Python virtual environments, .gradle")
+		tap("info", "move-searched")
 		Move.run.state = fake_state
 		H.values[Move.run.KEY] = nil
 	end

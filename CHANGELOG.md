@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.324.3
+
+- **Move folder works when other projects hold large tool folders.**
+  The search for links in other projects skips Python virtual
+  environments, `node_modules` and tool caches, and ⓘ **Where Simul
+  searched** names what it skipped. Simul still searches all of the
+  folder that it moves.
+- **A file that Simul cannot read is no longer a check after the
+  move.** ⓘ **Where Simul searched** lists it.
+
 ## Changes in 0.324.2
 
 - **An agent that starts again in a new pane keeps its card.** Simul

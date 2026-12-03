@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
-import { Budget, type Manual, envPath, home, lstat, rebase, run, text } from "./common.ts";
+import { Budget, type Manual, envPath, home, lstat, managedDirectoryNames, rebase, run, text } from "./common.ts";
 
 export function evidence(file: string): Manual["evidence"] {
 	const st = lstat(file);
@@ -162,8 +162,10 @@ function pipUserSites(h: string, budget: Budget) {
 	return sites;
 }
 
-function externalVenvs(projects: string[], from: string, project: string, budget: Budget) {
-	const envs = new Set<string>(), visited = new Set<string>();
+export interface VenvHints { folders: ReadonlySet<string>; links: ReadonlySet<string> }
+
+function externalVenvs(projects: string[], from: string, project: string, budget: Budget, hints?: VenvHints) {
+	const envs = new Set(hints?.folders);
 	const active = process.env.VIRTUAL_ENV;
 	if (active) {
 		const env = canonicalPath(envPath(active));
@@ -172,7 +174,20 @@ function externalVenvs(projects: string[], from: string, project: string, budget
 			catch { budget.mark(env); }
 		}
 	}
-	const skipped = [".git", "node_modules", "sessions", ".cache", "logs", "__pycache__"];
+	function linkedVenv(file: string) {
+		try {
+			const env = canonicalPath(file);
+			if (!isUnder(env, project) && !isUnder(env, from) && lstat(path.join(env, "pyvenv.cfg"))?.isFile()) envs.add(env);
+		} catch { budget.mark(file); }
+	}
+	if (hints) {
+		for (const link of hints.links) {
+			if (!budget.left) { budget.expire(path.dirname(link)); break; }
+			linkedVenv(link);
+		}
+		return envs;
+	}
+	const visited = new Set<string>();
 	for (const root of projects) {
 		if (isUnder(root, project) || isUnder(root, from)) continue;
 		const pending = [root];
@@ -185,22 +200,19 @@ function externalVenvs(projects: string[], from: string, project: string, budget
 			if (list.some(e => e.name === "pyvenv.cfg" && e.isFile())) { envs.add(dir); continue; }
 			for (const e of list) {
 				if (!budget.left) { budget.mark(root); break; }
-				if (skipped.includes(e.name)) continue;
+				if (Object.hasOwn(managedDirectoryNames, e.name) || e.name === ".git" || e.name === "sessions" || e.name === "logs") continue;
 				const file = path.join(dir, e.name);
 				if (e.isDirectory()) pending.push(file);
-				else if (e.isSymbolicLink()) {
-					try {
-						const env = canonicalPath(file);
-						if (!isUnder(env, project) && !isUnder(env, from) && lstat(path.join(env, "pyvenv.cfg"))?.isFile()) envs.add(env);
-					} catch { budget.mark(file); }
-				}
+				else if (e.isSymbolicLink()) linkedVenv(file);
 			}
 		}
 	}
 	return envs;
 }
 
-export function externalManual(from: string, project: string, to: string, projects: string[], budget: Budget, prior?: Manual[]): Manual[] {
+export function externalManual(from: string, project: string, to: string, projects: string[], budget: Budget,
+	options?: { prior?: Manual[]; venvs?: VenvHints }): Manual[] {
+	const { prior, venvs } = options ?? {};
 	const rows = new Map<string, Manual>(), h = home();
 	const data = process.env.XDG_DATA_HOME || path.join(h, ".local", "share");
 	const envRoots: ["uv_tool" | "pipx", string][] = [["uv_tool", process.env.UV_TOOL_DIR || path.join(data, "uv", "tools")],
@@ -236,10 +248,10 @@ export function externalManual(from: string, project: string, to: string, projec
 	}
 	for (const site of pipUserSites(h, budget)) scanPipSite(site, budget);
 	const venvBudget = new Budget(Math.min(600, budget.left));
-	for (const env of externalVenvs(projects, from, project, venvBudget)) {
+	for (const env of externalVenvs(projects, from, project, venvBudget, venvs)) {
 		for (const site of sitePackages(env, venvBudget)) scanPipSite(site, venvBudget);
 	}
-	for (const incomplete of venvBudget.incomplete) budget.mark(incomplete);
+	budget.merge(venvBudget);
 	const cache = process.env.XDG_CACHE_HOME || path.join(h, ".cache");
 	const poetryCache = process.env.POETRY_CACHE_DIR || (process.platform === "darwin" && !process.env.XDG_CACHE_HOME ? path.join(h, "Library", "Caches", "pypoetry") : path.join(cache, "pypoetry"));
 	const poetry = process.env.POETRY_VIRTUALENVS_PATH || path.join(poetryCache, "virtualenvs");

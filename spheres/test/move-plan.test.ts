@@ -96,6 +96,28 @@ test("a reference-search budget cut keeps links, remotes and other planned edits
 	expect(next.id).not.toBe(normal.id);
 });
 
+test("edit discovery repairs ordinary links but leaves marked environments alone outside the source", () => {
+	f = fixture();
+	const other = path.join(f.root, "other"), ordinary = path.join(other, "Cache", "link");
+	const venv = path.join(other, "unusual-name"), managed = path.join(venv, "link");
+	const sourceManaged = path.join(f.from, ".uv-cache", "link"), cache = path.join(other, ".uv-cache", "link");
+	const editable = path.join(venv, "lib/python3.13/site-packages/sample-1.dist-info/direct_url.json");
+	put(path.join(venv, "pyvenv.cfg"), "home = /usr/bin\n");
+	put(editable, { url: `file://${f.from}`, dir_info: { editable: true } });
+	for (const link of [ordinary, managed, sourceManaged, cache]) {
+		fs.mkdirSync(path.dirname(link), { recursive: true });
+		fs.symlinkSync(f.from, link);
+	}
+	const p = f.plan([other]);
+	expect(p).toMatchObject({ refuse: null, changes_complete: true, searched: { complete: true, skipped: [".uv-cache", "Python virtual environments"] } });
+	expect(p.changes.filter(change => change.kind === "link").map(change => change.path)).toEqual([ordinary, sourceManaged].sort());
+	expect(p.manual).toContainEqual(expect.objectContaining({ kind: "pip", file: editable }));
+	expect(f.apply(p)).toMatchObject({ outcome: "success", failed: [] });
+	expect(fs.realpathSync(ordinary)).toBe(f.to);
+	expect(fs.realpathSync(path.join(f.to, ".uv-cache", "link"))).toBe(f.to);
+	for (const link of [managed, cache]) expect(fs.readlinkSync(link)).toBe(f.from);
+});
+
 test("sync distinguishes roots, excludes ignored content, and honors the Mac switch", () => {
 	f = fixture();
 	const { home, from, to, root, json } = f;

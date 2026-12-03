@@ -266,7 +266,6 @@ local function check_row(page: C.PageUi, check: any, i: number, cwd: string?): a
 		U.el("span", { class = "ar-pg-x", key = "x" }, { U.icon(check.icon or "x-circle") }),
 		U.div("ar-pg-sb", { U.text("ar-pg-ft", check.text, "t"), if check.sub ~= nil then U.text("ar-pg-sh", check.sub, "s") else nil }, "b"),
 		if #acts > 0 then U.div("ar-pg-fa", acts, "acts") else nil,
-		check.info,
 	}, if check.move then "mv-" .. check.id else "c" .. i)
 end
 
@@ -279,7 +278,7 @@ function Page.checks(probe: any, cwd: string?, budget: number?): { any }
 	return Checks.of(probe, cwd, budget)
 end
 
-local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: number?, moves: { any }): any
+local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: number?, moves: { any }, move_info: any): any
 	local rows: { any } = {}
 	local passes = 0
 	local shown: { any } = {}
@@ -316,6 +315,10 @@ local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: num
 	local right: { any }? = nil
 	if passes > 0 then
 		right = { button("pass", string.format("%s %d passing", if page.passing then "Hide" else "Show", passes), "page-pass") }
+	end
+	if move_info then
+		right = right or {}
+		table.insert(right, move_info)
 	end
 	return block("checks", "Checks", rows, right)
 end
@@ -449,9 +452,9 @@ function Page.render(ctx: C.ViewCtx): any?
 		table.insert(side, require("./run_layer").page_card(run_cwd, { block = block, setting = setting, button = button }))
 	end
 	table.insert(side, omp_card(cwd))
-	local moves = Move.checks(reg, Move.target(page) or Move.page_path(page, move_root), project, ctx.ui)
+	local moves, move_info = Move.checks(reg, Move.target(page) or Move.page_path(page, move_root), project, ctx.ui)
 	local body = U.div("ar-pg-cols", {
-		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), moves), start_card(page, probe, ctx.now) }, "main"),
+		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), moves, move_info), start_card(page, probe, ctx.now) }, "main"),
 		U.div("ar-pg-side", side, "side"),
 	}, "cols")
 	-- A tap outside the open palette cancels the edit (lib/pop.luau `outside`).

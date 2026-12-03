@@ -37,7 +37,7 @@ export interface Manual {
 export interface Hit { file: string; lines: number }
 export interface Search {
 	complete: boolean; ms: number; incomplete?: string[]; roots: string[];
-	unreadable?: string[]; timed_out?: string[];
+	unreadable?: string[]; timed_out?: string[]; skipped?: string[];
 	coverage: { root: string; complete: boolean }[];
 }
 export interface SyncRow {
@@ -53,6 +53,12 @@ export interface Plan extends SphereContext {
 	change_projects: string[]; changes_complete: boolean;
 	sync: SyncRow[]; changes: Change[]; manual: Manual[]; found: Hit[]; searched: Search;
 }
+
+export const managedDirectoryNames: Readonly<Record<string, true>> = {
+	node_modules: true, "site-packages": true, __pycache__: true, ".uv-cache": true, ".cache": true,
+	".pytest_cache": true, ".mypy_cache": true, ".ruff_cache": true, ".tox": true, ".nox": true, ".gradle": true,
+};
+export const pythonVenvLabel = "Python virtual environments";
 
 export const home = () => os.homedir();
 export const cmp = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
@@ -127,6 +133,7 @@ export class Budget {
 	readonly incomplete = new Set<string>();
 	readonly unreadable = new Set<string>();
 	readonly timedOut = new Set<string>();
+	readonly skipped = new Set<string>();
 	constructor(readonly max = 3000) {}
 	get left() { return Math.max(0, Math.floor(this.start + this.max - performance.now())); }
 	mark(root: string) { this.incomplete.add(root); }
@@ -136,6 +143,7 @@ export class Budget {
 		for (const p of other.incomplete) this.mark(p);
 		for (const p of other.unreadable) this.unread(p);
 		for (const p of other.timedOut) this.expire(p);
+		for (const kind of other.skipped) this.skipped.add(kind);
 	}
 	search(roots: string[]): Search {
 		const incomplete = ordered(this.incomplete);
@@ -146,6 +154,7 @@ export class Budget {
 			...(incomplete.length ? { incomplete } : {}), roots: listed,
 			...(this.unreadable.size ? { unreadable: ordered(this.unreadable) } : {}),
 			...(this.timedOut.size ? { timed_out: ordered(this.timedOut) } : {}),
+			...(this.skipped.size ? { skipped: ordered(this.skipped) } : {}),
 			coverage: all.map(root => ({ root, complete: !incomplete.some(p => contains(p, root)) })) };
 	}
 }

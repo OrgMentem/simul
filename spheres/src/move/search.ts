@@ -3,9 +3,10 @@ import * as path from "node:path";
 import type { SpawnSyncReturns } from "node:child_process";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
-import { type Budget, type Hit, type LinkChange, cmp, dirIdentity, envPath, home, lstat, ompProfile, ordered, rebase, run } from "./common.ts";
+import { type Budget, type Hit, type LinkChange, cmp, dirIdentity, envPath, home, lstat, managedDirectoryNames, ompProfile, ordered, pythonVenvLabel, rebase, run } from "./common.ts";
 
-const excludedDirs = [".git", "node_modules", "sessions", "blobs", "log", "logs", "cache", "caches", ".cache", "backup", "backups", ".backup", ".backups"];
+const excludedDirs = [".git", "node_modules", "sessions", "blobs", "log", "logs", "cache", "caches", ".cache", "backup", "backups", ".backup", ".backups",
+	"indexeddb", "code cache", "gpucache"];
 const configStores = ["*-cache", "*_cache", "*-sessions", "*-session-files", "*-session-snapshots", "*-session-history",
 	"*-session-store", "*-session-data", "session-files", "session-snapshots", "session-history", "session-store", "session-data"];
 export const generatedNames = ["node_modules", ".venv", "venv", "env", ".env", "target", "build", "dist", "out", "DerivedData", ".build", ".next", ".turbo", ".tox", ".nox", "__pycache__", "CMakeFiles"];
@@ -13,12 +14,15 @@ const excludedFiles = ["*.db*", "*.sqlite*", "*.mdb", "*.ldb", "*.rdb", "*.sst",
 const binaryFiles = ["*.a", "*.o", "*.so", "*.dylib", "*.dll", "*.exe", "*.wasm", "*.pyc", "*.zip", "*.gz", "*.xz",
 	"*.zst", "*.tar", "*.7z", "*.png", "*.jpg", "*.jpeg", "*.gif", "*.ico", "*.webp", "*.pdf", "*.woff", "*.woff2",
 	"*.ttf", "*.otf", "*.mp3", "*.mp4", "*.mov"];
-const glob = (pattern: string) => new RegExp(`^${pattern.split("*").map(p => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i");
-const unwanted = [...excludedFiles, ...binaryFiles].map(glob);
-const stores = configStores.map(glob);
+function glob(patterns: readonly string[]) {
+	return new RegExp(`^(?:${patterns.map(pattern => pattern.split("*").map(p => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")).join("|")})$`, "i");
+}
+const unwanted = glob([...excludedFiles, ...binaryFiles]);
+const stores = glob(configStores);
 const excludes = [...excludedDirs.flatMap(x => [`!**/${x}`, `!**/${x}/**`]), ...[...excludedFiles, ...binaryFiles].map(x => `!${x}`)];
 const releaseName = /^v?\d+\.\d+(?:[.+-][\w.+-]+)?$/;
 const manifests = ["package.json", "deno.json*", "bunfig.toml", "pyproject.toml", "uv.toml", "Pipfile*", "Cargo.toml", "go.mod", "go.work", "Makefile*", "Justfile", "justfile", "Taskfile*", "*.toml", "*.yaml", "*.yml", "Dockerfile*", "Containerfile*", "CMakeLists.txt", "CMakePresets.json", "pom.xml", "build.gradle*", "settings.gradle*", "*.csproj", "*.sln", ".env*", ".gitmodules", "AGENTS.md", "CLAUDE.md", "*.code-workspace"];
+const manifestNames = glob(manifests);
 
 export interface Root { path: string; project?: boolean; crontab?: boolean; configuration?: boolean }
 export function searchRoots(project: string, projects: string[], syncthing: string[], budget: Budget, originalProject = project): Root[] {
@@ -71,10 +75,8 @@ function activeRelease(archive: string) {
 	return lstat(selected)?.isDirectory() ? name : undefined;
 }
 
-function skipConfigDir(file: string, name: string, active: string | undefined) {
-	if (stores.some(re => re.test(name))) return true;
-	if (active && name !== active && releaseName.test(name)) return true;
-	return name.endsWith("venv") && !!lstat(path.join(file, "pyvenv.cfg"))?.isFile();
+function skipConfigDir(name: string, active: string | undefined) {
+	return stores.test(name) || (active && name !== active && releaseName.test(name));
 }
 
 function ripgrepGlob(relative: string) {
@@ -82,7 +84,7 @@ function ripgrepGlob(relative: string) {
 }
 
 export function walk(roots: Root[], project: string, budget: Budget, visit: (file: string, kind: fs.Dirent | fs.BigIntStats, root: Root) => void,
-	referenceScan?: (file: string) => void) {
+	referenceScan?: { onPruned?: (file: string) => void; acceptName?: (name: string) => boolean }) {
 	const visited = new Set<string>(), history = path.join(ompProfile(), "terminal-sessions");
 	for (const root of roots) {
 		if (root.crontab || isUnder(root.path, history)) continue;
@@ -98,18 +100,29 @@ export function walk(roots: Root[], project: string, budget: Budget, visit: (fil
 				if (visited.has(dir)) continue;
 				visited.add(dir);
 				try {
-					const active = referenceScan && root.configuration && path.basename(dir) === "versions" ? activeRelease(dir) : undefined;
+					const name = path.basename(dir);
+					if (dir !== project && Object.hasOwn(managedDirectoryNames, name)) {
+						if (referenceScan) { budget.skipped.add(name); referenceScan.onPruned?.(dir); }
+						continue;
+					}
+					const active = referenceScan && root.configuration && name === "versions" ? activeRelease(dir) : undefined;
 					const entries = fs.readdirSync(dir, { withFileTypes: true });
+					if (referenceScan && dir !== project && entries.some(entry => entry.name === "pyvenv.cfg" && entry.isFile())) {
+						budget.skipped.add(pythonVenvLabel);
+						referenceScan.onPruned?.(dir);
+						continue;
+					}
 					if (!referenceScan) entries.sort((a, b) => cmp(a.name, b.name));
 					for (const entry of entries) {
 						if (!budget.left) { budget.expire(root.path); break; }
+						if (entry.isFile() && referenceScan?.acceptName && !referenceScan.acceptName(entry.name)) continue;
 						const file = path.join(dir, entry.name);
 						if (file === history) continue;
 						try { visit(file, entry, root); } catch { budget.unread(file); }
 						if (!entry.isDirectory() || excludedDirs.includes(entry.name.toLowerCase())) continue;
 						if (dir === project && generatedNames.includes(entry.name)) continue;
-						if (referenceScan && root.configuration && skipConfigDir(file, entry.name, active)) {
-							referenceScan(file);
+						if (referenceScan && root.configuration && skipConfigDir(entry.name, active)) {
+							referenceScan.onPruned?.(file);
 							continue;
 						}
 						pending.push(file);
@@ -121,12 +134,20 @@ export function walk(roots: Root[], project: string, budget: Budget, visit: (fil
 	}
 }
 
-// This walk protects edits. The reference scan's content and directory filters do not apply.
+// Scan the entire source. In other roots, tool-managed trees are not edit targets.
 export function scanEditRoots(roots: Root[], source: string, budget: Budget, repos: Set<string>,
-	symlink: (file: string, root: Root) => void) {
+	symlink: (file: string, root: Root) => void, venv: (dir: string) => void, manifestIndex?: Map<string, string[]>) {
 	const visited = new Set<string>();
 	for (const root of roots) {
-		if (root.crontab || visited.has(root.path)) continue;
+		if (root.crontab) continue;
+		if (visited.has(root.path)) {
+			if (root.project && manifestIndex) {
+				for (const dir of manifestIndex.keys()) {
+					if (isUnder(root.path, dir)) { manifestIndex.set(root.path, []); break; }
+				}
+			}
+			continue;
+		}
 		try {
 			const st = lstat(root.path);
 			if (!st) { if (root.path === source) budget.mark(root.path); continue; }
@@ -134,14 +155,31 @@ export function scanEditRoots(roots: Root[], source: string, budget: Budget, rep
 			if (st.isSymbolicLink()) symlink(root.path, root);
 			if (!st.isDirectory()) continue;
 			const findRepos = root.path === source, pending = [root.path];
+			// Reuse the names only when this walk covers the whole manifest root.
+			let indexed: string[] | undefined;
+			if (manifestIndex && root.project && !roots.some(other => !other.project && !other.crontab &&
+				(isUnder(other.path, root.path) || isUnder(root.path, other.path)))) {
+				indexed = [];
+				manifestIndex.set(root.path, indexed);
+			}
 			while (pending.length) {
 				const dir = pending.pop()!;
 				if (visited.has(dir)) continue;
 				if (!budget.left) { budget.expire(dir); return; }
 				visited.add(dir);
 				try {
+					if (!findRepos) {
+						const name = path.basename(dir);
+						if (Object.hasOwn(managedDirectoryNames, name)) { budget.skipped.add(name); continue; }
+					}
 					const entries = fs.readdirSync(dir, { withFileTypes: true });
+					if (!findRepos && entries.some(entry => entry.name === "pyvenv.cfg" && entry.isFile())) {
+						budget.skipped.add(pythonVenvLabel);
+						venv(dir);
+						continue;
+					}
 					const children: string[] = [];
+					let includeManifests: boolean | undefined;
 					for (let i = 0; i < entries.length; i++) {
 						if ((i & 127) === 0 && !budget.left) { budget.expire(dir); return; }
 						const entry = entries[i];
@@ -151,6 +189,10 @@ export function scanEditRoots(roots: Root[], source: string, budget: Budget, rep
 						else if (entry.isSymbolicLink()) {
 							const file = path.join(dir, entry.name);
 							try { symlink(file, root); } catch { budget.unread(dir); }
+						} else if (indexed && entry.isFile() && manifestNames.test(entry.name) && !unwanted.test(entry.name)) {
+							includeManifests ??= dir === root.path || !path.relative(root.path, dir).split(path.sep)
+								.some(name => excludedDirs.includes(name.toLowerCase()));
+							if (includeManifests) indexed.push(path.join(dir, entry.name));
 						}
 					}
 					children.sort((a, b) => cmp(b, a));
@@ -212,7 +254,8 @@ export function linkChange(file: string, from: string, to: string): LinkChange |
 	return { id: `link:${file}`, kind: "link", path: file, old, new: desired, target: { path: file, parent }, expected: old, desired };
 }
 
-export function searchReferences(roots: Root[], project: string, needles: string[], covered: Set<string>, budget: Budget): Hit[] {
+export function searchReferences(roots: Root[], project: string, needles: string[], covered: Set<string>, budget: Budget,
+	manifestIndex?: ReadonlyMap<string, string[]>): Hit[] {
 	const hits = new Map<string, number>();
 	const binary = Bun.which("rg"), history = path.join(ompProfile(), "terminal-sessions");
 	const options = ["--no-config", "--hidden", "--no-ignore", "--count-matches", "--fixed-strings", "--null", "--with-filename", "--max-filesize", "1M"];
@@ -236,13 +279,10 @@ export function searchReferences(roots: Root[], project: string, needles: string
 		}
 	}
 	// Use the same file and time bounds when Tern has no standalone rg.
-	const wanted = binary ? [] : manifests.map(glob);
 	const bytes = binary ? [] : needles.map(needle => Buffer.from(needle)), maxBytes = 1024 * 1024;
 	let data: Buffer | undefined;
-	function read(file: string, entry: fs.Dirent | fs.BigIntStats, root: Root) {
-		if (!entry.isFile() || !include(file)) return;
-		const name = path.basename(file);
-		if (unwanted.some(re => re.test(name)) || (root.project && !wanted.some(re => re.test(name)))) return;
+	function read(file: string) {
+		if (!include(file)) return;
 		const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
 		try {
 			const st = fs.fstatSync(fd);
@@ -272,14 +312,17 @@ export function searchReferences(roots: Root[], project: string, needles: string
 				const st = lstat(root.path);
 				if (!st) { if (root.path === project) budget.mark(root.path); continue; }
 				if (!st.isDirectory() && !st.isFile()) continue;
-				if (st.isFile() && (!include(root.path) || unwanted.some(re => re.test(path.basename(root.path))))) continue;
+				if (st.isFile() && (!include(root.path) || unwanted.test(path.basename(root.path)))) continue;
 				const cwd = st.isDirectory() ? root.path : undefined;
 				const globs = (root.project ? manifests : []).flatMap(glob => ["--iglob", glob]);
-				if (cwd && root.configuration) {
-					walk([root], project, budget, () => {}, file => {
+				if (cwd) {
+					let skipRoot = false;
+					walk([root], project, budget, () => {}, { onPruned(file) {
+						if (file === cwd) { skipRoot = true; return; }
 						const match = ripgrepGlob(path.relative(cwd, file));
 						globs.push("--glob", `!/${match}`, "--glob", `!/${match}/**`);
-					});
+					} });
+					if (skipRoot) continue;
 				}
 				if (cwd && isUnder(history, cwd)) globs.push("--glob", `!/${ripgrepGlob(path.relative(cwd, history))}/**`);
 				if (cwd === project) for (const name of generatedNames) globs.push("--glob", `!/${name}/**`);
@@ -293,7 +336,22 @@ export function searchReferences(roots: Root[], project: string, needles: string
 					if (include(file)) hits.set(file, Number(m[2]));
 				}
 			} catch { budget.unread(root.path); }
-		} else walk([root], project, budget, read, () => {});
+		} else {
+			const indexed = manifestIndex?.get(root.path);
+			if (indexed) {
+				for (const file of indexed) {
+					if (!budget.left) { budget.expire(root.path); break; }
+					try { read(file); } catch (error) {
+						if ((error as NodeJS.ErrnoException).code !== "ENOENT") budget.unread(file);
+					}
+				}
+				continue;
+			}
+			const acceptName = (name: string) => !unwanted.test(name) && (!root.project || manifestNames.test(name));
+			walk([root], project, budget, (file, entry) => {
+				if (entry.isFile() && (file !== root.path || acceptName(path.basename(file)))) read(file);
+			}, { acceptName });
+		}
 	}
 	return ordered(hits.keys()).map(file => ({ file, lines: hits.get(file)! }));
 }

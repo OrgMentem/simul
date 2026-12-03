@@ -115,7 +115,7 @@ end
 
 local SEARCHED = {
 	"Simul looks in ~/.config, ~/Library/LaunchAgents, Syncthing's and Obsidian's settings, ~/.local/share/chezmoi, ~/.omp/agent, ~/bin, your dotfiles and crontab, your other projects' manifests, remotes and links, and the folder itself.",
-	"It leaves out history that keeps the old path (logs, caches, backups, .git, omp's sessions) and what tools make in the folder: node_modules, environments and builds.",
+	"It leaves out history that keeps the old path (logs, caches, backups, .git, omp's sessions) and tool-managed folders.",
 	"A file elsewhere can still name the folder.",
 }
 
@@ -163,16 +163,18 @@ local function search_warnings(searched, short)
 	return warnings
 end
 
-local function search_info(ui, id, warnings, short)
+local function search_info(ui, id, warnings, short, skipped)
 	local text = SEARCHED
-	if warnings and Info.open(ui, id) then
+	local has_skips = skipped and #skipped > 0
+	if (warnings or has_skips) and Info.open(ui, id) then
 		text = {}
-		for _, warning in warnings do
+		for _, warning in warnings or {} do
 			if warning.paths then
 				table.insert(text, warning.heading .. ":")
 				for _, path in warning.paths do table.insert(text, short(path)) end
 			end
 		end
+		if has_skips then table.insert(text, "Skipped: " .. table.concat(skipped, ", ")) end
 		for _, para in SEARCHED do table.insert(text, para) end
 	end
 	return Info.mark(ui, id, "Where Simul searched", text, { align = "end" })
@@ -438,9 +440,8 @@ local function followups(r, out, short, ui)
 	add_manual(r.manual)
 	local found = plan.found or {}
 	local warnings = search_warnings(plan.searched, short)
-	for i, warning in warnings or {} do
-		add("coverage-" .. warning.id, "warn", warning.text, nil, {})
-		if i == 1 and ui then out[#out].info = search_info(ui, "move-searched-" .. r.id, warnings, short) end
+	for _, warning in warnings or {} do
+		if warning.id ~= "unreadable" then add("coverage-" .. warning.id, "warn", warning.text, nil, {}) end
 	end
 	if #found > 0 and not marked.found then
 		local files, counted, done = {}, {}, {}
@@ -456,6 +457,10 @@ local function followups(r, out, short, ui)
 				{ kind = "mark", label = "Mark done", target = "found" },
 			})
 	end
+	local skipped = plan.searched and plan.searched.skipped
+	if ui and (warnings or (skipped and #skipped > 0)) then
+		return search_info(ui, "move-searched-" .. r.id, warnings, short, skipped)
+	end
 end
 
 function V.checks(reg, cwd, project, ui)
@@ -468,6 +473,7 @@ function V.checks(reg, cwd, project, ui)
 	local bound = if ui and ui.page then pages[ui.page] else nil
 	local bound_here = bound and bound.cwd == cwd
 	if source and bound_here then bound.source = source end
+	local info
 	for _, r in R.state().records do
 		local from, to = canon(r.from), canon(r.to)
 		local from_here = from == cwd or from == source or (bound_here and bound.source == from)
@@ -487,7 +493,7 @@ function V.checks(reg, cwd, project, ui)
 			return out
 		elseif r.phase == "finished" then
 			if r.disk and r.disk.outcome == "success" then
-				if to_here then followups(r, out, short, ui) end
+				if to_here then info = followups(r, out, short, ui) end
 			elseif from_here then
 				for _, f in r.failed or {} do
 					table.insert(out, { id = "recover-" .. r.id .. ":" .. f.id, icon = "warn",
@@ -505,14 +511,14 @@ function V.checks(reg, cwd, project, ui)
 		end
 	end
 	if not offer then
-		if not reg or #reg.spheres == 0 then return out end
+		if not reg or #reg.spheres == 0 then return out, info end
 		for _, sphere in reg.spheres do
 			local home = resolved_folder(S.projects_folder(sphere, reg.home))
 			if source and home and S.under(source, home) then
 				table.insert(out, { id = "folder", ok = true, text = "Its folder is in the projects folder of " .. sphere.name, fixes = {} }); break
 			end
 		end
-		return out
+		return out, info
 	end
 	local from, to = short(offer.from), short(offer.to)
 	local idle, working, asking = agents(offer.agents)
@@ -536,7 +542,7 @@ function V.checks(reg, cwd, project, ui)
 	agent.action = "page-mv-agent=" .. offer.to
 	table.insert(out, { id = "folder", text = "Its folder is outside the projects folder of " .. offer.sphere, sub = sub,
 		fixes = { loss("open", label, if enabled then "page-mv-open=" .. offer.to else nil), agent } })
-	return out
+	return out, info
 end
 
 function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
@@ -641,7 +647,7 @@ function V.sheet(ctx, home, owner)
 	local warnings = search_warnings(searched, short)
 	local empty = complete and #manual + #found + shells + stop_runs == 0
 	local left = if empty then "No other file in the folders Simul searched names " .. short(r.from) else "Left for you"
-	table.insert(body, U.div("ar-mv-row ar-mv-left", { heading("label", left), search_info(ctx.ui, "move-searched", warnings, short) }, "left"))
+	table.insert(body, U.div("ar-mv-row ar-mv-left", { heading("label", left), search_info(ctx.ui, "move-searched", warnings, short, searched and searched.skipped) }, "left"))
 	if not plan and not r.error then table.insert(body, U.wait_spinner("Checking the folder move")) end
 	for _, warning in warnings or {} do table.insert(body, detail(warning.id, warning.text)) end
 	for i, m in manual do

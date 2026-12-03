@@ -243,15 +243,28 @@ EOF
 			printf 'printf "omp\\t%%s\\t%%s\\n" "${1:-}" "$PWD" >>"$root/invocations"\n'
 			printf 'omp=%q\n' "$omp"
 			cat <<'EOF'
-# Only the live-probe case delays input. Keep the genuine omp running
-# with its normal program, arguments and parent during the pane scan.
+# Pause only the genuine RPC child of this isolated test wrapper. Its
+# registered probe ancestry remains intact during the Move scan.
 if [ "${1:-}" = --mode ] && [ "${2:-}" = rpc ] && [ -f "$root/hold-probe" ]; then
     rm "$root/hold-probe"
-    printf '%s\n' "$$" >"$root/held-probe-pid"
-    exec /usr/bin/sandbox-exec -f "$root/omp.sb" "$omp" "$@" < <(
-        until [ -e "$root/release-probe" ] || [ ! -d "$root" ] || [ "$SECONDS" -ge 22 ]; do sleep 0.2; done
-        cat
-    )
+    /usr/bin/sandbox-exec -f "$root/omp.sb" "$omp" "$@" <&0 &
+    child=$!
+    while kill -0 "$child" 2>/dev/null && [ "$SECONDS" -lt 4 ]; do
+        case $(ps -ww -p "$child" -o command= 2>/dev/null) in
+            "$omp "'--mode rpc --no-session'*)
+                kill -STOP "$child"
+                trap 'kill -CONT "$child" 2>/dev/null || true' EXIT
+                printf '%s\n' "$child" >"$root/held-probe-pid"
+                until [ -e "$root/release-probe" ] || [ ! -d "$root" ] || [ "$SECONDS" -ge 22 ]; do sleep 0.2; done
+                kill -CONT "$child"
+                trap - EXIT
+                break
+                ;;
+        esac
+        sleep 0.02
+    done
+    wait "$child"
+    exit
 fi
 exec /usr/bin/sandbox-exec -f "$root/omp.sb" "$omp" "$@"
 EOF
@@ -434,6 +447,8 @@ show_preview() {
 	# Do not include those short-lived processes in the preview's pane scan.
 	wait_for 'the project probe queue is idle' 32 probes_idle
 	shot "$label-check"
+	local prior
+	prior=$(jq -r '.folder_move_request_v1.token // ""' "$kv")
 	t ctl tree '.ar-mv-check .ar-btn' >"$artifacts/$label-buttons.json"
 	local x y
 	read -r x y < <(jq -er '.nodes[] | select((.text // "") | startswith("Move folder to ")) | .rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"' "$artifacts/$label-buttons.json") ||
@@ -441,12 +456,32 @@ show_preview() {
 	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
 		start_probe_for_preview >"$artifacts/$label-active-probe.txt"
 	fi
-	t ctl click "$x" "$y" >/dev/null
-	wait_for 'move sheet' 8 visible '.ar-mv-body'
-	wait_for 'confirmable plan with one idle agent' 15 visible "$primary"
-	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
-		active_omp_probe >"$artifacts/$label-probe-during-preview.txt" || fail 'The probe exited before Simul completed the plan'
+	t ctl click "$x" "$y" >"$artifacts/$label-click.json"
+	move_requested() {
+		jq -e --arg prior "$prior" \
+			'.folder_move_request_v1 | .op == "open" and .token != $prior' "$kv" >/dev/null 2>&1
+	}
+	if ! until_for 3 move_requested; then
+		# Resolution or a check can repaint between the tree read and click.
+		# Re-read the control only if that click sent no request.
+		t ctl tree '.ar-mv-check .ar-btn' >"$artifacts/$label-repainted-buttons.json"
+		read -r x y < <(jq -er '.nodes[] | select((.text // "") | startswith("Move folder to ")) | .rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"' "$artifacts/$label-repainted-buttons.json") ||
+			fail 'Could not locate the Move folder button after repaint'
+		if ! move_requested; then t ctl click "$x" "$y" >"$artifacts/$label-repainted-click.json"; fi
 	fi
+	wait_for 'the Move folder click reached the coordinator' 4 move_requested
+	wait_for 'move sheet' 8 visible '.ar-mv-body'
+	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
+		probe_gates_preview() {
+			jq -e '.folder_moves_v1.sheet | .probe_deadline > 0 and .error == null and .plan == null' \
+				"$kv" >/dev/null 2>&1
+		}
+		wait_for 'the sheet waits for the registered probe' 9 probe_gates_preview
+		active_omp_probe >"$artifacts/$label-probe-during-preview.txt" || fail 'The probe exited before Simul checked it'
+		shot "$label-waiting-for-probe"
+		: >"$root/release-probe"
+	fi
+	wait_for 'confirmable plan with one idle agent' 15 visible "$primary"
 	grep -Fx "$(printf 'bun\tplan\t%s\t%s\t%s\t%s' "$home" "$config" "$moves" "$profile")" "$root/invocations" >/dev/null ||
 		fail 'The UI planner did not use the isolated move helper'
 	shot "$label-preview"
@@ -546,7 +581,6 @@ move_ui() {
 	local label=$1 from=$2 to=$3 sphere=$4 j
 	show_preview "$label" "$sphere"
 	t click "$primary"
-	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then : >"$root/release-probe"; fi
 	wait_for 'confirmed move journal' 28 journal "$from" "$to" success >/dev/null
 	j=$(journal "$from" "$to" success)
 	verify_disk "$label" "$from" "$to" "$sphere" "$j"

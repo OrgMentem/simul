@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.331.4
+
+- **Notices for Tern's CSS.** `THIRD_PARTY_NOTICES.md` names the rules in
+  `styles/askcard.css` and the `.ar-mk-tbl` table rules in
+  `styles/cards.css` that repeat Tern's built-in stylesheet. The MIT
+  licence does not cover them.
+- **The new-agent screenshots show the fixture's folder.** The project
+  header in `new-agent-project.png` and `phone-new-agent-project.png` reads
+  `/tmp/simul-fixture-projects/demo-app`.
+
 ## Changes in 0.331.3
 
 - **Open shows the docs on the iPhone too** (user, 2026-12-04: "when i

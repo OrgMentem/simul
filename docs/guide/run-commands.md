@@ -58,7 +58,10 @@ its address if it has one, or to see its terminal. Read the run lines
 for commands that stopped or ended successfully.
 
 - Choose **Open** on a run with a local address to open it in Tern.
-- On the phone, **Open** for a run with a local address does not work.
+  Simul opens the page that the server sends you to. For example,
+  `zensical serve` sends `/` to `/simul/`.
+- On the phone, a link in the page that the server redirects can show a
+  blank page. Type the address that the Mac shows into the address field.
 - Choose **Log** to show a run's terminal. Choose **Hide** to put it back in the deck.
 - Select the stop icon to interrupt the command with `⌃C`.
 - On a run that ends, select the restart icon to run it again in a new terminal. Select the cross to close its terminal.

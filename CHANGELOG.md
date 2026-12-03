@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.331.3
+
+- **Open shows the docs on the iPhone too** (user, 2026-12-04: "when i
+  tap the serve link a browser block opens to a blank page on ios, but
+  its the docs page on my mac"). `zensical serve` answers `/` with a
+  redirect to `/simul/`. The Mac's browser follows it; the iPhone loads a
+  host's `localhost` page through Tern's link and shows a blank page
+  instead. **Open** now follows the redirects on the Mac first (`curl`,
+  at most 3 seconds) and opens the page they lead to. A redirect off this
+  machine, or no answer, opens the run's own address as before. Proven:
+  on the iPhone, `localhost:8000/simul/` showed the docs where
+  `localhost:8000` was blank; `tests/run_layer.test.luau` covers the
+  four outcomes. A link inside the page that redirects can still be blank
+  on the iPhone.
+
 ## Changes in 0.331.2
 
 - **Simul stays below the iPhone's status bar.** With **Hide Tern top

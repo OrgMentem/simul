@@ -126,6 +126,43 @@ do
 	RunLayer.fixture = nil
 end
 
+-- Open: the address where the server's redirects lead on this Mac
+-- (0.331.3). The iPhone loads a host's localhost page through Tern's link
+-- and shows a blank page where a redirect starts (zensical: `/` → `/simul/`).
+
+do
+	local C = require("../lib/contracts")
+	local store: { [string]: any } = {}
+	store[C.runs_key("main")] = { rev = 1, runs = {
+		{ id = "7-docs", cwd = "/p", key = "docs", label = "docs", cmd = "zensical serve", pane = 7, started = 1, status = "running", url = "http://localhost:8000" },
+	} }
+	local answer: any, argv: { string }? = nil, nil
+	local api = {
+		kv = { get = function(k: string): any return store[k] end, set = function(k: string, v: any) store[k] = v end },
+		log = { warn = function(...) end },
+		process = { run = function(a: { string }, _opts: any, cb: (any, any) -> ())
+			if answer == "raise" then error("no curl") end
+			argv = a
+			cb(answer, nil)
+		end },
+	}
+	local opened: { string } = {}
+	local cx = { window_key = function() return "main" end, open = function(_self: any, url: string, where: string) table.insert(opened, url .. " " .. where) end }
+	getfenv(Runs.act).tern = api
+	local function open(a: any): string?
+		answer, argv = a, nil
+		table.clear(opened)
+		Runs.act(cx, { op = "open", run = "7-docs" })
+		return if #opened == 1 then opened[1] else nil
+	end
+	check("open: the page a local redirect leads to", open({ status = 0, stdout = "http://localhost:8000/simul/", stderr = "", timed_out = false }) == "http://localhost:8000/simul/ beside"
+		and argv ~= nil and argv[#argv] == "http://localhost:8000", tostring(opened[1]))
+	check("open: curl failed (a server still starting): the run's own address", open({ status = 28, stdout = "http://localhost:8000/", stderr = "", timed_out = false }) == "http://localhost:8000 beside", tostring(opened[1]))
+	check("open: a redirect off this machine: the run's own address", open({ status = 0, stdout = "https://example.com/login", stderr = "", timed_out = false }) == "http://localhost:8000 beside", tostring(opened[1]))
+	check("open: no curl: the run's own address", open("raise") == "http://localhost:8000 beside", tostring(opened[1]))
+	getfenv(Runs.act).tern = nil
+end
+
 -- Your pins: a folder move rekeys kv `run_pins_v1` in a window
 -- (lib/move_keys.luau). The roster's copy follows it, and a pin, unpin or
 -- move up goes to the window, which writes it after `Kv.check` puts back a

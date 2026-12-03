@@ -292,6 +292,40 @@ local function pin(p: any, up: boolean): (boolean, string?)
 	return true, nil
 end
 
+-- Where `url` leads on this Mac, from curl's answer (`result`; nil when
+-- curl did not start): its last address when that is on this machine,
+-- else `url` itself.
+function Runs.followed(url: string, result: any?): string
+	if result == nil or result.status ~= 0 or type(result.stdout) ~= "string" then return url end
+	return Runs.url_in({ result.stdout }) or url
+end
+
+-- Opens a run's address beside Simul, where its redirects lead (0.331.3;
+-- user, 2026-12-04: "when i tap the serve link a browser block opens to a
+-- blank page on ios, but its the docs page on my mac"). The iPhone loads a
+-- host's localhost page through Tern's link and stops at a redirect with
+-- a blank page: zensical answers `/` with `302 → /simul/`. So curl follows
+-- the redirects here first; the Mac's page is the same either way. No
+-- answer within FOLLOW_MS (a server still starting), or a redirect off
+-- this machine, opens the run's own address.
+Runs.FOLLOW_MS = 3000
+local function open(cx: any, url: string)
+	local function go(c: any, to: string)
+		local ok, err = pcall(function() c:open(to, "beside") end)
+		if ok then return end
+		pcall(tern.log.warn, "simul runs: cannot open " .. to, tostring(err))
+		pcall(function() c:toast("error", "Simul cannot open " .. to, tostring(err)) end)
+	end
+	local argv = {
+		"/usr/bin/curl", "-sS", "-o", "/dev/null", "-L", "--max-redirs", "5", "--proto", "=http,https",
+		"--max-time", tostring(Runs.FOLLOW_MS / 1000 - 0.5), "-w", "%{url_effective}", url,
+	}
+	local started = pcall(tern.process.run, argv, { timeout_ms = Runs.FOLLOW_MS }, function(result: any, later: any)
+		go(later or cx, Runs.followed(url, result))
+	end)
+	if not started then go(cx, url) end
+end
+
 -- One `run` record's payload (lib/actions.luau): `op` and its fields.
 function Runs.act(cx: any, p: any): (boolean, string?)
 	if type(p) ~= "table" then return false, "needs an op" end
@@ -327,8 +361,7 @@ function Runs.act(cx: any, p: any): (boolean, string?)
 		pcall(function() cx.layout:park(r.pane) end)
 	elseif op == "open" then
 		if r.url == nil then return false, "no address yet" end
-		local ok, err = pcall(function() cx:open(r.url, "beside") end)
-		if not ok then return false, tostring(err) end
+		open(cx, r.url :: string)
 	elseif op == "close" then
 		pcall(function() cx.layout:close(r.pane) end)
 		table.remove(state.runs, i :: number)

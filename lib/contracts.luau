@@ -1589,7 +1589,7 @@ export type Ui = {
 	settings_cols: number?,
 	settings_rows: number?,
 	-- The pane's last size that is not a phone's (Contracts.note_size): the
-	-- Mac's layout follows it. Never saved.
+	-- Mac's layout follows it. Saved with the block (Contracts.save_desk).
 	desk_cols: number?,
 	desk_rows: number?,
 	focus_panel: boolean?,
@@ -2868,12 +2868,35 @@ function Contracts.note_size(ui: Ui, cols: number, rows: number)
 end
 
 -- The Mac's size (Contracts.note_size); the current size until the pane
--- first had one that is not a phone's.
+-- first had one that is not a phone's, in this run or a saved one.
 function Contracts.desk(ui: Ui): (number?, number?)
 	if ui.desk_cols ~= nil then
 		return ui.desk_cols, ui.desk_rows
 	end
 	return ui.settings_cols, ui.settings_rows
+end
+
+-- The Mac's size goes into the block's saved value (roster.luau `dump`,
+-- `restore`). A plugin reload starts the block again at the pane's current
+-- size, which is the phone's while the iPhone holds the pane. Unsaved, the
+-- Mac's layout took the phone's 45 columns and drew the two stacks
+-- (`pw-1100 pw-900`) until the Mac reported its size again: a key, a click,
+-- a resize or the phone leaving does; a scroll does not (user, 2026-12-03:
+-- "sometimes when i use simul on ios, on my mac it shifts the working lane
+-- under the needs you lane"; reproduced in a fixture sandbox on Tern 0.9.42
+-- with the web client at 390 x 844 holding the pane through a reload).
+function Contracts.save_desk(ui: Ui): { cols: number, rows: number }?
+	if ui.desk_cols == nil or ui.desk_rows == nil then
+		return nil
+	end
+	return { cols = ui.desk_cols, rows = ui.desk_rows }
+end
+
+function Contracts.load_desk(ui: Ui, saved: any)
+	if type(saved) == "table" and type(saved.cols) == "number" and type(saved.rows) == "number"
+		and not require("./return_key").touch(saved.cols, saved.rows) then
+		ui.desk_cols, ui.desk_rows = saved.cols, saved.rows
+	end
 end
 
 -- Whether a pane of this size is narrow: the narrow (640 px) and short (500

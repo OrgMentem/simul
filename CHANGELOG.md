@@ -1,5 +1,25 @@
 # Simul changelog
 
+## Changes in 0.328.1
+
+- **Fix: the Mac keeps its layout after you use Simul on the phone**
+  (user, 2026-12-03: "sometimes when i use simul on ios, on my mac it
+  shifts the working lane under the needs you lane, with the idle lane on
+  the right"). Tern gives the pane the width of the device you used last.
+  A plugin reload while the phone held the pane started Simul at the
+  phone's width, and a wide Mac pane drew the two-column layout until the
+  Mac reported its own size again. A key, a click or a resize did that; a
+  scroll did not, so the layout stayed while you read. Simul now saves the
+  Mac's size and keeps it over a reload. Proven in a fixture sandbox on
+  Tern 0.9.42, with Tern's web client at 390 × 844 holding the pane through
+  a reload: before, Working moved under Needs you; after, the three lanes
+  stayed. `tests/desk_size.test.sh` runs the same reload on the roster.
+  If the phone holds the pane while this update loads, press a key or click
+  in Simul on the Mac once. Limit: a Mac pane narrower than about 500 px
+  (65 columns) or shorter than about 400 px (25 rows) keeps the layout of
+  the last larger one over a reload too; before, a reload gave it the
+  layout of its own width.
+
 ## Changes in 0.328.0
 
 - **The folder move searches where a move can break first.** The search for

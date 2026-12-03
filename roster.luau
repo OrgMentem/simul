@@ -288,6 +288,7 @@ local function restore(saved: any, ui: C.Ui)
 	if type(saved.counter) == "number" and saved.counter >= 1 then
 		ui.counter = math.floor(saved.counter)
 	end
+	C.load_desk(ui, saved.desk)
 	if type(saved.drafts) == "table" then
 		for _, raw in saved.drafts do
 			local draft = Reply.restore(raw)
@@ -6793,6 +6794,7 @@ local function dump(roster: Roster): any
 		lane = ui.lane,
 		cursor = table.clone(ui.cursor),
 		counter = ui.counter,
+		desk = C.save_desk(ui),
 		drafts = drafts,
 		folded = folded,
 		layers = layers,

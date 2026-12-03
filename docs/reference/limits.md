@@ -7,6 +7,8 @@ Use this page to check what Simul can show or do. See [Compatibility](compatibil
 If the Mac shows phone controls in a small pane, use the [Simul keys](keys.md).
 
 - While the phone holds the pane, the Mac can also show phone menus and drawers.
+- If Simul starts while the phone holds the pane and has never had the Mac's size, the Mac shows the lanes in two columns. Press a key or click in Simul on the Mac to bring back the Mac's layout. Scrolling does not.
+- A Mac pane narrower than about 500 px or shorter than about 400 px keeps the layout of the last larger one, also after a reload.
 - Cards can jump between lanes during another card action, a resize or a change to which lanes appear.
 - If cards jump between lanes or the selected half of a toggle does not slide, check [Compatibility](compatibility.md).
 - If Tern does not meet the [requirements for dragging](compatibility.md), use `⌥↑` or `⌥↓` to move a quick action. You cannot reorder spheres.

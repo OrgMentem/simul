@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.327.0
+
+- **Agents can reopen a session.** The `simul_spawn` tool takes `resume`, an
+  omp session id. It opens that session in a new pane with `omp --resume`,
+  and Simul records who opened it and whom it reports to. The prompt is
+  optional then. The tool refuses a session that is already open in a pane.
+- **The spawn guard lets a resume pass.** A bash call that starts omp with
+  `--resume`, `-r`, `--continue`, `-c` or `--restore` in a Tern pane is no
+  longer blocked.
+
 ## Changes in 0.326.0
 
 - **A roomier Edit spheres bar on the phone.** With no picks, the bar shows

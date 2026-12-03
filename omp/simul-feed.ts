@@ -201,7 +201,7 @@ type MessageArgs = { to: string; text: string; expects_reply?: boolean; reply_to
 type MessageKind = "request" | "reply" | "report" | "message" | "task";
 const MESSAGE_KINDS = { request: true, reply: true, report: true, message: true, task: true } satisfies Record<MessageKind, true>;
 type InboxMessage = { id: string; from_pane: number; from_title: string; kind: MessageKind; expects_reply: boolean; reply_to?: string; body: string };
-type SpawnArgs = { prompt: string; reports_to: "me" | "user"; cwd?: string; place?: "tab" | "right" | "down"; model?: string; keep_open?: boolean };
+type SpawnArgs = { prompt?: string; resume?: string; reports_to: "me" | "user"; cwd?: string; place?: "tab" | "right" | "down"; model?: string; keep_open?: boolean };
 const ENVELOPE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Tool results that hand a prompt to another pane: `turn.hands` records both.
 const SIMUL_TOOLS = { simul_message: true, simul_spawn: true };
@@ -894,7 +894,11 @@ function handsOf(command: string, textOnly = false): number[] {
 const LAUNCHERS = new Set(["env", "exec", "command", "nohup", "caffeinate"]);
 const SHELLS = new Set(["sh", "bash", "zsh"]);
 
-// Whether these words start omp, also through a launcher or `sh -c '…'`.
+// omp's flags that resume a session (`omp --resume ID`, `-c`, `--restore=ID`).
+const RESUME_FLAG = /^(-r|-c|--resume|--continue|--restore)(=|$)/;
+
+// Whether these words start a new omp agent, also through a launcher or `sh -c '…'`.
+// A resume passes: it reopens a session that already exists.
 function startsOmp(words: string[], depth: number): boolean {
 	let i = commandHead(words);
 	while (i < words.length && (LAUNCHERS.has(path.basename(words[i])) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])
@@ -902,7 +906,7 @@ function startsOmp(words: string[], depth: number): boolean {
 	const name = words[i];
 	if (name === undefined) return false;
 	const base = path.basename(name);
-	if (base === "omp") return true;
+	if (base === "omp") return !words.slice(i + 1).some(word => RESUME_FLAG.test(word));
 	// `-c`, also combined (`zsh -lc '…'`).
 	if (SHELLS.has(base) && /^-[A-Za-z]*c[A-Za-z]*$/.test(words[i + 1] ?? "") && words[i + 2] !== undefined) return textStartsOmp(words[i + 2], depth + 1);
 	return false;
@@ -914,9 +918,10 @@ function textStartsOmp(text: string, depth: number): boolean {
 	return (shellCommands(text, true) ?? []).some(words => startsOmp(words, depth));
 }
 
-// Whether this shell line starts an omp agent in a Tern pane: `tern new` or
+// Whether this shell line starts a new omp agent in a Tern pane: `tern new` or
 // `tern split` with omp as the command, or omp typed into a shell pane with
 // `tern run` or `tern send … text|paste`. The simul_spawn tool does that instead.
+// A resume (`omp --resume ID`, RESUME_FLAG) passes; simul_spawn's resume also records the lineage.
 // A line that points tern at another instance (a sandbox: TERN_DAEMON_SOCKET
 // or TERN_CONFIG_DIR) passes: the simul_spawn tool can only reach this agent's own
 // Tern, and an omp there is a test, not an agent of this roster.
@@ -3581,11 +3586,13 @@ export default function simulFeed(pi: FeedApi) {
 		sendMessage = (params: MessageArgs, ready: (session: string, id: string) => boolean) => deliver(params, ready);
 		pi.registerTool<SpawnArgs>({
 			name: "simul_spawn", label: "Simul spawn", loadMode: "essential",
-			description: "Start a new omp agent in a Tern pane with its first prompt. Use instead of tern new, tern split or tern run with omp. "
+			description: "Start an omp agent in a Tern pane: a new one with its first prompt, or an existing session with resume. "
+				+ "Use instead of tern new, tern split or tern run with omp. "
+				+ "resume: an omp session id or id prefix; cwd must be the session's folder; prompt is optional then. "
 				+ "reports_to \"me\": you coordinate it and collect its result (you become its lead). "
 				+ "reports_to \"user\": the user asked for an agent that works for them. place: a new tab (default) or a split of your pane. "
 				+ "keep_open: the pane stays after omp exits, to read its last screen.",
-			parameters: z.object({ prompt: z.string(), reports_to: z.enum(["me", "user"]), cwd: z.string().optional(),
+			parameters: z.object({ prompt: z.string().optional(), resume: z.string().optional(), reports_to: z.enum(["me", "user"]), cwd: z.string().optional(),
 				place: z.enum(["tab", "right", "down"]).optional().default("tab"), model: z.string().optional(),
 				keep_open: z.boolean().optional().default(false) }),
 			async execute(_id: string, params: SpawnArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) {
@@ -3595,14 +3602,18 @@ export default function simulFeed(pi: FeedApi) {
 				const socket = process.env.TERN_PANE_SOCKET;
 				if (!socket) throw new Error("simul_spawn requires a Tern pane (TERN_PANE_SOCKET is missing).");
 				if (params.reports_to !== "me" && params.reports_to !== "user") throw new Error("simul_spawn.reports_to must be \"me\" or \"user\".");
+				if (params.resume !== undefined && !/^[A-Za-z0-9._-]{1,128}$/.test(params.resume)) throw new Error("simul_spawn.resume is not an omp session id.");
 				const prompt = String(params.prompt ?? "").trim();
-				if (prompt === "") throw new Error("simul_spawn.prompt is empty.");
+				if (prompt === "" && params.resume === undefined) throw new Error("simul_spawn.prompt is empty.");
 				const parentSession = str(ctx?.sessionManager?.getSessionId?.());
 				if (parentSession === null || !/^[A-Za-z0-9._-]{1,128}$/.test(parentSession)) throw new Error("simul_spawn requires an omp session id.");
 				if (params.model !== undefined && !/^[A-Za-z0-9._:/-]{1,100}$/.test(params.model)) throw new Error("simul_spawn.model is not a model name.");
 				const cwd = path.resolve(str(ctx?.cwd) ?? process.cwd(), params.cwd ?? ".");
 				if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`simul_spawn.cwd ${cwd} is not a folder.`);
 				const panes = await inspect(true, signal);
+				// omp's session file is `<time>_<session id>.jsonl`: one omp per session.
+				if (params.resume !== undefined && panes.some(pane => isOmp(pane) && path.basename(pane.omp_session_file).includes(`_${params.resume}`)))
+					throw new Error(`simul_spawn: session ${params.resume} is already open in a pane.`);
 				const id = randomBytes(8).toString("hex");
 				const toParent = params.reports_to === "me";
 				const lineage: Lineage = { parent_session: parentSession, parent_pane: Number(from),
@@ -3610,7 +3621,8 @@ export default function simulFeed(pi: FeedApi) {
 				// The first prompt is a message from this pane: it waits under the
 				// spawn id until the new omp moves it into its own inbox (FEED.md §9),
 				// so it arrives as any message does, from an agent and not the user.
-				const first = writeMessage(SPAWN_INBOX, `${id}.json`, { id, from_pane: Number(from), from_title: senderTitle(panes, from),
+				// A resume without a prompt has none.
+				const first = prompt === "" ? null : writeMessage(SPAWN_INBOX, `${id}.json`, { id, from_pane: Number(from), from_title: senderTitle(panes, from),
 					kind: "task", expects_reply: toParent, body: prompt } satisfies InboxMessage);
 				const where = params.place === "right" || params.place === "down" ? ["split", from, params.place] : ["new", "tab"];
 				// A test feed folder (a sandbox's) goes with the child, so its feed
@@ -3624,18 +3636,26 @@ export default function simulFeed(pi: FeedApi) {
 				try {
 					const result = await pi.exec("/bin/sh", [...lock.args, "tern", ...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []),
 						"--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`, ...feedDir,
-						...(params.model !== undefined ? [`${START_MODEL_ENV}=${params.model}`] : []), "omp"],
+						...(params.model !== undefined ? [`${START_MODEL_ENV}=${params.model}`] : []), "omp",
+						...(params.resume !== undefined ? ["--resume", params.resume] : [])],
 						{ signal, timeout: SPAWN_LOCK_TIMEOUT_MS });
 					if (result.code === EX_TEMPFAIL && !result.killed) throw new Error(`simul_spawn: another spawn held ${lock.file} for ${SPAWN_LOCK_WAIT_S} s.`);
 					if (result.code !== 0 || result.killed) throw new Error(result.stderr || `tern ${where[0]} failed`);
 					pane = num(obj(JSON.parse(result.stdout))?.block);
 				} catch (err) {
 					// No new omp: its first prompt goes too.
-					removeQuietly(first);
+					if (first !== null) removeQuietly(first);
 					throw err;
 				}
 				if (pane === null || !Number.isSafeInteger(pane) || pane <= 0) throw new Error(`tern ${where[0]} printed no pane id.`);
 				inspected = undefined;
+				const whom = `${params.resume !== undefined ? `Resumed session ${params.resume} in pane ${pane}` : `Spawned pane ${pane}`} in ${cwd}; `
+					+ `it reports to ${toParent ? "you" : "the user"}. `;
+				if (first === null) {
+					// No prompt went, so no hand: `details` has no envelope id.
+					return { content: [{ type: "text", text: `${whom}It got no prompt. Check the pane (tern capture ${pane}) if the session did not open.` }],
+						details: { to: pane, spawn: true, resume: params.resume, reports_to: lineage.reports_to, delivered: false } };
+				}
 				// The new omp takes its first prompt when it binds (FEED.md §9); one that does not
 				// load Simul's extension (another profile, --no-extensions) never takes it.
 				for (let waited = 0; waited < SPAWN_TAKE_MS && !signal?.aborted && fs.existsSync(first); waited += 100) {
@@ -3644,11 +3664,11 @@ export default function simulFeed(pi: FeedApi) {
 					await promise;
 				}
 				const taken = !fs.existsSync(first);
-				const whom = `Spawned pane ${pane} in ${cwd}; it reports to ${toParent ? "you" : "the user"}. `;
 				return handed({ content: [{ type: "text", text: taken ? `${whom}It took its first prompt, message ${id}.`
 						: `${whom}It has not taken its first prompt, message ${id}, within ${SPAWN_TAKE_MS / 1000} s: it may not load Simul's extension. `
 							+ `Check the pane (tern capture ${pane}) before you call simul_spawn again.` }],
-					details: { id, to: pane, expects_reply: toParent, spawn: true, reports_to: lineage.reports_to, delivered: taken } }, ctx);
+					details: { id, to: pane, expects_reply: toParent, spawn: true, ...(params.resume !== undefined ? { resume: params.resume } : {}),
+						reports_to: lineage.reports_to, delivered: taken } }, ctx);
 			},
 		});
 	}
@@ -3672,7 +3692,8 @@ export default function simulFeed(pi: FeedApi) {
 			if (spawnsOmp(command)) return { block: true, reason: sub
 				? "This starts an omp agent in a Tern pane, which a subagent cannot do. Put what you need in your result: the agent that started you can start an agent."
 				: "This starts an omp agent in a Tern pane. Use the simul_spawn tool instead "
-					+ "(simul_spawn(prompt=..., reports_to=\"me\" or \"user\")), so Simul knows who started it and whom it reports to." };
+					+ "(simul_spawn(prompt=..., reports_to=\"me\" or \"user\"); simul_spawn(resume=ID, ...) reopens a session), "
+					+ "so Simul knows who started it and whom it reports to." };
 			const targets = handsOf(command, true).filter(pane => pane !== Number(process.env.TERN_PANE));
 			if (targets.length === 0) return;
 			const panes = await inspect();
@@ -3737,7 +3758,9 @@ export default function simulFeed(pi: FeedApi) {
 			const spawn = spawnedAs;
 			spawnedAs = null;
 			feed.spawned = { session: str(ctx.sessionManager?.getSessionId?.()), lineage: spawn };
-			if (lineageIn(ctx.sessionManager) === null) {
+			// A resumed session can hold an older lineage: this spawn's is the newest, so it counts.
+			// A second bind of the same spawn (an extension reload) adds nothing.
+			if (lineageIn(ctx.sessionManager)?.spawn_id !== spawn.spawn_id) {
 				try { pi.appendEntry?.(LINEAGE, spawn); } catch (err) { report(pi, "lineage entry", err); }
 			}
 			feed.lineage = lineageIn(ctx.sessionManager) ?? spawn;

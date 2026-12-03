@@ -222,6 +222,8 @@ try {
 				const spawned = args.find(arg => arg.startsWith("SIMUL_SPAWN="));
 				if (spawned === undefined || !childStarts) return;
 				const first = path.join(dir, "inbox", ".spawn", `${record(JSON.parse(spawned.slice(12))).spawn_id}.json`);
+				// A resume without a prompt leaves none.
+				if (!fs.existsSync(first)) return;
 				spawnTaken.push(record(JSON.parse(fs.readFileSync(first, "utf8"))));
 				fs.rmSync(first);
 			};
@@ -281,6 +283,8 @@ try {
 	fs.mkdirSync(path.join(dir, "inbox", ".spawn"), { recursive: true });
 	fs.writeFileSync(path.join(dir, "inbox", ".spawn", "spawn01.json"), JSON.stringify(firstPrompt));
 	install(api);
+	// The fixture is also a resumed session: an older spawn's lineage is in it, and this spawn's replaces it.
+	persist({ type: "custom", customType: "tern-radar-lineage", data: { ...spawnedLineage, parent_session: "old-lead", spawn_id: "spawn00", at: 900 } } as Entry);
 	emit("session_start");
 	const opened = flush();
 	assert.equal(record(JSON.parse(fs.readFileSync(path.join(targetDir, "fixture.json"), "utf8"))).model, "anthropic/old-model");
@@ -998,16 +1002,19 @@ try {
 	for (const command of ["tern new tab -- omp 'do it'", "tern new tab --cwd /x -- env A=1 omp --model haiku hi",
 		"cd /x && tern split 7 right -- /usr/local/bin/omp", "tern new tab -- sh -c 'cd /x && omp hi'",
 		"tern run 11 'omp \"do it\"'", "tern send 11 text 'cd /x && omp' && tern send 11 keys enter", "tern new tab -- exec omp",
-		"tern new tab -- zsh -lc 'omp hi'"]) {
+		"tern new tab -- zsh -lc 'omp hi'", "tern new tab -- omp 'look at -r'"]) {
 		assert.match(String(record(await guard(command)).reason), /simul_spawn tool/, command);
 	}
 	for (const command of ["tern new tab -- vim notes.md", "omp -p 'summarise this'", "tern new tab", "echo 'tern new tab -- omp'",
 		"tern send 11 text 'git status'", "cat <<'EOF'\ntern new tab -- omp\nEOF", "tern send 11 text 'cat <<EOF\nomp\nEOF'",
 		"TERN_DAEMON_SOCKET=/tmp/tern-sandbox/x/config/daemon.sock tern new tab -- omp hi",
-		"export TERN_CONFIG_DIR=$B/config; tern send --window 2 11 text 'cd /x && omp --model haiku'"]) {
+		"export TERN_CONFIG_DIR=$B/config; tern send --window 2 11 text 'cd /x && omp --model haiku'",
+		// A resume reopens a session that exists: it passes.
+		"tern new tab --cwd /x -- omp --resume 01a17610", "tern split 7 right -- env A=1 omp -r 01a1", "tern run 11 'omp -c'",
+		"tern new tab -- zsh -lc 'omp --restore=01a1'", "tern send 11 text 'cd /x && omp --model haiku --resume=01a1'"]) {
 		assert.equal(await guard(command), undefined, command);
 	}
-	console.log("ok   simul_spawn guard: tern new, split, run and send that start omp are blocked; other commands pass");
+	console.log("ok   simul_spawn guard: tern new, split, run and send that start a new omp are blocked; a resume and other commands pass");
 	assert.ok(spawnTool);
 	const spawnCtx = { ...ctx, cwd: dir, sessionManager: { ...ctx.sessionManager, getSessionId: () => "lead-session" } };
 	// The pane's daemon socket is a link to the daemon's socket; the lock goes beside the real one.
@@ -1043,6 +1050,22 @@ try {
 	await assert.rejects(spawnTool.execute("s3", { prompt: " ", reports_to: "me" }, undefined, undefined, spawnCtx), /empty/);
 	await assert.rejects(spawnTool.execute("s4", { prompt: "x", reports_to: "lead" }, undefined, undefined, spawnCtx), /reports_to/);
 	await assert.rejects(spawnTool.execute("s5", { prompt: "x", reports_to: "me", cwd: "missing" }, undefined, undefined, spawnCtx), /not a folder/);
+	// A resume reopens a session: `omp --resume ID`, with the lineage, and a prompt only when one is given.
+	start = executed.length;
+	const reopened = record(await spawnTool.execute("s6", { resume: "01a17610", reports_to: "user" }, undefined, undefined, spawnCtx));
+	const resumeArgv = executed.slice(start).find(args => args[0] === "new")!;
+	assert.deepEqual(resumeArgv.slice(-3), ["omp", "--resume", "01a17610"]);
+	assert.match(resumeArgv[resumeArgv.indexOf("env") + 1], /"reports_to":"user"/);
+	const reopenedDetails = record(reopened.details);
+	assert.deepEqual(reopenedDetails, { to: 21, spawn: true, resume: "01a17610", reports_to: "user", delivered: false }, "no prompt went, so no envelope id and no hand");
+	assert.match(JSON.stringify(reopened.content), /Resumed session 01a17610 in pane 21/);
+	const taskedResume = record(record(await spawnTool.execute("s7", { resume: "01a1", prompt: "Go on", reports_to: "me" }, undefined, undefined, spawnCtx)).details);
+	assert.deepEqual(spawnTaken.at(-1), { id: taskedResume.id, from_pane: 7, from_title: "Sender; [世界]", kind: "task", expects_reply: true, body: "Go on" });
+	assert.equal(taskedResume.delivered, true);
+	await assert.rejects(spawnTool.execute("s7b", { resume: "receiver", reports_to: "me" }, undefined, undefined, spawnCtx), /already open in a pane/);
+	await assert.rejects(spawnTool.execute("s7c", { resume: "a b", reports_to: "me" }, undefined, undefined, spawnCtx), /not an omp session id/);
+	await assert.rejects(spawnTool.execute("s7d", { reports_to: "me" }, undefined, undefined, spawnCtx), /prompt is empty/);
+	console.log("ok   simul_spawn resume: reopens a session with its lineage, takes an optional prompt, refuses a session open in a pane");
 	// A new omp without Simul never takes its first prompt; the call says so (here at once: the call was cancelled).
 	childStarts = false;
 	const aborted = new AbortController();

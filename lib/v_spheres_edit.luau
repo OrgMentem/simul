@@ -550,28 +550,35 @@ local TOUR = {
 	{ "sph-strip", "Place projects by hand", "Pick projects and choose a sphere, or drag them there. Pick them again and choose Auto to use the auto-adds." },
 }
 
-local function spotlight(node, targets, compact)
+-- Each step's first target and its node path (dot path of keys from "main",
+-- for the roster's reveal; keyless nodes add no segment).
+local function spotlight(node: any, targets, paths, compact: boolean, path: string)
 	local class = node.p and node.p.class
+	local key = node.p and node.p.key
+	if key then path ..= "." .. key end
 	if class then
 		local hidden = (string.find(class, "sph-kit is-compact", 1, true) and not compact)
 			or (string.find(class, "sph-kit is-wide", 1, true) and compact)
 		if hidden then return end
 		for i, step in TOUR do
-			if not targets[i] and string.find(" " .. class .. " ", " " .. step[1] .. " ", 1, true) then targets[i] = node end
+			if not targets[i] and string.find(" " .. class .. " ", " " .. step[1] .. " ", 1, true) then targets[i], paths[i] = node, path end
 		end
 	end
-	for _, child in node.c or {} do spotlight(child, targets, compact) end
+	for _, child in node.c or {} do spotlight(child, targets, paths, compact, path) end
 end
 
-function V.tour(st, app)
+-- Draws the step's card over `app` and returns the target's path when the
+-- step is new since the last draw, so the board scrolls it to the top, clear
+-- of the card (on a phone the card covers the bottom of the board).
+function V.tour(st, app): string?
 	st.tour_drawn = false
-	if not st.tour or st.sheet then return end
-	local targets, order = {}, {}
-	spotlight(app, targets, (st.ui.settings_cols or 120) < 112)
+	if not st.tour or st.sheet then st.tour_shown = nil; return nil end
+	local targets, paths, order = {}, {}, {}
+	spotlight(app, targets, paths, (st.ui.settings_cols or 120) < 112, "main")
 	for i in TOUR do if targets[i] then table.insert(order, i) end end
 	local step
 	for i, n in order do if n >= st.tour then step = i; break end end
-	if not step then return end
+	if not step then return nil end
 	local id = order[step]
 	st.tour_drawn, st.tour_prev, st.tour_next = true, order[step - 1], order[step + 1]
 	local target = targets[id]
@@ -586,6 +593,11 @@ function V.tour(st, app)
 		U.div("ar-tour-foot", { U.div("ar-tour-dots", dots, "dots"), U.button("back", "Back", if step > 1 then "sph:tour-back" else nil),
 			U.button("next", if st.tour_next then "Next" else "Done", "sph:tour-next", { class = "is-primary" }) }, "foot"),
 	}, "spheres-tour"))
+	-- A resize can swap the target (the wide kit for the compact one).
+	local path = paths[id]
+	if st.tour_shown == path then return nil end
+	st.tour_shown = path
+	return path
 end
 
 return V

@@ -190,6 +190,9 @@
 	.sph-app.sph-app > .sph-bar { margin-top: -54px; }
 	.sf-region.sf-region .ar-app.sph-app .ar-body .sph-board { padding-bottom: 78px; scroll-padding-bottom: 78px; }
 	.ar-app.sph-app > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 54px), transparent calc(100% - 30px)); }
+	/* The tour scrolls its target to the top: room for the last group. */
+	.sf-region.sf-region .ar-app.sph-touring .ar-body .sph-board { padding-bottom: 70vh; }
+	.ar-app.sph-app.sph-touring > .ar-body { mask-image: none !important; }
 }
 @media (max-width: 520px) {
 	.sph-kit .sph-list-mark .sph-chip-t { display: none; }

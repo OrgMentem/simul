@@ -6943,7 +6943,8 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 			.. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. C.pane_class((C.desk(ui))),
 			{ U.div("ar-body", { board }, "body"), SphereView.bar(spheres) }, "app")
 		if ui.vm_sort_open then app.p.actions = { click = "pop-close" } end
-		SphereView.tour(spheres, app)
+		local reveal = SphereView.tour(spheres, app)
+		if reveal then queue_frame(roster, { reveal }, nil, "start") end
 		return U.node("col", nil, { app })
 	end
 	-- The page or layer a closed new-agent form opened from (`leave_new`),

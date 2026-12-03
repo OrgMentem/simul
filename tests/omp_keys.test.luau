@@ -21,6 +21,13 @@ do
 	check("json list value", #j.thinking == 2 and j.thinking[2] == "ctrl+t")
 	check("no file is omp's defaults", OmpKeys.parse(nil).model_prev[1] == "shift+ctrl+p")
 	check("a bad kv record reads as defaults", OmpKeys.read({ model_next = { 3 } }).model_next[1] == "ctrl+p")
+	local c = OmpKeys.parse("app.thinking.cycle: shift+tab # cycle\napp.model.cycleForward: [ctrl+p, alt+n]  # forward\napp.model.cycleBackward: # none yet")
+	check("a YAML comment after a chord is no chord (simul-a51af5ff613f2480)",
+		table.concat(c.thinking, ",") == "shift+tab" and table.concat(c.model_next, ",") == "ctrl+p,alt+n" and c.model_prev[1] == "shift+ctrl+p")
+	local q = OmpKeys.parse("app.thinking.cycle: [shift+tab, alt+'] # a\napp.model.cycleForward: 'ctrl+p' # b")
+	check("a quote inside a chord opens no string; a quoted chord keeps its comment out",
+		#q.thinking == 2 and q.thinking[1] == "shift+tab" and table.find(q.thinking, "a") == nil and table.concat(q.model_next, ",") == "ctrl+p",
+		table.concat(q.thinking, ","))
 end
 
 -- Matching Tern key events.

@@ -143,4 +143,43 @@ check("back from off: the model before", saved[#saved] == "@review")
 check("Contracts.read_model: a role, a model or off; else the default",
 	C.read_model("@task") == "@task" and C.read_model("off") == "off" and C.read_model("a/b:high") == "a/b:high" and C.read_model("a b") == C.CLASSIFY.model and C.read_model(nil) == C.CLASSIFY.model)
 
+-- A failed read of omp's catalogue: the next may start RETRY_S later, not
+-- CATALOGUE_S later (simul-3ea3ecbe619ab903).
+do
+	require("../lib/store").get = function() return { bin = "/fixture/omp" } end
+	local runs, status = 0, 1
+	getfenv(Pick.prefetch).tern = {
+		process = { run = function(_argv, _opts, done)
+			runs += 1
+			done({ status = status, stdout = out({ { "chat", "a/b", "B" } }), stderr = "" })
+		end },
+		json = { decode = decode },
+		log = { warn = function() end },
+	}
+	local live: Pick.Api = { set = api.set, focus = api.focus, reveal = api.reveal, rerender = api.rerender, fixture = function() return nil end }
+	Pick.use(nil, nil)
+	local now = os.time()
+	Pick.prefetch(live, now)
+	local _, _, failed = Pick.catalogue()
+	check("a failed read says so", runs == 1 and failed == "Cannot read model list")
+	Pick.prefetch(live, now + 1)
+	check("no second read straight after a failure", runs == 1)
+	status = 0
+	Pick.prefetch(live, now + Pick.RETRY_S + 1)
+	local got, _, still = Pick.catalogue()
+	check("a read again RETRY_S after a failure, well before CATALOGUE_S", runs == 2 and got ~= nil and still == nil and Pick.RETRY_S < Pick.CATALOGUE_S)
+	Pick.prefetch(live, now + Pick.RETRY_S + 2)
+	check("a good list stays fresh", runs == 2)
+	-- The clock went back: the last good read is "in the future", so a read
+	-- starts and fails. Its retry must not wait for that good read's time.
+	status = 1
+	Pick.use({ { selector = "a/b", name = "B" } } :: any, os.time() + 20)
+	Pick.prefetch(live, now)
+	check("a read after the clock went back", runs == 3)
+	status = 0
+	Pick.prefetch(live, now + Pick.RETRY_S + 1)
+	check("its retry follows RETRY_S, not the older good read", runs == 4)
+	getfenv(Pick.prefetch).tern = nil
+end
+
 T.done()

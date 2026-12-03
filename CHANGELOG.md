@@ -18,6 +18,12 @@
   links open there. Put the token for that port in a file named
   `<host>:<port>`. Simul does not send the token for the host to
   another port.
+- **A comment in omp's keybindings file is no shortcut.** In
+  `app.thinking.cycle: shift+tab # cycle`, the new-agent form now
+  takes only `shift+tab`, as omp does.
+- **The model list tries again sooner.** When `omp models` fails or
+  times out, Simul reads it again 30 seconds later, not 10 minutes
+  later, the next time you open a model picker.
 
 ## Changes in 0.324.4
 

@@ -30,8 +30,10 @@ local TextEdit = require("./textedit")
 
 local Pick = {}
 
--- How long a catalogue stays fresh, and how long `omp models` may run.
+-- How long a catalogue stays fresh, how long after a failed read the next
+-- one may start, and how long `omp models` may run.
 Pick.CATALOGUE_S = 600
+Pick.RETRY_S = 30
 Pick.TIMEOUT_MS = 15000
 -- Models shown for a filter (roles are few and all shown).
 Pick.MODELS = 8
@@ -54,7 +56,8 @@ export type Api = {
 -- The catalogue as this VM last read it.
 local cat = {
 	list = nil :: { Model }?,
-	at = nil :: number?,
+	at = nil :: number?, -- when the last read that gave a list ended
+	retry_at = nil :: number?, -- after a failed read: when the next may start
 	loading = false,
 	failed = nil :: string?,
 }
@@ -87,15 +90,26 @@ local function omp_bin(): string?
 	return if type(bin) == "string" and string.match(bin, "^/[^%c]+$") ~= nil then bin else nil
 end
 
--- Reads the catalogue again when it is missing or older than CATALOGUE_S;
--- `api.rerender` draws the row when it arrives. One read at a time.
+-- Reads the catalogue again when it is missing or older than CATALOGUE_S,
+-- and RETRY_S after a read that failed; `api.rerender` draws the row when it
+-- arrives. One read at a time.
 function Pick.prefetch(api: Api, now: number)
 	local fixture = api.fixture()
 	if fixture ~= nil then
 		cat.list, cat.at, cat.failed = fixture, now, nil
 		return
 	end
-	if cat.loading or (cat.at ~= nil and now - cat.at >= 0 and now - cat.at < Pick.CATALOGUE_S) then
+	if cat.loading then
+		return
+	end
+	-- After a failed read, only RETRY_S counts: the time of an older good
+	-- read says nothing about when to try again.
+	if cat.retry_at ~= nil then
+		local wait = cat.retry_at - now
+		if wait > 0 and wait <= Pick.RETRY_S then
+			return
+		end
+	elseif cat.at ~= nil and now - cat.at >= 0 and now - cat.at < Pick.CATALOGUE_S then
 		return
 	end
 	local bin = omp_bin()
@@ -106,13 +120,13 @@ function Pick.prefetch(api: Api, now: number)
 	cat.loading = true
 	local started, err = pcall(tern.process.run, { bin, "models", "--json" }, { timeout_ms = Pick.TIMEOUT_MS }, function(result: ProcessResult)
 		cat.loading = false
-		cat.at = os.time()
 		local list = if result.status == 0 then Pick.parse(result.stdout, tern.json.decode) else nil
 		if list == nil then
+			cat.retry_at = os.time() + Pick.RETRY_S
 			cat.failed = if result.timed_out then "Model list timed out" elseif result.status ~= 0 then "Cannot read model list" else "omp gave no model list"
 			tern.log.warn("simul: cannot read omp's model catalogue", cat.failed, string.sub(result.stderr or "", 1, 160))
 		else
-			cat.list, cat.failed = list, nil
+			cat.list, cat.at, cat.retry_at, cat.failed = list, os.time(), nil, nil
 		end
 		api.rerender()
 	end)
@@ -125,7 +139,7 @@ end
 
 -- For tests: put a catalogue in place.
 function Pick.use(list: { Model }?, at: number?)
-	cat.list, cat.at, cat.loading, cat.failed = list, at, false, nil
+	cat.list, cat.at, cat.retry_at, cat.loading, cat.failed = list, at, nil, false, nil
 end
 
 -- The catalogue as read so far: the list (nil until read), whether a read

@@ -35,6 +35,27 @@ local function chords(value: string): { string }
 	return out
 end
 
+-- A value without its YAML comment: a `#` at its start or after a space,
+-- outside quotes, and the rest of the line. A quote opens only where a
+-- scalar starts (the value's start, after `[` or `,`), so the `'` of
+-- `alt+'` opens none.
+local function uncommented(value: string): string
+	local quote: string? = nil
+	local last = "" -- the last character outside quotes that is not a space
+	for i = 1, #value do
+		local c = string.sub(value, i, i)
+		if quote ~= nil then
+			if c == quote then quote = nil end
+		elseif (c == '"' or c == "'") and (last == "" or last == "[" or last == ",") then
+			quote = c
+		elseif c == "#" and (i == 1 or string.find(string.sub(value, i - 1, i - 1), "%s") ~= nil) then
+			return string.sub(value, 1, i - 1)
+		end
+		if quote == nil and string.find(c, "%s") == nil then last = c end
+	end
+	return value
+end
+
 -- The bindings of a keybindings file's text (YAML lines `action: chord` or
 -- `action: [a, b]`, or the JSON object omp also reads), over omp's defaults.
 function OmpKeys.parse(text: string?): Bindings
@@ -50,7 +71,7 @@ function OmpKeys.parse(text: string?): Bindings
 		local action, value = string.match(line, "^%s*\"?([%w%.]+)\"?%s*:%s*(.-)%s*,?%s*$")
 		local name = if action ~= nil then ACTIONS[action] else nil
 		if name ~= nil and value ~= nil then
-			local found = chords(value)
+			local found = chords(uncommented(value))
 			if #found > 0 then
 				(out :: any)[name] = found
 			end

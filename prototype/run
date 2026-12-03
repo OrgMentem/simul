@@ -29,7 +29,7 @@
 # the feeder when it ends.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
+SB=${TERN_SANDBOX:-$HOME/@dev/tern-plugins/tools/tern-sandbox}
 NAME=${SIMUL_SANDBOX_NAME:-simul-play}
 export SIMUL_FIXTURE=1
 # The scenario names of fixture.SCENARIOS; each is the palette command `fixture-<name>`.

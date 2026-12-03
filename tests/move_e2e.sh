@@ -434,7 +434,7 @@ PY
 fi
 
 if [ "${SIMUL_E2E_CASE:-all}" = rumen ]; then
-	rumen_repo=${SIMUL_E2E_RUMEN_WT:-$owner_home/.omp/wt/rumen-5b2}
+	rumen_repo=${SIMUL_E2E_RUMEN_WT:?set SIMUL_E2E_RUMEN_WT to a Rumen checkout for the rumen case}
 	rumen_layer=$rumen_repo/.tern/plugins/rumen-findings/tools/simul-layer.sh
 	[ -x "$rumen_layer" ] || fail "Missing Rumen provider: $rumen_layer"
 	go=$(command -v go) || fail 'The rumen case needs Go'

@@ -11,7 +11,7 @@ check("a chord a terminal cannot type has no bytes",
 	OmpKeys.bytes("shift+ctrl+p") == nil and OmpKeys.bytes("cmd+p") == nil and OmpKeys.bytes("p") == nil and OmpKeys.bytes("ctrl+tab") == nil)
 check("omp's thinking chord is the back-tab sequence", OmpKeys.bytes("shift+tab") == "\27[Z")
 
--- The user's roles and keys; omp's cycle: smol, default, slow.
+-- Sample roles and keys; omp's cycle: smol, default, slow.
 local user = { default = "anthropic/claude-opus-5-5", smol = "mistral/zai-glm-5-3:auto", slow = "anthropic/claude-opus-5-5:max" }
 local keys = { model_next = { "ctrl+p" }, model_prev = { "alt+p" }, thinking = { "shift+tab" } }
 local OPUS, GLM = "anthropic/claude-opus-5-5", "mistral/zai-glm-5-3"

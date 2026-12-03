@@ -11,8 +11,8 @@
 
 local C = require("./contracts")
 local Commands = require("./commands")
-local cache = require("../cache")
-local simul = require("../simul")
+local cache = require("./cache")
+local simul = require("./simul")
 local Links = require("./links")
 local Feed = require("./feed")
 local Cold = require("./cold")

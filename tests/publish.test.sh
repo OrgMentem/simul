@@ -1,5 +1,5 @@
 #!/bin/bash
-# The shell script of publish.channel (publish.luau) on real folders: the
+# The shell script of publish.channel (lib/publish.luau) on real folders: the
 # payload from stdin lands in attention.json with mode 600, in a folder made
 # mode 700 when it was not there (a folder that was there keeps its mode); the
 # old file is replaced whole; a failed write leaves no tmp file and exits 1; a

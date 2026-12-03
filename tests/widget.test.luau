@@ -4,7 +4,7 @@
 -- and click for an empty queue, a warm head, a cooling head, a cold or unknown
 -- cache and failed turns.
 local W = require("../lib/widget")
-local simul = require("../simul")
+local simul = require("../lib/simul")
 
 local T = require("./helpers/check")
 local check = T.check

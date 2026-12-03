@@ -2,7 +2,7 @@
 -- Run with: luau tests/merged.test.luau
 local M = require("../lib/merged")
 local WModel = require("../lib/wmodel")
-local simul = require("../simul")
+local simul = require("../lib/simul")
 local C = require("../lib/contracts")
 
 local T = require("./helpers/check")

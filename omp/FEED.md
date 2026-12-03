@@ -345,7 +345,7 @@ turn's plan, not this turn's progress.
 | `todo.phases_omitted` | B | `todo.phases` is `null` for one of those reasons; `progress` and `blocked` are still exact. | — |
 | `todo.blocked` | S[] | The blocked tasks' reasons, as `Progress.blocked` (≤ 8 lines of ≤ 160). | `Transcript.blocked(pane)` |
 
-### 4.5 Usage, cache, context (cache.luau)
+### 4.5 Usage, cache, context (lib/cache.luau)
 
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |

@@ -9,7 +9,7 @@ local T = require("./tests/focus_window.test")
 local native_require = require
 local function entry(tern)
 local function require(path)
- if path == "./publish" then return {channel=function() return {send=function(_,payload) table.insert(T.writes,payload) end} end,dir=function() return "/tmp/focus-window" end,read=function() return T.writes[#T.writes] end} end
+ if path == "./lib/publish" then return {channel=function() return {send=function(_,payload) table.insert(T.writes,payload) end} end,dir=function() return "/tmp/focus-window" end,read=function() return T.writes[#T.writes] end} end
  if path == "./lib/store" then return {get=function(_,key) return T.store[key] end} end
  return native_require(path)
 end

@@ -32,7 +32,7 @@ command("combined options: the start before omp, the overlay after", { worktree 
 command("spaces and single quotes in model and path are shell data", { worktree = true, model = "it's a role", thinking = "auto" }, "SIMUL_START_MODEL='it'\\''s a role' omp --config '/tmp/it'\\''s config.yml'", "/tmp/it's config.yml")
 command("shell substitutions in model remain quoted", { model = "$(touch /tmp/nope);model" }, "SIMUL_START_MODEL='$(touch /tmp/nope);model' omp")
 command("thinking also uses shell quoting", { thinking = "low; echo nope" }, "SIMUL_START_THINKING='low; echo nope' omp")
-check("the program of a start is still omp", require("../simul").program(StartOptions.command({ model = "slow", thinking = "low" })) == "omp")
+check("the program of a start is still omp", require("../lib/simul").program(StartOptions.command({ model = "slow", thinking = "low" })) == "omp")
 -- Without Simul's extension (its feed is optional) omp's own flags carry the choice.
 check("no extension: a role and a level go as omp's flags",
 	StartOptions.command({ worktree = true, model = "smol", thinking = "low" }, "/tmp/start.yml", true) == "omp --model smol --thinking low --config /tmp/start.yml")

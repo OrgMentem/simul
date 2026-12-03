@@ -64,7 +64,7 @@ local fake = {
 	},
 }
 
-local publish = require("../publish")
+local publish = require("../lib/publish")
 -- A module has its own globals: the fake goes where publish looks for `tern`.
 getfenv(publish.channel).tern = fake
 

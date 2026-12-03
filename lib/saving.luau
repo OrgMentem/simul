@@ -13,7 +13,7 @@
 -- An answer the card sends for the pane drops it (roster.luau `send_answer`):
 -- that answer's own flow takes over from the dialog the card shows.
 local C = require("./contracts")
-local simul = require("../simul")
+local simul = require("./simul")
 
 local Saving = {}
 

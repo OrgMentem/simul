@@ -1,6 +1,6 @@
 -- Prints the shell script of publish.channel (the `sh -c` argument), for
 -- tests/publish.test.sh.
-local publish = require("../../publish")
+local publish = require("../../lib/publish")
 
 local script = ""
 getfenv(publish.channel).tern = {

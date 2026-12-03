@@ -4,7 +4,7 @@
 local C = require("./contracts")
 local WModel = require("./wmodel")
 local Model = require("./model")
-local simul = require("../simul")
+local simul = require("./simul")
 local Kv = require("./kv")
 
 local M = {}

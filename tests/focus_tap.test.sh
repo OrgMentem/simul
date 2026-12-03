@@ -7,7 +7,6 @@ work=$(mktemp -d /tmp/focus-tap.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/config/simul" "$work/lib" "$work/tests/helpers"
 cp lib/*.luau "$work/lib/"
-cp cache.luau "$work/"
 cp tests/helpers/fake_ui.luau "$work/tests/helpers/"
 reg=$work/config/simul/spheres.json
 cat > "$reg" <<'JSON'

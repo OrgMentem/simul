@@ -2,7 +2,7 @@
 -- Run with: luau tests/wmodel.test.luau
 local C = require("../lib/contracts")
 local WModel = require("../lib/wmodel")
-local simul = require("../simul")
+local simul = require("../lib/simul")
 
 local T = require("./helpers/check")
 local check = T.check

@@ -5,7 +5,7 @@ local Idle = require("../lib/idle")
 local Snooze = require("../lib/snooze")
 local Cold = require("../lib/cold")
 local Model = require("../lib/model")
-local cache = require("../cache")
+local cache = require("../lib/cache")
 local T = require("./helpers/check")
 local check = T.check
 

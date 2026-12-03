@@ -3,7 +3,7 @@ local B = require("../lib/spheres_editor")
 local Store = require("../lib/spheres_file")
 local U = require("../lib/ui")
 local Fake = require("./helpers/fake_ui")
-local simul = require("../simul")
+local simul = require("../lib/simul")
 U.use(Fake.ui)
 local raw = '{"version":2,"owner":"tools","spheres":[{"name":"oss","auto_adds":[{"kind":"folder","value":"~/repos/one"},{"kind":"folder","value":"~/repos/two"}]},{"name":"dev","projects_folder":"~/dev"}],"editors":{"simul":{"seeded":1,"last":"oss"}}}'
 local writes = 0

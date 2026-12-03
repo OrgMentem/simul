@@ -3,7 +3,7 @@ local RP = require("../lib/repo_projects")
 local Spheres = require("../lib/spheres")
 local Store = require("../lib/spheres_file")
 local J = require("../lib/ojson")
-local Simul = require("../simul")
+local Simul = require("../lib/simul")
 local T = require("./helpers/check")
 local check = T.check
 

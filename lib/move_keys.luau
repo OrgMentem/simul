@@ -3,7 +3,7 @@
 local Kv = require("./kv")
 local C = require("./contracts")
 local Model = require("./model")
-local Simul = require("../simul")
+local Simul = require("./simul")
 local Places = require("./places")
 local Keys = {}
 function Keys.canon(path)

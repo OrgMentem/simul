@@ -2,7 +2,7 @@
 -- The real poll's sphere/focus step, with injected files, then its consumers.
 local F = require("../lib/focus")
 local Spheres = require("../lib/spheres")
-local simul = require("../simul")
+local simul = require("../lib/simul")
 local W = require("../lib/wmodel")
 local Model = require("../lib/model")
 local json = { null = newproxy(), array = function(t) return t or {} end }

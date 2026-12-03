@@ -9,7 +9,7 @@
 --
 -- Pure: the file calls come in as `Fs` (tern.fs's exists and list).
 
-local Cache = require("../cache")
+local Cache = require("./cache")
 
 local Walk = {}
 

@@ -54,9 +54,9 @@ if tern.runtime.os == "ios" then
 	return
 end
 
-local cache = require("./cache")
-local publish = require("./publish")
-local simul = require("./simul")
+local cache = require("./lib/cache")
+local publish = require("./lib/publish")
+local simul = require("./lib/simul")
 -- The fixture (2,300 lines) compiles only for a fixture run; the stub answers
 -- `enabled`, the only field read outside one.
 local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FIXTURE") == "1"

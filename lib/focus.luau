@@ -72,8 +72,8 @@
 -- | 34 | marker jump, window.luau:2651 | view | Marker positions refer to the visible queue. |
 -- | 35 | recent/back jumps, window.luau:2668; history commands | view | History stays raw; target selection respects focus. |
 -- | 36 | jump after dismiss, window.luau:2737 | view | Dismiss never jumps to a hidden successor. |
--- | 37 | export queue/active, simul.luau:1697,1789; window.luau:1785 | view | The bar lists the lease holder's visible queue only. |
--- | 38 | lease n, window.luau:1786,1793; simul.luau:1891 | view | Hidden queues cannot win over visible work. |
+-- | 37 | export queue/active, lib/simul.luau:1697,1789; window.luau:1785 | view | The bar lists the lease holder's visible queue only. |
+-- | 38 | lease n, window.luau:1786,1793; lib/simul.luau:1891 | view | Hidden queues cannot win over visible work. |
 -- | 39 | export elsewhere, window.luau:1785; simul.queue_key | raw | Count own hidden needs once by subtracting visible needs. |
 -- | 40 | list/queue transport and keys, lib/wmodel.luau:364,556; lib/model.luau:554 | raw | Rosters must retain hidden agents and their metadata. |
 -- | 41 | merged lists/owner routes, window.luau:640,683; lib/wmodel.luau:708 | raw | A later roster view can reveal every original agent. |
@@ -108,7 +108,7 @@
 -- | 70 | roster jump_to/reveal alignment, roster.luau:432,4110 | view | A delayed click cannot reveal an excluded target. |
 -- | 71 | root_class/new readiness, roster.luau:5346; lib/v_new.luau:456 | view | Derived classes and readiness use the drawn list. |
 -- | 72 | ctx_of, roster.luau:507 | view | All views receive a cached focus-only list; raw work uses roster.list. |
--- | 73 | publish.channel, window.luau:193; publish.luau:77 | raw | Atomic delivery and heartbeat never depend on visibility. |
+-- | 73 | publish.channel, window.luau:193; lib/publish.luau:77 | raw | Atomic delivery and heartbeat never depend on visibility. |
 -- | 74 | Hammerspoon read_state/go, connectors/hammerspoon/simul.lua:131,166 | view | Existing reader consumes the filtered export unchanged. |
 -- | 75 | SketchyBar jq, connectors/sketchybar/plugins/simul.sh:121 | view | Existing reader consumes the filtered export unchanged. |
 -- | 76 | Crew.sync/crew_active, roster.luau:508,808,1250 | view | Active input follows the projected crew, not a hidden raw member. |

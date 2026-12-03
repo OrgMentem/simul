@@ -52,7 +52,7 @@ local ViewState = require("./lib/view_state")
 local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FIXTURE") == "1"
 	then require("./prototype/fixture")
 	else { enabled = false } :: any
-local simul = require("./simul")
+local simul = require("./lib/simul")
 -- The fixture's /work folders have canned commands (lib/run_layer.luau).
 if fixture.enabled then require("./lib/run_layer").fixture = fixture.run_commands end
 

@@ -3,7 +3,7 @@ local Keys = require("../lib/move_keys")
 local Kv = require("../lib/kv")
 local Restart = require("../lib/restart")
 local Window = require("../lib/folder_move_window")
-local Simul = require("../simul")
+local Simul = require("../lib/simul")
 local Spheres = require("../lib/spheres")
 
 local FROM, TO, PROFILE = "/tmp/one", "/tmp/projects/one", "/tmp/profile"

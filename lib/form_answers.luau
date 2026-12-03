@@ -23,7 +23,7 @@
 local C = require("./contracts")
 local Ask = require("./ask")
 local Form = require("./form")
-local simul = require("../simul")
+local simul = require("./simul")
 
 local FormAnswers = {}
 

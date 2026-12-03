@@ -9,7 +9,7 @@
 -- (lib/v_prompt.luau) instead.
 local C = require("./contracts")
 local U = require("./ui")
-local simul = require("../simul")
+local simul = require("./simul")
 
 local Marks = {}
 

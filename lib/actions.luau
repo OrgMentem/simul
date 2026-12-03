@@ -28,7 +28,7 @@ local Feed = require("./feed")
 local Model = require("./model")
 local Spill = require("./spill")
 local StartOptions = require("./start_options")
-local simul = require("../simul")
+local simul = require("./simul")
 
 local Actions = {}
 

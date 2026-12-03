@@ -10,7 +10,7 @@ local T = require("./tests/helpers/parked_window_cases")
 local native_require = require
 local function entry(tern)
 local function require(path)
- if path == "./publish" then return {channel=function() return {send=function() end} end,dir=function() return "/tmp/parked-window" end,read=function() return nil end} end
+ if path == "./lib/publish" then return {channel=function() return {send=function() end} end,dir=function() return "/tmp/parked-window" end,read=function() return nil end} end
  if path == "./lib/store" then return {get=function() return nil end} end
  return native_require(path)
 end

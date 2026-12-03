@@ -72,14 +72,14 @@ local Transcript = require("./lib/transcript")
 local Feed = require("./lib/feed")
 local Links = require("./lib/links")
 local ColdCatalog = require("./lib/cold_catalog")
-local cache = require("./cache")
+local cache = require("./lib/cache")
 local Past = require("./lib/past")
 local Layers = require("./lib/layers")
 local Layout = require("./lib/layout")
 local Probe = require("./lib/probe")
 local Inspect = require("./lib/inspect")
-local publish = require("./publish")
-local simul = require("./simul")
+local publish = require("./lib/publish")
+local simul = require("./lib/simul")
 -- Separate repair guards from the roster's writes in this VM. In particular,
 -- fencing a host request acknowledgement must not fence the block's request.
 local host_api = { kv = tern.kv, fs = tern.fs, json = tern.json, plugin = tern.plugin }

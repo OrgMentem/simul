@@ -96,7 +96,7 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   real-config cases only when the config file exists. The gate does not run
   the startup probes.
 
-For editor type checks of `window.luau`, `host.luau`, and `publish.luau`,
+For editor type checks of `window.luau`, `host.luau`, and `lib/publish.luau`,
 run `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
 
 ## Build the documentation

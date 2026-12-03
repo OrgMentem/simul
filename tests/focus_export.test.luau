@@ -1,5 +1,5 @@
 --!nonstrict
-local simul = require("../simul")
+local simul = require("../lib/simul")
 local C = require("../lib/contracts")
 local json = {null=newproxy(), array=function(t) return t or {} end}
 local function equal(a,b)

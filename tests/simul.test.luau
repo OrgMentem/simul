@@ -1,6 +1,6 @@
 -- Run with: luau tests/simul.test.luau
-local simul = require("../simul")
-local cache = require("../cache")
+local simul = require("../lib/simul")
+local cache = require("../lib/cache")
 
 local T = require("./helpers/check")
 local check = T.check

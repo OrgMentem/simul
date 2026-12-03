@@ -22,8 +22,8 @@
 -- built in `update` (a formatter has 4 ms and is cached per input;
 -- `tern.chrome.refresh` redraws it on a change).
 
-local cache = require("../cache")
-local simul = require("../simul")
+local cache = require("./cache")
+local simul = require("./simul")
 local Model = require("./model")
 
 local W = {}

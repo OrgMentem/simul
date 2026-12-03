@@ -139,7 +139,7 @@ r.list.focus={mode="Personal",view=nil,mapped={"pim"},how="mode"}; refresh()
 r.settings.follow_focus=true; Search.current(r,sample.now)
 check("back on ends Choose and follows the mapped spheres before the next poll",r.focus_override==nil and r.focus_view.kind=="follow" and table.concat(r.focus_view.spheres,",")=="pim")
 check("on: Follow Focus is a part again",table.concat((FC.parts(r.focus_view)),",")=="follow,all,choose")
-local simul = require("../simul")
+local simul = require("../lib/simul")
 check("follow_focus is on by default; a stored false and a toggle turn it off",simul.settings(nil).follow_focus==true and simul.settings({}).follow_focus==true
 	and simul.settings({follow_focus=false}).follow_focus==false and simul.toggle(simul.settings({}),"follow_focus").follow_focus==false)
 

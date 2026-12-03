@@ -2,7 +2,7 @@
 local F = require("../lib/focus")
 local Spheres = require("../lib/spheres")
 local W = require("../lib/wmodel")
-local R = require("../simul")
+local R = require("../lib/simul")
 local T = { commands = {}, events = {}, store = {}, writes = {}, jumps = {}, notices = 0, sounds = 0 }
 local noop = function() end
 T.tern = {

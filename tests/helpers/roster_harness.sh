@@ -11,7 +11,7 @@ trap 'rm -rf "$copy"' EXIT
 mkdir -p "$copy/lib" "$copy/tests/helpers" "$copy/tests/samples"
 cp tests/helpers/*.luau "$copy/tests/helpers/"
 cp tests/samples/*.luau "$copy/tests/samples/"
-for file in lib/*.luau simul.luau cache.luau roster.luau; do
+for file in lib/*.luau roster.luau; do
   case "$file" in lib/*) runtime='../tests/helpers/focus_runtime';; *) runtime='./tests/helpers/focus_runtime';; esac
   { printf 'setfenv(1, setmetatable({tern = require("%s").tern}, {__index = getfenv()}))\n' "$runtime"; cat "$file"; } > "$copy/$file"
 done

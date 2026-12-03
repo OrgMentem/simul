@@ -7,7 +7,7 @@
 -- reach your config's `default`, and Tern runs a pane's command again with
 -- `--restore` after a restart, which with either flag put the session back on
 -- its first model and level (probed 2026-11-28).
-local simul = require("../simul")
+local simul = require("./simul")
 
 local StartOptions = {}
 

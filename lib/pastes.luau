@@ -23,7 +23,7 @@ local C = require("./contracts")
 local TextEdit = require("./textedit")
 local U = require("./ui")
 local Spill = require("./spill")
-local simul = require("../simul")
+local simul = require("./simul")
 
 local Pastes = {}
 

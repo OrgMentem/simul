@@ -9,7 +9,7 @@
 -- Callers: prototype/fixture.luau (`dir`, `sessions`, `specs`, `adjust`),
 -- prototype/focus/run (the spheres file).
 
-local simul = require("../../simul")
+local simul = require("../../lib/simul")
 
 local Cases = {}
 

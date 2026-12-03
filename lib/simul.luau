@@ -4,8 +4,8 @@
 -- reports and acts on the answers.
 
 local cache = require("./cache")
-local Contracts = require("./lib/contracts")
-local Links = require("./lib/links")
+local Contracts = require("./contracts")
+local Links = require("./links")
 
 local simul = {}
 
@@ -1228,8 +1228,8 @@ function simul.settings(raw: any): Settings
 	if type(raw) ~= "table" then
 		return out
 	end
-	out.return_key = require("./lib/return_key").read(raw.return_key)
-	out.project_root = require("./lib/new_folder").read_setting(raw.project_root)
+	out.return_key = require("./return_key").read(raw.return_key)
+	out.project_root = require("./new_folder").read_setting(raw.project_root)
 	out.palette = Contracts.read_choice("palette", raw.palette)
 	out.snooze_alert = Contracts.read_choice("snooze_alert", raw.snooze_alert)
 	out.snooze_return = Contracts.read_choice("snooze_return", raw.snooze_return)

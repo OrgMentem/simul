@@ -1,7 +1,7 @@
 --!nonstrict
 -- The checks of tests/bar_markers.test.sh, which runs window.luau with the
 -- fake `tern` below. No real Tern call is made.
-local R = require("../simul")
+local R = require("../lib/simul")
 local T = { commands = {}, events = {}, store = {}, files = {}, revealed = {}, crossed = {}, toasts = {} }
 local noop = function() end
 T.tern = {

@@ -1,5 +1,5 @@
 -- Pane restart mechanics shared by ordinary restarts and folder moves.
-local Simul = require("../simul")
+local Simul = require("./simul")
 local Kv = require("./kv")
 local Moves = require("./moves")
 local Feed = require("./feed")

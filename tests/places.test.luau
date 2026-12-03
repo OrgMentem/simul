@@ -5,7 +5,7 @@
 -- showed a pane. The file checks are a fake machine.
 local C = require("../lib/contracts")
 local Places = require("../lib/places")
-local simul = require("../simul")
+local simul = require("../lib/simul")
 
 local T = require("./helpers/check")
 local check = T.check

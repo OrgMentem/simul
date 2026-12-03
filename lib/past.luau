@@ -28,7 +28,7 @@
 -- Pure: no `tern` call. The host and the roster pass `tern.json.decode` in.
 
 local C = require("./contracts")
-local Cache = require("../cache")
+local Cache = require("./cache")
 
 local Past = {}
 

@@ -1,6 +1,6 @@
 -- Prints, for each hostile word, its bytes as a printf format (octal escapes)
 -- (after a `w`) and simul.shell_quote of it, space-separated, for tests/shell-quote.test.sh.
-local simul = require("../../simul")
+local simul = require("../../lib/simul")
 
 local words = {
 	"it's",

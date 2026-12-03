@@ -1130,7 +1130,7 @@ function cappedPhases(phases: TodoPhase[]): TodoPhase[] | null {
 	}));
 }
 
-// Cache (cache.luau) -------------------------------------------------------
+// Cache (lib/cache.luau) -------------------------------------------------------
 
 // cache.measured: the lifetime a `usage.cttl` table says the request wrote;
 // both lifetimes at once take the shorter.

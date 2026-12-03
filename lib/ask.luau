@@ -115,7 +115,7 @@
 -- (text role omp.ask.note "Note for <label>", editor, Keep and Save).
 
 local C = require("./contracts")
-local simul = require("../simul")
+local simul = require("./simul")
 local Progress = require("./progress")
 
 local Ask = {}

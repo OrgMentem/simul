@@ -245,6 +245,36 @@ function Cases.run(R)
 		H.values.folder_move_inventory_v1 = nil
 	end
 
+	-- Tern can report a cwd through /private/tmp while the sphere file
+	-- expands its projects folder through /tmp, or the other way around.
+	do
+		local saved_view = Editor.view
+		local home = "/tmp/simul-folder-alias"
+		local physical = "/private" .. home
+		local root = physical .. "/@alpha/kiln"
+		H.files[root .. "/.git"] = ""
+		local aliased = R.init(H.cx, nil)
+		local scene = table.clone(sample.list)
+		local agent = table.clone(scene.agents[1])
+		agent.project, agent.cwd, agent.home = "kiln-alias", root .. "/docs", nil
+		scene.agents, scene.places = { agent }, {}
+		R.adopt(aliased, scene, os.time())
+		for _, spelling in { home, physical } do
+			local reg = Spheres.read([[
+				{"version":2,"spheres":[{"name":"alpha","projects_folder":"~/@alpha"}],
+				"placements":{"~/@alpha/kiln":"alpha"}}
+			]], spelling)
+			Editor.view = function() return { reg = reg } end
+			aliased.ui.page = { name = "kiln-alias" }
+			local check = Page.render(R.ctx(aliased))
+			has(check, "Show 1 passing")
+			assert(not string.find(Fake.text(check), "Move folder to", 1, true), "an alias must not offer a move inside its own projects folder")
+			R.perform(aliased, "page-pass", nil, nil, nil)
+			has(Page.render(R.ctx(aliased)), "Its folder is in the projects folder of alpha")
+		end
+		Editor.view = saved_view
+	end
+
 	-- The public view reads the plan from kv, where Tern protects decoded
 	-- JSON tables, including every array and record nested in the plan.
 	do

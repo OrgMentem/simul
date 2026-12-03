@@ -35,6 +35,7 @@ link=$home/links/kiln
 spheres=$config/simul/spheres.json
 moves=$state/simul/moves
 started=0
+post_check_missing=0
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 case ${SIMUL_E2E_CASE:-all} in
@@ -369,9 +370,15 @@ show_preview() {
 	fi
 	wait_for "$sphere move check" 10 contains "Its folder is outside the projects folder of $sphere"
 	shot "$label-check"
-	t click '.ar-mv-check .ar-btn:first-child'
+	t ctl tree '.ar-mv-check .ar-btn' >"$artifacts/$label-buttons.json"
+	local x y
+	read -r x y < <(jq -er '.nodes[] | select((.text // "") | startswith("Move folder to ")) | .rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"' "$artifacts/$label-buttons.json") ||
+		fail 'Could not locate the Move folder button'
+	t ctl click "$x" "$y" >/dev/null
 	wait_for 'move sheet' 8 visible '.ar-mv-body'
 	wait_for 'confirmable plan with one idle agent' 15 visible "$primary"
+	grep -Fx "$(printf 'bun\tplan\t%s\t%s\t%s\t%s' "$home" "$config" "$moves" "$profile")" "$root/invocations" >/dev/null ||
+		fail 'The UI planner did not use the isolated move helper'
 	shot "$label-preview"
 	for text in 'Stop 1 agent and move folder?' 'Simul changes' 'omp sessions and history' 'spheres.json' 'worktree' 'git remote' 'links/kiln' 'Left for you'; do
 		grep -F "$text" "$artifacts/$label-preview.txt" >/dev/null || fail "Move preview does not show: $text"
@@ -450,9 +457,13 @@ verify_pane() {
 
 check_after() {
 	local label=$1 to=$2
-	wait_for 'project checks after the move' 8 contains 'Its folder is in the projects folder of '
-	t ctl tree '.ar-pg-side' >"$artifacts/$label-folders.json"
-	jq -e --arg to "$to" 'any(.. | objects; ((.text? // "")|sub("^/tmp/";"/private/tmp/")) == $to)' "$artifacts/$label-folders.json" >/dev/null ||
+	wait_for 'project checks after the move' 10 contains 'Allow .envrc again: direnv allow'
+	if ! t text | grep -E '(^Show [0-9]+ passing$|^Its folder is in the projects folder of )' >/dev/null; then
+		echo "$label: the page does not show a passing folder check" >&2
+		post_check_missing=1
+	fi
+	t ctl tree '.ar-pg-side .ar-pg-sn' >"$artifacts/$label-folders.json"
+	jq -e --arg to "$to" 'any(.. | objects; ((.text? // "")|sub("^/tmp/";"/private/tmp/")) as $path | $path == $to or $path == ($to + "/docs"))' "$artifacts/$label-folders.json" >/dev/null ||
 		fail 'The Folders card does not name the new path'
 	shot "$label-after"
 	if grep -E 'did not change|Simul could not restore|could not verify the folder move' "$artifacts/$label-after.txt"; then
@@ -621,3 +632,4 @@ readlink "$link" >"$artifacts/06-link-after.txt"
 cmp "$artifacts/06-repairs-before.txt" "$artifacts/06-repairs-after.txt" &&
 	cmp "$artifacts/06-link-before.txt" "$artifacts/06-link-after.txt" || fail 'The unknown outcome changed a repair target'
 if agent_here "$source/docs"; then fail 'Simul resumed omp after an unknown move outcome'; fi
+[ "$post_check_missing" = 0 ] || fail 'The project page omitted a passing folder check'

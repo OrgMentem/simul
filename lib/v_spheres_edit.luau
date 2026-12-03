@@ -162,7 +162,7 @@ local function card_node(st, ctx, card, label)
 	local root = card.primary or Move.root(st.snap.reg, card.root or card.path)
 	local offer = Move.eligible(st.snap.reg, root)
 	if offer then
-		table.insert(head, U.ibutton("folder-move", "lightbulb", "Its folder can move to " .. Spheres.short(offer.to, st.home),
+		table.insert(head, U.ibutton("folder-move", "lightbulb", "Its folder can move to " .. Move.short(offer.to, st.home),
 			"page-move-at=" .. #project.name .. ":" .. project.name .. offer.from, "sph-bulb ar-mv-bulb"))
 	end
 	if dest then

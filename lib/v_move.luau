@@ -90,8 +90,20 @@ local SEARCHED = {
 	"A file elsewhere can still name the folder.",
 }
 
+function V.short(path, home)
+	return S.short(canon(path), canon(home))
+end
+
 local function shortener(home)
-	return function(path) return S.short(path, home) end
+	local normalized = canon(home)
+	return function(path) return S.short(canon(path), normalized) end
+end
+
+-- Preserve the configured spelling for the coordinator, but compare
+-- both sides in the same path form the project page uses.
+local function projects_folder(sphere, home)
+	local folder = S.projects_folder(sphere, home)
+	return folder, if folder then canon(folder) else nil
 end
 local function parent(path) return string.match(path, "^(.*)/[^/]+$") end
 local function title(s) return (string.gsub(string.gsub(s or "Agent", "^[^%w]+", ""), "^%u[%u%d]*:%s*", "")) end
@@ -161,8 +173,9 @@ function V.eligible(reg, cwd)
 	if type(placement) ~= "string" then return nil end
 	for _, sphere in reg.spheres do
 		if sphere.name ~= placement then continue end
-		local home = S.projects_folder(sphere, reg.home)
-		if not home or S.under(canon(from), canon(home)) or S.under(canon(home), canon(from)) then return nil end
+		local home, normalized_home = projects_folder(sphere, reg.home)
+		local source = canon(from)
+		if not home or S.under(source, normalized_home) or S.under(normalized_home, source) then return nil end
 		local to = home .. "/" .. (string.match(from, "[^/]+$") or "")
 		return { from = from, to = to, sphere = sphere.name, home = home }
 	end
@@ -391,7 +404,7 @@ function V.checks(reg, cwd, project)
 	end
 	if not offer then
 		for _, sphere in reg and reg.spheres or {} do
-			local home = S.projects_folder(sphere, reg.home)
+			local _, home = projects_folder(sphere, reg.home)
 			if home and S.under(cwd, home) then
 				table.insert(out, { id = "folder", ok = true, text = "Its folder is in the projects folder of " .. sphere.name, fixes = {} }); break
 			end

@@ -1,5 +1,11 @@
 # Simul changelog
 
+## Changes in 0.325.4
+
+- **The spheres tour shows what it points at.** On a phone, its card covered
+  a chip near the bottom of the board. Each step now scrolls its chip or
+  button to the top, above the card.
+
 ## Changes in 0.325.3
 
 - **The ⓘ in Edit spheres opens again.** Its box opened below the screen;

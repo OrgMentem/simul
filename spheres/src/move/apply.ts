@@ -283,7 +283,8 @@ function applyLink(change: LinkChange, at: (p: string) => string) {
 
 export function validatedPlan(value: unknown): Plan {
 	const p = value as Plan;
-	if (!p || p.version !== 1 || typeof p.id !== "string" || !path.isAbsolute(p.from) || !path.isAbsolute(p.to) || p.id !== digest(p))
+	if (!p || p.version !== 1 || typeof p.id !== "string" || !path.isAbsolute(p.from) || !path.isAbsolute(p.to) ||
+		!Array.isArray(p.change_projects) || p.id !== digest(p))
 		throw new Error("The move plan has a different consent digest");
 	return p;
 }

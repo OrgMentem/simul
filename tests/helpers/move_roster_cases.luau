@@ -95,7 +95,10 @@ function Cases.run(R)
 	r.plan = { changes = {{ id = "link", kind = "link", path = "/tmp/link" },
 		{ id = "wt", kind = "worktree", path = "/work/ledger-test" }},
 		manual = {{ id = "venv", kind = "venv", file = "/tmp/.venv", todo = "Make the Python environment .venv again", why = "Old folder" }},
-		found = {{ file = "/tmp/config", lines = 2 }}, searched = { complete = false },
+		found = {{ file = "/tmp/config", lines = 2 }}, searched = {
+			complete = false, unreadable = {"/test/.viminfo"}, timed_out = {"/test/.config", "/work/other-checkout"},
+			incomplete = {"/test/.viminfo", "/test/.config", "/work/other-checkout", "/private/agents"},
+		},
 		sync = {{ service = "Syncthing", root = "/work", ["end"] = "out", devices = 1 },
 			{ service = "Syncthing", root = "/acme", ["end"] = "into", devices = 2, size = 1.4e9 }},
 	}
@@ -107,7 +110,15 @@ function Cases.run(R)
 	has(preview, "Simul changes")
 	has(preview, "Left for you")
 	has(preview, "2 lines")
-	has(preview, "Simul could not finish searching all folders.")
+	has(preview, "Simul could not read ~/.viminfo")
+	has(preview, "Simul did not finish searching ~/.config and 1 more")
+	has(preview, "Simul could not check /private/agents")
+	assert(not string.find(Fake.text(preview), "/work/other-checkout", 1, true))
+	has_button(Fake.by_key(preview, "info-move-searched"), "i", "info=move-searched")
+	tap("info", "move-searched")
+	local tip = Fake.by_key(Fake.by_key(sheet(), "info-move-searched"), "pop")
+	for _, path in {"~/.viminfo", "~/.config", "/work/other-checkout", "/private/agents"} do has(tip, path) end
+	tap("info", "move-searched")
 	has(preview, "Stop Dev server yourself")
 	has(preview, "Start it again in " .. to .. "/api")
 	assert(not string.find(Fake.text(preview), "Simul stops it", 1, true))
@@ -172,6 +183,8 @@ function Cases.run(R)
 	r.phase, state.active = "finished", nil
 	r.failed = {{ id = "link", why = "It changed" }, { id = "wt", why = "The worktree changed" }}
 	r.check = Search.merge(r, { found = {}, manual = r.plan.manual, searched = { complete = false,
+		unreadable = {"/test/.viminfo", "/test/.kube/config", "/test/bin/start", "/test/.config/private"}, timed_out = {"/tmp"},
+		incomplete = {"/tmp", "/test/.viminfo", "/test/.kube/config", "/test/bin/start", "/test/.config/private"},
 		coverage = {{ root = "/tmp", complete = false }, { root = "/work", complete = true }} } })
 	Move.poll(roster, on_move)
 	assert(undos == 1 and Move.page_path(roster.ui.page, from) == to)
@@ -180,7 +193,12 @@ function Cases.run(R)
 	local after = page()
 	has(after, "Simul did not change /tmp/link")
 	has(after, "git worktree repair did not change /work/ledger-test")
-	has(after, "Simul could not finish searching all folders.")
+	has(after, "Simul did not finish searching /tmp")
+	has(after, "Simul could not read 4 items")
+	assert(not string.find(Fake.text(after), "~/.config/private", 1, true))
+	tap("info", "move-searched-move")
+	local after_tip = Fake.by_key(Fake.by_key(page(), "info-move-searched-move"), "pop")
+	for _, path in {"~/.viminfo", "~/.kube/config", "~/bin/start", "~/.config/private", "/tmp"} do has(after_tip, path) end
 	has(after, "Make the Python environment .venv again")
 	has(after, "1 file still names " .. from)
 	has(after, "Its folder is in the projects folder of acme")

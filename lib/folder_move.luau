@@ -69,24 +69,61 @@ local function encode(value, parts)
 	end
 end
 
-local function signature(r, permit_idle, hash)
+local function estimate(cost)
+	local text = if type(cost) == "table" then cost.text else cost
+	if type(text) ~= "string" then return "other", nil end
+	if text == "cold" then return "dollars", 0 end
+	local dollars = text:match("^%+?%$(%d+%.?%d*)$")
+	if dollars then return "dollars", tonumber(dollars) end
+	local number, suffix = text:match("^(%d+%.?%d*)([KM]?)$")
+	if number then return "tokens", tonumber(number) * (if suffix == "M" then 1000000 elseif suffix == "K" then 1000 else 1) end
+	return "other", text
+end
+
+local function cost_anchors(agents)
+	local costs = {}
+	for _, a in agents do costs[tostring(a.pane)] = a.cost end
+	return costs
+end
+
+local function costs_changed(agents, approved)
+	for _, a in agents do
+		local kind, old = estimate(approved[tostring(a.pane)])
+		local fresh_kind, fresh = estimate(a.cost)
+		if kind ~= fresh_kind then return true end
+		if kind == "other" then
+			if old ~= fresh then return true end
+		elseif math.abs(fresh - old) > math.max(old * 0.10, if kind == "dollars" then 0.10 else 1000) then
+			return true
+		end
+	end
+	return false
+end
+
+local function signature(r, permit_idle, hash, approved)
 	local agents, runs, shells = array_copy(r.agents), array_copy(r.runs), array_copy(r.shells)
-	table.sort(agents, function(a, b) return a.pane < b.pane end)
-	table.sort(runs, function(a, b) return a.owner .. a.id < b.owner .. b.id end)
-	table.sort(shells, function(a, b) return a.pane < b.pane end)
+	local function pane_order(a, b) return if a.pane == b.pane then a.owner < b.owner else a.pane < b.pane end
+	table.sort(agents, pane_order)
+	table.sort(runs, function(a, b) return if a.owner == b.owner then a.id < b.id else a.owner < b.owner end)
+	table.sort(shells, pane_order)
 	local parts = {}
-	encode({ r.plan.id, r.from, r.to, r.sphere, r.home, r.projects, r.project_rows, r.blocker }, parts)
+	-- The CLI id already covers the roots that contributed actual edits.
+	-- The full roster's search inventory is not a move operand.
+	encode({ r.plan.id, r.from, r.to, r.sphere, r.home, r.key_image and r.key_image.rows, r.blocker }, parts)
 	encode("agents", parts)
 	for _, a in agents do
+		local cost = a.cost
+		if approved then cost = approved[tostring(a.pane)] end
+		local unit, value = estimate(cost)
 		encode({ a.pane, a.owner, a.session, a.file, a.profile, a.pid, a.started,
 			a.cwd, a.cwd_id, a.kind, a.argv, a.executable, a.shell, a.shell_cwd,
 			if permit_idle and a.state == "idle" then permit_idle[tostring(a.pane)] or a.state else a.state,
-			a.cost, a.title }, parts)
+			unit, value }, parts)
 	end
 	encode("runs", parts)
 	for _, run in runs do encode({ run.id, run.owner, run.pane, run.cwd, run.key, run.label, run.cmd }, parts) end
 	encode("shells", parts)
-	for _, shell in shells do encode({ shell.pane, shell.owner, shell.cwd, shell.program }, parts) end
+	for _, shell in shells do encode({ shell.pane, shell.owner, shell.cwd }, parts) end
 	return hash(table.concat(parts))
 end
 
@@ -279,6 +316,7 @@ function Move.new(io)
 	local function sheet(r, message)
 		r.phase, r.generation, r.message = "planned", io.id(), message
 		r.id, r.waiting, r.deadline = nil, nil, nil
+		r.cost_anchor = nil
 		r.failed, r.done = {}, {}
 		view.active, view.sheet = nil, r
 		save()
@@ -440,7 +478,9 @@ function Move.new(io)
 						elseif fresh.settled[pane] and a.state ~= "idle" then reversal = true end
 					end
 				end
-				if reversal or fresh.error or signature(fresh, allowed, io.hash) ~= r.digest then
+				local approved = r.cost_anchor or cost_anchors(r.agents)
+				if reversal or fresh.error or costs_changed(fresh.agents, approved)
+					or signature(fresh, allowed, io.hash, approved) ~= r.digest then
 					sheet(fresh, fresh.error or "The move plan changed. Review it again.")
 					return
 				end
@@ -451,9 +491,8 @@ function Move.new(io)
 				if action == "wait" or working then
 					if r.phase ~= "waiting" then
 						fresh.phase, fresh.generation, fresh.waiting = "waiting", io.id(), stages(fresh)
-					else
-						fresh.digest = r.digest
 					end
+					fresh.digest, fresh.cost_anchor = r.digest, approved
 					view.sheet, view.active = nil, fresh
 					save(); return
 				end
@@ -487,8 +526,7 @@ function Move.new(io)
 			for _, k in { "from", "to", "sphere", "home", "project", "projects", "project_rows" } do fresh[k] = offer[k] end
 			fresh.key_image = offer.key_image
 			if (waiting or action == "open") and offer.costs ~= nil then fresh.costs = offer.costs end
-			if action ~= "open" and (not same_destination(r, fresh)
-				or not Kv.equal(r.projects, fresh.projects) or not Kv.equal(r.project_rows, fresh.project_rows)) then
+			if action ~= "open" and not same_destination(r, fresh) then
 				fresh.plan, fresh.digest = nil, nil
 				sheet(fresh, "The move plan changed. Review it again.")
 				action = "open"

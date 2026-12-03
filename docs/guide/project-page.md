@@ -109,9 +109,10 @@ Open **Where Simul searched** with ⓘ to see the scope. Simul checks the
 project folder and known projects' manifests, remotes and links. It also
 checks `~/.config`, `~/Library/LaunchAgents`, Syncthing and Obsidian
 settings, the chezmoi source folder, `~/.omp/agent`, `~/bin`, your dotfiles
-and your crontab. It skips history, caches, backups and generated files
-such as builds and environments. If Simul cannot finish the search, it says
-so in the sheet. Files elsewhere can still name the old path.
+and your crontab. It skips history, logs, databases, session stores,
+caches, backups, binary files, inactive app releases and generated files
+such as builds and environments. If Simul cannot read a file or finish a
+folder, the sheet names it. Files elsewhere can still name the old path.
 
 ##### While Simul waits
 

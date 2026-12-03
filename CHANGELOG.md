@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.324.1
+
+- **Move folder works while other agents work.** The sheet asked
+  **Review it again** on each confirm when other projects' agents
+  started or stopped, or when the search found other files. Now it
+  asks again only when what Simul changes is different.
+- **The search for the old path finishes sooner.** It skips logs,
+  databases, session stores, caches, binary files and inactive app
+  releases. The sheet names a file that it could not read and a folder
+  that it did not finish.
+
 ## Changes in 0.324.0
 
 - **Move a project folder into its sphere's projects folder.** Open

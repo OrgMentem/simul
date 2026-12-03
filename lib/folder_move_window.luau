@@ -711,11 +711,13 @@ local io = {
 			if r.owner and (not live_projects or os.time() - (live_projects.at or 0) > 20) then
 				return done(nil, "Simul cannot verify the current project list")
 			end
-			local project = r.project
+			local project
 			for _, row in live_projects and live_projects.rows or {} do
-				if canon(row.cwd) == canon(r.from) then project = row.name; break end
+				if canon(row.cwd) ~= canon(r.from) then continue end
+				if row.name == r.project then project = row.name; break end
+				if not project or row.name < project then project = row.name end
 			end
-			context.project = project
+			context.project = project or r.project
 			context.projects = (live_projects and live_projects.projects) or r.projects
 			context.project_rows = (live_projects and live_projects.rows) or r.project_rows
 			context.costs = if live_projects then live_projects.costs or {} else r.costs

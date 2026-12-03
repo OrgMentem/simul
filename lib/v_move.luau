@@ -114,7 +114,7 @@ function V.poll(roster, on_move, context)
 end
 
 local SEARCHED = {
-	"Simul searched ~/.config, ~/Library/LaunchAgents, Syncthing's and Obsidian's settings, ~/.local/share/chezmoi, ~/.omp/agent, ~/bin, your dotfiles and crontab, your other projects' manifests, remotes and links, and the folder itself.",
+	"Simul looks in ~/.config, ~/Library/LaunchAgents, Syncthing's and Obsidian's settings, ~/.local/share/chezmoi, ~/.omp/agent, ~/bin, your dotfiles and crontab, your other projects' manifests, remotes and links, and the folder itself.",
 	"It leaves out history that keeps the old path (logs, caches, backups, .git, omp's sessions) and what tools make in the folder: node_modules, environments and builds.",
 	"A file elsewhere can still name the folder.",
 }
@@ -126,6 +126,56 @@ end
 local function shortener(home)
 	local normalized = canon(home)
 	return function(path) return S.short(canon(path), normalized) end
+end
+
+local function search_warnings(searched, short)
+	if not searched or searched.complete then return nil end
+	local warnings = {}
+	local unreadable, timed_out = searched.unreadable or {}, searched.timed_out or {}
+	if #unreadable > 0 then
+		local items
+		if #unreadable <= 3 then
+			local names = {}
+			for i, path in unreadable do names[i] = short(path) end
+			items = table.concat(names, ", ")
+		else
+			items = #unreadable .. " items"
+		end
+		table.insert(warnings, { id = "unreadable", text = "Simul could not read " .. items, heading = "Could not read", paths = unreadable })
+	end
+	local function stopped(id, prefix, heading, paths)
+		if #paths == 0 then return end
+		local more = if #paths > 1 then " and " .. (#paths - 1) .. " more" else ""
+		table.insert(warnings, { id = id, text = prefix .. short(paths[1]) .. more, heading = heading, paths = paths })
+	end
+	stopped("timed-out", "Simul did not finish searching ", "Ran out of time", timed_out)
+	if searched.incomplete then
+		local listed, other = {}, {}
+		for _, paths in { unreadable, timed_out } do
+			for _, path in paths do listed[path] = true end
+		end
+		for _, path in searched.incomplete do
+			if not listed[path] then table.insert(other, path) end
+		end
+		stopped("incomplete", "Simul could not check ", "Other search failures", other)
+	end
+	if #warnings == 0 then warnings[1] = { id = "incomplete", text = "Simul did not finish its search" } end
+	return warnings
+end
+
+local function search_info(ui, id, warnings, short)
+	local text = SEARCHED
+	if warnings and Info.open(ui, id) then
+		text = {}
+		for _, warning in warnings do
+			if warning.paths then
+				table.insert(text, warning.heading .. ":")
+				for _, path in warning.paths do table.insert(text, short(path)) end
+			end
+		end
+		for _, para in SEARCHED do table.insert(text, para) end
+	end
+	return Info.mark(ui, id, "Where Simul searched", text, { align = "end" })
 end
 
 local function parent(path) return string.match(path, "^(.*)/[^/]+$") end
@@ -340,7 +390,7 @@ local function manual_brief(m, from, to, base)
 	return base .. (m.todo or m.file) .. ". Show me the change and wait for my go-ahead."
 end
 
-local function followups(r, out, short)
+local function followups(r, out, short, ui)
 	local from, to = short(r.from), short(r.to)
 	local plan = r.check or r.plan or {}
 	local marked = r.marked or {}
@@ -384,9 +434,10 @@ local function followups(r, out, short)
 	add_manual(plan.manual)
 	add_manual(r.manual)
 	local found = plan.found or {}
-	local incomplete = plan.searched and not plan.searched.complete
-	if incomplete then
-		add("coverage", "warn", "Simul could not finish searching all folders.", nil, {})
+	local warnings = search_warnings(plan.searched, short)
+	for i, warning in warnings or {} do
+		add("coverage-" .. warning.id, "warn", warning.text, nil, {})
+		if i == 1 and ui then out[#out].info = search_info(ui, "move-searched-" .. r.id, warnings, short) end
 	end
 	if #found > 0 and not marked.found then
 		local files, counted, done = {}, {}, {}
@@ -404,14 +455,14 @@ local function followups(r, out, short)
 	end
 end
 
-function V.checks(reg, cwd, project, page)
+function V.checks(reg, cwd, project, ui)
 	local out = {}
 	if not cwd or not project then return out end
 	local short = shortener(if reg then reg.home else "")
 	local offer = V.offer(reg, cwd, project)
 	local source = if reg and #reg.spheres > 0 then resolved_folder(cwd) else nil
 	cwd = canon(cwd)
-	local bound = if page then pages[page] else nil
+	local bound = if ui and ui.page then pages[ui.page] else nil
 	local bound_here = bound and bound.cwd == cwd
 	if source and bound_here then bound.source = source end
 	for _, r in R.state().records do
@@ -427,11 +478,11 @@ function V.checks(reg, cwd, project, page)
 				fixes = { loss("cancel", "Cancel", "move-cancel=" .. r.generation) } })
 			return out
 		elseif r.phase == "unknown" or r.outcome == "unknown" then
-			followups(r, out, short)
+			followups(r, out, short, ui)
 			return out
 		elseif r.phase == "finished" then
 			if r.disk and r.disk.outcome == "success" then
-				if to_here then followups(r, out, short) end
+				if to_here then followups(r, out, short, ui) end
 			elseif from_here then
 				for _, f in r.failed or {} do
 					table.insert(out, { id = "recover-" .. r.id .. ":" .. f.id, icon = "warn",
@@ -566,12 +617,14 @@ function V.sheet(ctx, home, owner)
 	local shells = #(r.shells or {})
 	local stop_runs = 0
 	for _, m in r.manual or {} do if m.kind == "run-stop" then stop_runs += 1 end end
-	local complete = plan and plan.searched and plan.searched.complete
+	local searched = plan and plan.searched
+	local complete = searched and searched.complete
+	local warnings = search_warnings(searched, short)
 	local empty = complete and #manual + #found + shells + stop_runs == 0
 	local left = if empty then "No other file in the folders Simul searched names " .. short(r.from) else "Left for you"
-	table.insert(body, U.div("ar-mv-row ar-mv-left", { heading("label", left), Info.mark(ctx.ui, "move-searched", "Where Simul searched", SEARCHED, { align = "end" }) }, "left"))
+	table.insert(body, U.div("ar-mv-row ar-mv-left", { heading("label", left), search_info(ctx.ui, "move-searched", warnings, short) }, "left"))
 	if not plan and not r.error then table.insert(body, U.wait_spinner("Checking the folder move")) end
-	if plan and not complete then table.insert(body, detail("incomplete", "Simul could not finish searching all folders.")) end
+	for _, warning in warnings or {} do table.insert(body, detail(warning.id, warning.text)) end
 	for i, m in manual do
 		local text, tool = manual_label(m, r.from, short)
 		table.insert(body, row("m-" .. i, "hand", text, U.text("ar-mv-tail", tool, "tool")))

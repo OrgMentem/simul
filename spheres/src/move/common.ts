@@ -37,6 +37,7 @@ export interface Manual {
 export interface Hit { file: string; lines: number }
 export interface Search {
 	complete: boolean; ms: number; incomplete?: string[]; roots: string[];
+	unreadable?: string[]; timed_out?: string[];
 	coverage: { root: string; complete: boolean }[];
 }
 export interface SyncRow {
@@ -48,6 +49,7 @@ export interface SphereContext { sphere: string | null; projects_folder: string 
 export interface Plan extends SphereContext {
 	version: 1; id: string; from: string; to: string; refuse: Refusal | null; omp_profile: string;
 	source: Identity | null; parent: Identity | null; projects: string[]; needles: string[];
+	change_projects: string[]; changes_complete: boolean;
 	sync: SyncRow[]; changes: Change[]; manual: Manual[]; found: Hit[]; searched: Search;
 }
 
@@ -87,14 +89,12 @@ export function canonicalJSON(v: unknown): string {
 }
 export const equal = (a: unknown, b: unknown) => canonicalJSON(a) === canonicalJSON(b);
 export function digest(plan: Plan): string {
-	const { id: _id, searched: { ms: _ms, ...coverage }, ...material } = plan;
+	const { version, from, to, source, parent, refuse, sphere, projects_folder, omp_profile, change_projects, changes, sync } = plan;
 	const byId = <T extends { id: string }>(a: T, b: T) => cmp(a.id, b.id);
-	return createHash("sha256").update(canonicalJSON({ ...material,
-		projects: ordered(plan.projects), needles: ordered(plan.needles), changes: [...plan.changes].sort(byId), manual: [...plan.manual].sort(byId),
-		found: [...plan.found].sort((a, b) => cmp(a.file, b.file)),
-		sync: [...plan.sync].sort((a, b) => cmp(`${a.identity}:${a.end}`, `${b.identity}:${b.end}`)),
-		searched: { ...coverage, roots: ordered(coverage.roots), incomplete: ordered(coverage.incomplete ?? []),
-			coverage: [...coverage.coverage].sort((a, b) => cmp(a.root, b.root)) },
+	return createHash("sha256").update(canonicalJSON({
+		version, from, to, source, parent, refuse, sphere, projects_folder, omp_profile,
+		change_projects: ordered(change_projects), changes: [...changes].sort(byId),
+		sync: [...sync].sort((a, b) => cmp(`${a.identity}:${a.end}`, `${b.identity}:${b.end}`)),
 	})).digest("hex");
 }
 
@@ -124,9 +124,18 @@ export function ompProfile(): string {
 export class Budget {
 	readonly start = performance.now();
 	readonly incomplete = new Set<string>();
+	readonly unreadable = new Set<string>();
+	readonly timedOut = new Set<string>();
 	constructor(readonly max = 3000) {}
 	get left() { return Math.max(0, Math.floor(this.start + this.max - performance.now())); }
 	mark(root: string) { this.incomplete.add(root); }
+	unread(root: string) { this.unreadable.add(root); this.mark(root); }
+	expire(root: string) { this.timedOut.add(root); this.mark(root); }
+	merge(other: Budget) {
+		for (const p of other.incomplete) this.mark(p);
+		for (const p of other.unreadable) this.unread(p);
+		for (const p of other.timedOut) this.expire(p);
+	}
 	search(roots: string[]): Search {
 		const incomplete = ordered(this.incomplete);
 		const listed = ordered(roots);
@@ -134,6 +143,8 @@ export class Budget {
 		const all = ordered([...listed, ...incomplete.filter(p => !listed.some(root => contains(p, root)))]);
 		return { complete: !incomplete.length, ms: Math.round(performance.now() - this.start),
 			...(incomplete.length ? { incomplete } : {}), roots: listed,
+			...(this.unreadable.size ? { unreadable: ordered(this.unreadable) } : {}),
+			...(this.timedOut.size ? { timed_out: ordered(this.timedOut) } : {}),
 			coverage: all.map(root => ({ root, complete: !incomplete.some(p => contains(p, root)) })) };
 	}
 }

@@ -23,22 +23,33 @@ function knownFiles(changes: Change[], manual: Manual[], at: (p: string) => stri
 	return out;
 }
 
+function referenceBudget() {
+	const limit = Number(process.env.SIMUL_MOVE_TEST_SEARCH_MS ?? 3000);
+	return new Budget(Number.isFinite(limit) ? Math.max(0, Math.min(3000, limit)) : 3000);
+}
+
 export function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] = [], context: SphereContext = { sphere: null, projects_folder: null }): Plan {
-	const budget = new Budget(), ends = endpoints(envPath(rawFrom), envPath(rawTo)), { from, to, source, parent } = ends;
+	const discovery = new Budget(5000), ends = endpoints(envPath(rawFrom), envPath(rawTo)), { from, to, source, parent } = ends;
 	const projects = ordered(rawProjects.map(p => canonicalPath(envPath(p))));
 	const plan: Plan = { version: 1, id: "", ...ends, ...context, omp_profile: ompProfile(), projects,
-		needles: ordered([from, envPath(rawFrom)]), sync: [], changes: [], manual: [], found: [], searched: budget.search([]) };
+		change_projects: [], changes_complete: true, needles: ordered([from, envPath(rawFrom)]),
+		sync: [], changes: [], manual: [], found: [], searched: discovery.search([]) };
 	if (!ends.refuse && source && parent) {
-		const configs = syncthingConfigs(), roots = searchRoots(from, projects, configs, budget);
-		const links = new Map<string, LinkChange>(), local: LocalFacts[] = [], repos = new Set<string>();
+		const rootBudget = new Budget(500);
+		const configs = syncthingConfigs(), roots = searchRoots(from, projects, configs, rootBudget);
+		discovery.merge(rootBudget);
+		const links = new Map<string, LinkChange>(), local: LocalFacts[] = [], repos = new Set<string>(), changeProjects = new Set<string>();
 		if (lstat(path.join(from, "HEAD"))?.isFile() && lstat(path.join(from, "objects"))?.isDirectory() &&
 			lstat(path.join(from, "refs"))?.isDirectory()) repos.add(from);
 		function scan(list: typeof roots) {
-			walk(list, from, budget, (file, entry) => {
+			walk(list, from, discovery, (file, entry, root) => {
 				if (entry.isSymbolicLink()) {
 					if (links.has(file)) return;
 					const link = linkChange(file, from, to);
-					if (link) links.set(file, link);
+					if (link) {
+						links.set(file, link);
+						if (root.project) changeProjects.add(root.path);
+					}
 				} else if (isUnder(file, from)) {
 					if (path.basename(file) === ".git") repos.add(path.dirname(file));
 					if (entry.isFile() || entry.isDirectory()) {
@@ -50,38 +61,49 @@ export function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] =
 		}
 		scan(roots.filter(r => r.path === from));
 		plan.changes.push({ id: "omp", kind: "omp_mv", target: to, expected: { source, parent }, desired: { destination: source } });
-		const spheres = sphereChange(from, to, budget);
+		const spheres = sphereChange(from, to, discovery);
 		if (spheres) plan.changes.push(spheres);
-		const worktrees = worktreeChanges(repos, from, to, budget);
-		const remotes = remoteFindings(projects, from, to, budget);
-		plan.changes.push(...worktrees, ...remotes.changes);
-		plan.sync = syncRows(from, to, configs, budget);
-		plan.manual = [...localManual(local, from, from, budget), ...externalManual(from, from, to, projects, budget), ...remotes.manual]
-			.sort((a, b) => cmp(a.id, b.id));
-		scan(roots.filter(r => r.path !== from));
-		plan.changes.push(...links.values());
+		const worktrees = worktreeChanges(repos, from, to, discovery);
+		const remotes = remoteFindings(projects, from, to, discovery);
+		for (const remote of remotes.changes) changeProjects.add(remote.repo);
+		// These edits have their own metadata walk. The reference search never spends their time.
+		scan([...roots.filter(r => r.path !== from && !r.project), ...roots.filter(r => r.project)]);
+		plan.changes.push(...worktrees, ...remotes.changes, ...links.values());
 		plan.changes.sort(executionOrder);
-		plan.found = searchReferences(roots, from, plan.needles, knownFiles(plan.changes, plan.manual, p => p), budget);
-		plan.searched = budget.search(roots.map(r => r.path));
+		plan.change_projects = ordered(changeProjects);
+		plan.changes_complete = !discovery.incomplete.size;
+		const sync = new Budget(1600);
+		plan.sync = syncRows(from, to, configs, sync);
+		const manual = new Budget(1100);
+		plan.manual = [...localManual(local, from, from, manual), ...externalManual(from, from, to, projects, manual), ...remotes.manual]
+			.sort((a, b) => cmp(a.id, b.id));
+		const search = referenceBudget();
+		search.merge(rootBudget);
+		search.merge(sync);
+		search.merge(manual);
+		plan.found = searchReferences(roots, from, plan.needles, knownFiles(plan.changes, plan.manual, p => p), search);
+		plan.searched = search.search(roots.map(r => r.path));
 	}
 	plan.id = digest(plan);
 	return plan;
 }
 
 export function checkPlan(plan: Plan) {
-	const { from, to, id } = plan, budget = new Budget();
+	const { from, to, id } = plan, probes = new Budget(1500);
 	const project = sameIdentity(dirIdentity(to), plan.source) ? to : from;
 	const at = (p: string) => rebase(p, from, project);
 	const local: LocalFacts[] = [];
-	const projects = plan.projects.map(at), roots = searchRoots(project, projects, syncthingConfigs(), budget, from);
-	walk(roots.filter(r => r.path === project), project, budget, (file, entry) => {
+	const projects = plan.projects.map(at), roots = searchRoots(project, projects, syncthingConfigs(), probes, from);
+	walk(roots.filter(r => r.path === project), project, probes, (file, entry) => {
 		if (!entry.isFile() && !entry.isDirectory()) return;
 		const fact = localFacts(file, entry.isDirectory());
 		if (fact) local.push(fact);
 	});
-	const remotes = remoteFindings(projects, from, to, budget);
-	const manual = [...localManual(local, project, from, budget, project === to ? plan.manual : undefined),
-		...externalManual(from, project, to, projects, budget, plan.manual), ...remotes.manual];
+	const remotes = remoteFindings(projects, from, to, probes);
+	const manual = [...localManual(local, project, from, probes, project === to ? plan.manual : undefined),
+		...externalManual(from, project, to, projects, probes, plan.manual), ...remotes.manual];
+	const budget = referenceBudget();
+	budget.merge(probes);
 	const found = searchReferences(roots, project, plan.needles, knownFiles(plan.changes, manual, at), budget);
 	if (budget.incomplete.size) {
 		const ids = new Set(manual.map(m => m.id));

@@ -266,6 +266,7 @@ local function check_row(page: C.PageUi, check: any, i: number, cwd: string?): a
 		U.el("span", { class = "ar-pg-x", key = "x" }, { U.icon(check.icon or "x-circle") }),
 		U.div("ar-pg-sb", { U.text("ar-pg-ft", check.text, "t"), if check.sub ~= nil then U.text("ar-pg-sh", check.sub, "s") else nil }, "b"),
 		if #acts > 0 then U.div("ar-pg-fa", acts, "acts") else nil,
+		check.info,
 	}, if check.move then "mv-" .. check.id else "c" .. i)
 end
 
@@ -448,8 +449,9 @@ function Page.render(ctx: C.ViewCtx): any?
 		table.insert(side, require("./run_layer").page_card(run_cwd, { block = block, setting = setting, button = button }))
 	end
 	table.insert(side, omp_card(cwd))
+	local moves = Move.checks(reg, Move.target(page) or Move.page_path(page, move_root), project, ctx.ui)
 	local body = U.div("ar-pg-cols", {
-		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), Move.checks(reg, Move.target(page) or Move.page_path(page, move_root), project, page)), start_card(page, probe, ctx.now) }, "main"),
+		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), moves), start_card(page, probe, ctx.now) }, "main"),
 		U.div("ar-pg-side", side, "side"),
 	}, "cols")
 	-- A tap outside the open palette cancels the edit (lib/pop.luau `outside`).

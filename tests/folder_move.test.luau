@@ -29,6 +29,7 @@ end
 local function harness()
 	local h = { time = 0, serial = 0, agents = { agent(3) }, calls = {}, plan_id = "disk-sha", expect = "success" }
 	h.cancel_api = fake_kv()
+	h.cancel_api.fs = { exists = function() return false end }
 	local function log(name, ...)
 		table.insert(h.calls, { name, ... })
 	end
@@ -53,10 +54,12 @@ local function harness()
 		now = function() return h.time end,
 		id = id,
 		hash = function(text) return text end,
-		scan = function(_, done)
+		scan = function(r, done)
 			if h.scan_raises then error("inventory unavailable") end
 			local agents = {}
-			for _, a in h.agents do if not a.stopped then table.insert(agents, copy(a)) end end
+			for _, a in h.agents do
+				if not a.stopped and Keys.under(a.cwd, r.from) then table.insert(agents, copy(a)) end
+			end
 			local runs = if h.run and not h.run.stopped then { copy(h.run) } else {}
 			local result = { agents = agents, runs = runs, shells = copy(h.shells or {}), probe = h.probe, blocker = h.blocker }
 			if h.hold_scan then
@@ -64,9 +67,15 @@ local function harness()
 				h.scan_result = function() done(result) end
 			else done(result) end
 		end,
-		offer = function(r, done) done(h.offer or r) end,
+		offer = function(r, done)
+			local context = copy(h.offer or r)
+			context.agents = nil
+			context.key_image = Keys.capture(h.cancel_api, context)
+			done(context)
+		end,
 		plan = function(r, done)
-			done({ id = h.plan_id, from = r.from, to = r.to, omp_profile = PROFILE }, nil, nil, "test wire")
+			done({ id = h.plan_id, from = r.from, to = r.to, omp_profile = PROFILE, projects = r.projects,
+				changes_complete = h.changes_complete, searched = { ms = h.search_ms } }, nil, nil, "test wire")
 		end,
 		fenced = function() return not h.probe and h.no_fence ~= true end,
 		stop_agent = function(r, entry, done)
@@ -103,9 +112,11 @@ local function harness()
 			end
 			done("uncertain")
 		end,
-		rescan = function(_, done)
+		rescan = function(r, done)
 			log("rescan")
-			for _, a in h.agents do if not a.stopped then return done(false, "A newcomer made the plan stale") end end
+			for _, a in h.agents do
+				if not a.stopped and Keys.under(a.cwd, r.from) then return done(false, "A newcomer made the plan stale") end
+			end
 			assert(h.run == nil or h.run.stopped)
 			done(true)
 		end,
@@ -186,7 +197,7 @@ local function harness()
 		return h.view.sheet
 	end
 	function h.confirm(op)
-		h.ask(op or "confirm", { digest = h.view.sheet.digest, generation = h.view.sheet.generation })
+		h.ask(op or "confirm", { digest = h.view.sheet.digest, generation = h.view.sheet.generation, costs = h.confirm_costs })
 	end
 	function h.count(name)
 		local n = 0
@@ -697,13 +708,13 @@ end
 do
 	local h = harness()
 	h.agents[1].state = "working"
-	h.offer = { from = FROM, to = TO, project = "one", sphere = "work", projects = {}, costs = { ["3"] = { turns = 2 } } }
+	h.offer = { from = FROM, to = TO, project = "one", sphere = "work", projects = {}, costs = { ["3"] = { text = "+$0.20" } } }
 	h.open(); h.confirm("wait")
 	assert(h.view.active.phase == "waiting")
 	h.agents[1].state = "idle"
-	h.offer.costs["3"] = { turns = 4 }
+	h.offer.costs["3"] = { text = "+$0.40" }
 	h.tick()
-	assert(h.view.sheet.agents[1].cost.turns == 4 and not h.view.active and h.count("stop") == 0)
+	assert(h.view.sheet.agents[1].cost.text == "+$0.40" and not h.view.active and h.count("stop") == 0)
 	assert(h.view.sheet.message == "The move plan changed. Review it again.")
 end
 
@@ -865,6 +876,73 @@ do
 	resolved = "/tmp/real/something-else"
 	Window.resolve_destination(io, reg, source, accept)
 	assert(offer == nil)
+end
+
+-- Live roster projects can change order, appear, or disappear without
+-- changing the move. The full roots still reach the CLI for its search.
+do
+	local h = harness()
+	local source = { cwd = FROM, name = "one", fixed = true }
+	local subfolder = { cwd = FROM .. "/docs", name = "guide", fixed = false }
+	local elsewhere = agent(20, "working")
+	elsewhere.cwd = "/tmp/unrelated"
+	table.insert(h.agents, elsewhere)
+	h.offer = { from = FROM, to = TO, project = "one", sphere = "work",
+		projects = { elsewhere.cwd, FROM, subfolder.cwd },
+		project_rows = { { cwd = elsewhere.cwd, name = "unrelated", fixed = true }, subfolder, source },
+		costs = { ["3"] = { text = "+$0.50" } } }
+	h.open()
+	h.agents[2] = agent(21, "waiting_input")
+	h.agents[2].cwd = "/tmp/new-project"
+	h.agents[1].title = "Current display name"
+	h.offer.projects = { FROM, h.agents[2].cwd, subfolder.cwd }
+	h.offer.project_rows = { source, { cwd = h.agents[2].cwd, name = "new-project", fixed = true }, subfolder }
+	h.confirm_costs = { ["3"] = { text = "+$0.54", why = "New explanation" } }
+	h.changes_complete, h.search_ms = false, 115
+	h.confirm()
+	assert(h.view.active.agents[1].cost.text == "+$0.54" and h.view.active.agents[1].title == "Current display name")
+	assert(h.view.active.plan.projects[2] == "/tmp/new-project")
+	assert(h.view.active.plan.changes_complete == false)
+	h.tick(8)
+	assert(h.count("apply") == 1 and h.count("stop") == 1 and h.path("resume") == TO .. "/sub")
+end
+
+-- A row in the moving folder, a name that can conflict with its settings,
+-- or an actual CLI edit can still invalidate consent.
+for _, change in { "source", "collision", "disk-edit" } do
+	local h = harness()
+	h.offer = { from = FROM, to = TO, project = "one", sphere = "work", projects = { FROM },
+		project_rows = { { cwd = FROM, name = "one", fixed = true } } }
+	local old = h.open()
+	if change == "source" then
+		table.insert(h.offer.project_rows, { cwd = FROM .. "/new", name = "nested", fixed = true })
+	elseif change == "collision" then
+		table.insert(h.offer.project_rows, { cwd = "/tmp/other/one", name = "one (other)", fixed = false })
+	else
+		h.plan_id = "changed-link-or-remote"
+	end
+	h.confirm()
+	assert(not h.view.active and h.view.sheet.generation ~= old.generation and h.count("stop") == 0)
+end
+
+-- Several small changes while waiting must not move the accepted estimate.
+do
+	local h = harness()
+	h.agents[1].state = "working"
+	h.offer = { from = FROM, to = TO, project = "one", sphere = "work", projects = {},
+		costs = { ["3"] = { text = "+$0.50" } } }
+	h.open()
+	h.confirm_costs = { ["3"] = { text = "+$0.53" } }
+	h.confirm("wait")
+	for _, text in { "+$0.56", "+$0.59" } do
+		h.offer.costs["3"] = { text = text }
+		h.tick()
+		assert(h.view.active.phase == "waiting" and h.view.active.agents[1].cost.text == text)
+	end
+	h.offer.costs["3"] = { text = "+$0.63" }
+	h.agents[1].state = "idle"
+	h.tick()
+	assert(not h.view.active and h.view.sheet.agents[1].cost.text == "+$0.63" and h.count("stop") == 0)
 end
 
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

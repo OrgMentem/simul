@@ -63,39 +63,80 @@ local function history(list, from, to)
 	return result or list
 end
 
-local function project(api, dir)
-	return Simul.project(dir, function(path) return api.fs.exists(path .. "/.git") end, function(path)
-		local ok, text = pcall(api.fs.read, path .. "/.git", 4096)
+local function project(api, dir, move)
+	local function disk(path)
+		local old = move and Keys.path(path, move.to, move.from)
+		return if old and api.fs.exists(old .. "/.git") then old else path
+	end
+	return Simul.project(dir, function(path) return api.fs.exists(disk(path) .. "/.git") end, function(path)
+		local ok, text = pcall(api.fs.read, disk(path) .. "/.git", 4096)
 		return if ok then text else nil
 	end)
 end
 
 local FIELDS = { "primary", "logos", "pins", "colors", "display_names", "mark_kinds", "mark_icons" }
 
+-- A repository's disambiguated key starts with its original name and an
+-- opening parenthesis. A literal name can reserve that key too.
+local function family(name)
+	return name:match("^(.-) %(") or name
+end
+
+local function scoped_rows(api, r, fields)
+	local candidates, names, rows = r.project_rows or {}, {}, {}
+	local has_source = false
+	for _, row in candidates do if Keys.canon(row.cwd) == Keys.canon(r.from) then has_source = true; break end end
+	if not has_source and type(r.project) == "string" then
+		candidates = Kv.shallow(candidates)
+		table.insert(candidates, { cwd = r.from, name = r.project, fixed = #(r.agents or {}) > 0 })
+	end
+	for _, field in { "primary", "logos" } do
+		for name, value in fields[field] or {} do
+			if Keys.under(value, r.from) then names[family(name)] = true end
+		end
+	end
+	for _, row in candidates do
+		if Keys.under(row.cwd, r.from) or Keys.under(row.cwd, r.to) then
+			local base = project(api, row.cwd)
+			local dest = Keys.path(row.cwd, r.from, r.to)
+			names[family(row.name)], names[family(base)] = true, true
+			if dest then names[family(project(api, dest, r))] = true end
+		end
+	end
+	for _, row in candidates do
+		if names[family(row.name)] then
+			table.insert(rows, { cwd = Keys.canon(row.cwd), name = row.name, fixed = row.fixed == true })
+		end
+	end
+	table.sort(rows, function(a, b)
+		if a.cwd ~= b.cwd then return a.cwd < b.cwd end
+		if a.name ~= b.name then return a.name < b.name end
+		return a.fixed and not b.fixed
+	end)
+	local n = 0
+	for _, row in rows do
+		if n == 0 or rows[n].cwd ~= row.cwd then n += 1; rows[n] = row end
+	end
+	for i = #rows, n + 1, -1 do rows[i] = nil end
+	return rows
+end
+
 function Keys.capture(api, r)
-	local rows, seen = {}, {}
-	for _, row in r.project_rows or {} do
-		if seen[row.cwd] then continue end
-		seen[row.cwd] = true
-		table.insert(rows, { cwd = row.cwd, name = row.name, fixed = row.fixed == true })
-	end
-	if not seen[r.from] and type(r.project) == "string" then
-		table.insert(rows, { cwd = r.from, name = r.project, fixed = #(r.agents or {}) > 0 })
-	end
 	local settings = api.kv.get("settings") or {}
 	local fields = {}
 	for _, name in FIELDS do
 		if type(settings[name]) == "table" then fields[name] = settings[name] end
 	end
-	return { rows = rows, fields = fields }
+	return { rows = scoped_rows(api, r, fields), fields = fields }
 end
 
 -- Assign all new names in one pass before using any of them as a settings key.
 local function names_after(api, r, rows)
 	local names, repos, anchors = {}, {}, {}
 	for _, row in rows do
-		local cwd = Keys.path(row.cwd, r.from, r.to) or row.cwd
-		local base = project(api, cwd)
+		local dest = Keys.path(row.cwd, r.from, r.to)
+		local cwd = dest or row.cwd
+		local base = if row.fixed and not dest then row.name else project(api, cwd)
 		if row.fixed then
 			names[cwd] = base
 			table.insert(anchors, { cwd = cwd, project = base })

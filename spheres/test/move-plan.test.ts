@@ -54,22 +54,46 @@ test("plan finds edits, F's file search, and manual rows without duplicate refer
 	expect(fs.readlinkSync(abs)).toBe(`${from}/child`);
 });
 
-test("digest ignores timing and incidental order but binds writes, findings and coverage", () => {
+test("consent binds the edits but not findings, manual rows or search coverage", () => {
 	f = fixture();
 	const { other } = changesFixture(f);
 	put(path.join(f.search, "one"), f.from);
 	put(path.join(f.search, "two"), f.from);
 	const p = f.plan([other, f.from]);
 	expect(f.plan([f.from, other, other]).id).toBe(p.id);
-	const shuffled = { ...p, changes: [...p.changes].reverse(), found: [...p.found].reverse(),
-		searched: { ...p.searched, roots: [...p.searched.roots].reverse(), ms: p.searched.ms + 123 } };
-	expect(digest(shuffled)).toBe(p.id);
-	expect(digest({ ...p, searched: { ...p.searched, complete: false } })).not.toBe(p.id);
+	expect(digest({ ...p, changes: [...p.changes].reverse() })).toBe(p.id);
 	put(path.join(f.search, "one"), `${f.from}\n${f.from}`);
-	expect(f.plan([other, f.from]).id).not.toBe(p.id);
+	put(path.join(f.from, ".envrc"), "# a newly discovered manual row\n");
+	const revised = f.plan([other, f.from]);
+	expect(revised.found).not.toEqual(p.found);
+	expect(revised.manual).not.toEqual(p.manual);
+	expect(revised.id).toBe(p.id);
+	const cut = f.plan([other, f.from], { SIMUL_MOVE_TEST_SEARCH_MS: "0" });
+	expect(cut.searched.complete).toBe(false);
+	expect(cut.found).toEqual([]);
+	expect(cut.id).toBe(p.id);
 	const altered = { ...p, changes: p.changes.map(c => c.kind === "link" ? { ...c, desired: "/wrong" } : c) };
 	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "tamper"], altered).stderr).toContain("different consent digest");
 	expect(f.callsCount()).toBe(0);
+});
+
+test("a reference-search budget cut keeps links, remotes and other planned edits", () => {
+	f = fixture();
+	const { other } = changesFixture(f);
+	const idle = path.join(f.root, "idle");
+	fs.mkdirSync(idle);
+	const normal = f.plan([other]);
+	const tight = { SIMUL_MOVE_TEST_SEARCH_MS: "0" };
+	const cut = f.plan([idle, other], tight);
+	expect(cut).toMatchObject({ id: normal.id, changes: normal.changes, changes_complete: true, change_projects: [other] });
+	expect(cut.projects).toContain(idle);
+	expect(cut.searched.timed_out).toContain(f.from);
+	const added = path.join(idle, "new-link");
+	fs.symlinkSync(f.from, added);
+	const next = f.plan([idle, other], tight);
+	expect(next.change_projects).toEqual([idle, other]);
+	expect(next.changes).toContainEqual(expect.objectContaining({ id: `link:${added}` }));
+	expect(next.id).not.toBe(normal.id);
 });
 
 test("sync distinguishes roots, excludes ignored content, and honors the Mac switch", () => {
@@ -106,14 +130,63 @@ test("sync distinguishes roots, excludes ignored content, and honors the Mac swi
 	expect(json<Plan>(["plan", "--from", desktop, "--to", path.join(docs, "next")], undefined, env).sync).toEqual([]);
 });
 
-test("bounded search reports unreadable coverage and a subprocess timeout", () => {
+test("search reports a failed root and a subprocess timeout separately", () => {
 	f = fixture();
 	const missing = path.join(f.root, "not-there");
 	const incomplete = f.plan([], { SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([missing]) });
 	expect(incomplete.searched).toMatchObject({ complete: false, incomplete: [missing] });
+	expect(incomplete).toMatchObject({ changes_complete: false, refuse: null });
 	put(path.join(f.bin, "rg"), "#!/bin/sh\nexec sleep 5\n", 0o755);
 	const start = performance.now(), p = f.plan();
 	expect(performance.now() - start).toBeLessThan(3400);
 	expect(p.searched.complete).toBe(false);
 	expect(p.searched.incomplete).toContain(f.from);
+	expect(p.searched.timed_out).toContain(f.from);
+	expect(p.searched.unreadable).toBeUndefined();
 }, 5000);
+
+test("search reports the path of an unreadable file without reporting a timeout", () => {
+	f = fixture();
+	const file = path.join(f.home, ".viminfo");
+	put(file, f.from);
+	put(path.join(f.bin, "rg"), `#!/bin/sh
+for arg; do last=$arg; done
+if [ "$last" = '${file}' ]; then printf 'rg: %s: Permission denied (os error 13)\\n' "$last" >&2; exit 2; fi
+exit 1
+`, 0o755);
+	const p = f.plan([], { SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([file]) });
+	expect(p.searched.unreadable).toEqual([file]);
+	expect(p.searched.timed_out).toBeUndefined();
+	expect(p.searched.coverage).toContainEqual({ root: file, complete: false });
+	expect(p.changes_complete).toBe(true);
+});
+
+test("search omits omp terminal breadcrumbs, not similarly named folders elsewhere", () => {
+	f = fixture();
+	const agent = f.env.PI_CODING_AGENT_DIR;
+	const note = path.join(agent, "notes.txt"), projectFile = path.join(f.from, "terminal-sessions", "notes.txt");
+	for (const file of [note, projectFile, path.join(agent, "terminal-sessions", "ttys004")]) put(file, f.from);
+	const p = f.plan([], { SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([agent]) });
+	expect(p.found).toEqual([projectFile, note].sort().map(file => ({ file, lines: 1 })));
+	expect(p.searched.complete).toBe(true);
+});
+
+test("configuration search skips stores and inactive releases but keeps live references", () => {
+	f = fixture();
+	const config = f.env.XDG_CONFIG_HOME, agent = f.env.PI_CODING_AGENT_DIR;
+	const live = ["app/settings.toml", "app/versions/v2.0.0-edge.1/config.yml", "app/samples/versions/v1.0/real.ini", "session-tools/launch.sh"];
+	for (const file of live) put(path.join(config, file), f.from);
+	for (const file of ["app/versions/v1.0.0/config.yml", "app/session-snapshots/state", "app/node-compile-cache/entry",
+		"app/stream.ndjson", "app/state.SQLITE3-wal", "app/lookup.dbm", "app/backup/state.txt", "app/events.LOG", "app/asset.WASM",
+		"sample-venv/pyvenv.cfg", "sample-venv/lib/unused.py"])
+		put(path.join(config, file), f.from);
+	put(path.join(config, "app/binary-config"), `\0${f.from}`);
+	put(path.join(config, "app/large.txt"), `${f.from}${"x".repeat(1024 * 1024)}`);
+	put(path.join(agent, "custom-session-files", "extensionless"), f.from);
+	put(path.join(agent, "rules", "live.md"), f.from);
+	fs.symlinkSync("versions/v2.0.0-edge.1", path.join(config, "app/current"));
+	const p = f.plan([], { SIMUL_MOVE_SEARCH_ROOTS: undefined });
+	const found = p.found.filter(row => row.file.startsWith(`${config}/`) || row.file.startsWith(`${agent}/`));
+	expect(found.map(row => row.file)).toEqual([...live.map(file => path.join(config, file)), path.join(agent, "rules", "live.md")].sort());
+	expect(p.searched.coverage).toEqual(expect.arrayContaining([{ root: agent, complete: true }, { root: config, complete: true }]));
+});

@@ -23,9 +23,13 @@ fi
 if ! python3 -B tools/short_css.py --check $(sed -n 's/^styles = \[\(.*\)\]$/\1/p' plugin.toml | tr -d '" ' | tr ',' ' '); then
 	fail=1
 fi
-strip=${CSS_STRIP:-$HOME/@dev/tern-plugins/tools/css-strip}
-if [ ! -x "$strip" ]; then
-	echo "FAIL $strip is missing (tern-plugin-kit's tools/css-strip; set CSS_STRIP)"
+strip=${CSS_STRIP-$HOME/@dev/tern-plugins/tools/css-strip}
+if [ -z "${CSS_STRIP+x}" ] && [ ! -e "$strip" ]; then
+	echo "skipped: css-strip not found (set CSS_STRIP to tern-plugin-kit's tools/css-strip to check the 256 KiB style limit)"
+	exit "$fail"
+fi
+if [ ! -f "$strip" ] || [ ! -x "$strip" ]; then
+	echo "FAIL CSS_STRIP must name an executable file: $strip"
 	exit 1
 fi
 if ! sizes=$("$strip" --size .); then

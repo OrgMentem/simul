@@ -121,8 +121,34 @@ start() {
 	fi
 	t click '[title="Agents"]'
 }
+# Tern's tab bar shows the signed-in account's picture at 198,40 (2x pixels).
+# Check for a flat tab bar to its left and a picture with visible detail.
+# An empty picture box measures 0.01–0.015; an account picture measures about 0.2.
+hide_account_picture() {
+	command -v magick >/dev/null || { echo "shots.sh: needs ImageMagick (magick) to hide the account picture" >&2; return 1; }
+	local deviation
+	deviation=$(magick "$1" -crop 64x64+100+8 -format '%[fx:standard_deviation]' info:) || return
+	awk -v sd="$deviation" 'BEGIN { exit !(sd < 0.02) }' || return 0
+	deviation=$(magick "$1" -crop 60x60+168+10 -format '%[fx:standard_deviation]' info:) || return
+	awk -v sd="$deviation" 'BEGIN { exit !(sd > 0.025) }' || return 0
+	magick "$1" \( +clone -crop 64x64+100+8 +repage \) -geometry +166+8 -compose Copy -composite \
+		-compose Over -fill 'rgba(128,128,128,0.45)' -draw 'circle 198,40 198,64' "$1"
+}
+capture() (
+	tmp=$(mktemp -d "${TMPDIR:-/tmp}/simul-capture.XXXXXX") || exit
+	trap 'rm -rf "$tmp"' EXIT
+	trap 'exit 130' INT TERM
+	if [ "${2:-}" = no-resize ]; then
+		"$SB" --plugin "$here" "$NAME" shot "$tmp/frame.png" >/dev/null || exit
+	else
+		t shot "$tmp/frame.png" >/dev/null || exit
+	fi
+	hide_account_picture "$tmp/frame.png" || exit
+	mv "$tmp/frame.png" "$OUT/$1.png" || exit
+	printf '%s\n' "$OUT/$1.png"
+)
 # Shared actions cross the window poll (1 s) and the block's 250 ms tick.
-shot() { sleep 3; t shot "$OUT/$1.png"; }
+shot() { sleep 3; capture "$1"; }
 check_shot() { (OUT="${TMPDIR:-/tmp}/simul-checks"; mkdir -p "$OUT"; shot "$1"); }
 scenario() { t ctl plugins run "plugin.simul.fixture-$1"; sleep 1.5; }
 # Open a card by a word in its rail pip's title.
@@ -285,10 +311,8 @@ dialog_phone() {
 	t ctl move 380 830
 	shot phone-dialog-options
 }
-# The open card's omp buttons on the phone (user, 2026-11-18: "the note and
-# submit buttons overlap", then "still on a new row", then "the ios keyboard
-# pops up on next"): all on one row with no overlap, at least 16 px to spare
-# (the iPhone draws the labels a few px wider than a sandbox), and Other…'s
+# The open card's omp buttons on the phone: all on one row with no overlap,
+# at least 16 px to spare (the iPhone can draw wider labels), and Other…'s
 # transparent field ending above the row. Exits 1 with the rects otherwise.
 check_buttons() {
 	local row other
@@ -305,9 +329,61 @@ check_buttons() {
 	fi
 	echo "check_buttons: ok"
 }
-mkdir -p "$OUT"
-trap 't stop >/dev/null 2>&1 || true' EXIT
+fixture_lock=
+fixture_dir=
+cleanup_fixture() {
+	if [ -n "$fixture_dir" ]; then rm -rf "$fixture_dir"; fi
+	if [ -n "$fixture_lock" ]; then
+		rm -f "$fixture_lock/pid-$$"
+		rmdir "$fixture_lock"
+	fi
+}
+acquire_fixture_lock() {
+	local lock="/tmp/simul-fixture-$MODE.lock" owner pid pending=0
+	while ! mkdir "$lock" 2>/dev/null; do
+		owner=
+		for owner in "$lock"/pid-*; do break; done
+		pid=${owner##*/pid-}
+		if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then
+			# The owner may still be writing its PID or removing the lock.
+			if [ "$pending" -eq 1 ]; then
+				printf 'shots.sh: cannot find the PID for %s\n' "$lock" >&2
+				exit 1
+			fi
+			pending=1
+			sleep 0.1
+			continue
+		fi
+		if kill -0 "$pid" 2>/dev/null; then
+			printf 'shots.sh: another %s capture is running (PID %s)\n' "$MODE" "$pid" >&2
+			exit 1
+		fi
+		# Only the contender that removes this PID can remove the directory.
+		if rm "$owner" 2>/dev/null; then
+			rmdir "$lock"
+		elif [ -e "$owner" ]; then
+			printf 'shots.sh: cannot remove the lock for %s capture (PID %s)\n' "$MODE" "$pid" >&2
+			exit 1
+		fi
+	done
+	fixture_lock=$lock
+	printf '%s\n' "$$" >"$lock/pid-$$"
+}
+prepare_fixture_files() {
+	fixture_dir=$(mktemp -d "/tmp/simul-fixture-$MODE.XXXXXX")
+	cp -R "$here/prototype/files" "$fixture_dir/files"
+	export SIMUL_FIXTURE_ROOT="$fixture_dir/files"
+}
 trap 'exit 130' INT TERM
+case "$MODE" in
+	code|native)
+		trap cleanup_fixture EXIT
+		acquire_fixture_lock
+		prepare_fixture_files
+		;;
+esac
+mkdir -p "$OUT"
+trap 't stop >/dev/null 2>&1 || true; cleanup_fixture' EXIT
 t stop >/dev/null 2>&1 || true
 # Capture marked asks, options and the ask tray.
 ask_shots() {
@@ -330,7 +406,6 @@ ask_shots() {
 	shot ask-bubble
 }
 if [ "${1:-}" = code ]; then
-	export SIMUL_FIXTURE_ROOT="$here/prototype/files"
 	start
 	scenario code
 	open_title LEDGER
@@ -618,17 +693,7 @@ if [ "${1:-}" = stream ]; then
 	exit
 fi
 if [ "${1:-}" = native ]; then
-	export SIMUL_FIXTURE_ROOT="$here/prototype/files"
 	start
-	# Give the split screenshot a plain fixture prompt, not the user's shell setup.
-	t size 1728 1050
-	t theme dark
-	roster=$(t ctl state | jq -er '.focused.id')
-	pane=$(cli split "$roster" right -- /usr/bin/env -i PATH=/usr/bin:/bin TERM=xterm-256color 'PS1=fixture $ ' /bin/sh -i)
-	cli move "$pane" left-of "$roster"
-	cli focus "$roster"
-	shot split-beside-shell
-	cli close "$pane"
 	# Customize the project page, then show its omp section on the phone.
 	t size 1280 860
 	t theme dark
@@ -647,6 +712,18 @@ if [ "${1:-}" = native ]; then
 	t ctl move 180 510
 	t ctl wheel 0 2200
 	shot page-phone-omp
+	t ctl phone off
+	# A split can fail when Tern keeps the block alone in its tab. Try it
+	# after the page shots. Use a fixture prompt instead of a real shell setup.
+	t size 1728 1050
+	t theme dark
+	t key 1
+	roster=$(t ctl state | jq -er '.focused.id')
+	pane=$(cli split "$roster" right -- /usr/bin/env -i PATH=/usr/bin:/bin TERM=xterm-256color 'PS1=fixture $ ' /bin/sh -i)
+	cli move "$pane" left-of "$roster"
+	cli focus "$roster"
+	shot split-beside-shell
+	cli close "$pane"
 	t log
 	exit
 fi
@@ -830,7 +907,7 @@ JSON
 		read -r x y < <(center "$1")
 		t ctl click "$x" "$y"
 	}
-	frame() { t ctl move 2 2 >/dev/null; t shot "$OUT/$1.png"; }
+	frame() { t ctl move 2 2 >/dev/null; capture "$1"; }
 	leave_spheres() {
 		# A phone's bar hides Done while there are picks: clear them first.
 		if t ctl tree '.sph-clear' | jq -e '.count > 0' >/dev/null; then t click '.sph-clear'; sphere_wait '.sph-bar.is-live' == 0; fi
@@ -901,8 +978,8 @@ JSON
 		fi
 		sphere_wait '.sph-card.sf-lifted'
 		sphere_wait '.sph-group.sf-drop-at, .sph-target.sf-drop-at'
-		# The normal shot helper resizes the window, which ends the drag.
-		"$SB" --plugin "$here" "$NAME" shot "$OUT/$size-drag.png"
+		# Resizing the window ends the drag.
+		capture "$size-drag" no-resize
 		if [[ $size == phone* ]]; then t ctl touch up 1 "$tx" "$ty"; else t ctl up "$tx" "$ty"; fi
 		sphere_wait '.sph-pin[title="Placed by hand in acme"]'
 		t click '.sph-undo'

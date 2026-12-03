@@ -63,16 +63,16 @@ Load the optional module for clicks and the hotkey. You can change its bindings.
 
 Hammerspoon must run with Accessibility access. See [Hammerspoon setup](https://www.hammerspoon.org/go/#setup).
 
-1. For `tern plugin install`, add this to `~/.hammerspoon/init.lua`. It loads the module from the installed package.
+1. Add this to `~/.hammerspoon/init.lua`. It loads the module from the [release folder](../install.md#install-a-packaged-release).
 
     ```lua
     local home = assert(os.getenv("HOME"))
-    local file = home .. "/Library/Application Support/Tern/plugins/simul/connectors/hammerspoon/simul.lua"
+    local file = home .. "/.local/share/simul-release/connectors/hammerspoon/simul.lua"
     local simul = assert(loadfile(file))()
     simul.start()
     ```
 
-    For `tern plugin link DIR`, load `DIR/connectors/hammerspoon/simul.lua` instead. If the module's folder is on `package.path`, use `require("simul")`. For an installation under `~/.local/share/tern-plugins`, load `~/.local/share/tern-plugins/simul/current/connectors/hammerspoon/simul.lua`.
+    If you installed or linked Simul from another folder, use `connectors/hammerspoon/simul.lua` under that folder. If the module's folder is on `package.path`, use `require("simul")`.
 
 2. Choose **Reload Config** in Hammerspoon, or run `open -g hammerspoon://reload`. Hammerspoon loads the changes.
 3. With an agent in **Needs you**, press Hyper+A from another app. Tern opens the first agent's pane.

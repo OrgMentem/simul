@@ -1,0 +1,20 @@
+[extend]
+useDefault = true
+
+# The model_key fixture holds a model name, not a credential.
+[[allowlists]]
+condition = "AND"
+paths = ['''(?:^|/)tests/cold\.test\.luau$''']
+regexes = ['''^anthropic/opus$''']
+
+# The key fields in this fixture hold synthetic kata ULIDs.
+[[allowlists]]
+condition = "AND"
+paths = ['''(?:^|/)tests/kata_layer\.test\.sh$''']
+regexes = [
+    '''^0000000000000000000000D001$''',
+    '''^0000000000000000000000D002$''',
+    '''^0000000000000000000000D003$''',
+    '''^0000000000000000000000E002$''',
+    '''^0000000000000000000000E001$''',
+]

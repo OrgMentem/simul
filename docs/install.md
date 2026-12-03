@@ -22,6 +22,8 @@ Use a POSIX shell, such as Git Bash on Windows, with `git` and `tern` on `PATH`.
 
     If you already have a release folder, set `release_dir` to that folder.
     Skip `git clone` and run the check and install commands.
+    If your release folder comes from another repository, clone the public release
+    into a new folder. Pulling in the old folder does not switch repositories.
 
 2. Run `tern plugin list`. Look for `simul`, **Simul** and `ready`.
 3. Choose **Show Simul** from Tern's palette. Tern opens Simul.

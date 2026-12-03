@@ -181,6 +181,8 @@ folder, [use another tool](#use-another-tool).
 
 Simul reads custom Focus names as well as the built-in names. Simul
 also reads changes from your iPhone when **Share Across Devices** is on.
+The public release does not include Apple's symbol images. Simul uses a
+compass icon when it has no image for a Focus.
 
 ## Use another tool
 
@@ -188,6 +190,8 @@ On Linux, on Windows or on a Mac without access to the Mac's Focus,
 use a script to write a [focus file](../reference/focus-file.md#the-focus-file).
 On the Mac, a valid focus file takes precedence. Remove that file to
 let Simul read the Mac's Focus again.
+On Windows, the focus file can select spheres, but Simul cannot match
+drive-letter paths to their folders.
 
 Use this POSIX shell example only if you do not have a focus file.
 On Windows, use Git Bash. The script creates a focus file for **Work**:

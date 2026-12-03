@@ -23,6 +23,7 @@ for t in tests/*.test.sh; do
 	[ -e "$t" ] || continue
 	if out=$("$bash_path" "$t" 2>&1); then
 		echo "ok $t"
+		printf '%s\n' "$out" | sed -n 's/^skipped:/  skipped:/p'
 	else
 		echo "FAIL $t"
 		printf '%s\n' "$out" | tail -n 20

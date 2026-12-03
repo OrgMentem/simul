@@ -55,12 +55,12 @@ The bars show costs and the row suggests cost and session count. The sheet also 
 
 The provider needs `sqlite3` and `jq`. If `omp` and `timeout` are on `PATH`, it gives `omp stats --summary` up to 20 seconds to update the index. The provider reads the index at `~/.omp/stats.db` if it exists. If the index is missing, the run fails.
 
-1. Run these commands to link the provider. The link follows Simul's updates.
+1. Run these commands to link the provider. If you installed Simul from another folder, use that folder in place of the default.
 
     ```sh
     d="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers"
     mkdir -p "$d"
-    ln -s "$HOME/Library/Application Support/Tern/plugins/simul/omp/stats-layer.sh" "$d/omp"
+    ln -s "$HOME/.local/share/simul-release/omp/stats-layer.sh" "$d/omp"
     ```
 
 2. Select **omp 7d** when the chip appears.
@@ -81,12 +81,12 @@ Kata finds the project from `.kata.toml` in the folder or one above it, or from 
 
 If a read fails, Simul keeps the last facts. Check Tern's log if the kata daemon is unavailable, the project is unknown or the answer has an unexpected shape or version. An incomplete issue list also counts as a read failure. The provider also refuses runs that take more than 25 seconds or return more than 1 MiB.
 
-1. Run these commands to link the provider. The link follows Simul's updates.
+1. Run these commands to link the provider. If you installed Simul from another folder, use that folder in place of the default.
 
     ```sh
     d="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers"
     mkdir -p "$d"
-    ln -s "$HOME/Library/Application Support/Tern/plugins/simul/connectors/kata/layer.sh" "$d/kata"
+    ln -s "$HOME/.local/share/simul-release/connectors/kata/layer.sh" "$d/kata"
     ```
 
 2. Select **kata** when the chip appears.
@@ -123,12 +123,12 @@ The provider needs `curl`, `git`, `jq` and omp's `per-project-tagged` scoping. O
 
 The provider asks Hindsight for facts every 10 minutes. A run has 25 seconds. If Hindsight fails to answer, refuses the token or returns an unknown format, Simul keeps the last facts. Check Tern's log for the reason.
 
-1. Run these commands to link the provider. The link follows Simul's updates.
+1. Run these commands to link the provider. If you installed Simul from another folder, use that folder in place of the default.
 
     ```sh
     d="${XDG_CONFIG_HOME:-$HOME/.config}/simul/layers"
     mkdir -p "$d"
-    ln -s "$HOME/Library/Application Support/Tern/plugins/simul/connectors/hindsight/layer.sh" "$d/hindsight"
+    ln -s "$HOME/.local/share/simul-release/connectors/hindsight/layer.sh" "$d/hindsight"
     ```
 
 2. Select **Hindsight** when the chip appears.

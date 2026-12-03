@@ -38,6 +38,12 @@ or cold-return recommendations.
 
 ## Documentation
 
+You can also read the guide on the [documentation site](https://orgmentem.github.io/simul/).
+
 - Read the [guide](docs/index.md) for the Agents and Projects views, replies and phone use.
 - Look up [Simul keys](docs/reference/keys.md) or see the other reference pages in the [documentation](docs/index.md#where-to-go-next).
 - See [Contributing](CONTRIBUTING.md) for the documentation rules, tests and site build.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

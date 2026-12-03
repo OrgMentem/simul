@@ -8,7 +8,7 @@ Each SVG carries the light tokens and a `prefers-color-scheme: dark` block, so
 it reads on its own (GitHub, an image viewer). diagrams.css gives the same
 tokens for each site palette (`data-md-color-scheme` on <html>), with more
 weight than the SVG's own rules, so the site's light/dark toggle wins when a
-page inlines the SVG with pymdownx.snippets (`--8<--`), as zotio's docs do.
+page inlines the SVG with pymdownx.snippets (`--8<--`).
 
 Only the standard library: the boxes take the sizes written here, and
 `check_fit` warns when a line looks wider than its box (an estimate; look at

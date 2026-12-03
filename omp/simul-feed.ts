@@ -1877,12 +1877,11 @@ class Feed {
 	}
 
 	// Writes the ask's form beside the feed file (FEED.md §4.10). The card
-	// takes the form from there, not from a transcript read, which can time
-	// out on a large session file and is not tried again while omp waits
-	// (2026-11-26, KEYS: a 4.9 MB file read in 2.7 to 4.4 s against 2 s).
-	// `cell`: the `eval` cell that asked (`tool.ask`), whose code is all the
-	// transcript holds of the ask (2026-12-01, GIT built its form in a Python
-	// f-string and the card had none).
+	// takes the form from there, not from a transcript read. A large session
+	// file can exceed the host's 2 s read limit, and omp writes nothing to
+	// the session while it waits.
+	// `cell`: the `eval` cell that asked (`tool.ask`). The transcript holds
+	// only the cell's code, which can build the form at run time.
 	writeAsk(callId: unknown, args: unknown, cell: string | null = null): void {
 		this.dropAsk();
 		const call = str(callId);
@@ -4105,7 +4104,7 @@ export default function simulFeed(pi: FeedApi) {
 			// A message to the parent since its newest steer stands in for the report only when it
 			// leaves no request open, or when the worker waits for the parent's answer to a question:
 			// a status message that leaves the request open is no reply, and placement would find
-			// the worker silent (2026-11-29: a docs worker told its lead it waited for a fix branch).
+			// the worker silent.
 			const toldParent = (task: string | undefined) => f.messaged(env.from_pane, failureReports)
 				&& (task === undefined || f.asking(env.from_pane, task) || !f.asks.some(item => item.id === task));
 			// Rechecked after each wait: omp went on, the turn changed or reported, or it messaged the parent

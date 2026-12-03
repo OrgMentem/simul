@@ -1,5 +1,8 @@
 # Contributing
 
+Send proposed changes as pull requests. The maintainer ports accepted
+changes to the source repository. The release tool updates public `main`.
+
 ## Documentation
 
 The site in `docs/` is user documentation. Each page helps a person use
@@ -10,12 +13,12 @@ Simul: a task, what a visible thing means, a setting, or a fix for a problem.
 - **No history.** Simul versions, "since", "before" and "changed in" notes
   go in `CHANGELOG.md`. A page describes the current release.
 - **No source names.** No `.luau` files, functions, `tern.kv` keys, action
-  ids, CSS classes or repository paths such as `tools/` and `dev/`.
+  ids, CSS classes or repository paths.
   A file format that people's own programs read or write (layer providers,
   the attention file, the spheres file) is documented on its feature's page.
-- **No rationale or proof.** Design decisions, requests, benchmark numbers,
-  probes and sandbox checks go in `dev/`. A known limit gets one plain line
-  in `docs/reference/limits.md`.
+- **No rationale or proof.** Keep design decisions, requests, benchmarks,
+  probes and sandbox checks outside the public repository. A known limit
+  gets one plain line in `docs/reference/limits.md`.
 - **One home for each topic.** Link to the page that owns a topic instead of
   repeating it. Setting defaults live only in `docs/guide/settings.md`.
 - **One screenshot for each state.** When both a light and a dark capture of
@@ -54,10 +57,14 @@ word that the test has no rule or reason for. Add one of the two with the entry.
 
 ## Tests
 
+Install Luau, Bash, Python 3, Git and jq. The feed and spheres tests need
+Bun. The Hammerspoon Lua 5.4 tests need uv with lupa.
+The kata and Hindsight layer tests need `jq` at `/usr/bin/jq`.
+macOS 15 and later ship `jq` at that path.
+
 From the repository root:
 
 ```sh
-brew install luau
 bash tests/run.sh
 ```
 
@@ -79,7 +86,9 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   and quiet motion. View tests check card classes, counts, and project lines.
 - Cache tests check tones in Luau and in the bar script's `jq` output.
   `tests/styles.test.sh` checks the generated `carousel.css` against
-  `tools/carousel-css.py` and enforces Tern's 256 KiB style limit.
+  `tools/carousel-css.py`. It checks the style size if `css-strip` is
+  available. Set `CSS_STRIP` to the executable if it is outside the
+  default tern-plugin-kit location.
 - `tests/feed-writer.test.ts` checks the omp extension with synthetic
   events, the Simul message inbox included. `tools/inbox-check.sh` is not in the
   runner: run it in a Tern pane to check the inbox with a real omp and an
@@ -96,8 +105,10 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   real-config cases only when the config file exists. The gate does not run
   the startup probes.
 
-For editor type checks of `window.luau`, `host.luau`, and `lib/publish.luau`,
-run `tern plugin types .` and point luau-lsp at the generated `tern.d.luau`.
+To generate `tern.d.luau`, run `tern plugin types DIR`, where `DIR` is the
+plugin folder. Use `tern plugin types .` from the repository root. Point
+luau-lsp at the generated file to check `window.luau`, `host.luau`, and
+`lib/publish.luau`.
 
 ## Build the documentation
 
@@ -110,7 +121,11 @@ zensical build
 
 The build writes `site/`. Run `zensical serve` for a local preview.
 Follow the links from the home page to Install, the guide, and Reference.
-Check the relative links in the GitHub README too.
+Check the links in the GitHub README too.
+
+### Capture screenshots (maintainer only)
+
+This step requires the maintainer's tern-plugin-kit and ImageMagick.
 
 `tools/shots.sh` captures the screenshots for the documentation in `docs/assets/screenshots/`.
 `tools/shots.sh --help` lists its modes. The script reads its argument first:
@@ -123,17 +138,17 @@ magick docs/assets/screenshots/agents-lean.png -crop 3456x1050+0+83 +repage \
 ```
 
 Keep all three lane headings visible. Adjust the crop if the capture size changes.
-See [dev/](dev/) for past checks and design decisions.
 
-## Try it without touching your Tern
+## Try it without touching your Tern (maintainer only)
+
+`prototype/run` and `tern-sandbox` require the maintainer's tern-plugin-kit.
 
 1. From the repository root, run `prototype/run` to open a synthetic roster.
 2. To reload edits, run `prototype/run sync` in another terminal.
 3. Press Enter in the first terminal to close the sandbox. From another terminal, use `prototype/run stop`.
 
-The launcher uses `~/@dev/tern-plugins/tools/tern-sandbox`. Look for the
-window titled `simul/<name>`. Its configuration, daemon, and plugin copy
-live under `/tmp/tern-sandbox/simul/`.
+Look for the window titled `simul/<name>`. Its configuration, daemon, and
+plugin copy live under `/tmp/tern-sandbox/simul/`.
 
 The fixture requires `SIMUL_FIXTURE=1` and the isolated configuration path.
 Agent actions affect only synthetic agents. The fixture does not launch omp,
@@ -167,7 +182,7 @@ To switch the open sandbox, run `prototype/run scenario NAME` or choose
 | `huge` | A final message over 64 KiB. |
 | `perf` | Twenty agents at the field limits, growing transcripts, and a dialog with one option over the limit. |
 | `actions` | Quick actions for questions, offers, failure, a stuck agent, five marked requests, 78% and 88% context, a working agent, and a rhetorical question. Turn off the classifier to see phrase-rule reasons. |
-| `idle-compact` | [Idle compaction](docs/guide/cold-returns.md): two needs-you cards above 200K show dashed lines from the compaction point; one below has no dash. “Speed up the findings reads” compacted a minute ago and keeps its full context cached for five more minutes. |
+| `idle-compact` | [Idle compaction](docs/guide/cold-returns.md): two needs-you cards above 200K show dashed lines from the compaction point; one below has no dash. One agent compacted a minute ago and keeps its full context cached for five more minutes. |
 | `idle-lapse` | `idle-compact` with “Split the importer” going from 17 minutes of cache time through compaction to cold in 45 seconds. Run the scenario again to replay it. |
 | `tiers` | `baseline` with two warm idle agents before the cold agents. The rail has a gap before the first cold pip. |
 

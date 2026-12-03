@@ -188,7 +188,7 @@ To set spheres from a pattern:
 
 Select the sparkle beside **Edit spheres** to draft a request for help with your spheres:
 
-1. Choose **New agent**. The new-agent form opens in your home folder.
+1. Choose **New agent**. The new-agent form opens in your home folder without changing any file.
 2. Review the first message. It asks omp to suggest spheres and wait for your agreement before it writes the file or moves folders.
 3. Send the message. omp opens with the request.
 

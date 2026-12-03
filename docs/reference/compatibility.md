@@ -33,4 +33,5 @@ Check what Simul can use on the device where you open it.
 - On the Mac, you can add [SketchyBar and Hammerspoon](../guide/bar-and-hotkey.md).
 - On Linux, Simul can open in Tern, but some host features may not work.
 - On Windows, Simul can open even if the host cannot supply cache state.
+  Simul does not match drive-letter paths to [spheres](../guide/spheres-and-focus.md#the-shared-spheres-file).
 - On the iPhone, [open Simul in Tern](../guide/phone.md#open-simul-on-the-iphone) to use agent data and run actions on the Mac.

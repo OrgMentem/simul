@@ -13,11 +13,13 @@
 -- ends its row; the callout runs left from it) or "start". `keep`: the ⓘ
 -- keeps the phone's keyboard up (a field beside it is being typed in).
 -- `below`: a Settings row too close to the start of its tab for a tip above.
+-- `action`: a button at the foot of the callout (its own act; a tap on it
+-- closes the callout as any other act does).
 local U = require("./ui")
 
 local Info = {}
 
-export type Opts = { align: string?, keep: boolean?, class: string?, below: boolean? }
+export type Opts = { align: string?, keep: boolean?, class: string?, below: boolean?, action: { label: string, act: string }? }
 
 function Info.open(ui: any, id: string): boolean
 	return ui.info == id
@@ -59,6 +61,7 @@ function Info.mark(ui: any, id: string, label: string, text: { string }, opts: O
 	if open then
 		local paras: { any } = {}
 		for i, p in text do table.insert(paras, U.text("ar-info-p", p, "p" .. i)) end
+		if o.action then table.insert(paras, U.button("act", o.action.label, o.action.act, { class = "ar-info-act" })) end
 		local pop = U.el("button", {
 			key = "pop",
 			class = "ar-info-pop is-" .. (o.align or "end"),

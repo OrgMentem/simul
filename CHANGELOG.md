@@ -1,5 +1,10 @@
 # Simul changelog
 
+## Changes in 0.325.5
+
+- **See the spheres tour again.** The ⓘ in the Edit spheres bar now has
+  **Show the tour**, which starts the tour from its first step.
+
 ## Changes in 0.325.4
 
 - **The spheres tour shows what it points at.** On a phone, its card covered

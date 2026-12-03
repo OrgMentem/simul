@@ -42,7 +42,8 @@ You can also drag a card to a sphere or to a destination in the bar.
 Drag a sphere's header to change the order. On the phone, touch and hold
 before you drag. When you finish, choose **Done** in the bottom bar.
 See [Edit spheres keys](../reference/keys.md#edit-spheres) to apply a draft,
-undo, find a project or leave with the keyboard.
+undo, find a project or leave with the keyboard. To see the tour of
+**Edit spheres** again, open the ⓘ in its bar and choose **Show the tour**.
 
 ### Draft an auto-add
 

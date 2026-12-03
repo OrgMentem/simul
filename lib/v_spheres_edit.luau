@@ -378,7 +378,7 @@ function V.bar(st)
 		"Auto-adds take projects that match a folder, Git remote, or marker file, now and later.",
 		"Pick projects and choose a sphere, or drag them there. Auto gives them back to the auto-adds.",
 		"Tap a dashed chip to preview a suggestion. Simul asks before it lifts a deny.",
-	}, { class = "sph-about" }))
+	}, { class = "sph-about", action = { label = "Show the tour", act = "sph:tour-show" } }))
 	table.insert(kids, action("button", "done", "ar-btn sph-done", "Done editing spheres (esc)", if st.busy then nil else "sph:done",
 		{ U.icon("check"), U.text("ar-btn-l", "Done", "l") })) -- c11-ok: the control that leaves Edit spheres, not a success notice.
 	local e = st.error

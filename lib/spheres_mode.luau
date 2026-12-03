@@ -1111,6 +1111,7 @@ function Mode.act(st, act, value, ev)
 		states[st.ui] = nil
 		st.focus("main.app")
 	elseif act == "sph:tour-end" then tour_end(st)
+	elseif act == "sph:tour-show" then st.tour = 1
 	elseif act == "sph:tour-back" then st.tour = st.tour_prev
 	elseif act == "sph:tour-next" then
 		if st.tour_next then st.tour = st.tour_next else tour_end(st) end

@@ -1,8 +1,10 @@
 #!/bin/bash
 # The shell scripts that restart or bring an agent, run
 # against a stub Tern CLI and stub omp processes: a restart takes the layout
-# lock (in this user's own folder) before it stops omp, so a lock it cannot take
-# leaves omp running; a failure after omp stopped says so and where to resume.
+# lock (a flock in this user's own folder) before it stops omp, so a lock it
+# cannot take leaves omp running; a killed holder frees it, though not while
+# a `tern` call it started still runs; two restarts at once run one after the
+# other; a failure after omp stopped says so and where to resume.
 # The test extracts the scripts from their Luau modules and shortens their waits. Exits
 # non-zero when a check fails.
 set -u
@@ -39,24 +41,26 @@ bring=$(script_of window.luau "local BRING_SCRIPT")
 for s in "$own" "$shell_restart" "$bring"; do
 	[ -n "$s" ] || { echo "FAIL a script is missing from lib/restart.luau or window.luau"; exit 1; }
 done
-# Waits of 15 s and 30 s shortened to 0.3 s and 0.6 s.
+# Waits of 15 s and 30 s shortened to 0.3 s and 6 s.
 own=${own//-ge 150/-ge 3}
-own=${own//-ge 300/-ge 6}
+own=${own//300.times/60.times}
 bring=${bring//-ge 150/-ge 3}
 shell_restart=${shell_restart//-ge 150/-ge 3}
-case $own$bring in *"-ge 150"* | *"-ge 300"*) echo "FAIL the waits were not shortened"; exit 1 ;; esac
+case $own$bring in *"-ge 150"* | *"300.times"*) echo "FAIL the waits were not shortened"; exit 1 ;; esac
 
 mkdir -m 700 "$T/tmp"
-export TMPDIR="$T/tmp"
-lockroot="$T/tmp/simul-restart-$(id -u)"
-lockdir="$lockroot/layout.lock"
+export TMPDIR="$T/tmp" XDG_STATE_HOME="$T/state"
+lockroot="$T/state/simul/restart"
+lockfile="$lockroot/layout.flock"
 file="$T/session.jsonl"
 : > "$file"
 
 # A stub Tern CLI: `process` names $STUB_PID as the foreground program; `split`
-# fails with STUB_SPLIT_FAIL, else prints pane 77; STUB_FAIL names a command
-# that fails; `close` ends omp with STUB_KILL (as closing a pane does); every
-# call is logged.
+# fails with STUB_SPLIT_FAIL, else prints pane 77, and with STUB_SPLIT_SLOW
+# creates that file and waits for that file's `.go`; STUB_FAIL names a command that fails;
+# `close` ends omp with STUB_KILL (as closing a pane does); with STUB_INSIDE,
+# `keep-open` to `close` is a critical section that logs OVERLAP when another
+# one is in it; every call is logged.
 cat > "$T/tern" <<'STUB'
 #!/bin/sh
 echo "$*" >> "$STUB_LOG"
@@ -64,15 +68,21 @@ case $1 in
   process) n=$(cat "$STUB_LOG.n" 2>/dev/null || echo 0); echo $((n + 1)) > "$STUB_LOG.n"
     if [ -n "${STUB_FLIP:-}" ] && [ "$n" -ge 1 ]; then p=1; else p=$STUB_PID; fi
     printf '{"foreground": {"pid": %s, "name": "omp"}}\n' "$p" ;;
-  split) [ -z "${STUB_SPLIT_FAIL:-}" ] || exit 1; echo 77 ;;
-  close) [ "${STUB_FAIL:-}" != close ] || exit 1; [ -z "${STUB_KILL:-}" ] || kill -TERM "$STUB_PID" ;;
+  keep-open) [ "${STUB_FAIL:-}" != keep-open ] || exit 1
+    [ -z "${STUB_INSIDE:-}" ] || [ "$3" != on ] || mkdir "$STUB_INSIDE" 2>/dev/null || echo OVERLAP >> "$STUB_LOG" ;;
+  split) [ -z "${STUB_SPLIT_FAIL:-}" ] || exit 1
+    [ -z "${STUB_SPLIT_SLOW:-}" ] || { : > "$STUB_SPLIT_SLOW"; until [ -e "$STUB_SPLIT_SLOW.go" ] || [ ! -e "$STUB_SPLIT_SLOW" ]; do sleep 0.05; done; }
+    echo 77 ;;
+  close) [ "${STUB_FAIL:-}" != close ] || exit 1; [ -z "${STUB_KILL:-}" ] || kill -TERM "$STUB_PID"
+    [ -z "${STUB_INSIDE:-}" ] || { sleep 0.2; rmdir "$STUB_INSIDE"; } ;;
   *) [ "${STUB_FAIL:-}" != "$1" ] || exit 1 ;;
 esac
 exit 0
 STUB
 chmod +x "$T/tern"
 export STUB_LOG="$T/log"
-
+# Whether nobody holds the restart lock.
+lock_free() { ruby -e 'exit(File.open(ARGV[0], "a").flock(File::LOCK_EX | File::LOCK_NB) ? 0 : 1)' "$lockfile"; }
 # omp as a stub: stops on SIGTERM, or (`stubborn`) ignores it.
 start_omp() {
 	if [ "$1" = stubborn ]; then
@@ -86,18 +96,31 @@ start_omp() {
 	sleep 0.2
 }
 alive() { kill -0 "$1" 2>/dev/null; }
+# appears FILE: waits up to 10 s for FILE.
+appears() { local n=0; until [ -e "$1" ]; do [ "$n" -lt 200 ] || return 1; sleep 0.05; n=$((n + 1)); done; }
+# hold MARKER: another restart holding the lock (in $holder) until killed.
+hold() {
+	/bin/sh -c 'exec 9>>"$1"; ruby -e "File.for_fd(9, autoclose: false).flock(File::LOCK_EX)" && : > "$2" && exec sleep 60' sh "$lockfile" "$1" &
+	holder=$!
+	pids+=("$holder")
+	appears "$1" || { echo "FAIL a lock holder did not start"; exit 1; }
+}
 
-# Own-program restart, a lock that is held: nothing is stopped, nothing split.
+# Own-program restart, a lock that another live restart holds: nothing is
+# stopped, nothing split, and the lock stays the holder's.
 start_omp normal
 : > "$STUB_LOG"
-mkdir -m 700 "$lockroot"
-mkdir "$lockdir"
+mkdir -p -m 700 "$lockroot"
+hold "$T/held"
 out=$(/bin/sh -c "$own" sh "$T/tern" 5 "$STUB_PID" "$file" "$T" omp --resume "$file" 2>&1 >/dev/null); rc=$?
 check "own restart: a lock held for the wait exits 11 and says omp still runs" "$([ "$rc" = 11 ] && [[ $out == *"omp still runs"* ]] && echo ok || echo bad)" "$rc $out"
 check "own restart: omp keeps running when the lock cannot be taken" "$(alive "$STUB_PID" && echo ok || echo bad)"
 check "own restart: no keep-open, no split before the lock" "$(! grep -q 'keep-open\|split' "$STUB_LOG" && echo ok || echo bad)" "$(cat "$STUB_LOG")"
-check "own restart: the other restart's lock is left alone" "$([ -d "$lockdir" ] && echo ok || echo bad)"
-rmdir "$lockdir"
+check "own restart: the other restart's lock is left alone" "$(alive "$holder" && ! lock_free && echo ok || echo bad)"
+# The holder is killed (no exit trap runs): its lock is free at once.
+kill -9 "$holder"
+wait "$holder" 2>/dev/null
+check "own restart: the lock of a killed restart is free" "$(lock_free && echo ok || echo bad)"
 
 # A folder for the lock that is not this user's own: nothing is stopped either.
 chmod 755 "$lockroot"
@@ -110,21 +133,55 @@ chmod 700 "$lockroot"
 rm -f "$STUB_LOG.n"
 : > "$STUB_LOG"
 out=$(STUB_FLIP=1 /bin/sh -c "$own" sh "$T/tern" 5 "$STUB_PID" "$file" "$T" omp 2>&1 >/dev/null); rc=$?
-check "own restart: a foreground program that changed during the lock wait exits 3 with omp running" "$([ "$rc" = 3 ] && alive "$STUB_PID" && ! grep -q 'keep-open' "$STUB_LOG" && [ ! -d "$lockdir" ] && echo ok || echo bad)" "$rc $out"
+check "own restart: a foreground program that changed during the lock wait exits 3 with omp running" "$([ "$rc" = 3 ] && alive "$STUB_PID" && ! grep -q 'keep-open' "$STUB_LOG" && lock_free && echo ok || echo bad)" "$rc $out"
 rm -f "$STUB_LOG.n"
 
 # The split fails after omp stopped: the message says so and where to resume.
 : > "$STUB_LOG"
 out=$(STUB_SPLIT_FAIL=1 /bin/sh -c "$own" sh "$T/tern" 5 "$STUB_PID" "$file" "$T" omp 2>&1 >/dev/null); rc=$?
 check "own restart: a failed split exits 9 and says omp stopped and where to resume it" "$([ "$rc" = 9 ] && [[ $out == *"omp stopped"* ]] && [[ $out == *"resume it"* ]] && echo ok || echo bad)" "$rc $out"
-check "own restart: omp was stopped, the lock is released" "$(! alive "$STUB_PID" && [ ! -d "$lockdir" ] && echo ok || echo bad)"
+check "own restart: omp was stopped, the lock is released" "$(! alive "$STUB_PID" && lock_free && echo ok || echo bad)"
 
 # A whole restart: the new pane's id on stdout, the old pane closed, lock gone.
 start_omp normal
 : > "$STUB_LOG"
 out=$(/bin/sh -c "$own" sh "$T/tern" 5 "$STUB_PID" "$file" "$T" omp --resume "$file" 2>/dev/null); rc=$?
-check "own restart: success prints the new pane and takes then frees the lock" "$([ "$rc" = 0 ] && [ "$out" = 77 ] && [ ! -d "$lockdir" ] && grep -q '^close 5' "$STUB_LOG" && ! alive "$STUB_PID" && echo ok || echo bad)" "$rc $out"
+check "own restart: success prints the new pane and takes then frees the lock" "$([ "$rc" = 0 ] && [ "$out" = 77 ] && lock_free && grep -q '^close 5' "$STUB_LOG" && ! alive "$STUB_PID" && echo ok || echo bad)" "$rc $out"
 check "own restart: keep-open comes before the split" "$([ "$(grep -n 'keep-open' "$STUB_LOG" | head -1 | cut -d: -f1)" -lt "$(grep -n '^split' "$STUB_LOG" | head -1 | cut -d: -f1)" ] && echo ok || echo bad)"
+
+# The restart is killed (SIGKILL: no trap runs) while its `tern split` runs:
+# that call still holds the lock, so no other restart moves panes until it ends.
+start_omp normal
+: > "$STUB_LOG"
+STUB_SPLIT_SLOW="$T/splitting" /bin/sh -c "$own" sh "$T/tern" 5 "$STUB_PID" "$file" "$T" omp >/dev/null 2>&1 &
+victim=$!
+appears "$T/splitting" || { echo "FAIL the restart never reached its split"; exit 1; }
+# Another restart meanwhile cannot take the lock from the one in its split.
+start_omp normal
+out=$(/bin/sh -c "$own" sh "$T/tern" 6 "$STUB_PID" "$file" "$T" omp 2>&1 >/dev/null); rc=$?
+check "own restart: a second restart while one is in its split exits 11, its omp running" "$([ "$rc" = 11 ] && alive "$STUB_PID" && echo ok || echo bad)" "$rc $out"
+kill -9 "$victim"
+wait "$victim" 2>/dev/null
+check "own restart: a killed restart's running tern call keeps the lock" "$(! lock_free && echo ok || echo bad)"
+: > "$T/splitting.go"
+n=0
+until lock_free || [ "$n" -ge 100 ]; do sleep 0.1; n=$((n + 1)); done
+check "own restart: the lock is free once that call ends" "$(lock_free && echo ok || echo bad)"
+
+# Two restarts of two panes at once: one waits for the other, so their
+# keep-open to close sections never overlap.
+start_omp normal
+first=$STUB_PID
+start_omp normal
+second=$STUB_PID
+: > "$STUB_LOG"
+STUB_PID=$first STUB_INSIDE="$T/inside" /bin/sh -c "$own" sh "$T/tern" 5 "$first" "$file" "$T" omp >/dev/null 2>&1 &
+one=$!
+STUB_PID=$second STUB_INSIDE="$T/inside" /bin/sh -c "$own" sh "$T/tern" 6 "$second" "$file" "$T" omp >/dev/null 2>&1 &
+two=$!
+wait "$one"; rc1=$?
+wait "$two"; rc2=$?
+check "own restart: two at once both finish, one after the other" "$([ "$rc1" = 0 ] && [ "$rc2" = 0 ] && [ "$(grep -c '^close' "$STUB_LOG")" = 2 ] && ! grep -q OVERLAP "$STUB_LOG" && lock_free && echo ok || echo bad)" "$rc1 $rc2 $(cat "$STUB_LOG")"
 
 # Restart under a shell: a failed typing after omp stopped says so.
 start_omp normal

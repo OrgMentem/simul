@@ -202,10 +202,16 @@ done
 -- lock, keeps the pane open (so its tab stays), stops omp, splits a pane
 -- beside it that runs the command, then closes the old pane, which leaves the
 -- new one in its place. Two such moves at once put a new pane in the wrong tab
--- or in none, so the whole move runs one restart at a time (a lock directory
--- in this user's own folder, mode 700, never a link; one older than a minute
--- is left over from a killed run), with a pause for the window to apply it.
--- The lock comes before the SIGTERM: a lock that cannot be taken (exit 11, 12)
+-- or in none, so the whole move runs one restart at a time, with a pause for
+-- the window to apply it. The lock is a flock(2) on a file in this user's own
+-- state folder (`$XDG_STATE_HOME/simul/restart`, mode 700, never cleaned the
+-- way temporary files are), taken on the script's descriptor 9: every program
+-- the script starts shares it, so the kernel frees it only when the script and
+-- its last `tern` call are gone, killed or not. No lock is left over, and none
+-- is taken from a restart that still runs, however long. macOS's own Ruby
+-- takes the lock: Apple's perl has no working flock, and lockf(1) needs
+-- macOS 15. The
+-- lock comes before the SIGTERM: a lock that cannot be taken (exit 11, 12)
 -- leaves omp running. A failure after omp stopped (exit 9) says so and where
 -- to resume it. It prints the id of the new pane (what `tern split` prints),
 -- so the restart's mark can follow the agent there.
@@ -220,22 +226,20 @@ case $fg in
   *) echo "omp is no longer the pane's foreground program" >&2; exit 3 ;;
 esac
 uid=$(id -u)
-t=${TMPDIR:-}
-[ -n "$t" ] || t=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || t=
-[ -n "$t" ] || t=/tmp
-t=${t%/}
-dir=$t/simul-restart-$uid
-mkdir -m 700 "$dir" 2>/dev/null
+state=${XDG_STATE_HOME:-}
+[ -n "$state" ] || state=${HOME:-}/.local/state
+dir=$state/simul/restart
+mkdir -p -m 700 "$dir" 2>/dev/null
 [ -n "$(find "$dir" -prune -type d -user "$uid" -perm 700 2>/dev/null)" ] || { echo "no folder of its own for the restart lock; omp still runs" >&2; exit 12; }
-lock=$dir/layout.lock
-i=0
-until mkdir "$lock" 2>/dev/null; do
-  [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$lock" 2>/dev/null
-  i=$((i + 1))
-  if [ "$i" -ge 300 ]; then echo "another restart held the pane layout for 30 s; omp still runs" >&2; exit 11; fi
-  sleep 0.1
-done
-trap 'rmdir "$lock" 2>/dev/null' EXIT
+lock=$dir/layout.flock
+[ ! -e "$lock" ] || [ -f "$lock" ] || { echo "the restart lock is not a file; omp still runs" >&2; exit 12; }
+exec 9>>"$lock" || { echo "cannot open the restart lock; omp still runs" >&2; exit 12; }
+ruby -e 'f = File.for_fd(9, autoclose: false); 300.times { exit 0 if f.flock(File::LOCK_EX | File::LOCK_NB); sleep 0.1 }; exit 3'
+case $? in
+  0) ;;
+  3) echo "another restart held the pane layout for 30 s; omp still runs" >&2; exit 11 ;;
+  *) echo "cannot take the restart lock; omp still runs" >&2; exit 12 ;;
+esac
 "$cli" process "$pane" --json 2>/dev/null | tr -d '\n ' | grep -q "\"foreground\":{\"pid\":$pid," || { echo "omp is no longer the pane's foreground program; omp still runs" >&2; exit 3; }
 "$cli" keep-open "$pane" on >/dev/null 2>&1 || { echo "cannot keep its pane open" >&2; exit 8; }
 kill -TERM "$pid" 2>/dev/null || { "$cli" keep-open "$pane" off >/dev/null 2>&1; echo "cannot stop omp" >&2; exit 4; }

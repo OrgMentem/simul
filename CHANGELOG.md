@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.331.0
+
+- **Ready for a public repository.** Simul has an MIT licence and
+  third-party notices for the code it adapts from Collie,
+  herdr-cache-alert and omp. The README and the docs link to
+  `OrgMentem/simul`.
+- **`tools/publish-release` publishes to that repository.** It checks the
+  source and package trees for private strings and secrets, reads its
+  inputs from the release commit, and builds only on the public history it
+  expects. `--preflight REV` checks a commit and publishes nothing.
+- **New screenshots.** Every image in the docs comes from the synthetic
+  fixture in a public copy of the tree, with the Tern account picture
+  masked.
+- **Synthetic fixtures and tests.** Fixtures, tests and comments use
+  made-up projects, paths and data in place of captured ones.
+
 ## Changes in 0.330.0
 
 - **A shorter folder-move sheet.** The sheet is titled **Move** and the

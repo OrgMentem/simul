@@ -934,6 +934,28 @@ for _, change in { "source", "collision", "disk-edit" } do
 	assert(not h.view.active and h.view.sheet.generation ~= old.generation and h.count("stop") == 0)
 end
 
+-- A return can open before the roster drops the old checkout. The former
+-- folder is not an owner of setting keys at the now empty destination.
+do
+	local h = harness()
+	local current = { cwd = FROM, name = "one", fixed = true }
+	local old = { cwd = TO, name = "one", fixed = false }
+	h.offer = { from = FROM, to = TO, project = "one", sphere = "work", projects = { FROM, TO },
+		project_rows = { current, old } }
+	local preview = h.open()
+	assert(#preview.key_image.rows == 1 and preview.key_image.rows[1].cwd == FROM)
+	h.offer.projects, h.offer.project_rows = { FROM }, { current }
+	h.confirm()
+	h.tick(8)
+	assert(h.count("apply") == 1 and h.path("resume") == TO .. "/sub")
+
+	-- If the destination actually exists, its row still participates.
+	h.cancel_api.fs.exists = function(path) return path == TO .. "/." end
+	h.offer.project_rows = { current, old }
+	local image = Keys.capture(h.cancel_api, h.offer)
+	assert(#image.rows == 2 and image.rows[2].cwd == TO)
+end
+
 -- Several small changes while waiting must not move the accepted estimate.
 do
 	local h = harness()

@@ -90,12 +90,21 @@ local function scoped_rows(api, r, fields)
 		candidates = Kv.shallow(candidates)
 		table.insert(candidates, { cwd = r.from, name = r.project, fixed = #(r.agents or {}) > 0 })
 	end
+	-- A roster can still list the former checkout just after a move. If
+	-- the destination does not exist, no row under it owns a rebase key.
+	local destination_exists
+	local function eligible(row)
+		if not Keys.under(row.cwd, r.to) then return true end
+		if destination_exists == nil then destination_exists = api.fs.exists(r.to .. "/.") end
+		return destination_exists
+	end
 	for _, field in { "primary", "logos" } do
 		for name, value in fields[field] or {} do
 			if Keys.under(value, r.from) then names[family(name)] = true end
 		end
 	end
 	for _, row in candidates do
+		if not eligible(row) then continue end
 		if Keys.under(row.cwd, r.from) or Keys.under(row.cwd, r.to) then
 			local base = project(api, row.cwd)
 			local dest = Keys.path(row.cwd, r.from, r.to)
@@ -104,7 +113,7 @@ local function scoped_rows(api, r, fields)
 		end
 	end
 	for _, row in candidates do
-		if names[family(row.name)] then
+		if eligible(row) and names[family(row.name)] then
 			table.insert(rows, { cwd = Keys.canon(row.cwd), name = row.name, fixed = row.fixed == true })
 		end
 	end

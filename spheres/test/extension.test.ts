@@ -120,9 +120,19 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean } = {}) {
 	};
 }
 
+async function startWorker(cwd: string) {
+	const child = host(cwd, { child: true });
+	const actual = { ...workerThreads };
+	mock.module("node:worker_threads", () => ({ ...actual, isMainThread: false }));
+	try { await child.bind(); }
+	finally { mock.module("node:worker_threads", () => actual); }
+	await child.emit("session_start");
+	return child;
+}
+
 async function scratch(run: (dir: string, file: string) => Promise<void>) {
 	const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "spheres-extension-")));
-	const prior = new Map(["HOME", "XDG_CONFIG_HOME", "SIMUL_SPHERES", "SIMUL_SPHERES_STARTUP", "SIMUL_SPHERES_MODULES", "SIMUL_SPHERES_TOOL_POLICY", "SIMUL_SPHERES_TEST_FAULT"].map(key => [key, process.env[key]]));
+	const prior = new Map(["HOME", "XDG_CONFIG_HOME", "SIMUL_SPHERES", "SIMUL_SPHERES_STARTUP", "SIMUL_SPHERES_MODULES", "SIMUL_SPHERES_TEST_FAULT"].map(key => [key, process.env[key]]));
 	delete process.env.SIMUL_SPHERES;
 	delete process.env.SIMUL_SPHERES_TEST_FAULT;
 	const file = path.join(dir, "simul", "spheres.json");
@@ -143,6 +153,39 @@ async function checkState(h: ReturnType<typeof host>, state: PolicyBridge["state
 	const why = await h.report();
 	expect([why.state, why.reason]).toEqual([state, reason]);
 }
+
+test("a real worker started before the first publish can read the new policy", () => scratch(async () => {
+	const moduleURL = JSON.stringify(new URL("../extension/worker-startup.ts", import.meta.url).href);
+	const workerSource = `
+		import { readWorkerStartup } from ${moduleURL};
+		const cache = {};
+		onmessage = () => postMessage(readWorkerStartup(cache)?.tools?.deny ?? null);
+	`;
+	// Use a fresh process so another test cannot publish a snapshot or install the counter first.
+	const child = Bun.spawnSync([process.execPath, "-e", `
+		import { writeWorkerStartup, removeWorkerStartup } from ${moduleURL};
+		const source = URL.createObjectURL(new Blob([${JSON.stringify(workerSource)}], { type: "application/javascript" }));
+		const worker = new Worker(source);
+		const read = () => {
+			const { promise, resolve, reject } = Promise.withResolvers();
+			worker.onmessage = event => resolve(event.data);
+			worker.onerror = reject;
+			worker.postMessage(null);
+			return promise;
+		};
+		try {
+			const before = await read();
+			writeWorkerStartup({ status: "applied", modules: [], tools: { allow: [], deny: ["no-read"], lists: {} } });
+			console.log(JSON.stringify([before, await read()]));
+		} finally {
+			worker.terminate();
+			URL.revokeObjectURL(source);
+			removeWorkerStartup();
+		}
+	`], { timeout: 5000 });
+	if (child.exitCode !== 0) throw new Error(child.stderr.toString());
+	expect(JSON.parse(child.stdout.toString())).toEqual([null, ["no-read"]]);
+}));
 
 test("publishes the start rule, filters and refuses tools, then replaces the bridge and narrows", () => scratch(async (dir, file) => {
 	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
@@ -223,16 +266,7 @@ test("running and new workers follow parent narrowing but worker touches do not 
 		const before = readWorkerStartup(snapshotCache);
 		expect(readWorkerStartup(snapshotCache)).toBe(before);
 		await parent.emit("session_start");
-		const startWorker = async () => {
-			const child = host(other, { child: true });
-			const actual = { ...workerThreads };
-			mock.module("node:worker_threads", () => ({ ...actual, isMainThread: false }));
-			try { await child.bind(); }
-			finally { mock.module("node:worker_threads", () => actual); }
-			await child.emit("session_start");
-			return child;
-		};
-		const early = await startWorker();
+		const early = await startWorker(other);
 		expect(early.toolChanges).toEqual([["read", "write"]]);
 		expect(await early.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true, reason: expect.stringContaining("no-grep") });
 		expect(await early.emit("tool_call", { toolName: "read", input: { path: touched } })).toBeUndefined();
@@ -258,7 +292,7 @@ test("running and new workers follow parent narrowing but worker touches do not 
 			worker.terminate();
 			URL.revokeObjectURL(source);
 		}
-		const late = await startWorker();
+		const late = await startWorker(other);
 		expect(late.toolChanges).toEqual([["write"]]);
 		expect(await late.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("no-read") });
 		expect(await early.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("no-read") });
@@ -277,16 +311,95 @@ test("running and new workers follow parent narrowing but worker touches do not 
 		expect(readWorkerStartup()).toBeUndefined();
 		fs.chmodSync(path.dirname(snapshot), 0o700);
 		fs.chmodSync(snapshot, 0o644);
-		const fallback = await startWorker();
-		expect(fallback.toolChanges).toEqual([["read", "write"]]);
-		expect(await fallback.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true });
-		expect(await fallback.emit("tool_call", { toolName: "read", input: { path: touched } })).toBeUndefined();
-		delete process.env.SIMUL_SPHERES_TOOL_POLICY;
-		const unavailable = await startWorker();
+		const unavailable = await startWorker(other);
 		expect(unavailable.toolChanges).toEqual([[]]);
-		expect(await unavailable.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true });
+		expect(await unavailable.emit("tool_call", { toolName: "read", input: { path: touched } })).toEqual({
+			block: true, reason: "simul-spheres: the worker tool policy is unavailable",
+		});
 	} finally { await parent.emit("session_shutdown"); }
 	expect(fs.existsSync(workerStartupPath())).toBe(false);
+}));
+
+test("running and new workers block tools after a touch cannot publish the narrowed policy", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
+	fs.mkdirSync(cwd); fs.mkdirSync(other);
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "client", projects_folder: other, deny: ["no-read"] }],
+		lists: { "no-read": { items: ["tool:read"] } },
+	}));
+	const parent = host(cwd);
+	const workers = path.dirname(workerStartupPath());
+	const snapshot = workerStartupPath();
+	await parent.bind();
+	try {
+		await parent.emit("session_start");
+		const early = await startWorker(cwd);
+		expect(await early.emit("tool_call", { toolName: "read", input: {} })).toBeUndefined();
+		const original = fs.readFileSync(snapshot, "utf8");
+		fs.chmodSync(workers, 0o755);
+		expect(await parent.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({
+			block: true, reason: expect.stringContaining("no-read"),
+		});
+		expect(parent.warnings).toContainEqual(expect.stringContaining("cannot publish worker startup snapshot"));
+		const call = async (worker: ReturnType<typeof host>) => ({
+			result: await worker.emit("tool_call", { toolName: "read", input: {} }),
+			changes: worker.toolChanges,
+		});
+		const results = [await call(early), await call(await startWorker(cwd))];
+		fs.chmodSync(workers, 0o700);
+		expect(fs.readFileSync(snapshot, "utf8")).toBe(original);
+		results.push(await call(await startWorker(cwd)));
+		const closed = { result: { block: true, reason: "simul-spheres: the worker tool policy is unavailable" }, changes: [[]] };
+		expect(results).toEqual([closed, closed, closed]);
+	} finally {
+		fs.chmodSync(workers, 0o700);
+		await parent.emit("session_shutdown");
+	}
+}));
+
+test("a worker checks the policy again after changing its active tools", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), first = path.join(dir, "first"), second = path.join(dir, "second");
+	fs.mkdirSync(cwd); fs.mkdirSync(first); fs.mkdirSync(second);
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "first", projects_folder: first, deny: ["no-grep"] }, { name: "second", projects_folder: second, deny: ["no-read"] }],
+		lists: { "no-grep": { items: ["tool:grep"] }, "no-read": { items: ["tool:read"] } },
+	}));
+	const parent = host(cwd);
+	await parent.bind();
+	try {
+		await parent.emit("session_start");
+		const worker = await startWorker(cwd);
+		await parent.emit("tool_call", { toolName: "read", input: { path: first } });
+		const setActiveTools = worker.pi.setActiveTools;
+		worker.pi.setActiveTools = async names => {
+			worker.pi.setActiveTools = setActiveTools;
+			await setActiveTools(names);
+			await parent.emit("tool_call", { toolName: "read", input: { path: second } });
+		};
+		expect(await worker.emit("tool_call", { toolName: "read", input: {} })).toMatchObject({
+			block: true, reason: expect.stringContaining("no-read"),
+		});
+		expect(worker.toolChanges).toEqual([["read", "write"], ["write"]]);
+	} finally { await parent.emit("session_shutdown"); }
+}));
+
+test("a worker ignores modules and tools in a failed startup snapshot", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, "{");
+	const parent = host(dir);
+	await parent.bind();
+	try {
+		const snapshot = workerStartupPath();
+		const doc = JSON.parse(fs.readFileSync(snapshot, "utf8"));
+		expect(doc.state.status).toBe("failed");
+		doc.state.modules = ["not-a-bundle.ts"];
+		doc.state.tools = { lists: { "no-read": { items: ["tool:read"], restricted: true } }, allow: [], deny: [] };
+		fs.writeFileSync(snapshot, JSON.stringify(doc));
+		const worker = await startWorker(dir);
+		expect(worker.toolChanges).toEqual([]);
+		expect(await worker.emit("tool_call", { toolName: "read", input: {} })).toBeUndefined();
+	} finally { await parent.emit("session_shutdown"); }
 }));
 
 test("an isolated worker without a snapshot or spheres file keeps its tools", () => scratch(async (dir) => {

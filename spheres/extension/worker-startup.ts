@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { getEnvironmentData, isMainThread, setEnvironmentData } from "node:worker_threads";
 import type { Plan, SphereList } from "../src/index.ts";
 import { pidAlive } from "../src/write.ts";
 
@@ -12,8 +13,25 @@ export type WorkerStartup = {
 };
 
 const uid = process.getuid?.();
+const GENERATION = "simul-spheres.worker-generation";
 let key: string | undefined;
 let ownsSnapshot = false;
+const generation = loadGeneration();
+
+function loadGeneration(): Uint32Array | undefined {
+	const buffer = getEnvironmentData(GENERATION);
+	if (buffer instanceof SharedArrayBuffer) return new Uint32Array(buffer);
+	if (!isMainThread) return;
+	// Bun gives new workers this buffer at creation, which can precede the first publish.
+	const counter = new Uint32Array(new SharedArrayBuffer(4));
+	setEnvironmentData(GENERATION, counter.buffer);
+	return counter;
+}
+
+function advanceGeneration(): number {
+	if (!generation) throw new Error("worker startup generation is unavailable");
+	return (Atomics.add(generation, 0, 1) + 1) >>> 0;
+}
 
 export function workerStartupPath(): string {
 	if (!key) {
@@ -39,6 +57,8 @@ function checkDirectory(directory: string): void {
 }
 
 export function writeWorkerStartup(state: WorkerStartup): void {
+	// Readers stop trusting the old snapshot even if this write and its cleanup both fail.
+	const revision = advanceGeneration();
 	const file = workerStartupPath();
 	const directory = path.dirname(file);
 	if (!ownsSnapshot) {
@@ -54,7 +74,7 @@ export function writeWorkerStartup(state: WorkerStartup): void {
 	const staged = `${file}.${crypto.randomUUID()}.tmp`;
 	const fd = fs.openSync(staged, "wx", 0o600);
 	try {
-		try { fs.writeFileSync(fd, JSON.stringify({ key, state })); } finally { fs.closeSync(fd); }
+		try { fs.writeFileSync(fd, JSON.stringify({ key, revision, state })); } finally { fs.closeSync(fd); }
 		fs.renameSync(staged, file);
 		ownsSnapshot = true;
 	} finally {
@@ -64,12 +84,14 @@ export function writeWorkerStartup(state: WorkerStartup): void {
 
 export function readWorkerStartup(cache?: { stamp?: string; state?: WorkerStartup }): WorkerStartup | undefined {
 	try {
+		if (!generation) return;
+		const revision = Atomics.load(generation, 0);
 		const file = workerStartupPath();
 		checkDirectory(path.dirname(file));
 		if (cache) {
 			const st = fs.lstatSync(file, { bigint: true });
-			const stamp = `${st.dev}:${st.ino}:${st.ctimeNs}`;
-			if (stamp === cache.stamp) return cache.state;
+			const stamp = `${revision}:${st.dev}:${st.ino}:${st.ctimeNs}`;
+			if (stamp === cache.stamp) return revision === Atomics.load(generation, 0) ? cache.state : undefined;
 			cache.stamp = stamp;
 			cache.state = undefined;
 		}
@@ -77,26 +99,28 @@ export function readWorkerStartup(cache?: { stamp?: string; state?: WorkerStartu
 		try {
 			const st = fs.fstatSync(fd, { bigint: true });
 			if (!st.isFile() || (uid !== undefined && st.uid !== BigInt(uid)) || (st.mode & 0o777n) !== 0o600n) return;
-			const doc = JSON.parse(fs.readFileSync(fd, "utf8")) as { key: string; state: WorkerStartup };
-			if (doc?.key !== key) return;
-			const state = doc.state;
-			if (state?.status !== "failed" && state?.status !== "no spheres file" &&
-				!(state?.status === "applied" && Array.isArray(state.modules) && state.tools &&
-					Array.isArray(state.tools.allow) && Array.isArray(state.tools.deny) && state.tools.lists)) return;
+			const doc = JSON.parse(fs.readFileSync(fd, "utf8")) as { key: string; revision: number; state: WorkerStartup };
+			if (doc?.key !== key || doc.revision !== revision || revision !== Atomics.load(generation, 0)) return;
+			const data = doc.state;
+			let state: WorkerStartup;
+			if (data?.status === "failed" || data?.status === "no spheres file") state = { status: data.status };
+			else if (data?.status === "applied" && Array.isArray(data.modules) && data.tools &&
+				Array.isArray(data.tools.allow) && Array.isArray(data.tools.deny) && data.tools.lists) state = data;
+			else return;
 			if (cache) {
-				cache.stamp = `${st.dev}:${st.ino}:${st.ctimeNs}`;
+				cache.stamp = `${revision}:${st.dev}:${st.ino}:${st.ctimeNs}`;
 				cache.state = state;
 			}
 			return state;
 		} finally { fs.closeSync(fd); }
-	} catch { /* The worker can still use its last policy or its environment snapshot. */ }
+	} catch { /* No usable worker startup snapshot. */ }
 }
 
 export function removeWorkerStartup(): void {
-	if (ownsSnapshot) {
-		const file = workerStartupPath();
-		checkDirectory(path.dirname(file));
-		fs.rmSync(file, { force: true });
-		ownsSnapshot = false;
-	}
+	if (!ownsSnapshot) return;
+	advanceGeneration();
+	const file = workerStartupPath();
+	checkDirectory(path.dirname(file));
+	fs.rmSync(file, { force: true });
+	ownsSnapshot = false;
 }

@@ -26,7 +26,6 @@ import { readWorkerStartup, removeWorkerStartup, writeWorkerStartup, type Worker
 import type { ItemDecision } from "../src/plan.ts";
 
 const STATE = Symbol.for("simul-spheres.startup");
-const WORKER_POLICY = "SIMUL_SPHERES_TOOL_POLICY";
 
 interface StartupState {
 	status: "pending" | "applied" | "failed" | "no spheres file";
@@ -203,29 +202,23 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			const cache: Parameters<typeof readWorkerStartup>[0] = {};
 			let snapshot = readWorkerStartup(cache);
 			const status = snapshot?.status ?? process.env.SIMUL_SPHERES_STARTUP ?? "unknown";
-			let modules: string[] = [];
-			let tools: WorkerTools | undefined;
-			if (status === "applied") {
-				if (snapshot) {
-					modules = snapshot.modules ?? [];
-					tools = snapshot.tools;
-				} else try {
-					modules = JSON.parse(process.env.SIMUL_SPHERES_MODULES ?? "[]");
-					const fallback = process.env[WORKER_POLICY];
-					if (fallback) tools = JSON.parse(fallback);
-				} catch { /* An incomplete fallback cannot grant access. */ }
-			}
+			let tools = snapshot?.tools;
+			let modules = snapshot?.modules ?? [];
+			if (!snapshot && status === "applied") try {
+				modules = JSON.parse(process.env.SIMUL_SPHERES_MODULES ?? "[]");
+			} catch { /* No modules to bind. */ }
 			await bind(pi, modules, cwd);
-			if (tools || (status !== "failed" && status !== "no spheres file")) {
-				let file = tools && spheresFileFrom({ version: 2, spheres: [], lists: tools.lists }, HOME);
+			if (status !== "failed" && status !== "no spheres file") {
+				const toolFile = () => tools && spheresFileFrom({ version: 2, spheres: [], lists: tools.lists }, HOME);
+				let file = toolFile();
 				registerToolChecks(pi, id => tools && file
 					? itemDecision(file, tools.allow, tools.deny, { kind: "tool", id })
 					: { open: false, reason: "deny", list: null }, () => {
 						const current = readWorkerStartup(cache);
-						if (!current?.tools || current === snapshot) return;
+						if (current === snapshot) return;
 						snapshot = current;
-						tools = current.tools;
-						file = spheresFileFrom({ version: 2, spheres: [], lists: tools.lists }, HOME);
+						tools = current?.tools;
+						file = toolFile();
 						return true;
 					});
 			}
@@ -292,7 +285,6 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 				return items.length ? [[name, { restricted: list.restricted, items }]] : [];
 			}));
 			const tools: WorkerTools = { allow: [...allow], deny: [...deny], lists };
-			if (!published) process.env[WORKER_POLICY] = JSON.stringify(tools);
 			publishSnapshot({ status: "applied", modules: state.modules, tools });
 		} else if (state.status === "failed" || state.status === "no spheres file") {
 			publishSnapshot({ status: state.status });
@@ -319,7 +311,6 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		delete g[STATE];
 		process.off("exit", clearSnapshot);
 		clearSnapshot();
-		delete process.env[WORKER_POLICY];
 		try { undo(); } catch (error) { pi.logger.warn(`simul-spheres: ${String(error)}`); }
 	});
 	try {
@@ -331,7 +322,6 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			state.status = spheresFile.present || spheresFile.reason !== "no file" ? "failed" : "no spheres file";
 			process.env.SIMUL_SPHERES_STARTUP = state.status;
 			delete process.env.SIMUL_SPHERES_MODULES;
-			delete process.env[WORKER_POLICY];
 			trace({ role, cwd, start, status: state.status, wrote: [], bound: [] });
 			pendingStartJobs = undefined;
 			publish();
@@ -481,7 +471,6 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		state.policyState = { state: "unavailable", reason: failedUndo ? "rollback_failed" : "plan_failed" };
 		state.warnings.push(String(error));
 		delete process.env.SIMUL_SPHERES_MODULES;
-		delete process.env[WORKER_POLICY];
 		pi.logger.warn(`simul-spheres: ${String(error)}`);
 		trace({ role, cwd, start, status: state.status, wrote, undone: !failedUndo, error: String(error) });
 		pendingStartJobs = undefined;
@@ -537,7 +526,7 @@ function registerToolChecks(pi: ExtensionAPI, decide: (id: string) => ItemDecisi
 		await filter();
 	});
 	pi.on("tool_call", async event => {
-		if (refresh?.()) await filter();
+		while (refresh?.()) await filter();
 		const d = decide(event.toolName);
 		if (!d.open) return { block: true, reason: d.list === null ? "simul-spheres: the worker tool policy is unavailable" : `simul-spheres: ${event.toolName} is closed by list ${d.list} (${d.reason})` };
 	});

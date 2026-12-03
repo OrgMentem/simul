@@ -6,21 +6,34 @@
 # Both branches use the maintained public changelog. It must have a heading
 # for this version.
 #
-# Before committing, the tool checks that the public history has no private
-# roots. If the version tag exists, both public trees must match this release.
+# Before publishing, the tool checks the remote main against the expected
+# head. It scans both trees with Gitleaks and the private pattern list.
+# It checks style size, installs the package in a scratch Tern config, and
+# runs public tests in a copy of the source.
 #
-# Before committing, the tool scans both trees with Gitleaks and the private
-# pattern list. It checks the package's style size and installs the package
-# in a scratch Tern config. It runs the public tests in a copy of the source.
+# Usage:
+#   tools/publish-release --preflight REV
+#   tools/publish-release [RELEASE_DIR] [--push] [--no-tests]
+#                         [--expect-main SHA] [--allow-new-root]
 #
-# Usage: tools/publish-release [RELEASE_DIR] [--push] [--no-tests]
-#   RELEASE_DIR  A folder from tools/tern-release.
-#                Default: ~/.local/share/tern-plugins/simul/current
-#   --push       Mirror main, release, and v* tags from origin before checking
-#                public history or building commits. Push both branches and
-#                the tag to origin.
-#                Without this option, use local refs and print the checked invocation.
-#   --no-tests   Skip the public tests. Run all other checks.
+#   --preflight REV   Export and check both trees from REV. Write only in a
+#                     temporary folder. Do not contact the public repository
+#                     or use a Tern release folder.
+#   RELEASE_DIR       A folder from tools/tern-release.
+#                     Default: ~/.local/share/tern-plugins/simul/current
+#   --push            Push main, release, and the version tag atomically.
+#                     Without this option, check the release and print the
+#                     push command. Do not update any refs or the push record.
+#   --expect-main SHA Require this exact remote main head. The default uses
+#                     the last successful push to this origin in this mirror.
+#   --allow-new-root  Allow a new root only if origin has no main and this
+#                     mirror has no push record for origin.
+#   --no-tests        Skip the public tests. Run all other publish checks.
+#
+# Launch: push the audited main to the empty remote first. Preview and push
+# the launch release with --expect-main set to that audited commit's SHA.
+# Later releases use the successful push record.
+# Preflight uses CSS_STRIP (default: $HOME/@dev/tern-plugins/tools/css-strip).
 #
 # SIMUL_PUBLIC_GIT     Bare public Git repository.
 #                      Default: ~/.local/share/simul-public.git
@@ -48,6 +61,9 @@ SOURCE_EXCLUDES=(
 	assets/focus-symbols/        # Apple's glyph outlines: not redistributable (a compass shows instead).
 	tools/focus-symbols/         # Extracts those outlines from macOS.
 	tests/focus_symbols.test.sh  # Checks those outlines.
+	docs/research/               # Private research and captures.
+	docs/contributing/how-it-works.md
+	docs/decides/coherence.md
 )
 PACKAGE_EXCLUDES=(
 	docs/
@@ -62,38 +78,74 @@ trap 'exit 1' ERR
 repo=$(cd "$(dirname "$0")/.." && pwd)
 push=0
 run_tests=1
-src=""
-for arg in "$@"; do
-	case $arg in
+allow_new_root=0
+expect_main=
+preflight=
+src=
+usage_error() { echo "$1" >&2; exit 2; }
+while [ "$#" -gt 0 ]; do
+	case $1 in
 		--push) push=1 ;;
 		--no-tests) run_tests=0 ;;
+		--allow-new-root) allow_new_root=1 ;;
+		--expect-main)
+			[ "$#" -gt 1 ] && [[ $2 =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] ||
+				usage_error "--expect-main needs a full commit SHA"
+			expect_main=$2
+			shift ;;
+		--preflight)
+			[ "$#" -gt 1 ] && [ -n "$2" ] || usage_error "--preflight needs a source revision"
+			preflight=$2
+			shift ;;
 		-h|--help) sed -n '1d; /^#/!q; s/^# \{0,1\}//p' "$0"; exit 0 ;;
-		-*) echo "unknown option: $arg" >&2; exit 2 ;;
-		*) [ -z "$src" ] || { echo "one RELEASE_DIR only" >&2; exit 2; }; src=$arg ;;
+		-*) usage_error "unknown option: $1" ;;
+		*) [ -z "$src" ] || usage_error "one RELEASE_DIR only"; src=$1 ;;
 	esac
+	shift
 done
-src=${src:-$HOME/.local/share/tern-plugins/simul/current}
-src=$(cd "$src" && pwd -P)
-meta=$src/.tern-release.json
-[ -f "$meta" ] || { echo "$src has no .tern-release.json: not a tools/tern-release folder" >&2; exit 2; }
-jq -e '.id == "simul" and (.version | type == "string" and length > 0)
-	and (.commit | type == "string" and length > 0)' "$meta" >/dev/null ||
-	{ echo "$src has invalid Simul release metadata" >&2; exit 2; }
-version=$(jq -r .version "$meta")
-commit=$(jq -r .commit "$meta")
-tag=v$version
+
+if [ -n "$preflight" ]; then
+	[ -z "$src$expect_main" ] && [ "$push:$allow_new_root:$run_tests" = 0:0:1 ] ||
+		usage_error "--preflight cannot use publish options or a release folder"
+	rev=$preflight
+else
+	src=${src:-$HOME/.local/share/tern-plugins/simul/current}
+	src=$(cd "$src" && pwd -P)
+	meta=$src/.tern-release.json
+	[ -f "$meta" ] || usage_error "$src has no .tern-release.json: not a tools/tern-release folder"
+	jq -e '.id == "simul" and (.version | type == "string" and length > 0)
+		and (.commit | type == "string" and length > 0)' "$meta" >/dev/null ||
+		usage_error "$src has invalid Simul release metadata"
+	release_version=$(jq -r .version "$meta")
+	rev=$(jq -r .commit "$meta")
+fi
 
 # Ignore inherited Git paths, indexes, and other repository-local overrides.
 git_env=$(git rev-parse --local-env-vars)
 while IFS= read -r var; do unset "$var"; done <<<"$git_env"
-git check-ref-format "refs/tags/$tag" || { echo "invalid release version: $version" >&2; exit 2; }
 private_git=$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
-git --git-dir="$private_git" cat-file -e -- "$commit^{commit}" 2>/dev/null ||
-	{ echo "source commit $commit is not in $repo" >&2; exit 1; }
-commit=$(git --git-dir="$private_git" rev-parse --verify --end-of-options "$commit^{commit}")
+commit=$(git --git-dir="$private_git" rev-parse --verify --end-of-options "$rev^{commit}" 2>/dev/null) ||
+	{ echo "source commit $rev is not in $repo" >&2; exit 1; }
 
-changelog=$repo/dev/publish/CHANGELOG.md
-[ -f "$changelog" ] || { echo "missing public changelog: $changelog" >&2; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+source=$tmp/source
+pkg=$tmp/simul
+mkdir "$source"
+git --git-dir="$private_git" archive --format=tar "$commit" | tar -xf - -C "$source"
+version=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["version"])' "$source/plugin.toml")
+tag=v$version
+git check-ref-format "refs/tags/$tag" || usage_error "invalid release version: $version"
+if [ -z "$preflight" ] && [ "$release_version" != "$version" ]; then
+	usage_error "release folder version $release_version does not match source version $version"
+fi
+
+changelog=$tmp/CHANGELOG.md
+patterns=$tmp/private-patterns.txt
+gitleaks_config=$tmp/publish-gitleaks.toml
+git --git-dir="$private_git" show "$commit:dev/publish/CHANGELOG.md" >"$changelog"
+git --git-dir="$private_git" show "$commit:dev/publish/private-patterns.txt" >"$patterns"
+git --git-dir="$private_git" show "$commit:tools/publish-gitleaks.toml" >"$gitleaks_config"
 grep -Fqx -- "## Changes in $version" "$changelog" ||
 	{ echo "the public changelog needs the heading: ## Changes in $version" >&2; exit 1; }
 
@@ -107,78 +159,260 @@ prepare_public_tree() {
 	cp "$changelog" "$root/CHANGELOG.md"
 }
 
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-source=$tmp/source
-pkg=$tmp/simul
-mkdir "$source"
-git --git-dir="$private_git" archive --format=tar "$commit" | tar -xf - -C "$source"
 exclude_args=(--exclude .DS_Store)
 for path in "${SOURCE_EXCLUDES[@]}" "${PACKAGE_EXCLUDES[@]}"; do
 	exclude_args+=(--exclude "/${path%/}")
 done
-rsync -a "${exclude_args[@]}" "$src/" "$pkg/"
+rsync -a "${exclude_args[@]}" "${src:-$source}/" "$pkg/"
 prepare_public_tree "$source"
 prepare_public_tree "$pkg"
+if [ -n "$preflight" ]; then
+	strip=${CSS_STRIP:-$HOME/@dev/tern-plugins/tools/css-strip}
+	[ -f "$strip" ] || { echo "css-strip not found: set CSS_STRIP to tern-plugin-kit's tools/css-strip" >&2; exit 1; }
+	python3 "$strip" "$pkg"
+fi
 
 command -v gitleaks >/dev/null || { echo "gitleaks is not on PATH" >&2; exit 1; }
-patterns=$repo/dev/publish/private-patterns.txt
-[ -f "$patterns" ] || { echo "missing private pattern list: $patterns" >&2; exit 1; }
 scan_failed=0
 for tree in "$source" "$pkg"; do
-	gitleaks dir "$tree" --no-banner --redact --config "$repo/tools/publish-gitleaks.toml" || scan_failed=1
+	(cd "$tmp" && gitleaks dir "$tree" --no-banner --redact --config "$gitleaks_config") || scan_failed=1
 done
 
 # Include binary files and the link text Git stores for symlinks.
 python3 - "$patterns" "$source" "$pkg" <<'PY' || scan_failed=1
 import os
+import re
 import sys
+
 
 def files(root):
     with os.scandir(root) as entries:
         for entry in entries:
             if entry.is_symlink():
-                yield entry.path, (os.fsencode(os.readlink(entry.path)),)
+                yield entry.path, os.fsencode(os.readlink(entry.path))
             elif entry.is_dir(follow_symlinks=False):
                 yield from files(entry.path)
             elif entry.is_file(follow_symlinks=False):
                 with open(entry.path, "rb") as stream:
-                    yield entry.path, stream
+                    yield entry.path, stream.read()
 
-with open(sys.argv[1], encoding="utf-8") as stream:
-    patterns = [line.rstrip("\n").casefold() for line in stream
-                if line.strip() and not line.lstrip().startswith("#")]
 
+# Keep the rule syntax and matching in step with the history policy.
+def spans(text, needle):
+    start = text.find(needle)
+    while start != -1:
+        yield start, start + len(needle)
+        start = text.find(needle, start + 1)
+
+
+def uncovered(hit, allowed):
+    return not any(start <= hit[0] and hit[1] <= end for start, end in allowed)
+
+
+def read_policy(path):
+    plain, words, allowances = {}, {}, {}
+    with open(path, "rb") as stream:
+        lines = stream.read().decode("utf-8").splitlines()
+    for number, rule in enumerate(lines, 1):
+        if not rule.strip() or rule.startswith("#"):
+            continue
+        if rule.startswith("allow:"):
+            path, _, literal = rule[6:].partition(":")
+            if not path or not literal:
+                raise ValueError(f"policy line {number}: expected allow:PATH:TEXT")
+            allowances.setdefault(path, []).append(literal)
+        elif rule.startswith("word:"):
+            literal = rule[5:]
+            if not literal:
+                raise ValueError(f"policy line {number}: expected word:TEXT")
+            words[rule] = re.compile(r"(?<!\w)(?=(" + re.escape(literal) + r")(?!\w))")
+        else:
+            plain[rule] = rule.casefold()
+    return plain, words, allowances
+
+
+def hits(text, *, binary=False, path=None):
+    # A path is a separate channel. An allowance cannot cover a path or a binary.
+    allowed = () if binary else tuple(
+        hit for literal in allowances.get(path, ()) for hit in spans(text, literal)
+    )
+    if plain:
+        folded = text.casefold()
+        folded_allowed = allowed
+        if allowed and len(text) != len(folded):
+            folded_allowed = tuple((len(text[:a].casefold()), len(text[:b].casefold()))
+                                   for a, b in allowed)
+        for rule, needle in plain.items():
+            if path is None or binary:
+                if needle in folded:
+                    yield None, rule
+                continue
+            for hit in spans(folded, needle):
+                if uncovered(hit, folded_allowed):
+                    yield folded.count("\n", 0, hit[0]) + 1, rule
+    if not binary:
+        for rule, pattern in words.items():
+            if rule[5:] not in text:
+                continue
+            for match in pattern.finditer(text):
+                if uncovered(match.span(1), allowed):
+                    line = text.count("\n", 0, match.start(1)) + 1 if path is not None else None
+                    yield line, rule
+
+
+plain, words, allowances = read_policy(sys.argv[1])
 failed = False
-if patterns:
-    for label, root in zip(("source", "package"), sys.argv[2:]):
-        for path, lines in files(root):
-            for number, raw in enumerate(lines, 1):
-                text = os.fsdecode(raw).removesuffix("\n")
-                folded = text.casefold()
-                if any(pattern in folded for pattern in patterns):
-                    print(f"{label} {os.path.relpath(path, root)}:{number}: {text}", file=sys.stderr)
-                    failed = True
+for label, root in zip(("source", "package"), sys.argv[2:]):
+    for path, data in files(root):
+        name = os.path.relpath(path, root)
+        for _, rule in dict.fromkeys(hits(name)):
+            print(f"{label} {name} (path): {rule}", file=sys.stderr)
+            failed = True
+        binary = data.find(b"\0", 0, 8000) != -1
+        text = data.decode("utf-8", "surrogateescape")
+        for line, rule in dict.fromkeys(hits(text, binary=binary, path=name)):
+            where = f"{name}:{line}" if line is not None else f"{name} (binary)"
+            print(f"{label} {where}: {rule}", file=sys.stderr)
+            failed = True
 sys.exit(failed)
 PY
 [ "$scan_failed" = 0 ] || exit 1
 
-# The styles Tern loads, in plugin.toml order; their raw bytes must stay under 256 KiB.
-styles=$(python3 -c 'import sys, tomllib; print("\n".join(tomllib.load(open(sys.argv[1], "rb"))["styles"]))' "$pkg/plugin.toml")
-bytes=0
-while IFS= read -r f; do bytes=$((bytes + $(wc -c <"$pkg/$f"))); done <<<"$styles"
+# Count the bytes Tern loads, not the raw source styles.
+bytes=$(python3 - "$pkg" <<'PY'
+from pathlib import Path
+import sys
+import tomllib
+
+package = Path(sys.argv[1])
+styles = tomllib.loads((package / "plugin.toml").read_text()).get("styles", [])
+print(sum((package / path).stat().st_size for path in styles))
+PY
+)
 if [ "$bytes" -gt 262144 ]; then
-	echo "styles total $bytes bytes, over Tern's 256 KiB: is $src a stripped tools/tern-release folder?" >&2
+	echo "styles total $bytes bytes, over Tern's 256 KiB" >&2
 	exit 1
+fi
+
+g() { git --no-replace-objects --git-dir="$public_git" "$@"; }
+init_bare() { git init --quiet --bare --template= -b main -- "$public_git"; }
+stage() {
+	GIT_INDEX_FILE="$tmp/$1.index" g --work-tree="$2" add -A -f . || return
+	GIT_INDEX_FILE="$tmp/$1.index" g write-tree
+}
+
+if [ -n "$preflight" ]; then
+	public_git=$tmp/git
+	init_bare
+	source_tree=$(stage main "$source")
+	tree=$(stage release "$pkg")
+	printf 'Preflight passed for %s\nsource tree: %s\npackage tree: %s\n' "$commit" "$source_tree" "$tree"
+	exit 0
+fi
+
+default_public_git=$HOME/.local/share/simul-public.git
+default_origin=https://github.com/OrgMentem/simul.git
+mirror=${SIMUL_PUBLIC_GIT:-$default_public_git}
+new_mirror=0
+public_git=$mirror
+if [ ! -e "$mirror" ]; then
+	new_mirror=1
+	public_git=$tmp/git
+	init_bare
+	g remote add origin "${SIMUL_PUBLIC_REMOTE:-$default_origin}"
+fi
+public_common=$(g rev-parse --path-format=absolute --git-common-dir)
+if [ "$(cd "$public_common" && pwd -P)" = "$private_git" ] || [ "$(g rev-parse --is-bare-repository)" != true ]; then
+	echo "SIMUL_PUBLIC_GIT must name a separate bare repository: $mirror" >&2
+	exit 1
+fi
+origin=$(g remote get-url --push --all origin)
+case $origin in
+	''|*$'\n'*) echo "origin must have exactly one push URL" >&2; exit 1 ;;
+esac
+
+# Read the actual push destination, not a fetch mirror or stale local ref.
+remote_refs=$(g ls-remote --refs -- "$origin" refs/heads/main refs/heads/release 'refs/tags/v*')
+main_parent=
+release_parent=
+existing=
+remote_tips=()
+while IFS=$'\t' read -r oid ref; do
+	case $ref in
+		refs/heads/main) main_parent=$oid ;;
+		refs/heads/release) release_parent=$oid ;;
+		"refs/tags/$tag") existing=$oid ;;
+		refs/tags/v*) ;;
+		*) continue ;;
+	esac
+	remote_tips+=("$oid")
+done <<<"$remote_refs"
+record_name=simul-published-main-$(g hash-object --stdin <<<"$origin")
+record=$public_common/$record_name
+if [ -n "$expect_main" ]; then
+	if [ "$main_parent" != "$expect_main" ]; then
+		echo "public main is ${main_parent:-absent}; expected $expect_main" >&2
+		exit 1
+	fi
+elif [ -f "$record" ]; then
+	previous=$(<"$record")
+	if [ -z "$main_parent" ] || [ "$main_parent" != "$previous" ]; then
+		echo "public main is ${main_parent:-absent}; last successful push recorded $previous" >&2
+		exit 1
+	fi
+elif [ -n "$main_parent" ] || [ "$allow_new_root" = 0 ]; then
+	echo "public main is ${main_parent:-absent}; no successful push record for origin" >&2
+	echo "Use --expect-main with the audited head, or --allow-new-root for an empty origin." >&2
+	exit 1
+fi
+
+if [ "$new_mirror:$push" = 1:1 ]; then
+	public_git=$mirror
+	init_bare
+	g remote add origin "${SIMUL_PUBLIC_REMOTE:-$default_origin}"
+	public_common=$(g rev-parse --path-format=absolute --git-common-dir)
+	record=$public_common/$record_name
+fi
+
+public_history_error() {
+	echo "unsafe public history in $mirror: $1" >&2
+	exit 1
+}
+
+if [ "$(g rev-parse --is-shallow-repository)" = true ] || [ -s "$public_common/info/grafts" ]; then
+	public_history_error "cannot check shallow or grafted history"
+fi
+if [ -n "${remote_tips[0]:-}" ]; then
+	# Fetch the captured objects, without writing refs or following newer tips.
+	g fetch --no-tags --no-prune --no-write-fetch-head --no-auto-maintenance --refmap= \
+		-- "$origin" "${remote_tips[@]}"
+	for tip in "$main_parent" "$release_parent"; do
+		[ -n "$tip" ] || continue
+		root=$(g rev-list --max-parents=0 "$tip") ||
+			public_history_error "cannot read the history of $tip"
+		case $root in
+			''|*$'\n'*) public_history_error "$tip must have exactly one root commit" ;;
+		esac
+	done
+	roots=$(g rev-list --max-parents=0 "${remote_tips[@]}") ||
+		public_history_error "cannot read the public roots"
+	while IFS= read -r root; do
+		if git --git-dir="$private_git" cat-file -e "$root^{commit}" 2>/dev/null; then
+			public_history_error "root commit $root also exists in the private repository"
+		fi
+	done <<<"$roots"
 fi
 
 # The copy must install and load in a Tern of its own (no daemon: list reads the folder).
 tern=$(command -v tern) || { echo "tern is not on PATH" >&2; exit 1; }
 cfg=$tmp/tern
-tclean() { env -i HOME="$HOME" USER="${USER:-}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-	TERN_CONFIG_DIR="$cfg" TERN_DAEMON_SOCKET="$cfg/daemon.sock" "$tern" "$@"; }
+mkdir "$tmp/home"
+tclean() { env -i HOME="$tmp/home" USER="${USER:-}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+	TMPDIR="$tmp" TERN_CONFIG_DIR="$cfg" TERN_DAEMON_SOCKET="$cfg/daemon.sock" \
+	STENCIL_LOG_DIR="$tmp/tern-logs" "$tern" "$@"; }
 tclean plugin install "$pkg" >"$tmp/install.log" 2>&1 || { cat "$tmp/install.log" >&2; exit 1; }
-if ! tclean plugin list 2>&1 | grep -E "^simul +$version .* ready" >/dev/null; then
+if ! tclean plugin list --json | jq -e --arg version "$version" \
+	'any(.plugins[]; .id == "simul" and .version == $version and .status == "ready")' >/dev/null; then
 	tclean plugin list >&2 || true
 	echo "the copy does not list as ready in a scratch Tern" >&2
 	exit 1
@@ -195,96 +429,9 @@ else
 	echo "skipping public tests (--no-tests)"
 fi
 
-default_public_git=$HOME/.local/share/simul-public.git
-public_git=${SIMUL_PUBLIC_GIT:-$default_public_git}
-if [ ! -e "$public_git" ]; then
-	git init --bare -b main -- "$public_git"
-	git --git-dir="$public_git" remote add origin "${SIMUL_PUBLIC_REMOTE:-https://github.com/OrgMentem/simul.git}"
-fi
-g() { git --git-dir="$public_git" "$@"; }
-public_common=$(g rev-parse --path-format=absolute --git-common-dir)
-if [ "$(cd "$public_common" && pwd -P)" = "$private_git" ] || [ "$(g rev-parse --is-bare-repository)" != true ]; then
-	echo "SIMUL_PUBLIC_GIT must name a separate bare repository: $public_git" >&2
-	exit 1
-fi
-
-if [ "$push" = 1 ]; then
-	remote_refs=$(g ls-remote origin refs/heads/main refs/heads/release 'refs/tags/v*')
-	local_tags=$(g for-each-ref --format='%(refname)' refs/tags)
-	while IFS= read -r ref; do
-		case $ref in
-			refs/heads/main|refs/heads/release|refs/tags/v*) ;;
-			*) continue ;;
-		esac
-		case $remote_refs$'\n' in
-			*$'\t'"$ref"$'\n'*) ;;
-			*) g update-ref --no-deref -d "$ref" ;;
-		esac
-	done <<<"$(
-		printf '%s\n' refs/heads/main refs/heads/release "$local_tags"
-	)"
-
-	fetch_refs=()
-	while IFS=$'\t' read -r _ ref; do
-		case $ref in
-			*'^{}') ;; # Ignore peeled entries for annotated tags.
-			refs/heads/main|refs/heads/release|refs/tags/v*) fetch_refs+=("+$ref:$ref") ;;
-		esac
-	done <<<"$remote_refs"
-	if [ -n "${fetch_refs[0]:-}" ]; then
-		# Do not fetch extra tags or update origin's remote-tracking refs.
-		g fetch --no-tags --no-prune --refmap= origin "${fetch_refs[@]}"
-	fi
-fi
-
-public_history_error() {
-	echo "unsafe public history in $public_git: $1" >&2
-	exit 1
-}
-
-if [ "$(g rev-parse --is-shallow-repository)" = true ] || [ -s "$public_common/info/grafts" ]; then
-	public_history_error "cannot check shallow or grafted history"
-fi
-public_refs=$(g for-each-ref --format='%(refname) %(objectname)')
-main_parent=
-release_parent=
-if [ -n "$public_refs" ]; then
-	while IFS=' ' read -r ref parent; do
-		case $ref in
-			refs/heads/main) main_parent=$parent ;;
-			refs/heads/release) release_parent=$parent ;;
-			refs/tags/*) continue ;;
-			*) public_history_error "unexpected ref $ref" ;;
-		esac
-		root=$(g rev-list --max-parents=0 "$parent") ||
-			public_history_error "cannot read the history of $ref"
-		case $root in
-			''|*$'\n'*) public_history_error "$ref must have exactly one root commit" ;;
-		esac
-	done <<<"$public_refs"
-	[ -n "$main_parent$release_parent" ] ||
-		public_history_error "refs exist without a main or release branch"
-
-	# Include tags and HEAD as well as both branch tips captured above.
-	roots=$(g rev-list --max-parents=0 --all ${main_parent:+"$main_parent"} ${release_parent:+"$release_parent"}) ||
-		public_history_error "cannot read the public roots"
-	while IFS= read -r root; do
-		if git --git-dir="$private_git" cat-file -e "$root^{commit}" 2>/dev/null; then
-			public_history_error "root commit $root also exists in the private repository"
-		fi
-	done <<<"$roots"
-elif g rev-parse -q --verify HEAD >/dev/null; then
-	public_history_error "HEAD exists without a main or release branch"
-fi
-
-stage() {
-	GIT_INDEX_FILE="$tmp/$1.index" g --work-tree="$2" add -A -f .
-}
-stage release "$pkg"
-tree=$(GIT_INDEX_FILE="$tmp/release.index" g write-tree)
-stage main "$source"
-source_tree=$(GIT_INDEX_FILE="$tmp/main.index" g write-tree)
-if existing=$(g rev-parse -q --verify "refs/tags/$tag"); then
+source_tree=$(stage main "$source")
+tree=$(stage release "$pkg")
+if [ -n "$existing" ]; then
 	existing_source_tree=
 	if [ -n "$main_parent" ]; then
 		matches=$(g log --format=%H --fixed-strings --grep="Simul $version" "$main_parent")
@@ -301,29 +448,87 @@ if existing=$(g rev-parse -q --verify "refs/tags/$tag"); then
 		exit 1
 	fi
 	echo "already published: $tag"
-else
-	files=$(GIT_INDEX_FILE="$tmp/release.index" g ls-files | wc -l | tr -d ' ')
-	main=$(g commit-tree "$source_tree" ${main_parent:+-p "$main_parent"} -m "Simul $version")
-	release=$(g commit-tree "$tree" ${release_parent:+-p "$release_parent"} \
-		-m "Simul $version" \
-		-m "Stripped package of Simul $version ($files files, styles $bytes bytes).")
-
-	# Change both branches and the tag together, only if all old values match.
-	zero=${tree//?/0}
-	printf 'update %s %s %s\n' \
-		refs/heads/main "$main" "${main_parent:-$zero}" \
-		refs/heads/release "$release" "${release_parent:-$zero}" \
-		"refs/tags/$tag" "$release" "$zero" | g update-ref --stdin
-	echo "published: $tag ($files files, styles $bytes bytes)"
+	exit 0
 fi
 
-refs=(refs/heads/main refs/heads/release "refs/tags/$tag")
-if [ "$push" = 1 ]; then
-	g push --atomic origin "${refs[@]}"
-else
-	echo "To mirror the remote and check public history before pushing, run:"
-	if [ "$public_git" != "$default_public_git" ]; then
-		printf 'SIMUL_PUBLIC_GIT=%q ' "$public_git"
+if [ "$push" = 0 ]; then
+	echo "Checks passed for $tag. To check again and push, run:"
+	if [ "$mirror" != "$default_public_git" ]; then
+		printf 'SIMUL_PUBLIC_GIT=%q ' "$mirror"
 	fi
-	printf '%q %q %q\n' "$repo/tools/publish-release" "$src" --push
+	if [ "$new_mirror" = 1 ] && [ -n "${SIMUL_PUBLIC_REMOTE:-}" ]; then
+		printf 'SIMUL_PUBLIC_REMOTE=%q ' "$SIMUL_PUBLIC_REMOTE"
+	fi
+	args=("$src" --push)
+	[ "$run_tests" = 1 ] || args+=(--no-tests)
+	[ -z "$expect_main" ] || args+=(--expect-main "$expect_main")
+	[ "$allow_new_root" = 0 ] || args+=(--allow-new-root)
+	printf '%q ' "$repo/tools/publish-release" "${args[@]}"
+	printf '\n'
+	exit 0
 fi
+
+files=$(GIT_INDEX_FILE="$tmp/release.index" g ls-files | wc -l | tr -d ' ')
+main=$(g commit-tree "$source_tree" ${main_parent:+-p "$main_parent"} -m "Simul $version")
+release=$(g commit-tree "$tree" ${release_parent:+-p "$release_parent"} \
+	-m "Simul $version" \
+	-m "Stripped package of Simul $version ($files files, styles $bytes bytes).")
+
+# git push uses an old-value check on the server, but discovers those values
+# again. Refuse a changed advertisement even if it would permit a fast-forward.
+mkdir "$tmp/hooks"
+cat >"$tmp/hooks/pre-push" <<'HOOK'
+#!/bin/bash
+set -euo pipefail
+updates=$(cat)
+n=0
+while read -r _ _ ref old; do
+	case $ref in
+		refs/heads/main) expected=$SIMUL_EXPECT_MAIN ;;
+		refs/heads/release) expected=$SIMUL_EXPECT_RELEASE ;;
+		"$SIMUL_PUSH_TAG") expected=$SIMUL_EXPECT_TAG ;;
+		*) continue ;;
+	esac
+	if [ "$old" != "$expected" ]; then
+		echo "$ref changed since the initial remote check" >&2
+		exit 1
+	fi
+	n=$((n + 1))
+done <<<"$updates"
+if [ "$n" != 3 ]; then
+	echo "public refs changed since the initial remote check" >&2
+	exit 1
+fi
+if [ -x "$SIMUL_PRE_PUSH" ]; then
+	printf '%s\n' "$updates" | "$SIMUL_PRE_PUSH" "$@"
+fi
+HOOK
+chmod +x "$tmp/hooks/pre-push"
+zero=${tree//?/0}
+original_hook=$(g rev-parse --path-format=absolute --git-path hooks/pre-push)
+SIMUL_EXPECT_MAIN=${main_parent:-$zero} SIMUL_EXPECT_RELEASE=${release_parent:-$zero} \
+	SIMUL_PUSH_TAG="refs/tags/$tag" SIMUL_EXPECT_TAG=$zero SIMUL_PRE_PUSH=$original_hook \
+	g -c core.hooksPath="$tmp/hooks" push --atomic --no-follow-tags --no-force -- "$origin" \
+	"$main:refs/heads/main" "$release:refs/heads/release" "$release:refs/tags/$tag"
+
+# Only a successful push can update the mirror or its origin-bound record.
+record_tmp=$(mktemp "$record.XXXXXX")
+printf '%s\n' "$main" >"$record_tmp"
+mv -f "$record_tmp" "$record"
+local_tags=$(g for-each-ref --format='%(refname)' 'refs/tags/v*')
+{
+	printf 'update %s %s\n' \
+		refs/heads/main "$main" refs/heads/release "$release" "refs/tags/$tag" "$release"
+	while IFS=$'\t' read -r oid ref; do
+		case $ref in
+			refs/tags/v*) printf 'update %s %s\n' "$ref" "$oid" ;;
+		esac
+	done <<<"$remote_refs"
+	while IFS= read -r ref; do
+		if [ -n "$ref" ] && [ "$ref" != "refs/tags/$tag" ] &&
+			[[ $remote_refs$'\n' != *$'\t'"$ref"$'\n'* ]]; then
+			printf 'delete %s\n' "$ref"
+		fi
+	done <<<"$local_tags"
+} | g update-ref --no-deref --stdin
+echo "published: $tag ($files files, styles $bytes bytes)"

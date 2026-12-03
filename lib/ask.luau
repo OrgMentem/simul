@@ -1407,13 +1407,20 @@ end
 local function field_steps(have: Field, want: any, out: { edits: { Event }, picks: { Event }, open: Event? }, settled: boolean)
 	if want.kind == "text" then
 		local text = if type(want.text) == "string" then want.text else ""
-		local same = if have.fold ~= nil then fold_shows(have.value or "", text) else (have.value or "") == text
-		if not same then
-			if have.editor ~= nil then
-				table.insert(out.edits, edit(have.editor, have.text or "", text))
-			elseif out.open == nil and have.well ~= nil and have.act ~= nil then
-				out.open = { ev = "action", id = have.well, act = have.act }
+		if have.fold ~= nil then
+			-- A summary can confirm an edit only after this action applied
+			-- it or read an equal full value in the open editor.
+			if settled and fold_shows(have.value or "", text) then
+				return
 			end
+		elseif (have.value or "") == text then
+			return
+		end
+		if have.editor ~= nil then
+			table.insert(out.edits, edit(have.editor, have.text or "", text))
+		elseif out.open == nil and have.well ~= nil and have.act ~= nil then
+			-- Folded fields have no editor id. Open this one to apply its edit.
+			out.open = { ev = "action", id = have.well, act = have.act }
 		end
 		return
 	end
@@ -1496,7 +1503,7 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 			table.insert(mine, want)
 		end
 	end
-	if read.step == "note" then
+	if read.step == "note" and not progress.submitted then
 		-- omp's note editor: the card's note on that option, then Save.
 		for _, want in mine do
 			for n, label in want.labels or {} do
@@ -1548,8 +1555,8 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 			end
 			local opened = out.open
 			field_steps(have, want, out, settled[want.j] == true)
-			-- An open field that needs nothing opened has the card's notes and
-			-- options; folded again, its pills are enough.
+			-- Once an open field settles, a later fold can confirm its text,
+			-- notes or picks that the folded summary does not show in full.
 			if read.card and have.fold == nil and out.open == opened then
 				settled[want.j] = true
 			end

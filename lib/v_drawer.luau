@@ -242,12 +242,13 @@ local function done_tabs(store: any): { [number]: boolean }?
 		local done = #tab.fields > 0
 		for _, fi in tab.fields do
 			local field = store.spec.fields[fi]
-			local value = store.values[fi]
+			local entry = store.fields[fi]
+			local value = entry.edit or entry.pane
 			local answered = false
 			if field.kind == "text" then
-				answered = value ~= nil and string.find(value.text or "", "%S") ~= nil
-			elseif value ~= nil then
-				answered = next(value.picks) ~= nil or (value.other and string.find(value.own or "", "%S") ~= nil)
+				answered = string.find(value.text, "%S") ~= nil
+			elseif not entry.pending_other or field.kind == "many" then
+				answered = next(value.picks) ~= nil or (value.other and string.find(value.own, "%S") ~= nil)
 			end
 			if not answered then
 				done = false
@@ -838,6 +839,9 @@ local function answered(lf: C.FormField, sf: any?): boolean
 		if string.find(value, "%S") == nil then
 			return false
 		end
+		if lf.folded then
+			return lf.error == nil -- only omp can judge its folded summary
+		end
 		return sf == nil or sf.kind ~= "text" or require("./form_answers").text_error(sf, value) == nil
 	end
 	for _, on in lf.picked do
@@ -1253,7 +1257,7 @@ end
 -- header's tap, `head`); no Cancel (the user: "Show only. Cancel is available
 -- when the card is open"); nil without a drawer (the card's own rows).
 function V.folded(ctx: C.ViewCtx, agent: C.Agent): any?
-	local dialog, live = Model.live(agent)
+	local dialog, live = current(ctx, agent)
 	local tree = if dialog ~= nil then dialog.tree else nil
 	if dialog == nil or live == nil or type(tree) ~= "table" then
 		return nil

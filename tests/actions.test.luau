@@ -1786,6 +1786,113 @@ do
 	end
 	check("form: each event names the surface the dialog was read from", sent > 0 and named, tostring(sent))
 
+	-- A card's folded summary can match an explicit edit without exposing
+	-- the full value. Applying that edit needs the same ask on the next read.
+	local cards = require("./samples/cards")
+	local function folded_text(): Ask.Read
+		local sample_card = json.decode(cards.long)
+		sample_card.surface = { id = "s:1" }
+		return assert(Ask.read(sample_card))
+	end
+	local function opened_text(text: string): Ask.Read
+		local read = folded_text()
+		local fields = read.fields :: { Ask.Field }
+		fields[2].fold, fields[2].editor = nil, "v.input"
+		fields[2].value, fields[2].text = text, text
+		fields[3].fold, fields[3].open_act = "v.body/g2", "open:2"
+		return read
+	end
+	local form_text = {
+		form = { ask = "v", tabs = { "" }, fields = {
+			{ t = 1, j = 2, f = 1, kind = "text", text = "line one line two" },
+		} },
+	}
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = folded_text()
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	local applying = { answer_rec("900.b1.6", form_text) }
+	acks = cycle(box(applying), nil, ctx)
+	check("form: the exact replacement opens its folded field in the original ask", events(world) == "action open:1", events(world))
+	local next_ask = opened_text("line one line two")
+	next_ask.root.id, next_ask.buttons.submit = "w", "w.actions/submit"
+	world.dialogs[5] = next_ask
+	acks = cycle(box(applying), acks, ctx)
+	local replaced = ack_of(acks, "900.b1.6")
+	check("form: after the user cancels ask A, no field step or Submit reaches ask B",
+		replaced ~= nil and replaced.status == "refused" and events(world) == "action open:1", events(world))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = next_ask
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box(applying), nil, ctx)
+	local stale = ack_of(acks, "900.b1.6")
+	check("form: a queued answer for an old ask sends nothing on its first read",
+		stale ~= nil and stale.status == "refused" and events(world) == "", events(world))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = folded_text()
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box(applying), nil, ctx)
+	world.dialogs[5] = opened_text("line one\nline two")
+	acks = cycle(box(applying), acks, ctx)
+	world.dialogs[5] = opened_text("line one line two")
+	world.event_fail_at = 3
+	acks = cycle(box(applying), acks, ctx)
+	local refused_submit = ack_of(acks, "900.b1.6")
+	check("form: a rejected Submit restores the field that was open before applying the edit",
+		refused_submit ~= nil and refused_submit.status == "failed" and events(world) == "action open:1 | edit nil | action submit | action open:2",
+		events(world))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = folded_text()
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box(applying), nil, ctx)
+	world.dialogs[5] = opened_text("line one\nline two")
+	acks = cycle(box(applying), acks, ctx)
+	world.dialogs[5] = opened_text("line one line two")
+	acks = cycle(box(applying), acks, ctx)
+	local invalid = opened_text("line one line two")
+	local invalid_fields = invalid.fields :: { Ask.Field }
+	invalid_fields[2].error = "Too long"
+	world.dialogs[5] = invalid
+	acks = cycle(box(applying), acks, ctx)
+	local validation = ack_of(acks, "900.b1.6")
+	check("form: after Submit reaches omp, its validation field keeps focus",
+		validation ~= nil and validation.status == "refused" and validation.inline == true
+			and events(world) == "action open:1 | edit nil | action submit", events(world))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = folded_text()
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box(applying), nil, ctx)
+	world.dialogs[5] = opened_text("line one\nline two")
+	acks = cycle(box(applying), acks, ctx)
+	local user_opened = folded_text()
+	local user_fields = user_opened.fields :: { Ask.Field }
+	user_fields[1].fold = nil
+	local folded_choice = user_fields[3]
+	folded_choice.fold, folded_choice.open_act = "v.body/g2", "open:2"
+	world.dialogs[5] = user_opened
+	world.event_fail_at = 3
+	acks = cycle(box(applying), acks, ctx)
+	check("form: a rejected Submit leaves the user's newer focus alone",
+		events(world) == "action open:1 | edit nil | action submit", events(world))
+
+	Actions.reset()
+	world = new_world()
+	world.dialogs[5] = folded_text()
+	ctx = make_ctx(world, { row(5, "waiting_input") })
+	acks = cycle(box(applying), nil, ctx)
+	world.dialogs[5] = opened_text("line one\nline two")
+	cycle(box({}), acks, ctx)
+	check("form: cancelling the pending action restores its focus on the same ask only",
+		events(world) == "action open:1 | action open:2", events(world))
+
 	-- omp's errors after Submit refuse it, with each field's.
 	Actions.reset()
 	world = new_world()

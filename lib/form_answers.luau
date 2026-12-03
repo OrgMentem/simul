@@ -5,9 +5,8 @@
 -- responses back in one shot").
 --
 -- A store per pane (`State`) holds every field of the form as the `ask`
--- call's `html` sets it (lib/form.luau), the shown tab's fields as the pane
--- showed them at the first change, and every change the card made since:
--- picks, Other's text, a text field's text, the note on each option, the tab.
+-- call's `html` sets it (lib/form.luau). Each field keeps what omp shows
+-- separately from an explicit card edit. The card shows the edit, if any.
 -- The card shows the store (`FormAnswers.dialog`) in place of the dialog the
 -- list read, and nothing goes to omp per change. At Submit the card checks
 -- the form as omp does (`check`); with no error it sends the fields it
@@ -24,6 +23,7 @@ local C = require("./contracts")
 local Ask = require("./ask")
 local Form = require("./form")
 local simul = require("./simul")
+local Progress = require("./progress")
 
 local FormAnswers = {}
 
@@ -31,26 +31,37 @@ local LIMIT = C.LIMIT
 
 -- What a field holds: the picked options (by number), Other's typed answer
 -- and whether Other is picked, a text field's text, and the note on each
--- option (by option number as a string, as C.FormField's). `held`: a radio
--- field's picks from before a tap picked Other, back if Other's field
--- closes with no text.
-export type Value = { picks: { [number]: boolean }, other: boolean, own: string, text: string, notes: { [string]: string }, held: { [number]: boolean }? }
+-- option (by option number as a string, as C.FormField's).
+export type Value = {
+	picks: { [number]: boolean },
+	other: boolean,
+	own: string,
+	text: string,
+	notes: { [string]: string },
+}
+
+type FieldState = {
+	pane: Value,
+	known: boolean,
+	summary: boolean?, -- the pane showed folded text instead of its full value
+	pane_error: string?,
+	edit: Value?, -- only explicit edits go to omp
+	error: string?, -- the card's own Submit check
+	pending_other: boolean?, -- opening Other previews a pick, but is not an edit
+}
+
+type Review = {
+	answers: { { k: string, v: string } },
+	notice: string?,
+	rows: { [number]: number }, -- where each known field appears in `answers`
+}
 
 export type State = {
 	spec: Form.Spec,
 	tab: number, -- 1..#tabs; #tabs + 1 is the Review
-	values: { [number]: Value }, -- by the spec's field index
-	-- The fields whose value the store knows: the pane showed them, or the
-	-- card set them (the others hold the form's defaults).
-	known: { [number]: boolean },
-	-- The fields the card changed: the only ones Submit sends.
-	changed: { [number]: boolean },
-	-- What omp would say is wrong with each field at Submit (`check`); a
-	-- change to the field drops it, as omp does.
-	errors: { [number]: string },
-	-- The Review's rows and line as the pane showed them, while the card
-	-- changed nothing since (the store may not know every tab's answers).
-	review: { answers: { { k: string, v: string } }, notice: string? }?,
+	fields: { [number]: FieldState }, -- by the spec's field index
+	-- The pane's Review, with newer field answers over its rows.
+	review: Review?,
 	truth: C.Dialog?, -- the dialog the list read from the pane
 	key: string, -- the form's key (`key_of`): a new ask's form has another
 	-- omp 19's card: `spec` holds every field in one tab (`FormAnswers.start`).
@@ -75,7 +86,7 @@ export type TargetField = {
 	notes: { [string]: string },
 	labels: { string },
 }
-export type Target = { tabs: { string }, fields: { TargetField } }
+export type Target = { ask: string?, tabs: { string }, fields: { TargetField } }
 
 -- The whole form of a pane's open ask, or nil (set by the roster).
 FormAnswers.source = function(_pane: number): Form.Spec?
@@ -139,6 +150,60 @@ local function answer_text(field: Form.Field, value: Value): string
 	return table.concat(parts, ", ")
 end
 
+local function review_answer(field: Form.Field, value: Value): string
+	local answer = trim(answer_text(field, value))
+	return if answer == "" then "—" else simul.clip(answer, LIMIT.answer)
+end
+
+local function update_review(state: State, fi: number)
+	local review = state.review
+	if review == nil then
+		return
+	end
+	local i = review.rows[fi]
+	if i ~= nil then
+		local row = review.answers[i]
+		local entry = state.fields[fi]
+		local shown = review_answer(state.spec.fields[fi], entry.edit or entry.pane)
+		if row.v ~= shown then
+			review.answers[i] = { k = row.k, v = shown }
+		end
+	end
+end
+
+local function read_review(state: State, live: C.Live)
+	local answers = table.clone(live.answers or {})
+	local rows: { [number]: number } = {}
+	local i = 0
+	for fi, field in state.spec.fields do
+		if field.name ~= "" then
+			i += 1
+			local row = answers[i]
+			if row == nil then
+				break
+			end
+			local label = if field.question ~= "" then field.question else field.name
+			if row.k == simul.clip(trim(label), LIMIT.answer) then
+				rows[fi] = i
+				local entry = state.fields[fi]
+				if entry.known and row.v ~= review_answer(field, entry.pane) then
+					-- The pane has a newer answer, but Review has no full value.
+					entry.known = false
+					if entry.edit == nil then
+						entry.error = nil
+					end
+				end
+			end
+		end
+	end
+	state.review = { answers = answers, notice = live.notice, rows = rows }
+	for fi, entry in state.fields do
+		if entry.edit ~= nil then
+			update_review(state, fi)
+		end
+	end
+end
+
 -- A number as JavaScript writes it in omp's messages ("Must be at least 1").
 local function js_number(n: number): string
 	if n == math.floor(n) and math.abs(n) < 1e15 then
@@ -147,10 +212,20 @@ local function js_number(n: number): string
 	return tostring(n)
 end
 
+local function needs_check(field: Form.Field): boolean
+	if field.required then
+		return true
+	end
+	return field.kind == "text" and (
+		field.type == "number" or field.type == "range" or field.type == "email" or field.type == "url"
+		or field.minlength ~= nil or field.maxlength ~= nil or (field.pattern ~= nil and field.pattern ~= "")
+	)
+end
+
 -- What omp says is wrong with a field as it is (omp's `z_`), and whether the
 -- store can tell: a `pattern` is a JavaScript regular expression the store
 -- does not run, so a field that has one and some text cannot be judged.
-local function check(field: Form.Field, value: Value): (string?, boolean)
+local function check(field: Form.Field, value: Value, summary: boolean?): (string?, boolean)
 	if field.kind ~= "text" then
 		if not field.required or answer_text(field, value) ~= "" then
 			return nil, true
@@ -158,8 +233,13 @@ local function check(field: Form.Field, value: Value): (string?, boolean)
 		return if field.kind == "many" and #field.options > 1 then "Select at least one" else "Required", true
 	end
 	local text = value.text
+	-- omp's required check treats whitespace-only text as empty (the
+	-- fixture mirrors it in `form_answered`). Folding preserves emptiness.
 	if string.find(text, "%S") == nil then
 		return if field.required then "Required" else nil, true
+	end
+	if summary then
+		return nil, false
 	end
 	if field.type == "number" or field.type == "range" then
 		local n = tonumber(trim(text))
@@ -198,23 +278,18 @@ end
 -- marks a field answered only when its answer passes (lib/v_drawer.luau
 -- `answered`).
 function FormAnswers.text_error(field: Form.Field, text: string): string?
-	return (check(field, { picks = {}, other = false, own = "", text = text, notes = {} }))
+	return (check(field, { picks = {}, other = false, own = "", text = text, notes = {} }, nil))
 end
 
--- omp's Submit: every field's check, by spec field index. A field the store
--- cannot judge (a required one it does not know the value of, from a tab the
--- pane never showed, or a pattern) is left to omp's own Submit.
-local function submit_errors(state: State): { [number]: string }
-	local errors: { [number]: string } = {}
-	for fi, field in state.spec.fields do
-		if not field.required or state.known[fi] then
-			local said, judged = check(field, state.values[fi])
-			if judged and said ~= nil then
-				errors[fi] = said
-			end
-		end
+-- Check edits first, then pane values. omp checks what the card cannot tell.
+local function check_entry(field: Form.Field, entry: FieldState): (string?, boolean)
+	if entry.edit ~= nil then
+		return check(field, entry.edit, nil)
 	end
-	return errors
+	if entry.known then
+		return check(field, entry.pane, entry.summary)
+	end
+	return nil, false
 end
 
 -- A read of the store as lib/ask.luau's `read_form` would read omp's dock, so
@@ -246,21 +321,28 @@ local function read_of(state: State): Ask.Read
 		local seen = state.review
 		if seen ~= nil then
 			read.answers, read.notice = seen.answers, seen.notice
-			return read
 		end
 		local fixes = 0
+		local complete = true
 		for fi, field in spec.fields do
-			if (check(field, state.values[fi])) ~= nil then
-				fixes += 1
+			local entry = state.fields[fi]
+			if needs_check(field) then
+				local said, judged = check_entry(field, entry)
+				complete = complete and judged
+				if said ~= nil then
+					fixes += 1
+				end
 			end
-			if field.name ~= "" then
-				local answer = answer_text(field, state.values[fi])
+			if seen == nil and field.name ~= "" then
+				local answer = answer_text(field, entry.edit or entry.pane)
 				table.insert(read.answers, { k = field.question, v = if answer ~= "" then answer else "—" })
 			end
 		end
-		read.notice = if fixes > 0
-			then string.format("%d %s a fix · Submit opens the first", fixes, if fixes == 1 then "answer needs" else "answers need")
-			else "All set · Submit sends these answers"
+		if fixes > 0 then
+			read.notice = string.format("%d %s a fix · Submit opens the first", fixes, if fixes == 1 then "answer needs" else "answers need")
+		elseif complete then
+			read.notice = "All set · Submit sends these answers"
+		end
 		return read
 	end
 	local tab = spec.tabs[state.tab]
@@ -268,7 +350,9 @@ local function read_of(state: State): Ask.Read
 	local fields: { Ask.Field } = {}
 	for _, fi in tab.fields do
 		local field = spec.fields[fi]
-		local value = state.values[fi]
+		local entry = state.fields[fi]
+		local value = entry.edit or entry.pane
+		local error = (if entry.edit == nil then entry.pane_error else nil) or entry.error
 		if field.kind == "text" then
 			table.insert(fields, {
 				label = field_label(field),
@@ -276,19 +360,21 @@ local function read_of(state: State): Ask.Read
 				items = {},
 				multi = false,
 				value = value.text,
+				fold = if entry.edit == nil and entry.summary then "card" else nil,
 				well = "card",
 				act = "card",
-				error = state.errors[fi],
+				error = error,
 			} :: Ask.Field)
 		else
 			local items: { Ask.Item } = {}
+			local pending = entry.pending_other == true
 			for i, option in field.options do
 				table.insert(items, {
 					id = "card/o" .. tostring(i - 1),
 					kind = "option",
 					n = i,
 					label = option.label,
-					picked = value.picks[i] == true,
+					picked = value.picks[i] == true and (not pending or field.kind ~= "one"),
 					recommended = false,
 					note = value.notes[tostring(i)],
 				} :: Ask.Item)
@@ -299,7 +385,7 @@ local function read_of(state: State): Ask.Read
 					id = "card/other",
 					kind = "other",
 					label = if typed ~= "" then "Other: " .. typed else "Other…",
-					picked = value.other,
+					picked = pending or value.other,
 					recommended = false,
 					detail = if typed ~= "" then typed else nil,
 				} :: Ask.Item)
@@ -310,7 +396,7 @@ local function read_of(state: State): Ask.Read
 				list = "card",
 				items = items,
 				multi = field.kind == "many",
-				error = state.errors[fi],
+				error = error,
 			} :: Ask.Field)
 		end
 	end
@@ -390,11 +476,10 @@ local function same_field(field: Form.Field, shown: C.FormField): boolean
 	return true
 end
 
--- Takes what the pane shows (`dialog`, as the list read it) into the store:
--- its tab, the shown tab's fields as the pane shows them, and on the Review
--- its rows. False when the pane's form is not the store's (another ask, a
--- form the parse reads otherwise, a dialog that is not a form).
-local function seed(state: State, dialog: C.Dialog, live: C.Live): boolean
+-- Takes what the pane shows into the store. Only the initial read follows the
+-- pane's tab; later reads refresh untouched fields on whichever tab omp shows.
+-- False when the snapshot cannot be matched to the store's form.
+local function read_pane(state: State, dialog: C.Dialog, live: C.Live, initial: boolean): boolean
 	local spec = state.spec
 	if live.form ~= true or (live.step ~= "question" and live.step ~= "review") then
 		return false
@@ -411,8 +496,10 @@ local function seed(state: State, dialog: C.Dialog, live: C.Live): boolean
 		if simul.clip(table.concat(labels, " · "), LIMIT.question) ~= dialog.question then
 			return false
 		end
-		state.tab = n + 1
-		state.review = { answers = live.answers or {}, notice = live.notice }
+		if initial then
+			state.tab = n + 1
+		end
+		read_review(state, live)
 		return true
 	end
 	local tab_at = 1
@@ -438,28 +525,58 @@ local function seed(state: State, dialog: C.Dialog, live: C.Live): boolean
 			return false
 		end
 	end
-	state.tab, state.review = tab_at, nil
+	if initial then
+		state.tab = tab_at
+	end
 	for j, fi in tab.fields do
 		if j > LIMIT.fields then
 			break
 		end
+		local field = spec.fields[fi]
 		local seen = shown[j]
-		local value = state.values[fi]
-		state.known[fi] = true
-		if spec.fields[fi].kind == "text" then
-			value.text = seen.value or ""
+		local entry = state.fields[fi]
+		local value = entry.pane
+		local was_known = entry.known
+		entry.known = true
+		if field.kind == "text" then
+			local text = seen.value or ""
+			-- A folded field shows a summary, not its full editor text.
+			if not seen.folded then
+				value.text, entry.summary = text, nil
+			elseif not was_known or (text ~= value.text and text ~= Progress.clip(trim(answer_text(field, value)), LIMIT.question)) then
+				value.text, entry.summary = text, true
+			end
 		else
-			value.picks = {}
-			for i, picked in seen.picked do
-				if picked then
-					value.picks[i] = true
-				end
+			local picks: { boolean } = seen.picked
+			-- Folded pills can omit options and do not show their notes.
+			-- Keep unshown picks unless a visible radio pick replaces them.
+			if initial or not seen.folded or (field.kind == "one" and (seen.own ~= nil or table.find(picks, true) ~= nil)) then
+				table.clear(value.picks)
+			end
+			for i, picked in picks do
+				value.picks[i] = if picked then true else nil
 			end
 			value.own = seen.own or ""
 			value.other = value.own ~= ""
-			value.notes = if seen.notes ~= nil then table.clone(seen.notes) else {}
+			if not seen.folded then
+				table.clear(value.notes)
+				local notes: { [string]: string }? = seen.notes
+				if notes ~= nil then
+					for option, note in notes do
+						value.notes[option] = note
+					end
+				end
+			end
 		end
-		state.errors[fi] = seen.error
+		entry.pane_error = seen.error
+		-- A fresh read must not erase a card validation error while the
+		-- pane's value still fails the same check.
+		if entry.error ~= nil and entry.edit == nil then
+			entry.error = (check_entry(field, entry))
+		end
+		if entry.edit == nil then
+			update_review(state, fi)
+		end
 	end
 	return true
 end
@@ -498,39 +615,44 @@ function FormAnswers.start(spec: Form.Spec?, dialog: C.Dialog, live: C.Live): St
 		end
 		spec = { tabs = { { label = "", fields = all, texts = spec.tabs[1].texts } }, fields = spec.fields }
 	end
-	local state: State = { spec = spec :: Form.Spec, key = key, flat = live.all == true or nil, tab = 1, values = {}, known = {}, changed = {}, errors = {}, truth = dialog }
+	local state: State = { spec = spec :: Form.Spec, key = key, flat = live.all == true or nil, tab = 1, fields = {}, truth = dialog }
 	for fi, field in (spec :: Form.Spec).fields do
-		state.values[fi] = new_value(field)
+		state.fields[fi] = { pane = new_value(field), known = false }
 	end
-	return if seed(state, dialog, live) then state else nil
+	return if read_pane(state, dialog, live, true) then state else nil
 end
 
 -- Submit, as omp's: every field is checked; with no error the form may go
 -- ("ready"), else each failing field says why and its tab shows ("errors").
 local function submit(state: State): string
-	-- An Other a tap picked whose field closed some other way (the card
-	-- left, another field opened), still blank: the earlier pick comes
-	-- back, as a blank close does, so no blank Other is sent.
-	for _, value in state.values do
-		if value.other and string.find(value.own, "%S") == nil then
-			value.other = false
-			if value.held ~= nil then
-				value.picks = value.held
-			end
-			value.held = nil
-		end
+	for fi, field in state.spec.fields do
+		local entry = state.fields[fi]
+		entry.pending_other = nil
+		entry.error = (check_entry(field, entry))
 	end
-	local errors = submit_errors(state)
-	state.errors = errors
 	for t, tab in state.spec.tabs do
 		for _, fi in tab.fields do
-			if errors[fi] ~= nil then
-				state.tab, state.review = t, nil
+			if state.fields[fi].error ~= nil then
+				state.tab = t
 				return "errors"
 			end
 		end
 	end
 	return "ready"
+end
+
+local function edit_for(entry: FieldState, choice: boolean): Value
+	local existing = entry.edit
+	if existing ~= nil then
+		return existing
+	end
+	local value = table.clone(entry.pane)
+	if choice then
+		value.picks = table.clone(value.picks)
+		value.notes = table.clone(value.notes)
+	end
+	entry.edit = value
+	return value
 end
 
 -- One change the card makes (roster.luau, lib/form_answers' callers):
@@ -540,14 +662,12 @@ end
 --   field = j and …       field j of the shown tab:
 --     pick = n            option n (a radio's replaces the others and Other;
 --                         a check toggles)
---     text = s            a text field's text, or Other's (non-blank: Other is
---                         picked, and a radio's options are not; blank: a
---                         radio's picks from before Other come back)
---     other = true        a tap on Other: picked at once, with no text yet
---     other = false       Other's field closed: unpicked again if blank
+--     text = s            an explicit save of a text field or Other's answer
+--     other = true        preview a pick while Other's editor is open
+--     other = false       close the editor and drop the preview
 --     note = n, text = s  the note on option n (blank removes it)
--- Returns "changed", "ready" (Submit may send), "errors" (Submit found some),
--- or nil when the change does not apply.
+-- Returns "changed", "unchanged" (a valid no-op), "ready" (Submit may
+-- send), "errors" (Submit found some), or nil when the change does not apply.
 function FormAnswers.apply(state: State, change: { [string]: any }): string?
 	local n = tab_count(state)
 	if change.submit == true then
@@ -578,60 +698,60 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 		return nil
 	end
 	local field = state.spec.fields[fi]
-	local value = state.values[fi]
+	local entry = state.fields[fi]
+	local before = entry.edit or entry.pane
 	if type(change.note) == "number" and type(change.text) == "string" then
 		if field.kind == "text" or field.options[change.note] == nil then
 			return nil
 		end
-		local note = trim(change.text)
-		value.notes[tostring(change.note)] = if note ~= "" then change.text else nil
+		local value = edit_for(entry, true)
+		value.notes[tostring(change.note)] = if trim(change.text) ~= "" then change.text else nil
 	elseif type(change.text) == "string" then
 		if field.kind == "text" then
-			value.text = change.text
+			edit_for(entry, false).text = change.text
 		elseif field.other then
-			value.own = change.text
-			value.other = string.find(change.text, "%S") ~= nil
-			if field.kind == "one" and value.other then
-				value.picks = {}
-			elseif field.kind == "one" and value.held ~= nil then
-				value.picks = value.held
+			local other = string.find(change.text, "%S") ~= nil
+			entry.pending_other = nil
+			if not other and not before.other then
+				return "unchanged" -- closing an empty Other editor is not an answer
 			end
-			value.held = nil
+			local value = edit_for(entry, true)
+			value.own, value.other = change.text, other
+			if field.kind == "one" and other then
+				table.clear(value.picks)
+			end
 		else
 			return nil
 		end
 	elseif type(change.other) == "boolean" and field.kind ~= "text" and field.other then
-		-- A tap on Other picks it at once, before any text (a radio leaves
-		-- its pick, kept in `held`); its field closing with no text
-		-- (`other = false`) puts the pick back.
-		if change.other and not value.other then
-			value.held = if field.kind == "one" then value.picks else nil
-			if field.kind == "one" then
-				value.picks = {}
-			end
-			value.other = true
-		elseif not change.other and string.find(value.own, "%S") == nil then
-			value.other = false
-			if value.held ~= nil then
-				value.picks = value.held
-			end
-			value.held = nil
+		if change.other and not before.other and not entry.pending_other then
+			entry.pending_other = true
+		elseif not change.other and entry.pending_other then
+			entry.pending_other = nil
 		else
 			return nil
 		end
+		return "changed"
 	elseif type(change.pick) == "number" and field.kind ~= "text" and field.options[change.pick] ~= nil then
 		local pick = change.pick
+		entry.pending_other = nil
 		if field.kind == "one" then
-			value.picks = { [pick] = true }
-			value.other, value.own, value.held = false, "", nil
+			if before.picks[pick] and not before.other and before.own == "" then
+				return "unchanged"
+			end
+			local value = edit_for(entry, true)
+			table.clear(value.picks)
+			value.picks[pick] = true
+			value.other, value.own = false, ""
 		else
+			local value = edit_for(entry, true)
 			value.picks[pick] = if value.picks[pick] then nil else true
 		end
 	else
 		return nil
 	end
-	state.changed[fi], state.known[fi] = true, true
-	state.errors[fi], state.review = nil, nil
+	entry.error = nil
+	update_review(state, fi)
 	return "changed"
 end
 
@@ -646,9 +766,9 @@ function FormAnswers.target(state: State): Target
 	local fields: { TargetField } = {}
 	for t, tab in spec.tabs do
 		for j, fi in tab.fields do
-			if state.changed[fi] then
+			local value = state.fields[fi].edit
+			if value ~= nil then
 				local field = spec.fields[fi]
-				local value = state.values[fi]
 				local picks: { number } = {}
 				local labels: { string } = {}
 				for i, option in field.options do
@@ -672,7 +792,9 @@ function FormAnswers.target(state: State): Target
 			end
 		end
 	end
-	return { tabs = tabs, fields = fields }
+	local tree = if state.truth ~= nil then state.truth.tree else nil
+	local ask = if type(tree) == "table" and type(tree.id) == "string" then tree.id else nil
+	return { ask = ask, tabs = tabs, fields = fields }
 end
 
 -- The card shows the store on `agent`'s card now (after a change).
@@ -716,7 +838,7 @@ end
 -- After each list: each store stands in for its pane's dialog while the pane
 -- still shows its form (also omp's note on it, or its Review); it goes once
 -- the agent no longer waits, the pane shows no dialog or another one, or the
--- ask's form is a new one. True when a card changed.
+-- ask's form is a new one. True when a store goes.
 function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.List?, number?) -> C.Agent?): boolean
 	local changed = false
 	for pane, state in table.clone(states) do
@@ -736,6 +858,9 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 			end
 			changed = true
 		else
+			if truth ~= nil and live ~= nil and shown == truth then
+				read_pane(state, truth, live, false)
+			end
 			state.truth = truth
 			agent.dialog = FormAnswers.dialog(state)
 		end

@@ -236,9 +236,9 @@ type Making = {
 local making: { [string]: Making } = {}
 -- When (`ctx.now`) each answer's text that waits for omp's field first waited.
 local waits: { [string]: number } = {}
--- How far each form answer in one go got (lib/ask.luau `Ask.Progress`, and
--- when it started), by record id.
-local forms: { [string]: { done: { [number]: boolean }, submitted: boolean, at: number } } = {}
+type FormFocus = { original: number, expected: number, previous: number? }
+type FormProgress = Ask.Progress & { at: number, pane: number, ask: string, sf: string?, focus: FormFocus? }
+local forms: { [string]: FormProgress } = {}
 -- The first message of each agent this half started (by pane), and when it
 -- went, while omp may still refuse it (`watch_starts`).
 local starts: { [number]: { text: string, at: number } } = {}
@@ -1086,6 +1086,48 @@ local function send_events(cx: any, ctx: Ctx, pane: number, events: { Ask.Event 
 	return true, nil
 end
 
+local function read_form(cx: any, ctx: Ctx, pane: number): Ask.Read?
+	local agent = Model.by_pane(ctx.agents, pane)
+	return if agent ~= nil and agent.state == "waiting_input" then ctx.verbs.dialog(cx, pane) else nil
+end
+
+local function ask_id(read: Ask.Read): string?
+	local id = if type(read.root) == "table" then read.root.id else nil
+	return if type(id) == "string" and id ~= "" then id else nil
+end
+
+local function same_form(progress: FormProgress, read: Ask.Read): boolean
+	return progress.sf == read.sf and progress.ask == ask_id(read)
+end
+
+local function open_form_field(read: Ask.Read): number?
+	if read.card then
+		for j, field in read.fields or {} do
+			if field.fold == nil then
+				return j
+			end
+		end
+	end
+	return nil
+end
+
+-- Return focus only if the same ask still shows the field this action opened.
+local function restore_form_focus(cx: any, ctx: Ctx, progress: FormProgress, read: Ask.Read?)
+	local focus = progress.focus
+	if focus == nil or focus.expected == focus.original then
+		return
+	end
+	read = read or read_form(cx, ctx, progress.pane)
+	if read == nil or not same_form(progress, read) or open_form_field(read) ~= focus.expected then
+		return
+	end
+	local fields = read.fields
+	local original = if fields ~= nil then fields[focus.original] else nil
+	if original ~= nil and original.fold ~= nil and original.open_act ~= nil then
+		send_events(cx, ctx, progress.pane, { { ev = "action", id = original.fold, act = original.open_act } }, read)
+	end
+end
+
 -- A form's answers in one go (`payload.form`, lib/form_answers.luau
 -- `target`): each call reads the pane's form and sends the events that bring
 -- it closer to the card's answers (lib/ask.luau `Ask.converge`), then waits
@@ -1095,6 +1137,8 @@ end
 local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	local pane = record.pane :: number
 	local progress = forms[record.id]
+	local target = (record.payload :: any).form
+	local read: Ask.Read?
 	if progress == nil then
 		local refused = guard(cx, record, ctx)
 		if refused ~= nil then
@@ -1103,12 +1147,42 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		if (record.identity :: C.Identity).state ~= "waiting_input" then
 			return make_ack(ctx, "refused", "the agent asks nothing")
 		end
-		progress = { done = {}, submitted = false, at = ctx.now }
-		forms[record.id] = progress
+		read = read_form(cx, ctx, pane)
+		if read == nil then
+			return make_ack(ctx, "refused", "the question is gone")
+		end
+		local ask = ask_id(read)
+		if ask == nil or (target.ask ~= nil and target.ask ~= ask) then
+			return make_ack(ctx, "refused", "the question changed")
+		end
+		local open = open_form_field(read)
+		local focus: FormFocus? = if open ~= nil then { original = open, expected = open } else nil
+		local started: FormProgress = { done = {}, submitted = false, at = ctx.now, pane = pane, ask = ask, sf = read.sf, focus = focus }
+		progress = started
+		forms[record.id] = started
+	else
+		read = read_form(cx, ctx, pane)
+		if read ~= nil and not same_form(progress, read) then
+			if not progress.submitted then
+				forms[record.id] = nil
+				return make_ack(ctx, "refused", "the question changed")
+			end
+			-- A replacement ask cannot be a refusal of the prior Submit.
+			read = nil
+		end
 	end
-	local agent = Model.by_pane(ctx.agents, pane)
-	local read = if agent ~= nil and agent.state == "waiting_input" then ctx.verbs.dialog(cx, pane) else nil
-	local events, status, why = Ask.converge(read, (record.payload :: any).form, progress)
+	local focus = progress.focus
+	local open = if read ~= nil then open_form_field(read) else nil
+	if focus ~= nil and read ~= nil and read.step == "question" then
+		if open == focus.expected then
+			focus.previous = nil
+		elseif open == nil or open ~= focus.previous then
+			-- The pane moved by itself. Only a repeat of the read immediately
+			-- before our opening can still be waiting on that event.
+			progress.focus, focus = nil, nil
+		end
+	end
+	local events, status, why = Ask.converge(read, target, progress)
 	if status ~= "wait" or ctx.now - progress.at > Actions.FORM_S then
 		forms[record.id] = nil
 		if status == "done" then
@@ -1118,6 +1192,7 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 			end
 			return make_ack(ctx, "done", nil)
 		end
+		restore_form_focus(cx, ctx, progress, read)
 		local ack = make_ack(ctx, "refused", if status == "wait" then "omp did not take the answers in time" else why)
 		-- omp refused Submit with its errors on the fields: the card shows the
 		-- form with them (lib/v_card.luau `form_nodes`), so no notice repeats.
@@ -1134,7 +1209,19 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	local sent, err = send_events(cx, ctx, pane, events, read)
 	if not sent then
 		forms[record.id] = nil
+		restore_form_focus(cx, ctx, progress, nil)
 		return make_ack(ctx, "failed", err or "omp did not take the answer")
+	end
+	if progress.submitted then
+		-- The Submit event reached omp. It now owns validation focus.
+		progress.focus = nil
+	elseif focus ~= nil then
+		for _, event in events do
+			local at = if type(event.act) == "string" then tonumber(string.match(event.act, "^open:(%d+)$")) else nil
+			if at ~= nil then
+				focus.previous, focus.expected = open, at + 1
+			end
+		end
 	end
 	if ctx.waiting ~= nil then
 		ctx.waiting(cx, pane)
@@ -1400,9 +1487,10 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 			waits[id] = nil
 		end
 	end
-	for id in forms do
+	for id, progress in forms do
 		if not live[id] and string.sub(id, 1, #mine) == mine then
 			forms[id] = nil
+			restore_form_focus(cx, ctx, progress, nil)
 		end
 	end
 	-- A pane whose answer waits for its step: its later records wait too.

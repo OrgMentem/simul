@@ -4063,10 +4063,9 @@ local function form_change(roster: Roster, agent: C.Agent, change: { [string]: a
 	return said
 end
 
--- The card's field of a form (a text field's, Other's, or a note's) takes
--- its text into the card's answers and closes. False when the field is not
--- a form's.
-local function form_text(roster: Roster, agent: C.Agent): boolean
+-- Save a form's field and close its editor. Leaving it through another
+-- drawer control only saves input the user edited, not the prefilled text.
+local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boolean
 	local ui = roster.ui
 	local dialog, live = Model.live(agent)
 	if dialog == nil or live == nil or live.form ~= true or not Model.answer_field(ui, agent) then
@@ -4076,25 +4075,33 @@ local function form_text(roster: Roster, agent: C.Agent): boolean
 	local field = tonumber(string.match(key, "^f(%d+)$"))
 	local note = tonumber(string.match(key, "^note(%d+)$"))
 	local group = Model.answer_input_group(ui, agent)
-	local draft = Reply.draft(ui, agent, os.time())
-	-- A long paste goes into the answer as its text (lib/pastes.luau).
-	local full, missing = require("./lib/pastes").expand(draft.buf.text, draft.buf.pastes)
-	if full == nil then
-		notice(roster, string.format("Pasted text #%d is gone: paste it again", missing or 0))
-		return true
-	end
-	local change = if field ~= nil then { field = field, text = full }
-		elseif note ~= nil and group ~= nil then { field = group, note = note, text = full }
-		else nil
-	if change == nil then
+	if field == nil and (note == nil or group == nil) then
 		return false
 	end
-	if form_change(roster, agent, change) ~= nil then
-		TextEdit.set(draft.buf, "")
-		draft.buf.pastes = nil
-		ui.answer_input = nil
-		leave_editor(roster)
+	local draft = Reply.draft(ui, agent, os.time())
+	-- TextEdit.set seeds the editor and clears its history. A Save is
+	-- explicit even when its text and the prefill look identical.
+	if leaving and draft.buf.undo == nil then
+		if field ~= nil then
+			form_change(roster, agent, { field = field, other = false })
+		end
+	else
+		-- A long paste goes into the answer as its text (lib/pastes.luau).
+		local full, missing = require("./lib/pastes").expand(draft.buf.text, draft.buf.pastes)
+		if full == nil then
+			notice(roster, string.format("Pasted text #%d is gone: paste it again", missing or 0))
+			return true
+		end
+		local change = if field ~= nil then { field = field, text = full }
+			else { field = group, note = note, text = full }
+		if form_change(roster, agent, change) == nil then
+			return true
+		end
 	end
+	TextEdit.set(draft.buf, "")
+	draft.buf.pastes = nil
+	ui.answer_input = nil
+	leave_editor(roster)
 	return true
 end
 
@@ -7030,7 +7037,7 @@ require("./lib/drawer").wire({
 	identity = Route.identity,
 	answer_form_field = answer_form_field,
 	open_field = open_field,
-	commit = form_text,
+	commit = function(roster, agent) return form_text(roster, agent, true) end,
 	find_agent = find_agent,
 	drop_form = function(roster: any, pane: number, agent: any?)
 		require("./lib/form_answers").drop(roster.forms, pane, agent)

@@ -301,22 +301,27 @@ end
 -- does not wait for it, and a refusal says nothing), and the next read draws
 -- that tab. The record goes again at once when omp's dialog changed since it
 -- went (one made from an older read is refused), else at most every 3 s.
-local moving: { [number]: { tab: number, at: number, seen: string } } = {}
+type Moves = { [number]: { tab: number, at: number, seen: string } }
+-- The host VM serves all rosters. A closed roster takes its retry state with it.
+local moves: { [any]: Moves } = setmetatable({}, { __mode = "k" }) :: any
 function Drawer.after(roster: any)
 	if hooks == nil then
 		return
 	end
 	local h = hooks :: Hooks
+	local moving: Moves? = moves[roster]
 	-- The moves of agents that no longer show a form are over.
-	for pane in moving do
-		local agent = agent_of(roster, pane)
-		local live: C.Live? = nil
-		if agent ~= nil then
-			local _, shown = Model.live(agent)
-			live = shown
-		end
-		if live == nil or live.form ~= true then
-			moving[pane] = nil
+	if moving ~= nil then
+		for pane in moving do
+			local agent = agent_of(roster, pane)
+			local live: C.Live? = nil
+			if agent ~= nil then
+				local _, shown = Model.live(agent)
+				live = shown
+			end
+			if live == nil or live.form ~= true then
+				moving[pane] = nil
+			end
 		end
 	end
 	local pane = C.open_pane(roster.ui)
@@ -343,7 +348,9 @@ function Drawer.after(roster: any)
 		end
 	end
 	if want == nil or at == nil or want == at then
-		moving[pane] = nil
+		if moving ~= nil then
+			moving[pane] = nil
+		end
 		return
 	end
 	local d, l = truth(roster, agent)
@@ -351,11 +358,17 @@ function Drawer.after(roster: any)
 		return
 	end
 	local seen = d.question .. "\1" .. l.step
-	local held = moving[pane]
-	if held ~= nil and held.tab == want and held.seen == seen and tern.now() - held.at < 3000 then
+	local held = if moving ~= nil then moving[pane] else nil
+	local now = tern.now()
+	if held ~= nil and held.tab == want and held.seen == seen and now - held.at < 3000 then
 		return
 	end
-	moving[pane] = { tab = want, at = tern.now(), seen = seen }
+	local move = { tab = want, at = now, seen = seen }
+	if moving ~= nil then
+		moving[pane] = move
+	else
+		moves[roster] = { [pane] = move }
+	end
 	h.make_action(roster, "answer", pane, h.identity(agent), { tab_to = want, question = d.question, step = l.step })
 end
 

@@ -540,13 +540,27 @@ do
 	local settled: Ask.Progress = { done = {}, submitted = false, settled = { [2] = true } }
 	ev = step(card("pills"), { want(2, { kind = "many", multi = true, picks = { 2 }, notes = { ["2"] = "only CI" } }) }, settled)
 	check("once it was open, its pills are enough: Submit", ev == "action v.actions/submit submit", ev)
-	ev = step(card("long"), { want(2, { kind = "text", text = "line one\nline two" }), want(3, { picks = { 6 } }) })
-	check("a folded text field that shows the text collapsed needs nothing; the open choice picks past the pills",
-		ev == "select v.body/g2/q2/f2 v.body/g2/q2/f2/o5", ev)
+	local exact = want(2, { kind = "text", text = "line one line two" })
+	local editing: Ask.Progress = { done = {}, submitted = false }
+	ev = step(card("long"), { exact, want(3, { picks = { 6 } }) }, editing)
+	check("a matching folded summary still opens to apply the explicit full-text edit after picks",
+		ev == "select v.body/g2/q2/f2 v.body/g2/q2/f2/o5 | action v.body/g1 open:1", ev)
+	local opened = card("long")
+	local open_field = (opened.fields :: { Ask.Field })[2]
+	open_field.fold, open_field.editor = nil, "opened"
+	open_field.value, open_field.text = "line one\nline two", "line one\nline two"
+	ev = step(opened, { exact }, editing)
+	check("the open editor receives the exact replacement, even when the fold looked the same",
+		ev == "edit opened 0-17/17 17 line one line two", ev)
+	ev = step(card("long"), { exact }, editing)
+	check("the same folded summary can confirm an edit once the open editor received it",
+		ev == "action v.actions/submit submit", ev)
 	ev = step(card("more"), { want(3, { picks = { 6 } }) })
 	check("an option past a folded field's pills opens it", ev == "action v.body/g2 open:2", ev)
 	local _, status2, why = step(card("error"), { want(2, { kind = "text", text = "x" }) }, { done = {}, submitted = true })
 	check("omp's error after Submit refuses the answer", status2 == "refused" and why == "First: Required", why)
+	ev, status = step(card("note"), { exact }, { done = {}, submitted = true })
+	check("after Submit, a note editor that opens receives no action", ev == "" and status == "wait", ev)
 end
 -- A form of 19 questions (2026-11-26, ARENA's): the card lists them all.
 do

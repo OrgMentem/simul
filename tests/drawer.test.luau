@@ -197,6 +197,21 @@ check("the card's pick lights Stable, not omp's Beta", rows[2] ~= nil and rows[2
 local tap = find(all, function(node) return node.p.key == "keep-drawer-other=" .. FORM .. ":1" end)
 check("Other… has its tap field, so a tap raises the phone's keyboard", tap ~= nil and Fake.has_class(tap.node, "ar-keep-tap"))
 
+do
+	local moved = FormAnswers.start(fixture.ask_form(FORM), published, published.live :: C.Live)
+	assert(moved ~= nil, "the card's answers do not start")
+	FormAnswers.apply(moved, { go = true })
+	local folded_list = list_with(FORM, published)
+	local folded_agent = Model.by_pane(folded_list.agents, FORM) :: C.Agent
+	local folded_ctx = ctx_of(folded_list, FORM)
+	folded_ctx.ui.open = nil
+	folded_ctx.forms = { [FORM] = moved }
+	local folded = VDrawer.folded(folded_ctx, folded_agent)
+	local summary = find(paths(folded, FORM), function(node) return node.p.role == "omp.ask.summary" end)
+	local title = if summary ~= nil then summary.node.p.spans[2].t else nil
+	check("the closed drawer names the card's tab while omp still shows the first tab", title == "Checks", tostring(title))
+end
+
 -- A tap on a row, on Other… and on a tab: the card's acts.
 local calls: { string } = {}
 Drawer.wire({
@@ -453,8 +468,8 @@ do
 		perform = function() end,
 		form_change = function() return "changed" end,
 		send_answer = function() return true end,
-		make_action = function(_roster, act, pane, _identity, payload)
-			table.insert(sent, { act = act, pane = pane, payload = payload })
+		make_action = function(roster, act, pane, _identity, payload)
+			table.insert(sent, { roster = roster, act = act, pane = pane, payload = payload })
 			return nil
 		end,
 		identity = function() return {} end,
@@ -483,6 +498,20 @@ do
 	moved.truth = newer
 	Drawer.after(roster3)
 	check("a form that went and came back moves again at once", #sent == 3, tostring(#sent))
+
+	local second_store = FormAnswers.start(fixture.ask_form(FORM), newer, newer.live)
+	assert(second_store ~= nil, "the second card's answers do not start")
+	FormAnswers.apply(second_store, { go = true })
+	local second_list = list_with(FORM, FormAnswers.dialog(second_store))
+	local second = { ui = ctx_of(second_list, FORM).ui, list = second_list, forms = { [FORM] = second_store } }
+	Drawer.after(second)
+	check("two rosters can each send a quiet tab move to the same pane", #sent == 4 and sent[4].roster == second and sent[4].payload.tab_to == 2,
+		tostring(#sent) .. " moves")
+	second.list = { agents = {} }
+	Drawer.after(second)
+	local count = #sent
+	Drawer.after(roster3)
+	check("losing a pane in one roster does not clear another roster's pending move", #sent == count, tostring(#sent - count) .. " extra moves")
 
 	local focused = 0
 	hooks_seen.perform = function(_, act)

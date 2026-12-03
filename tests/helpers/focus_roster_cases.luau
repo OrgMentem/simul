@@ -832,9 +832,9 @@ function Cases.form_states(R)
 	end
 	R.adopt(r,form_scene(nil),os.time()); r.forms[104]=state
 	R.adopt(r,form_scene("Work"),os.time())
-	check("actual form store keeps hidden pick",r.forms[104]==state and state.values[1].picks[1]==true)
+	check("actual form store keeps hidden pick",r.forms[104]==state and F.dialog(state).live.fields[1].picked[1]==true)
 	R.adopt(r,form_scene(nil),os.time())
-	check("actual form store restores same pick",r.forms[104]==state and state.values[1].picks[1]==true)
+	check("actual form store restores same pick",r.forms[104]==state and F.dialog(state).live.fields[1].picked[1]==true)
 	check("focus transitions send no form answer",#r.outbox==0)
 	local list=form_scene("Work")
 	list.agents[2].crew=101; list.agents[3].crew=101
@@ -846,6 +846,42 @@ function Cases.form_states(R)
 	local agent=list.agents[3]
 	R.answer(r,agent,agent.dialog,agent.dialog.live,{pick=1},1,nil)
 	check("accepted dialog answer preserves hidden crew pick",r.ui.crew_pick[101]==104 and r.outbox[#r.outbox].pane==104)
+
+	-- A field can open on the card while omp still shows only its folded
+	-- summary. Leaving that seeded editor must not claim the pane's value.
+	local folded=Ask.dialog(assert(Ask.read(json.decode(samples.text_days))))
+	folded.live.fields[1].folded=true
+	folded.live.fields[1].value="line one line two"
+	local function folded_editor()
+		local rr=R.init(H.cx,nil)
+		local ll=scene(nil); ll.agents[3].dialog=copy(folded)
+		R.adopt(rr,ll,os.time())
+		local aa=Model.by_pane(rr.list.agents,104)
+		local store=assert(F.start(spec,aa.dialog,aa.dialog.live))
+		rr.forms[104]=store
+		F.show(store,aa)
+		rr.ui.editing=104
+		rr.ui.answer_input={pane=104,question=aa.dialog.question,key="f1"}
+		local draft=Reply.draft(rr.ui,aa,os.time())
+		TextEdit.set(draft.buf,aa.dialog.live.fields[1].value)
+		return rr,store,draft
+	end
+	r,state=folded_editor()
+	R.perform(r,"drawer-hide","104")
+	check("leaving an untouched folded field closes it without staging or sending its summary",
+		r.ui.answer_input==nil and #F.target(state).fields==0 and #r.outbox==0)
+	r,state=folded_editor()
+	R.send(r,104)
+	local target=F.target(state)
+	check("saving the same folded text explicitly stages the full replacement",
+		r.ui.answer_input==nil and #target.fields==1 and target.fields[1].text=="line one line two" and #r.outbox==0)
+	local draft
+	r,state,draft=folded_editor()
+	TextEdit.insert(draft.buf," edited")
+	R.perform(r,"drawer-hide","104")
+	target=F.target(state)
+	check("leaving an edited folded field stages only the typed replacement",
+		r.ui.answer_input==nil and #target.fields==1 and target.fields[1].text=="line one line two edited" and #r.outbox==0)
 	F.source=source
 end
 

@@ -30,8 +30,13 @@
 #                     mirror has no push record for origin.
 #   --no-tests        Skip the public tests. Run all other publish checks.
 #
-# Launch: push the audited main to the empty remote first. Preview and push
-# the launch release with --expect-main set to that audited commit's SHA.
+# Launch:
+#   1. Push the audited main to the empty origin, then seed the bare mirror
+#      from that origin.
+#   2. Set SIMUL_PUBLIC_GIT to a scratch copy of the mirror for the preview.
+#      Pass the durable release folder and --expect-main AUDITED_SHA.
+#   3. Use the launch mirror. Pass the same folder, --push, and the same SHA
+#      with --expect-main.
 # Later releases use the successful push record.
 # Preflight uses CSS_STRIP (default: $HOME/@dev/tern-plugins/tools/css-strip).
 #
@@ -125,15 +130,62 @@ git_env=$(git rev-parse --local-env-vars)
 while IFS= read -r var; do unset "$var"; done <<<"$git_env"
 private_git=$(cd "$repo" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
 # Resolve REV in this checkout, so HEAD in a worktree names that worktree's commit.
-commit=$(git -C "$repo" rev-parse --verify --end-of-options "$rev^{commit}" 2>/dev/null) ||
+commit=$(git --no-replace-objects -C "$repo" rev-parse --verify --end-of-options "$rev^{commit}" 2>/dev/null) ||
 	{ echo "source commit $rev is not in $repo" >&2; exit 1; }
+private() { git --no-replace-objects --git-dir="$private_git" "$@"; }
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 source=$tmp/source
 pkg=$tmp/simul
-mkdir "$source"
-git --git-dir="$private_git" archive --format=tar "$commit" | tar -xf - -C "$source"
+# Neither archive nor checkout guarantees raw blobs: attributes can convert
+# files even during export. Use the object bytes for export and for scanning.
+cat >"$tmp/materialize.py" <<'PY'
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+repo, rev, folder, mode = sys.argv[1:]
+root = Path(folder)
+root.mkdir(parents=True, exist_ok=True)
+git = ["git", "--no-replace-objects", f"--git-dir={repo}"]
+entries = subprocess.check_output([*git, "ls-tree", "-r", "-z", rev]).split(b"\0")
+links = []
+with subprocess.Popen([*git, "cat-file", "--batch"], stdin=subprocess.PIPE,
+                      stdout=subprocess.PIPE) as batch:
+    for entry in entries:
+        if not entry:
+            continue
+        info, name = entry.split(b"\t", 1)
+        permissions, kind, oid = info.split()
+        if kind != b"blob" or any(part in (b"", b".", b"..") for part in name.split(b"/")):
+            raise ValueError(f"cannot export tree entry {name!r}")
+        batch.stdin.write(oid + b"\n")
+        batch.stdin.flush()
+        _, _, size = batch.stdout.readline().split()
+        size = int(size)
+        data = batch.stdout.read(size)
+        if len(data) != size or batch.stdout.read(1) != b"\n":
+            raise ValueError("truncated Git blob")
+        path = root / os.fsdecode(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if permissions == b"120000" and mode == "links":
+            links.append((path, os.fsdecode(data)))
+        else:
+            with path.open("xb") as stream:
+                stream.write(data)
+            if permissions == b"100755":
+                path.chmod(0o755)
+    batch.stdin.close()
+    if batch.wait():
+        raise ValueError("cannot read Git blobs")
+# Create links last, after all parent directories and files exist.
+for path, target in links:
+    path.symlink_to(target)
+PY
+materialize() { python3 "$tmp/materialize.py" "$@"; }
+materialize "$private_git" "$commit" "$source" links
 version=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["version"])' "$source/plugin.toml")
 tag=v$version
 git check-ref-format "refs/tags/$tag" || usage_error "invalid release version: $version"
@@ -144,16 +196,30 @@ fi
 changelog=$tmp/CHANGELOG.md
 patterns=$tmp/private-patterns.txt
 gitleaks_config=$tmp/publish-gitleaks.toml
-git --git-dir="$private_git" show "$commit:dev/publish/CHANGELOG.md" >"$changelog"
-git --git-dir="$private_git" show "$commit:dev/publish/private-patterns.txt" >"$patterns"
-git --git-dir="$private_git" show "$commit:tools/publish-gitleaks.toml" >"$gitleaks_config"
+private show --no-textconv "$commit:dev/publish/CHANGELOG.md" >"$changelog"
+private show --no-textconv "$commit:dev/publish/private-patterns.txt" >"$patterns"
+private show --no-textconv "$commit:tools/publish-gitleaks.toml" >"$gitleaks_config"
 grep -Fqx -- "## Changes in $version" "$changelog" ||
 	{ echo "the public changelog needs the heading: ## Changes in $version" >&2; exit 1; }
+
+remove_excluded() {
+	local root=$1 path=$2 parent=$1 rest=$2
+	while [[ $rest == */* ]]; do
+		parent=$parent/${rest%%/*}
+		rest=${rest#*/}
+		if [ -L "$parent" ]; then
+			printf 'Skipping exclusion %s in %s: symlink ancestor %s\n' \
+				"$path" "${root##*/}" "${parent#"$root"/}" >&2
+			return
+		fi
+	done
+	rm -rf "${root:?}/$path"
+}
 
 prepare_public_tree() {
 	local root=$1 path
 	for path in "${SOURCE_EXCLUDES[@]}"; do
-		rm -rf "${root:?}/${path%/}"
+		remove_excluded "$root" "${path%/}"
 	done
 	find "$root" -name .DS_Store -prune -exec rm -rf {} +
 	rm -f "$root/CHANGELOG.md"
@@ -173,30 +239,10 @@ if [ -n "$preflight" ]; then
 	python3 "$strip" "$pkg"
 fi
 
-command -v gitleaks >/dev/null || { echo "gitleaks is not on PATH" >&2; exit 1; }
-scan_failed=0
-for tree in "$source" "$pkg"; do
-	(cd "$tmp" && gitleaks dir "$tree" --no-banner --redact --config "$gitleaks_config") || scan_failed=1
-done
-
-# Include binary files and the link text Git stores for symlinks.
-python3 - "$patterns" "$source" "$pkg" <<'PY' || scan_failed=1
-import os
+cat >"$tmp/policy.py" <<'PY'
+from pathlib import Path
 import re
 import sys
-
-
-def files(root):
-    with os.scandir(root) as entries:
-        for entry in entries:
-            if entry.is_symlink():
-                yield entry.path, os.fsencode(os.readlink(entry.path))
-            elif entry.is_dir(follow_symlinks=False):
-                yield from files(entry.path)
-            elif entry.is_file(follow_symlinks=False):
-                with open(entry.path, "rb") as stream:
-                    yield entry.path, stream.read()
-
 
 # Keep the rule syntax and matching in step with the history policy.
 def spans(text, needle):
@@ -262,22 +308,36 @@ def hits(text, *, binary=False, path=None):
 
 
 plain, words, allowances = read_policy(sys.argv[1])
+mode, *inputs = sys.argv[2:]
 failed = False
-for label, root in zip(("source", "package"), sys.argv[2:]):
-    for path, data in files(root):
-        name = os.path.relpath(path, root)
-        for _, rule in dict.fromkeys(hits(name)):
-            print(f"{label} {name} (path): {rule}", file=sys.stderr)
-            failed = True
-        binary = data.find(b"\0", 0, 8000) != -1
-        text = data.decode("utf-8", "surrogateescape")
-        for line, rule in dict.fromkeys(hits(text, binary=binary, path=name)):
-            where = f"{name}:{line}" if line is not None else f"{name} (binary)"
-            print(f"{label} {where}: {rule}", file=sys.stderr)
-            failed = True
+if mode == "trees":
+    for label, root in zip(("source", "package"), map(Path, inputs)):
+        for path in root.rglob("*"):
+            if not path.is_file():
+                continue
+            name = path.relative_to(root).as_posix()
+            for _, rule in dict.fromkeys(hits(name)):
+                print(f"{label} {name} (path): {rule}", file=sys.stderr)
+                failed = True
+            data = path.read_bytes()
+            binary = data.find(b"\0", 0, 8000) != -1
+            text = data.decode("utf-8", "surrogateescape")
+            for line, rule in dict.fromkeys(hits(text, binary=binary, path=name)):
+                where = f"{name}:{line}" if line is not None else f"{name} (binary)"
+                print(f"{label} {where}: {rule}", file=sys.stderr)
+                failed = True
+else:
+    for label, path in zip(("main", "release"), map(Path, inputs)):
+        header, _, message = path.read_bytes().decode("utf-8", "surrogateescape").partition("\n\n")
+        fields = [(key, value.rsplit(" ", 2)[0])
+                  for key, _, value in (line.partition(" ") for line in header.split("\n"))
+                  if key in ("author", "committer")]
+        for key, text in [*fields, ("message", message)]:
+            for _, rule in dict.fromkeys(hits(text)):
+                print(f"{label} commit {key}: {rule}", file=sys.stderr)
+                failed = True
 sys.exit(failed)
 PY
-[ "$scan_failed" = 0 ] || exit 1
 
 # Count the bytes Tern loads, not the raw source styles.
 bytes=$(python3 - "$pkg" <<'PY'
@@ -298,15 +358,84 @@ fi
 g() { git --no-replace-objects --git-dir="$public_git" "$@"; }
 init_bare() { git init --quiet --bare --template= -b main -- "$public_git"; }
 stage() {
-	GIT_INDEX_FILE="$tmp/$1.index" g --work-tree="$2" add -A -f . || return
-	GIT_INDEX_FILE="$tmp/$1.index" g write-tree
+	local staged
+	staged=$(python3 - "$public_git" "$tmp/$1.index" "$2" <<'PY'
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+repo, index, root = sys.argv[1:]
+root = Path(root)
+git = ["git", "--no-replace-objects", f"--git-dir={repo}"]
+env = dict(os.environ, GIT_INDEX_FILE=index)
+
+
+def read_git(*args, data=None):
+    return subprocess.check_output([*git, *args], input=data, env=env)
+
+
+def files(folder):
+    for entry in folder.iterdir():
+        if entry.is_symlink() or not entry.is_dir():
+            yield entry
+        else:
+            yield from files(entry)
+
+
+regular = []
+entries = bytearray()
+
+
+def add(path, mode, oid):
+    relative = os.fsencode(path.relative_to(root))
+    entries.extend(mode + b" " + oid + b"\t" + relative + b"\0")
+
+
+for path in files(root):
+    if path.is_symlink():
+        oid = read_git("hash-object", "-w", "--no-filters", "--stdin",
+                       data=os.fsencode(os.readlink(path))).strip()
+        add(path, b"120000", oid)
+    else:
+        mode = b"100755" if path.stat().st_mode & 0o100 else b"100644"
+        name = os.fsencode(path)
+        if b"\n" in name or b"\r" in name:
+            add(path, mode, read_git("hash-object", "-w", "--no-filters", "--", str(path)).strip())
+        else:
+            regular.append((path, mode, name))
+
+if regular:
+    oids = read_git("hash-object", "-w", "--no-filters", "--stdin-paths",
+                    data=b"\n".join(name for _, _, name in regular) + b"\n").splitlines()
+    for (path, mode, _), oid in zip(regular, oids, strict=True):
+        add(path, mode, oid)
+
+read_git("update-index", "-z", "--index-info", data=bytes(entries))
+sys.stdout.buffer.write(read_git("write-tree"))
+PY
+	) || return
+	# In the scan copy each symlink is a regular file with the link blob bytes.
+	materialize "$public_git" "$staged" "$tmp/staged/$1" blobs || return
+	printf '%s\n' "$staged"
+}
+
+check_trees() {
+	local scan_failed=0 staged
+	source_tree=$(stage main "$source")
+	tree=$(stage release "$pkg")
+	command -v gitleaks >/dev/null || { echo "gitleaks is not on PATH" >&2; exit 1; }
+	for staged in "$tmp/staged/main" "$tmp/staged/release"; do
+		(cd "$tmp" && gitleaks dir "$staged" --no-banner --redact --config "$gitleaks_config") || scan_failed=1
+	done
+	python3 "$tmp/policy.py" "$patterns" trees "$tmp/staged/main" "$tmp/staged/release" || scan_failed=1
+	[ "$scan_failed" = 0 ] || exit 1
 }
 
 if [ -n "$preflight" ]; then
 	public_git=$tmp/git
 	init_bare
-	source_tree=$(stage main "$source")
-	tree=$(stage release "$pkg")
+	check_trees
 	printf 'Preflight passed for %s\nsource tree: %s\npackage tree: %s\n' "$commit" "$source_tree" "$tree"
 	exit 0
 fi
@@ -331,6 +460,17 @@ origin=$(g remote get-url --push --all origin)
 case $origin in
 	''|*$'\n'*) echo "origin must have exactly one push URL" >&2; exit 1 ;;
 esac
+
+# Push by remote name so Git applies pushInsteadOf once. Read by the
+# resolved push URL, but reject an insteadOf rewrite of that read URL.
+check_destination() {
+	if [ "$(g ls-remote --get-url -- "$origin")" != "$origin" ] ||
+		[ "$(g remote get-url --push --all origin)" != "$origin" ]; then
+		echo "origin URL changes when reused for read and push" >&2
+		exit 1
+	fi
+}
+check_destination
 
 # Read the actual push destination, not a fetch mirror or stale local ref.
 remote_refs=$(g ls-remote --refs -- "$origin" refs/heads/main refs/heads/release 'refs/tags/v*')
@@ -373,6 +513,7 @@ if [ "$new_mirror:$push" = 1:1 ]; then
 	g remote add origin "${SIMUL_PUBLIC_REMOTE:-$default_origin}"
 	public_common=$(g rev-parse --path-format=absolute --git-common-dir)
 	record=$public_common/$record_name
+	check_destination
 fi
 
 public_history_error() {
@@ -398,10 +539,19 @@ if [ -n "${remote_tips[0]:-}" ]; then
 	roots=$(g rev-list --max-parents=0 "${remote_tips[@]}") ||
 		public_history_error "cannot read the public roots"
 	while IFS= read -r root; do
-		if git --git-dir="$private_git" cat-file -e "$root^{commit}" 2>/dev/null; then
+		if private cat-file -e "$root^{commit}" 2>/dev/null; then
 			public_history_error "root commit $root also exists in the private repository"
 		fi
 	done <<<"$roots"
+fi
+
+check_trees
+if [ -n "$existing" ]; then
+	if [ -z "$release_parent" ] || ! tagged=$(g rev-parse -q --verify "$existing^{commit}") ||
+		! g merge-base --is-ancestor "$tagged" "$release_parent"; then
+		echo "$tag does not point to a commit reachable from public release" >&2
+		exit 1
+	fi
 fi
 
 # The copy must install and load in a Tern of its own (no daemon: list reads the folder).
@@ -430,8 +580,6 @@ else
 	echo "skipping public tests (--no-tests)"
 fi
 
-source_tree=$(stage main "$source")
-tree=$(stage release "$pkg")
 if [ -n "$existing" ]; then
 	existing_source_tree=
 	if [ -n "$main_parent" ]; then
@@ -474,6 +622,9 @@ main=$(g commit-tree "$source_tree" ${main_parent:+-p "$main_parent"} -m "Simul 
 release=$(g commit-tree "$tree" ${release_parent:+-p "$release_parent"} \
 	-m "Simul $version" \
 	-m "Stripped package of Simul $version ($files files, styles $bytes bytes).")
+g cat-file commit "$main" >"$tmp/main.commit"
+g cat-file commit "$release" >"$tmp/release.commit"
+python3 "$tmp/policy.py" "$patterns" commits "$tmp/main.commit" "$tmp/release.commit"
 
 # git push uses an old-value check on the server, but discovers those values
 # again. Refuse a changed advertisement even if it would permit a fast-forward.
@@ -481,6 +632,10 @@ mkdir "$tmp/hooks"
 cat >"$tmp/hooks/pre-push" <<'HOOK'
 #!/bin/bash
 set -euo pipefail
+if [ "$2" != "$SIMUL_PUSH_URL" ]; then
+	echo "push destination changed since the initial remote check" >&2
+	exit 1
+fi
 updates=$(cat)
 n=0
 while read -r _ _ ref old; do
@@ -501,15 +656,17 @@ if [ "$n" != 3 ]; then
 	exit 1
 fi
 if [ -x "$SIMUL_PRE_PUSH" ]; then
-	printf '%s\n' "$updates" | "$SIMUL_PRE_PUSH" "$@"
+	printf '%s\n' "$updates" | "$SIMUL_PRE_PUSH" "$SIMUL_PUSH_URL" "$2"
 fi
 HOOK
 chmod +x "$tmp/hooks/pre-push"
 zero=${tree//?/0}
 original_hook=$(g rev-parse --path-format=absolute --git-path hooks/pre-push)
+check_destination
 SIMUL_EXPECT_MAIN=${main_parent:-$zero} SIMUL_EXPECT_RELEASE=${release_parent:-$zero} \
-	SIMUL_PUSH_TAG="refs/tags/$tag" SIMUL_EXPECT_TAG=$zero SIMUL_PRE_PUSH=$original_hook \
-	g -c core.hooksPath="$tmp/hooks" push --atomic --no-follow-tags --no-force -- "$origin" \
+	SIMUL_PUSH_TAG="refs/tags/$tag" SIMUL_EXPECT_TAG=$zero SIMUL_PRE_PUSH=$original_hook SIMUL_PUSH_URL=$origin \
+	g -c core.hooksPath="$tmp/hooks" push --atomic --no-follow-tags --no-force --no-mirror \
+	--receive-pack=git-receive-pack origin \
 	"$main:refs/heads/main" "$release:refs/heads/release" "$release:refs/tags/$tag"
 
 # Only a successful push can update the mirror or its origin-bound record.

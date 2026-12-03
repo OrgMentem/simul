@@ -70,21 +70,14 @@ local function list_title(reg, name)
 end
 
 local function kit(st, sphere)
-	local reg, kids, tips = st.snap.reg, {}, {}
-	local folder = Spheres.projects_folder(sphere, st.home)
-	if folder then table.insert(tips, "Bundle: " .. Spheres.short(folder .. "/.agents", st.home)) end
-	for _, path in sphere.bundles do table.insert(tips, "Bundle: " .. Spheres.short(path, st.home)) end
-	if #sphere.also_use > 0 then table.insert(tips, "Also use: " .. table.concat(sphere.also_use, ", ")) end
+	local reg, kids = st.snap.reg, {}
 	for _, kind in { "deny", "allow" } do
 		for _, list in sphere[kind] do
 			local title = (if kind == "deny" then "Deny: " else "Allow: ") .. list_title(reg, list)
 			table.insert(kids, action("span", kind .. "-" .. Mode.segment(list), "sph-list-mark", title, nil,
 				{ U.icon(if kind == "deny" then "slash-circle" else "unlock"), U.text("sph-chip-t", list, "name") }))
-			table.insert(tips, title)
 		end
 	end
-	if #tips == 0 then table.insert(tips, "This sphere has no bundle or lists.") end
-	table.insert(kids, Info.mark(st.ui, "spheres-kit-" .. sphere.name, "What agents get in " .. sphere.name, tips, { below = true }))
 	table.insert(kids, U.ibutton("edit", "pen", (if st.reason then "View sphere " else "Edit sphere ") .. sphere.name, "sph:edit=" .. sphere.name, "sph-edit"))
 	return U.div("sph-kit", kids, "kit")
 end

@@ -1,5 +1,10 @@
 # Simul changelog
 
+## Changes in 0.325.2
+
+- **No more ⓘ on sphere rows.** Its box spilled off narrow screens, and the
+  pencil already shows the bundle, "Also use" and lists.
+
 ## Changes in 0.325.1
 
 - **A typed answer stays yours.** Typing `yes`, `done` or `not now` as a

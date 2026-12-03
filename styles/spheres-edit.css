@@ -21,8 +21,7 @@
 .sph-list-mark { min-width: 0; flex: 0 1 auto; color: var(--t2); font-size: 11px; }
 .sph-list-mark .sf-icon, .sph-denies .sf-icon { width: 12px; height: 12px; }
 .sph-list-mark .sph-chip-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sph-kit .ar-ibtn, .sph-kit .ar-info-b { width: 28px; height: 29px; }
-.sph-kit .ar-info-pop { max-width: calc(100vw - 46px); }
+.sph-kit .ar-ibtn { width: 28px; height: 29px; }
 .sph-line, .sph-signals, .sph-also-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .sph-line { min-width: 0; padding-bottom: 9px; }
 .sph-line:has(+ .sph-grid) { margin-bottom: 5px; }

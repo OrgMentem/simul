@@ -646,6 +646,7 @@ function V.sheet(ctx, home, owner)
 	if r.message then table.insert(body, detail("message", r.message)) end
 	if refusal or r.error then
 		local why = if refusal == "exists" then short(r.to) .. " already exists"
+			elseif refusal == "changes_incomplete" then "Simul could not check every link and worktree in " .. short(plan.refuse_at) .. ", so it cannot move the folder"
 			elseif refusal then "Simul cannot move this folder: " .. refusal else r.error
 		table.insert(body, detail("error", why))
 	end

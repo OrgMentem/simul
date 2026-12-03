@@ -121,6 +121,46 @@ export function walk(roots: Root[], project: string, budget: Budget, visit: (fil
 	}
 }
 
+// This walk protects edits. The reference scan's content and directory filters do not apply.
+export function scanEditRoots(roots: Root[], source: string, budget: Budget, repos: Set<string>,
+	symlink: (file: string, root: Root) => void) {
+	const visited = new Set<string>();
+	for (const root of roots) {
+		if (root.crontab || visited.has(root.path)) continue;
+		if (!budget.left) { budget.expire(root.path); return; }
+		try {
+			const st = lstat(root.path);
+			if (!st) { budget.mark(root.path); continue; }
+			if (st.isSymbolicLink()) symlink(root.path, root);
+			if (!st.isDirectory()) continue;
+			const findRepos = root.path === source, pending = [root.path];
+			while (pending.length) {
+				const dir = pending.pop()!;
+				if (visited.has(dir)) continue;
+				if (!budget.left) { budget.expire(dir); return; }
+				visited.add(dir);
+				try {
+					const entries = fs.readdirSync(dir, { withFileTypes: true });
+					const children: string[] = [];
+					for (let i = 0; i < entries.length; i++) {
+						if ((i & 127) === 0 && !budget.left) { budget.expire(dir); return; }
+						const entry = entries[i];
+						if (findRepos && entry.name === ".git" && (entry.isDirectory() || entry.isFile() || entry.isSymbolicLink()))
+							repos.add(dir);
+						if (entry.isDirectory()) children.push(path.join(dir, entry.name));
+						else if (entry.isSymbolicLink()) {
+							const file = path.join(dir, entry.name);
+							try { symlink(file, root); } catch { budget.unread(dir); }
+						}
+					}
+					children.sort((a, b) => cmp(b, a));
+					for (const child of children) pending.push(child);
+				} catch { budget.unread(dir); }
+			}
+		} catch { budget.unread(root.path); }
+	}
+}
+
 // Resolve each link before consuming the next "..". Preserve the first address through
 // the source as well: the final target can be outside, through a portal in the source.
 interface LinkRoute { destination: string; through?: { path: string; tail: string; portal: boolean } }
@@ -156,8 +196,6 @@ function resolveLink(base: string, raw: string, from: string, future?: string, t
 }
 
 export function linkChange(file: string, from: string, to: string): LinkChange | null {
-	const parent = dirIdentity(path.dirname(file));
-	if (!parent) return null;
 	const old = fs.readlinkSync(file);
 	const resolved = resolveLink(path.dirname(file), old, from);
 	if (!resolved) return null;
@@ -169,6 +207,8 @@ export function linkChange(file: string, from: string, to: string): LinkChange |
 	const tail = portal?.portal ? portal.tail : "";
 	const desired = (path.isAbsolute(old) ? nextAddress : path.relative(path.dirname(nextFile), nextAddress) || ".") + tail;
 	if (old === desired || (!path.isAbsolute(old) && resolveLink(path.dirname(nextFile), old, from, to)?.destination === nextTarget)) return null;
+	const parent = dirIdentity(path.dirname(file));
+	if (!parent) throw new Error(`The parent of ${file} changed during edit discovery`);
 	return { id: `link:${file}`, kind: "link", path: file, old, new: desired, target: { path: file, parent }, expected: old, desired };
 }
 

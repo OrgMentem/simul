@@ -12,27 +12,32 @@ function git(args: string[], ms: number, cwd?: string) { return run(["git", ...a
 const gitPath = (file: string, base: string) => canonicalPath(path.resolve(base, file));
 
 export function worktreeChanges(repos: Iterable<string>, from: string, to: string, budget: Budget): WorktreeChange[] {
-	const changes = new Map<string, WorktreeChange>();
-	for (const repo of repos) {
-		if (!budget.left) { budget.mark(repo); continue; }
-		const r = git(["worktree", "list", "--porcelain", "-z"], budget.left, repo);
-		if (r.status !== 0) { budget.mark(repo); continue; }
-		for (const entry of r.stdout.split("\0")) {
-			if (!budget.left) { budget.mark(repo); break; }
-			if (!entry.startsWith("worktree ")) continue;
-			const wt = canonicalPath(entry.slice(9)), id = `wt:${wt}`;
-			if (changes.has(id)) continue;
-			const gitfile = path.join(wt, ".git"), gitfileText = text(gitfile);
+	const changes = new Map<string, WorktreeChange>(), owners = new Set<string>();
+	function add(wt: string, recordedAdmin?: string) {
+		if (!budget.left) { budget.expire(wt); return; }
+		try {
+			const gitfile = path.join(wt, ".git"), entry = lstat(gitfile);
+			const gitfileText = entry?.isFile() ? text(gitfile) : null;
 			const match = gitfileText?.match(/^(gitdir: *)([^\r\n]+)(\r?\n)?$/);
-			if (!match) continue; // primary, bare, or a pruned worktree
+			if (!match) {
+				if (entry?.isFile() || (recordedAdmin && isUnder(recordedAdmin, from) && lstat(wt)?.isDirectory()))
+					budget.mark(wt);
+				return; // the primary repository or an absent checkout
+			}
 			const admin = gitPath(match[2], wt);
-			if (!isUnder(admin, from) && !isUnder(wt, from)) continue;
-			if (!lstat(path.join(admin, "commondir"))?.isFile()) continue; // not a linked worktree
+			if (!isUnder(admin, from) && !isUnder(wt, from) && !(recordedAdmin && isUnder(recordedAdmin, from))) return;
+			if (recordedAdmin && admin !== recordedAdmin) { budget.mark(wt); return; }
+			if (!lstat(path.join(admin, "commondir"))?.isFile()) {
+				if (recordedAdmin || !lstat(admin)?.isDirectory()) budget.mark(wt);
+				return; // submodule or separate Git directory, not a linked checkout
+			}
 			const pointer = path.join(admin, "gitdir"), pointerText = text(pointer);
 			const peer = pointerText?.match(/^([^\r\n]+)(\r?\n)?$/);
-			if (!peer || gitPath(peer[1], admin) !== gitfile) { budget.mark(wt); continue; }
+			if (!peer || gitPath(peer[1], admin) !== gitfile) { budget.mark(wt); return; }
+			const id = `wt:${wt}`;
+			if (changes.has(id)) return;
 			const wtIdentity = dirIdentity(wt), adminIdentity = dirIdentity(admin);
-			if (!wtIdentity || !adminIdentity || !lstat(gitfile)?.isFile() || !lstat(pointer)?.isFile()) { budget.mark(wt); continue; }
+			if (!wtIdentity || !adminIdentity || !lstat(pointer)?.isFile()) { budget.mark(wt); return; }
 			const nextWt = rebase(wt, from, to), nextAdmin = rebase(admin, from, to);
 			const style = (was: string, base: string, next: string) => path.isAbsolute(was) ? next : path.relative(base, next);
 			const nextGitfile = match[1] + style(match[2], nextWt, nextAdmin) + (match[3] ?? "");
@@ -45,7 +50,38 @@ export function worktreeChanges(repos: Iterable<string>, from: string, to: strin
 				change.target.push({ path: pointer, parent: adminIdentity, slot: "gitdir" }); change.expected.push(pointerText!); change.desired.push(nextPointer);
 			}
 			if (change.target.length) changes.set(id, change);
-		}
+		} catch { budget.unread(wt); }
+	}
+	for (const repo of repos) {
+		if (!budget.left) { budget.expire(repo); break; }
+		try {
+			// A checkout in the source can point to a repository outside every search root.
+			if (lstat(path.join(repo, ".git"))?.isFile()) add(repo);
+			const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], budget.left, repo);
+			if (common.status !== 0) { budget.mark(repo); continue; }
+			const owner = canonicalPath(common.stdout.replace(/\n$/, ""));
+			if (owners.has(owner)) continue;
+			owners.add(owner);
+			const records = path.join(owner, "worktrees");
+			if (!lstat(records)) continue;
+			for (const entry of fs.readdirSync(records, { withFileTypes: true })) {
+				if (!budget.left) { budget.expire(records); break; }
+				if (!entry.isDirectory()) continue;
+				const admin = path.join(records, entry.name), pointer = text(path.join(admin, "gitdir"));
+				const match = pointer?.match(/^([^\r\n]+)(?:\r?\n)?$/);
+				if (!match) { budget.mark(admin); continue; }
+				const gitfile = gitPath(match[1], admin);
+				if (path.basename(gitfile) !== ".git") { budget.mark(admin); continue; }
+				add(path.dirname(gitfile), admin);
+			}
+			if (!budget.left) { budget.expire(repo); break; }
+			const listed = git(["worktree", "list", "--porcelain", "-z"], budget.left, repo);
+			if (listed.status !== 0) { budget.mark(repo); continue; }
+			for (const entry of listed.stdout.split("\0")) {
+				if (!budget.left) { budget.expire(repo); break; }
+				if (entry.startsWith("worktree ")) add(canonicalPath(entry.slice(9)));
+			}
+		} catch { budget.unread(repo); }
 	}
 	return [...changes.values()];
 }

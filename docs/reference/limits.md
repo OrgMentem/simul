@@ -75,6 +75,7 @@ Review **Left for you** in the [folder move sheet](../guide/project-page.md#read
 - If you start a new session with `/new` while Simul stops an agent, Simul resumes the previous session at the new path. Both sessions stay on disk.
 - Simul handles one folder move at a time.
 - omp refuses to move a folder across filesystems.
+- Simul does not move a folder if it cannot check every link and worktree that the folder move changes.
 
 ## Spheres in omp
 

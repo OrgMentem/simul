@@ -59,7 +59,7 @@ mv "$2" "$3" && printf '%s\n' "$3"
 		WORKON_HOME: path.join(home, "data/virtualenvs"), POETRY_VIRTUALENVS_PATH: path.join(home, "cache/pypoetry/virtualenvs"),
 		DIRENV_CONFIG: path.join(config, "direnv"), MISE_STATE_DIR: path.join(home, "state/mise"), MISE_CACHE_DIR: path.join(home, "cache/mise"),
 		MISE_TRUSTED_CONFIG_PATHS: undefined, SIMUL_MOVE_TEST_CRASH: undefined,
-		SIMUL_MOVE_TEST_SEARCH_MS: undefined,
+		SIMUL_MOVE_TEST_SEARCH_MS: undefined, SIMUL_MOVE_TEST_DISCOVERY_MS: undefined,
 		VIRTUAL_ENV: undefined, PYTHONUSERBASE: undefined,
 		GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
 	function cmd(args: string[], input?: object, extra?: NodeJS.ProcessEnv) {

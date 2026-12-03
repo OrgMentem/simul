@@ -135,7 +135,7 @@ test("search reports a failed root and a subprocess timeout separately", () => {
 	const missing = path.join(f.root, "not-there");
 	const incomplete = f.plan([], { SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([missing]) });
 	expect(incomplete.searched).toMatchObject({ complete: false, incomplete: [missing] });
-	expect(incomplete).toMatchObject({ changes_complete: false, refuse: null });
+	expect(incomplete).toMatchObject({ changes_complete: true, refuse: null });
 	put(path.join(f.bin, "rg"), "#!/bin/sh\nexec sleep 5\n", 0o755);
 	const start = performance.now(), p = f.plan();
 	expect(performance.now() - start).toBeLessThan(3400);
@@ -144,6 +144,22 @@ test("search reports a failed root and a subprocess timeout separately", () => {
 	expect(p.searched.timed_out).toContain(f.from);
 	expect(p.searched.unreadable).toBeUndefined();
 }, 5000);
+
+test("an edit-discovery timeout refuses to move without invoking omp", () => {
+	f = fixture();
+	const link = path.join(f.search, "late-link");
+	fs.symlinkSync(f.from, link);
+	expect(f.plan().changes).toContainEqual(expect.objectContaining({ kind: "link", path: link }));
+	const p = f.plan([], { SIMUL_MOVE_TEST_DISCOVERY_MS: "0" });
+	expect(p).toMatchObject({ changes_complete: false, refuse: "changes_incomplete", refuse_at: f.from });
+	const tampered = { ...p, refuse: null };
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "invalid-coverage"], { ...tampered, id: digest(tampered) }).stderr)
+		.toContain("different consent digest");
+	expect(f.apply(p)).toMatchObject({ moved: false, outcome: "refused", refused: "changes_incomplete" });
+	expect(fs.realpathSync(link)).toBe(f.from);
+	expect(fs.existsSync(f.to)).toBe(false);
+	expect(f.callsCount()).toBe(0);
+});
 
 test("search reports the path of an unreadable file without reporting a timeout", () => {
 	f = fixture();

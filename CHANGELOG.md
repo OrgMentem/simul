@@ -10,6 +10,9 @@
   databases, session stores, caches, binary files and inactive app
   releases. The sheet names a file that it could not read and a folder
   that it did not finish.
+- **Move folder stops before it can break a link.** If Simul cannot
+  check every link and worktree that the folder move changes, the sheet
+  names the folder and does not offer the move.
 
 ## Changes in 0.324.0
 

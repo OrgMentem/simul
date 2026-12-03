@@ -106,6 +106,42 @@ test("moving a linked checkout resumes its external backlink repair", () => {
 	expect(f.callsCount()).toBe(1);
 });
 
+test("edit discovery visits every folder and uses Git records for all three worktree layouts", () => {
+	f = fixture();
+	const hidden = path.join(f.from, "Cache"), nested = path.join(hidden, "nested");
+	const stay = path.join(f.root, "outside"), wt = path.join(stay, "from-root"), wtNested = path.join(stay, "from-nested");
+	const external = path.join(stay, "primary"), incoming = path.join(hidden, "incoming");
+	repo(f.from);
+	repo(nested);
+	repo(external);
+	git(f.from, "worktree", "add", "-qb", "from-root", wt);
+	git(nested, "worktree", "add", "-qb", "from-nested", wtNested);
+	git(external, "worktree", "add", "-qb", "incoming", incoming);
+	const link = path.join(f.search, "Cache", "external-link"), internal = path.join(hidden, "internal-link");
+	fs.mkdirSync(path.dirname(link), { recursive: true });
+	for (const file of [link, internal]) fs.symlinkSync(f.from, file);
+	// Exercise the records even when Git's list omits all linked checkouts.
+	put(path.join(f.bin, "git"), `#!/bin/sh
+if [ "$1" = worktree ] && [ "$2" = list ]; then
+	printf 'worktree %s\\000\\000' "$(pwd -P)"
+	exit 0
+fi
+exec "$MOVE_REAL_GIT" "$@"
+`, 0o755);
+	const p = f.plan([], { MOVE_REAL_GIT: Bun.which("git")! });
+	expect(p).toMatchObject({ refuse: null, changes_complete: true });
+	expect(p.changes.filter(c => c.kind === "worktree").map(c => c.path)).toEqual([incoming, wtNested, wt].sort());
+	expect(p.changes.filter(c => c.kind === "link").map(c => c.path)).toEqual([link, internal].sort());
+	expect(f.apply(p)).toMatchObject({ outcome: "success", failed: [] });
+	expect(git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")).toBe(path.join(f.to, ".git"));
+	expect(git(wtNested, "rev-parse", "--path-format=absolute", "--git-common-dir")).toBe(path.join(f.to, "Cache/nested/.git"));
+	const moved = path.join(f.to, "Cache/incoming");
+	expect(git(moved, "rev-parse", "--show-toplevel")).toBe(moved);
+	expect(git(external, "worktree", "list", "--porcelain")).toContain(`worktree ${moved}`);
+	expect(fs.realpathSync(link)).toBe(f.to);
+	expect(fs.realpathSync(path.join(f.to, "Cache/internal-link"))).toBe(f.to);
+});
+
 for (const point of ["before:omp", "after:omp", "before:wt", "after:gitfile", "after:wt", "before:link", "after:link",
 	"before:remote", "after:remote", "after:lock", "after:publish", "before:spheres", "after:spheres"]) {
 	test(`crash and resume ${point}`, () => {

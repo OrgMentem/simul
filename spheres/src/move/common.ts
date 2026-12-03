@@ -7,7 +7,7 @@ import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
 
 export interface Identity { dev: string; ino: string }
-export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent";
+export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent" | "changes_incomplete";
 export interface Operand<T, V> { target: T; expected: V; desired: V }
 export interface OmpChange extends Operand<string, { source: Identity; parent: Identity } | { destination: Identity }> {
 	id: "omp"; kind: "omp_mv";
@@ -48,6 +48,7 @@ export interface SyncRow {
 export interface SphereContext { sphere: string | null; projects_folder: string | null }
 export interface Plan extends SphereContext {
 	version: 1; id: string; from: string; to: string; refuse: Refusal | null; omp_profile: string;
+	refuse_at?: string;
 	source: Identity | null; parent: Identity | null; projects: string[]; needles: string[];
 	change_projects: string[]; changes_complete: boolean;
 	sync: SyncRow[]; changes: Change[]; manual: Manual[]; found: Hit[]; searched: Search;
@@ -89,10 +90,10 @@ export function canonicalJSON(v: unknown): string {
 }
 export const equal = (a: unknown, b: unknown) => canonicalJSON(a) === canonicalJSON(b);
 export function digest(plan: Plan): string {
-	const { version, from, to, source, parent, refuse, sphere, projects_folder, omp_profile, change_projects, changes, sync } = plan;
+	const { version, from, to, source, parent, refuse, refuse_at, sphere, projects_folder, omp_profile, change_projects, changes, sync } = plan;
 	const byId = <T extends { id: string }>(a: T, b: T) => cmp(a.id, b.id);
 	return createHash("sha256").update(canonicalJSON({
-		version, from, to, source, parent, refuse, sphere, projects_folder, omp_profile,
+		version, from, to, source, parent, refuse, refuse_at, sphere, projects_folder, omp_profile,
 		change_projects: ordered(change_projects), changes: [...changes].sort(byId),
 		sync: [...sync].sort((a, b) => cmp(`${a.identity}:${a.end}`, `${b.identity}:${b.end}`)),
 	})).digest("hex");

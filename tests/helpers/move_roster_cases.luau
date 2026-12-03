@@ -134,6 +134,11 @@ function Cases.run(R)
 	assert(stopped == "preview:serve")
 	r.manual, r.runs = nil, nil
 	has_button(sheet(), "go", "move-confirm=preview:plan")
+	r.plan.refuse, r.plan.refuse_at, r.plan.changes_complete = "changes_incomplete", "/test/.config", false
+	local refused = sheet()
+	has(refused, "Simul could not check every link and worktree in ~/.config, so it cannot move the folder")
+	has_button(refused, "go", nil)
+	r.plan.refuse, r.plan.refuse_at, r.plan.changes_complete = nil, nil, true
 	list[1].state = "working"
 	has(page(), "Move folder when it finishes")
 	has_button(sheet(), "go", "move-wait=preview:plan")

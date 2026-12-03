@@ -4,7 +4,7 @@ import { isUnder } from "../paths.ts";
 import { Budget, type Change, type LinkChange, type Manual, type Plan, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, lstat, ompProfile, ordered, rebase, sameIdentity } from "./common.ts";
 import { remoteFindings, worktreeChanges } from "./git.ts";
 import { externalManual, localFacts, localManual, type LocalFacts } from "./manual.ts";
-import { linkChange, searchReferences, searchRoots, walk } from "./search.ts";
+import { linkChange, scanEditRoots, searchReferences, searchRoots, walk } from "./search.ts";
 import { sphereChange } from "./spheres.ts";
 import { syncRows, syncthingConfigs } from "./sync.ts";
 
@@ -29,7 +29,9 @@ function referenceBudget() {
 }
 
 export function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] = [], context: SphereContext = { sphere: null, projects_folder: null }): Plan {
-	const discovery = new Budget(5000), ends = endpoints(envPath(rawFrom), envPath(rawTo)), { from, to, source, parent } = ends;
+	const limit = Number(process.env.SIMUL_MOVE_TEST_DISCOVERY_MS ?? 5000);
+	const discovery = new Budget(Number.isFinite(limit) ? Math.max(0, Math.min(5000, limit)) : 5000);
+	const ends = endpoints(envPath(rawFrom), envPath(rawTo)), { from, to, source, parent } = ends;
 	const projects = ordered(rawProjects.map(p => canonicalPath(envPath(p))));
 	const plan: Plan = { version: 1, id: "", ...ends, ...context, omp_profile: ompProfile(), projects,
 		change_projects: [], changes_complete: true, needles: ordered([from, envPath(rawFrom)]),
@@ -37,44 +39,42 @@ export function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] =
 	if (!ends.refuse && source && parent) {
 		const rootBudget = new Budget(500);
 		const configs = syncthingConfigs(), roots = searchRoots(from, projects, configs, rootBudget);
-		discovery.merge(rootBudget);
-		const links = new Map<string, LinkChange>(), local: LocalFacts[] = [], repos = new Set<string>(), changeProjects = new Set<string>();
+		for (const root of rootBudget.unreadable) discovery.unread(root);
+		for (const root of rootBudget.timedOut) discovery.expire(root);
+		const links = new Map<string, LinkChange>(), repos = new Set<string>(), changeProjects = new Set<string>();
 		if (lstat(path.join(from, "HEAD"))?.isFile() && lstat(path.join(from, "objects"))?.isDirectory() &&
 			lstat(path.join(from, "refs"))?.isDirectory()) repos.add(from);
-		function scan(list: typeof roots) {
-			walk(list, from, discovery, (file, entry, root) => {
-				if (entry.isSymbolicLink()) {
-					if (links.has(file)) return;
-					const link = linkChange(file, from, to);
-					if (link) {
-						links.set(file, link);
-						if (root.project) changeProjects.add(root.path);
-					}
-				} else if (isUnder(file, from)) {
-					if (path.basename(file) === ".git") repos.add(path.dirname(file));
-					if (entry.isFile() || entry.isDirectory()) {
-						const fact = localFacts(file, entry.isDirectory());
-						if (fact) local.push(fact);
-					}
-				}
-			});
-		}
-		scan(roots.filter(r => r.path === from));
+		scanEditRoots([...roots.filter(root => !root.project), ...roots.filter(root => root.project)], from, discovery, repos, (file, root) => {
+			if (links.has(file)) return;
+			const link = linkChange(file, from, to);
+			if (link) {
+				links.set(file, link);
+				if (root.project) changeProjects.add(root.path);
+			}
+		});
 		plan.changes.push({ id: "omp", kind: "omp_mv", target: to, expected: { source, parent }, desired: { destination: source } });
 		const spheres = sphereChange(from, to, discovery);
 		if (spheres) plan.changes.push(spheres);
 		const worktrees = worktreeChanges(repos, from, to, discovery);
 		const remotes = remoteFindings(projects, from, to, discovery);
 		for (const remote of remotes.changes) changeProjects.add(remote.repo);
-		// These edits have their own metadata walk. The reference search never spends their time.
-		scan([...roots.filter(r => r.path !== from && !r.project), ...roots.filter(r => r.project)]);
 		plan.changes.push(...worktrees, ...remotes.changes, ...links.values());
 		plan.changes.sort(executionOrder);
 		plan.change_projects = ordered(changeProjects);
 		plan.changes_complete = !discovery.incomplete.size;
+		if (!plan.changes_complete) {
+			plan.refuse = "changes_incomplete";
+			plan.refuse_at = discovery.incomplete.values().next().value!;
+		}
 		const sync = new Budget(1600);
 		plan.sync = syncRows(from, to, configs, sync);
 		const manual = new Budget(1100);
+		const local: LocalFacts[] = [];
+		walk(roots.filter(root => root.path === from), from, manual, (file, entry) => {
+			if (!entry.isFile() && !entry.isDirectory()) return;
+			const fact = localFacts(file, entry.isDirectory());
+			if (fact) local.push(fact);
+		});
 		plan.manual = [...localManual(local, from, from, manual), ...externalManual(from, from, to, projects, manual), ...remotes.manual]
 			.sort((a, b) => cmp(a.id, b.id));
 		const search = referenceBudget();

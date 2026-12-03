@@ -36,12 +36,13 @@ export function sphereContextMatches(plan: Plan, lockedFile: string): boolean {
 
 export function sphereChange(from: string, to: string, budget: Budget): SpheresChange | null {
 	const h = home(), file = files().spheresFile;
+	const folder = path.dirname(file);
 	try {
 		const target = canonicalPath(linkTarget(file)), st = lstat(target), parent = dirIdentity(path.dirname(target));
 		if (!st) return null;
-		if (!parent || !st.isFile() || st.size > 2_000_000n || !budget.left) { budget.mark(file); return null; }
+		if (!parent || !st.isFile() || st.size > 2_000_000n || !budget.left) { budget.mark(folder); return null; }
 		const raw = JSON.parse(fs.readFileSync(target, "utf8"));
-		if (!isMap(raw) || raw.version !== 2 || !Array.isArray(raw.spheres)) { budget.mark(file); return null; }
+		if (!isMap(raw) || raw.version !== 2 || !Array.isArray(raw.spheres)) { budget.mark(folder); return null; }
 		const placements = isMap(raw.placements) ? raw.placements : {}, nextPlacements = { ...placements };
 		const nextSpheres: unknown[] = [], movedKeys = new Map<string, string>(), names = new Set<string>();
 		let conflict: string | undefined;
@@ -54,7 +55,7 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 			return typeof value === "string" && value.startsWith("~/") && isUnder(next, h) ? `~/${path.relative(h, next)}` : next;
 		}
 		for (const sphere of raw.spheres) {
-			if (!budget.left) { budget.mark(file); return null; }
+			if (!budget.left) { budget.mark(folder); return null; }
 			if (!isMap(sphere) || typeof sphere.name !== "string") { nextSpheres.push(sphere); continue; }
 			const projects_folder = shifted(sphere.projects_folder);
 			const auto_adds = Array.isArray(sphere.auto_adds) ? sphere.auto_adds.map(add => {
@@ -70,7 +71,7 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 			return p && canonicalPath(p);
 		}));
 		for (const [key, value] of Object.entries(placements)) {
-			if (!budget.left) { budget.mark(file); return null; }
+			if (!budget.left) { budget.mark(folder); return null; }
 			const nextKey = shifted(key) as string;
 			if (nextKey === key) continue;
 			const next = normalize(nextKey, h)!;
@@ -96,7 +97,7 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 		const desired = operands({ ...raw, spheres: nextSpheres, placements: nextPlacements }, from, to, known, names);
 		if (raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
 		return { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops, ...(conflict ? { conflict } : {}) };
-	} catch { budget.mark(file); return null; }
+	} catch { budget.mark(folder); return null; }
 }
 
 export function applySpheres(change: SpheresChange, from: string, to: string, at: (p: string) => string) {

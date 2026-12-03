@@ -21,7 +21,8 @@ check() {
 	fi
 }
 
-mkdir -p "$T/co/tools" "$T/home/@dev/tern-plugins/tools"
+# code and native copy prototype/files into a scratch folder before they start.
+mkdir -p "$T/co/tools" "$T/co/prototype/files" "$T/home/@dev/tern-plugins/tools"
 cp tools/shots.sh "$T/co/tools/shots.sh"
 cat >"$T/home/@dev/tern-plugins/tools/tern-sandbox" <<EOF
 #!/bin/bash

@@ -49,7 +49,8 @@ ctl)
     esac
     ;;
 shot)
-    touch "$2"
+    # shots.sh reads each capture to mask the account picture: write a real PNG.
+    magick -size 640x480 xc:'#202020' "$2"
     case "$2:$step" in
         *-loading.png:loading) echo preview >"$SIMUL_MOVE_SHOT_STEP" ;;
         *-waiting.png:waiting) echo after >"$SIMUL_MOVE_SHOT_STEP" ;;

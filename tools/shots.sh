@@ -138,13 +138,15 @@ capture() (
 	tmp=$(mktemp -d "${TMPDIR:-/tmp}/simul-capture.XXXXXX") || exit
 	trap 'rm -rf "$tmp"' EXIT
 	trap 'exit 130' INT TERM
+	# The temporary file keeps the final name, so a driver can tell the shots apart.
+	frame=$tmp/${1##*/}.png
 	if [ "${2:-}" = no-resize ]; then
-		"$SB" --plugin "$here" "$NAME" shot "$tmp/frame.png" >/dev/null || exit
+		"$SB" --plugin "$here" "$NAME" shot "$frame" >/dev/null || exit
 	else
-		t shot "$tmp/frame.png" >/dev/null || exit
+		t shot "$frame" >/dev/null || exit
 	fi
-	hide_account_picture "$tmp/frame.png" || exit
-	mv "$tmp/frame.png" "$OUT/$1.png" || exit
+	hide_account_picture "$frame" || exit
+	mv "$frame" "$OUT/$1.png" || exit
 	printf '%s\n' "$OUT/$1.png"
 )
 # Shared actions cross the window poll (1 s) and the block's 250 ms tick.

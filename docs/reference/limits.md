@@ -71,6 +71,8 @@ Review **Left for you** in the [folder move sheet](../guide/project-page.md#read
 - Simul leaves any references it finds in rumen, kata and chezmoi files for you to update.
 - Simul leaves shells for you to update because Tern cannot tell whether a shell prompt is empty.
 - The note about the new path reaches only prompts you send from the agent's Simul card.
+- Simul does not stop or restart runs because Tern cannot tell which processes a run started.
+- If you start a new session with `/new` while Simul stops an agent, Simul resumes the previous session at the new path. Both sessions stay on disk.
 - Simul handles one folder move at a time.
 - omp refuses to move a folder across filesystems.
 

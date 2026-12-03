@@ -96,6 +96,10 @@ of the next turn when Simul can estimate it. The agents' jobs stop. Each
 agent resumes its session in its pane at the new path, keeping its
 subfolder if it has one.
 
+A run in the folder blocks the folder move. Choose **Stop** in its row
+under **Left for you**. After the folder move, start the run again in the
+folder that the row names.
+
 **Simul changes** lists what Simul updates: omp sessions and history, the
 spheres file, linked worktrees, other projects' Git remotes and links.
 **Left for you** lists the steps you need to take and why. It also lists

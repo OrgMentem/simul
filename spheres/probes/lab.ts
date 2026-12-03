@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { refresh, stop, track } from "../src/procs.ts";
 import { launchEnv } from "../src/why-cli.ts";
 import { type RpcCommand, type RpcOptions, type RpcResult, type RpcStage, rpcSession } from "../src/rpc.ts";
+import { scratchEnv } from "../src/scratch-env.ts";
 
 export const ROOT = process.env.SIMUL_SPHERES_PROBE_ROOT ?? "/tmp/simul-spheres-probe";
 const REPO = path.resolve(import.meta.dir, "..");
@@ -99,11 +100,7 @@ export function spheresFile(lab: Lab, reg: unknown): void {
  * take this env; only probes/launch.ts keeps the terminal's variables, on purpose.
  */
 export function ompEnv(lab: Lab, extra: Record<string, string | undefined> = {}): Record<string, string> {
-	const env: Record<string, string> = {};
-	for (const [k, v] of Object.entries(process.env)) {
-		if (v === undefined || k.startsWith("PI_") || k === "OMPCODE" || k.startsWith("SIMUL_SPHERES_") || k === "SIMUL_SPHERES") continue;
-		env[k] = v;
-	}
+	const env = scratchEnv(lab.agent);
 	Object.assign(env, lab.env);
 	for (const [k, v] of Object.entries(extra)) if (v === undefined) delete env[k];
 	else env[k] = v;

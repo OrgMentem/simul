@@ -4,11 +4,12 @@
 //   bun probes/launch.ts touch|a|b|c|d
 // Makes the lab of the case and prints the path of a shell script that starts its omp in the terminal that runs
 // the script, the text to type, and what must be on the screen. The script applies the first two steps of ompEnv
-// (probes/lab.ts) to the terminal's own environment: it removes PI_*, OMPCODE, SIMUL_SPHERES_* and SIMUL_SPHERES and sets
+// (probes/lab.ts) to the terminal's own environment: it removes the parent omp and spheres settings and sets
 // the lab variables. It does not call launchEnv, on purpose: this launch runs in a pane, so it keeps every other
 // variable of that terminal (Tern's TERM_PROGRAM reaches omp and starts its native surface, which a person looks at).
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { SCRATCH_ENV_VAR } from "../src/scratch-env.ts";
 import { CASES as FAIL_CASES, failLab, loadLine, STRICT, TITLES } from "./fail-lab.ts";
 import { ALLOWED, linesLab, STRICT as LINES_STRICT } from "./lines-lab.ts";
 
@@ -19,7 +20,7 @@ function script(file: string, cwd: string, env: Record<string, string>, args: st
 	const body = [
 		"#!/bin/sh",
 		"# Made by simul-spheres probes/launch.ts: one omp launch in a scratch lab under /tmp/simul-spheres-probe.",
-		"for v in $(env | sed -nE 's/^(PI_[A-Za-z0-9_]*|OMPCODE|SIMUL_SPHERES_[A-Za-z0-9_]*|SIMUL_SPHERES)=.*/\\1/p'); do unset \"$v\"; done",
+		`for v in $(env | sed -nE 's/${SCRATCH_ENV_VAR.source.slice(0, -1)}=.*/\\1/p'); do unset "$v"; done`,
 		...Object.entries(env).map(([k, v]) => `export ${k}=${q(v)}`),
 		`cd ${q(cwd)} || exit 1`,
 		`exec omp ${args.map(q).join(" ")}`,

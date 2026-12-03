@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { refresh, stop, track } from "./procs.ts";
 import { rpcSession } from "./rpc.ts";
+import { scratchEnv } from "./scratch-env.ts";
 import { launchEnv } from "./why-cli.ts";
 
 export interface DoctorOptions {
@@ -75,13 +76,11 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 	Bun.spawnSync(["git", "init", "-q", d("domain", "work")]);
 	fs.writeFileSync(d("config", "simul", "spheres.json"), `${JSON.stringify({ version: 2, owner: "tools", spheres: [{ name: "doctor", projects_folder: d("domain") }] }, null, 2)}\n`);
 
-	const made: Record<string, string> = {};
-	for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("PI_") && k !== "OMPCODE" && k !== "SIMUL_SPHERES" && !k.startsWith("SIMUL_SPHERES_")) made[k] = v;
+	const made = scratchEnv(d("agent"));
 	Object.assign(made, {
 		// omp's config root is ~/<PI_CONFIG_DIR>; it holds loader caches even with a scratch agent folder.
 		// A relative name that climbs out of HOME keeps every omp write inside the scratch root.
 		PI_CONFIG_DIR: path.relative(os.homedir(), d("omp-root")),
-		PI_CODING_AGENT_DIR: d("agent"),
 		XDG_CONFIG_HOME: d("config"),
 		XDG_STATE_HOME: d("state"),
 		XDG_DATA_HOME: d("data"),

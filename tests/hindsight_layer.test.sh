@@ -228,6 +228,56 @@ for t in simul big app ran; do grep -qF -- "/documents?tags=project%3A$t&start_d
 ! grep -q sekrit "$calls" || fail "the token was on a command line"
 echo "ok   calls: window reads per tag, one newest read, exact counts; the token only in the headers file"
 
+# The retained session is behind 1,000 newer documents. A complete read
+# still reports the genuinely missed session. An incomplete read reports
+# neither, without hiding the missed session of another tag.
+jq --arg newer "$(iso $((now - 4000)))" --arg older "$(iso $((now - 6000)))" '
+	.docs += [range(0; 1497) | { id: "extra-\(.)", tags: ["project:simul"],
+		updated_at: (if . < 1000 then $newer else $older end) }]
+		+ [range(0; 501) | { id: "big-\(.)", tags: ["project:big"], updated_at: $older }]
+	' "$data" >"$tmp/many_docs.json"
+run docs_paged HS_STUB_DATA="$tmp/many_docs.json" -- "$req"
+run docs_capped HS_STUB_DATA="$tmp/many_docs.json" HS_STUB_DOCS_LIMIT=500 -- "$req"
+run docs_no_total HS_STUB_DATA="$tmp/many_docs.json" HS_STUB_DOCS_LIMIT=500 HS_STUB_DOCS_NO_TOTAL=1 -- "$req"
+for r in docs_paged docs_capped docs_no_total; do
+	ok "$r"
+	jq -e --arg d "$w/simul" '.dirs[$d].lines.missed | map(.key) == ["s-missed"]' \
+		"$tmp/run/$r.out" >/dev/null || fail "$r: did not find the retained session on a later page"
+done
+jq '(.tags[] | select(.tag == "project:simul") | .count) = 0' "$tmp/many_docs.json" >"$tmp/zero_count.json"
+run docs_page2fail HS_STUB_DATA="$tmp/zero_count.json" HS_STUB_FAIL='&offset=999' -- "$req"
+run docs_ignore_offset HS_STUB_DATA="$tmp/many_docs.json" HS_STUB_DOCS_IGNORE_OFFSET=1 -- "$req"
+run docs_dup_first HS_STUB_DOCS_DUP_OFFSET=0 -- "$req"
+run docs_dup_later HS_STUB_DATA="$tmp/many_docs.json" HS_STUB_DOCS_DUP_OFFSET=999 -- "$req"
+run docs_no_end HS_STUB_DATA="$tmp/many_docs.json" HS_STUB_DOCS_LIMIT=500 HS_STUB_DOCS_NO_TOTAL=1 HS_STUB_FAIL='&offset=1499' -- "$req"
+for r in docs_page2fail docs_ignore_offset docs_dup_first docs_dup_later docs_no_end; do
+	ok "$r"
+	jq -e --arg d "$w/simul" --arg ran "$w/ran" '
+		(.dirs[$d] | .vals.missed == null and .lines.missed == null and .tones.missed == null
+			and (.title | contains("missed sessions unknown")))
+		and .dirs[$ran].lines.missed[0].key == "s-ran"' \
+		"$tmp/run/$r.out" >/dev/null || fail "$r: incomplete documents did not leave the tag unknown"
+	if [ "$r" != docs_page2fail ]; then
+		jq -e --arg d "$w/wt" '.dirs[$d] | .title | contains("missed sessions unknown") | not' \
+			"$tmp/run/$r.out" >/dev/null || fail "$r: a folder without due sessions shares the unknown status"
+	fi
+done
+doc_reads() { grep -c -- 'tags=project%3Asimul&start_date=' "$tmp/run/$1.log"; }
+for r in docs_paged docs_page2fail docs_ignore_offset; do
+	[ "$(doc_reads "$r")" = 2 ] || fail "$r did not stop after two document pages"
+done
+[ "$(doc_reads docs_capped)" = 4 ] || fail "a 500-document cap did not take four overlapping pages"
+[ "$(doc_reads docs_no_total)" = 5 ] || fail "a read without a total did not check the end"
+[ "$(grep -c -- 'tags=project%3Abig&start_date=' "$tmp/run/docs_no_total.log")" = 1 ] \
+	|| fail "a tag without due sessions read later document pages"
+jq -e --arg d "$w/Big" --argjson last "$((now - 6000))" '.dirs[$d] |
+	.vals.last == $last and .vals.missed == null and (.title | contains("missed sessions unknown") | not)' \
+	"$tmp/run/docs_no_total.out" >/dev/null || fail "a tag without due sessions lost its last write or showed an unknown count"
+run docs_draft HS_STUB_DATA="$tmp/many_docs.json" -- "$(jq -c '. + { act: { key: "lost" } }' <<<"$req")"
+ok docs_draft
+[ "$(doc_reads docs_draft)" = 1 ] || fail "a draft read later document pages"
+echo "ok   document pages: capped pages advance; a failed or repeated page leaves the tag unknown"
+
 # --- The Failures option sets the window of the Failed total; an unknown
 # value is the default, 24h.
 failed_total() { jq -c '.totals[2]' "$tmp/run/$1.out"; }

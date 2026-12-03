@@ -282,17 +282,29 @@ awk -F "$tab" 'FILENAME == ARGV[1] { dir[$0] = 1; next } FILENAME == ARGV[2] { r
 	printf '%s\t%s\t%s\t%s\t%s\n' "$cwd" "$id" "$at" "$start" "$title"
 done >"$tmp/due"
 
-# fetch KIND <LIST: GETs the path of each "tag<TAB>path" line of LIST into
+# Keep three seconds for the answer after optional reads.
+docs_budget() {
+	budget=$((DEADLINE_S - ($(date +%s) - started) - 3))
+	[ "$budget" -ge 1 ]
+}
+
+# fetch KIND [READER] <LIST: reads each "tag<TAB>path" line of LIST into
 # $tmp/KIND/<n>, JOBS at a time, and lists "n<TAB>tag" in $tmp/KIND.index.
-# Fails with the first tag whose read failed.
+# The reader defaults to get. Fails with the first tag whose read failed.
+# An optional reader does not start after the paging budget runs out.
 fetch() {
 	mkdir "$tmp/$1"
 	: >"$tmp/$1.index"
 	i=0
 	while IFS="$tab" read -r tag path; do
+		[ "$#" -ne 2 ] || docs_budget || break
 		i=$((i + 1))
 		printf '%s\t%s\n' "$i" "$tag" >>"$tmp/$1.index"
-		get "$path" "$tmp/$1/$i" &
+		if [ "$#" -eq 2 ]; then
+			"$2" "$path" "$tmp/$1/$i" "$tag" &
+		else
+			get "$path" "$tmp/$1/$i" &
+		fi
 		[ $((i % JOBS)) -ne 0 ] || wait
 	done
 	wait
@@ -324,7 +336,14 @@ awk -F "$tab" 'FILENAME == ARGV[1] { due[$0] = 1; next } FILENAME == ARGV[2] { h
 	| sort -u | jq -R -r --arg since "$since" '
 	"\(.)\t/documents?tags=\(@uri)&start_date=\($since | @uri)&limit=1000"' >"$tmp/win.list"
 fetch win <"$tmp/win.list"
-collect win 'if (.items | type) == "array" then { sessions: [.items[] | .document_metadata.session_id // .retain_params.metadata.session_id // .id | select(type == "string")], newest: (.items[0].updated_at // null) } else error("no items") end'
+# Keep only the fields needed to check the session ids and the page boundary.
+doc_page='if (.items | type) == "array" and
+	(.total == null or (.total | type == "number" and . >= 0 and floor == .))
+	then { sessions: [.items[] | (.document_metadata.session_id // .retain_params.metadata.session_id // .id) | strings // null],
+		newest: (.items[0].updated_at // null), ids: [.items[].id], count: (.items | length), total }
+	else error("bad documents page") end
+	| .valid = (.ids | all(type == "string") and (unique | length) == length)'
+collect win "$doc_page"
 jq -r --slurpfile tags "$tmp/tags" 'to_entries[] | select(.value.newest == null) | .key as $t
 	| select(any($tags[]; .tag == $t and .count > 0)) | "\($t)\t/documents?tags=\($t | @uri)&limit=1"' "$tmp/win.json" >"$tmp/last.list"
 fetch last <"$tmp/last.list"
@@ -339,6 +358,60 @@ jq -r -s --slurpfile live "$tmp/live.json" '
 	"$tmp/tags" >"$tmp/exact.list"
 fetch exact <"$tmp/exact.list"
 collect exact 'if (.total | type) == "number" then .total else error("no total") end'
+
+# Try up to 19 more pages per tag after the needed reads. Overlap by one
+# document to detect a moved boundary. Never count a repeated document or
+# trust a missed count after the total changes or a later read fails.
+read_more_docs() {
+	out=$2
+	jq -c --arg tag "$3" '.[$tag] | .sessions = []' "$tmp/win.json" >"$out.seen"
+	if [ -s "$out.seen" ]; then
+		off=$(jq '.count' "$out.seen") page=1
+		while [ "$page" -lt 20 ]; do
+			docs_budget || break
+			overlap=$((off > 0))
+			get "$1&offset=$((off - overlap))" "$out.page" $((budget < 5 ? budget : 5)) \
+				&& jq -c -e -s --argjson off "$off" --argjson overlap "$overlap" --slurpfile seen "$out.seen" \
+					"if length == 1 then .[0] | $doc_page else error(\"bad documents page\") end"'
+					| select(.valid and .total == $seen[0].total
+						and ($overlap == 0 or .ids[0] == $seen[-1].ids[-1]))
+					| (.count - $overlap) as $n
+					| select(if .total == null then true else $n > 0 and $off + $n <= .total end)
+					| .ids |= .[$overlap:]
+					| .sessions |= .[$overlap:]
+					| ($seen | map(.ids[] | {key: ., value: true}) | from_entries) as $ids
+					| select(all(.ids[]; $ids[.] | not))
+					| { ids, sessions, count: ($off + $n),
+						complete: (if .total == null then $n == 0 else $off + $n == .total end) }' \
+					"$out.page" >"$out.parsed" 2>/dev/null || break
+			cat "$out.parsed" >>"$out.seen"
+			if jq -e '.complete' "$out.parsed" >/dev/null; then
+				jq -c -s '{ complete: true, sessions: [.[].sessions[]] }' "$out.seen" >"$out"
+				return
+			fi
+			off=$(jq '.count' "$out.parsed") page=$((page + 1))
+		done
+	fi
+	printf '%s\n' '{"complete":false,"sessions":[]}' >"$out"
+}
+
+# A reported total can require another read even after a capped page.
+# Only tags with a due session need more than the first page.
+# Without a total, another read must confirm the end, even after a short page.
+case $act in
+lost|merge) printf '{}\n' >"$tmp/more_docs.json" ;;
+*)
+	jq -r --arg since "$since" --rawfile dirs "$tmp/due_dirs" --rawfile dirtags "$tmp/req_tags" '
+		($dirs | split("\n") | map({key: ., value: true}) | from_entries) as $due
+		| ($dirtags | split("\n") | map(split("\t") | select(length == 3) | select($due[.[0]])
+			| {key: .[1], value: true}) | from_entries) as $tags
+		| to_entries[] | .key as $tag | .value
+		| select($tags[$tag] and .valid and (.total == null or (.count > 0 and .total > .count)))
+		| "\($tag)\t/documents?tags=\($tag | @uri)&start_date=\($since | @uri)&limit=1000"' "$tmp/win.json" >"$tmp/more_docs.list"
+	fetch more_docs read_more_docs <"$tmp/more_docs.list"
+	collect more_docs '.'
+	;;
+esac
 
 jq -R 'split("\t") | select(length == 3)' "$tmp/req_tags" | jq -s . >"$tmp/req_tags.json"
 jq -R 'split("\t") | select(length == 5) | { dir: .[0], id: .[1], at: (.[2] | tonumber), title: .[4] }' "$tmp/due" | jq -s . >"$tmp/due.json"
@@ -386,6 +459,7 @@ done
 jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 	--slurpfile stats "$tmp/stats" --slurpfile newest "$tmp/newest" --slurpfile tags "$tmp/tags.json" \
 	--slurpfile dirtags "$tmp/req_tags.json" --slurpfile live "$tmp/live.json" --slurpfile win "$tmp/win.json" \
+	--slurpfile more_docs "$tmp/more_docs.json" \
 	--slurpfile last "$tmp/last.json" --slurpfile exact "$tmp/exact.json" --slurpfile due "$tmp/due.json" \
 	--slurpfile gone "$tmp/gone.json" --slurpfile models "$tmp/models.json" \
 	--slurpfile failed "$tmp/failed" --slurpfile pending "$tmp/pending" "$epoch_def"'
@@ -402,10 +476,15 @@ jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 		failed_full: $more,
 		pending: $pending[0].total,
 		dirs: [$dirtags[0][] | .[0] as $dir | .[1] as $tag | .[2] as $root
-			| ($win[0][$tag] // { sessions: [], newest: null }) as $w
+			| ($win[0][$tag] // { sessions: [], newest: null, count: 0, total: 0, valid: true }) as $w
+			| ($more_docs[0][$tag] // { sessions: [], complete: ($w.valid and $w.total == $w.count) }) as $rest
+			| [$due[0][] | select(.dir == $dir)] as $eligible
 			| { dir: $dir, tag: $tag, root: $root, units: ($count[$tag] // 0),
 				wrote: (($w.newest // $last[0][$tag]) | epoch),
-				missed: ([$due[0][] | select(.dir == $dir) | select(.id as $id | $w.sessions | index($id) | not)] | sort_by(-.at)),
+				missed: (if ($eligible | length) == 0 then []
+					elif $rest.complete then ($w.sessions + $rest.sessions) as $ids
+					| [$eligible[] | select(.id as $id | $ids | index($id) | not)] | sort_by(-.at)
+					else null end),
 				models: [$models[0][] | select(.tags | index($tag)) | { id, name, refreshed: (.last_refreshed_at | epoch),
 					failed: (.last_refresh_failed_at | epoch),
 					stale: (.is_stale == true and (((.last_refreshed_at | epoch) // 0) < $now - 86400)) }] }]
@@ -468,7 +547,7 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 			| ($lost | map(select(.tag != $d.tag and (.tag | ascii_downcase) == $d.tag))) as $split
 			| ([$d.models[] | select(.failed != null and (.refreshed == null or .failed > .refreshed))] | length) as $broken
 			| ([$d.models[] | select(.stale)] | length) as $stale
-			| select($d.units > 0 or ($split | length) > 0 or ($d.missed | length) > 0)
+			| select($d.units > 0 or ($split | length) > 0 or $d.missed == null or ($d.missed | length) > 0)
 			| ([$all[] | select(.tag == $d.tag and .root != $d.root)] | length) as $shared
 			| (($d.missed | length) > 0) as $missing
 			| { key: $d.dir, value: ({
@@ -481,7 +560,7 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 					+ (if $broken > 0 then { models: "bad" } elif $stale > 0 then { models: "warn" } else {} end)),
 				weight: (if $missing then 3 elif ($split | length) > 0 or $broken > 0 then 2 elif $stale > 0 then 1 else 0 end),
 				title: ([$d.tag, plural($d.units; "memory"; "memories"), (if $d.wrote != null then "last write \(ago($d.wrote))" else "no write" end)]
-					+ (if $missing then ["\(plural($d.missed | length; "session"; "sessions")) of the last 7 days not in memory"] else [] end)
+					+ (if $d.missed == null then ["missed sessions unknown"] elif $missing then ["\(plural($d.missed | length; "session"; "sessions")) of the last 7 days not in memory"] else [] end)
 					+ (if ($split | length) > 0 then ["\($split | map(.alone) | add) memories only under \(plural($split | length; "split tag"; "split tags"))"] else [] end)
 					+ (if $broken > 0 then ["\(plural($broken; "context model"; "context models")) failed to refresh"]
 						elif $stale > 0 then ["\(plural($stale; "context model"; "context models")) stale"] else [] end)

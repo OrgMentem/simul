@@ -10,6 +10,10 @@
 #   HS_STUB_DOWN=1: no server (exit 7).
 #   HS_STUB_FAIL: a URL part that answers HTTP 500.
 #   HS_STUB_BAD: a URL part that answers a list instead of an object.
+#   HS_STUB_DOCS_LIMIT: the maximum number of documents per page.
+#   HS_STUB_DOCS_IGNORE_OFFSET=1: return the first page for every offset.
+#   HS_STUB_DOCS_NO_TOTAL=1: omit the document total.
+#   HS_STUB_DOCS_DUP_OFFSET: repeat an id on this page of project:simul.
 #   HS_STUB_FAILED_SHIFT: before each later page of failed operations, insert
 #     (a new failure on top), remove (the newest failure leaves the list) or
 #     tie (rows 0, 99 and 100 come back as 100, 99, 0, as rows with one
@@ -55,10 +59,17 @@ case $method$path in
 GET/stats) jq -c '.stats' "$HS_STUB_DATA" ;;
 GET/tags) jq -c --argjson off "$(num offset 0)" '{ total: (.tags | length), items: .tags[$off:] }' "$HS_STUB_DATA" ;;
 GET/documents)
-	jq -c --arg t "$(param tags)" --arg since "$(param start_date)" --argjson limit "$(num limit 100)" '
-		{ items: ([.docs[] | select($t == "" or (.tags | index($t))) | select($since == "" or .updated_at >= $since)]
-			| sort_by(.updated_at) | reverse | .[0:$limit]
-			| map({ id, tags, updated_at, document_metadata: { session_id } })) }' "$HS_STUB_DATA"
+	off=$(num offset 0)
+	[ "${HS_STUB_DOCS_IGNORE_OFFSET:-0}" != 1 ] || off=0
+	jq -c --arg t "$(param tags)" --arg since "$(param start_date)" --argjson off "$off" \
+		--argjson limit "$(num limit 100)" --argjson cap "${HS_STUB_DOCS_LIMIT:-1000}" \
+		--arg no_total "${HS_STUB_DOCS_NO_TOTAL:-}" --arg dup "${HS_STUB_DOCS_DUP_OFFSET:-}" '
+		[.docs[] | select($t == "" or (.tags | index($t))) | select($since == "" or .updated_at >= $since)]
+		| { total: length, items: (sort_by(.updated_at) | reverse | .[$off:$off + ([$limit, $cap] | min)]
+			| map({ id, tags, updated_at, document_metadata: { session_id } })) }
+		| if $no_total == "1" then del(.total) else . end
+		| if $t == "project:simul" and ($off | tostring) == $dup and (.items | length) > 1
+		  then .items[1].id = .items[0].id else . end' "$HS_STUB_DATA"
 	;;
 GET/memories/list)
 	[ "$(param tags_match)" = exact ] || { echo "curl stub: memories/list without exact" >&2; exit 3; }

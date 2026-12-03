@@ -142,13 +142,13 @@ end
 Projects.COLUMNS = 3
 local HEIGHT = { head = 41, line = 28, open = 330, gap = 14, item = 30 }
 
--- The fact table's columns that are on (lib/facts.luau), once per render:
--- both pivots and every card read the same cells. Projects.render starts a
--- new table, as a context can change in place between renders.
-local columns_ctx: C.ViewCtx? = nil
-local columns_of: { Facts.Column } = {}
+-- Keep facts with the context that built them. Their refresh actions can
+-- retain its UI. Each render starts fresh because a context can change.
+type FactCtx = C.ViewCtx & { project_columns: { Facts.Column }?, project_columns_for: C.ViewCtx? }
 local function columns(ctx: C.ViewCtx): { Facts.Column }
-	if columns_ctx == ctx then return columns_of end
+	local cache = ctx :: FactCtx
+	local cached = cache.project_columns
+	if cache.project_columns_for == ctx and cached ~= nil then return cached end
 	local working: { [string]: number } = {}
 	local carded: { [string]: boolean } = {}
 	local folders: { string } = {}
@@ -174,11 +174,10 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 		end
 	end
 	table.sort(folders)
-	columns_ctx = ctx
 	-- Agents is on until its chip turns it off.
 	local on: { [string]: boolean } = table.clone(ctx.ui.layers or {})
 	for name in ctx.ui.layers_off or {} do on[name] = false end
-	columns_of = Facts.columns({
+	local found = Facts.columns({
 		layers = ctx.layers,
 		on = on,
 		working = function(cwd: string): number return working[cwd] or 0 end,
@@ -196,7 +195,8 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 		ui = ctx.ui,
 		window = if ctx.list ~= nil then ctx.list.window else nil,
 	})
-	return columns_of
+	cache.project_columns, cache.project_columns_for = found, ctx
+	return found
 end
 Projects.columns = columns
 
@@ -1334,7 +1334,7 @@ local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.
 end
 
 function Projects.render(ctx: C.ViewCtx): any
-	columns_ctx = nil
+	(ctx :: FactCtx).project_columns = nil
 	local edit = SphereView.mode.get(ctx.ui)
 	if edit or Projects.pivot(ctx) ~= "layer" then
 		LayerCards.clear(ctx.ui_root or ctx.ui)
@@ -1389,7 +1389,7 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 		if list == nil then return NO_LAYER_STOPS end
 		local memo = if ctx.projects_projection_rev ~= nil then layer_memo[ctx.ui_root or ctx.ui] else nil
 		if memo ~= nil and same_order_inputs(ctx, list, memo) then return memo.order end
-		columns_ctx = nil
+		(ctx :: FactCtx).project_columns = nil
 		-- A missed cache still serves the key now. Do not publish the
 		-- computed paths as targets for taps from the previous body.
 		local _, order = layer_render(ctx, false)

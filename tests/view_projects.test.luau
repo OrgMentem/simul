@@ -1471,6 +1471,22 @@ do
 		#order == 1 and order[1].file == "layer:agents:/work/alpha")
 end
 
+do
+	local previous: { C.Ui } = setmetatable({}, { __mode = "v" }) :: any
+	local function draw_health()
+		local ctx = ctx_of(list_of({ agent(101, "idle", "health") }))
+		ctx.ui.pivot, ctx.ui.layers = "layer", { health = true }
+		previous[1] = ctx.ui
+		check("layer lifetime: the outgoing roster draws a Health card", Fake.by_key(tree(ctx), "l-health") ~= nil)
+	end
+	draw_health()
+	tree(ctx_of(nil)) -- The replacement roster does not have its list yet.
+	-- Forced collection is a CLI extension, not part of the analysis globals.
+	local collect = (_G :: any).collectgarbage
+	collect("collect")
+	check("layer lifetime: drawing a loading roster does not retain the previous Health UI", previous[1] == nil)
+end
+
 -- A list card's lines share columns: a project without a fact keeps that
 -- fact's column, empty, at the same width, so the next fact stays under its
 -- own column.

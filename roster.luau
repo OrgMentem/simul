@@ -2548,6 +2548,7 @@ local function publish_blocks()
 		else
 			tern.log.warn("simul roster:", string.format("roster %d left the registry: a window reported it closed at %d (init %d)", pane, closed_at or 0, roster.opened_at))
 			rosters[pane] = nil
+			roster.pivot_hold = nil
 			require("./lib/model_pick").unwatch((roster :: any).mp_api)
 			require("./lib/health_layers").close(roster.ui)
 			Past.want(pane, nil)
@@ -7086,6 +7087,7 @@ tern.block.define("roster", {
 		-- A reopened pane can replace its block before the registry sees the close.
 		local old = rosters[pane]
 		if old ~= nil then
+			old.pivot_hold = nil
 			require("./lib/model_pick").unwatch((old :: any).mp_api)
 			require("./lib/health_layers").close(old.ui)
 		end

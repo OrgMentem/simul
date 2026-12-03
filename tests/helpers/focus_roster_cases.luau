@@ -588,6 +588,50 @@ function Cases.layer_review(R)
 		review.check("probe refresh: reopening a pane releases its old owner and sends its queued folder",
 			not HealthLayers.pending(old.ui) and (H.values.probe_requests or {})[queued] ~= nil)
 	end
+	do
+		local HealthLayers = require("../../lib/health_layers")
+		local Registry = require("../../lib/registry")
+		local old_pane = H.tern.pane
+		local live = {}
+		H.tern.pane = {list = function() return live end}
+		for i, exit in {"registry close", "pane replacement"} do
+			local cx = table.clone(H.cx)
+			cx.pane = 920 + i
+			live = {{pane = H.cx.pane}, {pane = cx.pane}}
+			local old = H.block.init(cx, {}, nil)
+			R.adopt(old, scene("Work"), os.time())
+			old.ui.view, old.ui.pivot, old.ui.layers = "projects", "project", {health = true}
+			old.ui.cursor_file = "layer:health:" .. cwd
+			draw(old)
+			R.perform(old, "pivot", "layer")
+			local delayed = H.timers[#H.timers]
+			check("closing fixture has a delayed pivot", old.pivot_hold ~= nil and delayed.ms == 40)
+
+			if exit == "registry close" then
+				check("closing fixture reports the pane", Registry.report(H.tern, "", cx.pane, old.opened_at + 1))
+				local another = table.clone(H.cx)
+				another.pane = 930
+				live = {{pane = H.cx.pane}, {pane = another.pane}}
+				H.block.init(another, {}, nil) -- Publish the registry without reopening the closed pane.
+				local blocks = H.values[C.BLOCKS_KEY]
+				check("closing fixture removes the pane from the registry",
+					blocks ~= nil and not table.find(blocks.panes, cx.pane) and not table.find(blocks.excess, cx.pane))
+			else
+				H.block.init(cx, {}, nil)
+			end
+
+			local answer_health = HealthLayers.HEALTH.answer
+			local reads = 0
+			HealthLayers.HEALTH.answer = function(input)
+				if input.ui == old.ui then reads += 1 end
+				return answer_health(input)
+			end
+			delayed.fn()
+			HealthLayers.HEALTH.answer = answer_health
+			review.check("layer lifetime: a delayed pivot cannot restart Health after " .. exit, reads == 0, tostring(reads))
+		end
+		H.tern.pane = old_pane
+	end
 	Layers.provider_drop(id)
 	review.done()
 end

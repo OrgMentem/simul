@@ -8,7 +8,19 @@ Move.CANCEL = "folder_move_cancel_v1:"
 Move.PROJECTS = "folder_move_projects_v1:"
 Move.PANES_REQUEST = "folder_move_panes_request_v1"
 Move.PANES_REPLY = "folder_move_panes_reply_v1"
+Move.PROBE_JOBS = "folder_move_probe_job_v1"
+Move.PROBE_CARRIER = [==[
+set -u
+receipt=$1; shift
+umask 077
+(set -C; printf 'running %s\n' "$$" >"$receipt") || exit 74
+"$@"
+code=$?
+if [ "$code" -lt 128 ]; then printf 'exited\n' >"$receipt"; fi
+exit "$code"
+]==]
 local GRACE_MS = 5000
+local JOB_WAIT_MS = 65000
 local costs = {}
 local DOING = { stopping = true, moving = true, resuming = true, unknown = true }
 local host_record
@@ -379,6 +391,18 @@ function Move.new(io)
 				save()
 				return
 			end
+			if action == "open" and not r.plan and inventory.probe and not inventory.blocker then
+				r.probe_deadline = r.probe_deadline or io.now() + JOB_WAIT_MS
+				if io.now() >= r.probe_deadline then
+					r.error = "The project check took too long"
+				else
+					-- Keep the existing loading state until a fresh inventory
+					-- shows that the probe finished.
+					r.attempted = nil
+				end
+				save()
+				return
+			end
 			job("plan", function(plan, err, _cx, wire)
 				if cancelled(r) then return end
 				if not plan or Keys.canon(plan.from) ~= Keys.canon(r.from) or Keys.canon(plan.to) ~= Keys.canon(r.to) or type(plan.id) ~= "string" then
@@ -390,6 +414,7 @@ function Move.new(io)
 				fresh.plan, fresh.agents, fresh.runs, fresh.shells = plan, inventory.agents, inventory.runs, inventory.shells
 				fresh.plan_json = wire
 				fresh.blocker = inventory.blocker
+				fresh.probe_deadline = nil
 				for _, a in fresh.agents do a.cost = r.costs and r.costs[tostring(a.pane)] end
 				for _, a in fresh.agents do
 					if a.kind == "shell" and Keys.under(a.shell_cwd, fresh.from) then
@@ -645,7 +670,7 @@ function Move.new(io)
 				if why then abort(r, why); return end
 				if not ready then
 					r.fence_at = r.fence_at or io.now()
-					if io.now() - r.fence_at > 65000 then abort(r, "Simul could not fence the folder's jobs") end
+					if io.now() - r.fence_at > JOB_WAIT_MS then abort(r, "Simul could not fence the folder's jobs") end
 					return
 				end
 				if stop(r) then return end

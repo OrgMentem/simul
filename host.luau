@@ -3324,17 +3324,7 @@ local Probing = {
 
 Probing.Move = require("./lib/folder_move")
 Probing.FENCE = "folder_move_host_fence_v1"
-Probing.JOB = "folder_move_probe_job_v1"
-Probing.REMOVE_RECEIPT = [==[
-set -u
-receipt=$1; shift
-umask 077
-(set -C; printf 'running %s\n' "$$" >"$receipt") || exit 74
-"$@"
-code=$?
-if [ "$code" -lt 128 ]; then printf 'exited\n' >"$receipt"; fi
-exit "$code"
-]==]
+Probing.JOB = Probing.Move.PROBE_JOBS
 Probing.sealing = {}
 
 function Probing.seal_removed_job(id: string, receipt: string)
@@ -3441,19 +3431,21 @@ end
 
 function Probing.set_job(action: any?)
 	if action == nil and Probing.active_job == nil then return end
-	local jobs = table.clone(tern.kv.get(Probing.JOB) or {})
+	local kv = require("./lib/kv")
+	local jobs = kv.shallow(tern.kv.get(Probing.JOB) or {})
 	if action then
 		local id = tern.sha256(tostring(tern.now()) .. tostring({})):sub(1, 24)
 		action.stage = "launch"
 		action.at = os.time()
-		action.receipt = tern.plugin.data .. "/worktree-remove-" .. id
-		jobs[id], Probing.active_job = action, id
-		require("./lib/kv").set(host_api, Probing.JOB, jobs)
+		action.receipt = tern.plugin.data .. "/folder-job-" .. id
+		jobs[id] = action
+		kv.set(host_api, Probing.JOB, jobs)
+		Probing.active_job = id
 		return action.receipt
 	end
 	local job = jobs[Probing.active_job]
 	jobs[Probing.active_job], Probing.active_job = nil, nil
-	require("./lib/kv").set(host_api, Probing.JOB, if next(jobs) then jobs else nil)
+	kv.set(host_api, Probing.JOB, if next(jobs) then jobs else nil)
 	if job and job.receipt then pcall(tern.fs.remove, job.receipt) end
 end
 
@@ -3619,29 +3611,37 @@ end
 -- why it did not start; an error in `done` stops the run (`fail`).
 function Probing.run(mode: string, args: { string }, cwd: string, timeout_ms: number, fail: (string) -> (), done: (result: ProcessResult?, why: string?) -> ())
 	if not primary.owns() then Probing.reset(); return end
+	if mode ~= "remove" and Probing.Move.fenced(cwd) then return done(nil, "This folder is moving") end
 	local generation = Probing.generation
 	local argv: { string } = { "/bin/bash", tern.plugin.dir .. "/tools/probe.sh", mode }
 	for _, arg in args do
 		table.insert(argv, arg)
 	end
-	if mode == "remove" then
-		local receipt = Probing.set_job({ cwd = cwd, path = args[4] })
-		local wrapped: { string } = { "/bin/bash", "-c", Probing.REMOVE_RECEIPT, "sh", receipt }
-		table.move(argv, 1, #argv, #wrapped + 1, wrapped)
-		argv = wrapped
-	end
+	local registered, receipt = pcall(Probing.set_job, { cwd = cwd, mode = mode, path = if mode == "remove" then args[4] else nil })
+	if not registered then return fail(tostring(receipt)) end
+	local wrapped: { string } = { "/bin/bash", "-c", Probing.Move.PROBE_CARRIER, "sh", receipt }
+	table.move(argv, 1, #argv, #wrapped + 1, wrapped)
 	local started, err = pcall(function()
-		tern.process.run(argv, { cwd = cwd, timeout_ms = timeout_ms }, function(result: ProcessResult, _cx: any)
+		tern.process.run(wrapped, { cwd = cwd, timeout_ms = timeout_ms }, function(result: ProcessResult, _cx: any)
 			if generation ~= Probing.generation then return end
 			if not primary.owns() then Probing.reset(); return end
-			local ok, failure = pcall(done, result, nil)
+			local ok, failure = pcall(function()
+				if result.timed_out or result.status < 0 or result.status >= 128 then
+					-- A killed wrapper is not proof that its children exited.
+					Probing.active_job = nil
+				else Probing.set_job(nil) end
+				done(result, nil)
+			end)
 			if not ok then
 				fail(tostring(failure))
 			end
 		end)
 	end)
 	if not started then
-		local ok, failure = pcall(done, nil, "cannot run /bin/bash: " .. tostring(err))
+		local ok, failure = pcall(function()
+			Probing.set_job(nil)
+			done(nil, "cannot run /bin/bash: " .. tostring(err))
+		end)
 		if not ok then
 			fail(tostring(failure))
 		end
@@ -3755,6 +3755,7 @@ function Probing.probe(cwd: string, done: () -> ())
 	Probing.mark(cwd, true)
 	local shared = Probe.shared_baseline(Probing.baseline, bin, tern.now())
 	Probing.run("state", if shared ~= nil then { bin, "--no-baseline" } else { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
+		if Probing.Move.fenced(cwd) then Probing.mark(cwd, false); return done() end
 		local version: string? = nil
 		local parsed: Probe.Parsed? = nil
 		local refusal = Probing.refusal(result, why, "omp")
@@ -3833,10 +3834,8 @@ function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
 			Probing.settle(cwd, leftovers, refusal :: string)
 			return done()
 		end
-		if Probing.Move.fenced(cwd) or Probing.Move.destructive(path) then return done() end
+		if Probing.Move.fenced(cwd) or Probing.Move.destructive(path) then Probing.mark(cwd, false); return done() end
 		Probing.run("remove", { how, bin, cwd, path }, cwd, Probing.REMOVE_TIMEOUT_MS, fail, function(result, run_why)
-			-- A killed wrapper does not prove that all of its children stopped.
-			if result and (result.status < 0 or result.status >= 128) then Probing.active_job = nil end
 			local note: string?
 			if result ~= nil and not result.timed_out then
 				note = Probe.read_removal(result.stdout, result.stderr, name)
@@ -3913,7 +3912,7 @@ function Probing.pump()
 		Probing.remove(action, idle)
 		return
 	end
-	while #Probing.probes > 0 do
+	while Probing.pane_store_loaded and #Probing.probes > 0 do
 		local cwd = table.remove(Probing.probes, 1)
 		if Probing.Move.fenced(cwd) then continue end
 		Probing.active_probe = cwd

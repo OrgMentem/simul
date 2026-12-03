@@ -4,7 +4,8 @@
 # /tmp/simul-move-e2e. Tern uses its own sandbox daemon, config, and window.
 # Saves screenshots and evidence to /tmp/step5b-e2e, then stops the sandbox.
 # Set SIMUL_E2E_REV to use a specific commit instead of HEAD.
-# SIMUL_E2E_CASE may be all, roundtrip, disk, cli-failures, crash, or marker.
+# SIMUL_E2E_CASE may be all, roundtrip, disk, cli-failures, crash, marker,
+# or live-probe (open the preview while Simul's own omp probe runs).
 # Set SIMUL_E2E_ALLOW_BULB=1 to try the Edit spheres route if the card lacks the check.
 set -euo pipefail
 umask 077
@@ -35,12 +36,13 @@ link=$home/links/kiln
 spheres=$config/simul/spheres.json
 moves=$state/simul/moves
 started=0
-post_check_missing=0
+isolation_proven=0
+live_attention=$owner_home/.local/state/simul/attention.json
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 case ${SIMUL_E2E_CASE:-all} in
-	all|roundtrip|disk|cli-failures|crash|marker) ;;
-	*) fail 'SIMUL_E2E_CASE must be all, roundtrip, disk, cli-failures, crash, or marker' ;;
+	all|roundtrip|disk|cli-failures|crash|marker|live-probe) ;;
+	*) fail 'SIMUL_E2E_CASE must be all, roundtrip, disk, cli-failures, crash, marker, or live-probe' ;;
 esac
 [ -x "$tool" ] && [ -x "$opener" ] && [ -x "$tern" ] && [ -x "$omp" ] && [ -x "$bun" ] || fail 'Missing sandbox, open wrapper, Tern, omp, or Bun'
 [ -d /Applications/Tern.app ] || fail 'Missing Tern.app'
@@ -80,16 +82,30 @@ t() { clean_env "$tool" --plugin "$plugin" "$name" "$@"; }
 tclean() { clean_env TERN_CONFIG_DIR="$base/config" TERN_DAEMON_SOCKET="$base/config/daemon.sock" STENCIL_LOG_DIR="$base/logs" "$tern" "$@"; }
 cli() { clean_env "$root/bin/bun" "$plugin/bin/simul" move "$@" --json; }
 
+isolated_export() {
+	local evidence=$1
+	local dir=$state/simul
+	jq -e --arg dir "$dir" \
+		'{export_dir,lease_dir:.export_lease.dir} | select(.export_dir == $dir and .lease_dir == $dir)' \
+		"$kv" >"$evidence" &&
+		jq -e '.schema == 3' "$dir/attention.json" >/dev/null
+}
+
 cleanup() {
 	local status=$?
 	trap - EXIT
 	set +e
+	if [ -f "$root/held-probe-pid" ]; then : >"$root/release-probe"; fi
 	if [ "$started" = 1 ]; then
 		t text >"$artifacts/final.txt" 2>&1
 		t ctl state >"$artifacts/final-window.json" 2>&1
 		tclean inspect --json >"$artifacts/final-inspect.json" 2>&1
 		t log >"$artifacts/final-plugin.log" 2>&1
 		t shot "$artifacts/final.png" >/dev/null 2>&1
+		if [ "$isolation_proven" = 1 ] && ! isolated_export "$artifacts/final-export-route.json"; then
+			echo 'Sandbox export did not stay in the test state folder' >&2
+			status=1
+		fi
 		for f in "$base/logs/tern.log" "$base/logs/tern-daemon.log" "$kv"; do
 			[ ! -f "$f" ] || cp "$f" "$artifacts/"
 		done
@@ -101,7 +117,11 @@ cleanup() {
 	[ ! -f "$state/simul/attention.json" ] || cp "$state/simul/attention.json" "$artifacts/isolated-attention.json"
 	[ ! -d "$moves" ] || cp -R "$moves" "$artifacts/moves"
 	snapshot >"$artifacts/real-after.json"
-	if ! diff -u "$artifacts/real-before.json" "$artifacts/real-after.json" >"$artifacts/real.diff"; then
+	# The live Simul refreshes attention.json during long runs. Keep its
+	# snapshots for evidence, but check the sandbox's export route instead.
+	if ! diff -u \
+		<(jq --arg f "$live_attention" 'del(.[$f])' "$artifacts/real-before.json") \
+		<(jq --arg f "$live_attention" 'del(.[$f])' "$artifacts/real-after.json") >"$artifacts/real.diff"; then
 		echo "Real store snapshots differ: $artifacts/real.diff" >&2
 		status=1
 	fi
@@ -221,7 +241,20 @@ EOF
 			printf 'exec %q "$@"\n' "$bun"
 		else
 			printf 'printf "omp\\t%%s\\t%%s\\n" "${1:-}" "$PWD" >>"$root/invocations"\n'
-			printf 'exec /usr/bin/sandbox-exec -f "$root/omp.sb" %q "$@"\n' "$omp"
+			printf 'omp=%q\n' "$omp"
+			cat <<'EOF'
+# Only the live-probe case delays input. Keep the genuine omp running
+# with its normal program, arguments and parent during the pane scan.
+if [ "${1:-}" = --mode ] && [ "${2:-}" = rpc ] && [ -f "$root/hold-probe" ]; then
+    rm "$root/hold-probe"
+    printf '%s\n' "$$" >"$root/held-probe-pid"
+    exec /usr/bin/sandbox-exec -f "$root/omp.sb" "$omp" "$@" < <(
+        until [ -e "$root/release-probe" ] || [ ! -d "$root" ] || [ "$SECONDS" -ge 22 ]; do sleep 0.2; done
+        cat
+    )
+fi
+exec /usr/bin/sandbox-exec -f "$root/omp.sb" "$omp" "$@"
+EOF
 		fi
 	} >"$root/bin/$command"
 	chmod 700 "$root/bin/$command"
@@ -329,7 +362,8 @@ tclean capture "$agent" --surfaces >"$artifacts/02-agent-named.txt"
 find "$profile" -type f | sort >"$artifacts/02-profile-files.txt"
 tclean focus "$roster"
 shot 02-agent
-wait_for 'Simul export under isolated XDG_STATE_HOME' 8 test -s "$state/simul/attention.json"
+wait_for 'Simul export and lease under isolated XDG_STATE_HOME' 8 isolated_export "$artifacts/02-export-route.json"
+isolation_proven=1
 cp "$state/simul/attention.json" "$artifacts/02-isolated-attention.json"
 tclean process "$agent" --json >"$artifacts/02-agent-process.json"
 
@@ -346,6 +380,32 @@ open_page() {
 }
 
 primary='.is-move-folder .ar-sheet-f .is-primary:not(.is-off)'
+probes_idle() {
+	jq -e '(.probe_requests // {} | length) == 0 and
+		([.probes_v1.projects[]?.busy] | all(. != true))' "$kv" >/dev/null 2>&1
+}
+
+active_omp_probe() {
+	local pid command
+	[ -s "$root/held-probe-pid" ] || return 1
+	pid=$(cat "$root/held-probe-pid")
+	command=$(ps -ww -p "$pid" -o command= 2>/dev/null) || return 1
+	case $command in
+		"$omp "'--mode rpc --no-session'*) printf '%s %s\n' "$pid" "$command" ;;
+		*) return 1 ;;
+	esac
+}
+
+start_probe_for_preview() {
+	local x y
+	read -r x y < <(t ctl tree '.ar-pg-main .ar-btn' |
+		jq -er '.nodes[] | select(.text == "Probe") | .rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"') ||
+		fail 'Could not locate the Probe button'
+	: >"$root/hold-probe"
+	t ctl click "$x" "$y" >/dev/null
+	wait_for 'real omp project probe is active' 6 active_omp_probe
+}
+
 show_preview() {
 	local label=$1 sphere=$2
 	if ! until_for 4 contains "Its folder is outside the projects folder of $sphere"; then
@@ -370,14 +430,23 @@ show_preview() {
 		done < <(jq -r '.nodes[].rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"' "$artifacts/$label-bulbs.json")
 	fi
 	wait_for "$sphere move check" 10 contains "Its folder is outside the projects folder of $sphere"
+	# The page and the last move can start omp probes at the root and docs.
+	# Do not include those short-lived processes in the preview's pane scan.
+	wait_for 'the project probe queue is idle' 32 probes_idle
 	shot "$label-check"
 	t ctl tree '.ar-mv-check .ar-btn' >"$artifacts/$label-buttons.json"
 	local x y
 	read -r x y < <(jq -er '.nodes[] | select((.text // "") | startswith("Move folder to ")) | .rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"' "$artifacts/$label-buttons.json") ||
 		fail 'Could not locate the Move folder button'
+	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
+		start_probe_for_preview >"$artifacts/$label-active-probe.txt"
+	fi
 	t ctl click "$x" "$y" >/dev/null
 	wait_for 'move sheet' 8 visible '.ar-mv-body'
 	wait_for 'confirmable plan with one idle agent' 15 visible "$primary"
+	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
+		active_omp_probe >"$artifacts/$label-probe-during-preview.txt" || fail 'The probe exited before Simul completed the plan'
+	fi
 	grep -Fx "$(printf 'bun\tplan\t%s\t%s\t%s\t%s' "$home" "$config" "$moves" "$profile")" "$root/invocations" >/dev/null ||
 		fail 'The UI planner did not use the isolated move helper'
 	shot "$label-preview"
@@ -456,13 +525,14 @@ verify_pane() {
 		fail 'The foreground process did not resume in the correct subfolder'
 }
 
+passing_folder_check() {
+	t text | grep -E '(^Show [0-9]+ passing$|^Its folder is in the projects folder of )' >/dev/null
+}
+
 check_after() {
 	local label=$1 to=$2
 	wait_for 'project checks after the move' 10 contains 'Allow .envrc again: direnv allow'
-	if ! t text | grep -E '(^Show [0-9]+ passing$|^Its folder is in the projects folder of )' >/dev/null; then
-		echo "$label: the page does not show a passing folder check" >&2
-		post_check_missing=1
-	fi
+	wait_for 'the resolved path shows a passing folder check' 10 passing_folder_check
 	t ctl tree '.ar-pg-side .ar-pg-sn' >"$artifacts/$label-folders.json"
 	jq -e --arg to "$to" 'any(.. | objects; ((.text? // "")|sub("^/tmp/";"/private/tmp/")) as $path | $path == $to or $path == ($to + "/docs"))' "$artifacts/$label-folders.json" >/dev/null ||
 		fail 'The Folders card does not name the new path'
@@ -476,6 +546,7 @@ move_ui() {
 	local label=$1 from=$2 to=$3 sphere=$4 j
 	show_preview "$label" "$sphere"
 	t click "$primary"
+	if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then : >"$root/release-probe"; fi
 	wait_for 'confirmed move journal' 28 journal "$from" "$to" success >/dev/null
 	j=$(journal "$from" "$to" success)
 	verify_disk "$label" "$from" "$to" "$sphere" "$j"
@@ -521,6 +592,12 @@ if [ "${SIMUL_E2E_CASE:-all}" = disk ]; then
 	exit 0
 fi
 
+if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
+	open_page
+	move_ui 07-live-probe "$source" "$dest" alpha
+	exit 0
+fi
+
 if [ "${SIMUL_E2E_CASE:-all}" = all ] || [ "${SIMUL_E2E_CASE:-all}" = roundtrip ]; then
 	open_page
 	move_ui 03-outbound "$source" "$dest" alpha
@@ -529,10 +606,7 @@ if [ "${SIMUL_E2E_CASE:-all}" = all ] || [ "${SIMUL_E2E_CASE:-all}" = roundtrip 
 	move_ui 04-return "$dest" "$source" work
 	[ "$(jq -er .exec_id "$artifacts/03-outbound-journal.json")" != "$(jq -er .exec_id "$artifacts/04-return-journal.json")" ] ||
 		fail 'The return reused the outbound execution ID'
-	if [ "${SIMUL_E2E_CASE:-all}" = roundtrip ]; then
-		[ "$post_check_missing" = 0 ] || fail 'The project page omitted a passing folder check'
-		exit 0
-	fi
+	if [ "${SIMUL_E2E_CASE:-all}" = roundtrip ]; then exit 0; fi
 fi
 
 place "$source" alpha
@@ -610,13 +684,19 @@ if [ "${SIMUL_E2E_CASE:-all}" != marker ]; then
 	[ ! -e "$moves/$execution.json" ] || fail 'The worker passed the enrollment crash point'
 	[ -d "$source" ] && [ ! -e "$dest" ] || fail 'The enrollment crash changed the folders'
 	cp "$moves/$execution.launch" "$artifacts/05-crashed-launch.json"
+	if [ -s "$moves/$execution.panes" ]; then
+		cp "$moves/$execution.panes" "$artifacts/05-before-restart.panes"
+	fi
 	restart_sandbox
 	sealed() { jq -e '.outcome == "refused" and .refused == "never_launched"' "$moves/$execution.json" >/dev/null 2>&1; }
-	wait_for 'Simul seals the dead worker' 15 sealed
+	# A cold daemon waits for the old primary lease (30 s), election (4 s),
+	# a discovery retry (12 s), and the absent worker's seal grace (5 s).
+	wait_for 'Simul seals the dead worker' 55 sealed
 	wait_for 'Simul finishes reconciling the dead worker' 18 move_idle
 	[ "$(mv_count)" = "$before" ] && [ "$(stat -f '%d:%i' "$source")" = "$inode" ] && [ ! -e "$dest" ] ||
 		fail 'Recovery called omp mv or changed the folders'
 	cp "$moves/$execution.json" "$artifacts/05-sealed-journal.json"
+	jq -e '.host_primary_v1' "$kv" >"$artifacts/05-recovered-host.json"
 	verify_pane 05-crash "$source/docs"
 	shot 05-recovered
 	# A refused move opens a fresh sheet. Dismiss it before testing the marker.
@@ -653,4 +733,3 @@ readlink "$link" >"$artifacts/06-link-after.txt"
 cmp "$artifacts/06-repairs-before.txt" "$artifacts/06-repairs-after.txt" &&
 	cmp "$artifacts/06-link-before.txt" "$artifacts/06-link-after.txt" || fail 'The unknown outcome changed a repair target'
 if agent_here "$source/docs"; then fail 'Simul resumed omp after an unknown move outcome'; fi
-[ "$post_check_missing" = 0 ] || fail 'The project page omitted a passing folder check'

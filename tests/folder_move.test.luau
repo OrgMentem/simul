@@ -57,7 +57,7 @@ local function harness()
 			local agents = {}
 			for _, a in h.agents do if not a.stopped then table.insert(agents, copy(a)) end end
 			local runs = if h.run and not h.run.stopped then { copy(h.run) } else {}
-			local result = { agents = agents, runs = runs, shells = copy(h.shells or {}) }
+			local result = { agents = agents, runs = runs, shells = copy(h.shells or {}), probe = h.probe, blocker = h.blocker }
 			if h.hold_scan then
 				h.scan_done = done
 				h.scan_result = function() done(result) end
@@ -67,7 +67,7 @@ local function harness()
 		plan = function(r, done)
 			done({ id = h.plan_id, from = r.from, to = r.to, omp_profile = PROFILE }, nil, nil, "test wire")
 		end,
-		fenced = function() return h.no_fence ~= true end,
+		fenced = function() return not h.probe and h.no_fence ~= true end,
 		stop_agent = function(r, entry, done)
 			assert(h.view.active.phase == "stopping" and h.view.active.id == r.id)
 			for _, a in h.agents do
@@ -777,6 +777,58 @@ do
 	assert(Move.destructive(FROM))
 	Move.host_fence(nil, "active")
 	assert(not Move.destructive(FROM))
+end
+
+-- Only a registered carrier in the same process sample identifies its omp.
+do
+	local script = "/tmp/plugin/tools/probe.sh"
+	local receipt = "/tmp/plugin-data/folder-job-a123"
+	local jobs = { a123 = { receipt = receipt, cwd = FROM, mode = "state" } }
+	local found = {
+		[15] = { pid = 15, name = "bash", started = 2, cwd = FROM,
+			command = { "/bin/bash", "-c", Move.PROBE_CARRIER, "sh", receipt, "/bin/bash", script, "state", "/tmp/omp" } },
+		[16] = { pid = 16, parent = 15, name = "bash", started = 3, cwd = FROM },
+		[17] = { pid = 17, parent = 16, name = "omp", started = 4, cwd = FROM,
+			command = { "/tmp/omp", "--mode", "rpc", "--no-session" } },
+	}
+	local blocker, running = Window.project_processes(found, {}, jobs, {}, script)
+	assert(not blocker and running)
+	assert(Window.project_processes(found, {}, {}, {}, script))
+	found[18] = { pid = 18, parent = 1, name = "omp", started = 5, cwd = FROM, command = found[17].command }
+	assert(Window.project_processes(found, {}, {}, jobs, script))
+	assert(not Window.project_processes(found, { [18] = true }, {}, jobs, script))
+	found[15].started = 10
+	assert(Window.project_processes(found, { [18] = true }, {}, jobs, script))
+end
+
+-- The first sheet keeps its spinner until its probe finishes. If another
+-- probe starts before confirm, the first stop waits for the host fence.
+do
+	local h = harness()
+	h.probe = true
+	h.open(); h.tick(2)
+	assert(not h.view.sheet.plan and not h.view.sheet.error)
+	h.probe = false
+	h.tick()
+	assert(h.view.sheet.digest and not h.view.sheet.error)
+	h.probe = true
+	h.confirm(); h.tick(2)
+	assert(h.view.active.phase == "stopping" and h.count("stop") == 0 and h.count("apply") == 0)
+	h.probe = false
+	h.tick(8)
+	assert(h.count("apply") == 1 and h.path("resume") == TO .. "/sub")
+end
+
+do
+	local h = harness()
+	h.probe = true
+	h.open(); h.tick(24)
+	assert(h.view.sheet.error == "The project check took too long" and not h.view.sheet.digest)
+	h = harness()
+	h.probe = true
+	h.blocker = "Simul found an omp process it cannot map to a pane"
+	h.open()
+	assert(h.view.sheet.error == h.blocker)
 end
 
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

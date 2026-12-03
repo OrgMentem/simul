@@ -202,6 +202,38 @@ local function process_looks_omp(p)
 	return exe == "omp" or Simul.build_name(exe) ~= nil or Simul.build_name(p.name) ~= nil
 end
 
+-- Match the actual registered carrier in the local process sample. A shared
+-- cwd, an omp flag, or a PID without this ancestry does not identify a job.
+function Window.project_processes(found, known, before, after, script)
+	local carriers, running = {}, false
+	for pid, p in found do
+		local argv = p.command
+		if not argv or argv[2] ~= "-c" or argv[3] ~= Move.PROBE_CARRIER or argv[4] ~= "sh"
+			or argv[6] ~= "/bin/bash" or argv[7] ~= script then continue end
+		local id = type(argv[5]) == "string" and argv[5]:match("/folder%-job%-([0-9a-f]+)$")
+		local job = id and (after[id] or before[id])
+		if job and job.receipt == argv[5] and job.mode == argv[8] and canon(job.cwd) == canon(p.cwd)
+			and type(p.started) == "number" and p.started > 0 then
+			carriers[pid], running = true, true
+		end
+	end
+	for pid, p in found do
+		if known[pid] or not process_looks_omp(p) then continue end
+		local current = p
+		local verified = false
+		-- Only follow parents present in the same sample, in start order.
+		for _ = 1, 32 do
+			local parent = current.parent and found[current.parent]
+			if not parent or type(parent.started) ~= "number" or type(current.started) ~= "number"
+				or parent.started <= 0 or parent.started > current.started then break end
+			if carriers[parent.pid] then verified = true; break end
+			current = parent
+		end
+		if not verified then return "Simul found an omp process it cannot map to a pane", running end
+	end
+	return nil, running
+end
+
 local function enrich(a, pane, proc, sampled, r)
 	local file = pane and pane.omp_session_file
 	if type(file) ~= "string" or not tern.fs.exists(file) then return end
@@ -534,16 +566,19 @@ local function scan(r, done)
 			for _, a in inv.agents do if a.pid then known[a.pid] = true end end
 			-- Also cover a just-opened window, a kept window, and unowned omp
 			-- processes. A missing native inventory is not an empty inventory.
-			procs(cx, r.from, Window.protect_job(done, function(found, problem)
-				if not found then return done(nil, problem) end
-				for pid, p in found do
-					if process_looks_omp(p) and not known[pid] then
-						inv.blocker = "Simul found an omp process it cannot map to a pane"
-						break
-					end
-				end
-				done(inv)
-			end))
+			local function sample(now, retry)
+				local before = tern.kv.get(Move.PROBE_JOBS) or {}
+				procs(now, r.from, Window.protect_job(done, function(found, problem, fresh)
+					if not found then return done(nil, problem) end
+					local after = tern.kv.get(Move.PROBE_JOBS) or {}
+					inv.blocker, inv.probe = Window.project_processes(found, known, before, after, tern.plugin.dir .. "/tools/probe.sh")
+					-- A probe can vanish just as its job record is cleared.
+					-- Check again before showing a blocker that would stay on the sheet.
+					if inv.blocker and retry and fresh then return sample(fresh, false) end
+					done(inv)
+				end))
+			end
+			sample(cx, true)
 		end))
 	end))
 end
@@ -683,6 +718,7 @@ local io = {
 		scan(r, function(inv, why)
 			if not inv then return done(false, why) end
 			if inv.blocker or #inv.agents > 0 or #inv.runs > 0 then return done(false, inv.blocker or "An agent or run started before omp mv") end
+			if inv.probe then return done(false, "A project check still runs in the folder") end
 			done(true)
 		end)
 	end,

@@ -24,40 +24,96 @@ local ACTIONS: { [string]: string } = {
 	["app.thinking.cycle"] = "thinking",
 }
 
--- The chords of one value: `ctrl+p`, `"ctrl+p"` or `["ctrl+p", "alt+p"]`.
-local function chords(value: string): { string }
-	local out: { string } = {}
-	for chord in string.gmatch(value, "[%w%+%-]+") do
-		if string.find(chord, "%a") ~= nil then
-			table.insert(out, string.lower(chord))
-		end
-	end
-	return out
-end
-
--- A value without its YAML comment: a `#` at its start or after a space,
--- outside quotes, and the rest of the line. A quote opens only where a
--- scalar starts (the value's start, after `[` or `,`), so the `'` of
--- `alt+'` opens none.
-local function uncommented(value: string): string
-	local quote: string? = nil
-	local last = "" -- the last character outside quotes that is not a space
-	for i = 1, #value do
+local function quote_end(value: string, first: number, quote: string): number?
+	local i = first + 1
+	while i <= #value do
 		local c = string.sub(value, i, i)
-		if quote ~= nil then
-			if c == quote then quote = nil end
-		elseif (c == '"' or c == "'") and (last == "" or last == "[" or last == ",") then
-			quote = c
-		elseif c == "#" and (i == 1 or string.find(string.sub(value, i - 1, i - 1), "%s") ~= nil) then
-			return string.sub(value, 1, i - 1)
+		if quote == '"' and c == "\\" then
+			i += 1
+		elseif c == quote then
+			if quote ~= "'" or string.sub(value, i + 1, i + 1) ~= "'" then return i end
+			i += 1
 		end
-		if quote == nil and string.find(c, "%s") == nil then last = c end
+		i += 1
 	end
-	return value
+	return nil
 end
 
--- The bindings of a keybindings file's text (YAML lines `action: chord` or
--- `action: [a, b]`, or the JSON object omp also reads), over omp's defaults.
+-- Find a separator outside quotes. A YAML comment starts at a separated #.
+local function separator(value: string, first: number, delimiter: string?): number
+	local last = ""
+	local i = first
+	while i <= #value do
+		local c = string.sub(value, i, i)
+		if (c == '"' or c == "'") and (last == "" or last == "[" or last == ",") then
+			local close = quote_end(value, i, c)
+			if close == nil then return #value + 1 end
+			i = close
+		elseif c == delimiter then
+			return i
+		elseif c == "#" and (i == first or string.find(string.sub(value, i - 1, i - 1), "%s") ~= nil) then
+			return i
+		end
+		if string.find(c, "%s") == nil then last = c end
+		i += 1
+	end
+	return i
+end
+
+local function trim(value: string): string
+	return string.match(value, "^%s*(.-)%s*$") or ""
+end
+
+local function unquote(value: string): string?
+	local first = string.sub(value, 1, 1)
+	if first ~= "'" and first ~= '"' then return value end
+	if quote_end(value, 1, first) ~= #value then return nil end
+	return string.sub(value, 2, -2)
+end
+
+local function add_chord(out: { string }, value: string)
+	local scalar = trim(value)
+	local chord = unquote(scalar)
+	if chord == nil or chord == "" or string.find(chord, "[%s%c\"'\\]") ~= nil then return end
+	local lower = string.lower(chord)
+	if scalar == chord and (string.match(chord, "^[%[{]") ~= nil or lower == "null" or lower == "~"
+		or lower == "true" or lower == "false" or tonumber(chord) ~= nil) then return end
+	table.insert(out, lower)
+end
+
+local function uncommented(value: string): string
+	return trim(string.sub(value, 1, separator(value, 1) - 1))
+end
+
+local function flow_close(value: string, first: number): number?
+	local stop = separator(value, first, "]")
+	return if stop <= #value then stop else nil
+end
+
+local function set_binding(out: Bindings, name: string, value: string, close: number?)
+	local found: { string } = {}
+	if string.sub(value, 1, 1) == "[" then
+		local last = if close ~= nil then close - 1 else #value
+		local first = 2
+		while first <= last do
+			local stop = separator(value, first, ",")
+			add_chord(found, string.sub(value, first, math.min(stop - 1, last)))
+			first = stop + 1
+		end
+	else
+		add_chord(found, value)
+	end
+	if #found > 0 then (out :: any)[name] = found end
+end
+
+type Flow = { name: string, parts: { string } }
+
+local function set_flow(out: Bindings, flow: Flow)
+	set_binding(out, flow.name, table.concat(flow.parts, " "))
+end
+
+-- YAML scalar, flow or block sequence values, or the JSON object omp also
+-- reads. The file's chords override omp's defaults.
 function OmpKeys.parse(text: string?): Bindings
 	local out: Bindings = {
 		model_next = OmpKeys.DEFAULTS.model_next,
@@ -67,16 +123,67 @@ function OmpKeys.parse(text: string?): Bindings
 	if type(text) ~= "string" then
 		return out
 	end
+	local root_indent: number? = nil
+	local json = string.find(text, "^%s*{") ~= nil
+	local block: { name: string, list: { string }, item_indent: number? }? = nil
+	local flow: Flow? = nil
 	for line in string.gmatch(text, "[^\r\n]+") do
-		local action, value = string.match(line, "^%s*\"?([%w%.]+)\"?%s*:%s*(.-)%s*,?%s*$")
+		local indent, key, value = string.match(line, "^( *)([^%s:#][^:]-)%s*:(.*)$")
+		local action = if key ~= nil then unquote(key) else nil
+		-- An unclosed array must not borrow the closing bracket of the next
+		-- action. For YAML, require separation after the mapping colon.
+		if flow ~= nil and indent ~= nil and #indent == root_indent and key ~= nil and action ~= nil and value ~= nil
+			and (action ~= key or string.find(key, "%s#") == nil)
+			and (json or value == "" or string.match(value, "^%s") ~= nil) then
+			set_flow(out, flow)
+			flow = nil
+		end
+		if flow ~= nil then
+			local part = uncommented(line)
+			local close = flow_close(part, 1)
+			if close ~= nil then
+				if close > 1 then table.insert(flow.parts, string.sub(part, 1, close - 1)) end
+				set_flow(out, flow)
+				flow = nil
+			elseif part ~= "" then
+				table.insert(flow.parts, part)
+			end
+			continue
+		end
+		if block ~= nil then
+			if string.match(line, "^%s*$") ~= nil or string.match(line, "^%s*#") ~= nil then continue end
+			local item_spaces, item = string.match(line, "^( *)%-%s+(.*)$")
+			if item_spaces ~= nil and #item_spaces >= (root_indent :: number) and (block.item_indent == nil or #item_spaces == block.item_indent) then
+				block.item_indent = #item_spaces
+				add_chord(block.list, uncommented(item :: string))
+				if #block.list > 0 then (out :: any)[block.name] = block.list end
+				continue
+			end
+			block = nil
+		end
+		if indent == nil or key == nil or value == nil then continue end
+		if root_indent == nil then root_indent = #indent end
+		if #indent ~= root_indent then continue end
 		local name = if action ~= nil then ACTIONS[action] else nil
-		if name ~= nil and value ~= nil then
-			local found = chords(uncommented(value))
-			if #found > 0 then
-				(out :: any)[name] = found
+		if name ~= nil then
+			value = uncommented(value)
+			if json and string.sub(value, -1) == "," then value = trim(string.sub(value, 1, -2)) end
+			if value == "" then
+				block = { name = name, list = {} }
+			elseif string.sub(value, 1, 1) == "[" then
+				local close = flow_close(value, 2)
+				if close ~= nil then
+					set_binding(out, name, value, close)
+				else
+					local parts: { string } = { value }
+					flow = { name = name, parts = parts }
+				end
+			else
+				set_binding(out, name, value)
 			end
 		end
 	end
+	if flow ~= nil then set_flow(out, flow) end
 	return out
 end
 

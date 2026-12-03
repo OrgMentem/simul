@@ -48,7 +48,7 @@ export type Api = {
 	set: (value: string) -> (),
 	focus: (path: string?) -> (),
 	reveal: (paths: { string }) -> (),
-	rerender: () -> (),
+	rerender: (interest: any) -> (),
 	-- The fixture's catalogue in a sandbox (prototype/fixture.luau), else nil.
 	fixture: () -> { Model }?,
 }
@@ -61,6 +61,9 @@ local cat = {
 	loading = false,
 	failed = nil :: string?,
 }
+-- Keep open pickers interested across failures and later reads, without
+-- keeping a closed sheet or roster alive.
+local subscribers: { [Api]: any } = setmetatable({}, { __mode = "kv" })
 -- The model the row had before ← → turned it off (this VM only).
 local last_on: string? = nil
 
@@ -90,30 +93,33 @@ local function omp_bin(): string?
 	return if type(bin) == "string" and string.match(bin, "^/[^%c]+$") ~= nil then bin else nil
 end
 
--- Reads the catalogue again when it is missing or older than CATALOGUE_S,
--- and RETRY_S after a read that failed; `api.rerender` draws the row when it
--- arrives. One read at a time.
-function Pick.prefetch(api: Api, now: number)
+local function cooling(now: number): boolean
+	local retry_at = cat.retry_at
+	return retry_at ~= nil and retry_at > now and retry_at - now <= Pick.RETRY_S
+end
+
+function Pick.unwatch(api: Api)
+	subscribers[api] = nil
+end
+
+-- One read at a time. A failure uses RETRY_S instead of CATALOGUE_S, even
+-- when the cache still holds an older list.
+function Pick.prefetch(api: Api, now: number, interest: any?)
+	subscribers[api] = interest or true
 	local fixture = api.fixture()
 	if fixture ~= nil then
-		cat.list, cat.at, cat.failed = fixture, now, nil
+		cat.list, cat.at, cat.retry_at, cat.failed = fixture, now, nil, nil
 		return
 	end
-	if cat.loading then
-		return
-	end
-	-- After a failed read, only RETRY_S counts: the time of an older good
-	-- read says nothing about when to try again.
+	if cat.loading then return end
 	if cat.retry_at ~= nil then
-		local wait = cat.retry_at - now
-		if wait > 0 and wait <= Pick.RETRY_S then
-			return
-		end
+		if cooling(now) then return end
 	elseif cat.at ~= nil and now - cat.at >= 0 and now - cat.at < Pick.CATALOGUE_S then
 		return
 	end
 	local bin = omp_bin()
 	if bin == nil then
+		cat.retry_at = now + Pick.RETRY_S
 		cat.failed = "Cannot find omp"
 		return
 	end
@@ -128,10 +134,11 @@ function Pick.prefetch(api: Api, now: number)
 		else
 			cat.list, cat.at, cat.retry_at, cat.failed = list, os.time(), nil, nil
 		end
-		api.rerender()
+		for picker, target in subscribers do picker.rerender(target) end
 	end)
 	if not started then
 		cat.loading = false
+		cat.retry_at = now + Pick.RETRY_S
 		cat.failed = "Cannot start omp models"
 		tern.log.warn("simul: cannot read omp's model catalogue", tostring(err))
 	end
@@ -140,6 +147,7 @@ end
 -- For tests: put a catalogue in place.
 function Pick.use(list: { Model }?, at: number?)
 	cat.list, cat.at, cat.retry_at, cat.loading, cat.failed = list, at, nil, false, nil
+	table.clear(subscribers)
 end
 
 -- The catalogue as read so far: the list (nil until read), whether a read
@@ -275,7 +283,7 @@ function Pick.begin(sheet: any, row: number, api: Api)
 	sheet.sel = row
 	sheet.field = Pick.FIELD
 	sheet.pick = { buf = { text = "", cursor = 0 }, cur = 1, rows = {}, more = 0 }
-	Pick.prefetch(api, os.time())
+	Pick.prefetch(api, os.time(), sheet)
 	api.focus(Pick.editor_path(row))
 	api.reveal({ Pick.row_path(row) .. ".list" })
 end
@@ -317,7 +325,7 @@ function Pick.key(sheet: any, key: any, api: Api, copy: (text: string) -> ()): b
 	end
 	-- A sheet restored after a reload keeps its typing but not this VM's
 	-- catalogue: the first key reads it again.
-	Pick.prefetch(api, os.time())
+	if key.name ~= "escape" then Pick.prefetch(api, os.time(), sheet) end
 	local plain = not key.alt and not key.ctrl and not key.meta
 	if plain and (key.name == "up" or key.name == "down") then
 		e.cur = math.clamp(e.cur + (if key.name == "up" then -1 else 1), 1, math.max(1, #e.rows))

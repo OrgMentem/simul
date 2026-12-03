@@ -2540,6 +2540,7 @@ local function publish_blocks()
 		else
 			tern.log.warn("simul roster:", string.format("roster %d left the registry: a window reported it closed at %d (init %d)", pane, closed_at or 0, roster.opened_at))
 			rosters[pane] = nil
+			require("./lib/model_pick").unwatch((roster :: any).mp_api)
 			Past.want(pane, nil)
 			Layers.want(pane, nil)
 		end
@@ -3378,7 +3379,7 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		ui.sheet = Route.sheet(kind)
 		if kind == "settings" then
 			-- omp's model catalogue loads while the sheet opens (lib/model_pick.luau).
-			require("./lib/model_pick").prefetch((roster :: any).mp_api, os.time())
+			require("./lib/model_pick").prefetch((roster :: any).mp_api, os.time(), ui.sheet)
 		end
 	end
 end
@@ -7043,15 +7044,22 @@ tern.block.define("roster", {
 	features = { "edit" },
 	init = function(cx: BlockCx, _args: { string }, saved: any): Roster
 		local roster = new_roster(cx, saved)
+		local pane = cx.pane
 		-- What lib/model_pick.luau needs of this file (the classifier model row).
 		;(roster :: any).mp_api = {
 			set = function(v: string) toggle_setting(roster, "classify_model", v) end,
 			focus = function(path: string?) queue_frame(roster, if path ~= nil then { path } else nil, path or "main.app") end,
 			reveal = function(paths: { string }) queue_frame(roster, paths, nil, "nearest") end,
-			rerender = function() pcall(function() roster.cx:render() end) end,
+			rerender = function(interest: any)
+				local sheet = roster.ui.sheet
+				if rosters[pane] == roster and not roster.excess and sheet ~= nil
+					and (if sheet.kind == "settings" then sheet == interest elseif sheet.kind == "new" then Route.extra(sheet).mpick == interest else false) then
+					pcall(function() roster.cx:render() end)
+				end
+			end,
 			fixture = function() return if fixture.enabled then fixture.models else nil end,
 		}
-		rosters[cx.pane] = roster
+		rosters[pane] = roster
 		-- Long pasted texts go to files in this user's own folder: learn its path now.
 		pcall(function()
 			require("./lib/pastes").start(tern.process.run, tern.plugin.dir .. "/tools/private-dir.sh")
@@ -7216,7 +7224,7 @@ tern.block.define("roster", {
 		-- so ⎋ is not taken for it.
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
 		local move = require("./lib/v_move")
-		local layer = move.sheet(ctx, SphereView.home, move.owner(roster)) or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx)
+		local layer = move.sheet(ctx, SphereView.home, move.owner(roster)) or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx, (roster :: any).mp_api)
 		local spheres = SphereView.mode.get(ui)
 		if spheres and layer == nil then layer = SphereView.layer(spheres, ctx) end
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
@@ -7334,7 +7342,7 @@ tern.block.define("roster", {
 			return true
 		end
 		-- The new-agent model picker has every key while it is open.
-		if require("./lib/new_model_pick").key(roster, key, function(p: string) queue_frame(roster, nil, p) end) then
+		if require("./lib/new_model_pick").key(roster, key, function(p: string) queue_frame(roster, nil, p) end, (roster :: any).mp_api) then
 			cx:render()
 			return true
 		end
@@ -7489,7 +7497,7 @@ tern.block.define("roster", {
 			cx:render()
 			return
 		end
-		if require("./lib/new_model_pick").event(roster, ev, function(p: string) queue_frame(roster, nil, p) end) then
+		if require("./lib/new_model_pick").event(roster, ev, function(p: string) queue_frame(roster, nil, p) end, (roster :: any).mp_api) then
 			cx:render()
 			return
 		end

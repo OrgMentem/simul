@@ -157,12 +157,12 @@ local function seed(api: any): any?
 	local models: { [string]: Model } = {}
 	local count = 0
 	for key, row in raw.models do
-		if not selector(key) or type(row) ~= "table" then return nil end
-		local value = model(row, row.window, row.long, key)
-		if value == nil then return nil end
-		models[key] = value
 		count += 1
 		if count > Catalog.MAX_MODELS then return nil end
+		if not selector(key) or type(row) ~= "table" then continue end
+		local value = model(row, row.window, row.long, key)
+		if value == nil then continue end
+		models[key] = value
 	end
 	local value = { at = raw.at, models = models }
 	local encoded, text = pcall(api.json.encode, value)

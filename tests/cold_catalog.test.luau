@@ -191,6 +191,39 @@ do
 end
 
 do
+	local good = { at = NOW - 100, models = {
+		["p/default"] = parsed.models["p/default"],
+		["p/bad-row"] = "bad",
+		["p/bad-price"] = { window = 1000, cost = { input = -1 } },
+		["bad selector"] = parsed.models["p/smol"],
+	} }
+	local h = harness({ [Catalog.KEY] = good })
+	local fresh = priced("slow")
+	fresh.models["p/default"] = nil
+	h.tick(NOW, { feed("default"), fresh })
+	local models = h.value().models
+	check("a corrupt stored row does not lose an older writer's prices on reload (simul-9b891df3c7d34265)",
+		count(models) == 2 and models["p/default"] ~= nil and models["p/default"].cost.input == 2
+		and models["p/slow"] ~= nil and models["p/slow"].cost.input == 4)
+end
+
+do
+	local inspected = 0
+	local invalid = setmetatable({}, { __index = function(_, key)
+		if key == "window" then inspected += 1 end
+		return nil
+	end })
+	local models = { ["p/default"] = parsed.models["p/default"] }
+	for n = 1, 100 do models["p/bad-" .. n] = invalid end
+	local h = harness({ [Catalog.KEY] = { at = NOW - 100, models = models } })
+	local fresh = priced("slow")
+	fresh.models["p/default"] = nil
+	h.tick(NOW, { feed("default"), fresh })
+	check("invalid stored rows count toward the seed scan limit",
+		inspected <= Catalog.MAX_MODELS and h.value().models["p/default"] == nil, tostring(inspected))
+end
+
+do
 	local h = harness({ model_roles = ROLES })
 	local mixed_feed = priced("slow")
 	mixed_feed.models["p/bad"] = { name = "Bad", window = 0, cost = { input = 1, output = 1, cacheRead = 1, cacheWrite = 1 } }

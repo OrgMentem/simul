@@ -62,6 +62,57 @@ local function feed(text)
 	}
 end
 
+local function covered_model_picker(R)
+	local Fake = require("./fake_ui")
+	local NewPick = require("../../lib/new_model_pick")
+	local Pick = require("../../lib/model_pick")
+	local Move = require("../../lib/folder_move")
+	local Store = require("../../lib/store")
+	local now = 120
+	local clock = setmetatable({ time = function() return now end }, { __index = os })
+	for _, fn in { R.tick, NewPick.layer, Pick.prefetch } do getfenv(fn).os = clock end
+	local bin, starts = nil, 0
+	local get = Store.get
+	Store.get = function(api, key)
+		if key == C.VERSIONS_KEY then return { bin = bin } end
+		return get(api, key)
+	end
+	H.tern.process.run = function(argv, _, done)
+		if argv[2] == "models" then starts += 1
+		elseif done then done({ status = 0, stdout = "", stderr = "" }) end
+	end
+
+	local cx = table.clone(H.cx)
+	local roster = H.block.init(cx, {}, nil)
+	R.perform(roster, "sheet-new", "/work/ledger-app")
+	NewPick.open(roster, roster.mp_api, function() end)
+	local picker = Fake.by_key(H.block.view(roster, cx).layer, "mpick")
+	check("the open model picker shows the failed catalogue read", picker ~= nil and picker.p.state == "error")
+
+	H.values[Move.KEY] = { sheet = { owner = tostring(cx.pane), generation = "test",
+		from = "/work/ledger-app", to = "/work/archive/ledger-app" } }
+	local function view()
+		return H.block.view(roster, cx).layer
+	end
+	check("the folder move review covers the open picker",
+		Fake.find(view(), function(node) return Fake.has_class(node, "is-move-folder") end) ~= nil)
+	-- Settle the ordinary roster polls while the model read is in cooldown.
+	for _ = 1, 4 do R.tick() end
+
+	bin = "/fixture/omp"
+	now += Pick.RETRY_S
+	R.look(roster)
+	check("the covered roster has no other reason to render", not R.look(roster))
+	local renders = 0
+	cx.render = function()
+		renders += 1
+		view()
+	end
+	for _ = 1, 4 do R.tick() end
+	check("a due model retry under the folder move review does not redraw on ticks",
+		renders == 0 and starts == 0, tostring(renders) .. " renders, " .. tostring(starts) .. " reads")
+end
+
 function Cases.run(R)
 	local retries = #C.TIME.full_retry_s
 	local roster = R.init(H.cx, nil)
@@ -151,6 +202,7 @@ function Cases.run(R)
 	R.look(roster)
 	check("a full outbox refuses the retry", #text_records(roster) == 0)
 	check("a refused retry waits again, without a render at each look", quiet(R, roster) and #text_records(roster) == 0)
+	covered_model_picker(R)
 end
 
 return Cases

@@ -25,9 +25,89 @@ do
 	check("a YAML comment after a chord is no chord (simul-a51af5ff613f2480)",
 		table.concat(c.thinking, ",") == "shift+tab" and table.concat(c.model_next, ",") == "ctrl+p,alt+n" and c.model_prev[1] == "shift+ctrl+p")
 	local q = OmpKeys.parse("app.thinking.cycle: [shift+tab, alt+'] # a\napp.model.cycleForward: 'ctrl+p' # b")
-	check("a quote inside a chord opens no string; a quoted chord keeps its comment out",
-		#q.thinking == 2 and q.thinking[1] == "shift+tab" and table.find(q.thinking, "a") == nil and table.concat(q.model_next, ",") == "ctrl+p",
+	check("a quote inside a bare chord does not swallow the comment or become a binding",
+		table.concat(q.thinking, ",") == "shift+tab" and table.concat(q.model_next, ",") == "ctrl+p",
 		table.concat(q.thinking, ","))
+end
+
+do
+	local b = OmpKeys.parse([[
+app.model.cycleForward: # alternative shortcuts
+  - Ctrl+N # first choice
+
+# This comment does not end the list.
+  - 'alt+n'
+app.model.selectTemporary:
+  - alt+m
+app.model.cycleBackward:
+app.thinking.cycle:
+- "Ctrl+T" # a YAML sequence can also start at the key's indentation
+]])
+	check("YAML block lists use each action's chords in order (simul-972f2b908868c4a8)",
+		table.concat(b.model_next, ",") == "ctrl+n,alt+n" and table.concat(b.model_prev, ",") == "shift+ctrl+p"
+		and table.concat(b.thinking, ",") == "ctrl+t",
+		table.concat(b.model_next, ",") .. " / " .. table.concat(b.model_prev, ",") .. " / " .. table.concat(b.thinking, ","))
+end
+
+do
+	local b = OmpKeys.parse([[
+app.model.cycleForward:
+  - 'Alt+/' # slash
+  - "Ctrl+n Ctrl+p" # one invalid chord, not two valid ones
+  - "Alt+,"
+]])
+	check("block items keep punctuation and do not split into multiple chords",
+		table.concat(b.model_next, " ") == "alt+/ alt+," and OmpKeys.any(b.model_next, key("/", { alt = true })),
+		table.concat(b.model_next, " "))
+	local nested = OmpKeys.parse([[
+keybindings:
+  app.model.cycleForward:
+    - Ctrl+N
+  app.model.cycleBackward: [Alt+O]
+app.thinking.cycle: "Ctrl+t"
+]])
+	check("only top-level bindings override the defaults",
+		table.concat(nested.model_next, " ") == "ctrl+p" and table.concat(nested.model_prev, " ") == "shift+ctrl+p"
+		and table.concat(nested.thinking, " ") == "ctrl+t",
+		table.concat(nested.model_next, " ") .. " / " .. table.concat(nested.model_prev, " "))
+end
+
+do
+	local b = OmpKeys.parse([[
+app.model.cycleForward: [Ctrl+N, # first choice
+  'Alt+]', # this bracket is part of the chord
+  Alt+N
+] # end: all alternatives
+app.thinking.cycle: Ctrl+t
+]])
+	check("a multiline YAML flow list keeps all chords through its closing bracket",
+		table.concat(b.model_next, " ") == "ctrl+n alt+] alt+n" and b.thinking[1] == "ctrl+t",
+		table.concat(b.model_next, " "))
+end
+
+do
+	local b = OmpKeys.parse([[
+app.model.cycleForward: [Ctrl+N,
+app.thinking.cycle: [Ctrl+T, Alt+T]
+]])
+	check("an unclosed flow list does not consume the next action",
+		table.concat(b.model_next, " ") == "ctrl+n" and table.concat(b.thinking, " ") == "ctrl+t alt+t",
+		table.concat(b.model_next, " ") .. " / " .. table.concat(b.thinking, " "))
+end
+
+do
+	local b = OmpKeys.parse("app.model.cycleForward: [Ctrl+N,")
+	check("an unclosed flow list at EOF keeps its complete chord",
+		table.concat(b.model_next, " ") == "ctrl+n", table.concat(b.model_next, " "))
+	local partial = OmpKeys.parse("app.model.cycleForward: [Ctrl+N,\n  Alt+N,\n  'Ctrl+T")
+	check("an unclosed flow list keeps complete continuation items, not a partial quoted chord",
+		table.concat(partial.model_next, " ") == "ctrl+n alt+n", table.concat(partial.model_next, " "))
+	local double = OmpKeys.parse([=[app.model.cycleForward: ["Ctrl+N\"]=])
+	check("an escaped double quote does not end a chord",
+		table.concat(double.model_next, " ") == "ctrl+p", table.concat(double.model_next, " "))
+	local single = OmpKeys.parse("app.model.cycleForward: ['Ctrl+N''")
+	check("a doubled single quote does not end a chord",
+		table.concat(single.model_next, " ") == "ctrl+p", table.concat(single.model_next, " "))
 end
 
 -- Matching Tern key events.

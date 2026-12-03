@@ -40,8 +40,8 @@ local function provider(selector: string): string
 	return string.match(selector, "^([^/]+)/") or "omp"
 end
 
--- The rows for the search: ids in order with group headers, and the items.
-local function rows(sheet: any): ({ any }, { any }, { string })
+-- The visible ids in order. Only the layer needs the rendered items and headers.
+local function rows(sheet: any, list: { Pick.Model }?, render: boolean?): ({ string }, { any }?, { any }?)
 	local words: { string } = {}
 	for word in string.gmatch(string.lower(sheet.mpick.query.text), "%S+") do
 		table.insert(words, word)
@@ -52,36 +52,35 @@ local function rows(sheet: any): ({ any }, { any }, { string })
 		end
 		return true
 	end
-	local items: { any } = {}
-	local order: { any } = {}
+	local items: { any }? = if render then {} else nil
+	local order: { any }? = if render then {} else nil
 	local ids: { string } = {}
-	local roles: { any } = {}
 	for _, r in Pick.roles(sheet.model_roles) do
 		local role, selector = r[1], r[2]
 		local set = string.find(selector, "/", 1, true) ~= nil
 		if hit(string.lower(role .. " " .. selector)) and (set or role == "default") then
 			local id = "@" .. role
-			table.insert(roles, id)
-			table.insert(items, {
-				id = id,
-				label = { { t = role } },
-				detail = { { t = if set then StartOptions.short_name(selector) else "omp's default" } },
-				mark = { text = provider(selector), icon = "provider:" .. provider(selector) },
-			})
-		end
-	end
-	if #roles > 0 then
-		table.insert(order, { group = "roles", label = "Roles", count = #roles })
-		for _, id in roles do
-			table.insert(order, id)
 			table.insert(ids, id)
+			if items ~= nil then
+				local p = provider(selector)
+				table.insert(items, {
+					id = id,
+					label = { { t = role } },
+					detail = { { t = if set then StartOptions.short_name(selector) else "omp's default" } },
+					mark = { text = p, icon = "provider:" .. p },
+				})
+			end
 		end
 	end
-	local list = Pick.catalogue()
+	if order ~= nil and #ids > 0 then
+		table.insert(order, { group = "roles", label = "Roles", count = #ids })
+		for _, id in ids do table.insert(order, id) end
+	end
+	if list == nil then return ids, items, order end
 	local groups: { string } = {}
 	local by: { [string]: { any } } = {}
 	local shown = 0
-	for _, m in list or {} do
+	for _, m in list do
 		if shown >= CAP then break end
 		if hit(m.hay) then
 			shown += 1
@@ -94,19 +93,36 @@ local function rows(sheet: any): ({ any }, { any }, { string })
 		end
 	end
 	for _, p in groups do
-		table.insert(order, { group = "p:" .. p, label = p, count = #by[p] })
+		if order ~= nil then table.insert(order, { group = "p:" .. p, label = p, count = #by[p] }) end
 		for _, m in by[p] do
-			table.insert(items, {
-				id = m.selector,
-				label = { { t = m.name } },
-				detail = { { t = string.match(m.selector, "/(.+)$") or m.selector } },
-				mark = { text = p, icon = "provider:" .. p },
-			})
-			table.insert(order, m.selector)
+			if items ~= nil then
+				table.insert(items, {
+					id = m.selector,
+					label = { { t = m.name } },
+					detail = { { t = string.match(m.selector, "/(.+)$") or m.selector } },
+					mark = { text = p, icon = "provider:" .. p },
+				})
+			end
+			if order ~= nil then table.insert(order, m.selector) end
 			table.insert(ids, m.selector)
 		end
 	end
-	return items, order, ids
+	return ids, items, order
+end
+
+-- The saved choice can refer to a model that has not loaded. It remains a
+-- preference until a visible row can take the selection.
+local function active_id(saved: string?, ids: { string }, list: { Pick.Model }?): string?
+	if saved ~= nil then
+		if table.find(ids, saved) ~= nil then return saved end
+		if list == nil and string.find(saved, "/", 1, true) ~= nil then return nil end
+	end
+	return ids[1]
+end
+
+local function active_row(sheet: any): string?
+	local list = Pick.catalogue()
+	return active_id(sheet.mpick.sel, rows(sheet, list), list)
 end
 
 local function current_id(sheet: any): string
@@ -114,32 +130,35 @@ local function current_id(sheet: any): string
 	return if string.find(model, "/", 1, true) ~= nil then model else "@" .. model
 end
 
-function M.open(roster: any, api: any, focus: (string) -> ())
+function M.open(roster: any, api: Pick.Api, focus: (string) -> ())
 	local sheet = sheet_of(roster)
 	if sheet == nil then return end
-	Pick.prefetch(api, os.time())
 	sheet.mpick = { query = { text = "", cursor = 0 }, sel = current_id(sheet) }
+	Pick.prefetch(api, os.time(), sheet.mpick)
 	focus("main.app")
 end
 
-local function close(sheet: any, focus: (string) -> ())
+local function close(sheet: any, focus: (string) -> (), api: Pick.Api)
 	sheet.mpick = nil
+	Pick.unwatch(api)
 	focus("main.app.new.body.prompt.editor")
 end
 
-local function choose(sheet: any, id: string, focus: (string) -> ())
+local function choose(sheet: any, id: string, focus: (string) -> (), api: Pick.Api)
 	sheet.options.model = if string.sub(id, 1, 1) == "@" then string.sub(id, 2) else id
-	close(sheet, focus)
+	close(sheet, focus, api)
 end
 
 -- The layer: the picker over the whole block, or nil.
-function M.layer(ctx: any): any?
+function M.layer(ctx: any, api: Pick.Api): any?
 	local sheet = ctx.ui.sheet
 	if sheet == nil or sheet.kind ~= "new" or sheet.mpick == nil then return nil end
-	local items, order, ids = rows(sheet)
 	local p = sheet.mpick
-	if table.find(ids, p.sel) == nil then p.sel = ids[1] end
+	-- A restored sheet did not call open in this VM. Join before drawing;
+	-- prefetch starts a read only when the cache and retry delay allow it.
+	Pick.prefetch(api, os.time(), p)
 	local list, loading, failed = Pick.catalogue()
+	local ids, items, order = rows(sheet, list, true)
 	return U.node("col", nil, { U.node("picker", {
 		key = "mpick",
 		role = "simul.mpick",
@@ -157,7 +176,7 @@ function M.layer(ctx: any): any?
 		total = if list ~= nil then #list + #Pick.roles(sheet.model_roles) else nil,
 		items = items,
 		order = order,
-		selected = p.sel,
+		selected = active_id(p.sel, ids, list),
 		current = { current_id(sheet) },
 		actions = {
 			{ id = "close", label = "Cancel", keys = { "esc" } },
@@ -167,14 +186,21 @@ function M.layer(ctx: any): any?
 end
 
 -- Keys while the picker is open: the search, ↑ ↓, ⏎ and esc. True when used.
-function M.key(roster: any, key: any, focus: (string) -> ()): boolean
+function M.key(roster: any, key: any, focus: (string) -> (), api: Pick.Api): boolean
 	local sheet = sheet_of(roster)
 	if sheet == nil or sheet.mpick == nil or type(key) ~= "table" then return false end
+	if key.name == "escape" then
+		close(sheet, focus, api)
+		return true
+	end
 	local p = sheet.mpick
+	if key.name ~= "enter" then Pick.prefetch(api, os.time(), p) end
 	local plain = not key.alt and not key.ctrl and not key.meta
 	if plain and (key.name == "up" or key.name == "down") then
-		local _, _, ids = rows(sheet)
-		local at = table.find(ids, p.sel) or 1
+		local list = Pick.catalogue()
+		local ids = rows(sheet, list)
+		local selected = active_id(p.sel, ids, list)
+		local at = if selected ~= nil then table.find(ids, selected) or 1 else 1
 		at = math.clamp(at + (if key.name == "up" then -1 else 1), 1, math.max(1, #ids))
 		p.sel = ids[at]
 		return true
@@ -182,31 +208,31 @@ function M.key(roster: any, key: any, focus: (string) -> ()): boolean
 	if plain and key.name == "tab" then return true end
 	local result = (TextEdit.key :: any)(p.query, key, false)
 	if result == "submit" then
-		if p.sel ~= nil then choose(sheet, p.sel, focus) else close(sheet, focus) end
-	elseif result == "cancel" then
-		close(sheet, focus)
-	elseif result == "changed" then
-		local _, _, ids = rows(sheet)
-		p.sel = ids[1]
+		local selected = active_row(sheet)
+		if selected ~= nil then choose(sheet, selected, focus, api) else close(sheet, focus, api) end
+	elseif result == "changed" or result == "cut" then
+		p.sel = nil
 	end
 	-- Every other key stays with the open picker.
 	return true
 end
 
 -- The picker's pointer events. True when used.
-function M.event(roster: any, ev: any, focus: (string) -> ()): boolean
+function M.event(roster: any, ev: any, focus: (string) -> (), api: Pick.Api): boolean
 	local sheet = sheet_of(roster)
 	if sheet == nil or sheet.mpick == nil or string.find(ev.id or "", "mpick", 1, true) == nil then return false end
 	local p = sheet.mpick
 	local item = if type(ev.item) == "table" then ev.item.id elseif type(ev.item) == "string" then ev.item else nil
-	if ev.ev == "select" and item ~= nil then
-		p.sel = item
-	elseif ev.ev == "activate" and item ~= nil then
-		choose(sheet, item, focus)
-	elseif ev.ev == "action" and ev.act == "pick" and p.sel ~= nil then
-		choose(sheet, p.sel, focus)
+	if ev.ev == "select" or ev.ev == "activate" then
+		local list = Pick.catalogue()
+		if item ~= nil and table.find(rows(sheet, list), item) ~= nil then
+			if ev.ev == "select" then p.sel = item else choose(sheet, item, focus, api) end
+		end
+	elseif ev.ev == "action" and ev.act == "pick" then
+		local selected = active_row(sheet)
+		if selected ~= nil then choose(sheet, selected, focus, api) end
 	elseif ev.ev == "action" and (ev.act == "close" or ev.act == "esc") then
-		close(sheet, focus)
+		close(sheet, focus, api)
 	elseif ev.ev == "action" and ev.act == "clear" then
 		p.query = { text = "", cursor = 0 }
 	end

@@ -1,5 +1,31 @@
 # Simul changelog
 
+## Changes in 0.325.1
+
+- **A typed answer stays yours.** Typing `yes`, `done` or `not now` as a
+  written answer no longer turns it into a preset that the request did not
+  offer. "Your call on the rest" still keeps a recommended answer.
+- **Every quoted request is marked.** When two requests quote the same
+  words, Simul marks each place in the reply, not only the first one.
+- **Form cards follow omp.** When the agent's pane changes a field that
+  you did not touch, the card shows the new value and its error. Your own
+  edits stay, a tap that changes nothing does not hold a field, and Review
+  keeps the answers from the other tabs. A closed card's header shows the
+  card's own answers.
+- **Two Tern windows no longer disturb each other.** With Simul open in
+  two windows, a form's tab move, an open fold in a card, the layer cursor
+  and the Health and Context checks in one window no longer change the
+  other window.
+- **Faster moves in cards by layer.** `j` and `k` no longer redraw the
+  whole view to find the next row.
+- **The model list comes back after a reload.** The model picker in the
+  new-agent form fills in again after Simul reloads and keeps your search
+  and choice. Enter picks only a model that the list shows.
+- **Stored model prices survive one bad entry.** One damaged entry no
+  longer drops all the stored model prices.
+- **omp keys written as YAML lists.** Simul reads omp key settings written
+  as a YAML list, with one key on each line or a list over several lines.
+
 ## Changes in 0.325.0
 
 - **Folder moves can update paths in layer providers.** The preview shows

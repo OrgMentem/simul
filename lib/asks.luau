@@ -442,6 +442,18 @@ function Asks.prefixes(items: { Item }): { [number]: string }
 	return out
 end
 
+-- The answer "Your call on all" writes for an unanswered request.
+local function bulk_pick(it: Item): string?
+	if it.rec ~= nil and it.answer == "choice" then
+		return "o" .. it.rec
+	elseif it.rec_yn ~= nil then
+		return it.rec_yn
+	elseif it.group == "decide" or it.group == "tell" then
+		return "call"
+	end
+	return nil
+end
+
 -- The field read back: the pick of each request whose line is there (words
 -- that are not one of the answers' are ones you wrote: `answer`, empty while
 -- you have not written them), your words on those lines, and your other
@@ -474,21 +486,34 @@ function Asks.read(items: { Item }, field: string): ({ [number]: string }, { [nu
 		if it ~= nil and head ~= nil then
 			local rest = string.sub(line, #head + 1)
 			local id = "answer"
-			for key, words in Asks.WORDS do
-				if rest ~= "" and words == rest then
-					id = key
-				end
-			end
-			-- An option, the options of a several-answer line, or a problem
-			-- you describe.
+			-- Options take precedence over presets. Other text stays on
+			-- Write unless this request can produce that preset itself.
 			if rest ~= "" then
 				local k = if it.options ~= nil then table.find(it.options :: { string }, rest) else nil
 				if it.answer == "several" and Asks.members(it, rest) ~= nil then
 					id = "set"
 				elseif k ~= nil then
 					id = "o" .. k
-				elseif string.sub(rest, 1, #Asks.WORDS.fails) == Asks.WORDS.fails then
+				elseif it.group == "step" and starts(rest, Asks.WORDS.fails) then
 					id = "fails"
+				elseif ASK[it.group] and it.answer == "yes_no" and (rest == Asks.WORDS.yes or rest == Asks.WORDS.no) then
+					id = if rest == Asks.WORDS.yes then "yes" else "no"
+				else
+					for key, words in Asks.WORDS do
+						if words == rest and key ~= "fails" then
+							if ASK[it.group] and key == bulk_pick(it) then
+								id = key
+								break
+							end
+							for _, choice in Asks.choices(it) do
+								if choice.id == key then
+									id = key
+									break
+								end
+							end
+							break
+						end
+					end
 				end
 			end
 			picks[it.n], typed[it.n] = id, rest
@@ -658,6 +683,83 @@ local function starts_block(line: string): boolean
 		or string.match(line, "^%s*[%-%*+]%s") ~= nil or string.match(line, "^%s*%d+[%.%)]%s") ~= nil
 end
 
+local function quote_end(line: string, at: number): number?
+	local _, stop = string.find(line, "^[ \t]*>[ \t]?", at)
+	return stop
+end
+
+-- The first byte after Markdown's consecutive quote markers.
+local function quote_body(line: string): number
+	local at = 1
+	while true do
+		local stop = quote_end(line, at)
+		if stop == nil then
+			return at
+		end
+		at = stop + 1
+	end
+end
+
+local function list_lead(line: string, at: number): string?
+	return string.match(line, "^([ \t]*[%-%*+][ \t]+)", at) or string.match(line, "^([ \t]*%d+[%.%)][ \t]+)", at)
+end
+
+local function fence_run(line: string, at: number): string?
+	local _, stop, backticks = string.find(line, "^[ \t]*(```+)", at)
+	if stop ~= nil then
+		-- A backtick fence's info string cannot contain backticks.
+		return if string.find(line, "`", stop + 1, true) == nil then backticks else nil
+	end
+	return string.match(line, "^[ \t]*(~~~+)", at)
+end
+
+-- Each container is a quote (0) or the width of a list marker and its
+-- padding. Its later lines need a quote marker or that much indentation.
+local function open_fence(line: string): (string?, { number }?)
+	if string.find(line, "```", 1, true) == nil and string.find(line, "~~~", 1, true) == nil then
+		return nil, nil
+	end
+	local at, containers = 1, nil :: { number }?
+	while true do
+		local stop = quote_end(line, at)
+		if stop ~= nil then
+			containers = containers or {}
+			table.insert(containers, 0)
+			at = stop + 1
+		else
+			local lead = list_lead(line, at)
+			if lead == nil then
+				return fence_run(line, at), containers
+			end
+			containers = containers or {}
+			table.insert(containers, #lead)
+			at += #lead
+		end
+	end
+end
+
+local function fence_body(line: string, containers: { number }?): number?
+	local at = 1
+	if containers ~= nil then
+		for _, width in containers do
+			if width == 0 then
+				local stop = quote_end(line, at)
+				if stop == nil then
+					return nil
+				end
+				at = stop + 1
+			else
+				local content = string.match(line, "^[ \t]*()", at) :: number
+				if content <= #line and content - at < width then
+					return nil
+				end
+				at = math.min(at + width, content)
+			end
+		end
+	end
+	return at
+end
+
 -- The reply's blocks: runs of lines between blank lines (a fenced code
 -- block whole), each with its first and last byte. A table is a block of its
 -- own, the lines before it in another: GFM lets a table's header row end a
@@ -670,6 +772,7 @@ function Asks.blocks(text: string): { Block }
 	local out: { Block } = {}
 	local start: number?, stop = nil, 0
 	local fence: string? = nil
+	local fence_containers: { number }? = nil
 	local code, tbl = false, false
 	local function close()
 		if start ~= nil then
@@ -682,32 +785,45 @@ function Asks.blocks(text: string): { Block }
 		local row = lines[i]
 		local line = row.line
 		local blank = string.match(line, "^%s*$") ~= nil
-		if tbl and (blank or starts_block(line)) then
-			close()
-		end
-		if tbl then
-			stop = row.e
-		elseif blank and fence == nil then
-			close()
-		elseif fence == nil and i < #lines and string.find(line, "|", 1, true) ~= nil
-			and #Asks.cells(text, row.s, row.e) == #(delimiter(text, lines[i + 1].s, lines[i + 1].e) or {}) then
-			close()
-			start, stop, tbl = row.s, lines[i + 1].e, true
-			i += 1
-		else
-			if start == nil then
-				start = row.s
-			end
-			stop = row.e
-			-- A fence opens with three or more ` or ~, and closes with a run of
-			-- the same character at least as long and nothing after it.
-			local run = string.match(line, "^%s*(```+)") or string.match(line, "^%s*(~~~+)")
-			if run ~= nil then
-				if fence == nil then
-					fence, code = run, true
-				elseif string.sub(run, 1, 1) == string.sub(fence :: string, 1, 1) and #run >= #(fence :: string) and string.match(line, "^%s*[`~]+%s*$") ~= nil then
+		local kept = false
+		if fence ~= nil then
+			local body = fence_body(line, fence_containers)
+			if body == nil then
+				-- A quote or list can end an unclosed fence.
+				fence = nil
+				close()
+			else
+				stop = row.e
+				kept = true
+				local run = fence_run(line, body)
+				if run ~= nil and #run >= #fence and string.byte(run) == string.byte(fence)
+					and string.match(line, "^[ \t]*" .. run .. "[ \t\r]*$", body) ~= nil then
 					fence = nil
+					close()
 				end
+			end
+		end
+		if not kept then
+			local run, containers = open_fence(line)
+			if tbl and (blank or starts_block(line)) then
+				close()
+			end
+			if tbl then
+				stop = row.e
+			elseif run ~= nil then
+				close()
+				start, stop, code = row.s, row.e, true
+				fence, fence_containers = run, containers
+			elseif blank then
+				close()
+			elseif i < #lines and string.find(line, "|", 1, true) ~= nil
+				and #Asks.cells(text, row.s, row.e) == #(delimiter(text, lines[i + 1].s, lines[i + 1].e) or {}) then
+				close()
+				start, stop, tbl = row.s, lines[i + 1].e, true
+				i += 1
+			else
+				start = start or row.s
+				stop = row.e
 			end
 		end
 		i += 1
@@ -716,61 +832,93 @@ function Asks.blocks(text: string): { Block }
 	return out
 end
 
--- Where the reply holds each request's quote, word for word, outside code;
--- a quote that overlaps an earlier one is left out. Nil when none is found.
+type Match = { n: number, s: number, e: number, bold: boolean }
+
+-- Where the reply holds each request's quote, word for word, outside code.
+-- Repeated quotes take successive non-overlapping spans. Nil when none fits.
 -- Only the blocks that hold a mark become lines (a list keeps one line per
 -- item, its marker dropped; a heading loses its #s) or, for a table, rows of
 -- cells; the rest stays markdown, in the parts between.
 function Asks.layout(items: { Item }, text: string): Layout?
 	local blocks = Asks.blocks(text)
-	local found: { { n: number, s: number, e: number } } = {}
+	local found: { Match } = {}
 	local asks: { [number]: boolean } = {}
+	local next_quote: { [string]: number } = {}
 	for _, it in items do
 		asks[it.n] = ASK[it.group]
-		local s, e = nil :: number?, nil :: number?
-		if it.quote ~= "" then
-			s, e = string.find(text, it.quote, 1, true)
+		local quote = it.quote
+		if quote == "" then
+			continue
 		end
-		if s ~= nil and e ~= nil then
-			local ok = true
+		local from, bi = next_quote[quote] or 1, 1
+		local table_safe: boolean? = nil
+		while from <= #text do
+			local s, e = string.find(text, quote, from, true)
+			if s == nil or e == nil then
+				from = #text + 1
+				break
+			end
+			from = s + 1
+			while blocks[bi] ~= nil and s > blocks[bi].e do
+				bi += 1
+			end
+			local b = blocks[bi]
+			if b == nil then
+				from = #text + 1
+				break
+			elseif b.code then
+				from = b.e + 1
+				continue
+			elseif s < b.s or e > b.e then
+				continue
+			end
+			-- A table mark fits in one cell, not across a row or a pipe.
+			if b.table then
+				if table_safe == nil then
+					table_safe = string.find(quote, "\n", 1, true) == nil and string.find(" " .. quote, "[^\\]|") == nil
+				end
+				if not table_safe then
+					from = b.e + 1
+					continue
+				end
+			end
+			local overlaps = false
 			for _, f in found do
 				if s <= f.e and e >= f.s then
-					ok = false
+					overlaps = true
+					from = math.max(from, f.e + 1)
 				end
 			end
-			-- In one block that is not code; in a table, in one cell.
-			local inside = false
-			local quote = string.sub(text, s :: number, e :: number)
-			for _, b in blocks do
-				if s >= b.s and e <= b.e and not b.code
-					and not (b.table and (string.find(quote, "\n", 1, true) ~= nil or string.find(" " .. quote, "[^\\]|") ~= nil)) then
-					inside = true
-				end
-			end
-			if ok and inside then
-				-- A quote that is the whole of a bold run ("**Your
-				-- decision:**") takes its stars, so the run stays bold and no
-				-- stray ** shows.
-				local fs, fe = s :: number, e :: number
-				if string.sub(text, fs - 2, fs - 1) == "**" and string.sub(text, fe + 1, fe + 2) == "**" then
-					fs, fe = fs - 2, fe + 2
-				end
-				table.insert(found, { n = it.n, s = fs, e = fe })
+			if not overlaps then
+				local bold = s - 2 >= b.s and e + 2 <= b.e
+					and string.sub(text, s - 2, s - 1) == "**" and string.sub(text, e + 1, e + 2) == "**"
+				table.insert(found, { n = it.n, s = s, e = e, bold = bold })
+				from = e + 1
+				break
 			end
 		end
+		next_quote[quote] = from
 	end
 	if #found == 0 then
 		return nil
 	end
-	table.sort(found, function(a: { n: number, s: number, e: number }, b: { n: number, s: number, e: number }): boolean
+	table.sort(found, function(a: Match, b: Match): boolean
 		return a.s < b.s
 	end)
+	-- Keep whole bold runs together only when the stars do not cover
+	-- another mark. Match every exact quote before borrowing any stars.
+	for i, f in found do
+		local prev, next_mark = found[i - 1], found[i + 1]
+		if f.bold and (prev == nil or prev.e < f.s - 2) and (next_mark == nil or next_mark.s > f.e + 2) then
+			f.s, f.e = f.s - 2, f.e + 2
+		end
+	end
 	local out: Layout = { parts = {}, paths = {}, order = {} }
-	local md: { string } = {}
+	local md_start, md_stop = nil :: number?, 0
 	local function flush(key: string)
-		if #md > 0 then
-			table.insert(out.parts, { key = key, md = table.concat(md, "\n\n") })
-			md = {}
+		if md_start ~= nil then
+			table.insert(out.parts, { key = key, md = string.sub(text, md_start, md_stop) })
+			md_start = nil
 		end
 	end
 	-- Bytes s to e of the reply as runs, line breaks as spaces.
@@ -803,7 +951,7 @@ function Asks.layout(items: { Item }, text: string): Layout?
 			end
 		end
 		if not marked then
-			table.insert(md, string.sub(text, b.s, b.e))
+			md_start, md_stop = md_start or b.s, b.e
 		elseif b.table then
 			-- Its rows as cells of runs; the header row, the delimiter row
 			-- (each column's alignment), then the body rows.
@@ -846,19 +994,16 @@ function Asks.layout(items: { Item }, text: string): Layout?
 			local rows: { { s: number, e: number, line: string } } = {}
 			for ls, raw, le in string.gmatch(body .. "\n", "()([^\n]*)()\n") do
 				local line = raw :: string
-				if string.match(line, "^%s*>") == nil then
+				if quote_end(line, 1) == nil then
 					quoted = false
 				end
 				table.insert(rows, { s = b.s + (ls :: number) - 1, e = b.s + (le :: number) - 2, line = line })
 			end
 			if quoted then
 				for _, row in rows do
-					local prefix = string.match(row.line, "^%s*>%s?") :: string
-					while prefix ~= nil do
-						row.s += #prefix
-						row.line = string.sub(row.line, #prefix + 1)
-						prefix = string.match(row.line, "^%s*>%s?") :: string
-					end
+					local at = quote_body(row.line)
+					row.s += at - 1
+					row.line = string.sub(row.line, at)
 				end
 			end
 			local function lead_of(line: string): string?
@@ -1110,12 +1255,7 @@ function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: 
 		local answered = Asks.answered(picks, typed)
 		for _, it in items do
 			if ASK[it.group] and not answered[it.n] then
-				picks[it.n] = if it.group == "decide" or it.group == "tell" then "call" else nil
-				if it.rec ~= nil and it.answer == "choice" then
-					picks[it.n] = "o" .. it.rec
-				elseif it.rec_yn ~= nil then
-					picks[it.n] = it.rec_yn
-				end
+				picks[it.n] = bulk_pick(it)
 			end
 		end
 		ui.ask_pop = nil

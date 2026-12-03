@@ -192,6 +192,17 @@ check("ask-all: your call on every ask with no answer; the steps keep none, your
 	string.find(all.text, "1. Give the account name for the rules: user", 1, true) ~= nil
 		and string.find(all.text, "”: your call, go with what you recommend", 1, true) ~= nil and string.find(all.text, "you do it", 1, true) == nil
 		and string.find(all.text, "Restart", 1, true) == nil, all.text)
+do
+	local reply = "Can you confirm the source?\n\nPlease sign in."
+	local recommended = agent_of({ text = reply, reason = { kind = "asks", source = "classifier", requests = {
+		{ quote = "Can you confirm the source?", kind = "inform", need = "confirm the source", answer = "yes_no", recommended = "yes" },
+		{ quote = "Please sign in.", kind = "sign_in" },
+	} } })
+	local choice = Asks.act({ drafts = {} }, recommended, "ask-all", "7", "", reply)
+	local read = Asks.read(Asks.items(recommended), choice.text :: string)
+	check("ask-all: a recommended yes on an inform request keeps its answer identity",
+		choice.text == "1. Confirm the source: yes" and read[1] == "yes" and read[2] == nil, read[1])
+end
 
 -- The open card ------------------------------------------------------------------------
 
@@ -366,6 +377,17 @@ check("sep: when every usual separator is in an option, one no option holds",
 	end)())
 local opt = Asks.act(sui, shaped, "ask-pick", "7:1:o2", "", SHAPES)
 check("ask-pick: an option writes its words", opt.text == "1. Choose which option to build: 2. Release now" and (Asks.read(s, opt.text :: string))[1] == "o2", opt.text)
+do
+	local write_pick = Asks.act(sui, shaped, "ask-pick", "7:1:answer", "", SHAPES)
+	for _, words in { "later", "not now", "yes", "done", "problem: the build fails" } do
+		local field = (write_pick.text :: string) .. words
+		local read, written = Asks.read(s, field)
+		check("read: a choice without that preset keeps Write for " .. words, read[1] == "answer" and written[1] == words, read[1])
+	end
+	local options = table.clone(s[1])
+	options.options = { "yes", "no" }
+	check("read: a literal yes option stays an option", (Asks.read({ options }, "Choose which option to build: yes"))[1] == "o1")
+end
 local prob = Asks.act(sui, shaped, "ask-pick", "7:3:fails", "", SHAPES)
 check("ask-pick problem: writes problem: and the field takes the keys", prob.text == "Test it on the iPhone: problem: " and prob.focus and (Asks.read(s, (prob.text :: string) .. "the bar misses"))[3] == "fails", prob.text)
 check("ask-pick: an option the request has not is refused", next(Asks.act(sui, shaped, "ask-pick", "7:1:o9", "", SHAPES)) == nil)
@@ -466,6 +488,45 @@ local function marked_reply(text: string, quotes: { string }): (Asks.Layout?, an
 	local d = Reply.draft({ drafts = {}, gen = "g", counter = 0 } :: any, a, 100)
 	local c = { ui = { view = "agents", lane = "needs", cursor = {}, open = 7, drafts = { ["7"] = d }, gen = "g", counter = 0 }, settings = {}, now = 200, detail = { pane = 7, text = text } }
 	return Asks.layout(Asks.items(a), text), VAsks.reply(c :: any, a, "text")
+end
+do
+	local q = "Approve this change."
+	local repeated = "- " .. q .. "\n- **" .. q .. "**"
+	local duplicate, view = marked_reply(repeated, { q, q, q })
+	local second = Fake.by_key(view, "m2")
+	check("reply: repeated request quotes mark separate occurrences in reply order",
+		duplicate ~= nil and duplicate.paths[1] == ".b1.l1.m1" and duplicate.paths[2] == ".b1.l2.m2"
+		and table.concat(duplicate.order, ",") == "1,2" and duplicate.paths[3] == nil
+		and second ~= nil and Fake.act(second) == "ask-open=7:2" and string.find(Fake.text(second), q, 1, true) ~= nil)
+	local with_code = marked_reply("```\n" .. q .. "\n```\n\n" .. repeated, { q, q })
+	check("layout: a fenced copy does not consume an occurrence of a repeated quote",
+		with_code ~= nil and with_code.paths[1] == ".b2.l1.m1" and with_code.paths[2] == ".b2.l2.m2")
+end
+do
+	local fences = {
+		"> ```\n> Verify?\n> ```",
+		"> > ~~~\n> > Verify?\n> > ~~~",
+		"1. ```\n   Verify?\n   ```",
+		"- > ```\n  > Verify?\n  > ```",
+		"> 1. ~~~\n>    Verify?\n>    ~~~",
+	}
+	for _, fence in fences do
+		local result = marked_reply("- Verify?\n" .. fence .. "\n- Verify?", { "Verify?", "Verify?" })
+		check("layout: repeated quotes skip a fence opened with " .. string.match(fence, "^[^\n]+"),
+			result ~= nil and result.paths[1] == ".b1.l1.m1" and result.paths[2] == ".b3.l1.m2" and result.parts[2].md == fence,
+			if result ~= nil then result.paths[2] else nil)
+	end
+	for _, prefix in { "", "- ", "> " } do
+		local _, inline = marked_reply(prefix .. "```npm test``` is ready. Run it?", { "Run it?" })
+		local mark = Fake.by_key(inline, "m1")
+		check("reply: triple-backtick inline code does not hide an ask after " .. (if prefix == "" then "no marker" else prefix),
+			mark ~= nil and Fake.act(mark) == "ask-open=7:1" and string.find(Fake.text(mark), "Run it?", 1, true) ~= nil)
+	end
+	local _, adjacent = marked_reply("**Approve it**—or reject it—**then tell me.**", { "Approve it", "—or reject it—" })
+	local first, second = Fake.by_key(adjacent, "m1"), Fake.by_key(adjacent, "m2")
+	check("reply: adjacent asks remain clickable when bold widening would overlap",
+		first ~= nil and Fake.act(first) == "ask-open=7:1"
+		and second ~= nil and Fake.act(second) == "ask-open=7:2" and string.find(Fake.text(second), "—or reject it—", 1, true) ~= nil)
 end
 local function tags_of(root: any, tag: string): { string }
 	local out = {}

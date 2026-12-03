@@ -139,6 +139,106 @@ describe("spheres file writer", () => {
 		expect(fs.readdirSync(dir).sort()).toEqual(["simul", "spheres.json"]);
 		expect(fs.readdirSync(path.dirname(real))).toEqual(["spheres.json"]);
 	});
+	test("a missing target beyond a symlinked parent waits for the physical lock", () => {
+		const parent = path.join(dir, "dotfiles/config");
+		const alias = path.join(dir, "config");
+		const real = path.join(dir, "dotfiles/spheres.json");
+		const file = path.join(alias, "spheres.json");
+		fs.mkdirSync(parent, { recursive: true });
+		fs.symlinkSync(parent, alias);
+		fs.symlinkSync("../spheres.json", file);
+		const fresh = { version: 2, owner: "tools", spheres: [] };
+		withLock(`${real}.lock`, () => {
+			expect(() => updateSpheresFile(file, () => fresh, { timeoutMs: 100 })).toThrow(`${real}.lock`);
+			expect(fs.existsSync(real)).toBe(false);
+		});
+		updateSpheresFile(file, () => fresh);
+		expect(fs.lstatSync(file).isSymbolicLink()).toBe(true);
+		expect(JSON.parse(fs.readFileSync(real, "utf8"))).toEqual(fresh);
+	});
+	for (const absolute of [false, true]) {
+		test(`physical path: a ${absolute ? "absolute" : "relative"} link target follows a directory link before applying ..`, () => {
+			const config = path.join(dir, "config");
+			const other = path.join(dir, "other");
+			const file = path.join(config, "spheres.json");
+			const real = path.join(other, "real.json");
+			fs.mkdirSync(config);
+			fs.mkdirSync(path.join(other, "nested"), { recursive: true });
+			fs.symlinkSync(path.join(other, "nested"), path.join(config, "bridge"));
+			fs.symlinkSync(`${absolute ? `${config}/` : ""}bridge/../real.json`, file);
+			const fresh = { version: 2, owner: "tools", spheres: [] };
+			withLock(`${real}.lock`, () => {
+				expect(() => updateSpheresFile(file, () => fresh, { timeoutMs: 100 })).toThrow(`${real}.lock`);
+			});
+			updateSpheresFile(file, () => fresh);
+			expect(JSON.parse(fs.readFileSync(real, "utf8"))).toEqual(fresh);
+			expect(fs.existsSync(path.join(config, "real.json"))).toBe(false);
+		});
+	}
+	test("physical path: a dangling directory link leads to a new target folder", () => {
+		const file = path.join(dir, "spheres.json");
+		const bridge = path.join(dir, "bridge");
+		fs.symlinkSync("new/config", bridge);
+		fs.symlinkSync("bridge/real.json", file);
+		const fresh = { version: 2, owner: "tools", spheres: [] };
+		updateSpheresFile(file, () => fresh);
+		expect(JSON.parse(fs.readFileSync(path.join(dir, "new/config/real.json"), "utf8"))).toEqual(fresh);
+		expect(fs.readlinkSync(bridge)).toBe("new/config");
+	});
+	test("physical path: 39 links succeed and 40 fail, as in the shell writer", () => {
+		const real = path.join(dir, "real.json");
+		let file = real;
+		for (let i = 1; i <= 39; i++) {
+			const link = path.join(dir, `link-${i}`);
+			fs.symlinkSync(file, link);
+			file = link;
+		}
+		const fresh = { version: 2, owner: "tools", spheres: [] };
+		updateSpheresFile(file, () => fresh);
+		const tooLong = path.join(dir, "link-40");
+		fs.symlinkSync(file, tooLong);
+		expect(() => updateSpheresFile(tooLong, () => ({ ...fresh, flag: true }))).toThrow("too many symbolic links");
+		expect(JSON.parse(fs.readFileSync(real, "utf8"))).toEqual(fresh);
+	});
+	test("an update refuses a destination that changes while taking the lock", () => {
+		const first = path.join(dir, "first");
+		const second = path.join(dir, "second");
+		const config = path.join(dir, "config");
+		const start = '{"version":2,"owner":"tools","spheres":[]}\n';
+		for (const parent of [first, second]) {
+			fs.mkdirSync(parent);
+			fs.writeFileSync(path.join(parent, "spheres.json"), start);
+		}
+		fs.symlinkSync(first, config);
+		const app = path.join(dir, "update.ts");
+		fs.writeFileSync(app, `
+			import * as fs from "node:fs";
+			import { Refused, updateSpheresFile } from ${JSON.stringify(path.resolve(import.meta.dir, "../src/write.ts"))};
+			const [config, second] = ${JSON.stringify([config, second])};
+			const spawnSync = Bun.spawnSync;
+			// Retarget at the process boundary without replacing the real lock acquisition.
+			Bun.spawnSync = (cmd, opts) => {
+				if (cmd[2] === "--lock") {
+					fs.symlinkSync(second, config + ".new");
+					fs.renameSync(config + ".new", config);
+				}
+				return spawnSync(cmd, opts);
+			};
+			try {
+				updateSpheresFile(config + "/spheres.json", raw => ({ ...raw, flag: true }));
+				console.log("updated");
+			} catch (e) {
+				if (!(e instanceof Refused)) throw e;
+				console.log(e.code);
+			}
+		`);
+		const r = Bun.spawnSync([process.execPath, app]);
+		expect(r.exitCode).toBe(0);
+		expect(r.stdout.toString().trim()).toBe("target-changed");
+		for (const parent of [first, second]) {
+			expect(fs.readFileSync(path.join(parent, "spheres.json"), "utf8")).toBe(start);
+		}
+	});
 	test("a link to a missing file: the write creates that file, and the link stays", () => {
 		const real = path.join(dir, "simul", "spheres.json");
 		const link = path.join(dir, "spheres.json");

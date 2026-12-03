@@ -199,7 +199,7 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 	} else if (!(process.env.SIMUL_OMP_BIN || Bun.which("omp"))) {
 		journal.outcome = "refused";
 		journal.refused = "omp is not on PATH";
-	} else if (canonicalPath(linkTarget(files().spheresFile)) !== lockedSphereFile || !sphereContextMatches(plan, lockedSphereFile)) {
+	} else if (linkTarget(files().spheresFile) !== lockedSphereFile || !sphereContextMatches(plan, lockedSphereFile)) {
 		journal.outcome = "refused";
 		journal.refused = "stale_destination";
 	} else {
@@ -233,7 +233,7 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 
 function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 	try {
-		const target = canonicalPath(linkTarget(files().spheresFile));
+		const target = linkTarget(files().spheresFile);
 		if (isUnder(target, plan.from) || isUnder(target, plan.to)) {
 			journal.outcome = "refused";
 			journal.refused = "The spheres file lock must stay outside the move";

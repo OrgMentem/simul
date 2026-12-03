@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { isMap, type Raw } from "./spheres-file.ts";
 import { numericValue, parseWriterJson } from "./json-text.ts";
 
-export type RefusedCode = "owner-hand" | "unreadable" | "lock-busy";
+export type RefusedCode = "owner-hand" | "unreadable" | "lock-busy" | "target-changed";
 
 export class Refused extends Error {
 	constructor(readonly code: RefusedCode, message: string) {
@@ -52,23 +52,24 @@ export function writeTextAtomic(file: string, text: string): void {
 }
 
 /**
- * The file that `file` names: `file` itself, or the end of its chain of symbolic links (also when that end is
- * missing). A writer locks, reads and renames there, so a link stays a link and the writers of one file take one lock.
+ * The real destination, including when the leaf is missing. Resolve each parent before following its leaf link,
+ * so a relative link is interpreted from its physical folder, as in the shell writer.
  */
 export function linkTarget(file: string): string {
-	let p = file;
-	for (let hops = 0; hops <= 40; hops++) {
-		let st: fs.Stats;
-		try {
-			st = fs.lstatSync(p);
-		} catch (e) {
-			if ((e as NodeJS.ErrnoException).code === "ENOENT") return p;
-			throw e;
-		}
-		if (!st.isSymbolicLink()) return p;
-		p = path.resolve(path.dirname(p), fs.readlinkSync(p));
-	}
-	throw new Error(`${file}: more than 40 symbolic links`);
+	const resolve = (p: string, depth: number): string => {
+		if (depth >= 40) throw new Error(`${file}: too many symbolic links or missing parents`);
+		const slash = p.lastIndexOf("/");
+		let parent = p.slice(0, slash) || "/";
+		// Like cd -P: keep ".." until the filesystem has followed the preceding links.
+		parent = fs.statSync(parent, { throwIfNoEntry: false })?.isDirectory()
+			? fs.realpathSync.native(parent)
+			: resolve(parent, depth + 1);
+		const target = `${parent.replace(/\/$/, "")}/${p.slice(slash + 1)}`;
+		if (!fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) return target;
+		const next = fs.readlinkSync(target);
+		return resolve(next.startsWith("/") ? next : `${parent.replace(/\/$/, "")}/${next}`, depth + 1);
+	};
+	return resolve(file.startsWith("/") ? file : `${process.cwd()}/${file}`, 0);
 }
 
 export function pidAlive(pid: number): boolean {
@@ -132,6 +133,8 @@ export function rawForWrite(file: string, text: string): Raw {
 export function updateSpheresFile(file: string, change: (raw: Raw | null) => Raw, opts: { timeoutMs?: number } = {}): Raw {
 	const target = linkTarget(file);
 	return withLock(`${target}.lock`, () => {
+		if (linkTarget(file) !== target)
+			throw new Refused("target-changed", `${file} changed destination while taking the lock; nothing written`);
 		const start = readForWrite(target);
 		const next = change(start);
 		const text = JSON.stringify(next, null, 2);

@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
-import { canonicalPath } from "./anchors.ts";
 import { layoutJson, numericValue, parseWriterJson } from "./json-text.ts";
 import { folderPath, isMap, array, listName, NAME_RE, pointer, type FileReason, type Raw, type Problem, type SpheresFile, readSpheresFile, spheresFileFrom } from "./spheres-file.ts";
 import { createJsonAtomic, linkTarget, withLock } from "./write.ts";
@@ -233,9 +232,9 @@ export function migrateSpheresFile(file: string, paths: readonly string[], home:
 		const after = readSpheresFile(file, home);
 		return missing(after) ? resolveSource(source, before, home) : existing(after);
 	}
-	const target = canonicalPath(linkTarget(file));
+	const target = linkTarget(file);
 	return withLock(`${source.path}.lock`, () => withLock(`${target}.lock`, () => {
-		if (canonicalPath(linkTarget(file)) !== target)
+		if (linkTarget(file) !== target)
 			return refusal("migration_refused", "the spheres file target changed while taking the locks");
 		const after = readSpheresFile(target, home);
 		if (!missing(after)) return existing(after);
@@ -244,7 +243,7 @@ export function migrateSpheresFile(file: string, paths: readonly string[], home:
 		catch (e) { return refusal("unreadable", String(e)); }
 		if (locked && !Array.isArray(locked) && locked.path !== source.path) return refusal("migration_refused", "the v1 source changed while taking the lock");
 		return resolveSource(locked, after, home, { at, write: raw => {
-			if (canonicalPath(linkTarget(file)) !== target)
+			if (linkTarget(file) !== target)
 				return refusal("migration_refused", "the spheres file target changed before publication");
 			const result = createJsonAtomic(target, raw);
 			if (result === "unsupported") return refusal("migration_refused", "no_exclusive_create: the spheres file volume does not support exclusive creation", [{ code: "no_exclusive_create", at: "" }]);

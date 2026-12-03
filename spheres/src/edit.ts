@@ -7,7 +7,7 @@ import { linkTarget, rawForWrite, Refused, withLock, writeTextAtomic } from "./w
 export const EMPTY_SPHERES_FILE = `${JSON.stringify({ version: 2, owner: "tools", spheres: [] }, null, 2)}\n`;
 
 export interface EditIo {
-	/** The spheres file. Through a symbolic link: the file that it names (`linkTarget`). Its lock is that path plus `.lock`. */
+	/** The spheres file. Its lock is the real destination (`linkTarget`) plus `.lock`. */
 	file: string;
 	/** The folder of the kept texts (dev/spheres/design-history.md "Edit the spheres file" §4). */
 	editsDir: string;
@@ -35,6 +35,7 @@ function readBytes(file: string): Buffer | null {
 export function editSpheresFile(io: EditIo): number {
 	const refused = (line: string) => io.err(`simul: refused: ${line}`);
 	let before: Buffer | null;
+	const original = io.file;
 	try {
 		// A symbolic link stays a link: the reads, the lock and the write are at the file that it names.
 		io = { ...io, file: linkTarget(io.file) };
@@ -96,6 +97,7 @@ export function editSpheresFile(io: EditIo): number {
 	let result: "wrote" | "same" | "changed";
 	try {
 		result = withLock(`${io.file}.lock`, () => {
+			if (linkTarget(original) !== io.file) return "changed";
 			const now = readBytes(io.file);
 			if (now === null || before === null ? now !== before : !now.equals(before)) return "changed";
 			if (now !== null && now.equals(Buffer.from(text))) return "same";

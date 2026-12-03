@@ -38,7 +38,7 @@ export function sphereChange(from: string, to: string, budget: Budget): SpheresC
 	const h = home(), file = files().spheresFile;
 	const folder = path.dirname(file);
 	try {
-		const target = canonicalPath(linkTarget(file)), st = lstat(target), parent = dirIdentity(path.dirname(target));
+		const target = linkTarget(file), st = lstat(target), parent = dirIdentity(path.dirname(target));
 		if (!st) return null;
 		if (!parent || !st.isFile() || st.size > 2_000_000n || !budget.left) { budget.mark(folder); return null; }
 		const raw = JSON.parse(fs.readFileSync(target, "utf8"));
@@ -109,7 +109,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 	withLock(`${file}.lock`, () => {
 		requireParent(file, change.target.parent);
 		requireRegular(file);
-		if (canonicalPath(linkTarget(at(change.file))) !== file) throw new Error(`${change.file} no longer names ${file}`);
+		if (linkTarget(at(change.file)) !== file) throw new Error(`${change.file} no longer names ${file}`);
 		const raw = readForWrite(file);
 		if (!raw) throw new Error(`${file} is missing`);
 		const actual = operands(raw, from, to, knownPlacements, names);

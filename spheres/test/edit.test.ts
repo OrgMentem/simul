@@ -152,6 +152,25 @@ describe("simul edit (brief 4C2A)", () => {
 		noLock();
 	});
 
+	test("retargeted config link during the edit: neither file changes, the text is kept", () => {
+		writeStart();
+		const first = path.join(dir, "first");
+		const second = path.join(dir, "second");
+		const config = path.join(dir, "config");
+		fs.renameSync(config, first);
+		fs.cpSync(first, second, { recursive: true });
+		fs.symlinkSync(first, config);
+		const mine = JSON.stringify({ ...START, spheres: [] });
+		fs.writeFileSync(path.join(dir, "mine.json"), mine);
+		const r = edit({ EDITOR: editor(`rm '${config}' && ln -s '${second}' '${config}' && cat '${dir}/mine.json' > "$1"`) });
+		expect(r.code).toBe(1);
+		expect(r.err).toContain("the spheres file changed during the edit");
+		for (const parent of [first, second]) {
+			expect(fs.readFileSync(path.join(parent, "simul/spheres.json"), "utf8")).toBe(startText);
+		}
+		expect(kept().map(k => fs.readFileSync(k, "utf8"))).toEqual([mine]);
+	});
+
 	test("a linked spheres file: the text goes to the file that the link names, and the link stays", () => {
 		const real = path.join(dir, "simul/spheres.json");
 		fs.mkdirSync(path.dirname(real), { recursive: true });
@@ -190,6 +209,23 @@ describe("simul edit (brief 4C2A)", () => {
 		expect(fs.existsSync(`${spheresFile()}.lock.break`)).toBe(false);
 		expect(kept().map(k => fs.readFileSync(k, "utf8"))).toEqual([text]);
 		fs.rmSync(`${spheresFile()}.lock`, { recursive: true });
+	});
+
+	test("an edit through a symlinked parent waits for the physical lock", () => {
+		const parent = path.join(dir, "dotfiles/config");
+		const real = path.join(dir, "dotfiles/spheres.json");
+		fs.mkdirSync(path.join(parent, "simul"), { recursive: true });
+		fs.symlinkSync(parent, path.join(dir, "config"));
+		fs.symlinkSync("../../spheres.json", spheresFile());
+		fs.writeFileSync(real, startText);
+		fs.mkdirSync(`${real}.lock`);
+		fs.writeFileSync(`${real}.lock/pid`, `${process.pid}\n`);
+		const text = JSON.stringify({ ...START, spheres: [] });
+		const r = edit({ EDITOR: writes(text) });
+		expect(r.code).toBe(3);
+		expect(r.err).toContain(`${real}.lock`);
+		expect(fs.readFileSync(real, "utf8")).toBe(startText);
+		expect(kept().map(k => fs.readFileSync(k, "utf8"))).toEqual([text]);
 	});
 
 	test("owner hand: exit 1 before any editor and any write", () => {

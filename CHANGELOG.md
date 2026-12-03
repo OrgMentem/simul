@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.324.6
+
+- **A card shows its own agent's session.** omp keeps the sessions of
+  folders such as `a:b` and `a-b` together. Simul now reads which
+  folder each session ran in, so a card no longer shows the other
+  folder's session.
+- **Pins keep a folder move.** With Simul in one Tern window, a pin,
+  unpin or move up made while a folder move finishes no longer puts the
+  pins back at the old place. A pin sent twice changes nothing.
+
 ## Changes in 0.324.5
 
 - **Simul follows a named omp profile.** When omp runs with a named

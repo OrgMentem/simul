@@ -287,14 +287,32 @@ local function sessions_dir(): string?
 	return require("./lib/omp_agent").sessions(tern.getenv, tern.fs.exists)
 end
 
--- The newest transcript by modification time in each folder given: one line
--- "<folder>\t<path>" per folder that holds one. A name's date says when a
--- session began; the file written last is the live one.
+-- The newest transcripts by modification time in each folder given, newest
+-- first, at most 20: one line "<folder>\t<path>\t<cwd>" each, where <cwd> is
+-- the folder the session header names (JSON-escaped; empty when none of
+-- the first five lines is a record of type `session`, which omp writes
+-- with `type` first). A name's date says when a session began; the
+-- file written last is the live one. omp gives `/a:b`, `/a/b` and `/a-b`
+-- one session folder, so the header says whose a transcript is
+-- (cache.newest_for).
 local NEWEST_SCRIPT = [==[
 PATH=/usr/bin:/bin
 for d in "$@"; do
-  f=$(ls -t -- "$d"/*.jsonl 2>/dev/null | head -n 1)
-  if [ -n "$f" ]; then printf '%s\t%s\n' "$d" "$f"; fi
+  ls -t -- "$d"/*.jsonl 2>/dev/null | head -n 20 | D=$d awk '
+    { f = $0; c = ""; n = 0
+      while (n < 5 && (getline line < f) > 0) {
+        n++
+        if (line ~ /^[ \t]*\{[ \t]*"type"[ \t]*:[ \t]*"session"[ \t]*[,}]/) {
+          if (match(line, /"cwd"[ \t]*:[ \t]*"([^"\\]|\\.)*"/)) {
+            c = substr(line, RSTART, RLENGTH)
+            sub(/^"cwd"[ \t]*:[ \t]*"/, "", c)
+            c = substr(c, 1, length(c) - 1)
+          }
+          break
+        }
+      }
+      close(f)
+      print ENVIRON["D"] "\t" f "\t" c }'
 done
 ]==]
 
@@ -358,7 +376,7 @@ local function relink()
 			end
 		end
 	end
-	local function finish(found: { [string]: string })
+	local function finish(found: { [string]: { cache.Listed } })
 		relinking = false
 		local out: { [number]: Link } = {}
 		local function put(pane: number, via: string, path: string?)
@@ -375,7 +393,7 @@ local function relink()
 		end
 		local function newest(cwd: string): string?
 			local dir = folders[cwd]
-			return if dir ~= nil then found[dir] else nil
+			return if dir ~= nil then cache.newest_for(found[dir], cwd, Probe.canon) else nil
 		end
 		for pane, match in cache.fallback(panes, exact, newest) do
 			put(pane, match.via, match.path)
@@ -427,14 +445,9 @@ local function relink()
 	end
 	local started, err = pcall(function()
 		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
-			local found: { [string]: string } = {}
+			local found: { [string]: { cache.Listed } } = {}
 			if result.status == 0 then
-				for line in string.gmatch(result.stdout, "[^\n]+") do
-					local dir, path = string.match(line, "^(.-)\t(.+)$")
-					if dir ~= nil and path ~= nil then
-						found[dir] = path
-					end
-				end
+				found = cache.listed(result.stdout)
 			else
 				warn_once("newest", "listing transcripts failed", result.status, result.stderr)
 			end

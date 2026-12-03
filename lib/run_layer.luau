@@ -19,7 +19,6 @@
 -- runs (`● docs:8000`, `test ✗1`). Weight 3 for a failed run, 1 for a
 -- running one; quiet when neither.
 local C = require("./contracts")
-local Kv = require("./kv")
 local LayerViews = require("./layer_views")
 local Model = require("./model")
 
@@ -201,11 +200,10 @@ local function io(): Io
 	return real
 end
 
--- Your pins (kv `run_pins_v1`) as read last. A folder move rewrites the key
--- from a window (lib/move_keys.luau), so the tick reads it again by value,
--- and a pin action changes the value kv holds now, never this copy: a whole
--- write of an older copy would put back the keys the move rewrote. True when
--- the pins changed.
+-- Your pins (kv `run_pins_v1`) as read last. Only the windows write them:
+-- a pin, unpin or move up goes to the home window (lib/runs.luau), and a
+-- folder move rekeys them there (lib/move_keys.luau). The tick reads them
+-- again by value. True when the pins changed.
 local function read_pins(): boolean
 	local ok, raw = pcall(function() return tern.kv.get(C.RUN_PINS_KEY) end)
 	if not ok then return false end
@@ -219,22 +217,6 @@ end
 local function pins(): { [string]: { string } }
 	if state.pins == nil then read_pins() end
 	return state.pins or {}
-end
-
--- A copy of the pins kv holds now, to change and then write with
--- `write_pins`; nil when kv cannot be read. It leaves the tick's copy alone:
--- only the tick (`read_pins`) says the pins changed and draws them. Tern can
--- protect a kv table, so the copy takes fields (`Kv.shallow`).
-local function current_pins(): { [string]: { string } }?
-	local ok, raw = pcall(function() return tern.kv.get(C.RUN_PINS_KEY) end)
-	if not ok then return nil end
-	return if type(raw) == "table" then Kv.shallow(raw) else {}
-end
-
-local function write_pins(all: { [string]: { string } })
-	Kv.shared(tern, C.RUN_PINS_KEY, all)
-	-- The next tick reads the value back and draws it.
-	state.pins, state.pins_text = all, ""
 end
 
 -- The roster's tick: the windows' runs, your commands and your pins. True
@@ -495,28 +477,20 @@ end
 -- it shows and acts on; `ui` holds `run_open`.
 export type Hooks = { send: (payload: { [string]: any }) -> (), ui: any, window: string? }
 
-local function set_pin(cwd: string, key: string, on: boolean)
+-- A pin, unpin or move up: the window writes it (lib/runs.luau), in the
+-- same place as a folder move's rekey, so a pin never builds on a value
+-- that another process's write lost. Move up names the pin above (`before`)
+-- as this roster shows it, so a second delivery changes nothing.
+local function pin_op(op: string, cwd: string, key: string, on: boolean?, hooks: Hooks)
 	if require("./folder_move").fenced(cwd) then return end
-	local all = current_pins()
-	if all == nil then return end
-	local list: { string } = {}
-	for _, k in all[cwd] or {} do if k ~= key then table.insert(list, k) end end
-	if on then table.insert(list, key) end
-	all[cwd] = if #list > 0 then list else nil
-	write_pins(all)
-end
-
-function RunLayer.move_up(cwd: string, key: string)
-	if require("./folder_move").fenced(cwd) then return end
-	local all = current_pins()
-	local found = if all ~= nil then all[cwd] else nil
-	if all == nil or found == nil then return end
-	local list = Kv.shallow(found)
-	local i = table.find(list, key)
-	if i == nil or i == 1 then return end
-	list[i], list[i - 1] = list[i - 1], list[i]
-	all[cwd] = list
-	write_pins(all)
+	local before: string? = nil
+	if op == "up" then
+		local list = pins()[cwd] or {}
+		local i = table.find(list, key)
+		if i == nil or i == 1 then return end
+		before = list[i - 1]
+	end
+	hooks.send({ op = op, cwd = cwd, key = key, on = on, before = before })
 end
 
 local function command(cwd: string, key: string): Cmd?
@@ -549,7 +523,7 @@ function RunLayer.act(a: C.LayerAction, cwd: string?, item: string?, hooks: Hook
 		elseif item ~= nil and string.sub(item, 1, 5) == "more:" then string.sub(item, 6) else item
 	if key == nil then return end
 	if kind == "pin" or kind == "unpin" then
-		set_pin(cwd, key, kind == "pin")
+		pin_op("pin", cwd, key, kind == "pin", hooks)
 		return
 	end
 	local r = run_of(cwd, key, hooks.window)
@@ -612,9 +586,9 @@ function RunLayer.page_act(value: string, hooks: Hooks)
 	if op == nil or raw_key == nil or cwd == nil then return end
 	local key = unescape(raw_key)
 	if op == "pin" or op == "unpin" then
-		set_pin(cwd, key, op == "pin")
+		pin_op("pin", cwd, key, op == "pin", hooks)
 	elseif op == "up" then
-		RunLayer.move_up(cwd, key)
+		pin_op("up", cwd, key, nil, hooks)
 	elseif op == "add" then
 		hooks.send({ op = "add", cwd = cwd })
 	elseif op == "forget" then

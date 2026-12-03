@@ -1185,6 +1185,20 @@ do
 	check("slugs follow omp's folder names", table.concat(cache.slugs("/Users/me/@dev/web", "/Users/me"), ",") == "-@dev-web,--Users-me-@dev-web--" and cache.slugs("/Users/me", "/Users/me")[1] == "-" and table.concat(cache.slugs("/tmp/ompask", "/Users/me"), ",") == "--private-tmp-ompask--" and #cache.slugs("rel/path", "/Users/me") == 0)
 	check("slugs: a colon or backslash is a dash, as omp writes it (simul-04bfd6d3a409ffb2)",
 		table.concat(cache.slugs("/Users/me/a:b\\c", "/Users/me"), ",") == "-a-b-c,--Users-me-a-b-c--" and cache.slugs("/opt/x:y", nil)[1] == "--opt-x-y--")
+	do
+		-- One session folder for /w/a:b and /w/a-b (simul-498a39643bab5378).
+		local listed = cache.listed("/s/-w-a-b\t/s/-w-a-b/3.jsonl\t/w/q\\\"uo\\\\te\n/s/-w-a-b\t/s/-w-a-b/2.jsonl\t/w/a-b\n/s/-w-a-b\t/s/-w-a-b/1.jsonl\t/private/tmp/a:b\n/s/-w-a-b\t/s/-w-a-b/0.jsonl\t\n")
+		local list = listed["/s/-w-a-b"]
+		local function canon(p: string): string return if string.sub(p, 1, 5) == "/tmp/" then "/private" .. p else p end
+		check("transcripts: newest first, the header's folder unescaped", #list == 4 and list[1].cwd == "/w/q\"uo\\te" and list[4].cwd == nil)
+		local u = cache.listed("/s\t/s/u.jsonl\t/w/\\u00e9t\\u00e9\\u0001\\ud83d\\ude00\\\\u0041\n")["/s"][1]
+		check("transcripts: \\u escapes and surrogate pairs decode; an escaped backslash stays one", u.cwd == "/w/été\1😀\\u0041", u.cwd)
+		check("transcripts: a pane links the newest whose header names its folder",
+			cache.newest_for(list, "/w/a-b", canon) == "/s/-w-a-b/2.jsonl" and cache.newest_for(list, "/tmp/a:b", canon) == "/s/-w-a-b/1.jsonl")
+		check("transcripts: one whose header names no folder is nobody's; none at all is no link",
+			cache.newest_for(list, "/w/other", canon) == nil and cache.newest_for({ list[4], list[2] }, "/w/a-b", canon) == "/s/-w-a-b/2.jsonl"
+			and cache.newest_for({ list[2] }, "/w/a:b", canon) == nil and cache.newest_for(nil, "/w/a-b", canon) == nil)
+	end
 	local links2 = cache.links({ panes = { ["12"] = { via = "exact", at = 5, ttl = 300, provider = "anthropic", checked = 9 }, x = { via = "exact" }, ["13"] = { at = 1 } } })
 	check("links keeps well formed entries", links2[12] ~= nil and links2[12].ttl == 300 and links2[12].checked == 9 and links2[13] == nil and next(cache.links(nil)) == nil)
 	local inspected = cache.sessions({

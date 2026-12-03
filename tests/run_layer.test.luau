@@ -7,6 +7,7 @@
 require("../lib/layer_act").sha256 = require("./helpers/fake_sha256")
 local RunLayer = require("../lib/run_layer")
 local Runs = require("../lib/runs")
+local Kv = require("../lib/kv")
 
 local T = require("./helpers/check")
 local check = T.check
@@ -125,10 +126,11 @@ do
 	RunLayer.fixture = nil
 end
 
--- Your pins: a folder move rewrites kv `run_pins_v1` from a window
--- (lib/move_keys.luau); the roster's copy must follow it, and a pin action
--- must change kv's value, never write an older copy back
--- (simul-b72ea9ea6b58c4ed).
+-- Your pins: a folder move rekeys kv `run_pins_v1` in a window
+-- (lib/move_keys.luau). The roster's copy follows it, and a pin, unpin or
+-- move up goes to the window, which writes it after `Kv.check` puts back a
+-- rekey that another process's write lost (simul-b72ea9ea6b58c4ed,
+-- simul-88aa16a7f484bad9).
 
 do
 	local function encode(v: any): string
@@ -143,36 +145,59 @@ do
 	local api = {
 		kv = { get = function(k: string): any return store[k] end, set = function(k: string, v: any) store[k] = v end },
 		json = { encode = encode },
+		fs = { exists = function(path: string): boolean return path ~= "/w/old" end },
 	}
+
+	-- The roster: it reads the pins by value and sends every change.
 	getfenv(RunLayer.look).tern = api
 	RunLayer.set({}, {}, nil)
 	RunLayer.look()
-	-- The move, in a window: the pins now sit under the new path.
-	local moved = { ["/w/new"] = { "npm:dev" } }
-	store.run_pins_v1 = moved
+	store.run_pins_v1 = { ["/w/new"] = { "npm:dev", "npm:test" } }
 	check("pins: the tick sees a folder move's rewrite", RunLayer.look() == true)
 	check("pins: a tick with nothing new reports no change", RunLayer.look() == false)
-	store.run_pins_v1 = { ["/w/new"] = { "npm:dev" }, ["/w/x"] = { "npm:a" } }
-	-- No tick between the rewrite and the tap: the action reads kv itself.
-	local hooks = { send = function() end, ui = nil }
-	RunLayer.page_act("pin|npm:test|/w/new", hooks)
-	local after = store.run_pins_v1
-	check("pins: a pin after a move keeps the move's keys and adds to them",
-		after["/w/old"] == nil and after["/w/x"] ~= nil and table.concat(after["/w/new"], ",") == "npm:dev,npm:test", encode(after))
-	local written = after["/w/new"]
-	-- Tern can protect a kv table's metatable.
-	local locked = { __metatable = "locked" }
-	store.run_pins_v1 = setmetatable({ ["/w/new"] = setmetatable(written, locked), ["/w/y"] = { "npm:b" } }, locked)
+	local sent: { any } = {}
+	local hooks = { send = function(p: any) table.insert(sent, p) end, ui = nil }
+	local before = store.run_pins_v1
+	RunLayer.page_act("pin|npm:lint|/w/new", hooks)
+	RunLayer.page_act("unpin|npm:dev|/w/new", hooks)
 	RunLayer.page_act("up|npm:test|/w/new", hooks)
-	check("pins: move up changes kv's value, not a copy read before, protected tables too",
-		store.run_pins_v1["/w/y"] ~= nil and table.concat(store.run_pins_v1["/w/new"], ",") == "npm:test,npm:dev", encode(store.run_pins_v1))
-	check("pins: move up leaves the list kv gave it as it was", table.concat(written, ",") == "npm:dev,npm:test")
-	RunLayer.look()
-	store.run_pins_v1 = { ["/w/z"] = { "npm:c" } }
-	RunLayer.page_act("up|npm:gone|/w/new", hooks)
-	check("pins: an action that changes nothing leaves the change for the tick to draw", RunLayer.look() == true)
+	RunLayer.page_act("up|npm:dev|/w/new", hooks)
+	check("pins: the roster sends pin, unpin and up (with the pin above) to its window and writes nothing",
+		#sent == 3 and sent[1].op == "pin" and sent[1].on == true and sent[1].key == "npm:lint" and sent[1].cwd == "/w/new"
+			and sent[2].op == "pin" and sent[2].on == false and sent[3].op == "up" and sent[3].before == "npm:dev" and store.run_pins_v1 == before)
 	getfenv(RunLayer.look).tern = nil
 	RunLayer.set({}, {}, {})
+
+	-- The window: it writes them.
+	local cx = { window_key = function() return "main" end }
+	getfenv(Runs.act).tern = api
+	local function pins(): string return encode(store.run_pins_v1) end
+	check("pins: a pin adds the command last", Runs.act(cx, { op = "pin", cwd = "/w/new", key = "npm:test", on = true }) == true
+		and table.concat(store.run_pins_v1["/w/new"], ",") == "npm:dev,npm:test", pins())
+	-- Tern can protect a kv table's metatable.
+	local locked = { __metatable = "locked" }
+	store.run_pins_v1 = setmetatable({ ["/w/new"] = setmetatable({ "npm:dev", "npm:test" }, locked) }, locked)
+	Runs.act(cx, { op = "up", cwd = "/w/new", key = "npm:test", before = "npm:dev" })
+	check("pins: up moves a pin above the one named, protected tables too", table.concat(store.run_pins_v1["/w/new"], ",") == "npm:test,npm:dev", pins())
+	Runs.act(cx, { op = "up", cwd = "/w/new", key = "npm:test", before = "npm:dev" })
+	check("pins: the same up delivered twice moves it once", table.concat(store.run_pins_v1["/w/new"], ",") == "npm:test,npm:dev", pins())
+	local ok_gone = Runs.act(cx, { op = "pin", cwd = "/w/old", key = "npm:dev", on = true })
+	check("pins: a pin for a folder a move retired writes nothing", ok_gone == false and store.run_pins_v1["/w/old"] == nil, pins())
+	Runs.act(cx, { op = "pin", cwd = "/w/new", key = "npm:test", on = true })
+	check("pins: a pin delivered again keeps its place", table.concat(store.run_pins_v1["/w/new"], ",") == "npm:test,npm:dev", pins())
+	local ok_bad = Runs.act(cx, { op = "pin", cwd = "/w/new", key = "npm:test", on = "yes" })
+	check("pins: a pin with no clear on or off changes nothing", ok_bad == false and table.concat(store.run_pins_v1["/w/new"], ",") == "npm:test,npm:dev", pins())
+	Runs.act(cx, { op = "pin", cwd = "/w/new", key = "npm:test", on = false })
+	check("pins: unpin takes it out", table.concat(store.run_pins_v1["/w/new"], ",") == "npm:dev", pins())
+	-- A folder move's rekey in this window, then another process's write
+	-- that loses it: the old map and the old stamp come back.
+	local old_map, old_stamp = store.run_pins_v1, store["run_pins_v1~w"]
+	Kv.shared(api, "run_pins_v1", { ["/w/moved"] = { "npm:dev" } })
+	store.run_pins_v1, store["run_pins_v1~w"] = old_map, old_stamp
+	Runs.act(cx, { op = "pin", cwd = "/w/x", key = "npm:a", on = true })
+	check("pins: a pin after a lost rekey keeps the rekey",
+		store.run_pins_v1["/w/new"] == nil and store.run_pins_v1["/w/moved"] ~= nil and store.run_pins_v1["/w/x"] ~= nil, pins())
+	getfenv(Runs.act).tern = nil
 end
 
 -- Runs: the pane's state, the URL, a typed command ----------------------------------

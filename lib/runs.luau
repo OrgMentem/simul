@@ -12,13 +12,17 @@
 --
 -- The roster asks through its outbox (act `run`, lib/actions.luau): run,
 -- stop (⌃C), log (unpark beside Simul), hide (park), open (its URL beside
--- Simul), close (the pane), stop-all, add (Tern's prompt) and forget. This
--- window publishes its runs in kv `runs_v1:<window>` (Contracts.runs_key;
--- one writer) for the rosters (lib/run_layer.luau), and offers `simul/runs`
--- to the widget bar: the count, and a hover card row for each run.
+-- Simul), close (the pane), stop-all, add (Tern's prompt), forget, pin
+-- (or unpin) and up. This window publishes its runs in kv
+-- `runs_v1:<window>` (Contracts.runs_key; one writer) for the rosters
+-- (lib/run_layer.luau), and offers `simul/runs` to the widget bar: the
+-- count, and a hover card row for each run.
 --
 -- Your own commands live in kv `run_cmds_v1` (by folder: { label, cmd });
--- every window may write it (add, forget), so through `Kv.shared`.
+-- every window may write it (add, forget), so through `Kv.shared`. Your
+-- pins live in kv `run_pins_v1` (by folder: command keys, in your order);
+-- only windows write them too, as a folder move rekeys them
+-- (lib/move_keys.luau).
 local C = require("./contracts")
 local Code = require("./code")
 local Kv = require("./kv")
@@ -241,6 +245,53 @@ local function forget(p: any): (boolean, string?)
 	return true, nil
 end
 
+-- Your pins as kv holds them now, as a copy to change; nil when kv cannot
+-- be read. `Kv.check` first: when another process's write lost a folder
+-- move's rekey that this window made (lib/move_keys.luau), it puts the
+-- rekey back before a pin builds on the older value. A move that another
+-- Tern window ran keeps its guard there, so that window repairs it.
+local function pins_now(): { [string]: { string } }?
+	pcall(Kv.check, tern)
+	local ok, raw = pcall(tern.kv.get, C.RUN_PINS_KEY)
+	if not ok then return nil end
+	return if type(raw) == "table" then Kv.shallow(raw) else {}
+end
+
+-- Pin (`on` true) or unpin (`on` false) the command `key` in the folder
+-- `cwd`, or move it up (`up`) to just above `before`, the pin above it on
+-- the roster's screen. Each changes nothing when the outbox delivers it
+-- again: a pin already there keeps its place. A pin for a folder that is
+-- gone (a move retired it since the tap) writes nothing.
+local function pin(p: any, up: boolean): (boolean, string?)
+	local cwd, key = p.cwd, p.key
+	if type(cwd) ~= "string" or type(key) ~= "string" then return false, "needs a folder and a command" end
+	if up and type(p.before) ~= "string" then return false, "needs the pin above" end
+	if not up and type(p.on) ~= "boolean" then return false, "needs pin or unpin" end
+	if p.on == true then
+		local ok, exists = pcall(tern.fs.exists, cwd)
+		if not ok or not exists then return false, "that folder is gone" end
+	end
+	local all = pins_now()
+	if all == nil then return false, "Simul could not read your pins" end
+	local list: { string } = {}
+	for _, k in (if type(all[cwd]) == "table" then all[cwd] else {}) :: { string } do
+		if up or p.on or k ~= key then table.insert(list, k) end
+	end
+	if up then
+		local i, j = table.find(list, key), table.find(list, p.before)
+		if i == nil or j == nil or i < j then return true, nil end
+		table.remove(list, i)
+		table.insert(list, j, key)
+	elseif p.on then
+		if table.find(list, key) ~= nil then return true, nil end
+		table.insert(list, key)
+	end
+	all[cwd] = if #list > 0 then list else nil
+	local ok, err = pcall(Kv.shared, tern, C.RUN_PINS_KEY, all)
+	if not ok then return false, tostring(err) end
+	return true, nil
+end
+
 -- One `run` record's payload (lib/actions.luau): `op` and its fields.
 function Runs.act(cx: any, p: any): (boolean, string?)
 	if type(p) ~= "table" then return false, "needs an op" end
@@ -256,6 +307,10 @@ function Runs.act(cx: any, p: any): (boolean, string?)
 		return add(cx, p)
 	elseif op == "forget" then
 		return forget(p)
+	elseif op == "pin" then
+		return pin(p, false)
+	elseif op == "up" then
+		return pin(p, true)
 	elseif op == "stop-all" then
 		for _, r in state.runs do if not Move.fenced(r.cwd) then stop(cx, r) end end
 		state.dirty = true

@@ -668,6 +668,80 @@ function cache.slugs(cwd: string, home: string?): { string }
 	return out
 end
 
+-- A transcript of an omp session folder: its path, and the folder its
+-- session header names (nil when it names none).
+export type Listed = { path: string, cwd: string? }
+
+local ESCAPES: { [string]: string } = { ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
+
+-- A JSON string's text without its escapes, `\uXXXX` (and its surrogate
+-- pairs) too.
+local function unescape(s: string): string
+	if string.find(s, "\\", 1, true) == nil then return s end
+	local out: { string } = {}
+	local i = 1
+	while i <= #s do
+		local at = string.find(s, "\\", i, true)
+		if at == nil then
+			table.insert(out, string.sub(s, i))
+			break
+		end
+		table.insert(out, string.sub(s, i, at - 1))
+		local e = string.sub(s, at + 1, at + 1)
+		local hex = if e == "u" then string.match(s, "^%x%x%x%x", at + 2) else nil
+		if hex ~= nil then
+			local code = tonumber(hex, 16) :: number
+			i = at + 6
+			local low = if code >= 0xD800 and code < 0xDC00 then string.match(s, "^\\u(%x%x%x%x)", i) else nil
+			local n = if low ~= nil then tonumber(low, 16) :: number else nil
+			if n ~= nil and n >= 0xDC00 and n < 0xE000 then
+				code = 0x10000 + (code - 0xD800) * 0x400 + (n - 0xDC00)
+				i += 6
+			end
+			local ok, ch = pcall(utf8.char, code)
+			table.insert(out, if ok then ch else "\\u" .. hex)
+		else
+			table.insert(out, ESCAPES[e] or "\\" .. e)
+			i = at + 2
+		end
+	end
+	return table.concat(out)
+end
+
+-- The transcripts of each session folder, newest first, from host.luau's
+-- NEWEST_SCRIPT lines "<folder>\t<path>\t<cwd>" (<cwd> JSON-escaped, or
+-- empty).
+function cache.listed(stdout: string): { [string]: { Listed } }
+	local out: { [string]: { Listed } } = {}
+	for line in string.gmatch(stdout, "[^\n]+") do
+		local dir, path, cwd = string.match(line, "^(.-)\t(.-)\t(.*)$")
+		if dir ~= nil and path ~= nil and path ~= "" then
+			local list = out[dir]
+			if list == nil then
+				list = {}
+				out[dir] = list
+			end
+			local named = if cwd ~= nil and cwd ~= "" then unescape(cwd) else nil
+			table.insert(list, { path = path, cwd = named })
+		end
+	end
+	return out
+end
+
+-- The newest transcript in `list` whose session header names `cwd`, by
+-- `canon` (Probe.canon: `/tmp` is `/private/tmp`). omp gives `/a:b`, `/a/b`
+-- and `/a-b` one session folder, so the folder alone does not say whose a
+-- transcript is, and one whose header names no folder is nobody's. A pane
+-- whose session is older than the folder's 20 newest stays unknown.
+function cache.newest_for(list: { Listed }?, cwd: string, canon: (string) -> string): string?
+	if list == nil then return nil end
+	local want = canon(cwd)
+	for _, t in list do
+		if t.cwd ~= nil and canon(t.cwd) == want then return t.path end
+	end
+	return nil
+end
+
 -- The transcript of each omp pane that Tern names none for (`exact`: pane to
 -- path, for every pane Tern names one for, `panes` or not). `panes` lists every
 -- omp pane the windows reported with its directory; `newest(cwd)` is the

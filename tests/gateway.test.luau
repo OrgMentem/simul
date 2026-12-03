@@ -72,6 +72,7 @@ end
 local timers: { any } = {}
 local spawned: { any } = {}
 local files: { [string]: string } = { ["/home/.omp/agent/config.yml"] = "modelRoles: {}" }
+local vars = { HOME = "/home", PATH = "/usr/bin:/bin" }
 local encoded: { any } = {}
 local fake_write_fails = 0
 
@@ -96,9 +97,7 @@ local env = getfenv(Gateway.ask)
 env.os = { time = function() return now end, date = os.date }
 env.tern = {
 	now = function() return mono end,
-	getenv = function(k: string): string?
-		return if k == "HOME" then "/home" elseif k == "PATH" then "/usr/bin:/bin" else nil
-	end,
+	getenv = function(k: string): string? return vars[k] end,
 	fs = {
 		read = function(path: string): string
 			local text = files[path]
@@ -336,6 +335,27 @@ do
 	ask("r", nil, "19.4.0")
 	check("a child MAX_AGE_S old is started again", #spawned == count + 2)
 	answer(newest())
+end
+
+do
+	vars.OMP_PROFILE, vars.PI_CODING_AGENT_DIR = "work", "/override"
+	local model_path = "/home/.omp/profiles/work/agent/models.yml"
+	files[model_path] = "model-a: {}"
+	ask("profile-first")
+	local child = newest()
+	answer(child)
+
+	files["/override/models.yml"] = "another: {}"
+	ask("outside-edit")
+	check("a named profile ignores changes in PI_CODING_AGENT_DIR", newest() == child)
+	answer(newest())
+	child = newest()
+
+	files[model_path] = "model-b: {}"
+	ask("profile-edit")
+	check("changing the active profile's models.yml replaces the warm child", newest() ~= child and child.killed)
+	answer(newest())
+	vars.OMP_PROFILE, vars.PI_CODING_AGENT_DIR = nil, nil
 end
 
 do

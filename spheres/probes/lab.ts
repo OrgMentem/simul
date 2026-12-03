@@ -1,15 +1,26 @@
-// Probe harness: scratch omp environments under /tmp/simul-spheres-probe. Never touches ~/.omp,
-// ~/.config/simul or ~/.local/state/simul: every omp run gets PI_CODING_AGENT_DIR,
-// XDG_*_HOME and OMP_WORKTREE_DIR inside the lab, and --no-session.
+// Probe harness: private scratch omp environments. Never writes to the user's
+// omp or Simul files: launches get their agent folder, XDG roots and worktree
+// folder inside the lab, and --no-session.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { refresh, stop, track } from "../src/procs.ts";
+import { ompConfigFile } from "../src/move/common.ts";
+import { cleanupOnExit, refresh, stop, track } from "../src/procs.ts";
 import { launchEnv } from "../src/why-cli.ts";
 import { type RpcCommand, type RpcOptions, type RpcResult, type RpcStage, rpcSession } from "../src/rpc.ts";
 import { scratchEnv } from "../src/scratch-env.ts";
 
-export const ROOT = process.env.SIMUL_SPHERES_PROBE_ROOT ?? "/tmp/simul-spheres-probe";
+const configuredRoot = process.env.SIMUL_SPHERES_PROBE_ROOT;
+export const ROOT = configuredRoot ?? fs.mkdtempSync(path.join(os.tmpdir(), "simul-spheres-probe-"));
+let keepRoot = configuredRoot !== undefined;
+if (!keepRoot) cleanupOnExit(() => {
+	if (!keepRoot) fs.rmSync(ROOT, { recursive: true, force: true });
+});
+
+// A terminal launcher comes back in another process to use these files.
+export function keepLaunchRoot(): void {
+	keepRoot = true;
+}
 const REPO = path.resolve(import.meta.dir, "..");
 
 export interface Lab {
@@ -27,9 +38,8 @@ export interface Lab {
 
 /** The `auth` block of the user's omp config (read only), so the scratch agent folder reaches the same credentials. */
 function authBlock(): unknown {
-	const file = path.join(os.homedir(), ".omp", "agent", "config.yml");
 	try {
-		return (Bun.YAML.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>).auth;
+		return (Bun.YAML.parse(fs.readFileSync(ompConfigFile(), "utf8")) as Record<string, unknown>).auth;
 	} catch {
 		return undefined;
 	}
@@ -54,8 +64,13 @@ export function mcp(lab: Lab, bundle: string, name: string): void {
 }
 
 export function makeLab(name: string, opts: { extension?: boolean; config?: Record<string, unknown> } = {}): Lab {
+	fs.mkdirSync(ROOT, { recursive: true, mode: 0o700 });
+	const root = fs.lstatSync(ROOT);
+	if (!root.isDirectory() || root.uid !== process.getuid?.() || (root.mode & 0o077) !== 0)
+		throw new Error(`The probe root must be a private directory: ${ROOT}`);
 	const dir = path.join(ROOT, name);
 	fs.rmSync(dir, { recursive: true, force: true });
+	fs.mkdirSync(dir, { mode: 0o700 });
 	const lab: Lab = {
 		dir,
 		agent: path.join(dir, "agent"),
@@ -69,7 +84,7 @@ export function makeLab(name: string, opts: { extension?: boolean; config?: Reco
 	};
 	for (const d of ["agent/extensions", "config", "state", "data", "cache", "wt", "home"]) fs.mkdirSync(path.join(dir, d), { recursive: true });
 	const config = { memory: { backend: "off" }, autolearn: { enabled: false }, auth: authBlock(), ...opts.config };
-	write(path.join(lab.agent, "config.yml"), Bun.YAML.stringify(config));
+	fs.writeFileSync(path.join(lab.agent, "config.yml"), Bun.YAML.stringify(config), { flag: "wx", mode: 0o600 });
 	if (opts.extension !== false) fs.symlinkSync(path.join(REPO, "extension", "simul-spheres.ts"), path.join(lab.agent, "extensions", "simul-spheres.ts"));
 	fs.symlinkSync(path.join(REPO, "probes", "observer.ts"), path.join(lab.agent, "extensions", "zz-observer.ts"));
 	lab.env = {

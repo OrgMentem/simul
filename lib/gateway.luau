@@ -37,6 +37,7 @@
 -- or no turn ended). A reload or turning the plugin off ends every child
 -- (`unload`); the next VM reads the turns they held again.
 local C = require("./contracts")
+local OmpAgent = require("./omp_agent")
 
 local Gateway = {}
 
@@ -200,18 +201,10 @@ function Gateway.on_path(): string?
 	end)
 end
 
--- omp's agent folder, as omp finds it.
-local function agent_dir(): string
-	local configured = tern.getenv("PI_CODING_AGENT_DIR")
-	if configured ~= nil and configured ~= "" then
-		return configured
-	end
-	return (tern.getenv("HOME") or "") .. "/.omp/agent"
-end
-
 -- The text of omp's config files, one after the other ("" for one it cannot read).
 local function config_text(): string
-	local dir = agent_dir()
+	local dir = OmpAgent.dir(tern.getenv)
+	if dir == nil then return "" end
 	local parts: { string } = {}
 	for _, name in Gateway.CONFIG_FILES do
 		local ok, text = pcall(tern.fs.read, dir .. "/" .. name, Gateway.CONFIG_MAX_BYTES)

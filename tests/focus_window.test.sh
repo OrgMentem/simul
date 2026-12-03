@@ -18,6 +18,7 @@ cat window.luau >> "$file"
 cat >> "$file" <<'LUA'
 return {
  ask=real_verbs.ask, steer=real_verbs.steer,
+ start_command=Cross.start_command,
  setup=function(rows,focus)
   agents=rows; listed=#rows; Cross.Focus=focus
   T.store.settings={sound=true}

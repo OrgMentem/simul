@@ -48,6 +48,7 @@ export interface SyncRow {
 export interface SphereContext { sphere: string | null; projects_folder: string | null }
 export interface Plan extends SphereContext {
 	version: 1; id: string; from: string; to: string; refuse: Refusal | null; omp_profile: string;
+	omp_sessions?: string; omp_env?: OmpEnv;
 	refuse_at?: string;
 	source: Identity | null; parent: Identity | null; projects: string[]; needles: string[];
 	change_projects: string[]; changes_complete: boolean;
@@ -96,10 +97,11 @@ export function canonicalJSON(v: unknown): string {
 }
 export const equal = (a: unknown, b: unknown) => canonicalJSON(a) === canonicalJSON(b);
 export function digest(plan: Plan): string {
-	const { version, from, to, source, parent, refuse, refuse_at, sphere, projects_folder, omp_profile, change_projects, changes, sync } = plan;
+	const { version, from, to, source, parent, refuse, refuse_at, sphere, projects_folder, omp_profile, omp_sessions, omp_env,
+		change_projects, changes, sync } = plan;
 	const byId = <T extends { id: string }>(a: T, b: T) => cmp(a.id, b.id);
 	return createHash("sha256").update(canonicalJSON({
-		version, from, to, source, parent, refuse, refuse_at, sphere, projects_folder, omp_profile,
+		version, from, to, source, parent, refuse, refuse_at, sphere, projects_folder, omp_profile, omp_sessions, omp_env,
 		change_projects: ordered(change_projects), changes: [...changes].sort(byId),
 		sync: [...sync].sort((a, b) => cmp(`${a.identity}:${a.end}`, `${b.identity}:${b.end}`)),
 	})).digest("hex");
@@ -121,11 +123,54 @@ export function endpoints(from: string, to: string) {
 	return { from: a, to: b, source, parent, refuse };
 }
 
+// omp's normalizeProfileName (pi-utils/dirs.ts). Empty selects the default.
+function profileName(raw: string): string | null {
+	const name = raw.trim();
+	if (name === "default" || !name) return "";
+	return /^[a-z0-9][a-z0-9._-]{0,63}$/.test(name) && !name.endsWith(".")
+		&& !/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/.test(name) ? name : null;
+}
+
+type OmpEnv = { HOME: string; PI_CONFIG_DIR: string; OMP_PROFILE: string; PI_CODING_AGENT_DIR: string; XDG_DATA_HOME: string };
+
+function ompEnv(): { env: OmpEnv; defaultDir: string } {
+	const { OMP_PROFILE, PI_PROFILE, PI_CONFIG_DIR, PI_CODING_AGENT_DIR, XDG_DATA_HOME } = process.env;
+	const raw = OMP_PROFILE ?? PI_PROFILE ?? "";
+	const profile = profileName(raw);
+	if (profile === null) throw new Error(`Invalid OMP profile "${raw}"`);
+	const HOME = home(), config = PI_CONFIG_DIR || ".omp", root = path.join(HOME, config);
+	const defaultDir = profile ? path.join(root, "profiles", profile, "agent") : path.join(root, "agent");
+	// An explicit default must not inherit a parent's named agent folder.
+	const inherited = !profile && PI_PROFILE && profileName(PI_PROFILE);
+	const override = !profile && PI_CODING_AGENT_DIR &&
+		(!inherited || PI_CODING_AGENT_DIR !== path.join(root, "profiles", inherited, "agent")) ? PI_CODING_AGENT_DIR : "";
+	return { defaultDir, env: { HOME, PI_CONFIG_DIR: config, OMP_PROFILE: profile,
+		PI_CODING_AGENT_DIR: override ? path.resolve(override) : defaultDir, XDG_DATA_HOME: XDG_DATA_HOME ? path.resolve(XDG_DATA_HOME) : "" } };
+}
+
 export function ompProfile(): string {
-	// omp prioritizes a named profile over PI_CODING_AGENT_DIR.
-	const profile = process.env.OMP_PROFILE;
-	return canonicalPath(profile ? path.join(home(), ".omp", "profiles", profile, "agent")
-		: envPath(process.env.PI_CODING_AGENT_DIR || path.join(home(), ".omp", "agent")));
+	return canonicalPath(ompEnv().env.PI_CODING_AGENT_DIR);
+}
+
+export function ompConfigFile(): string {
+	const dir = ompProfile(), primary = path.join(dir, "config.yml"), alternate = path.join(dir, "config.yaml");
+	return !fs.existsSync(primary) && fs.existsSync(alternate) ? alternate : primary;
+}
+
+export function ompPaths() {
+	const { env, defaultDir } = ompEnv();
+	const dir = env.PI_CODING_AGENT_DIR;
+	let data = dir;
+	if (dir === defaultDir && env.XDG_DATA_HOME && (process.platform === "darwin" || process.platform === "linux")) {
+		const xdg = path.join(env.XDG_DATA_HOME, "omp", ...(env.OMP_PROFILE ? ["profiles", env.OMP_PROFILE] : []));
+		if (fs.existsSync(xdg)) data = xdg;
+	}
+	return { dir: canonicalPath(dir), sessions: canonicalPath(path.join(data, "sessions")), env };
+}
+
+// Version 1 plans saved before XDG support carry only the config directory.
+export function plannedSessions(plan: Pick<Plan, "omp_profile" | "omp_sessions">): string {
+	return plan.omp_sessions ?? path.join(plan.omp_profile, "sessions");
 }
 
 export class Budget {

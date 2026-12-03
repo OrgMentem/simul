@@ -137,13 +137,14 @@ local function blocked(r)
 	if r.plan.refuse then return r.plan.refuse end
 	if r.blocker then return r.blocker end
 	if #r.runs > 0 then return "Stop its runs before you move the folder" end
+	local sessions = r.plan.omp_sessions or (r.plan.omp_profile .. "/sessions")
 	for _, a in r.agents do
 		if a.state == "waiting_input" then return "An agent waits for an answer" end
 		if a.state ~= "idle" and a.state ~= "working" then return "Simul cannot verify an agent's state" end
 		if not a.session or not a.file or not a.argv or not a.started or not a.profile or not a.cwd_id then
 			return "Simul cannot verify an agent's launch or session"
 		end
-		if Keys.canon(a.profile) ~= Keys.canon(r.plan.omp_profile) then return "An agent uses a different omp profile" end
+		if Keys.canon(a.profile .. "/sessions") ~= Keys.canon(sessions) then return "An agent uses a different omp profile" end
 	end
 	return nil
 end

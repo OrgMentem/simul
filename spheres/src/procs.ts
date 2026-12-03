@@ -67,6 +67,16 @@ export function track(pid: number): void {
 	// The script is being stopped: a process that its code starts now gets no time to run.
 	if (stopping) return signal(pid, "SIGKILL");
 	refresh();
+	hookExit();
+}
+
+/** Clean up probe files after tracked children stop, even on a signal. */
+export function cleanupOnExit(cleanup: () => void): void {
+	hookExit();
+	process.on("exit", cleanup);
+}
+
+function hookExit(): void {
 	if (hooked) return;
 	hooked = true;
 	for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
@@ -75,6 +85,7 @@ export function track(pid: number): void {
 		});
 	// A last, synchronous pass when the script ends some other way (an uncaught error).
 	process.on("exit", () => {
+		if (known.size === 0) return;
 		const t = table();
 		for (const [pid, rec] of known) if (alive(pid, rec, t)) signal(pid, "SIGKILL");
 	});

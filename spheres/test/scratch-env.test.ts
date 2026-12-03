@@ -15,6 +15,7 @@ function fixture(run: (root: string, env: NodeJS.ProcessEnv) => void) {
 			OMP_PROFILE: "caller-profile",
 			PI_PROFILE: "fallback-profile",
 			PI_CODING_AGENT_DIR: path.join(root, "caller-agent"),
+			PI_CONFIG_DIR: undefined,
 			SIMUL_SPHERES_PROBE_ROOT: root,
 			SIMUL_SPHERES_PID_LOG: undefined,
 		});
@@ -48,24 +49,52 @@ test("doctor launches all three scratch omp processes without the caller's named
 		const expected = `unset|unset|${path.join(scratch, "agent")}`;
 		expect(fs.readFileSync(seen, "utf8").trim().split("\n")).toEqual([expected, expected, expected]);
 	});
+}, 30_000);
+
+test.each(["config.yml", "config.yaml"])("the probe copies private credentials from the named profile's %s", configName => {
+	fixture((root, env) => {
+		const named = path.join(root, ".omp/profiles/caller-profile/agent");
+		fs.mkdirSync(named, { recursive: true });
+		fs.writeFileSync(path.join(named, "config.yaml"), "auth:\n  fixture: yaml-token\n");
+		if (configName === "config.yml") fs.writeFileSync(path.join(named, "config.yml"), "auth:\n  fixture: yml-token\n");
+		const script = path.join(root, "probe.ts");
+		fs.writeFileSync(script, `
+			import { makeLab, ompEnv } from ${JSON.stringify(path.join(cwd, "probes/lab.ts"))};
+			const lab = makeLab("fixture");
+			const env = ompEnv(lab);
+			console.log(JSON.stringify([env.OMP_PROFILE, env.PI_PROFILE, env.PI_CODING_AGENT_DIR]));
+		`);
+		const seen = JSON.parse(output(["/bin/sh", "-c", 'umask 022; exec "$@"', "sh", process.execPath, script], env));
+		const lab = path.join(root, "fixture"), agent = path.join(lab, "agent");
+		expect(seen).toEqual([null, null, agent]);
+		const config = path.join(agent, "config.yml");
+		expect(Bun.YAML.parse(fs.readFileSync(config, "utf8"))).toMatchObject({ auth: { fixture: configName === "config.yml" ? "yml-token" : "yaml-token" } });
+		expect(fs.statSync(lab).mode & 0o777).toBe(0o700);
+		expect(fs.statSync(config).mode & 0o777).toBe(0o600);
+	});
 });
 
-test("the probe lab uses its scratch agent instead of the caller's named profile", () => {
+test("the automatic probe root does not survive exit", () => {
 	fixture((root, env) => {
-		const seen = JSON.parse(output([process.execPath, "-e", `
-			import { makeLab, ompEnv } from "./probes/lab.ts";
-			const env = ompEnv(makeLab("fixture"));
-			console.log(JSON.stringify([env.OMP_PROFILE, env.PI_PROFILE, env.PI_CODING_AGENT_DIR]));
-		`], env));
-		expect(seen).toEqual([null, null, path.join(root, "fixture", "agent")]);
+		const script = path.join(root, "probe.ts");
+		fs.writeFileSync(script, `
+			import { ROOT, makeLab } from ${JSON.stringify(path.join(cwd, "probes/lab.ts"))};
+			makeLab("fixture");
+			console.log(ROOT);
+		`);
+		const created = output([process.execPath, script], { ...env, TMPDIR: root, SIMUL_SPHERES_PROBE_ROOT: undefined });
+		expect(created.startsWith(path.join(root, "simul-spheres-probe-"))).toBe(true);
+		expect(fs.existsSync(created)).toBe(false);
 	});
 });
 
 test("the probe's terminal launcher drops the profile from the terminal that runs it", () => {
 	fixture((root, env) => {
 		fs.writeFileSync(path.join(root, "omp"), `#!/bin/sh\n${capture}\n`, { mode: 0o755 });
-		output([process.execPath, "probes/launch.ts", "touch"], { ...env, OMP_PROFILE: undefined });
-		const lab = path.join(root, "launch-touch");
-		expect(output(["/bin/sh", path.join(lab, "launch.sh")], env)).toBe(`unset|unset|${path.join(lab, "agent")}`);
+		const instructions = output([process.execPath, "probes/launch.ts", "touch"],
+			{ ...env, OMP_PROFILE: undefined, SIMUL_SPHERES_PROBE_ROOT: undefined, TMPDIR: root });
+		const script = instructions.split("\n")[0].replace(/^script: /, "");
+		const lab = path.dirname(script);
+		expect(output(["/bin/sh", script], env)).toBe(`unset|unset|${path.join(lab, "agent")}`);
 	});
 });

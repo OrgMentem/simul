@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
-import { Budget, type Change, type LinkChange, type Manual, type Plan, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, lstat, ompProfile, ordered, rebase, sameIdentity } from "./common.ts";
+import { Budget, type Change, type LinkChange, type Manual, type Plan, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, lstat, ompPaths, ordered, rebase, sameIdentity } from "./common.ts";
 import { remoteFindings, worktreeChanges } from "./git.ts";
 import { externalManual, localFacts, localManual, type LocalFacts } from "./manual.ts";
 import { linkChange, scanEditRoots, searchReferences, searchRoots, walk } from "./search.ts";
@@ -34,7 +34,8 @@ export function makePlan(rawFrom: string, rawTo: string, rawProjects: string[] =
 	const discovery = new Budget(Number.isFinite(limit) ? Math.max(0, Math.min(5000, limit)) : 5000);
 	const ends = endpoints(envPath(rawFrom), envPath(rawTo)), { from, to, source, parent } = ends;
 	const projects = ordered(rawProjects.map(p => canonicalPath(envPath(p))));
-	const plan: Plan = { version: 1, id: "", ...ends, ...context, omp_profile: ompProfile(), projects,
+	const omp = ompPaths();
+	const plan: Plan = { version: 1, id: "", ...ends, ...context, omp_profile: omp.dir, omp_sessions: omp.sessions, omp_env: omp.env, projects,
 		change_projects: [], changes_complete: true, needles: ordered([from, envPath(rawFrom)]),
 		sync: [], changes: [], manual: [], found: [], searched: discovery.search([]) };
 	if (!ends.refuse && source && parent) {

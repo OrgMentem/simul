@@ -547,7 +547,7 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 | `idle_compaction.methods` | S[] | `compaction.methodOrder`, at most 8 |
 | `idle_compaction.changed_at` | N? | When `idleEnabled`, `idleThresholdTokens` or `idleTimeoutSeconds` last changed while this omp ran (epoch s; `null` until one does): omp starts an idle session's compaction delay again from then (`IdleMaintenance.refresh`). |
 | `roles` | object | `modelRoles` of omp's global config: role -> model selector (`anthropic/claude-opus-5-5:max`), at most 16. The global layer, as `omp config get modelRoles` gave it: the merged value also holds this session's `--model`, which `role_overrides` carries. |
-| `role_overrides` | object? | The roles whose selector in this omp differs from `roles` (omp's `getModelRole` against `getGlobalModelRole`): role -> the selector this omp runs that role on, at most 16; `{}` when none. omp 19.2.1 sets `default` from `--model` (`overrideModelRoles`), also for a role's name: `omp --model slow` runs `default` on slow's selector (`anthropic/claude-opus-5-5:max`), and Ctrl+P then cycles smol → default (opus:max) → slow. Simul's own starts pass no `--model` (§9.1). `--smol`, `--slow`, `--plan` with a value, `PI_SMOL_MODEL`, `PI_SLOW_MODEL`, `PI_PLAN_MODEL` and the project's `.omp/config.yml` set theirs. `null` for an omp without these reads; writers before 0.270.0 omit it, and the card's roles are then unknown. |
+| `role_overrides` | object? | The roles whose selector in this omp differs from `roles` (omp's `getModelRole` against `getGlobalModelRole`): role -> the selector this omp runs that role on, at most 16; `{}` when none. omp 19.2.1 sets `default` from `--model` (`overrideModelRoles`), also for a role's name: `omp --model slow` runs `default` on slow's selector (`anthropic/claude-opus-5-5:max`), and Ctrl+P then cycles smol → default (opus:max) → slow. Simul's starts with the feed pass no `--model` (§9.1). `--smol`, `--slow`, `--plan` with a value, `PI_SMOL_MODEL`, `PI_SLOW_MODEL`, `PI_PLAN_MODEL` and the project's `.omp/config.yml` set theirs. `null` for an omp without these reads; writers before 0.270.0 omit it, and the card's roles are then unknown. |
 | `cycle` | S[] | omp's Ctrl+P role order, `cycleOrder` of omp's global config, else the value omp runs with (its default `smol`, `default`, `slow`): role names (`[A-Za-z0-9_-]+`), at most 16. |
 | `keys` | object | omp's live keybindings for `model_next` (`app.model.cycleForward`), `model_prev` (`app.model.cycleBackward`) and `thinking` (`app.thinking.cycle`): arrays of chords (`alt+p`). omp reads its keybindings once, when the TUI starts, so these are the keys this omp answers to. |
 | `models` | object | The prices of the session's model and of every role's model, from omp's catalog (`ctx.models.current()`, `ctx.models.resolve(selector)`), `role_overrides` before `roles`: `provider/id` -> `{ name, window, cost }`, `cost` as `omp models --json` gives it (`input`, `output`, `cacheRead`, `cacheWrite`, optional `longContext`; no other field), at most 8 rows. A `provider/id` over 160 bytes is no row, and a `name` over 256 bytes is written as the id. Resolved again when the model or the roles change. |
@@ -749,11 +749,11 @@ another agent's message (`attribution: "agent"`, no `steering`, the
 
 ### 9.1 A start on a model (`SIMUL_START_MODEL`, `SIMUL_START_THINKING`)
 
-Simul's new-agent form and the `simul_spawn` tool start omp with no `--model` and no
-`--thinking`. They pass what those flags would take in the environment, and
-the extension applies it at the first `session_start` of a new session.
+Simul's new-agent form and the `simul_spawn` tool use one-time environment
+choices when the feed loads. The extension applies them at the first
+`session_start` of a new session.
 
-Two omp facts (omp 19.2.1, probed 2026-11-28) make the flags wrong for a pane:
+Two omp facts (omp 19.2.1, probed 2026-11-28) explain why the feed avoids the flags:
 
 - `omp --model M` also runs the session's `default` role on M
   (`overrideModelRoles({ default })`), also when M is a role's name. Ctrl+P
@@ -792,12 +792,8 @@ no model and warns in the pane. The policy extension can correct the model
 in `before_agent_start`. The policy's role rewrite writes no `model_change`,
 so the freshness rule does not change.
 
-The extension that does not load (another profile, `--no-extensions`) starts
-omp on its default model and level. Simul's feed is optional, so the
-new-agent form passes `--model` and `--thinking` when no new omp would load
-it: no link at `$PI_CODING_AGENT_DIR` (else `~/.omp/agent`)
-`/extensions/simul-feed.ts`, or that folder's `config.yml` names
-`extension-module:simul-feed` (omp's `disabledExtensions`; a project
-config that disables it is not read). A running omp's feed does not count: the link
-can be gone since that omp started. The `simul_spawn` tool needs the extension in
-the child anyway (its first prompt waits in the inbox).
+The new-agent form falls back to `--model` and `--thinking` when it does not
+find the feed link in the active agent folder or that folder's config
+disables the feed. It checks `config.yml` first, then `config.yaml`.
+The `simul_spawn` tool needs the extension in the child anyway: its first
+prompt waits in the inbox.

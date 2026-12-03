@@ -13,6 +13,7 @@ local Spheres = require("./spheres")
 local Store = require("./spheres_file")
 local Rx = require("./rx")
 local Walk = require("./walk")
+local OmpAgent = require("./omp_agent")
 
 local B = {}
 
@@ -220,7 +221,7 @@ end
 -- The walk ---------------------------------------------------------------------------------
 
 -- omp's session folder (kv `sessions_dir`, as the host reads it).
-local function sessions_dir(): string
+local function sessions_dir(): string?
 	local api = t()
 	local ok, v = pcall(function()
 		return api.kv.get("sessions_dir")
@@ -228,7 +229,8 @@ local function sessions_dir(): string
 	if ok and type(v) == "string" and v ~= "" then
 		return v
 	end
-	return B.home() .. "/.omp/agent/sessions"
+	local io = get_io()
+	return OmpAgent.sessions(io.getenv, io.fs and io.fs.exists, B.home())
 end
 
 local NO_FS = {
@@ -252,7 +254,8 @@ function B.walk(force: boolean?): Walk.Result
 		return walk_cache.result
 	end
 	local result = Walk.run(walk_fs(), home)
-	Walk.sessions(walk_fs(), result, sessions_dir())
+	local sessions = sessions_dir()
+	if sessions ~= nil then Walk.sessions(walk_fs(), result, sessions) end
 	walk_cache = { at = now, home = home, result = result }
 	return result
 end
@@ -783,7 +786,9 @@ function B.act(ctx: C.ViewCtx, sheet: any, act: string, value: string?, open_new
 	elseif act == "bx-start" then
 		local file = view.path
 		if file == nil then return true end
-		open_new(B.home(), "Help me organize my projects. Look at my folders under ~ and my omp sessions in ~/.omp/agent/sessions. "
+		local sessions = sessions_dir()
+		local history = if sessions ~= nil then " and my omp sessions in `" .. sessions .. "`" else ""
+		open_new(B.home(), "Help me organize my projects. Look at my folders under ~" .. history .. ". "
 			.. "Suggest spheres. If you suggest folder moves, list them first. Move nothing until I agree.\n\n"
 			.. "The spheres file is " .. file .. ". Use version 2, for example:\n"
 			.. '{"version":2,"owner":"tools","spheres":[{"name":"work","projects_folder":"~/work","auto_adds":[{"kind":"folder","value":"~/shared"}]}]}\n\n'

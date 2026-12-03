@@ -19,6 +19,9 @@ done
 
 state=${SIMUL_RELEASE_GATE_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/simul/release-gate.last}
 [[ $state = /* ]] || state=$PWD/$state
+# The omp agent folder resolver of this script's own checkout (a release folder
+# under test may be a bare copy).
+. "$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/omp-agent-dir.sh"
 
 CDPATH= cd -- "${TERN_RELEASE_DIR:-$(dirname "$0")/..}"
 dir=$PWD
@@ -29,7 +32,8 @@ digest=$(find spheres tests/fixtures/spheres bin/simul -type f -print0 |
 	LC_ALL=C sort -z |
 	xargs -0 shasum -a 256 | shasum -a 256)
 version=$(omp --version)
-config=$HOME/.omp/agent/config.yml
+agent_dir=$(omp_agent_dir) || fail 'cannot resolve the omp agent folder'
+config=$(omp_config_file "$agent_dir")
 config_digest=missing
 if [[ -f $config ]]; then
 	config_digest=$(shasum -a 256 <"$config")

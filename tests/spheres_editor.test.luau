@@ -18,6 +18,7 @@ local T = require("./helpers/check")
 local check = T.check
 
 local HOME = "/Users/u"
+local SESSIONS = "/xdg/omp/profiles/work/sessions"
 local REG = "/tmp/xdg/simul/spheres.json"
 
 -- The disk: folders (and files) by full path.
@@ -33,21 +34,21 @@ end
 for _, d in {
 	"/Users/u/@dev/alpha/.git", "/Users/u/@dev/alpha/src/deep", "/Users/u/@dev/beta/.git", "/Users/u/@dev/node_modules/x",
 	"/Users/u/@pim/notes/.git", "/Users/u/@research", "/Users/u/.ssh", "/Users/u/Library/Caches",
-	"/Users/u/.omp/agent/sessions/-@dev-alpha", "/Users/u/.omp/agent/sessions/-@pim-notes",
+	SESSIONS .. "/-@dev-alpha", SESSIONS .. "/-@pim-notes",
 } do
 	mkdir(d)
 end
-files["/Users/u/.omp/agent/sessions/-@dev-alpha/2026-11-01T10-00-00-000Z_a.jsonl"] = ""
-files["/Users/u/.omp/agent/sessions/-@dev-alpha/2026-11-10T09-00-00-000Z_b.jsonl"] = ""
-files["/Users/u/.omp/agent/sessions/-@dev-alpha/.2026-11-11T09-00-00-000Z_c.jsonl.lock"] = ""
-files["/Users/u/.omp/agent/sessions/-@pim-notes/2026-10-02T09-00-00-000Z_d.jsonl"] = ""
+files[SESSIONS .. "/-@dev-alpha/2026-11-01T10-00-00-000Z_a.jsonl"] = ""
+files[SESSIONS .. "/-@dev-alpha/2026-11-10T09-00-00-000Z_b.jsonl"] = ""
+files[SESSIONS .. "/-@dev-alpha/.2026-11-11T09-00-00-000Z_c.jsonl.lock"] = ""
+files[SESSIONS .. "/-@pim-notes/2026-11-02T09-00-00-000Z_d.jsonl"] = ""
 files["/Users/u/.zsh_history"] = "secret"
 
 local clock = 0
 local runs = 0
 local io = {
 	getenv = function(name: string): string?
-		return ({ HOME = HOME, XDG_CONFIG_HOME = "/tmp/xdg" }) [name]
+		return ({ HOME = HOME, XDG_CONFIG_HOME = "/tmp/xdg", XDG_DATA_HOME = "/xdg", OMP_PROFILE = "work", PI_CODING_AGENT_DIR = "/elsewhere" })[name]
 	end,
 	fs = {
 		exists = function(path: string): boolean
@@ -256,6 +257,7 @@ check("repository discovery reads every sphere's folders", table.concat(B.layer_
 local opened
 B.act(ctx, nil, "bx-start", nil, function(cwd, brief) opened = { cwd, brief } end)
 check("Start opens the home composer with the shared file in its brief", opened[1] == HOME and string.find(opened[2], REG, 1, true) ~= nil)
+check("Start directs the agent to the active omp profile's sessions", string.find(opened[2], SESSIONS, 1, true) ~= nil)
 
 -- A roster keeps its own regex draft and sphere choice.
 do

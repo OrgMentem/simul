@@ -444,6 +444,13 @@ do
 	assert(launched.cwd == TO .. "/sub" and string.find(launched.command, moved_file, 1, true))
 	assert(not string.find(launched.command, p.file, 1, true))
 	assert(not string.find(launched.command, "--cwd", 1, true) and string.find(launched.command, "--debug", 1, true))
+	assert(launched.command:find("/usr/bin/env -u OMP_PROFILE -u PI_PROFILE PI_CODING_AGENT_DIR=" .. PROFILE, 1, true))
+	local xdg = "/xdg/omp/profiles/work/sessions/new/2026_s-10.jsonl"
+	local env = { HOME = "/home", PI_CONFIG_DIR = ".config-omp", PI_CODING_AGENT_DIR = "/home/.config-omp/profiles/work/agent",
+		XDG_DATA_HOME = "/xdg", OMP_PROFILE = "work" }
+	assert(Restart.resume(cx, p, xdg, TO .. "/sub", { at_prompt = true }, nil, env) == 20)
+	assert(launched.command:find("XDG_DATA_HOME=/xdg OMP_PROFILE=work", 1, true))
+	assert(launched.command:find("--resume " .. xdg, 1, true))
 	assert(table.find(Simul.restart_command(p, nil), "--cwd") ~= nil)
 end
 

@@ -114,7 +114,7 @@ function V.poll(roster, on_move, context)
 end
 
 local SEARCHED = {
-	"Simul looks in ~/.config, ~/Library/LaunchAgents, Syncthing's and Obsidian's settings, ~/.local/share/chezmoi, ~/.omp/agent, ~/bin, your dotfiles and crontab, your other projects' manifests, remotes and links, and the folder itself.",
+	"Simul looks in ~/.config, ~/Library/LaunchAgents, Syncthing's and Obsidian's settings, ~/.local/share/chezmoi, the active omp agent folder, ~/bin, your dotfiles and crontab, your other projects' manifests, remotes and links, and the folder itself.",
 	"It leaves out history that keeps the old path (logs, caches, backups, .git, omp's sessions) and tool-managed folders.",
 	"A file elsewhere can still name the folder.",
 }

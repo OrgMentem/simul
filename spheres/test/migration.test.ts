@@ -194,6 +194,34 @@ test("import dry-run keeps v1 number text and does not create a v2 file", () => 
 	expect(fs.readFileSync(source, "utf8")).toBe(original);
 }));
 
+test("import uses the active omp profile unless --from gives a file", () => scratch(async (dir, _file, _source, env) => {
+	const config = path.join(dir, ".omp");
+	const fallback = path.join(dir, "override");
+	const named = path.join(config, "profiles", "work", "agent");
+	for (const [folder, name] of [[fallback, "override"], [named, "profile"], [path.join(config, "agent"), "default"],
+		[path.join(dir, "~/agent"), "literal"]]) {
+		fs.mkdirSync(folder, { recursive: true });
+		fs.writeFileSync(path.join(folder, "domains.yml"), `domains:\n  ${name}:\n    root: ~/${name}\n`);
+	}
+	const importFrom = (profile: string | undefined, legacyProfile: string | undefined, override = fallback, ...args: string[]) =>
+		Bun.spawnSync([cli, "import", "--dry-run", ...args], { cwd: dir, env: { ...env, HOME: dir, PI_CONFIG_DIR: "./.omp",
+			OMP_PROFILE: profile, PI_PROFILE: legacyProfile, PI_CODING_AGENT_DIR: override } });
+	for (const [name, result] of [
+		["profile", importFrom("\u00a0work\t", "other")],
+		["profile", importFrom(undefined, "work")],
+		["override", importFrom("", "work")],
+		["default", importFrom("default", "work", named)],
+		["literal", importFrom(undefined, undefined, "~/agent")],
+		["override", importFrom("work", undefined, fallback, "--from", path.join(fallback, "domains.yml"))],
+	] as const) {
+		expect(result.exitCode).toBe(0);
+		expect(JSON.parse(result.stdout.toString()).spheres.map((entry: { name: string }) => entry.name)).toEqual(["source", name]);
+	}
+	const invalid = importFrom("con.work", "work");
+	expect(invalid.exitCode).not.toBe(0);
+	expect(invalid.stderr.toString()).toContain('Invalid OMP profile "con.work"');
+}));
+
 test("import merges a null-root sphere by its first folder and keeps its numeric text", () => scratch(async (dir, file, _source, env) => {
 	const input = path.join(dir, "import.yml");
 	fs.writeFileSync(input, "domains:\n  imported:\n    root: ~/source\n    also:\n      - ~/other\n");
@@ -225,6 +253,24 @@ test("CLI readers write parser problems only to stderr", () => scratch(async (di
 		expect(result.stderr.toString()).toContain("unknown_list at /spheres/0/allow");
 		expect(result.stderr.toString()).toContain("unknown_list at /spheres/0/deny");
 	}
+}));
+
+test.each(["spheres", "omp"])("the %s installer links into the active omp profile", kind => scratch(async (dir) => {
+	const installer = path.resolve(import.meta.dir, "../..", kind, "install.sh");
+	const custom = path.join(dir, "override");
+	const env = { ...process.env, HOME: dir, OMP_PROFILE: "\u00a0work\t", PI_PROFILE: "other", PI_CONFIG_DIR: "",
+		PI_CODING_AGENT_DIR: custom, OMP_EXTENSIONS_DIR: "", SIMUL_BIN_DIR: path.join(dir, "bin") };
+	const file = kind === "spheres" ? "simul-spheres.ts" : "simul-feed.ts";
+	const selected = path.join(dir, ".omp/profiles/work/agent/extensions", file);
+	const result = Bun.spawnSync(["/bin/sh", installer], { env });
+	expect(result.exitCode).toBe(0);
+	expect(fs.realpathSync(selected)).toBe(path.resolve(path.dirname(installer), ...(kind === "spheres" ? ["extension", file] : [file])));
+	expect(fs.existsSync(custom)).toBe(false);
+	expect(Bun.spawnSync(["/bin/sh", installer, "--remove"], { env }).exitCode).toBe(0);
+	expect(fs.lstatSync(selected, { throwIfNoEntry: false })).toBeUndefined();
+	const invalid = Bun.spawnSync(["/bin/sh", installer], { env: { ...env, OMP_PROFILE: "bad/name" } });
+	expect(invalid.exitCode).not.toBe(0);
+	expect(invalid.stderr.toString()).toContain('Invalid OMP profile "bad/name"');
 }));
 
 test("the installer replaces v1 links but refuses a v1 regular file", () => scratch(async (dir) => {
@@ -337,9 +383,12 @@ test("the release gate calls the v1 reader when there is no previous simul binar
 	const hash = Bun.spawnSync(["bash", "-c", "find spheres tests/fixtures/spheres bin/simul -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256 | shasum -a 256"], { cwd: release });
 	expect(hash.exitCode).toBe(0);
 	fs.writeFileSync(state, `${hash.stdout.toString().split(" ")[0]} stub missing\n`);
+	// The caller's own omp settings would put its config digest into the key.
+	const env: Record<string, string | undefined> = { ...process.env, HOME: dir, PATH: `${tools}:${process.env.PATH}`, TERN_RELEASE_DIR: release,
+		TERN_RELEASE_PREVIOUS: previous, SIMUL_RELEASE_GATE_STATE: state };
+	for (const key of ["PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE"]) delete env[key];
 	const run = (result: object) => Bun.spawnSync(["bash", path.resolve(import.meta.dir, "../../tools/release-gate")], {
-		env: { ...process.env, HOME: dir, PATH: `${tools}:${process.env.PATH}`, TERN_RELEASE_DIR: release, TERN_RELEASE_PREVIOUS: previous,
-			SIMUL_RELEASE_GATE_STATE: state, V1_RESULT: JSON.stringify(result) },
+		env: { ...env, V1_RESULT: JSON.stringify(result) },
 	});
 	for (const file of [{ present: true }, { present: false, reason: "no file" }]) {
 		const passed = run({ areas_file: file });

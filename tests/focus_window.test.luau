@@ -81,6 +81,28 @@ function T.run(api)
   assert(api.ask(host,5,"?help",true))
   assert(#actions==3 and #prompts==1 and prompts[1]=="?help","a literal option reaches the main prompt even with a composer draft")
  end
+ do
+  local getenv, fs, data = T.tern.getenv, T.tern.fs, T.tern.plugin.data
+  local dir = "/u/.omp/profiles/work/agent"
+  local env = { HOME="/u", OMP_PROFILE="work", PI_PROFILE="other", PI_CODING_AGENT_DIR="/override" }
+  local files = { ["/override/extensions/simul-feed.ts"]="" }
+  T.tern.getenv = function(key) return env[key] end
+  T.tern.fs = { exists=function(path) return files[path] ~= nil end, read=function(path) return files[path] end }
+  T.tern.plugin.data = "/tmp/focus-window"
+  local opts = { model="slow", thinking="high" }
+  local flags, feed = "omp --model slow --thinking high", "SIMUL_START_MODEL=slow SIMUL_START_THINKING=high omp"
+  assert(api.start_command(opts) == flags, "only a link in the active profile can receive the one-time choices")
+  files[dir .. "/extensions/simul-feed.ts"] = ""
+  assert(api.start_command(opts) == feed, "the named profile wins over PI_CODING_AGENT_DIR")
+  env.OMP_PROFILE, env.PI_PROFILE = nil, "work"
+  assert(api.start_command(opts) == feed, "PI_PROFILE selects the feed when OMP_PROFILE is absent")
+  files[dir .. "/config.yaml"] = "disabledExtensions: [extension-module:simul-feed]"
+  assert(api.start_command(opts) == flags, "config.yaml can disable the feed")
+  files[dir .. "/config.yml"] = "{}"
+  assert(api.start_command(opts) == feed, "config.yml takes precedence over config.yaml")
+  T.tern.getenv, T.tern.fs, T.tern.plugin.data = getenv, fs, data
+  print("ok production: the active profile and main config decide whether the feed loads")
+ end
  local focus = F.current.focus
  local cx={session={focused=function() return 99 end},toast=function() T.notices+=1 end,window_key=function() return "main" end}
  local Search=require("../lib/search")

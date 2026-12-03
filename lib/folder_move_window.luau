@@ -462,7 +462,7 @@ local function resume_agent(cx, cmd, prior, done)
 						return done(false, "Simul cannot verify the original subfolder at " .. cwd)
 					end
 					local pane_info = latest.session:pane(entry.pane)
-					local ok, pane, err = pcall(Restart.resume, latest, entry, file, cwd, pane_info, identity[cwd].path)
+					local ok, pane, err = pcall(Restart.resume, latest, entry, file, cwd, pane_info, identity[cwd].path, cmd.omp_env)
 					if not ok or not pane then return done(false, tostring(err or pane)) end
 					tern.timer(250, function(later) look(file, later, clock() + 6000, pane) end)
 				end)
@@ -551,6 +551,7 @@ local function command(op, r, owners, entry, moved, prior, timeout, done)
 	if not owns() then return done(nil, "The Simul window that runs this move changed") end
 	local cmd = { op = op, move = { id = r.id, from = r.from, to = r.to, generation = r.generation }, owners = owners, token = token(),
 		entry = entry, moved = moved, prior = prior, until_ms = clock() + timeout }
+	if op == "resume_agent" and r.plan then cmd.omp_env = r.plan.omp_env end
 	Kv.shared(tern, COMMAND, cmd)
 	local wait_for
 	wait_for = Window.protect_job(done, function(cx)

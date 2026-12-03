@@ -36,12 +36,16 @@ case "$MOVE_OUTCOME" in
   refused) echo 'busy session' >&2; exit 9 ;;
   unknown) mv "$2" "$3"; touch "$3/.project-move-incomplete.json"; exit 9 ;;
   session-marker)
-    mv "$2" "$3" && mkdir -p "$PI_CODING_AGENT_DIR/sessions" &&
-      touch "$PI_CODING_AGENT_DIR/sessions/.project-move-incomplete.json" &&
+    sessions="$PI_CODING_AGENT_DIR/sessions"
+    xdg="$XDG_DATA_HOME/omp/profiles/$OMP_PROFILE"
+    if [ -n "$OMP_PROFILE" ] && [ -e "$xdg" ]; then sessions="$xdg/sessions"; fi
+    mv "$2" "$3" && mkdir -p "$sessions" &&
+      touch "$sessions/.project-move-incomplete.json" &&
       printf '%s\\n' "$3"
     exit $? ;;
   pinned-profile)
-    if [ "$PI_CODING_AGENT_DIR" != "$MOVE_EXPECT_AGENT_DIR" ] || [ "\${OMP_PROFILE+x}" = x ]; then
+    if [ "$PI_CODING_AGENT_DIR" != "$MOVE_EXPECT_AGENT_DIR" ] ||
+      [ "\${OMP_PROFILE-unset}" != "$MOVE_EXPECT_PROFILE" ] || [ "\${PI_PROFILE+x}" = x ]; then
       echo 'omp did not receive exactly the planned agent directory' >&2
       exit 42
     fi ;;
@@ -54,6 +58,7 @@ mv "$2" "$3" && printf '%s\n' "$3"
 	const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: config, XDG_STATE_HOME: path.join(home, "state"),
 		XDG_DATA_HOME: path.join(home, "data"), XDG_CACHE_HOME: path.join(home, "cache"),
 		PATH: `${bin}:${process.env.PATH}`, PI_CODING_AGENT_DIR: agent, OMP_PROFILE: undefined,
+		PI_PROFILE: undefined, PI_CONFIG_DIR: undefined,
 		SIMUL_OMP_BIN: omp, SIMUL_MOVES_DIR: moves, SIMUL_MOVE_SEARCH_ROOTS: JSON.stringify([search]), SIMUL_MOVE_SYNCTHING_CONFIG: undefined,
 		UV_TOOL_DIR: path.join(home, "data/uv/tools"), PIPX_HOME: path.join(home, "data/pipx"),
 		WORKON_HOME: path.join(home, "data/virtualenvs"), POETRY_VIRTUALENVS_PATH: path.join(home, "cache/pypoetry/virtualenvs"),

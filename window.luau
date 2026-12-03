@@ -524,7 +524,7 @@ Cross.StartOptions = require("./lib/start_options")
 Cross.Widget = require("./lib/widget")
 Cross.Cold = require("./lib/cold_window")
 
--- omp's keybindings file (`~/.omp/agent/keybindings.yml`, else `.json`),
+-- The active omp profile's keybindings file (`keybindings.yml`, else `.json`),
 -- parsed over omp's defaults into kv `omp_keys`, so the new-agent form cycles
 -- the model and thinking with omp's own chords (lib/omp_keys.luau). A field
 -- of Cross, not a top-level local (this file sits at Luau's local limit).
@@ -594,8 +594,9 @@ function Cross.refresh_model_roles(now: number)
 		return
 	end
 	Cross.model_roles_at = now
-	if keys == nil then
-		local dir = (tern.getenv("HOME") or "") .. "/.omp/agent/keybindings"
+	local agent_dir = if keys == nil then require("./lib/omp_agent").dir(tern.getenv) else nil
+	if agent_dir ~= nil then
+		local dir = agent_dir .. "/keybindings"
 		local text: string? = nil
 		for _, ext in { ".yml", ".json" } do
 			local ok, body = pcall(tern.fs.read, dir .. ext, 65536)
@@ -657,19 +658,19 @@ function Cross.refresh_model_roles(now: number)
 	end
 end
 
--- Whether a new omp loads Simul's extension, which takes the start model and
--- level (omp/FEED.md §9.1, lib/start_options.luau): its link in omp's
--- extension folder (omp/install.sh), and omp's config does not disable it
--- (`disabledExtensions: [extension-module:simul-feed]`). The feed is
--- optional; without it the start passes omp's own flags. A running omp's
--- feed proves nothing: the link can be gone since it started.
+-- Use Tern's environment to check the feed's link and configuration. A
+-- login shell can choose a different profile, which this check cannot see.
 local function loads_extension(): boolean
-	local dir = tern.getenv("PI_CODING_AGENT_DIR") or ((tern.getenv("HOME") or "") .. "/.omp/agent")
+	local dir = require("./lib/omp_agent").dir(tern.getenv)
+	if dir == nil then return false end
 	local ok, found = pcall(tern.fs.exists, dir .. "/extensions/simul-feed.ts")
 	if not ok or found ~= true then
 		return false
 	end
-	local read, config = pcall(tern.fs.read, dir .. "/config.yml", 262144)
+	local file = dir .. "/config.yml"
+	local checked, present = pcall(tern.fs.exists, file)
+	if checked and present == false then file = dir .. "/config.yaml" end
+	local read, config = pcall(tern.fs.read, file, 262144)
 	return not (read and type(config) == "string" and string.find(config, "extension-module:simul-feed", 1, true) ~= nil)
 end
 

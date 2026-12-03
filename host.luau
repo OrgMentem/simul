@@ -278,13 +278,13 @@ local function tern_cli(): string?
 	return Inspect.cli(tern)
 end
 
--- The folder omp keeps sessions in: kv `sessions_dir`, else `~/.omp/agent/sessions`.
-local function sessions_dir(): string
+-- The folder omp keeps sessions in: kv `sessions_dir`, else the active profile.
+local function sessions_dir(): string?
 	local configured = tern.kv.get("sessions_dir")
 	if type(configured) == "string" and configured ~= "" then
 		return configured
 	end
-	return HOME .. "/.omp/agent/sessions"
+	return require("./lib/omp_agent").sessions(tern.getenv, tern.fs.exists)
 end
 
 -- The newest transcript by modification time in each folder given: one line
@@ -301,6 +301,7 @@ done
 -- The folder omp names after a working directory, when it exists.
 local function folder_of(cwd: string): string?
 	local root = sessions_dir()
+	if root == nil then return nil end
 	for _, slug in cache.slugs(cwd, HOME) do
 		local dir = root .. "/" .. slug
 		if tern.fs.exists(dir) then
@@ -4119,9 +4120,14 @@ local function step()
 		warn_once("past-step", "cannot look at the past sessions", tostring(failure))
 	end
 	-- Every closed session, for find (lib/archive.luau); the fixture sets its own.
-	local ok_archive, failure_archive = pcall(require("./lib/archive").step, tern, sessions_dir(), HOME, now, warn_once)
-	if not ok_archive then
-		warn_once("archive-step", "cannot look at the closed sessions", tostring(failure_archive))
+	do
+		local dir = sessions_dir()
+		if dir ~= nil then
+			local ok_archive, failure_archive = pcall(require("./lib/archive").step, tern, dir, HOME, now, warn_once)
+			if not ok_archive then
+				warn_once("archive-step", "cannot look at the closed sessions", tostring(failure_archive))
+			end
+		end
 	end
 	local ok_summary, failure_summary = pcall(run_summaries)
 	if not ok_summary then

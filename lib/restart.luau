@@ -127,7 +127,7 @@ function Restart.stop(cx, entry, current, now)
 	return ok and signal.signaled == true, if ok then nil else tostring(signal)
 end
 
-function Restart.resume(cx, entry, file, cwd, info, physical)
+function Restart.resume(cx, entry, file, cwd, info, physical, profile_env)
 	local launch = Kv.shallow(entry)
 	launch.file, launch.cwd = file, cwd
 	if entry.kind == "shell" then
@@ -155,8 +155,16 @@ exec "$@"
 ]=]
 		words = { "/bin/sh", "-c", quote(guard), "sh", quote(physical), quote(entry.cwd_id) }
 	end
-	for _, arg in { "/usr/bin/env", "-u", "OMP_PROFILE", "PI_CODING_AGENT_DIR=" .. entry.profile } do
+	for _, arg in { "/usr/bin/env", "-u", "OMP_PROFILE", "-u", "PI_PROFILE" } do
 		table.insert(words, quote(arg))
+	end
+	if profile_env then
+		for _, key in { "HOME", "PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_DATA_HOME", "OMP_PROFILE" } do
+			local value = profile_env[key]
+			if key ~= "OMP_PROFILE" or value ~= "" then table.insert(words, quote(key .. "=" .. value)) end
+		end
+	else
+		table.insert(words, quote("PI_CODING_AGENT_DIR=" .. entry.profile))
 	end
 	for _, arg in argv do table.insert(words, quote(arg)) end
 	return cx.layout:split(entry.pane, "right", { cwd = cwd, command = table.concat(words, " ") }, { focus = false })

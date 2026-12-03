@@ -197,12 +197,25 @@ echo 'ok   git details: subject, ordered paths and commits, with no list on a fa
 
 # Drive the real host scheduler, process callbacks and layer store with a fixture clock.
 cp -R lib "$tmp/lib"
-cat >"$tmp/host.luau" <<'LUA'
+xdg="$tmp/data"
+profile_root="$xdg/omp/profiles/work"
+mkdir -p "$profile_root"
+shell_sessions=$(env -i HOME="$HOME" PATH=/usr/bin:/bin OMP_PROFILE=work PI_CONFIG_DIR=./.omp \
+	PI_CODING_AGENT_DIR=/other XDG_DATA_HOME="$xdg" /bin/sh -c '. tools/omp-agent-dir.sh; omp_agent_dir --sessions')
+[ "$shell_sessions" = "$profile_root/sessions" ]
+shell_default=$(env -i HOME="$HOME" PATH=/usr/bin:/bin OMP_PROFILE=default PI_PROFILE=work PI_CONFIG_DIR=./.omp \
+	PI_CODING_AGENT_DIR="$HOME/.omp/profiles/work/agent" /bin/sh -c '. tools/omp-agent-dir.sh; omp_agent_dir')
+[ "$shell_default" = "$HOME/.omp/agent" ]
+shell_literal=$(env -i HOME="$HOME" PATH=/usr/bin:/bin PI_CODING_AGENT_DIR='~/agent' \
+	/bin/sh -c '. tools/omp-agent-dir.sh; omp_agent_dir')
+[ "$shell_literal" = "$(pwd -P)/~/agent" ]
+printf 'local HOME = %s\nlocal xdg = %s\nlocal profile_sessions = %s\n' \
+	"$(jq -n --arg p "$HOME" '$p')" "$(jq -n --arg p "$xdg" '$p')" "$(jq -n --arg p "$shell_sessions" '$p')" >"$tmp/host.luau"
+cat >>"$tmp/host.luau" <<'LUA'
 local on, dirs = { git = true, forge = true }, { "/card one" }
 local roots, configured = "/roots one", "/custom sessions"
 local discovery_on = true
 local jobs, provider_dirs, shown = {}, nil, nil
-local HOME = "/home/fixture"
 local clock = 0
 local os = { time = function() return clock end }
 local fixture = { enabled = false }
@@ -213,6 +226,8 @@ local function warn_once(key, message, detail)
 end
 local tern = {
 	plugin = { dir = "/fixture" },
+	getenv = function(key) return ({ HOME = HOME, OMP_PROFILE = "work", PI_CONFIG_DIR = "./.omp", PI_CODING_AGENT_DIR = "/other", XDG_DATA_HOME = xdg })[key] end,
+	fs = { exists = function(path) return path == xdg .. "/omp/profiles/work" end },
 	kv = { get = function(key) assert(key == "sessions_dir"); return configured end },
 	json = { decode = function(raw) return raw end, encode = function(raw) return raw end },
 	process = { run = function(argv, opts, cb)
@@ -225,7 +240,7 @@ local tern = {
 			batch = string.split(opts.stdin, "\n")
 			assert(#argv == 4)
 		elseif flags == "001" then
-			assert(#argv == 4 and argv[4] == (configured or HOME .. "/.omp/agent/sessions"))
+			assert(#argv == 4 and argv[4] == (configured or profile_sessions))
 			assert(opts.stdin.input == roots)
 		elseif flags ~= "have" then
 			assert(flags == "010" and opts.stdin == nil and #argv == 4 + math.min(64, #dirs))
@@ -239,7 +254,7 @@ local Layers = require("./lib/layers")
 local Providers = { step = function(_now, _on, folders) provider_dirs = folders end, push_step = function() end }
 local function discovery_input()
 	if not discovery_on then return nil, nil end
-	return roots, configured or HOME .. "/.omp/agent/sessions"
+	return roots, configured or profile_sessions
 end
 LUA
 sed -n -e '/^local function sessions_dir(/,/^end$/p' \

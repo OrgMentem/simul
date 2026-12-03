@@ -8,8 +8,11 @@ set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d /tmp/simul-hindsight-test.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
-provider=$PWD/connectors/hindsight/layer.sh
-mkdir -p "$tmp/bin" "$tmp/run/tmp" "$tmp/home/.omp/agent/sessions"
+provider=$tmp/bin/hindsight
+agent=$tmp/home/.omp/profiles/work/agent
+store=$tmp/data/omp/profiles/work/sessions
+mkdir -p "$tmp/bin" "$tmp/run/tmp" "$agent" "$store"
+ln -s "$PWD/connectors/hindsight/layer.sh" "$provider"
 ln -s "$PWD/tests/fixtures/hindsight/curl" "$tmp/bin/curl"
 [ -x /usr/bin/jq ] || { echo "FAIL the test needs /usr/bin/jq"; exit 1; }
 
@@ -31,7 +34,7 @@ git -C "$w/simul" worktree add -q "$w/wt" -b topic
 
 # omp's config: quoted values, a comment, a prefix; another block's keys
 # that must not count.
-cat >"$tmp/home/.omp/agent/config.yml" <<'YAML'
+cat >"$agent/config.yaml" <<'YAML'
 memory:
   backend: hindsight
 other:
@@ -50,7 +53,7 @@ YAML
 # The session store. session ID TITLE CWD AGE [USER]: a session file with
 # a title, a header and (with USER) a prompt of yours, last written AGE
 # seconds ago.
-s=$tmp/home/.omp/agent/sessions
+s=$store
 session() {
 	local f="$s/-$(basename "$3")/x_$1.jsonl"
 	mkdir -p "$(dirname "$f")"
@@ -129,6 +132,7 @@ run() {
 	: >"$tmp/run/$name.log"
 	set +e
 	printf '%s' "$1" | env -i HOME="$tmp/home" TMPDIR="$tmp/run/tmp" PATH="$tmp/bin:/usr/bin:/bin" \
+		OMP_PROFILE=work PI_CODING_AGENT_DIR="$tmp/home/other-agent" XDG_DATA_HOME="$tmp/data" \
 		HS_STUB_DATA="$data" HS_STUB_LOG="$tmp/run/$name.log" HS_STUB_BASE=http://hs.test:8888/v1/default/banks/pre-user \
 		HS_STUB_TOKEN=sekrit-token ${extra[@]+"${extra[@]}"} \
 		/bin/sh "$provider" >"$tmp/run/$name.out" 2>"$tmp/run/$name.err"
@@ -163,6 +167,13 @@ echo "ok   describe: chip, cols, table view, start page, the Failures option and
 run scoped HINDSIGHT_SCOPING=per-project -- '{"simul_layer":1,"dirs":[],"forge":[]}'
 refused scoped "project tags need per-project-tagged"
 echo "ok   another scoping fails the describe call"
+
+# The first config file wins; no setting is taken from the fallback.
+printf 'hindsight:\n  scoping: per-project\n' >"$agent/config.yml"
+run config_order -- '{"simul_layer":1,"dirs":[],"forge":[]}'
+refused config_order "project tags need per-project-tagged"
+rm "$agent/config.yml"
+echo "ok   config.yml takes precedence over config.yaml"
 
 # --- A full run.
 req=$(jq -n -c --arg w "$w" '{ simul_layer: 1, forge: [],
@@ -460,6 +471,8 @@ grep -qxF -- "- project:Big: 7 / 12" "$tmp/lost.txt" || fail "lost list: $(cat "
 ! grep -q 'project:alias\|project:live-only' "$tmp/lost.txt" || fail "lost list has a covered tag"
 grep -qF 'wait for my yes before any write' "$tmp/lost.txt" || fail "lost: no confirmation step"
 grep -qF 'PATCH http://hs.test:8888/v1/default/banks/pre-user/documents/<id> with {"add_tags": ["<new>"]}' "$tmp/lost.txt" || fail "lost: no PATCH step"
+grep -qF -- "omp's session store in $store" "$tmp/lost.txt" || fail "lost: wrong session store"
+grep -qF -- "hindsight.apiToken in $agent/config.yaml" "$tmp/lost.txt" || fail "lost: wrong config file"
 ! grep -q sekrit "$tmp/lost.txt" || fail "the lost-tag draft holds the token"
 echo "ok   lost-tag fix: every lost tag with its counts and old folder, a plan first, the token out of the prompt"
 
@@ -486,7 +499,7 @@ run late HINDSIGHT_LAYER_DEADLINE_S=0 -- "$req"
 refused late "the run took over 0 seconds"
 echo "ok   failures: no server, a refused token, failed or malformed reads, a failed recall and the deadline exit 1 with the reason"
 
-# --- The environment wins over config.yml.
+# --- The environment wins over the config file.
 run env HINDSIGHT_API_URL=http://env.test HS_STUB_BASE=http://env.test/v1/default/banks/pre-other HINDSIGHT_BANK_ID=other -- "$req"
 ok env
-echo "ok   HINDSIGHT_API_URL and HINDSIGHT_BANK_ID override config.yml"
+echo "ok   HINDSIGHT_API_URL and HINDSIGHT_BANK_ID override the config file"

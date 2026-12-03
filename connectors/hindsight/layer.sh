@@ -30,10 +30,9 @@
 #
 # It reads omp's settings as omp does: HINDSIGHT_API_URL, HINDSIGHT_API_TOKEN,
 # HINDSIGHT_BANK_ID and HINDSIGHT_SCOPING first, then the hindsight block of
-# omp's config.yml ($PI_CODING_AGENT_DIR, default ~/.omp/agent). It needs
-# per-project-tagged scoping (omp's default); with another scoping the
-# describe call fails, so Simul shows no chip. The token goes to curl in a
-# file, never on the command line.
+# the active omp profile's main config. It needs per-project-tagged scoping
+# (omp's default); with another scoping the describe call fails, so Simul
+# shows no chip. The token goes to curl in a file, never on the command line.
 #
 # It only reads Hindsight. The drafts ask the new agent to show a plan and
 # wait for your yes before it writes. A failed read, an answer out of shape,
@@ -83,17 +82,23 @@ case $(jq -r '.options | objects | .window | strings | select(. == "1h" or . == 
 *) window=24h failed_s=86400 ;;
 esac
 
-# omp's hindsight.KEY in config.yml: a two-space key in the top-level
+# omp's hindsight.KEY in its main config: a two-space key in the top-level
 # hindsight block, without quotes or a trailing comment.
-agent_dir=${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}
+# The layer entry is usually a symlink from ~/.config/simul/layers.
+self=$(realpath "$0") || exit 1
+. "${self%/*}/../../tools/omp-agent-dir.sh"
+agent_dir=$(omp_agent_dir) || exit 1
+sessions_dir=$(omp_agent_dir --sessions) || exit 1
+config=$(omp_config_file "$agent_dir")
+if [ -e "$config" ] && { [ ! -f "$config" ] || [ ! -r "$config" ]; }; then fail "cannot read $config"; fi
 setting() {
-	[ -f "$agent_dir/config.yml" ] || return 0
+	[ -f "$config" ] || return 0
 	awk -v key="$1" '
 		/^[^[:space:]#]/ { block = ($0 ~ /^hindsight:[[:space:]]*$/); next }
 		block && index($0, "  " key ":") == 1 {
 			sub("^  " key ":[[:space:]]*", ""); sub(/[[:space:]]+#.*$/, "")
 			gsub(/^["\047]|["\047]$/, ""); print; exit
-		}' "$agent_dir/config.yml"
+		}' "$config"
 }
 url=${HINDSIGHT_API_URL:-$(setting apiUrl)}
 url=${url:-http://localhost:8888}
@@ -171,7 +176,7 @@ tag_of() {
 # Every omp session: "id<TAB>cwd<TAB>file<TAB>title" from each session
 # file's first lines (its title, then its header). Whole files are never
 # read. A session folder can hold sessions of several folders.
-find "$agent_dir/sessions" -maxdepth 2 -type f -name '*.jsonl' -print0 2>/dev/null \
+find "$sessions_dir" -maxdepth 2 -type f -name '*.jsonl' -print0 2>/dev/null \
 	| xargs -0 awk '
 		FNR == 1 { title = "{}" }
 		FNR > 3 { nextfile }
@@ -273,7 +278,7 @@ done >"$tmp/other_tags"
 # the window, idle for IDLE_S, with a prompt of yours.
 now=$(date +%s)
 mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1"; }
-find "$agent_dir/sessions" -maxdepth 2 -type f -name '*.jsonl' -mtime -8 2>/dev/null >"$tmp/recent"
+find "$sessions_dir" -maxdepth 2 -type f -name '*.jsonl' -mtime -8 2>/dev/null >"$tmp/recent"
 awk -F "$tab" 'FILENAME == ARGV[1] { dir[$0] = 1; next } FILENAME == ARGV[2] { recent[$0] = 1; next }
 	($2 in dir) && ($3 in recent)' "$tmp/dirs" "$tmp/recent" "$tmp/sessions" | while IFS="$tab" read -r id cwd file start title; do
 	at=$(mtime "$file") || continue
@@ -493,7 +498,7 @@ jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 # --- Drafts that need the picture: the lost-tag fix and a split-tag merge.
 if [ "$act" = lost ] || [ "$act" = merge ]; then
 	jq -c --arg act "$act" --arg dir "$act_dir" --arg item "$act_item" --arg api "$api" --arg home "$HOME" \
-		--arg config "$agent_dir/config.yml" '
+		--arg config "$config" --arg sessions "$sessions_dir" '
 		def plural($k; $one; $many): "\($k) \(if $k == 1 then $one else $many end)";
 		def steps: "For each tag:\n"
 			+ "1. Show me the plan first (old tag → new tag, the number of documents) and wait for my yes before any write.\n"
@@ -506,7 +511,7 @@ if [ "$act" = lost ] || [ "$act" = merge ]; then
 				"Some of omp'"'"'s Hindsight memories sit under project tags that no folder on this Mac uses any more, so no session recalls them. omp tags a folder project: + the lower-case name of its main Git checkout.\n\n"
 				+ "Lost tags (memories only under the tag / all under it):\n"
 				+ (.lost | map("- \(.tag): \(.alone) / \(.count)" + (if (.was | length) > 0 then "; omp ran in \(.was[0:3] | join(", "))" else "" end)) | join("\n"))
-				+ "\n\nFind where each folder went (moved or renamed checkouts, Git remotes, omp'"'"'s session store in ~/.omp/agent/sessions). A tag with no clear new folder stays as it is: say so.\n\n" + steps) }
+				+ "\n\nFind where each folder went (moved or renamed checkouts, Git remotes, omp'"'"'s session store in \($sessions)). A tag with no clear new folder stays as it is: say so.\n\n" + steps) }
 		else
 			(.dirs[] | select(.dir == $dir)) as $d
 			| ($d.tag) as $new

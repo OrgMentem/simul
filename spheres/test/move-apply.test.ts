@@ -9,15 +9,26 @@ import { updateSpheresFile } from "../src/write.ts";
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
 
-test("real omp moves a throwaway profile and the Git, link, and spheres edits", () => {
+test("real omp moves a throwaway XDG profile and the Git, link, and spheres edits", () => {
 	f = fixture();
 	const d = changesFixture(f), omp = Bun.which("omp");
 	const env = omp ? { SIMUL_OMP_BIN: omp, OMP_PROFILE: "move-bun-fixture" } : {};
+	const sessions = path.join(f.env.XDG_DATA_HOME, "omp/profiles/move-bun-fixture/sessions");
+	const timestamp = "2026-01-01T00:00:00.000Z", id = "a123d2d1-baae-44a7-8621-2e2507219583";
+	const name = `2026-01-01T00-00-00.000Z_${id}.jsonl`;
+	const old = path.join(sessions, `--${f.from.slice(1).replaceAll("/", "-")}--`, name);
+	if (omp) put(old, JSON.stringify({ type: "session", id, version: 3, cwd: f.from, timestamp }) + "\n");
 	const plan = f.plan([d.other], env);
 	const out = f.apply(plan, "real-move", env);
 	expect(out).toMatchObject({ moved: true, refused: null, outcome: "success", failed: [], done: plan.changes.map(c => c.id) });
 	assertChanges(f, d);
-	if (omp) expect(fs.existsSync(path.join(f.home, ".omp/profiles/move-bun-fixture/agent/sessions"))).toBe(true);
+	if (omp) {
+		const files = fs.readdirSync(sessions, { recursive: true, encoding: "utf8" });
+		const moved = files.find(file => path.basename(file) === name);
+		expect(moved).toBeDefined();
+		expect(JSON.parse(fs.readFileSync(path.join(sessions, moved!), "utf8"))).toMatchObject({ cwd: f.to, id });
+		expect(fs.existsSync(old)).toBe(false);
+	}
 	expect(f.apply(plan, "real-move", env).done).toEqual(out.done);
 	if (!omp) expect(f.callsCount()).toBe(1);
 }, 7500);

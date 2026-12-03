@@ -1,15 +1,15 @@
 #!/usr/bin/env bun
 // Brief 3C1 follow-up (the orchestrator's gate script, taken in): a lab with a copy of only `modelRoles` and
-// `retry.fallbackChains` of ~/.omp/agent/config.yml (read only), four spheres files, a start in no sphere and an allowed
+// `retry.fallbackChains` of the active omp profile's main config (read only), four spheres files, a start in no sphere and an allowed
 // start each; `get_state` only, no prompt and no model call. Prints the time of the policy replacement at
 // session_start (`replaceMs` of the start record) and the roles and chains it changed. Brief 4C1: each session also
 // waits for the job of omp's first model refresh (the `grow` record) and prints its cost (`checkMs`) and what it changed.
 //   bun probes/real-roles.ts
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
+import { ompConfigFile } from "../src/move/common.ts";
 import { lines, makeLab, ompEnv, reset, rpc, write } from "./lab.ts";
-const real = Bun.YAML.parse(fs.readFileSync(path.join(os.homedir(), ".omp/agent/config.yml"), "utf8")) as Record<string, any>;
+const real = Bun.YAML.parse(fs.readFileSync(ompConfigFile(), "utf8")) as Record<string, any>;
 const modelRoles = real.modelRoles ?? {};
 const fallbackChains = real.retry?.fallbackChains ?? {};
 const lab = makeLab("gate-user", { config: { modelRoles, retry: { fallbackChains } } });

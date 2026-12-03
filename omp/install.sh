@@ -7,16 +7,15 @@
 #   omp/install.sh            link it (replaces an older link of the same name)
 #   omp/install.sh --remove   remove the link
 #
-# The extension folder is the active agent directory's `extensions/`:
-# $PI_CODING_AGENT_DIR when set, else ~/.omp/agent. A named omp profile reads
-# ~/.omp/profiles/<name>/agent/extensions instead; pass that folder as
-# OMP_EXTENSIONS_DIR to link it there.
+# The extension folder is the active omp agent folder's `extensions/`.
+# Set OMP_EXTENSIONS_DIR to use a different folder.
 set -eu
 
 # Keep the release's `current` symlink so the link follows later releases.
-here=$(cd -L "$(dirname "$0")" && pwd -L)
+here=$(CDPATH= cd -L "$(dirname "$0")" && pwd -L)
 source="$here/simul-feed.ts"
-dir=${OMP_EXTENSIONS_DIR:-${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}/extensions}
+. "$here/../tools/omp-agent-dir.sh"
+dir=${OMP_EXTENSIONS_DIR:-$(omp_agent_dir)/extensions}
 link="$dir/simul-feed.ts"
 
 if [ "${1:-}" = "--remove" ]; then

@@ -98,20 +98,24 @@ test.each(["placement", "projects folder"])("apply refuses a stale %s before lau
 	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8"))).toEqual(live);
 });
 
-test.each(["existing", "after-rename"])("the omp sessions marker keeps a move unknown: %s", when => {
+test.each(["existing", "existing-xdg", "after-rename"])("the omp sessions marker keeps a move unknown: %s", when => {
 	f = fixture();
-	const env = when === "existing" ? {} : { OMP_PROFILE: "marker-fixture", MOVE_OUTCOME: "session-marker" };
+	const named = when !== "existing";
+	const env = named ? { OMP_PROFILE: "marker-fixture", MOVE_OUTCOME: "session-marker" } : {};
+	const profile = named ? path.join(f.home, ".omp/profiles/marker-fixture/agent") : f.env.PI_CODING_AGENT_DIR;
+	const sessions = named ? path.join(f.env.XDG_DATA_HOME, "omp/profiles/marker-fixture/sessions") : path.join(profile, "sessions");
+	if (named) fs.mkdirSync(path.dirname(sessions), { recursive: true });
 	const plan = f.plan([], env);
-	const profile = when === "existing" ? f.env.PI_CODING_AGENT_DIR : path.join(f.home, ".omp/profiles/marker-fixture/agent");
-	const marker = path.join(profile, "sessions", ".project-move-incomplete.json");
 	expect(plan.omp_profile).toBe(profile);
-	if (when === "existing") put(marker);
+	expect(plan.omp_sessions).toBe(sessions);
+	const marker = path.join(sessions, ".project-move-incomplete.json");
+	if (when !== "after-rename") put(marker);
 	const r = f.apply(plan, "marked-session", env);
 	expect(r).toMatchObject({ outcome: "unknown", moved: false, marker, done: [] });
-	expect(fs.existsSync(f.from)).toBe(when === "existing");
+	expect(fs.existsSync(f.from)).toBe(when !== "after-rename");
 	expect(fs.existsSync(marker)).toBe(true);
 	expect(f.apply(plan, "marked-session", env).outcome).toBe("unknown");
-	expect(f.callsCount()).toBe(when === "existing" ? 0 : 1);
+	expect(f.callsCount()).toBe(when === "after-rename" ? 1 : 0);
 });
 
 test.each(["agent-dir", "named-profile"])("apply pins %s and refuses a different profile", mode => {
@@ -119,8 +123,9 @@ test.each(["agent-dir", "named-profile"])("apply pins %s and refuses a different
 	const agent = path.join(f.root, "custom-agent");
 	const named = mode === "named-profile";
 	const profile = named ? path.join(f.home, ".omp/profiles/work-fixture/agent") : agent;
-	const env = { PI_CODING_AGENT_DIR: path.relative(process.cwd(), agent), OMP_PROFILE: named ? "work-fixture" : undefined,
-		MOVE_OUTCOME: "pinned-profile", MOVE_EXPECT_AGENT_DIR: profile };
+	const env = { PI_CODING_AGENT_DIR: path.relative(process.cwd(), agent), OMP_PROFILE: named ? " work-fixture " : undefined,
+		PI_PROFILE: named ? "other-fixture" : undefined,
+		MOVE_OUTCOME: "pinned-profile", MOVE_EXPECT_AGENT_DIR: profile, MOVE_EXPECT_PROFILE: named ? "work-fixture" : "unset" };
 	const p = f.plan([], env);
 	expect(p.omp_profile).toBe(profile);
 	const different = named ? { ...env, OMP_PROFILE: "other-fixture" } : { ...env, PI_CODING_AGENT_DIR: f.env.PI_CODING_AGENT_DIR };

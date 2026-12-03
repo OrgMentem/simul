@@ -2,13 +2,13 @@
 // Brief 3C1 follow-up: the fast plan equals the exact plan (dev/spheres/design-history.md "Restricted models" §8), on the touch
 // lab's config, on the same with a wildcard chain entry (`openai-codex/*`, brief 4B2b: the only path that calls
 // omp's parseRetryFallbackWildcard), and on a copy of `modelRoles` and `retry.fallbackChains` from
-// ~/.omp/agent/config.yml when present (read only), for spheres files with no model policy, with patterns for muse and glm, for
+// the active omp profile's main config when present (read only), for spheres files with no model policy, with patterns for muse and glm, for
 // muse only, and the touch lab's (luna, deny). One `get_state` session per config, no model call. Exits 1 when
 // a case differs. One of the checks to run after an omp update (dev/spheres/design-history.md "When the extension did not load" §7).
 //   bun probes/oracle.ts
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
+import { ompConfigFile } from "../src/move/common.ts";
 import { makeLab, oracle, write, type OracleCase } from "./lab.ts";
 
 // The two model strings of probes/touch.ts (not imported: that module runs its probes when loaded).
@@ -80,7 +80,7 @@ async function checkConfig(i: number, label: string, config: Record<string, unkn
 }
 for (const [i, [label, config]] of configs.entries()) await checkConfig(i, label, config, true);
 
-const configPath = path.join(os.homedir(), ".omp/agent/config.yml");
+const configPath = ompConfigFile();
 if (fs.existsSync(configPath)) {
 	const real = Bun.YAML.parse(fs.readFileSync(configPath, "utf8")) as Record<string, any>;
 	await checkConfig(configs.length, "The user's roles and chains", {
@@ -88,7 +88,7 @@ if (fs.existsSync(configPath)) {
 		retry: { fallbackChains: real.retry?.fallbackChains ?? {} },
 	});
 } else {
-	console.log("Skipping the real-config cases: ~/.omp/agent/config.yml is missing.");
+	console.log(`Skipping the real-config cases: ${configPath} is missing.`);
 }
 console.log(failures.length ? `\nFAILED (${failures.length}):\n${failures.map(f => `- ${f}`).join("\n")}` : "\nALL CHECKS PASS");
 process.exit(failures.length ? 1 : 0);

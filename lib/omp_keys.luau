@@ -2,7 +2,7 @@
 -- omp's own chords for the new-agent options, so the form's model and
 -- thinking keys are the ones the user uses in omp's composer (0.64.0; user,
 -- 2026-11-07: "the shortcuts should be same as omp for role/effort").
--- The window reads omp's keybindings file (`~/.omp/agent/keybindings.yml` or
+-- The window reads the active omp profile's keybindings file (`keybindings.yml` or
 -- `.json`) and stores the parsed chords in kv `omp_keys`; omp's defaults fill
 -- what the file leaves out. Pure: plain `luau` runs tests/omp_keys.test.luau.
 

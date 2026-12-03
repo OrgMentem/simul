@@ -4,7 +4,8 @@ set -eu
 
 # Keep the release's current symlink so the links follow later releases.
 here=$(CDPATH= cd -L "$(dirname "$0")" && pwd -L)
-ext_dir=${OMP_EXTENSIONS_DIR:-${PI_CODING_AGENT_DIR:-$HOME/.omp/agent}/extensions}
+. "$here/../tools/omp-agent-dir.sh"
+ext_dir=${OMP_EXTENSIONS_DIR:-$(omp_agent_dir)/extensions}
 bin_dir=${SIMUL_BIN_DIR:-$HOME/.local/bin}
 ext_link="$ext_dir/simul-spheres.ts"
 bin_link="$bin_dir/simul"

@@ -909,7 +909,14 @@ JSON
 			sphere_wait '.sph-tour-card' == 0
 		fi
 		sphere_wait '.sph-target[title="Move to acme"].is-off'
-		if [ -n "$review" ]; then frame "$size-rest"; fi
+		if [ -n "$review" ]; then
+			frame "$size-rest"
+			t click '.sph-about .ar-info-b'
+			sphere_wait '.sph-about .ar-info-pop'
+			frame "$size-about"
+			t click '.sph-about .ar-info-pop'
+			sphere_wait '.sph-about .ar-info-pop' == 0
+		fi
 		pick ledger-app
 		pick mailroom
 		sphere_wait '.sph-card.is-picked' == 2

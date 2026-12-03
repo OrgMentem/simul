@@ -1,5 +1,10 @@
 # Simul changelog
 
+## Changes in 0.325.3
+
+- **The ⓘ in Edit spheres opens again.** Its box opened below the screen;
+  now it shows above the bar, across its width.
+
 ## Changes in 0.325.2
 
 - **No more ⓘ on sphere rows.** Its box spilled off narrow screens, and the

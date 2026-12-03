@@ -87,7 +87,9 @@
 .sph-bar .sph-target:is(.is-on,.sf-drop-at) .sph-orb { color: var(--sf-c-accent); }
 .sph-bar .sph-target .sf-icon, .sph-bar .sph-undo .sf-icon { width: 14px; height: 14px; }
 .sph-done .sf-icon { display: none; }
-.sph-about .ar-info-pop { top: auto; bottom: calc(100% + 8px); --ar-info-in-y: 4px; }
+/* The callout spans the bar above it: the ⓘ's place in the bar varies. */
+.sph-bar > .sph-about { position: static; }
+.sf-region .sph-bar > .sph-about > .ar-info-pop { top: auto; bottom: calc(100% + 8px); left: 10px; right: 10px; width: auto; max-width: none; --ar-info-in-y: 4px; }
 .sph-about.is-open > .ar-info-b::after { top: auto; bottom: calc(100% + 3px); transform: rotate(225deg); }
 .sph-find { position: relative; display: flex; flex: 0 1 200px; align-items: center; gap: 7px; min-width: 0; height: 34px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--l2); border-radius: var(--ar-rp); background: var(--ar-surface); color: var(--t3); font: 13px/1 var(--sans); }
 .sph-find:not(.is-open) [data-role='sph-find-field'] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }

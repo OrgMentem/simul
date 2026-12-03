@@ -8,6 +8,8 @@ Move.CANCEL = "folder_move_cancel_v1:"
 Move.PROJECTS = "folder_move_projects_v1:"
 Move.PANES_REQUEST = "folder_move_panes_request_v1"
 Move.PANES_REPLY = "folder_move_panes_reply_v1"
+Move.STOP_REQUEST = "folder_move_stop_request_v1"
+Move.STOP_REPLY = "folder_move_stop_reply_v1"
 Move.PROBE_JOBS = "folder_move_probe_job_v1"
 Move.PROBE_CARRIER = [==[
 set -u
@@ -496,6 +498,15 @@ function Move.new(io)
 		end, r)
 	end
 
+	-- The owner updates the disk record before it answers. A different
+	-- revision means another write won; adopt the whole record, not one field.
+	local function accept_stop(r, result, revision)
+		if result ~= "stopped" then return true end
+		if revision == r.revision + 1 then r.revision = revision; return true end
+		self.loaded, self.reloading = false, nil
+		return false
+	end
+
 	local function stop(r)
 		for _, entry in r.agents do
 			if entry.stop == "stopped" then continue end
@@ -506,7 +517,8 @@ function Move.new(io)
 			entry.stop = "intent"
 			checkpoint(r, function()
 				save()
-				job("stop_agent", function(result, why)
+				job("stop_agent", function(result, why, revision)
+					if not accept_stop(r, result, revision) then return end
 					entry.stop = if result ~= "stopped" and result ~= "refused" then "intent" else result
 					if result ~= "stopped" then abort(r, why or "An agent changed before it stopped") else save() end
 				end, r, entry)
@@ -543,7 +555,8 @@ function Move.new(io)
 		for _, entry in r.agents do
 			if entry.resume == "done" or entry.resume == "failed" or entry.stop == "planned" or entry.stop == "refused" then continue end
 			if entry.stop == "intent" then
-				job("recover_stop", function(result, why)
+				job("recover_stop", function(result, why, revision)
+					if not accept_stop(r, result, revision) then return end
 					entry.stop = result
 					if result ~= "stopped" and result ~= "refused" then
 						entry.resume = "failed"

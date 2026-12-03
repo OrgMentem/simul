@@ -16,6 +16,7 @@ local SphereStore = require("./spheres_file")
 local Window = { FENCE = "folder_move_host_fence_v1" }
 local INVENTORY, COMMAND, LEADER = "folder_move_inventory_v1", "folder_move_command_v1", "folder_move_leader_v1"
 local second, sent, owner_busy, coordinator, window_name = -math.huge, nil, nil, nil, nil
+local pane_store
 -- An async dispatch can fail after the initial call has returned.
 function Window.protect_job(done, callback)
 	return function(...)
@@ -482,16 +483,27 @@ local function owner_tick(cx, cmd, name, places)
 	local prior = was and was.token == cmd.token and was.phase or nil
 	local stopping = cmd.op == "stop_agent" or cmd.op == "recover_agent"
 	local receipt = if stopping then Window.stop_receipt(tern, cmd.move.id, cmd.entry) else nil
-	local function save(phase, value, why)
-		if stopping then Window.stop_receipt(tern, cmd.move.id, cmd.entry, { phase = phase, value = value, why = why }) end
+	local function save(phase, value, why, revision, keep_receipt)
+		if stopping and not keep_receipt then Window.stop_receipt(tern, cmd.move.id, cmd.entry, { phase = phase, value = value, why = why }) end
 		local current = tern.kv.get(COMMAND)
 		if not current or current.token ~= cmd.token then return end
 		Kv.set(tern, key, { token = cmd.token, phase = phase, value = value, why = why, op = cmd.op,
-			execution = cmd.move.id, pane = cmd.entry and cmd.entry.pane })
+			execution = cmd.move.id, pane = cmd.entry and cmd.entry.pane, revision = revision })
 	end
 	local function finish(value, why)
-		if owner_busy == cmd then owner_busy = nil end
-		save("done", value, why)
+		local function publish(result, reason, revision, keep_receipt)
+			if owner_busy == cmd then owner_busy = nil end
+			save("done", result, reason, revision, keep_receipt)
+		end
+		if not stopping or value ~= "stopped" then return publish(value, why) end
+		local entry = cmd.entry
+		local function saved(ok, err, _, _, revision)
+			if ok and type(revision) == "number" then return publish("stopped", nil, revision) end
+			publish("uncertain", err or "Simul could not save the proof that this agent stopped", nil, true)
+		end
+		local started, err = pcall(pane_store, "verified-stop", { id = cmd.move.id, pane = entry.pane, owner = entry.owner,
+			pid = entry.pid, started = entry.started, session = entry.session, file = entry.file }, saved)
+		if not started then saved(false, tostring(err)) end
 	end
 	owner_busy = cmd
 	Window.protect_job(finish, function()
@@ -584,10 +596,11 @@ local function scan(r, done)
 end
 
 local function pane_job(op, r, entry, moved, prior, done)
-	command(op, r, { [entry.owner] = true }, entry, moved, prior, 24000, function(answers, err)
-		if not answers then return done(if op:sub(1, 4) == "stop" then "uncertain" else false, err) end
+	local stopping = op == "stop_agent" or op == "recover_agent"
+	command(op, r, { [entry.owner] = true }, entry, moved, prior, if stopping then 45000 else 24000, function(answers, err)
+		if not answers then return done(if stopping then "uncertain" else false, err) end
 		local result = answers[entry.owner]
-		done(result.value, result.why)
+		done(result.value, result.why, result.revision)
 	end)
 end
 
@@ -618,41 +631,56 @@ local function shells_done(r)
 	return true
 end
 
-local function current_destination(r, done)
-	local conf = SphereStore.paths(tern.getenv)
-	if not conf then return done(nil, "Simul cannot find the spheres file") end
-	SphereStore.read_latest(SphereStore.io(), conf.spheres_file, Window.protect_job(done, function(text, why)
-		if why then return done(nil, "Simul cannot read the sphere placement") end
-		local reg = Spheres.read(text, tern.getenv("HOME"))
-		if not reg.present then return done(nil, "Simul cannot read the sphere placement") end
-		local placement = reg.placements[r.from]
-		if placement == nil then
-			for path, name in reg.placements do if canon(path) == canon(r.from) then placement = name; break end end
-		end
+function Window.resolve_destination(io, reg, from, done)
+	local paths, cache = {}, SphereStore.path_cache()
+	for path in reg.placements do table.insert(paths, path) end
+	SphereStore.refresh_paths(io, cache, paths, false, nil, nil, Window.protect_job(done, function()
+		local canonical = Spheres.canonical(reg, function(path)
+			local real = cache.values[path]
+			return if type(real) == "string" then canon(real) else nil
+		end)
+		local placement = canonical.placements[canon(from)]
 		for _, sphere in reg.spheres do
 			if sphere.name ~= placement then continue end
+			-- The configured home and the physical checkout basename form the
+			-- destination, exactly as they do on the page.
 			local home = Spheres.projects_folder(sphere, reg.home)
-			if not home or under(r.from, home) or under(home, r.from) then break end
-			return done({ from = r.from, to = home .. "/" .. r.from:match("[^/]+$"), sphere = sphere.name, home = home })
+			if not home or under(from, home) or under(home, from) then break end
+			return done({ from = from, to = home .. "/" .. from:match("[^/]+$"), sphere = sphere.name, home = home })
 		end
 		done(nil, "The project no longer offers a folder move")
 	end))
 end
 
-local function pane_store(op, record, done)
-	if not owns() then return done(false, "The Simul window that runs this move changed") end
+local function current_destination(r, done)
+	local conf = SphereStore.paths(tern.getenv)
+	if not conf then return done(nil, "Simul cannot find the spheres file") end
+	local io = SphereStore.io()
+	SphereStore.read_latest(io, conf.spheres_file, Window.protect_job(done, function(text, why)
+		if why then return done(nil, "Simul cannot read the sphere placement") end
+		local reg = Spheres.read(text, tern.getenv("HOME"))
+		if not reg.present then return done(nil, "Simul cannot read the sphere placement") end
+		Window.resolve_destination(io, reg, r.from, done)
+	end))
+end
+
+pane_store = function(op, record, done)
+	local stop = op == "verified-stop"
+	if not stop and not owns() then return done(false, "The Simul window that runs this move changed") end
+	local request_key = if stop then Move.STOP_REQUEST else Move.PANES_REQUEST
+	local reply_key = if stop then Move.STOP_REPLY else Move.PANES_REPLY
 	local request = { token = token(), op = op }
 	if record then
 		request.id, request.revision = record.id, record.revision
-		if op == "checkpoint" then request.record = record end
+		if op == "checkpoint" or stop then request.record = record end
 	end
-	Kv.shared(tern, Move.PANES_REQUEST, request)
+	Kv.shared(tern, request_key, request)
 	local deadline = clock() + 12000
 	local poll
 	poll = Window.protect_job(done, function()
-		if not owns() then return done(false, "The Simul window that runs this move changed") end
-		local reply = tern.kv.get(Move.PANES_REPLY)
-		if reply and reply.token == request.token then return done(reply.ok, reply.why, reply.record, reply.stale) end
+		if not stop and not owns() then return done(false, "The Simul window that runs this move changed") end
+		local reply = tern.kv.get(reply_key)
+		if reply and reply.token == request.token then return done(reply.ok, reply.why, reply.record, reply.stale, reply.revision) end
 		if clock() > deadline then return done(false, "Simul did not get the move record from the host") end
 		tern.timer(200, poll)
 	end)
@@ -764,11 +792,19 @@ local io = {
 	manual_stop = function(r, entry, done) pane_job("manual_run", r, entry, nil, nil, done) end,
 	resume_agent = function(r, entry, moved, prior, done) pane_job("resume_agent", r, entry, moved, prior, done) end,
 	recover_stop = function(r, entry, done)
-		local was = Window.stop_receipt(tern, r.id, entry)
-		if not was then return done("uncertain", "Simul has no stop receipt for this pane") end
-		if was.phase == "done" then return done(was.value, was.why) end
-		if was.phase == "signaled" then return pane_job("recover_agent", r, entry, nil, nil, done) end
-		done("uncertain", "Simul cannot verify that it stopped this pane")
+		pane_store("discover", nil, function(ok, why, record)
+			if not ok then return done("uncertain", why) end
+			if not record or record.id ~= r.id then return done("uncertain", "Simul cannot read the stop record for this move") end
+			for _, saved in record.agents do
+				if saved.pane == entry.pane and saved.owner == entry.owner and saved.pid == entry.pid
+					and saved.started == entry.started and saved.session == entry.session and saved.file == entry.file
+					and saved.stop == "stopped" then return done("stopped", nil, record.revision) end
+			end
+			local was = Window.stop_receipt(tern, r.id, entry)
+			if was and was.phase == "signaled" then return pane_job("recover_agent", r, entry, nil, nil, done) end
+			if was and was.phase == "done" and was.value == "refused" then return done("refused", was.why) end
+			done("uncertain", "Simul cannot verify that it stopped this pane")
+		end)
 	end,
 	keys = function(r, done)
 		local issues = Keys.apply(tern, r)

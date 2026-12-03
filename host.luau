@@ -3343,20 +3343,27 @@ function Probing.pane_store()
 	if Probing.pane_store_busy then return end
 	local move = Probing.Move
 	local req = tern.kv.get(move.PANES_REQUEST)
+	local reply_key = move.PANES_REPLY
 	if not Probing.pane_store_loaded then
 		-- Read the disk before the host starts another destructive job.
 		-- Do not accept a cached reply from the previous host.
 		if not req or req.op ~= "discover" then req = { op = "discover" } end
 	else
-		local previous = tern.kv.get(move.PANES_REPLY)
-		if not req or (previous and previous.token == req.token) then return end
+		local stop = tern.kv.get(move.STOP_REQUEST)
+		local acknowledged = tern.kv.get(move.STOP_REPLY)
+		if stop and (not acknowledged or acknowledged.token ~= stop.token) then
+			req, reply_key = stop, move.STOP_REPLY
+		else
+			local previous = tern.kv.get(move.PANES_REPLY)
+			if not req or (previous and previous.token == req.token) then return end
+		end
 	end
 	local args = { req.op }
 	local input: string? = nil
 	if req.op ~= "discover" then
 		table.insert(args, req.id)
-		table.insert(args, tostring(req.revision))
-		if req.op == "checkpoint" then input = tern.json.encode(req.record) end
+		if req.op ~= "verified-stop" then table.insert(args, tostring(req.revision)) end
+		if req.op == "checkpoint" or req.op == "verified-stop" then input = tern.json.encode(req.record) end
 	end
 	local argv = move.bun_args(tern.plugin.dir .. "/tools/folder-move-panes.ts", args)
 	local generation = Probing.generation
@@ -3370,13 +3377,14 @@ function Probing.pane_store()
 			if ok and type(data) == "table" then
 				reply.ok, reply.stale = data.stale ~= true, data.stale == true
 				if type(data.record) == "table" then reply.record = data.record end
+				reply.revision = data.revision
 				if reply.ok then
 					Probing.pane_store_loaded = true
 					if req.op == "discover" then
 						move.host_fence(reply.record)
 					elseif req.op == "checkpoint" then
 						move.host_fence(req.record)
-					else
+					elseif req.op == "retire" then
 						move.host_fence(nil, req.id)
 					end
 				end
@@ -3386,7 +3394,7 @@ function Probing.pane_store()
 				else string.sub(result.stderr or "", 1, 200):match("^%s*(.-)%s*$")
 		end
 		if req.token then
-			require("./lib/kv").set(host_api, move.PANES_REPLY, reply)
+			require("./lib/kv").set(host_api, reply_key, reply)
 		elseif not reply.ok then
 			warn_once("move-pane-store", "cannot read the move pane record", reply.why or "")
 		end
@@ -3950,7 +3958,7 @@ primary.protect({
 	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY,
 	Contracts.LINKS_KEY, Contracts.CLASSIFIER_KEY, Contracts.CLASSIFY_STATS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
 	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY, ColdCatalog.KEY,
-	Probing.JOB, Probing.FENCE, Probing.Move.PANES_REPLY,
+	Probing.JOB, Probing.FENCE, Probing.Move.PANES_REPLY, Probing.Move.STOP_REPLY,
 	Contracts.store_key(Contracts.TURNS_KEY), Contracts.store_key(VERSIONS_KEY), Contracts.store_key(Past.KEY),
 })
 local was_primary = false

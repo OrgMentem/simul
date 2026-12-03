@@ -37,5 +37,16 @@ test("the host can discover a pending pane record, and stale writes cannot repla
 		expect(run(["discover"])).toEqual({ record: null });
 		expect(run(["checkpoint", "one", "1"], first)).toEqual({ stale: true });
 		expect(run(["retire", "one", "3"])).toEqual({});
+
+		const proof = { pane: 4, owner: "window", pid: 127, started: 42,
+			session: "session-1", file: "/tmp/omp/sessions/session.jsonl" };
+		const intent = { ...first, id: "receipt", agents: [{ ...proof, stop: "intent" }] };
+		run(["checkpoint", "receipt", "1"], intent);
+		expect(run(["verified-stop", "receipt"], { ...proof, pid: 128 })).toEqual({ stale: true });
+		expect(run(["verified-stop", "receipt"], proof)).toEqual({ revision: 2 });
+		expect(run(["verified-stop", "receipt"], proof)).toEqual({ revision: 2 });
+		const staleWrite = { ...intent, revision: 2, checkpoint_token: "stale-view" };
+		expect(run(["checkpoint", "receipt", "2"], staleWrite)).toEqual({ stale: true });
+		expect(run(["discover"])).toEqual({ record: { ...intent, revision: 2, agents: [{ ...proof, stop: "stopped" }] } });
 	} finally { fs.rmSync(root, { force: true, recursive: true }); }
 });

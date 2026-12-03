@@ -4,6 +4,7 @@ local Kv = require("../lib/kv")
 local Restart = require("../lib/restart")
 local Window = require("../lib/folder_move_window")
 local Simul = require("../simul")
+local Spheres = require("../lib/spheres")
 
 local FROM, TO, PROFILE = "/tmp/one", "/tmp/projects/one", "/tmp/profile"
 local protected = { __metatable = "protected" }
@@ -77,8 +78,16 @@ local function harness()
 				assert(h.view.active.agents[1].stop == "intent" or h.view.active.agents[2].stop == "intent")
 				a.stopped = true
 				log("stop", entry.pane)
-				if h.lose_stop then h.lost_receipt = entry.pane; return end
-				return done("stopped")
+				for _, saved in h.panes.agents do
+					if saved.pane == entry.pane then
+						assert(saved.stop == "intent")
+						saved.stop = "stopped"
+					end
+				end
+				h.panes.revision += 1
+				Window.stop_receipt(h.cancel_api, r.id, entry, { phase = "done", value = "stopped" })
+				if h.lose_stop then return end
+				return done("stopped", nil, h.panes.revision)
 			end
 			done("refused")
 		end,
@@ -89,7 +98,10 @@ local function harness()
 			done("stopped")
 		end,
 		recover_stop = function(_, entry, done)
-			done(if h.lost_receipt == entry.pane then "stopped" else "uncertain")
+			for _, saved in h.panes.agents do
+				if saved.pane == entry.pane and saved.stop == "stopped" then return done("stopped", nil, h.panes.revision) end
+			end
+			done("uncertain")
 		end,
 		rescan = function(_, done)
 			log("rescan")
@@ -262,12 +274,15 @@ do
 	assert(h.count("apply") == 0 and h.count("resume") == 1 and h.path("resume") == FROM .. "/sub")
 end
 
--- Reconcile a lost stop receipt and roll back only the stopped agent.
+-- Recover verified stop proof from disk after KV loses the owner's reply.
 do
 	local h = harness()
 	h.lose_stop = true
 	h.open(); h.confirm(); h.tick()
 	assert(h.view.active.phase == "stopping" and h.view.active.agents[1].stop == "intent")
+	local execution, entry = h.view.active.id, h.view.active.agents[1]
+	assert(Window.stop_receipt(h.cancel_api, execution, entry).value == "stopped")
+	h.cancel_api.kv.set(Window.stop_key(execution, entry), nil)
 	h.reload(); h.tick()
 	h.reload(); h.tick(8)
 	assert(h.count("apply") == 0 and h.count("resume") == 1 and h.path("resume") == FROM .. "/sub")
@@ -746,7 +761,7 @@ for _, committed in { false, true } do
 	h.lose_apply, h.lose_stop = committed, not committed
 	h.tick(3)
 	assert(h.count("stop") == 1 and h.panes.id == id)
-	assert(h.panes.agents[1].stop == (if committed then "stopped" else "intent"))
+	assert(h.panes.agents[1].stop == "stopped")
 	h.view = stale
 	h.reload()
 	h.tick(9)
@@ -829,6 +844,27 @@ do
 	h.blocker = "Simul found an omp process it cannot map to a pane"
 	h.open()
 	assert(h.view.sheet.error == h.blocker)
+end
+
+-- The recheck uses the placement alias's current target. It keeps the
+-- configured projects folder and uses the physical checkout's basename.
+do
+	local source = "/tmp/real/checkout"
+	local alias = "/tmp/link/placement-name"
+	local reg = Spheres.read([[{"version":2,"owner":"tools","spheres":[{"name":"work","projects_folder":"/tmp/projects-alias"}],"placements":{"/tmp/link/placement-name":"work"}}]], "/tmp")
+	local resolved = source
+	local io = { plugin_dir = "/tmp/plugin", now = function() return 0 end,
+		run = function(argv, opts, done)
+			assert(argv[3] == "--folders" and opts.stdin == alias .. "\0")
+			done({ status = 0, stdout = resolved .. "\0" })
+		end }
+	local offer
+	local function accept(value) offer = value end
+	Window.resolve_destination(io, reg, source, accept)
+	assert(offer.from == source and offer.to == "/tmp/projects-alias/checkout" and offer.sphere == "work")
+	resolved = "/tmp/real/something-else"
+	Window.resolve_destination(io, reg, source, accept)
+	assert(offer == nil)
 end
 
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

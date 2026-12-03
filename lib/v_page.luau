@@ -179,6 +179,8 @@ local function knows_move_folder(ctx: C.ViewCtx, project: Model.Project, page: C
 		local root = move.project_root(reg, project, folder)
 		if page then root = move.page_path(page, root) end
 		if root and Probe.canon(root) == target then return true end
+		local offer = move.eligible(reg, root)
+		if offer and offer.from == target then return true end
 	end
 	return false
 end
@@ -447,7 +449,7 @@ function Page.render(ctx: C.ViewCtx): any?
 	end
 	table.insert(side, omp_card(cwd))
 	local body = U.div("ar-pg-cols", {
-		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), Move.checks(reg, Move.target(page) or Move.page_path(page, move_root), project)), start_card(page, probe, ctx.now) }, "main"),
+		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), Move.checks(reg, Move.target(page) or Move.page_path(page, move_root), project, page)), start_card(page, probe, ctx.now) }, "main"),
 		U.div("ar-pg-side", side, "side"),
 	}, "cols")
 	-- A tap outside the open palette cancels the edit (lib/pop.luau `outside`).

@@ -73,7 +73,8 @@ function V.page_path(page, path)
 	local bound = pages[page]
 	if path and bound and bound.moved_from then
 		local current = canon(path)
-		if S.under(current, bound.moved_from) then return bound.cwd .. string.sub(current, #bound.moved_from + 1) end
+		local from = if S.under(current, bound.moved_from) then bound.moved_from else bound.moved_source
+		if from and S.under(current, from) then return bound.cwd .. string.sub(current, #from + 1) end
 	end
 	return path
 end
@@ -100,8 +101,11 @@ function V.poll(roster, on_move, context)
 			data.seen[r.id] = true
 			local bound = pages[ui.page]
 			local from = canon(r.from)
-			local stale = bound and bound.project == r.project and bound.cwd == from and not bound.older[r.id]
-			if stale then bound.moved_from, bound.cwd = bound.moved_from or from, canon(r.to) end
+			local stale = bound and bound.project == r.project and (bound.cwd == from or bound.source == from) and not bound.older[r.id]
+			if stale then
+				bound.moved_from, bound.moved_source = bound.moved_from or bound.cwd, bound.moved_source or from
+				bound.cwd, bound.source = canon(r.to), nil
+			end
 			if not initial then on_move(r.from, r.to, stale == true) end
 			changed = true
 		end
@@ -127,7 +131,7 @@ end
 local function parent(path) return string.match(path, "^(.*)/[^/]+$") end
 local function title(s) return (string.gsub(string.gsub(s or "Agent", "^[^%w]+", ""), "^%u[%u%d]*:%s*", "")) end
 
-local function placement_at(reg, from)
+local function spelled_placement(reg, from)
 	if not reg then return nil, from end
 	local placement = reg.placements[from]
 	if placement == nil then
@@ -139,6 +143,21 @@ local function placement_at(reg, from)
 		end
 	end
 	return placement, from
+end
+
+local function resolved_placement(reg, source)
+	local placement, blocked
+	for key, value in reg.placements do
+		local real = resolved_folder(key)
+		if real == nil then
+			if paths.pending[key] then blocked = true end
+		elseif real == source then
+			if placement ~= nil and placement ~= value then blocked = true end
+			placement = value
+		end
+	end
+	if not blocked then return placement end
+	return nil
 end
 
 -- Resolve just the Git checkout identity, without reading its remotes or
@@ -168,7 +187,7 @@ function V.root(reg, cwd, counterpart)
 	-- folder, even when the agent starts several levels below that folder.
 	local at = path
 	while at and reg do
-		local placement, key = placement_at(reg, at)
+		local placement, key = spelled_placement(reg, at)
 		if placement ~= nil then return key end
 		at = parent(at)
 	end
@@ -187,16 +206,17 @@ function V.project_root(reg, project, cwd)
 end
 
 function V.eligible(reg, cwd)
-	if not cwd or not reg then return nil end
-	local placement, from = placement_at(reg, cwd)
+	if not cwd or not reg or next(reg.placements) == nil then return nil end
+	local source = resolved_folder(cwd)
+	local placement = resolved_placement(reg, source)
 	if type(placement) ~= "string" then return nil end
 	for _, sphere in reg.spheres do
 		if sphere.name ~= placement then continue end
 		local home = S.projects_folder(sphere, reg.home)
-		local source, destination = resolved_folder(from), resolved_folder(home)
+		local destination = resolved_folder(home)
 		if not source or not destination or S.under(source, destination) or S.under(destination, source) then return nil end
-		local to = home .. "/" .. (string.match(from, "[^/]+$") or "")
-		return { from = from, to = to, sphere = sphere.name, home = home }
+		local to = home .. "/" .. (string.match(source, "[^/]+$") or "")
+		return { from = source, to = to, sphere = sphere.name, home = home }
 	end
 	return nil
 end
@@ -384,16 +404,21 @@ local function followups(r, out, short)
 	end
 end
 
-function V.checks(reg, cwd, project)
+function V.checks(reg, cwd, project, page)
 	local out = {}
 	if not cwd or not project then return out end
 	local short = shortener(if reg then reg.home else "")
 	local offer = V.offer(reg, cwd, project)
-	local current = cwd
+	local source = if reg and #reg.spheres > 0 then resolved_folder(cwd) else nil
 	cwd = canon(cwd)
+	local bound = if page then pages[page] else nil
+	local bound_here = bound and bound.cwd == cwd
+	if source and bound_here then bound.source = source end
 	for _, r in R.state().records do
 		local from, to = canon(r.from), canon(r.to)
-		if from ~= cwd and to ~= cwd then continue end
+		local from_here = from == cwd or from == source or (bound_here and bound.source == from)
+		local to_here = to == cwd or to == source
+		if not from_here and not to_here then continue end
 		if r.phase == "waiting" then
 			local _, working, asking = agents(if offer then offer.agents else r.agents)
 			local active = if #asking > 0 then asking else working
@@ -406,8 +431,8 @@ function V.checks(reg, cwd, project)
 			return out
 		elseif r.phase == "finished" then
 			if r.disk and r.disk.outcome == "success" then
-				if to == cwd then followups(r, out, short) end
-			elseif from == cwd then
+				if to_here then followups(r, out, short) end
+			elseif from_here then
 				for _, f in r.failed or {} do
 					table.insert(out, { id = "recover-" .. r.id .. ":" .. f.id, icon = "warn",
 						text = if f.kind == "recovery" and f.file then f.file else "Simul could not restore " .. (f.file or f.id),
@@ -424,7 +449,6 @@ function V.checks(reg, cwd, project)
 	end
 	if not offer then
 		if not reg or #reg.spheres == 0 then return out end
-		local source = resolved_folder(current)
 		for _, sphere in reg.spheres do
 			local home = resolved_folder(S.projects_folder(sphere, reg.home))
 			if source and home and S.under(source, home) then

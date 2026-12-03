@@ -322,6 +322,45 @@ function Cases.run(R)
 		R.perform(aliased, "page-pass", nil, nil, nil)
 		has(render(), "Its folder is in the projects folder of alpha")
 		assert(not Move.eligible(linked_reg, root), "the same physical home cannot produce a bulb")
+
+		local pin, target = "/test/my-kiln", "/acme/kiln"
+		real[pin], delayed[pin] = root, true
+		Editor.view = function() return { reg = {
+			home = "/test", spheres = {{ name = "alpha", projects_folder = "/acme" }}, placements = { [pin] = "alpha" },
+		} } end
+		aliased.ui.page = { name = "kiln-alias" }
+		neither(settled(render))
+		assert(type(delayed[pin]) == "function", "the view resolves the placement key even though its spelling differs")
+		delayed[pin]()
+		has(render(), "Its folder is outside the projects folder of alpha")
+		has_button(render(), "f1", "page-mv-open=" .. target)
+		local saved_open, planned = Move.run.open, nil
+		Move.run.open = function(offer) planned = offer end
+		R.perform(aliased, "page-mv-open", target, nil, nil)
+		assert(planned and planned.from == home .. "/@alpha/kiln" and planned.to == target,
+			"the plan moves the physical checkout using its basename, never the link")
+		Move.run.open = saved_open
+
+		-- A project card can also report the link. Its bulb opens Checks
+		-- for the physical folder and its ordinary page follows the move.
+		H.files[pin .. "/.git"] = ""
+		local linked_scene = table.clone(scene)
+		linked_scene.agents = { table.clone(agent) }
+		linked_scene.agents[1].cwd = pin .. "/docs"
+		R.adopt(aliased, linked_scene, os.time())
+		R.perform(aliased, "page-move-at", #"kiln-alias" .. ":kiln-alias" .. planned.from, nil, nil)
+		assert(Move.target(aliased.ui.page) == planned.from, "the bulb accepts an alias of the known project root")
+		aliased.ui.page = { name = "kiln-alias" }
+		has_button(render(), "f1", "page-mv-open=" .. target)
+		local found = { id = "alias-move", project = "kiln-alias", from = planned.from, to = target,
+			phase = "waiting", generation = "alias-wait", agents = {{ state = "working", title = "On it" }} }
+		state.records, list = { found }, found.agents
+		has(render(), "Its folder moves to " .. target .. " when its agent finishes")
+		found.phase, found.disk = "finished", { outcome = "success" }
+		Move.poll(aliased, function() end)
+		assert(Move.page_path(aliased.ui.page, pin .. "/docs") == target .. "/docs",
+			"the page follows the move even when the recorded source uses the physical path")
+		state.records, list = {}, {}
 		Editor.view = saved_view
 	end
 

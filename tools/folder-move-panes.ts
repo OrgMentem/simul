@@ -11,12 +11,22 @@ const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dyli
 });
 const SUFFIX = ".panes";
 const LIMIT = 8 * 1024 * 1024;
+interface Agent {
+	pane: number;
+	owner: string;
+	pid: number;
+	started: number;
+	session: string;
+	file: string;
+	stop: string;
+}
 interface Record {
 	id: string;
 	revision: number;
 	checkpoint_token: string;
 	phase: string;
 	finishing?: boolean;
+	agents?: Agent[];
 }
 
 function parse(text: string, id: string): Record {
@@ -55,11 +65,11 @@ function write(file: string, contents: string) {
 
 async function main() {
 	const [op, arg, revisionArg, ...extra] = process.argv.slice(2);
-	if (extra.length || (op !== "discover" && op !== "checkpoint" && op !== "retire")) throw new Error("Invalid move pane operation");
+	if (extra.length || !["discover", "checkpoint", "retire", "verified-stop"].includes(op)) throw new Error("Invalid move pane operation");
 	const id = op === "discover" ? null : executionId(arg ?? "");
 	const revision = Number(revisionArg);
-	if (id && (!Number.isSafeInteger(revision) || revision < 1)) throw new Error("Invalid move pane revision");
-	const input = op === "checkpoint" ? await Bun.stdin.text() : null;
+	if ((op === "checkpoint" || op === "retire") && (!Number.isSafeInteger(revision) || revision < 1)) throw new Error("Invalid move pane revision");
+	const input = op === "checkpoint" || op === "verified-stop" ? await Bun.stdin.text() : null;
 	if (input !== null && Buffer.byteLength(input) > LIMIT) throw new Error("The move pane record is too large");
 	const dir = stateDir();
 	if (op === "discover" && !lstat(dir)) return { record: null };
@@ -71,6 +81,21 @@ async function main() {
 		if (id === null) return { record: active };
 		const file = path.join(dir, id + SUFFIX), terminal = file + ".done";
 		const retired = lstat(terminal) !== undefined;
+		if (op === "verified-stop") {
+			if (retired || active?.id !== id || active.finishing || !Array.isArray(active.agents)) return { stale: true };
+			const proof: Agent = JSON.parse(input!);
+			if (!proof || !Number.isInteger(proof.pane) || !Number.isInteger(proof.pid) || !Number.isFinite(proof.started)
+				|| typeof proof.owner !== "string" || typeof proof.session !== "string" || typeof proof.file !== "string") return { stale: true };
+			const entry = active.agents.find(agent => agent.pane === proof.pane && agent.owner === proof.owner
+				&& agent.pid === proof.pid && agent.started === proof.started && agent.session === proof.session && agent.file === proof.file);
+			if (!entry) return { stale: true };
+			if (entry.stop === "stopped") { syncFile(dir); return { revision: active.revision }; }
+			if (entry.stop !== "intent") return { stale: true };
+			entry.stop = "stopped";
+			active.revision += 1;
+			write(file, JSON.stringify(active));
+			return { revision: active.revision };
+		}
 		if (op === "retire") {
 			if (retired) { syncFile(dir); return {}; }
 			if (active?.id !== id || active.revision !== revision || !active.finishing) return { stale: true };

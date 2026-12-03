@@ -208,10 +208,9 @@ done
 -- way temporary files are), taken on the script's descriptor 9: every program
 -- the script starts shares it, so the kernel frees it only when the script and
 -- its last `tern` call are gone, killed or not. No lock is left over, and none
--- is taken from a restart that still runs, however long. macOS's own Ruby
--- takes the lock: Apple's perl has no working flock, and lockf(1) needs
--- macOS 15. The
--- lock comes before the SIGTERM: a lock that cannot be taken (exit 11, 12)
+-- is taken from a restart that still runs, however long. perl takes the lock
+-- (lockf(1) needs macOS 15). The lock comes before the SIGTERM: a lock that
+-- cannot be taken (exit 11, 12)
 -- leaves omp running. A failure after omp stopped (exit 9) says so and where
 -- to resume it. It prints the id of the new pane (what `tern split` prints),
 -- so the restart's mark can follow the agent there.
@@ -234,7 +233,7 @@ mkdir -p -m 700 "$dir" 2>/dev/null
 lock=$dir/layout.flock
 [ ! -e "$lock" ] || [ -f "$lock" ] || { echo "the restart lock is not a file; omp still runs" >&2; exit 12; }
 exec 9>>"$lock" || { echo "cannot open the restart lock; omp still runs" >&2; exit 12; }
-ruby -e 'f = File.for_fd(9, autoclose: false); 300.times { exit 0 if f.flock(File::LOCK_EX | File::LOCK_NB); sleep 0.1 }; exit 3'
+perl -MFcntl=:flock -MErrno=EWOULDBLOCK -e 'open(my $f, ">&=", 9) or exit 2; for (1 .. 300) { exit 0 if flock($f, LOCK_EX | LOCK_NB); exit 2 unless $!{EWOULDBLOCK}; select(undef, undef, undef, 0.1) } exit 3'
 case $? in
   0) ;;
   3) echo "another restart held the pane layout for 30 s; omp still runs" >&2; exit 11 ;;

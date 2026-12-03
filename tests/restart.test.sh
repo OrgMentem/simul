@@ -43,10 +43,10 @@ for s in "$own" "$shell_restart" "$bring"; do
 done
 # Waits of 15 s and 30 s shortened to 0.3 s and 6 s.
 own=${own//-ge 150/-ge 3}
-own=${own//300.times/60.times}
+own=${own//1 .. 300/1 .. 60}
 bring=${bring//-ge 150/-ge 3}
 shell_restart=${shell_restart//-ge 150/-ge 3}
-case $own$bring in *"-ge 150"* | *"300.times"*) echo "FAIL the waits were not shortened"; exit 1 ;; esac
+case $own$bring in *"-ge 150"* | *"1 .. 300"*) echo "FAIL the waits were not shortened"; exit 1 ;; esac
 
 mkdir -m 700 "$T/tmp"
 export TMPDIR="$T/tmp" XDG_STATE_HOME="$T/state"
@@ -82,7 +82,7 @@ STUB
 chmod +x "$T/tern"
 export STUB_LOG="$T/log"
 # Whether nobody holds the restart lock.
-lock_free() { ruby -e 'exit(File.open(ARGV[0], "a").flock(File::LOCK_EX | File::LOCK_NB) ? 0 : 1)' "$lockfile"; }
+lock_free() { /usr/bin/perl -MFcntl=:flock -e 'open(my $f, ">>", $ARGV[0]) or exit 2; exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1)' "$lockfile"; }
 # omp as a stub: stops on SIGTERM, or (`stubborn`) ignores it.
 start_omp() {
 	if [ "$1" = stubborn ]; then
@@ -100,7 +100,7 @@ alive() { kill -0 "$1" 2>/dev/null; }
 appears() { local n=0; until [ -e "$1" ]; do [ "$n" -lt 200 ] || return 1; sleep 0.05; n=$((n + 1)); done; }
 # hold MARKER: another restart holding the lock (in $holder) until killed.
 hold() {
-	/bin/sh -c 'exec 9>>"$1"; ruby -e "File.for_fd(9, autoclose: false).flock(File::LOCK_EX)" && : > "$2" && exec sleep 60' sh "$lockfile" "$1" &
+	/bin/sh -c 'exec 9>>"$1"; /usr/bin/perl -MFcntl=:flock -e "open(my \$f, \">&=\", 9) or exit 2; flock(\$f, LOCK_EX) or exit 2" && : > "$2" && exec sleep 60' sh "$lockfile" "$1" &
 	holder=$!
 	pids+=("$holder")
 	appears "$1" || { echo "FAIL a lock holder did not start"; exit 1; }

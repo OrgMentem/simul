@@ -11,6 +11,10 @@ const dir = path.join(root, "simul");
 const previous = process.env.SIMUL_FEED_DIR;
 process.env.SIMUL_FEED_DIR = dir;
 const previousPane = process.env.TERN_PANE;
+// A shell in a session that Simul started on a model carries these (FEED.md
+// §9.1), and the module would apply them at the fixture's session_start.
+delete process.env.SIMUL_START_MODEL;
+delete process.env.SIMUL_START_THINKING;
 const handlers = new Map<string, (event: unknown, context: typeof ctx) => unknown>();
 const timers = new Map<number, { callback: () => void; ms: number }>();
 type Entry = { type: string; id?: string; parentId?: string; timestamp?: string; customType?: string; message?: Record<string, unknown>; [key: string]: unknown };

@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.331.1
+
+- **The tests pass in any shell.** `tests/feed-writer.test.ts` clears
+  `SIMUL_START_MODEL` and `SIMUL_START_THINKING` before it loads the omp
+  extension. A shell in a session that Simul started on a model no longer
+  fails it.
+
 ## Changes in 0.331.0
 
 - **Ready for a public repository.** Simul has an MIT licence and

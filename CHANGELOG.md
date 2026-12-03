@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.331.2
+
+- **Simul stays below the iPhone's status bar.** With **Hide Tern top
+  bar** on, Tern 0.9.42 for iOS put the roster under the clock and the
+  notch. Simul now starts the pane at the height that Tern gives for the
+  status bar. An older Tern app shows no change.
+
 ## Changes in 0.331.1
 
 - **The tests pass in any shell.** `tests/feed-writer.test.ts` clears

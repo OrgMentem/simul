@@ -126,7 +126,14 @@ exec perl -MCwd=abs_path -MFcntl=O_RDONLY,O_NONBLOCK -MIPC::Open2 -MMIME::Base64
 		my $marker = -e "$real/.obsidian" ? abs_path("$real/.obsidian") : undef;
 		my $under = defined $marker && ($real eq "/" || $marker eq $real || index($marker, "$real/") == 0);
 		my $remotes = git_remotes($real);
-		my $kata = defined $remotes ? kata_name(bounded_file("$real/.kata.toml", 64 * 1024)) : undef;
+		# The manifest is read through a link, as the enforcement readers do; a
+		# link to a missing file names no project there, so none here either.
+		my $manifest = "$real/.kata.toml";
+		my $kata;
+		if (defined $remotes) {
+			my $dangling = -l $manifest && !stat($manifest) && ($!{ENOENT} || $!{ENOTDIR});
+			$kata = $dangling ? "" : kata_name(bounded_file($manifest, 64 * 1024, 1));
+		}
 		if (!defined $remotes || !defined $kata) { print "?\0\0\0"; next; }
 		print($under ? "1" : "0", "\0", $remotes, "\0", $kata, "\0");
 	}

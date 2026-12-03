@@ -12,6 +12,7 @@ provider=$PWD/connectors/kata/layer.sh
 mkdir -p "$tmp/bin" "$tmp/nojq" "$tmp/w" "$tmp/gen" "$tmp/run"
 ln -s "$fixtures/kata" "$tmp/bin/kata"
 ln -s "$fixtures/kata" "$tmp/nojq/kata"
+ln -s "$fixtures/curl" "$tmp/bin/curl"
 # The real kata must never answer: /usr/bin and /bin hold none, and the stub
 # comes first on the PATH. Should one be reached anyway, it finds an
 # unreachable daemon and an empty home, never the real ledger.
@@ -63,7 +64,8 @@ run() {
 	set +e
 	printf '%s' "$1" | env -i HOME="$tmp/home" TMPDIR="$tmp/run/tmp" PATH="$tmp/bin:/usr/bin:/bin" \
 		KATA_STUB_MAP="$map" KATA_STUB_CASES="$fixtures/cases" KATA_STUB_LOG="$tmp/run/$name.log" \
-		KATA_HOME="$tmp/kata-home" KATA_SERVER=http://127.0.0.1:9 ${extra[@]+"${extra[@]}"} \
+		KATA_HOME="$tmp/kata-home" KATA_SERVER=http://127.0.0.1:9 \
+		KATA_STUB_HTTP="$tmp/inventory" KATA_STUB_HTTP_LOG="$tmp/run/$name.http" ${extra[@]+"${extra[@]}"} \
 		/bin/sh "$provider" >"$tmp/run/$name.out" 2>"$tmp/run/$name.err"
 	echo $? >"$tmp/run/$name.rc"
 	set -e
@@ -86,7 +88,7 @@ run describe -- '{"simul_layer":1,"dirs":[],"forge":[]}'
 [ "$(rc describe)" = 0 ] || fail "describe exited $(rc describe): $(cat "$tmp/run/describe.err")"
 jq -e '
 	.simul_layer == 3 and .label == "kata" and .icon == "list-checks" and (.title | type == "string" and length > 0) and .every == 120
-	and has("options") == false
+	and .moves == true and has("options") == false
 	and ([.cols[] | { id, label, kind, unit, lines }] == [
 		{ id: "ready", label: "Ready", kind: "num", unit: "ready", lines: true },
 		{ id: "blocked", label: "Blocked", kind: "num", unit: "blocked", lines: true },
@@ -94,7 +96,103 @@ jq -e '
 	and .view == { shape: "list", head: ["ready"], facts: ["ready"], start: ["ready"] } and .actions == [{ kind: "refresh" }]
 	and has("dirs") == false' "$tmp/run/describe.out" >/dev/null || fail "describe answer: $(cat "$tmp/run/describe.out")"
 [ ! -s "$tmp/run/describe.log" ] || fail "describe called kata: $(cat "$tmp/run/describe.log")"
-echo "ok   describe: chip, cols with lines, view and the header refresh, no option, without a kata call"
+echo "ok   describe: chip, cols, view, refresh and moves, without a kata call"
+
+# --- Moves: only a local alias without a surviving binding needs a row.
+move_req() {
+	jq -nc --arg phase "$1" --arg from "$2" --arg to "$3" \
+		'{simul_layer: 4, move: {$phase, $from, $to, id: "test", changes: [], outcome: "moved"}}'
+}
+move_ok() {
+	[ "$(rc "$1")" = 0 ] || fail "$1 exited $(rc "$1"): $(cat "$tmp/run/$1.err")"
+	jq -e '.simul_layer == 4 and .move.changes == [] and .move.holds == false and .move.refuse == null' \
+		"$tmp/run/$1.out" >/dev/null || fail "$1 is not a move plan: $(cat "$tmp/run/$1.out")"
+}
+src=$tmp/old
+dst="$tmp/new \$folder"
+alias_root="$src/alias only"
+mkdir -p "$tmp/inventory" "$tmp/home" "$src"
+for dir in "$alias_root" "$src/toml" "$src/remote"; do
+	env -i HOME="$tmp/home" PATH=/usr/bin:/bin git -c init.templateDir= init -q "$dir"
+done
+printf 'version = 1\n[project]\nname = "demo"\n' >"$src/toml/.kata.toml"
+env -i HOME="$tmp/home" PATH=/usr/bin:/bin git -C "$src/remote" remote add upstream https://example.test/demo
+printf '%s\n' '{"projects":[{"id":1,"name":"demo"},{"id":2,"name":"unbound"}]}' >"$tmp/inventory/projects"
+jq -nc --arg src "$src" --arg alias "$alias_root" '
+	{project: {id: 1, name: "demo"}, aliases: ([$alias, "\($src)/toml", "\($src)/remote"] |
+		map({alias_identity: "local://\(.)", alias_kind: "local"}))}
+' >"$tmp/inventory/1"
+printf '%s\n' '{"project":{"id":2,"name":"unbound"},"aliases":null}' >"$tmp/inventory/2"
+run move_plan -- "$(move_req plan "$src" "$dst")"
+move_ok move_plan
+jq -e --arg next "$dst/alias only" --arg command "Run kata init --workspace \"${dst//\$/\\\$}/alias only\" --project demo" '
+	.move.manual == [{file: "\($next)/.kata.toml", todo: $command,
+		why: "Kata knows this folder only by its old path, so kata commands there will not find demo"}]
+' "$tmp/run/move_plan.out" >/dev/null || fail "alias-only repo plan: $(cat "$tmp/run/move_plan.out")"
+[ "$(cat "$tmp/run/move_plan.log")" = "daemon locate --workspace $alias_root --json" ] || fail "plan called another Kata command"
+printf '/api/v1/projects\n/api/v1/projects/1\n/api/v1/projects/2\n' | diff - "$tmp/run/move_plan.http" || fail "plan called a route outside the alias inventory"
+[ ! -e "$alias_root/.kata.toml" ] && [ ! -e "$dst" ] || fail "plan wrote a binding or destination"
+for case_name in toml remote; do
+	run "move_$case_name" -- "$(move_req plan "$src/$case_name" "$dst")"
+	move_ok "move_$case_name"
+	jq -e '.move.manual == []' "$tmp/run/move_$case_name.out" >/dev/null || fail "the $case_name repo does not need a row"
+	[ ! -s "$tmp/run/move_$case_name.log" ] || fail "the $case_name repo does not need the daemon"
+done
+echo "ok   move plan: one row for an alias-only repo, none for a durable binding or remote"
+
+for state in stopped failed; do
+	run "move_$state" KATA_STUB_DAEMON="$state" -- "$(move_req plan "$alias_root" "$dst")"
+	refused "move_$state" "$alias_root" "kata daemon locate failed"
+	[ "$(cat "$tmp/run/move_$state.log")" = "daemon locate --workspace $alias_root --json" ] || fail "plan tried to start Kata"
+	[ ! -s "$tmp/run/move_$state.http" ] || fail "plan used the API after the probe failed"
+done
+run move_incomplete KATA_STUB_HTTP_FAILURE=/api/v1/projects/2 -- "$(move_req plan "$alias_root" "$dst")"
+refused move_incomplete "$alias_root" "cannot read the Kata alias inventory"
+echo "ok   move plan: exit 1 for a stopped daemon, failed probe or unreadable inventory, without starting Kata"
+
+mkdir "$src/toml/child"
+printf '[server]\ndaemon = "work"\n' >"$src/toml/.kata.local.toml"
+run move_override KATA_SERVER= KATA_STUB_SOURCE=.kata.local.toml -- "$(move_req plan "$src/toml/child" "$dst")"
+move_ok move_override
+jq -e --arg file "$src/toml/.kata.local.toml" '
+	.move.manual == [{file: $file, todo: "Set the same Kata daemon for the new folder.",
+		why: "This daemon override stays above the old folder and no longer applies after the move."}]
+' "$tmp/run/move_override.out" >/dev/null || fail "missing parent daemon override: $(cat "$tmp/run/move_override.out")"
+run move_shadowed -- "$(move_req plan "$src/toml/child" "$dst")"
+move_ok move_shadowed
+jq -e '.move.manual == []' "$tmp/run/move_shadowed.out" >/dev/null || fail "KATA_SERVER takes precedence over the override"
+echo "ok   move plan: a selected parent daemon override needs a row unless KATA_SERVER takes precedence"
+
+# A Git root can use a gitfile, as linked worktrees do. The inventory may
+# contain more rows than Simul takes and names too long for a safe command.
+bounds=$tmp/bounds
+mkdir "$bounds"
+for i in $(seq 10 74); do
+	mkdir "$bounds/$i"
+	printf 'gitdir: %s/.git\n' "$alias_root" >"$bounds/$i/.git"
+done
+jq -nc --arg bounds "$bounds" '
+	{project: {id: 1, name: ("é" * 225)},
+		aliases: [range(10; 75) | {alias_identity: "local://\($bounds)/\(.)", alias_kind: "local"}]}
+' >"$tmp/inventory/1"
+run move_bounds -- "$(move_req plan "$bounds" "$dst")"
+move_ok move_bounds
+jq -e --arg next "$dst" '
+	.move.manual | length == 64 and (.[0].file == "\($next)/10/.kata.toml")
+		and (.[63].file == "\($next)/73/.kata.toml")
+		and all(.[]; (.todo | length == 200 and startswith("Bind this folder")) and (.why | length == 200))
+' "$tmp/run/move_bounds.out" >/dev/null || fail "move rows or text exceed their bounds"
+echo "ok   move plan: gitfile roots, up to 64 rows, and safe text up to 200 characters"
+
+for phase in prepare apply release; do
+	run "move_$phase" -- "$(move_req "$phase" "$src" "$dst")"
+	[ "$(rc "move_$phase")" = 0 ] || fail "$phase exited $(rc "move_$phase")"
+	[ ! -s "$tmp/run/move_$phase.log" ] && [ ! -s "$tmp/run/move_$phase.http" ] || fail "$phase called Kata"
+done
+jq -e '. == {simul_layer: 4, move: {held: true}}' "$tmp/run/move_prepare.out" >/dev/null || fail "prepare answer"
+jq -e '. == {simul_layer: 4, move: {done: [], failed: []}}' "$tmp/run/move_apply.out" >/dev/null || fail "apply answer"
+jq -e '. == {simul_layer: 4, move: {released: true}}' "$tmp/run/move_release.out" >/dev/null || fail "release answer"
+echo "ok   move prepare, apply and release do not call Kata"
 
 # --- A run: two folders that share one project, another project, an empty
 # project and two folders with no binding.
@@ -292,6 +390,7 @@ local function check(cond: boolean, what: string)
 	if not cond then error("FAIL " .. what, 2) end
 end
 local describe, full = decode(DESCRIBE), decode(FULL)
+check(describe.moves == true, "the describe answer advertises moves")
 check(Layers.provider_take("kata", describe, false) == nil, "the describe answer is refused")
 check(Layers.provider_take("kata", full, true, nil, true) == nil, "the run is refused")
 local p = Layers.provider("kata") :: any

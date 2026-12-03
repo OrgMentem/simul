@@ -23,6 +23,9 @@
 # The totals count each issue once by its UID, so a project that several
 # folders share counts once.
 #
+# A move plan only reads Git and Kata's live alias inventory. It reports
+# bindings that need attention and never edits them.
+#
 # It does not set PATH: Simul starts it with its own (Tern's environment plus
 # /usr/bin, /bin, /opt/homebrew/bin, /usr/local/bin, ~/.local/bin), and a
 # test puts a stub kata first. Without jq or kata it exits 1, so Simul shows
@@ -37,7 +40,7 @@
 # Test: echo '{"simul_layer":1,"dirs":["'"$PWD"'"],"forge":[]}' | connectors/kata/layer.sh | jq .
 umask 077
 command -v jq >/dev/null 2>&1 || { echo "kata layer: jq is not on the PATH" >&2; exit 1; }
-command -v kata >/dev/null 2>&1 || { echo "kata layer: kata is not on the PATH" >&2; exit 1; }
+need_kata() { command -v kata >/dev/null 2>&1 || fail "kata is not on the PATH"; }
 
 # One deadline for the whole request, below Simul's 30 seconds per call.
 DEADLINE_S=${KATA_LAYER_DEADLINE_S:-25}
@@ -48,7 +51,6 @@ MAX_BYTES=1048576
 fail() { echo "kata layer: $1" >&2; exit 1; }
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/kata-simul.XXXXXX") || exit 1
-mkdir "$tmp/f" || exit 1
 work_pid='' watch_pid=''
 # Stop a background job: its process group (below), else, when the shell
 # could not make one, the job itself.
@@ -64,6 +66,177 @@ trap 'exit 1' HUP INT TERM
 
 cat >"$tmp/req"
 jq -e 'type == "object"' "$tmp/req" >/dev/null 2>&1 || fail "the request is not a JSON object"
+
+move_phase=''
+if jq -e 'has("move")' "$tmp/req" >/dev/null; then
+	move_phase=$(jq -er '
+		def path: type == "string" and startswith("/") and (test("[[:cntrl:]]") | not);
+		select(.simul_layer == 4 and (.move | type == "object")
+			and (.move.from | path) and (.move.to | path)) | .move.phase | strings
+	' "$tmp/req") || fail "invalid move request"
+	case "$move_phase" in
+	prepare) printf '%s\n' '{"simul_layer":4,"move":{"held":true}}'; exit 0 ;;
+	apply) printf '%s\n' '{"simul_layer":4,"move":{"done":[],"failed":[]}}'; exit 0 ;;
+	release) printf '%s\n' '{"simul_layer":4,"move":{"released":true}}'; exit 0 ;;
+	plan)
+		move_from=$(jq -r '.move.from' "$tmp/req")
+		move_to=$(jq -r '.move.to' "$tmp/req")
+		;;
+	*) fail "unknown move phase" ;;
+	esac
+fi
+need_kata
+
+# Kata 0.24's `daemon locate` only probes the selected endpoint. Ordinary
+# project commands could start a daemon if it stopped after the probe.
+# Keep the endpoint pinned and make only GET requests to its inventory.
+move_get() {
+	status=$(curl -q -fsS --globoff --proto '=http,https' --max-time 3 --max-filesize "$MAX_BYTES" \
+		-o "$tmp/kata-http" -w '%{http_code}' "$@" 2>/dev/null) && [ "$status" = 200 ]
+}
+
+move_inventory() (
+	root=$1 out=$2
+	command -v curl >/dev/null 2>&1 || fail "curl is not on the PATH"
+	KATA_HTTP_TIMEOUT=3s kata daemon locate --workspace "$root" --json >"$tmp/location" 2>/dev/null \
+		|| fail "$root: kata daemon locate failed (exit $?)"
+	network=$(jq -er 'select(.kata_api_version == 1) | .network | strings' "$tmp/location") \
+		|| fail "$root: invalid Kata endpoint"
+	case "$network" in
+	unix)
+		socket=$(jq -er '.address | strings | select(startswith("unix:///")) | ltrimstr("unix://")' "$tmp/location") \
+			|| fail "$root: invalid Kata socket"
+		base=http://localhost
+		set -- --unix-socket "$socket" --noproxy '*'
+		;;
+	tcp)
+		base=$(jq -er '.request_base_url | strings | select(test("^https?://[^/@?#]+/?$"))' "$tmp/location") \
+			|| fail "$root: invalid Kata URL"
+		set -- --noproxy '*'
+		;;
+	*) fail "$root: unknown Kata endpoint type" ;;
+	esac
+	# Use the explicit environment credential only on an authenticated or
+	# loopback transport. Never forward it on redirects or in process arguments.
+	case "$base" in
+	https://* | http://localhost | http://localhost:* | http://127.0.0.1:* | 'http://[::1]:'*)
+		token=${KATA_AUTH_TOKEN:-}
+		if [ -z "$token" ] && [ -n "${KATA_AUTH_TOKEN_FILE:-}" ]; then
+			token=$(cat "$KATA_AUTH_TOKEN_FILE") || fail "$root: cannot read the Kata token"
+		fi
+		if [ -n "$token" ]; then
+			case "$token" in *[![:graph:]]*) fail "$root: invalid Kata token" ;; esac
+			printf 'Authorization: Bearer %s\n' "$token" >"$tmp/kata-header"
+			set -- "$@" --header "@$tmp/kata-header"
+		fi
+		;;
+	esac
+
+	api=${base%/}/api/v1/projects
+	move_get "$@" -- "$api" && jq -r '
+		if (.projects | type) == "array" and all(.projects[]; .id | type == "number" and . > 0 and . == floor)
+		then .projects[].id else error("invalid projects list") end
+	' "$tmp/kata-http" >"$tmp/kata-projects" || fail "$root: cannot read the Kata project list"
+	: >"$tmp/kata-aliases"
+	while IFS= read -r id; do
+		move_get "$@" -- "$api/$id" && jq -c --argjson id "$id" '
+			if .project.id == $id and (.project.name | type == "string" and length > 0 and (test("[[:cntrl:]]") | not))
+				and has("aliases") and (.aliases == null or (.aliases | type == "array" and all(.[]; (.alias_identity | type == "string") and (.alias_kind | type == "string"))))
+			then .project.name as $name | .aliases[]? | select(.alias_kind == "local") | {key: .alias_identity, value: $name}
+			else error("invalid project details") end
+		' "$tmp/kata-http" >>"$tmp/kata-aliases" || fail "$root: cannot read the Kata alias inventory"
+	done <"$tmp/kata-projects"
+	jq -cs 'from_entries' "$tmp/kata-aliases" >"$out"
+)
+
+move_override() (
+	# A nearer local config or workspace boundary inside the move prevents
+	# a parent override from applying. Let Kata decide whether the parent
+	# file is trusted and selects a daemon; do not parse its TOML in sh.
+	[ -z "${KATA_SERVER:-}" ] || exit 0
+	dir=$move_from
+	while :; do
+		file=${dir%/}/.kata.local.toml
+		if [ -e "$file" ]; then
+			[ "$dir" != "$move_from" ] || exit 0
+			KATA_HTTP_TIMEOUT=3s kata daemon diagnose --workspace "$move_from" --json >"$tmp/diagnosis" 2>/dev/null \
+				|| fail "$move_from: kata daemon diagnose failed (exit $?)"
+			jq -c --arg file "$file" '
+				if .kata_api_version != 1 or (.source | type) != "string" or (.state | type) != "string" or .state == "selection_error"
+				then error("cannot read the Kata daemon selection")
+				elif .source != ".kata.local.toml" then empty
+				elif .state != "ready" then error("the selected Kata daemon is not ready")
+				else {file: $file, todo: "Set the same Kata daemon for the new folder.",
+					why: "This daemon override stays above the old folder and no longer applies after the move."} end
+			' "$tmp/diagnosis"
+			exit $?
+		fi
+		[ "$dir" != / ] && [ ! -e "$dir/.git" ] && [ ! -e "$dir/.kata.toml" ] || exit 0
+		dir=${dir%/*}
+		dir=${dir:-/}
+	done
+)
+
+move_rows() {
+	jq -c --rawfile roots "$1" --arg from "${move_from%/}" --arg to "${move_to%/}" '
+		def quote: "\"" + gsub("(?<c>[\"\\\\$`])"; "\\" + .c) + "\"";
+		def clip: if length > 200 then .[:199] + "…" else . end;
+		. as $aliases | ($roots | split("\n")[] | select(length > 0)) as $root
+		| $aliases["local://\($root)"] | select(. != null) as $name
+		| ($to + ($root | ltrimstr($from))) as $next
+		| ($name | if test("^[A-Za-z0-9_.-]+$") then . else quote end) as $arg
+		| "Run kata init --workspace \($next | quote) --project \($arg)" as $cmd
+		| {file: "\($next)/.kata.toml",
+			todo: (if ($cmd | length) <= 200 then $cmd else "Bind this folder to the existing Kata project \($name)." | clip end),
+			why: ("Kata knows this folder only by its old path, so kata commands there will not find \($name)" | clip)}
+	' "$2"
+}
+
+move_plan() {
+	move_override >"$tmp/override" || fail "$move_from: cannot check the Kata daemon override"
+	: >"$tmp/manual"
+	: >"$tmp/default-roots"
+	default_root=''
+	find "$move_from" -name .git -prune -print0 >"$tmp/git-markers" || fail "$move_from: cannot scan for Git roots"
+	jq -Rsr 'split("\u0000") | map(select(length > 0)) |
+		if any(.[]; test("[[:cntrl:]]")) then error("a Git path contains a control character") else sort[] end
+	' "$tmp/git-markers" >"$tmp/git-roots" || fail "$move_from: invalid Git path"
+	while IFS= read -r marker; do
+		[ -d "$marker" ] || [ -f "$marker" ] || continue
+		root=${marker%/.git}
+		root=${root:-/}
+		[ ! -f "$root/.kata.toml" ] || continue
+		remotes=$(GIT_OPTIONAL_LOCKS=0 git -C "$root" remote) || fail "$root: cannot read Git remotes"
+		[ -z "$remotes" ] || continue
+
+		# At a Git root only a local config at that root can override the
+		# default daemon. Share one inventory for roots without an override.
+		if [ -z "${KATA_SERVER:-}" ] && [ -e "$root/.kata.local.toml" ]; then
+			move_inventory "$root" "$tmp/workspace-aliases" || exit 1
+			printf '%s\n' "$root" >"$tmp/workspace-root"
+			move_rows "$tmp/workspace-root" "$tmp/workspace-aliases" >>"$tmp/manual" \
+				|| fail "$root: cannot build the Kata binding row"
+		else
+			[ -n "$default_root" ] || default_root=$root
+			printf '%s\n' "$root" >>"$tmp/default-roots"
+		fi
+	done <"$tmp/git-roots"
+	if [ -n "$default_root" ]; then
+		move_inventory "$default_root" "$tmp/default-aliases" || exit 1
+		move_rows "$tmp/default-roots" "$tmp/default-aliases" >>"$tmp/manual" \
+			|| fail "$move_from: cannot build the Kata binding rows"
+	fi
+	jq -cs --slurpfile override "$tmp/override" '
+		($override + sort_by(.file))[:64]
+		| if all(.[]; .file | utf8bytelength <= 1024) then
+			{simul_layer: 4, move: {changes: [], manual: ., holds: false, refuse: null}}
+			else error("a Kata move path exceeds 1,024 bytes") end
+	' "$tmp/manual" >"$tmp/answer"
+}
+
+if [ -z "$move_phase" ]; then
+	mkdir "$tmp/f" || exit 1
+fi
 jq -r '.dirs[]? | select(type == "string" and startswith("/") and (test("\n") | not))' "$tmp/req" | sort -u >"$tmp/dirs"
 
 # The chip, the cols, the view and the header's refresh. A run replaces the
@@ -71,7 +244,7 @@ jq -r '.dirs[]? | select(type == "string" and startswith("/") and (test("\n") | 
 # default the header, row and start page show Ready; check Blocked's Row
 # or Start box for blocked issues too.
 chip='{
-	"simul_layer": 3, "label": "kata", "icon": "list-checks",
+	"simul_layer": 3, "label": "kata", "icon": "list-checks", "moves": true,
 	"title": "Ready work in the kata project of each folder", "every": 120,
 	"cols": [
 		{ "id": "ready", "label": "Ready", "kind": "num", "unit": "ready", "lines": true },
@@ -83,7 +256,7 @@ chip='{
 }'
 
 # The describe call (no folders) asks only for the chip: no kata call.
-if [ ! -s "$tmp/dirs" ]; then
+if [ -z "$move_phase" ] && [ ! -s "$tmp/dirs" ]; then
 	jq -c . <<EOF
 $chip
 EOF
@@ -214,7 +387,7 @@ work() {
 set -m
 (
 	set +m
-	work
+	if [ "$move_phase" = plan ]; then move_plan; else work; fi
 ) </dev/null >/dev/null 2>"$tmp/why" &
 work_pid=$!
 (

@@ -123,12 +123,35 @@ function Cases.run(R)
 	r.digest = "plan"
 	r.runs = {{ id = "serve", label = "Dev server", cwd = from .. "/api" }}
 	r.manual = {{ kind = "run-stop", id = "run-stop:serve", run = "serve", file = from .. "/api", todo = "Stop Dev server yourself" }}
+	local config, extra_config = "/test/.config/rumen/config.yaml", "/test/.config/rumen/other.yaml"
+	local provider = { id = "rumen", label = "Rumen", path = "/test/bin/rumen-layer", sha256 = "fixture", holds = true, refuse = H.tern.json.null }
+	local edit = { id = "provider:rumen:" .. config, kind = "provider", provider = "rumen", label = "Rumen",
+		file = config, what = "2 project paths", edits = {
+			{ key = "projects.ledger.path", from = from, to = to },
+			{ key = "projects.api.path", from = from .. "/api", to = to .. "/api" },
+		} }
+	local release = { id = "release:rumen", kind = "disk", why = "The config lock was busy" }
 	r.plan = { changes = {{ id = "link", kind = "link", path = "/tmp/link" },
-		{ id = "wt", kind = "worktree", path = "/work/ledger-test" }},
-		manual = {{ id = "venv", kind = "venv", file = "/tmp/.venv", todo = "Make the Python environment .venv again", why = "Old folder" }},
+		{ id = "wt", kind = "worktree", path = "/work/ledger-test" },
+		{ id = "remote", kind = "remote", repo = "/work/mirror" },
+		edit, { id = "provider:rumen:" .. extra_config, kind = "provider", provider = "rumen", label = "Rumen",
+			file = extra_config, edits = {{ key = "projects.web.path", from = from .. "/web", to = to .. "/web" }} } },
+		providers = { provider,
+			{ id = "queues", label = "Queues", path = "/test/bin/queues-layer", sha256 = "queue-fixture", holds = true },
+			{ id = "read-only", label = "Read only", path = "/test/bin/read-only-layer", sha256 = "read-fixture", holds = false } },
+		manual = {
+			{ id = "venv", kind = "venv", file = "/tmp/.venv", todo = "Make the Python environment .venv again", why = "Old folder" },
+			{ id = "provider:manual", kind = "provider", provider = "rumen", label = "Rumen", file = "/test/.config/rumen/rollover.yaml",
+				todo = "Update the verification root", why = "The scanner still names the old folder" },
+			{ id = "provider:unavailable", kind = "provider_unavailable", provider = "kata", label = "Kata", file = "/test/bin/kata-layer",
+				todo = "Kata did not answer", why = "Kata may still name the old folder" },
+			{ id = "chezmoi:manual", kind = "chezmoi", label = "chezmoi", file = "/test/dotfiles/dot_config/rumen/config.yaml",
+				todo = "Change the path in dot_config/rumen/config.yaml", why = "chezmoi apply would put the old path back" },
+		},
 		found = {{ file = "/tmp/config", lines = 2 }}, searched = {
 			complete = false, unreadable = {"/test/.viminfo"}, timed_out = {"/test/.config", "/work/other-checkout"},
-			incomplete = {"/test/.viminfo", "/test/.config", "/work/other-checkout", "/private/agents"},
+			incomplete = {"/test/.viminfo", "/test/.config", "/work/other-checkout", "/private/agents", extra_config},
+			chezmoi_incomplete = { extra_config },
 		},
 		sync = {{ service = "Syncthing", root = "/work", ["end"] = "out", devices = 1 },
 			{ service = "Syncthing", root = "/acme", ["end"] = "into", devices = 2, size = 1.4e9 }},
@@ -140,6 +163,32 @@ function Cases.run(R)
 	has(preview, "cold")
 	has(preview, "Simul changes")
 	has(preview, "Left for you")
+	local function sheet_row(frame, words)
+		for _, node in Fake.by_class(frame, "ar-mv-row") do
+			if string.find(Fake.text(node), words, 1, true) then return node end
+		end
+		error(words)
+	end
+	local ptext = Fake.text(preview)
+	local remote_at = assert(string.find(ptext, "/work/mirror", 1, true))
+	local provider_at = assert(string.find(ptext, "~/.config/rumen/config.yaml", 1, true))
+	local link_at = assert(string.find(ptext, "/tmp/link", 1, true))
+	assert(remote_at < provider_at and provider_at < link_at, "provider files follow remotes and precede links")
+	has(sheet_row(preview, "~/.config/rumen/config.yaml"), "2 project paths Rumen")
+	has(sheet_row(preview, "~/.config/rumen/other.yaml"), "~/.config/rumen/other.yaml Rumen")
+	has(sheet_row(preview, "Rumen pauses its work in this folder during the move"), "Rumen")
+	local pause_at = assert(string.find(ptext, "Queues pauses its work in this folder during the move", 1, true))
+	assert(link_at < pause_at and pause_at < assert(string.find(ptext, "Left for you", 1, true)),
+		"the preview discloses a hold even when that provider changes no files")
+	assert(not string.find(ptext, "Read only pauses", 1, true))
+	local manual = sheet_row(preview, "~/.config/rumen/rollover.yaml")
+	has(manual, "Update the verification root")
+	has(manual, "The scanner still names the old folder Rumen")
+	has(sheet_row(preview, "Kata did not answer"), "Kata may still name the old folder")
+	local source = sheet_row(preview, "Change the path in ~/dotfiles/dot_config/rumen/config.yaml")
+	has(source, "chezmoi apply would put the old path back")
+	has(preview, "Simul could not check whether chezmoi manages ~/.config/rumen/other.yaml")
+	assert(not string.find(ptext, "Simul could not check ~/.config/rumen/other.yaml", 1, true))
 	has(preview, "2 lines")
 	has(preview, "Simul could not read ~/.viminfo")
 	has(preview, "Simul did not finish searching ~/.config and 1 more")
@@ -165,6 +214,12 @@ function Cases.run(R)
 	assert(stopped == "preview:serve")
 	r.manual, r.runs = nil, nil
 	has_button(sheet(), "go", "move-confirm=preview:plan")
+	r.plan.refuse, provider.refuse, r.message = "provider", "a run works in this folder", "provider"
+	local held = sheet()
+	has(held, "Rumen holds the move: a run works in this folder")
+	assert(not string.find(Fake.text(held), " provider ", 1, true), "the internal refusal code must not be shown")
+	has_button(held, "go", nil)
+	r.plan.refuse, provider.refuse, r.message = nil, H.tern.json.null, nil
 	r.plan.refuse, r.plan.refuse_at, r.plan.changes_complete = "changes_incomplete", "/test/.config", false
 	local refused = sheet()
 	has(refused, "Simul could not check every link and worktree in ~/.config, so it cannot move the folder")
@@ -205,10 +260,59 @@ function Cases.run(R)
 	r.id, r.phase, r.marker = "move", "unknown", "/acme/recovery-marker"
 	has(page(), "Simul could not verify the folder move")
 	has(page(), from .. " → " .. to .. " · " .. r.marker)
+	r.failed = { release }
+	local prior = { id = "prior", phase = "finished", from = "/old/ledger-app", to = from, disk = { outcome = "success" },
+		failed = {{ id = "release:rumen", kind = "disk", label = "Rumen", why = "Older release timed out" }} }
+	local other = { id = "unrelated", phase = "finished", from = "/old/other", to = "/work/other", disk = { outcome = "success" },
+		failed = {{ id = "release:rumen", kind = "disk", label = "Rumen", why = "Unrelated release timed out" }} }
+	state.records = { r, prior, other }
+	local release_retried
+	Move.run.retry = function(id, change) release_retried = id .. ":" .. change end
+	local release_text = "Simul could not confirm that Rumen released its hold"
+	local release_act = "page-mv-fix=move:failed:release:rumen:1"
+	local unknown_release = Fake.by_key(page(), "mv-move:failed:release:rumen")
+	has(unknown_release, release_text)
+	has(unknown_release, release.why)
+	has_button(unknown_release, "f1", release_act)
+	local command = "rumen config relocate --from '" .. from .. "' --to '" .. to .. "' --release move"
+	local reason, old_copy, copied = release.why, H.cx.copy, nil
+	release.undo, release.why = command, "Rumen changed since the preview\n" .. command
+	H.cx.copy = function(_, text) copied = text end
+	local with_command = Fake.by_key(page(), "mv-move:failed:release:rumen")
+	has(with_command, "Rumen changed since the preview " .. command)
+	local command_text = Fake.text(with_command)
+	local _, ending = string.find(command_text, command, 1, true)
+	assert(ending and not string.find(command_text, command, ending + 1, true), "show the manual command only once")
+	has_button(with_command, "f2", "page-mv-fix=move:failed:release:rumen:2")
+	assert(copied == nil, "showing a manual command does not copy or run it")
+	tap("page-mv-fix", "move:failed:release:rumen:2")
+	assert(copied == command, "Copy must put only the provider's exact command on the clipboard")
+	H.cx.copy, release.why = old_copy, reason
+	assert(release_retried == nil, "rendering an unknown result never retries a release")
+	tap("page-mv-fix", "move:failed:release:rumen:1")
+	assert(release_retried == "move:release:rumen", "an unknown outcome still offers an explicit release")
+	local older_release = Fake.by_key(page(), "mv-prior:failed:release:rumen")
+	has(older_release, "Older release timed out")
+	has_button(older_release, "f1", "page-mv-fix=prior:failed:release:rumen:1")
+	assert(not Fake.by_key(older_release, "f2"), "a release without manual instructions only offers Retry")
+	tap("page-mv-fix", "prior:failed:release:rumen:1")
+	assert(release_retried == "prior:release:rumen", "Retry must target the older record even during an unknown result")
 	r.phase = "finished"
 	r.failed = {{ id = "run-stop:serve", kind = "recovery", file = "Stop Dev server yourself", why = "Simul cannot verify that the run stopped" }}
 	has(page(), "Stop Dev server yourself")
 	assert(not string.find(Fake.text(page()), "could not restore Stop", 1, true), "U7: the run that did not stop gives the next step")
+	r.disk = { outcome = "refused", prepare_refusal = { provider = "rumen", label = "Rumen", why = "run ledger-1 started after the preview" } }
+	table.insert(r.failed, release)
+	local declined = page()
+	has(declined, "The folder did not move")
+	has(declined, "Rumen holds the move: run ledger-1 started after the preview")
+	local refused_release = Fake.by_key(declined, "mv-move:failed:release:rumen")
+	has(refused_release, release_text)
+	has(refused_release, release.why)
+	has_button(refused_release, "f1", release_act)
+	tap("page-mv-fix", "move:failed:release:rumen:1")
+	assert(release_retried == "move:release:rumen")
+	r.disk = nil
 	r.phase, r.failed = "unknown", nil
 	local undos = 0
 	local function on_move() undos += 1 end
@@ -217,7 +321,9 @@ function Cases.run(R)
 	Move.poll(roster, on_move)
 	assert(undos == 0 and Move.page_path(roster.ui.page, from) == from, "U12: disk commit is not the finish transition")
 	r.phase, state.active = "finished", nil
-	r.failed = {{ id = "link", why = "It changed" }, { id = "wt", why = "The worktree changed" }}
+	r.failed = {{ id = "link", why = "It changed" }, { id = "wt", why = "The worktree changed" },
+		{ id = edit.id, kind = "disk", why = "The project value changed" }, release }
+	r.done = { "provider:rumen:" .. extra_config }
 	r.check = Search.merge(r, { found = {}, manual = r.plan.manual, searched = { complete = false,
 		unreadable = {"/test/.viminfo", "/test/.kube/config", "/test/bin/start", "/test/.config/private"}, timed_out = {"/tmp"},
 		incomplete = {"/tmp", "/test/.viminfo", "/test/.kube/config", "/test/bin/start", "/test/.config/private"},
@@ -229,6 +335,23 @@ function Cases.run(R)
 	local after = page()
 	has(after, "Simul did not change /tmp/link")
 	has(after, "git worktree repair did not change /work/ledger-test")
+	local edit_check = Fake.by_key(after, "mv-move:failed:" .. edit.id)
+	has(edit_check, "Rumen did not change ~/.config/rumen/config.yaml")
+	has(edit_check, "The project value changed")
+	has_button(edit_check, "f1", "page-mv-fix=move:failed:" .. edit.id .. ":1")
+	has_button(edit_check, "f2", "page-mv-fix=move:failed:" .. edit.id .. ":2")
+	local held_after = Fake.by_key(after, "mv-move:failed:release:rumen")
+	has(held_after, release_text)
+	has(held_after, release.why)
+	has_button(held_after, "f1", release_act)
+	has(held_after, command)
+	has_button(held_after, "f2", "page-mv-fix=move:failed:release:rumen:2")
+	assert(not string.find(Fake.text(held_after), "stay paused", 1, true))
+	local past_release = Fake.by_key(after, "mv-prior:failed:release:rumen")
+	has(past_release, "Older release timed out")
+	has_button(past_release, "f1", "page-mv-fix=prior:failed:release:rumen:1")
+	assert(not Fake.by_key(after, "mv-unrelated:failed:release:rumen"), "an unrelated release stays off this page")
+	assert(not string.find(Fake.text(after), "~/.config/rumen/other.yaml", 1, true), "the successful provider edit shows no check")
 	has(after, "Simul did not finish searching /tmp")
 	assert(not string.find(Fake.text(after), "Simul could not read", 1, true), "unreadable files are not checks")
 	assert(not string.find(Fake.text(after), "~/.config/private", 1, true))
@@ -239,24 +362,38 @@ function Cases.run(R)
 	has(after, "1 file still names " .. from)
 	has(after, "Its folder is in the projects folder of acme")
 	has(after, to)
-	-- Keep the info control even when unreadable files are the only search gap.
+	-- Search limits stay in the tip even when there are no follow-up checks.
 	local saved_check, saved_failed = r.check, r.failed
 	r.check, r.failed = { searched = {
-		complete = false, unreadable = {"/test/.viminfo"}, incomplete = {"/test/.viminfo"},
+		complete = false, unreadable = {"/test/.viminfo"}, incomplete = {"/test/.viminfo", extra_config},
+		chezmoi_incomplete = {extra_config},
 		skipped = {"Python virtual environments", "node_modules"},
 	} }, nil
 	tap("info", "move-searched-move")
 	local quiet = page()
 	assert(not string.find(Fake.text(quiet), "Simul could not read", 1, true))
+	assert(not string.find(Fake.text(quiet), "Simul could not check whether chezmoi manages", 1, true))
 	has_button(Fake.by_key(quiet, "info-move-searched-move"), "i", "info=move-searched-move")
 	tap("info", "move-searched-move")
 	local quiet_tip = Fake.by_key(Fake.by_key(page(), "info-move-searched-move"), "pop")
 	has(quiet_tip, "~/.viminfo")
+	has(quiet_tip, "chezmoi probe did not finish: ~/.config/rumen/other.yaml")
 	has(quiet_tip, "Skipped: Python virtual environments, node_modules")
 	r.check, r.failed = saved_check, saved_failed
 	local retried, marked
 	Move.run.retry = function(id, change) retried = id .. ":" .. change end
 	Move.run.mark_done = function(id, change) marked = id .. ":" .. change end
+	tap("page-mv-fix", "move:failed:" .. edit.id .. ":1")
+	assert(retried == "move:" .. edit.id)
+	local previous_page = roster.ui.page
+	tap("page-mv-fix", "move:failed:" .. edit.id .. ":2")
+	local brief = roster.ui.sheet.form.prompt.text
+	assert(string.find(brief, "Simul asked Rumen for these edits:", 1, true))
+	assert(string.find(brief, config, 1, true))
+	for _, change in edit.edits do
+		assert(string.find(brief, change.key .. ": `" .. change.from .. "` → `" .. change.to .. "`", 1, true))
+	end
+	roster.ui.sheet, roster.ui.page = nil, previous_page
 	tap("page-mv-fix", "move:failed:link:1")
 	tap("page-mv-fix", "move:manual:venv:2")
 	assert(retried == "move:link" and marked == "move:venv")

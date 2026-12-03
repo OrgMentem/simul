@@ -249,9 +249,16 @@ end
 -- for a second tap first, on the same folder: the ask is bound to the
 -- project's folder and the leftover's path (`page.confirm`), not to the fix's
 -- place in the list, and the button names the leftover.
-local function check_row(page: C.PageUi, check: any, i: number, cwd: string?): any
+local function check_row(page: C.PageUi, check: any, i: number, cwd: string?, copy_stamp: number?): any
 	local acts: { any } = {}
 	for j, fix in check.fixes do
+		if fix.kind == "copy-release" then
+			table.insert(acts, U.div("ar-mv-clipboard", {
+				U.ibutton("f" .. j, "copy", fix.label, fix.action),
+				if copy_stamp then U.copied_mark(copy_stamp) else nil,
+			}, "copy"))
+			continue
+		end
 		local id = tostring(i) .. "." .. tostring(j)
 		local confirm = fix.kind == "remove-worktree" and page.confirm ~= nil and page.confirm.cwd == cwd and page.confirm.path == fix.path
 		table.insert(acts, button(
@@ -264,7 +271,11 @@ local function check_row(page: C.PageUi, check: any, i: number, cwd: string?): a
 	end
 	return U.div("ar-pg-fix" .. (if check.move then " ar-mv-check" else ""), {
 		U.el("span", { class = "ar-pg-x", key = "x" }, { U.icon(check.icon or "x-circle") }),
-		U.div("ar-pg-sb", { U.text("ar-pg-ft", check.text, "t"), if check.sub ~= nil then U.text("ar-pg-sh", check.sub, "s") else nil }, "b"),
+		U.div("ar-pg-sb", {
+			U.text("ar-pg-ft", check.text, "t"),
+			if check.sub ~= nil then U.text("ar-pg-sh", check.sub, "s") else nil,
+			if check.command then U.text("ar-pg-sh ar-mv-command", check.command, "command") else nil,
+		}, "b"),
 		if #acts > 0 then U.div("ar-pg-fa", acts, "acts") else nil,
 	}, if check.move then "mv-" .. check.id else "c" .. i)
 end
@@ -278,7 +289,7 @@ function Page.checks(probe: any, cwd: string?, budget: number?): { any }
 	return Checks.of(probe, cwd, budget)
 end
 
-local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: number?, moves: { any }, move_info: any): any
+local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: number?, moves: { any }, move_info: any, copies: { [string]: number }?): any
 	local rows: { any } = {}
 	local passes = 0
 	local shown: { any } = {}
@@ -288,7 +299,7 @@ local function checks_card(page: C.PageUi, probe: any, cwd: string?, budget: num
 			passes += 1
 			table.insert(shown, U.div("ar-pg-pass", { U.icon("check"), U.text("ar-pg-ft", check.text, "t") }, "move-pass"))
 		else
-			table.insert(rows, check_row(page, check, 0, cwd))
+			table.insert(rows, check_row(page, check, 0, cwd, if copies then copies[check.id] else nil))
 		end
 	end
 	if type(probe) ~= "table" then
@@ -454,7 +465,7 @@ function Page.render(ctx: C.ViewCtx): any?
 	table.insert(side, omp_card(cwd))
 	local moves, move_info = Move.checks(reg, Move.target(page) or Move.page_path(page, move_root), project, ctx.ui)
 	local body = U.div("ar-pg-cols", {
-		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), moves, move_info), start_card(page, probe, ctx.now) }, "main"),
+		U.div("ar-pg-main", { checks_card(page, probe, cwd, C.budget(ctx.settings), moves, move_info, ctx.copied), start_card(page, probe, ctx.now) }, "main"),
 		U.div("ar-pg-side", side, "side"),
 	}, "cols")
 	-- A tap outside the open palette cancels the edit (lib/pop.luau `outside`).
@@ -679,7 +690,11 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		-- coordinator rechecks it before planning.
 		if act ~= "page-mv-open" and target and project and target ~= fallback
 			and not knows_move_folder(ctx, project, page, Move, reg, target) then return true end
-		Move.page_act(ctx, reg, target or fallback, project, act, value, hooks.open_new, Move.owner(roster))
+		local command, origin = Move.page_act(ctx, reg, target or fallback, project, act, value, hooks.open_new, Move.owner(roster))
+		if command then
+			roster.cx:copy(command)
+			require("./fx").copied(roster, origin)
+		end
 	elseif act == "page-close" then
 		ui.page = nil
 	elseif act == "page-pass" then

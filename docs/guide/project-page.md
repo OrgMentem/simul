@@ -100,10 +100,23 @@ A run in the folder blocks the folder move. Choose **Stop** in its row
 under **Left for you**. After the folder move, start the run again in the
 folder that the row names.
 
+A provider can also hold the folder move. The sheet shows the provider
+and the reason. Clear the cause before you try again.
+If a provider refuses just before the folder moves, Simul stops and
+resumes the agents at the old path.
+
 **Simul changes** lists what Simul updates: omp sessions and history, the
 spheres file, linked worktrees, other projects' Git remotes and links.
+It also lists each file a [layer provider](../reference/layer-providers.md)
+will update, with the provider's name.
 **Left for you** lists the steps you need to take and why. It also lists
 files that still name the old path, with a line count for each file.
+
+- A provider row names the file, the provider and what to do.
+- If the sheet says a provider **did not answer**, check the files that
+  the row names. The folder move can still go ahead.
+- Update the chezmoi sources in this list before you run `chezmoi apply`.
+  An unchanged source can put the old path back.
 
 Open **Where Simul searched** with ⓘ to see the scope. Simul checks the
 project folder and known projects' manifests, remotes and links. It also
@@ -128,6 +141,10 @@ that still needs attention:
 
 - For a change that failed, choose **Retry** to try that change only.
   Choose **Fix with agent** to open a draft instead.
+- If a provider cannot change a file, the check names the file and gives
+  the reason. Choose **Retry** to try that file again.
+- If a provider cannot release its hold, choose **Retry** in its check
+  to try the release again.
 - For a step under **Left for you** or files that still name the old path,
   choose **Fix with agent** to open a draft. Choose **Mark done** after
   you finish the work yourself. A check also passes if Simul finds that

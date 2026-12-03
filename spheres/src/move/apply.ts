@@ -9,15 +9,18 @@ import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
 import { applySpheres, sphereContextMatches } from "./spheres.ts";
 import { Refused, linkTarget, withLock } from "../write.ts";
+import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 export interface Result {
 	version: 1; id: string | null; exec_id: string; moved: boolean; refused: string | null; done: string[];
 	failed: { id: string; why: string }[]; outcome: Outcome; from: string | null; to: string | null; marker: string | null;
+	prepare_refusal?: { provider: string; label: string; why: string };
 }
 export interface Journal extends Result {
 	pid: number; started: number; omp_profile: string; steps: string[];
 	intent?: { source: Identity; parent: Identity; profile: string; started: number };
+	provider_calls?: ProviderCall[];
 }
 
 export const stateDir = () => canonicalPath(envPath(process.env.SIMUL_MOVES_DIR || path.join(path.dirname(files().focus), "moves")));
@@ -88,11 +91,21 @@ export function enrollMove(id: string) {
 	} finally { fs.closeSync(fd); }
 }
 
-function withMoveLock<T>(file: string, locked: (fd: number) => T, busy: () => T): T {
+function moveLock(file: string) {
 	const dir = path.dirname(file);
 	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const fd = fs.openSync(lockPath(dir), fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o600);
+	return fs.openSync(lockPath(dir), fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o600);
+}
+
+function withMoveLock<T>(file: string, locked: (fd: number) => T, busy: () => T): T {
+	const fd = moveLock(file);
 	try { return kernel.symbols.flock(fd, LOCK_EX | LOCK_NB) === 0 ? locked(fd) : busy(); }
+	finally { fs.closeSync(fd); }
+}
+
+async function withMoveLockAsync<T>(file: string, locked: (fd: number) => Promise<T>, busy: () => T): Promise<T> {
+	const fd = moveLock(file);
+	try { return kernel.symbols.flock(fd, LOCK_EX | LOCK_NB) === 0 ? await locked(fd) : busy(); }
 	finally { fs.closeSync(fd); }
 }
 
@@ -110,9 +123,10 @@ function snapshot(id: string, lockBusy: boolean): Status {
 	const journal = readJournal(journalFile(id)), launch = readLaunch(id);
 	const live = lockBusy || Boolean(launchLive(launch));
 	if (!live && journal?.outcome === "pending" && journal.intent) unknownOutcome(journal);
-	if (!live && journal?.outcome === "success") {
+	if (!live && journal && journal.outcome !== "pending") {
 		const settled = new Set([...journal.done, ...journal.failed.map(row => row.id)]);
 		for (const id of journal.steps) {
+			if (journal.outcome !== "success" && !id.startsWith("release:")) continue;
 			if (!settled.has(id)) journal.failed.push({ id, why: "The move stopped before this repair finished" });
 		}
 	}
@@ -156,6 +170,14 @@ function unknownOutcome(j: Journal) {
 	if (j.from && j.to) j.marker = markerAt(j.from, j.to, j.marker) ?? j.marker;
 }
 
+function abortPending(j: Journal) {
+	if (j.intent) unknownOutcome(j);
+	else {
+		j.outcome = "refused";
+		j.refused = j.provider_calls?.length ? "The move stopped before omp mv" : "never_launched";
+	}
+}
+
 export function sealMove(id: string): Status {
 	const file = journalFile(id);
 	return withMoveLock(file, () => {
@@ -165,8 +187,7 @@ export function sealMove(id: string): Status {
 		const sealed: Journal = journal ?? { version: 1, exec_id: id, id: null, from: null, to: null, marker: null,
 			outcome: "pending", moved: false, refused: null, done: [], failed: [], steps: [],
 			pid: launch?.pid ?? 0, started: 0, omp_profile: "" };
-		if (sealed.intent) unknownOutcome(sealed);
-		else { sealed.outcome = "refused"; sealed.refused = "never_launched"; }
+		abortPending(sealed);
 		save(file, sealed);
 		return { journal: sealed, launch, live: false };
 	}, () => statusMove(id));
@@ -295,25 +316,35 @@ export function validatedPlan(value: unknown): Plan {
 	return p;
 }
 
-export function storedMovePlan(id: string): Plan {
-	const journal = readJournal(journalFile(id));
-	if (journal?.outcome !== "success") throw new Error("This execution has no confirmed omp move");
+function loadJournalPlan(journal: Journal) {
+	const id = journal.exec_id;
 	const plan = validatedPlan(JSON.parse(fs.readFileSync(storedPlanPath(id), "utf8")));
 	if (journal.id !== plan.id) throw new Error("The stored plan does not match the move journal");
 	return plan;
 }
 
-function repair(plan: Plan, file: string, j: Journal, only: Set<string>) {
+export function storedMovePlan(id: string, allowRelease = false): Plan {
+	const journal = readJournal(journalFile(id));
+	if (!journal || (journal.outcome !== "success" && !(allowRelease && journal.steps.some(step => step.startsWith("release:")))))
+		throw new Error("This execution has no confirmed omp move");
+	return loadJournalPlan(journal);
+}
+
+function confirmMoved(plan: Plan) {
+	if (canonicalPath(plan.to) !== plan.to || !sameIdentity(dirIdentity(plan.to), plan.source) || lstat(plan.from) || markerFor(plan))
+		throw new Error("The destination no longer proves this move");
+}
+
+function repair(plan: Plan, file: string, j: Journal, only: ReadonlySet<string>) {
 	const { from, to } = plan, done = new Set(j.done);
 	const failed = new Set(j.failed.map(row => row.id));
 	const at = (p: string) => rebase(p, from, to);
 	for (const change of [...plan.changes].sort(executionOrder)) {
-		if (change.kind === "omp_mv" || done.has(change.id) || (only.size ? !only.has(change.id) : failed.has(change.id))) continue;
+		if (change.kind === "omp_mv" || change.kind === "provider" || done.has(change.id) || (only.size ? !only.has(change.id) : failed.has(change.id))) continue;
 		j.failed = j.failed.filter(row => row.id !== change.id);
 		try {
 			effect(change.id, () => {
-				if (canonicalPath(to) !== to || !sameIdentity(dirIdentity(to), plan.source) || lstat(from) || markerFor(plan))
-					throw new Error("The destination no longer proves this move");
+				confirmMoved(plan);
 				if (change.kind === "worktree") applyWorktree(change, at, effect);
 				else if (change.kind === "link") applyLink(change, at);
 				else if (change.kind === "remote") applyRemote(change, at, j.exec_id, effect);
@@ -326,16 +357,31 @@ function repair(plan: Plan, file: string, j: Journal, only: Set<string>) {
 	return j;
 }
 
-export function recoverMove(id: string): Result | { version: 1; exec_id: string; busy: true } {
+async function settle(plan: Plan, file: string, journal: Journal, lease: number, selected: ReadonlySet<string>) {
+	const phases = new ProviderPhases(plan, journal, lease, file, () => save(file, journal), hook);
+	phases.assertRetry(selected);
+	phases.reconcileTimeouts();
+	if (journal.outcome === "success") {
+		repair(plan, file, journal, selected);
+		await phases.apply(selected, () => confirmMoved(plan));
+	}
+	if (journal.outcome !== "unknown" || selected.size) await phases.release(selected);
+	return journal;
+}
+
+export function recoverMove(id: string): Promise<Result | { version: 1; exec_id: string; busy: true }> {
 	const file = journalFile(id);
-	return withMoveLock<Result | { version: 1; exec_id: string; busy: true }>(file, () => {
+	return withMoveLockAsync<Result | { version: 1; exec_id: string; busy: true }>(file, async lease => {
 		const j = readJournal(file);
-		if (j?.outcome !== "success") throw new Error("Recovery requires a confirmed omp move");
-		return repair(storedMovePlan(id), file, j, new Set());
+		if (!j || (j.outcome !== "success" && !j.steps.some(step => step.startsWith("release:"))))
+			throw new Error("Recovery requires a confirmed omp move or an outstanding provider hold");
+		if (j.outcome === "pending") { abortPending(j); save(file, j); }
+		if (j.outcome === "unknown") return j;
+		return settle(loadJournalPlan(j), file, j, lease, new Set());
 	}, () => ({ version: 1, exec_id: id, busy: true }));
 }
 
-export function applyMove(plan: Plan, id: string, only: string[], givenJournal?: string): Result {
+export function applyMove(plan: Plan, id: string, only: string[], givenJournal?: string): Promise<Result> {
 	const file = journalFile(id), dir = path.dirname(file);
 	if (givenJournal && envPath(givenJournal) !== file && canonicalPath(envPath(givenJournal)) !== file)
 		throw new Error(`The move journal must be ${file}`);
@@ -345,28 +391,33 @@ export function applyMove(plan: Plan, id: string, only: string[], givenJournal?:
 		moved: false, refused: null, outcome: "pending", done: [], failed: [], steps: plan.changes.filter(c => c.kind !== "omp_mv").map(c => c.id) };
 	const selected = new Set(only);
 	for (const change of selected) {
+		if (change.startsWith("release:") && plan.providers?.some(provider => provider.holds && `release:${provider.id}` === change)) continue;
 		if (change === "omp" || !plan.changes.some(c => c.id === change)) throw new Error(`Cannot retry move change ${change}`);
 	}
-	return withMoveLock(file, lock => {
+	return withMoveLockAsync(file, async lock => {
 		const saved = readJournal(file);
 		if (saved?.refused === "never_launched") return saved;
 		if (saved && (saved.id !== plan.id || saved.from !== from || saved.to !== to || saved.omp_profile !== plan.omp_profile))
 			throw new Error("The execution id belongs to a different move plan");
 		const j = saved ?? fresh;
-		if (j.outcome === "pending" && j.intent) {
-			unknownOutcome(j);
+		if (j.outcome === "pending" && (j.intent || j.provider_calls?.length)) {
+			abortPending(j);
 			save(file, j);
 		}
-		if (only.length && j.outcome !== "success") return { ...j, refused: j.refused ?? "Retry needs a confirmed omp move" };
-		if (j.outcome === "refused" || j.outcome === "unknown") return j;
-		j.pid = fresh.pid; j.started = fresh.started;
+		for (const change of selected) {
+			if (change.startsWith("release:") && !j.steps.includes(change)) throw new Error(`Cannot retry move change ${change}`);
+		}
+		if (only.some(change => !change.startsWith("release:")) && j.outcome !== "success")
+			return { ...j, refused: j.refused ?? "Retry needs a confirmed omp move" };
+		j.pid = fresh.pid;
+		j.started = fresh.started;
 		if (!saved) save(storedPlanPath(id), plan);
 		save(file, j);
 		if (j.outcome === "pending") {
 			if (plan.refuse) { j.outcome = "refused"; j.refused = plan.refuse; save(file, j); return j; }
-			launchOmp(plan, j, file, lock);
-			if (j.outcome !== "success") return j;
+			await new ProviderPhases(plan, j, lock, file, () => save(file, j), hook).prepare();
+			if (j.outcome === "pending") launchOmp(plan, j, file, lock);
 		}
-		return repair(plan, file, j, selected);
+		return settle(plan, file, j, lock, selected);
 	}, () => ({ ...fresh, refused: "moves_locked" }));
 }

@@ -319,7 +319,7 @@ async function cmdWhy(args: string[]): Promise<number> {
 	return whyCli({ dir, json, models, timeoutMs: timeout * 1000, omp, env: process.env, home: HOME, out: l => console.log(l), err: l => console.error(l) });
 }
 
-function cmdMove(args: string[]): number {
+async function cmdMove(args: string[]): Promise<number> {
 	const sub = args.shift();
 	takeFlag(args, "--json");
 	function required(flag: string): string {
@@ -346,7 +346,7 @@ function cmdMove(args: string[]): number {
 			const projects = file ? jsonFile(file) : [];
 			if (!Array.isArray(projects) || projects.some(p => typeof p !== "string" || !p))
 				throw new Usage("--projects must name a JSON array of folder paths");
-			result = makePlan(from, to, projects, context);
+			result = await makePlan(from, to, projects, context);
 			break;
 		}
 		case "apply": {
@@ -367,11 +367,11 @@ function cmdMove(args: string[]): number {
 			}
 			noMore(args);
 			if (!planFile && !only.length) throw new Usage("--plan is required for a new move");
-			const plan = planFile ? validatedPlan(jsonFile(planFile)) : storedMovePlan(id);
+			const plan = planFile ? validatedPlan(jsonFile(planFile)) : storedMovePlan(id, only.every(change => change.startsWith("release:")));
 			if ((!only.length || context.sphere !== null) &&
 				(context.sphere !== plan.sphere || context.projects_folder !== plan.projects_folder))
 				throw new Usage("The sphere context does not match the move plan");
-			result = applyMove(plan, id, only, journal);
+			result = await applyMove(plan, id, only, journal);
 			break;
 		}
 		case "check": {
@@ -390,7 +390,7 @@ function cmdMove(args: string[]): number {
 		case "seal": case "recover": {
 			const id = required("--exec-id");
 			noMore(args);
-			result = sub === "seal" ? sealMove(id) : recoverMove(id);
+			result = sub === "seal" ? sealMove(id) : await recoverMove(id);
 			break;
 		}
 		default: throw new Usage("move plan|apply|check|status|seal|recover");

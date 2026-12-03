@@ -7,7 +7,7 @@ import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
 
 export interface Identity { dev: string; ino: string }
-export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent" | "changes_incomplete";
+export type Refusal = "exists" | "not_dir" | "symlink" | "cross_fs" | "inside" | "same" | "no_parent" | "changes_incomplete" | "provider";
 export interface Operand<T, V> { target: T; expected: V; desired: V }
 export interface OmpChange extends Operand<string, { source: Identity; parent: Identity } | { destination: Identity }> {
 	id: "omp"; kind: "omp_mv";
@@ -27,10 +27,20 @@ export interface SpheresChange extends Operand<{ path: string; parent: Identity 
 	id: "spheres"; kind: "spheres_file"; file: string; conflict?: string;
 	drops: { path: string; sphere: string }[];
 }
-export type Change = OmpChange | LinkChange | WorktreeChange | RemoteChange | SpheresChange;
-export type ManualKind = "venv" | "direnv" | "mise" | "uv_tool" | "pipx" | "pip" | "docker" | "cmake" | "poetry" | "pipenv" | "remote_config";
+export interface ProviderEdit { key: string; from: string; to: string }
+export interface ProviderChange {
+	id: string; kind: "provider"; provider: string; label: string; file: string; what?: string; edits: ProviderEdit[];
+}
+export interface MoveProvider {
+	id: string; label: string; path: string; sha256: string; holds: boolean; refuse: string | null;
+}
+export type Change = OmpChange | LinkChange | WorktreeChange | RemoteChange | SpheresChange | ProviderChange;
+export type ManualKind = "venv" | "direnv" | "mise" | "uv_tool" | "pipx" | "pip" | "docker" | "cmake" | "poetry" | "pipenv" | "remote_config"
+	| "provider" | "provider_unavailable" | "provider_collision" | "chezmoi";
+export const layerManual = (row: Manual) => row.kind === "provider" || row.kind === "provider_unavailable" || row.kind === "provider_collision" || row.kind === "chezmoi";
 export interface Manual {
 	id: string; kind: ManualKind; file: string; todo: string; why: string;
+	provider?: string; label?: string;
 	evidence?: { path: string; stamp: string };
 	compose?: { project?: string; files: string[]; cwd?: string }[];
 }
@@ -38,6 +48,7 @@ export interface Hit { file: string; lines: number }
 export interface Search {
 	complete: boolean; ms: number; incomplete?: string[]; roots: string[];
 	unreadable?: string[]; timed_out?: string[]; skipped?: string[];
+	chezmoi_incomplete?: string[];
 	coverage: { root: string; complete: boolean }[];
 }
 export interface SyncRow {
@@ -52,6 +63,7 @@ export interface Plan extends SphereContext {
 	refuse_at?: string;
 	source: Identity | null; parent: Identity | null; projects: string[]; needles: string[];
 	change_projects: string[]; changes_complete: boolean;
+	providers?: MoveProvider[];
 	sync: SyncRow[]; changes: Change[]; manual: Manual[]; found: Hit[]; searched: Search;
 }
 
@@ -100,9 +112,12 @@ export function digest(plan: Plan): string {
 	const { version, from, to, source, parent, refuse, refuse_at, sphere, projects_folder, omp_profile, omp_sessions, omp_env,
 		change_projects, changes, sync } = plan;
 	const byId = <T extends { id: string }>(a: T, b: T) => cmp(a.id, b.id);
+	const obligations = plan.manual.filter(layerManual).sort(byId);
 	return createHash("sha256").update(canonicalJSON({
 		version, from, to, source, parent, refuse, refuse_at, sphere, projects_folder, omp_profile, omp_sessions, omp_env,
 		change_projects: ordered(change_projects), changes: [...changes].sort(byId),
+		...(plan.providers?.length ? { providers: [...plan.providers].sort(byId) } : {}),
+		...(obligations.length ? { obligations } : {}),
 		sync: [...sync].sort((a, b) => cmp(`${a.identity}:${a.end}`, `${b.identity}:${b.end}`)),
 	})).digest("hex");
 }

@@ -120,3 +120,173 @@ Set `wants` in the describe answer to read facts that Simul already has. Simul a
 
 Asking for `checks` does not start a check. Open the project page or turn on **Health** or **Context** to ask for one.
 When context changes, Simul can run the provider again. A change to context alone waits until at least 30 seconds after the last run.
+
+## Folder moves
+
+Add `"moves": true` to the [describe answer](#the-request) to opt in.
+Use version `1`, `2` or `3` for that answer. Pushed layer files cannot opt in.
+
+For each phase below, read one version `4` request from standard input.
+Write one version `4` answer to standard output and exit with status `0`.
+The request's `from` and `to` are absolute paths to the old and new folders.
+Use the same `PATH` as for [facts](#the-request). Simul can call a folder move phase while a facts call runs.
+
+### Plan
+
+Simul calls `plan` when the sheet opens and again before it starts the folder move.
+Read what you need for the preview. Do not write anything.
+
+Request:
+
+```json
+{"simul_layer":4,"move":{"phase":"plan","from":"/code/app","to":"/work/app"}}
+```
+
+Answer:
+
+```json
+{
+  "simul_layer": 4,
+  "move": {
+    "changes": [
+      {
+        "file": "~/.config/tracker/projects.json",
+        "what": "Project path",
+        "edits": [{ "key": "projects.app.path", "from": "/code/app", "to": "/work/app" }]
+      }
+    ],
+    "manual": [
+      {
+        "file": "~/.config/tracker/hooks.json",
+        "todo": "Update the build hook path",
+        "why": "The hook still names the old folder"
+      }
+    ],
+    "holds": true,
+    "refuse": null
+  }
+}
+```
+
+- `changes` lists files you can update. Give each file one row with one or more edits. Use `key` to identify the value to change. Simul shows the file and provider under **Simul changes**, with `what` if you supply it.
+- `manual` lists files you leave for someone else to update. Simul shows the file, provider, `todo` and `why` under **Left for you**.
+- Set `holds` to `true` if you need a `prepare` call. Otherwise, use `false`.
+- Set `refuse` to a reason if the folder move cannot go ahead. Simul shows the reason and disables the button that starts the folder move. Use `null` if you have no objection.
+- If the call fails or times out, Simul shows **Did not answer** with the provider's name under **Left for you**. This row does not stop the folder move.
+
+### Prepare
+
+Simul calls `prepare` only if `holds` is `true`. It calls after the agents stop, just before the folder move.
+Use `id` to identify the hold so `release` can end it. A repeated request with the same `id` must not take a second hold.
+
+Request:
+
+```json
+{"simul_layer":4,"move":{"phase":"prepare","from":"/code/app","to":"/work/app","id":"move-123"}}
+```
+
+Answer after you take the hold:
+
+```json
+{"simul_layer":4,"move":{"held":true,"undo":"Turn builds back on in Tracker settings"}}
+```
+
+Answer if you cannot let the folder move proceed:
+
+```json
+{"simul_layer":4,"move":{"refuse":"A build is still running in this folder"}}
+```
+
+Use the optional `undo` field in the `held` answer to explain how to release the hold by hand.
+Use at most 1,024 bytes. Simul shows this text if the release fails.
+
+With `held`, Simul continues without a check for the hold. With `refuse`, Simul shows the reason, stops before moving the folder and resumes the agents at the old path.
+If the call fails or times out, Simul continues without a confirmed hold.
+
+### Apply
+
+Simul calls `apply` only after it verifies the folder move. It sends the approved changes for this provider, with the edits exactly as planned.
+
+Request:
+
+```json
+{
+  "simul_layer": 4,
+  "move": {
+    "phase": "apply",
+    "from": "/code/app",
+    "to": "/work/app",
+    "id": "move-123",
+    "changes": [
+      {
+        "file": "~/.config/tracker/projects.json",
+        "what": "Project path",
+        "edits": [{ "key": "projects.app.path", "from": "/code/app", "to": "/work/app" }]
+      }
+    ]
+  }
+}
+```
+
+Answer:
+
+```json
+{
+  "simul_layer": 4,
+  "move": {
+    "done": [{ "file": "~/.config/tracker/projects.json" }],
+    "failed": []
+  }
+}
+```
+
+Use compare and set for each edit. If the current value matches `from`, set it to `to`. If it already matches `to`, count the edit as done.
+If any value matches neither, make no edits to that file. Return its `file` and `why` in `failed`.
+Check all edits before you write the file. Do not find or apply new edits.
+
+Simul shows no check for `done`. For `failed` or a missing file, Simul shows a check with the reason and **Retry**.
+A timeout, nonzero exit or invalid answer fails every change in the request. **Retry** sends only the selected file's change.
+
+### Release
+
+Simul calls `release` after the changes or after it stops a folder move.
+The request uses the same `id` as `prepare`. The `outcome` is `moved` or `aborted`.
+
+Request:
+
+```json
+{"simul_layer":4,"move":{"phase":"release","from":"/code/app","to":"/work/app","id":"move-123","outcome":"moved"}}
+```
+
+Answer after you end the hold:
+
+```json
+{"simul_layer":4,"move":{"released":true}}
+```
+
+End the hold for this `id`. Return `released` even if the hold is already gone.
+If you cannot restore everything, return `failed` and exit with status `0`:
+
+```json
+{
+  "simul_layer": 4,
+  "move": {
+    "failed": [{ "file": "~/.config/tracker/projects.json", "why": "Cannot write the file" }]
+  }
+}
+```
+
+Simul shows no check for success. If the release fails, Simul shows a check with the reason and **Retry** for that release.
+The check also shows the `undo` instructions if the provider supplied them.
+Make `prepare`, `apply` and `release` idempotent: Simul can repeat an unanswered call during recovery.
+
+### Bounds and checks
+
+- Give at most 64 changes and 64 manual rows per provider. Give each change 1 to 64 edits. Each `key`, `from` and `to` in an edit can use up to 1,024 bytes.
+- Use absolute or `~/` paths for `file`, with at most 1,024 bytes per path. Simul expands `~/` and compares canonical paths. Except for `undo`, limit display text to 200 characters.
+- Keep the answer within 1 MiB. Simul rejects excess rows, duplicates and files that it did not ask you to change in `apply`.
+- Simul allows 8 seconds total for describe and plan, with up to four programs at once. It allows 10 seconds for `prepare`, 30 for `apply` and 10 for `release` per provider.
+- Do not leave background processes running after you answer. Simul ends the program's process group at the deadline.
+- Approval covers the provider program's real path and file hash, the changes and edits, the manual rows, the hold and refusal, and the chezmoi rows. If these change during the final recheck, Simul asks for a new review.
+- Simul runs each phase from the program's real path that it checked when it made the plan. It checks the file hash before and after each call. If the program changes during a call, the call fails. Simul does not run a replacement program, even to release a hold.
+- If two providers claim the same file, neither updates it. The same rule applies if Simul also plans to update the file. The sheet puts the conflict under **Left for you**.

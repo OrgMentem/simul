@@ -14,6 +14,8 @@
 # kata refuses a flag it does not know (exit 2). `list` stops at 200 rows
 # without --limit, as kata does. Each call is one line in KATA_STUB_LOG
 # (when set): the folder's case, then the arguments.
+# The move tests also allow the probes from Kata 0.24.0. They accept no
+# command that starts the daemon or resolves a project binding.
 set -u
 : "${KATA_STUB_MAP:?KATA_STUB_MAP is not set}"
 : "${KATA_STUB_CASES:?KATA_STUB_CASES is not set}"
@@ -27,8 +29,33 @@ cmd=${1:-}
 raw="$*"
 shift || :
 case "$cmd" in
+daemon)
+	[ -z "${KATA_STUB_LOG:-}" ] || printf '%s\n' "$raw" >>"$KATA_STUB_LOG"
+	[ "$#" = 4 ] && [ "$2" = --workspace ] && [ "$4" = --json ] || usage "invalid daemon probe"
+	case "$1" in
+	locate)
+		case "${KATA_STUB_DAEMON:-running}" in
+		stopped)
+			echo '{"error":{"code":"local_stopped","exit_code":7}}' >&2
+			exit 7 ;;
+		failed) exit 6 ;;
+		esac
+		echo '{"kata_api_version":1,"source":"local_default","kind":"local","network":"unix","scheme":"http","address":"unix:///stub/kata.sock"}'
+		;;
+	diagnose)
+		printf '{"kata_api_version":1,"state":"ready","source":"%s"}\n' "${KATA_STUB_SOURCE:-local runtime}"
+		;;
+	*) usage "the stub will not start or change the daemon" ;;
+	esac
+	exit 0
+	;;
+esac
+case "$cmd" in
 ready | list) ;;
-*) usage "the stub knows only ready and list, not ${cmd:-nothing}" ;;
+*)
+	[ -z "${KATA_STUB_LOG:-}" ] || printf '%s\n' "$raw" >>"$KATA_STUB_LOG"
+	usage "the stub does not allow ${cmd:-nothing}"
+	;;
 esac
 limit='' ws='' json='' status=open
 while [ $# -gt 0 ]; do

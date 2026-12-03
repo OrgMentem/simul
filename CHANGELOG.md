@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.325.0
+
+- **Folder moves can update paths in layer providers.** The preview shows
+  which files each provider will change. Rumen can update project paths
+  and hold the folder move while an affected run is active.
+- **See what still needs attention.** The preview shows manual steps from
+  providers such as kata and names chezmoi sources to update. After the
+  folder move, retry a failed provider change or hold release from its check.
+
 ## Changes in 0.324.6
 
 - **A card shows its own agent's session.** omp keeps the sessions of

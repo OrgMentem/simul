@@ -81,6 +81,11 @@ local function move_job(op, args, stdin, ms, done)
 	end)
 end
 
+local function provider_job_ms(r, base)
+	-- The CLI can prepare, apply and release each enrolled provider.
+	return base + 50000 * #(r.plan.providers or {})
+end
+
 local canon, under = Keys.canon, Keys.under
 
 local DIRECTORY_IDS = [==[
@@ -774,11 +779,11 @@ local io = {
 	end,
 	plan = function(r, done)
 		move_job("plan", { "--from", r.from, "--to", r.to, "--sphere", r.sphere, "--projects-folder", r.home, "--projects", "-" },
-			tern.json.encode(tern.json.array(Kv.shallow(r.projects or {}))), 12000, done)
+			tern.json.encode(tern.json.array(Kv.shallow(r.projects or {}))), 30000, done)
 	end,
 	status = function(r, done) move_job("status", { "--exec-id", r.id }, nil, 3000, done) end,
 	seal = function(r, done) move_job("seal", { "--exec-id", r.id }, nil, 3000, done) end,
-	recover = function(r, done) move_job("recover", { "--exec-id", r.id }, nil, 120000, done) end,
+	recover = function(r, done) move_job("recover", { "--exec-id", r.id }, nil, provider_job_ms(r, 120000), done) end,
 	preflight = function(r, done)
 		move_job("status", { "--exec-id", r.id }, nil, 3000, function(status, err)
 			if not status then return done(false, err or "Simul cannot check the moves lock") end
@@ -787,9 +792,10 @@ local io = {
 		end)
 	end,
 	apply = function(r, done)
-		move_job("apply", { "--exec-id", r.id, "--sphere", r.sphere, "--projects-folder", r.home, "--plan", "-" }, r.plan_json, 240000, done)
+		move_job("apply", { "--exec-id", r.id, "--sphere", r.sphere, "--projects-folder", r.home, "--plan", "-" },
+			r.plan_json, provider_job_ms(r, 240000), done)
 	end,
-	retry = function(r, change, done) move_job("apply", { "--exec-id", r.id, "--only", change }, nil, 30000, done) end,
+	retry = function(r, change, done) move_job("apply", { "--exec-id", r.id, "--only", change }, nil, 50000, done) end,
 	check = function(r, done)
 		move_job("check", { "--exec-id", r.id }, nil, 10000, Window.protect_job(done, function(result, why)
 			done(result, why, result and r.shells ~= nil and shells_done(r))

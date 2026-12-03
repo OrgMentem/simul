@@ -35,9 +35,11 @@ local function harness()
 	end
 	local function id() h.serial += 1; return tostring(h.serial) end
 	local function jobs(r)
-		return { exec_id = r.id, id = r.plan.id, from = r.plan.from, to = r.plan.to,
+		local result = { exec_id = r.id, id = r.plan.id, from = r.plan.from, to = r.plan.to,
 			outcome = h.expect, done = if h.expect == "success" then { "omp" } else {},
 			marker = TO .. "/.project-move-incomplete.json", failed = h.disk_fail }
+		for k, value in h.journal_extra or {} do result[k] = copy(value) end
+		return result
 	end
 	local io = {
 		load = function() return copy(h.view, h.protected and protected) end,
@@ -74,8 +76,10 @@ local function harness()
 			done(context)
 		end,
 		plan = function(r, done)
-			done({ id = h.plan_id, from = r.from, to = r.to, omp_profile = PROFILE, projects = r.projects,
-				changes_complete = h.changes_complete, searched = { ms = h.search_ms } }, nil, nil, "test wire")
+			local result = { id = h.plan_id, from = r.from, to = r.to, omp_profile = PROFILE, projects = r.projects,
+				changes_complete = h.changes_complete, searched = { ms = h.search_ms } }
+			for k, value in h.plan_extra or {} do result[k] = copy(value) end
+			done(result, nil, nil, "test wire")
 		end,
 		fenced = function() return not h.probe and h.no_fence ~= true end,
 		stop_agent = function(r, entry, done)
@@ -126,16 +130,26 @@ local function harness()
 			log("apply", r.id)
 			if h.launch_gap then h.late_journal = jobs(r); return end
 			h.journal = jobs(r)
+			if h.journals then h.journals[r.id] = h.journal end
 			if not h.lose_apply then done(if h.worker_died then nil else h.journal) end
 		end,
-		status = function(_, done) log("status"); done({ live = h.live, launch = copy(h.launch), journal = copy(h.journal) }) end,
+		status = function(r, done)
+			log("status")
+			local journal = if h.journals then h.journals[r.id] else h.journal
+			done({ live = h.live, launch = copy(h.launch), journal = copy(journal) })
+		end,
 		seal = function(r, done)
 			log("seal", r.id)
+			if h.seal_journal then
+				h.journal = h.seal_journal(h.journal)
+				return done({ journal = copy(h.journal) })
+			end
 			done({ journal = { exec_id = r.id, outcome = "refused", refused = "never_launched" } })
 		end,
 		recover = function(r, done)
 			log("recover", r.id)
 			if h.recovery_busy then done({ exec_id = r.id, busy = true }); return end
+			if h.recover_journal then h.journal = h.recover_journal(h.journal) end
 			done(copy(h.journal))
 		end,
 		keys = function(_, done)
@@ -166,12 +180,25 @@ local function harness()
 			done(true)
 		end,
 		retry = function(r, change, done)
-			assert(change == "link:x")
+			assert(change == (h.retry_change or "link:x"))
 			log("retry", change)
-			local result = jobs(r)
-			result.failed, result.done = {}, { "omp", "link:x" }
+			local journal = if h.journals then h.journals[r.id] else h.journal
+			local result = copy(journal)
+			h.launch = { pid = 401, started = "retry-" .. tostring(h.count("retry")) }
+			if h.interrupt_retry then
+				h.interrupt_retry(result)
+				h.journal = result
+				if h.journals then h.journals[r.id] = result end
+				return
+			end
+			result.failed = {}
+			for _, row in journal.failed or {} do
+				if row.id ~= change then table.insert(result.failed, row) end
+			end
+			table.insert(result.done, change)
+			if h.retry_receipt then h.retry_receipt(result) end
 			h.journal = result
-			h.launch = { pid = 401, started = "retry" }
+			if h.journals then h.journals[r.id] = result end
 			if h.lose_retry then return end
 			done(result)
 		end,
@@ -981,6 +1008,249 @@ do
 	h.agents[1].state = "idle"
 	h.tick()
 	assert(not h.view.active and h.view.sheet.agents[1].cost.text == "+$0.63" and h.count("stop") == 0)
+end
+
+local provider = { id = "rumen", label = "Rumen", path = "/tmp/bin/rumen", sha256 = "program-hash", holds = true }
+local provider_file = "/tmp/config/rumen:local.yaml"
+local provider_id = "provider:rumen:" .. provider_file
+local release_id = "release:rumen"
+local provider_change = { id = provider_id, kind = "provider", provider = "rumen", label = "Rumen", file = provider_file,
+	edits = { { key = "projects.one.path", from = FROM, to = TO } } }
+local function release_call(outcome, result)
+	return { phase = "release", provider = "rumen", outcome = outcome, result = result }
+end
+local release_error = { status = "failed", why = "the lock is held",
+	release_failed = { { file = "/tmp/rumen.yaml", why = "the lock is held" } } }
+local function apply_call(result)
+	return { phase = "apply", provider = "rumen", files = { provider_file }, result = result }
+end
+local apply_error = { status = "applied", done = {}, failed = { { id = provider_id, why = "the file changed" } } }
+
+-- An early hold names the provider and does not stop agents.
+do
+	local h = harness()
+	local refused = table.clone(provider)
+	refused.refuse = "a run works in this folder"
+	h.plan_extra = { refuse = "provider", providers = { refused } }
+	local sheet = h.open()
+	assert(sheet.error == "Rumen holds the move: a run works in this folder")
+	h.confirm()
+	assert(h.count("stop") == 0 and h.count("apply") == 0)
+end
+
+-- A provider file retry routes the full step ID and leaves other failures.
+do
+	local h = harness()
+	h.plan_extra = { providers = { provider }, changes = { provider_change } }
+	h.disk_fail = { { id = provider_id, why = "the file changed" }, { id = release_id, why = "the lock is held" } }
+	h.journal_extra = { steps = { provider_id, release_id },
+		provider_calls = { apply_call(apply_error), release_call("moved", release_error) } }
+	h.open(); h.confirm(); h.tick(8)
+	local old = h.view.records[1]
+	assert(old.plan.changes[1].edits[1].to == TO and old.plan.providers[1].label == "Rumen")
+	assert(old.failed[1].file == provider_file and old.failed[1].label == "Rumen" and old.failed[1].why == "the file changed")
+	h.retry_change = provider_id
+	h.ask("retry", { id = old.id, change = provider_id })
+	h.tick()
+	local updated = h.view.records[1]
+	assert(h.path("retry") == provider_id and #updated.failed == 1 and updated.failed[1].id == release_id)
+	assert(updated.failed[1].release_failed[1].file == "/tmp/rumen.yaml")
+end
+
+-- A lost callback leaves the old failure row in the journal. Recover the
+-- original intent instead of clearing the request or applying another file.
+do
+	local h = harness()
+	h.plan_extra = { providers = { provider }, changes = { provider_change } }
+	h.disk_fail = { { id = provider_id, why = "the file changed" } }
+	h.journal_extra = { steps = { provider_id }, provider_calls = { apply_call(apply_error) } }
+	h.open(); h.confirm(); h.tick(8)
+	local old = h.view.records[1]
+	h.retry_change = provider_id
+	h.interrupt_retry = function(disk)
+		table.insert(disk.provider_calls, apply_call(nil))
+	end
+	h.ask("retry", { id = old.id, change = provider_id })
+	local before = h.count("recover")
+	h.recovery_busy = true
+	h.reload(); h.tick(3)
+	assert(h.count("recover") > before and h.view.retry.change == provider_id and #h.view.records[1].failed == 1)
+	h.recovery_busy = false
+	h.recover_journal = function(disk)
+		assert(disk.provider_calls[2].files[1] == provider_file and disk.provider_calls[2].result == nil)
+		disk.provider_calls[2].result = { status = "applied", done = { provider_id }, failed = {} }
+		disk.failed = {}
+		table.insert(disk.done, provider_id)
+		return disk
+	end
+	h.tick(2)
+	assert(h.view.retry == nil and #h.view.records[1].failed == 0 and h.count("retry") == 1)
+end
+
+local undo_hold = "Enable the paused project in Rumen."
+
+-- A late refusal rolls agents back and keeps a failed release actionable.
+do
+	local h = harness()
+	h.plan_extra = { providers = { provider, { id = "other", label = "Other", holds = true } } }
+	h.expect = "refused"
+	h.disk_fail = { { id = release_id, why = "the lock is held" } }
+	h.journal_extra = { prepare_refusal = { provider = "other", label = "Other", why = "run 21 started" },
+		steps = { release_id }, provider_calls = {
+			{ phase = "prepare", provider = "rumen", result = { status = "held", undo = undo_hold } },
+			{ phase = "prepare", provider = "other", result = { status = "refused", why = "run 21 started" } },
+			release_call("aborted", release_error),
+		} }
+	h.open(); h.confirm(); h.tick(8)
+	assert(h.path("resume") == FROM .. "/sub" and h.count("keys") == 0)
+	assert(h.view.sheet.message == "Other holds the move: run 21 started")
+	local old = h.view.records[1]
+	assert(old.disk.prepare_refusal.provider == "other" and old.failed[1].label == "Rumen")
+	assert(old.failed[1].release_failed[1].why == "the lock is held")
+	assert(old.failed[1].undo == undo_hold and old.disk.provider_calls[1].undo == undo_hold)
+	h.retry_change = release_id
+	h.ask("retry", { id = old.id, change = release_id })
+	h.tick()
+	assert(h.path("retry") == release_id and #h.view.records[1].failed == 0 and h.count("resume") == 1)
+end
+
+-- Only confirmed outcomes wait for the CLI to settle an owed release.
+for _, outcome in { "success", "refused" } do
+	local h = harness()
+	h.plan_extra = { providers = { provider } }
+	h.expect = if outcome == "refused" then "pending" else outcome
+	h.lose_apply, h.recovery_busy = true, true
+	h.journal_extra = { steps = { release_id }, provider_calls = {
+		if outcome == "success" then release_call("moved", nil) else { phase = "prepare", provider = "rumen" },
+	} }
+	h.open(); h.confirm(); h.tick(2)
+	h.reload(); h.tick(3)
+	assert(h.count("recover") > 0 and h.count("keys") == 0 and h.count("resume") == 0)
+	h.recover_journal = function(disk)
+		disk.outcome = outcome
+		disk.failed = {}
+		table.insert(disk.done, release_id)
+		if outcome == "success" then
+			disk.provider_calls[1].result = { status = "released" }
+		else
+			table.insert(disk.provider_calls, release_call("aborted", { status = "released" }))
+		end
+		return disk
+	end
+	h.recovery_busy = false
+	h.tick(8)
+	assert(h.path("resume") == (if outcome == "success" then TO else FROM) .. "/sub")
+	if outcome == "success" then
+		local record = h.view.records[1]
+		assert(table.find(record.done, release_id) and record.disk.provider_calls[1].status == "released")
+	end
+	assert(h.count("apply") == 1)
+end
+
+-- Unknown never sends automatic release. An interrupted explicit release
+-- remains a visible Retry and never resumes agents.
+do
+	local h = harness()
+	h.plan_extra = { providers = { provider } }
+	h.lose_apply, h.expect = true, "unknown"
+	h.journal_extra = { steps = { release_id }, provider_calls = {
+		{ phase = "prepare", provider = "rumen", result = { status = "failed", unconfirmed = true,
+			why = "Rumen changed while Simul ran it", undo = undo_hold } },
+	} }
+	h.open(); h.confirm(); h.tick(2)
+	h.reload(); h.tick(8)
+	local unknown = h.view.active
+	assert(unknown.phase == "unknown" and unknown.failed[1].id == release_id)
+	assert(unknown.failed[1].undo == undo_hold)
+	assert(unknown.disk.provider_calls[1].unconfirmed and unknown.disk.provider_calls[1].undo == undo_hold)
+	assert(h.count("recover") == 0 and h.count("retry") == 0 and h.count("keys") == 0 and h.count("resume") == 0)
+	h.retry_change = release_id
+	h.interrupt_retry = function(disk)
+		local call = release_call("aborted", nil)
+		call.program_changed = true
+		table.insert(disk.provider_calls, call)
+	end
+	h.ask("retry", { id = unknown.id, change = release_id })
+	h.reload(); h.tick(8)
+	assert(h.view.retry == nil and h.view.active.failed[1].id == release_id and h.count("retry") == 1)
+	assert(h.view.active.disk.provider_calls[2].pending and h.view.active.disk.provider_calls[2].program_changed)
+	assert(h.count("recover") == 0)
+	h.interrupt_retry = nil
+	h.retry_receipt = function(disk)
+		assert(disk.provider_calls[2].result == nil)
+		local why = "Rumen changed while Simul ran it"
+		disk.provider_calls[2].result = { status = "failed", why = why, program_changed = true, unconfirmed = true }
+		disk.failed = { { id = release_id, why = why } }
+		table.remove(disk.done, table.find(disk.done, release_id))
+	end
+	h.ask("retry", { id = unknown.id, change = release_id })
+	h.tick(3)
+	local active = h.view.active
+	assert(active.phase == "unknown" and #active.failed == 1 and h.view.retry == nil)
+	assert(active.failed[1].unconfirmed and active.failed[1].program_changed)
+	assert(active.failed[1].why == "Rumen changed while Simul ran it")
+	assert(active.failed[1].undo == undo_hold)
+	assert(h.count("recover") == 0 and h.count("retry") == 2 and h.count("resume") == 0 and h.count("apply") == 1)
+end
+
+-- The same release ID in two executions stays reachable by execution ID,
+-- including while another execution remains stopped with an unknown outcome.
+do
+	local h = harness()
+	h.journals = {}
+	h.plan_extra = { providers = { provider } }
+	h.expect = "refused"
+	h.disk_fail = { { id = release_id, why = release_error.why } }
+	h.journal_extra = { steps = { release_id }, provider_calls = { release_call("aborted", release_error) } }
+	h.open(); h.confirm(); h.tick(8)
+	local first = h.view.records[1].id
+	h.agents = { agent(3) }
+	h.open(); h.confirm(); h.tick(8)
+	local second = h.view.records[1].id
+	assert(first ~= second and h.view.records[2].id == first and h.view.records[2].failed[1].id == release_id)
+	h.agents, h.expect, h.disk_fail = { agent(3) }, "unknown", {}
+	h.journal_extra = { steps = { release_id } }
+	h.open(); h.confirm(); h.tick(8)
+	local third = h.view.active.id
+	assert(h.view.active.phase == "unknown" and h.view.active.failed[1].id == release_id)
+	h.retry_change, h.lose_retry = release_id, true
+	h.ask("retry", { id = first, change = release_id })
+	h.reload(); h.tick(8)
+	assert(h.view.active.id == third and h.view.active.failed[1].id == release_id)
+	assert(h.view.records[1].id == second and h.view.records[1].failed[1].id == release_id)
+	assert(h.view.records[2].id == first and #h.view.records[2].failed == 0 and h.count("retry") == 1)
+	h.lose_retry = nil
+	h.ask("retry", { id = second, change = release_id })
+	h.tick(3)
+	assert(#h.view.records[1].failed == 0 and h.view.active.failed[1].id == release_id and h.count("retry") == 2)
+end
+
+-- A prepare that never acquired a hold uses the normal seal, not recovery.
+do
+	local h = harness()
+	h.plan_extra = { providers = { provider } }
+	h.lose_apply, h.expect = true, "pending"
+	h.journal_extra = { steps = {}, provider_calls = { { phase = "prepare", provider = "rumen",
+		result = { status = "failed", why = "Rumen is unavailable" } } } }
+	h.seal_journal = function(disk)
+		disk.outcome, disk.refused = "refused", "The move stopped before omp mv"
+		return disk
+	end
+	h.open(); h.confirm(); h.tick(2)
+	h.reload(); h.tick(8)
+	assert(h.count("seal") == 1 and h.count("recover") == 0 and h.count("apply") == 1)
+	assert(h.path("resume") == FROM .. "/sub" and h.count("keys") == 0)
+end
+
+-- A new CLI digest still invalidates consent when a provider's edit changes.
+do
+	local h = harness()
+	h.plan_extra = { providers = { provider }, changes = { provider_change } }
+	local plan = h.open()
+	h.plan_id = "provider-edit-changed"
+	h.confirm()
+	assert(h.count("stop") == 0 and h.view.sheet.generation ~= plan.generation
+		and h.view.sheet.plan.changes[1].edits[1].key == "projects.one.path")
 end
 
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

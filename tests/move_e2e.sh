@@ -5,7 +5,7 @@
 # Saves screenshots and evidence to /tmp/step5b-e2e, then stops the sandbox.
 # Set SIMUL_E2E_REV to use a specific commit instead of HEAD.
 # SIMUL_E2E_CASE may be all, roundtrip, disk, cli-failures, crash, marker,
-# or live-probe (open the preview while Simul's own omp probe runs).
+# live-probe, providers (a fake provider and real chezmoi), or rumen (real Rumen).
 # Set SIMUL_E2E_ALLOW_BULB=1 to try the Edit spheres route if the card lacks the check.
 set -euo pipefail
 umask 077
@@ -38,11 +38,20 @@ moves=$state/simul/moves
 started=0
 isolation_proven=0
 live_attention=$owner_home/.local/state/simul/attention.json
+provider_label='Move E2E Provider'
+provider_file=$home/.config/provider-e2e/kiln.json
+provider_manual=$home/.config/provider-e2e/manual.txt
+provider_why='An E2E run holds this folder'
+provider_failure="$provider_label did not change ~/.config/provider-e2e/kiln.json"
+chez_source=$root/chezmoi-source/home/dot_config/provider-e2e/kiln.json
+rumen_file=$config/rumen/config.yaml
+rumen_state=$state/rumen
+rollover_file=$config/rumen/rollover.yaml
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 case ${SIMUL_E2E_CASE:-all} in
-	all|roundtrip|disk|cli-failures|crash|marker|live-probe) ;;
-	*) fail 'SIMUL_E2E_CASE must be all, roundtrip, disk, cli-failures, crash, marker, or live-probe' ;;
+	all|roundtrip|disk|cli-failures|crash|marker|live-probe|providers|rumen) ;;
+	*) fail 'SIMUL_E2E_CASE must be all, roundtrip, disk, cli-failures, crash, marker, live-probe, providers, or rumen' ;;
 esac
 [ -x "$tool" ] && [ -x "$opener" ] && [ -x "$tern" ] && [ -x "$omp" ] && [ -x "$bun" ] || fail 'Missing sandbox, open wrapper, Tern, omp, or Bun'
 [ -d /Applications/Tern.app ] || fail 'Missing Tern.app'
@@ -54,8 +63,8 @@ artifacts=$(mktemp -d "$artifacts/run.XXXXXX")
 mkdir "$root" || fail "Test world already exists: $root"
 
 snapshot() {
-	python3 - "$owner_home" <<'PY'
-import hashlib, json, os, pathlib, sys
+	python3 - "$owner_home" "${SIMUL_E2E_CASE:-all}" <<'PY'
+import hashlib, json, os, pathlib, stat, sys
 home = pathlib.Path(sys.argv[1])
 files = [home / '.config/simul/spheres.json', home / '.local/state/simul/attention.json']
 result = {}
@@ -67,6 +76,24 @@ for file in files:
         result[str(file)] = None
 moves = home / '.local/state/simul/moves'
 result[str(moves)] = sorted(os.listdir(moves)) if moves.is_dir() else None
+if sys.argv[2] == 'rumen':
+    for base, hash_files in ((home / '.config/rumen', True), (home / '.local/state/rumen', False)):
+        if not base.exists():
+            result[str(base)] = None
+            continue
+        entries = {}
+        for parent, dirs, names in os.walk(base):
+            for name in sorted(dirs + names):
+                path = pathlib.Path(parent) / name
+                info = path.lstat()
+                row = {'mode': info.st_mode, 'size': info.st_size, 'mtime_ns': info.st_mtime_ns, 'inode': info.st_ino}
+                if stat.S_ISLNK(info.st_mode):
+                    row['target'] = os.readlink(path)
+                elif hash_files and stat.S_ISREG(info.st_mode):
+                    with path.open('rb') as f:
+                        row['sha256'] = hashlib.file_digest(f, 'sha256').hexdigest()
+                entries[str(path.relative_to(base))] = row
+        result[str(base)] = dict(sorted(entries.items()))
 print(json.dumps(result, indent=2))
 PY
 }
@@ -114,6 +141,8 @@ cleanup() {
 		fi
 	fi
 	[ ! -f "$root/invocations" ] || cp "$root/invocations" "$artifacts/"
+	[ ! -f "$root/rumen-cli.stderr" ] || cp "$root/rumen-cli.stderr" "$artifacts/"
+	[ ! -f "$rumen_file" ] || cp "$rumen_file" "$artifacts/rumen-final.yaml"
 	[ ! -f "$state/simul/attention.json" ] || cp "$state/simul/attention.json" "$artifacts/isolated-attention.json"
 	[ ! -d "$moves" ] || cp -R "$moves" "$artifacts/moves"
 	snapshot >"$artifacts/real-after.json"
@@ -225,22 +254,33 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export SIMUL_MOVES_DIR=$state/simul/moves
 EOF
 		if [ "$command" = bun ]; then
+			printf 'bun=%q\n' "$bun"
 			cat <<'EOF'
 if [ "${2:-}" = move ]; then
     printf 'bun\t%s\t%s\t%s\t%s\t%s\n' "${3:-}" "$HOME" "$XDG_CONFIG_HOME" "$SIMUL_MOVES_DIR" "$PI_CODING_AGENT_DIR" >>"$root/invocations"
     # Include the standalone link and the independent repo in the search.
     export SIMUL_MOVE_SEARCH_ROOTS="$home/links:$home/work/other"
+    export PATH="$root/bin:$PATH"
     export SIMUL_OMP_BIN=$root/bin/omp
     if [ "${3:-}" = apply ] && [ -f "$root/crash" ]; then
         SIMUL_MOVE_TEST_CRASH=$(cat "$root/crash")
         rm "$root/crash"
         export SIMUL_MOVE_TEST_CRASH
     fi
+    if [ -x "$home/.local/bin/rumen.real" ]; then
+        export RUMEN_CONFIG="$config/rumen/config.yaml"
+        exec "$bun" "$@" 2>>"$root/rumen-cli.stderr"
+    fi
 fi
+exec "$bun" "$@"
 EOF
-			printf 'exec %q "$@"\n' "$bun"
 		else
 			printf 'printf "omp\\t%%s\\t%%s\\n" "${1:-}" "$PWD" >>"$root/invocations"\n'
+			cat <<'EOF'
+if [ "${1:-}" = mv ] && [ -x "$home/.local/bin/rumen.real" ]; then
+    cp "$config/rumen/config.yaml" "$root/rumen-at-omp.yaml"
+fi
+EOF
 			printf 'omp=%q\n' "$omp"
 			cat <<'EOF'
 # Pause only the genuine RPC child of this isolated test wrapper. Its
@@ -289,6 +329,157 @@ printf 'export KILN_E2E=1\n' >"$source/.envrc"
 # Duplicate roots make the hand placement non-redundant in both directions.
 jq -n --arg src "$source" --arg to "$home/@alpha" --arg back "$home/work" --arg second "$second" \
 	'{version:2, owner:"tools", spheres:[{name:"alpha-tie",projects_folder:$to},{name:"alpha",projects_folder:$to},{name:"work-tie",projects_folder:$back},{name:"work",projects_folder:$back}], placements:{($src):"alpha",($second):"work"}, editors:{simul:{seeded:1,"repos:work":true,("repo-in:" + $second):true}}}' >"$spheres"
+
+if [ "${SIMUL_E2E_CASE:-all}" = providers ]; then
+	chezmoi=$(command -v chezmoi) || fail 'The providers case needs chezmoi'
+	layer=$config/simul/layers/provider-e2e
+	mkdir -p "$(dirname "$layer")" "$(dirname "$provider_file")" "$(dirname "$chez_source")"
+	jq -n --arg project "$source" '{project:$project,keep:"unrelated"}' >"$provider_file"
+	printf '%s\n' "$source" >"$provider_manual"
+	cp "$provider_manual" "$artifacts/08-manual-before.txt"
+	cp "$provider_file" "$chez_source"
+	cp "$chez_source" "$artifacts/08-chezmoi-before.json"
+	: >"$root/chezmoi.toml"
+	{
+		printf '#!/bin/bash\nset -eu\nroot=%q\nchezmoi=%q\n' "$root" "$chezmoi"
+		cat <<'EOF'
+printf 'chezmoi\t%s\t%s\n' "${1:-}" "${2:-}" >>"$root/invocations"
+[ "$#" -eq 2 ] && [ "$1" = source-path ] && [ "$HOME" = "$root/home" ] || exit 73
+case $2 in "$root"/*) ;; *) exit 73 ;; esac
+exec /usr/bin/sandbox-exec -f "$root/omp.sb" "$chezmoi" --destination "$root" \
+    --source "$root/chezmoi-source" --config "$root/chezmoi.toml" "$@"
+EOF
+	} >"$root/bin/chezmoi"
+	chmod 700 "$root/bin/chezmoi"
+	[ "$(clean_env "$root/bin/chezmoi" source-path "$provider_file")" = "$chez_source" ] ||
+		fail 'The real chezmoi does not manage the isolated provider file'
+	{
+		printf '#!%s\n' "$(command -v python3)"
+		cat <<'PY'
+import json
+import os
+from pathlib import Path
+import sys
+from uuid import UUID
+
+root = Path(__file__).resolve().parents[3]
+home = root / "home"
+if (root != Path("/private/tmp/simul-move-e2e") or Path(os.environ["HOME"]) != home
+        or Path(os.environ["XDG_CONFIG_HOME"]) != root / "config"):
+    sys.exit(73)
+request = json.load(sys.stdin)
+if "move" not in request:
+    print(json.dumps({"simul_layer": 3, "label": "Move E2E Provider", "icon": "file",
+                      "moves": True, "cols": [], "dirs": {}}))
+    sys.exit()
+
+assert request["simul_layer"] == 4
+move = request["move"]
+phase = move["phase"]
+old, new = move["from"], move["to"]
+assert {Path(old), Path(new)} == {home / "work/kiln", home / "@alpha/kiln"}
+file = home / ".config/provider-e2e/kiln.json"
+edits = [{"key": "project", "from": old, "to": new}]
+change = {"file": str(file), "what": "1 project path", "edits": edits}
+
+if phase == "plan":
+    current = json.loads(file.read_text())["project"]
+    assert current == old
+    result = {"changes": [change], "holds": True, "refuse": None,
+              "manual": [{"file": str(file.with_name("manual.txt")),
+                          "todo": "Update the manual kiln reference",
+                          "why": "The provider does not edit this file"}]}
+else:
+    execution = str(UUID(move["id"]))
+    switch = root / "provider-mode"
+    mode = switch.read_text().strip() if switch.exists() else ""
+    detail = "-"
+    if phase == "prepare":
+        assert Path(old).is_dir() and not Path(new).exists()
+        if mode == "refuse-prepare":
+            result = {"refuse": "An E2E run holds this folder"}
+            detail = "refused"
+        else:
+            result = {"held": True}
+    elif phase == "apply":
+        assert Path(new).is_dir() and not Path(old).exists()
+        assert move["changes"] == [change]
+        if mode == "fail-apply":
+            detail = "exit-1"
+        else:
+            data = json.loads(file.read_text())
+            current = data["project"]
+            if current == old:
+                data["project"] = new
+                next_file = file.with_suffix(".next")
+                next_file.write_text(json.dumps(data) + "\n")
+                next_file.replace(file)
+            result = ({"done": [{"file": str(file)}], "failed": []} if current in (old, new)
+                      else {"done": [], "failed": [{"file": str(file), "why": "Project path changed"}]})
+    elif phase == "release":
+        detail = move["outcome"]
+        assert detail in ("moved", "aborted")
+        assert Path(new if detail == "moved" else old).is_dir()
+        result = {"released": True}
+    else:
+        sys.exit(65)
+    with (root / "invocations").open("a") as log:
+        log.write(f"provider\t{phase}\t{execution}\t{detail}\n")
+    if detail == "exit-1":
+        sys.exit(1)
+print(json.dumps({"simul_layer": 4, "move": result}))
+PY
+	} >"$layer"
+	chmod 700 "$layer"
+fi
+
+if [ "${SIMUL_E2E_CASE:-all}" = rumen ]; then
+	rumen_repo=${SIMUL_E2E_RUMEN_WT:-$owner_home/.omp/wt/rumen-5b2}
+	rumen_layer=$rumen_repo/.tern/plugins/rumen-findings/tools/simul-layer.sh
+	[ -x "$rumen_layer" ] || fail "Missing Rumen provider: $rumen_layer"
+	go=$(command -v go) || fail 'The rumen case needs Go'
+	modcache=$("$go" env GOMODCACHE)
+	/usr/bin/git -C "$rumen_repo" rev-parse HEAD >"$artifacts/rumen-revision.txt"
+	mkdir -p "$config/simul/layers" "$config/rumen" "$rumen_state"
+	# Read the installed module cache. Keep Go's outputs and caches in the test world.
+	(
+		cd "$rumen_repo"
+		clean_env GOENV=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off \
+			GOPATH="$root/go" GOCACHE="$root/go-cache" GOMODCACHE="$modcache" \
+			/usr/bin/sandbox-exec -f "$root/omp.sb" "$go" build -mod=readonly \
+			-o "$home/.local/bin/rumen" ./cmd/rumen
+	) >"$artifacts/rumen-build.log" 2>&1 || fail "Rumen build failed: $artifacts/rumen-build.log"
+	# Guard Rumen itself. Simul's spheres lock needs /bin/ps outside this guard.
+	mv "$home/.local/bin/rumen" "$home/.local/bin/rumen.real"
+	{
+		printf '#!/bin/bash\nset -eu\nroot=%q\nhome=%q\nconfig=%q\nstate=%q\n' "$root" "$home" "$config" "$state"
+		cat <<'EOF'
+[ "${HOME:-}" = "$home" ] && [ "${XDG_CONFIG_HOME:-}" = "$config" ] && [ "${XDG_STATE_HOME:-}" = "$state" ] &&
+    [ "${RUMEN_CONFIG:-$config/rumen/config.yaml}" = "$config/rumen/config.yaml" ] &&
+    [ -z "${RUMEN_OPERATOR_HOME:-}" ] || exit 73
+printf 'rumen\t%s\t%s\n' "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" >>"$root/invocations"
+exec /usr/bin/sandbox-exec -f "$root/omp.sb" "$home/.local/bin/rumen.real" "$@" 2>>"$root/rumen-cli.stderr"
+EOF
+	} >"$home/.local/bin/rumen"
+	chmod 700 "$home/.local/bin/rumen"
+	clean_env /bin/sh -c 'PATH=/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin
+		[ "$(command -v rumen)" = "$HOME/.local/bin/rumen" ]' ||
+		fail 'The provider PATH does not select isolated Rumen'
+	cat >"$rumen_file" <<EOF
+global: {state_dir: "$rumen_state"}
+projects:
+  kiln:
+    path: "$source"
+    enabled: true
+EOF
+	cat >"$rollover_file" <<EOF
+slots:
+  - read: {file: "$source/docs/README.md"}
+  - read: {file: "$dest/docs/README.md"}
+EOF
+	cp "$rollover_file" "$artifacts/12-rumen-rollover-before.yaml"
+	ln -s "$rumen_layer" "$config/simul/layers/rumen"
+fi
 
 until_for() {
 	local end=$((SECONDS + $1))
@@ -476,13 +667,17 @@ show_preview() {
 		shot "$label-waiting-for-probe"
 		: >"$root/release-probe"
 	fi
-	wait_for 'confirmable plan with one idle agent' 15 visible "$primary"
+	wait_for 'confirmable plan with one idle agent' 30 visible "$primary"
 	grep -Fx "$(printf 'bun\tplan\t%s\t%s\t%s\t%s' "$home" "$config" "$moves" "$profile")" "$root/invocations" >/dev/null ||
 		fail 'The UI planner did not use the isolated move helper'
 	shot "$label-preview"
 	for text in 'Stop 1 agent and move folder?' 'Simul changes' 'omp sessions and history' 'spheres.json' 'worktree' 'git remote' 'links/kiln' 'Left for you'; do
 		grep -F "$text" "$artifacts/$label-preview.txt" >/dev/null || fail "Move preview does not show: $text"
 	done
+	case ${SIMUL_E2E_CASE:-all} in
+		providers) provider_preview "$label" ;;
+		rumen) rumen_preview "$label" ;;
+	esac
 }
 
 agent_here() {
@@ -496,11 +691,11 @@ agent_here() {
 }
 
 journal() {
-	local from=$1 to=$2 outcome=$3 f
+	local from=$1 to=$2 outcome=$3 skip=${4:-} f
 	for f in "$moves"/*.json; do
 		[ -f "$f" ] || continue
-		if jq -e --arg from "$from" --arg to "$to" --arg outcome "$outcome" \
-			'.from == $from and .to == $to and .outcome == $outcome and
+		if jq -e --arg from "$from" --arg to "$to" --arg outcome "$outcome" --arg skip "$skip" \
+			'.from == $from and .to == $to and .outcome == $outcome and .exec_id != $skip and
 			 ($outcome != "success" or ((.done|length) + (.failed|length) == (.steps|length) + 1))' "$f" >/dev/null; then
 			printf '%s\n' "$f"
 			return
@@ -535,10 +730,16 @@ verify_disk() {
 	jq -e --arg from "$from" --arg to "$to" --arg sphere "$sphere" \
 		'.placements[$to] == $sphere and (.placements|has($from)|not)' "$spheres" >/dev/null || fail 'The moved hand placement differs'
 	cp "$spheres" "$artifacts/$label-spheres.json"
-	jq -e --arg to "$to" --arg wt "$worktree" --arg repo "$second" --arg link "$link" '
+	local provider= file=
+	case ${SIMUL_E2E_CASE:-all} in
+		providers) provider=provider-e2e; file=$provider_file ;;
+		rumen) provider=rumen; file=$rumen_file ;;
+	esac
+	jq -e --arg to "$to" --arg wt "$worktree" --arg repo "$second" --arg link "$link" --arg provider "$provider" --arg file "$file" '
+	  ["omp","spheres",("wt:" + $wt),("link:" + $link),("remote:" + $repo + ":origin:fetch")] as $base |
+	  ($base + (if $provider == "" then [] else [("provider:" + $provider + ":" + $file), ("release:" + $provider)] end)) as $expected |
 	  .outcome == "success" and .moved and .to == $to and (.failed | length) == 0 and
-	  (.done - ["omp","spheres",("wt:" + $wt),("link:" + $link),("remote:" + $repo + ":origin:fetch")] | length) == 0 and
-	  (.done|length) == 5
+	  (.done | sort) == ($expected | sort)
 	' "$journal_file" >/dev/null || fail 'The move journal did not record every change'
 	cp "$journal_file" "$artifacts/$label-journal.json"
 	printf '%s: move %s; session %s; folder %s\n' "$label" "$(jq -r .exec_id "$journal_file")" "$sid" "$to"
@@ -624,6 +825,55 @@ fi
 if [ "${SIMUL_E2E_CASE:-all}" = live-probe ]; then
 	open_page
 	move_ui 07-live-probe "$source" "$dest" alpha
+	exit 0
+fi
+
+rumen_project() {
+	clean_env "$home/.local/bin/rumen" --config "$1" config show --json --compact --select projects.kiln
+}
+
+rumen_preview() {
+	local label=$1 text=$artifacts/$1-preview.txt
+	grep -Fx 'Rumen' "$text" >/dev/null &&
+		grep -Fx "${rumen_file#/private}" "$text" >/dev/null &&
+		grep -Fx "${rollover_file#/private}" "$text" >/dev/null &&
+		grep -E '^Update slots\[[01]\]\.read\.file$' "$text" >/dev/null ||
+		fail 'The move sheet lacks the Rumen config change or the rollover manual row'
+	jq -e --arg file "$rumen_file" --arg manual "$rollover_file" '
+	  .folder_moves_v1.sheet.plan |
+	  .from as $from | .to as $to |
+	  select(any(.changes[]; .provider == "rumen" and .file == $file and
+	    .edits == [{key:"projects.kiln.path",from:$from,to:$to}]) and
+	    any(.manual[]; .provider == "rumen" and .file == $manual))
+	' "$kv" >"$artifacts/$label-plan.json" || fail 'The Rumen plan differs from its preview'
+}
+
+if [ "${SIMUL_E2E_CASE:-all}" = rumen ]; then
+	for direction in outbound return; do
+		case $direction in
+			outbound) label=12-rumen-outbound; from=$source; to=$dest; sphere=alpha ;;
+			return) label=13-rumen-return; from=$dest; to=$source; sphere=work; place "$from" "$sphere" ;;
+		esac
+		open_page
+		move_ui "$label" "$from" "$to" "$sphere"
+		cp "$root/rumen-at-omp.yaml" "$artifacts/$label-held.yaml"
+		cp "$rumen_file" "$artifacts/$label-released.yaml"
+		rumen_project "$artifacts/$label-held.yaml" >"$artifacts/$label-held.json"
+		jq -e --arg at "$from" '.path == $at and .enabled == false' "$artifacts/$label-held.json" >/dev/null ||
+			fail 'Rumen did not disable the project before omp mv'
+		rumen_project "$rumen_file" >"$artifacts/$label-released.json"
+		jq -e --arg at "$to" '.path == $at and .enabled == true' "$artifacts/$label-released.json" >/dev/null ||
+			fail 'Rumen did not restore the project at the destination'
+		jq -e '[.provider_calls[] | [.provider,.phase,.result.status]] ==
+			[["rumen","prepare","held"],["rumen","apply","applied"],["rumen","release","released"]]' \
+			"$artifacts/$label-journal.json" >/dev/null || fail 'The journal does not prove the Rumen move order'
+		cmp "$rollover_file" "$artifacts/12-rumen-rollover-before.yaml" || fail 'The move changed the manual rollover file'
+	done
+	# Holds and the config lock are allowed; there must be no ledger, Runs or pending hold.
+	find "$rumen_state" -mindepth 1 ! -path "$rumen_state/config-write.lock" \
+		! -path "$rumen_state/relocation-holds" -print >"$artifacts/13-rumen-unexpected-state.txt"
+	[ ! -s "$artifacts/13-rumen-unexpected-state.txt" ] || fail 'The Rumen move changed durable state'
+	cp "$rollover_file" "$artifacts/13-rumen-rollover-after.yaml"
 	exit 0
 fi
 
@@ -720,6 +970,137 @@ enrolled() {
 mv_count() { awk -F '\t' '$1 == "omp" && $2 == "mv" { n++ } END { print n+0 }' "$root/invocations"; }
 move_idle() { jq -e '.folder_moves_v1.active == null' "$kv" >/dev/null 2>&1; }
 sheet_closed() { jq -e '.folder_moves_v1.sheet == null' "$kv" >/dev/null 2>&1; }
+
+provider_at() {
+	jq -e --arg at "$1" '. == {project:$at,keep:"unrelated"}' "$provider_file" >/dev/null
+}
+
+provider_files_unchanged() {
+	cmp "$chez_source" "$artifacts/08-chezmoi-before.json" &&
+		cmp "$provider_manual" "$artifacts/08-manual-before.txt" ||
+		fail 'Simul changed the chezmoi source or the manual file'
+}
+
+provider_preview() {
+	local label=$1 text=$artifacts/$1-preview.txt
+	for item in "$provider_label" '~/.config/provider-e2e/kiln.json' '1 project path' \
+		'~/.config/provider-e2e/manual.txt' 'Update the manual kiln reference' \
+		"Change the path in ${chez_source#/private}" 'chezmoi apply would put the old path back'; do
+		grep -F "$item" "$text" >/dev/null || fail "Provider preview does not show: $item"
+	done
+	jq -e --arg file "$provider_file" --arg manual "$provider_manual" --arg chez "$chez_source" '
+	  .folder_moves_v1.sheet.plan |
+	  .from as $from | .to as $to |
+	  select(any(.changes[]; .kind == "provider" and .file == $file and
+	    .edits == [{key:"project",from:$from,to:$to}]) and
+	    any(.manual[]; .provider == "provider-e2e" and .file == $manual) and
+	    any(.manual[]; .kind == "chezmoi" and .file == $chez) and
+	    all(.changes[]; .kind != "chezmoi"))
+	' "$kv" >"$artifacts/$label-plan.json" || fail 'The provider plan differs from its preview'
+	provider_at "$(jq -er .from "$artifacts/$label-plan.json")" || fail 'The provider wrote its config while planning'
+	provider_files_unchanged
+}
+
+provider_trace() {
+	local label=$1 first=$2 id=$3 expected=$4
+	awk -F '\t' -v first="$first" -v id="$id" '
+	  NR > first && $1 == "omp" && $2 == "mv" { print "omp mv" }
+	  NR > first && $1 == "provider" && $3 == id { print $2, $4 }
+	' "$root/invocations" >"$artifacts/$label-order.txt"
+	[ "$(cat "$artifacts/$label-order.txt")" = "$expected" ] ||
+		fail "Provider order differs: $artifacts/$label-order.txt"
+}
+
+provider_roundtrip() {
+	local label=$1 from=$2 to=$3 sphere=$4 first id
+	first=$(wc -l <"$root/invocations" | tr -d ' ')
+	open_page
+	move_ui "$label" "$from" "$to" "$sphere"
+	id=$(jq -er .exec_id "$artifacts/$label-journal.json")
+	provider_trace "$label" "$first" "$id" $'prepare -\nomp mv\napply -\nrelease moved'
+	provider_at "$to" || fail 'The provider did not change its config to the destination'
+	cp "$provider_file" "$artifacts/$label-provider.json"
+	provider_files_unchanged
+}
+
+if [ "${SIMUL_E2E_CASE:-all}" = providers ]; then
+	# Refuse only after the agent stops, not during either plan.
+	open_page
+	show_preview 08-provider-refusal alpha
+	first=$(wc -l <"$root/invocations" | tr -d ' ')
+	old_pid=$(jq -er .foreground.pid "$artifacts/02-agent-process.json")
+	printf '%s\n' refuse-prepare >"$root/provider-mode"
+	t click "$primary"
+	wait_for 'provider refuses at prepare' 45 journal "$source" "$dest" refused >/dev/null
+	j=$(journal "$source" "$dest" refused)
+	cp "$j" "$artifacts/08-provider-refusal-journal.json"
+	execution=$(jq -er .exec_id "$j")
+	jq -e --arg why "$provider_why" '
+	  .moved == false and .prepare_refusal == {provider:"provider-e2e",label:"Move E2E Provider",why:$why}
+	' "$j" >/dev/null || fail 'The move did not stop at provider prepare'
+	wait_for 'old agent resumes after prepare refusal' 24 move_idle
+	wait_for 'sheet explains the prepare refusal' 12 contains "$provider_label holds the move: $provider_why"
+	shot 08-provider-refusal
+	verify_pane 08-provider-refusal "$source/docs"
+	[ "$(jq -er .foreground.pid "$artifacts/08-provider-refusal-process.json")" != "$old_pid" ] ||
+		fail 'The provider refused before the agent stopped'
+	[ -d "$source" ] && [ ! -e "$dest" ] && provider_at "$source" ||
+		fail 'The prepare refusal changed the folder or the provider file'
+	provider_trace 08-provider-refusal "$first" "$execution" 'prepare refused'
+	rm "$root/provider-mode"
+	t key escape
+	wait_for 'prepare refusal sheet dismissed' 12 sheet_closed
+	printf '08-provider-refusal: %s stopped before omp mv; session %s resumed\n' "$execution" "$sid"
+
+	provider_roundtrip 09-provider-outbound "$source" "$dest" alpha
+	prior=$(jq -er .exec_id "$artifacts/09-provider-outbound-journal.json")
+	place "$dest" work
+	provider_roundtrip 10-provider-return "$dest" "$source" work
+	place "$source" alpha
+	open_page
+	show_preview 11-provider-retry alpha
+	first=$(wc -l <"$root/invocations" | tr -d ' ')
+	printf '%s\n' fail-apply >"$root/provider-mode"
+	t click "$primary"
+	wait_for 'move succeeds with one provider failure' 45 journal "$source" "$dest" success "$prior" >/dev/null
+	j=$(journal "$source" "$dest" success "$prior")
+	execution=$(jq -er .exec_id "$j")
+	change=provider:provider-e2e:$provider_file
+	jq -e --arg id "$change" '.moved and .failed == [{id:$id,why:"The provider exited with status 1"}]' "$j" >/dev/null ||
+		fail 'The journal does not report the provider exit'
+	cp "$j" "$artifacts/11-provider-failed-journal.json"
+	wait_for 'project check shows the failed provider change' 16 contains "$provider_failure"
+	shot 11-provider-failed
+	provider_at "$source" || fail 'The failed provider changed its file'
+	provider_trace 11-provider-failed "$first" "$execution" $'prepare -\nomp mv\napply exit-1\nrelease moved'
+	rm "$root/provider-mode"
+
+	t ctl tree '.ar-mv-check .ar-btn' >"$artifacts/11-provider-retry-buttons.json"
+	read -r x y < <(jq -er '.nodes[] | select(.text == "Retry") | .rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"' \
+		"$artifacts/11-provider-retry-buttons.json") || fail 'The provider failure has no Retry button'
+	t ctl click "$x" "$y" >"$artifacts/11-provider-retry-click.json"
+	retried() {
+		jq -e --arg id "$change" '(.done | index($id)) != null and (.failed | length) == 0' "$j" >/dev/null &&
+			jq -e --arg id "$execution" '.folder_moves_v1 | .retry == null and
+				any(.records[]; .id == $id and (.failed | length) == 0)' "$kv" >/dev/null
+	}
+	wait_for 'UI Retry applies only the failed provider change' 55 retried
+	verify_disk 11-provider-retry "$source" "$dest" alpha "$j"
+	verify_pane 11-provider-retry "$dest/docs"
+	check_after 11-provider-retry "$dest"
+	provider_at "$dest" || fail 'Retry did not change the provider file'
+	cp "$provider_file" "$artifacts/11-provider-retry.json"
+	provider_trace 11-provider-retry "$first" "$execution" $'prepare -\nomp mv\napply exit-1\nrelease moved\napply -'
+	provider_files_unchanged
+	cp "$chez_source" "$artifacts/11-chezmoi-after.json"
+	awk -F '\t' -v file="$provider_file" '
+	  $1 == "chezmoi" && $2 != "source-path" { exit 1 }
+	  $1 == "chezmoi" && $3 == file { probes++ }
+	  END { if (probes < 2) exit 1 }
+	' "$root/invocations" || fail 'Simul did not use the isolated, read-only chezmoi wrapper'
+	printf '11-provider-retry: %s finished after UI Retry; chezmoi source stayed unchanged\n' "$execution"
+	exit 0
+fi
 
 if [ "${SIMUL_E2E_CASE:-all}" != marker ]; then
 	open_page

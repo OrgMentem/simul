@@ -133,7 +133,16 @@ local function stages(r)
 	return waiting
 end
 
+local function hold_message(label, why)
+	return label .. " holds the move: " .. why
+end
+
 local function blocked(r)
+	if r.plan.refuse == "provider" then
+		for _, provider in r.plan.providers or {} do
+			if type(provider.refuse) == "string" then return hold_message(provider.label, provider.refuse) end
+		end
+	end
 	if r.plan.refuse then return r.plan.refuse end
 	if r.blocker then return r.blocker end
 	if #r.runs > 0 then return "Stop its runs before you move the folder" end
@@ -149,18 +158,114 @@ local function blocked(r)
 	return nil
 end
 
-local function failed(r, id, why, file, kind)
+local function failed(r, id, why, file, kind, provider, label, receipt, undo)
 	for i, row in r.failed do if row.id == id then table.remove(r.failed, i); break end end
-	table.insert(r.failed, { id = id, why = why, file = file, kind = kind })
+	table.insert(r.failed, { id = id, why = why, file = file, kind = kind, provider = provider, label = label,
+		release_failed = receipt and receipt.release_failed, program_changed = receipt and receipt.program_changed,
+		unconfirmed = receipt and receipt.unconfirmed, undo = undo })
+end
+
+local function release_provider(id)
+	return id:match("^release:(.+)$")
+end
+
+local function retryable(outcome, id)
+	if outcome == "success" then return id ~= "omp" end
+	return (outcome == "refused" or outcome == "unknown") and release_provider(id) ~= nil
+end
+
+local function pending_release(disk, status)
+	local calls = disk.provider_calls or {}
+	local seen = {}
+	for i = #calls, 1, -1 do
+		local call = calls[i]
+		if call.phase ~= "release" or seen[call.provider] then continue end
+		seen[call.provider] = true
+		if call.result == nil then return true end
+	end
+	local settled
+	for _, id in disk.steps or {} do
+		if not release_provider(id) then continue end
+		if not settled then
+			settled = {}
+			for _, done in disk.done or {} do settled[done] = true end
+			for _, row in disk.failed or {} do
+				-- Status can synthesize a failure before the first release call.
+				if not status or seen[release_provider(row.id)] then settled[row.id] = true end
+			end
+		end
+		if not settled[id] then return true end
+	end
+	return false
+end
+
+local function needs_recovery(disk, status)
+	if disk.outcome == "unknown" then return false end
+	if disk.outcome == "success" then
+		for _, call in disk.provider_calls or {} do
+			if call.phase == "apply" and call.result == nil then return true end
+		end
+	end
+	return pending_release(disk, status)
 end
 
 local function merged_disk(r, disk)
-	r.disk = disk
+	local calls, receipts, undo_by_provider
+	if disk.provider_calls then
+		calls = {}
+		for _, call in disk.provider_calls do
+			local receipt = call.result
+			local undo = if call.phase == "prepare" and receipt then receipt.undo else nil
+			if undo then
+				undo_by_provider = undo_by_provider or {}
+				undo_by_provider[call.provider] = undo
+			end
+			if call.phase == "release" then
+				receipts = receipts or {}
+				receipts[call.provider] = receipt
+			end
+			table.insert(calls, { phase = call.phase, provider = call.provider, files = call.files,
+				outcome = call.outcome, pending = receipt == nil, status = receipt and receipt.status,
+				why = receipt and receipt.why, program_changed = call.program_changed or (receipt and receipt.program_changed),
+				unconfirmed = receipt and receipt.unconfirmed, undo = undo })
+		end
+	end
+	r.disk = { outcome = disk.outcome, marker = disk.marker, prepare_refusal = disk.prepare_refusal,
+		steps = disk.steps, provider_calls = calls }
 	r.done = disk.done or {}
 	local keep = {}
 	for _, row in r.failed or {} do if row.kind ~= "disk" then table.insert(keep, row) end end
 	r.failed = keep
-	for _, row in disk.failed or {} do failed(r, row.id, row.why, nil, "disk") end
+	local rows = disk.failed or {}
+	local settled_releases
+	if disk.outcome == "unknown" and #(disk.steps or {}) > 0 then
+		-- A hold without a receipt still needs an explicit Retry. A raw
+		-- recover reply can omit the failure row that status adds.
+		settled_releases = {}
+		for _, id in r.done do settled_releases[id] = true end
+		for _, row in rows do settled_releases[row.id] = true end
+	end
+	if #rows == 0 and not settled_releases then return end
+	local changes, labels = {}, {}
+	for _, change in r.plan.changes or {} do changes[change.id] = change end
+	for _, provider in r.plan.providers or {} do labels[provider.id] = provider.label end
+	for _, row in rows do
+		local change = changes[row.id]
+		local release = release_provider(row.id)
+		local provider = if change then change.provider else release
+		local label = (change and change.label) or (provider and labels[provider])
+		failed(r, row.id, row.why, change and change.file, "disk", provider, label,
+			receipts and receipts[release], undo_by_provider and undo_by_provider[release])
+	end
+	if settled_releases then
+		for _, id in disk.steps or {} do
+			local provider = release_provider(id)
+			if provider and not settled_releases[id] then
+				failed(r, id, "Simul cannot verify that the provider released its hold", nil, "disk", provider, labels[provider],
+					nil, undo_by_provider and undo_by_provider[provider])
+			end
+		end
+	end
 end
 
 local function shell_rows(r)
@@ -219,12 +324,19 @@ local function compact(r)
 	local plan = r.plan
 	local changes = {}
 	for _, c in plan and plan.changes or {} do
-		table.insert(changes, { id = c.id, kind = c.kind, path = c.path, file = c.file, repo = c.repo, name = c.name })
+		table.insert(changes, { id = c.id, kind = c.kind, path = c.path, file = c.file, repo = c.repo, name = c.name,
+			provider = c.provider, label = c.label, what = c.what, edits = c.edits })
+	end
+	local providers
+	if plan and plan.providers then
+		providers = {}
+		for _, p in plan.providers do table.insert(providers, { id = p.id, label = p.label }) end
 	end
 	return { id = r.id, owner = r.owner, project = r.project, from = r.from, to = r.to, phase = "finished",
-		disk = if r.disk then { outcome = r.disk.outcome } else nil, failed = r.failed, done = r.done, marked = r.marked or {},
+		disk = r.disk, failed = r.failed, done = r.done, marked = r.marked or {},
 		manual = r.manual, shells = if #r.shells > 0 then r.shells else nil,
-		plan = if plan then { id = plan.id, changes = changes, manual = plan.manual, found = plan.found, searched = plan.searched } else nil }
+		plan = if plan then { id = plan.id, changes = changes, providers = providers,
+			manual = plan.manual, found = plan.found, searched = plan.searched } else nil }
 end
 
 -- io's jobs call back only after they have proof. An absent or lost callback
@@ -277,7 +389,7 @@ function Move.new(io)
 				self.reloading = true
 				-- A command from the previous window cannot stop another agent.
 				if record.phase == "stopping" then record.phase = "moving" end
-				view.active, view.sheet, view.retry = record, nil, nil
+				view.active, view.sheet = record, nil
 			elseif view.active and view.active.phase ~= "waiting" then
 				view.active = nil
 			end
@@ -364,53 +476,66 @@ function Move.new(io)
 	end
 
 	local function reconcile(r)
+		local function matches(disk)
+			return disk.exec_id == r.id and disk.id == r.plan.id and disk.from == r.plan.from and disk.to == r.plan.to
+		end
+		local function resolved(disk)
+			self.reloading = nil
+			if disk.outcome ~= "unknown" then view.retry = nil end
+			merged_disk(r, disk)
+			if disk.outcome == "success" then
+				r.phase, r.error = "resuming", nil
+			elseif disk.outcome == "refused" then
+				local refusal = disk.prepare_refusal
+				return abort(r, if refusal then hold_message(refusal.label, refusal.why) else disk.refused or r.error)
+			else
+				r.phase, r.error = "unknown", "Simul cannot verify the outcome of omp mv"
+			end
+			save()
+		end
+		local function recover(disk)
+			job("recover", function(result, why)
+				if result and result.busy == true then return end
+				local expected = result and (if disk.outcome == "pending" then result.outcome == "refused" or result.outcome == "unknown"
+					else result.outcome == disk.outcome)
+				if not expected or not matches(result) or needs_recovery(result) then
+					r.error = why or "Simul cannot verify the recovered journal"; save(); return
+				end
+				resolved(result)
+			end, r)
+		end
 		local function inspect(status, why)
 			if not status then r.error = why; save(); return end
 			if status.live then self.absent_since = nil; return end
 			local disk = status.journal
-			if not disk or disk.outcome == "pending" then
-				self.absent_since = self.absent_since or io.now()
-				if not r.dispatched and not status.launch and not disk then
-					self.reloading = nil
-					abort(r, r.error or "The move stopped before omp mv")
-				elseif io.seal and io.now() - self.absent_since >= GRACE_MS then
-					job("seal", function(sealed, err)
-						if sealed and sealed.journal and sealed.journal.outcome ~= "pending" and not sealed.live then inspect(sealed)
-						elseif err then r.error = err; save() end
-					end, r)
-				end
-				return
-			end
-			local tombstone = disk.exec_id == r.id and disk.outcome == "refused" and disk.refused == "never_launched"
-				and disk.id == nil and disk.from == nil and disk.to == nil
-			if not tombstone and (disk.exec_id ~= r.id or disk.id ~= r.plan.id or disk.from ~= r.plan.from or disk.to ~= r.plan.to) then
-				r.phase, r.error = "unknown", "The move journal does not match this execution"
-			elseif disk.outcome == "success" then
-				if io.recover then
-					job("recover", function(result, err)
-						if result and result.busy == true then return end
-						if not result or result.outcome ~= "success" or result.exec_id ~= r.id or result.id ~= r.plan.id
-							or result.from ~= r.plan.from or result.to ~= r.plan.to then
-							r.error = err or "Simul cannot verify the recovered journal"; save(); return
-						end
-						self.reloading = nil
-						merged_disk(r, result)
-						r.phase = "resuming"
-						save()
-					end, r)
+			if disk then
+				local tombstone = disk.exec_id == r.id and disk.outcome == "refused" and disk.refused == "never_launched"
+					and disk.id == nil and disk.from == nil and disk.to == nil
+				if tombstone then
+					self.reloading, view.retry = nil, nil
+					return abort(r, "The move process did not start")
+				elseif not matches(disk) then
+					self.reloading, view.retry = nil, nil
+					r.phase, r.error = "unknown", "The move journal does not match this execution"
+					save()
 					return
+				elseif disk.outcome == "success" or needs_recovery(disk, true) then
+					-- Only the CLI can settle an interrupted prepare, apply or release.
+					return recover(disk)
+				elseif disk.outcome ~= "pending" then
+					return resolved(disk)
 				end
-				merged_disk(r, disk)
-				r.phase = "resuming"
-			elseif disk.outcome == "refused" then
-				if not tombstone then merged_disk(r, disk) end
-				abort(r, if tombstone then "The move process did not start" else disk.refused or r.error)
-			else
-				merged_disk(r, disk)
-				r.phase, r.error = "unknown", "Simul cannot verify the outcome of omp mv"
 			end
-			self.reloading = nil
-			save()
+			self.absent_since = self.absent_since or io.now()
+			if not r.dispatched and not status.launch and not disk then
+				self.reloading = nil
+				abort(r, r.error or "The move stopped before omp mv")
+			elseif io.seal and io.now() - self.absent_since >= GRACE_MS then
+				job("seal", function(sealed, err)
+					if sealed and sealed.journal and sealed.journal.outcome ~= "pending" and not sealed.live then inspect(sealed)
+					elseif err then r.error = err; save() end
+				end, r)
+			end
 		end
 		job("status", inspect, r)
 	end
@@ -620,20 +745,40 @@ function Move.new(io)
 		finish(r)
 	end
 
+	local function retry_record(id, change)
+		local active = view.active
+		if active then
+			if active.phase ~= "unknown" or not release_provider(change) then return nil end
+			if active.id == id then return active end
+		end
+		for _, record in view.records do if record.id == id then return record end end
+	end
+
 	local function reconcile_retry()
 		local retry = view.retry
 		job("status", function(status)
 			if not status or status.live then self.retry_gap = nil; return end
 			local disk = status.journal
-			local old
-			for _, record in view.records do if record.id == retry.id then old = record; break end end
-			if not old or not disk or disk.exec_id ~= retry.id or disk.id ~= old.plan.id or disk.outcome ~= "success" then return end
-			if retry.attempt and (retry.returned or not Kv.equal(retry.previous_launch, status.launch)
-				or table.find(disk.done or {}, retry.change)) then
-				merged_disk(old, disk)
-				old.disk = { outcome = disk.outcome }
+			local old = retry_record(retry.id, retry.change)
+			local function same_journal(result)
+				return old and result and result.exec_id == retry.id and result.id == old.plan.id
+					and result.outcome == old.disk.outcome and retryable(result.outcome, retry.change)
+			end
+			if not same_journal(disk) then return end
+			local function settle(result)
+				merged_disk(old, result)
 				view.retry, self.retry_gap = nil, nil
 				save()
+			end
+			if retry.attempt and needs_recovery(disk, true) then
+				job("recover", function(result)
+					if same_journal(result) and not needs_recovery(result) then settle(result) end
+				end, old)
+				return
+			end
+			if retry.attempt and (retry.returned or not Kv.equal(retry.previous_launch, status.launch)
+				or table.find(disk.done or {}, retry.change)) then
+				settle(disk)
 				return
 			end
 			self.retry_gap = self.retry_gap or io.now()
@@ -642,7 +787,8 @@ function Move.new(io)
 			-- desired operands protect against another late attempt.
 			retry.attempt, retry.previous_launch, self.retry_gap = true, status.launch, nil
 			save()
-			job("retry", function()
+			job("retry", function(result)
+				if result and (result.busy or (result.outcome == "pending" and result.refused == "moves_locked")) then return end
 				retry.returned = true
 				save()
 			end, old, retry.change)
@@ -656,7 +802,7 @@ function Move.new(io)
 		if not loaded() then return end
 		local current = view.active or view.sheet
 		if current and not DOING[current.phase] and cancelled(current) then return end
-		if view.retry then reconcile_retry(); return end
+		if view.retry and not self.reloading then reconcile_retry(); return end
 		local req = io.receive()
 		if req and req.token ~= view.received then
 			view.received = req.token
@@ -683,24 +829,23 @@ function Move.new(io)
 					end, r, run)
 					return
 				end
-			elseif req.op == "retry" or req.op == "mark" then
+			elseif req.op == "mark" then
 				for _, old in view.records do
 					if old.id ~= req.id or not old.disk or old.disk.outcome ~= "success" then continue end
-					if req.op == "mark" then
-						old.marked[req.change] = true
-						if not open_leftovers(old) then old.shells = nil end
-						save()
-						return
-					end
-					if view.active ~= nil then return end
-					for _, row in old.failed do
-						if row.id == req.change and row.kind == "disk" and req.change ~= "omp" then
-							view.retry = { id = old.id, change = req.change }
-							save()
-							reconcile_retry()
-							return
-						end
-					end
+					old.marked[req.change] = true
+					if not open_leftovers(old) then old.shells = nil end
+					save()
+					return
+				end
+			elseif req.op == "retry" then
+				local old = retry_record(req.id, req.change)
+				if not old or not old.disk or not retryable(old.disk.outcome, req.change) then return end
+				for _, row in old.failed do
+					if row.id ~= req.change or row.kind ~= "disk" then continue end
+					view.retry = { id = old.id, change = req.change }
+					save()
+					reconcile_retry()
+					return
 				end
 			end
 		end

@@ -131,7 +131,7 @@ end
 local function search_warnings(searched, short)
 	if not searched or searched.complete then return nil end
 	local warnings = {}
-	local unreadable, timed_out = searched.unreadable or {}, searched.timed_out or {}
+	local unreadable, timed_out, chezmoi = searched.unreadable or {}, searched.timed_out or {}, searched.chezmoi_incomplete or {}
 	if #unreadable > 0 then
 		local items
 		if #unreadable <= 3 then
@@ -149,9 +149,10 @@ local function search_warnings(searched, short)
 		table.insert(warnings, { id = id, text = prefix .. short(paths[1]) .. more, heading = heading, paths = paths })
 	end
 	stopped("timed-out", "Simul did not finish searching ", "Ran out of time", timed_out)
+	stopped("chezmoi-probe", "Simul could not check whether chezmoi manages ", "chezmoi probe did not finish", chezmoi)
 	if searched.incomplete then
 		local listed, other = {}, {}
-		for _, paths in { unreadable, timed_out } do
+		for _, paths in { unreadable, timed_out, chezmoi } do
 			for _, path in paths do listed[path] = true end
 		end
 		for _, path in searched.incomplete do
@@ -354,6 +355,7 @@ local function change(c)
 	if c.kind == "omp_mv" then return "omp sessions and history", "omp mv", "folder"
 	elseif c.kind == "worktree" then return c.path, "git worktree repair", "branch"
 	elseif c.kind == "remote" then return c.repo, "git remote", "link"
+	elseif c.kind == "provider" then return c.file, c.label, "file"
 	end
 	return c.file or c.path or c.target or c.id, c.tool or "Simul", "file"
 end
@@ -371,7 +373,7 @@ local MANUAL_TOOLS = { venv = "Python", uv_tool = "uv tool", cmake = "CMake", po
 local function manual_label(m, from, short)
 	local file = m.file or m.todo
 	local relative = if S.under(file, from) then string.match(from, "[^/]+$") .. string.sub(file, #from + 1) else short(file)
-	return relative, m.tool or MANUAL_TOOLS[m.kind] or m.kind
+	return relative, m.label or m.tool or MANUAL_TOOLS[m.kind] or m.kind
 end
 
 local function manual_brief(m, from, to, base)
@@ -391,8 +393,63 @@ local function manual_brief(m, from, to, base)
 			.. " and read their compose files from the label com.docker.compose.project.config_files; a file under " .. from .. " is now at the same place under "
 			.. to .. ", and any other path stays as it is. Show me how you would stop them and start them again with that project name and those files,"
 			.. " and wait for my go-ahead before you stop anything."
+	elseif m.kind == "chezmoi" then
+		return base .. "Its chezmoi source " .. m.file .. " still names " .. from .. ". Change the path in the source to " .. to
+			.. ". Show me the diff and wait for my go-ahead before you run `chezmoi apply`."
+	elseif m.kind == "provider_unavailable" then
+		return base .. m.todo .. ". Find what " .. m.label .. " manages that still names " .. from
+			.. ". Show me the list and wait for my go-ahead before you change anything."
+	elseif m.provider then
+		return base .. m.label .. " left this for me in " .. m.file .. ": " .. m.todo .. ". " .. m.why
+			.. ". Show me the diff and wait for my go-ahead before you change the file."
 	end
 	return base .. (m.todo or m.file) .. ". Show me the change and wait for my go-ahead."
+end
+
+local function add_check(out, r, id, icon, text, sub, fixes, command)
+	for i, f in fixes do f.action = "page-mv-fix=" .. r.id .. ":" .. id .. ":" .. i end
+	table.insert(out, { id = r.id .. ":" .. id, icon = icon, text = text, sub = sub, fixes = fixes, command = command })
+end
+
+local function hold_text(label, why)
+	return label .. " holds the move: " .. why
+end
+
+local function release_failure(id)
+	return string.match(id, "^release:(.+)$")
+end
+
+local function add_release_checks(r, out)
+	if r.phase ~= "finished" and r.phase ~= "unknown" and r.outcome ~= "unknown" then return end
+	for _, f in r.failed or {} do
+		local provider = release_failure(f.id)
+		if f.kind ~= "disk" or not provider then continue end
+		local label = f.label
+		if not label then
+			for _, p in r.plan and r.plan.providers or {} do
+				if p.id == provider then label = p.label; break end
+			end
+		end
+		local why, undo = f.why, f.undo
+		local fixes = {{ kind = "retry", label = "Retry", target = f.id }}
+		if undo then
+			local suffix = "\n" .. undo
+			if string.sub(why, -#suffix) == suffix then why = string.sub(why, 1, #why - #suffix) end
+			fixes[2] = { kind = "copy-release", label = "Copy release command", text = undo }
+		end
+		add_check(out, r, "failed:" .. f.id, "x-circle", "Simul could not confirm that " .. (label or provider) .. " released its hold",
+			why, fixes, undo)
+	end
+end
+
+local function provider_brief(c, why, base)
+	local edits = {}
+	for i, edit in c.edits do
+		edits[i] = "- " .. edit.key .. ": `" .. edit.from .. "` → `" .. edit.to .. "`"
+	end
+	return base .. c.label .. " did not change " .. c.file .. ": " .. why .. ". Simul asked " .. c.label
+		.. " for these edits:\n" .. table.concat(edits, "\n")
+		.. "\nCheck the current values before you propose these edits. Show me the diff and wait for my go-ahead before you change the file."
 end
 
 local function followups(r, out, short, ui)
@@ -404,8 +461,7 @@ local function followups(r, out, short, ui)
 	local changes = {}
 	for _, c in r.plan and r.plan.changes or {} do changes[c.id] = c end
 	local function add(id, icon, text, sub, fixes)
-		for i, f in fixes do f.action = f.action or "page-mv-fix=" .. r.id .. ":" .. id .. ":" .. i end
-		table.insert(out, { id = r.id .. ":" .. id, icon = icon, text = text, sub = sub, fixes = fixes })
+		add_check(out, r, id, icon, text, sub, fixes)
 	end
 	if r.phase == "unknown" or r.outcome == "unknown" then
 		local marker = (r.disk and r.disk.marker) or r.marker or (r.to .. "/.project-move-incomplete.json")
@@ -413,8 +469,17 @@ local function followups(r, out, short, ui)
 		return
 	end
 	for _, f in r.failed or {} do
-		local item, tool = change(changes[f.id] or f)
+		if release_failure(f.id) then continue end
+		local c = changes[f.id] or f
+		local item, tool = change(c)
 		local why = f.why or "no reason given"
+		if c.kind == "provider" then
+			add("failed:" .. f.id, "x-circle", tool .. " did not change " .. short(item), why, {
+				{ kind = "retry", label = "Retry", target = f.id },
+				fix_agent("Fix with agent", at, provider_brief(c, why, base)),
+			})
+			continue
+		end
 		if f.kind and f.kind ~= "disk" then
 			add("failed:" .. f.id, "x-circle", f.file or f.id, why, {})
 			continue
@@ -441,7 +506,9 @@ local function followups(r, out, short, ui)
 	local found = plan.found or {}
 	local warnings = search_warnings(plan.searched, short)
 	for _, warning in warnings or {} do
-		if warning.id ~= "unreadable" then add("coverage-" .. warning.id, "warn", warning.text, nil, {}) end
+		if warning.id ~= "unreadable" and warning.id ~= "chezmoi-probe" then
+			add("coverage-" .. warning.id, "warn", warning.text, nil, {})
+		end
 	end
 	if #found > 0 and not marked.found then
 		local files, counted, done = {}, {}, {}
@@ -474,11 +541,25 @@ function V.checks(reg, cwd, project, ui)
 	local bound_here = bound and bound.cwd == cwd
 	if source and bound_here then bound.source = source end
 	local info
+	local newest, locked, earlier
 	for _, r in R.state().records do
 		local from, to = canon(r.from), canon(r.to)
 		local from_here = from == cwd or from == source or (bound_here and bound.source == from)
 		local to_here = to == cwd or to == source
-		if not from_here and not to_here then continue end
+		local outcome = r.disk and r.disk.outcome
+		local previous_to = earlier and earlier[to]
+		if not from_here and not to_here and not (earlier and earlier[from])
+			and not (previous_to and (outcome == "success" or r.phase == "unknown" or r.outcome == "unknown")) then continue end
+		-- A release still belongs to this folder after another successful move.
+		if r.phase == "finished" and outcome == "success" and (to_here or previous_to) then
+			earlier = earlier or {}
+			earlier[from] = true
+		end
+		if newest or not (from_here or to_here) then
+			add_release_checks(r, out)
+			continue
+		end
+		newest = true
 		if r.phase == "waiting" then
 			if bound then bound.preview = nil end
 			local _, working, asking = agents(if offer then offer.agents else r.agents)
@@ -486,30 +567,34 @@ function V.checks(reg, cwd, project, ui)
 			table.insert(out, { id = "folder", text = "Its folder moves to " .. short(r.to) .. " when " .. (if #active == 1 then "its agent finishes" else "its agents finish"),
 				sub = if #asking > 0 then "Answer its question first: " .. names(asking) elseif #working > 0 then "Still working: " .. names(working) else nil,
 				fixes = { loss("cancel", "Cancel", "move-cancel=" .. r.generation) } })
-			return out
+			locked = true
 		elseif r.phase == "unknown" or r.outcome == "unknown" then
 			if bound then bound.preview = nil end
 			followups(r, out, short, ui)
-			return out
+			locked = true
 		elseif r.phase == "finished" then
-			if r.disk and r.disk.outcome == "success" then
+			if outcome == "success" then
 				if to_here then info = followups(r, out, short, ui) end
 			elseif from_here then
+				local refusal = r.disk and r.disk.prepare_refusal
+				if refusal then add_check(out, r, "prepare-refusal", "warn", "The folder did not move", hold_text(refusal.label, refusal.why), {}) end
 				for _, f in r.failed or {} do
+					if release_failure(f.id) then continue end
 					table.insert(out, { id = "recover-" .. r.id .. ":" .. f.id, icon = "warn",
 						text = if f.kind == "recovery" and f.file then f.file else "Simul could not restore " .. (f.file or f.id),
 						sub = f.why, fixes = {} })
 				end
 			end
-			break
 		elseif r.phase == "stopping" or r.phase == "moving" or r.phase == "resuming" then
 			if bound then bound.preview = nil end
 			table.insert(out, { id = "folder", icon = "folder", text = "Its folder moves to " .. short(r.to),
 				sub = if r.phase == "stopping" then "Simul stops its agents first"
 					elseif r.phase == "resuming" then "Simul checks its agents and runs" else nil, fixes = {} })
-			return out
+			locked = true
 		end
+		add_release_checks(r, out)
 	end
+	if locked then return out end
 	if not offer then
 		if not reg or #reg.spheres == 0 then return out, info end
 		for _, sphere in reg.spheres do
@@ -566,6 +651,7 @@ function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
 		for _, fix in check.fixes do
 			if fix.action ~= act .. "=" .. (value or "") then continue end
 			if fix.kind == "move-agent" then open_new(fix.at, fix.brief)
+			elseif fix.kind == "copy-release" then return fix.text, check.id
 			elseif fix.kind == "retry" or fix.kind == "mark" then
 				local id = string.match(check.id, "^([^:]+):")
 				if fix.kind == "retry" then R.retry(id, fix.target) else R.mark_done(id, fix.target) end
@@ -575,10 +661,15 @@ function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner)
 	end
 end
 
-local function row(key, icon, label, tail, warn)
-	return U.div("ar-mv-row" .. (if warn then " is-warn" else ""), {
+local function row(key, icon, label, tail, warn, sub, why)
+	local text = if sub or why then U.div("ar-mv-label ar-mv-copy", {
+		U.text("", label, "label"),
+		if sub then U.text("ar-mv-detail", sub, "sub") else nil,
+		if why then U.text("ar-mv-detail", why, "why") else nil,
+	}, "text") else U.text("ar-mv-label", label, "text")
+	return U.div("ar-mv-row" .. (if warn then " is-warn" else "") .. (if sub or why then " has-detail" else ""), {
 		if type(icon) == "string" then U.icon(icon) else icon,
-		U.text("ar-mv-label", label, "text"), tail,
+		text, tail,
 	}, key)
 end
 
@@ -621,9 +712,9 @@ function V.sheet(ctx, home, owner)
 	if #list > 0 then table.insert(body, detail("resume", "Each resumes in its pane and learns the new path at your next prompt; its jobs stop")) end
 	if plan then
 		table.insert(body, heading("changes", "Simul changes"))
-		local ordered = { omp_mv = 1, spheres_file = 2, worktree = 3, remote = 4, link = 5 }
+		local ordered = { omp_mv = 1, spheres_file = 2, worktree = 3, remote = 4, provider = 5, link = 6 }
 		local changes = if plan.changes then Kv.shallow(plan.changes) else {}
-		table.sort(changes, function(a,b) return (ordered[a.kind] or 6) < (ordered[b.kind] or 6) end)
+		table.sort(changes, function(a,b) return (ordered[a.kind] or 7) < (ordered[b.kind] or 7) end)
 		local worktrees = 0
 		for _, c in changes do if c.kind == "worktree" then worktrees += 1 end end
 		for i, c in changes do
@@ -635,7 +726,12 @@ function V.sheet(ctx, home, owner)
 			elseif c.path or c.file or c.repo then
 				text = short(text)
 			end
-			table.insert(body, row("c-" .. i, icon, text, U.text("ar-mv-tail", who, "who")))
+			table.insert(body, row("c-" .. i, icon, text, U.text("ar-mv-tail", who, "who"), false, c.what))
+		end
+		for i, provider in plan.providers or {} do
+			if provider.holds then
+				table.insert(body, row("pause-" .. i, "pause", provider.label .. " pauses its work in this folder during the move"))
+			end
 		end
 	end
 	local manual, found = if plan then plan.manual or {} else {}, if plan then plan.found or {} else {}
@@ -651,7 +747,18 @@ function V.sheet(ctx, home, owner)
 	if not plan and not r.error then table.insert(body, U.wait_spinner("Checking the folder move")) end
 	for _, warning in warnings or {} do table.insert(body, detail(warning.id, warning.text)) end
 	for i, m in manual do
+		if m.kind == "provider_unavailable" then
+			table.insert(body, row("m-" .. i, "warn", m.todo, nil, true, m.why))
+			continue
+		elseif m.kind == "chezmoi" then
+			table.insert(body, row("m-" .. i, "hand", "Change the path in " .. short(m.file), U.text("ar-mv-tail", m.label, "tool"), false, m.why))
+			continue
+		end
 		local text, tool = manual_label(m, r.from, short)
+		if m.provider then
+			table.insert(body, row("m-" .. i, "hand", text, U.text("ar-mv-tail", tool, "tool"), false, m.todo, m.why))
+			continue
+		end
 		table.insert(body, row("m-" .. i, "hand", text, U.text("ar-mv-tail", tool, "tool")))
 		if m.why then table.insert(body, detail("why-" .. i, m.why)) end
 	end
@@ -668,8 +775,15 @@ function V.sheet(ctx, home, owner)
 		table.insert(body, row("shells", "terminal", "Run cd -- " .. short(r.to) .. " in " .. U.plural(shells, "shell", "shells")))
 	end
 	local refusal = if plan and type(plan.refuse) == "string" then plan.refuse else nil
-	if r.message then table.insert(body, detail("message", r.message)) end
-	if refusal or r.error then
+	local message = if refusal == "provider" and r.message == refusal then nil else r.message
+	for i, p in plan and plan.providers or {} do
+		if type(p.refuse) ~= "string" then continue end
+		local text = hold_text(p.label, p.refuse)
+		table.insert(body, row("hold-" .. i, "warn", text, nil, true))
+		if message == text then message = nil end
+	end
+	if message then table.insert(body, detail("message", message)) end
+	if refusal ~= "provider" and (refusal or r.error) then
 		local why = if refusal == "exists" then short(r.to) .. " already exists"
 			elseif refusal == "changes_incomplete" then "Simul could not check every link and worktree in " .. short(plan.refuse_at) .. ", so it cannot move the folder"
 			elseif refusal then "Simul cannot move this folder: " .. refusal else r.error

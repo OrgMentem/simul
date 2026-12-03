@@ -2,11 +2,17 @@
 .ar-mv-body { padding: 4px 16px 14px; gap: 5px; }
 .ar-mv-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; font: 13px/1.35 var(--sans); }
 .ar-mv-row .ico { align-self: center; flex: none; color: var(--t2); }
+.ar-mv-row.has-detail .ico { align-self: flex-start; margin-top: 2px; }
 .ar-mv-row.is-warn .ico { color: var(--warn); }
 .ar-mv-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ar-mv-tail { flex: none; max-width: 38%; color: var(--t2); font-size: 12px; text-align: right; overflow-wrap: anywhere; }
 .ar-mv-detail { padding-left: 22px; font: 12px/1.4 var(--sans); color: var(--t2); overflow-wrap: anywhere; }
+.ar-mv-copy { display: flex; flex-direction: column; gap: 2px; }
+.ar-mv-copy .ar-mv-detail { padding-left: 0; }
 .ar-mv-left { align-items: center; justify-content: space-between; }
 .ar-mv-heading { overflow-wrap: anywhere; }
 .ar-mv-check .ar-btn { white-space: normal; overflow-wrap: anywhere; }
+.ar-mv-command { font-family: var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ar-mv-clipboard { position: relative; }
+.sf-region.sf-region .ar-mv-clipboard .ar-copied { top: calc(50% - 10px); right: calc(50% - 10px); }
 .ar-mv-bulb { flex: none; }

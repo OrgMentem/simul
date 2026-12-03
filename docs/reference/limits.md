@@ -68,7 +68,14 @@ which spheres hold your projects.
 
 Review **Left for you** in the [folder move sheet](../guide/project-page.md#read-the-preview).
 
-- Simul leaves any references it finds in rumen, kata and chezmoi files for you to update.
+- Rumen's hold is best effort. A manual rumen start can still begin in the
+  seconds before Simul moves the folder.
+- Simul does not update chezmoi sources. If Simul cannot check a file's
+  chezmoi source, the preview shows that gap.
+- Kata only adds rows under **Left for you**. It does not change files or
+  clean up old aliases during a folder move.
+- If a layer provider's program changes in the moment between Simul's check
+  and the call, Simul finds out only after the call.
 - Simul leaves shells for you to update because Tern cannot tell whether a shell prompt is empty.
 - The note about the new path reaches only prompts you send from the agent's Simul card.
 - Simul does not stop or restart runs because Tern cannot tell which processes a run started.

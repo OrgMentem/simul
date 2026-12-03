@@ -13,6 +13,7 @@ To add your first provider:
 
 To show more than counts, add [values and lists](layer-provider-values.md) or [items and actions](layer-provider-actions.md).
 If your program runs on its own schedule, [write its answer to a file](#push-a-layer-through-a-file).
+To help update paths during a folder move, see [Folder moves](layer-provider-contract.md#folder-moves).
 
 ## Install a provider
 

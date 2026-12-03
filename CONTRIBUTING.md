@@ -2,6 +2,7 @@
 
 Send proposed changes as pull requests. The maintainer ports accepted
 changes to the source repository. The release tool updates public `main`.
+The maintainer updates dependencies in the source repository.
 
 ## Documentation
 

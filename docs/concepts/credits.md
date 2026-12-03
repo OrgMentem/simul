@@ -6,6 +6,10 @@ The cards, jumps and alerts you use in Simul draw on these projects.
   [Collie](https://github.com/AltanS/collie) and its predecessor,
   [herdr-cache-alert](https://github.com/AltanS/herdr-cache-alert).
   Altan Sarisin released both under the MIT licence.
+- Simul adapts code from [omp](https://github.com/can1357/oh-my-pi) to
+  keep launch options when you restart a session.
+  See the [third-party notices](https://github.com/OrgMentem/simul/blob/main/THIRD_PARTY_NOTICES.md)
+  for the licences.
 - Simul follows herdr in distinguishing a finished turn you have not seen
   from one that needs an answer.
 - [tern-chime](https://github.com/H4vC/tern-chime) inspired Simul to play an

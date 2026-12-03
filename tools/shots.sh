@@ -440,7 +440,7 @@ if [ "${1:-}" = dialog ]; then
 	scenario askdrawer
 	t key 1
 	t key escape
-	open_title COMPCT
+	open_title EXPORT
 	shot dialog-drawer
 	# omp 19.4's swipe deck: the card on top and its buttons.
 	scenario deck
@@ -455,7 +455,7 @@ if [ "${1:-}" = dialog ]; then
 	scenario askdrawer
 	t key escape
 	t ctl phone on
-	open_title MENU
+	open_title GALLERY
 	t click ".ar-card.is-open [data-role='omp.ask.questions'] .sf-tab:nth-child(2)"
 	sleep 1.5 # Let the tab finish drawing before measuring its buttons.
 	check_buttons
@@ -512,7 +512,7 @@ if [ "${1:-}" = idle ]; then
 	t theme light
 	scenario idle-compact
 	t key 1
-	open_title "Speed up the findings"
+	open_title "Speed up the catalog"
 	shot idle-compacted-wide-light
 	t theme dark
 	t key ,
@@ -534,7 +534,7 @@ if [ "${1:-}" = cold ]; then
 	t theme dark
 	scenario cold-rule
 	t key 1
-	open_title "Speed up the findings"
+	open_title "Speed up the catalog"
 	t click '.ar-cold-hit'
 	shot cold-drawer-wide-dark
 	t log

@@ -3,7 +3,7 @@
 -- fixture's `focus` scenario: five spheres in a spheres file, agents in every
 -- lane spread over them, agents in no sphere, a project in two spheres, an
 -- agent in a linked worktree (its second anchor is the main checkout, from
--- simul.repo), and an agent in `pim` that comes to need you 12 s after the
+-- simul.repo), and an agent in `personal` that comes to need you 12 s after the
 -- scenario starts (a hidden agent that comes to need you).
 --
 -- Callers: prototype/fixture.luau (`dir`, `sessions`, `specs`, `adjust`),
@@ -16,24 +16,23 @@ local Cases = {}
 -- The fixture's home folder (fixture.luau FIXTURE_HOME): `~` in the spheres file.
 Cases.HOME = "/Users/fixture"
 
--- The spheres file is prototype/focus/run's (it writes it at the start): dev
--- ~/@dev, oss ~/@dev/rumen (rumen is in oss and dev), research ~/@research
--- and ~/@dev/zotio (zotio is in research and dev), pim ~/@pim, clients
--- ~/@clients.
+-- prototype/focus/run writes the spheres file. Dev covers ~/Projects; oss
+-- also covers cedar-cli there. Research covers ~/Research and field-index in
+-- ~/Projects. Personal covers ~/Personal and clients covers ~/@clients.
 
 -- Seconds after the start when calendar's agent comes to need you.
 Cases.LATE_S = 12
 
 local DIRS: { [string]: string } = {
-	["raven-kit"] = "~/@dev/raven-kit",
-	["tern-plugins"] = "~/@dev/tern-plugins",
-	["ledger-app"] = "~/@dev/ledger-app",
-	rumen = "~/@dev/rumen",
-	zotio = "~/@dev/zotio",
-	["config-scopes"] = "~/@research/config-scopes",
-	mailroom = "~/@pim/mailroom",
-	calendar = "~/@pim/calendar",
-	notes = "~/@pim/notes",
+	["raven-kit"] = "~/Projects/raven-kit",
+	["harbor-ci"] = "~/Projects/harbor-ci",
+	["ledger-app"] = "~/Projects/ledger-app",
+	["cedar-cli"] = "~/Projects/cedar-cli",
+	["field-index"] = "~/Projects/field-index",
+	["sample-configs"] = "~/Research/sample-configs",
+	mailroom = "~/Personal/mailroom",
+	calendar = "~/Personal/calendar",
+	notes = "~/Personal/notes",
 	["client-essays"] = "~/@clients/client-essays",
 	["client-reports"] = "~/@clients/client-reports",
 	scratch = "~/scratch",
@@ -54,7 +53,7 @@ function Cases.dir(project: string): string?
 	return if dir ~= nil then Cases.expand(dir) else nil
 end
 
--- Tern sessions with no agent: one project per kind (pim, clients, none).
+-- Tern sessions with no agent: one project per kind (personal, clients, none).
 function Cases.sessions(): { any }
 	return {
 		{ id = 4, name = "Default", cwds = { Cases.HOME } },
@@ -67,7 +66,7 @@ end
 -- Repo-only projects exercise the cards without an agent or Tern session.
 function Cases.layers(now: number): any
 	local out: any = { git = {}, forge = {}, repos = {}, providers = {}, have = { forge = false } }
-	for _, row in { { "dev-archive", "/@dev/" }, { "personal-archive", "/@pim/" } } do
+	for _, row in { { "dev-archive", "/Projects/" }, { "personal-archive", "/Personal/" } } do
 		local cwd = Cases.HOME .. row[2] .. row[1]
 		out.git[cwd] = { b = "main", def = true, d = 0, a = 0, t = now - 3600 }
 		table.insert(out.repos, { n = row[1], c = cwd, t = now - 3600 })
@@ -78,14 +77,14 @@ end
 function Cases.background(): { any }
 	return {
 		{ pane = 4294967310, title = "DEV-BG: Index the archive", project = "raven-kit", working = true, age = 420 },
-		{ pane = 4294967311, title = "PIM-BG: Sort the inbox", project = "mailroom", working = false, age = 2400, needs = true },
+		{ pane = 4294967311, title = "PERSONAL-BG: Sort the inbox", project = "mailroom", working = false, age = 2400, needs = true },
 	}
 end
 
 -- The agent in a linked worktree: omp's `worktree.onStart` puts it outside
--- ~/@dev, so its cwd is in no sphere; its second anchor is.
+-- ~/Projects, so its cwd is in no sphere; its second anchor is.
 local WORKTREE = "~/.omp/wt/raven-kit-focus"
-local WORKTREE_GIT = "gitdir: " .. Cases.HOME .. "/@dev/raven-kit/.git/worktrees/raven-kit-focus\n"
+local WORKTREE_GIT = "gitdir: " .. Cases.HOME .. "/Projects/raven-kit/.git/worktrees/raven-kit-focus\n"
 
 local LATE = 9512
 
@@ -112,29 +111,29 @@ function Cases.specs(): { any }
 			text = "Three designs are ready in the worktree. Which control do you want to keep?",
 			cache = { age = 300, ttl = 3600 }, wt = WORKTREE,
 		},
-		idle(9503, "FOCUS-DEV: Fix the sandbox shot", "tern-plugins", 1800, "The shot now waits for the frame. All tests pass.", { prompt_from = "FOCUS-LEAD", turn_age = 599 }),
+		idle(9503, "FOCUS-DEV: Fix the sandbox shot", "harbor-ci", 1800, "The shot now waits for the frame. All tests pass.", { prompt_from = "FOCUS-LEAD", turn_age = 599 }),
 		{ pane = 9504, state = "parked", title = "Check the invoices", project = "ledger-app", age = 90000, model = "Sonnet 5.5", nolaunch = true, text = "Parked until the new quarter starts." },
-		-- oss (and dev): rumen
+		-- oss (and dev): cedar-cli
 		{
-			pane = 9505, state = "waiting_input", title = "\u{f0453} RUMEN: Publish 0.9", project = "rumen", age = 540,
+			pane = 9505, state = "waiting_input", title = "\u{f0453} CEDAR: Publish 0.9", project = "cedar-cli", age = 540,
 			model = "Opus 5.5", alert = true, session = 5, text = "Push tag v0.9.0 to origin?", context = 0.41, version = "0.70.0",
 			cache = { age = 60, ttl = 3600 },
 		},
-		idle(9506, "Triage the issues", "rumen", 7200, "Twelve issues are labelled; three need a reply from you."),
-		-- research (and dev): zotio; research: config-scopes
+		idle(9506, "Triage the issues", "cedar-cli", 7200, "Twelve issues are labelled; three need a reply from you."),
+		-- research (and dev): field-index; research: sample-configs
 		{
-			pane = 9507, state = "working", title = "Index the papers", project = "zotio", age = 900,
+			pane = 9507, state = "working", title = "Index the field notes", project = "field-index", age = 900,
 			model = "Sonnet 5.5", session = 7, version = "0.70.0", context = 0.33,
 			progress = { phase = "index", phase_i = 1, phase_n = 2, done = 140, total = 400, current = "Read batch 4" },
-			tool = { name = "read", target = "papers/batch-4" },
+			tool = { name = "read", target = "field-notes/batch-4" },
 		},
-		idle(9508, "Summarise the vendor CLIs", "config-scopes", 14400, "The summary is in research-vendor-clis.md."),
+		idle(9508, "Compare the sample configs", "sample-configs", 14400, "The summary is in sample-configs.md."),
 		{
-			pane = 9509, state = "idle", title = "\u{eafe} SCOPES: Read the contract", project = "config-scopes", age = 420,
+			pane = 9509, state = "idle", title = "\u{eafe} CONFIG: Choose a sample config", project = "sample-configs", age = 420,
 			model = "Opus 5.5", from = "working", alert = true, session = 9, result = "done", context = 0.24, version = "0.70.0",
-			text = "Section 4 leaves the agent in no sphere to Simul. Hide it or show it?", cache = { age = 420, ttl = 3600 },
+			text = "Both configs pass. Which one should the quick-start guide use?", cache = { age = 420, ttl = 3600 },
 		},
-		-- pim
+		-- personal
 		{
 			pane = 9510, state = "waiting_input", title = "\u{eafe} MAILROOM: Move the inbox rules", project = "mailroom", age = 600,
 			model = "Opus 5.5", alert = true, session = 10, version = "0.70.0", context = 0.41,

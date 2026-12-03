@@ -71,9 +71,8 @@ fixture.model_roles = {
 -- omp's `cycleOrder` with a role of the user's own in it (`plan`), so the
 -- sandbox shows a role set other than omp's default.
 fixture.model_cycle = { "smol", "default", "slow", "plan" }
--- omp's model catalogue (`omp models --json`) as lib/model_pick.luau keeps
--- it: a sample of 28 of the 2315 chat models the user's omp listed on
--- 2026-11-15. The sandbox never runs omp.
+-- A sample of omp's model catalogue (`omp models --json`) in the format
+-- lib/model_pick.luau keeps. The sandbox never runs omp.
 fixture.models = {}
 for _, m in {
 	{ "anthropic/claude-haiku-5-5", "Claude Haiku 5.5" }, { "anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5" },
@@ -94,8 +93,8 @@ for _, m in {
 } do
 	table.insert(fixture.models, { selector = m[1], name = m[2], hay = string.lower(m[1] .. " " .. m[2]) })
 end
--- A keybindings file like the user's (2026-11-07): omp's backward model chord
--- moved to Option-P; the rest stay omp's defaults.
+-- An example keybindings file: Option-P cycles backward; the other keys
+-- keep omp's defaults.
 fixture.omp_keybindings = "app.model.cycleForward: ctrl+p\napp.model.cycleBackward: alt+p\n"
 -- omp's idle-compaction settings as a feed carries them (FEED.md
 -- `idle_compaction`): on, from 200K tokens, 300 s for a short cache, remote first.
@@ -171,14 +170,14 @@ fixture.SCENARIOS = {
 	-- idle-compact's cards, "Split the importer" playing its cache to cold in
 	-- 45 s through omp's idle compaction (prototype/lapse.luau).
 	"idle-lapse",
-	-- idle-compact's cards with "Speed up the findings reads" marked done, so
+	-- idle-compact's cards with "Speed up the catalog search" marked done, so
 	-- an idle-lane card shows the dashed line after omp's idle compaction
 	-- (Card.top_edge, 0.267.0).
 	"idle-compact-done",
 	-- baseline with two warm idle agents, so the idle lane has two tiers (warm,
 	-- then cold) and its rail a gap before the first cold pip.
 	"tiers",
-	"askdrawer", -- omp 18.22's drawer: COMPCT (an HTML form with rich text), FORM and SHIP
+	"askdrawer", -- omp 18.22's drawer: EXPORT (an HTML form with rich text), FORM and SHIP
 	"deck", -- busy3 and an omp 19.4 swipe deck of three cards (TRIAGE)
 } :: { string }
 
@@ -634,15 +633,15 @@ end
 -- Find's closed sessions (lib/archive.luau) in place of the host's index: the
 -- past sessions above with their canned first prompts, plus sessions the
 -- past look never lists: older ones, and folders with no project card. Under
--- the `focus` scenario they sit under its home (spheres: @dev dev, @pim pim,
--- scratch none); the archive-only files resume as unknown sessions.
+-- the `focus` scenario they sit under its home. The archive-only files
+-- resume as unknown sessions.
 local ARCHIVE: { { project: string, home: string, title: string, age: number, prompt: string } } = {
-	{ project = "ledger-app", home = "@dev/ledger-app", title = "Port the cron schedule to UTC", age = 14 * 86400, prompt = "The nightly cron runs at local time and skips a day at DST. Move it to UTC." },
-	{ project = "ledger-app", home = "@dev/ledger-app", title = "Add the FX rates table", age = 19 * 86400, prompt = "Add an fx_rates table and backfill it from the bank's daily feed." },
-	{ project = "raven-kit", home = "@dev/raven-kit", title = "Move the poller off cron", age = 27 * 86400, prompt = "The poller still runs from a cron entry. Move it into the host timer." },
-	{ project = "billing-v1", home = "@dev/billing-v1", title = "Retire the old invoice cron", age = 63 * 86400, prompt = "The v1 invoice cron still runs every night. Find what reads its output, then turn it off." },
-	{ project = "billing-v1", home = "@dev/billing-v1", title = "Export the unpaid invoices", age = 70 * 86400, prompt = "Export the unpaid v1 invoices to CSV for the migration." },
-	{ project = "photo-archive", home = "@pim/photo-archive", title = "Collect the sample photos", age = 9 * 86400, prompt = "Set a monthly cron that copies the sample photos into photo-archive/incoming." },
+	{ project = "ledger-app", home = "Projects/ledger-app", title = "Port the cron schedule to UTC", age = 14 * 86400, prompt = "The nightly cron runs at local time and skips a day at DST. Move it to UTC." },
+	{ project = "ledger-app", home = "Projects/ledger-app", title = "Add the FX rates table", age = 19 * 86400, prompt = "Add an fx_rates table and backfill it from the sample rates feed." },
+	{ project = "raven-kit", home = "Projects/raven-kit", title = "Move the poller off cron", age = 27 * 86400, prompt = "The poller still runs from a cron entry. Move it into the host timer." },
+	{ project = "billing-v1", home = "Projects/billing-v1", title = "Retire the old invoice cron", age = 63 * 86400, prompt = "The v1 invoice cron still runs every night. Find what reads its output, then turn it off." },
+	{ project = "billing-v1", home = "Projects/billing-v1", title = "Export the unpaid invoices", age = 70 * 86400, prompt = "Export the unpaid v1 invoices to CSV for the migration." },
+	{ project = "photo-archive", home = "Personal/photo-archive", title = "Collect the sample photos", age = 9 * 86400, prompt = "Set a monthly cron that copies the sample photos into photo-archive/incoming." },
 	{ project = "scratch", home = "scratch", title = "Test a cron parser", age = 29 * 86400, prompt = "Compare two cron expression parsers on the crontab samples." },
 }
 
@@ -684,7 +683,7 @@ local LAYER_GIT: { [string]: C.LayerGit } = {
 	["pixel-forge"] = { b = "main", def = true, d = 0, a = 0, t = 30 * 60 },
 	["kiln-tools"] = { b = "main", def = true, d = 0, a = 0, t = 12 * 86400 },
 	["orbit-maps"] = { b = "tile-cache", def = false, d = 5, a = 0, t = 20 * 3600 },
-	["courier-kit"] = { b = "pixel-forge-spikes", def = false, d = 9, a = 2, t = 40 * 60 },
+	["courier-kit"] = { b = "preview-spikes", def = false, d = 9, a = 2, t = 40 * 60 },
 	inkwell = { b = "main", def = true, d = 0, a = 0, t = 3 * 3600 },
 	["tide-api"] = { b = "main", def = true, d = 4, a = 0, t = 26 * 3600 },
 	["marlin-sdk"] = { b = "v3", def = false, d = 0, a = 1, t = 4 * 86400 },
@@ -785,7 +784,7 @@ local OMP_USE: { [string]: OmpUse } = {
 	["harbor-ci"] = { cost = 61.3, s = 5, r = 820, tok = 1.6e8, f = 66, last = 9 * 60, prev = 70.4, day = 0.0, month = 3.1 },
 	["pixel-forge"] = { cost = 7.9, s = 2, r = 112, tok = 1.9e7, f = 0, last = 35, prev = 3.3, day = 0.64, month = 3.2 },
 	["orbit-maps"] = { cost = 133.0, s = 4, r = 1720, tok = 3.6e8, f = 12, last = 20 * 60, prev = 190.8, day = 0.0, month = 3.6 },
-	["courier-kit"] = { cost = 248.9, s = 11, r = 3540, tok = 7.4e8, f = 18, last = 41, prev = 251.2, day = 0.27, month = 3.8 },
+	["courier-kit"] = { cost = 64.8, s = 8, r = 2180, tok = 3.2e8, f = 14, last = 41, prev = 51.2, day = 0.28, month = 3.8 },
 	inkwell = { cost = 0.84, s = 1, r = 14, tok = 1.2e6, f = 0, last = 3 * 60, prev = 1.2, day = 1.0, month = 1.5 },
 	["tide-api"] = { cost = 39.5, s = 3, r = 560, tok = 1.1e8, f = 3, last = 26 * 60, prev = 12.0, day = 0.0, month = 2.2 },
 	["marlin-sdk"] = { cost = 12.2, s = 1, r = 190, tok = 3.3e7, f = 0, last = 4 * 1440, prev = 15.8, day = 0.0, month = 4.4 },
@@ -953,7 +952,7 @@ local function base_probe(cwd: string, now: number): any
 			{ at = now - 6 * day, text = "omp 18.18.2 → 18.18.3", tokens = 310 },
 			{ at = now - 9 * day, text = ".omp/AGENTS.md grew", tokens = 180 },
 			{ at = now - 14 * day, text = "skill list grew", tokens = 260 },
-			{ at = now - 20 * day, text = "tool jira_issue removed", tokens = -540 },
+			{ at = now - 20 * day, text = "tool catalog_lookup removed", tokens = -540 },
 		},
 		orphans = {
 			{ path = "/Users/me/.omp/wt/t012345678", reason = "task-isolation leftover (no live task owns it)" },
@@ -1025,7 +1024,7 @@ function fixture.probe(cwd: string, now: number): any
 	end
 	p.files = { loaded = loaded, shadowed = shadowed, tokens = tokens }
 	local orphans = {}
-	local ids = { "t012345678", "t91bb03c7e", "t0c5d7719a" }
+	local ids = { "t012345678", "t123456789", "t23456789a" }
 	for i = 1, spec.orphans or 0 do
 		table.insert(orphans, { path = "/Users/me/.omp/wt/" .. ids[i], reason = "task-isolation leftover (no live task owns it)" })
 	end
@@ -1304,6 +1303,7 @@ type Spec = {
 	looked: boolean?,
 	dismissed: boolean?,
 	alert: boolean?,
+	prompt: string?, -- the last prompt in this scenario
 	text: string?, -- the last message, as Tern reports it
 	turn_text: string?, -- the turn's text in the transcript, when Tern's last message is another (omp's resume notice)
 	-- A turn of several replies: its complete replies before the final one
@@ -1429,7 +1429,7 @@ local function baseline(): { Spec }
 	idle = idle_agent(9014, "Scratch session", "", 21600, "Nothing to report.")
 	idle.nolaunch = true
 	table.insert(specs, idle)
-	-- A finished turn that the user dismissed: idle lane, not in the queue.
+	-- A dismissed finished turn: idle lane, not in the queue.
 	idle = idle_agent(9015, "Rename the module", "raven-kit", 28800, "The module is renamed and the imports are fixed.")
 	idle.from = "working"
 	idle.dismissed = true
@@ -1628,16 +1628,16 @@ local function stale(): { Spec }
 		-- A rule check made omp go on after its reply: the turn's last
 		-- message only corrects one fact, its first one offers the next step.
 		{
-			pane = 9217, state = "idle", title = "Speed up the findings reads", project = "rumen", age = 2 * 3600,
+			pane = 9217, state = "idle", title = "Speed up the catalog search", project = "atlas-docs", age = 2 * 3600,
 			model = "Opus 5.5", from = "working", looked = true, session = 4, result = "done",
 			earlier = { {
-				text = "The slow calls come from the size of the listings, not the round trip: each `findings show` reads about 60 MB.\n\n"
-					.. "- **After compression** in the sample catalog: `findings show` went from 14.9 s to 3.9 s.\n"
-					.. "- **The rest** would go if rumen asked `bd` for only the fields it needs. That is a rumen code change.\n\n"
+				text = "The catalog search opens every article to build its results. The sample catalog has 800 articles.\n\n"
+					.. "- **With the new index:** the first search takes 1.8 s instead of 9.4 s.\n"
+					.. "- **Next step:** read previews only for the current page. The search still opens previews for every match.\n\n"
 					.. "Tell me if you want it.",
 			} },
 			after = { "ttsr-injection" },
-			text = "The sample catalog had a temporary connection error. It now responds normally. The rest of my previous reply is still correct.",
+			text = "One correction: the first search now takes 2.1 s. The 1.8 s result came from a second search with a warm cache.",
 			context = 0.037, version = LATEST, idle_summary = true,
 			cache = { age = 70 * 60, ttl = 3600 },
 			reason = { kind = "offers", source = "classifier", need = "Tell me if you want it.", confidence = 0.8 },
@@ -1677,9 +1677,9 @@ local function idle_compact(): { Spec }
 			reason = { kind = "offers", source = "classifier", need = "shall I fix them?", confidence = 0.85 },
 		},
 		{
-			pane = 9234, state = "idle", title = "Speed up the findings reads", project = "rumen", age = 3300,
+			pane = 9234, state = "idle", title = "Speed up the catalog search", project = "atlas-docs", age = 3300,
 			model = "Opus 5.5", from = "working", looked = true, session = 4, result = "done", feed = true,
-			text = "The slow calls come from the size of the listings. Asking `bd` for only the fields rumen needs is a rumen code change. Tell me if you want it.",
+			text = "The index speeds up searches. The next step is to load previews for the current page only. Tell me if you want it.",
 			context = 0.037, version = LATEST, idle_summary = true, summary_age = 60,
 			cache = { age = 3300, ttl = 3600, reset = "compaction" },
 			reason = { kind = "offers", source = "classifier", need = "Tell me if you want it.", confidence = 0.8 },
@@ -1703,17 +1703,16 @@ local function idle_compact_done(): { Spec }
 	return specs
 end
 
--- Two agents Tern no longer draws (the user's TOUCH, 2026-11-03): one that works,
--- as TOUCH did, and an idle one with a finished turn. Tern lists both with no
--- model and no message; the transcript still has their text. Then busy3's
--- needs-you agents and the filler.
+-- Two agents Tern no longer draws: one still works and one has finished.
+-- Tern lists both with no model and no message; their transcripts still
+-- have their text. Then come busy3's needs-you agents and the filler.
 local function undrawn(): { Spec }
 	local specs: { Spec } = {
 		{
-			pane = 9221, state = "working", title = "\u{f0237} TOUCH: Orchestrate the pixel-forge spikes", project = "courier-kit", age = 2400,
+			pane = 9221, state = "working", title = "\u{f0237} TOUCH: Coordinate the preview trials", project = "courier-kit", age = 2400,
 			model = "Opus 5.5", session = 5, version = OLD, context = 0.54, undrawn = true,
-			text = "S7 needs one approval: review the draft request in the sample app, then I can continue the draft.",
-			progress = { phase = "spikes", phase_i = 1, phase_n = 3, done = 4, total = 9, current = "Wait for the draft review" },
+			text = "The next trial needs approval. Approve the preview request so I can run it.",
+			progress = { phase = "trials", phase_i = 1, phase_n = 3, done = 4, total = 9, current = "Wait for preview approval" },
 		},
 		{
 			pane = 9222, state = "idle", title = "\u{f0453} SHIP: Publish the release", project = "papyrus", age = 900,
@@ -1913,8 +1912,8 @@ local function palette(): { Spec }
 		table.insert(specs, spec)
 	end
 	table.insert(specs, {
-		pane = 9231, state = "waiting_input", title = "Confirm the draft review", project = "courier-kit", age = 240,
-		model = "Opus 5.5", alert = true, session = 5, text = "Waiting for the review.", context = 0.28, version = LATEST,
+		pane = 9231, state = "waiting_input", title = "Approve the preview build", project = "courier-kit", age = 240,
+		model = "Opus 5.5", alert = true, session = 5, text = "Waiting for your preview approval.", context = 0.28, version = LATEST,
 		cache = { age = 240, ttl = 3600 },
 	})
 	local decide = "Do you want the old pages removed now or after the release?"
@@ -1983,12 +1982,9 @@ local function palette(): { Spec }
 	return specs
 end
 
--- The `askshape` scenario (0.128.0): requests of every shape, from a replay
--- of 100 real turns through the classifier (2026-11-15), with the options
--- and recommendation it gives. Texts are the agents' own, cut to the part
--- that asks. The last seven cards (0.186.0) are the turn shapes of the card
--- bench (dev/research/card-bench): steps beside asks, a tell, a sign-in and
--- a wait.
+-- The `askshape` scenario (0.128.0): invented turns with different requests,
+-- options and recommendations. The later cards (0.186.0) include steps
+-- beside asks, a tell, a sign-in and a wait.
 local function askshape(): { Spec }
 	local specs: { Spec } = {}
 	local function add(pane: number, title: string, project: string, age: number, text: string, need: string, requests: { C.Request })
@@ -2002,72 +1998,71 @@ local function askshape(): { Spec }
 	end
 	-- Requests the reply does not quote, so the tray lists them: one optional
 	-- decide under a long reply, two requests, one marked and one not.
-	add(9520, "CARD: Match under-header gradient", "simul", 9000, "The screenshot run is still going. Meanwhile I checked both larger refactors.\n\n**Type check: not worth a gate now.** I tried `luau-lsp` 1.70.1, with `tern.d.luau` loaded as definitions; plain `luau-analyze` cannot load that file. It reports 351 distinct errors. I sampled them, and most are false alarms from the analyzer itself, not faults in Simul:\n\n- `local ok, err = pcall(...)` gives \"Function only returns 1 value\" 60 times.\n- Optional fields read after a nil check give \"Value of type X? could be nil\" 112 times.\n- Table literals passed to typed parameters give \"Type is not compatible\" 95 times.\n\n**Roster split: worth doing after this release.** `roster.luau` is 6,100 lines and sits at 198 of 200 top-level locals. Splitting the act table and the key handler into `lib/` modules frees 40 locals and makes each file reviewable on its own.\n\nThe split touches every act, so it should land between releases, not during one.", "Say when to start the roster split", {
-		{ quote = "The roster split can start after this release.", kind = "decide", need = "Say when to start the roster split", required = false, only_user = true, answer = "open" },
+	add(9520, "MAP: Compare two map changes", "orbit-maps", 9000, "The preview build is still running. I compared the two changes we could make next.\n\n**Legend: leave it alone for now.** The current legend fits the standard and high-contrast palettes. A separate legend for terrain would add another panel at phone widths.\n\n**Tile reader: split it after the release.** The reader both loads tile files and decides which tiles the map needs. Separate functions would let the tests check tile selection without loading files.\n\n- The loader would still take tile coordinates as input.\n- The selector would return the visible coordinates in the current order.\n- The rendering code would keep the existing interface.\n\nThe split touches the cache, so it needs its own test run after the release.", "Say when to start the tile reader split", {
+		{ quote = "The tile reader split can start after the release.", kind = "decide", need = "Say when to start the tile reader split", required = false, only_user = true, answer = "open" },
 	})
-	add(9521, "SPLIT: Two open calls", "simul", 8000, "Both refactors are scoped. I need two calls from you before I start.", "Choose the order", {
-		{ quote = "Pick which refactor goes first.", kind = "decide", need = "Choose which refactor goes first", required = true, only_user = true, answer = "choice", options = { "the roster split", "the type gate" }, recommended = "the roster split" },
-		{ quote = "Check the draft plan in dev/.", kind = "check", need = "Read the draft plan in dev/ and say if it is complete", required = false, only_user = true, answer = "open" },
+	add(9521, "MAP: Pick the order of two changes", "orbit-maps", 8000, "The map changes are ready to plan. I need two decisions from you before I start.", "Choose the order", {
+		{ quote = "Pick which map change goes first.", kind = "decide", need = "Choose which map change goes first", required = true, only_user = true, answer = "choice", options = { "the tile reader split", "the terrain legend" }, recommended = "the tile reader split" },
+		{ quote = "Check the draft plan in `notes/`.", kind = "check", need = "Read the draft plan and say if it is complete", required = false, only_user = true, answer = "open" },
 	})
-	add(9522, "MIXED: One marked, one not", "simul", 7000, "The split is ready to start. Should I start the roster split now?", "Say if the split starts now", {
-		{ quote = "Should I start the roster split now?", kind = "decide", need = "Say if the split starts now", required = true, only_user = true, answer = "yes_no" },
-		{ quote = "Check the draft plan in dev/.", kind = "check", need = "Read the draft plan in dev/ and say if it is complete", required = false, only_user = true, answer = "open" },
+	add(9522, "MAP: Start the tile reader split", "orbit-maps", 7000, "The plan is ready. Should I start the tile reader split now?", "Say if the split starts now", {
+		{ quote = "Should I start the tile reader split now?", kind = "decide", need = "Say if the split starts now", required = true, only_user = true, answer = "yes_no" },
+		{ quote = "Check the draft plan in `notes/`.", kind = "check", need = "Read the draft plan and say if it is complete", required = false, only_user = true, answer = "open" },
 	})
-	local toasts = "## Options\n\n1. **Remove both settings and the toasts.** You lose the notice for a visible pane without focus, and that pane is already on the screen. This is the clean choice. It also removes two rows from the Settings sheet and the README.\n2. **Keep the toasts, but skip them while a roster shows the agents view.** This removes the one double notice. It adds a check on the roster's state.\n3. **Keep the current behavior.**\n\nI recommend option 1. I made no changes. Tell me which option to build."
-	add(9501, "TOASTS: Toast settings vs banners", "simul", 240, toasts, "Tell me which option to build.", {
+	local toasts = "## Options\n\n1. **Show one notice for each upload batch.** Show the number of files when the batch ends.\n2. **Show one notice for each failed file.** Link directly to the file that needs a retry.\n3. **Keep all notices in the upload log.** The log keeps its current retry controls.\n\nI recommend option 1 for batches with many files. Tell me which option to build."
+	add(9501, "TOASTS: Show upload notices", "pixel-forge", 240, toasts, "Tell me which option to build.", {
 		{ quote = "Tell me which option to build.", kind = "decide", need = "Choose which of the three options to build", required = true, only_user = true, answer = "choice",
-			options = { "1. Remove both settings and the toasts", "2. Keep the toasts, but skip them while a roster shows the agents view", "3. Keep the current behavior" }, recommended = "1. Remove both settings and the toasts" },
+			options = { "1. Show one notice for each upload batch", "2. Show one notice for each failed file", "3. Keep all notices in the upload log" }, recommended = "1. Show one notice for each upload batch" },
 	})
-	local badge = "Here are four questions. Each one should get its own mark, so the badge should show 4.\n\n1. Should the badge show a count only for questions that must be answered, or for optional ones too?\n2. Which icon do you want on the button: the checklist icon it uses now, or a question-mark icon?\n3. When you answer the last open question, should the button go away, or stay without a badge?\n4. Optional: do you also want this button on the Mac, or only on the phone?"
-	add(9502, "BADGE: Ask button questions", "simul", 420, badge, "Should the badge show a count only for questions that must be answered, or for optional ones too?", {
-		{ quote = "Should the badge show a count only for questions that must be answered, or for optional ones too?", kind = "decide", need = "Choose what the badge counts", required = true, only_user = true, answer = "choice",
-			options = { "only questions that must be answered", "optional ones too" } },
-		{ quote = "Which icon do you want on the button: the checklist icon it uses now, or a question-mark icon?", kind = "decide", need = "Choose the button's icon", required = true, only_user = true, answer = "choice",
-			options = { "the checklist icon", "a question-mark icon" } },
-		{ quote = "When you answer the last open question, should the button go away, or stay without a badge?", kind = "decide", need = "Choose what the button does when all are answered", required = true, only_user = true, answer = "choice",
-			options = { "go away", "stay without a badge" } },
-		{ quote = "do you also want this button on the Mac, or only on the phone?", kind = "decide", need = "Choose where the button shows", required = false, only_user = true, answer = "choice",
-			options = { "on the Mac too", "only on the phone" } },
+	local badge = "The upload toolbar can show a badge. I need four choices before I finish it.\n\n1. Should the badge count failed files only, or files still waiting too?\n2. Which icon do you want: a file or an upload arrow?\n3. When the queue is empty, should the badge disappear or show zero?\n4. Optional: should the same badge show on the project page?"
+	add(9502, "BADGE: Mark queued uploads", "pixel-forge", 420, badge, "Should the badge count failed files only, or files still waiting too?", {
+		{ quote = "Should the badge count failed files only, or files still waiting too?", kind = "decide", need = "Choose what the badge counts", required = true, only_user = true, answer = "choice",
+			options = { "failed files only", "files still waiting too" } },
+		{ quote = "Which icon do you want: a file or an upload arrow?", kind = "decide", need = "Choose the badge icon", required = true, only_user = true, answer = "choice",
+			options = { "a file", "an upload arrow" } },
+		{ quote = "When the queue is empty, should the badge disappear or show zero?", kind = "decide", need = "Choose what the badge shows when the queue is empty", required = true, only_user = true, answer = "choice",
+			options = { "disappear", "show zero" } },
+		{ quote = "should the same badge show on the project page?", kind = "decide", need = "Choose where the badge shows", required = false, only_user = true, answer = "choice",
+			options = { "on the project page too", "only in the toolbar" } },
 	})
-	local disk = "The quickest safe wins are build output and the stale clones:\n- `orbit-maps/.build`: 19.6 GB\n- `pixel-forge/target`: 13.1 GB\n- the Chrome clones: about 6.6 GB\n- the build folders under `+forks`\n\nTogether that is roughly 40–60 GB. I did not delete any of it. Tell me which items to remove. For the Chrome clones, I would delete only those of the three superseded versions; a running Chrome keeps using its own clone."
-	add(9503, "DISK: What fills the disk", "dotfiles", 900, disk, "Tell me which items to remove.", {
+	local disk = "These four folders hold files we can build again:\n- `pixel-forge/.build`: 8.4 GB\n- `courier-kit/target`: 5.7 GB\n- the old preview bundles: 3.2 GB\n- the cached map tiles: 2.1 GB\n\nThat is 19.4 GB. I have not removed any files. Tell me which items to remove."
+	add(9503, "DISK: What fills the disk", "demo-app", 900, disk, "Tell me which items to remove.", {
 		{ quote = "Tell me which items to remove.", kind = "decide", need = "Choose which items to delete", required = true, only_user = true, answer = "several",
-			options = { "orbit-maps/.build", "pixel-forge/target", "the Chrome clones", "the +forks build folders" } },
+			options = { "pixel-forge/.build", "courier-kit/target", "the old preview bundles", "the cached map tiles" } },
 	})
-	local release = "I removed the prototype worktree and branch.\n\n**Your decision:**\n1. Wait until the other session commits. Then I rebase, take the next free version (0.96.0 or 0.97.0), and release. This is the safe option.\n2. Release now from the branch with `tern-release`. The live Tern then runs code that is not on `main`. The other session's next release from the checkout would drop this feature."
-	add(9504, "UNDO: Close with undo", "simul", 1300, release, "Your decision:", {
+	local release = "The new export works on the sample catalog.\n\n**Your decision:**\n1. Wait for the import tests. Then we can check that the importer reads the new export before we ship it.\n2. Release the exporter now. Keep the old format as the default until the importer tests pass."
+	add(9504, "SHIP: Release the exporter", "papyrus", 1300, release, "Your decision:", {
 		{ quote = "Your decision:", kind = "decide", need = "Choose between waiting and releasing now", required = true, only_user = true, answer = "choice",
-			options = { "1. Wait until the other session commits", "2. Release now from the branch" }, recommended = "1. Wait until the other session commits" },
+			options = { "1. Wait for the import tests", "2. Release the exporter now" }, recommended = "1. Wait for the import tests" },
 	})
-	local rollover = "## Decisions I need from you (plan §10)\n\n1. Should this live in rumen (my recommendation), or in a separate tool?\n2. Do you accept the gateway role aliases?\n3. Which omp roles should follow a line? My proposal: `smol`, `commit`, `tiny` and `vision` follow a line. The other roles stay pinned and show a card when a new model arrives.\n4. The sample settings live in one file. Should we split the sample settings into separate files?\n5. Should changes go through PR with auto-merge, or as direct commits?\n6. Should I create a dedicated Grok Bot for model research?"
-	add(9505, "ROLLOVER: Automate model updates", "rumen", 2000, rollover, "Should this live in rumen (my recommendation), or in a separate tool?", {
-		{ quote = "Should this live in rumen (my recommendation), or in a separate tool?", kind = "decide", need = "Choose where the automation lives", required = true, only_user = true, answer = "choice",
-			options = { "in rumen", "in a separate tool" }, recommended = "in rumen" },
-		{ quote = "Do you accept the gateway role aliases?", kind = "decide", need = "Approve the gateway role aliases", required = true, only_user = true, answer = "yes_no" },
-		{ quote = "Which omp roles should follow a line?", kind = "decide", need = "Choose which omp roles follow a line", required = true, only_user = true, answer = "several",
-			options = { "smol", "commit", "tiny", "vision" } },
-		{ quote = "Should we split the sample settings into separate files?", kind = "decide", need = "Decide whether to split the sample settings", required = true, only_user = true, answer = "yes_no" },
-		{ quote = "Should changes go through PR with auto-merge, or as direct commits?", kind = "decide", need = "Choose PR auto-merge or direct commits", required = true, only_user = true, answer = "choice",
-			options = { "PR with auto-merge", "direct commits" } },
-		{ quote = "Should I create a dedicated Grok Bot for model research?", kind = "decide", need = "Decide whether to create a Grok Bot", required = true, only_user = true, answer = "yes_no" },
+	local refresh = "## Decisions for the catalog refresh\n\n1. Should the refresh run in atlas-docs (my recommendation), or in a separate tool?\n2. Do you approve the new section labels?\n3. Which sections should refresh every day? The others can refresh once a week.\n4. Should the config keep a separate file for the daily schedule?\n5. Should updates go through a pull request, or go straight to the preview branch?\n6. Should I add a weekly report for failed refreshes?"
+	add(9505, "REFRESH: Update the catalog", "atlas-docs", 2000, refresh, "Should the refresh run in atlas-docs (my recommendation), or in a separate tool?", {
+		{ quote = "Should the refresh run in atlas-docs (my recommendation), or in a separate tool?", kind = "decide", need = "Choose where the refresh runs", required = true, only_user = true, answer = "choice",
+			options = { "in atlas-docs", "in a separate tool" }, recommended = "in atlas-docs" },
+		{ quote = "Do you approve the new section labels?", kind = "decide", need = "Approve the new section labels", required = true, only_user = true, answer = "yes_no" },
+		{ quote = "Which sections should refresh every day?", kind = "decide", need = "Choose the sections to refresh every day", required = true, only_user = true, answer = "several",
+			options = { "Guides", "Examples", "Reference", "Release notes" } },
+		{ quote = "Should the config keep a separate file for the daily schedule?", kind = "decide", need = "Decide whether to split the config", required = true, only_user = true, answer = "yes_no" },
+		{ quote = "Should updates go through a pull request, or go straight to the preview branch?", kind = "decide", need = "Choose how to apply updates", required = true, only_user = true, answer = "choice",
+			options = { "pull requests", "direct commits to preview" } },
+		{ quote = "Should I add a weekly report for failed refreshes?", kind = "decide", need = "Decide whether to add a weekly report", required = true, only_user = true, answer = "yes_no" },
 	})
-	local fix = "Yes, I recommend the fix. The 10 px offset is small, but it causes a visible move. At the end of the undo time, the open card jumps 10 px up.\n\n**Fix.** Give `.ar-card.is-held` the same height as a header below the open card.\n\nDo you want me to make the fix? I would check it in the sandbox with the same last-card and first-card closes, and then release it as 0.106.3."
-	add(9506, "HELD: Undo line jump", "simul", 2600, fix, "Do you want me to make the fix?", {
+	local fix = "The preview loses its scroll position when a filter changes.\n\n**Fix:** store the position before the list refreshes. Restore it if the old row still appears in the new list.\n\nDo you want me to make the fix? I will check a filter that keeps the row and a filter that removes it."
+	add(9506, "SCROLL: Keep the preview position", "papyrus", 2600, fix, "Do you want me to make the fix?", {
 		{ quote = "Do you want me to make the fix?", kind = "decide", need = "Approve the fix", required = true, only_user = true, answer = "yes_no", recommended = "yes" },
 	})
-	local thumb = "The left rail now sits hard against the edge, the same as the right rail. The change is in `simul/rail.css`, and the version is now 0.100.1.\n\nTest this on the iPhone. If you aim at the bar and miss, the alternative is to keep the bar visually at the edge and widen the rail more."
-	add(9507, "THUMB: Left rail gap", "simul", 3100, thumb, "Test this on the iPhone.", {
-		{ quote = "Test this on the iPhone.", kind = "check", need = "Test the left rail on the iPhone", required = true, only_user = true, answer = "open" },
+	local zoom = "The map controls now keep a clear gap from the bottom edge. The preview includes a new sample route and two zoom levels.\n\nTest the zoom controls on a phone. Check that the buttons stay visible when you open the route details."
+	add(9507, "MAP: Check the zoom controls", "orbit-maps", 3100, zoom, "Test the zoom controls on a phone.", {
+		{ quote = "Test the zoom controls on a phone.", kind = "check", need = "Test the zoom controls on a phone", required = true, only_user = true, answer = "open" },
 	})
-	local push = "The Renovate fix is live and the alert resolved at 15:31 UTC.\n\nStill open for you:\n- Look at the new Renovate PRs in the `tern-*` repos.\n- Decide when to push `718ae60`. It is your gallery work, and I did not push it."
-	add(9508, "RENOVATE: Probe alert", "homelab", 3600, push, "Decide when to push `718ae60`.", {
-		{ quote = "Look at the new Renovate PRs in the `tern-*` repos.", kind = "check", need = "Review the new Renovate PRs", required = false, only_user = true, answer = "open" },
-		{ quote = "Decide when to push `718ae60`.", kind = "decide", need = "Decide when to push the gallery commit", required = true, only_user = true, answer = "open" },
+	local preview = "The preview build passes with the new image sizes.\n\nStill open for you:\n- Look at the new thumbnails in the preview.\n- Decide when to publish the sample gallery. I have left it on the preview branch."
+	add(9508, "GALLERY: Review the thumbnails", "pixel-forge", 3600, preview, "Decide when to publish the sample gallery.", {
+		{ quote = "Look at the new thumbnails in the preview.", kind = "check", need = "Review the thumbnails", required = false, only_user = true, answer = "open" },
+		{ quote = "Decide when to publish the sample gallery.", kind = "decide", need = "Decide when to publish the sample gallery", required = true, only_user = true, answer = "open" },
 	})
 	-- A reply whose requests sit in a table's cells (0.136.0): the table keeps
-	-- its rows and columns, each mark in its own cell. The pick's options are
-	-- the classifier's copies of bold labels, stars and all, as a live run
-	-- returned them; the card reads them without the stars.
+	-- its rows and columns, each mark in its own cell. The option labels
+	-- include the Markdown stars; the card reads the labels without them.
 	local docs = "I compared the three ways to keep the notes in sync.\n\n| Option | Cost | Risk | What I need from you |\n|:--|:--|--:|:--|\n| **A. Plain files** | none | low | Approve the folder layout in `notes/`. |\n| B. SQLite | a day | medium | Say if a binary file in git is fine. |\n| C. Automerge | a week | high | nothing |\n\nI recommend A. Which one should I build?"
 	add(9509, "SYNC: Notes sync options", "notes", 4200, docs, "Which one should I build?", {
 		{ quote = "Approve the folder layout in `notes/`.", kind = "decide", need = "Approve the notes folder layout", required = true, only_user = true, answer = "yes_no" },
@@ -2083,56 +2078,56 @@ local function askshape(): { Spec }
 		{ quote = "Approve the cut-over window", kind = "decide", need = "Approve the cut-over window", required = true, only_user = true, answer = "yes_no" },
 		{ quote = "Please confirm the new endpoint by Monday.", kind = "contact", need = "Confirm the endpoint to the vendor", required = true, only_user = true, answer = "open" },
 	})
-	-- The card bench's shapes (0.186.0, the ask-shape prototype's fixture):
+	-- More request shapes (0.186.0):
 	-- each card's sentence is its main request's quote, as the host writes it.
 	local function bench(pane: number, title: string, project: string, age: number, lines: { string }, requests: { C.Request })
 		local main = C.main_request(requests)
 		add(pane, title, project, age, table.concat(lines, "\n"), if main ~= nil then main.quote else "", requests)
 	end
-	bench(9811, "SIMUL: Prototype clearer Simul UI recommendations", "simul", 1500, {
-		"The Tern preview is open on **A**, with the side answer visible. It uses sample agents. Live Simul has not changed.",
+	bench(9811, "GALLERY: Compare two caption layouts", "pixel-forge", 1500, {
+		"The preview shows **A**, with the caption under the image. The preview uses sample photos.",
 		"",
-		"**I recommend A.** You can read the advice beside the decision without losing sight of either choice.",
+		"**I recommend A.** It keeps the full image visible even when a caption takes two lines.",
 		"",
-		"- Click **Use in reply** to try it. You can edit the draft. Nothing goes to the agent until you press **Send**.",
-		"- Use `[` and `]` to compare A, B, and today's card. In B, click **Side question**, then **Ask**.",
-		"- To try the unread marker, click **Replay**, then **Ask for advice** in A. Open the other card before the answer arrives. The first card shows **Side answer ready** without changing lanes.",
+		"- Click **Use sample caption** to try a long label. You can change the draft before you save it.",
+		"- Use `[` and `]` to compare A and B. In B, click **Show caption**, then **Pin**.",
+		"- To try the empty state, click **Reset**, then **Clear caption** in A. Open the next image before you save the draft. Its own caption stays intact.",
 	}, {
-		{ quote = "Click **Use in reply** to try it.", kind = "check", need = "Try the recommended prototype option A", required = false, only_user = true, answer = "open" },
-		{ quote = "Use `[` and `]` to compare A, B, and today's card.", kind = "check", need = "Compare A, B and today's card", required = false, only_user = true, answer = "open" },
-		{ quote = "In B, click **Side question**, then **Ask**.", kind = "check", need = "Ask a side question in B", required = false, only_user = true, answer = "open" },
-		{ quote = "To try the unread marker, click **Replay**, then **Ask for advice** in A.", kind = "check", need = "Replay and ask for advice in A", required = false, only_user = true, answer = "open" },
-		{ quote = "Open the other card before the answer arrives.", kind = "check", need = "Open the other card before the answer arrives", required = false, only_user = true, answer = "open" },
+		{ quote = "Click **Use sample caption** to try a long label.", kind = "check", need = "Try the sample caption in A", required = false, only_user = true, answer = "open" },
+		{ quote = "Use `[` and `]` to compare A and B.", kind = "check", need = "Compare A and B", required = false, only_user = true, answer = "open" },
+		{ quote = "In B, click **Show caption**, then **Pin**.", kind = "check", need = "Pin the caption in B", required = false, only_user = true, answer = "open" },
+		{ quote = "To try the empty state, click **Reset**, then **Clear caption** in A.", kind = "check", need = "Reset and clear the caption in A", required = false, only_user = true, answer = "open" },
+		{ quote = "Open the next image before you save the draft.", kind = "check", need = "Open the next image before you save", required = false, only_user = true, answer = "open" },
 	})
-	bench(9813, "RELEASE: Ship Simul 0.184.0", "simul", 1300, {
-		"Simul 0.184.0 is built, and every test passes. The change log and the docs are up to date.",
+	bench(9813, "RELEASE: Ship the atlas theme", "atlas-docs", 1300, {
+		"The atlas theme builds with the sample site. The new colors pass the contrast checks.",
 		"",
 		"Before it goes live:",
 		"",
-		"- Open the projects page on your phone and check that the logo editor fits the screen.",
-		"- Run `tools/shots.sh` if you want new screenshots for the docs.",
+		"- Open the trail map on your phone and check that the legend fits the screen.",
+		"- Run `make preview` if you want to see the sample site locally.",
 		"",
-		"Shall I release 0.184.0 now?",
+		"Shall I publish the theme now?",
 	}, {
-		{ quote = "Open the projects page on your phone and check that the logo editor fits the screen.", kind = "check", need = "Check the logo editor on your phone", required = false, only_user = true, answer = "open" },
-		{ quote = "Run `tools/shots.sh` if you want new screenshots for the docs.", kind = "run", need = "Run the screenshot script", required = false, only_user = false, answer = "open" },
-		{ quote = "Shall I release 0.184.0 now?", kind = "decide", need = "Approve the 0.184.0 release", required = true, only_user = true, answer = "yes_no", recommended = "yes" },
+		{ quote = "Open the trail map on your phone and check that the legend fits the screen.", kind = "check", need = "Check the legend on your phone", required = false, only_user = true, answer = "open" },
+		{ quote = "Run `make preview` if you want to see the sample site locally.", kind = "run", need = "Run the preview build", required = false, only_user = false, answer = "open" },
+		{ quote = "Shall I publish the theme now?", kind = "decide", need = "Approve the theme release", required = true, only_user = true, answer = "yes_no", recommended = "yes" },
 	})
-	local flicker = { "1. Keep the old card on screen until the new one has drawn.", "2. Fade the new card in over 120 ms." }
-	bench(9814, "FLICKER: Fix the card flicker", "simul", 1100, {
-		"I found the flicker: the card draws once before its reply has loaded, then again with the reply.",
+	local flicker = { "1. Keep the old image until the new one loads.", "2. Show a solid background while the new image loads." }
+	bench(9814, "FLICKER: Fix the gallery preview", "pixel-forge", 1100, {
+		"The preview flashes when it clears the old image before loading the new one.",
 		"",
 		"There are two ways to fix it:",
 		"",
 		flicker[1],
 		flicker[2],
 		"",
-		"I recommend 1: nothing moves, and it costs no time. Which fix should I build?",
+		"I recommend 1 because it keeps a photo on screen. Which fix should I build?",
 		"",
-		"After the fix, watch the needs-you lane while two agents finish at once.",
+		"After the fix, watch the preview while you switch between two large images.",
 	}, {
 		{ quote = "Which fix should I build?", kind = "decide", need = "Choose the flicker fix", required = true, only_user = true, answer = "choice", options = flicker, recommended = flicker[1] },
-		{ quote = "After the fix, watch the needs-you lane while two agents finish at once.", kind = "check", need = "Watch the lane when two agents finish", required = false, only_user = true, answer = "open" },
+		{ quote = "After the fix, watch the preview while you switch between two large images.", kind = "check", need = "Watch the preview when you switch images", required = false, only_user = true, answer = "open" },
 	})
 	bench(9815, "LEDGER: Move the store to SQLite", "ledger-app", 900, {
 		"The SQLite store works. The import of the sample records matched every total.",
@@ -2149,58 +2144,57 @@ local function askshape(): { Spec }
 		{ quote = "restart the app once so it opens the new store", kind = "use", need = "Restart the app after the switch", required = true, only_user = true, answer = "open" },
 		{ quote = "Please do not edit any records until I say the move has finished.", kind = "wait", need = "Do not edit records during the move", required = true, only_user = true, answer = "open" },
 	})
-	bench(9816, "DOCS: Rebuild the Simul site", "simul", 700, {
-		"The docs site builds without warnings, and every link resolves.",
+	bench(9816, "DOCS: Add the theme guide", "atlas-docs", 700, {
+		"The guide builds. Its examples use the new color names.",
 		"",
-		"Do you want me to also add the new screenshots to the README?",
+		"Do you want me to add a page with sample palettes?",
 	}, {
-		{ quote = "Do you want me to also add the new screenshots to the README?", kind = "decide", need = "Decide whether to add the screenshots", required = false, only_user = true, answer = "yes_no" },
+		{ quote = "Do you want me to add a page with sample palettes?", kind = "decide", need = "Decide whether to add sample palettes", required = false, only_user = true, answer = "yes_no" },
 	})
-	bench(9817, "MAIL: Set up the mail rules", "homelab", 500, {
-		"The rules are ready: invoices go to Finance, and newsletters skip the inbox.",
+	bench(9817, "MAIL: Set up the weekly summary", "mailroom", 500, {
+		"The rules now collect unread project updates for a weekly summary.",
 		"",
-		"Which address should the rules send their weekly summary to?",
+		"Which address should receive the weekly summary?",
 	}, {
-		{ quote = "Which address should the rules send their weekly summary to?", kind = "inform", need = "Give the address for the weekly summary", required = true, only_user = true, answer = "open" },
+		{ quote = "Which address should receive the weekly summary?", kind = "inform", need = "Give the address for the weekly summary", required = true, only_user = true, answer = "open" },
 	})
-	bench(9818, "GH: Push the release tag", "simul", 300, {
-		"The tag is ready, but GitHub refused the push: the token has expired.",
+	bench(9818, "GH: Publish the theme package", "atlas-docs", 300, {
+		"The theme package is ready. GitHub could not accept the upload because the login expired.",
 		"",
-		"Please sign in again with `gh auth login`, then tell me, and I will push the tag.",
+		"Please sign in again with `gh auth login`, then tell me so I can publish the package.",
 	}, {
-		{ quote = "Please sign in again with `gh auth login`, then tell me, and I will push the tag.", kind = "sign_in", need = "Sign in to GitHub again", required = true, only_user = true, answer = "open" },
+		{ quote = "Please sign in again with `gh auth login`, then tell me so I can publish the package.", kind = "sign_in", need = "Sign in to GitHub again", required = true, only_user = true, answer = "open" },
 	})
 	return specs
 end
 
--- A reminder and a one-way message (0.74.0): FAULTS asked four things, then
--- got a message meant for another agent, forwarded it to SANDBX and ended by
--- pointing back to its four questions. SANDBX works on the forwarded message,
--- in its own card (no crew: the message is one-way).
+-- A reminder and a one-way message (0.74.0): TILES asked four things, then
+-- forwarded a message meant for PREVIEW and pointed back to its questions.
+-- PREVIEW works on its own card (no crew: the message is one-way).
 local function reminder(): { Spec }
 	local base = by_pane(baseline())
 	local back = "The orbit-maps decisions in my last message still need your answer."
 	local specs: { Spec } = {
 		{
-			pane = 9251, state = "idle", title = "\u{f0453} FAULTS: Carry out the faults brief", project = "orbit-maps", age = 120,
+			pane = 9251, state = "idle", title = "\u{f0453} TILES: Update the map cache", project = "orbit-maps", age = 120,
 			model = "Opus 5.5", from = "working", alert = true, session = 6, result = "done", context = 0.44, version = LATEST,
 			cache = { age = 120, ttl = 3600 },
-			text = "I think you meant this message for the Simul agent, so I sent it, unchanged, to SANDBX. " .. back,
+			text = "I sent your gallery request to PREVIEW. " .. back,
 			reason = { kind = "asks", source = "classifier", need = back, confidence = 0.9, requests = { { quote = back, kind = "decide" } },
 				earlier = { requests = {
-					{ quote = "Do you want the partition design written as an ADR with a slice plan under `dev/plans/`?", kind = "decide" },
-					{ quote = "The redaction fix must come before more sample text goes to TypeSafe.", kind = "decide" },
-					{ quote = "Run the second spike after the redaction fix.", kind = "decide" },
-					{ quote = "Push the branch or open a PR.", kind = "change" },
+					{ quote = "Do you want the tile format documented in `docs/cache.md`?", kind = "decide" },
+					{ quote = "Set the cache limit before loading the sample maps.", kind = "decide" },
+					{ quote = "Run the large-map trial after the small one passes.", kind = "decide" },
+					{ quote = "Open a pull request or share the diff.", kind = "change" },
 				} } },
 			earlier_ago = 1500,
 			hands = { { to = 9252, ago = 130 } },
 		},
 		{
-			pane = 9252, state = "working", title = "\u{eafe} SANDBX: Sharpen permission decision border", project = "tern-plugins", age = 128,
-			model = "Opus 5.5", session = 7, version = LATEST, context = 0.22, turn_age = 128, prompt_from = "FAULTS",
-			progress = { phase = "build", phase_i = 1, phase_n = 2, done = 1, total = 4, current = "Move the cards to the phone edge" },
-			tool = { name = "edit", target = "lanes.css" },
+			pane = 9252, state = "working", title = "\u{eafe} PREVIEW: Fit the gallery thumbnails", project = "pixel-forge", age = 128,
+			model = "Opus 5.5", session = 7, version = LATEST, context = 0.22, turn_age = 128, prompt_from = "TILES",
+			progress = { phase = "build", phase_i = 1, phase_n = 2, done = 1, total = 4, current = "Set the thumbnail size" },
+			tool = { name = "edit", target = "gallery.css" },
 		},
 	}
 	for _, pane in { 9003, 9004, 9005, 9006, 9007 } do
@@ -2385,27 +2379,24 @@ local function perf(): { Spec }
 	return specs
 end
 
--- The ask the user saw drawn badly on Simul's card
--- (2026-11-17, an omp 18.22 HTML form): a fieldset whose legend is the
--- question, context with bold and code, an ordered list and a closing
--- paragraph, then three long radio options and Other; a second question; and
--- a Notes tab with a textarea. The option texts after the first are written
--- for the fixture.
-local COMPCT_HTML = [=[
-<form><fieldset><legend>Which flow should I prototype?</legend><p><strong>How it works today</strong> (code: <code>lib/v_cold.luau</code>). There are two separate entry points, and they share no state.</p><ol><li><strong>The drawer</strong> (a tap on the context line). A tab only sets the role for the next tap and does nothing alone. Simul keeps the tab in memory, so it shows again when you reopen the drawer. A choice is an <strong>action that runs at once</strong>, not a selection: Keep the summary: nothing runs. The drawer closes, and Simul keeps no record of your choice. Snapcompact or Full context: <code>/simul-uncompact …</code> runs in the pane now, before any message. If the smol tab is on, omp's Ctrl+P runs first.</li><li><strong>Send</strong>. If the agent is idle and cold and still has the idle summary, Simul holds the message. It asks the classifier (up to 8 s) and then shows the held row: "Replace the summary with snapcompact? … replace, then send / keep the summary". It shows the row when the rule says snapcompact. It also shows it for 1 summary in 5 (the "flip" field test). This row does not know about the drawer or the role tab.</li></ol><p>So "Keep the summary" in the drawer followed by Send asks you again. That is what you saw: the sandbox's classifier always recommends snapcompact. A snapcompact or full context from the drawer does stop the prompt, because after the step the idle summary is gone.</p><label><input type="radio" name="flow" value="one" checked> One decision, made in the drawer, applied at send (recommended). A tap on a choice selects it and runs nothing. The drawer shows the selection with a check when it opens again. The context line shows the plan, for example "snapcompact · smol". Send runs the plan in order (role switch, then the step, then your message) and asks nothing. If you send with no plan, the same drawer opens by itself with your message held and the recommendation for that message; a choice there runs and sends. The held row goes. Esc cancels, and the message stays in the field. The plan ends when the summary changes.</label><label><input type="radio" name="flow" value="now"> Act now, as today, and remember it. A choice runs at once. Simul records "kept" for the summary, so Send does not ask again until the summary changes. The drawer shows the last choice with a check.</label><label><input type="radio" name="flow" value="send"> Decide only at send. The drawer from the line only shows the facts and prices, and every choice happens in the held row when you send.</label></fieldset><fieldset><legend>With no message typed, can a choice in the drawer run at once?</legend><label><input type="radio" name="empty" value="run" checked> Yes: with an empty field, a choice runs at once, as today.</label><label><input type="radio" name="empty" value="plan"> No: it only sets the plan for the next send.</label></fieldset><fieldset><legend>Notes</legend><label>Anything else <textarea name="notes" placeholder="Optional"></textarea></label></fieldset></form>
+-- An HTML form with rich text: the legend, bold text and code, an ordered
+-- list, three long radio options and Other. A second question and a Notes
+-- tab follow.
+local EXPORT_HTML = [=[
+<form><fieldset><legend>How should the gallery export work?</legend><p><strong>Current behavior</strong> (see <code>src/gallery/export.ts</code>). The gallery and the export page have separate controls.</p><ol><li><strong>The gallery</strong> saves the image selection. A second visit shows the same selection, but the gallery does not save size or format.</li><li><strong>The export page</strong> sets the size and format, then creates a ZIP file. It opens with the standard size each time, even if the last export used thumbnails.</li></ol><p>People who export a weekly sample have to set the thumbnail size each time. The choice below sets where the app should remember that size.</p><label><input type="radio" name="export" value="gallery" checked> Save the settings with each gallery (recommended). The gallery shows the current size and format beside Export. The export page opens with those settings. An edit on that page applies to the current export only, unless you select Save as defaults.</label><label><input type="radio" name="export" value="project"> Save one set of defaults for the whole project. Every gallery starts with the same size and format. People can still change both on the export page before they create a ZIP file.</label><label><input type="radio" name="export" value="manual"> Keep the current size and format controls. Add a thumbnail preset to the export page so a weekly export takes one extra click.</label></fieldset><fieldset><legend>What should the export do if an image is missing?</legend><label><input type="radio" name="missing" value="stop" checked> Stop and list the missing images.</label><label><input type="radio" name="missing" value="skip"> Export the available images and add a note to the ZIP file.</label></fieldset><fieldset><legend>Notes</legend><label>Anything else <textarea name="notes" placeholder="Optional"></textarea></label></fieldset></form>
 ]=]
 
--- A form whose last question has options (the user's MENU ask of 2026-11-18):
+-- A form whose last question has options:
 -- its last tab shows omp's five buttons at once (Hide, Cancel, Next, Note,
 -- Submit), the row that overlapped on the phone (drawer.css;
 -- `tools/shots.sh dialog` checks it fits in one row).
-local MENU_HTML = [=[
-<form><fieldset><legend>Phone menu entries</legend><label><input type="radio" name="phone" value="hide" checked> Hide the Mac-only entries on a small pane.</label><label><input type="radio" name="phone" value="keep"> Keep every entry.</label></fieldset><fieldset><legend>Tern's Copy row</legend><label><input type="radio" name="copy" value="rename" checked> Rename it Copy card text and put it last. Also add a Stencil request to drop the row or set its text.</label><label><input type="radio" name="copy" value="leave"> Leave it as it is. Only add the Stencil request.</label><label><input type="radio" name="copy" value="only"> Rename it only. Do not add a Stencil request.</label></fieldset></form>
+local GALLERY_HTML = [=[
+<form><fieldset><legend>Thumbnail shape</legend><label><input type="radio" name="shape" value="square" checked> Use square thumbnails for all photos.</label><label><input type="radio" name="shape" value="original"> Keep each photo's original shape.</label></fieldset><fieldset><legend>Captions in the gallery</legend><label><input type="radio" name="captions" value="below" checked> Put the caption below each image. Show the file name if the caption is empty.</label><label><input type="radio" name="captions" value="overlay"> Put the caption over the image. Use a solid background to keep it readable.</label><label><input type="radio" name="captions" value="details"> Show the caption only on the details page. Keep the gallery grid clear.</label></fieldset></form>
 ]=]
 
--- The COMPCT ask above first in the queue (its cache runs out first), the
+-- The EXPORT ask above first in the queue (its cache runs out first), the
 -- `form` scenario's release form (checks, a text and a number field),
--- busy6's plain ask of two questions (omp's 18.15 shape) and the MENU form
+-- busy6's plain ask of two questions (omp's 18.15 shape) and the GALLERY form
 -- (its last tab has all five buttons), so each kind of ask can be opened in
 -- the card's drawer (lib/v_drawer.luau); the filler's working and idle
 -- agents around them.
@@ -2422,18 +2413,19 @@ local function askdrawer(): { Spec }
 	table.insert(specs, release)
 	table.insert(specs, by_pane(busy6())[9205])
 	table.insert(specs, {
-		pane = 9231, state = "waiting_input", title = "\u{f0453} COMPCT: Prototype compaction choice popup separation", project = "tern-plugins", age = 220,
+		pane = 9231, state = "waiting_input", title = "\u{f0453} EXPORT: Set the gallery export defaults", project = "pixel-forge", age = 220,
 		model = "Opus 5.5", alert = true, session = 2, version = LATEST, context = 0.28,
 		text = "", turn_text = "",
 		cache = { age = 1200, ttl = 3600 },
-		form_html = COMPCT_HTML,
+		form_html = EXPORT_HTML,
+		prompt = "The gallery remembers which photos I select, but the export page forgets the size and format. Compare ways to save those settings.",
 	})
 	table.insert(specs, {
-		pane = 9235, state = "waiting_input", title = "\u{f0453} MENU: Trim Simul card menu on mobile", project = "tern-plugins", age = 260,
+		pane = 9235, state = "waiting_input", title = "\u{f0453} GALLERY: Choose the thumbnail layout", project = "pixel-forge", age = 260,
 		model = "Opus 5.5", alert = true, session = 2, version = LATEST, context = 0.15,
 		text = "", turn_text = "",
 		cache = { age = 300, ttl = 3600 },
-		form_html = MENU_HTML,
+		form_html = GALLERY_HTML,
 	})
 	return specs
 end
@@ -2730,7 +2722,7 @@ function fixture.cold_compaction(pane: number): any
 		reason = if snap then "manual" else "idle", at = changed.at or clock_at or epoch(os.time()) - (view.spec.summary_age or 4200),
 		before = if left ~= nil then math.floor((view.spec.context or 0.42) * 1e6) else 369000, after = if snap then 184500 else 37000,
 		-- As omp writes them (markdown, up to 160 characters; the current task last).
-		goals = { "**Done earlier in the session:** made `findings show` read from the sample catalog; it is live as **0.41.0** (`9c2e1f4`).", "**Current task.** The user: \"fetch only the fields rumen needs from bd, keep the CLI output and paging unchanged\"." },
+		goals = { "**Done earlier in the session:** added a search index for the sample catalog.", "**Current task.** Load previews for the current page only. Keep results and paging unchanged." },
 		cover = 0.22, user_since = if changed.turned then 1 else 0, undo = if changed.turned then "none" else "ok" }
 end
 
@@ -3106,7 +3098,7 @@ function fixture.say(pane: number): string?
 	if not fixture.enabled or spec == nil or spec.state ~= "working" then
 		return nil
 	end
-	return "The keychain lookup reads the generic password by service name, so I will match the account too before the browser starts."
+	return "The thumbnail reader looks up images by file name. I will include the folder so it can tell duplicate names apart."
 end
 
 -- Short tool trails for current working and finished turns; parked have none.
@@ -3177,7 +3169,6 @@ end
 -- prompt, as Transcript.stream does for a real one (no items: those cards
 -- show their message).
 local PROTO_PROMPTS: { [number]: string } = {
-	[9231] = "I'm not clear on the workflow: a choice in the drawer doesn't persist, the line shows the role but not my choice, and Send asks me again. Clarify the order of steps and how it fits the user's flow.",
 	[9001] = "The ledger has two readers now: the old CSV one and the new streaming one. Look at both, list the ways to move the exports over, and ask me before you change anything.",
 	[9002] = "Cut the 2.4 release: bump the version, check the changelog, build, tag. Ask before you push anything.",
 	[9004] = "[LEAD session] Check the release notes and reply with the result.",
@@ -3209,7 +3200,7 @@ function fixture.stream(pane: number): C.Stream?
 		if not fixture.enabled or spec == nil or spec.state == "parked" or spec.state == "exited" then return nil end
 		local answered = PROTO_ANSWERS[pane]
 		return { items = {}, omitted = 0, whole = true, started = epoch(os.time()) - spec.age - 240,
-			prompt = PROTO_PROMPTS[pane] or ("Work on: " .. string.gsub(spec.title, "^[^%w]*", "")),
+			prompt = spec.prompt or PROTO_PROMPTS[pane] or ("Work on: " .. string.gsub(spec.title, "^[^%w]*", "")),
 			answers = if answered ~= nil then answered.answers else nil,
 			answers_at = if answered ~= nil then epoch(os.time()) - answered.ago else nil,
 			answers_timed_out = if answered ~= nil then answered.timed_out else nil,
@@ -3342,7 +3333,7 @@ function fixture.others(now: number): { C.Other }
 			{ window = "2", needs = 2, working = 1, idle = 0, bar = false,
 				focus_agents = {
 					{ spheres = { "dev" }, lane = "needs" },
-					{ spheres = { "pim" }, lane = "needs" },
+					{ spheres = { "personal" }, lane = "needs" },
 					{ spheres = {}, lane = "working" },
 				},
 			},

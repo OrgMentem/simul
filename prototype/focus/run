@@ -7,7 +7,7 @@
 # removes it. No command touches home config or the real Focus.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
-SB=$HOME/@dev/tern-plugins/tools/tern-sandbox
+SB=${TERN_SANDBOX:-tern-sandbox}
 NAME=${AR_FOCUS_NAME:-focus-data}
 case "$NAME" in focus-data|focus-data-[a-zA-Z0-9_-]*) ;; *) echo 'Use focus-data or focus-data-SUFFIX' >&2; exit 2;; esac
 [[ "$NAME" =~ ^focus-data(-[a-zA-Z0-9_-]+)?$ ]] || exit 2
@@ -33,10 +33,10 @@ SH
   "version": 2,
   "owner": "tools",
   "spheres": [
-    { "name": "dev", "projects_folder": "/Users/fixture/@dev", "modes": ["Work", "Development"] },
-    { "name": "oss", "auto_adds": [{"kind": "folder", "value": "/Users/fixture/@dev/rumen"}], "modes": ["Work"] },
-    { "name": "research", "projects_folder": "/Users/fixture/@research", "auto_adds": [{"kind": "folder", "value": "/Users/fixture/@dev/zotio"}], "modes": ["Work", "Study", "Deep Work"] },
-    { "name": "pim", "projects_folder": "/Users/fixture/@pim", "modes": ["Personal", "Café"] },
+    { "name": "dev", "projects_folder": "/Users/fixture/Projects", "modes": ["Work", "Development"] },
+    { "name": "oss", "auto_adds": [{"kind": "folder", "value": "/Users/fixture/Projects/cedar-cli"}], "modes": ["Work"] },
+    { "name": "research", "projects_folder": "/Users/fixture/Research", "auto_adds": [{"kind": "folder", "value": "/Users/fixture/Projects/field-index"}], "modes": ["Work", "Study", "Deep Work"] },
+    { "name": "personal", "projects_folder": "/Users/fixture/Personal", "modes": ["Personal", "Café"] },
     { "name": "clients", "projects_folder": "/Users/fixture/@clients", "modes": ["Study"] }
   ],
   "editors": { "simul": { "seeded": 1 } }

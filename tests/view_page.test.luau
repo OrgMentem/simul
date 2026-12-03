@@ -70,7 +70,7 @@ local function probe(cwd: string, extra: { [string]: any }?): any
 		},
 		largest = { { name = "eval", kind = "tool", tokens = 9050 }, { name = "task", kind = "tool", tokens = 1880 } },
 		files = { loaded = { mine }, shadowed = { { path = cwd .. "/CLAUDE.md", by = mine } }, tokens = { [mine] = 1190 } },
-		changes = { { at = NOW - 2 * 86400, text = "tool eval grew", tokens = 420 }, { at = NOW - 20 * 86400, text = "tool jira_issue removed", tokens = -540 } },
+		changes = { { at = NOW - 2 * 86400, text = "tool eval grew", tokens = 420 }, { at = NOW - 20 * 86400, text = "tool catalog_lookup removed", tokens = -540 } },
 		orphans = { { path = "/Users/me/.omp/wt/t012345678", reason = "task-isolation leftover (no live task owns it)" } },
 	}
 	for k, v in extra or {} do

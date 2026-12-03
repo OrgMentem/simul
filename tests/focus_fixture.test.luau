@@ -19,8 +19,8 @@ local agents = fixture.agents(100)
 assert(#agents == 17)
 local linked = false
 for _, a in agents do
-	if a.pane == 9502 then linked = a.home == "/Users/fixture/@dev/raven-kit" and a.cwd == "/Users/fixture/.omp/wt/raven-kit-focus" end
+	if a.pane == 9502 then linked = a.home == "/Users/fixture/Projects/raven-kit" and a.cwd == "/Users/fixture/.omp/wt/raven-kit-focus" end
 end
 assert(linked)
-assert(fixture.sessions()[2].cwds[1] == "/Users/fixture/@pim/notes")
+assert(fixture.sessions()[2].cwds[1] == "/Users/fixture/Personal/notes")
 print("ok   focus scenario: 17 agents, linked worktree, sessions, export safety and sandbox bar override")

@@ -287,6 +287,8 @@ function Facts.columns(input: Inputs): { Column }
 		for cwd, fact in answer.dirs do
 			cells[cwd] = cell_of(src, cwd, fact, by_id, pick, slots, input.now)
 		end
+		local refresh = src.refresh
+		local owner = input.ui
 		local column: Column = {
 			id = src.id,
 			label = src.label,
@@ -302,7 +304,7 @@ function Facts.columns(input: Inputs): { Column }
 			slots = slots,
 			actions = answer.actions,
 			notes = answer.notes,
-			refresh = src.refresh,
+			refresh = if refresh ~= nil then function(cwds: { string }) refresh(cwds, owner) end else nil,
 			weighs = src.weighs,
 		}
 		table.insert(out, column)

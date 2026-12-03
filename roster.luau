@@ -112,6 +112,7 @@ type Roster = {
 	ui: C.Ui,
 	list: C.List?,
 	filtered: Search.Result?,
+	projects_projection_rev: number?,
 	raw_repo_projects: { C.LayerRepo }?, -- Discovery's choices before Focus
 	repo_names: { list: C.List, chosen: { C.LayerRepo }, named: { C.LayerRepo } }?,
 	repo_projects: { C.LayerRepo }?, -- Search.refresh limits these to the current focus
@@ -156,6 +157,7 @@ type Roster = {
 	focus_symbol_blobs: { [string]: string | false }, -- SF Symbol name -> its image blob id (lib/focus_symbols.luau); false: no image
 	probes: { [string]: any }?, -- the host's probes by folder (kv `probes_v1`), read while a project's page is open or Health or Context is on
 	probes_sig: string?, -- what Page.poll last saw of them
+	probes_rev: number?,
 	probes_look: number?, -- the second the Health and Context layers last read them (os.time)
 	-- What changed a moment ago (tern.now() ms), for the animations that play
 	-- once (ctx.arrived, ctx.bumped, ctx.leaving, ctx.images[...].fresh).
@@ -625,6 +627,8 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	local focus = (roster :: any).focus_folders
 	local sheet = roster.ui.sheet
 	local editing_spheres = SphereView.mode.get(roster.ui) ~= nil
+	local filtered_history = filtered ~= nil and not (sheet ~= nil and sheet.kind == "new")
+	local full_layers = sheet ~= nil and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS
 	return {
 		list = list,
 		raw_list = roster.list,
@@ -637,6 +641,10 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		probes = roster.probes,
 		visible = if filtered ~= nil then filtered.list else nil,
 		matched_projects = if filtered ~= nil then filtered.projects else nil,
+		projects_projection_rev = roster.projects_projection_rev or 0,
+		projects_probes_rev = roster.probes_rev or 0,
+		projects_filtered_history = filtered_history,
+		projects_full_layers = full_layers,
 		closed = if filtered ~= nil then filtered.closed else nil,
 		ui = roster.ui,
 		settings = roster.settings,
@@ -646,9 +654,9 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		-- Outside a search, each folder's whole history (lib/archive.luau
 		-- `histories`): its card counts every older session, its explorer
 		-- lists them all. A search's lists are its matches.
-		past = if filtered ~= nil and not (roster.ui.sheet ~= nil and roster.ui.sheet.kind == "new") then filtered.past else require("./lib/archive").histories((roster :: any).focus_past or Past.view(now), now),
+		past = if filtered_history and filtered ~= nil then filtered.past else require("./lib/archive").histories((roster :: any).focus_past or Past.view(now), now),
 		summaries = Past.summaries(),
-		layers = if sheet and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS then Layers.view() else (roster :: any).focus_layers or Layers.view(),
+		layers = if full_layers then Layers.view() else (roster :: any).focus_layers or Layers.view(),
 		repo_projects = roster.repo_projects,
 		raw_repo_projects = roster.raw_repo_projects,
 		spheres_history = if editing_spheres then Past.all() else nil,
@@ -2416,7 +2424,7 @@ local function look(roster: Roster): boolean
 	local layers_on: { [string]: boolean } = roster.ui.layers or {}
 	local HealthLayers = require("./lib/health_layers")
 	local auto = layers_on.health == true or layers_on.context == true
-	local probes_wanted = (auto or HealthLayers.pending()) and roster.probes_look ~= now
+	local probes_wanted = (auto or HealthLayers.pending(roster.ui) or HealthLayers.refresh_pending()) and roster.probes_look ~= now
 	if probes_wanted then roster.probes_look = now end
 	if (roster.ui.page ~= nil or probes_wanted) and require("./lib/v_page").poll(roster) then
 		due = true
@@ -2431,7 +2439,7 @@ local function look(roster: Roster): boolean
 		due = true
 	end
 	if probes_wanted then
-		HealthLayers.ask(roster.probes, now, auto)
+		HealthLayers.ask(roster.ui, roster.probes, now, auto)
 	end
 	-- A session being resumed may have run out of time.
 	local resumes = roster.ui.resumes
@@ -2541,6 +2549,7 @@ local function publish_blocks()
 			tern.log.warn("simul roster:", string.format("roster %d left the registry: a window reported it closed at %d (init %d)", pane, closed_at or 0, roster.opened_at))
 			rosters[pane] = nil
 			require("./lib/model_pick").unwatch((roster :: any).mp_api)
+			require("./lib/health_layers").close(roster.ui)
 			Past.want(pane, nil)
 			Layers.want(pane, nil)
 		end
@@ -2937,6 +2946,7 @@ local function tick()
 		local ok_runs, due_runs = pcall(require("./lib/run_layer").look)
 		if not ok_runs then warn_once("runs", "cannot read the runs", tostring(due_runs)) end
 		runs_due = ok_runs and due_runs == true
+		if runs_due then Projects.runs_changed() end
 	end
 	for _, roster in rosters do
 		if not roster.excess then
@@ -2986,7 +2996,7 @@ end
 local function step_card(roster: Roster, step: number)
 	local ui = roster.ui
 	if ui.view == "projects" then
-		-- Agents' lines and past sessions' lines, card by card.
+		-- Use the current reading order, including while a pivot holds its old body.
 		local order = Projects.order(ctx_of(roster))
 		if #order == 0 then
 			return
@@ -3071,8 +3081,8 @@ local function set_view(roster: Roster, view: C.View)
 	require("./lib/cursor_mark").hide(ui)
 	ui.cursor_file = nil
 	if view == "projects" then
-		-- Cards by layer have no agent lines (Projects.order is empty): the
-		-- agent left in Agents becomes the cursor kept for cards by project.
+		-- Cards by layer have no agent lines. Keep the agent left in Agents
+		-- as the cursor for cards by project.
 		local order = Projects.order(ctx_of(roster))
 		local found = Projects.pivot(ctx_of(roster)) == "layer" and pane ~= nil
 		for _, entry in order do
@@ -5256,6 +5266,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			-- The Run layer's buttons (lib/run_layer.luau): a `run` record for
 			-- the home window, which holds the runs this roster shows.
 			run = function(a: any, cwd: string?, item: string?)
+				Projects.runs_changed()
 				require("./lib/run_layer").act(a, cwd, item, {
 					send = function(payload: { [string]: any })
 						make_action(roster, "run" :: C.ActKind, nil, nil, payload)
@@ -5971,6 +5982,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "run-page" then
 		-- The project page's Commands card (lib/run_layer.luau page_card).
 		if type(value) == "string" then
+			Projects.runs_changed()
 			require("./lib/run_layer").page_act(value, {
 				send = function(payload: { [string]: any })
 					make_action(roster, "run" :: C.ActKind, nil, nil, payload)
@@ -6229,16 +6241,19 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- A layer's line or row (Projects.order): ⏎ on the cursor, or a tap on
 		-- a native table row. On a table click, match the rendered action too:
 		-- a newer provider answer may have changed the row under the pointer.
-		local id, expected = ui.cursor_file, nil
+		local id, expected: string? = ui.cursor_file, nil
 		if value ~= nil then
 			local size, first = string.match(value, "^(%d+):()")
 			if size == nil then return end
 			local last = (first :: number) + (tonumber(size) :: number) - 1
 			if last >= #value then return end
-			id, expected = string.sub(value, first, last), string.sub(value, last + 1)
+			id, expected = string.sub(value, first :: number, last), string.sub(value, last + 1)
 		end
-		for _, entry in Projects.order(ctx_of(roster)) do
+		local ctx = ctx_of(roster)
+		local order = if expected ~= nil then require("./lib/v_layer_cards").order(ui) else Projects.order(ctx)
+		for _, entry in order do
 			if id ~= nil and entry.file == id and entry.act ~= nil and (expected == nil or entry.act == expected) then
+				if (expected ~= nil or ui.pivot == "layer") and Projects.layer_action(ctx, id) ~= entry.act then break end
 				if value ~= nil and value ~= "" then
 					ui.cursor_file = id
 					ui.cursor.projects = nil
@@ -6318,7 +6333,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 					local now = roster.pivot_hold
 					if now == nil or now.n ~= n then return end
 					roster.pivot_hold = nil
-					if ui.pivot == "project" then queue_frame(roster, reveal_paths(roster), nil) end
+					if ui.pivot == "project" or ui.cursor_file ~= nil then queue_frame(roster, reveal_paths(roster), nil) end
 					pcall(function() roster.cx:render() end)
 				end)
 			elseif value == "project" then
@@ -6969,6 +6984,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if hold ~= nil and (page ~= nil or ui.view ~= "projects") then
 		roster.pivot_hold, hold = nil, nil
 	end
+	if page ~= nil or ui.view ~= "projects" then Projects.hide_layer(ui) end
 	local body = page or (if hold ~= nil then hold.body elseif ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx))
 	roster.body = body
 	table.insert(children, U.div("ar-body", { body }, "body"))
@@ -6997,9 +7013,10 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- cards by layer, once this render has given it its place.
 	local reveal = roster.layer_reveal
 	roster.layer_reveal = nil
-	local where = if reveal ~= nil and ui.view == "projects" and ui.pivot == "layer" then require("./lib/v_layer_cards").where[reveal] else nil
-	if where ~= nil then
-		queue_frame(roster, { "main.app.body.projects.inner." .. where .. ".l-" .. reveal }, nil, "start")
+	local path = if reveal ~= nil and page == nil and ui.view == "projects" and ui.pivot == "layer"
+		then require("./lib/v_layer_cards").card_path(ui, reveal) else nil
+	if path ~= nil then
+		queue_frame(roster, { path }, nil, "start")
 	end
 	local app = U.div(class, children, "app")
 	-- With no scrim, a tap on the content's empty room closes the open
@@ -7066,6 +7083,12 @@ tern.block.define("roster", {
 			end,
 			fixture = function() return if fixture.enabled then fixture.models else nil end,
 		}
+		-- A reopened pane can replace its block before the registry sees the close.
+		local old = rosters[pane]
+		if old ~= nil then
+			require("./lib/model_pick").unwatch((old :: any).mp_api)
+			require("./lib/health_layers").close(old.ui)
+		end
 		rosters[pane] = roster
 		-- Long pasted texts go to files in this user's own folder: learn its path now.
 		pcall(function()
@@ -7434,7 +7457,10 @@ tern.block.define("roster", {
 		end
 		-- The projects view's hidden cursor line shows, in sight, before a key
 		-- acts on it (lib/cursor_mark.luau).
-		if require("./lib/cursor_mark").key(roster.ui, command.act) then
+		-- A step with no layer cursor must pick a line rather than show one.
+		if require("./lib/cursor_mark").key(roster.ui, command.act)
+			and not (command.act == "step-card" and roster.ui.pivot == "layer"
+				and string.sub(roster.ui.cursor_file or "", 1, 6) ~= "layer:") then
 			queue_frame(roster, reveal_paths(roster), nil)
 			cx:render()
 			return true

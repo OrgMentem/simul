@@ -32,7 +32,7 @@
 -- `ui.picks` (one per pane). Item numbers count from the turn's first item
 -- (`stream.omitted` included), so a tap's id survives the turn growing. A
 -- fold's id is its first item's number; once the stream's window drops that
--- item, the fold keeps the id it had (`heads`), so an open fold stays open
+-- item, the fold keeps the id it had, so an open fold stays open
 -- while the turn runs on (user, 2026-11-09: "when i expand a quiet line in a
 -- working Simul card, it collapses when a new activity occurs").
 
@@ -99,11 +99,17 @@ end
 -- turn's last LIMIT.stream_items items, so each new item can drop the first
 -- stretch's first item; in the same turn, while its first item now was among
 -- its items then (or came right after them), it is the same stretch and keeps
--- its id. A turn with no known start keeps no id. Lost on a window reload, as
--- the scroll is.
-local heads: { [number]: { turn: number?, id: number, last: number } } = {}
+-- its id. A turn with no known start keeps no id. This history belongs to
+-- the roster that drew the stream, not to the agent pane alone.
+type Head = { turn: number?, id: number, last: number }
+local drawn_heads: { [C.Ui]: { [number]: Head } } = setmetatable({}, { __mode = "k" }) :: any
 
-local function head_id(pane: number, turn: number?, first: number, last: number, cut: boolean): number
+local function head_id(owner: C.Ui, pane: number, turn: number?, first: number, last: number, cut: boolean): number
+	local heads = drawn_heads[owner]
+	if heads == nil then
+		heads = {}
+		drawn_heads[owner] = heads
+	end
 	local h = heads[pane]
 	local same = h ~= nil and turn ~= nil and h.turn == turn
 	local id = if cut and same and h ~= nil and h.id < first and first <= h.last + 1 then h.id else first
@@ -374,14 +380,20 @@ end
 
 local function stream_nodes(ctx: C.ViewCtx, pane: number, cwd: string, stream: C.Stream, kit: Kit, working: boolean, blank: boolean): { any }
 	local items, offset, ui = stream.items, stream.omitted, ctx.ui
+	local owner = ctx.ui_root or ui
 	local groups = group(items, offset)
 	local kids: { any } = {}
 	for gi, g in groups do
 		local is_last = gi == #groups
 		-- Only the first stretch can have lost its first items.
-		local head = if gi == 1 and g.kind ~= "text" then head_id(pane, stream.started, g.first, g.idx[#g.idx], offset > 0) else g.first
-		if gi == 1 and g.kind == "text" then
-			heads[pane] = nil
+		local head = g.first
+		if gi == 1 then
+			if g.kind ~= "text" then
+				head = head_id(owner, pane, stream.started, g.first, g.idx[#g.idx], offset > 0)
+			else
+				local heads = drawn_heads[owner]
+				if heads ~= nil then heads[pane] = nil end
+			end
 		end
 		if g.kind == "text" then
 			local text, cut = cut_message(g.items[1].text or "")

@@ -2657,6 +2657,12 @@ export type ViewCtx = {
 	focus_others: { Other }?, -- roster-only totals; All leaves list identity intact
 	focus_counts: any?, -- lib/focus_counts.State; no contracts/model cycle
 	matched_projects: { [string]: { Agent } }?, -- nil means no search filter
+	-- Value versions for a roster's project projection and probe snapshot.
+	-- Contexts that supply their own data can leave these out.
+	projects_projection_rev: number?,
+	projects_probes_rev: number?,
+	projects_filtered_history: boolean?,
+	projects_full_layers: boolean?,
 	ui: Ui,
 	settings: Settings,
 	now: number,

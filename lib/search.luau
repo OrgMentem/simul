@@ -184,6 +184,7 @@ end
 -- Data refreshes prepare directory spheres; a change of engagement only
 -- rebuilds the pure projection, keeping Spheres.which out of every render.
 function Search.refresh(roster: any, past: any, layers: any, now: number, prepare: boolean?)
+	roster.projects_projection_rev = (roster.projects_projection_rev or 0) + 1
 	local list, ui = roster.list, roster.ui
 	local names = if roster.settings then roster.settings.display_names else nil
 	-- Assign names against all projects before focus can hide a conflicting

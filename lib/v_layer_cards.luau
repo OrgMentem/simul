@@ -15,27 +15,37 @@
 -- `head`, then one line per folder keyed by its folder (`f<hex>`) and
 -- `quiet`. A line runs the provider's tap or opens the project's page;
 -- a tap on a built-in's facts does its own act (git: the git block). The lines
--- are j/k stops (LayerCards.stops), ⏎ their tap; the quiet line is none.
+-- are j/k stops, ⏎ their tap; the quiet line is none.
 local C = require("./contracts")
 local Facts = require("./facts")
 local Shapes = require("./v_layer_shapes")
 local Columns = require("./v_layer_columns")
 local LayerViews = require("./layer_views")
+local Lines = require("./line_order")
 local U = require("./ui")
 
 local LayerCards = {}
--- The key of the band or column each layer's card went into at the last
--- render, so the roster can scroll a card into view while its sheet is open
--- (`main.app.body.projects.inner.<where>.l-<id>`).
-LayerCards.where = {} :: { [string]: string }
+-- A line j/k can move to: an agent (`pane`), a past session (`file`) or a
+-- layer line (`file` is its Shapes.stop_id). Tables reveal the table itself.
+-- `act` is the layer line's Enter action, nil when it has none.
+export type Entry = { pane: number?, file: string?, path: string, box: number, act: string? }
+type Navigation = { paths: { [string]: string }, order: { Entry } }
+local navigation: { [C.Ui]: Navigation } = setmetatable({}, { __mode = "k" }) :: any
+local NO_STOPS = table.freeze({} :: { Entry })
 
--- The j/k stops of the last render, card by card in the layers' order
--- (inside a card its lines as drawn, the quiet line none):
--- the cursor id (Shapes.stop_id), the node to reveal and the line's act
--- (nil: ⏎ does nothing).
--- A table's rows reveal the table, which keeps its selected row in view.
-export type Stop = { file: string, path: string, act: string? }
-LayerCards.stops = {} :: { Stop }
+function LayerCards.order(ui: C.Ui): { Entry }
+	local drawn = navigation[ui]
+	return if drawn ~= nil then drawn.order else NO_STOPS
+end
+
+function LayerCards.card_path(ui: C.Ui, id: string): string?
+	local drawn = navigation[ui]
+	return if drawn ~= nil then drawn.paths[id] else nil
+end
+
+function LayerCards.clear(ui: C.Ui)
+	navigation[ui] = nil
+end
 
 -- One row of the table: a folder, the name its tile and label come from,
 -- what a tap on its name does (`page`: the project's page), its sphere while
@@ -52,7 +62,7 @@ type CardStop = { file: string, act: string?, suffix: string }
 -- A folder's line: its tile, then its name (a tap opens the project's
 -- page) and its facts in the card's columns (lib/v_layer_columns.luau).
 -- The rest of the line does the cell's own act, or nothing.
-local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }, spec: Columns.Spec): (any, number)
+local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }, spec: Columns.Spec): any
 	local label = C.project_label(ctx.settings, row.name)
 	local kids: { any } = {}
 	local tile = U.tile(row.name, ctx.logos, label, ctx.settings)
@@ -73,9 +83,9 @@ local function line(row: Row, col: Facts.Column, cell: Facts.Cell, ctx: C.ViewCt
 	local items = Shapes.items(col, row.cwd, cell, ctx.ui)
 	local act = cell.act
 	local node = U.el("div", { class = "ar-prow ar-lline" .. (if cursor then " is-cursor" else "") .. (if act == nil then " is-still" else "") .. Shapes.mac(act, if cell.tap then cell.tap.kind else nil), key = if #items > 0 then "row" else Shapes.folder_key(row.cwd), title = cell.title, actions = if act ~= nil then { click = act } else nil }, kids)
-	if #items == 0 then return node, HEIGHT.line end
+	if #items == 0 then return node end
 	table.insert(items, 1, node)
-	return U.div("ar-lblock", items, Shapes.folder_key(row.cwd)), HEIGHT.line + (#items - 1) * HEIGHT.item
+	return U.div("ar-lblock", items, Shapes.folder_key(row.cwd))
 end
 
 -- The quiet folders: a count, then their names. A tap shows them as lines
@@ -90,7 +100,19 @@ local function quiet_line(rows: { Row }, ctx: C.ViewCtx, id: string, open: boole
 	})
 end
 
-local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): (any?, number, { CardStop })
+type Run = { name: string?, lines: { Facts.Line }, table_key: string? }
+type CardPlan = {
+	col: Facts.Column,
+	by: { [string]: Row },
+	lines: { Facts.Line },
+	shape: string,
+	quiet: { Row },
+	quiet_open: boolean,
+	runs: { Run },
+	stops: { CardStop },
+}
+
+local function plan_card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx): CardPlan?
 	local by: { [string]: Row } = {}
 	local order: { string } = {}
 	local groups: { string } = {}
@@ -122,33 +144,9 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 		end)
 	end
 	local lines = Facts.lines(col, order)
-	if #lines == 0 then return nil, 0, {} end
-	local available = Shapes.available(col)
-	local view = LayerViews.view(ctx.ui, col, available)
-	-- A stacked bar names the parts in a legend below the title and actions.
-	-- Other bars name the picked fact in the title.
-	local bar = if view.shape == "bars" then Shapes.bar_col(col) else nil
-	local legend = if bar ~= nil then Shapes.legend(col) else nil
-	local label = col.label .. (if bar ~= nil and legend == nil then " · " .. bar.label else "")
-	-- The lines in the card's own order (lib/line_order.luau), named by the
-	-- chip at the head's end that opens that order's list.
-	local Lines = require("./line_order")
+	if #lines == 0 then return nil end
+	local view = LayerViews.view(ctx.ui, col, Shapes.available(col))
 	lines = Lines.apply(ctx.ui, col, lines, view.shape)
-	-- One set of columns for all the card's lines.
-	local spec = if view.shape == "list" then Columns.spec(col, lines, function(cwd: string): string
-		return C.project_label(ctx.settings, by[cwd].name)
-	end) else nil
-	local head_kids: { any } = {
-		U.el("span", { class = "ar-ptile is-repos" }, { U.icon(col.icon) }),
-		U.el("span", { class = "ar-pname", text = label, title = label, key = "name" }),
-		U.text("ar-pstate", tostring(#lines), "n"),
-		U.div("ar-fill", {}, "fill"),
-	}
-	for _, node in Lines.head(ctx, col, view.shape) do table.insert(head_kids, node) end
-	local kids: { any } = { U.div("ar-phead is-static", head_kids, "head") }
-	local head_acts = Shapes.actions(col, nil, nil, col.actions)
-	if head_acts ~= nil then table.insert(kids, head_acts) end
-	if legend ~= nil then table.insert(kids, legend) end
 	local quiet: { Row } = {}
 	local hushed: { Facts.Line } = {}
 	local loud: { Facts.Line } = {}
@@ -170,17 +168,8 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	if quiet_open then
 		for _, l in hushed do table.insert(loud, l) end
 	end
-	local height = HEIGHT.head + HEIGHT.gap + (if legend ~= nil then HEIGHT.legend else 0)
-	if head_acts ~= nil then height += HEIGHT.line end
-	local stops: { CardStop } = {}
-	-- A table or bars card's totals, once above any sphere group.
-	local totals = if view.shape ~= "list" then Shapes.stats(col) else nil
-	if totals ~= nil then
-		table.insert(kids, totals)
-		height += 90
-	end
 	-- Keep the layer's sort within each display sphere. Draw Other last.
-	local runs: { { name: string?, lines: { Facts.Line } } } = {}
+	local runs: { Run } = {}
 	if grouped then
 		local by_group: { [string]: { Facts.Line } } = {}
 		for _, l in loud do
@@ -198,9 +187,74 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 	else
 		table.insert(runs, { name = nil, lines = loud })
 	end
-	local table_spec = if view.shape == "table" then Shapes.table_spec(col) else nil
+	local stops: { CardStop } = {}
 	for _, run in runs do
-		local table_key = if table_spec == nil then nil elseif run.name == nil then "table" else "table-" .. run.name
+		run.table_key = if view.shape ~= "table" then nil elseif run.name == nil then "table" else "table-" .. run.name
+		for _, l in run.lines do
+			table.insert(stops, {
+				file = Shapes.stop_id(col.id, l.cwd),
+				act = l.cell.act,
+				suffix = "." .. (run.table_key or Shapes.folder_key(l.cwd)),
+			})
+		end
+	end
+	return { col = col, by = by, lines = lines, shape = view.shape, quiet = quiet, quiet_open = quiet_open, runs = runs, stops = stops }
+end
+
+local function height_of(plan: CardPlan, ui: C.Ui): number
+	local col, shape = plan.col, plan.shape
+	local height = HEIGHT.head + HEIGHT.gap
+	local bar = if shape == "bars" then Shapes.bar_col(col) else nil
+	if bar ~= nil and bar.stack ~= nil then height += HEIGHT.legend end
+	for _, action in col.actions or {} do
+		if action.kind ~= "refresh" or col.refresh ~= nil then
+			height += HEIGHT.line
+			break
+		end
+	end
+	if shape ~= "list" and col.totals ~= nil and #col.totals > 0 then height += 90 end
+	for _, run in plan.runs do
+		if run.name ~= nil then height += HEIGHT.group end
+		height += #run.lines * HEIGHT.line
+		if shape == "list" then
+			for _, l in run.lines do
+				local items = l.cell.items
+				if items == nil or #items == 0 then continue end
+				local count, more = Shapes.visible_items(col.id, l.cwd, #items, ui)
+				height += (count + (if more ~= nil then 1 else 0)) * HEIGHT.item
+			end
+		elseif shape == "table" then
+			height += 30
+		end
+	end
+	if #plan.quiet > 0 then height += HEIGHT.line end
+	return height
+end
+
+local function card(plan: CardPlan, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): any
+	local col, by, shape = plan.col, plan.by, plan.shape
+	local bar = if shape == "bars" then Shapes.bar_col(col) else nil
+	local legend = if bar ~= nil then Shapes.legend(col) else nil
+	local label = col.label .. (if bar ~= nil and legend == nil then " · " .. bar.label else "")
+	local spec = if shape == "list" then Columns.spec(col, plan.lines, function(cwd: string): string
+		return C.project_label(ctx.settings, by[cwd].name)
+	end) else nil
+	local head_kids: { any } = {
+		U.el("span", { class = "ar-ptile is-repos" }, { U.icon(col.icon) }),
+		U.el("span", { class = "ar-pname", text = label, title = label, key = "name" }),
+		U.text("ar-pstate", tostring(#plan.lines), "n"),
+		U.div("ar-fill", {}, "fill"),
+	}
+	for _, node in Lines.head(ctx, col, shape) do table.insert(head_kids, node) end
+	local kids: { any } = { U.div("ar-phead is-static", head_kids, "head") }
+	local head_acts = Shapes.actions(col, nil, nil, col.actions)
+	if head_acts ~= nil then table.insert(kids, head_acts) end
+	if legend ~= nil then table.insert(kids, legend) end
+	-- Table and bar totals appear once, before any sphere groups.
+	local totals = if shape ~= "list" then Shapes.stats(col) else nil
+	if totals ~= nil then table.insert(kids, totals) end
+	local table_spec = if shape == "table" then Shapes.table_spec(col) else nil
+	for _, run in plan.runs do
 		if run.name ~= nil then
 			local g = run.name :: string
 			local note = if col.notes ~= nil then col.notes[g] else nil
@@ -208,27 +262,19 @@ local function card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx, bit_nodes:
 				U.text("ar-lsphere-n", if g == "" then "Other" else g, "n"),
 				if note ~= nil then U.el("span", { class = "ar-lsphere-w", key = "w", text = note, title = note }) else nil,
 			}, "g-" .. g))
-			height += HEIGHT.group
 		end
-		for _, l in run.lines do
-			table.insert(stops, { file = Shapes.stop_id(col.id, l.cwd), act = l.cell.act, suffix = "." .. (table_key or Shapes.folder_key(l.cwd)) })
-		end
-		if view.shape == "list" then
+		if shape == "list" then
 			for _, l in run.lines do
-				local node, h = line(by[l.cwd], col, l.cell, ctx, bit_nodes, spec :: Columns.Spec)
-				table.insert(kids, node)
-				height += h
+				table.insert(kids, line(by[l.cwd], col, l.cell, ctx, bit_nodes, spec :: Columns.Spec))
 			end
 		else
-			for _, node in Shapes.body(view.shape, col, run.lines, by :: any, ctx, table_spec, table_key) do table.insert(kids, node) end
-			height += #run.lines * HEIGHT.line + (if view.shape == "table" then 30 else 0)
+			for _, node in Shapes.body(shape, col, run.lines, by :: any, ctx, table_spec, run.table_key) do table.insert(kids, node) end
 		end
 	end
-	if #quiet > 0 then
-		table.insert(kids, quiet_line(quiet, ctx, col.id, quiet_open))
-		height += HEIGHT.line
+	if #plan.quiet > 0 then
+		table.insert(kids, quiet_line(plan.quiet, ctx, col.id, plan.quiet_open))
 	end
-	return U.div("ar-pbox ar-lcard is-" .. view.shape, kids, "l-" .. col.id), height, stops
+	return U.div("ar-pbox ar-lcard is-" .. shape, kids, "l-" .. col.id)
 end
 
 -- Tern's el has no inline style, and order ignores typed attr() and calc().
@@ -271,41 +317,55 @@ end
 -- when no layer is on or no folder has facts. `columns`: Projects.COLUMNS.
 -- Cards go in the layers' order (lib/layer_views.luau), each into the
 -- shortest column so far; a narrow pane dissolves the columns.
-function LayerCards.render(ctx: C.ViewCtx, cols: { Facts.Column }, rows: { Row }, columns: number, bit_nodes: (Facts.Cell) -> { any }): { any }?
-	local cards: { { node: any, height: number, id: string, stops: { CardStop } } } = {}
-	LayerCards.where = {}
-	LayerCards.stops = {}
+function LayerCards.render(ctx: C.ViewCtx, cols: { Facts.Column }, rows: { Row }, columns: number, bit_nodes: (Facts.Cell) -> { any }, drawn: boolean?): ({ any }?, { Entry })
+	local cards: { CardPlan } = {}
+	local owner = ctx.ui_root or ctx.ui
 	for _, col in cols do
-		local node, height, stops = card(col, rows, ctx, bit_nodes)
-		if node ~= nil then
-			node.p.class ..= LayerCards.order_class(#cards + 1)
-			table.insert(cards, { node = node, height = height, id = col.id, stops = stops })
-		end
+		local plan = plan_card(col, rows, ctx)
+		if plan ~= nil then table.insert(cards, plan) end
 	end
-	if #cards == 0 then return nil end
-	local out = LayerCards.grid(#cards, columns, function(stacks, first, last)
+	if #cards == 0 then
+		if drawn ~= false then LayerCards.clear(owner) end
+		return nil, NO_STOPS
+	end
+	local paths: { [string]: string }? = if drawn ~= false then {} else nil
+	local order: { Entry } = {}
+	local function fill(stacks: { { any } }?, first: number, last: number)
 		local heights: { number } = table.create(columns, 0)
 		local prefix = LayerCards.band_prefix(first)
+		local card_paths = paths
 		for i = first, last do
-			local c = cards[i]
+			local plan = cards[i]
+			local height = height_of(plan, ctx.ui)
 			local k = 1
 			for j = 2, columns do
 				if heights[j] < heights[k] then k = j end
 			end
-			table.insert(stacks[k], c.node)
-			heights[k] += c.height
-			LayerCards.where[c.id] = prefix .. "c" .. tostring(k)
-		end
-	end)
-	-- j/k go card by card in the layers' order, as project cards go and as
-	-- a narrow pane shows them, each line at its card's place.
-	for _, c in cards do
-		local where = LayerCards.where[c.id]
-		for _, s in c.stops do
-			table.insert(LayerCards.stops, { file = s.file, act = s.act, path = "main.app.body.projects.inner." .. where .. ".l-" .. c.id .. s.suffix })
+			if stacks ~= nil then
+				local node = card(plan, ctx, bit_nodes)
+				node.p.class ..= LayerCards.order_class(i)
+				table.insert(stacks[k], node)
+			end
+			heights[k] += height
+			local path = "main.app.body.projects.inner." .. prefix .. "c" .. tostring(k) .. ".l-" .. plan.col.id
+			if card_paths ~= nil then card_paths[plan.col.id] = path end
+			-- This is the reading order on a narrow pane, card by card.
+			for _, s in plan.stops do
+				table.insert(order, { file = s.file, act = s.act, box = 0, path = path .. s.suffix })
+			end
 		end
 	end
-	return out
+	local out = nil
+	if paths ~= nil then
+		out = LayerCards.grid(#cards, columns, fill)
+		navigation[owner] = { paths = paths, order = order }
+	else
+		for first = 1, #cards, LayerCards.BAND do
+			fill(nil, first, math.min(first + LayerCards.BAND - 1, #cards))
+		end
+	end
+	table.freeze(order)
+	return out, order
 end
 
 return LayerCards

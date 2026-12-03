@@ -1127,6 +1127,21 @@ do
 	body = Fake.by_key(open_card_of(c), "body")
 	check("stream: a new turn's fold does not take that id", Fake.by_key(body, "g4") ~= nil and Fake.by_key(Fake.by_key(body, "g4"), "in") == nil)
 	c.detail.stream.started = NOW - 60
+	-- Another roster can draw an older snapshot of the same pane. Its
+	-- leading message must not clear this roster's open fold.
+	local a, b = open_ctx(), open_ctx()
+	a.detail.stream.omitted = 2
+	table.remove(a.detail.stream.items, 1)
+	table.remove(a.detail.stream.items, 1)
+	Stream.toggle(a.ui, "105:f3")
+	open_card_of(a)
+	b.detail.stream.items = { { k = "text", text = "Another roster still shows only this message." } }
+	open_card_of(b)
+	a.detail.stream.omitted = 3
+	table.remove(a.detail.stream.items, 1)
+	local folded = Fake.by_key(open_card_of(a), "g3")
+	check("stream: another roster cannot close an open fold when its first item drops",
+		folded ~= nil and Fake.by_key(folded, "in") ~= nil)
 	local alone = open_ctx()
 	alone.detail.stream.items = { { k = "think", title = "Plan", text = "**Plan**\n\nRead the file first." } }
 	Stream.toggle(alone.ui, "105:t1")

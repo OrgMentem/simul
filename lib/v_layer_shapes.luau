@@ -230,10 +230,18 @@ end
 
 -- The pivots share expansion within one roster, but never between rosters.
 local expanded: { [any]: { [string]: boolean } } = setmetatable({}, { __mode = "k" }) :: any
+local expansion_revs: { [any]: number } = setmetatable({}, { __mode = "k" })
+
+function Shapes.expansion_rev(ui_state: any): number
+	return expansion_revs[ui_state] or 0
+end
 function Shapes.expand(ui_state: any, key: string)
 	local open = expanded[ui_state]
 	if open == nil then open = {}; expanded[ui_state] = open end
-	open[key] = true
+	if not open[key] then
+		open[key] = true
+		expansion_revs[ui_state] = Shapes.expansion_rev(ui_state) + 1
+	end
 end
 
 -- A disclosure that closes again (a layer card's quiet line).
@@ -241,6 +249,7 @@ function Shapes.toggle(ui_state: any, key: string)
 	local open = expanded[ui_state]
 	if open == nil then open = {}; expanded[ui_state] = open end
 	open[key] = if open[key] then nil else true
+	expansion_revs[ui_state] = Shapes.expansion_rev(ui_state) + 1
 end
 
 function Shapes.is_open(ui_state: any, key: string): boolean

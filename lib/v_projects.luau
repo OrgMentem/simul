@@ -64,6 +64,7 @@
 -- Grouped paths insert `g-<sphere>.body.cols` before a project's column.
 -- `g--` names the Other group.
 
+local Archive = require("./archive")
 local C = require("./contracts")
 local Marks = require("./v_marks")
 local Carousel = require("./carousel")
@@ -71,6 +72,7 @@ local Card = require("./v_card")
 local Model = require("./model")
 local Menus = require("./menus")
 local U = require("./ui")
+local Kv = require("./kv")
 local Layers = require("./layers")
 local Facts = require("./facts")
 local LayerCards = require("./v_layer_cards")
@@ -79,6 +81,7 @@ local LayerViews = require("./layer_views")
 local Sources = require("./layer_sources")
 
 local Page = require("./v_page")
+local Past = require("./past")
 local Search = require("./search")
 local Spheres = require("./spheres")
 local SphereView = require("./v_spheres_edit")
@@ -656,28 +659,34 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 	if list == nil then
 		return {}, table.create(Projects.COLUMNS, 0)
 	end
+	local layer_pivot = ctx.ui.pivot == "layer"
 	local rank: { [C.Agent]: number } = {}
-	local n = 0
-	for _, lane in C.LANES do
-		for _, agent in Model.lane(list, lane) do
-			n += 1
-			rank[agent] = n
+	if not layer_pivot then
+		local n = 0
+		for _, lane in C.LANES do
+			for _, agent in Model.lane(list, lane) do
+				n += 1
+				rank[agent] = n
+			end
 		end
 	end
 	local boxes: { Box } = {}
 	for i, project in Model.projects(list, ctx.now, ctx.repo_projects) do
 		local matched = matched_rows(ctx, project)
 		if matched == nil then continue end
-		local rows = table.clone(matched)
-		table.sort(rows, function(a: C.Agent, b: C.Agent): boolean
-			return (rank[a] or math.huge) < (rank[b] or math.huge)
-		end)
+		local rows = matched
+		if not layer_pivot then
+			rows = table.clone(matched)
+			table.sort(rows, function(a: C.Agent, b: C.Agent): boolean
+				return (rank[a] or math.huge) < (rank[b] or math.huge)
+			end)
+		end
 		table.insert(boxes, { index = i, ord = 0, project = project, rows = rows, col = 1 })
 	end
 	-- The view menu's sort (lib/project_sort.luau), for cards by project.
 	-- Cards by layer keep the order before it under their own line orders
 	-- (lib/line_order.luau), except Project order, which asks for it.
-	if ctx.ui.pivot ~= "layer" or sorted then require("./project_sort").apply(boxes, ctx) end
+	if not layer_pivot or sorted then require("./project_sort").apply(boxes, ctx) end
 	-- A pinned project's card comes first (its page's switch, `settings.pins`);
 	-- the rest, and the pinned ones among themselves, keep their order.
 	local pins = ctx.settings.pins
@@ -716,6 +725,8 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 			end
 		end
 	end
+	-- Layer cards only use project order, not the project cards' positions.
+	if layer_pivot then return boxes, {} end
 	-- Columns and ordinals restart in each sphere: its grid is its own, and
 	-- projects.css orders a narrow layout by the card's ordinal.
 	local heights: { number } = table.create(Projects.COLUMNS, 0)
@@ -1203,11 +1214,85 @@ function Projects.pivot(ctx: C.ViewCtx): string
 	return if ctx.ui.pivot == "layer" then "layer" else "project"
 end
 
+-- Only the roster supplies a revision for its project projection.
+local VIEW_FIELDS = { "layers", "layers_off", "layer_order", "layer_views", "vm_lines", "vm_sort", "vm_sort_rev", "run_open" }
+type LayerMemo = {
+	now: number,
+	gen: string,
+	rev: number,
+	window: string,
+	spheres_file: string?,
+	projection_rev: number?,
+	probes_rev: number?,
+	filtered_history: boolean?,
+	full_layers: boolean?,
+	past_rev: number,
+	archive_rev: number,
+	view: { [string]: any },
+	pins: any?,
+	budget: number?,
+	layers_rev: number,
+	runs_rev: number,
+	expansion_rev: number,
+	grouped: boolean,
+	columns: number,
+	band: number,
+	recent_s: number,
+	order: { LayerCards.Entry },
+}
+local layer_memo: { [C.Ui]: LayerMemo } = setmetatable({}, { __mode = "k" }) :: any
+local NO_LAYER_STOPS = table.freeze({} :: { LayerCards.Entry })
+local runs_rev = 0
+
+function Projects.runs_changed()
+	runs_rev += 1
+end
+
+local function copy_choice(value: any): any
+	if type(value) ~= "table" then return value end
+	local out = {}
+	for k, v in value do out[k] = copy_choice(v) end
+	return out
+end
+
+local function remember_order(ctx: C.ViewCtx, list: C.List, order: { LayerCards.Entry })
+	if ctx.projects_projection_rev == nil then return end
+	local view = {}
+	for _, key in VIEW_FIELDS do view[key] = copy_choice((ctx.ui :: any)[key]) end
+	layer_memo[ctx.ui_root or ctx.ui] = {
+		now = ctx.now, gen = list.gen, rev = list.rev, window = list.window, spheres_file = list.focus_spheres_file,
+		projection_rev = ctx.projects_projection_rev, probes_rev = ctx.projects_probes_rev,
+		filtered_history = ctx.projects_filtered_history, past_rev = Past.rev(), archive_rev = Archive.revision(),
+		full_layers = ctx.projects_full_layers,
+		view = view, pins = copy_choice(ctx.settings.pins), budget = C.budget(ctx.settings),
+		layers_rev = Layers.rev(), runs_rev = runs_rev, expansion_rev = Shapes.expansion_rev(ctx.ui),
+		grouped = Projects.GROUP_BY_SPHERE, columns = Projects.COLUMNS, band = LayerCards.BAND, recent_s = Layers.RECENT_S,
+		order = order,
+	}
+end
+
+local function same_order_inputs(ctx: C.ViewCtx, list: C.List, memo: LayerMemo): boolean
+	if memo.now ~= ctx.now or memo.gen ~= list.gen or memo.rev ~= list.rev or memo.window ~= list.window
+		or memo.spheres_file ~= list.focus_spheres_file or memo.projection_rev ~= ctx.projects_projection_rev
+		or memo.probes_rev ~= ctx.projects_probes_rev or memo.filtered_history ~= ctx.projects_filtered_history
+		or memo.full_layers ~= ctx.projects_full_layers
+		or memo.past_rev ~= Past.rev() or memo.archive_rev ~= Archive.revision()
+		or memo.layers_rev ~= Layers.rev() or memo.runs_rev ~= runs_rev or memo.expansion_rev ~= Shapes.expansion_rev(ctx.ui)
+		or memo.grouped ~= Projects.GROUP_BY_SPHERE or memo.columns ~= Projects.COLUMNS or memo.band ~= LayerCards.BAND
+		or memo.recent_s ~= Layers.RECENT_S or memo.budget ~= C.budget(ctx.settings)
+		or not Kv.equal(memo.pins, ctx.settings.pins) then return false end
+	for _, key in VIEW_FIELDS do
+		if not Kv.equal(memo.view[key], (ctx.ui :: any)[key]) then return false end
+	end
+	return true
+end
+
 -- Cards by layer use the same projects, search, pins and spheres as cards by project.
-local function layer_render(ctx: C.ViewCtx): any
+local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.Entry })
 	local list = ctx.list
 	if list == nil then
-		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true)
+		if drawn then LayerCards.clear(ctx.ui_root or ctx.ui) end
+		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true), NO_LAYER_STOPS
 	end
 	local rows: { LayerCards.Row } = {}
 	local shown: { [string]: boolean } = {}
@@ -1238,24 +1323,32 @@ local function layer_render(ctx: C.ViewCtx): any
 			table.insert(rows, { cwd = cwd, name = box.project.name, page = "page-open=" .. box.project.name, group = group, sorted = if sorted ~= nil then sorted[box.project.name] else nil })
 		end
 	end
-	local children = LayerCards.render(ctx, cols, rows, Projects.COLUMNS, bit_nodes)
+	local children, order = LayerCards.render(ctx, cols, rows, Projects.COLUMNS, bit_nodes, drawn)
+	remember_order(ctx, list, order)
+	if not drawn then return nil, order end
 	if children == nil then
 		local text = if #cols == 0 then "No layer is on" elseif #boxes == 0 and Search.active(ctx.ui) then "No matching projects" else "No layer has facts about these projects"
-		return U.keep_scroll("ar-projects is-layers", { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }, "projects", ctx.ui.search_open == true)
+		return U.keep_scroll("ar-projects is-layers", { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }, "projects", ctx.ui.search_open == true), order
 	end
-	return U.keep_scroll("ar-projects is-layers", children, "projects", ctx.ui.search_open == true)
+	return U.keep_scroll("ar-projects is-layers", children, "projects", ctx.ui.search_open == true), order
 end
 
 function Projects.render(ctx: C.ViewCtx): any
 	columns_ctx = nil
 	local edit = SphereView.mode.get(ctx.ui)
+	if edit or Projects.pivot(ctx) ~= "layer" then
+		LayerCards.clear(ctx.ui_root or ctx.ui)
+	end
 	if edit then
 		local function sort(boxes: { any })
 			require("./project_sort").apply(boxes, ctx)
 		end
 		return SphereView.board(edit, ctx, project_head(ctx, edit), sort)
 	end
-	if Projects.pivot(ctx) == "layer" then return layer_render(ctx) end
+	if Projects.pivot(ctx) == "layer" then
+		local body = layer_render(ctx, true)
+		return body
+	end
 	local list = ctx.list
 	local boxes, heights = layout(ctx)
 	if grouped(ctx) and list ~= nil then
@@ -1279,24 +1372,30 @@ function Projects.render(ctx: C.ViewCtx): any
 	return project_view(ctx, "ar-projects", children)
 end
 
--- A line j/k can move to, with its node path, so roster.luau can reveal the
--- cursor, and its card: an agent's (`pane`), a past session's (`file`) or a
--- layer stop (`file` its Shapes.stop_id, `act` what ⏎ does, nil for nothing).
-export type Entry = { pane: number?, file: string?, path: string, box: number, act: string? }
+-- A page or the Agents view replaced the project body without rendering it.
+function Projects.hide_layer(ui: C.Ui)
+	LayerCards.clear(ui)
+end
+
+export type Entry = LayerCards.Entry
 
 -- The lines in reading order. Cards by project: each card's sections in
 -- the layers' order (its agents, its layers' rows, its last closed
 -- session); a folded card has none. Cards by layer: each card's lines as
--- LayerCards.render placed them (LayerCards.stops).
+-- the roster last drew them, unless an input changed in the meantime.
 function Projects.order(ctx: C.ViewCtx): { Entry }
-	local out: { Entry } = {}
 	if Projects.pivot(ctx) == "layer" then
-		layer_render(ctx)
-		for _, s in LayerCards.stops do
-			table.insert(out, { file = s.file, path = s.path, box = 0, act = s.act })
-		end
-		return out
+		local list = ctx.list
+		if list == nil then return NO_LAYER_STOPS end
+		local memo = if ctx.projects_projection_rev ~= nil then layer_memo[ctx.ui_root or ctx.ui] else nil
+		if memo ~= nil and same_order_inputs(ctx, list, memo) then return memo.order end
+		columns_ctx = nil
+		-- A missed cache still serves the key now. Do not publish the
+		-- computed paths as targets for taps from the previous body.
+		local _, order = layer_render(ctx, false)
+		return order
 	end
+	local out: { Entry } = {}
 	local boxes = layout(ctx)
 	for _, box in boxes do
 		if box.group == "" and box.project.repo and not Search.active(ctx.ui) and (ctx.ui :: any).sph_repos_grid ~= true then continue end
@@ -1324,6 +1423,22 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 		end
 	end
 	return out
+end
+
+-- A layer row can outlive the facts that drew it. Check the current cell
+-- before acting, without laying out cards or replacing the drawn stops.
+function Projects.layer_action(ctx: C.ViewCtx, stop: string): string?
+	local list = ctx.list
+	if list == nil or ctx.ui.view ~= "projects" or SphereView.mode.get(ctx.ui) ~= nil then return nil end
+	local layer, cwd = string.match(stop, "^layer:([^:]+):(.+)$")
+	if layer == nil or cwd == nil then return nil end
+	local col = column(ctx, layer)
+	local cell = if col ~= nil then col.cells[cwd] else nil
+	if cell == nil or cell.act == nil or (cell.quiet and not Shapes.is_open(ctx.ui, "quiet:" .. layer)) then return nil end
+	for _, project in Model.projects(list, ctx.now, ctx.repo_projects) do
+		if project.cwd == cwd and project.name ~= "" and matched_rows(ctx, project) ~= nil then return cell.act end
+	end
+	return nil
 end
 
 -- Focus can arrive after the card moved or disappeared. Only accept a

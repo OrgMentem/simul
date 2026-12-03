@@ -576,6 +576,9 @@ function Page.poll(roster: any): boolean
 	end
 	local sig = table.concat(parts, "|")
 	roster.probes = map
+	-- The display signature omits probe details the layer can use for stops.
+	-- Give each acquired snapshot a new version for that cache.
+	roster.probes_rev = (roster.probes_rev or 0) + 1
 	-- A removal's ask holds only while the probe still offers that leftover: a
 	-- later probe that lists the path again is a leftover to ask about anew,
 	-- not the one the first tap was for.

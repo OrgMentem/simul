@@ -1408,6 +1408,69 @@ do
 	check("Find matches no project", Fake.text(Fake.by_key(tree(ctx), "empty")) == "No matching projects")
 end
 
+do
+	local function layer_ctx(name: string): C.ViewCtx
+		local ctx = ctx_of(list_of({ agent(101, "idle", name) }))
+		ctx.projects_projection_rev, ctx.projects_probes_rev = 1, 1
+		ctx.ui.pivot = "layer"
+		ctx.ui.layers = { git = true }
+		ctx.ui.layers_off = { agents = true }
+		ctx.ui.layer_views = { git = { shape = "list" } }
+		ctx.layers = { git = { ["/work/" .. name] = { b = "topic", def = false, d = 1, a = 0, t = NOW } }, forge = {}, repos = {}, providers = {}, have = {} }
+		return ctx
+	end
+	local a, b = layer_ctx("alpha"), layer_ctx("beta")
+	local last = tree(a)
+	tree(b)
+	local draws = 0
+	local ui = table.clone(Fake.ui)
+	ui.el = function(...)
+		draws += 1
+		return Fake.ui.el(...)
+	end
+	U.use(ui)
+	local order = Projects.order(table.clone(a)) -- The key hook builds a new context.
+	U.use(Fake.ui)
+	check("layer navigation: j/k builds no view nodes", draws == 0, tostring(draws))
+	local row = if order[1] ~= nil then Fake.path(last, order[1].path) else nil
+	check("layer navigation: each roster keeps the line it drew through another roster's render",
+		#order == 1 and order[1].file == "layer:git:/work/alpha" and row ~= nil and Fake.act(row) == "git=/work/alpha")
+	local list = a.list :: C.List
+	local removed = table.remove(list.agents, 1) :: C.Agent
+	list.rev += 1
+	check("layer navigation: a new revision on the same list removes its stale stop", #Projects.order(a) == 0)
+	table.insert(list.agents, removed)
+	list.rev += 1
+	U.use(ui)
+	local refreshed = Projects.order(a)
+	U.use(Fake.ui)
+	check("layer navigation: the next revision restores its current stop", #refreshed == 1 and refreshed[1].path == order[1].path)
+	check("layer navigation: a cache miss computes new stops without building view nodes", draws == 0, tostring(draws))
+	local layers = a.ui.layers :: { [string]: boolean }
+	layers.git = false
+	check("layer navigation: changing a chip in place invalidates the old stops before a draw", #Projects.order(a) == 0)
+	check("layer navigation: computing new stops does not replace the paths of the drawn card",
+		require("../lib/v_layer_cards").card_path(a.ui, "git") == "main.app.body.projects.inner.c1.l-git")
+	a.list = nil
+	tree(a)
+	check("layer navigation: a loading render removes the old stops", #Projects.order(a) == 0)
+end
+
+do
+	local a, b = needs(101, "alpha", 1, 30), needs(102, "beta", 1, 30)
+	local ctx = ctx_of(list_of({ a, b }))
+	ctx.ui.pivot = "layer"
+	tree(ctx)
+	check("layer navigation: the standalone fixture starts with both rows", #Projects.order(ctx) == 2)
+	local old = ctx.list :: C.List
+	local replacement = list_of({ a })
+	replacement.gen, replacement.rev, replacement.window = old.gen, old.rev, old.window
+	ctx.list = replacement
+	local order = Projects.order(ctx)
+	check("layer navigation: a standalone replacement list cannot reuse stale stops",
+		#order == 1 and order[1].file == "layer:agents:/work/alpha")
+end
+
 -- A list card's lines share columns: a project without a fact keeps that
 -- fact's column, empty, at the same width, so the next fact stays under its
 -- own column.

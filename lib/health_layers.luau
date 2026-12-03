@@ -20,6 +20,7 @@
 -- This module cannot require lib/layer_sources.luau (that module requires
 -- this one), so its sources and facts are plain tables of the shapes there.
 local Checks = require("./checks")
+local C = require("./contracts")
 local Model = require("./model")
 local Page = require("./v_page")
 local Probe = require("./probe")
@@ -32,12 +33,10 @@ local HealthLayers = {}
 HealthLayers.STALE_S = 86400
 -- A folder is asked for again after this long if no probe came.
 HealthLayers.ASK_AGAIN_S = 600
--- Folders asked for at once. The host queues at most 16 probes and clears
--- the whole request map when it reads it, so a batch goes only when the
--- last one has landed, and 8 leave room for the page's. BATCH_S: when a
--- batch counts as lost (a host restart); longer than 8 of the host's
--- longest probes (about 90 s each), so the host's queue is empty by then.
-HealthLayers.ASK_MAX = 8
+-- The rosters take turns using one batch. Do not refill it one slot at a
+-- time: project pages can fill the rest of the host's 16-slot queue.
+-- BATCH_S lets a batch that never returns count as lost.
+HealthLayers.ASK_MAX = 4
 HealthLayers.BATCH_S = 900
 -- A card folder stays a candidate this long after a roster last drew it
 -- (each roster draws its own folders; one VM may hold several rosters).
@@ -55,76 +54,148 @@ function HealthLayers.probe_of(probes: { [string]: any }?, cwd: string): any
 	return if probes ~= nil then probes[key(cwd)] else nil
 end
 
--- The card folders the Health or Context answers drew (each roster's
--- view, its filtered list), by key, with when; the folders a refresh asked
--- for, in order; the batch on its way, and when each folder was last asked
--- for.
-local seen: { [string]: number } = {}
+type Schedule = {
+	id: number,
+	seen: { [string]: number },
+	asked: { [string]: number },
+	refreshing: { [string]: boolean },
+	ticket: number?,
+	waited_at: number?,
+}
+local schedules: { [C.Ui]: Schedule } = setmetatable({}, { __mode = "k" }) :: any
+local next_owner = 0
+-- Explicit requests belong to the transport, not their owner. The first
+-- polling roster can send every queued refresh in one batch.
 local queued: { string } = {}
-local inflight: { [string]: number } = {}
-local asked: { [string]: number } = {}
+local refreshing: { [string]: boolean } = {}
+local sent: { [string]: number } = {}
+local batch_owner: number? = nil
+local ticket = 0
+-- A roster normally asks once a second. Do not give priority to one that
+-- cannot poll (for example, after it closed or became excess).
+local WAITER_S = 2
 
-local function remember(cwds: { string }, now: number)
+local function schedule(ui: C.Ui): Schedule
+	local mine = schedules[ui]
+	if mine == nil then
+		next_owner += 1
+		mine = { id = next_owner, seen = {}, asked = {}, refreshing = {}, ticket = nil, waited_at = nil } :: Schedule
+		schedules[ui] = mine
+	end
+	return mine
+end
+
+local function remember(ui: C.Ui?, cwds: { string }, now: number)
+	if ui == nil or #cwds == 0 then return end
+	local seen = schedule(ui).seen
 	for _, cwd in cwds do seen[key(cwd)] = now end
 end
 
--- Asks for these folders now, whatever their probes' age (a `refresh`
--- action: one folder, or every folder of a card); they go first, in
--- batches. A folder already waiting or on its way is not asked twice.
-function HealthLayers.refresh(cwds: { string })
+function HealthLayers.close(ui: C.Ui)
+	schedules[ui] = nil
+end
+
+-- An explicit refresh goes before automatic probes, even after its layer
+-- turns off. A folder already waiting or on its way is not asked twice.
+local function refresh(cwds: { string }, ui: C.Ui?)
+	if ui == nil then return end
+	local mine = schedule(ui)
 	for _, cwd in cwds do
-		local k = key(cwd)
-		if table.find(queued, k) == nil and inflight[k] == nil then table.insert(queued, k) end
+		local folder = key(cwd)
+		-- Reuse an automatic probe already in flight.
+		if not refreshing[folder] then
+			refreshing[folder] = true
+			if sent[folder] == nil then table.insert(queued, folder) end
+		end
+		mine.refreshing[folder] = true
 	end
 end
 
--- Whether a refresh or a batch is still to be delivered: the roster keeps
--- asking for them after the layers turn off.
-function HealthLayers.pending(): boolean
-	return #queued > 0 or next(inflight) ~= nil
+function HealthLayers.pending(ui: C.Ui): boolean
+	local mine = schedules[ui]
+	return mine ~= nil and (batch_owner == mine.id or next(mine.refreshing) ~= nil or mine.ticket ~= nil)
 end
 
--- Asks the host for the next batch: the folders a refresh queued, then
--- (`auto`: while Health or Context is on) each card folder with no probe
--- or a stale one that was not asked for in the last ASK_AGAIN_S. Nothing
--- while the last batch is on its way.
-function HealthLayers.ask(probes: { [string]: any }?, now: number, auto: boolean)
-	for k, at in inflight do
-		local probe = if probes ~= nil then probes[k] else nil
-		local landed = type(probe) == "table" and probe.busy ~= true and type(probe.at) == "number" and probe.at >= at
-		if landed or now - at > HealthLayers.BATCH_S then inflight[k] = nil end
+-- Any live roster can drive the transport after the requesting roster closes.
+function HealthLayers.refresh_pending(): boolean
+	return next(refreshing) ~= nil
+end
+
+local function landed(probes: { [string]: any }?, cwd: string, at: number): boolean
+	local probe = if probes ~= nil then probes[cwd] else nil
+	return type(probe) == "table" and probe.busy ~= true and type(probe.at) == "number" and probe.at >= at
+end
+
+function HealthLayers.ask(ui: C.Ui, probes: { [string]: any }?, now: number, auto: boolean)
+	local mine = schedules[ui]
+	local owner = if mine ~= nil then mine.id else nil
+	for cwd, at in sent do
+		if landed(probes, cwd, at) or now - at > HealthLayers.BATCH_S then
+			sent[cwd] = nil
+			if refreshing[cwd] then
+				refreshing[cwd] = nil
+				for _, state in schedules do state.refreshing[cwd] = nil end
+			end
+		end
 	end
-	if next(inflight) ~= nil then
+	if next(sent) == nil then
+		batch_owner = nil
+	elseif owner ~= nil and batch_owner == owner then
+		-- Owning this batch is already a turn, not a claim on the next one.
 		return
 	end
 	local want: { string } = {}
-	while #queued > 0 and #want < HealthLayers.ASK_MAX do
-		table.insert(want, table.remove(queued, 1) :: string)
+	for _, cwd in queued do
+		table.insert(want, cwd)
+		if #want >= HealthLayers.ASK_MAX then break end
 	end
-	for k, at in seen do
-		if now - at > HealthLayers.SEEN_S then
-			seen[k] = nil
-			continue
-		end
-		if not auto or #want >= HealthLayers.ASK_MAX then continue end
-		local probe = if probes ~= nil then probes[k] else nil
-		local fresh = type(probe) == "table" and (probe.busy == true or (type(probe.at) == "number" and now - probe.at <= HealthLayers.STALE_S))
-		if not fresh and now - (asked[k] or 0) > HealthLayers.ASK_AGAIN_S and table.find(want, k) == nil then
-			table.insert(want, k)
+	local forced = #want
+	if mine ~= nil then
+		for cwd, at in mine.seen do
+			if now - at > HealthLayers.SEEN_S then
+				mine.seen[cwd], mine.asked[cwd] = nil, nil
+				continue
+			end
+			if not auto or #want >= HealthLayers.ASK_MAX or sent[cwd] ~= nil or refreshing[cwd] then continue end
+			local probe = if probes ~= nil then probes[cwd] else nil
+			local fresh = type(probe) == "table" and (probe.busy == true or (type(probe.at) == "number" and now - probe.at <= HealthLayers.STALE_S))
+			if not fresh and now - (mine.asked[cwd] or -math.huge) > HealthLayers.ASK_AGAIN_S then
+				table.insert(want, cwd)
+			end
 		end
 	end
-	for _, k in want do
-		asked[k] = now
-		inflight[k] = now
+	local my_ticket = math.huge
+	if mine ~= nil then
+		if #want > forced then
+			if mine.ticket == nil or now - (mine.waited_at or now) > WAITER_S then
+				ticket += 1
+				mine.ticket = ticket
+			end
+			my_ticket = mine.ticket :: number
+			mine.waited_at = now
+		elseif not auto or forced < HealthLayers.ASK_MAX then
+			mine.ticket, mine.waited_at = nil, nil
+		end
+	end
+	if #want == 0 then return end
+	if next(sent) ~= nil then return end
+	-- Explicit requests fill the batch first. Give any space left to the
+	-- oldest automatic waiter, even when a different roster polls first.
+	if forced < HealthLayers.ASK_MAX then
+		for _, other in schedules do
+			local older = other.ticket
+			if older ~= nil and older < my_ticket and now - (other.waited_at or now) <= WAITER_S then return end
+		end
+	end
+
+	if mine ~= nil and #want > forced then mine.ticket, mine.waited_at = nil, nil end
+	batch_owner = owner
+	for i, cwd in want do
+		sent[cwd] = now
+		if i <= forced then table.remove(queued, table.find(queued, cwd) :: number) end
+		if mine ~= nil and mine.seen[cwd] ~= nil then mine.asked[cwd] = now end
 	end
 	Page.ask(want)
-end
-
--- Forgets the folders, the queue and what was asked for (tests).
-function HealthLayers.reset()
-	seen, queued = {}, {}
-	table.clear(inflight)
-	table.clear(asked)
 end
 
 local function refresh_action(label: string, cwd: string): any
@@ -324,10 +395,10 @@ HealthLayers.HEALTH = {
 	own_rows = false,
 	wants = { "probes", "folders", "budget" },
 	shown = always,
-	refresh = HealthLayers.refresh,
+	refresh = refresh,
 	answer = function(ctx: any): any
 		local dirs: { [string]: any } = {}
-		remember(ctx.folders or {}, ctx.now)
+		remember(ctx.ui, ctx.folders or {}, ctx.now)
 		for _, cwd in ctx.folders or {} do
 			local fact = HealthLayers.health_fact(HealthLayers.probe_of(ctx.probes, cwd), cwd, ctx.now, ctx.budget)
 			-- A tap opens the project page at its checks (HealthLayers.page_act).
@@ -360,11 +431,11 @@ HealthLayers.CONTEXT = {
 	own_rows = false,
 	wants = { "probes", "folders", "budget", "sphere" },
 	shown = always,
-	refresh = HealthLayers.refresh,
+	refresh = refresh,
 	answer = function(ctx: any): any
 		local dirs: { [string]: any } = {}
 		local folders: { string } = ctx.folders or {}
-		remember(folders, ctx.now)
+		remember(ctx.ui, folders, ctx.now)
 		for _, cwd in folders do
 			local fact = HealthLayers.context_fact(HealthLayers.probe_of(ctx.probes, cwd), cwd, ctx.budget)
 			fact.act = HealthLayers.page_act("start", cwd)

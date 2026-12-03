@@ -89,11 +89,11 @@ export type Context = {
 -- (Context: lanes, past, carded, probes, folders, budget, sphere). `shown`:
 -- whether its chip shows (forge: this machine can read one). `answer`: its
 -- facts, or nil while it has none to give (no store yet). `refresh`: runs
--- the source now for these folders (a `refresh` action, lib/layer_act.luau);
--- nil when it cannot. `weighs`: the rule its weights follow, in words, for
--- the ⓘ of a card on Heaviest first (lib/line_order.luau; user, 2026-11-24:
--- one rule per layer). Keep it in step with the weights the source sets; a
--- provider has none and the ⓘ says the layer's general rule.
+-- the source now for these folders in the given roster (a `refresh` action,
+-- lib/layer_act.luau); nil when it cannot. `weighs`: the rule its weights
+-- follow, for the ⓘ of a card on Heaviest first (lib/line_order.luau;
+-- user, 2026-11-24: one rule per layer). Keep it in step with the weights
+-- the source sets; a provider has none and the ⓘ says the layer's general rule.
 export type Source = {
 	id: string,
 	label: string,
@@ -104,7 +104,7 @@ export type Source = {
 	wants: { string },
 	shown: (layers: C.Layers?) -> boolean,
 	answer: (ctx: Context) -> Answer?,
-	refresh: ((cwds: { string }) -> ())?,
+	refresh: ((cwds: { string }, ui: C.Ui?) -> ())?,
 	weighs: string?,
 }
 
@@ -459,7 +459,7 @@ function Sources.provider(p: C.LayerProvider): Source
 		answer = function(): Answer?
 			return { cols = p.cols, totals = p.totals, view = view, dirs = p.dirs :: any, options = p.options, actions = p.actions }
 		end,
-		refresh = if p.pushed then nil else function(_cwds: { string })
+		refresh = if p.pushed then nil else function(_cwds: { string }, _ui: C.Ui?)
 			kicks[p.id] = true
 		end,
 	}

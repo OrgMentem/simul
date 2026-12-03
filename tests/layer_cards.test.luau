@@ -105,19 +105,19 @@ check("cards by layer select no agent, so no agent shortcut acts on a hidden car
 check("cards by layer give no session row a directory, so Enter resumes no hidden session",
 	Route.cursor_cwd({ ui = { view = "projects", pivot = "layer", cursor_file = "/s/a.jsonl", cursor = {} }, past = { ["/w"] = { { file = "/s/a.jsonl" } } } } :: any) == nil)
 
--- j/k stops (LayerCards.stops): each card's loud lines in reading order,
+-- j/k stops: each card's loud lines in reading order,
 -- with the node path to reveal and the tap's act; the quiet line is none.
 do
 	local Shapes = require("../lib/v_layer_shapes")
 	LayerCards.render(ctx, cols, rows, 3, bits)
 	local ids, acts = {}, {}
-	for _, s in LayerCards.stops do
-		table.insert(ids, s.file)
+	for _, s in LayerCards.order(ctx.ui) do
+		table.insert(ids, s.file :: string)
 		table.insert(acts, s.act or "-")
 	end
 	check("stops: one per loud line, in the cards' order, quiet folders left out",
 		table.concat(ids, ",") == "layer:forge:/w/b,layer:git:/r/fresh" and table.concat(acts, ",") == "-,git=/r/fresh", table.concat(ids, ","))
-	local path = LayerCards.stops[1].path
+	local path = LayerCards.order(ctx.ui)[1].path
 	check("stops: the path names the line's node under its card", string.find(path, "%.l%-forge%." .. Shapes.folder_key("/w/b") .. "$") ~= nil, path)
 	check("stops: a folder with dots keeps a path without them", string.find(Shapes.folder_key("/a.b/c"), ".", 1, true) == nil)
 	ctx.ui.cursor_file = "layer:forge:/w/b"
@@ -139,8 +139,22 @@ do
 	local by: { [string]: Facts.Column } = {}
 	for _, c in cols do by[c.id] = c end
 	LayerCards.render(ctx, { by.git, by.forge }, rows, 3, bits)
-	check("the first card takes the first column, the next the next", LayerCards.where.git == "c1" and LayerCards.where.forge == "c2")
-	check("j/k start with the first card's lines", LayerCards.stops[1].file == "layer:git:/r/fresh", LayerCards.stops[1].file)
+	check("the first card takes the first column, the next the next",
+		LayerCards.card_path(ctx.ui, "git") == "main.app.body.projects.inner.c1.l-git"
+		and LayerCards.card_path(ctx.ui, "forge") == "main.app.body.projects.inner.c2.l-forge")
+	local first = LayerCards.order(ctx.ui)[1]
+	check("j/k start with the first card's lines", first.file == "layer:git:/r/fresh", first.file)
+end
+
+do
+	LayerCards.render(ctx, cols, rows, 3, bits)
+	local other = { settings = {}, logos = {}, ui = {} } :: any
+	LayerCards.render(other, {}, rows, 3, bits)
+	local first = LayerCards.order(ctx.ui)[1]
+	check("navigation: another roster's empty draw keeps this roster's stops and card paths",
+		first ~= nil and first.file == "layer:forge:/w/b"
+		and LayerCards.card_path(ctx.ui, "forge") == "main.app.body.projects.inner.c1.l-forge"
+		and #LayerCards.order(other.ui) == 0 and LayerCards.card_path(other.ui, "forge") == nil)
 end
 
 -- A table's columns and the bars follow the facts picked for the row.

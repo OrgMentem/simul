@@ -259,6 +259,7 @@ function Cases.run(R)
 	Cases.appearance_confirmation(R)
 	Cases.boundaries(R)
 	Cases.layer_taps(R)
+	Cases.layer_review(R)
 end
 
 function Cases.layer_taps(R)
@@ -352,6 +353,243 @@ function Cases.layer_taps(R)
 	check("the tapped row is the cursor a key then shows", selected == current.item)
 	H.tern.ui.table = old_table
 	Layers.provider_drop(id)
+end
+
+function Cases.layer_review(R)
+	local review = require("./check")
+	local id = "review-nav"
+	local cwd = "/work/ledger-app"
+	local function setup(list, registered)
+		local r = if registered then H.block.init(H.cx, {}, nil) else R.init(H.cx, nil)
+		if list ~= nil then R.adopt(r, list, os.time()) end
+		r.ui.view, r.ui.pivot, r.ui.layers = "projects", "layer", {[id] = true}
+		r.ui.layers_off = { agents = true, history = true, run = true }
+		r.ui.layer_views = { [id] = { row = {"-own"}, shape = "list" } }
+		return r
+	end
+	local function draw(r)
+		return R.render(r, R.ctx(r))
+	end
+	local function step(r)
+		H.block.key(r, {name = "j", text = "j"}, H.cx)
+	end
+	local function answer(dirs)
+		Layers.provider_take(id, {simul_layer = 2, label = "Review", cols = {{id = "n", label = "Count"}}, dirs = dirs}, true)
+	end
+	do
+		local list = scene(nil)
+		list.agents, list.places = {}, {
+			{name = "a", cwd = "/work/a"}, {name = "b", cwd = "/work/b"}, {name = "c", cwd = "/work/c"},
+		}
+		local dirs = {}
+		for _, place in list.places do dirs[place.cwd] = {bits = {{text = place.name}}, vals = {n = 1}} end
+		answer(dirs)
+		local r = setup(list)
+		draw(r)
+		local order = Projects.order(R.ctx(r))
+		check("layer review fixture draws three stops", #order == 3)
+		local cold = setup(copy(list))
+		step(cold)
+		draw(cold)
+		review.check("layer navigation: a step before the first draw selects the first line", cold.ui.cursor_file == order[1].file)
+		r.ui.cursor_file = order[1].file
+		r.ui.cursor_keys = true
+		dirs[string.match(order[2].file, "^layer:[^:]+:(.*)$")] = nil
+		answer(dirs)
+		step(r)
+		local root = draw(r)
+		local selected = Fake.by_class(root, "is-cursor")
+		review.check("layer navigation: a step skips a removed row and marks the next line on the same draw",
+			r.ui.cursor_file == order[3].file and #selected == 1
+			and Fake.text(Fake.by_key(selected[1], "name")) == string.match(order[3].file, "([^/]+)$"),
+			tostring(r.ui.cursor_file))
+	end
+	do
+		local list = scene(nil)
+		list.agents, list.places = {}, {{name = "a", cwd = "/work/a"}, {name = "b", cwd = "/work/b"}}
+		answer({
+			["/work/a"] = {bits = {{text = "A"}}, tap = {kind = "open", path = "/tmp/a"}},
+			["/work/b"] = {bits = {{text = "B"}}, tap = {kind = "open", path = "/tmp/b"}},
+		})
+		local r = setup(list, true)
+		draw(r)
+		local order = Projects.order(R.ctx(r))
+		R.perform(r, "pivot", "project")
+		R.perform(r, "pivot", "layer")
+		check("layer review fixture holds the old pivot body", r.pivot_hold ~= nil)
+		r.ui.cursor_file, r.ui.cursor_keys = order[1].file, true
+		step(r)
+		H.block.key(r, {name = "enter"}, H.cx)
+		local sent = r.outbox[#r.outbox]
+		local second = string.match(order[2].file, "([^/]+)$")
+		review.check("layer navigation: j then Enter opens the next file during the pivot hold",
+			sent ~= nil and sent.act == "open-file" and sent.payload.path == "/tmp/" .. second)
+
+		local cold = setup(nil)
+		for _ = 1, 9 do step(cold) end
+		R.adopt(cold, copy(list), os.time())
+		draw(cold)
+		review.check("layer navigation: steps while the list loads do not select a later row", cold.ui.cursor_file == nil)
+
+		local switching = setup(copy(list))
+		switching.ui.layer_views[id].row = {"-none"} -- The project pivot has no stops.
+		draw(switching)
+		R.perform(switching, "pivot", "project")
+		R.perform(switching, "pivot", "layer")
+		step(switching)
+		R.perform(switching, "pivot", "project")
+		R.perform(switching, "pivot", "layer")
+		H.timers[#H.timers].fn()
+		draw(switching)
+		review.check("layer navigation: a step cannot survive a round trip through the project pivot",
+			switching.ui.cursor_file == nil)
+	end
+	do
+		local function restored(saved, on)
+			local r = R.init(H.cx, {view_state = {schema = 1, choices = {pivot = "layer", cursor_file = saved}}})
+			r.ui.view, r.ui.layers = "projects", on
+			r.ui.layers_off = {agents = true, run = not on.run or nil}
+			r.ui.layer_views = {[id] = {row = {"-own"}, shape = "list"}}
+			R.adopt(r, scene(nil), os.time())
+			draw(r)
+			return r
+		end
+		local function finish_history(r)
+			Past.cover({cwd})
+			R.refilter(r)
+			draw(r)
+		end
+
+		Past.reset()
+		answer({[cwd] = {bits = {{text = "Report"}}}})
+		local vanished = "review-removed-before-reload"
+		local saved = "layer:" .. vanished .. ":" .. cwd
+		local r = restored(saved, {[id] = true, [vanished] = true})
+		review.check("layer navigation: a restored cursor waits on the base history guard", r.ui.cursor_file == saved)
+		finish_history(r)
+		review.check("layer navigation: a provider removed before reload repairs after history loads",
+			r.ui.cursor_file == "layer:" .. id .. ":" .. cwd, tostring(r.ui.cursor_file))
+
+		saved = "layer:health:/work/folder-that-was-deleted"
+		r = restored(saved, {health = true})
+		local remaining = Projects.order(R.ctx(r))
+		review.check("layer navigation: a deleted Health folder selects a remaining row",
+			remaining[1] ~= nil and remaining[1].file ~= saved and r.ui.cursor_file == remaining[1].file)
+
+		Past.reset()
+		saved = "layer:forge:" .. cwd
+		r = restored(saved, {forge = true})
+		Layers.set_have({forge = true})
+		Layers.merge({forge = {}}, {forge = true, dirs = {cwd}})
+		R.refilter(r)
+		draw(r)
+		review.check("layer navigation: an empty Forge reply does not bypass the history guard", r.ui.cursor_file == saved)
+		local fallback = "review-forge-fallback"
+		Layers.provider_take(fallback, {simul_layer = 1, label = "Forge fallback", forge = {[cwd] = {pr = 1, is = 0}}}, true, {cwd})
+		finish_history(r)
+		review.check("layer navigation: a restored Forge cursor can land on a fallback provider row",
+			r.ui.cursor_file == saved and Projects.order(R.ctx(r))[1].file == saved)
+		Layers.provider_drop(fallback)
+
+		Past.reset()
+		local runs = require("../../lib/run_layer")
+		runs.set({}, {}, {})
+		saved = "layer:run:" .. cwd
+		r = restored(saved, {run = true})
+		review.check("layer navigation: the history guard keeps a saved Run cursor before the first snapshot", r.ui.cursor_file == saved)
+		runs.set({{window = r.list.window, cwd = cwd, key = "test", label = "Test", cmd = "test",
+			id = "saved-test", pane = 7, started = os.time(), status = "running"}}, {}, {})
+		finish_history(r)
+		review.check("layer navigation: the arriving Run row keeps the saved cursor",
+			r.ui.cursor_file == saved and Projects.order(R.ctx(r))[1].file == saved)
+		runs.set({}, {}, {})
+
+		Past.reset()
+		Layers.merge({git = {[cwd] = {b = "topic", def = false, d = 1, a = 0, t = os.time()}}}, {git = true})
+		Layers.reset()
+		saved = "layer:git:" .. cwd
+		r = restored(saved, {git = true})
+		review.check("layer navigation: after a layer reset the history guard still keeps the saved Git cursor",
+			r.ui.cursor_file == saved and #Projects.order(R.ctx(r)) == 0)
+		Layers.merge({git = {[cwd] = {b = "topic", def = false, d = 1, a = 0, t = os.time()}}}, {git = true})
+		finish_history(r)
+		review.check("layer navigation: the arriving Git row keeps the saved cursor",
+			r.ui.cursor_file == saved and Projects.order(R.ctx(r))[1].file == saved)
+		Past.reset()
+	end
+	do
+		answer({[cwd] = {bits = {{text = "Report"}}, vals = {n = 1}, tap = {kind = "open", path = "/tmp/layer-report"}}})
+		local r = setup(scene("Work"), true)
+		r.ui.page = {name = "papyrus"}
+		r.ui.layer_views[id].shape = "table"
+		local old_table = H.tern.ui.table
+		H.tern.ui.table = function(_, rows) return {k = "table", p = {rows = rows}} end
+		local root = draw(r)
+		local node = Fake.find(root, function(n) return n.k == "table" end)
+		check("layer review fixture draws the table while retaining the hidden page", node ~= nil and r.ui.page.name == "papyrus")
+		local event = {ev = "select", id = Fake.event_id(root, node, "main"), item = node.p.rows[1].id}
+		H.block.event(r, event, H.cx)
+		local sent = r.outbox[#r.outbox]
+		review.check("layer table: a retained hidden page does not block a visible row",
+			sent ~= nil and sent.act == "open-file" and sent.payload.path == "/tmp/layer-report")
+		local count = #r.outbox
+		r.ui.page = {name = "ledger-app"}
+		check("layer review fixture draws the visible page instead of the table", Fake.by_key(draw(r), "pg") ~= nil)
+		H.block.event(r, event, H.cx)
+		review.check("layer table: a page replacing the table rejects its old row event", #r.outbox == count)
+		H.tern.ui.table = old_table
+	end
+	do
+		local r = setup(scene("Work"))
+		draw(r)
+		r.ui.cursor_file = Projects.order(R.ctx(r))[1].file
+		local visits = 0
+		r.focus_raw_past = {[cwd] = setmetatable({}, {__iter = function()
+			local i = 0
+			return function()
+				i += 1
+				if i > 500 then return nil end
+				visits += 1
+				return i, {file = "session-" .. i}
+			end
+		end})}
+		r.focus_past = {}
+		for _ = 1, 5 do draw(r) end
+		review.check("layer navigation: unchanged Focus draws do not scan session records", visits == 0, tostring(visits))
+	end
+	do
+		local alternate = "review-alternate"
+		Layers.provider_take(alternate, {simul_layer = 2, label = "Alternate",
+			dirs = {[cwd] = {bits = {{text = "Other report"}}}}}, true)
+		local r = setup(scene("Work"))
+		r.ui.layers[alternate] = true
+		draw(r)
+		r.ui.cursor_file = "layer:" .. id .. ":" .. cwd
+		Layers.provider_drop(id)
+		R.refilter(r)
+		draw(r)
+		review.check("layer navigation: a removed provider repairs to the remaining row",
+			r.ui.cursor_file == "layer:" .. alternate .. ":" .. cwd)
+		Layers.provider_drop(alternate)
+	end
+	do
+		local HealthLayers = require("../../lib/health_layers")
+		local a = R.init(H.cx, nil)
+		local old = H.block.init(H.cx, {}, nil)
+		local now = os.time()
+		local running, queued = "/tmp/pane-reuse-running", "/tmp/pane-reuse-queued"
+		HealthLayers.HEALTH.refresh({running}, a.ui)
+		HealthLayers.ask(a.ui, {}, now, false)
+		H.values.probe_requests = nil
+		HealthLayers.HEALTH.refresh({queued}, old.ui)
+		local reopened = H.block.init(H.cx, {}, nil)
+		local probes = {[running] = {at = now + 1, ok = true}}
+		HealthLayers.ask(reopened.ui, probes, now + 1, false)
+		review.check("probe refresh: reopening a pane releases its old owner and sends its queued folder",
+			not HealthLayers.pending(old.ui) and (H.values.probe_requests or {})[queued] ~= nil)
+	end
+	Layers.provider_drop(id)
+	review.done()
 end
 function Cases.appearance_confirmation(R)
 	local saved,get=H.values.settings,H.tern.kv.get

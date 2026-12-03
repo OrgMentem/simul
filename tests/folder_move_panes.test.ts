@@ -1,0 +1,41 @@
+import { expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const tool = fileURLToPath(new URL("../tools/folder-move-panes.ts", import.meta.url));
+
+test("the host can discover a pending pane record, and stale writes cannot replace or reopen it", () => {
+	const root = fs.mkdtempSync("/tmp/simul-move-panes-");
+	const dir = path.join(root, "journal-override");
+	const env = { ...process.env, SIMUL_MOVES_DIR: dir, XDG_STATE_HOME: root };
+	const run = (args: string[], contents?: object) => {
+		const result = Bun.spawnSync([process.execPath, tool, ...args], {
+			env, stdin: contents ? Buffer.from(JSON.stringify(contents)) : null,
+		});
+		expect(result.stderr.toString()).toBe("");
+		expect(result.exitCode).toBe(0);
+		return JSON.parse(result.stdout.toString());
+	};
+	const first = { id: "one", revision: 1, checkpoint_token: "a", phase: "stopping", agents: [{ pane: 4, stop: "planned" }] };
+	const second = { ...first, revision: 2, checkpoint_token: "b", phase: "moving", agents: [{ pane: 4, stop: "stopped" }] };
+	try {
+		expect(run(["discover"])).toEqual({ record: null });
+		run(["checkpoint", "one", "1"], first);
+		expect(run(["discover"])).toEqual({ record: first });
+		expect(run(["checkpoint", "two", "1"], { ...first, id: "two" })).toEqual({ stale: true });
+		run(["checkpoint", "one", "2"], second);
+		expect(run(["checkpoint", "one", "2"], second)).toEqual({});
+		expect(run(["checkpoint", "one", "2"], { ...second, checkpoint_token: "old-owner" })).toEqual({ stale: true });
+		expect(run(["checkpoint", "one", "1"], first)).toEqual({ stale: true });
+		expect(run(["retire", "one", "2"])).toEqual({ stale: true });
+		fs.writeFileSync(path.join(dir, ".panes-crash.tmp"), "uncommitted partial JSON");
+		expect(run(["discover"])).toEqual({ record: second });
+		expect(fs.statSync(path.join(dir, "one.panes")).mode & 0o777).toBe(0o600);
+		run(["checkpoint", "one", "3"], { ...second, revision: 3, checkpoint_token: "c", phase: "resuming", finishing: true });
+		run(["retire", "one", "3"]);
+		expect(run(["discover"])).toEqual({ record: null });
+		expect(run(["checkpoint", "one", "1"], first)).toEqual({ stale: true });
+		expect(run(["retire", "one", "3"])).toEqual({});
+	} finally { fs.rmSync(root, { force: true, recursive: true }); }
+});

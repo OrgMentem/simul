@@ -4,7 +4,7 @@
 # /tmp/simul-move-e2e. Tern uses its own sandbox daemon, config, and window.
 # Saves screenshots and evidence to /tmp/step5b-e2e, then stops the sandbox.
 # Set SIMUL_E2E_REV to use a specific commit instead of HEAD.
-# SIMUL_E2E_CASE may be all, disk, cli-failures, crash, or marker.
+# SIMUL_E2E_CASE may be all, roundtrip, disk, cli-failures, crash, or marker.
 # Set SIMUL_E2E_ALLOW_BULB=1 to try the Edit spheres route if the card lacks the check.
 set -euo pipefail
 umask 077
@@ -39,8 +39,8 @@ post_check_missing=0
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 case ${SIMUL_E2E_CASE:-all} in
-	all|disk|cli-failures|crash|marker) ;;
-	*) fail 'SIMUL_E2E_CASE must be all, disk, cli-failures, crash, or marker' ;;
+	all|roundtrip|disk|cli-failures|crash|marker) ;;
+	*) fail 'SIMUL_E2E_CASE must be all, roundtrip, disk, cli-failures, crash, or marker' ;;
 esac
 [ -x "$tool" ] && [ -x "$opener" ] && [ -x "$tern" ] && [ -x "$omp" ] && [ -x "$bun" ] || fail 'Missing sandbox, open wrapper, Tern, omp, or Bun'
 [ -d /Applications/Tern.app ] || fail 'Missing Tern.app'
@@ -59,7 +59,8 @@ files = [home / '.config/simul/spheres.json', home / '.local/state/simul/attenti
 result = {}
 for file in files:
     try:
-        result[str(file)] = {'sha256': hashlib.sha256(file.read_bytes()).hexdigest(), 'mtime_ns': file.stat().st_mtime_ns}
+        with file.open('rb') as f:
+            result[str(file)] = {'sha256': hashlib.sha256(f.read()).hexdigest(), 'mtime_ns': os.fstat(f.fileno()).st_mtime_ns}
     except FileNotFoundError:
         result[str(file)] = None
 moves = home / '.local/state/simul/moves'
@@ -520,7 +521,7 @@ if [ "${SIMUL_E2E_CASE:-all}" = disk ]; then
 	exit 0
 fi
 
-if [ "${SIMUL_E2E_CASE:-all}" = all ]; then
+if [ "${SIMUL_E2E_CASE:-all}" = all ] || [ "${SIMUL_E2E_CASE:-all}" = roundtrip ]; then
 	open_page
 	move_ui 03-outbound "$source" "$dest" alpha
 	place "$dest" work
@@ -528,6 +529,10 @@ if [ "${SIMUL_E2E_CASE:-all}" = all ]; then
 	move_ui 04-return "$dest" "$source" work
 	[ "$(jq -er .exec_id "$artifacts/03-outbound-journal.json")" != "$(jq -er .exec_id "$artifacts/04-return-journal.json")" ] ||
 		fail 'The return reused the outbound execution ID'
+	if [ "${SIMUL_E2E_CASE:-all}" = roundtrip ]; then
+		[ "$post_check_missing" = 0 ] || fail 'The project page omitted a passing folder check'
+		exit 0
+	fi
 fi
 
 place "$source" alpha
@@ -589,9 +594,15 @@ enrolled() {
 	printf '%s\n' "$id" >"$root/crashed-execution"
 }
 
+mv_count() { awk -F '\t' '$1 == "omp" && $2 == "mv" { n++ } END { print n+0 }' "$root/invocations"; }
+move_idle() { jq -e '.folder_moves_v1.active == null' "$kv" >/dev/null 2>&1; }
+sheet_closed() { jq -e '.folder_moves_v1.sheet == null' "$kv" >/dev/null 2>&1; }
+
 if [ "${SIMUL_E2E_CASE:-all}" != marker ]; then
 	open_page
 	show_preview 05-crash alpha
+	before=$(mv_count)
+	inode=$(stat -f '%d:%i' "$source")
 	printf '%s\n' after:enroll >"$root/crash"
 	t click "$primary"
 	wait_for 'CLI worker enrolled before omp mv' 20 enrolled
@@ -602,16 +613,26 @@ if [ "${SIMUL_E2E_CASE:-all}" != marker ]; then
 	restart_sandbox
 	sealed() { jq -e '.outcome == "refused" and .refused == "never_launched"' "$moves/$execution.json" >/dev/null 2>&1; }
 	wait_for 'Simul seals the dead worker' 15 sealed
+	wait_for 'Simul finishes reconciling the dead worker' 18 move_idle
+	[ "$(mv_count)" = "$before" ] && [ "$(stat -f '%d:%i' "$source")" = "$inode" ] && [ ! -e "$dest" ] ||
+		fail 'Recovery called omp mv or changed the folders'
+	cp "$moves/$execution.json" "$artifacts/05-sealed-journal.json"
 	verify_pane 05-crash "$source/docs"
 	shot 05-recovered
 	# A refused move opens a fresh sheet. Dismiss it before testing the marker.
-	if visible '.is-move-folder'; then t key escape; fi
+	if ! sheet_closed; then
+		wait_for 'fresh sheet after the abort' 10 visible '.is-move-folder'
+		shot 05-abort-sheet
+		t key escape
+		wait_for 'abort sheet dismissed' 10 sheet_closed
+	fi
+	printf '05-recovery: sealed %s and recovered session %s at the source\n' "$execution" "$sid"
+	if [ "${SIMUL_E2E_CASE:-all}" = crash ]; then exit 0; fi
 fi
 
 open_page
 show_preview 06-marker alpha
 printf '{}\n' >"$marker"
-mv_count() { awk -F '\t' '$1 == "omp" && $2 == "mv" { n++ } END { print n+0 }' "$root/invocations"; }
 before=$(mv_count)
 shasum -a 256 "$worktree/.git" "$second/.git/config" "$spheres" >"$artifacts/06-repairs-before.txt"
 readlink "$link" >"$artifacts/06-link-before.txt"

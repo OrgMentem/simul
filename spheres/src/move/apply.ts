@@ -8,6 +8,7 @@ import { type Change, type Identity, type LinkChange, type Plan, digest, dirIden
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
 import { applySpheres, sphereContextMatches } from "./spheres.ts";
+import { Refused, linkTarget, withLock } from "../write.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 export interface Result {
@@ -180,7 +181,7 @@ function effect(id: string, fn: () => void) {
 }
 const why = (e: unknown) => e instanceof Error ? e.message : String(e);
 
-function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
+function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSphereFile: string, fds: number[]) {
 	const { from, to, source, parent } = plan;
 	if (!source || !parent) throw new Error("The plan has no folder identities");
 	const current = endpoints(from, to);
@@ -198,7 +199,7 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 	} else if (!(process.env.SIMUL_OMP_BIN || Bun.which("omp"))) {
 		journal.outcome = "refused";
 		journal.refused = "omp is not on PATH";
-	} else if (!sphereContextMatches(plan)) {
+	} else if (canonicalPath(linkTarget(files().spheresFile)) !== lockedSphereFile || !sphereContextMatches(plan, lockedSphereFile)) {
 		journal.outcome = "refused";
 		journal.refused = "stale_destination";
 	} else {
@@ -209,7 +210,7 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 		// ompProfile already applied named-profile precedence. Pass that exact agent dir to the child.
 		const env: NodeJS.ProcessEnv = { ...process.env, PI_CODING_AGENT_DIR: plan.omp_profile };
 		delete env.OMP_PROFILE;
-		const r = run([process.env.SIMUL_OMP_BIN || "omp", "mv", from, to], 180_000, { cwd: path.dirname(file), fd: lock, env });
+		const r = run([process.env.SIMUL_OMP_BIN || "omp", "mv", from, to], 180_000, { cwd: path.dirname(file), fds, env });
 		hook("after-side-effect:omp");
 		const sourceNow = dirIdentity(from), destNow = dirIdentity(to), incomplete = markerFor(plan);
 		const sameParent = canonicalPath(path.dirname(to)) === path.dirname(to) && sameIdentity(parent, dirIdentity(path.dirname(to)));
@@ -228,6 +229,38 @@ function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
 		}
 	}
 	save(file, journal);
+}
+
+function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
+	try {
+		const target = canonicalPath(linkTarget(files().spheresFile));
+		if (isUnder(target, plan.from) || isUnder(target, plan.to)) {
+			journal.outcome = "refused";
+			journal.refused = "The spheres file lock must stay outside the move";
+			save(file, journal);
+			return;
+		}
+		const lockDir = `${target}.lock`;
+		withLock(lockDir, () => {
+			const lease = fs.openSync(lockDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+			try {
+				if (kernel.symbols.flock(lease, LOCK_EX | LOCK_NB) !== 0) throw new Error("Could not lease the spheres file lock");
+				launchLockedOmp(plan, journal, file, target, [lock, lease]);
+			} finally { fs.closeSync(lease); }
+		});
+	} catch (error) {
+		if (!(error instanceof Refused) || error.code !== "lock-busy" || journal.intent) throw error;
+		const marker = markerFor(plan);
+		if (marker) {
+			journal.outcome = "unknown";
+			journal.refused = "omp has an incomplete move marker";
+			journal.marker = marker;
+		} else {
+			journal.outcome = "refused";
+			journal.refused = error.message;
+		}
+		save(file, journal);
+	}
 	hook("after:omp");
 }
 

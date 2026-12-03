@@ -48,10 +48,11 @@ prepare() {
 }
 
 cat >"$tmp/write.ts" <<'TS'
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
 
 const [, , module, file, name, mode, gate] = process.argv;
 const { Refused, updateSpheresFile } = await import(module);
+const busy = mode === "busy" || mode === "ownerless" || mode === "ownerless-break";
 if (gate && mode !== "hold") {
   writeFileSync(`${gate}/${name}.ready`, "");
   const deadline = Date.now() + 5000;
@@ -62,7 +63,7 @@ if (gate && mode !== "hold") {
 }
 try {
   updateSpheresFile(file, (raw) => {
-    if (mode === "busy") throw new Error("spheres entered the live lock");
+    if (busy) throw new Error("spheres entered the live lock");
     if (!raw) throw new Error("spheres file is missing");
     if (mode === "hold") {
       writeFileSync(`${gate}/held`, "");
@@ -75,10 +76,14 @@ try {
     }
     raw.spheres.push({ name, projects_folder: `/interop/${name}` });
     return raw;
-  }, mode === "busy" ? { timeoutMs: 150 } : {});
-  if (mode === "busy") throw new Error("spheres did not refuse the live lock");
+  }, busy ? { timeoutMs: 150 } : {});
+  if (busy) throw new Error("spheres did not refuse the live lock");
 } catch (error) {
-  if (!(mode === "busy" && error instanceof Refused && error.code === "lock-busy")) throw error;
+  if (!(busy && error instanceof Refused && error.code === "lock-busy")) throw error;
+  if (mode !== "busy") {
+    const lock = `${realpathSync(file)}.lock${mode === "ownerless-break" ? ".break" : ""}`;
+    if (error.message !== `The lock ${lock} has no recorded owner. Remove it only when no writer runs.`) throw error;
+  }
 }
 TS
 
@@ -158,29 +163,36 @@ check "spheres writes after the main and break lock holder dies" agent_write age
 check "spheres' break-lock write preserves Simul's write" file_has simul-stale agent-stale simul-break agent-break
 check "spheres removes both dead locks" no_debris
 
-# A previous writer can die after mkdir and before it publishes its pid.
+# Legacy ownerless locks may belong to a paused writer, even when their age exceeds ten minutes.
 mkdir "$lock"
 touch -t 200001010000 "$lock"
-prepare simul-ownerless "$tmp/live.before" "$dir/.spheres.json.simul-ownerless.tmp"
-check "Simul replaces an ownerless main lock" \
-  sh "$script" "$reg" "$lock" "$dir/.spheres.json.simul-ownerless.tmp" present <"$tmp/live.before"
-check "Simul's ownerless-lock write survives" file_has simul-stale agent-stale simul-break agent-break simul-ownerless
-check "Simul leaves no ownerless lock or temp file" no_debris
-
-mkdir "$lock"
-check "spheres waits for a fresh ownerless main lock" agent_write agent-ownerless busy
-check "spheres leaves a fresh ownerless main lock empty" test ! -e "$lock/pid"
-touch -t 200001010000 "$lock"
-check "spheres replaces an ownerless main lock" agent_write agent-ownerless write
-check "spheres preserves both ownerless-lock writes" file_has simul-stale agent-stale simul-break agent-break simul-ownerless agent-ownerless
-check "spheres leaves no ownerless lock or temp file" no_debris
+check "spheres reports the ownerless lock and leaves it alone" agent_write agent-ownerless ownerless
+check "spheres leaves the older ownerless lock empty" test ! -e "$lock/pid"
+: >"$lock/pid"
+touch -t 200001010000 "$lock" "$lock/pid"
+check "spheres reports the older empty pid file and leaves it alone" agent_write agent-ownerless ownerless
+check "the policy stays unchanged" file_has simul-stale agent-stale simul-break agent-break
+rm -rf "$lock"
 
 hold_lock
 mkdir "$lock.break"
 touch -t 200001010000 "$lock.break"
 leave_dead_lock
-check "spheres replaces an ownerless break lock before reclaiming a dead holder" agent_write agent-ownerless-break write
-check "spheres removes the ownerless break lock" no_debris
+check "spheres reports an ownerless break lock instead of taking it" agent_write agent-ownerless-break ownerless-break
+check "spheres keeps the ownerless break lock" test -d "$lock.break"
+rm -rf "$lock" "$lock.break"
+
+sleep 30 &
+live=$!
+check "shell publishes an owner under a different locale and timezone" \
+  env LC_ALL=en_US.UTF-8 TZ=Asia/Tokyo sh "$script" --lock "$lock" "$live" 100
+stamp=$(<"$lock/start")
+check "Bun still recognizes the same live owner" env LC_ALL=C TZ=America/New_York \
+  bun "$tmp/write.ts" "$writer" "$link" different-locale busy
+check "the locale does not change the recorded owner" test "$(<"$lock/pid"):$(<"$lock/start")" = "$live:$stamp"
+leave_dead_lock
+check "the other locale can reclaim a dead owner" agent_write new-locale write
+check "the locale check leaves no debris" no_debris
 
 until_exists() {
   local deadline=$((SECONDS + 5))

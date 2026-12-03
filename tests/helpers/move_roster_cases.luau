@@ -16,6 +16,32 @@ function Cases.run(R)
 	U.use(Fake.ui)
 	local from, to = "/work/ledger-app", "/acme/ledger-app"
 	local alternate = "/other/ledger-mirror"
+	local process = H.tern.process.run
+	local real, delayed = {}, {}
+	H.tern.process.run = function(argv, opts, cb)
+		if argv[#argv] ~= "--folders" then return process(argv, opts, cb) end
+		local out = {}
+		local hold
+		for path in string.gmatch(opts.stdin, "([^%z]+)%z") do
+			table.insert(out, real[path] or path)
+			if delayed[path] == true then hold = path end
+		end
+		local deliver = function() cb({ status = 0, stdout = table.concat(out, "\0") .. "\0" }) end
+		if hold then delayed[hold] = deliver else deliver() end
+	end
+	local function flush_paths(after)
+		for i = after + 1, #H.timers do
+			local timer = H.timers[i]
+			if timer.ms == 0 then timer.fn() end
+		end
+	end
+	local function settled(render)
+		local after = #H.timers
+		local frame = render()
+		if #H.timers == after then return frame end
+		flush_paths(after)
+		return render()
+	end
 	Editor.view = function()
 		return { reg = {
 			home = "/test", placements = { [from] = "acme", [alternate] = "acme" }, spheres = { { name = "acme", projects_folder = "/acme" } },
@@ -33,7 +59,7 @@ function Cases.run(R)
 		state.sheet = { from = offer.from, to = offer.to, owner = offer.owner, project = offer.project,
 			phase = "planned", generation = "preview", agents = list }
 	end
-	local function page() return Page.render(R.ctx(roster)) end
+	local function page() return settled(function() return Page.render(R.ctx(roster)) end) end
 	local function has(root, words) assert(string.find(Fake.text(root), words, 1, true), words) end
 	local function tap(act, value) R.perform(roster, act, value, nil, nil) end
 	local function has_button(root, key, act)
@@ -65,6 +91,7 @@ function Cases.run(R)
 	local r = state.sheet
 	r.digest = "plan"
 	r.runs = {{ id = "serve", label = "Dev server", cwd = from .. "/api" }}
+	r.manual = {{ kind = "run-stop", id = "run-stop:serve", run = "serve", file = from .. "/api", todo = "Stop Dev server yourself" }}
 	r.plan = { changes = {{ id = "link", kind = "link", path = "/tmp/link" },
 		{ id = "wt", kind = "worktree", path = "/work/ledger-test" }},
 		manual = {{ id = "venv", kind = "venv", file = "/tmp/.venv", todo = "Make the Python environment .venv again", why = "Old folder" }},
@@ -81,23 +108,21 @@ function Cases.run(R)
 	has(preview, "Left for you")
 	has(preview, "2 lines")
 	has(preview, "Simul could not finish searching all folders.")
-	has(preview, "Dev server")
-	has(preview, "Simul stops it and starts it again in " .. to .. "/api")
-	has_button(preview, "go", "move-confirm=preview:plan")
+	has(preview, "Stop Dev server yourself")
+	has(preview, "Start it again in " .. to .. "/api")
+	assert(not string.find(Fake.text(preview), "Simul stops it", 1, true))
+	has_button(preview, "go", nil)
+	has_button(Fake.by_key(preview, "stop-run-1"), "stop", "move-stop-run=preview:serve")
 	local stopped
 	Move.run.stop_run = function(generation, id) stopped = generation .. ":" .. id end
-	r.manual = {{ kind = "run-stop", id = "run-stop:dev", run = "dev", todo = "Stop Dev server yourself" }}
-	local stopped_preview = sheet()
-	has(stopped_preview, "Stop Dev server yourself")
-	has_button(stopped_preview, "go", nil)
-	has_button(stopped_preview, "stop", "move-stop-run=preview:dev")
-	Move.act(R.ctx(roster), "move-stop-run", "preview:dev", "other-roster")
-	tap("move-stop-run", "old-generation:dev")
+	Move.act(R.ctx(roster), "move-stop-run", "preview:serve", "other-roster")
+	tap("move-stop-run", "old-generation:serve")
 	tap("move-stop-run", "preview:other")
 	assert(stopped == nil)
-	tap("move-stop-run", "preview:dev")
-	assert(stopped == "preview:dev")
-	r.manual = nil
+	tap("move-stop-run", "preview:serve")
+	assert(stopped == "preview:serve")
+	r.manual, r.runs = nil, nil
+	has_button(sheet(), "go", "move-confirm=preview:plan")
 	list[1].state = "working"
 	has(page(), "Move folder when it finishes")
 	has_button(sheet(), "go", "move-wait=preview:plan")
@@ -216,7 +241,7 @@ function Cases.run(R)
 			scene.agents, scene.places = { agent }, {}
 			R.adopt(nested, scene, os.time())
 			local at = function(act, value) R.perform(nested, act, value, nil, nil) end
-			local nested_page = function() return Page.render(R.ctx(nested)) end
+			local nested_page = function() return settled(function() return Page.render(R.ctx(nested)) end) end
 			H.values.folder_move_inventory_v1 = { main = { at = H.clock, agents = { agent } } }
 			local planned
 			Move.run.open = function(offer) planned = offer end
@@ -266,12 +291,37 @@ function Cases.run(R)
 			]], spelling)
 			Editor.view = function() return { reg = reg } end
 			aliased.ui.page = { name = "kiln-alias" }
-			local check = Page.render(R.ctx(aliased))
+			local check = settled(function() return Page.render(R.ctx(aliased)) end)
 			has(check, "Show 1 passing")
 			assert(not string.find(Fake.text(check), "Move folder to", 1, true), "an alias must not offer a move inside its own projects folder")
 			R.perform(aliased, "page-pass", nil, nil, nil)
 			has(Page.render(R.ctx(aliased)), "Its folder is in the projects folder of alpha")
 		end
+		-- A normal link in the projects folder is not one of the system aliases.
+		local link = "/test/kiln-link"
+		real[link] = physical .. "/@alpha"
+		delayed[link] = true
+		local linked_reg = {
+			home = "/test", spheres = {{ name = "alpha", projects_folder = link }}, placements = { [root] = "alpha" },
+		}
+		Editor.view = function() return { reg = linked_reg } end
+		aliased.ui.page = { name = "kiln-alias" }
+		local function render() return Page.render(R.ctx(aliased)) end
+		local function neither(check)
+			local words = Fake.text(check)
+			assert(not string.find(words, "Show 1 passing", 1, true))
+			assert(not string.find(words, "Its folder is outside", 1, true))
+		end
+		neither(settled(render))
+		assert(not Move.eligible(linked_reg, root), "an unresolved home cannot produce a bulb")
+		assert(type(delayed[link]) == "function", "the view asks the path cache to resolve the link")
+		Move.poll(aliased, function() end)
+		delayed[link]()
+		assert(Move.poll(aliased, function() end), "the resolver schedules a redraw")
+		has(render(), "Show 1 passing")
+		R.perform(aliased, "page-pass", nil, nil, nil)
+		has(render(), "Its folder is in the projects folder of alpha")
+		assert(not Move.eligible(linked_reg, root), "the same physical home cannot produce a bulb")
 		Editor.view = saved_view
 	end
 
@@ -456,6 +506,7 @@ function Cases.run(R)
 				"a deferred send cannot change a newer editor or its keyboard focus: " .. change)
 		end
 	end
+	H.tern.process.run = process
 	print("ok move roster: offer, owned preview, wait, recovery, follow-up, folder identity, Undo and note reservations")
 end
 return Cases

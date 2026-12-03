@@ -61,6 +61,7 @@ spheres_lock() {
 		use warnings;
 		my ($lock, $owner, $timeout, $expected) = @ARGV;
 		my @staging;
+		my $unowned;
 		END { remove_tree($_) for @staging; }
 
 		sub read_one {
@@ -100,16 +101,8 @@ spheres_lock() {
 				my $start = defined($saved) ? start_time($pid) : undef;
 				return ($pid, defined($start) && $start ne $saved);
 			}
-			# Older writers could leave an empty directory or pid file. Keep the grace period.
-			return (undef, 0) if defined($pid) || time() - $s[9] < 600;
-			opendir my $dir, $file or return (undef, 0);
-			for my $part (readdir $dir) {
-				next if $part eq "." || $part eq "..";
-				return (undef, 0) unless $part eq "pid";
-				my @p = lstat "$file/pid";
-				return (undef, 0) unless @p && -f _ && !$p[7] && time() - $p[9] >= 600;
-			}
-			return (undef, 1);
+			# Age is not proof that a legacy writer stopped between mkdir and its pid write.
+			return (undef, 0, $file);
 		}
 		sub stage {
 			my ($file, $start) = @_;
@@ -138,14 +131,17 @@ spheres_lock() {
 			my ($start, $expected) = @_;
 			my $breaker = "$lock.break";
 			if (-e $breaker || -l $breaker) {
-				my (undef, $dead) = lock_state($breaker);
-				return 0 unless $dead;
+				my (undef, $dead, $missing_owner) = lock_state($breaker);
+				if (!$dead) { $unowned = $missing_owner; return 0; }
 				remove_tree($breaker);
 			}
 			return 0 unless publish(stage($breaker, $start), $breaker);
 			my ($pid, $dead) = lock_state($lock);
+			# omp inherits this lease. An executor can die while its child still holds the lock.
+			my $lease;
+			my $leased = open($lease, "<", $lock) && flock($lease, LOCK_EX | LOCK_NB);
 			my $removed = 0;
-			if ($dead && (!defined($expected) || (defined($pid) && $pid eq $expected))) {
+			if ($leased && $dead && (!defined($expected) || (defined($pid) && $pid eq $expected))) {
 				remove_tree($lock);
 				$removed = !-e $lock && !-l $lock;
 			}
@@ -174,11 +170,14 @@ spheres_lock() {
 				}
 				exit 0 if publish($stage, $lock);
 				my $dead;
-				($holder, $dead) = lock_state($lock);
+				($holder, $dead, $unowned) = lock_state($lock);
 				exit 0 if $dead && reap($start, $holder) && publish($stage, $lock);
 				flock($guard, LOCK_UN) or die "unlock directory: $!\n";
 			}
-			if (time() >= $until) { print(($holder // "?"), "\n"); exit 3; }
+			if (time() >= $until) {
+				print(defined($unowned) ? "The lock $unowned has no recorded owner. Remove it only when no writer runs.\n" : ($holder // "?") . "\n");
+				exit 3;
+			}
 			sleep 0.05;
 		}
 	' -- "$@"

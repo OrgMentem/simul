@@ -146,6 +146,18 @@ local function harness()
 		end,
 		check = function(r, done) log("check", r.id); done({ id = r.plan.id, found = {} }, nil, h.shells_closed) end,
 	}
+	io.discover = function(done) done(true, nil, copy(h.panes, h.protected and protected)) end
+	io.checkpoint = function(r, done)
+		if h.store_unavailable then return done(false, "The host cannot save the move") end
+		assert(r.revision == (h.panes and h.panes.revision or 0) + 1)
+		h.panes = copy(r)
+		done(true)
+	end
+	io.retire = function(r, done)
+		assert(h.panes.id == r.id and h.panes.revision == r.revision and h.panes.finishing)
+		h.panes = nil
+		done(true)
+	end
 	function h.reload() h.coordinator = Move.new(io) end
 	function h.tick(n)
 		for _ = 1, n or 1 do h.time += 3100; h.coordinator.tick() end
@@ -720,6 +732,51 @@ do
 	h.shells_closed = true
 	h.tick(5)
 	assert(#h.view.records[1].manual == 0 and h.view.records[1].shells == nil)
+end
+
+-- The stale KV view can come back after both halves reload. The disk
+-- record preserves the execution and the stopped agent under either outcome.
+for _, committed in { false, true } do
+	local h = harness()
+	h.open()
+	local stale = copy(h.view)
+	h.confirm()
+	local id = h.panes.id
+	assert(h.panes.agents[1].stop == "planned" and h.count("stop") == 0)
+	h.lose_apply, h.lose_stop = committed, not committed
+	h.tick(3)
+	assert(h.count("stop") == 1 and h.panes.id == id)
+	assert(h.panes.agents[1].stop == (if committed then "stopped" else "intent"))
+	h.view = stale
+	h.reload()
+	h.tick(9)
+	assert(h.count("apply") == (if committed then 1 else 0))
+	assert(h.count("stop") == 1 and h.count("resume") == 1)
+	assert(h.path("resume") == (if committed then TO else FROM) .. "/sub")
+	assert(h.panes == nil)
+	if committed then assert(h.view.records[1].id == id) end
+end
+
+-- Refuse to signal an agent while the host cannot save the stop intent.
+do
+	local h = harness()
+	h.open(); h.confirm()
+	h.store_unavailable = true
+	h.tick(4)
+	assert(h.count("stop") == 0 and h.panes.agents[1].stop == "planned")
+	h.store_unavailable = false
+	h.tick(9)
+	assert(h.count("stop") == 1 and h.path("resume") == TO .. "/sub")
+end
+
+-- The host can still fence the two paths when the entire KV view is gone.
+do
+	Move.host_fence({ id = "active", from = FROM, to = TO, phase = "stopping" })
+	assert(Move.destructive(FROM .. "/sub") and Move.destructive(TO) and not Move.destructive("/tmp/unrelated"))
+	Move.host_fence(nil, "already-retired")
+	assert(Move.destructive(FROM))
+	Move.host_fence(nil, "active")
+	assert(not Move.destructive(FROM))
 end
 
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

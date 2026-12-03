@@ -23,11 +23,11 @@ function operands(raw: Raw, from: string, to: string, knownPlacements: Set<strin
 	return { placements, folders };
 }
 
-export function sphereContextMatches(plan: Plan): boolean {
+export function sphereContextMatches(plan: Plan, lockedFile: string): boolean {
 	if (plan.sphere === null) return true;
 	if (plan.projects_folder === null) return false;
 	try {
-		const h = home(), live = canonicalSpheresFile(parseSpheresFile(text(linkTarget(files().spheresFile)), h));
+		const h = home(), live = canonicalSpheresFile(parseSpheresFile(text(lockedFile), h));
 		if (!live.present || live.placements[plan.from] !== plan.sphere) return false;
 		const folder = live.spheres.find(sphere => sphere.name === plan.sphere)?.projects_folder;
 		return folder === canonicalPath(plan.projects_folder) && folder === path.dirname(plan.to);

@@ -3346,6 +3346,66 @@ function Probing.seal_removed_job(id: string, receipt: string)
 	if not ok then Probing.sealing[id] = nil end
 end
 
+-- Only the primary host writes pane execution records. A request can be
+-- replayed after a reload. The disk file rejects old revisions and closed ids.
+function Probing.pane_store()
+	if fixture.enabled or tern.runtime.os == "windows" then Probing.pane_store_loaded = true; return end
+	if Probing.pane_store_busy then return end
+	local move = Probing.Move
+	local req = tern.kv.get(move.PANES_REQUEST)
+	if not Probing.pane_store_loaded then
+		-- Read the disk before the host starts another destructive job.
+		-- Do not accept a cached reply from the previous host.
+		if not req or req.op ~= "discover" then req = { op = "discover" } end
+	else
+		local previous = tern.kv.get(move.PANES_REPLY)
+		if not req or (previous and previous.token == req.token) then return end
+	end
+	local args = { req.op }
+	local input: string? = nil
+	if req.op ~= "discover" then
+		table.insert(args, req.id)
+		table.insert(args, tostring(req.revision))
+		if req.op == "checkpoint" then input = tern.json.encode(req.record) end
+	end
+	local argv = move.bun_args(tern.plugin.dir .. "/tools/folder-move-panes.ts", args)
+	local generation = Probing.generation
+	local function complete(result: any)
+		if Probing.generation ~= generation then return end
+		Probing.pane_store_busy = false
+		if not primary.owns() then return end
+		local reply = { token = req.token, ok = false }
+		if result.status == 0 then
+			local ok, data = pcall(tern.json.decode, result.stdout)
+			if ok and type(data) == "table" then
+				reply.ok, reply.stale = data.stale ~= true, data.stale == true
+				if type(data.record) == "table" then reply.record = data.record end
+				if reply.ok then
+					Probing.pane_store_loaded = true
+					if req.op == "discover" then
+						move.host_fence(reply.record)
+					elseif req.op == "checkpoint" then
+						move.host_fence(req.record)
+					else
+						move.host_fence(nil, req.id)
+					end
+				end
+			else reply.why = "Simul cannot read its saved move record" end
+		else
+			reply.why = if result.timed_out then "The move record took too long to read or write"
+				else string.sub(result.stderr or "", 1, 200):match("^%s*(.-)%s*$")
+		end
+		if req.token then
+			require("./lib/kv").set(host_api, move.PANES_REPLY, reply)
+		elseif not reply.ok then
+			warn_once("move-pane-store", "cannot read the move pane record", reply.why or "")
+		end
+	end
+	Probing.pane_store_busy = true
+	local ok, why = pcall(tern.process.run, argv, { timeout_ms = 5000, stdin = input }, complete)
+	if not ok then complete({ status = -1, stderr = tostring(why) }) end
+end
+
 function Probing.fence()
 	local active = Probing.Move.active_fence()
 	if active == nil then return end
@@ -3403,6 +3463,7 @@ end
 function Probing.reset()
 	Probing.generation += 1
 	Probing.busy, Probing.loaded = false, false
+	Probing.pane_store_busy, Probing.pane_store_loaded = false, false
 	Probing.active_job, Probing.active_probe = nil, nil
 	table.clear(Probing.probes)
 	table.clear(Probing.removals)
@@ -3845,7 +3906,7 @@ function Probing.pump()
 		Probing.busy = false
 		Probing.pump()
 	end
-	while #Probing.removals > 0 do
+	while Probing.pane_store_loaded and #Probing.removals > 0 do
 		local action = table.remove(Probing.removals, 1)
 		if Probing.Move.fenced(action.cwd) or Probing.Move.destructive(action.path) then continue end
 		Probing.busy = true
@@ -3878,6 +3939,7 @@ function Probing.poll()
 		end
 		Probing.loaded = true
 	end
+	Probing.pane_store()
 	Probing.take()
 	Probing.pump()
 	Probing.fence()
@@ -3889,7 +3951,7 @@ primary.protect({
 	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY,
 	Contracts.LINKS_KEY, Contracts.CLASSIFIER_KEY, Contracts.CLASSIFY_STATS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
 	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY, ColdCatalog.KEY,
-	Probing.JOB, Probing.FENCE,
+	Probing.JOB, Probing.FENCE, Probing.Move.PANES_REPLY,
 	Contracts.store_key(Contracts.TURNS_KEY), Contracts.store_key(VERSIONS_KEY), Contracts.store_key(Past.KEY),
 })
 local was_primary = false

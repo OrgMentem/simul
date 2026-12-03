@@ -2,6 +2,7 @@
 local U = require("./ui")
 local S = require("./spheres")
 local Model = require("./model")
+local Store = require("./spheres_file")
 local canon = require("./probe").canon
 local Kv = require("./kv")
 local Cold = require("./cold")
@@ -12,6 +13,30 @@ local views = setmetatable({}, { __mode = "k" })
 local pages = setmetatable({}, { __mode = "k" })
 local git_roots, git_sample = {}, -1
 local root_facts = { home = "", markers = {} }
+local paths, path_batch, path_revision = Store.path_cache(), {}, 0
+
+local function resolved_folder(path)
+	if not path or not tern then return nil end
+	local batch = path_batch
+	local queued = #batch
+	local real = Store.lookup_path(paths, path, tern.now(), batch, true)
+	if queued == 0 and #batch > 0 then
+		tern.timer(0, function()
+			path_batch = {}
+			local io = Store.io()
+			local started = io.now()
+			Store.refresh_paths(io, paths, batch, false, nil, nil, function()
+				for _, name in batch do
+					if (paths.until_at[name] or 0) > started then
+						path_revision += 1
+						break
+					end
+				end
+			end)
+		end)
+	end
+	return if real then canon(real) else nil
+end
 
 function V.owner(roster)
 	-- Tern keeps the block's pane number when its roster VM reloads.
@@ -67,8 +92,8 @@ function V.poll(roster, on_move, context)
 	end
 	local visible = ui.page ~= nil or (state.sheet and state.sheet.owner == owner)
 	local signature = if visible then tern.json.encode(state) else nil
-	local changed = signature ~= data.signature
-	data.signature = signature
+	local changed = signature ~= data.signature or path_revision ~= data.path_revision
+	data.signature, data.path_revision = signature, path_revision
 	for i = #state.records, 1, -1 do
 		local r = state.records[i]
 		if r.phase == "finished" and r.id and r.disk and r.disk.outcome == "success" and not data.seen[r.id] then
@@ -99,12 +124,6 @@ local function shortener(home)
 	return function(path) return S.short(canon(path), normalized) end
 end
 
--- Preserve the configured spelling for the coordinator, but compare
--- both sides in the same path form the project page uses.
-local function projects_folder(sphere, home)
-	local folder = S.projects_folder(sphere, home)
-	return folder, if folder then canon(folder) else nil
-end
 local function parent(path) return string.match(path, "^(.*)/[^/]+$") end
 local function title(s) return (string.gsub(string.gsub(s or "Agent", "^[^%w]+", ""), "^%u[%u%d]*:%s*", "")) end
 
@@ -173,9 +192,9 @@ function V.eligible(reg, cwd)
 	if type(placement) ~= "string" then return nil end
 	for _, sphere in reg.spheres do
 		if sphere.name ~= placement then continue end
-		local home, normalized_home = projects_folder(sphere, reg.home)
-		local source = canon(from)
-		if not home or S.under(source, normalized_home) or S.under(normalized_home, source) then return nil end
+		local home = S.projects_folder(sphere, reg.home)
+		local source, destination = resolved_folder(from), resolved_folder(home)
+		if not source or not destination or S.under(source, destination) or S.under(destination, source) then return nil end
 		local to = home .. "/" .. (string.match(from, "[^/]+$") or "")
 		return { from = from, to = to, sphere = sphere.name, home = home }
 	end
@@ -370,6 +389,7 @@ function V.checks(reg, cwd, project)
 	if not cwd or not project then return out end
 	local short = shortener(if reg then reg.home else "")
 	local offer = V.offer(reg, cwd, project)
+	local current = cwd
 	cwd = canon(cwd)
 	for _, r in R.state().records do
 		local from, to = canon(r.from), canon(r.to)
@@ -403,9 +423,11 @@ function V.checks(reg, cwd, project)
 		end
 	end
 	if not offer then
-		for _, sphere in reg and reg.spheres or {} do
-			local _, home = projects_folder(sphere, reg.home)
-			if home and S.under(cwd, home) then
+		if not reg or #reg.spheres == 0 then return out end
+		local source = resolved_folder(current)
+		for _, sphere in reg.spheres do
+			local home = resolved_folder(S.projects_folder(sphere, reg.home))
+			if source and home and S.under(source, home) then
 				table.insert(out, { id = "folder", ok = true, text = "Its folder is in the projects folder of " .. sphere.name, fixes = {} }); break
 			end
 		end
@@ -497,11 +519,6 @@ function V.sheet(ctx, home, owner)
 		table.insert(body, row("a-" .. i, U.lamp(a.state), title(a.title), tail))
 	end
 	if #list > 0 then table.insert(body, detail("resume", "Each resumes in its pane and learns the new path at your next prompt; its jobs stop")) end
-	for i, run in r.runs or {} do
-		local path = if run.cwd and S.under(run.cwd, r.from) then r.to .. string.sub(run.cwd, #r.from + 1) else r.to
-		table.insert(body, row("run-" .. i, "terminal", run.label or run.cmd or run.id))
-		table.insert(body, detail("run-detail-" .. i, "Simul stops it and starts it again in " .. short(path)))
-	end
 	if plan then
 		table.insert(body, heading("changes", "Simul changes"))
 		local ordered = { omp_mv = 1, spheres_file = 2, worktree = 3, remote = 4, link = 5 }
@@ -540,7 +557,9 @@ function V.sheet(ctx, home, owner)
 		if m.kind ~= "run-stop" then continue end
 		local act = "move-stop-run=" .. r.generation .. ":" .. m.run
 		table.insert(body, row("stop-run-" .. i, "terminal", m.todo, U.button("stop", "Stop", act, { title = m.todo })))
-		if m.why then table.insert(body, detail("stop-why-" .. i, m.why)) end
+		local cwd, from = canon(m.file), canon(r.from)
+		local path = if cwd and S.under(cwd, from) then r.to .. string.sub(cwd, #from + 1) else r.to
+		table.insert(body, detail("stop-why-" .. i, "Start it again in " .. short(path)))
 	end
 	for i, f in found do table.insert(body, row("f-" .. i, "hand", short(f.file), U.text("ar-mv-tail", U.plural(f.lines, "line", "lines"), "lines"))) end
 	if shells > 0 then

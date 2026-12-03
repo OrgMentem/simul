@@ -72,7 +72,7 @@ local function json(result, done, cx)
 end
 
 local function move_job(op, args, stdin, ms, done)
-	local argv = { "/bin/sh", "-c", 'PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH; exec bun "$@"', "sh", tern.plugin.dir .. "/bin/simul", "move", op }
+	local argv = Move.bun_args(tern.plugin.dir .. "/bin/simul", { "move", op })
 	for _, arg in args do table.insert(argv, arg) end
 	table.insert(argv, "--json")
 	process(argv, ms, stdin, function(result, cx)
@@ -604,9 +604,32 @@ local function current_destination(r, done)
 	end))
 end
 
+local function pane_store(op, record, done)
+	if not owns() then return done(false, "The Simul window that runs this move changed") end
+	local request = { token = token(), op = op }
+	if record then
+		request.id, request.revision = record.id, record.revision
+		if op == "checkpoint" then request.record = record end
+	end
+	Kv.shared(tern, Move.PANES_REQUEST, request)
+	local deadline = clock() + 12000
+	local poll
+	poll = Window.protect_job(done, function()
+		if not owns() then return done(false, "The Simul window that runs this move changed") end
+		local reply = tern.kv.get(Move.PANES_REPLY)
+		if reply and reply.token == request.token then return done(reply.ok, reply.why, reply.record, reply.stale) end
+		if clock() > deadline then return done(false, "Simul did not get the move record from the host") end
+		tern.timer(200, poll)
+	end)
+	tern.timer(0, poll)
+end
+
 local io = {
 	load = function() return tern.kv.get(Move.KEY) end,
 	save = function(view) if owns() then Kv.shared(tern, Move.KEY, view) end end,
+	discover = function(done) pane_store("discover", nil, done) end,
+	checkpoint = function(record, done) pane_store("checkpoint", record, done) end,
+	retire = function(record, done) pane_store("retire", record, done) end,
 	owns = owns,
 	receive = function()
 		local req = tern.kv.get(Move.REQUEST)
@@ -741,6 +764,7 @@ function Window.tick(cx, places)
 	if not window_name then
 		Kv.fence(tern, Move.KEY, owns)
 		Kv.fence(tern, COMMAND, owns)
+		Kv.fence(tern, Move.PANES_REQUEST, owns)
 	end
 	local name = C.window_name(cx:window_key())
 	window_name = name
@@ -754,7 +778,7 @@ function Window.tick(cx, places)
 	if owns() then
 		if tern.kv.get(LEADER) ~= name then Kv.shared(tern, LEADER, name) end
 		if not coordinator then
-			if Move.active_fence() then Kv.shared(tern, COMMAND, nil) end
+			if tern.kv.get(COMMAND) then Kv.shared(tern, COMMAND, nil) end
 			local owned = table.clone(io)
 			local instance
 			owned.owns = function() return coordinator == instance and owns() end

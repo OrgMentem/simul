@@ -137,10 +137,10 @@ export class Budget {
 			coverage: all.map(root => ({ root, complete: !incomplete.some(p => contains(p, root)) })) };
 	}
 }
-export function run(argv: string[], timeout: number, opts: { cwd?: string; env?: NodeJS.ProcessEnv; fd?: number } = {}) {
-	const { cwd, env, fd } = opts;
+export function run(argv: string[], timeout: number, opts: { cwd?: string; env?: NodeJS.ProcessEnv; fds?: number[] } = {}) {
+	const { cwd, env, fds } = opts;
 	return spawnSync(argv[0], argv.slice(1), { cwd, env, timeout: Math.max(1, timeout), killSignal: "SIGKILL",
-		encoding: "utf8", maxBuffer: 16 * 1024 * 1024, stdio: fd === undefined ? ["ignore", "pipe", "pipe"] : ["ignore", "pipe", "pipe", fd] });
+		encoding: "utf8", maxBuffer: 16 * 1024 * 1024, stdio: fds ? ["ignore", "pipe", "pipe", ...fds] : ["ignore", "pipe", "pipe"] });
 }
 
 export const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" };

@@ -85,17 +85,20 @@ t=$(newtmp '{"v":6}')
 sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg"
 check "a dead pid's lock is removed and the write goes through" $([ $? = 0 ] && [ "$(cat "$reg")" = '{"v":6}' ] && [ ! -e "$lock" ] && [ ! -e "$lock.break" ] && echo 0 || echo 1)
 
-# Even a legacy ownerless lock older than 30 seconds can still be in its ten-minute grace period.
+# An ownerless legacy lock can still belong to a paused writer, even after a long delay.
 mkdir "$lock"
-perl -e 'utime time - 120, time - 120, @ARGV' -- "$lock"
+touch -t 200001010000 "$lock"
 t=$(newtmp '{"v":7}')
-sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg" >/dev/null
-check "a legacy ownerless lock remains busy during its grace period" $([ $? = 3 ] && [ -d "$lock" ] && [ ! -e "$lock/pid" ] && echo 0 || echo 1)
+out=$(sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg")
+rc=$?
+check "an old ownerless lock stays put with clear removal guidance" $([ "$rc" = 3 ] && [ "$out" = "The lock $lock has no recorded owner. Remove it only when no writer runs." ] && [ -d "$lock" ] && [ ! -e "$lock/pid" ] && echo 0 || echo 1)
 : >"$lock/pid"
 touch -t 200001010000 "$lock" "$lock/pid"
 t=$(newtmp '{"v":7}')
-sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg"
-check "an old empty pid file is reclaimed and the write goes through" $([ $? = 0 ] && [ "$(cat "$reg")" = '{"v":7}' ] && [ ! -e "$lock" ] && echo 0 || echo 1)
+out=$(sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg")
+rc=$?
+check "an old empty pid file also stays put" $([ "$rc" = 3 ] && [ "$out" = "The lock $lock has no recorded owner. Remove it only when no writer runs." ] && [ -f "$lock/pid" ] && [ ! -s "$lock/pid" ] && [ "$(cat "$reg")" = '{"v":6}' ] && echo 0 || echo 1)
+rm -rf "$lock"
 
 sleep 30 &
 live=$!

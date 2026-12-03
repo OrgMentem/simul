@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import { assertChanges, changesFixture, cli, fixture, git, manualFixture, put, repo, type Fixture } from "./move-fixture.ts";
 import type { Journal } from "../src/move/apply.ts";
 import type { Hit, Manual, Plan, Search } from "../src/move/common.ts";
+import { updateSpheresFile } from "../src/write.ts";
 
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
@@ -140,8 +141,13 @@ test.each(["before-launch:omp", "after-side-effect:omp"])("unconfirmed omp inten
 	expect(f.callsCount()).toBe(point.startsWith("before") ? 0 : 1);
 });
 
-test("a surviving omp helper blocks new moves and returns busy for recovery", async () => {
-	const d = f = fixture(), p = d.plan(), ready = path.join(d.root, "ready"), release = path.join(d.root, "release");
+test("a surviving omp helper holds both the moves lock and the spheres file lock", async () => {
+	const d = f = fixture(), ready = path.join(d.root, "ready"), release = path.join(d.root, "release");
+	put(d.spheres, { version: 2, owner: "tools", spheres: [] });
+	const p = d.plan();
+	function editPolicy() {
+		return updateSpheresFile(d.spheres, raw => ({ ...raw, editors: { test: true } }), { timeoutMs: 100 });
+	}
 	const earlier = path.join(d.root, "earlier"), moved = path.join(d.root, "earlier-destination");
 	fs.mkdirSync(earlier);
 	const done = d.json<Plan>(["plan", "--from", earlier, "--to", moved]);
@@ -161,15 +167,18 @@ test("a surviving omp helper blocks new moves and returns busy for recovery", as
 		}
 		const check = () => d.json<{ journal: Journal; live: boolean }>(["status", "--exec-id", "active"]);
 		expect(check()).toMatchObject({ live: true, journal: { outcome: "pending", pid: running.pid } });
+		expect(editPolicy).toThrow(/locked by process/);
 		expect(d.apply(p, "second").refused).toBe("moves_locked");
 		running.kill("SIGKILL");
 		await running.exited;
 		expect(check().live).toBe(true);
+		expect(editPolicy).toThrow(/locked by process/);
 		expect(d.apply(p, "second").refused).toBe("moves_locked");
 		expect(d.json(["recover", "--exec-id", "completed"])).toEqual({ version: 1, exec_id: "completed", busy: true });
 		put(release);
 		for (let i = 0; i < 60 && check().live; i++) await Bun.sleep(10);
 		expect(check()).toMatchObject({ live: false, journal: { outcome: "unknown" } });
+		expect(editPolicy().editors).toEqual({ test: true });
 		expect(fs.existsSync(d.to)).toBe(true);
 		expect(d.callsCount()).toBe(2);
 	} finally {

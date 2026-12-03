@@ -164,6 +164,18 @@ test("link repair resolves symbolic link components before processing dot-dot", 
 	expect(fs.readFileSync(plain, "utf8")).toBe("out");
 });
 
+test("an absolute link through an unaffected outside alias keeps its raw target", () => {
+	f = fixture();
+	const target = path.join(f.search, "outside"), alias = path.join(f.search, "outside-alias");
+	put(target, "outside");
+	fs.symlinkSync(target, alias);
+	fs.symlinkSync(alias, path.join(f.from, "keep-link"));
+	const p = f.plan();
+	expect(p.changes.some(c => c.id === `link:${f.from}/keep-link`)).toBe(false);
+	expect(f.apply(p).outcome).toBe("success");
+	expect(fs.readlinkSync(path.join(f.to, "keep-link"))).toBe(alias);
+});
+
 test("plan and check distinguish completed search roots from missing ones", () => {
 	f = fixture();
 	const missing = path.join(f.root, "missing"), ref = path.join(f.search, "profile");

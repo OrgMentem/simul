@@ -88,8 +88,9 @@ export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: nu
 	fs.mkdirSync(path.dirname(lockDir), { recursive: true });
 	const acquired = Bun.spawnSync(["/bin/sh", lockHelper, "--lock", lockDir, String(process.pid), String(timeout)]);
 	if (acquired.exitCode === 3) {
-		const pid = acquired.stdout.toString().trim();
-		throw new Refused("lock-busy", `the spheres file is locked by ${pid && pid !== "?" ? `process ${pid}` : "another program"} (${lockDir})`);
+		const message = acquired.stdout.toString().trim();
+		throw new Refused("lock-busy", !message || message === "?" ? `The spheres file lock ${lockDir} is busy`
+			: /^\d+$/.test(message) ? `The spheres file is locked by process ${message} (${lockDir})` : message);
 	}
 	if (acquired.exitCode !== 0) throw new Error(acquired.stderr.toString().trim() || `Could not lock ${lockDir}`);
 	try {

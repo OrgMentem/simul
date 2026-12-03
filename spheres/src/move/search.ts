@@ -114,7 +114,7 @@ export function linkChange(file: string, from: string, to: string): LinkChange |
 	const resolved = resolveLink(path.dirname(file), old, from);
 	if (!resolved) return null;
 	const inside = isUnder(resolved.destination, from);
-	if (!inside && !resolved.through && !isUnder(file, from)) return null;
+	if (!inside && !resolved.through && (path.isAbsolute(old) || !isUnder(file, from))) return null;
 	const nextFile = rebase(file, from, to), nextTarget = rebase(resolved.destination, from, to);
 	const portal = inside ? undefined : resolved.through;
 	const nextAddress = portal?.portal ? rebase(portal.path, from, to) : nextTarget;

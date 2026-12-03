@@ -1,0 +1,91 @@
+// Host-only pane records. The disk journal still decides the outcome of omp mv.
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { randomUUID } from "node:crypto";
+import { dlopen } from "bun:ffi";
+import { executionId, stateDir } from "../spheres/src/move/apply";
+import { lstat, syncFile } from "../spheres/src/move/common";
+
+const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", {
+	flock: { args: ["i32", "i32"], returns: "i32" },
+});
+const SUFFIX = ".panes";
+const LIMIT = 8 * 1024 * 1024;
+interface Record {
+	id: string;
+	revision: number;
+	checkpoint_token: string;
+	phase: string;
+	finishing?: boolean;
+}
+
+function parse(text: string, id: string): Record {
+	const data: Record = JSON.parse(text);
+	if (data?.id !== id || !Number.isSafeInteger(data.revision) || data.revision < 1
+		|| typeof data.checkpoint_token !== "string" || !["stopping", "moving", "resuming", "unknown"].includes(data.phase)) {
+		throw new Error("Invalid move pane record");
+	}
+	return data;
+}
+
+function current(dir: string): Record | null {
+	let active: string | undefined;
+	for (const name of fs.readdirSync(dir)) {
+		if (!name.endsWith(SUFFIX)) continue;
+		if (active) throw new Error("More than one folder move has a pane record");
+		active = name;
+	}
+	if (!active) return null;
+	const id = executionId(active.slice(0, -SUFFIX.length));
+	const file = path.join(dir, active), info = lstat(file);
+	if (!info?.isFile() || info.size > LIMIT) throw new Error("Cannot read the move pane record");
+	return parse(fs.readFileSync(file, "utf8"), id);
+}
+
+function write(file: string, contents: string) {
+	const dir = path.dirname(file), tmp = path.join(dir, `.panes-${randomUUID()}.tmp`);
+	const fd = fs.openSync(tmp, "wx", 0o600);
+	try {
+		try { fs.writeFileSync(fd, contents); fs.fsyncSync(fd); }
+		finally { fs.closeSync(fd); }
+		fs.renameSync(tmp, file);
+		syncFile(dir);
+	} finally { fs.rmSync(tmp, { force: true }); }
+}
+
+async function main() {
+	const [op, arg, revisionArg, ...extra] = process.argv.slice(2);
+	if (extra.length || (op !== "discover" && op !== "checkpoint" && op !== "retire")) throw new Error("Invalid move pane operation");
+	const id = op === "discover" ? null : executionId(arg ?? "");
+	const revision = Number(revisionArg);
+	if (id && (!Number.isSafeInteger(revision) || revision < 1)) throw new Error("Invalid move pane revision");
+	const input = op === "checkpoint" ? await Bun.stdin.text() : null;
+	if (input !== null && Buffer.byteLength(input) > LIMIT) throw new Error("The move pane record is too large");
+	const dir = stateDir();
+	if (op === "discover" && !lstat(dir)) return { record: null };
+	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const lock = fs.openSync(path.join(dir, ".panes.lock"), fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o600);
+	try {
+		if (kernel.symbols.flock(lock, 2 | 4) !== 0) throw new Error("The move pane record is busy");
+		const active = current(dir);
+		if (id === null) return { record: active };
+		const file = path.join(dir, id + SUFFIX), terminal = file + ".done";
+		const retired = lstat(terminal) !== undefined;
+		if (op === "retire") {
+			if (retired) { syncFile(dir); return {}; }
+			if (active?.id !== id || active.revision !== revision || !active.finishing) return { stale: true };
+			fs.renameSync(file, terminal);
+			syncFile(dir);
+			return {};
+		}
+		const record = parse(input!, id);
+		if (retired || record.revision !== revision || (active && active.id !== id)) return { stale: true };
+		if (active?.revision === revision && active.checkpoint_token === record.checkpoint_token) { syncFile(dir); return {}; }
+		if (revision !== (active?.revision ?? 0) + 1) return { stale: true };
+		write(file, input!);
+		return {};
+	} finally { fs.closeSync(lock); }
+}
+
+try { console.log(JSON.stringify(await main())); }
+catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }

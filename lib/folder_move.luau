@@ -6,9 +6,18 @@ local Keys = require("./move_keys")
 local Move = { KEY = "folder_moves_v1", REQUEST = "folder_move_request_v1", NOTES = "folder_move_notes_v1" }
 Move.CANCEL = "folder_move_cancel_v1:"
 Move.PROJECTS = "folder_move_projects_v1:"
+Move.PANES_REQUEST = "folder_move_panes_request_v1"
+Move.PANES_REPLY = "folder_move_panes_reply_v1"
 local GRACE_MS = 5000
 local costs = {}
 local DOING = { stopping = true, moving = true, resuming = true, unknown = true }
+local host_record
+
+function Move.bun_args(script, args)
+	local argv = { "/bin/sh", "-c", 'PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH; exec bun "$@"', "sh", script }
+	for _, arg in args do table.insert(argv, arg) end
+	return argv
+end
 
 function Move.removal_exited(stage, receipt)
 	return stage == "prepare" or (stage == "launch" and (receipt == "exited\n" or receipt == "sealed\n"))
@@ -175,20 +184,6 @@ function Move.new(io)
 		if #view.records > 20 then view.records = prune(view.records) end
 		io.save(view)
 	end
-	local function loaded()
-		if not self.loaded then
-			view = map(io.load())
-			view.records = view.records or {}
-			if #view.records > 20 then
-				local kept = prune(view.records)
-				if kept ~= view.records then view.records = kept; io.save(view) end
-			end
-			local r = view.active
-			if r and r.id then self.reloading = true end
-			if view.sheet and not view.sheet.plan then view.sheet.attempted = nil end
-			self.loaded = true
-		end
-	end
 
 	local function job(method, cb, ...)
 		self.busy = true
@@ -214,6 +209,59 @@ function Move.new(io)
 		end
 	end
 
+	local function loaded()
+		if self.loaded then return true end
+		view = map(io.load())
+		view.records = view.records or {}
+		if view.sheet and not view.sheet.plan then view.sheet.attempted = nil end
+		job("discover", function(ok, why, record)
+			if not ok then
+				local text = why or "Simul cannot read its move records"
+				if view.storage_error ~= text then view.storage_error = text; save() end
+				return
+			end
+			self.loaded, view.storage_error = true, nil
+			if record then
+				self.reloading = true
+				-- A command from the previous window cannot stop another agent.
+				if record.phase == "stopping" then record.phase = "moving" end
+				view.active, view.sheet, view.retry = record, nil, nil
+			elseif view.active and view.active.phase ~= "waiting" then
+				view.active = nil
+			end
+			save()
+		end)
+		return self.loaded
+	end
+
+	local function flush()
+		local pending = self.pending
+		job(pending.op, function(ok, why, _, stale)
+			if stale then
+				-- A previous owner won this revision. Adopt its record instead
+				-- of running the effect tied to this losing write.
+				self.pending, self.loaded, self.reloading = nil, false, nil
+				return
+			end
+			if not ok then
+				local text = why or "Simul could not write the move record"
+				if view.storage_error ~= text then view.storage_error = text; save() end
+				return
+			end
+			self.pending, view.storage_error = nil, nil
+			pending.after()
+		end, pending.record)
+	end
+
+	local function checkpoint(r, after)
+		r.revision, r.checkpoint_token = (r.revision or 0) + 1, io.id()
+		local record = Kv.shallow(r)
+		-- On reload Simul uses the CLI journal. It never dispatches this plan again.
+		record.plan_json = nil
+		self.pending = { op = "checkpoint", record = record, after = after }
+		flush()
+	end
+
 	local function sheet(r, message)
 		r.phase, r.generation, r.message = "planned", io.id(), message
 		r.id, r.waiting, r.deadline = nil, nil, nil
@@ -222,8 +270,14 @@ function Move.new(io)
 		save()
 	end
 
-	local function finish(r)
+	local function publish_finished(r)
 		view.active = nil
+		if r.cancelled then
+			view.sheet = nil
+			save()
+			if io.ack_cancel then io.ack_cancel(r.generation) end
+			return
+		end
 		if r.disk and r.disk.outcome == "success" then
 			table.insert(view.records, 1, compact(r))
 		else
@@ -239,6 +293,16 @@ function Move.new(io)
 		save()
 		if io.release then io.release(r) end
 		if io.finished and not r.proof_failed then io.finished(r) end
+	end
+
+	local function finish(r)
+		local function retire()
+			self.pending = { op = "retire", record = r, after = function() publish_finished(r) end }
+			flush()
+		end
+		if r.finishing then return retire() end
+		r.finishing = true
+		checkpoint(r, retire)
 	end
 
 	local function abort(r, why)
@@ -370,8 +434,13 @@ function Move.new(io)
 				self.proved, self.preflight = nil, nil
 				fresh.done, fresh.failed, fresh.marked = {}, {}, {}
 				for _, a in fresh.agents do a.stop = "planned" end
-				view.sheet, view.active = nil, fresh
-				save()
+				checkpoint(fresh, function()
+					view.sheet, view.active = nil, fresh
+					if io.cancelled and io.cancelled(fresh.generation) then
+						fresh.cancelled = true
+						finish(fresh)
+					else save() end
+				end)
 			end, r)
 		end, r)
 	end
@@ -410,11 +479,13 @@ function Move.new(io)
 				return true
 			end
 			entry.stop = "intent"
-			save()
-			job("stop_agent", function(result, why)
-				entry.stop = if result ~= "stopped" and result ~= "refused" then "intent" else result
-				if result ~= "stopped" then abort(r, why or "An agent changed before it stopped") else save() end
-			end, r, entry)
+			checkpoint(r, function()
+				save()
+				job("stop_agent", function(result, why)
+					entry.stop = if result ~= "stopped" and result ~= "refused" then "intent" else result
+					if result ~= "stopped" then abort(r, why or "An agent changed before it stopped") else save() end
+				end, r, entry)
+			end)
 			return true
 		end
 		return false
@@ -459,12 +530,14 @@ function Move.new(io)
 			end
 			local prior = entry.resume
 			entry.resume = "intent"
-			save()
-			job("resume_agent", function(ok, why)
-				entry.resume = if ok then "done" else "failed"
-				if not ok then failed(r, "agent:" .. tostring(entry.pane), why or "Check the pane before you resume it", entry.cwd, "recovery") end
+			checkpoint(r, function()
 				save()
-			end, r, entry, moved == true, prior == "intent")
+				job("resume_agent", function(ok, why)
+					entry.resume = if ok then "done" else "failed"
+					if not ok then failed(r, "agent:" .. tostring(entry.pane), why or "Check the pane before you resume it", entry.cwd, "recovery") end
+					save()
+				end, r, entry, moved == true, prior == "intent")
+			end)
 			return
 		end
 		finish(r)
@@ -501,8 +574,9 @@ function Move.new(io)
 
 	function self.tick()
 		if io.owns and not io.owns() then return end
-		loaded()
 		if self.busy then return end
+		if self.pending then flush(); return end
+		if not loaded() then return end
 		local current = view.active or view.sheet
 		if current and not DOING[current.phase] and cancelled(current) then return end
 		if view.retry then reconcile_retry(); return end
@@ -555,6 +629,7 @@ function Move.new(io)
 		end
 		local r = view.active
 		if r then
+			if r.finishing then finish(r); return end
 			if r.phase == "unknown" then return end
 			if self.reloading or r.phase == "moving" then reconcile(r); return end
 			if r.phase == "waiting" then
@@ -574,27 +649,29 @@ function Move.new(io)
 					return
 				end
 				if stop(r) then return end
-				job("rescan", function(ok, why)
-					if not ok then abort(r, why or "An agent changed before omp mv"); return end
-					local function apply()
-						r.phase, r.dispatched, r.dispatched_at = "moving", true, io.now()
-						save()
-						job("apply", function(result)
-							if result and result.outcome == "pending" and result.refused == "moves_locked" then
-								r.dispatched = nil
-								r.error = "Another move already holds the moves lock"
-								save()
+				-- Record intent before the final scan. There is no disk write
+				-- or handoff between the final policy check and dispatch.
+				r.dispatched, r.dispatched_at = true, io.now()
+				checkpoint(r, function()
+					job("rescan", function(ok, why)
+						if not ok then abort(r, why or "An agent changed before omp mv"); return end
+						job("destination", function(current, err)
+							if not same_destination(r, current) then
+								abort(r, err or "The destination changed before the move")
+								return
 							end
+							r.phase = "moving"
+							save()
+							job("apply", function(result)
+								if result and result.outcome == "pending" and result.refused == "moves_locked" then
+									r.dispatched = nil
+									r.error = "Another move already holds the moves lock"
+									save()
+								end
+							end, r)
 						end, r)
-					end
-					job("destination", function(current, err)
-						if not same_destination(r, current) then
-							abort(r, err or "The destination changed before the move")
-							return
-						end
-						apply()
 					end, r)
-				end, r)
+				end)
 			elseif r.phase == "resuming" then resuming(r) end
 			return
 		end
@@ -636,16 +713,17 @@ end
 function Move.state()
 	if not tern then return { records = {} } end
 	local raw = map(tern.kv.get(Move.KEY))
-	local function public(record)
-		if not record or not record.plan_json then return record end
+	local function public(record, storage_error)
+		if not record or (not record.plan_json and not storage_error) then return record end
 		local out = Kv.shallow(record)
 		out.plan_json, out.costs = nil, nil
+		if storage_error then out.error = storage_error end
 		return out
 	end
-	local active, records = public(raw.active), {}
+	local active, records = public(raw.active, raw.storage_error), {}
 	if active then table.insert(records, active) end
 	for _, r in raw.records or {} do table.insert(records, public(r)) end
-	return { sheet = public(raw.sheet), records = records, active = active }
+	return { sheet = public(raw.sheet, if not active then raw.storage_error else nil), records = records, active = active }
 end
 
 function Move.offer(ctx)
@@ -714,8 +792,13 @@ function Move.stop_run(generation, run) request({ op = "stop-run", generation = 
 function Move.mark_done(id, leftover) request({ op = "mark", id = id, change = leftover }) end
 function Move.notes() return if tern then map(tern.kv.get(Move.NOTES)) else {} end
 
+function Move.host_fence(record, retired)
+	if not retired or (host_record and host_record.id == retired) then host_record = record end
+end
+
 function Move.active_fence()
 	local r = if tern then map(tern.kv.get(Move.KEY)).active else nil
+	if host_record and (not r or not DOING[r.phase] or r.id ~= host_record.id) then return host_record end
 	return if r and DOING[r.phase] then r else nil
 end
 

@@ -1,5 +1,11 @@
 # Simul changelog
 
+## Changes in 0.324.4
+
+- **A move back no longer asks you to review it again.** Just after a
+  folder move, Simul could ask **Review it again** for a move back,
+  because the project list still named the old place.
+
 ## Changes in 0.324.3
 
 - **Move folder works when other projects hold large tool folders.**

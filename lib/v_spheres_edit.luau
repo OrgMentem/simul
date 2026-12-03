@@ -11,6 +11,8 @@ local U = require("./ui")
 
 local V = { mode = Mode, home = Editor.home }
 local ICON = { folder = "folder", projects_folder = "folder-plus", remote = "link", marker = "tag" }
+-- A phone's bar shows at most this many spheres inline (V.bar).
+local PHONE_STRIP = 3
 
 local function orb()
 	return U.el("span", { key = "orb", class = "sph-orb", attrs = { ["aria-hidden"] = "true" } })
@@ -276,6 +278,11 @@ function V.board(st, ctx, head, sort)
 		-- The container key carries the order from the lift to the release.
 		table.insert(spheres, group(st, ctx, name, by[name] or {}, sphere, suggestions[name], draw.order_id, draw))
 	end
+	table.insert(head.c, Info.mark(st.ui, "spheres-about", "About editing spheres", {
+		"Auto-adds take projects that match a folder, Git remote, or marker file, now and later.",
+		"Pick projects and choose a sphere, or drag them there. Auto gives them back to the auto-adds.",
+		"Tap a dashed chip to preview a suggestion. Simul asks before it lifts a deny.",
+	}, { class = "sph-about", action = { label = "Show the tour", act = "sph:tour-show" } }))
 	local kids = { head, U.el("div", { key = order_key, class = "sph-spheres", drag = if st.reason then nil else "sph:order" }, spheres) }
 	if by[Mode.OTHER] or suggestions[Mode.OTHER] then
 		table.insert(kids, group(st, ctx, Mode.OTHER, by[Mode.OTHER] or {}, nil, suggestions[Mode.OTHER], "main.app.body.projects.inner", draw))
@@ -301,7 +308,7 @@ end
 
 local function target(st, t, enabled, droppable, strip_key)
 	local key, dest = "to:" .. t.key, "sph:to=" .. t.key
-	local class = "ar-btn sph-target" .. (if t.lead then " is-on" else "")
+	local class = "ar-btn sph-target" .. (if t.lead then " is-on" else "") .. (t.class or "")
 		.. (if t.current then " is-current" elseif not enabled then " is-off" else "")
 	local title = (if st.draft then "Auto-add to " else "Move to ") .. t.label
 	if t.key == Mode.AUTO then title = "Let auto-add place the projects again" end
@@ -340,10 +347,19 @@ function V.bar(st)
 			{ checking(st, "undo") or U.icon("undo"), U.text("ar-btn-l", "Undo", "l") }))
 	end
 	local live = d ~= nil or #st.picks > 0
+	if live then
+		-- Clears the draft first, then the picks, as esc does.
+		local n = #st.picks
+		local label = if d or n == 0 then nil else U.text("ar-btn-l", n .. " picked", "l")
+		table.insert(kids, action("button", "clear", "ar-btn sph-clear", if d then "Cancel this draft (esc)" else "Clear picks (esc)",
+			if st.busy then nil else "sph:clear", { U.icon("x"), label }))
+	end
+	local strip_class = "sph-strip"
 	if d and d.remove then
 		table.insert(strip, chip(st, "remove", d.add, nil, " is-on"))
 	else
-		local many = #st.snap.reg.spheres > Mode.STRIP
+		local count = #st.snap.reg.spheres
+		local many = count > Mode.STRIP
 		local can_drop = d == nil and st.reason == nil and not st.busy
 		if d then table.insert(strip, U.div("sph-arrow", { U.icon("arrow-right") }, "arrow")) end
 		local targets = Mode.targets(st)
@@ -358,10 +374,18 @@ function V.bar(st)
 				offer(t)
 			end
 		end
-		if many then offer({ key = Mode.TARGETS, label = if d then "Auto-add to…" else "Move to…" }) end
+		-- A phone with more than PHONE_STRIP spheres shows this one button
+		-- instead of the inline spheres, Other and New (styles/spheres-edit.css).
+		local sheet = count > PHONE_STRIP
+		if sheet then strip_class ..= " is-many" end
+		if many or sheet then
+			local n = #st.picks
+			local label = if d then "Auto-add to…" elseif n > 0 then "Move " .. n .. " to…" else "Move to…"
+			offer({ key = Mode.TARGETS, label = label, class = " sph-target-sheet" .. (if many then "" else " is-phone-only") })
+		end
 		for _, t in targets do if not t.sphere and not t.lead then offer(t) end end
 	end
-	table.insert(kids, U.div("sph-strip", strip, strip_key))
+	table.insert(kids, U.div(strip_class, strip, strip_key))
 	table.insert(kids, find(st))
 	if d then
 		if d.suggestion then table.insert(kids, U.ibutton("dismiss", "eye-off", "Dismiss this suggestion", if st.busy then nil else "sph:dismiss", "sph-dismiss")) end
@@ -374,18 +398,14 @@ function V.bar(st)
 		if wait then table.insert(apply.c, 1, wait) end
 		table.insert(kids, apply)
 	end
-	table.insert(kids, Info.mark(st.ui, "spheres-about", "About editing spheres", {
-		"Auto-adds take projects that match a folder, Git remote, or marker file, now and later.",
-		"Pick projects and choose a sphere, or drag them there. Auto gives them back to the auto-adds.",
-		"Tap a dashed chip to preview a suggestion. Simul asks before it lifts a deny.",
-	}, { class = "sph-about", action = { label = "Show the tour", act = "sph:tour-show" } }))
 	table.insert(kids, action("button", "done", "ar-btn sph-done", "Done editing spheres (esc)", if st.busy then nil else "sph:done",
 		{ U.icon("check"), U.text("ar-btn-l", "Done", "l") })) -- c11-ok: the control that leaves Edit spheres, not a success notice.
 	local e = st.error
 	if e and (e.control == "undo" or e.control == "apply" or e.control == "dismiss" or string.sub(e.control, 1, 3) == "to:") then
 		table.insert(kids, error_node(st, e.control))
 	end
-	return U.div("ar-row sph-bar" .. (if d then " has-draft" else "") .. (if st.busy then " is-busy" else "") .. (if st.find then " is-finding" else ""), kids, "row")
+	return U.div("ar-row sph-bar" .. (if live then " is-live" else "") .. (if d then " has-draft" else "") .. (if st.busy then " is-busy" else "")
+		.. (if st.find then " is-finding" else ""), kids, "row")
 end
 
 local function heading(key, text, icon, info)

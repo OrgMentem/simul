@@ -43,7 +43,8 @@ Drag a sphere's header to change the order. On the phone, touch and hold
 before you drag. When you finish, choose **Done** in the bottom bar.
 See [Edit spheres keys](../reference/keys.md#edit-spheres) to apply a draft,
 undo, find a project or leave with the keyboard. To see the tour of
-**Edit spheres** again, open the ⓘ in its bar and choose **Show the tour**.
+**Edit spheres** again, open the ⓘ beside the sort control and choose
+**Show the tour**.
 
 ### Draft an auto-add
 
@@ -82,6 +83,11 @@ Choose **Cancel** to keep the deny in place.
 
 On the [phone](phone.md#projects-on-the-phone), the Edit spheres bar
 replaces the usual bottom bar.
+
+- With no picks, it shows **Find** and **Done**, and **Undo** after an edit.
+- With picks, it shows **N picked** and where they can go. Tap **N picked** to clear the picks.
+  With more than three spheres, tap **Move N to…** to choose one in a list.
+- During a drag, it shows the spheres you can drop the card on.
 
 ## Choose spheres in this window
 

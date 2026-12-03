@@ -823,6 +823,8 @@ JSON
 	}
 	frame() { t ctl move 2 2 >/dev/null; t shot "$OUT/$1.png"; }
 	leave_spheres() {
+		# A phone's bar hides Done while there are picks: clear them first.
+		if t ctl tree '.sph-clear' | jq -e '.count > 0' >/dev/null; then t click '.sph-clear'; sphere_wait '.sph-bar.is-live' == 0; fi
 		t click '.sph-done'
 		sphere_wait '.sph-bar' == 0
 	}
@@ -908,7 +910,7 @@ JSON
 			t click '.sph-tour-card .ar-tour-top button'
 			sphere_wait '.sph-tour-card' == 0
 		fi
-		sphere_wait '.sph-target[title="Move to acme"].is-off'
+		sphere_wait '.sph-bar:not(.is-live)'
 		if [ -n "$review" ]; then
 			frame "$size-rest"
 			t click '.sph-about .ar-info-b'

@@ -76,8 +76,8 @@
 .sf-region.sf-region {
 	& .sph-bar .ar-btn { min-height: 34px; padding: 0 12px; }
 	& .sph-bar .ar-ibtn { width: 34px; height: 34px; }
-	& .sph-bar .sph-target, & .sph-bar .sph-undo { border: 1px solid var(--l2); background: var(--ar-surface); }
-	& .sph-bar :is(.sph-target,.sph-undo):hover { background: var(--sf-shade); }
+	& .sph-bar :is(.sph-target,.sph-undo,.sph-clear) { border: 1px solid var(--l2); background: var(--ar-surface); }
+	& .sph-bar :is(.sph-target,.sph-undo,.sph-clear):hover { background: var(--sf-shade); }
 	& .sph-bar .sph-target:is(.is-off,.is-current) { background: var(--ar-surface); cursor: default; }
 	& .sph-bar .sph-target.is-current { border-style: dashed; opacity: 1; color: var(--t3); }
 	& .sph-bar .sph-target:is(.is-on,.sf-drop-at) { border-color: var(--accent); background: var(--ar-sel); color: var(--t1); box-shadow: none; opacity: 1; }
@@ -85,12 +85,14 @@
 .sph-app:has(.sph-card.sf-lifted) .sph-target.is-off { opacity: 1; }
 .sph-bar .sph-target .sph-orb, .sph-bar .sph-target .sf-icon { color: var(--t3); }
 .sph-bar .sph-target:is(.is-on,.sf-drop-at) .sph-orb { color: var(--sf-c-accent); }
-.sph-bar .sph-target .sf-icon, .sph-bar .sph-undo .sf-icon { width: 14px; height: 14px; }
+.sph-bar .sph-target .sf-icon, .sph-bar :is(.sph-undo,.sph-clear) .sf-icon { width: 14px; height: 14px; }
 .sph-done .sf-icon { display: none; }
-/* The callout spans the bar above it: the ⓘ's place in the bar varies. */
-.sph-bar > .sph-about { position: static; }
-.sf-region .sph-bar > .sph-about > .ar-info-pop { top: auto; bottom: calc(100% + 8px); left: 10px; right: 10px; width: auto; max-width: none; --ar-info-in-y: 4px; }
-.sph-about.is-open > .ar-info-b::after { top: auto; bottom: calc(100% + 3px); transform: rotate(225deg); }
+/* A phone's sheet button for many spheres (V.bar); wide, Move to… shows it.
+   The region prefix beats base.css's `.ar-btn` display. */
+.sf-region .sph-strip > .sph-target-sheet.is-phone-only { display: none; }
+/* The callout spans the grid head, so a narrow pane keeps it whole. */
+.ar-grid-sort > .sph-about { position: static; }
+.sf-region .ar-grid-sort > .sph-about > .ar-info-pop { right: 0; max-width: 100%; }
 .sph-find { position: relative; display: flex; flex: 0 1 200px; align-items: center; gap: 7px; min-width: 0; height: 34px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--l2); border-radius: var(--ar-rp); background: var(--ar-surface); color: var(--t3); font: 13px/1 var(--sans); }
 .sph-find:not(.is-open) [data-role='sph-find-field'] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .sph-find.is-open [data-role='sph-find-field'] { flex: 1; min-width: 0; padding: 0; background: none; box-shadow: none; font: inherit; }
@@ -165,22 +167,40 @@
 	/* + short: tools/short_css.py */
 	.sph-app > .sph-bar { padding: 5px 10px; }
 	.sf-region.sf-region .sph-bar .ar-btn, .sph-find { min-height: 44px; font-size: 14px; }
-	.sf-region.sf-region .sph-bar :is(.sph-undo,.sph-done,.ar-ibtn), .sph-find:not(.is-open) { width: 44px; height: 44px; padding: 0; justify-content: center; }
-	.sph-find { flex: none; }
-	.sph-find.is-open { width: 132px; }
-	.sph-find-label, .sph-bar :is(.sph-undo,.sph-done) .ar-btn-l, .sph-bar.has-draft :is(.sph-undo,.sph-about), .sph-bar.is-finding .sph-about { display: none; }
+	.sf-region.sf-region .sph-bar :is(.sph-undo,.ar-ibtn), .sph-bar.is-live .sph-find:not(.is-open) { width: 44px; height: 44px; padding: 0; justify-content: center; }
+	/* No picks: Undo, Find and Done. Picks or a draft: what to do with them. */
+	.sph-find { flex: 1 1 auto; }
+	.sph-bar.is-live .sph-find { flex: none; }
+	.sph-bar.is-live .sph-find.is-open { width: 132px; }
+	.sph-bar .sph-undo .ar-btn-l, .sph-bar.is-live :is(.sph-undo,.sph-done,.sph-find-label), .sph-bar:not(.is-live) .sph-strip { display: none; }
 	.sph-done .sf-icon { display: block; }
+	.sph-strip.is-many > .sph-target:not(.sph-target-sheet,.is-on) { display: none; }
+	.sf-region .sph-strip.is-many > .sph-target-sheet { display: flex; }
+	/* A drag needs the inline drop targets; the tour points at the strip. */
+	.sph-app:has(.sph-card.sf-lifted) .sph-bar > :not(.sph-strip) { display: none; }
+	.sph-app:has(.sph-card.sf-lifted) .sph-bar .sph-strip, .sph-touring .sph-bar .sph-strip { display: flex; }
+	.sph-app:has(.sph-card.sf-lifted) .sph-strip.is-many > .sph-target:not(.sph-target-sheet) { display: flex; }
+	.sph-app:has(.sph-card.sf-lifted) .sph-strip > .sph-target-sheet.is-phone-only { display: none; }
 	.sf-region.sf-region button.sph-choice-row { min-height: 42px; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.sph-app > .sph-bar { padding: 5px 10px; }
 	.sf-region.sf-region .sph-bar .ar-btn, .sph-find { min-height: 44px; font-size: 14px; }
-	.sf-region.sf-region .sph-bar :is(.sph-undo,.sph-done,.ar-ibtn), .sph-find:not(.is-open) { width: 44px; height: 44px; padding: 0; justify-content: center; }
-	.sph-find { flex: none; }
-	.sph-find.is-open { width: 132px; }
-	.sph-find-label, .sph-bar :is(.sph-undo,.sph-done) .ar-btn-l, .sph-bar.has-draft :is(.sph-undo,.sph-about), .sph-bar.is-finding .sph-about { display: none; }
+	.sf-region.sf-region .sph-bar :is(.sph-undo,.ar-ibtn), .sph-bar.is-live .sph-find:not(.is-open) { width: 44px; height: 44px; padding: 0; justify-content: center; }
+	/* No picks: Undo, Find and Done. Picks or a draft: what to do with them. */
+	.sph-find { flex: 1 1 auto; }
+	.sph-bar.is-live .sph-find { flex: none; }
+	.sph-bar.is-live .sph-find.is-open { width: 132px; }
+	.sph-bar .sph-undo .ar-btn-l, .sph-bar.is-live :is(.sph-undo,.sph-done,.sph-find-label), .sph-bar:not(.is-live) .sph-strip { display: none; }
 	.sph-done .sf-icon { display: block; }
+	.sph-strip.is-many > .sph-target:not(.sph-target-sheet,.is-on) { display: none; }
+	.sf-region .sph-strip.is-many > .sph-target-sheet { display: flex; }
+	/* A drag needs the inline drop targets; the tour points at the strip. */
+	.sph-app:has(.sph-card.sf-lifted) .sph-bar > :not(.sph-strip) { display: none; }
+	.sph-app:has(.sph-card.sf-lifted) .sph-bar .sph-strip, .sph-touring .sph-bar .sph-strip { display: flex; }
+	.sph-app:has(.sph-card.sf-lifted) .sph-strip.is-many > .sph-target:not(.sph-target-sheet) { display: flex; }
+	.sph-app:has(.sph-card.sf-lifted) .sph-strip > .sph-target-sheet.is-phone-only { display: none; }
 	.sf-region.sf-region button.sph-choice-row { min-height: 42px; }
 }
 /* end short copy */

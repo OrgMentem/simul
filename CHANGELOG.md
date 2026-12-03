@@ -1,5 +1,18 @@
 # Simul changelog
 
+## Changes in 0.326.0
+
+- **A roomier Edit spheres bar on the phone.** With no picks, the bar shows
+  only **Find**, **Done** and **Undo**. With picks, it shows **N picked**
+  (tap it to clear them) and where they can go; **Done** hides until you
+  finish. During a drag it shows the spheres you can drop on.
+- **One button for many spheres.** With more than three spheres, the phone
+  shows **Move N to…**, which opens the list of spheres.
+- **The ⓘ moved to the top.** It now sits beside the sort control, on every
+  size, with **Show the tour** inside.
+- **Clear picks with one tap.** **N picked** in the bar clears the picks, or
+  the draft, as esc does.
+
 ## Changes in 0.325.5
 
 - **See the spheres tour again.** The ⓘ in the Edit spheres bar now has

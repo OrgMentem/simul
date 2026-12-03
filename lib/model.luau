@@ -266,6 +266,7 @@ local function read_live(v: any): C.Live?
 		fields = fields,
 		all = if t.all == true then true else nil,
 		deck = deck,
+		bare = if t.bare == true then true else nil,
 	}
 end
 

@@ -27,6 +27,14 @@ Select a checked option again to clear it. In a dialog with several questions, t
 
 ![A question with several options checked](../assets/screenshots/dialog-checks.png)
 
+## Approve a settings change
+
+omp asks you before an agent changes one of its settings (a `cfg://` write). An omp extension can also ask you to pick an option or to confirm a step. The card shows the question and its options, for example **Always for this session**, **Allow once** and **Deny**.
+
+1. Select an option. Simul sends it, and the agent continues.
+
+These questions take no note and no answer of your own.
+
 ## Write your own answer
 
 Choose the answer field if you want to type instead of picking an option. If you open this field in omp, it can appear on the card too.

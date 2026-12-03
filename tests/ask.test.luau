@@ -36,6 +36,8 @@ local function show(events: { Ask.Event }?): string
 			table.insert(out, string.format("action %s %s", ev.id, ev.act))
 		elseif ev.ev == "edit" then
 			table.insert(out, string.format("edit %s %d-%d/%d %d %s", ev.id, ev.from, ev.to, ev.len, ev.cursor, ev.text))
+		elseif ev.ev == "activate" then
+			table.insert(out, string.format("activate %s %s", ev.id, ev.item))
 		elseif ev.ev == "keys" then
 			table.insert(out, "keys " .. string.gsub(string.gsub(ev.text, "\27%[A", "↑"), "\27%[B", "↓"))
 		else
@@ -671,6 +673,80 @@ do
 		end
 		check("a deck with a 300-node intro reads", Ask.read(big) ~= nil)
 	end
+end
+
+-- omp's selector (tests/samples/selectors.luau): an extension's select or
+-- confirm and a `cfg://` approval, as a question of one answer that a pick
+-- answers, in both of omp's shapes.
+do
+	local selectors = require("./samples/selectors")
+	local function sample(name: string): any
+		return json.decode((selectors :: any)[name])
+	end
+	local function asked(read: Ask.Read, extra: { [string]: any }): { [string]: any }
+		local d = Ask.dialog(read)
+		local payload: { [string]: any } = { question = d.question, step = (d.live :: C.Live).step }
+		for k, v in extra do
+			payload[k] = v
+		end
+		return payload
+	end
+	local CFG = "Always for this session|Allow once|Deny"
+
+	-- No timeout: a picker in the layer, read as the window reads it.
+	local reads: { string } = {}
+	local picker = Ask.read_layer(function(opts: { [string]: any }): any
+		table.insert(reads, tostring(opts.root))
+		return if opts.root == "layer" then sample("picker") else nil
+	end)
+	assert(picker ~= nil, "no selector in the layer")
+	local dialog = Ask.dialog(picker)
+	local live = dialog.live :: C.Live
+	check("the window reads the layer for it", table.concat(reads, ",") == "layer", table.concat(reads, ","))
+	check("a selector without a timeout is a question of one answer",
+		picker.step == "question" and not picker.multi and picker.selector == "picker" and table.concat(dialog.options, "|") == CFG,
+		table.concat(dialog.options, "|"))
+	check("its question is the title, then the subtitle", picker.question == "💾 Probe wants to save probe.value to your config.\n\"smart\" → \"mechanical\"", picker.question)
+	check("omp's highlight is no answer, and the card draws its own rows with no notes",
+		live.bare == true and live.picked[1] == false and live.picked[2] == false and live.picked[3] == false and dialog.tree == nil and live.other == false)
+	check("its answers name the surface", picker.sf == "s:1", tostring(picker.sf))
+	local ev, why = plan(picker, asked(picker, { pick = 3, label = "Deny" }))
+	check("a pick activates its row on the picker", ev == "activate dock/composer/0~1/^picker 2", ev .. " " .. tostring(why))
+	ev, why = plan(picker, asked(picker, { note = 2, label = "Allow once" }))
+	check("it takes no note", ev == "nil" and why == "the question takes no note now", tostring(why))
+	ev, why = plan(picker, asked(picker, { pick = 3, label = "Allow once" }))
+	check("a pick whose label changed refuses", ev == "nil" and why == "the options changed", tostring(why))
+
+	-- A disabled row is left out, and the rows after it keep their own ids.
+	local tree = sample("picker")
+	tree.main.c[1].p.items[1].disabled = true
+	local partial = Ask.read(tree) :: Ask.Read
+	check("a disabled row is left out", table.concat(Ask.dialog(partial).options, "|") == "Allow once|Deny")
+	ev = plan(partial, asked(partial, { pick = 1, label = "Allow once" }))
+	check("the next row keeps its id", ev == "activate dock/composer/0~1/^picker 1", ev)
+
+	-- A picker the user opened (omp's /model) is not a question.
+	local opened = sample("picker")
+	opened.main.c[1].id = "layer/0"
+	check("a picker outside the composer's place is no question", Ask.read(opened) == nil)
+
+	-- ctx.ui.confirm: the same picker, Yes and No.
+	local confirm = Ask.read(sample("confirm")) :: Ask.Read
+	check("a confirm is a question of Yes and No",
+		confirm ~= nil and table.concat(Ask.dialog(confirm).options, "|") == "Yes|No" and confirm.question == "Probe confirm\nRun the probe step?",
+		if confirm ~= nil then confirm.question else "nil")
+
+	-- A timeout: a card in the dock.
+	local card = Ask.read(sample("card")) :: Ask.Read
+	assert(card ~= nil, "no selector card in the dock")
+	local card_dialog = Ask.dialog(card)
+	check("a selector with a timeout is the same question",
+		card.selector == "card" and table.concat(card_dialog.options, "|") == CFG and (card_dialog.live :: C.Live).bare == true and card_dialog.tree == nil,
+		table.concat(card_dialog.options, "|"))
+	check("its question is the head's line, then the detail, without the countdown", card.question == "⚙️ Probe wants to change probe.value for this session.\n1 → 2", card.question)
+	ev = plan(card, asked(card, { pick = 2, label = "Allow once" }))
+	check("a pick selects its row in the card's list", ev == "select dock/composer/0/list dock/composer/0/list/1", ev)
+	check("the two shapes are different questions", Ask.signature(card) ~= Ask.signature(picker))
 end
 
 T.done()

@@ -1549,10 +1549,12 @@ local function fixture_turns(now: number): Contracts.Turns
 end
 
 -- The ask dialog open in a pane: from its dock (`tree`, a read the caller
--- took, else one of its own), where omp before 19 draws an open ask (the read
--- leaves the transcript out), else omp 19's card (lib/ask.luau
--- `Ask.read_card`). Nil when there is none or the read failed. A fixture
--- pane's dock is the fixture's own (`fixture.verbs.dialog`).
+-- took, else one of its own), where omp before 19 draws an open ask and omp's
+-- selector with a timeout draws its card (the read leaves the transcript
+-- out), else omp 19's card (lib/ask.luau `Ask.read_card`), else omp's
+-- selector without a timeout in the layer (`Ask.read_layer`). Nil when there
+-- is none or the read failed. A fixture pane's dock is the fixture's own
+-- (`fixture.verbs.dialog`).
 local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 	if fixture.enabled then
 		return Ask.read(if tree ~= nil then tree else fixture.verbs.dialog(pane))
@@ -1564,9 +1566,13 @@ local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 		tree = if ok then got else nil
 	end
 	local read = if type(tree) == "table" then Ask.read(tree) else nil
-	return read or Ask.read_card(function(opts: { [string]: any }): any
+	if read ~= nil then
+		return read
+	end
+	local function surface(opts: { [string]: any }): any
 		return cx.session:surface(pane, opts)
-	end)
+	end
+	return Ask.read_card(surface) or Ask.read_layer(surface)
 end
 
 -- One read for each agent that waits for input, at each poll: the dock tree

@@ -1,5 +1,24 @@
 # Simul changelog
 
+## Changes in 0.329.0
+
+- **Approve a settings change from the card** (user, 2026-12-03: "why am
+  i getting the 'answer in its pane' issue again?"). The CONT agent waited
+  on omp's approval of its `cfg://` write: "💾 Your agent wants to save
+  `features.unexpectedStopDetection` to your config", with **Always for
+  this session**, **Allow once** and **Deny**. That is omp's selector, not
+  an `ask`, and Simul did not read it, so the card said `Answer in its
+  pane`. The card now shows the question and its options, and a tap or
+  `⌃1`–`⌃3` answers it. The same goes for an omp extension's
+  `ctx.ui.select` and `ctx.ui.confirm`. omp draws the selector in two
+  shapes, and Simul reads both: without `ask.timeout` (omp's default) a
+  picker in the pane's layer, which Simul now reads after the dock and
+  omp 19's card; with a timeout a card in the dock. Proven with a real
+  omp 19.4.1 in a Tern 0.9.42 sandbox: a click on **Deny** in the picker,
+  `⌃2` (**Allow once**) on the card and a phone tap on **No** of a
+  confirm each reached omp. The rows take no note. Limit: omp's tool
+  approval (approval mode) still says `Answer in its pane`.
+
 ## Changes in 0.328.1
 
 - **Fix: the Mac keeps its layout after you use Simul on the phone**

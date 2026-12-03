@@ -384,6 +384,17 @@ do
 	card = card_of(app_of(ctx), agent)
 	check("several questions show the place and name", string.find(text_of(card), "Question 2 of 3 · channel", 1, true) ~= nil)
 
+	-- omp's selector (a `cfg://` approval, an extension's select): its rows
+	-- alone, with no note field (lib/ask.luau `read_selector`).
+	ctx, agent = live_ctx(question())
+	check("a plain question offers a note on each option", Fake.by_key(Fake.by_key(card_of(app_of(ctx), agent), "ask"), "note1") ~= nil)
+	ctx, agent = live_ctx({ step = "question", multi = false, picked = { false, false }, other = false, bare = true })
+	card = card_of(app_of(ctx), agent)
+	ask = Fake.by_key(card, "ask")
+	check("a selector's row answers with a tap", Fake.act(Fake.by_key(ask, "o1")) == "answer=102:1" and Fake.act(Fake.by_key(ask, "o2")) == "answer=102:2")
+	check("a selector takes no note and no own answer", Fake.by_key(ask, "note1") == nil and Fake.by_key(ask, "note2") == nil and Fake.by_key(ask, "other") == nil)
+	check("a selector does not send you to its pane", string.find(text_of(card), "Answer in its pane", 1, true) == nil)
+
 	-- Checks: the card's own (made since the first tap) over the list's.
 	ctx, agent = live_ctx(question({ multi = true, submit = "Next", picked = { true, false } }), { checks = { ["102"] = { question = QUESTION, picked = { false, true } } } })
 	card = card_of(app_of(ctx), agent)

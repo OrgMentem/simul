@@ -279,6 +279,7 @@ Use [Answer a dialog](../guide/dialogs.md) when a card shows a question. The rep
 - On a form that shows all questions at once, **Note** acts on the last row you touched. To note another row, touch and hold it and choose **Add a note**.
 - A picture inside a form's question group shows its description. Open the pane to see the picture.
 - If an agent asks from `eval` and its dialog does not appear in Simul, answer in the pane.
+- omp's tool approval (approval mode) does not show its options on the card. Answer it in the pane.
 
 ## Classifier and progress
 

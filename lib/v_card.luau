@@ -896,8 +896,11 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 				local note = if live.note ~= nil and live.note.n == n then live.note.text else nil
 				local row = option_row(agent, n, label, live, picked[n] == true, answer)
 				-- A deck's card takes no note: its rows are its verdicts alone.
+				-- Nor does omp's selector, whose rows the dialog keys still reach.
 				if live.deck ~= nil then
 					table.insert(rows, row)
+				elseif live.bare then
+					table.insert(rows, if at_stop(stop, "option", n) then cursor_on(row) else row)
 				else
 					table.insert(rows, dialog_field(ctx, agent, "note" .. n, "Add a note on " .. label .. "…", false, note, if at_stop(stop, "option", n) then cursor_on(row) else row))
 				end

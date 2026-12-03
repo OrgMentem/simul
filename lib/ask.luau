@@ -113,6 +113,25 @@
 -- `open:<i>` on a fold opens that field and folds the open one, keeping its
 -- value; select and edit on an open field as in 18.18; a note as in 18.20
 -- (text role omp.ask.note "Note for <label>", editor, Keep and Save).
+--
+-- omp's selector (omp 19.4.1, Tern 0.9.42; probed from a plugin with a real
+-- omp on 2026-12-03; tests/samples/selectors.luau) asks one question of one
+-- answer: an extension's `ctx.ui.select` and `ctx.ui.confirm`, and the
+-- approval of the agent's `cfg://` write ("💾 Your agent wants to save `x` to
+-- your config." over "old → new"; Always for this session, Allow once, Deny).
+-- Tern lists the agent as waiting for input, as it does for an ask. omp
+-- draws it in one of two shapes, in the composer's place:
+--   no timeout (omp's default)  in the `layer` region, a `picker` with no
+--       role and an id under dock/composer/ (omp's /model picker is
+--       layer/<n>): `title` the question's first line, `subtitle` the rest,
+--       `items` { id = "0".."n-1", label, detail?, disabled? }, `selected`
+--       the highlighted row (not an answer). activate { id = picker, item }
+--       answers it; action { act = "cancel" } on it cancels.
+--   a timeout (`ask.timeout`)  in the dock, card role
+--       omp.overlay.hook-select: `head` the id of a row with the question's
+--       first line (a text) and its countdown, text <card>/detail the rest,
+--       list <card>/list of items <list>/<i>. select { id = list, item }
+--       answers it.
 
 local C = require("./contracts")
 local simul = require("./simul")
@@ -200,6 +219,9 @@ export type Read = {
 	-- omp 19.4's swipe deck (`read_deck`): the card on top (from 1) of `of`,
 	-- and `done` once every card has its verdict.
 	deck: C.Deck?,
+	-- omp's selector (`read_selector`): "picker" (answered by activate) or
+	-- "card" (answered by select).
+	selector: ("picker" | "card")?,
 }
 
 export type Event = { [string]: any }
@@ -230,13 +252,21 @@ local function trim(text: string): string
 	return string.match(text, "^%s*(.-)%s*$") or text
 end
 
--- The dialog's root: the first node, depth first, with one of the roles below.
+-- The dialog's root: the first node, depth first, with one of the roles below,
+-- or omp's selector without a timeout (`is_picker`).
 local ROOTS: { [string]: C.AskStep } = {
 	["omp.editor.ask"] = "question",
 	["omp.editor.ask.hidden"] = "hidden",
 	["omp.overlay.hook-editor"] = "custom",
 	["omp.ask.card"] = "question",
+	["omp.overlay.hook-select"] = "question",
 }
+
+-- omp's selector without a timeout: a picker in the composer's place. A
+-- picker the user opened (/model) has another id.
+local function is_picker(node: any): boolean
+	return node.k == "picker" and type(node.id) == "string" and string.sub(node.id, 1, 14) == "dock/composer/"
+end
 
 local function children(node: any): { any }
 	local kids = node.c
@@ -280,7 +310,7 @@ local function find_root(tree: any, budget: { n: number }): any?
 	for _, region in regions do
 		each(region, budget, function(node: any): boolean?
 			local p = node.p
-			if type(p) == "table" and type(p.role) == "string" and ROOTS[p.role] ~= nil then
+			if type(p) == "table" and ((type(p.role) == "string" and ROOTS[p.role] ~= nil) or is_picker(node)) then
 				found = node
 				return true
 			end
@@ -1016,6 +1046,88 @@ local function read_custom(root: any, budget: { n: number }): Read?
 	return read
 end
 
+-- omp's selector (see the header): one question, a row per option that is
+-- not disabled, numbered in order; a pick answers it.
+local function read_selector(root: any): Read?
+	local read = new_read("question")
+	local p = root.p
+	local lines: { string } = {}
+	local function line(spans: any)
+		local text = trim(spans_text(spans))
+		if text ~= "" then
+			table.insert(lines, text)
+		end
+	end
+	local function option(row: any, id: any)
+		if type(row) ~= "table" or row.disabled == true or type(id) ~= "string" then
+			return
+		end
+		local label = trim(spans_text(row.label))
+		if label == "" then
+			return
+		end
+		local detail = trim(spans_text(row.detail))
+		table.insert(read.items, {
+			id = id,
+			kind = "option" :: "option" | "other",
+			n = #read.items + 1,
+			label = label,
+			picked = false,
+			recommended = false,
+			detail = if detail ~= "" then detail else nil,
+		})
+	end
+	if root.k == "picker" then
+		read.selector = "picker"
+		read.list = str(root.id)
+		line(p.title)
+		line(p.subtitle)
+		for _, item in (if type(p.items) == "table" then p.items else {}) :: { any } do
+			option(item, if type(item) == "table" then item.id else nil)
+		end
+	else
+		read.selector = "card"
+		-- `head`: the id of the row that holds the question's first line (a
+		-- timeout's countdown beside it), else that line itself.
+		local head_row = false
+		for _, node in children(root) do
+			if type(node) == "table" and node.id == p.head then
+				head_row = true
+			end
+		end
+		if not head_row then
+			line(p.head)
+		end
+		for _, node in children(root) do
+			if type(node) ~= "table" then
+				continue
+			end
+			local np = if type(node.p) == "table" then node.p else {}
+			if head_row and node.id == p.head then
+				for _, kid in children(node) do
+					if type(kid) == "table" and kid.k == "text" and type(kid.p) == "table" then
+						line(kid.p.spans or kid.p.text)
+					end
+				end
+			elseif node.k == "text" and type(node.id) == "string" and string.match(node.id, "/detail$") ~= nil then
+				line(np.spans or np.text)
+			elseif node.k == "list" and read.list == nil then
+				read.list = str(node.id)
+				for _, item in children(node) do
+					if type(item) == "table" and item.k == "item" then
+						option(item.p, item.id)
+					end
+				end
+			end
+		end
+	end
+	read.question = table.concat(lines, "\n")
+	if read.list == nil or #read.items == 0 or read.question == "" then
+		return nil
+	end
+	return read
+end
+
 -- The open ask dialog in a surface read (`cx.session:surface`'s answer, or one
 -- node of it); nil when there is none.
 function Ask.read(tree: any): Read?
@@ -1026,7 +1138,9 @@ function Ask.read(tree: any): Read?
 	end
 	local step = ROOTS[root.p.role]
 	local read: Read?
-	if root.p.role == "omp.ask.card" then
+	if root.p.role == "omp.overlay.hook-select" or is_picker(root) then
+		read = read_selector(root)
+	elseif root.p.role == "omp.ask.card" then
 		read = read_deck(root, { n = Ask.MAX_NODES }) or read_card(root, { n = Ask.MAX_NODES })
 	elseif step == "hidden" then
 		read = read_hidden(root, budget)
@@ -1100,6 +1214,17 @@ function Ask.read_card(surface: (opts: { [string]: any }) -> any): Read?
 	return Ask.read(tree)
 end
 
+-- omp's selector without a timeout, in the pane's `layer` region (see the
+-- header), through `surface` as for `Ask.read_card`. Nil when there is none.
+local LAYER = { root = "layer", nodes = Ask.MAX_NODES }
+function Ask.read_layer(surface: (opts: { [string]: any }) -> any): Read?
+	local ok, tree = pcall(surface, LAYER)
+	if not ok or type(tree) ~= "table" then
+		return nil
+	end
+	return Ask.read(tree)
+end
+
 -- The nodes of omp's drawer as the pane drew them, which the open card draws
 -- again (lib/v_drawer.luau): a copy of the dialog's root with each node's id,
 -- kind, props and children; nil past TREE_NODES nodes, so a huge dialog keeps
@@ -1166,6 +1291,7 @@ function Ask.dialog(read: Read): C.Dialog
 		note = note,
 		more = if more > 0 then more else nil,
 		deck = if read.deck ~= nil then table.clone(read.deck) else nil,
+		bare = if read.selector ~= nil then true else nil,
 	}
 	if read.step == "question" then
 		if #read.tabs > 1 and read.active ~= nil then
@@ -1238,8 +1364,9 @@ function Ask.dialog(read: Read): C.Dialog
 			live.note_for = simul.clip(read.note_for, LIMIT.option)
 		end
 	end
-	-- omp's drawer (omp 19: its card), which the open card draws again.
-	local tree = if read.root ~= nil then Ask.tree(read.root) else nil
+	-- omp's drawer (omp 19: its card), which the open card draws again. The
+	-- card draws omp's selector with its own rows.
+	local tree = if read.root ~= nil and read.selector == nil then Ask.tree(read.root) else nil
 	return { question = simul.clip(read.question, LIMIT.question), options = options, live = live, tree = tree }
 end
 
@@ -1298,6 +1425,9 @@ local function option_count(read: Read): number
 end
 
 local function select(read: Read, item: Item): Event
+	if read.selector == "picker" then
+		return { ev = "activate", id = read.list, item = item.id }
+	end
 	return { ev = "select", id = read.list, item = item.id }
 end
 

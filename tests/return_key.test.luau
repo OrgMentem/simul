@@ -6,6 +6,7 @@
 -- at the iPhone's 85 × 21 and only the Mac attached.
 local C = require("../lib/contracts")
 local ReturnKey = require("../lib/return_key")
+local Reply = require("../lib/reply")
 local T = require("./helpers/check")
 local check = T.check
 
@@ -13,14 +14,25 @@ local MAC = { kind = "window", window = "" }
 local CLI = { kind = "cli", window = "" }
 local PHONE = { kind = "remote", window = "" }
 
-local looks = 0
+local looks, changes = 0, 0
 local function reset()
 	local clients = ReturnKey.clients
 	clients.phone, clients.at, clients.asked = nil, -math.huge, -math.huge
-	looks = 0
+	table.clear(clients.small)
+	looks, changes = 0, 0
 	clients.look = function()
 		looks += 1
 	end
+	clients.changed = function()
+		changes += 1
+	end
+end
+
+-- What ⏎ does in a reply draft of `ui` in Auto mode.
+local function enter(ui)
+	local draft = { buf = { text = "hello", cursor = 5 } }
+	local result = Reply.key(draft :: any, { name = "enter" }, "auto", ReturnKey.key_touch(ui))
+	return if result == "send" then "send" else draft.buf.text
 end
 
 -- Which clients can be a phone.
@@ -37,48 +49,54 @@ do
 	reset()
 	local ui: any = {}
 	C.note_size(ui, 217, 60, 0)
+	check("⏎ sends at the Mac's size", enter(ui) == "send")
 	C.note_size(ui, 85, 21, 100)
-	check("the phone taking the pane is touch before any look", ui.return_touch == true)
+	check("the phone taking the pane adds a line before any look", enter(ui) == "hello\n")
 	ReturnKey.note(ReturnKey.phone_attached({ clients = { MAC, PHONE } }), 150)
-	C.note_size(ui, 85, 21, 160)
-	check("a look that lists the phone keeps touch", ui.return_touch == true)
+	check("a look that lists the phone keeps adding a line", enter(ui) == "hello\n" and changes == 0)
 	ReturnKey.note(ReturnKey.phone_attached({ clients = { MAC, CLI } }), 200)
-	C.note_size(ui, 85, 21, 210)
-	check("a later look with no phone: the Mac's Return sends", ui.return_touch == false and ReturnKey.sends("auto", ui.return_touch))
+	check("a later look with no phone: ⏎ sends", enter(ui) == "send")
+	check("that look redraws the roster for the new hints", changes == 1)
+	check("the phone layouts keep the pane's size", ui.return_touch == true and ui.settings_cols == 85 and ui.settings_rows == 21)
 	check("the Mac's layout keeps the Mac's size", (C.desk(ui)) == 217)
-	check("the size stays the phone's for its menus and rows", ui.settings_cols == 85 and ui.settings_rows == 21)
-	check("Return key New line still adds a line", not ReturnKey.sends("newline", ui.return_touch))
+	check("Return key New line still adds a line", not ReturnKey.sends("newline", ReturnKey.key_touch(ui)))
 
 	-- The phone comes back on its side, a new size: a client using the pane now.
 	C.note_size(ui, 45, 41, 300)
-	check("the phone back with a new size is touch before the next look", ui.return_touch == true)
+	check("the phone back with a new size adds a line before the next look", enter(ui) == "hello\n")
 	ReturnKey.note(false, 250)
-	C.note_size(ui, 45, 41, 310)
-	check("a look that started before the phone came back changes nothing", ui.return_touch == true)
+	check("a look that started before the phone came back changes nothing", enter(ui) == "hello\n")
 end
 
--- The phone comes back with the size it left: no resize, so a key or a tap
--- looks at once.
+-- The phone comes back with the size it left: no resize.
 do
 	reset()
 	local ui: any = {}
 	C.note_size(ui, 85, 21, 100)
 	ReturnKey.note(false, 200)
-	C.note_input(ui, 85, 21, 2000)
-	check("a tap on the stale size looks at once", looks == 1 and ui.return_touch == false)
-	C.note_input(ui, 85, 21, 2500)
-	check("a look at most once a second", looks == 1)
-	ReturnKey.note(true, 2000)
-	C.note_input(ui, 85, 21, 2600)
-	check("the look that lists the phone makes it touch again", ui.return_touch == true)
-	-- The phone leaves; the Mac's next keys find it gone.
+	ReturnKey.watch(1000)
+	check("while no phone is found, the host's timer looks", looks == 1)
+	ReturnKey.watch(2500)
+	check("at most every two seconds", looks == 1)
+	ReturnKey.watch(3000)
+	check("and again after two seconds", looks == 2)
+	C.note_input(ui, 85, 21, 3500)
+	check("a key within a second of a look starts none", looks == 2)
 	C.note_input(ui, 85, 21, 4000)
-	check("keys at a phone's size look again while a phone is attached", looks == 2 and ui.return_touch == true)
-	ReturnKey.note(false, 4000)
-	C.note_input(ui, 85, 21, 4100)
-	check("the Mac's next key after that look sends", ui.return_touch == false and looks == 2)
-	C.note_input(ui, 217, 60, 6000)
-	check("no look at the Mac's size", looks == 2 and ui.return_touch == false and ui.touch_since == nil)
+	check("a key a second later looks", looks == 3 and enter(ui) == "send")
+	ReturnKey.note(true, 4000)
+	check("the look that lists the phone adds a line again and redraws", enter(ui) == "hello\n" and changes == 2)
+	ReturnKey.watch(9000)
+	check("no timer look while a phone is attached", looks == 3)
+	-- The phone leaves; the Mac's next keys find it gone.
+	C.note_input(ui, 85, 21, 9000)
+	check("keys at a phone's size look while a phone is attached", looks == 4)
+	ReturnKey.note(false, 9000)
+	C.note_input(ui, 85, 21, 9100)
+	check("the Mac's next key after that look sends", enter(ui) == "send" and looks == 4)
+	C.note_input(ui, 217, 60, 12000)
+	ReturnKey.watch(20000)
+	check("no look at the Mac's size", looks == 4 and ui.touch_since == nil and enter(ui) == "send")
 end
 
 -- A look that ends after a newer one tells nothing new.
@@ -95,7 +113,7 @@ do
 	ReturnKey.note(false, 1000)
 	local ui: any = {}
 	C.note_size(ui, 85, 21)
-	check("an undated phone's size stays touch", ui.return_touch == true)
+	check("an undated phone's size adds a line", enter(ui) == "hello\n")
 end
 
 T.done()

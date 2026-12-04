@@ -344,7 +344,7 @@ function Route.state(ctx: C.ViewCtx): State
 	local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
 	return {
 		view = ui.view,
-		return_sends = ReturnKey.sends(ctx.settings.return_key, ui.return_touch),
+		return_sends = ReturnKey.sends(ctx.settings.return_key, ReturnKey.key_touch(ui)),
 		sheet = if sheet ~= nil then sheet.kind else nil,
 		cancel = sheet ~= nil and sheet.cancel,
 		field = if sheet ~= nil then Route.extra(sheet).field else nil,
@@ -532,7 +532,7 @@ function Route.binding(row: Keys.Key, sends: boolean, omp: OmpKeys.Bindings?): K
 end
 
 function Route.editor_hint(ctx: C.ViewCtx): string
-	local sends = ReturnKey.sends(ctx.settings.return_key, ctx.ui.return_touch)
+	local sends = ReturnKey.sends(ctx.settings.return_key, ReturnKey.key_touch(ctx.ui))
 	local parts: { string } = {}
 	for _, row in Keys do
 		if row.scope == "editor" and row.newline_keys ~= nil then

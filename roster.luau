@@ -190,6 +190,16 @@ type Roster = {
 }
 
 local rosters: { [number]: Roster } = {}
+-- A look that finds a phone come or go changes the Return key on a pane with
+-- a phone's size (lib/return_key.luau `key_touch`): those rosters draw its
+-- new hints at once, so ⏎ does what the card shows.
+require("./lib/return_key").clients.changed = function()
+	for _, roster in rosters do
+		if roster.ui.return_touch and roster.cx ~= nil then
+			pcall(function() roster.cx:render() end)
+		end
+	end
+end
 local next_seq = 0
 -- The `roster_blocks` value this VM last wrote, as `publish_blocks` signs it.
 -- It starts as the empty set's signature, so a VM that never held a roster
@@ -4901,7 +4911,7 @@ local function edit_key(roster: Roster, key: any)
 	end
 	local draft = Reply.draft(ui, agent, os.time())
 	local before = draft.buf.text
-	local result, payload = Reply.key(draft, key, roster.settings.return_key, ui.return_touch)
+	local result, payload = Reply.key(draft, key, roster.settings.return_key, require("./lib/return_key").key_touch(ui))
 	-- An edit of the text closes the choice after a send (lib/v_card.luau
 	-- `mode_row`): the arrow comes back for the new text.
 	if draft.buf.text ~= before and ui.choosing == agent.pane then

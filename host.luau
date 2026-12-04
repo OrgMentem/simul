@@ -587,8 +587,9 @@ local function run_inspect()
 end
 
 -- The roster looks at once when a key or a tap comes while its pane has a
--- phone's size (lib/return_key.luau `check`): one `tern inspect` read for its
--- clients alone, so the fixture's sandbox runs it too.
+-- phone's size (lib/return_key.luau `check`), and every two seconds while no
+-- phone was found (`watch`): one `tern inspect` read for its clients alone,
+-- so the fixture's sandbox runs it too.
 do
 	local ReturnKey = require("./lib/return_key")
 	local busy = false
@@ -603,6 +604,12 @@ do
 			ReturnKey.note(ReturnKey.phone_attached(info), started)
 		end)
 	end
+	local function watch()
+		-- Armed first, so an error below never stops the loop.
+		tern.timer(1000, watch)
+		ReturnKey.watch(tern.now())
+	end
+	tern.timer(1000, watch)
 end
 
 -- Applies one transcript's read to its link. `text` is the tail, at most

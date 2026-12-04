@@ -86,7 +86,7 @@ end
 function Card.key(act: string, scope: string?, ctx: C.ViewCtx?): Keys.Key?
 	for _, row in Keys do
 		if row.act == act and (scope == nil or row.scope == scope) then
-			return if ctx ~= nil then Route.binding(row, ReturnKey.sends(ctx.settings.return_key, ctx.ui.return_touch)) else row
+			return if ctx ~= nil then Route.binding(row, ReturnKey.sends(ctx.settings.return_key, ReturnKey.key_touch(ctx.ui))) else row
 		end
 	end
 	return nil

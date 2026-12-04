@@ -9,6 +9,7 @@ If the Mac shows phone controls in a small pane, use the [Simul keys](keys.md).
 - While the phone holds the pane, the Mac can also show phone menus and drawers.
 - If Simul starts while the phone holds the pane and has never had the Mac's size, the Mac shows the lanes in two columns. Press a key or click in Simul on the Mac to bring back the Mac's layout. Scrolling does not.
 - When the phone leaves, Tern can keep the phone's size on the Simul pane. Simul checks which devices are attached every ten seconds and when you press a key. Until it finds that the phone has left, Return on the Mac can add a line. Use `⌘⏎` to send.
+- When the phone comes back, Simul can need about two seconds to find it. In that time, Return on the phone can send instead of adding a line.
 - A Mac pane narrower than about 500 px or shorter than about 400 px keeps the layout of the last larger one, also after a reload.
 - Cards can jump between lanes during another card action, a resize or a change to which lanes appear.
 - If cards jump between lanes or the selected half of a toggle does not slide, check [Compatibility](compatibility.md).

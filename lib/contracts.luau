@@ -2864,9 +2864,9 @@ end
 -- guess, lib/return_key.luau: under 65 columns or 25 rows), and what the
 -- client in hand needs (the Return key, the narrow row, the menus, the
 -- drawers) keeps the current size. The phone loses nothing: its window is
--- its pane, so its `@media` blocks hold the same rules. A phone's size that
--- a phone left behind (lib/return_key.luau `stale`) is the Mac's in hand:
--- `return_touch` is false then. `now` (tern.now() ms) dates a phone's size;
+-- its pane, so its `@media` blocks hold the same rules. The Return key alone
+-- also asks whether a phone left that size behind (lib/return_key.luau
+-- `key_touch`): `touch_since` dates a phone's size by `now` (tern.now() ms);
 -- without it a phone's size always counts as touch.
 function Contracts.note_size(ui: Ui, cols: number, rows: number, now: number?)
 	local ReturnKey = require("./return_key")
@@ -2877,8 +2877,8 @@ function Contracts.note_size(ui: Ui, cols: number, rows: number, now: number?)
 		-- A new size is a client using the pane now.
 		ui.touch_since = now
 	end
-	ui.settings_cols, ui.settings_rows = cols, rows
-	ui.return_touch = touch and not ReturnKey.stale(ui.touch_since)
+	ReturnKey.clients.small[ui] = if touch then true else nil
+	ui.settings_cols, ui.settings_rows, ui.return_touch = cols, rows, touch
 	if not touch then
 		ui.desk_cols, ui.desk_rows = cols, rows
 	end
@@ -2889,7 +2889,7 @@ end
 -- (lib/return_key.luau `check`).
 function Contracts.note_input(ui: Ui, cols: number, rows: number, now: number)
 	Contracts.note_size(ui, cols, rows, now)
-	if ui.touch_since ~= nil then
+	if ui.return_touch then
 		require("./return_key").check(now)
 	end
 end

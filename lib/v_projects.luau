@@ -793,15 +793,20 @@ end
 
 -- Header --------------------------------------------------------------------------
 
--- What the project's right-click menus (menus.luau) offer.
-local function facts_of(box: Box, settings: C.Settings): Menus.ProjectFacts
+-- What the project's right-click menus (menus.luau) offer. The Run
+-- submenu names this roster's runs (its home window's).
+local function facts_of(box: Box, ctx: C.ViewCtx): Menus.ProjectFacts
 	local needs = 0
 	for _, agent in box.rows do
 		if agent.lane == "needs" then
 			needs += 1
 		end
 	end
-	return { name = box.project.name, label = C.project_label(settings, box.project.name), cwd = box.project.cwd, needs = needs, key = tostring(box.index) }
+	local project = box.project
+	local run = if project.cwd ~= nil and project.name ~= ""
+		then require("./run_layer").menu(project.cwd, ctx.now, if ctx.list ~= nil then ctx.list.window else nil, C.narrow(ctx.ui.settings_cols, ctx.ui.settings_rows))
+		else nil
+	return { name = project.name, label = C.project_label(ctx.settings, project.name), cwd = project.cwd, needs = needs, key = tostring(box.index), run = run }
 end
 
 -- Agents' dots under the project's name: one per agent of the lanes it
@@ -1037,7 +1042,7 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	else
 		class ..= " is-c" .. tostring(U.tile_color(project.name, ctx.settings, project.color))
 	end
-	local facts = facts_of(box, ctx.settings)
+	local facts = facts_of(box, ctx)
 	local menu = Menus.project(facts, Menus.place(ctx.ui, "header"))
 	local primary = Page.primary(ctx, project)
 	local new_here = if primary ~= nil then "new-here=" .. primary else nil

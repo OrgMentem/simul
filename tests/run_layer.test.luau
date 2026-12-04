@@ -119,6 +119,45 @@ do
 	end
 	local open = RunLayer.fact(cwd, now, true, "main")
 	check("⋯ opens a line of Commands for every command not running", open ~= nil and #open.lines.commands == 4)
+	-- The Run submenu of the project card's menu (0.332.0).
+	do
+		local LayerAct = require("../lib/layer_act")
+		local function said(m: { any }?): string
+			local out = {}
+			for _, e in m or {} do table.insert(out, if e == "-" then "-" else e.label) end
+			return table.concat(out, ",")
+		end
+		local menu = RunLayer.menu(cwd, now, "main", false)
+		check("Run menu: the commands not running, the row's first, then the run that goes, then Add",
+			said(menu) == "test,build,e2e,lint,-,Open dev,Stop dev,-,Add command…", said(menu))
+		check("Run menu: a small pane has no Add (Tern's prompt opens on the Mac)", said(RunLayer.menu(cwd, now, "main", true)) == "test,build,e2e,lint,-,Open dev,Stop dev")
+		check("Run menu: another window's run is not this roster's", said(RunLayer.menu(cwd, now, "2", true)) == "dev,test,build,e2e,lint", said(RunLayer.menu(cwd, now, "2", true)))
+		check("Run menu: none for a folder with no command and no run", RunLayer.menu("/w/none", now, "main", false) == nil)
+		-- A choice: the roster's layer act, then the Run layer's record for the window.
+		local sent: { any } = {}
+		local hooks = {
+			columns = function() return {} end, open_new = function() end, open_file = function() end, open_url = function() end,
+			run = function(a: any, at: string?, item: string?)
+				RunLayer.act(a, at, item, { send = function(p: any) table.insert(sent, p) end, ui = {}, window = "main" })
+			end,
+		}
+		local function choose(label: string)
+			for _, e in menu or {} do
+				if e ~= "-" and e.label == label then
+					local act, value = string.match(e.id, "^([^=]+)=(.*)$")
+					LayerAct.run(act :: string, value, hooks :: any)
+				end
+			end
+		end
+		choose("e2e")
+		choose("Open dev")
+		choose("Stop dev")
+		choose("Add command…")
+		check("Run menu: each choice sends its record: run the command, open and stop the run, add",
+			#sent == 4 and sent[1].op == "run" and sent[1].key == "npm:e2e" and sent[1].cmd == "npm run e2e" and sent[1].cwd == cwd
+				and sent[2].op == "open" and sent[2].run == "7-npm:dev" and sent[3].op == "stop" and sent[3].run == "7-npm:dev"
+				and sent[4].op == "add" and sent[4].cwd == cwd, tostring(#sent))
+	end
 	RunLayer.set({}, {}, {})
 	local quiet = RunLayer.fact(cwd, now, false, "main")
 	check("no run: quiet, weight 0, no facts", quiet ~= nil and quiet.quiet and quiet.weight == 0 and #quiet.bits == 0)

@@ -351,6 +351,8 @@ export type ProjectFacts = {
 	key: string?,
 	-- How many of its agents are in the needs lane.
 	needs: number,
+	-- The Run submenu's entries (RunLayer.menu); nil: no submenu.
+	run: { Entry }?,
 }
 
 -- The row a copy entry came from, `<kind><key>|`: `p` the project card, `s`
@@ -359,11 +361,12 @@ local function origin(kind: string, facts: ProjectFacts): string
 	return if facts.key ~= nil then kind .. facts.key .. "|" else ""
 end
 
--- A project card, on its header and its free space: a shell tab and Tern's
--- git block for its folder (the git facts open it too, but only while the git
--- chip is on and the repo is not clean), copy the path and, with two or more
--- agents that need you, dismiss them all (the check of each card, one by
--- one). Nil when only the header would be left.
+-- A project card, on its header and its free space: its Run submenu (the
+-- folder's commands and runs), a shell tab and Tern's git block for its
+-- folder (the git facts open it too, but only while the git chip is on and
+-- the repo is not clean), copy the path and, with two or more agents that
+-- need you, dismiss them all (the check of each card, one by one). Nil
+-- when only the header would be left.
 function Menus.project(facts: ProjectFacts, place: Place?): { Entry }?
 	local out: { Entry } = { { header = Menus.clip(facts.label or facts.name, "Unknown project") } }
 	local cwd = facts.cwd
@@ -371,11 +374,24 @@ function Menus.project(facts: ProjectFacts, place: Place?): { Entry }?
 		table.insert(out, item("sph:pick-open=" .. #cwd .. ":" .. cwd .. facts.name, "Move to a sphere"))
 		table.insert(out, "-")
 	end
+	-- A submenu on the Mac; the parent row's id does nothing if Tern sends
+	-- it (an empty layer act). A small pane gets the entries under a Run
+	-- header instead: Tern 0.9.42's phone shell opened the submenu to the
+	-- right of a 390 px screen, off it (x 378 to 598).
+	if facts.run ~= nil and #facts.run > 0 then
+		if place ~= nil and place.narrow == true then
+			table.insert(out, { header = "Run" })
+			for _, entry in facts.run do table.insert(out, entry) end
+			table.insert(out, "-")
+		else
+			table.insert(out, item("layer-act", "Run", nil, { items = facts.run }))
+		end
+	end
 	if cwd ~= nil and mac_window(place) then
 		table.insert(out, item("terminal=" .. cwd, "Open terminal here"))
 		table.insert(out, item("git=" .. cwd, "Open in git block"))
-		table.insert(out, "-")
 	end
+	table.insert(out, "-")
 	if cwd ~= nil then
 		table.insert(out, item("copy-path=" .. origin("p", facts) .. cwd, "Copy path"))
 	end

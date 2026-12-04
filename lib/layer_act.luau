@@ -85,8 +85,22 @@ function LayerAct.tap_id(layer: string, cwd: string, item: string?, tap: any): s
 	return address(layer, cwd, item, tap_slot(tap))
 end
 
+-- A layer action that a menu names by its kind alone (`m<kind>`): the
+-- Run submenu of a project card's menu (RunLayer.menu), whose commands
+-- need not have a button on the row.
+function LayerAct.menu_id(layer: string, cwd: string, item: string?, kind: string): string
+	return address(layer, cwd, item, "m" .. escape(kind))
+end
+
 local function unescape(s: string): string
 	return (string.gsub(s, "%%(%x%x)", function(hex: string): string return string.char(tonumber(hex, 16) :: number) end))
+end
+
+local function menu_parts(value: string): (string?, string?, string?, string?)
+	local raw_layer, raw_cwd, raw_item, kind = string.match(value, "^([^|]*)|([^|]*)|([^|]*)|m([^|]+)$")
+	if raw_layer == nil then return nil, nil, nil, nil end
+	local item = unescape(raw_item :: string)
+	return unescape(raw_layer), unescape(raw_cwd :: string), if item ~= "" then item else nil, unescape(kind :: string)
 end
 
 -- The action `value` names, its column and its folder (nil: the header's).
@@ -145,6 +159,13 @@ function LayerAct.run(act: string, value: any, hooks: Hooks): boolean
 		return false
 	end
 	if type(value) ~= "string" then
+		return true
+	end
+	local m_layer, m_cwd, m_item, m_kind = menu_parts(value)
+	if m_kind ~= nil then
+		-- Only the Run layer's kinds come from a menu; its window checks the
+		-- command and the run again.
+		if m_layer == "run" and m_cwd ~= "" and hooks.run ~= nil then hooks.run({ kind = m_kind }, m_cwd, m_item) end
 		return true
 	end
 	local a, col, cwd, item = LayerAct.find(hooks.columns(), value)

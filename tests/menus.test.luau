@@ -294,6 +294,22 @@ check("the project header names it and separates command groups", pmenu[1].heade
 local many = ids(Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 2 }) or {})
 check("two or more agents that need you: dismiss all of them, after the copy group", many[#many] == "dismiss-all=p:ledger")
 check("one agent that needs you: no dismiss-all entry", not has(pmenu, "dismiss-all=p:ledger"))
+do
+	local run = { { id = "layer-act=run|%2Fwork%2Fledger|docs|mrun", label = "docs" } }
+	local with = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 0, run = run }) or {}
+	local at, sub = 0, nil
+	for i, e in with do if type(e) == "table" and e.label == "Run" then at, sub = i, e.items end end
+	check("a project with commands: a Run submenu with them, before the terminal", sub == run and with[at + 1].id == "terminal=/work/ledger")
+	local small = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 0, run = run }, { narrow = true }) or {}
+	local head = 0
+	for i, e in small do if type(e) == "table" and e.header == "Run" then head = i end end
+	check("a small pane lists the commands under a Run header, not in a submenu (the phone shell drew it off the screen)",
+		head > 0 and small[head + 1] == run[1] and small[head + 2] == "-")
+	check("no commands: no Run submenu", (function(): boolean
+		for _, e in pmenu do if type(e) == "table" and e.label == "Run" then return false end end
+		return true
+	end)())
+end
 -- A copy entry names the row it came from, so one check pops on that row only.
 local keyed: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 0, key = "3" }
 check("a project card's copy entry names the card", has(Menus.project(keyed) or {}, "copy-path=p3|/work/ledger"))

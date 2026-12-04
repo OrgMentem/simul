@@ -428,6 +428,50 @@ function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?,
 	}
 end
 
+-- The Run submenu of a project card's menu (lib/menus.luau; user,
+-- 2026-12-04: "make a projects run commands accessible via the header hold
+-- menu (under a Run submenu?)"). Each command that does not run, the row's
+-- first, runs once; then each run that goes, newest first, opens its page
+-- or stops; then Add, unless `narrow` (Tern's prompt opens in the Mac's
+-- window, out of sight of the phone). `window`: the roster's home window,
+-- whose runs alone it names. Nil when the folder has no command and no
+-- run. A label is clipped: a script's name comes from the folder.
+function RunLayer.menu(cwd: string, now: number, window: string?, narrow: boolean): { any }?
+	local LayerAct = require("./layer_act")
+	local function clip(s: string): string
+		return if #s > RunLayer.LABEL_MAX then string.sub(s, 1, RunLayer.LABEL_MAX - 1) .. "…" else s
+	end
+	local cmds = RunLayer.commands(cwd, now)
+	local going: { Run } = {}
+	for _, r in state.runs do
+		if r.cwd == cwd and r.window == window and live(r) then table.insert(going, r) end
+	end
+	if #cmds == 0 and #going == 0 then return nil end
+	local order = table.clone(RunLayer.shown(cmds, pins()[cwd]))
+	for _, c in cmds do
+		if table.find(order, c) == nil then table.insert(order, c) end
+	end
+	local out: { any } = {}
+	for _, c in order do
+		if not live(run_of(cwd, c.key, window)) then
+			table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, c.key, "run"), label = clip(c.label), icon = "play", detail = c.cmd })
+		end
+	end
+	table.sort(going, function(x: Run, y: Run): boolean return x.started > y.started end)
+	if #going > 0 and #out > 0 then table.insert(out, "-") end
+	for _, r in going do
+		if r.url ~= nil then
+			table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, r.key, "open"), label = "Open " .. clip(r.label), icon = "globe", detail = r.url })
+		end
+		table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, r.key, "stop"), label = "Stop " .. clip(r.label), icon = "stop", detail = r.cmd })
+	end
+	if not narrow then
+		table.insert(out, "-")
+		table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, nil, "add"), label = "Add command…", icon = "plus" })
+	end
+	return out
+end
+
 -- Its facts and their place by default: every run's chip and line, and
 -- the command buttons, in the row (as before they were facts).
 local VIEW = { shape = "list", bar = "running", facts = { "running", "failed" }, row = { "running", "failed", "commands" } }

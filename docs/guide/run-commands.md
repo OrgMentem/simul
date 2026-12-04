@@ -21,6 +21,19 @@ order, then commands you added if there is room. With no pins and room
 left, Simul takes `dev`, `start`, `serve`, `docs` and `preview` before
 `test`, then `build`, then other commands.
 
+## Run from the project menu
+
+Touch and hold a project card's header on the phone, or right-click it on
+the Mac. On the Mac, open **Run**. On the phone, the same entries show
+under the **Run** heading of the menu.
+
+- Choose a command to run it. Commands on the Run row come first.
+- Choose **Open** or **Stop** and the command's name for a command that runs.
+- Choose **Add command…** to add a command. The Mac shows Tern's prompt,
+  so the phone menu does not have this entry.
+
+The menu shows only the runs that this Tern window started.
+
 ## Manage the command list
 
 Open the [project page](project-page.md) and read **Commands** for the

@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.332.0
+
+- **A project's commands in its header menu** (user, 2026-12-04: "make a
+  projects run commands accessible via the header hold menu (under a Run
+  submenu?)"). Right-click a project card's header on the Mac: **Run**
+  is a submenu of the commands that do not run, the Run row's first, then
+  **Open** and **Stop** for each run that goes, then **Add command…**.
+  Touch and hold it on the iPhone: the same entries, without Add (Tern's
+  prompt opens on the Mac), show under a **Run** heading in the menu
+  itself, as Tern 0.9.42's phone shell opened a submenu off the right edge
+  of the screen. It shows this window's runs only, and it works with the
+  Run layer off too. Proven by `tests/run_layer.test.luau` (the entries,
+  and each choice's record to the window), `tests/menus.test.luau`, and a
+  fixture sandbox: on the Mac, Run › dev started the server and Run › Stop
+  dev stopped it; in the 390 × 844 phone shell, a hold on the header
+  showed the Run heading and its commands.
+
 ## Changes in 0.331.5
 
 - **Open on a run takes a tap on the iPhone** (user, 2026-12-04: "works,

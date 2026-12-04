@@ -42,8 +42,30 @@ See [Phone](guide/phone.md#open-simul-on-the-iphone) to use Simul on the iPhone.
 
 ## Update or remove Simul
 
-On the Mac, Linux and Windows, update a release you cloned from the release branch.
-Use the same shell requirements as for installation.
+On the Mac, Linux and Windows, Simul checks once a day for a new version.
+When one exists, a dot shows on the settings icon. On a phone-sized pane, the dot is on the view switch: touch and hold it, then choose **Simul X is available**.
+Simul opens **Settings › Alerts › Updates**.
+
+1. Choose **Release notes** to read what changed.
+2. Choose **Update**. Simul pulls the release folder, checks its plugin ID and installs the new copy. Tern reloads Simul.
+3. If the omp feed changed, restart the omp sessions that Simul names. Each session loads the new feed when it starts again.
+
+Simul offers **Update** for these copies:
+
+- A copy you installed from `~/.local/share/simul-release`, the folder in [Install a packaged release](#install-a-packaged-release).
+- A linked clone of the release branch. Simul pulls it, and Tern loads the new files.
+
+For other copies, Simul shows the notice with a link to these steps:
+
+- A copy you installed from another folder, or from a release you pinned with `--branch v<version>`.
+- A copy you installed with `tern plugin install` and a Git address.
+
+**Update** stops with a message when the release folder has changes or commits of your own. Update that folder by hand.
+
+Simul does not check a linked folder that is not a clone of the release branch.
+To turn off the check, see [Settings](guide/settings.md#alerts). For what the check sends, see [Privacy and data](reference/privacy.md#update-check).
+
+To update by hand, use the same shell requirements as for installation:
 
 1. Set `release_dir` to the folder you installed from. The next commands use that folder.
 2. Run these commands. They pull the release, check its plugin ID and install the new copy.
@@ -56,6 +78,8 @@ Use the same shell requirements as for installation.
 
 To keep a specific release, use `--branch v<version>` instead of `--branch release`
 when you clone it. Use the same plugin ID check.
+
+The iPhone cannot update Simul. To update it, put the new release folder in Tern's Plugins folder in Files, in place of the old one.
 
 To remove Simul:
 

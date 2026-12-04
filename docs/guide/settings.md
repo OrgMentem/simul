@@ -11,7 +11,7 @@ Choose **Alerts**, **Replies**, **Display** or **Projects**. On the phone, look 
 
 ## Alerts
 
-Choose which sounds and banners announce an agent. Set when Simul alerts you about a snoozed or dismissed card.
+Choose which sounds and banners announce an agent. Set when Simul alerts you about a snoozed or dismissed card, and whether Simul checks for a new version.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ Choose which sounds and banners announce an agent. Set when Simul alerts you abo
 | Tern agent banners | Hide | **Hide** hides Tern's banners for finished, failed or waiting agents. **Show** lets Tern show them. **Fallback** lets Tern show them when Simul cannot show its own. |
 | Snooze alert | 5m | Sets how long before the cache goes cold a snoozed card wakes by default. Choose **2m**, **5m**, **10m** or **15m**. You can change the alert per card. Simul can adjust the wake time before idle compaction or when little cache time remains. See [Snooze before compaction](cold-returns.md#snooze-before-compaction). |
 | Dismissed cards | Stay idle | At the snooze alert, **Stay idle** leaves the card in **Idle** and turns its rail pip and the Idle count red. **Return** moves the card back to **Needs you**. |
+| Check for updates | On | Asks GitHub once a day for the newest Simul version. The row under it shows the result, **Check now**, and **Update** when a new version exists. See [Update or remove Simul](../install.md#update-or-remove-simul) and [Privacy and data](../reference/privacy.md#update-check). |
 
 Turn on **Arrival sound** to hear a sound on the Mac or Linux:
 

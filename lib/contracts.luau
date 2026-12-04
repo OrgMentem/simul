@@ -1754,6 +1754,9 @@ export type Settings = {
 	-- a tap answers it in the field (lib/asks.luau). On by default; it needs
 	-- the classifier (Asks.on).
 	ask_marks: boolean?,
+	-- Asks the public repository once a day for a newer version
+	-- (lib/update.luau). On by default.
+	update_check: boolean?,
 	return_key: string?,
 	-- The omp role (`@smol`, the default: CLASSIFY.model) or model selector
 	-- the classifier asks, or `off`: phrase rules only (Contracts.read_model,
@@ -2658,6 +2661,7 @@ export type ViewCtx = {
 	visible: List?, -- one derived list for filtered lanes and their counts
 	focus_folders: { [string]: { string } }?,
 	focus_spheres_file: any?, -- the roster's cached spheres Reg; avoids a contracts/spheres cycle
+	update: any?, -- lib/update.luau View: the update check's state
 	focus_view: RosterFocus?, -- resolved before projection; never written onto the raw list
 	focus_ended: { override: any, mode: string? }?, -- a Focus change ended All or Choose (lib/focus_view.luau)
 	focus_others: { Other }?, -- roster-only totals; All leaves list identity intact

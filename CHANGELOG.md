@@ -1,5 +1,28 @@
 # Simul changelog
 
+## Changes in 0.333.0
+
+- **Run is on agent card menus too** (user, 2026-12-04: "i dont see a run
+  menu?" after holding an agent card's header, then a choice to add it
+  there). An agent's menu, in Agents and on its line in
+  Projects, has its project's Run entries after **New agent here**. It
+  uses the project's folder: the main checkout for an agent in a
+  worktree, as the project card does.
+- **The phone's Run entries are shorter.** On the phone they stand in the
+  menu itself with their verb (**Run docs**, **Open docs**, **Stop
+  docs**), with no Run heading and no separator, and only the Run row's
+  commands; **⋯ N more** on the Run row lists the rest. In Tern 0.9.42's
+  phone shell a menu taller than the screen did not scroll: an agent's
+  menu with four role switches, one command and two runs under a Run
+  heading lost its last switch below the screen, and the shorter form kept
+  it in view.
+- Proven by `tests/run_layer.test.luau` and `tests/menus.test.luau`, and
+  in a fixture sandbox: on the Mac, an agent card's Run › dev started the
+  server; in the 390 × 844 phone shell, a hold on the same card listed
+  Run build, Open test, Stop test, Open dev and Stop dev with every role
+  switch in view, and Open dev opened the page. The iPhone itself was not
+  checked.
+
 ## Changes in 0.332.0
 
 - **A project's commands in its header menu** (user, 2026-12-04: "make a

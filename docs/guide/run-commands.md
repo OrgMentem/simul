@@ -21,18 +21,25 @@ order, then commands you added if there is room. With no pins and room
 left, Simul takes `dev`, `start`, `serve`, `docs` and `preview` before
 `test`, then `build`, then other commands.
 
-## Run from the project menu
+## Run from a header menu
 
-Touch and hold a project card's header on the phone, or right-click it on
-the Mac. On the Mac, open **Run**. On the phone, the same entries show
-under the **Run** heading of the menu.
+Touch and hold the header of a project card or an agent card on the
+phone, or right-click it on the Mac. An agent card uses its project's
+folder. On the Mac, open **Run**. On the phone, the entries show in the
+menu itself, for example **Run docs**, **Open docs** and **Stop docs**.
 
-- Choose a command to run it. Commands on the Run row come first.
+- Choose a command to run it. Commands on the Run row come first. On the
+  phone, the menu lists only the commands of the Run row. Use **⋯ N more**
+  on the Run row for the others.
 - Choose **Open** or **Stop** and the command's name for a command that runs.
 - Choose **Add command…** to add a command. The Mac shows Tern's prompt,
   so the phone menu does not have this entry.
 
-The menu shows only the runs that this Tern window started.
+The menu shows only the runs that this Tern window started. A folder
+without commands or runs has no **Run**.
+
+On the phone, a long agent menu can be taller than the screen. Tern can
+then cut off its last entries.
 
 ## Manage the command list
 

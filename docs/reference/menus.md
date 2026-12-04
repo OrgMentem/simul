@@ -34,6 +34,7 @@ Open the menu of an agent, project or past session to use its folder.
 | Entry | What opens |
 | --- | --- |
 | **New agent here** | Open the [new agent sheet](../guide/new-agent.md) for this agent's folder. In **Projects**, use `n` or the **Agents** layer's **New agent** button. |
+| **Run** | Run one of the project's [commands](../guide/run-commands.md#run-from-a-header-menu), or open or stop one that runs. The agent's menu uses its project's folder. |
 | **Open terminal here** | Open and focus a shell tab in the item's folder. If the folder no longer exists, Simul shows an error. |
 | **Open in git block** | Open the repository in Tern's git block. This works when the **Git** chip is off or the repository has no changes. |
 | **Show in Files pane** | Open the agent's folder in Tern's file tree. This also works outside a repository. |
@@ -123,7 +124,7 @@ Open the menu where you see the project, past session, closed-window agent, dial
 
 | Where | Entries |
 | --- | --- |
-| Project header or space between lines | **Run** lists the project's [commands](../guide/run-commands.md#run-from-the-project-menu): choose one to run it, or choose **Open** or **Stop** for a run that goes. **Open terminal here**, **Open in git block**, **Copy path**, **Copy header text**. **Move to a sphere** opens [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) with the project picked. **Dismiss all that need you** moves agents from **Needs you** to **Idle** without closing them. It needs at least two such agents in the project. |
+| Project header or space between lines | **Run** lists the project's [commands](../guide/run-commands.md#run-from-a-header-menu): choose one to run it, or choose **Open** or **Stop** for a run that goes. **Open terminal here**, **Open in git block**, **Copy path**, **Copy header text**. **Move to a sphere** opens [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) with the project picked. **Dismiss all that need you** moves agents from **Needs you** to **Idle** without closing them. It needs at least two such agents in the project. |
 | Past session's line | **Open terminal here**, **Copy session file path**, **Copy path**, **Copy resume command**, **Copy line text**. |
 | Row for an agent in a closed window | **Open terminal here**, **Copy path**, **Copy row text**. |
 | Option in an omp dialog | **Add a note** opens a note field for that option. |

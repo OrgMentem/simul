@@ -301,14 +301,23 @@ do
 	for i, e in with do if type(e) == "table" and e.label == "Run" then at, sub = i, e.items end end
 	check("a project with commands: a Run submenu with them, before the terminal", sub == run and with[at + 1].id == "terminal=/work/ledger")
 	local small = Menus.project({ name = "ledger", cwd = "/work/ledger", needs = 0, run = run }, { narrow = true }) or {}
-	local head = 0
-	for i, e in small do if type(e) == "table" and e.header == "Run" then head = i end end
-	check("a small pane lists the commands under a Run header, not in a submenu (the phone shell drew it off the screen)",
-		head > 0 and small[head + 1] == run[1] and small[head + 2] == "-")
+	local small_ids = table.concat(ids(small), " ")
+	check("a small pane lists the commands in the menu itself, not in a submenu (the phone shell drew it off the screen)",
+		small_ids == "sph:pick-open=12:/work/ledgerledger layer-act=run|%2Fwork%2Fledger|docs|mrun copy-path=/work/ledger copy", small_ids)
 	check("no commands: no Run submenu", (function(): boolean
 		for _, e in pmenu do if type(e) == "table" and e.label == "Run" then return false end end
 		return true
 	end)())
+end
+do
+	-- An agent's menu carries its project's Run entries (user, 2026-12-04).
+	local run = { { id = "layer-act=run|/work/ledger|docs|mrun", label = "docs" } }
+	local mac = table.concat(ids(Menus.agent(needs, "agents", NOW, nil, nil, nil, nil, run) or {}), " ")
+	check("an agent's menu: its project's Run submenu after New agent here, before the terminal",
+		mac == "snooze=7 dismiss=7 sheet-new=/work/ledger layer-act terminal=/work/ledger git-agent=7 files-agent=7 copy-path=a7|/work/ledger copy-text=7 copy", mac)
+	local phone = table.concat(ids(Menus.agent(needs, "agents", NOW, nil, nil, { narrow = true }, nil, run) or {}), " ")
+	check("an agent's menu on a small pane: the Run entries in the menu itself, after New agent here",
+		phone == "snooze=7 dismiss=7 sheet-new=/work/ledger layer-act=run|/work/ledger|docs|mrun copy-path=a7|/work/ledger copy-text=7 copy", phone)
 end
 -- A copy entry names the row it came from, so one check pops on that row only.
 local keyed: Menus.ProjectFacts = { name = "ledger", cwd = "/work/ledger", needs = 0, key = "3" }

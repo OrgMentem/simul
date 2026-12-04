@@ -428,14 +428,21 @@ function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?,
 	}
 end
 
--- The Run submenu of a project card's menu (lib/menus.luau; user,
--- 2026-12-04: "make a projects run commands accessible via the header hold
--- menu (under a Run submenu?)"). Each command that does not run, the row's
--- first, runs once; then each run that goes, newest first, opens its page
--- or stops; then Add, unless `narrow` (Tern's prompt opens in the Mac's
--- window, out of sight of the phone). `window`: the roster's home window,
--- whose runs alone it names. Nil when the folder has no command and no
--- run. A label is clipped: a script's name comes from the folder.
+-- The Run entries of a project card's menu and of an agent's (lib/menus.luau;
+-- user, 2026-12-04: "make a projects run commands accessible via the header
+-- hold menu (under a Run submenu?)", then on agent cards too). Each command
+-- that does not run, the row's first, runs once; then each run that goes,
+-- newest first, opens its page or stops; then Add. `narrow` (a small pane,
+-- the phone's): the entries stand in the menu itself, and Tern 0.9.42's
+-- phone shell neither scrolls a menu taller than the screen nor shows the
+-- rows past its foot (an agent's menu with four role switches and two runs
+-- lost its last switch). So they take as little room as they can: the row's
+-- commands alone (⋯ more on the Run row lists the rest), the verb in each
+-- label ("Run docs") instead of a submenu's name, no separator, and no Add
+-- (Tern's prompt opens in the Mac's window, out of sight of the phone).
+-- `window`: the roster's home window, whose runs alone it names. Nil when
+-- the folder has no command and no run. A label is clipped: a script's name
+-- comes from the folder.
 function RunLayer.menu(cwd: string, now: number, window: string?, narrow: boolean): { any }?
 	local LayerAct = require("./layer_act")
 	local function clip(s: string): string
@@ -448,17 +455,19 @@ function RunLayer.menu(cwd: string, now: number, window: string?, narrow: boolea
 	end
 	if #cmds == 0 and #going == 0 then return nil end
 	local order = table.clone(RunLayer.shown(cmds, pins()[cwd]))
-	for _, c in cmds do
-		if table.find(order, c) == nil then table.insert(order, c) end
+	if not narrow then
+		for _, c in cmds do
+			if table.find(order, c) == nil then table.insert(order, c) end
+		end
 	end
 	local out: { any } = {}
 	for _, c in order do
 		if not live(run_of(cwd, c.key, window)) then
-			table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, c.key, "run"), label = clip(c.label), icon = "play", detail = c.cmd })
+			table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, c.key, "run"), label = (if narrow then "Run " else "") .. clip(c.label), icon = "play", detail = c.cmd })
 		end
 	end
 	table.sort(going, function(x: Run, y: Run): boolean return x.started > y.started end)
-	if #going > 0 and #out > 0 then table.insert(out, "-") end
+	if #going > 0 and #out > 0 and not narrow then table.insert(out, "-") end
 	for _, r in going do
 		if r.url ~= nil then
 			table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, r.key, "open"), label = "Open " .. clip(r.label), icon = "globe", detail = r.url })
@@ -470,6 +479,21 @@ function RunLayer.menu(cwd: string, now: number, window: string?, narrow: boolea
 		table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, nil, "add"), label = "Add command…", icon = "plus" })
 	end
 	return out
+end
+
+-- RunLayer.menu for a view: this roster's runs, the phone's entries in a
+-- small pane (C.narrow, as Menus.place reads it).
+function RunLayer.menu_in(ctx: C.ViewCtx, cwd: string): { any }?
+	return RunLayer.menu(cwd, ctx.now, if ctx.list ~= nil then ctx.list.window else nil, C.narrow(ctx.ui.settings_cols, ctx.ui.settings_rows))
+end
+
+-- An agent's Run entries: its project's folder, the main checkout for one
+-- in a linked worktree, as the project card's. Nil for an agent with no
+-- project or a folder that is not a full path.
+function RunLayer.agent_menu(ctx: C.ViewCtx, agent: C.Agent): { any }?
+	local folder = agent.home or agent.cwd
+	if agent.project == "" or string.sub(folder, 1, 1) ~= "/" then return nil end
+	return RunLayer.menu_in(ctx, folder)
 end
 
 -- Its facts and their place by default: every run's chip and line, and

@@ -178,9 +178,29 @@ function Menus.label_parts(children: { any }, menu: { Entry }?, parts: { [string
 	end
 end
 
+-- A project's Run entries (RunLayer.menu): a submenu on the Mac, whose
+-- parent row's id does nothing if Tern sends it (an empty layer act). A
+-- small pane gets them in the menu itself, each with its verb ("Run docs",
+-- RunLayer.menu): Tern 0.9.42's phone shell opened the submenu to the right
+-- of a 390 px screen, off it (x 378 to 598).
+local function add_run(out: { Entry }, run: { Entry }?, place: Place?)
+	if run == nil or #run == 0 then
+		return
+	end
+	if place ~= nil and place.narrow == true then
+		for _, entry in run do
+			table.insert(out, entry)
+		end
+	else
+		table.insert(out, item("layer-act", "Run", nil, { items = run }))
+	end
+end
+
 -- An agent's card or line. Only what no click or tap on the card reaches:
 -- the new-agent form for this project (agents view; the projects view's plus
--- is on the project header), the restart review of an idle agent on an
+-- is on the project header), its project's commands (`run`, RunLayer.menu;
+-- user, 2026-12-04: Run on agent card menus too, as on the project card's),
+-- the restart review of an idle agent on an
 -- older omp (no card shows a pill for it), the restart of an
 -- agent Tern no longer draws once its card has left the queue (a dismissed
 -- one: the queue's card has the button), copy the path, a shell tab in its
@@ -193,12 +213,13 @@ end
 --
 -- Groups (user, 2026-11-17: "increase concision and understanding of the
 -- menu"): what moves the card (snooze, done, wake, restart, crew) first, as
--- a needs-you card's menu is mostly opened for those; then what opens
--- somewhere else (new agent, terminal, git block, Files pane); then what
--- copies (path, last message, the held node's text; 2026-11-18: "can all
--- the copy options be grouped?"); then omp's context commands; then its
--- models; close last. Labels are a verb and its object, without articles.
-function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?, place: Place?, keys: any?): { Entry }?
+-- a needs-you card's menu is mostly opened for those; then what opens or
+-- starts somewhere else (new agent, Run, terminal, git block, Files pane);
+-- then what copies (path, last message, the held node's text; 2026-11-18:
+-- "can all the copy options be grouped?"); then omp's context commands;
+-- then its models; close last. Labels are a verb and its object, without
+-- articles.
+function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?, place: Place?, keys: any?, run: { Entry }?): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
 	-- A needs-you card's x closes it, so marking it done (it moves to idle)
@@ -244,6 +265,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	if agent.cwd ~= "" and view ~= "projects" then
 		table.insert(out, item("sheet-new=" .. agent.cwd, "New agent here", "sheet-new"))
 	end
+	add_run(out, run, place)
 	if agent.cwd ~= "" and mac_window(place) then
 		table.insert(out, item("terminal=" .. agent.cwd, "Open terminal here"))
 		-- Its folder in Tern's git block (0.79.0: from the header's branch icon,
@@ -374,19 +396,7 @@ function Menus.project(facts: ProjectFacts, place: Place?): { Entry }?
 		table.insert(out, item("sph:pick-open=" .. #cwd .. ":" .. cwd .. facts.name, "Move to a sphere"))
 		table.insert(out, "-")
 	end
-	-- A submenu on the Mac; the parent row's id does nothing if Tern sends
-	-- it (an empty layer act). A small pane gets the entries under a Run
-	-- header instead: Tern 0.9.42's phone shell opened the submenu to the
-	-- right of a 390 px screen, off it (x 378 to 598).
-	if facts.run ~= nil and #facts.run > 0 then
-		if place ~= nil and place.narrow == true then
-			table.insert(out, { header = "Run" })
-			for _, entry in facts.run do table.insert(out, entry) end
-			table.insert(out, "-")
-		else
-			table.insert(out, item("layer-act", "Run", nil, { items = facts.run }))
-		end
-	end
+	add_run(out, facts.run, place)
 	if cwd ~= nil and mac_window(place) then
 		table.insert(out, item("terminal=" .. cwd, "Open terminal here"))
 		table.insert(out, item("git=" .. cwd, "Open in git block"))

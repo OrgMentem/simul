@@ -130,9 +130,20 @@ do
 		local menu = RunLayer.menu(cwd, now, "main", false)
 		check("Run menu: the commands not running, the row's first, then the run that goes, then Add",
 			said(menu) == "test,build,e2e,lint,-,Open dev,Stop dev,-,Add command…", said(menu))
-		check("Run menu: a small pane has no Add (Tern's prompt opens on the Mac)", said(RunLayer.menu(cwd, now, "main", true)) == "test,build,e2e,lint,-,Open dev,Stop dev")
-		check("Run menu: another window's run is not this roster's", said(RunLayer.menu(cwd, now, "2", true)) == "dev,test,build,e2e,lint", said(RunLayer.menu(cwd, now, "2", true)))
+		check("Run menu: a small pane keeps the row's commands and the runs, each with its verb, without a separator or Add (Tern's prompt opens on the Mac)",
+			said(RunLayer.menu(cwd, now, "main", true)) == "Run test,Run build,Open dev,Stop dev", said(RunLayer.menu(cwd, now, "main", true)))
+		check("Run menu: another window's run is not this roster's", said(RunLayer.menu(cwd, now, "2", false)) == "dev,test,build,e2e,lint,-,Add command…", said(RunLayer.menu(cwd, now, "2", false)))
 		check("Run menu: none for a folder with no command and no run", RunLayer.menu("/w/none", now, "main", false) == nil)
+		-- An agent's menu: its project's folder (the main checkout for a
+		-- worktree), this roster's runs, the phone's entries in a small pane.
+		local function view(cols: number?): any
+			return { now = now, list = { window = "main" }, ui = { settings_cols = cols, settings_rows = if cols ~= nil then 48 else nil } }
+		end
+		local in_worktree: any = { pane = 9, project = "app", cwd = "/wt/app-fix", home = cwd }
+		check("Run menu: an agent in a worktree gets its project's commands", said(RunLayer.agent_menu(view(nil), in_worktree)) == said(menu))
+		check("Run menu: an agent in a phone-sized pane gets the phone's entries", said(RunLayer.agent_menu(view(45), in_worktree)) == "Run test,Run build,Open dev,Stop dev")
+		check("Run menu: none for an agent with no project or no full path",
+			RunLayer.agent_menu(view(nil), { pane = 9, project = "", cwd = cwd } :: any) == nil and RunLayer.agent_menu(view(nil), { pane = 9, project = "app", cwd = "" } :: any) == nil)
 		-- A choice: the roster's layer act, then the Run layer's record for the window.
 		local sent: { any } = {}
 		local hooks = {

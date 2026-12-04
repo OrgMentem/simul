@@ -35,9 +35,12 @@ export type Hooks = {
 -- Tern's editor, or a link through the Mac window's link route. The phone
 -- runs no window half (no `route.link`), and a block's `cx:open` reaches the
 -- Mac's window, so the phone draws these without a tap (projects.css
--- `is-mac`). `act` is a node's act; `kind` the provider action's kind.
-function LayerAct.mac_only(act: string?, kind: string?): boolean
-	if kind == "open" or kind == "link" then return true end
+-- `is-mac`). `act` is a node's act; `kind` the provider action's kind;
+-- `layer` the layer whose action it is. The Run layer's kinds are its own
+-- (lib/run_layer.luau): its `open` asks the Mac's window half to open the
+-- run's page, which the phone shows too (0.331.5).
+function LayerAct.mac_only(act: string?, kind: string?, layer: string?): boolean
+	if layer ~= "run" and (kind == "open" or kind == "link") then return true end
 	if act == nil then return false end
 	return string.sub(act, 1, 4) == "git=" or string.sub(act, 1, 9) == "open-url="
 end

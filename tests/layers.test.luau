@@ -737,7 +737,8 @@ do
 		check("phone: a file, a link, Git and Forge act only on the Mac; a draft and a page do not",
 			LayerAct.mac_only(nil, "link") and LayerAct.mac_only(nil, "open") and LayerAct.mac_only("git=/w", nil)
 				and LayerAct.mac_only("open-url=https://h/x", nil) and not LayerAct.mac_only(nil, "draft")
-				and not LayerAct.mac_only("page-at=checks:/w", nil) and not LayerAct.mac_only("agent-needs=/w", nil))
+				and not LayerAct.mac_only("page-at=checks:/w", nil) and not LayerAct.mac_only("agent-needs=/w", nil)
+				and not LayerAct.mac_only(nil, "open", "run"))
 	end
 	for _, bad in { 0.5, -1, 4, "3" } do
 		a.weight = bad

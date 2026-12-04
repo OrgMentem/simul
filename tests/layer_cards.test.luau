@@ -328,6 +328,19 @@ do
 			and text.c[2].p.text == "notes.md" and Fake.has_class(text, "is-strong") and Fake.by_key(file, "b").p.title == "A  notes.md")
 end
 
+-- The phone: a provider's `open` (a file in the Mac's editor) takes no tap
+-- there; the Run layer's Open (its page beside Simul) does (0.331.5).
+do
+	local Shapes = require("../lib/v_layer_shapes")
+	local acts = { { kind = "open", label = "Open", icon = "globe", key = "open" }, { kind = "log", label = "Log", icon = "terminal", key = "log" } }
+	local function open_button(layer: string): Fake.Node
+		local root = U.div("root", { Shapes.actions({ id = layer } :: any, "/w", "docs", acts) })
+		return Fake.by_class(root, "ar-lact")[1]
+	end
+	check("phone: the Run layer's Open takes a tap; a provider's open does not",
+		not Fake.has_class(open_button("run"), "is-mac") and Fake.has_class(open_button("tasks"), "is-mac"))
+end
+
 do
 	local Shapes = require("../lib/v_layer_shapes")
 	local stack = {}

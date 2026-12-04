@@ -67,8 +67,8 @@ end
 
 -- The class of a node whose tap shows only on the Mac (LayerAct.mac_only):
 -- the phone draws it without a tap (projects.css `is-mac`).
-function Shapes.mac(act: string?, kind: string?): string
-	return if LayerAct.mac_only(act, kind) then " is-mac" else ""
+function Shapes.mac(act: string?, kind: string?, layer: string?): string
+	return if LayerAct.mac_only(act, kind, layer) then " is-mac" else ""
 end
 
 -- The shapes a column can take: a list always; a table with values; bars
@@ -217,7 +217,7 @@ function Shapes.actions(col: Facts.Column, cwd: string?, item: string?, actions:
 		if a.label ~= "" then table.insert(kids, U.el("span", { class = "ar-lact-l", text = a.label, title = a.label, key = "l" })) end
 		table.insert(out, U.el("button", {
 			key = "a" .. tostring(n),
-			class = "ar-lact" .. (if a.label == "" then " is-icon" else "") .. Shapes.mac(nil, a.kind),
+			class = "ar-lact" .. (if a.label == "" then " is-icon" else "") .. Shapes.mac(nil, a.kind, col.id),
 			title = a.title or a.label,
 			actions = { click = LayerAct.id(col.id, cwd, item, n, a.key) },
 		}, kids))
@@ -309,7 +309,7 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, ui_state
 		local title = (tap and tap.title) or said .. (if item.sub ~= nil then "\n" .. item.sub else "")
 		local kids: { any } = {
 			-- Keep this array dense: Tern drops a child list that starts with nil.
-			U.el("span", { class = "ar-litem-b" .. Shapes.mac(click, if tap then tap.kind else nil), key = "b", title = title, actions = if click ~= nil then { click = click } else nil }, {
+			U.el("span", { class = "ar-litem-b" .. Shapes.mac(click, if tap then tap.kind else nil, col.id), key = "b", title = title, actions = if click ~= nil then { click = click } else nil }, {
 				Shapes.label(item, "ar-litem-t", "t"),
 				if item.sub ~= nil then U.text("ar-litem-s" .. Shapes.tone(item, true), item.sub, "s") else nil,
 			}),
@@ -322,7 +322,7 @@ function Shapes.items(col: Facts.Column, cwd: string, cell: Facts.Cell, ui_state
 		end
 		local acts = Shapes.actions(col, cwd, item.key, item.actions)
 		if acts ~= nil then table.insert(kids, acts) end
-		local node = U.div("ar-prow ar-litem" .. (if tap then Shapes.mac(nil, tap.kind) else ""), kids, "i-" .. item.key)
+		local node = U.div("ar-prow ar-litem" .. (if tap then Shapes.mac(nil, tap.kind, col.id) else ""), kids, "i-" .. item.key)
 		if tap then node.p.title, node.p.actions = title, { click = click } end
 		table.insert(out, node)
 	end

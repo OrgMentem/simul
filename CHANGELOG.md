@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.331.5
+
+- **Open on a run takes a tap on the iPhone** (user, 2026-12-04: "works,
+  but id like to be able to tap the link in simul"). The phone drew the
+  Run layer's **Open** without a tap, as it does a provider's `open`,
+  which opens a file in the Mac's editor. The Run layer's Open asks the
+  Mac to open the run's page, and the iPhone shows that page too (0.331.3),
+  so the button now takes the tap. A provider's `open` and `link` still
+  take none. Proven by `tests/layer_cards.test.luau` and
+  `tests/layers.test.luau`; not yet tapped on the iPhone itself.
+
 ## Changes in 0.331.4
 
 - **Notices for Tern's CSS.** `THIRD_PARTY_NOTICES.md` names the rules in

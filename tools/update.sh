@@ -9,7 +9,8 @@
 # version) and, unless the kind is none, one `tag=<ref>` line for each version
 # tag of the remote and `answer=yes` or `answer=no`. It sends one anonymous
 # `git ls-remote`: no credential helper, prompt, configured header or global
-# Git configuration, and nothing about the user.
+# Git configuration, and no data about the user or the agents. GitHub sees
+# the network address and the time, as for any download.
 #
 # Kinds:
 #   none     a tools/tern-release folder, or a link to a folder that is not a
@@ -47,6 +48,8 @@ for v in $(git rev-parse --local-env-vars 2>/dev/null) GIT_CONFIG_PARAMETERS GIT
 # Git with no credential helper, no prompt, no configured headers and no
 # global or system configuration: the check and the download are anonymous,
 # and a private or missing repository fails at once.
+# The release folder's own local Git configuration (cookies, url.insteadOf)
+# still applies: only the user can set it.
 qgit() {
 	GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false \
 		git -c credential.helper= -c http.extraHeader= "$@"
@@ -143,10 +146,14 @@ run() {
 	release_clone "$src" || fail start "$src is not a clone of Simul's release branch"
 	[ -z "$(git -C "$src" status --porcelain --untracked-files=no 2>/dev/null)" ] || fail start "The release folder has local changes: update it by hand"
 	old=$(git -C "$src" rev-parse HEAD) || fail start "Cannot read $src"
+	# Before any fetch, HEAD must be a published release commit, and the fetch
+	# names only it: Git never tells GitHub the IDs of local commits.
+	tags=$(qgit ls-remote --tags --refs "$remote" 'v*' 2>"$err") || fail fetch "The download failed: $(last "$err")"
+	printf '%s\n' "$tags" | cut -f1 | grep -qx "$old" || fail pull "The release folder has commits of its own: update it by hand"
 	# The tag the check saw, from the repository the check asked, into a ref
 	# of this run's own (FETCH_HEAD is shared with any other fetch).
 	ref=refs/simul-update/$$
-	qgit -C "$src" fetch --quiet --no-tags --no-write-fetch-head "$remote" "+refs/tags/v$want:$ref" 2>"$err" ||
+	qgit -C "$src" fetch --quiet --no-tags --no-write-fetch-head --negotiation-tip="$old" "$remote" "+refs/tags/v$want:$ref" 2>"$err" ||
 		fail fetch "The download failed: $(last "$err")"
 	new=$(git -C "$src" rev-parse --verify --quiet "$ref^{commit}")
 	git -C "$src" update-ref -d "$ref" 2>/dev/null

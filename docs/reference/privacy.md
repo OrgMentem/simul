@@ -47,7 +47,7 @@ It does not send agent conversations.
 
 Turn off [**Check for updates**](../guide/settings.md#alerts) to stop the daily check.
 Once a day, and when you choose **Check now**, Simul asks GitHub for the version tags of the public Simul repository.
-It sends one anonymous Git request with no credentials, no settings and nothing about you or your agents.
+It sends one anonymous Git request with no credentials, no settings and no data about you or your agents.
 GitHub can see your network address, as for any download.
 **Update** downloads the new release from the same repository. Simul never updates without your choice.
 

@@ -147,6 +147,7 @@ before=$(git -C "$rel" rev-parse HEAD)
 sh "$script" run install "$rel" "$data" "$cli" 1.4.0
 check "a failed pull fails at the pull" test "$(field "$run" state):$(field "$run" step)" = failed:pull
 check "and says so" grep -q '^message=The release folder has commits of its own: update it by hand$' "$run"
+check "a clone with a commit of its own fails before any fetch" bash -c '! git -C "$1" cat-file -e "$2" 2>/dev/null' _ "$rel" "$(git -C "$src" rev-parse v1.4.0)"
 check "a failed pull leaves the clone" test "$(git -C "$rel" rev-parse HEAD)" = "$before"
 check "a failed pull installs nothing" test ! -s "$tmp/installs"
 

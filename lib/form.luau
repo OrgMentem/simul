@@ -30,7 +30,8 @@
 --     from their column headers;
 --   - as omp 19.4 does, a `<pre>` keeps its text (a Mermaid diagram its
 --     source), a table of no controls its cells and header rows, and an
---     `<img>` or `<svg>` its alt text: a field's `lead` holds them.
+--     `<img>` or `<svg>` its alt text: a field's `lead` and `after` hold
+--     them.
 -- The HTML is read by a small tolerant tokenizer, not a browser: comments,
 -- doctype, quoted/unquoted/valueless attributes, void and raw-text elements,
 -- entity references (&amp; &lt; &gt; &quot; &apos; &nbsp; and numeric decimal
@@ -70,10 +71,17 @@ export type Field = {
 	minlength: number?,
 	maxlength: number?,
 	pattern: string?,
-	-- The content of its fieldset between the field before it (or the
-	-- legend) and itself, as omp's card shows it above it; empty outside a
-	-- `<fieldset>`, whose content omp shows in the card's intro.
+	-- The context omp 19.4's card shows above it in its question group
+	-- (html-form/layout.ts `formLayout`): the blocks between the field
+	-- before it (or its legend, or the section's start) and itself, in a
+	-- `<fieldset>` and in loose content alike. Sections of context alone
+	-- before the form's first field are omp's intro, not a field's.
 	lead: { Lead },
+	-- The context after it, up to the next section that holds a field: a
+	-- section's blocks after its last field, then the sections of context
+	-- alone that follow (omp draws them in the group before or after; the
+	-- card shows the groups in one column, so the order is the same).
+	after: { Lead },
 }
 
 -- One block of a field's `lead`: a line of text, a list's items (bullets, or
@@ -948,6 +956,7 @@ local function new_field(kind: "one" | "many" | "text"): Field
 		required = false,
 		type = "",
 		lead = {},
+		after = {},
 	}
 end
 
@@ -1493,12 +1502,52 @@ local function build(root: Node): Built
 	return { sections = kept, fields = ctx.fields, index_of = ctx.index_of }
 end
 
--- omp's `Ou`: each field's question name.
+-- One block of context as a field's `lead` or `after` shows it; nil for a
+-- block that shows nothing (a blank line, an empty list).
+local function lead_of(block: Block): Lead?
+	if block.kind == "text" then
+		local line = collapse_text(spans_text(block.spans))
+		return if line ~= "" then { kind = "text", text = line } else nil
+	elseif block.kind == "list" then
+		local items: { string } = {}
+		for _, spans in block.items do
+			local line = collapse_text(spans_text(spans))
+			if line ~= "" then
+				table.insert(items, line)
+			end
+		end
+		return if #items > 0 then { kind = "list", items = items, ordered = block.ordered } else nil
+	elseif block.kind == "pre" or block.kind == "mermaid" then
+		return { kind = block.kind, text = block.text }
+	elseif block.kind == "table" then
+		return { kind = "table", rows = block.rows, head = block.head }
+	elseif block.kind == "picture" then
+		return { kind = "picture", text = block.alt }
+	end
+	return nil
+end
+
+-- omp's `Ou`: each field's question name; and each field's `lead` and
+-- `after`.
 local function fill_questions(sections: { Section })
+	local last: Field? = nil
 	for _, section in sections do
 		local title = spans_text(section.title)
 		local previous = ""
 		local lead: { Lead } = {}
+		local holds = false
+		for _, block in section.blocks do
+			if block.kind == "field" then
+				holds = true
+				break
+			end
+		end
+		-- A section of context alone after a field: its legend comes first
+		-- (a section that holds a field shows its legend as the group's).
+		local heading = collapse_text(title)
+		if last ~= nil and not holds and heading ~= "" then
+			table.insert(lead, { kind = "text", text = heading })
+		end
 		for _, block in section.blocks do
 			local field = block.field
 			if block.kind == "field" and field ~= nil then
@@ -1507,10 +1556,9 @@ local function fill_questions(sections: { Section })
 					lone = field.options[1].label
 				end
 				field.section = title
-				if section.fieldset then
-					field.lead = lead
-				end
+				field.lead = lead
 				lead = {}
+				last = field
 				local name = field.label
 				if name == "" then
 					name = previous
@@ -1528,29 +1576,19 @@ local function fill_questions(sections: { Section })
 				previous = ""
 			else
 				previous = if block.kind == "text" then spans_text(block.spans) else ""
-				if block.kind == "text" then
-					local line = collapse_text(spans_text(block.spans))
-					if line ~= "" then
-						table.insert(lead, { kind = "text", text = line })
-					end
-				elseif block.kind == "list" then
-					local items: { string } = {}
-					for _, spans in block.items do
-						local line = collapse_text(spans_text(spans))
-						if line ~= "" then
-							table.insert(items, line)
-						end
-					end
-					if #items > 0 then
-						table.insert(lead, { kind = "list", items = items, ordered = block.ordered })
-					end
-				elseif block.kind == "pre" or block.kind == "mermaid" then
-					table.insert(lead, { kind = block.kind, text = block.text })
-				elseif block.kind == "table" then
-					table.insert(lead, { kind = "table", rows = block.rows, head = block.head })
-				elseif block.kind == "picture" then
-					table.insert(lead, { kind = "picture", text = block.alt })
+				local entry = lead_of(block)
+				if entry ~= nil then
+					table.insert(lead, entry)
 				end
+			end
+		end
+		-- Context left after a section's last field, or a whole section of
+		-- context alone after one, follows the field before it. Before the
+		-- form's first field it is omp's intro, which the card reads from
+		-- omp's own tree.
+		if last ~= nil then
+			for _, entry in lead do
+				table.insert(last.after, entry)
 			end
 		end
 	end

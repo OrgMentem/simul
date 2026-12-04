@@ -1,5 +1,21 @@
 # Simul changelog
 
+## Changes in 0.336.2
+
+- **An ask card shows the text before a field outside a fieldset** (user,
+  2026-12-04, phone shot: the card showed only "Your sentence" and its
+  field). The form was a `<p>`, a `<ul>` of four ideas and one textarea,
+  with no `<fieldset>`. omp 19.4 draws such loose content in the group of
+  the field after it, not in the card's intro (html-form/layout.ts
+  `formLayout`), and the card took a field's context from the form only
+  inside a fieldset. Now loose content leads the field after it, and the
+  context after a group's last field (a fieldset's tail, a section of text
+  alone) shows after that field (lib/form.luau `Field.after`). Tests:
+  `loose content leads the field after it` and `card: a loose form's text
+  and list lead its first field, its closing text follows the last`; a
+  parse of the real form gave the `<p>` and the four ideas as its field's
+  lead. The card was not looked at in a sandbox.
+
 ## Changes in 0.336.1
 
 - **The Edit spheres tour tells you how to sort spheres.** Its first

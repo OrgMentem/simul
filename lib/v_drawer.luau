@@ -728,11 +728,13 @@ end
 -- whole card). The groups (a fieldset, or a field outside one) come from
 -- omp's tree; the fields are drawn in omp's roles, so Tern styles them as
 -- omp's (a sandbox showed the copied card styled as in its pane,
--- 2026-11-19, Tern 0.9.27, omp 19.0.0). Its legends, fieldset content
--- (text, lists, code, tables, diagrams: `lead_node`), labels, required marks
--- and textareas come from the `ask` call's form (lib/form_answers.luau
--- `source`) when the transcript has it; else omp's tree gives the legend and
--- the content nodes of the one fieldset it shows open.
+-- 2026-11-19, Tern 0.9.27, omp 19.0.0). Its legends, the context around
+-- each field (text, lists, code, tables, diagrams: `lead_node`; omp 19.4
+-- draws loose content in the next field's group, not in the intro), labels,
+-- required marks and textareas come from the `ask` call's form
+-- (lib/form_answers.luau `source`) when the transcript has it; else omp's
+-- tree gives the legend and the content nodes of the one group it shows
+-- open.
 
 export type CardGroup = { qs: { number }, legend: string?, nodes: { any } }
 
@@ -966,8 +968,9 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 		local gkey = "g" .. gi
 		local first = if spec ~= nil and group.qs[1] ~= nil then spec.fields[group.qs[1]] else nil
 		-- Its legend (a fieldset's), then its fields, each under the
-		-- fieldset's text that comes before it; a field shows its label
-		-- unless it is a fieldset's only one.
+		-- context that comes before it and over the context after it (a
+		-- group's last field); a field shows its label unless it is a
+		-- fieldset's only one.
 		local legend = if first ~= nil then (if first.section ~= "" then first.section else nil) else group.legend
 		local kids: { any } = {}
 		if legend ~= nil and legend ~= "" then
@@ -994,6 +997,14 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 				end
 				local labelled = if sf ~= nil then sf.label ~= "" else (#group.qs > 1 or legend == nil)
 				table.insert(kids, card_field(m, mine .. ".body." .. gkey, q, spec, labelled))
+				if sf ~= nil then
+					for li, entry in sf.after do
+						local made = lead_node(entry, "a" .. q .. "-" .. li)
+						if made ~= nil then
+							table.insert(kids, made)
+						end
+					end
+				end
 			end
 		end
 		table.insert(body_kids, U.node("col", { key = gkey, role = "omp.ask.open", gap = "sm" }, kids))

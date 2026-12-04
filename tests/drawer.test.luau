@@ -642,6 +642,41 @@ do
 			return spec
 		end
 	end
+	-- A form without fieldsets: omp 19.4 draws its <p> and <ul> in the
+	-- first field's group, not in its intro, so they come from the form
+	-- (2026-12-04: the card showed only "Your sentence" and its field).
+	do
+		local radios = ""
+		for n = 1, 8 do
+			radios ..= string.format('<label><input type="radio" name="many" value="%d"> Option %d</label>', n, n)
+		end
+		local loose_spec = Form.parse('<form><p>The branch is pushed.</p><ul><li>Idea one</li><li>Idea two</li></ul>'
+			.. '<label>First <input name="first" required></label><label>Long <textarea name="long"></textarea></label>'
+			.. '<p>Many</p>' .. radios .. '<p>Closing note.</p></form>')
+		FormAnswers.source = function(_pane: number): any
+			return loose_spec
+		end
+		local LOOSE = 9243
+		local loose_list = list_with(LOOSE, Ask.dialog(Ask.read(json.decode(cards.more)) :: Ask.Read))
+		local drawn_loose = VDrawer.card(ctx_of(loose_list, LOOSE), Model.by_pane(loose_list.agents, LOOSE) :: C.Agent, stub_field)
+		local order: { string } = {}
+		for _, entry in (if drawn_loose ~= nil then paths(drawn_loose, LOOSE) else {}) do
+			local p = entry.node.p
+			if (p.role == "omp.ask.text" or p.role == "omp.ask.label") and type(p.spans) == "table" then
+				local line = ""
+				for _, s in p.spans do
+					line ..= s.t
+				end
+				table.insert(order, line)
+			end
+		end
+		local seen = table.concat(order, "|")
+		check("card: a loose form's text and list lead its first field, its closing text follows the last",
+			string.find(seen, "^The branch is pushed%.|• Idea one|• Idea two|First %*|Long|.*Closing note%.$") ~= nil, seen)
+		FormAnswers.source = function(_pane: number): any
+			return spec
+		end
+	end
 	-- The card's answers draw over omp's even when the agent this render
 	-- holds carries omp's dialog. The stored pick and the pane's pick can
 	-- differ.

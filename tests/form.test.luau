@@ -595,4 +595,41 @@ make  check
 		named.fields[1] and named.fields[1].question)
 end
 
+-- omp 19.4's card (html-form/layout.ts `formLayout`) shows loose content
+-- in the group of the field after it, not in its intro (2026-12-04: a form
+-- of a <p>, a <ul> and one textarea showed only the textarea's label).
+do
+	local spec = parse([[
+<form><p>Read this first.</p><ul><li>Idea one</li><li>Idea two</li></ul>
+<label>Your line <textarea name="own"></textarea></label>
+<p>Between.</p>
+<label>Second <input name="second"></label>
+<p>Closing note.</p>
+</form>
+]])
+	local first = spec.fields[1]
+	check("loose content leads the field after it",
+		#first.lead == 2 and first.lead[1].text == "Read this first." and first.lead[2].kind == "list"
+			and table.concat(first.lead[2].items or {}, "|") == "Idea one|Idea two")
+	check("loose content between fields leads the next one", #spec.fields[2].lead == 1 and spec.fields[2].lead[1].text == "Between.")
+	check("loose content after the last field follows it",
+		#first.after == 0 and #spec.fields[2].after == 1 and spec.fields[2].after[1].text == "Closing note.")
+	local grouped = parse([[
+<form><p>Intro.</p>
+<fieldset><legend>One</legend><label>A <input name="a"></label><p>After A.</p></fieldset>
+<fieldset><legend>Notes</legend><p>Just context.</p></fieldset>
+<fieldset><legend>Two</legend><label>B <input name="b"></label></fieldset>
+</form>
+]])
+	local a, b = grouped.fields[1], grouped.fields[2]
+	check("context before the first field is omp's intro, no field's lead", #a.lead == 0)
+	local after: { string } = {}
+	for _, entry in a.after do
+		table.insert(after, entry.text or "")
+	end
+	check("a fieldset's tail and a context section after it follow its last field, legend first",
+		table.concat(after, "|") == "After A.|Notes|Just context.", table.concat(after, "|"))
+	check("the next fieldset's field keeps no lead from them", #b.lead == 0 and #b.after == 0)
+end
+
 T.done()

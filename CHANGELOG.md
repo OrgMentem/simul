@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.334.0
+
+- **A lit toggle shows its icon when its word has no room** (user,
+  2026-12-04: "omit text labels on the active toggle when no space, and
+  show active icon instead"). In the row's two toggles, the lit half's
+  word (Needs, Working, Project, Layer) was cut with an ellipsis
+  ("Projec…") once the row got tight. Now the word shows whole, or, when
+  it does not fit, the half shows its icon instead (the folder, the
+  columns, the bell, ✳) on its lit pill. A lit Working half shows the still
+  ✳, not the spinner.
+- Proven by `tests/row.test.luau` and in a fixture sandbox with a kept
+  filter, dark and light: at 402 px the words Project and Needs showed;
+  at 376 and 340 px the lit Projects half showed the folder; at 340 px
+  a lit Working half showed ✳. The iPhone itself was not checked.
+
 ## Changes in 0.333.1
 
 - **A kept filter no longer pushes the row off the screen** (user,

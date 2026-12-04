@@ -87,6 +87,15 @@ Top.PIVOTS = {
 	{ id = "layer", icon = "columns", title = "Cards by layer", label = "By layer", short = "Layer" },
 }
 
+-- A lit half's words, or its icon when they have no room (top.css
+-- `.ar-row-fit`; user, 2026-12-04: "omit text labels on the active toggle
+-- when no space, and show active icon instead").
+function Top.fit(words: { any }, icon: any): any
+	local kids = table.clone(words)
+	table.insert(kids, U.div("ar-row-fi", { icon }, "fi"))
+	return U.div("ar-row-fit", kids, "fit")
+end
+
 -- The toggle's halves, its tap and its name. `lit` false (the phone's row
 -- in Agents): no half is lit and the tap opens Projects as it was left.
 -- `half`: the halves' classes; `pill`: the lit pill's name (U.pill), unique
@@ -98,7 +107,7 @@ function Top.pivot_toggle(ctx: C.ViewCtx, lit: boolean, half: string, pill: stri
 	for _, p in Top.PIVOTS do
 		local on = lit and current == p.id
 		local words: { any } = if on
-			then { U.text("ar-row-l ar-row-wl", p.label, "l"), U.text("ar-row-l ar-pv-s", p.short, "s") }
+			then { Top.fit({ U.text("ar-row-l ar-row-wl", p.label, "l"), U.text("ar-row-l ar-pv-s", p.short, "s") }, U.icon(p.icon)) }
 			else { U.icon(p.icon) }
 		-- Unlit, the pill waits unseen on the pivot a tap opens (U.pill).
 		if current == p.id then table.insert(words, 1, U.pill(pill, not lit)) end

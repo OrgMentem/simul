@@ -212,7 +212,9 @@ local function lane_toggle(ctx: C.ViewCtx): any
 		local up = ctx.bumped ~= nil and ctx.bumped[lane] == true
 		local class = "ar-row-half is-" .. lane .. (if on then " is-on" else "") .. (if n == 0 and spill == 0 then " is-zero" elseif lane == "needs" then " is-hot" else "") .. Snooze.lane_class(ctx, lane)
 		local parts: { any } = {
-			if on then U.text("ar-row-l", SHORT[lane], "l") else lane_mark(lane, n + spill),
+			-- Lit, the word, or the lane's still mark when the word has no
+			-- room: a spinner there would turn unseen while the word shows.
+			if on then Top.fit({ U.text("ar-row-l", SHORT[lane], "l") }, lane_mark(lane, 0)) else lane_mark(lane, n + spill),
 			U.text("ar-row-n" .. (if up then " is-up" .. (if n % 2 == 0 then " is-even" else "") else ""),
 				tostring(n) .. (if spill > 0 then "+" .. tostring(spill) else ""), "n"),
 		}

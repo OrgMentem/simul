@@ -198,16 +198,11 @@
 	   toggle was clipped at the phone's edge with wide counts). The fill
 	   gives back the gap it adds (the margin above). Both toggles shrink,
 	   but never below their halves' 40 px (88 px with the toggle's padding
-	   and border): a toggle's word (Needs, by Layer) gives way with an
-	   ellipsis, and its icons stay. With a floor of 0, ✱ ran into ＋
+	   and border): a lit word (Needs, Layer) gives way to its icon
+	   (`.ar-row-fit` below), and its icons stay. With a floor of 0, ✱ ran into ＋
 	   (0.223.2), then the projects toggle's icons went off the edge while
 	   the lane toggle showed Needs (user, 2026-11-24). */
 	.ar-app .ar-row .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
-	/* A word never shrinks while its half has side room: it keeps its own
-	   width up to the half's, and only a half narrower than the word cuts it.
-	   As a flex item that shrank with the spacers, by a hair, the iPhone
-	   already drew "by Ar…" with room to spare (user, 2026-11-24). */
-	.ar-row-lt .ar-row-l { flex-shrink: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
@@ -216,18 +211,26 @@
 	   toggle was clipped at the phone's edge with wide counts). The fill
 	   gives back the gap it adds (the margin above). Both toggles shrink,
 	   but never below their halves' 40 px (88 px with the toggle's padding
-	   and border): a toggle's word (Needs, by Layer) gives way with an
-	   ellipsis, and its icons stay. With a floor of 0, ✱ ran into ＋
+	   and border): a lit word (Needs, Layer) gives way to its icon
+	   (`.ar-row-fit` below), and its icons stay. With a floor of 0, ✱ ran into ＋
 	   (0.223.2), then the projects toggle's icons went off the edge while
 	   the lane toggle showed Needs (user, 2026-11-24). */
 	.ar-app .ar-row .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
-	/* A word never shrinks while its half has side room: it keeps its own
-	   width up to the half's, and only a half narrower than the word cuts it.
-	   As a flex item that shrank with the spacers, by a hair, the iPhone
-	   already drew "by Ar…" with room to spare (user, 2026-11-24). */
-	.ar-row-lt .ar-row-l { flex-shrink: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 }
 /* end short copy */
+
+/* A lit half's word, or its icon when the word has no room (lib/v_top.luau
+   Top.fit; user, 2026-12-04, over "Projec…"). One line high, wrapping: the
+   word grows to fill the line, and the icon's slot (the line's width, a
+   margin of −100%, so it takes no room) sits past the line's end, clipped.
+   A word wider than the box takes a line alone and the slot wraps to the
+   next; lines pack to the end, so that last line, the icon centred, is the
+   one in view. The word moves whole, never cut, and only after the half's
+   side room is gone (its spacers give way 999 times faster). */
+.ar-row-fit { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-content: flex-end; align-items: center; min-width: 0; height: 17px; overflow: hidden; }
+.ar-row .ar-row-fit > .ar-row-l { flex: 1 0 auto; text-align: center; }
+.ar-row-fi { display: flex; align-items: center; justify-content: center; width: 100%; height: 17px; margin-right: -100%; }
+.ar-row .ar-row-half .ar-row-fi > .ar-row-still { color: inherit; }
 
 @keyframes ar-count-up {
 	0% { transform: scale(1); color: var(--accent); }

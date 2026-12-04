@@ -253,7 +253,8 @@ end
 
 -- Every blocking sheet but Settings (user, 2026-11-25, popups prototype):
 -- Tern's modal overlay, centred on the Mac, a bottom drawer on a touch
--- screen (the settings rule), with its buttons in the foot.
+-- screen (the settings rule), with its buttons in the foot. The restart
+-- review lists agent titles, so it takes Tern's middle width on the Mac.
 function Sheets.panel(ctx: C.ViewCtx, kind: string, icon: string, title: string, sub: string, body: any, foot: any): any
 	local bottom = touch(ctx)
 	local large = kind == "keys" or kind == "sessions"
@@ -261,7 +262,7 @@ function Sheets.panel(ctx: C.ViewCtx, kind: string, icon: string, title: string,
 		key = "sheet", role = "ar." .. kind, head = title, meta = sub, icon = icon,
 		modal = true, actions = { outside = "sheet-cancel" },
 		anchor = if bottom then nil else "center", side = if bottom then "bottom" else nil,
-		size = if bottom and large then 0.85 elseif large then "lg" else "sm",
+		size = if bottom and large then 0.85 elseif large then "lg" elseif not bottom and kind == "restart" then "md" else "sm",
 		foot = "layer.scrim.sheet.foot",
 	}, { body, foot })
 end

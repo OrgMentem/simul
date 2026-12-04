@@ -1,5 +1,12 @@
 # Simul changelog
 
+## Changes in 0.336.9
+
+- **The restart review is wider on the Mac.** It uses Tern's middle
+  overlay width (`md`) instead of the small one, so agent titles wrap
+  less. Other confirmations keep the small width; the phone keeps its
+  bottom drawer. Checked in a fixture sandbox at 1280 × 860 and 760 × 900.
+
 ## Changes in 0.336.8
 
 - **Settings keeps its Mac sheet while the phone holds the pane.** Simul

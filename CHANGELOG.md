@@ -1,5 +1,11 @@
 # Simul changelog
 
+## Changes in 0.336.10
+
+- **Sheet agent lines put their dim text at the right edge.** The title
+  takes the free width, so the restart review's current omp version (and
+  the project or window in other sheets' agent lines) lines up in a column.
+
 ## Changes in 0.336.9
 
 - **The restart review is wider on the Mac.** It uses Tern's middle

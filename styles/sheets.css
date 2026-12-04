@@ -187,6 +187,8 @@
 	background: var(--chip-bg);
 }
 .ar-sheet-agent-t {
+	flex: 1;
+	min-width: 0;
 	font: 600 13px var(--sans);
 	overflow-wrap: anywhere;
 }

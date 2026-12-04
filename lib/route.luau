@@ -155,6 +155,12 @@ export type State = {
 	-- The editor is the card's field for omp's note or own answer, open or
 	-- on its way: esc closes it, back to the options.
 	field_back: boolean,
+	-- The open card's swipe deck (lib/ask.luau `read_deck`) has the dialog
+	-- keys (⇥ gave them, `asking`), even while an answer to it is on its
+	-- way: ← ↑ → decide the card on top and ⌫ undoes, as omp's own deck
+	-- takes them; once every card is decided (`deck_done`), ⏎ sends.
+	deck: boolean?,
+	deck_done: boolean?,
 }
 
 local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart = true, bring = true }
@@ -331,14 +337,19 @@ function Route.state(ctx: C.ViewCtx): State
 	local sessions = if cwd ~= nil and ctx.past ~= nil then ctx.past[cwd] else nil
 	-- The selected agent's dialog, while no answer to it is on its way.
 	local live: C.Live? = nil
+	local shown: C.Live? = nil
 	if verbs ~= nil then
 		local _, found = Model.live(verbs)
+		shown = found
 		if found ~= nil and Model.answering(ui, verbs) == nil then
 			live = found
 		end
 	end
 	local step = if live ~= nil then live.step else nil
 	local asking = not editing and ui.sheet == nil and ui.page == nil and verbs ~= nil and AskKeys.active(ui, verbs)
+	-- A deck takes its keys only once ⇥ gave the card the dialog keys, as
+	-- every other dialog does (user, 2026-12-04).
+	local deck = if asking and shown ~= nil then shown.deck else nil
 	local pending = if verbs ~= nil then Model.answering(ui, verbs) else nil
 	local field_pending = pending ~= nil and (pending.pick == "note" or pending.pick == "other") and pending.cancel ~= true
 	local answer_line = replying and edited ~= nil and Model.answer_field(ui, edited)
@@ -389,6 +400,8 @@ function Route.state(ctx: C.ViewCtx): State
 		dialog_note = step == "note",
 		asking = asking,
 		field_back = answer_line and (step == "note" or step == "custom" or field_pending or (edited ~= nil and Model.form_field_open(ui, edited))),
+		deck = deck ~= nil,
+		deck_done = deck ~= nil and deck.done,
 	}
 end
 
@@ -475,6 +488,15 @@ function Route.holds(state: State, when: string?): boolean
 		return state.dialog_keys
 	elseif when == "asking" then
 		return state.asking
+	elseif when == "asking-cursor" then
+		-- A deck shows no cursor: its arrows decide its card on top.
+		return state.asking and state.deck ~= true
+	elseif when == "asking-send" then
+		return state.asking and (state.deck ~= true or state.deck_done == true)
+	elseif when == "deck" then
+		return state.deck == true
+	elseif when == "deck-card" then
+		return state.deck == true and state.deck_done ~= true
 	end
 	local kind = string.match(when, "^sheet:(.+)$")
 	if kind == nil or state.sheet == nil then
@@ -1049,6 +1071,20 @@ function Route.key(state: State, key: any): Command?
 			return { act = "answer-go" }
 		end
 		return nil
+	end
+	-- A deck with the dialog keys takes omp's own: ← no, ↑ skip, → yes on the
+	-- card on top, ⌫ undo; ⏎ (the dialog's send, below) sends the answers
+	-- once every card is decided. The drawer refuses a verdict while another
+	-- is on its way.
+	if state.deck and plain(key) then
+		local name = key.name
+		local verdict = if name == "left" then "no" elseif name == "right" then "yes" elseif name == "up" then "skip" elseif name == "backspace" then "undo" else nil
+		if verdict ~= nil then
+			if state.deck_done and verdict ~= "undo" then
+				return none()
+			end
+			return { act = "deck", value = verdict }
+		end
 	end
 	if state.asking then
 		local command = ask_key(state, key)

@@ -63,6 +63,7 @@ Sheets.SETTINGS = {
 	{ name = "tern_banners", label = "Tern agent banners", hint = "While Simul has focus; Fallback shows one only when Simul cannot", default = "hide", page = 1 },
 	{ name = "snooze_alert", label = "Snooze alert", hint = "Wakes snoozed cards this long before their cache goes cold", default = "5", page = 1 },
 	{ name = "snooze_return", label = "Dismissed cards", hint = "Return puts dismissed cards back in Needs you at the snooze alert", default = "stay", page = 1 },
+	{ name = "update_check", label = "Check for updates", hint = "Asks GitHub once a day for the newest Simul version; sends no data about you", default = true, page = 1, head = "Updates" },
 	{ name = "palette", label = "Palette", hint = "Changes the colours of the lane rail, reason pills and project icons", default = "signal", page = 3 },
 	{ name = "active_card", label = "Active card", hint = "Outlines the card with the keys or dims the other cards", default = "ring", page = 3, of = "Desktop" },
 	{ name = "active_card_phone", label = "Active card on phone", hint = "Sets how the card with the keys stands out on the phone", default = "spot", page = 3, of = "Phone", joined = true },
@@ -392,6 +393,14 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			else
 				if field.head ~= nil then table.insert(body, group(field.head)) end
 				table.insert(body, setting_row(ctx, sheet, i, field))
+				if field.name == "update_check" and ctx.update ~= nil then
+					-- What the last check found, and Update (lib/update.luau).
+					local sessions: { string } = {}
+					for _, agent in (if ctx.list ~= nil then ctx.list.agents else {}) :: { C.Agent } do
+						if agent.omp ~= nil and agent.state ~= "exited" and agent.state ~= "parked" then table.insert(sessions, agent.title) end
+					end
+					table.insert(body, require("./update").settings_row(ctx.update, sessions))
+				end
 			end
 		end
 	end

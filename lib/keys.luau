@@ -86,13 +86,13 @@ local KEYS: { Key } = {
 	{ scope = "agents", keys = { "h", "l" }, label = "Lane (also ← →)", when = "always" },
 	{ scope = "agents", keys = { "j", "k" }, label = "Card (also ↑ ↓)", when = "always" },
 	{ scope = "agents", keys = { ";", "'" }, label = "Previous or next in the crew", act = "crew-step", when = "crew" },
-	{ scope = "agents", keys = { "⏎" }, label = "Jump to the agent", act = "jump", when = "card" },
+	{ scope = "agents", keys = { "⏎" }, label = "Jump to the agent", act = "jump", when = "jump" },
 	{ scope = "agents", keys = { "n" }, label = "New agent", act = "sheet-new", when = "always" },
 
 	-- Projects view. A line opens its card in place; the plus adds a new agent's
 	-- line, whose send starts the agent; a past session's line resumes it.
 	{ scope = "projects", keys = { "j", "k" }, label = "Line (also ↑ ↓)", when = "always" },
-	{ scope = "projects", keys = { "⏎" }, label = "Jump to the agent", act = "jump", when = "card" },
+	{ scope = "projects", keys = { "⏎" }, label = "Jump to the agent", act = "jump", when = "jump" },
 	{ scope = "projects", keys = { "⏎" }, label = "Resume the session", act = "resume", when = "past" },
 	{ scope = "projects", keys = { "⏎" }, label = "Open the line's project or git block", act = "stop-go", when = "stop" },
 	{ scope = "projects", keys = { "n" }, label = "New agent in this project", act = "new-here", when = "always" },
@@ -126,6 +126,10 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "⌃", "1–8" }, label = "Answer with that option", when = "dialog" },
 	{ scope = "cards", keys = { "⌥", "⏎" }, label = "Send the answers", act = "answer-go", when = "dialog-go" },
 	{ scope = "cards", keys = { "⌥", "⏎" }, label = "Show the question", act = "answer-go", when = "dialog-hidden" },
+	-- omp's swipe deck (lib/ask.luau `read_deck`), as omp's own deck takes it.
+	{ scope = "cards", keys = { "←", "↑", "→" }, label = "No, skip or yes on the deck's card", when = "deck-card" },
+	{ scope = "cards", keys = { "⌫" }, label = "Undo the last card", when = "deck" },
+	{ scope = "cards", keys = { "⏎" }, label = "Send the deck's answers", act = "answer-go", when = "deck-done" },
 	{ scope = "cards", keys = { "⇥" }, label = "Your own answer", act = "answer-other", when = "dialog-other" },
 	{ scope = "cards", keys = { "⇥" }, label = "Your note", act = "answer-other", when = "dialog-note" },
 	{ scope = "cards", keys = { "⇥" }, label = "Answer with the keys", act = "dialog-focus", when = "dialog-keys" },

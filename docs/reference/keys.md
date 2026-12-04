@@ -119,6 +119,9 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⌃1–8` | Answer with that option |
 | `⌥⏎` | Send the answers |
 | `⌥⏎` | Show the question |
+| `←` `↑` `→` | No, skip or yes on the deck's card |
+| `⌫` | Undo the last card |
+| `⏎` | Send the deck's answers |
 | `⇥` | Your own answer |
 | `⇥` | Your note |
 | `⇥` | Answer with the keys |

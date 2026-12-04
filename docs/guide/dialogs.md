@@ -92,11 +92,13 @@ For an answer that leads to another question, a spinner shows that omp has yet t
 When omp asks several yes-or-no questions as a deck, read the card on top. The count shows your place, for example `2 of 5`.
 
 1. Choose yes, no or skip. omp takes the choice and shows the next card or the tally.
-    - Swipe right, choose **♥** or press `⌃1` for yes.
-    - Swipe left, choose **✕** or press `⌃2` for no.
-    - Choose **↑** or press `⌃3` to skip. An upward swipe scrolls Simul.
-2. If you want to take back your last answer, choose **↺**. The previous card returns.
-3. Choose **Submit** at the tally or earlier. omp sends the answers and counts any remaining cards as skipped.
+    - Swipe right, choose **♥** or press `→` or `⌃1` for yes.
+    - Swipe left, choose **✕** or press `←` or `⌃2` for no.
+    - Choose **↑** or press `↑` or `⌃3` to skip. An upward swipe scrolls Simul.
+2. If you want to take back your last answer, choose **↺** or press `⌫`. The previous card returns.
+3. Choose **Submit** at the tally or earlier. At the tally, `⏎` also sends the answers. omp counts any remaining cards as skipped.
+
+The arrow keys and `⌫` work only while the deck's card is open. These are the same keys as omp's own deck.
 
 ![A deck card with its buttons](../assets/screenshots/dialog-deck.png)
 

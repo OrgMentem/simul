@@ -6488,6 +6488,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		answer_option(roster, value, n)
 	elseif act == "answer-go" then
 		answer_go(roster, value)
+	elseif act == "deck" then
+		-- ← ↑ → ⌫ on an open card's swipe deck: omp's drawer act for its card
+		-- on top (lib/drawer.luau), as a button or a swipe sends it.
+		local pane = target_pane(roster, nil)
+		if pane ~= nil and (value == "yes" or value == "no" or value == "skip" or value == "undo") then
+			require("./lib/drawer").act(roster, "drawer-" .. value, tostring(pane))
+		end
 	elseif act == "answer-other" then
 		answer_other(roster, value)
 	elseif act == "answer-prev" then

@@ -169,8 +169,11 @@
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
 .ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 	/* "By project" needs about 400 px of phone; "Project" fits down to 360
-	   (the long word carries .ar-row-wl, hidden below). */
-	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back), .ar-pv-s { display: flex; }
+	   (the long word carries .ar-row-wl, hidden below). The short word is a
+	   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
+	   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
+	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back) { display: flex; }
+	.ar-pv-s { display: block; }
 	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-row-fill > .ar-hints, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
 	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
@@ -187,8 +190,11 @@
 	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
 .ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 	/* "By project" needs about 400 px of phone; "Project" fits down to 360
-	   (the long word carries .ar-row-wl, hidden below). */
-	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back), .ar-pv-s { display: flex; }
+	   (the long word carries .ar-row-wl, hidden below). The short word is a
+	   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
+	   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
+	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back) { display: flex; }
+	.ar-pv-s { display: block; }
 	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-row-fill > .ar-hints, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
 	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }

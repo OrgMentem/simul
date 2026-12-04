@@ -234,52 +234,6 @@ function Cases.run(R)
 	key("u", "u")
 	persist()
 	check("Undo restores the deny", #read().spheres[1].deny == 1 and #st.undo == 0)
-
-	-- The sphere sheet moves a sphere without a drag; Save writes the order.
-	local function names()
-		local out = {}
-		for _, sphere in read().spheres do table.insert(out, sphere.name) end
-		return table.concat(out, " ")
-	end
-	local function alt(dir)
-		assert(H.block.key(roster, { name = dir, alt = true }, H.cx))
-		return View.layer(st, R.ctx(roster))
-	end
-	act("sph:edit", "work")
-	act("sph:place", "up")
-	local layer = alt("up")
-	check("Move up and ⌥↑ move only the sheet's draft",
-		st.sheet.place == 1 and pending == nil and Fake.text(Fake.by_key(layer, "order")) == "1 of 7 · first"
-			and Fake.act(Fake.by_key(Fake.by_key(layer, "moves"), "up")) == nil)
-	check("the place names the sphere before it in the draft order",
-		Fake.text(Fake.by_key(alt("down"), "order")) == "2 of 7 · after client"
-			and Fake.text(Fake.by_key(alt("down"), "order")) == "3 of 7 · after public"
-			and Fake.text(Fake.by_key(alt("down"), "order")) == "4 of 7 · after desk")
-	alt("up"); alt("up"); alt("up")
-	require("../../lib/textedit").set(st.sheet.field, "jobs")
-	act("sph:save")
-	if st.sheet and st.sheet.kind == "confirm" then act("sph:confirm") end
-	persist()
-	check("Save writes the new place and the new name as one undo step",
-		names() == "jobs client public desk lab notes ops" and #st.undo == 1 and st.sheet == nil)
-	key("u", "u")
-	persist()
-	check("Undo puts the old name back in the old place", names() == "client public work desk lab notes ops" and #st.undo == 0)
-	act("sph:edit", "ops")
-	alt("up")
-	patch(function(tree)
-		local items = J.get(tree, "spheres").items
-		table.insert(items, 1, table.remove(items, 5))
-	end)
-	act("sph:save")
-	check("a place saved over a changed order is refused at Save",
-		pending == nil and st.error and st.error.control == "save" and names() == "lab client public work desk notes ops")
-	act("sph:cancel")
-	patch(function(tree)
-		local items = J.get(tree, "spheres").items
-		table.insert(items, 5, table.remove(items, 1))
-	end)
-	draw()
 	roster.list.focus = nil
 	R.refilter(roster)
 
@@ -329,9 +283,8 @@ function Cases.run(R)
 	main = draw()
 	check("a hand-owned file keeps the board but removes drag and writes", st.reason and next(st.draw.cards) == nil and #Fake.by_class(main, "sph-card") > 0)
 	act("sph:edit", "client")
-	layer = View.layer(st, R.ctx(roster))
-	check("the read-only sphere sheet has no Save, Delete or moves",
-		Fake.by_key(layer, "save") == nil and Fake.by_key(layer, "delete") == nil and Fake.by_key(layer, "moves") == nil)
+	local layer = View.layer(st, R.ctx(roster))
+	check("the read-only sphere sheet has no Save or Delete", Fake.by_key(layer, "save") == nil and Fake.by_key(layer, "delete") == nil)
 	act("sph:delete")
 	check("a stale Delete cannot write a hand-owned file", pending == nil and read().spheres[1].name == "client")
 

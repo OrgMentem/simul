@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.336.0
+
+- **The sphere sheet no longer moves the sphere** (user, 2026-12-04: "i
+  dont like the ui. i also found i can collapse a sphere then drag
+  successfully"). 0.335.0's place row (**↑** **↓**, `⌥↑` `⌥↓`) is gone.
+  Drag a sphere's header to sort spheres; fold the spheres first to bring
+  a far place onto the screen, since a drag does not scroll the list.
+
 ## Changes in 0.335.0
 
 - **Move a sphere from its sheet** (user, 2026-12-04: "how do i sort

@@ -1,0 +1,109 @@
+#!/bin/bash
+# Check the release before Tern links it. Do not write to the release folder.
+# Every run: the shared fixtures (fixtures.luau matches the JSON files, and the
+# two Luau tests read them; under a second), doctor (~6 seconds) and the
+# spheres-file reads. The full gate adds the Bun tests (~47 seconds), the oracle
+# (~33 seconds), without model calls. It skips both when spheres/, the
+# fixtures, the omp version and the omp config (including its absence) match
+# the last full gate that passed.
+set -euo pipefail
+
+fail() {
+	printf 'release gate: %s\n' "$*" >&2
+	exit 1
+}
+
+for tool in bun luau omp; do
+	command -v "$tool" >/dev/null || fail "$tool is not on PATH"
+done
+
+state=${SIMUL_RELEASE_GATE_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/simul/release-gate.last}
+[[ $state = /* ]] || state=$PWD/$state
+# The omp agent folder resolver of this script's own checkout (a release folder
+# under test may be a bare copy).
+. "$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/omp-agent-dir.sh"
+
+CDPATH= cd -- "${TERN_RELEASE_DIR:-$(dirname "$0")/..}"
+dir=$PWD
+previous=${TERN_RELEASE_PREVIOUS:-}
+cli=$dir/bin/simul
+
+digest=$(find spheres tests/fixtures/spheres bin/simul -type f -print0 |
+	LC_ALL=C sort -z |
+	xargs -0 shasum -a 256 | shasum -a 256)
+version=$(omp --version)
+agent_dir=$(omp_agent_dir) || fail 'cannot resolve the omp agent folder'
+config=$(omp_config_file "$agent_dir")
+config_digest=missing
+if [[ -f $config ]]; then
+	config_digest=$(shasum -a 256 <"$config")
+fi
+key="${digest%% *} $version ${config_digest%% *}"
+lab_root=
+state_tmp=
+cleanup() {
+	[[ -z $lab_root ]] || rm -rf -- "$lab_root"
+	[[ -z $state_tmp ]] || rm -f -- "$state_tmp"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+if ! bash tests/fixtures/spheres/wrap.sh | cmp -s - tests/fixtures/spheres/fixtures.luau; then
+	fail 'tests/fixtures/spheres/fixtures.luau is stale; regenerate it with tests/fixtures/spheres/wrap.sh'
+fi
+for test in tests/spheres.test.luau tests/focus_contract.test.luau; do
+	if ! out=$(luau "$test" 2>&1) || grep -q '^FAIL' <<< "$out"; then
+		printf '%s\n' "$out" >&2
+		fail "$test failed"
+	fi
+	printf 'ok: %s\n' "$test"
+done
+
+full=1
+if [[ -f $state && $(<"$state") == "$key" ]]; then
+	full=0
+	printf 'Skipping the Bun tests and the oracle: spheres, the fixtures, omp %s and the omp config match the last full gate.\n' "$version"
+else
+	lab_root=$(mktemp -d "${TMPDIR:-/tmp}/simul-spheres-gate.XXXXXX")
+	# omp reports physical paths, even if TMPDIR goes through a symlink.
+	probe_root=$(CDPATH= cd -P -- "$lab_root" && pwd -P)
+	export SIMUL_SPHERES_PROBE_ROOT=$probe_root
+	tests=()
+	for test in ./spheres/test/*.test.ts; do
+		# This test needs git metadata, which the release does not have.
+		[[ $test == */check-words.test.ts ]] || tests+=("$test")
+	done
+	printf 'Checking the spheres Bun tests.\n'
+	bun test --only-failures "${tests[@]}"
+	bun spheres/probes/oracle.ts
+fi
+
+"$cli" doctor --extension "$dir/spheres/extension/simul-spheres.ts"
+
+check_spheres() {
+	# list exits 0 even if it cannot read the file. Inspect the result, but do not print the spheres.
+	if ! "$1" list --json | bun -e '
+		const file = (await Bun.stdin.json())[process.argv[1]];
+		if (file?.present === true || (file?.present === false && file.reason === "no file")) process.exit(0);
+		process.exit(1);
+	' "${3:-spheres_file}"; then
+		fail "simul list failed ($1)"
+	fi
+	printf 'ok: spheres file check (%s)\n' "$2"
+}
+
+check_spheres "$cli" 'new release'
+if [[ -n $previous && -f $previous/bin/simul ]]; then
+	check_spheres "$previous/bin/simul" 'previous release'
+elif [[ -n $previous && -f $previous/agent-areas/bin/agent-areas ]]; then
+	# The v1 rollback release exposes a different reader and result key.
+	check_spheres "$previous/agent-areas/bin/agent-areas" 'previous release' areas_file
+fi
+
+if (( full )); then
+	mkdir -p -- "$(dirname "$state")"
+	state_tmp=$(mktemp "$state.XXXXXX")
+	printf '%s\n' "$key" >"$state_tmp"
+	mv -f -- "$state_tmp" "$state"
+	state_tmp=
+fi

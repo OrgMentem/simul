@@ -1,0 +1,732 @@
+--!strict
+-- Drafts and the reply editor, block side. One draft per agent in the roster's
+-- UI state (lib/contracts.luau `Draft`), edited with lib/textedit.luau.
+-- The Return key setting or send button sends typed text. A quick reply (or
+-- ⌃1..⌃4) sends its own prompt at once through the same draft: the send
+-- takes the draft's place in flight, and the typed text stays. A failed send
+-- keeps the text.
+
+local C = require("./contracts")
+local Images = require("./images")
+local Pastes = require("./pastes")
+local Commands = require("./commands")
+local TextEdit = require("./textedit")
+local ReturnKey = require("./return_key")
+local MoveNotes = require("./move_notes")
+
+local Reply = {}
+
+type PendingMove = { record: C.Action, ready: () -> (), until_at: number }
+local pending_moves: { [any]: { [string]: PendingMove } } = setmetatable({}, { __mode = "k" })
+
+function Reply.hold_move(roster: any, record: C.Action, session: string?, ready: () -> ()): boolean
+	if not session then return false end
+	local ok, wanted = pcall(MoveNotes.request, tern, record.id, session)
+	if not ok then pcall(MoveNotes.settle, tern, record.id, false); return false end
+	if not wanted then return false end
+	local pending = pending_moves[roster] or {}
+	pending[record.id] = { record = record, ready = ready, until_at = tern.now() + 1000 }
+	pending_moves[roster] = pending
+	return true
+end
+
+function Reply.poll_moves(roster: any): boolean
+	local pending = pending_moves[roster]
+	if not pending then return false end
+	local changed = false
+	for id, item in pending do
+		local ok, note = pcall(MoveNotes.decision, tern, id)
+		local timeout = tern.now() >= item.until_at
+		if not (ok and note ~= nil) and not timeout then continue end
+		pending[id] = nil
+		local payload = item.record.payload
+		-- A note is a courtesy. A late or unavailable grant cannot hold
+		-- back the prompt or consume the note.
+		local marked, granted = false, false
+		if not timeout and ok and note and note ~= "" and payload then
+			marked, granted = pcall(MoveNotes.include, tern, id, note)
+		end
+		if marked and granted and payload then
+			payload.text = note .. "\n\n" .. payload.text
+		else
+			pcall(MoveNotes.settle, tern, id, false)
+		end
+		item.ready()
+		changed = true
+	end
+	if next(pending) == nil then pending_moves[roster] = nil end
+	return changed
+end
+
+function Reply.move_wire(id: string, wire: string): string
+	local ok, note = pcall(MoveNotes.included, tern, id)
+	return if ok and note and note ~= "" then note .. "\n\n" .. wire else wire
+end
+
+function Reply.move_ack(id: string, status: string, detail: string?)
+	local recalled = status == "done" and detail == "recalled"
+	local delivered = not recalled and (status == "sent" or status == "done")
+	if not delivered and not recalled and status ~= "not_sent" and status ~= "not_delivered" and status ~= "refused" and status ~= "failed" then return end
+	pcall(MoveNotes.settle, tern, id, delivered)
+end
+
+-- States in which the send is in flight: the draft neither sends again nor
+-- loses its id.
+local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confirming = true }
+
+-- States an ack can leave on a draft whose send did not go through.
+local KEPT: { [string]: string } = {
+	not_sent = "Not sent: the agent changed",
+	unconfirmed = "Delivery not confirmed",
+	refused = "Not sent: the agent changed",
+	failed = "Not sent",
+}
+
+-- The line a send that did not go through shows, with the window's reason
+-- (`detail`) when it gave one; nil for a status that is no such outcome. A
+-- refusal says why (an answer's "the question changed", a reply's "the
+-- agent is gone"), not the generic line (user, 2026-11-13 and 2026-11-26:
+-- "not sent: the agent changed", with no way to tell which check failed).
+function Reply.failure(status: string, detail: string?): string?
+	if status == "not_delivered" then
+		return if detail then "Not delivered: " .. detail else "Not delivered"
+	elseif status == "failed" and detail then
+		return detail
+	elseif (status == "refused" or status == "not_sent") and detail then
+		return "Not sent: " .. detail
+	end
+	return KEPT[status]
+end
+
+local STATES: { [string]: boolean } = { draft = true, sent = true, not_sent = true, not_delivered = true, unconfirmed = true, refused = true, failed = true, done = true }
+for state in IN_FLIGHT do
+	STATES[state] = true
+end
+
+-- How a working agent takes a reply (C.Mode).
+local MODES: { [string]: boolean } = { steer = true, follow_up = true, interrupt = true }
+
+local function blank(text: string): boolean
+	return string.find(text, "%S") == nil
+end
+
+-- A change of the text after a failed or finished send makes it a plain draft
+-- again, and an edited prediction is your own text from then on: the guess
+-- itself stays out of the field (`dropped`), so a ⌫ or ⌘⌫ that empties it
+-- leaves it empty, as the × does. A gate's warning (`armed`) is for the text
+-- it saw: an edit drops it, so the next send asks again. A held text you
+-- edit counts as typed when it goes, a command a menu queued too
+-- (lib/send_counts.luau).
+local function touched(draft: C.Draft)
+	if draft.predicted ~= nil then
+		draft.dropped = draft.predicted
+	end
+	draft.predicted = nil
+	draft.armed = nil
+	if draft.held_source ~= nil or draft.after_turn or draft.stopping then
+		draft.held_source = "typed"
+	end
+	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
+		draft.state, draft.detail = "draft", nil
+	end
+end
+
+-- omp's prediction (`agent.prediction`, its composer's ghost text) in the
+-- field (user, 2026-11-04: "I want that string pre-filled in the reply box,
+-- ready to send without a tab, but styled differently"). It fills an empty
+-- field that is not sending, unless it is the prediction last cleared, edited,
+-- passed over or sent (`dropped`); while unedited it follows the agent's
+-- prediction, and the field empties when the prediction goes (the agent works
+-- again). An edit (`touched`) keeps the text as your own. A dropped guess is
+-- the empty field's placeholder, and ⇥ puts it back (`Reply.ghost`; user,
+-- 2026-11-15: "if i backspace the last character, it reappears").
+function Reply.sync(draft: C.Draft, prediction: string?)
+	local offered = if prediction ~= nil and not blank(prediction) then prediction else nil
+	if offered == nil then
+		draft.dropped = nil
+	end
+	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then
+		return
+	end
+	if draft.predicted ~= nil and draft.buf.text ~= draft.predicted then
+		draft.predicted = nil
+	end
+	if draft.predicted ~= nil then
+		if offered ~= draft.predicted then
+			TextEdit.set(draft.buf, offered or "")
+			draft.predicted, draft.armed = offered, nil
+		end
+	elseif offered ~= nil and draft.buf.text ~= "" then
+		-- Your own text passes the guess over: emptied later, the field
+		-- offers it as its placeholder, not as text.
+		draft.dropped = offered
+	elseif offered ~= nil and offered ~= draft.dropped then
+		TextEdit.set(draft.buf, offered)
+		draft.predicted, draft.armed = offered, nil
+	end
+end
+
+-- The guess the empty field offers for ⇥ (its placeholder): the one an edit,
+-- the × or your own text took out, while omp still offers it. Nil while the
+-- field has text or a send is on its way or just went.
+function Reply.ghost(draft: C.Draft): string?
+	if draft.dropped == nil or draft.buf.text ~= "" or draft.state ~= "draft" or draft.stopping or draft.after_turn then
+		return nil
+	end
+	return draft.dropped
+end
+
+-- Empties the field (the × in it); a prediction there stays out of it, and a
+-- text held for "interrupt and send" or for the turn's end is not sent.
+function Reply.clear(draft: C.Draft)
+	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
+	TextEdit.set(draft.buf, "")
+	draft.buf.images, draft.buf.pastes = nil, nil
+	touched(draft)
+end
+
+-- Puts `text` at the cursor (a pasted image's mention): an edit like typing.
+function Reply.insert(draft: C.Draft, text: string)
+	TextEdit.insert(draft.buf, text)
+	touched(draft)
+end
+
+-- Replaces the whole text (an image's mention taken out by its ×).
+function Reply.replace(draft: C.Draft, text: string)
+	TextEdit.set(draft.buf, text)
+	touched(draft)
+end
+
+-- A native `edit` event for the draft's field (TextEdit.native): a change of
+-- the text is an edit like typing (`touched`). Returns TextEdit.native's
+-- result.
+function Reply.native(draft: C.Draft, ev: any): string?
+	local result = (TextEdit.native :: any)(draft.buf, ev, false)
+	if result == "changed" then touched(draft) end
+	return result
+end
+
+-- The text you typed: none while the field holds only the prediction.
+function Reply.typed(draft: C.Draft): string
+	return if draft.predicted ~= nil then "" else draft.buf.text
+end
+
+-- The agent's draft, created on first use with the identity the block sees.
+function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
+	local key = tostring(agent.pane)
+	local draft = ui.drafts[key]
+	if not draft then
+		local created: C.Draft = {
+			pane = agent.pane,
+			identity = { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since },
+			buf = { text = "", cursor = 0 },
+			state = "draft",
+			at = now,
+		}
+		draft = created
+		ui.drafts[key] = created
+	end
+	-- The identity the user sees is the one the window checks at send time, so a
+	-- draft that is not in flight follows the agent. A send in flight keeps the
+	-- identity it was made with.
+	if not IN_FLIGHT[draft.state] then
+		draft.identity = { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since }
+	end
+	-- A slash command's outcome line (`sent` with omp's words,
+	-- lib/commands.luau) tells what that command did: a turn that starts after
+	-- it takes the line away, whatever sent its prompt (this field, omp's own
+	-- pane, another agent; user, 2026-11-27: "the snapcompact notice
+	-- persisted, even after subsequent prompts/turns"). `outcome_at` drops the
+	-- second's fraction, and a turn the command began itself (a `continue`, a
+	-- text omp sent to the model) started before its outcome came, so before
+	-- the next whole second.
+	if draft.state == "sent" and draft.detail ~= nil and draft.outcome_at ~= nil
+		and agent.turn_started ~= nil and agent.turn_started >= draft.outcome_at + 1 then
+		draft.detail = nil
+	end
+	Reply.sync(draft, agent.prediction)
+	return draft
+end
+
+-- The quick reply number a key asks for (⌃1..⌃4), or nil.
+local function quick_number(key: any): number?
+	if key.ctrl and not key.meta and not key.alt then
+		local n = tonumber(key.name)
+		if n and n >= 1 and n <= C.LIMIT.quick and n == math.floor(n) then return n end
+	end
+	return nil
+end
+
+-- An editor key. Returns "send", "leave", "quick:<n>" (⌃1..⌃4: the block
+-- sends that quick reply and the draft stays), "cut" (⌘X; the second value is
+-- the cut text, for the clipboard), or nil when the editor handled the key itself.
+function Reply.key(draft: C.Draft, key: any, mode: string?, touch: boolean?): (string?, string?)
+	local name = key.name
+	if ReturnKey.submit(key, ReturnKey.sends(mode, touch)) then
+		return (if blank(draft.buf.text) then nil else "send"), nil
+	end
+	if name == "escape" or name == "esc" then return "leave", nil end
+
+	local n = quick_number(key)
+	if n then
+		return "quick:" .. n, nil
+	end
+
+	-- omp's guess is text in the field like any other: typing edits or adds
+	-- to it, and the edit makes it your own text (`touched`). The × clears it
+	-- (user, 2026-11-04: "the user may want to edit or append the guess and
+	-- send it"), and so does an edit that empties the field; ⇥ in the empty
+	-- field puts it back, as omp's composer takes its ghost text (user,
+	-- 2026-11-15: "tern itself uses tab to add the hint to the input box").
+	if name == "tab" and not key.shift and not key.ctrl and not key.alt and not key.meta then
+		local ghost = Reply.ghost(draft)
+		if ghost ~= nil then
+			TextEdit.set(draft.buf, ghost)
+			draft.predicted, draft.dropped, draft.armed = ghost, nil, nil
+		end
+		return nil, nil
+	end
+	if name == "enter" and not key.ctrl and not key.alt then
+		TextEdit.insert(draft.buf, "\n")
+		touched(draft)
+		return nil, nil
+	end
+
+	local before = draft.buf.text
+	-- TextEdit.key returns `"cut", text` for ⌘X; its inferred type has one value.
+	local result, payload = (TextEdit.key :: any)(draft.buf, key, true)
+	if draft.buf.text ~= before then touched(draft) end
+	if result == "cut" then return "cut", payload end
+	return nil, nil
+end
+
+-- The draft's text.
+function Reply.text(draft: C.Draft): string
+	return draft.buf.text
+end
+
+-- The send action for the outbox (id from ui.gen and ui.counter, which it
+-- advances); nil for an empty text or a draft already sending. `text` sends a
+-- quick reply's prompt instead of the typed text, which stays in the editor.
+-- With `answer` (the dialog's question and step as the card shows them, and
+-- on a form the field it is for), the typed text is an answer of your own to
+-- the agent's dialog (act `answer`).
+-- `mode` is how a working agent takes it (C.Mode). A prediction sent from
+-- the field does not fill it again.
+-- `submitted` freezes a delayed field send and keeps its normal image handling.
+function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number, text: string?, answer: { question: string, step: string, field: number? }?, mode: C.Mode?, submitted: string?, session: string?): (C.Action?, string?)
+	-- `sent_text` is the field's own text (its image and paste tokens), which
+	-- `sent` clears; the payload names the images as omp's mentions
+	-- (Images.expand) and holds each long paste (Pastes.expand). A paste
+	-- whose file is gone fails the send, with the text kept.
+	local sent = submitted or text or draft.buf.text
+	if blank(sent) or IN_FLIGHT[draft.state] then return nil end
+	local wire: string = sent
+	local digest: string? = nil
+	local pastes: { C.Paste }? = nil
+	if text == nil then
+		local pasted, missing = Pastes.expand(sent, draft.buf.pastes)
+		if pasted == nil then
+			draft.state, draft.failed_at = "failed", now
+			draft.detail = string.format("Pasted text #%d is gone: paste it again", missing or 0)
+			return nil
+		end
+		wire = Images.expand(pasted, draft.buf.images)
+		-- What the send holds, as it is now: a queued send keeps its pastes
+		-- as sent (`pin`), and a resend of the same text asks again.
+		if #Pastes.tokens(sent) > 0 then
+			digest = Pastes.digest(pasted)
+			for i, entry in draft.buf.pastes or {} do
+				pastes = pastes or {}
+				(pastes :: { C.Paste })[i] = table.clone(entry)
+			end
+		end
+	end
+	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
+	ui.counter += 1
+	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
+	draft.sent_digest, draft.sent_pastes = digest, pastes
+	draft.quick, draft.armed = nil, nil
+	if text == nil and draft.predicted ~= nil then
+		draft.dropped = draft.predicted
+	end
+	local payload: { [string]: any } = { text = wire, draft = id, mode = mode }
+	if answer ~= nil then
+		payload.question, payload.step, payload.field = answer.question, answer.step, answer.field
+	end
+	return {
+		id = id,
+		gen = ui.gen,
+		act = if answer ~= nil then "answer" else "send",
+		pane = draft.pane,
+		identity = draft.identity,
+		payload = payload,
+		at = now,
+	}, if answer == nil and not C.is_command(C.reply_text("omp", wire)) then session else nil
+end
+
+-- The queued send `id` of the draft (Draft.flights) and its index, or nil.
+local function flight_of(draft: C.Draft, id: string): (C.Flight?, number?)
+	for i, flight in draft.flights or {} do
+		if flight.id == id then
+			return flight, i
+		end
+	end
+	return nil, nil
+end
+
+-- Whether action `id` is the draft's send in flight or one of its queued sends.
+function Reply.owns(draft: C.Draft, id: string): boolean
+	return draft.id == id or flight_of(draft, id) ~= nil
+end
+
+-- The sent text leaves the field: it empties, unless it was typed on after
+-- the send, when only the new text stays. Returns the field's images when it
+-- emptied.
+local function release(draft: C.Draft): { string }?
+	local sent = draft.sent_text or draft.buf.text
+	if draft.buf.text == sent then
+		local images = draft.buf.images
+		TextEdit.set(draft.buf, "")
+		draft.buf.images, draft.buf.pastes = nil, nil
+		return images
+	elseif string.sub(draft.buf.text, 1, #sent) == sent then
+		-- Typed on after the send: only the new text stays.
+		local rest = string.gsub(string.sub(draft.buf.text, #sent + 1), "^%s+", "")
+		TextEdit.set(draft.buf, rest)
+	end
+	return nil
+end
+
+-- The draft's send leaves the field for the pinned queue once omp holds it
+-- (a steer or follow-up to a working agent): the field empties, unless it
+-- was edited meanwhile, and takes the next text.
+local function pin(draft: C.Draft, status: C.Status)
+	local sent = draft.sent_text or draft.buf.text
+	-- The send's pastes, as they were when it went, go with it, also when the
+	-- field keeps text typed on after it (a recall needs them to know the
+	-- text omp holds).
+	local pastes = draft.sent_pastes
+	local images = release(draft)
+	local flights = draft.flights or {}
+	table.insert(flights, { id = draft.id :: string, text = sent, images = images, pastes = pastes, digest = draft.sent_digest, mode = draft.mode, state = status, at = draft.at, pinned = os.time() })
+	draft.flights = flights
+	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = nil, "draft", nil, nil, nil
+	draft.sent_pastes, draft.sent_digest = nil, nil
+end
+
+-- An ack for a queued send: its state, gone once the transcript shows it.
+local function on_flight_ack(draft: C.Draft, flight: C.Flight, index: number, ack: C.Ack)
+	local status = ack.status
+	if status == "done" and ack.detail == "recalled" then
+		-- The recall's own ack brings the text back (Reply.take).
+		return
+	elseif IN_FLIGHT[status] then
+		flight.state, flight.detail = status, nil
+	elseif status == "sent" or status == "done" then
+		table.remove(draft.flights :: { C.Flight }, index)
+		draft.last_sent, draft.last_digest = flight.text, flight.digest
+	elseif status == "not_delivered" then
+		flight.state, flight.failed_at = status, os.time()
+		flight.detail = Reply.failure(status, ack.detail)
+	elseif KEPT[status] then
+		flight.state = status
+		flight.detail = Reply.failure(status, ack.detail)
+		if status ~= "unconfirmed" then
+			flight.failed_at = os.time()
+		end
+	end
+	if draft.flights ~= nil and #draft.flights == 0 then
+		draft.flights = nil
+	end
+end
+
+-- A command that failed after its text left the field (`release`) comes back
+-- to it for a retry, unless the next text is there already.
+local function restore(draft: C.Draft, released: boolean)
+	if released and draft.sent_text ~= nil and blank(draft.buf.text) then
+		TextEdit.set(draft.buf, draft.sent_text)
+	end
+end
+
+-- Applies an ack to its draft: sending, queued, confirming, sent (the draft
+-- clears), not_sent, not_delivered, unconfirmed (the text stays; no retry).
+-- A steer or follow-up that omp holds (queued, confirming) leaves the field
+-- for the pinned queue. An ack for another id changes nothing.
+function Reply.on_ack(draft: C.Draft, ack: C.Ack)
+	local id = if ack.dispatch then ack.dispatch.draft else draft.id
+	if id == nil then return end
+	local flight, index = flight_of(draft, id)
+	if flight ~= nil then
+		on_flight_ack(draft, flight, index :: number, ack)
+		return
+	end
+	if draft.id == nil or id ~= draft.id then return end
+	local status = ack.status
+	-- A slash command never waits in omp's queue: while omp works on it the
+	-- draft says what omp shows (lib/commands.luau), and the field is free
+	-- for the next text (user, 2026-11-25: "when i send /handoff or
+	-- /compact … i want to prepare my next msg").
+	local command = ack.dispatch ~= nil and ack.dispatch.command ~= nil
+	local released = command and draft.state == "confirming"
+	if (status == "queued" or status == "confirming") and draft.mode ~= nil and draft.mode ~= "interrupt" and not command then
+		pin(draft, status)
+	elseif IN_FLIGHT[status] then
+		if command and status == "confirming" and not released then
+			release(draft)
+		end
+		draft.state, draft.detail = status, if command then ack.detail else nil
+	elseif status == "sent" or status == "done" then
+		local sent = draft.sent_text or ack.text or draft.buf.text
+		draft.last_digest, draft.sent_digest, draft.sent_pastes = draft.sent_digest, nil, nil
+		-- Text typed while the send was in flight stays.
+		if draft.buf.text == sent then
+			TextEdit.set(draft.buf, "")
+			draft.buf.images, draft.buf.pastes = nil, nil
+		end
+		-- The arrow's or chip's flourish plays only while the send is new
+		-- (lib/v_card.luau), not each time the card's reply area is drawn again.
+		-- `outcome_at` is the same moment, saved: a turn after it ends a
+		-- command's outcome line (Reply.draft).
+		if draft.state ~= "sent" then
+			draft.sent_at = os.time()
+			draft.outcome_at = draft.sent_at
+		end
+		-- A slash command's outcome says what it did (lib/commands.luau).
+		draft.last_sent, draft.state, draft.detail = sent, "sent", ack.detail
+	elseif status == "not_delivered" then
+		restore(draft, released)
+		draft.state, draft.failed_at = status, os.time()
+		draft.detail = Reply.failure(status, ack.detail)
+	elseif KEPT[status] then
+		restore(draft, released)
+		draft.state = status
+		draft.detail = Reply.failure(status, ack.detail)
+		if status ~= "unconfirmed" then
+			draft.failed_at = os.time()
+		end
+	end
+end
+
+-- Whether the draft's own send is on its way (it neither sends again nor
+-- takes a new send).
+function Reply.in_flight(draft: C.Draft): boolean
+	return IN_FLIGHT[draft.state] == true
+end
+
+-- Whether the send in flight is a /handoff omp still works on: the field is
+-- free meanwhile (`on_ack`), and a send there waits until the handoff ends.
+function Reply.handing_off(draft: C.Draft): boolean
+	if not Reply.in_flight(draft) or draft.sent_text == nil then
+		return false
+	end
+	return Commands.is_handoff(Commands.parse(draft.sent_text :: string))
+end
+
+-- Whether omp still holds a queued send (it may yet arrive).
+function Reply.held(flight: C.Flight): boolean
+	return IN_FLIGHT[flight.state] == true
+end
+
+-- The queued sends in omp's order: its Steering queue, then After yield (the
+-- follow-ups), each oldest first (omp 18.16 `updatePendingMessagesDisplay`).
+function Reply.queue_order(draft: C.Draft): { C.Flight }
+	local out: { C.Flight } = {}
+	for _, steer in { true, false } do
+		for _, flight in draft.flights or {} do
+			if (flight.mode ~= "follow_up") == steer then
+				table.insert(out, flight)
+			end
+		end
+	end
+	return out
+end
+
+-- The send omp's Edit takes back: its last steer still held, else its last
+-- follow-up (omp 18.16 `popLastQueuedMessage`). Nil when omp holds none.
+function Reply.newest_held(draft: C.Draft): C.Flight?
+	local steer: C.Flight? = nil
+	local follow: C.Flight? = nil
+	for _, flight in draft.flights or {} do
+		if IN_FLIGHT[flight.state] then
+			if flight.mode == "follow_up" then
+				follow = flight
+			else
+				steer = flight
+			end
+		end
+	end
+	return steer or follow
+end
+
+-- Takes queued send `id` out of the queue and back into the field, before
+-- any text there (as omp's own Edit does); its images come along, their
+-- tokens numbered after the field's own. Returns whether it was there.
+function Reply.take(draft: C.Draft, id: string): boolean
+	local flight, index = flight_of(draft, id)
+	if flight == nil then return false end
+	table.remove(draft.flights :: { C.Flight }, index :: number)
+	if #(draft.flights :: { C.Flight }) == 0 then
+		draft.flights = nil
+	end
+	local own = draft.buf.images or {}
+	local own_pastes = draft.buf.pastes or {}
+	local text = flight.text
+	local images: { string } = table.clone(own)
+	local pastes: { C.Paste } = table.clone(own_pastes)
+	if flight.images ~= nil and #own > 0 then
+		text = string.gsub(text, Images.ICON .. "#(%d+)", function(n: string): string
+			return Images.ICON .. "#" .. tostring((tonumber(n) :: number) + #own)
+		end)
+	end
+	if flight.pastes ~= nil then
+		text = Pastes.shift(text, #own_pastes)
+	end
+	for _, path in flight.images or {} do
+		table.insert(images, path)
+	end
+	for _, entry in flight.pastes or {} do
+		table.insert(pastes, entry)
+	end
+	local rest = draft.buf.text
+	local joined = if blank(rest) then text else text .. "\n" .. rest
+	TextEdit.set(draft.buf, joined)
+	draft.buf.cursor = utf8.len(text) or #text
+	draft.buf.images = if #images > 0 then images else nil
+	draft.buf.pastes = if #pastes > 0 then pastes else nil
+	touched(draft)
+	return true
+end
+
+-- Drops queued send `id` (the × of one that did not go through).
+function Reply.drop(draft: C.Draft, id: string)
+	local _, index = flight_of(draft, id)
+	if index ~= nil then
+		table.remove(draft.flights :: { C.Flight }, index)
+		if #(draft.flights :: { C.Flight }) == 0 then
+			draft.flights = nil
+		end
+	end
+end
+
+-- True when the draft's text is the text of its last send: a resend warns.
+-- Not for a text with a long paste: its token says nothing of the text.
+function Reply.duplicate(draft: C.Draft): boolean
+	return draft.last_sent ~= nil and draft.buf.text == draft.last_sent and #Pastes.tokens(draft.buf.text) == 0
+end
+
+-- A send gate (code that runs, a resend, a send that may have arrived): the
+-- first send of `text` arms it, and the field says `said` above it
+-- (lib/v_card.luau `outcome_rows`) until the next send, which goes; an edit
+-- disarms it (`touched`). Returns whether it armed, so this send holds.
+function Reply.arm(draft: C.Draft, text: string, said: string): boolean
+	if draft.armed ~= nil and draft.armed.text == text then
+		return false
+	end
+	draft.armed = { text = text, said = said }
+	return true
+end
+
+-- A plain table for the block's `save`.
+function Reply.dump(draft: C.Draft): { [string]: any }
+	local id = draft.identity
+	return {
+		pane = draft.pane,
+		text = draft.buf.text,
+		cursor = draft.buf.cursor,
+		images = draft.buf.images,
+		pastes = draft.buf.pastes,
+		identity = { pane = id.pane, cwd = id.cwd, session = id.session, state = id.state, since = id.since },
+		id = draft.id,
+		state = draft.state,
+		detail = draft.detail,
+		last_sent = draft.last_sent,
+		sent_text = draft.sent_text,
+		sent_pastes = draft.sent_pastes,
+		sent_digest = draft.sent_digest,
+		last_digest = draft.last_digest,
+		predicted = draft.predicted,
+		dropped = draft.dropped,
+		mode = draft.mode,
+		stopping = draft.stopping,
+		flights = draft.flights,
+		outcome_at = draft.outcome_at,
+		at = draft.at,
+	}
+end
+
+-- The paths of a saved draft's images (lib/images.luau), or nil.
+local function read_images(raw: any): { string }?
+	if type(raw) ~= "table" then return nil end
+	local out: { string } = {}
+	for i, path in raw do
+		if type(i) ~= "number" or type(path) ~= "string" then return nil end
+		out[i] = path
+	end
+	return if #out > 0 then out else nil
+end
+
+-- The queued sends of a saved draft, or nil.
+local function read_flights(raw: any): { C.Flight }?
+	if type(raw) ~= "table" then return nil end
+	local out: { C.Flight } = {}
+	for _, f in raw do
+		if type(f) == "table" and type(f.id) == "string" and type(f.text) == "string" and type(f.state) == "string" and STATES[f.state] and f.state ~= "draft" then
+			table.insert(out, {
+				id = f.id,
+				text = f.text,
+				images = read_images(f.images),
+				pastes = Pastes.read(f.pastes),
+				digest = if type(f.digest) == "string" then f.digest else nil,
+				mode = if type(f.mode) == "string" and MODES[f.mode] then f.mode else nil,
+				state = f.state,
+				detail = if type(f.detail) == "string" then f.detail else nil,
+				at = if type(f.at) == "number" then f.at else 0,
+			} :: any)
+		end
+	end
+	return if #out > 0 then out else nil
+end
+
+-- Validates a saved value; nil when it is not a draft. A draft saved in
+-- sending, queued or confirming comes back as it was, so the block can wait
+-- for its ack.
+function Reply.restore(raw: any): C.Draft?
+	if type(raw) ~= "table" then return nil end
+	local id = raw.identity
+	if type(raw.pane) ~= "number" or type(raw.text) ~= "string" or type(id) ~= "table" then return nil end
+	if type(id.pane) ~= "number" or type(id.cwd) ~= "string" or type(id.state) ~= "string" or type(id.since) ~= "number" then return nil end
+	if type(raw.state) ~= "string" or not STATES[raw.state] then return nil end
+	if raw.id ~= nil and type(raw.id) ~= "string" then return nil end
+	if IN_FLIGHT[raw.state] and raw.id == nil then return nil end
+	local cursor = if type(raw.cursor) == "number" then raw.cursor else utf8.len(raw.text) or #raw.text
+	-- `raw` is untyped saved data; every field was checked above.
+	local restored: C.Draft = {
+		pane = raw.pane,
+		identity = { pane = id.pane, cwd = id.cwd, session = if type(id.session) == "number" then id.session else nil, state = id.state, since = id.since },
+		buf = { text = raw.text, cursor = cursor, images = read_images(raw.images), pastes = Pastes.read(raw.pastes) },
+		id = raw.id,
+		state = raw.state,
+		detail = if type(raw.detail) == "string" then raw.detail else nil,
+		at = if type(raw.at) == "number" then raw.at else 0,
+		outcome_at = if type(raw.outcome_at) == "number" then raw.outcome_at else nil,
+		last_sent = if type(raw.last_sent) == "string" then raw.last_sent else nil,
+		sent_text = if type(raw.sent_text) == "string" then raw.sent_text else nil,
+		sent_pastes = Pastes.read(raw.sent_pastes),
+		sent_digest = if type(raw.sent_digest) == "string" then raw.sent_digest else nil,
+		last_digest = if type(raw.last_digest) == "string" then raw.last_digest else nil,
+		predicted = if type(raw.predicted) == "string" and raw.predicted == raw.text then raw.predicted else nil,
+		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
+		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,
+		stopping = if raw.stopping == true then true else nil,
+		-- A hold for the turn's end never survives a reload: the text loads in
+		-- the field, unsent. Simul 0.299.0 to 0.299.3 saved holds for a
+		-- handoff's end that look like a turn's, so no saved hold can be told
+		-- safe to send without another Send.
+		after_turn = nil,
+		flights = read_flights(raw.flights),
+	} :: any
+	return restored
+end
+
+return Reply

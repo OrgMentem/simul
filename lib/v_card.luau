@@ -1,0 +1,2227 @@
+--!strict
+-- One agent's card (wave 2, Agents view slice; CSS in cards.css). The lanes
+-- draw it, and the projects view draws the open one in place of an agent's line.
+--
+-- The card's key is `a<pane>` and Contracts.path_card finds it. Its children
+-- are keyed `cache` (its cache line, its top edge: Card.top_edge), `main` (the
+-- header), `ask` (a dialog's rows and buttons), `body` (the open card's text,
+-- its height clamped in CSS so it scrolls on its own), `ctx` (the open card's
+-- context line), `quick` and `reply` > `editor`. `main` and `body` are the
+-- card's tap area: a tap on an inactive card opens it; on the open card a tap
+-- on its header (`main`, act `head=<pane>`) closes it, and a tap on its text
+-- (`body`, act `card=<pane>`) jumps to the agent, as does a double tap on any
+-- card (Route.tap). A parked or exited agent's row has no open form: its
+-- `main` acts `card=<pane>`, so a tap on the open one jumps. The buttons inside
+-- keep their own acts. The title is the omp session title as omp names it.
+-- Only the open card shows the context line, between its content and its
+-- answer area (user, 2026-11-01). The form follows `agent.lane`:
+--   needs   the cache line as the top edge while the cache is warm, the title
+--           and the dismiss icon (top right), the reason (U.reason, the
+--           warning glyph), the project, the age, the need sentence or the
+--           last message (with neither, the current to-do). A dialog read
+--           from the agent's pane shows its question and answers it from the
+--           card (see "The dialog" below); one known only from the
+--           transcript shows its question and options as text and `answer in
+--           its pane`. Open (full form,
+--           `ctx.ui.open == agent.pane`; the projects view draws it in place
+--           of the agent's line): the whole message as Markdown from
+--           `ctx.detail`, the context line, then the quick replies and the
+--           reply editor when Model.can_send (a dialog's field for an answer
+--           of your own when Model.answer_field).
+--   working the spinner, the title, close (top right), project, the
+--           time, the current step, the meter with `phase i of n ·
+--           done/total`. Open: the whole to-do list and the last tool calls,
+--           the context line, then the reply editor with stop in its send
+--           slot while it is empty; its send asks how omp takes the text.
+--   idle    one line: in the agents view the project's mark, the title, the
+--           window tag and the draft and dismissed marks, with no lamp and no
+--           age; the projects view adds the lamp and the age. Open: close, its
+--           last message, the context line, the reply area (the projects
+--           view adds where it runs).
+--   parked  a parked agent (its pane in no tab), in the lane of its
+--           activity: a row with the bring back icon; open: what it is,
+--           where it runs, bring back and close (0.133.0: the fleet lane
+--           went).
+-- Untrusted agent text: never a link that runs anything (base.css hides Run).
+
+local AskKeys = require("./ask_keys")
+local Btw = require("./btw")
+local C = require("./contracts")
+local Carousel = require("./carousel")
+local Arrival = require("./arrival")
+local Keys = require("./keys")
+local Images = require("./images")
+local Menus = require("./menus")
+local Model = require("./model")
+local Palette = require("./palette")
+local Reply = require("./reply")
+local Route = require("./route")
+local TextEdit = require("./textedit")
+local ReturnKey = require("./return_key")
+local U = require("./ui")
+local VAsks = require("./v_asks")
+local VQuick = require("./v_quick")
+local Steps = require("./steps")
+local Stream = require("./v_stream")
+local Prompt = require("./v_prompt")
+local ScrollMemory = require("./scroll_memory")
+local VCold = require("./v_cold")
+local VDrawer = require("./v_drawer")
+local Marks = require("./v_marks")
+local Snooze = require("./snooze")
+
+local Card = {}
+
+-- A card's cache edge and the class that replaces its own top border; the
+-- moment omp compacts the agent while idle (Idle.moment) plays on it. A tap
+-- on it is a tap on the header of card `pane` (a crew's, whose line is a
+-- member's; Crew.card), else the agent's own.
+function Card.cache_edge(agent: C.Agent, now: number, pane: number?): (any?, string)
+	local line = U.cache_line(agent.cache, now, "head=" .. (pane or agent.pane), require("./idle").moment(agent.compaction, now))
+	return line, if line ~= nil then " has-cache" else ""
+end
+
+-- The KEYS row for an act (the first one, or the first of `scope`); nil when
+-- the table has none. Views use it to draw the caps of a button.
+function Card.key(act: string, scope: string?, ctx: C.ViewCtx?): Keys.Key?
+	for _, row in Keys do
+		if row.act == act and (scope == nil or row.scope == scope) then
+			return if ctx ~= nil then Route.binding(row, ReturnKey.sends(ctx.settings.return_key, ReturnKey.key_touch(ctx.ui))) else row
+		end
+	end
+	return nil
+end
+
+local STATE_WORD: { [string]: string } = {
+	working = "Working",
+	waiting_input = "Waiting",
+	idle = "Idle",
+	parked = "Parked",
+	exited = "Exited",
+}
+
+-- "waiting 3m", "working 12m": the time in the state. A needs-you card shows
+-- the age alone: its reason label already names the state.
+local function in_state(ctx: C.ViewCtx, agent: C.Agent): string
+	-- A handoff's card says so, timed from the send (no turn runs).
+	if agent.handing_off ~= nil then
+		return "Handing off " .. Model.age(math.max(0, ctx.now - agent.handing_off))
+	end
+	local word = STATE_WORD[agent.state] or agent.state
+	return word .. " " .. Model.age(math.max(0, ctx.now - agent.since))
+end
+
+local function has_text(text: string): boolean
+	return string.find(text, "%S") ~= nil
+end
+
+-- The text typed into the agent's draft; a prediction the field holds unedited
+-- is not a draft (no ✎ mark).
+local function draft_text(ctx: C.ViewCtx, pane: number): string
+	local draft = ctx.ui.drafts[tostring(pane)]
+	return if draft ~= nil then Reply.typed(draft) else ""
+end
+
+-- Nodes with a muted dot between them; nil entries are skipped.
+local function joined(class: string, key: string, ...: any?): any
+	local items = table.pack(...)
+	local kids: { any } = {}
+	for i = 1, items.n do
+		local item = items[i]
+		if item ~= nil then
+			if #kids > 0 then
+				table.insert(kids, U.text("ar-sep", "·"))
+			end
+			table.insert(kids, item)
+		end
+	end
+	return U.div(class, kids, key)
+end
+
+local function is_dialog(agent: C.Agent): boolean
+	return agent.dialog ~= nil or (agent.reason ~= nil and agent.reason.kind == "dialog")
+end
+
+local function reason_node(ctx: C.ViewCtx, agent: C.Agent): any?
+	return U.reason(agent, ctx.settings.palette)
+end
+
+-- The pen mark of a draft that holds text.
+local function draft_mark(ctx: C.ViewCtx, agent: C.Agent): any?
+	if not has_text(draft_text(ctx, agent.pane)) then
+		return nil
+	end
+	return U.el("span", { class = "ar-draft", key = "draft", title = "Draft", attrs = { ["aria-label"] = "Draft" } }, { U.icon("pen") })
+end
+
+local function title_node(agent: C.Agent): any
+	return U.text("ar-card-title", agent.title, "title")
+end
+
+-- No older omp pill on a card (user, 2026-11-10: it took too much of the
+-- header). `r` (the dock on a Mac), the view switch's hold (a phone) and the
+-- card's menu manage restarts.
+
+-- Every agent header uses this order: lead nodes, title, window tag, trail
+-- nodes. Each caller owns its pills, marks, age and actions, and supplies the
+-- original row props and tag so a compact row needs no extra wrapper.
+function Card.head_row(props: { [string]: any }, title: any, window: string?, lead: { any }?, trail: { any }?, tag: string?): any
+	local kids: { any } = {}
+	if lead ~= nil then
+		for _, node in lead do
+			table.insert(kids, node)
+		end
+	end
+	table.insert(kids, title)
+	local window_tag = U.window_tag(window)
+	if window_tag ~= nil then
+		table.insert(kids, window_tag)
+	end
+	if trail ~= nil then
+		for _, node in trail do
+			table.insert(kids, node)
+		end
+	end
+	return U.el(tag or "div", props, kids)
+end
+
+-- The corner icons (user, 2026-10-31). The × closes the agent (as `x`
+-- does), on every card that has one: a working agent's close sheet asks
+-- first; elsewhere the card leaves its lane and the close waits for the
+-- undo time, its Undo in the one row (lib/close_undo.luau, 0.97.0). A
+-- parked agent's row ends with bring back (as `b` does): an arrow into a tab,
+-- Tern's `log-in` icon.
+-- A working agent's stop opens the interrupt sheet (as `i` does): Ctrl-C ends
+-- the turn and the pane stays. It sits in the empty reply field's send slot,
+-- as a chat composer's stop does (user, 2026-11-07: "chat ui typically puts
+-- the stop button in the composer"), so the header keeps only the ×. An open
+-- working card with no reply field keeps it at the top right; a folded card
+-- has none (open it, or `i`).
+local function stop_icon(agent: C.Agent, class: string): any
+	return U.ibutton("interrupt", "stop", "Stop (ends the turn, the pane stays)", "sheet-interrupt=" .. agent.pane, class)
+end
+
+local function close_icon(agent: C.Agent): any
+	return U.ibutton("close", "x", "Close (ends its program)", "sheet-close=" .. agent.pane, "ar-card-x is-close")
+end
+
+local function unpark_icon(agent: C.Agent): any
+	return U.ibutton("unpark", "log-in", "Bring back (a new tab in this session)", "unpark=" .. agent.pane, "ar-card-x")
+end
+
+-- The muted check at the end of a dismissed agent's idle row, before its age:
+-- the agent the check took out of the queue, until its state changes. An
+-- automatic dismissal (the experimental `auto_dismiss` setting) reads `auto`
+-- before the check, so a report that left the queue by itself is told apart.
+local function dismissed_mark(agent: C.Agent): any?
+	if not agent.dismissed then
+		return nil
+	end
+	if agent.auto_dismissed then
+		local label = "Dismissed by itself: the classifier found no request; back in the queue when it changes"
+		return U.el("span", { class = "ar-card-dismissed is-auto", key = "dismissed", title = label, attrs = { ["aria-label"] = label } }, {
+			U.text("ar-card-auto", "Auto", "auto"),
+			U.icon("check"),
+		})
+	end
+	local label = "Dismissed: back in the queue when it changes"
+	return U.el("span", { class = "ar-card-dismissed", key = "dismissed", title = label, attrs = { ["aria-label"] = label } }, { U.icon("check") })
+end
+
+local function project_node(ctx: C.ViewCtx, agent: C.Agent): any?
+	if agent.project == "" then
+		return nil
+	end
+	return U.text("ar-card-project", C.project_label(ctx.settings, agent.project), "project")
+end
+
+-- The header parts (0.53.0; user, 2026-11-05, after the radar-trio
+-- prototype: "A - mark. but no "working" pill - that's already expressed by
+-- the column"). In the agents view a needs-you or working card has no meta
+-- line under its title: its facts move into the header row.
+--   lead   the project's mark (U.tile, in the project's colour as on the
+--          projects view); the project's name in its tooltip. The unknown
+--          project has none.
+--   trail  the age as small text (a working-lane card that is not working
+--          says its state: `idle 2m`), its state and age in its tooltip. A
+--          needs-you card has no age (its cache bar says how long).
+--   kind   a needs-you card's reason (0.159.0; user, 2026-11-18, prototype
+--          kind-edge design F: the title gets the whole row). `badge` is its
+--          glyph on the project tile's top right corner, in the reason's tone
+--          (warning; error for failed; muted for unsure, finished and
+--          awaits), in the row when the agent has no project; its tooltip
+--          has the whole label, the age and `by rules` when the rules gave
+--          the reason. `words` are the glyph and label with open to-dos as
+--          `4/6`, which lead the card's need line (needs_card); a card with
+--          no need line shows the badge alone.
+--   spin   a working agent's spinner (0.189.0; user, 2026-11-20, prototype
+--          work-badge design D: "what if they aren't within a pill - just the
+--          spinner overlay?"). It sits bare on the tile's top right corner,
+--          where a needs-you card has its badge, at 110 %, in the accent
+--          colour; it leads the row when the agent has no project. A
+--          working-lane card that is not working has none: its age says
+--          `idle 2m`.
+-- nil in the projects view: its card keeps the meta line (the project card
+-- around it already names the project).
+export type HeadParts = { lead: { any }, trail: { any }, words: any? }
+
+-- The open to-dos, short: `4/6` against the to-do list, else `2 open`.
+local function todos_short(agent: C.Agent): string?
+	local reason = agent.reason
+	local open = if reason ~= nil and reason.open_todos ~= nil then math.floor(reason.open_todos) else 0
+	if open <= 0 then
+		return nil
+	end
+	local progress = agent.progress
+	if progress ~= nil and progress.total >= open then
+		return string.format("%d/%d", open, math.floor(progress.total))
+	end
+	return string.format("%d open", open)
+end
+
+-- The reason's badge and words (HeadParts); nil when the agent has none.
+local function reason_marks(ctx: C.ViewCtx, agent: C.Agent, age: string): (any?, any?)
+	local label = Model.reason_label(agent)
+	if label == nil then
+		return nil, nil
+	end
+	local reason = agent.reason
+	local mark = Palette.mark(ctx.settings.palette, reason)
+	local tip = label .. " · " .. age
+	if reason ~= nil and reason.source == "rules" then
+		tip ..= " · by rules"
+	end
+	local kids: { any } = {
+		U.mark_icon(mark.icon, "ar-hd-ri", "i"),
+		U.text("ar-hd-rl", string.match(label, "^(.-) · ") or label, "l"),
+	}
+	-- A classified turn that asks more than its main request: a quiet `+N`
+	-- of the other asks (Model.more_requests; steps and waits never count).
+	local more = Model.more_requests(agent)
+	if more > 0 then
+		table.insert(kids, U.text("ar-hd-rm", "+" .. more, "m"))
+		tip ..= " · " .. more .. " more " .. (if more == 1 then "question" else "questions")
+	end
+	local todo = todos_short(agent)
+	if todo ~= nil then
+		table.insert(kids, U.text("ar-hd-rx", "· " .. todo, "x"))
+	end
+	local tone = " is-t-" .. mark.tone
+	local badge = U.el("span", { class = "ar-hd-badge" .. tone, key = "reason", title = tip }, {
+		U.mark_icon(mark.icon, "ar-hd-ri", "i"),
+	})
+	return badge, U.el("span", { class = "ar-hd-reason" .. tone, key = "kind", title = tip }, kids)
+end
+
+function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
+	if ctx.ui.view == "projects" then
+		return nil
+	end
+	local lead: { any } = {}
+	local trail: { any } = {}
+	local label = C.project_label(ctx.settings, agent.project)
+	local tile = U.tile(agent.project, ctx.logos, label, ctx.settings)
+	local holder: any? = nil
+	if tile ~= nil then
+		holder = U.el("span", {
+			class = "ar-hd-tile is-c" .. tostring(U.tile_color(agent.project, ctx.settings)),
+			key = "mark",
+			title = "Project: " .. label,
+		}, { tile })
+		table.insert(lead, holder)
+	end
+	local age = Model.age(math.max(0, ctx.now - agent.since))
+	-- A snoozed card keeps its needs-you header (0.79.0).
+	local needs = agent.lane == "needs" or agent.snoozed == true
+	local said = if needs then age else in_state(ctx, agent)
+	local badge, words = nil, nil
+	if needs then
+		badge, words = reason_marks(ctx, agent, said)
+	elseif agent.state == "working" or agent.handing_off then
+		if holder ~= nil then
+			holder.p.class ..= " has-badge"
+			table.insert(holder.c, U.el("span", { class = "ar-hd-badge is-spin", key = "spin", title = said }, { U.lamp("working") }))
+		else
+			table.insert(lead, 1, U.lamp("working"))
+		end
+	end
+	if badge ~= nil then
+		if holder ~= nil then
+			holder.p.class ..= " has-badge"
+			table.insert(holder.c, badge)
+		else
+			badge.p.class ..= " is-free"
+			table.insert(trail, badge)
+		end
+	end
+	-- `new` at the row's end while the card is itself new (lib/arrival.luau):
+	-- its header is the thing to tap.
+	local new_chip = if needs then Arrival.head_chip(ctx, agent) else nil
+	if new_chip ~= nil then
+		table.insert(trail, 1, new_chip)
+	end
+	-- A needs-you card's header has no wait time: its cache bar says how long
+	-- (user, 2026-11-06: "remove the wait time from the header").
+	if needs then
+		return { lead = lead, trail = trail, words = words }
+	end
+	-- Who started the turn is not in the header: the closed card's last body
+	-- line names it (lib/v_marks.luau).
+	-- A working card in its first minute has no age: "now" only repeats that it
+	-- works (user, 2026-11-07: "the working card shows "now" in the header -
+	-- seems redundant").
+	if agent.state == "working" and age == "now" then
+		return { lead = lead, trail = trail }
+	end
+	table.insert(trail, U.el("span", {
+		class = "ar-hd-age",
+		key = "age",
+		text = if agent.lane == "needs" or agent.state == "working" then age else said,
+		title = said,
+	}))
+	return { lead = lead, trail = trail }
+end
+
+-- The card's tap area (Route.tap): the header (`main`) of a card with an open
+-- form acts `head=<pane>`, so a tap on the open card's header closes it; the
+-- open card's text (`body`) and a parked or exited agent's row act
+-- `card=<pane>`, so a tap on the open card there jumps. The buttons, links and
+-- fields inside keep their own acts: Tern gives a click to the innermost
+-- element with an act.
+local function tap_area(tag: string, act: string, agent: C.Agent, key: string, class: string, kids: { any }): any
+	return U.el(tag, {
+		key = key,
+		class = class,
+		actions = { click = act .. "=" .. agent.pane },
+	}, kids)
+end
+
+-- The header is a button: Tern sends both clicks of a mouse double click on
+-- a button, which a double tap needs (Route.second_tap).
+local function main_area(agent: C.Agent, class: string, kids: { any }): any
+	return tap_area("button", "head", agent, "main", "ar-card-main " .. class, kids)
+end
+
+-- The open card's text, its height clamped (cards.css) so it scrolls on its
+-- own. A div, so a drag selects its text and a touch drag scrolls it; a mouse
+-- double click there selects a word and sends one click (a touch double tap
+-- sends two).
+-- `plain`: the reply has marks (lib/v_asks.luau), which take the taps.
+local function body_area(agent: C.Agent, kids: { any }, plain: boolean?): any
+	if plain then
+		return U.el("div", { key = "body", class = "ar-card-body" }, kids)
+	end
+	return tap_area("div", "card", agent, "body", "ar-card-body", kids)
+end
+
+-- The dialog -------------------------------------------------------------------
+--
+-- A needs-you card of an agent that waits on a dialog. A dialog read from its
+-- pane (`dialog.live`, lib/ask.luau) shows what its step needs, and the card
+-- answers it: the question, then
+--   question  the options as buttons (cards.css): a tap answers a
+--             single-select question at once, as omp's own dialog does
+--             (`answer=<pane>:<n>`); on a multi-select one it checks the
+--             option (`answer-check`) and the button under them sends the
+--             checks (`answer-go`). Each option's note field opens omp's
+--             field for that note; its editor keeps the same key while the
+--             step changes. The own-answer field does the same for Other
+--             (`answer-other`). With several questions the question's place and
+--             name come first; options the list left out are counted.
+--   custom    omp's own field is open: the open card's field sends your
+--   note      answer, or the note on the option it names (a closed card
+--             offers the field), and back returns to the options
+--             (`answer-back`).
+--   review    the answers and Submit (`answer-go`).
+--   hidden    the question, `hidden in its pane`, and Show (`answer-go`).
+-- An answer on its way (Model.answering) marks the option or button it chose
+-- and leaves the others inert until the list shows the next question or step.
+-- The options sit under the header, out of the card's tap area. A dialog known
+-- only from the transcript stays text: the question, its options and `answer in
+-- its pane` (not for an agent Tern no longer draws: its pane looks blank, and
+-- its card offers the restart instead).
+
+-- How long after an agent starts to wait the card takes a dialog it has not
+-- read yet as loading: the window reads the pane's dialog within a look or
+-- two (user, 2026-11-13: "answer in pane" showed as the ask loads).
+local DIALOG_LOAD_S = 6
+
+-- The line for a waiting agent whose dialog the card cannot show: loading
+-- while the read may still come, else where to answer it.
+local function pane_line(ctx: C.ViewCtx, agent: C.Agent): any
+	local loading = ctx.now - agent.since < DIALOG_LOAD_S
+	return if loading then U.div("ar-card-note", { U.wait_spinner("Loading the question") }, "answer")
+		else U.text("ar-card-note", "Answer in its pane", "answer")
+end
+
+local function dialog_nodes(ctx: C.ViewCtx, agent: C.Agent): { any }
+	local out: { any } = {}
+	local dialog = agent.dialog
+	local question = if dialog ~= nil then dialog.question else agent.text
+	if question ~= nil and question ~= "" then
+		table.insert(out, U.text("ar-card-text", question, "question"))
+	end
+	if dialog ~= nil and #dialog.options > 0 then
+		table.insert(out, U.text("ar-card-opts", "Options: " .. table.concat(dialog.options, " · "), "options"))
+	end
+	if agent.undrawn ~= true then
+		table.insert(out, pane_line(ctx, agent))
+	end
+	return out
+end
+
+-- The mark before a row: a ring for one answer, a box for checks (CSS draws
+-- both), filled when picked; Tern's spinner while the answer that chose the
+-- row is on its way, a check once it went.
+local function mark(picked: boolean, answer: C.Answering?, chosen: boolean): any
+	if chosen and answer ~= nil then
+		if answer.done then
+			return U.el("span", { class = "ar-ask-mark is-done" }, { U.icon("check") })
+		end
+		return U.node("spinner", { style = "braille", tone = "accent" })
+	end
+	return U.el("span", { class = if picked then "ar-ask-mark is-on" else "ar-ask-mark" })
+end
+
+
+local function option_row(agent: C.Agent, n: number, label: string, live: C.Live, picked: boolean, answer: C.Answering?): any
+	local chosen = answer ~= nil and answer.pick == n
+	local class = "ar-ask-opt"
+	if picked then
+		class ..= " is-picked"
+	end
+	-- A back (omp's field closing) leaves the options as they were.
+	if answer ~= nil and not chosen and answer.pick ~= "back" and answer.cancel ~= true then
+		class ..= " is-off"
+	end
+	local act: string? = nil
+	if answer == nil then
+		act = string.format(if live.multi then "answer-check=%d:%d" else "answer=%d:%d", agent.pane, n)
+	end
+	local note = if live.note ~= nil and live.note.n == n then live.note.text else nil
+	local text: { any } = { U.text("ar-ask-label", label, "label") }
+	if note ~= nil then
+		table.insert(text, U.div("ar-ask-noted", { U.icon("pen"), U.text("ar-ask-noted-t", note, "t") }, "note"))
+	end
+	local kids: { any } = { mark(picked, answer, chosen), U.el("span", { key = "txt", class = "ar-ask-txt" }, text) }
+	if live.recommended == n then
+		table.insert(kids, U.text("ar-ask-rec", "Recommended", "rec"))
+	end
+	table.insert(kids, U.keycap({ scope = "cards", keys = { "⌃", tostring(n) }, label = "Option " .. n }))
+	return U.el("button", {
+		key = "o" .. n,
+		class = class,
+		title = if live.multi then "Check: " .. label else "Answer: " .. label,
+		actions = if act ~= nil then { click = act } else nil,
+	}, kids)
+end
+
+-- Reply: quick replies, the editor, the draft state --------------------------------
+
+local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confirming = true }
+-- How omp holds a send to a working agent (C.Mode), as the short word beside
+-- the clock: omp's own word for the way it goes, the word the choice after
+-- the send shows (user, 2026-11-26: "should use consistent terms"). No
+-- glyph pair tells them apart, so the two words stay.
+local QUEUE_WAIT: { [string]: string } = { steer = "steer", follow_up = "after the turn" }
+local QUEUE_TITLE: { [string]: string } = {
+	steer = "Queued: omp takes it at its next step",
+	follow_up = "Queued: omp takes it when this turn ends",
+}
+
+-- Whether the send in flight is a slash command: omp runs it beside the
+-- turn, never from its queue (lib/commands.luau). A lone `c` sent to go after
+-- the turn waits in omp's queue like any follow-up.
+local function commanding(draft: C.Draft): boolean
+	return draft.sent_text ~= nil and C.is_command(draft.sent_text) and not (draft.mode == "follow_up" and C.continues(draft.sent_text))
+end
+
+-- A send the field's arrow shows by itself (user, 2026-11-04: "I'd rather see
+-- a quick sending animation or something other than 'sent' text"): the arrow
+-- breathes while the send is on its way (a `clock` while omp holds it, a
+-- `stop` while the turn stops first) and flies off once the agent has it
+-- (cards.css `is-flying`, `is-sent`). A slash command omp works on has left
+-- the field (Reply.on_ack `release`), so its glyph breathes in a line of its
+-- own; a steer or follow-up omp holds keeps its line, which names how; a sent
+-- command keeps one only for words the card shows nowhere else
+-- (lib/commands.luau `Outcome`).
+local function quiet_send(draft: C.Draft): boolean
+	if draft.stopping or draft.after_turn then
+		return false
+	end
+	local state = draft.state
+	if state == "sent" then
+		return draft.detail == nil
+	end
+	if state == "sending" then
+		return true
+	end
+	if state == "confirming" and commanding(draft) then
+		return false
+	end
+	return (state == "queued" or state == "confirming") and (draft.mode == nil or draft.mode == "interrupt")
+end
+
+-- The glyph a send on its way breathes as, nil when it is not on its way.
+local function pending_glyph(draft: C.Draft): string?
+	if draft.stopping then
+		return "stop"
+	elseif draft.after_turn then
+		-- A command omp refuses while it works waits for the turn to end
+		-- (lib/commands.luau `check`).
+		return "clock"
+	elseif draft.state == "queued" or (draft.state == "confirming" and (draft.mode == "steer" or draft.mode == "follow_up") and not commanding(draft)) then
+		-- omp holds it (a steer or follow-up waits for its turn).
+		return "clock"
+	elseif draft.state == "sending" or draft.state == "confirming" then
+		return "send"
+	end
+	return nil
+end
+
+-- What the glyph of a send on its way says (its title and accessible name).
+local function pending_label(draft: C.Draft): string
+	if draft.stopping then
+		return "Stopping its turn, then sending"
+	elseif draft.after_turn then
+		return "omp refuses this while it works: it goes when this turn ends"
+	elseif pending_glyph(draft) == "clock" then
+		return if draft.mode ~= nil and QUEUE_TITLE[draft.mode] ~= nil then QUEUE_TITLE[draft.mode] else "Queued: omp has it and has not taken it yet"
+	elseif draft.state == "confirming" and commanding(draft) then
+		-- omp's progress words ("Compacting context in the background…")
+		-- go in the title only (C11).
+		return draft.detail or "Sent: waiting for what omp shows"
+	elseif draft.state == "confirming" then
+		return "Sent: waiting for omp to confirm"
+	end
+	return "Sending"
+end
+
+-- One line for a draft that is not a plain draft. In flight: the glyph that
+-- breathes (with how omp holds a steer or follow-up). Failed: a red line with
+-- the cause, led by the failed glyph that shakes once as the line appears
+-- (none for `delivery not confirmed`, which is not a known failure).
+-- `shown`: what carries a plain send is on screen (the field's arrow for typed
+-- text, the tapped chip for a quick reply), so the line stays out. A `sent`
+-- line holds only a command's consequence ("omp opened Models in its pane"),
+-- in the muted text colour: a success shows as what it changed. The line sits
+-- right above its field (`outcome_rows`, `dialog_field`), never under it.
+local function state_node(draft: C.Draft, shown: boolean, now: number): any?
+	local state = draft.state
+	local glyph = pending_glyph(draft)
+	if glyph ~= nil then
+		if shown and (draft.stopping or quiet_send(draft)) then
+			return nil
+		end
+		local kids: { any } = { U.wait_glyph(glyph, pending_label(draft), "g") }
+		if draft.after_turn then
+			table.insert(kids, U.text("ar-qwait", "after the turn", "mode"))
+		elseif draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") and not commanding(draft) then
+			table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[draft.mode], "mode"))
+		end
+		return U.el("div", { class = "ar-draft-state is-pending", key = "state" }, kids)
+	end
+	if state == "draft" or (state == "sent" and quiet_send(draft)) then
+		return nil
+	end
+	if state == "sent" then
+		return U.text("ar-draft-state", draft.detail or "", "state")
+	end
+	if state == "unconfirmed" then
+		return U.text("ar-draft-state is-bad", U.sentence(draft.detail or "Delivery not confirmed"), "state")
+	end
+	return U.el("div", { class = "ar-draft-state is-bad", key = "state" }, {
+		U.fail_glyph(U.fresh(now, draft.failed_at), draft.failed_at),
+		U.text("ar-draft-text", U.sentence(draft.detail or "Not sent"), "t"),
+	})
+end
+
+-- What the reply field says about its text, right above it and under the
+-- held sends: one place for every outcome, whether omp held the send first or
+-- not. The state line first; then a gate's warning, nearest the field, which
+-- the next send confirms (`draft.armed`: code that runs, a resend, a send
+-- that may have arrived), or else a warning when the text is the last send's
+-- (the resend gate says that once armed).
+local function outcome_rows(draft: C.Draft, shown: boolean, now: number, filled: boolean, cold_held: boolean): { any }
+	local rows: { any } = {}
+	-- The held-send row already shows the current command's wait (C11).
+	local state = if cold_held and pending_glyph(draft) ~= nil then nil else state_node(draft, shown, now)
+	if state ~= nil then
+		table.insert(rows, state)
+	end
+	local armed = draft.armed
+	if armed ~= nil then
+		table.insert(rows, U.text("ar-draft-state is-armed", armed.said, "armed"))
+	elseif filled and Reply.duplicate(draft) then
+		table.insert(rows, U.text("ar-draft-state is-bad", "You sent this text before", "dup"))
+	end
+	return rows
+end
+
+-- The text field of the reply area and of a dialog's own answer or note: one
+-- line when empty, growing a line at a time up to four, then scrolling inside
+-- itself with the caret in view, so it never grows over the card's text or
+-- quick replies (user, 2026-11-07). `live` says the draft's caret applies (a
+-- closed dialog field shows a preview with the caret at its start); `decor`
+-- marks pasted images in the reply field.
+local function field_editor(draft: any, editing: boolean, text: string, placeholder: string, live: boolean, decor: any?): any
+	return U.node("editor", {
+		key = "editor",
+		class = if editing then "ar-editor is-active" else "ar-editor",
+		text = text,
+		cursor = if live then TextEdit.cursor16(draft.buf) else 0,
+		anchor = if live then TextEdit.anchor16(draft.buf) else nil,
+		decor = decor,
+		placeholder = placeholder,
+		maxLines = 4,
+	})
+end
+
+-- Own answers stay visible. A note editor covers its pencil while closed;
+-- ask.<key>.target.editor keeps the tap focus while omp changes its step.
+-- The open field's outcome sits above it, as the reply field's does.
+-- `quiet`: a form's field, whose Next or Submit is the card's one primary
+-- (kit C6), so its own send is a plain button.
+local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeholder: string, active: boolean, preview: string?, option: any?, quiet: boolean?): any
+	local draft = Reply.draft(ctx.ui, agent, ctx.now)
+	local editing = active and ctx.ui.editing == agent.pane
+	local note = string.match(key, "^note%d+$") ~= nil
+	local text = if active then Reply.text(draft) else preview or ""
+	local kids: { any } = {}
+	local state = if active then state_node(draft, true, ctx.now) else nil
+	if state ~= nil then
+		table.insert(kids, state)
+	end
+	table.insert(kids, field_editor(draft, editing, text, if note and not active then "" else placeholder, active))
+	if active and has_text(text) then
+		local busy = draft.state == "sending" or draft.state == "queued" or draft.state == "confirming"
+		table.insert(kids, U.button("send", if Model.note_for(ctx.ui, agent) ~= nil then "Add note" else "Answer", if busy then nil else "send=" .. agent.pane, {
+			class = (if quiet then "" else "is-primary") .. (if busy then " is-off" else ""),
+			caps = Card.key("send", "editor", ctx),
+		}))
+	end
+	if note then
+		local outer: { any } = {}
+		if option ~= nil then
+			table.insert(outer, option)
+		end
+		if not active then
+			table.insert(kids, 1, U.el("span", { key = "pen", class = "ar-ask-pen" .. (if preview ~= nil then " is-noted" else ""), title = placeholder }, { U.icon("pen") }))
+		end
+		table.insert(outer, U.div("ar-note-target", kids, "target"))
+		return U.div("ar-ask-field ar-reply is-note is-" .. key .. (if active then " is-open" else " is-closed") .. (if editing then " is-active" else ""), outer, key)
+	end
+	return U.div("ar-ask-field ar-reply is-" .. key .. (if active then " is-open" else " is-closed") .. (if editing then " is-active" else ""), kids, key)
+end
+
+-- The dialog's button (Next, Submit, Show): it sends the checks, the review,
+-- or shows a hidden question. While its own answer is on its way it keeps its
+-- label and an arrow in it breathes (user, 2026-11-09, C11). Its caps show
+-- ⌥⏎, or the Return key setting's send key while the dialog has the keys.
+local function go_button(ctx: C.ViewCtx, agent: C.Agent, label: string, answer: C.Answering?): any
+	local mine = answer ~= nil and answer.pick == nil and not answer.done
+	local node = U.button("go", label, if answer ~= nil then nil else "answer-go=" .. agent.pane, {
+		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil and answer.pick ~= "back" then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
+		caps = if AskKeys.active(ctx.ui, agent) then Card.key("dialog-send", "answer", ctx) else Card.key("answer-go", "cards"),
+		title = if mine then "Sending your answer" else nil,
+	})
+	if mine then
+		node.p.attrs = { ["aria-label"] = "Sending your answer" }
+		-- At the end, so the label and the key caps keep their places.
+		table.insert(node.c, U.wait_glyph("send", "Sending your answer", "wait"))
+	end
+	return node
+end
+
+-- The dialog's back button (`answer-prev`): the previous question, or from the
+-- Review the last one, as omp's ← and a form's ⇧⇥ (user, 2026-11-14: "it
+-- needs a back button"). Its caps show `h` while the dialog has the keys.
+-- `go` sits beside it; with no earlier question the go button alone.
+local function nav_row(ctx: C.ViewCtx, agent: C.Agent, live: C.Live, answer: C.Answering?, go: any?): any?
+	-- A swipe deck has no tabs and no Back (lib/ask.luau `read_deck`).
+	local back = live.deck == nil and (live.step == "review" or (live.step == "question" and (live.at or 1) > 1 and (live.of or 0) > 1))
+	if not back then
+		return go
+	end
+	local prev = U.button("prev", "Back", if answer == nil then "answer-prev=" .. agent.pane else nil, {
+		class = if answer ~= nil then "is-off" else nil,
+		caps = if AskKeys.active(ctx.ui, agent) then ({ keys = { "h" } } :: any) else nil,
+		title = if live.step == "review" then "Back to the last question" else "Back to the previous question",
+	})
+	return U.div("ar-ask-nav", if go ~= nil then { prev, go } else { prev }, "nav")
+end
+
+-- The checks of a multi-select question as the card shows them: the ones being
+-- made (`ui.checks`, kept for this question) or the dialog's own.
+local function checks_of(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live): { boolean }
+	local checks = ctx.ui.checks
+	local held = if checks ~= nil then checks[tostring(agent.pane)] else nil
+	if held ~= nil and held.question == dialog.question then
+		return held.picked
+	end
+	return live.picked
+end
+
+-- The row under the dialog keys' cursor (lib/ask_keys.luau).
+local function cursor_on(node: any): any
+	node.p.class ..= " is-keyed"
+	return node
+end
+
+-- Whether the cursor's stop is `kind` (`n`, `fi` when they are given).
+local function at_stop(stop: AskKeys.Stop?, kind: string, n: number?, fi: number?): boolean
+	return stop ~= nil and stop.kind == kind and stop.n == n and stop.fi == fi
+end
+
+-- The dialog keys' stop on the dialog the card shows, or nil.
+local function cursor_stop(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live): AskKeys.Stop?
+	local at = AskKeys.at(ctx.ui, agent, dialog, live)
+	return if at ~= nil then AskKeys.stops(dialog, live)[at] else nil
+end
+
+-- A form's tab (live.fields): each field under its label; a choice's options
+-- (a ring for one answer, a box for checks) and its own answer, a text
+-- field's text. Taps change the card's own answers (lib/form_answers.luau);
+-- Submit sends them.
+local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live, answer: C.Answering?): { any }
+	local rows: { any } = {}
+	local fields = live.fields or {}
+	local editing = ctx.ui.editing == agent.pane and Model.answer_field(ctx.ui, agent)
+	local open_key = if editing then Model.answer_input_key(ctx.ui, agent) else nil
+	local stop = cursor_stop(ctx, agent, dialog, live)
+	for fi, field in fields do
+		local group: { any } = {}
+		if field.label ~= "" and (#fields > 1 or not string.find(dialog.question, field.label, 1, true)) then
+			table.insert(group, U.text("ar-ask-of", field.label, "label"))
+		end
+		for n, label in field.options do
+			-- The option's note shows under its label, as a plain ask's does.
+			local note = if field.notes ~= nil then field.notes[tostring(n)] else nil
+			local one = { multi = field.kind == "many", note = if note ~= nil then { n = n, text = note } else nil } :: any
+			local chosen = answer ~= nil and answer.pick == "f" .. fi .. ":" .. n
+			local row = option_row(agent, n, label, one, field.picked[n] == true, answer)
+			row.p.actions = if answer == nil then { click = string.format("answer-field=%d:%d:%d", agent.pane, fi, n) } else nil
+			row.c[1] = mark(field.picked[n] == true, answer, chosen)
+			-- ⌃n answers a dialog's options, not a form's.
+			table.remove(row.c)
+			if at_stop(stop, "option", n, fi) then
+				cursor_on(row)
+			end
+			-- Each option's pencil opens its note, as a plain ask's row does
+			-- (the phone has no `n`: user, 2026-11-13); the card keeps it.
+			local noting = open_key == "note" .. n and Model.answer_input_group(ctx.ui, agent) == fi
+			table.insert(group, dialog_field(ctx, agent, "note" .. n, "Add a note on " .. label .. "…", noting, note, row, true))
+		end
+		local key = "f" .. fi
+		if field.kind == "text" then
+			local node = dialog_field(ctx, agent, key, (if field.label ~= "" then field.label else "Your answer") .. "…", open_key == key, field.value, nil, true)
+			table.insert(group, if at_stop(stop, "field", nil, fi) then cursor_on(node) else node)
+		elseif field.other then
+			local node = dialog_field(ctx, agent, key, "Your own answer…", open_key == key, field.own, nil, true)
+			table.insert(group, if at_stop(stop, "field", nil, fi) then cursor_on(node) else node)
+		end
+		-- What omp found wrong with the field at Submit ("Enter a number"),
+		-- small and in the error colour (the call stream's failure class:
+		-- the styles are at Tern's size limit, tests/styles.test.sh).
+		if field.error ~= nil then
+			table.insert(group, U.text("ar-s-bad", field.error, "err"))
+		end
+		table.insert(rows, U.div(if field.kind == "many" then "ar-ask is-multi" else "ar-ask", group, "g" .. fi))
+	end
+	if live.more ~= nil and live.more > 0 then
+		table.insert(rows, U.text("ar-card-note", string.format("%d more field%s in its pane", live.more, if live.more == 1 then "" else "s"), "more"))
+	end
+	table.insert(rows, nav_row(ctx, agent, live, answer, go_button(ctx, agent, live.submit or "next", answer)))
+	return rows
+end
+
+-- Dialog fields keep their keys through the asynchronous switch to omp's
+-- custom-answer or note step. Other fields disappear, not the tapped editor.
+local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live): ({ any }, any)
+	local answer = Model.answering(ctx.ui, agent)
+	local head: { any } = {}
+	local rows: { any } = {}
+	local step = live.step
+	if step == "question" and answer ~= nil and (answer.pick == "other" or answer.pick == "note") and answer.cancel ~= true then
+		step = if answer.pick == "note" then "note" else "custom"
+	end
+	if step == "review" then
+		-- omp's notice: "All set · …", or "1 answer needs a fix · Submit opens
+		-- the first" in the warning colour.
+		local fix = live.notice ~= nil and string.find(live.notice, "a fix", 1, true) ~= nil
+		table.insert(head, U.text(if fix then "ar-card-text ar-reason-i" else "ar-card-text", live.notice or "The answers", "question"))
+		for i, row in live.answers or {} do
+			table.insert(rows, U.div("ar-ask-row", { U.text("ar-ask-q", row.k, "k"), U.text("ar-ask-a", row.v, "v") }, "r" .. i))
+		end
+		local go = go_button(ctx, agent, live.submit or "Submit", answer)
+		table.insert(rows, nav_row(ctx, agent, live, answer, if AskKeys.active(ctx.ui, agent) then cursor_on(go) else go))
+	elseif step == "hidden" then
+		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
+		table.insert(head, U.text("ar-card-note", "Hidden in its pane", "hidden"))
+		local go = go_button(ctx, agent, "Show", answer)
+		table.insert(rows, if AskKeys.active(ctx.ui, agent) then cursor_on(go) else go)
+	else
+		-- omp's field shows no place line, so the card's field step shows none.
+		local field_step = step == "custom" or step == "note"
+		if not field_step and live.at ~= nil and live.of ~= nil and live.of > 1 then
+			local place = string.format("Question %d of %d", live.at, live.of)
+			if live.tab ~= nil and live.tab ~= "" then
+				place ..= " · " .. live.tab
+			end
+			table.insert(head, U.text("ar-ask-of", place, "of"))
+		end
+		table.insert(head, U.text("ar-card-text", dialog.question, "question"))
+		if live.form and step == "question" then
+			for _, row in form_nodes(ctx, agent, dialog, live, answer) do
+				table.insert(rows, row)
+			end
+		elseif field_step then
+			local note = step == "note"
+			local option = Model.note_for(ctx.ui, agent)
+			local what = if note then "A note on " .. (if option ~= nil and option ~= "" then option else "The answer") else "Your own answer"
+			table.insert(head, U.text("ar-card-note", what, "custom"))
+			local field_key = Model.answer_input_key(ctx.ui, agent)
+			local open = dialog_field(ctx, agent, field_key, if note then "Your note on " .. (option or "The answer") .. "…" else "Your answer…", true)
+			-- A form option's note keeps its field's group around it, so the
+			-- tapped editor keeps its path (and the phone its keyboard).
+			local group = Model.answer_input_group(ctx.ui, agent)
+			table.insert(rows, if group ~= nil then U.div("ar-ask", { open }, "g" .. group) else open)
+			table.insert(rows, U.button("back", "Back to the options", if answer == nil then "answer-back=" .. agent.pane else nil, {
+				class = if answer ~= nil then "is-off" else nil,
+			}))
+		else
+			local picked = if live.multi then checks_of(ctx, agent, dialog, live) else live.picked
+			local stop = cursor_stop(ctx, agent, dialog, live)
+			for n, label in dialog.options do
+				local note = if live.note ~= nil and live.note.n == n then live.note.text else nil
+				local row = option_row(agent, n, label, live, picked[n] == true, answer)
+				-- A deck's card takes no note: its rows are its verdicts alone.
+				-- Nor does omp's selector, whose rows the dialog keys still reach.
+				if live.deck ~= nil then
+					table.insert(rows, row)
+				elseif live.bare then
+					table.insert(rows, if at_stop(stop, "option", n) then cursor_on(row) else row)
+				else
+					table.insert(rows, dialog_field(ctx, agent, "note" .. n, "Add a note on " .. label .. "…", false, note, if at_stop(stop, "option", n) then cursor_on(row) else row))
+				end
+			end
+			if live.more ~= nil and live.more > 0 then
+				table.insert(rows, U.text("ar-card-note", string.format("%d more option%s in its pane", live.more, if live.more == 1 then "" else "s"), "more"))
+			end
+			if live.other then
+				local other = dialog_field(ctx, agent, "other", "Your own answer…", false, live.own)
+				table.insert(rows, if at_stop(stop, "other") then cursor_on(other) else other)
+			end
+			local go = if live.multi then go_button(ctx, agent, live.submit or "next", answer) else nil
+			local nav = nav_row(ctx, agent, live, answer, go)
+			if nav ~= nil then
+				table.insert(rows, nav)
+			end
+		end
+	end
+	return head, U.div(if live.multi and step == "question" then "ar-ask is-multi" else "ar-ask", rows, "ask")
+end
+
+-- What made omp write a later reply of the turn, as a line before it.
+local function after_line(kinds: { string }, key: string): any
+	return U.text("ar-card-after", "After " .. C.after_label(kinds), key)
+end
+
+-- An earlier reply of the turn longer than Prompt.CLAMP_LINES is cut to
+-- those lines under a fade once a later reply follows it (user, 2026-11-16:
+-- "the prior ones should probably auto-collapse when new ones land, so the
+-- user can expand them … with a faded bottom edge like the user's prompt
+-- bubble"). A tap opens it, another cuts it again (`stream-toggle`, as the
+-- prompt bubble). Its fold id hashes the reply's length and head, so it
+-- holds while the turn's list of replies drops its older entries.
+local function reply_id(text: string): string
+	local h = #text
+	for i = 1, math.min(#text, 160) do
+		h = (h * 33 + string.byte(text, i)) % 2147483647
+	end
+	return "r" .. tostring(h)
+end
+
+-- A reply the card holds only the end of (a feed cuts one past 6 000 code
+-- points) starts at its first whole line, under a note that its start is in
+-- the pane: an ellipsis before a half word read as a fault (user, 2026-11-19:
+-- "why did this segment start with an elipsis?").
+local function earlier_reply(ctx: C.ViewCtx, agent: C.Agent, reply: C.Reply, key: string): any
+	local text = reply.text
+	local kids: { any } = {}
+	if reply.cut then
+		local nl = string.find(text, "\n", 1, true)
+		if nl ~= nil and nl < #text then
+			text = string.sub(text, nl + 1)
+		end
+		table.insert(kids, U.text("ar-card-note", if agent.undrawn == true then "Its start shows in its pane after a restart" else "Its start is in the pane", "start"))
+	end
+	-- A reply that lost its start may also have lost a fence's opener.
+	if Prompt.text_lines(text) <= Prompt.CLAMP_LINES then
+		table.insert(kids, U.md(text, "md", agent.cwd, reply.cut))
+		return U.div("ar-earlier", kids, key)
+	end
+	local id = reply_id(reply.text)
+	local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
+	-- A chevron under the text says it opens (down) or cuts again (up), as
+	-- the `asks` tray's fold does; on the cut reply it sits on the fade. The
+	-- cut preview hides part of the code, so Run waits until it opens.
+	table.insert(kids, U.md(text, "md", agent.cwd, reply.cut or not opened))
+	table.insert(kids, U.el("span", { class = "ar-earlier-chev", key = "chev" }, { U.icon(if opened then "chev-up" else "chev") }))
+	local node = U.div("ar-earlier is-cuttable" .. (if opened then " is-open" else " is-cut"), kids, key)
+	node.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
+	return node
+end
+
+-- The whole message of the open card, from the detail the block read for it.
+-- With no detail yet the list's own text (at most LIMIT.text) stands in. An
+-- agent Tern no longer draws has a blank pane: the notes never send you there.
+-- A turn of several replies (a rule check or an advisor made omp go on) shows
+-- them all in order, each later one led by what made omp write it; the
+-- earlier ones are cut (earlier_reply).
+local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
+	local detail = ctx.detail
+	local blank = agent.undrawn == true
+	if detail == nil or detail.pane ~= agent.pane then
+		if agent.text ~= nil and agent.text ~= "" then
+			return { VAsks.reply(ctx, agent, "text") or U.text("ar-card-text", agent.text, "text") }
+		end
+		return {}
+	end
+	if detail.text ~= nil then
+		local out: { any } = {}
+		for i, reply in detail.earlier or {} do
+			if reply.after ~= nil then
+				table.insert(out, after_line(reply.after, "after" .. i))
+			end
+			table.insert(out, earlier_reply(ctx, agent, reply, "reply" .. i))
+		end
+		if detail.after ~= nil then
+			table.insert(out, after_line(detail.after, "after"))
+		end
+		-- What it asks, marked where the agent wrote it (lib/v_asks.luau).
+		table.insert(out, VAsks.reply(ctx, agent, "text") or U.md(detail.text, "text", agent.cwd, detail.cut))
+		if detail.cut then
+			table.insert(out, U.text("ar-card-note", if blank then "The rest shows in its pane after a restart" else "The rest is in the pane", "cut"))
+		end
+		return out
+	elseif detail.unavailable then
+		return if blank then {} else { U.text("ar-card-note", "Message unavailable · open the pane", "text") }
+	elseif detail.pending then
+		return { U.div("ar-card-note", { U.wait_spinner("Loading the message") }, "text") }
+	end
+	return {}
+end
+
+-- The message an agent that waits on a dialog wrote with its question (the
+-- text before its ask call), from the detail the block read for the open
+-- card. Nothing until it is read: the list's text is Tern's last message,
+-- which can be an older turn's.
+local function said_text(ctx: C.ViewCtx, agent: C.Agent): { any }
+	local detail = ctx.detail
+	if detail == nil or detail.pane ~= agent.pane or detail.text == nil or detail.text == "" then
+		return {}
+	end
+	return open_text(ctx, agent)
+end
+
+-- The to-do marks of the open working card: Tern's icons, as the stream's
+-- tool calls use; pending's "" is a ring (CSS, `ar-todo-m is-dot`).
+local MARK: { [string]: string } = {
+	completed = "check",
+	in_progress = "chev-r",
+	blocked = "slash-circle",
+	abandoned = "minus",
+	pending = "",
+}
+
+local function todo_mark(name: string): any
+	return U.mark_icon(if name ~= "" then name else nil, "ar-todo-m", "m")
+end
+
+-- The to-do list by phase (user, 2026-11-05, working cards "more useful"):
+-- a phase whose to-dos are all closed, or that has not begun, is one line
+-- with its count; the phase at work lists its to-dos.
+local CLOSED: { [string]: boolean } = { completed = true, abandoned = true }
+
+local function todo_nodes(tasks: { C.Task }): any
+	local phases: { { name: string, tasks: { C.Task } } } = {}
+	for _, task in tasks do
+		local name = task.phase or ""
+		local last = phases[#phases]
+		if last == nil or last.name ~= name then
+			last = { name = name, tasks = {} }
+			table.insert(phases, last)
+		end
+		table.insert(last.tasks, task)
+	end
+	-- The phase at work: the one with the in-progress to-do, else the first
+	-- with an open one.
+	local work: number? = nil
+	for i, phase in phases do
+		for _, task in phase.tasks do
+			if task.status == "in_progress" then
+				work = work or i
+			end
+		end
+	end
+	if work == nil then
+		for i, phase in phases do
+			for _, task in phase.tasks do
+				if not CLOSED[task.status] then
+					work = work or i
+				end
+			end
+		end
+	end
+	local rows: { any } = {}
+	local n = 0
+	for i, phase in phases do
+		local closed = 0
+		for _, task in phase.tasks do
+			if CLOSED[task.status] then
+				closed += 1
+			end
+		end
+		local count = string.format("%d/%d", closed, #phase.tasks)
+		if i == work or #phases == 1 then
+			if phase.name ~= "" and #phases > 1 then
+				table.insert(rows, U.div("ar-phase is-work", {
+					U.el("span", { class = "ar-todo-m", key = "m" }, { U.icon("chev") }),
+					U.text("ar-phase-t", phase.name, "t"),
+					U.text("ar-phase-n", count, "n"),
+				}, "p" .. i))
+			end
+			for _, task in phase.tasks do
+				n += 1
+				local status = if MARK[task.status] ~= nil then task.status else "pending"
+				table.insert(rows, U.div("ar-todo is-" .. status .. (if phase.name ~= "" and #phases > 1 then " is-phased" else ""), {
+					todo_mark(MARK[status]),
+					U.text("ar-todo-t", task.text, "t"),
+				}, "t" .. n))
+			end
+		else
+			n += #phase.tasks
+			local done = closed == #phase.tasks
+			table.insert(rows, U.div("ar-phase" .. (if done then " is-done" else " is-later"), {
+				todo_mark(if done then "check" else ""),
+				U.text("ar-phase-t", if phase.name ~= "" then phase.name else "To-dos", "t"),
+				U.text("ar-phase-n", count, "n"),
+			}, "p" .. i))
+		end
+	end
+	return U.div("ar-todos", { U.div("ar-todo-list", rows, "list") }, "todos")
+end
+
+local TOOL_ICON: { [string]: string } = {
+	bash = "terminal", eval = "terminal", read = "file", edit = "brush-pen", write = "brush-pen", ast_edit = "brush-pen",
+	grep = "search", find = "search", glob = "search", search = "search", ast_grep = "search",
+	web_search = "globe", fetch = "globe", browser = "globe", task = "users", todo = "list-checks",
+}
+
+-- A tool call as a short line in plain words (0.87.0, lib/steps.luau:
+-- "Searching the code", not `rg -n …`): its kind's icon and the words. A tap
+-- on a stream line shows its input. An omp `agent://` call (a message to a
+-- subagent, its result) takes the subagents' icon, not a file's.
+-- Exported for the card's main area.
+function Card.tool_summary(tool: C.Tool): (string, string)
+	local name = string.lower(tool.name)
+	local icon = if Steps.agent_call(tool) ~= nil then "users" else TOOL_ICON[name] or (if string.find(name, "^browse") then "globe" else "wrench")
+	return icon, Steps.words(tool)
+end
+
+-- Builders shared with the working card's stream and plan hovercard.
+local KIT: Stream.Kit = { todo_nodes = todo_nodes, tool_summary = Card.tool_summary }
+
+-- How a working agent takes the text (C.Mode), after its send (user,
+-- 2026-11-04: "after send present an option with omp's different injection
+-- methods"): steer is omp's ⏎ while it works, after the turn its ⌃Q
+-- follow-up, and interrupt stops the turn first. ⌘⏎ again steers.
+-- omp's delivery modes keep omp's lowercase words (kit C9 exception).
+-- Three equal cells in one row, the icon over the word (user, 2026-11-26,
+-- of prototype/send-modes: the one row that does not break on the phone),
+-- with no question line and no Back: an edit of the text or a tap in the
+-- field closes the choice (roster.luau `edit_key`, `on_focus`; lib/native),
+-- and so does esc. The dock names the keys; caps would add a line.
+local MODES: { { mode: C.Mode, label: string, icon: string, title: string } } = {
+	{ mode = "steer", label = "steer", icon = "send", title = "omp takes it at its next step, after the running tool (⏎ in omp)" },
+	{ mode = "follow_up", label = "after the turn", icon = "clock", title = "omp takes it when this turn ends (⌃Q in omp)" },
+	{ mode = "interrupt", label = "interrupt and send", icon = "stop", title = "Stops the turn now (Ctrl-C), then sends it" },
+}
+
+local function mode_row(agent: C.Agent): any
+	local kids: { any } = {}
+	for _, choice in MODES do
+		table.insert(kids, U.el("button", {
+			key = choice.mode,
+			class = "ar-btn" .. (if choice.mode == "steer" then " is-on" elseif choice.mode == "interrupt" then " is-danger" else ""),
+			title = choice.title,
+			actions = { click = string.format("send=%d:%s", agent.pane, choice.mode) },
+		}, { U.icon(choice.icon), U.text("ar-btn-l", choice.label, "l") }))
+	end
+	return U.div("ar-modes", kids, "modes")
+end
+
+-- The sends omp holds in its queue, pinned over the field, oldest first,
+-- each with how the agent takes it (user, 2026-11-04: "queued messages should
+-- be pinned at the top of the composer, but leave the composer empty so the
+-- user can add new items to the queue, or edit/recall older ones"). The newest
+-- in omp's order (its steers, then the follow-ups) has the pencil on the one
+-- omp's Edit gives back (its last steer, else its last follow-up); the
+-- others come back in turn. One that did not go through says why, with
+-- its pencil (the text back in the field) and a × that drops it; one omp did
+-- not give back says so in its row (`refusal`). The rows of the reply area's
+-- stack above the field (`reply_area`), which ends with the field's outcome.
+local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): { any }
+	local rows: { any } = {}
+	local flights = draft.flights
+	if flights == nil or #flights == 0 then
+		return rows
+	end
+	local newest = Reply.newest_held(draft)
+	for i, flight in Reply.queue_order(draft) do
+		local held = Reply.held(flight)
+		local line = string.gsub(flight.text, "%s*\n%s*", " ↵ ")
+		local value = tostring(agent.pane) .. ":" .. flight.id
+		-- A clock leads a held send and breathes while omp holds it (C11); a
+		-- send that did not go through leads with the failed glyph, which
+		-- shakes once as the row appears. `delivery not confirmed` is not a
+		-- known failure, so it keeps the plain corner arrow.
+		local lead: any
+		if held then
+			local title = if flight.mode ~= nil and QUEUE_TITLE[flight.mode] ~= nil then QUEUE_TITLE[flight.mode] else "Queued: omp holds it"
+			lead = U.wait_glyph("clock", title, "g")
+		elseif flight.state == "unconfirmed" then
+			lead = U.icon("corner-down-right")
+		else
+			lead = U.fail_glyph(U.fresh(now, flight.failed_at), flight.failed_at)
+		end
+		local kids: { any } = { lead, U.text("ar-qtext", line, "text") }
+		local taking = draft.recalling == flight.id
+		local pencil_class = if taking then "ar-qbtn is-flying" else "ar-qbtn"
+		if held then
+			if flight.refusal ~= nil then
+				table.insert(kids, U.text("ar-qwait is-bad", U.sentence(flight.refusal), "wait"))
+			elseif flight.mode ~= nil and QUEUE_WAIT[flight.mode] ~= nil then
+				table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[flight.mode], "wait"))
+			end
+			if newest ~= nil and newest.id == flight.id then
+				table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Take it back to edit", "recall=" .. value, pencil_class))
+			end
+		else
+			table.insert(kids, U.text("ar-qwait is-bad", U.sentence(flight.detail or "Not sent"), "wait"))
+			table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Back to the field", "recall=" .. value, pencil_class))
+			table.insert(kids, U.ibutton("drop", "x", "Drop it", "unqueue=" .. value, "ar-qbtn"))
+		end
+		-- Keyed by its send, so a row omp just took is the node that drops in,
+		-- whatever its place in omp's order.
+		local fresh = flight.pinned ~= nil and now - flight.pinned <= 3
+		local key = "q" .. string.gsub(flight.id, "%.", "-")
+		table.insert(rows, U.div("ar-qitem" .. (if held then "" else " is-bad") .. (if fresh then " is-new" else ""), kids, key))
+	end
+	return rows
+end
+
+-- The reply area: above the field one stack (the held sends, then the
+-- field's outcome: `outcome_rows`), the editor, and the send button; under
+-- the field only the modes while you pick one. The reply sits at the card's
+-- foot, so a line that comes or goes above the field leaves the field where
+-- it was. The phone shows the editor too: a tap on it opens the keyboard.
+-- omp's prediction fills the empty field (Reply.sync), in its own style
+-- (`is-predicted`) until you edit it; the × over the field's end empties it.
+-- A working agent's send shows the modes in place of the send button, and
+-- its empty field holds stop in the send's slot (stop_icon).
+local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
+	local draft = Reply.draft(ctx.ui, agent, ctx.now)
+	local text = Reply.text(draft)
+	local filled = has_text(text)
+	local flying = IN_FLIGHT[draft.state] == true
+	-- Text held for "interrupt and send" waits for the turn to stop, and a
+	-- command omp refuses while it works for the turn to end.
+	local busy = flying or draft.stopping == true or draft.after_turn == true
+	local editing = ctx.ui.editing == agent.pane
+	local predicted = draft.predicted ~= nil
+	local choosing = filled and not busy and ctx.ui.choosing == agent.pane and Model.steers(agent)
+	local send_act = if busy then nil else "send=" .. agent.pane
+	local send_class = if busy then "is-off" else "is-on"
+	local kids: { any } = {}
+	local typed_send = draft.quick == nil
+	-- The field's arrow carries a plain typed send (and the stop before it).
+	local carried = if draft.stopping then filled else (typed_send or chips)
+	local stack = queue_rows(agent, draft, ctx.now)
+	for _, row in outcome_rows(draft, carried, ctx.now, filled, VCold.held(ctx.ui, agent.pane)) do
+		table.insert(stack, row)
+	end
+	-- A role switch from this card's menu that ended before its role (C17).
+	local refused = ctx.ui.role_refused
+	if refused ~= nil and refused.pane == agent.pane then
+		table.insert(stack, U.el("div", { class = "ar-draft-state is-bad", key = "role" }, {
+			U.fail_glyph(U.fresh(ctx.now, refused.at), refused.at),
+			U.text("ar-draft-text", U.sentence(refused.text), "t"),
+		}))
+	end
+	if #stack > 0 then
+		table.insert(kids, U.div("ar-queue", stack, "queue"))
+	end
+	-- omp's guess, once an edit or the × took it out, waits as the placeholder
+	-- for ⇥ (Reply.ghost), as omp's composer shows its ghost text; a turn
+	-- whose one ask is an open question says what it asks (VAsks.placeholder).
+	local placeholder = Reply.ghost(draft) or (if Model.steers(agent) then "Message it while it works…" else VAsks.placeholder(agent) or "Reply to this agent…")
+	table.insert(kids, field_editor(draft, editing, text, placeholder, true, Images.decor(text)))
+	local images = Images.strip(ctx, draft.buf, "r" .. agent.pane)
+	if images ~= nil then
+		table.insert(kids, images)
+	end
+	if filled and not flying then
+		local label = if draft.stopping or draft.after_turn then "Do not send it" elseif predicted then "Clear omp's guess" else "Clear the field"
+		-- The transparent field keeps the keyboard up. Only a click clears the
+		-- draft: a hold or a drag can focus the overlay too.
+		table.insert(kids, U.el("button", {
+			key = "clear",
+			class = "ar-ibtn ar-reply-clear",
+			actions = { click = "clear=" .. agent.pane },
+			title = label,
+			attrs = { ["aria-label"] = label },
+		}, {
+			U.icon("x"),
+			U.div("ar-tap", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap"),
+		}))
+	end
+	if choosing then
+		table.insert(kids, mode_row(agent))
+	elseif filled then
+		-- Inside the field at its bottom right, an icon as in Tern's composer
+		-- (user, 2026-11-04: "the send button under the input wastes vertical
+		-- space"); its key stays `send`, so the reveal still lands on it.
+		local glyph, label = "send", Route.editor_hint(ctx)
+		if (flying or draft.stopping == true) and typed_send and (draft.stopping == true or quiet_send(draft)) then
+			send_class ..= " is-flying"
+			glyph, label = pending_glyph(draft) :: string, pending_label(draft)
+			if glyph ~= "send" then send_class ..= " is-held" end
+		end
+		table.insert(kids, U.ibutton("send", glyph, label, send_act, "ar-reply-send " .. send_class))
+	else
+		-- The empty field's slot holds stop while the agent works. It comes
+		-- before a sent arrow, so the arrow flies off over it.
+		if Model.steers(agent) then
+			table.insert(kids, stop_icon(agent, "ar-reply-stop"))
+		end
+		if draft.state == "sent" and typed_send and quiet_send(draft) and U.fresh(ctx.now, draft.sent_at) then
+			-- The emptied field's arrow flies off once (same key, so the node
+			-- that pulsed is the one that leaves) and stays gone until you type.
+			-- Only while the send is new: stepping between cards draws the
+			-- reply area again, which would replay the flight.
+			table.insert(kids, U.ibutton("send", "send", "Sent", nil, "ar-reply-send is-sent"))
+		end
+	end
+	local class = "ar-reply"
+	if editing then
+		class ..= " is-active"
+	end
+	if predicted then
+		class ..= " is-predicted"
+	end
+	-- The text keeps clear of the slot's buttons (cards.css). A class, not
+	-- `:has()`: from 0.83.8 the phone drew the text under × and the arrow
+	-- (user, 2026-11-11: "the text goes behind the x and send button").
+	if filled and not choosing then
+		class ..= " has-send"
+	elseif not filled and Model.steers(agent) then
+		class ..= " has-stop"
+	end
+	if filled and not flying then
+		class ..= " has-clear"
+	end
+	return U.div(class, kids, "reply")
+end
+
+-- Actions --------------------------------------------------------------------------
+
+-- The open card of an agent Tern no longer draws (user, 2026-11-04: "can you
+-- differentiate between agents that stopped drawing … from user closed
+-- sessions?"): why its pane looks blank, and the restart that draws it again.
+-- The restart sheet says what stops with it.
+local function undrawn_area(agent: C.Agent): any
+	return U.div("ar-undrawn", {
+		U.text("ar-card-note", "Tern stopped drawing this agent, so its pane looks blank. A restart resumes its session in its pane.", "why"),
+		U.button("restart", "Restart", "sheet-restart=" .. agent.pane, { class = "is-primary", caps = Card.key("sheet-restart", "cards") }),
+	}, "undrawn")
+end
+
+-- The agent's side question (`/btw`, lib/btw.luau) over its reply area: the
+-- question, omp's answer as Markdown (it grows while omp writes it), and a ×
+-- that closes it for good (user, 2026-11-04: "I'd like to show the btw
+-- answer on the card (dismissible)").
+local BTW_STATE: { [string]: string } = {
+	cancelled = "Cancelled",
+	error = "Failed",
+	interrupted = "Stopped",
+}
+
+local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
+	local shown = ctx.btw
+	if shown == nil or shown.pane ~= agent.pane then
+		return nil
+	end
+	local record = shown.record
+	local head: { any } = {
+		U.text("ar-btw-tag", "btw", "tag"),
+		U.text("ar-btw-q", record.question, "q"),
+	}
+	-- Tern's spinner while omp writes (the word goes to the title); the
+	-- outcomes keep their words, and `failed` its glyph, which shakes once.
+	if record.status == "running" then
+		table.insert(head, U.el("span", {
+			key = "state",
+			class = "ar-btw-state is-running",
+			title = "Answering",
+			attrs = { ["aria-label"] = "Answering" },
+		}, { U.node("spinner", { style = "braille", tone = "accent" }) }))
+	elseif BTW_STATE[record.status] ~= nil then
+		local kids: { any } = {}
+		if record.status == "error" then
+			table.insert(kids, U.fail_glyph(U.fresh(ctx.now, record.updated), record.updated))
+		end
+		table.insert(kids, U.text("ar-btw-word", BTW_STATE[record.status], "t"))
+		table.insert(head, U.el("span", { key = "state", class = "ar-btw-state is-bad" }, kids))
+	elseif Btw.empty(record) then
+		-- omp finished the turn with no text (user, 2026-11-12: "the /btw
+		-- response never came through"): say so rather than show nothing.
+		table.insert(head, U.el("span", { key = "state", class = "ar-btw-state is-bad", title = "omp finished this side question without any text: ask it again" }, {
+			U.text("ar-btw-word", "No answer", "t"),
+		}))
+	end
+	table.insert(head, U.ibutton("close", "x", "Close this answer", "btw-dismiss=" .. record.id, "ar-btw-x"))
+	local kids: { any } = { U.div("ar-btw-head", head, "head") }
+	local answer = record.answer
+	if record.error ~= nil and answer == "" then
+		answer = record.error
+	end
+	if answer ~= "" then
+		-- An unfinished answer or error can end halfway through a command.
+		table.insert(kids, U.div("ar-btw-body", { U.md(answer, "md", agent.cwd, record.status ~= "complete" or record.error ~= nil) }, "body"))
+	end
+	-- A question asked a moment ago grows in; one read later (a reload, a card
+	-- opened again) is just there.
+	return U.div("ar-btw" .. (if ctx.now - record.created <= 6 then " is-new" else ""), kids, "btw")
+end
+
+-- The quick replies and editor of an open card that takes a normal reply; the
+-- restart of one that Tern no longer draws.
+local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
+	local btw = btw_box(ctx, agent)
+	if btw ~= nil then
+		table.insert(out, btw)
+	end
+	if agent.undrawn == true then
+		table.insert(out, undrawn_area(agent))
+		return
+	end
+	if Model.answer_field(ctx.ui, agent) then
+		-- live_nodes owns the persistent editor for the dialog's tapped field.
+		return
+	end
+	if not Model.can_send(agent) then
+		return
+	end
+	-- The quick replies go while the field has the keys (user, 2026-11-04:
+	-- "when the input field is active, hide the quick response buttons");
+	-- ⌃1–⌃4 still send them.
+	-- What the turn asks, over the bar and the field (lib/v_asks.luau). The
+	-- quick row ends with the ask button, the row's one control that opens a
+	-- picker: the tray, or one marked "which of these"'s pop-out (quick.css).
+	local ask = VAsks.ask_button(ctx, agent)
+	local quick: any? = nil
+	if ctx.ui.editing ~= agent.pane then
+		-- The quick actions whose states hold (lib/v_quick.luau).
+		local draft = ctx.ui.drafts[tostring(agent.pane)]
+		local sending = if draft ~= nil and draft.quick ~= nil and quiet_send(draft) and (draft.state ~= "sent" or U.fresh(ctx.now, draft.sent_at)) then draft.quick else nil
+		quick = VQuick.row(ctx, agent, sending, if draft ~= nil then draft.state else nil, ask)
+	end
+	local tray = VAsks.tray(ctx, agent)
+	if tray ~= nil then
+		table.insert(out, tray)
+		require("./ask_bubble").mark(quick, tray)
+	end
+	if quick ~= nil then
+		table.insert(out, quick)
+	end
+	local chips = quick ~= nil
+	table.insert(out, reply_area(ctx, agent, chips))
+end
+
+-- The forms ------------------------------------------------------------------------
+
+-- An earlier turn's requests, each with its group word.
+local function request_rows(list: { { group: string, quote: string } }): { any }
+	local rows: { any } = {}
+	for i, other in list do
+		table.insert(rows, U.div("ar-req", {
+			U.text("ar-req-g", (C.GROUP_LABEL :: { [string]: string })[other.group], "g"),
+			U.text("ar-req-q", other.quote, "q"),
+		}, "r" .. i))
+	end
+	return rows
+end
+
+-- The text box of an open needs-you card without a dialog; a card you left
+-- keeps it, hidden (Card.member).
+local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
+	local said = if agent.text ~= "" then agent.text else nil
+	local body = open_text(ctx, agent)
+	-- An agent Tern no longer draws may be mid-turn, with no final
+	-- message to read: Tern's last message stands in, so its open card
+	-- is not blank (its current to-do is in the header already).
+	if #body == 0 and agent.undrawn == true and said ~= nil then
+		table.insert(body, U.text("ar-card-text", said, "text"))
+	end
+	if agent.state == "waiting_input" and agent.undrawn ~= true then
+		table.insert(body, pane_line(ctx, agent))
+	end
+	-- A reminder ("the decisions in my last message still need your
+	-- answer") lists what it points to after the message, in the
+	-- scroller: the requests of the agent's earlier turn, under a line
+	-- that says how long ago it asked. In the header they pushed the
+	-- reply field off a phone on its side.
+	local earlier = Model.earlier_requests(agent)
+	if #earlier > 0 then
+		local at = if agent.reason ~= nil and agent.reason.earlier ~= nil then agent.reason.earlier.at else nil
+		local age = if at ~= nil then Model.age(math.max(0, ctx.now - at), true) else nil
+		local label = if age == nil then "Asked earlier" else "Asked earlier · " .. age
+		local rows = request_rows(earlier)
+		table.insert(rows, 1, U.text("ar-req-h", label, "h"))
+		table.insert(body, U.div("ar-card-reqs is-earlier", rows, "earlier"))
+	end
+	return body
+end
+
+-- Returns the card's children; Card.member puts its top edge over them.
+local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
+	local reason = agent.reason
+	local dialog = is_dialog(agent)
+	-- In the agents view the header row says what the meta line said (Card.head_parts).
+	local parts = Card.head_parts(ctx, agent)
+	local trail = if parts ~= nil then parts.trail else {}
+	local mark = draft_mark(ctx, agent)
+	if mark ~= nil then
+		table.insert(trail, 1, mark)
+	end
+	-- A needs-you card's corner: snooze (a warm cache only), then ×; a
+	-- snoozed card's: the × alone (lib/snooze.luau).
+	for _, icon in require("./snooze").corner(agent, { close_icon(agent) }, ctx.now) do
+		table.insert(trail, icon)
+	end
+	-- The projects view, which mixes states, leads the header with a lamp as
+	-- the agent's line there does (v_projects.luau): the needs lamp, or idle
+	-- for a snoozed agent; the agents view's tile says it (Card.head_parts).
+	local main_kids: { any } = {
+		Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window,
+			if parts ~= nil then parts.lead else { U.lamp(if agent.lane == "needs" then "needs" else "idle") }, trail),
+	}
+	if parts == nil then
+		table.insert(main_kids, joined(
+			"ar-card-meta",
+			"meta",
+			reason_node(ctx, agent),
+			project_node(ctx, agent),
+			U.text("ar-card-time", Model.age(math.max(0, ctx.now - agent.since)), "time"),
+			if reason ~= nil and reason.source == "rules" then U.chip("By rules", nil, "rules") else nil
+		))
+	end
+	local body: { any } = {}
+	-- The rows and buttons of a dialog read from the pane, under the header.
+	-- The open card shows the message the agent wrote with the question (its
+	-- text before the ask call), then the question and its rows (user,
+	-- 2026-11-03: "the card should also show the pre-question response"), all
+	-- in one scroller (`scroll`, the user the same day: "can this be a single
+	-- section/scroller"), so a long message never squeezes the options into a
+	-- box of their own. A closed card keeps the question under its header.
+	local ask: any? = nil
+	local ask_head: { any }? = nil
+	local now_dialog, live = Model.live(agent)
+	if now_dialog ~= nil or dialog then
+		local head: { any }
+		-- The open card draws omp's own drawer when the list has its nodes
+		-- (lib/v_drawer.luau), in the place of the card's question and rows;
+		-- a closed card draws it folded, as omp hides it.
+		local drawer = if now_dialog == nil then nil elseif open then VDrawer.card(ctx, agent, dialog_field) else VDrawer.folded(ctx, agent)
+		if drawer ~= nil then
+			head, ask = {}, drawer
+		elseif now_dialog ~= nil and live ~= nil then
+			head, ask = live_nodes(ctx, agent, now_dialog, live)
+		else
+			head = dialog_nodes(ctx, agent)
+		end
+		if open then
+			body = said_text(ctx, agent)
+			ask_head = head
+		else
+			for _, node in head do
+				table.insert(main_kids, node)
+			end
+		end
+	else
+		-- An empty string counts as none, so the checks below narrow the types.
+		local need = if reason ~= nil and reason.need ~= "" then reason.need else nil
+		local said = if agent.text ~= "" then agent.text else nil
+		-- With the marks on, the open card's requests go to the reply and the
+		-- tray at its foot, not over the text (lib/v_asks.luau).
+		local in_tray = open and VAsks.active(ctx, agent)
+		if need ~= nil and not in_tray then
+			-- The rule takes the reason's palette tone (rail.css --pt), also
+			-- where no reason words lead it (the projects view's cards).
+			local tone = Palette.mark(ctx.settings.palette, reason).tone
+			table.insert(main_kids, U.text("ar-card-need is-t-" .. tone, need, "need"))
+		end
+		-- A turn that ended with no text (one you stopped) still says where the
+		-- agent was: its current to-do.
+		local current = if agent.progress ~= nil then agent.progress.current else nil
+		if need == nil and said == nil and current ~= nil and current ~= "" then
+			table.insert(main_kids, U.text("ar-card-todo", "To-do: " .. current, "todo"))
+		end
+		if open then
+			body = needs_text(ctx, agent)
+		elseif need == nil and said ~= nil then
+			table.insert(main_kids, U.text("ar-card-text", said, "text"))
+		end
+	end
+	-- The reason's words lead the need line (Card.head_parts `words`); a card
+	-- with no need line under its header has the tile's badge alone.
+	local words = if parts ~= nil then parts.words else nil
+	local after = main_kids[2]
+	if words ~= nil and after ~= nil and type(after.p) == "table" and string.match(after.p.class or "", "^ar%-card%-need ") ~= nil then
+		local tone = string.match(words.p.class, "is%-t%-%a+") or ""
+		main_kids[2] = U.div("ar-card-lead " .. tone, { words, after }, "lead")
+	end
+	-- Top to bottom: the cache line (its top edge, which Card.member puts
+	-- there), the header and need sentence, the whole message (a dialog's
+	-- in the scroller with its question and rows), the context line, then the
+	-- quick replies and the reply field. Only the child order matters to the
+	-- paths: every node keeps its key. A dialog card always draws its rows in
+	-- `scroll`, open or closed, so a field's path (Model.editor_suffix) stays
+	-- the same when a tap on it opens the card. The cache line acts as the
+	-- header does: in the carousel it is the top of the header that shows
+	-- above or below the open card (carousel.css).
+	local out: { any } = {}
+	table.insert(out, main_area(agent, "is-needs", main_kids))
+	if now_dialog ~= nil or dialog then
+		local scroll: { any } = {}
+		if #body > 0 then
+			table.insert(scroll, body_area(agent, body))
+		end
+		if ask_head ~= nil and #ask_head > 0 then
+			table.insert(scroll, U.div("ar-ask-head", ask_head, "askhead"))
+		end
+		if ask ~= nil then
+			table.insert(scroll, ask)
+		end
+		if #scroll > 0 then
+			table.insert(out, U.div("ar-card-scroll", scroll, "scroll"))
+		end
+	elseif #body > 0 then
+		table.insert(out, body_area(agent, body, VAsks.marked(ctx, agent)))
+	end
+	if open then
+		-- With no card under the open one, an arrival's banners hang above its
+		-- context line, clear of the reply field (lib/arrival.luau).
+		local anchor = Arrival.open_anchor(ctx, agent)
+		if anchor ~= nil then
+			table.insert(out, anchor)
+		end
+		table.insert(out, VCold.line(ctx, agent))
+		answer_area(ctx, agent, out)
+		VCold.decorate(ctx, agent, out)
+		require("./ask_bubble").lift(out, agent.pane)
+	end
+	return out
+end
+
+-- The step line: what a `wait` call waits for, else the open to-do, else a
+-- fresh thought heading or message, else the last call in plain words
+-- (lib/steps.luau).
+local function step_of(agent: C.Agent): string?
+	if Steps.waiting(agent.step, agent.tool) ~= nil then
+		return Steps.step(agent.step, agent.tool)
+	end
+	local progress = agent.progress
+	if progress ~= nil and progress.current ~= nil and progress.current ~= "" then
+		return progress.current
+	end
+	return Steps.step(agent.step, agent.tool)
+end
+
+local function progress_line(progress: C.Progress): string
+	if progress.unavailable then
+		return "Progress unavailable"
+	end
+	return Model.progress_text(progress) or string.format("%d/%d", progress.done, progress.total)
+end
+
+
+-- The last `n` lines of a text that hold more than spaces, joined.
+local function last_lines(text: string, n: number): string
+	local lines: { string } = {}
+	for line in string.gmatch(text, "[^\n]+") do
+		if string.find(line, "%S") then
+			table.insert(lines, line)
+		end
+	end
+	return table.concat(lines, "\n", math.max(1, #lines - n + 1))
+end
+
+-- An open working-lane card can show its last message while idle.
+local function fill_box(ctx: C.ViewCtx, agent: C.Agent): any?
+	local kids: { any } = {}
+	if agent.state == "working" then
+		return nil
+	end
+	local detail = ctx.detail
+	local text = if detail ~= nil and detail.pane == agent.pane and detail.text ~= nil then detail.text else agent.text
+	if text ~= nil and string.find(text, "%S") then
+		table.insert(kids, U.text("ar-fill-label", "Its last message", "ml"))
+		table.insert(kids, U.text("ar-card-text", last_lines(text, 3), "said"))
+	end
+	if #kids == 0 then
+		return nil
+	end
+	local box = body_area(agent, kids)
+	box.p.class ..= " ar-fill"
+	return box
+end
+
+-- `fill`: the card is open in a lane, where the carousel gives it the lane's
+-- room (fill_box).
+local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill: boolean): { any }
+	-- The agents view draws the spinner on the tile (Card.head_parts); the
+	-- projects view, which mixes states, keeps the lamp before the title.
+	local parts = Card.head_parts(ctx, agent)
+	local lead = if parts ~= nil then parts.lead else { U.lamp(if agent.state == "working" or agent.handing_off then "working" else "idle") }
+	local trail = if parts ~= nil then parts.trail else {}
+	local mark = draft_mark(ctx, agent)
+	if mark ~= nil then
+		table.insert(trail, 1, mark)
+	end
+	if open and agent.state == "working" and (not Model.can_send(agent) or Model.answer_field(ctx.ui, agent)) then
+		table.insert(trail, stop_icon(agent, "ar-card-x is-stop"))
+	end
+	table.insert(trail, close_icon(agent))
+	local main_kids: { any } = {
+		Card.head_row({ class = if parts ~= nil then "ar-card-head ar-hd" else "ar-card-head", key = "head" }, title_node(agent), agent.window, lead, trail),
+	}
+	if parts == nil then
+		table.insert(main_kids, joined("ar-card-meta", "meta", reason_node(ctx, agent), project_node(ctx, agent), U.text("ar-card-time", in_state(ctx, agent), "time")))
+	end
+	-- The open card's stream ends with the call it runs now, so the header
+	-- keeps no step line above it (user, 2026-11-07: "the current command
+	-- shows immediately after the header, which breaks the oldest > newest
+	-- sequencing").
+	local streamed = open and ctx.detail ~= nil and ctx.detail.pane == agent.pane and ctx.detail.stream ~= nil
+	local step = if streamed then nil else step_of(agent)
+	if step ~= nil then
+		-- The raw command is the plain line's tooltip.
+		local current = agent.progress ~= nil and agent.progress.current ~= nil and agent.progress.current ~= ""
+		local raw = if not current and agent.tool ~= nil then agent.tool.target else nil
+		table.insert(main_kids, U.el("span", { class = "ar-card-step", key = "step", text = step, title = raw }))
+		-- A waiting card says how what it waits for goes.
+		local waits = Steps.waiting(agent.step, agent.tool)
+		if waits ~= nil then
+			local _, note, bad = Steps.wait_lines(waits)
+			if note ~= nil then
+				table.insert(main_kids, U.text("ar-card-signal is-wait" .. (if bad then " is-bad" else ""), note, "wait"))
+			end
+		end
+	end
+	-- A stuck or long step asks for a look, open or closed (0.87.0).
+	local signal, kind = Steps.signal(agent.step, agent.tool, ctx.now)
+	if signal ~= nil then
+		table.insert(main_kids, U.el("span", { class = "ar-card-signal is-" .. tostring(kind), key = "signal" }, {
+			U.icon(if kind == "stuck" then "octagon-alert" else "timer"),
+			U.text("ar-card-signal-t", signal :: string, "t"),
+		}))
+	end
+	local detail = if open and ctx.detail ~= nil and ctx.detail.pane == agent.pane then ctx.detail else nil
+	local planned = detail ~= nil and detail.tasks ~= nil and #detail.tasks > 0
+	local progress = agent.progress
+	if progress ~= nil and not planned and (progress.total > 0 or progress.unavailable == true) then
+		-- Every to-do closed while the turn goes on: it is wrapping up, and a full
+		-- bar would say it is done (user, 2026-11-05: "a truthful progress line").
+		local wrapping = progress.total > 0 and not progress.unavailable and progress.done >= progress.total
+		if progress.total > 0 and not progress.unavailable and not wrapping then
+			table.insert(main_kids, U.meter(progress.done, progress.total))
+		end
+		local outcome = if wrapping then Steps.outcome(agent.step) else nil
+		local line = if outcome ~= nil
+			then string.format("All %d to-dos done · %s", progress.total, outcome)
+			elseif wrapping then string.format("All %d to-dos done · wrapping up", progress.total)
+			else progress_line(progress)
+		table.insert(main_kids, U.text("ar-card-progress" .. (if wrapping then " is-wrapping" else ""), line, "progress"))
+	end
+	local out: { any } = { main_area(agent, "is-working", main_kids) }
+	if open then
+		local shown = Stream.render(ctx, agent, KIT, out)
+		if not shown then
+			local box = if fill then fill_box(ctx, agent) else nil
+			if box ~= nil then
+				table.insert(out, box)
+			end
+		end
+		table.insert(out, VCold.line(ctx, agent))
+		answer_area(ctx, agent, out)
+		VCold.decorate(ctx, agent, out)
+		require("./ask_bubble").lift(out, agent.pane)
+	end
+	return out
+end
+
+-- The text box of an open idle card: the project and folder line when the
+-- header has none (`where`: the projects view), then the message. A card you
+-- left keeps it, hidden (Card.member).
+local function idle_text(ctx: C.ViewCtx, agent: C.Agent, where: boolean): { any }
+	local body: { any } = {}
+	if where then
+		table.insert(body, joined("ar-card-meta", "where", project_node(ctx, agent), if agent.cwd ~= "" then U.text("ar-card-cwd", agent.cwd, "cwd") else nil))
+	end
+	for _, node in open_text(ctx, agent) do
+		table.insert(body, node)
+	end
+	return body
+end
+
+local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any }
+	-- In the agents view the project's mark leads the header, as on the other
+	-- lanes' cards, and the open card has no project and folder line under it
+	-- (user, 2026-11-07: "idle cards use a dir line under the header, but they
+	-- shouldve like the other lanes: project logo in header only"). The
+	-- projects view keeps the line. The lane already says idle, so the agents
+	-- view draws no lamp either (user, 2026-11-07: "is a lamp valuable here?
+	-- its inferred by the lane?"); the projects view, which mixes states, keeps
+	-- it.
+	local parts = Card.head_parts(ctx, agent)
+	local lead = if parts ~= nil then parts.lead else { U.lamp("idle") }
+	local trail: { any } = {}
+	local mark = draft_mark(ctx, agent)
+	if mark ~= nil then
+		table.insert(trail, mark)
+	end
+	local dismissed = dismissed_mark(agent)
+	if dismissed ~= nil then
+		table.insert(trail, dismissed)
+	end
+	-- In the agents view an idle-lane row carries no time (0.79.0; user,
+	-- 2026-11-10: "The idle time in the header I am thinking is too much"):
+	-- the tiers, the order and the cache line say enough, and an open card
+	-- dates its prompt. The projects view, which mixes states, keeps it.
+	if parts == nil then
+		table.insert(trail, U.text("ar-hd-age", Model.age(math.max(0, ctx.now - agent.since)), "age"))
+	end
+	if open then
+		table.insert(trail, close_icon(agent))
+	end
+	local out: { any } = {
+		Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "head=" .. agent.pane } }, title_node(agent), agent.window, lead, trail, "button"),
+	}
+	if open then
+		local body = idle_text(ctx, agent, parts == nil)
+		if #body > 0 then
+			table.insert(out, body_area(agent, body, VAsks.marked(ctx, agent)))
+		end
+		table.insert(out, VCold.line(ctx, agent))
+		answer_area(ctx, agent, out)
+		VCold.decorate(ctx, agent, out)
+		require("./ask_bubble").lift(out, agent.pane)
+	end
+	return out
+end
+
+-- Open (0.83.0), a parked agent's row is followed by what it is, its folder
+-- and its two actions.
+local function parked_open(ctx: C.ViewCtx, agent: C.Agent): any
+	local lines: { any } = {
+		U.text("ar-fl-what", "Parked: in no tab, still running", "what"),
+	}
+	if agent.project ~= "" or agent.cwd ~= "" then
+		table.insert(lines, U.text("ar-fl-where", C.project_label(ctx.settings, agent.project) .. (if agent.project ~= "" and agent.cwd ~= "" then " · " else "") .. agent.cwd, "where"))
+	end
+	table.insert(lines, U.div("ar-fl-acts", {
+		U.button("bring", "Bring back", "unpark=" .. agent.pane, { class = "is-primary", caps = Card.key("unpark", "cards") }),
+		U.button("close", "Close", "sheet-close=" .. agent.pane, { caps = Card.key("sheet-close", "cards") }),
+	}, "acts"))
+	return U.div("ar-fl-body", lines, "parked")
+end
+
+-- A parked agent (no verb reaches its pane): a row with its lamp, title,
+-- window, project and the bring back icon, in the lane of its activity.
+local function parked_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean?): { any }
+	local trail: { any } = {}
+	local project = project_node(ctx, agent)
+	if project ~= nil then
+		table.insert(trail, project)
+	end
+	table.insert(trail, unpark_icon(agent))
+	local row = Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "card=" .. agent.pane } }, title_node(agent), agent.window, { U.lamp(agent.state) }, trail, "button")
+	return if open then { row, parked_open(ctx, agent) } else { row }
+end
+
+-- Stream folds and its segment picker refine the text beside a reply.
+-- Their tap fields also let a drag start on a tool row without blurring it.
+local function keep_stream(node: any)
+	for _, child in node.c or {} do keep_stream(child) end
+	local actions = if node.p ~= nil then node.p.actions else nil
+	local act = if actions ~= nil then actions.click else nil
+	if type(act) == "string" and string.match(act, "^stream%-") ~= nil then
+		U.keep_tap(node, act)
+	elseif type(act) == "string" and string.match(act, "^card=") ~= nil then
+		-- A nested stream control must not also activate its enclosing card.
+		node.p.actions.click = nil
+	end
+end
+
+-- The key of an agent's text box in its card (`body`). A crew card draws a
+-- box per member (`crew`), keyed by the member, so each member's tab keeps
+-- its own offset (lib/scroll_memory.luau). A dialog's box is `scroll`.
+function Card.box_key(agent: C.Agent, crew: boolean): string
+	return if crew then "body-" .. tostring(agent.pane) else "body"
+end
+
+-- One text box for every card: Tern's scroller, keyed `inner` so its
+-- children's paths stay stable while Tern owns the scrollbar. The working
+-- stream's box also keeps to its end as the turn grows until the user
+-- scrolls up, then offers `↓ N new` (user, 2026-11-09: "can the open
+-- working card also auto scroll to follow new activity?").
+local function text_box(child: any, typing: boolean, bar: string?): any
+	local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
+	wrapped.p.actions = child.p.actions
+	local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
+	local inner = wrapped.c[1]
+	wrapped.c[1] = U.node("scroll", {
+		key = "inner",
+		role = "ar-card-text",
+		stick = if stream then "end" else nil,
+		bar = bar,
+	}, inner.c)
+	return wrapped
+end
+
+-- A closed card's or crew tab's kept box (lib/scroll_memory.luau): its text
+-- box as it showed `detail`, the response you last read, hidden at `key`,
+-- the path of the box it was, so Tern keeps its offset. The agents view,
+-- the only one that keeps boxes, draws no `where` line (idle_text). Nil
+-- when the reply draws no text.
+function Card.kept_box(ctx: C.ViewCtx, agent: C.Agent, detail: C.Detail, key: string): any?
+	local text_ctx = table.clone(ctx)
+	text_ctx.detail = detail
+	local text = if agent.lane == "needs" or agent.snoozed then needs_text(text_ctx, agent) else idle_text(text_ctx, agent, false)
+	if #text == 0 then return nil end
+	local child = body_area(agent, text)
+	child.p.key = key
+	local typing = ctx.ui.search_open == true or ctx.ui.editing ~= nil
+	if typing then keep_stream(child) end
+	Prompt.decorate(text_ctx, agent, child)
+	local box = text_box(child, typing, nil)
+	box.p.hidden = true
+	return box
+end
+
+-- Where a card is drawn. `first` and `last` say the card is its lane's first
+-- or last; the open one carries them (`is-first`, `is-last`), so it keeps the
+-- room of the header it has no neighbour for empty and stays in the middle
+-- (carousel.css). `d` is its signed distance from the open card of its lane,
+-- or of its project card in the projects view (nil: none there), and `quiet`
+-- marks a card of a lane without the open card under the `quiet` setting: the
+-- carousel's classes (lib/carousel.luau). `lane`: a card in a lane of the
+-- agents view, which alone gets the arrival (lib/arrival.luau), a closed
+-- card's marks (lib/v_marks.luau) and a snoozed card's wake tick and row
+-- (lib/snooze.luau). `tier_start`: the first card of an idle tier after
+-- another (Snooze.tier_starts).
+-- `by`: the card is the active card's neighbour above or below in its lane
+-- (Spotlight lifts its fade): "open" while that card is open, "shut" while
+-- it is folded.
+export type Place = { first: boolean?, last: boolean?, d: number?, quiet: boolean?, lane: boolean?, tier_start: boolean?, by: string? }
+
+-- The check a copy from a card's or row's menu pops on it (C11), or nil.
+function Card.copied(ctx: C.ViewCtx, key: string): any?
+	local stamp = if ctx.copied ~= nil then ctx.copied[key] else nil
+	return if stamp ~= nil then U.copied_mark(stamp) else nil
+end
+
+-- A card's top edge: its cache line (Card.cache_edge: the time left, or the
+-- dashed stretch after omp's idle compaction) and the class it gives the
+-- card's outer node. One rule for every card in every lane and view
+-- (0.267.0): every card has it but a working agent's in the working lane,
+-- whose cache renews with each call, so its clock says nothing. A needs-you
+-- card keeps it whatever state Tern lists (an agent Tern stopped drawing
+-- reads as working). A crew's line is its most urgent member's (Crew.card).
+function Card.top_edge(ctx: C.ViewCtx, agent: C.Agent): (any?, string)
+	if agent.lane == "working" and agent.state == "working" then
+		return nil, ""
+	end
+	return Card.cache_edge(agent, ctx.now)
+end
+
+-- The class of a card's outer node, plain or crew. Each lane remembers its
+-- own cursor card (`ui.cursor[lane]`), but only the active lane (`ui.lane`)
+-- shows the outline (`is-cursor`); another lane's card is only
+-- `is-remembered`. In the projects view the card opened in place takes its
+-- cursor from `ui.cursor.projects`. `edge`: the class its top edge adds;
+-- `dialog`: it shows a dialog's rows.
+function Card.classes(ctx: C.ViewCtx, agent: C.Agent, place: Place, edge: string, dialog: boolean): string
+	local open = ctx.ui.open == agent.pane
+	local d = place.d
+	local remembered: boolean, cursor: boolean
+	if ctx.ui.view == "projects" then
+		remembered, cursor = false, ctx.ui.cursor.projects == agent.pane
+	else
+		remembered = ctx.ui.cursor[agent.lane] == agent.pane
+		cursor = remembered and ctx.ui.lane == agent.lane
+	end
+	-- A parked agent is a row (`is-row`, as a closed window's agent is) in
+	-- whichever lane: no lane's card look.
+	local class = if agent.state == "parked" then "ar-card is-row is-parked"
+		else "ar-card is-" .. (if agent.snoozed then "needs is-snoozed" else agent.lane)
+	if cursor then
+		class ..= " is-cursor"
+	elseif remembered then
+		class ..= " is-remembered"
+	end
+	if place.by ~= nil then
+		class ..= if place.by == "shut" then " is-by is-by-shut" else " is-by"
+	end
+	if open then
+		class ..= " is-open"
+		if VCold.held(ctx.ui, agent.pane) then class ..= " has-cold-held" end
+		if place.first then
+			class ..= " is-first"
+		end
+		if place.last then
+			class ..= " is-last"
+		end
+	end
+	class ..= edge
+	-- A card that came into the needs-you lane: in the agents view its tone,
+	-- flourish and banner (lib/arrival.luau) say so, not the accent; the
+	-- projects view keeps the accent light.
+	if ctx.arrived ~= nil and ctx.arrived[agent.pane] and (agent.lane ~= "needs" or ctx.ui.view == "projects") then
+		class ..= " is-arrived"
+	end
+	class ..= Arrival.card_class(ctx, agent, d)
+	if ctx.started ~= nil and ctx.started[agent.pane] then
+		class ..= " is-started"
+	end
+	if ctx.leaving ~= nil and ctx.leaving[agent.pane] then
+		class ..= " is-leaving"
+	end
+	-- A lane move animates by Tern's layout transition (motionKey on the card,
+	-- transition on the lanes container, Tern 0.9.27): no hand keyframes here.
+	-- Its side question's answer shows (btw_box): on the phone the answer
+	-- takes the card's height before the message does (cards.css).
+	if open and ctx.btw ~= nil and ctx.btw.pane == agent.pane then
+		class ..= " has-btw"
+	end
+	if dialog then
+		class ..= " is-dialog"
+	end
+	class ..= Carousel.classes(ctx.carousel, "a" .. agent.pane, d, place.quiet)
+	if agent.lane == "idle" and not agent.snoozed and (agent.dismissed or agent.seen) then
+		class ..= " is-faded"
+	end
+	return class
+end
+
+-- The outer node of every card, plain or crew. `kids` are its parts, `main`
+-- its tap area and `head` the header row in it (nil: `main` is the row).
+-- `owner`: the agent whose menu and copy the card carries (a crew's picked
+-- tab). In order: the menu on each part that holds no field (menus.luau),
+-- the check of a copy from it (C11), then in a lane a snoozed open card's
+-- wake row right under `main` (`wake`) and the arrival (Arrival.decorate).
+function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: string, place: Place, owner: C.Agent, main: any?, head: any?, wake: any?): any
+	-- A right-click (or a touch and hold) on the card (menus.luau) opens its
+	-- menu, except over its text fields, which keep their own (Paste).
+	-- Tern's copy takes the held part: all of a closed card, one part of an
+	-- open one (its header, cache line, context line, quick replies).
+	local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, owner))
+	local children = U.menu_around_fields(kids, menu)
+	if ctx.ui.open == agent.pane then
+		Menus.label_parts(children, menu)
+	end
+	-- One check, also when a crew's open tab drew its member's already.
+	local copied = Card.copied(ctx, "a" .. owner.pane)
+	if copied ~= nil then
+		local found = false
+		for _, child in children do
+			if type(child) == "table" and child.p ~= nil and child.p.key == copied.p.key then found = true end
+		end
+		if not found then table.insert(children, copied) end
+	end
+	if wake ~= nil then
+		local at = #children + 1
+		for i, child in children do
+			if child == main then
+				at = i + 1
+				break
+			end
+		end
+		table.insert(children, at, wake)
+	end
+	if place.lane then
+		Arrival.decorate(ctx, agent, place.d, children, head)
+	end
+	return U.el("div", {
+		class = class .. (if place.tier_start then " is-tier-start" else ""),
+		key = "a" .. agent.pane,
+		motionKey = "agent:" .. agent.pane,
+	}, children)
+end
+
+-- The child of `parts` keyed `key`, one level down only.
+local function part(parts: { any }?, key: string): any?
+	for _, child in parts or {} do
+		if type(child) == "table" and child.p ~= nil and child.p.key == key then
+			return child
+		end
+	end
+	return nil
+end
+
+-- One agent's card (a crew's is Crew.card). `place`: where it is drawn.
+function Card.member(ctx: C.ViewCtx, agent: C.Agent, place: Place?): any
+	local at: Place = place or {}
+	local d = at.d
+	local open = ctx.ui.open == agent.pane
+	-- A crew member's tab in its crew card (Crew.card marks its context).
+	local in_crew = agent.crew ~= nil and (ctx :: any).crew_member == agent.crew
+	-- A card you left keeps its text box (lib/scroll_memory.luau). A crew
+	-- card keeps none of its own: its members' tabs do.
+	local memory = if agent.crew == nil or in_crew then (ctx :: any).scroll_memory else nil
+	local kept = if memory ~= nil then ScrollMemory.card(memory, ctx, agent, open) else nil
+	-- Share the rendered scroller with the roster, including a crew member
+	-- drawn through a cloned context. A card with no text has no target.
+	local scroll_box = (ctx :: any).card_scroll_box
+	if open and scroll_box ~= nil then
+		scroll_box.pane, scroll_box.suffix = agent.pane, nil
+	end
+	local kids: { any }
+	-- A snoozed agent keeps its full needs-you card, in the idle lane (0.79.0).
+	if agent.state == "parked" then
+		kids = parked_card(ctx, agent, open)
+	elseif agent.lane == "needs" or agent.snoozed then
+		kids = needs_card(ctx, agent, open)
+	elseif agent.lane == "working" then
+		kids = working_card(ctx, agent, open, d == 0 and ctx.ui.view ~= "projects")
+	else
+		kids = idle_card(ctx, agent, open)
+	end
+	-- The top edge (Card.top_edge), the same on every card; a crew member's
+	-- tab has none: the crew's line stands for it (Crew.card).
+	local line: any?, cache_class = nil, ""
+	if not in_crew then
+		line, cache_class = Card.top_edge(ctx, agent)
+	end
+	if line ~= nil then
+		-- A snoozed card's wake point on it (lib/snooze.luau).
+		if at.lane and agent.snoozed and agent.lane == "idle" then
+			Snooze.tick(ctx, agent, line)
+		end
+		table.insert(kids, 1, line)
+	end
+	-- The kept box: the open card's text box, from the response you last
+	-- read, hidden at the same path, so Tern keeps its offset.
+	local kept_box = if kept ~= nil then Card.kept_box(ctx, agent, kept, Card.box_key(agent, false)) else nil
+	-- Keep scroll drags on a field while a reply or search owns the keyboard.
+	-- The wrappers are permanent, so editor paths do not change on focus.
+	local typing = ctx.ui.search_open == true or ctx.ui.editing ~= nil
+	-- While a reply is typed, the card headers are the way out (0.105.0;
+	-- user, 2026-11-13: "it needs to stay up on scroll so ... tap the header
+	-- should be the escape to drop the keyboard"): no field lies over them,
+	-- so a tap on the open card's header leaves the field (Route.tap "leave")
+	-- and a tap on another card's header opens that card, and on the phone a
+	-- touch on a non-field puts the keyboard away. The text keeps its field,
+	-- so a drag there still scrolls with the keyboard up. A search keeps the
+	-- header fields.
+	local heads_leave = ctx.ui.search_open ~= true and ctx.ui.editing ~= nil
+	local flash = (ctx :: any).card_scroll_flash
+	local bar = if open and flash ~= nil and flash.pane == agent.pane then "always" else nil
+	for i, child in kids do
+		if typing then keep_stream(child) end
+		if child.p ~= nil and (child.p.key == "body" or child.p.key == "scroll") then
+			if in_crew and child.p.key == "body" then child.p.key = Card.box_key(agent, true) end
+			-- The turn's prompt first, above the response (lib/v_prompt.luau).
+			if open then Prompt.decorate(ctx, agent, child) end
+			if open and scroll_box ~= nil then
+				scroll_box.suffix = "." .. child.p.key .. ".inner.keep-stay"
+			end
+			kids[i] = text_box(child, typing, bar)
+		elseif typing and not heads_leave and child.p ~= nil and child.p.key == "main" then
+			kids[i] = U.keep_tap(child, "head=" .. agent.pane)
+		end
+	end
+	if kept_box ~= nil then table.insert(kids, kept_box) end
+	-- The last state of a send stays on its card after the agent moved lanes and
+	-- the card has no reply area to show it; it goes right under the header. A
+	-- card that shows a dialog's rows leaves it out: it was for an earlier turn.
+	local replying = open and Model.takes_text(ctx.ui, agent) and agent.state ~= "parked"
+	local draft = ctx.ui.drafts[tostring(agent.pane)]
+	if not replying and draft ~= nil and Model.live(agent) == nil then
+		local state = state_node(draft, false, ctx.now)
+		if state ~= nil then
+			table.insert(kids, if cache_class ~= "" then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
+		end
+	end
+	-- Every builder keys its tap area `main` among the card's parts; in the
+	-- needs-you and working forms it holds the header row `head`, and an
+	-- idle or parked row is that row itself.
+	local main = part(kids, "main")
+	local head = if main ~= nil then part(main.c, "head") else nil
+	-- Keep the policy in the mark slot when closed, and in the header when open.
+	if open then
+		Marks.open_policy(agent, head or main)
+	elseif at.lane then
+		Marks.place(ctx, agent, main)
+	end
+	local wake = if at.lane and agent.snoozed and agent.lane == "idle" and open and agent.crew == nil then Snooze.row(ctx, agent) else nil
+	return Card.finish(ctx, agent, kids, Card.classes(ctx, agent, at, cache_class, is_dialog(agent)), at, agent, main, head, wake)
+end
+
+-- A card outside a lane: the projects view's open card, `d` 0 when the
+-- carousel's project card holds it (its roll, lib/carousel.luau).
+function Card.render(ctx: C.ViewCtx, agent: C.Agent, d: number?): any
+	return Card.member(ctx, agent, { d = d })
+end
+
+-- One agent in a session of a closed window, in the lane of its activity
+-- (0.133.0; lib/v_top.luau Top.background): a row as a parked agent's is,
+-- with its lamp (the warning lamp when it needs you, working or idle), title,
+-- its window's tag and, when quiet, how long. Its project is left to its
+-- sheets: in a 243px lane it left the title and itself a few letters each (a
+-- sandbox, 2026-11-04). Its icons mark it done (one that needs you: until
+-- its next turn, lib/background.luau), bring it here (Tern's `log-in` arrow,
+-- as bring back is) and close it; a tap on the row asks to bring it here too.
+-- No window call reaches it, so it has no open card, cursor or keys
+-- (docs/reference/troubleshooting.md).
+function Card.background(ctx: C.ViewCtx, row: C.Background): any
+	local pane = tostring(row.pane)
+	local trail: { any } = {}
+	if not row.working then
+		table.insert(trail, U.text("ar-card-time", Model.age(math.max(0, ctx.now - row.since)), "time"))
+	end
+	if row.needs then
+		table.insert(trail, U.ibutton("done", "check", "Dismiss until its next turn", "bg-done=" .. pane, "ar-card-x"))
+	end
+	table.insert(trail, U.ibutton("bring", "log-in", "Bring here (closes it there, resumes it in a new tab here)", "bg-here=" .. pane, "ar-card-x"))
+	table.insert(trail, U.ibutton("close", "x", "Close (ends its program)", "bg-close=" .. pane, "ar-card-x is-close"))
+	local children: { any } = {
+		Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "bg-here=" .. pane } }, U.text("ar-card-title", row.title, "title"), if row.window == "" then "1" else row.window, {
+			U.lamp(if row.needs then "needs" elseif row.working then "working" else "idle"),
+		}, trail, "button"),
+	}
+	local copied = Card.copied(ctx, "g" .. pane)
+	if copied ~= nil then
+		table.insert(children, copied)
+	end
+	return U.el("div", {
+		class = "ar-card is-row is-background",
+		key = "g" .. pane,
+		actions = { menu = Menus.background(row, Menus.place(ctx.ui, "row")) },
+	}, children)
+end
+
+return Card

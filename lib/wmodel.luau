@@ -1,0 +1,1005 @@
+--!strict
+-- Window-side list builder. Turns one poll's agents and facts into the
+-- schema-2 `List` and the window `Summary` (lib/contracts.luau). Pure apart
+-- from its own per-pane memo, so tests/wmodel.test.luau covers it with plain
+-- `luau`; window.luau publishes the result.
+--
+-- It runs inside the window's 50 ms poll. Everything that costs string work
+-- (the title split, the plain last message, the cut progress, tool and dialog)
+-- is memoized per pane on the exact inputs, so an agent that did not change
+-- costs table reads only.
+
+local C = require("./contracts")
+local Commands = require("./commands")
+local cache = require("./cache")
+local simul = require("./simul")
+local Links = require("./links")
+local Feed = require("./feed")
+local Cold = require("./cold")
+local Idle = require("./idle")
+
+local WModel = {}
+
+export type Input = {
+	window: string, -- Contracts.window_name(cx:window_key())
+	gen: string, -- the window half's OWNER token
+	now: number,
+	-- This window's agents after `simul.place`, in roster order. Each carries
+	-- its cache facts, launch, latest and parked flag.
+	agents: { simul.Agent },
+	queue: { simul.Agent }, -- simul.attention(agents, now)
+	turns: C.Turns?, -- kv turns_v2 (host facts)
+	latest: string?, -- the newest omp
+	others: { C.Other },
+	-- The projects of this window's Tern sessions (lib/places.luau); the list
+	-- keeps those that no agent's project names.
+	places: { C.Place }?,
+	-- The ask dialogs open in the panes of agents that wait for input, as the
+	-- poll read them (lib/ask.luau `Ask.dialog`), by pane: a card answers them.
+	-- A pane without one shows the transcript's dialog, if any.
+	dialogs: { [number]: C.Dialog }?,
+	-- The agents in the sessions of closed windows (the host half's look),
+	-- in their roster order; the list carries at most LIMIT.background.
+	background: { C.Background }?,
+	spheres: { [number]: { string } }?,
+	focus: C.Focus?,
+	focus_spheres_file: string?,
+	focus_home: string?,
+	folder_spheres: { [string]: { string } }?,
+}
+
+local LIMIT = C.LIMIT
+-- A classified reason and a turn's text belong to the idle spell the turn began:
+-- the turn was written at most this many seconds before the spell began.
+local TURN_SLACK = 60
+
+-- What one pane's strings come to, valid while its inputs stay the same.
+type Derived = {
+	name: string,
+	project: string,
+	message: string?,
+	program: string?,
+	since: number, -- the spell `text` was chosen for (see of_spell)
+	facts: C.TurnFacts?,
+	stamp: number, -- the build that last used it
+	title: string,
+	project_cut: string,
+	text: string?,
+	need: string?,
+	progress: C.Progress?,
+	tool: C.Tool?,
+	step: C.Step?,
+	dialog: C.Dialog?,
+}
+
+-- C.Agent.role_overrides in the change key, roles sorted.
+local function overrides_key(overrides: { [string]: string }?): string
+	if overrides == nil then
+		return ""
+	elseif next(overrides) == nil then
+		return "{}"
+	end
+	local parts: { string } = {}
+	for role, selector in overrides do
+		table.insert(parts, role .. "=" .. selector)
+	end
+	table.sort(parts)
+	return table.concat(parts, ",")
+end
+
+local memo: { [number]: Derived } = {}
+local builds = 0
+
+local function clip_opt(text: string?, max: number): string?
+	if text == nil then
+		return nil
+	end
+	return simul.clip(text, max)
+end
+
+local function cut_progress(progress: C.Progress): C.Progress
+	return {
+		phase = clip_opt(progress.phase, LIMIT.step),
+		phase_i = progress.phase_i,
+		phase_n = progress.phase_n,
+		done = progress.done,
+		total = progress.total,
+		current = clip_opt(progress.current, LIMIT.step),
+		unavailable = progress.unavailable,
+	}
+end
+
+local function cut_dialog(dialog: C.Dialog): C.Dialog
+	local options: { string } = {}
+	for i, option in dialog.options do
+		if i > LIMIT.options then
+			break
+		end
+		options[i] = simul.clip(option, LIMIT.option)
+	end
+	return { question = simul.clip(dialog.question, LIMIT.question), options = options }
+end
+
+-- Whether `facts` belong to the agent's idle spell: their turn was written at
+-- most TURN_SLACK seconds before the spell began. An older turn's reason and
+-- text do not apply.
+local function of_spell(agent: simul.Agent, facts: C.TurnFacts?): boolean
+	local written = if facts ~= nil then facts.turn_at else nil
+	return type(written) == "number" and written >= agent.since - TURN_SLACK
+end
+
+local function derive(agent: simul.Agent, facts: C.TurnFacts?): Derived
+	-- The card shows the session title as omp names it, icon and tag included.
+	local title = agent.name
+	local text: string? = nil
+	local message = agent.last_message
+	-- The turn's own text from the transcript comes first: Tern's last message
+	-- can be a notice omp wrote when it resumed the session, which is never
+	-- the agent's text (Contracts.OMP_RESUME_NOTICE).
+	local source = message
+	if source ~= nil and string.match(source, "^%s*(.-)%s*$") == C.OMP_RESUME_NOTICE then
+		source = nil
+	elseif source ~= nil and agent.program == "omp" then
+		source = C.without_omp_turn_usage(source)
+	end
+	if facts ~= nil and type(facts.text) == "string" and of_spell(agent, facts) then
+		source = facts.text
+	end
+	if source ~= nil and source ~= "" then
+		local plain = simul.clip(simul.plain(source), LIMIT.text)
+		if plain ~= "" then
+			text = plain
+		end
+	end
+	local need: string? = nil
+	local progress: C.Progress? = nil
+	local tool: C.Tool? = nil
+	local step: C.Step? = nil
+	local dialog: C.Dialog? = nil
+	if facts ~= nil then
+		-- The classifier copies the quote as written: its markdown marks go, as
+		-- they do for the last message.
+		local sentence = if facts.reason ~= nil then facts.reason.need else nil
+		if type(sentence) == "string" then
+			local plain = simul.clip(simul.plain(sentence), LIMIT.need)
+			need = if plain ~= "" then plain else nil
+		end
+		if facts.progress ~= nil then
+			progress = cut_progress(facts.progress)
+		end
+		if facts.tool ~= nil then
+			local cut: C.Tool = { name = simul.clip(facts.tool.name, LIMIT.tool), target = clip_opt(facts.tool.target, LIMIT.tool) }
+			tool = cut
+		end
+		if facts.step ~= nil then
+			local s = facts.step
+			local waits: C.Waits? = nil
+			if s.waits ~= nil then
+				local w: C.Waits = { subagents = {}, jobs = {}, reply = s.waits.reply }
+				for _, sub in s.waits.subagents do
+					table.insert(w.subagents, { name = simul.clip(sub.name, LIMIT.tool), state = sub.state, doing = clip_opt(sub.doing, LIMIT.step) })
+				end
+				for _, job in s.waits.jobs do
+					table.insert(w.jobs, { label = simul.clip(job.label, LIMIT.tool), status = job.status, caption = clip_opt(job.caption, LIMIT.step) })
+				end
+				waits = w
+			end
+			step = { lead = clip_opt(s.lead, LIMIT.step), since = s.since, fails = s.fails, files = s.files, tests = s.tests, waits = waits }
+		end
+		if facts.dialog ~= nil then
+			dialog = cut_dialog(facts.dialog)
+		end
+	end
+	return {
+		name = agent.name,
+		project = agent.project,
+		message = message,
+		program = agent.program,
+		since = agent.since,
+		facts = facts,
+		stamp = builds,
+		title = simul.clip(title, LIMIT.title),
+		project_cut = simul.clip(agent.project, LIMIT.project),
+		text = text,
+		need = need,
+		progress = progress,
+		tool = tool,
+		step = step,
+		dialog = dialog,
+	}
+end
+
+local function lane_of(agent: simul.Agent): C.Lane
+	if agent.placed_lane ~= nil then return agent.placed_lane end
+	if simul.needs_you(agent) then
+		return "needs"
+	elseif simul.activity(agent) == "working" then
+		return "working"
+	end
+	return "idle"
+end
+
+-- The contract's state; a state newer than this build knows counts as idle.
+local function state_of(state: string): C.State
+	if state == "working" then
+		return "working"
+	elseif state == "waiting_input" then
+		return "waiting_input"
+	elseif state == "exited" then
+		return "exited"
+	elseif state == "parked" then
+		return "parked"
+	end
+	return "idle"
+end
+
+-- The to-dos still open in the last progress, when any.
+local function open_todos(facts: C.TurnFacts?): number?
+	if facts == nil or facts.progress == nil then
+		return nil
+	end
+	local open = facts.progress.total - facts.progress.done
+	return if open > 0 then open else nil
+end
+
+-- Why a needs-you agent needs the user. The first that applies: Tern no longer
+-- draws it (only a restart brings it back), it waits for input (a dialog when
+-- the pane or the transcript shows an open question), its turn failed, it
+-- handed work to a partner that never took it, the classified reason of this
+-- idle spell's turn, else a plain finished turn. A turn written long before the
+-- spell began is an older turn's, and its reason does not apply.
+local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?, live: C.Dialog?): C.Reason
+	if agent.undrawn == true then
+		return { kind = "undrawn", source = "signal", open_todos = open_todos(facts) }
+	end
+	if agent.state == "waiting_input" then
+		local asked = live ~= nil or (facts ~= nil and facts.dialog ~= nil)
+		return { kind = if asked then "dialog" else "waiting", source = "signal" }
+	end
+	local open = open_todos(facts)
+	if agent.result == "failed" then
+		return { kind = "failed", source = "signal", open_todos = open }
+	elseif agent.link_reason then
+		return agent.link_reason
+	end
+	if facts ~= nil then
+		local classified = facts.reason
+		if classified ~= nil and of_spell(agent, facts) then
+			return {
+				kind = classified.kind,
+				source = classified.source,
+				need = need,
+				confidence = classified.confidence,
+				open_todos = open,
+				requests = classified.requests,
+				earlier = classified.earlier,
+			}
+		end
+	end
+	return { kind = "finished", source = "signal", open_todos = open }
+end
+
+-- Marks each agent that needs the user with the reason kind its card shows
+-- (`agent.reason_kind`) and the kind the queue weighs it as (`queue_kind`: a
+-- classified request to do or wait counts as an offer), so `simul.attention`
+-- can order the agents whose cache does not decide. Runs on every poll, after
+-- `simul.place`.
+function WModel.mark_reasons(agents: { simul.Agent }, turns: C.Turns?, dialogs: { [number]: C.Dialog }?)
+	local panes = if turns ~= nil then turns.panes else nil
+	for _, agent in agents do
+		if simul.needs_you(agent) then
+			local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
+			local reason = reason_of(agent, facts, nil, if dialogs ~= nil then dialogs[agent.pane] else nil)
+			agent.reason_kind = reason.kind
+			agent.queue_kind = simul.queue_kind(reason)
+		else
+			agent.reason_kind, agent.queue_kind = nil, nil
+		end
+	end
+end
+
+-- The agents the experimental `auto_dismiss` setting takes out of the queue
+-- (0.70.0; user, 2026-11-07: "default stay, experimental dismiss setting";
+-- "evidence will decide"): each one that needs you only for a finished turn
+-- the classifier read as a report (`done`: it found no request in the agent's
+-- text; 0.71.0). The classified turn must be the one that ended this spell: its
+-- message (`turn_at`, to the millisecond) was written at least a whole second
+-- after the working spell before it was recorded (`from_at`, the whole second
+-- of the poll that first saw it working). The turn before it was written
+-- before that working spell began, so it never passes; this turn ended after
+-- a poll saw it working, so it passes unless it ended within that second. A
+-- card may show the reason of a turn written up to TURN_SLACK before the
+-- spell, but it acts on none: after a short new turn, the facts may still hold
+-- the turn before it until the host reads again. Not a wait for input, a
+-- restart's idle, an agent Tern no longer draws, a spell whose working start
+-- no window saw, the phrase rules or any other kind. Empty when the setting
+-- is off.
+-- Evidence (verb study, 2026-11-08, 400 of the user's turns): GLM 5.3 (the
+-- default) found no request in 85, 74 and 73 turns over three runs; in 1 of
+-- these 232 turns one of two other models marked a request as required, and
+-- in none did both or the panel majority. One in 232 cannot rule out a rate
+-- up to about 1 in 40. GLM 5.3 Flash's no-request turns held such a request in
+-- 3 of 4 runs, and the feed's reply ends alone (no text between tool calls)
+-- left 2 blocking turns in 86, so the classifier reads the transcript first.
+function WModel.auto_dismissals(agents: { simul.Agent }, turns: C.Turns?, enabled: boolean): { simul.Agent }
+	local out: { simul.Agent } = {}
+	if not enabled then
+		return out
+	end
+	local panes = if turns ~= nil then turns.panes else nil
+	for _, agent in agents do
+		local began = agent.from_at
+		if
+			simul.needs_you(agent)
+			and agent.state == "idle"
+			and agent.from == "working"
+			and began ~= nil
+			and agent.restarted ~= true
+			and agent.undrawn ~= true
+			and simul.finished(agent)
+		then
+			local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
+			local written = if facts ~= nil then facts.turn_at else nil
+			local reason = reason_of(agent, facts, nil, nil)
+			if
+				written ~= nil
+				and written >= began + 1
+				and reason.kind == "done"
+				and reason.source == "classifier"
+			then
+				table.insert(out, agent)
+			end
+		end
+	end
+	return out
+end
+
+local function cache_of(agent: simul.Agent, now: number): C.Cache
+	local state = cache.state(agent.cache, now)
+	local tone: C.Tone = "unknown"
+	if state.state == "warm" then
+		tone = "warm"
+	elseif state.state == "expiring" then
+		tone = "expiring"
+	elseif state.state == "cold" then
+		tone = "cold"
+	end
+	local left: number? = state.left
+	if left ~= nil then
+		left = if tone == "cold" then 0 else math.max(0, left)
+	end
+	return { tone = tone, left_s = left, deadline = state.deadline, ttl = state.ttl, undo_until = state.undo_until }
+end
+
+
+-- The background rows a list carries: titles and projects cut as an agent's
+-- are, at most LIMIT.background of them.
+local function background_rows(rows: { C.Background }?): { C.Background }
+	local out: { C.Background } = {}
+	for _, row in rows or {} do
+		if #out >= LIMIT.background then
+			break
+		end
+		table.insert(out, {
+			pane = row.pane,
+			window = row.window,
+			title = simul.clip(row.title, LIMIT.title),
+			project = simul.clip(row.project, LIMIT.project),
+			cwd = row.cwd,
+			file = row.file,
+			working = row.working,
+			needs = row.needs == true,
+			since = row.since,
+		})
+	end
+	return out
+end
+
+-- The list (rev is set by the publisher in window.luau).
+function WModel.build(input: Input): C.List
+	local now = input.now
+	builds += 1
+	local panes = if input.turns ~= nil then input.turns.panes else nil
+
+	local queue_index: { [number]: number } = {}
+	for i, agent in input.queue do
+		queue_index[agent.pane] = i
+	end
+
+	local memos: { [number]: Derived } = {}
+	for _, agent in input.agents do
+		local facts = if panes ~= nil then panes[tostring(agent.pane)] else nil
+		local d = memo[agent.pane]
+		if d == nil or d.name ~= agent.name or d.project ~= agent.project or d.message ~= agent.last_message
+			or d.program ~= agent.program or d.since ~= agent.since or d.facts ~= facts then
+			d = derive(agent, facts)
+			memo[agent.pane] = d
+		end
+		d.stamp = builds
+		memos[agent.pane] = d
+	end
+	for pane, d in memo do
+		if d.stamp ~= builds then
+			memo[pane] = nil
+		end
+	end
+
+	local counts = { needs = 0, working = 0, idle = 0 }
+	local context_warm, context_hot = 0, 0
+	local outdated, restartable = 0, 0
+	local oldest_idle: number? = nil
+	local named: { [string]: boolean } = {}
+	local projects = 0
+	local agents: { C.Agent } = {}
+	local idle_settings: Idle.Settings? = nil
+	for _, agent in input.agents do
+		local d = memos[agent.pane]
+		local facts = d.facts
+		local lane = lane_of(agent)
+		local tally: { [string]: number } = counts
+		tally[lane] += 1
+		local seen = simul.seen(agent)
+		local row: C.Agent = {
+			pane = agent.pane,
+			lane = lane,
+			state = state_of(agent.state),
+			since = agent.since,
+			title = d.title,
+			project = d.project_cut,
+			cwd = agent.cwd,
+			home = agent.home,
+			session = agent.session,
+			program = agent.program,
+			model = agent.model,
+			text = d.text,
+			cache = cache_of(agent, now),
+			-- A handoff in progress is the card's step: the last turn's to-dos
+			-- and call are behind it.
+			progress = if agent.handing_off then nil else d.progress,
+			tool = if agent.handing_off then nil else d.tool,
+			step = if agent.handing_off then { lead = "Handing off the context" } else d.step,
+			turn_started = agent.turn_started,
+			hands = agent.hands,
+			prompt_from = agent.prompt_from,
+			prompt_env = agent.prompt_env,
+			start_irc = agent.start_irc,
+			steers = agent.steers,
+			omp_session = agent.omp_session,
+			lineage = agent.lineage,
+			reports_to = agent.reports_to,
+			cancelled = agent.cancelled,
+			prompt_sender = agent.prompt_sender,
+			user_prompt_at = agent.user_prompt_at,
+			queue = queue_index[agent.pane],
+			seen = seen,
+			dismissed = agent.dismissed == true,
+			auto_dismissed = if agent.dismissed == true and agent.auto_dismissed == true then true else nil,
+			snoozed = if agent.dismissed == true and agent.snoozed == true then true else nil,
+			snooze_alert = if agent.dismissed == true and agent.snoozed == true then agent.snooze_alert else nil,
+			alert = agent.alert,
+			-- Sent as it is from the field, so a longer one is left out, never cut.
+			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
+			undrawn = if agent.undrawn == true then true else nil,
+			handing_off = agent.handing_off,
+			parked = if agent.parked == true or agent.state == "parked" then true else nil,
+		}
+		if input.spheres ~= nil then row.spheres = input.spheres[agent.pane] or {} end
+		if facts and facts.reason and facts.reason.kind == "awaits" then row.reason = facts.reason end
+		-- The final message's whole length, from the feed (quick actions' `long`).
+		local feed_last = if facts ~= nil and type(facts.feed) == "table" and type(facts.feed.turn) == "table" then facts.feed.turn.last else nil
+		if type(feed_last) == "table" and type(feed_last.final_chars) == "number" and feed_last.final_chars >= 0 then
+			row.turn_chars = math.floor(feed_last.final_chars)
+		end
+		local feed = if facts ~= nil then facts.feed else nil
+		if Feed.fresh(feed, now) then
+			row.sphere_policy = feed.sphere_policy
+			row.compaction = feed.compaction
+			row.restore = feed.restore
+			row.session_file = if type(feed.session_file) == "string" then feed.session_file else nil
+			local usage = feed.usage or feed.cache
+			if type(usage) == "table" and type(usage.provider) == "string" and type(usage.model) == "string" then
+				row.model_key = usage.provider .. "/" .. usage.model
+			end
+			row.current_model = if type(feed.model) == "string" then feed.model else nil
+			row.model_role = if type(feed.model_role) == "string" then feed.model_role else nil
+			row.cycle_role = feed.cycle_role
+			row.role_overrides = feed.role_overrides
+			row.effort = if type(feed.effort) == "string" then feed.effort else nil
+			row.effort_configured = if type(feed.effort_configured) == "string" then feed.effort_configured else nil
+			row.omp_keys = feed.keys
+			row.model_key = row.current_model or row.model_key
+			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
+			row.context_thresholds = if type(feed.context) == "table" then C.read_context_thresholds(feed.context.thresholds) else nil
+			-- When omp will compact it while idle, if before its cache goes
+			-- cold: by the settings this omp holds (FEED.md `idle_compaction`).
+			local cached = row.cache
+			local settings = Idle.read(feed.idle_compaction)
+			idle_settings = idle_settings or settings
+			if cached ~= nil and cached.deadline ~= nil then
+				cached.compacts_at = Idle.at(settings, agent.cache, {
+					program = agent.program, state = agent.state, since = agent.since, tokens = row.context_tokens, model_key = row.model_key,
+				})
+			end
+		end
+		-- The context from before any compaction stays cached until its own
+		-- deadline (cache.State `undo_until`), but Simul restores it only behind
+		-- omp's idle summary (Cold.summary): only then does the line run on
+		-- dashed, its mark where the summary was written. After any other
+		-- compaction (a /compact, a threshold one) the card is cold (user,
+		-- 2026-11-17: a manual compaction 37 min before cold showed dashes past
+		-- the 6 min mark).
+		local kept = row.cache
+		if kept ~= nil and kept.undo_until ~= nil then
+			local summary = Cold.summary(row.compaction)
+			local until_at, ttl = kept.undo_until :: number, kept.ttl
+			if summary ~= nil and ttl ~= nil and summary.at < until_at and summary.at >= until_at - ttl then
+				kept.compacted_at = summary.at
+			else
+				kept.undo_until = nil
+			end
+		end
+		-- The dialog the pane shows now beats the transcript's: the card answers it.
+		local live = if agent.state == "waiting_input" and input.dialogs ~= nil then input.dialogs[agent.pane] else nil
+		if lane == "needs" then
+			row.reason = reason_of(agent, facts, d.need, live)
+		end
+		if agent.state == "waiting_input" then
+			row.dialog = live or d.dialog
+		end
+		local context = agent.context
+		if context ~= nil then
+			row.context = math.clamp(context.value, 0, 1)
+			row.context_total = if context.total ~= nil then simul.clip(context.total, C.LIMIT.context_total) else nil
+			local thresholds = row.context_thresholds
+			if thresholds ~= nil and context.value >= thresholds.bad then
+				context_hot += 1
+			elseif thresholds ~= nil and context.value >= thresholds.warn then
+				context_warm += 1
+			end
+		end
+		local launch = agent.launch
+		local is_outdated = simul.outdated(agent)
+		if launch ~= nil then
+			row.omp = { version = launch.version, latest = agent.latest, outdated = is_outdated }
+		end
+		if is_outdated then
+			outdated += 1
+			if row.state == "idle" and simul.restart_blocker(agent) == nil then
+				restartable += 1
+			end
+		end
+		if lane == "idle" then
+			local age = math.max(0, now - agent.since)
+			if oldest_idle == nil or age > oldest_idle then
+				oldest_idle = age
+			end
+		end
+		if not named[d.project_cut] then
+			named[d.project_cut] = true
+			projects += 1
+		end
+		table.insert(agents, row)
+	end
+
+	-- The places no agent's project names: cards with no agent line.
+	local places: { C.Place } = {}
+	for _, place in input.places or {} do
+		local name = simul.clip(place.name, LIMIT.project)
+		if name ~= "" and not named[name] and #place.cwd <= LIMIT.place_path and #places < LIMIT.places then
+			named[name] = true
+			projects += 1
+			table.insert(places, { name = name, cwd = place.cwd, session = place.session })
+		end
+	end
+
+	local next_cold: number? = nil
+	local head = input.queue[1]
+	if head ~= nil then
+		local state = cache.state(head.cache, now)
+		if (state.state == "warm" or state.state == "expiring") and state.left ~= nil and state.left > 0 then
+			next_cold = state.left
+		end
+	end
+
+	local list: C.List = {
+		schema = C.SCHEMA,
+		window = input.window,
+		gen = input.gen,
+		rev = 0,
+		at = now,
+		agents = agents,
+		focus = input.focus,
+		focus_spheres_file = if input.focus ~= nil then input.focus_spheres_file else nil,
+		focus_home = if input.focus ~= nil then input.focus_home else nil,
+		folder_spheres = if input.focus ~= nil then input.folder_spheres else nil,
+		facts = {
+			counts = counts,
+			next_cold_s = next_cold,
+			context_warm = context_warm,
+			context_hot = context_hot,
+			oldest_idle_s = oldest_idle,
+			outdated = outdated,
+			restartable = restartable,
+			latest = input.latest,
+			idle = idle_settings,
+			projects = projects,
+			others = WModel.others(input.others, input.focus),
+		},
+		places = places,
+		background = background_rows(input.background),
+	}
+	Links.project(list, if input.agents[1] then input.agents[1].crew_edges or {} else {}, if input.turns ~= nil then input.turns.sessions else nil)
+	return list
+end
+
+local function field(value: any): string
+	return if value == nil then "" else tostring(value)
+end
+
+-- The semantic change key: no ages, no `at`, no `rev`, nothing that moves with
+-- the clock alone (`left_s`, `next_cold_s`, `oldest_idle_s`); a new
+-- key means a write.
+function WModel.key(list: C.List): string
+	local lines: { string } = {}
+	table.insert(lines, table.concat({ list.window, list.gen }, "\t"))
+	if list.focus ~= nil then table.insert(lines, "focus:" .. C.focus_key(list.focus, true)) end
+	if list.focus ~= nil then
+		table.insert(lines, "spheres-file:" .. (list.focus_spheres_file or "") .. "\0" .. (list.focus_home or ""))
+		local dirs = {}
+		for cwd in list.folder_spheres or {} do table.insert(dirs, cwd) end
+		table.sort(dirs)
+		for _, cwd in dirs do table.insert(lines, "folder:" .. cwd .. "\0" .. table.concat((list.folder_spheres :: any)[cwd], ",")) end
+	end
+	for _, agent in list.agents do
+		local thresholds = agent.context_thresholds
+		local parts: { string } = {
+			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
+			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.alert), field(agent.undrawn),
+			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
+			field(agent.context_total), field(agent.prediction), field(agent.window), field(agent.turn_chars),
+			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
+		}
+		table.insert(parts, Cold.compaction_key(agent.compaction))
+		table.insert(parts, Cold.restore_key(agent.restore))
+		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.session_file), field(agent.context_tokens) }, "\1"))
+		if agent.omp_keys ~= nil then
+			local keys = agent.omp_keys
+			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
+		end
+		if list.focus ~= nil and agent.spheres ~= nil then table.insert(parts, "spheres:" .. table.concat(agent.spheres, ",")) end
+		local policy = agent.sphere_policy
+		if policy ~= nil then table.insert(parts, "sphere-policy:" .. policy.state .. ":" .. (policy.reason or "")) end
+		local reason = agent.reason
+		if reason ~= nil then
+			table.insert(parts, reason.kind)
+			table.insert(parts, reason.source)
+			table.insert(parts, field(reason.need))
+			table.insert(parts, field(reason.confidence))
+			table.insert(parts, field(reason.open_todos))
+			for _, request in reason.requests or {} do
+				table.insert(parts, request.kind .. "\2" .. request.quote)
+			end
+			if reason.earlier ~= nil then
+				table.insert(parts, "\3" .. field(reason.earlier.at))
+				for _, request in reason.earlier.requests do
+					table.insert(parts, request.kind .. "\2" .. request.quote)
+				end
+			end
+		else
+			table.insert(parts, "\1")
+		end
+		local dialog = agent.dialog
+		if dialog ~= nil then
+			table.insert(parts, dialog.question .. "\1" .. table.concat(dialog.options, "\1"))
+			local live = dialog.live
+			if live ~= nil then
+				local picked: { string } = {}
+				for i, on in live.picked do
+					picked[i] = if on then "1" else "0"
+				end
+				local answers: { string } = {}
+				for _, row in live.answers or {} do
+					table.insert(answers, row.k .. "\2" .. row.v)
+				end
+				local note = live.note
+				local fields: { string } = {}
+				for _, f in live.fields or {} do
+					local marks: { string } = {}
+					for i, on in f.picked do
+						marks[i] = if on then "1" else "0"
+					end
+					-- A form option's notes (C.FormField.notes) count: a saved note is a change; so does omp's note on a folded field.
+					local notes: { string } = {}
+					for i in f.options do
+						local text = if f.notes ~= nil then f.notes[tostring(i)] else nil
+						table.insert(notes, text or "")
+					end
+					table.insert(fields, table.concat({ f.label, f.kind, table.concat(f.options, "\4"), table.concat(marks), field(f.other), field(f.own), field(f.other_on), field(f.value), field(f.open), field(f.error), table.concat(notes, "\4") }, "\2"))
+				end
+				table.insert(parts, table.concat({
+					live.step, field(live.multi), table.concat(picked), field(live.recommended), field(live.other), field(live.own),
+					field(live.at), field(live.of), field(live.tab), field(live.submit), field(live.notice), table.concat(answers, "\3"),
+					field(live.text), field(live.more), if note ~= nil then note.n .. "\2" .. note.text else "", field(live.note_for),
+					field(live.form), table.concat(fields, "\3"),
+				}, "\1"))
+			else
+				table.insert(parts, "")
+			end
+		else
+			table.insert(parts, "")
+			table.insert(parts, "")
+		end
+		local cached = agent.cache
+		if cached ~= nil then
+			table.insert(parts, table.concat({ cached.tone, field(cached.deadline), field(cached.ttl), field(cached.compacts_at), field(cached.undo_until), field(cached.compacted_at) }, "\1"))
+		else
+			table.insert(parts, "")
+		end
+		local progress = agent.progress
+		if progress ~= nil then
+			table.insert(
+				parts,
+				table.concat({
+					field(progress.phase), field(progress.phase_i), field(progress.phase_n), field(progress.done),
+					field(progress.total), field(progress.current), field(progress.unavailable),
+				}, "\1")
+			)
+		else
+			table.insert(parts, "")
+		end
+		local tool = agent.tool
+		table.insert(parts, if tool ~= nil then tool.name .. "\1" .. field(tool.target) else "")
+		local step = agent.step
+		local waits = if step ~= nil then step.waits else nil
+		local waited: { string } = {}
+		if waits ~= nil then
+			table.insert(waited, field(waits.reply))
+			for _, sub in waits.subagents do table.insert(waited, sub.name .. "\2" .. sub.state .. "\2" .. field(sub.doing)) end
+			for _, job in waits.jobs do table.insert(waited, job.label .. "\2" .. job.status .. "\2" .. field(job.caption)) end
+		end
+		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests), table.concat(waited, "\3") }, "\1") else "")
+		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started) }, "\1"))
+		local irc = agent.start_irc
+		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
+		local lineage = agent.lineage
+		table.insert(parts, field(agent.loose))
+		table.insert(parts, field(agent.omp_session) .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
+		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
+		local omp = agent.omp
+		if omp ~= nil then
+			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated) }, "\1"))
+		else
+			table.insert(parts, "")
+		end
+		table.insert(lines, table.concat(parts, "\t"))
+	end
+	local facts = list.facts
+	local others: { string } = {}
+	for _, other in facts.others do
+		table.insert(others, table.concat({ other.window, field(other.needs), field(other.working), field(other.idle), field(other.bar) }, ","))
+		if list.focus ~= nil then
+			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.spheres, ",")) end
+		end
+	end
+	table.insert(
+		lines,
+		table.concat({
+			field(facts.counts.needs), field(facts.counts.working), field(facts.counts.idle),
+			field(facts.context_warm), field(facts.context_hot), field(facts.outdated), field(facts.restartable),
+			field(facts.latest), field(facts.projects),
+			table.concat(others, ";"),
+			if facts.commands ~= nil then "+" .. table.concat(facts.commands, ",") else "-",
+			if facts.idle ~= nil then table.concat({ field(facts.idle.enabled), field(facts.idle.threshold), field(facts.idle.timeout_s), table.concat(facts.idle.methods, ",") }, "\1") else "-",
+		}, "\t")
+	)
+	local places: { string } = {}
+	for _, place in list.places or {} do
+		table.insert(places, table.concat({ place.name, place.cwd, field(place.session) }, "\1"))
+	end
+	table.insert(lines, table.concat(places, "\t"))
+	-- Background rows: no `since`, which moves only when a row changes anyway.
+	local background: { string } = {}
+	for _, row in list.background or {} do
+		table.insert(background, table.concat({ field(row.pane), row.window, row.title, row.project, row.cwd, row.file, field(row.working), field(row.needs) }, "\1"))
+	end
+	table.insert(lines, table.concat(background, "\t"))
+	for _, crew in list.crews or {} do
+		table.insert(lines, crew.root .. ":" .. table.concat(crew.members, ",") .. ":" .. table.concat(crew.needs, ","))
+	end
+	return table.concat(lines, "\n")
+end
+
+-- The list of one window together with the lists of the others (the
+-- `all_windows` setting): every agent in one list, each from another window
+-- tagged with that window's name (`Agent.window`), the queue ranked again over
+-- all of them (`simul.queue_before`), the lanes counted again, the roster
+-- order kept (`simul.state_before`). `remotes` are the other windows' lists as
+-- they published them, read and fresh (the caller drops a stale one); an agent
+-- listed by two windows stays that of the first. The facts add up, so a pane
+-- two windows list counts twice in the context and version counts.
+-- Places and background rows stay this window's: a place's session is a
+-- session of this window. The notes of the merged windows go, since their
+-- agents are in the list.
+function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any?): C.List
+	if #remotes == 0 then
+		return own
+	end
+	local agents: { C.Agent } = {}
+	local listed: { [number]: boolean } = {}
+	for _, agent in own.agents do
+		listed[agent.pane] = true
+		table.insert(agents, table.clone(agent))
+	end
+	local merged: { [string]: boolean } = {}
+	local named: { [string]: boolean } = {}
+	for _, agent in own.agents do
+		named[agent.project] = true
+	end
+	for _, place in own.places or {} do
+		named[place.name] = true
+	end
+	local facts = table.clone(own.facts)
+	facts.counts = { needs = 0, working = 0, idle = 0 }
+	-- Every merged window's own union of extension, skill and prompt commands
+	-- (lib/commands.luau); an agent of another window keeps its own commands.
+	local commands: { { string }? } = { own.facts.commands }
+	local added_projects = 0
+	for _, list in remotes do
+		merged[list.window] = true
+		for _, agent in list.agents do
+			if not listed[agent.pane] then
+				listed[agent.pane] = true
+				local copy = table.clone(agent)
+				copy.window = list.window
+				if own.focus == nil then copy.spheres = nil end
+				table.insert(agents, copy)
+				if agent.project ~= "" and not named[agent.project] then
+					named[agent.project] = true
+					added_projects += 1
+				end
+			end
+		end
+		local other = list.facts
+		table.insert(commands, other.commands)
+		facts.context_warm += other.context_warm
+		facts.context_hot += other.context_hot
+		facts.outdated += other.outdated
+		facts.restartable += other.restartable
+		if other.oldest_idle_s ~= nil and (facts.oldest_idle_s == nil or other.oldest_idle_s > facts.oldest_idle_s) then
+			facts.oldest_idle_s = other.oldest_idle_s
+		end
+	end
+	facts.commands = Commands.join(commands)
+	local by_pane: { [number]: C.Agent } = {}
+	for _, a in agents do
+		if a.own_lane then a.lane = a.own_lane end
+		a.own_lane, a.crew, a.hidden_in_crew = nil, nil, nil
+		by_pane[a.pane] = a
+	end
+	Links.prepare(by_pane, ledger)
+	local edges = Links.reconcile(by_pane, Links.read(ledger), now)
+	local placed = Links.place_all(by_pane, now, edges)
+	for _, a in agents do
+		a.lane = placed[a.pane].lane
+		if placed[a.pane].kind then
+			local p = placed[a.pane]
+			local target = if p.target then by_pane[p.target] else nil
+			local name = if target then select(2, simul.title_parts(target.title)) or target.title else "Agent"
+			a.reason = { kind = p.kind :: C.ReasonKind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not started on the message" }
+		end
+	end
+	facts.projects += added_projects
+	table.sort(agents, function(a: C.Agent, b: C.Agent): boolean
+		return simul.state_before(a, b)
+	end)
+
+	local queued: { { agent: C.Agent, key: simul.QueueKey } } = {}
+	for _, agent in agents do
+		local tally: { [string]: number } = facts.counts
+		tally[agent.lane] += 1
+		if agent.lane == "needs" then
+			local tone = if agent.cache ~= nil then agent.cache.tone else "unknown"
+			local deadline = if agent.cache ~= nil and agent.cache.deadline ~= nil then agent.cache.deadline else math.huge
+			local kind = simul.queue_kind(agent.reason)
+			table.insert(queued, {
+				agent = agent,
+				key = {
+					rank = simul.queue_rank(tone),
+					deadline = deadline,
+					weight = simul.reason_weight(kind, agent.state),
+					since = agent.since,
+					pane = agent.pane,
+				},
+			})
+		end
+	end
+	table.sort(queued, function(a, b)
+		return simul.queue_before(a.key, b.key)
+	end)
+	facts.next_cold_s = nil
+	for i, item in queued do
+		item.agent.queue = i
+	end
+	local head = if queued[1] ~= nil then queued[1].agent else nil
+	if head ~= nil and head.cache ~= nil and (head.cache.tone == "warm" or head.cache.tone == "expiring") and head.cache.deadline ~= nil then
+		local left = head.cache.deadline - now
+		if left > 0 then
+			facts.next_cold_s = left
+		end
+	end
+	local others: { C.Other } = {}
+	for _, other in own.facts.others do
+		if not merged[other.window] then
+			table.insert(others, other)
+		end
+	end
+	facts.others = others
+	local list: C.List = {
+		schema = own.schema,
+		window = own.window,
+		gen = own.gen,
+		rev = own.rev,
+		at = own.at,
+		focus = own.focus,
+		focus_spheres_file = own.focus_spheres_file,
+		focus_home = own.focus_home,
+		folder_spheres = own.folder_spheres,
+		agents = agents,
+		facts = facts,
+		places = own.places,
+		background = own.background,
+	}
+	Links.project(list, edges)
+	return list
+end
+
+-- This window's summary for other windows' notes.
+function WModel.summary(list: C.List): C.Summary
+	local summary: C.Summary = {
+		schema = list.schema, window = list.window, gen = list.gen, at = list.at,
+		needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle,
+	}
+	if list.focus ~= nil then
+		-- One row per count (Contracts.lane_counts): an agent outside needs
+		-- you by its own lane, and each card in needs you once (a crew there
+		-- by its lead's spheres).
+		local rows: { { spheres: { string }, lane: C.Lane } } = {}
+		local view = list.focus.view
+		summary.needs, summary.working, summary.idle = 0, 0, 0
+		local function add(agent: C.Agent, lane: C.Lane)
+			table.insert(rows, { spheres = agent.spheres or {}, lane = lane })
+			if C.in_view(agent.spheres, view) then
+				(summary :: any)[lane] += 1
+			end
+		end
+		for _, agent in list.agents do
+			local own = agent.own_lane or agent.lane
+			if own ~= "needs" then add(agent, own) end
+			if agent.lane == "needs" and not agent.hidden_in_crew then add(agent, "needs") end
+		end
+		summary.focus_agents = rows
+	end
+	return summary
+end
+
+-- Never use a remote window's filtered totals under a different local view.
+function WModel.others(others: { C.Other }, focus: C.Focus?): { C.Other }
+	if focus == nil then return others end
+	local out = {}
+	for _, other in others do
+		local row = table.clone(other)
+		if other.focus_agents ~= nil or focus.view ~= nil then
+			row.needs, row.working, row.idle = 0, 0, 0
+			for _, agent in other.focus_agents or {} do
+				if C.in_view(agent.spheres, focus.view) then
+					(row :: any)[agent.lane] += 1
+				end
+			end
+		end
+		table.insert(out, row)
+	end
+	return out
+end
+
+return WModel

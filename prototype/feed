@@ -1,0 +1,68 @@
+#!/bin/bash
+# Grows one synthetic transcript for the perf scenario: every 0.5 s it appends a
+# to-do result or a tool call, in the shape omp writes, so the host's tail and
+# progress extractor see a transcript that changes all the time. It runs until
+# stopped. It writes only to the one file it is given, under /tmp.
+set -euo pipefail
+
+if [ $# -ne 2 ]; then
+  echo 'Usage: prototype/feed DIR PANE   (appends to DIR/agent-PANE.jsonl)' >&2
+  exit 2
+fi
+case $1 in
+  /tmp/*..* | /tmp/..*) echo "feed: $1 is not a plain folder under /tmp" >&2; exit 2 ;;
+  /tmp/?*) ;;
+  *) echo "feed: $1 is not a folder under /tmp" >&2; exit 2 ;;
+esac
+file=$1/agent-$2.jsonl
+if [ ! -f "$file" ]; then
+  echo "feed: $file does not exist" >&2
+  exit 1
+fi
+
+tasks=(
+  "Read the lane styles" "Draft the card layout" "Write the lane header" "Add the cache clock"
+  "Wire the reason labels" "Edit lanes.css" "Check the narrow layout" "Run the view tests"
+  "Review the diff" "Write the changelog entry" "Update the README" "Tag the release"
+)
+usage='"usage":{"input":1200,"output":340,"cacheRead":48200,"cacheWrite":900,"totalTokens":50640,"cost":{"input":0.006,"output":0.0051,"cacheRead":0.0241,"cacheWrite":0.0056,"total":0.0408},"cttl":{"ephemeral1h":900}}'
+model='"api":"anthropic-messages","provider":"anthropic","model":"claude-opus-5-5"'
+runtime='"runtime":{"version":"0.70.0"}'
+
+# The to-do list with the first `$1` tasks completed and the next one active.
+phases() {
+  local finished=$1 out="" i status
+  for i in "${!tasks[@]}"; do
+    if [ "$i" -lt "$finished" ]; then status=completed
+    elif [ "$i" -eq "$finished" ]; then status=in_progress
+    else status=pending
+    fi
+    out+="${out:+,}{\"content\":\"${tasks[i]}\",\"status\":\"$status\"}"
+  done
+  printf '[{"name":"build","tasks":[%s]}]' "$out"
+}
+
+trap 'exit 0' INT TERM
+n=0
+while :; do
+  n=$((n + 1))
+  id=f$n
+  parent=f$((n - 1))
+  stamp=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+  ms=$(($(date +%s) * 1000))
+  head="{\"type\":\"message\",\"id\":\"$id\",\"parentId\":\"$parent\",\"timestamp\":\"$stamp\",$runtime"
+  if [ $((n % 2)) -eq 1 ]; then
+    case $(((n / 2) % 3)) in
+      0) name=read; args='{"path":"src/lib/lanes.luau"}' ;;
+      1) name=edit; args='{"path":"lanes.css","edits":[{"find":"gap: 8px","replace":"gap: 12px"}]}' ;;
+      *) name=bash; args='{"command":"luau tests/view_agents.test.luau"}' ;;
+    esac
+    printf '%s,"message":{"role":"assistant","content":[{"type":"toolCall","id":"call_%s","name":"%s","arguments":%s}],%s,%s,"stopReason":"toolUse","timestamp":%s}}\n' \
+      "$head" "$id" "$name" "$args" "$model" "$usage" "$ms" >>"$file"
+  else
+    step=$(((n / 2) % ${#tasks[@]}))
+    printf '%s,"message":{"role":"toolResult","toolCallId":"call_%s","toolName":"todo","content":[{"type":"text","text":"Updated the to-do list."}],"details":{"op":"done","phases":%s,"storage":"memory"},"isError":false,"timestamp":%s}}\n' \
+      "$head" "$id" "$(phases "$step")" "$ms" >>"$file"
+  fi
+  sleep 0.5
+done

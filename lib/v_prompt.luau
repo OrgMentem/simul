@@ -1,0 +1,264 @@
+--!strict
+-- The turn's prompt above the response (user, 2026-11-07: "default the card
+-- content scrollback starts at the response/work, but the user can scroll up
+-- to see their prompt chat-style"; 2026-11-13: "peek uses old scroll up
+-- behaviour when response is approx one screen height, else peek is a few
+-- lines truncated, tap to expand (like thinking)"). The open card's text
+-- scroller (`body`: the working stream or a finished card's message;
+-- `scroll`: a dialog's message, question and rows) starts with the prompt as
+-- a chat bubble on the right, `you · 7m ago` under it. Two shapes:
+--
+--   about a box   the response (and a dialog's rows) is at most LONG_LINES
+--                 lines: the roster scrolls the text box to its end when the
+--                 card opens (Prompt.peek), so the response shows whole and
+--                 the bubble's foot peeks in at the top edge, one scroll up.
+--   longer        the bubble is cut to CLAMP_LINES lines, a chevron under
+--                 it, and nothing scrolls: the card opens at its top. A tap
+--                 on the bubble opens it whole, another cuts it again
+--                 (`stream-toggle=<pane>:p<turn>`, as a thought opens).
+--
+-- No `reveal`: a "start" reveal aligns its target in every scrollable
+-- ancestor, so an anchor in the card scrolled the lane as well and jammed
+-- the open card at the lane's top (0.100.5-0.101.3). A `scroll` op to
+-- "end" moves the one scroller it names (sandbox, Tern 0.9.18, 2026-11-13).
+-- The working stream is the exception: Tern's scroller holds it at its
+-- newest item (lib/v_card.luau), so it draws the bubble and asks for no
+-- scroll. Once the user answered an omp `ask` form in the turn, the bubble
+-- shows their newest answers instead, laid out as omp's own result: that is
+-- the last thing they said. A question they cancelled shows as that, so the
+-- agent's text that asked it does not read as a question that failed to load.
+
+local C = require("./contracts")
+local Code = require("./code")
+local U = require("./ui")
+local Model = require("./model")
+local Transcript = require("./transcript")
+local Images = require("./images")
+
+local Prompt = {}
+
+-- A response this many lines or fewer counts as about one text box: the
+-- phone's box shows about 16 to 21 lines, the Mac's 17 to 19. Lines are
+-- counted at the phone's width (LINE_CHARS), so a Mac card, wider, is
+-- shorter than counted and never loses its first line to the scroll.
+Prompt.LONG_LINES = 16
+-- The cut bubble's lines (cards.css `.ar-prompt.is-cut`), at the bubble's
+-- width on the phone (BUBBLE_CHARS).
+Prompt.CLAMP_LINES = 3
+local LINE_CHARS = 48
+local BUBBLE_CHARS = 40
+
+-- The lines a text takes at `width` characters a line (the phone's
+-- LINE_CHARS when nil): each of its lines wraps, and an empty line (a
+-- paragraph's gap) counts half. lib/v_card.luau counts earlier replies too.
+-- A reference definition draws nothing, nor does the gap after it, so
+-- neither counts. A fence's lines are code, never definitions: a line that
+-- starts with three backticks or tildes opens or closes one (near enough
+-- for a count).
+function Prompt.text_lines(text: string, width: number?): number
+	local w = width or LINE_CHARS
+	local n = 0
+	local definition = Code.definitions()
+	local after_definition, in_fence = false, false
+	for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
+		local len = utf8.len(line) or #line
+		local fence = string.find(line, "^%s*```") ~= nil or string.find(line, "^%s*~~~") ~= nil
+		if fence then
+			in_fence = not in_fence
+			definition(line, true)
+		end
+		if not fence and not in_fence and definition(line) then
+			after_definition = true
+		elseif len == 0 and after_definition and not in_fence then
+			after_definition = true
+		else
+			after_definition = false
+			n += if len == 0 then 0.5 else math.ceil(len / w)
+		end
+	end
+	return n
+end
+local text_lines = Prompt.text_lines
+
+-- The lines a list of nodes takes at `width` characters a line: their
+-- texts, and two lines for each button (a dialog's row, a quick reply) and
+-- field. The fence's own lines stand for the native code head.
+local function lines_of(nodes: { any }, width: number): number
+	local n = 0
+	for _, node in nodes do
+		if type(node) == "table" and type(node.p) == "table" then
+			local p = node.p
+			if type(p.text) == "string" and p.text ~= "" then
+				n += text_lines(p.text, width)
+			end
+			if p.tag == "button" or node.k == "button" or node.k == "editor" or node.k == "input" then
+				n += 2
+			end
+			if node.c ~= nil then
+				n += lines_of(node.c, width)
+			end
+		end
+	end
+	return n
+end
+
+-- Which scroller of each pane is to open at its end in the render under
+-- way: a roster calls Prompt.begin before its render and Prompt.peek right
+-- after it, in the same call, so two rosters never see each other's. What
+-- was scrolled lives on each roster (`view_state.prompt_shown`).
+local where: { [number]: string } = {}
+
+function Prompt.begin()
+	where = {}
+end
+
+local function ago(ctx: C.ViewCtx, at: number?): string
+	return if at == nil then "" else " · " .. Model.age(math.max(0, ctx.now - at), true)
+end
+
+-- The answers to the turn's newest `ask`, laid out as omp's own result
+-- shows them: each question over its answer with a check (a multi-select's
+-- labels joined with ", ", typed text as `Other: …`, a textarea's lines as
+-- written), `(no answer)` for a field left empty, and omp's note when its
+-- timeout submitted the form's preselected values instead of the user.
+local function answers_bubble(ctx: C.ViewCtx, answers: { C.Answer }, at: number?, timed_out: boolean): any
+	local rows: { any } = {}
+	for i, one in answers do
+		local given = string.find(one.answer, "%S") ~= nil
+		table.insert(rows, U.div("ar-ans", {
+			U.text("ar-ans-q", string.gsub(one.question, "%s+", " "), "q"),
+			if given
+				then U.div("ar-ans-a", { U.icon("check"), U.text("ar-ans-t", one.answer, "t") }, "a")
+				else U.text("ar-ans-a is-none", "(No answer)", "a"),
+		}, "a" .. i))
+	end
+	if timed_out then
+		table.insert(rows, U.text("ar-ans-note", "omp chose the preset answers", "note"))
+	end
+	return U.div("ar-prompt is-answers" .. (if timed_out then " is-timed-out" else ""), {
+		U.div("ar-prompt-b", rows, "b"),
+		U.text("ar-prompt-meta", (if timed_out then "Timed out" else "You answered") .. ago(ctx, at), "meta"),
+	}, "p-prompt")
+end
+
+-- The user cancelled the turn's newest `ask` (omp's Esc or the card's
+-- Cancel): the agent got no answer, so its text above may still ask for one
+-- (2026-11-27, SWITCH: "why isnt the question loading (i saw it before)?").
+-- `minus`, as a cancelled call in the stream (lib/v_stream.luau).
+local function cancelled_bubble(ctx: C.ViewCtx, at: number?): any
+	return U.div("ar-prompt is-cancelled", {
+		U.div("ar-prompt-b", {
+			U.div("ar-ans-a is-none", { U.icon("minus"), U.text("ar-ans-t", "Question cancelled", "t") }, "a"),
+		}, "b"),
+		U.text("ar-prompt-meta", "You" .. ago(ctx, at), "meta"),
+	}, "p-prompt")
+end
+
+-- Card.member: the open card's `body` or `scroll` child, before it is wrapped.
+function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
+	local detail = ctx.detail
+	if detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
+		return
+	end
+	local stream = detail.stream
+	local answers = stream.answers
+	local kids = child.c or {}
+	local long = lines_of(kids, LINE_CHARS) > Prompt.LONG_LINES
+	local bubble: any
+	local id = "p" .. tostring(stream.answers_at or stream.started or 0)
+	local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
+	local cuttable: boolean
+	local thumbs_node: any = nil
+	if stream.answers_cancelled == true then
+		bubble = cancelled_bubble(ctx, stream.answers_at)
+		cuttable = false
+	elseif answers ~= nil and #answers > 0 then
+		bubble = answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true)
+		cuttable = long and lines_of(bubble.c[1].c, BUBBLE_CHARS) > Prompt.CLAMP_LINES
+	else
+		local prompt = stream.prompt
+		if prompt == nil or string.find(prompt, "%S") == nil then
+			return
+		end
+		local clipped = U.clipped(prompt, C.LIMIT.prompt)
+		-- Agent prompts name their sender and omit the transport metadata.
+		local irc = stream.start_irc
+		local from: string?
+		if irc ~= nil then
+			from = irc.label or ("Agent " .. irc.from)
+		else
+			local envelope = Transcript.envelope(prompt)
+			if envelope ~= nil then
+				from = if string.find(envelope.from_title, "%S") then envelope.from_title else "Pane " .. envelope.from_pane
+				prompt = Transcript.message_body(prompt) or ""
+			else
+				from = Transcript.prefix(prompt)
+				if from ~= nil then prompt = string.gsub(prompt, "^%s*%[[^%]\n]+ session%]%s*", "", 1) end
+			end
+		end
+		-- The images it names show as thumbnails over the bubble, in place of
+		-- their `@` paths (lib/images.luau).
+		local thumbs: any
+		if irc == nil then
+			local text: string
+			thumbs, text = Images.sent(ctx, prompt)
+			prompt = if thumbs ~= nil then (string.match(text, "^%s*(.-)%s*$") or text) else text
+		end
+		cuttable = long and text_lines(prompt, BUBBLE_CHARS) > Prompt.CLAMP_LINES
+		bubble = U.div("ar-prompt" .. (if from ~= nil then " is-agent" else ""), {
+			U.div("ar-prompt-b" .. (if string.find(prompt, "%S") == nil then " is-empty" else ""), {
+				U.md(prompt, "md", agent.cwd, clipped or (cuttable and not opened) or thumbs ~= nil),
+			}, "b"),
+			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
+		}, "p-prompt")
+		thumbs_node = thumbs
+	end
+	-- A long response: a bubble of more than CLAMP_LINES lines is cut, and a
+	-- tap opens or cuts it; a chevron after its time says which.
+	if cuttable then
+		bubble.p.class ..= if opened then " is-cuttable is-open" else " is-cuttable is-cut"
+		bubble.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
+		local meta = bubble.c[2]
+		bubble.c[2] = U.el("span", { class = meta.p.class, key = "meta" }, {
+			U.text("ar-prompt-when", meta.p.text, "t"),
+			U.icon(if opened then "chev" else "chev-r"),
+		})
+	end
+	if thumbs_node ~= nil then
+		table.insert(bubble.c, 1, thumbs_node)
+	end
+	table.insert(kids, 1, bubble)
+	child.c = kids
+	-- About a box of response opens at its end, the prompt one scroll up.
+	-- The working stream keeps to its end itself (lib/v_card.luau).
+	if not long and string.find(child.p.class, "ar-s-body", 1, true) == nil then
+		where[agent.pane] = child.p.key
+	end
+end
+
+-- After the roster's render: the dot path of the open card's text box to
+-- scroll to its end when the card opened, its turn or lane changed, its box
+-- moved to another place in the agents view (a crew that formed, broke up
+-- or changed lanes: Tern's node is new; the projects view draws no crew, and
+-- its paths cost a layout), the view changed or the window resized (the
+-- roster clears `shown`), and the key to keep as `shown`. A box's place is
+-- its card's path and a crew member's key (Card.box_key): a card's own
+-- `body` and `scroll` can swap within one turn (a dialog that loads), and
+-- that keeps the one peek. Only a box this render marked counts; a card
+-- without one (no prompt, a long response, held closed by a lane move)
+-- keeps nothing.
+function Prompt.peek(ctx: C.ViewCtx, agent: C.Agent?, shown: string?, path_of: (C.Agent) -> string): (string?, string?)
+	local detail = ctx.detail
+	local box = if agent ~= nil then where[agent.pane] else nil
+	if agent == nil or box == nil or detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
+		return nil, nil
+	end
+	local place = if ctx.ui.view == "agents" then path_of(agent) .. (if box == "body" or box == "scroll" then "" else "." .. box) else nil
+	local key = table.concat({ tostring(agent.pane), agent.lane, tostring(detail.stream.started or 0), tostring(detail.stream.answers_at or 0), ctx.ui.view, place or "" }, ":")
+	if key == shown then
+		return nil, shown
+	end
+	return path_of(agent) .. "." .. box .. ".inner", key
+end
+
+return Prompt

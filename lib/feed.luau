@@ -1,0 +1,688 @@
+--!strict
+-- Schema 1 of omp/FEED.md. No runtime work occurs until an injected reader polls.
+local C = require("./contracts")
+local Steps = require("./steps")
+local Subagents = require("./subagents")
+local Progress = require("./progress")
+local Feed = {}
+
+export type Value = { [string]: any }
+export type IO = {
+	read: (string, number) -> string,
+	decode: (string) -> any,
+	run: ({ string }, { timeout_ms: number }, (any) -> ()) -> (),
+	dir: string,
+	load_liveness: (() -> any)?,
+	save_liveness: ((any) -> ())?,
+}
+
+type Entry = {
+	good: Value?, key: string?, writer: string?,
+	attempt: number?, candidate: Value?, active: boolean, generation: number,
+	checked: number?, alive_at: number?, live: boolean?,
+}
+
+local function number(value: any): boolean
+	return type(value) == "number" and value == value and value >= 0 and value < math.huge
+end
+
+local function integer(value: any): boolean
+	return number(value) and value % 1 == 0
+end
+
+local function text(value: any): boolean
+	return type(value) == "string"
+end
+
+local function optional(value: any, valid: (any) -> boolean): boolean
+	return value == nil or valid(value)
+end
+
+local function boolean(value: any): boolean
+	return type(value) == "boolean"
+end
+
+function Feed.message_id(value: any): boolean
+	return text(value) and #value <= 64 and string.match(value, "^[A-Za-z0-9_-]+$") ~= nil
+end
+
+function Feed.prompt_env(value: any): boolean
+	return type(value) == "table" and Feed.message_id(value.id)
+		and integer(value.from_pane) and value.from_pane > 0 and text(value.from_title)
+		and boolean(value.expects_reply) and optional(value.reply_to, Feed.message_id)
+end
+
+function Feed.hand(value: any): boolean
+	return type(value) == "table" and integer(value.to) and value.to > 0 and number(value.at)
+		and optional(value.id, Feed.message_id) and optional(value.expects_reply, boolean)
+		and optional(value.reply_to, Feed.message_id) and optional(value.delivered, boolean)
+end
+
+local function array(value: any, maximum: number, valid: (any) -> boolean): boolean
+	if type(value) ~= "table" or #value > maximum then return false end
+	local count = 0
+	for key, item in value do
+		if not integer(key) or key < 1 or key > #value or not valid(item) then return false end
+		count += 1
+	end
+	return count == #value
+end
+
+local function tool(value: any): boolean
+	return type(value) == "table" and text(value.name)
+		and optional(value.target, text) and optional(value.id, text) and optional(value.full, text)
+		and boolean(value.failed) and optional(value.started_at, number) and optional(value.ended_at, number)
+end
+
+local function tally(value: any): boolean
+	return type(value) == "table" and text(value.name) and value.name ~= ""
+		and value.name == string.lower(value.name) and value.name ~= "todo" and value.name ~= "ask"
+		and integer(value.n) and value.n > 0
+end
+
+local function work(value: any): boolean
+	if type(value) ~= "table" or not array(value.kinds, 32, tally)
+		or not integer(value.calls) or not integer(value.failed) or not integer(value.thoughts)
+		or value.failed > value.calls then return false end
+	local seen: { [string]: boolean } = {}
+	local calls = 0
+	for _, kind in value.kinds do
+		if seen[kind.name] then return false end
+		seen[kind.name] = true
+		calls += kind.n
+	end
+	return calls == value.calls
+end
+
+local function bounded(value: any, maximum: number): boolean
+	if not text(value) then return false end
+	local length = utf8.len(value)
+	return length ~= nil and length <= maximum
+end
+
+local function answer(value: any): boolean
+	return type(value) == "table" and bounded(value.question, C.LIMIT.question) and bounded(value.answer, C.LIMIT.answer_text)
+end
+
+local function stream_item(value: any): boolean
+	if type(value) ~= "table" then return false end
+	if value.k ~= "text" and value.k ~= "think" and value.k ~= "call" then return false end
+	if value.k == "text" and not text(value.text) then return false end
+	if value.k == "think" and not bounded(value.title, C.LIMIT.stream_title) then return false end
+	if value.k == "call" and (not bounded(value.name, C.LIMIT.tool) or value.name == ""
+		or string.lower(value.name) == "todo" or string.lower(value.name) == "ask") then return false end
+	return (value.text == nil or bounded(value.text, if value.k == "think" then C.LIMIT.stream_think else C.LIMIT.stream_text))
+		and (value.title == nil or bounded(value.title, C.LIMIT.stream_title))
+		and optional(value.id, text) and optional(value.name, text)
+		and (value.target == nil or bounded(value.target, C.LIMIT.tool))
+		and (value.full == nil or bounded(value.full, C.LIMIT.tool_full))
+		and (value.out == nil or bounded(value.out, C.LIMIT.call_out))
+		and optional(value.failed, boolean) and optional(value.started, number) and optional(value.ended, number)
+end
+
+-- What came before a later reply: omp's kinds of hidden message (Contracts.AFTER).
+local function kinds(value: any): boolean
+	return array(value, C.LIMIT.after_kinds, function(kind: any): boolean
+		return bounded(kind, C.LIMIT.after_kind) and kind ~= ""
+	end)
+end
+
+-- An earlier complete reply of the turn: the end of its text (`tail`, nil when
+-- it wrote none or the size guard dropped it) and its whole length.
+local function reply(value: any): boolean
+	return type(value) == "table" and integer(value.chars)
+		and (value.tail == nil or bounded(value.tail, C.LIMIT.reply_tail))
+		and (value.after == nil or kinds(value.after))
+end
+
+local function job(value: any): boolean
+	if type(value) ~= "table" or not text(value.id) or value.id == ""
+		or not bounded(value.label, C.LIMIT.tool) or not optional(value.kind, text)
+		or (value.command ~= nil and not bounded(value.command, C.LIMIT.tool_full))
+		or (value.caption ~= nil and not bounded(value.caption, C.LIMIT.call_out))
+		or not optional(value.started, number) or not optional(value.ended, number) then return false end
+	return value.status == "running" or value.status == "completed" or value.status == "failed" or value.status == "cancelled"
+end
+
+-- A slash command omp's catalog lists: its name as omp writes it (no leading
+-- slash, at most 64 bytes) and its source ("extension", "skill" or "prompt").
+-- At most 200 rows (the writer's own cap).
+local function command_name(value: any): boolean
+	return text(value) and #value >= 1 and #value <= 64 and string.match(value, "^[%w][%w%-_:%.]*$") ~= nil
+end
+
+local function command(value: any): boolean
+	return type(value) == "table" and command_name(value.name) and bounded(value.source, 64) and value.source ~= ""
+end
+
+local function task(value: any): boolean
+	return type(value) == "table" and text(value.content) and text(value.status) and optional(value.blocker, text)
+end
+
+local function phase(value: any): boolean
+	return type(value) == "table" and text(value.name) and array(value.tasks, 100, task)
+end
+
+local function subagent(value: any): boolean
+	if type(value) ~= "table" then return false end
+	if value.state ~= "starting" and value.state ~= "running" and value.state ~= "done" then return false end
+	if not (optional(value.id, text) and optional(value.name, text) and optional(value.path, text)
+		and optional(value.file, text) and optional(value.agent, text) and optional(value.invocation, text)
+		and optional(value.parent_id, text) and optional(value.depth, integer) and optional(value.task, text)
+		and optional(value.spawned_at, number) and optional(value.started_at, number)
+		and optional(value.ended_at, number) and optional(value.updated_at, number)) then return false end
+	local t = value.tool
+	return t == nil or (type(t) == "table" and text(t.name) and optional(t.target, text))
+end
+
+-- omp's model roles as a feed carries them (`roles`: role -> selector), or
+-- nil for anything else.
+function Feed.roles(value: any): { [string]: string }?
+	if type(value) ~= "table" then return nil end
+	local out: { [string]: string } = {}
+	local n = 0
+	for role, model in value do
+		if type(role) == "string" and type(model) == "string" and string.find(model, "%S") ~= nil and #model <= 200 then
+			n += 1
+			if n > 16 then return nil end
+			out[role] = model
+		end
+	end
+	return out
+end
+
+-- omp's Ctrl+P role order as a feed carries it (`cycle`, its `cycleOrder`),
+-- or nil for anything else.
+function Feed.cycle(value: any): { string }?
+	if type(value) ~= "table" or #value == 0 or #value > 16 then return nil end
+	local out: { string } = {}
+	for _, name in value do
+		if type(name) ~= "string" or string.match(name, "^[%w_%-]+$") == nil then return nil end
+		table.insert(out, name)
+	end
+	return out
+end
+
+function Feed.session_id(path: string): string?
+	local id = string.match(path, "_([^_/]+)%.jsonl$")
+	return if id and string.match(id, "^[A-Za-z0-9._%-]+$") then id else nil
+end
+
+-- The open ask's form file (FEED.md §4.10): at most this many bytes.
+Feed.ASK_BYTES = 262144
+
+-- The feed's `ask_file` ({ call, bytes, cell }), or nil when it is absent or
+-- bad. `cell`: the `eval` cell's call that made the ask, the only call of it
+-- the transcript holds.
+function Feed.ask_file(raw: any): { call: string, bytes: number, cell: string? }?
+	local function call_id(id: any): boolean
+		return type(id) == "string" and #id > 0 and #id <= 200 and string.find(id, "%c") == nil
+	end
+	if type(raw) ~= "table" or not call_id(raw.call) or (raw.cell ~= nil and not call_id(raw.cell))
+		or not integer(raw.bytes) or raw.bytes <= 0 or raw.bytes > Feed.ASK_BYTES then return nil end
+	return { call = raw.call, bytes = raw.bytes, cell = raw.cell }
+end
+
+-- Reject the entire payload rather than letting malformed nested values reach consumers.
+function Feed.validate(value: any, path: string): Value?
+	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed" then return nil end
+	local id = Feed.session_id(path)
+	if id == nil or value.session_id ~= id or value.session_file ~= path then return nil end
+	if not (integer(value.pid) and value.pid > 0 and number(value.bound_at)
+		and number(value.updated_at) and integer(value.seq) and integer(value.rev)
+		and number(value.heartbeat_s) and value.heartbeat_s > 0
+		and optional(value.changed_at, number) and optional(value.written_at, number)
+		and optional(value.cwd, text) and optional(value.omp_version, text)) then return nil end
+	if value.state ~= "working" and value.state ~= "idle" and value.state ~= "waiting-for-input" then return nil end
+	if not (number(value.state_since) and boolean(value.compacting) and boolean(value.retrying)) then return nil end
+	local wait = value.wait
+	if wait ~= nil and (type(wait) ~= "table" or not text(wait.label) or not number(wait.since)
+		or (wait.kind ~= "ask" and wait.kind ~= "approval" and wait.kind ~= "plan_review")) then return nil end
+	local run, step = value.run, value.step
+	if type(run) ~= "table" or not boolean(run.will_continue)
+		or not optional(run.started_at, number) or not optional(run.ended_at, number) then return nil end
+	if type(step) ~= "table" or not optional(step.index, integer)
+		or not optional(step.started_at, number) or not optional(step.ended_at, number) then return nil end
+	local turn = value.turn
+	if type(turn) ~= "table" or not boolean(turn.working) or not optional(turn.started_at, number)
+		or not optional(turn.prompt_from, text) or not optional(turn.say, text)
+		or not optional(turn.prompt_env, Feed.prompt_env) or not optional(turn.start_env, Feed.prompt_env)
+		or not optional(turn.work, work) or not optional(turn.task, Feed.message_id)
+		or not optional(turn.re_question, boolean) then return nil end
+	if turn.start_irc ~= nil and (C.read_start_irc(turn.start_irc) == nil or turn.start_env ~= nil or turn.started_at == nil) then return nil end
+	if (turn.prompt ~= nil and not bounded(turn.prompt, C.LIMIT.prompt))
+		or (turn.answers ~= nil and not array(turn.answers, C.LIMIT.answered, answer))
+		or not optional(turn.answers_at, number) or not optional(turn.answers_timed_out, boolean)
+		or not optional(turn.answers_cancelled, boolean)
+		or (turn.items ~= nil and not array(turn.items, C.LIMIT.stream_items, stream_item))
+		or not optional(turn.items_omitted, integer) or not optional(turn.items_whole, boolean) then return nil end
+	if value.jobs ~= nil and not array(value.jobs, C.LIMIT.jobs, job) then return nil end
+	-- Slash commands are additive schema-1 detail: a bad value reads as absent,
+	-- it never rejects the feed (the rest of the payload is still sound).
+	if value.commands ~= nil and not array(value.commands, 200, command) then value.commands = nil end
+	if value.compaction ~= nil then value.compaction = require("./cold").compaction(value.compaction) end
+	if value.restore ~= nil then value.restore = require("./cold").restore(value.restore) end
+	value.sphere_policy = C.read_sphere_policy(value.sphere_policy)
+	-- omp's settings, keys and model prices this omp holds (FEED.md §4.9): bad reads as absent.
+	value.idle_compaction = require("./idle").read(value.idle_compaction)
+	value.roles = Feed.roles(value.roles)
+	-- This omp's own selectors where they differ from `roles`; nil from
+	-- writers before 0.270.0.
+	value.role_overrides = Feed.roles(value.role_overrides)
+	value.cycle = Feed.cycle(value.cycle)
+	value.keys = if type(value.keys) == "table" then require("./omp_keys").read(value.keys) else nil
+	if type(value.models) ~= "table" then value.models = nil end
+	if type(value.model) ~= "string" or string.match(value.model, "^[%w%._~/%-]+/[^%s%c]+$") == nil then value.model = nil end
+	-- The display role and the raw marker after a primary restore (FEED.md).
+	if type(value.model_role) ~= "string" or string.match(value.model_role, "^[%w_%-]+$") == nil or #value.model_role > 40 then value.model_role = nil end
+	if value.cycle_role ~= "fallback" then value.cycle_role = nil end
+	if type(value.effort) ~= "string" or string.match(value.effort, "^[%w_%-]+$") == nil or #value.effort > 20 then value.effort = nil end
+	-- What the session is set to ("auto" or a level); nil from writers before 0.272.0.
+	if type(value.effort_configured) ~= "string" or string.match(value.effort_configured, "^[%w_%-]+$") == nil or #value.effort_configured > 20 then value.effort_configured = nil end
+	if turn.hands ~= nil and not array(turn.hands, 4096, Feed.hand) then return nil end
+	if turn.steers ~= nil and not array(turn.steers, C.LIMIT.steers, Feed.prompt_env) then return nil end
+	local last = turn.last
+	if last ~= nil then
+		if type(last) ~= "table" or not optional(last.id, text) or not number(last.at)
+			or not optional(last.text, text) or not optional(last.final_tail, text)
+			or not integer(last.final_chars) then return nil end
+		if last.stop ~= "stop" and last.stop ~= "length" and last.stop ~= "error" and last.stop ~= "aborted" then return nil end
+		if last.after ~= nil and not kinds(last.after) then return nil end
+	end
+	if turn.replies ~= nil and not array(turn.replies, C.LIMIT.replies, reply) then return nil end
+	local dialog = value.dialog
+	if dialog ~= nil and (type(dialog) ~= "table" or not text(dialog.question)
+		or not array(dialog.options, 8, text)) then return nil end
+	-- The open ask's form file is additive detail: a bad value reads as absent.
+	value.ask_file = Feed.ask_file(value.ask_file)
+	if not optional(value.tool, tool) or not array(value.tools, 8, tool) or not optional(value.tools_full_omitted, boolean) then return nil end
+	local todo = value.todo
+	if todo ~= nil then
+		if type(todo) ~= "table" or not number(todo.at) or not boolean(todo.phases_omitted)
+			or not array(todo.blocked, 8, text) then return nil end
+		local p = todo.progress
+		if type(p) ~= "table" or not integer(p.done) or not integer(p.total)
+			or not optional(p.phase, text) or not optional(p.phase_i, integer)
+			or not optional(p.phase_n, integer) or not optional(p.current, text) then return nil end
+		if todo.phases ~= nil then
+			if not array(todo.phases, 100, phase) then return nil end
+			local tasks = 0
+			for _, item in todo.phases do tasks += #item.tasks end
+			if tasks > 100 then return nil end
+		end
+	end
+	local usage = value.usage
+	if usage ~= nil and (type(usage) ~= "table" or not number(usage.at) or not number(usage.total)
+		or not optional(usage.provider, text) or not optional(usage.model, text)
+		or not optional(usage.input, number) or not optional(usage.output, number)
+		or not optional(usage.cache_read, number) or not optional(usage.cache_write, number)
+		or not optional(usage.cost, number) or not optional(usage.stop, text)) then return nil end
+	local cache = value.cache
+	if cache ~= nil then
+		if type(cache) ~= "table" or not number(cache.at) or not optional(cache.provider, text)
+			or not optional(cache.model, text) then return nil end
+		if cache.ttl_measured ~= nil and cache.ttl_measured ~= 300 and cache.ttl_measured ~= 3600 then return nil end
+		if cache.ttl_requested ~= nil and cache.ttl_requested ~= 300 and cache.ttl_requested ~= 3600
+			and cache.ttl_requested ~= 86400 then return nil end
+		if cache.reset ~= nil and cache.reset ~= "compaction" and cache.reset ~= "model" and cache.reset ~= "miss" then return nil end
+	end
+	local context = value.context
+	if context ~= nil and (type(context) ~= "table" or not optional(context.tokens, number)
+		or not optional(context.window, number) or not optional(context.percent, number)
+		or (context.percent ~= nil and context.percent > 100)
+		or (context.thresholds ~= nil and C.read_context_thresholds(context.thresholds) == nil)) then return nil end
+	if not array(value.subagents, 16, subagent) then return nil end
+	return value
+end
+
+function Feed.identity(value: Value): string
+	return tostring(value.pid) .. ":" .. tostring(value.bound_at) .. ":" .. tostring(value.rev)
+end
+
+-- A feed is fresh for 1.5 heartbeats: the writer's 60 s heartbeat lands late
+-- by a timer's slack and the reader's poll tick, and a boundary at 60 s made a
+-- quiet working agent (one long tool call) lose its feed for a tick each
+-- minute (user, 2026-11-07: "i still see the history disappear").
+Feed.FRESH_S = 90
+-- A pid check's answer holds this long; the next check starts at 60 s, so its
+-- answer lands before the last one expires.
+Feed.LIVE_S = 90
+
+function Feed.fresh(value: any, now: number): boolean
+	return type(value) == "table" and number(value.updated_at)
+		and value.updated_at <= now + 1 and now - value.updated_at < Feed.FRESH_S
+end
+
+function Feed.obs(value: Value): any
+	local cache = value.cache
+	return if cache then { at = cache.at, ttl = cache.ttl_measured, provider = cache.provider,
+		model = cache.model, reset = cache.reset } else nil
+end
+
+-- A to-do list every task of which closed before this turn's prompt belongs
+-- to an earlier turn (Progress.closed).
+function Feed.stale_todo(value: Value): boolean
+	local todo, started = value.todo, value.turn.started_at
+	return todo ~= nil and started ~= nil and type(todo.at) == "number" and todo.at < started and Progress.closed(todo.progress)
+end
+
+function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFacts
+	local last = value.turn.last
+	local todo = if value.todo ~= nil and not Feed.stale_todo(value) then value.todo else nil
+	local step = Steps.facts(value.turn.items)
+	-- A running `wait` names nothing it waits for: the card names what can wake it.
+	if value.tool ~= nil and string.lower(value.tool.name) == "wait" then
+		step = step or {}
+		local subs = if value.subagents ~= nil then Subagents.feed_rows(value) else nil
+		;(step :: C.Step).waits = Steps.waits(subs, value.jobs, value.turn.hands, (step :: C.Step).since)
+	end
+	-- A writer that folds another agent's steer into the running turn always
+	-- sends `turn.steers` and names the prompt that began the turn in
+	-- `start_env` (absent: you began it, so nothing is carried over from
+	-- earlier facts); its `prompt_env` is the newest envelope the turn took,
+	-- for older readers. An older writer starts a turn at every prompt, so its
+	-- `prompt_env` began the turn (omp/FEED.md §4.3).
+	local steers = value.turn.steers
+	local start_irc = C.read_start_irc(value.turn.start_irc)
+	local facts: C.TurnFacts = {
+		at = now, turn = if last then last.id else nil, turn_at = if last then last.at else nil,
+		text = if last then last.text else nil, progress = if todo then todo.progress else nil,
+		tool = value.tool, step = step, handoffs = value.turn.hands, turn_started = value.turn.started_at,
+		prompt_from = value.turn.prompt_from, start_irc = start_irc,
+		prompt_env = if start_irc ~= nil then nil elseif steers ~= nil then value.turn.start_env else value.turn.prompt_env,
+		steers = if steers ~= nil and #steers > 0 then steers else nil, dialog = value.dialog, feed = value,
+		omp_session = value.session_id, lineage = C.read_lineage(value.lineage), task = value.turn.task,
+		re_question = value.turn.re_question,
+	}
+	if value.turn.hands == nil and previous and previous.turn_started == facts.turn_started then
+		facts.handoffs = previous.handoffs
+	end
+	if start_irc == nil and steers == nil and facts.prompt_env == nil and previous and previous.turn_started == facts.turn_started then
+		facts.prompt_env = previous.prompt_env
+	end
+	if previous and facts.turn == previous.turn then facts.reason = previous.reason end
+	return facts
+end
+
+-- A token count the way omp writes its context window (pi-utils formatNumber):
+-- "999", "1.5K", "200K", "1M", "1.5M". The feed sends the bare number
+-- (1000000), which ran wide on the context line (user, 2026-11-06: "the
+-- total size should be fewer chars, ie 1M"). Unlike formatNumber, a count
+-- that would round to 1000 of one unit reads in the next: 999,600 is 1M,
+-- not 1000K.
+function Feed.compact(n: number): string
+	local function trim1(x: number): string
+		local s = string.format("%.1f", x)
+		return if string.sub(s, -2) == ".0" then string.sub(s, 1, -3) else s
+	end
+	if n < 999.5 then return tostring(math.floor(n + 0.5)) end
+	if n < 1e4 then return trim1(n / 1e3) .. "K" end
+	if n < 999.5e3 then return tostring(math.floor(n / 1e3 + 0.5)) .. "K" end
+	if n < 1e7 then return trim1(n / 1e6) .. "M" end
+	if n < 999.5e6 then return tostring(math.floor(n / 1e6 + 0.5)) .. "M" end
+	return trim1(n / 1e9) .. "B"
+end
+
+function Feed.context(value: any, now: number): { value: number, label: string?, total: string?, thresholds: C.ContextThresholds? }?
+	if not Feed.fresh(value, now) or type(value.context) ~= "table" then return nil end
+	local context = value.context
+	if not number(context.percent) then return nil end
+	return { value = math.clamp(context.percent / 100, 0, 1),
+		label = if number(context.tokens) then tostring(context.tokens) else nil,
+		total = if number(context.window) and context.window > 0 then Feed.compact(context.window) else nil,
+		thresholds = C.read_context_thresholds(context.thresholds) }
+end
+
+function Feed.state(value: any, reported: string?, now: number): string
+	if reported ~= nil and reported ~= "" and reported ~= "unknown" and reported ~= "unreported" then return reported end
+	if Feed.fresh(value, now) then
+		if value.state == "waiting-for-input" then return "waiting_input" end
+		if value.state == "working" or value.state == "idle" then return value.state end
+	end
+	return reported or "unknown"
+end
+
+-- Tern's `working` that omp never began. Tern lists an agent as working from
+-- the moment it hands omp a prompt until omp ends a turn, so a prompt omp
+-- refuses before any turn starts leaves the agent working in Tern's list for
+-- good (the user's live Tern, 2026-11-14: omp's OAuth refresh got a 403 at
+-- 16:12:03 and the pane showed `No API key found for anthropic`; Tern 0.9.20
+-- still listed it as working two hours later, its tab not busy, and the
+-- card sat in the working lane on the last turn's text). omp's feed writes
+-- `working` the moment a turn starts. A fresh feed that has said idle since
+-- before Tern's working began, and was written again UNSTARTED_S or more
+-- after it, shows that no turn started: the agent is idle. A turn that ends
+-- and starts again (`state_since` after the start) and a compaction or retry
+-- keep Tern's word. The start is when this VM first saw the working, so after
+-- a reload the correction waits for the feed's next write.
+--
+-- Tern still lists the agent as working, and an `ask` to a pane that Tern
+-- holds a prompt for is refused (Tern 0.9.10, docs/guide/replying.md: steer and follow-up), so
+-- a reply to it goes through omp's composer (`Feed.unstarted`,
+-- lib/actions.luau).
+Feed.UNSTARTED_S = 30
+type Spell = { from: number, unstarted: boolean }
+local spells: { [number]: Spell } = {}
+
+function Feed.settle(pane: number, value: any, reported: string?, now: number): string
+	if reported ~= "working" then
+		spells[pane] = nil
+		return Feed.state(value, reported, now)
+	end
+	local spell = spells[pane]
+	if spell == nil then
+		spell = { from = now, unstarted = false }
+		spells[pane] = spell
+	end
+	spell.unstarted = Feed.fresh(value, now) and value.state == "idle" and not value.compacting and not value.retrying
+		and number(value.state_since) and value.state_since <= spell.from and value.updated_at >= spell.from + Feed.UNSTARTED_S
+	return if spell.unstarted then "idle" else "working"
+end
+
+-- Whether the last `Feed.settle` of the pane read Tern's `working` as a
+-- prompt omp never began.
+function Feed.unstarted(pane: number): boolean
+	local spell = spells[pane]
+	return spell ~= nil and spell.unstarted
+end
+
+function Feed.new(io: IO)
+	local entries: { [string]: Entry } = {}
+	local reader = {}
+	local restored, restore_ok = false, true
+	local clock = 0
+
+	local function restore(now: number)
+		if restored then return end
+		restored = true
+		if io.load_liveness == nil and io.save_liveness == nil then return end
+		if io.load_liveness == nil or io.save_liveness == nil then restore_ok = false; return end
+		local ok, record = pcall(io.load_liveness)
+		if not ok then restore_ok = false; return end
+		if record == nil then return end
+		if type(record) ~= "table" or record.schema ~= 1 or type(record.sessions) ~= "table" then
+			restore_ok = false
+			return
+		end
+		local count = 0
+		for _ in record.sessions do
+			count += 1
+			if count > 1024 then restore_ok = false; return end
+		end
+		for path, saved in record.sessions do
+			if type(path) ~= "string" or #path > 4096 or Feed.session_id(path) == nil
+				or type(saved) ~= "table" or type(saved.writer) ~= "string" or #saved.writer > 80
+				or not number(saved.checked) or saved.checked > now + 1 or now - saved.checked >= 60 then continue end
+			local pidText, boundText = string.match(saved.writer, "^(%d+):([%d%.]+)$")
+			local pid, bound = tonumber(pidText), tonumber(boundText)
+			if not integer(pid) or pid == 0 or not number(bound) or bound > saved.checked + 1
+				or saved.writer ~= tostring(pid) .. ":" .. tostring(bound) then continue end
+			if saved.live ~= nil or saved.alive_at ~= nil then
+				if not boolean(saved.live) or saved.alive_at ~= saved.checked then continue end
+			end
+			-- Copy only the checkpoint fields; kv values may be read-only.
+			entries[path] = { writer = saved.writer, checked = saved.checked,
+				live = saved.live, alive_at = saved.alive_at, active = false, generation = 0 }
+		end
+	end
+
+	local function checkpoint(): boolean
+		if io.save_liveness == nil then return true end
+		local sessions, count = {}, 0
+		for path, entry in entries do
+			if entry.checked == nil or clock - entry.checked >= 60 then continue end
+			count += 1
+			if count > 1024 or #path > 4096 then return false end
+			-- An answer older than this attempt stays in memory only: a restore
+			-- accepts an answer from its own check.
+			local own = entry.alive_at ~= nil and entry.alive_at == entry.checked
+			sessions[path] = { writer = entry.writer, checked = entry.checked,
+				live = if own then entry.live else nil, alive_at = if own then entry.alive_at else nil }
+		end
+		local ok = pcall(io.save_liveness, { schema = 1, sessions = sessions })
+		return ok
+	end
+
+	local function load(path: string, now: number): Entry
+		local entry = entries[path]
+		if not entry then
+			entry = { active = false, generation = 0 } :: Entry
+			entries[path] = entry
+		end
+		if entry.attempt == now then return entry end
+		entry.attempt, entry.candidate = now, nil
+		local id = Feed.session_id(path)
+		if not id then return entry end
+		local ok, raw = pcall(io.read, io.dir .. "/" .. id .. ".json", 65536)
+		if not ok or type(raw) ~= "string" or #raw > 65536 then return entry end
+		local decoded, value = pcall(io.decode, raw)
+		if not decoded then return entry end
+		value = Feed.validate(value, path)
+		if not value or value.updated_at > now + 1 or now - value.updated_at > 120 then return entry end
+		local old = entry.good
+		if old then
+			if value.bound_at < old.bound_at then return entry end
+			if value.pid == old.pid and value.bound_at == old.bound_at then
+				if value.rev < old.rev or value.seq < old.seq or value.updated_at < old.updated_at then return entry end
+			elseif value.bound_at <= old.bound_at then return entry end
+		end
+		local writer = tostring(value.pid) .. ":" .. tostring(value.bound_at)
+		if old == nil and entry.writer ~= nil and entry.writer ~= writer then
+			local _, boundText = string.match(entry.writer, "^(%d+):([%d%.]+)$")
+			local bound = tonumber(boundText)
+			if bound ~= nil and value.bound_at <= bound then return entry end
+		end
+		if entry.writer ~= writer then
+			entry.writer = writer
+			entry.generation += 1
+			entry.live, entry.alive_at = nil, nil
+		end
+		entry.good, entry.key, entry.candidate = value, Feed.identity(value), value
+		return entry
+	end
+
+	-- How many sessions the reader holds an entry for (the tests read it).
+	function reader:count(): number
+		local count = 0
+		for _ in entries do count += 1 end
+		return count
+	end
+
+	function reader:alive(path: string, now: number): boolean?
+		local entry = entries[path]
+		if not entry or not entry.active or entry.alive_at == nil or now - entry.alive_at >= Feed.LIVE_S then return nil end
+		return entry.live
+	end
+
+	-- The html of ask call `call` of the session whose transcript is `path`,
+	-- from its form file (FEED.md §4.10); nil when the file is missing, holds
+	-- another call, or does not read.
+	function reader:ask(path: string, call: string): string?
+		local id = Feed.session_id(path)
+		if id == nil then return nil end
+		local ok, raw = pcall(io.read, io.dir .. "/" .. id .. ".ask", Feed.ASK_BYTES)
+		if not ok or type(raw) ~= "string" then return nil end
+		local decoded, value = pcall(io.decode, raw)
+		if not decoded or type(value) ~= "table" or value.schema ~= 1 or value.session_id ~= id
+			or value.call ~= call or type(value.html) ~= "string" then return nil end
+		return value.html
+	end
+
+	function reader:read(path: string, now: number): (Value?, string?)
+		local entry = load(path, now)
+		if entry.candidate and Feed.fresh(entry.candidate, now) and self:alive(path, now) == true then
+			return entry.candidate, entry.key
+		end
+		return nil, nil
+	end
+
+	function reader:poll(paths: { string }, now: number)
+		clock = now
+		restore(now)
+		local present: { [string]: boolean } = {}
+		local pending: { { entry: Entry, generation: number, pid: number } } = {}
+		local pids, seen = {}, {}
+		for _, path in paths do
+			if present[path] then continue end
+			present[path] = true
+			local entry = load(path, now)
+			entry.active = true
+			if not restore_ok or not entry.candidate or (entry.checked ~= nil and now - entry.checked < 60) then continue end
+			-- The last answer holds while this check runs (Feed.LIVE_S).
+			entry.checked = now
+			local pid = entry.candidate.pid
+			table.insert(pending, { entry = entry, generation = entry.generation, pid = pid })
+			if not seen[pid] then
+				seen[pid] = true
+				table.insert(pids, tostring(pid))
+			end
+		end
+		for path, entry in entries do
+			if present[path] then continue end
+			if entry.active then
+				entry.active = false
+				entry.generation += 1
+				entry.live, entry.alive_at = nil, nil
+			end
+			-- A session this poll no longer lists keeps its entry only for the checkpoint
+			-- window (its cadence survives a quick return); then it drops, with its payload.
+			if entry.checked == nil or now - entry.checked >= 60 then entries[path] = nil end
+		end
+		if #pids == 0 then return end
+		-- Persist the attempt before spawning, including attempts that later fail.
+		if not checkpoint() then return end
+		pcall(io.run, { "/bin/ps", "-p", table.concat(pids, ","), "-o", "pid=" }, { timeout_ms = 2000 }, function(result)
+			-- ps exits 1 when no requested process exists. Other failures prove nothing.
+			if type(result) ~= "table" or result.timed_out == true or type(result.stdout) ~= "string"
+				or (result.status ~= 0 and result.status ~= 1) then return end
+			local live: { [number]: boolean } = {}
+			for token in string.gmatch(result.stdout, "%S+") do
+				local pid = tonumber(token)
+				if not pid or not integer(pid) or not seen[pid] then return end
+				live[pid] = true
+			end
+			if result.status == 1 and (next(live) ~= nil or result.stderr ~= "") then return end
+			local changed = false
+			for _, item in pending do
+				local entry = item.entry
+				if entry.active and entry.generation == item.generation and entry.checked == now
+					and (entry.live ~= (live[item.pid] == true) or entry.alive_at ~= now) then
+					entry.live, entry.alive_at = live[item.pid] == true, now
+					changed = true
+				end
+			end
+			if changed and not checkpoint() then
+				for _, item in pending do
+					local entry = item.entry
+					if entry.generation == item.generation and entry.checked == now then
+						entry.live, entry.alive_at = nil, nil
+					end
+				end
+			end
+		end)
+	end
+
+	return reader
+end
+
+return Feed

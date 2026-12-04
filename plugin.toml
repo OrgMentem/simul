@@ -1,0 +1,35 @@
+schema = 1
+id = "simul"
+name = "Simul"
+version = "0.336.10"
+description = "Simul shows which coding agents need you and whose cache goes cold first. Reply from a card, open a new agent, or resume a session. Projects shows cards by project or by layer: agents, Git changes and other project facts."
+icon = "app-omp"
+host = "host.luau"
+window = "window.luau"
+# Order is part of the 0.14 contracts: base first; each view file ends with its
+# own narrow, phone and short (max-height 500px) rules, and top.css and
+# lanes.css then with the phone's rules for a short window (the iOS keyboard).
+# carousel.css (written by tools/carousel-css.py) comes after cards.css, whose
+# rules it overrides at equal specificity. Tern refuses a plugin whose styles
+# total more than 256 KiB (tests/styles.test.sh). new-agent.css follows sheets.css
+# to set each flow step's layout over the shared panel animation. page.css (a
+# project's page) shares the reply field style from cards.css. widget.css
+# fills the queue widget's ring in Tern's widget bar (lib/widget.luau).
+# arrival.css (lib/arrival.luau) comes last: it overrides carousel.css's fade.
+# askcard.css (omp 19's ask card, Tern's own rules for the iPhone's older
+# Tern) comes before drawer.css, whose phone rules for the buttons win.
+# info.css is Simul's one ⓘ (lib/info.luau); view-menu.css (find's view
+# menu, the sorts, the row's phone count badges) comes last, over layers.css,
+# focus.css and top.css; tour.css (the first-run tour, lib/tour.luau) after it.
+styles = ["styles/base.css", "styles/top.css", "styles/lanes.css", "styles/cards.css", "styles/carousel.css", "styles/rail.css", "styles/projects.css", "styles/layers.css", "styles/sheets.css", "styles/new-agent.css", "styles/page.css", "styles/quick.css", "styles/widget.css", "styles/arrival.css", "styles/focus.css", "styles/cold.css", "styles/askcard.css", "styles/drawer.css", "styles/info.css", "styles/view-menu.css", "styles/tour.css", "styles/spheres-edit.css", "styles/move.css"]
+
+# The roster. "Show Simul" opens it or goes to the open one; a palette
+# row that adds another roster would only duplicate it.
+[[blocks]]
+id = "roster"
+title = "Simul"
+icon = "app-omp"
+palette = false
+# Tern 0.9.40: the roster always has a tab of its own. What opens from it (a
+# file, a run's browser or terminal) opens in a new tab, not beside it.
+fullscreen = true

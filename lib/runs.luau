@@ -1,0 +1,551 @@
+--!strict
+-- Runs: the commands Simul started for you (0.244.0; user, 2026-11-19: "i
+-- want to be able to run zensical docs on simul, from simul, so i can view in
+-- browser. i also don't want to lose track of processes it runs though";
+-- design B of prototype/run-commands, 2026-11-25). Window half.
+--
+-- A run is a shell pane in Tern's deck: Simul opens a tab in the project's
+-- folder without moving your view, types the command with `Code.paste`, and
+-- parks the pane. Its program keeps running in no tab; Simul is its handle,
+-- and Tern's deck shows its card. Each tick reads the pane (`running`, `last`, gone) and,
+-- while it runs with no address known, its last 80 lines for a local URL.
+--
+-- The roster asks through its outbox (act `run`, lib/actions.luau): run,
+-- stop (⌃C), log (unpark beside Simul), hide (park), open (its URL beside
+-- Simul), close (the pane), stop-all, add (Tern's prompt), forget, pin
+-- (or unpin) and up. This window publishes its runs in kv
+-- `runs_v1:<window>` (Contracts.runs_key; one writer) for the rosters
+-- (lib/run_layer.luau), and offers `simul/runs` to the widget bar: the
+-- count, and a hover card row for each run.
+--
+-- Your own commands live in kv `run_cmds_v1` (by folder: { label, cmd });
+-- every window may write it (add, forget), so through `Kv.shared`. Your
+-- pins live in kv `run_pins_v1` (by folder: command keys, in your order);
+-- only windows write them too, as a folder move rekeys them
+-- (lib/move_keys.luau).
+local C = require("./contracts")
+local Code = require("./code")
+local Kv = require("./kv")
+local Model = require("./model")
+local Move = require("./folder_move")
+local Keys = require("./move_keys")
+
+local Runs = {}
+
+Runs.WIDGET = "runs"
+Runs.SCAN_MS = 1000 -- how often a running run's output is read for its URL
+Runs.SCAN_LINES = 80
+Runs.DONE_S = 2 -- a run that never showed `running` counts as ended after this
+
+export type Run = C.Run
+
+local state = {
+	runs = {} :: { Run },
+	rev = 0,
+	dirty = false,
+	loaded = false,
+	name = "main",
+	scanned = {} :: { [string]: number },
+	api = nil :: any,
+}
+
+local function now_s(): number
+	return os.time()
+end
+
+local function find(cwd: string, key: string): (Run?, number?)
+	for i, r in state.runs do
+		if r.cwd == cwd and r.key == key then return r, i end
+	end
+	return nil, nil
+end
+
+local function by_id(id: string?): (Run?, number?)
+	for i, r in state.runs do
+		if r.id == id then return r, i end
+	end
+	return nil, nil
+end
+
+-- The pane's last finished command, as one string: a new one ends a run.
+local function last_key(info: any): string
+	local l = if info ~= nil then info.last else nil
+	if l == nil then return "" end
+	return tostring(l.line) .. "\0" .. tostring(l.status) .. "\0" .. tostring(l.took_ms)
+end
+
+local function pane_info(cx: any, pane: number): any?
+	local ok, info = pcall(function() return cx.session:pane(pane) end)
+	return if ok then info else nil
+end
+
+local function live(r: Run): boolean
+	return r.status == "running" or r.status == "starting"
+end
+
+-- Types the command into the run's shell, from the folder (`Code.paste`).
+local function type_into(cx: any, r: Run): (boolean, string?)
+	local info = pane_info(cx, r.pane)
+	local kind = Code.shell(if info ~= nil then info.program else nil)
+	if kind == nil then
+		return false, "a run needs zsh, bash or fish (this shell: " .. tostring(if info ~= nil then info.program else "unknown") .. ")"
+	end
+	r.prev = last_key(info)
+	local ok, err = pcall(function() cx:run(r.pane, Code.paste(kind, r.cwd, r.cmd)) end)
+	if not ok then return false, tostring(err) end
+	r.status, r.started, r.code, r.ended, r.url, r.seen, r.stopping = "starting", now_s(), nil, nil, nil, false, nil
+	return true, nil
+end
+
+local function show(cx: any, r: Run)
+	local info = pane_info(cx, r.pane)
+	if info == nil then return end
+	-- A terminal you have seen may hold your own work from now on: a rerun
+	-- never closes it (`start`).
+	r.shown = true
+	pcall(function()
+		if info.parked then cx.layout:unpark(r.pane) else cx.layout:focus(r.pane) end
+	end)
+end
+
+-- Whether the pane's running command is this run's: the group Simul typed
+-- (`Code.paste`: the shell's own `cd` into the folder, then the command on
+-- its own line), not a command you typed there, which never starts that
+-- way. A starting run has only Simul's line: its shell is new.
+local function ours(info: any, r: Run): boolean
+	local line = if info ~= nil and info.running ~= nil then info.running.line else nil
+	if type(line) ~= "string" or string.sub(line, 1, 10) ~= "builtin cd" then return false end
+	local quoted = "'" .. string.gsub(r.cwd, "'", "'\\''") .. "'"
+	if string.find(line, quoted, 1, true) == nil then return false end
+	-- The command is a whole line of the group: what follows it is the
+	-- line's end (`\n`, or Tern's `$` before it) or the group's `}`.
+	local at = 1
+	while true do
+		local s, e = string.find(line, r.cmd, at, true)
+		if s == nil then return false end
+		local after = string.sub(line, e + 1, e + 1)
+		if after == "" or after == "\n" or after == "$" or after == "}" or after == "\r" then return true end
+		at = s + 1
+	end
+end
+
+local function stop(cx: any, r: Run)
+	if not live(r) then return end
+	-- ⌃C goes only to this run's own command.
+	if r.status == "running" and not ours(pane_info(cx, r.pane), r) then return end
+	r.stopping = true
+	pcall(function() cx:run(r.pane, "\3") end)
+end
+
+-- A run of `cwd`'s command `key`: one at a time. A second run of a running
+-- command shows it. A run that ended runs again in a new shell: Simul never
+-- types into a shell you may have used. Once the new one runs, the old one
+-- closes if nobody ever looked at it (never shown, still parked, idle).
+local function start(cx: any, p: any): (boolean, string?)
+	local cwd, key, label, cmd = p.cwd, p.key, p.label, p.cmd
+	if type(cwd) ~= "string" or type(key) ~= "string" or type(label) ~= "string" or type(cmd) ~= "string" then
+		return false, "needs a folder and a command"
+	end
+	if not Code.folder(cwd) or not Code.command(cmd) then
+		return false, "not a folder or a command Simul can type"
+	end
+	local old = find(cwd, key)
+	if old ~= nil and live(old) then
+		show(cx, old)
+		return true, nil
+	end
+	local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
+	if not found or is_dir ~= true then
+		return false, "no such folder: " .. cwd
+	end
+	local ok, pane = pcall(function() return cx.layout:new_tab({ cwd = cwd }, { focus = false }) end)
+	if not ok or type(pane) ~= "number" then
+		return false, "Tern did not open a shell: " .. tostring(pane)
+	end
+	local run: Run = {
+		id = tostring(pane) .. "-" .. key, cwd = cwd, key = key, label = label, cmd = cmd,
+		pane = pane, started = now_s(), status = "starting", parked = true, seen = false,
+	}
+	local typed, err = type_into(cx, run)
+	pcall(function() cx.layout:park(pane) end)
+	if old ~= nil then
+		local _, i = find(cwd, key)
+		if i ~= nil then table.remove(state.runs, i) end
+		local info = pane_info(cx, old.pane)
+		if typed and old.shown ~= true and info ~= nil and info.parked == true and info.running == nil then
+			pcall(function() cx.layout:close(old.pane) end)
+		end
+	end
+	table.insert(state.runs, run)
+	state.dirty = true
+	if not typed then
+		run.status, run.ended, run.code = "failed", now_s(), nil
+		return false, err
+	end
+	return true, nil
+end
+
+-- Your own commands, by folder (kv `run_cmds_v1`).
+local function own(): { [string]: any }
+	local ok, raw = pcall(tern.kv.get, C.RUN_CMDS_KEY)
+	return if ok and type(raw) == "table" then raw else {}
+end
+
+-- `name: command`, or a bare command named by its first two words.
+function Runs.parse(text: string): (string?, string?)
+	local label, cmd = string.match(text, "^%s*([%w%._:%-]+)%s*:%s+(.-)%s*$")
+	if label == nil or string.find(label :: string, ":$") then
+		cmd = string.match(text, "^%s*(.-)%s*$")
+		if cmd == nil or cmd == "" then return nil, nil end
+		label = string.match(cmd, "^(%S+%s*%S*)") or cmd
+	end
+	if cmd == "" or not Code.command(cmd :: string) then return nil, nil end
+	return string.sub(label :: string, 1, 40), cmd
+end
+
+local function add(cx: any, p: any): (boolean, string?)
+	local cwd = p.cwd
+	if type(cwd) ~= "string" or not Code.folder(cwd) then return false, "needs a folder" end
+	local name = string.match(cwd, "([^/]+)/*$") or cwd
+	local ok, wait = pcall(function()
+		return cx:prompt({ placeholder = "A command for " .. name .. ", e.g. docs: zensical serve", icon = "plus", action = "add" })
+	end)
+	if not ok or wait == nil then return false, "Tern's prompt did not open" end
+	wait:next(function(text: string?, _err: string?, later: any)
+		if type(text) ~= "string" or string.find(text, "%S") == nil then return end
+		if Move.fenced(cwd) then return end
+		local label, cmd = Runs.parse(text)
+		if label == nil then
+			if later ~= nil then pcall(function() later:toast("error", "Simul cannot run that command", "One line, with no tab or escape") end) end
+			return
+		end
+		local all = own()
+		local list = if type(all[cwd]) == "table" then all[cwd] else {}
+		local kept = {}
+		for _, c in list do
+			if type(c) == "table" and c.label ~= label then table.insert(kept, c) end
+		end
+		table.insert(kept, { label = label, cmd = cmd })
+		all[cwd] = kept
+		Kv.shared(tern, C.RUN_CMDS_KEY, all)
+	end)
+	return true, nil
+end
+
+local function forget(p: any): (boolean, string?)
+	local all = own()
+	local cwd = p.cwd
+	if type(cwd) ~= "string" or type(all[cwd]) ~= "table" then return true, nil end
+	local kept = {}
+	for _, c in all[cwd] do
+		if type(c) == "table" and c.label ~= p.label then table.insert(kept, c) end
+	end
+	all[cwd] = if #kept > 0 then kept else nil
+	Kv.shared(tern, C.RUN_CMDS_KEY, all)
+	return true, nil
+end
+
+-- Your pins as kv holds them now, as a copy to change; nil when kv cannot
+-- be read. `Kv.check` first: when another process's write lost a folder
+-- move's rekey that this window made (lib/move_keys.luau), it puts the
+-- rekey back before a pin builds on the older value. A move that another
+-- Tern window ran keeps its guard there, so that window repairs it.
+local function pins_now(): { [string]: { string } }?
+	pcall(Kv.check, tern)
+	local ok, raw = pcall(tern.kv.get, C.RUN_PINS_KEY)
+	if not ok then return nil end
+	return if type(raw) == "table" then Kv.shallow(raw) else {}
+end
+
+-- Pin (`on` true) or unpin (`on` false) the command `key` in the folder
+-- `cwd`, or move it up (`up`) to just above `before`, the pin above it on
+-- the roster's screen. Each changes nothing when the outbox delivers it
+-- again: a pin already there keeps its place. A pin for a folder that is
+-- gone (a move retired it since the tap) writes nothing.
+local function pin(p: any, up: boolean): (boolean, string?)
+	local cwd, key = p.cwd, p.key
+	if type(cwd) ~= "string" or type(key) ~= "string" then return false, "needs a folder and a command" end
+	if up and type(p.before) ~= "string" then return false, "needs the pin above" end
+	if not up and type(p.on) ~= "boolean" then return false, "needs pin or unpin" end
+	if p.on == true then
+		local ok, exists = pcall(tern.fs.exists, cwd)
+		if not ok or not exists then return false, "that folder is gone" end
+	end
+	local all = pins_now()
+	if all == nil then return false, "Simul could not read your pins" end
+	local list: { string } = {}
+	for _, k in (if type(all[cwd]) == "table" then all[cwd] else {}) :: { string } do
+		if up or p.on or k ~= key then table.insert(list, k) end
+	end
+	if up then
+		local i, j = table.find(list, key), table.find(list, p.before)
+		if i == nil or j == nil or i < j then return true, nil end
+		table.remove(list, i)
+		table.insert(list, j, key)
+	elseif p.on then
+		if table.find(list, key) ~= nil then return true, nil end
+		table.insert(list, key)
+	end
+	all[cwd] = if #list > 0 then list else nil
+	local ok, err = pcall(Kv.shared, tern, C.RUN_PINS_KEY, all)
+	if not ok then return false, tostring(err) end
+	return true, nil
+end
+
+-- Where `url` leads on this Mac, from curl's answer (`result`; nil when
+-- curl did not start): its last address when that is on this machine,
+-- else `url` itself.
+function Runs.followed(url: string, result: any?): string
+	if result == nil or result.status ~= 0 or type(result.stdout) ~= "string" then return url end
+	return Runs.url_in({ result.stdout }) or url
+end
+
+-- Opens a run's address beside Simul, where its redirects lead (0.331.3;
+-- user, 2026-12-04: "when i tap the serve link a browser block opens to a
+-- blank page on ios, but its the docs page on my mac"). The iPhone loads a
+-- host's localhost page through Tern's link and stops at a redirect with
+-- a blank page: zensical answers `/` with `302 → /simul/`. So curl follows
+-- the redirects here first; the Mac's page is the same either way. No
+-- answer within FOLLOW_MS (a server still starting), or a redirect off
+-- this machine, opens the run's own address.
+Runs.FOLLOW_MS = 3000
+local function open(cx: any, url: string)
+	local function go(c: any, to: string)
+		local ok, err = pcall(function() c:open(to, "beside") end)
+		if ok then return end
+		pcall(tern.log.warn, "simul runs: cannot open " .. to, tostring(err))
+		pcall(function() c:toast("error", "Simul cannot open " .. to, tostring(err)) end)
+	end
+	local argv = {
+		"/usr/bin/curl", "-sS", "-o", "/dev/null", "-L", "--max-redirs", "5", "--proto", "=http,https",
+		"--max-time", tostring(Runs.FOLLOW_MS / 1000 - 0.5), "-w", "%{url_effective}", url,
+	}
+	local started = pcall(tern.process.run, argv, { timeout_ms = Runs.FOLLOW_MS }, function(result: any, later: any)
+		go(later or cx, Runs.followed(url, result))
+	end)
+	if not started then go(cx, url) end
+end
+
+-- One `run` record's payload (lib/actions.luau): `op` and its fields.
+function Runs.act(cx: any, p: any): (boolean, string?)
+	if type(p) ~= "table" then return false, "needs an op" end
+	-- The runs a reload kept come first: an act before the first poll must
+	-- see them.
+	Runs.load(cx)
+	if not state.loaded then return false, "Simul could not read its runs yet" end
+	local op = p.op
+	if Move.fenced(p.cwd) then return false, "This folder is moving" end
+	if op == "run" then
+		return start(cx, p)
+	elseif op == "add" then
+		return add(cx, p)
+	elseif op == "forget" then
+		return forget(p)
+	elseif op == "pin" then
+		return pin(p, false)
+	elseif op == "up" then
+		return pin(p, true)
+	elseif op == "stop-all" then
+		for _, r in state.runs do if not Move.fenced(r.cwd) then stop(cx, r) end end
+		state.dirty = true
+		return true, nil
+	end
+	local r, i = by_id(p.run)
+	if r == nil then return false, "that run is gone" end
+	if Move.fenced(r.cwd) then return false, "This folder is moving" end
+	if op == "stop" then
+		stop(cx, r)
+	elseif op == "log" then
+		show(cx, r)
+	elseif op == "hide" then
+		pcall(function() cx.layout:park(r.pane) end)
+	elseif op == "open" then
+		if r.url == nil then return false, "no address yet" end
+		open(cx, r.url :: string)
+	elseif op == "close" then
+		pcall(function() cx.layout:close(r.pane) end)
+		table.remove(state.runs, i :: number)
+	else
+		return false, "unknown op " .. tostring(op)
+	end
+	state.dirty = true
+	return true, nil
+end
+
+-- The hosts a run's address may name: this machine only.
+local function local_host(host: string): boolean
+	if host == "localhost" or host == "0.0.0.0" or host == "[::1]" or host == "[::]" then return true end
+	local a, b, c = string.match(host, "^127%.(%d+)%.(%d+)%.(%d+)$")
+	return a ~= nil and tonumber(a) :: number <= 255 and tonumber(b) :: number <= 255 and tonumber(c) :: number <= 255
+end
+
+-- A local address in a run's output: the newest http(s) URL whose whole
+-- host is this machine (no user part); 0.0.0.0 and [::] read as localhost.
+function Runs.url_in(lines: { string }): string?
+	for i = #lines, 1, -1 do
+		local line = string.gsub(lines[i], "\27%[[%d;]*m", "")
+		for found in string.gmatch(line, "https?://[%w%.%-%[%]:@]+[^%s\"'<>]*") do
+			-- A sentence's closing mark is no part of the address.
+			local url = string.gsub(found, "[%.,;)]+$", "")
+			local scheme, authority, rest = string.match(url, "^(https?://)([^/?#]+)(.*)$")
+			if authority == nil or string.find(authority, "@", 1, true) then continue end
+			-- The host, then no port or a colon and its digits.
+			local host, port = string.match(authority, "^(%[[^%]]*%])(:%d+)$")
+			if host == nil then host, port = string.match(authority, "^(%[[^%]]*%])$"), "" end
+			if host == nil then host, port = string.match(authority, "^([^:%[%]]+)(:%d+)$") end
+			if host == nil then host, port = string.match(authority, "^([^:%[%]]+)$"), "" end
+			if host == nil or not local_host(host :: string) then continue end
+			if host == "0.0.0.0" or host == "[::]" or host == "[::1]" then host = "localhost" end
+			return scheme .. host .. (port or "") .. rest
+		end
+	end
+	return nil
+end
+
+-- A run's state from its pane (`info`, nil: closed). `now` in seconds.
+-- Returns false when the run is gone.
+function Runs.step(r: Run, info: any?, now: number): boolean
+	if info == nil then return false end
+	r.parked = info.parked == true
+	local key = last_key(info)
+	if info.running ~= nil and ours(info, r) then
+		-- Only a starting run turns running: an ended run stays ended, even
+		-- when you type its command again in its shell (from Log).
+		if r.status == "starting" then r.status, r.seen = "running", true end
+	elseif live(r) and (r.seen or now - r.started >= Runs.DONE_S) and key ~= "" and key ~= r.prev then
+		-- This run's command finished (another program may run there now).
+		local code = info.last.status
+		r.code, r.ended = code, now
+		r.status = if r.stopping then "stopped" elseif code == 0 then "done" else "failed"
+	end
+	return true
+end
+
+local function view_key(r: Run): string
+	return table.concat({ r.status, tostring(r.parked), r.url or "", tostring(r.code), r.label }, "\0")
+end
+
+local function look(cx: any)
+	local t = now_s()
+	for i = #state.runs, 1, -1 do
+		local r = state.runs[i]
+		local before = view_key(r)
+		if not Runs.step(r, pane_info(cx, r.pane), t) then
+			-- You closed its pane: the run went with it.
+			table.remove(state.runs, i)
+			state.dirty = true
+			continue
+		end
+		if r.status == "running" and r.url == nil then
+			local at = state.scanned[r.id] or 0
+			if tern.now() - at >= Runs.SCAN_MS then
+				state.scanned[r.id] = tern.now()
+				local ok, read = pcall(function() return cx.session:read(r.pane, { lines = Runs.SCAN_LINES }) end)
+				if ok and type(read) == "table" and type(read.lines) == "table" then
+					r.url = Runs.url_in(read.lines)
+				end
+			end
+		end
+		if view_key(r) ~= before then state.dirty = true end
+	end
+end
+
+-- The runs this window kept in kv: a reload keeps them, as their panes
+-- outlive the window half. Read again until a read works.
+function Runs.load(cx: any)
+	if state.loaded then return end
+	state.name = C.window_name(cx:window_key())
+	local ok, kept = pcall(tern.kv.get, C.runs_key(state.name))
+	if not ok then return end
+	state.loaded = true
+	if type(kept) == "table" and type(kept.runs) == "table" then
+		state.runs = kept.runs
+		state.rev = tonumber(kept.rev) or 0
+	end
+end
+
+-- Each poll of the window (window.luau `safe_poll`), and after each act.
+function Runs.tick(cx: any)
+	if cx == nil then return end
+	Runs.load(cx)
+	if not state.loaded then return end
+	if #state.runs > 0 then look(cx) end
+	if not state.dirty then return end
+	state.rev += 1
+	local ok, err = pcall(Kv.set, tern, C.runs_key(state.name), { rev = state.rev, at = now_s(), runs = state.runs })
+	if not ok then
+		pcall(tern.log.warn, "simul runs: cannot store the runs", tostring(err))
+		return
+	end
+	state.dirty = false
+	pcall(tern.chrome.refresh)
+end
+
+-- The move sheet lists live runs. Only the ordinary Stop action can stop them.
+function Runs.move_snapshot(cx: any, root: string): { Run }
+	Runs.load(cx)
+	local out = {}
+	for _, r in state.runs do
+		if live(r) and Keys.under(r.cwd, root) then table.insert(out, Kv.shallow(r)) end
+	end
+	return out
+end
+
+-- The widget: nothing while no run goes or failed; else the counts, and a
+-- hover card row for each run with its buttons (`widget_action`).
+function Runs.widget_view(runs: { Run }): any?
+	local now = now_s()
+	local going, failed = 0, 0
+	local rows = {}
+	for _, r in runs do
+		if live(r) then going += 1 elseif r.status == "failed" then failed += 1 end
+		local name = string.match(r.cwd, "([^/]+)/*$") or r.cwd
+		local text = if r.status == "running" then (r.url or "running")
+			elseif r.status == "failed" then ("failed" .. (if r.code ~= nil then " · exit " .. tostring(r.code) else ""))
+			elseif r.status == "starting" then ""
+			else Model.age(now - (r.ended or now), true)
+		local actions = {}
+		if r.url ~= nil and r.status == "running" then table.insert(actions, { id = "open", label = "Open" }) end
+		table.insert(actions, { id = "log", label = "Log" })
+		table.insert(actions, if live(r) then { id = "stop", label = "Stop" } else { id = "close", label = "Close" })
+		table.insert(rows, {
+			id = string.sub(r.id, 1, 64), label = name .. " · " .. r.label, text = text,
+			-- The hover row API takes no icon; widget.css draws these three marks.
+			tone = if r.status == "failed" then "error" elseif r.status == "starting" then "accent"
+				elseif r.status == "running" then "ok" elseif r.status == "stopped" then "warn" else "muted",
+			actions = actions,
+		})
+	end
+	if going == 0 and failed == 0 then return nil end
+	local text = if going > 0 then tostring(going) .. " running" else ""
+	if failed > 0 then text ..= (if text ~= "" then " · " else "") .. tostring(failed) .. " failed" end
+	return { text = text, icon = "play", tone = if failed > 0 then "error" else "accent", card = rows }
+end
+
+-- window.luau's widget_action handler asks here first: true when it was ours.
+function Runs.widget_action(ev: any, cx: any): boolean
+	if ev.widget ~= Runs.WIDGET then return false end
+	for _, r in state.runs do
+		if string.sub(r.id, 1, 64) == ev.row then
+			Runs.act(cx, { op = ev.act, run = r.id })
+			Runs.tick(cx)
+			break
+		end
+	end
+	return true
+end
+
+-- Offers the widget, once at the window half's load. Never raises.
+function Runs.init(api: any)
+	state.api = api
+	local ok, err = pcall(api.chrome.widget, Runs.WIDGET, {
+		name = "Simul: runs",
+		description = "The commands Simul started, and whether they still run",
+		icon = "play",
+		styles = { "text" },
+		render = function(_pane: any): any return Runs.widget_view(state.runs) end,
+	})
+	if not ok then pcall(api.log.warn, "simul runs widget: " .. tostring(err)) end
+end
+
+return Runs

@@ -1,0 +1,220 @@
+#!/bin/bash
+# The probe carrier for Simul's project page (host.luau runs it with the
+# project's folder as the working directory; lib/probe.luau reads what it
+# prints). One mode per call:
+#
+#   state BIN [--no-baseline]    omp's version, then one RPC `get_state` call (no
+#                                model turn): the start of a new agent here; then
+#                                the same call in an empty folder outside every
+#                                project ("@@ baseline"): what every project
+#                                starts with. --no-baseline leaves that call out:
+#                                the host has one from moments before.
+#   worktrees BIN                the folder's repo identity, git's worktree
+#                                list and omp's list of leftover task folders.
+#   owners PATH...               the repo identity of each path (an omp task
+#                                folder is a clone, so its `.git` is in `<path>/m`).
+#   remove HOW BIN FOLDER PATH [--force]
+#                                removes one leftover (HOW: prunable | worktree
+#                                | clone). Never git's --force, never `omp
+#                                worktree clear` (that one is global). Prints
+#                                "@@ ok" with an optional consequence, or "@@ refused <cause>". A clone
+#                                with uncommitted changes, with a submodule (its
+#                                repository kept or checked out), or with a
+#                                commit or a stash that no remote holds, stays;
+#                                --force (an operator at a shell: the host never
+#                                passes it) removes a clone with such a commit or
+#                                stash anyway, never one with uncommitted changes
+#                                or a submodule.
+#                                Any other argument (`--help`, `--dry-run`, a
+#                                second option) is refused before anything runs.
+#
+# Exit status is 0 unless the call itself broke.
+set -u
+umask 077
+export GIT_OPTIONAL_LOCKS=0
+export PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+
+mode=${1:-}
+shift || true
+
+one_line() { tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//'; }
+refuse() { printf '@@ refused %s\n' "$*"; exit 0; }
+
+# Every git call below reads a repository the user did not necessarily set up
+# (an omp task clone, a folder on a card): none of its own config may run a
+# program. core.fsmonitor is a command that `git status` (and `worktree
+# remove`, which runs it) executes; log.showSignature runs gpg.program. As in
+# tools/layers.sh. A filter driver is no `-c` option's job: the clone check
+# refuses a clone that defines one, or that has a checked-out submodule.
+git() { command git -c core.fsmonitor=false -c log.showSignature=false "$@"; }
+
+# Sets backend for folders that omp must tear down. A broken link still counts.
+read_backend() {
+	backend=
+	if [ -e "$1/.omp-ovnfs-checkout.json" ] || [ -L "$1/.omp-ovnfs-checkout.json" ]; then
+		backend=ovnfs
+	elif [ -e "$1/.omp-retained-backend.json" ] || [ -L "$1/.omp-retained-backend.json" ]; then
+		backend=native
+	fi
+}
+
+case $mode in
+state)
+	bin=$1
+	printf '@@ version %s\n' "$("$bin" --version 2>/dev/null | head -n 1)"
+	printf '@@ state\n'
+	printf '{"id":"1","type":"get_state"}\n' | "$bin" --mode rpc --no-session 2>/dev/null
+	# An empty folder under TMPDIR (outside the home folder) has no context
+	# files, skill folders, MCP files or areas from agent-areas/. Its start
+	# holds only what every project gets. Same omp, close to the
+	# same moment: the host shares one for two minutes (Probe.shared_baseline).
+	if [ "${2:-}" != --no-baseline ] && base=$(mktemp -d "${TMPDIR:-/tmp}/simul-baseline.XXXXXX" 2>/dev/null); then
+		printf '@@ baseline\n'
+		(cd "$base" && printf '{"id":"1","type":"get_state"}\n' | "$bin" --mode rpc --no-session 2>/dev/null)
+		rm -rf -- "$base"
+	fi
+	;;
+worktrees)
+	bin=$1
+	common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
+	origin=$(git remote get-url origin 2>/dev/null) || origin=
+	printf '@@ repo %s\t%s\n' "$common" "$origin"
+	printf '@@ porcelain\n'
+	if [ -n "$common" ]; then git worktree list --porcelain 2>/dev/null; fi
+	printf '@@ omp\n'
+	"$bin" worktree list --json 2>/dev/null
+	;;
+owners)
+	for p in "$@"; do
+		d=$p
+		[ -e "$d/.git" ] || d=$p/m
+		common=$(git -C "$d" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
+		origin=$(git -C "$d" remote get-url origin 2>/dev/null) || origin=
+		read_backend "$p"
+		printf '@@ %s\t%s\t%s\t%s\n' "$p" "$backend" "$common" "$origin"
+	done
+	;;
+remove)
+	how=$1 bin=$2 folder=$3 target=$4
+	# The whole argument list is checked before git or rm runs: the one option
+	# is `--force`, and any other argument (`--help`, `--dry-run`, a second
+	# option) is refused, not ignored.
+	force=
+	if [ $# -gt 4 ]; then
+		[ "$5" = --force ] || refuse "unknown option $5"
+		[ $# -eq 5 ] || refuse "unknown option $6"
+		force=1
+	fi
+	[ -z "$force" ] || [ "$how" = clone ] || refuse "--force is for a clone only"
+	read_backend "$target"
+	[ -z "$backend" ] || refuse "the $backend backend must remove this folder"
+	case $how in
+	prunable)
+		out=$(git -C "$folder" worktree prune 2>&1) || refuse "git refused: $(printf '%s' "$out" | one_line)"
+		printf '@@ ok\n'
+		;;
+	worktree)
+		out=$(git -C "$folder" worktree remove -- "$target" 2>&1) || refuse "git refused: $(printf '%s' "$out" | one_line)"
+		printf '@@ ok\n'
+		;;
+	clone)
+		# omp's own task folders only: under ~/.omp/wt, with omp's owner file,
+		# still listed by omp as a leftover, clean, and with no commit that
+		# exists nowhere else. The checks mirror what `git worktree remove` does
+		# for a worktree: a dirty folder stays.
+		case $target in
+		/*/.omp/wt/*) ;;
+		*) refuse "not an omp task folder" ;;
+		esac
+		case $target in
+		*..*) refuse "not an omp task folder" ;;
+		esac
+		[ -d "$target" ] && [ ! -L "$target" ] || refuse "the folder is gone"
+		[ -f "$target/.omp-isolation-owner.json" ] || refuse "no omp owner file in it"
+		list=$("$bin" worktree list --json 2>/dev/null) || refuse "cannot list omp worktrees"
+		python3 -I -c '
+import json, sys
+rows = json.load(sys.stdin)
+if not isinstance(rows, list):
+    sys.exit(1)
+matches = [row for row in rows if row["path"] == sys.argv[1]]
+if len(matches) != 1:
+    sys.exit(1)
+row = matches[0]
+reason = row.get("orphanReason")
+sys.exit(not (row.get("kind") == "task-isolation" and isinstance(reason, str) and reason))
+' "$target" <<<"$list" 2>/dev/null || {
+			case $? in
+			126|127) refuse "cannot check the omp worktree list: python3 is not available" ;;
+			*) refuse "could not confirm one leftover task folder at this path in omp's list" ;;
+			esac
+		}
+		m=$target/m
+		[ -d "$m/.git" ] || m=$target
+		[ -d "$m/.git" ] || refuse "not a Git clone"
+		# A filter driver in its own config is a command `status` runs on a file
+		# whose stat differs from the index (git has no switch against it): the
+		# folder stays, unread. Filters of ~/.gitconfig (git-lfs) are the user's.
+		if [ -n "$(git -C "$m" config --local --includes --get-regexp '^filter\.' 2>/dev/null)" ] || [ -n "$(git -C "$m" config --worktree --includes --get-regexp '^filter\.' 2>/dev/null)" ]; then
+			refuse "its own git config defines a filter driver, which git status would run"
+		fi
+		# A submodule: its own changes, commits and stashes are checked nowhere
+		# here, and a plain `status` runs a second status inside a checked-out
+		# one, under its own config (whose filter drivers the check above never
+		# reads). A clone with a submodule repository (.git/modules, which
+		# `git submodule deinit` keeps) or a checked-out submodule (a .git of its
+		# own in the work tree) stays, unread, --force or not, and `status`
+		# never enters one. A submodule never checked out holds nothing.
+		# Git 2.54's extensions.submodulePathConfig may keep a submodule's
+		# repository elsewhere in .git, so such a clone stays too.
+		[ ! -e "$m/.git/modules" ] || refuse "it has a submodule, whose config and work this check does not read"
+		[ "$(git -C "$m" config --local --type=bool --get extensions.submodulePathConfig 2>/dev/null)" != true ] || refuse "it has a submodule, whose config and work this check does not read"
+		# Its work tree must be the folder itself (no core.worktree elsewhere),
+		# so the list, the status and the removal all see the same files.
+		top=$(git -C "$m" rev-parse --show-toplevel 2>&1) || refuse "git cannot read it: $(printf '%s' "$top" | one_line)"
+		[ "$top" = "$(cd "$m" && pwd -P)" ] || refuse "its work tree is not the folder itself"
+		files=$(mktemp "${TMPDIR:-/tmp}/simul-probe.XXXXXX") || refuse "no temporary file for its file list"
+		git -C "$m" ls-files --stage -z >"$files" 2>/dev/null || { rm -f "$files"; refuse "git cannot list its files"; }
+		while IFS= read -r -d '' entry; do
+			case $entry in
+			160*) [ ! -e "$m/${entry#*	}/.git" ] || { rm -f "$files"; refuse "it has a submodule, whose config and work this check does not read"; } ;;
+			esac
+		done <"$files"
+		rm -f "$files"
+		status=$(git -C "$m" status --porcelain --ignore-submodules=dirty 2>&1) || refuse "git cannot read it: $(printf '%s' "$status" | one_line)"
+		[ -z "$status" ] || refuse "it has uncommitted changes"
+		# A commit that exists nowhere else: one that any ref or HEAD holds (a
+		# branch, a tag, a detached HEAD, a stash, notes) and no configured
+		# remote's branch holds, as far as the clone's remote-tracking refs
+		# know. Reflogs are left out: they keep every commit that a rebase or
+		# an amend replaced, and the remotes' old tips.
+		remotes=$(git -C "$m" remote 2>&1) || refuse "git cannot read it: $(printf '%s' "$remotes" | one_line)"
+		set --
+		for r in $remotes; do set -- "$@" "--remotes=$r"; done
+		unique=$(git -C "$m" rev-list -n 1 --all --not "$@" 2>&1) || refuse "git cannot read it: $(printf '%s' "$unique" | one_line)"
+		# Any stash entry keeps the clone: `--all` sees only the newest one
+		# (refs/stash), and an older entry lives in the stash reflog alone.
+		stashes=$(git -C "$m" stash list 2>&1) || refuse "git cannot read it: $(printf '%s' "$stashes" | one_line)"
+		note=
+		if [ -n "$stashes" ] || [ -n "$unique" ]; then
+			if [ -n "$stashes" ]; then
+				why="it has a stash"
+			elif ! git -C "$m" symbolic-ref -q HEAD >/dev/null 2>&1 && [ -n "$(git -C "$m" rev-list -n 1 HEAD --not "$@" 2>/dev/null)" ]; then
+				why="its detached HEAD has a commit that exists nowhere else"
+			else
+				why="it has a commit that exists nowhere else"
+			fi
+			[ -n "$force" ] || refuse "$why"
+			note=" Forced removal: $why" # c11-ok: the user can lose unpushed work.
+		fi
+		rm -rf -- "$target" || refuse "rm failed"
+		printf '@@ ok%s\n' "$note"
+		;;
+	*) refuse "unknown removal $how" ;;
+	esac
+	;;
+*)
+	echo "usage: probe.sh state|worktrees|owners|remove ..." >&2
+	exit 2
+	;;
+esac

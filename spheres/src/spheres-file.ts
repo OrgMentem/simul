@@ -1,0 +1,165 @@
+import * as fs from "node:fs";
+import { normalize } from "./paths.ts";
+
+export type Raw = Record<string, unknown>;
+export type ItemKind = "model" | "provider" | "tool" | "skill" | "mcp" | "agent" | "extension";
+export interface Problem { code: string; at: string }
+export interface Issue extends Problem { sphere?: string; list?: string }
+export interface AutoAdd { kind: "folder" | "remote" | "marker"; value: string }
+export interface Sphere {
+	name: string;
+	projects_folder: string | null;
+	auto_adds: AutoAdd[];
+	modes: string[];
+	also_use: string[];
+	bundles: string[];
+	allow: string[];
+	deny: string[];
+	settings: Raw;
+	from: "seed" | "pattern" | null;
+}
+export interface SphereList { restricted: boolean; items: string[] }
+export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; lists: Record<string, SphereList> }
+export type FileReason = "v1_conflict" | "migration_refused" | "unreadable" | "invalid_file" | "wrong_version";
+export type SpheresFile =
+	| (Parsed & { present: true; raw: Raw; problems: Problem[]; issues: Issue[] })
+	| { present: false; reason: FileReason | "no file"; problems: Problem[] };
+
+export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+export const isMap = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v) && !JSON.isRawJSON(v);
+export const array = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
+export const names = (v: unknown): string[] => [...new Set(array(v).filter((x): x is string => typeof x === "string" && x !== ""))];
+export const pointer = (part: string) => part.replaceAll("~", "~0").replaceAll("/", "~1");
+export const listName = (name: string) => name.length > 0 && Array.from(name).length <= 64;
+export const itemKind = (kind: string): kind is ItemKind => ["model", "provider", "tool", "skill", "mcp", "agent", "extension"].includes(kind);
+export const startOnly = (kind: ItemKind) => kind === "skill" || kind === "mcp" || kind === "agent" || kind === "extension";
+export function splitItem(text: string): [ItemKind, string] | null {
+	const i = text.indexOf(":");
+	const kind = text.slice(0, i);
+	return i > 0 && i < text.length - 1 && itemKind(kind) ? [kind, text.slice(i + 1)] : null;
+}
+export const folderPath = (value: unknown, home: string) => value === "~" ? null : normalize(value, home);
+
+function autoAdd(entry: unknown, home: string): AutoAdd | null {
+	if (!isMap(entry) || typeof entry.value !== "string" || !entry.value) return null;
+	const { kind, value } = entry;
+	if (kind === "folder") {
+		const p = folderPath(value, home);
+		return p === null ? null : { kind, value: p };
+	}
+	if (kind === "remote") {
+		const slash = value.indexOf("/");
+		if (slash <= 0 || slash === value.length - 1 || /[\s@:\\]/.test(value.slice(0, slash)) || value.includes("//")) return null;
+		return { kind, value: value.slice(0, slash).toLowerCase() + value.slice(slash) };
+	}
+	if (kind !== "marker") return null;
+	if (value.startsWith("kata:")) return value.length > 5 ? { kind, value } : null;
+	if (value.startsWith("/") || value.startsWith("~/") || value.includes("\0")) return null;
+	let depth = 0;
+	for (const part of value.split("/")) {
+		if (part === "..") { if (--depth < 0) return null; }
+		else if (part !== "" && part !== ".") depth++;
+	}
+	return depth ? { kind, value } : null;
+}
+
+export function unavailable(reason: FileReason, at = ""): SpheresFile {
+	return { present: false, reason, problems: [{ code: reason, at }] };
+}
+export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
+	if (!isMap(raw)) return unavailable("invalid_file");
+	if (raw.version !== 2) return unavailable("wrong_version", "/version");
+	if (!Array.isArray(raw.spheres)) return unavailable("invalid_file", "/spheres");
+	const problems: Problem[] = [];
+	const issues: Issue[] = [];
+	const report = (code: string, at: string, source?: { sphere: string } | { list: string }) => {
+		problems.push({ code, at });
+		if (source) issues.push({ code, at, ...source });
+	};
+	const lists: Parsed["lists"] = Object.create(null);
+	if (isMap(raw.lists)) for (const [name, def] of Object.entries(raw.lists)) {
+		const at = `/lists/${pointer(name)}`;
+		if (!listName(name)) { report("invalid_list_name", at); continue; }
+		if (!isMap(def)) { report("invalid_list", at); continue; }
+		const items: string[] = [];
+		if (def.items !== undefined && !Array.isArray(def.items)) report("invalid_list_item", `${at}/items`, { list: name });
+		for (const [i, text] of array(def.items).entries()) {
+			const p = typeof text === "string" ? splitItem(text) : null;
+			const loc = `${at}/items/${i}`;
+			if (!p) report("invalid_list_item", loc, { list: name });
+			else if ((p[0] === "mcp" || p[0] === "agent" || p[0] === "extension") && p[1].includes("*")) report("exact_item_wildcard", loc, { list: name });
+			else items.push(text as string);
+		}
+		lists[name] = { restricted: def.restricted === true, items };
+	}
+	const seen = new Set<string>();
+	const entries: [number, Raw & { name: string }][] = [];
+	for (const [i, entry] of raw.spheres.entries()) {
+		const at = `/spheres/${i}/name`;
+		if (!isMap(entry) || typeof entry.name !== "string" || !NAME_RE.test(entry.name)) report("invalid_sphere_name", at);
+		else if (seen.has(entry.name)) report("duplicate_sphere_name", at);
+		else { seen.add(entry.name); entries.push([i, entry as Raw & { name: string }]); }
+	}
+	const spheres: Sphere[] = entries.map(([index, entry]) => {
+		const { name } = entry;
+		const base = `/spheres/${index}`;
+		const refs = (key: "also_use" | "allow" | "deny") => {
+			const out = new Set<string>();
+			if (key !== "also_use" && entry[key] !== undefined && !Array.isArray(entry[key]))
+				report("unknown_list", `${base}/${key}`, key === "deny" ? { sphere: name } : undefined);
+			for (const [i, v] of array(entry[key]).entries()) {
+				const at = `${base}/${key}/${i}`;
+				if (key === "also_use") {
+					if (typeof v !== "string" || !seen.has(v)) { report("unknown_sphere", at); continue; }
+				} else {
+					if (typeof v !== "string" || !Object.hasOwn(lists, v)) { report("unknown_list", at, key === "deny" ? { sphere: name } : undefined); continue; }
+					if (key === "allow" && !lists[v].restricted) { report("allow_open_list", at); continue; }
+				}
+				out.add(v as string);
+			}
+			return [...out];
+		};
+		const projects_folder = folderPath(entry.projects_folder, home);
+		if (entry.projects_folder != null && projects_folder === null) report("invalid_projects_folder", `${base}/projects_folder`);
+		const auto_adds = array(entry.auto_adds).flatMap((v, i) => {
+			const x = autoAdd(v, home);
+			if (x) return [x];
+			report("invalid_auto_add", `${base}/auto_adds/${i}`);
+			return [];
+		});
+		const bundles = array(entry.bundles).flatMap((v, i) => {
+			const x = folderPath(v, home);
+			if (x !== null) return [x];
+			report("invalid_bundle", `${base}/bundles/${i}`);
+			return [];
+		});
+		return { name, projects_folder, auto_adds, modes: names(entry.modes), also_use: refs("also_use"), bundles, allow: refs("allow"), deny: refs("deny"), settings: isMap(entry.settings) ? entry.settings : {}, from: entry.from === "seed" || entry.from === "pattern" ? entry.from : null };
+	});
+	const placements: Parsed["placements"] = Object.create(null);
+	if (isMap(raw.placements)) for (const [key, value] of Object.entries(raw.placements)) {
+		const at = `/placements/${pointer(key)}`;
+		const p = folderPath(key, home);
+		if (p === null) report("invalid_placement_path", at);
+		else if (value !== null && (typeof value !== "string" || !seen.has(value))) report("unknown_sphere", at);
+		else if (!Object.hasOwn(placements, p)) placements[p] = value as string | null;
+	}
+	return { present: true, raw, owner: raw.owner === "tools" ? "tools" : "hand", spheres, placements, lists, problems, issues };
+}
+
+export const projectsFolderOf = (sphere: Sphere) => sphere.projects_folder;
+export function* sphereFolders(sphere: Sphere): Iterable<string> {
+	if (sphere.projects_folder !== null) yield sphere.projects_folder;
+	for (const a of sphere.auto_adds) if (a.kind === "folder") yield a.value;
+}
+export function spherePointer(file: Extract<SpheresFile, { present: true }>, name: string): string {
+	return `/spheres/${array(file.raw.spheres).findIndex(x => isMap(x) && x.name === name)}`;
+}
+export function parseSpheresFile(text: string | null, home: string): SpheresFile {
+	if (text === null) return { present: false, reason: "no file", problems: [] };
+	try { return spheresFileFrom(JSON.parse(text), home); }
+	catch { return unavailable("invalid_file"); }
+}
+export function readSpheresFile(file: string, home: string): SpheresFile {
+	try { return parseSpheresFile(fs.readFileSync(file, "utf8"), home); }
+	catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" ? parseSpheresFile(null, home) : unavailable("unreadable"); }
+}

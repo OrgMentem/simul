@@ -1,0 +1,750 @@
+--!strict
+-- Open messages, placement, and crew projection. No Tern or fixture dependency.
+local C = require("./contracts")
+local Kv = require("./kv")
+local Primary = require("./primary")
+local L = { GRACE = 60, KEEP = 86400 }
+-- `delivered`: the sender's receipt says the receiver's turn took it (Hand.delivered).
+-- `moved`: Links.move carried the edge to a pane an agent moved to.
+export type SavedEdge = C.Edge & { from_turn: number?, to_turn: number?, queued_turn: number?, conversation: boolean?, root: number?, delivered: boolean?, moved: boolean? }
+export type Placement = { lane: C.Lane, under: number?, kind: C.ReasonKind?, target: number? }
+type Agents = { [number]: C.Agent }
+
+local function live(a: C.Agent?): boolean
+	return a ~= nil and a.state ~= "exited" and a.state ~= "parked"
+end
+local function busy(a: C.Agent): boolean
+	return a.state == "working" or a.state == "waiting_input"
+end
+local function kind(a: C.Agent): string?
+	return if a.reason then a.reason.kind else nil
+end
+local function tag(a: C.Agent): string?
+	return string.match(a.title, "([A-Z0-9_%-]+): ")
+end
+local function returned(a: C.Agent, to: number, at: number, id: string?): boolean
+	for _, hand in a.hands or {} do
+		if hand.to == to and (if id then hand.reply_to == id else hand.at >= at) then return true end
+	end
+	return false
+end
+
+-- A prefix identifies a sender even after a queued message waited for a turn.
+-- Without one, the most recent incoming message identifies the receiving turn.
+local function origin(a: C.Agent, agents: Agents, edges: { SavedEdge }): number?
+	if a.start_irc ~= nil then return nil end
+	if a.prompt_env then return a.prompt_env.from_pane end
+	if a.prompt_sender ~= nil then return a.prompt_sender end
+	local best: SavedEdge? = nil
+	for _, e in edges do
+		local sender = agents[e.from]
+		if e.id == nil and e.to == a.pane and sender and a.turn_started and e.at <= a.turn_started
+			and (a.prompt_from == nil or (tag(sender) ~= nil and string.lower(tag(sender) :: string) == string.lower(a.prompt_from)))
+			and (e.to_turn == nil or e.to_turn == a.turn_started)
+			and (a.prompt_from ~= nil or e.to_turn == a.turn_started or a.turn_started - e.at <= 5
+				or (e.queued_turn ~= nil and a.turn_started > e.queued_turn))
+			and (best == nil or e.at > best.at) then best = e end
+	end
+	return if best then best.from else nil
+end
+
+-- `e` began `receiver`'s turn: the prompt's envelope names it. Only that makes
+-- `e.from` the turn's sender (`origin`, the driver in `place_all`).
+local function delivered(e: SavedEdge, receiver: C.Agent): boolean
+	local env = receiver.prompt_env
+	return env ~= nil and env.id == e.id and env.from_pane == e.from
+end
+
+-- The envelope of message `id` from pane `from` that `receiver` took: the
+-- prompt that began its turn, or a message that turn took as a steer while it
+-- ran (TurnFacts.steers). Nil when it took neither.
+local function took(receiver: C.Agent, id: string?, from: number): C.PromptEnv?
+	local env = receiver.prompt_env
+	if env ~= nil and env.id == id and env.from_pane == from then return env end
+	for _, steer in receiver.steers or {} do
+		if steer.id == id and steer.from_pane == from then return steer end
+	end
+	return nil
+end
+
+-- The request a turn works on, and whether that is known: the prompt's own
+-- when it expects a reply, else the writer's `task` (the request that an
+-- answered question of the agent was about). A prompt that expects no reply
+-- carries no request (nil, known) when it answers nothing, or when it
+-- answers a hand of the agent that asked nothing (`re_question` false: the
+-- lead's follow-up to the agent's report). A turn that answers a question
+-- with no `task` (that request had its reply, or a transcript read or an
+-- older writer cannot say which hand the prompt answers) is unknown.
+local function request_of(env: C.PromptEnv?, task: string?, re_question: boolean?): (string?, boolean)
+	if env == nil then return nil, false end
+	if env.expects_reply then return env.id, true end
+	if task ~= nil then return task, true end
+	return nil, env.reply_to == nil or re_question == false
+end
+local function request(a: C.Agent): (string?, boolean)
+	return request_of(a.prompt_env, a.task, a.re_question)
+end
+
+-- Whether `hand`, sent to the turn's sender, reports on request `want`: a
+-- reply to it, or, when the turn works on no request, a reply or a message
+-- that asks nothing (the automatic report of such a turn names no request,
+-- omp/FEED.md §4.3). A question is no report there, even with a `re:`.
+local function reports_on(hand: C.Hand, want: string?): boolean
+	if want ~= nil then return hand.reply_to == want end
+	return hand.expects_reply ~= true and (hand.reply_to ~= nil or hand.expects_reply == false)
+end
+
+-- A legacy shell message has no envelope. A later turn can be evidence
+-- it arrived, except when omp names a native message as the opener.
+local function legacy_delivered(a: C.Agent, at: number): boolean
+	return a.start_irc == nil and a.turn_started ~= nil and a.turn_started >= at
+end
+
+function L.edge(e: SavedEdge, agents: Agents, now: number): string
+	local a, r = agents[e.from], agents[e.to]
+	if not live(a) or not live(r) or a.dismissed or r.dismissed or now - e.at > L.KEEP then return "closed" end
+	if (a.user_prompt_at and a.user_prompt_at > e.at)
+		or (r.user_prompt_at and r.user_prompt_at > e.at and (e.id == nil or e.to_turn ~= nil)) then return "closed" end
+	if e.id then
+		if e.to_turn and r.turn_started ~= e.to_turn and not e.awaits then return "closed" end
+		if took(r, e.id, e.from) or (e.to_turn and e.to_turn == r.turn_started) then return "taken" end
+		if e.to_turn then return "taken" end
+		if busy(r) then return "queued" end
+		return if now - e.at < L.GRACE then "pending" else "not_taken"
+	end
+	if r.start_irc ~= nil and e.to_turn ~= nil then return if e.awaits then "taken" else "closed" end
+	if legacy_delivered(r, e.at) then
+		if e.to_turn and e.to_turn ~= r.turn_started and r.prompt_sender == nil then return "closed" end
+		return "taken"
+	end
+	if busy(r) then return "queued" end
+	return if now - e.at < L.GRACE then "pending" else "not_taken"
+end
+
+-- Reconcile the host-owned ledger. Turn provenance survives later replies, but
+-- a new user prompt, dismissal, closed pane, or processed reply ends the edge.
+function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { SavedEdge }
+	local all: { SavedEdge } = {}
+	local keys: { [string]: SavedEdge } = {}
+	local function add(e: SavedEdge)
+		local key = if e.id then "id:" .. e.id else e.from .. ":" .. e.to .. ":" .. e.at
+		if keys[key] then
+			if e.delivered then keys[key].delivered = true end
+			if e.moved then keys[key].moved = true end
+			if e.expects_reply ~= nil then
+				keys[key].expects_reply, keys[key].awaits = e.expects_reply, e.expects_reply
+			elseif e.id == nil and keys[key].expects_reply == nil and e.awaits then
+				keys[key].awaits = true
+			end
+			return
+		end
+		local copy = Kv.shallow(e)
+		keys[key] = copy; table.insert(all, copy)
+	end
+	for _, e in retained or {} do add(e) end
+	for _, a in agents do
+		for _, hand in a.hands or {} do
+			if hand.id and a.closed_hands and a.closed_hands[hand.id] then continue end
+			local r = agents[hand.to]
+			-- `moved`: Moves.facts read the receiver's old pane as this one.
+			add({ from = a.pane, to = hand.to, at = hand.at,
+				id = hand.id, expects_reply = hand.expects_reply, reply_to = hand.reply_to, delivered = hand.delivered,
+				awaits = if hand.expects_reply ~= nil then hand.expects_reply elseif hand.id then false else kind(a) == "awaits",
+				from_turn = a.turn_started, moved = if (hand :: any).moved == true then true else nil,
+				queued_turn = if r and r.turn_started and r.turn_started < hand.at then r.turn_started else nil })
+		end
+	end
+	local answered: { [string]: boolean } = {}
+	for _, reply in all do
+		if reply.reply_to then
+			local request = keys["id:" .. reply.reply_to]
+			if request and request.from == reply.to and request.to == reply.from then answered[reply.reply_to] = true end
+		end
+	end
+	local out: { SavedEdge } = {}
+	for _, e in all do
+		local a, r = agents[e.from], agents[e.to]
+		if e.from == e.to or L.edge(e, agents, now) == "closed" then continue end
+		if L.cancelled(e, agents) then continue end
+		if e.id then
+			-- An exact reply closes only its request, never another message to this pane.
+			local env = a.prompt_env
+			local replied = env ~= nil and env.from_pane == e.to and env.reply_to == e.id
+			for _, steer in a.steers or {} do
+				if steer.from_pane == e.to and steer.reply_to == e.id then replied = true end
+			end
+			if answered[e.id] or replied then continue end
+			local incoming = took(r, e.id, e.from)
+			if incoming then
+				e.to_turn, e.expects_reply, e.reply_to = r.turn_started, incoming.expects_reply, incoming.reply_to
+			end
+			e.awaits = e.expects_reply == true
+			-- Delivery finishes a reply unless it explicitly asks another question.
+			if e.reply_to and not e.awaits and (e.to_turn or incoming or e.delivered) then continue end
+			if e.to_turn and r.turn_started ~= e.to_turn and not e.awaits then continue end
+			if e.to_turn and not busy(r) and not e.awaits then continue end
+			e.root = e.root or e.from
+			table.insert(out, e)
+			continue
+		end
+		local sender = origin(a, agents, all)
+		if sender == e.to then e.conversation = true end
+		if e.root == nil then
+			e.root = e.from
+			for _, incoming in all do
+				if incoming.to == e.from and incoming.from == sender then e.root = incoming.root or incoming.from; break end
+			end
+		end
+		if e.from_turn and a.turn_started and a.turn_started > e.from_turn and sender == nil and a.start_irc == nil then continue end
+		if legacy_delivered(r, e.at) then
+			if e.to_turn == nil then
+				if r.prompt_env ~= nil or origin(r, agents, all) ~= a.pane then continue end
+				e.to_turn = r.turn_started
+			elseif e.to_turn ~= r.turn_started and (not e.awaits or returned(r, a.pane, e.at, nil)) then
+				continue
+			end
+		elseif r.start_irc ~= nil and e.to_turn ~= nil and returned(r, a.pane, e.at, nil) then
+			continue
+		end
+		local driving = busy(a) and a.turn_started ~= nil and e.at >= a.turn_started
+		local judging = e.expects_reply == nil and not e.conversation and a.state == "idle" and a.lane == "needs" and a.reason == nil
+		if e.to_turn and not busy(r) and not driving and not judging and (not e.awaits or returned(r, a.pane, e.at, nil)) then continue end
+		table.insert(out, e)
+	end
+	table.sort(out, function(a, b)
+		if a.at ~= b.at then return a.at < b.at end
+		if a.from ~= b.from then return a.from < b.from end
+		if a.to ~= b.to then return a.to < b.to end
+		return (a.id or "") < (b.id or "")
+	end)
+	return out
+end
+
+function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [number]: Placement }
+	local out: { [number]: Placement } = {}
+	local visiting: { [number]: boolean } = {}
+	local function place(pane: number): Placement
+		if out[pane] then return out[pane] end
+		if visiting[pane] then return { lane = "idle" } end
+		visiting[pane] = true
+		local a = agents[pane]
+		local res: Placement? = nil
+		-- A parked agent (no verbs reach it) keeps the lane simul.place gave it.
+		if a == nil then res = { lane = "idle" }
+		elseif not live(a) then res = { lane = a.lane }
+		elseif a.dismissed and a.state ~= "working" then res = { lane = "idle" }
+		elseif a.state == "waiting_input" or a.undrawn then res = { lane = "needs" }
+		-- omp works on its /handoff (lib/handoffs.luau): no turn runs, but
+		-- nothing waits for you either.
+		elseif a.state == "working" or a.handing_off then res = { lane = "working" }
+		else
+			local taken, pending = {}, {}
+			local driver: number? = nil
+			local reply = false
+			local open: { [string]: boolean } = {}
+			local frm = origin(a, agents, edges)
+			for _, e in edges do
+				if e.from == pane then
+					local state = L.edge(e, agents, now)
+					if e.id then open[e.id] = true end
+					if state == "not_taken" then res = { lane = "needs", kind = "not_taken", target = e.to }; break end
+					if e.awaits or (e.id == nil and e.expects_reply == nil and (e.conversation or frm == e.to)) then
+						if state == "pending" or state == "queued" then table.insert(pending, e.to)
+						elseif state == "taken" then table.insert(taken, e.to) end
+					end
+				elseif e.to == pane then
+					local d = agents[e.from]
+					if busy(d) and d.turn_started and e.at >= d.turn_started and a.turn_started
+						and (if e.id then delivered(e, a) else legacy_delivered(a, e.at)) then driver = e.from end
+					if e.id == nil and a.turn_started and e.at > a.turn_started and now - e.at < L.GRACE then reply = true end
+				end
+			end
+			-- A silent receiver is a failure even while a live driver could hide it.
+			if res == nil and #taken == 0 and #pending == 0 then
+				for _, e in edges do
+					if e.to == pane and e.awaits and e.to_turn and not returned(a, e.from, e.at, e.id) then
+						res = { lane = "needs", kind = "unanswered", target = pane }; break
+					end
+				end
+			end
+			if res == nil and reply then res = { lane = "working" } end
+			if res == nil and driver then res = { lane = "working", under = driver } end
+			if res == nil and #pending > 0 then res = { lane = "working", under = pending[1] } end
+			if res == nil and #taken > 0 then
+				local under: number? = nil
+				for _, to in taken do
+					local p = place(to)
+					if p.lane == "working" then res = { lane = "working", under = to }; break end
+					if p.lane == "needs" then under = under or to end
+				end
+				if res == nil then res = if under then { lane = "idle", under = under } else { lane = "needs", kind = "unanswered", target = taken[1] } end
+			end
+			-- A worker that replied to the agent that prompted its turn reported
+			-- to that agent, not to you: it idles while the reply waits in the
+			-- busy sender's queue and after the sender took it, whether or not
+			-- the sender still works or has started another turn (`reported`,
+			-- Links.prepare). A reply nobody took needs you (`not_taken` above).
+			if res == nil and a.prompt_sender then
+				local receiver = agents[a.prompt_sender]
+				local want, known = request(a)
+				for _, hand in a.hands or {} do
+					if hand.to ~= a.prompt_sender then continue end
+					-- Kept in the ledger, so also where this list lacks the sender
+					-- (a window that shows only its own panes).
+					if hand.id ~= nil and a.reported == hand.id then res = { lane = "idle" }; break end
+					-- A reply, or in a turn on no request also its report without `re:`.
+					if receiver and (if hand.id then
+						(hand.reply_to ~= nil or (known and want == nil and reports_on(hand, nil)))
+							and (open[hand.id] or took(receiver, hand.id, pane) ~= nil)
+						else legacy_delivered(receiver, hand.at)) then res = { lane = "idle" }; break end
+				end
+			end
+			if res == nil then res = { lane = a.own_lane or a.lane } end
+		end
+		visiting[pane] = nil
+		out[pane] = res :: Placement
+		return res :: Placement
+	end
+	for pane in agents do place(pane) end
+	return out
+end
+
+-- A crew is a lead that reports to you together with every agent below it
+-- through reports-to (CONTEXT.md: crew, reports to, lead, worker). Spawn
+-- lineage and your leave and join choices decide it (`Agent.reports_to`,
+-- which the window and the host set from kv); messages and waits never make
+-- or end one, they only place agents in lanes (place_all).
+-- A parent is found by its omp session only, so one that resumed in another
+-- pane is still the parent, and a pane that now runs another session is not.
+-- A worker whose parent is gone is in no crew (a loose child).
+function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
+	local by_session: { [string]: number } = {}
+	for pane, a in agents do
+		if a.omp_session ~= nil and live(a) then by_session[a.omp_session] = pane end
+	end
+	local parent: { [number]: number } = {}
+	for pane, a in agents do
+		if live(a) and a.reports_to == "parent" and a.lineage ~= nil then
+			local lineage = a.lineage :: C.Lineage
+			local found = by_session[lineage.parent_session]
+			if found ~= nil and found ~= pane then parent[pane] = found end
+		end
+	end
+	-- Each worker's lead at the top; a cycle (two sessions naming each other)
+	-- has none and makes no crew.
+	local groups: { [number]: { number } } = {}
+	for pane in parent do
+		local seen: { [number]: boolean } = {}
+		local at = pane
+		while parent[at] ~= nil and not seen[at] do
+			seen[at] = true
+			at = parent[at]
+		end
+		if parent[at] == nil then
+			groups[at] = groups[at] or { at }
+			table.insert(groups[at], pane)
+		end
+	end
+	local crews = {}
+	for root, members in groups do
+		local set: { [number]: boolean } = {}
+		for _, member in members do set[member] = true end
+		table.sort(members, function(a, b) return if a == b then false elseif a == root then true elseif b == root then false else a < b end)
+		local own: { SavedEdge } = {}
+		for _, e in edges do if set[e.from] and set[e.to] then table.insert(own, e) end end
+		local lane: C.Lane = "idle"
+		local needs = {}
+		for _, member in members do
+			local a = agents[member]
+			if a.lane == "needs" then lane = "needs"; table.insert(needs, member)
+			elseif a.lane == "working" and lane ~= "needs" then lane = "working" end
+		end
+		table.sort(needs, function(a, b)
+			local aa, bb = agents[a], agents[b]
+			local aq, bq = aa.queue or math.huge, bb.queue or math.huge
+			return if aq == bq then a < b else aq < bq
+		end)
+		table.insert(crews, { root = root, members = members, edges = own, lane = lane, needs = needs,
+			queue = if needs[1] ~= nil then agents[needs[1]].queue else nil })
+	end
+	table.sort(crews, function(a, b) return a.root < b.root end)
+	return crews
+end
+
+-- `sessions`: the omp sessions alive anywhere on this machine (the host's
+-- turn facts, every window's panes), so a parent that only another window
+-- lists is not taken for a closed one. Nil (a list merged again): an agent
+-- whose parent this list does not hold keeps the loose mark it came with.
+-- A crew's root stands in its crew's lane and keeps its own lane as
+-- `own_lane`; every other field of every member stays its own (the crew's
+-- card finds the member it stands for itself, Model.face).
+function L.project(list: C.List, edges: { SavedEdge }, sessions: { [string]: boolean }?)
+	local agents: Agents = {}
+	local was: { [number]: boolean } = {}
+	for _, a in list.agents do
+		if a.own_lane then a.lane = a.own_lane end
+		was[a.pane] = a.loose == true
+		a.crew, a.hidden_in_crew, a.loose, a.own_lane = nil, nil, nil, nil
+		agents[a.pane] = a
+	end
+	local crews = L.crews(agents, edges)
+	for _, a in agents do
+		if L.loose(a, agents, edges, sessions, was[a.pane]) then a.loose = true end
+	end
+	local counts = { needs = 0, working = 0, idle = 0 }
+	for _, crew in crews do
+		for _, member in crew.members do
+			local a = agents[member]
+			a.crew, a.hidden_in_crew = crew.root, member ~= crew.root
+			if a.lane ~= crew.lane then counts[a.lane] += 1 end
+		end
+		local root = agents[crew.root]
+		root.own_lane, root.lane = root.lane, crew.lane
+	end
+	list.crews, list.facts.in_crews = crews, counts
+	list.facts.counts = C.lane_counts(list.agents)
+end
+
+-- A loose child (CONTEXT.md): a live, idle worker that still reports to its
+-- parent when the parent closed, or ended a turn with a done report (no
+-- reason, `done` or `finished`) that did not use it (its turn's hands do not
+-- name the worker), with no open message between them. A parent this list
+-- does not hold is closed only when `sessions` does not name it either;
+-- without `sessions`, `was` (the mark the agent came with) stands.
+function L.loose(a: C.Agent, agents: Agents, edges: { SavedEdge }, sessions: { [string]: boolean }?, was: boolean?): boolean
+	if not live(a) or a.state ~= "idle" or a.reports_to ~= "parent" or a.lineage == nil then return false end
+	local session = (a.lineage :: C.Lineage).parent_session
+	local parent: C.Agent? = nil
+	for _, other in agents do
+		if other.omp_session == session and live(other) then parent = other end
+	end
+	if parent == nil then
+		local listed = false
+		for _, other in agents do
+			if other.omp_session == session then listed = true end
+		end
+		-- Listed but exited or parked: closed. Else ask the machine's sessions.
+		if listed then return true end
+		if sessions == nil then return was == true end
+		return sessions[session] ~= true
+	end
+	local p = parent :: C.Agent
+	if busy(p) then return false end
+	local why = if p.reason ~= nil then p.reason.kind else nil
+	if why ~= nil and why ~= "done" and why ~= "finished" then return false end
+	for _, hand in p.hands or {} do
+		if hand.to == a.pane then return false end
+	end
+	for _, e in edges do
+		if (e.from == p.pane and e.to == a.pane) or (e.from == a.pane and e.to == p.pane) then return false end
+	end
+	return true
+end
+
+-- The reply with which a crew member's finished turn answered its lead, or
+-- nil: it reports to its parent (`choice`: your leave or join,
+-- Contracts.reports_to), another agent's message began the turn, and the turn
+-- handed a report on the turn's request back to that message's sender. The
+-- request is the one placement keeps a report for (`request_of`, `reports_on`,
+-- Links.prepare's `reported`): the prompt's own when it expects a reply,
+-- else the writer's `task`, else none when that is known; a reply to a mere
+-- answer of the lead does not count. Once the lead took it, place_all idles
+-- the member for good, so the host gives the turn the phrase rules, not the
+-- classifier, whose reading only the member's own tab would show.
+function L.answered_lead(facts: C.TurnFacts, choice: C.Report?): C.Hand?
+	local env = facts.prompt_env
+	if env == nil or C.reports_to(facts.lineage, choice) ~= "parent" then return nil end
+	local want, known = request_of(env, facts.task, facts.re_question)
+	if not known then return nil end
+	for _, hand in facts.handoffs or {} do
+		if hand.id ~= nil and hand.to == env.from_pane and reports_on(hand, want) then return hand end
+	end
+	return nil
+end
+
+-- An edge's key in a leave's list of cancelled messages: its message id, else
+-- (a legacy message) its time.
+function L.edge_key(e: { id: string?, at: number }): string
+	return if e.id ~= nil then "id:" .. e.id else "at:" .. tostring(e.at)
+end
+
+-- Leave crew cancels the lead's open messages to the worker (CONTEXT.md:
+-- cancelled message): the ones the roster saw open when you tapped leave
+-- (`Agent.cancelled`, kept after a join). Every reconciliation drops them, so
+-- neither a known id nor a legacy hand brings one back, and a message sent
+-- after the tap stays.
+function L.cancelled(e: SavedEdge, agents: Agents): boolean
+	local receiver, sender = agents[e.to], agents[e.from]
+	if receiver == nil or sender == nil or receiver.cancelled == nil or receiver.lineage == nil then return false end
+	return table.find(receiver.cancelled :: { string }, L.edge_key(e)) ~= nil
+		and sender.omp_session == (receiver.lineage :: C.Lineage).parent_session
+end
+
+function L.read(value: any): { SavedEdge }
+	local out: { SavedEdge } = {}
+	if type(value) ~= "table" or value.schema ~= 1 or type(value.panes) ~= "table" then return out end
+	for _, rows in value.panes do
+		if type(rows) ~= "table" then continue end
+		for _, e in rows do
+			if type(e) == "table" and type(e.from) == "number" and type(e.to) == "number" and type(e.at) == "number" and type(e.awaits) == "boolean" then table.insert(out, e) end
+		end
+	end
+	return out
+end
+
+-- Persist prompt provenance independently of open edges. A closed edge must
+-- not reappear while its sender's current-turn hands still contain it.
+function L.prepare(agents: Agents, ledger: any): { [string]: any }
+	local old = if type(ledger) == "table" and type(ledger.turns) == "table" then ledger.turns else {}
+	local candidates = L.read(ledger)
+	local open: { [string]: boolean } = {}
+	local observed: { [number]: { [string]: number } } = {}
+	for _, e in candidates do
+		if e.id then
+			open[e.id] = true
+			observed[e.from] = observed[e.from] or {}
+			observed[e.from][e.id] = e.at
+		end
+	end
+	local turns = {}
+	for pane, a in agents do
+		local key = tostring(pane)
+		local prev = old[key]
+		local known = if type(prev) == "table" and type(prev.known) == "table" then Kv.shallow(prev.known) else {}
+		for id, at in observed[pane] or {} do known[id] = at end
+		for id, at in known do
+			if a.turn_started and a.turn_started - at > L.KEEP then known[id] = nil end
+		end
+		-- Keep the original hands for completion placement; suppress only edge creation.
+		local closed: { [string]: boolean }? = nil
+		for _, h in a.hands or {} do
+			if h.id then
+				if known[h.id] ~= nil and not open[h.id] then
+					if closed == nil then closed = {} end
+					closed[h.id] = true
+					continue
+				end
+				-- A receiver with no facts yet (a pane `simul_spawn` just opened, whose
+				-- omp has not written its feed) closes the edge in reconcile only
+				-- until it shows up: knowing the id now would keep the edge shut for
+				-- the sender's whole turn, and the waiting lead in needs you.
+				if agents[h.to] ~= nil then known[h.id] = h.at end
+			end
+			table.insert(candidates, { from = pane, to = h.to, at = h.at, awaits = false, id = h.id })
+		end
+		a.closed_hands = closed
+		turns[key] = { known = if next(known) ~= nil then known else nil }
+	end
+	for pane, a in agents do
+		local key, started = tostring(pane), a.turn_started
+		local turn = turns[key]
+		if started == nil then continue end
+		local prev = old[key]
+		local same = type(prev) == "table" and prev.started == started
+		local after = if same then prev.after elseif type(prev) == "table" then prev.started else nil
+		local prior_cut = if same then prev.prior_cut elseif type(prev) == "table" then prev.cut else nil
+		if a.start_irc ~= nil then
+			a.prompt_sender, a.user_prompt_at = nil, prior_cut
+			turn.started, turn.cut, turn.after, turn.prior_cut = started, prior_cut, after, prior_cut
+			continue
+		end
+		-- A steer never began the turn: the provenance that an older reader took
+		-- from one (the feed's newest envelope, omp/FEED.md §4.3) is not restored.
+		local stale = same and a.prompt_env == nil and type(prev.env) == "table"
+			and took(a, prev.env.id, prev.env.from_pane) ~= nil
+		if a.prompt_env == nil and same and not stale then a.prompt_env = prev.env end
+		if a.prompt_env then
+			a.prompt_sender, a.user_prompt_at = a.prompt_env.from_pane, prior_cut
+			turn.started, turn.from, turn.cut = started, a.prompt_sender, prior_cut
+			turn.env, turn.after, turn.prior_cut = a.prompt_env, after, prior_cut
+			continue
+		end
+		if same and prev.from ~= nil and not stale then
+			a.prompt_sender, a.user_prompt_at = prev.from, prev.cut
+			turn.started, turn.from, turn.cut = started, prev.from, prev.cut
+			turn.after, turn.prior_cut = prev.after, prev.prior_cut
+			continue
+		end
+		-- An unmatched prompt is provisional: another pane's feed can arrive later.
+		-- Keep the earlier boundary separately so a late match can undo only this cut.
+		local best: SavedEdge? = nil
+		for _, e in candidates do
+			local sender = agents[e.from]
+			if e.id == nil and e.to == pane and sender and e.at <= started
+				and (after == nil or e.at > after)
+				and (e.to_turn == nil or e.to_turn == started)
+				and (a.prompt_from == nil or (tag(sender) ~= nil and string.lower(tag(sender) :: string) == string.lower(a.prompt_from)))
+				and (after ~= nil or a.prompt_from ~= nil or started - e.at <= 5)
+				and (best == nil or e.at > best.at) then best = e end
+		end
+		a.prompt_sender = if best then best.from else nil
+		a.user_prompt_at = if best then prior_cut else started
+		turn.started, turn.from, turn.cut = started, a.prompt_sender, a.user_prompt_at
+		turn.unresolved, turn.after, turn.prior_cut = if best then nil else true, after, prior_cut
+	end
+	-- A report that the turn sender took stays taken for the rest of the
+	-- replier's turn, also after the sender's later turns no longer hold it
+	-- (place_all). Only a report on the turn's request counts (`reports_on`):
+	-- a reply to a follow-up must not hide that request once a prompt from
+	-- you closed it. A turn on no request (the lead's follow-up to a report)
+	-- counts any reply and any message that asks nothing. After all senders,
+	-- whose envelopes the loop above restores.
+	for pane, a in agents do
+		a.reported = nil
+		local sender, started = a.prompt_sender, a.turn_started
+		if sender == nil or started == nil then continue end
+		local want, known = request(a)
+		if not known then continue end
+		local prev, receiver = old[tostring(pane)], agents[sender]
+		local kept = if type(prev) == "table" and prev.started == started then prev.reported else nil
+		for _, hand in a.hands or {} do
+			if hand.id ~= nil and hand.to == sender and reports_on(hand, want)
+				and (kept == hand.id or hand.delivered == true or (receiver ~= nil and took(receiver, hand.id, pane) ~= nil)) then
+				a.reported = hand.id
+				turns[tostring(pane)].reported = hand.id
+			end
+		end
+	end
+	return turns
+end
+local function store(t: any, edges: { SavedEdge }, turns: any, previous: any)
+	local rows: { [string]: { SavedEdge } } = {}
+	for _, e in edges do
+		local key = tostring(e.from)
+		rows[key] = rows[key] or {}
+		table.insert(rows[key], e)
+	end
+	local value = { schema = 1, panes = rows, turns = turns }
+	if not Kv.equal(value, previous) then Kv.set(t, C.LINKS_KEY, value) end
+end
+
+-- `ledger` with each moved pane (Moves.read: old pane to its pane now) put
+-- where the agent runs now: the edges' sender and receiver, and the turn
+-- entries with their sender and envelope. A moved pane's entry takes the new
+-- pane's place unless the new pane already holds one for another turn (its
+-- agent began a turn there). The same value when nothing names a moved pane;
+-- else a new one (kv values may be read-only).
+function L.move(ledger: any, moves: { [number]: number }): any
+	if type(ledger) ~= "table" or next(moves) == nil then return ledger end
+	local function at(pane: any): any
+		return if type(pane) == "number" then moves[pane] or pane else pane
+	end
+	local changed = false
+	local panes: { [string]: { any } } = {}
+	if type(ledger.panes) == "table" then
+		for key, rows in ledger.panes do
+			if type(rows) ~= "table" then continue end
+			for _, e in rows do
+				if type(e) ~= "table" then continue end
+				local row = e
+				if at(e.from) ~= e.from or at(e.to) ~= e.to then
+					row = Kv.shallow(e)
+					row.from, row.to, row.moved = at(e.from), at(e.to), true
+					changed = true
+				end
+				local into = if type(row.from) == "number" then tostring(row.from) else key
+				panes[into] = panes[into] or {}
+				table.insert(panes[into], row)
+			end
+		end
+	end
+	local turns: { [string]: any } = {}
+	local moved: { [string]: any } = {}
+	if type(ledger.turns) == "table" then
+		for key, turn in ledger.turns do
+			local pane = tonumber(key)
+			local entry = turn
+			if type(turn) == "table" then
+				local env = turn.env
+				local env_from = if type(env) == "table" then at(env.from_pane) else nil
+				if at(turn.from) ~= turn.from or (env_from ~= nil and env_from ~= env.from_pane) then
+					entry = Kv.shallow(turn)
+					entry.from = at(turn.from)
+					if env_from ~= nil and env_from ~= env.from_pane then
+						local copy = Kv.shallow(env)
+						copy.from_pane = env_from
+						entry.env = copy
+					end
+					changed = true
+				end
+			end
+			if pane ~= nil and moves[pane] ~= nil then
+				moved[tostring(moves[pane])] = entry
+				changed = true
+			else
+				turns[key] = entry
+			end
+		end
+	end
+	if not changed then return ledger end
+	for key, entry in moved do
+		local own = turns[key]
+		if type(own) ~= "table" or type(entry) ~= "table" or own.started == nil or own.started == entry.started then
+			turns[key] = entry
+		end
+	end
+	return { schema = ledger.schema, panes = panes, turns = turns }
+end
+
+-- Host-only publisher. A reload with missing facts keeps the retained work.
+-- `moves` (Moves.read): panes an agent moved out of, carried to its new pane
+-- once that pane has facts (until then the host keeps the old pane present
+-- with the facts it had, so a move never holds back the whole ledger);
+-- `others`: new panes that run another session now, whose carried edges go.
+function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: any }, present: { [number]: boolean }, now: number, titles: { [number]: string }?, moves: { [number]: number }?, others: { [number]: boolean }?)
+	if not Primary.owns(t, now) then return end
+	local previous = t.kv.get(C.LINKS_KEY)
+	local ready: { [number]: number } = {}
+	for old, new in moves or {} do
+		if facts[new] ~= nil and present[new] then ready[old] = new end
+	end
+	local view = L.move(previous, ready)
+	local retained = L.read(view)
+	for i = #retained, 1, -1 do
+		local e = retained[i]
+		local a, b = since[tostring(e.from)], since[tostring(e.to)]
+		if not present[e.from] or not present[e.to] or now - e.at > L.KEEP
+			or (a and a.dismissed) or (b and b.dismissed)
+			or (e.moved and others ~= nil and (others[e.from] or others[e.to])) then table.remove(retained, i) end
+	end
+	for _, e in retained do
+		if facts[e.from] == nil or facts[e.to] == nil then
+			store(t, retained, if type(view) == "table" then view.turns else {}, previous)
+			return
+		end
+	end
+	local agents: Agents = {}
+	for pane, f in facts do
+		if not present[pane] then continue end
+		local s = since[tostring(pane)] or {}
+		local feed = f.feed
+		local state = if feed then (if feed.state == "waiting-for-input" then "waiting_input" else feed.state)
+			elseif s.state then s.state elseif f.dialog then "waiting_input" elseif f.turn_at and f.turn_started and f.turn_at >= f.turn_started then "idle" else "working"
+		agents[pane] = {
+			pane = pane, title = if titles then titles[pane] or "" else "", project = "", cwd = "", state = state,
+			lane = if state == "working" then "working" elseif f.turn then "needs" else "idle",
+			since = s.at or now, seen = false, dismissed = s.dismissed == true, alert = false,
+			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
+			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = f.reason,
+			task = if f.turn_started ~= nil then f.task else nil,
+			re_question = if f.turn_started ~= nil then f.re_question else nil,
+			omp_session = f.omp_session, lineage = f.lineage,
+		}
+	end
+	local turns = L.prepare(agents, view)
+	if type(view) == "table" and type(view.turns) == "table" then
+		for key, turn in view.turns do
+			local pane = tonumber(key)
+			if pane and present[pane] and facts[pane] == nil then turns[key] = turn end
+		end
+	end
+	for _, a in agents do
+		if a.lineage ~= nil and a.omp_session ~= nil then
+			local ok, raw = pcall(t.kv.get, C.report_key(a.omp_session :: string))
+			a.reports_to, a.cancelled = C.reports_to(a.lineage, if ok then C.read_report(raw) else nil)
+		end
+	end
+	store(t, L.reconcile(agents, retained, now), turns, previous)
+end
+
+return L

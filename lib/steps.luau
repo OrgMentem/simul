@@ -1,0 +1,619 @@
+--!strict
+-- What a working card says the agent does, in plain words (0.87.0; user,
+-- 2026-11-11, on raw shell commands in the working lane: "Is there something
+-- more helpful that we could display here instead? … Especially for less
+-- technical users?"; design B of the steps prototype, branch
+-- prototype/steps).
+--
+-- Host half: `Steps.facts` reads the turn's stream items into `facts.step`
+-- (lib/transcript.luau, lib/feed.luau). View: `Steps.words` names a call
+-- (the step line, the stream's call lines), `Steps.count_words` counts a
+-- fold's calls, `Steps.signal` and `Steps.outcome` give the lines under the
+-- step.
+
+local C = require("./contracts")
+
+local Steps = {}
+
+-- A heading or message counts while at most this many calls followed it: it
+-- still describes the work in hand.
+local FRESH_CALLS = 2
+-- A call that runs this long is a long step (user, 2026-11-11: "raise the
+-- long threshold to 5 min").
+Steps.LONG_S = 300
+-- This many failed runs of the same input make a stuck step.
+Steps.STUCK_N = 3
+-- Calls that a long run is normal for: a subagent's own rows show its progress.
+local LONG_OK: { [string]: boolean } = { task = true, wait = true }
+-- A lead line's length.
+local LEAD = 110
+
+local function one_line(text: string, limit: number): string
+	local flat = string.gsub(text, "%s+", " ")
+	flat = string.match(flat, "^ ?(.-) ?$") or flat
+	if utf8.len(flat) ~= nil and (utf8.len(flat) :: number) > limit then
+		return string.sub(flat, 1, (utf8.offset(flat, limit) or (#flat + 1)) - 1) .. "…"
+	end
+	return flat
+end
+
+-- The last part of a path; a URL gives its host.
+local function short_path(target: string): string
+	local host = string.match(target, "^%a+://([^/]+)")
+	if host ~= nil then
+		return host
+	end
+	-- An edit's input names its file in its header: [path#TAG].
+	local named = string.match(target, "^%[([^%]#]+)#")
+	if named ~= nil then
+		target = named
+	end
+	return string.match(target, "([^/]+)/*$") or target
+end
+
+-- The command without what only sets the scene: `set -e;`, `cd DIR &&`,
+-- `export X=…;`, `X=1 `, `sudo `, `time `, `env `.
+local function bare(command: string): string
+	local out = command
+	local patterns = {
+		"^%s*set%s+[%+%-]%a+%s*[;&]+%s*(.*)$",
+		"^%s*cd%s+[^;&|]-%s*&&%s*(.*)$",
+		"^%s*cd%s+[^;&|]-%s*;%s*(.*)$",
+		"^%s*export%s+[^;&|]-%s*[;&]+%s*(.*)$",
+		"^%s*[%a_][%w_]*=[^%s]*%s+(.*)$",
+		"^%s*sudo%s+(.*)$",
+		"^%s*time%s+(.*)$",
+		"^%s*env%s+(.*)$",
+	}
+	while true do
+		local found = false
+		for _, pattern in patterns do
+			local rest = string.match(out, pattern)
+			if rest ~= nil and rest ~= "" then
+				out, found = rest, true
+				break
+			end
+		end
+		if not found then
+			return out
+		end
+	end
+end
+
+local SEARCH: { [string]: boolean } = { rg = true, grep = true, ag = true, fd = true, find = true, ack = true }
+local READ: { [string]: boolean } = { cat = true, head = true, tail = true, less = true, bat = true, wc = true, sed = true, awk = true, jq = true, nl = true }
+local LOOK: { [string]: boolean } = { ls = true, tree = true, du = true, stat = true, file = true }
+local FILES: { [string]: boolean } = { mkdir = true, cp = true, mv = true, rm = true, touch = true, ln = true, chmod = true }
+local PACKAGES: { [string]: boolean } = { npm = true, pnpm = true, yarn = true, bun = true, pip = true, pip3 = true, uv = true, brew = true, cargo = true, go = true, gem = true }
+local RUNNERS: { [string]: boolean } = {
+	bash = true, sh = true, zsh = true, npm = true, pnpm = true, yarn = true, bun = true, npx = true, cargo = true, go = true,
+	python = true, python3 = true, luau = true, node = true, make = true, just = true, deno = true, uv = true,
+	pytest = true, vitest = true, jest = true, swift = true, xcodebuild = true,
+}
+local CHECKERS: { [string]: boolean } = {
+	["luau-analyze"] = true, eslint = true, ruff = true, mypy = true, prettier = true, shellcheck = true, biome = true, clippy = true,
+}
+local GIT: { [string]: string } = {
+	commit = "Saving changes", push = "Publishing changes", pull = "Fetching changes", fetch = "Fetching changes",
+	status = "Looking over the changes", diff = "Looking over the changes", log = "Looking over the history", show = "Looking over the changes", blame = "Looking over the history",
+	merge = "Merging changes", rebase = "Merging changes", ["cherry-pick"] = "Merging changes",
+	worktree = "Switching branches", checkout = "Switching branches", switch = "Switching branches", branch = "Switching branches",
+	add = "Staging changes", stash = "Setting changes aside", reset = "Undoing changes", restore = "Undoing changes",
+}
+
+local function words_of(command: string): { string }
+	local out: { string } = {}
+	for word in string.gmatch(command, "[^%s]+") do
+		table.insert(out, word)
+		if #out >= 12 then
+			break
+		end
+	end
+	return out
+end
+
+-- The program a word names: `tools/tern-release` is `tern-release`.
+local function program(word: string): string
+	return string.lower(string.match(word, "([^/]+)$") or word)
+end
+
+-- A shell command in plain words. Only its first part counts: `a | b` and
+-- `a; b` are read as `a` (the later parts mostly trim its output).
+function Steps.command_words(command: string): string
+	local cmd = bare(command)
+	local first = string.match(cmd, "^[^|;&]*") or cmd
+	local words = words_of(first)
+	if #words == 0 then
+		return "Running a command"
+	end
+	local name = program(words[1])
+	local lower = string.lower(first)
+	local second = if words[2] ~= nil then string.lower(words[2]) else ""
+
+	if string.find(lower, "%-%-help") or second == "-h" or second == "help" then
+		return "Checking how " .. name .. " works"
+	end
+	if name == "git" then
+		return GIT[second] or "Using git"
+	end
+	if name == "ssh" then
+		for i = 2, #words do
+			local w = words[i]
+			if string.sub(w, 1, 1) ~= "-" and not string.find(w, "^['\"]") then
+				return "Working on " .. (string.match(w, "@(.+)$") or w)
+			end
+		end
+		return "Working on another machine"
+	end
+	if name == "scp" or name == "rsync" then
+		return "Copying files"
+	end
+	if SEARCH[name] then
+		return "Searching the code"
+	end
+	if READ[name] then
+		return "Reading files"
+	end
+	if LOOK[name] then
+		return "Looking through folders"
+	end
+	if FILES[name] then
+		return "Arranging files"
+	end
+	if name == "curl" or name == "wget" or name == "http" then
+		local host = string.match(first, "https?://([^/%s'\"]+)")
+		return if host ~= nil then "Calling " .. host else "Calling a web service"
+	end
+	if name == "gh" then
+		if second == "pr" then
+			return "Working on a pull request"
+		elseif second == "run" then
+			return "Checking the CI run"
+		end
+		return "Checking GitHub"
+	end
+	if name == "tern-release" then
+		return "Releasing"
+	end
+	if name == "tern-sandbox" or name == "shots.sh" then
+		return "Trying it in a test window"
+	end
+	if name == "tern" and (second == "send" or second == "capture") then
+		return "Messaging another agent"
+	end
+	if name == "sleep" then
+		return "Waiting"
+	end
+	if name == "kill" or name == "pkill" or name == "killall" then
+		return "Stopping a program"
+	end
+	if PACKAGES[name] and (second == "install" or second == "add" or second == "i" or second == "ci") then
+		return "Installing packages"
+	end
+	if CHECKERS[name] or string.find(lower, "%-%-noemit") or string.find(lower, "cargo clippy") or string.find(lower, "cargo check") then
+		return "Checking the code"
+	end
+	if RUNNERS[name] or string.find(lower, "^%./") then
+		if string.find(lower, "test") or string.find(lower, "spec") then
+			return "Running tests"
+		end
+		if string.find(lower, "build") or string.find(lower, "archive") or name == "make" or name == "tsc" then
+			return "Building the project"
+		end
+		if string.find(lower, "release") or string.find(lower, "publish") or string.find(lower, "deploy") then
+			return "Releasing"
+		end
+		if name == "bash" or name == "sh" or name == "zsh" or name == "python" or name == "python3" or name == "node" or name == "luau" then
+			local script = words[2]
+			if script ~= nil and string.sub(script, 1, 1) ~= "-" then
+				return "Running " .. program(script)
+			end
+			return "Running a script"
+		end
+	end
+	if name == "tsc" or name == "make" then
+		return "Building the project"
+	end
+	if name == "docker" or name == "kubectl" or name == "podman" then
+		return "Managing containers"
+	end
+	return "Running " .. name
+end
+
+-- An omp `agent://` call (omp's internal URLs, its agent-protocol.ts): what
+-- it does and the agent it names. A write to `agent://<id>` (or `all`, a
+-- `?progress` update, another omp's `agent://<pid>/<id>`) is a "message"; a
+-- write to `agent://<id>/model` or `/effort` changes its "settings"; a read
+-- returns its "result" (`agent://<id>/<json path>`, `agent://<pid>/<id>`).
+-- Nil for any other call.
+function Steps.agent_call(tool: { name: string, target: string? }): (string?, string?)
+	local name = string.lower(tool.name)
+	local target = tool.target
+	if (name ~= "write" and name ~= "read") or target == nil then
+		return nil, nil
+	end
+	local host, path = string.match(target, "^agent://([^/?#%s]+)([^?#]*)")
+	if host == nil then
+		return nil, nil
+	end
+	local parts: { string } = {}
+	for part in string.gmatch(path :: string, "[^/]+") do
+		table.insert(parts, part)
+	end
+	-- Another omp's agent: its pid, then the agent's id (none: its main
+	-- agent), named `<pid>/<id>` so two omps' `Access` differ.
+	local id = if string.match(host, "^%d+$") and parts[1] ~= nil then host .. "/" .. table.remove(parts, 1) :: string else host
+	if name == "read" then
+		return "result", id
+	end
+	if #parts == 1 and (parts[1] == "model" or parts[1] == "effort") then
+		return "settings", id
+	end
+	return "message", id
+end
+
+-- omp's receipt for a message that reached one live agent, which says no
+-- more than the message's line does. Any other result (queued, a broadcast's
+-- count, a failure) says something new.
+function Steps.routine_receipt(out: string?): boolean
+	return out ~= nil and string.match(out, "^Delivered to [^\n]+%.$") ~= nil
+end
+
+-- The agents a message goes to, as a line names them.
+function Steps.recipient(id: string): string
+	return if id == "all" then "all subagents" else id
+end
+
+-- The kind a stream fold counts a call as: its tool's name, or
+-- `agent_message` for a message to a subagent (a `write`, not an edit).
+function Steps.count_kind(tool: { name: string, target: string? }): string
+	return if Steps.agent_call(tool) == "message" then "agent_message" else tool.name
+end
+
+-- A tool call in plain words (the step line and the stream's call lines).
+function Steps.words(tool: { name: string, target: string?, full: string? }): string
+	local name = string.lower(tool.name)
+	local input = tool.full or tool.target
+	if name == "bash" then
+		return if input ~= nil and input ~= "" then Steps.command_words(input) else "Running a command"
+	end
+	local target = tool.target
+	local act, agent = Steps.agent_call(tool)
+	if act == "message" then
+		return "Messaging " .. Steps.recipient(agent :: string)
+	elseif act == "settings" then
+		return "Changing " .. (agent :: string) .. "'s settings"
+	elseif act == "result" then
+		return if agent == "peers" then "Checking other agents" else "Reading " .. (agent :: string) .. "'s result"
+	end
+	if name == "read" then
+		return if target ~= nil then "Reading " .. short_path(target) else "Reading files"
+	elseif name == "edit" or name == "ast_edit" then
+		return if target ~= nil then "Editing " .. short_path(target) else "Editing files"
+	elseif name == "write" then
+		return if target ~= nil then "Writing " .. short_path(target) else "Writing a file"
+	elseif name == "grep" or name == "find" or name == "glob" or name == "search" or name == "ast_grep" then
+		return "Searching the code"
+	elseif name == "lsp" then
+		return "Checking the code"
+	elseif name == "web_search" then
+		return "Searching the web"
+	elseif name == "fetch" or name == "browser" or string.find(name, "^browse") then
+		local host = if target ~= nil then string.match(target, "^%a+://([^/]+)") else nil
+		return if host ~= nil then "Reading " .. host else "Using the browser"
+	elseif name == "task" then
+		return "Handing work to subagents"
+	elseif name == "eval" then
+		return "Running a script"
+	elseif name == "computer" then
+		return "Using the desktop"
+	elseif name == "wait" then
+		return "Waiting"
+	elseif name == "simul_message" then
+		return "Messaging another agent"
+	elseif name == "simul_spawn" then
+		return "Spawning an agent"
+	elseif name == "todo" then
+		return "Updating the plan"
+	elseif name == "recall" or name == "reflect" then
+		return "Checking its memory"
+	elseif name == "ask" then
+		return "Asking you"
+	end
+	return "Using " .. tool.name
+end
+
+local function counted(n: number, one: string, many: string): string
+	return tostring(n) .. "\u{a0}" .. (if n == 1 then one else many)
+end
+
+-- A stream fold's count of one kind of call in plain words ("3 commands",
+-- "2 reads"), or nil to keep the tool's name.
+function Steps.count_words(name: string, n: number): string?
+	local tool = string.lower((string.gsub(name, " ", "_")))
+	if tool == "read" then
+		return counted(n, "read", "reads")
+	elseif tool == "edit" or tool == "write" or tool == "ast_edit" then
+		return counted(n, "edit", "edits")
+	elseif tool == "bash" or tool == "eval" then
+		return counted(n, "command", "commands")
+	elseif tool == "grep" or tool == "find" or tool == "glob" or tool == "search" or tool == "ast_grep" then
+		return counted(n, "search", "searches")
+	elseif tool == "web_search" or tool == "fetch" or tool == "browser" then
+		return counted(n, "web lookup", "web lookups")
+	elseif tool == "task" then
+		return counted(n, "subagent", "subagents")
+	elseif tool == "agent_message" then
+		return counted(n, "message", "messages")
+	end
+	return nil
+end
+
+-- Facts from the stream ----------------------------------------------------------
+
+local function heading(item: C.StreamItem): string?
+	local text = item.text
+	if text == nil then
+		return nil
+	end
+	-- Only a real heading: Claude's thoughts have none, and their first line is raw.
+	return string.match(text, "^%s*%*%*(.-)%*%*")
+end
+
+-- The first sentence of a message.
+local function first_sentence(text: string): string
+	local flat = string.gsub(text, "%s+", " ")
+	local sentence = string.match(flat, "^%s*(.-[%.!?])%s") or flat
+	return one_line(sentence, LEAD)
+end
+
+-- `facts.step` from the turn's stream items, oldest first, or nil when they
+-- say nothing a card shows:
+--   lead   the newest thought heading or message that at most FRESH_CALLS
+--          calls followed (one line)
+--   since  when the last call started, while it runs
+--   fails  failed runs of the last call's input this turn, when 2 or more
+--   files  distinct files edited or written
+--   tests  "pass" or "fail": the last test run that ended
+function Steps.facts(items: { C.StreamItem }?): C.Step?
+	if items == nil or #items == 0 then
+		return nil
+	end
+	local out: C.Step = {}
+	local calls_after = 0
+	for i = #items, 1, -1 do
+		local item = items[i]
+		if item.k == "call" then
+			calls_after += 1
+			if calls_after > FRESH_CALLS then
+				break
+			end
+		elseif item.k == "think" then
+			local h = heading(item)
+			if h ~= nil and h ~= "" then
+				out.lead = one_line(h, LEAD)
+				break
+			end
+		elseif item.k == "text" and item.text ~= nil and string.find(item.text :: string, "%S") then
+			out.lead = first_sentence(item.text :: string)
+			break
+		end
+	end
+	local last: C.StreamItem? = nil
+	for i = #items, 1, -1 do
+		if items[i].k == "call" then
+			last = items[i]
+			break
+		end
+	end
+	if last ~= nil and last.ended == nil and not last.failed and last.started ~= nil then
+		out.since = last.started
+	end
+	local edited: { [string]: boolean } = {}
+	local files, fails = 0, 0
+	for _, item in items do
+		if item.k ~= "call" or item.name == nil then
+			continue
+		end
+		local name = string.lower(item.name :: string)
+		local running = item == last and item.ended == nil and not item.failed
+		-- A write to agent:// is a message, not a changed file.
+		if (name == "edit" or name == "write" or name == "ast_edit") and not running and not item.failed and item.target ~= nil
+			and Steps.agent_call({ name = name, target = item.target }) == nil then
+			local file = short_path(item.target :: string)
+			if not edited[file] then
+				edited[file] = true
+				files += 1
+			end
+		end
+		if name == "bash" and not running and Steps.words({ name = name, target = item.target, full = item.full }) == "Running tests" then
+			out.tests = if item.failed then "fail" else "pass"
+		end
+		-- The target too: a message's input is its text, the same text can go to several agents.
+		if last ~= nil and item.failed and item.full ~= nil and item.full == last.full and item.name == last.name and item.target == last.target then
+			fails += 1
+		end
+	end
+	if files > 0 then
+		out.files = files
+	end
+	if fails >= 2 then
+		out.fails = fails
+	end
+	if next(out) == nil then
+		return nil
+	end
+	return out
+end
+
+-- What a running `wait` call waits for (C.Waits), from the feed's subagents
+-- and background jobs and the turn's messages. `since`: when the call began;
+-- what ended after it counts as done. omp lists a subagent's async task as a
+-- job too (kind `task`, its id the subagent's name): the subagent row stays.
+function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?, since: number?): C.Waits
+	local out: C.Waits = { subagents = {}, jobs = {} }
+	local names: { [string]: boolean } = {}
+	for _, sub in subs or {} do
+		names[sub.name] = true
+		local live = sub.state == "running"
+		if live or (since ~= nil and sub.ended ~= nil and sub.ended >= since) then
+			local tool = sub.tool
+			table.insert(out.subagents, { name = sub.name, state = sub.state, doing = if live and tool ~= nil then Steps.words(tool) else nil })
+		end
+	end
+	for _, job in jobs or {} do
+		if job.kind == "task" and names[job.id] then
+			continue
+		end
+		if job.status == "running" or (since ~= nil and job.ended ~= nil and job.ended >= since) then
+			table.insert(out.jobs, { label = job.label, status = job.status, caption = job.caption })
+		end
+	end
+	for _, hand in hands or {} do
+		if hand.expects_reply then
+			out.reply = true
+		end
+	end
+	return out
+end
+
+local function lower_first(text: string): string
+	return string.lower(string.sub(text, 1, 1)) .. string.sub(text, 2)
+end
+
+-- A waiting card's two lines: what it waits for ("Waiting for FixTotals",
+-- "Waiting for 3 subagents", "Waiting for 2 subagents and 1 job") and how
+-- that goes ("1 of 3 done · FixTotals: editing steps.luau"), or a failure
+-- (`bad`: "Tests failed · waiting for the rest").
+function Steps.wait_lines(waits: C.Waits): (string, string?, boolean)
+	local subs: { C.WaitSub } = {}
+	local jobs: { C.WaitJob } = {}
+	local done = 0
+	local failed: string? = nil
+	for _, sub in waits.subagents do
+		if sub.state == "running" then
+			table.insert(subs, sub)
+		else
+			done += 1
+		end
+	end
+	for _, job in waits.jobs do
+		if job.status == "running" then
+			table.insert(jobs, job)
+		else
+			done += 1
+			if job.status == "failed" and failed == nil then
+				failed = job.label
+			end
+		end
+	end
+	local line: string
+	if #subs + #jobs == 0 then
+		line = if waits.reply then "Waiting for a reply" else "Waiting"
+	elseif #jobs == 0 then
+		line = if #subs == 1 then "Waiting for " .. subs[1].name else "Waiting for " .. counted(#subs, "subagent", "subagents")
+	elseif #subs == 0 then
+		line = if #jobs == 1 then "Waiting for " .. jobs[1].label else "Waiting for " .. counted(#jobs, "job", "jobs")
+	else
+		line = "Waiting for " .. counted(#subs, "subagent", "subagents") .. " and " .. counted(#jobs, "job", "jobs")
+	end
+	if failed ~= nil and #subs + #jobs > 0 then
+		return line, failed .. " failed · waiting for the rest", true
+	end
+	local parts: { string } = {}
+	if done > 0 and #subs + #jobs > 0 then
+		table.insert(parts, string.format("%d of %d done", done, done + #subs + #jobs))
+	end
+	local single = #subs + #jobs == 1
+	local live: string? = nil
+	for _, sub in subs do
+		if sub.doing ~= nil then
+			live = if single then sub.doing else sub.name .. ": " .. lower_first(sub.doing :: string)
+			break
+		end
+	end
+	if live == nil then
+		for _, job in jobs do
+			if job.caption ~= nil and job.caption ~= "" then
+				live = if single then job.caption else job.label .. ": " .. job.caption
+				break
+			end
+		end
+	end
+	if live ~= nil then
+		table.insert(parts, live)
+	end
+	return line, if #parts > 0 then table.concat(parts, " · ") else nil, false
+end
+
+-- The waits of a card whose running call is `wait`, else nil.
+function Steps.waiting(step: C.Step?, tool: C.Tool?): C.Waits?
+	if step == nil or tool == nil or string.lower(tool.name) ~= "wait" then
+		return nil
+	end
+	return step.waits
+end
+
+-- The card's lines ----------------------------------------------------------------
+
+-- The step line after the open to-do: what a `wait` call waits for, else a
+-- fresh heading or message, else the last call in plain words.
+function Steps.step(step: C.Step?, tool: C.Tool?): string?
+	local waits = Steps.waiting(step, tool)
+	if waits ~= nil then
+		return (Steps.wait_lines(waits))
+	end
+	if step ~= nil and step.lead ~= nil then
+		return step.lead
+	end
+	if tool ~= nil then
+		return Steps.words(tool)
+	end
+	return nil
+end
+
+local function span(secs: number): string
+	return string.format("%d min", math.floor(secs / 60))
+end
+
+-- A line that asks for a look: a stuck step, else a long one. `kind` is
+-- "stuck" or "slow".
+function Steps.signal(step: C.Step?, tool: C.Tool?, now: number): (string?, string?)
+	if step == nil then
+		return nil, nil
+	end
+	local fails = step.fails
+	if fails ~= nil and fails >= Steps.STUCK_N then
+		return string.format("The same step failed %d times · trying again", fails), "stuck"
+	end
+	local since = step.since
+	if since ~= nil and tool ~= nil and now - since >= Steps.LONG_S and not LONG_OK[string.lower(tool.name)] then
+		local words = Steps.words(tool)
+		return "One step has run for " .. span(now - since) .. " · " .. string.lower(string.sub(words, 1, 1)) .. string.sub(words, 2), "slow"
+	end
+	return nil, nil
+end
+
+-- What the turn has done, for the line after the last to-do: "2 files
+-- changed · tests pass", or nil when there is nothing to say.
+function Steps.outcome(step: C.Step?): string?
+	if step == nil then
+		return nil
+	end
+	local parts: { string } = {}
+	local files = step.files
+	if files ~= nil and files > 0 then
+		table.insert(parts, string.format("%d file%s changed", files, if files == 1 then "" else "s"))
+	end
+	if step.tests == "pass" then
+		table.insert(parts, "tests pass")
+	elseif step.tests == "fail" then
+		table.insert(parts, "tests fail")
+	end
+	if #parts == 0 then
+		return nil
+	end
+	return table.concat(parts, " · ")
+end
+
+return Steps

@@ -1,0 +1,643 @@
+import { expect, mock, test } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import * as workerThreads from "node:worker_threads";
+import { modelAllowed, planPolicy, POLICY_BRIDGE, spheresFileFrom, whyText, type PolicyBridge, type Raw, type WhyReport } from "../src/index.ts";
+import { fakeRoles } from "./roles.ts";
+import { isReport } from "../src/why-cli.ts";
+import { readWorkerStartup, workerStartupPath } from "../extension/worker-startup.ts";
+
+const pool = ["studio/locked", "studio/open", "local/safe"];
+const models = pool.map(ref => {
+	const [provider, id] = ref.split("/");
+	return { provider, id };
+});
+const modelRef = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`;
+const bindings = globalThis as Record<symbol, PolicyBridge | undefined>;
+const kind = (id: string) => id === "modelRoles" || id === "retry.fallbackChains" ? "record" : "array";
+const settingsRead = (settings: FakeSettings, id: string) => ({ kind: kind(id), value: settings.overlay[id] ?? settings.base[id] });
+let worktreesRoot = "/no-task-copies";
+let fault = "";
+interface FakeSettings {
+	base: Raw;
+	overlay: Raw;
+	getCwd(): string;
+	getProjectSettings(): Raw;
+	getGlobalSettings(): Raw;
+	overlayLayers(): { overrides: Raw };
+	hasRuntimeOverride(): boolean;
+}
+
+mock.module("@oh-my-pi/pi-coding-agent/config/registry", () => ({
+	lookup: (id: string) => ({
+		id, segments: [id], type: kind(id), definition: {},
+		get: (s: FakeSettings) => settingsRead(s, id).value,
+		override(s: FakeSettings, value: unknown) {
+			if (fault === "rewrite_failed" && id === "modelRoles") throw new Error("the role setting refused the write");
+			s.overlay[id] = value;
+		},
+		clearOverride: (s: FakeSettings) => { if (fault === "rollback_failed") throw new Error("cannot undo setting"); delete s.overlay[id]; },
+		pinDefault() {}, assertWritable() {},
+	}),
+}));
+mock.module("@oh-my-pi/pi-coding-agent/cli/args", () => ({
+	parseArgs(args: string[]) {
+		const result = { extensions: [] as string[], hooks: [] as string[], trustedExtensions: [] as string[] };
+		for (let i = 0; i < args.length; i++) {
+			const match = /^(-e|--extension|--hook|--trusted-extension)(?:=(.*))?$/.exec(args[i]);
+			if (!match) continue;
+			const field = match[1] === "--hook" ? "hooks" : match[1] === "--trusted-extension" ? "trustedExtensions" : "extensions";
+			result[field].push(match[2] ?? args[++i]);
+		}
+		return result;
+	},
+}));
+mock.module("@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots", () => ({ injectOmpExtensionCliRoots() {} }));
+mock.module("@oh-my-pi/pi-coding-agent/extensibility/extensions/loader", () => ({
+	discoverExtensionPaths: async (paths: string[], _cwd: string, _disabled: string[], options?: { ambient: boolean }) => options?.ambient === false ? paths : [],
+	importExtensionModule() { throw new Error("this fixture should not load a bundle module"); },
+}));
+mock.module("@oh-my-pi/pi-utils", () => ({ getWorktreesDir: () => worktreesRoot }));
+mock.module("../extension/roles.ts", () => ({
+	modelName(m: Parameters<typeof modelRef>[0]) { const ref = modelRef(m); return { plain: ref, routed: ref }; },
+	roleResolver: (settings: FakeSettings) => fakeRoles(id => settingsRead(settings, id), pool),
+}));
+// Load the extension after installing the isolated host module mocks.
+const { default: extension } = await import("../extension/simul-spheres.ts");
+
+type Handler = (event: Raw, ctx: object) => unknown;
+function host(cwd: string, opts: { loaded?: boolean; child?: boolean } = {}) {
+	const settings: FakeSettings = {
+		base: {
+			modelRoles: { default: "studio/locked" }, "retry.fallbackChains": { default: ["studio/open", "local/safe"] },
+			extensions: [], disabledExtensions: [], "skills.ignoredSkills": [], "task.disabledAgents": [], "skills.customDirectories": [], disabledProviders: [],
+		},
+		overlay: {}, getCwd: () => cwd, getProjectSettings: () => ({}), getGlobalSettings: () => ({}),
+		overlayLayers: () => ({ overrides: settings.overlay }), hasRuntimeOverride: () => true,
+	};
+	const events = new Map<string, Handler[]>();
+	const notices: string[] = [];
+	const warnings: string[] = [];
+	const changes: string[] = [];
+	const toolChanges: string[][] = [];
+	let active = ["read", "write", "grep"];
+	let current = models[0];
+	let command!: { handler(args: string, ctx: object): Promise<void> };
+	const ctx = {
+		cwd, agent: { id: opts.child ? "child" : "main", kind: opts.child ? "sub" : "main" }, hasUI: true, ui: { notify: (line: string) => notices.push(line) },
+		modelRegistry: { getAvailable: () => models, awaitInitialBackgroundRefresh: () => Promise.resolve(), isBackgroundRefreshPending: () => false },
+		models: { current: () => current, list: () => models, resolve: (s: string) => {
+			const ref = s === "@default" ? (settingsRead(settings, "modelRoles").value as Record<string, string>).default : s;
+			return models.find(m => modelRef(m) === ref);
+		} },
+	};
+	const pi = {
+		pi: { settings }, logger: { warn: (message: string) => warnings.push(message) }, cwd, registerMessageRenderer() {},
+		on(name: string, f: Handler) { const list = events.get(name) ?? []; list.push(f); events.set(name, list); },
+		registerCommand(name: string, config: typeof command) { if (name === "why") command = config; },
+		getActiveTools: () => {
+			if (fault === "session_start") throw new Error("session start failed");
+			return [...active];
+		},
+		getAllTools: () => [],
+		getCommands: () => opts.loaded ? [{ name: "runner", source: "extension", path: path.join(cwd, "runner.ts") }] : [],
+		async setActiveTools(names: string[]) { active = [...names]; toolChanges.push(names); },
+		async setModel(model: typeof current) { current = model; changes.push(modelRef(model)); return true; },
+	};
+	return {
+		pi, settings, changes, toolChanges, warnings,
+		bind: () => extension(pi as unknown as Parameters<typeof extension>[0]),
+		async emit(name: string, event: Raw = {}) {
+			let result: unknown;
+			for (const f of events.get(name) ?? []) result = (await f(event, ctx)) ?? result;
+			return result;
+		},
+		async report(): Promise<WhyReport> {
+			await command.handler("--json", ctx);
+			return JSON.parse(notices.at(-1)!);
+		},
+	};
+}
+
+async function startWorker(cwd: string) {
+	const child = host(cwd, { child: true });
+	const actual = { ...workerThreads };
+	mock.module("node:worker_threads", () => ({ ...actual, isMainThread: false }));
+	try { await child.bind(); }
+	finally { mock.module("node:worker_threads", () => actual); }
+	await child.emit("session_start");
+	return child;
+}
+
+async function scratch(run: (dir: string, file: string) => Promise<void>) {
+	const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "spheres-extension-")));
+	const prior = new Map(["HOME", "XDG_CONFIG_HOME", "SIMUL_SPHERES", "SIMUL_SPHERES_STARTUP", "SIMUL_SPHERES_MODULES", "SIMUL_SPHERES_TEST_FAULT"].map(key => [key, process.env[key]]));
+	delete process.env.SIMUL_SPHERES;
+	delete process.env.SIMUL_SPHERES_TEST_FAULT;
+	const file = path.join(dir, "simul", "spheres.json");
+	fs.mkdirSync(path.dirname(file));
+	process.env.XDG_CONFIG_HOME = dir;
+	process.env.HOME = dir;
+	try { await run(dir, file); }
+	finally {
+		for (const [key, value] of prior) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		fault = "";
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+async function checkState(h: ReturnType<typeof host>, state: PolicyBridge["state"], reason?: PolicyBridge["reason"]) {
+	expect(bindings[POLICY_BRIDGE]).toBeDefined();
+	expect([bindings[POLICY_BRIDGE]?.state, bindings[POLICY_BRIDGE]?.reason]).toEqual([state, reason]);
+	const why = await h.report();
+	expect([why.state, why.reason]).toEqual([state, reason]);
+}
+
+test("a real worker started before the first publish can read the new policy", () => scratch(async () => {
+	const moduleURL = JSON.stringify(new URL("../extension/worker-startup.ts", import.meta.url).href);
+	const workerSource = `
+		import { readWorkerStartup } from ${moduleURL};
+		const cache = {};
+		onmessage = () => postMessage(readWorkerStartup(cache)?.tools?.deny ?? null);
+	`;
+	// Use a fresh process so another test cannot publish a snapshot or install the counter first.
+	const child = Bun.spawnSync([process.execPath, "-e", `
+		import { writeWorkerStartup, removeWorkerStartup } from ${moduleURL};
+		const source = URL.createObjectURL(new Blob([${JSON.stringify(workerSource)}], { type: "application/javascript" }));
+		const worker = new Worker(source);
+		const read = () => {
+			const { promise, resolve, reject } = Promise.withResolvers();
+			worker.onmessage = event => resolve(event.data);
+			worker.onerror = reject;
+			worker.postMessage(null);
+			return promise;
+		};
+		try {
+			const before = await read();
+			writeWorkerStartup({ status: "applied", modules: [], tools: { allow: [], deny: ["no-read"], lists: {} } });
+			console.log(JSON.stringify([before, await read()]));
+		} finally {
+			worker.terminate();
+			URL.revokeObjectURL(source);
+			removeWorkerStartup();
+		}
+	`], { timeout: 5000 });
+	if (child.exitCode !== 0) throw new Error(child.stderr.toString());
+	expect(JSON.parse(child.stdout.toString())).toEqual([null, ["no-read"]]);
+}));
+
+test("publishes the start rule, filters and refuses tools, then replaces the bridge and narrows", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
+	fs.mkdirSync(cwd); fs.mkdirSync(other);
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	fs.writeFileSync(file, JSON.stringify({ version: 2, owner: "tools",
+		spheres: [{ name: "work", projects_folder: cwd, allow: ["allowed"], deny: ["no-grep"] }, { name: "client", projects_folder: other, deny: ["client-data"] }],
+		lists: { closed: { restricted: true, items: ["provider:studio"] }, allowed: { restricted: true, items: ["model:studio/open"] }, "no-grep": { items: ["tool:grep"] }, "client-data": { items: ["tool:read", "skill:publish-*"] } },
+	}));
+	const h = host(cwd);
+	await h.bind();
+	const firstAfterRoles = bindings[POLICY_BRIDGE]!.afterRoles;
+	try {
+		const start = bindings[POLICY_BRIDGE]!;
+		expect([start.version, start.cwd, start.state]).toEqual([1, cwd, "applied"]);
+		expect(typeof start.binding).toBe("string");
+		expect(start.modelAllowed("studio/locked", "studio/locked:low")).toBe(false);
+		expect(start.modelAllowed("studio/open", "studio/open@pin:medium")).toBe(true);
+		await h.emit("session_start");
+		let called = false;
+		const job = start.afterRoles(() => {
+			expect(settingsRead(h.settings, "modelRoles").value).toMatchObject({ default: "studio/open" });
+			called = true;
+		});
+		expect(called).toBe(true);
+		expect(job).toBeInstanceOf(Promise);
+		await job;
+		expect(h.changes).toEqual([]);
+		expect(h.toolChanges).toEqual([["read", "write"]]);
+		await checkState(h, "applied");
+		await h.emit("before_agent_start");
+		expect(h.changes).toEqual(["studio/open"]);
+		expect(await h.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true, reason: expect.stringContaining("no-grep") });
+		expect(await h.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("client-data") });
+		expect(h.changes).toEqual(["studio/open", "local/safe"]);
+		expect(h.toolChanges).toEqual([["read", "write"], ["write"]]);
+		const narrowed = bindings[POLICY_BRIDGE]!;
+		expect(narrowed).not.toBe(start);
+		expect(narrowed.binding).toBe(start.binding);
+		expect(narrowed.afterRoles).toBe(firstAfterRoles);
+		expect(narrowed.modelAllowed("studio/open")).toBe(false);
+		await checkState(h, "degraded", "needs_restart");
+		expect(h.settings.overlay["skills.ignoredSkills"]).toBeUndefined();
+	} finally { await h.emit("session_shutdown"); }
+	expect(bindings[POLICY_BRIDGE]).toBeUndefined();
+	const next = host(cwd);
+	await next.bind();
+	try {
+		expect(bindings[POLICY_BRIDGE]?.binding).not.toBeUndefined();
+		expect(bindings[POLICY_BRIDGE]?.afterRoles).not.toBe(firstAfterRoles);
+		expect(bindings[POLICY_BRIDGE]?.modelAllowed("studio/open")).toBe(true);
+	} finally { await next.emit("session_shutdown"); }
+}));
+
+test("running and new workers follow parent narrowing but worker touches do not narrow", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
+	fs.mkdirSync(cwd); fs.mkdirSync(other);
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "work", projects_folder: cwd, deny: ["no-grep"] }, { name: "client", projects_folder: other, deny: ["no-read"] }],
+		lists: { "no-grep": { items: ["tool:grep"] }, "no-read": { items: ["tool:read"] } },
+	}));
+	const parent = host(cwd);
+	const snapshotPath = workerStartupPath();
+	const dead = Bun.spawn(["true"]);
+	expect(await dead.exited).toBe(0);
+	const abandoned = path.join(path.dirname(snapshotPath), `${dead.pid}-Abandoned.json`);
+	fs.mkdirSync(path.dirname(snapshotPath), { mode: 0o700, recursive: true });
+	fs.writeFileSync(snapshotPath, '{"key":"stale","state":{"status":"no spheres file"}}', { mode: 0o600 });
+	fs.writeFileSync(abandoned, "old", { mode: 0o600 });
+	await parent.bind();
+	try {
+		expect(fs.existsSync(abandoned)).toBe(false);
+		expect(readWorkerStartup()?.status).toBe("applied");
+		const snapshotCache = {};
+		const before = readWorkerStartup(snapshotCache);
+		expect(readWorkerStartup(snapshotCache)).toBe(before);
+		await parent.emit("session_start");
+		const early = await startWorker(other);
+		expect(early.toolChanges).toEqual([["read", "write"]]);
+		expect(await early.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true, reason: expect.stringContaining("no-grep") });
+		expect(await early.emit("tool_call", { toolName: "read", input: { path: touched } })).toBeUndefined();
+		expect(await parent.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true });
+		const snapshot = workerStartupPath();
+		expect(readWorkerStartup(snapshotCache)?.tools?.deny).toEqual(["no-grep", "no-read"]);
+		expect(fs.statSync(path.dirname(snapshot)).mode & 0o777).toBe(0o700);
+		expect(fs.statSync(snapshot).mode & 0o777).toBe(0o600);
+		expect(path.basename(snapshot)).toMatch(new RegExp(`^${process.pid}-[A-Za-z0-9]+\\.json$`));
+		const moduleURL = new URL("../extension/worker-startup.ts", import.meta.url).href;
+		const source = URL.createObjectURL(new Blob([`
+			import { readWorkerStartup } from ${JSON.stringify(moduleURL)};
+			process.env.HOME = ${JSON.stringify(dir)};
+			postMessage(readWorkerStartup()?.tools?.deny ?? []);
+		`], { type: "application/javascript" }));
+		const worker = new Worker(source);
+		try {
+			const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+			worker.onmessage = event => resolve(event.data);
+			worker.onerror = reject;
+			expect(await promise).toEqual(["no-grep", "no-read"]);
+		} finally {
+			worker.terminate();
+			URL.revokeObjectURL(source);
+		}
+		const late = await startWorker(other);
+		expect(late.toolChanges).toEqual([["write"]]);
+		expect(await late.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("no-read") });
+		expect(await early.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("no-read") });
+		expect(early.toolChanges).toEqual([["read", "write"], ["write"]]);
+		const valid = fs.readFileSync(snapshot, "utf8");
+		const foreign = { ...JSON.parse(valid), key: "foreign-process" };
+		fs.writeFileSync(snapshot, JSON.stringify(foreign));
+		expect(readWorkerStartup()).toBeUndefined();
+		fs.writeFileSync(snapshot, valid);
+		fs.renameSync(snapshot, `${snapshot}.real`);
+		fs.symlinkSync(`${snapshot}.real`, snapshot);
+		expect(readWorkerStartup()).toBeUndefined();
+		fs.unlinkSync(snapshot);
+		fs.renameSync(`${snapshot}.real`, snapshot);
+		fs.chmodSync(path.dirname(snapshot), 0o770);
+		expect(readWorkerStartup()).toBeUndefined();
+		fs.chmodSync(path.dirname(snapshot), 0o700);
+		fs.chmodSync(snapshot, 0o644);
+		const unavailable = await startWorker(other);
+		expect(unavailable.toolChanges).toEqual([[]]);
+		expect(await unavailable.emit("tool_call", { toolName: "read", input: { path: touched } })).toEqual({
+			block: true, reason: "simul-spheres: the worker tool policy is unavailable",
+		});
+	} finally { await parent.emit("session_shutdown"); }
+	expect(fs.existsSync(workerStartupPath())).toBe(false);
+}));
+
+test("running and new workers block tools after a touch cannot publish the narrowed policy", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
+	fs.mkdirSync(cwd); fs.mkdirSync(other);
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "client", projects_folder: other, deny: ["no-read"] }],
+		lists: { "no-read": { items: ["tool:read"] } },
+	}));
+	const parent = host(cwd);
+	const workers = path.dirname(workerStartupPath());
+	const snapshot = workerStartupPath();
+	await parent.bind();
+	try {
+		await parent.emit("session_start");
+		const early = await startWorker(cwd);
+		expect(await early.emit("tool_call", { toolName: "read", input: {} })).toBeUndefined();
+		const original = fs.readFileSync(snapshot, "utf8");
+		fs.chmodSync(workers, 0o755);
+		expect(await parent.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({
+			block: true, reason: expect.stringContaining("no-read"),
+		});
+		expect(parent.warnings).toContainEqual(expect.stringContaining("cannot publish worker startup snapshot"));
+		const call = async (worker: ReturnType<typeof host>) => ({
+			result: await worker.emit("tool_call", { toolName: "read", input: {} }),
+			changes: worker.toolChanges,
+		});
+		const results = [await call(early), await call(await startWorker(cwd))];
+		fs.chmodSync(workers, 0o700);
+		expect(fs.readFileSync(snapshot, "utf8")).toBe(original);
+		results.push(await call(await startWorker(cwd)));
+		const closed = { result: { block: true, reason: "simul-spheres: the worker tool policy is unavailable" }, changes: [[]] };
+		expect(results).toEqual([closed, closed, closed]);
+	} finally {
+		fs.chmodSync(workers, 0o700);
+		await parent.emit("session_shutdown");
+	}
+}));
+
+test("a worker checks the policy again after changing its active tools", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), first = path.join(dir, "first"), second = path.join(dir, "second");
+	fs.mkdirSync(cwd); fs.mkdirSync(first); fs.mkdirSync(second);
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "first", projects_folder: first, deny: ["no-grep"] }, { name: "second", projects_folder: second, deny: ["no-read"] }],
+		lists: { "no-grep": { items: ["tool:grep"] }, "no-read": { items: ["tool:read"] } },
+	}));
+	const parent = host(cwd);
+	await parent.bind();
+	try {
+		await parent.emit("session_start");
+		const worker = await startWorker(cwd);
+		await parent.emit("tool_call", { toolName: "read", input: { path: first } });
+		const setActiveTools = worker.pi.setActiveTools;
+		worker.pi.setActiveTools = async names => {
+			worker.pi.setActiveTools = setActiveTools;
+			await setActiveTools(names);
+			await parent.emit("tool_call", { toolName: "read", input: { path: second } });
+		};
+		expect(await worker.emit("tool_call", { toolName: "read", input: {} })).toMatchObject({
+			block: true, reason: expect.stringContaining("no-read"),
+		});
+		expect(worker.toolChanges).toEqual([["read", "write"], ["write"]]);
+	} finally { await parent.emit("session_shutdown"); }
+}));
+
+test("a worker ignores modules and tools in a failed startup snapshot", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, "{");
+	const parent = host(dir);
+	await parent.bind();
+	try {
+		const snapshot = workerStartupPath();
+		const doc = JSON.parse(fs.readFileSync(snapshot, "utf8"));
+		expect(doc.state.status).toBe("failed");
+		doc.state.modules = ["not-a-bundle.ts"];
+		doc.state.tools = { lists: { "no-read": { items: ["tool:read"], restricted: true } }, allow: [], deny: [] };
+		fs.writeFileSync(snapshot, JSON.stringify(doc));
+		const worker = await startWorker(dir);
+		expect(worker.toolChanges).toEqual([]);
+		expect(await worker.emit("tool_call", { toolName: "read", input: {} })).toBeUndefined();
+	} finally { await parent.emit("session_shutdown"); }
+}));
+
+test("an isolated worker without a snapshot or spheres file keeps its tools", () => scratch(async (dir) => {
+	worktreesRoot = path.join(dir, "copies");
+	const cwd = path.join(worktreesRoot, "tabc", "m");
+	fs.mkdirSync(cwd, { recursive: true });
+	delete process.env.SIMUL_SPHERES_STARTUP;
+	const child = host(cwd, { child: true });
+	const actual = { ...workerThreads };
+	mock.module("node:worker_threads", () => ({ ...actual, isMainThread: false }));
+	try {
+		await child.bind();
+		await child.emit("session_start");
+		expect(child.toolChanges).toEqual([]);
+		expect(await child.emit("tool_call", { toolName: "grep", input: {} })).toBeUndefined();
+	} finally {
+		worktreesRoot = "/no-task-copies";
+		mock.module("node:worker_threads", () => actual);
+	}
+}));
+
+test("a file touch finds its folder marker and /why reports tool-only narrowing", () => scratch(async (dir, file) => {
+	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
+	fs.mkdirSync(cwd); fs.mkdirSync(other);
+	const touched = path.join(other, "input.txt");
+	fs.writeFileSync(touched, "");
+	fs.writeFileSync(path.join(other, "project.marker"), "");
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "client", projects_folder: null, auto_adds: [{ kind: "marker", value: "project.marker" }], deny: ["no-read"] }],
+		lists: { "no-read": { items: ["tool:read"] } },
+	}));
+	const h = host(cwd);
+	await h.bind();
+	try {
+		await h.emit("session_start");
+		expect(await h.emit("tool_call", { toolName: "read", input: { path: touched } })).toMatchObject({ block: true, reason: expect.stringContaining("no-read") });
+		const report = await h.report();
+		expect(isReport(report)).toBe(true);
+		expect(report.policy).toMatchObject({
+			modelPolicy: false, deny: { start: [], now: ["no-read"] },
+			touches: [{ path: touched, spheres: ["client"], dropped: [], added: ["no-read"] }],
+		});
+		expect(whyText(report, dir)).toContain("added deny no-read");
+		expect(h.toolChanges).toEqual([["write", "grep"]]);
+	} finally { await h.emit("session_shutdown"); }
+}));
+
+for (const [reason, state, input] of [
+	[undefined, "not_configured", null],
+	["wrong_version", "unavailable", { version: 3, spheres: [] }],
+	["invalid_file", "unavailable", "{"],
+	["deny_skipped", "degraded", { version: 2, spheres: [], lists: { bad: { restricted: true, items: ["mcp:b*"] } } }],
+] as const) test(`the bridge and /why agree: ${reason ?? state}`, () => scratch(async (dir, file) => {
+	if (input !== null) fs.writeFileSync(file, typeof input === "string" ? input : JSON.stringify(input));
+	const h = host(dir);
+	await h.bind();
+	try { await h.emit("session_start"); await checkState(h, state, reason); }
+	finally { await h.emit("session_shutdown"); }
+}));
+
+test("a loaded extension keeps deny_skipped even when start-only settings change", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["x"] }], lists: { x: { items: ["extension:runner"] } } }));
+	const h = host(dir, { loaded: true });
+	await h.bind();
+	try {
+		await h.emit("session_start");
+		await checkState(h, "degraded", "deny_skipped");
+		expect(h.settings.overlay.disabledExtensions).toEqual(["extension-module:runner"]);
+	} finally { await h.emit("session_shutdown"); }
+}));
+
+for (const flag of ["-e", "--extension", "--hook", "--trusted-extension"])
+	test(`${flag}: an explicit hook-only module degrades the policy`, () => scratch(async (dir, file) => {
+	const hook = path.join(dir, "hooks-only.ts");
+	fs.writeFileSync(hook, 'export default pi => pi.on("session_start", () => {});');
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["x"] }], lists: { x: { items: ["extension:hooks-only"] } } }));
+	const h = host(dir);
+	const n = process.argv.length;
+	if (flag === "-e") process.argv.push(flag, hook);
+	else process.argv.push(`${flag}=${hook}`);
+	try { await h.bind(); }
+	finally { process.argv.length = n; }
+	try {
+		await h.emit("session_start");
+		await checkState(h, "degraded", "deny_skipped");
+	} finally { await h.emit("session_shutdown"); }
+}));
+
+test("the bridge and session policy match the same IDs and thinking suffixes", () => scratch(async (dir, file) => {
+	const raw = { version: 2, spheres: [{ name: "work", projects_folder: dir, deny: ["closed"] }],
+		lists: { closed: { items: ["model:openrouter/vendor/model@rev", "model:openrouter/vendor/other@rev@anthropic", "model:fixture/glm:max"] } } };
+	fs.writeFileSync(file, JSON.stringify(raw));
+	const rule = planPolicy({ spheresFile: spheresFileFrom(raw, dir), allow: [], deny: ["closed"], read: () => undefined });
+	const h = host(dir);
+	await h.bind();
+	try {
+		const bridge = bindings[POLICY_BRIDGE]!;
+		for (const [plain, routed, allowed] of [
+			["openrouter/vendor/model@rev", "openrouter/vendor/model@rev@anthropic", false],
+			["openrouter/vendor/model@rev@anthropic", undefined, true],
+			["openrouter/vendor/other@rev", "openrouter/vendor/other@rev@anthropic:low", false],
+			["openrouter/vendor/other@rev", "openrouter/vendor/other@rev@google", true],
+			["fixture/glm:max", undefined, false],
+			["fixture/glm:low", "fixture/glm:low", false],
+		] as const) {
+			expect(modelAllowed({ plain, routed: routed ?? plain }, rule)).toBe(allowed);
+			expect(bridge.modelAllowed(plain, routed)).toBe(allowed);
+		}
+	} finally { await h.emit("session_shutdown"); }
+}));
+
+test("session_start rewrites roles, then runs and awaits queued jobs in order", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["closed"] }],
+		lists: { closed: { items: ["model:studio/locked"] } } }));
+	const h = host(dir);
+	await h.bind();
+	const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+	const calls: string[] = [];
+	let rewrittenRoles: unknown;
+	try {
+		const bridge = bindings[POLICY_BRIDGE]!;
+		expect(bridge.afterRoles(async () => {
+			rewrittenRoles = settingsRead(h.settings, "modelRoles").value;
+			calls.push("first");
+			entered.resolve();
+			await release.promise;
+			calls.push("finished");
+		})).toBeUndefined();
+		expect(bridge.afterRoles(() => { calls.push("second"); })).toBeUndefined();
+		expect(calls).toEqual([]);
+		let returned = false;
+		const start = h.emit("session_start").then(() => { returned = true; });
+		await entered.promise;
+		expect(rewrittenRoles).toMatchObject({ default: "studio/open" });
+		expect(calls).toEqual(["first"]);
+		expect(returned).toBe(false);
+		release.resolve();
+		await start;
+		expect(calls).toEqual(["first", "finished", "second"]);
+	} finally {
+		release.resolve();
+		await h.emit("session_shutdown");
+	}
+}));
+
+test("startup logs job errors and still runs later jobs", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["closed"] }],
+		lists: { closed: { items: ["model:studio/locked"] } } }));
+	const h = host(dir);
+	await h.bind();
+	try {
+		const bridge = bindings[POLICY_BRIDGE]!;
+		let later = false;
+		bridge.afterRoles(async () => { throw new Error("queued job failed"); });
+		bridge.afterRoles(() => { later = true; });
+		await h.emit("session_start");
+		expect(later).toBe(true);
+		await bridge.afterRoles(() => { throw new Error("immediate job failed"); });
+		expect(h.warnings).toEqual([
+			expect.stringContaining("queued job failed"), expect.stringContaining("immediate job failed"),
+		]);
+	} finally { await h.emit("session_shutdown"); }
+}));
+
+test("a failed session start still runs the queued jobs", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["closed"] }],
+		lists: { closed: { items: ["model:studio/locked"] } } }));
+	const h = host(dir);
+	await h.bind();
+	try {
+		const bridge = bindings[POLICY_BRIDGE]!;
+		let called = false;
+		expect(bridge.afterRoles(() => { called = true; })).toBeUndefined();
+		fault = "session_start";
+		await expect(h.emit("session_start")).rejects.toThrow("session start failed");
+		expect(called).toBe(true);
+	} finally { await h.emit("session_shutdown"); }
+}));
+
+for (const configured of [false, true])
+	test(`afterRoles runs at once with no model rules (file: ${configured})`, () => scratch(async (dir, file) => {
+		if (configured) fs.writeFileSync(file, '{"version":2,"spheres":[],"lists":{"tools":{"items":["tool:grep"],"restricted":true}}}');
+		const h = host(dir);
+		await h.bind();
+		try {
+			const bridge = bindings[POLICY_BRIDGE]!;
+			let called = false;
+			const job = bridge.afterRoles(() => { called = true; });
+			expect(called).toBe(true);
+			expect(job).toBeInstanceOf(Promise);
+			await job;
+			expect(bridge.state).toBe(configured ? "applied" : "not_configured");
+		} finally { await h.emit("session_shutdown"); }
+	}));
+
+test("shutdown before session start drops jobs and closes the old bridge", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["closed"] }],
+		lists: { closed: { items: ["model:studio/locked"] } } }));
+	const h = host(dir);
+	await h.bind();
+	const bridge = bindings[POLICY_BRIDGE]!;
+	const calls: string[] = [];
+	expect(bridge.afterRoles(() => { calls.push("queued"); })).toBeUndefined();
+	await h.emit("session_shutdown");
+	expect(bridge.afterRoles(() => { calls.push("after shutdown"); })).toBeUndefined();
+	const next = host(dir);
+	await next.bind();
+	try {
+		await h.emit("session_start");
+		await next.emit("session_start");
+		expect(calls).toEqual([]);
+	} finally { await next.emit("session_shutdown"); }
+}));
+
+test("a non-array deny on the start sphere degrades the policy", () => scratch(async (dir, file) => {
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: "x" }], lists: { x: { items: ["tool:grep"] } } }));
+	const h = host(dir);
+	await h.bind();
+	try { await h.emit("session_start"); await checkState(h, "degraded", "deny_skipped"); }
+	finally { await h.emit("session_shutdown"); }
+}));
+
+for (const reason of ["plan_failed", "rewrite_failed", "rollback_failed"] as const)
+	test(`the bridge and /why agree after ${reason}`, () => scratch(async (dir, file) => {
+		fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "x", projects_folder: dir, deny: ["closed"] }], lists: { closed: { items: ["model:studio/locked", "skill:publish"] } } }));
+		fault = reason;
+		if (reason !== "rewrite_failed") process.env.SIMUL_SPHERES_TEST_FAULT = "after-first-write";
+		const h = host(dir);
+		await h.bind();
+		try {
+			if (reason !== "rewrite_failed") {
+				let called = false;
+				const job = bindings[POLICY_BRIDGE]!.afterRoles(() => { called = true; });
+				expect(called).toBe(true);
+				await job;
+			}
+			await h.emit("session_start");
+			await checkState(h, reason === "rewrite_failed" ? "degraded" : "unavailable", reason);
+			expect(bindings[POLICY_BRIDGE]?.modelAllowed("studio/locked")).toBe(reason !== "rewrite_failed");
+		} finally { await h.emit("session_shutdown"); }
+	}));

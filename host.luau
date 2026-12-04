@@ -1,0 +1,4315 @@
+--!strict
+-- Simul, host half. Usually in the daemon; Tern can also keep an app
+-- copy alive after reattachment. A lease elects one publisher. Jobs:
+--
+-- 1. Cache state. It finds the omp transcript of each agent pane, reads the tail
+--    of the file for the last request, its measured cache lifetime and any reset
+--    since (`cache.observe`), and stores the result in `tern.kv` (`cache`) for the
+--    windows, which turn it into a state per agent.
+-- 2. The export's watchdog. The window that holds the export lease keeps
+--    `attention.json` current. When the lease goes stale and no window is left,
+--    this half marks the file stale, so the SketchyBar item hides.
+-- 3. omp versions. For each omp pane, `tern process` names the omp process,
+--    its command line and the shell it runs in; Tern's managed omp names each
+--    build's executable by its version, and the transcript's build stamp
+--    names it otherwise. With the newest omp (Tern's `omp/state.json`, or
+--    `omp --version` for another binary), that goes to `tern.kv`
+--    (`versions`): the roster shows an agent that runs an older omp, and a
+--    window restarts it from there.
+-- 4. Turn facts. One bounded reader process per changed transcript
+--    (`lib/transcript.luau`) gives its new candidate lines; the facts folded
+--    from them (to-do progress, the last tool, messages between agents, an open
+--    question, the finished turn) go to `tern.kv` (`turns_v2`). A finished turn
+--    gets its reason from the classifier's omp child (`lib/gateway.luau`), else from phrase rules
+--    (`lib/reasons.luau`).
+-- 5. Past sessions. For the project directories the rosters show, the omp
+--    sessions of each directory's folder that no pane writes, newest first
+--    (`lib/past.luau`): the last line of each project card and its older ones.
+--    Kept in memory for the roster (it shares this VM) and in `tern.kv`
+--    (`past`), so a reload shows them at once.
+--
+-- Which transcript is whose. Tern knows: `tern inspect --json` lists, per pane,
+-- the session file an omp agent writes (`omp_session_file`). That is the exact
+-- link ("exact"). When Tern names none for an omp agent the window told this half
+-- about (`omp` in `tern.kv`), the newest transcript of the pane's directory
+-- counts for an agent that is alone in its directory ("cwd"); two agents in one
+-- directory that Tern cannot tell apart are "ambiguous", and a window shows that
+-- agent's cache as unknown.
+--
+-- Pane ids. `tern.pane.list`, `tern inspect` and the windows all give a pane
+-- the same id, so this half keys what it stores by it.
+--
+-- Cost: one `tern inspect --json` every ten seconds (about 90 ms). Every two
+-- seconds one `stat` process for the transcripts that can have changed (a
+-- working agent's, one whose state or file changed in the last ten seconds,
+-- one no window has a state for; every linked one once a minute), then one
+-- `tail` per transcript that did. `tern process` runs per omp pane only when
+-- its process may have changed (a command started or ended in it, its
+-- program exited, `tern inspect` shows another program), when a window asks,
+-- every minute for an agent on an older omp and every five minutes for all.
+-- Nothing here runs in a window.
+--
+-- Turn facts add one `sh` per changed transcript (2 s at most), one at a time,
+-- and one classifier call per finished turn. Past sessions add one `sh` when the
+-- directories or the panes' session files change, and every TIME.past_s; it
+-- runs one `stat` per directory and `head` on at most LIMIT.past files each.
+
+-- The roster block draws what a window lists, on every platform.
+require("./roster")
+-- The isolated prototype starts no real backend: no inspect, no real panes, no
+-- classifier unless asked. Its performance scenario (`fixture.files()`) runs only
+-- the turn extractor, over synthetic transcripts (end of this file). Outside it
+-- the fixture's module (87 KB) is not loaded.
+local fixture: any = if tern.getenv("SIMUL_FIXTURE") == "1" then require("./prototype/fixture") else { enabled = false }
+
+if tern.runtime.os == "windows" and not fixture.enabled then
+	return
+end
+
+local Contracts = require("./lib/contracts")
+local Reasons = require("./lib/reasons")
+local Transcript = require("./lib/transcript")
+local Feed = require("./lib/feed")
+local Links = require("./lib/links")
+local ColdCatalog = require("./lib/cold_catalog")
+local cache = require("./lib/cache")
+local Past = require("./lib/past")
+local Layers = require("./lib/layers")
+local Layout = require("./lib/layout")
+local Probe = require("./lib/probe")
+local Inspect = require("./lib/inspect")
+local publish = require("./lib/publish")
+local simul = require("./lib/simul")
+-- Separate repair guards from the roster's writes in this VM. In particular,
+-- fencing a host request acknowledgement must not fence the block's request.
+local host_api = { kv = tern.kv, fs = tern.fs, json = tern.json, plugin = tern.plugin }
+local primary = require("./lib/primary").new(host_api)
+
+local TICK_MS = 2000
+local INSPECT_MS = 10000
+-- `tern inspect` answers in about 90 ms; one that has not answered by then is
+-- stopped, so a hung call cannot hold back every later look.
+local INSPECT_TIMEOUT_MS = 5000
+local WATCH_EVERY = 3
+-- How many relevant transcript lines are decoded per read, and how many bytes
+-- of tail are read: a transcript line can be large, so a tail that holds no
+-- complete turn is read again with the next size.
+local KEEP = 40
+local TAIL_BYTES = { 256 * 1024, 1024 * 1024, 4 * 1024 * 1024 }
+local TAIL_TIMEOUT_MS = 4000
+-- A transcript is looked at every tick while its agent works, for RECENT_S
+-- after its agent's state or the file changed, and while no window has a state
+-- for it; all of them every SWEEP_S, for anything that slipped by.
+local RECENT_S = 10
+local SWEEP_S = 60
+-- One `stat` for many files prints "<size> <mtime> <path>" for each it can read.
+local STAT_FORMAT = if tern.runtime.os == "macos" then "%z %m %N" else "%s %Y %n"
+local STAT_FLAG = if tern.runtime.os == "macos" then "-f" else "-c"
+-- The versions look: every omp pane's process every VERSIONS_MS; one that
+-- runs an older omp than the newest every OUTDATED_MS (a restart may come for
+-- it); one whose process may have changed PROCESS_SETTLE_MS after the event
+-- (the new process needs a moment to be the pane's foreground). Tern's
+-- `omp/state.json` names the newest managed omp; it is read every LATEST_MS.
+local VERSIONS_MS = 300000
+local OUTDATED_MS = 60000
+local PROCESS_SETTLE_MS = 1500
+local LATEST_MS = 30000
+local STATE_MAX_BYTES = 65536
+local VERSIONS_TIMEOUT_MS = 10000
+local HOME = tern.getenv("HOME") or ""
+local OMP_KEY = "omp"
+local VERSIONS_KEY = Contracts.VERSIONS_KEY
+-- A window sets this to `os.time()` for a fresh look at every omp pane at once
+-- (after a restart); the `versions` it then stores carries an `at` from that
+-- look, also when nothing changed.
+local VERSIONS_REQUEST_KEY = "versions_request"
+-- The background look (the omp agents in the sessions of closed windows) runs
+-- every BACKGROUND_MS, at once when a window opens or closes, and when a
+-- window asks (`background_request`, after it brought one here or closed
+-- one). Tern names a closed window's key nowhere, so the look probes keys:
+-- from 2 to BACKGROUND_KEYS and BACKGROUND_PAST past the highest one seen.
+-- One probe is one `tern inspect` (about 13 ms on the user's Mac, 2026-11-04).
+-- Between window changes and requests nothing moves sessions between windows,
+-- so the timed look is only a backstop.
+local BACKGROUND_MS = 300000
+local BACKGROUND_TIMEOUT_MS = 10000
+local BACKGROUND_KEYS = 12
+local BACKGROUND_PAST = 4
+local BACKGROUND_KEY = "background"
+local BACKGROUND_REQUEST_KEY = "background_request"
+
+type Link = {
+	-- "exact", "cwd" or "ambiguous".
+	via: string,
+	path: string?,
+	-- Index into TAIL_BYTES.
+	level: number,
+	-- Size and mtime when the transcript was last read.
+	size: string?,
+	mtime: string?,
+	-- Epoch seconds when a look last found the size or mtime changed.
+	changed: number?,
+	obs: cache.Obs?,
+	-- Epoch seconds when the host last looked at the transcript.
+	checked: number?,
+	-- The newest omp build stamp in the transcript's tail.
+	version: string?,
+	-- Epoch seconds when the transcript's newest turn was written.
+	written: number?,
+	-- The turn-facts reader: where it stopped, the size and mtime it last
+	-- handled ("size/mtime"), when, and the facts it built.
+	read: Transcript.ReadState?,
+	xseen: string?,
+	xat: number?,
+	-- Reads that failed in a row, and when the file they failed on is read
+	-- again (Transcript.read_timeout_ms, Transcript.retry_s).
+	xfails: number?,
+	xretry: number?,
+	facts: Contracts.TurnFacts?,
+	feed_fresh: boolean?,
+	feed_detail: boolean?,
+	-- The classifier wants the transcript's whole visible text for this
+	-- finished turn (its id) while the feed is fresh: next_extract reads the
+	-- transcript for it, out of the feed's turn. `blocks_for`: the turn it
+	-- was asked for last, so each turn is asked once.
+	want_blocks: string?,
+	blocks_for: string?,
+	feed_key: string?,
+	feed_seq: number?,
+	feed_value: any?,
+	detail_facts: Contracts.TurnFacts?,
+	read_gen: number?, -- grows when the transcript read must start over; a read in its slices stops
+}
+
+local links: { [number]: Link } = {}
+-- What `tern inspect` said at its last run: pane to session file.
+local exact: { [number]: string } = {}
+-- Whether a `tern inspect` has answered in this run: until then the links are
+-- only directory matches.
+local inspected = false
+-- What the last run published, by pane (user, 2026-10-31: the needs-you order
+-- jumped around). A load starts with no transcript read, and publishing only
+-- what it has blanked every agent's cache and reason, then brought them back a
+-- pane at a time, so the queue re-sorted at each step. Now a pane's stored entry
+-- stands until this run has its own: a tail read that settled (`cache`), a
+-- transcript read (`turns_v2`). A pane that closed, or that an inspect-backed
+-- relink found no transcript for, drops it.
+local carried_cache: { [number]: any } = {}
+local carried_turns: { [number]: Contracts.TurnFacts } = {}
+-- The panes the last tick listed, and the omp panes the windows reported then,
+-- to notice a new one.
+local listed: { [number]: boolean } = {}
+local reported = ""
+local inspect_at = -math.huge
+local inspect_busy = false
+local tail_busy = false
+local published = ""
+local watch_at = 0
+local watching = false
+local warned: { [string]: boolean } = {}
+local channel = publish.channel()
+-- The versions look. `info` is each omp pane's last `tern process --json`
+-- answer (the launch is built from it with the pane's current session file and
+-- build stamp, so neither needs a look); `due` is when a pane's process is
+-- looked at again (`tern.now()`), after an event that may have changed it;
+-- `looked` is when it last was; `program` is what `tern inspect` said each
+-- pane runs. `latest` and `bin` are the newest omp and its binary; `latest_at`
+-- when Tern's state file was last read, `version_at` when `omp --version` last
+-- ran. `dirty` asks for `versions` to be built and compared again. `moves`
+-- is each pane an agent moved out of with its pane now, `parted` what this
+-- run knew of each pane that closed in the last Moves.PARTED_S: its facts and
+-- its reason (lib/moves.luau).
+local Proc = {
+	info = {} :: { [number]: any },
+	due = {} :: { [number]: number },
+	looked = {} :: { [number]: number },
+	program = {} :: { [number]: string },
+	latest = nil :: string?,
+	bin = nil :: string?,
+	latest_at = -math.huge,
+	version_at = -math.huge,
+	dirty = false,
+	restored = { turns = false, cache = false, past = fixture.enabled },
+	restore_at = -math.huge,
+	moves = {} :: { [number]: number },
+	parted = {} :: { [number]: { facts: Contracts.TurnFacts?, settled: { turn: string, reason: Contracts.Reason, at: number? }?, at: number } },
+}
+local versions_at = -math.huge
+local versions_busy = false
+local versions_request = 0
+local versions_published = ""
+-- The transcript look: when every linked transcript was last looked at, and
+-- the `checked` time and facts of each pane's `cache` entry as last stored.
+local Stat = {
+	sweep_at = -math.huge,
+	shown = {} :: { [number]: { checked: number, facts: string } },
+}
+-- Whether `turns_v2` may need storing again (see `publish_turns`).
+local turns_dirty = false
+-- What `parked` in `tern.kv` holds, encoded: the omp panes in no tab.
+local parked_published = ""
+-- The background look (the omp agents in the sessions of closed windows):
+-- the open windows of the last inspect (a set, and encoded to notice a
+-- change), the highest key to probe, when it last ran, the last request a
+-- window made, what `background` in `tern.kv` holds (encoded) and, by pane,
+-- since when each agent is quiet or working (kept while that does not change).
+local background_windows: { [string]: boolean } = {}
+local background_open = ""
+local background_high = 0
+local background_at = -math.huge
+local background_busy = false
+local background_request = 0
+local background_published = ""
+local background_since: { [number]: { working: boolean, since: number } } = {}
+
+-- Set below, where the turn extractor is: the tail read starts it.
+local kick_extract: () -> ()
+
+local function warn_once(key: string, ...: any)
+	if not warned[key] then
+		warned[key] = true
+		tern.log.warn("simul host:", ...)
+	end
+end
+
+-- The Tern CLI: kv `tern`, else the first of the places the app and its link
+-- live (lib/inspect.luau).
+local function tern_cli(): string?
+	return Inspect.cli(tern)
+end
+
+-- The folder omp keeps sessions in: kv `sessions_dir`, else the active profile.
+local function sessions_dir(): string?
+	local configured = tern.kv.get("sessions_dir")
+	if type(configured) == "string" and configured ~= "" then
+		return configured
+	end
+	return require("./lib/omp_agent").sessions(tern.getenv, tern.fs.exists)
+end
+
+-- The newest transcripts by modification time in each folder given, newest
+-- first, at most 20: one line "<folder>\t<path>\t<cwd>" each, where <cwd> is
+-- the folder the session header names (JSON-escaped; empty when none of
+-- the first five lines is a record of type `session`, which omp writes
+-- with `type` first). A name's date says when a session began; the
+-- file written last is the live one. omp gives `/a:b`, `/a/b` and `/a-b`
+-- one session folder, so the header says whose a transcript is
+-- (cache.newest_for).
+local NEWEST_SCRIPT = [==[
+PATH=/usr/bin:/bin
+for d in "$@"; do
+  ls -t -- "$d"/*.jsonl 2>/dev/null | head -n 20 | D=$d awk '
+    { f = $0; c = ""; n = 0
+      while (n < 5 && (getline line < f) > 0) {
+        n++
+        if (line ~ /^[ \t]*\{[ \t]*"type"[ \t]*:[ \t]*"session"[ \t]*[,}]/) {
+          if (match(line, /"cwd"[ \t]*:[ \t]*"([^"\\]|\\.)*"/)) {
+            c = substr(line, RSTART, RLENGTH)
+            sub(/^"cwd"[ \t]*:[ \t]*"/, "", c)
+            c = substr(c, 1, length(c) - 1)
+          }
+          break
+        }
+      }
+      close(f)
+      print ENVIRON["D"] "\t" f "\t" c }'
+done
+]==]
+
+-- The folder omp names after a working directory, when it exists.
+local function folder_of(cwd: string): string?
+	local root = sessions_dir()
+	if root == nil then return nil end
+	for _, slug in cache.slugs(cwd, HOME) do
+		local dir = root .. "/" .. slug
+		if tern.fs.exists(dir) then
+			return dir
+		end
+	end
+	return nil
+end
+
+-- The omp panes the windows reported (pane and working directory), from kv.
+local function omp_panes(): { { pane: number, cwd: string } }
+	local out: { { pane: number, cwd: string } } = {}
+	local raw = tern.kv.get(OMP_KEY)
+	if type(raw) == "table" then
+		for key, cwd in raw do
+			local pane = tonumber(key)
+			if pane ~= nil and type(cwd) == "string" and cwd ~= "" then
+				table.insert(out, { pane = pane, cwd = cwd })
+			end
+		end
+	end
+	table.sort(out, function(a: { pane: number, cwd: string }, b: { pane: number, cwd: string }): boolean
+		return a.pane < b.pane
+	end)
+	return out
+end
+
+local relinking = false
+local relink_again = false
+
+-- Rebuilds the links from the exact transcripts Tern named and the directory
+-- match for the omp panes it did not (the newest transcript of their folder, found
+-- by one `ls` spawn). A link whose transcript did not change keeps what was read
+-- from it, also when it was found another way (a directory match that an
+-- inspect then names exactly); the old links stand until the new ones are ready.
+local function relink()
+	if relinking then
+		relink_again = true
+		return
+	end
+	local panes = omp_panes()
+	local folders: { [string]: string } = {}
+	local list: { string } = {}
+	local listed_folder: { [string]: boolean } = {}
+	for _, row in panes do
+		if exact[row.pane] == nil and folders[row.cwd] == nil then
+			local dir = folder_of(row.cwd)
+			if dir ~= nil then
+				folders[row.cwd] = dir
+				if not listed_folder[dir] then
+					listed_folder[dir] = true
+					table.insert(list, dir)
+				end
+			end
+		end
+	end
+	local function finish(found: { [string]: { cache.Listed } })
+		relinking = false
+		local out: { [number]: Link } = {}
+		local function put(pane: number, via: string, path: string?)
+			local old = links[pane]
+			if old ~= nil and old.path == path and (path ~= nil or old.via == via) then
+				old.via = via
+				out[pane] = old
+			else
+				out[pane] = { via = via, path = path, level = 1 }
+			end
+		end
+		for pane, path in exact do
+			put(pane, "exact", path)
+		end
+		local function newest(cwd: string): string?
+			local dir = folders[cwd]
+			return if dir ~= nil then cache.newest_for(found[dir], cwd, Probe.canon) else nil
+		end
+		for pane, match in cache.fallback(panes, exact, newest) do
+			put(pane, match.via, match.path)
+		end
+		-- A link that goes keeps its facts a while; drop_pane adds its reason
+		-- (lib/moves.luau).
+		for pane, link in links do
+			if out[pane] == nil and link.facts ~= nil then
+				Proc.parted[pane] = { facts = link.facts, at = os.time() }
+			end
+		end
+		links = out
+		-- A link that went or came changes what `turns_v2` and `versions` hold.
+		turns_dirty = true
+		Proc.dirty = true
+		local paths: { [number]: string } = {}
+		for pane, link in out do
+			if link.path ~= nil then
+				paths[pane] = link.path
+			end
+		end
+		Transcript.set_sessions(paths)
+		if inspected then
+			-- This run has looked: a pane with no transcript has nothing to carry.
+			for pane in carried_cache do
+				if out[pane] == nil then
+					carried_cache[pane] = nil
+				end
+			end
+			for pane in carried_turns do
+				if out[pane] == nil then
+					carried_turns[pane] = nil
+				end
+			end
+		end
+		if relink_again then
+			relink_again = false
+			relink()
+		end
+	end
+	if #list == 0 then
+		finish({})
+		return
+	end
+	relinking = true
+	local args: { string } = { "/bin/sh", "-c", NEWEST_SCRIPT, "sh" }
+	for _, dir in list do
+		table.insert(args, dir)
+	end
+	local started, err = pcall(function()
+		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			local found: { [string]: { cache.Listed } } = {}
+			if result.status == 0 then
+				found = cache.listed(result.stdout)
+			else
+				warn_once("newest", "listing transcripts failed", result.status, result.stderr)
+			end
+			local ok, failure = pcall(finish, found)
+			if not ok then
+				relinking = false
+				warn_once("relink", "cannot link transcripts", tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		warn_once("newest-spawn", "cannot run /bin/sh", tostring(err))
+		finish({})
+	end
+end
+
+-- Asks Tern for the transcript of each pane; runs `done(info)` with the decoded
+-- answer, or nil when it could not be had (lib/inspect.luau; it never raises,
+-- so the busy flag its callers set is always cleared).
+local function inspect(done: (info: any?) -> ())
+	Inspect.run(tern, INSPECT_TIMEOUT_MS, warn_once, done)
+end
+
+-- Stores the omp panes in no tab (`parked`) when they changed. One Tern does
+-- not list needs you as a closed window's agent does (lib/background.luau):
+-- its entry carries `since` (when it went quiet), `seen` and `needs`.
+local function publish_parked(info: any)
+	if not primary.owns() then return end
+	local Background = require("./lib/background")
+	local ok_prev, prev = pcall(tern.kv.get, "parked")
+	local held: { [string]: any } = if ok_prev and type(prev) == "table" and type(prev.panes) == "table" then prev.panes else {}
+	Background.merge(held, Background.PARKED)
+	local now = os.time()
+	local panes: { [string]: any } = {}
+	local found: { [number]: boolean } = {}
+	for pane, row in simul.parked_panes(info) do
+		local key = tostring(pane)
+		local quiet = now - math.floor(row.quiet_ms / 1000)
+		local was = held[key]
+		local since = if type(was) == "table" and type(was.since) == "number" and was.working == row.working
+				and (row.working or math.abs(was.since - quiet) <= 2)
+			then was.since
+			else (if row.working then now else quiet)
+		local seen, needs = Background.note(pane, now, row.working, if row.working then now else since, Background.PARKED)
+		panes[key] = { title = row.title, cwd = row.cwd, file = row.file, working = row.working, since = since, seen = seen, needs = needs }
+		found[pane] = true
+	end
+	Background.keep(found, { [Background.PARKED] = true })
+	local encoded = tern.json.encode(panes)
+	if encoded ~= parked_published then
+		parked_published = encoded
+		require("./lib/kv").set(host_api, "parked", { panes = panes })
+	end
+end
+
+-- Notes the open windows of an inspect answer: a window that opened or closed
+-- asks for a background look at once, and the probe reaches past the highest
+-- key seen open.
+local function note_windows(info: any)
+	local open = simul.open_windows(info)
+	if open == nil then
+		return
+	end
+	local keys: { string } = {}
+	for key in open do
+		table.insert(keys, key)
+		local n = tonumber(key)
+		if n ~= nil and n + BACKGROUND_PAST > background_high then
+			background_high = n + BACKGROUND_PAST
+		end
+	end
+	table.sort(keys)
+	local encoded = table.concat(keys, ",")
+	background_windows = open
+	if encoded ~= background_open then
+		background_open = encoded
+		background_at = -math.huge
+	end
+end
+
+-- Notes what each pane runs by an inspect answer: a pane whose program,
+-- session file or exit changed has its process looked at again (an omp that
+-- is its pane's own program has no shell to report a command start or end).
+local function note_programs(info: any)
+	if type(info) ~= "table" or type(info.panes) ~= "table" then
+		return
+	end
+	local seen: { [number]: string } = {}
+	for _, row in info.panes do
+		if type(row) == "table" and type(row.pane) == "number" then
+			local what = tostring(row.program) .. "\1" .. tostring(row.exited) .. "\1" .. tostring(row.omp_session_file)
+			local before = Proc.program[row.pane]
+			if before ~= nil and before ~= what then
+				Proc.due[row.pane] = tern.now()
+			end
+			seen[row.pane] = what
+		end
+	end
+	Proc.program = seen
+end
+
+local function run_inspect()
+	inspect_busy = true
+	local started = tern.now()
+	inspect(function(info: any?)
+		inspect_busy = false
+		inspect_at = tern.now()
+		-- Whether a phone is attached: the roster's Return key (lib/return_key.luau).
+		local ReturnKey = require("./lib/return_key")
+		ReturnKey.note(ReturnKey.phone_attached(info), started)
+		-- A look that failed is no proof that a transcript changed (as for the
+		-- watchdog below): the last answer stands, so no link is reset and no
+		-- pane's facts blank until it is read again.
+		if info ~= nil then
+			exact = cache.sessions(info)
+			inspected = true
+		end
+		local ok, failure = pcall(relink)
+		if not ok then
+			warn_once("relink", "cannot link transcripts", tostring(failure))
+		end
+		if info ~= nil then
+			local ok_parked, failure_parked = pcall(publish_parked, info)
+			if not ok_parked then
+				warn_once("parked", "cannot store the parked panes", tostring(failure_parked))
+			end
+			local ok_windows, failure_windows = pcall(note_windows, info)
+			if not ok_windows then
+				warn_once("windows", "cannot note the open windows", tostring(failure_windows))
+			end
+			local ok_programs, failure_programs = pcall(note_programs, info)
+			if not ok_programs then
+				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
+			end
+		end
+	end)
+end
+
+-- The roster looks at once when a key or a tap comes while its pane has a
+-- phone's size (lib/return_key.luau `check`), and every 1.5 seconds while no
+-- phone was found (`watch`): one `tern inspect` read for its clients alone,
+-- so the fixture's sandbox runs it too.
+do
+	local ReturnKey = require("./lib/return_key")
+	local busy = false
+	ReturnKey.clients.look = function(): boolean
+		if busy then
+			return false
+		end
+		busy = true
+		local started = tern.now()
+		inspect(function(info: any?)
+			busy = false
+			ReturnKey.note(ReturnKey.phone_attached(info), started)
+		end)
+		return true
+	end
+	local function watch()
+		-- Armed first, so an error below never stops the loop.
+		tern.timer(500, watch)
+		ReturnKey.watch(tern.now())
+	end
+	tern.timer(500, watch)
+end
+
+-- Applies one transcript's read to its link. `text` is the tail, at most
+-- `bytes` long; `size` and `mtime` are what `stat` said.
+local function apply_tail(link: Link, size: string, mtime: string, text: string, bytes: number, now: number)
+	-- The file may have grown since `stat`: a tail of the full length starts
+	-- inside a line either way.
+	local truncated = #text >= bytes or (tonumber(size) or 0) > #text
+	local entries = cache.entries(text, truncated, function(line: string): any
+		local ok, value = pcall(tern.json.decode, line)
+		return if ok then value else nil
+	end, KEEP)
+	local obs = cache.observe(entries)
+	if obs == nil and truncated and link.level < #TAIL_BYTES then
+		-- Not one complete turn fit in the tail: look again with a longer one.
+		-- What the last read found stands until then, so the stored entry does
+		-- not blank and come back.
+		link.level += 1
+		link.size, link.mtime = nil, nil
+		return
+	end
+	link.obs = obs
+	link.checked = now
+	local version = cache.runtime_version(entries)
+	if version ~= link.version then
+		link.version = version
+		Proc.dirty = true
+	end
+	link.written = cache.written(entries)
+	link.size, link.mtime = size, mtime
+	if obs ~= nil then
+		-- A turn that used the cache was found: the next read starts at the
+		-- shortest tail again. One large tool output had kept a working agent's
+		-- reads at 4 MB for good.
+		link.level = 1
+	end
+end
+
+-- Stats `paths` with one `stat` process. `done(found, gone)` gets the size
+-- and mtime of each file it read, by path, and the paths it could not read; a
+-- path in neither (the process failed or timed out) tells nothing. Returns
+-- whether the process started.
+local function stat_files(paths: { string }, done: (found: { [string]: { size: string, mtime: string } }, gone: { [string]: boolean }) -> ()): boolean
+	local args: { string } = { "/usr/bin/stat", STAT_FLAG, STAT_FORMAT, "--" }
+	for _, path in paths do
+		table.insert(args, path)
+	end
+	local started, err = pcall(function()
+		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			local found: { [string]: { size: string, mtime: string } } = {}
+			local gone: { [string]: boolean } = {}
+			if not result.timed_out then
+				for line in string.gmatch(result.stdout, "[^\n]+") do
+					local size, mtime, path = string.match(line, "^(%d+) (%d+) (.+)$")
+					if size ~= nil and mtime ~= nil and path ~= nil then
+						found[path] = { size = size, mtime = mtime }
+					end
+				end
+				-- `stat` names each file it cannot read on stderr and goes on.
+				if result.status ~= 0 then
+					for _, path in paths do
+						if found[path] == nil and string.find(result.stderr, path, 1, true) ~= nil then
+							gone[path] = true
+						end
+					end
+				end
+			else
+				warn_once("stat", "stat of the transcripts timed out")
+			end
+			done(found, gone)
+		end)
+	end)
+	if not started then
+		warn_once("stat-spawn", "cannot run stat", tostring(err))
+	end
+	return started
+end
+
+-- Whether a pane's transcript is looked at this tick: while its agent works,
+-- for RECENT_S after the agent's state or the file changed, while no window
+-- has a state for it (`since` in tern.kv, the windows' own record), and until
+-- a read settled. An idle agent's file does not change.
+local function wanted(pane: number, link: Link, since: { [string]: any }, now: number): boolean
+	if link.size == nil or (link.changed ~= nil and now - link.changed < RECENT_S) then
+		return true
+	end
+	local spell = since[tostring(pane)]
+	if type(spell) ~= "table" or type(spell.at) ~= "number" then
+		return true
+	end
+	return spell.state == "working" or now - spell.at < RECENT_S
+end
+
+-- Reads the tails of `queue` (the transcripts whose size or mtime changed),
+-- one `tail` process at a time, each applied in its own callback, so a first
+-- read after a load, when every tail is new, never applies them all in one
+-- call and none is dropped to be read again. Clears `tail_busy` at the end.
+local function read_tails(queue: { { pane: number, link: Link, size: string, mtime: string } }, now: number)
+	local i = 0
+	local function next_tail()
+		i += 1
+		local job = queue[i]
+		while job ~= nil and (links[job.pane] ~= job.link or job.link.path == nil or (job.link.feed_fresh and not job.link.feed_detail)) do
+			i += 1
+			job = queue[i]
+		end
+		if job == nil then
+			tail_busy = false
+			kick_extract()
+			return
+		end
+		local link = job.link
+		local bytes = TAIL_BYTES[link.level]
+		local started, err = pcall(function()
+			tern.process.run({ "/usr/bin/tail", "-c", tostring(bytes), "--", link.path :: string }, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+				local ok, failure = pcall(function()
+					if result.status ~= 0 or result.timed_out then
+						-- Its size stays as it was, so the next look reads it again.
+						warn_once("tail", "transcript read failed", result.status, result.timed_out, result.stderr)
+					elseif links[job.pane] == link then
+						if link.feed_fresh then
+							-- Detail fallback must not replace the feed's cache or version.
+							if link.feed_detail then
+								link.size, link.mtime = job.size, job.mtime
+							end
+						else
+							apply_tail(link, job.size, job.mtime, result.stdout, bytes, now)
+						end
+						-- A read that settled (its size is kept) replaces the carried
+						-- entry; one that asks for a longer tail does not yet.
+						if link.size ~= nil then
+							carried_cache[job.pane] = nil
+						end
+					end
+					kick_extract()
+				end)
+				if not ok then
+					warn_once("tail-apply", "cannot apply a transcript read", tostring(failure))
+				end
+				next_tail()
+			end)
+		end)
+		if not started then
+			tail_busy = false
+			warn_once("tail-spawn", "cannot run tail", tostring(err))
+		end
+	end
+	next_tail()
+end
+
+-- Looks at the linked transcripts that can have changed (`wanted`; all of them
+-- every SWEEP_S) with one `stat`, and reads the tails of those whose size or
+-- mtime changed. A quiet roster costs one small `stat` a minute.
+local function run_tails(now: number, since: { [string]: any })
+	local sweep = now - Stat.sweep_at >= SWEEP_S
+	local panes_of: { [string]: { number } } = {}
+	local paths: { string } = {}
+	for pane, link in links do
+		local path = link.path
+		if path ~= nil and (not link.feed_fresh or link.feed_detail) and (link.via == "exact" or link.via == "cwd") and (sweep or wanted(pane, link, since, now)) then
+			local list = panes_of[path]
+			if list == nil then
+				list = {}
+				panes_of[path] = list
+				table.insert(paths, path)
+			end
+			table.insert(list, pane)
+		end
+	end
+	if sweep then
+		Stat.sweep_at = now
+	end
+	if #paths == 0 then
+		return
+	end
+	table.sort(paths)
+	tail_busy = true
+	local started = stat_files(paths, function(found, gone)
+		local queue: { { pane: number, link: Link, size: string, mtime: string } } = {}
+		local ok, failure = pcall(function()
+			for _, path in paths do
+				for _, pane in panes_of[path] do
+					local link = links[pane]
+					local seen = found[path]
+					if link == nil or link.path ~= path or (link.feed_fresh and not link.feed_detail) then
+						continue
+					elseif seen ~= nil and seen.size == link.size and seen.mtime == link.mtime then
+						link.checked = now
+					elseif seen ~= nil then
+						-- `checked` moves only once the tail is applied: a read the
+						-- windows trust must hold the file as it is now.
+						link.changed = now
+						table.insert(queue, { pane = pane, link = link, size = seen.size, mtime = seen.mtime })
+					elseif gone[path] and not link.feed_fresh then
+						-- A missing file is not evidence that the carried facts are empty.
+						link.size, link.mtime = nil, nil
+					end
+				end
+			end
+		end)
+		if not ok then
+			warn_once("stat-apply", "cannot apply a transcript look", tostring(failure))
+		end
+		read_tails(queue, now)
+	end)
+	if not started then
+		tail_busy = false
+	end
+end
+
+-- Turn facts ---------------------------------------------------------------------
+--
+-- For each linked transcript whose size or mtime changed (the tail read above
+-- stats them; the prototype's performance scenario stats its own files), one
+-- bounded reader process (lib/transcript.luau) gives the new candidate lines.
+-- They are decoded, folded into `TurnFacts` and published as `turns_v2`. A
+-- finished turn then gets its reason: a blocked to-do, else the classifier
+-- (lib/gateway.luau), else phrase rules.
+
+local FIXTURE = fixture.enabled
+-- The prototype runs the classifier only when asked; a real session always does.
+local CLASSIFY = not FIXTURE or tern.getenv("SIMUL_CLASSIFY") == "1"
+
+-- The prototype's synthetic transcripts, by pane.
+local fx_links: { [number]: Link } = {}
+local fx_active = false
+local fx_stat_busy = false
+
+local function sources(): { [number]: Link }
+	return if FIXTURE then fx_links else links
+end
+
+local extracting = false
+local turns_at = -math.huge
+local turns_published = ""
+-- The `at` of the last `turns_v2` stored: each store takes a later one, so a
+-- window can tell a new value by it without encoding the value.
+local turns_stamp = 0
+
+-- Reasons by pane: the finished turn each was set for. `attempted` is the
+-- newest turn the reasons were started for, so no turn is classified twice;
+-- `pending` holds the turns waiting for the classifier.
+-- `at` is when the turn's message was written (`turn_at`), for the requests a
+-- later reminder points back to (Reasons.earlier).
+local settled: { [number]: { turn: string, reason: Contracts.Reason, at: number? } } = {}
+local attempted: { [number]: string } = {}
+local pending: { [number]: { turn: string, at: number, wait: boolean? } } = {}
+-- The turn whose classifier input fell back to the feed's reply ends, by pane
+-- (logged once per turn).
+local logged_turn: { [number]: string } = {}
+-- The panes whose turn the classifier reads now: one request each, at most
+-- lib/gateway.luau MAX_IN_FLIGHT in all. A pane's newer turn waits for its
+-- older one, so the newer can name the older's requests (Reasons.earlier).
+local classifying: { [number]: boolean } = {}
+
+-- The reasons the last run stored in `turns_v2`, by pane: a reload reuses a
+-- reason whose turn is still the pane's finished turn, so no turn is classified
+-- twice across reloads. Each is used on the pane's first fold or never.
+local stored: { [number]: { turn: string, reason: Contracts.Reason, at: number? } } = {}
+-- Retry each cold value independently. Acquisition must continue if a stored
+-- file is unavailable; each publisher waits for restoration or complete new data.
+local function restore_values()
+	if Proc.restored.turns and Proc.restored.cache and Proc.restored.past then return end
+	local now = tern.now()
+	if now - Proc.restore_at < 5000 then return end
+	Proc.restore_at = now
+	-- restore() can migrate legacy values and delete old keys. A secondary
+	-- only reads the store; promotion retries the writer's restoration.
+	local store = require("./lib/store")
+	local read_store = if primary.owns() then store.restore else store.get
+	if not Proc.restored.turns then
+		local ok, value = pcall(read_store, host_api, Contracts.TURNS_KEY)
+		if ok then
+			if type(value) == "table" then
+				turns_stamp = math.max(turns_stamp, value.at)
+				for key, facts in value.panes do
+					local pane = tonumber(key)
+					local link = if pane ~= nil then sources()[pane] else nil
+					if pane ~= nil and not FIXTURE and (not inspected or listed[pane]) then
+						if link == nil or link.facts == nil then carried_turns[pane] = facts end
+						if type(facts.turn) == "string" and type(facts.reason) == "table" and type(facts.reason.kind) == "string" and (facts.reason.source == "signal" or facts.reason.source == "classifier" or facts.reason.source == "rules") then
+							stored[pane] = { turn = facts.turn, reason = facts.reason, at = facts.turn_at }
+						end
+					end
+				end
+			end
+			Proc.restored.turns = true
+			turns_dirty = true
+		end
+	end
+	if not Proc.restored.cache then
+		local ok, value = pcall(tern.kv.get, "cache")
+		if ok then
+			if type(value) == "table" and value.v == 1 and type(value.panes) == "table" and not FIXTURE then
+				for key, entry in value.panes do
+					local pane = tonumber(key)
+					local link = if pane ~= nil then links[pane] else nil
+					if pane ~= nil and type(entry) == "table" and (not inspected or listed[pane]) and (link == nil or link.checked == nil) then
+						carried_cache[pane] = entry
+					end
+				end
+			end
+			Proc.restored.cache = true
+		end
+	end
+	if not Proc.restored.past then
+		local ok, value = pcall(read_store, host_api, Past.KEY)
+		if ok then
+			Past.set(Past.read(value))
+			Proc.restored.past = true
+		end
+	end
+end
+
+local kick_classify: () -> ()
+
+-- One pane's facts as stored, without its `at` (set by `publish_turns`): a new
+-- table, as the facts may be a read-only table from tern.kv. `level` drops the
+-- least useful parts for the size limit; an empty option list is tagged as an
+-- array.
+local function exported(facts: Contracts.TurnFacts, level: number): Contracts.TurnFacts
+	local out: any = {}
+	for key, value in facts :: any do
+		if key ~= "at" then
+			out[key] = value
+		end
+	end
+	if level >= 1 then
+		out.text = nil
+	end
+	if level >= 2 then
+		out.tool = nil
+		out.step = nil
+	end
+	if level >= 3 and out.progress ~= nil then
+		out.progress = { done = out.progress.done, total = out.progress.total, unavailable = out.progress.unavailable }
+	end
+	if out.dialog ~= nil and (level >= 4 or #out.dialog.options == 0) then
+		out.dialog = { question = out.dialog.question, options = tern.json.array({}) :: { string } }
+	end
+	if level >= 5 and out.reason ~= nil then
+		local reason = require("./lib/kv").shallow(out.reason)
+		reason.need = nil
+		reason.earlier = nil
+		out.reason = reason
+	end
+	if level >= 6 then
+		out.prompt_from = nil
+	end
+	if level >= 7 then
+		out.progress = nil
+	end
+	return out
+end
+
+local TRIM_LEVELS = 7
+
+-- Stores `turns_v2` when the facts changed, at most every TICK_MS, under
+-- LIMIT.turns_bytes. When the encoded value is over it, the least useful facts
+-- go first, one level at a time over the panes whose transcript changed longest
+-- ago: the message times and the turn's text (cards then show Tern's last
+-- message), the last tool, the to-do detail (the counts stay), the dialog's
+-- options, the reason's sentence, the prompt prefix, the progress. The turn,
+-- its time, the message, the dialog's question and the reason's kind stay. A
+-- value still over then loses whole panes, oldest first.
+--
+-- Each pane is encoded once per level, and the value's size is the sum of its
+-- parts. Each pane's `at` (the time of its last read) is left out of the
+-- comparison: a read that found nothing new stores nothing. The value's own
+-- `at` grows with every store and only then.
+local function publish_turns()
+	if not primary.owns() then return end
+	if not Proc.restored.turns then
+		if not FIXTURE and not inspected then return end
+		for _, link in sources() do
+			if link.facts == nil then return end
+		end
+		if not FIXTURE then
+			for pane in exact do
+				if listed[pane] and links[pane] == nil then return end
+			end
+		end
+		turns_dirty = true
+	end
+	if not turns_dirty or tern.now() - turns_at < TICK_MS then
+		return
+	end
+	turns_dirty = false
+	-- Each pane's facts: this run's read, else what the last run stored, with
+	-- the panes agents moved out of read as their panes now.
+	local moves = require("./lib/moves")
+	local facts_of: { [number]: Contracts.TurnFacts } = {}
+	for pane, link in sources() do
+		if link.facts ~= nil then
+			facts_of[pane] = moves.facts(link.facts :: Contracts.TurnFacts, Proc.moves)
+		end
+	end
+	for pane, facts in carried_turns do
+		if facts_of[pane] == nil then
+			facts_of[pane] = moves.facts(facts, Proc.moves)
+		end
+	end
+	local order: { number } = {}
+	for pane in facts_of do
+		table.insert(order, pane)
+	end
+	local function age(pane: number): number
+		local link = sources()[pane]
+		return if link ~= nil then link.xat or 0 else 0
+	end
+	table.sort(order, function(a: number, b: number): boolean
+		if age(a) ~= age(b) then
+			return age(a) < age(b)
+		end
+		return a < b
+	end)
+	local stamp = math.max(os.time(), turns_stamp + 1)
+	local levels: { [number]: number } = {}
+	local outs: { [number]: Contracts.TurnFacts } = {}
+	local texts: { [number]: string } = {}
+	local sizes: { [number]: number } = {}
+	-- What each pane's `"at":<time>,` adds to its encoded facts.
+	local at_sizes: { [number]: number } = {}
+	local function measure(pane: number)
+		local out = exported(facts_of[pane], levels[pane])
+		local text = tern.json.encode(out)
+		outs[pane], texts[pane] = out, text
+		-- `"<pane>":` before it, the comma after it.
+		sizes[pane] = #tostring(pane) + 4 + #text + at_sizes[pane]
+	end
+	-- `{"schema":2,"at":<stamp>,"panes":{}}`: the value with no pane.
+	local total = #tern.json.encode({ schema = Contracts.SCHEMA, at = stamp, panes = {} })
+	for _, pane in order do
+		levels[pane] = 0
+		local at = facts_of[pane].at
+		at_sizes[pane] = if type(at) == "number" then #tern.json.encode({ at = at }) - 1 else 0
+		measure(pane)
+		total += sizes[pane]
+	end
+	local limit = Contracts.LIMIT.turns_bytes
+	for level = 1, TRIM_LEVELS do
+		if total <= limit then
+			break
+		end
+		for _, pane in order do
+			levels[pane] = level
+			total -= sizes[pane]
+			measure(pane)
+			total += sizes[pane]
+			if total <= limit then
+				break
+			end
+		end
+	end
+	local dropped: { [number]: boolean } = {}
+	for _, pane in order do
+		if total <= limit then
+			break
+		end
+		dropped[pane] = true
+		total -= sizes[pane]
+	end
+	table.sort(order)
+	local panes: { [string]: Contracts.TurnFacts } = {}
+	local parts: { string } = {}
+	for _, pane in order do
+		if not dropped[pane] then
+			local out = outs[pane]
+			out.at = facts_of[pane].at
+			panes[tostring(pane)] = out
+			table.insert(parts, tostring(pane) .. "=" .. texts[pane])
+		end
+	end
+	local signature = table.concat(parts, "\n")
+	if signature ~= turns_published then
+		-- The signature and the time count only once the store took the value;
+		-- a failed write is tried again on the next tick.
+		local stored_ok, failure = pcall(require("./lib/store").set, host_api, Contracts.TURNS_KEY, { schema = Contracts.SCHEMA, at = stamp, panes = panes })
+		if stored_ok then
+			turns_published = signature
+			turns_at = tern.now()
+			turns_stamp = stamp
+			Proc.restored.turns = true
+		else
+			turns_dirty = true
+			warn_once("turns-store", "cannot store turns_v2", tostring(failure))
+		end
+	end
+end
+
+-- Open to-dos of a finished turn, from its progress; nil when unknown.
+local function open_todos(facts: Contracts.TurnFacts): number?
+	local progress = facts.progress
+	if progress == nil or progress.unavailable == true then
+		return nil
+	end
+	return math.max(progress.total - progress.done, 0)
+end
+
+-- Keeps `reason` as the reason of `turn` and puts it on the pane's facts. A
+-- reason that points back to an earlier message keeps the requests of the
+-- pane's turn before (Reasons.earlier); the same turn recorded again keeps
+-- what it had.
+local function record(pane: number, turn: string, reason: Contracts.Reason, facts: Contracts.TurnFacts)
+	if reason.open_todos == nil then
+		reason.open_todos = open_todos(facts)
+	end
+	local before = settled[pane]
+	if before ~= nil and before.turn == turn then
+		reason.earlier = reason.earlier or before.reason.earlier
+	elseif before ~= nil then
+		reason.earlier = Reasons.earlier(before.reason, before.at, reason)
+	end
+	settled[pane] = { turn = turn, reason = reason, at = facts.turn_at }
+	local link = sources()[pane]
+	if link ~= nil and link.facts ~= nil and link.facts.turn == turn then
+		link.facts.reason = reason
+		turns_dirty = true
+	end
+end
+
+-- The newest omp (defined with the omp version check below); the classifier
+-- starts its omp child with it.
+local omp_binary: () -> (string?, string?)
+
+-- The model or role the classifier asks (the `classify_model` setting, read
+-- again for each turn so a change counts at once); nil when the setting is
+-- `off`: the phrase rules answer alone.
+local function classify_model(): string?
+	local ok, raw = pcall(tern.kv.get, "settings")
+	local model = simul.settings(if ok then raw else nil).classify_model
+	return if model == "off" then nil else model
+end
+
+-- The turns the classifier did not answer (a timeout, omp skipped after a
+-- recent failure, an answer of the wrong shape), by pane. Each keeps the
+-- phrase rules' reason until a later read answers: a reason that stayed final
+-- let one omp timeout cost every turn that finished in the classifier's ten
+-- minutes of rest its classifier marks for good, as the stored reason was
+-- reused on each reload (user, daemon restart, 2026-11-20). `due` is when the
+-- turn is read again (math.huge while it waits in `pending`); `tries` counts
+-- the reads that got no answer.
+local missed_turns: { [number]: { turn: string, tries: number, due: number } } = {}
+
+-- Notes a read of `turn` that got no answer: it is read again after
+-- TIME.classify_retry_s, at most LIMIT.classify_tries reads in all.
+local function missed(pane: number, turn: string)
+	local before = missed_turns[pane]
+	local tries = (if before ~= nil and before.turn == turn then before.tries else 0) + 1
+	missed_turns[pane] = if tries < Contracts.LIMIT.classify_tries
+		then { turn = turn, tries = tries, due = tern.now() + Contracts.TIME.classify_retry_s * 1000 }
+		else nil
+end
+
+-- Notes an answer for `turn`. omp answers again, so the other missed turns
+-- need not wait out their delay.
+local function answered(pane: number, turn: string)
+	local before = missed_turns[pane]
+	if before ~= nil and before.turn == turn then
+		missed_turns[pane] = nil
+	end
+	local now = tern.now()
+	for _, entry in missed_turns do
+		if entry.due ~= math.huge then
+			entry.due = math.min(entry.due, now)
+		end
+	end
+end
+
+-- Starts the classifier for one finished turn. `input` is what it reads
+-- (Transcript.classify_input); `replies` (the turn's complete replies, oldest
+-- first) are for the phrase rules, which answer when it gives none. The
+-- request goes to the host's omp child (lib/gateway.luau) on its stdin
+-- (nothing is written to disk), and neither it nor the answer goes to a log.
+-- An answer that folds a list's own questions into one pick
+-- (Reasons.merged_pick) is asked again once, with a note that names the
+-- items; the second answer counts when it holds more requests, else the first
+-- stands. Up to Gateway.MAX_IN_FLIGHT panes run at once (`classifying`).
+local function run_classify(pane: number, turn: string, facts: Contracts.TurnFacts, replies: { Contracts.Reply }, input: Reasons.ClassifyInput, model: string)
+	if not primary.owns() then return end
+	local reasons_facts: Reasons.Facts = { open_todos = open_todos(facts), blocked = {} }
+	local function answer(reason: Contracts.Reason?, via: string)
+		if not primary.owns() then return end
+		-- A newer turn of the pane is settled already (it answered its lead
+		-- and got the phrase rules while this read ran): this answer must not
+		-- replace that reason, which settle() would never set again.
+		local newer = settled[pane]
+		if attempted[pane] ~= turn and newer ~= nil and newer.turn == attempted[pane] then
+			return
+		end
+		-- No usable answer (nil): the phrase rules decide, until a later read.
+		local final: Contracts.Reason = reason or Reasons.rules(replies, reasons_facts)
+		if reason == nil then
+			via = "rules"
+			missed(pane, turn)
+		else
+			answered(pane, turn)
+		end
+		warn_once("classify-" .. via, "reasons answered via", via)
+		record(pane, turn, final, facts)
+		publish_turns()
+	end
+	local function finish(reason: Contracts.Reason?, via: string)
+		classifying[pane] = nil
+		local applied, failure = pcall(answer, reason, via)
+		if not applied then
+			warn_once("classify-apply", "cannot apply a classified reason", tostring(failure))
+		end
+		kick_classify()
+	end
+	-- Keeps the classifier's last failure in kv `classifier_v1` for the settings
+	-- sheet (Contracts.ClassifierFailure; this is its only writer): what is
+	-- stored after each call is `Contracts.classifier_after`'s (a failure sets
+	-- it, an answer clears it, a skipped call, the rest after an earlier
+	-- failure, changes nothing). Nothing is written when it would not
+	-- change, nor for a call of a model the setting no longer names (calls of
+	-- two models can overlap since several run at once), nor, while the
+	-- classifier rests, for a call that did not start the rest: the failure
+	-- that did stays on the settings sheet, with its end, until the rest ends.
+	local function note(kind: string?, why: string?, pause_until: number?, recheck: boolean?)
+		if classify_model() ~= model or (pause_until == nil and require("./lib/gateway").resting()) then
+			return
+		end
+		local ok, raw = pcall(tern.kv.get, Contracts.CLASSIFIER_KEY)
+		local prev = if ok then Contracts.read_classifier(raw) else nil
+		local value, write = Contracts.classifier_after(prev, model, kind, why, os.time(), pause_until, recheck)
+		if not write then
+			return
+		end
+		local stored, failure = pcall(require("./lib/kv").set, host_api, Contracts.CLASSIFIER_KEY, value)
+		if not stored then
+			warn_once("classify-kv", "cannot store the classifier's failure", tostring(failure))
+		end
+	end
+	-- The reason in one request's Result (nil: none usable), how it came, and
+	-- the model's JSON object. Why there is none goes to the log and to `note`.
+	local function read(out: any, recheck: boolean?): (Contracts.Reason?, string, any)
+		if type(out.error) == "string" then
+			local kind, why = tostring(out.kind), string.sub(out.error, 1, 120)
+			-- Keyed by the message too: a later, different cause is logged. A
+			-- skipped call (the rest after an earlier failure) is neither logged
+			-- nor recorded: the failure that set the rest is.
+			if kind ~= "skipped" then
+				warn_once("classify-" .. kind .. ":" .. why, "classifier failed:", kind, why)
+			end
+			note(kind, why, out.pause_until, recheck)
+			return nil, "rules", nil
+		end
+		local parsed_ok, parsed = pcall(Reasons.classify_reason, out.answer, input)
+		if not parsed_ok or parsed == nil then
+			warn_once("classify-shape", "classifier answer is not the expected shape")
+			note("output", "the classifier's answer is not the expected shape", nil, recheck)
+			return nil, "rules", nil
+		end
+		note(nil, nil, nil, recheck)
+		-- The model that answered goes in the log: omp may route a role or a
+		-- selector to another model.
+		local via = (out.via or "classifier") .. (if out.model ~= nil then " " .. string.sub(out.model, 1, 80) else "")
+		return parsed, via, out.answer
+	end
+	-- A kv read can raise while another VM rewrites kv.json: the binary the
+	-- version look found last stands in. No managed or usual omp: the first on
+	-- the daemon's PATH. A raise in the gateway leaves the turn to the rules.
+	local function ask(body: { [string]: any }, done: (any) -> ())
+		local Gateway = require("./lib/gateway")
+		local found, bin = pcall(omp_binary)
+		local path = (if found then bin else Proc.bin) or Gateway.on_path()
+		local sent, err = pcall(Gateway.ask, body, path, Proc.latest, done)
+		if not sent then
+			warn_once("classify-ask", "cannot ask the classifier", tostring(err))
+			tern.timer(0, function()
+				done({ error = "the classifier could not start: " .. string.sub(tostring(err), 1, 100), kind = "transport" })
+			end)
+		end
+	end
+	-- Keeps the first request's time, output tokens and outcome in kv
+	-- `classifier_stats_v1` for the settings row (Contracts.ClassifyStats). A
+	-- call skipped during a rest after a failure never asked omp, and a call of
+	-- a model the setting no longer names is not counted for the new one.
+	local function stat(ms: number, out: any, ok: boolean)
+		if (type(out) == "table" and out.kind == "skipped") or classify_model() ~= model then
+			return
+		end
+		local usage = if type(out) == "table" and type(out.usage) == "table" then out.usage else nil
+		local tokens = if usage ~= nil and type(usage.completion_tokens) == "number" then usage.completion_tokens else nil
+		local got, raw = pcall(tern.kv.get, Contracts.CLASSIFY_STATS_KEY)
+		local value = Contracts.classify_stats_after(if got then Contracts.read_classify_stats(raw) else nil, model, { ms = math.floor(ms), out = tokens, ok = ok })
+		local stored, failure = pcall(require("./lib/kv").set, host_api, Contracts.CLASSIFY_STATS_KEY, value)
+		if not stored then
+			warn_once("classify-stats", "cannot store the classifier's calls", tostring(failure))
+		end
+	end
+	classifying[pane] = true
+	local started_at = tern.now()
+	ask(Reasons.classify_body(input, model), function(out: any)
+		local reason, via, raw = read(out)
+		pcall(stat, tern.now() - started_at, out, reason ~= nil)
+		-- Not when this VM lost the primary role meanwhile: answer drops it.
+		local checked, quote, labels = pcall(Reasons.merged_pick, raw, input)
+		if reason ~= nil and checked and quote ~= nil and labels ~= nil and primary.owns() then
+			local first = reason :: Contracts.Reason
+			local encoded, json = pcall(tern.json.encode, raw)
+			if encoded then
+				ask(Reasons.recheck_body(input, model, json, quote, labels), function(second: any)
+					local better, better_via = read(second, true)
+					local more = better ~= nil and #((better :: Contracts.Reason).requests or {}) > #(first.requests or {})
+					warn_once("classify-recheck", "merged pick asked again; split:", more)
+					if more then
+						finish(better, better_via)
+					else
+						finish(first, via)
+					end
+				end)
+				return
+			end
+		end
+		finish(reason, via)
+	end)
+end
+
+-- Whether the classifier should first read the pane's transcript: the feed is
+-- fresh (it sends the replies' ends only) and the transcript fold has not read
+-- up to the turn's last message, so `memo.blocks` does not hold the whole
+-- visible text yet. Asked once per turn.
+local function wants_transcript(pane: number, link: Link, turn: string): boolean
+	return link.feed_fresh == true and not Transcript.blocks_ready(pane) and link.path ~= nil and link.via ~= "ambiguous" and link.blocks_for ~= turn
+end
+
+-- Runs the classifier for the newest waiting turns, up to Gateway.MAX_IN_FLIGHT at once. A
+-- turn that is no longer its pane's last finished one is dropped; one with the
+-- setting `off` (or no text to read) gets the phrase rules. While the feed is
+-- fresh the transcript is read first, so the classifier sees every visible text
+-- block (the user's study, test 10: reply ends alone missed requests the agent
+-- wrote between tool calls); the turn waits for that read (`wait`) while
+-- others go on. The feed's reply ends serve only when that read cannot give
+-- the turn's last message: logged once per turn.
+kick_classify = function()
+	if not primary.owns() then return end
+	while true do
+		local running = 0
+		for _ in classifying do
+			running += 1
+		end
+		if running >= require("./lib/gateway").MAX_IN_FLIGHT then
+			return
+		end
+		local best_pane = 0
+		local best: { turn: string, at: number, wait: boolean? }? = nil
+		for pane, job in pending do
+			if not job.wait and not classifying[pane] and (best == nil or job.at > best.at or (job.at == best.at and pane < best_pane)) then
+				best_pane, best = pane, job
+			end
+		end
+		if best == nil then
+			return
+		end
+		local link = sources()[best_pane]
+		local facts = if link ~= nil then link.facts else nil
+		local replies = Transcript.turn_replies(best_pane)
+		local model = classify_model()
+		if link ~= nil and facts ~= nil and facts.turn == best.turn and replies ~= nil and model ~= nil and wants_transcript(best_pane, link, best.turn) then
+			link.want_blocks, link.xseen = best.turn, nil
+			best.wait = true
+			kick_extract()
+			if not extracting then
+				-- Nothing started (no read to wait for): go on with what is known.
+				link.want_blocks, link.blocks_for = nil, best.turn
+				best.wait = nil
+			end
+			continue
+		end
+		pending[best_pane] = nil
+		if facts ~= nil and facts.turn == best.turn and replies ~= nil then
+			local from_agent = facts.start_irc ~= nil or facts.prompt_env ~= nil or facts.prompt_from ~= nil
+			local input = if model ~= nil then Transcript.classify_input(best_pane, Reasons.who(from_agent)) else nil
+			if model ~= nil and input ~= nil then
+				if link ~= nil and link.feed_fresh and not Transcript.blocks_ready(best_pane) and logged_turn[best_pane] ~= best.turn then
+					logged_turn[best_pane] = best.turn
+					tern.log.warn("simul host: classifier input is the feed's reply ends only; the transcript did not reach the turn's last message", best_pane)
+				end
+				run_classify(best_pane, best.turn, facts, replies, input, model)
+			else
+				-- Nothing for the classifier to read, or the setting is off: the
+				-- phrase rules are this turn's reason, not a miss.
+				missed_turns[best_pane] = nil
+				record(best_pane, best.turn, Reasons.rules(replies, { open_todos = open_todos(facts), blocked = {} }), facts)
+				publish_turns()
+			end
+		end
+	end
+end
+
+-- How a finished turn that may have answered a crew lead gets its reason
+-- (Links.answered_lead, with your leave or join choice for its session):
+--   * "skip", the phrase rules: the reply's receipt says the lead's turn took
+--     it (`delivered`, omp/FEED.md `turn.hands`; the member's own feed keeps
+--     it, unlike the lead's envelope, which its next turn replaces). The
+--     member's card then idles for good (place_all, `reported`).
+--   * "wait": the lead may still take it, for at most Links.GRACE after the
+--     reply by this machine's clock (a reply time in the future does not
+--     wait), while the lead is listed (`sources`, Tern's panes) and the
+--     windows report it as an omp pane in a tab (report_omp): placement
+--     closes the edges of a parked or exited lead.
+--   * "classify": anything else; a lead that took no reply in time, went, or
+--     is another window's leaves the member to you, as before 0.256.0.
+local function lead_reply(facts: Contracts.TurnFacts): string
+	local choice: Contracts.Report? = nil
+	if facts.omp_session ~= nil then
+		local ok, raw = pcall(tern.kv.get, Contracts.report_key(facts.omp_session :: string))
+		if ok then choice = Contracts.read_report(raw) end
+	end
+	local hand = Links.answered_lead(facts, choice)
+	if hand == nil then return "classify" end
+	local link = sources()[hand.to]
+	local reported = false
+	for _, row in omp_panes() do
+		if row.pane == hand.to then reported = true end
+	end
+	if link == nil or not reported then return "classify" end
+	if hand.delivered == true then return "skip" end
+	local age = os.time() - hand.at
+	return if age >= 0 and age < Links.GRACE then "wait" else "classify"
+end
+
+-- Decides how a finished turn gets its reason, including an explicit await.
+-- Open questions, errors, aborts and replaced turns need no classifier.
+-- A blocked to-do supplies its own reason.
+-- todo statuses include `blocked`, with a `blocker` text).
+-- A crew member's turn that answered its lead gets the phrase rules once the
+-- lead took the reply (lead_reply): the member's card idles, and only its own
+-- tab would show the classifier's reading.
+local function settle(pane: number, facts: Contracts.TurnFacts)
+	if not primary.owns() then return end
+	local turn = facts.turn
+	if turn == nil then
+		return
+	end
+	-- After a reload: the reason stored for this very turn is reused, so the
+	-- turn is not judged again. Checked once per pane, on its first fold. The
+	-- same goes for the turn of the same session in a pane that closed a moment
+	-- ago: a restart started its agent again in this pane (lib/moves.luau).
+	local seed = stored[pane]
+	if seed == nil and settled[pane] == nil and facts.omp_session ~= nil then
+		for old, gone in Proc.parted do
+			if old ~= pane and gone.settled ~= nil and gone.settled.turn == turn
+				and gone.facts ~= nil and gone.facts.omp_session == facts.omp_session then
+				seed = gone.settled
+				break
+			end
+		end
+	end
+	if seed ~= nil then
+		stored[pane] = nil
+		if seed.turn == turn and settled[pane] == nil then
+			settled[pane] = seed
+			attempted[pane] = turn
+			-- A stored phrase-rules reason may be a turn the classifier missed
+			-- before the reload: it is read again (retry_missed drops it while
+			-- the classifier is off). A reply its lead took was never meant for it.
+			if seed.reason.source == "rules" and lead_reply(facts) ~= "skip" then
+				missed_turns[pane] = { turn = turn, tries = 0, due = tern.now() }
+			end
+		end
+	end
+	local known = settled[pane]
+	if known ~= nil and known.turn == turn then
+		facts.reason = known.reason
+		return
+	end
+	facts.reason = nil
+	local stop = Transcript.stop(pane)
+	if
+		attempted[pane] == turn
+		or not Transcript.finished(pane)
+		or facts.dialog ~= nil
+		or (stop ~= "stop" and stop ~= "length")
+	then
+		return
+	end
+	local blocked = Transcript.blocked(pane)
+	if #blocked > 0 then
+		attempted[pane] = turn
+		record(pane, turn, { kind = "blocked", source = "signal", need = blocked[1] }, facts)
+		return
+	end
+	local replies = Transcript.turn_replies(pane)
+	if replies == nil then
+		return
+	end
+	local how = if CLASSIFY then lead_reply(facts) else "classify"
+	if how == "wait" then
+		-- The phrase rules stand in while the lead may still take the reply,
+		-- so the card has a reason if placement shows it to you meanwhile (a
+		-- dismissed lead closes its edges); the turn is decided later.
+		facts.reason = Reasons.rules(replies, { open_todos = open_todos(facts), blocked = {} })
+		return
+	end
+	attempted[pane] = turn
+	if CLASSIFY and how == "classify" then
+		pending[pane] = { turn = turn, at = facts.turn_at or 0 }
+		kick_classify()
+	else
+		record(pane, turn, Reasons.rules(replies, { open_todos = open_todos(facts), blocked = {} }), facts)
+	end
+end
+
+-- Queues each missed turn again once it is due, while it is still its pane's
+-- finished turn with the phrase rules' reason and the classifier is on. The
+-- card keeps that reason until the answer comes.
+local function retry_missed(current: { [number]: Link })
+	if next(missed_turns) == nil then
+		return
+	end
+	local on = CLASSIFY and classify_model() ~= nil
+	local now = tern.now()
+	for pane, entry in missed_turns do
+		local link = current[pane]
+		local facts = if link ~= nil then link.facts else nil
+		local known = settled[pane]
+		if not on or facts == nil or facts.turn ~= entry.turn or known == nil or known.turn ~= entry.turn or known.reason.source ~= "rules" then
+			missed_turns[pane] = nil
+		elseif entry.due <= now and pending[pane] == nil then
+			entry.due = math.huge
+			pending[pane] = { turn = entry.turn, at = facts.turn_at or 0 }
+		end
+	end
+end
+
+local function stat_key(link: Link): string?
+	if link.size == nil or link.mtime == nil then
+		return nil
+	end
+	return link.size .. "/" .. link.mtime
+end
+
+-- Applies one reader answer to its link, a slice of lines per callback: a
+-- first read (up to C.TIME.progress_out_bytes of JSON lines) took more than a
+-- hook's 50 ms, Tern killed the callback mid-parse and the open card lost its
+-- to-do list and tool calls until the next prompt (the user's iPhone,
+-- 2026-11-05: an open working card with an empty body; tern.log "await
+-- exceeded 50 ms"). Each slice decodes and folds lines for at most SLICE_MS,
+-- then the rest goes on in a timer. `done` runs once the last slice is in. A
+-- reader that failed or timed out leaves the facts as they were; the file is
+-- read again when it next changes.
+local SLICE_MS = 20
+-- What a transcript read is keyed by: the file's size and mtime, or, for the
+-- classifier's own read while the feed is fresh, its turn.
+local function extract_key(link: Link): string?
+	if link.want_blocks ~= nil then
+		return "blocks:" .. link.want_blocks
+	end
+	return stat_key(link)
+end
+-- `started_gen`: the link's read_gen when the read started. A read from a
+-- kept offset that a new feed binding started over meanwhile is dropped,
+-- even when a stat has brought back the same key: its offset belongs to the
+-- old read. A read from the file's start stays good.
+local function finish_extract(pane: number, link: Link, state: Transcript.ReadState, key: string, started_gen: number?, result: ProcessResult, done: () -> ())
+	local now = os.time()
+	if sources()[pane] ~= link or extract_key(link) ~= key or (link.read_gen ~= started_gen and state.offset >= 0) or (link.feed_fresh and not link.feed_detail and link.want_blocks == nil) then
+		-- A file that changed under its read waits behind the others again,
+		-- so a file that changes during every read cannot keep the reader.
+		if sources()[pane] == link then link.xat = now end
+		return done()
+	end
+	if result.status ~= 0 or result.timed_out then
+		link.xseen, link.xat = key, now
+		link.xfails = (link.xfails or 0) + 1
+		link.xretry = now + Transcript.retry_s(link.xfails :: number)
+		warn_once("extract", "transcript reader failed", result.status, result.timed_out, result.stderr)
+		return done()
+	end
+	local gen = link.read_gen
+	local lines, after, restart = Transcript.advance(result.stdout, tonumber(link.size) or 0, state)
+	local at = 1
+	local first = true
+	local function slice()
+		if sources()[pane] ~= link or extract_key(link) ~= key or link.read_gen ~= gen then
+			-- A read of a feed's detail that stopped after some of its lines
+			-- were folded: its offset did not move, so going on from it would
+			-- fold them twice. It starts over instead (a new read_gen already
+			-- did). A pane with no feed keeps its offset, as before: its facts
+			-- come only from this read, and one that starts over sees only the
+			-- last progress_first_bytes.
+			if not first and link.feed_fresh and sources()[pane] == link and link.read_gen == gen then
+				link.read, link.detail_facts = nil, nil
+				link.read_gen = (link.read_gen or 0) + 1
+				Transcript.hold(pane, link.feed_value)
+			end
+			return done()
+		end
+		local began = tern.now()
+		local entries: { any } = {}
+		while at <= #lines do
+			local ok, value = pcall(tern.json.decode, lines[at])
+			at += 1
+			if ok and type(value) == "table" then
+				table.insert(entries, value)
+			end
+			if tern.now() - began >= SLICE_MS / 2 then
+				break
+			end
+		end
+		-- A read that goes on from a kept offset goes on with the fold that read up
+		-- to it, also when the feed's new revision dropped `detail_facts`: a
+		-- previous of nil would start the fold again and lose the turn's earlier
+		-- blocks (the classifier's input).
+		local previous = if link.feed_fresh then (link.detail_facts or (if state.offset >= 0 then { at = now } :: Contracts.TurnFacts else nil)) else link.facts
+		local facts = Transcript.parse(pane, entries, if first and restart then nil else previous, now,
+			if link.feed_fresh then link.feed_value else nil)
+		-- The session's id is in its file name; its lineage only the feed
+		-- gives (the entry sits before a tail read), so a read that starts
+		-- over keeps the one the last facts of the same session had.
+		local sid = if link.path ~= nil then Feed.session_id(link.path :: string) else nil
+		if sid ~= nil then
+			local held = link.facts or carried_turns[pane]
+			if facts.lineage == nil and held ~= nil and held.omp_session == sid then facts.lineage = held.lineage end
+			facts.omp_session = sid
+		end
+		first = false
+		if link.feed_fresh then
+			link.detail_facts = facts
+			if link.feed_value.turn.hands == nil and link.facts and facts.turn_started == link.facts.turn_started then
+				link.facts.handoffs = facts.handoffs
+			end
+			Transcript.adopt_feed(pane, link.feed_value, true)
+		else
+			link.facts = facts
+		end
+		if at <= #lines then
+			tern.timer(0, function()
+				local ok, failure = pcall(slice)
+				if not ok then
+					warn_once("extract-apply", "cannot apply a transcript read", tostring(failure))
+					done()
+				end
+			end)
+			return
+		end
+		link.read = after
+		Transcript.release(pane)
+		link.xseen, link.xat = key, now
+		link.xfails, link.xretry = nil, nil
+		carried_turns[pane] = nil
+		settle(pane, link.facts or facts)
+		turns_dirty = true
+		done()
+	end
+	slice()
+end
+
+-- The link that waited longest for a read: a changed file since its last
+-- read, a file whose last read failed since its retry fell due. A retry so
+-- never jumps ahead of a file that changed before it fell due, and a stream
+-- of changes elsewhere never starves it.
+local function next_extract(): (number?, Link?, string?)
+	local best_pane: number? = nil
+	local best: Link? = nil
+	local best_key: string? = nil
+	local best_since = 0
+	local now = os.time()
+	for pane, link in sources() do
+		local key = extract_key(link)
+		local retry = key == link.xseen
+		local due = not retry or (link.xretry ~= nil and now >= link.xretry)
+		if link.path ~= nil and (not link.feed_fresh or link.feed_detail or link.want_blocks ~= nil) and link.via ~= "ambiguous" and key ~= nil and due then
+			local since = if retry then link.xretry :: number else link.xat or 0
+			if best == nil or best_pane == nil or since < best_since or (since == best_since and pane < best_pane) then
+				best_pane, best, best_key, best_since = pane, link, key, since
+			end
+		end
+	end
+	return best_pane, best, best_key
+end
+
+-- Reads the next changed transcript, one process at a time; the callback starts
+-- the next one, so a burst of changes drains without waiting for the tick.
+kick_extract = function()
+	if extracting then
+		return
+	end
+	local found_pane, found_link, found_key = next_extract()
+	if found_pane == nil or found_link == nil or found_key == nil or found_link.path == nil then
+		return
+	end
+	local pane, link, key = found_pane, found_link, found_key
+	local state = link.read or Transcript.start(found_link.path)
+	local gen = link.read_gen
+	local wanted = link.want_blocks
+	local began = tern.now()
+	extracting = true
+	local started, err = pcall(function()
+		tern.process.run(Transcript.reader(state), { timeout_ms = Transcript.read_timeout_ms(link.xfails or 0) }, function(result: ProcessResult, _cx: any)
+			local function done()
+				extracting = false
+				if wanted ~= nil and link.want_blocks == wanted then
+					-- The classifier's read is over, whatever it found: the turn goes on.
+					link.want_blocks, link.blocks_for = nil, wanted
+					local job = pending[pane]
+					if job ~= nil then
+						job.wait = nil
+					end
+					tern.log.warn("simul host: classifier read the transcript:", #result.stdout, "bytes of lines,", tern.now() - began, "ms, header", string.match(result.stdout, "^[^\n]*") or "none")
+				end
+				pcall(publish_turns)
+				kick_extract()
+				kick_classify()
+			end
+			local ok, failure = pcall(finish_extract, pane, link, state, key, gen, result, done)
+			if not ok then
+				warn_once("extract-apply", "cannot apply a transcript read", tostring(failure))
+				done()
+			end
+		end)
+	end)
+	if not started then
+		extracting = false
+		link.xseen = key
+		if wanted ~= nil and link.want_blocks == wanted then
+			link.want_blocks, link.blocks_for = nil, wanted
+			local job = pending[pane]
+			if job ~= nil then
+				job.wait = nil
+			end
+		end
+		warn_once("extract-spawn", "cannot run /bin/sh", tostring(err))
+	end
+end
+
+-- Forgets what is kept for a pane that has no transcript link any more.
+local function drop_pane(pane: number)
+	-- Kept a while: a restart may start this pane's agent again in another
+	-- pane, which takes its reason and, while the restart runs, its place in
+	-- the links ledger (lib/moves.luau).
+	local link = sources()[pane]
+	local prior = Proc.parted[pane]
+	local facts = if link ~= nil and link.facts ~= nil then link.facts
+		elseif carried_turns[pane] ~= nil then carried_turns[pane]
+		elseif prior ~= nil then prior.facts
+		else nil
+	local reason = settled[pane] or (if prior ~= nil then prior.settled else nil)
+	if facts ~= nil or reason ~= nil then
+		Proc.parted[pane] = { facts = facts, settled = reason, at = os.time() }
+	end
+	Transcript.forget(pane)
+	settled[pane] = nil
+	attempted[pane] = nil
+	pending[pane] = nil
+	missed_turns[pane] = nil
+	logged_turn[pane] = nil
+	carried_cache[pane] = nil
+	carried_turns[pane] = nil
+	turns_dirty = true
+end
+
+-- Once per tick: forget gone panes, read what changed, publish what changed
+-- (`turns_dirty`: a fold, a reason, a pane that went, a relink).
+local function step_turns()
+	local current = sources()
+	for pane in attempted do
+		if current[pane] == nil then
+			drop_pane(pane)
+		end
+	end
+	kick_extract()
+	-- A secondary still fills Transcript for its own cards. Only the primary
+	-- classifies; promotion reuses the reasons in the latest stored turns.
+	if primary.owns() then
+		for pane, link in current do
+			if link.facts ~= nil then settle(pane, link.facts) end
+		end
+		retry_missed(current)
+		kick_classify()
+	end
+	publish_turns()
+end
+
+-- The prototype's stat look over its synthetic files, with the same `stat`.
+local function run_fixture_stats()
+	if fx_stat_busy then
+		return
+	end
+	local paths: { string } = {}
+	for _, link in fx_links do
+		table.insert(paths, link.path :: string)
+	end
+	if #paths == 0 then
+		return
+	end
+	table.sort(paths)
+	fx_stat_busy = true
+	local started = stat_files(paths, function(found, _gone)
+		fx_stat_busy = false
+		for _, link in fx_links do
+			local seen = found[link.path :: string]
+			if seen ~= nil then
+				link.size, link.mtime = seen.size, seen.mtime
+			end
+		end
+		kick_extract()
+	end)
+	if not started then
+		fx_stat_busy = false
+	end
+end
+
+-- The prototype's tick: only the extractor, over the files its performance
+-- scenario names (pane ids from the map); no inspect, no real panes.
+local function fixture_step()
+	restore_values()
+	local files = fixture.files()
+	if files == nil then
+		if fx_active then
+			fx_active = false
+			for pane in fx_links do
+				fx_links[pane] = nil
+				drop_pane(pane)
+			end
+			publish_turns()
+		end
+		return
+	end
+	fx_active = true
+	for pane, path in files do
+		local old = fx_links[pane]
+		if old == nil or old.path ~= path then
+			fx_links[pane] = { via = "fixture", path = path, level = 1 }
+		end
+	end
+	for pane in fx_links do
+		if files[pane] == nil then
+			fx_links[pane] = nil
+			drop_pane(pane)
+		end
+	end
+	run_fixture_stats()
+	step_turns()
+end
+
+-- Stores what the windows read: per pane the match, the last request, the
+-- measured lifetime, the provider and model, the reset and when it was
+-- looked at (`checked`). A window trusts a read only when it is at least
+-- cache.GRACE newer than the agent's last state change (`since` in tern.kv,
+-- which the windows write), so `checked` goes out when the facts change and
+-- when a window needs a newer one: once per state change, not per look (a
+-- `checked` that moved every tick rewrote kv.json every two seconds). The
+-- value is stored when an entry changed, and once more when the last one
+-- goes. A pane this run has not read yet keeps the entry the last run stored
+-- (`carried_cache`).
+local function publish_cache(now: number, since: { [string]: any })
+	if not primary.owns() then return end
+	if not Proc.restored.cache then
+		if not inspected then return end
+		for _, link in links do
+			if link.checked == nil then return end
+		end
+	end
+	local panes: { [string]: any } = {}
+	local count = 0
+	for pane, link in links do
+		local entry = carried_cache[pane]
+		if entry == nil then
+			entry = { via = link.via, written = link.written }
+			local obs = link.obs
+			if obs ~= nil then
+				entry.at = obs.at
+				entry.ttl = obs.ttl
+				entry.provider = obs.provider
+				entry.model = obs.model
+				entry.reset = obs.reset
+			end
+			local checked = link.checked
+			local shown = Stat.shown[pane]
+			if checked ~= nil then
+				local facts = table.concat({
+					link.via,
+					tostring(entry.written),
+					tostring(entry.at),
+					tostring(entry.ttl),
+					tostring(entry.provider),
+					tostring(entry.model),
+					tostring(entry.reset),
+				}, "\1")
+				local spell = since[tostring(pane)]
+				local need = if type(spell) == "table" and type(spell.at) == "number" then spell.at + cache.GRACE else nil
+				if shown == nil or shown.facts ~= facts or (need ~= nil and shown.checked < need and need <= checked) then
+					shown = { checked = checked, facts = facts }
+					Stat.shown[pane] = shown
+				end
+			end
+			entry.checked = if shown ~= nil then shown.checked else nil
+		end
+		panes[tostring(pane)] = entry
+		count += 1
+	end
+	for pane in Stat.shown do
+		if links[pane] == nil then
+			Stat.shown[pane] = nil
+		end
+	end
+	for pane, entry in carried_cache do
+		if links[pane] == nil then
+			panes[tostring(pane)] = entry
+			count += 1
+		end
+	end
+	-- The value's own `at` is when it was stored, not part of the comparison.
+	local signature = if count == 0 then "empty" else tern.json.encode(panes)
+	if signature ~= published and (count > 0 or published ~= "empty") then
+		require("./lib/kv").set(host_api, "cache", { v = 1, at = now, panes = panes })
+		published = signature
+		Proc.restored.cache = true
+	end
+end
+
+-- Where Tern keeps its configuration, and so its managed omp: the test
+-- Tern's `TERN_CONFIG_DIR`, else the platform's default folder.
+local function managed_omp(): { string }
+	local out: { string } = {}
+	local configured = tern.getenv("TERN_CONFIG_DIR")
+	if configured ~= nil and configured ~= "" then
+		table.insert(out, configured .. "/omp/bin/omp")
+	end
+	if tern.runtime.os == "macos" then
+		table.insert(out, HOME .. "/Library/Application Support/Tern/omp/bin/omp")
+	else
+		local xdg = tern.getenv("XDG_CONFIG_HOME")
+		table.insert(out, (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.config") .. "/tern/omp/bin/omp")
+	end
+	return out
+end
+
+-- The newest omp: kv `omp_bin`, else Tern's managed omp, else the first omp in
+-- the usual places. Tern links `omp/bin/omp` to the build it installed last
+-- and names that build in `omp/state.json` (`installed.version`): the second
+-- value is that file for a managed omp, nil for any other binary.
+omp_binary = function(): (string?, string?)
+	local configured = tern.kv.get("omp_bin")
+	if type(configured) == "string" and configured ~= "" then
+		return configured, nil
+	end
+	for _, path in managed_omp() do
+		if tern.fs.exists(path) then
+			return path, string.sub(path, 1, #path - #"/bin/omp") .. "/state.json"
+		end
+	end
+	for _, path in { HOME .. "/.local/bin/omp", HOME .. "/.bun/bin/omp", "/opt/homebrew/bin/omp", "/usr/local/bin/omp", "/usr/bin/omp" } do
+		if tern.fs.exists(path) then
+			return path, nil
+		end
+	end
+	return nil, nil
+end
+
+-- The version Tern's state file names as installed, or nil when it cannot be
+-- read (Tern may be writing it: the caller keeps what it had).
+local function installed_version(state: string): string?
+	local ok, text = pcall(tern.fs.read, state, STATE_MAX_BYTES)
+	if not ok or type(text) ~= "string" then
+		return nil
+	end
+	local decoded, value = pcall(tern.json.decode, text)
+	if not decoded or type(value) ~= "table" or type(value.installed) ~= "table" then
+		return nil
+	end
+	local version = value.installed.version
+	return if type(version) == "string" and string.match(version, "^%d+%.%d+%.%d+") ~= nil then version else nil
+end
+
+-- The version look. Arguments: the Tern CLI, the omp to ask for its version
+-- ("" for none), then the id of each omp pane to look at. Prints
+-- "@@ latest <what omp --version printed>", then per pane "@@ <pane id> " and
+-- `tern process --json` on one line.
+local VERSIONS_SCRIPT = [==[
+PATH=/usr/bin:/bin
+cli=$1; bin=$2; shift 2
+if [ -n "$bin" ]; then printf '@@ latest %s\n' "$("$bin" --version 2>/dev/null | head -n 1)"; fi
+while [ $# -ge 1 ]; do
+  printf '@@ %s ' "$1"
+  "$cli" process "$1" --json 2>/dev/null | tr -d '\n'
+  printf '\n'
+  shift
+done
+]==]
+
+-- The panes to look at: those Tern links to an omp session, and the omp panes
+-- the windows reported; only panes the daemon lists.
+local function version_panes(): { number }
+	local wanted: { [number]: boolean } = {}
+	for pane in exact do
+		wanted[pane] = true
+	end
+	for _, row in omp_panes() do
+		wanted[row.pane] = true
+	end
+	local out: { number } = {}
+	for pane in wanted do
+		if listed[pane] then
+			table.insert(out, pane)
+		end
+	end
+	table.sort(out)
+	return out
+end
+
+-- A pane's launch from its last process look, with its current session file
+-- and the newest build stamp in that file.
+local function launch_of(pane: number): simul.Launch?
+	local info = Proc.info[pane]
+	if info == nil then
+		return nil
+	end
+	local link = links[pane]
+	return simul.launch(info, exact[pane], if link ~= nil then link.version else nil)
+end
+
+-- Stores the versions (`versions`) when they changed, and after a window
+-- asked (its `at` then tells the window the look is newer than its request).
+local function publish_versions(now: number, asked: boolean)
+	if not primary.owns() then return end
+	local panes: { [string]: any } = {}
+	local restored, carried = pcall(require("./lib/store").restore, host_api, VERSIONS_KEY)
+	if not restored then
+		if not inspected then return end
+		for _, pane in version_panes() do
+			if Proc.info[pane] == nil then return end
+		end
+		carried = nil
+	end
+	if carried ~= nil and not fixture.enabled then
+		for key, entry in carried.panes do
+			local pane = tonumber(key)
+			if pane ~= nil and listed[pane] and Proc.looked[pane] == nil then
+				panes[key] = entry
+			end
+		end
+	end
+	for pane in Proc.info do
+		local launch = launch_of(pane)
+		if launch ~= nil then
+			panes[tostring(pane)] = {
+				pid = launch.pid,
+				version = launch.version,
+				via = launch.via,
+				argv = launch.argv,
+				cwd = launch.cwd,
+				shell = launch.shell,
+				shell_cwd = launch.shell_cwd,
+				file = launch.file,
+			}
+		end
+	end
+	local value = { v = 1, latest = Proc.latest, bin = Proc.bin, panes = panes }
+	local signature = tern.json.encode(value)
+	if signature ~= versions_published or asked then
+		value.at = now
+		require("./lib/store").set(host_api, VERSIONS_KEY, value)
+		versions_published = signature
+	end
+	Proc.dirty = false
+end
+
+-- Looks at the processes of `panes` and, with `bin`, asks that omp for its
+-- version: one `sh` spawn. `asked` passes a window's request on to the store.
+local function run_versions(cli: string?, panes: { number }, bin: string?, asked: boolean)
+	local args: { string } = { "/bin/sh", "-c", VERSIONS_SCRIPT, "sh", cli or "", bin or "" }
+	if cli ~= nil then
+		for _, pane in panes do
+			table.insert(args, tostring(pane))
+		end
+	end
+	versions_busy = true
+	local started, err = pcall(function()
+		tern.process.run(args, { timeout_ms = VERSIONS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			versions_busy = false
+			if result.status ~= 0 or result.timed_out then
+				-- The panes' last looks stand; these are looked at again in 30 s.
+				warn_once("versions", "version look failed", result.status, result.timed_out, result.stderr)
+				for _, pane in panes do
+					Proc.due[pane] = tern.now() + 30000
+				end
+				return
+			end
+			local ok, failure = pcall(function()
+				for line in string.gmatch(result.stdout, "[^\n]+") do
+					local key, rest = string.match(line, "^@@ (%S+) ?(.*)$")
+					if key == "latest" then
+						local latest = simul.version_line(rest)
+						if latest ~= nil then
+							Proc.latest = latest
+						end
+					elseif key ~= nil then
+						local pane = tonumber(key)
+						if pane ~= nil then
+							-- No answer: the pane runs no process `tern process` can name.
+							local decoded, info = false, nil
+							if rest ~= nil and rest ~= "" then
+								decoded, info = pcall(tern.json.decode, rest)
+							end
+							Proc.info[pane] = if decoded and type(info) == "table" then info else nil
+						end
+					end
+				end
+				publish_versions(os.time(), asked)
+			end)
+			if not ok then
+				warn_once("versions-publish", "cannot store versions", tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		versions_busy = false
+		warn_once("versions-spawn", "cannot run /bin/sh", tostring(err))
+	end
+end
+
+-- Looks at a pane's process when it is new here, when an event may have
+-- changed it (`Proc.due`), every OUTDATED_MS while it runs an older omp than
+-- the newest, at every VERSIONS_MS and at once for every pane when a window
+-- asks. The newest omp comes from Tern's state file (no process), or from
+-- `omp --version` for a binary Tern does not manage. Stores `versions` when
+-- anything in it changed (a pane's build stamp and session file come from the
+-- transcript links, so they change it without a look).
+local function check_versions()
+	if not primary.owns() then return end
+	if versions_busy then
+		return
+	end
+	local clock = tern.now()
+	local request = tern.kv.get(VERSIONS_REQUEST_KEY)
+	-- A number from a window; anything else (including nil) asks for nothing.
+	local stamp = tonumber(request)
+	local requested = stamp ~= nil and stamp > versions_request
+	if requested then
+		versions_request = stamp :: number
+	end
+	local heartbeat = clock - versions_at >= VERSIONS_MS
+	if heartbeat then
+		versions_at = clock
+	end
+	-- The newest omp.
+	local bin, state = omp_binary()
+	if bin ~= Proc.bin then
+		Proc.bin, Proc.latest = bin, nil
+		Proc.latest_at, Proc.version_at = -math.huge, -math.huge
+		Proc.dirty = true
+	end
+	local ask_bin: string? = nil
+	if bin ~= nil and (requested or clock - Proc.latest_at >= LATEST_MS) then
+		Proc.latest_at = clock
+		local found = if state ~= nil then installed_version(state) else nil
+		if found ~= nil then
+			if found ~= Proc.latest then
+				Proc.latest = found
+				Proc.dirty = true
+			end
+		elseif Proc.latest == nil or requested or clock - Proc.version_at >= VERSIONS_MS then
+			Proc.version_at = clock
+			ask_bin = bin
+		end
+	end
+	-- The panes whose process is due for a look.
+	local panes = version_panes()
+	local current: { [number]: boolean } = {}
+	local ask: { number } = {}
+	local latest = Proc.latest
+	for _, pane in panes do
+		current[pane] = true
+		local looked = Proc.looked[pane]
+		local due = Proc.due[pane]
+		local launch = if latest ~= nil and looked ~= nil then launch_of(pane) else nil
+		local outdated = launch ~= nil and launch.version ~= nil and simul.version_compare(launch.version :: string, latest :: string) < 0
+		if
+			requested
+			or heartbeat
+			or looked == nil
+			or (due ~= nil and due <= clock)
+			or (outdated and clock - (looked :: number) >= OUTDATED_MS)
+		then
+			table.insert(ask, pane)
+			Proc.looked[pane] = clock
+			Proc.due[pane] = nil
+		end
+	end
+	-- A pane no longer listed as an omp pane is forgotten.
+	for pane in Proc.due do
+		if not current[pane] then
+			Proc.due[pane] = nil
+		end
+	end
+	for pane in Proc.looked do
+		if not current[pane] then
+			Proc.looked[pane] = nil
+		end
+	end
+	for pane in Proc.info do
+		if not current[pane] then
+			Proc.info[pane] = nil
+			Proc.dirty = true
+		end
+	end
+	local cli = tern_cli()
+	if (cli ~= nil and #ask > 0) or ask_bin ~= nil then
+		run_versions(cli, ask, ask_bin, requested)
+	elseif Proc.dirty or requested then
+		publish_versions(os.time(), requested)
+	end
+end
+
+-- Background agents ------------------------------------------------------------------------
+
+-- The background look. Arguments: the Tern CLI, then the window keys to probe.
+-- Prints "@@ [<key>] " and `tern inspect --window <key> --json` on one line for
+-- each key Tern keeps sessions under; a key with none fails and prints nothing.
+local BACKGROUND_SCRIPT = [==[
+PATH=/usr/bin:/bin
+cli=$1; shift
+for k in "$@"; do
+  out=$("$cli" inspect --window "$k" --json 2>/dev/null) || continue
+  printf '@@ [%s] ' "$k"
+  printf '%s' "$out" | tr -d '\n'
+  printf '\n'
+done
+]==]
+
+-- Stores what the look found (`background`) when it changed, and after a
+-- window asked (its `at` then tells the window the look is newer than its act).
+-- `closed` (the keys Tern keeps sessions under for a closed window) goes with
+-- it: a window drops such a window's summary from its note at once, not when
+-- the summary goes stale a minute later.
+local function publish_background(found: { [string]: any }, closed: { string }, now: number, asked: boolean)
+	if not primary.owns() then return end
+	table.sort(closed)
+	local encoded = tern.json.encode(found) .. "\n" .. table.concat(closed, ",")
+	if encoded ~= background_published or asked then
+		background_published = encoded
+		require("./lib/kv").set(host_api, BACKGROUND_KEY, { at = now, closed = tern.json.array(closed), panes = found })
+	end
+end
+
+-- Reads the omp agents of the closed windows' sessions: one `sh` spawn.
+local function run_background(asked: boolean)
+	local cli = tern_cli()
+	if cli == nil then
+		return
+	end
+	local open = background_windows
+	local args: { string } = { "/bin/sh", "-c", BACKGROUND_SCRIPT, "sh", cli }
+	for _, key in simul.background_keys(open, math.max(BACKGROUND_KEYS, background_high)) do
+		table.insert(args, key)
+	end
+	background_busy = true
+	local started, err = pcall(function()
+		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			background_busy = false
+			background_at = tern.now()
+			if result.status ~= 0 then
+				warn_once("background", "background look failed", result.status, result.stderr)
+				return
+			end
+			local now = os.time()
+			local found: { [string]: any } = {}
+			local closed: { string } = {}
+			local since: { [number]: { working: boolean, since: number } } = {}
+			local Background = require("./lib/background")
+			-- `seen` survives a reload and a change of primary in what the last
+			-- look stored: the later time wins.
+			local ok_raw, raw = pcall(tern.kv.get, BACKGROUND_KEY)
+			Background.merge(if ok_raw and type(raw) == "table" then raw.panes else nil)
+			local looked: { [string]: boolean } = {}
+			for line in string.gmatch(result.stdout, "[^\n]+") do
+				local key, rest = string.match(line, "^@@ %[([^%]]*)%] (.*)$")
+				local ok, info = false, nil
+				if key ~= nil and not open[key] then
+					ok, info = pcall(tern.json.decode, rest)
+				end
+				if ok then
+					table.insert(closed, key :: string)
+					looked[key :: string] = true
+					local n = tonumber(key)
+					if n ~= nil and n + BACKGROUND_PAST > background_high then
+						background_high = n + BACKGROUND_PAST
+					end
+					for _, row in simul.background_panes(info) do
+						-- Since when it works or is quiet stays put while that holds, so
+						-- the value (and the lists built on it) do not change each look;
+						-- a quiet time that moved means a turn ran between two looks.
+						local held = background_since[row.pane]
+						local quiet = now - math.floor(row.quiet_ms / 1000)
+						local began = if held ~= nil and held.working == row.working
+								and (row.working or math.abs(held.since - quiet) <= 2)
+							then held.since
+							else quiet
+						since[row.pane] = { working = row.working, since = began }
+						-- It needs you once it went quiet after it was first seen or
+						-- marked done (lib/background.luau).
+						local seen, needs = Background.note(row.pane, now, row.working, if row.working then now else began, key :: string)
+						found[tostring(row.pane)] = {
+							window = key,
+							title = row.title,
+							cwd = row.cwd,
+							file = row.file,
+							working = row.working,
+							since = began,
+							seen = seen,
+							needs = needs,
+						}
+					end
+				end
+			end
+			background_since = since
+			local panes: { [number]: boolean } = {}
+			for pane in since do panes[pane] = true end
+			Background.keep(panes, looked, open)
+			Background.last = { found = found, closed = closed }
+			local published, failure = pcall(publish_background, found, closed, now, asked)
+			if not published then
+				warn_once("background-publish", "cannot store the background agents", tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		background_busy = false
+		background_at = tern.now()
+		warn_once("background-spawn", "cannot run /bin/sh", tostring(err))
+	end
+end
+
+-- Looks every BACKGROUND_MS, at once after a window opened or closed (see
+-- `note_windows`), and when a window asks. With no window open there is no
+-- roster to show them, and every window would count as closed: no look.
+local function check_background()
+	local Background = require("./lib/background")
+	if not primary.owns() then
+		-- Another host half looks now: this one starts clean if it is the
+		-- primary again (its next look merges what that one stored).
+		Background.reset()
+		return
+	end
+	-- A roster marked a closed window's agent done (kv `background_done`, from
+	-- any window): move its `seen` forward and store the last look again, so
+	-- its card leaves needs you now (lib/background.luau). Inline: this file
+	-- keeps its top-level locals few (Luau's register limit).
+	local ok_done, done = pcall(tern.kv.get, Background.DONE_KEY)
+	local last = Background.last
+	if last ~= nil and ok_done and Background.apply_done(done) then
+		Background.refresh(last.found, os.time())
+		local stored, failure = pcall(publish_background, last.found, last.closed, os.time(), true)
+		if not stored then
+			warn_once("background-publish", "cannot store the background agents", tostring(failure))
+		end
+	end
+	if background_busy or not inspected or next(background_windows) == nil then
+		return
+	end
+	local request = tern.kv.get(BACKGROUND_REQUEST_KEY)
+	-- A number from a window; anything else (including nil) asks for nothing.
+	local stamp = tonumber(request)
+	local asked = stamp ~= nil and stamp > background_request
+	if asked then
+		background_request = stamp :: number
+	end
+	if asked or tern.now() - background_at >= BACKGROUND_MS then
+		run_background(asked)
+	end
+end
+
+-- Past sessions -----------------------------------------------------------------------------
+
+local PAST_TIMEOUT_MS = 10000
+local past_busy = false
+local past_at = -math.huge
+-- The directories and live files of the last look, to notice a change.
+local past_seen = ""
+
+
+-- Commit the in-memory signature only after the file and pointer succeed.
+local function publish_past(by_dir: { [string]: { Contracts.PastSession } })
+	if primary.owns() and (not Proc.restored.past or not Past.same(by_dir)) then
+		local value = Past.value(by_dir, os.time(), function(v: any): number
+			return #tern.json.encode(v)
+		end)
+		require("./lib/store").set(host_api, Past.KEY, value)
+		Proc.restored.past = true
+	end
+	-- Past is also the local roster's model, even in the secondary VM.
+	Past.set(by_dir)
+end
+
+-- Looks at the past sessions of the directories the rosters show
+-- (`Past.wanted`): one `sh` (`Past.SCRIPT`) when the directories or the session
+-- files the panes write change, else every TIME.past_s (ten minutes: closing
+-- a pane or switching its session changes the live files, which looks at
+-- once). A file a pane writes (as `tern inspect` names it, or as the newest of
+-- its directory) is live and left out, so this waits for the first inspect:
+-- before it, any file could be live.
+-- With no roster open there is nothing to look at, and the last look stays.
+local function run_past(now: number)
+	if past_busy or not inspected then
+		return
+	end
+	local dirs = Past.wanted()
+	if #dirs == 0 then
+		return
+	end
+	local folders: { string } = {}
+	local cwd_of: { [string]: string } = {}
+	for _, cwd in dirs do
+		local folder = folder_of(cwd)
+		if folder ~= nil and cwd_of[folder] == nil then
+			cwd_of[folder] = cwd
+			table.insert(folders, folder)
+		end
+	end
+	local live: { string } = {}
+	for pane, path in exact do
+		if listed[pane] then
+			table.insert(live, path)
+		end
+	end
+	for pane, link in links do
+		if listed[pane] and link.path ~= nil and link.via ~= "exact" then
+			table.insert(live, link.path)
+		end
+	end
+	table.sort(live)
+	require("./lib/archive").live(live)
+	local key = table.concat(folders, "\n") .. "\n\n" .. table.concat(live, "\n")
+	if key == past_seen and now - past_at < Contracts.TIME.past_s then
+		return
+	end
+	past_seen, past_at = key, now
+	if #folders == 0 then
+		publish_past({})
+		Past.cover(dirs)
+		return
+	end
+	past_busy = true
+	local started, err = pcall(function()
+		tern.process.run(Past.argv(folders, tern.runtime.os), { stdin = Past.stdin(live), timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			past_busy = false
+			if result.status ~= 0 then
+				warn_once("past", "listing past sessions failed", result.status, result.stderr)
+				return
+			end
+			local ok, failure = pcall(function()
+				local by_dir: { [string]: { Contracts.PastSession } } = {}
+				for folder, sessions in Past.parse(result.stdout, tern.json.decode) do
+					local cwd = cwd_of[folder]
+					if cwd ~= nil and #sessions > 0 then
+						by_dir[cwd] = sessions
+					end
+				end
+				publish_past(by_dir)
+				Past.cover(dirs)
+				-- A session being resumed that this look left out as running is
+				-- out of every later look too: its claim ends.
+				Past.running(live)
+			end)
+			if not ok then
+				warn_once("past-read", "cannot read the past sessions", tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		past_busy = false
+		warn_once("past-spawn", "cannot run /bin/sh", tostring(err))
+	end
+end
+
+-- The summaries of the sessions an open session explorer lists (Past.asked):
+-- one `sh` (Past.SUMMARY_SCRIPT) at a time and one file per `sh`
+-- (Past.read_next), for the files not read at their modification time. A
+-- file whose read fails gets `no summary`, so it is not tried again on every
+-- tick; the files after it stay asked. The next explorer that lists a
+-- changed file reads it.
+local function run_summaries()
+	Past.read_next(tern.runtime.os, tern.json.decode, function(argv: { string }, done: (result: any) -> ())
+		tern.process.run(argv, { timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			done(result)
+		end)
+	end, warn_once)
+end
+
+-- An explorer that opens wakes the read at once (Past.ask), in a timer of its
+-- own; the fixture's canned summaries stand in for the read.
+Past.wake = function()
+	tern.timer(0, function()
+		local ok, failure = pcall(function()
+			if fixture.enabled then
+				local asked = Past.asked()
+				if #asked > 0 then
+					Past.put(asked, fixture.summaries(asked))
+				end
+			else
+				run_summaries()
+			end
+		end)
+		if not ok then
+			warn_once("summary-wake", "cannot read the session summaries", tostring(failure))
+		end
+	end)
+end
+
+-- Each built-in reader runs in its own child, so a timeout affects only
+-- that source. Git and discovery poll every 30 seconds; forge polls a
+-- batch every five minutes (API quota).
+-- Whether this machine can read a forge (`layers.sh have`) is asked once per
+-- run (the bar offers the forge chip only where it can be filled), then
+-- every ten minutes while a chip is on. The layer providers add their own
+-- chips (`Providers`). The fixture uses canned facts unless
+-- SIMUL_LAYERS=real.
+local LAYERS_S = 30
+local FORGE_S = 300
+local HAVE_S = 600
+local LAYERS_TIMEOUT_MS = 30000
+local LAYERS_REAL = not fixture.enabled or tern.getenv("SIMUL_LAYERS") == "real"
+local layer_polls = {
+	git = { at = -math.huge, key = nil :: string?, busy = false, reader = Layers.git_reader() },
+	context = { at = -math.huge, key = nil :: string?, busy = false, reader = Layers.git_reader() },
+	repos = { at = -math.huge, key = nil :: string?, busy = false, scan = nil :: any, config = nil :: any },
+	forge = { at = -math.huge, key = nil :: string?, busy = false },
+}
+local have_poll = { at = -math.huge, busy = false }
+
+-- The key names only the collection inputs, not unrelated sphere edits.
+local function discovery_input(): (string?, string?)
+	local ok, raw = pcall(tern.kv.get, "settings")
+	if not ok then return nil, nil end
+	local settings = simul.settings(raw)
+	if settings.discovery == "off" then return nil, nil end
+	local editor = require("./lib/spheres_editor")
+	local RP = require("./lib/repo_projects")
+	local view = editor.view({ settings = settings, roots_env = tern.getenv("SIMUL_ROOTS") } :: any)
+	local poll = layer_polls.repos
+	local cached = poll.config
+	if cached ~= nil and cached.view == view and cached.choice == settings.discovery then
+		return cached.input, if cached.input ~= nil then sessions_dir() else nil
+	end
+	local days = tonumber(settings.discovery or RP.default(view.reg, view.pending))
+	if days == nil then
+		poll.config = { view = view, choice = settings.discovery }
+		return nil, nil
+	end
+	local home = editor.home()
+	local choices = RP.read(view.reg.tree, home, tern.runtime.os == "macos")
+	local inc, out = {}, {}
+	for folder in choices.inc do table.insert(inc, folder) end
+	for folder in choices.out do table.insert(out, folder) end
+	table.sort(inc)
+	table.sort(out)
+	-- An array gives the key a fixed order at every read.
+	local input = tern.json.encode({ days, editor.layer_roots(view, home), inc, out, home })
+	poll.config = { view = view, choice = settings.discovery, input = input }
+	return input, sessions_dir()
+end
+
+-- Runs tools/layers.sh with `args`; `take` gets its decoded JSON object.
+local function spawn_layers(args: { string }, take: (raw: any) -> (), job: { busy: boolean }, stdin: string?, on_timeout: (() -> ())?)
+	local argv = { "/bin/sh", tern.plugin.dir .. "/tools/layers.sh" }
+	for _, arg in args do
+		table.insert(argv, arg)
+	end
+	job.busy = true
+	local started, err = pcall(function()
+		tern.process.run(argv, { stdin = stdin, timeout_ms = if args[1] == "repos" then 3000 else LAYERS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			job.busy = false
+			if result.status ~= 0 or result.timed_out then
+				if result.timed_out and on_timeout ~= nil then on_timeout() end
+				warn_once("layers", "reading the layers failed", result.status, result.timed_out, result.stderr)
+				return
+			end
+			local ok, failure = pcall(function()
+				local raw = tern.json.decode(result.stdout)
+				if type(raw) ~= "table" then
+					error("layers gave no JSON object")
+				end
+				take(raw)
+			end)
+			if not ok then
+				warn_once("layers-read", "cannot read the layers", tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		job.busy = false
+		warn_once("layers-spawn", "cannot run tools/layers.sh", tostring(err))
+	end
+end
+
+-- The layer providers (docs/reference/layer-providers.md): executables in
+-- `$XDG_CONFIG_HOME/simul/layers` (else `~/.config/simul/layers`), one chip
+-- each, named by the file name before its first dot. The folder is listed
+-- every LIST_S. Each provider is described (asked with no folders) when it
+-- appears, again every HAVE_S, and every LIST_S while it has not answered;
+-- while its chip is on it runs for the card folders: at once on a chip or
+-- folder change, then every `every` seconds it asks for. Up to four run at
+-- once, never two for one id. A describe and a facts run keep separate due
+-- times, not snapshots of the request.
+type ProviderEntry = {
+	path: string, describe_at: number, retry_at: number, facts_due: number?, kicked: boolean?, at: number,
+	dirs_key: string?, forge_key: string?, options_key: string?, context_seen: string, context_at: number?,
+}
+local Providers = {
+	LIST_S = 30,
+	MAX_RUNNING = 4,
+	running = 0,
+	busy = {} :: { [string]: boolean },
+	TIMEOUT_MS = 30000,
+	MAX_OUT = 1024 * 1024,
+	PATH = "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:" .. HOME .. "/.local/bin",
+	listing = false,
+	links = {} :: { [string]: string },
+	folder_links = {} :: { [string]: string },
+	listed_at = -math.huge,
+	known = {} :: { [string]: ProviderEntry },
+}
+
+-- A program link retargeted to a directory keeps precedence until its
+-- describe fails. Only inspect targets that conflict with a pushed file.
+function Providers.check_folder(id: string, path: string, entry: ProviderEntry?)
+	if not Providers.pushed[id] then return end
+	pcall(tern.process.run, { "/bin/sh", "-c", "test -d \"$1\"", "simul-target", path }, { timeout_ms = 1000 }, function(result: ProcessResult)
+		if result.timed_out or Providers.links[id] ~= path or Providers.known[id] ~= entry then return end
+		if result.status == 1 then Providers.folder_links[id] = nil end
+		if result.status ~= 0 or entry == nil then return end
+		Providers.folder_links[id] = path
+		Providers.known[id] = nil
+		Layers.provider_drop(id)
+		local pushed = Providers.pushed[id]
+		if pushed and not pushed.busy and not table.find(Providers.read_queue, id) then table.insert(Providers.read_queue, id) end
+	end)
+end
+
+function Providers.dir(): string
+	local xdg = tern.getenv("XDG_CONFIG_HOME")
+	return (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.config") .. "/simul/layers"
+end
+
+-- Runs provider `id` with the request; `full`: a run for folders, which
+-- replaces its facts (the describe call only takes its chip). `context`:
+-- what it asked for in `wants` (Layers.context), or nil; `options`: the
+-- values of the options it offers (Layers.options), or nil. Any failure of
+-- a describe call removes the chip until a describe works again; a failed
+-- run keeps the last facts.
+function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, forge_dirs: { string }?, full: boolean, context: { [string]: any }?, options: { [string]: string }?, draft: Layers.PromptRun?)
+	local forge_list = forge_dirs or {}
+	local request = {
+		simul_layer = Layers.REQUEST,
+		dirs = table.move(dirs, 1, #dirs, 1, tern.json.array()),
+		forge = table.move(forge_list, 1, #forge_list, 1, tern.json.array()),
+		context = context,
+		options = options,
+		act = if draft ~= nil then draft.act else nil,
+	}
+	local function refused(key: string, ...: any)
+		warn_once("provider-" .. (if draft then "prompt-" else "") .. key .. ":" .. id, "layer provider", id, ...)
+		if draft ~= nil then
+			Layers.finish_prompt(id, draft, nil)
+		elseif not full then
+			Layers.provider_drop(id)
+		end
+	end
+	Providers.busy[id] = true
+	Providers.running += 1
+	local function finish(result: ProcessResult)
+		Providers.busy[id] = nil
+		Providers.running -= 1
+		if Providers.known[id] ~= entry then return end
+		if result.status ~= 0 or result.timed_out then
+			refused("run", "failed", result.status, result.timed_out, string.sub(result.stderr, 1, 400))
+			if not full and Providers.links[id] == entry.path then Providers.check_folder(id, entry.path, entry) end
+		elseif #result.stdout > Providers.MAX_OUT then
+			refused("size", "answered more than 1 MiB")
+		else
+			local ok, raw = pcall(tern.json.decode, result.stdout)
+			local why = if not ok then "no JSON object"
+				elseif draft ~= nil then Layers.finish_prompt(id, draft, raw)
+				else Layers.provider_take(id, raw, full, forge_dirs, full and #dirs > 0)
+			if why ~= nil then refused("answer", "refused:", why) end
+		end
+	end
+	local started, err = pcall(function()
+		tern.process.run({ entry.path }, { stdin = tern.json.encode(request), timeout_ms = Providers.TIMEOUT_MS, env = { PATH = Providers.PATH } }, finish)
+	end)
+	if started and full then Layers.run_started(id, options) end
+	if not started then
+		Providers.busy[id] = nil
+		Providers.running -= 1
+		refused("spawn", "cannot run:", tostring(err))
+		if not full and Providers.links[id] == entry.path then Providers.check_folder(id, entry.path, entry) end
+	end
+end
+
+-- Each listing has its own pipe and completion marker. If one disk stalls,
+-- the process timeout still leaves the other completed listing available.
+function Providers.list(now: number)
+	if Providers.listing or now - Providers.listed_at < Providers.LIST_S then return end
+	Providers.listed_at, Providers.listing = now, true
+	local config = Providers.dir()
+	local xdg = tern.getenv("XDG_STATE_HOME")
+	local state = (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.local/state") .. "/simul/layers"
+	local script = [[
+export LC_ALL=C
+list() (
+if ! error=$(ls -d -- "$1/." 2>&1 >/dev/null); then
+  case "$error" in
+    *": No such file or directory"|*": Not a directory") exit 0 ;;
+    *) printf '%s\n' "$error" >&2; exit 1 ;;
+  esac
+fi
+cd -P -- "$1" || exit 1
+find . -mindepth 1 -maxdepth 1 -name '[a-z0-9]*' -exec sh -c '
+mode=$0
+for path do
+  name=${path#./}
+  id=${name%%.*}
+  case "$id" in *[!a-z0-9_-]*) continue ;; esac
+  [ "${#id}" -le 32 ] || continue
+  if [ "$mode" = pushed ]; then
+    [ "$name" = "$id.json" ] || continue
+  elif [ -L "$path" ]; then
+    printf "@%s\0" "$path"; continue
+  elif [ -d "$path" ]; then
+    continue
+  fi
+  printf "%s\0" "$path"
+done' "$2" {} +
+)
+(list "$1" programs 2>/dev/null && printf 'OK\0') &
+pid=$!
+(list "$2" pushed 2>/dev/null && printf 'OK\0') >&2
+wait "$pid"
+]]
+	local function apply(dir: string, data: string, take: (string, string, number) -> ())
+		if data == "OK\0" or string.sub(data, -4) == "\0OK\0" or #data >= 16 * 1024 * 1024 then
+			take(dir, data, now)
+		else
+			warn_once("list:" .. dir, "cannot list", dir)
+		end
+	end
+	local ok, err = pcall(tern.process.run, { "/bin/sh", "-c", script, "simul-list", config, state }, { timeout_ms = 5000 }, function(result: ProcessResult)
+		Providers.listing = false
+		apply(config, result.stdout, Providers.take_programs)
+		apply(state, result.stderr, Providers.take_pushed)
+	end)
+	if not ok then
+		Providers.listing = false
+		warn_once("list-spawn", "cannot list layer folders:", tostring(err))
+	end
+end
+
+function Providers.take_programs(dir: string, names: string, now: number)
+	local found: { [string]: string } = {}
+	table.clear(Providers.links)
+	for record in string.gmatch(names, "([^%z]+)%z") do
+		local name = string.match(record, "^@?%./(.+)$")
+		if not name then continue end
+		local id = string.match(name, "^([^.]+)")
+		local path = dir .. "/" .. name
+		-- Never follow symlinks during discovery. A link to a folder can
+		-- therefore shadow a later program name with the same id.
+		if id ~= nil and Layers.valid_id(id) and (found[id] == nil or path < found[id]) then
+			found[id] = path
+			Providers.links[id] = if string.sub(record, 1, 1) == "@" then path else nil
+		end
+	end
+	for id, path in Providers.folder_links do
+		if Providers.links[id] == path then
+			found[id] = nil
+			Providers.check_folder(id, path, nil)
+		else
+			Providers.folder_links[id] = nil
+		end
+	end
+	for id, entry in Providers.known do
+		if found[id] ~= entry.path then
+			Providers.known[id] = nil
+			Layers.provider_drop(id)
+			local pushed = Providers.pushed[id]
+			if pushed and not pushed.busy and not table.find(Providers.read_queue, id) then
+				pushed.due_at = now
+				table.insert(Providers.read_queue, id)
+			end
+		end
+	end
+	for id, path in found do
+		if Providers.known[id] == nil then
+			local pushed = Providers.pushed[id]
+			if pushed then
+				pushed.text = nil
+				Layers.provider_drop(id)
+			end
+			Providers.known[id] = { path = path, describe_at = now, retry_at = now, at = -math.huge, context_seen = "" }
+		end
+	end
+end
+
+function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string }, fallback_dirs: { string })
+	Providers.list(now)
+	if next(Providers.known) == nil then return end
+	local by_id = {}
+	for _, p in Layers.view().providers do by_id[p.id] = p end
+	-- Read the stored probes only for providers that ask. Do not start
+	-- background probes: one folder can occupy the work queue for 90 s.
+	local probes: { [string]: any }? = nil
+	local budget: number? = nil
+	local missing: { string }? = nil
+	local dirs_key: string?, forge_key: string? = nil, nil
+	-- Check cheap conditions first. Only the dispatch pass samples context
+	-- or builds a request. It reads the current folders, options and prompt.
+	local function poll_facts(id: string, entry: ProviderEntry, dispatch: boolean): number?
+		local p = by_id[id]
+		local forge_dirs: { string }? = nil
+		if p ~= nil and on.forge and p.forge then
+			if missing == nil then missing = Layers.forge_missing(fallback_dirs) end
+			forge_dirs = missing
+		end
+		local facts_dirs = if p ~= nil and on[id] then dirs else nil
+		local draft = Layers.pending_prompt(id, facts_dirs ~= nil)
+		-- A refresh action (lib/layer_act.luau) runs it at once; one asked
+		-- while nothing is asked is dropped.
+		if draft == nil and Layers.kicked(id) then entry.kicked = true end
+		if draft == nil and facts_dirs == nil and (forge_dirs == nil or #forge_dirs == 0) then
+			-- Nothing asked: the next ask runs at once.
+			entry.dirs_key, entry.forge_key, entry.options_key = nil, nil, nil
+			entry.kicked = nil
+			return nil
+		end
+		if not dispatch and entry.facts_due ~= nil then return entry.facts_due end
+		local options: { [string]: string }?, options_key = nil, ""
+		if p ~= nil and p.options ~= nil then options, options_key = Layers.options(id) end
+		-- POSIX paths can contain a newline, but never a NUL.
+		if facts_dirs ~= nil and dirs_key == nil then dirs_key = table.concat(dirs, "\0") end
+		if forge_dirs ~= nil and forge_key == nil then forge_key = table.concat(forge_dirs, "\0") end
+		local facts_key = if facts_dirs ~= nil then dirs_key else nil
+		local missing_key = if forge_dirs ~= nil then forge_key else nil
+		local refresh_at = if entry.options_key ~= nil and p ~= nil then entry.at + p.every else now
+		local due = entry.kicked or now >= refresh_at or entry.dirs_key ~= facts_key
+			or entry.forge_key ~= missing_key or entry.options_key ~= options_key
+		local has_probes = p ~= nil and p.wants ~= nil and table.find(p.wants, "checks") ~= nil
+		-- A summary computes the page checks. Sample it at most every 30 s
+		-- between runs. Providers with cheaper context keep the tick cadence.
+		local since = if has_probes then entry.context_at or entry.at else entry.at
+		if not due and draft == nil and (facts_dirs == nil or p == nil or p.wants == nil or now - since < Layers.EVERY_MIN) then return nil end
+		if not dispatch then return math.min(now, refresh_at) end
+		-- A change of context alone (an agent starts, a commit lands) runs it
+		-- again, but not sooner than EVERY_MIN after the last run.
+		local context: { [string]: any }?, context_key = nil, ""
+		if facts_dirs ~= nil and p ~= nil and p.wants ~= nil then
+			if has_probes and probes == nil then
+				local ok, raw = pcall(tern.kv.get, "probes_v1")
+				probes = if ok and type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then raw.projects else {}
+				local read, settings = pcall(tern.kv.get, "settings")
+				budget = Contracts.budget(if read and type(settings) == "table" then settings else {})
+			end
+			context, context_key = Layers.context(id, facts_dirs, function(now: number)
+				return require("./lib/archive").histories(Past.view(now), now)
+			end, probes, budget)
+		end
+		if draft ~= nil then
+			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true, context, options, draft)
+			return now
+		end
+		entry.context_at = now
+		local moved = context_key ~= entry.context_seen and now - entry.at >= Layers.EVERY_MIN
+		if due or moved then
+			entry.kicked = nil
+			entry.dirs_key, entry.forge_key, entry.options_key = facts_key, missing_key, options_key
+			entry.context_seen, entry.at = context_key, now
+			Providers.spawn(id, entry, facts_dirs or {}, forge_dirs, true, context, options)
+			return now
+		end
+		return nil
+	end
+	-- Each id offers its oldest job. A describe must not take the place
+	-- earned by waiting facts, or clear it when the describe itself runs.
+	local function next_job(id: string): (number, boolean)
+		local entry = Providers.known[id]
+		local describe_at = if by_id[id] == nil then entry.retry_at else entry.describe_at
+		if entry.facts_due ~= nil and entry.facts_due < describe_at then
+			return entry.facts_due, false
+		end
+		return describe_at, true
+	end
+	local ready = {}
+	for id, entry in Providers.known do
+		if not Providers.busy[id] then
+			entry.facts_due = poll_facts(id, entry, false)
+			if Providers.running < Providers.MAX_RUNNING and next_job(id) <= now then table.insert(ready, id) end
+		end
+	end
+	table.sort(ready, function(a, b)
+		local x, y = next_job(a), next_job(b)
+		return if x == y then a < b else x < y
+	end)
+	-- Bound startup work too when several executables fail to start at once.
+	local slots = Providers.MAX_RUNNING - Providers.running
+	for _, id in ready do
+		if slots == 0 then break end
+		local entry = Providers.known[id]
+		local _, describe = next_job(id)
+		if describe then
+			entry.describe_at, entry.retry_at = now + HAVE_S, now + Providers.LIST_S
+			Providers.spawn(id, entry, {}, nil, false)
+			slots -= 1
+		else
+			entry.facts_due = nil
+			if poll_facts(id, entry, true) ~= nil then slots -= 1 end
+		end
+	end
+end
+
+-- Pushed layers (docs/reference/layer-providers.md, "Push a layer through
+-- a file"): `<id>.json` files in `$XDG_STATE_HOME/simul/layers` (else
+-- `~/.local/state/simul/layers`) that another program writes, each in a
+-- provider's answer shape. Simul runs nothing for them: it lists the folder
+-- every LIST_S and reads each file with `head` in a child process (a
+-- stalled disk cannot hold the host; a symbolic link works). A file that
+-- did not change is not parsed again; a refused one keeps the last facts;
+-- a file that goes takes its chip with it. A program provider with the
+-- same id wins.
+Providers.pushed = {} :: { [string]: { path: string, busy: boolean, text: string?, due_at: number? } }
+Providers.read_queue = {} :: { string }
+Providers.reading = 0
+function Providers.take_pushed(dir: string, names: string, now: number)
+	local found: { [string]: string } = {}
+	for record in string.gmatch(names, "([^%z]+)%z") do
+		local name = string.match(record, "^%./(.+)$")
+		if not name then continue end
+		local id = string.match(name, "^([^.]+)%.json$")
+		if id == nil or not Layers.valid_id(id) then
+			continue
+		end
+		if Providers.known[id] ~= nil then
+			warn_once("pushed-taken:" .. id, "layer file", name, "ignored: the layer provider", id, "has that id")
+		end
+		found[id] = dir .. "/" .. name
+	end
+	for id in Providers.pushed do
+		if found[id] == nil then
+			Providers.pushed[id] = nil
+			Providers.folder_links[id] = nil
+			local p = Layers.provider(id)
+			if p ~= nil and p.pushed then Layers.provider_drop(id) end
+		end
+	end
+	local queue = Providers.read_queue
+	table.clear(queue)
+	for id, path in found do
+		local entry = Providers.pushed[id]
+		if entry == nil then
+			entry = { path = path, busy = false, text = nil, due_at = now }
+			Providers.pushed[id] = entry
+		end
+		if not entry.busy and Providers.known[id] == nil then
+			entry.due_at = entry.due_at or now
+			table.insert(queue, id)
+		end
+	end
+	-- Pop the oldest from the end. A new listing cannot displace unread files.
+	table.sort(queue, function(a, b)
+		local x, y = Providers.pushed[a].due_at :: number, Providers.pushed[b].due_at :: number
+		return if x == y then a > b else x > y
+	end)
+end
+
+function Providers.push_step(now: number)
+	Providers.list(now)
+	local queue = Providers.read_queue
+	for _ = 1, math.min(#queue, Providers.MAX_RUNNING - Providers.reading) do
+		local id = table.remove(queue) :: string
+		local entry = Providers.pushed[id]
+		if Providers.known[id] ~= nil then continue end
+		local path = entry.path
+		entry.due_at = nil
+		Providers.reading += 1
+		entry.busy = true
+		local started, err = pcall(tern.process.run, { "/usr/bin/head", "-c", tostring(Providers.MAX_OUT + 1), path }, { timeout_ms = 5000 }, function(result: ProcessResult, _cx: any)
+			Providers.reading -= 1
+			entry.busy = false
+			if Providers.pushed[id] ~= entry then
+				return
+			end
+			if result.timed_out or result.status ~= 0 then
+				warn_once("pushed-read:" .. id, "layer file", path, "cannot be read:", result.timed_out, string.sub(result.stderr, 1, 200))
+				return
+			end
+			if #result.stdout > Providers.MAX_OUT then
+				warn_once("pushed-size:" .. id, "layer file", path, "is larger than 1 MiB")
+				return
+			end
+			if result.stdout == entry.text then
+				return
+			end
+			-- A program provider with this id came since the listing: it wins.
+			if Providers.known[id] ~= nil then
+				return
+			end
+			local decoded, raw = pcall(tern.json.decode, result.stdout)
+			local why = if decoded then Layers.provider_take(id, raw, true, nil, true, true) else "no JSON object"
+			if why ~= nil then
+				warn_once("pushed-answer:" .. id .. ":" .. why, "layer file", path, "refused:", why)
+			else
+				entry.text = result.stdout
+			end
+		end)
+		if not started then
+			Providers.reading -= 1
+			entry.busy = false
+			warn_once("pushed-spawn", "cannot run head:", tostring(err))
+		end
+	end
+end
+
+-- A disabled reader forgets its key so enabling it always reads at once.
+local function layer_due(poll: { at: number, key: string?, busy: boolean }, key: string?, now: number, interval: number): boolean
+	if key ~= nil and poll.busy then return false end
+	local changed = key ~= poll.key
+	poll.key = key
+	if key ~= nil and (changed or now - poll.at >= interval) then
+		poll.at = now
+		return true
+	end
+	return false
+end
+
+-- The layout file (lib/layout.luau): read every Layout.EVERY_S, in the
+-- fixture too, by `head` in a child process, so a stalled disk or a FIFO
+-- never holds the host (the read times out) and a symbolic link works
+-- (tern.fs.read with a limit refuses one). No file puts the defaults back;
+-- a file that cannot be read or is refused keeps the last good settings,
+-- and the log says why once per reason.
+local layout_poll = { at = -math.huge, busy = false }
+local function run_layout(now: number)
+	if layout_poll.busy or now - layout_poll.at < Layout.EVERY_S then
+		return
+	end
+	layout_poll.at = now
+	local xdg = tern.getenv("XDG_CONFIG_HOME")
+	local path = (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.config") .. "/simul/layout.json"
+	local function refused(why: string)
+		warn_once("layout:" .. why, "ignored", path, "(the last good one stays):", why)
+	end
+	layout_poll.busy = true
+	local started, err = pcall(tern.process.run, { "/usr/bin/head", "-c", tostring(Layout.MAX_BYTES + 1), path }, { timeout_ms = 5000 }, function(result: ProcessResult, _cx: any)
+		layout_poll.busy = false
+		if result.timed_out then
+			refused("the read timed out")
+		elseif result.status ~= 0 then
+			if string.find(result.stderr, "No such file", 1, true) then
+				Layout.take(false, nil)
+			else
+				refused("cannot read it: " .. string.sub(result.stderr, 1, 200))
+			end
+		elseif #result.stdout > Layout.MAX_BYTES then
+			refused("it is larger than " .. tostring(Layout.MAX_BYTES // 1024) .. " KiB")
+		else
+			local decoded, raw = pcall(tern.json.decode, result.stdout)
+			local why = if decoded then Layout.take(true, raw) else "it is not JSON"
+			if why ~= nil then refused(why) end
+		end
+	end)
+	if not started then
+		layout_poll.busy = false
+		refused("cannot run head: " .. tostring(err))
+	end
+end
+
+-- The chip and providers have separate results and cursors. A late context
+-- read can finish after the chip turns on without overwriting its facts.
+local function run_git(now: number, dirs: { string }, shown: number, key: string?, context: boolean)
+	local poll = if context then layer_polls.context else layer_polls.git
+	local reader = poll.reader
+	if not layer_due(poll, key, now, if #reader.halves > 0 then 0 else LAYERS_S) then return end
+	local batch = Layers.git_batch(reader, dirs, shown, now)
+	if #batch == 0 then return end -- only slow folders and none due
+	spawn_layers({ "1", "0" }, function(raw: any)
+		if context then
+			Layers.set_context_git(raw, batch)
+		else
+			Layers.merge(raw, { git = true, repos = false, forge = false, dirs = batch })
+		end
+		if #batch == 1 and type(raw.git) == "table" then reader.retry_at[batch[1]] = nil end
+	end, poll, table.concat(batch, "\n"), function()
+		Layers.git_timeout(reader, batch, os.time())
+	end)
+end
+
+local function run_layers(now: number)
+	if not LAYERS_REAL then
+		return
+	end
+	local on, dirs, provider_dirs, shown, fallback_dirs = Layers.wanted()
+	local ok_providers, failure_providers = pcall(Providers.step, now, on, provider_dirs, fallback_dirs)
+	if not ok_providers then
+		warn_once("providers-step", "cannot run the layer providers", tostring(failure_providers))
+	end
+	local ok_pushed, failure_pushed = pcall(Providers.push_step, now)
+	if not ok_pushed then
+		warn_once("pushed-step", "cannot read the pushed layers", tostring(failure_pushed))
+	end
+	local context = not on.git and #dirs > 0 and Layers.wants_git(on)
+	local folders = if on.git or context or on.forge then tostring(shown) .. "\n" .. table.concat(dirs, "\n") else nil
+	run_git(now, dirs, shown, if on.git and #dirs > 0 then folders else nil, false)
+	run_git(now, dirs, shown, if context then folders else nil, true)
+	if not have_poll.busy and (have_poll.at == -math.huge or ((on.git or on.forge or on.repos) and now - have_poll.at >= HAVE_S)) then
+		have_poll.at = now
+		spawn_layers({ "have" }, Layers.set_have, have_poll)
+	end
+	if layer_due(layer_polls.forge, if on.forge then folders else nil, now, FORGE_S) then
+		local batch = Layers.forge_batch(dirs, shown)
+		local args = { "0", "1" }
+		table.move(batch, 1, #batch, #args + 1, args)
+		spawn_layers(args, function(raw: any)
+			Layers.merge(raw, { git = false, forge = true, repos = false, dirs = batch })
+			-- A folder whose forge read failed is named in `forge_failed` and keeps
+			-- its last counts (tools/layers.sh); say how many, once.
+			if type(raw.forge_failed) == "table" and #raw.forge_failed > 0 then
+				warn_once("layers-forge-failed", "reading the forge failed for some folders, their last counts stay:", #raw.forge_failed)
+			end
+		end, layer_polls.forge)
+	end
+	local poll = layer_polls.repos
+	local input, sessions
+	if on.repos then input, sessions = discovery_input() end
+	local key = if input ~= nil then input .. "\n" .. (sessions or "") else nil
+	if key ~= poll.key then
+		poll.scan = nil
+		Layers.merge({ repos = {}, repos_partial = key ~= nil }, { git = false, forge = false, repos = true })
+	end
+	local interval = if poll.scan ~= nil and poll.scan.more == true then 0 else LAYERS_S
+	if layer_due(poll, key, now, interval) then
+		local request = { input = tern.json.decode(input :: string), scan = poll.scan, at = now }
+		spawn_layers({ "repos", sessions or "" }, function(raw: any)
+			local current, current_sessions = discovery_input()
+			if poll.key ~= key or current ~= input or current_sessions ~= sessions then return end
+			poll.scan = raw.scan
+			Layers.merge(raw, { git = false, forge = false, repos = true })
+		end, poll, tern.json.encode(request))
+	end
+end
+
+-- Whether a decoded `tern inspect` answer lists a window.
+local function has_window(info: any): boolean
+	if type(info) ~= "table" or type(info.clients) ~= "table" then
+		return false
+	end
+	for _, client in info.clients do
+		if type(client) == "table" and client.kind == "window" then
+			return true
+		end
+	end
+	return false
+end
+
+-- Marks `attention.json` stale when the window that wrote it is gone: its lease
+-- is stale and no window is attached. A window that is merely asleep (Tern runs
+-- a hidden window's timers only when something wakes it) still counts.
+local function watch_export(now: number)
+	if not primary.owns() then return end
+	if watching then
+		return
+	end
+	local lease = simul.lease(tern.kv.get("export_lease"))
+	if lease == nil or not simul.lease_stale(lease, now) then
+		return
+	end
+	local current = publish.read(lease.dir)
+	if type(current) ~= "table" or current.live ~= true then
+		require("./lib/kv").shared(host_api, "export_lease", nil)
+		return
+	end
+	watching = true
+	inspect(function(info: any?)
+		watching = false
+		if not primary.owns() then return end
+		-- No answer is no proof: leave the file as it is.
+		if info == nil or has_window(info) then
+			return
+		end
+		local stamp = os.time()
+		local held = simul.lease(tern.kv.get("export_lease"))
+		if held ~= nil and not simul.lease_stale(held, stamp) then
+			return
+		end
+		channel.send(lease.dir, simul.attention_file({}, false, stamp))
+		require("./lib/kv").shared(host_api, "export_lease", nil)
+	end)
+end
+
+-- Stores the Tern CLI's path (`cli`) when it changed: a window runs its restart
+-- scripts with it.
+local cli_published = ""
+local function publish_cli()
+	if not primary.owns() then return end
+	local cli = tern_cli()
+	local path = if cli ~= nil then cli else ""
+	if path ~= cli_published then
+		cli_published = path
+		require("./lib/kv").set(host_api, "cli", { path = if cli ~= nil then cli else tern.json.null })
+	end
+end
+
+-- File reads happen in the host. One batched pid check covers all due sessions,
+-- at most once a minute per session; no process is started per pane per tick.
+local feed_reader: any = nil
+local function poll_feeds(now: number)
+	if feed_reader == nil then
+		feed_reader = Feed.new({
+			read = tern.fs.read, decode = tern.json.decode, run = tern.process.run,
+			dir = tern.getenv("SIMUL_FEED_DIR") or (HOME .. "/.omp/run/simul"),
+			load_liveness = function()
+				return tern.kv.get(Contracts.FEED_PIDS_KEY)
+			end,
+			save_liveness = function(value)
+				if not primary.owns() then return end
+				require("./lib/kv").set(host_api, Contracts.FEED_PIDS_KEY, value)
+			end,
+		})
+	end
+	local paths: { string } = {}
+	for _, link in links do
+		if link.via == "exact" and link.path ~= nil then
+			table.insert(paths, link.path)
+		end
+	end
+	feed_reader:poll(paths, now)
+	for pane, link in links do
+		local value, key = nil, nil
+		if link.via == "exact" and link.path ~= nil then
+			value, key = feed_reader:read(link.path, now)
+		end
+		-- The open ask's form from its file beside the feed (FEED.md §4.10):
+		-- the card's form does not wait on a transcript read. A pane with no
+		-- fresh feed (a lost feed, another session) holds none.
+		local ask_file = if value ~= nil and key ~= nil then value.ask_file else nil
+		local ask_call = if ask_file ~= nil then ask_file.call else nil
+		if Transcript.feed_ask_due(pane, ask_call, now) then
+			Transcript.feed_ask(pane, ask_call, if ask_call ~= nil then feed_reader:ask(link.path :: string, ask_call) else nil, now,
+				if ask_file ~= nil then ask_file.cell else nil)
+		end
+		if value ~= nil and key ~= nil then
+			local changed = link.feed_key ~= key
+			local refresh = changed or link.feed_seq ~= value.seq or not link.feed_fresh
+			link.feed_fresh = true
+			link.feed_detail = Transcript.feed_needs_detail(value)
+			if not link.feed_detail then
+				Transcript.release(pane)
+			end
+			link.checked = now
+			if refresh then
+				local preserve = false
+				if changed then
+					link.changed = now
+					-- A new revision of the same omp binding goes on reading from
+					-- the kept offset with the fold and detail read so far: a read
+					-- that started over saw only the last progress_first_bytes,
+					-- and a long turn lost its start (Simul 0.185.3). A new
+					-- binding (another omp, a rebind) starts over.
+					local prev = link.feed_value
+					-- The previous read may have passed the opener before the feed named it.
+					local old_irc = if prev ~= nil and prev.turn.start_irc ~= nil then prev.turn.start_irc.id else nil
+					local new_irc = if value.turn.start_irc ~= nil then value.turn.start_irc.id else nil
+					local origin_changed = old_irc ~= new_irc
+					local same = prev ~= nil and prev.pid == value.pid and prev.bound_at == value.bound_at and link.read ~= nil and not origin_changed
+					if link.feed_detail then
+						-- The open card keeps its stream until the read is done, and
+						-- a new turn's card does not show the last one's (Transcript.hold).
+						Transcript.hold(pane, value)
+					end
+					if same then
+						-- Read again soon, from the kept offset; the file's stat key
+						-- stays, so a read that is in its slices goes on.
+						link.xseen = nil
+					else
+						link.detail_facts = nil
+						if link.feed_detail or origin_changed then
+							-- The read starts over; one in its slices stops
+							-- (`read_gen`).
+							link.size, link.mtime, link.xseen = nil, nil, nil
+							link.read = nil
+							link.read_gen = (link.read_gen or 0) + 1
+						end
+					end
+					preserve = same
+				end
+				link.feed_value, link.feed_key, link.feed_seq = value, key, value.seq
+				link.obs, link.written = Feed.obs(value), value.written_at
+				if link.version ~= value.omp_version then
+					link.version = value.omp_version
+					Proc.dirty = true
+				end
+				link.facts = Feed.facts(value, now, link.facts or carried_turns[pane])
+				Transcript.adopt_feed(pane, value, not changed or preserve)
+				carried_cache[pane], carried_turns[pane] = nil, nil
+				settle(pane, link.facts :: Contracts.TurnFacts)
+				turns_dirty = true
+			end
+		elseif link.feed_fresh or (link.facts ~= nil and link.facts.feed ~= nil)
+			or (carried_turns[pane] ~= nil and carried_turns[pane].feed ~= nil) then
+			-- Keep facts and memos until a successful fallback replaces them.
+			-- Removing only the feed marker prevents stale/dead data driving UI.
+			link.feed_fresh, link.feed_detail = false, false
+			link.feed_key, link.feed_seq, link.feed_value = nil, nil, nil
+			link.size, link.mtime, link.xseen, link.read = nil, nil, nil, nil
+			link.read_gen = (link.read_gen or 0) + 1
+			Transcript.hold(pane, nil)
+			Transcript.clear_feed(pane)
+			if link.facts ~= nil then
+				local facts = require("./lib/kv").shallow(link.facts)
+				facts.feed = nil
+				link.facts = facts
+				turns_dirty = true
+			end
+			local carried = carried_turns[pane]
+			if carried ~= nil and carried.feed ~= nil then
+				carried = require("./lib/kv").shallow(carried)
+				carried.feed = nil
+				carried_turns[pane] = carried
+				turns_dirty = true
+			end
+		end
+	end
+end
+
+-- Project probes ---------------------------------------------------------------------
+
+-- The project page asks, through kv `probe_requests` (`{ [folder]: os.time }`),
+-- what a new agent would start with in a folder, and through `probe_actions`
+-- (`{ { cwd, op = "remove-worktree", path, at } }`) to remove a leftover
+-- worktree of the folder's repo. Both keys are read and cleared here. One probe
+-- or removal runs at a time (tools/probe.sh, lib/probe.luau reads its output);
+-- the answer goes to kv `probes_v1` and each folder's history to
+-- `probe_history_v1`. In the fixture, canned probes stand in and no folder,
+-- omp or worktree is touched.
+local Probing = {
+	REQUESTS = "probe_requests",
+	ACTIONS = "probe_actions",
+	PUBLISHED = "probes_v1",
+	HISTORY = "probe_history_v1",
+	TIMEOUT_MS = 30000,
+	REMOVE_TIMEOUT_MS = 60000,
+	QUEUE_MAX = 16,
+	-- A folder's history is kept this long after its newest snapshot.
+	HISTORY_KEEP_S = 180 * 86400,
+	busy = false,
+	loaded = false,
+	generation = 0,
+	probes = {} :: { string },
+	removals = {} :: { { cwd: string, path: string } },
+	-- The last empty folder's start, for the probes after it (Probe.shared_baseline).
+	baseline = nil :: Probe.Baseline?,
+}
+
+Probing.Move = require("./lib/folder_move")
+Probing.FENCE = "folder_move_host_fence_v1"
+Probing.JOB = Probing.Move.PROBE_JOBS
+Probing.sealing = {}
+
+function Probing.seal_removed_job(id: string, receipt: string)
+	if Probing.sealing[id] then return end
+	Probing.sealing[id] = true
+	local ok = pcall(tern.process.run,
+		{ "/bin/sh", "-c", [[umask 077; set -C; printf 'sealed\n' >"$1"]], "sh", receipt },
+		{ timeout_ms = 3000 }, function() Probing.sealing[id] = nil end)
+	if not ok then Probing.sealing[id] = nil end
+end
+
+-- Only the primary host writes pane execution records. A request can be
+-- replayed after a reload. The disk file rejects old revisions and closed ids.
+function Probing.pane_store()
+	if fixture.enabled or tern.runtime.os == "windows" then Probing.pane_store_loaded = true; return end
+	if Probing.pane_store_busy then return end
+	local move = Probing.Move
+	local req = tern.kv.get(move.PANES_REQUEST)
+	local reply_key = move.PANES_REPLY
+	if not Probing.pane_store_loaded then
+		-- Read the disk before the host starts another destructive job.
+		-- Do not accept a cached reply from the previous host.
+		if not req or req.op ~= "discover" then req = { op = "discover" } end
+	else
+		local stop = tern.kv.get(move.STOP_REQUEST)
+		local acknowledged = tern.kv.get(move.STOP_REPLY)
+		if stop and (not acknowledged or acknowledged.token ~= stop.token) then
+			req, reply_key = stop, move.STOP_REPLY
+		else
+			local previous = tern.kv.get(move.PANES_REPLY)
+			if not req or (previous and previous.token == req.token) then return end
+		end
+	end
+	local args = { req.op }
+	local input: string? = nil
+	if req.op ~= "discover" then
+		table.insert(args, req.id)
+		if req.op ~= "verified-stop" then table.insert(args, tostring(req.revision)) end
+		if req.op == "checkpoint" or req.op == "verified-stop" then input = tern.json.encode(req.record) end
+	end
+	local argv = move.bun_args(tern.plugin.dir .. "/tools/folder-move-panes.ts", args)
+	local generation = Probing.generation
+	local function complete(result: any)
+		if Probing.generation ~= generation then return end
+		Probing.pane_store_busy = false
+		if not primary.owns() then return end
+		local reply = { token = req.token, ok = false }
+		if result.status == 0 then
+			local ok, data = pcall(tern.json.decode, result.stdout)
+			if ok and type(data) == "table" then
+				reply.ok, reply.stale = data.stale ~= true, data.stale == true
+				if type(data.record) == "table" then reply.record = data.record end
+				reply.revision = data.revision
+				if reply.ok then
+					Probing.pane_store_loaded = true
+					if req.op == "discover" then
+						move.host_fence(reply.record)
+					elseif req.op == "checkpoint" then
+						move.host_fence(req.record)
+					elseif req.op == "retire" then
+						move.host_fence(nil, req.id)
+					end
+				end
+			else reply.why = "Simul cannot read its saved move record" end
+		else
+			reply.why = if result.timed_out then "The move record took too long to read or write"
+				else string.sub(result.stderr or "", 1, 200):match("^%s*(.-)%s*$")
+		end
+		if req.token then
+			require("./lib/kv").set(host_api, reply_key, reply)
+		elseif not reply.ok then
+			warn_once("move-pane-store", "cannot read the move pane record", reply.why or "")
+		end
+	end
+	Probing.pane_store_busy = true
+	local ok, why = pcall(tern.process.run, argv, { timeout_ms = 5000, stdin = input }, complete)
+	if not ok then complete({ status = -1, stderr = tostring(why) }) end
+end
+
+function Probing.fence()
+	local active = Probing.Move.active_fence()
+	if active == nil then return end
+	local fence = { id = active.id, ready = not Probing.Move.fenced(Probing.active_probe) }
+	local jobs = tern.kv.get(Probing.JOB) or {}
+	local changed = false
+	local remove = {}
+	for id, job in jobs do
+		if not (Probing.Move.fenced(job.cwd) or Probing.Move.destructive(job.path)) then continue end
+		local receipt = nil
+		if job.receipt then
+			local ok, text = pcall(tern.fs.read, job.receipt, 128)
+			if ok then receipt = text end
+		end
+		if id ~= Probing.active_job and Probing.Move.removal_exited(job.stage, receipt) then
+			if receipt == "exited\n" then table.insert(remove, job.receipt) end
+			jobs[id] = nil
+			changed = true
+		else
+			fence.ready = false
+			if id ~= Probing.active_job and job.stage == "launch" and receipt == nil and job.receipt
+				and os.time() - (job.at or 0) >= 5 then
+				Probing.seal_removed_job(id, job.receipt)
+			end
+		end
+	end
+	local before = tern.kv.get(Probing.FENCE)
+	local kv = require("./lib/kv")
+	if changed then kv.set(host_api, Probing.JOB, if next(jobs) then jobs else nil) end
+	for _, path in remove do pcall(tern.fs.remove, path) end
+	if not kv.equal(before, fence) then kv.set(host_api, Probing.FENCE, fence) end
+end
+
+function Probing.set_job(action: any?)
+	if action == nil and Probing.active_job == nil then return end
+	local kv = require("./lib/kv")
+	local jobs = kv.shallow(tern.kv.get(Probing.JOB) or {})
+	if action then
+		local id = tern.sha256(tostring(tern.now()) .. tostring({})):sub(1, 24)
+		action.stage = "launch"
+		action.at = os.time()
+		action.receipt = tern.plugin.data .. "/folder-job-" .. id
+		jobs[id] = action
+		kv.set(host_api, Probing.JOB, jobs)
+		Probing.active_job = id
+		return action.receipt
+	end
+	local job = jobs[Probing.active_job]
+	jobs[Probing.active_job], Probing.active_job = nil, nil
+	kv.set(host_api, Probing.JOB, if next(jobs) then jobs else nil)
+	if job and job.receipt then pcall(tern.fs.remove, job.receipt) end
+end
+
+-- Drop work already consumed from kv on a change of ownership. In particular,
+-- never replay a removal whose process may already have completed. Fresh kv
+-- requests remain available to the next poll; old callbacks cannot continue.
+function Probing.reset()
+	Probing.generation += 1
+	Probing.busy, Probing.loaded = false, false
+	Probing.pane_store_busy, Probing.pane_store_loaded = false, false
+	Probing.active_job, Probing.active_probe = nil, nil
+	table.clear(Probing.probes)
+	table.clear(Probing.removals)
+	Probing.baseline = nil
+end
+
+function Probing.read(key: string): any
+	local ok, value = pcall(tern.kv.get, key)
+	return if ok then value else nil
+end
+
+-- The published probes, as a table this code may change.
+function Probing.projects(): { [string]: any }
+	local current = Probing.read(Probing.PUBLISHED)
+	if type(current) == "table" and current.schema == 1 and type(current.projects) == "table" then
+		return Probe.copy(current.projects)
+	end
+	return {}
+end
+
+-- Writes `projects` as kv `probes_v1`: a probe older than Probe.KEEP_S goes,
+-- and each list is a JSON array, so an empty one stays one.
+function Probing.publish(projects: { [string]: any })
+	if not primary.owns() then return end
+	local now = os.time()
+	for cwd, value in projects do
+		if type(value) ~= "table" or type(value.at) ~= "number" or now - value.at > Probe.KEEP_S then
+			projects[cwd] = nil
+		else
+			for _, name in { "parts", "largest", "changes", "orphans" } do
+				if type(value[name]) == "table" then
+					value[name] = tern.json.array(value[name])
+				end
+			end
+			if type(value.files) == "table" then
+				for _, name in { "loaded", "shadowed" } do
+					if type(value.files[name]) == "table" then
+						value.files[name] = tern.json.array(value.files[name])
+					end
+				end
+			end
+		end
+	end
+	require("./lib/kv").shared(host_api, Probing.PUBLISHED, { schema = 1, projects = projects })
+end
+
+-- `busy` on or off for a folder's probe (a placeholder when it has none yet).
+function Probing.mark(cwd: string, busy: boolean)
+	local projects = Probing.projects()
+	local value = projects[cwd]
+	if type(value) ~= "table" then
+		value = { at = os.time(), ok = true }
+	end
+	value.busy = if busy then true else nil
+	projects[cwd] = value
+	Probing.publish(projects)
+end
+
+-- A reload or primary takeover can leave a project busy without a live request.
+function Probing.clear_busy()
+	local projects = Probing.projects()
+	local any = false
+	for _, value in projects do
+		if type(value) == "table" and value.busy ~= nil then
+			value.busy = nil
+			any = true
+		end
+	end
+	if any then
+		Probing.publish(projects)
+	end
+end
+
+-- The folder's snapshots, oldest first (entries that are not one are dropped).
+function Probing.history(cwd: string): { Probe.Snapshot }
+	local raw = Probing.read(Probing.HISTORY)
+	local out: { Probe.Snapshot } = {}
+	if type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" and type(raw.projects[cwd]) == "table" then
+		for _, snap in raw.projects[cwd] do
+			if type(snap) == "table" and type(snap.at) == "number" and type(snap.total) == "number" and type(snap.items) == "table" then
+				table.insert(out, Probe.copy(snap))
+			end
+		end
+	end
+	return out
+end
+
+function Probing.save_history(cwd: string, list: { Probe.Snapshot })
+	if not primary.owns() then return end
+	local raw = Probing.read(Probing.HISTORY)
+	local projects: { [string]: any } = {}
+	if type(raw) == "table" and raw.schema == 1 and type(raw.projects) == "table" then
+		projects = Probe.copy(raw.projects)
+	end
+	projects[cwd] = list
+	local now = os.time()
+	for key, snaps in projects do
+		local newest = if type(snaps) == "table" then snaps[#snaps] else nil
+		if type(newest) ~= "table" or type(newest.at) ~= "number" or now - newest.at > Probing.HISTORY_KEEP_S then
+			projects[key] = nil
+		end
+	end
+	require("./lib/kv").shared(host_api, Probing.HISTORY, { schema = 1, projects = projects })
+end
+
+-- Publishes what a probe found. `parsed` nil: the probe failed (`why`), and the
+-- published probe keeps its last numbers. `leftovers` nil: the worktree look
+-- failed, and the last orphans stand.
+function Probing.store(cwd: string, version: string?, parsed: Probe.Parsed?, why: string?, leftovers: { Probe.Leftover }?)
+	if Probing.Move.fenced(cwd) then return end
+	local now = os.time()
+	local projects = Probing.projects()
+	local shadowed: { Probe.Shadowed }? = nil
+	local config_here: boolean? = nil
+	local changes: { Probe.Change }? = nil
+	if parsed ~= nil then
+		shadowed = Probe.shadowed(cwd, parsed.loaded, tern.fs.exists)
+		config_here = Probe.config_here(cwd, tern.fs.exists)
+		local recorded, changed = Probe.record(Probing.history(cwd), Probe.snapshot(parsed, now, version))
+		if changed then
+			Probing.save_history(cwd, recorded)
+		end
+		changes = Probe.changes(recorded, cwd)
+	end
+	projects[cwd] = Probe.make(now, version, {
+		parsed = parsed,
+		error = why,
+		shadowed = shadowed,
+		changes = changes,
+		config_here = config_here,
+		orphans = if leftovers ~= nil then Probe.public_orphans(leftovers) else nil,
+	}, projects[cwd])
+	Probing.publish(projects)
+end
+
+-- After a removal: the new orphans and the result, for the folder's probe.
+function Probing.settle(cwd: string, leftovers: { Probe.Leftover }?, note: string?)
+	if Probing.Move.fenced(cwd) then return end
+	local projects = Probing.projects()
+	local value = projects[cwd]
+	if type(value) ~= "table" then
+		value = { at = os.time(), ok = true }
+	end
+	if leftovers ~= nil then
+		value.orphans = Probe.public_orphans(leftovers)
+	end
+	value.busy, value.note = nil, note
+	projects[cwd] = value
+	Probing.publish(projects)
+end
+
+-- Runs `tools/probe.sh MODE ARGS` in `cwd`. `done` gets the result, or nil and
+-- why it did not start; an error in `done` stops the run (`fail`).
+function Probing.run(mode: string, args: { string }, cwd: string, timeout_ms: number, fail: (string) -> (), done: (result: ProcessResult?, why: string?) -> ())
+	if not primary.owns() then Probing.reset(); return end
+	if mode ~= "remove" and Probing.Move.fenced(cwd) then return done(nil, "This folder is moving") end
+	local generation = Probing.generation
+	local argv: { string } = { "/bin/bash", tern.plugin.dir .. "/tools/probe.sh", mode }
+	for _, arg in args do
+		table.insert(argv, arg)
+	end
+	local registered, receipt = pcall(Probing.set_job, { cwd = cwd, mode = mode, path = if mode == "remove" then args[4] else nil })
+	if not registered then return fail(tostring(receipt)) end
+	local wrapped: { string } = { "/bin/bash", "-c", Probing.Move.PROBE_CARRIER, "sh", receipt }
+	table.move(argv, 1, #argv, #wrapped + 1, wrapped)
+	local started, err = pcall(function()
+		tern.process.run(wrapped, { cwd = cwd, timeout_ms = timeout_ms }, function(result: ProcessResult, _cx: any)
+			if generation ~= Probing.generation then return end
+			if not primary.owns() then Probing.reset(); return end
+			local ok, failure = pcall(function()
+				if result.timed_out or result.status < 0 or result.status >= 128 then
+					-- A killed wrapper is not proof that its children exited.
+					Probing.active_job = nil
+				else Probing.set_job(nil) end
+				done(result, nil)
+			end)
+			if not ok then
+				fail(tostring(failure))
+			end
+		end)
+	end)
+	if not started then
+		local ok, failure = pcall(function()
+			Probing.set_job(nil)
+			done(nil, "cannot run /bin/bash: " .. tostring(err))
+		end)
+		if not ok then
+			fail(tostring(failure))
+		end
+	end
+end
+
+-- Why a result is no answer: its words, or nil when it is one.
+function Probing.refusal(result: ProcessResult?, why: string?, what: string): string?
+	if result == nil then
+		return why or (what .. " did not run")
+	elseif result.timed_out then
+		return what .. " took too long"
+	elseif result.status ~= 0 then
+		local first = string.match(result.stderr, "[^\n]+")
+		return what .. " failed" .. (if first ~= nil then ": " .. first else " (status " .. tostring(result.status) .. ")")
+	end
+	return nil
+end
+
+-- Git's prunable entries and omp's leftovers. An ovnfs mount already has an
+-- owner in omp's list; only Git entries need the separate identity check.
+function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?) -> ())
+	Probing.run("worktrees", { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
+		local refusal = Probing.refusal(result, why, "the worktree look")
+		if refusal ~= nil or result == nil then
+			return done(nil, refusal)
+		end
+		local repo, porcelain_text, omp_text = Probe.read_worktrees(result.stdout)
+		local from_omp = Probe.omp_worktrees(omp_text, tern.json)
+		if from_omp == nil then
+			return done(nil, "omp returned an invalid worktree list")
+		end
+		local porcelain = Probe.porcelain(porcelain_text)
+		local paths: { string } = {}
+		if repo.common ~= nil or repo.origin ~= nil then
+			local seen: { [string]: boolean } = {}
+			for _, entry in from_omp do
+				if entry.kind == "ovnfs" or entry.reason == nil then
+					seen[Probe.canon(entry.path)] = true
+				end
+			end
+			for _, entry in from_omp do
+				local path = Probe.canon(entry.path)
+				if not seen[path] then
+					seen[path] = true
+					table.insert(paths, entry.path)
+				end
+			end
+			-- A stale Git record can point to a folder a backend now owns.
+			for _, entry in porcelain do
+				if entry.prunable ~= nil and not seen[Probe.canon(entry.path)] and tern.fs.exists(entry.path) then
+					table.insert(paths, entry.path)
+				end
+			end
+		end
+		if #paths == 0 then
+			return done(Probe.orphans(cwd, repo, from_omp, porcelain, {}), nil)
+		end
+		Probing.run("owners", paths, cwd, Probing.TIMEOUT_MS, fail, function(owners, owners_why)
+			local owners_refusal = Probing.refusal(owners, owners_why, "the owner look")
+			if owners_refusal ~= nil or owners == nil then
+				return done(nil, owners_refusal)
+			end
+			done(Probe.orphans(cwd, repo, from_omp, porcelain, Probe.read_owners(owners.stdout)), nil)
+		end)
+	end)
+end
+
+-- The fixture's probe: canned numbers, a moment later so the page shows busy.
+function Probing.fixture_probe(cwd: string, done: () -> ())
+	local generation = Probing.generation
+	Probing.mark(cwd, true)
+	tern.timer(500, function(_cx: any)
+		if generation ~= Probing.generation then return end
+		if not primary.owns() then Probing.reset(); return end
+		local ok, failure = pcall(function()
+			local projects = Probing.projects()
+			local value = fixture.probe(cwd, os.time())
+			value.at = os.time() -- a new probe, whatever age the seed had
+			projects[cwd] = value
+			Probing.publish(projects)
+		end)
+		if not ok then
+			warn_once("probe-fixture", "cannot publish the fixture probe", tostring(failure))
+		end
+		done()
+	end)
+end
+
+-- The probe of one folder: omp's `get_state`, then the worktree look.
+function Probing.probe(cwd: string, done: () -> ())
+	if fixture.enabled then
+		return Probing.fixture_probe(cwd, done)
+	end
+	local function fail(why: string)
+		warn_once("probe-run", "probe failed", cwd, why)
+		local ok, failure = pcall(Probing.store, cwd, nil, nil, why, nil)
+		if not ok then
+			warn_once("probe-store", "cannot store a failed probe", tostring(failure))
+		end
+		done()
+	end
+	local bin = omp_binary()
+	if bin == nil then
+		Probing.store(cwd, nil, nil, "omp was not found", nil)
+		return done()
+	elseif not tern.fs.exists(cwd) then
+		Probing.store(cwd, nil, nil, "the folder does not exist", nil)
+		return done()
+	end
+	Probing.mark(cwd, true)
+	local shared = Probe.shared_baseline(Probing.baseline, bin, tern.now())
+	Probing.run("state", if shared ~= nil then { bin, "--no-baseline" } else { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
+		if Probing.Move.fenced(cwd) then Probing.mark(cwd, false); return done() end
+		local version: string? = nil
+		local parsed: Probe.Parsed? = nil
+		local refusal = Probing.refusal(result, why, "omp")
+		if refusal == nil and result ~= nil then
+			version = Probe.version(string.match(result.stdout, "@@ version ([^\n]*)") or "")
+			parsed, refusal = Probe.parse(result.stdout, tern.json, cwd)
+		end
+		local kept, again = Probe.settle_baseline(parsed, version, shared, bin, tern.now())
+		Probing.baseline = kept
+		if again then
+			-- omp changed since the shared start: this folder again, first.
+			if table.find(Probing.probes, cwd) == nil then
+				table.insert(Probing.probes, 1, cwd)
+			end
+			return done()
+		end
+		Probing.scan(cwd, bin, fail, function(leftovers, scan_why)
+			if scan_why ~= nil then
+				warn_once("probe-scan", "worktree look failed", cwd, scan_why)
+			end
+			Probing.store(cwd, version, parsed, refusal, leftovers)
+			done()
+		end)
+	end)
+end
+
+-- One removal (never --force: git refuses a dirty worktree, and the script
+-- keeps a task folder with changes, or with a commit or a stash that no
+-- remote holds), then a new look at the leftovers.
+function Probing.remove(action: { cwd: string, path: string }, done: () -> ())
+	local cwd, path = action.cwd, action.path
+	local name = string.match(path, "([^/]+)/*$") or path
+	if fixture.enabled then
+		-- Nothing real: the fixture's probe loses that orphan.
+		local projects = Probing.projects()
+		local value = projects[cwd]
+		if type(value) == "table" and type(value.orphans) == "table" then
+			local note: string? = name .. " is not a leftover of this repo any more"
+			local kept: { any } = {}
+			for _, orphan in value.orphans do
+				local backend = Probe.managed_by(orphan)
+				if orphan.path ~= path or backend ~= nil then
+					table.insert(kept, orphan)
+				end
+				if orphan.path == path then
+					note = if backend ~= nil then backend .. " manages this worktree; Simul cannot remove it" else nil
+				end
+			end
+			value.orphans, value.note = kept, note
+			projects[cwd] = value
+			Probing.publish(projects)
+		end
+		return done()
+	end
+	local function fail(why: string)
+		warn_once("probe-remove", "worktree removal failed", cwd, why)
+		local ok, failure = pcall(Probing.settle, cwd, nil, "removing " .. name .. " failed: " .. why)
+		if not ok then
+			warn_once("probe-settle", "cannot store a removal result", tostring(failure))
+		end
+		done()
+	end
+	local bin = omp_binary()
+	if bin == nil then
+		Probing.settle(cwd, nil, "omp was not found")
+		return done()
+	end
+	Probing.mark(cwd, true)
+	Probing.scan(cwd, bin, fail, function(leftovers, why)
+		if leftovers == nil then
+			Probing.settle(cwd, nil, "could not list the worktrees: " .. (why or "no answer"))
+			return done()
+		end
+		local how, refusal = Probe.removal(leftovers, path)
+		if how == nil then
+			Probing.settle(cwd, leftovers, refusal :: string)
+			return done()
+		end
+		if Probing.Move.fenced(cwd) or Probing.Move.destructive(path) then Probing.mark(cwd, false); return done() end
+		Probing.run("remove", { how, bin, cwd, path }, cwd, Probing.REMOVE_TIMEOUT_MS, fail, function(result, run_why)
+			local note: string?
+			if result ~= nil and not result.timed_out then
+				note = Probe.read_removal(result.stdout, result.stderr, name)
+			else
+				note = run_why or ("removing " .. name .. " took too long")
+			end
+			Probing.scan(cwd, bin, fail, function(after, scan_why)
+				if after == nil and note == nil then
+					note = "Could not refresh the worktree list: " .. (scan_why or "no answer")
+				end
+				Probing.settle(cwd, after or leftovers, note)
+				done()
+			end)
+		end)
+	end)
+end
+
+-- Reads and clears the two request keys; what they hold waits in a queue.
+function Probing.take()
+	if not primary.owns() then return end
+	local kv = require("./lib/kv")
+	local requests = Probing.read(Probing.REQUESTS)
+	if type(requests) == "table" then
+		local retained = {}
+		for cwd, at in requests do
+			if type(cwd) ~= "string" or string.sub(cwd, 1, 1) ~= "/" then continue end
+			if Probing.Move.fenced(cwd) then
+				local active = Probing.Move.state().active
+				if active and (cwd == active.to or string.sub(cwd, 1, #active.to + 1) == active.to .. "/") then retained[cwd] = at end
+			elseif not table.find(Probing.probes, cwd) and #Probing.probes < Probing.QUEUE_MAX then
+				table.insert(Probing.probes, cwd)
+			end
+		end
+		if not kv.equal(requests, retained) or next(retained) == nil then
+			kv.shared(host_api, Probing.REQUESTS, if next(retained) then retained else nil)
+		end
+	end
+	local actions = Probing.read(Probing.ACTIONS)
+	if type(actions) == "table" then
+		for _, action in actions do
+			if type(action) == "table" and action.op == "remove-worktree" and type(action.cwd) == "string" and type(action.path) == "string" and string.sub(action.cwd, 1, 1) == "/" and #Probing.removals < Probing.QUEUE_MAX then
+				if Probing.Move.fenced(action.cwd) or Probing.Move.destructive(action.path) then continue end
+				local again = false
+				for _, queued in Probing.removals do
+					again = again or (queued.cwd == action.cwd and queued.path == action.path)
+				end
+				if not again then
+					table.insert(Probing.removals, { cwd = action.cwd, path = action.path })
+				end
+			end
+		end
+		kv.shared(host_api, Probing.ACTIONS, nil)
+	end
+end
+
+function Probing.pump()
+	if not primary.owns() then return end
+	if Probing.busy then
+		return
+	end
+	local generation = Probing.generation
+	local function idle()
+		if generation ~= Probing.generation then return end
+		if not primary.owns() then Probing.reset(); return end
+		Probing.set_job(nil)
+		Probing.active_probe = nil
+		Probing.busy = false
+		Probing.pump()
+	end
+	while Probing.pane_store_loaded and #Probing.removals > 0 do
+		local action = table.remove(Probing.removals, 1)
+		if Probing.Move.fenced(action.cwd) or Probing.Move.destructive(action.path) then continue end
+		Probing.busy = true
+		Probing.remove(action, idle)
+		return
+	end
+	while Probing.pane_store_loaded and #Probing.probes > 0 do
+		local cwd = table.remove(Probing.probes, 1)
+		if Probing.Move.fenced(cwd) then continue end
+		Probing.active_probe = cwd
+		Probing.busy = true
+		Probing.probe(cwd, idle)
+		return
+	end
+end
+
+-- One look each tick.
+function Probing.poll()
+	if not primary.owns() then return end
+	if not Probing.loaded then
+		Probing.clear_busy()
+		if fixture.enabled then
+			-- Every fixture project's probe as if earlier sessions ran them
+			-- (Health and Context show each case at once).
+			local projects = Probing.projects()
+			for cwd, value in fixture.probe_seeds(os.time()) do
+				if projects[cwd] == nil then projects[cwd] = value end
+			end
+			Probing.publish(projects)
+		end
+		Probing.loaded = true
+	end
+	Probing.take()
+	Probing.pump()
+	Probing.fence()
+end
+
+-- Fence repairs as well as publishers, including Store's pointer and legacy
+-- keys. The separate host_api leaves the roster's own shared writes alone.
+primary.protect({
+	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY,
+	Contracts.LINKS_KEY, Contracts.CLASSIFIER_KEY, Contracts.CLASSIFY_STATS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
+	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY, ColdCatalog.KEY,
+	Probing.JOB, Probing.FENCE, Probing.Move.PANES_REPLY, Probing.Move.STOP_REPLY,
+	Contracts.store_key(Contracts.TURNS_KEY), Contracts.store_key(VERSIONS_KEY), Contracts.store_key(Past.KEY),
+})
+local was_primary = false
+local function elect_primary()
+	local owns = primary.tick()
+	if owns and not was_primary then
+		Probing.reset()
+		-- A promotion must not trust signatures or reasons from before the
+		-- other VM's tenure. Keep local transcript/detail models intact.
+		Proc.restored = { turns = false, cache = false, past = fixture.enabled }
+		Proc.restore_at = -math.huge
+		published, turns_published, parked_published, versions_published, background_published, cli_published = "", "", "", "", "", ""
+		turns_dirty, Proc.dirty = true, true
+		stored, settled, attempted, pending, missed_turns = {}, {}, {}, {}, {}
+		past_at, versions_at, background_at = -math.huge, -math.huge, -math.huge
+	end
+	was_primary = owns
+end
+
+local function step()
+	elect_primary()
+	-- Persist pane progress even if a later transcript or crew update fails.
+	if was_primary then
+		local ok, why = pcall(Probing.pane_store)
+		if not ok then warn_once("move-pane-store", "cannot read the move pane record", tostring(why)) end
+	end
+	restore_values()
+	local now = os.time()
+	local seen: { [number]: boolean } = {}
+	local titles: { [number]: string } = {}
+	local fresh = false
+	for _, info in tern.pane.list() do
+		local pane = info.pane
+		seen[pane] = true
+		titles[pane] = info.title
+		if not listed[pane] then
+			fresh = true
+		end
+	end
+	listed = seen
+	-- A new omp pane the windows reported counts as fresh, too.
+	local panes = omp_panes()
+	local key = tern.json.encode(panes)
+	if key ~= reported then
+		reported = key
+		fresh = true
+		local ok, failure = pcall(relink)
+		if not ok then
+			warn_once("relink", "cannot link transcripts", tostring(failure))
+		end
+	end
+	for pane in links do
+		if not seen[pane] then
+			drop_pane(pane)
+			links[pane] = nil
+		end
+	end
+	-- A pane that closed before this run linked it carries nothing.
+	for pane in carried_cache do
+		if not seen[pane] then
+			carried_cache[pane] = nil
+		end
+	end
+	for pane in carried_turns do
+		if not seen[pane] then
+			carried_turns[pane] = nil
+			turns_dirty = true
+		end
+	end
+	if not inspect_busy and (fresh or tern.now() - inspect_at >= INSPECT_MS) then
+		run_inspect()
+	end
+	-- The windows' record of when each agent's state began (read-only here).
+	local ok_since, raw_since = pcall(tern.kv.get, "since")
+	local since: { [string]: any } = if ok_since and type(raw_since) == "table" then raw_since else {}
+	poll_feeds(now)
+	local catalog_feeds: { any } = {}
+	for _, link in links do
+		if link.feed_fresh and link.feed_value ~= nil then table.insert(catalog_feeds, link.feed_value) end
+	end
+	ColdCatalog.tick(tern, host_api, primary, now, catalog_feeds)
+	if not tail_busy then
+		run_tails(now, since)
+	end
+	publish_cli()
+	-- Every pane id the facts give for a pane an agent moved out of reads as
+	-- its pane now (lib/moves.luau), in `turns_v2` and in the links ledger,
+	-- while that pane runs the agent's session.
+	local Moves = require("./lib/moves")
+	local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
+	local moves, others = Moves.read(if ok_moves then raw_moves else nil, now, function(pane: number): string?
+		local link = sources()[pane]
+		local facts = if link ~= nil and link.facts ~= nil then link.facts else carried_turns[pane]
+		return if facts ~= nil then facts.omp_session else nil
+	end)
+	if not Moves.same(moves, Proc.moves) then
+		Proc.moves = moves
+		turns_dirty = true
+	end
+	for pane, gone in Proc.parted do
+		if now - gone.at > Moves.PARTED_S then
+			Proc.parted[pane] = nil
+		end
+	end
+	publish_cache(now, since)
+	step_turns()
+	-- While a restart in a new pane runs, its old pane stays in the ledger
+	-- with the facts it had, so its edges and reports are there to carry once
+	-- the window records the move.
+	local crew_facts: { [number]: Contracts.TurnFacts } = {}
+	for pane, facts in carried_turns do
+		crew_facts[pane] = Moves.facts(facts, Proc.moves)
+	end
+	for pane, link in sources() do
+		if link.facts then crew_facts[pane] = Moves.facts(link.facts, Proc.moves) end
+	end
+	local present = seen
+	local function hold(pane: number, gone: any)
+		if present == seen then present = table.clone(seen) end
+		present[pane] = true
+		crew_facts[pane] = Moves.facts(gone.facts :: Contracts.TurnFacts, Proc.moves)
+	end
+	-- window.luau RESTARTS_KEY: a mark not yet `done` is a restart that runs.
+	local ok_restarts, raw_restarts = pcall(tern.kv.get, "restarts")
+	for key, mark in simul.restarts(if ok_restarts then raw_restarts else nil) do
+		local pane = tonumber(key)
+		local gone = if pane ~= nil then Proc.parted[pane] else nil
+		if pane ~= nil and gone ~= nil and gone.facts ~= nil and not seen[pane] and mark.done == nil
+			and Proc.moves[pane] == nil and now - mark.began < Moves.PARTED_S then
+			hold(pane, gone)
+		end
+	end
+	-- A move waits for its new pane's facts (Links.publish): the old pane
+	-- stays until then.
+	for old, new in Proc.moves do
+		local gone = Proc.parted[old]
+		if gone ~= nil and gone.facts ~= nil and not seen[old] and crew_facts[new] == nil then
+			hold(old, gone)
+		end
+	end
+	Links.publish(host_api, crew_facts, since, present, now, titles, Proc.moves, others)
+	if now - watch_at >= WATCH_EVERY then
+		watch_at = now
+		watch_export(now)
+	end
+	local ok_versions, failure_versions = pcall(check_versions)
+	if not ok_versions then
+		versions_busy = false
+		warn_once("versions-step", "cannot look at the omp versions", tostring(failure_versions))
+	end
+	local ok_background, failure_background = pcall(check_background)
+	if not ok_background then
+		background_busy = false
+		warn_once("background-step", "cannot look at the background agents", tostring(failure_background))
+	end
+	local ok, failure = pcall(run_past, now)
+	if not ok then
+		past_busy = false
+		warn_once("past-step", "cannot look at the past sessions", tostring(failure))
+	end
+	-- Every closed session, for find (lib/archive.luau); the fixture sets its own.
+	do
+		local dir = sessions_dir()
+		if dir ~= nil then
+			local ok_archive, failure_archive = pcall(require("./lib/archive").step, tern, dir, HOME, now, warn_once)
+			if not ok_archive then
+				warn_once("archive-step", "cannot look at the closed sessions", tostring(failure_archive))
+			end
+		end
+	end
+	local ok_summary, failure_summary = pcall(run_summaries)
+	if not ok_summary then
+		warn_once("summary-step", "cannot read the session summaries", tostring(failure_summary))
+	end
+	local ok_layout, failure_layout = pcall(run_layout, now)
+	if not ok_layout then
+		warn_once("layout-step", "cannot read the layout file", tostring(failure_layout))
+	end
+	local ok_layers, failure_layers = pcall(run_layers, now)
+	if not ok_layers then
+		warn_once("layers-step", "cannot read the layers", tostring(failure_layers))
+	end
+	local ok_probe, failure_probe = pcall(Probing.poll)
+	if not ok_probe then
+		Probing.busy = false
+		warn_once("probe-step", "cannot run the probes", tostring(failure_probe))
+	end
+end
+
+-- Kv.check fences old host guards and reports each repaired key once per VM.
+local function check_kv()
+	local ok, wrote = pcall(require("./lib/kv").check, host_api)
+	if ok and #wrote > 0 then
+		tern.log.warn("simul host: a kv write was lost; written again", table.concat(wrote, ", "))
+	end
+end
+
+local function tick()
+	-- Armed first, so an error below never stops the loop.
+	tern.timer(TICK_MS, tick)
+	check_kv()
+	local ok, err = pcall(step)
+	if not ok then
+		warn_once("step", "tick failed", tostring(err))
+	end
+end
+
+do
+	local SpheresFile = require("./lib/spheres_file")
+	SpheresFile.start()
+end
+
+if fixture.enabled then
+	-- Armed first, so an error below never stops the loop.
+	local function fixture_tick()
+		tern.timer(TICK_MS, fixture_tick)
+		check_kv()
+		local ok, err = pcall(function()
+			elect_primary()
+			fixture_step()
+			local now = os.time()
+			ColdCatalog.tick(tern, host_api, primary, now, fixture.cold_feeds(now), fixture.cold_catalog or false)
+		end)
+		if not ok then
+			warn_once("fixture-step", "tick failed", tostring(err))
+		end
+		local ok_probe, err_probe = pcall(Probing.poll)
+		if not ok_probe then
+			Probing.busy = false
+			warn_once("fixture-probe", "cannot run the probes", tostring(err_probe))
+		end
+		-- The fixture's omp layer answers for the window the rosters chose,
+		-- as omp/stats-layer.sh does (prototype/fixture.luau); real providers
+		-- answer for themselves.
+		if not LAYERS_REAL then
+			local ok_omp, err_omp = pcall(fixture.layer_tick, Layers)
+			if not ok_omp then
+				warn_once("fixture-omp", "the omp layer did not answer", tostring(err_omp))
+			end
+		end
+		-- The fixture's past sessions and their canned summaries stand in for
+		-- the look and the reads (no real folder or file is read).
+		local ok_past, err_past = pcall(function()
+			Past.set(fixture.past(os.time()))
+			-- Find's closed sessions (lib/archive.luau): set once.
+			if #require("./lib/archive").list() == 0 then
+				require("./lib/archive").set(fixture.archive(os.time()))
+			end
+			Past.cover(Past.wanted())
+			local asked = Past.asked()
+			if #asked > 0 then
+				Past.put(asked, fixture.summaries(asked))
+			end
+		end)
+		if not ok_past then
+			warn_once("fixture-past", "cannot set the past sessions", tostring(err_past))
+		end
+		local ok_layout, err_layout = pcall(run_layout, os.time())
+		if not ok_layout then
+			warn_once("fixture-layout", "cannot read the layout file", tostring(err_layout))
+		end
+		if LAYERS_REAL then
+			local ok_layers, err_layers = pcall(run_layers, os.time())
+			if not ok_layers then
+				warn_once("fixture-layers", "cannot read the layers", tostring(err_layers))
+			end
+		end
+	end
+	if not LAYERS_REAL then
+		Layers.set(fixture.layers(os.time()))
+	end
+	tern.timer(0, fixture_tick)
+else
+	-- A command that starts or ends in a pane, or a pane's program that exits,
+	-- may change the omp it runs: its process is looked at shortly after.
+	for _, name in { "command_started", "command_finished", "pane_exited" } do
+		tern.on(name, function(ev: any, _cx: any)
+			if type(ev) == "table" and type(ev.pane) == "number" then
+				Proc.due[ev.pane] = tern.now() + PROCESS_SETTLE_MS
+			end
+		end)
+	end
+	tern.timer(0, tick)
+end
+
+-- A reload or turning the plugin off ends the classifier's omp children
+-- (Tern only closes their stdin, and omp waits for what it holds).
+tern.on("unload", function(_cx: any)
+	pcall(function()
+		require("./lib/gateway").unload()
+	end)
+end)
+
+-- PPID identifies the host process across plugin reloads. Probe once, not
+-- once per tick; failures retain the unknown-identity election rules.
+pcall(function()
+	tern.process.run({ "/bin/sh", "-c", 'echo "PPID=$PPID"; ps -o pid=,args= -p $PPID' }, { timeout_ms = 5000 }, function(result: ProcessResult, _cx: any)
+		if result.status ~= 0 or result.timed_out or not primary.identify(result.stdout) then return end
+		pcall(function() require("./lib/move_notes").start(tern, result.stdout, primary.owns) end)
+		-- Do not wait for the next timer to adopt a same-process lease.
+		local ok, failure = pcall(function()
+			if fixture.enabled then
+				elect_primary()
+				fixture_step()
+			else
+				step()
+			end
+		end)
+		if not ok then warn_once("identity-step", "cannot resume the host after identifying its process", tostring(failure)) end
+	end)
+end)

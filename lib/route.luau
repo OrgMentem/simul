@@ -1,0 +1,1227 @@
+--!strict
+-- Key routing for the roster block, pure (no `tern`): roster.luau, the dock and
+-- the keys sheet all ask it, so the KEYS table's `when` decides everything.
+--
+-- Input order (plan 3.9): the open sheet, then the focused editor, then the
+-- ⌃digit chords (quick replies, a dialog's options) and ⌥⏎, then the current view.
+-- `Route.key` returns the command the block runs, or nil when the key is not
+-- the block's: the block's `key` hook then returns false, so the chord goes
+-- back to Tern. A plain key that a sheet or an editor owns but does nothing
+-- with is `none` (consumed).
+
+local AskKeys = require("./ask_keys")
+local C = require("./contracts")
+local Images = require("./images")
+local Keys = require("./keys")
+local Model = require("./model")
+local ReturnKey = require("./return_key")
+local Reply = require("./reply")
+local OmpKeys = require("./omp_keys")
+local New = require("./new_agent")
+local NewFolder = require("./new_folder")
+local Crew = require("./v_crew")
+local Page = require("./v_page")
+
+local Route = {}
+Route.Crew = Crew
+
+-- `act` names a block action (a KEYS `act`, or one of the step and sheet acts
+-- below); `n` is a direction or a number, `key` the key an editor field gets.
+export type Command = { act: string, value: string?, n: number?, key: any? }
+
+-- The new-agent sheet's directory and message buffer. `fresh`: the folder is
+-- made by the start, not picked: a new project (`name` as typed, `git`: run
+-- `git init` in it) or a temp agent's throwaway folder.
+export type Fresh = { kind: string, cwd: string, name: string, git: boolean }
+export type Form = { cwd: string, prompt: any, fresh: Fresh? }
+
+-- What a sheet holds beyond the frozen Contracts.Sheet. All optional; the
+-- block and lib/v_sheets.luau read and write them through `Route.extra`.
+--   field     the settings field with focus; "prompt" for the new-agent field
+--   edit      the quick reply being edited: buffers `label` and `prompt`
+--   part      which of them has the focus: "label" or "prompt"
+--   form      the new-agent sheet's fields
+--   root      where a plain name of a new project goes (lib/new_folder.luau)
+--   naming    step 1's search is the name of a new project
+--   searching step 1's search has the typing (the phone's keyboard is up
+--             for it, or a key reached it): its pill looks active
+--   row       step 1's search (or the name) is in the one row, on a narrow
+--             screen (lib/v_row.luau, NewAgent.ROW), not in the form
+--   moved     the search text an arrow chose a project for (a message typed
+--             into the search goes with the pick only then)
+--   nudge     how many times ⏎ was refused for a message no project was
+--             chosen for (the line over the search shakes; `nudge_at`: when)
+--   identity  what the block saw of the agent a confirmation names
+--   title     that agent's title (a fallback when it has left the list)
+--   targets   the restart review's frozen targets
+--   pending   the id of the start action in flight (the sheet stays open)
+--   error     why the last start failed (the fields stay)
+--   background the background agent a bring or a close names, as the block
+--             saw it (its window and session file go with the action)
+-- A restart target. `undrawn`: Tern no longer draws it, and it restarts in any
+-- live state (its sheet says what stops with it).
+export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string, latest: string?, undrawn: boolean? }
+export type Extra = {
+	page: number?,
+	field: string?,
+	edit: any?,
+	part: string?,
+	-- The Replies page (lib/v_quick.luau): the action removed last and its
+	-- place, until undo or another removal; whether the edited line's note is open.
+	removed: { a: C.QuickAction, n: number }?,
+	info: boolean?,
+	form: Form?,
+	root: string?,
+	naming: boolean?,
+	searching: boolean?,
+	row: boolean?,
+	moved: string?,
+	nudge: number?,
+	nudge_at: number?,
+	step: number?,
+	filter: any?,
+	options: { worktree: boolean, model: string, thinking: string }?,
+	model_roles: { [string]: string }?,
+	omp_keys: any?, -- omp's chords (lib/omp_keys.luau), snapshotted when the form opens
+	backspace_at: number?,
+	identity: C.Identity?,
+	title: string?,
+	targets: { Target }?,
+	pending: string?,
+	error: string?,
+	error_at: number?, -- epoch s the start failed, for the failed glyph's one shake (never saved)
+	background: C.Background?,
+	cwd: string?, -- the session explorer's project directory (lib/v_sessions.luau)
+	detail: boolean?, -- the session explorer shows the selected summary in place of the list (the phone)
+	pages: number?, -- the session explorer's pages of rows shown (lib/v_sessions.luau `shown`)
+}
+
+-- What a confirmed sheet asks the window to do (the block adds id, gen, at).
+export type Outcome = { act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }? }
+
+-- The state routing needs, taken from the view context.
+export type State = {
+	view: C.View,
+	return_sends: boolean?,
+	sheet: C.SheetKind?,
+	cancel: boolean, -- the open confirmation is on Cancel
+	field: string?,
+	editing: boolean,
+	page: boolean, -- a project's page is open (lib/v_page.luau)
+	page_edit: boolean, -- a project page field owns the keys
+	search: boolean?,
+	focus_panel: boolean?,
+	new_step: number?,
+	new_filter: boolean?, -- the project filter contains text
+	new_naming: boolean?, -- step 1's search is the name of a new project
+	new_made: boolean?, -- step 2 starts in a new project's folder (its `git init` pill)
+	new_fresh: boolean?, -- step 2 starts in a folder the start makes (a new project's or a temp's): no worktree
+	new_prompt: boolean?, -- the message contains text
+	omp_keys: OmpKeys.Bindings?, -- the open form's omp chords for model and thinking
+	answer_line: boolean, -- the editor takes an answer of your own to a dialog (no quick replies)
+	card: boolean, -- an agent is selected
+	open: boolean, -- a card is open
+	crew: boolean?,
+	needs: boolean,
+	snoozed: boolean, -- the selected card is snoozed (0.79.0)
+	idle_lane: boolean, -- the agents view is on the idle lane (J / K, 0.83.0)
+	held: boolean?, -- a close waits for its undo time (u takes it back; lib/close_undo.luau)
+	can_send: boolean,
+	working: boolean,
+	choosing: boolean, -- the focused draft's send waits for how a working omp takes it
+	parked: boolean,
+	outdated: boolean, -- some agent runs an older omp
+	undrawn: boolean, -- Tern no longer draws the selected agent (its card restarts it)
+	draft: boolean, -- the draft of the agent in focus has text and is not on its way
+	guess: boolean?, -- the reply field being typed in is empty and offers omp's guess for ⇥ (Reply.ghost)
+	past: boolean, -- the projects cursor is on a past session's line
+	stop: boolean, -- the projects cursor is on a layer's line or row (⏎ does its act)
+	older: boolean, -- the projects cursor's card has older sessions (the `older` button)
+	-- The dialog of the selected agent's pane (Model.live), with no answer to
+	-- it on its way: its options take ⌃1..⌃8 (`dialog`), its button ⌥⏎ (a
+	-- multi-select question or the review: `dialog_go`; a hidden question:
+	-- `dialog_hidden`), and ⇥ its keys (`dialog_keys`, lib/ask_keys.luau)
+	-- or, while omp's field is open, the answer of your own (`dialog_other`)
+	-- or the note (`dialog_note`).
+	dialog: boolean,
+	dialog_go: boolean,
+	dialog_hidden: boolean,
+	dialog_keys: boolean,
+	dialog_other: boolean,
+	dialog_note: boolean,
+	-- The open card's dialog takes the keys (⇥ put them there): its cursor's
+	-- keys come before the view's.
+	asking: boolean,
+	-- The editor is the card's field for omp's note or own answer, open or
+	-- on its way: esc closes it, back to the options.
+	field_back: boolean,
+}
+
+local CONFIRM: { [string]: boolean } = { close = true, interrupt = true, restart = true, bring = true }
+
+-- Draft states in which a send is on its way (lib/reply.luau).
+local IN_FLIGHT: { [string]: boolean } = { sending = true, queued = true, confirming = true }
+
+-- ⌃1..⌃8 carry the block's digit chords: Tern binds ⌥1..⌥9 and ⌘1..⌘9 to
+-- its tabs (`goto_tab`), and a plugin cannot take a chord Tern binds.
+
+-- What the editor itself does with a chord (lib/textedit.luau): every other
+-- ⌘, ⌥ or ⌃ chord is not the editor's and goes back to Tern.
+local EDIT_CTRL: { [string]: boolean } = { b = true, f = true, a = true, e = true, p = true, n = true, h = true, d = true, w = true, u = true, k = true }
+local EDIT_META: { [string]: boolean } = {
+	enter = true, a = true, x = true, z = true, y = true,
+	left = true, right = true, up = true, down = true, backspace = true, delete = true,
+}
+local EDIT_ALT: { [string]: boolean } = {
+	left = true, right = true, up = true, down = true, b = true, f = true, backspace = true, delete = true,
+}
+
+-- Selection ------------------------------------------------------------------
+
+-- The pane in focus: the agents view's cursor in the cursor lane, or the
+-- projects view's own cursor.
+function Route.selected_pane(ui: C.Ui): number?
+	if ui.view == "projects" then
+		-- Cards by layer show no agent: the cursor waits for the way back,
+		-- and no agent shortcut acts on a card that is not drawn.
+		return if ui.pivot == "layer" then nil else ui.cursor.projects
+	end
+	return ui.cursor[ui.lane]
+end
+
+function Route.selected(ctx: C.ViewCtx): C.Agent?
+	local pane = Route.selected_pane(ctx.ui)
+	local crew = if ctx.ui.view == "agents" then Crew.find(ctx.list, pane) else nil
+	return if crew ~= nil then Crew.agent(ctx.list, Crew.picked(ctx.ui, crew)) else Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, pane)
+end
+
+-- The directory of the project card that holds the projects cursor: the card
+-- of its past session's line, or of its agent's line; a layer stop's folder
+-- (`layer:<id>:<cwd>`, in either pivot). nil outside a card.
+function Route.cursor_cwd(ctx: C.ViewCtx): string?
+	local file = ctx.ui.cursor_file
+	local stop = if file ~= nil then string.match(file, "^layer:[^:]+:(.+)$") else nil
+	if stop ~= nil then return stop end
+	-- Cards by layer show no session line: no shortcut acts on a hidden one.
+	if ctx.ui.view == "projects" and ctx.ui.pivot == "layer" then return nil end
+	if file ~= nil then
+		for cwd, sessions in ctx.past or {} do
+			for _, session in sessions do
+				if session.file == file then
+					return cwd
+				end
+			end
+		end
+		return nil
+	end
+	local agent = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, ctx.ui.cursor.projects)
+	if agent == nil or ctx.list == nil then
+		return nil
+	end
+	for _, project in Model.projects(ctx.list, ctx.now) do
+		for _, member in project.agents do
+			if member.pane == agent.pane then
+				return Page.primary(ctx, project)
+			end
+		end
+	end
+	return nil
+end
+
+-- What the block saw of an agent; the window checks it again right before it acts.
+function Route.identity(agent: C.Agent): C.Identity
+	return { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since }
+end
+
+-- The agents a restart review lists: idle ones on an older omp (an idle loop
+-- member counts: its program is idle, it only waits on its partner).
+function Route.restartable(list: C.List?): { C.Agent }
+	local out: { C.Agent } = {}
+	if list == nil then
+		return out
+	end
+	for _, agent in list.agents do
+		if agent.omp ~= nil and agent.omp.outdated and agent.state == "idle" then
+			table.insert(out, agent)
+		end
+	end
+	return out
+end
+
+-- Whether an agent that Tern no longer draws can restart from its card: it is
+-- a local omp (the window knows its omp) that is idle, works or waits.
+local function undrawn_restart(agent: C.Agent): boolean
+	return agent.undrawn == true
+		and agent.omp ~= nil
+		and (agent.state == "idle" or agent.state == "working" or agent.state == "waiting_input")
+end
+
+local function target_of(agent: C.Agent): Target
+	return {
+		pane = agent.pane,
+		identity = Route.identity(agent),
+		title = agent.title,
+		project = agent.project,
+		versions = Route.versions(agent),
+		latest = if agent.omp ~= nil then agent.omp.latest else nil,
+		undrawn = if agent.undrawn == true then true else nil,
+	}
+end
+
+-- The restart review's targets, frozen when the sheet opens: the sheet shows
+-- exactly these and a confirm sends exactly these. A pane (a card menu's
+-- restart, or the restart of a card Tern no longer draws) keeps that agent alone.
+function Route.targets(list: C.List?, pane: number?): { Target }
+	local out: { Target } = {}
+	if pane ~= nil and list ~= nil then
+		for _, agent in list.agents do
+			if agent.pane == pane and undrawn_restart(agent) then
+				table.insert(out, target_of(agent))
+				return out
+			end
+		end
+	end
+	for _, agent in Route.restartable(list) do
+		if pane == nil or agent.pane == pane then
+			table.insert(out, target_of(agent))
+		end
+	end
+	return out
+end
+
+-- An agent's current omp version as the restart review shows it (the target
+-- version shows once, above the rows); for one Tern no longer draws, that first.
+function Route.versions(agent: C.Agent): string
+	local omp = agent.omp
+	local versions = if omp ~= nil and omp.version ~= nil then "omp " .. omp.version else "Older omp"
+	if agent.undrawn == true then
+		return if omp ~= nil and omp.outdated then "not drawn · " .. versions else "not drawn"
+	end
+	return versions
+end
+
+local function blank(text: string): boolean
+	return string.find(text, "%S") == nil
+end
+
+-- A sheet's extra fields (see Extra).
+function Route.extra(sheet: C.Sheet): Extra
+	return sheet :: any
+end
+
+function Route.state(ctx: C.ViewCtx): State
+	local ui = ctx.ui
+	local sheet = ui.sheet
+	local agent = Route.selected(ctx)
+	local open = C.open_pane(ui)
+	-- An editor takes keys only while it is rendered: its agent takes a reply
+	-- (or an answer of your own to its dialog) and its card is open in the
+	-- view on screen.
+	local edited = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, ui.editing)
+	local replying = ui.editing ~= nil and edited ~= nil and Model.takes_text(ui, edited) and open == ui.editing
+	local editing = replying or ui.search_open == true
+	-- The verbs of a card (reply, dismiss, stop, close, quick replies) act on
+	-- the card that is open: the projects view's cursor row may have none.
+	local verbs = if agent ~= nil and (ui.view == "agents" or open == agent.pane) then agent else nil
+	-- While an editor has the focus, its draft is the one that counts.
+	local focus = if editing then edited else verbs
+	local draft = if focus ~= nil then ui.drafts[tostring(focus.pane)] else nil
+	local projects = ui.view == "projects"
+	local cwd = if projects then Route.cursor_cwd(ctx) else nil
+	local sessions = if cwd ~= nil and ctx.past ~= nil then ctx.past[cwd] else nil
+	-- The selected agent's dialog, while no answer to it is on its way.
+	local live: C.Live? = nil
+	if verbs ~= nil then
+		local _, found = Model.live(verbs)
+		if found ~= nil and Model.answering(ui, verbs) == nil then
+			live = found
+		end
+	end
+	local step = if live ~= nil then live.step else nil
+	local asking = not editing and ui.sheet == nil and ui.page == nil and verbs ~= nil and AskKeys.active(ui, verbs)
+	local pending = if verbs ~= nil then Model.answering(ui, verbs) else nil
+	local field_pending = pending ~= nil and (pending.pick == "note" or pending.pick == "other") and pending.cancel ~= true
+	local answer_line = replying and edited ~= nil and Model.answer_field(ui, edited)
+	local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
+	return {
+		view = ui.view,
+		return_sends = ReturnKey.sends(ctx.settings.return_key, ReturnKey.key_touch(ui)),
+		sheet = if sheet ~= nil then sheet.kind else nil,
+		cancel = sheet ~= nil and sheet.cancel,
+		field = if sheet ~= nil then Route.extra(sheet).field else nil,
+		editing = editing,
+		page = ui.page ~= nil,
+		page_edit = ui.page ~= nil and ui.page.edit ~= nil,
+		search = ui.search_open == true,
+		focus_panel = ui.focus_panel == true, -- ⇥'s cursor in the spheres over find
+		new_step = if extra ~= nil then extra.step or 1 else nil,
+		new_filter = extra ~= nil and extra.filter ~= nil and extra.filter.text ~= "",
+		new_naming = extra ~= nil and extra.naming == true,
+		new_made = extra ~= nil and extra.form ~= nil and extra.form.fresh ~= nil and extra.form.fresh.kind == "project",
+		new_fresh = extra ~= nil and extra.form ~= nil and extra.form.fresh ~= nil,
+		new_prompt = extra ~= nil and extra.form ~= nil and extra.form.prompt.text ~= "",
+		omp_keys = if extra ~= nil then OmpKeys.read(extra.omp_keys) else nil,
+		answer_line = replying and edited ~= nil and Model.answer_field(ui, edited),
+		card = agent ~= nil,
+		open = open ~= nil,
+		crew = ui.view == "agents" and Crew.find(ctx.list, ui.open) ~= nil,
+		needs = verbs ~= nil and verbs.lane == "needs",
+		snoozed = verbs ~= nil and verbs.snoozed == true,
+		idle_lane = ui.view == "agents" and ui.lane == "idle",
+		held = ctx.held ~= nil and next(ctx.held) ~= nil,
+		can_send = verbs ~= nil and Model.can_send(verbs),
+		working = focus ~= nil and focus.state == "working",
+		choosing = editing and focus ~= nil and ui.choosing == focus.pane and Model.steers(focus) and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
+		parked = verbs ~= nil and verbs.state == "parked",
+		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
+		undrawn = verbs ~= nil and undrawn_restart(verbs),
+		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not draft.stopping and not draft.after_turn,
+		guess = replying and not answer_line and not ui.search_open and draft ~= nil and Reply.ghost(draft) ~= nil,
+		past = projects and ui.cursor_file ~= nil and cwd ~= nil and string.sub(ui.cursor_file, 1, 6) ~= "layer:",
+		stop = projects and ui.cursor_file ~= nil and string.sub(ui.cursor_file, 1, 6) == "layer:",
+		older = sessions ~= nil and #sessions > 1,
+		-- ⌃n answers a dialog's options; a form's are taps (lib/v_card.luau).
+		dialog = step == "question" and live ~= nil and not live.form,
+		dialog_go = (step == "question" and live ~= nil and (live.multi or live.form == true)) or step == "review",
+		dialog_hidden = step == "hidden",
+		dialog_keys = not asking and (step == "question" or step == "review" or step == "hidden"),
+		dialog_other = step == "custom",
+		dialog_note = step == "note",
+		asking = asking,
+		field_back = answer_line and (step == "note" or step == "custom" or field_pending or (edited ~= nil and Model.form_field_open(ui, edited))),
+	}
+end
+
+-- Which KEYS rows apply ----------------------------------------------------------
+
+-- Whether a `when` of lib/keys.luau holds.
+function Route.holds(state: State, when: string?): boolean
+	if when == nil or when == "always" then
+		return true
+	elseif when == "focus-panel" then
+		return state.search == true and state.focus_panel == true
+			and state.sheet == nil and not state.page
+	elseif when == "focus-open" then
+		return state.search == true and state.focus_panel ~= true
+			and state.sheet == nil and not state.page and not state.asking
+	elseif when == "focus-toggle" then
+		return Route.holds(state, "focus-panel") or (state.sheet == nil and not state.page
+			and not state.editing and not state.search and not state.asking)
+	elseif when == "crew" then
+		return state.crew == true and state.open
+	elseif when == "page" then
+		return state.page and not state.page_edit
+	elseif when == "page-edit" then
+		return state.page_edit
+	elseif when == "search" then
+		return state.search == true
+	elseif when == "not-search" then
+		return state.search ~= true and not state.choosing
+	elseif when == "field-leave" then
+		return state.search ~= true and not state.choosing and not state.field_back
+	elseif when == "field-back" then
+		return state.field_back
+	elseif when == "card" then
+		return state.card
+	elseif when == "open" then
+		return state.open
+	elseif when == "reply" then
+		return not state.search and not state.answer_line and not state.working
+	elseif when == "needs" then
+		return state.needs
+	elseif when == "snoozed" then
+		return state.snoozed
+	elseif when == "idle-lane" then
+		return state.idle_lane
+	elseif when == "held" then
+		return state.held == true
+	elseif when == "can-send" then
+		return state.can_send
+	elseif when == "can-quick" then
+		return state.can_send and not state.working
+	elseif when == "choosing" then
+		return state.choosing
+	elseif when == "draft" then
+		-- While a working agent's send waits for its mode, the modes replace send.
+		return state.draft and not state.choosing
+	elseif when == "guess" then
+		return state.guess == true
+	elseif when == "working" then
+		return state.working
+	elseif when == "parked" then
+		return state.parked
+	elseif when == "outdated" then
+		-- On the card of an agent Tern no longer draws, `r` restarts that agent.
+		return state.outdated and not state.undrawn
+	elseif when == "undrawn" then
+		return state.undrawn
+	elseif when == "past" then
+		return state.past
+	elseif when == "stop" then
+		return state.stop
+	elseif when == "older" then
+		return state.older
+	elseif when == "dialog" then
+		return state.dialog
+	elseif when == "dialog-go" then
+		return state.dialog_go
+	elseif when == "dialog-hidden" then
+		return state.dialog_hidden
+	elseif when == "dialog-other" then
+		return state.dialog_other
+	elseif when == "dialog-note" then
+		return state.dialog_note
+	elseif when == "dialog-keys" then
+		return state.dialog_keys
+	elseif when == "asking" then
+		return state.asking
+	end
+	local kind = string.match(when, "^sheet:(.+)$")
+	if kind == nil or state.sheet == nil then
+		return false
+	end
+	if kind == "confirm" then
+		return CONFIRM[state.sheet] == true
+	elseif kind == "new1" then
+		return state.sheet == "new" and (state.new_step or 1) == 1
+	elseif kind == "new-list" then
+		return state.sheet == "new" and (state.new_step or 1) == 1 and state.new_naming ~= true
+	elseif kind == "new-naming" then
+		return state.sheet == "new" and (state.new_step or 1) == 1 and state.new_naming == true
+	elseif kind == "new-close" then
+		return state.sheet == "new" and state.new_naming ~= true
+	elseif kind == "new2" then
+		return state.sheet == "new" and state.new_step == 2
+	elseif kind == "new-worktree" then
+		return state.sheet == "new" and state.new_step == 2 and state.new_fresh ~= true
+	elseif kind == "new-made" then
+		return state.sheet == "new" and state.new_step == 2 and state.new_made == true
+	elseif kind == "new2-empty" then
+		return state.sheet == "new" and state.new_step == 2 and not state.new_prompt
+	elseif kind == "settings-field" then
+		-- ⇥ moves between a quick action's two fields; the folder field has one.
+		return state.sheet == "settings" and state.field == "quick"
+	elseif kind == "settings-model" then
+		-- The classifier model row's list (lib/model_pick.luau).
+		return state.sheet == "settings" and state.field == "model"
+	elseif kind == "settings-pages" then
+		return state.sheet == "settings" and state.field == nil
+	elseif kind == "settings-choice" then
+		-- Every tab has choice rows (lib/v_sheets.luau `SETTINGS`).
+		return state.sheet == "settings" and state.field == nil
+	end
+	return kind == state.sheet
+end
+
+-- Resolve the key rows that depend on the Return setting, and the rows of omp's
+-- own chords (`omp`, lib/omp_keys.luau) from the open form's snapshot.
+function Route.binding(row: Keys.Key, sends: boolean, omp: OmpKeys.Bindings?): Keys.Key
+	if row.omp ~= nil and omp ~= nil then
+		-- The first of omp's chords for the action, as omp's own file sets it.
+		local chord = ((omp :: any)[row.omp] or {})[1]
+		if type(chord) == "string" then
+			local resolved = table.clone(row)
+			local caps, upper = OmpKeys.caps(chord)
+			resolved.keys, resolved.upper = caps, upper or nil
+			return resolved
+		end
+	end
+	if sends or row.newline_keys == nil then return row end
+	local resolved = table.clone(row)
+	resolved.keys = row.newline_keys
+	return resolved
+end
+
+function Route.editor_hint(ctx: C.ViewCtx): string
+	local sends = ReturnKey.sends(ctx.settings.return_key, ReturnKey.key_touch(ctx.ui))
+	local parts: { string } = {}
+	for _, row in Keys do
+		if row.scope == "editor" and row.newline_keys ~= nil then
+			table.insert(parts, table.concat(Route.binding(row, sends).keys, "") .. " " .. row.label)
+		end
+	end
+	return table.concat(parts, " · ")
+end
+
+-- The rows valid in the focus, in the input order: the open sheet's keys, else
+-- the editor's, else both views' keys and the current view's. With `behind`,
+-- an open sheet is ignored (the keys sheet marks the rows of the view under
+-- it). `send` also shows while a draft has text and no editor has the focus.
+function Route.rows(state: State, behind: boolean?): { Keys.Key }
+	local out: { Keys.Key } = {}
+	local sheet = if behind == true then nil else state.sheet
+	for _, row in Keys do
+		local scope = row.scope
+		local include = false
+		if sheet ~= nil then
+			include = row.when ~= nil and string.sub(row.when, 1, 6) == "sheet:"
+		elseif state.page then
+			-- An open page takes the view's place, including while a page field owns the keys.
+			include = scope == "page"
+		elseif Route.holds(state, "focus-panel") then
+			include = scope == "focus"
+		elseif state.editing then
+			include = scope == "editor" or scope == "focus"
+		elseif state.asking then
+			-- The cursor's keys, and the dialog's ⌃n and ⌥⏎.
+			include = scope == "answer" or (scope == "cards" and string.sub(row.when or "", 1, 6) == "dialog")
+		else
+			include = scope == "views" or scope == "cards" or scope == state.view or scope == "focus"
+				or (scope == "editor" and row.act == "send" and state.can_send)
+		end
+		if include and Route.holds(state, row.when) then
+			table.insert(out, Route.binding(row, state.return_sends ~= false, state.omp_keys))
+		end
+	end
+	return out
+end
+
+-- Whether a view act is valid in the focus: some row of both views' scopes or
+-- the current view's with that `act` has a `when` that holds.
+local function allowed(state: State, act: string): boolean
+	for _, row in Keys do
+		if row.act == act and (row.scope == "views" or row.scope == "cards" or row.scope == state.view) and Route.holds(state, row.when) then
+			return true
+		end
+	end
+	return false
+end
+
+-- Keys ----------------------------------------------------------------------------
+
+local function plain(key: any): boolean
+	return key.ctrl ~= true and key.alt ~= true and key.meta ~= true
+end
+
+-- The key as one string: its text when it types any ("X" for shift+x), else
+-- its name.
+local function char(key: any): string?
+	local text = key.text
+	local k = if type(text) == "string" and text ~= "" then text else key.name
+	if type(k) ~= "string" then
+		return nil
+	end
+	if key.shift == true and #k == 1 then
+		k = string.upper(k)
+	end
+	return k
+end
+
+local function is_escape(key: any): boolean
+	return plain(key) and (key.name == "escape" or key.name == "esc")
+end
+
+-- The number a ⌃digit key asks for (⌃1..⌃`max`), or nil.
+local function option_number(key: any, max: number): number?
+	if key.ctrl ~= true or key.alt == true or key.meta == true then
+		return nil
+	end
+	local n = tonumber(key.name)
+	if n ~= nil and n >= 1 and n <= max and n == math.floor(n) then
+		return n
+	end
+	return nil
+end
+
+-- The quick reply a key asks for (⌃1..⌃4), or nil.
+local function quick_number(key: any): number?
+	return option_number(key, C.LIMIT.quick)
+end
+
+-- Whether a text field takes the key (typing, moving, deleting, pasting, and
+-- the chords lib/textedit.luau and lib/reply.luau know). Any other chord is
+-- not the field's.
+local function editor_owns(key: any): boolean
+	local name = key.name
+	if name == "paste" then
+		return true
+	end
+	local ctrl, alt, meta = key.ctrl == true, key.alt == true, key.meta == true
+	if not (ctrl or alt or meta) then
+		return true
+	elseif ctrl and not alt and not meta then
+		return EDIT_CTRL[name] == true or quick_number(key) ~= nil
+	elseif meta and not alt and not ctrl then
+		return EDIT_META[name] == true
+	elseif alt and not meta and not ctrl then
+		if EDIT_ALT[name] == true then
+			return true
+		end
+		-- An Option character types its text.
+		return type(key.text) == "string" and key.text ~= "" and key.text ~= name
+	end
+	return false
+end
+
+local function none(): Command
+	return { act = "none" }
+end
+
+function Route.sheet_key(state: State, key: any): Command?
+	local kind: string = state.sheet or ""
+	local name = key.name
+	local k = char(key)
+	local is_plain = plain(key)
+	if kind == "new" then
+		if name == "tab" and not (state.new_step == 2 and state.omp_keys ~= nil and OmpKeys.any(state.omp_keys.thinking, key)) then return none() end
+		if is_escape(key) then
+			if (state.new_step or 1) == 1 and state.new_naming then
+				return { act = "new-name-off" }
+			end
+			return { act = if (state.new_step or 1) == 1 and state.new_filter then "new-filter-clear" else "sheet-cancel" }
+		end
+		-- ⌃⌥: the two other ways to start, chords no editor takes.
+		local chord = key.alt == true and key.ctrl == true and not key.meta
+		if (state.new_step or 1) == 1 and not state.new_naming and chord and name == "n" then
+			return { act = "new-project" }
+		elseif (state.new_step or 1) == 1 and not state.new_naming and chord and name == "t" then
+			return { act = "new-temp" }
+		end
+		if (state.new_step or 1) == 1 then
+			if state.new_naming then
+				-- The name is a one-line field: the arrows move its caret.
+				if name == "enter" and not key.shift and not key.alt and not key.ctrl then
+					return { act = "new-next" }
+				end
+			elseif is_plain and (name == "up" or name == "down" or name == "left" or name == "right") then
+				return { act = "new-move", n = if name == "up" or name == "left" then -1 else 1 }
+			elseif name == "enter" and not key.shift and not key.alt and not key.ctrl then
+				return { act = "new-next" }
+			end
+		elseif state.omp_keys ~= nil and OmpKeys.any(state.omp_keys.model_next, key) then
+			-- omp's own chords (lib/omp_keys.luau), before the editor sees the key.
+			return { act = "new-option", value = "model", n = 1 }
+		elseif state.omp_keys ~= nil and OmpKeys.any(state.omp_keys.model_prev, key) then
+			return { act = "new-option", value = "model", n = -1 }
+		elseif state.omp_keys ~= nil and OmpKeys.any(state.omp_keys.thinking, key) then
+			return { act = "new-option", value = "thinking", n = 1 }
+		elseif key.alt == true and key.ctrl == true and not key.meta and name == "w" then
+			-- omp has no worktree chord; Control keeps macOS from typing the Option character.
+			return { act = "new-option", value = "worktree", n = 1 }
+		elseif chord and name == "g" then
+			-- A new project's `git init` pill.
+			return { act = "new-option", value = "git", n = 1 }
+		elseif is_plain and name == "backspace" then
+			return { act = "new-backspace", key = key }
+		elseif ReturnKey.submit(key, state.return_sends ~= false) then
+			return { act = "sheet-confirm" }
+		end
+		return if editor_owns(key) then { act = "field-key", key = key } else nil
+	end
+	if is_escape(key) then
+		return { act = "sheet-cancel" }
+	end
+	if kind == "settings" then
+		if state.field ~= nil then
+			-- A quick action's two fields: ⇥ goes between the button text and what it sends.
+			if is_plain and name == "tab" then
+				return { act = if state.field == "quick" then "sheet-field" else "settings-page", n = if key.shift == true then -1 else 1 }
+			end
+			if editor_owns(key) then
+				return { act = "field-key", key = key }
+			end
+			return nil
+		end
+		if is_plain and name == "tab" then
+			return { act = "settings-page", n = if key.shift == true then -1 else 1 }
+		elseif key.alt == true and not key.ctrl and not key.meta and (name == "up" or name == "down") then
+			-- ⌥↑ ⌥↓: the quick action at the cursor moves one place (lib/v_quick.luau).
+			return { act = "quick-move", n = if name == "up" then -1 else 1 }
+		elseif is_plain and (k == "1" or k == "2" or k == "3" or k == "4") then
+			return { act = "settings-page", value = k }
+		elseif is_plain and name == "backspace" then
+			return { act = "settings-reset" }
+		elseif is_plain and (name == "space" or k == " ") then
+			return { act = "sheet-change" }
+		end
+		if is_plain and k == "," then
+			return { act = "sheet-cancel" }
+		end
+		if is_plain and (name == "left" or name == "right" or k == "h" or k == "l") then
+			return { act = "setting-step", n = if name == "left" or k == "h" then -1 else 1 }
+		end
+	elseif kind == "keys" then
+		if is_plain and k == "?" then
+			return { act = "sheet-cancel" }
+		end
+		return if is_plain then none() else nil
+	elseif kind == "sessions" then
+		-- The session explorer's rows take j k ↑ ↓ and ⏎ below.
+	else
+		-- A confirmation: ⇥ ← → switch between Cancel and the confirm button.
+		if not is_plain then
+			return nil
+		end
+		if name == "tab" or name == "left" or name == "right" then
+			return { act = "sheet-toggle" }
+		elseif name == "enter" then
+			return { act = "sheet-confirm" }
+		end
+		return none()
+	end
+	-- The settings rows and session rows have a cursor.
+	if not is_plain then
+		return nil
+	end
+	if name == "down" or k == "j" then
+		return { act = "sheet-move", n = 1 }
+	elseif name == "up" or k == "k" then
+		return { act = "sheet-move", n = -1 }
+	elseif name == "enter" then
+		return { act = "sheet-change" }
+	end
+	return none()
+end
+
+local function editor_key(state: State, key: any): Command?
+	if state.search then
+		if is_escape(key) then return { act = "search-clear" } end
+		if key.name == "enter" and plain(key) then return { act = "search-keep" } end
+		if editor_owns(key) then return { act = "search-edit", key = key } end
+		return nil
+	end
+	-- A working agent's send waits for how omp takes it: ⌃1 (or ⌘⏎ again)
+	-- steers, ⌃2 after the turn, ⌃3 interrupts first; esc goes back.
+	if state.choosing then
+		if is_escape(key) then
+			return { act = "unchoose" }
+		end
+		local mode = option_number(key, 3)
+		if mode ~= nil then
+			return { act = "send-mode", n = mode }
+		end
+		if ReturnKey.submit(key, state.return_sends ~= false) then
+			return { act = "send-mode", n = 1 }
+		end
+	end
+	if is_escape(key) then
+		-- omp's own field open for a note or an answer of your own: esc closes
+		-- it as omp's esc (Keep) does, back to the options (user, 2026-11-13:
+		-- "a keyboard way to exit the note without saving").
+		if state.field_back then
+			return { act = "answer-back" }
+		end
+		return { act = "leave-editor" }
+	end
+	if ReturnKey.submit(key, state.return_sends ~= false) then
+		-- The same send guard applies to Return and ⌘⏎.
+		return if state.draft then { act = "send" } else none()
+	end
+	if editor_owns(key) then
+		return { act = "edit", key = key }
+	end
+	return nil
+end
+
+-- An open project page: esc goes back, `n` starts an agent in its primary
+-- folder, `?` and `,` open their sheets; while a page field owns the keys,
+-- ⏎ saves and esc stops.
+local function page_key(state: State, key: any): Command?
+	if state.page_edit then
+		if is_escape(key) then
+			return { act = "page-edit-cancel" }
+		elseif key.name == "enter" and plain(key) then
+			return { act = "page-edit-save" }
+		end
+		return if editor_owns(key) then { act = "page-key", key = key } else nil
+	end
+	if not plain(key) then
+		return nil
+	end
+	local k = char(key)
+	if is_escape(key) then
+		return { act = "page-close" }
+	elseif k == "e" then
+		return { act = "page-title" }
+	elseif k == "n" then
+		return { act = "page-new" }
+	elseif k == "?" then
+		return { act = "sheet-keys" }
+	elseif k == "," then
+		return { act = "sheet-settings" }
+	end
+	return none()
+end
+
+-- The open card's dialog keys (lib/ask_keys.luau), as omp's own dialog takes
+-- them: j k ↑ ↓ move the cursor, h l ← → ⇥ ⇧⇥ go to the previous or next
+-- question, space picks or checks, n opens the note on the option, the
+-- Return key setting's send key sends (plain ⏎ picks when it makes new
+-- lines), esc gives the keys back. Every other letter does nothing, as in
+-- omp's dialog (user, 2026-11-13: `n` opened the new-agent sheet); the
+-- rest (1 2 / , ?) stay the view's.
+local function ask_key(state: State, key: any): Command?
+	local name = key.name
+	if ReturnKey.submit(key, state.return_sends ~= false) then
+		return { act = "dialog-send" }
+	end
+	if name == "tab" and key.ctrl ~= true and key.alt ~= true and key.meta ~= true then
+		if state.dialog_other or state.dialog_note then
+			return { act = "answer-other" }
+		end
+		return { act = "dialog-tab", n = if key.shift == true then -1 else 1 }
+	end
+	if not plain(key) then
+		return nil
+	end
+	local k = char(key)
+	if is_escape(key) then
+		return { act = "dialog-leave" }
+	elseif k == "j" or name == "down" then
+		return { act = "dialog-move", n = 1 }
+	elseif k == "k" or name == "up" then
+		return { act = "dialog-move", n = -1 }
+	elseif k == "h" or name == "left" then
+		return { act = "dialog-tab", n = -1 }
+	elseif k == "l" or name == "right" then
+		return { act = "dialog-tab", n = 1 }
+	elseif name == "space" or k == " " or name == "enter" then
+		-- ⏎ makes no new line here: when the Return key does not send, it picks.
+		return { act = "dialog-pick" }
+	elseif k == "n" then
+		return { act = "dialog-note" }
+	elseif k ~= nil and string.match(k, "^%a$") ~= nil then
+		return none()
+	end
+	return nil
+end
+
+local function view_key(state: State, key: any): Command?
+	if not plain(key) then
+		return nil
+	end
+	local name = key.name
+	local k = char(key)
+	local act: string = ""
+	if k == "1" then
+		act = "view-agents"
+	elseif k == "2" then
+		act = "view-projects"
+	elseif k == "/" then
+		act = "search"
+	elseif k == "," then
+		act = "sheet-settings"
+	elseif k == "?" then
+		act = "sheet-keys"
+	elseif state.crew and (k == ";" or k == "'") then
+		return { act = "crew-step", n = if k == ";" then -1 else 1 }
+	elseif k == "j" or name == "down" then
+		return { act = "step-card", n = 1 }
+	elseif k == "k" or name == "up" then
+		return { act = "step-card", n = -1 }
+	elseif name == "enter" then
+		-- On a past session's line ⏎ resumes it; on a layer's line or row it
+		-- does that line's act; on an agent's it jumps.
+		act = if state.past then "resume" elseif state.stop then "stop-go" else "jump"
+	elseif k == "n" then
+		-- A new agent: in the projects view the plus of the cursor's project card,
+		-- elsewhere the new-agent sheet.
+		act = if state.view == "projects" then "new-here" else "sheet-new"
+	elseif state.view == "projects" and k == "o" then
+		act = "older"
+	elseif state.view == "agents" and (k == "h" or name == "left") then
+		return { act = "step-lane", n = -1 }
+	elseif state.view == "agents" and (k == "l" or name == "right") then
+		return { act = "step-lane", n = 1 }
+	-- The verbs of a card work in both views, on the card that is open.
+	elseif name == "tab" then
+		-- omp's field open for an answer of your own or a note takes it; any
+		-- other dialog takes its keys (lib/ask_keys.luau); any other card a reply.
+		if state.dialog_other or state.dialog_note then
+			act = "answer-other"
+		elseif state.dialog_keys then
+			act = "dialog-focus"
+		else
+			act = "reply"
+		end
+	-- x closes the selected agent in every lane, as its header's x does
+	-- (user, 2026-11-06: "make the x key match the icon"; 2026-11-12: the
+	-- idle lane's shift+x "should be the same as the other lanes"); d marks
+	-- a needs-you card done.
+	elseif k == "x" then
+		act = "sheet-close"
+	elseif k == "u" and state.held then
+		-- Takes the newest close waiting for its undo time back.
+		act = "close-undo"
+	elseif k == "d" then
+		act = "dismiss"
+	elseif k == "s" then
+		act = "snooze"
+	elseif k == "S" then
+		act = "wake"
+	elseif k == "J" and state.idle_lane then
+		act = "tier-next"
+	elseif k == "K" and state.idle_lane then
+		act = "tier-prev"
+	elseif k == "b" then
+		act = "unpark"
+	elseif k == "i" then
+		act = "sheet-interrupt"
+	elseif k == "g" then
+		act = "git-agent"
+	elseif k == "r" then
+		act = "sheet-restart"
+	elseif name == "escape" or name == "esc" then
+		act = "close-card"
+	end
+	if act ~= "" and allowed(state, act) then
+		return { act = act }
+	end
+	return nil
+end
+
+-- The edit board owns plain keys. Its fields and confirmation decide which
+-- of these verbs is valid; no project-line command can leak through.
+function Route.spheres_key(key: any): string?
+	if type(key) ~= "table" or not plain(key) then return nil end
+	return ({
+		escape = "sph:escape", esc = "sph:escape", enter = "sph:enter", u = "sph:undo",
+		["/"] = "sph:find", ["?"] = "sph:keys",
+	})[char(key)]
+end
+
+-- The command for a key, or nil when the key is not the block's.
+function Route.key(state: State, key: any): Command?
+	if type(key.name) ~= "string" then
+		return nil
+	end
+	if state.sheet ~= nil then
+		return Route.sheet_key(state, key)
+	end
+	if state.page then
+		return page_key(state, key)
+	end
+	-- The panel owns every key before search, including chords that would
+	-- otherwise scroll, answer or send to a card.
+	if Route.holds(state, "focus-panel") then
+		local name = key.name
+		if name == "tab" or is_escape(key) then return { act = "fc-close" } end
+		if plain(key) then
+			if name == "up" or name == "down" then
+				return { act = "fc-move", n = if name == "down" then 1 else -1 }
+			elseif name == "left" or name == "right" then
+				return { act = "fc-lens", n = if name == "right" then 1 else -1 }
+			elseif name == "enter" then
+				return { act = "fc-activate", value = "close" }
+			elseif name == "space" or key.text == " " then
+				return { act = "fc-activate" }
+			elseif char(key) == "e" then
+				return { act = "focus-toggle-all" }
+			end
+		end
+		return { act = "fc-type", key = key }
+	end
+	if Route.holds(state, "focus-open") and key.name == "tab" and plain(key) then
+		return { act = "fc-open" }
+	end
+	if state.editing then
+		return editor_key(state, key)
+	end
+	-- Scroll only the open card, never a focused text field or a sheet.
+	if state.open and state.card and not key.shift and not key.meta then
+		if key.alt and not key.ctrl then
+			if key.name == "up" then return { act = "scroll-card", value = "page-up" } end
+			if key.name == "down" then return { act = "scroll-card", value = "page-down" } end
+		elseif key.ctrl and not key.alt then
+			if key.name == "y" then return { act = "scroll-card", value = "line-up" } end
+			if key.name == "e" then return { act = "scroll-card", value = "line-down" } end
+			if key.name == "u" then return { act = "scroll-card", value = "line-up", n = 6 } end
+			if key.name == "d" then return { act = "scroll-card", value = "line-down", n = 6 } end
+			if key.name == "b" then return { act = "scroll-card", value = "page-up" } end
+			if key.name == "f" then return { act = "scroll-card", value = "page-down" } end
+		end
+	end
+	-- ⌃1..⌃4 send a quick reply to an agent that takes one; ⌃1..⌃8 answer the
+	-- dialog of one that asks (a check on a multi-select question).
+	local n = option_number(key, C.LIMIT.options)
+	if n ~= nil then
+		if n <= C.LIMIT.quick and Route.holds(state, "can-quick") then
+			return { act = "quick", n = n }
+		elseif Route.holds(state, "dialog") then
+			return { act = "answer", n = n }
+		end
+		return nil
+	end
+	-- ⌥⏎ presses the dialog's button: the checks or the review go, a hidden
+	-- question shows.
+	if key.name == "enter" and key.alt == true and key.meta ~= true and key.ctrl ~= true then
+		if Route.holds(state, "dialog-go") or Route.holds(state, "dialog-hidden") then
+			return { act = "answer-go" }
+		end
+		return nil
+	end
+	if state.asking then
+		local command = ask_key(state, key)
+		if command ~= nil then
+			return command
+		end
+	end
+	if Route.holds(state, "focus-toggle") and plain(key) and char(key) == "e" then
+		return { act = "focus-toggle-all" }
+	end
+	return view_key(state, key)
+end
+
+-- Taps ------------------------------------------------------------------------------
+
+-- How long after a tap opened or closed a card a second tap still belongs to
+-- it (ms), so a double tap on a card jumps to its agent (macOS waits 500 ms
+-- for a double click by default, iOS about 300 ms).
+Route.DOUBLE_MS = 450
+
+-- The card a tap just opened, closed (`closed`) or jumped from (`jumped`), and
+-- when (`tern.now()`).
+export type Tap = { pane: number, at: number, jumped: boolean?, closed: boolean? }
+
+
+-- What a tap on the card or row of `pane` does, in the view on screen. `head`:
+-- the tap landed on the header of a card that has an open form (act `head`);
+-- else on the open card's text, a parked or exited agent's row (no open form)
+-- or a line of the projects view (act `card`).
+-- "open" on any card but the open one (it opens, in place in the projects
+-- view, and the view stays). On the open card: "leave" while its reply field
+-- has the focus (`typing`: the first tap only leaves the field, on the phone
+-- it puts the keyboard away); else "close" on its header, as esc does (user,
+-- 2026-11-02: "make tapping an agent card header collapse the card"), and
+-- "jump" anywhere else. An open crew card shows its picked member
+-- (`crew_active`, the pane C.open_pane gives), but its header acts on the
+-- crew's root (`ui.open`), so a tap there closes the crew card too.
+function Route.tap(ui: C.Ui, pane: number, typing: number?, head: boolean?): string
+	local open = C.open_pane(ui)
+	local crew_head = head == true and ui.view == "agents" and ui.open == pane
+	if open ~= pane and not crew_head then
+		return "open"
+	end
+	if typing == open then
+		return "leave"
+	end
+	return if head == true then "close" else "jump"
+end
+
+-- The pane a click jumps to as the second tap of a double tap, or nil. The
+-- first tap opened `tap.pane` and moved it (the card grows, the lane scrolls it
+-- into place) or closed it (the cards under it move up), so the second tap
+-- lands on whatever slid under the finger. After a close, any card's tap area
+-- counts. After an open, only the opened card's own tap area and buttons
+-- count, so a double tap never presses a button that moved there: the
+-- opened card sits between the header of the card before it and the header
+-- of the card after it (the carousel, carousel.css), and a quick tap on one of
+-- those headers steps to that card (user, 2026-11-03: "allows user quick
+-- prev/next taps like a carousel").
+function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): number?
+	if tap == nil or now - tap.at > Route.DOUBLE_MS then
+		return nil
+	end
+	-- Acts on one agent carry its pane first: `head=7`, `dismiss=7`, `quick=7:2`.
+	local pane = tonumber(string.match(value or "", "^(%d+)"))
+	if (act == "card" or act == "head") and (tap.closed or tap.jumped) then
+		return tap.pane
+	end
+	if pane == tap.pane then
+		return tap.pane
+	end
+	return nil
+end
+
+-- Sheets ----------------------------------------------------------------------------
+
+-- A newly opened sheet. A confirmation starts on its confirm button, the one
+-- with the ⏎ cap, so the key that opened it and ⏎ do it (user, 2026-11-06:
+-- "x then enter should close the card (per the tooltip), but enter actually
+-- cancels"); ⇥ ← → go to Cancel and esc cancels.
+function Route.sheet(kind: C.SheetKind, pane: number?): C.Sheet
+	return { kind = kind, pane = pane, sel = 1, cancel = false }
+end
+
+function Route.confirmation(kind: C.SheetKind): boolean
+	return CONFIRM[kind] == true
+end
+
+-- ⇥ ← → on a confirmation: Cancel or the confirm button.
+function Route.toggle(sheet: C.Sheet)
+	if CONFIRM[sheet.kind] then
+		sheet.cancel = not sheet.cancel
+	end
+end
+
+-- The row cursor, kept inside the rows.
+function Route.move(sheet: C.Sheet, step: number, rows: number)
+	sheet.sel = math.clamp(sheet.sel + step, 1, math.max(1, rows))
+end
+
+-- What the confirm button of a sheet asks for. nil: a confirmation on Cancel
+-- (nothing is asked), a sheet that has nothing to confirm, or a form that is
+-- not ready. A confirmed sheet asks for exactly one action.
+function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
+	local extra = Route.extra(sheet)
+	if CONFIRM[sheet.kind] and sheet.cancel then
+		return nil
+	end
+	if sheet.kind == "close" then
+		-- A background agent's close names its window (no identity: no window
+		-- call reaches it, lib/actions.luau `background_of`).
+		local row = extra.background
+		if row ~= nil then
+			return { act = "close", pane = row.pane, payload = { window = row.window, file = row.file } }
+		end
+		if sheet.pane == nil or extra.identity == nil then
+			return nil
+		end
+		return { act = "close", pane = sheet.pane, identity = extra.identity }
+	elseif sheet.kind == "bring" then
+		local row = extra.background
+		if row == nil then
+			return nil
+		end
+		return { act = "bring", pane = row.pane, payload = { window = row.window, file = row.file } }
+	elseif sheet.kind == "interrupt" then
+		if sheet.pane == nil or extra.identity == nil then
+			return nil
+		end
+		return { act = "interrupt", pane = sheet.pane, identity = extra.identity }
+	elseif sheet.kind == "restart" then
+		-- The targets frozen when the sheet opened, not the list as it is now.
+		local targets: { { pane: number, identity: C.Identity } } = {}
+		for _, target in extra.targets or {} do
+			table.insert(targets, { pane = target.pane, identity = target.identity })
+		end
+		if #targets == 0 then
+			return nil
+		end
+		return { act = "restart", payload = { targets = targets } }
+	elseif sheet.kind == "new" then
+		local form = extra.form
+		-- A start in flight is not asked for twice.
+		if form == nil or extra.step ~= 2 or extra.pending ~= nil then
+			return nil
+		end
+		local cwd = string.match(form.cwd, "^%s*(.-)%s*$") :: string
+		local prompt = string.match(form.prompt.text, "^%s*(.-)%s*$") :: string
+		if cwd == "" or prompt == "" then
+			return nil
+		end
+		local fresh = form.fresh
+		return {
+			act = "start",
+			payload = {
+				cwd = cwd,
+				prompt = Images.expand(prompt, form.prompt.images),
+				options = New.options(sheet),
+				-- A new folder: the window makes it (and runs `git init` when asked) before omp opens there.
+				-- A temp start's folder is the window's own new one; `temp` is its stamp.
+				make = if fresh ~= nil then { git = fresh.git, temp = if fresh.kind == "temp" then NewFolder.temp_stamp_of(cwd) or "" else nil } else nil,
+			},
+		}
+	end
+	return nil
+end
+
+-- A draft restored in flight after a reload: whether its send is lost. A send
+-- with neither an outbox record nor an ack never ran (the window handles only
+-- the outbox of the block generation it has seen), so its draft comes back with
+-- its text and a notice; one with an ack or a record still has its answer coming.
+function Route.lost(state: string, has_record: boolean, has_ack: boolean): boolean
+	return IN_FLIGHT[state] == true and not has_record and not has_ack
+end
+
+return Route

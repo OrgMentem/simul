@@ -1,0 +1,435 @@
+--!strict
+-- The right-click menus (Tern 0.9.9 `actions.menu`). The user (2026-11-02): no
+-- entry for what one click or tap already does, so a menu holds only what the
+-- cards and lines do not reach. A choice arrives as the same action event a
+-- click sends (`<act>=<value>`); the value names the card, the project or the
+-- session, never the selection. The caps shown are the KEYS table's own, for
+-- display only.
+--
+-- Agent and project text is untrusted: every label here is this file's own
+-- string. A name appears only in a `header`, which Tern draws as dim text,
+-- clipped here. A destructive entry (close the agent) is `danger` and still
+-- opens its confirmation sheet.
+
+local C = require("./contracts")
+local Keys = require("./keys")
+local ModelRole = require("./model_role")
+local OmpKeys = require("./omp_keys")
+local RoleSwitch = require("./role_switch")
+local U = require("./ui")
+
+local Menus = {}
+
+export type Entry = any
+
+-- Where a menu opens. `narrow`: a narrow or short pane (`C.narrow`, the
+-- phone's layouts). `noun`: what the held node is, which the copy row names
+-- ("card", "header", "line", "row").
+export type Place = { narrow: boolean?, noun: string? }
+
+-- The place of a menu in a pane of `ui`'s size. The block cannot tell the
+-- phone from the Mac (one view serves both), so the pane's size stands for it.
+function Menus.place(ui: C.Ui, noun: string): Place
+	return { narrow = C.narrow(ui.settings_cols, ui.settings_rows), noun = noun }
+end
+
+-- Tern draws a right-click menu outside the plugin's stylesheet and writes a
+-- letter in capitals (`x` shows X, `X` shows ⇧X), which breaks the no-caps rule
+-- (C9) and reads as shift+letter. So a row shows caps only when none of its
+-- keys is a letter: ⏎ and ⇥ here; the letter verbs show none.
+local caps_of: { [string]: { string } } = {}
+for _, row in Keys do
+	if row.act ~= nil and caps_of[row.act] == nil and row.scope ~= "global" then
+		local letter = false
+		for _, key in row.keys do
+			if string.match(key, "^%a$") ~= nil then
+				letter = true
+			end
+		end
+		if not letter then
+			caps_of[row.act] = row.keys
+		end
+	end
+end
+
+-- The caps of a KEYS act, as Tern's menu shows them (display only); nil when
+-- the table has no row for it or its keys are letters.
+function Menus.caps(act: string): { string }?
+	return caps_of[act]
+end
+
+-- A header's name, one line at most 40 characters.
+local HEADER_MAX = 40
+
+function Menus.clip(text: string, fallback: string): string
+	local line = string.match(text, "[^\r\n]+") or ""
+	line = string.match(line, "^%s*(.-)%s*$") or ""
+	if line == "" then
+		return fallback
+	end
+	return U.clip(line, HEADER_MAX)
+end
+
+-- One entry: `id` is the act (with `=value`), `act` names the KEYS row whose
+-- caps it shows.
+local function item(id: string, label: string, caps_act: string?, extra: { [string]: any }?): Entry
+	local entry: { [string]: any } = { id = id, label = label }
+	if caps_act ~= nil then
+		entry.keys = caps_of[caps_act]
+	end
+	for k, v in extra or {} do
+		entry[k] = v
+	end
+	return entry
+end
+
+-- Separators only between entries: none first, last or doubled.
+local function tidy(entries: { Entry }): { Entry }
+	local out: { Entry } = {}
+	for _, entry in entries do
+		if entry == "-" and (#out == 0 or out[#out] == "-") then
+			continue
+		end
+		table.insert(out, entry)
+	end
+	if out[#out] == "-" then
+		table.remove(out)
+	end
+	return out
+end
+
+-- The entries that act in the Mac window (its window half): a shell tab, the
+-- git block and the Files pane. The phone runs no window half, so a choice
+-- there opened them on the Mac, out of sight (user, 2026-11-18: hide them on
+-- small screens). A narrow Mac pane leaves them out too.
+local function mac_window(place: Place?): boolean
+	return place == nil or place.narrow ~= true
+end
+
+-- Tern adds its own Copy (the held node's text: omp's title glyph, the title,
+-- the kind pill, counts) to a menu that names no `copy`. Naming it puts that
+-- same copy under this label, where the menu puts it; a plugin cannot drop it
+-- (Tern 0.9.26 sandbox, 2026-11-18). The user (2026-11-18): "Copy on that menu
+-- is ambiguous", then "can all the copy options be grouped?": each menu
+-- marks the end of its copy group with COPY, which `finish` fills.
+local COPY = table.freeze({})
+
+-- The menu with its copy row in COPY's place. Nil when only the header would
+-- be left: the copy row alone makes no menu.
+local function finish(out: { Entry }, place: Place?): { Entry }?
+	out = tidy(out)
+	local real = 0
+	for i, entry in out do
+		if i > 1 and entry ~= "-" and entry ~= COPY then
+			real += 1
+		end
+	end
+	if real == 0 then
+		return nil
+	end
+	local noun = if place ~= nil and place.noun ~= nil then place.noun else "card"
+	for i, entry in out do
+		if entry == COPY then
+			out[i] = { id = "copy", label = "Copy " .. noun .. " text" }
+		end
+	end
+	return out
+end
+
+-- The parts of an open card that hold no field, so carry its menu
+-- (U.menu_around_fields), by key: Tern's copy takes only the held part (Tern
+-- 0.9.26 sandbox, 2026-11-18). A closed card's menu sits on all of it.
+local PART: { [string]: string } = {
+	main = "header",
+	["member-main"] = "header",
+	cache = "cache line",
+	ctx = "context line",
+	quick = "quick replies",
+	parked = "body",
+}
+
+-- Names each part's copy row after that part: the parts share `menu`, so each
+-- named part gets a copy of it with its own label. `parts` maps a part's key
+-- to its noun (an open card's by default); `other` names every other part
+-- that carries `menu` (a project card's lines). An open card's quick replies
+-- lead with the way to their settings (0.244.0, the settings refactor: a
+-- setting that acts in one place gets a way to it from there).
+function Menus.label_parts(children: { any }, menu: { Entry }?, parts: { [string]: string }?, other: string?)
+	if menu == nil then
+		return
+	end
+	local map = parts or PART
+	for _, child in children do
+		local p = if type(child) == "table" then child.p else nil
+		local noun = if p ~= nil then (map[p.key] or other) else nil
+		if noun ~= nil and p.actions ~= nil and p.actions.menu == menu then
+			local own = table.clone(menu)
+			for i, entry in own do
+				if type(entry) == "table" and entry.id == "copy" then
+					own[i] = { id = "copy", label = "Copy " .. noun .. " text" }
+				end
+			end
+			if map == PART and p.key == "quick" then
+				table.insert(own, 2, item("sheet-settings=replies.quick-actions", "Edit quick actions"))
+				if own[3] ~= nil and own[3] ~= "-" then table.insert(own, 3, "-") end
+			end
+			p.actions.menu = own
+		end
+	end
+end
+
+-- A project's Run entries (RunLayer.menu): a submenu on the Mac, whose
+-- parent row's id does nothing if Tern sends it (an empty layer act). A
+-- small pane gets them in the menu itself, each with its verb ("Run docs",
+-- RunLayer.menu): Tern 0.9.42's phone shell opened the submenu to the right
+-- of a 390 px screen, off it (x 378 to 598).
+local function add_run(out: { Entry }, run: { Entry }?, place: Place?)
+	if run == nil or #run == 0 then
+		return
+	end
+	if place ~= nil and place.narrow == true then
+		for _, entry in run do
+			table.insert(out, entry)
+		end
+	else
+		table.insert(out, item("layer-act", "Run", nil, { items = run }))
+	end
+end
+
+-- An agent's card or line. Only what no click or tap on the card reaches:
+-- the new-agent form for this project (agents view; the projects view's plus
+-- is on the project header), its project's commands (`run`, RunLayer.menu;
+-- user, 2026-12-04: Run on agent card menus too, as on the project card's),
+-- the restart review of an idle agent on an
+-- older omp (no card shows a pill for it), the restart of an
+-- agent Tern no longer draws once its card has left the queue (a dismissed
+-- one: the queue's card has the button), copy the path, a shell tab in its
+-- folder, copy its last message, omp's context and model commands (an omp
+-- at its prompt or working; `roles` are omp's model roles, role -> model),
+-- and close the agent where the card has no x (a needs-you card, a parked
+-- agent's row). Nil when only the header would be left. `place`: a small
+-- pane leaves out the entries that act in the Mac window; the copy row names
+-- its `noun`.
+--
+-- Groups (user, 2026-11-17: "increase concision and understanding of the
+-- menu"): what moves the card (snooze, done, wake, restart, crew) first, as
+-- a needs-you card's menu is mostly opened for those; then what opens or
+-- starts somewhere else (new agent, Run, terminal, git block, Files pane);
+-- then what copies (path, last message, the held node's text; 2026-11-18:
+-- "can all the copy options be grouped?"); then omp's context commands;
+-- then its models; close last. Labels are a verb and its object, without
+-- articles.
+function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?, place: Place?, keys: any?, run: { Entry }?): { Entry }?
+	local pane = tostring(agent.pane)
+	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
+	-- A needs-you card's x closes it, so marking it done (it moves to idle)
+	-- is here (user, 2026-11-06: "change the tick to a cancel x in the
+	-- header - it will kill the session. if the user wants to mark as done
+	-- (move to idle) they could long press and select from menu").
+	if agent.lane == "needs" then
+		-- Snooze (0.79.0): on a phone the header has no room for its icon; not
+		-- for a cold card (0.83.0).
+		if require("./snooze").can(agent, now) then
+			table.insert(out, item("snooze=" .. pane, "Snooze", "snooze"))
+		end
+		table.insert(out, item("dismiss=" .. pane, "Dismiss", "dismiss"))
+	elseif agent.snoozed then
+		table.insert(out, item("wake=" .. pane, "Wake: back to needs you", "wake"))
+	end
+	-- The restart review lists idle agents on an older omp (Route.restartable).
+	local omp = agent.omp
+	if agent.undrawn == true and agent.lane ~= "needs" and omp ~= nil then
+		table.insert(out, item("sheet-restart=" .. pane, "Restart it (Tern stopped drawing it)"))
+	elseif omp ~= nil and omp.outdated and agent.state == "idle" then
+		-- Names the action and its target (user, 2026-11-20: "Review the
+		-- restart" meant nothing to most users); the sheet still confirms.
+		if omp.latest ~= nil then
+			table.insert(out, item("sheet-restart=" .. pane, "Restart on omp " .. omp.latest .. "…"))
+		else
+			table.insert(out, item("sheet-restart=" .. pane, "Restart on newer omp…"))
+		end
+	end
+	-- Leave crew and join crew (CONTEXT.md): only for an agent that something
+	-- spawned. One that reports to you joins its parent's crew; one that
+	-- reports to its parent leaves it.
+	if agent.lineage ~= nil and agent.omp_session ~= nil then
+		if agent.reports_to == "user" then
+			table.insert(out, item("crew-join=" .. pane, "Join parent's crew"))
+		else
+			table.insert(out, item("crew-leave=" .. pane, "Leave crew (reports to you)"))
+		end
+	end
+	-- What opens somewhere else, then what copies (user, 2026-11-18: group
+	-- the copy entries).
+	table.insert(out, "-")
+	if agent.cwd ~= "" and view ~= "projects" then
+		table.insert(out, item("sheet-new=" .. agent.cwd, "New agent here", "sheet-new"))
+	end
+	add_run(out, run, place)
+	if agent.cwd ~= "" and mac_window(place) then
+		table.insert(out, item("terminal=" .. agent.cwd, "Open terminal here"))
+		-- Its folder in Tern's git block (0.79.0: from the header's branch icon,
+		-- to lighten the header; `g` stays). Outside a repository the window
+		-- refuses before the view moves and the roster says so.
+		if string.sub(agent.cwd, 1, 1) == "/" then
+			table.insert(out, item("git-agent=" .. pane, "Open in git block", "git-agent"))
+			-- Tern's Files pane (the file tree), which also works outside a
+			-- repository: it follows the focused block, so the agent's pane
+			-- comes forward first.
+			table.insert(out, item("files-agent=" .. pane, "Show in Files pane", "files-agent"))
+		end
+	end
+	table.insert(out, "-")
+	if agent.cwd ~= "" then
+		table.insert(out, item("copy-path=a" .. pane .. "|" .. agent.cwd, "Copy path"))
+	end
+	if agent.text ~= nil and agent.text ~= "" then
+		table.insert(out, item("copy-text=" .. pane, "Copy last message"))
+	end
+	table.insert(out, COPY)
+	-- omp's own commands, sent as typed in the card's field: what they did
+	-- shows under it (lib/commands.luau).
+	if agent.omp ~= nil and (agent.state == "idle" or agent.state == "working") and agent.undrawn ~= true then
+		table.insert(out, "-")
+		table.insert(out, item("cmd=" .. pane .. ":handoff", "Hand off context"))
+		table.insert(out, item("cmd=" .. pane .. ":compact", "Compact context"))
+		-- A role switch types omp's own model-cycle chord (Ctrl+P) until the
+		-- session is on the role, so omp records it (lib/role_switch.luau);
+		-- /switch would record "temporary". One line for each role in omp's
+		-- Ctrl+P cycle, the roles you set to cycle (the user's own roles and
+		-- order, with this agent's own selectors: ModelRole.session_roles), in
+		-- that order (user, 2026-11-28: "there should be a switch line for
+		-- each role the user has set toggleable"): role first, then what the
+		-- session runs as after it (ModelRole.target). The role the session
+		-- runs on now (lib/model_role.luau, omp's own rule) is a dim line in
+		-- its place with its model and level (ModelRole.whole). When the
+		-- session left that role's own level (Shift+Tab), its line switches
+		-- back to the level with omp's thinking chord, and the dim line goes
+		-- above the entries, where it also stands for a pick with no role.
+		-- The agent's own chords when its feed names them (C.Agent.omp_keys).
+		local own = ModelRole.session_roles(roles, agent.role_overrides)
+		local cycle = if own ~= nil then ModelRole.cycle(own, nil, nil, order) else nil
+		local bindings = OmpKeys.read(agent.omp_keys or keys)
+		local now_on = if own ~= nil then ModelRole.current(own, agent.current_model, agent.model_role, order) else nil
+		local gap = if now_on ~= nil and cycle ~= nil and table.find(cycle, now_on) ~= nil and OmpKeys.typeable(bindings.thinking) ~= nil
+			then RoleSwitch.level_gap(own, now_on, agent.effort_configured) else nil
+		-- One role is enough to put its level back or to show the role the
+		-- session is on; switching needs two.
+		local on_cycle = now_on ~= nil and cycle ~= nil and table.find(cycle, now_on) ~= nil
+		if own ~= nil and cycle ~= nil and (#cycle > 1 or on_cycle) then
+			table.insert(out, "-")
+			local whole = ModelRole.whole(own, agent.current_model, agent.model_role, agent.effort, agent.effort_configured, order)
+			local in_place = whole ~= nil and now_on ~= nil and gap == nil and table.find(cycle, now_on) ~= nil
+			if whole ~= nil and not in_place then
+				table.insert(out, { header = "Now on " .. Menus.clip(whole, "") })
+			end
+			for _, role in cycle do
+				local model = own[role]
+				if role == now_on and gap == nil then
+					if in_place then
+						table.insert(out, { header = "Now on " .. Menus.clip(whole :: string, "") })
+					end
+				elseif role == now_on then
+					-- Its own level back (`role-level`, omp's thinking chord).
+					table.insert(out, item("role-level=" .. pane .. ":" .. role, "Switch to " .. Menus.clip(ModelRole.target(own, role, agent.effort, agent.effort_configured, nil), "Role")))
+				elseif type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
+					local passed = RoleSwitch.passed(own, bindings, agent.current_model, agent.model_role, role, order, agent.cycle_role)
+					table.insert(out, item("role-switch=" .. pane .. ":" .. role, "Switch to " .. Menus.clip(ModelRole.target(own, role, agent.effort, agent.effort_configured, passed), "Role")))
+				end
+			end
+		end
+	end
+	-- The x is on a working card, an open idle card, a needs-you card and an
+	-- exited row.
+	if agent.state == "parked" then
+		table.insert(out, "-")
+		table.insert(out, item("sheet-close=" .. pane, "Close the agent", "sheet-close", { danger = true }))
+	end
+	return finish(out, place)
+end
+
+-- A background agent's row (an agent in a session of a closed window): only
+-- what its icons do not reach, the path and a shell tab in its folder. Nil
+-- when only the header would be left.
+function Menus.background(row: C.Background, place: Place?): { Entry }?
+	local out: { Entry } = { { header = Menus.clip(row.title, "Agent") } }
+	if row.cwd ~= "" then
+		if mac_window(place) then
+			table.insert(out, item("terminal=" .. row.cwd, "Open terminal here"))
+			table.insert(out, "-")
+		end
+		table.insert(out, item("copy-path=g" .. row.pane .. "|" .. row.cwd, "Copy path"))
+	end
+	table.insert(out, COPY)
+	return finish(out, place)
+end
+
+export type ProjectFacts = {
+	name: string,
+	label: string?,
+	cwd: string?,
+	-- The project card's number in the view: the copy entries name the row
+	-- they came from, so a check pops on that one row (lib/fx.luau).
+	key: string?,
+	-- How many of its agents are in the needs lane.
+	needs: number,
+	-- The Run submenu's entries (RunLayer.menu); nil: no submenu.
+	run: { Entry }?,
+}
+
+-- The row a copy entry came from, `<kind><key>|`: `p` the project card, `s`
+-- its past session line. No key (a plain value) names no row.
+local function origin(kind: string, facts: ProjectFacts): string
+	return if facts.key ~= nil then kind .. facts.key .. "|" else ""
+end
+
+-- A project card, on its header and its free space: its Run submenu (the
+-- folder's commands and runs), a shell tab and Tern's git block for its
+-- folder (the git facts open it too, but only while the git chip is on and
+-- the repo is not clean), copy the path and, with two or more agents that
+-- need you, dismiss them all (the check of each card, one by one). Nil
+-- when only the header would be left.
+function Menus.project(facts: ProjectFacts, place: Place?): { Entry }?
+	local out: { Entry } = { { header = Menus.clip(facts.label or facts.name, "Unknown project") } }
+	local cwd = facts.cwd
+	if cwd ~= nil and facts.name ~= "" then
+		table.insert(out, item("sph:pick-open=" .. #cwd .. ":" .. cwd .. facts.name, "Move to a sphere"))
+		table.insert(out, "-")
+	end
+	add_run(out, facts.run, place)
+	if cwd ~= nil and mac_window(place) then
+		table.insert(out, item("terminal=" .. cwd, "Open terminal here"))
+		table.insert(out, item("git=" .. cwd, "Open in git block"))
+	end
+	table.insert(out, "-")
+	if cwd ~= nil then
+		table.insert(out, item("copy-path=" .. origin("p", facts) .. cwd, "Copy path"))
+	end
+	table.insert(out, COPY)
+	if facts.needs >= 2 then
+		table.insert(out, "-")
+		table.insert(out, item("dismiss-all=p:" .. facts.name, "Dismiss all that need you"))
+	end
+	return finish(out, place)
+end
+
+-- A past session's line: a shell tab in the project's folder, then the copy
+-- entries: its file's path, the project's, the command that resumes it.
+function Menus.past(session: C.PastSession, facts: ProjectFacts, place: Place?): { Entry }
+	local out: { Entry } = { { header = Menus.clip(session.title, "Past session") } }
+	local cwd = facts.cwd
+	if cwd ~= nil and mac_window(place) then
+		table.insert(out, item("terminal=" .. cwd, "Open terminal here"))
+		table.insert(out, "-")
+	end
+	table.insert(out, item("copy-path=" .. origin("s", facts) .. session.file, "Copy session file path"))
+	if cwd ~= nil then
+		table.insert(out, item("copy-path=" .. origin("s", facts) .. cwd, "Copy path"))
+	end
+	table.insert(out, item("copy-resume=" .. origin("s", facts) .. session.file, "Copy resume command"))
+	table.insert(out, COPY)
+	-- The header and the session file's entry: never nil.
+	return finish(out, place) :: { Entry }
+end
+
+return Menus

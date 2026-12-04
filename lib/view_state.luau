@@ -1,0 +1,270 @@
+--!strict
+-- The block owns these choices, not the window VM. Keep them in block save,
+-- beside the existing draft/outbox recovery. Renderer-owned scroll offsets and
+-- context menus are not exposed by Tern 0.9.12 and cannot be saved here.
+local ViewState = {}
+
+-- Change this when saved node paths or the meaning of a choice changes.
+local SCHEMA = 1
+local FIELDS: { [string]: string } = {
+	open = "number", open_in_projects = "boolean", cursor_file = "string",
+	editing = "number", choosing = "number", search_open = "boolean",
+	crew_active = "number", answer_input = "table",
+	-- The projects view's pivot, `project` or `layer` (lib/v_projects.luau).
+	pivot = "string",
+	folds = "table", checks = "table",
+	-- The one row (0.84.0, lib/v_row.luau): the agents opened last, which
+	-- the lane toggle's hold lists.
+	recent = "table",
+}
+local SHEETS = { settings = true, keys = true, restart = true, close = true, interrupt = true, new = true, bring = true, sessions = true }
+
+export type State = { restored: boolean, pending: boolean, generation: number, scheduled: boolean, layout: string?, cursor_file: string?, cursor_cwd: string?, prompt_shown: string? }
+
+-- Numeric-key maps (crew choices and stream pills) need explicit string keys
+-- in JSON: a sparse array otherwise loses its pane ids on a save round trip.
+local function pane_map(raw: any, reading: boolean): any
+	if type(raw) ~= "table" then return nil end
+	local out = {}
+	for key, value in raw do
+		local pane = tonumber(key)
+		if pane ~= nil and (type(value) == "number" or type(value) == "string") then
+			out[if reading then pane else tostring(pane)] = value
+		end
+	end
+	return out
+end
+
+local function copy(value: any): any
+	if type(value) ~= "table" then return value end
+	local out = {}
+	for key, child in value do out[key] = copy(child) end
+	return out
+end
+
+local function buffer(raw: any): any
+	if type(raw) ~= "table" or type(raw.text) ~= "string" then return nil end
+	local length = utf8.len(raw.text) or #raw.text
+	local function position(n: any): number
+		return math.clamp(if type(n) == "number" then math.floor(n) else length, 0, length)
+	end
+	return { text = raw.text, cursor = position(raw.cursor), anchor = if type(raw.anchor) == "number" then position(raw.anchor) else nil }
+end
+
+-- `shown`: the sessions the open session explorer lists (search filters them),
+-- so its selected row saves as the file the user sees there.
+-- `rows`: the settings rows' layout (lib/v_sheets.luau `Sheets.layout`),
+-- kept with an open settings sheet.
+function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, rows: (number | string)?): any
+	local choices: any = {}
+	for name, kind in FIELDS do
+		if type(ui[name]) == kind then choices[name] = copy(ui[name]) end
+	end
+	choices.search = buffer(ui.search)
+	choices.crew_pick = pane_map(ui.crew_pick, false)
+	choices.picks = pane_map(ui.picks, false)
+	local sheet = ui.sheet
+	if sheet ~= nil then
+		choices.sheet = copy(sheet)
+		-- A pending start/close is an action, not a view choice. Never replay
+		-- it or leave its form permanently disabled after its outbox is gone.
+		if choices.sheet.pending ~= nil then
+			choices.sheet.pending = nil
+			choices.sheet.error = "Simul reloaded; check the result before you try again"
+		end
+		choices.sheet.backspace_at = nil
+		-- An animation stamp (the failed start glyph's one shake) never survives a reload.
+		choices.sheet.error_at = nil
+		if sheet.kind == "sessions" then
+			local selected = if shown ~= nil then shown[sheet.sel] else nil
+			if selected ~= nil then choices.sheet.restore_file = selected.file end
+		elseif sheet.kind == "settings" then
+			-- The settings rows it had: a row added, removed or moved later
+			-- changes what each row number names (a quick reply's edit would
+			-- land on another slot), so restore drops a sheet saved under
+			-- another layout.
+			choices.sheet.rows = rows
+		end
+	end
+	local selections: any = {}
+	for key, draft in ui.drafts do
+		if draft.buf.anchor ~= nil then
+			selections[key] = { text = draft.buf.text, anchor = draft.buf.anchor }
+		end
+	end
+	local cursor_cwd = if state ~= nil then state.cursor_cwd else nil
+	if ui.cursor_file ~= nil then
+		for cwd, sessions in past or {} do
+			for _, session in sessions do
+				if session.file == ui.cursor_file then cursor_cwd = cwd; break end
+			end
+			if cursor_cwd == cwd then break end
+		end
+	end
+	return { schema = SCHEMA, choices = choices, selections = selections, cursor_cwd = cursor_cwd,
+		prompt_shown = if state ~= nil then state.prompt_shown else nil }
+end
+
+-- `rows`: the settings rows' layout now (lib/v_sheets.luau `Sheets.layout`).
+function ViewState.restore(raw: any, ui: any, rows: (number | string)?): State
+	local state: State = { restored = false, pending = false, generation = 0, scheduled = false }
+	if type(raw) ~= "table" or raw.schema ~= SCHEMA or type(raw.choices) ~= "table" then return state end
+	local choices = raw.choices
+	for name, kind in FIELDS do
+		if type(choices[name]) == kind then ui[name] = copy(choices[name]) end
+	end
+	ui.search = buffer(choices.search)
+	ui.crew_pick = pane_map(choices.crew_pick, true)
+	ui.picks = pane_map(choices.picks, true)
+	local sheet = choices.sheet
+	if type(sheet) == "table" and SHEETS[sheet.kind] and type(sheet.sel) == "number" then
+		local valid = true
+		if sheet.kind == "new" then
+			valid = type(sheet.form) == "table" and type(sheet.form.cwd) == "string"
+				and buffer(sheet.form.prompt) ~= nil and buffer(sheet.filter) ~= nil
+		elseif sheet.kind == "sessions" then
+			valid = type(sheet.cwd) == "string"
+		elseif sheet.kind == "settings" then
+			valid = rows ~= nil and sheet.rows == rows
+		end
+		if valid then
+			ui.sheet = copy(sheet)
+			ui.sheet.rows = nil
+			-- A quick action's edit from before 0.91.0 (a slot: no states)
+			-- would save over another action; it is dropped, the sheet stays.
+			local open = ui.sheet
+			if open.kind == "settings" and open.edit ~= nil and (type(open.edit) ~= "table" or type(open.edit.when) ~= "table") then
+				open.edit, open.field, open.part = nil, nil, nil
+			end
+		end
+	end
+	if type(raw.selections) == "table" then
+		for key, selection in raw.selections do
+			local draft = ui.drafts[key]
+			if draft ~= nil and type(selection) == "table" and selection.text == draft.buf.text and type(selection.anchor) == "number" then
+				draft.buf.anchor = math.clamp(selection.anchor, 0, utf8.len(draft.buf.text) or #draft.buf.text)
+			end
+		end
+	end
+	state.restored, state.pending = true, true
+	state.cursor_file = ui.cursor_file
+	state.cursor_cwd = if type(raw.cursor_cwd) == "string" then raw.cursor_cwd else nil
+	state.prompt_shown = if type(raw.prompt_shown) == "string" then raw.prompt_shown else nil
+	return state
+end
+
+-- Unlike the old first_select, a reload keeps an intentionally closed card
+-- and an empty selected lane. An open agent that moved follows its actual
+-- lane, not the lane that happened to hold it when save ran.
+function ViewState.adopt(state: State, ui: any, list: any): boolean
+	if not state.restored or list == nil then return false end
+	state.restored = false
+	local agent = nil
+	for _, candidate in list.agents do
+		if candidate.pane == ui.open then agent = candidate; break end
+	end
+	if ui.open ~= nil and agent == nil then
+		ui.open, ui.open_in_projects, ui.editing, ui.choosing = nil, nil, nil, nil
+	elseif agent ~= nil and ui.view == "agents" then
+		if ui.cursor[ui.lane] == ui.open then ui.lane = agent.lane end
+		ui.cursor[agent.lane] = agent.pane
+	end
+	return true
+end
+
+-- Do not let an early, empty Past store erase the saved historical cursor:
+-- wait while its directory is missing and no finished look of this run has
+-- covered it (`covered(dir)`, `covered(nil)` for any). The store leaves out a
+-- directory with no sessions, so a covered missing directory is definitive.
+function ViewState.wait_past(state: State, ui: any, past: any, covered: (string?) -> boolean): boolean
+	if state.cursor_file == nil then return false end
+	if ui.cursor_file == state.cursor_file then
+		local cwd = state.cursor_cwd
+		if cwd ~= nil and past[cwd] == nil and not covered(cwd) then return true end
+		if cwd == nil and next(past) == nil and not covered(nil) then return true end
+	end
+	state.cursor_file, state.cursor_cwd = nil, nil
+	return false
+end
+
+function ViewState.sessions(sheet: any, past: any): boolean
+	local sessions = if past ~= nil then past[sheet.cwd] else nil
+	if sessions == nil then return false end
+	if sheet.restore_file ~= nil then
+		for i, session in sessions do
+			if session.file == sheet.restore_file then sheet.sel = i; break end
+		end
+		sheet.restore_file = nil
+	end
+	return true
+end
+
+-- Run a guarded restore with the last reveal, never in an earlier frame that
+-- the phone could coalesce away. New input still cancels it before this point.
+function ViewState.frame_focus(frame: any): string?
+	if #frame.reveals > 0 then return nil end
+	local restore: (() -> ())? = frame.restore
+	frame.restore = nil
+	if restore ~= nil then restore() end
+	local focus = frame.focus
+	frame.focus = nil
+	return focus
+end
+
+-- A focus restore may run only after the current view contains its field.
+-- Never send a path from an old lane/layout, nor steal focus after new input.
+local function has_path(view: any, path: string): boolean
+	local parts = string.split(path, ".")
+	local node = view[parts[1]]
+	for i = 2, #parts do
+		local found = nil
+		for index, child in (if node ~= nil then node.c or {} else {}) do
+			local key = if child.p ~= nil and child.p.key ~= nil then tostring(child.p.key) else tostring(index - 1)
+			if key == parts[i] then found = child; break end
+		end
+		node = found
+		if node == nil then return false end
+	end
+	return node ~= nil
+end
+
+function ViewState.cancel(state: State)
+	if not state.pending then return end
+	state.pending, state.scheduled = false, false
+	state.generation += 1
+end
+
+function ViewState.layout(ui: any, cols: number, rows: number): string
+	local sheet = ui.sheet
+	return table.concat({ ui.view, ui.lane, tostring(ui.open), tostring(ui.editing), tostring(ui.search_open),
+		if sheet ~= nil then sheet.kind .. ":" .. tostring(sheet.sel) .. ":" .. tostring(sheet.field) else "",
+		tostring(cols), tostring(rows) }, "|")
+end
+
+function ViewState.rendered(state: State, view: any, ready: boolean, layout: string, focus: string?, schedule: any, send: any)
+	if not state.pending then return end
+	layout ..= "|" .. tostring(focus)
+	if state.layout ~= layout then
+		state.layout = layout
+		state.generation += 1
+		state.scheduled = false
+	end
+	if not ready or (focus ~= nil and not has_path(view, focus)) then
+		if state.scheduled then
+			state.generation += 1
+			state.scheduled = false
+		end
+		return
+	end
+	if state.scheduled then return end
+	if focus == nil then ViewState.cancel(state); return end
+	local generation = state.generation
+	state.scheduled = true
+	schedule(function()
+		if not state.pending or state.generation ~= generation then return end
+		ViewState.cancel(state)
+		send(focus)
+	end)
+end
+
+return ViewState

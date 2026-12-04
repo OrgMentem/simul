@@ -1,0 +1,25 @@
+#!/bin/bash
+# How often the new-agent form's order put the project you picked in its
+# first cards, from the picks Simul records (lib/new_picks.luau): one row
+# per way the list was used, then all picks from the list.
+#   tools/new-picks [FILE] [DAYS]   FILE defaults to the live plugin's data
+set -euo pipefail
+file=${1:-"$HOME/Library/Application Support/Tern/plugin-data/simul/new-agent-picks.jsonl"}
+days=${2:-0}
+if [ ! -s "$file" ]; then
+	echo "No picks yet: $file" >&2
+	exit 1
+fi
+jq -s -r --argjson days "$days" '
+	(now - $days * 86400) as $since
+	| map(select($days == 0 or .at >= $since))
+	| def rate($n; $k): if $n == 0 then "-" else "\((100 * $k / $n) | round)%" end;
+	def row($name; $p): ($p | map(select(.rank != null))) as $r
+		| [$name, ($p | length), ($r | length),
+			rate($r | length; $r | map(select(.rank == 1)) | length),
+			rate($r | length; $r | map(select(.rank <= 3)) | length),
+			rate($r | length; $r | map(select(.rank <= 6)) | length)] | @tsv;
+	(["how", "starts", "ranked", "first", "top 3", "top 6"] | @tsv),
+	(group_by(.how)[] | row(.[0].how; .)),
+	row("list+named+message"; map(select(.how == "list" or .how == "named" or .how == "message")))
+' "$file" | column -t -s $'\t'

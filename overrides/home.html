@@ -1,0 +1,39 @@
+{% extends "main.html" %}
+
+{% block tabs %}
+  {{ super() }}
+  <section class="mdx-hero" aria-labelledby="mdx-hero-title">
+    <div class="mdx-hero__inner md-grid md-typeset">
+      <div class="mdx-hero__copy">
+        <h1 id="mdx-hero-title">See which coding agent needs you next</h1>
+        <p>
+          Simul is a Tern plugin that works with omp, Claude Code, Codex, Copilot and other coding agents in Tern.
+          Reply in Simul or jump to the agent's pane.
+        </p>
+        <div class="mdx-hero__actions">
+          <a href="{{ 'install/' | url }}" class="md-button md-button--primary">Install</a>
+          <a href="{{ 'guide/basics/' | url }}" class="md-button">Get started</a>
+        </div>
+      </div>
+      <a class="mdx-hero__art" href="{{ 'assets/screenshots/roster-overview.webp' | url }}">
+        <img
+          class="mdx-hero__image"
+          src="{{ 'assets/screenshots/roster-overview.webp' | url }}"
+          alt="In Needs you, the selected card asks for feedback on a change to the inbox rules. Two more cards show a failed index build and a finished changelog turn. Working shows a redesign in progress. Idle lists two agents."
+          width="1440"
+          height="438"
+        >
+        <span class="mdx-hero__art-label">Open the screenshot at full size</span>
+      </a>
+    </div>
+  </section>
+{% endblock %}
+
+{# The hero supplies the h1, so skip the theme's fallback heading. #}
+{% block content %}
+  {{ page.content }}
+{% endblock %}
+
+{% block htmltitle %}
+  <title>{{ config.site_name }} — see which coding agent needs you next</title>
+{% endblock %}

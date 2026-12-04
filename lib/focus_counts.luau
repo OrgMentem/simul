@@ -1,0 +1,64 @@
+--!strict
+-- Panel data only. Count the roster's raw (possibly merged) agent list,
+-- independently of search and engagement. No file reads, writes or UI nodes.
+local C = require("./contracts")
+local Model = require("./model")
+local Counts = {}
+
+export type Row = {
+	name: string, in_view: boolean, agents: number, need: number,
+	hidden: number, hidden_need: number, once_need: number,
+	projects: { { name: string, color: number } },
+}
+export type State = {
+	hidden: number, need: number, hidden_agents: { C.Agent }, needs_agents: { C.Agent },
+	spheres: { Row }, other: Row,
+}
+
+local function row(name: string, view: { string }?): Row
+	return { name = name, in_view = view == nil or name == "" or table.find(view, name) ~= nil,
+		agents = 0, need = 0, hidden = 0, hidden_need = 0, once_need = 0, projects = {} }
+end
+
+-- Search.refresh calls this only with an enabled, resolved roster view.
+function Counts.build(roster: any, now: number, repos: { C.LayerRepo }?): State
+	local list, focus, cache = roster.list, roster.focus_view, roster.focus_folders
+	local view = focus.spheres
+	local out: State = { hidden = 0, need = 0, hidden_agents = {}, needs_agents = {}, spheres = {}, other = row("", view) }
+	local by: { [string]: Row } = {}
+	for _, sphere in cache.reg.spheres do
+		local entry = row(sphere.name, view)
+		by[sphere.name] = entry
+		table.insert(out.spheres, entry)
+	end
+	for _, agent in list.agents do
+		local hidden = not C.in_view(agent.spheres, view)
+		-- A crew counts once, by its lead's display sphere.
+		local need = agent.lane == "needs" and not agent.hidden_in_crew
+		local name = if agent.spheres ~= nil then agent.spheres[1] else nil
+		local entry = (if name ~= nil then by[name] else nil) or out.other
+		entry.agents += 1
+		if need then entry.need += 1 end
+		if hidden then
+			entry.hidden += 1
+			if need then entry.hidden_need += 1 end
+		end
+		if hidden then
+			out.hidden += 1
+			table.insert(out.hidden_agents, agent)
+			if need then
+				out.need += 1
+				table.insert(out.needs_agents, agent)
+				entry.once_need += 1
+			end
+		end
+	end
+	for _, project in Model.projects(list, now, repos) do
+		local name = Model.project_sphere(project, cache.folders)
+		local entry = (if name ~= nil then by[name] else nil) or out.other
+		table.insert(entry.projects, { name = project.name, color = project.color })
+	end
+	return out
+end
+
+return Counts

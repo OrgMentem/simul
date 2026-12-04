@@ -1,0 +1,748 @@
+--!strict
+-- Ordered-tree changes and their Undo steps. Undo acts on the latest tree.
+local J = require("./ojson")
+local Spheres = require("./spheres")
+
+local Edits = {}
+
+type ListMode = "off" | "deny" | "allow"
+export type Op =
+	{ kind: "place", root: string, primary: string?, to: string? }
+	| { kind: "auto", root: string, primary: string? }
+	| { kind: "auto_add", sphere: string, add: Spheres.AutoAdd }
+	| { kind: "auto_remove", sphere: string, add: Spheres.AutoAdd }
+	| { kind: "create", name: string, at: number? }
+	| { kind: "delete", name: string }
+	| { kind: "rename", from: string, to: string }
+	| { kind: "folder", sphere: string, path: string? }
+	| { kind: "also_use", sphere: string, other: string, on: boolean }
+	| { kind: "list", sphere: string, list: string, mode: ListMode }
+	| { kind: "order", name: string, target: string, seen: { string } }
+	| Restore
+	| Batch
+type Batch = { kind: "batch", ops: { Op } }
+type ResolvePath = (string) -> string?
+type Restore = { kind: "restore", run: (tree: any, home: string, resolve: ResolvePath?) -> (Op?, string?) }
+
+local function restore(run: (any, string, ResolvePath?) -> (Op?, string?)): Restore
+	return { kind = "restore", run = run }
+end
+
+local changed = "The spheres file changed. Open Edit spheres again."
+local function missing(name: string): string
+	return "No sphere is called " .. name .. "."
+end
+
+local function check_name(name: string): string?
+	if string.lower(name) == "other" then return "Other is not a sphere name." end
+	if not Spheres.valid_name(name) then
+		return "Use 1 to 32 lowercase letters, numbers, hyphens or underscores. Start with a letter or number."
+	end
+	return nil
+end
+
+local function taken(name: string): string
+	return "A sphere has the name " .. name .. "."
+end
+
+function Edits.name_error(name: string, reg: Spheres.SpheresFile): string?
+	local err = check_name(name)
+	if err then return err end
+	for _, sphere in reg.spheres do
+		if sphere.name == name then return taken(name) end
+	end
+	return nil
+end
+
+function Edits.proposal(text: string, reg: Spheres.SpheresFile): string?
+	if not string.find(text, "[a-zA-Z0-9]") then return nil end
+	local name = Spheres.name_for(text)
+	return if Edits.name_error(name, reg) == nil then name else nil
+end
+
+local function short_path(path: string, home: string): string
+	local short = Spheres.short(path, home)
+	return if short == "~" then "~/" else short
+end
+
+function Edits.key(root: string, primary: string?, home: string): string
+	local path = primary or root
+	return short_path(Spheres.norm(path, home) or path, home)
+end
+
+-- The key's old index distinguishes an absent field from an explicit null
+-- and restores the order of fields which an edit removes.
+type Slot = { key: string, value: any, at: number? }
+local function slot(obj: any, key: string): Slot
+	local value = J.get(obj, key)
+	return { key = key, value = value, at = if value ~= nil then table.find(obj.keys, key) else nil }
+end
+
+local function put(obj: any, entry: Slot)
+	if entry.value == nil then
+		J.del(obj, entry.key)
+		return
+	end
+	J.set(obj, entry.key, entry.value)
+	if entry.at then
+		local keys = obj.keys
+		local at = table.find(keys, entry.key) :: number
+		local to = math.min(entry.at, #keys)
+		if at ~= to then table.insert(keys, to, table.remove(keys, at)) end
+	end
+end
+
+local function put_all(obj: any, entries: { Slot }, copy: boolean?)
+	-- Delete first. Then the old indices can place the surviving keys.
+	for _, entry in entries do
+		if entry.value == nil or entry.at ~= nil then put(obj, { key = entry.key, value = nil }) end
+	end
+	for _, entry in entries do
+		if entry.value ~= nil then
+			put(obj, if copy then { key = entry.key, value = J.copy(entry.value), at = entry.at } else entry)
+		end
+	end
+end
+
+local function sort_slots(entries: { Slot }): { Slot }
+	table.sort(entries, function(a: Slot, b: Slot) return (a.at or 0) < (b.at or 0) end)
+	return entries
+end
+
+local function editor(tree: any): any
+	return J.get(J.get(tree, "editors"), Spheres.EDITOR)
+end
+
+local function same(a: any, b: any): boolean
+	if a == b then return true end
+	if type(a) ~= "table" or type(b) ~= "table" or a.t ~= b.t then return false end
+	if J.is_obj(a) then
+		if #a.keys ~= #b.keys then return false end
+		for i, key in a.keys do
+			if key ~= b.keys[i] or not same(J.get(a, key), J.get(b, key)) then return false end
+		end
+		return true
+	elseif J.is_arr(a) then
+		if #a.items ~= #b.items then return false end
+		for i, item in a.items do
+			if not same(item, b.items[i]) then return false end
+		end
+		return true
+	end
+	return J.is_num(a) and a.raw == b.raw
+end
+
+-- A field change is local to a sphere or editor. Refuse to overwrite a
+-- newer value in that field, but keep other fields from the latest file.
+type Locate = (tree: any) -> any
+type Check = (tree: any, obj: any, slots: { Slot }) -> boolean
+type Fields = { locate: Locate, before: { Slot }, after: { Slot }, check: Check? }
+local function field_undo(groups: { Fields }): Op
+	return restore(function(tree)
+		local objects = {}
+		for i, group in groups do
+			local obj = group.locate(tree)
+			if not J.is_obj(obj) or (group.check and not group.check(tree, obj, group.before)) then return nil, changed end
+			for _, entry in group.after do
+				if not same(J.get(obj, entry.key), entry.value) then return nil, changed end
+			end
+			objects[i] = obj
+		end
+		local inverse: { Fields } = {}
+		for i, group in groups do
+			local obj = objects[i]
+			local before, after = {}, {}
+			for j, entry in group.before do before[j] = slot(obj, entry.key) end
+			put_all(obj, group.before, true)
+			for j, entry in group.before do
+				after[j] = slot(obj, entry.key)
+				after[j].value = J.copy(after[j].value)
+			end
+			inverse[i] = { locate = group.locate, before = sort_slots(before), after = after, check = group.check }
+		end
+		return field_undo(inverse), nil
+	end)
+end
+
+local function sphere_at(name: string): Locate
+	return function(tree) return (Spheres.find(tree, name)) end
+end
+
+local function fields(node: any, locate: Locate, entries: { Slot }, check: Check?): Fields
+	local before, after = {}, {}
+	for i, entry in entries do before[i] = slot(node, entry.key) end
+	put_all(node, entries)
+	for i, entry in entries do
+		after[i] = slot(node, entry.key)
+		after[i].value = J.copy(after[i].value)
+	end
+	return { locate = locate, before = sort_slots(before), after = after, check = check }
+end
+
+local function members(node: any, field: string): { any }
+	local arr = J.get(node, field)
+	return if J.is_arr(arr) then arr.items else {}
+end
+
+local function placement_path(key: string, home: string, resolve: ResolvePath?): string?
+	local normal = Spheres.norm(key, home)
+	return if normal and resolve then resolve(normal) else normal
+end
+
+local checking_path = "A placement path is still unresolved. Try again after the path check."
+
+local function placement_slots(placements: any, active: string, primary: string?, home: string, resolve: ResolvePath?): ({ Slot }, boolean)
+	local out: { Slot } = {}
+	local unknown = false
+	if J.is_obj(placements) then
+		for at, key in placements.keys do
+			local path = placement_path(key, home, resolve)
+			if path and (path == active or path == primary) then
+				table.insert(out, { key = key, value = J.get(placements, key), at = at })
+			elseif path == nil and resolve then unknown = true end
+		end
+	end
+	return out, unknown
+end
+
+local function placements_edit(tree: any, active: string, primary: string?, home: string, before: { Slot }, to: { Slot }, clear: Slot?): Op
+	local obj = J.get(tree, "placements")
+	local parent = if not J.is_obj(obj) then slot(tree, "placements") else nil
+	local target = before[1] and before[1].value
+	local had_target = type(target) == "string" and Spheres.find(tree, target) ~= nil
+	if not J.is_obj(obj) then
+		obj = J.obj()
+		J.set(tree, "placements", obj)
+	end
+	for _, entry in before do
+		local keep = false
+		for _, next_entry in to do
+			if next_entry.key == entry.key then keep = true; break end
+		end
+		if not keep then J.del(obj, entry.key) end
+	end
+	put_all(obj, to)
+	if clear and #obj.keys == 0 then put(tree, clear) end
+	local has_parent = J.is_obj(J.get(tree, "placements"))
+	local expected_parent = if not has_parent then J.copy(J.get(tree, "placements")) else nil
+	return restore(function(latest, latest_home, resolve)
+		local live = J.get(latest, "placements")
+		if (has_parent and not J.is_obj(live)) or (not has_parent and not same(live, expected_parent)) then return nil, changed end
+		local current, unknown = placement_slots(live, active, primary, latest_home, resolve)
+		for _, entry in before do
+			local path = placement_path(entry.key, latest_home, resolve)
+			if path == nil then unknown = true
+			elseif path ~= active and path ~= primary then return nil, changed end
+		end
+		if unknown then return nil, checking_path end
+		if #current ~= #to then return nil, changed end
+		for i, entry in current do
+			if entry.key ~= to[i].key or not same(entry.value, to[i].value) then return nil, changed end
+		end
+		if had_target and Spheres.find(latest, target) == nil then return nil, missing(target) end
+		return placements_edit(latest, active, primary, latest_home, current, before, parent), nil
+	end)
+end
+
+
+local function add_node(kind: string, value: string): any
+	local node = J.obj()
+	J.set(node, "kind", kind)
+	J.set(node, "value", value)
+	return node
+end
+
+local function array_value(values: { any }): any
+	return if #values > 0 then J.arr(values) else nil
+end
+
+local function array_edit(node: any, key: string, name: string, on: boolean): Slot?
+	local values = members(node, key)
+	local at = table.find(values, name)
+	if on == (at ~= nil) then return nil end
+	local out = {}
+	for _, value in values do
+		if value ~= name then table.insert(out, value) end
+	end
+	if on then table.insert(out, name) end
+	return { key = key, value = array_value(out) }
+end
+
+local function clone_obj(obj: any): any
+	return { t = "o", keys = table.clone(obj.keys), map = table.clone(obj.map) }
+end
+
+local function editor_slots(tree: any, name: string): { Slot }
+	local obj = editor(tree)
+	local out = { slot(obj, "pattern-kept:" .. name), slot(obj, "repos:" .. name) }
+	if J.get(obj, "last") == name then table.insert(out, slot(obj, "last")) end
+	return sort_slots(out)
+end
+
+-- Guard all inbound references. Undo must not remove a new reference.
+type References = { placements: { [string]: string }, uses: { [string]: any } }
+local function references(tree: any, from: string, to: string?): References?
+	local out: References = { placements = {}, uses = {} }
+	local placements = J.get(tree, "placements")
+	if J.is_obj(placements) then
+		for _, key in placements.keys do
+			local value = J.get(placements, key)
+			if value == from or (to ~= nil and value == to) then out.placements[key] = value end
+		end
+	end
+	for _, node in members(tree, "spheres") do
+		local uses = members(node, "also_use")
+		if table.find(uses, from) or (to ~= nil and table.find(uses, to)) then
+			local name = J.get(node, "name")
+			if type(name) ~= "string" or Spheres.find(tree, name) ~= node or out.uses[name] ~= nil then return nil end
+			out.uses[name] = J.copy(J.get(node, "also_use"))
+		end
+	end
+	return out
+end
+
+local function same_refs(a: References?, b: References): boolean
+	if a == nil then return false end
+	for key, value in a.placements do if b.placements[key] ~= value then return false end end
+	for key, value in b.placements do if a.placements[key] ~= value then return false end end
+	for key, value in a.uses do if not same(b.uses[key], value) then return false end end
+	for key, value in b.uses do if not same(a.uses[key], value) then return false end end
+	return true
+end
+
+local function has_twin(tree: any, name: string): boolean
+	local _, at = Spheres.find(tree, name)
+	local nodes = members(tree, "spheres")
+	for i = (at or #nodes) + 1, #nodes do
+		if J.get(nodes[i], "name") == name then return true end
+	end
+	return false
+end
+
+local function rename(tree: any, from: string, to: string, repair_from: Slot?, repair_keys: { Slot }?, repair_refs: References?): (Op?, string?)
+	local node = Spheres.find(tree, from)
+	if node == nil then return nil, missing(from) end
+	if from == to then return nil, nil end
+	if has_twin(tree, from) then return nil, changed end
+	local refs = references(tree, from, to)
+	if refs == nil then return nil, changed end
+	local was_from = slot(node, "from")
+	local keys = editor_slots(tree, from)
+	local mine = editor(tree)
+	for _, entry in editor_slots(tree, to) do
+		if entry.key ~= "last" then table.insert(keys, entry) end
+	end
+	if repair_keys then
+		for _, entry in repair_keys do
+			if entry.key == "last" and J.get(mine, "last") ~= from then table.insert(keys, slot(mine, "last")) end
+		end
+	end
+	local err = Spheres.rename(tree, from, to)
+	if err then return nil, err end
+	if J.get(mine, "last") == from then J.set(mine, "last", to) end
+	if repair_from then put(node, repair_from) end
+	if repair_keys and J.is_obj(mine) then put_all(mine, repair_keys, true) end
+	if repair_refs then
+		local placements = J.get(tree, "placements")
+		for key, value in repair_refs.placements do J.set(placements, key, value) end
+		for name, uses in repair_refs.uses do J.set(Spheres.find(tree, name), "also_use", J.copy(uses)) end
+	end
+	local expected_from = J.copy(J.get(node, "from"))
+	local expected_refs = assert(references(tree, from, to))
+	local expected_keys = {}
+	for i, entry in keys do
+		local expected = slot(mine, entry.key)
+		expected.value = J.copy(expected.value)
+		expected_keys[i] = expected
+	end
+	return restore(function(latest)
+		local current = Spheres.find(latest, to)
+		if current == nil then return nil, missing(to) end
+		if not same(J.get(current, "from"), expected_from) or not same_refs(references(latest, from, to), expected_refs) then
+			return nil, changed
+		end
+		for _, entry in expected_keys do
+			if not same(J.get(editor(latest), entry.key), entry.value) then return nil, changed end
+		end
+		return rename(latest, to, from, was_from, sort_slots(keys), refs)
+	end), nil
+end
+
+local function folder_holders(tree: any, folder: string, home: string): { [string]: boolean }
+	local holders: { [string]: boolean } = {}
+	local path = Spheres.norm(folder, home)
+	if path == nil then return holders end
+	for _, node in members(tree, "spheres") do
+		local name, raw = J.get(node, "name"), J.get(node, "projects_folder")
+		if Spheres.valid_name(name) and raw ~= "~" and Spheres.norm(raw, home) == path then
+			holders[name] = true
+		end
+	end
+	return holders
+end
+
+function Edits.valid_remote_pattern(pattern: string): boolean
+	return string.match(pattern, "^[^/@:%s%z\\*]+/[^/%s%z\\*]+/%*$") ~= nil
+end
+
+local function delete(tree: any, name: string, home: string, resolve: ResolvePath?): (Op?, string?)
+	-- Spheres.remove records the inbound references, but not the order of
+	-- their object keys or the editor's private keys.
+	if has_twin(tree, name) then return nil, changed end
+	local before = references(tree, name)
+	if before == nil then return nil, changed end
+	for source in before.uses do
+		if has_twin(tree, source) then return nil, changed end
+	end
+	local keys = editor_slots(tree, name)
+	local placements = J.get(tree, "placements")
+	local positions: { Slot } = {}
+	local paths: { [string]: boolean } = {}
+	local targets: { [string]: string } = {}
+	if J.is_obj(placements) then
+		for at, key in placements.keys do
+			if J.get(placements, key) == name then
+				table.insert(positions, { key = key, value = name, at = at })
+				local path = placement_path(key, home, resolve)
+				if path then paths[path], targets[key] = true, path
+				elseif resolve then return nil, checking_path end
+			end
+		end
+	end
+	-- Another spelling of a removed key can take its place while it is absent.
+	local function aliases(obj: any, base: string, map: ResolvePath?): { Slot }?
+		local out = {}
+		if not J.is_obj(obj) then return out end
+		for _, key in obj.keys do
+			local value = J.get(obj, key)
+			local path = placement_path(key, base, map)
+			if path == nil and map then return nil end
+			if value ~= name and path and paths[path] then
+				table.insert(out, { key = key, value = value })
+			end
+		end
+		return out
+	end
+	local expected_aliases = if next(paths) ~= nil then aliases(placements, home, resolve) else {}
+	if not expected_aliases then return nil, checking_path end
+	for _, entry in expected_aliases do entry.value = J.copy(entry.value) end
+	local function aliases_match(obj: any, base: string, current_resolve: ResolvePath?): boolean
+		if next(paths) == nil then return true end
+		local match = true
+		for key, expected in targets do
+			if placement_path(key, base, current_resolve) ~= expected then match = false end
+		end
+		local live = aliases(obj, base, current_resolve)
+		if not match or not live or #live ~= #expected_aliases then return false end
+		for i, entry in live do
+			if entry.key ~= expected_aliases[i].key or not same(entry.value, expected_aliases[i].value) then return false end
+		end
+		return true
+	end
+	local dependencies = {}
+	for _, target in members(Spheres.find(tree, name), "also_use") do
+		if type(target) == "string" and target ~= name and Spheres.find(tree, target) ~= nil then
+			table.insert(dependencies, target)
+		end
+	end
+	local self_use = before.uses[name]
+	local node, at, refs = Spheres.remove(tree, name)
+	if node == nil or refs == nil then return nil, missing(name) end
+	if self_use then J.set(node, "also_use", J.copy(self_use)) end
+	if J.get(editor(tree), "last") == name then J.del(editor(tree), "last") end
+	local folder = J.get(node, "projects_folder")
+	local expected_holders = if type(folder) == "string" then folder_holders(tree, folder, home) else nil
+	return restore(function(latest, latest_home, current_resolve)
+		local post = references(latest, name)
+		if post == nil or next(post.placements) ~= nil or next(post.uses) ~= nil then return nil, changed end
+		if expected_holders and type(folder) == "string" then
+			local holders = folder_holders(latest, folder, latest_home)
+			for holder in holders do
+				if not expected_holders[holder] then return nil, changed end
+			end
+			for holder in expected_holders do
+				if not holders[holder] then return nil, changed end
+			end
+		end
+		local mine = editor(latest)
+		for _, entry in keys do
+			if J.get(mine, entry.key) ~= nil or (entry.value ~= nil and not J.is_obj(mine)) then return nil, changed end
+		end
+		local current = J.get(latest, "placements")
+		if not aliases_match(current, latest_home, current_resolve) then return nil, changed end
+		for _, target in dependencies do
+			if Spheres.find(latest, target) == nil then return nil, missing(target) end
+		end
+		if #positions > 0 then
+			if not J.is_obj(current) then return nil, changed end
+			for _, entry in positions do
+				if J.get(current, entry.key) ~= nil then return nil, changed end
+			end
+		end
+		local uses = {}
+		for i, ref in refs.uses do
+			local source_name = J.get(ref.source, "name")
+			local original = Spheres.find(latest, source_name)
+			if original == nil or has_twin(latest, source_name) or not same(J.get(original, "also_use"), ref.remaining) then
+				return nil, changed
+			end
+			-- Check the exact bundle list, but keep unrelated changes to this row.
+			local source = clone_obj(original)
+			J.del(source, "also_use")
+			local adjusted = table.clone(ref)
+			adjusted.source = source
+			uses[i] = adjusted
+		end
+		local err, skipped = Spheres.insert(latest, J.copy(node), at, { placements = refs.placements, uses = uses })
+		if err then return nil, err end
+		-- Each source is unique and holds the exact expected list.
+		assert(skipped == 0)
+		if #positions > 0 then put_all(current, positions) end
+		if J.is_obj(mine) then put_all(mine, keys, true) end
+		local expected = node
+		return restore(function(again, again_home, again_resolve)
+			if not same(Spheres.find(again, name), expected) or not same_refs(references(again, name), before)
+				or not aliases_match(J.get(again, "placements"), again_home, again_resolve) then
+				return nil, changed
+			end
+			for _, entry in keys do
+				if not same(J.get(editor(again), entry.key), entry.value) then return nil, changed end
+			end
+			return delete(again, name, again_home, again_resolve)
+		end), nil
+	end), nil
+end
+
+local function sphere_order(tree: any): { string }
+	local names, seen = {}, {}
+	for _, node in members(tree, "spheres") do
+		local name = J.get(node, "name")
+		if Spheres.valid_name(name) and not seen[name] then
+			seen[name] = true
+			table.insert(names, name)
+		end
+	end
+	return names
+end
+
+local function order_undo(name: string, from: number, to: number, seen: { string }): Op
+	return restore(function(tree)
+		local order = sphere_order(tree)
+		local node, at = Spheres.find(tree, name)
+		local nodes = J.get(tree, "spheres").items
+		if #order ~= #seen or table.concat(order, "\n") ~= table.concat(seen, "\n") or at ~= from or to > #nodes then
+			return nil, changed
+		end
+		for i = from + 1, to do
+			if J.get(nodes[i], "name") == name then return nil, changed end
+		end
+		table.remove(nodes, from)
+		table.insert(nodes, to, node)
+		return order_undo(name, to, from, sphere_order(tree)), nil
+	end)
+end
+
+local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?): (Op?, string?)
+	if op.kind == "restore" then return op.run(tree, home, resolve) end
+	if op.kind == "batch" then
+		local inverses: { Op } = {}
+		for _, step in op.ops do
+			local inverse, err = apply(tree, step, home, resolve)
+			if err then return nil, err end
+			if inverse then table.insert(inverses, inverse) end
+		end
+		if #inverses == 0 then return nil, nil end
+		for i = 1, math.floor(#inverses / 2) do
+			local j = #inverses - i + 1
+			inverses[i], inverses[j] = inverses[j], inverses[i]
+		end
+		local batch: Op = { kind = "batch", ops = inverses }
+		return batch, nil
+	end
+	if op.kind == "place" or op.kind == "auto" then
+		local active = Spheres.norm(op.root, home)
+		local primary = if op.primary then Spheres.norm(op.primary, home) else nil
+		if active == nil or (op.primary ~= nil and primary == nil) then
+			return nil, "Use an absolute or ~/ project path."
+		end
+		local existing, unknown = placement_slots(J.get(tree, "placements"), active, primary, home, resolve)
+		if unknown then return nil, checking_path end
+		for i = 2, #existing do
+			if not same(existing[1].value, existing[i].value) then
+				return nil, "The checkout and its primary have conflicting placements."
+			end
+		end
+		local to: { Slot } = {}
+		if op.kind == "place" then
+			if op.to and Spheres.find(tree, op.to) == nil then return nil, missing(op.to) end
+			local value = op.to or J.null
+			if #existing == 0 then
+				to[1] = { key = Edits.key(active, primary, home), value = value }
+			else
+				local bare_home, home_index = false, nil
+				for _, entry in existing do
+					if entry.key == "~" then
+						bare_home, home_index = true, entry.at
+					else
+						table.insert(to, { key = entry.key, value = value })
+					end
+				end
+				if #to == 0 then to[1] = { key = "~/", value = value, at = home_index } end
+				if not bare_home and same(existing[1].value, value) then return nil, nil end
+			end
+		elseif #existing == 0 then
+			return nil, nil
+		end
+		return placements_edit(tree, active, primary, home, existing, to), nil
+	end
+	if op.kind == "create" then
+		local err = check_name(op.name)
+		if err then return nil, err end
+		if Spheres.find(tree, op.name) ~= nil then return nil, taken(op.name) end
+		local entry = J.obj()
+		local name = op.name
+		local refs = references(tree, name)
+		if refs == nil then return nil, changed end
+		J.set(entry, "name", op.name)
+		err = Spheres.insert(tree, entry, op.at)
+		if err then return nil, err end
+		local expected = J.copy(entry)
+		return restore(function(latest)
+			local current, at = Spheres.find(latest, name)
+			if at == nil or has_twin(latest, name) or not same(current, expected) or not same_refs(references(latest, name), refs) then
+				return nil, changed
+			end
+			table.remove(J.get(latest, "spheres").items, at)
+			local redo: Op = { kind = "create", name = name, at = at }
+			return redo, nil
+		end), nil
+	end
+	if op.kind == "delete" then return delete(tree, op.name, home, resolve) end
+	if op.kind == "rename" then
+		local err = check_name(op.to)
+		if err then return nil, err end
+		return rename(tree, op.from, op.to)
+	end
+	if op.kind == "order" then
+		local name, target = op.name, op.target
+		local _, from = Spheres.find(tree, name)
+		if from == nil then return nil, missing(name) end
+		local _, to = Spheres.find(tree, target)
+		if to == nil then return nil, missing(target) end
+		if name == target then
+			return nil, if table.concat(sphere_order(tree), "\n") == table.concat(op.seen, "\n") then nil else changed
+		end
+		if not Spheres.place(tree, name, target, op.seen) then return nil, changed end
+		return order_undo(name, to, from, sphere_order(tree)), nil
+	end
+
+	local name = op.sphere
+	local node = Spheres.find(tree, name)
+	if node == nil then return nil, missing(name) end
+	local locate = sphere_at(name)
+	if op.kind == "folder" then
+		local before = slot(node, "projects_folder")
+		local mine = editor(tree)
+		local kept = slot(mine, "pattern-kept:" .. name)
+		if op.path ~= nil then
+			local normal = Spheres.norm(op.path, home)
+			if normal == nil then return nil, "Use an absolute or ~/ projects folder." end
+			if before.value ~= "~" and normal == Spheres.norm(before.value, home) then return nil, nil end
+			local err = Spheres.set_projects_folder(tree, name, op.path, home)
+			if err then return nil, err end
+		else
+			if before.value == nil or before.value == J.null then return nil, nil end
+			J.del(node, "projects_folder")
+			if kept.value ~= nil then J.del(mine, kept.key) end
+		end
+		local groups: { Fields } = { {
+			locate = locate, before = { before }, after = { slot(node, before.key) },
+			check = function(latest, current, previous)
+				local path = previous[1].value
+				if type(path) ~= "string" then return true end
+				local holder = Spheres.find_projects_folder(latest, path, home)
+				return holder == nil or holder == current
+			end,
+		} }
+		if kept.value ~= J.get(mine, kept.key) then
+			table.insert(groups, { locate = editor, before = { kept }, after = { slot(mine, kept.key) } })
+		end
+		return field_undo(groups), nil
+	end
+	if op.kind == "auto_add" or op.kind == "auto_remove" then
+		local add = op.add
+		local input = add.value
+		if op.kind == "auto_add" then
+			if add.kind == "remote" and not Edits.valid_remote_pattern(input) then
+				return nil, "Invalid auto-add: " .. add.value
+			end
+			if add.kind == "folder" and input == "~" then input = "~/" end
+		end
+		local value = Spheres.auto_add_value(add.kind, input, home)
+		if not value then return nil, "Invalid auto-add: " .. add.value end
+		local values, found = {}, false
+		for _, entry in members(node, "auto_adds") do
+			if J.get(entry, "kind") == add.kind and Spheres.auto_add_value(add.kind, J.get(entry, "value"), home) == value then
+				found = true
+			else
+				table.insert(values, entry)
+			end
+		end
+		if op.kind == "auto_add" then
+			if found then return nil, nil end
+			table.insert(values, add_node(add.kind, if add.kind == "folder" then short_path(value, home) else value))
+		elseif not found then
+			return nil, nil
+		end
+		return field_undo({ fields(node, locate, { { key = "auto_adds", value = array_value(values) } }) }), nil
+	end
+	if op.kind == "also_use" then
+		if Spheres.find(tree, op.other) == nil then return nil, missing(op.other) end
+		if name == op.other then return nil, "Choose another sphere." end
+		local entry = array_edit(node, "also_use", op.other, op.on)
+		if not entry then return nil, nil end
+		return field_undo({ fields(node, locate, { entry }, function(latest, _, previous)
+			local uses = previous[1].value
+			return not J.is_arr(uses) or table.find(uses.items, op.other) == nil or Spheres.find(latest, op.other) ~= nil
+		end) }), nil
+	end
+	local list = J.get(J.get(tree, "lists"), op.list)
+	if not J.is_obj(list) then return nil, "No list is called " .. op.list .. "." end
+	if op.mode == "allow" and J.get(list, "restricted") ~= true then return nil, "Allow needs a restricted list." end
+	local deny = array_edit(node, "deny", op.list, op.mode == "deny")
+	local allow = array_edit(node, "allow", op.list, op.mode == "allow")
+	local entries = {}
+	if deny then table.insert(entries, deny) end
+	if allow then table.insert(entries, allow) end
+	if #entries == 0 then return nil, nil end
+	local list_name, mode = op.list, op.mode
+	local guard_deny, guard_allow = deny == nil, allow == nil
+	return field_undo({ fields(node, locate, entries, function(latest, current, previous)
+		-- Undo also guards this list on the side the edit did not write.
+		if guard_deny and (table.find(members(current, "deny"), list_name) ~= nil) ~= (mode == "deny") then return false end
+		if guard_allow and (table.find(members(current, "allow"), list_name) ~= nil) ~= (mode == "allow") then return false end
+		local live = J.get(J.get(latest, "lists"), list_name)
+		if not J.is_obj(live) then return false end
+		for _, item in previous do
+			if item.key == "allow" and J.is_arr(item.value) and table.find(item.value.items, list_name) then
+				return J.get(live, "restricted") == true
+			end
+		end
+		return true
+	end) }), nil
+end
+
+-- Use a working tree for a batch. A late refusal cannot leave its earlier
+-- steps applied. Single edits validate their own scope before writing.
+-- A placement caller that supplies a resolver gives the active and primary
+-- roots in resolved form. Resolve file keys to that same form before editing.
+function Edits.apply(tree: any, op: Op, home: string, resolve: ResolvePath?): (Op?, string?)
+	if op.kind ~= "batch" then return apply(tree, op, home, resolve) end
+	local pending = J.copy(tree)
+	local inverse, err = apply(pending, op, home, resolve)
+	if inverse and same(tree, pending) then return nil, nil end
+	if inverse then tree.keys, tree.map = pending.keys, pending.map end
+	return inverse, err
+end
+
+return Edits

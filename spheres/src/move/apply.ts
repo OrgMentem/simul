@@ -1,0 +1,423 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { randomUUID } from "node:crypto";
+import { dlopen, ptr } from "bun:ffi";
+import { canonicalPath } from "../anchors.ts";
+import { files, isUnder } from "../paths.ts";
+import { type Change, type Identity, type LinkChange, type Plan, digest, dirIdentity, endpoints, envPath, equal, lstat, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile } from "./common.ts";
+import { applyRemote, applyWorktree } from "./git.ts";
+import { executionOrder } from "./plan.ts";
+import { applySpheres, sphereContextMatches } from "./spheres.ts";
+import { Refused, linkTarget, withLock } from "../write.ts";
+import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
+
+type Outcome = "pending" | "success" | "refused" | "unknown";
+export interface Result {
+	version: 1; id: string | null; exec_id: string; moved: boolean; refused: string | null; done: string[];
+	failed: { id: string; why: string }[]; outcome: Outcome; from: string | null; to: string | null; marker: string | null;
+	prepare_refusal?: { provider: string; label: string; why: string };
+}
+export interface Journal extends Result {
+	pid: number; started: number; omp_profile: string; steps: string[];
+	intent?: { source: Identity; parent: Identity; profile: string; started: number };
+	provider_calls?: ProviderCall[];
+}
+
+export const stateDir = () => canonicalPath(envPath(process.env.SIMUL_MOVES_DIR || path.join(path.dirname(files().focus), "moves")));
+export function executionId(id: string): string {
+	if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(id)) throw new Error("Invalid move execution id");
+	return id;
+}
+export function journalFile(id: string): string { return path.join(stateDir(), `${executionId(id)}.json`); }
+const storedPlanPath = (id: string) => path.join(stateDir(), `${executionId(id)}.plan`);
+const launchPath = (id: string) => path.join(stateDir(), `${executionId(id)}.launch`);
+
+// flock uses an open file description. The omp child inherits it as fd 3, so the lock survives a lost executor.
+// Never unlink this file: another process can already hold the open file description for its inode.
+const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", {
+	flock: { args: ["i32", "i32"], returns: "i32" },
+});
+const LOCK_SH = 1, LOCK_EX = 2, LOCK_NB = 4;
+function lockPath(dir: string) { return path.join(dir, ".lock"); }
+
+const darwin = process.platform === "darwin" ? dlopen("/usr/lib/libSystem.B.dylib", {
+	proc_pidinfo: { args: ["i32", "i32", "u64", "ptr", "i32"], returns: "i32" },
+}) : null;
+
+function processStart(pid: number): string | null {
+	if (!Number.isInteger(pid) || pid <= 0 || pid > 0x7fff_ffff) return null;
+	if (darwin) {
+		// Darwin's proc_bsdinfo has the start seconds and microseconds in its last 16 bytes.
+		const buf = new Uint8Array(136);
+		if (darwin.symbols.proc_pidinfo(pid, 3, 0n, ptr(buf), buf.length) !== buf.length) return null;
+		const info = new DataView(buf.buffer);
+		if (info.getUint32(4, true) === 5) return null; // SZOMB
+		return `${info.getBigUint64(120, true)}:${info.getBigUint64(128, true)}`;
+	}
+	try {
+		const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+		const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+		if (fields[0] === "Z" || !fields[19]) return null;
+		const boot = fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+		return `${boot}:${fields[19]}`;
+	} catch { return null; }
+}
+
+interface Launch { pid: number; started: string }
+function readLaunch(id: string): Launch | null {
+	const file = launchPath(id);
+	if (!lstat(file)?.isFile()) return null;
+	return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+function launchLive(launch: Launch | null) {
+	return launch && processStart(launch.pid) === launch.started;
+}
+
+export function enrollMove(id: string) {
+	const file = launchPath(id), dir = path.dirname(file);
+	hook("before:enroll");
+	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	const started = processStart(process.pid);
+	if (!started) throw new Error("Could not identify the move executor");
+	// Enrollment does not wait for the execution lock. Only the launch records serialize here.
+	const fd = fs.openSync(path.join(dir, ".enroll"), fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o600);
+	try {
+		if (kernel.symbols.flock(fd, LOCK_EX) !== 0) throw new Error("Could not lock the move launch records");
+		if (launchLive(readLaunch(id))) return false;
+		save(file, { pid: process.pid, started } satisfies Launch);
+		hook("after:enroll");
+		return true;
+	} finally { fs.closeSync(fd); }
+}
+
+function moveLock(file: string) {
+	const dir = path.dirname(file);
+	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	return fs.openSync(lockPath(dir), fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW, 0o600);
+}
+
+function withMoveLock<T>(file: string, locked: (fd: number) => T, busy: () => T): T {
+	const fd = moveLock(file);
+	try { return kernel.symbols.flock(fd, LOCK_EX | LOCK_NB) === 0 ? locked(fd) : busy(); }
+	finally { fs.closeSync(fd); }
+}
+
+async function withMoveLockAsync<T>(file: string, locked: (fd: number) => Promise<T>, busy: () => T): Promise<T> {
+	const fd = moveLock(file);
+	try { return kernel.symbols.flock(fd, LOCK_EX | LOCK_NB) === 0 ? await locked(fd) : busy(); }
+	finally { fs.closeSync(fd); }
+}
+
+function readJournal(file: string): Journal | null {
+	if (!lstat(file)) return null;
+	if (!lstat(file)?.isFile()) throw new Error(`${file} is not a journal file`);
+	const j = JSON.parse(fs.readFileSync(file, "utf8"));
+	if (j.version !== 1 || j.exec_id !== path.basename(file, ".json") || !["pending", "success", "refused", "unknown"].includes(j.outcome))
+		throw new Error(`${file} is not a valid move journal`);
+	return j;
+}
+
+interface Status { journal: Journal | null; live: boolean; launch: Launch | null }
+function snapshot(id: string, lockBusy: boolean): Status {
+	const journal = readJournal(journalFile(id)), launch = readLaunch(id);
+	const live = lockBusy || Boolean(launchLive(launch));
+	if (!live && journal?.outcome === "pending" && journal.intent) unknownOutcome(journal);
+	if (!live && journal && journal.outcome !== "pending") {
+		const settled = new Set([...journal.done, ...journal.failed.map(row => row.id)]);
+		for (const id of journal.steps) {
+			if (journal.outcome !== "success" && !id.startsWith("release:")) continue;
+			if (!settled.has(id)) journal.failed.push({ id, why: "The move stopped before this repair finished" });
+		}
+	}
+	return { live, journal, launch };
+}
+
+export function statusMove(id: string): Status {
+	let fd: number;
+	try { fd = fs.openSync(lockPath(path.dirname(journalFile(id))), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW); }
+	catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return snapshot(id, false);
+		throw error;
+	}
+	try { return snapshot(id, kernel.symbols.flock(fd, LOCK_SH | LOCK_NB) !== 0); }
+	finally { fs.closeSync(fd); }
+}
+
+function save(file: string, value: unknown) {
+	const tmp = path.join(path.dirname(file), `.move-${randomUUID()}.tmp`);
+	const fd = fs.openSync(tmp, "wx", 0o600);
+	try {
+		try { fs.writeFileSync(fd, JSON.stringify(value) + "\n"); fs.fsyncSync(fd); }
+		finally { fs.closeSync(fd); }
+		fs.renameSync(tmp, file);
+		syncFile(path.dirname(file));
+	} finally { fs.rmSync(tmp, { force: true }); }
+}
+
+const markerName = ".project-move-incomplete.json";
+const sessionMarker = (plan: Plan) => path.join(plannedSessions(plan), markerName);
+function markerAt(from: string, to: string, session: string | null) {
+	return [session, path.join(to, markerName), path.join(from, markerName)].find(p => p !== null && lstat(p)) ?? null;
+}
+function markerFor(plan: Plan) {
+	return markerAt(plan.from, plan.to, sessionMarker(plan));
+}
+
+function unknownOutcome(j: Journal) {
+	j.outcome = "unknown";
+	j.refused = "omp did not leave a confirmed outcome";
+	if (j.from && j.to) j.marker = markerAt(j.from, j.to, j.marker) ?? j.marker;
+}
+
+function abortPending(j: Journal) {
+	if (j.intent) unknownOutcome(j);
+	else {
+		j.outcome = "refused";
+		j.refused = j.provider_calls?.length ? "The move stopped before omp mv" : "never_launched";
+	}
+}
+
+export function sealMove(id: string): Status {
+	const file = journalFile(id);
+	return withMoveLock(file, () => {
+		const journal = readJournal(file), launch = readLaunch(id);
+		if (launchLive(launch)) return { journal, launch, live: true };
+		if (journal && journal.outcome !== "pending") return snapshot(id, false);
+		const sealed: Journal = journal ?? { version: 1, exec_id: id, id: null, from: null, to: null, marker: null,
+			outcome: "pending", moved: false, refused: null, done: [], failed: [], steps: [],
+			pid: launch?.pid ?? 0, started: 0, omp_profile: "" };
+		abortPending(sealed);
+		save(file, sealed);
+		return { journal: sealed, launch, live: false };
+	}, () => statusMove(id));
+}
+
+function hook(point: string) {
+	if (process.env.SIMUL_MOVE_TEST_CRASH === point) process.kill(process.pid, "SIGKILL");
+}
+function effect(id: string, fn: () => void) {
+	hook(`before:${id}`);
+	fn();
+	hook(`after:${id}`);
+}
+const why = (e: unknown) => e instanceof Error ? e.message : String(e);
+
+function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSphereFile: string, fds: number[]) {
+	const { from, to, source, parent } = plan;
+	if (!source || !parent) throw new Error("The plan has no folder identities");
+	const current = endpoints(from, to);
+	const marker = markerFor(plan);
+	const omp = ompPaths();
+	const sessions = plannedSessions(plan);
+	if (marker) {
+		journal.outcome = "unknown";
+		journal.refused = "omp has an incomplete move marker";
+		journal.marker = marker;
+	} else if (plan.refuse || current.refuse || current.from !== from || current.to !== to || !sameIdentity(source, current.source) || !sameIdentity(parent, current.parent)) {
+		journal.outcome = "refused";
+		journal.refused = plan.refuse ?? current.refuse ?? "The folder identities changed since the plan";
+	} else if (omp.dir !== plan.omp_profile || omp.sessions !== sessions || (plan.omp_env && !equal(omp.env, plan.omp_env))
+		|| [omp.dir, sessions].some(p => isUnder(p, from) || isUnder(p, to))) {
+		journal.outcome = "refused";
+		journal.refused = "The omp profile changed or lies inside the move";
+	} else if (!(process.env.SIMUL_OMP_BIN || Bun.which("omp"))) {
+		journal.outcome = "refused";
+		journal.refused = "omp is not on PATH";
+	} else if (linkTarget(files().spheresFile) !== lockedSphereFile || !sphereContextMatches(plan, lockedSphereFile)) {
+		journal.outcome = "refused";
+		journal.refused = "stale_destination";
+	} else {
+		hook("before:omp");
+		journal.intent = { source, parent, profile: plan.omp_profile, started: Date.now() };
+		save(file, journal);
+		hook("before-launch:omp");
+		// Pin relative paths before changing cwd. Named profiles must keep their
+		// names: omp uses the name to select its XDG session store.
+		const env: NodeJS.ProcessEnv = { ...process.env, ...omp.env };
+		if (!env.OMP_PROFILE) delete env.OMP_PROFILE;
+		delete env.PI_PROFILE;
+		const r = run([process.env.SIMUL_OMP_BIN || "omp", "mv", from, to], 180_000, { cwd: path.dirname(file), fds, env });
+		hook("after-side-effect:omp");
+		const sourceNow = dirIdentity(from), destNow = dirIdentity(to), incomplete = markerFor(plan);
+		const sameParent = canonicalPath(path.dirname(to)) === path.dirname(to) && sameIdentity(parent, dirIdentity(path.dirname(to)));
+		const printedDestination = r.stdout === to || r.stdout === `${to}\n`;
+		if (r.status === 0 && printedDestination && !lstat(from) && sameIdentity(destNow, source) && sameParent && !incomplete) {
+			journal.outcome = "success";
+			journal.moved = true;
+			journal.done.push("omp");
+		} else if (r.status !== null && r.status !== 0 && sameIdentity(sourceNow, source) && canonicalPath(from) === from && !lstat(to) && sameParent && !incomplete) {
+			journal.outcome = "refused";
+			journal.refused = r.stderr?.trim().slice(0, 2048) || `omp mv exited with status ${r.status}`;
+		} else {
+			journal.outcome = "unknown";
+			journal.refused = "omp did not leave a confirmed outcome";
+			if (incomplete) journal.marker = incomplete;
+		}
+	}
+	save(file, journal);
+}
+
+function launchOmp(plan: Plan, journal: Journal, file: string, lock: number) {
+	try {
+		const target = linkTarget(files().spheresFile);
+		if (isUnder(target, plan.from) || isUnder(target, plan.to)) {
+			journal.outcome = "refused";
+			journal.refused = "The spheres file lock must stay outside the move";
+			save(file, journal);
+			return;
+		}
+		const lockDir = `${target}.lock`;
+		withLock(lockDir, () => {
+			const lease = fs.openSync(lockDir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+			try {
+				if (kernel.symbols.flock(lease, LOCK_EX | LOCK_NB) !== 0) throw new Error("Could not lease the spheres file lock");
+				launchLockedOmp(plan, journal, file, target, [lock, lease]);
+			} finally { fs.closeSync(lease); }
+		});
+	} catch (error) {
+		if (!(error instanceof Refused) || error.code !== "lock-busy" || journal.intent) throw error;
+		const marker = markerFor(plan);
+		if (marker) {
+			journal.outcome = "unknown";
+			journal.refused = "omp has an incomplete move marker";
+			journal.marker = marker;
+		} else {
+			journal.outcome = "refused";
+			journal.refused = error.message;
+		}
+		save(file, journal);
+	}
+	hook("after:omp");
+}
+
+function applyLink(change: LinkChange, at: (p: string) => string) {
+	const file = at(change.target.path), parent = change.target.parent;
+	requireParent(file, parent);
+	if (!lstat(file)?.isSymbolicLink()) throw new Error(`${file} is not the planned symbolic link`);
+	const value = fs.readlinkSync(file);
+	if (value === change.desired) return;
+	if (value !== change.expected) throw new Error(`${file} changed since the plan`);
+	const temp = path.join(path.dirname(file), `.simul-link-${randomUUID()}`);
+	fs.symlinkSync(change.desired, temp);
+	try {
+		requireParent(file, parent);
+		if (!lstat(file)?.isSymbolicLink() || fs.readlinkSync(file) !== change.expected) throw new Error(`${file} changed during repair`);
+		fs.renameSync(temp, file);
+		syncFile(path.dirname(file));
+	} finally { fs.rmSync(temp, { force: true }); }
+}
+
+export function validatedPlan(value: unknown): Plan {
+	const p = value as Plan;
+	if (!p || p.version !== 1 || typeof p.id !== "string" || !path.isAbsolute(p.from) || !path.isAbsolute(p.to) ||
+		!Array.isArray(p.change_projects) || p.changes_complete !== (p.refuse !== "changes_incomplete") || p.id !== digest(p))
+		throw new Error("The move plan has a different consent digest");
+	return p;
+}
+
+function loadJournalPlan(journal: Journal) {
+	const id = journal.exec_id;
+	const plan = validatedPlan(JSON.parse(fs.readFileSync(storedPlanPath(id), "utf8")));
+	if (journal.id !== plan.id) throw new Error("The stored plan does not match the move journal");
+	return plan;
+}
+
+export function storedMovePlan(id: string, allowRelease = false): Plan {
+	const journal = readJournal(journalFile(id));
+	if (!journal || (journal.outcome !== "success" && !(allowRelease && journal.steps.some(step => step.startsWith("release:")))))
+		throw new Error("This execution has no confirmed omp move");
+	return loadJournalPlan(journal);
+}
+
+function confirmMoved(plan: Plan) {
+	if (canonicalPath(plan.to) !== plan.to || !sameIdentity(dirIdentity(plan.to), plan.source) || lstat(plan.from) || markerFor(plan))
+		throw new Error("The destination no longer proves this move");
+}
+
+function repair(plan: Plan, file: string, j: Journal, only: ReadonlySet<string>) {
+	const { from, to } = plan, done = new Set(j.done);
+	const failed = new Set(j.failed.map(row => row.id));
+	const at = (p: string) => rebase(p, from, to);
+	for (const change of [...plan.changes].sort(executionOrder)) {
+		if (change.kind === "omp_mv" || change.kind === "provider" || done.has(change.id) || (only.size ? !only.has(change.id) : failed.has(change.id))) continue;
+		j.failed = j.failed.filter(row => row.id !== change.id);
+		try {
+			effect(change.id, () => {
+				confirmMoved(plan);
+				if (change.kind === "worktree") applyWorktree(change, at, effect);
+				else if (change.kind === "link") applyLink(change, at);
+				else if (change.kind === "remote") applyRemote(change, at, j.exec_id, effect);
+				else applySpheres(change, from, to, at);
+			});
+			j.done.push(change.id);
+		} catch (e) { j.failed.push({ id: change.id, why: why(e) }); }
+		save(file, j);
+	}
+	return j;
+}
+
+async function settle(plan: Plan, file: string, journal: Journal, lease: number, selected: ReadonlySet<string>) {
+	const phases = new ProviderPhases(plan, journal, lease, file, () => save(file, journal), hook);
+	phases.assertRetry(selected);
+	phases.reconcileTimeouts();
+	if (journal.outcome === "success") {
+		repair(plan, file, journal, selected);
+		await phases.apply(selected, () => confirmMoved(plan));
+	}
+	if (journal.outcome !== "unknown" || selected.size) await phases.release(selected);
+	return journal;
+}
+
+export function recoverMove(id: string): Promise<Result | { version: 1; exec_id: string; busy: true }> {
+	const file = journalFile(id);
+	return withMoveLockAsync<Result | { version: 1; exec_id: string; busy: true }>(file, async lease => {
+		const j = readJournal(file);
+		if (!j || (j.outcome !== "success" && !j.steps.some(step => step.startsWith("release:"))))
+			throw new Error("Recovery requires a confirmed omp move or an outstanding provider hold");
+		if (j.outcome === "pending") { abortPending(j); save(file, j); }
+		if (j.outcome === "unknown") return j;
+		return settle(loadJournalPlan(j), file, j, lease, new Set());
+	}, () => ({ version: 1, exec_id: id, busy: true }));
+}
+
+export function applyMove(plan: Plan, id: string, only: string[], givenJournal?: string): Promise<Result> {
+	const file = journalFile(id), dir = path.dirname(file);
+	if (givenJournal && envPath(givenJournal) !== file && canonicalPath(envPath(givenJournal)) !== file)
+		throw new Error(`The move journal must be ${file}`);
+	if (isUnder(dir, plan.from) || isUnder(dir, plan.to)) throw new Error("The move journal must be outside both folders");
+	const { from, to } = plan, fresh: Journal = { version: 1, id: plan.id, exec_id: id, from, to,
+		marker: sessionMarker(plan), pid: process.pid, started: Math.floor(performance.timeOrigin), omp_profile: plan.omp_profile,
+		moved: false, refused: null, outcome: "pending", done: [], failed: [], steps: plan.changes.filter(c => c.kind !== "omp_mv").map(c => c.id) };
+	const selected = new Set(only);
+	for (const change of selected) {
+		if (change.startsWith("release:") && plan.providers?.some(provider => provider.holds && `release:${provider.id}` === change)) continue;
+		if (change === "omp" || !plan.changes.some(c => c.id === change)) throw new Error(`Cannot retry move change ${change}`);
+	}
+	return withMoveLockAsync(file, async lock => {
+		const saved = readJournal(file);
+		if (saved?.refused === "never_launched") return saved;
+		if (saved && (saved.id !== plan.id || saved.from !== from || saved.to !== to || saved.omp_profile !== plan.omp_profile))
+			throw new Error("The execution id belongs to a different move plan");
+		const j = saved ?? fresh;
+		if (j.outcome === "pending" && (j.intent || j.provider_calls?.length)) {
+			abortPending(j);
+			save(file, j);
+		}
+		for (const change of selected) {
+			if (change.startsWith("release:") && !j.steps.includes(change)) throw new Error(`Cannot retry move change ${change}`);
+		}
+		if (only.some(change => !change.startsWith("release:")) && j.outcome !== "success")
+			return { ...j, refused: j.refused ?? "Retry needs a confirmed omp move" };
+		j.pid = fresh.pid;
+		j.started = fresh.started;
+		if (!saved) save(storedPlanPath(id), plan);
+		save(file, j);
+		if (j.outcome === "pending") {
+			if (plan.refuse) { j.outcome = "refused"; j.refused = plan.refuse; save(file, j); return j; }
+			await new ProviderPhases(plan, j, lock, file, () => save(file, j), hook).prepare();
+			if (j.outcome === "pending") launchOmp(plan, j, file, lock);
+		}
+		return settle(plan, file, j, lock, selected);
+	}, () => ({ ...fresh, refused: "moves_locked" }));
+}

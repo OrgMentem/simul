@@ -1,0 +1,4466 @@
+// simul-feed: an omp extension that keeps one small status file per
+// interactive omp session for Simul (the Tern plugin), so its host half
+// reads a few KB with `tern.fs.read` instead of tailing the session transcript.
+//
+// Contract: omp/FEED.md (schema 1). Every field there is written here; change
+// both together and bump SCHEMA when a field changes meaning.
+//
+// Feed lifecycle handlers catch errors and defer disk IO to managed timers.
+// The `simul_message` tool and bash guard await Tern CLI calls; the guard fails open.
+// Messages travel through the receiver's inbox folder, never as keystrokes.
+//   * `message_update` is not observed: everything comes from `message_end`;
+//   * only the TUI main session writes a file; subagent sessions of the same
+//     process report into it (factories are rebound to every child session and
+//     module-level state is shared between them).
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { randomBytes } from "node:crypto";
+
+const SCHEMA = 1;
+const WRITER = "tern-radar-feed";
+const FLUSH_MS = 250;
+const HEARTBEAT_S = 60;
+const SWEEP_DELAY_MS = 5000;
+// How often an omp looks whether Simul's kv file changed (crew notices).
+const CREW_POLL_MS = 2000;
+const FEED_DIR = process.env.SIMUL_FEED_DIR || path.join(os.homedir(), ".omp", "run", "simul");
+// The inbox (FEED.md §9): one folder per session; other agents' messages wait
+// there as files until that session's omp takes them as prompts.
+const INBOX_DIR = path.join(FEED_DIR, "inbox");
+const INBOX_VERSION = 2; // the feed's `inbox`: this writer takes messages from its inbox, in this message shape
+const SPAWN_INBOX = path.join(INBOX_DIR, ".spawn"); // a spawned omp's first prompt waits here, named by its spawn id
+const INBOX_POLL_MS = 250;
+const INBOX_MAX_BYTES = 1 << 20;
+// The open ask's form file beside the feed file (FEED.md §4.10), at most this
+// many bytes (the host reads no more).
+const ASK_FILE_BYTES = 262144;
+const ASK_CALL_BYTES = 200; // the reader's cap on each call id named in `ask_file`
+const RESTORE_FROM_BYTES = 256; // the reader's cap on `restore.from`
+const INBOX_KEEP_S = 24 * 3600; // an inbox of a session with no feed stays this long after its last change
+const FAILED_SETTLE_MS = 1000; // a failed worker turn reports only after this, when omp did not start a retry
+// The file never exceeds this many bytes (FEED.md "Size"); the reader reads
+// with max_bytes 65536. #finish sheds fields to hold it, and throws (the file
+// stays as it was) when a document is still larger.
+const MAX_BYTES = 61440;
+// The size guard cuts `turn.prompt` to PROMPT_SHED code points early, and to PROMPT_LAST after the answers and
+// the catalog are gone; it never removes it.
+const PROMPT_SHED = 400;
+const PROMPT_LAST = 80;
+// Slash commands one file lists at most, and the name shape Simul's
+// reader and window keep (FEED.md §4.8): a letter or digit, then letters,
+// digits, `-`, `_`, `:` or `.`, at most 64 bytes.
+const COMMANDS_MAX = 200;
+const COMMANDS_NAME_MAX = 64;
+const COMMAND_NAME = /^[A-Za-z0-9][A-Za-z0-9_:.-]*$/;
+// Session entries the bind-time replay folds (the newest of the branch).
+const REPLAY_ENTRIES = 4000;
+// Session entries walked back from a later reply to the reply before it.
+const AFTER_WALK = 2000;
+
+// Characters (Unicode code points), as Simul's lib/contracts.luau LIMIT.
+const LIMIT = {
+	text: 600, // turn.last.text
+	report: 6000, // a worker's automatic report to its parent (the rest stays in its pane)
+	final_tail: 6000, // turn.last.final_tail (LIMIT.reply_tail); the tail of each earlier reply
+	guard_tail: 1500, // a later earlier reply's tail when the size guard needs room (LIMIT.reply_later)
+	replies: 4, // turn.replies: the first and the newest after it (LIMIT.replies)
+	after_kinds: 4, // kinds of hidden message before a later reply (LIMIT.after_kinds)
+	after_kind: 40, // one such kind (LIMIT.after_kind)
+	say: 400,
+	tool: 120,
+	tool_full: 600,
+	tools: 8,
+	stream_items: 60,
+	steers: 16, // turn.steers: another agent's messages omp took into the running turn, the newest kept (LIMIT.steers)
+	asks: 16, // requests that expect this agent's reply and have none yet, and its own questions, the newest kept (the report answers them)
+	sent: 64, // this agent's own hands, by id, with whether each expected a reply (turn.re_question), the newest kept
+	stream_text: 2000,
+	stream_think: 1200,
+	stream_title: 120,
+	call_out: 600,
+	prompt: 2000,
+	answered: 8, // turn.answers: one `ask` call's fields (LIMIT.answered)
+	answer_text: 600, // one field's answer (LIMIT.answer_text); its question takes LIMIT.question
+	jobs: 12,
+	question: 600,
+	options: 8,
+	option: 80,
+	task_subagents: 8, // task names per task call (Transcript subagents_of)
+	todo_text: 200, // phases[].name, tasks[].content, tasks[].blocker before the reader's own cut
+	todo_tasks: 100, // more tasks than this: phases omitted, progress kept
+	step: 120,
+	need: 160,
+	blocked: 8,
+	sub_rows: 16,
+	sub_keep_s: 600, // a finished subagent row stays this long
+	spawn_wait_s: 120, // a spawn with no child session by then is dropped
+	task_lines: 64,
+};
+
+// The parts of omp's extension API this file uses. omp passes its real
+// ExtensionAPI / ExtensionContext; every field is optional because older omp
+// builds lack some of them.
+type Obj = Record<string, unknown>;
+
+// One slash command of omp's catalog: its name and the source omp gives
+// ("extension", "skill" or "prompt"), as FEED.md §4.8 documents.
+type CommandRow = { name: string; source: string };
+
+interface FeedCtx {
+	mode?: unknown;
+	cwd?: unknown;
+	agent?: { kind?: unknown; id?: unknown; name?: unknown; depth?: unknown; parentId?: unknown };
+	model?: { provider?: unknown; id?: unknown; contextWindow?: unknown };
+	models?: { current?(): unknown; resolve?(spec: string): unknown };
+	sessionManager?: {
+		getSessionId?(): unknown;
+		getSessionFile?(): unknown;
+		getLeafEntry?(): unknown;
+		getLeafId?(): unknown;
+		getEntry?(id: string): unknown;
+		getBranch?(): unknown;
+		appendModelChange?(model: string, role?: string): unknown;
+		getEntries?(): unknown;
+		getEntriesView?(): readonly unknown[];
+	};
+	isIdle?(): boolean;
+	hasPendingMessages?(): boolean;
+	getContextUsage?(): unknown;
+	getContextThresholds?(): unknown;
+	ui?: { notify(message: string, type?: "info" | "warning" | "error"): void };
+	navigateTree?(targetId: string, options: { summarize: boolean }): Promise<{ cancelled: boolean }>;
+	compact?(options: { mode: "snapcompact" }): Promise<void>;
+	getAsyncJobSnapshot?(): unknown;
+	setTimeout?(callback: () => void, ms: number): unknown;
+	setInterval?(callback: () => void, ms: number): unknown;
+	clearTimer?(timer: unknown): void;
+	// Set by omp's eval bridge when an eval cell calls the tool (`tool.simul_spawn(…)`):
+	// the id of that `eval` call.
+	programmatic?: unknown;
+	parentToolCallId?: unknown;
+}
+
+interface ParameterSchema {
+	optional(): ParameterSchema;
+	default(value: boolean | string): ParameterSchema;
+}
+interface FeedApi {
+	on(event: string, handler: (event: unknown, ctx: FeedCtx) => unknown): void;
+	registerCommand?(name: string, options: { description: string; handler(args: string, ctx: FeedCtx): Promise<void> }): void;
+	registerTool?<P>(tool: {
+		name: string; label: string; description: string; loadMode: "essential"; parameters: unknown;
+		execute: (id: string, params: P, signal?: AbortSignal, onUpdate?: unknown, ctx?: FeedCtx) => Promise<unknown>;
+	}): void;
+	zod?: { object(shape: Record<string, unknown>): unknown; string(): ParameterSchema; boolean(): ParameterSchema; enum(values: string[]): ParameterSchema };
+	exec?(command: string, args: string[], options?: { signal?: AbortSignal; timeout?: number }): Promise<{ code: number; stdout: string; stderr: string; killed?: boolean }>;
+	getSessionName?(): string | undefined;
+	getCommands?(): unknown;
+	getThinkingLevel?(): unknown;
+	appendEntry?(customType: string, data?: unknown): void;
+	setModel?(model: unknown): Promise<boolean>;
+	setThinkingLevel?(level: string): void;
+	getActiveTools?(): unknown;
+	setActiveTools?(names: string[]): Promise<void> | void;
+	sendMessage?(message: { customType: string; content: string; display: boolean }, options?: { triggerTurn?: boolean; deliverAs?: "aside" }): void;
+	// omp 19: `deliverAs: "aside"` starts a turn when idle and joins a running one after its tool calls;
+	// `attribution: "agent"` records another agent, not the user, as the author.
+	sendUserMessage?(content: string, options?: { deliverAs?: "aside"; attribution?: "agent" }): Promise<void> | void;
+	logger?: { warn?(message: string, data?: unknown): void; debug?(message: string, data?: unknown): void };
+	pi?: { VERSION?: unknown; settings?: unknown };
+}
+
+function obj(value: unknown): Obj | undefined {
+	return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Obj) : undefined;
+}
+
+function str(value: unknown): string | null {
+	return typeof value === "string" && value !== "" ? value : null;
+}
+
+function num(value: unknown): number | null {
+	return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+// ---------------------------------------------------------------------------
+// Text helpers: ports of Simul's lib/progress.luau and lib/transcript.luau
+// so the file's derived values equal what the transcript reader derives.
+
+const WS = "[ \\t\\n\\v\\f\\r]";
+const WS_RUN = new RegExp(`${WS}+`, "g");
+const NON_WS = /[^ \t\n\v\f\r]/;
+const PREFIX = new RegExp(`^${WS}*\\[([^\\]\\n]+) session\\]`);
+const HEADING = new RegExp(`^#+${WS}*`);
+
+type PromptEnv = { id: string; from_pane: number; from_title: string; expects_reply: boolean; reply_to?: string };
+type IrcStart = { id: string; from: string; label?: string };
+type Hand = { to: number; at: number; id?: string; expects_reply?: boolean; reply_to?: string; delivered?: true };
+type MessageArgs = { to: string; text: string; expects_reply?: boolean; reply_to?: string };
+// What a message is to its receiver (FEED.md §9): its envelope says so in words.
+type MessageKind = "request" | "reply" | "report" | "message" | "task";
+const MESSAGE_KINDS = { request: true, reply: true, report: true, message: true, task: true } satisfies Record<MessageKind, true>;
+type InboxMessage = { id: string; from_pane: number; from_title: string; kind: MessageKind; expects_reply: boolean; reply_to?: string; body: string };
+type SpawnArgs = { prompt?: string; resume?: string; reports_to: "me" | "user"; cwd?: string; place?: "tab" | "right" | "down"; model?: string; keep_open?: boolean };
+const ENVELOPE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+// Tool results that hand a prompt to another pane: `turn.hands` records both.
+const SIMUL_TOOLS = { simul_message: true, simul_spawn: true };
+
+// Lineage (CONTEXT.md: spawn, parent, reports to). The simul_spawn tool starts omp
+// with SPAWN_ENV set; that omp's main session stores it once as a custom
+// session entry, so a resume in another pane keeps it. A later entry of the
+// same type (leave crew, join crew) replaces it: the newest one counts.
+const SPAWN_ENV = "SIMUL_SPAWN";
+const LINEAGE = "tern-radar-lineage";
+// A worker's report answered this request (`reply_to`): a replay keeps it answered.
+const REPORTED = "simul-answered";
+type Lineage = { parent_session: string; parent_pane: number; reports_to: "parent" | "user"; spawn_id: string; at: number };
+function lineageOf(value: unknown): Lineage | null {
+	const v = obj(value);
+	if (!v || typeof v.parent_session !== "string" || !/^[A-Za-z0-9._-]{1,128}$/.test(v.parent_session)
+		|| typeof v.parent_pane !== "number" || !Number.isSafeInteger(v.parent_pane) || v.parent_pane <= 0
+		|| (v.reports_to !== "parent" && v.reports_to !== "user")
+		|| typeof v.spawn_id !== "string" || !ENVELOPE_ID.test(v.spawn_id)
+		|| typeof v.at !== "number" || !Number.isFinite(v.at)) return null;
+	return { parent_session: v.parent_session, parent_pane: v.parent_pane, reports_to: v.reports_to, spawn_id: v.spawn_id, at: v.at };
+}
+// The newest lineage entry of a session, or null (no parent recorded).
+function lineageIn(sm: FeedCtx["sessionManager"]): Lineage | null {
+	let entries: unknown;
+	try { entries = sm?.getEntries?.() ?? sm?.getBranch?.(); } catch { return null; }
+	if (!Array.isArray(entries)) return null;
+	for (let i = entries.length - 1; i >= 0; i -= 1) {
+		const entry = obj(entries[i]);
+		if (entry?.type === "custom" && entry.customType === LINEAGE) {
+			const found = lineageOf(entry.data);
+			if (found !== null) return found;
+		}
+	}
+	return null;
+}
+// Read once at load and removed from this process's environment, so nothing
+// the agent runs (a bash call, a nested omp) inherits it.
+let spawnedAs: Lineage | null = (() => {
+	const raw = process.env[SPAWN_ENV];
+	delete process.env[SPAWN_ENV];
+	if (!raw) return null;
+	try { return lineageOf(JSON.parse(raw)); } catch { return null; }
+})();
+
+type SpherePolicy = {
+	state: "unavailable" | "degraded" | "applied" | "not_configured";
+	reason?: string;
+};
+type SpherePolicyBridge = SpherePolicy & {
+	version: 1;
+	afterRoles?(job: () => Promise<void>): Promise<void> | undefined;
+	modelAllowed(plain: string, routed?: string): boolean;
+};
+const SPHERE_POLICY = Symbol.for("simul-spheres.policy");
+function spherePolicyBridge(): SpherePolicyBridge | undefined {
+	const bridge = (globalThis as typeof globalThis & { [SPHERE_POLICY]?: SpherePolicyBridge })[SPHERE_POLICY];
+	return bridge?.version === 1 ? bridge : undefined;
+}
+
+function sphereConfigExists(): boolean {
+	const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+	// A v1 file (STEP4 §7) still counts: the policy extension converts it in
+	// memory until Simul migrates it. The feed never reads these files.
+	return fs.existsSync(path.join(config, "simul", "spheres.json"))
+		|| fs.existsSync(path.join(config, "simul", "areas.json"))
+		|| fs.existsSync(path.join(config, "agent-areas", "areas.json"));
+}
+
+// A start on a model (FEED.md §9.1): what `omp --model` and `--thinking` take,
+// passed as SIMUL_START_MODEL (a role's name or a model selector) and
+// SIMUL_START_THINKING, read once at load and removed like SPAWN_ENV. omp
+// 19.2.1's `--model` also runs the session's `default` role on that model, and
+// Tern runs a pane's command again with `--restore` after a restart, so both
+// flags would put a restored session back on its first model and level; the
+// extension applies these at the first `session_start` of a new session only.
+const START_MODEL_ENV = "SIMUL_START_MODEL";
+const START_THINKING_ENV = "SIMUL_START_THINKING";
+const START_WORD = /^[A-Za-z0-9._:/@,+-]{1,200}$/;
+const LEVELS: Record<string, true> = { off: true, minimal: true, low: true, medium: true, high: true, xhigh: true, max: true, auto: true };
+let startWith: { model: string | null; thinking: string | null } | null = (() => {
+	const model = process.env[START_MODEL_ENV], thinking = process.env[START_THINKING_ENV];
+	delete process.env[START_MODEL_ENV];
+	delete process.env[START_THINKING_ENV];
+	const start = { model: model && START_WORD.test(model) ? model : null, thinking: thinking && LEVELS[thinking] ? thinking : null };
+	return start.model === null && start.thinking === null ? null : start;
+})();
+
+// A trailing thinking level, including omp's unique prefixes, with its raw tail.
+function levelOf(value: string): [string, string | undefined, string | undefined] {
+	const [, head, tail] = /^(.+):([a-z]+)$/.exec(value) ?? [];
+	if (head === undefined || tail === undefined) return [value, undefined, undefined];
+	const names = [...Object.keys(LEVELS), "inherit"];
+	const found = names.includes(tail) ? [tail] : tail.length < 2 ? [] : names.filter(name => name.startsWith(tail));
+	return found.length === 1 ? [head, found[0], tail] : [value, undefined, undefined];
+}
+
+// Puts a new session on its start model and level, as `omp --model M
+// --thinking T` would without the `default` override: a role's name (with a
+// `:level`, `slow:low`, as `--model` takes it) runs that role (its selectors
+// in order, the first one with a key; the level given, else the name's, else
+// the selector's), a model selector runs that model as omp's `temporary`
+// pick, the session-only word `/switch` writes. `pi.setModel` records role
+// `default`; a `model_change` naming the role follows it, with the model as
+// omp wrote it (an `@upstream` pin stays). A `simul-start` entry marks the
+// session as started. Nothing when the branch has a message, that entry or a
+// role's `model_change`: a restore, a resume or a fork (also of a session
+// whose start, or a Ctrl+P before any prompt, wrote one) keeps the session's
+// own model and level. A thinking change does not count: omp writes one at a
+// new session's start when the `default` role or `defaultThinkingLevel`
+// fixes a level. omp waits for session_start before handling the first prompt.
+const STARTED = "simul-start";
+type StartRequest = NonNullable<typeof startWith>;
+
+function canStart(ctx: FeedCtx): boolean {
+	const branch = ctx.sessionManager?.getBranch?.();
+	return Array.isArray(branch) && !branch.some(item => {
+		const entry = obj(item);
+		return entry?.type === "message" || (entry?.type === "custom" && entry.customType === STARTED)
+			|| (entry?.type === "model_change" && str(entry.role) !== null);
+	});
+}
+
+export async function startOn(pi: FeedApi, ctx: FeedCtx, start: StartRequest, signal?: AbortSignal): Promise<void> {
+	if (signal?.aborted || !canStart(ctx)) return;
+	const sm = ctx.sessionManager;
+	let level = start.thinking;
+	if (start.model !== null) {
+		const scope = pi.pi?.settings as SettingsScope | undefined;
+		const [name, named] = levelOf(start.model);
+		const own = str(scope?.getModelRole?.(start.model));
+		const ownNamed = own === null && named !== undefined ? str(scope?.getModelRole?.(name)) : null;
+		const role = own !== null ? start.model : ownNamed !== null ? name : "temporary";
+		if (level === null && ownNamed !== null && named !== "inherit") level = named ?? null;
+		const policy = spherePolicyBridge();
+		// This omp-only module is absent when standalone Bun loads the feed without the policy.
+		const format = policy
+			? (await import("@oh-my-pi/pi-coding-agent/config/model-resolver")).formatModelStringWithRouting
+			: undefined;
+		if (signal?.aborted) return;
+		let denied = false;
+		let eligible = false;
+		let started = false;
+		for (const part of (own ?? ownNamed ?? start.model).split(",")) {
+			const selector = part.trim();
+			if (!selector) continue;
+			// omp matches a literal id with the suffix (`glm-4.7:max`) before it reads
+			// the suffix as a thinking level; another suffix is part of the id.
+			const [head, tail, raw] = levelOf(selector);
+			const whole = obj(ctx.models?.resolve?.(selector));
+			const literal = tail !== undefined && whole !== undefined && (str(whole.id) ?? "").endsWith(`:${raw}`);
+			const model = literal || tail === undefined ? whole : obj(ctx.models?.resolve?.(head)) ?? whole;
+			const suffix = literal ? undefined : tail;
+			const provider = str(model?.provider), modelId = str(model?.id);
+			if (!model || provider === null || modelId === null) continue;
+			const plain = `${provider}/${modelId}`;
+			const routed = format ? format(model as Parameters<typeof format>[0]) : plain;
+			if (policy && !(routed === plain ? policy.modelAllowed(plain) : policy.modelAllowed(plain, routed))) {
+				denied = true;
+				continue;
+			}
+			eligible = true;
+			const before = sm?.getBranch?.();
+			const from = Array.isArray(before) ? before.length : 0;
+			if (!pi.setModel) break;
+			const applied = await pi.setModel(model);
+			if (signal?.aborted) return;
+			if (!applied) continue;
+			// The model as omp's own entry for setModel names it (a thinking change
+			// for the new model may follow that entry).
+			const after = sm?.getBranch?.();
+			const written = Array.isArray(after) ? after.slice(from).map(obj).findLast(entry => entry?.type === "model_change") : undefined;
+			sm?.appendModelChange?.(str(written?.model) ?? routed, role);
+			if (level === null && suffix !== undefined && suffix !== "inherit") level = suffix;
+			started = true;
+			break;
+		}
+		if (!started) {
+			const reason = denied && !eligible ? " The sphere policy denies all resolved candidates." : "";
+			ctx.ui?.notify(`Simul: omp could not start on ${start.model}; it runs its default model.${reason}`, "warning");
+		}
+	}
+	if (level !== null) pi.setThinkingLevel?.(level);
+	pi.appendEntry?.(STARTED, start);
+}
+
+// Cold-return metadata comes from the active branch, not the latest entry in
+// the file (which can belong to an abandoned branch).
+type CompactionReason = "idle" | "threshold" | "overflow" | "manual";
+type CompactionInfo = {
+	id: string; method: "remote" | "snapcompact" | "soft" | "handoff" | null;
+	reason: CompactionReason | null; at: number | null; before: number | null; after: number | null;
+	goals: string[]; cover: number | null; user_since: number; undo: "ok" | "none";
+};
+const TOK_RE = /(?:[A-Za-z_][A-Za-z0-9_]*[_./-][A-Za-z0-9_./-]+|[A-Za-z]+[A-Z][a-z][A-Za-z0-9]*|\b[0-9a-f]{7,40}\b|\b\d{3,}\b|#\d+)/g;
+function reasonOf(value: unknown): CompactionReason | null {
+	return value === "idle" || value === "threshold" || value === "overflow" || value === "manual" ? value : null;
+}
+function activeCompaction(ctx: FeedCtx): { branch: Obj[]; index: number; entry: Obj } | undefined {
+	const got = ctx.sessionManager?.getBranch?.();
+	if (!Array.isArray(got)) return undefined;
+	const branch = got as Obj[];
+	for (let index = branch.length - 1; index >= 0; index -= 1) {
+		const entry = obj(branch[index]);
+		if (entry?.type === "compaction" && str(entry.id) !== null) return { branch, index, entry };
+	}
+	return undefined;
+}
+function summaryGoals(summary: string): string[] {
+	const section = /^##[ \t]+Goal[ \t]*\r?\n([\s\S]*?)(?=^#{1,2}[ \t]|(?![\s\S]))/m.exec(summary)?.[1];
+	if (section === undefined) return [];
+	const numbered = [...section.matchAll(/^[ \t]*\d+[.)][ \t]+(.+)(?:\r?$)/gm)]
+		.slice(0, 3).map(match => line(match[1], 160));
+	if (numbered.length > 0) return numbered;
+	for (const raw of section.split(/\r?\n/)) {
+		const goal = raw.trim();
+		if (goal === "" || /^#{1,6}(?:[ \t]|$)/.test(goal)) continue;
+		return [line(goal.replace(/^[-*][ \t]+/, ""), 160)];
+	}
+	return [];
+}
+function summaryCover(branch: Obj[], index: number, summary: string): number {
+	const tokens = new Set<string>();
+	let messages = 0;
+	for (let i = index - 1; i >= 0 && messages < 20; i -= 1) {
+		const message = branch[i]?.type === "message" ? obj(branch[i].message) : undefined;
+		if (message?.role !== "user" && message?.role !== "assistant") continue;
+		messages += 1;
+		for (const token of textOf(message.content).matchAll(TOK_RE)) tokens.add(token[0]);
+		if (Array.isArray(message.content)) for (const part of message.content) {
+			const p = obj(part);
+			if (p?.type === "toolCall") for (const token of JSON.stringify(p.arguments ?? null).matchAll(TOK_RE)) tokens.add(token[0]);
+		}
+	}
+	if (tokens.size === 0) return 1;
+	const kept = new Set(summary.match(TOK_RE) ?? []);
+	let matches = 0;
+	for (const token of tokens) if (kept.has(token)) matches += 1;
+	return matches / tokens.size;
+}
+// Simul's kv rows (next to Tern's daemon socket), or undefined outside
+// Tern or when the file is missing or unreadable.
+function kvPath(): string | undefined {
+	const socket = process.env.TERN_PANE_SOCKET;
+	return socket ? path.join(path.dirname(socket), "plugin-data", "simul", "kv.json") : undefined;
+}
+function readKv(): Obj | undefined {
+	const file = kvPath();
+	if (file === undefined) return undefined;
+	try { return obj(JSON.parse(fs.readFileSync(file, "utf8"))); } catch { return undefined; }
+}
+// Whom a session reports to now, and the parent's requests a leave cancelled
+// (`Links.edge_key`, kept after a join): your leave or join choice in Simul's
+// kv (`reports_v1.<session>`) when it is newer than the lineage, else the
+// lineage.
+function reportsTo(lineage: Lineage, session: string, kv = readKv()): { to: "parent" | "user"; cancelled: string[] } {
+	const row = obj(kv?.[`reports_v1.${session}`]);
+	if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number" && row.at >= lineage.at) {
+		const cancelled = Array.isArray(row.cancelled) ? row.cancelled.filter((key): key is string => typeof key === "string") : [];
+		return { to: row.reports_to, cancelled };
+	}
+	return { to: lineage.reports_to, cancelled: [] };
+}
+// The omp session id of a pane's session file (`<stamp>_<id>.jsonl`).
+function sessionOfFile(file: string): string | undefined {
+	return /_([A-Za-z0-9-]+)\.jsonl$/.exec(file)?.[1];
+}
+// The live children of `session` (spawned by it, pid alive), from the feeds:
+// their sessions, lineages and states.
+function liveChildren(session: string): Array<{ session: string; lineage: Lineage; state: string }> {
+	const out: Array<{ session: string; lineage: Lineage; state: string }> = [];
+	let names: string[] = [];
+	try { names = fs.readdirSync(FEED_DIR).filter(name => name.endsWith(".json")); } catch { return out; }
+	for (const name of names) {
+		try {
+			const value = obj(JSON.parse(fs.readFileSync(path.join(FEED_DIR, name), "utf8")));
+			const lineage = lineageOf(value?.lineage);
+			const child = str(value?.session_id);
+			const pid = num(value?.pid);
+			if (lineage === null || child === null || child === session || lineage.parent_session !== session) continue;
+			if (pid === null || !pidAlive(pid)) continue;
+			out.push({ session: child, lineage, state: str(value?.state) ?? "idle" });
+		} catch {}
+	}
+	return out;
+}
+// The workers that report to `session` now.
+function openWorkers(session: string): Array<{ session: string; state: string }> {
+	const kv = readKv();
+	return liveChildren(session).filter(child => reportsTo(child.lineage, child.session, kv).to === "parent");
+}
+// A pane's name in a note: NAME of a "NAME: task" title, else the title.
+function paneName(pane: Obj): string {
+	const title = str(pane.title) ?? "";
+	return /([A-Z0-9_-]+): /.exec(title)?.[1] ?? clip(title, 40);
+}
+const ENVELOPE = /^\[simul_message id: ([A-Za-z0-9_-]{1,64}); from: ([0-9]+); title: ([^;\]\r\n]*); reply: (yes|no); re: (-|[A-Za-z0-9_-]{1,64})\](?:\r?\n|$)/;
+
+function promptEnv(text: string): PromptEnv | undefined {
+	const match = ENVELOPE.exec(text);
+	if (!match) return;
+	const pane = Number(match[2]);
+	if (!Number.isSafeInteger(pane) || pane <= 0) return;
+	return { id: match[1], from_pane: pane, from_title: clip(match[3], 200),
+		expects_reply: match[4] === "yes", ...(match[5] === "-" ? {} : { reply_to: match[5] }) };
+}
+
+// An omp message opens a turn only when the live run begins with it (FEED.md §4.3).
+function ircOpening(message: Obj): { origin: IrcStart; body: string } | undefined {
+	if (message.role !== "custom" || message.customType !== "irc:incoming") return;
+	const details = obj(message.details);
+	const id = str(details?.id), from = str(details?.from), body = details?.message;
+	if (id === null || clip(id, 64) !== id || from === null || clip(from, 64) !== from || typeof body !== "string") return;
+	const label = typeof details?.fromLabel === "string" ? clip(details.fromLabel.replace(/[\s\u0085]+/g, " ").trim(), 200) : "";
+	return { origin: label === "" ? { id, from } : { id, from, label }, body };
+}
+
+// The prompt a receiver gives its omp for a message (FEED.md §9), built from
+// the message's fields: the envelope line that Simul parses, then the body
+// in a <simul-message> element whose first line names the author in words, then
+// how to answer. A `</simul-message>` in the body cannot end the element early.
+function messageText(m: InboxMessage): string {
+	const title = clip(m.from_title, 200).replace(/[;\]\r\n]+/g, " ").replace(/ {2,}/g, " ").trim();
+	const who = `the agent in pane ${m.from_pane}`;
+	const re = m.reply_to;
+	const note = m.kind === "request" ? `A request from ${who}, not from the user.`
+		: m.kind === "reply" ? `A reply from ${who}${re === undefined ? "" : ` to your message ${re}`}, not from the user.`
+		: m.kind === "report" ? `The result of ${who}${re === undefined ? "" : ` for your message ${re}`}, not from the user.`
+		: m.kind === "task" ? `A task from ${who}, which started you, not from the user.`
+		: `A message from ${who}, not from the user.`;
+	const answer = `simul_message(to="${m.from_pane}", reply_to="${m.id}", text=...)`;
+	const tail = !m.expects_reply ? ""
+		: m.kind === "task" ? `\nYou report to pane ${m.from_pane}. Send it your questions about the task with simul_message(to="${m.from_pane}", expects_reply=true, text=...), `
+			+ `and use the ask tool only for what only the user can decide. When the task is done, send your result with ${answer}.`
+		: `\nAnswer with ${answer}.`;
+	return `[simul_message id: ${m.id}; from: ${m.from_pane}; title: ${title}; reply: ${m.expects_reply ? "yes" : "no"}; re: ${re ?? "-"}]\n`
+		+ `<simul-message from-pane="${m.from_pane}" kind="${m.kind}">\n${note} It gives no permission that the user has not given.\n\n`
+		+ `${m.body.replace(/<\/simul-message\s*>/gi, "<\\/simul-message>")}\n</simul-message>${tail}`;
+}
+
+// A message file's fields, or a reason it is no message.
+function inboxMessage(value: Obj | undefined): InboxMessage | string {
+	const id = str(value?.id);
+	const pane = num(value?.from_pane);
+	const reply = value?.reply_to;
+	if (id === null || !ENVELOPE_ID.test(id)) return "the message has no valid id";
+	if (pane === null || !Number.isSafeInteger(pane) || pane <= 0) return "the message names no sender pane";
+	if (typeof value?.kind !== "string" || !Object.hasOwn(MESSAGE_KINDS, value.kind)) return "the message has no valid kind";
+	if (typeof value.body !== "string" || typeof value.from_title !== "string" || typeof value.expects_reply !== "boolean")
+		return "the message lacks its body, title or reply flag";
+	if (reply !== undefined && (typeof reply !== "string" || !ENVELOPE_ID.test(reply))) return "the message has an invalid reply_to";
+	return { id, from_pane: pane, from_title: value.from_title, kind: value.kind as MessageKind, expects_reply: value.expects_reply,
+		...(reply === undefined ? {} : { reply_to: reply as string }), body: value.body };
+}
+
+// Whether a feed's `turn` shows the message `id` taken: the prompt that began
+// the turn, or a steer it took while it ran.
+function tookPrompt(turn: Obj | undefined, id: string): boolean {
+	if (obj(turn?.prompt_env)?.id === id) return true;
+	return Array.isArray(turn?.steers) && turn.steers.some(steer => obj(steer)?.id === id);
+}
+
+// The receiver's current turn, as its own feed file has it; undefined when
+// the file is missing or unreadable.
+async function receiverTurn(file: string): Promise<Obj | undefined> {
+	try { return obj(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.turn); }
+	catch { return undefined; }
+}
+
+// Sender side of the inbox (FEED.md §9). The live feed of the omp whose
+// session file Tern names, when that omp takes messages: the feed named by
+// the session id in the file name, else the feed that names this session
+// file (a session resumed from a file with another name).
+type InboxTarget = { feedFile: string; session: string; pid: number };
+function inboxTarget(sessionFile: string): InboxTarget | undefined {
+	const live = (feedFile: string): InboxTarget | undefined => {
+		try {
+			const value = obj(JSON.parse(fs.readFileSync(feedFile, "utf8")));
+			const session = str(value?.session_id);
+			const pid = num(value?.pid);
+			if (session === null || !/^[A-Za-z0-9._-]+$/.test(session) || path.basename(feedFile) !== `${session}.json`) return undefined;
+			if (value?.inbox !== INBOX_VERSION || value.session_file !== sessionFile || pid === null || !pidAlive(pid)) return undefined;
+			return { feedFile, session, pid };
+		} catch { return undefined; }
+	};
+	const id = sessionOfFile(sessionFile);
+	const named = id === undefined ? undefined : live(path.join(FEED_DIR, `${id}.json`));
+	if (named !== undefined) return named;
+	let names: string[] = [];
+	try { names = fs.readdirSync(FEED_DIR).filter(name => name.endsWith(".json") && !name.startsWith(".")); } catch {}
+	for (const name of names) {
+		const found = live(path.join(FEED_DIR, name));
+		if (found !== undefined) return found;
+	}
+	return undefined;
+}
+
+// A message file goes into its folder as a temp file and a rename in that
+// folder, so the reader reads a whole message or none. Inbox names sort in
+// send order: the time (monotonic in this process), this process, a counter,
+// then the message id.
+let inboxSerial = 0;
+function inboxName(id: string): string {
+	inboxSerial = (inboxSerial + 1) % 1_000_000;
+	const at = Math.floor(performance.timeOrigin + performance.now());
+	return `${String(at).padStart(15, "0")}-${String(process.pid).padStart(7, "0")}-${String(inboxSerial).padStart(6, "0")}-${id}.json`;
+}
+function writeMessage(folder: string, name: string, value: Obj): string {
+	fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+	const file = path.join(folder, name);
+	const temp = path.join(folder, `.${name}.tmp`);
+	try {
+		fs.writeFileSync(temp, JSON.stringify(value), { mode: 0o600, flag: "wx" });
+		fs.renameSync(temp, file);
+	} catch (err) {
+		removeQuietly(temp);
+		throw err;
+	}
+	return file;
+}
+// The message names the receiving omp's pid: another live omp of the same
+// session leaves it. Returns the file.
+function postToInbox(target: InboxTarget, message: InboxMessage): string {
+	return writeMessage(path.join(INBOX_DIR, target.session), inboxName(message.id), { ...message, pid: target.pid });
+}
+
+// What became of a posted message within `ms`: `started` once the receiver's
+// feed names its id (`turn.prompt_env` when its turn starts, `turn.steers`
+// when a running turn takes it); `refused` when the receiver wrote
+// `<file>.failed`; else `queued` (omp took the file and holds the prompt
+// until it is free) or `unread` (the file still waits). An abort stops the
+// wait, not the delivery. The receiver writes `.failed` before it removes
+// the message, so the refusal is read after the look at the message: a
+// message seen gone with no refusal was taken.
+type InboxReceipt = { kind: "started" | "queued" | "unread" } | { kind: "refused"; reason: string };
+async function inboxReceipt(feedFile: string, file: string, id: string, signal?: AbortSignal, ms = 3000): Promise<InboxReceipt> {
+	const until = Date.now() + ms;
+	for (;;) {
+		if (tookPrompt(await receiverTurn(feedFile), id)) return { kind: "started" };
+		const waiting = fs.existsSync(file);
+		try {
+			const reason = fs.readFileSync(`${file}.failed`, "utf8");
+			removeQuietly(`${file}.failed`);
+			return { kind: "refused", reason: reason.trim() || "no reason given" };
+		} catch {}
+		if (Date.now() >= until || signal?.aborted === true) return { kind: waiting ? "unread" : "queued" };
+		const { promise, resolve } = Promise.withResolvers<void>();
+		setTimeout(resolve, 250);
+		await promise;
+	}
+}
+
+// Receiver side: the message this process gave omp last, while it is on its
+// way (0: none; FEED.md §9). Module state, so an extension reload that
+// rebinds the main session keeps it.
+let inboxTaking = 0;
+let inboxSends = 0;
+
+// Progress.clip: at most `limit` code points; a cut ends in "…". Walks only
+// as far as the cut, so a long text costs no more than a short one.
+function clip(text: string, limit: number): string {
+	if (text.length <= limit) return text;
+	let count = 0;
+	let keep = 0; // end of the first limit - 1 code points
+	let full = 0; // end of the first limit code points
+	for (const ch of text) {
+		count += 1;
+		if (count > limit) return limit <= 1 ? text.slice(0, full) : `${text.slice(0, keep)}…`;
+		full += ch.length;
+		if (count < limit) keep = full;
+	}
+	return text;
+}
+
+// A prompt cut for the size guard: at most `limit` code points, but a message prompt's
+// envelope line (FEED.md §4.3) stays whole, because the reader finds the sender in it.
+// Only the text after that line is cut; a line as long as the limit leaves nothing after it.
+function clipPrompt(text: string, limit: number): string {
+	const head = ENVELOPE.exec(text)?.[0];
+	if (head === undefined || clip(text, limit) === text) return clip(text, limit);
+	const room = limit - Array.from(head).length;
+	return room < 2 ? head.replace(/\r?\n$/, "") : head + clip(text.slice(head.length), room);
+}
+
+// What the file shows of an ended turn's text: its head (turn.last.text),
+// its last LIMIT.final_tail code points (the classifier's input) and its length.
+function lastView(text: string): { text: string | null; final_tail: string | null; final_chars: number } {
+	if (text === "") return { text: null, final_tail: null, final_chars: 0 };
+	const chars = Array.from(text);
+	return {
+		text: clip(text, LIMIT.text),
+		final_tail: chars.length <= LIMIT.final_tail ? text : chars.slice(-LIMIT.final_tail).join(""),
+		final_chars: chars.length,
+	};
+}
+
+// An earlier complete reply of the turn as the file shows it: its last
+// LIMIT.final_tail code points (the open card shows a reply whole, so a later
+// reply keeps as much as the first; the classifier cuts its own) and its
+// whole length.
+function replyView(text: string): { tail: string | null; chars: number } {
+	if (text === "") return { tail: null, chars: 0 };
+	const chars = Array.from(text);
+	const keep = LIMIT.final_tail;
+	return { tail: chars.length <= keep ? text : chars.slice(-keep).join(""), chars: chars.length };
+}
+
+// Progress.line: one line, whitespace runs as one space, trimmed by one space.
+function line(text: string, limit: number): string {
+	const flat = text.replace(WS_RUN, " ");
+	const m = /^ ?([\s\S]*?) ?$/.exec(flat);
+	return clip(m ? m[1] : flat, limit);
+}
+
+function textOf(content: unknown): string {
+	if (typeof content === "string") return content;
+	const parts: string[] = [];
+	if (Array.isArray(content)) {
+		for (const item of content) {
+			const part = obj(item);
+			if (part?.type === "text" && typeof part.text === "string") parts.push(part.text);
+		}
+	}
+	return parts.join("\n");
+}
+
+// omp's `ask` result when you cancelled the question (Esc, or the drawer's
+// Cancel). An omp that exits ends the call with "Ask input was cancelled"
+// instead, and its restore asks again: that one is no cancel of yours.
+const ASK_CANCELLED = "Ask tool was cancelled by the user";
+
+// Whether an assistant message holds no text and no tool call.
+function isEmpty(content: unknown): boolean {
+	if (typeof content === "string") return !NON_WS.test(content);
+	if (Array.isArray(content)) {
+		for (const item of content) {
+			const part = obj(item);
+			if (part?.type === "toolCall") return false;
+			if (part?.type === "text" && typeof part.text === "string" && NON_WS.test(part.text)) return false;
+		}
+	}
+	return true;
+}
+
+// transcript.luau target_of: a command's first line, else a path, pattern,
+// query or URL, else the file an edit's input names.
+function targetOf(value: unknown): string | null {
+	const args = obj(value);
+	if (!args) return null;
+	let found: string | null = null;
+	if (typeof args.command === "string") {
+		for (const l of args.command.split("\n")) {
+			if (NON_WS.test(l)) {
+				found = l;
+				break;
+			}
+		}
+	}
+	for (const key of ["path", "file_path", "pattern", "query", "url"]) {
+		const v = args[key];
+		if (found === null && typeof v === "string") found = v;
+	}
+	if (found === null && typeof args.input === "string") {
+		const a = /\[([^\]\n]*?)#[0-9A-Fa-f]+\]/.exec(args.input);
+		const b = a ? null : /\*\*\* [A-Za-z]+ File: ([^\n]+)/.exec(args.input);
+		found = a ? a[1] : b ? b[1] : null;
+	}
+	if (found === null || found === "") return null;
+	return line(found, LIMIT.tool);
+}
+
+// transcript.luau full_of: the first non-blank text argument, cut; a write to
+// an omp `agent://` URL (a message to a subagent) gives its text or nothing,
+// never its address.
+function fullOf(value: unknown): string | null {
+	const args = obj(value);
+	if (!args) return null;
+	if (typeof args.path === "string" && args.path.startsWith("agent://") && args.content !== undefined) {
+		return typeof args.content === "string" && NON_WS.test(args.content) ? clip(args.content, LIMIT.tool_full) : null;
+	}
+	for (const key of ["command", "input", "path", "file_path", "pattern", "query", "url", "task"]) {
+		const v = args[key];
+		if (typeof v === "string" && NON_WS.test(v)) return clip(v, LIMIT.tool_full);
+	}
+	return null;
+}
+
+const SHELL_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "time"]);
+
+// The simple commands of this shell line, each as its words, in execution
+// order; null when the line cannot be read (an unclosed quote, or with
+// `textOnly` a here-doc, whose body is data this small parser does not
+// interpret).
+function shellCommands(command: string, textOnly: boolean): string[][] | null {
+	const out: string[][] = [];
+	let words: string[] = [];
+	let word: string | null = null;
+	const endWord = () => {
+		if (word !== null) {
+			words.push(word);
+			word = null;
+		}
+	};
+	const endCommand = () => {
+		endWord();
+		if (words.length > 0) out.push(words);
+		words = [];
+	};
+	const n = command.length;
+	let i = 0;
+	while (i < n) {
+		const c = command[i];
+		// Here-doc bodies are data; this small parser does not interpret them.
+		if (textOnly && c === "<" && command[i + 1] === "<") return null;
+		if (c === "\\") {
+			const escaped = i + 1 < n ? command[i + 1] : "";
+			if (escaped !== "\n") word = (word ?? "") + escaped;
+			i += 2;
+		} else if (c === "'") {
+			let close = command.indexOf("'", i + 1);
+			if (close < 0) return null;
+			word = (word ?? "") + command.slice(i + 1, close);
+			i = close + 1;
+		} else if (c === '"') {
+			let parts = "";
+			let j = i + 1;
+			while (j < n && command[j] !== '"') {
+				const ch = command[j];
+				const after = command[j + 1];
+				if (ch === "\\" && (after === '"' || after === "\\" || after === "$" || after === "`")) {
+					parts += after;
+					j += 2;
+				} else {
+					parts += ch;
+					j += 1;
+				}
+			}
+			if (j === n) return null;
+			word = (word ?? "") + parts;
+			i = j + 1;
+		} else if (c === " " || c === "\t" || c === "\r") {
+			endWord();
+			i += 1;
+		} else if (c === "\n" || c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || c === "`") {
+			endCommand();
+			i += 1;
+		} else if (c === "#" && word === null) {
+			const nl = command.indexOf("\n", i);
+			i = nl < 0 ? n : nl;
+		} else if (c === "$" && command[i + 1] === "(") {
+			i += 1;
+		} else {
+			word = (word ?? "") + c;
+			i += 1;
+		}
+	}
+	endCommand();
+	return out;
+}
+
+// The index of a command's name: past its variable assignments and keywords.
+function commandHead(words: string[]): number {
+	let i = 0;
+	while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || SHELL_KEYWORDS.has(words[i]))) i += 1;
+	return i;
+}
+
+// Every `tern run|send <pane>` in this shell line, in execution order.
+function handsOf(command: string, textOnly = false): number[] {
+	const found: number[] = [];
+	for (const words of shellCommands(command, textOnly) ?? []) {
+		const i = commandHead(words);
+		const verb = words[i + 1];
+		const pane = words[i + 2];
+		if (
+			(words[i] === "tern" || words[i]?.endsWith("/tern")) &&
+			(verb === "run" || verb === "send") &&
+			pane !== undefined &&
+			/^[0-9]+$/.test(pane) &&
+			(!textOnly || ((verb === "run" || words[i + 3] === "text" || words[i + 3] === "paste")
+				&& !(words[i + (verb === "run" ? 3 : 4)] ?? "").startsWith("/")))
+		) {
+			found.push(Number(pane));
+		}
+	}
+	return found;
+}
+
+// Words that run the command after them (`env A=1 omp`, `exec omp`).
+const LAUNCHERS = new Set(["env", "exec", "command", "nohup", "caffeinate"]);
+const SHELLS = new Set(["sh", "bash", "zsh"]);
+
+// omp's flags that resume a session (`omp --resume ID`, `-c`, `--restore=ID`).
+const RESUME_FLAG = /^(-r|-c|--resume|--continue|--restore)(=|$)/;
+
+// Whether these words start a new omp agent, also through a launcher or `sh -c '…'`.
+// A resume passes: it reopens a session that already exists.
+function startsOmp(words: string[], depth: number): boolean {
+	let i = commandHead(words);
+	while (i < words.length && (LAUNCHERS.has(path.basename(words[i])) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])
+		|| (i > 0 && words[i].startsWith("-")))) i += 1;
+	const name = words[i];
+	if (name === undefined) return false;
+	const base = path.basename(name);
+	if (base === "omp") return !words.slice(i + 1).some(word => RESUME_FLAG.test(word));
+	// `-c`, also combined (`zsh -lc '…'`).
+	if (SHELLS.has(base) && /^-[A-Za-z]*c[A-Za-z]*$/.test(words[i + 1] ?? "") && words[i + 2] !== undefined) return textStartsOmp(words[i + 2], depth + 1);
+	return false;
+}
+
+function textStartsOmp(text: string, depth: number): boolean {
+	if (depth > 3) return false;
+	// A here-doc's body is data: such text is not read (as on the outer line).
+	return (shellCommands(text, true) ?? []).some(words => startsOmp(words, depth));
+}
+
+// Whether this shell line starts a new omp agent in a Tern pane: `tern new` or
+// `tern split` with omp as the command, or omp typed into a shell pane with
+// `tern run` or `tern send … text|paste`. The simul_spawn tool does that instead.
+// A resume (`omp --resume ID`, RESUME_FLAG) passes; simul_spawn's resume also records the lineage.
+// A line that points tern at another instance (a sandbox: TERN_DAEMON_SOCKET
+// or TERN_CONFIG_DIR) passes: the simul_spawn tool can only reach this agent's own
+// Tern, and an omp there is a test, not an agent of this roster.
+function spawnsOmp(command: string): boolean {
+	if (/\bTERN_(DAEMON_SOCKET|CONFIG_DIR)=/.test(command)) return false;
+	for (const words of shellCommands(command, true) ?? []) {
+		const i = commandHead(words);
+		if (words[i] !== "tern" && !words[i]?.endsWith("/tern")) continue;
+		const verb = words[i + 1];
+		if (verb === "new" || verb === "split") {
+			const dash = words.indexOf("--", i + 2);
+			if (dash >= 0 && startsOmp(words.slice(dash + 1), 1)) return true;
+		} else if (verb === "run" && words.length > i + 3) {
+			if (textStartsOmp(words.slice(i + 3).join(" "), 1)) return true;
+		} else if (verb === "send" && (words[i + 3] === "text" || words[i + 3] === "paste") && words[i + 4] !== undefined) {
+			if (textStartsOmp(words[i + 4], 1)) return true;
+		}
+	}
+	return false;
+}
+
+type Dialog = { question: string; options: string[] };
+
+// transcript.luau dialog_of: the first question of an `ask` call.
+function dialogOf(value: unknown): Dialog | null {
+	const args = obj(value);
+	if (!args || !Array.isArray(args.questions)) return null;
+	const first = obj(args.questions[0]);
+	if (!first || typeof first.question !== "string") return null;
+	const options: string[] = [];
+	if (Array.isArray(first.options)) {
+		for (const option of first.options) {
+			const o = obj(option);
+			const label = o ? o.label : option;
+			if (typeof label === "string" && options.length < LIMIT.options) options.push(line(label, LIMIT.option));
+		}
+	}
+	return { question: clip(first.question, LIMIT.question), options };
+}
+
+type Answer = { question: string; answer: string };
+
+// transcript.luau password_names: the names of an `ask` form's password
+// fields, whose answers the card masks as omp's own result does.
+function passwordNames(args: Obj | undefined): Set<string> {
+	const names = new Set<string>();
+	const html = args?.html;
+	if (typeof html !== "string") return names;
+	for (const tag of html.match(/<input\b[^>]*>/gi) ?? []) {
+		if (!/\btype\s*=\s*["']?password\b/i.test(tag)) continue;
+		const name = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
+		if (name) names.add(name[1] ?? name[2] ?? name[3] ?? "");
+	}
+	return names;
+}
+
+// transcript.luau answers_of: the user's answers to an `ask` call, from its
+// result details, as omp shows them: each named field's question and answer
+// text (omp's HTML forms: `answers` of `{ name, question, answer }`; a
+// multi-select's labels joined with ", ", free text as `Other: …`, "" when
+// left empty), or from an omp before HTML forms (`{ question,
+// selectedOptions, customInput }`, or `results` of those). Password answers
+// are masked; null when nothing is shaped like an answer.
+function answersOf(value: unknown, passwords: Set<string>): Answer[] | null {
+	const details = obj(value);
+	if (!details) return null;
+	const out: Answer[] = [];
+	const add = (question: string, answer: string) => {
+		if (out.length < LIMIT.answered) out.push({ question: clip(question, LIMIT.question), answer: clip(answer, LIMIT.answer_text) });
+	};
+	if (Array.isArray(details.answers)) {
+		for (const entry of details.answers) {
+			const one = obj(entry);
+			if (!one || typeof one.question !== "string" || typeof one.answer !== "string") continue;
+			const masked = typeof one.name === "string" && passwords.has(one.name);
+			add(one.question, masked ? "•".repeat(Math.min(one.answer.length, 12)) : one.answer);
+		}
+	} else {
+		for (const part of Array.isArray(details.results) ? details.results : [details]) {
+			const one = obj(part);
+			if (!one || typeof one.question !== "string") continue;
+			const picked = Array.isArray(one.selectedOptions) ? one.selectedOptions.filter((o): o is string => typeof o === "string") : [];
+			if (typeof one.customInput === "string" && one.customInput.trim() !== "") picked.push(`Other: ${one.customInput}`);
+			add(one.question, picked.join(", "));
+		}
+	}
+	return out.length > 0 ? out : null;
+}
+
+// transcript.luau subagents_of: the `task` call's subagent names, each with
+// the first line of what it was asked (no heading mark, not "Target").
+function taskLinesOf(value: unknown): Array<{ name: string; task: string | null }> {
+	const out: Array<{ name: string; task: string | null }> = [];
+	const args = obj(value);
+	if (!args || !Array.isArray(args.tasks)) return out;
+	for (const entry of args.tasks) {
+		if (out.length >= LIMIT.task_subagents) break;
+		const item = obj(entry);
+		if (!item || typeof item.name !== "string" || !/^[A-Za-z0-9_-]+$/.test(item.name)) continue;
+		let task: string | null = null;
+		if (typeof item.task === "string") {
+			for (const text of item.task.split("\n")) {
+				const plain = text.replace(HEADING, "");
+				if (text !== "" && NON_WS.test(plain) && plain !== "Target") {
+					task = line(plain, LIMIT.tool);
+					break;
+				}
+			}
+		}
+		out.push({ name: item.name, task });
+	}
+	return out;
+}
+
+// To-do details (lib/progress.luau) ------------------------------------------
+
+type TodoTask = { content: string; status: string; blocker?: string };
+type TodoPhase = { name: string; tasks: TodoTask[] };
+
+// progress.luau phases_of: every phase a name and a task list, every task a
+// content and a status; anything else is not a todo result.
+function phasesOf(value: unknown): TodoPhase[] | null {
+	const details = obj(value);
+	if (!details || !Array.isArray(details.phases)) return null;
+	const out: TodoPhase[] = [];
+	for (const p of details.phases) {
+		const phase = obj(p);
+		if (!phase || typeof phase.name !== "string" || !Array.isArray(phase.tasks)) return null;
+		const tasks: TodoTask[] = [];
+		for (const t of phase.tasks) {
+			const task = obj(t);
+			if (!task || typeof task.content !== "string" || typeof task.status !== "string") return null;
+			tasks.push(
+				typeof task.blocker === "string"
+					? { content: task.content, status: task.status, blocker: task.blocker }
+					: { content: task.content, status: task.status },
+			);
+		}
+		out.push({ name: phase.name, tasks });
+	}
+	return out;
+}
+
+const CLOSED = new Set(["completed", "abandoned"]);
+
+type Progress = { done: number; total: number; phase?: string; phase_i?: number; phase_n?: number; current?: string };
+
+// Progress.from_details without the task list.
+function progressOf(phases: TodoPhase[]): Progress {
+	let total = 0;
+	let done = 0;
+	let active: number | null = null;
+	let activeText: string | null = null;
+	let firstOpen: number | null = null;
+	let nextText: string | null = null;
+	phases.forEach((phase, index) => {
+		for (const task of phase.tasks) {
+			total += 1;
+			if (CLOSED.has(task.status)) {
+				done += 1;
+				continue;
+			}
+			if (firstOpen === null) firstOpen = index + 1;
+			if (nextText === null) nextText = task.content;
+			if (task.status === "in_progress" && active === null) {
+				active = index + 1;
+				activeText = task.content;
+			}
+		}
+	});
+	const out: Progress = { done, total };
+	if (phases.length > 0) {
+		const shown: number = active ?? firstOpen ?? phases.length;
+		out.phase = line(phases[shown - 1].name, LIMIT.step);
+		out.phase_i = shown;
+		out.phase_n = phases.length;
+	}
+	const current: string | null = activeText ?? nextText;
+	if (current !== null) out.current = line(current, LIMIT.step);
+	return out;
+}
+
+// Progress.blocked.
+function blockedOf(phases: TodoPhase[]): string[] {
+	const out: string[] = [];
+	for (const phase of phases) {
+		for (const task of phase.tasks) {
+			if (task.status === "blocked" && task.blocker !== undefined && out.length < LIMIT.blocked) {
+				const text = line(task.blocker, LIMIT.need);
+				if (text !== "") out.push(text);
+			}
+		}
+	}
+	return out;
+}
+
+// The phases as written to the file: texts cut at LIMIT.todo_text (the
+// reader's own Progress.line cut gives the same result), or null over
+// LIMIT.todo_tasks tasks.
+function cappedPhases(phases: TodoPhase[]): TodoPhase[] | null {
+	let count = 0;
+	for (const phase of phases) count += phase.tasks.length;
+	if (count > LIMIT.todo_tasks) return null;
+	return phases.map(phase => ({
+		name: line(phase.name, LIMIT.todo_text),
+		tasks: phase.tasks.map(task =>
+			task.blocker !== undefined
+				? { content: line(task.content, LIMIT.todo_text), status: task.status, blocker: line(task.blocker, LIMIT.todo_text) }
+				: { content: line(task.content, LIMIT.todo_text), status: task.status },
+		),
+	}));
+}
+
+// Cache (lib/cache.luau) -------------------------------------------------------
+
+// cache.measured: the lifetime a `usage.cttl` table says the request wrote;
+// both lifetimes at once take the shorter.
+function measuredTtl(value: unknown): number | null {
+	const cttl = obj(value);
+	if (!cttl) return null;
+	if (typeof cttl.ephemeral5m === "number" && cttl.ephemeral5m > 0) return 300;
+	if (typeof cttl.ephemeral1h === "number" && cttl.ephemeral1h > 0) return 3600;
+	return null;
+}
+
+// The lifetime a provider request asks for, from its payload: Anthropic
+// `cache_control` and Bedrock `cachePoint` markers (no `ttl` is 5 minutes),
+// OpenAI `prompt_cache_retention: "24h"`. The shortest when markers differ.
+// Bounded: system, the last two tools and the last four messages only.
+function requestedTtl(value: unknown): number | null {
+	const payload = obj(value);
+	if (!payload) return null;
+	if (payload.prompt_cache_retention === "24h") return 86400;
+	let best: number | null = null;
+	const take = (block: unknown) => {
+		const b = obj(block);
+		if (!b) return;
+		for (const m of [b.cache_control, b.cachePoint]) {
+			const marker = obj(m);
+			if (!marker) continue;
+			const ttl = marker.ttl === "1h" ? 3600 : marker.ttl === "5m" || marker.ttl === undefined ? 300 : null;
+			if (ttl !== null && (best === null || ttl < best)) best = ttl;
+		}
+	};
+	const scan = (list: unknown, keep: number) => {
+		if (!Array.isArray(list)) return;
+		for (let i = Math.max(0, list.length - keep); i < list.length; i += 1) take(list[i]);
+	};
+	if (Array.isArray(payload.system)) scan(payload.system, payload.system.length);
+	else take(payload.system);
+	scan(payload.tools, 2);
+	if (Array.isArray(payload.messages)) {
+		for (let i = Math.max(0, payload.messages.length - 4); i < payload.messages.length; i += 1) {
+			const message = obj(payload.messages[i]);
+			take(message);
+			if (message && Array.isArray(message.content)) scan(message.content, message.content.length);
+		}
+	}
+	return best;
+}
+
+// Time ---------------------------------------------------------------------
+
+function nowS(): number {
+	return Date.now() / 1000;
+}
+
+// omp's message timestamps are milliseconds; seconds pass through.
+function msToS(value: unknown): number | null {
+	const n = num(value);
+	if (n === null) return null;
+	return n > 1e11 ? n / 1000 : n;
+}
+
+function isoToS(value: unknown): number | null {
+	if (typeof value !== "string") return null;
+	const ms = Date.parse(value);
+	return Number.isFinite(ms) ? ms / 1000 : null;
+}
+
+// Epoch seconds with millisecond precision, or null.
+function round3(value: number | null | undefined): number | null {
+	return typeof value === "number" && Number.isFinite(value) ? Math.round(value * 1000) / 1000 : null;
+}
+
+function ompVersion(pi: FeedApi): string | null {
+	try {
+		const v = str(pi.pi?.VERSION);
+		if (v !== null) return v;
+	} catch {}
+	// The managed omp binary is named after its version (…/omp/versions/18.16.0).
+	const base = path.basename(process.execPath || "");
+	return /^\d+\.\d+/.test(base) ? base : null;
+}
+
+// The session's slash-command catalog (`pi.getCommands()`): omp's extension,
+// skill and prompt-template commands, each with the source omp reports.
+// omp's built-in commands are not in it. Read once, when the extension binds
+// the session: a command registered after that shows at the next omp start or
+// extension reload. null when the API is missing, throws, or answers a
+// non-array; names are kept only when they have the shape a list validates
+// (FEED.md §4.8), the leading slash of a display form removed.
+function commandsOf(pi: FeedApi): CommandRow[] | null {
+	try {
+		const rows = pi.getCommands?.();
+		if (!Array.isArray(rows)) return null;
+		const out: CommandRow[] = [];
+		const seen = new Set<string>();
+		for (const row of rows) {
+			const entry = obj(row);
+			const name = str(entry?.name);
+			const source = str(entry?.source);
+			if (name === null || source === null) continue;
+			const bare = name.startsWith("/") ? name.slice(1) : name;
+			if (bare.length > COMMANDS_NAME_MAX || !COMMAND_NAME.test(bare) || seen.has(bare)) continue;
+			seen.add(bare);
+			out.push({ name: bare, source });
+			if (out.length >= COMMANDS_MAX) break;
+		}
+		return out;
+	} catch {
+		return null;
+	}
+}
+
+function pidAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (err) {
+		return obj(err)?.code === "EPERM";
+	}
+}
+
+// ---------------------------------------------------------------------------
+// State of one main session.
+
+type ToolRow = {
+	id: string | null;
+	name: string;
+	target: string | null;
+	full: string | null;
+	failed: boolean;
+	started_at: number | null;
+	ended_at: number | null;
+};
+
+type Work = { kinds: Array<{ name: string; n: number }>; calls: number; failed: number; thoughts: number };
+type StreamItem = {
+	k: "text" | "think" | "call";
+	text?: string; title?: string; id?: string; name?: string; target?: string;
+	full?: string; out?: string; failed?: boolean; started?: number; ended?: number;
+};
+type Job = { id: string; kind?: string; label: string; command?: string; status: string; caption?: string; started?: number; ended?: number };
+
+function thoughtItem(part: Obj): StreamItem {
+	const text = typeof part.thinking === "string" ? part.thinking : "";
+	return { k: "think", title: text ? line(/\*\*([\s\S]*?)\*\*/.exec(text)?.[1] ?? text, LIMIT.stream_title) : "Thinking",
+		...(text ? { text: clip(text, LIMIT.stream_think) } : {}) };
+}
+
+function outputTail(content: unknown): string | undefined {
+	const text = textOf(content);
+	if (!text) return undefined;
+	// Walk back at most the visible tail, preserving Unicode code points.
+	let at = text.length, count = 0;
+	while (at > 0 && count < LIMIT.call_out) {
+		at -= 1;
+		const unit = text.charCodeAt(at);
+		if (unit >= 0xdc00 && unit <= 0xdfff && at > 0) {
+			const previous = text.charCodeAt(at - 1);
+			if (previous >= 0xd800 && previous <= 0xdbff) at -= 1;
+		}
+		count += 1;
+	}
+	return text.slice(at);
+}
+
+type LastTurn = {
+	id: string | null;
+	ts: number | null; // the assistant message's own timestamp (ms), to find its entry id
+	at: number;
+	stop: string;
+	error: string | null; // omp's error text of a turn that stopped with "error"
+	raw: string; // its whole text; cut once, at the first write (the replay folds many turns)
+	view: { text: string | null; final_tail: string | null; final_chars: number } | null;
+	ended_local: number; // when this process saw it end (for the id fallback); 0 when replayed
+	after: string[] | null; // a later reply: the kinds of hidden message before it
+};
+
+// An earlier complete reply of the current turn (transcript.luau keep_reply),
+// as the file shows it (replyView).
+type EarlierReply = { after: string[] | null; tail: string | null; chars: number };
+
+type CacheFacts = {
+	at: number;
+	provider: string | null;
+	model: string | null;
+	ttl_requested: number | null;
+	reset: string | null;
+};
+
+type SubRow = {
+	id: string | null;
+	agent: string | null;
+	invocation: string | null;
+	file: string | null;
+	parent_id: string | null;
+	depth: number | null;
+	state: "starting" | "running" | "done";
+	tool: { name: string; target: string | null } | null;
+	spawned_at: number | null;
+	started_at: number | null;
+	ended_at: number | null;
+	updated_at: number;
+};
+
+type Wait = { kind: "ask" | "approval" | "plan_review"; label: string; since: number };
+
+type Usage = {
+	at: number | null;
+	provider: string | null;
+	model: string | null;
+	input: number | null;
+	output: number | null;
+	cache_read: number | null;
+	cache_write: number | null;
+	total: number;
+	cost: number | null;
+	stop: string | null;
+};
+
+let MAIN: Feed | undefined;
+let swept = false;
+
+// omp's settings and keys that Simul used to poll (FEED.md §4.9),
+// as this omp holds them. omp watches its config folders and reloads within
+// 200 ms of a change (`config/settings.ts`), in every omp at once; the
+// registry handles' `listen` (docs/extensions.md, "Runtime setting
+// overrides") tells this writer, which then writes the feed again. Each is
+// null until read, and for an omp without the registry subpath (before 18.3).
+// `changed_at`: when the three settings that re-arm omp's idle compaction
+// timer last changed while this omp ran (omp's `cfgIdleCompaction`: enabled,
+// threshold, delay; null until one does). omp counts a delay from then.
+type IdleCompaction = { enabled: boolean; threshold: number; timeout_s: number; methods: string[]; changed_at: number | null };
+type Keys = { model_next: string[]; model_prev: string[]; thinking: string[] };
+let IDLE: IdleCompaction | null = null;
+let ROLES: Record<string, string> | null = null;
+// omp's Ctrl+P role order (`cycleOrder`), role names only.
+let CYCLE: string[] | null = null;
+// The roles whose selector in this omp differs from `ROLES`: its `--model`
+// (omp 19.2.1 `overrideModelRoles({ default })`, also for a role's name:
+// `--model slow` makes `default` slow's selector), `--smol`, `--slow` and
+// `--plan` with a value, their `PI_*_MODEL` variables, and the project's
+// `.omp/config.yml`. Null until read, and for an omp without these reads.
+let OVERRIDES: Record<string, string> | null = null;
+// omp's `defaultThinkingLevel` setting ("auto" or a level): the configured
+// level of a session whose branch holds no `thinking_level_change`.
+let DEFAULT_THINKING: string | null = null;
+let KEYS: Keys | null = null;
+let settingsWatched = false;
+const IDLE_IDS = ["compaction.idleEnabled", "compaction.idleThresholdTokens", "compaction.idleTimeoutSeconds", "compaction.methodOrder"] as const;
+const KEY_IDS = { model_next: "app.model.cycleForward", model_prev: "app.model.cycleBackward", thinking: "app.thinking.cycle" } as const;
+type SettingHandle = { get(scope: unknown): unknown; listen(scope: unknown, onChange: () => void): () => void };
+type SettingsScope = {
+	getGlobalSettings?(): unknown;
+	onLayersChange?(listener: () => void): () => void;
+	getModelRole?(role: string): unknown;
+	getGlobalModelRole?(role: string): unknown;
+};
+function watchSettings(pi: FeedApi): void {
+	const scope = pi.pi?.settings as SettingsScope | undefined;
+	if (settingsWatched || scope === undefined) return;
+	settingsWatched = true;
+	const changed = () => {
+		if (MAIN !== undefined && !MAIN.closed) MAIN.dirty();
+	};
+	import("@oh-my-pi/pi-coding-agent/config/registry").then((registry: { lookup(id: string): SettingHandle | undefined }) => {
+		const handles = IDLE_IDS.map(id => registry.lookup(id));
+		if (!handles.some(handle => handle === undefined)) {
+			const [enabled, threshold, timeout, order] = handles as SettingHandle[];
+			const read = () => {
+				const on = enabled.get(scope), min = threshold.get(scope), wait = timeout.get(scope), methods = order.get(scope);
+				const before = IDLE;
+				IDLE = typeof on === "boolean" && typeof min === "number" && typeof wait === "number"
+					? { enabled: on, threshold: min, timeout_s: wait,
+						methods: Array.isArray(methods) ? methods.filter((m): m is string => typeof m === "string").slice(0, 8) : [],
+						changed_at: before === null ? null
+							: before.enabled !== on || before.threshold !== min || before.timeout_s !== wait ? nowS() : before.changed_at }
+					: null;
+				changed();
+			};
+			read();
+			for (const handle of handles as SettingHandle[]) handle.listen(scope, read);
+		}
+		const thinking = registry.lookup("defaultThinkingLevel");
+		if (thinking !== undefined) {
+			const read = () => {
+				const level = thinking.get(scope);
+				const next = typeof level === "string" && /^[a-z]{1,16}$/.test(level) ? level : null;
+				if (next === DEFAULT_THINKING) return;
+				DEFAULT_THINKING = next;
+				changed();
+			};
+			read();
+			thinking.listen(scope, read);
+		}
+		// The roles of omp's global config, as `omp config get modelRoles` gave
+		// them: the merged value also holds this session's `--model`, which
+		// names no role for the other sessions. This session's own selectors go
+		// in `OVERRIDES`. The role order (`cycleOrder`) likewise, else the value
+		// omp runs with (its default). A runtime override can mask a global
+		// change from the handles' `listen`, so every rebuild of the settings'
+		// layers (a write, a reload from disk) reads them again.
+		const cycleOrder = registry.lookup("cycleOrder");
+		const modelRoles = registry.lookup("modelRoles");
+		const read = () => {
+			const global = obj(scope.getGlobalSettings?.());
+			const raw = obj(global?.modelRoles);
+			const out: Record<string, string> = {};
+			for (const [role, model] of Object.entries(raw ?? {}).slice(0, 16)) {
+				if (typeof model === "string" && /\S/.test(model) && model.length <= 200 && role.length <= 64) out[role] = model;
+			}
+			const order = Array.isArray(global?.cycleOrder) ? global.cycleOrder : cycleOrder?.get(scope);
+			const cycle = Array.isArray(order) && order.every(name => typeof name === "string" && name.length <= 64 && /^[\w-]+$/.test(name))
+				? (order as string[]).slice(0, 16)
+				: null;
+			// omp's own reads of both layers (`getModelRole`, `getGlobalModelRole`),
+			// so a selector list compares as omp joins it.
+			let overrides: Record<string, string> | null = null;
+			if (typeof scope.getModelRole === "function" && typeof scope.getGlobalModelRole === "function") {
+				overrides = {};
+				const names = new Set([...Object.keys(obj(modelRoles?.get(scope)) ?? {}), ...Object.keys(raw ?? {})]);
+				for (const role of [...names].slice(0, 32)) {
+					const live = scope.getModelRole(role);
+					if (typeof live === "string" && /\S/.test(live) && live.length <= 200 && role.length <= 64
+						&& live !== scope.getGlobalModelRole(role) && Object.keys(overrides).length < 16) overrides[role] = live;
+				}
+			}
+			if (JSON.stringify(out) === JSON.stringify(ROLES) && JSON.stringify(cycle) === JSON.stringify(CYCLE)
+				&& JSON.stringify(overrides) === JSON.stringify(OVERRIDES)) return;
+			ROLES = out;
+			CYCLE = cycle;
+			OVERRIDES = overrides;
+			changed();
+		};
+		if (typeof scope.getGlobalSettings === "function" && typeof scope.onLayersChange === "function") {
+			read();
+			scope.onLayersChange(read);
+		}
+	}).catch(err => report(pi, "settings registry", err));
+	// omp reads its keybindings once, when the TUI starts (it has no reload
+	// on a file change), so these are the keys this omp answers to.
+	import("@oh-my-pi/pi-coding-agent/config/keybindings/keybindings").then((keybindings: { getKeybindings(): { keysFor(id: string): unknown } }) => {
+		const live = keybindings.getKeybindings();
+		const keys = {} as Keys;
+		for (const [name, id] of Object.entries(KEY_IDS) as Array<[keyof Keys, string]>) {
+			const list = live.keysFor(id);
+			keys[name] = Array.isArray(list) ? list.filter((k): k is string => typeof k === "string" && Buffer.byteLength(k) <= 64).slice(0, 8) : [];
+		}
+		// An omp without the TUI's bindings (rpc) has none of the three.
+		KEYS = keys.model_next.length + keys.model_prev.length + keys.thinking.length > 0 ? keys : null;
+		changed();
+	}).catch(err => report(pi, "keybindings", err));
+}
+
+// A name that omp, a provider or a session gives, copied into the document: model ids, roles,
+// ids, agent names. The reader keeps them to these bounds (a model selector is 160 bytes in
+// lib/contracts.luau, a catalog name 256 in lib/cold_catalog.luau); a longer one is unknown
+// (null, no row), never cut, because a cut one would name something else.
+const NAME_BYTES = 160;
+const PATH_BYTES = 1024;
+const MODEL_NAME_BYTES = 256;
+function bounded(value: string | null | undefined, bytes = NAME_BYTES): string | null {
+	return typeof value === "string" && Buffer.byteLength(value) <= bytes ? value : null;
+}
+const PRICE_KEYS = ["input", "output", "cacheRead", "cacheWrite", "inputThreshold"] as const;
+function priceNumbers(raw: Obj): Obj {
+	const out: Obj = {};
+	for (const key of PRICE_KEYS) if (typeof raw[key] === "number" && Number.isFinite(raw[key])) out[key] = raw[key];
+	return out;
+}
+// `cost` as omp gives it, only its price fields: the four prices and the long-context tier's.
+function catalogCost(raw: Obj): Obj {
+	const out = priceNumbers(raw);
+	const tier = obj(raw.longContext);
+	if (tier !== undefined) out.longContext = priceNumbers(tier);
+	return out;
+}
+
+// A catalog row as `omp models --json` gives it, for the prices of a cold
+// return: the session's model and every role's (FEED.md `models`).
+type CatalogModel = { name: string; window: number; cost: Obj };
+function catalogRow(value: unknown): [string, CatalogModel] | undefined {
+	const model = obj(value);
+	const provider = str(model?.provider), id = str(model?.id), window = num(model?.contextWindow), cost = obj(model?.cost);
+	if (provider === null || id === null || window === null || cost === undefined) return undefined;
+	const key = bounded(`${provider}/${id}`);
+	if (key === null) return undefined;
+	return [key, { name: bounded(str(model?.name), MODEL_NAME_BYTES) ?? id, window, cost: catalogCost(cost) }];
+}
+
+class Feed {
+	readonly pi: FeedApi;
+	ctx: FeedCtx;
+	readonly boundAt = nowS();
+	readonly version: string | null;
+	// omp's slash-command catalog when this binding started (FEED.md §4.8):
+	// extensions, skills and prompt templates; null when omp has no such API.
+	readonly commands: CommandRow[] | null;
+	closed = false;
+	#startAbort: AbortController | undefined;
+	#timer: unknown = undefined;
+	#heartbeat: unknown = undefined;
+	#jobTimer: unknown = undefined;
+	#watchTimer: unknown = undefined;
+	#inboxTimer: unknown = undefined;
+	#jobsSignature: string | undefined;
+	jobs: Job[] | undefined;
+	#needsReplay = true;
+	// Who spawned this session and whom it reports to (lineageIn), read again
+	// on each replay: a resume or a switch may bring another session.
+	lineage: Lineage | null = null;
+	// The spawn this process started with, for its first session only: the
+	// lineage when its session entry could not be written.
+	spawned: { session: string | null; lineage: Lineage } | undefined;
+	#lastBody: string | undefined;
+	#writtenPath: string | undefined;
+	#seq = 0; // writes, heartbeats included
+	#rev = 0; // writes whose content changed
+	#changedAt: number | null = null;
+	#contextDirty = true;
+	#context: { tokens: number | null; window: number | null; percent: number | null; thresholds: { warn: number; bad: number } | null } | null = null;
+	#contextWindow: number | null | undefined = undefined;
+	#contextWarn: number | null = null;
+	#contextBad: number | null = null;
+	#modelKey: string | null | undefined = undefined;
+	// FEED.md `models`, and the model and roles it was resolved for.
+	#models: { key: string; value: Record<string, CatalogModel> | null } | undefined = undefined;
+	// The display role and, only after a primary restore, omp's distinct cycle marker.
+	#role: { leaf: string | null; role: string | null; cycleRole?: "fallback" } = { leaf: null, role: null };
+	#effort: string | null = null;
+	// The newest `thinking_level_change` on the active branch: its configured
+	// level, null when the branch holds none (FEED.md `effort_configured`).
+	#thinking: { leaf: string | null; configured: string | null } = { leaf: null, configured: null };
+	#compactionDirty = true;
+	compacted: CompactionInfo | null = null;
+	// What the last /simul-uncompact did to the summary `from` (Simul's shake fallback reads `refused`).
+	restore: { from: string; outcome: "running" | "done" | "refused"; at: number } | null = null;
+	autoReason: CompactionReason | null = null;
+	autoCompactionId: string | null = null;
+	readonly compactionCache = new Map<string, Omit<CompactionInfo, "user_since" | "undo">>();
+
+	// Live state from lifecycle hooks.
+	agentActive = false;
+	// A Simul message can open a live run until its first model message or
+	// an IRC message opens the turn. Null in replay, where we have no run hooks.
+	runFresh: boolean | null = null;
+	firstRunMessage = false;
+	stateName = "idle";
+	stateSince = nowS();
+	waits = new Map<string, Wait>();
+	compacting = false;
+	retrying = false;
+	run = { started_at: null as number | null, ended_at: null as number | null, will_continue: false };
+	step = { index: null as number | null, started_at: null as number | null, ended_at: null as number | null };
+
+	// Facts folded from messages (Transcript.parse, cache.observe).
+	turnStarted: number | null = null;
+	prompt: string | undefined;
+	// The user's newest `ask` answers of this turn, when, whether omp's
+	// timeout submitted them, and whether the user cancelled that question
+	// instead (answers `[]`; the card's bubble); the password field names
+	// of this turn's `ask` calls, by call id.
+	answers: Answer[] | undefined;
+	answersAt: number | undefined;
+	answersTimedOut = false;
+	answersCancelled = false;
+	askPasswords = new Map<string, Set<string>>();
+	items: StreamItem[] = [];
+	itemsOmitted = 0;
+	itemsWhole = false;
+	working = true;
+	promptFrom: string | null = null;
+	promptEnv: PromptEnv | undefined;
+	startIrc: IrcStart | undefined;
+	// The request this turn works on (`task()` when the turn began), for
+	// readers: a later hand that answers it must not change it.
+	turnTask: string | undefined;
+	steers: PromptEnv[] = [];
+	// Event order, not the clock: `seq` counts each steer and each hand as the
+	// feed folds it, so a hand and a steer in the same millisecond still have an
+	// order. `steerSeq` holds the newest steer's number by sender pane (this
+	// turn); `handSeq` the number of each hand. A hand sent before a steer from
+	// the same pane is not the turn's message after it (the report).
+	seq = 0;
+	steerSeq = new Map<number, number>();
+	// The number `seq` had when the turn's newest failure report was about to go (this turn):
+	// a hand sent before it is not the turn's message after a retry (the report).
+	failedSeq = 0;
+	handSeq = new WeakMap<Hand, number>();
+	bashHands = new Map<string, Hand[]>();
+	say: string | null = null;
+	hands: Hand[] = [];
+	// Other agents' requests that expect a reply from this agent and got none
+	// in a hand yet, and this agent's hands to the sender of a turn (by id)
+	// with the request that turn worked on: a turn that the answer to such a
+	// hand started (a question's answer, a reply to an acknowledgement)
+	// works on that request while it is open (`task`).
+	asks: PromptEnv[] = [];
+	topics = new Map<string, string>();
+	// This agent's own hands (id -> whether it expected a reply), the newest
+	// kept: a turn that answers one knows whether it answers a question
+	// (`turn.re_question`).
+	sent = new Map<string, boolean>();
+	// This agent's questions (hands that expected a reply: id -> receiver
+	// pane) that no prompt or steer answered yet, also from earlier turns: a
+	// turn that waits for such an answer sends no report (`asking`).
+	questions = new Map<string, number>();
+	// Whether the prompt that began this turn answers a question of this
+	// agent (true) or a hand that asked nothing (false); undefined when unknown.
+	turnReQuestion: boolean | undefined;
+	// omp cancelled its retry of a failed request (you interrupted it): that failure is yours.
+	retryCancelled = false;
+	dialog: Dialog | null = null;
+	askId: string | null = null;
+	// The open ask's form file (FEED.md §4.10): its call, size and path, and
+	// for an ask from an `eval` cell the cell's call.
+	askFile: { call: string; bytes: number; path: string; cell: string | null } | null = null;
+	tool: { name: string; target: string | null } | null = null;
+	tools: ToolRow[] = [];
+	work: Work | null = null; // omitted until a prompt proves the whole turn is known
+	workKinds = new Map<string, { name: string; n: number }>();
+	workCalls = new Map<string, boolean>(); // false: counted; true: failure already counted
+	last: LastTurn | null = null;
+	// The turn's replies (transcript.luau's memo): the complete ones before
+	// `last`, whether one ended this turn, and the kinds of hidden message
+	// seen since the last one.
+	replies: EarlierReply[] = [];
+	replied = false;
+	lastInTurn = false; // `last` is a complete reply of the current turn
+	pending: string[] = [];
+	todo: { at: number; progress: Progress; phases: TodoPhase[] | null; blocked: string[] } | null = null;
+	usage: Usage | null = null;
+	cache: CacheFacts | null = null;
+	#entriesScanned = 0;
+	#lastOutcome = 0;
+	// The response for a long request can arrive after its own warm refresh.
+	#refresh: { provider: string; model: string; sent: number; touched: number | null; missed: boolean; ttl: number | null } | null = null;
+	#cleared = false;
+	ttls = new Map<string, number>();
+	requested = new Map<string, number | null>();
+	writtenAt: number | null = null;
+
+	// Subagents.
+	taskLines = new Map<string, string | null>();
+	subs = new Map<string, SubRow>();
+	spawns: SubRow[] = [];
+
+	// `writtenPath`: the file a retired binding of this process wrote, so a
+	// session change still removes it.
+	constructor(pi: FeedApi, ctx: FeedCtx, writtenPath?: string) {
+		this.pi = pi;
+		this.ctx = ctx;
+		this.version = ompVersion(pi);
+		this.commands = commandsOf(pi);
+		this.#writtenPath = writtenPath;
+	}
+
+	get starting(): boolean {
+		return this.#startAbort !== undefined;
+	}
+
+	chooseStart(start: StartRequest, policy: SpherePolicyBridge | undefined): Promise<void> | undefined {
+		const controller = new AbortController();
+		this.#startAbort = controller;
+		const choose = async () => {
+			try {
+				await startOn(this.pi, this.ctx, start, controller.signal);
+			} catch (err) {
+				report(this.pi, "start model", err);
+			} finally {
+				if (this.#startAbort === controller) {
+					this.#startAbort = undefined;
+					this.dirty();
+				}
+			}
+		};
+		// The policy's startup hook awaits a queued choice. Do not wait for it here.
+		return policy?.afterRoles ? policy.afterRoles(choose) : choose();
+	}
+
+	#cancelStart(): void {
+		this.#startAbort?.abort();
+		this.#startAbort = undefined;
+	}
+
+	start(): void {
+		this.#heartbeat = this.ctx.setInterval?.(() => {
+			// omp rewrites the history with no event an extension sees (`/shake`,
+			// the per-turn read and useless-result pruning, a model switch's new
+			// window): read the context again each heartbeat, so the file is at
+			// most one heartbeat behind omp's own meter.
+			this.#contextDirty = true;
+			if (this.#timer === undefined) this.flush(true);
+		}, HEARTBEAT_S * 1000);
+		if (!swept) {
+			swept = true;
+			this.ctx.setTimeout?.(() => void sweep(), SWEEP_DELAY_MS);
+		}
+		this.dirty();
+	}
+
+	// A repeating check that stops with this feed.
+	watch(callback: () => void, ms: number): void {
+		this.#watchTimer = this.ctx.setInterval?.(() => {
+			const modelChanged = this.#watchModel();
+			const contextChanged = this.#watchContextMetadata();
+			const cacheChanged = this.#watchCacheRefresh();
+			if (modelChanged || contextChanged || cacheChanged) this.dirty();
+			callback();
+		}, ms);
+	}
+
+	// The inbox check (FEED.md §9), every INBOX_POLL_MS; it stops with this feed.
+	listen(callback: () => void): void {
+		this.#inboxTimer = this.ctx.setInterval?.(callback, INBOX_POLL_MS);
+	}
+
+	// Coalesce changes: the first change arms one FLUSH_MS timer; later changes
+	// ride on it. At most one write per FLUSH_MS.
+	dirty(): void {
+		if (this.closed || this.#timer !== undefined) return;
+		this.#timer = this.ctx.setTimeout?.(() => {
+			this.#timer = undefined;
+			this.flush(false);
+		}, FLUSH_MS);
+	}
+
+	// A switch, branch or tree move: the facts belong to another history.
+	resetSession(): void {
+		this.#cancelStart();
+		this.#needsReplay = true;
+		this.#lastBody = undefined;
+		this.#compactionDirty = true;
+		this.#contextDirty = true;
+		this.#modelKey = undefined;
+		this.#role = { leaf: null, role: null };
+		this.#effort = null;
+		this.#thinking = { leaf: null, configured: null };
+		this.waits.clear();
+		this.compacting = false;
+		this.restore = null;
+		this.autoReason = null;
+		this.autoCompactionId = null;
+		this.retrying = false;
+		this.retryCancelled = false;
+		this.runFresh = null;
+		this.firstRunMessage = false;
+		this.subs.clear();
+		this.spawns = [];
+		this.taskLines.clear();
+		this.requested.clear();
+		this.#clearFacts();
+	}
+
+	#clearFacts(): void {
+		this.turnStarted = null;
+		this.prompt = undefined;
+		this.answers = undefined;
+		this.answersAt = undefined;
+		this.answersTimedOut = false;
+		this.answersCancelled = false;
+		this.askPasswords.clear();
+		this.items = [];
+		this.itemsOmitted = 0;
+		this.itemsWhole = false;
+		this.working = true;
+		this.promptFrom = null;
+		this.promptEnv = undefined;
+		this.startIrc = undefined;
+		this.turnTask = undefined;
+		this.steers = [];
+		this.steerSeq.clear();
+		this.failedSeq = 0;
+		this.turnReQuestion = undefined;
+		this.bashHands.clear();
+		this.say = null;
+		this.hands = [];
+		this.asks = [];
+		this.topics.clear();
+		this.sent.clear();
+		this.questions.clear();
+		this.dialog = null;
+		this.askId = null;
+		this.tool = null;
+		this.tools = [];
+		this.work = null;
+		this.workKinds.clear();
+		this.workCalls.clear();
+		this.last = null;
+		this.#newReplies();
+		this.todo = null;
+		this.usage = null;
+		this.cache = null;
+		this.#lastOutcome = 0;
+		this.#refresh = null;
+		this.#cleared = false;
+		this.ttls.clear();
+		this.writtenAt = null;
+	}
+
+	// A new turn: no reply of it is known yet (transcript.luau new_replies).
+	#newReplies(): void {
+		this.replies = [];
+		this.replied = false;
+		this.lastInTurn = false;
+		this.pending = [];
+	}
+
+	// A hidden message (lib/contracts.luau AFTER's kinds): after a complete
+	// reply of the turn it is part of what made omp go on; before the first
+	// one it is part of the work (transcript.luau went_on).
+	#wentOn(kind: unknown): void {
+		if (!this.replied) return;
+		const name = typeof kind === "string" && kind !== "" ? line(kind, LIMIT.after_kind) : "custom";
+		if (!this.pending.includes(name) && this.pending.length < LIMIT.after_kinds) this.pending.push(name);
+	}
+
+	// State -------------------------------------------------------------------
+
+	setState(): void {
+		const next = this.waits.size > 0 ? "waiting-for-input" : this.agentActive ? "working" : "idle";
+		if (next !== this.stateName) {
+			this.stateName = next;
+			this.stateSince = nowS();
+		}
+	}
+
+	addWait(key: string, wait: Wait): void {
+		this.waits.set(key, wait);
+		this.setState();
+	}
+
+	dropWait(key: string): void {
+		this.waits.delete(key);
+		this.setState();
+	}
+
+	dropWaits(kind: Wait["kind"]): void {
+		for (const [key, wait] of this.waits) if (wait.kind === kind) this.waits.delete(key);
+		this.setState();
+	}
+
+	// Writes the ask's form beside the feed file (FEED.md §4.10). The card
+	// takes the form from there, not from a transcript read. A large session
+	// file can exceed the host's 2 s read limit, and omp writes nothing to
+	// the session while it waits.
+	// `cell`: the `eval` cell that asked (`tool.ask`). The transcript holds
+	// only the cell's code, which can build the form at run time.
+	writeAsk(callId: unknown, args: unknown, cell: string | null = null): void {
+		this.dropAsk();
+		const call = str(callId);
+		// omp also takes a bare string as the form (`tool.ask(html)` in a cell).
+		const html = typeof args === "string" ? args : str(obj(args)?.html);
+		const sessionId = str(this.ctx.sessionManager?.getSessionId?.());
+		if (call === null || html === null || sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
+		// The reader keeps no call id it cannot compare whole: no form file, so the card reads the transcript.
+		if ([call, cell].some(id => id !== null && (Buffer.byteLength(id) > ASK_CALL_BYTES || /[\u0000-\u001f\u007f]/.test(id)))) return;
+		const text = JSON.stringify({ schema: SCHEMA, session_id: sessionId, pid: process.pid, call, html });
+		const bytes = Buffer.byteLength(text);
+		if (bytes > ASK_FILE_BYTES) return;
+		const file = path.join(FEED_DIR, `${sessionId}.ask`);
+		try {
+			writeAtomic(file, text);
+			this.askFile = { call, bytes, path: file, cell };
+		} catch (err) {
+			report(this.pi, "ask", err);
+		}
+	}
+
+	// Removes the ask's form file: any, or only the one call `callId` made
+	// (the ask's own call, or the `eval` cell that asked).
+	dropAsk(callId?: unknown): void {
+		const id = callId === undefined ? undefined : str(callId);
+		if (this.askFile === null || (id !== undefined && (id === null || (id !== this.askFile.call && id !== this.askFile.cell)))) return;
+		removeQuietly(this.askFile.path);
+		this.askFile = null;
+	}
+
+	beginRun(): void {
+		// A first run can start before the initial debounced write. Replay
+		// before the opening message arrives, so the write cannot erase it.
+		this.#replayIfNeeded();
+		this.runFresh = true;
+		this.firstRunMessage = true;
+	}
+
+	liveMessage(message: Obj, at: number): void {
+		const first = this.firstRunMessage;
+		this.firstRunMessage = false;
+		const opening = first ? ircOpening(message) : undefined;
+		if (opening !== undefined) {
+			this.#refresh = null;
+			this.#startTurn(opening.body, at, undefined, opening.origin);
+			this.runFresh = false; // a Simul aside already has a turn to join
+		} else this.foldMessage(message, at, null);
+	}
+
+	// Fold (Transcript.parse, one message at a time) ---------------------------
+
+	foldMessage(message: Obj, at: number, entryId: string | null): void {
+		if (message.role !== "assistant") this.#refresh = null;
+		if (message.role === "user") this.#foldUser(message, at);
+		else if (message.role === "assistant") this.#foldAssistant(message, at, entryId);
+		else if (message.role === "toolResult") this.#foldToolResult(message, at);
+		else if (message.role === "developer") this.#wentOn("developer");
+		else if (message.role === "custom") this.#wentOn(message.customType);
+		if (message.role === "assistant" && this.runFresh !== null) this.runFresh = false;
+	}
+
+	// A prompt typed or sent starts a turn: what the last turn handed over and
+	// asked ends. Another agent's message (FEED.md §9, attribution "agent")
+	// starts one too when it begins a run (in replay: when no turn works). A
+	// message omp or an agent injected without an envelope is a hidden
+	// message, and so is a message that omp took into a running turn: the turn
+	// keeps its prompt, its sender and its hands, and the message counts as
+	// delivered (`turn.steers`).
+	#foldUser(message: Obj, at: number): void {
+		const text = textOf(message.content);
+		const env = promptEnv(text);
+		const agent = message.attribution === "agent";
+		const running = this.runFresh === null ? this.working : !this.runFresh;
+		const steer = this.turnStarted !== null && (message.steering === true || (running && agent)) ? env : undefined;
+		if (steer !== undefined) {
+			this.steers = this.steers.filter(item => item.id !== steer.id);
+			this.steers.push(steer);
+			if (this.steers.length > LIMIT.steers) this.steers.shift();
+			this.steerSeq.set(steer.from_pane, ++this.seq);
+			this.#asked(steer);
+			// omp goes on with it, also after a complete reply: the turn works
+			// again, so an abort that follows ends it (as a prompt would).
+			this.working = true;
+			this.#wentOn("agent");
+			return;
+		}
+		if (message.synthetic === true || (agent && env === undefined)) {
+			this.#wentOn(agent ? "agent" : "custom");
+			return;
+		}
+		this.#startTurn(text, at, env);
+	}
+
+	#startTurn(text: string, at: number, env?: PromptEnv, irc?: IrcStart): void {
+		this.#newReplies();
+		this.retryCancelled = false;
+		this.turnStarted = at;
+		this.prompt = clip(text, LIMIT.prompt);
+		this.answers = undefined;
+		this.answersAt = undefined;
+		this.answersTimedOut = false;
+		this.answersCancelled = false;
+		this.askPasswords.clear();
+		this.items = [];
+		this.itemsOmitted = 0;
+		this.itemsWhole = true;
+		this.hands = [];
+		this.bashHands.clear();
+		this.promptEnv = env;
+		this.startIrc = irc;
+		if (this.promptEnv !== undefined) this.#asked(this.promptEnv);
+		this.turnTask = this.task();
+		this.turnReQuestion = this.promptEnv?.reply_to !== undefined ? this.sent.get(this.promptEnv.reply_to) : undefined;
+		this.steers = [];
+		this.steerSeq.clear();
+		this.failedSeq = 0;
+		this.dialog = null;
+		this.askId = null;
+		this.working = true;
+		this.tools = [];
+		this.work = { kinds: [], calls: 0, failed: 0, thoughts: 0 };
+		this.workKinds.clear();
+		this.workCalls.clear();
+		this.say = null;
+		this.promptFrom = irc === undefined ? PREFIX.exec(text)?.[1] ?? null : null;
+		if (this.promptFrom !== null && Buffer.byteLength(this.promptFrom) > 40) this.promptFrom = null;
+	}
+
+	// Keeps one hand of this session for `turn.re_question`.
+	remember(id: string, expectsReply: boolean): void {
+		this.sent.delete(id);
+		this.sent.set(id, expectsReply);
+		if (this.sent.size > LIMIT.sent) this.sent.delete(this.sent.keys().next().value as string);
+	}
+
+	// Whether this turn sent `pane` a hand (but one in `except`) after that pane's newest steer
+	// and after the turn's newest failure report went (`failedSeq`), by send order.
+	messaged(pane: number, except: ReadonlySet<string>): boolean {
+		const since = Math.max(this.steerSeq.get(pane) ?? 0, this.failedSeq);
+		return this.hands.some(hand => hand.to === pane && (this.handSeq.get(hand) ?? 0) > since && !except.has(hand.id ?? ""));
+	}
+
+	// Whether this agent waits for `pane` to answer a question: one this turn asked, or an earlier
+	// one about `task` (`topics`). An old question about other work, which the parent left for a
+	// new request, does not hold this turn's report.
+	asking(pane: number, task: string | undefined): boolean {
+		for (const [id, to] of this.questions) {
+			if (to === pane && (this.hands.some(hand => hand.id === id) || (task !== undefined && this.topics.get(id) === task))) return true;
+		}
+		return false;
+	}
+
+	// The newest steer from `pane` in this turn that expects a reply and still waits for one.
+	openSteer(pane: number): string | undefined {
+		for (let i = this.steers.length - 1; i >= 0; i -= 1) {
+			const steer = this.steers[i];
+			if (steer.from_pane === pane && steer.expects_reply && this.asks.some(item => item.id === steer.id)) return steer.id;
+		}
+		return undefined;
+	}
+
+	// A request that expects this agent's reply joins `asks` until a hand answers it.
+	// The asked pane's prompt or steer that answers one of this agent's questions closes it.
+	#asked(env: PromptEnv): void {
+		if (env.reply_to !== undefined && this.questions.get(env.reply_to) === env.from_pane) this.questions.delete(env.reply_to);
+		if (!env.expects_reply) return;
+		this.asks = this.asks.filter(item => item.id !== env.id);
+		this.asks.push(env);
+		if (this.asks.length > LIMIT.asks) this.asks.shift();
+	}
+
+	// The request this turn works on, for its report: the prompt's own when
+	// it expects a reply, else the request that the hand it answers was
+	// about, while that request still waits for a reply, else none.
+	task(): string | undefined {
+		const env = this.promptEnv;
+		if (env === undefined) return undefined;
+		if (env.expects_reply) return env.id;
+		const id = env.reply_to !== undefined ? this.topics.get(env.reply_to) : undefined;
+		return id !== undefined && this.asks.some(item => item.id === id) ? id : undefined;
+	}
+
+	#countCall(name: string, id: unknown): void {
+		const work = this.work;
+		if (work === null || name === "todo" || name === "ask") return;
+		let kind = this.workKinds.get(name);
+		if (!kind) {
+			// Schema 1 allows 32 kinds of nonempty names. A call the tally cannot
+			// name, or a 33rd kind, drops the tally for the turn: never publish a
+			// partial tally as whole, nor one the reader rejects with the payload.
+			if (name === "" || work.kinds.length === 32) {
+				this.work = null;
+				this.workKinds.clear();
+				this.workCalls.clear();
+				return;
+			}
+			kind = { name, n: 0 };
+			this.workKinds.set(name, kind);
+			work.kinds.push(kind);
+		}
+		kind.n += 1;
+		work.calls += 1;
+		if (typeof id === "string" && !this.workCalls.has(id)) this.workCalls.set(id, false);
+	}
+
+	countFailure(id: unknown): void {
+		if (this.work !== null && typeof id === "string" && this.workCalls.get(id) === false) {
+			this.work.failed += 1;
+			this.workCalls.set(id, true);
+		}
+	}
+
+
+	#addItem(item: StreamItem): void {
+		this.items.push(item);
+		if (this.items.length > LIMIT.stream_items) {
+			this.items.shift();
+			this.itemsOmitted += 1;
+		}
+	}
+
+	streamCall(id: unknown, change: (item: StreamItem) => void): void {
+		if (typeof id !== "string") return;
+		const item = this.items.findLast(item => item.k === "call" && item.id === id);
+		if (item) change(item);
+	}
+
+	pollJobs(): void {
+		try {
+			if (typeof this.ctx.getAsyncJobSnapshot !== "function") {
+				this.jobs = undefined;
+				this.#jobsSignature = undefined;
+				return;
+			}
+			const snapshot = obj(this.ctx.getAsyncJobSnapshot());
+			if (!snapshot || !Array.isArray(snapshot.running) || !Array.isArray(snapshot.recent)) return;
+			const jobs: Job[] = [];
+			for (const list of [snapshot.running, snapshot.recent]) {
+				for (const value of list) {
+					if (jobs.length >= LIMIT.jobs) break;
+					const row = obj(value);
+					const id = bounded(str(row?.id));
+					if (!row || !id) continue;
+					const status = list === snapshot.running ? "running" : str(row.status);
+					if (!status || !["running", "completed", "failed", "cancelled"].includes(status)) continue;
+					jobs.push({ id, kind: bounded(str(row.type), 32) ?? undefined,
+						label: line(str(row.label) ?? str(row.intent) ?? id, LIMIT.tool), status,
+						command: typeof row.command === "string" ? clip(row.command, LIMIT.tool_full) : undefined,
+						caption: typeof row.caption === "string" ? clip(row.caption, LIMIT.call_out) : undefined,
+						started: num(row.startTime) !== null ? (row.startTime as number) / 1000 : undefined,
+						ended: num(row.endTime) !== null ? (row.endTime as number) / 1000 : undefined });
+				}
+			}
+			const signature = JSON.stringify(jobs);
+			if (signature !== this.#jobsSignature) {
+				this.jobs = jobs;
+				this.#jobsSignature = signature;
+				this.dirty();
+			}
+			if (snapshot.running.length > 0 && this.#jobTimer === undefined && !this.closed) {
+				this.#jobTimer = this.ctx.setTimeout?.(() => {
+					this.#jobTimer = undefined;
+					if (!this.closed) this.pollJobs();
+				}, FLUSH_MS);
+			}
+		} catch (err) {
+			report(this.pi, "jobs", err);
+		}
+	}
+	#foldAssistant(message: Obj, at: number, entryId: string | null): void {
+		const stop = message.stopReason;
+		this.retryCancelled = false;
+		this.#observeCache(message, at);
+		this.writtenAt = at;
+		// The empty aborted message omp writes when it resumes a session whose
+		// process exited is not a turn.
+		if (stop === "aborted" && !this.working && isEmpty(message.content)) return;
+		this.dialog = null;
+		this.askId = null;
+		let calls = 0;
+		if (typeof message.content === "string" && message.content) this.#addItem({ k: "text", text: clip(message.content, LIMIT.stream_text) });
+		if (Array.isArray(message.content)) {
+			for (const item of message.content) {
+				const part = obj(item);
+				if (part?.type === "thinking" && this.work !== null) this.work.thoughts += 1;
+				if (part?.type === "thinking") this.#addItem(thoughtItem(part));
+				else if (part?.type === "text" && typeof part.text === "string" && part.text) this.#addItem({ k: "text", text: clip(part.text, LIMIT.stream_text) });
+				if (part?.type !== "toolCall" || typeof part.name !== "string") continue;
+				calls += 1;
+				const name = line(part.name, LIMIT.tool);
+				this.#countCall(name.toLowerCase(), part.id);
+				const args = obj(part.arguments);
+				const target = targetOf(args);
+				if (name && name.toLowerCase() !== "todo" && name.toLowerCase() !== "ask") {
+					this.#addItem({ k: "call", id: str(part.id) ?? undefined, name,
+						target: target ?? undefined, full: fullOf(args) ?? undefined });
+				}
+				this.tool = { name, target };
+				this.tools.push({
+					id: str(part.id),
+					name,
+					target,
+					full: fullOf(args),
+					failed: false,
+					started_at: null,
+					ended_at: null,
+				});
+				if (this.tools.length > LIMIT.tools) this.tools.shift();
+				if (part.name === "bash" && typeof args?.command === "string") {
+					const hands = handsOf(args.command).map(to => ({ to, at }));
+					this.hands.push(...hands);
+					for (const hand of hands) this.handSeq.set(hand, ++this.seq);
+					if (typeof part.id === "string") this.bashHands.set(part.id, hands);
+				} else if (part.name === "task") {
+					for (const item of taskLinesOf(args)) this.#taskLine(item.name, item.task);
+				} else if (part.name === "ask") {
+					if (typeof part.id === "string") this.askPasswords.set(part.id, passwordNames(args));
+					const dialog = dialogOf(args);
+					if (dialog !== null) {
+						this.dialog = dialog;
+						this.askId = typeof part.id === "string" ? part.id : "";
+					}
+				}
+			}
+		}
+		const ended = stop !== "toolUse" && (typeof stop === "string" || calls === 0);
+		if (!ended) {
+			const said = textOf(message.content);
+			if (said !== "") this.say = clip(said, LIMIT.say);
+			this.working = true;
+			return;
+		}
+		this.say = null;
+		// The message before this one, when it was a complete reply of this
+		// turn, becomes an earlier reply (the first and the newest after it
+		// stay). This one is a later reply when a complete reply came before
+		// it: what came between is its `after`. An error or an abort is no
+		// reply (transcript.luau's fold).
+		const stopped = typeof stop === "string" ? stop : "stop";
+		const complete = stopped === "stop" || stopped === "length";
+		if (this.lastInTurn && this.last !== null && this.last.raw !== "") {
+			this.replies.push({ after: this.last.after, ...replyView(this.last.raw) });
+			if (this.replies.length > LIMIT.replies) this.replies.splice(1, 1);
+		}
+		// Live, omp appends many hidden messages with no message event (its
+		// to-do reminder, custom message entries): the session's own entries
+		// since the reply before say what came between, as the transcript fold
+		// reads them. Replay folds those entries itself.
+		if (complete && this.replied && entryId === null) {
+			const kinds = this.#hiddenSinceReply(num(message.timestamp));
+			if (kinds !== null) {
+				this.pending = [];
+				for (const kind of kinds) this.#wentOn(kind);
+			}
+		}
+		const after = complete && this.replied ? this.pending : null;
+		if (complete) {
+			this.replied = true;
+			this.pending = [];
+		}
+		this.lastInTurn = complete;
+		this.last = {
+			id: entryId,
+			ts: num(message.timestamp),
+			at,
+			stop: stopped,
+			error: stopped === "error" ? str(message.errorMessage) : null,
+			raw: textOf(message.content),
+			view: null,
+			ended_local: nowS(),
+			after,
+		};
+		this.working = false;
+	}
+
+	// The kinds of hidden message since the turn's last complete reply, oldest
+	// first, from the session's entries (transcript.luau went_on): walked back
+	// from the leaf at most AFTER_WALK entries to an assistant message that
+	// ended with "stop" or "length". The message that ends the turn now is not
+	// persisted yet at `message_end`; one with its timestamp is passed over.
+	// Null when the walk does not reach that reply.
+	#hiddenSinceReply(ts: number | null): unknown[] | null {
+		const sm = this.ctx.sessionManager;
+		const kinds: unknown[] = [];
+		try {
+			let entry = obj(sm?.getLeafEntry?.());
+			for (let hops = 0; entry && hops < AFTER_WALK; hops += 1) {
+				const message = obj(entry.message);
+				if (entry.type === "custom_message") kinds.push(entry.customType);
+				else if (entry.type === "message" && message) {
+					if (message.role === "assistant") {
+						const stop = message.stopReason;
+						if ((stop === "stop" || stop === "length") && !(ts !== null && message.timestamp === ts)) {
+							return kinds.reverse();
+						}
+					} else if (message.role === "developer") kinds.push("developer");
+					else if (message.role === "custom") kinds.push(message.customType);
+					else if (message.role === "user") {
+						const agent = message.attribution === "agent" || message.steering === true && promptEnv(textOf(message.content)) !== undefined;
+						if (message.synthetic !== true && !agent) return null;
+						kinds.push(agent ? "agent" : "custom");
+					}
+				}
+				const parent = str(entry.parentId);
+				entry = parent !== null ? obj(sm?.getEntry?.(parent)) : undefined;
+			}
+		} catch {}
+		return null;
+	}
+
+	#foldToolResult(message: Obj, at: number): void {
+		this.working = true;
+		this.streamCall(message.toolCallId, item => {
+			const out = outputTail(message.content);
+			if (out !== undefined) item.out = out;
+			if (message.isError === true) item.failed = true;
+		});
+		if (message.isError === true && typeof message.toolCallId === "string") {
+			const attempted = this.bashHands.get(message.toolCallId);
+			if (attempted) this.hands = this.hands.filter(hand => !attempted.includes(hand));
+			this.countFailure(message.toolCallId);
+			for (let i = this.tools.length - 1; i >= 0; i -= 1) {
+				if (this.tools[i].id === message.toolCallId) {
+					this.tools[i].failed = true;
+					break;
+				}
+			}
+		}
+		if (Object.hasOwn(SIMUL_TOOLS, String(message.toolName)) && message.isError !== true) this.recordHand(message.details, at);
+		if (message.toolName === "todo") {
+			this.setTodo(message.details, at);
+		} else if (message.toolName === "ask") {
+			if (message.isError !== true) this.recordAnswers(message.toolCallId, message.details, at);
+			else this.recordCancel(message.toolCallId, message.content, at);
+			if (this.askId === null) return;
+			if (typeof message.toolCallId !== "string" || message.toolCallId === this.askId || this.askId === "") {
+				this.dialog = null;
+				this.askId = null;
+			}
+		}
+	}
+
+	// Only a call this turn showed: its form says which answers to mask.
+	recordAnswers(callId: unknown, details: unknown, at: number): void {
+		const passwords = typeof callId === "string" ? this.askPasswords.get(callId) : undefined;
+		if (passwords === undefined) return;
+		const answers = answersOf(details, passwords);
+		if (answers === null) return;
+		this.answers = answers;
+		this.answersAt = at;
+		this.answersTimedOut = obj(details)?.timedOut === true;
+		this.answersCancelled = false;
+	}
+
+	// The user cancelled a question this turn showed: the card says so in
+	// place of the answers.
+	recordCancel(callId: unknown, content: unknown, at: number): void {
+		if (typeof callId !== "string" || !this.askPasswords.has(callId)) return;
+		if (textOf(content).trim() !== ASK_CANCELLED) return;
+		this.answers = [];
+		this.answersAt = at;
+		this.answersTimedOut = false;
+		this.answersCancelled = true;
+	}
+
+	recordHand(value: unknown, at: number): void {
+		const hand = obj(value);
+		if (!hand || typeof hand.id !== "string" || !ENVELOPE_ID.test(hand.id)
+			|| typeof hand.to !== "number" || !Number.isSafeInteger(hand.to) || hand.to <= 0
+			|| typeof hand.expects_reply !== "boolean"
+			|| (hand.reply_to !== undefined && (typeof hand.reply_to !== "string" || !ENVELOPE_ID.test(hand.reply_to)))) return;
+		this.remember(hand.id, hand.expects_reply);
+		if (!this.hands.some(item => item.id === hand.id)) {
+			// A question opens until the asked pane answers it; its receipt (and so this record) may
+			// come after the answer, which the turn then already holds.
+			const id = hand.id, to = hand.to;
+			if (hand.expects_reply && ![this.promptEnv, ...this.steers].some(env => env?.reply_to === id && env.from_pane === to)) {
+				this.questions.delete(id);
+				this.questions.set(id, to);
+				if (this.questions.size > LIMIT.sent) this.questions.delete(this.questions.keys().next().value as string);
+			}
+			const joined: Hand = {
+				id: hand.id, to: hand.to, at, expects_reply: hand.expects_reply,
+				...(typeof hand.reply_to === "string" ? { reply_to: hand.reply_to } : {}),
+				// The receiver's turn started from it (the delivery's receipt).
+				...(hand.delivered === true ? { delivered: true as const } : {}),
+			};
+			this.hands.push(joined);
+			this.handSeq.set(joined, ++this.seq);
+		}
+		// A hand to the turn's sender is about the request that the turn works
+		// on; after a steer from that sender, its subject is unclear and it
+		// links to none.
+		if (hand.to === this.promptEnv?.from_pane && !this.steers.some(steer => steer.from_pane === hand.to)) {
+			const task = this.task();
+			if (task !== undefined) this.topics.set(hand.id, task);
+			if (this.topics.size > LIMIT.sent) this.topics.delete(this.topics.keys().next().value as string);
+		}
+		if (typeof hand.reply_to === "string") this.asks = this.asks.filter(item => item.id !== hand.reply_to);
+	}
+
+	// A `todo` result's details: the list, unless they are not shaped like one.
+	setTodo(details: unknown, at: number): void {
+		const phases = phasesOf(details);
+		if (phases !== null) {
+			this.todo = { at, progress: progressOf(phases), phases: cappedPhases(phases), blocked: blockedOf(phases) };
+		}
+	}
+
+	#taskLine(name: string, task: string | null): void {
+		this.taskLines.delete(name);
+		this.taskLines.set(name, task);
+		while (this.taskLines.size > LIMIT.task_lines) {
+			const oldest = this.taskLines.keys().next().value;
+			if (oldest === undefined) break;
+			this.taskLines.delete(oldest);
+		}
+	}
+
+	// cache.observe, one assistant message at a time; also the last usage.
+	#observeCache(message: Obj, at: number): void {
+		const usage = obj(message.usage);
+		if (!usage) return;
+		const requestAt = msToS(message.timestamp) ?? at;
+		const provider = str(message.provider);
+		const model = str(message.model);
+		this.#contextDirty = true;
+		const total = num(usage.totalTokens);
+		if (total !== null && total > 0) {
+			this.usage = {
+				at: round3(requestAt),
+				provider,
+				model,
+				input: num(usage.input),
+				output: num(usage.output),
+				cache_read: num(usage.cacheRead),
+				cache_write: num(usage.cacheWrite),
+				total,
+				cost: num(obj(usage.cost)?.total),
+				stop: str(message.stopReason),
+			};
+		}
+		const used = (num(usage.cacheRead) ?? 0) + (num(usage.cacheWrite) ?? 0);
+		if (used <= 0 || message.stopReason === "error") return;
+		this.#watchCacheRefresh();
+		const latest = this.#refresh;
+		const refresh = latest && latest.provider === provider && latest.model === model && latest.sent >= requestAt ? latest : null;
+		this.#refresh = refresh;
+		this.#lastOutcome = refresh?.sent ?? requestAt;
+		this.#cleared = false;
+		this.cache = {
+			at: Math.max(requestAt, refresh?.touched ?? 0),
+			provider,
+			model,
+			ttl_requested: this.requested.get(provider ?? "") ?? null,
+			reset: refresh?.missed ? "miss" : null,
+		};
+		const ttl = refresh?.ttl ?? measuredTtl(usage.cttl);
+		if (ttl !== null) this.ttls.set(provider ?? "", ttl);
+	}
+
+	#applyRefresh(entry: Obj): boolean {
+		const last = this.cache;
+		const refresh = obj(entry.cacheRefresh), usage = obj(entry.usage);
+		const sentAt = num(refresh?.sentAt);
+		const provider = str(entry.provider), model = str(entry.model);
+		if (!usage || sentAt === null || sentAt <= 0 || typeof refresh?.hit !== "boolean" || provider === null || model === null
+			|| (last && last.reset !== "model" && (provider !== last.provider || model !== last.model))
+			|| sentAt / 1000 < this.#lastOutcome) return false;
+		const sent = sentAt / 1000, cached = refresh.hit || (num(usage.cacheWrite) ?? 0) > 0;
+		const before = this.#refresh;
+		const prior = before?.provider === provider && before.model === model ? before : null;
+		if (prior && sent < prior.sent) return false;
+		const ttl = (cached ? measuredTtl(usage.cttl) : null) ?? prior?.ttl ?? null;
+		const touched = cached ? sent : prior?.touched ?? null;
+		this.#refresh = { sent, touched, provider, model, missed: !cached, ttl };
+		if (this.#cleared || (last?.reset && last.reset !== "miss")) return false;
+		if (last) {
+			if (cached) last.at = sent;
+			last.reset = cached ? null : "miss";
+		} else if (cached) {
+			this.cache = { at: sent, provider, model, ttl_requested: this.requested.get(provider) ?? null, reset: null };
+		} else {
+			// There is no last warm timestamp yet. Keep the miss for its reply.
+			return false;
+		}
+		this.#lastOutcome = sent;
+		if (ttl !== null) this.ttls.set(provider, ttl);
+		return true;
+	}
+
+	// The concrete v19 SessionManager backs the extension context. Its entries
+	// view costs O(1), even when an off-leaf append leaves getLeafId() unchanged.
+	#watchCacheRefresh(): boolean {
+		if (this.#needsReplay) return false;
+		const sm = this.ctx.sessionManager;
+		const entries = sm?.getEntriesView?.();
+		if (!entries) return false;
+		let changed = false;
+		for (; this.#entriesScanned < entries.length; this.#entriesScanned++) {
+			const entry = obj(entries[this.#entriesScanned]);
+			if (entry?.type === "reset_boundary") {
+				changed ||= this.cache !== null;
+				this.cache = null;
+				this.#lastOutcome = 0;
+				this.#refresh = null;
+				this.#cleared = true;
+				this.ttls.clear();
+				continue;
+			}
+			if (entry?.type === "compaction") {
+				this.#refresh = null;
+				this.#cleared = true;
+				if (this.cache?.reset === null) { this.cache.reset = "compaction"; changed = true; }
+			} else if (entry?.type === "model_change") {
+				changed = this.#resetCacheModel(str(entry.model)) || changed;
+			}
+			if (entry?.type !== "model_usage" || !entry.cacheRefresh) continue;
+			// A normal append moves the leaf. An off-leaf append names the leaf
+			// at append time: a later message or /clear can already be the tip now.
+			if (entry.activeLeafId === undefined) {
+				changed = this.#applyRefresh(entry) || changed;
+				continue;
+			}
+			const owner = str(entry.parentId), active = str(entry.activeLeafId);
+			if (!owner || !active) continue;
+			let cursor = obj(sm?.getEntry?.(active));
+			for (let hops = 0; cursor && hops < REPLAY_ENTRIES; hops++) {
+				if (cursor.id === owner) { changed = this.#applyRefresh(entry) || changed; break; }
+				if (cursor.type === "message" || cursor.type === "custom_message" || cursor.type === "model_change"
+					|| cursor.type === "reset_boundary" || cursor.type === "compaction") break;
+				const parent = str(cursor.parentId);
+				cursor = parent === null ? undefined : obj(sm?.getEntry?.(parent));
+			}
+		}
+		return changed;
+	}
+
+	compaction(at: number): void {
+		this.#watchCacheRefresh();
+		this.#refresh = null;
+		this.#cleared = true;
+		if (this.cache !== null && this.cache.reset === null) this.cache.reset = "compaction";
+		this.writtenAt = at;
+		this.#contextDirty = true;
+	}
+
+	compactionChanged(event?: Obj, reason?: CompactionReason | null): void {
+		this.#compactionDirty = true;
+		const entry = obj(event?.compactionEntry) ?? activeCompaction(this.ctx)?.entry;
+		const id = str(entry?.id);
+		if (id === null || reason === undefined) return;
+		const key = `${String(this.ctx.sessionManager?.getSessionId?.())}:${id}`;
+		const cached = this.compactionCache.get(key);
+		if (cached) cached.reason = reason;
+		else this.#compactionReasons.set(key, reason);
+	}
+
+	readonly #compactionReasons = new Map<string, CompactionReason | null>();
+
+	#refreshCompaction(): void {
+		this.#compactionDirty = false;
+		const found = activeCompaction(this.ctx);
+		if (!found) { this.compacted = null; return; }
+		const { branch, index, entry } = found;
+		const id = String(entry.id);
+		const session = str(this.ctx.sessionManager?.getSessionId?.());
+		const key = `${session}:${id}`;
+		let cached = this.compactionCache.get(key);
+		if (!cached) {
+			const summary = typeof entry.summary === "string" ? entry.summary : "";
+			let reasonKnown = this.#compactionReasons.has(key);
+			let reason = reasonKnown ? this.#compactionReasons.get(key)! : reasonOf(entry.reason) ?? reasonOf(obj(entry.details)?.reason);
+			if (!reasonKnown && reason === null && session !== null && /^[A-Za-z0-9._-]+$/.test(session)) {
+				try {
+					const previous = obj(JSON.parse(fs.readFileSync(path.join(FEED_DIR, `${session}.json`), "utf8")));
+					const compaction = obj(previous?.compaction);
+					if (previous?.writer === WRITER && previous.session_id === session && compaction?.id === id) {
+						reason = reasonOf(compaction.reason);
+						reasonKnown = true;
+					}
+				} catch {}
+			}
+			const at = isoToS(entry.timestamp);
+			if (!reasonKnown && reason === null && at !== null) {
+				let beforeAt: number | null = null;
+				for (let i = index - 1; i >= 0; i -= 1) {
+					const message = obj(branch[i]?.message);
+					if (branch[i]?.type === "message" && (message?.role === "user" || message?.role === "assistant")) {
+						beforeAt = isoToS(branch[i].timestamp);
+						break;
+					}
+				}
+				if (beforeAt !== null && at - beforeAt >= 300) reason = "idle";
+				else {
+					const window = num(obj(this.ctx.getContextUsage?.())?.contextWindow);
+					if (window !== null && (num(entry.tokensBefore) ?? 0) >= window * 0.85) reason = "threshold";
+				}
+			}
+			const method = entry.method;
+			cached = { id, method: method === "remote" || method === "snapcompact" || method === "soft" || method === "handoff" ? method : null,
+				reason, at, before: num(entry.tokensBefore), after: num(entry.tokensAfter),
+				goals: summaryGoals(summary), cover: summaryCover(branch, index, summary) };
+			this.compactionCache.set(key, cached);
+		}
+		let userSince = 0;
+		for (let i = index + 1; i < branch.length; i += 1) {
+			if (branch[i]?.type === "message" && obj(branch[i].message)?.role === "user") userSince += 1;
+		}
+		const parent = str(entry.parentId);
+		const undo = userSince === 0 && parent !== null && this.ctx.sessionManager?.getEntry?.(parent) != null ? "ok" : "none";
+		this.compacted = { ...cached, user_since: userSince, undo };
+	}
+
+	// A `model_change` to `model` ("provider/id"): the cache of the last
+	// request is cold unless it names that request's own model.
+	modelChange(model: string | null, at: number): void {
+		this.#watchCacheRefresh();
+		this.writtenAt = at;
+		this.#contextDirty = true;
+		this.#resetCacheModel(model);
+	}
+
+	#resetCacheModel(model: string | null): boolean {
+		const last = this.cache;
+		if (last === null || model === null || last.reset === "model") return false;
+		const lm = last.model ?? "";
+		const full = last.provider !== null ? `${last.provider}/${lm}` : lm;
+		if (model === full || model === lm) return false;
+		last.reset = "model";
+		this.#refresh = null;
+		return true;
+	}
+
+	// Tools ----------------------------------------------------------------
+
+	toolTimes(id: unknown, change: (row: ToolRow) => void): void {
+		if (typeof id !== "string") return;
+		for (let i = this.tools.length - 1; i >= 0; i -= 1) {
+			if (this.tools[i].id === id) {
+				change(this.tools[i]);
+				return;
+			}
+		}
+	}
+
+	// Subagents ------------------------------------------------------------
+
+	spawn(event: Obj): void {
+		const at = nowS();
+		this.spawns.push({
+			id: null,
+			agent: str(event.agent),
+			invocation: str(event.invocationKind),
+			file: null,
+			parent_id: null,
+			depth: null,
+			state: "starting",
+			tool: null,
+			spawned_at: at,
+			started_at: null,
+			ended_at: null,
+			updated_at: at,
+		});
+		this.dirty();
+	}
+
+	// A subagent session bound: pair it with the oldest spawn of its agent.
+	subStarted(ctx: FeedCtx): string | undefined {
+		const agent = ctx.agent;
+		const id = str(agent?.id);
+		if (id === null) return undefined;
+		const at = nowS();
+		const known = this.subs.get(id);
+		if (known) {
+			known.state = "running";
+			known.ended_at = null;
+			known.updated_at = at;
+			this.dirty();
+			return id;
+		}
+		const name = str(agent?.name);
+		let tan = false;
+		// A /tan clone binds as "sub", not its registry display name. Its
+		// parent's task job links the /tan command to the exact clone id.
+		if (name === "sub" && agent?.depth === 0) {
+			try {
+				const jobs = obj(this.ctx.getAsyncJobSnapshot?.())?.running;
+				tan = Array.isArray(jobs) && jobs.some(job => job?.type === "task" && job.agentId === id
+					&& typeof job.label === "string" && job.label.startsWith("/tan "));
+			} catch {}
+		}
+		const key = name?.toLowerCase() ?? null;
+		const index = tan ? -1 : this.spawns.findIndex(s => s.agent !== null && s.agent.toLowerCase() === key);
+		const spawn = index >= 0 ? this.spawns.splice(index, 1)[0] : undefined;
+		let file: string | null = null;
+		try {
+			file = str(ctx.sessionManager?.getSessionFile?.());
+		} catch {}
+		this.subs.set(id, {
+			id,
+			agent: tan ? "tan" : spawn?.agent ?? name,
+			invocation: spawn?.invocation ?? null,
+			file,
+			parent_id: str(agent?.parentId),
+			depth: num(agent?.depth),
+			state: "running",
+			tool: null,
+			spawned_at: spawn?.spawned_at ?? null,
+			started_at: at,
+			ended_at: null,
+			updated_at: at,
+		});
+		this.dirty();
+		return id;
+	}
+
+	subUpdate(id: string, change: (row: SubRow, at: number) => void): void {
+		const row = this.subs.get(id);
+		if (!row) return;
+		const at = nowS();
+		change(row, at);
+		row.updated_at = at;
+		this.dirty();
+	}
+
+	// Write ------------------------------------------------------------------
+
+	flush(heartbeat: boolean): void {
+		if (this.closed || this.starting) return;
+		const ctx = this.ctx;
+		const sm = ctx.sessionManager;
+		this.#replayIfNeeded();
+		this.#watchCacheRefresh();
+		if (this.#compactionDirty) this.#refreshCompaction();
+		this.#watchModel();
+		this.#watchContextMetadata();
+		this.pollJobs();
+		const sessionId = str(sm?.getSessionId?.());
+		if (sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
+		const sessionFile = str(sm?.getSessionFile?.());
+		if (this.last !== null && this.last.id === null) this.#resolveTurnId();
+		if (this.#contextDirty) {
+			this.#contextDirty = false;
+			try {
+				const usage = obj(ctx.getContextUsage?.());
+				const thresholds = obj(usage?.thresholds);
+				const warn = num(thresholds?.warn), bad = num(thresholds?.bad);
+				this.#context = usage
+					? { tokens: num(usage.tokens), window: num(usage.contextWindow), percent: round3(num(usage.percent)),
+						thresholds: warn !== null && bad !== null && warn >= 0 && warn <= bad && bad <= 1 ? { warn, bad } : null }
+					: null;
+			} catch {
+				this.#context = null;
+			}
+		}
+		const body = this.#body(sessionId, sessionFile);
+		const target = path.join(FEED_DIR, `${sessionId}.json`);
+		if (body !== this.#lastBody || heartbeat || target !== this.#writtenPath) {
+			this.#seq += 1;
+			if (body !== this.#lastBody) {
+				this.#rev += 1;
+				this.#changedAt = nowS();
+			}
+			try {
+				writeAtomic(target, this.#finish(body));
+				this.#lastBody = body;
+				if (this.#writtenPath !== undefined && this.#writtenPath !== target) removeQuietly(this.#writtenPath);
+				this.#writtenPath = target;
+			} catch (err) {
+				report(this.pi, "write", err);
+			}
+		}
+		// An ended turn whose entry id is not readable yet: look again soon.
+		if (this.last !== null && this.last.id === null) this.dirty();
+	}
+
+	// Stops this binding's timers and hands back its file, which stays.
+	retire(): string | undefined {
+		const written = this.#writtenPath;
+		this.#writtenPath = undefined;
+		this.close();
+		return written;
+	}
+
+	close(): void {
+		this.closed = true;
+		this.#cancelStart();
+		for (const timer of [this.#timer, this.#heartbeat, this.#jobTimer, this.#watchTimer, this.#inboxTimer]) {
+			if (timer === undefined) continue;
+			try {
+				this.ctx.clearTimer?.(timer);
+			} catch {}
+		}
+		this.#timer = undefined;
+		this.#heartbeat = undefined;
+		this.#jobTimer = undefined;
+		this.#watchTimer = undefined;
+		this.#inboxTimer = undefined;
+		if (this.#writtenPath !== undefined) removeQuietly(this.#writtenPath);
+		this.#writtenPath = undefined;
+		this.dropAsk();
+	}
+
+	// The prices of this session's model and of each role's model, as omp's
+	// catalog holds them; resolved again when the model or the roles change.
+	#catalog(): Record<string, CatalogModel> | null {
+		const query = this.ctx.models;
+		if (typeof query?.current !== "function" || typeof query.resolve !== "function") return null;
+		const key = `${this.#modelKey ?? ""}\0${JSON.stringify(ROLES)}\0${JSON.stringify(OVERRIDES)}`;
+		if (this.#models?.key === key) return this.#models.value;
+		const out: Record<string, CatalogModel> = {};
+		try {
+			// The selectors the feed exports in `roles` and `role_overrides`, not
+			// `@role`: this session's own selectors first, so they fit the rows.
+			const selectors = [...Object.values(OVERRIDES ?? {}), ...Object.values(ROLES ?? {})];
+			const rows = [query.current(), ...selectors.map(selector => query.resolve?.(selector))];
+			for (const row of rows) {
+				const found = catalogRow(row);
+				if (found !== undefined && Object.keys(out).length < 8) out[found[0]] = found[1];
+			}
+		} catch (err) {
+			report(this.pi, "model catalog", err);
+		}
+		const value = Object.keys(out).length > 0 ? out : null;
+		this.#models = { key, value };
+		return value;
+	}
+
+	// The public session-scoped metadata API does not scan the transcript.
+	// Its settings and same-ID model-window changes invalidate the cached usage.
+	#watchContextMetadata(): boolean {
+		let window: number | null = null, warn: number | null = null, bad: number | null = null;
+		try {
+			window = num(this.ctx.model?.contextWindow);
+			const thresholds = obj(this.ctx.getContextThresholds?.());
+			const w = num(thresholds?.warn), b = num(thresholds?.bad);
+			if (w !== null && b !== null && w >= 0 && w <= b && b <= 1) { warn = w; bad = b; }
+		} catch {}
+		const changed = this.#contextWindow !== undefined
+			&& (this.#contextWindow !== window || this.#contextWarn !== warn || this.#contextBad !== bad);
+		this.#contextWindow = window;
+		this.#contextWarn = warn;
+		this.#contextBad = bad;
+		if (changed) this.#contextDirty = true;
+		return changed;
+	}
+
+	// The live model, compared with the one seen last: a switch after the last
+	// cache-using request resets the cache, as a `model_change` entry does.
+	#watchModel(): boolean {
+		let key: string | null = null;
+		try {
+			const model = this.ctx.model;
+			const id = str(model?.id);
+			const provider = str(model?.provider);
+			if (id !== null && provider !== null) key = `${provider}/${id}`;
+		} catch {}
+		const previous = this.#modelKey;
+		this.#modelKey = key;
+		const role = this.#watchRole();
+		const configured = this.#watchConfigured();
+		const picked = this.#watchEffort() || role || configured;
+		if (previous === undefined || previous === key) return picked;
+		this.modelChange(key, nowS());
+		return true;
+	}
+
+	// Follow only the active branch. Most leaf changes append no model change.
+	// A retry hop and a cooldown restore both record "fallback", but only the
+	// hop sets resolvedModelIsFallback. On restore, recover the primary pick
+	// for display without changing the marker omp uses to cycle.
+	#watchRole(): boolean {
+		const sm = this.ctx.sessionManager;
+		let leaf: string | null = null;
+		let role: string | null = null;
+		let restored: string | null = null;
+		try {
+			leaf = str(sm?.getLeafId?.());
+			if (leaf === this.#role.leaf) return false;
+			let entry = obj(sm?.getLeafEntry?.());
+			while (entry) {
+				if (restored === null && entry.id === this.#role.leaf) {
+					this.#role.leaf = leaf;
+					return false;
+				}
+				if (entry.type === "model_change") {
+					const marker = str(entry.role) ?? "default";
+					if (restored === null) {
+						role = marker;
+						if (marker !== "fallback" || entry.resolvedModelIsFallback !== false) break;
+						restored = str(entry.model);
+						if (restored === null) break;
+					} else if (marker !== "fallback") {
+						// A routed restore can append @upstream to the original selector.
+						const model = str(entry.model);
+						if (model !== null && (restored === model || restored.startsWith(`${model}@`))) role = marker;
+						break;
+					}
+				}
+				const parent = str(entry.parentId);
+				entry = parent !== null ? obj(sm?.getEntry?.(parent)) : undefined;
+			}
+		} catch {
+			return false;
+		}
+		const cycleRole = restored !== null && role !== "fallback" ? "fallback" : undefined;
+		const changed = role !== this.#role.role || cycleRole !== this.#role.cycleRole;
+		this.#role = { leaf, role, cycleRole };
+		return changed;
+	}
+
+	// The thinking level the session runs at now (`pi.getThinkingLevel()`;
+	// under "auto", the level auto resolved to), for display only (FEED.md
+	// `effort`): the role never comes from it. A cheap call, so it is read at
+	// each write and 2 s watch.
+	#watchEffort(): boolean {
+		let effort: string | null = null;
+		try { effort = str(this.pi.getThinkingLevel?.()); } catch { return false; }
+		if (effort === this.#effort) return false;
+		this.#effort = effort;
+		return true;
+	}
+
+	// omp's configured thinking level (FEED.md `effort_configured`): "auto" or
+	// a fixed level. The extension API reads only the level in use
+	// (`getThinkingLevel`), so the newest `thinking_level_change` on the active
+	// branch says it: its `configured`, else its `thinkingLevel` (omp 19.2.1
+	// writes `configured: null` for a start flag: `--thinking low`, the level
+	// of `--model slow`). A branch with none runs omp's `defaultThinkingLevel`
+	// (`DEFAULT_THINKING`, read at write time). Walks from the leaf back to
+	// the newest such entry or to the leaf it read last, as #watchRole does.
+	#watchConfigured(): boolean {
+		const sm = this.ctx.sessionManager;
+		let leaf: string | null = null;
+		let configured: string | null = null;
+		try {
+			leaf = str(sm?.getLeafId?.());
+			if (leaf === this.#thinking.leaf) return false;
+			let entry = obj(sm?.getLeafEntry?.());
+			while (entry) {
+				if (this.#thinking.leaf !== null && entry.id === this.#thinking.leaf) {
+					this.#thinking.leaf = leaf;
+					return false;
+				}
+				if (entry.type === "thinking_level_change") {
+					configured = str(entry.configured) ?? str(entry.thinkingLevel);
+					break;
+				}
+				const parent = str(entry.parentId);
+				entry = parent !== null ? obj(sm?.getEntry?.(parent)) : undefined;
+			}
+		} catch {
+			return false;
+		}
+		const changed = configured !== this.#thinking.configured;
+		this.#thinking = { leaf, configured };
+		return changed;
+	}
+
+	// The session entry id of the last ended turn (what the transcript reader
+	// keys turns on): omp persists the message after `message_end`, so look it
+	// up from the leaf at write time.
+	#resolveTurnId(): void {
+		const last = this.last;
+		const sm = this.ctx.sessionManager;
+		if (last === null) return;
+		try {
+			let entry = obj(sm?.getLeafEntry?.());
+			for (let hops = 0; entry && hops < 40; hops += 1) {
+				const message = obj(entry.message);
+				if (entry.type === "message" && message?.role === "assistant" && last.ts !== null && message.timestamp === last.ts) {
+					last.id = str(entry.id);
+					last.at = isoToS(entry.timestamp) ?? last.at;
+					return;
+				}
+				const parent = str(entry.parentId);
+				entry = parent !== null ? obj(sm?.getEntry?.(parent)) : undefined;
+			}
+		} catch {}
+		// Not found within 5 s: an id of its own, as the transcript reader's
+		// fallback for an entry without one.
+		if (nowS() - last.ended_local > 5) last.id = last.ts !== null ? `ts:${last.ts}` : `at:${last.at}`;
+	}
+
+	#replayIfNeeded(): void {
+		if (!this.#needsReplay) return;
+		this.#needsReplay = false;
+		this.#replay();
+	}
+
+	// Rebuilds the folded facts from the session's own entries: after a
+	// resume, a switch, a branch, a reload or a late extension load.
+	#replay(): void {
+		this.#clearFacts();
+		this.lineage = lineageIn(this.ctx.sessionManager)
+			?? (this.spawned !== undefined && this.spawned.session === str(this.ctx.sessionManager?.getSessionId?.()) ? this.spawned.lineage : null);
+		let branch: unknown[] = [];
+		try {
+			const got = this.ctx.sessionManager?.getBranch?.();
+			if (Array.isArray(got)) branch = got;
+		} catch {}
+		const from = Math.max(0, branch.length - REPLAY_ENTRIES);
+		// The newest to-do result before the window, so a long turn keeps its list.
+		for (let i = from - 1; i >= 0; i -= 1) {
+			const entry = obj(branch[i]);
+			const message = entry?.type === "message" ? obj(entry.message) : undefined;
+			if (message?.role === "toolResult" && message.toolName === "todo" && phasesOf(message.details) !== null) {
+				this.#foldToolResult(message, isoToS(entry?.timestamp) ?? 0);
+				break;
+			}
+		}
+		// Only the physical entries include off-leaf refreshes. Replay in append
+		// order, keeping the selected branch and refreshes for its current prefix.
+		const all = this.ctx.sessionManager?.getEntriesView?.();
+		const entries = all ?? branch;
+		this.#entriesScanned = entries.length;
+		let next = from;
+		const owners = new Set<string>();
+		const start = all && branch.length > 0 ? all.indexOf(branch[from]) : from;
+		for (let i = branch.length === 0 ? entries.length : Math.max(0, start); i < entries.length; i += 1) {
+			const entry = obj(entries[i]);
+			if (!entry) continue;
+			if (entry !== branch[next]) {
+				if (entry.type === "model_usage" && typeof entry.parentId === "string" && owners.has(entry.parentId)) {
+					this.#applyRefresh(entry);
+					if (typeof entry.id === "string") owners.add(entry.id);
+				}
+				continue;
+			}
+			next++;
+			const message = obj(entry.message);
+			const at = isoToS(entry.timestamp) ?? msToS(message?.timestamp) ?? nowS();
+			if (entry.type === "message" && message) {
+				owners.clear();
+				this.foldMessage(message, at, str(entry.id));
+			} else if (entry.type === "custom_message") {
+				owners.clear();
+				this.#refresh = null;
+				this.#wentOn(entry.customType);
+			} else if (entry.type === "compaction") {
+				owners.clear();
+				this.compaction(at);
+			} else if (entry.type === "model_change") {
+				owners.clear();
+				this.modelChange(str(entry.model), at);
+			} else if (entry.type === "custom" && entry.customType === REPORTED) {
+				const data = obj(entry.data);
+				const answered = str(data?.reply_to);
+				if (answered !== null) this.asks = this.asks.filter(item => item.id !== answered);
+				// The report's own id: the lead's answer to it asks nothing (`turn.re_question`).
+				const reported = str(data?.id);
+				if (reported !== null && ENVELOPE_ID.test(reported)) this.remember(reported, false);
+			} else if (entry.type === "model_usage") this.#applyRefresh(entry);
+			else if (entry.type === "reset_boundary") {
+				this.cache = null;
+				this.#lastOutcome = 0;
+				this.#refresh = null;
+				this.#cleared = true;
+				this.ttls.clear();
+				owners.clear();
+			}
+			if (typeof entry.id === "string") owners.add(entry.id);
+		}
+		if (this.last !== null) this.last.ended_local = 0;
+		this.#contextDirty = true;
+	}
+
+	#subRows(sessionFile: string | null): unknown[] {
+		const now = nowS();
+		this.spawns = this.spawns.filter(s => now - (s.spawned_at ?? now) <= LIMIT.spawn_wait_s);
+		for (const [id, row] of this.subs) {
+			if (row.state === "done" && now - (row.ended_at ?? row.updated_at) > LIMIT.sub_keep_s) this.subs.delete(id);
+		}
+		const dir = sessionFile !== null && sessionFile.endsWith(".jsonl") ? `${sessionFile.slice(0, -6)}/` : null;
+		const rows = [...this.subs.values(), ...this.spawns];
+		rows.sort((a, b) => {
+			const ar = a.state !== "done" ? 1 : 0;
+			const br = b.state !== "done" ? 1 : 0;
+			return ar !== br ? br - ar : b.updated_at - a.updated_at;
+		});
+		return rows.slice(0, LIMIT.sub_rows).map(row => {
+			const rel =
+				row.file === null ? null : dir !== null && row.file.startsWith(dir) ? row.file.slice(dir.length) : path.basename(row.file);
+			const name = rel !== null ? path.basename(rel).replace(/\.jsonl$/, "") : row.agent;
+			const nested = rel !== null && rel.includes("/");
+			return {
+				id: bounded(row.id),
+				name: bounded(name),
+				path: bounded(rel, PATH_BYTES),
+				file: bounded(row.file, PATH_BYTES),
+				agent: bounded(row.agent),
+				invocation: bounded(row.invocation, 32),
+				parent_id: bounded(row.parent_id),
+				depth: row.depth,
+				state: row.state,
+				task: !nested && name !== null ? (this.taskLines.get(name) ?? null) : null,
+				tool: row.state === "done" ? null : row.tool,
+				spawned_at: round3(row.spawned_at),
+				started_at: round3(row.started_at),
+				ended_at: round3(row.ended_at),
+				updated_at: round3(row.updated_at),
+			};
+		});
+	}
+
+	// The document without the write's own fields (`updated_at`, `seq`, `rev`,
+	// `changed_at`), so an unchanged session is not written again (except by
+	// the heartbeat).
+	#body(sessionId: string, sessionFile: string | null): string {
+		const now = nowS();
+		const waits = [...this.waits.values()];
+		const wait = waits.length > 0 ? waits[waits.length - 1] : null;
+		const lastTool = this.tools.length > 0 ? this.tools[this.tools.length - 1] : null;
+		const cache = this.cache;
+		const last = this.last;
+		const policy = spherePolicyBridge();
+		const spherePolicy: SpherePolicy = policy ? { state: policy.state, reason: policy.reason }
+			: sphereConfigExists() ? { state: "unavailable", reason: "extension_unavailable" }
+			: { state: "not_configured" };
+		return JSON.stringify({
+			schema: SCHEMA,
+			writer: WRITER,
+			session_id: sessionId,
+			session_file: sessionFile,
+			cwd: str(this.ctx.cwd),
+			lineage: this.lineage,
+			pid: process.pid,
+			omp_version: bounded(this.version, 64),
+			bound_at: round3(this.boundAt),
+			// Senders write messages to this session's inbox only when this is set (FEED.md §9):
+			// omp 19.1 is the first whose sendUserMessage takes an aside from an agent. An older
+			// one would give a message to the model as the user's steer.
+			inbox: typeof this.pi.sendUserMessage === "function" && /^(19\.([1-9]|\d{2,})|[2-9]\d|\d{3,})\./.test(this.version ?? "") ? INBOX_VERSION : null,
+			heartbeat_s: HEARTBEAT_S,
+			state: this.stateName,
+			sphere_policy: spherePolicy,
+			state_since: round3(this.stateSince),
+			wait: wait ? { kind: wait.kind, label: wait.label, since: round3(wait.since) } : null,
+			compacting: this.compacting,
+			retrying: this.retrying,
+			run: {
+				started_at: round3(this.run.started_at),
+				ended_at: round3(this.run.ended_at),
+				will_continue: this.run.will_continue,
+			},
+			step: {
+				index: this.step.index,
+				started_at: round3(this.step.started_at),
+				ended_at: round3(this.step.ended_at),
+			},
+			turn: {
+				started_at: round3(this.turnStarted),
+				working: this.working,
+				prompt_from: this.promptFrom,
+				// `prompt_env` keeps its meaning for older readers and senders:
+				// the newest envelope this turn took (a steer's, else the one
+				// that began it). `start_env` is the one that began it, and
+				// `steers`, always sent, tells a reader that this writer folds
+				// steers into the turn (FEED.md §4.3).
+				prompt_env: this.steers.at(-1) ?? this.promptEnv,
+				start_env: this.promptEnv,
+				start_irc: this.startIrc,
+				task: this.turnTask ?? null,
+				re_question: this.turnReQuestion ?? null,
+				steers: this.steers.map(steer => ({ ...steer })),
+				prompt: this.prompt,
+				// Always an array: an absent one tells the reader this writer predates answers.
+				answers: this.answers ?? [],
+				answers_at: this.answersAt !== undefined ? round3(this.answersAt) : undefined,
+				answers_timed_out: this.answers !== undefined && this.answersTimedOut ? true : undefined,
+				answers_cancelled: this.answersCancelled ? true : undefined,
+				items: this.items,
+				items_omitted: this.itemsOmitted,
+				items_whole: this.itemsWhole,
+				say: this.working ? this.say : null,
+				hands: this.hands.map(hand => ({ ...hand, at: round3(hand.at) })),
+				...(this.work !== null ? { work: this.work } : {}),
+				last: last
+					? {
+							id: last.id,
+							at: round3(last.at),
+							stop: last.stop,
+							...(last.view ??= lastView(last.raw)),
+							...(last.after !== null ? { after: last.after } : {}),
+						}
+					: null,
+				...(this.replies.length > 0 ? { replies: this.replies.map(r => ({ ...r })) } : {}),
+			},
+			dialog: this.dialog,
+			ask_file: this.askFile !== null && this.askFile.path === path.join(FEED_DIR, `${sessionId}.ask`)
+				? { call: this.askFile.call, bytes: this.askFile.bytes, ...(this.askFile.cell !== null ? { cell: this.askFile.cell } : {}) }
+				: null,
+			tool: this.tool
+				? {
+						name: this.tool.name,
+						target: this.tool.target,
+						started_at: round3(lastTool?.started_at),
+						ended_at: round3(lastTool?.ended_at),
+						failed: lastTool?.failed ?? false,
+					}
+				: null,
+			tools: this.tools.map(t => ({
+				id: t.id,
+				name: t.name,
+				target: t.target,
+				full: t.full,
+				failed: t.failed,
+				started_at: round3(t.started_at),
+				ended_at: round3(t.ended_at),
+			})),
+			tools_full_omitted: false,
+			todo: this.todo
+				? {
+						at: round3(this.todo.at),
+						progress: this.todo.progress,
+						phases: this.todo.phases,
+						phases_omitted: this.todo.phases === null,
+						blocked: this.todo.blocked,
+					}
+				: null,
+			usage: this.usage === null ? null
+				: { ...this.usage, provider: bounded(this.usage.provider), model: bounded(this.usage.model), stop: bounded(this.usage.stop, 32) },
+			model: bounded(this.#modelKey ?? null),
+			model_role: bounded(this.#role.role),
+			cycle_role: this.#role.cycleRole,
+			effort: bounded(this.#effort, 32),
+			effort_configured: bounded(this.#thinking.configured ?? DEFAULT_THINKING, 32),
+			cache: cache
+				? {
+						at: round3(cache.at),
+						provider: bounded(cache.provider),
+						model: bounded(cache.model),
+						ttl_measured: this.ttls.get(cache.provider ?? "") ?? null,
+						ttl_requested: cache.ttl_requested,
+						reset: cache.reset,
+					}
+				: null,
+			written_at: round3(this.writtenAt),
+			context: this.#context,
+			compaction: this.compacted,
+			idle_compaction: IDLE,
+			roles: ROLES,
+			role_overrides: OVERRIDES,
+			cycle: CYCLE,
+			keys: KEYS,
+			models: this.#catalog(),
+			restore: this.restore !== null && bounded(this.restore.from, RESTORE_FROM_BYTES) === null ? null : this.restore,
+			subagents: this.#subRows(sessionFile),
+			jobs: this.jobs,
+			commands: this.commands,
+		});
+	}
+
+	// Adds write metadata, then sheds stream detail before the legacy fields.
+	// Whole-turn work counts are never shed (see FEED.md).
+	#finish(body: string): string {
+		const doc = JSON.parse(body) as FeedDoc;
+		doc.updated_at = round3(nowS());
+		doc.seq = this.#seq;
+		doc.rev = this.#rev;
+		doc.changed_at = round3(this.#changedAt);
+		let text = JSON.stringify(doc);
+		const cutPrompt = doc.turn.start_irc === undefined ? clipPrompt : clip;
+		const steps: Array<() => void> = [
+			() => { for (const item of doc.turn.items) delete item.out; },
+			() => { for (const item of doc.turn.items) if (item.k === "think") delete item.text; },
+			() => { for (const item of doc.turn.items) delete item.full; },
+			() => {
+				while (doc.turn.items.length > 0 && Buffer.byteLength(JSON.stringify(doc)) > MAX_BYTES) {
+					doc.turn.items.shift();
+					doc.turn.items_omitted += 1;
+				}
+			},
+			() => { for (const job of doc.jobs ?? []) delete job.caption; },
+			() => {
+				for (const t of doc.tools) t.full = null;
+				doc.tools_full_omitted = true;
+			},
+			() => {
+				// A later reply only: the phrase rules read the first reply's
+				// last 6000 code points but a later one's last 1500 only.
+				for (const reply of (doc.turn.replies ?? []).slice(1)) {
+					if (reply.tail === null) continue;
+					const chars = Array.from(reply.tail);
+					if (chars.length > LIMIT.guard_tail) reply.tail = chars.slice(-LIMIT.guard_tail).join("");
+				}
+			},
+			() => {
+				for (const reply of doc.turn.replies ?? []) reply.tail = null;
+			},
+			() => {
+				if (doc.turn.last) doc.turn.last.final_tail = null;
+			},
+			() => {
+				if (doc.todo) {
+					doc.todo.phases = null;
+					doc.todo.phases_omitted = true;
+				}
+			},
+			() => {
+				doc.subagents = doc.subagents.slice(0, 8);
+			},
+			() => {
+				doc.tools = [];
+				if (doc.dialog) doc.dialog = { question: clip(doc.dialog.question, LIMIT.tool), options: [] };
+			},
+			() => { delete doc.turn.hands; }, // unknown, never a truncated fan-out; transcript fallback supplies it
+			() => { for (const job of doc.jobs ?? []) delete job.command; },
+			// Cut before any drop: the prompt's head (its message envelope, its first lines) is what the card shows.
+			() => { if (typeof doc.turn.prompt === "string") doc.turn.prompt = cutPrompt(doc.turn.prompt, PROMPT_SHED); },
+			// A missing field is what an older writer sends: the reader takes the answers from the transcript.
+			() => { delete doc.turn.answers; delete doc.turn.answers_at; delete doc.turn.answers_timed_out; delete doc.turn.answers_cancelled; },
+			() => { doc.commands = null; }, // unknown: the reader treats null as no catalog
+			() => { doc.models = null; }, // no prices: the cold-return catalog takes another feed's, or its own read
+			// The prompt is never dropped: its head still names the turn when nothing else fits.
+			() => { if (typeof doc.turn.prompt === "string") doc.turn.prompt = cutPrompt(doc.turn.prompt, PROMPT_LAST); },
+		];
+		for (const step of steps) {
+			if (Buffer.byteLength(text) <= MAX_BYTES) break;
+			step();
+			text = JSON.stringify(doc);
+		}
+		// Last resort: every field that can grow is shed, so a document still over the bound holds a
+		// field outside the shed list (an enormous cwd). The throw leaves the previous file in place
+		// and the caller logs it, where a write would break the contract.
+		if (Buffer.byteLength(text) > MAX_BYTES) throw new Error(`document is ${Buffer.byteLength(text)} bytes after every shed step`);
+		return text;
+	}
+}
+
+// The parts of the written document that #finish sheds (it parsed what
+// #body produced, so the shape is known).
+type FeedDoc = {
+	updated_at: number | null;
+	seq: number;
+	rev: number;
+	changed_at: number | null;
+	tools: Array<{ full: string | null }>;
+	tools_full_omitted: boolean;
+	turn: {
+		last: { final_tail: string | null } | null;
+		replies?: Array<{ tail: string | null }>;
+		items: StreamItem[];
+		items_omitted: number;
+		hands?: Array<{ to: number; at: number }>;
+		prompt?: unknown;
+		start_irc?: IrcStart;
+		answers?: unknown;
+		answers_at?: unknown;
+		answers_timed_out?: unknown;
+		answers_cancelled?: unknown;
+	};
+	jobs?: Job[];
+	todo: { phases: TodoPhase[] | null; phases_omitted: boolean } | null;
+	subagents: unknown[];
+	dialog: Dialog | null;
+	commands: unknown;
+	models: unknown;
+};
+
+// IO ---------------------------------------------------------------------
+
+let dirReady = false;
+
+// temp file + rename in the same directory: a reader sees the old or the new
+// file whole, never a partial one. Mode 0600 in a 0700 directory.
+function writeAtomic(target: string, text: string): void {
+	const temp = path.join(FEED_DIR, `.${path.basename(target)}.${process.pid}.tmp`);
+	try {
+		if (!dirReady) {
+			fs.mkdirSync(FEED_DIR, { recursive: true, mode: 0o700 });
+			dirReady = true;
+		}
+		const fd = fs.openSync(temp, "w", 0o600);
+		try {
+			fs.fchmodSync(fd, 0o600);
+			fs.writeSync(fd, text);
+		} finally {
+			fs.closeSync(fd);
+		}
+		fs.renameSync(temp, target);
+	} catch (err) {
+		// The folder may be gone: make it again on the next write.
+		removeQuietly(temp);
+		dirReady = false;
+		throw err;
+	}
+}
+
+function removeQuietly(file: string): void {
+	try {
+		fs.rmSync(file, { force: true });
+	} catch {}
+}
+
+// Removes the files of omp processes that ended without `session_shutdown`
+// (killed, crashed) and their temp files, then the inbox folders of sessions
+// that have no feed file (nobody takes those messages). Once per process,
+// deferred.
+async function sweep(): Promise<void> {
+	try {
+		for (const name of await fs.promises.readdir(FEED_DIR)) {
+			const file = path.join(FEED_DIR, name);
+			try {
+				let pid: number | null = null;
+				if (name.endsWith(".tmp")) pid = num(Number(/\.(\d+)\.tmp$/.exec(name)?.[1]));
+				else if (name.endsWith(".json")) pid = num(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.pid);
+				if (pid !== null && pid !== process.pid && !pidAlive(pid)) await fs.promises.rm(file, { force: true });
+			} catch {}
+		}
+	} catch {}
+	// An ask's form file (FEED.md §4.10) goes with its writer, and with its
+	// session's feed file.
+	try {
+		for (const name of await fs.promises.readdir(FEED_DIR)) {
+			if (!name.endsWith(".ask") || name.startsWith(".")) continue;
+			const file = path.join(FEED_DIR, name);
+			let pid: number | null = null;
+			try { pid = num(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.pid); } catch {}
+			const orphan = !fs.existsSync(path.join(FEED_DIR, `${name.slice(0, -4)}.json`));
+			if (orphan || (pid !== null && pid !== process.pid && !pidAlive(pid))) await fs.promises.rm(file, { force: true }).catch(() => {});
+		}
+	} catch {}
+	// An inbox folder goes when its session has no feed file and nothing
+	// arrived for INBOX_KEEP_S: a session resumed within that time still finds
+	// its messages, and a message being written is never swept. A first
+	// prompt that no spawned omp took goes after the same time.
+	try {
+		for (const name of await fs.promises.readdir(SPAWN_INBOX)) {
+			const file = path.join(SPAWN_INBOX, name);
+			const changed = (await fs.promises.stat(file).catch(() => undefined))?.mtimeMs;
+			if (changed !== undefined && Date.now() - changed >= INBOX_KEEP_S * 1000) await fs.promises.rm(file, { force: true }).catch(() => {});
+		}
+	} catch {}
+	try {
+		for (const session of await fs.promises.readdir(INBOX_DIR)) {
+			if (session.startsWith(".") || fs.existsSync(path.join(FEED_DIR, `${session}.json`))) continue;
+			const folder = path.join(INBOX_DIR, session);
+			const changed = (await fs.promises.stat(folder).catch(() => undefined))?.mtimeMs;
+			if (changed === undefined || Date.now() - changed < INBOX_KEEP_S * 1000) continue;
+			await fs.promises.rm(folder, { recursive: true, force: true }).catch(() => {});
+		}
+	} catch {}
+}
+
+// Tern loses a tab when two `tern new tab` or `tern split` calls run at the
+// same moment: one pane runs on in no tab, so Simul shows a new agent as
+// parked (a 0.9.30 sandbox on 2026-11-22: one pane of each of 40 parallel
+// pairs, tabs and splits alike; none of 20 calls in a row). So each spawn
+// runs its Tern call under an OS file lock, one lock per Tern daemon:
+// `plugin-data/simul/spawn.lock` in the real folder of the pane's daemon
+// socket. A shell opens the file on fd 9, locks it, and execs Tern, which
+// inherits fd 9: the kernel holds the lock exactly until that Tern process
+// exits, whoever is killed first, and the file stays. Linux's flock(1)
+// blocks until the deadline. macOS's lockf(1) on a descriptor retries
+// without sleeping (a busy core for each waiter), so the shell tries it
+// once every 50 ms instead.
+const SPAWN_LOCK_WAIT_S = 20;
+// The whole call: the longest wait plus the 5 s that a lone Tern call gets (`run`). A call that got the
+// lock at once can run longer than 5 s, and while it hangs other spawns wait and may give up.
+const SPAWN_LOCK_TIMEOUT_MS = (SPAWN_LOCK_WAIT_S + 5) * 1000;
+const EX_TEMPFAIL = 75; // the lock script's exit status when the wait ran out (lockf's, and flock's with `-E 75`)
+// How long the simul_spawn tool waits for the new omp to take its first prompt (FEED.md §9).
+const SPAWN_TAKE_MS = 15000;
+
+// The real folder of the daemon socket. realpath cannot open a socket on
+// macOS (Bun: EOPNOTSUPP), so links to the socket are followed by hand and
+// only its folder is resolved.
+function socketFolder(socket: string): string {
+	let target = socket;
+	for (let hop = 0; hop < 8 && fs.lstatSync(target).isSymbolicLink(); hop++) {
+		target = path.resolve(path.dirname(target), fs.readlinkSync(target));
+	}
+	return fs.realpathSync(path.dirname(target));
+}
+
+// The `/bin/sh` arguments that run the command after them under the lock, and the file.
+function spawnLock(socket: string): { args: string[]; file: string } {
+	const dir = path.join(socketFolder(socket), "plugin-data", "simul");
+	fs.mkdirSync(dir, { recursive: true });
+	const file = path.join(dir, "spawn.lock");
+	const take = process.platform === "linux"
+		? `flock -E ${EX_TEMPFAIL} -w ${SPAWN_LOCK_WAIT_S} 9 || exit`
+		: `n=0; until lockf -s -t 0 9; do s=$?; [ "$s" -eq ${EX_TEMPFAIL} ] || exit "$s"; n=$((n + 1)); `
+			+ `[ "$n" -lt ${SPAWN_LOCK_WAIT_S * 20} ] || exit ${EX_TEMPFAIL}; sleep 0.05; done`;
+	return { args: ["-c", `exec 9>>"$1" || exit 73; shift; ${take}; exec "$@"`, "sh", file], file };
+}
+
+const reported = new Set<string>();
+
+// A note Simul gives the model (FEED.md §9): omp sends a custom message as a
+// developer message, which reaches the model as a system message where the
+// model takes one mid-conversation and as user text elsewhere. The wrapper
+// says who wrote it in both cases.
+function simulNote(text: string): string {
+	return `<simul-note>\nAn automatic note from Simul, the agent manager, not typed by the user.\n${text}\n</simul-note>`;
+}
+
+// Logs a failure once per place, never throws.
+function report(pi: FeedApi, where: string, err: unknown): void {
+	if (reported.has(where)) return;
+	reported.add(where);
+	try {
+		pi.logger?.warn?.(`${WRITER}: ${where} failed`, { error: err instanceof Error ? err.message : String(err) });
+	} catch {}
+}
+
+// ---------------------------------------------------------------------------
+
+export default function simulFeed(pi: FeedApi) {
+	// Each binding owns a short cache; no state crosses child sessions.
+	let inspected: { until: number; panes: Obj[] } | undefined;
+	const run = async (args: string[], signal?: AbortSignal) => {
+		if (!pi.exec) throw new Error("Tern CLI execution is unavailable.");
+		const result = await pi.exec("tern", args, { signal, timeout: 5000 });
+		if (result.code !== 0 || result.killed) throw new Error(result.stderr || `tern ${args[0]} failed`);
+		return result.stdout;
+	};
+	const inspect = async (fresh = false, signal?: AbortSignal) => {
+		if (!fresh && inspected && inspected.until > Date.now()) return inspected.panes;
+		const value = obj(JSON.parse(await run(["inspect", "--json"], signal)));
+		if (!Array.isArray(value?.panes)) throw new Error("Tern inspect returned no panes.");
+		const panes = value.panes.map(obj).filter((pane): pane is Obj => pane !== undefined);
+		inspected = { until: Date.now() + 3000, panes };
+		return panes;
+	};
+	const isOmp = (pane: Obj): pane is Obj & { omp_session_file: string } =>
+		typeof pane.omp_session_file === "string" && pane.omp_session_file !== "" && pane.exited == null;
+	// Subagents cannot spawn another agent or send one a message. The pane and
+	// its inbox belong to the main session: a subagent's spawn named its own
+	// session as the lead, which no feed lists, so Simul showed the worker as
+	// "Lead closed" at once; its message went out as the main agent's, so the
+	// reply reached the main agent, not the subagent. A subagent's
+	// session_start hides both tools, and both refuse a call that still comes
+	// (an eval cell's `tool.simul_spawn(…)`).
+	const inSub = (ctx: FeedCtx | undefined) => ctx?.agent?.kind === "sub" || role === "sub";
+	const requireMainAgent = (tool: keyof typeof SIMUL_TOOLS, ctx: FeedCtx | undefined) => {
+		if (!inSub(ctx)) return;
+		throw new Error(`${tool} is not available in a subagent. Put what you need in your result: `
+			+ `the agent that started you can ${tool === "simul_spawn" ? "start an agent" : "send the message"}.`);
+	};
+	// The `simul_message` tool's delivery, also the automatic report's (below): a
+	// report passes `ready`, its last check right before the message goes,
+	// with the session that the receiving pane runs then; the report goes
+	// nowhere when that check fails.
+	let sendMessage: ((params: MessageArgs, ready: (session: string, id: string) => boolean) => Promise<unknown>) | undefined;
+	if (pi.registerTool && pi.zod) {
+		const z = pi.zod;
+		const senderTitle = (panes: Obj[], from: string) => clip(str(panes.find(pane => String(pane.pane) === from)?.title) ?? pi.getSessionName?.() ?? `Pane ${from}`, 200);
+		const deliver = async (params: MessageArgs, ready: ((session: string, id: string) => boolean) | undefined, signal?: AbortSignal) => {
+			const from = process.env.TERN_PANE;
+			if (!from || !/^[0-9]+$/.test(from)) throw new Error("message requires a Tern pane (TERN_PANE is missing).");
+			if (!/^[0-9]+$/.test(params.to) || !Number.isSafeInteger(Number(params.to)) || Number(params.to) <= 0)
+				throw new Error("simul_message.to must be a positive pane id.");
+			if (params.reply_to !== undefined && !ENVELOPE_ID.test(params.reply_to)) throw new Error("Invalid simul_message reply_to id.");
+			const panes = await inspect(true, signal);
+			const target = panes.find(pane => String(pane.pane) === params.to);
+			if (!target || !isOmp(target)) throw new Error(`Pane ${params.to} is not a running omp agent pane.`);
+			const id = randomBytes(8).toString("hex");
+			const expects = params.expects_reply === true;
+			const kind: MessageKind = ready ? "report" : expects ? "request" : params.reply_to !== undefined ? "reply" : "message";
+			// Only a live writer that announces this inbox takes messages (FEED.md §9).
+			const receiver = inboxTarget(target.omp_session_file);
+			if (receiver === undefined) {
+				throw new Error(`Pane ${params.to} runs an omp without a current Simul inbox (it started before Simul 0.213.0, or it does not load Simul's extension), `
+					+ `so the message was not sent. Ask the user to restart that omp; omp --resume keeps its session.`);
+			}
+			if (signal?.aborted) throw new Error("Message cancelled before delivery.");
+			if (ready && !ready(receiver.session, id)) return undefined;
+			const file = postToInbox(receiver, { id, from_pane: Number(from), from_title: senderTitle(panes, from), kind, expects_reply: expects,
+				...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }), body: params.text });
+			const outcome = await inboxReceipt(receiver.feedFile, file, id, signal);
+			if (outcome.kind === "refused") {
+				throw new Error(`Pane ${params.to} did not take message ${id}: ${outcome.reason}. `
+					+ `Check the pane (tern capture ${params.to}) before you send it again.`);
+			}
+			const receipt = outcome.kind === "started"
+				? `Sent message ${id} to pane ${params.to}; it started.`
+				: outcome.kind === "queued"
+					? `Sent message ${id} to pane ${params.to}. Its omp took it and reads it when it is free: after its running tool calls `
+						+ `(an open ask form waits for the user). Do not resend it.`
+					: `Sent message ${id} to pane ${params.to}. It waits in that omp's inbox, which the omp has not read within 3 s. `
+						+ `Do not resend it; if no answer comes, check the pane (tern capture ${params.to}).`;
+			return { content: [{ type: "text", text: receipt }],
+				details: { id, to: Number(params.to), expects_reply: expects, delivered: outcome.kind === "started",
+					...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }) } };
+		};
+		pi.registerTool<MessageArgs>({
+			name: "simul_message", label: "Simul message", loadMode: "essential" as const,
+			description: "Send one prompt to an omp agent pane. Use instead of tern send or tern run for messages and replies to other agents. "
+				+ "It goes to the receiver's inbox, not its keyboard: the receiver reads it as a message from you, not from the user; "
+				+ "a busy receiver reads it after its running tool calls, also after an open ask form.",
+			parameters: z.object({ to: z.string(), text: z.string(),
+				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
+			execute: async (_id: string, params: MessageArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) => {
+				requireMainAgent("simul_message", ctx);
+				return handed(await deliver(params, undefined, signal), ctx);
+			},
+		});
+		sendMessage = (params: MessageArgs, ready: (session: string, id: string) => boolean) => deliver(params, ready);
+		pi.registerTool<SpawnArgs>({
+			name: "simul_spawn", label: "Simul spawn", loadMode: "essential",
+			description: "Start an omp agent in a Tern pane: a new one with its first prompt, or an existing session with resume. "
+				+ "Use instead of tern new, tern split or tern run with omp. "
+				+ "resume: an omp session id or id prefix; cwd must be the session's folder; prompt is optional then. "
+				+ "reports_to \"me\": you coordinate it and collect its result (you become its lead). "
+				+ "reports_to \"user\": the user asked for an agent that works for them. place: a new tab (default) or a split of your pane. "
+				+ "keep_open: the pane stays after omp exits, to read its last screen.",
+			parameters: z.object({ prompt: z.string().optional(), resume: z.string().optional(), reports_to: z.enum(["me", "user"]), cwd: z.string().optional(),
+				place: z.enum(["tab", "right", "down"]).optional().default("tab"), model: z.string().optional(),
+				keep_open: z.boolean().optional().default(false) }),
+			async execute(_id: string, params: SpawnArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) {
+				requireMainAgent("simul_spawn", ctx);
+				const from = process.env.TERN_PANE;
+				if (!from || !/^[0-9]+$/.test(from)) throw new Error("simul_spawn requires a Tern pane (TERN_PANE is missing).");
+				const socket = process.env.TERN_PANE_SOCKET;
+				if (!socket) throw new Error("simul_spawn requires a Tern pane (TERN_PANE_SOCKET is missing).");
+				if (params.reports_to !== "me" && params.reports_to !== "user") throw new Error("simul_spawn.reports_to must be \"me\" or \"user\".");
+				if (params.resume !== undefined && !/^[A-Za-z0-9._-]{1,128}$/.test(params.resume)) throw new Error("simul_spawn.resume is not an omp session id.");
+				const prompt = String(params.prompt ?? "").trim();
+				if (prompt === "" && params.resume === undefined) throw new Error("simul_spawn.prompt is empty.");
+				const parentSession = str(ctx?.sessionManager?.getSessionId?.());
+				if (parentSession === null || !/^[A-Za-z0-9._-]{1,128}$/.test(parentSession)) throw new Error("simul_spawn requires an omp session id.");
+				if (params.model !== undefined && !/^[A-Za-z0-9._:/-]{1,100}$/.test(params.model)) throw new Error("simul_spawn.model is not a model name.");
+				const cwd = path.resolve(str(ctx?.cwd) ?? process.cwd(), params.cwd ?? ".");
+				if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`simul_spawn.cwd ${cwd} is not a folder.`);
+				const panes = await inspect(true, signal);
+				// omp's session file is `<time>_<session id>.jsonl`: one omp per session.
+				if (params.resume !== undefined && panes.some(pane => isOmp(pane) && path.basename(pane.omp_session_file).includes(`_${params.resume}`)))
+					throw new Error(`simul_spawn: session ${params.resume} is already open in a pane.`);
+				const id = randomBytes(8).toString("hex");
+				const toParent = params.reports_to === "me";
+				const lineage: Lineage = { parent_session: parentSession, parent_pane: Number(from),
+					reports_to: toParent ? "parent" : "user", spawn_id: id, at: nowS() };
+				// The first prompt is a message from this pane: it waits under the
+				// spawn id until the new omp moves it into its own inbox (FEED.md §9),
+				// so it arrives as any message does, from an agent and not the user.
+				// A resume without a prompt has none.
+				const first = prompt === "" ? null : writeMessage(SPAWN_INBOX, `${id}.json`, { id, from_pane: Number(from), from_title: senderTitle(panes, from),
+					kind: "task", expects_reply: toParent, body: prompt } satisfies InboxMessage);
+				const where = params.place === "right" || params.place === "down" ? ["split", from, params.place] : ["new", "tab"];
+				// A test feed folder (a sandbox's) goes with the child, so its feed
+				// lands where the lead and that sandbox's Simul read. A model goes as
+				// SIMUL_START_MODEL, not `--model` (§9.1), so a restored child keeps
+				// the model it runs then and its own roles.
+				const feedDir = process.env.SIMUL_FEED_DIR ? [`SIMUL_FEED_DIR=${process.env.SIMUL_FEED_DIR}`] : [];
+				const lock = spawnLock(socket);
+				if (!pi.exec) throw new Error("Tern CLI execution is unavailable.");
+				let pane: number | null;
+				try {
+					const result = await pi.exec("/bin/sh", [...lock.args, "tern", ...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []),
+						"--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`, ...feedDir,
+						...(params.model !== undefined ? [`${START_MODEL_ENV}=${params.model}`] : []), "omp",
+						...(params.resume !== undefined ? ["--resume", params.resume] : [])],
+						{ signal, timeout: SPAWN_LOCK_TIMEOUT_MS });
+					if (result.code === EX_TEMPFAIL && !result.killed) throw new Error(`simul_spawn: another spawn held ${lock.file} for ${SPAWN_LOCK_WAIT_S} s.`);
+					if (result.code !== 0 || result.killed) throw new Error(result.stderr || `tern ${where[0]} failed`);
+					pane = num(obj(JSON.parse(result.stdout))?.block);
+				} catch (err) {
+					// No new omp: its first prompt goes too.
+					if (first !== null) removeQuietly(first);
+					throw err;
+				}
+				if (pane === null || !Number.isSafeInteger(pane) || pane <= 0) throw new Error(`tern ${where[0]} printed no pane id.`);
+				inspected = undefined;
+				const whom = `${params.resume !== undefined ? `Resumed session ${params.resume} in pane ${pane}` : `Spawned pane ${pane}`} in ${cwd}; `
+					+ `it reports to ${toParent ? "you" : "the user"}. `;
+				if (first === null) {
+					// No prompt went, so no hand: `details` has no envelope id.
+					return { content: [{ type: "text", text: `${whom}It got no prompt. Check the pane (tern capture ${pane}) if the session did not open.` }],
+						details: { to: pane, spawn: true, resume: params.resume, reports_to: lineage.reports_to, delivered: false } };
+				}
+				// The new omp takes its first prompt when it binds (FEED.md §9); one that does not
+				// load Simul's extension (another profile, --no-extensions) never takes it.
+				for (let waited = 0; waited < SPAWN_TAKE_MS && !signal?.aborted && fs.existsSync(first); waited += 100) {
+					const { promise, resolve } = Promise.withResolvers<void>();
+					setTimeout(resolve, 100);
+					await promise;
+				}
+				const taken = !fs.existsSync(first);
+				return handed({ content: [{ type: "text", text: taken ? `${whom}It took its first prompt, message ${id}.`
+						: `${whom}It has not taken its first prompt, message ${id}, within ${SPAWN_TAKE_MS / 1000} s: it may not load Simul's extension. `
+							+ `Check the pane (tern capture ${pane}) before you call simul_spawn again.` }],
+					details: { id, to: pane, expects_reply: toParent, spawn: true, ...(params.resume !== undefined ? { resume: params.resume } : {}),
+						reports_to: lineage.reports_to, delivered: taken } }, ctx);
+			},
+		});
+	}
+	pi.on("tool_call", async (event, ctx) => {
+		try {
+			const call = obj(event);
+			// An ask from an `eval` cell (`tool.ask`) has no `tool_execution_start`:
+			// omp's tool wrapper reports it here, with the cell's call as
+			// `parentToolCallId` (FEED.md §4.10). A direct ask's form waits for its start.
+			const cell = call?.toolName === "ask" ? str(call.parentToolCallId) : null;
+			if (cell !== null) {
+				if (bind(ctx) === "main" && feed !== undefined && !feed.closed) {
+					feed.writeAsk(call?.toolCallId, call?.input, cell);
+					feed.dirty();
+				}
+				return;
+			}
+			const command = obj(call?.input)?.command;
+			if (call?.toolName !== "bash" || typeof command !== "string" || !process.env.TERN_PANE) return;
+			const sub = inSub(ctx);
+			if (spawnsOmp(command)) return { block: true, reason: sub
+				? "This starts an omp agent in a Tern pane, which a subagent cannot do. Put what you need in your result: the agent that started you can start an agent."
+				: "This starts an omp agent in a Tern pane. Use the simul_spawn tool instead "
+					+ "(simul_spawn(prompt=..., reports_to=\"me\" or \"user\"); simul_spawn(resume=ID, ...) reopens a session), "
+					+ "so Simul knows who started it and whom it reports to." };
+			const targets = handsOf(command, true).filter(pane => pane !== Number(process.env.TERN_PANE));
+			if (targets.length === 0) return;
+			const panes = await inspect();
+			const target = panes.find(pane => targets.includes(Number(pane.pane)) && isOmp(pane));
+			if (target) return { block: true, reason: sub
+				? `Pane ${target.pane} is an omp agent, and a subagent cannot send it prompts. Put the message in your result: the agent that started you can send it.`
+				: `Pane ${target.pane} is an omp agent. Use the simul_message tool instead of tern send or tern run.` };
+		} catch (err) { report(pi, "agent tool bash guard", err); }
+		return undefined;
+	});
+	// What this binding is: the TUI main session (writes the file), a subagent
+	// session of a process whose main session writes one, or neither.
+	let role: "main" | "sub" | "off" | undefined;
+	let feed: Feed | undefined;
+	let subId: string | undefined;
+	// A hand from an eval cell (`tool.simul_spawn(…)`): omp reports only the `eval`
+	// call's end, not the nested tool's, so the tool records the hand itself.
+	// Without it, Simul has no edge to the workers, and the waiting lead lands
+	// in needs you. Only while that same `eval` call still runs in this turn
+	// (`tools` restarts with each turn; omp's bridge names the call in
+	// `parentToolCallId`): work a cell left running can deliver later, where
+	// its hand would pass for a later turn's own (a reply to its lead that
+	// stops that turn's report). A direct call keeps the tool-end path. The
+	// main feed only: a subagent's turn is not visible here.
+	function handed<T>(result: T, ctx: FeedCtx | undefined): T {
+		const cell = ctx?.programmatic === true ? str(ctx.parentToolCallId) : null;
+		if (cell === null || role !== "main" || feed === undefined || feed.closed) return result;
+		// A live start, not a row that a replay (`/tree`, a branch) rebuilt from the session with no times.
+		if (!feed.tools.some(t => t.id === cell && t.started_at !== null && t.ended_at === null)) return result;
+		feed.recordHand(obj(result)?.details, nowS());
+		feed.dirty();
+		return result;
+	}
+
+	const bind = (ctx: FeedCtx | undefined): typeof role => {
+		if (role !== undefined) {
+			if (role === "main" && feed !== undefined && ctx) feed.ctx = ctx;
+			return role;
+		}
+		if (!ctx) return undefined;
+		const kind = ctx.agent?.kind;
+		// A child session in an omp without `ctx.agent` must not take over
+		// the main feed: with a live main feed, no agent identity is "off".
+		if (kind === "sub" || (kind === undefined && MAIN !== undefined && !MAIN.closed)) {
+			role = kind === "sub" && MAIN !== undefined && !MAIN.closed ? "sub" : "off";
+			if (role === "sub") subId = MAIN?.subStarted(ctx);
+			return role;
+		}
+		if ((ctx.mode !== "tui" && !(ctx.mode === "rpc" && process.env.SIMUL_FEED_DIR))
+			|| typeof ctx.setTimeout !== "function" || typeof ctx.setInterval !== "function") {
+			role = "off";
+			return role;
+		}
+		role = "main";
+		// A second main binding in this process (an extension reload rebinds
+		// the factory): the old one stops writing, the new one takes its file.
+		const previous = MAIN !== undefined && !MAIN.closed ? MAIN.retire() : undefined;
+		feed = new Feed(pi, ctx, previous);
+		MAIN = feed;
+		watchSettings(pi);
+		if (spawnedAs !== null) {
+			const spawn = spawnedAs;
+			spawnedAs = null;
+			feed.spawned = { session: str(ctx.sessionManager?.getSessionId?.()), lineage: spawn };
+			// A resumed session can hold an older lineage: this spawn's is the newest, so it counts.
+			// A second bind of the same spawn (an extension reload) adds nothing.
+			if (lineageIn(ctx.sessionManager)?.spawn_id !== spawn.spawn_id) {
+				try { pi.appendEntry?.(LINEAGE, spawn); } catch (err) { report(pi, "lineage entry", err); }
+			}
+			feed.lineage = lineageIn(ctx.sessionManager) ?? spawn;
+			// Its first prompt (the simul_spawn tool's) joins this session's inbox, first in line.
+			const session = str(ctx.sessionManager?.getSessionId?.());
+			if (session !== null && /^[A-Za-z0-9._-]+$/.test(session)) {
+				try {
+					const folder = path.join(INBOX_DIR, session);
+					fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+					fs.renameSync(path.join(SPAWN_INBOX, `${spawn.spawn_id}.json`), path.join(folder, `${"0".repeat(15)}${inboxName(spawn.spawn_id).slice(15)}`));
+				} catch (err) { if (obj(err)?.code !== "ENOENT") report(pi, "first prompt", err); }
+			}
+		}
+		feed.agentActive = ctx.isIdle?.() === false;
+		feed.setState();
+		feed.start();
+		const watched = feed;
+		feed.watch(() => void crewNotices(watched), CREW_POLL_MS);
+		feed.listen(() => readInbox(watched));
+		return role;
+	};
+
+	// The inbox (FEED.md §9): messages to this session arrive as files. The
+	// reader builds each prompt from the message's fields (messageText) and
+	// gives it to omp as another agent's message (`attribution: "agent"`) and
+	// an aside: omp starts a turn when idle and adds it to a running turn
+	// after the running tool calls (also after an `ask` form closes), without
+	// the steer that omp frames as the user's priority interjection. Nothing
+	// reaches the editor or an open form. One message per tick, oldest first,
+	// and none while the last one is on its way (`inboxTaking`): a prompt
+	// given to an idle omp holds the next one until its turn starts
+	// (`agent_start`), so two prompts never race to start a turn. The file goes
+	// before the prompt is sent: a crash loses a message rather than sending
+	// it twice.
+	const refuse = (file: string, reason: string) => {
+		try { fs.writeFileSync(`${file}.failed`, clip(reason, 300), { mode: 0o600 }); }
+		catch (err) { report(pi, "inbox refusal", err); }
+	};
+	const readInbox = (f: Feed) => {
+		// A spawned omp's first prompt waits until its start model is set (§9.1).
+		if (f.closed || inboxTaking !== 0 || startWith !== null || f.starting || pi.sendUserMessage === undefined) return;
+		const session = str(f.ctx.sessionManager?.getSessionId?.());
+		if (session === null || !/^[A-Za-z0-9._-]+$/.test(session)) return;
+		const folder = path.join(INBOX_DIR, session);
+		let names: string[];
+		try { names = fs.readdirSync(folder).filter(name => name.endsWith(".json") && !name.startsWith(".")).sort(); } catch { return; }
+		for (const name of names) {
+			const file = path.join(folder, name);
+			let value: Obj | undefined;
+			let failure: string | undefined;
+			try {
+				if (fs.statSync(file).size > INBOX_MAX_BYTES) failure = "the message is larger than 1 MiB";
+				else value = obj(JSON.parse(fs.readFileSync(file, "utf8")));
+			} catch (err) {
+				// Another omp of this session took it first.
+				if (obj(err)?.code === "ENOENT") continue;
+				failure = `the message is unreadable (${err instanceof Error ? err.message : String(err)})`;
+			}
+			// Another live omp that still serves this session (two panes resumed it; the session's
+			// feed names its pid) is its receiver. One that moved to another session is not.
+			const owner = num(value?.pid);
+			if (owner !== null && owner !== process.pid && pidAlive(owner)) {
+				let feedPid: number | null = null;
+				try { feedPid = num(obj(JSON.parse(fs.readFileSync(path.join(FEED_DIR, `${session}.json`), "utf8")))?.pid); } catch {}
+				if (feedPid === owner) continue;
+			}
+			const message = failure === undefined ? inboxMessage(value) : failure;
+			if (typeof message === "string") failure = message;
+			// The refusal is written before the file goes, so a sender that finds the file gone never misses it.
+			if (failure !== undefined) refuse(file, failure);
+			try { fs.rmSync(file); }
+			catch (err) {
+				if (obj(err)?.code !== "ENOENT") report(pi, "inbox take", err);
+				return;
+			}
+			if (typeof message === "string") return;
+			const text = messageText(message);
+			const token = ++inboxSends;
+			inboxTaking = token;
+			void (async () => {
+				try { await pi.sendUserMessage!(text, { deliverAs: "aside", attribution: "agent" }); }
+				catch (err) {
+					report(pi, "inbox delivery", err);
+					// omp puts a prompt it drops back in its editor when the editor was empty.
+					refuse(file, `omp did not start it (${err instanceof Error ? err.message : String(err)}); it may wait in that omp's editor`);
+				} finally { if (inboxTaking === token) inboxTaking = 0; }
+			})();
+			return;
+		}
+	};
+
+	const on = (name: string, fn: (event: Obj, ctx: FeedCtx | undefined) => void) => {
+		pi.on(name, (event, ctx) => {
+			try {
+				fn(obj(event) ?? {}, ctx);
+			} catch (err) {
+				report(pi, name, err);
+			}
+			return undefined;
+		});
+	};
+
+	// The main binding only: run `change`, then schedule a write.
+	const main = (name: string, change: (f: Feed, event: Obj, ctx: FeedCtx | undefined) => void) => {
+		on(name, (event, ctx) => {
+			if (bind(ctx) !== "main" || feed === undefined || feed.closed) return;
+			change(feed, event, ctx);
+			feed.dirty();
+		});
+	};
+
+	// The subagent binding only: change its row in the main feed.
+	const sub = (change: (row: SubRow, at: number) => void) => {
+		if (subId !== undefined && MAIN !== undefined && !MAIN.closed) MAIN.subUpdate(subId, change);
+	};
+
+	// Session lifecycle ------------------------------------------------------
+
+	pi.on("session_start", (_event, ctx) => {
+		try {
+			if (bind(ctx) === "main") {
+				const start = startWith;
+				startWith = null;
+				if (start === null || feed === undefined || feed.closed || !canStart(ctx)) return;
+				return feed.chooseStart(start, spherePolicyBridge());
+			}
+			if (inSub(ctx)) return (async () => {
+				const active = await pi.getActiveTools?.();
+				if (Array.isArray(active) && active.some(name => Object.hasOwn(SIMUL_TOOLS, name))) {
+					await pi.setActiveTools?.(active.filter((name): name is string => typeof name === "string" && !Object.hasOwn(SIMUL_TOOLS, name)));
+				}
+			})().catch(err => report(pi, "session_start", err));
+		} catch (err) {
+			report(pi, "session_start", err);
+		}
+	});
+
+	const resession = (f: Feed, ctx: FeedCtx | undefined) => {
+		f.resetSession();
+		f.agentActive = ctx?.isIdle?.() === false;
+		f.setState();
+	};
+	main("session_switch", (f, _event, ctx) => resession(f, ctx));
+	main("session_branch", (f, _event, ctx) => resession(f, ctx));
+	main("session_tree", (f, _event, ctx) => resession(f, ctx));
+
+	const uncompact: Parameters<NonNullable<FeedApi["registerCommand"]>>[1] = {
+		description: "Restore the context before the latest summary; optionally snapcompact it without a model call.",
+		async handler(args, ctx) {
+			const mode = args.trim() || "snapcompact";
+			const notify = (text: string, type: "info" | "warning" | "error" = "warning") => ctx.ui?.notify(text, type);
+			if (mode !== "snapcompact" && mode !== "full") {
+				notify("Simul: use /simul-uncompact [snapcompact|full].");
+				return;
+			}
+			if (ctx.isIdle?.() === false || ctx.hasPendingMessages?.() === true || feed?.compacting) {
+				notify("Simul: wait until the agent and its compaction finish before restoring context.");
+				return;
+			}
+			const found = activeCompaction(ctx);
+			if (!found) { notify("Simul: this branch has no compaction to undo."); return; }
+			const { branch, index, entry } = found;
+			if (branch.slice(index + 1).some(e => e.type === "message" && obj(e.message)?.role === "user")) {
+				notify("Simul: cannot undo this compaction because a user message follows it. No context changed.");
+				return;
+			}
+			const parent = str(entry.parentId);
+			if (parent === null || ctx.sessionManager?.getEntry?.(parent) == null) {
+				notify("Simul: the context before this compaction is unavailable. No context changed.");
+				return;
+			}
+			if (!ctx.navigateTree || (mode === "snapcompact" && !ctx.compact)) {
+				notify("Simul: this omp version cannot restore context. No context changed.");
+				return;
+			}
+			try {
+				const result = await ctx.navigateTree(parent, { summarize: false });
+				if (result.cancelled) { notify("Simul: context restoration was cancelled. No context changed."); return; }
+				if (feed && bind(ctx) === "main") {
+					resession(feed, ctx);
+					feed.restore = { from: str(entry.id) ?? "", outcome: mode === "full" ? "done" : "running", at: nowS() };
+					feed.flush(false);
+				}
+			} catch (err) {
+				notify(`Simul: cannot restore context: ${err instanceof Error ? err.message : String(err)}`, "error");
+				return;
+			}
+			if (mode === "full") { notify("Simul: full context restored. No model call.", "info"); return; }
+			const beforeSnap = activeCompaction(ctx)?.entry.id;
+			// `refused`: no new compaction, so the full context stays; Simul then sends /shake.
+			let outcome: "done" | "refused" = "refused";
+			try {
+				await ctx.compact!({ mode: "snapcompact" });
+				const after = activeCompaction(ctx)?.entry;
+				if (after && after.id !== beforeSnap) outcome = "done";
+				if (!after || after.id === beforeSnap || after.method !== "snapcompact")
+					notify("Simul: snapcompact did not finish. The full context stays restored.");
+				else notify("Simul: context restored and snapcompacted. No model call.", "info");
+			} catch (err) {
+				notify(`Simul: snapcompact refused; the full context stays restored: ${err instanceof Error ? err.message : String(err)}`);
+			} finally {
+				if (feed && bind(ctx) === "main") {
+					resession(feed, ctx);
+					feed.restore = { from: str(entry.id) ?? "", outcome, at: nowS() };
+					feed.dirty();
+				}
+			}
+		},
+	};
+	pi.registerCommand?.("simul-uncompact", uncompact);
+
+	main("session_compact", (f, event) => {
+		const reason = reasonOf(event.reason) ?? f.autoReason ?? (f.compacting ? null : "manual");
+		f.compacting = false;
+		f.compaction(nowS());
+		f.compactionChanged(event, reason);
+	});
+	main("auto_compaction_start", (f, event) => {
+		f.compacting = true;
+		f.autoReason = reasonOf(event.reason);
+		f.autoCompactionId = str(activeCompaction(f.ctx)?.entry.id);
+	});
+	main("auto_compaction_end", (f, event) => {
+		f.compacting = false;
+		if (event.result && event.aborted !== true) {
+			f.compaction(nowS());
+			const latest = activeCompaction(f.ctx)?.entry;
+			f.compactionChanged(event, str(latest?.id) !== f.autoCompactionId ? reasonOf(event.reason) ?? f.autoReason : undefined);
+		}
+		f.autoReason = null;
+		f.autoCompactionId = null;
+	});
+	main("auto_retry_start", f => {
+		f.retrying = true;
+		f.retryCancelled = false;
+	});
+	// omp's words for a retry that you interrupted during its wait.
+	main("auto_retry_end", (f, event) => {
+		f.retrying = false;
+		if (event.success === false && event.finalError === "Retry cancelled") f.retryCancelled = true;
+	});
+
+	on("session_shutdown", () => {
+		if (role === "main" && feed !== undefined) {
+			feed.close();
+			if (MAIN === feed) MAIN = undefined;
+		} else if (role === "sub") {
+			sub((row, at) => {
+				row.state = "done";
+				row.ended_at = row.ended_at ?? at;
+				row.tool = null;
+			});
+		}
+	});
+
+	// Agent / turn ---------------------------------------------------------
+
+	on("agent_start", (_event, ctx) => {
+		const r = bind(ctx);
+		if (r === "main" && feed !== undefined && !feed.closed) {
+			feed.agentActive = true;
+			// A prompt from the inbox started its turn: the next message may go (a steer now).
+			inboxTaking = 0;
+			feed.run = { started_at: nowS(), ended_at: null, will_continue: false };
+			feed.beginRun();
+			feed.setState();
+			feed.dirty();
+		} else if (r === "sub") {
+			sub(row => {
+				row.state = "running";
+				row.ended_at = null;
+			});
+		}
+	});
+
+	on("agent_end", (event, ctx) => {
+		const r = bind(ctx);
+		const willContinue = event.willContinue === true;
+		if (r === "main" && feed !== undefined && !feed.closed) {
+			feed.firstRunMessage = false;
+			feed.run.ended_at = nowS();
+			feed.run.will_continue = willContinue;
+			if (!willContinue) {
+				feed.agentActive = false;
+				feed.dropWaits("ask");
+				feed.dropWaits("approval");
+				void sendReport(feed, ctx);
+			}
+			feed.setState();
+			feed.dirty();
+		} else if (r === "sub" && !willContinue) {
+			sub((row, at) => {
+				row.state = "done";
+				row.ended_at = at;
+				row.tool = null;
+			});
+		}
+	});
+
+	// The report (CONTEXT.md: report): a worker's turn that its parent started
+	// and that sent the parent nothing goes to the parent as its last message,
+	// a message that answers the parent's request (`Feed.task`: the turn's
+	// own, or the open request about which the parent answered the worker's
+	// question). A turn that failed (stop "error", after omp's retries)
+	// reports the failure, so the parent hears of it instead of waiting; a
+	// retry you cancelled leaves the failure to you, and a later result of the
+	// same turn (a retry you ran) still reports. A turn you started reports
+	// to you (its card), and a leave makes every turn yours. The sender must
+	// still be the parent's session in the pane it wrote from (a pane that now
+	// runs another session sends none), a request your leave cancelled gets no
+	// answer, and work omp still holds (a queued message, a new turn, a retry)
+	// waits. A hand to the parent that went before the parent's newest steer
+	// in the turn does not count: the steer asked for more work. A turn that
+	// sends no report logs why (`skip`), so a missing report can be explained.
+	const reportedTurns = new Set<string>();
+	const failureReports = new Set<string>(); // the failure reports sent: none counts as its turn's message to the parent
+	const sendReport = async (f: Feed, ctx: FeedCtx | undefined) => {
+		try {
+			const lineage = f.lineage;
+			const env = f.promptEnv;
+			const last = f.last;
+			const session = str(ctx?.sessionManager?.getSessionId?.());
+			// One debug line for a skipped report of a turn that a parent started.
+			const skip = (why: string) => {
+				if (lineage === null || env === undefined) return;
+				try { pi.logger?.debug?.(`${WRITER}: no report`, { why, session, env: env.id }); } catch {}
+			};
+			if (lineage === null || env === undefined) return;
+			if (sendMessage === undefined) return skip("no simul_message tool");
+			if (last === null) return skip("no ended turn");
+			if (session === null) return skip("no session id");
+			const failed = last.stop === "error";
+			const key = failed ? `${env.id}:failed` : env.id;
+			// The request the report answers: the request the turn began on (`turnTask`, fixed then),
+			// or, once this turn answered that, the parent's newest steer that still waits for a reply,
+			// else `Feed.task`. Open while no hand has answered it yet (`Feed.asks`).
+			const reportTask = (): string | undefined => {
+				const began = f.turnTask;
+				const open = began !== undefined && f.asks.some(item => item.id === began) ? undefined : f.openSteer(env.from_pane);
+				return open ?? f.task();
+			};
+			// A message to the parent since its newest steer stands in for the report only when it
+			// leaves no request open, or when the worker waits for the parent's answer to a question:
+			// a status message that leaves the request open is no reply, and placement would find
+			// the worker silent.
+			const toldParent = (task: string | undefined) => f.messaged(env.from_pane, failureReports)
+				&& (task === undefined || f.asking(env.from_pane, task) || !f.asks.some(item => item.id === task));
+			// Rechecked after each wait: omp went on, the turn changed or reported, or it messaged the parent
+			// since the parent's newest steer. Returns why the report is stale, else undefined.
+			const stale = (): string | undefined => {
+				if (f.closed) return "feed closed";
+				if (f.agentActive) return "agent active";
+				if (ctx?.hasPendingMessages?.() === true) return "messages pending";
+				if (f.promptEnv?.id !== env.id) return "turn changed";
+				if (f.last !== last) return "last message changed";
+				if (reportedTurns.has(key)) return "already reported";
+				if (toldParent(reportTask())) return "already messaged the parent";
+				return undefined;
+			};
+			if (!failed && last.stop !== "stop") return skip(`stop reason ${last.stop}`);
+			if (!failed && last.raw.trim() === "") return skip("empty text");
+			const first = stale();
+			if (first !== undefined) return skip(first);
+			if (failed) {
+				// omp may retry the request: give it time to say so, and send nothing while it retries.
+				const { promise, resolve } = Promise.withResolvers<void>();
+				if (ctx?.setTimeout) ctx.setTimeout(resolve, FAILED_SETTLE_MS);
+				else setTimeout(resolve, FAILED_SETTLE_MS);
+				await promise;
+				if (f.retrying) return skip("retrying");
+				if (f.retryCancelled) return skip("retry cancelled");
+				const later = stale();
+				if (later !== undefined) return skip(later);
+			}
+			const choice = reportsTo(lineage, session);
+			if (choice.to !== "parent") return skip("reports to the user");
+			if (choice.cancelled.includes(`id:${env.id}`)) return skip("request cancelled");
+			const sender = (await inspect(true)).find(pane => num(pane.pane) === env.from_pane);
+			if (sender === undefined || !isOmp(sender)) return skip("sender pane not found");
+			if (sessionOfFile(sender.omp_session_file) !== lineage.parent_session) return skip("sender pane runs another session");
+			const checked = stale();
+			if (checked !== undefined) return skip(checked);
+			if (failed && f.retryCancelled) return skip("retry cancelled");
+			const pane = process.env.TERN_PANE;
+			const cut = clip(last.raw, LIMIT.report);
+			const said = cut === last.raw ? cut : `${cut}\n[the report is cut here; the whole text is in pane ${pane}]`;
+			const text = !failed ? said : simulNote(`This turn failed before it sent a result. omp's error: ${last.error ?? "none given"}. `
+				+ `Pane ${pane} shows the whole turn. Use simul_message to ask that agent to retry or to go on, or tell the user if only the user can fix the cause `
+				+ `(a sign-in, a quota, an outage).`) + (last.raw.trim() === "" ? "" : `\nIts last text:\n${said}`);
+			const task = reportTask();
+			const replyTo = task !== undefined && !choice.cancelled.includes(`id:${task}`) ? task : undefined;
+			// A cancelled request leaves nothing open for the report to answer.
+			if (replyTo === undefined && toldParent(undefined)) return skip("already messaged the parent");
+			const to = String(env.from_pane);
+			// The last check, right before the message goes (the delivery reads the pane list again):
+			// the lead's pane still runs the lead, the report still answers the same request, your
+			// leave or join choice still sends it to the lead, and the turn counts as reported and its
+			// task as answered from then on, also after a resume (`REPORTED`, which also keeps the
+			// report's id: the lead's answer to it asks nothing). The id is known before the receipt
+			// wait, so an answer that comes during it still finds it.
+			let refused = false;
+			const refusal = (receiver: string): string | undefined => {
+				if (receiver !== lineage.parent_session) return "receiver pane runs another session";
+				const why = stale();
+				if (why !== undefined) return why;
+				if (reportTask() !== task) return "request changed";
+				const now = reportsTo(lineage, session);
+				if (now.to !== "parent") return "reports to the user";
+				if (now.cancelled.includes(`id:${env.id}`) || (replyTo !== undefined && now.cancelled.includes(`id:${replyTo}`))) return "request cancelled";
+				if (failed && f.retryCancelled) return "retry cancelled";
+				return undefined;
+			};
+			const ready = (receiver: string, id: string) => {
+				const why = refusal(receiver);
+				if (why !== undefined) {
+					refused = true;
+					skip(why);
+					return false;
+				}
+				reportedTurns.add(key);
+				f.remember(id, false);
+				if (failed) f.failedSeq = ++f.seq;
+				if (replyTo !== undefined) f.asks = f.asks.filter(item => item.id !== replyTo);
+				pi.appendEntry?.(REPORTED, { id, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) });
+				return true;
+			};
+			let sent: Obj | undefined;
+			try {
+				sent = obj(await sendMessage({ to, text, expects_reply: false, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) }, ready));
+			} catch (err) {
+				// The turn counts as reported, so say here that the lead did not get it.
+				reportedTurns.add(key);
+				pi.sendMessage?.({ customType: "simul-report", display: true,
+					content: simulNote(`Your report to pane ${to} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
+				throw err;
+			}
+			if (sent === undefined) return refused ? undefined : skip("not sent");
+			const id = str(obj(sent.details)?.id);
+			if (failed && id !== null) failureReports.add(id);
+			// The turn it reports on, not one that began while it was delivered.
+			if (!f.closed && f.promptEnv?.id === env.id) {
+				f.recordHand(sent.details, nowS());
+				f.dirty();
+			}
+		} catch (err) { report(pi, "worker report", err); }
+	};
+
+	// Crew notices (CONTEXT.md: leave crew, join crew): when you move a worker
+	// out of its lead's crew or back in, the worker and its lead (each while
+	// it runs) read it in their streams. `told` is what each side last heard:
+	// the first look in a session only takes note (a restart repeats
+	// nothing), and a child first seen later starts from its lineage. A look
+	// runs when Simul's kv file changed, and every CREW_RESCAN ticks (a
+	// child feed that was missing then); one look runs at a time. A look that
+	// cannot finish (the kv file unreadable, the omp working) runs again on the
+	// next tick, so a working omp hears the change when its turn ends, and a
+	// leave and a join before then cancel out. Notes go to an idle omp only:
+	// they show at once and start no turn. omp checks for a running turn after
+	// a short await of its own; a turn that starts inside it takes the note as
+	// a steer, before it has run any tool.
+	type To = "parent" | "user";
+	const CREW_RESCAN = 15;
+	let crew: { session: string; mtime?: number; ticks: number; self?: To; kids: Map<string, To> } | undefined;
+	let looking = false;
+	const crewNotices = async (f: Feed) => {
+		if (looking) return;
+		looking = true;
+		try {
+			const file = kvPath();
+			const session = str(f.ctx.sessionManager?.getSessionId?.());
+			if (f.closed || file === undefined || session === null || pi.sendMessage === undefined) return;
+			if (crew === undefined || crew.session !== session) crew = { session, ticks: 0, kids: new Map() };
+			const told = crew;
+			// Until a look finishes (it sets `mtime`), nothing is known to compare.
+			const first = told.mtime === undefined;
+			const mtime = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+			told.ticks += 1;
+			if (told.mtime === mtime && told.ticks % CREW_RESCAN !== 0) return;
+			// No file: no choices yet. A file that does not parse proves nothing.
+			const kv = mtime === 0 ? {} : readKv();
+			if (kv === undefined) return;
+			const changed: Array<{ worker: string; lead: string; to: To }> = [];
+			const self = f.lineage === null ? undefined : reportsTo(f.lineage, session, kv).to;
+			if (!first && f.lineage !== null && self !== (told.self ?? f.lineage.reports_to))
+				changed.push({ worker: session, lead: f.lineage.parent_session, to: self as To });
+			const kids = new Map<string, To>();
+			for (const child of liveChildren(session)) {
+				const now = reportsTo(child.lineage, child.session, kv).to;
+				kids.set(child.session, now);
+				if (!first && now !== (told.kids.get(child.session) ?? child.lineage.reports_to)) changed.push({ worker: child.session, lead: session, to: now });
+			}
+			if (changed.length > 0) {
+				if (f.ctx.isIdle?.() === false) return;
+				// No pane list: the notes name no one rather than wait for one.
+				const panes = await inspect(true).catch(() => [] as Obj[]);
+				if (f.closed || str(f.ctx.sessionManager?.getSessionId?.()) !== session || f.ctx.isIdle?.() === false) return;
+				for (const { worker, lead, to } of changed) {
+					const mine = worker === session;
+					const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === (mine ? lead : worker));
+					let content: string;
+					if (mine) {
+						const name = pane === undefined ? "your lead" : paneName(pane);
+						const crewOf = pane === undefined ? "your lead's crew" : `${name}'s crew (pane ${String(pane.pane)})`;
+						content = to === "user"
+							? `You left ${crewOf} and report to the user now. Send ${name} no result; its open requests to you are cancelled.`
+							: `You joined ${crewOf} and report to ${name} now. Send it your results with simul_message.`;
+					} else {
+						const name = pane === undefined ? "A worker" : `${paneName(pane)} (pane ${String(pane.pane)})`;
+						content = to === "user"
+							? `${name} left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result.`
+							: `${name} joined your crew and reports to you now.`;
+					}
+					pi.sendMessage({ customType: "tern-radar-crew", content: simulNote(content), display: true }, { triggerTurn: false });
+				}
+			}
+			if (self !== undefined) told.self = self;
+			for (const [child, to] of kids) told.kids.set(child, to);
+			told.mtime = mtime;
+		} catch (err) { report(pi, "crew notices", err); }
+		finally { looking = false; }
+	};
+
+	// The reminder (CONTEXT.md: cleanup duty): before a prompt you typed, a
+	// lead with open workers gets one note naming them, and decides whether
+	// the new prompt continues their task. Another agent's message (an
+	// envelope, from the inbox) and omp's own prompts (a compaction's
+	// continuation, never typed) bring none. `typed` holds what you submitted
+	// and its turn has not started yet (a queued message waits there).
+	const typed: string[] = [];
+	pi.on("input", (event, ctx) => {
+		const text = str(obj(event)?.text)?.trim() ?? "";
+		if (bind(ctx) !== "main" || text === "" || text.startsWith("/")) return undefined;
+		typed.push(text);
+		if (typed.length > 8) typed.shift();
+		return undefined;
+	});
+	pi.on("before_agent_start", async (event, ctx) => {
+		try {
+			if (bind(ctx) !== "main") return undefined;
+			const prompt = str(obj(event)?.prompt) ?? "";
+			// omp joins queued messages into one prompt: every input it delivers
+			// goes (up to the last one in it), so none can vouch for a later prompt.
+			const at = typed.findLastIndex(text => prompt.includes(text.slice(0, 80)));
+			if (at < 0) return undefined;
+			typed.splice(0, at + 1);
+			if (ENVELOPE.test(prompt) || PREFIX.test(prompt)) return undefined;
+			const session = str(ctx?.sessionManager?.getSessionId?.());
+			if (session === null) return undefined;
+			const workers = openWorkers(session);
+			if (workers.length === 0) return undefined;
+			const panes = await inspect();
+			const named: string[] = [];
+			for (const worker of workers) {
+				const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === worker.session);
+				if (pane === undefined) continue;
+				named.push(`${paneName(pane)} (pane ${String(pane.pane)}, ${worker.state})`);
+			}
+			if (named.length === 0) return undefined;
+			const one = named.length === 1;
+			const list = one ? named[0] : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+			return { message: { customType: "tern-radar-workers", display: true,
+				content: simulNote(`${list} from your earlier task ${one ? "is" : "are"} still open. `
+					+ `If this prompt is new work, land or close ${one ? "it" : "them"} first. If it continues that task, keep ${one ? "it" : "them"}.`) } };
+		} catch (err) { report(pi, "workers reminder", err); }
+		return undefined;
+	});
+
+	main("turn_start", (f, event) => {
+		f.step = { index: num(event.turnIndex), started_at: nowS(), ended_at: null };
+	});
+	main("turn_end", (f, event) => {
+		f.step.index = num(event.turnIndex) ?? f.step.index;
+		f.step.ended_at = nowS();
+	});
+
+	on("message_end", (event, ctx) => {
+		const r = bind(ctx);
+		const message = obj(event.message);
+		if (r === "main" && feed !== undefined && !feed.closed) {
+			if (message) feed.liveMessage(message, nowS());
+			if (message?.role === "user") feed.compactionChanged();
+			feed.dirty();
+		} else if (r === "sub" && message?.role === "toolResult" && Object.hasOwn(SIMUL_TOOLS, String(message.toolName)) && message.isError !== true) {
+			sub((_row, at) => MAIN?.recordHand(message.details, at));
+		}
+	});
+
+	// Tools, dialogs, approvals ---------------------------------------------
+
+	on("tool_execution_start", (event, ctx) => {
+		const r = bind(ctx);
+		if (r === "main" && feed !== undefined && !feed.closed) {
+			const at = nowS();
+			feed.toolTimes(event.toolCallId, row => {
+				row.started_at = at;
+			});
+			feed.streamCall(event.toolCallId, item => { item.started = at; });
+			feed.pollJobs();
+			if (event.toolName === "ask") {
+				feed.writeAsk(event.toolCallId, event.args);
+				feed.addWait(`ask:${String(event.toolCallId ?? "")}`, {
+					kind: "ask",
+					label: dialogOf(event.args)?.question ?? "waiting for user input",
+					since: at,
+				});
+			}
+			feed.dirty();
+		} else if (r === "sub") {
+			const name = str(event.toolName);
+			sub(row => {
+				row.tool = name !== null ? { name: line(name, LIMIT.tool), target: targetOf(event.args) } : null;
+			});
+		}
+	});
+
+	on("tool_execution_end", (event, ctx) => {
+		const r = bind(ctx);
+		if (r === "sub") {
+			if (Object.hasOwn(SIMUL_TOOLS, String(event.toolName)) && event.isError !== true) sub((_row, at) => MAIN?.recordHand(obj(event.result)?.details, at));
+			return;
+		}
+		if (r !== "main" || feed === undefined || feed.closed) return;
+		const f = feed;
+		const at = nowS();
+		if (event.isError === true) f.countFailure(event.toolCallId);
+		f.toolTimes(event.toolCallId, row => {
+			row.ended_at = at;
+			if (event.isError === true) row.failed = true;
+		});
+		f.streamCall(event.toolCallId, item => {
+			item.ended = at;
+			const out = outputTail(obj(event.result)?.content);
+			if (out !== undefined) item.out = out;
+			if (event.isError === true) item.failed = true;
+		});
+		f.pollJobs();
+		if (Object.hasOwn(SIMUL_TOOLS, String(event.toolName)) && event.isError !== true) f.recordHand(obj(event.result)?.details, at);
+		if (event.toolName === "todo") {
+			// The same details its toolResult `message_end` carries; this also
+			// covers an omp that emits no `message_end` for tool results.
+			f.setTodo(obj(event.result)?.details, at);
+		} else if (event.toolName === "ask") {
+			if (event.isError !== true) f.recordAnswers(event.toolCallId, obj(event.result)?.details, at);
+			else f.recordCancel(event.toolCallId, obj(event.result)?.content, at);
+			f.dropWait(`ask:${String(event.toolCallId ?? "")}`);
+			f.dialog = null;
+			f.askId = null;
+		}
+		// The form of the ask this call was, or of an ask the `eval` cell made
+		// that never ran (another extension blocked it).
+		f.dropAsk(event.toolCallId);
+		f.dirty();
+	});
+
+	// An `eval` cell's ask ends here: omp's tool wrapper reports it, as it
+	// reported its start (`tool_call`).
+	on("tool_result", (event, ctx) => {
+		if (event.toolName !== "ask" || str(event.parentToolCallId) === null) return;
+		if (bind(ctx) !== "main" || feed === undefined || feed.closed) return;
+		feed.dropAsk(event.toolCallId);
+		feed.dirty();
+	});
+
+	main("tool_approval_requested", (f, event) => {
+		f.addWait(`approval:${String(event.toolCallId ?? "")}`, {
+			kind: "approval",
+			label: line(str(event.reason) ?? `${str(event.toolName) ?? "Tool"} approval`, LIMIT.question),
+			since: nowS(),
+		});
+	});
+	main("tool_approval_resolved", (f, event) => {
+		f.dropWait(`approval:${String(event.toolCallId ?? "")}`);
+	});
+
+	main("plan_review_requested", (f, event) => {
+		f.addWait(`plan:${String(event.reviewId ?? "")}`, {
+			kind: "plan_review",
+			label: line(str(event.title) ?? "plan review", LIMIT.question),
+			since: nowS(),
+		});
+	});
+	main("plan_review_resolved", f => {
+		f.dropWaits("plan_review");
+	});
+
+	// The cache lifetime the request asks for, by provider; the next
+	// cache-using answer of that provider carries it. omp 19.4 builds this
+	// event's context with the request's model fixed (`createContext(model)`),
+	// so the feed keeps its own context: bound to this one, `ctx.model` stayed
+	// on the request's model after a Ctrl+P, and the feed paired that model
+	// with the new role (Simul then pressed past the role, 2026-12-02).
+	on("before_provider_request", (event, ctx) => {
+		if (role !== "main" || feed === undefined || feed.closed) return;
+		feed.requested.set(str(ctx?.model?.provider) ?? "", requestedTtl(event.payload));
+		feed.dirty();
+	});
+
+	// Subagents -------------------------------------------------------------
+
+	on("before_subagent_spawn", (event, ctx) => {
+		const r = bind(ctx);
+		if ((r === "main" || r === "sub") && MAIN !== undefined && !MAIN.closed) MAIN.spawn(event);
+	});
+}

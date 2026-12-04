@@ -1,0 +1,35 @@
+import type { FileReason, SpheresFile } from "./spheres-file.ts";
+
+export type UnavailableReason = FileReason | "plan_failed" | "rollback_failed";
+export type DegradedReason = "deny_skipped" | "rewrite_failed" | "needs_restart";
+export type PolicyState =
+	| { state: "unavailable"; reason: UnavailableReason }
+	| { state: "degraded"; reason: DegradedReason }
+	| { state: "applied" | "not_configured"; reason?: undefined };
+export interface PolicyBridge extends Omit<PolicyState, "reason"> {
+	version: 1;
+	binding: string;
+	cwd: string;
+	reason?: UnavailableReason | DegradedReason;
+	/** Run in the caller's startup after the roles are ready, or queue for the policy's startup handler. */
+	afterRoles(job: () => Promise<void> | void): Promise<void> | undefined;
+	modelAllowed(plain: string, routed?: string): boolean;
+}
+export const POLICY_BRIDGE = Symbol.for("simul-spheres.policy");
+const unavailableOrder: readonly UnavailableReason[] = ["v1_conflict", "migration_refused", "unreadable", "invalid_file", "wrong_version", "plan_failed", "rollback_failed"];
+const degradedOrder: readonly DegradedReason[] = ["deny_skipped", "rewrite_failed", "needs_restart"];
+
+export function policyState(file: SpheresFile, reasons: ReadonlySet<UnavailableReason | DegradedReason> = new Set()): PolicyState {
+	const unavailable = unavailableOrder.find(r => reasons.has(r) || (!file.present && file.reason === r));
+	if (unavailable) return { state: "unavailable", reason: unavailable };
+	const degraded = degradedOrder.find(r => reasons.has(r));
+	if (degraded) return { state: "degraded", reason: degraded };
+	return { state: file.present ? "applied" : "not_configured" };
+}
+
+export function hasSkippedDeny(file: SpheresFile, deny: readonly string[], holding: readonly string[]): boolean {
+	return file.present && file.issues.some(issue =>
+		issue.list !== undefined && (file.lists[issue.list]?.restricted || deny.includes(issue.list)) ||
+		issue.sphere !== undefined && holding.includes(issue.sphere),
+	);
+}

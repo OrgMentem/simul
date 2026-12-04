@@ -63,7 +63,7 @@ function Cases.run(R)
 	end
 	local now = os.time()
 	local list = table.clone(sample.list)
-	list.at, list.agents, list.facts, list.focus = now, {}, { others = {}, counts = { needs = 0, idle = 0, working = 0 } }, nil
+	list.at, list.agents, list.facts, list.focus = now, {}, { others = {}, counts = { needs = 0, idle = 0, working = 0 }, outdated = 0, restartable = 0, context_warm = 0, context_hot = 0, projects = 0 }, nil
 	list.places = { { name = "one", cwd = "/test/one" }, { name = "two", cwd = "/test/two" }, { name = "hidden", cwd = "/test/work/hidden" } }
 	list.crews, list.background = nil, nil
 	local roster = R.init(H.cx, nil)

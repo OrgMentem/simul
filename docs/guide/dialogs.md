@@ -98,6 +98,8 @@ When omp asks several yes-or-no questions as a deck, read the card on top. The c
 2. If you want to take back your last answer, choose **↺**. The previous card returns.
 3. Choose **Submit** at the tally or earlier. omp sends the answers and counts any remaining cards as skipped.
 
+To use the keys of omp's own deck, open the card and press `⇥`. Then press `→` for yes, `←` for no, `↑` to skip and `⌫` to undo. At the tally, press `⏎` to send the answers. Press `esc` to give the arrow keys back to the lanes.
+
 ![A deck card with its buttons](../assets/screenshots/dialog-deck.png)
 
 ## Hide or reopen a question

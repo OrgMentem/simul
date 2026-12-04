@@ -90,6 +90,27 @@ function Hints.keep(row: any, mode: string?, counts: Counts): boolean
 	return true
 end
 
+-- Whether the views' own hints never show in `mode` (`off`, or `learn` once
+-- the base keys are learned): at rest the dock has nothing to say, and only
+-- a new focus (Find, a reply, a sheet) would unfold it. The Mac then draws
+-- the hints in the foot row's free middle (lib/v_dock.luau `Dock.row`), so
+-- the row never moves (user, 2026-12-04: "when I use the find/filter, the
+-- bottom navrow moves up one line").
+function Hints.quiet(mode: string?, counts: Counts): boolean
+	if mode == "off" then
+		return true
+	end
+	if mode == "always" then
+		return false
+	end
+	for _, key in CORE do
+		if not learned(counts, key) then
+			return false
+		end
+	end
+	return true
+end
+
 -- Key matching ---------------------------------------------------------------------
 
 local NAMES: { [string]: string } = {

@@ -130,11 +130,14 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "⇥" }, label = "Your note", act = "answer-other", when = "dialog-note" },
 	{ scope = "cards", keys = { "⇥" }, label = "Answer with the keys", act = "dialog-focus", when = "dialog-keys" },
 	-- The dialog's keys (lib/ask_keys.luau), as omp's own dialog takes them.
-	{ scope = "answer", keys = { "j", "k" }, label = "Option (also ↑ ↓)", when = "asking" },
-	{ scope = "answer", keys = { "h", "l" }, label = "Previous or next question (also ← → ⇧⇥ ⇥)", when = "asking" },
-	{ scope = "answer", keys = { "space" }, label = "Pick or check the option", act = "dialog-pick", when = "asking" },
-	{ scope = "answer", keys = { "n" }, label = "A note on the option", act = "dialog-note", when = "asking" },
-	{ scope = "answer", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "Send the answer", act = "dialog-send", when = "asking" },
+	{ scope = "answer", keys = { "j", "k" }, label = "Option (also ↑ ↓)", when = "asking-cursor" },
+	{ scope = "answer", keys = { "h", "l" }, label = "Previous or next question (also ← → ⇧⇥ ⇥)", when = "asking-cursor" },
+	{ scope = "answer", keys = { "space" }, label = "Pick or check the option", act = "dialog-pick", when = "asking-cursor" },
+	{ scope = "answer", keys = { "n" }, label = "A note on the option", act = "dialog-note", when = "asking-cursor" },
+	-- omp's swipe deck (lib/ask.luau `read_deck`), as omp's own deck takes it.
+	{ scope = "answer", keys = { "←", "↑", "→" }, label = "No, skip or yes on the deck's card", when = "deck-card" },
+	{ scope = "answer", keys = { "⌫" }, label = "Undo the last card", when = "deck" },
+	{ scope = "answer", keys = { "⏎" }, newline_keys = { "⌘", "⏎" }, label = "Send the answer", act = "dialog-send", when = "asking-send" },
 	{ scope = "answer", keys = { "esc" }, label = "Leave the options", act = "dialog-leave", when = "asking" },
 
 	-- LLM editors: keys resolve from the Return key setting and pane size.

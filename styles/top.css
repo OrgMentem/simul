@@ -91,7 +91,8 @@
 .sf-region.sf-region {
 	& .ar-row .sf-icon { width: 17px; height: 17px; }
 	& .ar-row-btn { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--ar-surface); color: var(--t1); }
-	& .ar-row-views.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
+	/* The settings icon's dot: an update notice (lib/update.luau); a tap opens Updates. */
+	& .ar-row-cfg.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
 	& .ar-row-btn.is-on { border-color: transparent; background: var(--ar-tint); color: var(--sf-c-accent); }
 	/* Closed, the field lies over the pill so iOS raises the keyboard (phone.md). */
 	& .ar-row-find { position: relative; display: flex; flex: 9 1 0; align-items: center; min-width: 0; max-width: 420px; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--ar-surface); }
@@ -139,6 +140,15 @@
 .ar-row-wk { display: flex; flex: none; padding-right: 12px; }
 .ar-row-wk .kbds, .ar-row-tab .kbds { color: var(--t3); font-size: 11px; }
 .ar-app .ar-row .ar-layers { flex: 0 1 auto; }
+/* The dock's hints in the row's free middle (lib/v_dock.luau `Dock.row`;
+   user, 2026-12-04: the row moved up a line when Find unfolded the dock).
+   One line, at its end: a hint with no room wraps to the next line, out of
+   sight, so the first hints stay and none is cut. The slot before them
+   (as wide as the line, a margin of −100%, so it takes no room; the line's
+   height) keeps the first line empty when even the first hint is wider
+   than the middle. */
+.ar-row-fill > .ar-hints { flex-wrap: wrap; justify-content: flex-end; height: 34px; overflow: hidden; }
+.ar-row-fill > .ar-hints::before { content: ''; width: 100%; height: 34px; margin-right: -100%; }
 /* The projects view's row (its pivot) keeps the find field legible at the
    narrow desk width: New agent drops its words, and keeps its icon and
    accessible name. */
@@ -161,7 +171,7 @@
 	/* "By project" needs about 400 px of phone; "Project" fits down to 360
 	   (the long word carries .ar-row-wl, hidden below). */
 	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back), .ar-pv-s { display: flex; }
-	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
+	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-row-fill > .ar-hints, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
 	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
 	.ar-app .ar-row .ar-row-new { width: 44px; padding: 0; }
@@ -179,7 +189,7 @@
 	/* "By project" needs about 400 px of phone; "Project" fits down to 360
 	   (the long word carries .ar-row-wl, hidden below). */
 	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back), .ar-pv-s { display: flex; }
-	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
+	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-row-fill > .ar-hints, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
 	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
 	.ar-app .ar-row .ar-row-new { width: 44px; padding: 0; }

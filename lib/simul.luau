@@ -1177,6 +1177,8 @@ export type Settings = {
 	-- The open card marks what its reply asks (lib/asks.luau); on by default,
 	-- and only while the classifier is on.
 	ask_marks: boolean,
+	-- The daily update check (lib/update.luau); on by default.
+	update_check: boolean,
 	return_key: string?,
 	-- The model or omp role the classifier asks, or `off` for the phrase rules
 	-- alone (Contracts.CHOICES); the host half reads it for each finished turn.
@@ -1219,7 +1221,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000" }
+	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1250,6 +1252,9 @@ function simul.settings(raw: any): Settings
 	if type(raw.ask_marks) == "boolean" then
 		out.ask_marks = raw.ask_marks
 	end
+	if type(raw.update_check) == "boolean" then
+		out.update_check = raw.update_check
+	end
 	if type(raw.bar_hide) == "boolean" then
 		out.bar_hide = raw.bar_hide
 	end
@@ -1276,6 +1281,8 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.auto_dismiss = not settings.auto_dismiss
 	elseif name == "ask_marks" then
 		out.ask_marks = not settings.ask_marks
+	elseif name == "update_check" then
+		out.update_check = not settings.update_check
 	elseif name == "bar_hide" then
 		out.bar_hide = not settings.bar_hide
 	elseif name == "follow_focus" then

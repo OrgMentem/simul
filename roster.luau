@@ -388,6 +388,7 @@ local function read_settings(raw: any): C.Settings
 		quiet = base.quiet,
 		auto_dismiss = base.auto_dismiss,
 		ask_marks = base.ask_marks,
+		update_check = base.update_check,
 		bar_hide = base.bar_hide,
 		follow_focus = base.follow_focus,
 		arrival_banner = base.arrival_banner,
@@ -433,7 +434,7 @@ end
 
 local function settings_sig(s: C.Settings): string
 	return table.concat({
-		tostring(s.sound), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks),
+		tostring(s.sound), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks), tostring(s.update_check),
 		tostring(s.bar_hide), tostring(s.follow_focus), tostring(s.arrival_banner), tostring(s.tern_banners),
 		tostring(s.return_key),
 		tostring(s.classify_model),
@@ -677,6 +678,9 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		-- for the settings sheet's classifier row; read only while it is open.
 		classifier = if sheet ~= nil and sheet.kind == "settings" then C.read_classifier(select(2, pcall(tern.kv.get, C.CLASSIFIER_KEY))) else nil,
 		classify_stats = if sheet ~= nil and sheet.kind == "settings" then C.read_classify_stats(select(2, pcall(tern.kv.get, C.CLASSIFY_STATS_KEY))) else nil,
+		-- The update check and Update (lib/update.luau): the settings row and
+		-- the view switch's notice.
+		update = require("./lib/update").view(tern, roster.settings.update_check ~= false),
 		-- Closes waiting for their undo time (lib/close_undo.luau): out of
 		-- the lanes; the newest is the row's Undo.
 		held = require("./lib/close_undo").view(roster),
@@ -2956,6 +2960,15 @@ local function tick()
 		if not ok_runs then warn_once("runs", "cannot read the runs", tostring(due_runs)) end
 		runs_due = ok_runs and due_runs == true
 		if runs_due then Projects.runs_changed() end
+		-- The update check and a running update's progress (lib/update.luau),
+		-- while a roster is open.
+		local any_roster = next(rosters)
+		if any_roster ~= nil then
+			local first = rosters[any_roster]
+			local ok_update, update_due = pcall(require("./lib/update").tick, tern, os.time(), first.settings.update_check ~= false)
+			if not ok_update then warn_once("update", "cannot check for updates", tostring(update_due)) end
+			runs_due = runs_due or (ok_update and update_due == true)
+		end
 	end
 	for _, roster in rosters do
 		if not roster.excess then
@@ -5295,6 +5308,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		require("./lib/ask_bubble").toggle(pane, (ui.asks or {})[tostring(pane)], function() pcall(function() roster.cx:render() end) end)
 	end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
+	if string.sub(act, 1, 7) == "update-" then
+		-- The update row in Settings › Alerts (lib/update.luau).
+		local handled, url = require("./lib/update").act(tern, act, os.time())
+		if handled then
+			if url ~= nil then perform(roster, "open-url", url, nil, nil) end
+			return
+		end
+	end
 	if act == "mp-pick" or act == "mp-off" then
 		-- The classifier model row (lib/model_pick.luau).
 		require("./lib/model_pick").act(ui.sheet, act, value, roster.settings.classify_model or C.CLASSIFY.model, (roster :: any).mp_api)
@@ -6488,6 +6509,13 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		answer_option(roster, value, n)
 	elseif act == "answer-go" then
 		answer_go(roster, value)
+	elseif act == "deck" then
+		-- ← ↑ → ⌫ on an open card's swipe deck: omp's drawer act for its card
+		-- on top (lib/drawer.luau), as a button or a swipe sends it.
+		local pane = target_pane(roster, nil)
+		if pane ~= nil and (value == "yes" or value == "no" or value == "skip" or value == "undo") then
+			require("./lib/drawer").act(roster, "drawer-" .. value, tostring(pane))
+		end
 	elseif act == "answer-other" then
 		answer_other(roster, value)
 	elseif act == "answer-prev" then

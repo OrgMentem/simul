@@ -131,6 +131,8 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `h` `l` | Previous or next question (also ← → ⇧⇥ ⇥) |
 | `space` | Pick or check the option |
 | `n` | A note on the option |
+| `←` `↑` `→` | No, skip or yes on the deck's card |
+| `⌫` | Undo the last card |
 | `⏎` when Return sends; `⌘⏎` otherwise | Send the answer |
 | `esc` | Leave the options |
 

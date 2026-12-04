@@ -381,7 +381,7 @@ end
 -- Agents' lines, plus and last-session line (its own default is the dots
 -- alone): the menus ride on them.
 local ui: C.Ui = { view = "agents", lane = "needs", cursor = {}, drafts = {}, starts = {}, gen = "g", counter = 0, layer_views = { agents = { head = { "new" }, row = { "-lines", "session" } } } }
-local settings: C.Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, bar_hide = false, arrival_banner = false, actions = C.default_actions() }
+local settings: C.Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, bar_hide = false, arrival_banner = false, actions = C.default_actions() }
 local function ctx_of(list: C.List?): C.ViewCtx
 	return { list = list, ui = ui, settings = settings, now = NOW, detail = nil }
 end

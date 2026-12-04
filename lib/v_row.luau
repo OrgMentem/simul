@@ -272,12 +272,21 @@ end
 
 -- The view switch --------------------------------------------------------------------
 
--- Its hold: what the header and its settings icon offer and the row has no
--- room for: the note's windows (a closed one's row finds its agents), the
--- first-run tour again (0.264.0, lib/tour.luau; the Mac starts it from the
--- keys sheet), settings and the thumb side.
+-- The update notice (lib/update.luau): a new version, or an update that
+-- failed or needs omp restarts. Nil when nothing waits.
+function Row.update_notice(ctx: C.ViewCtx): any?
+	if ctx.update == nil then return nil end
+	return require("./update").notice(ctx.update, ctx.settings.update_check ~= false)
+end
+
+-- Its hold: the update notice, then what the header and its settings icon
+-- offer and the row has no room for: the note's windows (a closed one's row
+-- finds its agents), the first-run tour again (0.264.0, lib/tour.luau; the
+-- Mac starts it from the keys sheet), settings and the thumb side.
 function Row.view_rows(ctx: C.ViewCtx): { any }
 	local rows: { any } = {}
+	local update = Row.update_notice(ctx)
+	if update ~= nil then table.insert(rows, update) end
 	for _, w in Top.note_windows(ctx) do
 		if w.closed then
 			table.insert(rows, { id = "find-window=" .. w.window, label = Top.window_name(w.window) .. " is closed: " .. need_words(w.needs), icon = "bell" })
@@ -302,7 +311,7 @@ local function projects_toggle(ctx: C.ViewCtx): any
 	local kids, act, title = Top.pivot_toggle(ctx, projects, "ar-row-half is-pivot", "views")
 	return U.el("button", U.slide({
 		key = "views",
-		class = "ar-row-lane ar-row-lt ar-row-pt" .. (if not projects then " is-off" else "") .. (if Top.note(ctx) ~= nil then " has-dot" else ""),
+		class = "ar-row-lane ar-row-lt ar-row-pt" .. (if not projects then " is-off" else "") .. (if Top.note(ctx) ~= nil or Row.update_notice(ctx) ~= nil then " has-dot" else ""),
 		title = title .. " · Touch and hold for Settings, control placement, and the tour",
 		attrs = { ["aria-label"] = title },
 		actions = { click = act, hold = Row.view_rows(ctx) },
@@ -551,10 +560,16 @@ function Row.render(ctx: C.ViewCtx): any
 	if ui.view == "projects" then
 		table.insert(kids, Top.layers(ctx))
 	end
-	table.insert(kids, U.div("ar-fill ar-row-fill", {}, "fill"))
+	-- The free middle: the dock's hints while the views' own are quiet
+	-- (lib/v_dock.luau `Dock.row`), so a focus never moves the row.
+	table.insert(kids, U.div("ar-fill ar-row-fill", { require("./v_dock").row(ctx) }, "fill"))
 	table.insert(kids, plus_box(ctx))
 	table.insert(kids, lane_toggle(ctx))
-	table.insert(kids, U.ibutton("cfg", "sliders", "Settings (,)", "sheet-settings", "ar-row-btn ar-row-cfg"))
+	-- An update notice puts a dot on the settings icon, whose tap then opens
+	-- the Updates group (lib/update.luau).
+	local update = Row.update_notice(ctx)
+	table.insert(kids, U.ibutton("cfg", "sliders", if update ~= nil then "Settings (,) · " .. update.label else "Settings (,)",
+		if update ~= nil then update.id else "sheet-settings", "ar-row-btn ar-row-cfg" .. (if update ~= nil then " has-dot" else "")))
 	local idle = not open and not Search.active(ui)
 	return U.div("ar-row" .. (if open then " is-open" else "") .. (if idle then " is-find-idle" else ""), kids, "row")
 end

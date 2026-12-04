@@ -258,6 +258,39 @@ do
 	end
 	check("the dock lists the dialog keys, not the lanes'", asking_rows["Send the answer"] == true and asking_rows["Option (also ↑ ↓)"] == true and asking_rows["Card (also ↑ ↓)"] == nil)
 	check("⌃ answers stop while an answer is on its way", route(at(single, { answers = { ["102"] = { id = "x", question = "Push tag v2.4.0 to origin?", step = "question", pick = 1, done = false, at = 0 } } }), { name = "2", ctrl = true }) == nil)
+	-- omp's swipe deck: ⇥ gives it the dialog keys, then ← ↑ → ⌫ as omp's own deck, ⏎ at the tally.
+	local deck = with_live({ step = "question", multi = false, picked = { false, false, false }, other = false, deck = { at = 2, of = 3, done = false } })
+	local tally = with_live({ step = "review", multi = false, picked = {}, other = false, deck = { at = 4, of = 3, done = true } })
+	local function verdict(ctx, key)
+		local command = route(ctx, key)
+		return act_of(command) .. (if command ~= nil and command.value ~= nil then ":" .. command.value else "")
+	end
+	local open_only = at(deck, { open = 102 })
+	check("an open deck card keeps the lane and card keys until ⇥", verdict(open_only, { name = "right" }) == "step-lane" and verdict(open_only, { name = "up" }) == "step-card"
+		and verdict(open_only, { name = "backspace" }) == "nil" and verdict(open_only, { name = "tab" }) == "dialog-focus")
+	local open_deck = at(deck, { open = 102, ask_keys = held })
+	check("← → ↑ decide the deck's card on top", verdict(open_deck, { name = "left" }) == "deck:no" and verdict(open_deck, { name = "right" }) == "deck:yes" and verdict(open_deck, { name = "up" }) == "deck:skip")
+	check("⌫ undoes the last card", verdict(open_deck, { name = "backspace" }) == "deck:undo")
+	check("esc gives a deck's keys back", verdict(open_deck, { name = "escape" }) == "dialog-leave")
+	check("⌥← is not a verdict", route(open_deck, { name = "left", alt = true }) == nil)
+	local sending = at(deck, { open = 102, ask_keys = held, answers = { ["102"] = { id = "x", question = "Push tag v2.4.0 to origin?", step = "question", done = false, at = 0 } } })
+	check("an answer on its way keeps the arrows on the deck", verdict(sending, { name = "right" }) == "deck:yes")
+	local open_tally = at(tally, { open = 102, ask_keys = held })
+	check("at the tally ⏎ sends and ⌫ undoes", verdict(open_tally, { name = "enter" }) == "dialog-send" and verdict(open_tally, { name = "backspace" }) == "deck:undo")
+	check("at the tally the arrows decide nothing", verdict(open_tally, { name = "right" }) == "none" and verdict(open_tally, { name = "up" }) == "none")
+	local function labels(ctx)
+		local out = {}
+		for _, row in Route.rows(Route.state(ctx)) do
+			out[row.label] = true
+		end
+		return out
+	end
+	local deck_rows = labels(open_deck)
+	check("the dock names the deck's keys, not the cursor's", deck_rows["No, skip or yes on the deck's card"] == true and deck_rows["Undo the last card"] == true
+		and deck_rows["Leave the options"] == true and deck_rows["Option (also ↑ ↓)"] == nil and deck_rows["Send the answer"] == nil)
+	local tally_rows = labels(open_tally)
+	check("at the tally the dock names ⏎ as the send", tally_rows["Send the answer"] == true and tally_rows["No, skip or yes on the deck's card"] == nil)
+	check("without ⇥ the dock offers the keys, not the arrows", labels(open_only)["Answer with the keys"] == true and labels(open_only)["No, skip or yes on the deck's card"] == nil)
 	-- The field for your own answer is an editor without quick replies.
 	local typing = at(custom, { editing = 102, open = 102, drafts = { ["102"] = draft(102, "mine") } })
 	local state = Route.state(typing)
@@ -733,7 +766,7 @@ do
 						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
 						needs = true, snoozed = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
 						draft = true, guess = true, past = true, stop = true, older = true, crew = true, held = true,
-						dialog = true, dialog_go = true, dialog_hidden = true, dialog_keys = true, dialog_other = true, dialog_note = true, asking = true, answer_line = true, field_back = true,
+						dialog = true, dialog_go = true, dialog_hidden = true, dialog_keys = true, dialog_other = true, dialog_note = true, asking = true, answer_line = true, field_back = true, deck = true, deck_done = true,
 						search = kind == "keys", page = true, page_edit = false,
 					}
 					if Route.holds(full, row.when) then
@@ -752,7 +785,9 @@ do
 					if Route.holds(full, row.when) then seen = true end
 					full.new_step, full.new_naming = 1, true
 					if Route.holds(full, row.when) then seen = true end
-					full.answer_line, full.field_back = false, false
+					full.answer_line, full.field_back, full.deck_done = false, false, false
+					if Route.holds(full, row.when) then seen = true end
+					full.deck = false
 					if Route.holds(full, row.when) then seen = true end
 				end
 			end

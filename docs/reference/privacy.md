@@ -43,6 +43,14 @@ The layer sends repository identifiers to GitHub through `gh`.
 For Forgejo or Gitea, it sends them to that host with the configured token.
 It does not send agent conversations.
 
+## Update check
+
+Turn off [**Check for updates**](../guide/settings.md#alerts) to stop the daily check.
+Once a day, and when you choose **Check now**, Simul asks GitHub for the version tags of the public Simul repository.
+It sends one anonymous Git request with no credentials, no settings and no data about you or your agents.
+GitHub can see your network address, as for any download.
+**Update** downloads the new release from the same repository. Simul never updates without your choice.
+
 ## Local files
 
 Check these files to see what Simul keeps or reads on your device.

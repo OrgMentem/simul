@@ -129,6 +129,7 @@
 .sph-list :is(.sph-sheet-row,.sph-item-text), .sph-access { padding-right: 9px; }
 .sph-list .sph-sheet-row:not(:has(> .sf-icon)), .sph-list .sph-item-text, .sph-access { padding-left: 31px; }
 .sph-choices { flex: none; gap: 3px; }
+.sph-place .ar-ibtn.is-off { opacity: 0.35; cursor: default; }
 .sf-region.sf-region button.sph-choice-row { min-height: 36px; padding: 0 9px; border-radius: var(--ar-ri); background: var(--chip-bg); color: var(--t1); text-align: left; }
 .sf-region.sf-region button.sph-choice-row:hover { background: var(--sf-shade); }
 .sf-region.sf-region button.sph-choice-row.is-current { background: none; opacity: 0.55; }

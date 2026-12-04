@@ -79,6 +79,7 @@ local KEYS: { Key } = {
 	{ scope = "Edit spheres", keys = { "esc" }, label = "Cancel draft, clear picks, or leave", act = "sph:escape" },
 	{ scope = "Edit spheres", keys = { "⏎" }, label = "Apply draft", act = "sph:enter" },
 	{ scope = "Edit spheres", keys = { "u" }, label = "Undo", act = "sph:undo" },
+	{ scope = "Edit spheres", keys = { "⌥", "↑↓" }, label = "Move the sphere in its sheet", act = "sph:place" },
 	{ scope = "Edit spheres", keys = { "/" }, label = "Find projects", act = "sph:find" },
 	{ scope = "Edit spheres", keys = { "?" }, label = "Keys", act = "sph:keys" },
 

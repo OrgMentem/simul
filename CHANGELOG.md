@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.335.0
+
+- **Move a sphere from its sheet** (user, 2026-12-04: "how do i sort
+  spheres? maybe hold and drag, but that wont work on iOS because i cant
+  hold and scroll"). The pencil on a sphere's header opens its sheet,
+  which now shows the sphere's place (**3 of 7 · after public**) with
+  **Move up** and **Move down**, also `⌥↑` and `⌥↓`. The moves change the
+  sheet's draft only; **Save** writes them with any other change in the
+  sheet, as one **Undo** step. A drag could not reach a place off the
+  screen, and Tern before 0.9.32 has no drag, so this is the way to sort
+  spheres on the phone. If another editor changed the order since the
+  sheet opened, **Save** refuses and the file stays as it was.
+- Proven by `tests/spheres_mode.test.sh` (moves, ⌥↑ ⌥↓, the place text,
+  Save with a rename as one Undo step, a changed order refused) and in a
+  fixture sandbox at wide, phone and phone on its side. The iPhone itself
+  was not checked.
+
 ## Changes in 0.334.0
 
 - **A lit toggle shows its icon when its word has no room** (user,

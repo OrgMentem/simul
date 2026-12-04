@@ -63,6 +63,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `esc` | Cancel draft, clear picks, or leave |
 | `⏎` | Apply draft |
 | `u` | Undo |
+| `⌥↑↓` | Move the sphere in its sheet |
 | `/` | Find projects |
 | `?` | Keys |
 

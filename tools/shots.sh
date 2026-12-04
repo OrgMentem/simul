@@ -1098,6 +1098,18 @@ JSON
 			in_view '.is-sphere-edit .sf-ov-body' '.sph-list .sph-choices:has(> .ar-btn:nth-child(3))' y
 		fi
 		frame "$size-sheet"
+		if [ -n "$review" ]; then
+			# Move down twice in the sheet's draft, then back, so Save below
+			# writes only the list change.
+			in_view '.is-sphere-edit .sf-ov-body' '.sph-place' y
+			t click '.sph-place [title="Move down (⌥↓)"]'
+			t click '.sph-place [title="Move down (⌥↓)"]'
+			sphere_wait '.sph-place [title="Move up (⌥↑)"].is-off' == 0
+			frame "$size-place"
+			t click '.sph-place [title="Move up (⌥↑)"]'
+			t click '.sph-place [title="Move up (⌥↑)"]'
+			sphere_wait '.sph-place [title="Move up (⌥↑)"].is-off'
+		fi
 		off='.sph-list .sph-choices .ar-btn:first-child'
 		in_view '.is-sphere-edit .sf-ov-body' "$off" y
 		point_click "$off"

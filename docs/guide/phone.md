@@ -133,7 +133,9 @@ If a project card shows **＋**, tap it to open the message field for a new agen
 Tap **N repositories** in **Other** to unfold the repository cards that
 [Discovery](settings.md#spheres) finds. Tap **Edit spheres** beside the
 sort control to move projects between spheres. Touch and hold a card or
-a sphere's header to drag it. The bar at the bottom changes with your picks:
+a sphere's header to drag it. To move a sphere far up or down the list,
+tap its pencil and use **Move up** or **Move down**, then **Save**.
+The bar at the bottom changes with your picks:
 see [Edit spheres](spheres-and-focus.md#edit-spheres).
 
 ![Two picked projects in Edit spheres on the phone](../assets/screenshots/phone-spheres-picks.png)

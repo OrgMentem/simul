@@ -998,7 +998,12 @@ local function save(st, sheet)
 	local ops = {}
 	local base = sheet.base
 	-- Save only what the person changed in the form. Other editors may have
-	-- changed the file while the form was open.
+	-- changed the file while the form was open. The order goes first, under
+	-- the old name and the order the sheet opened with: a file whose order
+	-- changed since then refuses it (Spheres.place).
+	if sheet.place ~= sheet.start then
+		table.insert(ops, { kind = "order", name = old, target = sheet.order[sheet.place], seen = sheet.order })
+	end
 	if name ~= old then table.insert(ops, { kind = "rename", from = old, to = name }) end
 	local before_folder = if base.projects_folder then Spheres.short(Spheres.projects_folder(base, st.home), st.home) else nil
 	if path ~= before_folder then table.insert(ops, { kind = "folder", sphere = name, path = path }) end
@@ -1014,7 +1019,8 @@ local function save(st, sheet)
 	end
 	if #ops == 0 then st.sheet = nil; return end
 	write(st, {
-		op = { kind = "batch", ops = ops }, verb = "Save", label = "Edit " .. old, control = "save", back = sheet,
+		op = { kind = "batch", ops = ops }, verb = "Save", label = (if #ops == 1 and ops[1].kind == "order" then "Order " else "Edit ") .. old,
+		control = "save", back = sheet,
 		rename = if name ~= old then { old, name } else nil,
 	})
 end
@@ -1095,7 +1101,7 @@ local function tour_end(st)
 end
 
 local SHEET_ACTS = {
-	edit = { ["sph:save"] = true, ["sph:delete"] = true, ["sph:also-add"] = true, ["sph:also"] = true, ["sph:list"] = true },
+	edit = { ["sph:save"] = true, ["sph:delete"] = true, ["sph:also-add"] = true, ["sph:also"] = true, ["sph:list"] = true, ["sph:place"] = true },
 	targets = { ["sph:to"] = true },
 	new = { ["sph:create"] = true },
 	confirm = { ["sph:confirm"] = true },
@@ -1149,9 +1155,11 @@ function Mode.act(st, act, value, ev)
 		if st.draft then clear(st) end
 		pick(st, v, on)
 	elseif act == "sph:edit" and st.snap.names[v] then
-		local base = st.snap.names[v]
+		local base, order = st.snap.names[v], {}
+		for _, sphere in st.snap.reg.spheres do table.insert(order, sphere.name) end
+		local at = table.find(order, v)
 		form(st, { kind = "edit", name = v, base = base, field = buffer(v), folder = buffer(base.projects_folder),
-			also = table.clone(base.also_use), modes = list_modes(base) }, nil)
+			also = table.clone(base.also_use), modes = list_modes(base), order = order, start = at, place = at }, nil)
 	elseif st.reason then return
 	elseif act == "sph:confirm" and sheet and sheet.kind == "confirm" then write(st, sheet.job, sheet)
 	elseif act == "sph:save" and sheet and sheet.kind == "edit" then save(st, sheet)
@@ -1166,6 +1174,10 @@ function Mode.act(st, act, value, ev)
 		local mode, list = string.match(v, "^(%a+)|(.+)$")
 		local def = if list then st.snap.reg.lists[list] else nil
 		if def and (mode == "off" or mode == "deny" or (mode == "allow" and def.restricted)) then sheet.modes[list] = mode end
+	elseif act == "sph:place" and sheet and sheet.kind == "edit" then
+		-- Move up or down in the sheet's draft order; Save writes it.
+		local at = sheet.place + (if v == "up" then -1 elseif v == "down" then 1 else 0)
+		if at >= 1 and at <= #sheet.order then sheet.place = at end
 	elseif act == "sph:create" and sheet and sheet.kind == "new" then
 		local name = sheet.field.text
 		local why = Edits.name_error(name, st.snap.reg)
@@ -1306,6 +1318,10 @@ function Mode.key(st, key)
 	end
 	if plain and name == "tab" and sheet and sheet.kind == "edit" then
 		st.focus(FIELD .. (if sheet.focus == "field" then "folder" else "field"))
+		return true
+	end
+	if sheet and sheet.kind == "edit" and key.alt == true and not key.meta and not key.ctrl and (name == "up" or name == "down") then
+		Mode.act(st, "sph:place", name)
 		return true
 	end
 	local buf = if sheet then sheet[sheet.focus or "field"] elseif st.find then st.query else nil

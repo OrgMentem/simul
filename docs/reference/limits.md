@@ -11,7 +11,7 @@ If the Mac shows phone controls in a small pane, use the [Simul keys](keys.md).
 - A Mac pane narrower than about 500 px or shorter than about 400 px keeps the layout of the last larger one, also after a reload.
 - Cards can jump between lanes during another card action, a resize or a change to which lanes appear.
 - If cards jump between lanes or the selected half of a toggle does not slide, check [Compatibility](compatibility.md).
-- If Tern does not meet the [requirements for dragging](compatibility.md), use `⌥↑` or `⌥↓` to move a quick action. You cannot reorder spheres.
+- If Tern does not meet the [requirements for dragging](compatibility.md), use `⌥↑` or `⌥↓` to move a quick action. To move a sphere, use **Move up** or **Move down** in its sheet.
 - You cannot drag a quick action or sphere while you edit a field or Simul saves a change to the spheres.
 - If Simul cannot save a new sphere order, the row goes back to its previous place.
 - If a tap or click outside a sheet or the cold-cache panel does not close it, check [Compatibility](compatibility.md).

@@ -40,7 +40,10 @@ folder on disk. A completed folder move clears the **Undo** history in
 
 You can also drag a card to a sphere or to a destination in the bar.
 Drag a sphere's header to change the order. On the phone, touch and hold
-before you drag. When you finish, choose **Done** in the bottom bar.
+before you drag. A drag cannot reach a place off the screen. To move a
+sphere without a drag, select its pencil and use **Move up** or
+**Move down**, or press `⌥↑` or `⌥↓`, then choose **Save**.
+When you finish, choose **Done** in the bottom bar.
 See [Edit spheres keys](../reference/keys.md#edit-spheres) to apply a draft,
 undo, find a project or leave with the keyboard. To see the tour of
 **Edit spheres** again, open the ⓘ beside the sort control and choose

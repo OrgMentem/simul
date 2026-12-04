@@ -422,6 +422,19 @@ local function edit_body(st, sheet, body)
 	table.insert(body, rendered_name)
 	local e = error_node(st, "name")
 	if e then table.insert(body, e) end
+	local total = #sheet.order
+	if not ro and total > 1 then
+		-- The sphere's place on the board, moved without a drag (phone: a
+		-- drag cannot reach a place off the screen). Save writes it.
+		local at = sheet.place
+		local function move(key, icon, label, can)
+			return U.ibutton(key, icon, label, if can and not st.busy then "sph:place=" .. key else nil, if can then nil else "is-off")
+		end
+		local where = if at == 1 then "first" else "after " .. sheet.order[at - (if at > sheet.start then 0 else 1)]
+		table.insert(body, row("order", at .. " of " .. total .. " · " .. where, "list-ordered", U.div("sph-choices", {
+			move("up", "arrow-up", "Move up (⌥↑)", at > 1), move("down", "arrow-down", "Move down (⌥↓)", at < total),
+		}, "moves"), " sph-place"))
+	end
 	table.insert(body, heading("folder-label", "Projects folder", "folder-plus", Info.mark(st.ui, "spheres-folder", "Projects folder", {
 		"New projects go here.", "Projects in it join the sphere.", "Its .agents folder supplies the sphere’s own bundle.",
 	}, { below = true, align = "start" })))

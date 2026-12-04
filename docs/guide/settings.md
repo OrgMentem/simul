@@ -44,7 +44,7 @@ Choose what Return does in a reply or a new agent's first message.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Return key | Auto | **Auto** sends in a large pane and adds a line on the phone or in a small pane. **Send** and **New line** use the same action everywhere. |
+| Return key | Auto | **Auto** sends on the Mac and adds a line on the phone. While a phone is attached to Tern, a small Mac pane also adds a line. **Send** and **New line** use the same action everywhere. |
 
 ### Classifier
 

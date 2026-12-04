@@ -1589,6 +1589,9 @@ export type PageUi = { name: string, edit: any?, confirm: { cwd: string, path: s
 export type AskUi = { key: string, folded: boolean?, auto: boolean?, quote: number? }
 export type Ui = {
 	return_touch: boolean?,
+	-- When the pane took the phone's size it has (tern.now() ms; nil while
+	-- the size is not a phone's): Contracts.note_size. Never saved.
+	touch_since: number?,
 	settings_cols: number?,
 	settings_rows: number?,
 	-- The pane's last size that is not a phone's (Contracts.note_size): the
@@ -2861,12 +2864,33 @@ end
 -- guess, lib/return_key.luau: under 65 columns or 25 rows), and what the
 -- client in hand needs (the Return key, the narrow row, the menus, the
 -- drawers) keeps the current size. The phone loses nothing: its window is
--- its pane, so its `@media` blocks hold the same rules.
-function Contracts.note_size(ui: Ui, cols: number, rows: number)
-	local touch = require("./return_key").touch(cols, rows)
-	ui.settings_cols, ui.settings_rows, ui.return_touch = cols, rows, touch
+-- its pane, so its `@media` blocks hold the same rules. A phone's size that
+-- a phone left behind (lib/return_key.luau `stale`) is the Mac's in hand:
+-- `return_touch` is false then. `now` (tern.now() ms) dates a phone's size;
+-- without it a phone's size always counts as touch.
+function Contracts.note_size(ui: Ui, cols: number, rows: number, now: number?)
+	local ReturnKey = require("./return_key")
+	local touch = ReturnKey.touch(cols, rows)
+	if not touch then
+		ui.touch_since = nil
+	elseif ui.touch_since == nil or cols ~= ui.settings_cols or rows ~= ui.settings_rows then
+		-- A new size is a client using the pane now.
+		ui.touch_since = now
+	end
+	ui.settings_cols, ui.settings_rows = cols, rows
+	ui.return_touch = touch and not ReturnKey.stale(ui.touch_since)
 	if not touch then
 		ui.desk_cols, ui.desk_rows = cols, rows
+	end
+end
+
+-- A key or a tap: what the client in hand needs follows the size it came
+-- with, and at a phone's size the host looks again for a phone
+-- (lib/return_key.luau `check`).
+function Contracts.note_input(ui: Ui, cols: number, rows: number, now: number)
+	Contracts.note_size(ui, cols, rows, now)
+	if ui.touch_since ~= nil then
+		require("./return_key").check(now)
 	end
 end
 

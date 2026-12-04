@@ -7130,7 +7130,7 @@ tern.block.define("roster", {
 		roster.cx = cx
 		local ui = roster.ui
 		require("./lib/pop").prepare(ui, SphereView.mode.get(ui) ~= nil)
-		C.note_size(roster.ui, cx.cols, cx.rows)
+		C.note_size(roster.ui, cx.cols, cx.rows, tern.now())
 		if roster.excess then
 			return {
 				main = U.node("col", nil, {
@@ -7304,7 +7304,7 @@ tern.block.define("roster", {
 	resize = function(roster: Roster, cols: number, rows: number, cx: BlockCx)
 		roster.cx = cx
 		roster.view_state.prompt_shown = nil
-		C.note_size(roster.ui, cols, rows)
+		C.note_size(roster.ui, cols, rows, tern.now())
 		-- The new-agent form's search sits in the one row on a narrow pane.
 		local narrow = C.narrow(cols, rows)
 		local new_sheet = roster.ui.sheet
@@ -7356,6 +7356,8 @@ tern.block.define("roster", {
 		if roster.excess then
 			return false
 		end
+		-- The Return key follows the looks that ended since the last render.
+		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
 		-- Esc closes the open popover (lib/pop.luau) before anything else.
@@ -7511,6 +7513,7 @@ tern.block.define("roster", {
 		if roster.excess then
 			return
 		end
+		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		local spheres = SphereView.mode.get(roster.ui)
 		if spheres and SphereView.mode.event(spheres, ev) then

@@ -551,9 +551,13 @@ end
 
 local function run_inspect()
 	inspect_busy = true
+	local started = tern.now()
 	inspect(function(info: any?)
 		inspect_busy = false
 		inspect_at = tern.now()
+		-- Whether a phone is attached: the roster's Return key (lib/return_key.luau).
+		local ReturnKey = require("./lib/return_key")
+		ReturnKey.note(ReturnKey.phone_attached(info), started)
 		-- A look that failed is no proof that a transcript changed (as for the
 		-- watchdog below): the last answer stands, so no link is reset and no
 		-- pane's facts blank until it is read again.
@@ -580,6 +584,25 @@ local function run_inspect()
 			end
 		end
 	end)
+end
+
+-- The roster looks at once when a key or a tap comes while its pane has a
+-- phone's size (lib/return_key.luau `check`): one `tern inspect` read for its
+-- clients alone, so the fixture's sandbox runs it too.
+do
+	local ReturnKey = require("./lib/return_key")
+	local busy = false
+	ReturnKey.clients.look = function()
+		if busy then
+			return
+		end
+		busy = true
+		local started = tern.now()
+		inspect(function(info: any?)
+			busy = false
+			ReturnKey.note(ReturnKey.phone_attached(info), started)
+		end)
+	end
 end
 
 -- Applies one transcript's read to its link. `text` is the tail, at most

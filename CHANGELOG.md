@@ -1,5 +1,22 @@
 # Simul changelog
 
+## Changes in 0.336.4
+
+- **Return sends on the Mac again after you use the phone** (user,
+  2026-12-04: "enter on mac was meant to send, but it now gives me new line
+  instead"). Tern gives the pane the size of the device that used it last.
+  When the iOS app went away by a timeout, the pane kept the iPhone's
+  landscape size (85 × 21) with only the Mac attached, so the Return key's
+  **Auto** guess took the Mac for the phone and added a line. A phone's size
+  now counts as touch only while `tern inspect` lists a client that can be
+  a phone (the iOS app, or a web client). Simul looks every ten seconds and
+  at most once a second while keys or taps come at a phone's size
+  (lib/return_key.luau). The phone menus, the tour and the key hints follow
+  the same guess. Tests: `tests/return_key.test.luau`. Checked in a fixture
+  sandbox in a 160 × 22 Mac window: Return added a line before the change,
+  and opened the send choice after it; with a web client attached, Return
+  added a line. The real iPhone was not checked.
+
 ## Changes in 0.336.3
 
 - **The tour shows the fold control's icon.** The first step of the Edit

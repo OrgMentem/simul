@@ -121,6 +121,41 @@
 	& .ar-key-row.is-now .ar-key-l { color: var(--t1); }
 }
 
+/* Settings on a desktop window. One view serves every client of the pane,
+   and the drawer choice follows the pane's current size, which is the
+   phone's while the iPhone holds the pane (lib/v_sheets.luau `touch`). The
+   Mac then drew Settings as a full-width drawer (user, 2026-12-04:
+   "settings stretches too wide on Mac"). The window's own size tells the
+   clients apart, so a desktop window draws that drawer as the Mac's 560 px
+   sheet on the right. Tern has no `min-width` media feature: the phone and
+   short blocks below give the drawer back (Tern's own `.side-bottom`
+   values). The other sheets keep their drawer there: they are short. */
+.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role='ar.settings'] {
+	flex-direction: row;
+	justify-content: flex-end;
+	& > .sf-ov-card { flex: none; width: 560px; padding-top: 0; border-radius: 0; animation-name: sf-sheet-r; }
+	& > .sf-ov-card::before { content: none; }
+	& .sf-ov-head { min-height: 0; }
+}
+@media (max-width: 520px) {
+	.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role] {
+		flex-direction: column;
+		justify-content: flex-end;
+		& > .sf-ov-card { flex: 0 0 var(--ov-size); width: auto; padding-top: 10px; border-radius: var(--r-panel) var(--r-panel) 0 0; animation-name: sf-sheet-b; }
+		& > .sf-ov-card::before { content: ''; }
+		& .sf-ov-head { min-height: 44px; }
+	}
+}
+@media (max-height: 500px) {
+	.sf-layer[data-surface='plugin.simul.roster'] .ar-sheet-layer .side-bottom[data-role] {
+		flex-direction: column;
+		justify-content: flex-end;
+		& > .sf-ov-card { flex: 0 0 var(--ov-size); width: auto; padding-top: 10px; border-radius: var(--r-panel) var(--r-panel) 0 0; animation-name: sf-sheet-b; }
+		& > .sf-ov-card::before { content: ''; }
+		& .sf-ov-head { min-height: 44px; }
+	}
+}
+
 
 .ar-sheet-b {
 	display: flex;

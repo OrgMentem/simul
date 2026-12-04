@@ -1,5 +1,15 @@
 # Simul changelog
 
+## Changes in 0.336.8
+
+- **Settings keeps its Mac sheet while the phone holds the pane.** Simul
+  picks a drawer or a side sheet from the pane's size, and the pane has
+  the phone's size while the iPhone holds it. The Mac then drew Settings
+  as a drawer across the full width of the window. A Mac-size window now
+  draws that drawer as the 560 px sheet on the right; the phone keeps its
+  drawer, upright and on its side. Checked in a fixture sandbox with a
+  390 × 844 web client holding the pane.
+
 ## Changes in 0.336.7
 
 - **The restart review is quieter.** The target omp version shows once,

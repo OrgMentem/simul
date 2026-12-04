@@ -8,6 +8,7 @@ local Spheres = require("./spheres")
 local Text = require("./textedit")
 local Move = require("./v_move")
 local U = require("./ui")
+local Tour = require("./tour")
 
 local V = { mode = Mode, home = Editor.home }
 local ICON = { folder = "folder", projects_folder = "folder-plus", remote = "link", marker = "tag" }
@@ -563,14 +564,14 @@ function V.layer(st, ctx)
 	return U.node("col", nil, { U.div("ar-sheet-layer is-sphere-edit", { panel }, "scrim") })
 end
 
--- A step's copy is a string, or parts: strings and `{ icon = name }`, the
--- control's own icon in the line (tour.css `.ar-tour-ic`).
+-- A step's copy is a Tour.body list: strings and `{ icon = name }`, the
+-- control's own icon in the line.
 local TOUR = {
-	{ "sph-kit", "Spheres", { "A sphere groups projects and sets what new agents get. Select the pencil to edit it. Drag its header to sort. To move a sphere far, first fold the spheres with ",
-		{ icon = "chev" }, "." } },
-	{ "sph-wand", "How auto-add works", "An auto-add uses a folder, Git remote, or marker file. Select its chip to see which projects match." },
-	{ "is-suggest", "Suggestions", "A dashed chip marks a suggested auto-add. Select it to see which projects would move." },
-	{ "sph-strip", "Place projects by hand", "Pick projects and choose a sphere, or drag them there. Pick them again and choose Auto to use the auto-adds." },
+	{ "sph-kit", "Spheres", { "A sphere groups projects and sets what new agents get. Select ", { icon = "pen" },
+		" to edit it. Drag its header to sort. To move a sphere far, first fold the spheres with ", { icon = "chev" }, "." } },
+	{ "sph-wand", "How auto-add works", { "An auto-add uses a folder, Git remote, or marker file. Select its chip to see which projects match." } },
+	{ "is-suggest", "Suggestions", { "A dashed chip with ", { icon = "lightbulb" }, " marks a suggested auto-add. Select it to see which projects would move." } },
+	{ "sph-strip", "Place projects by hand", { "Pick projects and choose a sphere, or drag them there. Pick them again and choose Auto to use the auto-adds." } },
 }
 
 -- Each step's first target and its node path (dot path of keys from "main",
@@ -588,14 +589,6 @@ local function spotlight(node: any, targets, paths, compact: boolean, path: stri
 		end
 	end
 	for _, child in node.c or {} do spotlight(child, targets, paths, compact, path) end
-end
-
-local function copy(parts)
-	local kids = {}
-	for i, part in parts do
-		table.insert(kids, if type(part) == "string" then U.text("", part, "w" .. i) else U.el("span", { key = "i" .. i, class = "ar-tour-ic" }, { U.icon(part.icon) }))
-	end
-	return U.div("ar-tour-b", kids, "copy")
 end
 
 -- Draws the step's card over `app` and returns the target's path when the
@@ -620,7 +613,7 @@ function V.tour(st, app): string?
 	local content = TOUR[id]
 	table.insert(app.c, U.div("ar-tour-card ar-tour-ph sph-tour-card", {
 		U.div("ar-tour-top", { U.text("ar-tour-title", content[2], "t"), U.button("skip", "Skip tour", "sph:tour-end") }, "top"),
-		if type(content[3]) == "string" then U.text("ar-tour-b", content[3], "copy") else copy(content[3]),
+		Tour.body(content[3], "copy"),
 		U.div("ar-tour-foot", { U.div("ar-tour-dots", dots, "dots"), U.button("back", "Back", if step > 1 then "sph:tour-back" else nil),
 			U.button("next", if st.tour_next then "Next" else "Done", "sph:tour-next", { class = "is-primary" }) }, "foot"),
 	}, "spheres-tour"))

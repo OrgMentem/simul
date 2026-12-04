@@ -1,5 +1,16 @@
 # Simul changelog
 
+## Changes in 0.336.5
+
+- **Tour steps show the icons they name.** Four steps now draw the
+  control's own icon in the line: Edit spheres' first step ("Select ✎ to
+  edit it") and its Suggestions step ("A dashed chip with 💡"), the
+  Mac tour's Find step ("Select 👁 to choose which spheres to show",
+  was "the eye icon") and the phone tour's New agent step ("Tap ＋", which
+  was a full-width glyph and now is Tern's `plus` icon). Both tours draw
+  their copy with one helper (lib/tour.luau `Tour.body`). Checked in a
+  fixture sandbox: wide dark and light, and phone.
+
 ## Changes in 0.336.4
 
 - **Return sends on the Mac again after you use the phone** (user,

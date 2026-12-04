@@ -45,7 +45,8 @@ local KEYS = { desk = "tour_seen", touch = "tour_seen_touch" }
 -- A new version shows the tour again to everyone who saw an older one.
 local VERSION = 1
 
--- A body is a list of words and `{ cap }` keys. `delta`: the step teaches
+-- A body is a list of words, `{ cap }` keys and `{ icon = name }`, a
+-- control's own icon in the line (tour.css `.ar-tour-ic`). `delta`: the step teaches
 -- what the other layout's tour does not, so it also shows in the short tour
 -- a layout gets after the other one's.
 type Step = { title: string, body: { any }, delta: boolean? }
@@ -66,7 +67,7 @@ local TOUCH: { Step } = {
 	} },
 	CACHE,
 	{ title = "Find", body = { "Tap Find and type an agent name, project name, or folder path. Results update as you type." } },
-	{ title = "New agent", body = { "Tap ＋ to choose a project for a new agent." } },
+	{ title = "New agent", body = { "Tap ", { icon = "plus" }, " to choose a project for a new agent." } },
 	{ title = "Projects and settings", delta = true, body = {
 		"Tap this button to open Projects. Touch and hold it to open Settings, move the controls to the other side, or show the tour again.",
 	} },
@@ -102,7 +103,7 @@ local function steps(mode: string?, touch: boolean): { Step }
 		} },
 		CACHE,
 		{ title = "Find", delta = true, body = {
-			"Press ", { "/" }, " to open Find. Type an agent name, project name, or folder path. Select the eye icon to choose which spheres to show.",
+			"Press ", { "/" }, " to open Find. Type an agent name, project name, or folder path. Select ", { icon = "eye" }, " to choose which spheres to show.",
 		} },
 		{ title = "New agent", delta = true, body = {
 			"Press ", { "n" }, " to choose a project for a new agent.",
@@ -313,16 +314,22 @@ local function add(node: any, class: string)
 	node.p.class = (node.p.class or "") .. " " .. class
 end
 
-local function body(parts: { any }): any
+-- A step's copy (see `Step`), also the Edit spheres tour's. An icon before
+-- a stop or comma sits close to it (tour.css `.ar-tour-ic.is-tight`).
+function Tour.body(parts: { any }, key: string?): any
 	local kids: { any } = {}
 	for i, part in parts do
 		if type(part) == "string" then
 			table.insert(kids, U.text("", part, "w" .. i))
+		elseif part.icon ~= nil then
+			local after = parts[i + 1]
+			local tight = type(after) == "string" and string.match(after, "^[%.,;:]") ~= nil
+			table.insert(kids, U.el("span", { key = "i" .. i, class = "ar-tour-ic" .. (if tight then " is-tight" else "") }, { U.icon(part.icon) }))
 		else
 			table.insert(kids, U.node("kbd", { key = "k" .. i, keys = part }))
 		end
 	end
-	return U.div("ar-tour-b", kids, "body")
+	return U.div("ar-tour-b", kids, key or "body")
 end
 
 -- Marks the target's ancestors (`ar-tour-p`), so its anchor dims only the
@@ -354,7 +361,7 @@ local function card(s: State, mode: string?, inside: boolean, touch: boolean): a
 	local from = "=" .. s.layout
 	return U.div("ar-tour-card ar-tour-s" .. PLACE[i] .. (if inside then " ar-tour-in" elseif touch then " ar-tour-ph" else ""), {
 		U.div("ar-tour-top", { U.text("ar-tour-title", step.title, "title"), U.button("skip", "Skip tour", "tour-end" .. from) }, "top"),
-		body(step.body),
+		Tour.body(step.body),
 		U.div("ar-tour-foot", {
 			U.div("ar-tour-dots", dots, "dots"),
 			U.button("back", "Back", "tour-back" .. from, { class = if s.step == 1 then "is-off" else nil }),

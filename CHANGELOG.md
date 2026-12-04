@@ -1,5 +1,20 @@
 # Simul changelog
 
+## Changes in 0.333.1
+
+- **A kept filter no longer pushes the row off the screen** (user,
+  2026-12-04: "can i stop the filter from pushing navbar elements off
+  screen?"). On a phone, Find holding a filter kept 120 px and never gave
+  way: the row filled a 402 px screen exactly, so any narrower one (the
+  iPhone draws Simul at about 376 px) pushed the lane toggle past the
+  edge. The two toggles now give up their side room first, then the
+  filter shrinks, down to its funnel and ×, with its text cut by an
+  ellipsis. The row fits down to 340 px.
+- Proven in a fixture sandbox (Controls side Left, Projects, filter
+  `sim`): at 402, 376 and 340 px every control sat inside the row, and at
+  376 px the filter kept `sim` whole. At 320 px the row still runs 20 px
+  past the edge. The iPhone itself was not checked.
+
 ## Changes in 0.333.0
 
 - **Run is on agent card menus too** (user, 2026-12-04: "i dont see a run

@@ -143,9 +143,17 @@
 	.ar-app .ar-row .ar-fc-hid svg { display: block; width: 9px; height: 9px; }
 	/* So Find in Agents is the round 44 px magnifier again (focus.css
 	   widens a pill that holds a cell); a kept filter keeps room for a few
-	   letters, and the layers' button leaves the pill to it. */
+	   letters, and the layers' button leaves the pill to it. The kept
+	   filter gives way after the toggles, down to its funnel and ×: with
+	   no shrink, its 120 px filled a 402 px row exactly, and a narrower
+	   phone pushed the lane toggle off the edge (user, 2026-12-04). The
+	   toggles shrink 100 times faster, so their side room goes before the
+	   filter's text, and the filter takes the rest once they reach 88 px.
+	   (A shrink under 1 on the filter alone would give it only that share
+	   of the rest: flex spreads a fraction of the deficit then.) */
 	.ar-app .ar-row.is-find-idle > .has-focus:not(:has(.is-layers)) { flex: none; width: 44px; min-width: 0; & .ar-row-look { flex: 1; width: auto; justify-content: center; } }
-	.ar-app .ar-row .ar-row-find.is-active:not(.is-open) { flex: 9 0 120px; & .is-layers { display: none; } }
+	.ar-app .ar-row .ar-row-find.is-active:not(.is-open) { flex: 9 1 120px; min-width: 64px; & .is-layers { display: none; } }
+	.ar-app .ar-row:has(> .ar-row-find.is-active:not(.is-open)) > .ar-row-lt { flex-shrink: 100; }
 	.ar-grid-sort > .ar-vm-lorder.ar-vm-lorder { height: 36px; padding: 0 12px; border-radius: var(--ar-rp); font-size: 13px; }
 	.ar-app .ar-vm-pivot.ar-vm-pivot { height: 36px; border-radius: 18px; }
 	.ar-vm-pv { padding: 0 12px; border-radius: 16px; font-size: 13.5px; }

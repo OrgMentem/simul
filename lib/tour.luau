@@ -66,7 +66,7 @@ local TOUCH: { Step } = {
 		"An open card shows the latest activity. Tap the top of the card to close it. Tap the top of another card to open it. Touch and hold the card header for more actions.",
 	} },
 	CACHE,
-	{ title = "Find", body = { "Tap Find and type an agent name, project name, or folder path. Results update as you type." } },
+	{ title = "Find", body = { "Tap ", { icon = "search" }, " and type an agent name, project name, or folder path. Results update as you type." } },
 	{ title = "New agent", body = { "Tap ", { icon = "plus" }, " to choose a project for a new agent." } },
 	{ title = "Projects and settings", delta = true, body = {
 		"Tap this button to open Projects. Touch and hold it to open Settings, move the controls to the other side, or show the tour again.",

@@ -1,5 +1,13 @@
 # Simul changelog
 
+## Changes in 0.336.6
+
+- **The phone tour's Find step shows the search icon.** It said "Tap
+  Find", but the phone's row shows Find as the magnifier alone (the word
+  is hidden there). It now says "Tap 🔍 and type…" with Tern's `search`
+  icon. The Mac step keeps "Press / to open Find": the Mac row shows the
+  word. Checked in a fixture sandbox on the phone.
+
 ## Changes in 0.336.5
 
 - **Tour steps show the icons they name.** Four steps now draw the

@@ -628,8 +628,15 @@ do
 			end
 		end
 		local tbl, pre, bullets = by_role["omp.ask.table"], by_role["omp.ask.pre"], by_role["omp.ask.bullets"]
+		-- The table wraps its cells as a reply's table does: every column
+		-- stays (Tern's `table` node hid the ones too wide for a phone).
+		local grid = tbl ~= nil and tbl.c ~= nil and tbl.c[1] or nil
+		local thead = grid ~= nil and grid.c[1] or nil
+		local tbody = grid ~= nil and grid.c[2] or nil
 		check("card: a fieldset's table draws with its header and rows",
-			tbl ~= nil and tbl.k == "table" and tbl.p.cols[2].head[1].t == "Time" and #tbl.p.rows == 1 and tbl.p.rows[1].cells.c0[1].t == "Lint")
+			tbl ~= nil and tbl.k == "el" and tbl.p.class == "ar-mk-tbl" and grid.p.tag == "table"
+				and thead.c[1].c[2].p.tag == "th" and thead.c[1].c[2].p.text == "Time"
+				and #tbody.c == 1 and tbody.c[1].c[1].p.tag == "td" and tbody.c[1].c[1].p.text == "Lint")
 		check("card: its code and its list draw as omp's", pre ~= nil and pre.k == "code" and pre.p.text == "make check" and bullets ~= nil and #bullets.c == 2)
 		local alt = false
 		for _, entry in (if drawn_rich ~= nil then paths(drawn_rich, CARD) else {}) do

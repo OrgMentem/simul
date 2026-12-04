@@ -52,7 +52,7 @@
 .ar-vm-sortpop.is-card { top: calc(100% + 2px); right: 8px; width: 270px; max-width: calc(100% - 16px); }
 /* What a card stands for: two halves in a well, one button (a tap anywhere switches). */
 .ar-app .ar-vm-pivot.ar-vm-pivot { display: flex; flex: none; gap: 2px; height: 30px; padding: 2px; box-sizing: border-box; border: 0; border-radius: 15px; background: var(--well); }
-.ar-vm-pv { position: relative; display: flex; align-items: center; gap: 6px; height: 100%; padding: 0 10px; border-radius: 13px; color: var(--t2); font: 500 12.5px/1 var(--sans); white-space: nowrap; }
+.ar-vm-pv { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; height: 100%; padding: 0 10px; border-radius: 13px; color: var(--t2); font: 500 12.5px/1 var(--sans); white-space: nowrap; }
 .ar-vm-pv.is-on { color: var(--t1); }
 .ar-vm-pv .sf-icon { flex: none; width: 13px; height: 13px; }
 .ar-vm-pivot:hover .ar-vm-pv:not(.is-on) { color: var(--t1); }

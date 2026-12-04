@@ -244,7 +244,7 @@
    one in view. The word moves whole, never cut, and only after the half's
    side room is gone (its spacers give way 999 times faster). */
 .ar-row-fit { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-content: flex-end; align-items: center; min-width: 0; height: 17px; overflow: hidden; }
-.ar-row .ar-row-fit > .ar-row-l { flex: 1 0 auto; text-align: center; }
+.ar-row-fit > .ar-row-l { flex: 1 0 auto; text-align: center; }
 .ar-row-fi { display: flex; align-items: center; justify-content: center; width: 100%; height: 17px; margin-right: -100%; }
 .ar-row .ar-row-half .ar-row-fi > .ar-row-still { color: inherit; }
 

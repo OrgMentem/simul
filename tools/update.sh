@@ -31,7 +31,9 @@
 # the remote the check asked (never the clone's own upstream) into a private
 # ref, checks the top-level plugin ID and version of that one commit, refuses
 # a clone with local changes or commits, fast-forwards to exactly that commit
-# and, for a copy, installs a clean export of it. A linked clone never holds
+# and, for a copy, installs a clean export of it. The new version must then
+# load (`tern plugin list` shows it ready); else the old commit goes back the
+# same way and the run fails at step `verify`. A linked clone never holds
 # a tree that is not Simul. `feed=1` while a new omp feed that omp loads from
 # SOURCE waits for omp restarts (DATA_DIR/update-feed; OK after a finished
 # update removes it). One run at a time (DATA_DIR/update.lock): a second run
@@ -40,7 +42,9 @@
 #
 # SIMUL_UPDATE_REMOTE replaces the remote (tests use a local bare repository).
 set -u
-remote=${SIMUL_UPDATE_REMOTE:-https://github.com/OrgMentem/simul.git}
+# `https::` picks Git's HTTPS helper by name, so no `url.<base>.insteadOf`
+# rule (the clone's own included) can turn the address into another one.
+remote=${SIMUL_UPDATE_REMOTE:-https::https://github.com/OrgMentem/simul.git}
 here=$(CDPATH= cd -P "$(dirname "$0")" && pwd -P)
 # Inherited Git overrides (GIT_DIR, GIT_CONFIG_COUNT, …) never reach a call.
 for v in $(git rev-parse --local-env-vars 2>/dev/null) GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT; do unset "$v"; done
@@ -131,15 +135,36 @@ run() {
 			mv -f "$file.tmp" "$file"
 	}
 	fail() { status failed "$1" "$2"; exit 1; }
+	# Tern reports VERSION as loaded and ready within SIMUL_UPDATE_WAIT
+	# seconds (default 30); else $err holds Tern's line for Simul.
+	loaded() {
+		n=0
+		while :; do
+			line=$("$cli" plugin list 2>/dev/null | awk '$1 == "simul"' | head -n 1)
+			case $line in "simul $1 "*" ready") return 0 ;; esac
+			n=$((n + 1))
+			[ "$n" -lt "${SIMUL_UPDATE_WAIT:-30}" ] || break
+			sleep 1
+		done
+		printf '%s\n' "${line:-Tern does not list Simul}" >"$err"
+		return 1
+	}
 	last() { tr '\n' ' ' <"$1" | sed 's/[[:space:]]*$//' | cut -c1-200; }
 	# One update at a time: a second run (another VM's tap) leaves the first
-	# run's file alone and exits 3. A lock older than the longest run is left
-	# over; one rename claims it, so two late runs cannot both take it.
+	# run's file alone and exits 3. The lock holds its run's process ID; it is
+	# left over only when that process is gone (or, with no ID yet, after
+	# 10 minutes). One rename claims it, so two late runs cannot both take it.
 	if ! mkdir "$lock" 2>/dev/null; then
-		[ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] &&
-			mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "$lock.stale.$$" && mkdir "$lock" 2>/dev/null || exit 3
+		holder=$(cat "$lock/pid" 2>/dev/null) || holder=
+		if [ -n "$holder" ]; then
+			! kill -0 "$holder" 2>/dev/null || exit 3
+		else
+			[ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || exit 3
+		fi
+		mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "$lock.stale.$$" && mkdir "$lock" 2>/dev/null || exit 3
 	fi
-	trap 'rmdir "$lock" 2>/dev/null; [ -z "$export_dir" ] || rm -rf "$export_dir"' EXIT
+	echo $$ >"$lock/pid"
+	trap 'rm -rf "$lock" 2>/dev/null; [ -z "$export_dir" ] || rm -rf "$export_dir"' EXIT
 	status running fetch ""
 	case $kind in pull|install) ;; *) fail start "This copy cannot update itself" ;; esac
 	case $want in '' | *[!0-9.]*) fail start "Not a version: $want" ;; esac
@@ -186,6 +211,26 @@ run() {
 		git -C "$src" archive "$new" | tar -x -C "$export_dir" 2>"$err" || fail install "Cannot export the release: $(last "$err")"
 		"$cli" plugin install "$export_dir" --force >/dev/null 2>"$err" || fail install "The install failed: $(last "$err")"
 		printf '%s\n' "$src" >"$data/update-source"
+	else
+		"$cli" plugin reload simul >/dev/null 2>&1
+	fi
+	# The new version must load. Else the old commit goes back, the same way.
+	status running verify ""
+	if ! loaded "$want"; then
+		why=$(last "$err")
+		git -C "$src" reset --quiet --keep "$old" 2>/dev/null
+		if [ "$kind" = install ]; then
+			rm -rf "$export_dir" && export_dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-update.XXXXXX") &&
+				git -C "$src" archive "$old" | tar -x -C "$export_dir" &&
+				"$cli" plugin install "$export_dir" --force >/dev/null 2>&1
+		else
+			"$cli" plugin reload simul >/dev/null 2>&1
+		fi
+		was=$(git -C "$src" show "$old:plugin.toml" 2>/dev/null | top_field version)
+		if loaded "$was"; then
+			fail verify "Simul $want did not start ($why), so Simul $was is back"
+		fi
+		fail verify "Simul $want did not start ($why), and Simul $was did not start again: install it with the install guide's steps"
 	fi
 	status done done ""
 }

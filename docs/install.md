@@ -61,6 +61,7 @@ For other copies, Simul shows the notice with a link to these steps:
 - A copy you installed with `tern plugin install` and a Git address.
 
 **Update** stops with a message when the release folder has changes or commits of your own. Update that folder by hand.
+If the new version does not start, Simul puts the old version back and shows the reason.
 
 Simul does not check a linked folder that is not a clone of the release branch.
 To turn off the check, see [Settings](guide/settings.md#alerts). For what the check sends, see [Privacy and data](reference/privacy.md#update-check).

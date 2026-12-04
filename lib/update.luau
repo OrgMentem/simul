@@ -343,7 +343,7 @@ function Update.act(api: any, act: string, now: number): (boolean, string?)
 end
 
 local STEPS: { [string]: string } = {
-	fetch = "Downloading", pull = "Updating the release folder", install = "Installing", check = "Checking the release",
+	fetch = "Downloading", pull = "Updating the release folder", install = "Installing", check = "Checking the release", verify = "Starting the new version",
 }
 
 -- The notice for the view switch's hold, and its dot: nil when nothing waits.

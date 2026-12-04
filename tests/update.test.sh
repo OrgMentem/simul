@@ -44,7 +44,9 @@ printf 'feed 1\n' >"$src/omp/simul-feed.ts"
 publish 1.2.3
 q -C "$src" checkout -b main && q -C "$src" push -q "$remote" main && q -C "$src" checkout release
 
-# The stub tern: `plugin dir` and `plugin install DIR --force` (recorded).
+# The stub tern: `plugin dir`, `plugin install DIR --force` (recorded),
+# `plugin reload` (loads STUB_LINK's version) and `plugin list`, which shows
+# the loaded version, failed when it is STUB_BROKEN.
 plugins=$tmp/plugins
 mkdir -p "$plugins"
 cli=$tmp/tern
@@ -52,13 +54,15 @@ cat >"$cli" <<EOF
 #!/bin/sh
 case "\$1 \$2" in
 	"plugin dir") echo "$plugins" ;;
-	"plugin install") printf '%s %s %s %s\n' "\$4" "\$(sed -n 's/^version = //p' "\$3/plugin.toml")" "\$(test -e "\$3/stray.txt" && echo stray || echo clean)" "\$(test -e "\$3/.git" && echo git || echo nogit)" >>"$tmp/installs"; [ "\${STUB_FAIL:-}" = 1 ] && { echo "refused: styles too large" >&2; exit 1; }; exit 0 ;;
+	"plugin install") printf '%s %s %s %s\n' "\$4" "\$(sed -n 's/^version = //p' "\$3/plugin.toml")" "\$(test -e "\$3/stray.txt" && echo stray || echo clean)" "\$(test -e "\$3/.git" && echo git || echo nogit)" >>"$tmp/installs"; [ "\${STUB_FAIL:-}" = 1 ] && { echo "refused: styles too large" >&2; exit 1; }; sed -n 's/^version = "\(.*\)"/\1/p' "\$3/plugin.toml" >"$tmp/loaded"; exit 0 ;;
+	"plugin reload") [ -z "\${STUB_LINK:-}" ] || sed -n 's/^version = "\(.*\)"/\1/p' "\$STUB_LINK/plugin.toml" >"$tmp/loaded"; exit 0 ;;
+	"plugin list") v=\$(cat "$tmp/loaded" 2>/dev/null); case " \${STUB_BROKEN:-} " in *" \$v "*) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  failed: boom" ;; *) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  ready" ;; esac ;;
 	*) exit 2 ;;
 esac
 EOF
 chmod +x "$cli"
 
-export SIMUL_UPDATE_REMOTE=$remote
+export SIMUL_UPDATE_REMOTE=$remote SIMUL_UPDATE_WAIT=2
 data=$tmp/data
 rel=$HOME/.local/share/simul-release
 q clone --branch release "$remote" "$rel"
@@ -129,6 +133,24 @@ sh "$script" run install "$rel" "$data" "$cli" 1.3.3
 check "a second run exits 3" test $? -eq 3
 check "and leaves the first run's file" cmp -s "$run" "$tmp/run-before"
 rmdir "$data/update.lock"
+mkdir "$data/update.lock" && echo $$ >"$data/update.lock/pid"
+sh "$script" run install "$rel" "$data" "$cli" 1.3.3
+check "a lock whose run still lives holds" test $? -eq 3
+sh -c 'exit 0' & dead=$!; wait "$dead"
+echo "$dead" >"$data/update.lock/pid"
+check "a lock whose run is gone is taken over" ok_run install "$rel" "$data" "$cli" 1.3.3
+check "and goes away after the run" test ! -e "$data/update.lock"
+
+# A version that does not start: the old one goes back.
+publish 1.3.4
+: >"$tmp/installs"
+STUB_BROKEN=1.3.4 sh "$script" run install "$rel" "$data" "$cli" 1.3.4
+check "a version that does not start fails at the start" test "$(field "$run" state):$(field "$run" step)" = failed:verify
+check "and says the old version is back, with Tern's words" grep -q '^message=Simul 1.3.4 did not start (simul 1.3.4 Simul .* failed: boom), so Simul 1.3.3 is back$' "$run"
+check "the old version is installed again" test "$(cut -d' ' -f2 "$tmp/installs" | tr '\n' ' ')" = '"1.3.4" "1.3.3" '
+check "the release clone is back on the old commit" test "$(git -C "$rel" rev-parse HEAD)" = "$(git -C "$src" rev-parse v1.3.3)"
+STUB_BROKEN="1.3.4 1.3.3" sh "$script" run install "$rel" "$data" "$cli" 1.3.4
+check "when the old one does not start either, it says what to do" grep -q "and Simul 1.3.3 did not start again: install it with the install guide's steps\$" "$run"
 
 # No answer.
 out=$(SIMUL_UPDATE_REMOTE=$tmp/missing.git sh "$script" check "$copy" "$cli" "$data")
@@ -173,7 +195,8 @@ rel3=$tmp/rel3
 q clone --branch release "$fork" "$rel3"
 q -C "$rel3" reset --hard v1.3.0
 publish 1.6.0
-check "an update fetches the checked remote's tag" ok_run pull "$rel3" "$data" "$cli" 1.6.0
+check "an update fetches the checked remote's tag" env STUB_LINK="$rel3" sh "$script" run pull "$rel3" "$data" "$cli" 1.6.0
+check "and ends done" test "$(field "$run" state)" = done
 check "the clone holds that remote's commit" test "$(git -C "$rel3" rev-parse HEAD)" = "$(git --git-dir="$remote" rev-parse 'v1.6.0^{commit}')"
 
 # A linked clone of the release branch: pull only.
@@ -183,10 +206,14 @@ q -C "$linked" reset --hard v1.3.0
 out=$(sh "$script" check "$linked" "$cli" "$data")
 check "a linked release clone pulls" has "$out" "kind=pull"
 check "from itself" has "$out" "source=$linked"
-sh "$script" run pull "$linked" "$data" "$cli" 1.6.0
+STUB_LINK=$linked sh "$script" run pull "$linked" "$data" "$cli" 1.6.0
 check "the pull ends done" test "$(field "$run" state)" = done
 check "the linked clone moved" grep -q '^version = "1.6.0"' "$linked/plugin.toml"
 check "a pull installs nothing" test ! -s "$tmp/installs"
+publish 1.6.1
+STUB_LINK=$linked STUB_BROKEN=1.6.1 sh "$script" run pull "$linked" "$data" "$cli" 1.6.1
+check "a pulled version that does not start goes back" grep -q '^message=Simul 1.6.1 did not start (.*), so Simul 1.6.0 is back$' "$run"
+check "the linked clone is back on the old commit" grep -q '^version = "1.6.0"' "$linked/plugin.toml"
 
 # No check: a tern-release folder, a linked checkout of another branch.
 tr_dir=$tmp/tern-plugins/simul/1.2.3-abcdef0

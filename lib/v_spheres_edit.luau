@@ -559,7 +559,8 @@ function V.layer(st, ctx)
 		for _, child in body do keep(child) end
 	end
 	local panel = Sheets.panel(ctx, "sphere-edit", icon, title, sub, U.keep_scroll("ar-sheet-b sph-sheet", body, "body", typing), Sheets.foot(controls))
-	if (ctx.ui.settings_rows or 40) <= 22 then panel.p.size = if sheet.kind == "new" then "md" else 0.85 end
+	-- A touch screen (the Sheets.panel rule) opens the drawer tall: "sm" left the sphere sheet a strip under the cards.
+	if (ctx.ui.settings_cols or 100) <= 60 or (ctx.ui.settings_rows or 40) <= 22 then panel.p.size = if sheet.kind == "new" then "md" else 0.85 end
 	panel.p.actions.outside = "sph:cancel"
 	return U.node("col", nil, { U.div("ar-sheet-layer is-sphere-edit", { panel }, "scrim") })
 end

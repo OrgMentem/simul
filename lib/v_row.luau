@@ -551,7 +551,9 @@ function Row.render(ctx: C.ViewCtx): any
 	if ui.view == "projects" then
 		table.insert(kids, Top.layers(ctx))
 	end
-	table.insert(kids, U.div("ar-fill ar-row-fill", {}, "fill"))
+	-- The free middle: the dock's hints while the views' own are quiet
+	-- (lib/v_dock.luau `Dock.row`), so a focus never moves the row.
+	table.insert(kids, U.div("ar-fill ar-row-fill", { require("./v_dock").row(ctx) }, "fill"))
 	table.insert(kids, plus_box(ctx))
 	table.insert(kids, lane_toggle(ctx))
 	table.insert(kids, U.ibutton("cfg", "sliders", "Settings (,)", "sheet-settings", "ar-row-btn ar-row-cfg"))

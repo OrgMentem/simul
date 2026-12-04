@@ -8,9 +8,14 @@
 -- hint bar "is unnecessary"). `send` shows only while the selected agent's
 -- draft has text. A row with an act is a click target; a row without one is
 -- a cursor hint. With no hint and no notice the dock folds away
--- (`is-folded`). A touch screen (520 px wide or less, or 500 px high or
--- less) has no dock: each verb is on the card or the sheet, and the bar
--- shows only while a notice lasts (`has-notice`).
+-- (`is-folded`). While the views' own hints are quiet (lib/hints.luau
+-- `Hints.quiet`), the foot row draws the hints in its free middle instead
+-- (`Dock.row`) and the dock keeps only a notice, so a new focus never
+-- unfolds a line under the row and the row never moves. A narrow window's
+-- row (640 px or less) has no free middle and shows none. A touch screen
+-- (520 px wide or less, or 500 px high or less) has no dock: each verb is
+-- on the card or the sheet, and the bar shows only while a notice lasts
+-- (`has-notice`).
 
 local C = require("./contracts")
 local Hints = require("./hints")
@@ -89,8 +94,9 @@ end
 -- where ⌘⏎ does not work, nor `?` from the spheres panel, where it types).
 type Entry = { row: Keys.Key, index: number, caps: boolean }
 
--- The hints the dock draws for `ctx`, in order.
-local function entries(ctx: C.ViewCtx, state: any): { Entry }
+-- The hints the dock draws for `ctx`, in order, and whether the views' own
+-- hints are quiet (Hints.quiet: the Mac draws them in the foot row).
+local function entries(ctx: C.ViewCtx, state: any): ({ Entry }, boolean)
 	local out: { Entry } = {}
 	local sheet = ctx.ui.sheet
 	local mode = ctx.settings.key_hints
@@ -120,7 +126,7 @@ local function entries(ctx: C.ViewCtx, state: any): { Entry }
 			end
 		end
 	end
-	return out
+	return out, Hints.quiet(mode, counts)
 end
 
 -- The KEYS rows whose hint the dock shows now with its key cap, in sight
@@ -129,7 +135,8 @@ end
 function Dock.shown(ctx: C.ViewCtx): { Keys.Key }
 	local out: { Keys.Key } = {}
 	local small = string.find(C.pane_class((C.desk(ctx.ui))), "pw-1100", 1, true) ~= nil
-	for _, e in entries(ctx, Route.state(ctx)) do
+	local list = entries(ctx, Route.state(ctx))
+	for _, e in list do
 		if e.caps and not (small and is_low(e.row)) then
 			table.insert(out, e.row)
 		end
@@ -137,17 +144,35 @@ function Dock.shown(ctx: C.ViewCtx): { Keys.Key }
 	return out
 end
 
--- The dock node.
-function Dock.render(ctx: C.ViewCtx): any
-	local state = Route.state(ctx)
+-- The hint nodes for `list`, and whether one stays at 1100 px or less.
+local function nodes(state: any, list: { Entry }): ({ any }, boolean)
 	local hints: { any } = {}
 	local high = false
-	for _, e in entries(ctx, state) do
+	for _, e in list do
 		local row = e.row
 		local save = row.act == "sheet-change" and state.field == "quick"
 		table.insert(hints, hint(row, e.index, e.caps, save))
 		high = high or not is_low(row)
 	end
+	return hints, high
+end
+
+-- The foot row's hints (lib/v_row.luau, in its fill) while the views' own
+-- are quiet, else nil (the dock has them).
+function Dock.row(ctx: C.ViewCtx): any?
+	local state = Route.state(ctx)
+	local list, quiet = entries(ctx, state)
+	if not quiet or #list == 0 then
+		return nil
+	end
+	return U.div("ar-hints", (nodes(state, list)), "hints")
+end
+
+-- The dock node.
+function Dock.render(ctx: C.ViewCtx): any
+	local state = Route.state(ctx)
+	local list, quiet = entries(ctx, state)
+	local hints, high = nodes(state, if quiet then {} else list)
 	local notice = live_notice(ctx)
 	local children: { any } = {}
 	if notice ~= nil then

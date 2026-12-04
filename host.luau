@@ -593,9 +593,9 @@ end
 do
 	local ReturnKey = require("./lib/return_key")
 	local busy = false
-	ReturnKey.clients.look = function()
+	ReturnKey.clients.look = function(): boolean
 		if busy then
-			return
+			return false
 		end
 		busy = true
 		local started = tern.now()
@@ -603,6 +603,7 @@ do
 			busy = false
 			ReturnKey.note(ReturnKey.phone_attached(info), started)
 		end)
+		return true
 	end
 	local function watch()
 		-- Armed first, so an error below never stops the loop.

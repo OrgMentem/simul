@@ -14,14 +14,18 @@ local MAC = { kind = "window", window = "" }
 local CLI = { kind = "cli", window = "" }
 local PHONE = { kind = "remote", window = "" }
 
-local looks, changes = 0, 0
+local looks, changes, busy = 0, 0, false
 local function reset()
 	local clients = ReturnKey.clients
 	clients.phone, clients.at, clients.asked = nil, -math.huge, -math.huge
 	table.clear(clients.small)
-	looks, changes = 0, 0
+	looks, changes, busy = 0, 0, false
 	clients.look = function()
+		if busy then
+			return false
+		end
 		looks += 1
+		return true
 	end
 	clients.changed = function()
 		changes += 1
@@ -105,6 +109,35 @@ do
 	ReturnKey.note(true, 500)
 	ReturnKey.note(false, 400)
 	check("an older look's answer is dropped", ReturnKey.clients.phone == true and ReturnKey.clients.at == 500)
+end
+
+-- A look that fails (Inspect.run gives nil) leaves the size guess.
+do
+	reset()
+	local ui: any = {}
+	C.note_size(ui, 85, 21, 100)
+	ReturnKey.note(false, 200)
+	check("before the failure, ⏎ sends", enter(ui) == "send")
+	ReturnKey.note(nil, 300)
+	check("a failed look: ⏎ adds a line again and redraws", enter(ui) == "hello\n" and ReturnKey.clients.phone == nil and changes == 2)
+	ReturnKey.note(false, 250)
+	check("an older answer after it is dropped", enter(ui) == "hello\n")
+end
+
+-- A look under way holds the next one back without taking its turn.
+do
+	reset()
+	local ui: any = {}
+	C.note_size(ui, 85, 21, 100)
+	busy = true
+	ReturnKey.watch(2000)
+	ReturnKey.watch(3000)
+	check("no look while one is under way", looks == 0)
+	busy = false
+	ReturnKey.watch(3500)
+	check("the next tick after it ends looks", looks == 1)
+	C.note_input(ui, 85, 21, 4600)
+	check("a key a second later looks too", looks == 2)
 end
 
 -- Without a time (a caller that cannot date the size), a phone's size stays touch.

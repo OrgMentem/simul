@@ -18,16 +18,18 @@
 local ReturnKey = {}
 
 -- What the host's looks found. `phone`: whether the last look listed a client
--- that can be a phone (nil before the first answer); `at`: when that look
--- started (tern.now() ms); `look`: the host's way to look now (nil in a VM
--- without one); `asked`: when ReturnKey.check or ReturnKey.watch last asked;
+-- that can be a phone (nil before the first answer and after a look that
+-- failed: the size guess stands then); `at`: when that look started
+-- (tern.now() ms); `look`: the host's way to look now, false when a look is
+-- under way (nil in a VM without one); `asked`: when ReturnKey.check or
+-- ReturnKey.watch last started a look;
 -- `small`: the rosters' `ui` tables whose pane has a phone's size
 -- (Contracts.note_size); `changed`: runs when a look changes the Return key
 -- of such a pane, so its roster draws the new hints before the next key.
 local clients: {
 	phone: boolean?,
 	at: number,
-	look: (() -> ())?,
+	look: (() -> boolean)?,
 	asked: number,
 	small: { [any]: boolean },
 	changed: (() -> ())?,
@@ -75,11 +77,11 @@ function ReturnKey.phone_attached(info: any): boolean?
 	return false
 end
 
--- Notes what a look that started at `at` found (ReturnKey.phone_attached),
--- and runs `changed` when it changes the Return key of a pane with a phone's
--- size.
+-- Notes what a look that started at `at` found (ReturnKey.phone_attached; nil
+-- when the look failed), and runs `changed` when it changes the Return key of
+-- a pane with a phone's size.
 function ReturnKey.note(attached: boolean?, at: number)
-	if attached == nil or at < clients.at then
+	if at < clients.at then
 		return
 	end
 	local before: { [any]: boolean } = {}
@@ -114,19 +116,20 @@ end
 -- a second, so a Mac left with a phone's size sends from its next keys on,
 -- and a phone that came back counts as touch by the time it types.
 function ReturnKey.check(now: number)
-	if clients.look ~= nil and now - clients.asked >= ASK_MS then
+	if clients.look ~= nil and now - clients.asked >= ASK_MS and clients.look() then
 		clients.asked = now
-		clients.look()
 	end
 end
 
 -- The host's timer: while a pane has a phone's size and no look has found a
 -- phone, look every two seconds, so a phone that comes back with the size it
--- left (no resize, no key yet) counts as touch within about two seconds.
+-- left (no resize, no key yet) counts as touch within about two seconds. A
+-- look under way holds the next one back; `asked` stays, so the next tick
+-- tries again.
 function ReturnKey.watch(now: number)
-	if clients.phone ~= true and next(clients.small) ~= nil and clients.look ~= nil and now - clients.asked >= WATCH_MS then
+	if clients.phone ~= true and next(clients.small) ~= nil and clients.look ~= nil
+		and now - clients.asked >= WATCH_MS and clients.look() then
 		clients.asked = now
-		clients.look()
 	end
 end
 

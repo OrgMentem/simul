@@ -12,8 +12,9 @@
   client that can be a phone (the iOS app, or a web client). Simul looks
   every ten seconds, every two seconds while a pane has a phone's size and
   no phone was found, and at most once a second while keys or taps come at
-  a phone's size (lib/return_key.luau). A look that changes the Return key
-  redraws the card, so the key hint matches what ⏎ does. The phone layouts
+  a phone's size (lib/return_key.luau). A look that fails leaves the size
+  guess. A look that changes the Return key redraws the card, so the key
+  hint matches what ⏎ does. The phone layouts
   still follow the pane's size. When the phone comes back with the size it
   left, Return on the phone can send for about two seconds. Tests:
   `tests/return_key.test.luau`. Checked in a fixture sandbox in a 160 × 22

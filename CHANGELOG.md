@@ -10,7 +10,7 @@
   **Auto** guess took the Mac for the phone and added a line. For the Return
   key, a phone's size now counts as touch only while `tern inspect` lists a
   client that can be a phone (the iOS app, or a web client). Simul looks
-  every ten seconds, every two seconds while a pane has a phone's size and
+  every ten seconds, every 1.5 seconds while a pane has a phone's size and
   no phone was found, and at most once a second while keys or taps come at
   a phone's size (lib/return_key.luau). A look that fails leaves the size
   guess. A look that changes the Return key redraws the card, so the key

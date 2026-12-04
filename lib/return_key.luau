@@ -11,7 +11,7 @@
 -- key (ReturnKey.key_touch) a phone's size counts as touch only until a
 -- `tern inspect` that started after the pane took that size lists no client
 -- that can be a phone. The host looks every ten seconds (host.luau
--- `run_inspect`), every two seconds while a pane has a phone's size and no
+-- `run_inspect`), every 1.5 seconds while a pane has a phone's size and no
 -- phone was found (ReturnKey.watch: a phone that comes back with the same
 -- size sends no resize), and at most once a second while keys or taps come
 -- at a phone's size (ReturnKey.check).
@@ -46,7 +46,7 @@ ReturnKey.clients = clients
 -- ReturnKey.check asks for a look at most this often (ms).
 local ASK_MS = 1000
 -- ReturnKey.watch asks for a look at most this often (ms).
-local WATCH_MS = 2000
+local WATCH_MS = 1500
 
 function ReturnKey.touch(cols: number, rows: number): boolean
 	return cols < 65 or rows < 25
@@ -121,9 +121,10 @@ function ReturnKey.check(now: number)
 	end
 end
 
--- The host's timer: while a pane has a phone's size and no look has found a
--- phone, look every two seconds, so a phone that comes back with the size it
--- left (no resize, no key yet) counts as touch within about two seconds. A
+-- The host's timer (every half second): while a pane has a phone's size and
+-- no look has found a phone, look every 1.5 seconds, so a phone that comes
+-- back with the size it left (no resize, no key yet) counts as touch within
+-- about two seconds, whatever look a key started in between. A
 -- look under way holds the next one back; `asked` stays, so the next tick
 -- tries again.
 function ReturnKey.watch(now: number)

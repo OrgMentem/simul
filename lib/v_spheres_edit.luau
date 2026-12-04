@@ -564,7 +564,7 @@ function V.layer(st, ctx)
 end
 
 local TOUR = {
-	{ "sph-kit", "Spheres", "A sphere groups projects and sets what new agents get. Select the pencil to edit it." },
+	{ "sph-kit", "Spheres", "A sphere groups projects and sets what new agents get. Select the pencil to edit it. Drag its header to sort. To move a sphere far, fold the spheres first." },
 	{ "sph-wand", "How auto-add works", "An auto-add uses a folder, Git remote, or marker file. Select its chip to see which projects match." },
 	{ "is-suggest", "Suggestions", "A dashed chip marks a suggested auto-add. Select it to see which projects would move." },
 	{ "sph-strip", "Place projects by hand", "Pick projects and choose a sphere, or drag them there. Pick them again and choose Auto to use the auto-adds." },

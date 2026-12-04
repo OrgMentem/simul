@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.336.1
+
+- **The Edit spheres tour tells you how to sort spheres.** Its first
+  step now adds: "Drag its header to sort. To move a sphere far, fold the
+  spheres first." A sphere header shows no grip, so the tour is the one
+  place in Simul that says it can be dragged. Checked in a fixture
+  sandbox: the tour card fits at wide, narrow, phone and phone on its
+  side.
+
 ## Changes in 0.336.0
 
 - **The sphere sheet no longer moves the sphere** (user, 2026-12-04: "i

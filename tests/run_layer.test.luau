@@ -176,40 +176,110 @@ do
 	RunLayer.fixture = nil
 end
 
--- Open: the address where the server's redirects lead on this Mac
--- (0.331.3). The iPhone loads a host's localhost page through Tern's link
--- and shows a blank page where a redirect starts (zensical: `/` → `/simul/`).
+-- A run's address: it shows once its page loads on this Mac, where the
+-- redirects lead (zensical prints it while its site is still a 404 and
+-- answers `/` with `302 → /simul/`; the iPhone keeps a 404 or a redirect as
+-- a blank page). A site server whose address already answers is not started
+-- again: a second `zensical serve` empties the first one's site.
 
 do
+	local function res(status: number, stdout: string): any return { status = status, stdout = stdout, stderr = "", timed_out = false } end
+	local function said(found: string, r: any?): string
+		local kind, url = Runs.answer(found, r)
+		return kind .. " " .. tostring(url)
+	end
+	local found = "http://localhost:8000"
+	check("answer: a page after a local redirect is ready there", said(found, res(0, "200 http://localhost:8000/simul/")) == "ready http://localhost:8000/simul/")
+	check("answer: a 404 (a site still building) is an error", said(found, res(0, "404 http://localhost:8000/simul/")) == "error nil")
+	check("answer: no answer (curl exit 7) or no curl is none", said(found, res(7, "000 http://localhost:8000/")) == "none nil" and said(found, nil) == "none nil")
+	check("answer: a redirect off this machine keeps the run's own address", said(found, res(0, "200 https://example.com/login")) == "ready http://localhost:8000")
+
+	check("serve_addr: zensical serve takes localhost:8000", Runs.serve_addr("zensical serve", nil) == "http://localhost:8000/")
+	check("serve_addr: -a and --dev-addr name the address", Runs.serve_addr("mkdocs serve -a 127.0.0.1:9000", nil) == "http://127.0.0.1:9000/"
+		and Runs.serve_addr("uvx zensical serve --dev-addr=localhost:8001", nil) == "http://localhost:8001/"
+		and Runs.serve_addr("zensical serve --dev-addr 'localhost:8100'", nil) == "http://localhost:8100/")
+	check("taken: a refused connection or no curl leaves the port free; a slow redirect does not",
+		not Runs.taken(res(7, "000 x")) and not Runs.taken(nil) and Runs.taken(res(28, "302 x")) and Runs.taken(res(0, "200 x")))
+	check("serve_addr: dev_addr in mkdocs.yml or zensical.toml", Runs.serve_addr("mkdocs serve", "site_name: x\ndev_addr: '127.0.0.1:8100'\n") == "http://127.0.0.1:8100/"
+		and Runs.serve_addr("zensical serve", "[project]\ndev_addr = \"localhost:8200\"\n") == "http://localhost:8200/")
+	check("serve_addr: other commands have none", Runs.serve_addr("npm run dev", nil) == nil and Runs.serve_addr("zensical build", nil) == nil)
+
 	local C = require("../lib/contracts")
 	local store: { [string]: any } = {}
 	store[C.runs_key("main")] = { rev = 1, runs = {
-		{ id = "7-docs", cwd = "/p", key = "docs", label = "docs", cmd = "zensical serve", pane = 7, started = 1, status = "running", url = "http://localhost:8000" },
+		{ id = "7-docs", cwd = "/p", key = "docs", label = "docs", cmd = "zensical serve", pane = 7, started = 1, status = "running" },
 	} }
-	local answer: any, argv: { string }? = nil, nil
+	local answers: { any } = {}
+	local calls: { { string } } = {}
+	local clock = 0
 	local api = {
 		kv = { get = function(k: string): any return store[k] end, set = function(k: string, v: any) store[k] = v end },
 		log = { warn = function(...) end },
+		now = function(): number return clock end,
+		chrome = { refresh = function() end },
+		fs = { exists = function(_p: string): boolean return true end, read = function(_p: string, _n: number): string? return nil end },
 		process = { run = function(a: { string }, _opts: any, cb: (any, any) -> ())
+			table.insert(calls, a)
+			local answer = table.remove(answers, 1)
 			if answer == "raise" then error("no curl") end
-			argv = a
 			cb(answer, nil)
 		end },
 	}
-	local opened: { string } = {}
-	local cx = { window_key = function() return "main" end, open = function(_self: any, url: string, where: string) table.insert(opened, url .. " " .. where) end }
+	local opened, toasts, tabs, typed = {} :: { string }, {} :: { string }, 0, {} :: { string }
+	local docs_line = "builtin cd -q -- '/p' && {\nzensical serve\n}"
+	local cx: any = {
+		window_key = function() return "main" end,
+		open = function(_self: any, url: string, where: string) table.insert(opened, url .. " " .. where) end,
+		toast = function(_self: any, level: string, text: string) table.insert(toasts, level .. ": " .. text) end,
+		run = function(_self: any, _pane: number, text: string) table.insert(typed, text) end,
+		layout = {
+			new_tab = function(_self: any) tabs += 1; return 20 + tabs end,
+			park = function() end,
+		},
+		session = {
+			pane = function(_self: any, pane: number): any
+				return { program = "zsh", parked = true, running = if pane == 7 then { line = docs_line } else nil }
+			end,
+			read = function(_self: any, _pane: number): any
+				return { lines = { "Serving /p/site on http://localhost:8000", "Build started" } }
+			end,
+		},
+	}
 	getfenv(Runs.act).tern = api
-	local function open(a: any): string?
-		answer, argv = a, nil
-		table.clear(opened)
-		Runs.act(cx, { op = "open", run = "7-docs" })
-		return if #opened == 1 then opened[1] else nil
+	local function run_url(): string?
+		for _, r in store[C.runs_key("main")].runs do if r.id == "7-docs" then return r.url end end
+		return nil
 	end
-	check("open: the page a local redirect leads to", open({ status = 0, stdout = "http://localhost:8000/simul/", stderr = "", timed_out = false }) == "http://localhost:8000/simul/ beside"
-		and argv ~= nil and argv[#argv] == "http://localhost:8000", tostring(opened[1]))
-	check("open: curl failed (a server still starting): the run's own address", open({ status = 28, stdout = "http://localhost:8000/", stderr = "", timed_out = false }) == "http://localhost:8000 beside", tostring(opened[1]))
-	check("open: a redirect off this machine: the run's own address", open({ status = 0, stdout = "https://example.com/login", stderr = "", timed_out = false }) == "http://localhost:8000 beside", tostring(opened[1]))
-	check("open: no curl: the run's own address", open("raise") == "http://localhost:8000 beside", tostring(opened[1]))
+	local function tick(answer: any)
+		table.insert(answers, answer)
+		clock += 2000
+		Runs.tick(cx)
+	end
+	tick(res(0, "404 http://localhost:8000/simul/"))
+	check("address: a 404 while the site builds shows no address and no Open", run_url() == nil and #calls == 1
+		and calls[1][#calls[1]] == "http://localhost:8000", tostring(run_url()))
+	tick(res(0, "200 http://localhost:8000/simul/"))
+	check("address: once the page loads, the address is where the redirects lead", run_url() == "http://localhost:8000/simul/", tostring(run_url()))
+	Runs.act(cx, { op = "open", run = "7-docs" })
+	check("open: opens that address beside Simul", opened[1] == "http://localhost:8000/simul/ beside" and #calls == 2, tostring(opened[1]))
+
+	-- Run docs while the address answers: open it, start nothing.
+	table.clear(opened)
+	local p = { op = "run", cwd = "/q", key = "docs", label = "docs", cmd = "zensical serve" }
+	answers = { res(0, "200 http://localhost:8000/simul/") }
+	check("start: a site server whose address answers is not started again; Simul opens it",
+		Runs.act(cx, p) == true and tabs == 0 and opened[1] == "http://localhost:8000/simul/ beside" and #toasts == 1, tostring(opened[1]) .. " tabs " .. tabs)
+	answers = { res(0, "404 http://localhost:8000/simul/") }
+	check("start: an address that answers with a 404 is a server too", Runs.act(cx, p) == true and tabs == 0, "tabs " .. tabs)
+	answers = { res(28, "302 http://localhost:8000/simul") }
+	check("start: a server whose redirect times out is a server too", Runs.act(cx, p) == true and tabs == 0, "tabs " .. tabs)
+	answers = { res(7, "000 http://localhost:8000/") }
+	check("start: with no answer the run starts", Runs.act(cx, p) == true and tabs == 1 and string.find(typed[#typed], "zensical serve", 1, true) ~= nil, "tabs " .. tabs)
+	answers = { "raise" }
+	check("start: with no curl the run starts", Runs.act(cx, { op = "run", cwd = "/r", key = "docs", label = "docs", cmd = "zensical serve" }) == true and tabs == 2, "tabs " .. tabs)
+	local before = #calls
+	check("start: other commands start without a check", Runs.act(cx, { op = "run", cwd = "/r", key = "npm:dev", label = "dev", cmd = "npm run dev" }) == true
+		and tabs == 3 and #calls == before, "tabs " .. tabs)
 	getfenv(Runs.act).tern = nil
 end
 

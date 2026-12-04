@@ -80,6 +80,12 @@ for commands that stopped or ended successfully.
 - Choose **Open** on a run with a local address to open it in Tern, on the
   Mac or on the phone. Simul opens the page that the server sends you to.
   For example, `zensical serve` sends `/` to `/simul/`.
+- A run shows its address and **Open** only when its page loads. A docs
+  server shows its address before it finishes the site. Until then, its
+  pages show "404".
+- If the docs already run at their address, **Run docs** opens them and
+  does not start a second server. A second server would empty the site of
+  the first one.
 - On the phone, a link in the page that the server redirects can show a
   blank page. Type the address that the Mac shows into the address field.
 - Choose **Log** to show a run's terminal. Choose **Hide** to put it back in the deck.

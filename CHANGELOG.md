@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.336.3
+
+- **The tour shows the fold control's icon.** The first step of the Edit
+  spheres tour now ends "first fold the spheres with ⌄", with the same
+  chevron icon that sits beside each sphere's name, so you know which
+  control folds. The word stays "fold", as in the control's own title
+  (**Fold acme**) and the guides. Checked in a fixture sandbox at wide
+  dark and light, phone and phone on its side.
+
 ## Changes in 0.336.2
 
 - **An ask card shows the text before a field outside a fieldset** (user,

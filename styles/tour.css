@@ -32,6 +32,7 @@
 .ar-tour-title { flex: 1; color: var(--t1); font-size: 16px; font-weight: 650; }
 .ar-tour-b { display: block; margin: 8px 0 14px; }
 .ar-tour-b .kbds { display: inline-flex; margin: 0 2px; vertical-align: middle; }
+.ar-tour-ic { display: inline-flex; margin: 0 -2px 0 1px; vertical-align: -2px; color: var(--t1); }
 .ar-tour-dots { display: flex; flex: 1; gap: 5px; }
 .ar-tour-dots > * { width: 5px; height: 5px; border-radius: 3px; background: var(--l3); }
 .ar-tour-dots > .is-on { width: 16px; background: var(--accent); }

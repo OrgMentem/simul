@@ -9,7 +9,7 @@ If an agent still shows an older omp after an update, open the restart sheet. It
 On the Mac, Linux and Windows:
 
 1. In **Agents**, press `r` with no **not drawn** card selected. The sheet opens on **Restart**.
-2. Check the list. Each line shows the current and target versions if Simul knows both. Otherwise it shows **Older omp**.
+2. Check the list. The target version shows once, above the list. Each line shows the agent's current version if Simul knows it. Otherwise it shows **Older omp**.
 3. Press Enter to confirm. Simul checks which listed agents can still restart.
 
 Press Tab, ← or → to switch to **Cancel**. Escape or a click outside cancels.

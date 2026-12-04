@@ -1,5 +1,14 @@
 # Simul changelog
 
+## Changes in 0.336.7
+
+- **The restart review is quieter.** The target omp version shows once,
+  above the list, as "Target: omp X". Each line shows only the agent's
+  current version ("omp 18.18.2", was "omp 18.18.2 → 18.18.3"), so the
+  title gets more width. Idle lines lose their lamp: every line there was
+  idle. A line for an agent Tern no longer draws keeps its lamp when it
+  works or waits.
+
 ## Changes in 0.336.6
 
 - **The phone tour's Find step shows the search icon.** It said "Tap

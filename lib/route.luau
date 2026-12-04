@@ -60,7 +60,7 @@ export type Form = { cwd: string, prompt: any, fresh: Fresh? }
 --             saw it (its window and session file go with the action)
 -- A restart target. `undrawn`: Tern no longer draws it, and it restarts in any
 -- live state (its sheet says what stops with it).
-export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string, undrawn: boolean? }
+export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string, latest: string?, undrawn: boolean? }
 export type Extra = {
 	page: number?,
 	field: string?,
@@ -263,6 +263,7 @@ local function target_of(agent: C.Agent): Target
 		title = agent.title,
 		project = agent.project,
 		versions = Route.versions(agent),
+		latest = if agent.omp ~= nil then agent.omp.latest else nil,
 		undrawn = if agent.undrawn == true then true else nil,
 	}
 end
@@ -288,11 +289,11 @@ function Route.targets(list: C.List?, pane: number?): { Target }
 	return out
 end
 
--- An agent's omp versions as the restart review shows them; for one Tern no
--- longer draws, that first.
+-- An agent's current omp version as the restart review shows it (the target
+-- version shows once, above the rows); for one Tern no longer draws, that first.
 function Route.versions(agent: C.Agent): string
 	local omp = agent.omp
-	local versions = if omp ~= nil and omp.version ~= nil and omp.latest ~= nil then "omp " .. omp.version .. " → " .. omp.latest else "Older omp"
+	local versions = if omp ~= nil and omp.version ~= nil then "omp " .. omp.version else "Older omp"
 	if agent.undrawn == true then
 		return if omp ~= nil and omp.outdated then "not drawn · " .. versions else "not drawn"
 	end

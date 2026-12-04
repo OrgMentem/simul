@@ -562,14 +562,21 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		table.insert(body, U.text("ar-sheet-p", "No idle agents run an older omp right now", "none"))
 	end
 	local undrawn = false
+	local latest = if #targets > 0 then targets[1].latest else nil
+	if latest ~= nil then
+		table.insert(body, U.text("ar-sheet-p", "Target: omp " .. latest, "latest"))
+	end
 	for i, target in targets do
 		undrawn = undrawn or target.undrawn == true
-		table.insert(body, U.div("ar-sheet-agent", {
-			-- An older omp's targets are idle; one Tern no longer draws may work or wait.
-			U.lamp(if target.undrawn == true then target.identity.state else "idle"),
-			U.text("ar-sheet-agent-t", target.title),
-			U.text("ar-faint", target.versions),
-		}, "row-" .. i))
+		local row: { any } = {}
+		-- An older omp's targets are idle and need no lamp; one Tern no longer
+		-- draws may work or wait, and its lamp says so.
+		if target.undrawn == true and target.identity.state ~= "idle" then
+			table.insert(row, U.lamp(target.identity.state))
+		end
+		table.insert(row, U.text("ar-sheet-agent-t", target.title))
+		table.insert(row, U.text("ar-faint", target.versions))
+		table.insert(body, U.div("ar-sheet-agent", row, "row-" .. i))
 		local stops = stops_with(target)
 		if stops ~= nil then
 			table.insert(body, U.text("ar-sheet-p", stops, "stops-" .. i))

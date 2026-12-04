@@ -432,7 +432,7 @@ local function read_omp(v: any): C.Omp?
 	if outdated == nil then
 		return nil
 	end
-	return { version = str(t.version), latest = str(t.latest), outdated = outdated }
+	return { version = str(t.version), latest = str(t.latest), outdated = outdated, restartable = bool(t.restartable) }
 end
 
 local function read_agent(v: any): C.Agent?

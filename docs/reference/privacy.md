@@ -49,7 +49,13 @@ Turn off [**Check for updates**](../guide/settings.md#alerts) to stop the daily 
 Once a day, and when you choose **Check now**, Simul asks GitHub for the version tags of the public Simul repository.
 It sends one anonymous Git request with no credentials, no settings and no data about you or your agents.
 GitHub can see your network address, as for any download.
-**Update** downloads the new release from the same repository. Simul never updates without your choice.
+
+Only when a new version exists, Simul sends an anonymous HTTPS GET to `raw.githubusercontent.com` for that version's public changelog.
+GitHub sees the version Simul asks for, your network address and the time of the request.
+Simul sends no credentials and no data about you or your agents.
+
+**Update** downloads the release from the same public repository.
+If you turn on **Install patches automatically**, Simul can also download and install patches without asking each time.
 
 ## Local files
 

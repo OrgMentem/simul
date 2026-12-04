@@ -153,6 +153,8 @@ See [the phone settings](settings.md#phone).
 
 Look below the cards for notices such as **Busy, try again**. For when you can tap outside a sheet to close it, see [Known limits](../reference/limits.md#phone-layout-and-motion).
 
+When you use the Mac's Simul from your iPhone, **Settings › Alerts › Updates** shows the Mac's copy. Choose **Update** there to update the Mac's copy. The Mac does the work. To update the iPhone's own copy, use [Files](../install.md#update-or-remove-simul).
+
 ## On its side
 
 Turn the phone sideways to give the open lane more room. Scroll inside an open card to read it. Its reply field stays in reach when the header scrolls out of view.

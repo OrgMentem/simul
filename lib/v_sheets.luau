@@ -64,6 +64,7 @@ Sheets.SETTINGS = {
 	{ name = "snooze_alert", label = "Snooze alert", hint = "Wakes snoozed cards this long before their cache goes cold", default = "5", page = 1 },
 	{ name = "snooze_return", label = "Dismissed cards", hint = "Return puts dismissed cards back in Needs you at the snooze alert", default = "stay", page = 1 },
 	{ name = "update_check", label = "Check for updates", hint = "Asks GitHub once a day for the newest Simul version; sends no data about you", default = true, page = 1, head = "Updates" },
+	{ name = "update_auto", label = "Install patches automatically", hint = "Installs newer patch versions when update checks are on", default = false, page = 1 },
 	{ name = "palette", label = "Palette", hint = "Changes the colours of the lane rail, reason pills and project icons", default = "signal", page = 3 },
 	{ name = "active_card", label = "Active card", hint = "Outlines the card with the keys or dims the other cards", default = "ring", page = 3, of = "Desktop" },
 	{ name = "active_card_phone", label = "Active card on phone", hint = "Sets how the card with the keys stands out on the phone", default = "spot", page = 3, of = "Phone", joined = true },
@@ -119,9 +120,10 @@ function Sheets.dragged(ev: any): (string?, string?)
 end
 
 -- The settings rows' layout: each row's setting and tab, in row order. An
--- open sheet saved under another layout does not come back
--- (lib/view_state.luau): its row number would name another setting, maybe
--- on another tab (0.244.0 moved rows between tabs and kept their count).
+-- open Settings sheet saved under another layout still comes back
+-- (lib/view_state.luau): it follows the selected setting by name, not by row
+-- number, and drops numbered edits, whose row may now name another setting
+-- (0.244.0 moved rows between tabs and kept their count).
 function Sheets.layout(): string
 	local parts: { string } = {}
 	for _, field in Sheets.SETTINGS do
@@ -393,13 +395,13 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			else
 				if field.head ~= nil then table.insert(body, group(field.head)) end
 				table.insert(body, setting_row(ctx, sheet, i, field))
-				if field.name == "update_check" and ctx.update ~= nil then
+				if field.name == "update_auto" and ctx.update ~= nil then
 					-- What the last check found, and Update (lib/update.luau).
 					local sessions: { string } = {}
 					for _, agent in (if ctx.list ~= nil then ctx.list.agents else {}) :: { C.Agent } do
 						if agent.omp ~= nil and agent.state ~= "exited" and agent.state ~= "parked" then table.insert(sessions, agent.title) end
 					end
-					table.insert(body, require("./update").settings_row(ctx.update, sessions))
+					table.insert(body, require("./update").settings_row(ctx.update, sessions, ctx.now))
 				end
 			end
 		end
@@ -555,6 +557,7 @@ end
 -- Tern no longer draws (its card's restart).
 local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
+	local feed = extra.restart_reason == "feed"
 	local targets = extra.targets or {}
 	local one = sheet.pane ~= nil
 	local body: { any } = {}
@@ -569,11 +572,11 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		end
 		table.insert(body, U.text("ar-sheet-p", not_now(agent), "none"))
 	elseif #targets == 0 then
-		table.insert(body, U.text("ar-sheet-p", "No idle agents run an older omp right now", "none"))
+		table.insert(body, U.text("ar-sheet-p", if feed then "No omp agents can restart in this window right now" else "No idle agents run an older omp right now", "none"))
 	end
 	local undrawn = false
 	local latest = if #targets > 0 then targets[1].latest else nil
-	if latest ~= nil then
+	if latest ~= nil and not feed then
 		table.insert(body, U.text("ar-sheet-p", "Target: omp " .. latest, "latest"))
 	end
 	for i, target in targets do
@@ -592,11 +595,18 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			table.insert(body, U.text("ar-sheet-p", stops, "stops-" .. i))
 		end
 	end
-	local title = if one
+	local elsewhere = extra.restart_elsewhere or 0
+	if feed and elsewhere > 0 then
+		local where = if elsewhere == 1 then "another window: restart it from there" else "other windows: restart them from there"
+		table.insert(body, U.text("ar-sheet-p", string.format("%d more in %s", elsewhere, where), "elsewhere"))
+	end
+	local title = if feed then "Restart for the new Simul feed"
+		elseif one
 		then (if #targets > 0 then "Restart this agent?" else "Restart this agent")
 		elseif #targets == 0 then "Restart idle agents"
 		else string.format("Restart %d idle agent%s?", #targets, if #targets == 1 then "" else "s")
-	local note = if one and undrawn
+	local note = if feed then "Each listed agent resumes its session and loads the new Simul feed"
+		elseif one and undrawn
 		then "Tern stopped drawing it: it resumes its session in its pane, on the newest omp, and Tern draws it again"
 		elseif one then "It resumes its session in its pane, on the newest omp"
 		else "Each agent resumes its session in its pane; working and waiting agents stay unchanged"

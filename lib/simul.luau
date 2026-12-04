@@ -1179,6 +1179,8 @@ export type Settings = {
 	ask_marks: boolean,
 	-- The daily update check (lib/update.luau); on by default.
 	update_check: boolean,
+	-- Installs patch releases when update checks are on; off by default.
+	update_auto: boolean,
 	return_key: string?,
 	-- The model or omp role the classifier asks, or `off` for the phrase rules
 	-- alone (Contracts.CHOICES); the host half reads it for each finished turn.
@@ -1221,7 +1223,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000" }
+	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1255,6 +1257,9 @@ function simul.settings(raw: any): Settings
 	if type(raw.update_check) == "boolean" then
 		out.update_check = raw.update_check
 	end
+	if type(raw.update_auto) == "boolean" then
+		out.update_auto = raw.update_auto
+	end
 	if type(raw.bar_hide) == "boolean" then
 		out.bar_hide = raw.bar_hide
 	end
@@ -1283,6 +1288,8 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.ask_marks = not settings.ask_marks
 	elseif name == "update_check" then
 		out.update_check = not settings.update_check
+	elseif name == "update_auto" then
+		out.update_auto = not settings.update_auto
 	elseif name == "bar_hide" then
 		out.bar_hide = not settings.bar_hide
 	elseif name == "follow_focus" then
@@ -2564,6 +2571,19 @@ function simul.restart_blocker(agent: Agent): string?
 		return "its folder or session file name has a control character, which cannot be typed into a shell"
 	end
 	return nil
+end
+
+-- A feed update can restart idle agents on any omp version.
+function simul.restart_refusal(agent: Agent, reason: "feed"?): string?
+	local blocker = simul.restart_blocker(agent)
+	if blocker == nil then
+		if reason == "feed" and agent.state ~= "idle" then
+			return "it is busy"
+		elseif reason ~= "feed" and agent.undrawn ~= true and not simul.outdated(agent) then
+			return "it runs the newest omp"
+		end
+	end
+	return blocker
 end
 
 -- The agents that run an older omp (`outdated`), and those of them that can be

@@ -87,6 +87,8 @@ export type Extra = {
 	identity: C.Identity?,
 	title: string?,
 	targets: { Target }?,
+	restart_reason: "feed"?,
+	restart_elsewhere: number?,
 	pending: string?,
 	error: string?,
 	error_at: number?, -- epoch s the start failed, for the failed glyph's one shake (never saved)
@@ -293,6 +295,25 @@ function Route.targets(list: C.List?, pane: number?): { Target }
 		end
 	end
 	return out
+end
+
+-- Count idle restart targets from other windows in a merged roster, but
+-- only send targets from this window.
+function Route.feed_targets(list: C.List?): ({ Target }, number)
+	local out: { Target } = {}
+	local elsewhere = 0
+	if list ~= nil then
+		for _, agent in list.agents do
+			if agent.state == "idle" and agent.omp ~= nil and agent.omp.restartable == true then
+				if agent.window == nil or agent.window == list.window then
+					table.insert(out, target_of(agent))
+				else
+					elsewhere += 1
+				end
+			end
+		end
+	end
+	return out, elsewhere
 end
 
 -- An agent's current omp version as the restart review shows it (the target
@@ -1224,7 +1245,7 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		if #targets == 0 then
 			return nil
 		end
-		return { act = "restart", payload = { targets = targets } }
+		return { act = "restart", payload = { targets = targets, reason = extra.restart_reason } }
 	elseif sheet.kind == "new" then
 		local form = extra.form
 		-- A start in flight is not asked for twice.

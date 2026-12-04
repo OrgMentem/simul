@@ -38,6 +38,34 @@ local function forget(api, pane, key)
 	end
 end
 
+-- Keep the lock in the shell while the window reads the same live agent
+-- state it checked when the user confirmed the feed restart.
+local function run_feed(api, argv, pane, read_agent, done)
+	table.insert(argv, 5, "--check-idle")
+	local child, timer
+	local timed_out, stdout = false, ""
+	child = api.process.spawn(argv, {
+		stdout = function(line, cx)
+			if line ~= "check-idle" then
+				stdout = line
+				return
+			end
+			local ok, agent = false, nil
+			if cx then ok, agent = pcall(read_agent, cx, pane) end
+			child:write(if not ok or not agent then "unknown\n" elseif agent.state == "idle" then "idle\n" else "busy\n")
+			child:close_stdin()
+		end,
+		exit = function(result, cx)
+			timer:cancel()
+			done({ status = result.status, timed_out = timed_out, stdout = stdout, stderr = result.stderr }, cx)
+		end,
+	})
+	timer = api.timer(TIMEOUT_MS, function()
+		timed_out = true
+		child:kill("kill")
+	end)
+end
+
 function Restart.normal(cx, targets, opts)
 	local api = opts.api or tern
 	local done, failed, pending, latest = {}, {}, 0, nil
@@ -97,7 +125,11 @@ function Restart.normal(cx, targets, opts)
 			finish(next_cx)
 		end
 		local started, err = pcall(function()
-			api.process.run(argv, { timeout_ms = TIMEOUT_MS }, result_of)
+			if opts.read_agent then
+				run_feed(api, argv, pane, opts.read_agent, result_of)
+			else
+				api.process.run(argv, { timeout_ms = TIMEOUT_MS }, result_of)
+			end
 		end)
 		if not started then
 			pending -= 1
@@ -183,6 +215,7 @@ end
 -- where to resume it.
 Restart.SHELL = [==[
 PATH=/usr/bin:/bin
+check_idle=; if [ "$1" = --check-idle ]; then check_idle=1; shift; fi
 cli=$1; pane=$2; pid=$3; file=$4; line=$5
 [ -f "$file" ] || { echo "its session file is gone" >&2; exit 2; }
 fg=$("$cli" process "$pane" --json 2>/dev/null | tr -d '\n ')
@@ -190,6 +223,15 @@ case $fg in
   *"\"foreground\":{\"pid\":$pid,"*) ;;
   *) echo "omp is no longer the pane's foreground program" >&2; exit 3 ;;
 esac
+if [ -n "$check_idle" ]; then
+  printf '%s\n' check-idle
+  read -r state || state=
+  case $state in
+    idle) ;;
+    busy) echo "it started working" >&2; exit 13 ;;
+    *) echo "Simul cannot check whether it is still idle" >&2; exit 13 ;;
+  esac
+fi
 kill -TERM "$pid" 2>/dev/null || { echo "cannot stop omp" >&2; exit 4; }
 i=0
 while kill -0 "$pid" 2>/dev/null; do
@@ -225,6 +267,7 @@ done
 Restart.DIRECT = [==[
 PATH=/usr/bin:/bin
 umask 077
+check_idle=; if [ "$1" = --check-idle ]; then check_idle=1; shift; fi
 cli=$1; pane=$2; pid=$3; file=$4; cwd=$5; shift 5
 [ -f "$file" ] || { echo "its session file is gone" >&2; exit 2; }
 fg=$("$cli" process "$pane" --json 2>/dev/null | tr -d '\n ')
@@ -249,6 +292,16 @@ case $? in
 esac
 "$cli" process "$pane" --json 2>/dev/null | tr -d '\n ' | grep -q "\"foreground\":{\"pid\":$pid," || { echo "omp is no longer the pane's foreground program; omp still runs" >&2; exit 3; }
 "$cli" keep-open "$pane" on >/dev/null 2>&1 || { echo "cannot keep its pane open" >&2; exit 8; }
+if [ -n "$check_idle" ]; then
+  printf '%s\n' check-idle
+  read -r state || state=
+  if [ "$state" != idle ]; then
+    "$cli" keep-open "$pane" off >/dev/null 2>&1
+    if [ "$state" = busy ]; then echo "it started working" >&2
+    else echo "Simul cannot check whether it is still idle" >&2; fi
+    exit 13
+  fi
+fi
 kill -TERM "$pid" 2>/dev/null || { "$cli" keep-open "$pane" off >/dev/null 2>&1; echo "cannot stop omp" >&2; exit 4; }
 i=0
 while kill -0 "$pid" 2>/dev/null; do

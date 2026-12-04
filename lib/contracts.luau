@@ -1056,7 +1056,7 @@ export type Ledger = { schema: number, panes: { [string]: { Edge } } }
 -- place in the needs-you queue, its first such member's (Links.crews).
 export type Crew = { root: number, members: { number }, edges: { Edge }, lane: Lane, needs: { number }, queue: number? }
 
-export type Omp = { version: string?, latest: string?, outdated: boolean }
+export type Omp = { version: string?, latest: string?, outdated: boolean, restartable: boolean? }
 
 -- What the block saw; the window checks it again right before an action.
 export type Identity = { pane: number, cwd: string, session: number?, state: State, since: number }
@@ -1757,6 +1757,8 @@ export type Settings = {
 	-- Asks the public repository once a day for a newer version
 	-- (lib/update.luau). On by default.
 	update_check: boolean?,
+	-- Installs patch releases when update checks are on. Off by default.
+	update_auto: boolean?,
 	return_key: string?,
 	-- The omp role (`@smol`, the default: CLASSIFY.model) or model selector
 	-- the classifier asks, or `off`: phrase rules only (Contracts.read_model,

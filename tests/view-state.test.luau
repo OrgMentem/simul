@@ -79,12 +79,18 @@ do
 	local old_save = ui()
 	V.restore(raw, old_save, 20)
 	check("a settings sheet saved with other rows, or before rows were kept, is not restored (its row would name another setting or slot)", after_row.sheet == nil and old_save.sheet == nil)
-	-- 0.244.0 moved rows between tabs and kept their count: a sheet saved
-	-- under the old layout (a count) is not restored under the new one.
-	local layout = require("../lib/v_sheets").layout()
+	local sheets = require("../lib/v_sheets")
+	local layout = sheets.layout()
 	local _, upgraded = restored(moved, 16, layout)
 	local _, same = restored(moved, layout, layout)
-	check("a settings sheet saved under another layout (rows moved between tabs) is not restored; the same layout is", upgraded.sheet == nil and same.sheet ~= nil and same.sheet.sel == 19)
+	check("an older layout opens the saved tab without applying its numbered edit",
+		upgraded.sheet.page == sheets.REPLIES and sheets.SETTINGS[upgraded.sheet.sel].page == sheets.REPLIES
+		and upgraded.sheet.edit == nil and upgraded.sheet.field == nil)
+	check("an unchanged layout keeps the selected row", same.sheet.sel == 19)
+	local updates = ui()
+	updates.sheet = { kind = "settings", sel = 2, page = 1 }
+	local _, after_move = restored(updates, "sound:1,update_check:1", "update_check:3,sound:1")
+	check("Updates follows its setting name when a new release moves the row or tab", after_move.sheet.sel == 1 and after_move.sheet.page == 3)
 	local slot_edit = ui()
 	slot_edit.sheet = { kind = "settings", sel = 19, page = 2, field = "quick", part = "label", edit = { label = { text = "continue", cursor = 3 }, prompt = { text = ".", cursor = 1 } } }
 	local _, from_slots = restored(slot_edit, 20, 20)

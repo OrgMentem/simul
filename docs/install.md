@@ -46,25 +46,19 @@ On the Mac, Linux and Windows, Simul checks once a day for a new version.
 When one exists, a dot shows on the settings icon. On a phone-sized pane, the dot is on the view switch: touch and hold it, then choose **Simul X is available**.
 Simul opens **Settings › Alerts › Updates**.
 
-1. Choose **Release notes** to read what changed.
-2. Choose **Update**. Simul pulls the release folder, checks its plugin ID and installs the new copy. Tern reloads Simul.
-3. If the omp feed changed, restart the omp sessions that Simul names. Each session loads the new feed when it starts again.
+The row shows when Simul last checked, for example, “checked 2m ago”. If a release tool manages your copy or a linked folder does not use the release branch, the row explains why Simul does not check it. These copies have no **Check now** button.
 
-Simul offers **Update** for these copies:
+When a new version exists, the row shows up to three lines from the public changelog. Choose **Release notes** to read more. Choose **Skip** to hide the dot for that version. **Update** stays available, and a newer version brings the dot back.
 
-- A copy you installed from `~/.local/share/simul-release`, the folder in [Install a packaged release](#install-a-packaged-release).
-- A linked clone of the release branch. Simul pulls it, and Tern loads the new files.
+Before you choose **Update**, the row tells you: “Takes about 10 seconds. Simul reloads; your agents keep running.” Simul keeps your view, open card, open settings and unsent drafts across the reload.
 
-For other copies, Simul shows the notice with a link to these steps:
+Simul offers **Update** for a copy installed as described in [Install a packaged release](#install-a-packaged-release) or a linked clone of the release branch. If you installed from a Git address, pinned a version or no longer have the release clone, the row shows the exact command. Choose **Copy** to copy it.
 
-- A copy you installed from another folder, or from a release you pinned with `--branch v<version>`.
-- A copy you installed with `tern plugin install` and a Git address.
+After the update, Simul shows “Updated to Simul X” once. If the omp feed changed, the row stays open and names the omp sessions to restart. Choose **Restart them** to open the restart review for live omp sessions. Choose **OK** to dismiss the row.
 
-**Update** stops with a message when the release folder has changes or commits of your own. Update that folder by hand.
-If the new version does not start, Simul puts the old version back and shows the reason.
+If an update fails, choose **Try again** to check again and install. If the release folder has local changes or commits of your own, or is not a clone of the release branch, choose **Install guide**. Choose **OK** to dismiss the failure. If the new version does not start, Simul puts the previous version back and shows why.
 
-Simul does not check a linked folder that is not a clone of the release branch.
-To turn off the check, see [Settings](guide/settings.md#alerts). For what the check sends, see [Privacy and data](reference/privacy.md#update-check).
+To turn off checks or install patches automatically, see [Settings](guide/settings.md#alerts). For what Simul sends, see [Privacy and data](reference/privacy.md#update-check).
 
 To update by hand, use the same shell requirements as for installation:
 
@@ -80,7 +74,7 @@ To update by hand, use the same shell requirements as for installation:
 To keep a specific release, use `--branch v<version>` instead of `--branch release`
 when you clone it. Use the same plugin ID check.
 
-The iPhone cannot update Simul. To update it, put the new release folder in Tern's Plugins folder in Files, in place of the old one.
+To update the iPhone's own copy of Simul, put the new release folder in Tern's Plugins folder in Files, in place of the old one.
 
 To remove Simul:
 

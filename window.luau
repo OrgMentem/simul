@@ -3081,7 +3081,7 @@ local function background_done(pane: number)
 	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
 end
 
-local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?)
+local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?, read_agent: ((WindowCx, number) -> any)?)
 	local success_toast = palette == true
 	if success_toast then
 		local focused = cx.session:focused()
@@ -3106,6 +3106,7 @@ local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?)
 	end
 	Cross.Restart.normal(cx, targets, {
 		cli = tern_cli(), bin = versions_bin, locals = local_panes(cx), toast = success_toast,
+		read_agent = read_agent,
 		restarting = restarting, key = RESTARTS_KEY, since_key = SINCE_KEY,
 		load_since = load_since, versions_key = VERSIONS_REQUEST_KEY, fence = Cross.FolderMove.fenced,
 	})
@@ -4203,10 +4204,10 @@ end
 -- Restarts the targets the restart sheet froze when it opened (each with the
 -- identity the block saw). The list may be a second old, so one more poll runs
 -- first; then each target is read fresh and left out when its state, directory
--- or session changed, or when it can no longer restart
--- (`simul.restart_blocker`) or runs the newest omp already. An agent Tern no
--- longer draws restarts on any omp: the restart is what draws it again.
-local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity } })
+-- or session changed, or when it can no longer restart. A feed update and an
+-- agent Tern no longer draws can restart even on the newest omp. A feed
+-- update requires an idle agent, even when Tern no longer draws it.
+local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity } }, restart_reason: "feed"?)
 	safe_poll(cx)
 	if last_error ~= nil then
 		error("cannot restart from a stale roster: " .. last_error, 0)
@@ -4222,6 +4223,8 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 			reason = failure or "the agent is gone"
 		elseif fresh.state ~= target.identity.state then
 			reason = "its state changed"
+		elseif restart_reason == "feed" and fresh.state ~= "idle" then
+			reason = "it is busy"
 		elseif fresh.cwd ~= target.identity.cwd then
 			reason = "its directory changed"
 		elseif fresh.session ~= target.identity.session then
@@ -4229,10 +4232,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 		elseif agent == nil then
 			reason = "the agent is gone"
 		else
-			reason = simul.restart_blocker(agent)
-			if reason == nil and not simul.outdated(agent) and agent.undrawn ~= true then
-				reason = "it runs the newest omp"
-			end
+			reason = simul.restart_refusal(agent, restart_reason)
 		end
 		if reason == nil and agent ~= nil then
 			table.insert(ready, agent)
@@ -4247,7 +4247,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 	if left_out > 0 then
 		cx:toast("info", string.format("%d agents changed and were left out of the restart", left_out), first_reason) -- c11-ok: partial result.
 	end
-	restart(cx, ready)
+	restart(cx, ready, nil, if restart_reason == "feed" then active_verbs.agent else nil)
 	dirty = true
 end
 

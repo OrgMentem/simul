@@ -244,10 +244,11 @@ local function notice(roster: Roster, text: string)
 end
 
 -- Saves the block state now (drafts included), instead of at the end of the hook.
-local function save_now(roster: Roster)
-	pcall(function()
+local function save_now(roster: Roster): boolean
+	local ok = pcall(function()
 		roster.cx:save()
 	end)
+	return ok
 end
 
 -- Text cut in an editor goes to the clipboard (⌘X).
@@ -389,6 +390,7 @@ local function read_settings(raw: any): C.Settings
 		auto_dismiss = base.auto_dismiss,
 		ask_marks = base.ask_marks,
 		update_check = base.update_check,
+		update_auto = base.update_auto,
 		bar_hide = base.bar_hide,
 		follow_focus = base.follow_focus,
 		arrival_banner = base.arrival_banner,
@@ -435,6 +437,7 @@ end
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.sound), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks), tostring(s.update_check),
+		tostring(s.update_auto),
 		tostring(s.bar_hide), tostring(s.follow_focus), tostring(s.arrival_banner), tostring(s.tern_banners),
 		tostring(s.return_key),
 		tostring(s.classify_model),
@@ -680,7 +683,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		classify_stats = if sheet ~= nil and sheet.kind == "settings" then C.read_classify_stats(select(2, pcall(tern.kv.get, C.CLASSIFY_STATS_KEY))) else nil,
 		-- The update check and Update (lib/update.luau): the settings row and
 		-- the view switch's notice.
-		update = require("./lib/update").view(tern, roster.settings.update_check ~= false),
+		update = require("./lib/update").view(tern, roster.settings.update_check ~= false, sheet ~= nil and sheet.kind == "settings"),
 		-- Closes waiting for their undo time (lib/close_undo.luau): out of
 		-- the lanes; the newest is the row's Undo.
 		held = require("./lib/close_undo").view(roster),
@@ -2003,6 +2006,8 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					extra.pending, extra.error, extra.error_at = nil, detail or status, os.time()
 					require("./lib/fx").render_later(roster, 3200)
 				end
+				-- A finished start has no draft. Save the closed form before its ack goes.
+				save_now(roster)
 			elseif status ~= "done" then
 				roster.cx:toast("error", "Simul could not open the new agent", detail or status)
 			end
@@ -2955,23 +2960,69 @@ local function tick()
 	-- The runs the windows report and your own commands (lib/run_layer.luau),
 	-- once a second.
 	local runs_due = false
+	local update_completion: string? = nil
 	if ticks % 4 == 0 then
 		local ok_runs, due_runs = pcall(require("./lib/run_layer").look)
 		if not ok_runs then warn_once("runs", "cannot read the runs", tostring(due_runs)) end
 		runs_due = ok_runs and due_runs == true
 		if runs_due then Projects.runs_changed() end
-		-- The update check and a running update's progress (lib/update.luau),
-		-- while a roster is open.
+		-- Keep the update guard live until its busy marker clears, even
+		-- after the last roster closes.
 		local any_roster = next(rosters)
+		local guard, now = require("./lib/update_auto"), os.time()
+		local ok_busy, idle = true, false
+		if tern.runtime.os ~= "ios" and (any_roster ~= nil or tern.fs.exists(tern.plugin.data .. guard.BUSY_MARKER)) then
+			local busy = false
+			for _, open in rosters do
+				local ui = open.ui
+				-- The new-agent prompt belongs to its sheet.
+				if ui.sheet ~= nil or (ui.page ~= nil and ui.page.edit ~= nil) then busy = true; break end
+				for _, draft in ui.drafts do
+					if Reply.typed(draft) ~= "" then busy = true; break end
+				end
+				if busy then break end
+			end
+			ok_busy, idle = pcall(guard.publish_busy, tern, now, busy)
+			if not ok_busy then warn_once("update_busy", "cannot report whether Simul is busy", tostring(idle)) end
+		end
+		-- Check for updates and show their progress while a roster is open.
 		if any_roster ~= nil then
 			local first = rosters[any_roster]
-			local ok_update, update_due = pcall(require("./lib/update").tick, tern, os.time(), first.settings.update_check ~= false)
-			if not ok_update then warn_once("update", "cannot check for updates", tostring(update_due)) end
-			runs_due = runs_due or (ok_update and update_due == true)
+			local enabled, auto = first.settings.update_check ~= false, first.settings.update_auto == true
+			local update = require("./lib/update")
+			local ok_update, update_due, completion, auto_version = pcall(update.tick, tern, now, enabled, auto, not ok_busy or idle ~= true)
+			if not ok_update then
+				warn_once("update", "cannot check for updates", tostring(update_due))
+			else
+				runs_due = runs_due or update_due == true
+				update_completion = completion
+				if auto_version ~= nil then
+					local saved = true
+					for _, open in rosters do
+						if not open.excess and not save_now(open) then saved = false; break end
+					end
+					if saved then
+						local ok_start, started = pcall(function()
+							if not guard.shared_idle(tern, os.time()) then return false end
+							local settings = tern.kv.get(SETTINGS_KEY)
+							if type(settings) ~= "table" or settings.update_check == false or settings.update_auto ~= true then
+								return false
+							end
+							local handled = update.act(tern, "update-auto", now, auto_version)
+							return handled
+						end)
+						if not ok_start then warn_once("update_auto", "cannot start the automatic update", tostring(started)) end
+						runs_due = runs_due or (ok_start and started == true)
+					else
+						warn_once("update_save", "cannot save the open Simul views before the automatic update")
+					end
+				end
+			end
 		end
 	end
 	for _, roster in rosters do
 		if not roster.excess then
+			if update_completion ~= nil then notice(roster, update_completion) end
 			local ok, due = pcall(look, roster)
 			local asked = false
 			if ticks % BTW_EVERY == 0 then
@@ -5310,9 +5361,38 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if string.sub(act, 1, 7) == "update-" then
 		-- The update row in Settings › Alerts (lib/update.luau).
-		local handled, url = require("./lib/update").act(tern, act, os.time())
+		if act == "update-restart" then
+			local sheet = Route.sheet("restart")
+			local extra = Route.extra(sheet)
+			extra.restart_reason = "feed"
+			extra.targets, extra.restart_elsewhere = Route.feed_targets(roster.list)
+			require("./lib/pop").close_all(ui, true)
+			ui.sheet = sheet
+			return
+		end
+		if act == "update-run" or act == "update-retry" then
+			-- The install can reload every roster before this hook returns.
+			-- Save the Updates row as the sheet's destination, not its old cursor.
+			local sheet = ui.sheet
+			if sheet ~= nil and sheet.kind == "settings" then
+				for index, field in Sheets.SETTINGS do
+					if field.name == "update_check" then
+						sheet.sel, Route.extra(sheet).page = index, field.page
+						break
+					end
+				end
+			end
+			for _, open in rosters do
+				if not open.excess and not save_now(open) then
+					roster.cx:toast("error", "Simul did not start the update", "Could not save the open Simul views. Try again")
+					return
+				end
+			end
+		end
+		local handled, url, command = require("./lib/update").act(tern, act, os.time())
 		if handled then
 			if url ~= nil then perform(roster, "open-url", url, nil, nil) end
+			if command ~= nil then copy_text(roster, command) end
 			return
 		end
 	end
@@ -7310,13 +7390,25 @@ tern.block.define("roster", {
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		if roster.view_state.pending then
-			local focus = if ui.sheet ~= nil then Sheets.field_path(ui.sheet)
+			local sheet = ui.sheet
+			local focus = if sheet ~= nil then Sheets.field_path(sheet)
 				elseif ui.search_open then Search.ROW
 				elseif ui.editing ~= nil and agent ~= nil then (require("./lib/v_drawer").field_base(ui, agent) or (card_path(roster, agent) .. Model.editor_suffix(ui, agent))) .. ".editor"
 				else nil
-			ViewState.rendered(roster.view_state, view, restore_ready, ViewState.layout(ui, cx.cols, cx.rows), focus,
-				function(callback) queue_frame(roster, nil, nil, nil, callback) end,
-				function(path) roster.frame.focus = path end)
+			if sheet ~= nil and sheet.kind == "settings" and focus == nil then
+				ViewState.cancel(roster.view_state)
+				local input, row = roster.input_rev, sheet.sel
+				-- The settings scroller cannot reveal a row during the sheet's rise.
+				tern.timer(320, function()
+					if rosters[roster.pane] == roster and ui.sheet == sheet and sheet.sel == row and roster.input_rev == input then
+						queue_frame(roster, { Sheets.row_path(sheet) }, nil, "start")
+					end
+				end)
+			else
+				ViewState.rendered(roster.view_state, view, restore_ready, ViewState.layout(ui, cx.cols, cx.rows), focus,
+					function(callback) queue_frame(roster, nil, nil, nil, callback) end,
+					function(path) roster.frame.focus = path end)
+			end
 		end
 		return view
 	end,

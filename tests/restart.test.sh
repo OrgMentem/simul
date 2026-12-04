@@ -136,6 +136,28 @@ out=$(STUB_FLIP=1 /bin/sh -c "$own" sh "$T/tern" 5 "$STUB_PID" "$file" "$T" omp 
 check "own restart: a foreground program that changed during the lock wait exits 3 with omp running" "$([ "$rc" = 3 ] && alive "$STUB_PID" && ! grep -q 'keep-open' "$STUB_LOG" && lock_free && echo ok || echo bad)" "$rc $out"
 rm -f "$STUB_LOG.n"
 
+# A feed target starts a turn during the lock wait. The shell asks the window
+# for fresh state only once it has the lock. Reply as the window would.
+: > "$STUB_LOG"
+hold "$T/feed-held"
+mkfifo "$T/feed-reply"
+/bin/sh -c "$own" sh --check-idle "$T/tern" 5 "$STUB_PID" "$file" "$T" omp \
+	< "$T/feed-reply" > "$T/feed-out" 2> "$T/feed-err" &
+feed_restart=$!
+pids+=("$feed_restart")
+exec 8>"$T/feed-reply"
+appears "$STUB_LOG.n" || { echo "FAIL the feed restart did not reach the foreground check"; exit 1; }
+check "feed restart: no idle check while the lock is held" "$([ ! -s "$T/feed-out" ] && echo ok || echo bad)"
+kill -9 "$holder"
+wait "$holder" 2>/dev/null
+printf 'busy\n' >&8
+exec 8>&-
+wait "$feed_restart"; rc=$?
+check "feed restart: a target that started working stays alive" \
+	"$([ "$rc" = 13 ] && alive "$STUB_PID" && grep -qx check-idle "$T/feed-out" \
+		&& grep -qx 'it started working' "$T/feed-err" && grep -qx 'keep-open 5 off' "$STUB_LOG" \
+		&& ! grep -q '^split' "$STUB_LOG" && lock_free && echo ok || echo bad)"
+
 # The split fails after omp stopped: the message says so and where to resume.
 : > "$STUB_LOG"
 out=$(STUB_SPLIT_FAIL=1 /bin/sh -c "$own" sh "$T/tern" 5 "$STUB_PID" "$file" "$T" omp 2>&1 >/dev/null); rc=$?

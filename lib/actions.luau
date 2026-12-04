@@ -160,7 +160,7 @@ export type Ctx = {
 	-- The window's own 0.13 verbs, which the matching acts call:
 	dismiss: (cx: any, pane: number, mode: string?, alert: string?) -> (),
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
-	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }) -> (),
+	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }, reason: "feed"?) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
 	settings: (cx: any, name: string, value: any) -> (),
 	-- One error toast (text, then the cause as the sub line); optional.
@@ -1301,7 +1301,7 @@ local function act_restart(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return make_ack(ctx, "refused", "the agents changed")
 	end
 	local ack = call(ctx, function()
-		ctx.restart(cx, ready)
+		ctx.restart(cx, ready, if record.payload ~= nil and record.payload.reason == "feed" then "feed" else nil)
 	end)
 	if ack.status == "done" and #ready < #targets then
 		ack.detail = string.format("skipped %d", #targets - #ready)

@@ -1,0 +1,120 @@
+--!strict
+-- Run with: luau tests/update_auto.test.luau
+local Auto = require("../lib/update_auto")
+local simul = require("../lib/simul")
+local T = require("./helpers/check")
+local check = T.check
+
+check("a newer patch compares by number", Auto.is_patch("1.2.10", "1.2.9"))
+check("the same patch does not qualify", not Auto.is_patch("1.2.9", "1.2.9"))
+check("an older patch does not qualify", not Auto.is_patch("1.2.9", "1.2.10"))
+check("a new minor version does not qualify", not Auto.is_patch("1.3.10", "1.2.9"))
+check("a new major version does not qualify", not Auto.is_patch("2.2.10", "1.2.9"))
+check("a prerelease is not a patch", not Auto.is_patch("1.2.10-rc.1", "1.2.9"))
+check("an invalid current version cannot qualify", not Auto.is_patch("1.2.10", "1.2"))
+check("a missing current version cannot qualify", not Auto.is_patch("1.2.10", nil))
+check("a missing latest version cannot qualify", not Auto.is_patch(nil, "1.2.9"))
+
+do
+	local data = "/plugin-data/simul"
+	local dir, marker = data .. "/update-busy.d", data .. "/update-busy"
+	local other, future = dir .. "/1.2.3", dir .. "/1.2.4"
+	local files: { [string]: string } = {}
+	local writes: { [string]: number } = {}
+	local dirs: { [string]: boolean } = {}
+	local before_write: (() -> ())? = nil
+	local api = { plugin = { data = data }, fs = {
+		exists = function(path: string) return files[path] ~= nil or dirs[path] == true end,
+		mkdir = function(path: string) dirs[path] = true end,
+		read = function(path: string) return assert(files[path], "no such file") end,
+		write = function(path: string, text: string)
+			if before_write ~= nil then before_write() end
+			files[path] = text
+			writes[path] = (writes[path] or 0) + 1
+		end,
+		remove = function(path: string) files[path] = nil end,
+		list = function(path: string)
+			assert(dirs[path], "no such directory")
+			local names = {}
+			for file in files do
+				if file:sub(1, #path + 1) == path .. "/" then table.insert(names, file:sub(#path + 2)) end
+			end
+			return names
+		end,
+	} }
+
+	check("an idle VM creates its report and leaves no marker", Auto.publish_busy(api, 100, false) and files[marker] == nil)
+	local own = assert(next(files))
+	check("an idle VM leaves its report alone before five seconds", Auto.publish_busy(api, 104, false) and writes[own] == 1)
+	before_write = function()
+		files[other] = "1 105\n"
+		before_write = nil
+	end
+	check("an idle heartbeat keeps a busy report arriving during the write",
+		not Auto.publish_busy(api, 105, false) and writes[own] == 2 and files[other] == "1 105\n" and files[marker] ~= nil)
+	check("a busy report at the age limit still blocks without rewriting the marker",
+		not Auto.publish_busy(api, 120, false) and writes[marker] == 1 and files[other] ~= nil)
+	check("a fresh busy report from another VM blocks launch after saving", not Auto.shared_idle(api, 120))
+	files[future] = "1 135\n"
+	check("the launch check ignores past and future reports", Auto.shared_idle(api, 121))
+	check("the next tick clears the marker and prunes past and future reports",
+		Auto.publish_busy(api, 121, false) and files[marker] == nil and files[other] == nil and files[future] == nil)
+	check("a local change to busy writes a marker without waiting for the heartbeat",
+		not Auto.publish_busy(api, 122, true) and files[own] == "1 122\n" and files[marker] ~= nil)
+	check("a local change to idle clears the marker",
+		Auto.publish_busy(api, 123, false) and files[own] == "0 123\n" and files[marker] == nil)
+	check("the launch check rejects the local report after the clock goes back", not Auto.shared_idle(api, 122))
+	check("the next tick replaces the local report after the clock goes back",
+		Auto.publish_busy(api, 122, false) and files[own] == "0 122\n")
+	files[own] = nil
+	files[other] = "0 122\n"
+	check("another VM cannot report for this VM", not Auto.shared_idle(api, 122))
+end
+
+local view = { phase = "available", kind = "pull" :: string?, current = "1.2.9", latest = "1.2.10", skipped = nil :: string? }
+local opts = { enabled = true, auto = true, busy = false }
+
+check("a linked release clone can install a patch", Auto.due(view, opts))
+view.kind = "install"
+check("a copy from the release clone can install a patch", Auto.due(view, opts))
+for _, kind in { "none", "manual", "url" } do
+	view.kind = kind
+	check("no automatic install for kind " .. kind, not Auto.due(view, opts))
+end
+view.kind = nil
+check("no automatic install for an unknown kind", not Auto.due(view, opts))
+view.kind = "pull"
+
+for _, phase in { "off", "none", "unknown", "checking", "current", "noanswer", "running", "done", "failed" } do
+	view.phase = phase
+	check("no automatic install in phase " .. phase, not Auto.due(view, opts))
+end
+view.phase = "available"
+
+opts.auto = false
+check("patches do not install without opting in", not Auto.due(view, opts))
+opts.auto = true
+opts.enabled = false
+check("patches do not install while checks are off", not Auto.due(view, opts))
+opts.enabled = true
+opts.busy = true
+check("patches do not install while busy", not Auto.due(view, opts))
+opts.busy = false
+
+view.latest = "1.3.0"
+check("an available minor release still needs a manual update", not Auto.due(view, opts))
+view.latest = "1.2.10"
+view.skipped = "1.2.10"
+check("a skipped patch does not install", not Auto.due(view, opts))
+view.skipped = "1.2.9"
+check("skipping an earlier release does not block a new patch", Auto.due(view, opts))
+view.skipped = nil
+
+local defaults = simul.settings({})
+check("automatic patch installs are off by default", not defaults.update_auto)
+check("a non-boolean setting cannot opt in", not simul.settings({ update_auto = "true" }).update_auto)
+local opted_in = simul.toggle(defaults, "update_auto")
+check("the setting keeps the opt-in through a read", simul.settings(opted_in).update_auto)
+check("the switch can turn automatic patch installs off again", not simul.toggle(opted_in, "update_auto").update_auto)
+
+T.done()

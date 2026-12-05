@@ -3511,13 +3511,13 @@ local real_verbs = {
 			local read, top = pcall(function()
 				return cx.session:surface(pane, { as = "table", root = "main", depth = 1, nodes = 5000 })
 			end)
-			local _, still = Rewound.target(if read then top else nil, function(id: string): any
+			local left = read and Rewound.left(top, function(id: string): any
 				local ok, row = pcall(function()
 					return cx.session:surface(pane, { as = "table", root = id, depth = 4, nodes = 200 })
 				end)
 				return if ok then row else nil
 			end, held)
-			if not read or still ~= nil then
+			if not left then
 				return false, "omp did not rewind: your text stays"
 			end
 		end

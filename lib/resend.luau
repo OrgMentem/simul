@@ -43,12 +43,18 @@ function Resend.counts(stream: C.Stream?): (number, number)
 	return steps, edits
 end
 
--- The field's buffer as it stands, with copies of its attachment lists, so
--- Cancel can put it back whatever the edit did to it (× drops them).
+-- The field's buffer as it stands, with copies of its attachments (each
+-- paste's entry too: its way can change), so Cancel can put it back
+-- whatever the edit did to it (× drops them).
 local function snapshot(buf: any): any
 	local copy = table.clone(buf)
 	copy.images = if buf.images ~= nil then table.clone(buf.images) else nil
-	copy.pastes = if buf.pastes ~= nil then table.clone(buf.pastes) else nil
+	if buf.pastes ~= nil then
+		copy.pastes = {}
+		for i, entry in buf.pastes do
+			copy.pastes[i] = if type(entry) == "table" then table.clone(entry) else entry
+		end
+	end
 	return copy
 end
 
@@ -59,6 +65,7 @@ function Resend.start(draft: C.Draft, prompt: string, turn: string)
 	local own = if draft.predicted ~= nil then "" else draft.buf.text
 	draft.resend = { prompt = prompt, turn = turn, before = {
 		buf = snapshot(draft.buf), rewound = draft.rewound, rewound_off = draft.rewound_off, from_rewind = draft.from_rewind,
+		predicted = draft.predicted, dropped = draft.dropped,
 	} }
 	if draft.predicted ~= nil then
 		draft.dropped, draft.predicted = draft.predicted, nil
@@ -86,6 +93,7 @@ function Resend.cancel(draft: C.Draft)
 		draft.buf[k] = v
 	end
 	draft.rewound, draft.rewound_off, draft.from_rewind = before.rewound, before.rewound_off, before.from_rewind
+	draft.predicted, draft.dropped = before.predicted, before.dropped
 	if draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end

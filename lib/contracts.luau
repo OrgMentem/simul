@@ -1479,11 +1479,13 @@ export type DraftState = "draft" | Status
 export type Resend = {
 	prompt: string,
 	turn: string,
-	before: { buf: any, rewound: string?, rewound_off: string?, from_rewind: string? },
+	before: { buf: any, rewound: string?, rewound_off: string?, from_rewind: string?, predicted: string?, dropped: string? },
 	going: number?,
 	record: string?,
 	text: string?,
 	ready: boolean?,
+	-- The Rewound.key of the message omp gave back: the send stands for it.
+	key: string?,
 }
 export type Draft = {
 	pane: number,

@@ -174,6 +174,7 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, sessi
 			return
 		elseif back ~= nil and draft.rewinding ~= nil then
 			draft.from_rewind, draft.rewound_off, draft.rewinding = Rewound.key(back, session), back, nil
+			resend.key = draft.from_rewind
 			draft.last_sent, draft.last_digest = nil, nil
 			resend.ready = true
 		elseif draft.rewinding == nil then
@@ -410,7 +411,10 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	-- While the card's own Edit & resend goes (its pen breathes), nothing is
 	-- sent: it would land in the conversation omp is about to leave, and a
 	-- turn it starts makes omp refuse the rewind.
-	if blank(sent) or IN_FLIGHT[draft.state] or draft.rewinding ~= nil then return nil end
+	-- A resend under way keeps every other send of this draft back until
+	-- its own goes (`resending`).
+	if blank(sent) or IN_FLIGHT[draft.state] or draft.rewinding ~= nil
+		or (draft.resend ~= nil and draft.resend.going ~= nil and not draft.resending) then return nil end
 	local wire: string = sent
 	local digest: string? = nil
 	local pastes: { C.Paste }? = nil
@@ -452,6 +456,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	end
 	local payload: { [string]: any } = { text = wire, draft = id, mode = mode, rewound = stands,
 		resend = if stands ~= nil and draft.resending then true else nil }
+	draft.resending = nil
 	if answer ~= nil then
 		payload.question, payload.step, payload.field = answer.question, answer.step, answer.field
 	end

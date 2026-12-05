@@ -4271,9 +4271,14 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		elseif resend.going == nil and not blank(draft.buf.text) then
 			local detail = if C.open_pane(ui) == pane then build_detail(roster) else nil
 			local record: C.Action? = nil
+			local wanted = C.reply_text(agent.program, draft.buf.text)
 			if require("./lib/resend").live(draft, if detail ~= nil then detail.stream else nil) == nil then
 				draft.resend = nil
 				notice(roster, "Not resent: the card no longer shows that message, so your text stays")
+			elseif C.is_slash(wanted) or C.runs_code(wanted) ~= nil then
+				-- A resend sends a message; omp runs a command or code beside
+				-- its turn, which no rewind can follow.
+				draft.state, draft.detail, draft.failed_at = "failed", "A resend sends a message: send a command or code as a reply", os.time()
 			else
 				record = make_action(roster, "edit-turn", pane, draft.identity, { text = resend.prompt })
 			end
@@ -4505,11 +4510,17 @@ send_stopped = function(roster: Roster)
 			elseif not Model.steers(agent) and Model.can_send(agent) then
 				draft.resend = nil
 				local text = resend.text or draft.buf.text
-				draft.resending = true
-				do_send(roster, draft.pane, nil, nil, text, nil, nil, "field")
-				draft.resending = nil
-				if Reply.in_flight(draft) then
-					require("./lib/resend").sent(draft.pane, text, now)
+				if resend.key == nil then
+					draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: send it again", now
+				else
+					-- The send stands for that rewind's message, and the
+					-- window checks omp is still there (Reply.action takes
+					-- `resending` with it, also after a cold cache's wait).
+					draft.from_rewind, draft.resending = resend.key, true
+					do_send(roster, draft.pane, nil, nil, text, nil, nil, "field")
+					if Reply.in_flight(draft) then
+						require("./lib/resend").sent(draft.pane, text, now)
+					end
 				end
 			elseif now - (resend.going or now) >= C.TIME.stop_wait_s + 15 then
 				draft.resend = nil

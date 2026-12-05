@@ -167,6 +167,12 @@ do
 	check("an omp without the pen says so", pen == nil and why == "its omp has no Edit & resend: update omp", why)
 	pen, _, why = Rewound.target({ main = { c = {} } }, read, "x")
 	check("a pane with no message of yours says so", pen == nil and why == "its pane shows no message of yours", why)
+	-- A resend's check: omp left the message once its newest one is another.
+	top.main.c[5] = nil
+	check("left: the newest message is the held one, so omp did not rewind", not Rewound.left(top, read, "Second prompt"))
+	check("left: another newest message, so omp left it", Rewound.left(top, read, "Third prompt"))
+	check("left: no message of yours at all, so omp left it", Rewound.left({ main = { c = {} } }, read, "Second prompt"))
+	check("left: an unreadable pane proves nothing", not Rewound.left(nil, read, "Third prompt") and not Rewound.left(top, function() return nil end, "Third prompt"))
 end
 
 T.done()

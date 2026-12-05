@@ -113,10 +113,13 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			local linked = p.text ~= nil and (composer == nil or composer == p.text)
 			if p.armed == nil and not linked then
 				p.armed, p.text, p.from = now, nil, p.session
-			elseif linked then
-				-- The prompt stays linked; a second rewind that gave back the
-				-- same words left this session, so Undo goes back here.
-				p.from = p.session
+			elseif linked and p.from ~= p.shown_in then
+				-- The prompt showed in a session the pane reached by a rewind:
+				-- this is a second rewind that gave back the same words. It is
+				-- another prompt (its own key) from another session, made in
+				-- the pane. (The card's own rewind, seen before the host tells
+				-- the change, showed in the session it left: it stays.)
+				p.from, p.shown_in, p.card = p.session, session, nil
 			end
 		elseif p.armed == nil then
 			p.text = nil
@@ -250,10 +253,10 @@ end
 -- text is the message (probed 2026-12-05, omp 19.4.4: ids
 -- `main/3/tools/edit`). Returns the pen's id and the message's text, or nil
 -- and why: the newest message is not `shown`, or the omp has no pen.
-function Rewound.target(top: any, read: (id: string) -> any, shown: string): (string?, string?, string?)
+local function newest(top: any, read: (id: string) -> any): (string, string?, string?)
 	local main = if type(top) == "table" then top.main else nil
 	if type(main) ~= "table" or type(main.c) ~= "table" then
-		return nil, nil, "its pane cannot be read"
+		return "unread", nil, nil
 	end
 	local row: any = nil
 	for i = #main.c, 1, -1 do
@@ -264,7 +267,7 @@ function Rewound.target(top: any, read: (id: string) -> any, shown: string): (st
 		end
 	end
 	if row == nil then
-		return nil, nil, "its pane shows no message of yours"
+		return "none", nil, nil
 	end
 	local tree = read(row.id)
 	local card = if type(tree) == "table" then tree.main else nil
@@ -291,6 +294,17 @@ function Rewound.target(top: any, read: (id: string) -> any, shown: string): (st
 			end
 		end
 	end
+	return if text == nil then "unread" else "ok", text, pen
+end
+
+-- The Edit & resend of the newest message when it is `shown` (above).
+function Rewound.target(top: any, read: (id: string) -> any, shown: string): (string?, string?, string?)
+	local status, text, pen = newest(top, read)
+	if status == "unread" and text == nil and (type(top) ~= "table" or type(top.main) ~= "table") then
+		return nil, nil, "its pane cannot be read"
+	elseif status == "none" then
+		return nil, nil, "its pane shows no message of yours"
+	end
 	if text == nil or not Rewound.matches(text, shown) then
 		return nil, nil, "that is no longer its newest message"
 	end
@@ -298,6 +312,15 @@ function Rewound.target(top: any, read: (id: string) -> any, shown: string): (st
 		return nil, nil, "its omp has no Edit & resend: update omp"
 	end
 	return pen, text, nil
+end
+
+-- Whether omp left the message `held` (a resend's check before its edit
+-- goes, window.luau `ask`): the pane's newest message of yours, from the
+-- same reads as Rewound.target, is another one or there is none. False when
+-- the pane or that message cannot be read.
+function Rewound.left(top: any, read: (id: string) -> any, held: string): boolean
+	local status, text = newest(top, read)
+	return status == "none" or (status == "ok" and not Rewound.matches(text :: string, held))
 end
 
 return Rewound

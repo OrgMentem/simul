@@ -96,6 +96,10 @@ end
 -- An example keybindings file: Option-P cycles backward; the other keys
 -- keep omp's defaults.
 fixture.omp_keybindings = "app.model.cycleForward: ctrl+p\napp.model.cycleBackward: alt+p\n"
+-- The prompt each agent's Edit & resend gave back to "omp's composer"
+-- (`fixture.edit_turn`), by pane, until a send to that agent; the window's
+-- lib/rewound.luau stands for it in a real poll.
+fixture.rewound = {} :: { [string]: string }
 -- omp's idle-compaction settings as a feed carries them (FEED.md
 -- `idle_compaction`): on, from 200K tokens, 300 s for a short cache, remote first.
 local OMP_IDLE = { enabled = true, threshold = 200000, timeout_s = 300, methods = { "remote", "snapcompact", "soft" } }
@@ -2814,7 +2818,8 @@ local function agent_of(view: View, t0: number): simul.Agent
 		-- omp writes the window as "1M" for a 1M-token model and "200k" for one of 200k.
 		context = if context ~= nil and not lost then { value = context, total = if spec.model == "Sonnet 5.5" then "200k" else "1M" } else nil,
 		-- omp offers no guess while it works.
-		prediction = if view.state == "idle" and not lost then spec.prediction else nil,
+		prediction = if view.state == "idle" and not lost and fixture.rewound[tostring(spec.pane)] == nil then spec.prediction else nil,
+		rewound = fixture.rewound[tostring(spec.pane)],
 		program = "omp",
 		cache = cache_of(view, t0),
 		launch = launch,
@@ -4535,6 +4540,23 @@ end
 
 local verbs = {}
 
+-- omp's Edit & resend on the agent's newest message (`text`, as the card
+-- shows it): its composer holds the message until a send.
+function verbs.edit_turn(pane: number, text: string): (boolean, string?)
+	record("edit_turn", pane)
+	if not fixture.enabled then
+		return false, "the fixture is off"
+	end
+	local view = find(pane, os.time())
+	if view == nil then
+		return false, "no such agent"
+	elseif view.state ~= "idle" and view.state ~= "working" then
+		return false, "the agent is not at its prompt"
+	end
+	fixture.rewound[tostring(pane)] = (string.gsub(text, " ?…$", ""))
+	return true, nil
+end
+
 local function deliver(pane: number, text: string, now: number, held: boolean?)
 	local items = delivered()
 	table.insert(items, { pane = pane, text = text, at = now, held = held })
@@ -4575,6 +4597,7 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 	if not fixture.enabled then
 		return false, "the fixture is off"
 	end
+	fixture.rewound[tostring(pane)] = nil
 	local first, why = first_message(pane, text, now)
 	if first ~= nil then
 		return first, why

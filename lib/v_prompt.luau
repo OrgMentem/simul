@@ -154,6 +154,22 @@ local function cancelled_bubble(ctx: C.ViewCtx, at: number?): any
 	}, "p-prompt")
 end
 
+-- omp's Edit & resend beside the time of your own prompt (user, 2026-12-05:
+-- "build an edit and resend feature on simul cards"): omp rewinds to before
+-- the prompt and puts it in its composer, and the card's field shows it
+-- (lib/rewound.luau). Only for an omp at its prompt or working; the pen
+-- breathes while the rewind goes (C11), as a queued send's pencil does
+-- (`ar-qbtn`: Simul's styles sit at Tern's 256 KiB, so it adds no rule).
+local function edit_pen(ctx: C.ViewCtx, agent: C.Agent): any?
+	if (agent.program ~= nil and agent.program ~= "omp") or agent.parked or (agent.state ~= "idle" and agent.state ~= "working") then
+		return nil
+	end
+	local draft = ctx.ui.drafts[tostring(agent.pane)]
+	local going = draft ~= nil and draft.rewinding ~= nil
+	local label = if going then "Rewinding to before this message" else "Edit & resend: rewind to before this message and put it in the field"
+	return U.ibutton("edit", "pen", label, "rewind-edit=" .. tostring(agent.pane), "ar-qbtn" .. (if going then " is-flying" else ""))
+end
+
 -- Card.member: the open card's `body` or `scroll` child, before it is wrapped.
 function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local detail = ctx.detail
@@ -169,6 +185,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local opened = ctx.ui.folds ~= nil and ctx.ui.folds[tostring(agent.pane) .. ":" .. id] == true
 	local cuttable: boolean
 	local thumbs_node: any = nil
+	local pen: any = nil
 	if stream.answers_cancelled == true then
 		bubble = cancelled_bubble(ctx, stream.answers_at)
 		cuttable = false
@@ -212,17 +229,24 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			U.text("ar-prompt-meta", (from or "You") .. ago(ctx, stream.started), "meta"),
 		}, "p-prompt")
 		thumbs_node = thumbs
+		if from == nil and irc == nil then
+			pen = edit_pen(ctx, agent)
+		end
 	end
-	-- A long response: a bubble of more than CLAMP_LINES lines is cut, and a
-	-- tap opens or cuts it; a chevron after its time says which.
-	if cuttable then
-		bubble.p.class ..= if opened then " is-cuttable is-open" else " is-cuttable is-cut"
-		bubble.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
+	-- A tap opens or cuts a long response's bubble of more than CLAMP_LINES
+	-- lines; a chevron after its time says which. The pen follows.
+	if cuttable or pen ~= nil then
 		local meta = bubble.c[2]
-		bubble.c[2] = U.el("span", { class = meta.p.class, key = "meta" }, {
-			U.text("ar-prompt-when", meta.p.text, "t"),
-			U.icon(if opened then "chev" else "chev-r"),
-		})
+		local foot: { any } = { U.text("ar-prompt-when", meta.p.text, "t") }
+		if cuttable then
+			bubble.p.class ..= if opened then " is-cuttable is-open" else " is-cuttable is-cut"
+			bubble.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
+			table.insert(foot, U.icon(if opened then "chev" else "chev-r"))
+		end
+		if pen ~= nil then
+			table.insert(foot, pen)
+		end
+		bubble.c[2] = U.el("span", { class = meta.p.class, key = "meta" }, foot)
 	end
 	if thumbs_node ~= nil then
 		table.insert(bubble.c, 1, thumbs_node)

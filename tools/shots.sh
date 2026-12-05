@@ -1259,6 +1259,12 @@ shot reply-guess
 t click '.ar-card.is-open .ar-reply-clear'
 t type 'yes, go ahead with the first path'
 shot reply-draft
+# The pen under the prompt (omp's Edit & resend): the prompt comes back to
+# the emptied field.
+t click '.ar-card.is-open .ar-reply-clear'
+t click '.ar-card.is-open button[title^="Edit & resend"]'
+shot reply-rewind
+t click '.ar-card.is-open .ar-reply-clear'
 t key escape
 t key l
 t key tab

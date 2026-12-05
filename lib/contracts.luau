@@ -420,6 +420,9 @@ Contracts.LIMIT = {
 	text = 600, -- a card's last message
 	need = 160, -- the classifier's quote on a card
 	prediction = 600, -- omp's predicted next message (its composer's ghost text)
+	-- A prompt a rewind gave back to omp's composer (lib/rewound.luau), which
+	-- the card's field mirrors; a longer one stays in the pane alone.
+	rewound = 16000,
 	step = 120, -- the current to-do task
 	tool = 120, -- a tool call's target
 	todo_items = 30, -- the to-do list of the open card only
@@ -1163,6 +1166,10 @@ export type Agent = {
 	-- omp's prediction of your next message: the ghost text its composer
 	-- offers after a turn (`composer.predictions`), while its field is empty.
 	prediction: string?,
+	-- The prompt omp's Edit & resend (or Rewind to here…) gave back to its
+	-- composer, while the composer holds it word for word (lib/rewound.luau):
+	-- the card's field shows it too (Reply.sync).
+	rewound: string?,
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
@@ -1307,6 +1314,7 @@ export type ActKind =
 	| "answer" -- answers the dialog open in the agent's pane (lib/ask.luau `Ask.plan` names the payloads)
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
+	| "edit-turn" -- omp's Edit & resend on the agent's newest message, payload { text = it as the card shows it } (lib/rewound.luau)
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
 	| "run" -- the Run layer (lib/runs.luau): payload.op run, stop, log, hide, open, close, stop-all, add or forget, with its fields
 
@@ -1473,6 +1481,16 @@ export type Draft = {
 	-- or sent: it does not fill the field again; the empty field shows it as
 	-- its placeholder and ⇥ puts it back (Reply.ghost).
 	dropped: string?,
+	-- The prompt a rewind gave back (`Agent.rewound`) while the field holds
+	-- it unedited: it follows omp's composer, and the field empties when the
+	-- prompt leaves omp (sent or edited in the pane). An edit makes it text.
+	rewound: string?,
+	-- That prompt, once cleared, edited or sent: it does not fill the field
+	-- again while omp's composer holds it.
+	rewound_off: string?,
+	-- Epoch s the card's own Edit & resend went (not saved): its pen flies,
+	-- and the prompt goes before any text in the field when it comes.
+	rewinding: number?,
 	mode: Mode?, -- the delivery of the send in flight to a working agent
 	-- "interrupt and send": the turn was asked to stop; the text goes as a
 	-- plain reply once the agent is at its prompt.

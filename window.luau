@@ -1094,6 +1094,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 	local live: { [number]: boolean } = {}
 	local docks: { [number]: any } = {}
 	local Feed = require("./lib/feed")
+	local Rewound = require("./lib/rewound")
 	local now = os.time()
 	for _, agent in list do
 		if agent.state ~= "exited" and agent.state ~= "parked" then
@@ -1104,6 +1105,8 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			local waiting = agent.state == "waiting_input"
 			-- A poll a little early (the timer's jitter) still reads.
 			local due = held == nil or started - held.at >= CONTEXT_EVERY_MS - 250
+			-- omp's composer text when this poll read it (lib/rewound.luau).
+			local read_text: string? = nil
 			if waiting or (due and tern.now() - started < CONTEXT_BUDGET_MS) then
 				-- Another program (Claude Code, Codex) has no omp composer slot.
 				local omp = agent.program == nil or agent.program == "omp"
@@ -1134,6 +1137,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 				end
 				held = { context = context, composer = composer, drawn = drawn, at = started }
 				contexts[agent.pane] = held
+				read_text = if composer ~= nil then composer.text else nil
 			end
 			-- omp's own meter, read in the last two rounds, beats the feed: the
 			-- feed reads the context again only on an event or its 60 s
@@ -1144,6 +1148,9 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			local read_now = held ~= nil and held.context ~= nil and started - held.at <= 2 * CONTEXT_EVERY_MS
 			agent.context = if read_now and held then held.context else feed_context or (if held then held.context else nil)
 			agent.prediction = if held then simul.prediction(held.composer, agent.state) else nil
+			-- The prompt a rewind gave back to omp's composer, which the
+			-- card's field shows too (lib/reply.luau `Reply.sync`).
+			agent.rewound = if agent.program == nil or agent.program == "omp" then Rewound.observe(agent.pane, agent.omp_session, read_text, now) else nil
 		end
 	end
 	for pane in contexts do
@@ -1151,6 +1158,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			contexts[pane] = nil
 		end
 	end
+	Rewound.keep(live)
 	return docks
 end
 
@@ -3396,7 +3404,9 @@ end
 -- Puts `text` in omp's composer, lets `press` send it the way omp's own key
 -- would, and puts back what was typed there, in one call: the events reach
 -- omp in order (probed 2026-11-04 with a draft in the field; an `edit`
--- replaces the field's whole text, its offsets in UTF-16 units).
+-- replaces the field's whole text, its offsets in UTF-16 units). A prompt
+-- that a rewind gave back (lib/rewound.luau) does not come back: the card's
+-- send took its place.
 local function through_composer(cx: any, pane: number, text: string, press: (field: simul.Composer) -> ()): (boolean, string?)
 	local field, why = read_composer(cx, pane)
 	if field == nil then
@@ -3408,16 +3418,22 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	if simul.attached(field.text) then
 		return false, "an attachment waits in omp's field: send or clear it in the pane first"
 	end
-	return attempt(function()
+	local Rewound = require("./lib/rewound")
+	local saved = field.text
+	local back = if saved == Rewound.held(pane) then "" else saved
+	local ok, err = attempt(function()
 		close_btw(cx, pane)
-		local saved = field.text
 		local saved_len = Ask.utf16_len(saved)
 		cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = saved_len, text = text, cursor = Ask.utf16_len(text), len = saved_len, sf = field.sf })
 		press(field)
-		if saved ~= "" then
-			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = 0, text = saved, cursor = saved_len, len = 0, sf = field.sf })
+		if back ~= "" then
+			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = 0, text = back, cursor = Ask.utf16_len(back), len = 0, sf = field.sf })
 		end
 	end)
+	if ok then
+		Rewound.forget(pane)
+	end
+	return ok, err
 end
 
 -- omp at its idle prompt, with no first message, as a tab of the session
@@ -3478,15 +3494,25 @@ local real_verbs = {
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local field = if literal then nil else read_composer(cx, pane)
 		local typed = if field ~= nil then field.text else ""
+		-- A prompt a rewind gave back (lib/rewound.luau) is no text you began:
+		-- the send takes its place, and omp keeps it in its recall.
+		local Rewound = require("./lib/rewound")
+		if typed == Rewound.held(pane) then
+			typed = ""
+		end
 		if string.find(typed, "%S") ~= nil and not simul.attached(typed) then
 			return through_composer(cx, pane, text, function(composer: simul.Composer)
 				cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })
 			end)
 		end
-		return attempt(function()
+		local ok, err = attempt(function()
 			close_btw(cx, pane)
 			cx.agents:ask(pane, text)
 		end)
+		if ok then
+			Rewound.forget(pane)
+		end
+		return ok, err
 	end,
 	steer = function(cx: any, pane: number, text: string): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
@@ -3535,6 +3561,38 @@ local real_verbs = {
 			cx.session:event(pane, { ev = "action", id = last.edit, act = "queue.edit", sf = field.sf })
 			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = saved, cursor = Ask.utf16_len(saved), len = len, sf = field.sf })
 		end)
+	end,
+	-- omp's Edit & resend on its newest user message, when that message is
+	-- `text` as the card shows it: omp moves to a new session that ends
+	-- before the message and puts the message in its composer (an `action`
+	-- event on the message's pen does what a click does; probed 2026-12-05,
+	-- omp 19.4.4). The card's field shows the prompt from the next list on
+	-- (lib/rewound.luau).
+	edit_turn = function(cx: any, pane: number, text: string): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local Rewound = require("./lib/rewound")
+		local read, top = pcall(function()
+			return cx.session:surface(pane, { as = "table", root = "main", depth = 1, nodes = 5000 })
+		end)
+		if not read then
+			return false, "its pane cannot be read"
+		end
+		local pen, full, why = Rewound.target(top, function(id: string): any
+			local ok, row = pcall(function()
+				return cx.session:surface(pane, { as = "table", root = id, depth = 4, nodes = 200 })
+			end)
+			return if ok then row else nil
+		end, text)
+		if pen == nil then
+			return false, why
+		end
+		local ok, err = attempt(function()
+			cx.session:event(pane, { ev = "action", id = pen, act = "edit-turn", sf = Ask.surface_id(top) })
+		end)
+		if ok then
+			Rewound.arm(pane, full, os.time())
+		end
+		return ok, err
 	end,
 	transcript = function(cx: any, pane: number, last: number): { { role: string, text: string } }?
 		local ok, messages = pcall(function()
@@ -4006,6 +4064,9 @@ local fixture_verbs = {
 	end,
 	recall = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.recall(pane, text)
+	end,
+	edit_turn = function(_cx: any, pane: number, text: string): (boolean, string?)
+		return fixture.verbs.edit_turn(pane, text)
 	end,
 	transcript = function(_cx: any, pane: number, last: number): { { role: string, text: string } }?
 		return fixture.verbs.transcript(pane, { last = last })

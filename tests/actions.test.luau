@@ -138,6 +138,13 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
+		edit_turn = function(_cx, pane, text)
+			log("edit_turn", pane, { text = text })
+			if world.edit_error ~= nil then
+				return false, world.edit_error
+			end
+			return true, nil
+		end,
 		transcript = function(_cx, pane, last)
 			log("transcript", pane, { last = last })
 			if world.fail_reads > 0 then
@@ -3014,6 +3021,25 @@ do
 	check("identity_ok: the same state with another start (a reused spell)", ok == false and reason ~= nil)
 	ok, reason = Actions.identity_ok(row(5, "idle", 100, { cwd = "/work/x" }), identity(5))
 	check("identity_ok: another directory", ok == false and reason ~= nil)
+end
+
+-- omp's Edit & resend from the card: only an omp the block saw, at its
+-- prompt or working; omp's refusal comes back as the reason.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(6, "waiting_input", 100, { program = "omp" }), row(7, "idle", 100, { program = "claude" }), row(8, "working", 100, { program = "omp" }) })
+	local function edit(id: string, pane: number, state: string?)
+		return rec(id, "edit-turn", { pane = pane, identity = identity(pane, state), payload = { text = "Fix the parser" } })
+	end
+	local acks = cycle(box({ edit("900.b1.1", 5), edit("900.b1.2", 6, "waiting_input"), edit("900.b1.3", 7), edit("900.b1.4", 8, "working") }), nil, ctx)
+	check("edit-turn: an idle omp takes it, with the card's text", ack_of(acks, "900.b1.1").status == "done" and count(world, "edit_turn", 5) == 1 and last_call(world, "edit_turn").text ~= nil, show(ack_of(acks, "900.b1.1")))
+	check("edit-turn: an omp that waits for input refuses", ack_of(acks, "900.b1.2").status == "refused" and count(world, "edit_turn", 6) == 0, show(ack_of(acks, "900.b1.2")))
+	check("edit-turn: another program refuses", ack_of(acks, "900.b1.3").status == "refused" and count(world, "edit_turn", 7) == 0, show(ack_of(acks, "900.b1.3")))
+	check("edit-turn: a working omp takes it", ack_of(acks, "900.b1.4").status == "done" and count(world, "edit_turn", 8) == 1, show(ack_of(acks, "900.b1.4")))
+	world.edit_error = "that is no longer its newest message"
+	acks = cycle(box({ edit("900.b1.5", 5) }), acks, ctx)
+	check("edit-turn: omp's refusal fails it with the reason", ack_of(acks, "900.b1.5").status == "failed" and ack_of(acks, "900.b1.5").detail == "that is no longer its newest message", show(ack_of(acks, "900.b1.5")))
 end
 
 T.done()

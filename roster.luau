@@ -1850,7 +1850,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				roster.pending[name] = nil
 			end
 		end
-		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" then
+		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" and record.act ~= "edit-turn" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "Not done: " .. (detail or status))
 			end
@@ -1888,6 +1888,24 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				else
 					notice(roster, "Not taken back: " .. (detail or status))
 				end
+			end
+		end
+		-- omp's Edit & resend from the card (lib/rewound.luau): the field
+		-- takes the keys, and the prompt comes with the next list
+		-- (Reply.sync_rewound); a refusal says why.
+		if record.act == "edit-turn" and record.pane ~= nil then
+			local draft = ui.drafts[tostring(record.pane)]
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane)
+			if status == "done" then
+				if agent ~= nil and ui.open == record.pane then
+					ui.editing = record.pane
+					queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
+				end
+			elseif FINAL[status] then
+				if draft ~= nil then
+					draft.rewinding = nil
+				end
+				notice(roster, "Not rewound: " .. (detail or status))
 			end
 		end
 		-- "interrupt and send": a turn that did not stop keeps the text unsent.
@@ -6482,6 +6500,20 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			dismissed[value] = true
 			ui.btw_dismissed = dismissed
 			roster.btw = nil
+		end
+	elseif act == "rewind-edit" then
+		-- The pen beside the open card's prompt (`rewind-edit=7`,
+		-- lib/v_prompt.luau): omp's Edit & resend on that prompt, which the
+		-- window checks is still omp's newest message (lib/rewound.luau).
+		local pane = tonumber(value)
+		local agent = if pane ~= nil and C.open_pane(ui) == pane then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
+		local detail = if agent ~= nil then build_detail(roster) else nil
+		local prompt = if detail ~= nil and detail.stream ~= nil then detail.stream.prompt else nil
+		if agent ~= nil and type(prompt) == "string" and string.find(prompt, "%S") ~= nil then
+			local draft = Reply.draft(ui, agent, os.time())
+			if draft.rewinding == nil and make_action(roster, "edit-turn", agent.pane, draft.identity, { text = prompt }) ~= nil then
+				draft.rewinding = os.time()
+			end
 		end
 	elseif act == "recall" or act == "unqueue" then
 		-- A pinned queued send (`recall=7:<id>`): the newest one omp holds

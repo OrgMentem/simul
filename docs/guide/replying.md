@@ -27,6 +27,23 @@ Plain `⏎` follows [**Settings › Replies › Return key**](settings.md#replie
 
 The other editor keys are on [Simul keys](../reference/keys.md#editor).
 
+## Edit and resend a prompt
+
+*Needs omp.*
+
+The pen beside the time under your prompt rewinds the conversation to the point before that prompt.
+omp continues in a new session, and the prompt goes back to the reply field.
+
+1. Choose the pen under your prompt. The pen pulses while omp rewinds. If the agent works, omp stops the turn first.
+2. Edit the prompt in the field. If the field had a draft, the prompt is above it.
+3. Send the prompt. The agent continues from the point before the old prompt.
+
+**Edit & resend** in omp's pane also puts the prompt in the card's empty field.
+The prompt stays in the two fields until you send it from one of them or change it in the pane.
+An edit in the card makes the prompt your draft. When you send it, omp's field becomes empty.
+
+![The pen under a prompt, and the prompt back in the reply field](../assets/screenshots/reply-rewind.png)
+
 ## Send to a working agent
 
 A working agent is in the middle of a turn, so the send button offers a choice

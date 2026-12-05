@@ -113,20 +113,84 @@ end
 -- A change of the text after a failed or finished send makes it a plain draft
 -- again, and an edited prediction is your own text from then on: the guess
 -- itself stays out of the field (`dropped`), so a ⌫ or ⌘⌫ that empties it
--- leaves it empty, as the × does. A gate's warning (`armed`) is for the text
--- it saw: an edit drops it, so the next send asks again. A held text you
--- edit counts as typed when it goes, a command a menu queued too
--- (lib/send_counts.luau).
+-- leaves it empty, as the × does. A rewound prompt you edit is your own text
+-- too, and does not fill the field again (`rewound_off`). A gate's warning
+-- (`armed`) is for the text it saw: an edit drops it, so the next send asks
+-- again. A held text you edit counts as typed when it goes, a command a menu
+-- queued too (lib/send_counts.luau).
 local function touched(draft: C.Draft)
 	if draft.predicted ~= nil then
 		draft.dropped = draft.predicted
 	end
-	draft.predicted = nil
+	if draft.rewound ~= nil then
+		draft.rewound_off = draft.rewound
+	end
+	draft.predicted, draft.rewound = nil, nil
 	draft.armed = nil
 	if draft.held_source ~= nil or draft.after_turn or draft.stopping then
 		draft.held_source = "typed"
 	end
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
+		draft.state, draft.detail = "draft", nil
+	end
+end
+
+-- How long the card's own Edit & resend waits for omp's prompt to come
+-- (lib/rewound.luau `ARM_S` and a list's way to the block).
+local REWIND_WAIT_S = 15
+
+-- The prompt a rewind gave back to omp's composer (`agent.rewound`,
+-- lib/rewound.luau) in the field (user, 2026-12-05, after omp's Edit &
+-- resend in the pane: "simul picked up the rewind on the card, but did not
+-- return the prompt to the composer"). It fills an empty field, or one that
+-- holds only omp's guess, that is not sending, unless it is the prompt last
+-- cleared, edited or sent (`rewound_off`). The card's own Edit & resend
+-- (`rewinding`) puts it before your text, as omp's Edit gives back a queued
+-- message. While unedited it follows omp's composer, so the field empties
+-- when the prompt leaves omp (a send or an edit in the pane); an edit makes
+-- it your own text (`touched`). The rewind took that message out of the
+-- conversation, so sending it again is no resend (`last_sent`).
+function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number)
+	local back = if rewound ~= nil and not blank(rewound) then rewound else nil
+	if back == nil then
+		draft.rewound_off = nil
+	end
+	if draft.rewinding ~= nil and now - draft.rewinding > REWIND_WAIT_S then
+		draft.rewinding = nil
+	end
+	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then
+		return
+	end
+	if draft.rewound ~= nil and draft.buf.text ~= draft.rewound then
+		draft.rewound = nil
+	end
+	if draft.rewound ~= nil then
+		if back ~= draft.rewound then
+			TextEdit.set(draft.buf, back or "")
+			draft.rewound, draft.armed = back, nil
+		end
+		return
+	end
+	if back == nil or back == draft.rewound_off then
+		return
+	end
+	local own = if draft.predicted ~= nil then "" else draft.buf.text
+	if blank(own) then
+		TextEdit.set(draft.buf, back)
+		draft.rewound = back
+	elseif draft.rewinding ~= nil then
+		TextEdit.set(draft.buf, back .. "\n" .. own)
+		draft.buf.cursor = utf8.len(back) or #back
+		draft.rewound_off = back
+	else
+		return
+	end
+	if draft.predicted ~= nil then
+		draft.dropped = draft.predicted
+	end
+	draft.predicted, draft.armed, draft.rewinding = nil, nil, nil
+	draft.last_sent, draft.last_digest = nil, nil
+	if draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end
 end
@@ -244,6 +308,7 @@ function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 		and agent.turn_started ~= nil and agent.turn_started >= draft.outcome_at + 1 then
 		draft.detail = nil
 	end
+	Reply.sync_rewound(draft, agent.rewound, now)
 	Reply.sync(draft, agent.prediction)
 	return draft
 end
@@ -349,6 +414,11 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	draft.quick, draft.armed = nil, nil
 	if text == nil and draft.predicted ~= nil then
 		draft.dropped = draft.predicted
+	end
+	-- A send ends the link to omp's composer (lib/rewound.luau): the window
+	-- takes the prompt out of omp, and a quick reply leaves it as your text.
+	if draft.rewound ~= nil then
+		draft.rewound_off, draft.rewound = draft.rewound, nil
 	end
 	local payload: { [string]: any } = { text = wire, draft = id, mode = mode }
 	if answer ~= nil then
@@ -647,6 +717,8 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		last_digest = draft.last_digest,
 		predicted = draft.predicted,
 		dropped = draft.dropped,
+		rewound = draft.rewound,
+		rewound_off = draft.rewound_off,
 		mode = draft.mode,
 		stopping = draft.stopping,
 		flights = draft.flights,
@@ -717,6 +789,8 @@ function Reply.restore(raw: any): C.Draft?
 		last_digest = if type(raw.last_digest) == "string" then raw.last_digest else nil,
 		predicted = if type(raw.predicted) == "string" and raw.predicted == raw.text then raw.predicted else nil,
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
+		rewound = if type(raw.rewound) == "string" and raw.rewound == raw.text then raw.rewound else nil,
+		rewound_off = if type(raw.rewound_off) == "string" then raw.rewound_off else nil,
 		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,
 		stopping = if raw.stopping == true then true else nil,
 		-- A hold for the turn's end never survives a reload: the text loads in

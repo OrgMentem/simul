@@ -62,6 +62,9 @@ export type Agent = {
 	-- omp's prediction of the user's next message, read with the context
 	-- from its composer (`simul.composer`); nil when it offers none.
 	prediction: string?,
+	-- The prompt a rewind gave back to omp's composer, while the composer
+	-- holds it (lib/rewound.luau); the card's field shows it too.
+	rewound: string?,
 	-- The program the agent runs, `simul.program` of its command: "omp" for omp.
 	program: string?,
 	-- What is known about its prompt cache; nil when nothing is.

@@ -57,6 +57,10 @@ export type Verbs = {
 	-- newest queued message, only when that message is `text`; the composer
 	-- then gets back what was typed there, so the text leaves omp altogether.
 	recall: (cx: any, pane: number, text: string) -> (boolean, string?),
+	-- omp's Edit & resend on its newest user message, when that message is
+	-- `text` as the card shows it (a cut one ends in "…"): omp moves to a new
+	-- session that ends before the message and puts it in its composer.
+	edit_turn: (cx: any, pane: number, text: string) -> (boolean, string?),
 	transcript: (cx: any, pane: number, last: number) -> { { role: string, text: string } }?,
 	interrupt: (cx: any, pane: number) -> (boolean, string?),
 	stop: (cx: any, pane: number) -> (boolean, string?),
@@ -1325,6 +1329,32 @@ local function act_recall(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return verb_ack(ctx, worked, err)
 end
 
+-- omp's Edit & resend on the open card's prompt (payload.text, as the card
+-- shows it): only the agent the block saw, an omp at its prompt or working
+-- (omp stops the turn first, as its own pen does).
+local function act_edit_turn(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local text = if record.payload ~= nil then record.payload.text else nil
+	local identity = record.identity
+	if type(text) ~= "string" or trim(text) == "" or record.pane == nil or identity == nil then
+		return make_ack(ctx, "failed", "no message named")
+	end
+	local agent = Model.by_pane(ctx.agents, record.pane)
+	local program = if agent ~= nil then agent.program else nil
+	if type(program) == "string" and program ~= "omp" then
+		return make_ack(ctx, "refused", "only omp can rewind")
+	end
+	local ok, reason = Actions.identity_ok(agent, identity)
+	if not ok then
+		return make_ack(ctx, "refused", reason)
+	end
+	local fresh, why = fresh_ok(cx, ctx, record.pane, identity, true, true)
+	if not fresh then
+		return make_ack(ctx, "refused", why)
+	end
+	local worked, err = ctx.verbs.edit_turn(cx, record.pane, text)
+	return verb_ack(ctx, worked, err)
+end
+
 -- One press of omp's model-cycle or thinking chord (payload.chord, `ctrl+p`,
 -- `shift+tab`) in an omp at its prompt or working: a role switch from the
 -- card's menu sends one per step (lib/role_switch.luau). Only a chord a
@@ -1360,6 +1390,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return act_recall(cx, record, ctx)
 	elseif kind == "model-cycle" then
 		return act_model_cycle(cx, record, ctx)
+	elseif kind == "edit-turn" then
+		return act_edit_turn(cx, record, ctx)
 	elseif kind == "text" then
 		return act_text(cx, record, ctx)
 	elseif kind == "start" then

@@ -510,6 +510,7 @@ local function read_agent(v: any): C.Agent?
 		snooze_alert = if bool(t.snoozed) == true then C.read_choice("snooze_alert", t.snooze_alert) else nil,
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
+		rewound = str(t.rewound),
 		undrawn = if bool(t.undrawn) == true then true else nil,
 		handing_off = num(t.handing_off),
 		parked = if bool(t.parked) == true then true else nil,

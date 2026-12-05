@@ -372,8 +372,9 @@ The reader accepts either, keeps the percentage/window/model displays, uses
 explicit meter steps of `1/1` and a neutral role that suppresses renderer
 warning colours even at 100%, and adds no context warning marks or counts.
 Malformed present steps reject the payload like other invalid nested fields.
-The current Tern-managed omp 18.22.0 needs an omp update that adds these
-resolved steps; changing the omp source checkout alone does not update it.
+Tern-managed omp 18.22.0 did not supply these steps. An installed omp that
+exposes resolved thresholds supplies them; editing the source checkout
+alone does not update the installed omp.
 
 
 #### Cold-return compaction

@@ -148,6 +148,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⌃2` | After the turn |
 | `⌃3` | Interrupt and send |
 | `esc` | Close the choice; the text stays |
+| `esc` | Cancel the edit; the field gets back its text |
 | `esc` | Leave the editor; the draft stays |
 | `esc` | Close the field, back to the options |
 | `⏎` | Keep the text in Find |

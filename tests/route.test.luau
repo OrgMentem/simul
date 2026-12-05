@@ -789,6 +789,9 @@ do
 					if Route.holds(full, row.when) then seen = true end
 					full.deck = false
 					if Route.holds(full, row.when) then seen = true end
+					full.resend = true
+					if Route.holds(full, row.when) then seen = true end
+					full.resend = false
 				end
 			end
 		end

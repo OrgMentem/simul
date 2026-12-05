@@ -34,6 +34,7 @@ local U = require("./ui")
 local Model = require("./model")
 local Transcript = require("./transcript")
 local Images = require("./images")
+local Resend = require("./resend")
 
 local Prompt = {}
 
@@ -154,30 +155,79 @@ local function cancelled_bubble(ctx: C.ViewCtx, at: number?): any
 	}, "p-prompt")
 end
 
--- omp's Edit & resend beside the time of your own prompt (user, 2026-12-05:
--- "build an edit and resend feature on simul cards"): omp rewinds to before
--- the prompt and puts it in its composer, and the card's field shows it
--- (lib/rewound.luau). Only for an omp at its prompt or working, with no send
--- of the card's on its way or waiting in omp's queue: omp drops its queue
--- when it rewinds. The pen names the turn it stands under (`rewind-edit=
--- <pane>:<turn start>`), so a tap on a card drawn before the next prompt
--- came does nothing. It breathes while the rewind goes (C11), as a queued
--- send's pencil does (`ar-qbtn`: Simul's styles sit at Tern's 256 KiB, so
--- it adds no rule).
+-- The pen beside the time of your own prompt (0.343.0, lib/resend.luau): the
+-- message goes to the field for an edit, and nothing reaches omp until the
+-- send. Only for an omp at its prompt or working, with no send of the
+-- card's on its way or waiting in omp's queue (omp drops its queue when it
+-- rewinds), and a message the card holds whole (LIMIT.prompt cuts a longer
+-- one). The pen names the turn it stands under (`rewind-edit=<pane>:<turn
+-- start>`), so a tap on a card drawn before the next prompt came does
+-- nothing. It is lit while you edit (a tap cancels), and breathes while omp
+-- rewinds (C11).
 local PENDING: { [string]: boolean } = { sending = true, queued = true, confirming = true }
 
-local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?): any?
-	if (agent.program ~= nil and agent.program ~= "omp") or agent.parked or (agent.state ~= "idle" and agent.state ~= "working") then
+local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole: boolean): any?
+	if not whole or (agent.program ~= nil and agent.program ~= "omp") or agent.parked or (agent.state ~= "idle" and agent.state ~= "working") then
 		return nil
 	end
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
 	if draft ~= nil and (PENDING[draft.state] or draft.flights ~= nil or draft.stopping or draft.after_turn) then
 		return nil
 	end
-	local going = draft ~= nil and draft.rewinding ~= nil
-	local label = if going then "Rewinding to before this message" else "Edit & resend: rewind to before this message and put it in the field"
+	local resend = if draft ~= nil then draft.resend else nil
+	local going = resend ~= nil and resend.going ~= nil
+	local label = if going then "Rewinding to before this message"
+		elseif resend ~= nil then "Cancel the edit"
+		else "Edit and resend this message"
 	local act = "rewind-edit=" .. tostring(agent.pane) .. ":" .. string.format("%.3f", started or 0)
-	return U.ibutton("edit", "pen", label, act, "ar-qbtn" .. (if going then " is-flying" else ""))
+	return U.ibutton("edit", "pen", label, act, "ar-qbtn" .. (if going then " is-flying" elseif resend ~= nil then " is-on" else ""))
+end
+
+-- A rewind made in omp's own pane (lib/rewound.luau; the card's field shows
+-- the message it gave back): a mark at the end of the text box says so, with
+-- Undo, omp's `/resume` of the session it left. Not for the card's own
+-- resend, whose edited text goes as soon as omp gave the message back (its
+-- send leaves the field's state off "draft").
+local function rewind_mark(ctx: C.ViewCtx, agent: C.Agent): any?
+	local back = agent.rewound
+	if back == nil then
+		return nil
+	end
+	local drafts = ctx.ui.drafts
+	local draft = if drafts ~= nil then drafts[tostring(agent.pane)] else nil
+	if draft ~= nil and (draft.resend ~= nil or (draft.rewound_off == back and draft.state ~= "draft")) then
+		return nil
+	end
+	local quote = U.clip((string.gsub(back, "%s+", " ")), 60)
+	return U.div("ar-rewind", {
+		U.icon("history"),
+		U.div("ar-rewind-t", {
+			U.text("ar-rewind-h", "Rewound in omp's pane", "h"),
+			U.text("ar-rewind-s", "“" .. quote .. "” and what followed left the conversation; omp keeps them in the old session", "s"),
+		}, "t"),
+		U.button("undo", "Undo", "rewind-undo=" .. tostring(agent.pane)),
+	}, "rewind")
+end
+
+-- The band over a resend's turn (lib/resend.luau): what the send takes out
+-- of the conversation, that a working turn stops, and that its file edits
+-- stay on disk (omp does not revert files).
+local function resend_band(agent: C.Agent, stream: C.Stream): any
+	local steps, edits = Resend.counts(stream)
+	local working = agent.state == "working"
+	local leaves = if working and steps > 0 then "it and the " .. U.plural(steps, "step", "steps") .. " after it"
+		elseif working then "it and the work after it"
+		else "it and its reply"
+	local rows: { any } = {
+		U.div("ar-resend-r", { U.icon("history"), U.text("", "Sending rewinds to before this message: " .. leaves .. " leave the conversation", "t") }, "r1"),
+	}
+	if working then
+		table.insert(rows, U.div("ar-resend-r is-warn", { U.icon("stop"), U.text("", "The turn in progress stops when you send", "t") }, "r2"))
+	end
+	if edits > 0 then
+		table.insert(rows, U.div("ar-resend-r", { U.icon("file"), U.text("", U.plural(edits, "file edit stays", "file edits stay") .. " on disk", "t") }, "r3"))
+	end
+	return U.div("ar-resend", rows, "resend")
 end
 
 -- Card.member: the open card's `body` or `scroll` child, before it is wrapped.
@@ -189,6 +239,13 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local stream = detail.stream
 	local answers = stream.answers
 	local kids = child.c or {}
+	-- A rewind in omp's pane ends the text box, after the turn it went back
+	-- to, right over the field that holds the message.
+	local mark = rewind_mark(ctx, agent)
+	if mark ~= nil then
+		table.insert(kids, mark)
+		child.c = kids
+	end
 	local long = lines_of(kids, LINE_CHARS) > Prompt.LONG_LINES
 	local bubble: any
 	local id = "p" .. tostring(stream.answers_at or stream.started or 0)
@@ -196,6 +253,8 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	local cuttable: boolean
 	local thumbs_node: any = nil
 	local pen: any = nil
+	local edited = false
+	local resend: C.Resend? = nil
 	if stream.answers_cancelled == true then
 		bubble = cancelled_bubble(ctx, stream.answers_at)
 		cuttable = false
@@ -240,18 +299,30 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		}, "p-prompt")
 		thumbs_node = thumbs
 		if from == nil and irc == nil then
-			pen = edit_pen(ctx, agent, stream.started)
+			pen = edit_pen(ctx, agent, stream.started, not clipped)
+			local drafts = ctx.ui.drafts
+			resend = Resend.live(if drafts ~= nil then drafts[tostring(agent.pane)] else nil, stream)
+			edited = Resend.edited(agent.pane, stream)
+		end
+		if resend ~= nil then
+			bubble.p.class ..= " is-resend"
 		end
 	end
 	-- A tap opens or cuts a long response's bubble of more than CLAMP_LINES
-	-- lines; a chevron after its time says which. The pen follows.
-	if cuttable or pen ~= nil then
+	-- lines; a chevron after its time says which. The pen follows; a message
+	-- a resend sent reads "edited".
+	if cuttable or pen ~= nil or edited then
 		local meta = bubble.c[2]
 		local foot: { any } = { U.text("ar-prompt-when", meta.p.text, "t") }
 		if cuttable then
 			bubble.p.class ..= if opened then " is-cuttable is-open" else " is-cuttable is-cut"
 			bubble.p.actions = { click = "stream-toggle=" .. tostring(agent.pane) .. ":" .. id }
 			table.insert(foot, U.icon(if opened then "chev" else "chev-r"))
+		end
+		if edited then
+			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "Sent after a rewind: the message before it stays in omp's old session" }, {
+				U.icon("history"), U.text("", "edited", "t"),
+			}))
 		end
 		if pen ~= nil then
 			table.insert(foot, pen)
@@ -261,8 +332,14 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	if thumbs_node ~= nil then
 		table.insert(bubble.c, 1, thumbs_node)
 	end
-	table.insert(kids, 1, bubble)
-	child.c = kids
+	if resend ~= nil then
+		-- The turn the send takes out of the conversation dims under the
+		-- band that says so (lib/resend.luau).
+		child.c = { bubble, resend_band(agent, stream), U.div("ar-resend-dim", kids, "dim") }
+	else
+		table.insert(kids, 1, bubble)
+		child.c = kids
+	end
 	-- About a box of response opens at its end, the prompt one scroll up.
 	-- The working stream keeps to its end itself (lib/v_card.luau).
 	if not long and string.find(child.p.class, "ar-s-body", 1, true) == nil then

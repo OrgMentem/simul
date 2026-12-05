@@ -289,8 +289,16 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - A prompt that a rewind in the pane returns fills the card's field only when
   the field is empty or holds omp's guess, and only when omp shows it within
   10 seconds of the session change. A Simul reload at that moment misses it.
-- The card's pen rewinds to the newest prompt of yours only, and only while
-  omp's queue is empty. Use omp's pane for an older prompt.
+- The card's pen edits the newest prompt of yours only, one of 2,000
+  characters or fewer, and only while omp's queue is empty. Use omp's pane
+  for an older or longer prompt.
+- An edit for a resend is not kept when Simul reloads: the field keeps its
+  text as a plain draft.
+- **Undo** on a rewind's mark works while omp's field still holds the prompt
+  as the rewind gave it back. After an edit or a send in the pane, undo the
+  rewind in omp.
+- The mark of a rewind in the pane shows only while omp's field holds the
+  prompt as the rewind gave it back.
 
 ### Dialogs
 

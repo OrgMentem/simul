@@ -15,8 +15,10 @@ do
 	check("a poll that did not read the composer keeps it", Rewound.observe(1, "s2", nil, 112) == "Fix the parser")
 	check("it stays while the composer holds it", Rewound.observe(1, "s2", "Fix the parser", 115) == "Fix the parser")
 	check("held gives it to a send", Rewound.held(1) == "Fix the parser")
+	check("from names the session the rewind left", Rewound.from(1) == "s1")
 	check("an edit in the pane ends it", Rewound.observe(1, "s2", "Fix the parser now", 118) == nil)
 	check("it does not come back with the same text", Rewound.observe(1, "s2", "Fix the parser", 121) == nil)
+	check("no linked prompt names no session", Rewound.from(1) == nil)
 end
 
 -- The prompt must show within ARM_S of the session change.
@@ -41,6 +43,7 @@ do
 	Rewound.arm(11, "Go on", 101)
 	check("the card's prompt counts before the session change", Rewound.observe(11, "a", "Go on", 102) == "Go on" and not Rewound.rewinding(11))
 	check("the session change keeps it linked", Rewound.observe(11, "b", "Go on", 105) == "Go on")
+	check("the card's rewind left the session it armed in", Rewound.from(11) == "a")
 end
 
 -- The card's own Edit & resend: nothing shows until omp's composer changes

@@ -139,8 +139,9 @@ local function touched(draft: C.Draft)
 	end
 end
 
--- How long the card's own Edit & resend waits for omp's prompt to come
--- (lib/rewound.luau `ARM_S` and a list's way to the block).
+-- How long a resend waits for omp to give its message back after the card
+-- asked it to rewind (lib/rewound.luau `ARM_S` and a list's way to the
+-- block).
 local REWIND_WAIT_S = 15
 
 -- The prompt a rewind gave back to omp's composer (`agent.rewound`,
@@ -148,12 +149,17 @@ local REWIND_WAIT_S = 15
 -- resend in the pane: "simul picked up the rewind on the card, but did not
 -- return the prompt to the composer"). It fills an empty field, or one that
 -- holds only omp's guess, that is not sending, unless it is the prompt last
--- cleared, edited or sent (`rewound_off`). The card's own Edit & resend
--- (`rewinding`) puts it before your text, as omp's Edit gives back a queued
--- message. While unedited it follows omp's composer, so the field empties
--- when the prompt leaves omp (a send or an edit in the pane); an edit makes
--- it your own text (`touched`). The rewind took that message out of the
--- conversation, so sending it again is no resend (`last_sent`).
+-- cleared, edited or sent (`rewound_off`). While unedited it follows omp's
+-- composer, so the field empties when the prompt leaves omp (a send or an
+-- edit in the pane); an edit makes it your own text (`touched`). The rewind
+-- took that message out of the conversation, so sending it again is no
+-- resend (`last_sent`).
+--
+-- The card's own resend (lib/resend.luau) asked omp to rewind with the
+-- edited text already in the field: the field keeps it, and once omp gave
+-- the message back the edited text is `ready` to go in its place (roster.luau
+-- `send_stopped`); a rewind that does not come in REWIND_WAIT_S fails, with
+-- the edit kept.
 function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, session: string?)
 	local back = if rewound ~= nil and not blank(rewound) then rewound else nil
 	if back == nil then
@@ -161,6 +167,20 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, sessi
 	end
 	if draft.rewinding ~= nil and now - draft.rewinding > REWIND_WAIT_S then
 		draft.rewinding = nil
+	end
+	local resend = draft.resend
+	if resend ~= nil and resend.going ~= nil then
+		if resend.ready then
+			return
+		elseif back ~= nil and draft.rewinding ~= nil then
+			draft.from_rewind, draft.rewound_off, draft.rewinding = Rewound.key(back, session), back, nil
+			draft.last_sent, draft.last_digest = nil, nil
+			resend.ready = true
+		elseif draft.rewinding == nil then
+			resend.going = nil
+			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: send it again", now
+		end
+		return
 	end
 	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then
 		return
@@ -182,20 +202,15 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, sessi
 		return
 	end
 	local own = if draft.predicted ~= nil then "" else draft.buf.text
-	if blank(own) then
-		TextEdit.set(draft.buf, back)
-		draft.rewound = back
-	elseif draft.rewinding ~= nil then
-		TextEdit.set(draft.buf, back .. "\n" .. own)
-		draft.buf.cursor = utf8.len(back) or #back
-		draft.rewound_off = back
-	else
+	if not blank(own) then
 		return
 	end
+	TextEdit.set(draft.buf, back)
+	draft.rewound = back
 	if draft.predicted ~= nil then
 		draft.dropped = draft.predicted
 	end
-	draft.predicted, draft.armed, draft.rewinding, draft.from_rewind = nil, nil, nil, Rewound.key(back, session)
+	draft.predicted, draft.armed, draft.from_rewind = nil, nil, Rewound.key(back, session)
 	draft.last_sent, draft.last_digest = nil, nil
 	if draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil

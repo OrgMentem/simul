@@ -82,7 +82,7 @@ local FINAL: { [string]: boolean } = {
 local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
 	["send-mode"] = true, unchoose = true, clear = true, unattach = true, ["paste-mode"] = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
-	["stream-toggle"] = true, ["stream-pick"] = true,
+	["stream-toggle"] = true, ["stream-pick"] = true, ["resend-cancel"] = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -1887,22 +1887,21 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				end
 			end
 		end
-		-- omp's Edit & resend from the card (lib/rewound.luau): the field
-		-- takes the keys, and the prompt comes with the next list
-		-- (Reply.sync_rewound); a refusal says why.
-		if record.act == "edit-turn" and record.pane ~= nil then
+		-- A resend's rewind (lib/resend.luau) that omp refused: the edit stays
+		-- in the field, with why (C17); off screen, the notice says it.
+		if record.act == "edit-turn" and record.pane ~= nil and FINAL[status] and status ~= "done" then
 			local draft = ui.drafts[tostring(record.pane)]
-			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane)
-			if status == "done" then
-				if agent ~= nil and ui.open == record.pane then
-					ui.editing = record.pane
-					queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
+			local why = "Not rewound: " .. (detail or status)
+			if draft ~= nil then
+				draft.rewinding = nil
+				if draft.resend ~= nil then
+					draft.resend.going, draft.resend.ready = nil, nil
 				end
-			elseif FINAL[status] then
-				if draft ~= nil then
-					draft.rewinding = nil
-				end
-				notice(roster, "Not rewound: " .. (detail or status))
+			end
+			if draft ~= nil and C.card_on_screen(ui, record.pane) then
+				draft.state, draft.detail, draft.failed_at = "failed", why, os.time()
+			else
+				notice(roster, why)
 			end
 		end
 		-- "interrupt and send": a turn that did not stop keeps the text unsent.
@@ -2434,7 +2433,7 @@ local function look(roster: Roster): boolean
 	-- A stop that does not come gives up on time (`send_stopped`), also while
 	-- the list stands still, as for an agent stuck at working.
 	for _, draft in roster.ui.drafts do
-		if draft.stopping and draft.stop_at ~= nil and now - draft.stop_at >= C.TIME.stop_wait_s then
+		if (draft.stopping and draft.stop_at ~= nil and now - draft.stop_at >= C.TIME.stop_wait_s) or (draft.resend ~= nil and draft.resend.ready) then
 			send_stopped(roster)
 			due = true
 			break
@@ -4260,6 +4259,26 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- (the field holds other text); a card not on screen has no field to say
 	-- it, so the notice does.
 	local draft = Reply.draft(ui, agent, os.time())
+	-- A resend (lib/resend.luau): the send asks omp to rewind first, while
+	-- the card still shows the message; the edited text goes once omp gave
+	-- the message back (`send_stopped`).
+	local resend = draft.resend
+	if prompt == nil and submitted == nil and resend ~= nil then
+		if resend.going == nil and not blank(draft.buf.text) then
+			local detail = if C.open_pane(ui) == pane then build_detail(roster) else nil
+			if require("./lib/resend").live(draft, if detail ~= nil then detail.stream else nil) == nil then
+				draft.resend = nil
+				notice(roster, "Not resent: the card no longer shows that message, so your text stays")
+			elseif make_action(roster, "edit-turn", pane, draft.identity, { text = resend.prompt }) ~= nil then
+				resend.going, draft.rewinding = os.time(), os.time()
+				draft.state, draft.detail = "draft", nil
+				if ui.choosing == pane then
+					ui.choosing = nil
+				end
+			end
+		end
+		return
+	end
 	-- Told apart now: a hold or a cold cache's delay can change the field
 	-- before the text goes (Reply.replace, the interrupt drop the guess).
 	local source = if via ~= "field" then via
@@ -4464,7 +4483,27 @@ send_stopped = function(roster: Roster)
 		return
 	end
 	for _, draft in roster.ui.drafts do
-		if draft.stopping or draft.after_turn then
+		local resend = draft.resend
+		if resend ~= nil and resend.ready then
+			-- omp gave the message back: the edited text goes in its place
+			-- once the agent is at its prompt (a stopped turn can still be
+			-- listed as working), or fails after TIME.stop_wait_s.
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
+			local now = os.time()
+			if agent == nil or agent.state == "exited" or agent.state == "parked" then
+				draft.resend = nil
+			elseif not Model.steers(agent) and Model.can_send(agent) then
+				draft.resend = nil
+				local text = Reply.text(draft)
+				do_send(roster, draft.pane, nil, nil, nil, nil, nil, "field")
+				if Reply.in_flight(draft) then
+					require("./lib/resend").sent(draft.pane, text, now)
+				end
+			elseif now - (resend.going or now) >= C.TIME.stop_wait_s + 15 then
+				draft.resend = nil
+				draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop: send it again", now
+			end
+		elseif draft.stopping or draft.after_turn then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
 				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
@@ -5000,6 +5039,9 @@ local function edit_key(roster: Roster, key: any)
 		if Model.can_send(agent) then
 			do_quick(roster, agent.pane, quick, true)
 		end
+	elseif result == "leave" and draft.resend ~= nil and draft.resend.going == nil then
+		-- esc while you edit a resend's message: the field gets back what it held.
+		require("./lib/resend").cancel(draft)
 	elseif result == "leave" then
 		leave_editor(roster)
 		-- The keyboard goes down: the open card takes its place again (the
@@ -6496,10 +6538,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "rewind-edit" then
 		-- The pen beside the open card's prompt (`rewind-edit=7:<turn start>`,
-		-- lib/v_prompt.luau): omp's Edit & resend on that prompt, while the
-		-- card still shows that turn and no send of its own is on its way;
-		-- the window checks it is still omp's newest message
-		-- (lib/rewound.luau).
+		-- lib/v_prompt.luau): the message goes to the field for an edit, and
+		-- nothing reaches omp until the send (lib/resend.luau). A second tap
+		-- cancels the edit. Only while the card still shows that turn, the
+		-- message is whole and no send of the card's is on its way.
 		local pane_text, turn_text = string.match(value or "", "^(%d+):([%d.]+)$")
 		local pane = tonumber(pane_text)
 		local agent = if pane ~= nil and C.open_pane(ui) == pane then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
@@ -6507,12 +6549,32 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local stream = if detail ~= nil then detail.stream else nil
 		local prompt = if stream ~= nil then stream.prompt else nil
 		if agent ~= nil and stream ~= nil and string.format("%.3f", stream.started or 0) == turn_text
-			and type(prompt) == "string" and string.find(prompt, "%S") ~= nil then
+			and type(prompt) == "string" and string.find(prompt, "%S") ~= nil and not U.clipped(prompt, C.LIMIT.prompt) then
 			local draft = Reply.draft(ui, agent, os.time())
-			local pending = Reply.in_flight(draft) or draft.flights ~= nil or draft.stopping or draft.after_turn
-			if not pending and draft.rewinding == nil and make_action(roster, "edit-turn", agent.pane, draft.identity, { text = prompt }) ~= nil then
-				draft.rewinding = os.time()
+			local Resend = require("./lib/resend")
+			if draft.resend ~= nil then
+				Resend.cancel(draft)
+			elseif not (Reply.in_flight(draft) or draft.flights ~= nil or draft.stopping or draft.after_turn or draft.rewinding ~= nil) then
+				Resend.start(draft, prompt, turn_text)
+				ui.editing = agent.pane
+				queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
 			end
+		end
+	elseif act == "resend-cancel" then
+		-- Cancel under a resend's field, or esc in it (lib/resend.luau).
+		local draft = ui.drafts[value or tostring(ui.editing or "")]
+		if draft ~= nil then
+			require("./lib/resend").cancel(draft)
+		end
+	elseif act == "rewind-undo" then
+		-- Undo on the mark of a rewind made in omp's pane: omp goes back to
+		-- the session it left (lib/rewound.luau `Rewound.from`), and the
+		-- message it gave back leaves the field with omp's copy.
+		local pane = tonumber(value)
+		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
+		if agent ~= nil and agent.rewound ~= nil then
+			local draft = Reply.draft(ui, agent, os.time())
+			make_action(roster, "undo-rewind", agent.pane, draft.identity, { rewound = require("./lib/rewound").key(agent.rewound, agent.rewound_in) })
 		end
 	elseif act == "recall" or act == "unqueue" then
 		-- A pinned queued send (`recall=7:<id>`): the newest one omp holds

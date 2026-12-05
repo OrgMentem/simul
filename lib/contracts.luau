@@ -1316,6 +1316,7 @@ export type ActKind =
 	| "bring" -- a background agent: its pane in window payload.window closes, then omp resumes payload.file in payload.cwd, a new tab here
 	| "recall" -- takes the newest message out of a working omp's queue (its Edit), payload { draft = the send's id, text = its text as sent }
 	| "edit-turn" -- omp's Edit & resend on the agent's newest message, payload { text = it as the card shows it } (lib/rewound.luau)
+	| "undo-rewind" -- omp's `/resume` of the session a rewind left, payload { rewound = the linked prompt's Rewound.key } (lib/rewound.luau)
 	| "model-cycle" -- one press of omp's model-cycle chord payload.chord (`ctrl+p`) in an omp at its prompt or working (lib/role_switch.luau)
 	| "run" -- the Run layer (lib/runs.luau): payload.op run, stop, log, hide, open, close, stop-all, add or forget, with its fields
 
@@ -1463,6 +1464,11 @@ export type View = "agents" | "projects"
 export type SheetKind = "settings" | "keys" | "restart" | "close" | "interrupt" | "new" | "bring" | "sessions"
 export type Sheet = { kind: SheetKind, pane: number?, sel: number, cancel: boolean }
 export type DraftState = "draft" | Status
+-- An edit of the card's own message before omp rewinds (lib/resend.luau; not
+-- saved): `prompt` as the card shows it, `turn` its start (`%.3f`), `before`
+-- the field's text before the pen, `going` (epoch s) once the send asked omp
+-- to rewind, `ready` once omp gave the message back, so the edited text goes.
+export type Resend = { prompt: string, turn: string, before: string, going: number?, ready: boolean? }
 export type Draft = {
 	pane: number,
 	identity: Identity, -- refreshed from the list each time the block shows the agent
@@ -1493,9 +1499,10 @@ export type Draft = {
 	-- That prompt, once cleared, edited or sent: it does not fill the field
 	-- again while omp's composer holds it.
 	rewound_off: string?,
-	-- Epoch s the card's own Edit & resend went (not saved): its pen flies,
-	-- and the prompt goes before any text in the field when it comes.
+	-- Epoch s the card asked omp to rewind for a resend (not saved): its pen
+	-- flies, and no other send goes until omp gives the message back.
 	rewinding: number?,
+	resend: Resend?,
 	-- The prompt the field's text began as (filled, or put above a draft),
 	-- as `Rewound.key` names it: its send stands for that prompt
 	-- (Dispatch.rewound). An emptied field drops it.

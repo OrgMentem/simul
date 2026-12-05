@@ -1247,16 +1247,18 @@ t type 'use the cached index'
 t key Meta+Enter
 shot reply-modes
 t key escape
-# The pen under your own prompt (omp's Edit & resend): the prompt comes back
-# to the empty field.
+# The pen under your own prompt on the working card (lib/resend.luau): the
+# prompt goes to the field, and the band over the dimmed turn says what the
+# send drops; nothing reaches omp before the send.
 scenario busy3
-# Leave the working card's field, and come back to the needs lane.
+# Leave the working card's field, then open the working card again.
 t key escape
 t key escape
 for _ in 1 2 3; do t key h; done
-open_title 'Update the changelog'
-t click '.ar-card.is-open button[title^="Edit & resend"]'
+t key l
+t click '.ar-card.is-open button[title^="Edit and resend"]'
 shot reply-rewind
+t key escape
 scenario baseline
 
 # Open a project agent in place on the phone.

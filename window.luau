@@ -3291,6 +3291,21 @@ if fixture.enabled then
 			require("./lib/kv").shared(tern, "fixture_slow", tern.kv.get("fixture_slow") ~= true)
 		end,
 	})
+	-- omp's own Edit & resend in the pane of busy3's "Update the changelog",
+	-- for the card's rewind mark (lib/v_prompt.luau) in shots.
+	tern.command({
+		id = "fixture-pane-rewind",
+		title = "Fixture: omp's Edit & resend in the pane of Update the changelog",
+		run = function(cx: WindowCx)
+			for _, agent in fixture.agents(os.time()) do
+				local stream = if string.find(agent.name, "Update the changelog", 1, true) ~= nil then fixture.stream(agent.pane) else nil
+				if stream ~= nil and stream.prompt ~= nil then
+					fixture.verbs.edit_turn(agent.pane, stream.prompt)
+				end
+			end
+			safe_poll(cx)
+		end,
+	})
 end
 
 -- Records how a turn ended on the pane's state spell (`simul.finish`), for the
@@ -3590,6 +3605,29 @@ local real_verbs = {
 			Rewound.arm(pane, full, os.time())
 		end
 		return ok, err
+	end,
+	-- Undo on the card's mark of a rewind made in omp's pane: omp's `/resume`
+	-- of the session it left (lib/rewound.luau `Rewound.from`), through its
+	-- composer, which drops the message the rewind gave back while it still
+	-- holds it as given (`rewound`, its Rewound.key): omp opens the old
+	-- session whole, with an empty composer (probed 2026-12-05, omp 19.4.4;
+	-- omp's own Undo lives in a toast no plugin can press).
+	undo_rewind = function(cx: any, pane: number, rewound: string): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local Rewound = require("./lib/rewound")
+		local from = Rewound.from(pane)
+		if from == nil or string.match(from, "^[%w%-]+$") == nil then
+			return false, "omp no longer holds that message"
+		end
+		local field, why = read_composer(cx, pane)
+		if field == nil then
+			return false, why
+		elseif not Rewound.consumes(pane, field.text, rewound) then
+			return false, "omp's field changed: undo it in the pane"
+		end
+		return through_composer(cx, pane, "/resume " .. from, function(composer: simul.Composer)
+			cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })
+		end, rewound)
 	end,
 	transcript = function(cx: any, pane: number, last: number): { { role: string, text: string } }?
 		local ok, messages = pcall(function()
@@ -4075,6 +4113,9 @@ local fixture_verbs = {
 	end,
 	edit_turn = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.edit_turn(pane, text)
+	end,
+	undo_rewind = function(_cx: any, pane: number, _rewound: string): (boolean, string?)
+		return fixture.verbs.undo_rewind(pane)
 	end,
 	transcript = function(_cx: any, pane: number, last: number): { { role: string, text: string } }?
 		return fixture.verbs.transcript(pane, { last = last })

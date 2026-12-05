@@ -58,6 +58,9 @@ type Pane = {
 	-- text: Rewound.key).
 	text: string?,
 	shown_in: string?,
+	-- The session the pane had before the rewind: omp's `/resume` of it
+	-- undoes the rewind (Rewound.from).
+	from: string?,
 }
 
 local panes: { [number]: Pane } = {}
@@ -106,7 +109,7 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 		if not first and p.session ~= nil and not p.seen[session] then
 			local linked = p.text ~= nil and (composer == nil or composer == p.text)
 			if p.armed == nil and not linked then
-				p.armed, p.text = now, nil
+				p.armed, p.text, p.from = now, nil, p.session
 			end
 		elseif p.armed == nil then
 			p.text = nil
@@ -145,7 +148,17 @@ end
 -- text of it): the prompt counts once omp's composer changed to it.
 function Rewound.arm(pane: number, expect: string?, now: number)
 	local p = pane_of(pane)
-	p.armed, p.before, p.expect, p.text = now, p.last, expect, nil
+	p.armed, p.before, p.expect, p.text, p.from = now, p.last, expect, nil, p.session
+end
+
+-- The omp session a pane's linked prompt was rewound from, while omp's
+-- composer holds that prompt: `/resume` of it returns omp to the
+-- conversation before the rewind (probed 2026-12-05, omp 19.4.4: the old
+-- session comes back whole, with an empty composer). Nil when no prompt is
+-- linked or the session is not known.
+function Rewound.from(pane: number): string?
+	local p = panes[pane]
+	return if p ~= nil and p.text ~= nil then p.from else nil
 end
 
 -- The identity of a rewound prompt that a card's send stands for

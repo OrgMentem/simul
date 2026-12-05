@@ -2661,6 +2661,28 @@
 /* A cancelled question: one dim line, its icon dim too. */
 .ar-prompt.is-cancelled .ar-ans-a > .sf-icon { color: var(--t3); }
 
+/* Edit and resend (lib/resend.luau, lib/v_prompt.luau): the message being
+   edited, the band that says what the send drops over the dimmed turn, and
+   the resend's buttons under the field. The pen is lit while you edit. */
+.ar-prompt.is-resend .ar-prompt-b { border: 1px dashed var(--accent); background: rgb(from var(--accent) r g b / 8%); opacity: .7; }
+.sf-region.sf-region .ar-qbtn.is-on { color: var(--accent); }
+.ar-resend { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 6px; padding: 8px 10px; border-radius: var(--ar-ri); background: var(--chip-bg); font-size: 12.5px; color: var(--t1); }
+.ar-resend-r { display: flex; align-items: flex-start; gap: 8px; }
+.ar-resend-r .sf-icon { flex: none; margin-top: 1px; color: var(--t2); }
+.ar-resend-r.is-warn, .ar-resend-r.is-warn .sf-icon { color: var(--sf-c-error); }
+.ar-resend-dim { opacity: .35; }
+.ar-resend-f { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+/* A rewind made in omp's pane: its mark ends the text box, and the line over
+   the field says where the field's text came from. */
+.ar-rewind { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--l2); border-radius: var(--ar-ri); background: rgb(from var(--accent) r g b / 7%); }
+.ar-rewind > .sf-icon, .ar-resend-cue .sf-icon { flex: none; color: var(--accent); }
+.ar-rewind-t { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.ar-rewind-h { font-size: 13px; font-weight: 600; color: var(--t1); }
+.ar-rewind-s { font-size: 12px; color: var(--t2); }
+.ar-resend-cue { display: flex; align-items: center; gap: 6px; margin: 2px 12px 6px; font-size: 12px; color: var(--t2); }
+/* A message a resend sent. */
+.ar-prompt-edited { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; }
+
 /* A4: one crew card, native member tabs, one member's normal body. */
 .ar-crew-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ar-crew-heading .ar-card-title { flex: 1; min-width: 0; }

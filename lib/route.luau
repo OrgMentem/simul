@@ -162,6 +162,9 @@ export type State = {
 	-- way: ← ↑ → decide the card on top and ⌫ undoes, as omp's own deck
 	-- takes them; once every card is decided (`deck_done`), ⏎ sends.
 	deck: boolean?,
+	-- The open card's field holds a resend's message before its send
+	-- (lib/resend.luau): esc cancels the edit.
+	resend: boolean,
 	deck_done: boolean?,
 }
 
@@ -422,6 +425,7 @@ function Route.state(ctx: C.ViewCtx): State
 		asking = asking,
 		field_back = answer_line and (step == "note" or step == "custom" or field_pending or (edited ~= nil and Model.form_field_open(ui, edited))),
 		deck = deck ~= nil,
+		resend = editing and draft ~= nil and draft.resend ~= nil and draft.resend.going == nil,
 		deck_done = deck ~= nil and deck.done,
 	}
 end
@@ -452,7 +456,9 @@ function Route.holds(state: State, when: string?): boolean
 	elseif when == "not-search" then
 		return state.search ~= true and not state.choosing
 	elseif when == "field-leave" then
-		return state.search ~= true and not state.choosing and not state.field_back
+		return state.search ~= true and not state.choosing and not state.field_back and not state.resend
+	elseif when == "resend" then
+		return state.resend and state.search ~= true and not state.choosing
 	elseif when == "field-back" then
 		return state.field_back
 	elseif when == "card" then
@@ -843,6 +849,9 @@ local function editor_key(state: State, key: any): Command?
 		-- "a keyboard way to exit the note without saving").
 		if state.field_back then
 			return { act = "answer-back" }
+		end
+		if state.resend then
+			return { act = "resend-cancel" }
 		end
 		return { act = "leave-editor" }
 	end

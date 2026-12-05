@@ -29,23 +29,30 @@ The other editor keys are on [Simul keys](../reference/keys.md#editor).
 
 ## Edit and resend a prompt
 
-With omp, a pen sits beside the time under your own prompt. It runs omp's
-**Edit & resend** on that prompt: omp rewinds the conversation to the point
-before it, goes on in a new session, and the prompt comes back to the reply
-field for you to edit and send. A working agent stops its turn first. If the
-field holds a draft, the prompt goes above it. The pen pulses until the
-prompt arrives, and sends from the card wait meanwhile. It hides while a send
-from the card is on its way or waits in omp's queue, because omp drops its
-queue when it rewinds.
+With omp, a pen sits beside the time under your own prompt. It puts the
+prompt in the reply field, above any draft, and nothing reaches omp until
+you send. While you edit, the prompt is outlined, the turn under it dims, and
+a band says what the send takes out of the conversation: the prompt and its
+reply, or the steps of a turn in progress, which then stops. Files that the
+turn changed stay changed, and the band counts those edits. **Cancel**, `esc`
+or the pen again puts the field back as it was.
 
-**Edit & resend** in omp's own pane fills the card's empty field the same way.
+**Rewind and send**, or **Stop, rewind and send** for a working agent, runs
+omp's own **Edit & resend**: omp rewinds to the point before the prompt, goes
+on in a new session, and keeps the old one. Simul then sends your edited text
+in its place, and the new prompt reads _edited_. The pen pulses while omp
+rewinds. The pen hides while a send from the card is on its way or waits in
+omp's queue, because omp drops its queue when it rewinds.
+
+**Edit & resend** in omp's own pane puts the prompt in the card's empty field
+too, and a mark at the end of the card says the conversation was rewound.
 The prompt then sits in both fields and stays linked: a send or a change in
 the pane empties the card's copy, and a send from the card empties omp's
-field. An edit in the card makes the prompt your draft, and the rewind's
-prompt no longer follows the pane. omp's **Undo** returns to the old session
-and leaves the card's field alone.
+field. An edit in the card makes the prompt your draft. **Undo** on the mark
+returns omp to the session before the rewind, as omp's own **Undo** does: the
+prompt leaves omp's field, and the card's unedited copy goes with it.
 
-![The pen under a prompt, and the prompt back in the reply field](../assets/screenshots/reply-rewind.png)
+![A prompt being edited for a resend, with the band over the dimmed turn](../assets/screenshots/reply-rewind.png)
 
 ## Send to a working agent
 

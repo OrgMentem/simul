@@ -145,6 +145,10 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
+		undo_rewind = function(_cx, pane, rewound)
+			log("undo_rewind", pane, { rewound = rewound })
+			return true, nil
+		end,
 		transcript = function(_cx, pane, last)
 			log("transcript", pane, { last = last })
 			if world.fail_reads > 0 then
@@ -2943,6 +2947,21 @@ do
 	world.edit_error = "that is no longer its newest message"
 	acks = cycle(box({ edit("900.b1.5", 5) }), acks, ctx)
 	check("edit-turn: omp's refusal fails it with the reason", ack_of(acks, "900.b1.5").status == "failed" and ack_of(acks, "900.b1.5").detail == "that is no longer its newest message", show(ack_of(acks, "900.b1.5")))
+end
+
+-- Undo on the mark of a rewind made in omp's pane: only an omp the block
+-- saw; the verb gets the message's key.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(7, "idle", 100, { program = "claude" }) })
+	local function undo(id: string, pane: number, key: string?)
+		return rec(id, "undo-rewind", { pane = pane, identity = identity(pane), payload = { rewound = key } })
+	end
+	local acks = cycle(box({ undo("900.u1.1", 5, "abc@s2"), undo("900.u1.2", 7, "abc@s2"), undo("900.u1.3", 5, nil) }), nil, ctx)
+	check("undo-rewind: an omp takes it, with the message's key", ack_of(acks, "900.u1.1").status == "done" and last_call(world, "undo_rewind").rewound == "abc@s2", show(ack_of(acks, "900.u1.1")))
+	check("undo-rewind: another program refuses", ack_of(acks, "900.u1.2").status == "refused" and count(world, "undo_rewind", 7) == 0, show(ack_of(acks, "900.u1.2")))
+	check("undo-rewind: no key fails", ack_of(acks, "900.u1.3").status == "failed", show(ack_of(acks, "900.u1.3")))
 end
 
 -- A send that stands for a rewound prompt says so to the verb, across the

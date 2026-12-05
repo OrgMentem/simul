@@ -350,6 +350,7 @@ function fixture.set(name: string): boolean
 	put(K.mut, fresh_mut())
 	put(K.calls, {})
 	put(K.delivered, {})
+	table.clear(fixture.rewound)
 	return true
 end
 
@@ -4145,19 +4146,35 @@ end
 local verbs = {}
 
 -- omp's Edit & resend on the agent's newest message (`text`, as the card
--- shows it): its composer holds the message until a send.
+-- shows it): its composer holds the message until a send, and a working
+-- turn stops (omp aborts it first).
 function verbs.edit_turn(pane: number, text: string): (boolean, string?)
 	record("edit_turn", pane)
 	if not fixture.enabled then
 		return false, "the fixture is off"
 	end
-	local view = find(pane, os.time())
+	local now = os.time()
+	local view = find(pane, now)
 	if view == nil then
 		return false, "no such agent"
 	elseif view.state ~= "idle" and view.state ~= "working" then
 		return false, "the agent is not at its prompt"
 	end
+	if view.state == "working" then
+		change(pane, "idle", "working", nil, now)
+	end
 	fixture.rewound[tostring(pane)] = (string.gsub(text, " ?…$", ""))
+	return true, nil
+end
+
+-- omp's `/resume` of the session a rewind left (Undo on the card's mark):
+-- the message it gave back leaves omp's composer.
+function verbs.undo_rewind(pane: number): (boolean, string?)
+	record("undo_rewind", pane)
+	if fixture.rewound[tostring(pane)] == nil then
+		return false, "omp no longer holds that message"
+	end
+	fixture.rewound[tostring(pane)] = nil
 	return true, nil
 end
 

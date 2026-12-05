@@ -1447,7 +1447,25 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 		table.insert(out, quick)
 	end
 	local chips = quick ~= nil
+	local draft = ctx.ui.drafts[tostring(agent.pane)]
+	local resend = if draft ~= nil then draft.resend else nil
+	-- A message a rewind in omp's pane gave back: the field says where its
+	-- text came from (lib/rewound.luau).
+	if draft ~= nil and resend == nil and draft.from_rewind ~= nil and has_text(draft.buf.text) then
+		table.insert(out, U.div("ar-resend-cue", { U.icon("history"), U.text("", "Your message, back from the rewind: edit it and send", "t") }, "rewound"))
+	end
 	table.insert(out, reply_area(ctx, agent, chips))
+	-- A resend's own buttons under its field (lib/resend.luau): Cancel puts
+	-- the field back; the send rewinds, and stops a working turn first.
+	if resend ~= nil then
+		local going = resend.going ~= nil
+		local stop = agent.state == "working"
+		table.insert(out, U.div("ar-resend-f", {
+			U.button("cancel", "Cancel", if going then nil else "resend-cancel=" .. agent.pane, { class = if going then "is-off" else nil, caps = Card.key("resend-cancel", "editor") }),
+			U.button("send", if stop then "Stop, rewind and send" else "Rewind and send", if going or not has_text(draft.buf.text) then nil else "send=" .. agent.pane,
+				{ class = (if stop then "is-danger" else "is-primary") .. (if going then " is-flying is-off" else ""), caps = Card.key("send", "editor", ctx) }),
+		}, "resend"))
+	end
 end
 
 -- The forms ------------------------------------------------------------------------

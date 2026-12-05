@@ -1167,7 +1167,14 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 	if read.form ~= true and read.step ~= "note" then
 		return {}, "refused", if progress.submitted then "omp did not take the form" else "the pane shows no form"
 	end
-	local mine: { any } = target.fields
+	-- A plain copy: the target comes from tern.kv, whose tables keep a locked
+	-- metatable that `table.clone` refuses.
+	local mine: { any } = {}
+	for _, want in target.fields do
+		if type(want) == "table" then
+			table.insert(mine, want)
+		end
+	end
 	if read.step == "note" and not progress.submitted then
 		-- omp's note editor: the card's note on that option, then Save.
 		for _, want in mine do

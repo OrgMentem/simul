@@ -128,6 +128,10 @@ do
 		ev == "action v.body/g1/g1.summary/p0 pick:1:0 | action v.body/g1/g1.summary/p1 pick:1:1 | action v.body/g2/q3/q3.summary/p1 pick:3:1" and status == "wait", ev)
 	ev = step(start, { want(3, { kind = "text", text = "hi" }), want(1, { own = "mine" }) })
 	check("the open field's Other goes before another field opens", ev == "select v.body/g0/q0/f0 v.body/g0/q0/f0/other", ev)
+	-- The answer's target comes back from tern.kv with a locked metatable.
+	local stored = setmetatable({ want(3, { kind = "text", text = "hi" }), want(1, { own = "mine" }) }, { __metatable = "locked" })
+	ev = step(start, stored)
+	check("an answer read back from tern.kv converges as a plain one", ev == "select v.body/g0/q0/f0 v.body/g0/q0/f0/other", ev)
 	ev = step(card("text"), { want(3, { kind = "text", text = "hi" }), want(1, { own = "mine" }) })
 	check("the open text field's edit, then the folded Other's field opens", ev == "edit w 0-0/0 2 hi | action v.body/g0 open:0", ev)
 	ev = step(card("pills"), { want(2, { kind = "many", multi = true, picks = { 2 }, notes = { ["2"] = "only CI" } }) })

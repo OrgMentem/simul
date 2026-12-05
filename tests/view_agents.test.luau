@@ -2148,7 +2148,7 @@ end
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
 	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true, ["search-toggle"] = true, ["search-clear"] = true }
-	local PANE = { card = true, head = true, jump = true, dismiss = true, snooze = true, wake = true, unpark = true, reply = true, send = true, clear = true, ["sheet-interrupt"] = true, ["sheet-close"] = true, ["git-agent"] = true, ["files-agent"] = true, ["rewind-edit"] = true }
+	local PANE = { card = true, head = true, jump = true, dismiss = true, snooze = true, wake = true, unpark = true, reply = true, send = true, clear = true, ["sheet-interrupt"] = true, ["sheet-close"] = true, ["git-agent"] = true, ["files-agent"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)
 		local name, value = string.match(act, "^([%w%-]+)=(.*)$")
@@ -2175,6 +2175,9 @@ do
 		elseif name == "stream-pick" then
 			local id = string.match(value or "", "^%d+:(%a+)$")
 			ok = id == "prompt" or id == "plan" or id == "activity"
+		elseif name == "rewind-edit" then
+			-- The pen under a prompt names its pane and its turn's start.
+			ok = string.match(value or "", "^%d+:%d+%.%d%d%d$") ~= nil
 		elseif name == "pivot" then
 			-- The projects toggle (lib/v_row.luau): what a projects card stands for.
 			ok = value == "project" or value == "layer"

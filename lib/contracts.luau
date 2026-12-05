@@ -1168,8 +1168,10 @@ export type Agent = {
 	prediction: string?,
 	-- The prompt omp's Edit & resend (or Rewind to here…) gave back to its
 	-- composer, while the composer holds it word for word (lib/rewound.luau):
-	-- the card's field shows it too (Reply.sync).
+	-- the card's field shows it too (Reply.sync_rewound). `rewound_in`: the
+	-- session it showed in, its identity with the text (Rewound.key).
 	rewound: string?,
+	rewound_in: string?,
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
@@ -1376,6 +1378,10 @@ export type Dispatch = {
 	-- after the turn, so the deadline runs from when the agent stops working.
 	mode: Mode?,
 	literal: boolean?, -- a picked answer for the main agent, not composer input
+	-- The prompt a rewind gave back to omp's composer that the text stands
+	-- for, as lib/rewound.luau `Rewound.key` names it: that prompt, when
+	-- omp's composer still holds it, does not come back after the send.
+	rewound: string?,
 	-- A slash command's outcome is read in the pane's surface, not the
 	-- transcript (lib/commands.luau): its name, its text, the newest
 	-- transcript node before the send (nil when that read failed), when it
@@ -1491,6 +1497,10 @@ export type Draft = {
 	-- Epoch s the card's own Edit & resend went (not saved): its pen flies,
 	-- and the prompt goes before any text in the field when it comes.
 	rewinding: number?,
+	-- The prompt the field's text began as (filled, or put above a draft),
+	-- as `Rewound.key` names it: its send stands for that prompt
+	-- (Dispatch.rewound). An emptied field drops it.
+	from_rewind: string?,
 	mode: Mode?, -- the delivery of the send in flight to a working agent
 	-- "interrupt and send": the turn was asked to stop; the text goes as a
 	-- plain reply once the agent is at its prompt.

@@ -1259,12 +1259,6 @@ shot reply-guess
 t click '.ar-card.is-open .ar-reply-clear'
 t type 'yes, go ahead with the first path'
 shot reply-draft
-# The pen under the prompt (omp's Edit & resend): the prompt comes back to
-# the emptied field.
-t click '.ar-card.is-open .ar-reply-clear'
-t click '.ar-card.is-open button[title^="Edit & resend"]'
-shot reply-rewind
-t click '.ar-card.is-open .ar-reply-clear'
 t key escape
 t key l
 t key tab
@@ -1273,6 +1267,17 @@ t type 'use the cached index'
 t key Meta+Enter
 shot reply-modes
 t key escape
+# The pen under your own prompt (omp's Edit & resend): the prompt comes back
+# to the empty field.
+scenario busy3
+# Leave the working card's field, and come back to the needs lane.
+t key escape
+t key escape
+for _ in 1 2 3; do t key h; done
+open_title 'Update the changelog'
+t click '.ar-card.is-open button[title^="Edit & resend"]'
+shot reply-rewind
+scenario baseline
 
 # Open a project agent in place on the phone.
 t key escape

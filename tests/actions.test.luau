@@ -114,8 +114,8 @@ local function make_verbs(world)
 		table.insert(world.calls, entry)
 	end
 	return {
-		ask = function(_cx, pane, text, literal)
-			log("ask", pane, { text = text, literal = literal })
+		ask = function(_cx, pane, text, literal, rewound)
+			log("ask", pane, { text = text, literal = literal, rewound = rewound })
 			if world.ask_error ~= nil then
 				return false, world.ask_error
 			end
@@ -3040,6 +3040,25 @@ do
 	world.edit_error = "that is no longer its newest message"
 	acks = cycle(box({ edit("900.b1.5", 5) }), acks, ctx)
 	check("edit-turn: omp's refusal fails it with the reason", ack_of(acks, "900.b1.5").status == "failed" and ack_of(acks, "900.b1.5").detail == "that is no longer its newest message", show(ack_of(acks, "900.b1.5")))
+end
+
+-- A send that stands for a rewound prompt says so to the verb, across the
+-- dispatch record; any other send does not.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("start") }
+	world.messages[6] = { user("start") }
+	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(6, "idle", 100, { program = "omp" }) })
+	local stands = send_rec("900.b1.1", 5, "Fix the parser")
+	stands.payload.rewound = "14:0a1b2c3d"
+	cycle(box({ stands, send_rec("900.b1.2", 6, "other words") }), nil, ctx)
+	local by_pane = {}
+	for _, call in world.calls do
+		if call.verb == "ask" then by_pane[call.pane] = call end
+	end
+	check("rewound: the send that stands for the prompt says so", by_pane[5] ~= nil and by_pane[5].rewound == "14:0a1b2c3d", show(by_pane[5]))
+	check("rewound: another send does not", by_pane[6] ~= nil and by_pane[6].rewound == nil, show(by_pane[6]))
 end
 
 T.done()

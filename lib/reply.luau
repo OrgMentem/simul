@@ -13,6 +13,7 @@ local Commands = require("./commands")
 local TextEdit = require("./textedit")
 local ReturnKey = require("./return_key")
 local MoveNotes = require("./move_notes")
+local Rewound = require("./rewound")
 
 local Reply = {}
 
@@ -126,6 +127,9 @@ local function touched(draft: C.Draft)
 		draft.rewound_off = draft.rewound
 	end
 	draft.predicted, draft.rewound = nil, nil
+	if blank(draft.buf.text) then
+		draft.from_rewind = nil
+	end
 	draft.armed = nil
 	if draft.held_source ~= nil or draft.after_turn or draft.stopping then
 		draft.held_source = "typed"
@@ -150,7 +154,7 @@ local REWIND_WAIT_S = 15
 -- when the prompt leaves omp (a send or an edit in the pane); an edit makes
 -- it your own text (`touched`). The rewind took that message out of the
 -- conversation, so sending it again is no resend (`last_sent`).
-function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number)
+function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, session: string?)
 	local back = if rewound ~= nil and not blank(rewound) then rewound else nil
 	if back == nil then
 		draft.rewound_off = nil
@@ -168,6 +172,9 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number)
 		if back ~= draft.rewound then
 			TextEdit.set(draft.buf, back or "")
 			draft.rewound, draft.armed = back, nil
+			if back == nil then
+				draft.from_rewind = nil
+			end
 		end
 		return
 	end
@@ -188,7 +195,7 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number)
 	if draft.predicted ~= nil then
 		draft.dropped = draft.predicted
 	end
-	draft.predicted, draft.armed, draft.rewinding = nil, nil, nil
+	draft.predicted, draft.armed, draft.rewinding, draft.from_rewind = nil, nil, nil, Rewound.key(back, session)
 	draft.last_sent, draft.last_digest = nil, nil
 	if draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
@@ -308,7 +315,7 @@ function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 		and agent.turn_started ~= nil and agent.turn_started >= draft.outcome_at + 1 then
 		draft.detail = nil
 	end
-	Reply.sync_rewound(draft, agent.rewound, now)
+	Reply.sync_rewound(draft, agent.rewound, now, agent.rewound_in)
 	Reply.sync(draft, agent.prediction)
 	return draft
 end
@@ -385,7 +392,10 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	-- (Images.expand) and holds each long paste (Pastes.expand). A paste
 	-- whose file is gone fails the send, with the text kept.
 	local sent = submitted or text or draft.buf.text
-	if blank(sent) or IN_FLIGHT[draft.state] then return nil end
+	-- While the card's own Edit & resend goes (its pen breathes), nothing is
+	-- sent: it would land in the conversation omp is about to leave, and a
+	-- turn it starts makes omp refuse the rewind.
+	if blank(sent) or IN_FLIGHT[draft.state] or draft.rewinding ~= nil then return nil end
 	local wire: string = sent
 	local digest: string? = nil
 	local pastes: { C.Paste }? = nil
@@ -415,12 +425,17 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	if text == nil and draft.predicted ~= nil then
 		draft.dropped = draft.predicted
 	end
-	-- A send ends the link to omp's composer (lib/rewound.luau): the window
-	-- takes the prompt out of omp, and a quick reply leaves it as your text.
+	-- A send ends the link to omp's composer (lib/rewound.luau). The field's
+	-- own text, when it began as the prompt, stands for it: the window takes
+	-- the prompt out of omp. A quick reply leaves it as your text, and omp's.
+	local stands = if text == nil and answer == nil then draft.from_rewind else nil
 	if draft.rewound ~= nil then
 		draft.rewound_off, draft.rewound = draft.rewound, nil
 	end
-	local payload: { [string]: any } = { text = wire, draft = id, mode = mode }
+	if stands ~= nil then
+		draft.from_rewind = nil
+	end
+	local payload: { [string]: any } = { text = wire, draft = id, mode = mode, rewound = stands }
 	if answer ~= nil then
 		payload.question, payload.step, payload.field = answer.question, answer.step, answer.field
 	end
@@ -719,6 +734,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		dropped = draft.dropped,
 		rewound = draft.rewound,
 		rewound_off = draft.rewound_off,
+		from_rewind = draft.from_rewind,
 		mode = draft.mode,
 		stopping = draft.stopping,
 		flights = draft.flights,
@@ -791,6 +807,7 @@ function Reply.restore(raw: any): C.Draft?
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
 		rewound = if type(raw.rewound) == "string" and raw.rewound == raw.text then raw.rewound else nil,
 		rewound_off = if type(raw.rewound_off) == "string" then raw.rewound_off else nil,
+		from_rewind = if type(raw.from_rewind) == "string" and raw.text ~= "" then raw.from_rewind else nil,
 		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,
 		stopping = if raw.stopping == true then true else nil,
 		-- A hold for the turn's end never survives a reload: the text loads in

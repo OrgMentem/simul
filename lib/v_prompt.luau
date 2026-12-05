@@ -157,17 +157,27 @@ end
 -- omp's Edit & resend beside the time of your own prompt (user, 2026-12-05:
 -- "build an edit and resend feature on simul cards"): omp rewinds to before
 -- the prompt and puts it in its composer, and the card's field shows it
--- (lib/rewound.luau). Only for an omp at its prompt or working; the pen
--- breathes while the rewind goes (C11), as a queued send's pencil does
--- (`ar-qbtn`: Simul's styles sit at Tern's 256 KiB, so it adds no rule).
-local function edit_pen(ctx: C.ViewCtx, agent: C.Agent): any?
+-- (lib/rewound.luau). Only for an omp at its prompt or working, with no send
+-- of the card's on its way or waiting in omp's queue: omp drops its queue
+-- when it rewinds. The pen names the turn it stands under (`rewind-edit=
+-- <pane>:<turn start>`), so a tap on a card drawn before the next prompt
+-- came does nothing. It breathes while the rewind goes (C11), as a queued
+-- send's pencil does (`ar-qbtn`: Simul's styles sit at Tern's 256 KiB, so
+-- it adds no rule).
+local PENDING: { [string]: boolean } = { sending = true, queued = true, confirming = true }
+
+local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?): any?
 	if (agent.program ~= nil and agent.program ~= "omp") or agent.parked or (agent.state ~= "idle" and agent.state ~= "working") then
 		return nil
 	end
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
+	if draft ~= nil and (PENDING[draft.state] or draft.flights ~= nil or draft.stopping or draft.after_turn) then
+		return nil
+	end
 	local going = draft ~= nil and draft.rewinding ~= nil
 	local label = if going then "Rewinding to before this message" else "Edit & resend: rewind to before this message and put it in the field"
-	return U.ibutton("edit", "pen", label, "rewind-edit=" .. tostring(agent.pane), "ar-qbtn" .. (if going then " is-flying" else ""))
+	local act = "rewind-edit=" .. tostring(agent.pane) .. ":" .. string.format("%.3f", started or 0)
+	return U.ibutton("edit", "pen", label, act, "ar-qbtn" .. (if going then " is-flying" else ""))
 end
 
 -- Card.member: the open card's `body` or `scroll` child, before it is wrapped.
@@ -230,7 +240,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 		}, "p-prompt")
 		thumbs_node = thumbs
 		if from == nil and irc == nil then
-			pen = edit_pen(ctx, agent)
+			pen = edit_pen(ctx, agent, stream.started)
 		end
 	end
 	-- A tap opens or cuts a long response's bubble of more than CLAMP_LINES

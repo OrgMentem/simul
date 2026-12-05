@@ -480,6 +480,7 @@ function WModel.build(input: Input): C.List
 			-- Sent as it is from the field, so a longer one is left out, never cut.
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
 			rewound = if agent.rewound ~= nil and (utf8.len(agent.rewound) or math.huge) <= LIMIT.rewound then agent.rewound else nil,
+			rewound_in = agent.rewound_in,
 			undrawn = if agent.undrawn == true then true else nil,
 			handing_off = agent.handing_off,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
@@ -659,7 +660,7 @@ function WModel.key(list: C.List): string
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text),
 			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.alert), field(agent.undrawn),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
-			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.window), field(agent.turn_chars),
+			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))

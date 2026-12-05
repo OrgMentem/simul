@@ -5,16 +5,18 @@
 -- message, and put the message in omp's composer (probed 2026-12-05 in a
 -- Tern 0.9.43 sandbox with a real omp 19.4.4: a plugin's `action` event
 -- `edit-turn` on that pen does the same as a click). The card's reply field
--- shows that text too (lib/reply.luau `Reply.sync`), so a rewind in the pane
--- or from the card leaves the prompt ready in both fields.
+-- shows that text too (lib/reply.luau `Reply.sync_rewound`), so a rewind in
+-- the pane or from the card leaves the prompt ready in both fields.
 --
--- A rewind is told by a change of the pane's omp session (`omp_session`)
--- followed, within ARM_S, by text in omp's composer; or by the card's own
--- Edit & resend (`Rewound.arm`, with the text omp is about to put there).
--- The text stays linked while omp's composer still holds it, word for
--- word: a send from the pane, an edit there or a cleared field ends it, and
--- the card's untouched copy goes with it. A send from the card takes the
--- text out of omp's composer (window.luau `ask`, `through_composer`).
+-- A rewind is told by a change of the pane's omp session (`omp_session`) to
+-- one the pane never had, or by the card's own Edit & resend
+-- (`Rewound.arm`), followed within ARM_S by text in omp's composer. A
+-- return to a session the pane had (omp's Undo, which also puts back what
+-- was typed before the rewind) is none. The text stays linked while omp's
+-- composer still holds it, word for word: a send from the pane, an edit
+-- there or a cleared field ends it, and the card's untouched copy goes with
+-- it. A send of that prompt from the card takes it out of omp's composer
+-- (window.luau `ask`, `through_composer`); any other send puts it back.
 --
 -- One table per window half; a reload starts empty, so a rewind seen only
 -- by the half before it is not mirrored.
@@ -26,16 +28,36 @@ local Rewound = {}
 -- How long after a session change, or the card's Edit & resend, a text in
 -- omp's composer counts as the prompt the rewind gave back. omp fills its
 -- composer within a second of the session change (the probe: 1.5 s after
--- the click it was there); the window reads the composer every 3 s.
+-- the click it was there); while armed, the window reads the composer at
+-- every poll.
 Rewound.ARM_S = 10
+-- The sessions a pane had that it remembers, so a return is no rewind.
+local SEEN = 16
 
 type Pane = {
 	session: string?,
+	-- The sessions this pane had, at most SEEN.
+	seen: { [string]: boolean },
+	seen_n: number,
+	-- omp's composer text at the last read outside a rewind.
+	last: string?,
 	-- Epoch s a rewind began, while its text has not shown in omp's composer.
 	armed: number?,
-	-- The prompt the rewind gave back, while omp's composer holds it (or,
-	-- while `armed` from the card, the text omp is about to put there).
+	-- While armed by the card's own Edit & resend: the composer text before
+	-- it, which is not the prompt, and omp's text of the message it chose:
+	-- omp's composer counts once it changed to that message (omp puts it
+	-- there only when it rewinds; it can refuse, or a hook can cancel). A
+	-- rewind in the pane has neither: the host tells its session change
+	-- seconds after omp put the prompt in its composer (2026-12-05 sandbox,
+	-- real omp 19.4.4), so the composer read just before the change already
+	-- holds the prompt.
+	before: string?,
+	expect: string?,
+	-- The prompt the rewind gave back, while omp's composer holds it, and
+	-- the session the pane was in when it showed (its identity with the
+	-- text: Rewound.key).
 	text: string?,
+	shown_in: string?,
 }
 
 local panes: { [number]: Pane } = {}
@@ -44,67 +66,133 @@ local function blank(text: string): boolean
 	return string.find(text, "%S") == nil
 end
 
+local function pane_of(pane: number): Pane
+	local found = panes[pane]
+	if found ~= nil then
+		return found
+	end
+	local made: Pane = { session = nil, seen = {}, seen_n = 0, last = nil, armed = nil, before = nil, expect = nil, text = nil }
+	panes[pane] = made
+	return made
+end
+
+local function saw(p: Pane, session: string)
+	if p.seen[session] then
+		return
+	end
+	if p.seen_n >= SEEN then
+		p.seen, p.seen_n = {}, 0
+	end
+	p.seen[session], p.seen_n = true, p.seen_n + 1
+end
+
+local function disarm(p: Pane)
+	p.armed, p.before, p.expect = nil, nil, nil
+end
+
 -- One look at a pane: its omp session now (nil: unknown this poll) and the
 -- text of omp's composer when it was read this poll (nil: not read).
--- Returns the prompt the card's field should mirror, or nil.
-function Rewound.observe(pane: number, session: string?, composer: string?, now: number): string?
-	local p = panes[pane]
-	if p == nil then
-		-- First sight (a new pane, a reload): no rewind to tell.
-		panes[pane] = { session = session }
-		return nil
-	end
-	if session ~= nil and p.session ~= nil and session ~= p.session then
-		-- The card's own Edit & resend armed it first, with its text.
-		if p.armed == nil then
-			p.armed, p.text = now, nil
+-- Returns the prompt the card's field should mirror and the session it
+-- showed in (Rewound.key), or nil.
+function Rewound.observe(pane: number, session: string?, composer: string?, now: number): (string?, string?)
+	local first = panes[pane] == nil
+	local p = pane_of(pane)
+	if session ~= nil and session ~= p.session then
+		-- First sight (a new pane, a reload) tells no rewind; a return to a
+		-- session the pane had is none either. The card's own Edit & resend
+		-- may have armed it already, and its prompt may show already: the
+		-- host tells the session change late, so a linked prompt omp's
+		-- composer still holds (or that no read has shown gone) stays.
+		if not first and p.session ~= nil and not p.seen[session] then
+			local linked = p.text ~= nil and (composer == nil or composer == p.text)
+			if p.armed == nil and not linked then
+				p.armed, p.text = now, nil
+			end
+		elseif p.armed == nil then
+			p.text = nil
 		end
-	end
-	if session ~= nil then
+		if p.session ~= nil then
+			saw(p, p.session)
+		end
+		saw(p, session)
 		p.session = session
 	end
 	if p.armed ~= nil then
-		if composer ~= nil and not blank(composer) then
-			-- omp's words win over the card's copy of the prompt. An
-			-- attachment's marker cannot travel: the card leaves that one to
-			-- the pane (simul.attached).
-			p.armed = nil
+		if composer ~= nil and not blank(composer) and composer ~= p.before
+			and (p.expect == nil or Rewound.matches(composer, p.expect :: string)) then
+			-- An attachment's marker cannot travel: the card leaves that
+			-- one to the pane (simul.attached).
+			disarm(p)
 			p.text = if simul.attached(composer) then nil else composer
+			p.shown_in = p.session
+			p.last = composer
 		elseif now - p.armed > Rewound.ARM_S then
-			p.armed, p.text = nil, nil
+			disarm(p)
+			p.text = nil
 		end
-		return p.text
+		return p.text, if p.text ~= nil then p.shown_in else nil
 	end
-	if p.text ~= nil and composer ~= nil and composer ~= p.text then
-		p.text = nil
+	if composer ~= nil then
+		p.last = composer
+		if p.text ~= nil and composer ~= p.text then
+			p.text = nil
+		end
 	end
-	return p.text
+	return p.text, if p.text ~= nil then p.shown_in else nil
 end
 
--- The card's Edit & resend went to omp: `text` is the message omp is about
--- to put in its composer, which the card's field shows at once.
-function Rewound.arm(pane: number, text: string?, now: number)
-	local kept = if text ~= nil and not blank(text) and not simul.attached(text) then text else nil
+-- The card's Edit & resend went to omp for its message `expect` (omp's own
+-- text of it): the prompt counts once omp's composer changed to it.
+function Rewound.arm(pane: number, expect: string?, now: number)
+	local p = pane_of(pane)
+	p.armed, p.before, p.expect, p.text = now, p.last, expect, nil
+end
+
+-- The identity of a rewound prompt that a card's send stands for
+-- (Draft.from_rewind, Dispatch.rewound): its digest and the session omp
+-- rewound to, so the same words rewound again later are another prompt.
+function Rewound.key(text: string, session: string?): string
+	return require("./pastes").digest(text) .. "@" .. (session or "")
+end
+
+-- Whether a send that stands for the prompt `key` (Rewound.key) takes the
+-- place of omp's composer text `typed`: that is the prompt, still linked.
+-- Another rewind's prompt stays.
+function Rewound.consumes(pane: number, typed: string, key: string?): boolean
 	local p = panes[pane]
-	if p == nil then
-		panes[pane] = { session = nil, armed = now, text = kept }
-	else
-		p.armed, p.text = now, kept
-	end
+	local held = if p ~= nil then p.text else nil
+	return key ~= nil and held ~= nil and p ~= nil and typed == held and Rewound.key(held, p.shown_in) == key
 end
 
--- The prompt linked to omp's composer (or about to be), or nil.
+-- Whether the card's own Edit & resend waits for omp: a send from any
+-- roster then waits too (it would land in the conversation omp leaves).
+function Rewound.rewinding(pane: number): boolean
+	local p = panes[pane]
+	return p ~= nil and p.armed ~= nil and p.expect ~= nil
+end
+
+-- Why such a send waits: the card keeps its text.
+Rewound.WAIT = "omp is rewinding: send it again in a moment"
+
+-- Whether a rewind waits for its prompt: the window reads the composer at
+-- every poll meanwhile.
+function Rewound.armed(pane: number): boolean
+	local p = panes[pane]
+	return p ~= nil and p.armed ~= nil
+end
+
+-- The prompt linked to omp's composer, or nil.
 function Rewound.held(pane: number): string?
 	local p = panes[pane]
 	return if p ~= nil then p.text else nil
 end
 
--- A send from the card: the rewind ends, whether its prompt went or the
--- user sent something else before omp's composer showed it.
+-- A send of the prompt from the card: the rewind ends.
 function Rewound.forget(pane: number)
 	local p = panes[pane]
 	if p ~= nil then
-		p.armed, p.text = nil, nil
+		disarm(p)
+		p.text = nil
 	end
 end
 

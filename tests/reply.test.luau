@@ -687,13 +687,28 @@ do
 
 	local sent = Reply.draft(ui, rewound(47, "Fix the parser"), 1000)
 	local action = Reply.action(ui, sent, 1, 1001)
-	check("rewound: it sends as it stands", action ~= nil and action.payload.text == "Fix the parser")
+	check("rewound: it sends as it stands, standing for omp's copy", action ~= nil and action.payload.text == "Fix the parser" and type(action.payload.rewound) == "string")
 	Reply.on_ack(sent, { status = "sent", gen = "g1", at = 1002 })
 	Reply.draft(ui, rewound(47, "Fix the parser"), 1003)
 	check("rewound: a sent prompt does not come back before omp lets it go", sent.buf.text == "" and sent.rewound == nil, sent.buf.text)
+	typed(sent, "next")
+	check("rewound: the next text stands for nothing", Reply.action(ui, sent, 1, 1004).payload.rewound == nil)
+
+	local quick = Reply.draft(ui, rewound(49, "Fix the parser"), 1000)
+	local reply = Reply.action(ui, quick, 1, 1001, "continue")
+	check("rewound: a quick reply leaves omp's copy alone", reply ~= nil and reply.payload.rewound == nil and quick.buf.text == "Fix the parser" and quick.rewound == nil)
+
+	local edited_send = Reply.draft(ui, rewound(50, "Fix the parser"), 1000)
+	typed(edited_send, " now")
+	check("rewound: an edited prompt still stands for omp's copy", Reply.action(ui, edited_send, 1, 1001).payload.rewound == action.payload.rewound)
+
+	local emptied = Reply.draft(ui, rewound(51, "Fix the parser"), 1000)
+	Reply.clear(emptied)
+	typed(emptied, "other words")
+	check("rewound: a cleared field's new text stands for nothing", Reply.action(ui, emptied, 1, 1001).payload.rewound == nil)
 
 	local saved = Reply.restore(Reply.dump(Reply.draft(ui, rewound(48, "Fix the parser"), 1000)))
-	check("rewound: a reload keeps the link", saved ~= nil and saved.rewound == "Fix the parser")
+	check("rewound: a reload keeps the link", saved ~= nil and saved.rewound == "Fix the parser" and saved.from_rewind == action.payload.rewound)
 end
 
 T.done()

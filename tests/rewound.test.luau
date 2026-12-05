@@ -34,24 +34,70 @@ do
 	check("an attachment's marker is not mirrored", Rewound.observe(3, "b", "look at [Image #1]", 103) == nil)
 end
 
--- The card's own Edit & resend: the text shows at once, omp's words win
--- once its composer shows them, and the session change keeps it.
+-- The card's own Edit & resend shows the prompt as soon as omp's composer
+-- holds it, before the host tells the session change.
 do
-	Rewound.observe(4, "a", "", 100)
+	Rewound.observe(11, "a", "", 100)
+	Rewound.arm(11, "Go on", 101)
+	check("the card's prompt counts before the session change", Rewound.observe(11, "a", "Go on", 102) == "Go on" and not Rewound.rewinding(11))
+	check("the session change keeps it linked", Rewound.observe(11, "b", "Go on", 105) == "Go on")
+end
+
+-- The card's own Edit & resend: nothing shows until omp's composer changes
+-- to the chosen message; the text typed there before does not count, also
+-- after the session change (a hook can hold omp's composer back).
+do
+	Rewound.observe(4, "a", "typed in the pane", 100)
 	Rewound.arm(4, "Rename the module", 101)
-	check("the armed text shows before omp's composer does", Rewound.observe(4, "a", "", 102) == "Rename the module")
-	check("the session change keeps the armed text", Rewound.observe(4, "b", nil, 103) == "Rename the module")
-	check("omp's composer text wins", Rewound.observe(4, "b", "Rename the module ", 104) == "Rename the module ")
-	check("then it is linked as a pane rewind is", Rewound.observe(4, "b", "", 107) == nil)
+	check("the card's arm shows nothing yet", Rewound.held(4) == nil and Rewound.armed(4))
+	check("the old session's composer text does not count", Rewound.observe(4, "a", "typed in the pane", 102) == nil)
+	check("the text from before does not count after the change", Rewound.observe(4, "b", "typed in the pane", 103) == nil and Rewound.armed(4))
+	check("other text than the chosen message does not count", Rewound.observe(4, "b", "something else", 104) == nil and Rewound.armed(4))
+	check("omp's text of the chosen message counts", Rewound.observe(4, "b", "Rename the module ", 105) == "Rename the module ")
+	check("then it is linked as a pane rewind is", not Rewound.armed(4) and Rewound.observe(4, "b", "", 107) == nil)
 
 	Rewound.observe(5, "a", "", 100)
 	Rewound.arm(5, "Try again", 101)
-	check("an omp that never shows it ends the wait", Rewound.observe(5, "a", "", 101 + Rewound.ARM_S + 1) == nil)
+	check("an omp that never rewinds ends the wait", Rewound.observe(5, "a", "", 101 + Rewound.ARM_S + 1) == nil and not Rewound.armed(5))
 
 	Rewound.observe(6, "a", "", 100)
 	Rewound.arm(6, "Try again", 101)
 	Rewound.forget(6)
-	check("a send from the card ends it", Rewound.held(6) == nil and Rewound.observe(6, "a", nil, 102) == nil)
+	check("a send from the card ends the wait; a later rewind still counts", Rewound.held(6) == nil and not Rewound.armed(6) and Rewound.observe(6, "b", "x", 102) == "x")
+end
+
+-- A rewind in the pane: omp fills its composer seconds before the host
+-- tells the session change, so the composer read before the change holds
+-- the prompt already.
+do
+	Rewound.observe(9, "a", "", 100)
+	check("the prompt before the change tells nothing yet", Rewound.observe(9, "a", "Fix the parser", 101) == nil)
+	check("the change then links it", Rewound.observe(9, "b", "Fix the parser", 104) == "Fix the parser")
+end
+
+-- omp's Undo goes back to the session the pane had, with what was typed
+-- before the rewind in its composer: no rewind.
+do
+	Rewound.observe(8, "a", "my own draft", 100)
+	check("the rewind's prompt", Rewound.observe(8, "b", "Fix the parser", 101) == "Fix the parser")
+	check("Undo ends it and tells no new one", Rewound.observe(8, "a", "my own draft", 104) == nil and not Rewound.armed(8))
+	check("a later rewind to a new session counts again", Rewound.observe(8, "c", "Fix the parser", 107) == "Fix the parser")
+end
+
+-- A send consumes omp's copy only when it stands for that very prompt.
+do
+	Rewound.observe(10, "a", "", 100)
+	Rewound.observe(10, "b", "Prompt B", 101)
+	check("a send that stands for the held prompt consumes it", Rewound.consumes(10, "Prompt B", Rewound.key("Prompt B", "b")))
+	check("a send for an earlier rewind's prompt does not", not Rewound.consumes(10, "Prompt B", Rewound.key("Prompt A", "b")))
+	check("the same words of an earlier rewind do not", not Rewound.consumes(10, "Prompt B", Rewound.key("Prompt B", "a")))
+	check("a send that stands for nothing does not", not Rewound.consumes(10, "Prompt B", nil))
+	check("omp's composer that holds other text is not consumed", not Rewound.consumes(10, "my draft", Rewound.key("Prompt B", "b")))
+	Rewound.observe(10, "b", "", 102)
+	Rewound.arm(10, "Prompt B", 103)
+	check("the card's own rewind holds sends while it waits", Rewound.rewinding(10))
+	Rewound.observe(10, "c", "Prompt B", 104)
+	check("and lets them go once omp shows the prompt", not Rewound.rewinding(10))
 end
 
 -- Panes no longer listed go.

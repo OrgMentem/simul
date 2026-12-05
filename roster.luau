@@ -6502,16 +6502,22 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			roster.btw = nil
 		end
 	elseif act == "rewind-edit" then
-		-- The pen beside the open card's prompt (`rewind-edit=7`,
-		-- lib/v_prompt.luau): omp's Edit & resend on that prompt, which the
-		-- window checks is still omp's newest message (lib/rewound.luau).
-		local pane = tonumber(value)
+		-- The pen beside the open card's prompt (`rewind-edit=7:<turn start>`,
+		-- lib/v_prompt.luau): omp's Edit & resend on that prompt, while the
+		-- card still shows that turn and no send of its own is on its way;
+		-- the window checks it is still omp's newest message
+		-- (lib/rewound.luau).
+		local pane_text, turn_text = string.match(value or "", "^(%d+):([%d.]+)$")
+		local pane = tonumber(pane_text)
 		local agent = if pane ~= nil and C.open_pane(ui) == pane then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
 		local detail = if agent ~= nil then build_detail(roster) else nil
-		local prompt = if detail ~= nil and detail.stream ~= nil then detail.stream.prompt else nil
-		if agent ~= nil and type(prompt) == "string" and string.find(prompt, "%S") ~= nil then
+		local stream = if detail ~= nil then detail.stream else nil
+		local prompt = if stream ~= nil then stream.prompt else nil
+		if agent ~= nil and stream ~= nil and string.format("%.3f", stream.started or 0) == turn_text
+			and type(prompt) == "string" and string.find(prompt, "%S") ~= nil then
 			local draft = Reply.draft(ui, agent, os.time())
-			if draft.rewinding == nil and make_action(roster, "edit-turn", agent.pane, draft.identity, { text = prompt }) ~= nil then
+			local pending = Reply.in_flight(draft) or draft.flights ~= nil or draft.stopping or draft.after_turn
+			if not pending and draft.rewinding == nil and make_action(roster, "edit-turn", agent.pane, draft.identity, { text = prompt }) ~= nil then
 				draft.rewinding = os.time()
 			end
 		end
@@ -6899,7 +6905,7 @@ local function dump(roster: Roster): any
 	local ui = roster.ui
 	local drafts = tern.json.array()
 	for _, draft in ui.drafts do
-		if draft.buf.text ~= "" or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil then
+		if draft.buf.text ~= "" or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil or draft.rewound_off ~= nil then
 			table.insert(drafts, Reply.dump(draft))
 		end
 	end

@@ -307,6 +307,29 @@ local function local_panes(cx: WindowCx): { [number]: boolean }?
 	return out
 end
 
+-- Whether `pane` runs on this machine, as `local_panes` says. A pane just
+-- opened may not be listed yet: it opened on the host the window shows, so
+-- that host's kind decides then. True when Tern cannot say.
+local function pane_is_local(cx: WindowCx, pane: number): boolean
+	local ok, hosts = pcall(function()
+		return cx.hosts:list()
+	end)
+	if not ok then
+		return true
+	end
+	for _, host in hosts do
+		if table.find(host.panes, pane) ~= nil then
+			return host.kind == "local"
+		end
+	end
+	for _, host in hosts do
+		if host.current then
+			return host.kind == "local"
+		end
+	end
+	return true
+end
+
 -- `.git` checks read this machine only, so a remote agent's project is the
 -- name of its directory. The second result: `cwd` in the main checkout when
 -- `cwd` is in a linked worktree (an omp `worktree.onStart` start), else nil.
@@ -3705,7 +3728,7 @@ local real_verbs = {
 				now_cx:toast("error", "Simul closed it in " .. window_label(window) .. " but could not resume it here", why)
 				return
 			end
-			local ok, moved, why = pcall(require("./lib/project_session").move, now_cx, opened, (project_of(cwd, true)), cwd, tern.getenv("HOME"))
+			local ok, moved, why = pcall(require("./lib/project_session").move, now_cx, opened, (project_of(cwd, pane_is_local(now_cx, opened))), cwd, tern.getenv("HOME"))
 			if not ok or moved ~= true then
 				tern.log.warn("simul: cannot move a brought agent to its project's session", tostring(opened), if ok then tostring(why) else plain_error(moved))
 			end
@@ -3928,7 +3951,7 @@ local real_verbs = {
 	-- none is named like the project (lib/project_session.luau), without
 	-- switching your view. A failure is logged; the agent runs on where it opened.
 	to_project = function(cx: any, pane: number, cwd: string): (boolean, string?)
-		local ok, moved, why = pcall(require("./lib/project_session").move, cx, pane, (project_of(cwd, true)), cwd, tern.getenv("HOME"))
+		local ok, moved, why = pcall(require("./lib/project_session").move, cx, pane, (project_of(cwd, pane_is_local(cx, pane))), cwd, tern.getenv("HOME"))
 		if not ok then
 			moved, why = false, plain_error(moved)
 		end

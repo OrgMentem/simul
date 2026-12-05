@@ -89,8 +89,9 @@ menu on the phone, opens Find for that window. It appears only when
 | **Bring here (closes it there, resumes it in a new tab here)** | On confirmation, closes the old pane and resumes its omp session here. This stops any working turn. |
 | **Close (ends its program)** | Asks you to confirm with **Close agent**, which ends the agent. |
 
-A tap on the row also offers **Bring here**. The new tab goes to the session
-with the most agents from that project. If omp stays alive after its pane
+A tap on the row also offers **Bring here**. The new tab goes to the Tern
+session with the project's name, and Simul makes that session if it does
+not exist. If omp stays alive after its pane
 closes, Simul reports the closure and the row leaves. Resume from the
 project's past sessions.
 

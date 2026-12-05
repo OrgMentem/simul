@@ -24,6 +24,14 @@ See [Phone](../guide/phone.md#use-the-bottom-bar) for the bar on a narrow Mac pa
 - Editing a field or saving a sphere change blocks dragging quick actions
   and spheres.
 - If Simul cannot save a new sphere order, the row returns to its previous place.
+- While you reply, Tern keeps the phone's keyboard up when your finger lands
+  on the message, so the message can scroll while you type. A tap on the
+  message leaves the reply field, but in Tern 0.9.43 the keyboard can stay
+  up. What you type then goes back into the field. A tap on the card's
+  header puts the keyboard away and keeps the card open.
+- On a Mac, a click on the message while you reply leaves the field. A
+  letter you type next goes back into the field; arrows and other keys act
+  as Simul keys.
 
 ## Cache, compaction, and cold returns
 
@@ -173,7 +181,8 @@ See [Simul keys](keys.md) for lane navigation and
 - Reloading Simul or restarting Tern clears saved positions. Simul forgets older positions as you read newer replies.
 - A finished long reply opens at the top without a saved position. A working stream opens at the end and follows new activity.
 - On the phone, Simul's fields have no autocorrect, suggestions, dictation, Space bar caret movement, selection handles or Speak.
-- On the phone, you cannot select text on a card.
+- On the phone, you cannot select text on a card. Touch and hold on the
+  message while you reply keeps the reply field.
 - In a nonempty field, Home, End, `⌘←` and `⌘→` move the caret even if you bind them to an omp option.
 - If Return inserts a line, it does so at the caret without replacing the selected text.
 - Pasting only an image over selected text can delete the text without attaching the image.

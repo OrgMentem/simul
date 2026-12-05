@@ -547,7 +547,12 @@ do
 	local focused_editor = Fake.path(app_of(focused), C.path_editor("needs", 101))
 	check("the focused editor has the class is-active", Fake.has_class(focused_editor, "is-active"))
 	local focused_card = card_of(app_of(focused), by_pane(focused.list, 101))
-	check("typing gives the card text one backdrop field", Fake.by_key(Fake.by_key(focused_card, "body"), "keep-stay") ~= nil)
+	local backdrop = Fake.by_key(Fake.by_key(focused_card, "body"), "keep-stay")
+	check("typing gives the card text one backdrop field, and its tap leaves the field", backdrop ~= nil and Fake.act(backdrop) == "text-leave=101")
+	local finding = ctx_of({ open = 101 })
+	finding.ui.search_open = true
+	local found_card = card_of(app_of(finding), by_pane(finding.list, 101))
+	check("in find, a tap on the card text keeps the keyboard in find", Fake.act(Fake.by_key(Fake.by_key(found_card, "body"), "keep-stay")) == nil)
 	-- 0.105.0: while a reply is typed, the header is a plain tap target (its
 	-- tap leaves the field and drops the phone's keyboard), not a field.
 	check("typing leaves the header a plain tap, no field over it", Fake.act(Fake.by_key(focused_card, "main")) == "head=101" and Fake.by_key(focused_card, "keep-head=101") == nil)

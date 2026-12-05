@@ -1914,8 +1914,15 @@ end
 -- stream's box also keeps to its end as the turn grows until the user
 -- scrolls up, then offers `↓ N new` (user, 2026-11-09: "can the open
 -- working card also auto scroll to follow new activity?").
-local function text_box(child: any, typing: boolean, bar: string?): any
+-- `leave`: the act a tap on the field behind the text clicks while a reply
+-- is typed (lib/text_leave.luau); its holder takes the click, so a stream
+-- control's own tap field, a sibling, never sends it.
+local function text_box(child: any, typing: boolean, bar: string?, leave: string?): any
 	local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
+	if leave ~= nil then
+		local back = wrapped.c[1].c[#wrapped.c[1].c]
+		back.p.actions = { click = leave }
+	end
 	wrapped.p.actions = child.p.actions
 	local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
 	local inner = wrapped.c[1]
@@ -2161,7 +2168,8 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, place: Place?): any
 	-- so a tap on the open card's header leaves the field (Route.tap "leave")
 	-- and a tap on another card's header opens that card, and on the phone a
 	-- touch on a non-field puts the keyboard away. The text keeps its field,
-	-- so a drag there still scrolls with the keyboard up. A search keeps the
+	-- so a drag there still scrolls with the keyboard up, and a tap there
+	-- leaves the reply field too (lib/text_leave.luau). A search keeps the
 	-- header fields.
 	local heads_leave = ctx.ui.search_open ~= true and ctx.ui.editing ~= nil
 	local flash = (ctx :: any).card_scroll_flash
@@ -2175,7 +2183,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, place: Place?): any
 			if open and scroll_box ~= nil then
 				scroll_box.suffix = "." .. child.p.key .. ".inner.keep-stay"
 			end
-			kids[i] = text_box(child, typing, bar)
+			kids[i] = text_box(child, typing, bar, if open and heads_leave then "text-leave=" .. tostring(ctx.ui.editing) else nil)
 		elseif typing and not heads_leave and child.p ~= nil and child.p.key == "main" then
 			kids[i] = U.keep_tap(child, "head=" .. agent.pane)
 		end

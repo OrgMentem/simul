@@ -583,7 +583,8 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 			focus = require("./lib/v_drawer").focus_now(roster.ui, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, roster.ui.editing), focus)
 		end
 		if focus ~= nil then
-			table.insert(ops, { "focus", focus })
+			-- No field at all after a tap on the card's text (lib/text_leave.luau).
+			table.insert(ops, { "focus", if focus == require("./lib/text_leave").NO_FOCUS then tern.json.null else focus })
 		end
 		if #ops > 0 then
 			pcall(function()
@@ -5333,6 +5334,14 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	-- A text tap whose field has gone already (find, an earlier tap of the
+	-- same view) does nothing, and keeps the wait that tap started.
+	if act == "text-leave" and ui.editing ~= tonumber(value) then
+		return
+	end
+	-- Every other act ends the wait after a tap on the card's text; while it
+	-- lasted, the field counts as in use (lib/text_leave.luau).
+	local left_pane = require("./lib/text_leave").take(roster)
 	-- Taps outside a popover are filtered at the event boundary
 	-- (lib/pop.luau `outside`); here a trigger may replace the open one.
 	-- `pop-stay` (a tap inside a popover) and `pop-close` (the app root
@@ -5595,7 +5604,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		roster.cx:open(require("./lib/glimpse").url(value))
 		return
 	end
-	local typing = if ui.search_open then C.open_pane(ui) else ui.editing
+	local typing = if ui.search_open then C.open_pane(ui) else ui.editing or left_pane
 	if ui.search_open and string.sub(act, 1, 6) ~= "search" and act ~= "none" then
 		close_search(roster, false)
 	end
@@ -6421,6 +6430,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		end
 	elseif act == "leave-editor" then
 		leave_editor(roster)
+		place_open(roster)
+	elseif act == "text-leave" then
+		-- A tap on the open card's text (lib/text_leave.luau): the field was
+		-- left above; Tern is asked for no focus, and a key the phone's
+		-- keyboard still sends goes back into the field.
+		local TextLeave = require("./lib/text_leave")
+		TextLeave.left(roster, tonumber(value))
+		queue_frame(roster, nil, TextLeave.NO_FOCUS)
 		place_open(roster)
 	elseif act == "new-here" then
 		local cwd = if value ~= nil and value ~= "" then value else selection_cwd(roster)
@@ -7613,6 +7630,18 @@ tern.block.define("roster", {
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
+		-- A tap on the open card's text left its field; what the phone's
+		-- keyboard still types goes back into it, and esc only ends the wait
+		-- (lib/text_leave.luau).
+		local leave_how, back = require("./lib/text_leave").key(roster, key)
+		if back ~= nil then
+			roster.ui.editing = back.pane
+			Reply.draft(roster.ui, back, os.time())
+			queue_frame(roster, nil, (require("./lib/v_drawer").field_base(roster.ui, back) or (card_path(roster, back) .. Model.editor_suffix(roster.ui, back))) .. ".editor")
+		elseif leave_how == "esc" and not require("./lib/pop").open_kind(roster.ui) then
+			cx:render()
+			return true
+		end
 		-- Esc closes the open popover (lib/pop.luau) before anything else.
 		if type(key) == "table" and key.name == "escape"
 			and not key.meta and not key.ctrl and not key.alt and require("./lib/pop").open_kind(roster.ui) then
@@ -7900,9 +7929,10 @@ tern.block.define("roster", {
 			-- carousel's next or previous card). Any click ends the window; a
 			-- tap on a card starts a new one.
 			-- The Spheres acts carry a sphere's name, which may start with digits,
-			-- never a pane (lib/focus_controls.luau `list_control`).
+			-- never a pane (lib/focus_controls.luau `list_control`). A tap on the
+			-- open card's text while you reply only leaves the field.
 			local tap = roster.tap
-			local second = if act == "layer-act" or string.sub(act, 1, 6) == "focus-" then nil else Route.second_tap(tap, act, value, tern.now())
+			local second = if act == "layer-act" or act == "text-leave" or string.sub(act, 1, 6) == "focus-" then nil else Route.second_tap(tap, act, value, tern.now())
 			roster.tap = nil
 			if second ~= nil then
 				if tap ~= nil and tap.closed then

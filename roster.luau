@@ -4267,18 +4267,18 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		-- Another send of this card's on its way, or held, keeps the field:
 		-- omp drops its queue when it rewinds.
 		if Reply.in_flight(draft) or draft.flights ~= nil or draft.stopping or draft.after_turn then
-			notice(roster, "Wait for the send on its way, then send the edit")
+			notice(roster, "Wait for the current send to finish, then send your edit")
 		elseif resend.going == nil and not blank(draft.buf.text) then
 			local detail = if C.open_pane(ui) == pane then build_detail(roster) else nil
 			local record: C.Action? = nil
 			local wanted = C.reply_text(agent.program, draft.buf.text)
 			if require("./lib/resend").live(draft, if detail ~= nil then detail.stream else nil) == nil then
 				draft.resend = nil
-				notice(roster, "Not resent: the card no longer shows that message, so your text stays")
+				notice(roster, "The card no longer shows that message; your text stays")
 			elseif C.is_slash(wanted) or C.runs_code(wanted) ~= nil then
 				-- A resend sends a message; omp runs a command or code beside
 				-- its turn, which no rewind can follow.
-				draft.state, draft.detail, draft.failed_at = "failed", "A resend sends a message: send a command or code as a reply", os.time()
+				draft.state, draft.detail, draft.failed_at = "failed", "Only a message can be resent; send a command or code as a reply", os.time()
 			else
 				record = make_action(roster, "edit-turn", pane, draft.identity, { text = resend.prompt })
 			end
@@ -4511,7 +4511,7 @@ send_stopped = function(roster: Roster)
 				draft.resend = nil
 				local text = resend.text or draft.buf.text
 				if resend.key == nil then
-					draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: send it again", now
+					draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: try again", now
 				else
 					-- The send stands for that rewind's message, and the
 					-- window checks omp is still there (Reply.action takes
@@ -4524,12 +4524,12 @@ send_stopped = function(roster: Roster)
 				end
 			elseif now - (resend.going or now) >= C.TIME.stop_wait_s + 15 then
 				draft.resend = nil
-				draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop: send it again", now
+				draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop: try again", now
 			end
 		elseif resend ~= nil and resend.going ~= nil and now - resend.going > 16 then
 			-- No rewind came back (a list that stands still draws no card).
 			draft.rewinding, resend.going, resend.record, resend.text = nil, nil, nil, nil
-			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: send it again", now
+			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: try again", now
 		elseif draft.stopping or draft.after_turn then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then

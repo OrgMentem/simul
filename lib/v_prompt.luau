@@ -179,7 +179,7 @@ local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole:
 	local going = resend ~= nil and resend.going ~= nil
 	local label = if going then "Rewinding to before this message"
 		elseif resend ~= nil then "Cancel the edit"
-		else "Edit and resend this message"
+		else "Edit this message"
 	local act = "rewind-edit=" .. tostring(agent.pane) .. ":" .. string.format("%.3f", started or 0)
 	return U.ibutton("edit", "pen", label, act, "ar-qbtn" .. (if going then " is-flying" elseif resend ~= nil then " is-on" else ""))
 end
@@ -204,7 +204,7 @@ local function rewind_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 		U.icon("history"),
 		U.div("ar-rewind-t", {
 			U.text("ar-rewind-h", "Rewound in omp's pane", "h"),
-			U.text("ar-rewind-s", "“" .. quote .. "” and what followed left the conversation; omp keeps them in the old session", "s"),
+			U.text("ar-rewind-s", "“" .. quote .. "” and what followed now live only in omp's old session", "s"),
 		}, "t"),
 		U.button("undo", "Undo", "rewind-undo=" .. tostring(agent.pane) .. ":" .. Rewound.key(back, agent.rewound_in)),
 	}, "rewind")
@@ -220,10 +220,10 @@ local function resend_band(agent: C.Agent, stream: C.Stream): any
 		elseif working then "it and the work after it"
 		else "it and its reply"
 	local rows: { any } = {
-		U.div("ar-resend-r", { U.icon("history"), U.text("", "Sending rewinds to before this message: " .. leaves .. " leave the conversation", "t") }, "r1"),
+		U.div("ar-resend-r", { U.icon("history"), U.text("", "Send rewinds to before this message; " .. leaves .. " stay only in the old session", "t") }, "r1"),
 	}
 	if working then
-		table.insert(rows, U.div("ar-resend-r is-warn", { U.icon("stop"), U.text("", "The turn in progress stops when you send", "t") }, "r2"))
+		table.insert(rows, U.div("ar-resend-r is-warn", { U.icon("stop"), U.text("", "Send stops the current turn", "t") }, "r2"))
 	end
 	if edits > 0 then
 		table.insert(rows, U.div("ar-resend-r", { U.icon("file"), U.text("", U.plural(edits, "file edit stays", "file edits stay") .. " on disk", "t") }, "r3"))
@@ -321,7 +321,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			table.insert(foot, U.icon(if opened then "chev" else "chev-r"))
 		end
 		if edited then
-			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "Sent after a rewind: the message before it stays in omp's old session" }, {
+			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "omp keeps the original message in the old session" }, {
 				U.icon("history"), U.text("", "edited", "t"),
 			}))
 		end

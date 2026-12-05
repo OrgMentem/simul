@@ -1241,7 +1241,10 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	local busy = flying or draft.stopping == true or draft.after_turn == true
 	local editing = ctx.ui.editing == agent.pane
 	local predicted = draft.predicted ~= nil
-	local choosing = filled and not busy and ctx.ui.choosing == agent.pane and Model.steers(agent)
+	-- A resend (lib/resend.luau) uses the field's own buttons: × cancels the
+	-- edit, the arrow rewinds and sends; it has no send modes.
+	local resend = draft.resend
+	local choosing = filled and not busy and resend == nil and ctx.ui.choosing == agent.pane and Model.steers(agent)
 	local send_act = if busy then nil else "send=" .. agent.pane
 	local send_class = if busy then "is-off" else "is-on"
 	local kids: { any } = {}
@@ -1272,16 +1275,24 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	if images ~= nil then
 		table.insert(kids, images)
 	end
-	if filled and not flying then
-		local label = if draft.stopping or draft.after_turn then "Do not send it" elseif predicted then "Clear omp's guess" else "Clear the field"
+	local clear_act, clear_label = nil, nil
+	if resend ~= nil then
+		if resend.going == nil then
+			clear_act, clear_label = "resend-cancel=" .. agent.pane, "Cancel the edit"
+		end
+	elseif filled and not flying then
+		clear_act = "clear=" .. agent.pane
+		clear_label = if draft.stopping or draft.after_turn then "Do not send it" elseif predicted then "Clear omp's guess" else "Clear the field"
+	end
+	if clear_act ~= nil then
 		-- The transparent field keeps the keyboard up. Only a click clears the
 		-- draft: a hold or a drag can focus the overlay too.
 		table.insert(kids, U.el("button", {
 			key = "clear",
 			class = "ar-ibtn ar-reply-clear",
-			actions = { click = "clear=" .. agent.pane },
-			title = label,
-			attrs = { ["aria-label"] = label },
+			actions = { click = clear_act },
+			title = clear_label,
+			attrs = { ["aria-label"] = clear_label },
 		}, {
 			U.icon("x"),
 			U.div("ar-tap", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap"),
@@ -1298,6 +1309,14 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 			send_class ..= " is-flying"
 			glyph, label = pending_glyph(draft) :: string, pending_label(draft)
 			if glyph ~= "send" then send_class ..= " is-held" end
+		end
+		if resend ~= nil then
+			label = if agent.state == "working" then "Stop, rewind and send" else "Rewind and send"
+			if resend.going ~= nil then
+				send_act, send_class = nil, "is-off is-flying"
+			elseif agent.state == "working" then
+				send_class ..= " is-danger"
+			end
 		end
 		table.insert(kids, U.ibutton("send", glyph, label, send_act, "ar-reply-send " .. send_class))
 	else
@@ -1329,7 +1348,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	elseif not filled and Model.steers(agent) then
 		class ..= " has-stop"
 	end
-	if filled and not flying then
+	if (filled and not flying) or (resend ~= nil and resend.going == nil) then
 		class ..= " has-clear"
 	end
 	return U.div(class, kids, "reply")
@@ -1452,20 +1471,9 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 	-- A message a rewind in omp's pane gave back: the field says where its
 	-- text came from (lib/rewound.luau).
 	if draft ~= nil and resend == nil and draft.from_rewind ~= nil and has_text(draft.buf.text) then
-		table.insert(out, U.div("ar-resend-cue", { U.icon("history"), U.text("", "Your message, back from the rewind: edit it and send", "t") }, "rewound"))
+		table.insert(out, U.div("ar-resend-cue", { U.icon("history"), U.text("", "omp rewound: edit your message, then send it", "t") }, "rewound"))
 	end
 	table.insert(out, reply_area(ctx, agent, chips))
-	-- A resend's own buttons under its field (lib/resend.luau): Cancel puts
-	-- the field back; the send rewinds, and stops a working turn first.
-	if resend ~= nil then
-		local going = resend.going ~= nil
-		local stop = agent.state == "working"
-		table.insert(out, U.div("ar-resend-f", {
-			U.button("cancel", "Cancel", if going then nil else "resend-cancel=" .. agent.pane, { class = if going then "is-off" else nil, caps = Card.key("resend-cancel", "editor") }),
-			U.button("send", if stop then "Stop, rewind and send" else "Rewind and send", if going or not has_text(draft.buf.text) then nil else "send=" .. agent.pane,
-				{ class = (if stop then "is-danger" else "is-primary") .. (if going then " is-flying is-off" else ""), caps = Card.key("send", "editor", ctx) }),
-		}, "resend"))
-	end
 end
 
 -- The forms ------------------------------------------------------------------------

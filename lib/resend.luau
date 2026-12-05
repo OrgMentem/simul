@@ -10,9 +10,9 @@
 -- and nothing reaches omp yet: the message reads as being edited, the turn
 -- under it dims, and a band says what the send takes out of the conversation,
 -- that a working turn stops, and that the turn's file edits stay
--- (lib/v_prompt.luau). Cancel, esc or the pen again put the field back.
--- The send (Rewind and send, or Stop, rewind and send; the field's arrow and
--- keys too) asks omp to rewind (act `edit-turn`); once omp gave the message
+-- (lib/v_prompt.luau). The field's ×, esc or the pen again put it back.
+-- The send (the field's arrow, its tip Rewind and send or Stop, rewind and
+-- send; the keys too) asks omp to rewind (act `edit-turn`); once omp gave the message
 -- back (Reply.sync_rewound) the edited text goes in its place as a plain
 -- reply that takes omp's copy out of its composer (roster.luau
 -- `send_stopped`, Dispatch.rewound), and the new message reads "edited".

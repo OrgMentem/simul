@@ -1256,7 +1256,7 @@ t key escape
 t key escape
 for _ in 1 2 3; do t key h; done
 t key l
-t click '.ar-card.is-open button[title^="Edit and resend"]'
+t click '.ar-card.is-open button[title^="Edit this message"]'
 shot reply-rewind
 t key escape
 scenario baseline

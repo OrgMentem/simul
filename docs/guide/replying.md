@@ -34,10 +34,11 @@ prompt in the reply field, above any draft, and nothing reaches omp until
 you send. While you edit, the prompt is outlined, the turn under it dims, and
 a band says what the send takes out of the conversation: the prompt and its
 reply, or the steps of a turn in progress, which then stops. Files that the
-turn changed stay changed, and the band counts those edits. **Cancel**, `esc`
-or the pen again puts the field back as it was.
+turn changed stay changed, and the band counts those edits. The field's ×,
+`esc` or the pen again puts the field back as it was.
 
-**Rewind and send**, or **Stop, rewind and send** for a working agent, runs
+The field's send arrow (its tip reads **Rewind and send**, or **Stop, rewind
+and send** for a working agent) runs
 omp's own **Edit & resend**: omp rewinds to the point before the prompt, goes
 on in a new session, and keeps the old one. Simul then sends your edited text
 in its place, and the new prompt reads _edited_. The pen pulses while omp

@@ -1497,6 +1497,10 @@
 & .ar-reply-send.is-off {
 	opacity: 0.45;
 }
+/* A resend's arrow stops the working turn (lib/v_card.luau). */
+& .ar-reply-send.is-danger {
+	background: var(--sf-c-error);
+}
 & .ar-reply-stop {
 	background: var(--t1);
 	color: var(--ar-surface);
@@ -2671,7 +2675,7 @@
 .ar-resend-r .sf-icon { flex: none; margin-top: 1px; color: var(--t2); }
 .ar-resend-r.is-warn, .ar-resend-r.is-warn .sf-icon { color: var(--sf-c-error); }
 .ar-resend-dim { opacity: .35; }
-.ar-resend-f { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+
 /* A rewind made in omp's pane: its mark ends the text box, and the line over
    the field says where the field's text came from. */
 .ar-rewind { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--l2); border-radius: var(--ar-ri); background: rgb(from var(--accent) r g b / 7%); }

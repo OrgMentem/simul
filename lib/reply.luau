@@ -179,7 +179,7 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, sessi
 			resend.ready = true
 		elseif draft.rewinding == nil then
 			resend.going, resend.record, resend.text = nil, nil, nil
-			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: send it again", now
+			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: try again", now
 		end
 		return
 	end

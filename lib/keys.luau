@@ -151,7 +151,7 @@ local KEYS: { Key } = {
 	{ scope = "editor", keys = { "⌃", "2" }, label = "After the turn", when = "choosing" },
 	{ scope = "editor", keys = { "⌃", "3" }, label = "Interrupt and send", when = "choosing" },
 	{ scope = "editor", keys = { "esc" }, label = "Close the choice; the text stays", act = "unchoose", when = "choosing" },
-	{ scope = "editor", keys = { "esc" }, label = "Cancel the edit; the field gets back its text", act = "resend-cancel", when = "resend" },
+	{ scope = "editor", keys = { "esc" }, label = "Cancel the edit and restore your text", act = "resend-cancel", when = "resend" },
 	{ scope = "editor", keys = { "esc" }, label = "Leave the editor; the draft stays", act = "leave-editor", when = "field-leave" },
 	{ scope = "editor", keys = { "esc" }, label = "Close the field, back to the options", act = "answer-back", when = "field-back" },
 	{ scope = "editor", keys = { "⏎" }, label = "Keep the text in Find", act = "search-keep", when = "search" },

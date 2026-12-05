@@ -3506,7 +3506,7 @@ local real_verbs = {
 		if resend then
 			local held = Rewound.held(pane)
 			if not consumed or held == nil then
-				return false, "omp is no longer at that rewind: your text stays"
+				return false, "omp has left that point in the session; your text stays"
 			end
 			local read, top = pcall(function()
 				return cx.session:surface(pane, { as = "table", root = "main", depth = 1, nodes = 5000 })
@@ -3518,7 +3518,7 @@ local real_verbs = {
 				return if ok then row else nil
 			end, held)
 			if not left then
-				return false, "omp did not rewind: your text stays"
+				return false, "omp did not rewind; your text stays"
 			end
 		end
 		if consumed then
@@ -3645,7 +3645,7 @@ local real_verbs = {
 		if field == nil then
 			return false, why
 		elseif not Rewound.consumes(pane, field.text, rewound) then
-			return false, "omp's field changed: undo it in the pane"
+			return false, "omp's field changed: use Undo in the pane"
 		end
 		return through_composer(cx, pane, "/resume " .. from, function(composer: simul.Composer)
 			cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })

@@ -217,12 +217,11 @@ local OWNER = string.format("%x.%x.%x", os.time(), math.floor(tern.now() * 1000)
 -- Whether a failed sound was logged, so it logs once.
 local sound_warned = false
 -- What the last poll found, for the lists the rosters carry: the transcript
--- facts of this window's panes, the summaries of the other windows, the newest
--- omp, and for each directory the session that holds most of its agents.
+-- facts of this window's panes, the summaries of the other windows and the
+-- newest omp.
 local turns_view: Contracts.Turns? = nil
 local others: { Contracts.Other } = {}
 local versions_latest: string? = nil
-local project_sessions: { [string]: number } = {}
 -- The agents in the sessions of closed windows the last poll read, and when
 -- this window brought one here or closed one, by pane.
 local background: { Contracts.Background } = {}
@@ -1766,36 +1765,6 @@ local function read_others(window: string, now: number): { Contracts.Other }
 	return out
 end
 
--- For each working directory, the session that holds most of its agents: where
--- a new agent for that project goes (ties go to the lowest session id).
-local function sessions_by_project(list: { Agent }): { [string]: number }
-	local held: { [string]: { [number]: number } } = {}
-	for _, agent in list do
-		if agent.session ~= nil and agent.cwd ~= "" then
-			local per = held[agent.cwd]
-			if per == nil then
-				per = {}
-				held[agent.cwd] = per
-			end
-			per[agent.session] = (per[agent.session] or 0) + 1
-		end
-	end
-	local out: { [string]: number } = {}
-	for cwd, per in held do
-		local best: number? = nil
-		local best_n = 0
-		for session, n in per do
-			if n > best_n or (n == best_n and best ~= nil and session < best) then
-				best, best_n = session, n
-			end
-		end
-		if best ~= nil then
-			out[cwd] = best
-		end
-	end
-	return out
-end
-
 -- Session projects
 
 -- Every named session of this window with the directories of its shells and
@@ -1884,17 +1853,6 @@ local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now:
 	if sig ~= place_memory_sig then
 		place_memory_sig = sig
 		pcall(require("./lib/kv").set, tern, key, Places.memory_value(kept))
-	end
-end
-
--- Where no agent decides a directory's session, a place's session does: a new
--- or a resumed agent of a card with no agent goes into the session the card
--- comes from.
-local function add_place_sessions()
-	for _, place in places do
-		if project_sessions[place.cwd] == nil then
-			project_sessions[place.cwd] = place.session
-		end
 	end
 end
 
@@ -2020,10 +1978,8 @@ local function poll_fixture(cx: WindowCx)
 	Cross.Focus.poll(list, nil, nil, settings.follow_focus == false)
 	agents = list
 	Cross.listed = true
-	project_sessions = sessions_by_project(list)
 	-- The fixture's sessions (no real one is read) go through lib/places.luau.
 	places = Places.derive(fixture.sessions(), {}, fixture.PLACE_IO)
-	add_place_sessions()
 	-- So does its stand-in for the host half's background look.
 	background = read_background(cx:window_key(), now, fixture.background(now))
 	Cross.folders()
@@ -2257,9 +2213,7 @@ local function poll(cx: WindowCx)
 	-- while the poll waits takes its row out of `background` (`background_done`).
 	local ok_background, raw_background = pcall(tern.kv.get, BACKGROUND_KEY)
 	background = read_background(cx:window_key(), now, if ok_background then raw_background else nil)
-	project_sessions = sessions_by_project(list)
 	refresh_places(cx, locals, now, panes)
-	add_place_sessions()
 	Cross.folders()
 	Perf.mark(perf, "queue")
 	part()
@@ -3697,8 +3651,8 @@ local real_verbs = {
 	end,
 	-- A background agent here (BRING_SCRIPT, started here): once its pane in
 	-- the closed window has closed and its omp exited, omp resumes the session
-	-- in a new tab here, moved into the session that holds most of its
-	-- project's agents, as a resumed past session is. Each failure is a toast.
+	-- in a new tab here, moved into its project's session
+	-- (lib/project_session.luau), as a resumed past session is. Each failure is a toast.
 	bring = function(_cx: any, pane: number, window: string, cwd: string, file: string): (boolean, string?)
 		if Cross.FolderMove.fenced(cwd, pane) then return false, "This folder is moving" end
 		local cli = tern_cli()
@@ -3756,11 +3710,9 @@ local real_verbs = {
 				now_cx:toast("error", "Simul closed it in " .. window_label(window) .. " but could not resume it here", why)
 				return
 			end
-			local session = project_sessions[cwd]
-			if session ~= nil then
-				pcall(function()
-					now_cx.layout:move_to_new_tab(opened, session, { focus = false })
-				end)
+			local ok, moved, why = pcall(require("./lib/project_session").move, now_cx, opened, (project_of(cwd, true)), cwd, tern.getenv("HOME"))
+			if not ok or moved ~= true then
+				tern.log.warn("simul: cannot move a brought agent to its project's session", tostring(opened), if ok then tostring(why) else plain_error(moved))
 			end
 		end)
 		if not started then
@@ -3976,6 +3928,19 @@ local real_verbs = {
 			return false, if type(err) == "string" then err else "Tern did not move it"
 		end
 		return true, nil
+	end,
+	-- Moves a pane just opened for `cwd` into its project's session, made when
+	-- none is named like the project (lib/project_session.luau), without
+	-- switching your view. A failure is logged; the agent runs on where it opened.
+	to_project = function(cx: any, pane: number, cwd: string): (boolean, string?)
+		local ok, moved, why = pcall(require("./lib/project_session").move, cx, pane, (project_of(cwd, true)), cwd, tern.getenv("HOME"))
+		if not ok then
+			moved, why = false, plain_error(moved)
+		end
+		if moved ~= true then
+			tern.log.warn("simul: cannot move a new agent to its project's session", tostring(pane), tostring(why))
+		end
+		return moved == true, why
 	end,
 	-- `cx.agents:get` gives only a handle (`pane`, `tocarly`; Tern 0.9.12), so
 	-- the listing is the one place that carries `delivery_error`.
@@ -4195,6 +4160,16 @@ local fixture_verbs = {
 		return fixture.verbs.git(cwd, beside)
 	end,
 	move_to_new_tab = function(_cx: any, pane: number, session: number?): (boolean, string?)
+		local tab, err = fixture.verbs.move_to_new_tab(pane, session, { focus = false })
+		return tab ~= nil, err
+	end,
+	-- The fixture's Tern sessions are canned: an agent goes to the one named
+	-- like its project, and none is made.
+	to_project = function(_cx: any, pane: number, cwd: string): (boolean, string?)
+		local session = require("./lib/project_session").named(fixture.sessions(), fixture.PLACE_IO.project(cwd))
+		if session == nil then
+			return false, "the fixture makes no sessions"
+		end
 		local tab, err = fixture.verbs.move_to_new_tab(pane, session, { focus = false })
 		return tab ~= nil, err
 	end,
@@ -4528,7 +4503,6 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		agents = agents,
 		listed = Cross.listed == true,
 		background = background,
-		project_sessions = project_sessions,
 		home = tern.getenv("HOME"),
 		data = tern.plugin.data,
 		read = function(path: string, max_bytes: number): string?

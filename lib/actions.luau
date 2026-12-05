@@ -97,8 +97,8 @@ export type Verbs = {
 	-- followed, must be one the sandbox may make) and returns at once; `done`
 	-- gets the outcome as `init_repo`'s does. False and why when it did not start.
 	guard_folder: ((cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?))?,
-	-- Optional: the session you are in now, which a start from it keeps its
-	-- agent in while a process runs.
+	-- Optional: the session you are in now, which a temp start from it keeps
+	-- its agent in while the folder's process runs.
 	current_session: ((cx: any) -> number?)?,
 	-- Starts `git init` in `cwd` and returns at once; `done` gets its outcome
 	-- (and the callback's fresh `cx`) when it ends. False and why when it did
@@ -125,6 +125,10 @@ export type Verbs = {
 	-- this window. Desktop windows only (the window half runs there).
 	files: (cx: any, pane: number) -> (boolean, string?),
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
+	-- Optional: moves a pane just opened for `cwd` into its project's session
+	-- (lib/project_session.luau), made when none is named like the project,
+	-- without a switch of the view. False and why when nothing moved.
+	to_project: ((cx: any, pane: number, cwd: string) -> (boolean, string?))?,
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- A background agent, in a session of the closed window `window`, which no
 	-- window call reaches: `bring` closes its pane there through the Tern CLI,
@@ -161,7 +165,6 @@ export type Ctx = {
 	agents: { any }, -- this poll's simul.Agent rows (after the crew placement, lib/links.luau)
 	-- The agents in the sessions of closed windows, as this window last read them.
 	background: { C.Background }?,
-	project_sessions: { [string]: number }?, -- cwd -> the session holding most of its agents
 	home: string?, -- the home folder: a typed `~/…` directory is under it
 	verbs: Verbs,
 	-- The window's own 0.13 verbs, which the matching acts call:
@@ -717,8 +720,11 @@ local function start_failed(ctx: Ctx, why: string): C.Ack
 end
 
 -- omp opens in the folder, gets the first message through `ask`, and its tab
--- moves to the project's session.
-local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: any, origin: number?): C.Ack
+-- moves to the project's session (`to_project`). A temp agent's folder
+-- belongs to no project: `temp` holds the session its start came from (nil
+-- when unknown), where its tab goes back to when you switched away while the
+-- folder was made.
+local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: any, temp: { session: number? }?): C.Ack
 	local pane, err = ctx.verbs.open(cx, cwd, nil, options)
 	if pane == nil then
 		return start_failed(ctx, err or "the agent did not open")
@@ -731,14 +737,12 @@ local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: a
 	-- omp may refuse it yet (no key for its model, a login that expired):
 	-- `watch_starts` says so.
 	starts[pane] = { text = prompt, at = ctx.now }
-	local session = if ctx.project_sessions ~= nil then ctx.project_sessions[cwd] else nil
-	if session == nil and origin ~= nil and ctx.verbs.current_session ~= nil and ctx.verbs.current_session(cx) ~= origin then
-		-- A new folder has no project session: the tab opened in the session
-		-- you are in now, and goes back to the one the start came from.
-		session = origin
-	end
-	if session ~= nil then
-		ctx.verbs.move_to_new_tab(cx, pane, session)
+	if temp ~= nil then
+		if temp.session ~= nil and ctx.verbs.current_session ~= nil and ctx.verbs.current_session(cx) ~= temp.session then
+			ctx.verbs.move_to_new_tab(cx, pane, temp.session)
+		end
+	elseif ctx.verbs.to_project ~= nil then
+		ctx.verbs.to_project(cx, pane, cwd)
 	end
 	return make_ack(ctx, "done", tostring(pane))
 end
@@ -769,7 +773,7 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 		if ended == "start" then
 			return process(ctx.verbs.make_temp, wait.temp, "temp", "the temp folder was not started")
 		end
-		return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, wait.session)
+		return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, { session = wait.session })
 	end
 	if ended == "start" and ctx.verbs.guard_folder ~= nil then
 		return process(ctx.verbs.guard_folder :: any, wait.cwd, "guard", "the folder check did not start")
@@ -783,7 +787,7 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 			return process(ctx.verbs.init_repo, wait.cwd, "git", "git init did not start")
 		end
 	end
-	return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, wait.session)
+	return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, nil)
 end
 
 -- A new agent in a directory with its first message: the new-agent sheet, or
@@ -794,8 +798,9 @@ end
 -- (probed in a 0.9.9 sandbox on 2026-11-01: `ask` right after the tab opened,
 -- and omp answered the message). `cx.agents:start` would also take the
 -- prompt, but it shows the new tab, and the roster would leave the view. The
--- tab then moves to the project's own session (the one with most of its
--- agents), without a switch of the view; a failed move leaves a started
+-- tab then moves to the project's own session (the session named like the
+-- project, made when none is: lib/project_session.luau), without a switch of
+-- the view; a failed move leaves a started
 -- agent, which is still a success. A refused message closes the new pane, so
 -- no agent runs without it. A failure is an ack that gives the message back
 -- to the form, which says why (`start_failed`).
@@ -826,7 +831,7 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if make ~= nil then
 		local wait: Making = {
 			owner = ctx.roster_pane, cwd = cwd, prompt = prompt, options = options, git = temp == nil and (make :: any).git == true, temp = temp, stage = "start", result = nil,
-			session = if ctx.verbs.current_session ~= nil then ctx.verbs.current_session(cx) else nil,
+			session = if temp ~= nil and ctx.verbs.current_session ~= nil then ctx.verbs.current_session(cx) else nil,
 		}
 		making[record.id] = wait
 		local ack = proceed(cx, ctx, record.id, wait)
@@ -864,9 +869,8 @@ local function act_resume(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		end
 		return make_ack(ctx, "failed", err or "could not start")
 	end
-	local session = if ctx.project_sessions ~= nil then ctx.project_sessions[cwd] else nil
-	if session ~= nil then
-		ctx.verbs.move_to_new_tab(cx, pane, session)
+	if ctx.verbs.to_project ~= nil then
+		ctx.verbs.to_project(cx, pane, cwd)
 	end
 	return make_ack(ctx, "done", tostring(pane))
 end

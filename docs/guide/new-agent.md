@@ -136,11 +136,11 @@ sheet where you opened it.
 
 ## After you send
 
-Tern opens the agent in a new tab without taking focus. If several Tern
-sessions have agents in that folder, Simul picks the session with the most.
-If none has an agent for the folder, a project card can still tie the
-folder to a session. If Simul finds no session for the folder, the tab
-stays in the session where you opened the form.
+Tern opens the agent in a new tab without taking focus. The tab goes to
+the Tern session with the project's name; letter case does not matter. If
+no session has that name, Simul makes one. Your view stays in the session
+you were in. A temp agent belongs to no project, so its tab stays in the
+session where you opened the form.
 
 - **Could not open the new agent:** The form keeps the folder and message
   and shows the reason. Check the path, folder contents or Git as indicated.

@@ -250,6 +250,10 @@ local function make_verbs(world)
 			log("move", pane, { session = session })
 			return true, nil
 		end,
+		to_project = function(_cx, pane, cwd)
+			log("project", pane, { cwd = cwd })
+			return true, nil
+		end,
 		agent = function(_cx, pane)
 			log("agent", pane)
 			local override = world.fresh[pane]
@@ -387,7 +391,6 @@ local function make_ctx(world, agents, gen: string?)
 		now = NOW,
 		roster_pane = 900,
 		agents = agents or { row(5), row(6) },
-		project_sessions = nil,
 		verbs = make_verbs(world),
 		raise = nil,
 		unpark_ok = true,
@@ -1997,7 +2000,6 @@ do
 	Actions.reset()
 	local world = new_world()
 	local ctx = make_ctx(world)
-	ctx.project_sessions = { [CWD] = 60 }
 	ctx.home = "/Users/e"
 	local toasts = {}
 	ctx.toast = function(_cx, text, detail)
@@ -2009,18 +2011,18 @@ do
 	check("start: opens omp in the directory, with no session file", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == nil)
 	check("start: absent options stay absent", last_call(world, "open").options == nil)
 	check("start: the first message goes to the new pane at once", count(world, "ask") == 1 and last_call(world, "ask").pane == 7001 and last_call(world, "ask").text == "build the importer")
-	check("start: moved into the project's session", count(world, "move") == 1 and last_call(world, "move").pane == 7001 and last_call(world, "move").session == 60)
+	check("start: moved into the project's session", count(world, "project") == 1 and last_call(world, "project").pane == 7001 and last_call(world, "project").cwd == CWD and count(world, "move") == 0)
 	check("start: no toast and nothing closed when it works", #toasts == 0 and count(world, "stop") == 0)
 	acks = cycle(box({ rec("900.b1.1", "start", { payload = { cwd = CWD, prompt = "build the importer" } }) }), acks, ctx)
 	check("start: the same record never opens twice", count(world, "open") == 1 and count(world, "ask") == 1)
 
 	-- A typed directory as Tern's own start took it.
 	acks = cycle(box({ rec("900.b1.4", "start", { payload = { cwd = "~/x y", prompt = "go" } }) }), acks, ctx)
-	check("start: a typed ~/ directory is under the home folder, and no session moves it", last_call(world, "open").cwd == "/Users/e/x y" and ack_of(acks, "900.b1.4").status == "done" and count(world, "move") == 1)
+	check("start: a typed ~/ directory is under the home folder, and goes to its project's session", last_call(world, "open").cwd == "/Users/e/x y" and ack_of(acks, "900.b1.4").status == "done" and count(world, "project") == 2 and last_call(world, "project").cwd == "/Users/e/x y")
 	acks = cycle(box({ rec("900.b1.5", "start", { payload = { cwd = "~", prompt = "go" } }) }), acks, ctx)
 	check("start: a typed ~ is the home folder", last_call(world, "open").cwd == "/Users/e")
 	acks = cycle(box({ rec("900.b1.6", "start", { payload = { cwd = CWD .. "//", prompt = "go" } }) }), acks, ctx)
-	check("start: a trailing slash goes, so the project's session still takes it", last_call(world, "open").cwd == CWD and count(world, "move") == 2 and last_call(world, "move").session == 60)
+	check("start: a trailing slash goes, so the project's session still takes it", last_call(world, "open").cwd == CWD and count(world, "project") == 4 and last_call(world, "project").cwd == CWD)
 
 	local opened = count(world, "open")
 	for i, payload in {
@@ -2051,7 +2053,7 @@ do
 	world.ask_error = "native omp does not support prompt send"
 	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = CWD, prompt = "go" } }) }), acks, ctx)
 	local refused = ack_of(acks, "900.b1.2")
-	check("start: a refused first message closes the new pane, so no agent runs without it", count(world, "stop", 7001) == 1 and count(world, "move") == 2)
+	check("start: a refused first message closes the new pane, so no agent runs without it", count(world, "stop", 7001) == 1 and count(world, "project") == 4)
 	check(
 		"start: a refused first message gives failed with the cause, and no window toast",
 		refused.status == "failed" and refused.detail == "native omp does not support prompt send" and #toasts == before
@@ -2065,7 +2067,7 @@ do
 		"start: a failing open gives failed with the cause, no window toast, and asks nothing",
 		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory: " .. CWD and #toasts == before and count(world, "ask") == asked
 	)
-	check("start: a failed open moves nothing", count(world, "move") == 2)
+	check("start: a failed open moves nothing", count(world, "project") == 4)
 end
 
 -- A new agent's first message: omp's refusal (an error, and the text back in
@@ -2177,7 +2179,7 @@ do
 	local DIR = "/Users/e/@dev/demo-app"
 	-- No git: the folder is made and omp opens at once.
 	local acks = cycle(box({ rec("900.b1.1", "start", { payload = { cwd = "~/@dev/demo-app", prompt = "go", make = { git = false } } }) }), nil, ctx)
-	check("make: with no git the start is done in one pass, the folder made first", ack_of(acks, "900.b1.1").status == "done" and order() == "make,open,ask", order() .. " " .. show(ack_of(acks, "900.b1.1")))
+	check("make: with no git the start is done in one pass, the folder made first", ack_of(acks, "900.b1.1").status == "done" and order() == "make,open,ask,project", order() .. " " .. show(ack_of(acks, "900.b1.1")))
 	check("make: the folder is the expanded path", last_call(world, "make").cwd == DIR and last_call(world, "open").cwd == DIR)
 	-- With git: the ack waits for the process.
 	world.calls = {}
@@ -2188,7 +2190,7 @@ do
 	world.init_done(true, nil, "fresh cx")
 	check("make: the end of git init wakes the roster's actions", woken == 1)
 	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = "~/@dev/demo-app", prompt = "go", make = { git = true } } }) }), acks, ctx)
-	check("make: git init first, then omp opens in the folder and gets the message", ack_of(acks, "900.b1.2").status == "done" and ack_of(acks, "900.b1.2").detail == "7001" and order() == "make,init,open,ask", order() .. " " .. show(ack_of(acks, "900.b1.2")))
+	check("make: git init first, then omp opens in the folder, gets the message and goes to its project's session", ack_of(acks, "900.b1.2").status == "done" and ack_of(acks, "900.b1.2").detail == "7001" and order() == "make,init,open,ask,project", order() .. " " .. show(ack_of(acks, "900.b1.2")))
 	check("make: git ran in the folder and omp opened in it with the options", last_call(world, "init").cwd == DIR and last_call(world, "open").cwd == DIR and last_call(world, "ask").text == "go")
 	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = "~/@dev/demo-app", prompt = "go", make = { git = true } } }) }), acks, ctx)
 	check("make: the same record never makes or opens twice", count(world, "make") == 1 and count(world, "open") == 1)
@@ -2398,7 +2400,8 @@ do
 	local own = cycle({ schema = C.SCHEMA, block = 1, gen = "b1", records = {} }, a_end, waiting_ctx)
 	check("rosters: A's own pass without the record forgets it", ack_of(own, "900.b1.21") == nil)
 
-	-- The session: a start from session 3 keeps its agent there when you switch to 5 while git runs.
+	-- The session: a new project's agent goes to its project's session, also
+	-- when you switch from session 3 to 5 while git runs.
 	Actions.reset()
 	world = new_world()
 	world.session = 3
@@ -2408,34 +2411,39 @@ do
 	world.session = 5
 	world.init_done(true, nil, nil)
 	acks = cycle(outbox, acks, ctx)
-	check("session: a new folder's agent goes back to the session the start came from", ack_of(acks, "900.b1.5").status == "done" and count(world, "move") == 1 and last_call(world, "move").session == 3, show(ack_of(acks, "900.b1.5")))
+	check("session: a new project's agent goes to its project's session", ack_of(acks, "900.b1.5").status == "done" and count(world, "move") == 0 and count(world, "project") == 1 and last_call(world, "project").cwd == DIR, show(ack_of(acks, "900.b1.5")))
+	-- A temp agent belongs to no project: it goes back to the session its
+	-- start came from when you switched away while its folder was made.
+	local TEMP = "/var/folders/xy/T/omp-scratch/1205-101500-p7-1.Ab12Cd"
+	local function temp_start(id: string)
+		return box({ rec(id, "start", { payload = { cwd = "$TMPDIR/omp-scratch/1205-101500-p7-1", prompt = "go", make = { git = false, temp = "1205-101500-p7-1" } } }) })
+	end
 	Actions.reset()
 	world = new_world()
 	world.session = 3
 	ctx = new_ctx(world)
-	outbox = box({ start_record("900.b1.6") })
-	acks = cycle(outbox, nil, ctx)
-	world.init_done(true, nil, nil)
-	acks = cycle(outbox, acks, ctx)
-	check("session: still in the session it came from: no move", ack_of(acks, "900.b1.6").status == "done" and count(world, "move") == 0)
-	Actions.reset()
-	world = new_world()
-	world.session = 3
-	ctx = new_ctx(world)
-	ctx.project_sessions = { [DIR] = 9 }
-	outbox = box({ start_record("900.b1.7") })
+	outbox = temp_start("900.b1.6")
 	acks = cycle(outbox, nil, ctx)
 	world.session = 5
-	world.init_done(true, nil, nil)
+	world.temp_done(true, nil, nil, TEMP)
 	acks = cycle(outbox, acks, ctx)
-	check("session: a project's own session wins", count(world, "move") == 1 and last_call(world, "move").session == 9)
-	-- A start with no git has nothing to wait for, so it opens where you are.
+	check("session: a temp agent goes back to the session the start came from", ack_of(acks, "900.b1.6").status == "done" and count(world, "move") == 1 and last_call(world, "move").session == 3 and count(world, "project") == 0, show(ack_of(acks, "900.b1.6")))
+	Actions.reset()
+	world = new_world()
+	world.session = 3
+	ctx = new_ctx(world)
+	outbox = temp_start("900.b1.7")
+	acks = cycle(outbox, nil, ctx)
+	world.temp_done(true, nil, nil, TEMP)
+	acks = cycle(outbox, acks, ctx)
+	check("session: a temp agent still in the session it came from: no move", ack_of(acks, "900.b1.7").status == "done" and count(world, "move") == 0 and count(world, "project") == 0)
+	-- A start with no git has nothing to wait for and goes to its project's session at once.
 	Actions.reset()
 	world = new_world()
 	world.session = 3
 	ctx = new_ctx(world)
 	acks = cycle(box({ rec("900.b1.8", "start", { payload = { cwd = DIR, prompt = "go", make = { git = false } } }) }), nil, ctx)
-	check("session: a start with no git moves nothing", ack_of(acks, "900.b1.8").status == "done" and count(world, "move") == 0)
+	check("session: a start with no git goes to its project's session", ack_of(acks, "900.b1.8").status == "done" and count(world, "move") == 0 and count(world, "project") == 1)
 
 	-- A sandbox's guard runs before anything is made.
 	Actions.reset()
@@ -2464,7 +2472,6 @@ do
 	Actions.reset()
 	local world = new_world()
 	local ctx = make_ctx(world)
-	ctx.project_sessions = { [CWD] = 60 }
 	local toasts = {}
 	ctx.toast = function(_cx, text, detail)
 		table.insert(toasts, { text = text, detail = detail })
@@ -2475,7 +2482,7 @@ do
 	check("resume: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
 	check("resume: opens omp on that session file, in the directory", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == FILE)
 	check("resume: forwards no start options", last_call(world, "open").options == nil)
-	check("resume: moved into the project's session", count(world, "move") == 1 and last_call(world, "move").session == 60)
+	check("resume: moved into the project's session", count(world, "project") == 1 and last_call(world, "project").cwd == CWD)
 	check("resume: no toast when it works", #toasts == 0)
 	acks = cycle(box({ rec("900.b1.1", "resume", { payload = { cwd = CWD, file = FILE } }) }), acks, ctx)
 	check("resume: the same record never opens twice", count(world, "open") == 1)
@@ -2499,7 +2506,7 @@ do
 		"resume: a failing open gives failed and one error toast with the cause",
 		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory" and #toasts == 1 and toasts[1].text == "Simul could not resume a session" and toasts[1].detail == "no such directory"
 	)
-	check("resume: a failed open moves nothing", count(world, "move") == 1)
+	check("resume: a failed open moves nothing", count(world, "project") == 1)
 	-- terminal: a shell tab in a folder, no first message, no move.
 	local shells = new_world()
 	local shell_ctx = make_ctx(shells)
@@ -2509,7 +2516,7 @@ do
 	end
 	local sacks = cycle(box({ rec("900.b1.1", "terminal", { payload = { cwd = CWD } }) }), nil, shell_ctx)
 	check("terminal: done with the new pane, a shell in that directory", ack_of(sacks, "900.b1.1").status == "done" and count(shells, "shell") == 1 and last_call(shells, "shell").cwd == CWD, show(ack_of(sacks, "900.b1.1")))
-	check("terminal: opens no omp and moves nothing", count(shells, "open") == 0 and count(shells, "move") == 0)
+	check("terminal: opens no omp and moves nothing", count(shells, "open") == 0 and count(shells, "move") == 0 and count(shells, "project") == 0)
 	for i, payload in { {}, { cwd = "" }, { cwd = "relative" }, { cwd = "/a\nb" } } do
 		local id = "900.b1." .. tostring(10 + i)
 		sacks = cycle(box({ rec(id, "terminal", { payload = payload }) }), sacks, shell_ctx)

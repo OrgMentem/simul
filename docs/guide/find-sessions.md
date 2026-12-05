@@ -85,8 +85,9 @@ line. See the [project shortcuts](../reference/keys.md#projects-view) and the
 
 omp resumes the session in the same folder from **History**, a project
 history line or **Resume** in the explorer. `⏎` resumes from a project
-history line or the explorer. Tern opens a new tab in the background. If
-Simul finds a Tern session for that folder, the tab goes there. On the
+history line or the explorer. Tern opens a new tab in the background. The
+tab goes to the Tern session with the project's name, and Simul makes that
+session if it does not exist. On the
 [phone](phone.md), the tab opens on the Mac.
 
 While omp opens, a spinner marks the pending session on an open project

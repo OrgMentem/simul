@@ -422,6 +422,18 @@
 .ar-card-body > [data-role=ar-card-text] { margin:0 calc(-1 * var(--ar-inset)); }
 .ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:var(--ar-inset); padding-right:var(--ar-inset); }
 [data-role=ar-card-text] > .sf-scroll-bar > .sf-scroll-thumb { background:var(--t3); }
+/* No thumb flash when a card opens. Tern flashes a scroller's thumb for 1.3 s
+   (`sf-scroll-fa`) when it mounts, and again on each scroll, swapping `.fa`
+   and `.fb` to replay it. A card opening does both: its text box mounts (the
+   1px range above makes even a short one scrollable), or a dialog card's box,
+   drawn while closed, takes the open card's first scroll (lib/v_prompt.luau,
+   lib/scroll_memory.luau). `ar-thumb-hush` starts when the card opens, as the
+   rule starts to match, and keeps its name across the swap, so it plays once.
+   It comes last, so it wins over Tern's animation. A key scroll (`.always`,
+   lib/v_card.luau) still shows the thumb. */
+.ar-card.is-open [data-role=ar-card-text].can:not(.always) > .sf-scroll-bar.fa > .sf-scroll-thumb { animation:sf-scroll-fa 1.3s linear, ar-thumb-hush 1.5s linear; }
+.ar-card.is-open [data-role=ar-card-text].can:not(.always) > .sf-scroll-bar.fb > .sf-scroll-thumb { animation:sf-scroll-fb 1.3s linear, ar-thumb-hush 1.5s linear; }
+@keyframes ar-thumb-hush { from, to { opacity:0; } }
 /* Tern's phone CSS styles `.fb` (its file browser) after a scroll. */
 [data-surface^='plugin.simul.'] .sf-scroll > .sf-scroll-bar.fb { inset:2px 0 2px auto; z-index:2; background:none; }
 [data-surface^='plugin.simul.'] .sf-scroll > .sf-scroll-bar.fb::after { content:none; }

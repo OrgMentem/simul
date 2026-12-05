@@ -310,6 +310,9 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   rewind in omp.
 - The mark of a rewind in the pane shows only while omp's field holds the
   prompt as the rewind gave it back.
+- **Undo** beside _edited_ works once the turn is over, while omp's field is
+  empty and omp is still in the session the rewind made, and not after Simul
+  reloads. Otherwise `/resume` in omp finds the first version.
 
 ### Dialogs
 

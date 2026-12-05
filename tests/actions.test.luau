@@ -145,8 +145,8 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
-		undo_rewind = function(_cx, pane, rewound)
-			log("undo_rewind", pane, { rewound = rewound })
+		undo_rewind = function(_cx, pane, rewound, resend)
+			log("undo_rewind", pane, { rewound = rewound, resend = resend })
 			return true, nil
 		end,
 		transcript = function(_cx, pane, last)
@@ -2962,6 +2962,15 @@ do
 	check("undo-rewind: an omp takes it, with the message's key", ack_of(acks, "900.u1.1").status == "done" and last_call(world, "undo_rewind").rewound == "abc@s2", show(ack_of(acks, "900.u1.1")))
 	check("undo-rewind: another program refuses", ack_of(acks, "900.u1.2").status == "refused" and count(world, "undo_rewind", 7) == 0, show(ack_of(acks, "900.u1.2")))
 	check("undo-rewind: no key fails", ack_of(acks, "900.u1.3").status == "failed", show(ack_of(acks, "900.u1.3")))
+	-- Undo on a card resend's "edited" mark names no key, and waits for the
+	-- turn to end.
+	local wctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(8, "working", 100, { program = "omp" }) })
+	local function undo_resend(id: string, pane: number)
+		return rec(id, "undo-rewind", { pane = pane, identity = identity(pane, "working"), payload = { resend = true } })
+	end
+	acks = cycle(box({ rec("900.u2.1", "undo-rewind", { pane = 5, identity = identity(5), payload = { resend = true } }), undo_resend("900.u2.2", 8) }), nil, wctx)
+	check("undo-rewind: a resend's Undo reaches the verb as one", ack_of(acks, "900.u2.1").status == "done" and last_call(world, "undo_rewind").resend == true and last_call(world, "undo_rewind").rewound == nil, show(ack_of(acks, "900.u2.1")))
+	check("undo-rewind: a resend's Undo refuses while omp works", ack_of(acks, "900.u2.2").status == "refused" and count(world, "undo_rewind", 8) == 0, show(ack_of(acks, "900.u2.2")))
 end
 
 -- A send that stands for a rewound prompt says so to the verb, across the

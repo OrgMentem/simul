@@ -64,6 +64,9 @@ type Pane = {
 	-- The card's own resend asked for this rewind (Rewound.arm with the
 	-- message): no roster marks it as a rewind made in the pane.
 	card: boolean?,
+	-- The card's resend went after its rewind (Rewound.resent): `from` the
+	-- session the rewind left, `to` the one it made, once the host told it.
+	resent: { from: string, to: string?, text: string }?,
 }
 
 local panes: { [number]: Pane } = {}
@@ -128,6 +131,10 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			saw(p, p.session)
 		end
 		saw(p, session)
+		local resent = p.resent
+		if resent ~= nil and resent.to == nil and session ~= resent.from then
+			resent.to = session
+		end
 		p.session = session
 	end
 	if p.armed ~= nil then
@@ -217,6 +224,39 @@ function Rewound.forget(pane: number)
 	if p ~= nil then
 		disarm(p)
 		p.text = nil
+	end
+end
+
+-- The card's resend went in the place of the message its rewind gave back:
+-- Undo on its "edited" mark returns omp to the session the rewind left.
+function Rewound.resent(pane: number, text: string)
+	local p = panes[pane]
+	if p ~= nil and p.from ~= nil then
+		p.resent = { from = p.from, to = if p.session ~= p.from then p.session else nil, text = text }
+	end
+end
+
+-- The session Undo on a resend's mark goes back to (`/resume` of it), while
+-- omp is still in the session the rewind made, and the text the resend sent
+-- (the window checks omp's pane still ends with it); else nil and why.
+function Rewound.resent_from(pane: number): (string?, string?)
+	local p = panes[pane]
+	local resent = if p ~= nil then p.resent else nil
+	if p == nil or resent == nil then
+		return nil, "Simul no longer knows where that edit came from: use /resume in omp"
+	elseif resent.to == nil then
+		return nil, "omp is still moving to the edit: try again in a moment"
+	elseif p.session ~= resent.to then
+		return nil, "omp has moved on from that edit: use /resume in omp"
+	end
+	return resent.from, resent.text
+end
+
+-- Undo went: the mark's session is history.
+function Rewound.unresend(pane: number)
+	local p = panes[pane]
+	if p ~= nil then
+		p.resent = nil
 	end
 end
 
@@ -312,6 +352,13 @@ function Rewound.target(top: any, read: (id: string) -> any, shown: string): (st
 		return nil, nil, "its omp has no Edit & resend: update omp"
 	end
 	return pen, text, nil
+end
+
+-- Whether the pane's newest message of yours is `text`, read as for
+-- Rewound.left (false when it cannot be read).
+function Rewound.newest_is(top: any, read: (id: string) -> any, text: string): boolean
+	local status, newest_text = newest(top, read)
+	return status == "ok" and Rewound.matches(newest_text :: string, text)
 end
 
 -- Whether omp left the message `held` (a resend's check before its edit

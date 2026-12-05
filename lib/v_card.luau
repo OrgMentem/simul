@@ -1466,13 +1466,6 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 		table.insert(out, quick)
 	end
 	local chips = quick ~= nil
-	local draft = ctx.ui.drafts[tostring(agent.pane)]
-	local resend = if draft ~= nil then draft.resend else nil
-	-- A message a rewind in omp's pane gave back: the field says where its
-	-- text came from (lib/rewound.luau).
-	if draft ~= nil and resend == nil and draft.from_rewind ~= nil and has_text(draft.buf.text) then
-		table.insert(out, U.div("ar-resend-cue", { U.icon("history"), U.text("", "omp rewound: edit your message, then send it", "t") }, "rewound"))
-	end
 	table.insert(out, reply_area(ctx, agent, chips))
 end
 

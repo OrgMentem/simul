@@ -3534,6 +3534,9 @@ local real_verbs = {
 			cx.agents:ask(pane, text)
 		end)
 		if ok and consumed then
+			if resend then
+				Rewound.resent(pane, text)
+			end
 			Rewound.forget(pane)
 		end
 		return ok, err
@@ -3633,23 +3636,54 @@ local real_verbs = {
 	-- composer, which drops the message the rewind gave back while it still
 	-- holds it as given (`rewound`, its Rewound.key): omp opens the old
 	-- session whole, with an empty composer (probed 2026-12-05, omp 19.4.4;
-	-- omp's own Undo lives in a toast no plugin can press).
-	undo_rewind = function(cx: any, pane: number, rewound: string): (boolean, string?)
+	-- omp's own Undo lives in a toast no plugin can press). With `resend`,
+	-- Undo on a card resend's "edited" mark: the session that resend's rewind
+	-- left, while omp is still in the one it made and its composer is empty.
+	undo_rewind = function(cx: any, pane: number, rewound: string?, resend: boolean?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local Rewound = require("./lib/rewound")
-		local from = Rewound.from(pane)
-		if from == nil or string.match(from, "^[%w%-]+$") == nil then
-			return false, "omp no longer holds that message"
+		-- `info`: why there is no session, or the text a resend sent.
+		local from: string?, info: string? = nil, nil
+		if resend then
+			from, info = Rewound.resent_from(pane)
+		else
+			from = Rewound.from(pane)
 		end
-		local field, why = read_composer(cx, pane)
+		if from == nil or string.match(from, "^[%w%-]+$") == nil then
+			return false, info or "omp no longer holds that message"
+		end
+		-- The session Simul last heard of comes late: omp's pane itself must
+		-- still end with the resend's message (another session or a later
+		-- message of yours there, and Undo would go back from that).
+		if resend then
+			local read, top = pcall(function()
+				return cx.session:surface(pane, { as = "table", root = "main", depth = 1, nodes = 5000 })
+			end)
+			local shows = read and Rewound.newest_is(top, function(id: string): any
+				local ok, row = pcall(function()
+					return cx.session:surface(pane, { as = "table", root = id, depth = 4, nodes = 200 })
+				end)
+				return if ok then row else nil
+			end, info :: string)
+			if not shows then
+				return false, "omp has moved on from that edit: use /resume in omp"
+			end
+		end
+		local field, unread = read_composer(cx, pane)
 		if field == nil then
-			return false, why
-		elseif not Rewound.consumes(pane, field.text, rewound) then
+			return false, unread
+		elseif resend and string.find(field.text, "%S") ~= nil then
+			return false, "omp's field has text: use /resume in omp"
+		elseif not resend and not Rewound.consumes(pane, field.text, rewound) then
 			return false, "omp's field changed: use Undo in the pane"
 		end
-		return through_composer(cx, pane, "/resume " .. from, function(composer: simul.Composer)
+		local ok, err = through_composer(cx, pane, "/resume " .. from, function(composer: simul.Composer)
 			cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })
 		end, rewound)
+		if ok and resend then
+			Rewound.unresend(pane)
+		end
+		return ok, err
 	end,
 	transcript = function(cx: any, pane: number, last: number): { { role: string, text: string } }?
 		local ok, messages = pcall(function()
@@ -4136,7 +4170,7 @@ local fixture_verbs = {
 	edit_turn = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.edit_turn(pane, text)
 	end,
-	undo_rewind = function(_cx: any, pane: number, _rewound: string): (boolean, string?)
+	undo_rewind = function(_cx: any, pane: number, _rewound: string?, _resend: boolean?): (boolean, string?)
 		return fixture.verbs.undo_rewind(pane)
 	end,
 	transcript = function(_cx: any, pane: number, last: number): { { role: string, text: string } }?

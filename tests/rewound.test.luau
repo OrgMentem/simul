@@ -175,4 +175,24 @@ do
 	check("left: an unreadable pane proves nothing", not Rewound.left(nil, read, "Third prompt") and not Rewound.left(top, function() return nil end, "Third prompt"))
 end
 
+-- A card resend: its rewind left session "a"; Undo on its mark goes back
+-- there only while omp is in the session the rewind made.
+do
+	Rewound.observe(30, "a", "", 100)
+	Rewound.arm(30, "Fix it", 101)
+	Rewound.observe(30, "a", "Fix it", 102)
+	Rewound.resent(30, "Fix it better")
+	Rewound.forget(30)
+	local from, why = Rewound.resent_from(30)
+	check("resent: before the host tells the new session, Undo waits", from == nil and why ~= nil, why)
+	Rewound.observe(30, "b", "", 110)
+	local back, sent = Rewound.resent_from(30)
+	check("resent: in the new session, Undo goes back to the old one", back == "a" and sent == "Fix it better")
+	Rewound.observe(30, "c", "", 120)
+	from = Rewound.resent_from(30)
+	check("resent: once omp moved on, Undo refuses", from == nil)
+	Rewound.observe(31, "x", "", 100)
+	check("resent: no resend, no Undo", Rewound.resent_from(31) == nil)
+end
+
 T.done()

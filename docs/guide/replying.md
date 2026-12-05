@@ -40,13 +40,15 @@ turn changed stay changed, and the band counts those edits. The field's ×,
 The field's send arrow (its tip reads **Rewind and send**, or **Stop, rewind
 and send** for a working agent) runs
 omp's own **Edit & resend**: omp rewinds to the point before the prompt, goes
-on in a new session, and keeps the old one. Simul then sends your edited text
-in its place, and the new prompt reads _edited_. The pen pulses while omp
-rewinds. The pen hides while a send from the card is on its way or waits in
-omp's queue, because omp drops its queue when it rewinds.
+on in a new session, and keeps the old one whole as a copy. Simul then sends
+your edited text in its place, and the new prompt reads _edited_. The pen
+pulses while omp rewinds. The pen hides while a send from the card is on its
+way or waits in omp's queue, because omp drops its queue when it rewinds.
+Once the turn is over, **Undo** beside _edited_ returns omp to the first
+version, until omp moves to another session. Later, `/resume` in omp finds it.
 
 **Edit & resend** in omp's own pane puts the prompt in the card's empty field
-too, and a mark at the end of the card says the conversation was rewound.
+too, and a mark at the end of the card says omp went back and keeps a copy.
 The prompt then sits in both fields and stays linked: a send or a change in
 the pane empties the card's copy, and a send from the card empties omp's
 field. An edit in the card makes the prompt your draft. **Undo** on the mark

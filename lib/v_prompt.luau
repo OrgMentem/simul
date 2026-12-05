@@ -188,7 +188,8 @@ end
 -- the message it gave back): a mark at the end of the text box says so, with
 -- Undo, omp's `/resume` of the session it left. Not for a card's own resend
 -- (`rewound_card`, in every roster), nor once this card sent the message.
--- The Undo names the rewind it stands for (Rewound.key).
+-- The Undo names the rewind it stands for (Rewound.key). omp's rewind moves
+-- to a new session and keeps the old one whole: the words say "a copy".
 local function rewind_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 	local back = agent.rewound
 	if back == nil or agent.rewound_card == true then
@@ -200,14 +201,14 @@ local function rewind_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 		return nil
 	end
 	local quote = U.clip((string.gsub(back, "%s+", " ")), 60)
-	return U.div("ar-rewind", {
+	return U.el("div", { class = "ar-rewind", key = "rewind", title = "Find the first version later with /resume in omp" }, {
 		U.icon("history"),
 		U.div("ar-rewind-t", {
 			U.text("ar-rewind-h", "Rewound in omp's pane", "h"),
-			U.text("ar-rewind-s", "“" .. quote .. "” and what followed now live only in omp's old session", "s"),
+			U.text("ar-rewind-s", "omp went back to before “" .. quote .. "” and keeps a copy", "s"),
 		}, "t"),
 		U.button("undo", "Undo", "rewind-undo=" .. tostring(agent.pane) .. ":" .. Rewound.key(back, agent.rewound_in)),
-	}, "rewind")
+	})
 end
 
 -- The band over a resend's turn (lib/resend.luau): what the send takes out
@@ -216,11 +217,11 @@ end
 local function resend_band(agent: C.Agent, stream: C.Stream): any
 	local steps, edits = Resend.counts(stream)
 	local working = agent.state == "working"
-	local leaves = if working and steps > 0 then "it and the " .. U.plural(steps, "step", "steps") .. " after it"
-		elseif working then "it and the work after it"
-		else "it and its reply"
+	local replaced = if working and steps > 0 then "this message and the " .. U.plural(steps, "step", "steps") .. " after it"
+		elseif working then "this message and the work after it"
+		else "this message and its reply"
 	local rows: { any } = {
-		U.div("ar-resend-r", { U.icon("history"), U.text("", "Send rewinds to before this message; " .. leaves .. " stay only in the old session", "t") }, "r1"),
+		U.div("ar-resend-r", { U.icon("history"), U.text("", "Send replaces " .. replaced .. "; omp keeps a copy", "t") }, "r1"),
 	}
 	if working then
 		table.insert(rows, U.div("ar-resend-r is-warn", { U.icon("stop"), U.text("", "Send stops the current turn", "t") }, "r2"))
@@ -321,9 +322,13 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			table.insert(foot, U.icon(if opened then "chev" else "chev-r"))
 		end
 		if edited then
-			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "omp keeps the original message in the old session" }, {
-				U.icon("history"), U.text("", "edited", "t"),
-			}))
+			-- Undo: omp's `/resume` of the session the resend's rewind left
+			-- (lib/rewound.luau Rewound.resent_from), once the turn is over.
+			local badge: { any } = { U.icon("history"), U.text("", "edited", "t") }
+			if agent.state ~= "working" then
+				table.insert(badge, U.button("undo", "Undo", "resend-undo=" .. tostring(agent.pane), { class = "ar-prompt-undo", title = "Go back to the first version" }))
+			end
+			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "You edited and resent this message; omp keeps the first version. Find it later with /resume in omp" }, badge))
 		end
 		if pen ~= nil then
 			table.insert(foot, pen)

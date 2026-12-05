@@ -403,8 +403,6 @@
 	.ar-lane-body {
 		padding-left: 0;
 		padding-right: 0;
-		padding-bottom: 24px;
-		mask-image: var(--ar-scroll-fade);
 	}
 	.ar-lane.is-needs .ar-lane-body,
 	.ar-lane.is-idle .ar-lane-body {

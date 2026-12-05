@@ -749,8 +749,6 @@
 		--cs-ifirst: auto;
 		--cs-ilast: auto;
 		--cs-only: auto;
-		--cs-foot: 24px;
-		--cs-fade: var(--ar-scroll-fade);
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-open:not(.is-parked) {
 		overflow-y: hidden;

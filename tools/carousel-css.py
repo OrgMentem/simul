@@ -125,7 +125,9 @@ SHORT_LAYOUT = {
     "min": "0", "idle-min": "0", "body-max": "var(--ar-tall-h)", "scroll-max": "var(--ar-tall-h)",
 }
 # The keyboard query always matches the short one above it too: only what differs.
-KEYBOARD_LAYOUT = {**heights("auto"), "foot": "24px", "fade": "var(--ar-scroll-fade)"}
+# No foot or fade of its own: the lane fades only under the row (top.css),
+# which the keyboard's field hides (user, 2026-12-05).
+KEYBOARD_LAYOUT = heights("auto")
 
 
 # Each property keeps its selector and specificity at every width.

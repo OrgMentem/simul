@@ -64,6 +64,14 @@
    into the row on any pane, glass too. The new-agent form has no fade: its
    buttons sit at its foot. */
 .ar-app:not(.has-new-form) > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent); }
+/* The fade belongs to the row: a short window hides the row while a field
+   types or a page shows (below), and then the content's foot, the reply
+   field's edge, stays whole (user, 2026-12-05: "the mask gradient remains
+   and obscures the bottom of the composer"). The upright phone's own rule
+   is in its block below. Same selectors as the hiding rule. */
+@media (max-height: 500px) {
+	.ar-app:has(.ar-card .sf-editor.focused) > .ar-body, .ar-app.is-replying > .ar-body, .ar-app.has-page > .ar-body, .ar-app.is-new-step2 > .ar-body { mask-image: none; }
+}
 .ar-app > .ar-body > .ar-lanes { padding-bottom: 0; }
 /* Upright phone: the row floats over the content's foot (58px: 6 + 44 + 8),
    and the content fades to clear over the row's top 24px, so cards pass

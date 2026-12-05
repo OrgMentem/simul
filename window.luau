@@ -1174,7 +1174,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			-- The prompt a rewind gave back to omp's composer, which the
 			-- card's field shows too (lib/reply.luau `Reply.sync`).
 			if agent.program == nil or agent.program == "omp" then
-				agent.rewound, agent.rewound_in = Rewound.observe(agent.pane, agent.omp_session, read_text, now)
+				agent.rewound, agent.rewound_in, agent.rewound_card = Rewound.observe(agent.pane, agent.omp_session, read_text, now)
 			end
 		end
 	end
@@ -3300,7 +3300,7 @@ if fixture.enabled then
 			for _, agent in fixture.agents(os.time()) do
 				local stream = if string.find(agent.name, "Update the changelog", 1, true) ~= nil then fixture.stream(agent.pane) else nil
 				if stream ~= nil and stream.prompt ~= nil then
-					fixture.verbs.edit_turn(agent.pane, stream.prompt)
+					fixture.verbs.edit_turn(agent.pane, stream.prompt, true)
 				end
 			end
 			safe_poll(cx)
@@ -3485,7 +3485,7 @@ local real_verbs = {
 	-- that text back after the submit (`through_composer`). Not when that text
 	-- holds an attachment (`simul.attached`): the composer path would refuse,
 	-- and `ask` keeps all of it in omp's recall.
-	ask = function(cx: any, pane: number, text: string, literal: boolean?, rewound: string?): (boolean, string?)
+	ask = function(cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		-- The card's own Edit & resend waits for omp (lib/rewound.luau): a
 		-- send now would land in the conversation omp is about to leave.
@@ -3499,6 +3499,28 @@ local real_verbs = {
 		-- text stands for it, is no text you began: the send takes its place,
 		-- and omp keeps it in its recall.
 		local consumed = Rewound.consumes(pane, typed, rewound)
+		-- A resend's edit (lib/resend.luau) goes only into the conversation
+		-- omp rewound to: omp's composer still holds that rewind's message,
+		-- and its pane's newest message of yours is no longer it (a hook can
+		-- cancel the rewind, omp's Undo can return before the send).
+		if resend then
+			local held = Rewound.held(pane)
+			if not consumed or held == nil then
+				return false, "omp is no longer at that rewind: your text stays"
+			end
+			local read, top = pcall(function()
+				return cx.session:surface(pane, { as = "table", root = "main", depth = 1, nodes = 5000 })
+			end)
+			local _, still = Rewound.target(if read then top else nil, function(id: string): any
+				local ok, row = pcall(function()
+					return cx.session:surface(pane, { as = "table", root = id, depth = 4, nodes = 200 })
+				end)
+				return if ok then row else nil
+			end, held)
+			if not read or still ~= nil then
+				return false, "omp did not rewind: your text stays"
+			end
+		end
 		if consumed then
 			typed = ""
 		end

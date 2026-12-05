@@ -512,6 +512,7 @@ local function read_agent(v: any): C.Agent?
 		prediction = str(t.prediction),
 		rewound = str(t.rewound),
 		rewound_in = str(t.rewound_in),
+		rewound_card = if bool(t.rewound_card) == true then true else nil,
 		undrawn = if bool(t.undrawn) == true then true else nil,
 		handing_off = num(t.handing_off),
 		parked = if bool(t.parked) == true then true else nil,

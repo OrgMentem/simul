@@ -35,6 +35,7 @@ local Model = require("./model")
 local Transcript = require("./transcript")
 local Images = require("./images")
 local Resend = require("./resend")
+local Rewound = require("./rewound")
 
 local Prompt = {}
 
@@ -185,12 +186,12 @@ end
 
 -- A rewind made in omp's own pane (lib/rewound.luau; the card's field shows
 -- the message it gave back): a mark at the end of the text box says so, with
--- Undo, omp's `/resume` of the session it left. Not for the card's own
--- resend, whose edited text goes as soon as omp gave the message back (its
--- send leaves the field's state off "draft").
+-- Undo, omp's `/resume` of the session it left. Not for a card's own resend
+-- (`rewound_card`, in every roster), nor once this card sent the message.
+-- The Undo names the rewind it stands for (Rewound.key).
 local function rewind_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 	local back = agent.rewound
-	if back == nil then
+	if back == nil or agent.rewound_card == true then
 		return nil
 	end
 	local drafts = ctx.ui.drafts
@@ -205,7 +206,7 @@ local function rewind_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 			U.text("ar-rewind-h", "Rewound in omp's pane", "h"),
 			U.text("ar-rewind-s", "“" .. quote .. "” and what followed left the conversation; omp keeps them in the old session", "s"),
 		}, "t"),
-		U.button("undo", "Undo", "rewind-undo=" .. tostring(agent.pane)),
+		U.button("undo", "Undo", "rewind-undo=" .. tostring(agent.pane) .. ":" .. Rewound.key(back, agent.rewound_in)),
 	}, "rewind")
 end
 
@@ -334,12 +335,17 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	end
 	if resend ~= nil then
 		-- The turn the send takes out of the conversation dims under the
-		-- band that says so (lib/resend.luau).
-		child.c = { bubble, resend_band(agent, stream), U.div("ar-resend-dim", kids, "dim") }
-	else
-		table.insert(kids, 1, bubble)
-		child.c = kids
+		-- band that says so (lib/resend.luau); each part keeps its path, so a
+		-- dialog's field there keeps its focus.
+		for _, kid in kids do
+			if type(kid) == "table" and type(kid.p) == "table" then
+				kid.p.class = (if type(kid.p.class) == "string" then kid.p.class .. " " else "") .. "ar-resend-dim"
+			end
+		end
+		table.insert(kids, 1, resend_band(agent, stream))
 	end
+	table.insert(kids, 1, bubble)
+	child.c = kids
 	-- About a box of response opens at its end, the prompt one scroll up.
 	-- The working stream keeps to its end itself (lib/v_card.luau).
 	if not long and string.find(child.p.class, "ar-s-body", 1, true) == nil then

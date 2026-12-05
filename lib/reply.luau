@@ -177,7 +177,7 @@ function Reply.sync_rewound(draft: C.Draft, rewound: string?, now: number, sessi
 			draft.last_sent, draft.last_digest = nil, nil
 			resend.ready = true
 		elseif draft.rewinding == nil then
-			resend.going = nil
+			resend.going, resend.record, resend.text = nil, nil, nil
 			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: send it again", now
 		end
 		return
@@ -450,7 +450,8 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	if stands ~= nil then
 		draft.from_rewind = nil
 	end
-	local payload: { [string]: any } = { text = wire, draft = id, mode = mode, rewound = stands }
+	local payload: { [string]: any } = { text = wire, draft = id, mode = mode, rewound = stands,
+		resend = if stands ~= nil and draft.resending then true else nil }
 	if answer ~= nil then
 		payload.question, payload.step, payload.field = answer.question, answer.step, answer.field
 	end

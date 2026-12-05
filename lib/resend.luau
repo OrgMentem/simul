@@ -43,31 +43,49 @@ function Resend.counts(stream: C.Stream?): (number, number)
 	return steps, edits
 end
 
+-- The field's buffer as it stands, with copies of its attachment lists, so
+-- Cancel can put it back whatever the edit did to it (× drops them).
+local function snapshot(buf: any): any
+	local copy = table.clone(buf)
+	copy.images = if buf.images ~= nil then table.clone(buf.images) else nil
+	copy.pastes = if buf.pastes ~= nil then table.clone(buf.pastes) else nil
+	return copy
+end
+
 -- The pen: the message goes above the field's own text (a guess is no text
--- of yours: it goes).
+-- of yours: it goes). What the field held, and its link to a rewind made in
+-- the pane, wait for Cancel.
 function Resend.start(draft: C.Draft, prompt: string, turn: string)
 	local own = if draft.predicted ~= nil then "" else draft.buf.text
-	draft.resend = { prompt = prompt, turn = turn, before = own }
+	draft.resend = { prompt = prompt, turn = turn, before = {
+		buf = snapshot(draft.buf), rewound = draft.rewound, rewound_off = draft.rewound_off, from_rewind = draft.from_rewind,
+	} }
 	if draft.predicted ~= nil then
 		draft.dropped, draft.predicted = draft.predicted, nil
+		TextEdit.set(draft.buf, "")
 	end
 	TextEdit.set(draft.buf, if blank(own) then prompt else prompt .. "\n" .. own)
 	draft.buf.cursor = utf8.len(prompt) or #prompt
-	draft.armed, draft.rewound = nil, nil
+	draft.armed, draft.rewound, draft.from_rewind = nil, nil, nil
 	if draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end
 end
 
 -- Cancel, esc or the pen again, before the send: the field gets back what
--- it held.
+-- it held, attachments and link included.
 function Resend.cancel(draft: C.Draft)
 	local resend = draft.resend
 	if resend == nil or resend.going ~= nil then
 		return
 	end
 	draft.resend = nil
-	TextEdit.set(draft.buf, resend.before)
+	local before = resend.before
+	table.clear(draft.buf)
+	for k, v in snapshot(before.buf) do
+		draft.buf[k] = v
+	end
+	draft.rewound, draft.rewound_off, draft.from_rewind = before.rewound, before.rewound_off, before.from_rewind
 	if draft.state ~= "draft" then
 		draft.state, draft.detail = "draft", nil
 	end
@@ -82,20 +100,27 @@ function Resend.live(draft: C.Draft?, stream: C.Stream?): C.Resend?
 	return resend
 end
 
--- The messages a resend sent, by pane, while the card may show them (not
--- saved): their bubble reads "edited".
-local edited: { [number]: { text: string, at: number } } = {}
+-- The message a resend sent, by pane (not saved): the first turn the card
+-- shows with it, begun after the send, reads "edited"; a later turn with the
+-- same words does not.
+local edited: { [number]: { text: string, at: number, turn: number? } } = {}
 
 function Resend.sent(pane: number, text: string, now: number)
 	edited[pane] = { text = text, at = now }
 end
 
--- Whether the turn's message (`stream.prompt`) is one a resend sent.
+-- Whether the turn's message (`stream.prompt`) is the one a resend sent.
 function Resend.edited(pane: number, stream: C.Stream): boolean
 	local one = edited[pane]
 	local prompt = stream.prompt
-	return one ~= nil and type(prompt) == "string" and (stream.started or 0) >= one.at - 5
-		and Rewound.matches(one.text, prompt)
+	local started = stream.started or 0
+	if one == nil or type(prompt) ~= "string" then
+		return false
+	end
+	if one.turn == nil and started >= one.at - 5 and Rewound.matches(one.text, prompt) then
+		one.turn = started
+	end
+	return one.turn == started
 end
 
 return Resend

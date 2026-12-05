@@ -61,6 +61,9 @@ type Pane = {
 	-- The session the pane had before the rewind: omp's `/resume` of it
 	-- undoes the rewind (Rewound.from).
 	from: string?,
+	-- The card's own resend asked for this rewind (Rewound.arm with the
+	-- message): no roster marks it as a rewind made in the pane.
+	card: boolean?,
 }
 
 local panes: { [number]: Pane } = {}
@@ -95,9 +98,9 @@ end
 
 -- One look at a pane: its omp session now (nil: unknown this poll) and the
 -- text of omp's composer when it was read this poll (nil: not read).
--- Returns the prompt the card's field should mirror and the session it
--- showed in (Rewound.key), or nil.
-function Rewound.observe(pane: number, session: string?, composer: string?, now: number): (string?, string?)
+-- Returns the prompt the card's field should mirror, the session it showed
+-- in (Rewound.key) and whether the card's own resend asked for it, or nil.
+function Rewound.observe(pane: number, session: string?, composer: string?, now: number): (string?, string?, boolean?)
 	local first = panes[pane] == nil
 	local p = pane_of(pane)
 	if session ~= nil and session ~= p.session then
@@ -110,6 +113,10 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			local linked = p.text ~= nil and (composer == nil or composer == p.text)
 			if p.armed == nil and not linked then
 				p.armed, p.text, p.from = now, nil, p.session
+			elseif linked then
+				-- The prompt stays linked; a second rewind that gave back the
+				-- same words left this session, so Undo goes back here.
+				p.from = p.session
 			end
 		elseif p.armed == nil then
 			p.text = nil
@@ -125,6 +132,7 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			and (p.expect == nil or Rewound.matches(composer, p.expect :: string)) then
 			-- An attachment's marker cannot travel: the card leaves that
 			-- one to the pane (simul.attached).
+			p.card = p.expect ~= nil
 			disarm(p)
 			p.text = if simul.attached(composer) then nil else composer
 			p.shown_in = p.session
@@ -133,7 +141,7 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			disarm(p)
 			p.text = nil
 		end
-		return p.text, if p.text ~= nil then p.shown_in else nil
+		return p.text, if p.text ~= nil then p.shown_in else nil, if p.text ~= nil then p.card else nil
 	end
 	if composer ~= nil then
 		p.last = composer
@@ -141,7 +149,7 @@ function Rewound.observe(pane: number, session: string?, composer: string?, now:
 			p.text = nil
 		end
 	end
-	return p.text, if p.text ~= nil then p.shown_in else nil
+	return p.text, if p.text ~= nil then p.shown_in else nil, if p.text ~= nil then p.card else nil
 end
 
 -- The card's Edit & resend went to omp for its message `expect` (omp's own

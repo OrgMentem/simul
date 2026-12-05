@@ -47,8 +47,9 @@ local DOCK_READ = simul.DOCK_READ
 export type Verbs = {
 	-- `rewound`: the prompt a rewind gave back to omp's composer that the
 	-- text stands for (lib/rewound.luau `Rewound.key`), which then does not
-	-- come back after it.
-	ask: (cx: any, pane: number, text: string, literal: boolean?, rewound: string?) -> (boolean, string?),
+	-- come back after it. `resend`: the text is a resend's edit
+	-- (lib/resend.luau), which goes only while omp holds that rewind.
+	ask: (cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?) -> (boolean, string?),
 	-- omp's own paths for text while it works, through its composer (whatever
 	-- is typed there stays): `steer` is its ⏎, which omp takes at its next
 	-- step; `follow_up` its ⌃Q, which waits in omp's queue until the turn
@@ -455,6 +456,7 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		mode = d.mode,
 		literal = d.literal,
 		rewound = d.rewound,
+		resend = d.resend,
 		command = d.command,
 	}
 end
@@ -671,6 +673,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		mode = mode,
 		literal = if literal then true else nil,
 		rewound = if payload ~= nil and type(payload.rewound) == "string" then payload.rewound else nil,
+		resend = if payload ~= nil and payload.resend == true and type(payload.rewound) == "string" then true else nil,
 	}
 	pending_text[draft] = text
 	dispatched[draft] = true
@@ -1657,7 +1660,7 @@ end
 -- A slash command or code goes through omp's composer as typed there, idle
 -- or working (Tern's `ask` would send a command as a prompt, and hold code
 -- as a pending prompt that refuses every later `ask`).
-local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?, literal: boolean?, rewound: string?): (boolean, string?)
+local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?)
 	if literal then
 		return ctx.verbs.ask(cx, pane, text, true)
 	elseif omp_runs(ctx, pane, text, mode) then
@@ -1667,7 +1670,7 @@ local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mo
 	elseif mode == "steer" then
 		return ctx.verbs.steer(cx, pane, text, rewound)
 	end
-	return ctx.verbs.ask(cx, pane, text, nil, rewound)
+	return ctx.verbs.ask(cx, pane, text, nil, rewound, resend)
 end
 
 -- Whether omp runs a text at once: a slash command or code (Contracts.is_command).
@@ -1846,7 +1849,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 					}
 				end
 				-- An agent that stopped working takes a plain prompt.
-				local ok, err = deliver(cx, ctx, d.pane, alias or text, how, d.literal, d.rewound)
+				local ok, err = deliver(cx, ctx, d.pane, alias or text, how, d.literal, d.rewound, d.resend)
 				if ok and side then
 					d.deadline = ctx.now + Commands.wait_s("btw")
 					state, detail = side_step(cx, ctx, d)

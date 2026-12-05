@@ -64,9 +64,11 @@ export type Agent = {
 	prediction: string?,
 	-- The prompt a rewind gave back to omp's composer, while the composer
 	-- holds it (lib/rewound.luau); the card's field shows it too. With the
-	-- session it showed in, its identity (Rewound.key).
+	-- session it showed in, its identity (Rewound.key), and whether a card's
+	-- own resend asked for it.
 	rewound: string?,
 	rewound_in: string?,
+	rewound_card: boolean?,
 	-- The program the agent runs, `simul.program` of its command: "omp" for omp.
 	program: string?,
 	-- What is known about its prompt cache; nil when nothing is.

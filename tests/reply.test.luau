@@ -689,8 +689,24 @@ do
 	Resend.cancel(asked)
 	check("resend: a going resend cannot be cancelled", asked.resend ~= nil)
 	asked.resend = nil
+	asked.resending = true
 	local resent = Reply.action(ui, asked, 1, 1005)
-	check("resend: the edit goes in place of omp's copy", resent ~= nil and resent.payload.text == "Fix the parser now\nmine" and resent.payload.rewound == Rewound.key("Fix the parser", nil), resent and resent.payload.rewound)
+	check("resend: the edit goes in place of omp's copy, checked as a resend", resent ~= nil and resent.payload.text == "Fix the parser now\nmine" and resent.payload.rewound == Rewound.key("Fix the parser", nil) and resent.payload.resend == true, resent and resent.payload.rewound)
+
+	-- Cancel puts back a field's attachments and its link to a pane rewind,
+	-- whatever the edit did (× drops attachments).
+	local linked = Reply.draft(ui, rewound(60, "Rename the module"), 1000)
+	linked.buf.pastes = { { text = "long paste" } }
+	local key = linked.from_rewind
+	Resend.start(linked, "Fix the parser", "2.000")
+	Reply.clear(linked)
+	Resend.cancel(linked)
+	check("resend: Cancel restores the field, its pastes and its link", linked.buf.text == "Rename the module" and linked.rewound == "Rename the module" and linked.from_rewind == key and linked.buf.pastes ~= nil and #linked.buf.pastes == 1, linked.buf.text)
+
+	-- The "edited" mark stands for the one turn the resend began.
+	Resend.sent(61, "Fix the parser now", 2000)
+	check("resend: its turn reads edited", Resend.edited(61, { items = {}, omitted = 0, whole = true, prompt = "Fix the parser now", started = 2001 }))
+	check("resend: a later turn with the same words does not", not Resend.edited(61, { items = {}, omitted = 0, whole = true, prompt = "Fix the parser now", started = 2400 }))
 
 	local late = Reply.draft(ui, rewound(45, nil), 1000)
 	Resend.start(late, "Fix the parser", "1.000")

@@ -44,6 +44,18 @@ do
 	check("the card's prompt counts before the session change", Rewound.observe(11, "a", "Go on", 102) == "Go on" and not Rewound.rewinding(11))
 	check("the session change keeps it linked", Rewound.observe(11, "b", "Go on", 105) == "Go on")
 	check("the card's rewind left the session it armed in", Rewound.from(11) == "a")
+	check("a card's rewind says so", select(3, Rewound.observe(11, "b", "Go on", 106)) == true)
+end
+
+-- A rewind in the pane is no card's; a second rewind that gives back the
+-- same words left another session, which Undo then returns to.
+do
+	Rewound.observe(12, "a", "", 100)
+	Rewound.observe(12, "b", "", 101)
+	local text, _, card = Rewound.observe(12, "b", "Go on", 102)
+	check("a pane rewind is no card's", text == "Go on" and card ~= true)
+	Rewound.observe(12, "c", "Go on", 105)
+	check("a second rewind with the same words leaves from its own session", Rewound.held(12) == "Go on" and Rewound.from(12) == "b")
 end
 
 -- The card's own Edit & resend: nothing shows until omp's composer changes

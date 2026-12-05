@@ -1169,8 +1169,11 @@ export type Agent = {
 	-- composer, while the composer holds it word for word (lib/rewound.luau):
 	-- the card's field shows it too (Reply.sync_rewound). `rewound_in`: the
 	-- session it showed in, its identity with the text (Rewound.key).
+	-- `rewound_card`: a card's own resend asked for it, so no roster marks
+	-- it as a rewind made in the pane.
 	rewound: string?,
 	rewound_in: string?,
+	rewound_card: boolean?,
 	-- Tern lists it but no longer draws it (its pane looks blank): a restart
 	-- draws it again. Nil for every other agent.
 	undrawn: boolean?,
@@ -1382,6 +1385,9 @@ export type Dispatch = {
 	-- for, as lib/rewound.luau `Rewound.key` names it: that prompt, when
 	-- omp's composer still holds it, does not come back after the send.
 	rewound: string?,
+	-- A resend's edit (lib/resend.luau): it goes only into the conversation
+	-- omp rewound to (window.luau `ask`).
+	resend: boolean?,
 	-- A slash command's outcome is read in the pane's surface, not the
 	-- transcript (lib/commands.luau): its name, its text, the newest
 	-- transcript node before the send (nil when that read failed), when it
@@ -1466,9 +1472,19 @@ export type Sheet = { kind: SheetKind, pane: number?, sel: number, cancel: boole
 export type DraftState = "draft" | Status
 -- An edit of the card's own message before omp rewinds (lib/resend.luau; not
 -- saved): `prompt` as the card shows it, `turn` its start (`%.3f`), `before`
--- the field's text before the pen, `going` (epoch s) once the send asked omp
--- to rewind, `ready` once omp gave the message back, so the edited text goes.
-export type Resend = { prompt: string, turn: string, before: string, going: number?, ready: boolean? }
+-- the field as it was before the pen (its buffer and its link to a rewind
+-- made in the pane), `going` (epoch s) once the send asked omp to rewind
+-- (`record`, that action's id; `text`, the field's text then, which is what
+-- goes), `ready` once omp gave the message back.
+export type Resend = {
+	prompt: string,
+	turn: string,
+	before: { buf: any, rewound: string?, rewound_off: string?, from_rewind: string? },
+	going: number?,
+	record: string?,
+	text: string?,
+	ready: boolean?,
+}
 export type Draft = {
 	pane: number,
 	identity: Identity, -- refreshed from the list each time the block shows the agent
@@ -1503,6 +1519,10 @@ export type Draft = {
 	-- flies, and no other send goes until omp gives the message back.
 	rewinding: number?,
 	resend: Resend?,
+	-- Set around a resend's own send (roster.luau `send_stopped`, not
+	-- saved): its dispatch carries `resend`, so the window sends it only
+	-- while omp is at that rewind.
+	resending: boolean?,
 	-- The prompt the field's text began as (filled, or put above a draft),
 	-- as `Rewound.key` names it: its send stands for that prompt
 	-- (Dispatch.rewound). An emptied field drops it.

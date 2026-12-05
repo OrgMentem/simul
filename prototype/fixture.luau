@@ -100,6 +100,8 @@ fixture.omp_keybindings = "app.model.cycleForward: ctrl+p\napp.model.cycleBackwa
 -- (`fixture.edit_turn`), by pane, until a send to that agent; the window's
 -- lib/rewound.luau stands for it in a real poll.
 fixture.rewound = {} :: { [string]: string }
+-- The panes whose rewind a card's resend asked for (`Agent.rewound_card`).
+fixture.rewound_card = {} :: { [string]: boolean }
 -- omp's idle-compaction settings as a feed carries them (FEED.md
 -- `idle_compaction`): on, from 200K tokens, 300 s for a short cache, remote first.
 local OMP_IDLE = { enabled = true, threshold = 200000, timeout_s = 300, methods = { "remote", "snapcompact", "soft" } }
@@ -351,6 +353,7 @@ function fixture.set(name: string): boolean
 	put(K.calls, {})
 	put(K.delivered, {})
 	table.clear(fixture.rewound)
+	table.clear(fixture.rewound_card)
 	return true
 end
 
@@ -2789,6 +2792,7 @@ local function agent_of(view: View, t0: number): simul.Agent
 		-- omp offers no guess while it works.
 		prediction = if view.state == "idle" and not lost and fixture.rewound[tostring(spec.pane)] == nil then spec.prediction else nil,
 		rewound = fixture.rewound[tostring(spec.pane)],
+		rewound_card = fixture.rewound_card[tostring(spec.pane)],
 		program = "omp",
 		cache = cache_of(view, t0),
 		launch = launch,
@@ -4148,7 +4152,7 @@ local verbs = {}
 -- omp's Edit & resend on the agent's newest message (`text`, as the card
 -- shows it): its composer holds the message until a send, and a working
 -- turn stops (omp aborts it first).
-function verbs.edit_turn(pane: number, text: string): (boolean, string?)
+function verbs.edit_turn(pane: number, text: string, in_pane: boolean?): (boolean, string?)
 	record("edit_turn", pane)
 	if not fixture.enabled then
 		return false, "the fixture is off"
@@ -4164,6 +4168,7 @@ function verbs.edit_turn(pane: number, text: string): (boolean, string?)
 		change(pane, "idle", "working", nil, now)
 	end
 	fixture.rewound[tostring(pane)] = (string.gsub(text, " ?…$", ""))
+	fixture.rewound_card[tostring(pane)] = if in_pane then nil else true
 	return true, nil
 end
 
@@ -4175,6 +4180,7 @@ function verbs.undo_rewind(pane: number): (boolean, string?)
 		return false, "omp no longer holds that message"
 	end
 	fixture.rewound[tostring(pane)] = nil
+	fixture.rewound_card[tostring(pane)] = nil
 	return true, nil
 end
 
@@ -4219,6 +4225,7 @@ function verbs.ask(pane: number, text: string): (boolean, string?)
 		return false, "the fixture is off"
 	end
 	fixture.rewound[tostring(pane)] = nil
+	fixture.rewound_card[tostring(pane)] = nil
 	local first, why = first_message(pane, text, now)
 	if first ~= nil then
 		return first, why

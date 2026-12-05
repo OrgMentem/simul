@@ -114,8 +114,8 @@ local function make_verbs(world)
 		table.insert(world.calls, entry)
 	end
 	return {
-		ask = function(_cx, pane, text, literal, rewound)
-			log("ask", pane, { text = text, literal = literal, rewound = rewound })
+		ask = function(_cx, pane, text, literal, rewound, resend)
+			log("ask", pane, { text = text, literal = literal, rewound = rewound, resend = resend })
 			if world.ask_error ~= nil then
 				return false, world.ask_error
 			end
@@ -2971,16 +2971,20 @@ do
 	local world = new_world()
 	world.messages[5] = { user("start") }
 	world.messages[6] = { user("start") }
-	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(6, "idle", 100, { program = "omp" }) })
+	world.messages[7] = { user("start") }
+	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(6, "idle", 100, { program = "omp" }), row(7, "idle", 100, { program = "omp" }) })
 	local stands = send_rec("900.b1.1", 5, "Fix the parser")
 	stands.payload.rewound = "14:0a1b2c3d"
-	cycle(box({ stands, send_rec("900.b1.2", 6, "other words") }), nil, ctx)
+	local resend = send_rec("900.b1.3", 7, "Fix the parser now")
+	resend.payload.rewound, resend.payload.resend = "15:0a1b2c3d", true
+	cycle(box({ stands, send_rec("900.b1.2", 6, "other words"), resend }), nil, ctx)
 	local by_pane = {}
 	for _, call in world.calls do
 		if call.verb == "ask" then by_pane[call.pane] = call end
 	end
-	check("rewound: the send that stands for the prompt says so", by_pane[5] ~= nil and by_pane[5].rewound == "14:0a1b2c3d", show(by_pane[5]))
+	check("rewound: the send that stands for the prompt says so", by_pane[5] ~= nil and by_pane[5].rewound == "14:0a1b2c3d" and by_pane[5].resend == nil, show(by_pane[5]))
 	check("rewound: another send does not", by_pane[6] ~= nil and by_pane[6].rewound == nil, show(by_pane[6]))
+	check("rewound: a resend's edit tells the verb to check the rewind", by_pane[7] ~= nil and by_pane[7].rewound == "15:0a1b2c3d" and by_pane[7].resend == true, show(by_pane[7]))
 end
 
 T.done()

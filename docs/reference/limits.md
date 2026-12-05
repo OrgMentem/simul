@@ -283,10 +283,14 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - Simul can miss a new agent's first-message failure after a reload, after two minutes or if omp does not return the text to its editor.
 - The send counts in **Settings › Replies** include sends that Simul queued and the agent refused.
 - A send waiting for an interrupt does not count if Simul reloads before the send goes.
-- A prompt that omp's **Edit & resend** returns stays in the pane alone when it holds an image, a video or a folded paste, or more than 16,000 characters.
-- The card's field does not take a prompt that omp returns while it holds your own draft. The card's pen puts it above your draft.
-- A rewind in the pane does not reach the card's field when Simul reloads at that time, or when omp shows the prompt more than 10 seconds after the rewind.
-- The card's pen rewinds only to its newest prompt of yours. Use omp's pane for an older one.
+- With omp, a prompt that **Edit & resend** returns stays in the pane alone
+  when it holds an image, a video or a folded paste, or more than 16,000
+  characters.
+- A prompt that a rewind in the pane returns fills the card's field only when
+  the field is empty or holds omp's guess, and only when omp shows it within
+  10 seconds of the session change. A Simul reload at that moment misses it.
+- The card's pen rewinds to the newest prompt of yours only, and only while
+  omp's queue is empty. Use omp's pane for an older prompt.
 
 ### Dialogs
 

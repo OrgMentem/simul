@@ -877,10 +877,7 @@ local function restore_values()
 	local now = tern.now()
 	if now - Proc.restore_at < 5000 then return end
 	Proc.restore_at = now
-	-- restore() can migrate legacy values and delete old keys. A secondary
-	-- only reads the store; promotion retries the writer's restoration.
-	local store = require("./lib/store")
-	local read_store = if primary.owns() then store.restore else store.get
+	local read_store = require("./lib/store").restore
 	if not Proc.restored.turns then
 		local ok, value = pcall(read_store, host_api, Contracts.TURNS_KEY)
 		if ok then
@@ -2541,19 +2538,15 @@ local function discovery_input(): (string?, string?)
 	local ok, raw = pcall(tern.kv.get, "settings")
 	if not ok then return nil, nil end
 	local settings = simul.settings(raw)
-	if settings.discovery == "off" then return nil, nil end
+	local days = tonumber(settings.discovery)
+	if days == nil then return nil, nil end
 	local editor = require("./lib/spheres_editor")
 	local RP = require("./lib/repo_projects")
 	local view = editor.view({ settings = settings, roots_env = tern.getenv("SIMUL_ROOTS") } :: any)
 	local poll = layer_polls.repos
 	local cached = poll.config
 	if cached ~= nil and cached.view == view and cached.choice == settings.discovery then
-		return cached.input, if cached.input ~= nil then sessions_dir() else nil
-	end
-	local days = tonumber(settings.discovery or RP.default(view.reg, view.pending))
-	if days == nil then
-		poll.config = { view = view, choice = settings.discovery }
-		return nil, nil
+		return cached.input, sessions_dir()
 	end
 	local home = editor.home()
 	local choices = RP.read(view.reg.tree, home, tern.runtime.os == "macos")
@@ -4207,11 +4200,6 @@ local function tick()
 	if not ok then
 		warn_once("step", "tick failed", tostring(err))
 	end
-end
-
-do
-	local SpheresFile = require("./lib/spheres_file")
-	SpheresFile.start()
 end
 
 if fixture.enabled then

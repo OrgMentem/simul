@@ -86,10 +86,10 @@ echo "ok   the form stays empty"
 # The user answers: the text goes to the form's field, Tab moves to Submit.
 tern send "$pane" text "typed by the user" && tern send "$pane" keys tab && tern send "$pane" keys enter || fail "tern send"
 for _ in $(seq 120); do
-	feed | jq -e --arg id "$id" '.turn.prompt_env.id == $id or any(.turn.steers[]?; .id == $id)' >/dev/null 2>&1 && break
+	feed | jq -e --arg id "$id" '.turn.start_env.id == $id or any(.turn.steers[]?; .id == $id)' >/dev/null 2>&1 && break
 	sleep 0.5
 done
-feed | jq -e --arg id "$id" '.turn.prompt_env.id == $id or any(.turn.steers[]?; .id == $id)' >/dev/null || fail "omp did not take the message after the form closed"
+feed | jq -e --arg id "$id" '.turn.start_env.id == $id or any(.turn.steers[]?; .id == $id)' >/dev/null || fail "omp did not take the message after the form closed"
 echo "ok   omp takes the message after the form closes"
 
 [ -n "$session" ] || fail "the feed names no session file"

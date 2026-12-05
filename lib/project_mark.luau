@@ -27,12 +27,12 @@ function M.valid_icon(value: any): boolean
 	return type(value) == "string" and known[value] == true
 end
 
--- A remembered path (or a blob supplied without settings) predates explicit kinds.
-function M.kind(settings: any, name: string, blob: string?): string
+-- A remembered path predates explicit kinds.
+function M.kind(settings: any, name: string): string
 	local kind = settings and settings.mark_kinds and settings.mark_kinds[name]
 	if kind == "initial" or kind == "icon" or kind == "file" then return kind end
 	local path = settings and settings.logos and settings.logos[name]
-	return if (type(path) == "string" and path ~= "") or blob ~= nil then "file" else "initial"
+	return if type(path) == "string" and path ~= "" then "file" else "initial"
 end
 
 function M.glyph(U: any, id: string?): any

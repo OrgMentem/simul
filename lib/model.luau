@@ -834,14 +834,6 @@ local function sort_stable(items: { C.Agent }, before: (C.Agent, C.Agent) -> boo
 	return out
 end
 
-local function since_asc(a: C.Agent, b: C.Agent): boolean
-	return a.since < b.since
-end
-
-local function since_desc(a: C.Agent, b: C.Agent): boolean
-	return a.since > b.since
-end
-
 local function in_lane(list: C.List, lane: C.Lane): { C.Agent }
 	local out: { C.Agent } = {}
 	for _, agent in list.agents do

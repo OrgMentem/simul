@@ -264,11 +264,7 @@ function spherePolicyBridge(): SpherePolicyBridge | undefined {
 
 function sphereConfigExists(): boolean {
 	const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
-	// A v1 file (STEP4 §7) still counts: the policy extension converts it in
-	// memory until Simul migrates it. The feed never reads these files.
-	return fs.existsSync(path.join(config, "simul", "spheres.json"))
-		|| fs.existsSync(path.join(config, "simul", "areas.json"))
-		|| fs.existsSync(path.join(config, "agent-areas", "areas.json"));
+	return fs.existsSync(path.join(config, "simul", "spheres.json"));
 }
 
 // A start on a model (FEED.md §9.1): what `omp --model` and `--thinking` take,
@@ -560,7 +556,7 @@ function inboxMessage(value: Obj | undefined): InboxMessage | string {
 // Whether a feed's `turn` shows the message `id` taken: the prompt that began
 // the turn, or a steer it took while it ran.
 function tookPrompt(turn: Obj | undefined, id: string): boolean {
-	if (obj(turn?.prompt_env)?.id === id) return true;
+	if (obj(turn?.start_env)?.id === id) return true;
 	return Array.isArray(turn?.steers) && turn.steers.some(steer => obj(steer)?.id === id);
 }
 
@@ -629,7 +625,7 @@ function postToInbox(target: InboxTarget, message: InboxMessage): string {
 }
 
 // What became of a posted message within `ms`: `started` once the receiver's
-// feed names its id (`turn.prompt_env` when its turn starts, `turn.steers`
+// feed names its id (`turn.start_env` when its turn starts, `turn.steers`
 // when a running turn takes it); `refused` when the receiver wrote
 // `<file>.failed`; else `queued` (omp took the file and holds the prompt
 // until it is free) or `unread` (the file still waits). An abort stops the
@@ -3137,11 +3133,7 @@ class Feed {
 				started_at: round3(this.turnStarted),
 				working: this.working,
 				prompt_from: this.promptFrom,
-				// `prompt_env` keeps its meaning for older readers and senders:
-				// the newest envelope this turn took (a steer's, else the one
-				// that began it). `start_env` is the one that began it, and
-				// `steers`, always sent, tells a reader that this writer folds
-				// steers into the turn (FEED.md §4.3).
+				// Senders through Simul 0.340 check this field for their receipt.
 				prompt_env: this.steers.at(-1) ?? this.promptEnv,
 				start_env: this.promptEnv,
 				start_irc: this.startIrc,
@@ -3149,7 +3141,6 @@ class Feed {
 				re_question: this.turnReQuestion ?? null,
 				steers: this.steers.map(steer => ({ ...steer })),
 				prompt: this.prompt,
-				// Always an array: an absent one tells the reader this writer predates answers.
 				answers: this.answers ?? [],
 				answers_at: this.answersAt !== undefined ? round3(this.answersAt) : undefined,
 				answers_timed_out: this.answers !== undefined && this.answersTimedOut ? true : undefined,
@@ -3293,7 +3284,7 @@ class Feed {
 			() => { for (const job of doc.jobs ?? []) delete job.command; },
 			// Cut before any drop: the prompt's head (its message envelope, its first lines) is what the card shows.
 			() => { if (typeof doc.turn.prompt === "string") doc.turn.prompt = cutPrompt(doc.turn.prompt, PROMPT_SHED); },
-			// A missing field is what an older writer sends: the reader takes the answers from the transcript.
+			// The reader takes omitted answers from the transcript.
 			() => { delete doc.turn.answers; delete doc.turn.answers_at; delete doc.turn.answers_timed_out; delete doc.turn.answers_cancelled; },
 			() => { doc.commands = null; }, // unknown: the reader treats null as no catalog
 			() => { doc.models = null; }, // no prices: the cold-return catalog takes another feed's, or its own read

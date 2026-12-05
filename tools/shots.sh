@@ -281,37 +281,23 @@ cli() {
 	env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/sh}" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
 		TERN_CONFIG_DIR="$base/config" TERN_DAEMON_SOCKET="$base/config/daemon.sock" STENCIL_LOG_DIR="$base/logs" "$HOME/.local/bin/tern" "$@"
 }
-# A dialog answered in omp's drawer on its open card (0.153.0; the default run
-# and `tools/shots.sh dialog`), at the window's size: busy6's SHIP asks two
-# questions, the second multi-select. Answers change only the fixture, and a
-# scenario switch forgets them. The digit chords are ⌃1–⌃8 (Tern takes ⌥1–⌥9
-# and ⌘1–⌘9 for its tabs). A click on an open card's header closes it
-# (0.24.2), so `esc` first: then the click on the dialog card's header opens it
-# whatever was open before.
+# Capture omp 19 forms: the open card shows both choice groups at once.
+# Answers change only the fixture, and a scenario switch forgets them.
 dialog_wide() {
 	scenario busy6
 	t key 1
 	t key escape
-	t click '.ar-card.is-needs.is-dialog .ar-card-main'
-	sleep 1.5 # Let the drawer take focus before sending its answer.
-	# ⌃2 answers the first question; the second, a multi-select one, shows.
-	t key ctrl+2
-	sleep 2
-	# ⌃1 and ⌃3 check two rows; nothing goes until the button.
-	t key ctrl+1
-	t key ctrl+3
+	open_title 'SHIP: Choose the release channel'
+	local checks='.ar-card.is-open [data-role="omp.ask.card"] [data-role="omp.ask.options"] > [data-role="omp.ask.check"]'
+	t click "$checks:nth-child(1)"
+	t click "$checks:nth-child(3)"
 	shot dialog-checks
-	# ⌥⏎ presses next: the review lists the answers before Submit.
-	t ctl key Alt+Enter >/dev/null
-	shot dialog-review
-	# The baseline's SHIP: the field over Other… opens the card's own field,
-	# and omp's own field step follows with the same field.
+	# The baseline's SHIP opens Other's editor on the card.
 	scenario baseline
 	t key 1
 	t key escape
-	t click '.ar-card.is-needs.is-dialog .ar-card-main'
-	sleep 1.5
-	t click '.ar-card.is-dialog .ar-dw-other .sf-editor'
+	open_title 'SHIP: Publish the release'
+	t click '.ar-card.is-open [data-role="omp.ask.card"] .ar-dw-other .sf-editor'
 	sleep 1.5
 	t type 'after the release notes are merged'
 	shot dialog-own
@@ -319,16 +305,12 @@ dialog_wide() {
 	t key cmd+a
 	t key backspace
 	t key escape
-	# ⇥ gives the dialog the keys, the cursor on SHIP's recommended second
-	# option, and n opens omp's field for its note; the card's field keeps the
-	# focus meanwhile.
+	# The card's Note button opens an editor for the first option.
 	scenario baseline
 	t key 1
 	t key escape
-	t click '.ar-card.is-needs.is-dialog .ar-card-main'
-	sleep 1.5
-	t key tab
-	t key n
+	open_title 'SHIP: Publish the release'
+	t click '.ar-card.is-open [data-role="omp.ask.card"] .ar-dw-tapped .sf-editor'
 	sleep 2.5
 	t type 'tag after the notes are merged'
 	t key cmd+enter
@@ -340,29 +322,29 @@ dialog_phone() {
 	scenario busy6
 	t key escape
 	sleep 0.5
-	t click '.ar-card.is-needs.is-dialog .ar-card-main'
+	open_title 'SHIP: Choose the release channel'
 	sleep 1.5 # Wait for the drawer before scrolling.
 	t ctl move 190 520
 	t ctl wheel 0 600
 	# The pointer leaves the card, so no option shows its hover.
 	t ctl move 380 830
-	t ctl tree '.ar-card.is-open [data-role="omp.ask.questions"]' | jq -e '.count == 1' >/dev/null
+	t ctl tree '.ar-card.is-open [data-role="omp.ask.card"]' | jq -e '.count == 1' >/dev/null
 	shot phone-dialog-options
 }
-# The open card's omp buttons on the phone: all on one row with no overlap,
-# at least 16 px to spare (the iPhone can draw wider labels), and Other…'s
-# transparent field ending above the row. Exits 1 with the rects otherwise.
+# Cancel, Note and Submit fit on one row on the phone, with room for wider
+# labels. Other's transparent field must stop before the buttons.
 check_buttons() {
-	local row other
-	row=$(t ctl tree ".ar-card.is-open [data-role='omp.actions'] > :not(.sf-spacer)" | jq -c '[.nodes[].rect]')
+	local row buttons other
+	row=$(t ctl tree '.ar-card.is-open [data-role="omp.ask.card"] > [data-role="omp.actions"]')
+	buttons=$(t ctl tree '.ar-card.is-open [data-role="omp.ask.card"] > [data-role="omp.actions"] > :not(.sf-spacer)' | jq -c '[.nodes[].rect]')
 	other=$(t ctl tree ".ar-card.is-open .ar-dw-other .sf-editor" | jq -c '[.nodes[].rect]')
-	if ! jq -en --argjson r "$row" --argjson o "$other" '
-		($r | length) == 5
+	if ! jq -en --argjson row "$row" --argjson r "$buttons" --argjson o "$other" '
+		$row.count == 1 and ($r | length) == 3 and ($o | length) > 0
 		and ([$r[] | .[1]] | unique | length) == 1
 		and ([range(1; $r | length) as $i | $r[$i][0] >= $r[$i - 1][0] + $r[$i - 1][2]] | all)
-		and ([range(1; $r | length) as $i | $r[$i][0] - ($r[$i - 1][0] + $r[$i - 1][2]) - 6] | add) >= 16
+		and ($r[0][0] - $row.nodes[0].rect[0] >= 16)
 		and ([$o[] | .[1] + .[3] <= $r[0][1]] | all)' >/dev/null; then
-		echo "check_buttons: failed; buttons $row; Other's field $other" >&2
+		echo "check_buttons: failed; buttons $buttons; Other's field $other" >&2
 		exit 1
 	fi
 	echo "check_buttons: ok"
@@ -492,8 +474,6 @@ if [ "${1:-}" = dialog ]; then
 	t key escape
 	t ctl phone on
 	open_title GALLERY
-	t click ".ar-card.is-open [data-role='omp.ask.questions'] .sf-tab:nth-child(2)"
-	sleep 1.5 # Let the tab finish drawing before measuring its buttons.
 	check_buttons
 	t ctl phone off
 	ask_shots

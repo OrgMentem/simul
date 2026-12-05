@@ -1,7 +1,6 @@
 --!strict
--- Discovery applies to the whole repository feed, not just to repositories
--- in spheres. The old per-sphere switches no longer affect it. Folder
--- overrides in editors.simul still apply while Discovery is on.
+-- Discovery applies to the whole repository feed. Folder overrides in
+-- editors.simul apply while Discovery is on.
 
 local C = require("./contracts")
 local Spheres = require("./spheres")
@@ -41,18 +40,6 @@ function RP.read(tree: any, home: string, macos: boolean?): Choices
 		end
 	end
 	return out
-end
-
--- An enabled switch in the current spheres file grants the upgrade its
--- original 30 day window. A stale key for a removed sphere grants nothing.
-function RP.default(reg: Spheres.SpheresFile, pending: { [string]: boolean }?): string
-	for _, sphere in reg.spheres do
-		if (pending == nil or not pending[sphere.name]) and Spheres.projects_folder(sphere, reg.home) ~= nil
-			and Spheres.editor_value(reg.tree, "repos:" .. sphere.name) == true then
-			return "30"
-		end
-	end
-	return "off"
 end
 
 -- The selected repositories and the next second when an automatic card

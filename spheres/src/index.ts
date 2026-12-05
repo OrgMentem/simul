@@ -14,5 +14,4 @@ export * from "./why.ts";
 export * from "./json-text.ts";
 export * from "./edit.ts";
 export * from "./spheres-check.ts";
-export * from "./migrate.ts";
 export * from "./policy-state.ts";

@@ -3,7 +3,7 @@
 ## omp
 
 Use omp 19 or later for background `/handoff`, `?` side questions,
-named `/tan` workers and cache refresh records.
+named `/tan` workers, cache refresh records and [ask dialogs](../guide/dialogs.md).
 You can update Simul during a turn. Restart the omp session to load the updated feed.
 
 ## Platforms

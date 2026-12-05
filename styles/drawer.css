@@ -9,6 +9,24 @@
 	margin: 4px 0 2px;
 }
 
+/* Inset the ask card so its rounded corners clear the agent card's edges. */
+.ar-dw .sf-col[data-role='omp.ask.card'] {
+	margin: 0 12px;
+}
+
+/* Keep the open question flat inside the ask card, without a second panel. */
+.ar-dw .sf-col[data-role='omp.ask.open'] {
+	margin: 4px 0;
+	padding: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+}
+
+.ar-dw .sf-col[data-role='omp.ask.card'] .sf-col[data-role='omp.ask.open'] .sf-list[data-role='omp.ask.options'] {
+	margin: 0 -12px;
+}
+
 .ar-dw > .sf-col[data-role='ar.dw.ask'],
 .ar-dw > .sf-col[data-role='omp.editor.ask.hidden'],
 .ar-dw > .sf-col[data-role='omp.overlay.hook-editor'] {

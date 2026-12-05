@@ -126,8 +126,6 @@ function Marks.context(agent: C.Agent): any?
 end
 
 local POLICY_REASON: { [string]: string } = {
-	v1_conflict = "two old files disagree",
-	migration_refused = "Simul could not use the old file",
 	unreadable = "omp could not read the spheres file",
 	invalid_file = "the spheres file is invalid",
 	wrong_version = "the spheres file has the wrong version",

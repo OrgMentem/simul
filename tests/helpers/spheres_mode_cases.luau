@@ -202,7 +202,7 @@ function Cases.run(R)
 		roster.ui.pivot == "layer" and Fake.find(main, function(n) return n.p.title == "Sort projects by Name, A to Z" end))
 
 	-- Saving a deny change evaluates projects even when Focus or Find hides them.
-	roster.list.focus = { view = { "public" }, mode = "Work" }
+	roster.list.focus = { view = { "public" }, mapped = { "public" }, mode = "Work" }
 	R.refilter(roster)
 	check("Focus hides the denied projects from the board", #Fake.by_class(draw(), "sph-card") == 1)
 	key("/", "/")

@@ -1,5 +1,5 @@
 // The labs of brief 4B2b (dev/spheres/design-history.md "When the extension did not load"): one scratch agent folder per case and surface,
-// in which the extension is not in force. Used by probes/settle-4b2b.ts, probes/fail.ts and probes/launch.ts.
+// in which the extension is not in force. Used by probes/fail.ts and probes/launch.ts.
 //   a: no extension file;
 //   b: `simul-spheres.ts` is probes/fail-import.ts (a module that fails at import);
 //   c: `simul-spheres.ts` is probes/fail-factory.ts (a factory that throws before it registers anything);

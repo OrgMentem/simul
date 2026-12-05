@@ -774,22 +774,6 @@ function simul.next_agent(agents: { Agent }, state: string, focused: number?): A
 	return matching[1]
 end
 
--- A finished turn nobody has looked at yet: the agent is idle, was working
--- before (or Tern alerted it during this spell), and no window has had its
--- pane focused since (or Tern's own alert for it still stands). The pane in
--- front of the user is never unseen. The idle after a restart is unseen only
--- as the turn it carries (`turn`), when nobody had looked at that turn: Tern's
--- alert for the old omp's exit is not one.
-function simul.unseen(agent: Agent): boolean
-	if agent.state ~= "idle" or agent.focused then
-		return false
-	end
-	if agent.restarted then
-		return agent.turn == true and agent.looked ~= true
-	end
-	return agent.alert or ((agent.from == "working" or agent.alerted == true) and agent.looked ~= true)
-end
-
 -- Whether the user has seen an agent that needs them, for the bar, which dims
 -- its marker: a window has its pane focused, or had it focused during this
 -- spell (`looked`), and Tern's own alert for it is gone. Tern raises that alert
@@ -1206,8 +1190,7 @@ export type Settings = {
 	follow_focus: boolean,
 	-- 0.173.0 (Contracts.Settings): Simul's arrival banner, and which of
 	-- Tern's agent banners show while the roster is focused (`hide`,
-	-- `fallback` or `show`; Contracts.CHOICES). 0.172.0's `banner_hide` reads
-	-- as `hide` (true) or `show` (false) until a write replaces it.
+	-- `fallback` or `show`; Contracts.CHOICES).
 	arrival_banner: boolean,
 	tern_banners: string?,
 	-- 0.86.0 (Contracts.CHOICES): how the active card stands out on the Mac;
@@ -1228,7 +1211,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000" }
+	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000", discovery = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1242,8 +1225,8 @@ function simul.settings(raw: any): Settings
 	out.active_card_phone = Contracts.read_choice("active_card_phone", raw.active_card_phone)
 	out.key_hints = Contracts.read_choice("key_hints", raw.key_hints)
 	out.start_budget = Contracts.read_choice("start_budget", raw.start_budget)
-	if raw.discovery ~= nil then out.discovery = Contracts.read_choice("discovery", raw.discovery) end
-	out.tern_banners = if raw.tern_banners == nil and raw.banner_hide == false then "show" else Contracts.read_choice("tern_banners", raw.tern_banners)
+	out.discovery = Contracts.read_choice("discovery", raw.discovery)
+	out.tern_banners = Contracts.read_choice("tern_banners", raw.tern_banners)
 	if type(raw.sound) == "boolean" then
 		out.sound = raw.sound
 	end
@@ -1303,22 +1286,6 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.arrival_banner = not settings.arrival_banner
 	end
 	return out
-end
-
--- The roster's group heading for a state.
-function simul.group(state: string): string
-	if state == "waiting_input" then
-		return "Waiting for input"
-	elseif state == "working" then
-		return "Working"
-	elseif state == "idle" then
-		return "Idle"
-	elseif state == "exited" then
-		return "Exited"
-	elseif state == "parked" then
-		return "Parked"
-	end
-	return "Other"
 end
 
 -- Both separators count, so Windows paths (`C:\work\repo`) split too.
@@ -1599,19 +1566,6 @@ function simul.background_keys(open: { [string]: boolean }, high: number): { str
 		end
 	end
 	return out
-end
-
--- `path` with the home directory written `~`.
-function simul.tilde(path: string, home: string?): string
-	if home and home ~= "" then
-		if path == home then
-			return "~"
-		end
-		if string.sub(path, 1, #home + 1) == home .. "/" then
-			return "~" .. string.sub(path, #home + 1)
-		end
-	end
-	return path
 end
 
 -- The context meter of an omp pane, read from its composer: the node with the

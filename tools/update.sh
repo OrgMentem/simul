@@ -207,11 +207,7 @@ clear() {
 	trap 'rm -rf "$lock"' EXIT
 	[ -f "$file" ] || return 1
 	found=$(sed -n 's/^id=//p' "$file")
-	if [ -z "$found" ]; then
-		# The outgoing release can write this format while it reloads Simul.
-		found=legacy-$(sed -n 's/^at=//p' "$file")
-	fi
-	[ "$found" = "$expect" ] || return 1
+	[ -n "$found" ] && [ "$found" = "$expect" ] || return 1
 	# A matching `running` file here is abandoned: a live run owns the lock.
 	if grep -qx 'state=done' "$file" && grep -qx 'feed=1' "$file"; then
 		rm -f "$data/update-feed" || return 1

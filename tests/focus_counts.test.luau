@@ -6,7 +6,7 @@ local T = require("./helpers/check")
 local check = T.check
 local function copy(v) if type(v)~="table" then return v end local o={} for k,x in v do o[k]=copy(x) end return o end
 local list=copy(sample.list)
-list.focus={mode="Work",view={"dev"}}
+list.focus={mode="Work",view={"dev"},mapped={"dev"}}
 list.focus_spheres_file='{"version":2,"spheres":[{"name":"dev","projects_folder":"/work"},{"name":"pim","projects_folder":"/personal"},{"name":"oss","projects_folder":"/oss"}]}'
 list.focus_home="/test"
 list.agents={copy(sample.list.agents[2]),copy(sample.list.agents[3]),copy(sample.list.agents[1])}

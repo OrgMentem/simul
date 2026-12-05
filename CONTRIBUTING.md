@@ -96,7 +96,7 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   (`tests/gateway.test.luau`, with a fake Tern process: no omp runs).
 - Window tests use a fake agents API. View tests record `tern.ui` nodes.
   They cover replies, settings, folded projects, window reloads, and menus.
-  Dialog tests use captured omp docks from `tests/samples/surfaces.luau`.
+  Dialog tests use captured omp 19 cards, decks and selectors in `tests/samples/`.
 - `tests/carousel.test.luau` checks card order, lane moves, roll timing,
   and quiet motion. View tests check card classes, counts, and project lines.
 - Cache tests check tones in Luau and in the bar script's `jq` output.

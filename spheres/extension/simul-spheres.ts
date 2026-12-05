@@ -15,7 +15,7 @@ import { discoverExtensionPaths, importExtensionModule } from "@oh-my-pi/pi-codi
 import { getWorktreesDir } from "@oh-my-pi/pi-utils";
 import {
 	adopt, bundleModules, canonicalPath, canonicalSpheresFile, correct, type Entry, recount, register, unregister, files, moduleName, type ModelRef,
-	noModelPolicy, Overrides, planPolicy, planStartup, policyOverrides, readSpherePolicy, legacySphereSources, reset, run, snapshot, spawn, start as startTree, startState,
+	noModelPolicy, Overrides, planPolicy, planStartup, policyOverrides, readSpheresFile, reset, run, snapshot, spawn, start as startTree, startState,
 	taskCopyRelative, tooLarge, touch, TREE, type Plan, type SettingHandle, type SettingView, type Tree, touchDeadline, SET_MODEL_MS, SPAWN_MS,
 	watchRefresh, whyReport, whyText, type Write, type PolicyState, type PolicyBridge, type DegradedReason, type UnavailableReason,
 	POLICY_BRIDGE, policyState, hasSkippedDeny, itemDecision, modelAllowed, startOnlyItems, projectFacts, type FactsCache, ReplaceError,
@@ -129,10 +129,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 
 	const facts: FactsCache = new Map();
 	const plan = () => {
-		const r = readSpherePolicy(files().spheresFile, legacySphereSources(), HOME);
-		const spheresFile = canonicalSpheresFile(r.file);
-		const warnings = [...r.warnings, ...r.report.map(({ code, from, to }) => `v1 conversion: ${code}: ${from}${to ? ` → ${to}` : ""}`)];
-		if (!spheresFile.present) return { plan: null, spheresFile, warnings, remotes: false };
+		const spheresFile = canonicalSpheresFile(readSpheresFile(files().spheresFile, HOME));
+		if (!spheresFile.present) return { plan: null, spheresFile, remotes: false };
 		const remotes = spheresFile.spheres.some(s => s.auto_adds.some(a => a.kind === "remote"));
 		const pathKey = (p: string) => canonicalPath(path.resolve(settingsCwd, p.startsWith("~/") || p === "~" ? HOME + p.slice(1) : p));
 		const project = projectFacts(start, facts, remotes);
@@ -154,7 +152,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			isDir,
 			pathKey,
 		});
-		return { plan: p, spheresFile, warnings, remotes };
+		return { plan: p, spheresFile, remotes };
 	};
 
 	/**
@@ -314,9 +312,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		try { undo(); } catch (error) { pi.logger.warn(`simul-spheres: ${String(error)}`); }
 	});
 	try {
-		const { plan: p, spheresFile, warnings, remotes } = plan();
-		state.warnings = warnings;
-		for (const w of warnings) pi.logger.warn(`simul-spheres: ${w}`);
+		const { plan: p, spheresFile, remotes } = plan();
 		if (!p) {
 			state.policyState = policyState(spheresFile);
 			state.status = spheresFile.present || spheresFile.reason !== "no file" ? "failed" : "no spheres file";

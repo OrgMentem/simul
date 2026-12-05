@@ -891,27 +891,16 @@ do
 	check("actions: no settings give the defaults", shown(defaults) == shown(C.ACTIONS) and #defaults == 18)
 	defaults[1].label = "changed"
 	check("actions: every read gives fresh tables", C.read_actions(nil)[1].label == "yes" and C.ACTIONS[1].label == "yes")
-	local old_defaults = {
-		quick = { { label = "yes", prompt = "yes" }, { label = "continue", prompt = "." }, { label = "explain", prompt = "/btw give a concise plain language explanation" }, { label = "", prompt = "" } },
-		steers = { { label = "status?", prompt = "Give me a one-line status: what you are doing now and what is left." }, { label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop and summarise what you did." }, { label = "", prompt = "" } },
-	}
-	check("actions: 0.90.0's slots left at their defaults give the new defaults", shown(C.read_actions(old_defaults)) == shown(C.ACTIONS))
-	local custom = C.read_actions({
-		quick = { { label = "yes", prompt = "yes" }, { label = "ship it", prompt = "Ship it." }, { label = "", prompt = "" }, { label = "continue", prompt = "go on" } },
-		steers = { { label = "pause", prompt = "Pause after this step." }, { label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop and summarise what you did." }, { label = "", prompt = "" } },
-	})
-	check("actions: a changed slot follows the defaults, a quick reply on any turn and a steer chip while it works; a default's label is not taken twice",
-		shown(custom) == shown(C.ACTIONS) .. "|ship it=Ship it.@turn|pause=Pause after this step.@working", shown(custom))
 	local list = C.read_actions({ actions = {
 		{ label = " ok ", prompt = "", when = { "working", "nope", "asks", "asks" } },
 		{ label = "", prompt = " go on ", when = {}, mode = "after" },
 		{ label = "", prompt = "" },
 		{ label = 7, prompt = "x" },
 		{ label = "later", prompt = "Then test.", when = { "working" }, mode = "soon" },
-	}, actions_rev = C.ACTIONS_REV })
+	} })
 	check("actions: a list is read as typed: trimmed, a label alone sends itself, a prompt alone labels itself, states known and in the settings' order, an empty or broken entry left out, a mode only `after`",
 		shown(list) == "ok=ok@asks,working|go on=go on@/after|later=Then test.@working", shown(list))
-	check("actions: an empty list stays empty (the user removed them all)", #C.read_actions({ actions = {}, actions_rev = C.ACTIONS_REV, quick = old_defaults.quick }) == 0)
+	check("actions: an empty list stays empty (the user removed them all)", #C.read_actions({ actions = {} }) == 0)
 	local long = C.action(string.rep("é", 40), string.rep("x", 700)) :: C.QuickAction
 	check("actions: label and prompt are cut to their limits", utf8.len(long.label) == C.LIMIT.action_label and #long.prompt == C.LIMIT.action_prompt)
 	check("actions: two empty texts make no action", C.action(" ", "\n") == nil)
@@ -920,69 +909,6 @@ do
 		table.insert(many, { label = "a" .. i, prompt = "p", when = { "turn" } })
 	end
 	check("actions: at most LIMIT.actions are read", #C.read_actions({ actions = many }) == C.LIMIT.actions)
-	local function labels(l: { C.QuickAction }): string
-		local out = {}
-		for _, a in l do table.insert(out, a.label) end
-		return table.concat(out, "|")
-	end
-	local saved_095 = { actions = {
-		{ label = "Yes", prompt = "yes", when = { "asks" } },
-		{ label = "nope", prompt = "No, do not do that. Tell me in two sentences what you would do instead.", when = { "asks" } },
-		{ label = "ship it", prompt = "Ship it.", when = { "turn" } },
-	} }
-	check("actions: a list saved before revision 2 gets the pick buttons once, after its no (found by its prompt), its own lines kept",
-		labels(C.read_actions(saved_095)) == "Yes|nope|decide|advise|review|show|ship|next?|ship it", labels(C.read_actions(saved_095)))
-	check("actions: a list without the defaults before them gets them at the end", labels(C.read_actions({ actions = { { label = "go", prompt = "go" } } })) == "go|decide|advise|review|show|ship|next?")
-	check("actions: a list at this revision keeps a removed default removed",
-		labels(C.read_actions({ actions = saved_095.actions, actions_rev = C.ACTIONS_REV })) == "Yes|nope|ship it")
-	check("actions: a list that has a new default's button text already gets no second one",
-		labels(C.read_actions({ actions = { { label = "Decide", prompt = "pick for me" } } })) == "Decide|advise|review|show|ship|next?")
-	-- Revision 3: unedited defaults take their new button text, prompt and
-	-- states, unedited continue and recap go last, review comes after keep
-	-- going; edits stay. `rev2` builds a revision 2 default by its old text.
-	local NOW: { [string]: string } = { ["you decide"] = "decide", ["advise me"] = "advise", ["work through it"] = "unblock", simplify = "explain", ["then test"] = "test" }
-	local function rev2(label: string, when: { string }?, prompt: string?): C.QuickAction
-		for _, d in C.ACTIONS do
-			if d.label == (NOW[label] or label) then
-				return { label = label, prompt = prompt or d.prompt, when = when or table.clone(d.when), mode = d.mode }
-			end
-		end
-		error(label)
-	end
-	local saved_rev2 = { actions_rev = 2, actions = {
-		rev2("yes"),
-		rev2("you decide", { "choice" }, "You decide: pick the option you recommend and go ahead."),
-		rev2("keep going"),
-		rev2("continue"),
-		rev2("retry"),
-		rev2("simplify", { "asks", "long" }, "/btw explain it plainly."),
-		rev2("recap", { "turn", "working" }),
-		{ label = "ship it", prompt = "Ship it.", when = { "turn" } },
-	} }
-	local migrated = C.read_actions(saved_rev2)
-	local by: { [string]: C.QuickAction } = {}
-	for _, a in migrated do by[a.label] = a end
-	check("actions: a revision 2 list moves its unedited fallbacks last and gets the report actions after keep going",
-		labels(migrated) == "yes|decide|keep going|review|show|ship|next?|retry|simplify|ship it|continue|recap", labels(migrated))
-	check("actions: a revision 2 list's unedited defaults take the new text and states, an edited one stays as it was",
-		by.decide.prompt == C.ACTIONS[3].prompt and table.concat(by.decide.when, ",") == "choice,open"
-		and table.concat(by.recap.when, ",") == "turn"
-		and by.simplify.prompt == "/btw explain it plainly." and table.concat(by.simplify.when, ",") == "asks,long")
-	local renamed = C.read_actions({ actions_rev = 2, actions = { rev2("advise me"), rev2("work through it", { "blocked", "failed" }), rev2("then test") } })
-	check("actions: unedited revision 2 defaults take their shorter button text, a mode included",
-		labels(renamed) == "advise|unblock|review|show|ship|next?|test" and renamed[7].mode == "after", labels(renamed))
-	local clash = C.read_actions({ actions_rev = 2, actions = { rev2("then test"), { label = "test", prompt = "Run the tests.", when = { "working" } } } })
-	check("actions: a default whose new button text your own action has keeps its old text, so no two buttons share a name",
-		labels(clash) == "review|show|ship|next?|then test|test", labels(clash))
-	local edited_continue = C.read_actions({ actions_rev = 2, actions = { { label = "continue", prompt = "go on", when = { "turn" } }, rev2("yes") } })
-	check("actions: an edited continue keeps its place", labels(edited_continue) == "continue|yes|review|show|ship|next?", labels(edited_continue))
-	local custom_recap = C.read_actions({ actions_rev = 2, actions = { { label = "recap", prompt = rev2("recap").prompt, when = { "turn" } }, rev2("yes") } })
-	check("actions: a recap already edited to any turn alone keeps its place", labels(custom_recap) == "recap|yes|review|show|ship|next?", labels(custom_recap))
-	local own_ship = C.read_actions({ actions_rev = 2, actions = { { label = "SHIP", prompt = "Ship.", when = { "done" } }, rev2("yes"), rev2("keep going") } })
-	check("actions: a list with its own ship higher up keeps the new report actions in their order", labels(own_ship) == "SHIP|yes|keep going|review|show|next?", labels(own_ship))
-	local only_continue = C.read_actions({ actions_rev = 2, actions = { { label = "mine", prompt = "Mine.", when = { "turn" } }, rev2("continue") } })
-	check("actions: with no default before them, the new actions go before an unedited continue, so ⌃1 is not continue",
-		labels(only_continue) == "mine|review|show|ship|next?|continue", labels(only_continue))
 end
 
 -- A classified reason (0.71.0): requests read with their limits, the label of its

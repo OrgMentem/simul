@@ -94,9 +94,9 @@ local function reports_on(hand: C.Hand, want: string?): boolean
 	return hand.expects_reply ~= true and (hand.reply_to ~= nil or hand.expects_reply == false)
 end
 
--- A legacy shell message has no envelope. A later turn can be evidence
+-- A shell message has no envelope. A later turn can be evidence
 -- it arrived, except when omp names a native message as the opener.
-local function legacy_delivered(a: C.Agent, at: number): boolean
+local function shell_delivered(a: C.Agent, at: number): boolean
 	return a.start_irc == nil and a.turn_started ~= nil and a.turn_started >= at
 end
 
@@ -113,7 +113,7 @@ function L.edge(e: SavedEdge, agents: Agents, now: number): string
 		return if now - e.at < L.GRACE then "pending" else "not_taken"
 	end
 	if r.start_irc ~= nil and e.to_turn ~= nil then return if e.awaits then "taken" else "closed" end
-	if legacy_delivered(r, e.at) then
+	if shell_delivered(r, e.at) then
 		if e.to_turn and e.to_turn ~= r.turn_started and r.prompt_sender == nil then return "closed" end
 		return "taken"
 	end
@@ -196,7 +196,7 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 			end
 		end
 		if e.from_turn and a.turn_started and a.turn_started > e.from_turn and sender == nil and a.start_irc == nil then continue end
-		if legacy_delivered(r, e.at) then
+		if shell_delivered(r, e.at) then
 			if e.to_turn == nil then
 				if r.prompt_env ~= nil or origin(r, agents, all) ~= a.pane then continue end
 				e.to_turn = r.turn_started
@@ -255,7 +255,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 				elseif e.to == pane then
 					local d = agents[e.from]
 					if busy(d) and d.turn_started and e.at >= d.turn_started and a.turn_started
-						and (if e.id then delivered(e, a) else legacy_delivered(a, e.at)) then driver = e.from end
+						and (if e.id then delivered(e, a) else shell_delivered(a, e.at)) then driver = e.from end
 					if e.id == nil and a.turn_started and e.at > a.turn_started and now - e.at < L.GRACE then reply = true end
 				end
 			end
@@ -296,7 +296,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 					if receiver and (if hand.id then
 						(hand.reply_to ~= nil or (known and want == nil and reports_on(hand, nil)))
 							and (open[hand.id] or took(receiver, hand.id, pane) ~= nil)
-						else legacy_delivered(receiver, hand.at)) then res = { lane = "idle" }; break end
+						else shell_delivered(receiver, hand.at)) then res = { lane = "idle" }; break end
 				end
 			end
 			if res == nil then res = { lane = a.own_lane or a.lane } end
@@ -463,7 +463,7 @@ function L.answered_lead(facts: C.TurnFacts, choice: C.Report?): C.Hand?
 end
 
 -- An edge's key in a leave's list of cancelled messages: its message id, else
--- (a legacy message) its time.
+-- its time for a shell message.
 function L.edge_key(e: { id: string?, at: number }): string
 	return if e.id ~= nil then "id:" .. e.id else "at:" .. tostring(e.at)
 end
@@ -471,7 +471,7 @@ end
 -- Leave crew cancels the lead's open messages to the worker (CONTEXT.md:
 -- cancelled message): the ones the roster saw open when you tapped leave
 -- (`Agent.cancelled`, kept after a join). Every reconciliation drops them, so
--- neither a known id nor a legacy hand brings one back, and a message sent
+-- neither a known id nor a shell hand brings one back, and a message sent
 -- after the tap stays.
 function L.cancelled(e: SavedEdge, agents: Agents): boolean
 	local receiver, sender = agents[e.to], agents[e.from]
@@ -548,18 +548,14 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 			turn.started, turn.cut, turn.after, turn.prior_cut = started, prior_cut, after, prior_cut
 			continue
 		end
-		-- A steer never began the turn: the provenance that an older reader took
-		-- from one (the feed's newest envelope, omp/FEED.md §4.3) is not restored.
-		local stale = same and a.prompt_env == nil and type(prev.env) == "table"
-			and took(a, prev.env.id, prev.env.from_pane) ~= nil
-		if a.prompt_env == nil and same and not stale then a.prompt_env = prev.env end
+		if a.prompt_env == nil and same then a.prompt_env = prev.env end
 		if a.prompt_env then
 			a.prompt_sender, a.user_prompt_at = a.prompt_env.from_pane, prior_cut
 			turn.started, turn.from, turn.cut = started, a.prompt_sender, prior_cut
 			turn.env, turn.after, turn.prior_cut = a.prompt_env, after, prior_cut
 			continue
 		end
-		if same and prev.from ~= nil and not stale then
+		if same and prev.from ~= nil then
 			a.prompt_sender, a.user_prompt_at = prev.from, prev.cut
 			turn.started, turn.from, turn.cut = started, prev.from, prev.cut
 			turn.after, turn.prior_cut = prev.after, prev.prior_cut

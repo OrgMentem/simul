@@ -106,7 +106,6 @@ after the colon and set each entry to `true`.
 
 - `repo-in:PATH` includes a repository without an activity check.
 - `repo-out:PATH` excludes a repository from Discovery and wins over `repo-in:`.
-- `repos:NAME` no longer controls discovery for a sphere. Simul only reads it to pick the initial Discovery setting.
 
 ## 3. Which spheres hold a folder
 
@@ -171,7 +170,7 @@ With [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file),
 you can edit the whole text. The command keeps the keys and values
 in your text, including unknown keys. It does not restore deleted keys.
 
-## 6. Seeding and the old file
+## 6. Seeding and import
 
 Seed spheres from Simul's project folder settings or import from omp's
 `domains.yml` with `simul import`. Both merge by normalised projects folder.
@@ -180,24 +179,3 @@ the match for import.
 New names can take numeric suffixes when names are in use. Import can
 replace a seeded name if the new name is free. It keeps existing keys
 and adds missing folder auto-adds.
-
-If `spheres.json` is missing, Simul checks `simul/areas.json` and
-`agent-areas/areas.json` under `${XDG_CONFIG_HOME:-$HOME/.config}` at startup.
-It converts a valid source once and reports changed or skipped entries.
-It refuses an invalid source or two different files with different content.
-
-Conversion keeps the file's owner and unknown keys. The first valid
-folder becomes the projects folder unless the old entry disables it.
-The rest become folder auto-adds. Model restrictions and removed items
-become lists.
-
-Simul leaves the old files unchanged. If the source changes after conversion,
-Simul warns and keeps using `spheres.json` without a merge.
-`simul edit` and `simul import` can also write the conversion.
-Readers can use it without writing a file.
-
-**The volume does not support exclusive creation of the spheres file**
-means the destination volume does not support hard links.
-The error code is `no_exclusive_create`.
-For a symbolic link, check the volume of its final target.
-Use a volume that supports hard links or write `spheres.json` by hand.

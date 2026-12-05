@@ -241,21 +241,6 @@ end
 
 do
 	local f = fixture()
-	f.kv[C.TURNS_KEY] = turns(10)
-	local reader, writer = Store.new(f.api), Store.new(f.api)
-	check("reader never accepts a legacy payload", reader.get(C.TURNS_KEY) == nil and #f.reads == 0)
-	check("writer migrates reload-carried value", writer.restore(C.TURNS_KEY).at == 10)
-	check("migration removes old key after publication", f.kv[C.TURNS_KEY] == nil and f.kv[C.store_key(C.TURNS_KEY)].rev == 1)
-	local writes = #f.events
-	writer.restore(C.TURNS_KEY)
-	check("migration cleanup runs once", #f.events == writes)
-	check("reader sees migrated value", reader.get(C.TURNS_KEY).at == 10)
-	f.kv[C.TURNS_KEY] = turns(99)
-	check("pointer wins over a legacy duplicate", Store.new(f.api).restore(C.TURNS_KEY).at == 10 and f.kv[C.TURNS_KEY] == nil)
-end
-
-do
-	local f = fixture()
 	local writer, reader = Store.new(f.api), Store.new(f.api)
 	local value = turns(1)
 	value.panes["7"].feed = { schema = 1, tail = string.rep("x", 61000) }

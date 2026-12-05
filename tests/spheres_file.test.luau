@@ -458,8 +458,8 @@ do
 		{"name":"papers","also_use":["source","third"],"auto_adds":[{"kind":"remote","value":"github.com/org/*"}]},
 		{"name":"third"}
 	],"placements":{"~/source/editor":"source","~/papers/book":"papers","~/source/runner":null},
-	"editors":{"simul":{"pattern-kept:source":false,"repos:source":true,"repos:papers":true,"seeded":1},
-	"other":{"repos:source":true}}}]]
+	"editors":{"simul":{"pattern-kept:source":false,"pattern-kept:papers":true,"seeded":1},
+	"other":{"pattern-kept:source":true}}}]]
 	local function refs(tree)
 		return J.get(tree, "placements"), J.get(Spheres.find(tree, "papers"), "also_use").items
 	end
@@ -468,16 +468,16 @@ do
 	local placed, uses = refs(renamed)
 	check("rename updates the placement, bundle reference, and editor keys in one write", ok and w.runs == 1
 		and J.get(placed, "~/source/editor") == "code" and uses[1] == "code"
-		and Spheres.editor_value(renamed, "pattern-kept:code") == false and Spheres.editor_value(renamed, "repos:code") == true
-		and Spheres.editor_value(renamed, "pattern-kept:source") == nil and Spheres.editor_value(renamed, "repos:source") == nil)
+		and Spheres.editor_value(renamed, "pattern-kept:code") == false
+		and Spheres.editor_value(renamed, "pattern-kept:source") == nil)
 	ok = write(w, {}, function(tree) Spheres.remove(tree, "code"); return nil end)
 	local removed = J.decode(w.files[REG])
 	placed, uses = refs(removed)
 	check("delete returns the project to Auto and drops only the deleted sphere's references", ok and w.runs == 2
 		and J.get(placed, "~/source/editor") == nil and J.get(placed, "~/source/runner") == J.null
 		and J.get(placed, "~/papers/book") == "papers" and #uses == 1 and uses[1] == "third"
-		and Spheres.editor_value(removed, "repos:code") == nil and Spheres.editor_value(removed, "repos:papers") == true
-		and J.get(J.get(J.get(removed, "editors"), "other"), "repos:source") == true)
+		and Spheres.editor_value(removed, "pattern-kept:code") == nil and Spheres.editor_value(removed, "pattern-kept:papers") == true
+		and J.get(J.get(J.get(removed, "editors"), "other"), "pattern-kept:source") == true)
 end
 
 do
@@ -509,60 +509,14 @@ end
 do
 	Store.reset()
 	local w = world(ENV)
-	local legacy = "/tmp/xdg/simul/areas.json" -- v1 source
-	w.files[legacy] = '{"version":1,"areas":[]}'
-	local migrations = 0
-	w.io.hash = function(bytes) return bytes end
-	w.io.spawn = function() migrations += 1 end
+	local legacy = "/tmp/xdg/simul/areas.json"
+	local old = '{"version":1,"areas":[{"name":"old"}]}'
+	w.files[legacy] = old
 	local view = Store.view(w.io, {}, HOME)
-	check("readers leave migration to the host", not view.writable and view.reg.state == "unavailable" and migrations == 0)
-	local ok = write(w, {}, function() return nil end)
-	check("a window cannot migrate or create the v2 file over a pending migration", not ok and migrations == 0 and w.files[REG] == nil)
-end
-
-do
-	Store.reset()
-	local w = world(ENV)
-	local legacy = "/tmp/xdg/simul/areas.json" -- v1 source
-	local settled = '{"version":2,"spheres":[{"name":"source"}],"editors":{"simul":{"migrated_from":{"path":"'
-		.. legacy .. '","sha256":"sha:original","at":1800000000}}}}'
-	w.files[REG], w.files[legacy] = settled, "original"
-	local notices = {}
-	w.io.warn = function(text) table.insert(notices, text) end
-	w.io.hash = function(bytes) return "sha:" .. bytes end
-	Store.migrate(w.io)
-	w.files[legacy] = "updated"
-	Store.migrate(w.io)
-	Store.migrate(w.io)
-	w.files[legacy] = "updated again"
-	Store.migrate(w.io)
-	check("a changed v1 source warns once per change and never changes the v2 file", #notices == 2
-		and string.find(notices[1], legacy, 1, true) ~= nil and w.files[REG] == settled and w.runs == 0)
-end
-
-do
-	Store.reset()
-	local w = world(ENV)
-	local legacy = "/tmp/xdg/simul/areas.json" -- v1 source
-	local old = '{"version":1,"areas":[]}'
-	local work = "/tmp/migration"
-	w.files[legacy], w.files[work .. "/first"], w.files[work .. "/second"] = old, legacy, ""
-	local process, result, command
-	local reports = 0
-	w.io.hash = function(bytes) return bytes end
-	w.io.report = function() reports += 1 end
-	w.io.spawn = function(_, callbacks)
-		process = callbacks
-		return { write = function(_, value) command = value end }
-	end
-	Store.migrate(w.io, function(got) result = got end)
-	process.stdout("ready " .. work)
-	assert(command == "commit\n")
-	process.stdout("The volume does not support exclusive creation of the spheres file")
-	process.exit({ status = 5 })
-	check("the host records no_exclusive_create without reporting a migration",
-		result.effect == "refused" and result.reason == "migration_refused" and result.problems[1].code == "no_exclusive_create"
-		and reports == 0 and w.files[REG] == nil and w.files[legacy] == old)
+	check("an old Areas file does not hide the empty spheres editor", view.writable and not view.exists and #view.reg.spheres == 0)
+	local ok = write(w, {}, function(tree) Spheres.set_editor(tree, "mode", "pattern"); return nil end)
+	check("the first edit creates the spheres file without importing the old data", ok and w.files[REG] ~= nil
+		and #Spheres.read(w.files[REG], HOME).spheres == 0 and w.files[legacy] == old)
 end
 
 do

@@ -15,7 +15,7 @@ local FILE = [[{
 		{"name":"notes","also_use":["dev"],"future":false}
 	], "placements": {"~/main":"dev","/somewhere":"papers","~/manual":null,"~/other":"dev"},
 	"lists": {"locked":{"restricted":true,"items":["tool:a"]}, "open":{"items":["tool:b"]}},
-	"editors": {"simul":{"repos:dev":false,"future":42.50,"last":"dev","pattern-kept:dev":true,"end":null}, "another":{"last":"dev"}}
+	"editors": {"simul":{"future":42.50,"last":"dev","pattern-kept:dev":true,"end":null}, "another":{"last":"dev"}}
 }]]
 
 local count = 0
@@ -106,7 +106,7 @@ end, "Create")
 roundtrip({ kind = "delete", name = "dev" }, function(t)
 	check(order(t) == "papers,notes" and placement(t, "~/other") == nil and member(t, "papers", "also_use").items[1] == "notes"
 		and #member(t, "notes", "also_use").items == 0 and Spheres.editor_value(t, "last") == nil
-		and Spheres.editor_value(t, "repos:dev") == nil and Spheres.editor_value(t, "pattern-kept:dev") == nil, "Delete clears inbound references and editor keys")
+		and Spheres.editor_value(t, "pattern-kept:dev") == nil, "Delete clears inbound references and editor keys")
 end, "Delete")
 
 local shared_folder = [[{"version":2,"owner":"tools","spheres":[
@@ -130,7 +130,7 @@ end
 roundtrip({ kind = "rename", from = "dev", to = "source" }, function(t)
 	check(order(t) == "source,papers,notes" and placement(t, "~/main") == "source" and member(t, "source", "from") == nil
 		and member(t, "papers", "also_use").items[2] == "source" and Spheres.editor_value(t, "last") == "source"
-		and Spheres.editor_value(t, "repos:source") == false and Spheres.editor_value(t, "pattern-kept:source") == true,
+		and Spheres.editor_value(t, "pattern-kept:source") == true,
 		"Rename follows sphere references, moves the editor keys and clears its provenance")
 end, "Rename")
 roundtrip({ kind = "order", name = "dev", target = "notes", seen = { "dev", "papers", "notes" } }, function(t)

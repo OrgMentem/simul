@@ -119,10 +119,10 @@ do
 	check("Update runs the documented steps for the kind",
 		run ~= nil and run.argv[3] == "run" and run.argv[4] == "install" and run.argv[5] == "/rel" and run.argv[6] == DATA and run.argv[7] == "/bin/tern" and run.argv[8] == "1.3.0")
 	check("Update shows progress at once", Update.view(api, true).phase == "running")
-	api.files[DATA .. "/update-run.txt"] = "state=running\nstep=install\nversion=1.3.0\nfeed=0\nat=2000\nmessage=\n"
+	api.files[DATA .. "/update-run.txt"] = "id=42-2000\nstate=running\nstep=install\nversion=1.3.0\nfeed=0\nat=2000\nmessage=\n"
 	check("a progress step redraws", Update.tick(api, 2001, true) and Update.view(api, true).step == "install")
 	check("no check while it runs", #api.runs == 4)
-	api.files[DATA .. "/update-run.txt"] = "state=done\nstep=done\nversion=1.3.0\nfeed=1\nat=2000\nmessage=\n"
+	api.files[DATA .. "/update-run.txt"] = "id=42-2000\nstate=done\nstep=done\nversion=1.3.0\nfeed=1\nat=2000\nmessage=\n"
 	run.cb({ status = 0, stdout = "", stderr = "" })
 	local done = Update.view(api, true)
 	check("the end shows", done.phase == "done" and done.feed)
@@ -144,10 +144,10 @@ do
 	Update.reset()
 	local api = fake("1.3.0")
 	api.store[Update.KEY] = { at = 1000, dir = DIR, kind = "install", source = "/rel", current = "1.2.3", latest = "1.3.0", answer = "yes" }
-	api.files[DATA .. "/update-run.txt"] = "state=running\nstep=install\nversion=1.3.0\nfeed=0\nat=2000\nmessage=\n"
+	api.files[DATA .. "/update-run.txt"] = "id=42-2000\nstate=running\nstep=install\nversion=1.3.0\nfeed=0\nat=2000\nmessage=\n"
 	Update.tick(api, 2001, true)
 	check("a new VM picks up the running update", Update.view(api, true).phase == "running")
-	api.files[DATA .. "/update-run.txt"] = "state=done\nstep=done\nversion=1.3.0\nfeed=0\nat=2000\nmessage=\n"
+	api.files[DATA .. "/update-run.txt"] = "id=42-2000\nstate=done\nstep=done\nversion=1.3.0\nfeed=0\nat=2000\nmessage=\n"
 	Update.tick(api, 2002, true)
 	local view = Update.view(api, true)
 	local row = Update.settings_row(view, {}, 2002)
@@ -167,7 +167,7 @@ do
 	local api = fake()
 	api.store[Update.KEY] = { at = 1000, dir = DIR, kind = "pull", source = DIR, latest = "1.3.0", answer = "yes" }
 	Update.act(api, "update-run", 1001)
-	api.files[DATA .. "/update-run.txt"] = "state=done\nstep=done\nversion=1.3.0\nfeed=0\nat=1001\nmessage=\n"
+	api.files[DATA .. "/update-run.txt"] = "id=42-1001\nstate=done\nstep=done\nversion=1.3.0\nfeed=0\nat=1001\nmessage=\n"
 	Update.tick(api, 1002, true)
 	finish_clear(api)
 	answer(api, "")
@@ -218,7 +218,7 @@ end
 do
 	Update.reset()
 	local api = fake()
-	api.files[DATA .. "/update-run.txt"] = "state=running\nstep=fetch\nversion=1.3.0\nfeed=0\nat=100\nmessage=\n"
+	api.files[DATA .. "/update-run.txt"] = "id=42-100\nstate=running\nstep=fetch\nversion=1.3.0\nfeed=0\nat=100\nmessage=\n"
 	Update.tick(api, 100 + Update.STALE_S + 1, true)
 	local view = Update.view(api, true)
 	check("a stale run reads as failed", view.phase == "failed" and view.message == "The update stopped before it finished")
@@ -310,7 +310,7 @@ for _, case in {
 	local api = fake("1.2.3")
 	api.store[Update.KEY] = { at = 1000, dir = DIR, kind = "pull", source = DIR, latest = "1.3.0", answer = "yes" }
 	Update.act(api, "update-run", 1001)
-	api.files[DATA .. "/update-run.txt"] = "state=failed\nstep=" .. case[1] .. "\nversion=1.3.0\nfeed=0\nat=1001\nmessage=" .. case[2] .. "\n"
+	api.files[DATA .. "/update-run.txt"] = "id=42-1001\nstate=failed\nstep=" .. case[1] .. "\nversion=1.3.0\nfeed=0\nat=1001\nmessage=" .. case[2] .. "\n"
 	api.runs[1].cb({ status = 1, stdout = "", stderr = "" })
 	local view = Update.view(api, true)
 	check("a failed " .. case[1] .. " shows its error", view.phase == "failed" and view.message == case[2], view.message)
@@ -335,7 +335,7 @@ for _, case in {
 	local api = fake()
 	api.store[Update.KEY] = { at = 1000, dir = DIR, kind = "install", source = "/rel", latest = "1.3.0", answer = "yes" }
 	local path = DATA .. "/update-run.txt"
-	api.files[path] = "state=failed\nstep=install\nversion=1.3.0\nfeed=0\nat=1000\nmessage=The install failed\n"
+	api.files[path] = "id=42-1000\nstate=failed\nstep=install\nversion=1.3.0\nfeed=0\nat=1000\nmessage=The install failed\n"
 	Update.tick(api, 1001, true)
 	Update.act(api, "update-retry", 1002)
 	finish_clear(api)
@@ -476,7 +476,7 @@ do
 	api.store[Update.KEY] = { at = 1000, dir = DIR, kind = "install", source = "/rel", latest = "1.3.0", answer = "yes" }
 	Update.tick(api, 1001, true)
 	check("the idle VM offers Update", Update.view(api, true).phase == "available")
-	api.files[DATA .. "/update-run.txt"] = "state=running\nstep=pull\nversion=1.3.0\nfeed=0\nat=1002\nmessage=\n"
+	api.files[DATA .. "/update-run.txt"] = "id=42-1002\nstate=running\nstep=pull\nversion=1.3.0\nfeed=0\nat=1002\nmessage=\n"
 	check("the other VM's run redraws this one", Update.tick(api, 1003, true) and Update.view(api, true).phase == "running")
 	api.store[Update.KEY] = { at = 1004, dir = DIR, kind = "install", source = "/rel", latest = "1.3.1", answer = "yes" }
 	check("the other VM's check redraws this one", Update.tick(api, 1005, true))
@@ -488,7 +488,7 @@ do
 	local api = fake("1.2.3")
 	api.store[Update.KEY] = { at = 1000, dir = DIR, kind = "install", source = "/rel", latest = "1.3.0", answer = "yes" }
 	Update.act(api, "update-run", 1001)
-	api.files[DATA .. "/update-run.txt"] = "state=running\nstep=install\nversion=1.3.0\nfeed=0\nat=999\nmessage=\n"
+	api.files[DATA .. "/update-run.txt"] = "id=42-999\nstate=running\nstep=install\nversion=1.3.0\nfeed=0\nat=999\nmessage=\n"
 	api.runs[1].cb({ status = 3, stdout = "", stderr = "" })
 	local view = Update.view(api, true)
 	check("a busy run shows the other run, not a failure", view.phase == "running" and view.step == "install")

@@ -17,11 +17,12 @@ local function sample(path: string?, pid: number?)
 		wait = { kind = "ask", label = "Which?", since = 981 },
 		run = { started_at = 980, will_continue = false }, step = { index = 2, started_at = 990 },
 		turn = { started_at = 980, working = true, prompt_from = "Peer", say = "Checking",
-			hands = { { to = 7, at = 985 }, { to = 8, at = 986 } },
+			hands = { { to = 7, at = 985, id = "hand7", expects_reply = false }, { to = 8, at = 986, id = "hand8", expects_reply = false } }, steers = {}, answers = {},
 			last = { id = "turn-1", at = 970, stop = "stop", text = "Done", final_tail = "Done", final_chars = 4 } },
 		dialog = { question = "Which?", options = { "One", "Two" } },
 		tool = { name = "read", target = "a.luau", started_at = 991, failed = false },
 		tools = { { id = "t1", name = "read", target = "a.luau", full = "read a.luau", failed = false } },
+		tools_full_omitted = false,
 		todo = { at = 990, progress = { done = 1, total = 2, phase = "Work", phase_i = 1, phase_n = 1, current = "Test" },
 			phases = { { name = "Work", tasks = { { content = "Test", status = "in_progress" } } } },
 			phases_omitted = false, blocked = { "Need input" } },
@@ -36,6 +37,14 @@ local function sample(path: string?, pid: number?)
 end
 
 check("complete schema validates", Feed.validate(sample(), PATH) ~= nil)
+do
+	local value = sample()
+	value.turn.hands = { { to = 7, at = 985 } }
+	local feed = Feed.validate(value, PATH)
+	local hands = if feed ~= nil then Feed.facts(feed, NOW).handoffs else nil
+	check("a current feed accepts and projects a shell delivery without an id", hands ~= nil and hands[1].to == 7
+		and hands[1].at == 985 and hands[1].id == nil and hands[1].expects_reply == nil)
+end
 do
 	local value: any = sample()
 	value.sphere_policy = { state = "degraded", reason = "needs_restart" }
@@ -79,33 +88,29 @@ end
 do
 	local function extended(): any
 		local value = sample()
-		value.turn.prompt_env = { id = "h_1", from_pane = 4, from_title = "Peer; [worker]", expects_reply = true, reply_to = "h-0" }
+		value.turn.start_env = { id = "h_1", from_pane = 4, from_title = "Peer; [worker]", expects_reply = true, reply_to = "h-0" }
 		value.turn.hands[1] = { to = 7, at = 985, id = "h_2", expects_reply = false, reply_to = "h_1" }
 		return value
 	end
 	local value = extended()
-	value.turn.prompt_env.future = {}
+	value.turn.start_env.future = {}
 	value.turn.hands[1].future = {}
 	check("message additions accept unknown fields", Feed.validate(value, PATH) ~= nil)
 	local facts = Feed.facts(value, NOW)
-	check("prompt envelope projects unchanged", facts.prompt_env == value.turn.prompt_env)
+	check("prompt envelope projects unchanged", facts.prompt_env == value.turn.start_env)
 	check("hand metadata projects unchanged", facts.handoffs[1].id == "h_2" and facts.handoffs[1].expects_reply == false and facts.handoffs[1].reply_to == "h_1")
-	local legacy = sample()
-	check("same turn preserves fallback envelope", Feed.facts(legacy, NOW, facts).prompt_env == facts.prompt_env)
-	legacy.turn.started_at += 1
-	check("new turn clears fallback envelope", Feed.facts(legacy, NOW, facts).prompt_env == nil)
 	local invalid = {
-		function(v) v.turn.prompt_env = false end,
-		function(v) v.turn.prompt_env.id = "" end,
-		function(v) v.turn.prompt_env.id = string.rep("a", 65) end,
-		function(v) v.turn.prompt_env.id = "has space" end,
-		function(v) v.turn.prompt_env.from_pane = 0 end,
-		function(v) v.turn.prompt_env.from_pane = 1.5 end,
-		function(v) v.turn.prompt_env.from_pane = "4" end,
-		function(v) v.turn.prompt_env.from_title = {} end,
-		function(v) v.turn.prompt_env.expects_reply = nil end,
-		function(v) v.turn.prompt_env.expects_reply = "yes" end,
-		function(v) v.turn.prompt_env.reply_to = "bad/id" end,
+		function(v) v.turn.start_env = false end,
+		function(v) v.turn.start_env.id = "" end,
+		function(v) v.turn.start_env.id = string.rep("a", 65) end,
+		function(v) v.turn.start_env.id = "has space" end,
+		function(v) v.turn.start_env.from_pane = 0 end,
+		function(v) v.turn.start_env.from_pane = 1.5 end,
+		function(v) v.turn.start_env.from_pane = "4" end,
+		function(v) v.turn.start_env.from_title = {} end,
+		function(v) v.turn.start_env.expects_reply = nil end,
+		function(v) v.turn.start_env.expects_reply = "yes" end,
+		function(v) v.turn.start_env.reply_to = "bad/id" end,
 		function(v) v.turn.hands[1].id = string.rep("b", 65) end,
 		function(v) v.turn.hands[1].id = {} end,
 		function(v) v.turn.hands[1].id = "" end,
@@ -117,8 +122,8 @@ do
 		mutate(bad)
 		check("invalid message addition rejects " .. i, Feed.validate(bad, PATH) == nil)
 	end
-	value.turn.prompt_env.id = string.rep("a", 64)
-	value.turn.prompt_env.reply_to = nil
+	value.turn.start_env.id = string.rep("a", 64)
+	value.turn.start_env.reply_to = nil
 	check("maximum id and absent reply validate", Feed.validate(value, PATH) ~= nil)
 end
 
@@ -128,7 +133,7 @@ do
 	value.turn.prompt_from = nil
 	value.turn.start_irc = { id = "notice:42", from = "423/Review", label = string.rep("界", 200) }
 	local steer = { id = "taken", from_pane = 7, from_title = "Lead", expects_reply = true }
-	value.turn.prompt_env, value.turn.steers = steer, { steer }
+	value.turn.steers = { steer }
 	check("an IRC turn with a Simul steer validates", Feed.validate(value, PATH) ~= nil)
 	local facts = Feed.facts(value, NOW)
 	check("IRC origin projects independently from Simul steers", facts.start_irc ~= nil and facts.start_irc.id == "notice:42"
@@ -149,29 +154,21 @@ do
 	check("an IRC turn cannot also start with a Simul envelope", Feed.validate(value, PATH) == nil)
 end
 
--- A writer that folds another agent's steer into the running turn sends
--- `turn.steers` and names the prompt that began the turn in `start_env`;
--- its `prompt_env` is the newest envelope, for older readers. An older
--- writer's `prompt_env` began the turn (omp/FEED.md §4.3).
 do
 	local steer = { id = "st_1", from_pane = 4, from_title = "Lead", expects_reply = true }
 	local value = sample()
-	value.turn.prompt_env, value.turn.steers = steer, { steer }
+	value.turn.steers = { steer }
 	check("a steering writer's feed validates", Feed.validate(value, PATH) ~= nil)
 	local facts = Feed.facts(value, NOW)
 	check("a steer is delivered but does not begin the turn", facts.prompt_env == nil and facts.steers ~= nil and facts.steers[1] == steer)
 	local opened = { id = "h_1", from_pane = 9, from_title = "Parent", expects_reply = true }
 	value.turn.start_env = opened
 	check("start_env names the turn's sender", Feed.facts(value, NOW).prompt_env == opened)
-	value.turn.steers, value.turn.start_env = nil, nil
-	local older = Feed.facts(value, NOW)
-	check("an older writer's prompt_env began the turn", older.prompt_env == steer and older.steers == nil)
 	value.turn.steers = { { id = "bad id", from_pane = 4, from_title = "Lead", expects_reply = true } }
 	check("an invalid steer rejects the feed", Feed.validate(value, PATH) == nil)
 	value.turn.steers, value.turn.start_env = {}, { id = "h_1", from_pane = 0, from_title = "Parent", expects_reply = true }
 	check("an invalid start_env rejects the feed", Feed.validate(value, PATH) == nil)
-	-- A steering writer's absent start_env is the answer: earlier facts of the
-	-- turn (an older reader took the steer's envelope) are not carried over.
+	-- A turn with no start_env does not carry over its previous sender.
 	value.turn.steers, value.turn.start_env = { steer }, nil
 	local earlier = { at = NOW - 1, turn_started = value.turn.started_at, prompt_env = steer }
 	check("a steering writer's turn carries no earlier sender", Feed.facts(value, NOW, earlier).prompt_env == nil)
@@ -329,10 +326,11 @@ local malformed = {
 	{ "step index", function(v) v.step.index = {} end },
 	{ "turn shape", function(v) v.turn = {} end },
 	{ "turn text", function(v) v.turn.say = {} end },
+	{ "steers missing", function(v) v.turn.steers = nil end },
 	{ "message destination", function(v) v.turn.hands[1].to = "7" end },
 	{ "message time", function(v) v.turn.hands[1].at = "now" end },
 	{ "array object", function(v) v.turn.hands = { bad = 1 } end },
-	{ "array hole", function(v) v.turn.hands = { [1] = { to = 7, at = 985 }, [3] = { to = 8, at = 986 } } end },
+	{ "array hole", function(v) v.turn.hands = { [1] = { to = 7, at = 985, id = "hand7", expects_reply = false }, [3] = { to = 8, at = 986, id = "hand8", expects_reply = false } } end },
 	{ "last shape", function(v) v.turn.last = 3 end },
 	{ "last id", function(v) v.turn.last.id = {} end },
 	{ "last stop", function(v) v.turn.last.stop = "toolUse" end },
@@ -348,6 +346,7 @@ local malformed = {
 	{ "tool shape", function(v) v.tool = true end },
 	{ "tool failed", function(v) v.tool.failed = "false" end },
 	{ "tools full", function(v) v.tools[1].full = {} end },
+	{ "tools omission marker missing", function(v) v.tools_full_omitted = nil end },
 	{ "tools time", function(v) v.tools[1].ended_at = "now" end },
 	{ "todo shape", function(v) v.todo = false end },
 	{ "todo progress", function(v) v.todo.progress = {} end },

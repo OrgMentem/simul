@@ -323,9 +323,8 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
    omp's ask card's primary button (Next, Submit, Show: Tern's
    `data-tone='accent'`) shares it, without Tern's gradient face, its 1 px
    gradient edge and its glow, so a needs card has one kind of primary; Hide,
-   Note and Skip keep drawer.css's plain chips. The rules sit here, not in
-   askcard.css, for the styles' size margin (tests/styles.test.sh). A chosen
-   segment or chip is `.is-on` (the tint); an off primary has no fill. */
+   Note and Skip keep drawer.css's plain chips. A chosen segment or chip is
+   `.is-on` (the tint); an off primary has no fill. */
 & .ar-btn.is-primary, & .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent'] {
 	border: 0;
 	background: var(--accent-fill);

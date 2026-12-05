@@ -25,7 +25,7 @@ function Cases.run()
 		pid = 42, bound_at = now - 10, updated_at = now, heartbeat_s = 60, seq = 1, rev = 1,
 		state = "working", state_since = now - 5, compacting = false, retrying = false,
 		run = { will_continue = false }, step = {}, tools = {}, subagents = {}, tools_full_omitted = true,
-		turn = { started_at = now - 5, working = true, prompt = "Older task.", items = {}, hands = {}, answers = {} },
+		turn = { started_at = now - 5, working = true, prompt = "Older task.", items = {}, hands = {}, steers = {}, answers = {} },
 	}
 	H.values[Primary.KEY] = { w = "old-host", at = now, since = now, daemon = true, pid = 31 }
 	H.values.settings = { classify_model = "@smol" }
@@ -82,7 +82,7 @@ function Cases.run()
 			start_irc = { id = id, from = "412/Helper" }, items = {}, hands = {}, answers = {},
 			last = { id = final_id, at = now - 1, stop = "stop", text = final_text, final_tail = final_text, final_chars = #final_text },
 			replies = replies,
-			steers = steers,
+			steers = steers or {},
 		}
 		H.clock += 1000
 		host.tick()

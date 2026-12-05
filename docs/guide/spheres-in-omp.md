@@ -92,11 +92,11 @@ See [Known limits](../reference/limits.md#spheres-in-omp) for exceptions.
 The card's shield tip gives the reason for a policy warning:
 
 - **Sphere denies did not load:** No policy is available. For example, the
-  extension did not load but a current or recognised old spheres file exists.
+  extension did not load but `spheres.json` exists.
 - **Sphere policy is incomplete:** Some restrictions may not apply.
 
-With no policy and no current or recognised old spheres file, the feed
-reports no policy configured and the card shows no warning shield.
+When there is no spheres file, the feed reports no policy configured.
+The card shows no warning shield.
 
 ### Change the spheres for one launch
 
@@ -154,9 +154,8 @@ Simul stop and resume agents as part of the move.
 
 The command checks your text. It refuses to edit an existing file
 unless its `owner` is `"tools"`. Warnings do not stop a write.
-If the file is missing, the command can [convert the old file](../reference/spheres-file.md#6-seeding-and-the-old-file)
-even if you make no edits. If neither file exists, it opens a copy
-with no spheres and writes nothing unless you change it.
+If the file is missing, the command opens a copy with no spheres and
+writes nothing unless you change it.
 
 | Exit code | Meaning |
 | --- | --- |

@@ -1,5 +1,5 @@
 --!strict
--- The card's answers to an omp 18.18+ HTML form (lib/ask.luau).
+-- The card's answers to an omp 19 ask form (lib/ask.luau).
 -- Simul validates the answers locally and sends them together at Submit.
 --
 -- A store per pane (`State`) holds every field of the form as the `ask`
@@ -290,8 +290,7 @@ local function check_entry(field: Form.Field, entry: FieldState): (string?, bool
 	return nil, false
 end
 
--- A read of the store as lib/ask.luau's `read_form` would read omp's dock, so
--- `Ask.dialog` clips and shapes it as it does a real one.
+-- Shape local edits with Ask.dialog, the same way it shapes the pane's read.
 local function read_of(state: State): Ask.Read
 	local spec = state.spec
 	local n = tab_count(state)
@@ -301,7 +300,6 @@ local function read_of(state: State): Ask.Read
 		items = {},
 		multi = false,
 		tabs = {},
-		tab_ids = {},
 		answers = {},
 		buttons = {},
 		labels = {},
@@ -359,8 +357,6 @@ local function read_of(state: State): Ask.Read
 				multi = false,
 				value = value.text,
 				fold = if entry.edit == nil and entry.summary then "card" else nil,
-				well = "card",
-				act = "card",
 				error = error,
 			} :: Ask.Field)
 		else

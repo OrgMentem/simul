@@ -71,16 +71,10 @@ function Subagents.parse_stat(stdout: string, dir: string?): { [string]: number 
 	return out
 end
 
--- A named tangent keeps the allocated name. Only old rows with no explicit
--- kind use the abbreviated hex id from the legacy filename.
 function Subagents.label(path: string, agent: string?): (string, string)
 	local base = string.match(path, "([^/]+)%.jsonl$") or path
 	if agent == "tan" then
 		return "tan", base
-	end
-	local id = if agent == nil then string.match(base, "^Tan%-(%x+)$") else nil
-	if id ~= nil then
-		return "tan", "tan " .. string.sub(id, -4)
 	end
 	if string.find(path, "/", 1, true) ~= nil then
 		return "nested", (string.gsub(base, "%.", " › "))
@@ -256,8 +250,7 @@ function Subagents.rows(look: Look): { C.Subagent }
 		if not (this_turn or (recent and not done)) then
 			continue
 		end
-		local agent = if look.tans and look.tans[path] then "tan"
-			elseif look.tasks and look.tasks[stem] ~= nil then "agent" else nil
+		local agent = if look.tans and look.tans[path] then "tan" else nil
 		local kind, name = Subagents.label(path, agent)
 		local row: C.Subagent = {
 			name = name,

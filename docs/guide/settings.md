@@ -201,7 +201,7 @@ your first saved change creates it.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Discovery | Off, or 30 d if the shared file already enabled repositories for a sphere with a projects folder | **7 d** or **30 d** shows Git repositories with a commit or an omp session within that period. **Off** stops Discovery. |
+| Discovery | Off | **7 d** or **30 d** shows Git repositories with a commit or an omp session within that period. **Off** stops Discovery. |
 | Sphere source | List | **List** uses the spheres you set in **Edit spheres**. **Regex** matches whole folder paths. |
 | Regex | Empty | Matches the full folder path. Use `~` for your home folder. |
 | New project's default sphere | Last sphere used for a new project, or the first available sphere | The new-agent form uses this default unless exactly one available sphere appears among the spheres shown in Find. Then it selects that sphere. |

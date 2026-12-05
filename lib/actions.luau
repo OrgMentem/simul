@@ -1078,20 +1078,13 @@ end
 -- fresh read of the dialog shows the question the card showed. Its events go
 -- in order; the first that fails stops the rest.
 --
--- The text of a note or an answer of your own sent before omp's field opened
--- (`payload.text`) may come before omp drew that field: while its plan fails
--- it waits (nil: no ack yet, and the pane's later records wait behind it) and
--- `ctx.waiting` reads the pane again soon; after WAIT_S it is refused with the
--- plan's reason.
+-- A note's text (`payload.text`) can arrive before omp draws the note
+-- editor. Until it opens, no ack goes and later records for the pane wait.
+-- `ctx.waiting` reads the pane again soon; after WAIT_S the plan refuses it.
 -- The events go to the surface the dialog was read from (`read.sf`, Ask.stamp).
 local function send_events(cx: any, ctx: Ctx, pane: number, events: { Ask.Event }, read: Ask.Read?): (boolean, string?)
 	for _, ev in Ask.stamp(events, if read ~= nil then read.sf else nil) do
-		local sent, err
-		if ev.ev == "keys" then
-			sent, err = ctx.verbs.keys(cx, pane, ev.text)
-		else
-			sent, err = ctx.verbs.event(cx, pane, ev)
-		end
+		local sent, err = ctx.verbs.event(cx, pane, ev)
 		if not sent then
 			return false, err
 		end
@@ -1170,7 +1163,7 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		end
 		local open = open_form_field(read)
 		local focus: FormFocus? = if open ~= nil then { original = open, expected = open } else nil
-		local started: FormProgress = { done = {}, submitted = false, at = ctx.now, pane = pane, ask = ask, sf = read.sf, focus = focus }
+		local started: FormProgress = { submitted = false, at = ctx.now, pane = pane, ask = ask, sf = read.sf, focus = focus }
 		progress = started
 		forms[record.id] = started
 	else

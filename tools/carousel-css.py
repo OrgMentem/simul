@@ -124,7 +124,8 @@ SHORT_LAYOUT = {
     **heights("100%"), "foot": "0", "fade": "none", "first-gap": "8px",
     "min": "0", "idle-min": "0", "body-max": "var(--ar-tall-h)", "scroll-max": "var(--ar-tall-h)",
 }
-KEYBOARD_LAYOUT = {**SHORT_LAYOUT, **heights("auto"), "foot": "24px", "fade": "var(--ar-scroll-fade)"}
+# The keyboard query always matches the short one above it too: only what differs.
+KEYBOARD_LAYOUT = {**heights("auto"), "foot": "24px", "fade": "var(--ar-scroll-fade)"}
 
 
 # Each property keeps its selector and specificity at every width.
@@ -156,7 +157,6 @@ RULES = [
     (None, f"{OPEN}.is-last:not(.is-parked)", "height: {last};"),
     (None, f"{IDLE_OPEN}.is-last", "height: {ilast};"),
     (None, f"{OPEN}.is-first.is-last:not(.is-parked)", "height: {only};"),
-    (None, f"{IDLE_OPEN}.is-first.is-last", "height: {only};"),
     ("A short lane (a short window) would leave the\n"
      "open card too little room for its header, text and reply field: it\n"
      "keeps 320 px (an idle card 226 px: its row, the text box at its 64 px\n"
@@ -237,14 +237,14 @@ def layout_values(values):
 
 def band_background(stacks):
     # Arrival banners override --ar-head on a card's main part, so resolve it
-    # there, not on the roster root. The crew header itself takes no tint.
+    # there, not on the roster root. The crew header itself takes no tint: the
+    # wide rule's `none` holds for it in the stacks too.
     tint = "var(--ar-head)"
+    band = f"{SIDE_MAIN} > .ar-card-head" if stacks else SIDE_BAND
     rules = [
         rule(f"& {SIDE_MAIN}:not(.is-row)", f"background: {'none' if stacks else tint};"),
-        rule(f"& {SIDE_BAND}", f"background: {tint if stacks else 'none'};"),
+        rule(f"& {band}", f"background: {tint if stacks else 'none'};"),
     ]
-    if stacks:
-        rules.append(rule(f"& {SIDE_MAIN} > .ar-crew-heading", "background: none;"))
     return rule(R, "\n".join(rules), "\t")
 
 
@@ -382,21 +382,6 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 	scroll-snap-align: start;
 }}
 
-/* A loop pair's two cards shrink apart (the one that is not open is a scaled
-   header), so the join of lanes.css would leave the open tail with no top
-   border and the head with square bottom corners: in the carousel each is a
-   card of its own, with the lane's gap between them. */
-.ar-lane.is-working .ar-card.is-pair-head.cs {{
-	border-bottom-left-radius: var(--ar-rc);
-	border-bottom-right-radius: var(--ar-rc);
-}}
-.ar-lane.is-working .ar-card.is-pair-tail.cs {{
-	margin-top: 8px;
-	border-top-width: 1px;
-	border-top-left-radius: var(--ar-rc);
-	border-top-right-radius: var(--ar-rc);
-}}
-
 /* The room of an open working-lane card with nothing of its own below its
    header (lib/v_card.luau fill_box): muted and labelled. */
 .ar-card-body.ar-fill {{
@@ -407,10 +392,6 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 	font-size: 11px;
 	color: var(--t3);
 }}
-.ar-fill-label.is-after {{
-	margin-top: 6px;
-}}
-.ar-fill .ar-card-step,
 .ar-fill .ar-card-text {{
 	font-size: 12.5px;
 	color: var(--t2);

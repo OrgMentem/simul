@@ -39,7 +39,6 @@ local Route = require("./lib/route")
 local Search = require("./lib/search")
 local Sheets = require("./lib/v_sheets")
 local TextEdit = require("./lib/textedit")
-local NewFolder = require("./lib/new_folder")
 local Top = require("./lib/v_top")
 local Transcript = require("./lib/transcript")
 local Subagents = require("./lib/subagents")
@@ -116,7 +115,7 @@ type Roster = {
 	raw_repo_projects: { C.LayerRepo }?, -- Discovery's choices before Focus
 	repo_names: { list: C.List, chosen: { C.LayerRepo }, named: { C.LayerRepo } }?,
 	repo_projects: { C.LayerRepo }?, -- Search.refresh limits these to the current focus
-	repo_input: { text: string?, repos: { C.LayerRepo }?, choice: string, default: string, expiry: number? }?,
+	repo_input: { text: string?, repos: { C.LayerRepo }?, choice: string, expiry: number? }?,
 	repos_wanted: boolean?,
 	-- All or Choose (lib/focus_view.luau); the block state keeps it (FocusView.dump).
 	focus_override: { all: boolean?, spheres: { string }?, before: { string }? }?,
@@ -486,8 +485,7 @@ local function sync_settings(roster: Roster, now: number, rollback: boolean?): b
 		if now >= pending.expires then
 			roster.pending[name] = nil
 		elseif name == "actions" then
-			-- The list just saved is at this revision: no default comes back.
-			local saved = C.read_actions({ actions = pending.value, actions_rev = C.ACTIONS_REV })
+			local saved = C.read_actions({ actions = pending.value })
 			if actions_sig(effective.actions) == actions_sig(saved) then
 				roster.pending[name] = nil
 			else
@@ -1186,8 +1184,7 @@ local function sync_repo_projects(roster: Roster, now: number): boolean
 	local RP = require("./lib/repo_projects")
 	local view = SpheresEditor.view({ settings = roster.settings, roots_env = tern.getenv("SIMUL_ROOTS") } :: any)
 	local old = roster.repo_input
-	local default = if old ~= nil and old.text == view.text then old.default else RP.default(view.reg, view.pending)
-	local choice = roster.settings.discovery or default
+	local choice = roster.settings.discovery or "off"
 	local wanted = choice ~= "off"
 	local repos = if wanted then Layers.view().repos else nil
 	local changed = false
@@ -1197,7 +1194,7 @@ local function sync_repo_projects(roster: Roster, now: number): boolean
 			chosen, expiry = RP.chosen(repos, RP.read(view.reg.tree, SpheresEditor.home(), tern.runtime.os == "macos"), now, choice)
 			if #chosen == 0 then chosen = nil end
 		end
-		roster.repo_input = { text = view.text, repos = repos, choice = choice, default = default, expiry = expiry }
+		roster.repo_input = { text = view.text, repos = repos, choice = choice, expiry = expiry }
 		changed = chosen ~= nil or roster.raw_repo_projects ~= nil
 		roster.raw_repo_projects = chosen
 	end
@@ -2394,7 +2391,7 @@ local function look(roster: Roster): boolean
 			beat, current = Model.beat(roster.list, raw_beat, roster.pane)
 		end
 	end
-	if not current and not (fixture.enabled and tern.getenv("SIMUL_FIXTURE_LOADING") == "1") then
+	if not current then
 		local ok, raw = pcall(require("./lib/store").get, tern, C.list_key(roster.pane))
 		if ok and type(raw) == "table" then
 			local key = tostring(raw.gen) .. ":" .. tostring(raw.rev)
@@ -3755,10 +3752,7 @@ local function toggle_setting(roster: Roster, name: string, chosen: string?, ste
 			if C.read_choice(name, chosen) ~= chosen then return end
 			value = chosen
 		else
-			local current = values[name]
-			if current == nil and name == "discovery" then
-				current = if roster.repo_input ~= nil then roster.repo_input.default else "off"
-			end
+			local current = C.read_choice(name, values[name])
 			local at = 1
 			for i, option in options do
 				if option[1] == current then
@@ -3796,8 +3790,7 @@ local function reset_setting(roster: Roster, row: number?)
 		if field.name == "classify_model" then
 			toggle_setting(roster, field.name, C.CLASSIFY.model)
 		elseif options ~= nil then
-			local default = if field.name == "discovery" and roster.repo_input ~= nil then roster.repo_input.default else field.default
-			toggle_setting(roster, field.name, default :: string)
+			toggle_setting(roster, field.name, field.default :: string)
 		elseif (roster.settings :: any)[field.name] ~= field.default then
 			toggle_setting(roster, field.name)
 		end

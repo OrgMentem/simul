@@ -1,23 +1,18 @@
 # Answer a dialog
 
-With omp, you can answer a dialog on the agent's card in the
+With omp 19 or later, you can answer a dialog on the agent's card in the
 [Agents view](agents-view.md), on the Mac or phone. The question follows the
 agent's message. The card can show earlier messages and notes from the turn,
-oldest first, starting after your last answer. Outside a form, Simul sends
-single-choice picks and accepted custom answers at once. Checkboxes wait
-for **Next** or **Submit**. A form keeps edits on the card until you submit it.
+oldest first, starting after your last answer. Simul sends selector picks
+at once. A form keeps edits on the card until you submit it.
 
 ![An open card with omp's question and options](../assets/screenshots/dialog-drawer.png)
 
 ## Choose an answer
 
-- A mark beside an option shows the agent's recommendation.
-- In a single-choice question outside a form, picking an option sends it.
-  If another question follows, it can appear on the same card.
-- Checkboxes let you pick several options. Picking a checked option again
-  clears it. **Next** moves to the next question; **Submit** sends the answer
-  when the dialog offers it. A count such as `Question 1 of 2 · channel`
-  shows your place.
+- A selector sends your choice when you pick it.
+- A form can have radio buttons or checkboxes. Pick a checked option again
+  to clear it. **Submit** sends the answers.
 
 ![A question with several options checked](../assets/screenshots/dialog-checks.png)
 
@@ -30,10 +25,8 @@ no note and no answer of your own.
 
 ## Write your own answer
 
-**Other…** or **Your own answer…** lets you answer in your own words. A field
-that you open in omp can also appear on the card. Accepting the text sends
-it in a plain dialog but keeps it on the card in a form. The editor's back
-button, when available, leaves without accepting the text. See
+**Other…** or **Your own answer…** lets you answer in your own words.
+Simul keeps the text on the card until you submit the form. See
 [Images and long pastes](replying.md#images-and-long-pastes) for paste rules.
 
 ![The field for your own answer](../assets/screenshots/dialog-own.png)
@@ -46,8 +39,6 @@ and its note stay on the card until **Submit**.
 - The option's pencil or **Add a note** in its menu opens the note field.
 - **Note**, when available, can use the highlighted or last touched option.
 - Adding a note to a checkbox can also check it.
-- A plain question keeps one note. Picking another single-choice option
-  drops that note.
 - If you pick an option while typing, Simul keeps the text before it picks
   the option. The editor's back button, when available, leaves without
   adding the note.
@@ -57,12 +48,10 @@ and its note stay on the card until **Submit**.
 ## Review and submit
 
 In a form, Simul keeps local edits and uses the pane's values for fields you
-do not change. **Review**, when available, lists the answers before you send.
+do not change.
 **Submit** checks the answers before sending the form. If a required answer
-is missing or a value is invalid, Simul marks the field and opens its tab
-if there is one. Your correction stays on the card for the next **Submit**.
-
-![The review lists the answers before submission](../assets/screenshots/dialog-review.png)
+is missing or a value is invalid, Simul marks the field.
+Your correction stays on the card for the next **Submit**.
 
 Simul can fold the card and open the next one while omp takes an answer
 that ends a dialog. If another question follows instead, a spinner marks
@@ -100,9 +89,8 @@ the next card or the tally. The count shows your place, for example `2 of 5`.
 ## Hide or reopen a question
 
 **Hide** folds the question on the card only. The question stays open in
-omp. **Show** reopens it on the card. If the card says `Hidden in its pane`,
-**Show** also reopens the question in omp. **Cancel** tells the agent you
-cancelled the question; the closed card offers **Show**.
+omp. **Show** reopens it on the card. **Cancel** tells the agent you
+cancelled the question.
 
 ## Answer in the pane
 

@@ -274,7 +274,7 @@ end
 
 local function editor_slots(tree: any, name: string): { Slot }
 	local obj = editor(tree)
-	local out = { slot(obj, "pattern-kept:" .. name), slot(obj, "repos:" .. name) }
+	local out = { slot(obj, "pattern-kept:" .. name) }
 	if J.get(obj, "last") == name then table.insert(out, slot(obj, "last")) end
 	return sort_slots(out)
 end

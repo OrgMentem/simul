@@ -350,16 +350,14 @@ try {
 	const absent = { state: "not_configured" };
 	const feed = await startFeed();
 	assert.deepEqual(feed.read().sphere_policy, absent);
-	for (const name of ["simul/spheres.json", "simul/areas.json", "agent-areas/areas.json"]) {
-		const file = path.join(config, name);
-		fs.mkdirSync(path.dirname(file), { recursive: true });
-		fs.writeFileSync(file, "not JSON");
-		feed.heartbeat();
-		assert.deepEqual(feed.read().sphere_policy, fallback, name);
-		fs.unlinkSync(file);
-		feed.heartbeat();
-		assert.deepEqual(feed.read().sphere_policy, absent, "the feed sees the file disappear too");
-	}
+	const spheresFile = path.join(config, "simul", "spheres.json");
+	fs.mkdirSync(path.dirname(spheresFile), { recursive: true });
+	fs.writeFileSync(spheresFile, "not JSON");
+	feed.heartbeat();
+	assert.deepEqual(feed.read().sphere_policy, fallback);
+	fs.unlinkSync(spheresFile);
+	feed.heartbeat();
+	assert.deepEqual(feed.read().sphere_policy, absent, "the feed sees the file disappear too");
 	const active = await startFeed();
 	let rev = active.read().rev;
 	for (const [state, reason] of [

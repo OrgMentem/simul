@@ -292,7 +292,7 @@ end
 
 function U.tile(name: string, logos: { [string]: string }?, label: string?, settings: C.Settings?): any?
 	local blob = logos and logos[name]
-	local kind = Mark.kind(settings, name, blob)
+	local kind = Mark.kind(settings, name)
 	local icon = settings and settings.mark_icons and settings.mark_icons[name]
 	return U.mark(name, label or C.project_label(settings, name), kind, icon, blob)
 end

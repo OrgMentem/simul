@@ -187,14 +187,8 @@ do
 	check("Discovery offers 7 d, 30 d and Off in that order, with Off selected by default",
 		#kept == 3 and Fake.text(kept[1]) == "7 d" and Fake.text(kept[2]) == "30 d"
 		and Fake.text(kept[3]) == "Off" and Fake.has_class(kept[3], "is-on"))
-	local legacy = tree()
-	Spheres.set_editor(legacy, "repos:dev", true)
-	files[REG] = J.encode(legacy)
-	Store.forget()
-	kept = discovery()
-	check("the legacy opt-in selects 30 d without an explicit setting", Fake.has_class(kept[2], "is-on"))
 	ctx.settings.discovery = "7"
-	check("an explicit 7 d setting wins over the legacy default", Fake.has_class(discovery()[1], "is-on"))
+	check("an explicit 7 d setting selects 7 d", Fake.has_class(discovery()[1], "is-on"))
 	ctx.ui.sheet = nil
 end
 

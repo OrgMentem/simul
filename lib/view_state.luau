@@ -55,7 +55,7 @@ end
 -- so its selected row saves as the file the user sees there.
 -- `rows`: the settings rows' layout (lib/v_sheets.luau `Sheets.layout`),
 -- kept with an open settings sheet.
-function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, rows: (number | string)?): any
+function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, rows: string?): any
 	local choices: any = {}
 	for name, kind in FIELDS do
 		if type(ui[name]) == kind then choices[name] = copy(ui[name]) end
@@ -104,9 +104,9 @@ function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, row
 end
 
 -- Keep the settings destination when a release changes the row order. If a
--- row is gone (or was an action slot), open the first row of its old tab.
+-- row is gone, open the first row of its old tab.
 local function migrate_settings(sheet: any, rows: string): any
-	local old = if type(sheet.rows) == "string" then string.split(sheet.rows, ",")[sheet.sel] else nil
+	local old = string.split(sheet.rows, ",")[sheet.sel]
 	local name = if old ~= nil then string.match(old, "^([^:]+):") else nil
 	local page = sheet.page or 1
 	local first, first_page = nil, nil
@@ -122,7 +122,7 @@ local function migrate_settings(sheet: any, rows: string): any
 end
 
 -- `rows`: the settings rows' layout now (lib/v_sheets.luau `Sheets.layout`).
-function ViewState.restore(raw: any, ui: any, rows: (number | string)?): State
+function ViewState.restore(raw: any, ui: any, rows: string?): State
 	local state: State = { restored = false, pending = false, generation = 0, scheduled = false }
 	if type(raw) ~= "table" or raw.schema ~= SCHEMA or type(raw.choices) ~= "table" then return state end
 	local choices = raw.choices
@@ -141,21 +141,14 @@ function ViewState.restore(raw: any, ui: any, rows: (number | string)?): State
 		elseif sheet.kind == "sessions" then
 			valid = type(sheet.cwd) == "string"
 		elseif sheet.kind == "settings" then
-			if type(rows) == "string" and sheet.rows ~= rows then
+			valid = rows ~= nil and type(sheet.rows) == "string"
+			if rows ~= nil and valid and sheet.rows ~= rows then
 				sheet = migrate_settings(sheet, rows)
-			else
-				valid = rows ~= nil and sheet.rows == rows
 			end
 		end
 		if valid then
 			ui.sheet = copy(sheet)
 			ui.sheet.rows = nil
-			-- A quick action's edit from before 0.91.0 (a slot: no states)
-			-- would save over another action; it is dropped, the sheet stays.
-			local open = ui.sheet
-			if open.kind == "settings" and open.edit ~= nil and (type(open.edit) ~= "table" or type(open.edit.when) ~= "table") then
-				open.edit, open.field, open.part = nil, nil, nil
-			end
 		end
 	end
 	if type(raw.selections) == "table" then

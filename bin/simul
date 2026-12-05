@@ -35,8 +35,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import {
 	canonicalSpheresFile, editSpheresFile, files, focusLooks, focusMode, focusView, knownModes, readFocus, writeMode, Refused, seedMerge,
-	updateSpheresFile, whichExplain, writeFocus, isMap, type Entry, type Look, type SpheresFile, type Migration,
-	legacySphereSources, readSpherePolicy, previewSpherePolicy, migrateSpheresFile, projectFacts, tied, validFocus,
+	updateSpheresFile, whichExplain, writeFocus, isMap, type Entry, type Look, type SpheresFile,
+	readSpheresFile, projectFacts, tied, validFocus,
 } from "../spheres/src/index.ts";
 import { doctor } from "../spheres/src/doctor.ts";
 import { whyCli } from "../spheres/src/why-cli.ts";
@@ -47,7 +47,6 @@ import { envPath, ompProfile, type SphereContext } from "../spheres/src/move/com
 
 const HOME = os.homedir();
 const F = files();
-const legacy = legacySphereSources();
 
 class Usage extends Error {}
 
@@ -69,26 +68,14 @@ function noMore(args: string[]) {
 	if (args.length) throw new Usage(`unexpected: ${args.join(" ")}`);
 }
 
-function migrationReport(result: Migration): void {
-	for (const w of result.warnings) console.error(`simul: ${w}`);
-	for (const { code, from, to } of result.report) console.error(`simul: v1 conversion: ${code}: ${from}${to ? ` → ${to}` : ""}`);
-}
 function loadSpheresFile(): SpheresFile {
-	const result = readSpherePolicy(F.spheresFile, legacy, HOME);
-	migrationReport(result);
-	const r = result.file;
+	const r = readSpheresFile(F.spheresFile, HOME);
 	if (!r.present && r.reason !== "no file") console.error(`simul: spheres file: ${r.reason}`);
 	for (const { code, at } of r.problems) {
 		if (!r.present && code === r.reason && !at) continue;
 		console.error(`simul: spheres file: ${code}${at ? ` at ${at}` : ""}`);
 	}
 	return r;
-}
-function ensureWritableMigration(create: boolean): SpheresFile {
-	const result = create ? migrateSpheresFile(F.spheresFile, legacy, HOME) : previewSpherePolicy(F.spheresFile, legacy, HOME);
-	migrationReport(result);
-	if (!result.file.present && result.file.reason !== "no file") throw new Refused("unreadable", `${F.spheresFile}: ${result.file.reason}`);
-	return result.file;
 }
 const regInfo = (r: SpheresFile) => (r.present ? { file: F.spheresFile, present: true, owner: r.owner } : { file: F.spheresFile, present: false, reason: r.reason });
 const words = (xs: string[]) => (xs.length ? xs.join(" ") : "-");
@@ -242,9 +229,8 @@ function cmdImport(args: string[]): number {
 	const from = takeOpt(args, "--from") ?? path.join(ompProfile(), "domains.yml");
 	noMore(args);
 	const entries = readImportYml(from);
-	const registry = ensureWritableMigration(!dry);
 	if (dry) {
-		const start = readForWrite(F.spheresFile) ?? (registry.present ? registry.raw : null);
+		const start = readForWrite(F.spheresFile);
 		const { raw } = seedMerge(start, "import", entries, HOME);
 		console.log(JSON.stringify(raw, null, 2));
 		return 0;
@@ -263,10 +249,6 @@ function cmdImport(args: string[]): number {
 
 function cmdEdit(args: string[]): number {
 	noMore(args);
-	const migration = migrateSpheresFile(F.spheresFile, legacy, HOME);
-	migrationReport(migration);
-	if (migration.effect === "refused" && !migration.file.present)
-		throw new Refused("unreadable", `${F.spheresFile}: ${migration.file.reason}`);
 	return editSpheresFile({
 		file: F.spheresFile,
 		editsDir: path.join(path.dirname(F.focus), "edits"),

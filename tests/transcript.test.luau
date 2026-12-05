@@ -438,7 +438,7 @@ do
 	facts = Transcript.parse(pane, { entry({ role = "user", content = "New request" }) }, facts, 110)
 	check("new prompt clears envelope and hands", facts.prompt_env == nil and facts.handoffs == nil)
 	facts = Transcript.parse(pane, { call("shell", "bash", { command = "tern send 9 'work'" }) }, facts, 111)
-	check("legacy shell call still records hand", facts.handoffs ~= nil and facts.handoffs[1].to == 9)
+	check("a shell call records hand", facts.handoffs ~= nil and facts.handoffs[1].to == 9)
 	facts = Transcript.parse(pane, { entry({ role = "toolResult", toolCallId = "shell", isError = true }) }, facts, 112)
 	check("failed shell result retracts hand across reads", facts.handoffs == nil)
 end
@@ -1203,6 +1203,7 @@ do
 			phases = { { name = "Ship", tasks = { { content = "Publish", status = "blocked", blocker = "Need access" } } } },
 		},
 		tools = { { id = "read1", name = "read", target = "a.ts", full = "a.ts", failed = true } },
+		tools_full_omitted = false,
 		subagents = { { path = "Parent/Parent.Child.jsonl", state = "done", task = "Inspect" } },
 	}
 	Transcript.adopt_feed(pane, value)
@@ -1215,17 +1216,17 @@ do
 	local subs = Transcript.subagents(pane) or {}
 	check("feed: tools and nested completed subagents seed the memo", tools[1].failed == true and tools[1].full == "a.ts" and subs[1].kind == "nested" and subs[1].state == "done")
 	check("feed: complete payload needs no detail read", not Transcript.feed_needs_detail(value))
-	local oldTurn = table.clone(value.turn)
-	oldTurn.hands = nil
-	local oldWriter = table.clone(value)
-	oldWriter.turn = oldTurn
-	check("feed: absent hands requests transcript fallback", Transcript.feed_needs_detail(oldWriter))
+	local guardedTurn = table.clone(value.turn)
+	guardedTurn.hands = nil
+	local noHands = table.clone(value)
+	noHands.turn = guardedTurn
+	check("feed: absent hands requests transcript fallback", Transcript.feed_needs_detail(noHands))
 	local noAnswers = table.clone(value)
 	noAnswers.turn = table.clone(value.turn)
 	noAnswers.turn.answers = nil
-	check("feed: a writer before answers (no turn.answers) requests transcript fallback", Transcript.feed_needs_detail(noAnswers))
+	check("feed: the size guard omitting answers requests transcript fallback", Transcript.feed_needs_detail(noAnswers))
 	-- `eval` has no full argument: the writer's marker tells it from the
-	-- size guard's cut; a writer with no marker reads as cut.
+	-- size guard's cut.
 	local evalRow = table.clone(value)
 	evalRow.tools = { { id = "e1", name = "eval", failed = false, started_at = 100, ended_at = 101 } }
 	evalRow.tools_full_omitted = false
@@ -1238,12 +1239,9 @@ do
 	local guarded = table.clone(evalRow)
 	guarded.tools_full_omitted = true
 	check("feed: tool rows the size guard cut request transcript fallback", Transcript.feed_needs_detail(guarded))
-	local unmarked = table.clone(evalRow)
-	unmarked.tools_full_omitted = nil
-	check("feed: a writer with no marker reads a missing full argument as cut", Transcript.feed_needs_detail(unmarked))
-	local asking = table.clone(evalRow)
-	asking.tools = { { id = "a1", name = "ask", failed = false } }
-	check("feed: an ask call needs the transcript for its form even when the size guard cut nothing", Transcript.feed_needs_detail(asking))
+	local askTool = table.clone(evalRow)
+	askTool.tools = { { id = "a1", name = "ask", failed = false } }
+	check("feed: an ask call needs the transcript for its form even when the size guard cut nothing", Transcript.feed_needs_detail(askTool))
 	local waiting = table.clone(evalRow)
 	waiting.wait = { kind = "ask", label = "Pick one", since = 99 }
 	check("feed: an open ask whose row left the last eight tools still needs the transcript", Transcript.feed_needs_detail(waiting))
@@ -1631,22 +1629,22 @@ do
 	got = (Transcript.stream(pane) :: C.Stream).answers or {}
 	check("stream: an omp before HTML forms gives the same rows", #got == 1 and got[1].question == "Old omp?" and got[1].answer == "A, Other: mine"
 		and (Transcript.stream(pane) :: C.Stream).answers_cancelled == nil)
-	local function old_feed(started: number, answers: any?): any
+	local function answer_feed(started: number, answers: any?): any
 		return { pid = 2, bound_at = 2, rev = started, turn = { working = false, started_at = started, prompt = "Next prompt",
-			items = {}, answers = answers }, tools = {}, subagents = {} }
+			items = {}, answers = answers }, tools = {}, tools_full_omitted = true, subagents = {} }
 	end
-	Transcript.adopt_feed(pane, old_feed(100), true)
+	Transcript.adopt_feed(pane, answer_feed(100), true)
 	got = (Transcript.stream(pane) :: C.Stream).answers or {}
-	check("stream: a feed from a writer before answers takes the transcript's answers of its turn", #got == 1 and got[1].answer == "A, Other: mine")
-	Transcript.adopt_feed(pane, old_feed(101), false)
+	check("stream: a feed whose size guard omitted answers takes the transcript's answers of its turn", #got == 1 and got[1].answer == "A, Other: mine")
+	Transcript.adopt_feed(pane, answer_feed(101), false)
 	check("stream: and keeps them over a changed revision", #((Transcript.stream(pane) :: C.Stream).answers or {}) == 1)
-	Transcript.adopt_feed(pane, old_feed(103), false)
+	Transcript.adopt_feed(pane, answer_feed(103), false)
 	check("stream: answers from before the feed's turn began are not its own", (Transcript.stream(pane) :: C.Stream).answers == nil)
-	Transcript.adopt_feed(pane, old_feed(100, {}), false)
+	Transcript.adopt_feed(pane, answer_feed(100, {}), false)
 	check("stream: a writer that sends answers is trusted when it has none", #((Transcript.stream(pane) :: C.Stream).answers or {}) == 0)
 	-- The host's JSON arrays carry a protected metatable (tern.json).
 	local sealed = setmetatable({ { question = "Q", answer = "A" } }, { __metatable = "array" })
-	local adopted = pcall(Transcript.adopt_feed, pane, old_feed(100, sealed), false)
+	local adopted = pcall(Transcript.adopt_feed, pane, answer_feed(100, sealed), false)
 	check("stream: a feed's answers array with a protected metatable is copied", adopted
 		and ((Transcript.stream(pane) :: C.Stream).answers or {})[1].answer == "A")
 	Transcript.parse(pane, { msg("user", "Next prompt") }, facts, 102)

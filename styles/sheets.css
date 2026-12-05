@@ -515,29 +515,6 @@
 	color: var(--t1);
 }
 
-/* The launcher expands in place, keeping its prompt path and tap focus. */
-.ar-new-panel {
-	display: flex;
-	flex-direction: column;
-	flex: none;
-	min-height: 0;
-	max-height: 65%;
-	border-top: 1px solid var(--l1);
-	background: var(--chip-bg);
-}
-.ar-app.has-new-form.is-new-step1 > .ar-body {
-	display: none;
-}
-/* Its slide (up when it opens, down over C.TIME.leave_ms when it closes) is
-   new-agent.css `ar-naf-up` and `ar-naf-down` (user, 2026-11-04). */
-.ar-new-panel.is-open {
-	flex: 1 1 auto;
-	max-height: 100%;
-}
-.ar-new-panel.is-open.is-leaving {
-	pointer-events: none;
-}
-
 /* ---------------------------------------------- narrow (max-width 1100px) */
 
 @media (max-width: 1100px) {

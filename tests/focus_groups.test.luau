@@ -60,7 +60,7 @@ local function fixture(view)
 	list.places = { { name = "past-only", cwd = "/work/shared/past" }, { name = "past-none", cwd = "/loose" } }
 	list.crews, list.background = nil, nil
 	list.facts.others = {}
-	list.focus = { mode = if view ~= nil then "Work" else nil, view = view }
+	list.focus = { mode = if view ~= nil then "Work" else nil, view = view, mapped = view }
 	list.focus_spheres_file, list.focus_home = REG, "/test"
 	list.folder_spheres = { ["/work/shared/past"] = display("/work/shared/past"), ["/loose"] = {} }
 	local past = { ["/work/shared/past"] = { { file = "past.jsonl", title = "older work", at = NOW - 90, cwd = "/work/shared/past" } } }
@@ -439,7 +439,7 @@ do
 	store_env.tern = env.tern
 	local list = copy(sample.list)
 	list.agents, list.folder_spheres, list.facts.others = {}, {}, {}
-	list.focus = { mode = "Work", view = { "work" } }
+	list.focus = { mode = "Work", view = { "work" }, mapped = { "work" } }
 	list.focus_home = "/test"
 	list.focus_spheres_file = [[{"version":2,"spheres":[{"name":"work"},{"name":"marked","auto_adds":[{"kind":"marker","value":"guide"}]}]}]]
 	local roster = { list = list, ui = { cursor = {}, drafts = {} } }

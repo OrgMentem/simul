@@ -46,21 +46,6 @@
 	scroll-snap-align: start;
 }
 
-/* A loop pair's two cards shrink apart (the one that is not open is a scaled
-   header), so the join of lanes.css would leave the open tail with no top
-   border and the head with square bottom corners: in the carousel each is a
-   card of its own, with the lane's gap between them. */
-.ar-lane.is-working .ar-card.is-pair-head.cs {
-	border-bottom-left-radius: var(--ar-rc);
-	border-bottom-right-radius: var(--ar-rc);
-}
-.ar-lane.is-working .ar-card.is-pair-tail.cs {
-	margin-top: 8px;
-	border-top-width: 1px;
-	border-top-left-radius: var(--ar-rc);
-	border-top-right-radius: var(--ar-rc);
-}
-
 /* The room of an open working-lane card with nothing of its own below its
    header (lib/v_card.luau fill_box): muted and labelled. */
 .ar-card-body.ar-fill {
@@ -71,10 +56,6 @@
 	font-size: 11px;
 	color: var(--t3);
 }
-.ar-fill-label.is-after {
-	margin-top: 6px;
-}
-.ar-fill .ar-card-step,
 .ar-fill .ar-card-text {
 	font-size: 12.5px;
 	color: var(--t2);
@@ -496,9 +477,6 @@
 .ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
 	height: var(--cs-only, 100%);
 }
-.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first.is-last {
-	height: var(--cs-only, 100%);
-}
 /* A short lane (a short window) would leave the
    open card too little room for its header, text and reply field: it
    keeps 320 px (an idle card 226 px: its row, the text box at its 64 px
@@ -603,11 +581,8 @@
 		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
 			background: none;
 		}
-		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
+		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
 			background: var(--ar-head);
-		}
-		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-crew-heading {
-			background: none;
 		}
 	}
 	.sf-region.sf-region .ar-lane .ar-card.cs {
@@ -650,11 +625,8 @@
 	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main:not(.is-row) {
 		background: none;
 	}
-	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
+	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-card-head {
 		background: var(--ar-head);
-	}
-	& :where(.pw-1100) .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > .ar-crew-heading {
-		background: none;
 	}
 }
 .sf-region.sf-region :where(.pw-1100) .ar-lane .ar-card.cs {
@@ -779,11 +751,6 @@
 		--cs-only: auto;
 		--cs-foot: 24px;
 		--cs-fade: var(--ar-scroll-fade);
-		--cs-first-gap: 8px;
-		--cs-min: 0;
-		--cs-idle-min: 0;
-		--cs-body-max: var(--ar-tall-h);
-		--cs-scroll-max: var(--ar-tall-h);
 	}
 	.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-open:not(.is-parked) {
 		overflow-y: hidden;

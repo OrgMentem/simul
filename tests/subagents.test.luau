@@ -20,7 +20,7 @@ local files = Subagents.parse_stat(table.concat({
 	"1200 FixTotals.jsonl",
 	"1190 Probe.jsonl",
 	"1150 FixTotals/FixTotals.Scout.jsonl",
-	"1210 Tan-15c15297f0fdbcac.jsonl",
+	"1210 ReviewTangent.jsonl",
 	"100 Old.jsonl",
 	"120 Old.md",
 	"500 Ancient.jsonl",
@@ -28,10 +28,10 @@ local files = Subagents.parse_stat(table.concat({
 }, "\n"))
 check("parse_stat: mtime and path per line, other lines dropped", files["MapReader.jsonl"] == 1000 and files["FixTotals/FixTotals.Scout.jsonl"] == 1150 and files["garbage line"] == nil)
 
-local k1, n1 = Subagents.label("Tan-15c15297f0fdbcac.jsonl")
+local k1, n1 = Subagents.label("ReviewTangent.jsonl", "tan")
 local k2, n2 = Subagents.label("FixTotals/FixTotals.Scout.jsonl")
 local k3, n3 = Subagents.label("Probe.jsonl")
-check("label: a /tan agent, a nested one and a plain one", k1 == "tan" and n1 == "tan bcac" and k2 == "nested" and n2 == "FixTotals › Scout" and k3 == "agent" and n3 == "Probe")
+check("label: a /tan agent, a nested one and a plain one", k1 == "tan" and n1 == "ReviewTangent" and k2 == "nested" and n2 == "FixTotals › Scout" and k3 == "agent" and n3 == "Probe")
 
 local rows = Subagents.rows({
 	files = files,
@@ -40,18 +40,19 @@ local rows = Subagents.rows({
 	working = true,
 	tasks = { MapReader = "Find where the reader drops results" },
 	ended = { ["Probe.jsonl"] = true },
+	tans = { ["ReviewTangent.jsonl"] = true },
 	tools = { ["FixTotals.jsonl"] = { name = "bash", target = "npm test" }, ["MapReader.jsonl"] = { name = "read", target = "a.ts" } },
 })
-check("rows: this turn's agents of every kind, running first and newest first, old turns left out", names(rows) == "tan bcac:running,FixTotals:running,FixTotals › Scout:running,Probe:done,MapReader:done", names(rows))
+check("rows: this turn's agents of every kind, running first and newest first, old turns left out", names(rows) == "ReviewTangent:running,FixTotals:running,FixTotals › Scout:running,Probe:done,MapReader:done", names(rows))
 local by: { [string]: any } = {}
 for _, row in rows do
 	by[row.name] = row
 end
 check("rows: a done agent keeps its task and drops its tool", by.MapReader.task == "Find where the reader drops results" and by.MapReader.tool == nil)
-check("rows: a running agent shows its last tool", by.FixTotals.tool ~= nil and by.FixTotals.tool.target == "npm test" and by["tan bcac"].kind == "tan")
+check("rows: a running agent shows its last tool", by.FixTotals.tool ~= nil and by.FixTotals.tool.target == "npm test" and by["ReviewTangent"].kind == "tan")
 
-local idle = Subagents.rows({ files = files, now = 1220, started = 900, working = false })
-check("rows: an idle agent's card keeps only agents still at work", names(idle) == "tan bcac:running,FixTotals:running,Probe:running,FixTotals › Scout:running", names(idle))
+local idle = Subagents.rows({ files = files, now = 1220, started = 900, working = false, tans = { ["ReviewTangent.jsonl"] = true } })
+check("rows: an idle agent's card keeps only agents still at work", names(idle) == "ReviewTangent:running,FixTotals:running,Probe:running,FixTotals › Scout:running", names(idle))
 local later = Subagents.rows({ files = files, now = 1220 + Subagents.RECENT_S + 60, started = 900, working = false })
 check("rows: an agent quiet past RECENT_S leaves an idle card", #later == 0)
 
@@ -94,12 +95,12 @@ do
 		subagents = {
 			{ name = "Starting", state = "starting", task = "Inspect" },
 			{ path = "FixTotals/FixTotals.Scout.jsonl", state = "running", tool = { name = "read", target = "a.ts" } },
-			{ path = "Tan-abcdef.jsonl", state = "done", tool = { name = "bash" } },
+			{ path = "ReviewTangent.jsonl", agent = "tan", state = "done", tool = { name = "bash" } },
 		},
 	}
 	local fed = Subagents.feed_rows(feed)
 	check("feed rows: starting maps to running without a file", fed[1].name == "Starting" and fed[1].state == "running" and fed[1].path == nil and fed[1].task == "Inspect")
-	check("feed rows: nested and tan labels match directory rows", fed[2].kind == "nested" and fed[2].name == "FixTotals › Scout" and fed[2].tool.name == "read" and fed[3].name == "tan cdef" and fed[3].tool == nil)
+	check("feed rows: nested and tan labels match directory rows", fed[2].kind == "nested" and fed[2].name == "FixTotals › Scout" and fed[2].tool.name == "read" and fed[3].name == "ReviewTangent" and fed[3].tool == nil)
 	check("feed history: a current-process turn needs no directory scan", not Subagents.feed_history(feed))
 	feed.turn.started_at = 800
 	check("feed history: pre-bind turn retains historical discovery", Subagents.feed_history(feed))

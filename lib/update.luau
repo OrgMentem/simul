@@ -95,11 +95,10 @@ function Update.parse_run(text: string): Run?
 	local f = Update.parse_lines(text)
 	local state = f.state
 	if state ~= "running" and state ~= "done" and state ~= "failed" then return nil end
-	local at = tonumber(f.at) or 0
-	-- The outgoing version can still finish its install after this VM loads.
-	local id = f.id or "legacy-" .. tostring(at)
+	local id = f.id
+	if id == nil or id == "" then return nil end
 	return { id = id, state = state, step = f.step or "", version = f.version, feed = f.feed == "1",
-		automatic = f.auto == "1", message = f.message or "", at = at }
+		automatic = f.auto == "1", message = f.message or "", at = tonumber(f.at) or 0 }
 end
 
 -- This VM's state: the check or run it started, the run file it read.

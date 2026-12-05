@@ -1556,13 +1556,9 @@ local function fixture_turns(now: number): Contracts.Turns
 	return { schema = Contracts.SCHEMA, at = now, panes = panes }
 end
 
--- The ask dialog open in a pane: from its dock (`tree`, a read the caller
--- took, else one of its own), where omp before 19 draws an open ask and omp's
--- selector with a timeout draws its card (the read leaves the transcript
--- out), else omp 19's card (lib/ask.luau `Ask.read_card`), else omp's
--- selector without a timeout in the layer (`Ask.read_layer`). Nil when there
--- is none or the read failed. A fixture pane's dock is the fixture's own
--- (`fixture.verbs.dialog`).
+-- Look for a timed selector in the dock first (reuse the caller's read),
+-- then an ask card in the transcript or an untimed selector in the layer.
+-- The fixture supplies the dialog surface directly.
 local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 	if fixture.enabled then
 		return Ask.read(if tree ~= nil then tree else fixture.verbs.dialog(pane))
@@ -1573,7 +1569,7 @@ local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 		end)
 		tree = if ok then got else nil
 	end
-	local read = if type(tree) == "table" then Ask.read(tree) else nil
+	local read = Ask.read_dock(tree)
 	if read ~= nil then
 		return read
 	end
@@ -1583,9 +1579,8 @@ local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 	return Ask.read_card(surface) or Ask.read_layer(surface)
 end
 
--- One read for each agent that waits for input, at each poll: the dock tree
--- the context read took for it (`refresh_contexts`; false: that read found
--- none), else a read of its own; omp 19's card when the dock has no dialog.
+-- Read each waiting agent's dialog at every poll. Reuse its dock read from
+-- refresh_contexts (false means the pane did not supply a dock).
 local function read_dialogs(cx: WindowCx, list: { Agent }, docks: { [number]: any }?): { [number]: Contracts.Dialog }
 	local out: { [number]: Contracts.Dialog } = {}
 	for _, agent in list do
@@ -4445,16 +4440,6 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			end
 		end
 		saved[name] = read
-	elseif name == "project_root" then
-		-- The new projects folder (0.92.0): a folder, or nil / "" for none.
-		if value ~= nil and type(value) ~= "string" then
-			error("project_root is a folder: ~, ~/… or /…", 0)
-		end
-		local folder, why = require("./lib/new_folder").parse_root(value or "")
-		if folder == nil then
-			error("project_root: " .. tostring(why), 0)
-		end
-		settings.project_root = if folder ~= "" then folder else nil
 	elseif name == "classify_model" then
 		-- An omp role (`@smol`), a model selector or `off` (lib/model_pick.luau).
 		if Contracts.read_model(value) ~= value then
@@ -4482,14 +4467,10 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			settings = simul.toggle(settings, name)
 		end
 	end
-	-- Keep unrelated keys, including ones this version does not know. Replace
-	-- the legacy quick-action and banner formats with the current revision.
-	for key, current in settings do saved[key] = current end
-	saved.project_root = settings.project_root -- nil removes the old folder
-	saved.banner_hide = nil
-	if name ~= "actions" then saved.actions = Contracts.read_actions(kept) end
-	saved.quick, saved.steers = nil, nil
-	saved.actions_rev = Contracts.ACTIONS_REV
+	-- Keep unrelated keys, including ones this version does not know.
+	for key, current in settings do
+		if key ~= "project_root" then saved[key] = current end
+	end
 	require("./lib/kv").shared(tern, SETTINGS_KEY, saved)
 	refresh_segments()
 end

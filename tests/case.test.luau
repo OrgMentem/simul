@@ -36,11 +36,10 @@ for _, layer in Top.layer_list({ ui = { layers = {} }, layers = { providers = { 
 end
 print("ok authored labels follow sentence case")
 
-local saved = { actions = { { label = "my LABEL", prompt = "my PROMPT", when = { "turn" } } }, actions_rev = C.ACTIONS_REV }
+local saved = { actions = { { label = "my LABEL", prompt = "my PROMPT", when = { "turn" } } } }
 local read = C.read_actions(saved)
 assert(read[1].label == "my LABEL" and read[1].prompt == "my PROMPT")
 assert(C.default_actions()[1].label == "yes" and C.default_actions()[1].prompt == "yes")
-assert(C.read_actions({ actions = { { label = "my LABEL", prompt = "my PROMPT", when = { "turn" } } }, actions_rev = 1 })[1].label == "my LABEL")
 print("ok defaults change without changing saved labels or prompts")
 
 assert(U.sentence("no sphere missing") == "No sphere missing")

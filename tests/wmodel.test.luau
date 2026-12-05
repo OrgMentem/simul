@@ -818,8 +818,7 @@ do
 	check("after a manual compaction the card is cold, with no undo window", manual.tone == "cold" and manual.undo_until == nil and manual.compacted_at == nil)
 end
 
--- role_overrides: the fresh feed's, nil from writers before 0.270.0, and a
--- change of them is a new list.
+-- A change in the fresh feed's role overrides creates a new list.
 do
 	local function row(feed: { [string]: any }): C.Agent
 		feed.updated_at = NOW
@@ -829,7 +828,7 @@ do
 	check("the fresh feed's overrides pass through", from_feed.role_overrides ~= nil and from_feed.role_overrides.default == "anthropic/claude-fable-5-2")
 	local none = row({ role_overrides = {} })
 	check("an empty feed list means none", none.role_overrides ~= nil and next(none.role_overrides) == nil)
-	check("an older writer's feed leaves them unknown", row({}).role_overrides == nil)
+	check("unavailable settings leave overrides unknown", row({ role_overrides = nil }).role_overrides == nil)
 	local function keyed(overrides: { [string]: string }?): string
 		return WModel.key(build({ mk(1, "idle", NOW - 100) }, { [1] = tf({ feed = { updated_at = NOW, role_overrides = overrides } }) }))
 	end

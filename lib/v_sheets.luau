@@ -122,8 +122,7 @@ end
 -- The settings rows' layout: each row's setting and tab, in row order. An
 -- open Settings sheet saved under another layout still comes back
 -- (lib/view_state.luau): it follows the selected setting by name, not by row
--- number, and drops numbered edits, whose row may now name another setting
--- (0.244.0 moved rows between tabs and kept their count).
+-- number, and drops edits that refer to rows by number.
 function Sheets.layout(): string
 	local parts: { string } = {}
 	for _, field in Sheets.SETTINGS do
@@ -385,10 +384,9 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	for i, field in Sheets.SETTINGS do
 		if field.page == page then
 			if field.name == "discovery" then
-				local discovery_field = table.clone(field)
-				local view = SpheresEditor.view(ctx)
-				discovery_field.default = require("./repo_projects").default(view.reg, view.pending)
-				if ctx.layers ~= nil and ctx.layers.repos_partial and (ctx.settings.discovery or discovery_field.default) ~= "off" then
+				local discovery_field = field
+				if ctx.layers ~= nil and ctx.layers.repos_partial and (ctx.settings.discovery or field.default) ~= "off" then
+					discovery_field = table.clone(field)
 					discovery_field.hint ..= "; some repositories may be missing"
 				end
 				discovery = setting_row(ctx, sheet, i, discovery_field)

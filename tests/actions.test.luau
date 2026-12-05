@@ -5,7 +5,7 @@ local C = require("../lib/contracts")
 local Actions = require("../lib/actions")
 Actions.sha256 = require("./helpers/fake_sha256")
 local json = require("./helpers/json")
-local surfaces = require("./samples/surfaces")
+local selectors = require("./samples/selectors")
 
 local T = require("./helpers/check")
 local check = T.check
@@ -1554,9 +1554,9 @@ end
 -- the dialog; its events go in order, and nothing goes when any check fails.
 do
 	local function read(name: string)
-		return Ask.read(json.decode(surfaces[name]))
+		return Ask.read(json.decode(selectors[name]))
 	end
-	local QUESTION = "How much of the parser should the rewrite cover?"
+	local QUESTION = Ask.dialog(read("card")).question
 	local function answer_rec(id: string, pane: number, payload, ident)
 		return rec(id, "answer", { pane = pane, identity = ident or identity(pane, "waiting_input"), payload = payload })
 	end
@@ -1573,10 +1573,10 @@ do
 
 	Actions.reset()
 	local world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	local ctx = make_ctx(world, { row(5, "waiting_input"), row(6) })
-	local acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
-	check("answer: a pick goes as one select and waits to see the dialog change", ack_of(acks, "900.b1.1").status == "confirming" and ack_of(acks, "900.b1.1").check ~= nil and ack_of(acks, "900.b1.1").check.pane == 5 and events(world) == "select 20.q0/option:1", events(world))
+	local acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Allow once" }) }), nil, ctx)
+	check("answer: a pick goes as one select and waits to see the selector change", ack_of(acks, "900.b1.1").status == "confirming" and ack_of(acks, "900.b1.1").check ~= nil and ack_of(acks, "900.b1.1").check.pane == 5 and events(world) == "select dock/composer/0/list/1", events(world))
 	local order = {}
 	for _, call in world.calls do
 		table.insert(order, call.verb)
@@ -1585,86 +1585,44 @@ do
 
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "An older question?", step = "question", pick = 1, label = "Own crate, publish later" }) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "An older question?", step = "question", pick = 1, label = "Always for this session" }) }), nil, ctx)
 	check("answer: another question in the pane refuses, with no event", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the question changed" and count(world, "event") == 0)
 
 	Actions.reset()
 	world = new_world()
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Always for this session" }) }), nil, ctx)
 	check("answer: no dialog in the pane refuses", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the question is gone" and count(world, "event") == 0)
 
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	ctx = make_ctx(world, { row(5, "working") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Always for this session" }) }), nil, ctx)
 	check("answer: an agent that moved on refuses before the dialog is read", ack_of(acks, "900.b1.1").status == "refused" and count(world, "dialog") == 0 and count(world, "event") == 0)
 
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	ctx = make_ctx(world, { row(5) })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }, identity(5)) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Always for this session" }, identity(5)) }), nil, ctx)
 	check("answer: an agent that waits on nothing refuses", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the agent asks nothing" and count(world, "event") == 0)
-
-	-- Checks: the toggles, then Next; a failed event stops the rest.
-	Actions.reset()
-	world = new_world()
-	world.dialogs[5] = read("multi_q1")
-	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "Which extras should ship", step = "question", picks = { 1, 3 }, count = 3 }) }), nil, ctx)
-	check("answer: checks toggle, then Next", ack_of(acks, "900.b1.1").status == "confirming" and events(world) == "select 1p.q1/option:0 | select 1p.q1/option:2 | action submit", events(world))
-	Actions.reset()
-	world = new_world()
-	world.dialogs[5] = read("multi_q1")
-	world.event_fail_at, world.event_error = 2, "the pane is gone"
-	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "Which extras should ship", step = "question", picks = { 1, 3 }, count = 3 }) }), nil, ctx)
-	check("answer: a failed event stops the rest and says why", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == "the pane is gone" and count(world, "event") == 2)
-
-	-- An answer of your own goes into omp's open field, then its Submit.
-	Actions.reset()
-	world = new_world()
-	world.dialogs[5] = read("custom")
-	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "How should Simul answer a dialog? Explain in one line.", step = "custom", text = "Tap it", draft = "900.b1.1" }) }), nil, ctx)
-	check("answer: own text is an edit, then the field's submit", ack_of(acks, "900.b1.1").status == "confirming" and events(world) == "edit nil | action submit", events(world))
-	check("answer: own text is never sent with ask", count(world, "ask") == 0)
-
-	-- A note: the keys that highlight its option and press Note go to the
-	-- pane's terminal, never as a surface event or a prompt.
-	Actions.reset()
-	world = new_world()
-	world.dialogs[5] = read("single")
-	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", note = 2, label = "Public crate now (B)" }) }), nil, ctx)
-	local typed = nil
-	for _, call in world.calls do
-		if call.verb == "keys" then
-			typed = call.text
-		end
-	end
-	check(
-		"answer: a note types its keys into the pane and waits to see the dialog change",
-		ack_of(acks, "900.b1.1").status == "confirming" and typed == string.rep("\27[A", 5) .. "\27[Bn" and count(world, "event") == 0 and count(world, "ask") == 0
-	)
 
 	-- omp gives an answer no receipt: the dialog that changed or closed is
 	-- one; one that stays as it was for ANSWER_CHECK_S did not take it.
 	for _, case in {
 		{ "closed", function(w) w.dialogs[5] = nil end, NOW + 1, "done", nil },
-		{ "moved on", function(w) w.dialogs[5] = read("multi_q1") end, NOW + 1, "done", nil },
+		{ "moved on", function(w) w.dialogs[5] = read("confirm") end, NOW + 1, "done", nil },
 		{ "the same, not yet", function(_w) end, NOW + Actions.ANSWER_CHECK_S - 1, "confirming", nil },
 		{ "the same", function(_w) end, NOW + Actions.ANSWER_CHECK_S, "failed", "omp did not take the answer" },
 	} do
 		Actions.reset()
 		world = new_world()
-		world.dialogs[5] = read("single")
+		world.dialogs[5] = read("card")
 		ctx = make_ctx(world, { row(5, "waiting_input") })
-		acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
+		acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Allow once" }) }), nil, ctx)
 		case[2](world)
 		ctx.now = case[3]
 		acks = tick(acks, ctx)
@@ -1672,15 +1630,16 @@ do
 		check("answer check: " .. case[1] .. " is " .. case[4], got.status == case[4] and got.detail == case[5] and count(world, "event") == 1, show(got))
 	end
 
-	-- Two quick answers to one pane (Next, then Previous): the later one
-	-- proves the first, even when the first dialog is back.
+	-- A later answer proves the earlier one if the pane still shows the same selector.
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
+	local first = { question = QUESTION, step = "question", pick = 2, label = "Allow once" }
+	local second = { question = QUESTION, step = "question", pick = 3, label = "Deny" }
+	acks = cycle(box({ answer_rec("900.b1.1", 5, first) }), nil, ctx)
 	ctx.now = NOW + 1
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }), answer_rec("900.b1.2", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), acks, ctx)
+	acks = cycle(box({ answer_rec("900.b1.1", 5, first), answer_rec("900.b1.2", 5, second) }), acks, ctx)
 	ctx.now = NOW + 1 + Actions.ANSWER_CHECK_S
 	acks = tick(acks, ctx)
 	check("answer check: a later answer to the pane settles the earlier one", ack_of(acks, "900.b1.1").status == "done" and ack_of(acks, "900.b1.2").status == "failed", show(acks))
@@ -1688,10 +1647,10 @@ do
 	-- In the same second the counter orders them, as a number (`.10` after `.9`).
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.9", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
-	acks = cycle(box({ answer_rec("900.b1.9", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }), answer_rec("900.b1.10", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), acks, ctx)
+	acks = cycle(box({ answer_rec("900.b1.9", 5, first) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.9", 5, first), answer_rec("900.b1.10", 5, second) }), acks, ctx)
 	ctx.now = NOW + Actions.ANSWER_CHECK_S
 	acks = tick(acks, ctx)
 	check("answer check: .10 is later than .9 in the same second", ack_of(acks, "900.b1.9").status == "done" and ack_of(acks, "900.b1.10").status == "failed", show(acks))
@@ -1702,27 +1661,12 @@ end
 -- the record has no ack, and the pane's later records wait, until omp took
 -- Submit (the dialog goes: done), refused it (its errors), or FORM_S passed.
 do
-	local forms = require("./samples/forms")
+	local cards = require("./samples/cards")
 	local function tree(name: string): any
-		return json.decode((forms :: any)[name])
+		return json.decode(cards[name])
 	end
-	local function form(name: string)
-		return Ask.read(tree(name))
-	end
-	local function each(node: any, visit: (any) -> ())
-		if type(node) ~= "table" then
-			return
-		end
-		visit(node)
-		for _, kid in node.c or {} do
-			each(kid, visit)
-		end
-		if node.main ~= nil then
-			each(node.main, visit)
-		end
-		for _, kid in node.dock or {} do
-			each(kid, visit)
-		end
+	local function form(name: string): Ask.Read
+		return assert(Ask.read(tree(name)))
 	end
 	local function answer_rec(id: string, payload, state: string?)
 		return rec(id, "answer", { pane = 5, identity = identity(5, state or "waiting_input"), payload = payload })
@@ -1736,11 +1680,11 @@ do
 		end
 		return table.concat(out, " | ")
 	end
-	local choice = form("choice") :: Ask.Read
+	local choice = form("start")
 	local function target(fields)
-		return { form = { tabs = choice.tabs, fields = fields }, question = "q", step = "question" }
+		return { form = { ask = "v", tabs = { "" }, fields = fields }, question = "q", step = "question" }
 	end
-	local sqlite = { t = 1, j = 1, f = 0, kind = "one", multi = false, picks = { 1 }, own = "", text = "", notes = {}, labels = { "SQLite", "Redis" } }
+	local beta = { t = 1, j = 1, f = 0, kind = "one", multi = false, picks = { 2 }, own = "", text = "", notes = {}, labels = { "Stable", "Beta" } }
 
 	Actions.reset()
 	local world = new_world()
@@ -1752,26 +1696,17 @@ do
 			waited += 1
 		end
 	end
-	local records = { answer_rec("900.b1.1", target({ sqlite })), rec("900.b1.2", "dismiss", { pane = 5, identity = identity(5, "waiting_input") }) }
+	local records = { answer_rec("900.b1.1", target({ beta })), rec("900.b1.2", "dismiss", { pane = 5, identity = identity(5, "waiting_input") }) }
 	local acks = cycle(box(records), nil, ctx)
-	check("form: the first step picks SQLite; no ack yet, and the pane's later record waits",
-		ack_of(acks, "900.b1.1") == nil and ack_of(acks, "900.b1.2") == nil and events(world) == "select v.body0/0/s1/0/f0/o0" and waited == 1, events(world))
-	-- omp picked it: the tab is as the card has it; Submit is on the Review.
-	local picked = tree("choice")
-	each(picked, function(node: any)
-		if type(node.id) == "string" and string.match(node.id, "/f0/o0$") then
-			node.p.tone = "accent"
-		elseif type(node.id) == "string" and string.match(node.id, "/f0/o1$") then
-			node.p.tone = nil
-		end
-	end)
-	world.dialogs[5] = Ask.read(picked)
+	local pick = "select v.body/g0/q0/f0/o1"
+	check("form: the first step picks Beta; no ack yet, and the pane's later record waits",
+		ack_of(acks, "900.b1.1") == nil and ack_of(acks, "900.b1.2") == nil and events(world) == pick and waited == 1, events(world))
+	-- omp drew the changed pick, so the next event submits the card.
+	local picked = form("start")
+	picked.fields[1].items[1].picked, picked.fields[1].items[2].picked = false, true
+	world.dialogs[5] = picked
 	acks = cycle(box(records), acks, ctx)
-	check("form: with its tab as the card has it, the Review shows next", ack_of(acks, "900.b1.1") == nil
-		and events(world) == "select v.body0/0/s1/0/f0/o0 | select review", events(world))
-	world.dialogs[5] = form("review")
-	acks = cycle(box(records), acks, ctx)
-	check("form: the Review's Submit goes", ack_of(acks, "900.b1.1") == nil and string.find(events(world), "action submit$") ~= nil, events(world))
+	check("form: with the pick in place, Submit goes", ack_of(acks, "900.b1.1") == nil and events(world) == pick .. " | action submit", events(world))
 	world.dialogs[5] = nil
 	acks = cycle(box(records), acks, ctx)
 	check("form: the form gone after Submit is done, and the pane's later record goes",
@@ -1782,11 +1717,11 @@ do
 	-- surface the dialog was read from.
 	Actions.reset()
 	world = new_world()
-	local surfaced = tree("choice")
+	local surfaced = tree("start")
 	surfaced.surface = { id = "s:1" }
 	world.dialogs[5] = Ask.read(surfaced)
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	cycle(box({ answer_rec("900.b1.5", target({ sqlite })) }), nil, ctx)
+	cycle(box({ answer_rec("900.b1.5", target({ beta })) }), nil, ctx)
 	local named, sent = true, 0
 	for _, call in world.calls do
 		if call.verb == "event" then
@@ -1798,7 +1733,6 @@ do
 
 	-- A card's folded summary can match an explicit edit without exposing
 	-- the full value. Applying that edit needs the same ask on the next read.
-	local cards = require("./samples/cards")
 	local function folded_text(): Ask.Read
 		local sample_card = json.decode(cards.long)
 		sample_card.surface = { id = "s:1" }
@@ -1906,33 +1840,21 @@ do
 	-- omp's errors after Submit refuse it, with each field's.
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = form("review")
+	world.dialogs[5] = form("more")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
 	local plain = { answer_rec("900.b1.3", target({})) }
 	acks = cycle(box(plain), nil, ctx)
-	local erred = tree("text_days")
-	each(erred, function(node: any)
-		if node.p ~= nil and node.p.role == "omp.ask.field" then
-			for _, kid in node.c or {} do
-				local first = if kid.p ~= nil and type(kid.p.spans) == "table" and kid.p.spans[1] ~= nil then kid.p.spans[1].t else nil
-				if kid.p ~= nil and kid.p.role == "omp.ask.label" and first == "Days" then
-					table.insert(node.c, { id = "err", k = "text", p = { role = "omp.ask.error", spans = { { t = "Enter a number", s = "error" } } } })
-					break
-				end
-			end
-		end
-	end)
-	world.dialogs[5] = Ask.read(erred)
+	world.dialogs[5] = form("error")
 	acks = cycle(box(plain), acks, ctx)
 	check("form: omp's errors after Submit refuse it, marked as shown on the card (no notice repeats them)", ack_of(acks, "900.b1.3") ~= nil and ack_of(acks, "900.b1.3").status == "refused"
-		and ack_of(acks, "900.b1.3").detail == "Days: Enter a number" and ack_of(acks, "900.b1.3").inline == true, show(ack_of(acks, "900.b1.3")))
+		and ack_of(acks, "900.b1.3").detail == "First: Required" and ack_of(acks, "900.b1.3").inline == true, show(ack_of(acks, "900.b1.3")))
 
 	-- A pane that never moves: refused after FORM_S, with why.
 	Actions.reset()
 	world = new_world()
 	world.dialogs[5] = choice
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	local stuck = { answer_rec("900.b1.4", target({ sqlite })) }
+	local stuck = { answer_rec("900.b1.4", target({ beta })) }
 	acks = cycle(box(stuck), nil, ctx)
 	ctx.now = NOW + Actions.FORM_S + 1
 	acks = cycle(box(stuck), acks, ctx)
@@ -1944,47 +1866,21 @@ do
 	world = new_world()
 	world.dialogs[5] = choice
 	ctx = make_ctx(world, { row(5, "working") })
-	acks = cycle(box({ answer_rec("900.b1.5", target({ sqlite }), "working") }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.5", target({ beta }), "working") }), nil, ctx)
 	check("form: an agent that asks nothing refuses it, and nothing went", ack_of(acks, "900.b1.5") ~= nil and ack_of(acks, "900.b1.5").status == "refused"
 		and count(world, "event") == 0, show(ack_of(acks, "900.b1.5")))
 
 	-- A note's text sent before omp's note step opened (user, 2026-11-13:
 	-- "not sent: the agent changed"): it waits, then goes into the note.
-	local function noting()
-		local tree = json.decode((forms :: any).choice)
-		local function each(node: any)
-			if type(node) ~= "table" then
-				return
-			end
-			local p = node.p
-			if type(p) == "table" and p.role == "omp.ask.field" then
-				table.insert(node.c, { id = "v.notefor", k = "text", p = { role = "omp.ask.note", spans = { { t = "Note for Redis" } } } })
-				table.insert(node.c, { id = "v.note", k = "editor", p = { text = "" } })
-			elseif node.k == "button" and type(p) == "table" and type(p.actions) == "table" and p.actions.click == "next" then
-				p.actions.click = "save-note"
-			end
-			for _, kid in node.c or {} do
-				each(kid)
-			end
-			if node.main ~= nil then
-				each(node.main)
-			end
-			for _, kid in node.dock or {} do
-				each(kid)
-			end
-		end
-		each(tree)
-		return Ask.read(tree)
-	end
-	local question = Ask.dialog(form("choice") :: Ask.Read).question
+	local question = Ask.dialog(choice).question
 	local note_rec = answer_rec("900.b1.6", { question = question, step = "note", text = "on arm" })
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = form("choice")
+	world.dialogs[5] = choice
 	ctx = make_ctx(world, { row(5, "waiting_input") })
 	acks = cycle(box({ note_rec }), nil, ctx)
 	check("note: its text waits while omp's note has not opened", ack_of(acks, "900.b1.6") == nil and count(world, "event") == 0)
-	world.dialogs[5] = noting()
+	world.dialogs[5] = form("note")
 	acks = cycle(box({ note_rec }), acks, ctx)
 	check("note: once omp's note opens, the text goes in and saves", ack_of(acks, "900.b1.6") ~= nil and ack_of(acks, "900.b1.6").status == "confirming"
 		and events(world) == "edit nil | action save-note", events(world))

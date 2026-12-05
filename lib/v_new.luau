@@ -642,7 +642,7 @@ function V.form(ctx: C.ViewCtx): any
 	if open then
 		class ..= turn_class(extra, "is-turn-", true)
 	end
-	return U.div("ar-new-panel ar-naf-panel" .. class, { U.div("ar-naf-body", body, "body") }, "new")
+	return U.div("ar-naf-panel" .. class, { U.div("ar-naf-body", body, "body") }, "new")
 end
 
 return V

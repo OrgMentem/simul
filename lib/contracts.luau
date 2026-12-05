@@ -1109,13 +1109,12 @@ export type Agent = {
 	cycle_role: string?, -- raw marker when the Ctrl+P position differs from the display role
 	-- The roles this agent's omp runs on selectors other than the global
 	-- `modelRoles` (kv `model_roles`): role -> selector. omp's `--model` sets
-	-- `default` (FEED.md `role_overrides`). From the fresh feed; `{}` when
-	-- none; nil from feed writers before 0.270.0.
+	-- `default` (FEED.md `role_overrides`). `{}` when none; nil when unknown.
 	role_overrides: { [string]: string }?,
 	effort: string?, -- fresh feed.effort: the thinking level it runs at now, for display only
 	-- fresh feed.effort_configured: what the session is set to, "auto" or a
 	-- fixed level; under "auto", `effort` is the level auto chose last and can
-	-- change at the next prompt. nil from feed writers before 0.272.0.
+	-- change at the next prompt. nil when unknown.
 	effort_configured: string?,
 	-- The fresh feed's keys: the model-cycle and thinking chords this agent's
 	-- omp answers to (FEED.md `keys`, read when its TUI started), which a
@@ -1828,8 +1827,7 @@ export type Settings = {
 	-- hides them only while Simul's banner can show (root class
 	-- `is-tern-quiet` follows lib/arrival.luau `looking_of`) and hides Simul's banner in a
 	-- roster that is not focused, or `show` them. base.css and arrival.css
-	-- read the root classes. Replaces 0.172.0's `banner_hide` (true: hide,
-	-- false: show).
+	-- read the root classes.
 	arrival_banner: boolean?,
 	tern_banners: string?,
 	-- How the active card stands out (0.86.0): `ring` (default; an accent
@@ -1851,7 +1849,7 @@ export type Settings = {
 	-- check (lib/checks.luau), and the Context layer draws it as a mark
 	-- across every bar (lib/health_layers.luau).
 	start_budget: string?,
-	discovery: string?, -- "7", "30" or "off"; nil uses the legacy migration default
+	discovery: string?, -- "7", "30" or "off" (default)
 	-- The quick actions, in card order (Contracts.read_actions); defaults: ACTIONS.
 	actions: { QuickAction },
 	-- The original PNG path stays even when the project uses an initial or icon.
@@ -2093,195 +2091,17 @@ function Contracts.copy_actions(list: { QuickAction }): { QuickAction }
 	return out
 end
 
--- The revision of the default actions. A saved list records the revision it
--- knew (`settings.actions_rev`; none: 1, the defaults of 0.91.0 to 0.95.1),
--- and Contracts.read_actions adds each default that came later, once: a
--- default you remove after that stays removed, since the list then saves at
--- this revision (window.luau change_setting writes it with every setting).
-Contracts.ACTIONS_REV = 3
-local ADDED_IN: { [string]: number } = { decide = 2, advise = 2, review = 3, show = 3, ship = 3, ["next?"] = 3 }
-
--- The defaults of revision 2 by their button text then: `now` names the
--- revision 3 default each became, `prompt` is set where its text changed,
--- and `when` holds its states then, in the settings' order. A saved action
--- still exactly like one of these (button text, prompt, states, mode) is
--- unedited: revision 3 replaces it with `now`, its new text and states.
-local REV_2: { [string]: { now: string, prompt: string?, when: { When } } } = {
-	yes = { now = "yes", when = { "asks" } },
-	no = { now = "no", when = { "asks" } },
-	["you decide"] = { now = "decide", prompt = "You decide: pick the option you recommend and go ahead.", when = { "choice" } },
-	["advise me"] = { now = "advise", when = { "choice" } },
-	["keep going"] = { now = "keep going", when = { "offers" } },
-	continue = { now = "continue", when = { "turn" } },
-	retry = { now = "retry", when = { "failed" } },
-	["work through it"] = { now = "unblock", when = { "failed", "blocked" } },
-	simplify = { now = "explain", when = { "asks", "long" } },
-	recap = { now = "recap", when = { "working", "turn" } },
-	["hand off"] = { now = "hand off", when = { "context" } },
-	status = { now = "status", when = { "working" } },
-	["wrap up"] = { now = "wrap up", when = { "working" } },
-	["then test"] = { now = "test", when = { "working" } },
-}
-
-local function default_of(label: string): QuickAction?
-	for _, d in Contracts.ACTIONS do
-		if d.label == label then
-			return d
-		end
-	end
-	return nil
-end
-
--- The revision 3 default that saved action `a` is the unedited revision 2
--- form of, or nil.
-local function unedited_2(a: QuickAction): QuickAction?
-	local old = REV_2[a.label]
-	local d = if old ~= nil then default_of(old.now) else nil
-	if old == nil or d == nil then
-		return nil
-	end
-	local same = a.prompt == (old.prompt or d.prompt) and a.mode == d.mode and table.concat(a.when, ",") == table.concat(old.when, ",")
-	return if same then d else nil
-end
-
--- Revision 3 on a saved list: an unedited continue and recap move to the
--- end, in that order, as the fallbacks; then each unedited default takes its
--- revision 3 form (its new button text, text and states). Both judge
--- "unedited" against revision 2.
-local function migrate_3(out: { QuickAction })
-	for _, label in { "continue", "recap" } do
-		for i, a in out do
-			if a.label == label and unedited_2(a) ~= nil then
-				table.insert(out, table.remove(out, i) :: QuickAction)
-				break
-			end
-		end
-	end
-	-- A default whose new button text one of your own actions has already
-	-- keeps its old text, so the list never gets two buttons with one name.
-	local function taken(label: string, except: number): boolean
-		for j, b in out do
-			if j ~= except and string.lower(b.label) == string.lower(label) then
-				return true
-			end
-		end
-		return false
-	end
-	for i, a in out do
-		local d = unedited_2(a)
-		if d ~= nil and (d.label == a.label or not taken(d.label, i)) then
-			out[i] = { label = d.label, prompt = d.prompt, when = table.clone(d.when), mode = d.mode }
-		end
-	end
-end
-
--- Adds to a saved list the defaults that came after revision `rev`, unless
--- the list has its button text or its prompt already. Each goes after the
--- default before it that the list still has, and never before a default
--- this pass added (so the new ones keep their order, even past a match the
--- list holds higher up); with neither, before the first later default the
--- list has (an unedited continue that migrate_3 put last), else at the end.
-local function add_new_defaults(out: { QuickAction }, rev: number)
-	local function at(a: QuickAction): number?
-		for i, b in out do
-			if string.lower(b.label) == string.lower(a.label) or b.prompt == a.prompt then
-				return i
-			end
-		end
-		return nil
-	end
-	local after, added = 0, 0
-	for k, d in Contracts.ACTIONS do
-		local found = at(d)
-		if found ~= nil then
-			after = found
-		elseif (ADDED_IN[d.label] or 1) > rev and #out < Contracts.LIMIT.actions then
-			local pos = math.max(after, added) + 1
-			if after == 0 and added == 0 then
-				pos = #out + 1
-				for j = k + 1, #Contracts.ACTIONS do
-					local later = at(Contracts.ACTIONS[j])
-					if later ~= nil and later < pos then
-						pos = later
-					end
-				end
-			end
-			table.insert(out, pos, { label = d.label, prompt = d.prompt, when = table.clone(d.when), mode = d.mode })
-			after, added = pos, pos
-		end
-	end
-end
-
--- The slots of 0.90.0 and earlier, kept only to migrate them: four quick
--- replies (any finished turn) and three steer chips (a working agent).
-local OLD_QUICK = {
-	{ "yes", "yes" }, { "continue", "." }, { "explain", "/btw give a concise plain language explanation" }, { "", "" },
-}
-local OLD_STEERS = {
-	{ "status?", "Give me a one-line status: what you are doing now and what is left." },
-	{ "wrap up", "Wrap up: finish the step you are on, then stop and summarise what you did." },
-	{ "", "" },
-}
-
--- The quick actions from the settings value in `tern.kv` (both halves read
--- it). `settings.actions`, a list of { label, prompt, when, mode }, each
--- through Contracts.action, at most LIMIT.actions; an entry that is not one
--- is left out; then the defaults added since the list's revision
--- (Contracts.ACTIONS_REV). With no list, the slots of 0.90.0 migrate: the defaults, then
--- each slot the user changed from its old default, a quick reply on any turn
--- and a steer chip while the agent works, unless a default has its label.
+-- Read the saved actions in order; only an absent list uses the defaults.
 function Contracts.read_actions(raw: any): { QuickAction }
-	local settings = if type(raw) == "table" then raw else {}
-	if type(settings.actions) == "table" then
-		local out: { QuickAction } = {}
-		for _, item in settings.actions do
-			if #out >= Contracts.LIMIT.actions then
-				break
-			end
-			if type(item) == "table" and type(item.label) == "string" and type(item.prompt) == "string" then
-				-- 0.91.0's `{ask}` (the agent's question in quotes) is gone: its
-				-- default "yes" sends "yes", and any other loses the placeholder
-				-- with the colon or dash before it.
-				local prompt = item.prompt
-				if prompt == "Yes, go ahead: {ask}" then
-					prompt = "yes"
-				elseif string.find(prompt, "{ask}", 1, true) ~= nil then
-					prompt = string.match(string.gsub(prompt, "%s*[:%-]?%s*{ask}", ""), "^%s*(.-)%s*$") or ""
-				end
-				local a = Contracts.action(item.label, prompt, if type(item.when) == "table" then item.when else nil, item.mode)
-				if a ~= nil then
-					table.insert(out, a)
-				end
-			end
-		end
-		local rev = if type(settings.actions_rev) == "number" then settings.actions_rev else 1
-		if rev < 3 then
-			migrate_3(out)
-		end
-		if rev < Contracts.ACTIONS_REV then
-			add_new_defaults(out, rev)
-		end
-		return out
+	if type(raw) ~= "table" or type(raw.actions) ~= "table" then
+		return Contracts.copy_actions(Contracts.ACTIONS)
 	end
-	local out = Contracts.copy_actions(Contracts.ACTIONS)
-	local labels: { [string]: boolean } = {}
-	for _, a in out do
-		labels[string.lower(a.label)] = true
-	end
-	for _, old in { { settings.quick, OLD_QUICK, "turn" }, { settings.steers, OLD_STEERS, "working" } } do
-		local slots, defaults, when = old[1], old[2] :: { { string } }, old[3] :: When
-		if type(slots) == "table" then
-			for i, slot in slots do
-				local base = defaults[i]
-				if type(slot) == "table" and type(slot.label) == "string" and type(slot.prompt) == "string"
-					and not (base ~= nil and trim(slot.label) == base[1] and trim(slot.prompt) == base[2]) then
-					local a = Contracts.action(slot.label, slot.prompt, { when })
-					if a ~= nil and not labels[string.lower(a.label)] and #out < Contracts.LIMIT.actions then
-						labels[string.lower(a.label)] = true
-						table.insert(out, a)
-					end
-				end
-			end
+	local out: { QuickAction } = {}
+	for _, item in raw.actions do
+		if #out >= Contracts.LIMIT.actions then break end
+		if type(item) == "table" and type(item.label) == "string" and type(item.prompt) == "string" then
+			local a = Contracts.action(item.label, item.prompt, if type(item.when) == "table" then item.when else nil, item.mode)
+			if a ~= nil then table.insert(out, a) end
 		end
 	end
 	return out
@@ -2798,11 +2618,6 @@ end
 
 function Contracts.path_editor(lane: Lane, pane: number): string
 	return Contracts.path_card(lane, pane) .. ".reply.editor"
-end
-
--- The reply's send button, drawn while the draft has text.
-function Contracts.path_send(lane: Lane, pane: number): string
-	return Contracts.path_card(lane, pane) .. ".reply.send"
 end
 
 function Contracts.path_project_agent(col: number, index: number, pane: number): string

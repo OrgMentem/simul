@@ -460,8 +460,9 @@ do
 	local idle = row_at(sample_root, i_of("homebase"), 108)
 	check("row: an idle agent has the plain idle lamp", idle ~= nil and #Fake.by_class(idle, "is-idle") == 1)
 
-	-- Older settings can have a PNG blob but no explicit mark kind.
+	-- Older settings can have a saved PNG path but no explicit mark kind.
 	local logo_ctx = ctx_of(sample.list)
+	logo_ctx.settings.logos = { homebase = "~/logos/homebase.png" }
 	logo_ctx.logos = { homebase = "blob-1" }
 	local logo_root = tree(logo_ctx)
 	local logo_tile = Fake.path(logo_root, box_path(logo_root, i_of("homebase")) .. ".head.tile") :: Fake.Node

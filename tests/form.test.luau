@@ -72,10 +72,7 @@ local function tab_texts(spec: Form.Spec): string
 	return table.concat(out, "|")
 end
 
--- The form behind tests/samples/forms.luau: context text, fieldsets Store and
--- Targets, then Notes and Days outside them. omp 18.18.6 (the samples) drew
--- Notes and Days on one tab; from 18.18.9 each loose field has its own tab
--- (omp 18.22.2 in a sandbox, 2026-11-18).
+-- Context text, fieldsets Store and Targets, then the loose Notes and Days fields.
 do
 	local spec = parse([[
 <form>

@@ -1,6 +1,6 @@
 --!strict
--- The labelled synthetic final messages of labelled.json as a Luau table, for
--- tests under the plain `luau` CLI (it cannot read files). Keep the two in step.
+-- The labelled synthetic final messages, as a Luau table: the plain `luau`
+-- CLI that runs the tests cannot read files.
 -- `need` is the sentence a judge should choose for asks and offers, `waits_for`
 -- for blocked; both are copied from `text`.
 

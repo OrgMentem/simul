@@ -1,9 +1,7 @@
 --!strict
 -- Run with: luau tests/fixture_forms.test.luau
--- prototype/fixture.luau's `form` scenario: the dock omp 18.18 draws for its
--- HTML form (Channel, Checks, then Notes and Days), what lib/ask.luau reads
--- from it, and the card's own answers (lib/form_answers.luau) brought into
--- it in one go and submitted (Ask.converge), as the window does.
+-- The fixture's omp 19 ask card (Channel, Checks, Notes and Days). Simul
+-- keeps local edits, then brings the pane's form to them on Submit.
 --
 -- The fixture reads its host through the `tern` global. Under the luau CLI
 -- each module has its own environment, so the stub goes into the fixture
@@ -47,7 +45,7 @@ local PANE = 9230
 check("the fixture turns on under its sandbox env", fixture.enabled)
 check("the form scenario switches on, and resets the verbs' state", fixture.set("form") and fixture.scenario() == "form")
 
--- One read of the pane's dock, as the roster reads it.
+-- Read the fixture's surface as the window does.
 local function read(): Ask.Read?
 	return Ask.read(fixture.verbs.dialog(PANE))
 end
@@ -63,7 +61,7 @@ end
 -- (`fixture.verbs.event`), until omp took Submit or refused it. `before` sees
 -- each event before it goes.
 local function converge(target: any, before: ((Ask.Event) -> ())?): (string, string?, number)
-	local progress: Ask.Progress = { done = {}, submitted = false }
+	local progress: Ask.Progress = { submitted = false }
 	for step = 1, 40 do
 		local events, status, why = Ask.converge(read(), target, progress)
 		if status ~= "wait" then
@@ -90,13 +88,14 @@ local function labels(items: { Ask.Item }): string
 	return table.concat(out, "|")
 end
 
--- The form opens on its first tab, with the fieldset's checked radio.
+-- The form opens with Channel expanded and the rest folded.
 do
 	local shown = must()
 	local dialog = Ask.dialog(shown)
-	check("the dock reads as an omp 18.18 form question", shown.form == true and shown.step == "question")
-	check("it has the form's four tabs (Notes and Days each their own, as omp 18.18.9 on)", table.concat(shown.tabs, "|") == "Channel|Checks|Notes|Days", table.concat(shown.tabs, "|"))
-	check("it opens on tab 1, Channel", shown.active == 1 and dialog.live ~= nil and (dialog.live :: any).tab == "Channel")
+	check("the transcript card shows the whole form", shown.card == true and shown.step == "question"
+		and dialog.live ~= nil and dialog.live.all == true and #shown.fields == 4)
+	check("only the first field opens in the pane", shown.fields[1].fold == nil and shown.fields[2].fold ~= nil
+		and shown.fields[3].fold ~= nil and shown.fields[4].fold ~= nil)
 	check("Channel's radios list Beta, Stable and Both at once, Beta picked", labels(shown.fields[1].items) == "*Beta| Stable| Both at once| Other…", labels(shown.fields[1].items))
 	check("its context leads the question", string.find(dialog.question, "Plan the 2.5 release with me.", 1, true) ~= nil and string.find(dialog.question, "Channel", 1, true) ~= nil, dialog.question)
 	check("ask_form parses the same html while the agent waits", fixture.ask_form(PANE) ~= nil)
@@ -105,31 +104,22 @@ do
 		and table.concat(facts.dialog.options, "|") == "Beta|Stable|Both at once", if facts ~= nil and facts.dialog ~= nil then facts.dialog.question else "no dialog")
 end
 
--- The card's answers: a radio, a check, a text field and the Review, all on
--- the card; nothing reaches the pane until Submit.
+-- The card keeps a radio, a check and a text edit until Submit.
 local state: any = nil
 do
 	local shown = must()
 	state = FormAnswers.start(fixture.ask_form(PANE), Ask.dialog(shown), Ask.dialog(shown).live :: any)
 	check("the card's answers start from the form the pane shows", state ~= nil)
 	check("picking Stable changes the card's answer", FormAnswers.apply(state, { field = 1, pick = 2 }) == "changed")
-	check("Next shows tab 2 on the card", FormAnswers.apply(state, { go = true }) == "changed" and state.tab == 2)
-	check("Docs build toggles on; Lint stays", FormAnswers.apply(state, { field = 1, pick = 2 }) == "changed")
-	check("Next shows tab 3", FormAnswers.apply(state, { go = true }) == "changed" and state.tab == 3)
-	check("Notes takes its text", FormAnswers.apply(state, { field = 1, text = "Ship the beta first" }) == "changed")
-	check("Next shows tab 4, Days", FormAnswers.apply(state, { go = true }) == "changed" and state.tab == 4)
-	check("Next shows the card's Review", FormAnswers.apply(state, { go = true }) == "changed" and state.tab == 5)
-	local review = (FormAnswers.dialog(state).live :: any).answers or {}
-	local got: { [string]: string } = {}
-	for _, row in review do
-		got[row.k] = row.v
-	end
-	check("the card's Review lists the radio, the checks, the note and the days",
-		got.Channel == "Stable" and got.Checks == "Lint, Docs build" and got.Notes == "Ship the beta first" and got.Days == "3",
-		table.concat({ tostring(got.Channel), tostring(got.Checks), tostring(got.Notes), tostring(got.Days) }, " / "))
+	check("Docs build toggles on; Lint stays", FormAnswers.apply(state, { field = 2, pick = 2 }) == "changed")
+	check("Notes takes its text", FormAnswers.apply(state, { field = 3, text = "Ship the beta first" }) == "changed")
+	local fields = (FormAnswers.dialog(state).live :: C.Live).fields :: { C.FormField }
+	check("the card keeps both checks", fields[2].picked[1] and fields[2].picked[2] and not fields[2].picked[3])
+	check("the card holds the radio, the text edit and the untouched default",
+		fields[1].picked[2] and not fields[1].picked[1] and fields[3].value == "Ship the beta first" and fields[4].value == "3")
 	check("Submit with nothing wrong may send", FormAnswers.apply(state, { submit = true }) == "ready")
 	local pane = must()
-	check("the pane still shows tab 1 and Beta: nothing went yet", pane.active == 1 and labels(pane.fields[1].items) == "*Beta| Stable| Both at once| Other…", labels(pane.fields[1].items))
+	check("the pane still shows Beta: nothing went yet", labels(pane.fields[1].items) == "*Beta| Stable| Both at once| Other…", labels(pane.fields[1].items))
 end
 
 -- The answers in one go: the window's steps bring the pane's form to them,
@@ -140,13 +130,15 @@ do
 	local review: { [string]: string }? = nil
 	local status, why, steps = converge(target, function(ev: Ask.Event)
 		if ev.act == "submit" then
-			-- What omp holds as Submit goes: its Review's rows.
-			fixture.verbs.event(PANE, { ev = "select", id = "a" .. PANE .. ".head/tabs", item = "review" })
-			local shown = read()
-			review = {}
-			for _, row in (if shown ~= nil then shown.answers else {}) do
-				(review :: any)[row.k] = row.v
-			end
+			local shown = must()
+			local channel, checks, notes, days = table.unpack(shown.fields)
+			review = {
+				Channel = if channel.items[2].picked then channel.items[2].label else "",
+				Checks = if checks.items[1].picked and checks.items[2].picked and not checks.items[3].picked
+					then checks.items[1].label .. ", " .. checks.items[2].label else "",
+				Notes = notes.value or "",
+				Days = days.value or "",
+			}
 		end
 	end)
 	check("the answers went", status == "done", tostring(why))
@@ -163,20 +155,14 @@ do
 			working = agent.state == "working"
 		end
 	end
-	check("the agent works, as an 18.15 answer leaves it", working)
+	check("the agent works after Submit", working)
 end
 
--- A scenario reset puts the form back, and Hide/Show read as omp draws them.
+-- A scenario reset puts the form back.
 do
 	check("a scenario reset clears the form state", fixture.set("form") and read() ~= nil)
 	local again = must()
 	check("the reset form shows its defaults again", labels(again.fields[1].items) == "*Beta| Stable| Both at once| Other…", labels(again.fields[1].items))
-	fixture.verbs.event(PANE, { ev = "action", id = "a9230.actions/hide", act = "hide" })
-	local hidden = read()
-	check("Hide leaves a hidden dialog with its summary", hidden ~= nil and hidden.step == "hidden" and hidden.question == "Channel (+4 more)", if hidden then hidden.question else "nil")
-	fixture.verbs.event(PANE, { ev = "action", id = "a9230.actions/show", act = "show" })
-	again = must()
-	check("Show brings the form back on its tab", again.active == 1 and again.step == "question")
 end
 
 T.done()

@@ -20,7 +20,7 @@ export interface Sphere {
 }
 export interface SphereList { restricted: boolean; items: string[] }
 export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; lists: Record<string, SphereList> }
-export type FileReason = "v1_conflict" | "migration_refused" | "unreadable" | "invalid_file" | "wrong_version";
+export type FileReason = "unreadable" | "invalid_file" | "wrong_version";
 export type SpheresFile =
 	| (Parsed & { present: true; raw: Raw; problems: Problem[]; issues: Issue[] })
 	| { present: false; reason: FileReason | "no file"; problems: Problem[] };

@@ -181,7 +181,7 @@ try {
 			fs.rmSync(file);
 			if (refused) continue;
 			taken.push({ session, ...msg });
-			if (session !== "receipt-queue") receiverFeed(session, msg.body.endsWith("as a steer") ? { steers: [{ id: msg.id }] } : { prompt_env: { id: msg.id } });
+			if (session !== "receipt-queue") receiverFeed(session, msg.body.endsWith("as a steer") ? { steers: [{ id: msg.id }] } : { start_env: { id: msg.id } });
 		}
 	};
 	const userMessages: string[] = [];
@@ -330,7 +330,6 @@ try {
 	assert.equal(firstWake.prompt, "[LEAD session] Follow up.");
 	assert.equal(firstWake.prompt_from, null);
 	assert.equal(firstWake.start_env, undefined);
-	assert.equal(firstWake.prompt_env, undefined);
 	emit("agent_end");
 	console.log("ok   writer: a first-ever wake starts a turn before the first write");
 	console.log("ok   writer: no whole tally before a prompt");
@@ -915,12 +914,9 @@ try {
 	assert.equal(rawTurn.start_env, undefined);
 	assert.deepEqual(steered.turn.hands.map(hand => hand.id), ["out01"]);
 	assert.deepEqual(rawTurn.steers, [steerEnv]);
+	assert.deepEqual(rawTurn.prompt_env, steerEnv, "a sender from 0.340 can see its steer receipt");
 	assert.deepEqual(record(rawTurn.last).after, ["agent"]);
 	console.log("ok   writer: another agent's steer stays in the running turn, which keeps its prompt, sender and hands");
-	// Older readers and the message tools of older omps look for a taken
-	// message in `prompt_env` only: it still names the newest one.
-	assert.deepEqual(rawTurn.prompt_env, steerEnv);
-	console.log("ok   writer: prompt_env still names a steered message for older readers");
 	// omp goes on after the steer: an empty abort then ends the turn, as it
 	// ended the steer's own turn before.
 	message("user", "[simul_message id: steer02; from: 5; title: Lead; reply: no; re: -]\nStop", { steering: true });
@@ -971,7 +967,8 @@ try {
 	message("user", prompt, { attribution: "agent" });
 	flush();
 	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
-	assert.deepEqual(rawTurn.prompt_env, { id: details.id, from_pane: 7, from_title: "Sender [世界", expects_reply: true });
+	assert.deepEqual(rawTurn.start_env, { id: details.id, from_pane: 7, from_title: "Sender [世界", expects_reply: true });
+	assert.deepEqual(rawTurn.prompt_env, rawTurn.start_env, "a sender from 0.340 can see its opener receipt");
 	assert.deepEqual(rawTurn.steers, []);
 	message("toolResult", [], { toolName: "simul_message", details });
 	assert.equal(flush().turn.hands[0].id, details.id);
@@ -980,7 +977,7 @@ try {
 	message("user", "plain prompt");
 	flush();
 	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
-	assert.equal(rawTurn.prompt_env, undefined);
+	assert.equal(rawTurn.start_env, undefined);
 	message("toolResult", [], { toolName: "simul_message", details, isError: true });
 	assert.equal(flush().turn.hands.length, 0);
 	message("assistant", [{ type: "toolCall", name: "bash", id: "blocked-send",
@@ -1824,7 +1821,7 @@ try {
 		emit("agent_start");
 		message("user", said("next1"), { attribution: "agent" });
 		flush();
-		assert.equal(record(turnNow().prompt_env).id, "next1");
+		assert.equal(record(turnNow().start_env).id, "next1");
 		assert.deepEqual(turnNow().steers, []);
 		message("assistant", [{ type: "text", text: "Ok." }], { stopReason: "stop" });
 		emit("agent_end", {});
@@ -1857,7 +1854,6 @@ try {
 		assert.deepEqual(active.start_irc, { id: "wake:two", from: "412/Helper" });
 		assert.equal(active.prompt, body.slice(0, 1999) + "…");
 		assert.equal(active.start_env, undefined);
-		assert.equal(active.prompt_env, undefined);
 		message("assistant", "Answer to the wake.", { stopReason: "stop" });
 		active = turnOf();
 		assert.equal(active.replies, undefined);
@@ -1894,7 +1890,6 @@ try {
 			assert.equal(active.prompt, "First work.");
 			assert.equal(active.start_env, undefined);
 			assert.equal(record(active.start_irc).id, "wake:aside");
-			assert.equal(record(active.prompt_env).id, sent.id);
 			assert.deepEqual((active.steers as unknown[]).map(steer => record(steer).id), [sent.id]);
 		} finally {
 			if (from === undefined) delete process.env.TERN_PANE;
@@ -2169,7 +2164,7 @@ try {
 		message("user", `[simul_message id: huge; from: 9; title: ${"界".repeat(100000)}; reply: no; re: -]\nTask`);
 		flush();
 		const raw = fs.readFileSync(path.join(dir, "fixture.json"), "utf8");
-		const env = record(record(record(JSON.parse(raw)).turn).prompt_env);
+		const env = record(record(record(JSON.parse(raw)).turn).start_env);
 		assert.equal(Array.from(String(env.from_title)).length, 200);
 		assert.ok(Buffer.byteLength(raw) <= 61440);
 	});

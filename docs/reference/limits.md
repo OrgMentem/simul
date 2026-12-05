@@ -294,20 +294,19 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 
 ### Dialogs
 
-The reply field cannot answer [omp dialogs](../guide/dialogs.md).
+Simul requires omp 19 or later to answer [ask dialogs](../guide/dialogs.md).
+Use the dialog controls instead of the reply field.
 
 - An unreadable dialog needs an answer in the pane. A large dialog can use
   simpler rows than omp's controls.
-- A form shows up to 40 questions, or up to 40 per tab. The rest need the pane.
+- A form shows up to 40 questions. The rest need the pane.
 - Outside form submission, five seconds with no change can produce
   `Not answered: omp did not take the answer`. See
   [Review and submit](../guide/dialogs.md#review-and-submit) for form submission.
 - You cannot add a note while you type in omp's composer.
 - On the phone, the note menu may leave the keyboard closed. Dragging from
   an option can also close the keyboard.
-- A form tab can briefly show an earlier version of its questions.
-- In a form that shows all questions at once, **Note** acts on the last
-  row you touched. A row's own **Add a note** targets that row.
+- **Note** acts on the last row you touched. A row's own **Add a note** targets that row.
 - A picture in a form's question group shows as its description. The pane
   shows the picture.
 - A dialog from `eval` that does not appear in Simul needs the pane. So does

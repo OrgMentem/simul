@@ -30,7 +30,10 @@
 
 /* The panel ------------------------------------------------------------------ */
 
+/* Its slide (up when it opens, down over C.TIME.leave_ms when it closes) is
+   `ar-naf-up` and `ar-naf-down` below (user, 2026-11-04). */
 .ar-app .ar-naf-panel {
+	min-height: 0;
 	border: none;
 	font-family: var(--sans);
 	background: transparent;

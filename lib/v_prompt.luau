@@ -164,7 +164,10 @@ end
 -- one). The pen names the turn it stands under (`rewind-edit=<pane>:<turn
 -- start>`), so a tap on a card drawn before the next prompt came does
 -- nothing. It is lit while you edit (a tap cancels), and breathes while omp
--- rewinds (C11).
+-- rewinds (C11). A keep-typing tap (U.keep_tap): the phone's keyboard comes
+-- up with the tap, and stays for the edit in the field. The pen takes the
+-- click too (`none`, which keeps the field), so the card body's own click
+-- under it (`card=`, a tap that leaves the field) never fires.
 local PENDING: { [string]: boolean } = { sending = true, queued = true, confirming = true }
 
 local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole: boolean): any?
@@ -181,7 +184,9 @@ local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole:
 		elseif resend ~= nil then "Cancel the edit"
 		else "Edit this message"
 	local act = "rewind-edit=" .. tostring(agent.pane) .. ":" .. string.format("%.3f", started or 0)
-	return U.ibutton("edit", "pen", label, act, "ar-qbtn" .. (if going then " is-flying" elseif resend ~= nil then " is-on" else ""))
+	local pen = U.keep_tap(U.ibutton("edit", "pen", label, act, "ar-qbtn" .. (if going then " is-flying" elseif resend ~= nil then " is-on" else "")), act)
+	pen.p.actions = { click = "none" }
+	return pen
 end
 
 -- A rewind made in omp's own pane (lib/rewound.luau; the card's field shows

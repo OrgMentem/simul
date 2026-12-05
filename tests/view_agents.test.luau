@@ -2152,7 +2152,7 @@ end
 
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
-	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true, ["search-toggle"] = true, ["search-clear"] = true }
+	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true, ["search-toggle"] = true, ["search-clear"] = true, none = true }
 	local PANE = { card = true, head = true, jump = true, dismiss = true, snooze = true, wake = true, unpark = true, reply = true, send = true, clear = true, ["sheet-interrupt"] = true, ["sheet-close"] = true, ["git-agent"] = true, ["files-agent"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)

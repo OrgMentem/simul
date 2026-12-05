@@ -97,7 +97,6 @@ nav:
       - Marks and quick replies: guide/reply-actions.md
       - Answer a dialog: guide/dialogs.md
       - New agent: guide/new-agent.md
-      - Cold agents and compaction: guide/cold-returns.md
       - Phone: guide/phone.md
       - Settings: guide/settings.md
   - Integrations:
@@ -116,7 +115,7 @@ nav:
   - How it decides:
       - Why an agent needs you: decides/index.md
       - How the queue is ordered: decides/queue.md
-      - The prompt cache: concepts/prompt-cache.md
+      - The prompt cache and cold returns: decides/prompt-cache.md
   - Reference:
       - Simul keys: reference/keys.md
       - Palette commands: reference/palette.md

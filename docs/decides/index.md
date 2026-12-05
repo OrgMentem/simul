@@ -1,7 +1,7 @@
 # Why an agent needs you
 
-Read the reason on a **Needs you** card to see what the agent needs
-or how its turn ended. The reason helps set the [queue order](queue.md).
+Simul gives each **Needs you** card a reason: what the agent needs or how
+its turn ended. The reason helps set the [queue order](queue.md).
 For finished turns, Simul uses the requests it finds to
 [mark the reply](../guide/reply-actions.md#marks-on-a-reply) and choose
 [quick replies](../guide/reply-actions.md#quick-replies).
@@ -12,8 +12,7 @@ For finished turns, Simul uses the requests it finds to
 
 ## Which reason appears?
 
-Use the reason on the card to find the matching condition. The table
-shows the usual order when more than one condition applies. For agents
+When more than one condition applies, this is the usual order. For agents
 that wait for or report to another agent, see [Which lane?](queue.md#which-lane).
 
 | Order | Condition | What you see |
@@ -22,18 +21,20 @@ that wait for or report to another agent, see [Which lane?](queue.md#which-lane)
 | 2 | Tern says the agent needs input. | **dialog** for an open [omp question](../guide/dialogs.md), or **waiting** for other input. |
 | 3 | The turn failed. | **failed**. |
 | 4 | The receiver did not start on a message or finished without sending the expected reply. | **not started** or **unanswered**. |
-| 5 | The agent marked a to-do as blocked and gave a reason. | **blocked**, with the reason. |
+| 5 | The agent marked a to-do as blocked and gave a reason. | **blocked**, with the first non-empty reason. |
 | 6 | The classifier or the phrase rules found a reason in the finished turn. | A reason from one of the sections below. |
 | 7 | Simul has no more specific reason for the finished turn. | **finished**. |
 
+Simul can use a finished turn's reason only if the turn's reply timestamp
+is no more than 60 seconds before the agent entered its current state.
+
 ## What the classifier reads
 
-*Needs omp.*
-
-Look in [**Settings → Replies → Classifier model**](../guide/settings.md#classifier)
-to see which omp role or model Simul uses. The classifier looks for requests
-in the text the agent writes during the turn. The message that began the
-turn gives it context. See [Privacy](../reference/privacy.md#finished-turn-classifier)
+With omp, the classifier looks for requests in up to the last 20,000
+characters of visible agent text that Simul has for the turn. If Simul has
+only the feed because the transcript has not reached the final reply,
+it reads only the ends of replies. The opening message gives it context
+separately. See [Privacy](../reference/privacy.md#finished-turn-classifier)
 for what omp sends.
 
 If a [worker's lead](../guide/crews.md) takes the reply to the message
@@ -44,19 +45,17 @@ If the worker sends no reply, Simul can still ask the model.
 --8<-- "docs/assets/diagrams/classifier.svg"
 </div>
 
-On the open card, a label explains what prompted a later reply. Select
-the chevron below a folded earlier reply to expand it. If the final reply
-says **The rest is in the pane**, open the pane to read the rest.
+A label on a later reply names what prompted it. The chevron expands a
+folded earlier reply so you can read it before [replying](../guide/replying.md).
+See [Open a card](../guide/agents-view.md#open-a-card) for replies that need
+the pane.
 
 ## What changes on the card
 
-*Needs omp.*
-
-Read the card's reason to see what the classifier found. The card can show
-**decide**, **tell**, **sign in** or **do**. The diagram groups these labels
-as **asks**. Simul looks for a decision first, then information, a sign-in
-or a step. If two requests have the same type, Simul uses the one the
-agent gives first. The header can quote that request.
+With omp, Simul uses the requests that the classifier returns. It gives
+priority to **decide**, then **tell**, **sign in**, and **do**, in that order.
+The diagram groups them as **asks**. Among requests of the same type, the
+first one wins. The header can quote it.
 
 Simul keeps up to six requests. It uses their order in the reply when it
 can find their words. An offer can count as a request for permission even
@@ -76,45 +75,44 @@ appear in a turn that Simul labels **done**.
 
 ## When the card says “by rules”
 
-*Needs omp.*
+With omp, **by rules** in the reason's tooltip means Simul uses phrase
+rules instead of a classifier result. The rules can miss a question or
+pick the wrong one. They do not add request marks.
 
-Check the reason's tooltip for **by rules**. This means Simul uses the
-agent's words to guess the reason. You see no request marks.
-The rules can miss a question or pick the wrong one.
+Simul uses the rules when the classifier cannot give a usable answer or
+when [**Settings › Replies › Classifier model**](../guide/settings.md#classifier)
+is **Off**.
 
-Simul uses the rules if the classifier cannot give a usable answer.
-To use the rules without asking a model, choose **Off** under
-[**Settings → Replies → Classifier model**](../guide/settings.md#classifier).
-
-The table gives examples from the sentences Simul checks. The first
-matching row sets the reason.
+Simul checks the rows in order and stops at the first match. It checks
+only some sentences and matches phrases without regard to case.
 
 | Example match | Reason |
 | --- | --- |
-| A sentence ends with `?`, starts with “which” or contains “do you want”, “should I” or “shall I”. | **asks** |
-| A sentence says the agent sent work to another agent and still waits for an answer or result. | **awaits** |
-| A sentence contains “let me know”, “if you want”, “if you agree”, “I can start” or “for you to review”. | **offers** |
-| The rules find no matching phrase. | **done** |
+| A sentence ends with `?`, starts with the word “which” or contains “do you want”, “should I” or “shall I”. Simul uses the latest match. | **asks** |
+| A sentence contains “handed”, “sent” or “delegated”; “wait” or “await”; and “reply”, “answer” or “result”. It cannot contain “not wait”, “not await”, “without wait”, “without await”, “don't wait” or “won't wait”. Simul uses the earliest eligible match. | **awaits** |
+| A sentence contains “let me know”, “if you want”, “if you agree”, “I can start” or “for you to review”. Simul uses the latest match. | **offers** |
+| Nothing matches. | **done** |
 
 Sending work alone does not make the rules show **awaits**. For a message
 whose reply Simul does not track, a reminder or rule check leaves the wait
-open. The same [events that end a classifier wait](#what-changes-on-the-card)
-can end this wait. Even a message from a different agent can end it.
+open. After any of the [events that can end a classifier wait](#what-changes-on-the-card),
+the wait rule checks only replies from the latest such event onwards. Even
+a message from a different agent can end the wait.
 
 ## Reports that leave by themselves
 
-*Needs omp.*
+With omp, [**Auto-dismiss reports (experimental)**](../guide/settings.md#classifier)
+can move a finished report to **Idle**. The **Auto** tooltip gives the reason.
+Tern keeps its alert, and a change in the agent's state can return the card
+to **Needs you**. The classifier can mistake a request for a report. See
+[Open a card](../guide/agents-view.md#open-a-card) for manual dismissal.
 
-**Auto** on an **Idle** card means Simul dismissed the report. Its tooltip
-explains why. Tern keeps its own alert. The card can return to **Needs you**
-when the agent's state changes.
+Simul dismisses a report only if all these conditions hold:
 
-To let Simul dismiss reports, turn on
-[**Auto-dismiss reports (experimental)**](../guide/settings.md#classifier)
-in **Settings → Replies**. The classifier can mistake a request for a report.
-To dismiss a report yourself, see [Open a card](../guide/agents-view.md#open-a-card).
-
-Simul must see the agent working and get a **done** reason from the
-classifier for that same turn. The phrase rules cannot dismiss a card.
-An older report, a failure, a wait for input or an unanswered message
-does not qualify.
+- The agent moves from working to idle, and Simul saw it working.
+- The agent needs you only because the turn finished. A restart, an undrawn
+  pane, a failure, a wait for input or an unanswered message does not qualify.
+- The classifier marks that same turn **done**. The reply timestamp must be
+  at least 1 second after the timestamp at which Simul first saw the agent
+  working. An older report or a **done** reason from the phrase rules cannot
+  dismiss the card.

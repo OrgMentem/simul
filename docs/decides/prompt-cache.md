@@ -1,0 +1,209 @@
+# The prompt cache and cold returns
+
+A model provider keeps the input a model has already read, the system prompt,
+tools and conversation, in a prompt cache. While the cache is warm, the next
+call reads that context at the cache-read rate, a fraction of the input price.
+Once it goes cold, the next call writes the whole context again, often the
+largest cost of a turn on a long session. Simul tracks when each agent's cache
+expires and puts expiring agents first in [the queue](queue.md). With omp,
+Simul also prices what a reply to a cold agent could carry, keeping,
+shortening or restoring the context, and recommends one.
+
+## How long the cache lasts
+
+The [cache line](../guide/agents-view.md#cache-line-how-much-time-remains)
+shows the share of the lifetime left, and the
+[bar item](../guide/bar-and-hotkey.md) and [widget](../guide/widget.md) show
+the same states:
+
+- **Warm:** more than a quarter of the lifetime remains.
+- **Expiring:** the cache is in its last quarter.
+- **Cold:** the deadline has passed, or the model cannot reuse its input.
+- **Unknown:** Simul lacks the lifetime or the time of the last cache use.
+
+The lifetime is the latest one omp reports for the provider; a turn that
+reports both five minutes and an hour counts as five minutes. Without a
+report, Simul estimates:
+
+- Anthropic: 5 minutes.
+- OpenAI: 30 minutes for GPT-5.6 and later, 5 minutes for other or
+  unrecognised models.
+- Google: 3 minutes.
+- OpenRouter: the provider named in the model, so `openai/gpt-5.6-sol` uses
+  the OpenAI estimate.
+- Other providers: unknown.
+
+The clock restarts at the start of each request that reads or writes the
+cache, a successful background refresh included. A failed refresh does not
+extend the deadline, and a confirmed miss without a write makes the cache
+cold. A non-omp agent with no linked transcript counts from when it stops or
+waits; an omp agent Simul cannot match to its transcript shows **Unknown**.
+
+## Idle compaction
+
+omp can compact an idle agent before its cache expires: a server-side summary
+replaces the conversation, so the next reply writes a small context instead of
+a large one. omp compacts only an agent that is at or above the token
+threshold, does not wait for an answer and does not use OpenAI Codex's own
+endpoint. With a one-hour cache it compacts about six minutes before expiry;
+with a shorter cache it uses the delay you set. If the cache expires first,
+nothing compacts.
+
+Idle compaction is off by default; the threshold defaults to 200,000 tokens
+and the delay to 300 seconds. Running agents pick up a change made in omp's
+`/settings` › **Context** › **Idle Compaction** or from a shell:
+
+```sh
+omp config set compaction.idleEnabled true
+omp config set compaction.idleThresholdTokens 200000
+omp config set compaction.idleTimeoutSeconds 300
+```
+
+[**Settings › Replies › Idle compaction**](../guide/settings.md#cold-cache)
+shows what Simul last read from omp; a dash means omp has not reported it yet.
+
+Idle compaction keeps the old context. Until you send, omp can undo its latest
+idle summary, and the original conversation keeps its own cache deadline, so a
+reply can still use the full context at the cache-read price. The cache line
+shows that window as a dashed stretch after the planned compaction.
+
+![The cache line with a mark at the planned compaction time](../assets/screenshots/idle-compact-wide-dark.png)
+
+The context note above the reply field tracks the same events:
+
+| Note | Meaning |
+| --- | --- |
+| `compacts in 9m` | omp plans to compact in nine minutes. The countdown appears in the cache's last quarter. |
+| `compaction due` | omp has reached the planned time. A draft in omp's own editor can delay compaction. |
+| `compacted 420K→37K · full context 5m` | omp shortened the context to 37K tokens; the full context stays cached for about five more minutes. |
+| `summary 420K→37K` | The full context's cache has expired too, so the next send pays for input again. |
+
+![A context note that shows how much cache time remains after compaction](../assets/screenshots/idle-compacted-wide-light.png)
+
+A manual `/compact`, or a compaction at the context limit, cannot be undone:
+the cache line disappears and the next reply uses the summary.
+
+### Snooze before compaction
+
+A [snoozed card](../reference/menus.md#change-an-agents-state) whose wake time
+falls after the planned compaction wakes before it instead, so you can still
+reply on the full context. With a one-hour cache, a compaction icon beside `7`
+means the card wakes seven minutes before expiry. After that wake time the
+card no longer offers **Snooze**.
+
+## What each choice costs
+
+Prices come from omp's model catalogue, for the model the reply will run on.
+A cache miss costs the input rate on OpenAI and on models without a positive
+write rate, twice the input rate for a one-hour Anthropic write, and the
+cache-write rate otherwise. Above a model's long-context threshold the
+long-context rates apply. A model with no input price shows tokens instead of
+dollars.
+
+| Choice | Context and first send |
+| --- | --- |
+| **Keep the summary** | A miss on the summary. |
+| **Full context (cached)** | A read of the original context, on the same model with at least 30 seconds of cache left. |
+| **Full context** | A miss on the original context. |
+| **Snapcompact** | A miss on ≈50%. Restores the original if needed, then shortens it without a model call; if snapcompact refuses after a restore, Simul tries `/shake`. |
+| **Shake** | A miss on ≈92%. Cuts tool results and large blocks without a model call. |
+| **Compact** | A summary call at the full input rate, then a miss on ≈12%. |
+| **Hand off** | As **Compact**, with a handoff summary and a miss on ≈6%. |
+
+**Shake**, **Compact** and **Hand off** appear only when there is no summary.
+The percentages are medians, and a choice that would not fit the model's
+window is disabled. A smaller context also costs less on every later cache
+read.
+
+The **Role** step prices omp's role cycle, `(current)` first, and leaves out
+models missing from the catalogue. A role switch prices every choice as a
+miss, even on the same model, and the agent stays on the new role.
+
+## How Simul recommends
+
+<div class="simul-diagram-wrap">
+--8<-- "docs/assets/diagrams/cold.svg"
+</div>
+
+### While the full context is cached
+
+The recommendation needs no model call and no draft:
+
+- At 70% or more of the model's window, the summary wins, to leave room. At
+  69%, cost decides.
+- Cost compares the first send with later cache reads. When the summary never
+  recovers its extra cost, or the last task took fewer calls than the
+  break-even, cached full context wins.
+- Otherwise the summary wins, and Simul shows when it pays off.
+
+### After the cache expires
+
+Restoring is on the table only with a draft and an original context under
+450K tokens. Simul checks in this order:
+
+1. A judge model estimates the probability that your message needs a decision
+   or plan the summary left out. At 0.40 or higher, **Snapcompact** wins.
+2. Simul counts what share of identifiers from the last 20 user and assistant
+   messages the summary keeps: names, paths, hashes, issue numbers. Below 30%
+   cover, **Snapcompact** wins for a draft of 40 characters or more, unless
+   the draft is a status question or a go-ahead such as `yes`, `ship` or
+   `continue`.
+3. Otherwise the summary wins; for a status question, the reason says that the
+   summary covers it.
+
+The judge is omp's global `judge` role, or `typesafe/jev-1.14` through
+OpenRouter when no global selector is set. With no verdict in eight seconds,
+the identifier check decides alone. Uncached full context is never
+recommended. [Privacy](../reference/privacy.md#cold-return-recommendations)
+lists what the judge receives.
+
+### When Simul asks
+
+For an idle agent with a summary and no plan,
+[**Settings › Replies › Ask about the summary**](../guide/settings.md#cold-cache)
+decides whether a send asks first:
+
+- **Always** opens **Review** with the recommendation selected.
+- **When unsure** asks when the judge gave no verdict, when its probability is
+  from 0.35 up to but not including 0.45, or when cached full context is
+  recommended; otherwise it follows the recommendation.
+- **Never** follows the recommendation.
+
+A model or role change while the judge runs makes every mode ask. The reply
+icon shows a recommendation followed without asking, and **Always follow the
+recommendation** accepts it and sets **Never**.
+
+## Plan before you send
+
+A context note such as `summary 420K→37K` opens the drawer, so you can decide
+before you write, while the agent is idle and omp can still undo its summary.
+**Context** appears while at least 30 seconds of full cache remain, **Role**
+when Simul can price alternatives; **Method** marks the recommendation and can
+label the summary **Cheapest** or **Most room**, and **Review** compares room
+and cost.
+
+![The drawer for choosing what context a reply uses](../assets/screenshots/cold-drawer-wide-dark.png)
+
+**Done** saves a plan such as `on send: snapcompact · smol`, and the next send
+applies it without asking. A new summary or a reload clears it. If a switch or
+restore fails, the send stops, the draft stays and the card says why.
+
+When a send waits on the choice, `⏎` in the reply field accepts the
+recommendation; **Cancel**, `esc`, a draft edit or another selection of the
+note cancels the send and keeps the draft. Outside the field, `↑` `↓` move
+between rows, `←` `→` between steps, and `⏎` or a row number picks and moves
+on; in **Review**, `⏎` saves or sends.
+
+## Cold agents without a summary
+
+An omp agent whose cache expired without idle compaction can show a cold
+warning such as `cold 410K`. It appears only when some choice saves at least
+20% against sending as is, and sending as is costs at least the
+[**Cold cache warning**](../guide/settings.md#cold-cache) amount; **Off**
+turns warnings off. For a model with no price, the warning starts at 100K
+tokens.
+
+The warning's panel acts at once, without waiting for a reply. Choosing
+another role switches first; **Switch only** skips compaction.
+[Known limits](../reference/limits.md#cache-compaction-and-cold-returns)
+covers how far to trust prices and fit estimates.

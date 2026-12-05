@@ -67,7 +67,7 @@ RULES = [
     dict(covers=[("Discovery", "repository cards")], labels=True,
          pattern=r"\brepository cards (?:setting|switch|toggle)\b"
                  r"|\b(?:setting|switch|toggle):?\s+repository cards\b"
-                 r"|\bSettings\s*→(?:[^→]*→)*\s*repository cards\b"
+                 r"|\bSettings\s*[→›](?:[^→›]*[→›])*\s*repository cards\b"
                  r"|^\|\s*repository cards\s*\|\s*(?:on|off)\s*\|"),
     dict(covers=[("Discovery", "repository cards")], suffix=".luau", pattern=r"^repository cards$"),
     dict(covers=[("Repository card", "repo card")], pattern=r"\brepo cards?\b"),

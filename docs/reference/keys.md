@@ -1,7 +1,7 @@
 # Simul keys
 
 Press `?` to open **Keys** and see which keys work in Simul.
-For the `?` hint, see [**Settings → Display → Key hints**](../guide/settings.md#keys).
+For the `?` hint, see [**Settings › Display › Key hints**](../guide/settings.md#keys).
 An uppercase letter means Shift plus that letter.
 
 An open sheet or project page gets the keys first. The [spheres panel](../guide/spheres-and-focus.md#choose-spheres-in-this-window) takes keys before Find. Then the editor with focus gets the keys.
@@ -215,8 +215,8 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 <!-- keys:end -->
 
 Shift-Return adds a line. Command-Return sends.
-To change what Return does on its own, see [**Settings → Replies**](../guide/settings.md#replies).
+To change what Return does on its own, see [**Settings › Replies**](../guide/settings.md#replies).
 
 For an agent in a closed window, use the [row controls](troubleshooting.md#an-agent-is-in-a-closed-window).
 
-For the cold-return drawer, see [Use the keys](../guide/cold-returns.md#use-the-keys).
+For the cold-return drawer, see [Plan before you send](../decides/prompt-cache.md#plan-before-you-send).

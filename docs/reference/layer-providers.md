@@ -83,5 +83,5 @@ jq -n '{ simul_layer: 1, label: "CI", icon: "flag",
 mv "$d/.ci.tmp" "$d/ci.json"
 ```
 
-See [Settings → Projects → Spheres](../guide/settings.md#spheres) to choose repositories to show as projects.
+See [Settings › Projects › Spheres](../guide/settings.md#spheres) to choose repositories to show as projects.
 Providers add facts to Projects. They cannot add entries to the [Needs you queue](../decides/queue.md).

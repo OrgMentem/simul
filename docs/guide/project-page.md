@@ -1,30 +1,28 @@
 # The project page
 
-Select a project's name or mark in [Projects](projects-view.md) to open its
-page. Use the page to change how you recognise the project, choose its primary
-folder, or check what a new agent loads. Select the back arrow or press `esc`
-to return to Projects.
+A project's page sets its name and mark in [Projects](projects-view.md).
+When Simul knows the project's folders, the page lets you set the primary
+folder for **New agent**. With omp, it checks that folder and measures what
+a new agent loads there. **Commands** uses the folder of the card instead.
+See [Project page keys](../reference/keys.md#project-page).
 
 ## Change the name or mark
 
-Select the mark or the pencil to edit the project's appearance. You can
-also press `e`.
+The name and mark save together with `⏎`. **Use folder name** or an empty
+name uses the folder name. The mark can use:
 
-1. Enter a display name. To use the folder name, clear the field or choose **Use folder name**.
-2. Choose the type of mark. The preview shows your choice.
-    - **Initial** shows the first letter or digit of the name in the colour you choose.
-    - **Icon** shows the symbol and colour you choose.
-    - **File** uses a PNG from the host computer. Enter its path or select an image you already use. Use a file of at most 256 KiB. Simul does not accept symbolic links.
-3. Select the check mark or press `⏎` to save the name and mark together.
+- **Initial:** the first letter or digit of the name in your chosen colour.
+- **Icon:** your chosen symbol and colour.
+- **File:** a PNG of at most 256 KiB from the host computer. You can enter
+  its path or reuse an image. Simul does not accept symbolic links.
 
-Simul keeps your draft if it cannot save. Select the cross or press `esc`
-to discard it. If the draft has no changes, the back arrow closes both
-the editor and the project page. Switching mark types keeps your colour
-and PNG path.
+Switching mark types keeps your colour and PNG path. Simul keeps the draft
+if it cannot save. `esc` discards the draft. With no changes, the back arrow
+closes both the editor and the project page.
 
-Projects and [New agent](new-agent.md) show the saved name and mark.
-[Find](find-sessions.md) accepts both the display name and the folder name.
-The folder and the Tern session keep their names.
+[New agent](new-agent.md) and Projects use the saved name and mark.
+[Find](find-sessions.md) matches the display name and the folder name.
+Neither the folder nor the Tern session changes name.
 
 ![The project page with the display name and mark editor open](../assets/screenshots/page-display-name.png)
 
@@ -32,184 +30,154 @@ The folder and the Tern session keep their names.
 
 ### Pin the project or change its primary folder
 
-Turn on **Pin to the top** under **In Simul** to put the project before
-other projects in its list. Under **Folders**, choose **Make primary**
-beside a folder to open new agents there from the project card or page.
-The chosen folder shows **Primary**.
-
-The page's **Commands** section uses the folder of the project card. See
-[Run commands](run-commands.md#manage-the-command-list) to manage that list.
+**Pin to the top** under **In Simul** puts the project before others in its
+list. **Make primary** sets where new agents from the card or page start.
+The card's own folder still supplies the [command list](run-commands.md#manage-the-command-list).
 
 ### Checks
 
-*Needs omp.*
+With omp, **Checks** reports problems in the primary folder:
 
-Read **Checks** for problems in the primary folder and the actions that
-can help. Choose **Show N passing** to see the checks that passed.
+- A context file does not load: **Open** reads it, and **Fix with agent**
+  drafts a message.
+- A loaded context file exceeds 4,000 tokens or 20% of the start:
+  **Tighten with agent** drafts a message.
+- The start exceeds your [start budget](settings.md#start-budget):
+  **Tighten with agent** drafts a message, and **Change the budget** opens
+  Settings.
 
-- If a context file does not load, choose **Open** to read it or **Fix with agent** to draft a message.
-- If a loaded context file exceeds 4,000 tokens or 20% of the start, choose **Tighten with agent** to draft a message.
-- If the start exceeds your [start budget](settings.md#start-budget), choose **Tighten with agent** to draft a message or **Change the budget** to open Settings.
+Review drafts in [New agent](new-agent.md) before sending them. If Simul
+cannot read what omp loads, refresh **The start of a new agent**.
 
-Review any draft in [New agent](new-agent.md) before you send it. If Simul
-cannot read what omp loads, use the refresh control under **The start of
-a new agent**.
-
-Some leftover Git worktrees and confirmed task clones also offer removal:
-
-1. Choose **Remove NAME** for the folder you want to remove. The button shows **Remove NAME? tap again**.
-2. Select that button again to remove the same folder. If the folder leaves the list, Simul clears the confirmation.
-
-Simul does not offer this action for worktrees that another system
-manages. It refuses to remove a task clone that holds uncommitted
-changes, a stash or a commit that no remote holds.
+The Git worktree check offers up to three removal actions in total for
+leftover worktrees and confirmed task clones. Worktrees that another system
+manages have their own checks, without a removal action. Simul refuses to
+remove a task clone with uncommitted changes, a stash or a commit that no
+remote holds. A second tap confirms removal of that folder only. If the
+folder leaves the list, Simul clears its confirmation.
 
 #### Move a project folder
 
-In **Checks**, look for **Its folder is outside the projects folder of {sphere}**.
-This check appears when you place a project by hand in a sphere but its folder
-is outside that sphere's projects folder. The destination keeps the folder name.
+With omp, **Checks** offers a move when you place a project by hand in a
+sphere but its folder is outside that sphere's projects folder. The move
+keeps the folder name. An existing destination blocks the move, as does an
+agent that needs an answer. Answer the agent first.
 
-1. Choose **Move folder to …** to open the preview. If an agent is working,
-   choose **Move folder when it finishes** or **Move folder when they finish**.
-   If an agent needs an answer, answer first. Simul also blocks the folder move
-   if the destination already exists.
-2. Check the source and destination in **Move {project}**. Wait for the
-   checks under **Simul changes** and **You change after** to finish.
-3. Choose **Move**, **Stop N and move** or **Wait and move**.
-   Choose **Cancel** to leave without moving the folder.
-
-**Move folder with agent** opens a draft in **New agent** in the sphere's
-projects folder, outside the folder you want to move. Review the draft
-before you send it. The draft asks the agent to review the move and wait
-for your approval.
+**Wait and move** lets working agents finish first. **Stop N and move**
+stops agents that are ready to move, so their sessions can resume at the
+new path. **Cancel** leaves the folder in place. **Move folder with agent**
+drafts a request in **New agent** outside the folder to move, in the
+sphere's projects folder. The draft asks the agent to review the move
+and wait for your approval.
 
 ##### Read the preview
 
-Check the sync warning first if one appears. It shows what other devices
-receive when the folder enters a synced folder, or which copies they remove
-when it leaves. If the folder moves between two different synced folders,
-Simul shows both effects.
+The sync warning shows what copies other devices receive when the folder
+enters a synced folder, and what copies they remove when it leaves. A move
+between two different synced folders shows both effects.
 
-The agent chips show which agents the move affects. Each chip shows the
-extra cost of the next turn if Simul can estimate it. Select the ⓘ beside
-the chips to see what happens to the agents. Their jobs stop, but each
-agent resumes its session in its pane at the new path. It keeps its
-subfolder if it has one.
+Agent chips identify the affected agents and show the extra cost of the
+next turn when Simul can estimate it. Their jobs stop, but each agent
+resumes its session in its pane at the new path and keeps its subfolder.
+A run in the folder blocks the move until you stop it. Restart the run
+in the folder that **You change after** names.
 
-A run in the folder blocks the folder move. Choose **Stop** in its row
-under **You change after**. After the folder move, start the run again
-in the folder that the row names.
+A provider can hold the move. The sheet names the provider and the reason.
+Clear the cause before you try again. If a provider refuses just before
+the move, Simul stops the move and resumes the agents at the old path. A
+provider that **did not answer** does not block the move; check its files.
 
-A provider can also hold the folder move. The sheet shows the provider
-and the reason. Clear the cause before you try again.
-If a provider refuses just before the folder moves, Simul stops and
-resumes the agents at the old path.
+**Simul changes** covers **omp history**, `spheres.json` and files that
+[layer providers](../reference/layer-providers.md) update. It also shows
+provider holds on runs and the paths behind link, worktree and remote counts.
 
-**Simul changes** lists **omp history**, `spheres.json` and the files that
-[layer providers](../reference/layer-providers.md) update. A provider that
-holds its runs shows that hold here. Select a link, worktree or remote count
-to see its paths.
+**You change after** gives the work that remains and why. The list includes
+settings and manifests inside the folder. Files that name the old path have
+a line count. If more than five files name it, the list starts folded
+behind a selectable count. The separate count for files inside the folder
+shows up to 50 other files, such as notes and logs. Simul leaves these files
+alone. Update any listed chezmoi sources
+before `chezmoi apply`, so they do not restore the old path.
 
-**You change after** lists the steps you need to take and why. Files that
-name the old path show a line count. If there are more than five files,
-select the file count to see the list.
+**Where Simul searched** covers `~/.config`, `~/Library/LaunchAgents`,
+Syncthing and Obsidian settings, the chezmoi source folder, `~/.omp/agent`,
+`~/bin`, your dotfiles and crontab, and known projects' manifests, remotes
+and links. The project folder comes last because its files move with it.
+Each place gets an equal share of the 3-second budget. **Search longer**
+after **Not searched in time** gives one search a 15-second budget.
 
-Simul lists settings and manifest files inside the folder with the other
-files to review. Select the separate count of files inside the folder
-to see up to 50 other files, such as notes and logs. Simul leaves these
-files as they are.
-
-- If the sheet says a provider **did not answer**, check the files that
-  the provider manages. The folder move can still go ahead.
-- Update the chezmoi sources in this list before you run `chezmoi apply`.
-  An unchanged source can put the old path back.
-- If the sheet shows **Not searched in time**, choose **Search longer**
-  for one search with a 15-second budget.
-
-When the sheet shows a gap in the search, select the ⓘ beside
-**You change after** to open **Where Simul searched**. Simul checks
-`~/.config`, `~/Library/LaunchAgents`, Syncthing and Obsidian settings,
-the chezmoi source folder, `~/.omp/agent`, `~/bin`, your dotfiles, your
-crontab, and known projects' manifests, remotes and links. It checks the
-project folder last, because its files move with it. Each place gets an
-equal share of the 3 seconds that the search can take, so a large folder
-cannot use up the time of the others. It skips history, logs, databases,
-session stores, caches, backups, binary files, inactive app releases and
-generated files such as builds and environments. If Simul cannot read a
-file or finish a folder, the sheet names it. Files elsewhere can still
-name the old path.
+The search skips history, logs, databases, session stores, caches, backups,
+binary files, inactive app releases and generated files such as builds and
+environments. The sheet names unreadable files and unfinished folders.
+Files elsewhere can still name the old path.
 
 ##### While Simul waits
 
-After you choose **Wait and move**, the check shows the destination
-and the agents that still need to finish. Choose **Cancel** to stop waiting.
-Simul checks the plan again before it acts. If the plan changes, Simul
-does not move the folder under the old plan. Review the sheet again if it opens.
+**Wait and move** shows the destination and the agents still working.
+**Cancel** ends the wait. Simul checks the approved plan again before it
+acts. It asks you to review the new plan if:
+
+- The plan changes, including a change in agent state. An agent that Simul
+  waits for can become idle without another review. If one recheck finds it
+  idle and a later one finds it working, Simul asks for review. A turn
+  between rechecks can go unseen.
+- An estimate changes units, or its non-numeric value changes.
+- A price changes by more than the larger of 10% of the approved price and
+  $0.10. `cold` counts as $0, so a change from `cold` to `$0.05` alone does
+  not require review. A token count uses the larger of 10% of the approved
+  count and 1,000 tokens.
 
 ##### Check the new folder
 
-Look for the new path under **Folders** and review **Checks** for work
-that still needs attention:
+**Folders** shows the new path. **Checks** tracks work that remains:
 
-- For a change that failed, choose **Retry** to try that change only.
-  Choose **Fix with agent** to open a draft instead.
-- If a provider cannot change a file, the check names the file and gives
-  the reason. Choose **Retry** to try that file again.
-- If a provider cannot release its hold, choose **Retry** in its check
-  to try the release again.
-- For a step under **You change after** or files that still name the old path,
-  choose **Fix with agent** to open a draft. Choose **Mark done** after
-  you finish the work yourself. A check also passes if Simul finds that
-  the work no longer applies.
-- If **Simul could not verify the folder move** appears, read both paths
-  and the location of `.project-move-incomplete.json` in the check.
-  Inspect the folders, the marker if present, and the omp sessions before
-  you take any action. Do not retry the folder move or delete the marker.
-  Simul does not resume the agents or make further changes in this case.
+- **Retry** tries only the failed change, file update or release of a
+  provider hold. For a failed file update, the check names the file and
+  gives the reason.
+- **Fix with agent** drafts a message for a failed change or work you need
+  to do, including files that still name the old path. **Mark done** clears
+  manual work you finish. A check also passes if it no longer applies.
+- If **Simul could not verify the folder move** appears, inspect both
+  paths, the `.project-move-incomplete.json` marker if present, and the omp
+  sessions before any action. The check gives the marker's location. Do
+  not retry the move or delete the marker. Simul does not resume agents or
+  make further changes in this case.
 
-The next prompt you send from each resumed agent's card begins with
+The next prompt from each resumed agent's card begins with
 `Note: this project's folder moved from {old path} to {new path}.`
-Simul adds the note once. It does not add the note to dialog answers
-or slash commands. See [Folder move limits](../reference/limits.md#folder-moves).
+Simul adds it once, not to dialog answers or slash commands.
+See [Folder move limits](../reference/limits.md#folder-moves).
 
 ### The start of a new agent
 
-*Needs omp.*
-
-Read **The start of a new agent** to see how many tokens omp loads before
-the first message in the primary folder. Simul can show how much of the
-model's context window those tokens use, and the five largest items.
-The breakdown estimates the share of the prompt, skills, tools, context
-files and other items. **What changed** compares earlier readings.
-Select the refresh control to get a current reading.
+With omp, **The start of a new agent** counts tokens loaded in the primary
+folder before the first message. It can show the share of the model's context
+window in use and the five largest items. The breakdown estimates the share
+of the prompt, skills, tools, context files and other items. **What changed**
+compares readings. A refresh gets a current reading.
 
 ### In omp
 
-*Needs omp.*
-
-Choose **Open** beside `/extensions`, `/context`, `/model` or `/settings`
-to open that omp screen in a new tab in the primary folder.
-
-- On the phone, Simul stays open; select the new tab in Tern's sidebar.
+**Open** beside `/extensions`, `/context`, `/model` or `/settings` opens
+that omp screen in a new tab in the primary folder. On the phone, Simul
+stays open and the new tab appears in Tern's sidebar.
 
 ## Health and Context
 
-*Needs omp.*
+With omp, the [Health and Context layers](project-layers.md#compare-health-and-context)
+compare projects. The layers read each card's folder, which can differ from
+the primary folder that the project page reads.
 
-Use the [Health and Context layers](project-layers.md#compare-health-and-context)
-to compare projects. The layers read each card's folder. The project page
-reads the primary folder, which can differ.
+A **Context** bar estimates what each folder adds to the start:
 
-Read a **Context** bar to see which folders add to the starting context.
-The bar can show these parts:
+- **Every project:** what omp loads in an empty folder.
+- **Folders above:** what parent folders add, such as a sphere's `AGENTS.md`
+  or items from its [bundle](spheres-in-omp.md).
+- **Project:** what the project adds, such as its context files, skills and
+  MCP servers.
 
-- **Every project** estimates what omp loads in an empty folder.
-- **Folders above** estimates what parent folders add, such as a sphere's `AGENTS.md` or items from its [bundle](spheres-in-omp.md).
-- **Project** estimates what the project itself adds, such as its own context files, skills and MCP servers.
-
-These parts are estimates. Simul can count a sphere bundle's skills and
-MCP servers under **Project** when the folder has its own agent
-configuration. A bar that passes the [start budget](settings.md#start-budget)
-line exceeds the budget. When Projects groups the cards by sphere, the
-sphere can show how many tokens the folders above add.
+If the folder has its own agent configuration, Simul can count the sphere
+bundle's skills and MCP servers under **Project**. The bar exceeds the
+[start budget](settings.md#start-budget) when it passes the budget line.
+When Projects groups by sphere, the sphere can show how many tokens the
+folders above add.

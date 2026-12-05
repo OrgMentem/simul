@@ -365,7 +365,46 @@ def quick() -> Diagram:
     return d
 
 
-DIAGRAMS = (overview, classifier, queue, marks, quick)
+def cold() -> Diagram:
+    d = Diagram("cold", 800, 660, "Which context should the reply carry?",
+                "Simul’s recommendation for a reply to an idle agent with a summary.",
+                "While the full context is still cached: keep the summary if the full context fills 70% of the window; "
+                "use the cached full context if the last task was shorter than the summary's break-even; else keep the summary. "
+                "After the cache expires, for contexts under 450K tokens: snapcompact if the judge gives 0.40 or more that the "
+                "message needs lost detail, or if the summary keeps under 30% of recent names and paths for a message of 40 or more "
+                "characters with no status or go-ahead cue; else keep the summary.")
+    d.text(32, 104, "While the full context is still cached", "strong")
+    d.question(32, 118, 420, 38, "Would the full context fill 70% or more of the window?")
+    d.arrow((452, 137), (500, 137))
+    d.tag(476, 137, "yes")
+    d.box(500, 106, 268, 62, "card", "Keep the summary", ["It leaves room for the work."])
+    d.arrow((242, 156), (242, 206))
+    d.tag(242, 181, "no")
+    d.question(32, 206, 420, 38, "Is the last task shorter than the summary’s break-even?")
+    d.arrow((452, 225), (500, 225))
+    d.tag(476, 225, "yes")
+    d.box(500, 194, 268, 62, "step", "Full context (cached)", ["Cheaper for a short follow-up."])
+    d.arrow((242, 244), (242, 290))
+    d.tag(242, 267, "no")
+    d.box(32, 290, 420, 62, "card", "Keep the summary", ["Cheaper per call; it pays back its first send."])
+    d.text(32, 404, "After the cache expires (contexts under 450K tokens)", "strong")
+    d.question(32, 418, 420, 38, "Judge: 0.40 or more that the message needs lost detail?")
+    d.arrow((452, 437), (500, 437))
+    d.tag(476, 437, "yes")
+    d.box(500, 406, 268, 62, "ask", "Snapcompact", ["Restores and shrinks the context."])
+    d.arrow((242, 456), (242, 506))
+    d.tag(242, 481, "no")
+    d.question(32, 506, 420, 38, "Does the summary keep under 30% of recent names?")
+    d.arrow((452, 525), (500, 525))
+    d.tag(476, 525, "yes")
+    d.box(500, 494, 268, 78, "ask", "Snapcompact", ["For a message of 40+ characters", "with no status or go-ahead cue."])
+    d.arrow((242, 544), (242, 594))
+    d.tag(242, 569, "no")
+    d.box(32, 594, 420, 42, "card", "Keep the summary", center=True)
+    return d
+
+
+DIAGRAMS = (overview, classifier, queue, marks, quick, cold)
 
 
 def write_css() -> str:

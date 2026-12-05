@@ -1,0 +1,160 @@
+<svg class="simul-diagram" xmlns="http://www.w3.org/2000/svg" width="800" height="660" viewBox="0 0 800 660" role="img" aria-labelledby="cold-title cold-desc">
+  <title id="cold-title">Which context should the reply carry?</title>
+  <desc id="cold-desc">While the full context is still cached: keep the summary if the full context fills 70% of the window; use the cached full context if the last task was shorter than the summary&#x27;s break-even; else keep the summary. After the cache expires, for contexts under 450K tokens: snapcompact if the judge gives 0.40 or more that the message needs lost detail, or if the summary keeps under 30% of recent names and paths for a message of 40 or more characters with no status or go-ahead cue; else keep the summary.</desc>
+  <defs>
+    <style>
+      .simul-diagram {
+        --canvas: #fbfcfe;
+        --surface: #ffffff;
+        --border: #d7dee9;
+        --text-strong: #1e2a44;
+        --text-body: #33415c;
+        --text-muted: #64748b;
+        --arrow: #56637a;
+        --arrow-muted: #a3adbd;
+        --in-bg: #ffffff;
+        --in-line: #b8c2d3;
+        --in-text: #1e2a44;
+        --sig-bg: #eef2f7;
+        --sig-line: #7b8798;
+        --sig-text: #334155;
+        --cls-bg: #eef0ff;
+        --cls-line: #5b55e0;
+        --cls-text: #312e81;
+        --rule-bg: #fdecef;
+        --rule-line: #c2546a;
+        --rule-text: #7f1d2d;
+        --ask-bg: #fdf3d8;
+        --ask-line: #c08a0b;
+        --ask-text: #6b4e0a;
+        --step-bg: #e3f4f2;
+        --step-line: #13917f;
+        --step-text: #0b4f49;
+        --wait-bg: #f1f3f6;
+        --wait-line: #98a2b3;
+        --wait-text: #4b5563;
+        --queue-bg: #f3ecfd;
+        --queue-line: #8150e6;
+        --queue-text: #4c1d95;
+        --card-bg: #e7f6ed;
+        --card-line: #1f8a4c;
+        --card-text: #14532d;
+      }
+      @media (prefers-color-scheme: dark) {
+        .simul-diagram {
+          --canvas: #12161f;
+          --surface: #1b2230;
+          --border: #2c3647;
+          --text-strong: #eaeef6;
+          --text-body: #c6cfdd;
+          --text-muted: #8b98ac;
+          --arrow: #a3afc4;
+          --arrow-muted: #566177;
+          --in-bg: #1b2230;
+          --in-line: #3f4b61;
+          --in-text: #eaeef6;
+          --sig-bg: #1d2431;
+          --sig-line: #8b98ac;
+          --sig-text: #d5dce8;
+          --cls-bg: #1d2036;
+          --cls-line: #8b8cf8;
+          --cls-text: #c7d2fe;
+          --rule-bg: #351a21;
+          --rule-line: #e27a8c;
+          --rule-text: #f6c9d1;
+          --ask-bg: #322b12;
+          --ask-line: #d9ab35;
+          --ask-text: #f0e0ad;
+          --step-bg: #102e2b;
+          --step-line: #3cc2b3;
+          --step-text: #b6efe8;
+          --wait-bg: #1f2531;
+          --wait-line: #7d889b;
+          --wait-text: #c6cfdd;
+          --queue-bg: #251d39;
+          --queue-line: #a78bfa;
+          --queue-text: #ddd0fe;
+          --card-bg: #15301f;
+          --card-line: #4ade80;
+          --card-text: #bbf7d0;
+        }
+      }
+      .simul-diagram .canvas { fill: var(--canvas); stroke: var(--border); }
+      .simul-diagram text { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; fill: var(--text-body); font-size: 12.5px; }
+      .simul-diagram .title { font-size: 20px; font-weight: 700; fill: var(--text-strong); }
+      .simul-diagram .sub { font-size: 13px; fill: var(--text-muted); }
+      .simul-diagram .h { font-size: 14px; font-weight: 650; }
+      .simul-diagram .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+      .simul-diagram .muted { fill: var(--text-muted); }
+      .simul-diagram .strong { fill: var(--text-strong); font-weight: 600; }
+      .simul-diagram .q > rect { fill: var(--surface); stroke: var(--arrow); stroke-dasharray: 4 3; }
+      .simul-diagram .q > text { fill: var(--text-strong); font-weight: 600; }
+      .simul-diagram .flow { fill: none; stroke: var(--arrow); stroke-width: 1.6; stroke-linejoin: round; }
+      .simul-diagram .flow.dim { stroke: var(--arrow-muted); stroke-dasharray: 5 4; }
+      .simul-diagram .tag > rect { fill: var(--canvas); stroke: var(--border); }
+      .simul-diagram .tag > text { font-size: 11.5px; fill: var(--text-muted); }
+      .simul-diagram .head { fill: var(--arrow); }
+      .simul-diagram .head.dim { fill: var(--arrow-muted); }
+      .simul-diagram .rule { stroke: var(--border); stroke-width: 1; }
+      .simul-diagram .n-in > rect { fill: var(--in-bg); stroke: var(--in-line); }
+      .simul-diagram .n-in > .h { fill: var(--in-text); }
+      .simul-diagram .n-sig > rect { fill: var(--sig-bg); stroke: var(--sig-line); }
+      .simul-diagram .n-sig > .h { fill: var(--sig-text); }
+      .simul-diagram .n-cls > rect { fill: var(--cls-bg); stroke: var(--cls-line); }
+      .simul-diagram .n-cls > .h { fill: var(--cls-text); }
+      .simul-diagram .n-rule > rect { fill: var(--rule-bg); stroke: var(--rule-line); }
+      .simul-diagram .n-rule > .h { fill: var(--rule-text); }
+      .simul-diagram .n-ask > rect { fill: var(--ask-bg); stroke: var(--ask-line); }
+      .simul-diagram .n-ask > .h { fill: var(--ask-text); }
+      .simul-diagram .n-step > rect { fill: var(--step-bg); stroke: var(--step-line); }
+      .simul-diagram .n-step > .h { fill: var(--step-text); }
+      .simul-diagram .n-wait > rect { fill: var(--wait-bg); stroke: var(--wait-line); }
+      .simul-diagram .n-wait > .h { fill: var(--wait-text); }
+      .simul-diagram .n-queue > rect { fill: var(--queue-bg); stroke: var(--queue-line); }
+      .simul-diagram .n-queue > .h { fill: var(--queue-text); }
+      .simul-diagram .n-card > rect { fill: var(--card-bg); stroke: var(--card-line); }
+      .simul-diagram .n-card > .h { fill: var(--card-text); }
+    </style>
+  </defs>
+  <rect class="canvas" x="1" y="1" width="798" height="658" rx="16" stroke-width="1"/>
+  <text class="title" x="32" y="44">Which context should the reply carry?</text>
+  <text class="sub" x="32" y="66">Simul’s recommendation for a reply to an idle agent with a summary.</text>
+  <g>
+    <text x="32" y="104" class="strong">While the full context is still cached</text>
+    <g class="q"><rect x="32" y="118" width="420" height="38" rx="19" stroke-width="1.4"/><text x="242" y="141.5" text-anchor="middle">Would the full context fill 70% or more of the window?</text></g>
+    <path class="flow" d="M 452 137 L 500 137"/>
+    <path class="head" d="M 500.0 137.0 L 491.0 141.5 L 491.0 132.5 Z"/>
+    <g class="tag"><rect x="459.512" y="128" width="32.975" height="18" rx="9"/><text x="476" y="141" text-anchor="middle">yes</text></g>
+    <g class="n-card"><rect x="500" y="106" width="268" height="62" rx="10" stroke-width="1.5"/><text class="h" x="514" y="128">Keep the summary</text><text x="514" y="148">It leaves room for the work.</text></g>
+    <path class="flow" d="M 242 156 L 242 206"/>
+    <path class="head" d="M 242.0 206.0 L 237.5 197.0 L 246.5 197.0 Z"/>
+    <g class="tag"><rect x="228.675" y="172" width="26.65" height="18" rx="9"/><text x="242" y="185" text-anchor="middle">no</text></g>
+    <g class="q"><rect x="32" y="206" width="420" height="38" rx="19" stroke-width="1.4"/><text x="242" y="229.5" text-anchor="middle">Is the last task shorter than the summary’s break-even?</text></g>
+    <path class="flow" d="M 452 225 L 500 225"/>
+    <path class="head" d="M 500.0 225.0 L 491.0 229.5 L 491.0 220.5 Z"/>
+    <g class="tag"><rect x="459.512" y="216" width="32.975" height="18" rx="9"/><text x="476" y="229" text-anchor="middle">yes</text></g>
+    <g class="n-step"><rect x="500" y="194" width="268" height="62" rx="10" stroke-width="1.5"/><text class="h" x="514" y="216">Full context (cached)</text><text x="514" y="236">Cheaper for a short follow-up.</text></g>
+    <path class="flow" d="M 242 244 L 242 290"/>
+    <path class="head" d="M 242.0 290.0 L 237.5 281.0 L 246.5 281.0 Z"/>
+    <g class="tag"><rect x="228.675" y="258" width="26.65" height="18" rx="9"/><text x="242" y="271" text-anchor="middle">no</text></g>
+    <g class="n-card"><rect x="32" y="290" width="420" height="62" rx="10" stroke-width="1.5"/><text class="h" x="46" y="312">Keep the summary</text><text x="46" y="332">Cheaper per call; it pays back its first send.</text></g>
+    <text x="32" y="404" class="strong">After the cache expires (contexts under 450K tokens)</text>
+    <g class="q"><rect x="32" y="418" width="420" height="38" rx="19" stroke-width="1.4"/><text x="242" y="441.5" text-anchor="middle">Judge: 0.40 or more that the message needs lost detail?</text></g>
+    <path class="flow" d="M 452 437 L 500 437"/>
+    <path class="head" d="M 500.0 437.0 L 491.0 441.5 L 491.0 432.5 Z"/>
+    <g class="tag"><rect x="459.512" y="428" width="32.975" height="18" rx="9"/><text x="476" y="441" text-anchor="middle">yes</text></g>
+    <g class="n-ask"><rect x="500" y="406" width="268" height="62" rx="10" stroke-width="1.5"/><text class="h" x="514" y="428">Snapcompact</text><text x="514" y="448">Restores and shrinks the context.</text></g>
+    <path class="flow" d="M 242 456 L 242 506"/>
+    <path class="head" d="M 242.0 506.0 L 237.5 497.0 L 246.5 497.0 Z"/>
+    <g class="tag"><rect x="228.675" y="472" width="26.65" height="18" rx="9"/><text x="242" y="485" text-anchor="middle">no</text></g>
+    <g class="q"><rect x="32" y="506" width="420" height="38" rx="19" stroke-width="1.4"/><text x="242" y="529.5" text-anchor="middle">Does the summary keep under 30% of recent names?</text></g>
+    <path class="flow" d="M 452 525 L 500 525"/>
+    <path class="head" d="M 500.0 525.0 L 491.0 529.5 L 491.0 520.5 Z"/>
+    <g class="tag"><rect x="459.512" y="516" width="32.975" height="18" rx="9"/><text x="476" y="529" text-anchor="middle">yes</text></g>
+    <g class="n-ask"><rect x="500" y="494" width="268" height="78" rx="10" stroke-width="1.5"/><text class="h" x="514" y="516">Snapcompact</text><text x="514" y="536">For a message of 40+ characters</text><text x="514" y="553">with no status or go-ahead cue.</text></g>
+    <path class="flow" d="M 242 544 L 242 594"/>
+    <path class="head" d="M 242.0 594.0 L 237.5 585.0 L 246.5 585.0 Z"/>
+    <g class="tag"><rect x="228.675" y="560" width="26.65" height="18" rx="9"/><text x="242" y="573" text-anchor="middle">no</text></g>
+    <g class="n-card"><rect x="32" y="594" width="420" height="42" rx="10" stroke-width="1.5"/><text class="h" x="242" y="620" text-anchor="middle">Keep the summary</text></g>
+  </g>
+</svg>

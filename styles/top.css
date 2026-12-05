@@ -88,7 +88,8 @@
    its side keeps the row below. */
 @media (max-width: 640px) {
 	.ar-app:not(.has-new-form) > .ar-row { position: relative; z-index: 4; margin-top: -58px; }
-	.ar-app > .ar-body { mask-image: none; }
+	/* The same weight as the 14px fade above, so this one wins (user, 2026-12-05: the iPhone still faded the card's foot while typing). */
+	.ar-app:not(.has-new-form) > .ar-body { mask-image: none; }
 	.ar-app:not(.is-replying):not(.has-page):not(.has-new-form):not(:has(.ar-card .sf-editor.focused)) > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 58px), transparent calc(100% - 34px)); }
 	.sf-region.sf-region .ar-app:not(.is-replying):not(.has-page):not(.has-new-form):not(:has(.ar-card .sf-editor.focused)) .ar-lane .ar-lane-body { padding-bottom: 58px; scroll-padding-bottom: 58px; }
 	.sf-region.sf-region .ar-app:not(.is-replying):not(.has-page):not(.has-new-form):not(:has(.ar-card .sf-editor.focused)) .ar-body .ar-projects { padding-bottom: 82px; scroll-padding-bottom: 82px; }

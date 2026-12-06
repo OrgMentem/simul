@@ -1045,7 +1045,8 @@ export type PromptEnv = { id: string, from_pane: number, from_title: string, exp
 -- Who spawned an omp session and whom it reports to (CONTEXT.md: spawn,
 -- reports to), from the session's newest `tern-radar-lineage` entry (the
 -- `simul_spawn` tool's; omp/FEED.md `lineage`). `parent_session` names the parent by
--- its omp session id, so a parent that resumed in another pane is still found.
+-- its omp session id, so a parent that resumed in another pane is still found,
+-- and so is one that continues it in a new session (Contracts.stands_for).
 export type ReportsTo = "parent" | "user"
 export type Lineage = { parent_session: string, parent_pane: number, reports_to: ReportsTo, spawn_id: string, at: number }
 -- Your leave or join choice for one child session (CONTEXT.md): the newest
@@ -1092,6 +1093,7 @@ export type Agent = {
 	session: number?,
 	program: string?, -- the pane's program; only omp expands its reply shortcuts
 	omp_session: string?, -- the omp session id (the feed's `session_id`)
+	forked_from: { string }?, -- the omp sessions it continues, nearest first (Contracts.read_forked_from)
 	lineage: Lineage?,
 	reports_to: ReportsTo?, -- whom it reports to now (Contracts.reports_to); nil: you, with no lineage
 	cancelled: { string }?, -- the lead's messages your leave cancelled (Links.edge_key), kept after a join
@@ -1451,6 +1453,7 @@ export type TurnFacts = {
 	-- The feed's `session_id` and `lineage`; kept while the feed is away
 	-- (a transcript read carries them over for the same session).
 	omp_session: string?,
+	forked_from: { string }?, -- the feed's `forked_from` (Contracts.read_forked_from)
 	lineage: Lineage?,
 	dialog: Dialog?,
 	reason: Reason?, -- the classifier's (or the phrase rules') reason of `turn`
@@ -2017,6 +2020,36 @@ function Contracts.reports_to(lineage: Lineage?, choice: Report?): (ReportsTo?, 
 	if lineage == nil then return nil, nil end
 	if choice == nil or choice.at < lineage.at then return lineage.reports_to, nil end
 	return choice.reports_to, choice.cancelled
+end
+
+-- The omp sessions a session continues, nearest first, as the feed writes
+-- them (omp/FEED.md `forked_from`), else nil. omp's Edit & resend, Rewind to
+-- here, /branch, /fork and a handoff go on in a new session that names the
+-- old one; /new names none.
+Contracts.FORKED_MAX = 16
+function Contracts.read_forked_from(v: any): { string }?
+	if type(v) ~= "table" then return nil end
+	local out: { string } = {}
+	for i = 1, math.min(#v, Contracts.FORKED_MAX) do
+		if not session_id(v[i]) then return nil end
+		table.insert(out, v[i])
+	end
+	return if #out > 0 then out else nil
+end
+
+-- The agent that stands for omp session `session` among those `ok` takes:
+-- the one that runs it, else the one that continues it most closely
+-- (`forked_from`; on a tie the lower pane), else nil. A lead's edit of its
+-- own prompt moves it to a new session, and its workers still report to it.
+function Contracts.stands_for(agents: { [any]: Agent }, session: string, ok: (Agent) -> boolean): Agent?
+	local best: Agent?, depth = nil, math.huge
+	for _, a in agents do
+		if not ok(a) then continue end
+		if a.omp_session == session then return a end
+		local at = if a.forked_from ~= nil then table.find(a.forked_from, session) else nil
+		if at ~= nil and (at < depth or (at == depth and best ~= nil and a.pane < best.pane)) then best, depth = a, at end
+	end
+	return best
 end
 
 local function trim(text: string): string

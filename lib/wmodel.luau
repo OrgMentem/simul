@@ -465,6 +465,7 @@ function WModel.build(input: Input): C.List
 			start_irc = agent.start_irc,
 			steers = agent.steers,
 			omp_session = agent.omp_session,
+			forked_from = agent.forked_from,
 			lineage = agent.lineage,
 			reports_to = agent.reports_to,
 			cancelled = agent.cancelled,
@@ -772,7 +773,7 @@ function WModel.key(list: C.List): string
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage
 		table.insert(parts, field(agent.loose))
-		table.insert(parts, field(agent.omp_session) .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
+		table.insert(parts, field(agent.omp_session) .. "\1" .. table.concat(agent.forked_from or {}, ",") .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then

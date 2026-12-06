@@ -335,18 +335,15 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [n
 	return U.div("ar-crew-preview", { U.text("ar-crew-ask", (names[root.pane] or Crew.short(root)) .. ": " .. text, "ask") }, "preview")
 end
 
--- The live agent a worker reports to (its parent's omp session in a live
--- pane), or nil: a resumed parent can leave an exited copy of its session.
+-- The live agent a worker reports to (its parent's omp session, or one that
+-- continues it, in a live pane: Contracts.stands_for), or nil: a resumed
+-- parent can leave an exited copy of its session.
 function Crew.parent(list: C.List?, agent: C.Agent): C.Agent?
 	local lineage = agent.lineage
 	if list == nil or lineage == nil then return nil end
-	for _, other in list.agents do
-		if other.omp_session == lineage.parent_session and other.pane ~= agent.pane
-			and other.state ~= "exited" and other.state ~= "parked" then
-			return other
-		end
-	end
-	return nil
+	return C.stands_for(list.agents, lineage.parent_session, function(other)
+		return other.pane ~= agent.pane and other.state ~= "exited" and other.state ~= "parked"
+	end)
 end
 
 -- A loose worker's ways out, under the tabs while its tab is picked: close

@@ -506,6 +506,7 @@ local function read_agent(v: any): C.Agent?
 		start_irc = C.read_start_irc(t.start_irc),
 		steers = read_steers(t.steers),
 		omp_session = if type(t.omp_session) == "string" and string.match(t.omp_session, "^[A-Za-z0-9._%-]+$") then t.omp_session else nil,
+		forked_from = C.read_forked_from(t.forked_from),
 		lineage = C.read_lineage(t.lineage),
 		reports_to = if t.reports_to == "parent" or t.reports_to == "user" then t.reports_to else nil,
 		cancelled = (C.read_report({ reports_to = "user", at = 0, cancelled = t.cancelled }) :: C.Report).cancelled,

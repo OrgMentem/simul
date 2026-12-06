@@ -385,7 +385,7 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 		prompt_from = value.turn.prompt_from, start_irc = start_irc,
 		prompt_env = value.turn.start_env,
 		steers = if #steers > 0 then steers else nil, dialog = value.dialog, feed = value,
-		omp_session = value.session_id, lineage = C.read_lineage(value.lineage), task = value.turn.task,
+		omp_session = value.session_id, forked_from = C.read_forked_from(value.forked_from), lineage = C.read_lineage(value.lineage), task = value.turn.task,
 		re_question = value.turn.re_question,
 	}
 	if value.turn.hands == nil and previous and previous.turn_started == facts.turn_started then

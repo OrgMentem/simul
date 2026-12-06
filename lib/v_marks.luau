@@ -46,8 +46,7 @@ function Marks.of(ctx: C.ViewCtx, agent: C.Agent): any?
 	end
 	local lineage = agent.lineage
 	if lineage ~= nil then
-		local session = lineage.parent_session
-		local parent = find(list, function(o) return o.omp_session == session and o.pane ~= agent.pane end)
+		local parent = C.stands_for(list.agents, lineage.parent_session, function(o) return o.pane ~= agent.pane end)
 		if parent ~= nil then
 			local to = if agent.reports_to == "parent" then short(parent) else "you"
 			local tip = "Spawned by " .. parent.title .. "; reports to " .. to .. ": open its card"

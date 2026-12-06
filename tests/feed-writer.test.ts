@@ -47,6 +47,8 @@ const ctx = {
 	sessionManager: {
 		getSessionId: () => "fixture",
 		getSessionFile: () => "/fixture/time_fixture.jsonl",
+		// The fixture continues "fixture-mid", which continues "fixture-old" (omp's Edit & resend, a fork).
+		getHeader: () => ({ type: "session", id: "fixture", parentSession: path.join(root, "sessions", "2026-12-06T00-00-01-000Z_fixture-mid.jsonl") }),
 		getBranch: () => { branchReads++; return branch; },
 		getEntriesView: () => physical ?? branch,
 		getLeafEntry: () => branch.at(-1),
@@ -162,8 +164,15 @@ try {
 	// 15 never read their inbox. Pane 19 runs a session resumed from a file
 	// whose name holds no session id.
 	const sessionFiles: Record<string, string> = { "renamed-session": "/s/renamed.jsonl" };
+	// Pane 20 runs "lead-fork", which continues "lead-session" (its lead edited its own prompt);
+	// a session in `deadFeeds` has a feed whose omp is gone.
+	const forks: Record<string, string[]> = { "lead-fork": ["lead-session"] };
+	const deadFeeds = new Set<string>();
+	// A session in `outsideTern` runs in an omp outside Tern (its feed's pane is null).
+	const outsideTern = new Set<string>();
 	const receiverFeed = (session: string, turn: Record<string, unknown> = {}) =>
-		fs.writeFileSync(path.join(dir, `${session}.json`), JSON.stringify({ session_id: session, pid: process.pid, inbox: 2, turn,
+		fs.writeFileSync(path.join(dir, `${session}.json`), JSON.stringify({ session_id: session, pid: deadFeeds.has(session) ? 99999999 : process.pid, inbox: 2, turn,
+			forked_from: forks[session] ?? [], ...(outsideTern.has(session) ? { pane: null } : {}),
 			session_file: sessionFiles[session] ?? `/s/2026-11-07T00-00-00-000Z_${session}.jsonl` }));
 	const inboxFiles = (session: string) => {
 		const folder = path.join(dir, "inbox", session);
@@ -269,13 +278,14 @@ try {
 					{ pane: 17, title: "W1: Check the notes", omp_session_file: "/s/2026-11-07T00-00-00-000Z_w1-session.jsonl" },
 					{ pane: 18, title: "Queue", omp_session_file: "/s/2026-11-07T00-00-00-000Z_receipt-queue.jsonl" },
 					{ pane: 19, title: "Renamed", omp_session_file: "/s/renamed.jsonl" },
+					{ pane: 20, title: "LEAD: Ship it", omp_session_file: "/s/2026-11-07T00-00-00-000Z_lead-fork.jsonl" },
 				] }) };
 			}
 			return { code: 0, stdout: "", stderr: "" };
 		},
 	};
 
-	const takers = ["receipt-taker", "lead-session", "receipt-queue", "renamed-session"];
+	const takers = ["receipt-taker", "lead-session", "receipt-queue", "renamed-session", "lead-fork"];
 	for (const session of ["receiver-b", "receipt-silent", ...takers]) {
 		receiverFeed(session);
 		fs.mkdirSync(path.join(dir, "inbox", session), { recursive: true });
@@ -286,6 +296,11 @@ try {
 	const firstPrompt = { id: "spawn01", from_pane: 7, from_title: "LEAD: plan", kind: "task", expects_reply: true, body: "Check the package" };
 	fs.mkdirSync(path.join(dir, "inbox", ".spawn"), { recursive: true });
 	fs.writeFileSync(path.join(dir, "inbox", ".spawn", "spawn01.json"), JSON.stringify(firstPrompt));
+	// The fixture's older sessions: the nearer one names the older by id, in its header (after omp's title line).
+	fs.mkdirSync(path.join(root, "sessions"));
+	fs.writeFileSync(path.join(root, "sessions", "2026-12-06T00-00-01-000Z_fixture-mid.jsonl"),
+		`{"type":"title","title":"LEAD"}\n{"type":"session","id":"fixture-mid","parentSession":"fixture-old"}\n{"type":"message"}\n`);
+	fs.writeFileSync(path.join(root, "sessions", "2026-12-06T00-00-00-000Z_fixture-old.jsonl"), `{"type":"session","id":"fixture-old"}\n`);
 	install(api);
 	// The fixture is also a resumed session: an older spawn's lineage is in it, and this spawn's replaces it.
 	persist({ type: "custom", customType: "tern-radar-lineage", data: { ...spawnedLineage, parent_session: "old-lead", spawn_id: "spawn00", at: 900 } } as Entry);
@@ -306,6 +321,8 @@ try {
 	assert.deepEqual(appended, [{ customType: "tern-radar-lineage", data: spawnedLineage }]);
 	assert.deepEqual(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).lineage, spawnedLineage);
 	console.log("ok   lineage: a spawned omp stores its parent and report line in its session and its feed");
+	assert.deepEqual(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).forked_from, ["fixture-mid", "fixture-old"]);
+	console.log("ok   forked_from: the feed names the sessions this one continues, nearest first, from the session headers");
 	// Its first prompt joins its inbox, first in line, and reaches omp as the lead's task, not the user's.
 	assert.deepEqual(fs.readdirSync(path.join(dir, "inbox", ".spawn")), []);
 	tick();
@@ -1203,6 +1220,37 @@ try {
 	assert.deepEqual(skipped("ask6").map(item => item.why), ["messages pending"]);
 	assert.ok(debugs.every(args => args[0] !== "tern-radar-feed: no report" || typeof record(args[1]).env === "string"), "a turn with no envelope logs nothing");
 	console.log("ok   report: a lead's message turn ends with a report to the lead, once; not after a message to it, a prompt from you, a leave, a cancelled request, another session's message or queued work");
+	// A lead that edited its own prompt goes on in a new session (pane 20, whose feed continues
+	// "lead-session"): while no live omp runs "lead-session", the report goes to that pane. Once
+	// one runs it again, that one is the lead, and the pane that continues it is not.
+	mark = taken.length;
+	deadFeeds.add("lead-session");
+	receiverFeed("lead-session");
+	message("user", "[simul_message id: fork1; from: 20; title: LEAD; reply: yes; re: -]\nAfter the edit.");
+	message("assistant", [{ type: "text", text: "Done after the edit." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-fork", mark).length > 0);
+	assert.deepEqual(reports("lead-fork", mark).map(item => ({ kind: item.kind, reply_to: item.reply_to, body: item.body })),
+		[{ kind: "report", reply_to: "fork1", body: "Done after the edit." }]);
+	deadFeeds.delete("lead-session");
+	receiverFeed("lead-session");
+	message("user", "[simul_message id: fork2; from: 20; title: LEAD; reply: yes; re: -]\nBoth open.");
+	message("assistant", [{ type: "text", text: "Not for the fork." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await turns();
+	assert.equal(reports("lead-fork", mark).length, 1);
+	assert.deepEqual(skipped("fork2").map(item => item.why), ["sender pane runs another session"]);
+	// An omp outside Tern that runs "lead-session" is no card's lead: the pane that continues it still is.
+	outsideTern.add("lead-session");
+	receiverFeed("lead-session");
+	message("user", "[simul_message id: fork3; from: 20; title: LEAD; reply: yes; re: -]\nOutside.");
+	message("assistant", [{ type: "text", text: "Done while it runs outside." }], { stopReason: "stop" });
+	emit("agent_end", {});
+	await until(() => reports("lead-fork", mark).length > 1);
+	assert.equal(reports("lead-fork", mark)[1]?.body, "Done while it runs outside.");
+	outsideTern.delete("lead-session");
+	receiverFeed("lead-session");
+	console.log("ok   report: a lead that went on in a new session (an edit of its own prompt) still gets its worker's report");
 	// A task whose question the lead answered in between: the turn that the
 	// answer started reports, and its report answers that task, still open,
 	// not a newer request the lead sent meanwhile (here a steer). Once a
@@ -1557,6 +1605,15 @@ try {
 	const handed = "[simul_message id: x; from: 16; title: LEAD; reply: no; re: -]\nhi";
 	typed({ type: "input", text: handed, source: "interactive" }, ctx);
 	assert.equal(await remind({ type: "before_agent_start", prompt: handed }, ctx), undefined);
+	// A worker spawned before its lead edited its own prompt names the lead's old session; the
+	// lead's feed continues that session, so the worker is still its own.
+	fs.writeFileSync(path.join(dir, "w1-session.json"), JSON.stringify({ session_id: "w1-session", pid: process.pid, state: "idle",
+		lineage: { parent_session: "fixture-old", parent_pane: 7, reports_to: "parent", spawn_id: "sw1", at: 1 } }));
+	typed({ type: "input", text: "Edited prompt.", source: "interactive" }, ctx);
+	const forkedNote = record(record(await remind({ type: "before_agent_start", prompt: "Edited prompt." }, ctx)).message);
+	assert.match(String(forkedNote.content), /W1 \(pane 17, idle\) from your earlier task is still open\./);
+	fs.writeFileSync(path.join(dir, "w1-session.json"), JSON.stringify({ session_id: "w1-session", pid: process.pid, state: "idle",
+		lineage: { parent_session: "fixture", parent_pane: 7, reports_to: "parent", spawn_id: "sw1", at: 1 } }));
 	fs.writeFileSync(path.join(socketDir, "plugin-data", "simul", "kv.json"),
 		JSON.stringify({ "reports_v1.w1-session": { reports_to: "user", at: 9 } }));
 	typed({ type: "input", text: "Draft it.", source: "interactive" }, ctx);

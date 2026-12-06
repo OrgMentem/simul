@@ -314,20 +314,17 @@ end
 -- lineage and your leave and join choices decide it (`Agent.reports_to`,
 -- which the window and the host set from kv); messages and waits never make
 -- or end one, they only place agents in lanes (place_all).
--- A parent is found by its omp session only, so one that resumed in another
--- pane is still the parent, and a pane that now runs another session is not.
+-- A parent is found by its omp session (Contracts.stands_for), so one that
+-- resumed in another pane is still the parent, and so is one that went on in
+-- a new session (an edit of its own prompt, a rewind, a fork, a handoff); a
+-- pane that now runs another session is not.
 -- A worker whose parent is gone is in no crew (a loose child).
 function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
-	local by_session: { [string]: number } = {}
-	for pane, a in agents do
-		if a.omp_session ~= nil and live(a) then by_session[a.omp_session] = pane end
-	end
 	local parent: { [number]: number } = {}
 	for pane, a in agents do
 		if live(a) and a.reports_to == "parent" and a.lineage ~= nil then
-			local lineage = a.lineage :: C.Lineage
-			local found = by_session[lineage.parent_session]
-			if found ~= nil and found ~= pane then parent[pane] = found end
+			local found = C.stands_for(agents, (a.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= pane and live(o) end)
+			if found ~= nil then parent[pane] = found.pane end
 		end
 	end
 	-- Each worker's lead at the top; a cycle (two sessions naming each other)
@@ -414,16 +411,14 @@ end
 function L.loose(a: C.Agent, agents: Agents, edges: { SavedEdge }, sessions: { [string]: boolean }?, was: boolean?): boolean
 	if not live(a) or a.state ~= "idle" or a.reports_to ~= "parent" or a.lineage == nil then return false end
 	local session = (a.lineage :: C.Lineage).parent_session
-	local parent: C.Agent? = nil
-	for _, other in agents do
-		if other.omp_session == session and live(other) then parent = other end
-	end
+	local parent = C.stands_for(agents, session, function(o) return o.pane ~= a.pane and live(o) end)
 	if parent == nil then
 		local listed = false
 		for _, other in agents do
-			if other.omp_session == session then listed = true end
+			if other.omp_session == session or (other.forked_from ~= nil and table.find(other.forked_from :: { string }, session) ~= nil) then listed = true end
 		end
-		-- Listed but exited or parked: closed. Else ask the machine's sessions.
+		-- Listed but exited or parked: closed. Else ask the machine's sessions
+		-- (they hold the sessions each one continues, too).
 		if listed then return true end
 		if sessions == nil then return was == true end
 		return sessions[session] ~= true
@@ -476,8 +471,8 @@ end
 function L.cancelled(e: SavedEdge, agents: Agents): boolean
 	local receiver, sender = agents[e.to], agents[e.from]
 	if receiver == nil or sender == nil or receiver.cancelled == nil or receiver.lineage == nil then return false end
-	return table.find(receiver.cancelled :: { string }, L.edge_key(e)) ~= nil
-		and sender.omp_session == (receiver.lineage :: C.Lineage).parent_session
+	local lead = C.stands_for(agents, (receiver.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= e.to and (o == sender or live(o)) end)
+	return lead == sender and table.find(receiver.cancelled :: { string }, L.edge_key(e)) ~= nil
 end
 
 function L.read(value: any): { SavedEdge }
@@ -724,7 +719,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = f.reason,
 			task = if f.turn_started ~= nil then f.task else nil,
 			re_question = if f.turn_started ~= nil then f.re_question else nil,
-			omp_session = f.omp_session, lineage = f.lineage,
+			omp_session = f.omp_session, forked_from = f.forked_from, lineage = f.lineage,
 		}
 	end
 	local turns = L.prepare(agents, view)

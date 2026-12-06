@@ -1519,6 +1519,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				agent.task = if facts.turn_started ~= nil then facts.task else nil
 				agent.re_question = if facts.turn_started ~= nil then facts.re_question else nil
 				agent.omp_session = if type(facts.omp_session) == "string" then facts.omp_session else nil
+				agent.forked_from = Contracts.read_forked_from(facts.forked_from)
 				agent.lineage = Contracts.read_lineage(facts.lineage)
 				-- Your leave or join choice (one kv key per spawned session).
 				local choice: Contracts.Report? = nil
@@ -1535,11 +1536,15 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 			end
 		end
 	end
-	-- Every window's omp sessions (the host's facts cover the machine): a
-	-- parent only another window lists is alive (Links.loose).
+	-- Every window's omp sessions and the sessions each one continues (the
+	-- host's facts cover the machine): a parent only another window lists is
+	-- alive (Links.loose).
 	local sessions: { [string]: boolean } = {}
 	for _, facts in turns.panes do
-		if type(facts) == "table" and type(facts.omp_session) == "string" then sessions[facts.omp_session] = true end
+		if type(facts) == "table" and type(facts.omp_session) == "string" then
+			sessions[facts.omp_session] = true
+			for _, old in Contracts.read_forked_from(facts.forked_from) or {} do sessions[old] = true end
+		end
 	end
 	return { schema = turns.schema, at = turns.at, panes = panes, sessions = sessions }
 end

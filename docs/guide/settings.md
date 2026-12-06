@@ -201,13 +201,14 @@ your first saved change creates it.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Discovery | Off | **7 d** or **30 d** shows Git repositories with a commit or an omp session within that period. **Off** stops Discovery. |
+| Discovery | Off | **7 d** or **30 d** shows Git repositories with a commit or an omp session within that period, in each sphere set to **Default** or **Git**. A sphere set to **Folders** shows each folder in its projects folder; **None** shows none. **Off** stops Discovery in every sphere. |
 | Sphere source | List | **List** uses the spheres you set in **Edit spheres**. **Regex** matches whole folder paths. |
 | Regex | Empty | Matches the full folder path. Use `~` for your home folder. |
 | New project's default sphere | Last sphere used for a new project, or the first available sphere | The new-agent form uses this default unless exactly one available sphere appears among the spheres shown in Find. Then it selects that sphere. |
 
 Discovery checks projects folders, folder auto-adds and folders of recent
-omp sessions. See [repository cards in Projects](projects-view.md#see-projects-with-no-agents).
+omp sessions. Each sphere chooses in its sheet ([Change a sphere's settings](spheres-and-focus.md#change-a-spheres-settings)).
+See [cards for projects with no agents](projects-view.md#see-projects-with-no-agents).
 
 With **Sphere source** set to **Regex**, the **Regex** field previews the
 folders that match the pattern. **Save** or `⏎` saves the matches as spheres.

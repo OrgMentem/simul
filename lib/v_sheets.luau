@@ -74,7 +74,7 @@ Sheets.SETTINGS = {
 	{ name = "thumb", label = "Controls side", hint = "Moves the lane toggle and rail to the chosen side", default = "right", page = 3, head = "Phone" },
 	{ name = "bar_hide", label = "Hide Tern top bar", hint = "Gives Simul the full screen on your phone", default = true, page = 3 },
 	{ name = "start_budget", label = "Start budget", hint = "Flags projects whose new agents would start above this many tokens", default = "32000", page = 4 },
-	{ name = "discovery", label = "Discovery", hint = "Shows repositories with a recent Git commit or omp session", default = "off", page = 4 },
+	{ name = "discovery", label = "Discovery", hint = "Shows repositories with a recent Git commit or omp session; a sphere can choose None or Folders. Off stops them all", default = "off", page = 4 },
 	{ name = "return_key", label = "Return key", hint = "Auto sends in large panes and adds a line on phones or in small panes", default = "auto", page = 2 },
 	{ name = "classify_model", label = "Classifier model", hint = "Reads finished turns for requests; sends prompt and visible text on your omp quota; Off sends nothing", default = C.CLASSIFY.model, page = 2, head = "Classifier" },
 	{ name = "ask_marks", label = "Ask marks", hint = "Tap request marks to draft replies", default = true, page = 2 },

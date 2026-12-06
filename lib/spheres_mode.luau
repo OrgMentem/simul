@@ -399,6 +399,7 @@ end
 function Mode.sync(st, ctx)
 	local view = Editor.view(ctx)
 	st.view, st.reason = view, Mode.reason(view)
+	st.discovery = ctx.settings.discovery or "off"
 	local raw_list, repos = ctx.raw_list or ctx.list, ctx.raw_repo_projects or ctx.repo_projects
 	local primary, history, archive = ctx.settings.primary, ctx.spheres_history, ctx.spheres_archive
 	local changed = st.raw == nil
@@ -446,7 +447,7 @@ function Mode.open(ctx, render, focus, cwd, name, current)
 	if st == nil then
 		local seen = tern and tern.kv.get(TOUR_SEEN) == 1
 		st = {
-			ui = ui, home = Editor.home(), picked = {}, picks = {}, undo = histories[ui] or {}, folds = {}, more = {}, query = buffer(),
+			ui = ui, home = Editor.home(), picked = {}, picks = {}, undo = histories[ui] or {}, folds = {}, more = {}, hidden_open = {}, query = buffer(),
 			dismissed = Suggest.dismissed(), io = Store.io(), real = Store.path_cache(), marker_paths = Store.path_cache(),
 			records = {}, signal_revision = 0, tour = if seen then nil else 1,
 		}
@@ -1012,11 +1013,32 @@ local function save(st, sheet)
 	for list, mode in sheet.modes do
 		if (modes[list] or "off") ~= mode then table.insert(ops, { kind = "list", sphere = name, list = list, mode = mode }) end
 	end
+	if sheet.discover ~= (base.discover or "default") then
+		table.insert(ops, { kind = "discover", sphere = name, value = if sheet.discover == "default" then nil else sheet.discover })
+	end
 	if #ops == 0 then st.sheet = nil; return end
 	write(st, {
 		op = { kind = "batch", ops = ops }, verb = "Save", label = "Edit " .. old, control = "save", back = sheet,
 		rename = if name ~= old then { old, name } else nil,
 	})
+end
+
+-- The `repo-out:` folders by the group they would show in (a sphere's name
+-- or Mode.OTHER), sorted: the board's "N hidden" fold. Kept per file read.
+function Mode.hidden(st)
+	local reg = st.snap.reg
+	if st.hidden_reg == reg then return st.hidden_by end
+	local RP = require("./repo_projects")
+	local by = {}
+	for path in RP.read(reg.tree, st.home).out do
+		local sphere = RP.sphere_of(reg, path, st.home)
+		local group = if sphere then sphere.name else Mode.OTHER
+		by[group] = by[group] or {}
+		table.insert(by[group], path)
+	end
+	for _, paths in by do table.sort(paths) end
+	st.hidden_reg, st.hidden_by = reg, by
+	return by
 end
 
 local function other_repo(card)
@@ -1095,7 +1117,7 @@ local function tour_end(st)
 end
 
 local SHEET_ACTS = {
-	edit = { ["sph:save"] = true, ["sph:delete"] = true, ["sph:also-add"] = true, ["sph:also"] = true, ["sph:list"] = true },
+	edit = { ["sph:save"] = true, ["sph:delete"] = true, ["sph:also-add"] = true, ["sph:also"] = true, ["sph:list"] = true, ["sph:discover"] = true },
 	targets = { ["sph:to"] = true },
 	new = { ["sph:create"] = true },
 	confirm = { ["sph:confirm"] = true },
@@ -1144,6 +1166,7 @@ function Mode.act(st, act, value, ev)
 			end
 		else st.repos_open = true end
 	elseif act == "sph:more" then st.more[v] = not st.more[v] or nil
+	elseif act == "sph:hidden" then st.hidden_open[v] = not st.hidden_open[v] or nil
 	elseif act == "sph:pick" and st.snap.by_id[v] then
 		local on = not st.picked[v]
 		if st.draft then clear(st) end
@@ -1151,8 +1174,14 @@ function Mode.act(st, act, value, ev)
 	elseif act == "sph:edit" and st.snap.names[v] then
 		local base = st.snap.names[v]
 		form(st, { kind = "edit", name = v, base = base, field = buffer(v), folder = buffer(base.projects_folder),
-			also = table.clone(base.also_use), modes = list_modes(base) }, nil)
+			also = table.clone(base.also_use), modes = list_modes(base), discover = base.discover or "default" }, nil)
 	elseif st.reason then return
+	elseif (act == "sph:hide" or act == "sph:show") and v ~= "" then
+		local name = string.match(v, "([^/]+)$") or v
+		write(st, { op = { kind = "hide", path = v, on = act == "sph:hide" }, verb = if act == "sph:hide" then "Hide" else "Show",
+			label = (if act == "sph:hide" then "Hide " else "Show ") .. name, control = "hide" })
+	elseif act == "sph:discover" and sheet and sheet.kind == "edit" then
+		if v == "default" or v == "none" or v == "git" or v == "folders" then sheet.discover = v end
 	elseif act == "sph:confirm" and sheet and sheet.kind == "confirm" then write(st, sheet.job, sheet)
 	elseif act == "sph:save" and sheet and sheet.kind == "edit" then save(st, sheet)
 	elseif act == "sph:delete" and sheet and sheet.kind == "edit" then

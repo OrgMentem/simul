@@ -18,6 +18,8 @@ export type Op =
 	| { kind: "also_use", sphere: string, other: string, on: boolean }
 	| { kind: "list", sphere: string, list: string, mode: ListMode }
 	| { kind: "order", name: string, target: string, seen: { string } }
+	| { kind: "discover", sphere: string, value: string? }
+	| { kind: "hide", path: string, on: boolean }
 	| Restore
 	| Batch
 type Batch = { kind: "batch", ops: { Op } }
@@ -635,11 +637,36 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?): (O
 		if not Spheres.place(tree, name, target, op.seen) then return nil, changed end
 		return order_undo(name, to, from, sphere_order(tree)), nil
 	end
+	if op.kind == "hide" then
+		-- `repo-out:PATH` in editors.simul (lib/repo_projects.luau). A key may
+		-- spell the folder with ~, in full or under /private: Show removes
+		-- every spelling, and Undo puts each one back.
+		local normal = Spheres.norm(op.path, home)
+		if normal == nil then return nil, "Use an absolute or ~/ project path." end
+		local mine = Spheres.editor(tree)
+		local place = Spheres.place_key(normal)
+		local held: { Slot } = {}
+		for _, key in mine.keys do
+			local other = if string.sub(key, 1, 9) == "repo-out:" and J.get(mine, key) == true then Spheres.norm(string.sub(key, 10), home) else nil
+			if other ~= nil and Spheres.place_key(other) == place then
+				table.insert(held, { key = key, value = nil })
+			end
+		end
+		if (#held > 0) == op.on then return nil, nil end
+		local entries = if op.on then { { key = "repo-out:" .. short_path(normal, home), value = true } } else held
+		return field_undo({ fields(mine, editor, entries) }), nil
+	end
 
 	local name = op.sphere
 	local node = Spheres.find(tree, name)
 	if node == nil then return nil, missing(name) end
 	local locate = sphere_at(name)
+	if op.kind == "discover" then
+		local value = op.value
+		if value ~= nil and value ~= "none" and value ~= "git" and value ~= "folders" then return nil, "Choose None, Git or Folders." end
+		if J.get(node, "discover") == value then return nil, nil end
+		return field_undo({ fields(node, locate, { { key = "discover", value = value } }) }), nil
+	end
 	if op.kind == "folder" then
 		local before = slot(node, "projects_folder")
 		local mine = editor(tree)

@@ -20,6 +20,9 @@ export type Sphere = {
 	deny: { string },
 	settings: any,
 	from: string?,
+	-- Cards without an agent (`discover`): "none", "git" or "folders"; nil
+	-- follows Settings › Discovery.
+	discover: string?,
 }
 export type Problem = { code: string, at: string }
 export type List = { restricted: boolean, items: { string } }
@@ -78,6 +81,17 @@ function Spheres.under(path: string, folder: string): boolean
 		return true
 	end
 	return path == folder or string.sub(path, 1, #folder + 1) == folder .. "/"
+end
+
+-- One spelling for macOS's aliased system folders: /private/tmp and /tmp
+-- (also var and etc) are the same place. Compare paths by this key.
+function Spheres.place_key(path: string): string
+	local rest = string.match(path, "^/private(/.+)$")
+	if rest ~= nil then
+		local top = string.match(rest, "^/([^/]+)")
+		if top == "tmp" or top == "var" or top == "etc" then return rest end
+	end
+	return path
 end
 
 function Spheres.depth(path: string): number
@@ -261,11 +275,16 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 				problem("invalid_projects_folder", at .. "/projects_folder")
 				folder = nil
 			end
+			-- Simul's own key: other readers ignore it, so an unknown value
+			-- reads as absent (the default) instead of a problem.
+			local discover = J.get(node, "discover")
+			if discover ~= "none" and discover ~= "git" and discover ~= "folders" then discover = nil end
 			local sphere: Sphere = {
 				name = name, projects_folder = folder, auto_adds = {}, modes = strings(J.get(node, "modes")),
 				also_use = {}, bundles = {}, allow = {}, deny = {},
 				settings = if J.is_obj(settings) then settings else J.obj(),
 				from = if from == "seed" or from == "pattern" then from else nil,
+				discover = discover,
 			}
 			for k, add in items(J.get(node, "auto_adds")) do
 				local kind = J.get(add, "kind")

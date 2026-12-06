@@ -386,4 +386,39 @@ do
 	check(J.encode(t) == initial, "Undo Delete restores the original resolved placement and spelling")
 end
 
+-- A sphere's `discover` and the board's Hide (`repo-out:` in editors.simul).
+roundtrip({ kind = "discover", sphere = "dev", value = "folders" }, function(t)
+	check(member(t, "dev", "discover") == "folders", "Discover writes the sphere's choice")
+end, "Discover")
+do
+	local t = tree()
+	run(t, { kind = "discover", sphere = "dev", value = "none" })
+	local undo = run(t, { kind = "discover", sphere = "dev", value = nil })
+	check(member(t, "dev", "discover") == nil, "Default removes the key")
+	run(t, undo)
+	check(member(t, "dev", "discover") == "none", "Undo of Default brings the choice back")
+	refused(t, { kind = "discover", sphere = "dev", value = "all" }, "Discover refuses an unknown choice")
+	unchanged(t, { kind = "discover", sphere = "dev", value = "none" }, "Discover leaves the same choice alone")
+end
+roundtrip({ kind = "hide", path = "/home/test/dev/old", on = true }, function(t)
+	check(J.get(J.get(J.get(t, "editors"), "simul"), "repo-out:~/dev/old") == true, "Hide writes repo-out with ~")
+end, "Hide")
+do
+	local t = tree()
+	J.set(J.get(J.get(t, "editors"), "simul"), "repo-out:/home/test/dev/old", true)
+	unchanged(t, { kind = "hide", path = "~/dev/old", on = true }, "Hide leaves a folder hidden by its full path alone")
+	run(t, { kind = "hide", path = "~/dev/old", on = false })
+	check(J.get(J.get(J.get(t, "editors"), "simul"), "repo-out:/home/test/dev/old") == nil, "Show removes any spelling of the folder")
+	local fresh = tree([[{"version":2,"spheres":[{"name":"dev"}]}]])
+	run(fresh, { kind = "hide", path = "/home/test/x", on = true })
+	check(J.get(J.get(J.get(fresh, "editors"), "simul"), "repo-out:~/x") == true, "Hide makes editors.simul when the file has none")
+	local aliased = tree([[{"version":2,"spheres":[],"editors":{"simul":{"repo-out:/tmp/w/r":true,"repo-out:/private/tmp/w/r":true}}}]])
+	local back = run(aliased, { kind = "hide", path = "/private/tmp/w/r", on = false })
+	check(J.get(J.get(J.get(aliased, "editors"), "simul"), "repo-out:/tmp/w/r") == nil
+		and J.get(J.get(J.get(aliased, "editors"), "simul"), "repo-out:/private/tmp/w/r") == nil, "Show removes the /tmp and /private/tmp spellings")
+	run(aliased, back)
+	check(J.get(J.get(J.get(aliased, "editors"), "simul"), "repo-out:/tmp/w/r") == true
+		and J.get(J.get(J.get(aliased, "editors"), "simul"), "repo-out:/private/tmp/w/r") == true, "Undo of Show puts both spellings back")
+end
+
 print("ok " .. count .. " sphere edit checks")

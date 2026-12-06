@@ -154,6 +154,32 @@ full_out=$(sh tools/layers.sh repos '' <<<"$full_request")
 jq -e --arg late "$late" '(.repos | map(.c)) == [$late] and (.scan.cache | length == 1024)' <<<"$full_out" >/dev/null
 echo 'ok   Discovery probes new roots and evicts inactive rows when the cache is full'
 
+# A folder root (a sphere's `discover: "folders"`): every real, non-hidden
+# direct folder at any age, Git or not, with no commit probe; a link, a
+# file, a hidden folder and a grandchild stay out; an exclusion wins; past
+# 64 a root marks the pass partial.
+studio="$tmp/studio"
+mkdir -p "$studio/cuts" "$studio/old/deeper" "$studio/.hidden" "$studio/gone"
+touch -t 200001010000 "$studio/old" "$studio/file"
+ln -s "$tmp/stale" "$studio/linked"
+git init -q "$studio/repo" && git -C "$studio/repo" -c user.email=t@e.invalid -c user.name=T commit -q --allow-empty -m x
+folder_request=$(jq -nc --argjson at "$stamp" --arg home "$HOME" --arg studio "$studio" \
+	'{at:$at,input:[7,[],[],[$studio + "/gone"],$home,[$studio]]}')
+folder_out=$(sh tools/layers.sh repos '' <<<"$folder_request")
+jq -e --arg s "$studio" '
+	(.repos | map(.c) | sort) == ([$s + "/cuts", $s + "/old", $s + "/repo"] | sort)
+	and all(.repos[]; .f == true)
+	and (.repos[] | select(.c == $s + "/cuts") | .t == 0)
+	and (.repos_partial | not)' <<<"$folder_out" >/dev/null || { echo "FAIL folder root: $folder_out"; exit 1; }
+mkdir "$studio"/many-{1..70}
+many_out=$(sh tools/layers.sh repos '' <<<"$folder_request")
+for pass in {1..4}; do
+	jq -e '.scan.more' <<<"$many_out" >/dev/null || break
+	many_out=$(sh tools/layers.sh repos '' <<<"$(jq -c --argjson request "$folder_request" '$request + {scan:.scan}' <<<"$many_out")")
+done
+jq -e '(.scan.found | length) == 64 and .repos_partial' <<<"$many_out" >/dev/null || { echo "FAIL folder root cap: $(jq -c '{n:(.scan.found|length),p:.repos_partial}' <<<"$many_out")"; exit 1; }
+echo 'ok   Discovery lists each direct folder of a folder root, at any age, up to 64'
+
 # Use one status read and one last-commit read. The path list keeps the
 # order and quoting from porcelain v2, including rename and conflict paths.
 mkdir "$tmp/git-bin"
@@ -254,7 +280,8 @@ local Layers = require("./lib/layers")
 local Providers = { step = function(_now, _on, folders) provider_dirs = folders end, push_step = function() end }
 local function discovery_input()
 	if not discovery_on then return nil, nil end
-	return roots, configured or profile_sessions
+	-- The scope leaves out the exclusions; roots stands in for both here.
+	return roots, configured or profile_sessions, roots, {}
 end
 LUA
 sed -n -e '/^local function sessions_dir(/,/^end$/p' \

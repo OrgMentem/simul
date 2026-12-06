@@ -102,7 +102,7 @@ use utf8;
 open my $in, '<&=3' or die "discovery request: $!";
 my $request = decode_json(do { local $/; <$in> });
 close $in;
-my ($days, $roots, $include, $exclude, $home) = @{$request->{input}};
+my ($days, $roots, $include, $exclude, $home, $folder_roots) = @{$request->{input}};
 my $sessions = shift;
 utf8::decode($sessions);
 my $at = $request->{at};
@@ -114,6 +114,11 @@ my $max_entries = 256;
 my $max_offset = 65536;
 my $max_repos = 1024;
 my $max_results = 256;
+# Folder roots (a sphere's `discover: "folders"`): each direct folder is a
+# card at any age. Names only: no commit or time probe. Their own allowance,
+# per root and in all, so one large folder cannot push out the others.
+my $max_found = 64;
+my $max_found_results = 256;
 
 # Only macOS's spelling of its own aliased folders may differ. Do not
 # resolve a configured path or a child symlink to a different folder.
@@ -162,6 +167,7 @@ sub choices {
 my %in = choices($include, 1);
 my %out = choices($exclude, 1);
 my %root = choices($roots, 0);
+my %froot = choices($folder_roots, 0);
 # The configured session store may be an alias. Its children still must
 # pass the same real-path checks as the rest of the scan.
 my $session_root = resolve_dir(path_key($sessions));
@@ -169,6 +175,7 @@ undef $session_root if defined($session_root) && ($session_root eq '/' || $sessi
 my $state = $request->{scan} // {};
 my $cache = $state->{cache} //= {};
 my $stack = $state->{stack} //= [];
+my $found = $state->{found} //= {};
 if (($state->{session_root} // '') ne ($session_root // '')) {
 	@$stack = ();
 	$state->{session_root} = $session_root;
@@ -176,6 +183,9 @@ if (($state->{session_root} // '') ne ($session_root // '')) {
 if (!@$stack) {
 	$state->{generation}++;
 	delete $state->{capped};
+	# Folder roots first: names only, so their cards come on the first pass
+	# even while a large session index takes many passes.
+	push @$stack, map { { dir => $_, kind => 'froot' } } sort keys %froot;
 	push @$stack, { dir => $session_root, kind => 'index' } if defined $session_root;
 	push @$stack, map { { dir => $_, kind => 'root' } } sort keys %root;
 }
@@ -376,6 +386,17 @@ while (@$stack && $folders && time() < $walk_until) {
 	} elsif ($path ne $home_root && !-l $path && -d $path) {
 		if ($kind eq 'index') {
 			unshift @$stack, { dir => $path, kind => 'sessions' };
+		} elsif ($kind eq 'froot') {
+			if (($frame->{n} // 0) < $max_found) {
+				++$frame->{n};
+				$found->{$path} = { base => $dir, generation => $generation };
+			} else {
+				# Past the cap: mark the pass partial and leave this root, so
+				# the session index and the Git roots do not wait on it.
+				$state->{capped} = 1;
+				shift @$stack;
+				next;
+			}
 		} elsif (git_marker($path)) {
 			last unless visit($path, $frame->{base} // $dir);
 		} elsif ($kind eq 'root') {
@@ -389,6 +410,9 @@ $state->{more} = @$stack ? JSON::PP::true : JSON::PP::false;
 if (!@$stack) {
 	for my $dir (keys %$cache) {
 		delete $cache->{$dir} if $cache->{$dir}{generation} != $generation;
+	}
+	for my $path (keys %$found) {
+		delete $found->{$path} if $found->{$path}{generation} != $generation;
 	}
 }
 sub in_root {
@@ -436,6 +460,27 @@ for my $dir (@eligible) {
 	my ($name) = $dir =~ m{([^/]+)$};
 	push @selected, { c => $dir, n => $name, t => $row->{t},
 		($session ? (session_at => $session) : ()), ($in{$dir} ? (included_by => $in{$dir}) : ()) };
+}
+# Each direct folder of a folder root, any age; a Git row for the same
+# folder only gains the flag. `f` marks a row a folder root admitted.
+my %row = map { ($_->{c} => $_) } @selected;
+my $found_checks = $max_found_results;
+for my $path (sort keys %$found) {
+	my $entry = $found->{$path};
+	next if $out{$path} || !$froot{$entry->{base}};
+	if (!$found_checks-- || time() >= $deadline) {
+		$partial = 1;
+		last;
+	}
+	my ($parent, $name) = $path =~ m{^(.+)/([^/]+)$};
+	next unless defined($parent) && $parent eq $entry->{base};
+	my $real = project_folder($path);
+	next unless defined($real) && $real eq $path;
+	if (my $have = $row{$path}) {
+		$have->{f} = JSON::PP::true;
+		next;
+	}
+	push @selected, { c => $path, n => $name, t => ($cache->{$path} ? $cache->{$path}{t} : 0), f => JSON::PP::true };
 }
 print encode_json({ repos => \@selected, repos_partial => $partial ? JSON::PP::true : JSON::PP::false, scan => $state });
 PERL

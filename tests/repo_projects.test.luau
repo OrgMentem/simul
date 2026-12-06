@@ -35,4 +35,36 @@ check("the 7 d window uses exact times; exclusions win over inclusion and recent
 check("the cache can expire a repository on the next second", names("7", now + 1) == "resumed,forced")
 check("30 d finds older repositories regardless of sphere membership", names("30", now) == "exact,older,resumed,forced")
 check("Off hides even a forced inclusion", names("off", now) == "")
+-- A sphere's `discover`: "folders" rows never expire; "none" vetoes every
+-- automatic card in its folders, a session-found one too.
+local reg2 = Spheres.read([[{"version":2,"spheres":[
+	{"name":"studio","projects_folder":"~/studio","discover":"folders"},
+	{"name":"ops","projects_folder":"~/ops","discover":"none"},
+	{"name":"deep","projects_folder":"~/ops/keep"},
+	{"name":"odd","projects_folder":"~/odd","discover":"everything"}
+]}]], home)
+check("discover reads none, git and folders; another value reads as the default",
+	reg2.spheres[1].discover == "folders" and reg2.spheres[2].discover == "none" and reg2.spheres[4].discover == nil and #reg2.problems == 0)
+local rows2 = {
+	{ n = "cuts", c = home .. "/studio/cuts", t = 0, f = true },
+	{ n = "old", c = home .. "/studio/old", t = now - 90 * 86400, f = true },
+	{ n = "secrets", c = home .. "/ops/secrets", t = now },
+	{ n = "session", c = home .. "/ops/x/session", t = 0, session_at = now - 5 },
+	{ n = "kept", c = home .. "/ops/keep/kept", t = now },
+	{ n = "elsewhere", c = "/elsewhere/repo", t = now },
+}
+local function chosen2(window: string): string
+	local out = {}
+	for _, repo in (RP.chosen(rows2, { inc = {}, out = {} }, now, window, reg2, home)) do table.insert(out, repo.n) end
+	return table.concat(out, ",")
+end
+check("folders rows stay at any age; None hides its sphere's cards; a deeper sphere's own rule wins",
+	chosen2("7") == "cuts,old,kept,elsewhere")
+check("Settings Off still stops folders rows", chosen2("off") == "")
+check("sphere_of takes the closest folder", (RP.sphere_of(reg2, home .. "/ops/keep/a", home) :: any).name == "deep"
+	and RP.sphere_of(reg2, "/nowhere", home) == nil)
+local tmp_reg = Spheres.read([[{"version":2,"spheres":[{"name":"scratch","projects_folder":"/tmp/work","discover":"none"}]}]], home)
+check("None matches a scanned /private/tmp path to a /tmp folder",
+	#(RP.chosen({ { n = "r", c = "/private/tmp/work/r", t = now } }, { inc = {}, out = {} }, now, "7", tmp_reg, home)) == 0)
+
 T.done()

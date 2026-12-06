@@ -1192,7 +1192,8 @@ local function sync_repo_projects(roster: Roster, now: number): boolean
 	if old == nil or old.text ~= view.text or old.repos ~= repos or old.choice ~= choice or (old.expiry ~= nil and now >= old.expiry) then
 		local chosen, expiry
 		if repos ~= nil then
-			chosen, expiry = RP.chosen(repos, RP.read(view.reg.tree, SpheresEditor.home(), tern.runtime.os == "macos"), now, choice)
+			local home = SpheresEditor.home()
+			chosen, expiry = RP.chosen(repos, RP.read(view.reg.tree, home, tern.runtime.os == "macos"), now, choice, view.reg, home)
 			if #chosen == 0 then chosen = nil end
 		end
 		roster.repo_input = { text = view.text, repos = repos, choice = choice, expiry = expiry }
@@ -5371,6 +5372,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	elseif act == "sph:repos-grid" then
 		(ui :: any).sph_repos_grid = not (ui :: any).sph_repos_grid
+		return
+	elseif act == "sph:found-grid" and value ~= nil then
+		-- A sphere's found cards past the first few (lib/v_projects.luau).
+		local open = (ui :: any).sph_found_open or {}
+		open[value] = not open[value] or nil;
+		(ui :: any).sph_found_open = open
 		return
 	elseif string.sub(act, 1, 4) == "sph:" then
 		local st = SphereView.mode.get(ui)

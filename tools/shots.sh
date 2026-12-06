@@ -1072,20 +1072,20 @@ JSON
 		sphere_wait '.sph-bar'
 		in_view .sph-board "$edit" y
 		t click "$edit"
-		sphere_wait '.sph-list' == 2
+		sphere_wait '.sph-list:not(.sph-discover)' == 2
 		if [ "$size" = phone-side ]; then
 			# Publishing is the fixture's only list with an Allow choice.
-			in_view '.is-sphere-edit .sf-ov-body' '.sph-list .sph-choices:has(> .ar-btn:nth-child(3))' y
+			in_view '.is-sphere-edit .sf-ov-body' '.sph-list:not(.sph-discover) .sph-choices:has(> .ar-btn:nth-child(3))' y
 		fi
 		frame "$size-sheet"
-		off='.sph-list .sph-choices .ar-btn:first-child'
+		off='.sph-list:not(.sph-discover) .sph-choices .ar-btn:first-child'
 		in_view '.is-sphere-edit .sf-ov-body' "$off" y
 		point_click "$off"
 		t click '.is-sphere-edit .ar-sheet-f .is-primary'
 		sphere_wait '.sph-access'
 		frame "$size-allow-again"
 		t click '.is-sphere-edit .ar-sheet-f button'
-		sphere_wait '.sph-list' == 2
+		sphere_wait '.sph-list:not(.sph-discover)' == 2
 		t click '.is-sphere-edit .ar-sheet-f button:not(.is-danger,.is-primary)'
 		sphere_wait '.sph-sheet' == 0
 		drag "$size"

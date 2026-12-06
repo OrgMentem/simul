@@ -983,9 +983,12 @@ end
 -- Repository discovery ---------------------------------------------------------------------------
 
 -- Every explicit project folder and folder auto-add, even without a projects
--- folder on the sphere. The feed never walks home.
-function B.layer_roots(view: Store.View, home: string): { string }
+-- folder on the sphere, for the Git walk; and, apart, the projects folders
+-- of spheres whose `discover` is "folders" (each direct folder is a card).
+-- A sphere set to "none" gives no root. The feed never walks home.
+function B.layer_roots(view: Store.View, home: string): ({ string }, { string })
 	local out: { string } = {}
+	local folders: { string } = {}
 	local seen: { [string]: boolean } = {}
 	local function add(folder: string?)
 		if folder ~= nil and folder ~= "/" and folder ~= home and not seen[folder] then
@@ -994,13 +997,22 @@ function B.layer_roots(view: Store.View, home: string): { string }
 		end
 	end
 	for _, sphere in view.reg.spheres do
-		add(Spheres.projects_folder(sphere, home))
+		if sphere.discover == "none" then continue end
+		local projects = Spheres.projects_folder(sphere, home)
+		if sphere.discover == "folders" then
+			if projects ~= nil and projects ~= "/" and projects ~= home and table.find(folders, projects) == nil then
+				table.insert(folders, projects)
+			end
+		else
+			add(projects)
+		end
 		for _, match in sphere.auto_adds do
 			if match.kind == "folder" then add(match.value) end
 		end
 	end
 	table.sort(out)
-	return out
+	table.sort(folders)
+	return out, folders
 end
 
 return B

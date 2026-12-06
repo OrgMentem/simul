@@ -2528,13 +2528,15 @@ local LAYERS_REAL = not fixture.enabled or tern.getenv("SIMUL_LAYERS") == "real"
 local layer_polls = {
 	git = { at = -math.huge, key = nil :: string?, busy = false, reader = Layers.git_reader() },
 	context = { at = -math.huge, key = nil :: string?, busy = false, reader = Layers.git_reader() },
-	repos = { at = -math.huge, key = nil :: string?, busy = false, scan = nil :: any, config = nil :: any },
+	repos = { at = -math.huge, key = nil :: string?, busy = false, scan = nil :: any, config = nil :: any, scope = nil :: string?, outs = nil :: { [string]: boolean }? },
 	forge = { at = -math.huge, key = nil :: string?, busy = false },
 }
 local have_poll = { at = -math.huge, busy = false }
 
--- The key names only the collection inputs, not unrelated sphere edits.
-local function discovery_input(): (string?, string?)
+-- The key names only the collection inputs, not unrelated sphere edits. The
+-- third value, the scope, leaves out the exclusions (`repo-out:`), which
+-- come fourth as a set: a Hide keeps the scan and the cards it found.
+local function discovery_input(): (string?, string?, string?, { [string]: boolean }?)
 	local ok, raw = pcall(tern.kv.get, "settings")
 	if not ok then return nil, nil end
 	local settings = simul.settings(raw)
@@ -2546,7 +2548,7 @@ local function discovery_input(): (string?, string?)
 	local poll = layer_polls.repos
 	local cached = poll.config
 	if cached ~= nil and cached.view == view and cached.choice == settings.discovery then
-		return cached.input, sessions_dir()
+		return cached.input, sessions_dir(), cached.scope, cached.outs
 	end
 	local home = editor.home()
 	local choices = RP.read(view.reg.tree, home, tern.runtime.os == "macos")
@@ -2555,10 +2557,13 @@ local function discovery_input(): (string?, string?)
 	for folder in choices.out do table.insert(out, folder) end
 	table.sort(inc)
 	table.sort(out)
-	-- An array gives the key a fixed order at every read.
-	local input = tern.json.encode({ days, editor.layer_roots(view, home), inc, out, home })
-	poll.config = { view = view, choice = settings.discovery, input = input }
-	return input, sessions_dir()
+	-- An array gives the key a fixed order at every read. The sixth entry
+	-- lists the projects folders whose spheres show every direct folder.
+	local roots, folder_roots = editor.layer_roots(view, home)
+	local input = tern.json.encode({ days, roots, inc, out, home, folder_roots })
+	local scope = tern.json.encode({ days, roots, inc, home, folder_roots })
+	poll.config = { view = view, choice = settings.discovery, input = input, scope = scope, outs = choices.out }
+	return input, sessions_dir(), scope, choices.out
 end
 
 -- Runs tools/layers.sh with `args`; `take` gets its decoded JSON object.
@@ -3128,13 +3133,26 @@ local function run_layers(now: number)
 		end, layer_polls.forge)
 	end
 	local poll = layer_polls.repos
-	local input, sessions
-	if on.repos then input, sessions = discovery_input() end
+	local input, sessions, scope, outs
+	if on.repos then input, sessions, scope, outs = discovery_input() end
 	local key = if input ~= nil then input .. "\n" .. (sessions or "") else nil
-	if key ~= poll.key then
+	-- Another scope (period, roots, inclusions, session store, or Off) starts
+	-- over with no cards. A Show (an exclusion gone) keeps the cards and the
+	-- cache but walks again, so the folder the scan skipped comes back.
+	local whole = if scope ~= nil then scope .. "\n" .. (sessions or "") else nil
+	if whole ~= poll.scope then
 		poll.scan = nil
 		Layers.merge({ repos = {}, repos_partial = key ~= nil }, { git = false, forge = false, repos = true })
+	elseif poll.scan ~= nil and outs ~= nil then
+		for path in poll.outs or {} do
+			if not outs[path] then
+				-- nil, not {}: an empty table encodes as a JSON object.
+				poll.scan.stack = nil
+				break
+			end
+		end
 	end
+	poll.scope, poll.outs = whole, outs
 	local interval = if poll.scan ~= nil and poll.scan.more == true then 0 else LAYERS_S
 	if layer_due(poll, key, now, interval) then
 		local request = { input = tern.json.decode(input :: string), scan = poll.scan, at = now }

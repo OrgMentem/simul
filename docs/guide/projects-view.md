@@ -88,8 +88,11 @@ sphere. Cards go in their display sphere, or **Other** if they have none. See
 
 A named Tern session with a known project can have its own card.
 [**Settings › Projects › Discovery**](settings.md#spheres) adds active Git
-repositories. In **Other**, repository cards with no agents fold behind
-**N repositories**. [Find](find-sessions.md) opens that list while you search.
+repositories, and a sphere set to **Folders** adds each folder in its
+projects folder ([Change a sphere's settings](spheres-and-focus.md#change-a-spheres-settings)).
+A sphere shows its first six such cards; **N more found** shows the rest. In
+**Other**, repository cards with no agents fold behind **N repositories**.
+[Find](find-sessions.md) opens those folds while you search.
 
 Simul names discovered repositories before it applies the sphere filter, so
 hiding a project's sphere does not free its name:

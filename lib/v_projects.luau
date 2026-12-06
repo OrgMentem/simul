@@ -92,7 +92,7 @@ Projects.GROUP_BY_SPHERE = true
 local UNKNOWN = "Unknown project"
 
 
-type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number, group: string? }
+type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number, group: string?, folded: boolean? }
 type Group = { name: string, boxes: { Box }, other: { C.ClosedSession }? }
 
 -- Reuse the poll's spheres file from the roster cache when it is available.
@@ -652,6 +652,28 @@ local function matched_rows(ctx: C.ViewCtx, project: Model.Project): { C.Agent }
 	return if ctx.matched_projects ~= nil then ctx.matched_projects[project.name] else project.agents
 end
 
+-- Found cards (a project with no agent yet, lib/repo_projects.luau) fold:
+-- all of Other's behind its count, and a sphere's past the first
+-- FOUND_SHOWN behind "N more found". A search shows them all. Layout marks
+-- them `folded` before it gives columns, so the grid and the key order
+-- (`order`) both leave them out.
+local FOUND_SHOWN = 6
+local function fold_found(ctx: C.ViewCtx, boxes: { Box })
+	local q = Search.active(ctx.ui)
+	local open = (ctx.ui :: any).sph_found_open or {}
+	local seen: { [string]: number } = {}
+	for _, box in boxes do
+		local group = box.group
+		if q or not box.project.repo or group == nil then continue end
+		seen[group] = (seen[group] or 0) + 1
+		if group == "" then
+			if (ctx.ui :: any).sph_repos_grid ~= true then box.folded = true end
+		elseif seen[group] > FOUND_SHOWN and not open[group] then
+			box.folded = true
+		end
+	end
+end
+
 -- Project lines follow the lane order of the agents view. `sorted`: apply
 -- the view menu's sort in cards by layer too (their Project order).
 local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
@@ -724,6 +746,7 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 				table.insert(boxes, box)
 			end
 		end
+		fold_found(ctx, boxes)
 	end
 	-- Layer cards only use project order, not the project cards' positions.
 	if layer_pivot then return boxes, {} end
@@ -733,6 +756,7 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 	local previous: string? = nil
 	local ord = 0
 	for _, box in boxes do
+		if box.folded then continue end
 		if box.group ~= previous then
 			previous = box.group
 			ord = 0
@@ -1195,25 +1219,30 @@ end
 -- `main.app.body`.
 local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 	local children: { any } = {}
+	local q = Search.active(ctx.ui)
 	for _, group in groups do
-		local shown, repos = group.boxes, 0
-		local q = Search.active(ctx.ui)
-		local expanded = q or (ctx.ui :: any).sph_repos_grid == true
-		if group.name == "" then
-			if not expanded then shown = {} end
-			for _, box in group.boxes do
-				if box.project.repo then repos += 1 end
-				if not expanded and not box.project.repo then table.insert(shown, box) end
-			end
+		local shown, found, hidden = {}, 0, 0
+		for _, box in group.boxes do
+			if box.project.repo then found += 1 end
+			if box.folded then hidden += 1 else table.insert(shown, box) end
 		end
 		local body = if #shown > 0 then project_grid(shown, ctx, nil, nil) else {}
-		if repos > 0 and not q then
-			local label = U.plural(repos, "repository", "repositories")
+		if group.name == "" and found > 0 and not q then
+			local expanded = (ctx.ui :: any).sph_repos_grid == true
+			local label = U.plural(found, "repository", "repositories")
 			table.insert(body, U.el("button", {
 				key = "repos-toggle", class = "sph-repos", actions = { click = "sph:repos-grid" },
 				title = (if expanded then "Fold " else "Show ") .. label,
 				attrs = { ["aria-expanded"] = tostring(expanded) },
 			}, { U.icon("branch"), U.text("", label, "t"), U.icon(if expanded then "chev" else "chev-r") }))
+		elseif group.name ~= "" and found > FOUND_SHOWN and not q then
+			local expanded = hidden == 0
+			local label = if expanded then "Fewer found" else hidden .. " more found"
+			table.insert(body, U.el("button", {
+				key = "found-toggle", class = "sph-repos", actions = { click = "sph:found-grid=" .. group.name },
+				title = (if expanded then "Fold the cards found in " else "Show every card found in ") .. group.name,
+				attrs = { ["aria-expanded"] = tostring(expanded) },
+			}, { U.icon("search"), U.text("", label, "t"), U.icon(if expanded then "chev" else "chev-r") }))
 		end
 		if group.other ~= nil then table.insert(body, other_card(group.other, ctx)) end
 		table.insert(children, U.div("ar-pgroup", {
@@ -1421,7 +1450,7 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 	local out: { Entry } = {}
 	local boxes = layout(ctx)
 	for _, box in boxes do
-		if box.group == "" and box.project.repo and not Search.active(ctx.ui) and (ctx.ui :: any).sph_repos_grid ~= true then continue end
+		if box.folded then continue end
 		if folded(box.project, ctx) then
 			continue
 		end

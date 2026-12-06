@@ -2388,7 +2388,8 @@ export type Work = {
 -- LayerRepo: a Git repository found near a discovery root or by an omp
 -- session. It has a name `n`, folder `c`, last commit time `t`, and latest
 -- omp session activity time `session_at`. The feed can also give the
--- session count `s` and newest start day `l` (YYYY-MM-DD, UTC).
+-- session count `s` and newest start day `l` (YYYY-MM-DD, UTC). `f`: a
+-- sphere's `discover: "folders"` admitted it (any age; Git or not).
 -- LayerProvider: one provider's chip (`id` its file name before the first
 -- dot; `label`, `icon`, `title`), its run interval `every` in seconds,
 -- whether it can fill forge counts, and its facts by folder: ordered
@@ -2407,7 +2408,7 @@ export type LayerForge = {
 	pr: number, is: number, u: string?,
 	prs: { { n: number, t: string, u: string } }?, iss: { { n: number, t: string, u: string } }?,
 }
-export type LayerRepo = { n: string, c: string, t: number, session_at: number?, included_by: string?, s: number?, l: string? }
+export type LayerRepo = { n: string, c: string, t: number, session_at: number?, included_by: string?, s: number?, l: string?, f: boolean? }
 -- LayerLanes: the agents of one folder by lane, as a roster counts them.
 export type LayerLanes = { needs: number, working: number, idle: number }
 -- LayerBit: one fact's text, tone and look; `act` what a tap on it alone

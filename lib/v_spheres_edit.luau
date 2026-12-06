@@ -161,6 +161,10 @@ local function card_node(st, ctx, card, label)
 		table.insert(head, U.ibutton("folder-move", "lightbulb", "Its folder can move to " .. Move.short(offer.to, st.home),
 			"page-move-at=" .. #project.name .. ":" .. project.name .. offer.from, "sph-bulb ar-mv-bulb"))
 	end
+	if project.repo and not st.reason then
+		-- A card Discovery found: Hide writes `repo-out:` (lib/repo_projects.luau).
+		table.insert(head, U.ibutton("hide", "eye-off", "Hide " .. label, "sph:hide=" .. project.cwd, "sph-bulb"))
+	end
 	if dest then
 		local name = Mode.label(dest)
 		table.insert(head, action("span", "dest", "sph-dest", "Would move to " .. name, nil, { U.icon("arrow-right"), U.text("", name, "name") }))
@@ -238,6 +242,23 @@ local function group(st, ctx, name, cards, sphere, suggestions, path, draw)
 				if rows then table.insert(content, rows) end
 			end
 		end
+		local hidden = Mode.hidden(st)[name]
+		if hidden and #hidden > 0 then
+			local open = st.hidden_open[name] == true
+			local what = #hidden .. " hidden"
+			table.insert(content, action("button", "hidden-toggle", "sph-repos", (if open then "Fold " else "Show ") .. "the hidden cards",
+				"sph:hidden=" .. name, { U.icon("eye-off"), U.text("", what, "t"), U.icon(if open then "chev" else "chev-r") },
+				{ ["aria-expanded"] = tostring(open) }))
+			if open then
+				local chips = {}
+				for _, path in hidden do
+					local base = string.match(path, "([^/]+)$") or path
+					table.insert(chips, action(if st.reason then "span" else "button", "show-" .. path, "sph-chip", "Show " .. Spheres.short(path, st.home) .. " again",
+						if st.reason then nil else "sph:show=" .. path, { U.icon("eye"), U.text("sph-chip-t", base, "t") }))
+				end
+				table.insert(content, U.div("sph-signals", chips, "hidden"))
+			end
+		end
 	end
 	if not st.reason then draw.groups[id] = name end
 	return U.el("div", { key = key, class = "ar-pgroup sph-group" .. (if folded then " is-folded" else ""),
@@ -285,10 +306,11 @@ function V.board(st, ctx, head, sort)
 		"Tap a dashed chip to preview a suggestion. Simul asks before it lifts a deny.",
 	}, { class = "sph-about", action = { label = "Show the tour", act = "sph:tour-show" } }))
 	local kids = { head, U.el("div", { key = order_key, class = "sph-spheres", drag = if st.reason then nil else "sph:order" }, spheres) }
-	if by[Mode.OTHER] or suggestions[Mode.OTHER] then
+	local other_hidden = Mode.hidden(st)[Mode.OTHER]
+	if by[Mode.OTHER] or suggestions[Mode.OTHER] or other_hidden then
 		table.insert(kids, group(st, ctx, Mode.OTHER, by[Mode.OTHER] or {}, nil, suggestions[Mode.OTHER], "main.app.body.projects.inner", draw))
 	end
-	if #spheres == 0 and by[Mode.OTHER] == nil then
+	if #spheres == 0 and by[Mode.OTHER] == nil and other_hidden == nil then
 		table.insert(kids, U.div("ar-pempty", { U.text("ar-pempty-t", "No projects or spheres", "t") }, "empty"))
 	end
 	if st.reason then table.insert(kids, 2, U.div("sph-read-only", { U.icon("lock"), U.text("", "Read only · " .. st.reason, "why") }, "read-only")) end
@@ -402,7 +424,7 @@ function V.bar(st)
 	table.insert(kids, action("button", "done", "ar-btn sph-done", "Done editing spheres (esc)", if st.busy then nil else "sph:done",
 		{ U.icon("check"), U.text("ar-btn-l", "Done", "l") })) -- c11-ok: the control that leaves Edit spheres, not a success notice.
 	local e = st.error
-	if e and (e.control == "undo" or e.control == "apply" or e.control == "dismiss" or string.sub(e.control, 1, 3) == "to:") then
+	if e and (e.control == "undo" or e.control == "apply" or e.control == "dismiss" or e.control == "hide" or string.sub(e.control, 1, 3) == "to:") then
 		table.insert(kids, error_node(st, e.control))
 	end
 	return U.div("ar-row sph-bar" .. (if live then " is-live" else "") .. (if d then " has-draft" else "") .. (if st.busy then " is-busy" else "")
@@ -415,6 +437,25 @@ end
 
 local function row(key, text, icon, right, class)
 	return U.div("sph-sheet-row" .. (class or ""), labeled(U.text("sph-value", text, "t"), if icon then U.icon(icon) else nil, right), key)
+end
+
+local DISCOVER = { { "default", "Default" }, { "none", "None" }, { "git", "Git" }, { "folders", "Folders" } }
+
+-- What the sheet's choice means here, with today's Settings › Discovery.
+local function discover_note(st, sheet)
+	local pick, period = sheet.discover, st.discovery
+	if pick == "none" then return "No cards without an agent in this sphere." end
+	local lead = if pick == "default" then "Default: " else ""
+	if period == nil or period == "off" then
+		return lead .. "none while Settings › Projects › Discovery is Off."
+	end
+	if pick == "folders" then
+		local folder = Spheres.norm(sheet.folder.text, st.home)
+		if folder == nil then return "Folders needs a projects folder: it shows each folder directly in it." end
+		return "Each folder directly in " .. Spheres.short(folder, st.home) .. ", at any age."
+	end
+	return lead .. "Git repositories up to 2 levels down, active in the last " .. period .. " d"
+		.. (if pick == "default" then " (Settings › Projects)." else ".")
 end
 
 local function edit_body(st, sheet, body)
@@ -431,6 +472,25 @@ local function edit_body(st, sheet, body)
 		else input("folder", sheet.folder, "No projects folder", "sph-path", "Projects folder"))
 	e = error_node(st, "folder")
 	if e then table.insert(body, e) end
+	-- Cards without an agent (`discover`, lib/repo_projects.luau): saved
+	-- with the sheet; Settings › Discovery Off stops them all.
+	table.insert(body, heading("discover-label", "Cards without agents", "search", Info.mark(st.ui, "spheres-discover", "Cards without agents", {
+		"A folder Simul finds here gets a card, even with no agent in it.",
+		"Hide a card in Edit spheres to keep it away.",
+	}, { below = true, align = "start" })))
+	local picks = {}
+	for _, o in DISCOVER do
+		local on = sheet.discover == o[1]
+		if not ro or on then
+			table.insert(picks, U.button(o[1], o[2], if ro or st.busy then nil else "sph:discover=" .. o[1], { class = if on then "is-on" else nil }))
+		end
+	end
+	local note = discover_note(st, sheet)
+	if sheet.discover ~= (s.discover or "default") then note ..= " Applies on Save." end
+	table.insert(body, U.div("sph-list sph-discover", {
+		row("name", "", nil, U.div("sph-choices", picks, "choices")),
+		U.text("sph-item-text is-prose", note, "note"),
+	}, "discover"))
 	table.insert(body, heading("bundles", "Bundle", "box"))
 	local proposed = Spheres.norm(sheet.folder.text, st.home)
 	if proposed then table.insert(body, row("own", Spheres.short(proposed .. "/.agents", st.home), nil, nil, " is-path")) end

@@ -35,9 +35,18 @@ do
 end
 raw = '{"version":2,"spheres":[{"name":"oss","auto_adds":[{"kind":"folder","value":"~/repos/one"}]}],"editors":{"simul":{"seeded":1}}}'
 Store.forget()
-assert(table.concat(B.layer_roots(B.view({ settings = {} }), "/Users/u")) == "/Users/u/repos/one",
+assert(table.concat((B.layer_roots(B.view({ settings = {} }), "/Users/u"))) == "/Users/u/repos/one",
 	"folder auto-adds provide roots on their own")
 raw = '{"version":2,"spheres":[],"editors":{"simul":{"seeded":1}}}'
 Store.forget()
 assert(#B.layer_roots(B.view({ settings = {} }), "/Users/u") == 0, "no explicit roots means no home scan")
 print("ok   a file with no explicit folders does not trigger a home walk")
+raw = '{"version":2,"spheres":[{"name":"studio","projects_folder":"~/studio","discover":"folders","auto_adds":[{"kind":"folder","value":"~/cuts"}]},'
+	.. '{"name":"ops","projects_folder":"~/ops","discover":"none","auto_adds":[{"kind":"folder","value":"~/infra"}]},{"name":"dev","projects_folder":"~/dev"}],"editors":{"simul":{"seeded":1}}}'
+Store.forget()
+do
+	local git, folders = B.layer_roots(B.view({ settings = {} }), "/Users/u")
+	assert(table.concat(git, ":") == "/Users/u/cuts:/Users/u/dev" and table.concat(folders, ":") == "/Users/u/studio",
+		"Folders walks its projects folder apart, keeps folder auto-adds on Git; None gives no root")
+end
+print("ok   a sphere's discover splits the roots")

@@ -239,6 +239,12 @@ for history outside the project's folder.
 - Simul remembers up to 32 Tern sessions per window.
 - If Tern supplies too little detail, Simul can show the pane title or command as the name and give duplicate notices.
 - A project's Context figures are estimates. See [Health and Context](../guide/project-page.md#health-and-context) for what each part can count.
+- A sphere set to **Folders** shows at most 64 folders of its projects
+  folder. Past that, the cards stop and Discovery counts as incomplete.
+- **None** and **Hide** compare folder paths as written, apart from macOS's
+  `/tmp`, `/var` and `/etc` aliases. A repository that an omp session finds
+  through a symlink can still show in a **None** sphere, and a `repo-out:`
+  entry that names a symlink stays when you show the folder's own path.
 
 ## Tern runtime and background updates
 

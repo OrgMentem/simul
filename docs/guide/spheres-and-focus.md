@@ -59,11 +59,25 @@ suggestion; **Undo** brings it back.
 
 ### Change a sphere's settings
 
-The sphere's sheet holds its name, projects folder, bundles and list choices.
-The projects folder takes matching projects and holds new projects. It also
-supplies the sphere's own bundle if it contains `.agents`. **Also use** adds
-or removes bundles from other spheres.
+The sphere's sheet holds its name, projects folder, cards without agents,
+bundles and list choices. The projects folder takes matching projects and
+holds new projects. It also supplies the sphere's own bundle if it contains
+`.agents`. **Also use** adds or removes bundles from other spheres.
 
+- **Cards without agents** chooses which folders in this sphere get a card
+  with no agent in them. The line under the choice says what it means with
+  your current settings, and the choice applies on **Save**.
+  - **Default** follows [**Settings › Projects › Discovery**](settings.md#spheres):
+    Git repositories up to two levels down with a recent commit or omp session.
+  - **None** gives no such cards in this sphere, also for repositories that
+    omp sessions find in its folders.
+  - **Git** shows Git repositories, as **Default** does.
+  - **Folders** shows each folder directly in the projects folder, at any age,
+    with or without Git. Folder auto-adds still show Git repositories only.
+  - When **Discovery** is **Off** in Settings, no sphere shows these cards.
+- The crossed-out eye on such a card hides it. **N hidden** under the
+  sphere lists the hidden folders; tap one to show it again. **Undo** also
+  brings a hidden card back.
 - **Off** makes no choice for that list in this sphere. **Deny** closes its
   items. **Allow** opens a restricted list. A deny still wins.
 - If an edit might lift a deny, **Allow again?** lists the affected lists

@@ -73,6 +73,7 @@ Use these keys for each sphere:
 | `deny` | Array of names of open or restricted lists the sphere denies. |
 | `settings` | omp setting IDs and values. omp skips unknown settings and settings that can select models, change credentials or send text to another service. |
 | `from` | `"seed"` or `"pattern"` if an editor creates the entry that way. Omit otherwise. |
+| `discover` | Simul's cards without agents for this sphere: `"none"`, `"git"` or `"folders"`. Omit for the default from Settings › Discovery. Simul reads another value as omitted; other readers ignore the key. See [Discovery](#discovery). |
 
 Use absolute or `~/` paths for folders and placements. Missing arrays
 and `settings` mean no entries. Readers ignore unknown keys. Writers
@@ -100,12 +101,27 @@ list names the exact same glob text. A deny still wins.
 
 ### Discovery
 
-Use `editors.simul` to include or exclude a repository while
+Use `editors.simul` to include or exclude a folder while
 [Discovery](../guide/settings.md#spheres) is on. Use absolute or `~/` paths
 after the colon and set each entry to `true`.
 
 - `repo-in:PATH` includes a repository without an activity check.
-- `repo-out:PATH` excludes a repository from Discovery and wins over `repo-in:`.
+- `repo-out:PATH` excludes a folder from Discovery and wins over `repo-in:`.
+  The crossed-out eye on a card in **Edit spheres** writes it, and **Show**
+  removes it.
+
+A sphere's `discover` applies to the folders it walks, its projects folder
+and folder auto-adds:
+
+- `"git"` (or no key, with Discovery on): Git repositories in each folder,
+  its children, and grandchildren under a child that is no repository, with
+  a commit or omp session within the Discovery period.
+- `"folders"`: each real, non-hidden folder directly in the projects folder,
+  at any age, up to 64. Simul reads the names only. Folder auto-adds keep the
+  Git rule.
+- `"none"`: no root. A repository that an omp session finds in the
+  sphere's folders gets no card either. A sphere whose folder lies deeper
+  inside keeps its own choice.
 
 ## 3. Which spheres hold a folder
 

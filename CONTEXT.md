@@ -269,7 +269,7 @@ take it back.
 _Avoid_: move (alone), relocate, rename
 
 **Bundle**:
-A folder of agent items (skills, agents, rules, MCP servers) that sessions
+A folder of agent items (skills, subagents, rules, MCP servers) that sessions
 load. Every sphere that holds a project gives its own bundle and the
 bundles that it also uses.
 _Avoid_: pack, profile, plugin

@@ -49,6 +49,12 @@ agents in closed windows. **Undo** `u` cancels a pending close within six
 seconds. `⌘Z` also works if no field or sheet takes the keys. Each eligible
 close or undo restarts the clock.
 
+A closed agent then shows in one line at the foot of **Idle**, for example
+"3 closed · 4m". Tap the line to see the sessions closed in the last 30
+minutes. Tap a session to resume it in a new tab. This includes panes that
+you close in Tern and omps that exit. During a search, Find's History lists
+them instead.
+
 The question in an [omp dialog](dialogs.md) follows the message. The answer
 bubble hides passwords. **Timed out** means omp submitted preset answers;
 **Question cancelled** means it sent none.

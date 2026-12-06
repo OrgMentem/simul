@@ -1656,6 +1656,7 @@ export type PageUi = { name: string, edit: any?, confirm: { cwd: string, path: s
 export type AskUi = { key: string, folded: boolean?, auto: boolean?, quote: number? }
 export type Ui = {
 	return_touch: boolean?,
+	closed_fold: boolean?, -- the idle lane's fold line of closed sessions is open (lib/v_recent_closed.luau)
 	-- When the pane took the phone's size it has (tern.now() ms; nil while
 	-- the size is not a phone's): Contracts.note_size. Never saved.
 	touch_since: number?,
@@ -2632,6 +2633,9 @@ export type ViewCtx = {
 	-- (lib/v_row.luau); `gen` keys its draining parts, `count` the closes.
 	held: { [number]: { title: string, gen: number } }?,
 	undo: { pane: number, title: string, gen: number, count: number }?,
+	-- The idle lane's closed sessions (lib/recent_closed.luau, newest first)
+	-- and whether their fold line is open (lib/v_recent_closed.luau).
+	recent_closed: { rows: { any }, open: boolean }?,
 	-- Rows a copy came from a moment ago (a check pops on each) and the agents
 	-- the new-agent form started a moment ago (their card drops in), by node
 	-- key stem: "a<pane>", "g<pane>", "p<box>", "s<box>"; panes.

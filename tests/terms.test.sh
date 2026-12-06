@@ -135,6 +135,7 @@ CONTEXT_ONLY = {
     ("Shelf", "trash"): "the macOS Trash, where Delete sends a shelved item",
     ("Shelf", "archive"): "a common word",
     ("Shelf", "disabled"): "an MCP entry's enabled: false and omp's disabled settings",
+    ("Learned", "managed"): "omp's word, its folder `managed-skills` and managed settings",
     ("Layer source", "provider"): "the programs you install, and model providers",
     ("Run", "process"): "an operating-system process",
     ("Run", "job"): "omp's background jobs",

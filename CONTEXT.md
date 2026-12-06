@@ -279,14 +279,20 @@ The other spheres' bundles that a sphere's agents get as well as its own.
 _Avoid_: inherit, import, include
 
 **Kit** (planned):
-Simul's view of every bundle and what it holds, where you move items
-between bundles and edit their fields.
+A page of Projects that shows every bundle's items and which spheres'
+agents can use each one. There you move items between bundles, turn an
+item off in a sphere and edit its fields.
 _Avoid_: bundle editor, kit out
 
 **Shelf** (planned):
 A bundle that no sphere gets. Remove puts an item there; you can move it
 back or delete it.
 _Avoid_: trash (the macOS Trash), archive, disabled
+
+**Learned** (planned):
+The skills that agents wrote for themselves while they worked. Every agent
+gets them until you move one into a bundle or remove it.
+_Avoid_: managed (omp's word and its folder's name)
 
 **List**:
 A named set of items that you define, each with its kind (`model:`,

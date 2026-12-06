@@ -4498,7 +4498,14 @@ function verbs.open(opts: { cwd: string, file: string?, options: StartOptions.Op
 		tern.log.warn("simul: fixture start options", tern.json.encode(opts.options or {}))
 		return add_started(opts.cwd, "open", nil, nil, opts.options, opts.command)
 	end
+	-- A past session, or the stand-in file of an agent the sandbox closed
+	-- (the idle lane's closed sessions, lib/recent_closed.luau): its title.
 	local title = past_title(file)
+	local closed_pane = tonumber(string.match(file, "/agent%-(%d+)%.jsonl$") or "")
+	if title == nil and closed_pane ~= nil then
+		local view = find(closed_pane, os.time())
+		title = if view ~= nil then view.spec.title else nil
+	end
 	if title == nil then
 		record("open", 0)
 		return nil, "no session " .. file

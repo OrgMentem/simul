@@ -695,6 +695,9 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		-- the lanes; the newest is the row's Undo.
 		held = require("./lib/close_undo").view(roster),
 		undo = require("./lib/close_undo").newest(roster),
+		-- The idle lane's closed sessions (lib/recent_closed.luau) and
+		-- whether their fold line is open.
+		recent_closed = { rows = require("./lib/recent_closed").view(now, roster.ui.resumes), open = roster.ui.closed_fold == true },
 		-- The card's answers to forms (omp's drawer in the open card), and the
 		-- roster's own `ui`, which a crew member's view copies.
 		forms = roster.forms,
@@ -1456,6 +1459,9 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	local open_was, above_was = ui.open, Carousel.above(ui.open, prev)
 	local previous, previous_view = roster.list, Search.Focus.view(roster)
 	roster.list = list
+	-- The agents this list no longer holds become the idle lane's closed
+	-- sessions (lib/recent_closed.luau).
+	require("./lib/recent_closed").note(previous, list, now, if fixture.enabled then fixture.session else nil)
 	Search.refresh(roster, Past.view(now), Layers.view(), now, true)
 	local view = Search.Focus.view(roster)
 	local before_visible = Search.Focus.list(previous, view, ui)
@@ -3265,6 +3271,11 @@ local function past_session(file: string): (C.PastSession?, string?)
 	if entry ~= nil and entry.cwd ~= "" then
 		return { file = entry.file, title = entry.title, at = entry.at }, entry.cwd
 	end
+	-- A closed session of the idle lane's fold (lib/recent_closed.luau).
+	local recent = require("./lib/recent_closed").lookup(file)
+	if recent ~= nil and recent.cwd ~= "" then
+		return { file = recent.file, title = recent.title, at = recent.at }, recent.cwd
+	end
 	return nil, nil
 end
 
@@ -3294,6 +3305,7 @@ local function resume_session(roster: Roster, file: string?, text: string?): boo
 	end
 	local now = os.time()
 	resumes[file] = { file = file, cwd = cwd, title = session.title, id = record.id, pane = nil, at = now }
+	require("./lib/recent_closed").resumed(file)
 	if ui.cursor_file == file then
 		local sessions = Past.view(now)[cwd] or {}
 		local next_file: string? = nil
@@ -7979,6 +7991,12 @@ tern.block.define("roster", {
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		local spheres = SphereView.mode.get(roster.ui)
 		if spheres and SphereView.mode.event(spheres, ev) then
+			cx:render()
+			return
+		end
+		-- The idle lane's fold line of closed sessions (lib/v_recent_closed.luau).
+		if ev.ev == "action" and ev.act == "rc-fold" then
+			roster.ui.closed_fold = not roster.ui.closed_fold or nil
 			cx:render()
 			return
 		end

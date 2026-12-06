@@ -83,6 +83,13 @@ and [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file) for lists.
 - **Allow again?** checks the items that the lists name, including patterns, for projects Simul knows about. It asks if Simul cannot tell whether an edit lifts a deny. It does not check projects Simul has never seen.
 - A reload of Simul ends Edit spheres. It drops a draft, the picks and the Undo steps; the changes you made stay in the file.
 
+## Closed sessions in Idle
+
+- Simul keeps the list in memory. A reload of Simul clears it.
+- The line shows at most 5 sessions. Older closes are in Find's History.
+- `j` and `k` do not step to the closed sessions.
+- Simul sees a close only in its own window.
+
 ## Folder moves
 
 Folder moves need omp. The [folder move preview](../guide/project-page.md#read-the-preview)

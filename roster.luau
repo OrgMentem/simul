@@ -7268,6 +7268,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	local new_form = NewView.has_form(ui)
 	local covered = if page == nil and hold == nil and (ctx :: any).covered == true then roster.body else nil
 	local body = page or covered or (if hold ~= nil then hold.body elseif ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx))
+	require("./lib/slow_render").mark(tern.now(), (if page ~= nil then "page" elseif covered ~= nil then "kept" else ui.view) .. " body")
 	roster.body = body
 	-- What the body drew from: a new list or new layer facts draw it again
 	-- even under the form, so a card that left its lane and came back while
@@ -7278,6 +7279,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	table.insert(children, U.wrap("el", { tag = "div", class = "ar-body", key = "body" }, { body }))
 	if page == nil then
 		table.insert(children, NewView.form(ctx))
+		require("./lib/slow_render").mark(tern.now(), "form")
 	end
 	local Row = require("./lib/v_row")
 	ui.recent = Row.note_open(ui.recent, ui.open)
@@ -7413,6 +7415,7 @@ tern.block.define("roster", {
 
 	view = function(roster: Roster, cx: BlockCx): BlockView
 		roster.cx = cx
+		require("./lib/slow_render").start(tern.now())
 		local ui = roster.ui
 		require("./lib/pop").prepare(ui, SphereView.mode.get(ui) ~= nil)
 		C.note_size(roster.ui, cx.cols, cx.rows, tern.now())
@@ -7518,7 +7521,9 @@ tern.block.define("roster", {
 		-- A card that opened shows its response first, its prompt above it
 		-- (lib/v_prompt.luau): this render's text boxes only.
 		if not covered then require("./lib/v_prompt").begin() end
+		require("./lib/slow_render").mark(tern.now(), "before")
 		local main = render_main(roster, ctx)
+		require("./lib/slow_render").mark(tern.now(), "rest")
 		if not covered then
 			roster.scroll_box = if scroll_box.pane ~= nil and scroll_box.suffix ~= nil
 				then { pane = scroll_box.pane :: number, suffix = scroll_box.suffix :: string } else nil
@@ -7586,6 +7591,9 @@ tern.block.define("roster", {
 					function(path) roster.frame.focus = path end)
 			end
 		end
+		require("./lib/slow_render").mark(tern.now(), "after")
+		local slow = require("./lib/slow_render").finish(tern.now())
+		if slow ~= nil then tern.log.warn("simul roster: slow render", slow) end
 		return view
 	end,
 
@@ -7656,6 +7664,7 @@ tern.block.define("roster", {
 
 	key = function(roster: Roster, key: any, cx: BlockCx): boolean?
 		roster.cx = cx
+		require("./lib/slow_render").key(tern.now(), if type(key) == "table" then key.name or key.char else nil)
 		roster.input_rev += 1
 		ViewState.cancel(roster.view_state)
 		roster.settle = nil -- newer input: a resize's deferred place must not follow it

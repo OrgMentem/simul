@@ -628,13 +628,17 @@ end
 
 local function ctx_of(roster: Roster): C.ViewCtx
 	local now = os.time()
+	local Slow = require("./lib/slow_render")
 	require("./lib/v_cold").sync(roster)
+	Slow.mark("ctx cold")
 	local list = Search.current(roster, now)
+	Slow.mark("ctx search")
 	Route.Crew.sync(roster.ui, list)
 	if (roster :: any).focus_order then
 		(roster :: any).focus_order = nil
 		roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else list)
 		want_layers(roster)
+		Slow.mark("ctx order")
 	end
 	local filtered = roster.filtered
 	Model.colors = roster.settings.colors or {}
@@ -643,6 +647,11 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	local editing_spheres = SphereView.mode.get(roster.ui) ~= nil
 	local filtered_history = filtered ~= nil and not (sheet ~= nil and sheet.kind == "new")
 	local full_layers = sheet ~= nil and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS
+	-- Outside a search, each folder's whole history (lib/archive.luau
+	-- `histories`): its card counts every older session, its explorer
+	-- lists them all. A search's lists are its matches.
+	local past = if filtered_history and filtered ~= nil then filtered.past else require("./lib/archive").histories((roster :: any).focus_past or Past.view(now), now)
+	Slow.mark("ctx past")
 	return {
 		list = list,
 		raw_list = roster.list,
@@ -665,10 +674,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		now = now,
 		now_ms = tern.now() :: number,
 		detail = nil,
-		-- Outside a search, each folder's whole history (lib/archive.luau
-		-- `histories`): its card counts every older session, its explorer
-		-- lists them all. A search's lists are its matches.
-		past = if filtered_history and filtered ~= nil then filtered.past else require("./lib/archive").histories((roster :: any).focus_past or Past.view(now), now),
+		past = past,
 		summaries = Past.summaries(),
 		layers = if full_layers then Layers.view() else (roster :: any).focus_layers or Layers.view(),
 		repo_projects = roster.repo_projects,
@@ -7439,7 +7445,9 @@ tern.block.define("roster", {
 		-- The tour's step places the roster before anything reads it, and the
 		-- card it opens comes to its lane's top (lib/tour.luau).
 		local tour_card = require("./lib/tour").prepare(roster)
+		require("./lib/slow_render").mark("tour")
 		local ctx = ctx_of(roster)
+		require("./lib/slow_render").mark("ctx rest")
 		if tour_card ~= nil then
 			queue_frame(roster, { card_path(roster, tour_card, ctx) }, nil, "start")
 		end
@@ -7457,8 +7465,10 @@ tern.block.define("roster", {
 		ctx.focus_symbols = FocusSymbols.ids(roster.focus_symbol_blobs, cx, if focus_list then focus_list.focus else nil)
 		ctx.images = image_ids(roster, cx)
 		ctx.pasting = if next(roster.pasting) ~= nil then roster.pasting else nil
+		require("./lib/slow_render").mark("blobs")
 		recent(roster, ctx)
 		ctx.arrival = require("./lib/arrival").view(roster, ctx)
+		require("./lib/slow_render").mark("recent+arrival")
 		-- 0.79.0, the `snooze_return` setting at `back`: a snoozed or done card
 		-- whose cache reached the alert time wakes into the queue, once a spell.
 		if roster.started and not roster.excess and not stale_now(roster) then
@@ -7482,7 +7492,9 @@ tern.block.define("roster", {
 				end
 			end
 		end
+		require("./lib/slow_render").mark("snooze")
 		ctx.detail = build_detail(roster)
+		require("./lib/slow_render").mark("detail")
 		-- The images the open card's prompt names (lib/images.luau `Images.sent`).
 		local stream = if ctx.detail ~= nil then ctx.detail.stream else nil
 		if stream ~= nil and stream.start_irc == nil and stream.prompt ~= nil then

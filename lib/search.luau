@@ -215,6 +215,7 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 		end
 		Search.Focus.prepare(roster, with, layers)
 		roster.focus_archive = archive
+		require("./slow_render").mark("focus prepare")
 	end
 	roster.focus_raw_past, roster.focus_raw_layers = past, layers
 	roster.focus_pin, roster.focus_sheet = Search.Focus.engaged(ui), ui.sheet
@@ -227,9 +228,11 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	roster.focus_layers = Search.Focus.layers(layers, folders, view)
 	roster.repo_projects = Search.Focus.repos(repos, folders, view, ui.page)
 	roster.focus_counts = Search.Counts.build(roster, now, repos)
+	require("./slow_render").mark("focus counts")
 	roster.filtered = Search.derive(roster.focus_scope, roster.focus_past, ui, now, nil, if view == nil then nil else function(cwd: string): boolean
 		return C.in_view(if folders ~= nil then folders[cwd] else nil, view)
 	end, names, roster.repo_projects)
+	require("./slow_render").mark("focus derive")
 end
 
 function Search.current(roster: any, now: number): C.List?

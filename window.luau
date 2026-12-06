@@ -2111,6 +2111,7 @@ local function poll(cx: WindowCx)
 		agent.auto_dismissed = entry.auto
 		agent.snoozed = entry.snoozed
 		agent.snooze_alert = entry.snooze_alert
+		agent.snoozed_at = entry.snoozed_at
 		agent.from_at = entry.from_at
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
@@ -2184,6 +2185,7 @@ local function poll(cx: WindowCx)
 				agent.auto_dismissed = entry.auto
 				agent.snoozed = entry.snoozed
 				agent.snooze_alert = entry.snooze_alert
+				agent.snoozed_at = entry.snoozed_at
 				agent.result = entry.result
 			end
 		end
@@ -2936,7 +2938,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		else
 			require("./lib/kv").shared(tern, SINCE_KEY, simul.wake(load_since(), agent.pane))
 		end
-		agent.dismissed, agent.auto_dismissed, agent.snoozed, agent.snooze_alert = nil, nil, nil, nil
+		agent.dismissed, agent.auto_dismissed, agent.snoozed, agent.snooze_alert, agent.snoozed_at = nil, nil, nil, nil, nil
 	else
 		if fixture.enabled then
 			fixture.dismiss(agent.pane, nil, mode == "snooze")
@@ -2961,6 +2963,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		agent.dismissed = true
 		agent.snoozed = if mode == "snooze" then true else nil
 		agent.snooze_alert = if mode == "snooze" then alert else nil
+		agent.snoozed_at = if mode == "snooze" then os.time() else nil
 	end
 	simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
 	export(cx, os.time(), cx.session:focused())
@@ -4371,6 +4374,21 @@ end))
 -- time, `alert`).
 local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?)
 	local agent = Model.by_pane(agents, pane)
+	-- A crew's snooze sends one per member. One that left the queue because
+	-- another member's snooze closed its message is snoozed with them while
+	-- it idles, so it wakes with them (lib/snooze.luau); a card of its own
+	-- that left the queue is not snoozed.
+	local crew = mode == "crew-snooze"
+	if crew then
+		mode = "snooze"
+	end
+	if crew and agent ~= nil and not simul.needs_you(agent) then
+		if agent.state == "idle" and agent.dismissed ~= true then
+			dismiss_pane(cx, agent, mode, alert)
+			dirty = true
+		end
+		return
+	end
 	if mode == "alert" then
 		if agent == nil or agent.snoozed ~= true then
 			error("this agent is not snoozed", 0)
@@ -4382,7 +4400,7 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 	elseif agent == nil or not simul.needs_you(agent) then
 		error("this agent is not in the queue", 0)
 	end
-	dismiss_pane(cx, agent, mode, alert)
+	dismiss_pane(cx, agent :: Agent, mode, alert)
 	dirty = true
 end
 

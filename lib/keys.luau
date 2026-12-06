@@ -113,7 +113,7 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "x" }, label = "Close the agent (a working one asks first)", act = "sheet-close", when = "card" },
 	{ scope = "cards", keys = { "u" }, label = "Undo the close", act = "close-undo", when = "held" },
 	{ scope = "cards", keys = { "d" }, label = "Dismiss", act = "dismiss", when = "needs" },
-	{ scope = "cards", keys = { "s" }, label = "Snooze", act = "snooze", when = "needs" },
+	{ scope = "cards", keys = { "s" }, label = "Snooze", act = "snooze", when = "snoozable" },
 	{ scope = "cards", keys = { "S" }, label = "Wake: back to needs you", act = "wake", when = "snoozed", upper = true },
 	{ scope = "cards", keys = { "b" }, label = "Bring back", act = "unpark", when = "parked" },
 	{ scope = "cards", keys = { "J" }, label = "Next tier of the idle lane", act = "tier-next", when = "idle-lane", upper = true },

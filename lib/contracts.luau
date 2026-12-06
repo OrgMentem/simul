@@ -1161,6 +1161,8 @@ export type Agent = {
 	-- A snoozed card's own wake time (0.83.0): minutes of cache left, one of
 	-- the `snooze_alert` choices; nil takes the setting.
 	snooze_alert: string?,
+	-- When the snooze began (a crew's members wake on a need after it).
+	snoozed_at: number?,
 	alert: boolean,
 	-- omp's prediction of your next message: the ghost text its composer
 	-- offers after a turn (`composer.predictions`), while its field is empty.

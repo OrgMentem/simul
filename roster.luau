@@ -5302,21 +5302,34 @@ end
 -- the needs-you lane is dismissed at once.
 local LEAVE_MS = 270
 local function dismiss_soon(roster: Roster, pane: number, mode: string?)
-	-- `mode` "snooze" (0.79.0) leaves as a dismissal does, marked snoozed, with
-	-- a shorter wake time when the cache has less than the setting's left.
-	local payload: any = if mode ~= nil then { mode = mode } else nil
-	if mode == "snooze" then
-		local snoozing = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-		payload.alert = if snoozing ~= nil then require("./lib/snooze").start_alert(ctx_of(roster), snoozing) else nil
-	end
-	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+	-- A card's targets come from the list on screen: Focus can hide some of
+	-- a crew's members (Search.current).
+	local shown = Search.current(roster, os.time())
+	local agent = Model.by_pane(if shown ~= nil then shown.agents else nil, pane)
 	if agent ~= nil and agent.crew ~= nil then
-		if mode ~= nil then return end -- a crew card is not snoozed
-		if make_action(roster, "dismiss", pane, nil, nil) ~= nil then
+		-- A crew's card: a dismissal takes the member on it; a snooze takes
+		-- every member that needs you, the warmest first (lib/snooze.luau).
+		local sent = false
+		if mode == "snooze" then
+			local Snooze = require("./lib/snooze")
+			local ctx = ctx_of(roster)
+			for _, member in Snooze.targets(shown, agent, os.time()) do
+				sent = make_action(roster, "dismiss", member.pane, nil, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member) }) ~= nil or sent
+			end
+		else
+			sent = make_action(roster, "dismiss", pane, nil, nil) ~= nil
+		end
+		if sent then
 			Lanes.release(roster.ui)
 			Route.Crew.clear(roster.ui, Search.current(roster, os.time()), pane)
 		end
 		return
+	end
+	-- `mode` "snooze" (0.79.0) leaves as a dismissal does, marked snoozed, with
+	-- a shorter wake time when the cache has less than the setting's left.
+	local payload: any = if mode ~= nil then { mode = mode } else nil
+	if mode == "snooze" and agent ~= nil then
+		payload.alert = require("./lib/snooze").start_alert(ctx_of(roster), agent)
 	end
 	if agent == nil or agent.lane ~= "needs" then
 		if make_action(roster, "dismiss", pane, nil, payload) ~= nil then
@@ -6343,15 +6356,24 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "dismiss" or act == "unpark" or act == "snooze" or act == "wake" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
-			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-			if act == "snooze" and (agent == nil or not require("./lib/snooze").can(agent, os.time())) then
+			local shown = Search.current(roster, os.time())
+			local agent = Model.by_pane(if shown ~= nil then shown.agents else nil, pane)
+			if act == "snooze" and (agent == nil or not require("./lib/snooze").can(agent, os.time(), shown)) then
 				-- A cold card is not snoozed (0.83.0): `s` does nothing.
 				return
 			elseif act == "dismiss" or act == "snooze" then
 				dismiss_soon(roster, pane, if act == "snooze" then "snooze" else nil)
 			elseif act == "wake" then
-				-- A snoozed card back into the queue, lit as it arrives (0.79.0).
-				if make_action(roster, "dismiss", pane, nil, { mode = "wake" }) ~= nil then
+				-- A snoozed card back into the queue, lit as it arrives (0.79.0);
+				-- a crew's card with all its snoozed members.
+				local woke = false
+				for _, member in require("./lib/snooze").snoozed_in(shown, agent or { pane = pane } :: any) do
+					if make_action(roster, "dismiss", member.pane, nil, { mode = "wake" }) ~= nil then
+						roster.arrived_at[member.pane] = tern.now()
+						woke = true
+					end
+				end
+				if woke then
 					roster.arrived_at[pane] = tern.now()
 				end
 			else
@@ -6412,10 +6434,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "snooze-alert" then
-		-- `<pane>:<minutes>`: a snoozed card's own wake time (0.83.0).
+		-- `<pane>:<minutes>`: a snoozed card's own wake time (0.83.0); on a
+		-- crew's card, the wake time of each snoozed member.
 		local pane, minutes = string.match(value or "", "^(%d+):(%d+)$")
-		if pane ~= nil then
+		local shown = Search.current(roster, os.time())
+		local agent = if pane ~= nil then Model.by_pane(if shown ~= nil then shown.agents else nil, tonumber(pane)) else nil
+		local members = if agent ~= nil then require("./lib/snooze").snoozed_in(shown, agent) else {}
+		if #members == 0 and pane ~= nil then
 			make_action(roster, "dismiss", tonumber(pane), nil, { mode = "alert", alert = minutes })
+		end
+		for _, member in members do
+			make_action(roster, "dismiss", member.pane, nil, { mode = "alert", alert = minutes })
 		end
 	elseif act == "tier-next" or act == "tier-prev" then
 		-- J / K in the idle lane (0.83.0, lib/snooze.luau).
@@ -7484,10 +7513,16 @@ tern.block.define("roster", {
 					extra.woken[pane], extra.woken_at[pane] = nil, nil
 				end
 			end
-			for _, pane in require("./lib/snooze").to_wake(if (roster :: any).focus_scope ~= nil then { list = roster.list, settings = ctx.settings, now = ctx.now } :: any else ctx, extra.woken) do
+			-- A crew whose wake began keeps waking until none of its members
+			-- is snoozed, also when a wake did not fit in the outbox.
+			extra.crew_waking = extra.crew_waking or {}
+			for _, pane in require("./lib/snooze").to_wake(if (roster :: any).focus_scope ~= nil then { list = roster.list, settings = ctx.settings, now = ctx.now } :: any else ctx, extra.woken, extra.crew_waking) do
+				local woke = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 				if make_action(roster, "dismiss", pane, nil, { mode = "wake" }) ~= nil then
+					if woke ~= nil and woke.crew ~= nil then
+						extra.crew_waking[woke.crew] = true
+					end
 					roster.arrived_at[pane] = tern.now()
-					local woke = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 					extra.woken[pane] = if woke ~= nil then woke.since else nil
 					extra.woken_at[pane] = ctx.now
 				end

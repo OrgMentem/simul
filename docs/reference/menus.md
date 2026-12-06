@@ -21,8 +21,12 @@ still opens the card menu while a field is open.
 | **Join parent's crew** | Makes a child that reports to you report to its parent, which becomes its lead. |
 | **Leave crew (reports to you)** | Makes a child that reports to its parent report to you instead. |
 
-**Snooze** needs more than two minutes of cache time and an agent outside a [crew](../guide/crews.md).
+**Snooze** needs more than two minutes of cache time.
 If omp can compact while idle, the snooze must end before compaction.
+On a [crew](../guide/crews.md) card, **Snooze** snoozes every member that needs you.
+It needs at least one of them with a warm cache.
+The card wakes when the first warm member reaches its wake time, or when a member needs you again. All its snoozed members wake together.
+**Wake: back to needs you** also wakes them all.
 See [The prompt cache and cold returns](../decides/prompt-cache.md).
 
 The [crew](../guide/crews.md#leave-or-join-a-crew) entries appear only for a

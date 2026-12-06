@@ -1481,9 +1481,10 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return make_ack(ctx, "failed", "no pane named")
 	elseif kind == "dismiss" then
 		-- payload.mode: nil (dismiss), "snooze" or "wake" (0.79.0), "alert" with
-		-- payload.alert, a snoozed card's own wake time (0.83.0).
-		local mode = if payload ~= nil and (payload.mode == "snooze" or payload.mode == "wake" or payload.mode == "alert") then payload.mode else nil
-		local alert = if (mode == "alert" or mode == "snooze") and payload ~= nil and type(payload.alert) == "string" and C.read_choice("snooze_alert", payload.alert) == payload.alert then payload.alert else nil
+		-- payload.alert, a snoozed card's own wake time (0.83.0), "crew-snooze"
+		-- (0.352.0): a snooze of one of a crew's members (lib/snooze.luau).
+		local mode = if payload ~= nil and (payload.mode == "snooze" or payload.mode == "wake" or payload.mode == "alert" or payload.mode == "crew-snooze") then payload.mode else nil
+		local alert = if (mode == "alert" or mode == "snooze" or mode == "crew-snooze") and payload ~= nil and type(payload.alert) == "string" and C.read_choice("snooze_alert", payload.alert) == payload.alert then payload.alert else nil
 		return call(ctx, function()
 			ctx.dismiss(cx, pane :: number, mode, alert)
 		end)

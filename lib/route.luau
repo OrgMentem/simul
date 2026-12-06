@@ -125,7 +125,8 @@ export type State = {
 	open: boolean, -- a card is open
 	crew: boolean?,
 	needs: boolean,
-	snoozed: boolean, -- the selected card is snoozed (0.79.0)
+	snoozed: boolean, -- the selected card is snoozed (0.79.0), or its crew has snoozed members
+	snoozable: boolean, -- the selected card can be snoozed (Snooze.can), a crew's from any tab
 	idle_lane: boolean, -- the agents view is on the idle lane (J / K, 0.83.0)
 	held: boolean?, -- a close waits for its undo time (u takes it back; lib/close_undo.luau)
 	can_send: boolean,
@@ -401,7 +402,8 @@ function Route.state(ctx: C.ViewCtx): State
 		open = open ~= nil,
 		crew = ui.view == "agents" and Crew.find(ctx.list, ui.open) ~= nil,
 		needs = verbs ~= nil and verbs.lane == "needs",
-		snoozed = verbs ~= nil and verbs.snoozed == true,
+		snoozable = verbs ~= nil and require("./snooze").can(verbs, ctx.now, ctx.list),
+		snoozed = verbs ~= nil and #require("./snooze").snoozed_in(ctx.list, verbs) > 0,
 		idle_lane = ui.view == "agents" and ui.lane == "idle",
 		held = ctx.held ~= nil and next(ctx.held) ~= nil,
 		can_send = verbs ~= nil and Model.can_send(verbs),
@@ -471,6 +473,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.needs
 	elseif when == "snoozed" then
 		return state.snoozed
+	elseif when == "snoozable" then
+		return state.snoozable
 	elseif when == "idle-lane" then
 		return state.idle_lane
 	elseif when == "held" then

@@ -41,6 +41,9 @@ export type Agent = {
 	-- The snoozed card's own wake time (0.83.0): minutes of cache left when it
 	-- wakes, "2", "5", "10" or "15"; nil takes the `snooze_alert` setting.
 	snooze_alert: string?,
+	-- When the snooze began: a crew's snoozed members wake together on a
+	-- need that began after it (lib/snooze.luau).
+	snoozed_at: number?,
 	-- This idle spell began when Simul restarted it: omp's start is not a
 	-- finished turn.
 	restarted: boolean?,
@@ -190,6 +193,7 @@ export type Spell = {
 	auto: boolean?,
 	snoozed: boolean?,
 	snooze_alert: string?,
+	snoozed_at: number?,
 	restarted: boolean?,
 	turn: boolean?,
 	alerted: boolean?,
@@ -264,6 +268,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		auto = if entry.dismissed == true and entry.auto == true then true else nil,
 		snoozed = if entry.dismissed == true and entry.snoozed == true then true else nil,
 		snooze_alert = if entry.dismissed == true and entry.snoozed == true and type(entry.snooze_alert) == "string" then entry.snooze_alert else nil,
+		snoozed_at = if entry.dismissed == true and entry.snoozed == true and type(entry.snoozed_at) == "number" then entry.snoozed_at else nil,
 		restarted = if entry.restarted == true then true else nil,
 		turn = if entry.turn == true then true else nil,
 		alerted = if entry.alerted == true then true else nil,
@@ -441,6 +446,7 @@ function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 	marked.auto = if auto == true then true else nil
 	marked.snoozed = if snooze == true then true else nil
 	marked.snooze_alert = nil
+	marked.snoozed_at = if snooze == true then os.time() else nil
 	return put_acted(since, key, entry, marked)
 end
 
@@ -466,7 +472,7 @@ function simul.wake(since: Since, pane: number): Since
 		return since
 	end
 	local marked = table.clone(acted(entry))
-	marked.dismissed, marked.auto, marked.snoozed, marked.snooze_alert = nil, nil, nil, nil
+	marked.dismissed, marked.auto, marked.snoozed, marked.snooze_alert, marked.snoozed_at = nil, nil, nil, nil, nil
 	return put_acted(since, key, entry, marked)
 end
 

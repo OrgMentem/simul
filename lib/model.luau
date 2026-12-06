@@ -508,6 +508,7 @@ local function read_agent(v: any): C.Agent?
 		auto_dismissed = if bool(t.dismissed) == true and bool(t.auto_dismissed) == true then true else nil,
 		snoozed = if bool(t.dismissed) == true and bool(t.snoozed) == true then true else nil,
 		snooze_alert = if bool(t.snoozed) == true then C.read_choice("snooze_alert", t.snooze_alert) else nil,
+		snoozed_at = if bool(t.snoozed) == true then num(t.snoozed_at) else nil,
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
 		rewound = str(t.rewound),
@@ -852,6 +853,30 @@ function Model.idle_tier(agent: C.Agent, now: number): number
 	return if agent.snoozed or (deadline ~= nil and deadline > now) then 0 else 1
 end
 
+-- The agent that sets an idle card's tier, place and rail pip: a crew whose
+-- members are snoozed by the member with the least cache left (it wakes the
+-- crew: lib/snooze.luau), else the card's own agent.
+function Model.idle_face(list: C.List?, agent: C.Agent, now: number): C.Agent
+	if list == nil or agent.crew ~= agent.pane then
+		return agent
+	end
+	local best: C.Agent?, best_deadline = nil, math.huge
+	for _, crew in list.crews or {} do
+		if crew.root ~= agent.pane then continue end
+		for _, pane in crew.members do
+			local member = Model.by_pane(list.agents, pane)
+			if member ~= nil and member.snoozed then
+				local deadline = if member.cache ~= nil then member.cache.deadline else nil
+				local warm = if deadline ~= nil and deadline > now then deadline else math.huge
+				if best == nil or warm < best_deadline then
+					best, best_deadline = member, warm
+				end
+			end
+		end
+	end
+	return best or agent
+end
+
 -- The agent a lane card stands for: a crew's card stands for its most urgent
 -- member (lib/links.luau, the crew's first that needs you), else for its
 -- root; any other card for its own agent. Its reason and cache are the
@@ -900,13 +925,18 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 		local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
 		return if deadline ~= nil and deadline > now then deadline - now else math.huge
 	end
+	local faces: { [number]: C.Agent } = {}
+	for _, agent in members do
+		faces[agent.pane] = Model.idle_face(list, agent, now)
+	end
 	return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
-		local ta, tb = Model.idle_tier(a, now), Model.idle_tier(b, now)
+		local fa, fb = faces[a.pane], faces[b.pane]
+		local ta, tb = Model.idle_tier(fa, now), Model.idle_tier(fb, now)
 		if ta ~= tb then
 			return ta < tb
 		end
 		if ta == 0 then
-			return left(a) < left(b)
+			return left(fa) < left(fb)
 		end
 		return a.since > b.since
 	end)

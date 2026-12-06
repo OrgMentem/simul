@@ -1527,7 +1527,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 	end
 	-- A needs-you card's corner: snooze (a warm cache only), then ×; a
 	-- snoozed card's: the × alone (lib/snooze.luau).
-	for _, icon in require("./snooze").corner(agent, { close_icon(agent) }, ctx.now) do
+	for _, icon in require("./snooze").corner(ctx, agent, { close_icon(agent) }) do
 		table.insert(trail, icon)
 	end
 	-- The projects view, which mixes states, leads the header with a lamp as
@@ -2064,7 +2064,7 @@ function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: strin
 	-- menu, except over its text fields, which keep their own (Paste).
 	-- Tern's copy takes the held part: all of a closed card, one part of an
 	-- open one (its header, cache line, context line, quick replies).
-	local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, owner))
+	local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, owner), ctx.list)
 	local children = U.menu_around_fields(kids, menu)
 	if ctx.ui.open == agent.pane then
 		Menus.label_parts(children, menu)

@@ -65,6 +65,10 @@ export type Verbs = {
 	-- `text` as the card shows it (a cut one ends in "…"): omp moves to a new
 	-- session that ends before the message and puts it in its composer.
 	edit_turn: (cx: any, pane: number, text: string) -> (boolean, string?),
+	-- Text from the new-agent form for a session it resumed: put after
+	-- whatever omp's composer holds, unsent. False while the pane shows no
+	-- omp composer yet (omp is still starting), or when the edit failed.
+	fill: (cx: any, pane: number, text: string) -> (boolean, string?),
 	-- omp's `/resume` of the session a rewind left, while omp's composer
 	-- still holds the message it gave back (`rewound`, its Rewound.key): omp
 	-- opens that session again, and the message leaves its composer.
@@ -180,6 +184,9 @@ export type Ctx = {
 	settings: (cx: any, name: string, value: any) -> (),
 	-- One error toast (text, then the cause as the sub line); optional.
 	toast: ((cx: any, text: string, sub: string?) -> ())?,
+	-- Puts text on the clipboard (`cx:copy`): a resumed session's message
+	-- that omp never took goes back to you there (optional).
+	copy: ((cx: any, text: string) -> ())?,
 	-- Handles this roster's records now (a `git init` ended): optional.
 	wake: ((cx: any) -> ())?,
 	-- An answer's events went to the dialog in this pane: the window reads
@@ -257,6 +264,11 @@ local forms: { [string]: FormProgress } = {}
 -- The first message of each agent this half started (by pane), and when it
 -- went, while omp may still refuse it (`watch_starts`).
 local starts: { [number]: { text: string, at: number } } = {}
+-- The text each resumed session's composer gets (by pane), and when its
+-- resume went, while omp starts (`watch_starts`).
+local fills: { [number]: { text: string, at: number } } = {}
+-- Whether `fills` changed since `Actions.fills_saved` last kept it.
+local fills_dirty = false
 
 -- How long an answer's text waits for omp to open its field, in seconds
 -- (whole seconds of `ctx.now`: 3 to 4 s).
@@ -270,7 +282,8 @@ Actions.START_WATCH_S = 120
 
 -- Forgets everything, as a reload does.
 function Actions.reset()
-	asked, dispatched, pending_text, held_text, memo, making, waits, forms, starts = {}, {}, {}, {}, {}, {}, {}, {}, {}
+	asked, dispatched, pending_text, held_text, memo, making, waits, forms, starts, fills = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+	fills_dirty = false
 end
 
 -- Fingerprints -----------------------------------------------------------------
@@ -850,11 +863,22 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return launch(cx, ctx, cwd, prompt, options, nil)
 end
 
+-- A resumed session's message that cannot reach omp: on the clipboard, whole,
+-- and the toast's words that say so ("" with no message or no clipboard).
+local function give_back(cx: any, ctx: Ctx, text: string?): string
+	if text == nil or ctx.copy == nil then return "" end
+	ctx.copy(cx, text)
+	return ". Your message is on the clipboard."
+end
+
 -- A past session of a project card (its last line, or an older one): omp
 -- resumes it in a new tab (`open` with the file), which moves to the project's
 -- session as the plus's agent does, without a switch of the view. The block
 -- names a file it listed: an absolute path to a `.jsonl` file on one line.
 -- A failure is one error toast from here and an ack that gives the line back.
+-- `payload.text` (the new-agent form's message, when you chose a past session
+-- there): it goes into omp's composer unsent once omp shows it (`watch_starts`);
+-- a resume that fails puts it on the clipboard (`give_back`).
 local function act_resume(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local cwd = if payload ~= nil then payload.cwd else nil
@@ -869,15 +893,20 @@ local function act_resume(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	then
 		return make_ack(ctx, "failed", "needs a directory and a session file")
 	end
+	local text = if payload ~= nil and type(payload.text) == "string" and trim(payload.text) ~= "" then payload.text else nil
 	local pane, err = ctx.verbs.open(cx, cwd, file)
 	if pane == nil then
 		if ctx.toast ~= nil then
-			ctx.toast(cx, "Simul could not resume a session", err or "could not start")
+			ctx.toast(cx, "Simul could not resume a session", (err or "could not start") .. give_back(cx, ctx, text))
 		end
 		return make_ack(ctx, "failed", err or "could not start")
 	end
 	if ctx.verbs.to_project ~= nil then
 		ctx.verbs.to_project(cx, pane, cwd)
+	end
+	if text ~= nil then
+		fills[pane] = { text = text, at = ctx.now }
+		fills_dirty = true
 	end
 	return make_ack(ctx, "done", tostring(pane))
 end
@@ -2025,9 +2054,37 @@ function Actions.bounced(dock: any, text: string): boolean
 	return true
 end
 
--- Whether a new agent's first message is still watched (`watch_starts`).
+-- Whether a new agent's first message, or a resumed session's text, is
+-- still watched (`watch_starts`).
 function Actions.watching(): boolean
-	return next(starts) ~= nil
+	return next(starts) ~= nil or next(fills) ~= nil
+end
+
+-- The resumed sessions' messages to keep for the next load when they changed
+-- since the last `fills_kept`, as `{ [pane as text]: { text, at } }`; nil
+-- when unchanged. The caller calls `fills_kept` once it wrote them, so a
+-- failed write is tried again.
+function Actions.fills_saved(): { [string]: { text: string, at: number } }?
+	if not fills_dirty then return nil end
+	local out: { [string]: { text: string, at: number } } = {}
+	for pane, fill in fills do out[tostring(pane)] = fill end
+	return out
+end
+
+function Actions.fills_kept()
+	fills_dirty = false
+end
+
+-- Takes back what `fills_saved` kept, after a reload: each message waits for
+-- its omp again (or runs out from its first wait). Bad entries are dropped.
+function Actions.restore_fills(saved: any)
+	if type(saved) ~= "table" then return end
+	for key, fill in saved do
+		local pane = tonumber(key)
+		if pane ~= nil and fills[pane] == nil and type(fill) == "table" and type(fill.text) == "string" and type(fill.at) == "number" then
+			fills[pane] = { text = fill.text, at = fill.at }
+		end
+	end
 end
 
 -- Looks at each new agent's first message, after BOUNCE_S and for
@@ -2041,6 +2098,32 @@ end
 -- groq." as an error row and put the text back in its composer (2026-11-16);
 -- an expired login gave the user the same words.
 function Actions.watch_starts(cx: any, ctx: Ctx)
+	-- A resumed session's text goes in once omp shows its composer; after
+	-- START_WATCH_S it goes on the clipboard, whole, and a toast says so.
+	-- Messages that run out in one look go there together, oldest first, so
+	-- no copy replaces another.
+	local lost: { { text: string, at: number } } = {}
+	for pane, fill in fills do
+		if ctx.verbs.fill(cx, pane, fill.text) then
+			fills[pane] = nil
+			fills_dirty = true
+		elseif ctx.now - fill.at > Actions.START_WATCH_S then
+			fills[pane] = nil
+			fills_dirty = true
+			table.insert(lost, fill)
+		end
+	end
+	if #lost > 0 then
+		table.sort(lost, function(a: { text: string, at: number }, b: { text: string, at: number }): boolean return a.at < b.at end)
+		local texts: { string } = {}
+		for _, fill in lost do table.insert(texts, fill.text) end
+		local joined = table.concat(texts, "\n\n")
+		local said = give_back(cx, ctx, joined)
+		if ctx.toast ~= nil then
+			ctx.toast(cx, if #lost == 1 then "Your message did not reach the resumed session" else "Your messages did not reach the resumed sessions",
+				if said ~= "" then "omp showed no message field" .. (if #lost == 1 then said else ". Your messages are on the clipboard.") else simul.clip(joined, 300))
+		end
+	end
 	for pane, start in starts do
 		local age = ctx.now - start.at
 		if age > Actions.START_WATCH_S then

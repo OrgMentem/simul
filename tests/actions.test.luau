@@ -145,6 +145,13 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
+		fill = function(_cx, pane, text)
+			log("fill", pane, { text = text })
+			if world.fill_ready == false then
+				return false, "its pane shows no omp composer"
+			end
+			return true, nil
+		end,
 		undo_rewind = function(_cx, pane, rewound, resend)
 			log("undo_rewind", pane, { rewound = rewound, resend = resend })
 			return true, nil
@@ -2407,6 +2414,91 @@ do
 		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory" and #toasts == 1 and toasts[1].text == "Simul could not resume a session" and toasts[1].detail == "no such directory"
 	)
 	check("resume: a failed open moves nothing", count(world, "project") == 1)
+
+	-- The new-agent form's message goes into the resumed omp's composer,
+	-- unsent, once omp shows one; a blank message puts nothing there.
+	Actions.reset()
+	world.open_error, world.calls, world.fill_ready = nil, {}, false
+	table.clear(toasts)
+	acks = cycle(box({ rec("900.b1.30", "resume", { payload = { cwd = CWD, file = FILE, text = "and now the tests" } }) }), nil, ctx)
+	check("resume text: the resume itself is done at once", ack_of(acks, "900.b1.30").status == "done" and Actions.watching(), show(ack_of(acks, "900.b1.30")))
+	Actions.watch_starts(nil, ctx)
+	check("resume text: waits while omp shows no composer", count(world, "fill") == 1 and Actions.watching() and #toasts == 0)
+	world.fill_ready = true
+	Actions.watch_starts(nil, ctx)
+	check("resume text: goes in once, with the form's words, to the new pane", count(world, "fill") == 2 and last_call(world, "fill").text == "and now the tests" and last_call(world, "fill").pane == 7001 and not Actions.watching())
+	check("resume text: is never sent", count(world, "ask") == 0 and count(world, "steer") == 0 and count(world, "follow_up") == 0)
+	Actions.watch_starts(nil, ctx)
+	check("resume text: goes in only once", count(world, "fill") == 2)
+	acks = cycle(box({ rec("900.b1.31", "resume", { payload = { cwd = CWD, file = FILE, text = "  \n " } }) }), acks, ctx)
+	check("resume text: a blank message waits for nothing", ack_of(acks, "900.b1.31").status == "done" and not Actions.watching())
+	-- A message omp never takes goes on the clipboard whole (a long,
+	-- multiline one too), and the toast says so; without a clipboard the
+	-- toast shows it.
+	local copied = {}
+	ctx.copy = function(_cx, text) table.insert(copied, text) end
+	local long = "first line\n\n" .. string.rep("lost words ", 60)
+	world.fill_ready = false
+	acks = cycle(box({ rec("900.b1.32", "resume", { payload = { cwd = CWD, file = FILE, text = long } }) }), acks, ctx)
+	local started_at = ctx.now
+	ctx.now = started_at + Actions.START_WATCH_S + 1
+	Actions.watch_starts(nil, ctx)
+	ctx.now = started_at
+	check("resume text: an omp that never shows a composer puts the whole message on the clipboard", #copied == 1 and copied[1] == long and not Actions.watching(), show(copied))
+	check("resume text: and a toast says where it is", #toasts == 1 and toasts[1].text == "Your message did not reach the resumed session" and toasts[1].detail == "omp showed no message field. Your message is on the clipboard.", show(toasts))
+	ctx.copy = nil
+	table.clear(toasts)
+	acks = cycle(box({ rec("900.b1.33", "resume", { payload = { cwd = CWD, file = FILE, text = "short words" } }) }), acks, ctx)
+	ctx.now = started_at + Actions.START_WATCH_S + 1
+	Actions.watch_starts(nil, ctx)
+	ctx.now = started_at
+	check("resume text: with no clipboard the toast shows the message", #toasts == 1 and toasts[1].detail == "short words", show(toasts))
+	ctx.copy = function(_cx, text) table.insert(copied, text) end
+	table.clear(toasts)
+	world.open_error = "no such directory"
+	acks = cycle(box({ rec("900.b1.34", "resume", { payload = { cwd = CWD, file = FILE, text = "keep me" } }) }), acks, ctx)
+	check("resume text: a failed open puts the message on the clipboard and waits for nothing", ack_of(acks, "900.b1.34").status == "failed" and copied[2] == "keep me" and not Actions.watching()
+		and toasts[1].detail == "no such directory. Your message is on the clipboard.", show(toasts))
+	world.open_error, ctx.copy = nil, nil
+
+	-- Two messages that run out in one look go to the clipboard together,
+	-- oldest first; neither copy replaces the other.
+	Actions.reset()
+	copied = {}
+	ctx.copy = function(_cx, text) table.insert(copied, text) end
+	table.clear(toasts)
+	world.fill_ready = false
+	world.start_pane = 7001
+	acks = cycle(box({ rec("900.b1.40", "resume", { payload = { cwd = CWD, file = FILE, text = "older words" } }) }), nil, ctx)
+	world.start_pane = 7002
+	ctx.now = started_at + 1
+	acks = cycle(box({ rec("900.b1.41", "resume", { payload = { cwd = CWD, file = FILE, text = "newer words" } }) }), acks, ctx)
+	ctx.now = started_at + Actions.START_WATCH_S + 5
+	Actions.watch_starts(nil, ctx)
+	ctx.now = started_at
+	check("resume text: messages that run out together share one clipboard copy", #copied == 1 and copied[1] == "older words\n\nnewer words" and #toasts == 1
+		and toasts[1].detail == "omp showed no message field. Your messages are on the clipboard.", show({ copied, toasts }))
+	world.start_pane = 7001
+
+	-- A reload keeps the waiting messages: `fills_saved` gives each change
+	-- until `fills_kept` says it was written (a failed write is tried again),
+	-- and `restore_fills` brings them back to wait for omp again.
+	Actions.reset()
+	check("resume text: nothing to keep at first", Actions.fills_saved() == nil)
+	acks = cycle(box({ rec("900.b1.50", "resume", { payload = { cwd = CWD, file = FILE, text = "survive the reload" } }) }), nil, ctx)
+	local saved = Actions.fills_saved()
+	check("resume text: a waiting message is kept by pane, until it is written", saved ~= nil and saved["7001"] ~= nil and saved["7001"].text == "survive the reload" and Actions.fills_saved() ~= nil, show(saved))
+	Actions.fills_kept()
+	check("resume text: a written change is not given again", Actions.fills_saved() == nil)
+	Actions.reset()
+	Actions.restore_fills({ ["7001"] = saved and saved["7001"], bad = { text = "x", at = 1 }, ["7002"] = { text = 3 } })
+	check("resume text: a reload brings back only good entries", Actions.watching())
+	world.fill_ready, world.calls = true, {}
+	Actions.watch_starts(nil, ctx)
+	check("resume text: and the message reaches omp after the reload, without a second resume", count(world, "fill") == 1 and last_call(world, "fill").pane == 7001 and last_call(world, "fill").text == "survive the reload" and count(world, "open") == 0 and not Actions.watching())
+	local cleared = Actions.fills_saved()
+	check("resume text: the delivered message leaves the kept list", cleared ~= nil and next(cleared) == nil)
+	ctx.copy = nil
 	-- terminal: a shell tab in a folder, no first message, no move.
 	local shells = new_world()
 	local shell_ctx = make_ctx(shells)

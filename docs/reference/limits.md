@@ -234,6 +234,11 @@ for history outside the project's folder.
 - The time on a history line shows the last write to the session, which can precede the close.
 - On the phone, a new agent's tab opens on the Mac. The same applies when
   you [resume a past session](../guide/find-sessions.md#resume-a-past-session).
+- A message you typed before you resumed a session waits in Simul until omp
+  shows its field. If Simul cannot save that message to disk and then
+  reloads, the message can be lost. If Simul cannot clear it after omp took
+  it and then reloads, omp's field can get it twice. When two such messages
+  go to the clipboard a few seconds apart, the second replaces the first.
 - A Tern session with several projects supplies only one card without an agent, for its namesake or the project with the most panes.
 - A session Simul has not seen needs a local repository beside a known project's folder to supply a card without an agent.
 - Simul remembers up to 32 Tern sessions per window.

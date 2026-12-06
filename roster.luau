@@ -645,7 +645,9 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	local focus = (roster :: any).focus_folders
 	local sheet = roster.ui.sheet
 	local editing_spheres = SphereView.mode.get(roster.ui) ~= nil
-	local filtered_history = filtered ~= nil and not (sheet ~= nil and sheet.kind == "new")
+	-- The new-agent form, and the session explorer it opened, list a folder's
+	-- whole history: a Find query does not narrow them.
+	local filtered_history = filtered ~= nil and not (sheet ~= nil and (sheet.kind == "new" or (sheet.kind == "sessions" and Route.extra(sheet).back ~= nil)))
 	local full_layers = sheet ~= nil and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS
 	-- Outside a search, each folder's whole history (lib/archive.luau
 	-- `histories`): its card counts every older session, its explorer
@@ -3271,23 +3273,24 @@ end
 -- line with a spinner at the top until the agent is listed. The session is
 -- claimed, so it leaves the card's last line at once and a second tap cannot
 -- resume it twice. The cursor on it moves to the line that takes its place.
-local function resume_session(roster: Roster, file: string?)
+-- Whether the resume went to the window (false: nothing was asked).
+local function resume_session(roster: Roster, file: string?, text: string?): boolean
 	local ui = roster.ui
 	if file == nil or file == "" then
-		return
+		return false
 	end
 	local resumes = ui.resumes or {}
 	ui.resumes = resumes
 	if resumes[file] ~= nil then
-		return
+		return false
 	end
 	local session, cwd = past_session(file)
 	if session == nil or cwd == nil then
-		return
+		return false
 	end
-	local record = make_action(roster, "resume", nil, nil, { cwd = cwd, file = file })
+	local record = make_action(roster, "resume", nil, nil, { cwd = cwd, file = file, text = text })
 	if record == nil then
-		return
+		return false
 	end
 	local now = os.time()
 	resumes[file] = { file = file, cwd = cwd, title = session.title, id = record.id, pane = nil, at = now }
@@ -3303,6 +3306,7 @@ local function resume_session(roster: Roster, file: string?)
 		ui.cursor_file = next_file
 	end
 	Past.claim(file, now + C.TIME.past_claim_s)
+	return true
 end
 
 -- Folds a project card to its header, or unfolds it (a tap on the header,
@@ -3835,6 +3839,36 @@ local function new_step(roster: Roster, cwd: string?)
 	end
 end
 
+-- Resumes a past session from the new-agent form (its `Pick up where you
+-- left off` line, or the session explorer it opened): the form's message goes
+-- into the session's composer unsent, trimmed, its images and long pastes
+-- written out as a start's first message has them, and the form closes for
+-- good. A paste whose file is gone keeps the form open (the form says so).
+local function resume_from_form(roster: Roster, form: C.Sheet, file: string)
+	local fields = Route.extra(form).form
+	local text = if fields ~= nil then string.match(fields.prompt.text, "^%s*(.-)%s*$") :: string else ""
+	local message: string? = nil
+	if fields ~= nil and text ~= "" then
+		local missing
+		message, missing = require("./lib/pastes").expand(require("./lib/images").expand(text, fields.prompt.images), fields.prompt.pastes)
+		if message == nil then
+			roster.ui.sheet = form
+			notice(roster, string.format("Pasted text #%d is gone: paste it again", missing or 0))
+			return
+		end
+	end
+	-- The form leaves only once the resume is on its way: a refused one
+	-- (not updating, a full outbox) keeps it, message and all.
+	if not resume_session(roster, file, message) then
+		roster.ui.sheet = form
+		focus_field(roster, form, "prompt")
+		return
+	end
+	Route.extra(form).origin = nil
+	roster.ui.sheet = form
+	close_sheet(roster)
+end
+
 -- ⏎ on a settings row or a past session.
 local function sheet_change(roster: Roster)
 	local sheet = roster.ui.sheet
@@ -3867,9 +3901,13 @@ local function sheet_change(roster: Roster)
 		end
 	elseif sheet.kind == "sessions" then
 		-- ⏎ or `resume` in the session explorer resumes the selected session
-		-- (as a tap on its line does) and closes the sheet.
+		-- (as a tap on its line does) and closes the sheet; one opened from
+		-- the new-agent form closes it too and takes its message.
 		local session = require("./lib/v_sessions").selected(ctx_of(roster), sheet)
-		if session ~= nil then
+		local form = Route.extra(sheet).back
+		if session ~= nil and form ~= nil then
+			resume_from_form(roster, form, session.file)
+		elseif session ~= nil then
 			resume_session(roster, session.file)
 			close_sheet(roster)
 		end
@@ -3948,6 +3986,14 @@ local function sheet_cancel(roster: Roster)
 	if sheet.kind == "settings" and spheres.field ~= nil then
 		spheres.field = nil
 		queue_frame(roster, nil, "main.app")
+		return
+	end
+	-- Esc in a session explorer opened from the new-agent form goes back to
+	-- the form, its message and options as they were.
+	local form = if sheet.kind == "sessions" then Route.extra(sheet).back else nil
+	if form ~= nil then
+		roster.ui.sheet = form
+		focus_field(roster, form, "prompt")
 		return
 	end
 	close_sheet(roster)
@@ -6024,6 +6070,26 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			holder.start_fill = nil
 		end
 		if ui.sheet == sheet then focus_field(roster, sheet :: C.Sheet, "prompt") end
+	elseif act == "new-older" then
+		-- `N older ›` on step 2's `Pick up where you left off`: the session
+		-- explorer of the form's folder, on the first session the form does
+		-- not list. The form waits under it (`back`): esc returns to it, and a
+		-- resume takes its message (`sheet_cancel`, `sheet_change`).
+		local sheet = ui.sheet
+		local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
+		if extra == nil or extra.step ~= 2 or extra.pending ~= nil or extra.form == nil then return end
+		local Sessions = require("./lib/v_sessions")
+		local ctx = ctx_of(roster)
+		local explorer = Sessions.open(ctx, extra.form.cwd)
+		Route.extra(explorer).back = sheet
+		-- The session after the form's last line, found by its file.
+		local project = New.project(ctx, extra.form.cwd)
+		local after = if project ~= nil then project.past[(tonumber(value) or 0) + 1] else nil
+		for i, session in Sessions.list(ctx, explorer) do
+			if after ~= nil and session.file == after.file then explorer.sel = i end
+		end
+		ui.sheet = explorer
+		queue_frame(roster, { Sessions.row_path(explorer.sel) }, "main.app")
 	elseif act == "new-open" or act == "new-resume" then
 		-- A row of step 2's Agents panel (lib/v_new.luau `agent_sections`):
 		-- a running agent's card, or a past session to resume, instead of a
@@ -6035,9 +6101,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local project = New.project(ctx_of(roster), extra.form.cwd)
 			local session = if project ~= nil then project.past[tonumber(value) or 0] else nil
 			if session == nil then return end
-			extra.origin = nil
-			close_sheet(roster)
-			resume_session(roster, session.file)
+			resume_from_form(roster, sheet :: C.Sheet, session.file)
 			return
 		end
 		local pane = tonumber(value)
@@ -6940,7 +7004,8 @@ local function on_focus(roster: Roster, id: string)
 				-- scrolls nothing, where it does send this focus. A drag that
 				-- scrolls the details sends no focus, so the keyboard stays up.
 				if string.match(id, "%.context%.inner%.tap%.editor$") ~= nil
-					or string.match(id, "%.lines%.%w+%.tap%.editor$") ~= nil then
+					or string.match(id, "%.lines%.%w+%.tap%.editor$") ~= nil
+					or string.match(id, "%.head%.older%.tap%.editor$") ~= nil then
 					focus_field(roster, sheet, "prompt")
 					return
 				end

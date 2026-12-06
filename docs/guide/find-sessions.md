@@ -67,7 +67,9 @@ soon results appear.
 
 With omp, **N older** on the **Last session** row opens the session explorer
 for that folder. It counts all older sessions in the folder when Find is
-clear, or only older matches when Find includes closed sessions.
+clear, or only older matches when Find includes closed sessions. The
+new-agent form has the same **N older** for its folder; see
+[New agent](new-agent.md#step-2-enter-the-first-message).
 
 The session explorer lists the newest sessions first, with titles, ages and
 turn counts when available. **Show N more** or moving past the last visible

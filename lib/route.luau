@@ -96,6 +96,7 @@ export type Extra = {
 	cwd: string?, -- the session explorer's project directory (lib/v_sessions.luau)
 	detail: boolean?, -- the session explorer shows the selected summary in place of the list (the phone)
 	pages: number?, -- the session explorer's pages of rows shown (lib/v_sessions.luau `shown`)
+	back: C.Sheet?, -- the new-agent form the session explorer opened from (`new-older`): esc goes back to it, Resume takes its message
 }
 
 -- What a confirmed sheet asks the window to do (the block adds id, gen, at).

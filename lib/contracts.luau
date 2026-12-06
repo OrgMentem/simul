@@ -179,6 +179,14 @@ function Contracts.places_key(window_key: string?): string
 	return "places_v1:" .. Contracts.window_name(window_key)
 end
 
+-- The new-agent form's messages that wait for a resumed omp's composer
+-- (lib/actions.luau `fills`): `{ [pane]: { text, at } }` as JSON, a file in
+-- the plugin's data folder (a message can be long, and kv.json is rewritten
+-- whole), so a reload keeps them. Writer: that window.
+function Contracts.fills_file(window_key: string?): string
+	return "resume_fills_v1-" .. (string.gsub(Contracts.window_name(window_key), "[^%w_-]", "_")) .. ".json"
+end
+
 -- The runs a window started (lib/runs.luau): `{ rev, at, runs: { Run } }`.
 -- Writer: that window. The rosters read every window's (lib/run_layer.luau).
 function Contracts.runs_key(window_key: string?): string

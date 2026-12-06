@@ -4184,6 +4184,18 @@ function verbs.undo_rewind(pane: number): (boolean, string?)
 	return true, nil
 end
 
+-- The new-agent form's message for a session it resumed: "omp's composer"
+-- holds it (`fixture.filled`, by pane), unsent.
+fixture.filled = {} :: { [string]: string }
+function verbs.fill(pane: number, text: string): (boolean, string?)
+	record("fill", pane)
+	if not fixture.enabled then
+		return false, "the fixture is off"
+	end
+	fixture.filled[tostring(pane)] = text
+	return true, nil
+end
+
 local function deliver(pane: number, text: string, now: number, held: boolean?)
 	local items = delivered()
 	table.insert(items, { pane = pane, text = text, at = now, held = held })

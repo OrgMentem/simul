@@ -513,9 +513,15 @@ local Cross: {
 	Restart: any,
 	FolderMove: any,
 	MoveWindow: any,
-	-- A new agent's first message is still watched (lib/actions.luau
-	-- `watch_starts`): `act_for` looks at it while its roster holds nothing.
+	-- A new agent's first message or a resumed session's message is still
+	-- watched (lib/actions.luau `watch_starts`): `act_for` looks at it while
+	-- its roster holds nothing, `act_step` while no roster is left.
 	starting: boolean?,
+	-- The resumed sessions' messages were read back from the data folder
+	-- (`Cross.load_fills`); `save_fills` writes their changes there.
+	fills_read: boolean?,
+	load_fills: (cx: any) -> (),
+	save_fills: (cx: any) -> (),
 	-- Whether a poll of this window half has built `agents`. Until then the
 	-- list is empty, and a record that names an agent waits for it
 	-- (lib/actions.luau `handle`, `ctx.listed`).
@@ -3662,6 +3668,22 @@ local real_verbs = {
 		end
 		return ok, err
 	end,
+	-- The new-agent form's message for a session it resumed, after what
+	-- omp's composer holds (a blank line between), unsent. False while omp
+	-- shows no composer yet: it is still starting.
+	fill = function(cx: any, pane: number, text: string): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local field, why = read_composer(cx, pane)
+		if field == nil then
+			return false, why
+		end
+		local saved = field.text
+		local now = if string.find(saved, "%S") ~= nil then saved .. "\n\n" .. text else text
+		local len = Ask.utf16_len(saved)
+		return attempt(function()
+			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = now, cursor = Ask.utf16_len(now), len = len, sf = field.sf })
+		end)
+	end,
 	-- Undo on the card's mark of a rewind made in omp's pane: omp's `/resume`
 	-- of the session it left (lib/rewound.luau `Rewound.from`), through its
 	-- composer, which drops the message the rewind gave back while it still
@@ -4201,6 +4223,9 @@ local fixture_verbs = {
 	edit_turn = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.edit_turn(pane, text)
 	end,
+	fill = function(_cx: any, pane: number, text: string): (boolean, string?)
+		return fixture.verbs.fill(pane, text)
+	end,
 	undo_rewind = function(_cx: any, pane: number, _rewound: string?, _resend: boolean?): (boolean, string?)
 		return fixture.verbs.undo_rewind(pane)
 	end,
@@ -4682,6 +4707,9 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		toast = function(toast_cx: any, text: string, detail: string?)
 			toast_cx:toast("error", text, detail)
 		end,
+		copy = function(copy_cx: any, text: string)
+			copy_cx:copy(text)
+		end,
 		-- A `git init` ended: this roster's records are handled now.
 		wake = function(wake_cx: any)
 			pcall(Cross.act_now, wake_cx, pane)
@@ -4748,6 +4776,48 @@ local function tick_receipts(cx: WindowCx, key: string, acks: Contracts.Acks, ct
 	return acks
 end
 
+-- The resumed sessions' messages that waited for omp when the plugin last
+-- stopped come back once (lib/actions.luau `restore_fills`), from a file in
+-- the data folder; a read that fails is tried again at the next step.
+function Cross.load_fills(cx: any)
+	if Cross.fills_read then return end
+	local Actions = require("./lib/actions")
+	local data = tern.plugin.data
+	if type(data) == "string" then
+		local path = data .. "/" .. Contracts.fills_file(cx:window_key())
+		local ok, exists = pcall(tern.fs.exists, path)
+		if not ok then return end
+		if exists then
+			local read_ok, text = pcall(tern.fs.read, path, 64 * Contracts.LIMIT.send_bytes)
+			if not read_ok then return end
+			local decoded, saved = pcall(tern.json.decode, text)
+			Actions.restore_fills(if decoded then saved else nil)
+		end
+	end
+	Cross.fills_read = true
+	Cross.starting = Cross.starting or Actions.watching()
+end
+
+-- Writes the waiting messages' changes (none left: the file goes), after
+-- the read above, so an older load's messages are never written over. A
+-- write that fails stays to do (`Actions.fills_kept` only after it worked).
+function Cross.save_fills(cx: any)
+	local Actions = require("./lib/actions")
+	local saved = if Cross.fills_read then Actions.fills_saved() else nil
+	local data = tern.plugin.data
+	if saved == nil or type(data) ~= "string" then return end
+	local path = data .. "/" .. Contracts.fills_file(cx:window_key())
+	local ok = pcall(function()
+		if next(saved) ~= nil then
+			tern.fs.mkdir(data)
+			tern.fs.write(path, tern.json.encode(saved))
+		elseif tern.fs.exists(path) then
+			tern.fs.remove(path)
+		end
+	end)
+	if ok then Actions.fills_kept() end
+end
+
 -- One look at a roster's outbox: handles its new records and stores the acks,
 -- sends what the acks say is to be sent (the dispatch record is stored before
 -- `ask` runs), and on the receipt timer checks one pending send. Acks are
@@ -4758,6 +4828,9 @@ end
 -- is handled by that window only, which stores its acks under its own key
 -- (`remote`: this window serves a roster of another window).
 local function act_for(cx: WindowCx, pane: number, remote: boolean?)
+	-- The action link can run before the first timer step: the waiting
+	-- messages of the last load come back first, so a save never skips them.
+	Cross.load_fills(cx)
 	local name = Contracts.window_name(cx:window_key())
 	local key = if remote == true then Contracts.window_ack_key(pane, name) else Contracts.ack_key(pane)
 	Cross.Cold.poll(tern, pane, name, agents, turns_view, fixture)
@@ -4783,12 +4856,15 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 			local Actions = require("./lib/actions")
 			Actions.watch_starts(cx, make_ctx(cx, pane, remote))
 			Cross.starting = Actions.watching()
+			Cross.save_fills(cx)
 		end
 		return
 	end
 	local Actions = require("./lib/actions")
 	local ctx = make_ctx(cx, pane, remote)
 	local acks, changed, outbox_ids = Actions.handle(cx, outbox, held, ctx)
+	-- A resume's message is kept before its ack can let the roster drop it.
+	Cross.save_fills(cx)
 	local wrote = changed
 	if changed then
 		require("./lib/kv").set(tern, key, acks)
@@ -4805,6 +4881,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	require("./lib/handoffs").note(key, tick_receipts(cx, key, acks, ctx))
 	Actions.watch_starts(cx, ctx)
 	Cross.starting = Actions.watching()
+	Cross.save_fills(cx)
 end
 
 -- The statuses of a send that has no final answer yet.
@@ -4890,6 +4967,7 @@ function act_step(cx: WindowCx?)
 	end
 	local ok, err = pcall(function()
 		local failure: string? = nil
+		Cross.load_fills(cx)
 		local home = home_rosters(cx)
 		for _, pane in home do
 			serving[pane] = true
@@ -4939,6 +5017,15 @@ function act_step(cx: WindowCx?)
 				end
 			end
 		end
+		-- A new agent's first message and a resumed session's message are
+		-- watched on when no roster is left in this window (`act_for` does it
+		-- otherwise): the message still reaches omp, or the clipboard.
+		local Actions = require("./lib/actions")
+		if #home == 0 and Cross.starting then
+			Actions.watch_starts(cx, make_ctx(cx, 0))
+			Cross.starting = Actions.watching()
+		end
+		Cross.save_fills(cx)
 		if dirty then
 			dirty = false
 			publish_rosters(cx)

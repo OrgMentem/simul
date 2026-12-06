@@ -90,11 +90,22 @@ can show facts and lines for the selected folder:
   files. A sparkle line appends its prompt to your text. If the prompt
   takes time to arrive, keep the form open.
 
-A line under **Running here** or **Pick up where you left off** closes the
-form and opens the agent or [resumes its session](find-sessions.md). If the
+A line under **Running here** closes the form and opens the agent. If the
 **Projects** card has no line for the agent, Simul opens its **Agents** card.
-On the Mac, a file or link line can open its target. On the phone, a tap
-selects the line; a hold or drag keeps the keyboard open without selecting it.
+A line under **Pick up where you left off** closes the form and
+[resumes its session](find-sessions.md). On the Mac, a file or link line can
+open its target. On the phone, a tap selects the line; a hold or drag keeps
+the keyboard open without selecting it.
+
+When the folder has more past sessions, **N older** opens the
+[session explorer](find-sessions.md#browse-a-projects-past-sessions) over the
+form. **Back** or `esc` returns to the form with your message.
+
+If you typed a message and then resume a session, the message goes into
+omp's field in that session. Simul does not send it: read the session
+first, then send or change the text in omp. If the session does not open,
+or omp still shows no field after about two minutes, Simul puts the
+message on the clipboard and says so.
 
 The first message supports [images and long pastes](replying.md#images-and-long-pastes).
 For Return behaviour, see [**Settings › Replies › Return key**](settings.md#replies).

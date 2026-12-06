@@ -515,6 +515,9 @@
 	font: 12px/1.4 var(--sans);
 	font-variant-numeric: tabular-nums;
 }
+/* The section heads let taps through to the field behind (above); their
+   `N older` takes its own. */
+.ar-naf-section-head > .ar-pold { position: relative; margin-left: auto; align-self: center; pointer-events: auto; }
 .ar-naf-lines {
 	display: flex;
 	flex-direction: column;

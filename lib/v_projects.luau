@@ -1353,9 +1353,13 @@ function Projects.render(ctx: C.ViewCtx): any
 		return body
 	end
 	local list = ctx.list
+	local Slow = require("./slow_render")
+	Slow.mark("projects start")
 	local boxes, heights = layout(ctx)
+	Slow.mark("projects layout")
 	if grouped(ctx) and list ~= nil then
 		local groups = groups_of(ctx, boxes)
+		Slow.mark("projects groups")
 		if #groups > 0 then return grouped_render(ctx, groups) end
 	end
 	local other = if ctx.closed ~= nil and ctx.closed.on and #ctx.closed.orphans > 0 then ctx.closed.orphans else nil

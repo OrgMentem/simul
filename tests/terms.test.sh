@@ -136,6 +136,8 @@ CONTEXT_ONLY = {
     ("Shelf", "archive"): "a common word",
     ("Shelf", "disabled"): "an MCP entry's enabled: false and omp's disabled settings",
     ("Learned", "managed"): "omp's word, its folder `managed-skills` and managed settings",
+    ("Arena", "projects view"): "the docs still name the view Projects until the production build renames it",
+    ("Arena", "kit view"): "a common phrase until Kit ships",
     ("Layer source", "provider"): "the programs you install, and model providers",
     ("Run", "process"): "an operating-system process",
     ("Run", "job"): "omp's background jobs",

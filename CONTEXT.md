@@ -10,7 +10,7 @@ The person at Simul. An agent with no recorded parent reports to you.
 _Avoid_: user, owner, operator
 
 **Simul** (the pane):
-Simul's own pane in a Tern window: the Agents view and the Projects view.
+Simul's own pane in a Tern window: the Agents view and the Arena view.
 _Avoid_: roster, dashboard
 
 **New agent**:
@@ -148,6 +148,11 @@ _Avoid_: search, filter
 The responsibility to land or close a child. It lies with whoever the child
 reports to: its parent for a worker, you for any other child.
 _Avoid_: ownership, responsibility (alone)
+
+**Arena**:
+The view of your spheres, with two pages: Projects (one card per project)
+and Kit (what each bundle holds and who can use it).
+_Avoid_: projects view, kit view
 
 ## The projects view
 

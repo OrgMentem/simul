@@ -289,6 +289,12 @@ agents can use each one. There you move items between bundles, turn an
 item off in a sphere and edit its fields.
 _Avoid_: bundle editor, kit out
 
+**Kit folder** (planned):
+The one folder where Simul keeps what it owns: the spheres file, the
+named bundles and the Shelf, so you can keep it in Git. Kit shows more than
+it holds: global and Learned items, and bundles outside it.
+_Avoid_: store, repo, registry
+
 **Shelf** (planned):
 A bundle that no sphere gets. Remove puts an item there; you can move it
 back or delete it.

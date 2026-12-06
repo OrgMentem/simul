@@ -3415,7 +3415,8 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		-- where new work goes: the list keeps its own order there (a replay
 		-- of the user's sessions, 2026-11-24: the newest running session's
 		-- project was the next start's 29 % of the time, the most started 41 %).
-		local seed = if direct then value elseif ui.view == "projects" then Route.cursor_cwd(ctx) else nil
+		local cursor = if direct or ui.view ~= "projects" then nil else Route.cursor_cwd(ctx)
+		local seed = if direct then value elseif cursor ~= nil then New.listed_cwd(ctx, cursor) else nil
 		local sheet = New.create(ctx, seed, direct, brief)
 		-- Where a new project goes: the new projects folder setting, else
 		-- SIMUL_ROOTS' first folder, else `~`; a sandbox's is its own
@@ -7431,7 +7432,6 @@ tern.block.define("roster", {
 
 	view = function(roster: Roster, cx: BlockCx): BlockView
 		roster.cx = cx
-		require("./lib/slow_render").start()
 		local ui = roster.ui
 		require("./lib/pop").prepare(ui, SphereView.mode.get(ui) ~= nil)
 		C.note_size(roster.ui, cx.cols, cx.rows, tern.now())
@@ -7442,6 +7442,7 @@ tern.block.define("roster", {
 				}),
 			}
 		end
+		require("./lib/slow_render").start()
 		-- The tour's step places the roster before anything reads it, and the
 		-- card it opens comes to its lane's top (lib/tour.luau).
 		local tour_card = require("./lib/tour").prepare(roster)
@@ -7691,6 +7692,7 @@ tern.block.define("roster", {
 		ViewState.cancel(roster.view_state)
 		roster.settle = nil -- newer input: a resize's deferred place must not follow it
 		if roster.excess then
+			require("./lib/slow_render").drop_key()
 			return false
 		end
 		-- The Return key follows the looks that ended since the last render.
@@ -7762,6 +7764,7 @@ tern.block.define("roster", {
 				cx:render()
 				return true
 			end
+			require("./lib/slow_render").drop_key()
 			return false
 		end
 		if paste_into(roster, key) then
@@ -7803,6 +7806,7 @@ tern.block.define("roster", {
 		local command = Route.key(route_state, key)
 		if command == nil then
 			-- Not ours: the chord goes back to Tern.
+			require("./lib/slow_render").drop_key()
 			return false
 		end
 		-- Each dock hint in sight for this key counts a use (lib/hints.luau).

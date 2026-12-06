@@ -141,25 +141,42 @@ function Archive.folders(): { string }
 	return out
 end
 
--- The entries of each folder, newest first (one pass per revision).
-local by_cwd_memo: { rev: number, out: { [string]: { Entry } } }? = nil
-local function by_cwd(): { [string]: { Entry } }
+-- The sessions of each folder, newest first, as the past look's lists hold
+-- them, each with its file's base name (`live` is by name): one pass per
+-- revision. An entry's session and name are made once (`made`, by entry: a
+-- changed file gets a new entry).
+type Indexed = { sessions: { C.PastSession }, names: { string } }
+type Made = { session: C.PastSession, name: string }
+local made: { [Entry]: Made } = setmetatable({}, { __mode = "k" }) :: any
+local by_cwd_memo: { rev: number, out: { [string]: Indexed } }? = nil
+local function by_cwd(): { [string]: Indexed }
 	if by_cwd_memo ~= nil and by_cwd_memo.rev == revision then
 		return by_cwd_memo.out
 	end
-	local out: { [string]: { Entry } } = {}
+	local out: { [string]: Indexed } = {}
 	for _, entry in Archive.list() do
 		if entry.cwd ~= "" then
-			local list = out[entry.cwd]
-			if list == nil then
-				list = {}
-				out[entry.cwd] = list
+			local folder = out[entry.cwd]
+			if folder == nil then
+				folder = { sessions = {}, names = {} }
+				out[entry.cwd] = folder
 			end
-			table.insert(list, entry)
+			local m = made[entry]
+			if m == nil then
+				m = { session = { file = entry.file, title = entry.title, at = entry.at }, name = name_of(entry.file) }
+				made[entry] = m
+			end
+			table.insert(folder.sessions, m.session)
+			table.insert(folder.names, m.name)
 		end
 	end
 	by_cwd_memo = { rev = revision, out = out }
 	return out
+end
+
+local function newer(a: C.PastSession, b: C.PastSession): boolean
+	if a.at ~= b.at then return a.at > b.at end
+	return a.file < b.file
 end
 
 -- Each folder's whole history: the past look's sessions (lib/past.luau reads
@@ -168,6 +185,8 @@ end
 -- out, as the look leaves them out. A project card counts its older sessions
 -- from this, and the session explorer lists them all. Kept by input table
 -- (weak: the host and each roster pass their own) until either store changes.
+-- Both lists come newest first, so they merge in one pass; a look's list out
+-- of that order is sorted with the rest, as before.
 type Full = { rev: number, past_rev: number, out: { [string]: { C.PastSession } } }
 local full_memo: { [any]: Full } = setmetatable({}, { __mode = "k" }) :: any
 function Archive.histories(past: { [string]: { C.PastSession } }, now: number): { [string]: { C.PastSession } }
@@ -182,25 +201,31 @@ function Archive.histories(past: { [string]: { C.PastSession } }, now: number): 
 		local more = index[dir]
 		if more == nil then
 			out[dir] = sessions
-		else
-			local seen: { [string]: boolean } = {}
-			local list = table.clone(sessions)
-			for _, s in sessions do
-				seen[s.file] = true
-			end
-			for _, entry in more do
-				if not seen[entry.file] and not Archive.is_live(entry.file) and not Past.claimed(entry.file, now) then
-					table.insert(list, { file = entry.file, title = entry.title, at = entry.at })
-				end
-			end
-			if #list > #sessions then
-				table.sort(list, function(a: C.PastSession, b: C.PastSession): boolean
-					if a.at ~= b.at then return a.at > b.at end
-					return a.file < b.file
-				end)
-			end
-			out[dir] = list
+			continue
 		end
+		local seen: { [string]: boolean } = {}
+		local ordered = true
+		for i, s in sessions do
+			seen[s.file] = true
+			if i > 1 and newer(s, sessions[i - 1]) then ordered = false end
+		end
+		local list: { C.PastSession } = table.create(#sessions + #more.sessions)
+		local i = 1
+		for j, entry in more.sessions do
+			if seen[entry.file] or live[more.names[j]] or Past.claimed(entry.file, now) then continue end
+			while ordered and i <= #sessions and newer(sessions[i], entry) do
+				table.insert(list, sessions[i])
+				i += 1
+			end
+			table.insert(list, entry)
+		end
+		if #list == 0 then
+			out[dir] = sessions
+			continue
+		end
+		for k = i, #sessions do table.insert(list, sessions[k]) end
+		if not ordered then table.sort(list, newer) end
+		out[dir] = list
 	end
 	full_memo[past] = { rev = revision, past_rev = past_rev, out = out }
 	return out

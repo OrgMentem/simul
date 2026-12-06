@@ -287,6 +287,23 @@ function NewAgent.project(ctx: C.ViewCtx, cwd: string): Project?
 	return if cwd ~= "" then custom(cwd) else nil
 end
 
+-- The folder the project list shows for the project that holds `cwd` among
+-- its folders (a checkout other than its primary one, as a layer's line in
+-- the projects view can be), else `cwd` itself: the list's seed.
+function NewAgent.listed_cwd(ctx: C.ViewCtx, cwd: string): string
+	for _, project in NewAgent.projects(ctx) do
+		if project.cwd == cwd then return cwd end
+	end
+	if ctx.list == nil then return cwd end
+	local canon = require("./probe").canon(cwd)
+	for _, project in Model.projects(ctx.list, ctx.now, ctx.repo_projects) do
+		if project.name ~= "" and table.find(Page.folders(ctx, project), canon) ~= nil then
+			return Page.primary(ctx, project) or cwd
+		end
+	end
+	return cwd
+end
+
 function NewAgent.clamp(cursor: number, count: number): number
 	return math.clamp(cursor, 1, math.max(1, count))
 end

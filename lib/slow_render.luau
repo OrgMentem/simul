@@ -40,10 +40,22 @@ function Slow.key(name: string?)
 	key_at, key_name = now, name
 end
 
+-- The key hook gave the key back to Tern: no render of its own follows.
+function Slow.drop_key()
+	key_at, key_name = nil, nil
+end
+
+-- How long after a key its render starts at most: Tern renders as the key
+-- hook returns, so a later render is a timer's or a poll's.
+Slow.KEY_WINDOW_MS = 500
+
 -- The view hook starts.
 function Slow.start()
 	local now = Slow.clock()
 	started, mark, timing = now, now, true
+	if key_at ~= nil and now - (key_at :: number) > Slow.KEY_WINDOW_MS then
+		key_at, key_name = nil, nil
+	end
 	table.clear(parts)
 	table.clear(tallies)
 	table.clear(tally_order)
@@ -83,9 +95,7 @@ function Slow.finish(): string?
 	local now = Slow.clock()
 	local took = now - started
 	timing = false
-	-- A key that drew nothing (Tern took it back) leaves no render to time:
-	-- a view long after it is not its render.
-	local since = if key_at ~= nil and now - key_at < 2000 then now - key_at else nil
+	local since = if key_at ~= nil then now - key_at else nil
 	local name = key_name
 	key_at, key_name = nil, nil
 	if math.max(took, since or 0) < Slow.SLOW_MS then return nil end

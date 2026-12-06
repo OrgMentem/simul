@@ -141,6 +141,23 @@ function Cases.run(R)
 	check("n on a shown line opens the message in its project", sheet ~= nil and Route.extra(sheet).step == 2 and Route.extra(sheet).form.cwd == "/work/papyrus")
 	tap("sheet-cancel")
 	settle()
+
+	-- A line in a checkout that is not the project's primary folder: the
+	-- list still leads with that project, at its primary folder.
+	local moved = copy(sample.list)
+	moved.at = os.time()
+	for _, agent in moved.agents do
+		if agent.pane == 110 then agent.cwd = "/work/papyrus-wt" end
+	end
+	R.adopt(r, moved, os.time())
+	r.settings.primary = { papyrus = "/work/papyrus-wt" }
+	ui.cursor_file, ui.cursor_keys = "layer:health:/work/papyrus", nil
+	tap("new-here")
+	sheet = ui.sheet
+	check("n on a hidden line in another checkout leads with its project", sheet ~= nil and Route.extra(sheet).step == 1 and Route.extra(sheet).first == "/work/papyrus-wt")
+	tap("sheet-cancel")
+	settle()
+	r.settings.primary = nil
 end
 
 return Cases

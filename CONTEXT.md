@@ -278,6 +278,16 @@ _Avoid_: pack, profile, plugin
 The other spheres' bundles that a sphere's agents get as well as its own.
 _Avoid_: inherit, import, include
 
+**Kit** (planned):
+Simul's view of every bundle and what it holds, where you move items
+between bundles and edit their fields.
+_Avoid_: bundle editor, kit out
+
+**Shelf** (planned):
+A bundle that no sphere gets. Remove puts an item there; you can move it
+back or delete it.
+_Avoid_: trash (the macOS Trash), archive, disabled
+
 **List**:
 A named set of items that you define, each with its kind (`model:`,
 `provider:`, `tool:`, `mcp:`, `skill:`, `agent:`, `extension:`) and a pattern;

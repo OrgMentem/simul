@@ -78,6 +78,7 @@ RULES = [
          pattern=r"^Arrange$|\borganise (?:spheres|projects)\b", labels=True),
     dict(covers=[("Suggestion", "recommendation"), ("Suggestion", "proposal")],
          pattern=r"\bauto-add (?:recommendations?|proposals?)\b"),
+    dict(covers=[("Kit", "bundle editor"), ("Kit", "kit out")], pattern=r"\b(?:bundle editors?|kit out)\b"),
     dict(covers=[("Weight", "rank"), ("Weight", "score")], pattern=r"\b(?:rank(?:s|ed|ing)?|scores?)\b"),
 ]
 
@@ -131,6 +132,9 @@ CONTEXT_ONLY = {
     ("Layer", "source"): "fine with what it supplies",
     ("Layer", "plugin"): "Tern plugins",
     ("Layer source", "plugin"): "Tern plugins",
+    ("Shelf", "trash"): "the macOS Trash, where Delete sends a shelved item",
+    ("Shelf", "archive"): "a common word",
+    ("Shelf", "disabled"): "an MCP entry's enabled: false and omp's disabled settings",
     ("Layer source", "provider"): "the programs you install, and model providers",
     ("Run", "process"): "an operating-system process",
     ("Run", "job"): "omp's background jobs",

@@ -574,10 +574,8 @@
 		& .ar-sheet-layer .kbds { display: none; }
 		& .ar-sheet-layer .ar-btn { min-height: 34px; padding: 0 14px; }
 	}
-	.ar-sheet-note {
-		display: none;
-	}
-	/* No dock but while a notice lasts. */
+	/* Hide the note and the dock. The dock returns while a notice lasts. */
+	.ar-sheet-note,
 	.ar-dock {
 		display: none;
 	}
@@ -601,10 +599,8 @@
 		& .ar-sheet-layer .kbds { display: none; }
 		& .ar-sheet-layer .ar-btn { min-height: 34px; padding: 0 14px; }
 	}
-	.ar-sheet-note {
-		display: none;
-	}
-	/* No dock but while a notice lasts. */
+	/* Hide the note and the dock. The dock returns while a notice lasts. */
+	.ar-sheet-note,
 	.ar-dock {
 		display: none;
 	}

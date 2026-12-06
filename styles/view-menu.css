@@ -114,8 +114,8 @@
 	.ar-vm-line { min-height: 48px; }
 	.ar-app .ar-vm-row.ar-vm-row { height: 48px; font-size: 15px; }
 	.ar-app .ar-vm-b.ar-vm-b { width: 44px; height: 44px; border-radius: 22px; }
-	.ar-app .ar-row .ar-vm-eye > .sf-icon { display: none; }
-	/* No room to name the spheres: the eye's accent says some are out of view. */
+	/* No room for the icon or sphere names: the eye's accent says some are out of view. */
+	.ar-app .ar-row .ar-vm-eye > .sf-icon,
 	.ar-app .ar-vm-eye .ar-fc-name { display: none; }
 	/* Find idle: the layers' button and the magnifier are two equal cells,
 	   40 px with room, down to 32 px each in a full row. The pill gives

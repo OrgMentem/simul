@@ -222,11 +222,8 @@
 		flex-direction: column;
 		gap: 0;
 	}
-	.ar-stack {
-		flex: 1 1 0;
-		gap: 0;
-	}
-	/* The chosen lane fills, even when gone. */
+	/* The stack and the chosen lane fill, even when gone. */
+	.ar-stack,
 	.ar-stack.is-a,
 	.ar-stack.is-b,
 	.ar-stack.is-clear {
@@ -241,9 +238,7 @@
 	}
 	.ar-app.is-lane-needs .ar-stack.is-b,
 	.ar-app.is-lane-working .ar-stack.is-b,
-	.ar-app.is-lane-idle .ar-stack.is-a {
-		display: none;
-	}
+	.ar-app.is-lane-idle .ar-stack.is-a,
 	.ar-app.is-lane-needs .ar-lane.is-working,
 	.ar-app.is-lane-working .ar-lane.is-needs {
 		display: none;
@@ -274,11 +269,8 @@
 		flex-direction: column;
 		gap: 0;
 	}
-	.ar-stack {
-		flex: 1 1 0;
-		gap: 0;
-	}
-	/* The chosen lane fills, even when gone. */
+	/* The stack and the chosen lane fill, even when gone. */
+	.ar-stack,
 	.ar-stack.is-a,
 	.ar-stack.is-b,
 	.ar-stack.is-clear {
@@ -293,9 +285,7 @@
 	}
 	.ar-app.is-lane-needs .ar-stack.is-b,
 	.ar-app.is-lane-working .ar-stack.is-b,
-	.ar-app.is-lane-idle .ar-stack.is-a {
-		display: none;
-	}
+	.ar-app.is-lane-idle .ar-stack.is-a,
 	.ar-app.is-lane-needs .ar-lane.is-working,
 	.ar-app.is-lane-working .ar-lane.is-needs {
 		display: none;
@@ -396,10 +386,7 @@
 
 @media (max-width: 520px) and (max-height: 500px) {
 	/* Edge to edge so a card keeps its width when the keyboard comes up. */
-	.ar-lanes {
-		padding-left: 0;
-		padding-right: 0;
-	}
+	.ar-lanes,
 	.ar-lane-body {
 		padding-left: 0;
 		padding-right: 0;

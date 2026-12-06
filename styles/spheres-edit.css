@@ -61,7 +61,7 @@
 .sph-keep { position: absolute; inset: 0; opacity: 0; }
 .sph-pin { color: var(--t3); }
 .sph-card.is-picked .sph-pick { color: var(--on-accent, white); background: var(--accent-fill); border-color: var(--accent-fill); }
-.sph-card:is(.is-picked,.is-moving)::after { border-color: var(--accent); }
+.sph-card:is(.is-picked,.is-moving)::after,
 .sph-card:is(.is-moving,.is-matching):not(.is-picked) .sph-pick { border-color: var(--accent); }
 .sph-card:is(.is-moving,.is-matching):not(.is-picked) .sph-pick::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .sph-card.is-matching:not(.is-moving,.is-picked)::after { border-color: rgb(from var(--accent) r g b / 45%); }
@@ -87,9 +87,10 @@
 .sph-bar .sph-target .sph-orb, .sph-bar .sph-target .sf-icon { color: var(--t3); }
 .sph-bar .sph-target:is(.is-on,.sf-drop-at) .sph-orb { color: var(--sf-c-accent); }
 .sph-bar .sph-target .sf-icon, .sph-bar :is(.sph-undo,.sph-clear) .sf-icon { width: 14px; height: 14px; }
-.sph-done .sf-icon { display: none; }
-/* A phone's sheet button for many spheres (V.bar); wide, Move to… shows it.
+/* Keep Done as text on wide panes. A phone's sheet button for many spheres
+   comes from V.bar; wide, Move to… shows it.
    The region prefix beats base.css's `.ar-btn` display. */
+.sph-done .sf-icon,
 .sf-region .sph-strip > .sph-target-sheet.is-phone-only { display: none; }
 /* The callout spans the grid head, so a narrow pane keeps it whole. */
 .ar-grid-sort > .sph-about { position: static; }
@@ -180,7 +181,8 @@
 	.sf-region .sph-strip.is-many > .sph-target-sheet { display: flex; }
 	/* A drag needs the inline drop targets; the tour points at the strip. */
 	.sph-app:has(.sph-card.sf-lifted) .sph-bar > :not(.sph-strip) { display: none; }
-	.sph-app:has(.sph-card.sf-lifted) .sph-bar .sph-strip, .sph-touring .sph-bar .sph-strip { display: flex; }
+	.sph-app:has(.sph-card.sf-lifted) .sph-bar .sph-strip,
+	.sph-touring .sph-bar .sph-strip,
 	.sph-app:has(.sph-card.sf-lifted) .sph-strip.is-many > .sph-target:not(.sph-target-sheet) { display: flex; }
 	.sph-app:has(.sph-card.sf-lifted) .sph-strip > .sph-target-sheet.is-phone-only { display: none; }
 	.sf-region.sf-region button.sph-choice-row { min-height: 42px; }
@@ -200,7 +202,8 @@
 	.sf-region .sph-strip.is-many > .sph-target-sheet { display: flex; }
 	/* A drag needs the inline drop targets; the tour points at the strip. */
 	.sph-app:has(.sph-card.sf-lifted) .sph-bar > :not(.sph-strip) { display: none; }
-	.sph-app:has(.sph-card.sf-lifted) .sph-bar .sph-strip, .sph-touring .sph-bar .sph-strip { display: flex; }
+	.sph-app:has(.sph-card.sf-lifted) .sph-bar .sph-strip,
+	.sph-touring .sph-bar .sph-strip,
 	.sph-app:has(.sph-card.sf-lifted) .sph-strip.is-many > .sph-target:not(.sph-target-sheet) { display: flex; }
 	.sph-app:has(.sph-card.sf-lifted) .sph-strip > .sph-target-sheet.is-phone-only { display: none; }
 	.sf-region.sf-region button.sph-choice-row { min-height: 42px; }

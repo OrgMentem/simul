@@ -144,10 +144,8 @@
 .ar-rail-pip.is-t-mute.is-unseen {
 	--pt: var(--t1);
 }
-.ar-rail-pip.is-unseen .ar-rail-bar {
-	opacity: 1;
-}
-/* A warm or due idle pip is at full strength too. */
+/* An unseen pip or a warm or due idle pip is at full strength. */
+.ar-rail-pip.is-unseen .ar-rail-bar,
 .ar-rail-pip.is-t-warm .ar-rail-bar,
 .ar-rail-pip.is-t-due .ar-rail-bar {
 	opacity: 1;

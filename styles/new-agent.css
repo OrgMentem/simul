@@ -570,7 +570,7 @@
 }
 .ar-naf-line.is-needs .ar-naf-line-state { color: var(--pt-t, var(--sf-c-warning)); }
 .ar-naf-line.is-needs.is-t-mute .ar-naf-line-state { color: var(--t1); }
-.ar-naf-line.is-working .ar-naf-line-state { color: var(--sf-c-accent); }
+.ar-naf-line.is-working .ar-naf-line-state,
 .sf-region.sf-region .ar-naf-line.is-past:hover .ar-naf-line-state { color: var(--sf-c-accent); }
 
 /* A panel per layer (lib/start_lane.luau; 0.293.0, prototype/start-lane design C): an `.ar-naf-section` in a quiet

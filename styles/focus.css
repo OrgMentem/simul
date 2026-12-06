@@ -90,7 +90,7 @@
 .ar-fc-hid { display: none; }
 /* What is out of view, atop the sphere rows: one quiet line. */
 .ar-fc-note { flex: none; overflow: hidden; padding: 2px 10px 6px; color: var(--t3); font: 11px/13px var(--sans); text-overflow: ellipsis; white-space: nowrap; }
-.ar-app .ar-row .has-focus .ar-row-look { padding-left: 10px; }
+.ar-app .ar-row .has-focus .ar-row-look,
 .ar-app .ar-row .has-focus .ar-row-field:not(.is-closed) .sf-input { padding-left: 10px; }
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */

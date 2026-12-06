@@ -477,9 +477,7 @@
 		top: 4px;
 		right: 2px;
 	}
-	.sf-region.sf-region .ar-prow {
-		min-height: 36px;
-	}
+	.sf-region.sf-region .ar-prow,
 	.ar-pres {
 		min-height: 36px;
 	}

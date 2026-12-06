@@ -2166,9 +2166,7 @@
 		flex: 1 1 auto;
 		min-height: 64px;
 	}
-	.ar-card.is-open > .ar-card-scroll {
-		max-height: none;
-	}
+	.ar-card.is-open > .ar-card-scroll,
 	.ar-card-body {
 		max-height: none;
 	}
@@ -2342,7 +2340,7 @@
 @media (max-width: 520px) and (max-height: 500px) {
 	/* The portrait phone with its keyboard keeps its existing card layout. */
 	.ar-app { --ar-tall-h: calc(100vh - 300px); }
-	.sf-region.sf-region .ar-lane.is-needs .ar-card.is-open > .ar-card-main { flex: 1 1 auto; }
+	.sf-region.sf-region .ar-lane.is-needs .ar-card.is-open > .ar-card-main,
 	.ar-app .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) { flex: 1 1 auto; }
 	.ar-card.is-open > .ar-reply { position: relative; bottom: auto; z-index: auto; padding-top: 0; background: none; }
 }
@@ -2782,11 +2780,11 @@
 .ar-mk-reply,.ar-mk-block{display:flex;flex-direction:column;gap:10px;min-width:0}
 .ar-mk-block{gap:3px}
 .ar-mk-line{margin:0;line-height:1.5;overflow-wrap:anywhere}
-.ar-mk-line.is-head{font-weight:600}
 /* Inline Markdown and list shape in marked lines (0.138.0), as Tern's
    Markdown draws them: `.sf-md .md li`, `ul`, `blockquote` in Tern 0.9.22's
    CSS (lists step in by 2 cells, a quote has a 2 px bar and the quote
    colour). */
+.ar-mk-line.is-head,
 :is(.ar-mk-line,.ar-mk-tbl) strong{font-weight:600}
 :is(.ar-mk-line,.ar-mk-tbl) em{font-style:italic}
 .ar-mk-strike{text-decoration:line-through}

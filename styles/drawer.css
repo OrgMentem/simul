@@ -71,11 +71,8 @@
 	margin: 0 12px;
 }
 
-.ar-dw > .sf-col[data-role='omp.overlay.hook-editor'] > :is(.sf-col[data-role='omp.hook-editor.head'], .ar-dw-opts) {
-	padding: 2px 12px;
-}
-
-/* A plain ask's question and the Review's line, inset as in a dock. */
+/* Inset the field's parts, the question and the Review's line as in a dock. */
+.ar-dw > .sf-col[data-role='omp.overlay.hook-editor'] > :is(.sf-col[data-role='omp.hook-editor.head'], .ar-dw-opts),
 .ar-dw > .sf-col > :is(.sf-md[data-role='omp.ask.question'], [data-role='omp.ask.notice']) {
 	padding: 2px 12px;
 }

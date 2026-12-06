@@ -138,7 +138,7 @@
 }
 /* The Mac's set. */
 /* .ar-pv-s: the pivot's short word, for a phone (lib/v_top.luau). */
-.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back), .ar-pv-s { display: none; }
+.ar-app .ar-row :is(.ar-row-lt, .ar-row-back), .ar-pv-s { display: none; }
 .ar-app .ar-row .ar-row-cfg { border-color: transparent; background: none; color: var(--t2); }
 .ar-app .ar-row .ar-row-cfg:hover { background: var(--sf-shade); color: var(--t1); }
 .ar-app .ar-row .ar-row-new { width: auto; gap: 7px; padding: 0 10px 0 11px; font: 500 13px/1 var(--sans); white-space: nowrap; }
@@ -181,9 +181,9 @@
 	   (the long word carries .ar-row-wl, hidden below). The short word is a
 	   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
 	   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
-	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back) { display: flex; }
+	.ar-app .ar-row :is(.ar-row-lt, .ar-row-back) { display: flex; }
 	.ar-pv-s { display: block; }
-	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-row-fill > .ar-hints, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
+	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-row-fill > .ar-hints, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
 	.ar-app .ar-row .ar-row-new { width: 44px; padding: 0; }
 	.ar-app .ar-row .ar-row-find { max-width: none; height: 44px; border-radius: 22px; }
@@ -201,9 +201,9 @@
 	   (the long word carries .ar-row-wl, hidden below). The short word is a
 	   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
 	   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
-	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back) { display: flex; }
+	.ar-app .ar-row :is(.ar-row-lt, .ar-row-back) { display: flex; }
 	.ar-pv-s { display: block; }
-	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-row-fill > .ar-hints, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
+	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-row-fill > .ar-hints, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
 	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
 	.ar-app .ar-row .ar-row-new { width: 44px; padding: 0; }
 	.ar-app .ar-row .ar-row-find { max-width: none; height: 44px; border-radius: 22px; }

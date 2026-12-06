@@ -30,7 +30,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⌃⌥⌘j` | Agent that needs you most |
 | `⌃⌥⌘k` | Previous agent in the queue |
 | `⌃⌥⌘h` | Recently focused agent |
-| `⌃⌥⌘m` | Show Simul |
+| `⌃⌥⌘s` | Show Simul |
 | `⌃⌥⌘1–5` | Jump to marker 1 to 5 |
 | `⌃⌥⌘n` | Dismiss the focused agent |
 | `⌥⌘J` | Back to the pane before the jump |

@@ -43,7 +43,7 @@ M.config = {
     ["agent:prev"] = { mods = hyper, key = "k" },
     ["agent:back"] = { mods = hyper, key = "h" },
     ["agent:dismiss"] = { mods = hyper, key = "n" },
-    ["agent:roster"] = { mods = hyper, key = "m" },
+    ["agent:roster"] = { mods = hyper, key = "s" },
     ["agent:marker:1"] = { mods = hyper, key = "1" },
     ["agent:marker:2"] = { mods = hyper, key = "2" },
     ["agent:marker:3"] = { mods = hyper, key = "3" },

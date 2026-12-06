@@ -112,7 +112,7 @@ local HEAD_KEY = "ctrl+cmd+alt+j"
 local PREV_KEY = "ctrl+cmd+alt+k"
 local RECENT_KEY = "ctrl+cmd+alt+h"
 local DISMISS_KEY = "ctrl+cmd+alt+n"
-local ROSTER_KEY = "ctrl+cmd+alt+m"
+local ROSTER_KEY = "ctrl+cmd+alt+s"
 local MARKERS = 5
 local function marker_key(n: number): string
 	return "ctrl+cmd+alt+" .. tostring(n)

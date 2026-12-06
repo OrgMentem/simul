@@ -1,6 +1,6 @@
 # Get started
 
-Simul shows which agents need you in Tern. **Show Simul** (`⌃⌥⌘m` on the
+Simul shows which agents need you in Tern. **Show Simul** (`⌃⌥⌘s` on the
 Mac) brings you back to Simul while agents work. The **Agents** view groups
 their cards into **Working**, **Needs you** and **Idle**. A card for a pane
 without a title can use the program or project name. On an iPhone, see

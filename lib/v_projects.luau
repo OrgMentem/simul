@@ -1032,8 +1032,10 @@ end
 -- A project card: the band of a card header over its lines. Its class
 -- names its colour (`is-c<n>`, for the mark's tile); a folded card is its
 -- header alone (`is-folded`).
-local function box_node(box: Box, ctx: C.ViewCtx): any
+local function box_node_drawn(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
+	local Slow = require("./slow_render")
+	local t0 = Slow.clock()
 	local class = "ar-pbox" .. LayerCards.order_class(box.ord)
 	if project.name == "" then
 		class ..= " is-unknown"
@@ -1042,11 +1044,16 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	end
 	local facts = facts_of(box, ctx)
 	local menu = Menus.project(facts, Menus.place(ctx.ui, "header"))
+	local t1 = Slow.clock()
+	Slow.tally("card facts+menu", t1 - t0)
 	local primary = Page.primary(ctx, project)
 	local new_here = if primary ~= nil then "new-here=" .. primary else nil
 	local new_head, new_row = new_agent_slots(ctx)
 	local summary, details = header_facts(project, ctx)
+	local t2 = Slow.clock()
+	Slow.tally("card header facts", t2 - t1)
 	local children: { any } = { header(box, ctx, menu, if new_head then new_here else nil, summary, agent_dots(ctx)) }
+	Slow.tally("card header", Slow.clock() - t2)
 	if details ~= nil then table.insert(children, details) end
 	if ctx.copied ~= nil and ctx.copied["p" .. tostring(box.index)] ~= nil then
 		table.insert(children, U.copied_mark(ctx.copied["p" .. tostring(box.index)]))
@@ -1112,6 +1119,15 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	-- A right-click on the card outside a line (a line has its own menu) and
 	-- outside its text fields, which keep their own (U.menu_around_fields).
 	return U.el("div", { class = class .. (if bare then " is-bare" else ""), key = "p" .. tostring(box.index) }, project_parts(children, menu))
+end
+
+-- A card, timed for the slow-render line (lib/slow_render.luau).
+local function box_node(box: Box, ctx: C.ViewCtx): any
+	local Slow = require("./slow_render")
+	local t0 = Slow.clock()
+	local node = box_node_drawn(box, ctx)
+	Slow.item(box.project.name, Slow.clock() - t0)
+	return node
 end
 
 -- Find's closed sessions in folders with no project card (0.134.0): one card,

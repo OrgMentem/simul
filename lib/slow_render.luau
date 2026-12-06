@@ -27,6 +27,12 @@ local key_at: number? = nil
 local key_name: string? = nil
 local last = -math.huge
 local last_key = -math.huge
+-- Sums inside one render (`tally`), in the order they came, and the items
+-- (`item`): how many, and the slowest three with their times.
+local tallies: { [string]: number } = {}
+local tally_order: { string } = {}
+local items = 0
+local slowest: { { name: string, ms: number } } = {}
 
 -- A key came (the block's key hook): its render counts from here.
 function Slow.key(name: string?)
@@ -39,6 +45,29 @@ function Slow.start()
 	local now = Slow.clock()
 	started, mark, timing = now, now, true
 	table.clear(parts)
+	table.clear(tallies)
+	table.clear(tally_order)
+	table.clear(slowest)
+	items = 0
+end
+
+-- Adds `ms` to the sum `name` of this render.
+function Slow.tally(name: string, ms: number)
+	if not timing then return end
+	if tallies[name] == nil then
+		tallies[name] = 0
+		table.insert(tally_order, name)
+	end
+	tallies[name] += ms
+end
+
+-- One item drawn (a project card): counts it, and keeps the slowest three.
+function Slow.item(name: string, ms: number)
+	if not timing then return end
+	items += 1
+	table.insert(slowest, { name = name, ms = ms })
+	table.sort(slowest, function(a, b) return a.ms > b.ms end)
+	if #slowest > 3 then table.remove(slowest) end
 end
 
 -- One part of the render ends: the time since the last mark, under `name`.
@@ -68,7 +97,15 @@ function Slow.finish(): string?
 		last = now
 	end
 	local after = if since ~= nil then string.format(", %.0f ms after the key %s", since, name or "?") else ""
-	return string.format("%.0f ms%s: %s", took, after, table.concat(parts, ", "))
+	local extra: { string } = {}
+	for _, n in tally_order do table.insert(extra, string.format("%s %.1f", n, tallies[n])) end
+	if items > 0 then
+		local top: { string } = {}
+		for _, one in slowest do table.insert(top, string.format("%s %.1f", one.name, one.ms)) end
+		table.insert(extra, string.format("%d cards, slowest %s", items, table.concat(top, " · ")))
+	end
+	local tail = if #extra > 0 then " {" .. table.concat(extra, ", ") .. "}" else ""
+	return string.format("%.0f ms%s: %s%s", took, after, table.concat(parts, ", "), tail)
 end
 
 return Slow

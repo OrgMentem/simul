@@ -2714,6 +2714,15 @@ local function show_roster(cx: WindowCx, open: { number }, i: number)
 			show_roster(cx, open, i + 1)
 			return
 		end
+	else
+		-- The roster always has a tab of its own: one that shares a split moves out first.
+		local layout = if info.tab then cx.session:layout(info.tab) else nil
+		if layout and layout.root.pane ~= pane then
+			local tab, err = cx.layout:move_to_new_tab(pane)
+			if tab == nil then
+				tern.log.warn("simul: cannot give the roster its own tab", tostring(err))
+			end
+		end
 	end
 	reveal(cx, pane)
 end

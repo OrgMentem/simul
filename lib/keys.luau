@@ -54,7 +54,7 @@ local KEYS: { Key } = {
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "j" }, label = "Agent that needs you most", act = "attention-head" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "k" }, label = "Previous agent in the queue", act = "prev-attention" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "h" }, label = "Recently focused agent", act = "previous-agent" },
-	{ scope = "global", keys = { "⌃", "⌥", "⌘", "m" }, label = "Show Simul", act = "open-roster" },
+	{ scope = "global", keys = { "⌃", "⌥", "⌘", "s" }, label = "Show Simul", act = "open-roster" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "1–5" }, label = "Jump to marker 1 to 5" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "n" }, label = "Dismiss the focused agent", act = "dismiss-focused" },
 	{ scope = "global", keys = { "⌥", "⌘", "J" }, label = "Back to the pane before the jump", act = "back", upper = true },

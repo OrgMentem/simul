@@ -183,11 +183,12 @@ if (($state->{session_root} // '') ne ($session_root // '')) {
 if (!@$stack) {
 	$state->{generation}++;
 	delete $state->{capped};
-	# Folder roots first: names only, so their cards come on the first pass
-	# even while a large session index takes many passes.
+	# Folder roots first: names only, so their cards come on the first pass.
+	# The Git roots next: they are the spheres' own folders and take a few
+	# passes, where a large session index takes many.
 	push @$stack, map { { dir => $_, kind => 'froot' } } sort keys %froot;
-	push @$stack, { dir => $session_root, kind => 'index' } if defined $session_root;
 	push @$stack, map { { dir => $_, kind => 'root' } } sort keys %root;
+	push @$stack, { dir => $session_root, kind => 'index' } if defined $session_root;
 }
 my $generation = $state->{generation};
 my $cache_size = scalar keys %$cache;
@@ -277,9 +278,13 @@ sub visit {
 		$row->{t} = $last;
 		$row->{checked} = $at;
 	}
+	# A new walk asks again which root holds the row. Its session facts stay:
+	# the walk reads the Git roots before the session index, and the output
+	# checks each source again (known_session), so a card with an old commit
+	# and a recent session does not vanish until the index comes round.
 	if (($row->{generation} // 0) != $generation) {
 		$row->{generation} = $generation;
-		delete @$row{qw(base session_at source)};
+		delete $row->{base};
 	}
 	$row->{base} = $base if defined $base;
 	if (defined($session_at) && $session_at > ($row->{session_at} // 0)) {
@@ -289,18 +294,40 @@ sub visit {
 	return 1;
 }
 
+# The session record in the first lines of a transcript. omp writes a title
+# slot first (a padded `title` record), then the `session` record; older
+# transcripts start with the session record. Like the host's own reader,
+# look at five lines at most, and read no more than $max_header bytes.
+my $max_header = 65536;
+sub session_entry {
+	my ($fh) = @_;
+	my $buffer = '';
+	my ($eof, $total) = (0, 0);
+	for (1..5) {
+		my $end = index($buffer, "\n");
+		while ($end < 0 && !$eof && $total < $max_header) {
+			my $got = read($fh, $buffer, $max_header - $total, length($buffer));
+			if ($got) { $total += $got } else { $eof = 1 }
+			$end = index($buffer, "\n");
+		}
+		my $line;
+		if ($end >= 0) { $line = substr($buffer, 0, $end + 1, '') }
+		elsif ($eof && length $buffer) { ($line, $buffer) = ($buffer, '') }
+		else { return }
+		my $entry = eval { decode_json($line) };
+		return $entry if ref($entry) eq 'HASH' && ($entry->{type} // '') eq 'session';
+	}
+	return;
+}
+
 sub session_project {
 	my ($file) = @_;
 	my @stat = lstat $file;
 	return if !@stat || !-f _ || -l _ || $stat[9] < $cutoff;
 	open my $fh, '<:raw', $file or return;
-	my $header;
-	my $bytes = read($fh, $header, 8192);
+	my $entry = session_entry($fh);
 	close $fh;
-	return if !$bytes;
-	my ($line) = split /\n/, $header, 2;
-	my $entry = eval { decode_json($line) };
-	return unless ref($entry) eq 'HASH' && ($entry->{type} // '') eq 'session';
+	return unless $entry;
 	my $dir = project_folder($entry->{cwd});
 	for (1..32) {
 		last unless defined $dir && $dir ne $home_root && $dir ne '/';
@@ -447,6 +474,10 @@ my @selected;
 my $partial = $state->{more} || $state->{capped};
 my $checks = $max_results;
 for my $dir (@eligible) {
+	my $row = $cache->{$dir};
+	# A row no current root or session holds (a scope that changed while the
+	# new walk is partial) is no candidate and uses no check.
+	next unless $in{$dir} || defined($row->{source}) || (defined($row->{base}) && $root{$row->{base}});
 	if (!$checks-- || time() >= $deadline) {
 		$partial = 1;
 		last;
@@ -454,7 +485,6 @@ for my $dir (@eligible) {
 	# A prior pass is not proof that a path stayed inside the scan. Validate
 	# each row before it leaves the private cache, even on a partial pass.
 	next unless defined project_folder($dir) && git_marker($dir);
-	my $row = $cache->{$dir};
 	my $session = known_session($dir, $row->{source});
 	next unless ($session || in_root($dir, $row->{base})) && active($dir, $row->{t}, $session);
 	my ($name) = $dir =~ m{([^/]+)$};

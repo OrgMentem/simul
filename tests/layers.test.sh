@@ -17,7 +17,12 @@ git init -q "$outside"
 mkdir -p "$outside/subfolder" "$direct/sub/.git" "$root/.hidden/skip/.git" "$root/bundle/.skip/.git" "$root/deep/container/skip/.git"
 sessions="$tmp/custom sessions"
 mkdir -p "$sessions/-any"
-jq -nc --arg cwd "$outside/subfolder" '{type:"session",cwd:$cwd}' >"$sessions/-any/2000-01-01T00-00Z_resumed.jsonl"
+# omp's transcripts start with a padded title slot; the session record follows.
+omp_session() {
+	jq -nc --arg title "$2" '{type:"title",v:1,title:$title,source:"auto",pad:(" " * 180)}'
+	jq -nc --arg cwd "$1" '{type:"session",version:3,cwd:$cwd}'
+}
+omp_session "$outside/subfolder" "RESUME: fixture" >"$sessions/-any/2000-01-01T00-00Z_resumed.jsonl"
 session_alias="$tmp/session alias"
 ln -s "$sessions" "$session_alias"
 excluded="$root/excluded"
@@ -65,11 +70,19 @@ echo 'ok   Discovery: partial cursor, exact resumed-session activity, exclusions
 
 # A cursor for the old store must not delay discovery in the new store.
 # Keep the old store in place so stale session facts still look valid there.
+# Walk the old store until the cursor sits in its session index (old
+# transcripts give it more entries than one pass reads).
+mkdir -p "$sessions/-old"
+touch -t 200001010000 "$sessions/-old"/old-{1..200}.jsonl
 old_store=$(discover "$request")
-jq -e '.scan.more' <<<"$old_store" >/dev/null
+for pass in {1..8}; do
+	jq -e '.scan.more and (.scan.stack[0].kind == "index" or .scan.stack[0].kind == "sessions")' <<<"$old_store" >/dev/null && break
+	old_store=$(discover "$(jq -c --argjson request "$request" '$request + {scan:.scan}' <<<"$old_store")")
+done
+jq -e '.scan.more and (.scan.stack[0].kind == "index" or .scan.stack[0].kind == "sessions")' <<<"$old_store" >/dev/null
 new_sessions="$tmp/new sessions"
 mkdir -p "$new_sessions/-any" "$tmp/linked session logs"
-jq -nc --arg cwd "$stale" '{type:"session",cwd:$cwd}' >"$new_sessions/-any/active.jsonl"
+omp_session "$stale" "ACTIVE: fixture" >"$new_sessions/-any/active.jsonl"
 cp "$sessions/-any/2000-01-01T00-00Z_resumed.jsonl" "$tmp/linked session logs/ignored.jsonl"
 ln -s "$tmp/linked session logs" "$new_sessions/-linked"
 ln -s "$tmp/linked session logs/ignored.jsonl" "$new_sessions/-any/ignored.jsonl"
@@ -77,11 +90,54 @@ rm "$session_alias"
 ln -s "$new_sessions" "$session_alias"
 retargeted=$(jq -c --argjson request "$request" '$request + {scan:.scan}' <<<"$old_store")
 retargeted_out=$(discover "$retargeted")
+jq -e --argjson old "$(jq '.scan.generation' <<<"$old_store")" '.scan.generation == $old + 1' <<<"$retargeted_out" >/dev/null \
+	|| { echo "FAIL a new store did not restart the walk: $retargeted_out"; exit 1; }
+for pass in {1..8}; do
+	jq -e '.scan.more' <<<"$retargeted_out" >/dev/null || break
+	retargeted_out=$(discover "$(jq -c --argjson request "$request" '$request + {scan:.scan}' <<<"$retargeted_out")")
+done
 jq -e --arg stale "$stale" --arg outside "$outside" '
-	.scan.more and any(.repos[]; .c == $stale and .session_at > 0)
+	any(.repos[]; .c == $stale and .session_at > 0)
 	and (any(.repos[]; .c == $outside) | not)
 ' <<<"$retargeted_out" >/dev/null
 echo 'ok   Discovery follows the configured store, restarts on retarget, and skips links inside the store'
+
+# A fresh walk reads the spheres' folders before the session index, so a
+# large index cannot hold their cards back; a title slot longer than one
+# read still gives the session record behind it.
+order_root="$tmp/order root"
+git init -q "$order_root/repo"
+git -C "$order_root/repo" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture
+# An old commit and a recent session: the session alone keeps its card.
+quiet="$order_root/quiet"
+git init -q "$quiet"
+GIT_COMMITTER_DATE=2000-01-01T00:00:00 git -C "$quiet" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture
+long_titled="$tmp/long titled"
+git init -q "$long_titled"
+big_sessions="$tmp/big sessions"
+for i in 1 2 3; do mkdir -p "$big_sessions/-s$i"; touch -t 200001010000 "$big_sessions/-s$i"/old-{1..60}.jsonl; done
+mkdir -p "$big_sessions/-long"
+{ jq -nc --arg pad "$(printf '%*s' 9000 '')" '{type:"title",v:1,title:"LONG: fixture",pad:$pad}'
+	jq -nc --arg cwd "$long_titled" '{type:"session",version:3,cwd:$cwd}'; } >"$big_sessions/-long/long.jsonl"
+mkdir -p "$big_sessions/-quiet"
+omp_session "$quiet" "QUIET: fixture" >"$big_sessions/-quiet/quiet.jsonl"
+order_request=$(jq -nc --argjson at "$stamp" --arg root "$order_root" --arg home "$HOME" \
+	'{at:$at,input:[7,[$root],[],[],$home]}')
+order_out=$(sh tools/layers.sh repos "$big_sessions" <<<"$order_request")
+jq -e --arg repo "$order_root/repo" '.scan.more and any(.repos[]; .c == $repo)' <<<"$order_out" >/dev/null \
+	|| { echo "FAIL the first pass did not reach the sphere folder: $order_out"; exit 1; }
+for pass in {1..8}; do
+	order_out=$(sh tools/layers.sh repos "$big_sessions" <<<"$(jq -c --argjson request "$order_request" '$request + {scan:.scan}' <<<"$order_out")")
+	jq -e '.scan.more' <<<"$order_out" >/dev/null || break
+done
+jq -e --arg long "$long_titled" '(.repos_partial | not) and any(.repos[]; .c == $long and .session_at > 0)' <<<"$order_out" >/dev/null \
+	|| { echo "FAIL a long title slot hid the session record: $order_out"; exit 1; }
+jq -e --arg quiet "$quiet" 'any(.repos[]; .c == $quiet and .session_at > 0)' <<<"$order_out" >/dev/null
+# The next walk reaches the Git roots first; the card keeps its session.
+order_out=$(sh tools/layers.sh repos "$big_sessions" <<<"$(jq -c --argjson request "$order_request" '$request + {scan:.scan}' <<<"$order_out")")
+jq -e --arg quiet "$quiet" '.scan.more and any(.repos[]; .c == $quiet and .session_at > 0)' <<<"$order_out" >/dev/null \
+	|| { echo "FAIL a new walk dropped a card that only its session holds: $order_out"; exit 1; }
+echo 'ok   Discovery walks the sphere folders before the session index and reads the record behind a title slot'
 
 # A parent of home is not permission to enter home. Both a direct exclusion
 # and an exclusion through a symlink must protect the same real repository.
@@ -461,7 +517,25 @@ local continued = assert(discovery_tick())
 assert(continued.request.scan.tag == "continue")
 finish(continued, { repos = {}, repos_partial = false, scan = { more = false } })
 assert(discovery_tick() == nil and Layers.view().repos_partial == nil)
+
+-- A new scope (here a new sphere root) keeps the cards and the cache and
+-- walks again from the top; Off clears both.
+roots = "/roots three"
+local walk = assert(discovery_tick())
+finish(walk, { repos = { { n = "kept", c = "/kept", t = 1 } }, repos_partial = false,
+	scan = { more = false, stack = {}, cache = { ["/kept"] = { t = 1 } } } })
+roots = "/roots four"
+local again = assert(discovery_tick())
+assert(again.request.scan ~= nil and again.request.scan.stack == nil and again.request.scan.cache["/kept"] ~= nil,
+	"a new scope keeps the cache and walks again")
+assert(#Layers.view().repos == 1 and Layers.view().repos[1].c == "/kept", "a new scope keeps the cards until its pass")
+finish(again, { repos = { { n = "kept", c = "/kept", t = 1 } }, repos_partial = false, scan = { more = false, cache = {} } })
+discovery_on = false
+assert(discovery_tick() == nil and #Layers.view().repos == 0)
+discovery_on = true
+assert(assert(discovery_tick()).request.scan == nil)
 print("ok   Discovery stops even with a stale request; a late result cannot publish, and a partial cursor resumes")
+print("ok   Discovery keeps its cards and cache for a new scope and clears them when Off")
 LUA
 luau "$tmp/host.luau"
 echo 'ok   independent 64-folder git, provider-context and forge batches; merges and discovery survive a git timeout'

@@ -3140,13 +3140,23 @@ local function run_layers(now: number)
 	local input, sessions, scope, outs
 	if on.repos then input, sessions, scope, outs = discovery_input() end
 	local key = if input ~= nil then input .. "\n" .. (sessions or "") else nil
-	-- Another scope (period, roots, inclusions, session store, or Off) starts
-	-- over with no cards. A Show (an exclusion gone) keeps the cards and the
-	-- cache but walks again, so the folder the scan skipped comes back.
+	-- Off clears the cards and the scan. Another scope (period, roots,
+	-- inclusions or session store) keeps both and walks again from the top:
+	-- each pass checks every cached row against the scope it gets
+	-- (tools/layers.sh: the period, in_root, known_session), so a card the
+	-- new scope leaves out goes with that pass, and the folders both scopes
+	-- hold keep their cards meanwhile (a fresh walk reads the whole session
+	-- index, which can take minutes). A Show (an exclusion gone) walks again
+	-- the same way, so the folder the scan skipped comes back.
 	local whole = if scope ~= nil then scope .. "\n" .. (sessions or "") else nil
 	if whole ~= poll.scope then
-		poll.scan = nil
-		Layers.merge({ repos = {}, repos_partial = key ~= nil }, { git = false, forge = false, repos = true })
+		if whole == nil or poll.scan == nil then
+			poll.scan = nil
+			Layers.merge({ repos = {}, repos_partial = key ~= nil }, { git = false, forge = false, repos = true })
+		else
+			-- nil, not {}: an empty table encodes as a JSON object.
+			poll.scan.stack = nil
+		end
 	elseif poll.scan ~= nil and outs ~= nil then
 		for path in poll.outs or {} do
 			if not outs[path] then

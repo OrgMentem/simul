@@ -25,29 +25,31 @@ local function ui(): any
 	return builders or (tern :: any).ui
 end
 
+-- Elements and nodes are built in Tern's wire shape (`{ k, p, c }`; an `el`
+-- takes its tag in `p.tag`), the shape `tern.ui.el` and `tern.ui.node`
+-- return, without those builders: a builder checks the whole subtree it is
+-- given, so every level of the tree checked all of its nodes again, and on a
+-- busy roster that was about half of each render. Tern still reads the view
+-- the block returns. Tests' fake builders (`U.use`) keep building.
+
 -- A generic element: `props` takes `class`, `key`, `text`, `title`, `attrs`
 -- and `actions = { click = "<act>" }` (an act of the form "name=value" arrives
 -- in the block's event as `act` and `value`).
 function U.el(tag: string, props: { [string]: any }?, children: { any }?): any
-	return ui().el(tag, props, children)
+	if builders ~= nil then return builders.el(tag, props, children) end
+	local p: { [string]: any } = if props ~= nil then table.clone(props) else {}
+	p.tag = tag
+	return { k = "el", p = p, c = children }
 end
 
 -- A Tern node (`icon`, `kbd`, `editor`, …).
 function U.node(kind: string, props: { [string]: any }?, children: { any }?): any
-	return ui().node(kind, props, children)
+	if builders ~= nil then return builders.node(kind, props, children) end
+	return { k = kind, p = props or {}, c = children }
 end
 
 function U.div(class: string, children: { any }?, key: string?): any
 	return U.el("div", { class = class, key = key }, children)
-end
-
--- A node over children the builders made already, in the wire shape
--- (`{ k, p, c }`; an `el` takes its tag in `p.tag`) without a builder: a
--- builder checks the whole subtree it is given, so one high in the tree
--- checks every node under it again. For the roster's top levels, which hold
--- the whole view and are drawn again at each key typed in a field.
-function U.wrap(kind: string, props: { [string]: any }, children: { any }): any
-	return { k = kind, p = props, c = children }
 end
 
 function U.text(class: string, value: string, key: string?): any

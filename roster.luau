@@ -7276,7 +7276,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if covered == nil then
 		(roster :: any).body_list, (roster :: any).body_layers = roster.list, Layers.rev()
 	end
-	table.insert(children, U.wrap("el", { tag = "div", class = "ar-body", key = "body" }, { body }))
+	table.insert(children, U.div("ar-body", { body }, "body"))
 	if page == nil then
 		table.insert(children, NewView.form(ctx))
 		require("./lib/slow_render").mark("form")
@@ -7307,14 +7307,14 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if path ~= nil then
 		queue_frame(roster, { path }, nil, "start")
 	end
-	local app = U.wrap("el", { tag = "div", class = class, key = "app" }, children)
+	local app = U.div(class, children, "app")
 	-- With no scrim, a tap on the content's empty room closes the open
 	-- popover (lib/pop.luau); drags and wheels still scroll the content.
 	require("./lib/pop").prune_huds(ui)
 	if require("./lib/pop").open_kind(ui) then app.p.actions = { click = "pop-close" } end
 	-- The first-run tour's scrim, ring and card (lib/tour.luau).
 	require("./lib/tour").decorate(app, ui, ctx.settings.key_hints)
-	return U.wrap("col", {}, { app })
+	return U.node("col", nil, { app })
 end
 
 -- The whole form of a pane's open ask, which the cards' own answers to it

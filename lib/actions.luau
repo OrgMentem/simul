@@ -173,7 +173,7 @@ export type Ctx = {
 	home: string?, -- the home folder: a typed `~/…` directory is under it
 	verbs: Verbs,
 	-- The window's own 0.13 verbs, which the matching acts call:
-	dismiss: (cx: any, pane: number, mode: string?, alert: string?) -> (),
+	dismiss: (cx: any, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?) -> (),
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
 	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }, reason: "feed"?) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
@@ -1482,11 +1482,25 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	elseif kind == "dismiss" then
 		-- payload.mode: nil (dismiss), "snooze" or "wake" (0.79.0), "alert" with
 		-- payload.alert, a snoozed card's own wake time (0.83.0), "crew-snooze"
-		-- (0.352.0): a snooze of one of a crew's members (lib/snooze.luau).
+		-- (0.352.0): a snooze of one of a crew's members (lib/snooze.luau), with
+		-- its group (0.353.0): payload.group, its id, and payload.panes, the
+		-- members it snoozes.
 		local mode = if payload ~= nil and (payload.mode == "snooze" or payload.mode == "wake" or payload.mode == "alert" or payload.mode == "crew-snooze") then payload.mode else nil
 		local alert = if (mode == "alert" or mode == "snooze" or mode == "crew-snooze") and payload ~= nil and type(payload.alert) == "string" and C.read_choice("snooze_alert", payload.alert) == payload.alert then payload.alert else nil
+		local group: { id: string, panes: { number } }? = nil
+		if mode == "crew-snooze" and payload ~= nil and type(payload.group) == "string" and #payload.group <= 64 and type(payload.panes) == "table" then
+			local panes: { number } = {}
+			for _, member in payload.panes do
+				if type(member) == "number" and #panes < 32 then table.insert(panes, member) end
+			end
+			group = { id = payload.group, panes = panes }
+		elseif mode == "wake" and payload ~= nil and type(payload.group) == "string" and #payload.group <= 64 then
+			-- A wake names the snooze group it wakes ("" for none), so a late
+			-- one leaves a newer snooze alone.
+			group = { id = payload.group, panes = {} }
+		end
 		return call(ctx, function()
-			ctx.dismiss(cx, pane :: number, mode, alert)
+			ctx.dismiss(cx, pane :: number, mode, alert, group)
 		end)
 	elseif kind == "unpark" then
 		return call(ctx, function()

@@ -50,6 +50,20 @@ local function str(v: any): string?
 	return nil
 end
 
+-- A list of pane numbers (a crew snooze's members), or nil.
+local function pane_list(v: any): { number }?
+	if type(v) ~= "table" then
+		return nil
+	end
+	local out: { number } = {}
+	for _, pane in v do
+		if num(pane) ~= nil and #out < 32 then
+			table.insert(out, pane)
+		end
+	end
+	return if #out > 0 then out else nil
+end
+
 local function bool(v: any): boolean?
 	if type(v) == "boolean" then
 		return v
@@ -509,6 +523,9 @@ local function read_agent(v: any): C.Agent?
 		snoozed = if bool(t.dismissed) == true and bool(t.snoozed) == true then true else nil,
 		snooze_alert = if bool(t.snoozed) == true then C.read_choice("snooze_alert", t.snooze_alert) else nil,
 		snoozed_at = if bool(t.snoozed) == true then num(t.snoozed_at) else nil,
+		snooze_group = if bool(t.snoozed) == true then str(t.snooze_group) else nil,
+		snooze_panes = if bool(t.snoozed) == true then pane_list(t.snooze_panes) else nil,
+		woke_group = str(t.woke_group),
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
 		rewound = str(t.rewound),

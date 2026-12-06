@@ -130,6 +130,17 @@ do
 	check("the wake time holds with the spell", simul.track(own, { { pane = 1, state = "waiting_input" } }, 200)["1"].snooze_alert == "10")
 	check("wake and a new snooze drop it", simul.wake(own, 1)["1"].snooze_alert == nil and simul.dismiss(own, 1, nil, nil, true)["1"].snooze_alert == nil)
 	check("a stored wake time counts only with its snooze", simul.since({ ["1"] = { state = "idle", at = 1, dismissed = true, snooze_alert = "2" }, ["2"] = { state = "idle", at = 1, dismissed = true, snoozed = true, snooze_alert = "2" } })["2"].snooze_alert == "2" and simul.since({ ["1"] = { state = "idle", at = 1, dismissed = true, snooze_alert = "2" } })["1"].snooze_alert == nil)
+	-- A crew snooze's group (0.353.0): kept with the snooze, read back, and on
+	-- a wake kept as the group the pane woke with, until its spell ends.
+	local grouped = simul.snooze_group(renewed, 1, "g", { 1, 2 })
+	check("a snoozed pane takes its group", grouped["1"].snooze_group == "g" and grouped["1"].snooze_panes[2] == 2 and simul.snooze_group(since, 1, "g", { 1 }) == since)
+	local stored = simul.since(simul.track(grouped, { { pane = 1, state = "waiting_input" } }, 200))
+	check("the group holds with the spell and reads back", stored["1"].snooze_group == "g" and stored["1"].snooze_panes[1] == 1)
+	local up = simul.wake(grouped, 1)
+	check("a wake keeps the group it woke with", up["1"].woke_group == "g" and up["1"].snooze_group == nil and up["1"].snooze_panes == nil)
+	check("a new state drops it", simul.track(up, { { pane = 1, state = "working" } }, 300)["1"].woke_group == nil)
+	local marks = simul.woke_mark({ old = 100, keep = 950, bad = "x" }, "g", 1000)
+	check("a group's wake mark lasts while its snoozes can still land", marks.g == 1000 and marks.keep == 950 and marks.old == nil and marks.bad == nil and simul.woke(marks, "g") and not simul.woke(marks, "h") and not simul.woke(nil, "g"))
 end
 
 -- track records when the state before this one began (`from_at`), keeps it

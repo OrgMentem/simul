@@ -5313,8 +5313,16 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 		if mode == "snooze" then
 			local Snooze = require("./lib/snooze")
 			local ctx = ctx_of(roster)
-			for _, member in Snooze.targets(shown, agent, os.time()) do
-				sent = make_action(roster, "dismiss", member.pane, nil, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member) }) ~= nil or sent
+			local targets = Snooze.targets(shown, agent, os.time())
+			-- One group for the crew's snoozes, so the members wake together
+			-- and a snooze that lands after they woke is dropped.
+			local group = tostring(roster.pane) .. "." .. tostring(roster.ui.gen) .. "." .. tostring(roster.ui.counter)
+			local panes: { number } = {}
+			for _, member in targets do
+				table.insert(panes, member.pane)
+			end
+			for _, member in targets do
+				sent = make_action(roster, "dismiss", member.pane, nil, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes }) ~= nil or sent
 			end
 		else
 			sent = make_action(roster, "dismiss", pane, nil, nil) ~= nil
@@ -6368,7 +6376,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				-- a crew's card with all its snoozed members.
 				local woke = false
 				for _, member in require("./lib/snooze").snoozed_in(shown, agent or { pane = pane } :: any) do
-					if make_action(roster, "dismiss", member.pane, nil, { mode = "wake" }) ~= nil then
+					if make_action(roster, "dismiss", member.pane, nil, { mode = "wake", group = member.snooze_group or "" }) ~= nil then
 						roster.arrived_at[member.pane] = tern.now()
 						woke = true
 					end
@@ -7513,14 +7521,15 @@ tern.block.define("roster", {
 					extra.woken[pane], extra.woken_at[pane] = nil, nil
 				end
 			end
-			-- A crew whose wake began keeps waking until none of its members
-			-- is snoozed, also when a wake did not fit in the outbox.
+			-- A crew snooze group whose wake began keeps waking until none of
+			-- its members is snoozed, also when a wake did not fit in the outbox.
 			extra.crew_waking = extra.crew_waking or {}
-			for _, pane in require("./lib/snooze").to_wake(if (roster :: any).focus_scope ~= nil then { list = roster.list, settings = ctx.settings, now = ctx.now } :: any else ctx, extra.woken, extra.crew_waking) do
+			local ok_marks, marks = pcall(tern.kv.get, C.CREW_WOKE_KEY)
+			for _, pane in require("./lib/snooze").to_wake(if (roster :: any).focus_scope ~= nil then { list = roster.list, settings = ctx.settings, now = ctx.now } :: any else ctx, extra.woken, extra.crew_waking, if ok_marks then marks else nil) do
 				local woke = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-				if make_action(roster, "dismiss", pane, nil, { mode = "wake" }) ~= nil then
+				if make_action(roster, "dismiss", pane, nil, { mode = "wake", group = if woke ~= nil then woke.snooze_group or "" else nil }) ~= nil then
 					if woke ~= nil and woke.crew ~= nil then
-						extra.crew_waking[woke.crew] = true
+						extra.crew_waking[require("./lib/snooze").group_key(woke)] = true
 					end
 					roster.arrived_at[pane] = tern.now()
 					extra.woken[pane] = if woke ~= nil then woke.since else nil

@@ -44,6 +44,13 @@ export type Agent = {
 	-- When the snooze began: a crew's snoozed members wake together on a
 	-- need that began after it (lib/snooze.luau).
 	snoozed_at: number?,
+	-- A crew snooze (lib/snooze.luau): the group's id and the members it
+	-- snoozes, set on each member; `woke_group` keeps the id once the
+	-- member woke, for the rest of its spell, so a member's snooze that lands
+	-- after its group woke is dropped.
+	snooze_group: string?,
+	snooze_panes: { number }?,
+	woke_group: string?,
 	-- This idle spell began when Simul restarted it: omp's start is not a
 	-- finished turn.
 	restarted: boolean?,
@@ -194,6 +201,9 @@ export type Spell = {
 	snoozed: boolean?,
 	snooze_alert: string?,
 	snoozed_at: number?,
+	snooze_group: string?,
+	snooze_panes: { number }?,
+	woke_group: string?,
 	restarted: boolean?,
 	turn: boolean?,
 	alerted: boolean?,
@@ -269,6 +279,9 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		snoozed = if entry.dismissed == true and entry.snoozed == true then true else nil,
 		snooze_alert = if entry.dismissed == true and entry.snoozed == true and type(entry.snooze_alert) == "string" then entry.snooze_alert else nil,
 		snoozed_at = if entry.dismissed == true and entry.snoozed == true and type(entry.snoozed_at) == "number" then entry.snoozed_at else nil,
+		snooze_group = if entry.dismissed == true and entry.snoozed == true and type(entry.snooze_group) == "string" then entry.snooze_group else nil,
+		snooze_panes = if entry.dismissed == true and entry.snoozed == true then simul.panes(entry.snooze_panes) else nil,
+		woke_group = if type(entry.woke_group) == "string" then entry.woke_group else nil,
 		restarted = if entry.restarted == true then true else nil,
 		turn = if entry.turn == true then true else nil,
 		alerted = if entry.alerted == true then true else nil,
@@ -447,7 +460,57 @@ function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 	marked.snoozed = if snooze == true then true else nil
 	marked.snooze_alert = nil
 	marked.snoozed_at = if snooze == true then os.time() else nil
+	marked.snooze_group, marked.snooze_panes = nil, nil
 	return put_acted(since, key, entry, marked)
+end
+
+-- A list of pane numbers as stored (at most 32), or nil.
+function simul.panes(raw: any): { number }?
+	if type(raw) ~= "table" then
+		return nil
+	end
+	local out: { number } = {}
+	for _, pane in raw do
+		if type(pane) == "number" and #out < 32 then
+			table.insert(out, pane)
+		end
+	end
+	return if #out > 0 then out else nil
+end
+
+-- `since` with a snoozed pane's crew snooze group (lib/snooze.luau).
+-- Unchanged when the pane is not snoozed.
+function simul.snooze_group(since: Since, pane: number, id: string, panes: { number }): Since
+	local key = tostring(pane)
+	local entry = since[key]
+	if entry == nil or acted(entry).snoozed ~= true then
+		return since
+	end
+	local marked = table.clone(acted(entry))
+	marked.snooze_group, marked.snooze_panes = id, panes
+	return put_acted(since, key, entry, marked)
+end
+
+-- The crew snooze groups a member woke with (Contracts.CREW_WOKE_KEY), id ->
+-- when, with `id` marked at `now`; marks past an action's expiry go, as no
+-- snooze of theirs can land any more. Kept outside the spells, so a member
+-- that woke and began a new turn still stops its group's late snoozes.
+function simul.woke_mark(raw: any, id: string, now: number): { [string]: number }
+	local out: { [string]: number } = {}
+	if type(raw) == "table" then
+		for key, at in raw do
+			if type(key) == "string" and type(at) == "number" and now - at < Contracts.TIME.action_expiry_s then
+				out[key] = at
+			end
+		end
+	end
+	out[id] = now
+	return out
+end
+
+-- Whether a member of crew snooze group `id` woke (simul.woke_mark).
+function simul.woke(raw: any, id: string): boolean
+	return type(raw) == "table" and type(raw[id]) == "number"
 end
 
 -- `since` with a snoozed pane's own wake time (minutes of cache left, or nil
@@ -472,7 +535,9 @@ function simul.wake(since: Since, pane: number): Since
 		return since
 	end
 	local marked = table.clone(acted(entry))
+	marked.woke_group = marked.snooze_group or marked.woke_group
 	marked.dismissed, marked.auto, marked.snoozed, marked.snooze_alert, marked.snoozed_at = nil, nil, nil, nil, nil
+	marked.snooze_group, marked.snooze_panes = nil, nil
 	return put_acted(since, key, entry, marked)
 end
 

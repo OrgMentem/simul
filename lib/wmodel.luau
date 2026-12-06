@@ -477,6 +477,9 @@ function WModel.build(input: Input): C.List
 			snoozed = if agent.dismissed == true and agent.snoozed == true then true else nil,
 			snooze_alert = if agent.dismissed == true and agent.snoozed == true then agent.snooze_alert else nil,
 			snoozed_at = if agent.dismissed == true and agent.snoozed == true then agent.snoozed_at else nil,
+			snooze_group = if agent.dismissed == true and agent.snoozed == true then agent.snooze_group else nil,
+			snooze_panes = if agent.dismissed == true and agent.snoozed == true then agent.snooze_panes else nil,
+			woke_group = agent.woke_group,
 			alert = agent.alert,
 			-- Sent as it is from the field, so a longer one is left out, never cut.
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
@@ -660,7 +663,7 @@ function WModel.key(list: C.List): string
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text),
-			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.alert), field(agent.undrawn),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),

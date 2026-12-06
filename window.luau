@@ -2112,6 +2112,7 @@ local function poll(cx: WindowCx)
 		agent.snoozed = entry.snoozed
 		agent.snooze_alert = entry.snooze_alert
 		agent.snoozed_at = entry.snoozed_at
+		agent.snooze_group, agent.snooze_panes, agent.woke_group = entry.snooze_group, entry.snooze_panes, entry.woke_group
 		agent.from_at = entry.from_at
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
@@ -2186,6 +2187,7 @@ local function poll(cx: WindowCx)
 				agent.snoozed = entry.snoozed
 				agent.snooze_alert = entry.snooze_alert
 				agent.snoozed_at = entry.snoozed_at
+				agent.snooze_group, agent.snooze_panes, agent.woke_group = entry.snooze_group, entry.snooze_panes, entry.woke_group
 				agent.result = entry.result
 			end
 		end
@@ -2924,7 +2926,7 @@ end
 -- `mode` "snooze" marks it snoozed as well (0.79.0); "wake" takes a dismissal
 -- or a snooze back, so the agent is in the queue again (simul.wake); "alert"
 -- sets a snoozed agent's own wake time to `alert` (0.83.0).
-local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?)
+local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?)
 	if mode == "alert" then
 		if fixture.enabled then
 			fixture.snooze_alert(agent.pane, alert)
@@ -2937,8 +2939,15 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			fixture.wake(agent.pane)
 		else
 			require("./lib/kv").shared(tern, SINCE_KEY, simul.wake(load_since(), agent.pane))
+			-- The group's mark stops its late snoozes, also once this member
+			-- began a new spell (simul.woke_mark).
+			if agent.snooze_group ~= nil then
+				require("./lib/kv").shared(tern, Contracts.CREW_WOKE_KEY, simul.woke_mark(tern.kv.get(Contracts.CREW_WOKE_KEY), agent.snooze_group, os.time()))
+			end
 		end
+		agent.woke_group = agent.snooze_group or agent.woke_group
 		agent.dismissed, agent.auto_dismissed, agent.snoozed, agent.snooze_alert, agent.snoozed_at = nil, nil, nil, nil, nil
+		agent.snooze_group, agent.snooze_panes = nil, nil
 	else
 		if fixture.enabled then
 			fixture.dismiss(agent.pane, nil, mode == "snooze")
@@ -2957,6 +2966,9 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			if mode == "snooze" and alert ~= nil then
 				since = simul.snooze_alert(since, agent.pane, alert)
 			end
+			if mode == "snooze" and group ~= nil then
+				since = simul.snooze_group(since, agent.pane, group.id, group.panes)
+			end
 			require("./lib/kv").shared(tern, SINCE_KEY, since)
 			Alert.clear(cx, agent.pane)
 		end
@@ -2964,6 +2976,8 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 		agent.snoozed = if mode == "snooze" then true else nil
 		agent.snooze_alert = if mode == "snooze" then alert else nil
 		agent.snoozed_at = if mode == "snooze" then os.time() else nil
+		agent.snooze_group = if mode == "snooze" and group ~= nil then group.id else nil
+		agent.snooze_panes = if mode == "snooze" and group ~= nil then group.panes else nil
 	end
 	simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
 	export(cx, os.time(), cx.session:focused())
@@ -4370,21 +4384,34 @@ tern.route.link(Jump.route(jump_agent, function(cx: WindowCx, roster: number)
 end))
 
 -- `mode`: nil (dismiss), "snooze", "wake" (an agent that is dismissed or
--- snoozed goes back into the queue), or "alert" (a snoozed agent's own wake
--- time, `alert`).
-local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?)
+-- snoozed goes back into the queue), "alert" (a snoozed agent's own wake
+-- time, `alert`), or "crew-snooze" (a snooze of one of `group`'s members).
+local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?)
 	local agent = Model.by_pane(agents, pane)
-	-- A crew's snooze sends one per member. One that left the queue because
-	-- another member's snooze closed its message is snoozed with them while
-	-- it idles, so it wakes with them (lib/snooze.luau); a card of its own
-	-- that left the queue is not snoozed.
+	-- A crew's snooze sends one per member (lib/snooze.luau). One that lands
+	-- after a member of its group woke is dropped: the group is back. One
+	-- that left the queue because another member's snooze closed its message
+	-- is snoozed with them while it idles, so it wakes with them; a card of
+	-- its own that left the queue is not snoozed.
 	local crew = mode == "crew-snooze"
 	if crew then
 		mode = "snooze"
+		if group ~= nil and not fixture.enabled then
+			if simul.woke(tern.kv.get(Contracts.CREW_WOKE_KEY), group.id) then
+				return
+			end
+			local since = load_since()
+			for _, member in group.panes do
+				local entry = since[tostring(member)]
+				if entry ~= nil and simul.acted(entry).woke_group == group.id then
+					return
+				end
+			end
+		end
 	end
 	if crew and agent ~= nil and not simul.needs_you(agent) then
 		if agent.state == "idle" and agent.dismissed ~= true then
-			dismiss_pane(cx, agent, mode, alert)
+			dismiss_pane(cx, agent, mode, alert, group)
 			dirty = true
 		end
 		return
@@ -4397,10 +4424,15 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 		if agent == nil or agent.dismissed ~= true then
 			error("this agent is not snoozed", 0)
 		end
+		-- A late wake of an earlier snooze leaves a newer one alone: each wake
+		-- names the snooze group it wakes ("" for a snooze without one).
+		if group ~= nil and (agent.snooze_group or "") ~= group.id then
+			return
+		end
 	elseif agent == nil or not simul.needs_you(agent) then
 		error("this agent is not in the queue", 0)
 	end
-	dismiss_pane(cx, agent :: Agent, mode, alert)
+	dismiss_pane(cx, agent :: Agent, mode, alert, group)
 	dirty = true
 end
 

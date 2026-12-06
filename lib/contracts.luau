@@ -204,6 +204,7 @@ Contracts.WINDOW_NAMES = { "main", "2", "3", "4", "5", "6", "7", "8", "9" }
 -- Transcript facts per pane. Writer: the host half.
 Contracts.TURNS_KEY = "turns_v2"
 Contracts.LINKS_KEY = "links_v1" -- open messages by sender; host is the only writer
+Contracts.CREW_WOKE_KEY = "crew_woke_v1" -- crew snooze group id -> when a member woke with it (simul.woke_mark); windows write it
 Contracts.CLASSIFIER_KEY = "classifier_v1" -- the classifier's last failure (ClassifierFailure); host is the only writer, deleted after an answer
 Contracts.CLASSIFY_STATS_KEY = "classifier_stats_v1" -- the classifier's last calls (ClassifyStats); host is the only writer
 Contracts.CLASSIFY_STATS_N = 20
@@ -1163,6 +1164,11 @@ export type Agent = {
 	snooze_alert: string?,
 	-- When the snooze began (a crew's members wake on a need after it).
 	snoozed_at: number?,
+	-- A crew snooze's group id and members, and the group a woken member woke
+	-- with (lib/snooze.luau).
+	snooze_group: string?,
+	snooze_panes: { number }?,
+	woke_group: string?,
 	alert: boolean,
 	-- omp's prediction of your next message: the ghost text its composer
 	-- offers after a turn (`composer.predictions`), while its field is empty.

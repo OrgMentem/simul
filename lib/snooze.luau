@@ -417,44 +417,36 @@ end
 -- the caller records once the wake went out (a wake refused while the list
 -- is stale is tried again; 0.83.3).
 --
--- A crew's snoozed members wake together (Snooze.crew_wakes). `waking`, the
--- caller's, holds the crews whose wake has begun, so a member whose wake did
--- not go out (a full outbox) still wakes on a later pass.
-function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }, waking: { [number]: boolean }?): { number }
+-- A crew's snoozed members wake by snooze group (Snooze.crew_wakes).
+-- `waking`, the caller's, holds the groups whose wake has begun
+-- (Snooze.group_key), so a member whose wake did not go out (a full outbox)
+-- still wakes on a later pass.
+function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }, waking: { [string]: boolean }?, marks: any?): { number }
 	local out: { number } = {}
 	local list = ctx.list
 	if list == nil then
 		return out
 	end
-	local crew_due: { [number]: boolean } = {}
-	if waking ~= nil then
-		-- A crew that is gone (its lead closed) wakes no more.
-		local roots: { [number]: boolean } = {}
-		for _, crew in list.crews or {} do
-			roots[crew.root] = true
-		end
-		for root in waking do
-			if not roots[root] then
-				waking[root] = nil
-			end
+	local group_due: { [string]: boolean } = {}
+	for _, crew in list.crews or {} do
+		for key, due in Snooze.crew_wakes(ctx, list, crew, marks) do
+			local at = tostring(crew.root) .. "/" .. key
+			group_due[at] = due or (waking ~= nil and waking[at] == true)
 		end
 	end
-	for _, crew in list.crews or {} do
-		local due = Snooze.crew_wakes(ctx, list, crew)
-		if waking ~= nil then
-			if due == nil then
-				waking[crew.root] = nil
-			elseif waking[crew.root] then
-				due = true
+	if waking ~= nil then
+		-- A group none of whose members is snoozed any more is done waking.
+		for at in waking do
+			if group_due[at] == nil then
+				waking[at] = nil
 			end
 		end
-		crew_due[crew.root] = due == true
 	end
 	local back = ctx.settings.snooze_return == "back"
 	for _, agent in list.agents do
 		local fresh = woken[agent.pane] ~= agent.since
 		if agent.crew ~= nil and agent.snoozed then
-			if fresh and agent.dismissed and own_lane(agent) == "idle" and crew_due[agent.crew] then
+			if fresh and agent.dismissed and own_lane(agent) == "idle" and group_due[Snooze.group_key(agent)] then
 				table.insert(out, agent.pane)
 			end
 			continue
@@ -467,46 +459,82 @@ function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }, waking: { [
 	return out
 end
 
--- Whether a crew's snoozed members wake now: when one warm member reaches its
--- wake time; when a member needs you on a need that began after the snooze
--- (the card is back, so it comes back whole); or when none is warm any more
--- and no member's snooze is still on its way (a member that needs you on a
--- need from before the snooze: each member's snooze is its own action,
--- maybe in another window, so a cold member's snooze can land long before a
--- warm one's). A member that was not warm enough to snooze on its own when
--- it was snoozed (it rode along with a warmer one) counts as cold: its wake
--- time can already have passed. Nil: the crew has no snoozed member.
-function Snooze.crew_wakes(ctx: C.ViewCtx, list: C.List, crew: C.Crew): boolean?
-	local any, warm, due, latest = false, false, false, 0
+-- A snoozed crew member's group, as `to_wake`'s `waking` keys it: its crew's
+-- root and its snooze group ("" for a snooze without one).
+function Snooze.group_key(agent: C.Agent): string
+	return tostring(agent.crew) .. "/" .. (agent.snooze_group or "")
+end
+
+type Group = { warm: boolean, due: boolean, latest: number, earliest: number, targets: { [number]: boolean } }
+
+-- Whether each snooze group of a crew's snoozed members wakes now, by group
+-- id ("" for snoozes without one); empty when no member is snoozed. A group
+-- wakes:
+-- - when one of its warm members reaches its wake time;
+-- - when one of its members woke (by hand, or a wake that went out before
+--   this roster's), so the others come back with it;
+-- - when a member needs you on a need that began after the group's snooze
+--   (the card is back, so it comes back whole);
+-- - when none of its members is warm any more and none is still to be
+--   snoozed. Each member's snooze is its own action, maybe in another
+--   window, so a cold member's snooze can land long before a warm one's; a
+--   member of the group that still needs you on a need from before the snooze
+--   is on its way until its action expires (TIME.action_expiry_s). A member
+--   outside the group (one Focus hid) holds nothing up.
+-- A member that was not warm enough to snooze on its own when it was snoozed
+-- (it rode along with a warmer one) counts as cold: its wake time can already
+-- have passed. A snooze that lands after its group came back is dropped
+-- (window dismiss_agent).
+function Snooze.crew_wakes(ctx: C.ViewCtx, list: C.List, crew: C.Crew, marks: any?): { [string]: boolean }
+	local groups: { [string]: Group } = {}
+	local sleeping: { [number]: boolean } = {}
 	for _, pane in crew.members do
 		local member = Model.by_pane(list.agents, pane)
 		if member ~= nil and member.dismissed and member.snoozed and own_lane(member) == "idle" then
-			any = true
-			latest = math.max(latest, member.snoozed_at or 0)
+			sleeping[pane] = true
+			local key = member.snooze_group or ""
+			local g = groups[key]
+			if g == nil then
+				g = { warm = false, due = false, latest = 0, earliest = math.huge, targets = {} }
+				groups[key] = g
+			end
 			local at = member.snoozed_at
+			if at ~= nil then
+				g.latest, g.earliest = math.max(g.latest, at), math.min(g.earliest, at)
+			end
+			for _, target in member.snooze_panes or {} do
+				g.targets[target] = true
+			end
 			if Snooze.left(member, ctx.now) ~= nil and (at == nil or warm_enough(member, at)) then
-				warm = true
-				due = due or Snooze.due(ctx, member)
+				g.warm = true
+				g.due = g.due or Snooze.due(ctx, member)
 			end
 		end
 	end
-	if not any then
-		return nil
-	end
-	if due then
-		return true
-	end
-	local landing = false
-	for _, pane in crew.members do
-		local member = Model.by_pane(list.agents, pane)
-		if member ~= nil and not member.dismissed and own_lane(member) == "needs" then
-			if member.since > latest then
-				return true
+	local out: { [string]: boolean } = {}
+	for key, g in groups do
+		-- A group a member woke with (`marks`: Contracts.CREW_WOKE_KEY, which
+		-- outlasts that member's spell) is back.
+		local woke = key ~= "" and type(marks) == "table" and type(marks[key]) == "number"
+		local wakes, landing = g.due or woke, false
+		local fresh = g.earliest ~= math.huge and ctx.now - g.earliest < C.TIME.action_expiry_s
+		for _, pane in crew.members do
+			local member = Model.by_pane(list.agents, pane)
+			if wakes or member == nil or sleeping[pane] then
+				continue
 			end
-			landing = true
+			if key ~= "" and member.woke_group == key then
+				wakes = true
+			elseif not member.dismissed and own_lane(member) == "needs" then
+				if member.since > g.latest then
+					wakes = true
+				end
+				landing = landing or (fresh and g.targets[pane] == true)
+			end
 		end
+		out[key] = wakes or (not g.warm and not landing)
 	end
-	return not warm and not landing
+	return out
 end
 
 return Snooze

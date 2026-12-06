@@ -290,10 +290,17 @@ item off in a sphere and edit its fields.
 _Avoid_: bundle editor, kit out
 
 **Kit folder** (planned):
-The one folder where Simul keeps what it owns: the spheres file, the
-named bundles and the Shelf, so you can keep it in Git. Kit shows more than
-it holds: global and Learned items, and bundles outside it.
+An optional folder where Simul keeps the bundles you give it and the
+Shelf, so you can keep them in Git; the spheres file can live there too.
+Kit shows more than it holds: global and Learned items, and bundles
+managed elsewhere.
 _Avoid_: store, repo, registry
+
+**Managed elsewhere** (planned):
+A bundle that Simul does not write, because you keep it with another tool
+or by hand. Kit shows its reach and you can deny its items per sphere;
+changes to its files go through your tool.
+_Avoid_: external, read-only, locked (a lock marks a restricted list)
 
 **Shelf** (planned):
 A bundle that no sphere gets. Remove puts an item there; you can move it

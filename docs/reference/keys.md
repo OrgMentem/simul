@@ -55,7 +55,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `space` | Activate and stay |
 | `⏎` | Activate and close |
 | `⇥` `esc` | Close spheres |
-| `e` | All or follow Focus |
+| `f` | All or follow Focus |
 
 ## Edit spheres
 
@@ -87,7 +87,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⏎` | Open the line's project or git block |
 | `n` | New agent in this project |
 | `o` | Explore the past sessions of this project |
-| `E` | Edit spheres |
+| `e` | Edit spheres |
 
 ## Project page
 

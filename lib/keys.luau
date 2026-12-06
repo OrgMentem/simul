@@ -73,7 +73,7 @@ local KEYS: { Key } = {
 	{ scope = "focus", keys = { "space" }, label = "Activate and stay", act = "fc-activate", when = "focus-panel" },
 	{ scope = "focus", keys = { "⏎" }, label = "Activate and close", act = "fc-activate=close", when = "focus-panel" },
 	{ scope = "focus", keys = { "⇥", "esc" }, label = "Close spheres", act = "fc-close", when = "focus-panel" },
-	{ scope = "focus", keys = { "e" }, label = "All or follow Focus", act = "focus-toggle-all", when = "focus-toggle" },
+	{ scope = "focus", keys = { "f" }, label = "All or follow Focus", act = "focus-toggle-all", when = "focus-toggle" },
 
 	-- Edit spheres, whose board and fields own the input before Projects.
 	{ scope = "Edit spheres", keys = { "esc" }, label = "Cancel draft, clear picks, or leave", act = "sph:escape" },
@@ -97,7 +97,7 @@ local KEYS: { Key } = {
 	{ scope = "projects", keys = { "⏎" }, label = "Open the line's project or git block", act = "stop-go", when = "stop" },
 	{ scope = "projects", keys = { "n" }, label = "New agent in this project", act = "new-here", when = "always" },
 	{ scope = "projects", keys = { "o" }, label = "Explore the past sessions of this project", act = "older", when = "older" },
-	{ scope = "projects", keys = { "E" }, label = "Edit spheres", act = "sph:open", when = "always", upper = true },
+	{ scope = "projects", keys = { "e" }, label = "Edit spheres", act = "sph:open", when = "always" },
 
 	-- A project's page (lib/v_page.luau) takes the view's place; `n`, `?` and `,`
 	-- keep their meaning there and the header has their buttons.

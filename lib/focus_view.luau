@@ -40,7 +40,7 @@
 -- The override's existing lifetime clears this memory too. Never keep a
 -- second view in ui, and never include no-sphere or stale spheres file names.
 -- 2026-11-25 (0.234.0): the follow_focus setting (Contracts.Settings), on
--- by default. Off, nil means All, `e` swaps All and Choose (Choose takes the
+-- by default. Off, nil means All, `f` swaps All and Choose (Choose takes the
 -- set All remembered), and the identity leaves out the Focus, so All and
 -- Choose last until the setting comes back on. Turning it on or off ends any
 -- override. Since 0.244.0 the Spheres menu alone turns it: "Stop following
@@ -176,7 +176,7 @@ function V.change(roster: any, act: string, name: string?): boolean
 		local before = if roster.focus_override ~= nil and roster.focus_override.all then roster.focus_override.before else V.view(roster)
 		roster.focus_override = { all = true, before = if before ~= nil then table.clone(before) else nil }
 	elseif act == "focus-toggle-all" then
-		-- Off, nothing follows: `e` goes back to the spheres All remembered.
+		-- Off, nothing follows: `f` goes back to the spheres All remembered.
 		if not V.following(roster) then return V.change(roster, "focus-choose") end
 		roster.focus_override = nil
 	elseif act == "focus-choose" then

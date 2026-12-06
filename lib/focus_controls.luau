@@ -286,7 +286,7 @@ function F.native(ctx: any, ev: any, run: (string, string?, number?, any?) -> ()
 		return true -- Leave Tern's selection intact for the next replacement.
 	elseif text == " " then
 		run("fc-activate", nil, nil, nil)
-	elseif text == "e" then
+	elseif text == "f" then
 		run("focus-toggle-all", nil, nil, nil)
 	elseif text == "\n" or text == "\r" then
 		run("fc-activate", "close", nil, nil)

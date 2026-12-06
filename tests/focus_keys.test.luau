@@ -29,7 +29,7 @@ local panel = {
 	{ "up", "fc-move", -1 }, { "down", "fc-move", 1 },
 	{ "left", "fc-lens", -1 }, { "right", "fc-lens", 1 },
 	{ "space", "fc-activate" }, { "enter", "fc-activate", nil, "close" },
-	{ "e", "focus-toggle-all" },
+	{ "f", "focus-toggle-all" },
 }
 for _, view in { "agents", "projects" } do
 	for _, text in { "", "agent" } do
@@ -44,8 +44,8 @@ for _, view in { "agents", "projects" } do
 			{ name = "?", text = "?" }, { name = "j" }, { name = "x" }, { name = "1" },
 			{ name = "paste", text = "hello" }, { name = "backspace" },
 			{ name = "enter", meta = true }, { name = "1", ctrl = true },
-			{ name = "down", alt = true }, { name = "e", ctrl = true },
-			{ name = "e", text = "E", shift = true },
+			{ name = "down", alt = true }, { name = "f", ctrl = true },
+			{ name = "f", text = "F", shift = true },
 		} do
 			local command = Route.key(state, key)
 			check("panel other key stays out of cards: " .. key.name,
@@ -69,7 +69,7 @@ for _, view in { "agents", "projects" } do
 		ctx.ui.focus_panel = false
 		state = Route.state(ctx)
 		check("search Tab opens panel", act(state, { name = "tab" }) == "fc-open")
-		check("search e types", act(state, { name = "e", text = "e" }) == "search-edit")
+		check("search f types", act(state, { name = "f", text = "f" }) == "search-edit")
 		for _, row in Keys do
 			if row.scope == "focus" then
 				check("closed search row " .. row.label, Route.holds(state, row.when) == (row.when == "focus-open"))
@@ -77,7 +77,7 @@ for _, view in { "agents", "projects" } do
 		end
 		ctx.ui.search_open = false
 		state = Route.state(ctx)
-		check("rest e toggles", act(state, { name = "e" }) == "focus-toggle-all")
+		check("rest f toggles", act(state, { name = "f" }) == "focus-toggle-all")
 		check("card Tab never opens focus", act(state, { name = "tab" }) ~= "fc-open")
 		for _, row in Keys do
 			if row.scope == "focus" then
@@ -87,10 +87,10 @@ for _, view in { "agents", "projects" } do
 		state.can_send, state.dialog_keys, state.dialog_other, state.dialog_note = true, false, false, false
 		check("card Tab retains reply", act(state, { name = "tab" }) == "reply")
 		state.editing = true
-		check("reply e types", act(state, { name = "e", text = "e" }) == "edit")
+		check("reply f types", act(state, { name = "f", text = "f" }) == "edit")
 		check("reply Tab stays in editor", act(state, { name = "tab" }) == "edit")
 		state.editing, state.asking = false, true
-		check("ask e never toggles focus", act(state, { name = "e" }) ~= "focus-toggle-all")
+		check("ask f never toggles focus", act(state, { name = "f" }) ~= "focus-toggle-all")
 		for _, row in Keys do
 			if row.scope == "focus" then check("ask has no focus row", not Route.holds(state, row.when)) end
 		end

@@ -971,8 +971,7 @@ local function view_key(state: State, key: any): Command?
 		act = if state.view == "projects" then "new-here" else "sheet-new"
 	elseif state.view == "projects" and k == "o" then
 		act = "older"
-	elseif state.view == "projects" and k == "E" then
-		-- Shift+e: plain e is Focus's All or follow.
+	elseif state.view == "projects" and k == "e" then
 		act = "sph:open"
 	elseif state.view == "agents" and (k == "h" or name == "left") then
 		return { act = "step-lane", n = -1 }
@@ -1060,7 +1059,7 @@ function Route.key(state: State, key: any): Command?
 				return { act = "fc-activate", value = "close" }
 			elseif name == "space" or key.text == " " then
 				return { act = "fc-activate" }
-			elseif char(key) == "e" then
+			elseif char(key) == "f" then
 				return { act = "focus-toggle-all" }
 			end
 		end
@@ -1125,7 +1124,7 @@ function Route.key(state: State, key: any): Command?
 			return command
 		end
 	end
-	if Route.holds(state, "focus-toggle") and plain(key) and char(key) == "e" then
+	if Route.holds(state, "focus-toggle") and plain(key) and char(key) == "f" then
 		return { act = "focus-toggle-all" }
 	end
 	return view_key(state, key)

@@ -410,8 +410,8 @@ do
 	local gone = past({ view = "projects", cursor = {}, cursor_file = "/s/claimed.jsonl" })
 	check("a cursor on a line no longer shown: ⏎ does nothing", route(gone, { name = "enter" }) == nil and Route.cursor_cwd(gone) == nil)
 	check("o is the projects view's only", route(past({ cursor = { needs = 101 } }), { name = "o", text = "o" }) == nil)
-	check("E opens Edit spheres in the projects view only", act_of(route(on_line, { name = "e", text = "E", shift = true })) == "sph:open"
-		and route(past({ cursor = { needs = 101 } }), { name = "e", text = "E", shift = true }) == nil)
+	check("e opens Edit spheres in the projects view only", act_of(route(on_line, { name = "e", text = "e" })) == "sph:open"
+		and route(past({ cursor = { needs = 101 } }), { name = "e", text = "e" }) == nil)
 	local rows = {}
 	for _, row in Route.rows(Route.state(on_line)) do
 		rows[row.act or row.label] = true

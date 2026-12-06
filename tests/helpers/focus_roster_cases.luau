@@ -1213,9 +1213,9 @@ function Cases.override_actions(R)
 	check("All retains editor and draft",r.ui.editing==102 and r.ui.drafts["102"]==draft and draft.buf.text=="held")
 	act("focus-follow")
 	r.ui.focus_panel = false
-	for _, key in {"e", "j"} do H.block.key(r,{name=key,text=key},H.cx) end
+	for _, key in {"f", "j"} do H.block.key(r,{name=key,text=key},H.cx) end
 	check("closed focus panel leaves engaged editor its keys",r.ui.editing==102 and contains(R.ctx(r).list,102)
-		and r.focus_override==nil and draft.buf.text=="heldej")
+		and r.focus_override==nil and draft.buf.text=="heldfj")
 	H.block.key(r,{name="escape"},H.cx)
 	check("escape after override releases target",not contains(R.ctx(r).list,102) and r.ui.editing==nil)
 	check("counting file fake sees zero reads and writes for every override action",reads==0 and writes==0)
@@ -1446,8 +1446,8 @@ function Cases.controls_native(R)
 	open(); local before=r.focus_view.kind; edit(" ")
 	check("panel native space activates row without editing find",r.ui.focus_panel and r.focus_view.kind=="choose"
 		and before=="follow" and Search.buffer(r.ui).text=="dev")
-	open(); edit("e")
-	check("panel native e toggles All without editing find",r.ui.focus_panel and r.focus_view.kind=="all" and Search.buffer(r.ui).text=="dev")
+	open(); edit("f")
+	check("panel native f toggles All without editing find",r.ui.focus_panel and r.focus_view.kind=="all" and Search.buffer(r.ui).text=="dev")
 	edit("bad","main.app.body.lanes.a.needs.body.a102.reply.editor")
 	check("panel ignores native edits from another field",r.ui.focus_panel and Search.buffer(r.ui).text=="dev")
 	H.block.event(r,{ev="edit",id=Search.ROW,from=0,to=0,text="",cursor=2,len=3},H.cx)

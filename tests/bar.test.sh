@@ -15,19 +15,41 @@ command -v jq >/dev/null || { echo "FAIL jq is missing"; exit 1; }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bar-test.XXXXXX") || exit 1
 trap 'chmod -R u+rwx "$tmp"; rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
+# The stub logs each call; STUB_EXIT rejects it (logged, not applied). It keeps
+# the bar's drawing state for `simul` from applied `--set simul … drawing=X`
+# calls and answers `--query` with it, as the script checks that a hide applied.
 cat >"$tmp/bin/sketchybar" <<'STUB'
 #!/bin/bash
+if [ "${1:-}" = --query ]; then
+	printf '{"geometry":{"drawing":"%s"}}\n' "$(cat "$STUB_LOG.drawing" 2>/dev/null || echo off)"
+	exit 0
+fi
 { printf '%s\n' "$@"; echo "--end--"; } >>"$STUB_LOG"
-exit "${STUB_EXIT:-0}"
+[ "${STUB_EXIT:-0}" = 0 ] || exit "$STUB_EXIT"
+item=""
+for arg in "$@"; do
+	case "$arg" in
+	--set) item=next ;;
+	--*) item="" ;;
+	*)
+		if [ "$item" = next ]; then
+			item=$arg
+		elif [ "$item" = simul ] && [ "${arg#drawing=}" != "$arg" ]; then
+			printf '%s' "${arg#drawing=}" >"$STUB_LOG.drawing"
+		fi
+		;;
+	esac
+done
+exit 0
 STUB
 chmod +x "$tmp/bin/sketchybar"
 
-for line in 'SB=/opt/homebrew/bin/sketchybar' 'JQ=/opt/homebrew/bin/jq' '[[ -x "$JQ" ]] || JQ=/usr/bin/jq'; do
+for line in 'JQ=/opt/homebrew/bin/jq' '[[ -x "$JQ" ]] || JQ=/usr/bin/jq'; do
 	grep -qxF "$line" "$SCRIPT" || { echo "FAIL a line of $SCRIPT changed; update this test: $line"; exit 1; }
 done
-# The same script with the stub for SketchyBar; JQ_PATH picks the jq.
-sed -e "s|^SB=/opt/homebrew/bin/sketchybar\$|SB=$tmp/bin/sketchybar|" \
-	-e "s|^JQ=/opt/homebrew/bin/jq\$|JQ=\${TEST_JQ:-/opt/homebrew/bin/jq}|" \
+# The same script with TEST_JQ and TEST_JQ2 picking the jq; SKETCHYBAR names
+# the stub.
+sed -e "s|^JQ=/opt/homebrew/bin/jq\$|JQ=\${TEST_JQ:-/opt/homebrew/bin/jq}|" \
 	-e 's|^\[\[ -x "\$JQ" \]\] \|\| JQ=/usr/bin/jq$|[[ -x "$JQ" ]] \|\| JQ=${TEST_JQ2:-/usr/bin/jq}|' \
 	"$SCRIPT" >"$tmp/simul.sh"
 
@@ -51,7 +73,7 @@ mkdir -p "$state"
 bar() {
 	: >"$tmp/log"
 	(umask 022; SIMUL_STATE="$state" XDG_STATE_HOME="$xdg" STUB_LOG="$tmp/log" \
-		PATH="$tmp/bin:$PATH" SENDER=front_app_switched INFO=Finder \
+		PATH="$tmp/bin:$PATH" SKETCHYBAR="$tmp/bin/sketchybar" SENDER=front_app_switched INFO=Finder SIMUL_LSAPPINFO="$tmp/no-lsappinfo" \
 		bash "$tmp/simul.sh" >/dev/null 2>"$tmp/err")
 }
 good() {
@@ -226,6 +248,7 @@ good
 bar # draws the pill
 TEST_JQ="$tmp/no-jq" TEST_JQ2="$tmp/no-jq-either" bar
 check "no jq: the pill is hidden" "$(yes_no 'grep -qx "drawing=off" "$tmp/log"')"
+check "no jq: the bar confirms the hide, so the flag and the markers go" "$(yes_no '[ ! -e "$SHOWN" ] && [ ! -e "$MARKERS" ]')"
 check "no jq: said, with the file and the install step" "$(yes_no 'grep -q "jq is not" "$tmp/err" && grep -q "brew install jq" "$tmp/err" && grep -qF "$state/attention.json" "$tmp/err"')" "$(cat "$tmp/err")"
 TEST_JQ="$tmp/no-jq" TEST_JQ2="$tmp/no-jq-either" bar
 check "no jq: said once" "$(yes_no '[ ! -s "$tmp/err" ]')"

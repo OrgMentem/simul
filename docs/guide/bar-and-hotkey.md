@@ -8,10 +8,21 @@ not in front.
 ## Set up SketchyBar
 
 1. Install `jq`. SketchyBar looks for it at `/opt/homebrew/bin/jq` or `/usr/bin/jq`.
-2. Copy `items/simul.sh` and `plugins/simul.sh` from `connectors/sketchybar`
-   into the matching folders under `~/.config/sketchybar/`.
-3. In `items/simul.sh`, keep `q` if your SketchyBar supports that notch slot.
-   For standard SketchyBar, change each position to `left` or `right`.
+2. Link `items/simul.sh` and `plugins/simul.sh` from `connectors/sketchybar`
+   in the [release folder](../install.md#install-a-packaged-release) into the
+   matching folders under `~/.config/sketchybar/`:
+
+    ```sh
+    simul="$HOME/.local/share/simul-release/connectors/sketchybar"
+    ln -sf "$simul/items/simul.sh" ~/.config/sketchybar/items/simul.sh
+    ln -sf "$simul/plugins/simul.sh" ~/.config/sketchybar/plugins/simul.sh
+    ```
+
+   If you installed or linked Simul from another folder, use
+   `connectors/sketchybar` under that folder. A link follows each Simul
+   update. A copy stops working when Simul changes the attention file.
+3. If your SketchyBar has no `q` notch slot, copy `items/simul.sh` instead of
+   linking it, and change each `q` to `left` or `right`.
 4. Add this line to `~/.config/sketchybar/sketchybarrc`:
 
     ```sh
@@ -22,7 +33,8 @@ not in front.
 6. [Load the Hammerspoon module](#load-the-hammerspoon-module) for clicks and
    the hotkey.
 
-Copy the plugin script from the same package when you update Simul.
+If you copied the plugin script, copy it again from the same package when you
+update Simul.
 
 ## Read the markers
 

@@ -41,6 +41,15 @@ function U.div(class: string, children: { any }?, key: string?): any
 	return U.el("div", { class = class, key = key }, children)
 end
 
+-- A node over children the builders made already, in the wire shape
+-- (`{ k, p, c }`; an `el` takes its tag in `p.tag`) without a builder: a
+-- builder checks the whole subtree it is given, so one high in the tree
+-- checks every node under it again. For the roster's top levels, which hold
+-- the whole view and are drawn again at each key typed in a field.
+function U.wrap(kind: string, props: { [string]: any }, children: { any }): any
+	return { k = kind, p = props, c = children }
+end
+
 function U.text(class: string, value: string, key: string?): any
 	return U.el("span", { class = class, key = key, text = value })
 end

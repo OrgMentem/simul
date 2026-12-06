@@ -7255,9 +7255,22 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 		roster.pivot_hold, hold = nil, nil
 	end
 	if page ~= nil or ui.view ~= "projects" then Projects.hide_layer(ui) end
-	local body = page or (if hold ~= nil then hold.body elseif ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx))
+	-- While the new-agent form holds the screen, the roster under it is hidden
+	-- (new-agent.css), so it keeps the body it last drew (`covered`, set by
+	-- the view hook): every key typed in the form renders again, and drawing
+	-- the hidden roster afresh cost more than the form itself. The render
+	-- after the form leaves draws it anew.
+	local new_form = NewView.has_form(ui)
+	local covered = if page == nil and hold == nil and (ctx :: any).covered == true then roster.body else nil
+	local body = page or covered or (if hold ~= nil then hold.body elseif ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx))
 	roster.body = body
-	table.insert(children, U.div("ar-body", { body }, "body"))
+	-- What the body drew from: a new list or new layer facts draw it again
+	-- even under the form, so a card that left its lane and came back while
+	-- the form was open gets new nodes (a fresh scroller), as with no form.
+	if covered == nil then
+		(roster :: any).body_list, (roster :: any).body_layers = roster.list, Layers.rev()
+	end
+	table.insert(children, U.wrap("el", { tag = "div", class = "ar-body", key = "body" }, { body }))
 	if page == nil then
 		table.insert(children, NewView.form(ctx))
 	end
@@ -7270,7 +7283,6 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	end
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
-	local new_form = NewView.has_form(ui)
 	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
 	-- rail.css); `active_card` at `spot` fades every card but the active one
 	-- on the Mac, `active_card_phone` on the phone (cards.css: both classes
@@ -7288,14 +7300,14 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if path ~= nil then
 		queue_frame(roster, { path }, nil, "start")
 	end
-	local app = U.div(class, children, "app")
+	local app = U.wrap("el", { tag = "div", class = class, key = "app" }, children)
 	-- With no scrim, a tap on the content's empty room closes the open
 	-- popover (lib/pop.luau); drags and wheels still scroll the content.
 	require("./lib/pop").prune_huds(ui)
 	if require("./lib/pop").open_kind(ui) then app.p.actions = { click = "pop-close" } end
 	-- The first-run tour's scrim, ring and card (lib/tour.luau).
 	require("./lib/tour").decorate(app, ui, ctx.settings.key_hints)
-	return U.node("col", nil, { app })
+	return U.wrap("col", {}, { app })
 end
 
 -- The whole form of a pane's open ask, which the cards' own answers to it
@@ -7483,42 +7495,51 @@ tern.block.define("roster", {
 		ctx.omp_keys = if ok_keys and type(keys) == "table" then keys else nil
 		local now = tern.now()
 		Carousel.decorate(roster.carousel, ctx, now)
+		-- The new-agent form holds the screen: the hidden roster keeps the body
+		-- it last drew (render_main), so this render draws no card, and the
+		-- cards' scroll and prompt bookkeeping below waits for one that does.
+		local covered = roster.body ~= nil and roster.pivot_hold == nil and ui.page == nil
+			and (ui :: any).back_to == nil and NewView.has_form(ui)
+			and (roster :: any).body_list == roster.list and (roster :: any).body_layers == Layers.rev()
+		extra.covered = covered
 		-- The text boxes of the cards you left (lib/scroll_memory.luau). A box
 		-- whose scroll still waits for its frame when its card closed would
 		-- come back unscrolled: it is forgotten before this render draws it.
 		local pending = roster.frame.scroll
-		if pending ~= nil and (agent == nil or pending.pane ~= agent.pane) then
+		if not covered and pending ~= nil and (agent == nil or pending.pane ~= agent.pane) then
 			require("./lib/scroll_memory").forget(roster, pending.pane)
 		end
-		extra.scroll_memory = require("./lib/scroll_memory").begin(roster, ctx)
+		extra.scroll_memory = if covered then nil else require("./lib/scroll_memory").begin(roster, ctx)
 		-- A card that opened shows its response first, its prompt above it
 		-- (lib/v_prompt.luau): this render's text boxes only.
-		require("./lib/v_prompt").begin()
+		if not covered then require("./lib/v_prompt").begin() end
 		local main = render_main(roster, ctx)
-		roster.scroll_box = if scroll_box.pane ~= nil and scroll_box.suffix ~= nil
-			then { pane = scroll_box.pane :: number, suffix = scroll_box.suffix :: string } else nil
-		-- A kept box whose node the open card's box takes over without its
-		-- place (another turn, no reply yet, an agent that now works) starts
-		-- as a new box would: at its end by the peek, else at its top; a
-		-- working stream at its end, where it follows the turn again
-		-- (lib/scroll_memory.luau). A long reply you come back to keeps its
-		-- place: it has no peek.
-		local memory = extra.scroll_memory
-		-- The open card's agent, not `ui.open`: a crew card's text box belongs
-		-- to its picked member (`Contracts.open_pane`), whose body drew it.
-		local prompt_at, shown = require("./lib/v_prompt").peek(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
-			return card_path(roster, a)
-		end)
-		if roster.started then roster.view_state.prompt_shown = shown end
-		local box = roster.scroll_box
-		if prompt_at ~= nil then
-			roster.frame.scroll = { path = prompt_at, edge = "end", pane = (agent :: C.Agent).pane }
-			queue_frame(roster, nil, nil)
-		elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane then
-			-- A crew's root by its own lane, as its tab draws it (Crew.agent).
-			local own = Route.Crew.agent(ctx.list, agent.pane) or agent
-			roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = if own.lane == "working" then "end" else "start", pane = agent.pane }
-			queue_frame(roster, nil, nil)
+		if not covered then
+			roster.scroll_box = if scroll_box.pane ~= nil and scroll_box.suffix ~= nil
+				then { pane = scroll_box.pane :: number, suffix = scroll_box.suffix :: string } else nil
+			-- A kept box whose node the open card's box takes over without its
+			-- place (another turn, no reply yet, an agent that now works) starts
+			-- as a new box would: at its end by the peek, else at its top; a
+			-- working stream at its end, where it follows the turn again
+			-- (lib/scroll_memory.luau). A long reply you come back to keeps its
+			-- place: it has no peek.
+			local memory = extra.scroll_memory
+			-- The open card's agent, not `ui.open`: a crew card's text box belongs
+			-- to its picked member (`Contracts.open_pane`), whose body drew it.
+			local prompt_at, shown = require("./lib/v_prompt").peek(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
+				return card_path(roster, a)
+			end)
+			if roster.started then roster.view_state.prompt_shown = shown end
+			local box = roster.scroll_box
+			if prompt_at ~= nil then
+				roster.frame.scroll = { path = prompt_at, edge = "end", pane = (agent :: C.Agent).pane }
+				queue_frame(roster, nil, nil)
+			elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane then
+				-- A crew's root by its own lane, as its tab draws it (Crew.agent).
+				local own = Route.Crew.agent(ctx.list, agent.pane) or agent
+				roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = if own.lane == "working" then "end" else "start", pane = agent.pane }
+				queue_frame(roster, nil, nil)
+			end
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is
 		-- up; one that no longer draws (its card closed, its turn ended) goes,

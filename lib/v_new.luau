@@ -272,7 +272,7 @@ local function agent_sections(ctx: C.ViewCtx, p: New.Project?, inert: boolean, l
 			}, kids))
 		end
 		table.insert(sections, U.div("ar-naf-section", {
-			U.div("ar-naf-section-head", head, "head"),
+			U.div("ar-naf-section-head" .. (if #p.past > 3 then " has-older" else ""), head, "head"),
 			U.div("ar-naf-lines", rows, "lines"),
 		}, "past"))
 	end

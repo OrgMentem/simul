@@ -516,8 +516,10 @@
 	font-variant-numeric: tabular-nums;
 }
 /* The section heads let taps through to the field behind (above); their
-   `N older` takes its own. */
-.ar-naf-section-head > .ar-pold { position: relative; margin-left: auto; align-self: center; pointer-events: auto; }
+   `N older` takes its own, at the right edge, centred on the heading.
+   Tern's button reset sets the margin, hence the region prefix. */
+.ar-naf-section-head.has-older { align-items: center; }
+.sf-region.sf-region .ar-naf-section-head > .ar-pold { position: relative; margin-left: auto; pointer-events: auto; }
 .ar-naf-lines {
 	display: flex;
 	flex-direction: column;

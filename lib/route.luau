@@ -971,6 +971,9 @@ local function view_key(state: State, key: any): Command?
 		act = if state.view == "projects" then "new-here" else "sheet-new"
 	elseif state.view == "projects" and k == "o" then
 		act = "older"
+	elseif state.view == "projects" and k == "E" then
+		-- Shift+e: plain e is Focus's All or follow.
+		act = "sph:open"
 	elseif state.view == "agents" and (k == "h" or name == "left") then
 		return { act = "step-lane", n = -1 }
 	elseif state.view == "agents" and (k == "l" or name == "right") then

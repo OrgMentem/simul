@@ -97,6 +97,7 @@ local KEYS: { Key } = {
 	{ scope = "projects", keys = { "⏎" }, label = "Open the line's project or git block", act = "stop-go", when = "stop" },
 	{ scope = "projects", keys = { "n" }, label = "New agent in this project", act = "new-here", when = "always" },
 	{ scope = "projects", keys = { "o" }, label = "Explore the past sessions of this project", act = "older", when = "older" },
+	{ scope = "projects", keys = { "E" }, label = "Edit spheres", act = "sph:open", when = "always", upper = true },
 
 	-- A project's page (lib/v_page.luau) takes the view's place; `n`, `?` and `,`
 	-- keep their meaning there and the header has their buttons.

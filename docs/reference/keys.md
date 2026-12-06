@@ -87,6 +87,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⏎` | Open the line's project or git block |
 | `n` | New agent in this project |
 | `o` | Explore the past sessions of this project |
+| `E` | Edit spheres |
 
 ## Project page
 

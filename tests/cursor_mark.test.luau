@@ -25,5 +25,8 @@ check("a card open in place is the mark: keys act at once", Mark.key(open, "step
 check("a sheet or a page takes its own keys", Mark.key(ui({ sheet = {} }), "jump") == false and Mark.key(ui({ page = {} }), "jump") == false)
 Mark.hide(hidden)
 check("a tap hides the line again", hidden.cursor_keys == nil and Mark.key(hidden, "step-card") == true)
+check("n is never held back by a hidden line", Mark.key(ui(), "new-here") == false)
+check("the line is out of sight until a key shows it or a card open in place stands for it",
+	Mark.hidden(ui()) and not Mark.hidden(ui({ cursor_keys = true })) and not Mark.hidden(ui({ open = 7, open_in_projects = true })))
 
 T.done()

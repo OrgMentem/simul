@@ -6440,7 +6440,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		queue_frame(roster, nil, TextLeave.NO_FOCUS)
 		place_open(roster)
 	elseif act == "new-here" then
-		local cwd = if value ~= nil and value ~= "" then value else selection_cwd(roster)
+		-- `n` while the projects view's cursor line is out of sight opens the
+		-- project list, the cursor's project first (`open_sheet`'s seed):
+		-- the press opens the form at once and picks no project you cannot
+		-- see (lib/cursor_mark.luau).
+		local key_press = value == nil or value == ""
+		local cwd = if not key_press then value elseif require("./lib/cursor_mark").hidden(ui) then nil else selection_cwd(roster)
 		open_sheet(roster, "new", cwd)
 	elseif act == "resume" then
 		-- A past session's line (`resume=<file>`), or ⏎ with the cursor on one.

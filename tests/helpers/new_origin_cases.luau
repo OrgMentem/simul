@@ -124,6 +124,23 @@ function Cases.run(R)
 	tap("sheet-cancel")
 	settle()
 	check("its Esc puts the page back", ui.sheet == nil and ui.page == page)
+
+	-- `n` in the projects view: with the cursor line out of sight it opens
+	-- the project list, that line's project first; once the line shows, the
+	-- form opens at that project's message.
+	ui.page, ui.sheet, ui.leaving, ui.view = nil, nil, nil, "projects"
+	ui.cursor_file, ui.cursor_keys = "layer:health:/work/papyrus", nil
+	tap("new-here")
+	sheet = ui.sheet
+	check("n on a hidden line opens the project list", sheet ~= nil and sheet.kind == "new" and Route.extra(sheet).step == 1 and Route.extra(sheet).first == "/work/papyrus")
+	tap("sheet-cancel")
+	settle()
+	ui.cursor_file, ui.cursor_keys = "layer:health:/work/papyrus", true
+	tap("new-here")
+	sheet = ui.sheet
+	check("n on a shown line opens the message in its project", sheet ~= nil and Route.extra(sheet).step == 2 and Route.extra(sheet).form.cwd == "/work/papyrus")
+	tap("sheet-cancel")
+	settle()
 end
 
 return Cases

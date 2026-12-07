@@ -7,7 +7,7 @@ import { isMap } from "../../spheres-file";
 import { checkpoint, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { authorize, changeConsent, localState, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
-import { stowArgs } from "../owners/stow";
+import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, real, refuse, stat, sync, under } from "./disk";
 import { buildPlan, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { located, runStep, stepPaths, StepBuilder, type Step } from "./steps";
@@ -24,6 +24,7 @@ function ownerCommand(step: Step) {
 	if (step.type === "deploy" || step.type === "chez-add" || step.type === "chez-forget") {
 		return { command: [step.config.binary, ...(step.type === "deploy" ? applyArgs(step.target) : step.type === "chez-add" ? addArgs(step.target) : forgetArgs(step.target))] };
 	}
+	if (step.type === "stow-check") return { command: stowArgs(step.config, true) };
 	if (step.type === "link" && step.stow) return { command: stowArgs(step.stow) };
 	return {};
 }
@@ -53,6 +54,9 @@ function execute(ctx: LocalState, j: Journal, fd: number) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	checked(ctx, j, policyFd => {
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
+		if (j.phase === "planned") for (const step of j.plan.steps) {
+			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
+		}
 		j.phase = "pending";
 		persist();
 		checkpoint("pending");
@@ -220,7 +224,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			active = arg;
 			if (command === "recover" && !yes) {
 				const actions = j.phase !== "pending" ? [] : j.undo ? ["finish Undo"] : ["finish", "keep"];
-				if (j.phase === "pending" && !j.undo && (j.intent === undefined || deploymentRollback(j))) actions.push("put-back");
+				if (j.phase === "pending" && !j.undo && (j.intent === undefined || j.plan.steps[j.intent].type === "stow-check" || deploymentRollback(j)))
+					actions.push("put-back");
 				return { ...show(j), actions };
 			}
 			if (!yes) refuse(`Review operation ${arg}, then confirm with --yes`);
@@ -267,7 +272,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			if (choice === "keep") { j.phase = "kept"; save(journalPath(ctx, arg), j); return show(j); }
 			if (choice === "put-back") {
-				if (j.intent !== undefined) {
+				if (j.intent !== undefined && j.plan.steps[j.intent].type !== "stow-check") {
 					const restore = deploymentRollback(j);
 					if (!restore) refuse("The current step has an unconfirmed effect; finish it before putting back the completed steps", "Finish", "Keep the disk as it is");
 					j.inverse[j.cursor - 1] = restore;

@@ -7,6 +7,7 @@ import { parseSpheresFile, NAME_RE, splitItem, listName, isMap, type SpheresFile
 import { itemDecision } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
+import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, evidence, exists, hash, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { policyFootprint, StepBuilder, type Access, type Plan, type PolicyGuard, type Step } from "./steps";
@@ -139,11 +140,27 @@ class Planner {
 		if (!stat(dir)?.isDirectory()) refuse(`Create the shared Stow destination folder first: ${dir}`, "Open source");
 		this.builder.steps.push({ type: "link", path: file, target: path.relative(dir, owner.physical), create: true, stow: config });
 	}
+	splitStowLinks(owner: Owner & { kind: "stow" }, to: string, incoming: string) {
+		const unlinked = new Set(this.builder.steps.flatMap(step => step.type === "link" && !step.create ? [step.path] : []));
+		const links: StowLink[] = [];
+		for (const entry of tree(incoming)) {
+			const file = path.join(to, entry.name);
+			if (links.some(link => under(file, link.path))) continue;
+			const info = unlinked.has(file) ? null : stat(file);
+			if (entry.type === "dir" && info?.isDirectory()) continue;
+			if (info) refuse(`A file outside the Stow item occupies ${file}`, "Open source");
+			links.push({ path: file, target: path.relative(path.dirname(file), path.join(owner.physical, entry.name)) });
+		}
+		const { config } = owner.enrollment;
+		// Reject unrelated pending package changes before any part of Replace moves.
+		checkStowLinks(config, links, [], false);
+		this.builder.steps.push({ type: "stow-check", config, links });
+		for (const link of links) this.builder.steps.push({ type: "link", ...link, create: true });
+	}
 	moveFile(from: string, to: string, source: Owner, dest: Owner, occupied = false, stagedItem?: NodeEvidence) {
 		if (from === to || under(to, from)) refuse(`The target is inside the source: ${to}`);
 		if ((exists(to) || exists(dest.physical)) && !occupied) refuse(`The target already exists: ${to}`);
-		if (dest.kind === "stow" && occupied && real(to) === to && stat(to)?.isDirectory())
-			refuse(`The split Stow destination needs an owner move: ${to}`, "Open source", "Run Stow yourself");
+		const splitStow = dest.kind === "stow" && occupied && real(to) === to && stat(to)?.isDirectory();
 		const srcChez = source.kind === "chezmoi" ? source.enrollment.config : null;
 		const dstChez = dest.kind === "chezmoi" ? dest.enrollment.config : null;
 		const fromDisk = srcChez || stagedItem ? from : source.physical, toDisk = dstChez ? to : dest.physical;
@@ -176,7 +193,10 @@ class Planner {
 				}
 			}
 		}
-		if (dest.kind === "stow" && real(to) === to) this.stowLink(dest, to);
+		if (dest.kind === "stow" && real(to) === to) {
+			if (splitStow) this.splitStowLinks(dest, to, stagedItem ? source.physical : fromDisk);
+			else this.stowLink(dest, to);
+		}
 		if (dstChez) this.builder.steps.push({ type: "chez-add", config: dstChez, target: to, source: dest.physical, targetDigest: item.digest });
 		if (forget) this.builder.steps.push(forget);
 	}

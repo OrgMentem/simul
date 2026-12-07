@@ -23,14 +23,27 @@ export function stowArgs(c: StowConfig, simulate = false) {
 	return [c.binary, ...(simulate ? ["--simulate", "--verbose=2"] : []), "--dir", c.directory, "--target", c.target, c.package];
 }
 
-export function stowOne(c: StowConfig, file: string, link: string, fds: number[]) {
+export interface StowLink { path: string; target: string }
+
+export function checkStowLinks(c: StowConfig, links: StowLink[], fds: number[], exact: boolean) {
 	const env = { ...process.env, LC_ALL: "C" };
 	if ([os.homedir(), c.directory, c.target].some(dir => exists(path.join(dir, ".stowrc"))))
 		refuse("A Stow configuration may add actions beyond the preview", "Open source", "Run Stow yourself");
+	const wanted = new Set(links.map(link => `LINK: ${path.relative(c.target, link.path)} => ${link.target}`));
 	const report = command(stowArgs(c, true), env, c.directory, fds, true);
-	const actual = report.split("\n").filter(line => /^(?:LINK|UNLINK|MKDIR|RMDIR|MV): /.test(line));
-	if (actual.length !== 1 || actual[0] !== `LINK: ${path.relative(c.target, file)} => ${link}`)
-		refuse(`Stow would not create only the approved link: ${file}`, "Open source", "Run Stow yourself");
+	const lines = report.split("\n");
+	const done = "WARNING: in simulation mode so not modifying filesystem.";
+	if (!lines.includes(done)) refuse("Stow did not confirm simulation mode", "Run Stow yourself");
+	const actual = lines.filter(line => /^[A-Z]+: /.test(line) && line !== done);
+	for (const line of actual) {
+		if (!wanted.delete(line)) refuse(`Stow would change a path outside the approved links: ${line}`, "Open source", "Run Stow yourself");
+	}
+	if (exact && wanted.size) refuse(`Stow would not create the approved links: ${[...wanted].join(", ")}`, "Open source", "Run Stow yourself");
+	return env;
+}
+
+export function stowOne(c: StowConfig, file: string, link: string, fds: number[]) {
+	const env = checkStowLinks(c, [{ path: file, target: link }], fds, true);
 	command(stowArgs(c), env, c.directory, fds);
 	if (!stat(file)?.isSymbolicLink() || fs.readlinkSync(file) !== link) refuse(`Stow did not create the approved link: ${file}`);
 }

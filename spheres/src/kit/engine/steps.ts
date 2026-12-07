@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spheresFileFrom, type Raw } from "../../spheres-file";
 import { applyArgs, addArgs, chez, forgetArgs, lastWrite, managed, plainEntry, type ChezmoiConfig } from "../owners/chezmoi";
-import { stowOne, type StowConfig } from "../owners/stow";
+import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owners/stow";
 import type { Owner } from "../owners/index";
 import { copyTree, evidence, exists, hash, matches, mode, plainPath, publishText, readBytes, readText, real, refuse, renameNew, stat, sync, tree, type NodeEvidence } from "./disk";
 import { document, patch, type Edit, type Format } from "./fields";
@@ -39,6 +39,7 @@ export type Step =
 	| { type: "chez-add"; config: ChezmoiConfig; target: string; source: string; targetDigest: string; manifest?: string; backup?: string }
 	| { type: "chez-forget"; config: ChezmoiConfig; target: string; source: string; manifest: string; targetDigest: string; backup?: string }
 	| { type: "file"; path: string; text: string; create: boolean; created?: NodeEvidence }
+	| { type: "stow-check"; config: StowConfig; links: StowLink[] }
 	| { type: "link"; path: string; target: string; create: boolean; stow?: StowConfig };
 
 function changed(...paths: string[]): never {
@@ -59,6 +60,7 @@ export function located(from: string, to: string, item: NodeEvidence): string | 
 const inverseMove = (step: Move, item: NodeEvidence): Step => ({ type: "move", from: step.to, to: step.from, item });
 
 export function stepPaths(step: Step): string[] {
+	if (step.type === "stow-check") return step.links.map(link => link.path);
 	if ("from" in step) return [step.from, step.to];
 	if ("source" in step) return [step.source, step.target];
 	return [step.path];
@@ -255,6 +257,9 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			} else if (!resumed || (step.create ? !step.created || !matches(evidence(step.path), step.created) : before !== undefined)) changed(step.path);
 			return { ...step, create: !step.create };
 		}
+		case "stow-check":
+			checkStowLinks(step.config, step.links, fds, true);
+			return null;
 		case "link": {
 			const info = stat(step.path), target = info?.isSymbolicLink() ? fs.readlinkSync(step.path) : null;
 			if (step.create && !info) {

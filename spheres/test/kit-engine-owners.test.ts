@@ -224,3 +224,60 @@ test.skipIf(!chez)("Plain consent can prove a folder unmanaged without giving ch
 		expect(fs.existsSync(path.join(src, "a"))).toBe(false);
 	} finally { f.close(); }
 });
+
+test.skipIf(!stow)("Replace in a split Stow folder publishes only the approved links", () => {
+	const f = fixture();
+	try {
+		const directory = f.rel("stow"), target = f.rel("stowed"), pkg = "my-kit";
+		const owner = path.join(directory, pkg, "split"), dest = path.join(target, "split");
+		const original = skill(owner, "item", "Owned original");
+		const originalDir = path.dirname(original), liveDir = path.join(dest, "skills/item");
+		const ownedExtra = write(path.join(originalDir, "old.txt"), "old");
+		const sibling = write(path.join(owner, "sibling.txt"), "outside the item");
+		fs.mkdirSync(liveDir, { recursive: true });
+		const manual = write(path.join(liveDir, "manual.txt"), "leave me");
+		const config = { binary: stow, directory, target, package: pkg };
+		const started = Bun.spawnSync([stow!, "--dir", directory, "--target", target, pkg], { env: f.env });
+		if (!started.success) throw new Error(started.stderr.toString());
+		json(f.policy, { version: 2, owner: "tools", lists: {}, spheres: [{ ...f.spheres[0], bundles: [dest] }] });
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "stow", target: dest, source: owner, config });
+		const replacement = skill(f.shelf, "item", "Shelf replacement");
+		write(path.join(path.dirname(replacement), "new.txt"), "new");
+		const request = { op: "replace", path: replacement, destination: dest };
+		const p = f.plan(request);
+		f.apply(p);
+		expect(read(path.join(liveDir, "SKILL.md"))).toContain("Shelf replacement");
+		expect(read(path.join(liveDir, "new.txt"))).toBe("new");
+		expect(fs.lstatSync(path.join(liveDir, "new.txt")).isSymbolicLink()).toBe(true);
+		expect(fs.existsSync(path.join(liveDir, "old.txt"))).toBe(false);
+		expect(read(replacement)).toContain("Owned original");
+		expect(read(manual)).toBe("leave me");
+		expect(fs.realpathSync(path.join(dest, "sibling.txt"))).toBe(sibling);
+		f.undo(p);
+		expect(read(ownedExtra)).toBe("old");
+		expect(read(path.join(liveDir, "old.txt"))).toBe("old");
+		expect(fs.existsSync(path.join(liveDir, "new.txt"))).toBe(false);
+		expect(read(replacement)).toContain("Shelf replacement");
+
+		const stale = f.plan(request);
+		const unrelated = write(path.join(owner, "unapproved.txt"), "not part of Replace");
+		f.refuse(["plan", "-"], /outside the approved links.*unapproved/, request);
+		f.refuse(["apply", stale.id, "--yes"], /outside the approved links.*unapproved/);
+		expect(read(path.join(liveDir, "SKILL.md"))).toContain("Owned original");
+		expect(read(replacement)).toContain("Shelf replacement");
+		expect(fs.existsSync(path.join(dest, "unapproved.txt"))).toBe(false);
+		fs.unlinkSync(unrelated);
+
+		const interrupted = f.plan(request);
+		const check = interrupted.steps.findIndex(step => step.type === "stow-check");
+		expect(f.cli(["apply", interrupted.id, "--yes"], undefined, `intent:${check}`).crash).toBe("SIGKILL");
+		write(unrelated, "changed after preflight");
+		f.refuse(["recover", interrupted.id, "finish", "--yes"], /outside the approved links.*unapproved/);
+		expect(fs.existsSync(path.join(liveDir, "new.txt"))).toBe(false);
+		f.ok(["recover", interrupted.id, "put-back", "--yes"]);
+		expect(read(path.join(liveDir, "SKILL.md"))).toContain("Owned original");
+		expect(read(replacement)).toContain("Shelf replacement");
+		expect(read(unrelated)).toBe("changed after preflight");
+		expect(fs.existsSync(path.join(dest, "unapproved.txt"))).toBe(false);
+	} finally { f.close(); }
+});

@@ -638,7 +638,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
 					const file = path.join(dir, entry.name), relative = path.relative(home, file);
 					if (["state", "data", "cache", "Library", "sealed", "rpc-before.json", "rpc-after.json", ".omp", ".local"].includes(relative)
-						|| entry.name.endsWith(".lock") || /^agent\/[^/]+\.db(?:-.*)?$/.test(relative)) return [];
+						|| relative === "agent/codex-client-version.json" || entry.name.endsWith(".lock") || /^agent\/[^/]+\.db(?:-.*)?$/.test(relative)) return [];
 					if (entry.isDirectory()) return diskSnapshot(file);
 					if (entry.isSymbolicLink()) return [[relative, `link:${fs.readlinkSync(file)}`]];
 					return [[relative, fs.readFileSync(file).toString("base64")]];

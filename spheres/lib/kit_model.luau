@@ -40,10 +40,10 @@ local function display(item, raw)
 	if raw.list then
 		local glob = reason and reason:match("^(.-) closes this skill; a restricted glob needs an allow of the same glob$")
 		if glob then
-			return { label = "Not allowed", reason = "Restricted list " .. raw.list .. " closes " .. glob .. ". Only an allow of the same glob opens it.", tone = "restricted" }
+			return { label = "Not allowed", reason = "Restricted list " .. raw.list .. " closes " .. glob .. ". Only an allow of the same glob opens it.", tone = "restricted", list = raw.list }
 		end
 		if reason == "Restricted list " .. raw.list then
-			return { label = "Not allowed", reason = reason .. " closes this item. The sphere needs an allow.", tone = "restricted" }
+			return { label = "Not allowed", reason = reason .. " closes this item. The sphere needs an allow.", tone = "restricted", list = raw.list }
 		end
 		return { label = "Denied", reason = "List " .. raw.list .. " denies every attached item of this kind with the name " .. item.name .. ".", tone = "deny", list = raw.list }
 	end
@@ -70,11 +70,15 @@ end
 
 function Model.load(raw)
 	local model = { home = raw.home, sdk = raw.sdk, columns = raw.columns, notices = raw.notices, items = raw.items,
-		bundles = {}, kinds = {}, by_key = {}, by_name = {} }
+		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {} }
 	local by_path = {}
+	for _, notice in raw.notices do
+		if notice.path then model.notices_by_path[notice.path] = notice.message end
+	end
 	for _, bundle in raw.bundles do
 		bundle.label, bundle.rows = name(bundle, raw.home), {}
 		by_path[bundle.path] = bundle
+		bundle.order = #model.bundles + 1
 		table.insert(model.bundles, bundle)
 	end
 	local outside = { path = OUTSIDE, label = OUTSIDE, kind = "outside", rows = {}, owner = { reason = "omp finds these sources for a project" } }
@@ -93,26 +97,42 @@ function Model.load(raw)
 		if model.kinds[item.kind] then table.insert(model.kinds[item.kind].rows, item) end
 	end
 	if #outside.rows > 0 then table.insert(model.bundles, outside) end
-	local rank = { sphere = 1, global = 2, external = 3, package = 4, outside = 4, learned = 5, shelf = 6 }
+	for _, kind in ORDER do
+		table.sort(model.kinds[kind].rows, function(a, b)
+			if a.name ~= b.name then return a.name < b.name end
+			return a.path < b.path
+		end)
+	end
+	local rank = { sphere = 1, external = 2, package = 3, outside = 3, global = 4, learned = 5, shelf = 6 }
 	table.sort(model.bundles, function(a, b)
 		if rank[a.kind] ~= rank[b.kind] then return rank[a.kind] < rank[b.kind] end
-		if a.label ~= b.label then return a.label < b.label end
-		return a.path < b.path
+		return (a.order or math.huge) < (b.order or math.huge)
 	end)
 	for i, col in model.columns do
 		col.index, col.count, col.tokens, col.mcp = i, 0, 0, 0
+		col.bundles_by_path, col.summary, col.deny_lists = {}, {}, {}
+		for _, path in col.bundles or {} do col.bundles_by_path[Model.short(path, raw.home)] = true end
+		local own = col.project and (col.project:gsub("/+$", "") .. "/.agents")
+		col.own = own and by_path[own]
+		if col.own and col.own.exists == false then col.own = nil end
 		for index, raw_cell in col.cells do
 			local item = model.items[tonumber(index)]
 			local cell = display(item, raw_cell)
 			col.cells[index] = cell
-			if cell.fault and not item.fault then item.fault = cell.reason end
+			if cell.fault and not item.fault then item.fault, item.fault_label = cell.reason, cell.label end
+			if cell.tone == "deny" then col.deny_lists[cell.list] = true end
 			if cell.received and cell.tone ~= "unknown" then
 				col.count += 1
 				col.tokens += cell.tokens or 0
 				if item.kind == "mcp" and not cell.tokens then col.mcp += 1 end
+				local summary = col.summary[item.group]
+				if not summary then summary = { count = 0, tokens = 0 }; col.summary[item.group] = summary end
+				summary.count += 1
+				summary.tokens += cell.tokens or 0
 			end
 		end
 	end
+	for _, item in model.items do item.notice = model.notices_by_path[item.path] end
 	return model
 end
 
@@ -141,20 +161,27 @@ function Model.review(model, seen)
 	local new, faults = 0, #model.notices
 	for _, item in model.items do
 		if item.group.kind == "learned" and item.mtime and seen[item.path] ~= item.mtime then new += 1 end
-		if item.fault or item.disabled and not item.fault then faults += 1 end
+		if item.fault or item.disabled then faults += 1 end
 	end
 	return new, faults
+end
+
+function Model.is_new(st, item)
+	return item.group.kind == "learned" and item.mtime ~= nil and st.seen[item.path] ~= item.mtime
 end
 
 function Model.groups(st)
 	local model = st.model
 	local sources = model.bundles
-	if st.by_kind then
+	if st.review then
+		sources = { { path = "@review", label = "To review", kind = "review", rows = model.items } }
+	elseif st.by_kind then
 		sources = {}
 		for _, kind in ORDER do table.insert(sources, model.kinds[kind]) end
 	end
 	local groups, rest = {}, {}
-	local col = st.only and model.columns[st.column]
+	-- The review count covers the whole kit. A chosen sphere only changes the cells.
+	local col = not st.review and (st.only or st.phone) and model.columns[st.column]
 	local query = string.lower(st.query.text)
 	for _, source in sources do
 		if st.hide_shelf and source.kind == "shelf" then continue end
@@ -162,7 +189,7 @@ function Model.groups(st)
 		for _, item in source.rows do
 			if st.hide_shelf and item.group.kind == "shelf" then continue end
 			if query ~= "" and not item.find:find(query, 1, true) then continue end
-			if st.review and not (item.fault or item.disabled or item.group.kind == "learned" and item.mtime and st.seen[item.path] ~= item.mtime) then continue end
+			if st.review and not (item.fault or item.disabled or item.notice or Model.is_new(st, item)) then continue end
 			if col and col.checked and Model.cell(item, col) == CLOSED then table.insert(rest, item) else table.insert(rows, item) end
 		end
 		if #rows > 0 or (not st.by_kind and not st.review and query == "" and (#source.rows == 0 or source.kind == "shelf")) then

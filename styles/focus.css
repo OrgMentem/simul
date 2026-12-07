@@ -72,12 +72,6 @@
 }
 /* end short copy */
 
-/* Design D: the scope belongs to find, never a new main-row control. */
-.ar-app .ar-fc-scope.ar-fc-scope { position: relative; z-index: 2; display: flex; flex: 0 1 auto; align-items: center; align-self: stretch; gap: 6px; min-width: 0; margin: 3px 0 3px 4px; padding: 0 8px; border-radius: 6px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
-.ar-fc-scope {
-	&::after { content: ''; position: absolute; right: -2px; top: 6px; bottom: 6px; width: 1px; background: var(--l2); }
-	&:hover, &.is-on { background: var(--sf-shade); }
-}
 .ar-fc-name { min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* With a count of agents out of view that need you, the row has no room for
    the words below 760 px: they went to a lone "…" (user, 2026-11-25). The
@@ -87,8 +81,6 @@
 	width: 16px; height: 16px;
 	& .sf-icon { width: 10px; height: 10px; color: inherit; }
 }
-.ar-fc-eye { display: flex; flex: none; align-items: center; gap: 3px; }
-.ar-app .ar-fc-scope > .sf-icon { width: 11px; height: 11px; color: var(--t3); }
 /* The eye's count of agents out of view that need you, quiet: you chose
    the focus (user, 2026-12-02). A phone with find closed draws it as
    `.ar-fc-hid` on Find's outline instead (view-menu.css). */
@@ -96,9 +88,6 @@
 .ar-fc-hid { display: none; }
 /* What is out of view, atop the sphere rows: one quiet line. */
 .ar-fc-note { flex: none; overflow: hidden; padding: 2px 10px 6px; color: var(--t3); font: 11px/13px var(--sans); text-overflow: ellipsis; white-space: nowrap; }
-.ar-app .ar-row .has-focus {
-	& .ar-row-look, & .ar-row-field:not(.is-closed) .sf-input { padding-left: 10px; }
-}
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	.ar-app .ar-row.is-find-idle {

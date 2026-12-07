@@ -159,32 +159,6 @@
 	}
 }
 
-/* Hide Tern's top bar on the phone (the `bar_hide` setting, 0.168.0; user,
-   2026-11-18): while the roster's tab is the one shown, the phone shell drops
-   its 52 px bar (`#tn-ph-top`: ☰, the tab's title, Inbox, ⋯, +) and the pane
-   takes its room, as Tern's own phone.css does for its hello screen. A tab not
-   shown keeps its panes as `.tn-pane.off` (display: none), so every other tab
-   keeps the bar. Only the phone shell sets `html.tn-phone`, so the Mac never
-   matches; `:has()` needs Tern 0.9.14. The pane stops below the status bar:
-   since Tern 0.9.42 the iPhone app draws under it and puts its height in
-   `--tn-top` (the bar's `--ph-top` is 52 px plus it, and the hello screen
-   sets `#panel { top: var(--tn-top) }`), so `top: 0` put the roster under
-   the clock and the notch (user, 2026-12-04). An app without `--tn-top`
-   gets the 0 px fallback, as before. */
-html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) {
-	& #tn-ph-top { display: none; }
-	& #panel { top: var(--tn-top, 0px); }
-}
-/* On its side the phone is wider than 600 px, so Tern draws its desktop shell
-   there: no `html.tn-phone`, no `#tn-ph-top`, but its 40 px tab strip
-   (`#tabbar`) on top. `html.tn-touch` marks the phone client at any width (a
-   Mac window, however short, never has it), so the same setting drops the
-   strip too (0.280.0; user, 2026-11-27). That shell has no left-edge swipe:
-   turn the phone upright to reach Tern's menu. */
-html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
-	& #tabbar { display: none; }
-	& #panel { top: var(--tn-top, 0px); }
-}
 
 /* Tern's banners and its link error card clear the status bar. Tern 0.9.43's
    phone.css puts both at `top: 6px` with no `--tn-top`: `#banners.tn-bn-stack`
@@ -381,16 +355,6 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 		flex: none;
 	}
 }
-
-/* A toggle's lit pill (U.pill): the lit segment's first child, under its
-   words, in the segment's shape. The toggle's layout transition glides it
-   to the segment a tap lights, so the light slides across rather than
-   jumping. With nothing lit it stays, see-through (`is-off`), and fades. */
-.ar-pill {
-	position: absolute; inset: 0; border-radius: inherit; background: var(--_j); transition: opacity 260ms ease-in-out;
-	&.is-off { opacity: 0; }
-}
-:where(.ar-pill) ~ * { position: relative; }
 
 /* ------------------------------------------------------------------ root */
 

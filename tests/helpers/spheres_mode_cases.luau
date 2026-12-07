@@ -1,6 +1,8 @@
 --!nonstrict
 local H = require("./focus_runtime")
 local Fake = require("./fake_ui")
+local Inventory = require("../../lib/inventory")
+local InventoryHost = require("../../lib/inventory_host")
 local View = require("../../lib/v_spheres_edit")
 local Mode = View.mode
 local Store = require("../../lib/spheres_file")
@@ -27,6 +29,47 @@ local function check(message, condition)
 end
 
 function Cases.run(R)
+	-- Keep this suite focused on the editor and CAS. The worker's own tests
+	-- supply the same versioned rows to the real inventory join.
+	local prior
+	InventoryHost.read = function(_, ctx, reg, home)
+		local past, archive = Past.all(), Archive.folders()
+		if prior and prior.reg == reg and prior.list == ctx.raw_list and prior.raw_repos == ctx.raw_repo_projects
+			and prior.past == past and prior.archive == archive then return prior.cards, prior.paths, prior.info end
+		local input = { v = 1, host = "fixture", rows = {}, repos = {} }
+		local known = {}
+		local function row(path)
+			if not known[path] then
+				known[path] = { path = path, real = path }
+				table.insert(input.rows, known[path])
+			end
+			return known[path]
+		end
+		for _, place in ctx.raw_list.places or {} do row(place.cwd).fixed = true end
+		for _, p in ctx.raw_repo_projects or {} do row(p.c).fixture_repo = true end
+		for _, a in ctx.raw_list.agents do
+			local r = row(a.cwd)
+			r.panes = r.panes or {}
+			table.insert(r.panes, { pane = a.pane, state = "idle" })
+			if not a.home then continue end
+			local key = a.home .. "/.git"
+			if not r.repo then table.insert(input.repos, { key = key, primary = a.home, at = 0,
+				trees = { { path = a.cwd, exists = true }, { path = a.home, exists = true } } }) end
+			r.repo, r.checkout = key, a.cwd
+		end
+		for path in past do row(path).at = 1 end
+		for _, path in archive do row(path).at = 1 end
+		for _, r in input.rows do
+			if not r.fixture_repo then continue end
+			r.scan, r.repo = true, r.path .. "/.git"
+			table.insert(input.repos, { key = r.repo, primary = r.path, at = math.floor(ctx.now_ms / 1000), trees = {} })
+		end
+		local cards, paths, history = Inventory.project(input, reg, home, "30", math.floor(ctx.now_ms / 1000))
+		local info = { gaps = {}, history = history, host = input.host }
+		prior = { reg = reg, list = ctx.raw_list, raw_repos = ctx.raw_repo_projects, past = past, archive = archive,
+			cards = cards, paths = paths, info = info }
+		return cards, paths, info
+	end
 	H.values.spheres_tour_seen_v1 = 1
 	H.files[FILE] = FIXTURE
 	H.tern.fs.write = function(path, bytes) H.files[path] = bytes end
@@ -367,7 +410,11 @@ function Cases.run(R)
 	main = menu_pick(primary)
 	flush_probes()
 	local chosen = st.snap.by_id[st.picks[1]]
-	check("the menu picks the named checkout even when another checkout has more agents",
+	check("the menu keeps the explicit primary checkout even with live worktrees",
+		chosen and chosen.root == primary)
+	main = menu_pick(active)
+	chosen = st.snap.by_id[st.picks[1]]
+	check("the menu picks the explicit non-primary checkout even when another checkout has more agents",
 		chosen and chosen.root == active and chosen.primary == primary and chosen.root ~= chosen.primary)
 	check("Auto is available for the active worktree's placement", Fake.by_key(draw(), "to:~") ~= nil)
 	installed = { mismatched }
@@ -378,7 +425,7 @@ function Cases.run(R)
 	act("sph:to", "destination")
 	persist()
 	check("Move updates the active worktree's existing placement", read().placements[active] == "destination" and read().placements[primary] == nil)
-	menu_pick(primary)
+	menu_pick(active)
 	act("sph:to", "~")
 	persist()
 	check("Auto clears the active worktree's existing placement", read().placements[active] == nil)
@@ -483,7 +530,7 @@ function Cases.run(R)
 	check("a symlinked projects folder supplies board membership", st.snap.cards[1].group == "client")
 	leave()
 	scene('"auto_adds":[{"kind":"folder","value":"~/rule-alias"}]', { { name = "one", cwd = other } })
-	send_click(draw(), "Pick one")
+	send_click(draw(), "Pick old-checkout")
 	local card = st.snap.by_id[st.picks[1]]
 	local rule = Mode.card_signals(st, card)[1]
 	check("a symlinked auto-add supplies membership and retains the raw value for Remove",
@@ -587,7 +634,7 @@ function Cases.run(R)
 	local placed, alias = "/test/placed", "/test/place-link"
 	path_aliases[alias] = placed
 	scene('"projects_folder":"~/none"', { { name = "one", cwd = placed } }, '{"~/place-link":"client"}')
-	main = send_click(draw(), "Pick one")
+	main = send_click(draw(), "Pick placed")
 	check("a symbolic link placement is visible on the checkout card", Fake.by_key(main, "to:~") ~= nil)
 	act("sph:to", "destination")
 	if st.sheet then act("sph:confirm") end
@@ -616,7 +663,7 @@ function Cases.run(R)
 	for i = 1, 599 do J.set(many, "~/unrelated-" .. i, "destination") end
 	J.set(many, "~/place-link", "client")
 	scene('"projects_folder":"~/none"', { { name = "one", cwd = placed } }, J.encode(many))
-	send_click(draw(), "Pick one")
+	send_click(draw(), "Pick placed")
 	delay["--folders"] = true
 	act("sph:to", "destination")
 	check("large placement checks start one batch without writing", #deferred == 1 and pending == nil)
@@ -633,7 +680,7 @@ function Cases.run(R)
 	persist()
 	placements = J.get(J.decode(H.files[FILE]), "placements")
 	check("Move updates its alias with 600 placement keys", #placements.keys == 600 and J.get(placements, "~/place-link") == "destination")
-	send_click(draw(), "Pick one")
+	send_click(draw(), "Pick placed")
 	act("sph:to", Mode.AUTO)
 	if st.sheet then act("sph:confirm") end
 	persist()

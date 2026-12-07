@@ -2,6 +2,7 @@
 -- Supplies roster facts to the editor without making the editor load Simul.
 local C = require("./contracts")
 local Editor = require("./spheres_editor")
+local Inventory = require("./inventory_host")
 local Model = require("./model")
 local U = require("./ui")
 local V = require("./v_spheres_edit")
@@ -12,27 +13,31 @@ Source.home = Editor.home
 function Source.view(ctx)
 	return Editor.view(ctx)
 end
-function Source.projects(ctx)
+function Source.projects(ctx, reg, home, text)
+	local projects, evidence, status = Inventory.read(tern, ctx, reg, home, text)
 	local list = ctx.raw_list or ctx.list
-	local repos = ctx.raw_repo_projects or ctx.repo_projects
-	local primary = ctx.settings.primary
+	if not list then return projects, evidence, status end
 	local old = project_facts[ctx.ui]
-	if old and old.list == list and old.repos == repos and old.primary == primary then return old.projects end
-	local projects = {}
-	if list then
-		local Page = require("./v_page")
-		local raw = table.clone(ctx)
-		raw.list = list
-		for _, p in Model.projects(list, ctx.now, if repos then Model.named_repos(list, repos) else nil) do
-			table.insert(projects, {
-				project = { name = p.name, cwd = p.cwd, color = p.color, repo = p.repo },
-				primary = Page.primary(raw, p), folders = Page.folders(raw, p), worktrees = p.agents,
-			})
-		end
+	if old and old.list == list and old.input == projects then return old.projects, evidence, status end
+	-- Roster colour is a display preference. Do not add a path, checkout,
+	-- session, or worktree merely because Simul has a roster record for it.
+	local colors = {}
+	for _, p in Model.projects(list, ctx.now) do if p.cwd then colors[p.cwd] = p.color end end
+	local out = {}
+	for i, p in projects do
+		local color = colors[p.project.cwd]
+		if color then
+			local row = table.clone(p)
+			row.project = table.clone(p.project)
+			row.project.color = color
+			out[i] = row
+		else out[i] = p end
 	end
-	project_facts[ctx.ui] = { list = list, repos = repos, primary = primary, projects = projects }
-	return projects
+	project_facts[ctx.ui] = { list = list, input = projects, projects = out }
+	return out, evidence, status
 end
+
+function Source.rescan(ui) Inventory.invalidate(ui, true) end
 
 function Source.label(ctx, name)
 	return C.project_label(ctx.settings, name)
@@ -48,7 +53,7 @@ end
 
 function Source.move_control(st, card)
 	local Move = require("./v_move")
-	local root = card.primary or Move.root(st.snap.reg, card.root or card.path)
+	local root = Move.root(st.snap.reg, card.root or card.path)
 	local offer = Move.eligible(st.snap.reg, root)
 	if not offer then return nil end
 	local name = card.project.name

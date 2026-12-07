@@ -29,6 +29,16 @@ SUPPORT = ("lib/info.luau", "lib/kv.luau", "lib/textedit.luau", "lib/native_edit
            "styles/top.css")
 
 
+def stripped_css(tool, path, data):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "plugin.toml").write_text(f'styles = ["{path.name}"]\n')
+        copy = root / path.name
+        copy.write_bytes(data)
+        subprocess.run([sys.executable, tool, root], check=True)
+        return copy.read_bytes()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail instead of updating stale copies")

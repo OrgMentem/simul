@@ -177,12 +177,6 @@ function Kit.folded(st, source)
 	return fold == 0 or (fold == nil and source.kind == "rest")
 end
 
-function Kit.folded(st, source)
-	if st.query.text ~= "" then return false end
-	local fold = st.folds[source.path]
-	return fold == 0 or (fold == nil and source.kind == "rest")
-end
-
 function Kit.progress(st)
 	if not st.model or not st.dirty then return end
 	st.dirty = false

@@ -323,7 +323,7 @@ function V.body(st, status, cx)
 						elseif item.disabled then "Off in file" else item.fault_label
 					local actions = { tag(reason or "Review", "kit-muted", "reason"), button("details", "Details", "kit-row=" .. st.stamp .. ":" .. item.index) }
 					if Model.is_new(st, item) then table.insert(actions, button("seen", "Leave as it is", "kit-seen=" .. st.stamp .. ":" .. item.index)) end
-					for _, verb in Writes.verbs(st, item, button, true) do table.insert(actions, verb) end
+					for _, verb in Writes.verbs(st, item, button, true, true) do table.insert(actions, verb) end
 					table.insert(grid, U.div("kit-review-item", actions, "review-" .. item.index))
 				end
 			elseif entry.more then
@@ -415,12 +415,13 @@ item_detail = function(st, wide, cx)
 	end
 	if st.project_error then table.insert(children, tag(st.project_error, "kit-note-text", "check-error")) end
 	local checked = st.project_result
-	if checked then table.insert(children, note("Project check · " .. checked.cell.label,
-		Model.short(checked.path, model.home) .. ": " .. (checked.cell.reason or "No reason from omp"), "check-result")) end
+	if checked then
+		table.insert(children, note("Project check · " .. checked.cell.label,
+			Model.short(checked.path, model.home) .. ": " .. (checked.cell.reason or "No reason from omp"), "check-result"))
+	end
 	local foot = edits or Writes.verbs(st, item, button, false)
 	local draft = if not wide then Writes.bar(st, button, true) else nil
 	if draft then table.insert(children, draft) end
-	if not wide and not editing then table.insert(foot, button("close", "Close", close)) end
 	if not editing and item.path:sub(1, 1) == "/" then
 		if (item.owner and item.owner.source) or item.group.kind == "package" then
 			table.insert(foot, button("open-source", "Open source", "kit-source=" .. value))
@@ -431,7 +432,10 @@ item_detail = function(st, wide, cx)
 		end
 	end
 	if st.review and Model.is_new(st, item) then table.insert(foot, button("seen", "Leave as it is", "kit-seen=" .. value)) end
-	if not wide then return overlay(cx, "kit-item", item.name, ICONS[item.kind], close, children, foot) end
+	if not wide then
+		if not editing then table.insert(foot, button("close", "Close", close)) end
+		return overlay(cx, "kit-item", item.name, ICONS[item.kind], if editing then "kit-w-close" else close, children, foot)
+	end
 	return U.div("kit-inspector kit-item-panel", {
 		U.div("kit-inspect-head", { U.icon(ICONS[item.kind] or "file"), tag(item.name, "kit-inspect-title", "title"),
 			button("close", "Close", close, "kit-close", "x") }, "head"),

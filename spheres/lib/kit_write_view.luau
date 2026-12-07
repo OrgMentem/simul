@@ -16,7 +16,7 @@ function V.pick(st, item)
 	}, if on then { U.icon("check") } else {})
 end
 
-function V.verbs(st, item, button, row)
+function V.verbs(st, item, button, row, review)
 	local out = {}
 	if not Write.can_move(item) then return out end
 	local suffix = if row then "=" .. st.stamp .. ":" .. item.index else ""
@@ -27,7 +27,7 @@ function V.verbs(st, item, button, row)
 		if not row then table.insert(out, button("delete", label.delete, "kit-w-delete")) end
 	elseif source ~= "learned" then
 		table.insert(out, button("remove", label.remove, prefix .. "remove" .. suffix))
-		if item.kind ~= "command" then
+		if item.kind ~= "command" and (not row or review and item.notice) then
 			table.insert(out, button("fields", if row then "Fix" else label.edit, prefix .. "edit" .. suffix))
 		end
 		local owner = item.owner or item.group.owner
@@ -65,11 +65,17 @@ function V.bar(st, button, detail)
 		table.insert(lines, U.text(tone or "kit-draft-t", text, "line" .. #lines))
 	end
 	local action = if st.write_busy then nil else true
-	if req or item then table.insert(controls, button("clear", "Cancel draft", if action then "kit-w-clear" else nil, "kit-bar-x", "x")) end
+	if req or item then table.insert(kids, button("clear", "Cancel draft", if action then "kit-w-clear" else nil, "kit-bar-x", "x")) end
+	if req then table.insert(kids, U.icon("pen")) end
 	if req then
-		local verb = if req.op == "new-bundle" then "New bundle" elseif req.op == "new-list" then "New list" else label[req.op]
-		local target = req.destination and " → " .. Model.short(req.destination, st.model.home) or ""
-		line((verb or req.op) .. (if req.name then " · " .. req.name else "") .. target, "kit-strong")
+		local verb = ({ move = "Move", ["file-in"] = "File", remove = "Move to the Shelf", delete = "Move to the Trash",
+			edit = "Edit", ["new-bundle"] = "New bundle", ["new-list"] = "New list" })[req.op] or label[req.op]
+		local target = req.destination
+		if target then
+			for _, b in st.model.bundles do if b.path == target then target = b.label; break end end
+		end
+		line((verb or req.op) .. (if req.name then " · " .. req.name else "")
+			.. (if target then " → " .. Model.short(target, st.model.home) else ""), "kit-strong")
 	end
 	if draft then
 		for _, warning in draft.warnings do line(warning) end
@@ -106,7 +112,7 @@ function V.bar(st, button, detail)
 		for _, choice in st.recovery.actions do table.insert(controls, button("recover-" .. choice, choices[choice], "kit-w-recover-choice=" .. choice)) end
 	elseif st.recover_id then table.insert(controls, button("recover", "Recover…", "kit-w-recover")) end
 	if st.undo and not st.recover_id and not draft then
-		line(label[st.undo.op] or st.undo.op)
+		line(if st.undo.target then "Consent in place · " .. Model.short(st.undo.target, st.model.home) else label[st.undo.op] or st.undo.op)
 		table.insert(controls, button("undo", "Undo", if action then "kit-w-undo" else nil, "kit-undo"))
 		if not req then table.insert(controls, button("done", "Done", if action then "kit-w-done" else nil)) end -- c11-ok: ends Undo.
 	end
@@ -160,10 +166,12 @@ function V.sheet(st, cx, button, overlay, field, inline)
 			if name == "try" then
 				add("Condition", "condition", "kit-muted")
 				for _, key in sheet.conditions do
-					table.insert(kids, U.div("kit-write-regex", {
+					local bad = sheet.bad_regex and sheet.bad_regex[key]
+					table.insert(kids, U.div("kit-write-regex" .. (if bad then " is-bad" else ""), {
 						field(sheet.buffers[key], "editor", "Regular expression"),
 						button("drop", "Remove regular expression", "kit-w-drop-regex=" .. key, nil, "x"),
 					}, "field-" .. key))
+					if bad then add("This regular expression does not compile.", "bad-" .. key, "kit-write-error") end
 				end
 				table.insert(kids, button("add-regex", "Add a regex", "kit-w-add-regex"))
 				table.insert(kids, button("try", "Try on text", if not st.write_busy then "kit-w-try" else nil))

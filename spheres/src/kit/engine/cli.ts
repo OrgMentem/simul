@@ -210,8 +210,17 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view");
 		const [arg, choice] = rest, yes = flags.includes("--yes");
 		if (command === "regex") {
-			const { condition, text } = readArgument(arg);
+			const { condition, text, validate } = readArgument(arg);
 			const patterns = Array.isArray(condition) ? condition : [condition];
+			if (validate === true) {
+				const invalid: number[] = [];
+				for (const [index, pattern] of patterns.entries()) {
+					try { if (typeof pattern !== "string") invalid.push(index + 1); else if (pattern) ruleRegex(pattern); }
+					catch { invalid.push(index + 1); }
+				}
+				print({ version: KIT_PROTOCOL, invalid });
+				return 0;
+			}
 			if (typeof text !== "string") refuse("Give the text to check");
 			const compiled = patterns.map(pattern => {
 				if (typeof pattern !== "string") refuse("Give a regular expression");

@@ -60,6 +60,27 @@ local function patterns(sheet)
 	return values
 end
 
+local function validate_regex(st, sheet)
+	sheet.regex_generation = (sheet.regex_generation or 0) + 1
+	local generation = sheet.regex_generation
+	if #sheet.conditions == 0 then sheet.bad_regex = nil; return end
+	local function current()
+		return st.active and st.write_sheet == sheet and sheet.regex_generation == generation
+	end
+	local function check()
+		if not current() then return end
+		local condition = {}
+		for i, key in sheet.conditions do condition[i] = sheet.buffers[key].text end
+		st.write_cli("regex", { "-" }, { condition = condition, validate = true }, function(raw)
+			if not current() or not raw or not raw.invalid then return end
+			sheet.bad_regex = {}
+			for _, i in raw.invalid do sheet.bad_regex[sheet.conditions[i]] = true end
+			st.callbacks.render()
+		end)
+	end
+	if st.api.timer then st.api.timer(250, check) else check() end
+end
+
 local function request(st, cmd, args, input, done)
 	if st.write_busy then return end
 	st.write_busy, st.write_error = true, nil
@@ -73,10 +94,14 @@ end
 
 local function plan(st, draft)
 	st.manual_edit = nil
+	local edit = if draft.op == "edit" then st.write_sheet else nil
 	st.draft_request, st.draft, st.write_sheet, st.write_focus = draft, nil, nil, nil
 	st.callbacks.focus("main.app")
-	request(st, "plan", { "-" }, draft, function(raw)
-		if raw and raw.phase == "planned" then st.draft = raw end
+	request(st, "plan", { "-" }, draft, function(raw, why)
+		if raw and raw.phase == "planned" then st.draft = raw
+		elseif edit and why and not why:find("No local consent", 1, true) then
+			st.write_sheet, st.draft_request = edit, nil
+		end
 		if raw and raw.manualEdit then st.manual_edit = raw.manualEdit end
 	end)
 end
@@ -160,7 +185,7 @@ function Write.act(st, act, value, row_item)
 					add_field(edit, field.key, text)
 				end
 			end
-			if edit.rule then add_field(edit, "try", "") end
+			if edit.rule then add_field(edit, "try", ""); validate_regex(st, edit) end
 		end)
 	elseif act == "kit-w-add-regex" and sheet and sheet.rule then add_condition(sheet, "")
 	elseif act == "kit-w-drop-regex" and sheet and sheet.buffers[value] and value:match("^regex%-") then
@@ -168,11 +193,16 @@ function Write.act(st, act, value, row_item)
 		if i then table.remove(sheet.conditions, i); sheet.buffers[value] = nil end
 		st.write_focus, sheet.test, st.write_error = nil, nil, nil
 		st.callbacks.focus("main.app")
+		if sheet.bad_regex then sheet.bad_regex[value] = nil end
+		validate_regex(st, sheet)
 	elseif act == "kit-w-try" and sheet and sheet.rule then
 		local condition = patterns(sheet)
 		if #condition == 0 then st.write_error = "Add a regular expression first"; return true end
-		request(st, "regex", { "-" }, { condition = condition, text = sheet.buffers.try.text }, function(raw, why)
-			sheet.test = if why then nil else if raw.match then "Matches" else "Does not match"
+		local text, generation = sheet.buffers.try.text, sheet.regex_generation
+		request(st, "regex", { "-" }, { condition = condition, text = text }, function(raw, why)
+			if sheet.buffers.try.text == text and sheet.regex_generation == generation then
+				sheet.test = if why then nil else if raw.match then "Matches" else "Does not match"
+			end
 		end)
 	elseif act == "kit-w-new-bundle" then
 		st.write_sheet = fields_sheet("new-bundle")
@@ -216,6 +246,7 @@ function Write.act(st, act, value, row_item)
 		if sheet.kind == "new-bundle" then
 			local draft = { op = "new-bundle" }
 			if b.path.text ~= "" then draft.destination = b.path.text else draft.name = b.name.text end
+			if draft.destination and draft.destination:sub(1, 2) == "~/" then draft.destination = st.model.home .. draft.destination:sub(2) end
 			for _, col in st.model.columns do
 				if sheet.spheres[col.name] then draft.spheres = draft.spheres or {}; table.insert(draft.spheres, col.name) end
 			end
@@ -263,11 +294,17 @@ function Write.act(st, act, value, row_item)
 		request(st, "consent", { "grant", "-", "--yes" }, { kind = "plain", target = sheet.target }, function(_, why)
 			if why then return end
 			st.write_sheet = nil
+			st.undo = { target = sheet.target, op = "consent" }
 			st.write_scan()
 			if sheet.retry then plan(st, sheet.retry) end
 		end)
 	elseif act == "kit-w-apply" and st.draft then change(st, "apply", st.draft.id)
-	elseif act == "kit-w-undo" and st.undo then change(st, "undo", st.undo.id)
+	elseif act == "kit-w-undo" and st.undo then
+		if st.undo.target then
+			request(st, "consent", { "revoke", st.undo.target, "--yes" }, nil, function(_, why)
+				if not why then st.undo = nil; st.write_scan() end
+			end)
+		else change(st, "undo", st.undo.id) end
 	elseif act == "kit-w-done" then st.undo, st.write_error, st.recovery, st.recover_id = nil, nil, nil, nil
 	elseif act == "kit-w-recover" and st.recover_id then
 		request(st, "recover", { st.recover_id }, nil, function(raw)
@@ -279,7 +316,7 @@ function Write.act(st, act, value, row_item)
 				if type(raw.undo) == "string" and st.recover_op == "undo" then
 					st.recover_id = raw.undo
 					Write.act(st, "kit-w-recover")
-				else change(st, "recover", raw.id, "finish") end
+				else st.recovery = { id = raw.id, actions = { "finish" } } end
 			elseif raw and raw.phase then st.recover_id, st.recover_op = nil, nil; st.write_error = "There is no unfinished change to recover" end
 		end)
 	elseif act == "kit-w-recover-choice" and st.recovery then change(st, "recover", st.recovery.id, if value == "finish Undo" then "finish" else value)
@@ -296,7 +333,10 @@ function Write.event(st, ev)
 	if not buf then return false end
 	if ev.ev == "focus" then st.write_focus = name; return true end
 	if ev.ev ~= "edit" then return false end
-	if Edit.native(buf, ev, true) == "changed" then sheet.test, st.write_error = nil, nil end
+	if Edit.native(buf, ev, true) == "changed" then
+		sheet.test, st.write_error = nil, nil
+		if name:match("^regex%-") then validate_regex(st, sheet) end
+	end
 	return true
 end
 
@@ -309,7 +349,10 @@ function Write.key(st, key, item)
 	if st.write_sheet then
 		local buf = st.write_focus and st.write_sheet.buffers[st.write_focus]
 		if buf and key.name ~= "enter" and #(key.text or "") <= 2048 then
-			if Edit.key(buf, key) == "changed" then st.write_sheet.test, st.write_error = nil, nil end
+			if Edit.key(buf, key) == "changed" then
+				st.write_sheet.test, st.write_error = nil, nil
+				if st.write_focus:match("^regex%-") then validate_regex(st, st.write_sheet) end
+			end
 		end
 		return plain
 	end

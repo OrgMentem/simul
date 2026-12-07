@@ -98,8 +98,10 @@ type Group = { name: string, boxes: { Box }, other: { C.ClosedSession }? }
 -- Reuse the poll's spheres file from the roster cache when it is available.
 local spheres_file_text: string? = nil
 local spheres_file: Spheres.SpheresFile? = nil
-export type SphereCtx = { list: C.List?, focus_spheres_file: any?, focus_folders: { [string]: { string } }? }
+export type SphereCtx = { list: C.List?, focus_spheres_file: any?, focus_folders: { [string]: { string } }?,
+	project_spheres: C.ProjectSpheres? }
 local function group_spheres_file(ctx: SphereCtx): Spheres.SpheresFile
+	if ctx.project_spheres ~= nil then return ctx.project_spheres.reg end
 	if ctx.focus_spheres_file ~= nil then return ctx.focus_spheres_file end
 	local text = if ctx.list ~= nil then ctx.list.focus_spheres_file else nil
 	if spheres_file == nil or spheres_file_text ~= text then
@@ -125,6 +127,17 @@ local function folder_spheres(ctx: SphereCtx): { [string]: { string } }?
 end
 
 local function project_group(ctx: SphereCtx, reg: Spheres.SpheresFile, project: Model.Project): string
+	local local_view, cwd = ctx.project_spheres, project.cwd
+	if local_view ~= nil and cwd ~= nil then
+		for _, agent in project.agents do
+			if (agent.home or agent.cwd) == cwd then
+				local names = if agent.sphere_local then local_view.agents[agent.pane] else agent.spheres
+				return known_group(reg, if names ~= nil then names[1] else nil)
+			end
+		end
+		local names = local_view.folders[cwd]
+		return known_group(reg, if names ~= nil then names[1] else nil)
+	end
 	return known_group(reg, Model.project_sphere(project, folder_spheres(ctx)))
 end
 

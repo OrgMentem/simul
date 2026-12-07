@@ -640,6 +640,41 @@ function Cases.run(R)
 	J.del(many, "~/place-link")
 	placements = J.get(J.decode(H.files[FILE]), "placements")
 	check("Auto clears its alias and leaves all 599 other placements intact", J.encode(placements) == J.encode(many))
+
+	-- The window has stopped publishing but its last list still serves the phone.
+	-- The host must derive the display groups without rematching a remote pane.
+	leave()
+	local snapshot = table.clone(list)
+	snapshot.focus_spheres_file = [[{"version":2,"owner":"tools","spheres":[{"name":"old"}],"placements":{"~/linked":"old","~/orphan":"old"},"editors":{"simul":{"seeded":1}}}]]
+	snapshot.focus_home = "/test"
+	snapshot.places = { { name = "orphan", cwd = "/test/orphan" } }
+	snapshot.folder_spheres = { ["/test/orphan"] = { "old" } }
+	local local_agent, remote_agent = table.clone(agents[3]), table.clone(agents[3])
+	local_agent.project, local_agent.spheres, local_agent.sphere_local = "linked", { "old" }, true
+	remote_agent.project, remote_agent.pane, remote_agent.spheres, remote_agent.sphere_local = "remote", 320, {}, nil
+	snapshot.agents = { local_agent, remote_agent }
+	H.files[FILE] = snapshot.focus_spheres_file
+	Store.forget()
+	R.adopt(roster, snapshot, now)
+	act("sph:open")
+	local mode = Mode.get(roster.ui)
+	act("sph:edit", "old")
+	local edit = View.layer(mode, R.ctx(roster))
+	local field = Fake.by_key(edit, "field")
+	H.block.event(roster, { ev = "edit", id = Fake.event_id(edit, field, "layer"), from = 0, to = 3, text = "renamed", cursor = 7 }, H.cx)
+	act("sph:save")
+	persist()
+	act("sph:done")
+	R.look(roster)
+	local ctx = R.ctx(roster)
+	local Projects = require("../../lib/v_projects")
+	local Model = require("../../lib/model")
+	local groups = {}
+	for _, project in Model.projects(ctx.list, now) do groups[project.name] = Projects.sphere_for(ctx, project) end
+	check("with no window poll, Save regroups a local worktree and a project without agents",
+		groups.linked == "renamed" and groups.orphan == "renamed")
+	check("the host never applies its policy to a remote pane with the same path", groups.remote == nil)
+	check("regrouping does not rewrite the last window snapshot", roster.list == snapshot and local_agent.spheres[1] == "old")
 end
 
 return Cases

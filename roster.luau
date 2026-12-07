@@ -663,6 +663,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		focus_counts = roster.focus_counts,
 		focus_folders = if focus ~= nil then focus.folders else nil,
 		focus_spheres_file = if focus ~= nil then focus.reg else nil,
+		project_spheres = (roster :: any).project_spheres,
 		probes = roster.probes,
 		visible = if filtered ~= nil then filtered.list else nil,
 		matched_projects = if filtered ~= nil then filtered.projects else nil,
@@ -1191,7 +1192,7 @@ end
 
 -- The spheres file shares the settings editor's cache. Read the choices again
 -- when the file or discovery changes, or when a chosen repo can age out.
-local function sync_repo_projects(roster: Roster, now: number): boolean
+local function sync_repo_projects(roster: Roster, now: number): (boolean, any)
 	local SpheresEditor = require("./lib/spheres_editor")
 	local RP = require("./lib/repo_projects")
 	local view = SpheresEditor.view({ settings = roster.settings, roots_env = tern.getenv("SIMUL_ROOTS") } :: any)
@@ -1215,7 +1216,7 @@ local function sync_repo_projects(roster: Roster, now: number): boolean
 		roster.repos_wanted = wanted
 		changed = true
 	end
-	return changed
+	return changed, view
 end
 
 -- The host polls only the layers and project folders an open roster needs.
@@ -1244,7 +1245,8 @@ function want_layers(roster: Roster)
 	local now = os.time()
 	local raw = Model.projects(list, now, if roster.repo_names then roster.repo_names.named else nil)
 	local focus = (roster :: any).focus_folders
-	local sphere_ctx: Projects.SphereCtx = { list = list, focus_folders = if focus then focus.folders else nil, focus_spheres_file = if focus then focus.reg else nil }
+	local sphere_ctx: Projects.SphereCtx = { list = list, focus_folders = if focus then focus.folders else nil,
+		focus_spheres_file = if focus then focus.reg else nil, project_spheres = (roster :: any).project_spheres }
 	local spheres: { [string]: string } = {}
 	for _, project in raw do
 		local cwd = project.cwd
@@ -2513,16 +2515,17 @@ local function look(roster: Roster): boolean
 	-- The layout file's revision too (lib/layout.luau): both only grow, so
 	-- their sum moves when either does.
 	local layers_rev = Layers.rev() + require("./lib/layout").rev()
-	local repos_changed = sync_repo_projects(roster, now)
+	local repos_changed, sphere_file = sync_repo_projects(roster, now)
+	local groups_changed = require("./lib/project_spheres").refresh(roster, sphere_file, tern.now())
 	local spheres = SphereView.mode.get(roster.ui)
 	if spheres and tern.now() >= (spheres.next_check or 0) then
 		spheres.next_check = tern.now() + 1500
 		due = true
 	end
-	if repos_changed or layers_rev ~= roster.layers_rev then
+	if repos_changed or groups_changed or layers_rev ~= roster.layers_rev then
 		roster.layers_rev = layers_rev
 		derive_search(roster)
-		if repos_changed then
+		if repos_changed or groups_changed then
 			want_layers(roster)
 			repair_projects(roster)
 		end

@@ -16,6 +16,10 @@
 //   simul move apply --exec-id ID [--plan FILE|-] [--sphere NAME --projects-folder PATH] [--only ID ...] --json
 //   simul move check --plan FILE|- | --exec-id ID --json
 //   simul move status|seal|recover --exec-id ID --json
+//   simul kit scan --json
+//   simul kit discover --sphere NAME [--project DIR] [--trust-provider FILE] --json
+//   simul kit install-sdk
+//   simul kit --version
 //
 // why: start your own omp in DIR (default: this folder) over RPC, print its /why report, stop it. A new start,
 // not a running session. Examples:
@@ -44,6 +48,7 @@ import { readForWrite } from "../spheres/src/write.ts";
 import { applyMove, enrollMove, recoverMove, sealMove, statusMove, storedMovePlan, validatedPlan } from "../spheres/src/move/apply.ts";
 import { checkPlan, makePlan, type PlanSteps } from "../spheres/src/move/plan.ts";
 import { envPath, ompProfile, type SphereContext } from "../spheres/src/move/common.ts";
+import { KIT_VERSION } from "../spheres/src/kit/types.ts";
 
 const HOME = os.homedir();
 const F = files();
@@ -389,6 +394,48 @@ async function cmdMove(args: string[]): Promise<number> {
 	return 0;
 }
 
+async function cmdKit(args: string[]): Promise<number> {
+	if (args.length === 1 && args[0] === "--version") {
+		console.log(JSON.stringify({ version: KIT_VERSION }));
+		return 0;
+	}
+	const sub = args[0];
+	if (sub === "install-sdk") {
+		noMore(args.slice(1));
+		const { installKitSdk } = await import("../spheres/src/kit/discover-sdk.ts");
+		return installKitSdk() ? 0 : 1;
+	}
+	const { scanKit, projectKit } = await import("../spheres/src/kit/scan.ts");
+	if (sub === "plan" || sub === "apply" || sub === "undo" || sub === "recover" || sub === "consent") {
+		const engine = path.join(import.meta.dir, "../spheres/src/kit/engine/cli.ts");
+		if (!fs.existsSync(engine)) throw new Usage("Kit write engine is not installed");
+		const { kitWriteCli } = await import(engine);
+		return kitWriteCli(args, scanKit, projectKit);
+	}
+	args.shift();
+	if (!takeFlag(args, "--json")) throw new Usage("Kit scan and discover require --json");
+	let result: unknown;
+	if (sub === "scan") {
+		noMore(args);
+		const { kitSdkState } = await import("../spheres/src/kit/discover-sdk.ts");
+		const { policy, home: _home, ...scan } = scanKit();
+		result = { ...scan, sdk: kitSdkState(HOME), policy: policy.present ? { present: true, owner: policy.owner, spheres: policy.spheres.map(({ settings: _settings, ...s }) => s), lists: policy.lists, placements: policy.placements } : policy };
+	} else if (sub === "discover") {
+		const sphere = takeOpt(args, "--sphere");
+		if (!sphere || sphere.startsWith("-")) throw new Usage("--sphere needs a sphere name");
+		const project = takeOpt(args, "--project");
+		const trust: string[] = [];
+		while (args.includes("--trust-provider")) trust.push(takeOpt(args, "--trust-provider")!);
+		noMore(args);
+		const { discoverKit } = await import("../spheres/src/kit/discover.ts");
+		result = await discoverKit(sphere, { project, trust });
+	} else throw new Usage("kit scan|discover|plan|apply|undo|recover|consent");
+	const text = JSON.stringify(result);
+	if (Buffer.byteLength(text) > 4 * 1024 * 1024) throw new Error("Kit output exceeds the limit");
+	console.log(text);
+	return 0;
+}
+
 function main(argv: string[]): number | Promise<number> {
 	const [cmd, ...args] = argv;
 	switch (cmd) {
@@ -401,6 +448,7 @@ function main(argv: string[]): number | Promise<number> {
 		case "doctor": return cmdDoctor(args);
 		case "why": return cmdWhy(args);
 		case "move": return cmdMove(args);
+		case "kit": return cmdKit(args);
 		case "help": case "-h": case "--help":
 			console.log(fs.readFileSync(import.meta.path, "utf8").split("\n").filter(l => l.startsWith("//")).map(l => l.slice(3)).join("\n"));
 			return 0;

@@ -62,24 +62,31 @@ if (mode === "provider") {
 	}
 	// Follow the live link names, including dangling links that the draft might repair.
 	function markerTarget(file: string): string {
-		const seen = new Set<string>(), tail: string[] = [];
-		let probe = file;
-		for (;;) {
-			try {
-				if (fs.lstatSync(probe).isSymbolicLink()) {
-					if (seen.has(probe)) throw new Error("The marker link has a cycle");
-					seen.add(probe);
-					probe = path.resolve(path.dirname(probe), fs.readlinkSync(probe));
-				} else {
-					return path.join(fs.realpathSync(probe), ...tail.reverse());
-				}
-			} catch (error) {
-				const parent = path.dirname(probe);
-				if (parent === probe || !["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-				tail.push(path.basename(probe));
-				probe = parent;
+		let rest = file.split(path.sep), resolved = path.sep, links = 0, missing = false;
+		while (rest.length) {
+			const part = rest.shift()!;
+			if (!part || part === ".") continue;
+			if (part === "..") {
+				if (missing) throw new Error("The marker traverses an unresolved folder");
+				resolved = path.dirname(resolved);
+				continue;
+			}
+			const next = path.join(resolved, part);
+			const info = fs.lstatSync(next, { throwIfNoEntry: false });
+			if (info?.isSymbolicLink()) {
+				if (++links > 40) throw new Error("The marker has too many linked paths");
+				const target = fs.readlinkSync(next);
+				if (path.isAbsolute(target)) resolved = path.sep;
+				rest = target.split(path.sep).concat(rest);
+			} else if (info) {
+				if (!info.isDirectory() && rest.length) throw new Error("The marker traverses a non-directory");
+				resolved = fs.realpathSync(next);
+			} else {
+				resolved = next;
+				missing = true;
 			}
 		}
+		return resolved;
 	}
 	const cwd = process.cwd();
 	const [core, config, settingsApi, discovery, roots, ext, task, mcp, mcpSettings, buckets, ttsr, ttsrSettings] = await Promise.all([

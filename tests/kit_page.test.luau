@@ -380,3 +380,20 @@ Kit.act(after_undo, "kit-w-cell-row", after_undo.stamp .. ":2:1")
 Kit.act(after_undo, "kit-w-deny")
 check("the approval sends the checked project with the selected item",
 	inputs.request.projects[1] == "/home/alpha/nested" and Kit.save(after_undo).write.request.projects[1] == "/home/alpha/nested")
+after_undo.wide = true
+finish({ version = 1, phase = "planned", id = "checked", effect = "checked-hash" })
+Kit.act(after_undo, "kit-w-apply", "checked:checked-hash")
+finish({ version = 1, phase = "done", id = "checked", op = "deny" })
+finish(pattern_scan())
+check("Apply clears the wide project result but keeps the checked path",
+	after_undo.project_result == nil and after_undo.project.text == "/home/alpha/nested")
+Kit.act(after_undo, "kit-check")
+finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
+Kit.act(after_undo, "kit-w-undo", "checked")
+Kit.act(after_undo, "kit-check")
+check("a project check can still be waiting when Undo completes", after_undo.project_pending ~= nil)
+finish({ version = 1, phase = "done", id = "checked", op = "deny" })
+finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
+finish(pattern_scan())
+check("Undo also clears the wide project result and keeps the checked path",
+	after_undo.project_result == nil and after_undo.project_pending == nil and after_undo.project.text == "/home/alpha/nested")

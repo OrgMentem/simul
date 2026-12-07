@@ -270,6 +270,7 @@ local function change(st, cmd, id, choice)
 			return
 		end
 		request(st, cmd, args, nil, function(raw, why)
+			st.project_result, st.project_pending, st.project_error = nil, nil, nil
 			if not why and raw then
 				if raw.phase == "done" and (cmd == "apply" or cmd == "recover" and st.recover_op == "apply" and not raw.parent and choice ~= "put-back") then
 					st.undo = { id = id, op = raw.op }

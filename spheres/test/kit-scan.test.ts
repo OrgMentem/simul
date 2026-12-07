@@ -477,30 +477,34 @@ test.if(hasSdk)("a Move preview counts the loaded profile rule and names the sha
 	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
 }, 15000);
 
-const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22];
-const seedSmokeCases = 2;
-const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? seedSmokeCases);
+const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24];
+const smokeIndices = [2, 6, 7, 12];
+const smoke = process.env.SIMUL_KIT_FUZZ_CASES === undefined && process.env.SIMUL_KIT_FUZZ_START === undefined;
+const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? smokeIndices.length);
 test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply, and after Undo", async () => {
 	const seed = Number(process.env.SIMUL_KIT_FUZZ_SEED ?? 741893);
 	const first = Number(process.env.SIMUL_KIT_FUZZ_START ?? 0);
 	const workers = Number(process.env.SIMUL_KIT_FUZZ_WORKERS ?? 2);
 	const cli = path.join(repo, "bin", "simul");
-	let next = first, checked = 0, unchecked = 0, done = 0, failed = false;
+	let next = 0, checked = 0, unchecked = 0, done = 0, failed = false;
 	const results = await Promise.allSettled(Array.from({ length: workers }, async () => {
-		while (!failed && next < first + fuzzCases) {
-			const index = next++;
+		while (!failed && next < fuzzCases) {
+			const position = next++;
+			const index = smoke ? smokeIndices[position] : first + position;
 			let state = (seed ^ Math.imul(index + 1, 0x9e3779b9)) >>> 0;
 			const bit = () => {
 				state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
 				return Boolean(state & 1);
 			};
-			const mode = smokeModes[index] ?? state % 23;
-			const markerMove = mode === 14 || mode === 20;
-			const marker = markerMove || mode === 19 || mode === 21;
+			const mode = smokeModes[index] ?? state % 25;
+			const markerMove = mode === 14 || mode === 20 || mode === 24;
+			const markerRemove = mode === 21 || mode === 23;
+			const marker = markerMove || mode === 19 || markerRemove;
 			const home = path.join(canonicalPath(root), `fuzz-${index}`), p = (...parts: string[]) => path.join(home, ...parts);
 			const agentDir = p("agent"), cfg = p("cfg"), stateDir = p("state");
 			const parent = p("cfg/simul/kit/bundles/parent");
-			const child = markerMove || mode === 21 ? p("project/kitBundle") : path.join(parent, index === 0 || mode === 13 ? "nested" : bit() ? bit() ? "nested" : "rules/nested" : "../sibling");
+			const child = mode === 23 ? p("project/real/kitBundle") : mode === 24 ? p("project/real/nested/kitBundle")
+				: markerMove || markerRemove ? p("project/kitBundle") : path.join(parent, index === 0 || mode === 13 ? "nested" : bit() ? bit() ? "nested" : "rules/nested" : "../sibling");
 			const a = p("project"), b = bit() ? path.join(a, "overlap") : p("second"), outside = p("outside");
 			const inaccessible = (mode === 7 || mode === 15) && process.getuid?.() !== 0 ? p("sealed/project") : undefined;
 			const symlink = mode === 8;
@@ -509,7 +513,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const clicked = skill(parent, "clicked", "Selected skill.");
 			skill(child, bit() ? "clicked" : "nested", "Second skill.");
 			const privateSkill = skill(child, "private-note", "Restricted skill.");
-			const moved = rule(markerMove ? p("cfg/simul/shelf") : mode === 21 ? child : parent, "moving", "A rule to move.");
+			const moved = rule(markerMove ? p("cfg/simul/shelf") : markerRemove ? child : parent, "moving", "A rule to move.");
 			const third = path.join(child, "nested", "third");
 			rule(third, "third-level", "A third-level bundle rule.");
 			const untouched = path.join(parent, "untouched");
@@ -521,7 +525,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			const native = mode === 18 || mode === 22 ? rule(path.join(mode === 22 ? checkedProject : a, ".omp"), "moving", "Native project rule.") : undefined;
 			const global = skill(agentDir, "global-note", "Global skill.");
 			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
-			const sampleRpc = index === 1 || index === 2 || fuzzCases > 4 && (index === 3 || index === 8);
+			const sampleRpc = !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index));
 			const ruleSupport = sampleRpc || mode === 18 || mode === 22 || bit();
 			const extension = path.join(agentDir, "extensions/simul-spheres.ts");
 			const rpcFixture = { home, agentDir, p, oracle: p("oracle.ts") };
@@ -541,6 +545,16 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 			for (const dir of [a, b, outside, ...(inaccessible ? [inaccessible] : []), path.dirname(sdk)]) fs.mkdirSync(dir, { recursive: true });
 			if (mode === 20 || mode === 21) fs.symlinkSync("kitBundle/rules/moving.md", path.join(a, "current-gate"));
+			if (mode === 23 || mode === 24) {
+				const physical = path.join(a, "real/deep");
+				fs.mkdirSync(physical, { recursive: true });
+				fs.symlinkSync("real/deep", path.join(a, "link"));
+				if (mode === 24) {
+					fs.mkdirSync(path.join(a, "real/nested/temp"), { recursive: true });
+					fs.symlinkSync("../nested/temp", path.join(physical, "jump"));
+				}
+				fs.symlinkSync(mode === 23 ? "../kitBundle/rules/moving.md" : "jump/../kitBundle/rules/moving.md", path.join(physical, "current-gate"));
+			}
 			fs.symlinkSync(sdkDir, sdk);
 			const storage = p("project/storage");
 			if (mode === 19) fs.mkdirSync(storage);
@@ -552,7 +566,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [], deny: mode === 1 ? ["Literal"] : mode === 16 ? ["Exact"] : [] },
 					{ name: "beta", projects_folder: b, bundles: [child, third], allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [] },
 					...(marker ? [{ name: "marker", projects_folder: null, auto_adds: [{ kind: "marker",
-						value: mode === 19 ? "storage/fresh" : mode === 14 ? "kitBundle/rules/moving.md" : "current-gate" }], deny: ["Global"] }] : []),
+						value: mode === 19 ? "storage/fresh" : mode === 14 ? "kitBundle/rules/moving.md"
+							: mode === 23 || mode === 24 ? "link/current-gate" : "current-gate" }], deny: ["Global"] }] : []),
 					...(inaccessible ? [{ name: "sealed", projects_folder: inaccessible }] : []),
 				],
 				lists: { Private: restricted, Literal: { items: ["tool:w\\*"] },
@@ -577,7 +592,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
 			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach };
 			const invoke = (args: string[], input?: unknown) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input);
-			const folders = [a, b, ...(mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
+			const folders = [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
 			// The oracle sees the real tree and on-disk policy. It never receives preview aliases.
 			const discover = (paths = folders) => {
 				const activePolicy = readActivePolicy(policyFile, home, () => agentDir).policy;
@@ -604,7 +619,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				: mode === 17 ? { op: "edit", path: privateSkill, fields: { name: "public-note" } }
 				: mode === 18 || mode === 22 ? { op: "deny", path: moved, spheres: ["alpha"] }
 				: mode === 19 ? { op: "new-bundle", destination: path.join(storage, "fresh/leaf"), spheres: ["alpha"] }
-				: mode === 21 ? { op: "remove", path: moved }
+				: markerRemove ? { op: "remove", path: moved }
 				: { op: "move", path: moved, destination: path.normalize(child) };
 			const ids = (rows: { kind: string; name: string; path: string }[]) =>
 				rows.map(row => `${row.kind}:${row.name}:${row.path}`).sort();
@@ -645,7 +660,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}).sort(([a], [b]) => a.localeCompare(b));
 			}
 			async function compareRpc(snapshot: WorkerResult, label: string) {
-				const observed = await oracle(rpcFixture, mode === 2 ? outside : a, label);
+				const observed = await oracle(rpcFixture, mode === 2 ? outside : mode === 22 ? checkedProject : a, label);
 				if (mode === 1) {
 					expect((observed.tools as string[]).includes("write")).toBe(label === "rpc-before");
 				}
@@ -657,7 +672,8 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 			}
 			try {
 				const before = await discover();
-				if (sampleRpc) await compareRpc((mode === 2 ? (await discover([outside]))[0] : before[0])!, "rpc-before");
+				const rpcProject = mode === 22 ? folders.indexOf(checkedProject) : 0;
+				if (sampleRpc) await compareRpc((mode === 2 ? (await discover([outside]))[0] : before[rpcProject])!, "rpc-before");
 				if (marker) await invoke(["consent", "grant", "-", "--yes"], { kind: "plain", target: mode === 19 ? storage : child });
 				const disk = diskSnapshot();
 				const draft = await invoke(["plan", "-"], mode === 2 ? operation
@@ -671,9 +687,9 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 				}
 				if (marker) {
 					const was = draft.before.projects.find(project => project.path === a), now = draft.after.projects.find(project => project.path === a);
-					expect(was?.cells.find(cell => cell.path === global)?.open).toBe(mode !== 21);
-					expect(now?.cells.find(cell => cell.path === global)?.open).toBe(mode === 21);
-					expect(now?.spheres.includes("marker")).toBe(mode !== 21);
+					expect(was?.cells.find(cell => cell.path === global)?.open).toBe(!markerRemove);
+					expect(now?.cells.find(cell => cell.path === global)?.open).toBe(markerRemove);
+					expect(now?.spheres.includes("marker")).toBe(!markerRemove);
 				}
 				if (mode === 22) {
 					expect(draft.reach.copies).toContain(native!);
@@ -712,7 +728,7 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 						if (`${row.kind}:${row.name}` === draft.reach.item) expect(draft.reach.copies).toContain(row.path);
 				}
 				if (sampleRpc) {
-					const observed = (mode === 2 ? (await discover([outside]))[0] : after[0])!;
+					const observed = (mode === 2 ? (await discover([outside]))[0] : after[rpcProject])!;
 					if (mode === 2) expect(observed.active.some(row => row.path === global)).toBe(false);
 					await compareRpc(observed, "rpc-after");
 				}
@@ -734,4 +750,4 @@ test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply,
 	}));
 	for (const result of results) if (result.status === "rejected") throw result.reason;
 	console.log(`Kit fuzz: ${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked project snapshots, seed ${seed}`);
-}, fuzzCases > seedSmokeCases ? 14_400_000 : 59_000);
+}, fuzzCases > smokeIndices.length ? 14_400_000 : 59_000);

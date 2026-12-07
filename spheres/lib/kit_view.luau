@@ -356,7 +356,8 @@ local function overlay(cx, key, title, icon, close, children, foot)
 	table.insert(children, U.div("kit-sheet-foot", foot, "foot"))
 	return U.node("col", nil, { U.node("overlay", {
 		key = key, role = "kit-sheet", side = if bottom then "bottom" else nil, anchor = if bottom then nil else "center",
-		size = "md", head = title, icon = icon, modal = true, actions = { outside = close }, foot = "layer." .. key .. ".foot",
+		size = if bottom then 0.85 else "md", head = title, icon = icon, modal = true,
+		actions = { outside = close }, foot = "layer." .. key .. ".foot",
 	}, children) })
 end
 
@@ -407,7 +408,6 @@ item_detail = function(st, wide, cx)
 	if checked then table.insert(children, note("Project check · " .. checked.cell.label,
 		Model.short(checked.path, model.home) .. ": " .. (checked.cell.reason or "No reason from omp"), "check-result")) end
 	local foot = {}
-	if not wide then table.insert(foot, button("close", "Close", close)) end
 	if item.path:sub(1, 1) == "/" then
 		if (item.owner and item.owner.source) or item.group.kind == "package" then
 			table.insert(foot, button("open-source", "Open source", "kit-source=" .. value))
@@ -418,7 +418,10 @@ item_detail = function(st, wide, cx)
 		end
 	end
 	if st.review and Model.is_new(st, item) then table.insert(foot, button("seen", "Leave as it is", "kit-seen=" .. value)) end
-	if not wide then return overlay(cx, "kit-item", item.name, ICONS[item.kind], close, children, foot) end
+	if not wide then
+		table.insert(foot, button("close", "Close", close))
+		return overlay(cx, "kit-item", item.name, ICONS[item.kind], close, children, foot)
+	end
 	return U.div("kit-inspector kit-item-panel", {
 		U.div("kit-inspect-head", { U.icon(ICONS[item.kind] or "file"), tag(item.name, "kit-inspect-title", "title"),
 			button("close", "Close", close, "kit-close", "x") }, "head"),

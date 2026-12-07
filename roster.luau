@@ -7447,7 +7447,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- after the form leaves draws it anew.
 	local new_form = NewView.has_form(ui)
 	local covered = if page == nil and hold == nil and (ctx :: any).covered == true then roster.body else nil
-	local body = page or (if kit then require("./lib/kit_arena").body(ui) else nil) or covered
+	local body = page or (if kit then require("./lib/kit_arena").body(ui, roster.cx) else nil) or covered
 		or (if hold ~= nil then hold.body elseif ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx))
 	require("./lib/slow_render").mark((if kit then "kit" elseif page ~= nil then "page" elseif covered ~= nil then "kept" else ui.view) .. " body")
 	if not kit then roster.body = body end

@@ -77,11 +77,27 @@ local function verify_children(node)
 end
 verify_children(View.body(state))
 Kit.key(state, { name = "j" }, Keys.command({ name = "j" }))
-check("the cursor reveals the selected row", revealed == "main.app.body.kit.grid.r1")
+check("the cursor reveals the selected row", revealed == "main.app.body.kit.matrix.grid.r1")
 Kit.key(state, { name = "enter" }, Keys.command({ name = "enter" }))
 verify_children(View.sheet(state, { cols = 140, rows = 45 }))
 Kit.act(state, "kit-close")
+Kit.act(state, "kit-fold-group", "1")
+Kit.progress(state)
+check("a folded bundle cannot keep the keyboard cursor", state.cursor_key == nil)
+Kit.act(state, "kit-find")
+Kit.key(state, { name = "p", text = "publish-manual" })
+Kit.progress(state)
+check("Find reaches items in a folded bundle", state.visible[1] and state.visible[1].name == "publish-manual")
+Kit.act(state, "kit-find-clear")
+Kit.act(state, "kit-find-close")
+Kit.act(state, "kit-fold-group", "1")
 Kit.act(state, "kit-review")
+local previous_column = state.column
+state.phone, state.column, model.columns[2].checked = true, 2, true
+local review_groups = Model.groups(state)
+check("Review shows learned items that the current sphere does not get",
+	review_groups[1] and review_groups[1].rows[1] == model.items[4] and review_groups[2] == nil)
+state.phone, state.column, model.columns[2].checked = false, previous_column, false
 Kit.act(state, "kit-row", state.stamp .. ":4")
 Kit.act(state, "kit-seen", state.stamp .. ":4")
 check("Leave as it is hides the same source and modification time", Model.review(model, state.seen) == 0)

@@ -46,9 +46,9 @@ end
 
 function Arena.save(ui) return Kit.save(Kit.get(ui)) end
 
-function Arena.body(ui)
+function Arena.body(ui, cx)
 	local st = Kit.get(ui)
-	return if st then View.body(st, st.status) else nil
+	return if st then View.body(st, st.status, cx) else nil
 end
 
 function Arena.layer(ui, cx)

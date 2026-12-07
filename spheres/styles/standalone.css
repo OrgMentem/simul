@@ -6,8 +6,8 @@
 	--_fo: color-mix(in srgb, var(--t1) 65%, transparent);
 }
 .sf-main[data-surface='plugin.spheres.page'] { padding-block: 0; }
-.sph-standalone { display: flex; flex-direction: column; flex: 1; min-height: 0; color: var(--t1); font-family: var(--sans); }
-.sph-standalone .ar-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+.sph-standalone { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow: hidden; color: var(--t1); font-family: var(--sans); }
+.sph-standalone .ar-body { display: flex; flex: 1 1 0; min-height: 0; overflow: hidden; }
 .sph-standalone .sph-board { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: thin; }
 .sph-standalone .ar-grid-sort, .sph-standalone .ar-pghead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .sph-standalone .ar-pgcount { font-size: 12px; color: var(--t2); }
@@ -17,7 +17,7 @@
 .sph-standalone .ar-phead { display: flex; align-items: center; gap: 8px; padding: 0 10px; }
 .sph-standalone .ar-pname { font-size: 13px; font-weight: 600; }
 .sph-standalone .ar-ptile { display: grid; place-items: center; width: 23px; height: 23px; flex: none; border-radius: 7px; background: var(--chip-bg); color: var(--t2); font: 600 12px/1 var(--sans); }
-.sph-standalone .ar-row { display: flex; flex: none; align-items: center; border-top: 1px solid var(--l1); background: var(--_a); }
+.sph-standalone .ar-row { background: none; }
 .sph-standalone .ar-pempty { color: var(--t3); }
 .sph-standalone .ar-ibtn, .sph-standalone .ar-btn { box-shadow: none; }
 .sph-standalone .ar-ibtn { display: inline-flex; padding: 0; }

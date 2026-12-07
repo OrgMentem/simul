@@ -2,19 +2,25 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { dlopen } from "bun:ffi";
-import { errno, readText, refuse, stat, sync } from "./engine/disk";
+import { errno, KitRefusal, readText, refuse, stat, sync } from "./engine/disk";
 import type { Plan, Step } from "./engine/steps";
+import type { Request } from "./engine/plan";
 import type { LocalState } from "./owners/index";
 
-export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string }
+export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string; request?: Request; effect?: string; createdAt?: number; reservation?: string }
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });
-export function withJournal<T>(ctx: LocalState, work: (fd: number) => T): T {
+export class JournalBusy extends KitRefusal {
+	constructor() {
+		super("Another Kit command is writing on this host; try again");
+	}
+}
+export function withJournal<T>(ctx: Pick<LocalState, "dir">, work: (fd: number) => T): T {
 	fs.mkdirSync(ctx.dir, { recursive: true, mode: 0o700 });
 	const info = stat(ctx.dir);
 	if (!info?.isDirectory() || Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!()) refuse(`Kit needs a private journal directory: ${ctx.dir}`);
 	const fd = fs.openSync(path.join(ctx.dir, ".lock"), fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | fs.constants.O_RDWR, 0o600);
 	try {
-		if (kernel.symbols.flock(fd, 2 | 4) !== 0) refuse("Another Kit command is writing on this host; try again");
+		if (kernel.symbols.flock(fd, 2 | 4) !== 0) throw new JournalBusy();
 		return work(fd);
 	} finally { fs.closeSync(fd); }
 }

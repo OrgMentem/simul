@@ -233,6 +233,18 @@ local Proc = {
 	restore_at = -math.huge,
 	moves = {} :: { [number]: number },
 	parted = {} :: { [number]: { facts: Contracts.TurnFacts?, settled: { turn: string, reason: Contracts.Reason, at: number? }?, at: number } },
+	-- The idle lane's closed sessions (lib/recent_closed.luau), set below:
+	-- `look_closed` after each inspect, `closed_busy` while the other open
+	-- windows' inspect runs.
+	note_closed = function(_now: number, _panes: { any }, _settled: boolean, _inspected: { [string]: boolean }) end,
+	fixture_closed = function(_now: number) end,
+	look_closed = function(_info: any) end,
+	closed_busy = false,
+	closed_windows = "", -- the open windows of the last look, encoded
+	closed_layout_at = -math.huge, -- when they last changed (tern.now() ms)
+	background_ok = -math.huge, -- when the last background look that finished well started (tern.now() ms)
+	background_gen = 0, -- the background looks that finished well
+	background_answered = {} :: { [string]: boolean }, -- the window keys the last of them answered for
 }
 local versions_at = -math.huge
 local versions_busy = false
@@ -581,6 +593,10 @@ local function run_inspect()
 			local ok_programs, failure_programs = pcall(note_programs, info)
 			if not ok_programs then
 				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
+			end
+			local ok_closed, failure_closed = pcall(Proc.look_closed, info)
+			if not ok_closed then
+				warn_once("recent-closed", "cannot keep the closed sessions", tostring(failure_closed))
 			end
 		end
 	end)
@@ -1818,6 +1834,48 @@ local function run_fixture_stats()
 	end
 end
 
+-- The idle lane's closed sessions (lib/recent_closed.luau): one look at every
+-- pane Tern has (`settled`: the open windows are those of the last look;
+-- `inspected`: the open windows this look inspected). Only the primary keeps
+-- the model and writes it; a VM that stops being primary forgets it and
+-- restores from kv when it is primary again. A failed read of the stored value
+-- waits for the next look rather than start empty; a failed write is written
+-- again at the next look.
+function Proc.note_closed(now: number, panes: { any }, settled: boolean, inspected: { [string]: boolean })
+	local RecentClosed = require("./lib/recent_closed")
+	if not primary.owns() then
+		RecentClosed.unload()
+		return
+	end
+	if not RecentClosed.restored() then
+		local ok, raw = pcall(tern.kv.get, Contracts.RECENT_CLOSED_KEY)
+		if not ok then
+			return
+		end
+		RecentClosed.restore(raw, now)
+	end
+	if RecentClosed.note(panes, RecentClosed.read_marks(tern), now, settled,
+		{ gen = Proc.background_gen, answered = Proc.background_answered, inspected = inspected }) then
+		local ok = pcall(require("./lib/kv").set, host_api, Contracts.RECENT_CLOSED_KEY, RecentClosed.value())
+		RecentClosed.stored(ok)
+	end
+	-- A closed window's pane missed once: look at the closed windows now.
+	if RecentClosed.take_ask() then
+		background_at = -math.huge
+	end
+end
+
+-- The fixture's agents as Tern's panes, for Proc.note_closed.
+function Proc.fixture_closed(now: number)
+	local panes: { any } = {}
+	for _, agent in fixture.agents(now) do
+		if agent.state ~= "exited" then
+			table.insert(panes, { pane = agent.pane, file = fixture.session(agent.pane), exited = false, title = agent.name, cwd = agent.cwd })
+		end
+	end
+	Proc.note_closed(now, panes, true, {})
+end
+
 -- The prototype's tick: only the extractor, over the files its performance
 -- scenario names (pane ids from the map); no inspect, no real panes.
 local function fixture_step()
@@ -2225,17 +2283,127 @@ end
 
 -- The background look. Arguments: the Tern CLI, then the window keys to probe.
 -- Prints "@@ [<key>] " and `tern inspect --window <key> --json` on one line for
--- each key Tern keeps sessions under; a key with none fails and prints nothing.
+-- each key Tern keeps sessions under, and "@@- [<key>]" for a key Tern says no
+-- window has (the closed sessions count that as an answer); any other failure
+-- prints nothing.
 local BACKGROUND_SCRIPT = [==[
 PATH=/usr/bin:/bin
 cli=$1; shift
+err=$(mktemp) || exit 1
 for k in "$@"; do
-  out=$("$cli" inspect --window "$k" --json 2>/dev/null) || continue
-  printf '@@ [%s] ' "$k"
-  printf '%s' "$out" | tr -d '\n'
-  printf '\n'
+  if out=$("$cli" inspect --window "$k" --json 2>"$err"); then
+    printf '@@ [%s] ' "$k"
+    printf '%s' "$out" | tr -d '\n'
+    printf '\n'
+  elif grep -q 'no window has key' "$err"; then
+    printf '@@- [%s]\n' "$k"
+  fi
 done
+rm -f "$err"
 ]==]
+
+-- The idle lane's closed sessions (lib/recent_closed.luau): every pane of an
+-- inspect answer (the first window's), the closed windows' running omps (the
+-- background look's `background`) and, when other windows are open, their
+-- panes from one `tern inspect --window` each (BACKGROUND_SCRIPT, one `sh`).
+-- An open window that gives no answer leaves its panes unknown, so the look
+-- infers nothing then.
+function Proc.look_closed(info: any)
+	if not primary.owns() or type(info) ~= "table" or type(info.panes) ~= "table" then
+		return
+	end
+	local panes: { any } = {}
+	local function add(rows: any)
+		for _, p in rows do
+			if type(p) == "table" and type(p.pane) == "number" then
+				local status = p.exited
+				table.insert(panes, {
+					pane = p.pane,
+					file = if type(p.omp_session_file) == "string" and p.omp_session_file ~= "" then p.omp_session_file else nil,
+					exited = type(status) == "number" or type(status) == "table" or status == true,
+					title = if type(p.title) == "string" then p.title else "",
+					cwd = if type(p.cwd) == "string" then p.cwd else "",
+				})
+			end
+		end
+	end
+	add(info.panes)
+	local ok_bg, bg = pcall(tern.kv.get, BACKGROUND_KEY)
+	if ok_bg and type(bg) == "table" and type(bg.panes) == "table" then
+		for key, row in bg.panes do
+			local pane = tonumber(key)
+			if pane ~= nil and type(row) == "table" and type(row.file) == "string" and row.file ~= "" then
+				table.insert(panes, { pane = pane, file = row.file, exited = false, background = true,
+					window = if type(row.window) == "string" then row.window else nil,
+					title = if type(row.title) == "string" then row.title else "", cwd = if type(row.cwd) == "string" then row.cwd else "" })
+			end
+		end
+	end
+	local others: { string } = {}
+	local keys: { string } = {}
+	-- The base inspect answered for the first window; the others for theirs.
+	local inspected: { [string]: boolean } = { [""] = true }
+	for key in simul.open_windows(info) or {} do
+		table.insert(keys, key)
+		inspected[key] = true
+		if key ~= "" then
+			table.insert(others, key)
+		end
+	end
+	table.sort(others)
+	table.sort(keys)
+	-- Settled: the open windows are the last look's, and a background look
+	-- that started after they changed finished well (its `background` holds
+	-- the closed windows' panes).
+	local layout = table.concat(keys, ",")
+	if layout ~= Proc.closed_windows then
+		Proc.closed_windows, Proc.closed_layout_at = layout, tern.now()
+	end
+	local settled = Proc.background_ok >= Proc.closed_layout_at
+	if #others == 0 then
+		Proc.note_closed(os.time(), panes, settled, inspected)
+		return
+	end
+	local cli = tern_cli()
+	if cli == nil or Proc.closed_busy then
+		return
+	end
+	table.sort(others)
+	local args: { string } = { "/bin/sh", "-c", BACKGROUND_SCRIPT, "sh", cli }
+	for _, key in others do
+		table.insert(args, key)
+	end
+	Proc.closed_busy = true
+	local started = pcall(function()
+		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+			Proc.closed_busy = false
+			if result.status ~= 0 then
+				return
+			end
+			local got = 0
+			for line in string.gmatch(result.stdout, "[^\n]+") do
+				local rest = string.match(line, "^@@ %[[^%]]*%] (.*)$")
+				local ok, other = false, nil
+				if rest ~= nil then
+					ok, other = pcall(tern.json.decode, rest)
+				end
+				if ok and type(other) == "table" and type(other.panes) == "table" then
+					add(other.panes)
+					got += 1
+				end
+			end
+			if got == #others then
+				local ok_note, failure = pcall(Proc.note_closed, os.time(), panes, settled, inspected)
+				if not ok_note then
+					warn_once("recent-closed", "cannot keep the closed sessions", tostring(failure))
+				end
+			end
+		end)
+	end)
+	if not started then
+		Proc.closed_busy = false
+	end
+end
 
 -- Stores what the look found (`background`) when it changed, and after a
 -- window asked (its `at` then tells the window the look is newer than its act).
@@ -2264,10 +2432,13 @@ local function run_background(asked: boolean)
 		table.insert(args, key)
 	end
 	background_busy = true
+	-- The closed sessions trust a look only for the open windows it started
+	-- under: one that started before they changed leaves the next look due.
+	local launched = tern.now()
 	local started, err = pcall(function()
 		tern.process.run(args, { timeout_ms = BACKGROUND_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			background_busy = false
-			background_at = tern.now()
+			background_at = if Proc.closed_layout_at > launched then -math.huge else tern.now()
 			if result.status ~= 0 then
 				warn_once("background", "background look failed", result.status, result.stderr)
 				return
@@ -2282,7 +2453,14 @@ local function run_background(asked: boolean)
 			local ok_raw, raw = pcall(tern.kv.get, BACKGROUND_KEY)
 			Background.merge(if ok_raw and type(raw) == "table" then raw.panes else nil)
 			local looked: { [string]: boolean } = {}
+			-- The keys that answered (sessions, or none): what the closed
+			-- sessions take as evidence for a closed window's pane.
+			local answered: { [string]: boolean } = {}
 			for line in string.gmatch(result.stdout, "[^\n]+") do
+				local none = string.match(line, "^@@%- %[([^%]]*)%]$")
+				if none ~= nil then
+					answered[none] = true
+				end
 				local key, rest = string.match(line, "^@@ %[([^%]]*)%] (.*)$")
 				local ok, info = false, nil
 				if key ~= nil and not open[key] then
@@ -2291,6 +2469,7 @@ local function run_background(asked: boolean)
 				if ok then
 					table.insert(closed, key :: string)
 					looked[key :: string] = true
+					answered[key :: string] = true
 					local n = tonumber(key)
 					if n ~= nil and n + BACKGROUND_PAST > background_high then
 						background_high = n + BACKGROUND_PAST
@@ -2328,6 +2507,11 @@ local function run_background(asked: boolean)
 			Background.keep(panes, looked, open)
 			Background.last = { found = found, closed = closed }
 			local published, failure = pcall(publish_background, found, closed, now, asked)
+			if published then
+				Proc.background_ok = math.max(Proc.background_ok, launched)
+				Proc.background_gen += 1
+				Proc.background_answered = answered
+			end
 			if not published then
 				warn_once("background-publish", "cannot store the background agents", tostring(failure))
 			end
@@ -2417,14 +2601,24 @@ local function run_past(now: number)
 	if #dirs == 0 then
 		return
 	end
+	-- One look per session folder; the directories that share one (omp gives
+	-- `/a-b` and `/a/b` one folder) split its sessions by header (Past.assign).
 	local folders: { string } = {}
-	local cwd_of: { [string]: string } = {}
+	local dirs_of: { [string]: { string } } = {}
 	for _, cwd in dirs do
 		local folder = folder_of(cwd)
-		if folder ~= nil and cwd_of[folder] == nil then
-			cwd_of[folder] = cwd
-			table.insert(folders, folder)
+		if folder ~= nil then
+			if dirs_of[folder] == nil then
+				dirs_of[folder] = {}
+				table.insert(folders, folder)
+			end
+			table.insert(dirs_of[folder], cwd)
 		end
+	end
+	-- Directories that share a folder share its look: each still gets LIMIT.past.
+	local keep = Contracts.LIMIT.past
+	for _, shared in dirs_of do
+		keep = math.max(keep, Contracts.LIMIT.past * #shared)
 	end
 	local live: { string } = {}
 	for pane, path in exact do
@@ -2439,8 +2633,8 @@ local function run_past(now: number)
 	end
 	table.sort(live)
 	require("./lib/archive").live(live)
-	-- The directories too: when a slug's first directory changes (a project
-	-- now comes before a sphere folder of the same slug), look again.
+	-- The directories too: which directories share a session folder decides
+	-- whose its sessions are.
 	local key = table.concat(dirs, "\n") .. "\n\n" .. table.concat(folders, "\n") .. "\n\n" .. table.concat(live, "\n")
 	if key == past_seen and now - past_at < Contracts.TIME.past_s then
 		return
@@ -2453,20 +2647,15 @@ local function run_past(now: number)
 	end
 	past_busy = true
 	local started, err = pcall(function()
-		tern.process.run(Past.argv(folders, tern.runtime.os), { stdin = Past.stdin(live), timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		tern.process.run(Past.argv(folders, tern.runtime.os, keep), { stdin = Past.stdin(live), timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			past_busy = false
 			if result.status ~= 0 then
 				warn_once("past", "listing past sessions failed", result.status, result.stderr)
 				return
 			end
 			local ok, failure = pcall(function()
-				local by_dir: { [string]: { Contracts.PastSession } } = {}
-				for folder, sessions in Past.parse(result.stdout, tern.json.decode) do
-					local cwd = cwd_of[folder]
-					if cwd ~= nil and #sessions > 0 then
-						by_dir[cwd] = sessions
-					end
-				end
+				local found, cwds = Past.parse(result.stdout, tern.json.decode, keep)
+				local by_dir = Past.assign(found, cwds, dirs_of, Probe.canon, HOME)
 				publish_past(by_dir)
 				Past.cover(dirs)
 				-- A session being resumed that this look left out as running is
@@ -4025,7 +4214,7 @@ end
 -- Fence repairs as well as publishers, including Store's pointer and legacy
 -- keys. The separate host_api leaves the roster's own shared writes alone.
 primary.protect({
-	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY,
+	"cache", "parked", "cli", BACKGROUND_KEY, Contracts.FEED_PIDS_KEY, Contracts.RECENT_CLOSED_KEY,
 	Contracts.LINKS_KEY, Contracts.CLASSIFIER_KEY, Contracts.CLASSIFY_STATS_KEY, "export_lease", Probing.REQUESTS, Probing.ACTIONS,
 	Probing.PUBLISHED, Probing.HISTORY, Contracts.TURNS_KEY, VERSIONS_KEY, Past.KEY, ColdCatalog.KEY,
 	Probing.JOB, Probing.FENCE, Probing.Move.PANES_REPLY, Probing.Move.STOP_REPLY,
@@ -4044,6 +4233,8 @@ local function elect_primary()
 		turns_dirty, Proc.dirty = true, true
 		stored, settled, attempted, pending, missed_turns = {}, {}, {}, {}, {}
 		past_at, versions_at, background_at = -math.huge, -math.huge, -math.huge
+		-- The closed sessions start again from what the other tenure stored.
+		require("./lib/recent_closed").unload()
 	end
 	was_primary = owns
 end
@@ -4244,6 +4435,7 @@ if fixture.enabled then
 		local ok, err = pcall(function()
 			elect_primary()
 			fixture_step()
+			Proc.fixture_closed(os.time())
 			local now = os.time()
 			ColdCatalog.tick(tern, host_api, primary, now, fixture.cold_feeds(now), fixture.cold_catalog or false)
 		end)

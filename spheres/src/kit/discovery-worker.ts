@@ -1,9 +1,12 @@
+import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalSpheresFile } from "../anchors.ts";
 import { kitPlan } from "./scan.ts";
 import { spheresFileFrom } from "../spheres-file.ts";
 import { readMcpCosts } from "./mcp-cost.ts";
 import type { KitKind } from "./types.ts";
+import { under } from "./engine/disk.ts";
+import { discoveryEntries } from "./preview-files.ts";
 
 export interface WorkerRow {
 	kind: KitKind;
@@ -48,7 +51,43 @@ if (mode === "provider") {
 	process.stdout.write(JSON.stringify(commands));
 } else if (mode === "declarative") {
 	const [home] = args;
-	const { policy: rawPolicy, remotes } = JSON.parse(await Bun.stdin.text());
+	const { policy: rawPolicy, remotes, aliases = [], plannedDirs = [] } = JSON.parse(await Bun.stdin.text());
+	const mappings = (aliases as [string, string][]).sort((a, b) => b[0].length - a[0].length);
+	function relocate(file: string, reverse = false) {
+		for (const pair of mappings) {
+			const [from, to] = reverse ? [pair[1], pair[0]] : pair;
+			if (file === from || file.startsWith(from + path.sep)) return to + file.slice(from.length);
+		}
+		return file;
+	}
+	// Follow the live link names, including dangling links that the draft might repair.
+	function markerTarget(file: string): string {
+		let rest = file.split(path.sep), resolved = path.sep, links = 0, missing = false;
+		while (rest.length) {
+			const part = rest.shift()!;
+			if (!part || part === ".") continue;
+			if (part === "..") {
+				if (missing) throw new Error("The marker traverses an unresolved folder");
+				resolved = path.dirname(resolved);
+				continue;
+			}
+			const next = path.join(resolved, part);
+			const info = fs.lstatSync(next, { throwIfNoEntry: false });
+			if (info?.isSymbolicLink()) {
+				if (++links > 40) throw new Error("The marker has too many linked paths");
+				const target = fs.readlinkSync(next);
+				if (path.isAbsolute(target)) resolved = path.sep;
+				rest = target.split(path.sep).concat(rest);
+			} else if (info) {
+				if (!info.isDirectory() && rest.length) throw new Error("The marker traverses a non-directory");
+				resolved = fs.realpathSync(next);
+			} else {
+				resolved = next;
+				missing = true;
+			}
+		}
+		return resolved;
+	}
 	const cwd = process.cwd();
 	const [core, config, settingsApi, discovery, roots, ext, task, mcp, mcpSettings, buckets, ttsr, ttsrSettings] = await Promise.all([
 		sdk(), sdk("config/registry"), sdk("config/settings"), sdk("discovery"), sdk("discovery/omp-extension-roots"),
@@ -62,6 +101,7 @@ if (mode === "provider") {
 		const get = (id: string) => config.lookup(id)?.get(settings);
 		const baseline: string[] = get("disabledExtensions") ?? [];
 		const policy = canonicalSpheresFile(spheresFileFrom(rawPolicy, home));
+		const created = new Set<string>(plannedDirs);
 		const plan = kitPlan(policy, home, cwd, {
 			read: id => {
 				const setting = config.lookup(id);
@@ -72,14 +112,35 @@ if (mode === "provider") {
 				try { config.lookup(id).assertWritable(value); return null; }
 				catch { return "omp rejected this setting"; }
 			},
-		}, remotes);
+		}, remotes, new Set([...created, ...mappings.map(([original]) => original)]), (file, root) => {
+			if (!mappings.length && !created.size) return undefined;
+			const target = markerTarget(file);
+			if (!under(target, root)) return false;
+			if (created.has(target)) return true;
+			const draft = relocate(target);
+			if (draft === target) return undefined;
+			const base = mappings.find(([original]) => under(target, original))![0];
+			const entry = path.relative(base, target).split(path.sep, 1)[0];
+			if (entry && !discoveryEntries.includes(entry) && !mappings.some(([original]) => under(original, target)))
+				throw new Error("The marker is outside the mirrored inventory");
+			try { return under(relocate(fs.realpathSync(draft), true), root); }
+			catch (error) {
+				if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return false;
+				throw error;
+			}
+		});
 		for (const write of plan.writes) override(write.id, write.value);
+		for (const id of ["extensions", "skills.customDirectories"]) {
+			const entries = get(id);
+			if (aliases.length && Array.isArray(entries))
+				override(id, entries.map(value => typeof value === "string" ? relocate(value) : value));
+		}
 		const disabled: string[] = get("disabledExtensions") ?? [];
 		const disabledAgents: string[] = get("task.disabledAgents") ?? [];
 		const ignoredSkills: string[] = get("skills.ignoredSkills") ?? [];
 		const rem = plan.sources.remove;
 		const rootPaths = get("extensions") ?? [];
-		const result = await settingsApi.withActiveSettings(settings, () => roots.withOmpExtensionRootScope(plan.bundles, "merge", async () => {
+		const result = await settingsApi.withActiveSettings(settings, () => roots.withOmpExtensionRootScope(plan.bundles.map(bundle => relocate(bundle)), "merge", async () => {
 			roots.setInvocationConfiguredExtensions(rootPaths);
 			const skillOptions = ext.cfgSkills.get(settings);
 			const loadCapability = discovery.loadCapability;
@@ -95,10 +156,14 @@ if (mode === "provider") {
 			]);
 			const active: WorkerRow[] = [], candidates: WorkerRow[] = [];
 			function row(kind: KitKind, name: string, file: string, description?: string, provider?: string, tokens?: number): WorkerRow {
-				return { kind, name, path: file, ...(description && { description: description.slice(0, 1024) }), ...(provider && { provider }), ...(tokens !== undefined && { tokens }) };
+				return { kind, name, path: relocate(file, true), ...(description && { description: description.slice(0, 1024) }), ...(provider && { provider }), ...(tokens !== undefined && { tokens }) };
 			}
 			for (const skill of skills.skills) active.push(row("skill", skill.name, skill.filePath, skill.description, skill._source?.provider,
 				skill.hide ? undefined : Math.ceil((skill.name.length + skill.description.length) / 4)));
+			if (disabled.some(id => id.startsWith("skill:")) || ignoredSkills.length) {
+				const unfiltered = await core.discoverSkills(cwd, agentDir, { ...skillOptions, disabledExtensions: [], ignoredSkills: [] });
+				for (const skill of unfiltered.skills) candidates.push(row("skill", skill.name, skill.filePath, skill.description, skill._source?.provider));
+			}
 			for (const agent of agents.agents) if (agent.filePath) {
 				const item = row("agent", agent.name, agent.filePath, agent.description, undefined, Math.ceil((agent.name.length + agent.description.length) / 4));
 				candidates.push(item);

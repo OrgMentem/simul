@@ -18,6 +18,7 @@ OWNER = (
     "lib/inventory_window.luau",
     "lib/spheres_presence.luau",
     "lib/kit_keys.luau", "lib/kit_model.luau", "lib/kit_state.luau", "lib/kit_view.luau",
+    "lib/kit_write.luau", "lib/kit_write_view.luau",
     "lib/navrow.luau",
     "lib/v_move.luau", "lib/folder_move.luau", "lib/folder_move_window.luau",
     "lib/move_keys.luau", "lib/move_notes.luau", "lib/move_search.luau",
@@ -31,7 +32,6 @@ SUPPORT = ("lib/info.luau", "lib/kv.luau", "lib/textedit.luau", "lib/native_edit
 def stripped_css(tool, path, data):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        # Use the same file input and output as tern-release.
         (root / "plugin.toml").write_text(f'styles = ["{path.name}"]\n')
         copy = root / path.name
         copy.write_bytes(data)

@@ -138,7 +138,8 @@ local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, i
 	local text: { any } = { U.div("ar-naf-card-top", top, "top") }
 	local last = if p.custom then "A folder with no agents yet" else latest(p)
 	if last == nil and #p.agents == 0 then
-		last = "Nothing yet"
+		-- A sphere's folder is named by its folder alone (`Projects`): its path says which.
+		last = if p.sphere_folder then require("./probe").short(p.cwd, "") else "Nothing yet"
 	end
 	if last ~= nil then
 		table.insert(text, U.text("ar-naf-card-last", last, "last"))

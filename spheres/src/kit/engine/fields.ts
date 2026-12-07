@@ -110,20 +110,33 @@ export function patch(data: Raw, edits: Edit[], file: string): "before" | "after
 	return "before";
 }
 
-const mdFields = ["name", "description"], ruleFields = [...mdFields, "globs", "scope", "condition", "question", "interruptMode"];
+const mdFields = ["name", "description"], ruleFields = [...mdFields, "condition", "question", "scope", "globs", "interruptMode"];
 const mcpFields = ["command", "args", "url", "type", "timeout"];
+export function editableFields(kind: string) {
+	return kind === "mcp" ? mcpFields : kind === "rule" ? ruleFields : ["skill", "agent"].includes(kind) ? mdFields : [];
+}
+
+export function ruleRegex(condition: string) {
+	const prefix = /^\(\?([ims]+)\)/.exec(condition);
+	try { return new RegExp(condition.slice(prefix?.[0].length ?? 0), prefix?.[1]); }
+	catch { return refuse("The rule condition is not a valid regular expression"); }
+}
+
+// Match omp's file-glob shorthand before compiling a stream expression.
+export function isRulePathFilter(condition: string): boolean {
+	const token = condition.trim();
+	return !/[\\^$+|()]/.test(token) && /[?*[\]{}]/.test(token) &&
+		(token.includes("/") || /^\*\.[^\s/]+$/.test(token));
+}
+
 export function validField(kind: string, key: string, field: unknown) {
-	const allowed = kind === "mcp" ? mcpFields : kind === "rule" ? ruleFields : ["skill", "agent"].includes(kind) ? mdFields : [];
+	const allowed = editableFields(kind);
 	if (!allowed.includes(key)) refuse(`Kit cannot edit ${kind}.${key}`, "Open in editor");
 	if (field === null) { if (key === "name") refuse("An item name is required"); return; }
-	if (key === "args" || key === "globs") {
+	if (["args", "globs", "scope", "condition"].includes(key) && !(["scope", "condition"].includes(key) && typeof field === "string")) {
 		if (!Array.isArray(field) || field.some(v => typeof v !== "string")) refuse(`${key} must be a list of text values`);
 	} else if (key === "timeout") {
 		if (typeof field !== "number" || !Number.isFinite(field) || field <= 0) refuse("timeout must be a positive number");
 	} else if (typeof field !== "string") refuse(`${key} must be text`);
-	if (key === "condition" && typeof field === "string") {
-		const prefix = /^\(\?([ims]+)\)/.exec(field);
-		try { new RegExp(field.slice(prefix?.[0].length ?? 0), prefix?.[1]); }
-		catch { refuse(`The rule condition is not a valid regular expression: ${field}`); }
-	}
+	if (key === "condition") for (const condition of Array.isArray(field) ? field : [field]) if (!isRulePathFilter(condition)) ruleRegex(condition);
 }

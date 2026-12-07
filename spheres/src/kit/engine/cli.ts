@@ -5,24 +5,40 @@ import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
 import { withLock } from "../../write";
 import { isMap, readSpheresFile } from "../../spheres-file";
-import { checkpoint, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
+import { checkpoint, JournalBusy, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
-import { authorize, changeConsent, localState, type LocalState } from "../owners/index";
+import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
-import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, real, refuse, stat, sync, under } from "./disk";
+import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, stat, sync, under } from "./disk";
 import { buildPlan, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
-import { located, runStep, stepPaths, StepBuilder, type Step } from "./steps";
+import { located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
+import { document, editableFields, get, isRulePathFilter, ruleRegex } from "./fields";
 
 export const KIT_PROTOCOL = 1;
 
+function viewResult(result: unknown): unknown {
+	if (!isMap(result)) return result;
+	const compact = (part: unknown) => isMap(part) && Array.isArray(part.projects) ? {
+		projects: part.projects.map(({ cells: _cells, ...totals }) => totals),
+	} : undefined;
+	return { ...result, before: compact(result.before), after: compact(result.after) };
+}
+
 function show(journal: Journal) {
-	const { id, op, steps, before, after, warnings, reach } = journal.plan;
-	return { version: KIT_PROTOCOL, id, op, phase: journal.phase, before, after, warnings, reach, undo: journal.undo ?? null,
+	const { id, op, steps, before, after, warnings, reach, selection, destination, changes } = journal.plan;
+	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, undo: journal.undo ?? null, parent: journal.parent,
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
 			...ownerCommand(step) })) };
 }
+
+class ChangedDraft extends KitRefusal {
+	constructor(readonly replacement?: Journal, reason?: string) {
+		super(reason ? `The draft changed: review it again. ${reason}` : "The draft changed: review it again", ["Review draft"]);
+	}
+}
+
 function ownerCommand(step: Step) {
 	if (step.type === "deploy" || step.type === "chez-add" || step.type === "chez-forget") {
 		return { command: [step.config.binary, ...(step.type === "deploy" ? applyArgs(step.target) : step.type === "chez-add" ? addArgs(step.target) : forgetArgs(step.target))] };
@@ -41,7 +57,7 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 	};
 	check();
 	const policy = journal.plan.access.find(access => access.use === "policy");
-	if (!policy) { fn(); return; }
+	if (!policy && !journal.request) { fn(); return; }
 	const lock = `${real(ctx.policy)}.lock`;
 	withLock(lock, () => withPolicyLease(lock, policyFd => {
 		const verify = () => {
@@ -61,9 +77,10 @@ function cleanup(j: Journal) {
 		if (stat(step.stage)?.isDirectory() && fs.readdirSync(step.stage).length === 0) fs.rmdirSync(step.stage);
 	}
 }
-function execute(ctx: LocalState, j: Journal, fd: number) {
+function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) {
 	const file = journalPath(ctx, j.plan.id), persist = () => save(file, j);
 	checked(ctx, j, (policyFd, verify) => {
+		if (j.phase === "planned") recheck?.();
 		const fds = policyFd === undefined ? [fd] : [fd, policyFd];
 		if (j.phase === "planned") for (const step of j.plan.steps) {
 			if (step.type === "stow-check") checkStowLinks(step.config, step.links, fds, false);
@@ -196,14 +213,51 @@ function print(result: unknown) { console.log(JSON.stringify(result)); }
 export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>): number {
 	const [command, ...flags] = args;
 	let active: string | undefined;
+	let operation: Journal | undefined;
 	try {
 		if (command === "--version") { print({ version: KIT_PROTOCOL }); return 0; }
-		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes");
+		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view");
 		const [arg, choice] = rest, yes = flags.includes("--yes");
+		if (command === "regex") {
+			const { condition, text, validate } = readArgument(arg);
+			const patterns = Array.isArray(condition) ? condition : [condition];
+			if (validate === true) {
+				const invalid: number[] = [], filters: number[] = [];
+				for (const [index, pattern] of patterns.entries()) {
+					try {
+						if (typeof pattern !== "string") invalid.push(index + 1);
+						else if (isRulePathFilter(pattern)) filters.push(index + 1);
+						else if (pattern) ruleRegex(pattern);
+					} catch { invalid.push(index + 1); }
+				}
+				print({ version: KIT_PROTOCOL, invalid, filters });
+				return 0;
+			}
+			if (typeof text !== "string") refuse("Give the text to check");
+			const compiled = patterns.map(pattern => {
+				if (typeof pattern !== "string") refuse("Give a regular expression");
+				return isRulePathFilter(pattern) ? null : ruleRegex(pattern);
+			});
+			print({ version: KIT_PROTOCOL, match: compiled.some(regex => regex?.test(text)), pathFilters: compiled.some(regex => regex === null) });
+			return 0;
+		}
+		if (command === "fields") {
+			const { path: file, name, kind } = readArgument(arg);
+			const item = scanKit({ chezmoi: false }).items.find(item => item.path === file && item.name === name && item.kind === kind);
+			if (!item) refuse("Kit cannot find this item");
+			const keys = editableFields(item.kind);
+			if (!keys.length) refuse("Open this item in an editor");
+			const mcp = item.kind === "mcp", data = document(readText(item.path), mcp ? "mcp" : "markdown").data;
+			const fields = keys.map(key => ({ key, ...get(data, mcp ? ["mcpServers", item.name, key] : [key]),
+				display: key === "name" ? item.name : undefined }));
+			if (mcp) fields.unshift({ key: "name", present: false, value: undefined, display: item.name });
+			print({ version: KIT_PROTOCOL, fields });
+			return 0;
+		}
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
-				usage: ["plan REQUEST.json|-", "apply PLAN_ID --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
-					"rule-support", "consent grant REQUEST.json|- --yes", "consent revoke PATH --yes"],
+				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
+					"rule-support", "consent prepare", "consent grant REQUEST.json|- --yes", "consent revoke PATH --yes", "consent undo RECEIPT --yes"],
 				requests: {
 					"move|file-in|replace": ["path", "destination", "name (for a file with multiple items)"],
 					"remove|delete": ["path", "name (for a file with multiple items)"],
@@ -229,21 +283,45 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return support.supported ? 0 : 1;
 		}
 		const result = withJournal(ctx, fd => {
+			const savePlan = (plan: Plan, request: Request, createdAt?: number, reservation?: string) => {
+				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt, reservation,
+					phase: "planned", cursor: 0, inverse: [], request };
+				save(journalPath(ctx, plan.id), journal);
+				return journal;
+			};
+			const record = (request: Request) => {
+				const id = randomUUID(), createdAt = Date.now();
+				const scan = scanKit({ chezmoi: false });
+				let plan;
+				try { plan = buildPlan(ctx, request, scan, scanKit, project, id, createdAt); }
+				catch (error) {
+					if (!(error instanceof ConsentRequired)) throw error;
+					const roots = scan.bundles.filter(bundle => under(error.file, bundle.path) && stat(bundle.path)?.isDirectory());
+					roots.sort((a, b) => b.path.length - a.path.length);
+					const folder = roots[0]?.path ?? path.dirname(error.file);
+					throw new ConsentRequired(error.file, stat(folder)?.isDirectory() ? folder : undefined);
+				}
+				return savePlan(plan, request, createdAt);
+			};
 			if (command === "consent") {
-				if (!yes || !["grant", "revoke"].includes(arg)) refuse("Confirm the exact host and path with consent grant|revoke … --yes");
-				return changeConsent(ctx, arg === "grant" ? readArgument(choice) : { target: choice }, arg === "revoke", save);
+				if (arg === "prepare" && choice === undefined) return { version: KIT_PROTOCOL, operation: randomUUID() };
+				if (!yes || !["grant", "revoke", "undo"].includes(arg)) refuse("Confirm consent grant|revoke|undo with --yes");
+				if (arg === "undo") return { version: KIT_PROTOCOL, ...undoConsent(ctx, choice, save) };
+				return { version: KIT_PROTOCOL, ...changeConsent(ctx, arg === "grant" ? readArgument(choice) : { target: choice }, arg === "revoke", save) };
 			}
 			if (command === "plan") {
 				const raw = readArgument(arg);
-				if (typeof raw.op !== "string" || (raw.fields !== undefined && !isMap(raw.fields)) ||
+				if (typeof raw.op !== "string" || [raw.fields, raw.expected, raw.expectedPresent].some(value => value !== undefined && !isMap(value)) ||
 					[raw.projects, raw.spheres].some(value => value !== undefined && (!Array.isArray(value) || value.some(v => typeof v !== "string")))) refuse("Invalid Kit plan request");
-				const plan = buildPlan(ctx, raw as Request, scanKit({ chezmoi: false }), scanKit, project);
-				const journal: Journal = { version: 1, host: ctx.host, plan, phase: "planned", cursor: 0, inverse: [] };
-				save(journalPath(ctx, plan.id), journal);
-				return show(journal);
+				if (raw.items !== undefined && (!Array.isArray(raw.items) || raw.items.length < 2 || raw.items.length > 24 ||
+					!["move", "remove", "file-in", "delete"].includes(raw.op) ||
+					raw.items.some(item => !isMap(item) || typeof item.path !== "string" || typeof item.name !== "string" || typeof item.kind !== "string")))
+					refuse("Pick two to twenty-four items for a batch move, filing, removal or deletion");
+				return show(record(raw as Request));
 			}
-			if (!["apply", "undo", "recover"].includes(command) || !arg || rest.length > (command === "recover" ? 2 : 1)) refuse("Use kit plan, apply, undo or recover; see kit --help");
+			if (!["apply", "undo", "recover"].includes(command) || !arg || rest.length > (command === "undo" ? 1 : 2)) refuse("Use kit plan, apply, undo or recover; see kit --help");
 			const j = load(ctx, arg);
+			operation = j;
 			active = arg;
 			if (command === "recover" && !yes) {
 				const actions = j.phase !== "pending" ? [] : j.undo ? ["finish Undo"] : ["finish", "keep"];
@@ -253,9 +331,25 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			if (!yes) refuse(`Review operation ${arg}, then confirm with --yes`);
 			if (command === "apply") {
+				if (!j.effect || choice !== j.effect) refuse("Approve the plan ID and effect hash shown by kit plan");
 				if (j.phase === "done" || j.phase === "undone") return show(j);
+				if (j.phase === "planned" && hash(JSON.stringify(j.plan)) !== j.effect) throw new ChangedDraft();
 				if (j.phase !== "planned") refuse(`Operation ${arg} is ${j.phase}; use kit recover`);
-				return execute(ctx, j, fd);
+				return execute(ctx, j, fd, () => {
+					if (!j.request) throw new ChangedDraft();
+					let fresh;
+					const reservation = j.reservation ?? j.plan.id;
+					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project, reservation, j.createdAt); }
+					catch (error) {
+						if (!(error instanceof KitRefusal)) throw error;
+						throw new ChangedDraft(undefined, error.message);
+					}
+					fresh.id = j.plan.id;
+					if (hash(JSON.stringify(fresh)) !== j.effect) {
+						fresh.id = randomUUID();
+						throw new ChangedDraft(savePlan(fresh, j.request, j.createdAt, reservation));
+					}
+				});
 			}
 			if (command === "undo") {
 				if (j.phase === "undone") return show(j);
@@ -311,11 +405,14 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			return execute(ctx, j, fd);
 		});
-		print(result);
+		print(flags.includes("--view") ? viewResult(result) : result);
 		return 0;
 	} catch (error) {
 		print({ version: KIT_PROTOCOL, id: active ?? null, refused: error instanceof Error ? error.message : String(error),
-			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined });
+			retryable: error instanceof JournalBusy || undefined,
+			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
+			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
+			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });
 		return 1;
 	}
 }

@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath, projectFacts } from "../anchors.ts";
-import { splitItem } from "../spheres-file.ts";
+import { skillMatches, startupRemovalApplies } from "../plan.ts";
 import { installedOmpVersion, kitSdkUnavailableReason, matchingSdk } from "./discover-sdk.ts";
 import { boundedOutput, discoveryEnv, isolatedCommand } from "./discovery-isolation.ts";
 import type { WorkerResult, WorkerRow } from "./discovery-worker.ts";
@@ -50,20 +50,15 @@ async function runWorker<T>(cmd: string[], cwd: string, env: Record<string, stri
 function checkedCell(item: KitItem, row: WorkerRow | undefined, result: WorkerResult): KitCell {
 	if (row) return { ...item, state: "open", loadedAs: row.name, loadedFrom: row.path, tokens: row.tokens };
 	if (item.kind === "extension") return { ...item, state: "unknown", reason: "Executable provider did not run" };
-	for (const remove of result.removals) {
-		const parsed = splitItem(remove.id);
-		if (parsed?.[0] !== item.kind) continue;
-		if (remove.setting === "skills.ignoredSkills" ? new Bun.Glob(remove.value).match(item.name) : parsed[1] === item.name) {
-			const reason = remove.sphere ? `Closed by list ${remove.list}`
-				: remove.setting === "skills.ignoredSkills"
-					? `${remove.value} closes this skill; a restricted glob needs an allow of the same glob`
-					: `Restricted list ${remove.list}`;
-			return { ...item, state: "closed", list: remove.list, reason };
-		}
-	}
 	if (item.disabled) return { ...item, state: "closed", reason: "Off in its source file" };
+	const remove = result.removals.find(entry => startupRemovalApplies(entry, item.kind, item.name));
+	if (remove) {
+		return { ...item, state: "closed", list: remove.list,
+			reason: remove.sphere ? `Closed by list ${remove.list}` : `Restricted list ${remove.list} closes ${remove.id}`,
+			policyClose: { reason: remove.sphere ? "deny" : "restricted", member: remove.id } };
+	}
 	if (result.disabled.includes(`${item.kind}:${item.name}`) || item.kind === "agent" && result.disabledAgents.includes(item.name)
-		|| item.kind === "skill" && result.ignoredSkills.some(glob => new Bun.Glob(glob).match(item.name))) {
+		|| item.kind === "skill" && result.ignoredSkills.some(glob => skillMatches(glob, item.name))) {
 		return { ...item, state: "closed", reason: "Disabled in omp settings" };
 	}
 	const other = result.active.find(candidate => candidate.kind === item.kind && candidate.name === item.name);

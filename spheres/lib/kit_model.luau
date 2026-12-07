@@ -26,6 +26,9 @@ function Model.cell(item, column)
 		return { label = if column.reason and column.reason:find("Varies by project", 1, true) then "Varies by project" else "Unknown",
 			reason = column.reason, tone = "unknown" }
 	end
+	if column.stale and not column.cells[tostring(item.index)] then
+		return { label = "Unknown", reason = "Check reach after the source changed", tone = "unknown" }
+	end
 	return column.cells[tostring(item.index)] or CLOSED
 end
 
@@ -38,14 +41,16 @@ local function display(item, raw)
 			tone = if namespaced then "namespace" else "open", tokens = raw.tokens, received = true, fault = namespaced }
 	end
 	if raw.list then
-		local glob = reason and reason:match("^(.-) closes this skill; a restricted glob needs an allow of the same glob$")
-		if glob then
-			return { label = "Not allowed", reason = "Restricted list " .. raw.list .. " closes " .. glob .. ". Only an allow of the same glob opens it.", tone = "restricted", list = raw.list }
+		local close = raw.policyClose
+		local member = close and close.member
+		local pattern = member and member ~= item.kind .. ":" .. item.name
+		if close and close.reason == "restricted" then
+			local scope = if pattern then " Only an allow of the same pattern opens it." else " The sphere needs an allow."
+			return { label = "Not allowed", reason = "Restricted list " .. raw.list .. " closes " .. member .. "." .. scope, tone = "restricted", list = raw.list, manual = true }
 		end
-		if reason == "Restricted list " .. raw.list then
-			return { label = "Not allowed", reason = reason .. " closes this item. The sphere needs an allow.", tone = "restricted", list = raw.list }
-		end
-		return { label = "Denied", reason = "List " .. raw.list .. " denies every attached item of this kind with the name " .. item.name .. ".", tone = "deny", list = raw.list }
+		local detail = if pattern then "List " .. raw.list .. " denies every skill that matches " .. member .. "."
+			else "List " .. raw.list .. " denies every attached item of this kind with the name " .. item.name .. "."
+		return { label = "Denied", reason = detail, tone = "deny", list = raw.list, manual = pattern }
 	end
 	if item.disabled or reason == "Off in its source file" then
 		return { label = "Off in file", reason = "The source file turns this item off", tone = "off", fault = true }
@@ -71,6 +76,7 @@ end
 function Model.load(raw)
 	local model = { home = raw.home, sdk = raw.sdk, columns = raw.columns, notices = raw.notices, items = raw.items,
 		bundles = {}, kinds = {}, by_key = {}, by_name = {}, notices_by_path = {} }
+	model.policy_path, model.reach_stale = raw.policyFile, raw.reachStale
 	local by_path = {}
 	for _, notice in raw.notices do
 		if notice.path then model.notices_by_path[notice.path] = notice.message end
@@ -110,12 +116,14 @@ function Model.load(raw)
 	end)
 	for i, col in model.columns do
 		col.index, col.count, col.tokens, col.mcp = i, 0, 0, 0
+		col.checked = col.checked or col.estimated
 		col.bundles_by_path, col.summary, col.deny_lists = {}, {}, {}
 		for _, path in col.bundles or {} do col.bundles_by_path[Model.short(path, raw.home)] = true end
 		local own = col.project and (col.project:gsub("/+$", "") .. "/.agents")
 		col.own = own and by_path[own]
 		if col.own and col.own.exists == false then col.own = nil end
-		for index, raw_cell in col.cells do
+		col.raw_cells, col.cells = col.cells, {}
+		for index, raw_cell in col.raw_cells do
 			local item = model.items[tonumber(index)]
 			local cell = display(item, raw_cell)
 			col.cells[index] = cell

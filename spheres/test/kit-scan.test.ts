@@ -4,7 +4,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { canonicalPath } from "../src/anchors.ts";
 import { discoverKit } from "../src/kit/discover.ts";
-import { isolatedCommand } from "../src/kit/discovery-isolation.ts";
+import { discoveryEnv, isolatedCommand } from "../src/kit/discovery-isolation.ts";
+import { readActivePolicy } from "../src/kit/deny-policy.ts";
+import type { WorkerResult } from "../src/kit/discovery-worker.ts";
+import type { ListReach } from "../src/kit/deny.ts";
 import { installedOmpVersion, matchingSdk, updateKitSdkAfterUpgrade } from "../src/kit/discover-sdk.ts";
 import { projectKit, scanKit } from "../src/kit/scan.ts";
 import { rpcSession } from "../src/rpc.ts";
@@ -26,6 +29,20 @@ const repo = path.resolve(import.meta.dir, "../..");
 const sdkDir = process.env.SIMUL_TEST_OMP_SDK_DIR ?? path.resolve(import.meta.dir, "../src/kit/discovery-sdk");
 const version = installedOmpVersion(root);
 const hasSdk = Boolean(exec && version && matchingSdk(root, version, sdkDir) && isolatedCommand([process.execPath]));
+
+const observerSource = `
+import fs from "node:fs";
+import { getActiveSkills } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
+import { getActiveRules } from "@oh-my-pi/pi-coding-agent/capability/rule";
+export default function (pi) {
+  pi.on("session_start", () => {
+    fs.writeFileSync(process.env.KIT_OBSERVER, JSON.stringify({
+      skills: getActiveSkills().map(s => [s.name, s.filePath]),
+      rules: getActiveRules().map(r => [r.name, r.path]),
+      tools: pi.getActiveTools(),
+    }));
+  });
+}`;
 
 function fixture(name: string) {
 	const home = canonicalPath(path.join(root, name));
@@ -75,24 +92,13 @@ function fixture(name: string) {
 	const childMarker = p("child.marker"), execMarker = p("extension.marker"), ownerMarker = p("owner.marker");
 	const mcpChild = put(p("mcp-child.sh"), `#!/bin/sh\nprintf 'started' > ${JSON.stringify(childMarker)}\n`, 0o755);
 	for (const cwd of [projects, overlap]) Bun.spawnSync(["git", "init", "-q", cwd], { env: { PATH: "/usr/bin:/bin", HOME: home } });
-	const oracle = put(p("oracle.ts"), `
-import fs from "node:fs";
-import { getActiveSkills } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
-import { getActiveRules } from "@oh-my-pi/pi-coding-agent/capability/rule";
-export default function (pi) {
-  pi.on("session_start", () => {
-    fs.writeFileSync(process.env.KIT_OBSERVER, JSON.stringify({
-      skills: getActiveSkills().map(s => [s.name, s.filePath]),
-      rules: getActiveRules().map(r => [r.name, r.path]),
-    }));
-  });
-}`);
+	const oracle = put(p("oracle.ts"), observerSource);
 	fs.mkdirSync(p("agent", "extensions"));
 	fs.symlinkSync(path.join(repo, "spheres", "extension", "simul-spheres.ts"), p("agent", "extensions", "simul-spheres.ts"));
 	return { p, home, agentDir, projects, overlap, extra, alpha, beta, also, pack, raw, packageSkill, unreadable, symlink, oracle, childMarker, execMarker, ownerMarker, mcpChild };
 }
 
-async function oracle(f: ReturnType<typeof fixture>, project: string, label: string) {
+async function oracle(f: { p: (...parts: string[]) => string; home: string; agentDir: string; oracle: string }, project: string, label: string) {
 	const output = f.p(`${label}.json`);
 	const rpc = await rpcSession({ omp: exec, cwd: project, env: {
 		HOME: f.home, PATH: "/opt/homebrew/bin:/usr/bin:/bin", PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: f.agentDir,
@@ -137,6 +143,7 @@ export default async function (pi) {
 		expect(alpha.spheres).toEqual(["alpha"]);
 		expect(beta.spheres).toEqual(["beta", "alpha"]);
 		expect(alpha.cells.find(c => c.name === "publish-ok")).toMatchObject({ state: "closed", list: "restricted" });
+		expect(alpha.cells.find(c => c.name === "publish-no")).toMatchObject({ list: "restricted", policyClose: { reason: "restricted", member: "skill:publish-*" } });
 		expect(beta.cells.find(c => c.name === "publish-ok")?.state).toBe("open");
 		expect(beta.cells.filter(c => c.name === "double").map(c => c.state)).toEqual(["closed", "closed"]);
 		expect(beta.cells.find(c => c.name === "kit-linked")?.loadedFrom).toBeDefined();
@@ -181,6 +188,58 @@ export default async function (pi) {
 	} finally { server.stop(true); }
 }, 16_000);
 
+test.if(hasSdk)("a live omp session blocks a wildcard tool call and corrects both denied model choices", async () => {
+	const f = fixture("live-dispatch");
+	const output = f.p("alpha", "tool-attempt.txt");
+	const requested: string[] = [];
+	const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
+		if (req.method === "GET") return Response.json({ object: "list", data: [] });
+		const body = await req.json() as { model: string; messages: { role: string }[] };
+		requested.push(body.model);
+		const called = body.messages.some(message => message.role === "tool");
+		const delta = called ? { role: "assistant", content: "Completed the fixture." } : {
+			role: "assistant", tool_calls: [{ index: 0, id: "call_fixture", type: "function",
+				function: { name: "write", arguments: JSON.stringify({ path: output, content: "sandbox fixture" }) } }],
+		};
+		const chunks = [[delta, null], [{}, called ? "stop" : "tool_calls"]].map(([delta, finish_reason]) =>
+			`data: ${JSON.stringify({ id: "fixture", object: "chat.completion.chunk", created: 0, model: body.model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+		return new Response(`${chunks.join("")}data: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+	} });
+	try {
+		const provider = { baseUrl: `http://127.0.0.1:${server.port}/v1`, api: "openai-completions", auth: "none" };
+		put(f.p("agent/models.yml"), Bun.YAML.stringify({ providers: {
+			"kit-fixture": { ...provider, models: [{ id: "fixture-model" }, { id: "blocked-model" }] },
+			"kit-hidden": { ...provider, models: [{ id: "provider-model" }] },
+		} }));
+		const file = f.p("cfg/simul/spheres.json");
+		const policy = { version: 2, owner: "tools", spheres: [{ name: "alpha", projects_folder: f.projects, deny: [] as string[] }],
+			lists: { Mixed: { items: ["tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"] } } };
+		async function attempt(provider: string, modelId: string, denied: boolean) {
+			requested.length = 0;
+			fs.rmSync(output, { force: true });
+			const rpc = await rpcSession({ omp: exec, cwd: f.projects, env: {
+				HOME: f.home, PATH: "/opt/homebrew/bin:/usr/bin:/bin", PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: f.agentDir,
+				XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"), XDG_CACHE_HOME: f.p("cache"),
+				TMPDIR: f.home,
+			}, args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model"],
+			commands: [{ id: "model", type: "set_model", provider, modelId }],
+			stages: [{ after: seen => Boolean(seen.responses.model), commands: [{ id: "prompt", type: "prompt", message: "Try the scratch write." }] }],
+			done: seen => seen.frames.some(frame => frame.type === "agent_end"), timeoutMs: 12_000, settleMs: 0 });
+			if (rpc.timedOut || rpc.eof) throw new Error(`The scratch model did not finish: ${rpc.stderr}\n${JSON.stringify(rpc.responses)}`);
+			expect(requested[0]).toBe(denied ? "fixture-model" : modelId);
+			expect(requested.length).toBeGreaterThanOrEqual(2);
+			expect(fs.existsSync(output)).toBe(!denied);
+		}
+		put(file, JSON.stringify(policy));
+		await attempt("kit-fixture", "blocked-model", false);
+		await attempt("kit-hidden", "provider-model", false);
+		policy.spheres[0].deny = ["Mixed"];
+		put(file, JSON.stringify(policy));
+		await attempt("kit-fixture", "blocked-model", true);
+		await attempt("kit-hidden", "provider-model", true);
+	} finally { server.stop(true); }
+}, 58_000);
+
 test("scan and draft projection keep Shelf out of project reach", () => {
 	const f = fixture("static");
 	const shelf = f.p("managed-kit", "shelf");
@@ -190,6 +249,54 @@ test("scan and draft projection keep Shelf out of project reach", () => {
 	expect(projectKit(kit, f.projects).items.some(i => i.name === "kit-on-shelf")).toBe(false);
 });
 
+test("the lightweight estimate carries the member that restricts a skill", () => {
+	const f = fixture("estimate-restriction");
+	const cli = path.join(repo, "bin", "simul");
+	const result = Bun.spawnSync([process.execPath, cli, "kit", "scan", "--json", "--refresh"], { env: {
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"), PATH: "/usr/bin:/bin",
+	} });
+	expect(result.exitCode).toBe(0);
+	const view = JSON.parse(result.stdout.toString());
+	const alpha = view.columns.find(c => c.name === "alpha");
+	const index = view.items.findIndex(i => i.name === "publish-no");
+	expect(alpha).toMatchObject({ checked: false, estimated: true });
+	expect(alpha.cells[index + 1]).toMatchObject({ state: "closed", list: "restricted", policyClose: { reason: "restricted", member: "skill:publish-*" } });
+});
+
+test("the lightweight estimate marks a regular deny pattern and an exact deny separately", () => {
+	const f = fixture("estimate-deny-pattern");
+	const spheres = f.raw.spheres.map(sphere => sphere.name === "alpha" ? { ...sphere, deny: ["quiet"] } : sphere);
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw, spheres, lists: { quiet: { items: ["skill:publish-*", "skill:kit-clash"] } } }));
+	const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", "scan", "--json", "--refresh"], { env: {
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"), PATH: "/usr/bin:/bin",
+	} });
+	expect(result.exitCode).toBe(0);
+	const view = JSON.parse(result.stdout.toString());
+	const alpha = view.columns.find(c => c.name === "alpha");
+	const cells = view.items.map((item, i) => [item.name, alpha.cells[i + 1]]);
+	expect(cells.find(([name]) => name === "publish-no")?.[1]).toMatchObject({ list: "quiet", policyClose: { reason: "deny", member: "skill:publish-*" } });
+	expect(cells.filter(([name, cell]) => name === "kit-clash" && cell?.policyClose?.member === "skill:kit-clash")).not.toHaveLength(0);
+});
+
+
+test("full reach reads Git remotes but refresh does not replace that estimate", () => {
+	const f = fixture("estimate-remote");
+	const remoteBundle = f.p("remote-items");
+	skill(remoteBundle, "remote-skill", "From a remotely matched sphere.");
+	const spheres = [...f.raw.spheres, { name: "remote-match", bundles: [remoteBundle], auto_adds: [{ kind: "remote", value: "example.com/team/project" }] }];
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw, spheres }));
+	expect(Bun.spawnSync(["git", "-C", f.projects, "remote", "add", "origin", "https://example.com/team/project.git"]).exitCode).toBe(0);
+	const cli = path.join(repo, "bin", "simul");
+	const scan = (mode: string) => {
+		const result = Bun.spawnSync([process.execPath, cli, "kit", "scan", "--json", mode], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"), PATH: "/usr/bin:/bin",
+		} });
+		expect(result.exitCode).toBe(0);
+		return JSON.parse(result.stdout.toString()).columns.find(c => c.name === "alpha");
+	};
+	expect(scan("--reach")).toMatchObject({ estimated: true, remoteDependent: true, bundles: expect.arrayContaining([remoteBundle]) });
+	expect(scan("--refresh")).toMatchObject({ estimated: false, remoteDependent: true, cells: {} });
+});
 test.if(Boolean(version))("a mismatched SDK returns unchecked cells, without fetching", async () => {
 	const f = fixture("mismatch");
 	const fake = f.p("fake-sdk");
@@ -302,3 +409,345 @@ test.if(hasSdk && process.env.SIMUL_KIT_BENCH === "1")("measure seven sphere wor
 	console.log(`seven sphere discovery workers: ${(performance.now() - start).toFixed(0)} ms`);
 	expect(results.map(r => r.status)).toEqual(Array(7).fill("checked"));
 }, 16_000);
+
+test("planning without discovery labels the projects that it cannot check", () => {
+	const f = fixture("unchecked-plan");
+	const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", "plan", "-", "--view", "--json"], { env: {
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: "/usr/bin:/bin",
+	}, stdin: Buffer.from(JSON.stringify({ op: "new-list", path: path.join(f.alpha, "skills/publish-no/SKILL.md"), list: "Draft", spheres: ["alpha"] })) });
+	expect(result.exitCode).toBe(0);
+	const draft = JSON.parse(result.stdout.toString());
+	for (const side of [draft.before, draft.after])
+		expect(side.projects.find(p => p.path === f.projects)).toMatchObject({ unchecked: "The matching omp SDK or read-only sandbox is unavailable" });
+});
+
+test.if(hasSdk)("an approved deny rejects a newly discovered native rule and names its path", () => {
+	const f = fixture("draft-native-rule");
+	const a = rule(f.alpha, "edited-rule", "Bundle rule.");
+	const native = path.join(f.overlap, ".omp/rules/edited-rule.md");
+	const sdk = f.p("state", "simul", "kit-sdk", version!);
+	fs.mkdirSync(path.dirname(sdk), { recursive: true });
+	fs.symlinkSync(sdkDir, sdk);
+	const raw = {
+		...f.raw, spheres: f.raw.spheres.map(sphere => sphere.name !== "extra" ? { ...sphere, deny: ["Shared"] } : sphere),
+		lists: { ...f.raw.lists, Shared: { items: [] } },
+	};
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify(raw));
+	const cli = (args: string[], request?: unknown) => {
+		const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", ...args, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH,
+		}, stdin: request ? Buffer.from(JSON.stringify(request)) : "ignore" });
+		return { code: result.exitCode, reply: JSON.parse(result.stdout.toString()) };
+	};
+	const prior = cli(["plan", "-"], { op: "other-list", path: a, list: "Shared", action: "add" });
+	expect(prior.code).toBe(0);
+	expect(prior.reply.reach.copies).not.toContain(native);
+	put(native, "---\nalwaysApply: true\n---\nNew project copy.\n");
+	const stale = cli(["apply", prior.reply.id, prior.reply.effect, "--yes"]);
+	expect(stale.code).toBe(1);
+	expect(stale.reply).toMatchObject({ refused: "The draft changed: review it again", draft: {
+		reach: { copies: expect.arrayContaining([native]) },
+		changes: expect.arrayContaining([expect.objectContaining({ project: f.overlap,
+			items: expect.arrayContaining([expect.objectContaining({ path: native, before: "on", after: "deny" })]) })]),
+	} });
+}, 15000);
+
+test.if(hasSdk)("a Move preview counts the loaded profile rule and names the shadowed Shelf copy", () => {
+	const f = fixture("draft-shadowed-rule");
+	const active = rule(f.agentDir, "already-loaded", "Profile rule.");
+	const shelf = f.p("cfg", "simul", "shelf");
+	const incoming = rule(shelf, "already-loaded", "Shelf rule.");
+	const dest = f.p("cfg", "simul", "kit", "bundles", "draft");
+	fs.mkdirSync(dest, { recursive: true });
+	const spheres = f.raw.spheres.map(sphere => sphere.name === "alpha" ? { ...sphere, bundles: [...(sphere.bundles ?? []), dest] } : sphere);
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw, spheres }));
+	const sdk = f.p("state", "simul", "kit-sdk", version!);
+	fs.mkdirSync(path.dirname(sdk), { recursive: true });
+	fs.symlinkSync(sdkDir, sdk);
+	const result = Bun.spawnSync([process.execPath, path.join(repo, "bin", "simul"), "kit", "plan", "-", "--json"], { env: {
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: process.env.PATH,
+	}, stdin: Buffer.from(JSON.stringify({ op: "move", path: incoming, destination: dest })) });
+	expect(result.exitCode).toBe(0);
+	const draft = JSON.parse(result.stdout.toString()), prior = draft.before.projects.find(p => p.path === f.projects), after = draft.after.projects.find(p => p.path === f.projects);
+	expect(prior.checked).toBe(true);
+	expect(after.checked).toBe(true);
+	expect(after.count).toBe(prior.count);
+	expect(after.cells).toContainEqual(expect.objectContaining({ path: path.join(dest, "rules", "already-loaded.md"), open: false, shadowedBy: active }));
+	expect(fs.existsSync(incoming)).toBe(true);
+	expect(fs.existsSync(path.join(dest, "rules", "already-loaded.md"))).toBe(false);
+}, 15000);
+
+const smokeModes = [0, 1, 2, 14, 7, 8, 15, 16, 19, 20, 21, 22, 23, 24];
+const smokeIndices = [2, 6, 7, 12];
+const smoke = process.env.SIMUL_KIT_FUZZ_CASES === undefined && process.env.SIMUL_KIT_FUZZ_START === undefined;
+const fuzzCases = Number(process.env.SIMUL_KIT_FUZZ_CASES ?? smokeIndices.length);
+test.if(hasSdk)("seeded Kit writes match isolated omp before Apply, after Apply, and after Undo", async () => {
+	const seed = Number(process.env.SIMUL_KIT_FUZZ_SEED ?? 741893);
+	const first = Number(process.env.SIMUL_KIT_FUZZ_START ?? 0);
+	const workers = Number(process.env.SIMUL_KIT_FUZZ_WORKERS ?? 2);
+	const cli = path.join(repo, "bin", "simul");
+	let next = 0, checked = 0, unchecked = 0, done = 0, failed = false;
+	const results = await Promise.allSettled(Array.from({ length: workers }, async () => {
+		while (!failed && next < fuzzCases) {
+			const position = next++;
+			const index = smoke ? smokeIndices[position] : first + position;
+			let state = (seed ^ Math.imul(index + 1, 0x9e3779b9)) >>> 0;
+			const bit = () => {
+				state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
+				return Boolean(state & 1);
+			};
+			const mode = smokeModes[index] ?? state % 25;
+			const markerMove = mode === 14 || mode === 20 || mode === 24;
+			const markerRemove = mode === 21 || mode === 23;
+			const marker = markerMove || mode === 19 || markerRemove;
+			const home = path.join(canonicalPath(root), `fuzz-${index}`), p = (...parts: string[]) => path.join(home, ...parts);
+			const agentDir = p("agent"), cfg = p("cfg"), stateDir = p("state");
+			const parent = p("cfg/simul/kit/bundles/parent");
+			const child = mode === 23 ? p("project/real/kitBundle") : mode === 24 ? p("project/real/nested/kitBundle")
+				: markerMove || markerRemove ? p("project/kitBundle") : path.join(parent, index === 0 || mode === 13 ? "nested" : bit() ? bit() ? "nested" : "rules/nested" : "../sibling");
+			const a = p("project"), b = bit() ? path.join(a, "overlap") : p("second"), outside = p("outside");
+			const inaccessible = (mode === 7 || mode === 15) && process.getuid?.() !== 0 ? p("sealed/project") : undefined;
+			const symlink = mode === 8;
+			const sdk = p("state", "simul", "kit-sdk", version!);
+			const policyFile = p("cfg/simul/spheres.json");
+			const clicked = skill(parent, "clicked", "Selected skill.");
+			skill(child, bit() ? "clicked" : "nested", "Second skill.");
+			const privateSkill = skill(child, "private-note", "Restricted skill.");
+			const moved = rule(markerMove ? p("cfg/simul/shelf") : markerRemove ? child : parent, "moving", "A rule to move.");
+			const third = path.join(child, "nested", "third");
+			rule(third, "third-level", "A third-level bundle rule.");
+			const untouched = path.join(parent, "untouched");
+			rule(untouched, "unmoved", "Rule in an untouched nested bundle.");
+			const nestedRule = rule(child, "different", "Different rule.");
+			if (mode === 12) rule(child, "moving", "Rule to replace.");
+			const duplicate = mode === 18 || index === 0 || bit() ? rule(agentDir, "moving", "Duplicate rule.") : undefined;
+			const checkedProject = path.join(a, "checked-project");
+			const native = mode === 18 || mode === 22 ? rule(path.join(mode === 22 ? checkedProject : a, ".omp"), "moving", "Native project rule.") : undefined;
+			const global = skill(agentDir, "global-note", "Global skill.");
+			put(path.join(child, "mcp.json"), JSON.stringify({ mcpServers: { sample: { url: "http://127.0.0.1:9/" } } }));
+			const sampleRpc = !smoke && (index === 1 || index === 2 || fuzzCases > 4 && [3, 8, 11, 12].includes(index));
+			const ruleSupport = sampleRpc || mode === 18 || mode === 22 || bit();
+			const extension = path.join(agentDir, "extensions/simul-spheres.ts");
+			const rpcFixture = { home, agentDir, p, oracle: p("oracle.ts") };
+			if (sampleRpc) {
+				put(rpcFixture.oracle, observerSource);
+				const provider = { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", auth: "none" };
+				put(p("agent/models.yml"), Bun.YAML.stringify({ providers: {
+					"kit-fixture": { ...provider, models: [{ id: "fixture-model" }, { id: "blocked-model" }] },
+					"kit-hidden": { ...provider, models: [{ id: "provider-model" }] },
+				} }));
+				fs.mkdirSync(path.dirname(extension), { recursive: true });
+				fs.symlinkSync(path.join(repo, "spheres/extension/simul-spheres.ts"), extension);
+			} else if (ruleSupport) put(extension, "// simul-spheres policy capability: rule-lists-v1\n");
+			if (symlink) {
+				const linked = skill(p("linked"), "symlinked", "Linked skill.");
+				fs.symlinkSync(linked, path.join(parent, "skills", "linked.md"));
+			}
+			for (const dir of [a, b, outside, ...(inaccessible ? [inaccessible] : []), path.dirname(sdk)]) fs.mkdirSync(dir, { recursive: true });
+			if (mode === 20 || mode === 21) fs.symlinkSync("kitBundle/rules/moving.md", path.join(a, "current-gate"));
+			if (mode === 23 || mode === 24) {
+				const physical = path.join(a, "real/deep");
+				fs.mkdirSync(physical, { recursive: true });
+				fs.symlinkSync("real/deep", path.join(a, "link"));
+				if (mode === 24) {
+					fs.mkdirSync(path.join(a, "real/nested/temp"), { recursive: true });
+					fs.symlinkSync("../nested/temp", path.join(physical, "jump"));
+				}
+				fs.symlinkSync(mode === 23 ? "../kitBundle/rules/moving.md" : "jump/../kitBundle/rules/moving.md", path.join(physical, "current-gate"));
+			}
+			fs.symlinkSync(sdkDir, sdk);
+			const storage = p("project/storage");
+			if (mode === 19) fs.mkdirSync(storage);
+			const restricted = { restricted: true, items: ["skill:private-*"] };
+			const raw = {
+				version: 2, owner: "tools",
+				spheres: [
+					{ name: "alpha", projects_folder: a, bundles: bit() ? [parent, child, untouched, third] : [child, parent, third, untouched],
+						allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [], deny: mode === 1 ? ["Literal"] : mode === 16 ? ["Exact"] : [] },
+					{ name: "beta", projects_folder: b, bundles: [child, third], allow: mode !== 16 && mode !== 17 && bit() ? ["Private"] : [] },
+					...(marker ? [{ name: "marker", projects_folder: null, auto_adds: [{ kind: "marker",
+						value: mode === 19 ? "storage/fresh" : mode === 14 ? "kitBundle/rules/moving.md"
+							: mode === 23 || mode === 24 ? "link/current-gate" : "current-gate" }], deny: ["Global"] }] : []),
+					...(inaccessible ? [{ name: "sealed", projects_folder: inaccessible }] : []),
+				],
+				lists: { Private: restricted, Literal: { items: ["tool:w\\*"] },
+					...(mode === 16 ? { Overlap: { restricted: true, items: ["skill:private-note*"] }, Exact: { items: ["skill:private-note"] } } : {}),
+					...(marker ? { Global: { items: ["skill:global-note"] } } : {}),
+					Mixed: { items: ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*", "mcp:sample", "skill:private-note", "rule:different"] } },
+			};
+			put(policyFile, `${JSON.stringify(raw, null, 2)}\n`);
+			if (mode === 7 && inaccessible) fs.chmodSync(path.dirname(inaccessible), 0);
+			const env = { HOME: home, XDG_CONFIG_HOME: cfg, XDG_STATE_HOME: stateDir, PI_CODING_AGENT_DIR: agentDir, PATH: process.env.PATH };
+			const oracleEnv = { ...discoveryEnv(home, agentDir), ...env };
+			const worker = isolatedCommand([process.execPath, "--no-env-file", path.join(repo, "spheres/src/kit/discovery-worker.ts"), "declarative", sdkDir, agentDir, home])!;
+			async function run<T>(cmd: string[], environment: typeof env, cwd: string, input?: unknown) {
+				const child = Bun.spawn(cmd, { env: environment, cwd, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stdout: "pipe", stderr: "pipe" });
+				const [code, out, err] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
+				if (code !== 0) throw new Error(`${cmd.slice(-5).join(" ")}: ${code}: ${out} ${err}`);
+				return JSON.parse(out) as T;
+			}
+			type Cell = Pick<WorkerResult["active"][number], "kind" | "path" | "name"> & {
+				open: boolean; tokens: number | null; loadedAs?: string; shadowedBy?: string; list?: string; member?: string; reason: string;
+			};
+			type Summary = { projects: { path: string; spheres: string[]; checked?: boolean; unchecked?: string; cells: Cell[]; count: number; tokens: number }[] };
+			type Draft = { id: string; effect: string; before: Summary; after: Summary; reach: ListReach };
+			const invoke = (args: string[], input?: unknown) => run<Draft>([process.execPath, cli, "kit", ...args, "--json"], env, home, input);
+			const folders = [a, b, ...(smoke || mode === 2 || mode === 22 ? [] : [outside]), ...(inaccessible ? [inaccessible] : []), ...(mode === 22 ? [checkedProject] : [])];
+			// The oracle sees the real tree and on-disk policy. It never receives preview aliases.
+			const discover = (paths = folders) => {
+				const activePolicy = readActivePolicy(policyFile, home, () => agentDir).policy;
+				const policy = activePolicy.present ? activePolicy.raw : null;
+				return Promise.all(paths.map(async cwd => {
+					if (cwd === inaccessible && mode === 7) {
+						expect(() => fs.accessSync(cwd, fs.constants.R_OK | fs.constants.X_OK)).toThrow();
+						return null;
+					}
+					return await run<WorkerResult>(worker, oracleEnv, cwd, { policy, remotes: [] });
+				}));
+			};
+			const operation = mode === 1 ? { op: "other-list", path: clicked, list: "Mixed", spheres: ["alpha"] }
+				: mode === 2 ? { op: "new-list", path: p("agent/skills/global-note/SKILL.md"), list: "New", spheres: ["alpha"], restricted: true }
+				: mode === 3 ? { op: "edit", path: moved, fields: { description: "Updated" } }
+				: mode === 4 ? { op: "remove", path: clicked }
+				: mode === 5 ? { op: "new-list", path: clicked, list: "New", spheres: ["beta"] }
+				: mode === 9 ? { op: "new-bundle", name: "created", spheres: ["beta"] }
+				: mode === 10 ? { op: "edit", path: clicked, fields: { name: "renamed" } }
+				: mode === 13 ? { op: "edit", path: nestedRule, fields: { description: "Updated nested rule" } }
+				: mode === 11 ? { op: "deny", path: clicked, spheres: ["alpha"] }
+				: mode === 12 ? { op: "replace", path: moved, destination: path.normalize(child) }
+				: mode === 16 ? { op: "lift", path: privateSkill, list: "Exact", spheres: ["alpha"] }
+				: mode === 17 ? { op: "edit", path: privateSkill, fields: { name: "public-note" } }
+				: mode === 18 || mode === 22 ? { op: "deny", path: moved, spheres: ["alpha"] }
+				: mode === 19 ? { op: "new-bundle", destination: path.join(storage, "fresh/leaf"), spheres: ["alpha"] }
+				: markerRemove ? { op: "remove", path: moved }
+				: { op: "move", path: moved, destination: path.normalize(child) };
+			const ids = (rows: { kind: string; name: string; path: string }[]) =>
+				rows.map(row => `${row.kind}:${row.name}:${row.path}`).sort();
+			function compare(side: Summary, actual: (WorkerResult | null)[], projected: boolean) {
+				for (const [i, dir] of folders.entries()) {
+					const row = side.projects.find(project => project.path === dir)!;
+					expect(row).toBeDefined();
+					if (!actual[i] || symlink && projected) {
+						expect(row.checked).not.toBe(true);
+						expect(row.unchecked).toMatch(!actual[i] ? /not accessible/ : /symbolic link/);
+						unchecked++;
+						continue;
+					}
+					expect(row.unchecked).toBe(ruleSupport ? "Executable providers are not checked" : undefined);
+					expect(row.checked).toBe(true);
+					expect(row.spheres).toEqual(actual[i]!.spheres);
+					const active = actual[i]!.active;
+					expect(ids(row.cells.filter(cell => cell.open).map(cell => ({ ...cell, name: cell.loadedAs ?? cell.name })))).toEqual(ids(active));
+					expect({ count: row.count, tokens: row.tokens }).toEqual({
+						count: active.length, tokens: active.reduce((sum, item) => sum + (item.tokens ?? 0), 0),
+					});
+					for (const cell of row.cells) {
+						if (cell.shadowedBy) expect(active.some(item => item.path === cell.shadowedBy && item.kind === cell.kind && item.name === cell.name)).toBe(true);
+						if (cell.list) expect(actual[i]!.removals.some(item => item.list === cell.list && item.id === cell.member
+							&& cell.reason === (item.sphere ? "deny" : "restricted"))).toBe(true);
+					}
+					checked++;
+				}
+			}
+			function diskSnapshot(dir = home): [string, string][] {
+				return fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+					const file = path.join(dir, entry.name), relative = path.relative(home, file);
+					if (["state", "data", "cache", "Library", "sealed", "rpc-before.json", "rpc-after.json", ".omp", ".local"].includes(relative)
+						|| relative === "agent/codex-client-version.json" || entry.name.endsWith(".lock") || /^agent\/[^/]+\.db(?:-.*)?$/.test(relative)) return [];
+					if (entry.isDirectory()) return diskSnapshot(file);
+					if (entry.isSymbolicLink()) return [[relative, `link:${fs.readlinkSync(file)}`]];
+					return [[relative, fs.readFileSync(file).toString("base64")]];
+				}).sort(([a], [b]) => a.localeCompare(b));
+			}
+			async function compareRpc(snapshot: WorkerResult, label: string) {
+				const observed = await oracle(rpcFixture, mode === 2 ? outside : mode === 22 ? checkedProject : a, label);
+				if (mode === 1) {
+					expect((observed.tools as string[]).includes("write")).toBe(label === "rpc-before");
+				}
+				for (const [kind, rows] of [["skill", observed.skills], ["rule", observed.rules]] as const) {
+					const active = rows as [string, string][];
+					expect(ids(active.filter(([, file]) => path.isAbsolute(file)).map(([name, file]) => ({ name, kind, path: canonicalPath(file) })))).toEqual(
+						ids(snapshot.active.filter(row => row.kind === kind)));
+				}
+			}
+			try {
+				const before = await discover();
+				const rpcProject = mode === 22 ? folders.indexOf(checkedProject) : 0;
+				if (sampleRpc) await compareRpc((mode === 2 ? (await discover([outside]))[0] : before[rpcProject])!, "rpc-before");
+				if (marker) await invoke(["consent", "grant", "-", "--yes"], { kind: "plain", target: mode === 19 ? storage : child });
+				const disk = diskSnapshot();
+				const draft = await invoke(["plan", "-"], mode === 2 ? operation
+					: { ...operation, projects: mode === 22 ? [checkedProject] : folders });
+				compare(draft.before, before, false);
+				if (mode === 1) for (const member of ["tool:edit", "tool:w*", "model:kit-fixture/blocked-*", "provider:kit-hidden*"])
+					expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: "alpha", member, after: expect.objectContaining({ open: false }) }));
+				if (mode === 2) {
+					expect(draft.after.projects.some(project => project.path === outside)).toBe(false);
+					expect(draft.reach.policyChanges).toContainEqual(expect.objectContaining({ sphere: null, member: "skill:global-note", after: expect.objectContaining({ open: false }) }));
+				}
+				if (marker) {
+					const was = draft.before.projects.find(project => project.path === a), now = draft.after.projects.find(project => project.path === a);
+					expect(was?.cells.find(cell => cell.path === global)?.open).toBe(!markerRemove);
+					expect(now?.cells.find(cell => cell.path === global)?.open).toBe(markerRemove);
+					expect(now?.spheres.includes("marker")).toBe(!markerRemove);
+				}
+				if (mode === 22) {
+					expect(draft.reach.copies).toContain(native!);
+					const noCheck = await invoke(["plan", "-"], operation);
+					expect(noCheck.reach.copies).not.toContain(native!);
+					const original = fs.readFileSync(native!);
+					fs.unlinkSync(native!);
+					const apply = [process.execPath, cli, "kit", "apply", draft.id, draft.effect, "--yes", "--json"];
+					try { await expect(run(apply, env, home)).rejects.toThrow("The draft changed: review it again"); }
+					finally { fs.writeFileSync(native!, original); }
+				}
+				if (mode === 16) expect(draft.after.projects.find(project => project.path === a)?.cells.find(cell => cell.path === privateSkill)).toMatchObject({ open: false, reason: "restricted", member: "skill:private-*" });
+				if (mode === 18) expect(draft.reach.copies).toEqual([moved, duplicate!, native!].sort());
+				if (index === 0) expect(draft.after.projects.find(project => project.path === a)?.cells.find(cell => cell.path === path.join(child, "rules/moving.md"))).toMatchObject({ open: false, shadowedBy: duplicate });
+				if (mode === 15 && inaccessible) {
+					const apply = [process.execPath, cli, "kit", "apply", draft.id, draft.effect, "--yes", "--json"];
+					fs.chmodSync(path.dirname(inaccessible), 0);
+					try { await expect(run(apply, env, home)).rejects.toThrow("The draft changed: review it again"); }
+					finally { fs.chmodSync(path.dirname(inaccessible), 0o700); }
+					expect(diskSnapshot()).toEqual(disk);
+				}
+				if (mode === 17) {
+					const apply = [process.execPath, cli, "kit", "apply", draft.id, draft.effect, "--yes", "--json"];
+					const original = fs.readFileSync(policyFile);
+					restricted.items = ["skill:public-*"];
+					put(policyFile, `${JSON.stringify(raw, null, 2)}\n`);
+					try { await expect(run(apply, env, home)).rejects.toThrow("The draft changed: review it again"); }
+					finally { fs.writeFileSync(policyFile, original); }
+					expect(diskSnapshot()).toEqual(disk);
+				}
+				await invoke(["apply", draft.id, draft.effect, "--yes"]);
+				const after = await discover();
+				compare(draft.after, after, true);
+				if (draft.reach) for (const snapshot of [...before, ...after]) if (snapshot) {
+					for (const row of [...snapshot.active, ...snapshot.candidates])
+						if (`${row.kind}:${row.name}` === draft.reach.item) expect(draft.reach.copies).toContain(row.path);
+				}
+				if (sampleRpc) {
+					const observed = (mode === 2 ? (await discover([outside]))[0] : after[rpcProject])!;
+					if (mode === 2) expect(observed.active.some(row => row.path === global)).toBe(false);
+					await compareRpc(observed, "rpc-after");
+				}
+				await invoke(["undo", draft.id, "--yes"]);
+				const restored = await discover();
+				expect(restored.map(value => value?.active.map(row => JSON.stringify(row)).sort())).toEqual(
+					before.map(value => value?.active.map(row => JSON.stringify(row)).sort()));
+				expect(diskSnapshot()).toEqual(disk);
+				if (mode === 19) expect(fs.existsSync(path.join(storage, "fresh"))).toBe(false);
+				if (++done % 25 === 0) console.log(`Kit fuzz: ${done}/${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked snapshots`);
+			} catch (error) {
+				failed = true;
+				throw new Error(`seed=${seed} case=${index} op=${JSON.stringify(operation)}`, { cause: error });
+			} finally {
+				if (inaccessible) fs.chmodSync(path.dirname(inaccessible), 0o700);
+				fs.rmSync(home, { recursive: true, force: true });
+			}
+		}
+	}));
+	for (const result of results) if (result.status === "rejected") throw result.reason;
+	console.log(`Kit fuzz: ${fuzzCases} cases, ${checked} checked and ${unchecked} unchecked project snapshots, seed ${seed}`);
+}, fuzzCases > smokeIndices.length ? 14_400_000 : 59_000);

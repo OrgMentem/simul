@@ -18,6 +18,8 @@ function Arena.select(roster, saved, frame, ask, sphere)
 		reveal = function(path, edge) frame(roster, { path }, nil, edge or "nearest") end,
 		open = function(target) roster.cx:open(target) end,
 		copy = function(text) roster.cx:copy(text) end,
+		check_write = function(done) Presence.check(tern, roster.cx.pane, done) end,
+		save = function() return pcall(function() roster.cx:save() end) end,
 		ask = ask,
 	})
 	ui.arena_kit = true

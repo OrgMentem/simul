@@ -405,7 +405,9 @@ function Lanes.render(ctx: C.ViewCtx): any
 			U.node("skeleton", { key = "placeholder", shape = "rows", rows = 5, variant = "pulse", aria = "Loading agents" }),
 		}, "loading") }, "lanes")
 	end
-	if #list.agents == 0 and #Top.background(ctx, list) == 0 and not (ctx.closed ~= nil and ctx.closed.on and #ctx.closed.all > 0) then
+	-- With no agent the closed sessions' fold line still draws in its lane.
+	if #list.agents == 0 and #Top.background(ctx, list) == 0 and not (ctx.closed ~= nil and ctx.closed.on and #ctx.closed.all > 0)
+		and not RecentClosed.has(ctx, "idle") then
 		local filtered = ctx.matched_projects ~= nil
 		return U.keep_scroll("ar-lanes is-none", { U.node("empty", {
 			key = "empty", role = "ar.native-empty", icon = if filtered then "search" else "users",

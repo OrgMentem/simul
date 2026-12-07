@@ -51,10 +51,14 @@
 .sph-group .sph-repos { margin: 7px 0 5px; }
 .sph-grid { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
 .sph-grid .sph-card { flex: 0 0 calc(33.333% - 7px); width: auto; }
-.sph-card .sph-card-head { position: relative; min-height: 46px; background: none; cursor: grab; }
-.sph-card .sph-card-head::before { display: none; }
-.sph-card .sph-card-head:hover { background: var(--sf-shade); }
-.sph-card .ar-pname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sph-card {
+	& .sph-card-head {
+		position: relative; min-height: 46px; background: none; cursor: grab;
+		&::before { display: none; }
+		&:hover { background: var(--sf-shade); }
+	}
+	& .ar-pname { flex: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
 .sph-pick { display: flex; flex: none; align-items: center; justify-content: center; width: 18px; height: 18px; box-sizing: border-box; border: 1.5px solid color-mix(in srgb, var(--t3) 50%, var(--l3)); border-radius: 50%; }
 .sph-pick .sf-icon { width: 11px; height: 11px; }
 .sph-pin .sf-icon { width: 13px; height: 13px; }
@@ -75,18 +79,22 @@
 .sph-strip { display: flex; align-items: center; flex: 1 1 0; min-width: 0; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .sph-strip > * { flex: none; }
 .sf-region.sf-region {
-	& .sph-bar .ar-btn { min-height: 34px; padding: 0 12px; }
-	& .sph-bar .ar-ibtn { width: 34px; height: 34px; }
-	& .sph-bar :is(.sph-target,.sph-undo,.sph-clear) { border: 1px solid var(--l2); background: var(--_a); }
-	& .sph-bar :is(.sph-target,.sph-undo,.sph-clear):hover { background: var(--sf-shade); }
-	& .sph-bar .sph-target:is(.is-off,.is-current) { background: var(--_a); cursor: default; }
-	& .sph-bar .sph-target.is-current { border-style: dashed; opacity: 1; color: var(--t3); }
-	& .sph-bar .sph-target:is(.is-on,.sf-drop-at) { border-color: var(--accent); background: var(--_j); color: var(--t1); box-shadow: none; opacity: 1; }
+	& .sph-bar {
+		& .ar-btn { min-height: 34px; padding: 0 12px; }
+		& .ar-ibtn { width: 34px; height: 34px; }
+		& :is(.sph-target,.sph-undo,.sph-clear) { border: 1px solid var(--l2); background: var(--_a); }
+		& :is(.sph-target,.sph-undo,.sph-clear):hover { background: var(--sf-shade); }
+		& .sph-target:is(.is-off,.is-current) { background: var(--_a); cursor: default; }
+		& .sph-target.is-current { border-style: dashed; opacity: 1; color: var(--t3); }
+		& .sph-target:is(.is-on,.sf-drop-at) { border-color: var(--accent); background: var(--_j); color: var(--t1); box-shadow: none; opacity: 1; }
+	}
 }
 .sph-app:has(.sph-card.sf-lifted) .sph-target.is-off { opacity: 1; }
-.sph-bar .sph-target .sph-orb, .sph-bar .sph-target .sf-icon { color: var(--t3); }
-.sph-bar .sph-target:is(.is-on,.sf-drop-at) .sph-orb { color: var(--sf-c-accent); }
-.sph-bar .sph-target .sf-icon, .sph-bar :is(.sph-undo,.sph-clear) .sf-icon { width: 14px; height: 14px; }
+.sph-bar {
+	& .sph-target :is(.sph-orb,.sf-icon) { color: var(--t3); }
+	& .sph-target:is(.is-on,.sf-drop-at) .sph-orb { color: var(--sf-c-accent); }
+	& :is(.sph-target,.sph-undo,.sph-clear) .sf-icon { width: 14px; height: 14px; }
+}
 /* Keep Done as text on wide panes. A phone's sheet button for many spheres
    comes from V.bar; wide, Move to… shows it.
    The region prefix beats base.css's `.ar-btn` display. */
@@ -95,46 +103,69 @@
 /* The callout spans the grid head, so a narrow pane keeps it whole. */
 .ar-grid-sort > .sph-about { position: static; }
 .sf-region .ar-grid-sort > .sph-about > .ar-info-pop { right: 0; max-width: 100%; }
-.sph-find { position: relative; display: flex; flex: 0 1 200px; align-items: center; gap: 7px; min-width: 0; height: 34px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--l2); border-radius: var(--_f); background: var(--_a); color: var(--t3); font: 13px/1 var(--sans); }
-.sph-find:not(.is-open) [data-role='sph-find-field'] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.sph-find.is-open [data-role='sph-find-field'] { flex: 1; min-width: 0; padding: 0; background: none; box-shadow: none; font: inherit; }
-.sph-find.is-open { border-color: var(--_fo); }
-.sph-find.is-open .sph-find-label { display: none; }
+.sph-find {
+	position: relative; display: flex; flex: 0 1 200px; align-items: center; gap: 7px; min-width: 0; height: 34px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--l2); border-radius: var(--_f); background: var(--_a); color: var(--t3); font: 13px/1 var(--sans);
+	&:not(.is-open) [data-role='sph-find-field'] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+	&.is-open [data-role='sph-find-field'] { flex: 1; min-width: 0; padding: 0; background: none; box-shadow: none; font: inherit; }
+	&.is-open {
+		border-color: var(--_fo);
+		& .sph-find-label { display: none; }
+	}
+}
 .sph-bar .sph-find-clear { width: 22px; height: 28px; }
 .sf-region .sph-app .sf-icon svg.ico { width: 100%; height: 100%; }
 .sph-read-only, .sph-error { display: flex; align-items: center; gap: 5px; font: 12px/1.25 var(--sans); color: var(--t2); }
 .sph-error { color: var(--sf-c-error); }
-.sph-bar > .sph-error { position: absolute; z-index: 9; left: 12px; bottom: calc(100% + 4px); max-width: calc(100% - 24px); padding: 5px 8px; background: var(--pop-bg); border-radius: var(--_b); }
-.sph-control { position: relative; }
-.sph-control > .sph-error { position: absolute; bottom: calc(100% + 6px); right: 0; width: 200px; background: var(--pop-bg); padding: 5px 8px; border-radius: var(--_b); }
-.sf-layer .is-sphere-edit .sf-ov-card { width: 480px; max-width: calc(100% - 12px); }
-.sf-layer .is-sphere-edit .ar-sheet-f { justify-content: flex-end; gap: 6px; }
-.sf-layer .ar-sheet-layer.is-sphere-edit .sf-ov-body { overflow-y: auto; }
-.sph-sheet { gap: 5px; overflow: visible; font: 13px/1.35 var(--sans); }
-.sph-sheet > .ar-keep-inner { padding: 4px 16px 14px; }
-.sph-sheet [data-role='sph-name'], .sph-sheet [data-role='sph-path'] { box-sizing: border-box; width: 100%; height: 38px; padding: 8px; border: 1px solid var(--l2); border-radius: var(--_q); background: var(--chip-bg); color: var(--t1); box-shadow: none; }
-.sph-sheet [data-role].focused { border-color: var(--_fo); }
+.sph-bar > .sph-error, .sph-control > .sph-error { position: absolute; padding: 5px 8px; background: var(--pop-bg); border-radius: var(--_b); }
+.sph-bar > .sph-error { z-index: 9; left: 12px; bottom: calc(100% + 4px); max-width: calc(100% - 24px); }
+.sph-control {
+	position: relative;
+	& > .sph-error { bottom: calc(100% + 6px); right: 0; width: 200px; }
+}
+.sf-layer {
+	& .is-sphere-edit {
+		& .sf-ov-card { width: 480px; max-width: calc(100% - 12px); }
+		& .ar-sheet-f { justify-content: flex-end; gap: 6px; }
+	}
+	& .ar-sheet-layer.is-sphere-edit .sf-ov-body { overflow-y: auto; }
+}
+.sph-sheet {
+	gap: 5px; overflow: visible; font: 13px/1.35 var(--sans);
+	& > .ar-keep-inner { padding: 4px 16px 14px; }
+	& [data-role='sph-name'], & [data-role='sph-path'] { box-sizing: border-box; width: 100%; height: 38px; padding: 8px; border: 1px solid var(--l2); border-radius: var(--_q); background: var(--chip-bg); color: var(--t1); box-shadow: none; }
+	& [data-role].focused { border-color: var(--_fo); }
+}
 .sph-sheet [data-role='sph-path'], .sph-sheet .is-path .sph-value, .sph-item-text { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .sph-label, .sph-sheet-row, .sph-choices, .sf-region.sf-region button.sph-choice-row, .sph-also-row { display: flex; align-items: center; gap: 8px; }
 .sph-label { position: relative; padding: 6px 9px 0; color: var(--t2); font-size: 12px; }
 .sph-label > :not(.sf-icon,.ar-info), .sph-sheet-row .sph-value, .sph-choice-row .sph-value { flex: 1; min-width: 0; }
-.sph-label > .ar-info { position: static; }
-.sph-label .ar-info-pop { left: 0; right: 0; width: auto; max-width: none; }
-.sph-label .ar-info:not(.is-below) .ar-info-pop { top: auto; bottom: calc(100% + 8px); --_iy: 4px; }
-.sph-label .ar-info.is-open:not(.is-below) > .ar-info-b::after { top: auto; bottom: calc(100% + 3px); transform: rotate(225deg); }
+.sph-label {
+	& > .ar-info { position: static; }
+	& .ar-info-pop { left: 0; right: 0; width: auto; max-width: none; }
+	& .ar-info:not(.is-below) .ar-info-pop { top: auto; bottom: calc(100% + 8px); --_iy: 4px; }
+	& .ar-info.is-open:not(.is-below) > .ar-info-b::after { top: auto; bottom: calc(100% + 3px); transform: rotate(225deg); }
+}
 .sph-sheet-row { min-height: 34px; padding: 0 9px; }
-.sph-also-row { justify-content: space-between; flex-wrap: wrap; padding-right: 9px; }
-.sph-also-row .sph-label { padding-top: 0; }
-.sph-also-list { flex: 1; justify-content: flex-end; min-width: 0; }
-.sph-also-list .sph-bundle-chip { min-height: 28px; gap: 5px; padding: 0 3px 0 9px; border: 1px solid var(--l2); border-radius: var(--_f); background: var(--chip-bg); }
+.sph-also-row {
+	justify-content: space-between; flex-wrap: wrap; padding-right: 9px;
+	& .sph-label { padding-top: 0; }
+}
+.sph-also-list {
+	flex: 1; justify-content: flex-end; min-width: 0;
+	& .sph-bundle-chip { min-height: 28px; gap: 5px; padding: 0 3px 0 9px; border: 1px solid var(--l2); border-radius: var(--_f); background: var(--chip-bg); }
+}
 .sf-region.sf-region .sph-also-list .ar-ibtn { width: 27px; height: 27px; }
 .sph-list :is(.sph-sheet-row,.sph-item-text), .sph-access { padding-right: 9px; }
 .sph-list .sph-sheet-row:not(:has(> .sf-icon)), .sph-list .sph-item-text, .sph-access { padding-left: 31px; }
 .sph-choices { flex: none; gap: 3px; }
-.sf-region.sf-region button.sph-choice-row { min-height: 36px; padding: 0 9px; border-radius: var(--_b); background: var(--chip-bg); color: var(--t1); text-align: left; }
-.sf-region.sf-region button.sph-choice-row:hover { background: var(--sf-shade); }
-.sf-region.sf-region button.sph-choice-row.is-current { background: none; opacity: 0.55; }
-.sf-region.sf-region button.sph-choice-row.is-current:not(:has(.sph-orb,.sf-icon)) { padding-left: 30px; }
+.sf-region.sf-region button.sph-choice-row {
+	min-height: 36px; padding: 0 9px; border-radius: var(--_b); background: var(--chip-bg); color: var(--t1); text-align: left;
+	&:hover { background: var(--sf-shade); }
+	&.is-current {
+		background: none; opacity: 0.55;
+		&:not(:has(.sph-orb,.sf-icon)) { padding-left: 30px; }
+	}
+}
 .sph-item-text { color: var(--t2); }
 .sph-item-text.is-prose { font-family: var(--sans); }
 .sph-list, .sph-access { display: flex; flex-direction: column; gap: 4px; }
@@ -172,9 +203,11 @@
 	.sf-region.sf-region .sph-bar .ar-btn, .sph-find { min-height: 44px; font-size: 14px; }
 	.sf-region.sf-region .sph-bar :is(.sph-undo,.ar-ibtn), .sph-bar.is-live .sph-find:not(.is-open) { width: 44px; height: 44px; padding: 0; justify-content: center; }
 	/* No picks: Undo, Find and Done. Picks or a draft: what to do with them. */
-	.sph-find { flex: 1 1 auto; }
-	.sph-bar.is-live .sph-find { flex: none; }
-	.sph-bar.is-live .sph-find.is-open { width: 132px; }
+	.sph-find { flex: auto; }
+	.sph-bar.is-live .sph-find {
+		flex: none;
+		&.is-open { width: 132px; }
+	}
 	.sph-bar .sph-undo .ar-btn-l, .sph-bar.is-live :is(.sph-undo,.sph-done,.sph-find-label), .sph-bar:not(.is-live) .sph-strip { display: none; }
 	.sph-done .sf-icon { display: block; }
 	.sph-strip.is-many > .sph-target:not(.sph-target-sheet,.is-on) { display: none; }
@@ -193,9 +226,11 @@
 	.sf-region.sf-region .sph-bar .ar-btn, .sph-find { min-height: 44px; font-size: 14px; }
 	.sf-region.sf-region .sph-bar :is(.sph-undo,.ar-ibtn), .sph-bar.is-live .sph-find:not(.is-open) { width: 44px; height: 44px; padding: 0; justify-content: center; }
 	/* No picks: Undo, Find and Done. Picks or a draft: what to do with them. */
-	.sph-find { flex: 1 1 auto; }
-	.sph-bar.is-live .sph-find { flex: none; }
-	.sph-bar.is-live .sph-find.is-open { width: 132px; }
+	.sph-find { flex: auto; }
+	.sph-bar.is-live .sph-find {
+		flex: none;
+		&.is-open { width: 132px; }
+	}
 	.sph-bar .sph-undo .ar-btn-l, .sph-bar.is-live :is(.sph-undo,.sph-done,.sph-find-label), .sph-bar:not(.is-live) .sph-strip { display: none; }
 	.sph-done .sf-icon { display: block; }
 	.sph-strip.is-many > .sph-target:not(.sph-target-sheet,.is-on) { display: none; }

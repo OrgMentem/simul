@@ -21,21 +21,25 @@
 /* Full strength over the carousel's fade and Spotlight's (cards.css), back
    to it on the way out (not a copy's check: it keeps its own pop). */
 .sf-region.sf-region {
-& .ar-lane .ar-card.ar-ld-lit.cs { opacity: 1; }
-& .ar-lane .ar-card.ar-ld-dim.cs { animation: ar-k 420ms ease-out both; }
+	& .ar-lane .ar-card {
+		&.ar-ld-lit.cs { opacity: 1; }
+		&.ar-ld-dim.cs { animation: ar-k 420ms ease-out both; }
+	}
 }
 /* Spotlight is the device's class (`is-spot` on the Mac, `is-spot-ph` on
    the phone; cards.css). Its parts fade back in on the way out. The root
    is `.ar-app` (twice: the region prefix's weight). */
 :where(html:not(.tn-phone)) .ar-app.ar-app.is-spot, :where(html.tn-phone) .ar-app.ar-app.is-spot-ph {
-& .ar-ld-dim:not(.ar-ld-host) > :not(.ar-copied) { animation: ar-k 420ms ease-out both; }
-/* Spotlight on the banner card (below) in the carousel: while a banner
-   holds, the card is at full strength (above) and the carousel's 0.85 moves
-   into the fade of its parts, so they match the other cards. On the way out
-   the card goes back to 0.85 (above) while its parts rise from that folded
-   fade to Spotlight's own, so the two together stay where they were. */
-& .ar-card.ar-ld-host.ar-ld-lit.cs { --_p: 0.425; }
-& .ar-card.ar-ld-host.ar-ld-lit.cs:hover { --_p: 0.7225; }
+	& .ar-ld-dim:not(.ar-ld-host) > :not(.ar-copied) { animation: ar-k 420ms ease-out both; }
+	/* Spotlight on the banner card (below) in the carousel: while a banner
+	   holds, the card is at full strength (above) and the carousel's 0.85 moves
+	   into the fade of its parts, so they match the other cards. On the way out
+	   the card goes back to 0.85 (above) while its parts rise from that folded
+	   fade to Spotlight's own, so the two together stay where they were. */
+	& .ar-card.ar-ld-host.ar-ld-lit.cs {
+		--_p: 0.425;
+		&:hover { --_p: 0.7225; }
+	}
 }
 /* Spotlight on the card that holds the banners, until they are gone: the
    banners keep full strength, and so do the card's own arrival marks when
@@ -47,19 +51,23 @@
    header stay unfaded, so their band (`--_h`, base.css) takes the
    fade in its colour. */
 :where(html:not(.tn-phone)) .is-spot, :where(html.tn-phone) .is-spot-ph {
-& .ar-ld-host:not(.is-cursor) {
-& > :not(.ar-card-main):not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-fx), & > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading), & > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-new) { opacity: var(--_p); }
-& > .ar-card-main { --_h: rgb(from var(--t1) r g b / calc(0.06 * var(--_p))); }
-}
-/* Its way out in the carousel (above): the parts rise from the folded fade
-   as the card falls to 0.85. The start is 0.425 even under the pointer:
-   Tern does not read `var()` in a keyframe (a sandbox showed the bump).
-   Not under reduced motion either: that block's `.ar-card.ar-ld-dim` is
-   weaker than the card's fade above, so the card still fades there, and
-   its parts must follow it. */
-& .ar-ld-host.ar-ld-dim.cs:not(.is-cursor) {
-& > :not(.ar-card-main):not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-fx):not(.ar-copied), & > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading), & > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-new) { animation: ar-ak 420ms ease-out both; }
-}
+	& .ar-ld-host:not(.is-cursor) {
+		& > :not(.ar-card-main):not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-fx),
+		& > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading),
+		& > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-new) { opacity: var(--_p); }
+		& > .ar-card-main { --_h: rgb(from var(--t1) r g b / calc(0.06 * var(--_p))); }
+	}
+	/* Its way out in the carousel (above): the parts rise from the folded fade
+	   as the card falls to 0.85. The start is 0.425 even under the pointer:
+	   Tern does not read `var()` in a keyframe (a sandbox showed the bump).
+	   Not under reduced motion either: that block's `.ar-card.ar-ld-dim` is
+	   weaker than the card's fade above, so the card still fades there, and
+	   its parts must follow it. */
+	& .ar-ld-host.ar-ld-dim.cs:not(.is-cursor) {
+		& > :not(.ar-card-main):not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-fx):not(.ar-copied),
+		& > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading),
+		& > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) > :not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-new) { animation: ar-ak 420ms ease-out both; }
+	}
 }
 @keyframes ar-ak { from { opacity: 0.425; } }
 @keyframes ar-k { from { opacity: 1; } }
@@ -84,20 +92,27 @@
 /* The banner: half the next card's header row (`ar-ld-host`), left for a card
    above the open one, right for one below. No taps: its hit sphere lies over it. */
 .sf-region.sf-region {
-& .ar-card.ar-ld-host .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { position: relative; }
-& .ar-ld-ban { position: absolute; top: 0; bottom: 0; z-index: 3; display: block; width: 50%; padding: 0; border: 0; background: none; text-align: left; pointer-events: none; }
+	& .ar-card.ar-ld-host .ar-card-main > :is(.ar-card-head, .ar-crew-heading) { position: relative; }
+	& .ar-ld-ban, & .ar-ld-hit { position: absolute; top: 0; bottom: 0; display: block; width: 50%; padding: 0; border: 0; background: none; }
+	& .ar-ld-ban { z-index: 3; text-align: left; pointer-events: none; }
 }
-.ar-ld-ban.is-l { left: 0; animation: ar-at 380ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
-.ar-ld-ban.is-r { right: 0; animation: ar-au 380ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
-.ar-ld-ban.is-out { animation: ar-l 360ms ease-in both; }
+.ar-ld-ban {
+	&.is-l { left: 0; animation: ar-at 380ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+	&.is-r { right: 0; animation: ar-au 380ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+	&.is-out { animation: ar-l 360ms ease-in both; }
+}
 @keyframes ar-at { 0% { opacity: 0; transform: translateX(25%); } }
 @keyframes ar-au { 0% { opacity: 0; transform: translateX(-25%); } }
-.sf-region.sf-region .ar-ld-hit { position: absolute; top: 0; bottom: 0; z-index: 4; display: block; width: 50%; padding: 0; border: 0; background: none; pointer-events: auto; }
-.ar-ld-hit.is-l { left: 0; }
-.ar-ld-hit.is-r { right: 0; }
+.sf-region.sf-region .ar-ld-hit { z-index: 4; pointer-events: auto; }
+.ar-ld-hit {
+	&.is-l { left: 0; }
+	&.is-r { right: 0; }
+}
 .ar-ld-box { position: relative; display: flex; align-items: center; gap: 7px; height: 100%; box-sizing: border-box; padding: 0 10px; background: var(--_lf); overflow: hidden; }
-.ar-ld-ban.is-l > .ar-ld-box { border-right: 2px solid var(--_l); }
-.ar-ld-ban.is-r > .ar-ld-box { border-left: 2px solid var(--_l); }
+.ar-ld-ban {
+	&.is-l > .ar-ld-box { border-right: 2px solid var(--_l); }
+	&.is-r > .ar-ld-box { border-left: 2px solid var(--_l); }
+}
 /* The split's header room follows the banner: none in a roster that hides
    its banners (`tern_banners` at fallback in a pane that is not focused,
    below). `:where()` keeps the rules' weight as before 0.173.0. */
@@ -114,78 +129,111 @@
 :where(.tn-pane.on) .sf-region[data-surface='plugin.simul.roster'] .ar-card.ar-ld-split-r .ar-card-head .ar-card-x,
 .tn-pane:not(.on) .ar-app.is-tern-fallback :is(.ar-ld-ban, .ar-ld-hit, .ar-ld-foot) { display: none; }
 /* A wide window's closed header is one line: title and reason share it. */
-.ar-ld-txt { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
-.ar-ld-t { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--t1); font: 600 13px/16px var(--sans); }
-.ar-ld-d { display: flex; flex: none; gap: 4px; overflow: hidden; white-space: nowrap; color: var(--_i, var(--_ht)); font: 500 11.5px/14px var(--sans); }
+.ar-ld-txt { display: flex; align-items: center; gap: 6px; min-width: 0; flex: auto; }
+.ar-ld-t, .ar-ld-d { overflow: hidden; white-space: nowrap; }
+.ar-ld-t { flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; color: var(--t1); font: 600 13px/16px var(--sans); }
+.ar-ld-d { display: flex; flex: none; gap: 4px; color: var(--_i, var(--_ht)); font: 500 11.5px/14px var(--sans); }
 @media (max-width: 640px) {
-	.ar-ld-txt { flex-direction: column; align-items: stretch; gap: 1px; }
-	.ar-ld-txt > .ar-ld-d { flex: 0 1 auto; }
+	.ar-ld-txt {
+		flex-direction: column; align-items: stretch; gap: 1px;
+		& > .ar-ld-d { flex: 0 1 auto; }
+	}
 }
-.ar-ld-g { display: inline-flex; align-items: center; }
-.ar-ld-g .sf-icon { width: 12px; height: 12px; }
-.ar-ld-g.is-dot { align-self: center; width: 4px; height: 4px; border-radius: 2px; background: currentColor; }
-.ar-ld-arrow { display: flex; flex: none; color: var(--_l); }
-.ar-ld-arrow .sf-icon { width: 15px; height: 15px; }
+.ar-ld-g {
+	display: inline-flex; align-items: center;
+	& .sf-icon { width: 12px; height: 12px; }
+	&.is-dot { align-self: center; width: 4px; height: 4px; border-radius: 2px; background: currentColor; }
+}
+.ar-ld-arrow {
+	display: flex; flex: none; color: var(--_l);
+	& .sf-icon { width: 15px; height: 15px; }
+}
 .ar-ld-more, .ar-ld-new { flex: none; padding: 0 6px; border-radius: 9px; background: var(--_l); color: var(--_a); font: 700 11px/17px var(--sans); }
 /* Above the open card's context line, or at the lane's foot: an edge. */
 .ar-ld-anchor { position: relative; flex: none; height: 0; z-index: 4; }
-.sf-region.sf-region .ar-ld-anchor > .ar-ld-ban, .sf-region.sf-region .ar-ld-anchor > .ar-ld-hit { top: auto; bottom: 6px; height: 44px; }
+.sf-region.sf-region .ar-ld-anchor {
+	& > .ar-ld-ban, & > .ar-ld-hit { top: auto; bottom: 6px; height: 44px; }
+}
 .ar-ld-foot { position: absolute; left: 10px; right: 22px; bottom: 10px; z-index: 8; height: 44px; pointer-events: none; }
 .ar-ld-anchor .ar-ld-box, .ar-ld-foot .ar-ld-box { border: 1.5px solid var(--_l); border-radius: 22px; }
 .ar-ld-anchor .ar-ld-time, .ar-ld-foot .ar-ld-time { left: 16px; right: 16px; bottom: 1.5px; }
 
 /* Flourishes: on the banner's mark; on the header, a badge on its corner. */
-.ar-ld-mk { position: relative; display: flex; flex: none; }
-.ar-ld-mk > .ar-hd-tile { position: relative; z-index: 1; }
+.ar-ld-mk {
+	position: relative; display: flex; flex: none;
+	& > .ar-hd-tile { position: relative; z-index: 1; }
+}
 .ar-ld-fl { position: absolute; left: 50%; top: 50%; z-index: 2; pointer-events: none; }
 .ar-ld-fx > .ar-ld-fl { left: 21px; top: 22px; transform: scale(0.8); }
-.ar-ld-disc { position: absolute; left: 0; top: -20px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; box-sizing: border-box; border: 2px solid var(--_a); border-radius: 10px; color: var(--_a); animation: ar-j 560ms cubic-bezier(0.3, 1.6, 0.5, 1) 420ms both; }
-.ar-ld-disc .sf-icon { width: 12px; height: 12px; }
-.at-go > .ar-ld-disc, .at-go > .ar-ld-ring { left: -4px; top: -18px; }
-.at-go > .ar-ld-cw { left: 6px; top: -8px; }
+.ar-ld-disc {
+	position: absolute; left: 0; top: -20px; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; box-sizing: border-box; border: 2px solid var(--_a); border-radius: 10px; color: var(--_a); animation: ar-j 560ms cubic-bezier(0.3, 1.6, 0.5, 1) 420ms both;
+	& .sf-icon { width: 12px; height: 12px; }
+}
+.at-go {
+	& > .ar-ld-disc, & > .ar-ld-ring { left: -4px; top: -18px; }
+	& > .ar-ld-cw { left: 6px; top: -8px; }
+}
 @keyframes ar-j { 0% { opacity: 0; transform: scale(0); } 60% { transform: scale(1.35); } }
 /* Fire: tongues, embers; the theme's warning colour, a core lifted toward white. */
-.ar-ld-fl.is-fire { --_lr: var(--warn); --_lc: color-mix(in srgb, var(--warn) 40%, white); }
-.ar-ld-fl.is-fire.at-go { z-index: 0; animation: ar-j 520ms ease-out 380ms both; }
-.ar-ld-fl-fire .ar-ld-box { overflow: visible; }
-.ar-ld-fl-fire .ar-ld-mk > .ar-hd-tile { border-radius: var(--_4); background: var(--_lf); }
-.ar-ld-tongue { position: absolute; left: -8px; top: -18px; width: 16px; height: 16px; border-radius: 0 50% 50% 50%; background: var(--_lr); animation: ar-am 440ms ease-in-out infinite alternate both; }
-.ar-ld-tongue.is-l, .ar-ld-tongue.is-r { width: 11px; height: 11px; background: color-mix(in srgb, var(--_lr) 72%, var(--bad)); }
-.ar-ld-tongue.is-l { left: -13.5px; top: -11.5px; animation-duration: 380ms; }
-.ar-ld-tongue.is-r { left: 2.5px; top: -12.5px; animation-duration: 500ms; }
-.ar-ld-tongue.is-core { left: -4.5px; top: -10.5px; width: 9px; height: 9px; background: var(--_lc); animation-duration: 330ms; }
+.ar-ld-fl.is-fire {
+	--_lr: var(--warn); --_lc: color-mix(in srgb, var(--warn) 40%, white);
+	&.at-go { z-index: 0; animation: ar-j 520ms ease-out 380ms both; }
+}
+.ar-ld-fl-fire {
+	& .ar-ld-box { overflow: visible; }
+	& .ar-ld-mk > .ar-hd-tile { border-radius: var(--_4); background: var(--_lf); }
+}
+.ar-ld-tongue {
+	position: absolute; left: -8px; top: -18px; width: 16px; height: 16px; border-radius: 0 50% 50% 50%; background: var(--_lr); animation: ar-am 440ms ease-in-out infinite alternate both;
+	&.is-l, &.is-r { width: 11px; height: 11px; background: color-mix(in srgb, var(--_lr) 72%, var(--bad)); }
+	&.is-l { left: -13.5px; top: -11.5px; animation-duration: 380ms; }
+	&.is-r { left: 2.5px; top: -12.5px; animation-duration: 500ms; }
+	&.is-core { left: -4.5px; top: -10.5px; width: 9px; height: 9px; background: var(--_lc); animation-duration: 330ms; }
+}
 @keyframes ar-am { 0% { opacity: 0.9; transform: translateY(0) scale(0.8, 1.25) rotate(45deg); } 100% { transform: translateY(-2px) scale(0.7, 1.5) rotate(45deg); } }
-.ar-ld-ember { position: absolute; left: -1.5px; top: -18px; width: 3px; height: 3px; border-radius: 2px; background: var(--_lc); animation: ar-al 1300ms ease-out 700ms infinite both; }
-.ar-ld-ember.is-2 { left: 4px; animation-delay: 1100ms; }
-.ar-ld-ember.is-3 { left: -7px; animation-delay: 1500ms; }
+.ar-ld-ember {
+	position: absolute; left: -1.5px; top: -18px; width: 3px; height: 3px; border-radius: 2px; background: var(--_lc); animation: ar-al 1300ms ease-out 700ms infinite both;
+	&.is-2 { left: 4px; animation-delay: 1100ms; }
+	&.is-3 { left: -7px; animation-delay: 1500ms; }
+}
 @keyframes ar-al { 0% { opacity: 0; } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(3px, -26px) scale(0.5); } }
-.ar-ld-fl.is-fire .ar-ld-disc { background: var(--warn); }
-.ar-ld-fl.is-fire .sf-icon { animation: ar-m 420ms ease-in-out 1s infinite alternate both; }
+.ar-ld-fl.is-fire {
+	& .ar-ld-disc { background: var(--warn); }
+	& .sf-icon { animation: ar-m 420ms ease-in-out 1s infinite alternate both; }
+}
 @keyframes ar-m { 100% { transform: translateY(-1px) scale(1.15, 1.22); } }
 /* Sparkle: stars twinkle; a shine crosses once. */
-.ar-ld-star { position: absolute; left: 10px; top: -10px; animation: ar-p 1700ms ease-in-out 450ms infinite both; }
-.ar-ld-star::before, .ar-ld-star::after { content: ''; position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; background: var(--_ls); transform: scale(0.42, 1.9) rotate(45deg); }
-.ar-ld-star::after { transform: scale(1.9, 0.42) rotate(45deg); }
+.ar-ld-star {
+	position: absolute; left: 10px; top: -10px; animation: ar-p 1700ms ease-in-out 450ms infinite both;
+	&::before, &::after { content: ''; position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; background: var(--_ls); transform: scale(0.42, 1.9) rotate(45deg); }
+	&::after { transform: scale(1.9, 0.42) rotate(45deg); }
+}
 @keyframes ar-p { 0% { opacity: 0; transform: scale(0) rotate(0deg); } 40% { opacity: 1; transform: scale(1.2) rotate(70deg); } 100% { opacity: 0; transform: scale(0) rotate(135deg); } }
-.ar-ld-stars { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3; pointer-events: none; }
-.ar-ld-stars > .is-1 { left: 44%; top: 5px; animation-delay: 800ms; }
-.ar-ld-stars > .is-2 { left: 68%; top: auto; bottom: 6px; animation-delay: 1250ms; }
-.ar-ld-stars > .is-3 { left: 86%; top: 12px; animation-delay: 1600ms; }
+.ar-ld-stars {
+	position: absolute; inset: 0; z-index: 3; pointer-events: none;
+	& > .is-1 { left: 44%; top: 5px; animation-delay: 800ms; }
+	& > .is-2 { left: 68%; top: auto; bottom: 6px; animation-delay: 1250ms; }
+	& > .is-3 { left: 86%; top: 12px; animation-delay: 1600ms; }
+}
 .ar-ld-shine { position: absolute; top: 0; bottom: 0; left: 0; width: 45%; background: linear-gradient(100deg, transparent, rgb(from var(--_l) r g b / 38%), transparent); opacity: 0; pointer-events: none; animation: ar-o 1100ms ease-in-out 450ms both; }
 /* Tick: a green disc pops, the tick turns in, a ring, confetti. */
-.ar-ld-fl.is-tick .ar-ld-disc { background: var(--ok); }
-.ar-ld-fl.is-tick .sf-icon { animation: ar-ai 420ms cubic-bezier(0.3, 1.8, 0.5, 1) 640ms both; }
+.ar-ld-fl.is-tick {
+	& .ar-ld-disc { background: var(--ok); }
+	& .sf-icon { animation: ar-ai 420ms cubic-bezier(0.3, 1.8, 0.5, 1) 640ms both; }
+}
 @keyframes ar-ai { 0% { opacity: 0; transform: scale(0.2) rotate(-40deg); } }
 .ar-ld-ring { position: absolute; left: 0; top: -20px; width: 20px; height: 20px; box-sizing: border-box; border: 2px solid var(--ok); border-radius: 10px; animation: ar-ap 760ms ease-out 560ms both; }
 @keyframes ar-ap { 0% { opacity: 0; transform: scale(0.7); } 10% { opacity: 0.9; } 100% { opacity: 0; transform: scale(2.6); } }
-.ar-ld-cw { position: absolute; left: 10px; top: -10px; }
-.ar-ld-cw.is-2 { transform: rotate(60deg); }
-.ar-ld-cw.is-3 { transform: rotate(120deg); }
-.ar-ld-cw.is-4 { transform: rotate(180deg); }
-.ar-ld-cw.is-5 { transform: rotate(240deg); }
-.ar-ld-cw.is-6 { transform: rotate(300deg); }
+.ar-ld-cw {
+	position: absolute; left: 10px; top: -10px;
+	&.is-2 { transform: rotate(60deg); }
+	&.is-3 { transform: rotate(120deg); }
+	&.is-4 { transform: rotate(180deg); }
+	&.is-5 { transform: rotate(240deg); }
+	&.is-6 { transform: rotate(300deg); }
+}
 .ar-ld-cd { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 2px; background: var(--ok); animation: ar-aj 680ms ease-out 600ms both; }
-.ar-ld-cw.is-2 .ar-ld-cd, .ar-ld-cw.is-4 .ar-ld-cd, .ar-ld-cw.is-6 .ar-ld-cd { background: var(--sf-c-success); }
+.ar-ld-cw:is(.is-2, .is-4, .is-6) .ar-ld-cd { background: var(--sf-c-success); }
 @keyframes ar-aj { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-24px) scale(0.5); } }
 /* Shake: a red ! pops and beats twice; the banner shakes. */
 .ar-ld-fl.is-shake .ar-ld-disc { background: var(--bad); animation: ar-ah 1100ms ease-out 420ms both; }

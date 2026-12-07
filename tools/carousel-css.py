@@ -60,6 +60,7 @@ the roll ends at the card's own static transform.
 # ar-f    ar-cs-line-b            project line roll B
 
 import sys
+from itertools import groupby
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "styles" / "carousel.css"
@@ -78,7 +79,7 @@ SCALE = ["1", "0.955", "0.91", "0.87"]
 # on inactive cards a little too much, so a user scrolling down ... will find
 # it difficult to read the headers of cards far from the active card";
 # 72/50/35 % before).
-OPACITY = ["1", "0.85", "0.85", "0.85"]
+SIDE_OPACITY = "0.85"
 PLACES = ["o0", "a1", "a2", "a3", "b1", "b2", "b3"]
 MAX_SLOTS = 8  # lib/carousel.luau Carousel.MAX_SLOTS
 # Each kind of stack and its nudge toward the open card by level (px). Cards of
@@ -88,10 +89,10 @@ MAX_SLOTS = 8  # lib/carousel.luau Carousel.MAX_SLOTS
 # with 2/5/9 (n1: 2 - 0.72 < 2; n2: 5 - 1.44 < 2 + 2 + 0.72; n3: 9 - 2.08 <
 # 2 + 5 + 1.44). A project card's lines are 1/3/6.
 STACKS = [
-    ("card", ".ar-lane", "& .ar-card", [0, 4, 10, 18]),
+    ("card", ".ar-lane", ".ar-card", [0, 4, 10, 18]),
     # Idle rows (one line each, 2 px apart).
-    ("idle", ".ar-lane.is-idle", "& .ar-card", [0, 2, 5, 9]),
-    ("line", ".ar-pbox", "& ", [0, 1, 3, 6]),
+    ("idle", ".ar-lane.is-idle", ".ar-card", [0, 2, 5, 9]),
+    ("line", ".ar-pbox", "", [0, 1, 3, 6]),
 ]
 # One class choice per :is() keeps the specificity of the expanded selectors
 # without repeating the full card path for every side and each layout.
@@ -105,7 +106,7 @@ IDLE_OPEN = ".ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:no
 # `:where` keeps a card child's rule at the specificity of the phone's own open
 # card rules in cards.css (0,3,0), so a side question's (`has-btw`) and a
 # reply's (`is-replying`) rules there still win.
-CHILD = ":where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 >"
+CHILD = ":where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0"
 # The header slots. A neighbour is its header alone (`head` px, its band
 # `band` with `pad` above and below the title row), 8 px from the next card;
 # the reveal keeps `sp` px above the open card (a px under the slot: with the
@@ -187,7 +188,7 @@ RULES = [
      "lib/v_lanes.luau) has no bottom padding or fade: the next header ends\n"
      "at its foot, whole. The idle lane always has its rail, so it keeps both.",
      ".ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body",
-     "padding-bottom: {foot};\nscroll-padding-bottom: {foot};\n-webkit-mask-image: {fade};\nmask-image: {fade};"),
+     "padding-bottom: {foot};\nscroll-padding-bottom: {foot};\nmask-image: {fade};"),
     ("The open card is as tall as the lane body's content box leaves between\n"
      "the header of the card before it and the header of the card after it,\n"
      "whatever it holds (plain lengths). The lane's first card starts at the\n"
@@ -214,10 +215,10 @@ RULES = [
     (None, IDLE_OPEN, "min-height: {idle-min};"),
     ("The text box (a dialog's scroller) takes what the header, the context\n"
      "line, the answer area and the cache line leave, and scrolls.",
-     f"{CHILD} *", "flex: {fixed};"),
-    (None, f"{CHILD} .ar-card-body",
+     f"{CHILD} > *", "flex: {fixed};"),
+    (None, f"{CHILD} > .ar-card-body",
      "flex: {text-flex};\nmin-height: {text-min};\nmax-height: {body-max};"),
-    (None, f"{CHILD} .ar-card-scroll",
+    (None, f"{CHILD} > .ar-card-scroll",
      "flex: {text-flex};\nmin-height: {text-min};\nmax-height: {scroll-max};"),
     ("The other cards of the open card's lane, and under the `quiet` setting\n"
      "every card of the other lanes: the header alone (36 px, 50 on the\n"
@@ -289,26 +290,29 @@ LAYOUT_PROPS = {
 }
 
 
+def layout_scope(entry):
+    _, sel, _ = entry
+    for prefix in (R, ".ar-lane", CHILD):
+        if sel.startswith((prefix + " ", prefix + ".")):
+            return prefix
+    return ""
+
+
 def layout():
     # The defaults live on the shared rules. Only changed values need copies
     # in the media blocks and in the pane-width block.
     values = {key: f"var({LAYOUT_PROPS[key]}, {value})" for key, value in WIDE_LAYOUT.items()}
-    out, nested = [], []
-    for note, sel, decls in RULES:
-        decls = decls.format(**values)
-        if sel.startswith(R + " "):
+    out = []
+    for scope, group in groupby(RULES, layout_scope):
+        rows = []
+        for note, sel, decls in group:
             if note is not None:
-                nested.append(comment(note))
-            nested.append(rule("& " + sel[len(R) + 1:], decls))
-            continue
-        if nested:
-            out.append(rule(R, "\n".join(nested)))
-            nested.clear()
-        if note is not None:
-            out.append(comment(note))
-        out.append(rule(sel, decls))
-    if nested:
-        out.append(rule(R, "\n".join(nested)))
+                rows.append(comment(note))
+            if scope:
+                sel = "&" + sel[len(scope):]
+            rows.append(rule(sel, decls.format(**values)))
+        body = "\n".join(rows)
+        out.append(rule(scope, body) if scope else body)
     return "\n".join(out)
 
 
@@ -326,7 +330,7 @@ def band_background(stacks):
         rule(f"& {SIDE_MAIN}:not(.is-row)", f"background: {'none' if stacks else tint};"),
         rule(f"& {band}", f"background: {tint if stacks else 'none'};"),
     ]
-    return rule(R, "\n".join(rules), "\t")
+    return "\n".join(rules)
 
 
 def media(query, note, body):
@@ -334,23 +338,25 @@ def media(query, note, body):
 
 
 def transform(place, nudge):
-    if place == "o0":
-        return "1", "none"
     lv = int(place[1])
     t = nudge[lv] if place[0] == "a" else -nudge[lv]
-    return OPACITY[lv], f"translateY({t}px) scale({SCALE[lv]})"
+    return f"translateY({t}px) scale({SCALE[lv]})"
 
 
 def distances():
     out = []
     for _, stack, item, nudge in STACKS:
-        levels = []
+        scope = f"& {stack} {item}" if item else f"& {stack}"
+        anchor = "&" if item else "& "
+        level = f"{anchor}:is(.cs-n1,.cs-n2,.cs-n3)"
+        visible = f"{level}.cs-above,\n{level}.cs-below"
+        levels = [rule(visible, f"opacity: {SIDE_OPACITY};")]
         for place in PLACES[1:]:
-            o, t = transform(place, nudge)
+            t = transform(place, nudge)
             side = "above" if place[0] == "a" else "below"
-            levels.append(rule(f"{item}.cs-n{place[1]}.cs-{side}", f"transform: {t};\nopacity: {o};"))
-        out.append(rule(f"{R} {stack}", "\n".join(levels)))
-    return "\n".join(out)
+            levels.append(rule(f"{anchor}.cs-n{place[1]}.cs-{side}", f"transform: {t};"))
+        out.append(rule(scope, "\n".join(levels)))
+    return rule(R, "\n".join(out))
 
 
 # The slot of a header and its gap (px): what `translate` moves a card by
@@ -368,24 +374,26 @@ ROLL_FRAMES = {
 def rolls():
     out, frames, speeds, reduced = [], [], [], []
     tags = ":is(.cs-roll-a,.cs-roll-b)"
-    places = ":is(" + ",".join(".cs-from-" + p for p in PLACES) + ")"
+    side_places = ",".join(".cs-from-" + p for p in PLACES[1:])
+    places = f":is(.cs-from-o0,{side_places})"
     for kind, stack, item, nudge in STACKS:
-        scope = f"{R} {stack}"
+        scope = f"& {stack} {item}.cs"
         group = "line" if kind == "line" else "lane"
-        animations = []
-        for place in PLACES:
-            o, t = transform(place, nudge)
-            animations.append(rule(f"{item}.cs.cs-from-{place}{tags}",
-                                   f"--_d: {o};\n--_e: {t};"))
+        animations = [
+            rule(f"&.cs-from-o0{tags}", "--_d: 1;\n--_e: none;"),
+            rule(f"&:is({side_places}){tags}", f"--_d: {SIDE_OPACITY};"),
+        ]
+        for place in PLACES[1:]:
+            animations.append(rule(f"&.cs-from-{place}{tags}", f"--_e: {transform(place, nudge)};"))
         for tag, frame in zip("ab", ROLL_FRAMES[group]):
-            animations.append(rule(f"{item}.cs{places}.cs-roll-{tag}", f"animation: {frame} {EASE};"))
+            animations.append(rule(f"&{places}.cs-roll-{tag}", f"animation: {frame} {EASE};"))
         out.append(rule(scope, "\n".join(animations)))
         # Keep the speed overrides after all roll rules, at the same specificity.
         speeds.append(rule(scope, "\n".join(
-            rule(f"{item}.cs.cs-q{q}{tags}", f"animation-duration: {ms}ms;")
+            rule(f"&.cs-q{q}{tags}", f"animation-duration: {ms}ms;")
             for q, ms in enumerate(SPEEDS[1:], 1))))
         # Match the same places and tags without listing their Cartesian product.
-        reduced.append(rule(scope, rule(f"{item}.cs{places}{tags}", "animation: none;"), "\t"))
+        reduced.append(rule(f"{R} {stack}", rule(f"& {item}.cs{places}{tags}", "animation: none;"), "\t"))
     for group in ("lane", "line"):
         # A project card's lines zoom and fade but do not travel.
         move = " translate: 0 calc(var(--j) * var(--h));" if group == "lane" else ""
@@ -398,9 +406,9 @@ def rolls():
     # no focus op lowers again, or on the stop button (user, 2026-11-09:
     # "the occasional tap opens the keyboard"). The reply area takes no taps
     # until the roll's classes go.
-    reply = [f"& .ar-reply{sub}" for sub in ("", " .sf-editor", " button", " .sf-act")]
-    no_taps = rule(f"{R} .ar-lane .ar-card.cs-n0{tags}", rule(",\n".join(reply), "pointer-events: none;"))
-    return "\n".join([*out, *frames, *speeds, no_taps,
+    reply = ",\n".join(f"& .ar-reply{sub}" for sub in ("", " .sf-editor", " button", " .sf-act"))
+    no_taps = rule(f"& .ar-lane .ar-card.cs-n0{tags}", rule(reply, "pointer-events: none;"))
+    return "\n".join([rule(R, "\n".join(out)), *frames, rule(R, "\n".join([*speeds, no_taps])),
                       "@media (prefers-reduced-motion: reduce) {\n" + "\n".join(reduced) + "\n}"])
 
 
@@ -410,15 +418,17 @@ def travel():
     open card is drawn over the cards that pass behind it."""
     # One block under the region: the same rules as `R .ar-lane …` each,
     # written once (Tern counts the styles' bytes).
-    slots = [rule("& .ar-lane .ar-card", f"--h: {SLOT['card']}px;"),
-             rule("& .ar-lane.is-idle .ar-card", f"--h: {SLOT['idle']}px;"),
-             rule("& .ar-lane .ar-card.cs", "--j: var(--jj, 0);\nposition: relative;")]
+    levels = [rule("&.cs", "--j: var(--jj, 0);\nposition: relative;")]
     for lv, z in ((0, 4), (1, 3), (2, 2), (3, 1)):
-        slots.append(rule(f"& .ar-lane .ar-card.cs-n{lv}", f"z-index: {z};"))
-    out = [rule(R, "\n".join(slots)),
-           rule(f"{R} .ar-card", "\n".join(
-               rule(f"&.cs-j{n}", f"--jj: {n - MAX_SLOTS};") for n in range(2 * MAX_SLOTS + 1)))]
-    return "\n".join(out)
+        levels.append(rule(f"&.cs-n{lv}", f"z-index: {z};"))
+    slots = [
+        rule("& .ar-lane .ar-card", f"--h: {SLOT['card']}px;"),
+        rule("& .ar-lane.is-idle .ar-card", f"--h: {SLOT['idle']}px;"),
+        rule("& .ar-lane .ar-card", "\n".join(levels)),
+        rule("& .ar-card", "\n".join(
+            rule(f"&.cs-j{n}", f"--jj: {n - MAX_SLOTS};") for n in range(2 * MAX_SLOTS + 1))),
+    ]
+    return rule(R, "\n".join(slots))
 
 
 HEAD = """/* The carousel (0.52.0; lib/carousel.luau). Written by tools/carousel-css.py:
@@ -464,9 +474,9 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
    is typed, so the reveal of the field above the phone's keyboard stays. */
 .ar-app:not(.is-replying) .ar-lane-body {{
 	scroll-snap-type: y proximity;
-}}
-.ar-app:not(.is-replying) .ar-lane-body > .ar-keep-inner > .ar-card.cs {{
-	scroll-snap-align: start;
+	& > .ar-keep-inner > .ar-card.cs {{
+		scroll-snap-align: start;
+	}}
 }}
 
 /* The room of an open working-lane card with nothing of its own below its
@@ -523,9 +533,9 @@ TICK = """/* The lane's `2 of 6` (the lane toggle's `2/6`) ticks in from the sid
 
 # The open active card's cache line (cards.css offsets it 2px under the ::after ring),
 # under the ring on this device: Spotlight is `is-spot` on the Mac, `is-spot-ph` on
-# the phone (`html.tn-phone`; cards.css). One nest, so the long selector is written once.
+# the phone (`html.tn-phone`; cards.css).
 RING = ":where(html:not(.tn-phone)) .ar-app:not(.is-spot), :where(html.tn-phone) .ar-app:not(.is-spot-ph)"
-CURSOR_CACHE = "& .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache"
+CURSOR_CACHE = ".ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache"
 
 
 def build():
@@ -544,16 +554,18 @@ def build():
               "   open card's text was cut), so every card keeps its own height and\n"
               "   contents and only the zoom and the roll play (no travel).",
               layout_values(STACK_LAYOUT)
-              + "\n" + band_background(stacks=True)
+              + "\n" + rule(R, band_background(stacks=True), "\t")
               + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: 0;", "\t")),
         media("max-width: 640px", "The phone: taller headers; no fade on the lane or the next card's head\n"
               "   (user, 2026-11-27: \"the bottom border of the next cards header is\n"
               "   blurred under the navbar\"); a snoozed card keeps an idle row's slot.",
               layout_values(PHONE_LAYOUT)
-              + "\n" + band_background(stacks=False)
-              + "\n" + rule(f"{R} .ar-lane .ar-card.cs", "--j: var(--jj, 0);", "\t")
-              + "\n" + rule(f"{R} .ar-lane .ar-card", f"--h: {PHONE['head'] + 8}px;", "\t")
-              + "\n" + rule(".ar-lane-body", "padding-bottom: 0;\nscroll-padding-bottom: 0;\n-webkit-mask-image: none;\nmask-image: none;", "\t")
+              + "\n" + rule(R, "\n".join([
+                  band_background(stacks=False),
+                  rule("& .ar-lane .ar-card.cs", "--j: var(--jj, 0);"),
+                  rule("& .ar-lane .ar-card", f"--h: {PHONE['head'] + 8}px;"),
+              ]), "\t")
+              + "\n" + rule(".ar-lane-body", "padding-bottom: 0;\nscroll-padding-bottom: 0;\nmask-image: none;", "\t")
               + "\n" + rule(".ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below)", f"height: {WIDE['head']}px;", "\t")
               + "\n" + rule(f"{R} .ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) > .ar-card-main > .ar-card-head",
                             f"height: {WIDE['band']}px;\npadding-top: {WIDE['pad']}px;\npadding-bottom: {WIDE['pad']}px;", "\t")),
@@ -562,16 +574,16 @@ def build():
               layout_values(SHORT_LAYOUT)
               + "\n" + rule(f"{OPEN}.is-open:not(.is-parked)",
                             "width: 100%;\nmax-width: 100%;\nbox-sizing: border-box;\nflex: 0 0 100%;\noverflow-y: auto;\nscrollbar-width: thin;\nscrollbar-color: var(--t3) transparent;", "\t")
-              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor", "border: 2px solid var(--accent);", "\t")
-              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor::after", "content: none;", "\t")
+              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor",
+                            "border: 2px solid var(--accent);\n&::after { content: none; }", "\t")
               + "\n" + comment("The border is the ring and covers none of the bar: no offset, or 2px of card show between them.", "\t")
-              + "\n" + rule(RING, f"{CURSOR_CACHE}, {CURSOR_CACHE} + * {{ margin-top: 0; }}", "\t")),
+              + "\n" + rule(RING, rule(f"& {CURSOR_CACHE}, & {CURSOR_CACHE} + *", "margin-top: 0;"), "\t")),
         media("max-width: 520px) and (max-height: 500px", "The portrait phone with its keyboard keeps its existing layout.",
               layout_values(KEYBOARD_LAYOUT)
               + "\n" + rule(f"{OPEN}.is-open:not(.is-parked)", "overflow-y: hidden;\nflex: none;", "\t")
-              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor", "border: 1px solid transparent;", "\t")
-              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor::after", "content: '';", "\t")
-              + "\n" + rule(RING, f"{CURSOR_CACHE} {{ margin-top: 2px; }}\n{CURSOR_CACHE} + * {{ margin-top: -2px; }}", "\t")),
+              + "\n" + rule(".ar-card.cs-n0.is-open.is-cursor",
+                            "border: 1px solid transparent;\n&::after { content: ''; }", "\t")
+              + "\n" + rule(RING, rule(f"& {CURSOR_CACHE}", "margin-top: 2px;\n& + * { margin-top: -2px; }"), "\t")),
     ]
     # The 1100 px block (the stacks) also applies to a pane that narrow in a
     # wider window (tools/pane_css.py).

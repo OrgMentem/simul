@@ -41,9 +41,9 @@
    is typed, so the reveal of the field above the phone's keyboard stays. */
 .ar-app:not(.is-replying) .ar-lane-body {
 	scroll-snap-type: y proximity;
-}
-.ar-app:not(.is-replying) .ar-lane-body > .ar-keep-inner > .ar-card.cs {
-	scroll-snap-align: start;
+	& > .ar-keep-inner > .ar-card.cs {
+		scroll-snap-align: start;
+	}
 }
 
 /* The room of an open working-lane card with nothing of its own below its
@@ -72,82 +72,78 @@
 /* Distance from the open card: scale 1/0.955/0.91/0.87, opacity
    1/0.85/0.85/0.85, nudged toward it by the stack's own table (see
    tools/carousel-css.py). */
-.sf-region.sf-region .ar-lane {
-	& .ar-card.cs-n1.cs-above {
-		transform: translateY(4px) scale(0.955);
-		opacity: 0.85;
+.sf-region.sf-region {
+	& .ar-lane .ar-card {
+		&:is(.cs-n1,.cs-n2,.cs-n3).cs-above,
+		&:is(.cs-n1,.cs-n2,.cs-n3).cs-below {
+			opacity: 0.85;
+		}
+		&.cs-n1.cs-above {
+			transform: translateY(4px) scale(0.955);
+		}
+		&.cs-n2.cs-above {
+			transform: translateY(10px) scale(0.91);
+		}
+		&.cs-n3.cs-above {
+			transform: translateY(18px) scale(0.87);
+		}
+		&.cs-n1.cs-below {
+			transform: translateY(-4px) scale(0.955);
+		}
+		&.cs-n2.cs-below {
+			transform: translateY(-10px) scale(0.91);
+		}
+		&.cs-n3.cs-below {
+			transform: translateY(-18px) scale(0.87);
+		}
 	}
-	& .ar-card.cs-n2.cs-above {
-		transform: translateY(10px) scale(0.91);
-		opacity: 0.85;
+	& .ar-lane.is-idle .ar-card {
+		&:is(.cs-n1,.cs-n2,.cs-n3).cs-above,
+		&:is(.cs-n1,.cs-n2,.cs-n3).cs-below {
+			opacity: 0.85;
+		}
+		&.cs-n1.cs-above {
+			transform: translateY(2px) scale(0.955);
+		}
+		&.cs-n2.cs-above {
+			transform: translateY(5px) scale(0.91);
+		}
+		&.cs-n3.cs-above {
+			transform: translateY(9px) scale(0.87);
+		}
+		&.cs-n1.cs-below {
+			transform: translateY(-2px) scale(0.955);
+		}
+		&.cs-n2.cs-below {
+			transform: translateY(-5px) scale(0.91);
+		}
+		&.cs-n3.cs-below {
+			transform: translateY(-9px) scale(0.87);
+		}
 	}
-	& .ar-card.cs-n3.cs-above {
-		transform: translateY(18px) scale(0.87);
-		opacity: 0.85;
-	}
-	& .ar-card.cs-n1.cs-below {
-		transform: translateY(-4px) scale(0.955);
-		opacity: 0.85;
-	}
-	& .ar-card.cs-n2.cs-below {
-		transform: translateY(-10px) scale(0.91);
-		opacity: 0.85;
-	}
-	& .ar-card.cs-n3.cs-below {
-		transform: translateY(-18px) scale(0.87);
-		opacity: 0.85;
-	}
-}
-.sf-region.sf-region .ar-lane.is-idle {
-	& .ar-card.cs-n1.cs-above {
-		transform: translateY(2px) scale(0.955);
-		opacity: 0.85;
-	}
-	& .ar-card.cs-n2.cs-above {
-		transform: translateY(5px) scale(0.91);
-		opacity: 0.85;
-	}
-	& .ar-card.cs-n3.cs-above {
-		transform: translateY(9px) scale(0.87);
-		opacity: 0.85;
-	}
-	& .ar-card.cs-n1.cs-below {
-		transform: translateY(-2px) scale(0.955);
-		opacity: 0.85;
-	}
-	& .ar-card.cs-n2.cs-below {
-		transform: translateY(-5px) scale(0.91);
-		opacity: 0.85;
-	}
-	& .ar-card.cs-n3.cs-below {
-		transform: translateY(-9px) scale(0.87);
-		opacity: 0.85;
-	}
-}
-.sf-region.sf-region .ar-pbox {
-	& .cs-n1.cs-above {
-		transform: translateY(1px) scale(0.955);
-		opacity: 0.85;
-	}
-	& .cs-n2.cs-above {
-		transform: translateY(3px) scale(0.91);
-		opacity: 0.85;
-	}
-	& .cs-n3.cs-above {
-		transform: translateY(6px) scale(0.87);
-		opacity: 0.85;
-	}
-	& .cs-n1.cs-below {
-		transform: translateY(-1px) scale(0.955);
-		opacity: 0.85;
-	}
-	& .cs-n2.cs-below {
-		transform: translateY(-3px) scale(0.91);
-		opacity: 0.85;
-	}
-	& .cs-n3.cs-below {
-		transform: translateY(-6px) scale(0.87);
-		opacity: 0.85;
+	& .ar-pbox {
+		& :is(.cs-n1,.cs-n2,.cs-n3).cs-above,
+		& :is(.cs-n1,.cs-n2,.cs-n3).cs-below {
+			opacity: 0.85;
+		}
+		& .cs-n1.cs-above {
+			transform: translateY(1px) scale(0.955);
+		}
+		& .cs-n2.cs-above {
+			transform: translateY(3px) scale(0.91);
+		}
+		& .cs-n3.cs-above {
+			transform: translateY(6px) scale(0.87);
+		}
+		& .cs-n1.cs-below {
+			transform: translateY(-1px) scale(0.955);
+		}
+		& .cs-n2.cs-below {
+			transform: translateY(-3px) scale(0.91);
+		}
+		& .cs-n3.cs-below {
+			transform: translateY(-6px) scale(0.87);
+		}
 	}
 }
 
@@ -158,112 +154,105 @@
    copy to `--j`; the two stacks between keep none, as they keep no slim
    headers), under the z order below, so the open card is over the cards
    that pass behind it. */
-.sf-region.sf-region .ar-lane {
-	& .ar-card.cs.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 1;
-		--_e: none;
+.sf-region.sf-region {
+	& .ar-lane .ar-card.cs {
+		&.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
+			--_d: 1;
+			--_e: none;
+		}
+		&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
+			--_d: 0.85;
+		}
+		&.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(4px) scale(0.955);
+		}
+		&.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(10px) scale(0.91);
+		}
+		&.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(18px) scale(0.87);
+		}
+		&.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(-4px) scale(0.955);
+		}
+		&.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(-10px) scale(0.91);
+		}
+		&.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(-18px) scale(0.87);
+		}
+		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
+			animation: ar-c 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		}
+		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
+			animation: ar-d 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		}
 	}
-	& .ar-card.cs.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(4px) scale(0.955);
+	& .ar-lane.is-idle .ar-card.cs {
+		&.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
+			--_d: 1;
+			--_e: none;
+		}
+		&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
+			--_d: 0.85;
+		}
+		&.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(2px) scale(0.955);
+		}
+		&.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(5px) scale(0.91);
+		}
+		&.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(9px) scale(0.87);
+		}
+		&.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(-2px) scale(0.955);
+		}
+		&.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(-5px) scale(0.91);
+		}
+		&.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(-9px) scale(0.87);
+		}
+		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
+			animation: ar-c 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		}
+		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
+			animation: ar-d 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		}
 	}
-	& .ar-card.cs.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(10px) scale(0.91);
-	}
-	& .ar-card.cs.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(18px) scale(0.87);
-	}
-	& .ar-card.cs.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(-4px) scale(0.955);
-	}
-	& .ar-card.cs.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(-10px) scale(0.91);
-	}
-	& .ar-card.cs.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(-18px) scale(0.87);
-	}
-	& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
-		animation: ar-c 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
-		animation: ar-d 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-}
-.sf-region.sf-region .ar-lane.is-idle {
-	& .ar-card.cs.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 1;
-		--_e: none;
-	}
-	& .ar-card.cs.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(2px) scale(0.955);
-	}
-	& .ar-card.cs.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(5px) scale(0.91);
-	}
-	& .ar-card.cs.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(9px) scale(0.87);
-	}
-	& .ar-card.cs.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(-2px) scale(0.955);
-	}
-	& .ar-card.cs.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(-5px) scale(0.91);
-	}
-	& .ar-card.cs.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(-9px) scale(0.87);
-	}
-	& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
-		animation: ar-c 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
-		animation: ar-d 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-}
-.sf-region.sf-region .ar-pbox {
-	& .cs.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 1;
-		--_e: none;
-	}
-	& .cs.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(1px) scale(0.955);
-	}
-	& .cs.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(3px) scale(0.91);
-	}
-	& .cs.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(6px) scale(0.87);
-	}
-	& .cs.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(-1px) scale(0.955);
-	}
-	& .cs.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(-3px) scale(0.91);
-	}
-	& .cs.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
-		--_d: 0.85;
-		--_e: translateY(-6px) scale(0.87);
-	}
-	& .cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
-		animation: ar-e 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-	}
-	& .cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
-		animation: ar-f 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	& .ar-pbox .cs {
+		&.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
+			--_d: 1;
+			--_e: none;
+		}
+		&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
+			--_d: 0.85;
+		}
+		&.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(1px) scale(0.955);
+		}
+		&.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(3px) scale(0.91);
+		}
+		&.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(6px) scale(0.87);
+		}
+		&.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(-1px) scale(0.955);
+		}
+		&.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(-3px) scale(0.91);
+		}
+		&.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
+			--_e: translateY(-6px) scale(0.87);
+		}
+		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
+			animation: ar-e 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		}
+		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
+			animation: ar-f 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		}
 	}
 }
 @keyframes ar-c {
@@ -278,36 +267,38 @@
 @keyframes ar-f {
 	from { opacity: var(--_d); transform: var(--_e); }
 }
-.sf-region.sf-region .ar-lane {
-	& .ar-card.cs.cs-q1:is(.cs-roll-a,.cs-roll-b) {
-		animation-duration: 150ms;
+.sf-region.sf-region {
+	& .ar-lane .ar-card.cs {
+		&.cs-q1:is(.cs-roll-a,.cs-roll-b) {
+			animation-duration: 150ms;
+		}
+		&.cs-q2:is(.cs-roll-a,.cs-roll-b) {
+			animation-duration: 100ms;
+		}
 	}
-	& .ar-card.cs.cs-q2:is(.cs-roll-a,.cs-roll-b) {
-		animation-duration: 100ms;
+	& .ar-lane.is-idle .ar-card.cs {
+		&.cs-q1:is(.cs-roll-a,.cs-roll-b) {
+			animation-duration: 150ms;
+		}
+		&.cs-q2:is(.cs-roll-a,.cs-roll-b) {
+			animation-duration: 100ms;
+		}
 	}
-}
-.sf-region.sf-region .ar-lane.is-idle {
-	& .ar-card.cs.cs-q1:is(.cs-roll-a,.cs-roll-b) {
-		animation-duration: 150ms;
+	& .ar-pbox .cs {
+		&.cs-q1:is(.cs-roll-a,.cs-roll-b) {
+			animation-duration: 150ms;
+		}
+		&.cs-q2:is(.cs-roll-a,.cs-roll-b) {
+			animation-duration: 100ms;
+		}
 	}
-	& .ar-card.cs.cs-q2:is(.cs-roll-a,.cs-roll-b) {
-		animation-duration: 100ms;
-	}
-}
-.sf-region.sf-region .ar-pbox {
-	& .cs.cs-q1:is(.cs-roll-a,.cs-roll-b) {
-		animation-duration: 150ms;
-	}
-	& .cs.cs-q2:is(.cs-roll-a,.cs-roll-b) {
-		animation-duration: 100ms;
-	}
-}
-.sf-region.sf-region .ar-lane .ar-card.cs-n0:is(.cs-roll-a,.cs-roll-b) {
-	& .ar-reply,
-	& .ar-reply .sf-editor,
-	& .ar-reply button,
-	& .ar-reply .sf-act {
-		pointer-events: none;
+	& .ar-lane .ar-card.cs-n0:is(.cs-roll-a,.cs-roll-b) {
+		& .ar-reply,
+		& .ar-reply .sf-editor,
+		& .ar-reply button,
+		& .ar-reply .sf-act {
+			pointer-events: none;
+		}
 	}
 }
 @media (prefers-reduced-motion: reduce) {
@@ -334,74 +325,76 @@
 	& .ar-lane.is-idle .ar-card {
 		--h: 34px;
 	}
-	& .ar-lane .ar-card.cs {
-		--j: var(--jj, 0);
-		position: relative;
+	& .ar-lane .ar-card {
+		&.cs {
+			--j: var(--jj, 0);
+			position: relative;
+		}
+		&.cs-n0 {
+			z-index: 4;
+		}
+		&.cs-n1 {
+			z-index: 3;
+		}
+		&.cs-n2 {
+			z-index: 2;
+		}
+		&.cs-n3 {
+			z-index: 1;
+		}
 	}
-	& .ar-lane .ar-card.cs-n0 {
-		z-index: 4;
-	}
-	& .ar-lane .ar-card.cs-n1 {
-		z-index: 3;
-	}
-	& .ar-lane .ar-card.cs-n2 {
-		z-index: 2;
-	}
-	& .ar-lane .ar-card.cs-n3 {
-		z-index: 1;
-	}
-}
-.sf-region.sf-region .ar-card {
-	&.cs-j0 {
-		--jj: -8;
-	}
-	&.cs-j1 {
-		--jj: -7;
-	}
-	&.cs-j2 {
-		--jj: -6;
-	}
-	&.cs-j3 {
-		--jj: -5;
-	}
-	&.cs-j4 {
-		--jj: -4;
-	}
-	&.cs-j5 {
-		--jj: -3;
-	}
-	&.cs-j6 {
-		--jj: -2;
-	}
-	&.cs-j7 {
-		--jj: -1;
-	}
-	&.cs-j8 {
-		--jj: 0;
-	}
-	&.cs-j9 {
-		--jj: 1;
-	}
-	&.cs-j10 {
-		--jj: 2;
-	}
-	&.cs-j11 {
-		--jj: 3;
-	}
-	&.cs-j12 {
-		--jj: 4;
-	}
-	&.cs-j13 {
-		--jj: 5;
-	}
-	&.cs-j14 {
-		--jj: 6;
-	}
-	&.cs-j15 {
-		--jj: 7;
-	}
-	&.cs-j16 {
-		--jj: 8;
+	& .ar-card {
+		&.cs-j0 {
+			--jj: -8;
+		}
+		&.cs-j1 {
+			--jj: -7;
+		}
+		&.cs-j2 {
+			--jj: -6;
+		}
+		&.cs-j3 {
+			--jj: -5;
+		}
+		&.cs-j4 {
+			--jj: -4;
+		}
+		&.cs-j5 {
+			--jj: -3;
+		}
+		&.cs-j6 {
+			--jj: -2;
+		}
+		&.cs-j7 {
+			--jj: -1;
+		}
+		&.cs-j8 {
+			--jj: 0;
+		}
+		&.cs-j9 {
+			--jj: 1;
+		}
+		&.cs-j10 {
+			--jj: 2;
+		}
+		&.cs-j11 {
+			--jj: 3;
+		}
+		&.cs-j12 {
+			--jj: 4;
+		}
+		&.cs-j13 {
+			--jj: 5;
+		}
+		&.cs-j14 {
+			--jj: 6;
+		}
+		&.cs-j15 {
+			--jj: 7;
+		}
+		&.cs-j16 {
+			--jj: 8;
+		}
 	}
 }
 /* The lane's `2 of 6` (the lane toggle's `2/6`) ticks in from the side the open
@@ -433,75 +426,78 @@
 .ar-lane-body {
 	scroll-padding-top: var(--_cp, 43px);
 }
-.ar-lane.is-idle .ar-lane-body {
-	scroll-padding-top: var(--_ip, 38px);
+.ar-lane {
+	&.is-idle .ar-lane-body {
+		scroll-padding-top: var(--_ip, 38px);
+	}
+	/* The needs and working lane that holds the open card (`has-rail`,
+	   lib/v_lanes.luau) has no bottom padding or fade: the next header ends
+	   at its foot, whole. The idle lane always has its rail, so it keeps both. */
+	&.has-rail:is(.is-needs, .is-working) .ar-lane-body {
+		padding-bottom: var(--_v, 0);
+		scroll-padding-bottom: var(--_v, 0);
+		mask-image: var(--_s, none);
+	}
+	/* The open card is as tall as the lane body's content box leaves between
+	   the header of the card before it and the header of the card after it,
+	   whatever it holds (plain lengths). The lane's first card starts at the
+	   lane's top edge and takes that room, and the last runs to the lane's
+	   bottom edge the same way (user, 2026-11-06: "give the same treatment
+	   to the bottom card, so it fills to the bottom"); a lone card takes the
+	   whole lane. A parked agent's row has no open form. */
+	& .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
+		height: var(--_0, calc(100% - 82px));
+	}
+	&.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
+		height: var(--_y, calc(100% - 76px));
+	}
+	& .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
+		height: var(--_t, calc(100% - 38px));
+	}
+	/* Only the working lane spaces its cards with a margin (lanes.css). */
+	&.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
+		margin-top: var(--_7, 0);
+	}
+	&.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
+		height: var(--_w, calc(100% - 38px));
+	}
+	& .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
+		height: var(--_z, calc(100% - 44px));
+	}
+	&.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
+		height: var(--_x, calc(100% - 38px));
+	}
+	& .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
+		height: var(--_1, 100%);
+	}
+	/* A short lane (a short window) would leave the
+	   open card too little room for its header, text and reply field: it
+	   keeps 320 px (an idle card 226 px: its row, the text box at its 64 px
+	   floor, the context line, two rows of quick replies and the reply field)
+	   and the header after it goes below the fold. */
+	& .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
+		min-height: var(--_cm, 320px);
+	}
+	&.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
+		min-height: var(--_8, 226px);
+	}
 }
-/* The needs and working lane that holds the open card (`has-rail`,
-   lib/v_lanes.luau) has no bottom padding or fade: the next header ends
-   at its foot, whole. The idle lane always has its rail, so it keeps both. */
-.ar-lane.has-rail:is(.is-needs, .is-working) .ar-lane-body {
-	padding-bottom: var(--_v, 0);
-	scroll-padding-bottom: var(--_v, 0);
-	-webkit-mask-image: var(--_s, none);
-	mask-image: var(--_s, none);
-}
-/* The open card is as tall as the lane body's content box leaves between
-   the header of the card before it and the header of the card after it,
-   whatever it holds (plain lengths). The lane's first card starts at the
-   lane's top edge and takes that room, and the last runs to the lane's
-   bottom edge the same way (user, 2026-11-06: "give the same treatment
-   to the bottom card, so it fills to the bottom"); a lone card takes the
-   whole lane. A parked agent's row has no open form. */
-.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-	height: var(--_0, calc(100% - 82px));
-}
-.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-	height: var(--_y, calc(100% - 76px));
-}
-.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-	height: var(--_t, calc(100% - 38px));
-}
-/* Only the working lane spaces its cards with a margin (lanes.css). */
-.ar-lane.is-working .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first:not(.is-parked) {
-	margin-top: var(--_7, 0);
-}
-.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-first {
-	height: var(--_w, calc(100% - 38px));
-}
-.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-last:not(.is-parked) {
-	height: var(--_z, calc(100% - 44px));
-}
-.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked).is-last {
-	height: var(--_x, calc(100% - 38px));
-}
-.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0.is-first.is-last:not(.is-parked) {
-	height: var(--_1, 100%);
-}
-/* A short lane (a short window) would leave the
-   open card too little room for its header, text and reply field: it
-   keeps 320 px (an idle card 226 px: its row, the text box at its 64 px
-   floor, the context line, two rows of quick replies and the reply field)
-   and the header after it goes below the fold. */
-.ar-lane .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked):not(.is-idle) {
-	min-height: var(--_cm, 320px);
-}
-.ar-lane.is-idle .ar-lane-body > .ar-keep-inner > .ar-card.cs-n0:not(.is-parked) {
-	min-height: var(--_8, 226px);
-}
-/* The text box (a dialog's scroller) takes what the header, the context
-   line, the answer area and the cache line leave, and scrolls. */
-:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > * {
-	flex: var(--_u, none);
-}
-:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-body {
-	flex: var(--_tf, 1 1 auto);
-	min-height: var(--_tm, 64px);
-	max-height: var(--_6, none);
-}
-:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 > .ar-card-scroll {
-	flex: var(--_tf, 1 1 auto);
-	min-height: var(--_tm, 64px);
-	max-height: var(--_sm, none);
+:where(.ar-lane-body > .ar-keep-inner) > .ar-card.cs-n0 {
+	/* The text box (a dialog's scroller) takes what the header, the context
+	   line, the answer area and the cache line leave, and scrolls. */
+	& > * {
+		flex: var(--_u, none);
+	}
+	& > .ar-card-body {
+		flex: var(--_tf, 1 1 auto);
+		min-height: var(--_tm, 64px);
+		max-height: var(--_6, none);
+	}
+	& > .ar-card-scroll {
+		flex: var(--_tf, 1 1 auto);
+		min-height: var(--_tm, 64px);
+		max-height: var(--_sm, none);
+	}
 }
 /* The other cards of the open card's lane, and under the `quiet` setting
    every card of the other lanes: the header alone (36 px, 50 on the
@@ -676,17 +672,16 @@
 		& .ar-card:is(.cs-above,.cs-below,.cs-quiet) > .ar-card-main > :is(.ar-card-head, .ar-crew-heading) {
 			background: none;
 		}
-	}
-	.sf-region.sf-region .ar-lane .ar-card.cs {
-		--j: var(--jj, 0);
-	}
-	.sf-region.sf-region .ar-lane .ar-card {
-		--h: 58px;
+		& .ar-lane .ar-card.cs {
+			--j: var(--jj, 0);
+		}
+		& .ar-lane .ar-card {
+			--h: 58px;
+		}
 	}
 	.ar-lane-body {
 		padding-bottom: 0;
 		scroll-padding-bottom: 0;
-		-webkit-mask-image: none;
 		mask-image: none;
 	}
 	.ar-lane.is-idle .ar-card.is-needs:is(.cs-above, .cs-below) {
@@ -729,13 +724,13 @@
 	}
 	.ar-card.cs-n0.is-open.is-cursor {
 		border: 2px solid var(--accent);
-	}
-	.ar-card.cs-n0.is-open.is-cursor::after {
-		content: none;
+		&::after { content: none; }
 	}
 	/* The border is the ring and covers none of the bar: no offset, or 2px of card show between them. */
 	:where(html:not(.tn-phone)) .ar-app:not(.is-spot), :where(html.tn-phone) .ar-app:not(.is-spot-ph) {
-		& .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache, & .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache + * { margin-top: 0; }
+		& .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache, & .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache + * {
+			margin-top: 0;
+		}
 	}
 }
 
@@ -756,12 +751,12 @@
 	}
 	.ar-card.cs-n0.is-open.is-cursor {
 		border: 1px solid transparent;
-	}
-	.ar-card.cs-n0.is-open.is-cursor::after {
-		content: '';
+		&::after { content: ''; }
 	}
 	:where(html:not(.tn-phone)) .ar-app:not(.is-spot), :where(html.tn-phone) .ar-app:not(.is-spot-ph) {
-		& .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache { margin-top: 2px; }
-		& .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache + * { margin-top: -2px; }
+		& .ar-card.cs-n0.is-open.is-needs.is-cursor > .ar-card-cache {
+			margin-top: 2px;
+			& + * { margin-top: -2px; }
+		}
 	}
 }

@@ -20,9 +20,9 @@
 		border-radius: 15px;
 		background: none;
 		color: var(--t3);
+		&:hover { background: var(--sf-shade); color: var(--t1); }
+		&.is-on { background: var(--_j); color: var(--t1); }
 	}
-	& .ar-info-b:hover { background: var(--sf-shade); color: var(--t1); }
-	& .ar-info-b.is-on { background: var(--_j); color: var(--t1); }
 	& .ar-info-pop {
 		position: absolute;
 		top: calc(100% + 8px);
@@ -74,8 +74,10 @@
 	}
 }
 .ar-info-b .sf-icon { width: 15px; height: 15px; }
-.ar-info-pop.is-end { right: -4px; }
-.ar-info-pop.is-start { left: -4px; }
+.ar-info-pop {
+	&.is-end { right: -4px; }
+	&.is-start { left: -4px; }
+}
 /* The notch: a square turned on its corner, centred under the ⓘ, on the
    callout's top edge. The ⓘ's button draws it, since the callout clips its
    own children (it scrolls long text) and may take its place from a box

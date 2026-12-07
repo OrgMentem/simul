@@ -20,24 +20,32 @@
 	& .ar-mv-path { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 	& .ar-mv-sub { color: var(--t2); }
 	& .ar-mv-copy > .ar-mv-sub, & .ar-mv-tag { font-size: 12px; }
-	& .ar-mv-tag { flex: 0 0 auto; max-width: 40%; text-align: right; overflow-wrap: anywhere; }
-	& .ar-mv-sync { padding: 4px 0 8px; }
-	& .ar-mv-sync .ar-mv-copy > :first-child { font-weight: 600; }
+	& .ar-mv-tag { flex: none; max-width: 40%; text-align: right; overflow-wrap: anywhere; }
+	& .ar-mv-sync {
+		padding: 4px 0 8px;
+		& .ar-mv-copy > :first-child { font-weight: 600; }
+	}
 	& .ar-mv-agents { display: flex; align-items: center; gap: 6px; }
 	& .ar-mv-chips { display: flex; flex: 1 1 0; flex-wrap: wrap; min-width: 0; gap: 5px; }
 	& .ar-mv-chip {
 		display: flex; flex: none; align-items: center; gap: 5px; padding: 0 8px;
 		min-height: 26px; border-radius: var(--_f); background: var(--chip-bg); font: 12px/1 var(--sans);
+		& .ar-lamp { flex: none; }
 	}
-	& .ar-mv-chip .ar-lamp { flex: none; }
-	& .ar-mv-fold { width: 100%; background: none; color: inherit; border-radius: var(--_4); }
-	& .ar-mv-fold.ar-mv-sub { color: var(--t2); }
-	& .ar-mv-fold:hover { background: var(--sf-shade); }
-	& .ar-mv-fold .sf-icon { flex: none; color: var(--t3); }
-	& .ar-mv-fold-body { padding-left: 12px; }
-	& .ar-mv-fold-body > .ar-mv-sub { font-size: 12px; padding: 4px 0; }
-	& .ar-mv-longer.is-busy { pointer-events: none; }
-	& .ar-mv-longer.is-busy .ico { animation: ar-y 900ms ease-in-out infinite; }
+	& .ar-mv-fold {
+		width: 100%; background: none; color: inherit; border-radius: var(--_4);
+		&.ar-mv-sub { color: var(--t2); }
+		&:hover { background: var(--sf-shade); }
+		& .sf-icon { flex: none; color: var(--t3); }
+	}
+	& .ar-mv-fold-body {
+		padding-left: 12px;
+		& > .ar-mv-sub { font-size: 12px; padding: 4px 0; }
+	}
+	& .ar-mv-longer.is-busy {
+		pointer-events: none;
+		& .ico { animation: ar-y 900ms ease-in-out infinite; }
+	}
 	& .ar-mv-body .ar-info-pop { max-height: 130px; }
 	& .ar-mv-footer { display: flex; flex-direction: column; width: 100%; gap: 8px; }
 	& .ar-mv-problems { display: flex; flex-direction: column; gap: 3px; max-height: 96px; overflow-y: auto; }

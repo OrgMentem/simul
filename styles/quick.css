@@ -26,10 +26,10 @@
 & .ar-quick.ar-qa-asks {
 	display: inline-flex; position: absolute; top: 9px; right: 12px; z-index: 1;
 	width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; border-radius: 50%;
-	color: var(--pt-t, var(--warn));
+	color: var(--_i, var(--warn));
 	/* The tint has alpha: lay it on the card's colour, so a reply under the
 	   button never shows through it. */
-	background: linear-gradient(rgb(from var(--pt, var(--warn)) r g b / 22%), rgb(from var(--pt, var(--warn)) r g b / 22%)) var(--ar-surface);
+	background: linear-gradient(rgb(from var(--pt, var(--warn)) r g b / 22%), rgb(from var(--pt, var(--warn)) r g b / 22%)) var(--_a);
 }
 & .ar-quick.ar-qa-asks.is-open { box-shadow: 0 0 0 1px rgb(from var(--pt, var(--warn)) r g b / 45%); }
 }

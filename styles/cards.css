@@ -9,8 +9,8 @@
 	min-width: 0;
 	box-sizing: border-box;
 	border: 1px solid var(--l2);
-	border-radius: var(--ar-rc);
-	background: var(--ar-surface);
+	border-radius: var(--_m);
+	background: var(--_a);
 	overflow: hidden;
 }
 /* Needs-you: lane, reason icon and cache line mark it. */
@@ -25,7 +25,7 @@
 	inset: 0;
 	z-index: 3;
 	border: 2px solid var(--accent);
-	border-radius: calc(var(--ar-rc) - 1px);
+	border-radius: calc(var(--_m) - 1px);
 	pointer-events: none;
 }
 .ar-card.is-cursor .ar-card-title {
@@ -46,7 +46,7 @@
    a dark line (2026-11-18); the Mac rounds both alike. */
 & .ar-card.is-needs.is-cursor > .ar-card-cache {
 	margin-top: 2px;
-	background: var(--ar-surface);
+	background: var(--_a);
 	& + * { margin-top: -2px; }
 	& .sf-mt-track { top: -1px; height: 5px; }
 }
@@ -59,7 +59,7 @@
 	gap: 4px;
 	width: 100%;
 	min-width: 0;
-	padding: 10px var(--ar-inset);
+	padding: 10px var(--_c);
 	box-sizing: border-box;
 }
 & .ar-card-main:hover {
@@ -75,12 +75,12 @@
 /* Header band (user, 2026-10-31: "tint/shade bg"); not on a one-line row. */
 .sf-region.sf-region {
 & .ar-card-main > .ar-card-head {
-	margin: -10px calc(-1 * var(--ar-inset)) 0;
-	padding: 10px var(--ar-inset) 8px;
-	background: var(--ar-head);
+	margin: -10px calc(-1 * var(--_c)) 0;
+	padding: 10px var(--_c) 8px;
+	background: var(--_h);
 }
 & .ar-card.is-idle.is-open > .ar-card-main.is-row {
-	background: var(--ar-head);
+	background: var(--_h);
 }
 }
 .ar-card-title {
@@ -154,7 +154,7 @@
 	flex: none;
 }
 .ar-hd-tile .ar-ptile:not(.is-logo) {
-	background: color-mix(in srgb, var(--ar-tile) 32%, transparent);
+	background: color-mix(in srgb, var(--_g) 32%, transparent);
 }
 /* The reason (0.159.0; user, 2026-11-18, prototype kind-edge design F): its
    glyph is a badge on the project tile's top right corner, so the title has
@@ -170,7 +170,7 @@
 	align-items: center;
 	justify-content: center;
 	flex: none;
-	color: var(--pt-t, var(--t2));
+	color: var(--_i, var(--t2));
 }
 .ar-hd-tile.has-badge > .ar-hd-badge {
 	position: absolute;
@@ -179,9 +179,9 @@
 	width: 13px;
 	height: 13px;
 	border-radius: 7px;
-	background: light-dark(var(--pt, var(--t3)), color-mix(in srgb, var(--pt, var(--t3)) 34%, var(--ar-surface)));
-	color: light-dark(var(--ar-surface), var(--pt-t, var(--t2)));
-	box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--t1) 6%, var(--ar-surface));
+	background: light-dark(var(--pt, var(--t3)), color-mix(in srgb, var(--pt, var(--t3)) 34%, var(--_a)));
+	color: light-dark(var(--_a), var(--_i, var(--t2)));
+	box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--t1) 6%, var(--_a));
 }
 .ar-hd-tile.has-badge > .ar-hd-badge > .ar-hd-ri:not(.is-dot) {
 	display: flex;
@@ -242,7 +242,7 @@
 	font-size: 12.5px;
 	font-weight: 650;
 	white-space: nowrap;
-	color: var(--pt-t, var(--sf-c-warning));
+	color: var(--_i, var(--sf-c-warning));
 }
 .ar-hd-ri {
 	display: inline-flex;
@@ -374,7 +374,7 @@
 	height: 16px;
 	margin-top: 4px;
 	border: 1px solid var(--l2);
-	border-radius: var(--ar-rp);
+	border-radius: var(--_f);
 	color: var(--t2);
 }
 .ar-earlier.is-cut > .ar-earlier-chev { margin-top: 0; }
@@ -406,9 +406,9 @@
 	flex-direction: column;
 	gap: 8px;
 	min-width: 0;
-	max-height: var(--ar-body-h);
+	max-height: var(--_2);
 	overflow: hidden;
-	padding: 12px var(--ar-inset);
+	padding: 12px var(--_c);
 	mask-image: linear-gradient(180deg, transparent, #000 12px, #000 calc(100% - 12px), transparent);
 }
 /* Give short card scrollers a 1px range so keys cannot reach the lane. */
@@ -419,23 +419,23 @@
 [data-role=ar-card-text] > .sf-scroll-view { position:relative; gap:inherit; overscroll-behavior:contain; }
 /* The scroller spans the card's full width (its bar and `↓ N new` sit on the
    card, not on the text column); the padding goes back inside it. */
-.ar-card-body > [data-role=ar-card-text] { margin:0 calc(-1 * var(--ar-inset)); }
-.ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:var(--ar-inset); padding-right:var(--ar-inset); }
+.ar-card-body > [data-role=ar-card-text] { margin:0 calc(-1 * var(--_c)); }
+.ar-card-body > [data-role=ar-card-text] > .sf-scroll-view { padding-left:var(--_c); padding-right:var(--_c); }
 [data-role=ar-card-text] > .sf-scroll-bar > .sf-scroll-thumb { background:var(--t3); }
 /* No thumb flash when a card opens. Tern flashes a scroller's thumb for 1.3 s
    (`sf-scroll-fa`) when it mounts, and again on each scroll, swapping `.fa`
    and `.fb` to replay it. A card opening does both: its text box mounts (the
    1px range above makes even a short one scrollable), or a dialog card's box,
    drawn while closed, takes the open card's first scroll (lib/v_prompt.luau,
-   lib/scroll_memory.luau). `ar-thumb-hush` starts when the card opens, as the
+   lib/scroll_memory.luau). `ar-z` starts when the card opens, as the
    rule starts to match, and keeps its name across the swap, so it plays once.
    It comes last, so it wins over Tern's animation. 1.31 s is just past the
    1.3 s flash: the flash of the first scroll starts about 30 ms after the
    card opens (roster.luau FRAME_MS), so its last 30 ms, under 10 %, may
    show. A key scroll (`.always`, lib/v_card.luau) still shows the thumb. */
-.ar-card.is-open [data-role=ar-card-text].can:not(.always) > .sf-scroll-bar.fa > .sf-scroll-thumb { animation:sf-scroll-fa 1.3s linear, ar-thumb-hush 1.31s linear; }
-.ar-card.is-open [data-role=ar-card-text].can:not(.always) > .sf-scroll-bar.fb > .sf-scroll-thumb { animation:sf-scroll-fb 1.3s linear, ar-thumb-hush 1.31s linear; }
-@keyframes ar-thumb-hush { from, to { opacity:0; } }
+.ar-card.is-open [data-role=ar-card-text].can:not(.always) > .sf-scroll-bar.fa > .sf-scroll-thumb { animation:sf-scroll-fa 1.3s linear, ar-z 1.31s linear; }
+.ar-card.is-open [data-role=ar-card-text].can:not(.always) > .sf-scroll-bar.fb > .sf-scroll-thumb { animation:sf-scroll-fb 1.3s linear, ar-z 1.31s linear; }
+@keyframes ar-z { from, to { opacity:0; } }
 /* Tern's phone CSS styles `.fb` (its file browser) after a scroll. */
 [data-surface^='plugin.simul.'] .sf-scroll > .sf-scroll-bar.fb { inset:2px 0 2px auto; z-index:2; background:none; }
 [data-surface^='plugin.simul.'] .sf-scroll > .sf-scroll-bar.fb::after { content:none; }
@@ -460,7 +460,7 @@
 	overflow: hidden;
 }
 .ar-card.is-open > .ar-card-scroll {
-	max-height: var(--ar-scroll-h);
+	max-height: var(--_5);
 	overflow: hidden;
 }
 .ar-card.is-dialog > .ar-card-scroll > [data-role=ar-card-text] > .sf-scroll-view > .ar-card-body {
@@ -619,7 +619,7 @@
 }
 .ar-card-cache {
 	flex: none;
-	background: var(--ar-head);
+	background: var(--_h);
 }
 /* Bar meets the band (user, 2026-11-06: "remove the gap"). */
 [data-surface^='plugin.simul.'] {
@@ -649,19 +649,19 @@
    dashed in that colour: there a reply finds the full context cached behind
    a summary, and Simul restores it first. The mark stands at the point. */
 & .ar-card-cache {
-	--ar-cf: color-mix(in srgb, var(--t1) 42%, transparent);
+	--_3: color-mix(in srgb, var(--t1) 42%, transparent);
 }
 & .ar-card-cache.is-expiring {
-	--ar-cf: var(--bad);
+	--_3: var(--bad);
 }
 & .sf-meter[data-role='ar.cache'] .sf-mt-part {
 	border-radius: 0;
-	background-color: var(--ar-cf);
+	background-color: var(--_3);
 }
 /* A meter with one part draws it as its fill (`.sf-mt-fill.hatch`): the line after the compaction. */
 & .sf-meter[data-role='ar.cache'] :is(.sf-mt-part, .sf-mt-fill).hatch {
 	background-color: transparent;
-	background-image: repeating-linear-gradient(90deg, var(--ar-cf) 0 3px, transparent 3px 5px);
+	background-image: repeating-linear-gradient(90deg, var(--_3) 0 3px, transparent 3px 5px);
 }
 & .sf-meter[data-role='ar.cache'] .sf-mt-mark {
 	top: 0;
@@ -677,9 +677,9 @@
    lib/idle.luau Idle.moment): its compaction icon springs from the mark once.
    With reduced motion it stands still for the moment. */
 .ar-spark-at { position: absolute; left: 0; top: 0; z-index: 4; height: 4px; pointer-events: none; }
-.ar-spark { position: absolute; left: 100%; top: -3px; display: flex; width: 11px; height: 11px; margin-left: -5px; color: var(--t1); animation: ar-spark 1.8s ease-out both; }
+.ar-spark { position: absolute; left: 100%; top: -3px; display: flex; width: 11px; height: 11px; margin-left: -5px; color: var(--t1); animation: ar-a9 1.8s ease-out both; }
 .ar-spark .sf-icon { width: 11px; height: 11px; }
-@keyframes ar-spark {
+@keyframes ar-a9 {
 	0% { opacity: 0; transform: scale(0.3) rotate(-35deg); }
 	30% { opacity: 1; transform: scale(1.4) rotate(0deg); }
 	60% { opacity: 1; transform: scale(1) rotate(0deg); }
@@ -721,12 +721,12 @@
 	content: none;
 }
 .ar-card.is-idle.is-open {
-	background: var(--ar-head);
+	background: var(--_h);
 }
 /* Spotlight: others fade, hover restores. A card an arrival lights
    (arrival.css, lib/arrival.luau) keeps full strength; on the card that
    holds the banners (`ar-ld-host`) only the banners do (arrival.css).
-   `--ar-so` is the fade, set on every card so both fades share the hover;
+   `--_p` is the fade, set on every card so both fades share the hover;
    only the rules that read it skip the active card. The device's class
    picks it (the cache line above). The active card's neighbours above and
    below (`is-by`, lib/v_lanes.luau) fade less, and less again while it is
@@ -736,12 +736,12 @@
 & .ar-card.is-needs.has-cache { border-top-width: 0; }
 & .ar-card.is-cursor::after { content: none; }
 & .ar-card.is-cursor { border-color: color-mix(in srgb, var(--t1) 22%, transparent); }
-& .ar-card.is-cursor:is(.is-idle, .is-row) { border-color: transparent; background: var(--ar-head); }
-& .ar-card { --ar-so: 0.5; }
-& .ar-card.is-by { --ar-so: 0.68; }
-& .ar-card.is-by-shut { --ar-so: 0.8; }
-& .ar-card:hover { --ar-so: 0.85; }
-& .ar-card:not(.is-cursor):not(.ar-ld-lit):not(.ar-ld-host) > * { opacity: var(--ar-so); }
+& .ar-card.is-cursor:is(.is-idle, .is-row) { border-color: transparent; background: var(--_h); }
+& .ar-card { --_p: 0.5; }
+& .ar-card.is-by { --_p: 0.68; }
+& .ar-card.is-by-shut { --_p: 0.8; }
+& .ar-card:hover { --_p: 0.85; }
+& .ar-card:not(.is-cursor):not(.ar-ld-lit):not(.ar-ld-host) > * { opacity: var(--_p); }
 }
 .sf-region.sf-region .ar-card-main.is-row {
 	flex-direction: row;
@@ -866,7 +866,7 @@
 	max-width: 100%;
 	padding: 3px 6px;
 	margin: 0 -6px;
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	background: none;
 	color: var(--t2);
 	font: inherit;
@@ -952,7 +952,7 @@
 	min-height: 22px;
 	padding: 1px 6px;
 	margin: 0 -6px;
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	background: none;
 	color: var(--t2);
 	font: inherit;
@@ -1019,7 +1019,7 @@
 	max-height: 140px;
 	overflow-y: auto;
 	padding: 5px 8px;
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	background: var(--l1);
 	font-family: var(--mono, monospace);
 	font-size: 11px;
@@ -1135,7 +1135,7 @@
 	right: 10px;
 	max-height: min(280px, calc(100vh - 260px));
 	overflow: hidden;
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	background: var(--pop-bg);
 	backdrop-filter: blur(32px) saturate(190%);
 	box-shadow:
@@ -1184,7 +1184,7 @@
 	flex: none;
 	width: 24px;
 	height: 24px;
-	border-radius: var(--ar-rp);
+	border-radius: var(--_f);
 	background: none;
 	color: var(--t3);
 	cursor: pointer;
@@ -1235,7 +1235,7 @@
 	height: 24px;
 	padding: 0 4px;
 	margin: 0 -4px;
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	background: none;
 	color: var(--t2);
 	font: inherit;
@@ -1295,7 +1295,7 @@
 	display: block;
 	margin: 2px 0 6px 22px;
 	padding: 5px 8px;
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	background: var(--code-bg, var(--l1));
 	font-family: var(--tv-font, var(--mono, monospace));
 	font-size: 11px;
@@ -1370,7 +1370,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
-	padding: 0 var(--ar-inset) 8px;
+	padding: 0 var(--_c) 8px;
 }
 .sf-region.sf-region {
 & .ar-quick {
@@ -1381,7 +1381,7 @@
 	padding: 0 10px;
 	box-sizing: border-box;
 	border: 0;
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	background: var(--chip-bg);
 	white-space: nowrap;
 }
@@ -1406,7 +1406,7 @@
 	align-items: flex-start;
 	gap: 6px;
 	min-width: 0;
-	padding: 0 var(--ar-inset) 10px;
+	padding: 0 var(--_c) 10px;
 }
 /* One row for the editor and its inset buttons, even when the reply has a queue. */
 .ar-reply:not(.ar-ask-field) {
@@ -1436,7 +1436,7 @@
 	padding: 7px 10px;
 	box-sizing: border-box;
 	border: 1px solid var(--l2);
-	border-radius: var(--ar-rf);
+	border-radius: var(--_q);
 	background: var(--l1);
 	font-family: var(--sans);
 	font-size: 13px;
@@ -1521,7 +1521,7 @@
 }
 & .ar-reply-stop {
 	background: var(--t1);
-	color: var(--ar-surface);
+	color: var(--_a);
 }
 & .ar-reply-stop:hover {
 	background: rgb(from var(--t1) r g b / 80%);
@@ -1529,25 +1529,25 @@
 /* Send shown on the arrow (user, 2026-11-04: "quick sending animation"). */
 & .ar-reply-send.is-flying {
 	opacity: 1;
-	animation: ar-send-wait 900ms ease-in-out infinite;
+	animation: ar-y 900ms ease-in-out infinite;
 }
 & .ar-reply-send.is-flying.is-held {
-	animation: ar-held-wait 1600ms ease-in-out infinite;
+	animation: ar-h 1600ms ease-in-out infinite;
 }
 & .ar-reply-send.is-sent {
 	pointer-events: none;
-	animation: ar-send-off 420ms cubic-bezier(0.4, 0, 1, 1) both;
+	animation: ar-a7 420ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 }
-@keyframes ar-send-wait {
+@keyframes ar-y {
 	0%, 100% { transform: translateY(0); opacity: 1; }
 	50% { transform: translateY(-3px); opacity: 0.55; }
 }
-@keyframes ar-held-wait {
+@keyframes ar-h {
 	0%, 100% { opacity: 1; }
 	50% { opacity: 0.4; }
 }
-@keyframes ar-send-off {
+@keyframes ar-a7 {
 	from { transform: none; opacity: 1; }
 	to { transform: translateY(-18px) scale(0.7); opacity: 0; }
 }
@@ -1583,7 +1583,7 @@
 	max-height: 260px;
 	margin: 0 12px 8px;
 	border: 1px solid rgb(from var(--accent) r g b / 35%);
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	background: rgb(from var(--accent) r g b / 7%);
 	overflow: hidden;
 }
@@ -1598,8 +1598,8 @@
 .ar-btw-tag {
 	flex: none;
 	padding: 1px 7px;
-	border-radius: var(--ar-rp);
-	background: var(--ar-tint);
+	border-radius: var(--_f);
+	background: var(--_n);
 	color: var(--accent);
 	font-size: 10.5px;
 	font-weight: 600;
@@ -1655,7 +1655,7 @@
 	min-width: 0;
 	min-height: 28px;
 	padding: 0 4px 0 10px;
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	background: var(--l2);
 	color: var(--t2);
 	font-size: 12.5px;
@@ -1678,7 +1678,7 @@
 	flex: none;
 	padding: 1px 7px;
 	border: 1px solid rgb(from var(--accent) r g b / 45%);
-	border-radius: var(--ar-rp);
+	border-radius: var(--_f);
 	color: var(--accent);
 	font-size: 10.5px;
 	line-height: 1.4;
@@ -1706,7 +1706,7 @@
 	flex-direction: column;
 	justify-content: center;
 	padding: 6px;
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	white-space: normal;
 	text-align: center;
 }
@@ -1764,7 +1764,7 @@
 	flex: none;
 	padding: 4px 14px 4px 4px;
 	border: 1px solid var(--l2);
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	background: var(--l1);
 }
 .ar-attach .sf-image,
@@ -1812,7 +1812,7 @@
 	height: 22px;
 	border-radius: 11px;
 	border: 1px solid var(--l2);
-	background: var(--ar-surface);
+	background: var(--_a);
 }
 /* A working agent's send: how omp takes the text, in place of send. */
 .ar-modes {
@@ -1827,7 +1827,7 @@
 	align-items: flex-start;
 	gap: 6px;
 	min-width: 0;
-	padding: 0 var(--ar-inset) 10px;
+	padding: 0 var(--_c) 10px;
 }
 
 .ar-card .ar-btn .kbds {
@@ -1846,7 +1846,7 @@
 	align-items: stretch;
 	gap: 6px;
 	min-width: 0;
-	padding: 2px var(--ar-inset) 12px;
+	padding: 2px var(--_c) 12px;
 }
 /* A dialog's question under the message, same scroller, no rule (2026-11-06). */
 .ar-ask-head {
@@ -1854,7 +1854,7 @@
 	flex-direction: column;
 	gap: 4px;
 	min-width: 0;
-	padding: 4px var(--ar-inset) 6px;
+	padding: 4px var(--_c) 6px;
 }
 
 .sf-region.sf-region {
@@ -1866,7 +1866,7 @@
 	min-height: 32px;
 	padding: 6px 10px;
 	box-sizing: border-box;
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 	background: color-mix(in srgb, var(--t1) 8%, transparent);
 	line-height: 1.4;
 }
@@ -1880,7 +1880,7 @@
 & .ar-ask .is-keyed {
 	outline: 1.5px solid var(--accent);
 	outline-offset: 1px;
-	border-radius: var(--ar-ri);
+	border-radius: var(--_b);
 }
 }
 .ar-ask-mark {
@@ -2039,14 +2039,14 @@
 /* ---------------------------------------------- narrow (max-width 1100px) */
 
 @media (max-width: 1100px) {
-	.ar-app { --ar-inset: 10px; }
+	.ar-app { --_c: 10px; }
 	.sf-region.sf-region {
 & .ar-card-main {
-		padding: 9px var(--ar-inset);
+		padding: 9px var(--_c);
 	}
 	& .ar-card-main > .ar-card-head {
-		margin: -9px calc(-1 * var(--ar-inset)) 0;
-		padding: 9px var(--ar-inset) 8px;
+		margin: -9px calc(-1 * var(--_c)) 0;
+		padding: 9px var(--_c) 8px;
 	}
 }
 	.ar-card-body,
@@ -2055,24 +2055,24 @@
 	.ar-undrawn,
 	.ar-ask-head,
 	.ar-ask {
-		padding-left: var(--ar-inset);
-		padding-right: var(--ar-inset);
+		padding-left: var(--_c);
+		padding-right: var(--_c);
 	}
 }
 /* pane copy (tools/pane_css.py) */
-.ar-app:where(.pw-1100) { --ar-inset: 10px; }
+.ar-app:where(.pw-1100) { --_c: 10px; }
 .sf-region.sf-region {
 & :where(.pw-1100) .ar-card-main {
-	padding: 9px var(--ar-inset);
+	padding: 9px var(--_c);
 }
 & :where(.pw-1100) .ar-card-main > .ar-card-head {
-	margin: -9px calc(-1 * var(--ar-inset)) 0;
-	padding: 9px var(--ar-inset) 8px;
+	margin: -9px calc(-1 * var(--_c)) 0;
+	padding: 9px var(--_c) 8px;
 }
 }
 :where(.pw-1100) .ar-card-body, :where(.pw-1100) .ar-quicks, :where(.pw-1100) .ar-reply, :where(.pw-1100) .ar-undrawn, :where(.pw-1100) .ar-ask-head, :where(.pw-1100) .ar-ask {
-	padding-left: var(--ar-inset);
-	padding-right: var(--ar-inset);
+	padding-left: var(--_c);
+	padding-right: var(--_c);
 }
 /* end pane copy */
 
@@ -2108,7 +2108,7 @@
 		min-height: 34px;
 		padding: 3px 12px;
 		white-space: normal;
-		border-radius: var(--ar-ri);
+		border-radius: var(--_b);
 		font-size: 13px;
 	}
 	& .ar-ask-opt {
@@ -2138,7 +2138,7 @@
 		min-height: 34px;
 		padding: 3px 12px;
 		white-space: normal;
-		border-radius: var(--ar-ri);
+		border-radius: var(--_b);
 		font-size: 13px;
 	}
 	& .ar-ask-opt {
@@ -2302,14 +2302,14 @@
 		flex: 1 1 auto;
 	}
 	/* On its side the card scrolls, while the reply stays at its bottom. */
-	.ar-app { --ar-tall-h: calc(100vh - 200px); }
+	.ar-app { --_r: calc(100vh - 200px); }
 	.sf-region.sf-region .ar-card.is-open > .ar-card-main { flex: none; }
 	.ar-card-body,
 	.ar-card.is-open > .ar-card-scroll {
-		max-height: var(--ar-tall-h);
+		max-height: var(--_r);
 	}
 	.ar-app .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) { flex: none; }
-	.ar-card.is-open > .ar-reply { position: sticky; bottom: 0; z-index: 3; padding-top: 4px; background: var(--ar-surface); }
+	.ar-card.is-open > .ar-reply { position: sticky; bottom: 0; z-index: 3; padding-top: 4px; background: var(--_a); }
 	.ar-quicks {
 		gap: 6px;
 	}
@@ -2339,7 +2339,7 @@
    follows this block (`is-replying`, any phone width). */
 @media (max-width: 520px) and (max-height: 500px) {
 	/* The portrait phone with its keyboard keeps its existing card layout. */
-	.ar-app { --ar-tall-h: calc(100vh - 300px); }
+	.ar-app { --_r: calc(100vh - 300px); }
 	.sf-region.sf-region .ar-lane.is-needs .ar-card.is-open > .ar-card-main,
 	.ar-app .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll) { flex: 1 1 auto; }
 	.ar-card.is-open > .ar-reply { position: relative; bottom: auto; z-index: auto; padding-top: 0; background: none; }
@@ -2387,59 +2387,59 @@
 /* Quick reply pulse and flash. */
 & .ar-quick.is-flying {
 	pointer-events: none;
-	animation: ar-send-wait 900ms ease-in-out infinite;
+	animation: ar-y 900ms ease-in-out infinite;
 }
 /* A quick reply omp holds waits in place: it fades, no rise (user, 2026-11-19). */
 & .ar-quick.is-flying.is-held {
-	animation: ar-held-wait 1600ms ease-in-out infinite;
+	animation: ar-h 1600ms ease-in-out infinite;
 }
 & .ar-quick.is-sent {
-	animation: ar-chip-sent 700ms ease-out;
+	animation: ar-ab 700ms ease-out;
 }
 /* A card that came into the needs-you lane slides in, lit in the accent. */
 & .ar-card.is-arrived {
-	animation: ar-arrive 1800ms cubic-bezier(0.2, 0.8, 0.2, 1);
+	animation: ar-aa 1800ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 /* Dismiss slide (dismiss_soon waits for it). Tern steps height (2026-11-04), so the fold is a step. */
 & .ar-card.is-leaving {
 	pointer-events: none;
 	overflow: hidden;
-	animation: ar-leave 260ms cubic-bezier(0.4, 0, 1, 1) both;
+	animation: ar-av 260ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 /* A send omp took drops into its row above the field. */
 & .ar-qitem.is-new {
-	animation: ar-drop-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-g 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 /* btw answer grows in; spinner while writing. */
 & .ar-btw.is-new {
-	animation: ar-grow-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-ag 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 /* A pasted image's tile scales in under the field. */
 & .ar-attach.is-new {
-	animation: ar-pop-in 240ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+	animation: ar-a5 240ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
 }
 }
-@keyframes ar-chip-sent {
+@keyframes ar-ab {
 	0% { background: rgb(from var(--accent) r g b / 45%); border-color: var(--accent); transform: translateY(-3px); }
 	100% { transform: none; }
 }
 /* Tern steps colours and drops card box-shadow, so tint holds then ends. */
-@keyframes ar-arrive {
+@keyframes ar-aa {
 	0% { opacity: 0; transform: translateY(-10px); border-color: var(--accent); background-color: rgb(from var(--accent) r g b / 14%); }
 	18% { opacity: 1; transform: none; border-color: var(--accent); background-color: rgb(from var(--accent) r g b / 14%); }
 	99% { opacity: 1; transform: none; border-color: var(--accent); background-color: rgb(from var(--accent) r g b / 14%); }
 	100% { opacity: 1; transform: none; }
 }
-@keyframes ar-leave {
+@keyframes ar-av {
 	0% { opacity: 1; transform: none; }
 	99% { opacity: 0; transform: translateX(32px); }
 	100% { opacity: 0; transform: translateX(32px); height: 0; max-height: 0; min-height: 0; padding-top: 0; padding-bottom: 0; border-width: 0; margin-bottom: -8px; }
 }
-@keyframes ar-drop-in {
+@keyframes ar-g {
 	from { opacity: 0; transform: translateY(14px); }
 	to { opacity: 1; transform: none; }
 }
-@keyframes ar-grow-in {
+@keyframes ar-ag {
 	from { opacity: 0; transform: translateY(8px) scale(0.97); }
 	to { opacity: 1; transform: none; }
 }
@@ -2447,7 +2447,7 @@
 	display: inline-flex;
 	align-items: center;
 }
-@keyframes ar-pop-in {
+@keyframes ar-a5 {
 	from { opacity: 0; transform: scale(0.6); }
 	to { opacity: 1; transform: none; }
 }
@@ -2484,17 +2484,17 @@
 }
 .sf-region.sf-region {
 & .ar-wait {
-	animation: ar-send-wait 900ms ease-in-out infinite;
+	animation: ar-y 900ms ease-in-out infinite;
 }
 /* A held clock fades in place, no rise (user, 2026-11-19). */
 & .ar-wait.is-held {
-	animation: ar-held-wait 1600ms ease-in-out infinite;
+	animation: ar-h 1600ms ease-in-out infinite;
 }
 & .ar-fail.is-shake {
-	animation: ar-shake 80ms ease-in-out 3;
+	animation: ar-a8 80ms ease-in-out 3;
 }
 }
-@keyframes ar-shake {
+@keyframes ar-a8 {
 	0%, 100% { transform: none; }
 	25% { transform: translateX(-3px); }
 	75% { transform: translateX(3px); }
@@ -2529,7 +2529,7 @@
 .sf-region.sf-region {
 & .ar-qbtn.is-flying {
 	pointer-events: none;
-	animation: ar-held-wait 1600ms ease-in-out infinite;
+	animation: ar-h 1600ms ease-in-out infinite;
 }
 & .ar-reply-send.is-flying {
 	pointer-events: none;
@@ -2544,7 +2544,7 @@
 /* Started card drops in (lib/fx.luau). */
 .sf-region.sf-region {
 & .ar-card.is-started, & .ar-prow.is-started {
-	animation: ar-drop-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-g 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 }
 /* Copy check pops and fades. */
@@ -2560,17 +2560,17 @@
 	justify-content: center;
 	width: 20px;
 	height: 20px;
-	border-radius: var(--ar-rp);
+	border-radius: var(--_f);
 	background: var(--ok);
 	color: #fff;
 	pointer-events: none;
-	animation: ar-pop 1500ms ease-out both;
+	animation: ar-a4 1500ms ease-out both;
 }
 .ar-copied .sf-icon {
 	width: 13px;
 	height: 13px;
 }
-@keyframes ar-pop {
+@keyframes ar-a4 {
 	0% { opacity: 0; transform: scale(0.6); animation-timing-function: cubic-bezier(0.3, 1.4, 0.5, 1); }
 	14% { opacity: 1; transform: none; }
 	80% { opacity: 1; transform: none; }
@@ -2611,7 +2611,7 @@
 	max-width: 86%;
 	padding: 7px 11px;
 	border-radius: 14px 14px 4px 14px;
-	background: var(--ar-tint);
+	background: var(--_n);
 	color: var(--t1);
 	font-size: 13px;
 	line-height: 1.45;
@@ -2686,14 +2686,14 @@
    the resend's buttons under the field. The pen is lit while you edit. */
 .ar-prompt.is-resend .ar-prompt-b { border: 1px dashed var(--accent); background: rgb(from var(--accent) r g b / 8%); opacity: .7; }
 .sf-region.sf-region .ar-qbtn.is-on { color: var(--accent); }
-.ar-resend { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 6px; padding: 8px 10px; border-radius: var(--ar-ri); background: var(--chip-bg); font-size: 12.5px; color: var(--t1); }
+.ar-resend { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 6px; padding: 8px 10px; border-radius: var(--_b); background: var(--chip-bg); font-size: 12.5px; color: var(--t1); }
 .ar-resend-r { display: flex; align-items: flex-start; gap: 8px; }
 .ar-resend-r .sf-icon { flex: none; margin-top: 1px; color: var(--t2); }
 .ar-resend-r.is-warn, .ar-resend-r.is-warn .sf-icon { color: var(--sf-c-error); }
 .ar-resend-dim { opacity: .35; }
 
 /* A rewind made in omp's pane: its mark ends the text box. */
-.ar-rewind { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--l2); border-radius: var(--ar-ri); background: rgb(from var(--accent) r g b / 7%); }
+.ar-rewind { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--l2); border-radius: var(--_b); background: rgb(from var(--accent) r g b / 7%); }
 .ar-rewind > .sf-icon { flex: none; color: var(--accent); }
 .ar-rewind-t { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
 .ar-rewind-h { font-size: 13px; font-weight: 600; color: var(--t1); }
@@ -2722,7 +2722,7 @@
    `is-needs`). User, 2026-11-30. */
 :is(.ar-crew-dot,.ar-naf-dot,.ar-pdot).is-working { background: var(--accent); }
 :is(.ar-crew-dot,.ar-naf-dot,.ar-pdot).is-waits { box-sizing: border-box; background: none; border: 1.5px solid var(--accent); }
-:is(.ar-crew-dot,.ar-naf-dot).is-kind { display: inline-flex; width: auto; height: auto; background: none; color: var(--pt-t); }
+:is(.ar-crew-dot,.ar-naf-dot).is-kind { display: inline-flex; width: auto; height: auto; background: none; color: var(--_i); }
 :is(.ar-crew-dot,.ar-naf-dot).is-kind .sf-icon { width: 11px; height: 11px; }
 .ar-crew-n { margin-left: 2px; }
 .ar-crew-loose { display: inline-flex; align-items: center; gap: 3px; color: var(--sf-c-warning); }
@@ -2731,7 +2731,7 @@
 .sf-region.sf-region {
 & .ar-crew-act {
 	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
-	border-radius: var(--ar-rp); background: var(--l2); font-size: 12px; color: var(--t1);
+	border-radius: var(--_f); background: var(--l2); font-size: 12px; color: var(--t1);
 }
 & .ar-crew-act:hover { background: var(--sf-shade); }
 }
@@ -2839,14 +2839,14 @@
    is 17 px in from the bubble's right edge and 26 px under its foot. The
    first listed ask's group sits on the bubble's top edge; no inner box. The
    bubble takes the asks' palette tone (`is-t-<tone>`), as their marks. */
-.ar-mk-tray{position:relative;z-index:2;display:flex;flex-direction:column;gap:8px;margin:10px 12px 0;padding:12px 12px 10px;border:1px solid rgb(from var(--pt,var(--warn)) r g b/45%);border-radius:12px;background:linear-gradient(var(--well),var(--well)) var(--ar-surface)}
+.ar-mk-tray{position:relative;z-index:2;display:flex;flex-direction:column;gap:8px;margin:10px 12px 0;padding:12px 12px 10px;border:1px solid rgb(from var(--pt,var(--warn)) r g b/45%);border-radius:12px;background:linear-gradient(var(--well),var(--well)) var(--_a)}
 /* Folded, or opened only by a mark (whose pop-out answers it): the button
    stands in for it. */
 .ar-mk-tray:is(.is-folded,.is-auto){display:none}
 /* The tail: a 16 px square turned 45° at right 9 px; its centre on the foot
    puts its tip 11 px down, under the button's top (the button draws over
    it). */
-.ar-mk-tray::after{content:'';position:absolute;right:9px;bottom:-8px;width:16px;height:16px;box-sizing:border-box;border:solid rgb(from var(--pt,var(--warn)) r g b/45%);border-width:0 1px 1px 0;background:linear-gradient(var(--well),var(--well)) var(--ar-surface);transform:rotate(45deg)}
+.ar-mk-tray::after{content:'';position:absolute;right:9px;bottom:-8px;width:16px;height:16px;box-sizing:border-box;border:solid rgb(from var(--pt,var(--warn)) r g b/45%);border-width:0 1px 1px 0;background:linear-gradient(var(--well),var(--well)) var(--_a);transform:rotate(45deg)}
 .ar-mk-tray.is-closing::after{display:none}
 .ar-mk-edge{position:absolute;top:-9px;left:11px;display:flex}
 .ar-mk-kinds{display:flex}
@@ -2863,7 +2863,7 @@
 .ar-mk-item{display:flex;flex-direction:column;gap:6px}
 .ar-mk-pos{flex:none;font:11px var(--mono);color:var(--t3)}
 /* A request's group chip in its palette tone's text colour (`is-t-<tone>`). */
-.ar-mk-g{flex:none;padding:0 5px;border:1px solid var(--l2);border-radius:5px;font:10.5px var(--mono);color:var(--pt-t,var(--t2))}
+.ar-mk-g{flex:none;padding:0 5px;border:1px solid var(--l2);border-radius:5px;font:10.5px var(--mono);color:var(--_i,var(--t2))}
 .sf-region.sf-region .ar-mk-need,.ar-mk-pop-need{flex:1 1 auto;min-width:0;color:var(--t1);font:13px/1.35 var(--sans)}
 .ar-mk-quote{padding-left:8px;border-left:2px solid var(--pt,var(--warn));font:italic 12px/1.4 var(--sans);color:var(--t2);overflow-wrap:anywhere}
 .ar-mk-picks{display:flex;flex-wrap:wrap;gap:4px}
@@ -2879,8 +2879,8 @@
 @media (max-width:520px){.ar-mk-tray{margin-left:6px}.ar-mk-items{max-height:30vh}}
 /* A kind with its number, when the tray lists several. The kind chips mask
    the bubble's edge with its colour. */
-.ar-mk-tray .ar-mk-g{padding:0 6px;border-radius:99px;font:10.5px/16px var(--mono);background:linear-gradient(var(--well),var(--well)) var(--ar-surface)}
-.ar-mk-kind{display:inline-flex;align-items:center;border:1px solid var(--l2);border-radius:99px;background:linear-gradient(var(--well),var(--well)) var(--ar-surface)}
+.ar-mk-tray .ar-mk-g{padding:0 6px;border-radius:99px;font:10.5px/16px var(--mono);background:linear-gradient(var(--well),var(--well)) var(--_a)}
+.ar-mk-kind{display:inline-flex;align-items:center;border:1px solid var(--l2);border-radius:99px;background:linear-gradient(var(--well),var(--well)) var(--_a)}
 .ar-mk-tray .ar-mk-kind>.ar-mk-g{border:0;padding-left:4px}
 .ar-mk-kind-n{padding-left:7px;font:600 10.5px/16px var(--mono);color:var(--t3)}
 /* The line, a btw answer and the bubble (lib/ask_bubble.luau Bubble.lift):
@@ -2900,7 +2900,7 @@
 .ar-mk-spacer{display:flex;flex-direction:column;visibility:hidden;pointer-events:none}
 .ar-mk-holder,.ar-mk-rail{display:flex;flex-direction:column;min-width:0}
 .ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-holder{position:absolute;left:0;right:0;bottom:0}
-.ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-rail{position:absolute;left:0;right:0;top:0;bottom:0;background:var(--ar-surface)}
+.ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-rail{position:absolute;left:0;right:0;top:0;bottom:0;background:var(--_a)}
 .ar-mk-holder>.ar-mk-tray{z-index:1}
 .ar-card.is-open>.ar-reply{z-index:3}
 /* One prefix for the roster's rules here (nested, as in "Tern's icons" below:
@@ -2909,11 +2909,11 @@
 & .ar-mk-lift{position:relative;z-index:2;display:flex;flex-direction:column;flex:none;min-width:0;margin-top:-18px}
 /* The head is the card's colour below the line, so a btw answer's margins
    hide the reply too; the line brings its own fade. */
-& .ar-mk-head{display:flex;flex-direction:column;background:linear-gradient(transparent 18px,var(--ar-surface) 18px)}
+& .ar-mk-head{display:flex;flex-direction:column;background:linear-gradient(transparent 18px,var(--_a) 18px)}
 & .ar-mk-lift:is(.is-opening,.is-closing) .ar-mk-head{position:absolute;left:0;right:0;bottom:100%}
 /* The line as the card draws it over the reply's foot (end of this file):
    18 px, its own fade, lift's -18 px. */
-& :is(.ar-mk-spacer,.ar-mk-head)>.sf-meter[data-role^='ar.context']{height:18px;margin:0;pointer-events:none;background:linear-gradient(180deg,color-mix(in srgb,var(--ar-surface) 0%,transparent),var(--ar-surface) 80%)}
+& :is(.ar-mk-spacer,.ar-mk-head)>.sf-meter[data-role^='ar.context']{height:18px;margin:0;pointer-events:none;background:linear-gradient(180deg,color-mix(in srgb,var(--_a) 0%,transparent),var(--_a) 80%)}
 & .ar-mk-head>.sf-meter[data-role^='ar.context'] :is(.sf-mt-lbl,.sf-mt-total){top:4px}
 /* A btw answer as the card draws it; its hidden copy does not grow in. */
 & .ar-mk-spacer>.ar-btw{animation:none}
@@ -2942,18 +2942,18 @@
 /* Opening: the bubble grows out of the button (its centre 26 px under the
    foot, 17 px in from the right) with a soft spring, the tail pops in after
    it, and the rail carries the line up on the same timing. */
-.ar-mk-tray.is-opening{animation:ar-mk-grow 260ms cubic-bezier(0.2,1.1,0.35,1) both}
-@keyframes ar-mk-grow{0%{opacity:0;transform:translate(46%,calc(50% + 26px)) scale(0.08)}60%{opacity:1}100%{opacity:1;transform:none}}
-.ar-mk-tray.is-opening::after{animation:ar-mk-tail 160ms ease-out 170ms both}
-@keyframes ar-mk-tail{0%{opacity:0;transform:rotate(45deg) scale(0.2)}100%{opacity:1;transform:rotate(45deg)}}
-.ar-mk-lift.is-opening .ar-mk-rail{animation:ar-mk-rail-in 260ms cubic-bezier(0.2,1.1,0.35,1) both}
-@keyframes ar-mk-rail-in{0%{transform:translate(0,100%)}100%{transform:none}}
+.ar-mk-tray.is-opening{animation:ar-aw 260ms cubic-bezier(0.2,1.1,0.35,1) both}
+@keyframes ar-aw{0%{opacity:0;transform:translate(46%,calc(50% + 26px)) scale(0.08)}60%{opacity:1}100%{opacity:1;transform:none}}
+.ar-mk-tray.is-opening::after{animation:ar-az 160ms ease-out 170ms both}
+@keyframes ar-az{0%{opacity:0;transform:rotate(45deg) scale(0.2)}100%{opacity:1;transform:rotate(45deg)}}
+.ar-mk-lift.is-opening .ar-mk-rail{animation:ar-ax 260ms cubic-bezier(0.2,1.1,0.35,1) both}
+@keyframes ar-ax{0%{transform:translate(0,100%)}100%{transform:none}}
 /* Closing: the same path backwards, faster, the bubble fading into the
    button. */
-.ar-mk-tray.is-closing{pointer-events:none;animation:ar-mk-shrink 200ms cubic-bezier(0.5,0,0.75,0.2) both}
-@keyframes ar-mk-shrink{0%{opacity:1;transform:none}70%{opacity:1}100%{opacity:0;transform:translate(46%,calc(50% + 26px)) scale(0.08)}}
-.ar-mk-lift.is-closing .ar-mk-rail{animation:ar-mk-rail-out 200ms cubic-bezier(0.5,0,0.75,0.2) both}
-@keyframes ar-mk-rail-out{0%{transform:none}100%{transform:translate(0,100%)}}
+.ar-mk-tray.is-closing{pointer-events:none;animation:ar-ay 200ms cubic-bezier(0.5,0,0.75,0.2) both}
+@keyframes ar-ay{0%{opacity:1;transform:none}70%{opacity:1}100%{opacity:0;transform:translate(46%,calc(50% + 26px)) scale(0.08)}}
+.ar-mk-lift.is-closing .ar-mk-rail{animation:ar-q 200ms cubic-bezier(0.5,0,0.75,0.2) both}
+@keyframes ar-q{0%{transform:none}100%{transform:translate(0,100%)}}
 /* Reduced motion: the bubble shows its end state at once. */
 @media (prefers-reduced-motion: reduce){
 .ar-mk-tray.is-opening,.ar-mk-tray.is-opening::after,.ar-mk-lift.is-opening .ar-mk-rail,.ar-mk-lift.is-closing .ar-mk-rail{animation:none}
@@ -2970,7 +2970,7 @@
 & :is(.ar-mk-pick,.ar-quick).is-rec{border-color:rgb(from var(--pt,var(--warn)) r g b/55%)}
 & .ar-mk-pick.is-meta:not(.is-on){color:var(--t2);border-style:dashed}
 }
-.ar-ao-star{display:inline-flex;flex:none;color:var(--pt-t,var(--sf-c-warning))}
+.ar-ao-star{display:inline-flex;flex:none;color:var(--_i,var(--sf-c-warning))}
 .ar-ao-star .sf-icon{width:11px;height:11px}
 
 /* Tern's icons in place of Unicode marks (0.98.0). */
@@ -3028,7 +3028,7 @@
 	top: 100%;
 	height: 10px;
 	pointer-events: none;
-	background: linear-gradient(180deg, var(--ar-surface), color-mix(in srgb, var(--ar-surface) 0%, transparent));
+	background: linear-gradient(180deg, var(--_a), color-mix(in srgb, var(--_a) 0%, transparent));
 }
 & .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'] {
 	height: 18px;
@@ -3036,7 +3036,7 @@
 	margin-bottom: 0;
 	z-index: 2;
 	pointer-events: none;
-	background: linear-gradient(180deg, color-mix(in srgb, var(--ar-surface) 0%, transparent), var(--ar-surface) 80%);
+	background: linear-gradient(180deg, color-mix(in srgb, var(--_a) 0%, transparent), var(--_a) 80%);
 }
 & .ar-card.is-open > :is(.ar-card-body,.ar-card-scroll,.ar-s-box) + .sf-meter[data-role^='ar.context'] :is(.sf-mt-lbl,.sf-mt-total) {
 	top: 4px;

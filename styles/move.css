@@ -27,17 +27,17 @@
 	& .ar-mv-chips { display: flex; flex: 1 1 0; flex-wrap: wrap; min-width: 0; gap: 5px; }
 	& .ar-mv-chip {
 		display: flex; flex: none; align-items: center; gap: 5px; padding: 0 8px;
-		min-height: 26px; border-radius: var(--ar-rp); background: var(--chip-bg); font: 12px/1 var(--sans);
+		min-height: 26px; border-radius: var(--_f); background: var(--chip-bg); font: 12px/1 var(--sans);
 	}
 	& .ar-mv-chip .ar-lamp { flex: none; }
-	& .ar-mv-fold { width: 100%; background: none; color: inherit; border-radius: var(--ar-rt); }
+	& .ar-mv-fold { width: 100%; background: none; color: inherit; border-radius: var(--_4); }
 	& .ar-mv-fold.ar-mv-sub { color: var(--t2); }
 	& .ar-mv-fold:hover { background: var(--sf-shade); }
 	& .ar-mv-fold .sf-icon { flex: none; color: var(--t3); }
 	& .ar-mv-fold-body { padding-left: 12px; }
 	& .ar-mv-fold-body > .ar-mv-sub { font-size: 12px; padding: 4px 0; }
 	& .ar-mv-longer.is-busy { pointer-events: none; }
-	& .ar-mv-longer.is-busy .ico { animation: ar-send-wait 900ms ease-in-out infinite; }
+	& .ar-mv-longer.is-busy .ico { animation: ar-y 900ms ease-in-out infinite; }
 	& .ar-mv-body .ar-info-pop { max-height: 130px; }
 	& .ar-mv-footer { display: flex; flex-direction: column; width: 100%; gap: 8px; }
 	& .ar-mv-problems { display: flex; flex-direction: column; gap: 3px; max-height: 96px; overflow-y: auto; }

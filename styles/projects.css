@@ -15,8 +15,8 @@
 	padding: 10px 10px 24px;
 	overflow-y: auto;
 	/* Keep the last project clear of the dock's faded scroll edge. */
-	-webkit-mask-image: var(--ar-scroll-fade);
-	mask-image: var(--ar-scroll-fade);
+	-webkit-mask-image: var(--_o);
+	mask-image: var(--_o);
 	scroll-padding-bottom: 24px;
 	box-sizing: border-box;
 	/* A tapped line, its open card or the new-agent field comes to the top under its
@@ -41,7 +41,7 @@
 	width: 100%;
 	min-width: 0;
 	box-sizing: border-box;
-	border-radius: var(--ar-rc);
+	border-radius: var(--_m);
 	background: var(--well);
 	/* clip, not hidden: hidden would make the box the header's scroller. */
 	overflow: clip;
@@ -58,7 +58,7 @@
 	z-index: 1;
 	box-sizing: border-box;
 	border: 1px solid var(--l1);
-	border-radius: var(--ar-rc);
+	border-radius: var(--_m);
 	pointer-events: none;
 }
 
@@ -138,8 +138,8 @@
 	min-height: 40px;
 	box-sizing: border-box;
 	padding: 6px 12px;
-	background-color: var(--ar-surface);
-	background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--well), var(--well));
+	background-color: var(--_a);
+	background-image: linear-gradient(var(--_h), var(--_h)), linear-gradient(var(--well), var(--well));
 }
 /* A stuck header keeps its round corners (user, 2026-11-06). */
 .ar-phead::before {
@@ -152,14 +152,14 @@
 	box-sizing: border-box;
 	border: 1px solid var(--l1);
 	border-bottom: 0;
-	border-radius: var(--ar-rc) var(--ar-rc) 0 0;
-	box-shadow: 0 -4px 0 4px var(--ar-surface);
+	border-radius: var(--_m) var(--_m) 0 0;
+	box-shadow: 0 -4px 0 4px var(--_a);
 	pointer-events: none;
 }
 /* A folded card is its header alone: the header's edge closes at the bottom. */
 .ar-pbox:is(.is-folded,.is-bare) .ar-phead::before {
 	border-bottom: 1px solid var(--l1);
-	border-radius: var(--ar-rc);
+	border-radius: var(--_m);
 }
 .ar-phead:hover {
 	background-image: linear-gradient(color-mix(in srgb, var(--t1) 10%, transparent), color-mix(in srgb, var(--t1) 10%, transparent)), linear-gradient(var(--well), var(--well));
@@ -173,7 +173,7 @@
 	width: 20px;
 	height: 20px;
 	box-sizing: border-box;
-	border-radius: var(--ar-rt);
+	border-radius: var(--_4);
 	background: color-mix(in srgb, var(--t1) 12%, transparent);
 	color: var(--t1);
 	font-size: 11.5px;
@@ -199,7 +199,7 @@
 }
 .ar-ptile.is-logo.is-missing { background: var(--l1); color: var(--t2); border: 1px dashed var(--t3); }
 .ar-pbox:is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8,.is-c9,.is-c10,.is-c11,.is-c12) .ar-ptile:not(.is-logo) {
-	background: color-mix(in srgb, var(--ar-tile) 32%, transparent);
+	background: color-mix(in srgb, var(--_g) 32%, transparent);
 }
 /* A logo passes the tap to its control, not Tern's zoom. */
 .ar-ptile .sf-image,
@@ -252,14 +252,14 @@
 	gap: 8px;
 }
 .ar-app .ar-prow.ar-prow:hover {
-	background: var(--ar-head);
+	background: var(--_h);
 }
 .ar-app .ar-prow.ar-prow.is-cursor {
-	background: var(--ar-sel);
+	background: var(--_j);
 }
 :where(html:not(.tn-phone)) .ar-app.ar-app.ar-app.is-spot .ar-prow.is-cursor,
 :where(html.tn-phone) .ar-app.ar-app.ar-app.is-spot-ph .ar-prow.is-cursor {
-	background: var(--ar-head);
+	background: var(--_h);
 }
 .ar-prow.is-cursor .ar-ptitle {
 	font-weight: 650;
@@ -350,7 +350,7 @@
 	color: var(--t1);
 }
 .ar-app .ar-pold.ar-pold:hover {
-	background: var(--ar-sel);
+	background: var(--_j);
 }
 .ar-pold .sf-icon {
 	flex: none;
@@ -482,10 +482,10 @@
 		min-height: 36px;
 	}
 	.ar-pbox > .ar-card .ar-card-body {
-		max-height: var(--ar-body-h);
+		max-height: var(--_2);
 	}
 	.ar-pbox > .ar-card > .ar-card-scroll {
-		max-height: var(--ar-scroll-h);
+		max-height: var(--_5);
 	}
 	.ar-pstate,
 	.ar-prow .ar-reason {
@@ -502,7 +502,7 @@
 	}
 	.ar-pbox > .ar-card .ar-card-body,
 	.ar-pbox > .ar-card > .ar-card-scroll {
-		max-height: var(--ar-tall-h);
+		max-height: var(--_r);
 	}
 }
 
@@ -524,7 +524,7 @@
 .ar-pdot.is-needs { background: var(--warn); }
 .ar-pdot.is-parked { background: none; border: 1px dashed var(--t3); }
 .ar-pdots-more { flex: none; font-size: 9px; line-height: 6px; color: var(--t3); }
-.ar-app .ar-pfact-count.ar-pfact-count { flex: none; margin-left: auto; padding: 2px 5px; border: 0; border-radius: var(--ar-rp); background: var(--chip-bg); white-space: nowrap; color: var(--t2); font-size: 11.5px; }
+.ar-app .ar-pfact-count.ar-pfact-count { flex: none; margin-left: auto; padding: 2px 5px; border: 0; border-radius: var(--_f); background: var(--chip-bg); white-space: nowrap; color: var(--t2); font-size: 11.5px; }
 .ar-pfact-preview { display: flex; flex: 1 1 0; min-width: 0; align-items: center; justify-content: flex-end; gap: 6px; font-size: 11.5px; }
 .ar-pfact-preview .ar-hwidget { min-width: 0; }
 .ar-pfact-preview .ar-lbits { flex-wrap: nowrap; overflow: hidden; }
@@ -556,7 +556,7 @@
 .ar-hs-pair .ar-lb { line-height: 13px; }
 /* A widget with a tap of its own (git: the git block); the space after the
    widgets folds the card. */
-.ar-hwidget.is-go { padding: 0 4px; margin: 0 -4px; border-radius: var(--ar-rp); cursor: pointer; }
+.ar-hwidget.is-go { padding: 0 4px; margin: 0 -4px; border-radius: var(--_f); cursor: pointer; }
 .ar-hwidget.is-go:hover { background: var(--sf-shade); }
 /* A thin rule between the layers' widgets in the header, and a one-fact
    layer's icon above its number (lib/v_projects.luau header_widget; user,
@@ -611,13 +611,13 @@
 .ar-projects.is-layers .ar-lline > .ar-pname { flex: 0 1 auto; max-width: 45%; }
 .ar-lbits.is-go { flex: 0 1 auto; }
 .ar-lbits.is-go, .ar-pname.is-go { padding: 2px 4px; margin: -2px -4px; }
-.ar-lbits.is-go, .ar-pname.is-go, .ar-lb.is-link { border-radius: var(--ar-rp); cursor: pointer; }
+.ar-lbits.is-go, .ar-pname.is-go, .ar-lb.is-link { border-radius: var(--_f); cursor: pointer; }
 .ar-lbits.is-go:hover, .ar-pname.is-go:hover, .ar-lb.is-link:hover { background: var(--sf-shade); }
 /* A layer's line or row with no act of its own does nothing: no hover. */
 .ar-app .ar-prow.ar-prow.is-still:hover { background: none; }
 .ar-lquiet { color: var(--t3); font-size: 11.5px; }
 .ar-lquiet-names { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ar-phead.is-static:hover { background-image: linear-gradient(var(--ar-head), var(--ar-head)), linear-gradient(var(--well), var(--well)); }
+.ar-phead.is-static:hover { background-image: linear-gradient(var(--_h), var(--_h)), linear-gradient(var(--well), var(--well)); }
 .ar-pbox.is-other { order: 9999; }
 .ar-ptile.is-repos, .ar-pbox.is-other .ar-ptile { color: var(--t2); }
 .sf-region.sf-region .ar-other-more {

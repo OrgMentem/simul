@@ -1,32 +1,32 @@
 /* The rail and the palette (0.73.0; lib/rail.luau, lib/palette.luau). */
 .sf-region[data-surface='plugin.simul.roster'] {
-	--ar-hue-ask: var(--ansi5);
-	--ar-hue-do: var(--ansi4);
+	--_ha: var(--ansi5);
+	--_hd: var(--ansi4);
 }
 .is-t-stuck {
 	--pt: var(--bad);
-	--pt-t: var(--sf-c-error);
+	--_i: var(--sf-c-error);
 }
 .is-t-you,
 .is-t-now {
 	--pt: var(--warn);
-	--pt-t: var(--sf-c-warning);
+	--_i: var(--sf-c-warning);
 }
 .is-t-ask {
-	--pt: var(--ar-hue-ask);
-	--pt-t: color-mix(in srgb, var(--ar-hue-ask) 70%, var(--t1));
+	--pt: var(--_ha);
+	--_i: color-mix(in srgb, var(--_ha) 70%, var(--t1));
 }
 .is-t-do {
-	--pt: var(--ar-hue-do);
-	--pt-t: color-mix(in srgb, var(--ar-hue-do) 70%, var(--t1));
+	--pt: var(--_hd);
+	--_i: color-mix(in srgb, var(--_hd) 70%, var(--t1));
 }
 .is-t-done {
 	--pt: var(--ok);
-	--pt-t: var(--sf-c-success);
+	--_i: var(--sf-c-success);
 }
 .is-t-mute {
 	--pt: var(--t3);
-	--pt-t: var(--t2);
+	--_i: var(--t2);
 }
 /* The idle lane's cache tones (lib/snooze.luau Snooze.idle_rail): warm, and
    past its alert time. */
@@ -38,7 +38,7 @@
 }
 
 /* The reason's words and badge, and the projects view's reason glyph, take
-   their tone (--pt, --pt-t above); the muted tone's text is the quiet one. */
+   their tone (--pt, --_i above); the muted tone's text is the quiet one. */
 .ar-hd-reason.is-t-mute {
 	color: var(--t2);
 }
@@ -53,7 +53,7 @@
 /* A class selector: Tern's CSS ignores `[class*=…]`, so until 0.190.3 every
    projects glyph took base.css's warning colour. */
 .ar-reason > .ar-reason-i {
-	color: var(--pt-t);
+	color: var(--_i);
 }
 
 /* A reminder's earlier requests, after the message (lib/v_card.luau). */
@@ -161,9 +161,9 @@
 .ar-rail-pip.is-open .ar-rail-bar {
 	width: 6px;
 	opacity: 1;
-	animation: ar-rail-open 260ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+	animation: ar-a6 260ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
 }
-@keyframes ar-rail-open {
+@keyframes ar-a6 {
 	from {
 		opacity: 0.4;
 		transform: scale(0.6, 0.5);

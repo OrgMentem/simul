@@ -18,7 +18,7 @@
 }
 .wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='accent']::before {
 	background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='none' stroke='rgb(220,223,228)' stroke-width='1.45' stroke-linecap='round' stroke-linejoin='round' d='M4.5 2.75v10.5l8.5-5.25z'/></svg>");
-	animation: ar-send-wait 900ms ease-in-out infinite;
+	animation: ar-y 900ms ease-in-out infinite;
 }
 .wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='muted']::before {
 	background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='none' stroke='rgb(220,223,228)' stroke-width='1.45' stroke-linecap='round' stroke-linejoin='round' d='m3.5 8.5 3 3 6-7'/></svg>");

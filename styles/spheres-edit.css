@@ -1,6 +1,6 @@
 /* Edit spheres: the project grid and its foot row, with short cards. */
 .ar-grid-sort:has(.sph-toggle) { gap: 8px; }
-.ar-app .ar-grid-sort > .sph-toggle.is-on { background: var(--ar-sel); color: var(--t1); }
+.ar-app .ar-grid-sort > .sph-toggle.is-on { background: var(--_j); color: var(--t1); }
 .sph-orb { position: relative; display: inline-block; flex: none; box-sizing: border-box; width: 13px; height: 13px; border: 1.4px solid currentColor; border-radius: 50%; }
 .sph-orb::after { content: ''; position: absolute; top: 18%; left: -1.4px; right: -1.4px; height: 64%; box-sizing: border-box; border-bottom: 1.3px solid currentColor; border-radius: 50%; }
 .sph-app .sph-board { padding: 10px 10px 24px; }
@@ -29,16 +29,16 @@
 .sph-line > .sph-wand, .sph-arrow { color: var(--t3); }
 .sph-line .sph-wand .sf-icon { width: 13px; height: 13px; }
 .sf-region.sf-region {
-	& .sph-chip, & button.sph-bulb, & button.sph-more { display: inline-flex; flex: none; align-items: center; gap: 5px; max-width: 100%; height: 26px; box-sizing: border-box; padding: 0 8px; border: 1px solid transparent; border-radius: var(--ar-rp); background: var(--chip-bg); color: var(--t2); font: 12px/1 var(--mono); white-space: nowrap; }
+	& .sph-chip, & button.sph-bulb, & button.sph-more { display: inline-flex; flex: none; align-items: center; gap: 5px; max-width: 100%; height: 26px; box-sizing: border-box; padding: 0 8px; border: 1px solid transparent; border-radius: var(--_f); background: var(--chip-bg); color: var(--t2); font: 12px/1 var(--mono); white-space: nowrap; }
 	& button:is(.sph-bulb,.sph-more) { align-self: flex-start; font-family: var(--sans); }
 	& .sph-card-head > button.sph-bulb { align-self: center; }
 	& button:is(.sph-chip,.sph-bulb,.sph-more,.sph-repos):hover, & .sph-chip.is-win { color: var(--t1); }
 	& .sph-chip.is-suggest { border: 1px dashed rgb(from var(--accent) r g b / 55%); background: none; }
 	& .sph-signals .sph-chip:not(.is-rule,.is-on,.is-folder) { border: 1px dashed var(--l3); background: none; }
 	& .sph-chip.is-win { border-color: var(--l3); }
-	& .sph-chip.is-on { border: 1px solid rgb(from var(--accent) r g b / 70%); background: var(--ar-tint); color: var(--t1); }
+	& .sph-chip.is-on { border: 1px solid rgb(from var(--accent) r g b / 70%); background: var(--_n); color: var(--t1); }
 	& .sph-chip.is-folder { padding: 0 4px; border: 0; background: none; color: var(--t3); }
-	& button.sph-repos { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: var(--ar-rp); font: 500 13px/1 var(--sans); color: var(--t2); }
+	& button.sph-repos { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: var(--_f); font: 500 13px/1 var(--sans); color: var(--t2); }
 }
 .sph-chip .sf-icon, .sph-tail .sf-icon, .sph-dest .sf-icon { flex: none; width: 12px; height: 12px; color: var(--t3); }
 .sph-chip:is(.is-suggest,.is-on) .sf-icon { color: var(--sf-c-accent); }
@@ -65,23 +65,23 @@
 .sph-card:is(.is-moving,.is-matching):not(.is-picked) .sph-pick { border-color: var(--accent); }
 .sph-card:is(.is-moving,.is-matching):not(.is-picked) .sph-pick::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .sph-card.is-matching:not(.is-moving,.is-picked)::after { border-color: rgb(from var(--accent) r g b / 45%); }
-.sph-card.sf-lifted { background: linear-gradient(var(--well), var(--well)) var(--ar-surface); opacity: 1; }
-.sph-group.sf-lifted { background: var(--ar-surface); opacity: 1; }
-.sph-dest { height: 22px; padding: 0 8px; border-radius: var(--ar-rp); background: var(--ar-tint); color: var(--sf-c-accent); font: 600 12px/1 var(--sans); }
+.sph-card.sf-lifted { background: linear-gradient(var(--well), var(--well)) var(--_a); opacity: 1; }
+.sph-group.sf-lifted { background: var(--_a); opacity: 1; }
+.sph-dest { height: 22px; padding: 0 8px; border-radius: var(--_f); background: var(--_n); color: var(--sf-c-accent); font: 600 12px/1 var(--sans); }
 .sph-dest .sf-icon { color: inherit; }
 .sph-group:has(.sf-lifted) { position: relative; z-index: 5; }
-.sph-group.sf-drop-at { outline: 1.5px solid rgb(from var(--accent) r g b / 75%); outline-offset: 6px; background: rgb(from var(--accent) r g b / 6%); box-shadow: 0 0 0 6px rgb(from var(--accent) r g b / 6%); border-radius: var(--ar-rc); }
+.sph-group.sf-drop-at { outline: 1.5px solid rgb(from var(--accent) r g b / 75%); outline-offset: 6px; background: rgb(from var(--accent) r g b / 6%); box-shadow: 0 0 0 6px rgb(from var(--accent) r g b / 6%); border-radius: var(--_m); }
 .sph-app > .sph-bar { position: relative; z-index: 6; gap: 7px; min-width: 0; padding: 7px 12px; }
 .sph-strip { display: flex; align-items: center; flex: 1 1 0; min-width: 0; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .sph-strip > * { flex: none; }
 .sf-region.sf-region {
 	& .sph-bar .ar-btn { min-height: 34px; padding: 0 12px; }
 	& .sph-bar .ar-ibtn { width: 34px; height: 34px; }
-	& .sph-bar :is(.sph-target,.sph-undo,.sph-clear) { border: 1px solid var(--l2); background: var(--ar-surface); }
+	& .sph-bar :is(.sph-target,.sph-undo,.sph-clear) { border: 1px solid var(--l2); background: var(--_a); }
 	& .sph-bar :is(.sph-target,.sph-undo,.sph-clear):hover { background: var(--sf-shade); }
-	& .sph-bar .sph-target:is(.is-off,.is-current) { background: var(--ar-surface); cursor: default; }
+	& .sph-bar .sph-target:is(.is-off,.is-current) { background: var(--_a); cursor: default; }
 	& .sph-bar .sph-target.is-current { border-style: dashed; opacity: 1; color: var(--t3); }
-	& .sph-bar .sph-target:is(.is-on,.sf-drop-at) { border-color: var(--accent); background: var(--ar-sel); color: var(--t1); box-shadow: none; opacity: 1; }
+	& .sph-bar .sph-target:is(.is-on,.sf-drop-at) { border-color: var(--accent); background: var(--_j); color: var(--t1); box-shadow: none; opacity: 1; }
 }
 .sph-app:has(.sph-card.sf-lifted) .sph-target.is-off { opacity: 1; }
 .sph-bar .sph-target .sph-orb, .sph-bar .sph-target .sf-icon { color: var(--t3); }
@@ -95,43 +95,43 @@
 /* The callout spans the grid head, so a narrow pane keeps it whole. */
 .ar-grid-sort > .sph-about { position: static; }
 .sf-region .ar-grid-sort > .sph-about > .ar-info-pop { right: 0; max-width: 100%; }
-.sph-find { position: relative; display: flex; flex: 0 1 200px; align-items: center; gap: 7px; min-width: 0; height: 34px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--l2); border-radius: var(--ar-rp); background: var(--ar-surface); color: var(--t3); font: 13px/1 var(--sans); }
+.sph-find { position: relative; display: flex; flex: 0 1 200px; align-items: center; gap: 7px; min-width: 0; height: 34px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--l2); border-radius: var(--_f); background: var(--_a); color: var(--t3); font: 13px/1 var(--sans); }
 .sph-find:not(.is-open) [data-role='sph-find-field'] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .sph-find.is-open [data-role='sph-find-field'] { flex: 1; min-width: 0; padding: 0; background: none; box-shadow: none; font: inherit; }
-.sph-find.is-open { border-color: var(--ar-field-on); }
+.sph-find.is-open { border-color: var(--_fo); }
 .sph-find.is-open .sph-find-label { display: none; }
 .sph-bar .sph-find-clear { width: 22px; height: 28px; }
 .sf-region .sph-app .sf-icon svg.ico { width: 100%; height: 100%; }
 .sph-read-only, .sph-error { display: flex; align-items: center; gap: 5px; font: 12px/1.25 var(--sans); color: var(--t2); }
 .sph-error { color: var(--sf-c-error); }
-.sph-bar > .sph-error { position: absolute; z-index: 9; left: 12px; bottom: calc(100% + 4px); max-width: calc(100% - 24px); padding: 5px 8px; background: var(--pop-bg); border-radius: var(--ar-ri); }
+.sph-bar > .sph-error { position: absolute; z-index: 9; left: 12px; bottom: calc(100% + 4px); max-width: calc(100% - 24px); padding: 5px 8px; background: var(--pop-bg); border-radius: var(--_b); }
 .sph-control { position: relative; }
-.sph-control > .sph-error { position: absolute; bottom: calc(100% + 6px); right: 0; width: 200px; background: var(--pop-bg); padding: 5px 8px; border-radius: var(--ar-ri); }
+.sph-control > .sph-error { position: absolute; bottom: calc(100% + 6px); right: 0; width: 200px; background: var(--pop-bg); padding: 5px 8px; border-radius: var(--_b); }
 .sf-layer .is-sphere-edit .sf-ov-card { width: 480px; max-width: calc(100% - 12px); }
 .sf-layer .is-sphere-edit .ar-sheet-f { justify-content: flex-end; gap: 6px; }
 .sf-layer .ar-sheet-layer.is-sphere-edit .sf-ov-body { overflow-y: auto; }
 .sph-sheet { gap: 5px; overflow: visible; font: 13px/1.35 var(--sans); }
 .sph-sheet > .ar-keep-inner { padding: 4px 16px 14px; }
-.sph-sheet [data-role='sph-name'], .sph-sheet [data-role='sph-path'] { box-sizing: border-box; width: 100%; height: 38px; padding: 8px; border: 1px solid var(--l2); border-radius: var(--ar-rf); background: var(--chip-bg); color: var(--t1); box-shadow: none; }
-.sph-sheet [data-role].focused { border-color: var(--ar-field-on); }
+.sph-sheet [data-role='sph-name'], .sph-sheet [data-role='sph-path'] { box-sizing: border-box; width: 100%; height: 38px; padding: 8px; border: 1px solid var(--l2); border-radius: var(--_q); background: var(--chip-bg); color: var(--t1); box-shadow: none; }
+.sph-sheet [data-role].focused { border-color: var(--_fo); }
 .sph-sheet [data-role='sph-path'], .sph-sheet .is-path .sph-value, .sph-item-text { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .sph-label, .sph-sheet-row, .sph-choices, .sf-region.sf-region button.sph-choice-row, .sph-also-row { display: flex; align-items: center; gap: 8px; }
 .sph-label { position: relative; padding: 6px 9px 0; color: var(--t2); font-size: 12px; }
 .sph-label > :not(.sf-icon,.ar-info), .sph-sheet-row .sph-value, .sph-choice-row .sph-value { flex: 1; min-width: 0; }
 .sph-label > .ar-info { position: static; }
 .sph-label .ar-info-pop { left: 0; right: 0; width: auto; max-width: none; }
-.sph-label .ar-info:not(.is-below) .ar-info-pop { top: auto; bottom: calc(100% + 8px); --ar-info-in-y: 4px; }
+.sph-label .ar-info:not(.is-below) .ar-info-pop { top: auto; bottom: calc(100% + 8px); --_iy: 4px; }
 .sph-label .ar-info.is-open:not(.is-below) > .ar-info-b::after { top: auto; bottom: calc(100% + 3px); transform: rotate(225deg); }
 .sph-sheet-row { min-height: 34px; padding: 0 9px; }
 .sph-also-row { justify-content: space-between; flex-wrap: wrap; padding-right: 9px; }
 .sph-also-row .sph-label { padding-top: 0; }
 .sph-also-list { flex: 1; justify-content: flex-end; min-width: 0; }
-.sph-also-list .sph-bundle-chip { min-height: 28px; gap: 5px; padding: 0 3px 0 9px; border: 1px solid var(--l2); border-radius: var(--ar-rp); background: var(--chip-bg); }
+.sph-also-list .sph-bundle-chip { min-height: 28px; gap: 5px; padding: 0 3px 0 9px; border: 1px solid var(--l2); border-radius: var(--_f); background: var(--chip-bg); }
 .sf-region.sf-region .sph-also-list .ar-ibtn { width: 27px; height: 27px; }
 .sph-list :is(.sph-sheet-row,.sph-item-text), .sph-access { padding-right: 9px; }
 .sph-list .sph-sheet-row:not(:has(> .sf-icon)), .sph-list .sph-item-text, .sph-access { padding-left: 31px; }
 .sph-choices { flex: none; gap: 3px; }
-.sf-region.sf-region button.sph-choice-row { min-height: 36px; padding: 0 9px; border-radius: var(--ar-ri); background: var(--chip-bg); color: var(--t1); text-align: left; }
+.sf-region.sf-region button.sph-choice-row { min-height: 36px; padding: 0 9px; border-radius: var(--_b); background: var(--chip-bg); color: var(--t1); text-align: left; }
 .sf-region.sf-region button.sph-choice-row:hover { background: var(--sf-shade); }
 .sf-region.sf-region button.sph-choice-row.is-current { background: none; opacity: 0.55; }
 .sf-region.sf-region button.sph-choice-row.is-current:not(:has(.sph-orb,.sf-icon)) { padding-left: 30px; }
@@ -139,7 +139,7 @@
 .sph-item-text.is-prose { font-family: var(--sans); }
 .sph-list, .sph-access { display: flex; flex-direction: column; gap: 4px; }
 .sph-access { font-size: 12px; color: var(--t2); }
-.sph-touring .sph-tour-target { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--ar-ri); }
+.sph-touring .sph-tour-target { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--_b); }
 .sph-tour-card { left: auto; right: 14px; bottom: 59px; width: 360px; max-width: calc(100% - 28px); }
 
 @media (max-width: 1100px) {

@@ -249,7 +249,7 @@
 	background: var(--chip-bg);
 }
 & .ar-ses-row.is-sel {
-	background: var(--ar-sel);
+	background: var(--_j);
 	color: var(--t1);
 	box-shadow: none;
 	font-weight: 600;
@@ -391,7 +391,7 @@
 	background: var(--chip-bg);
 }
 .ar-set.is-cur {
-	background: var(--ar-sel);
+	background: var(--_j);
 	border-color: var(--accent);
 }
 .ar-set.is-editing {
@@ -511,7 +511,7 @@
 	font: 12.5px var(--sans);
 }
 .ar-key-row.is-now {
-	background: var(--ar-sel);
+	background: var(--_j);
 	color: var(--t1);
 }
 
@@ -800,7 +800,7 @@
 	cursor: pointer;
 }
 & .ar-mp-opt:hover { background: var(--chip-bg); }
-& .ar-mp-opt.is-cur { background: var(--ar-sel); border-color: var(--accent); }
+& .ar-mp-opt.is-cur { background: var(--_j); border-color: var(--accent); }
 }
 .ar-mp-opt-v { flex: 0 1 auto; min-width: 0; font: 12.5px var(--mono); color: var(--t1); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-mp-opt-s { flex: 1 1 auto; min-width: 0; font: 11.5px var(--sans); color: var(--t3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -821,7 +821,7 @@
 .ar-idle-key { display: flex; flex-direction: column; gap: 7px; margin: 10px 0 6px; }
 .ar-idle-key-r { display: flex; align-items: center; gap: 8px; color: var(--t2); font: 12px var(--sans); }
 .ar-idle-key-r .sf-icon { width: 11px; height: 11px; flex: none; margin-left: -4px; }
-.ar-idle-swatch { position: relative; flex: none; width: 36px; height: 4px; --ar-cf: color-mix(in srgb, var(--t1) 42%, transparent); }
+.ar-idle-swatch { position: relative; flex: none; width: 36px; height: 4px; --_3: color-mix(in srgb, var(--t1) 42%, transparent); }
 .ar-idle-swatch > .sf-meter { width: 36px; }
 .ar-idle-where { margin-top: 2px; }
 .ar-idle-r { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }

@@ -13,6 +13,52 @@ The roll's keyframes use the card's previous place. Two names alternate so
 rapid steps restart the animation. Each keyframe defines only `from`, so
 the roll ends at the card's own static transform.
 """
+# Custom properties:
+# --_0    --cs-mid                middle open card height
+# --_1    --cs-only               sole open card height
+# --_2    --ar-body-h             card body height cap
+# --_5    --ar-scroll-h           card scroll height cap
+# --_6    --cs-body-max           card body height cap
+# --_7    --cs-first-gap          space above first card
+# --_8    --cs-idle-min           idle lane minimum height
+# --_9    --cs-main-pad           card main block padding
+# --_bb   --cs-band-bottom        header band bottom padding
+# --_bg   --cs-band-gap           header band top margin
+# --_bt   --cs-band-top           header band top padding
+# --_cb   --cs-band               header band height
+# --_ce   --cs-ellipsis           header text overflow style
+# --_ch   --cs-head               neighbouring card height
+# --_cm   --cs-min                lane minimum height
+# --_co   --cs-overflow           header overflow mode
+# --_cp   --cs-peek               scroll reveal inset
+# --_cw   --cs-wrap               header text wrapping
+# --_d    --cs-from-opacity       roll start opacity
+# --_e    --cs-from-transform     roll start transform
+# --_h    --ar-head               card header fill
+# --_ip   --cs-idle-peek          idle scroll reveal inset
+# --_o    --ar-scroll-fade        lane bottom fade mask
+# --_ps   --cs-position           header positioning mode
+# --_r    --ar-tall-h             short-layout card body cap
+# --_s    --cs-fade               lane fade mask
+# --_sm   --cs-scroll-max         card scroll height cap
+# --_t    --cs-first              first open card height
+# --_tf   --cs-text-flex          card text flex
+# --_tm   --cs-text-min           card text minimum height
+# --_u    --cs-fixed              open card flex
+# --_v    --cs-foot               lane bottom padding
+# --_w    --cs-ifirst             first open idle card height
+# --_x    --cs-ilast              last open idle card height
+# --_y    --cs-imid               middle open idle card height
+# --_z    --cs-last               last open card height
+#
+# Keyframes:
+# ar-ba   ar-tk-n                 tool tick from below
+# ar-bb   ar-tk-p                 tool tick from above
+# ar-c    ar-cs-lane-a            lane roll A
+# ar-d    ar-cs-lane-b            lane roll B
+# ar-e    ar-cs-line-a            project line roll A
+# ar-f    ar-cs-line-b            project line roll B
+
 import sys
 from pathlib import Path
 
@@ -111,10 +157,10 @@ WIDE_LAYOUT = {
 }
 STACK_LAYOUT = {
     **heights("auto"), "peek": "0", "idle-peek": "0",
-    "foot": "24px", "fade": "var(--ar-scroll-fade)", "first-gap": "8px",
+    "foot": "24px", "fade": "var(--_o)", "first-gap": "8px",
     "min": "0", "idle-min": "0", "fixed": "0 1 auto",
     "text-flex": "0 1 auto", "text-min": "0",
-    "body-max": "var(--ar-body-h)", "scroll-max": "var(--ar-scroll-h)",
+    "body-max": "var(--_2)", "scroll-max": "var(--_5)",
     "head": "auto", "band": "auto", "main-pad": "9px",
     "band-gap": "-9px", "band-top": "9px", "band-bottom": "8px",
     "position": "static", "wrap": "normal", "overflow": "visible", "ellipsis": "clip",
@@ -122,7 +168,7 @@ STACK_LAYOUT = {
 PHONE_LAYOUT = {**WIDE_LAYOUT, **slots(PHONE)}
 SHORT_LAYOUT = {
     **heights("100%"), "foot": "0", "fade": "none", "first-gap": "8px",
-    "min": "0", "idle-min": "0", "body-max": "var(--ar-tall-h)", "scroll-max": "var(--ar-tall-h)",
+    "min": "0", "idle-min": "0", "body-max": "var(--_r)", "scroll-max": "var(--_r)",
 }
 # The keyboard query always matches the short one above it too: only what differs.
 # No foot or fade of its own: the lane fades only under the row (top.css),
@@ -182,7 +228,7 @@ RULES = [
      "A one-line idle or parked row is a header already.",
      HEAD_CARD, "height: {head};"),
     (None, f"{R} {SIDE_MAIN}:not(.is-row)",
-     "flex: {fixed};\npadding-top: {main-pad};\npadding-bottom: {main-pad};\nbackground: var(--ar-head);"),
+     "flex: {fixed};\npadding-top: {main-pad};\npadding-bottom: {main-pad};\nbackground: var(--_h);"),
     (None, f"{R} {SIDE_BAND}",
      "flex: {fixed};\nheight: {band};\nbox-sizing: border-box;\nmargin-top: {band-gap};\n"
      "padding-top: {band-top};\npadding-bottom: {band-bottom};\nbackground: none;"),
@@ -210,10 +256,43 @@ def comment(text, indent=""):
     return "\n".join(out)
 
 
+LAYOUT_PROPS = {
+    "peek": "--_cp",
+    "idle-peek": "--_ip",
+    "mid": "--_0",
+    "first": "--_t",
+    "last": "--_z",
+    "imid": "--_y",
+    "ifirst": "--_w",
+    "head": "--_ch",
+    "band": "--_cb",
+    "band-top": "--_bt",
+    "band-bottom": "--_bb",
+    "ilast": "--_x",
+    "only": "--_1",
+    "foot": "--_v",
+    "fade": "--_s",
+    "first-gap": "--_7",
+    "min": "--_cm",
+    "idle-min": "--_8",
+    "fixed": "--_u",
+    "text-flex": "--_tf",
+    "text-min": "--_tm",
+    "body-max": "--_6",
+    "scroll-max": "--_sm",
+    "main-pad": "--_9",
+    "band-gap": "--_bg",
+    "position": "--_ps",
+    "wrap": "--_cw",
+    "overflow": "--_co",
+    "ellipsis": "--_ce",
+}
+
+
 def layout():
     # The defaults live on the shared rules. Only changed values need copies
     # in the media blocks and in the pane-width block.
-    values = {key: f"var(--cs-{key}, {value})" for key, value in WIDE_LAYOUT.items()}
+    values = {key: f"var({LAYOUT_PROPS[key]}, {value})" for key, value in WIDE_LAYOUT.items()}
     out, nested = [], []
     for note, sel, decls in RULES:
         decls = decls.format(**values)
@@ -234,14 +313,14 @@ def layout():
 
 
 def layout_values(values):
-    return rule(".ar-app", "\n".join(f"--cs-{key}: {value};" for key, value in values.items()), "\t")
+    return rule(".ar-app", "\n".join(f"{LAYOUT_PROPS[key]}: {value};" for key, value in values.items()), "\t")
 
 
 def band_background(stacks):
-    # Arrival banners override --ar-head on a card's main part, so resolve it
+    # Arrival banners override --_h on a card's main part, so resolve it
     # there, not on the roster root. The crew header itself takes no tint: the
     # wide rule's `none` holds for it in the stacks too.
-    tint = "var(--ar-head)"
+    tint = "var(--_h)"
     band = f"{SIDE_MAIN} > .ar-card-head" if stacks else SIDE_BAND
     rules = [
         rule(f"& {SIDE_MAIN}:not(.is-row)", f"background: {'none' if stacks else tint};"),
@@ -280,6 +359,12 @@ def distances():
 SLOT = {"card": WIDE["head"] + 8, "idle": 34}
 
 
+ROLL_FRAMES = {
+    "lane": ("ar-c", "ar-d"),
+    "line": ("ar-e", "ar-f"),
+}
+
+
 def rolls():
     out, frames, speeds, reduced = [], [], [], []
     tags = ":is(.cs-roll-a,.cs-roll-b)"
@@ -291,9 +376,9 @@ def rolls():
         for place in PLACES:
             o, t = transform(place, nudge)
             animations.append(rule(f"{item}.cs.cs-from-{place}{tags}",
-                                   f"--cs-from-opacity: {o};\n--cs-from-transform: {t};"))
-        for tag in "ab":
-            animations.append(rule(f"{item}.cs{places}.cs-roll-{tag}", f"animation: ar-cs-{group}-{tag} {EASE};"))
+                                   f"--_d: {o};\n--_e: {t};"))
+        for tag, frame in zip("ab", ROLL_FRAMES[group]):
+            animations.append(rule(f"{item}.cs{places}.cs-roll-{tag}", f"animation: {frame} {EASE};"))
         out.append(rule(scope, "\n".join(animations)))
         # Keep the speed overrides after all roll rules, at the same specificity.
         speeds.append(rule(scope, "\n".join(
@@ -304,9 +389,9 @@ def rolls():
     for group in ("lane", "line"):
         # A project card's lines zoom and fade but do not travel.
         move = " translate: 0 calc(var(--j) * var(--h));" if group == "lane" else ""
-        for tag in "ab":
-            frames.append(f"@keyframes ar-cs-{group}-{tag} {{\n"
-                          f"\tfrom {{ opacity: var(--cs-from-opacity); transform: var(--cs-from-transform);{move} }}\n}}")
+        for frame in ROLL_FRAMES[group]:
+            frames.append(f"@keyframes {frame} {{\n"
+                          f"\tfrom {{ opacity: var(--_d); transform: var(--_e);{move} }}\n}}")
     # While the lane travels, the open card rises from one slot below, so its
     # reply area passes over the top of the next card's header: a quick tap on
     # that header landed in the field and raised the phone's keyboard, which
@@ -415,19 +500,19 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 
 TICK = """/* The lane's `2 of 6` (the lane toggle's `2/6`) ticks in from the side the open
    card came from (lib/carousel.luau Carousel.tick). */
-@keyframes ar-tk-n {
+@keyframes ar-ba {
 	from { opacity: 0; transform: translateY(80%); }
 }
-@keyframes ar-tk-p {
+@keyframes ar-bb {
 	from { opacity: 0; transform: translateY(-80%); }
 }
 .cs-tk-n-a, .cs-tk-n-b {
 	display: inline-block;
-	animation: ar-tk-n 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-ba 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 .cs-tk-p-a, .cs-tk-p-b {
 	display: inline-block;
-	animation: ar-tk-p 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+	animation: ar-bb 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
 	.cs-tk-n-a, .cs-tk-n-b, .cs-tk-p-a, .cs-tk-p-b {

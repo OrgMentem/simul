@@ -22,7 +22,7 @@
 		color: var(--t3);
 	}
 	& .ar-info-b:hover { background: var(--sf-shade); color: var(--t1); }
-	& .ar-info-b.is-on { background: var(--ar-sel); color: var(--t1); }
+	& .ar-info-b.is-on { background: var(--_j); color: var(--t1); }
 	& .ar-info-pop {
 		position: absolute;
 		top: calc(100% + 8px);
@@ -45,7 +45,7 @@
 		text-align: left;
 		white-space: normal;
 		cursor: pointer;
-		animation: ar-info-in 140ms ease-out;
+		animation: ar-i 140ms ease-out;
 	}
 	/* Inset label tips from the title line, not the icon or the whole row.
 	   The roster reveals the tip in whichever part of Settings scrolls. */
@@ -63,7 +63,7 @@
 		& .ar-info:not(.is-below) .ar-info-pop {
 			top: auto;
 			bottom: calc(100% + 8px);
-			--ar-info-in-y: 4px;
+			--_iy: 4px;
 		}
 		& .ar-info.is-open:not(.is-below) > .ar-info-b::after {
 			top: auto;
@@ -95,8 +95,8 @@
 }
 .ar-info-p { display: block; }
 .ar-info-act { align-self: flex-start; }
-@keyframes ar-info-in {
-	from { opacity: 0; transform: translateY(var(--ar-info-in-y, -4px)); }
+@keyframes ar-i {
+	from { opacity: 0; transform: translateY(var(--_iy, -4px)); }
 	to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {

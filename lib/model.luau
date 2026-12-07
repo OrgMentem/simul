@@ -1182,7 +1182,7 @@ end
 
 -- Projects ----------------------------------------------------------------------
 
--- The colours of base.css `--ar-c1`..`--ar-c12` a name gets by itself (7 was
+-- The colours of base.css `--_ga`..`--_gl` a name gets by itself (7 was
 -- slate until 0.239.0 and is not handed out, so no default moved); 10 is
 -- slate and belongs to the unknown project alone.
 local PALETTE = { 1, 2, 3, 4, 5, 6, 8 }

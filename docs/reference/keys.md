@@ -228,6 +228,10 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⏎` | Open item details |
 | `/` | Find items |
 | `esc` | Close the sheet or clear the filter |
+| `space` | Pick item |
+| `m` | Move to another bundle |
+| `x` | Move to the Shelf |
+| `u` | Undo last change |
 
 <!-- keys:end -->
 

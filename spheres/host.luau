@@ -167,6 +167,8 @@ local block = {
 			reveal = function(path, edge) frame({ "reveal", path, edge or "nearest" }) end,
 			open = function(path) ctx.cx:open(path) end,
 			copy = function(text) ctx.cx:copy(text) end,
+			check_write = function(done) Presence.check(tern, ctx.cx.pane, done) end,
+			save = function() return pcall(function() ctx.cx:save() end) end,
 		})
 		if ctx.page == "kit" then Kit.open(kit) end
 		local st = Mode.open(refresh(ctx), Source, ctx.rerender, function(path) ctx.focus = path end, nil, nil, function()

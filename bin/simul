@@ -20,7 +20,8 @@
 //   simul kit discover --sphere NAME [--project DIR] [--trust-provider FILE] --json
 //   simul kit install-sdk [--after-upgrade | --omp-version VERSION]
 //   simul kit plan REQUEST.json|-
-//   simul kit apply|undo PLAN_ID --yes
+//   simul kit apply PLAN_ID EFFECT_HASH --yes
+//   simul kit undo PLAN_ID --yes
 //   simul kit rule-support
 //   simul kit --help
 //   simul kit --version
@@ -52,7 +53,7 @@ import { readForWrite } from "../spheres/src/write.ts";
 import { cmdMove } from "../spheres/src/move/cli.ts";
 import { ompProfile } from "../spheres/src/move/common.ts";
 import { Usage, takeFlag, takeOpt, noMore } from "../spheres/src/cli-args.ts";
-import { KIT_VERSION } from "../spheres/src/kit/types.ts";
+import { kitReadCli } from "../spheres/src/kit/read-cli.ts";
 
 const HOME = os.homedir();
 const F = files();
@@ -292,22 +293,7 @@ async function cmdWhy(args: string[]): Promise<number> {
 }
 
 
-async function cmdKit(args: string[]): Promise<number> {
-	if (args.length === 1 && args[0] === "--version") {
-		console.log(JSON.stringify({ version: KIT_VERSION }));
-		return 0;
-	}
-	const sub = args[0];
-	if (sub === "--help" || sub === "plan" || sub === "apply" || sub === "undo" || sub === "recover" || sub === "consent" || sub === "rule-support") {
-		const { scanKit, projectKit } = await import("../spheres/src/kit/scan.ts");
-		const engine = path.join(import.meta.dir, "../spheres/src/kit/engine/cli.ts");
-		if (!fs.existsSync(engine)) throw new Usage("Kit write engine is not installed");
-		const { kitWriteCli } = await import(engine);
-		return kitWriteCli(args, scanKit, projectKit);
-	}
-	const { kitReadCli } = await import("../spheres/src/kit/read-cli.ts");
-	return kitReadCli(args);
-}
+const cmdKit = kitReadCli;
 
 function main(argv: string[]): number | Promise<number> {
 	const [cmd, ...args] = argv;

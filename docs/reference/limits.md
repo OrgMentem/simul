@@ -85,10 +85,16 @@ and [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file) for lists.
 
 ## Closed sessions in Idle
 
-- Simul keeps the list in memory. A reload of Simul clears it.
-- The line shows at most 5 sessions. Older closes are in Find's History.
+- The line keeps a session for 24 hours, and at most 20 sessions. Older
+  closes are in Find's History.
+- A closed session shows in the line within about 20 seconds. One that
+  closes while Simul reloads or Tern restarts shows as long after Simul runs
+  again, with that moment as its close time.
+- If omp exits and its pane stays open, the session shows about 30 seconds
+  later.
+- A session in a window you closed shows within about 5 minutes after it
+  ends, because Simul looks at closed windows less often.
 - `j` and `k` do not step to the closed sessions.
-- Simul sees a close only in its own window.
 
 ## Folder moves
 

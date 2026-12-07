@@ -97,6 +97,7 @@ type Roster = {
 	pane: number,
 	seq: number, -- creation order: the first LIMIT.roster_blocks are served
 	excess: boolean,
+	rc_key: string?, -- the idle lane's closed sessions as last drawn (lib/recent_closed.luau)
 	-- Cards by project ⇄ cards by layer replace most of the body. The render
 	-- after the tap keeps the body it last drew (`body`) so the phone gets a
 	-- small patch and lights the toggle at once; the next draws the new cards
@@ -696,9 +697,17 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		-- the lanes; the newest is the row's Undo.
 		held = require("./lib/close_undo").view(roster),
 		undo = require("./lib/close_undo").newest(roster),
-		-- The idle lane's closed sessions (lib/recent_closed.luau) and
-		-- whether their fold line is open.
-		recent_closed = { rows = require("./lib/recent_closed").view(now, roster.ui.resumes), open = roster.ui.closed_fold == true },
+		-- The idle lane's closed sessions (lib/recent_closed.luau, kept by the
+		-- host), whether one came after the last open fold, and whether their
+		-- fold line is open.
+		recent_closed = (function()
+			local RecentClosed = require("./lib/recent_closed")
+			local ok_rows, raw = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
+			local marks = RecentClosed.read_marks(tern)
+			local rows = RecentClosed.rows(if ok_rows then raw else nil, marks, now)
+			return { rows = rows, new = RecentClosed.top(rows, #rows) > marks.seen,
+				open = roster.ui.closed_fold == true, all = roster.ui.closed_all == true }
+		end)(),
 		-- The card's answers to forms (omp's drawer in the open card), and the
 		-- roster's own `ui`, which a crew member's view copies.
 		forms = roster.forms,
@@ -1277,7 +1286,8 @@ function want_layers(roster: Roster)
 		end
 	end
 	-- The new-agent form also lists each sphere's projects folder, ranked by
-	-- the sessions started there: their history is read too.
+	-- the sessions started there: their history is read too (not their
+	-- layers), after the projects' (Past.want).
 	local extra: { string } = {}
 	local key = require("./lib/spheres").place_key
 	local polled: { [string]: boolean } = {}
@@ -1470,9 +1480,6 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	local open_was, above_was = ui.open, Carousel.above(ui.open, prev)
 	local previous, previous_view = roster.list, Search.Focus.view(roster)
 	roster.list = list
-	-- The agents this list no longer holds become the idle lane's closed
-	-- sessions (lib/recent_closed.luau).
-	require("./lib/recent_closed").note(previous, list, now, if fixture.enabled then fixture.session else nil)
 	Search.refresh(roster, Past.view(now), Layers.view(), now, true)
 	local view = Search.Focus.view(roster)
 	local before_visible = Search.Focus.list(previous, view, ui)
@@ -2567,6 +2574,21 @@ local function look(roster: Roster): boolean
 		roster.minute = minute
 		due = true
 	end
+	-- The idle lane's closed sessions changed (the host's rev, the marks); the
+	-- rows an open fold drew (`ui.closed_drawn`, lib/v_recent_closed.luau) are
+	-- seen.
+	local RecentClosed = require("./lib/recent_closed")
+	local ok_rc, raw_rc = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
+	local marks = RecentClosed.read_marks(tern)
+	local drawn = roster.ui.closed_drawn
+	if roster.ui.closed_fold and drawn ~= nil and drawn > marks.seen then
+		RecentClosed.mark(tern, C.RECENT_CLOSED_SEEN_KEY, drawn)
+	end
+	local rc_key = tostring(if ok_rc and type(raw_rc) == "table" then raw_rc.rev else nil) .. ":" .. marks.seen .. ":" .. marks.cleared
+	if rc_key ~= roster.rc_key then
+		roster.rc_key = rc_key
+		due = true
+	end
 	-- Stream durations tick even when the feed has no new content.
 	if roster.stream_clock and roster.stream_second ~= now then
 		roster.stream_second = now
@@ -3285,7 +3307,8 @@ local function past_session(file: string): (C.PastSession?, string?)
 		return { file = entry.file, title = entry.title, at = entry.at }, entry.cwd
 	end
 	-- A closed session of the idle lane's fold (lib/recent_closed.luau).
-	local recent = require("./lib/recent_closed").lookup(file)
+	local ok_rows, raw_rows = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
+	local recent = require("./lib/recent_closed").lookup(if ok_rows then raw_rows else nil, file, os.time())
 	if recent ~= nil and recent.cwd ~= "" then
 		return { file = recent.file, title = recent.title, at = recent.at }, recent.cwd
 	end
@@ -3305,7 +3328,8 @@ local function resume_session(roster: Roster, file: string?, text: string?): boo
 	end
 	local resumes = ui.resumes or {}
 	ui.resumes = resumes
-	if resumes[file] ~= nil then
+	-- A resume another Simul pane sent for it holds its claim (Past.claim).
+	if resumes[file] ~= nil or Past.claimed(file, os.time()) then
 		return false
 	end
 	local session, cwd = past_session(file)
@@ -3318,7 +3342,6 @@ local function resume_session(roster: Roster, file: string?, text: string?): boo
 	end
 	local now = os.time()
 	resumes[file] = { file = file, cwd = cwd, title = session.title, id = record.id, pane = nil, at = now }
-	require("./lib/recent_closed").resumed(file)
 	if ui.cursor_file == file then
 		local sessions = Past.view(now)[cwd] or {}
 		local next_file: string? = nil
@@ -7256,7 +7279,7 @@ local function dump(roster: Roster): any
 		btw_dismissed = dismissed,
 		focus = Search.Focus.dump(roster, tern.json.array),
 		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, Sheets.layout()),
-		kit_view = if (ui :: any).arena_kit then require("./lib/kit_arena").save(ui) or (roster :: any).restored_kit_view else nil,
+		kit_view = require("./lib/kit_arena").save(ui) or (roster :: any).restored_kit_view,
 	}
 end
 
@@ -7577,7 +7600,7 @@ tern.block.define("roster", {
 			require("./lib/health_layers").close(old.ui)
 		end
 		rosters[pane] = roster
-		if (roster.ui :: any).arena_kit and type(saved) == "table" then (roster :: any).restored_kit_view = saved.kit_view end
+		if type(saved) == "table" then (roster :: any).restored_kit_view = saved.kit_view end
 		if roster.ui.view == "projects" and (roster.ui :: any).arena_kit == true then
 			require("./lib/kit_arena").select(roster, (roster :: any).restored_kit_view, queue_frame,
 				function(brief: string) open_sheet(roster, "new", nil, brief) end)
@@ -8078,9 +8101,28 @@ tern.block.define("roster", {
 			and not require("./lib/v_move").owned_sheet(require("./lib/v_move").owner(roster)) and require("./lib/kit_arena").event(roster, ev) then
 			cx:render(); cx:save(); return
 		end
-		-- The idle lane's fold line of closed sessions (lib/v_recent_closed.luau).
-		if ev.ev == "action" and ev.act == "rc-fold" then
-			roster.ui.closed_fold = not roster.ui.closed_fold or nil
+		-- The idle lane's fold line of closed sessions (lib/v_recent_closed.luau):
+		-- a tap opens or folds it (an open fold marks the rows it drew seen, in
+		-- `look`), "N more" shows them all, and Clear takes away the rows up to
+		-- the newest the frame drew (its value), not a close that came after. A
+		-- Clear kv did not take leaves the fold open and says so.
+		if ev.ev == "action" and (ev.act == "rc-fold" or ev.act == "rc-more" or ev.act == "rc-clear") then
+			local RecentClosed = require("./lib/recent_closed")
+			local ui = roster.ui
+			local top = if ev.act == "rc-clear" then tonumber(ev.value) else nil
+			if ev.act == "rc-more" then
+				ui.closed_all = true
+			elseif top ~= nil and not RecentClosed.mark(tern, C.RECENT_CLOSED_CLEARED_KEY, top) then
+				notice(roster, "Simul could not clear the closed sessions")
+			else
+				-- Folding keeps what the fold drew seen, before the look could.
+				local seen = math.max(ui.closed_drawn or 0, top or 0)
+				if seen > 0 then
+					RecentClosed.mark(tern, C.RECENT_CLOSED_SEEN_KEY, seen)
+				end
+				ui.closed_fold = if ev.act == "rc-fold" and not ui.closed_fold then true else nil
+				ui.closed_all, ui.closed_drawn = nil, nil
+			end
 			cx:render()
 			return
 		end

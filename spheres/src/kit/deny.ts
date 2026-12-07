@@ -17,8 +17,13 @@ export interface ListReach {
 	list: string;
 	item: string;
 	copies: string[];
-	spheres: { sphere: string | null; before: ItemDecision; after: ItemDecision }[];
+	attachments?: string[];
+	policyChanges: { sphere: string | null; member: string; before?: ItemDecision; after: ItemDecision; pattern?: true }[];
+	spheres: { sphere: string | null; before?: ListImpact; after?: ListImpact }[];
+	projects?: { path: string; cells: { path: string; before: boolean; after: boolean }[] }[];
 }
+
+export type ListImpact = ItemDecision | { open: false; reason: "settings" | "file"; list: null };
 
 export function requireRuleSupport(home: string, agentDir: string): RuleSupport {
 	const support = ruleProfileSupport(home, agentDir);
@@ -106,16 +111,36 @@ export function listEdits(raw: Raw, policy: SpheresFile, req: DenyRequest, item:
 }
 
 export function listReach(before: SpheresFile, after: SpheresFile, draft: ListChange, copies: string[]): ListReach {
-	const item = { kind: draft.kind, id: draft.id }, list = draft.list;
+	const list = draft.list;
 	const names = new Set<string | null>();
 	for (const policy of [before, after]) if (policy.present) {
 		const restricted = policy.lists[list]?.restricted;
 		if (restricted) names.add(null);
 		for (const s of policy.spheres) if (restricted || s.deny.includes(list) || s.allow.includes(list)) names.add(s.name);
 	}
-	const decision = (policy: SpheresFile, name: string | null) => {
-		const sphere = name !== null && policy.present ? policy.spheres.find(s => s.name === name) : undefined;
-		return itemDecision(policy, sphere?.allow ?? [], sphere?.deny ?? [], item);
-	};
-	return { list, item: `${draft.kind}:${draft.id}`, copies, spheres: [...names].map(sphere => ({ sphere, before: decision(before, sphere), after: decision(after, sphere) })) };
+	const policyChanges: ListReach["policyChanges"] = [];
+	const members = new Set([before, after].flatMap(policy => policy.present ? policy.lists[list]?.items ?? [] : []));
+	for (const sphere of names) {
+		const prior = before.present ? before.spheres.find(s => s.name === sphere) : undefined;
+		const next = after.present ? after.spheres.find(s => s.name === sphere) : undefined;
+		for (const member of members) {
+			const [kind, id] = splitItem(member)!;
+			if (sphere !== null && id.includes("*") && next?.deny.includes(list) && !prior?.deny.includes(list)
+				&& after.present && after.lists[list]?.items.includes(member)) {
+				policyChanges.push({ sphere, member, after: { open: false, reason: "deny", list }, pattern: true });
+				continue;
+			}
+			if (sphere !== null && ["skill", "rule", "mcp", "command", "agent", "extension"].includes(kind)) continue;
+			const was = itemDecision(before, prior?.allow ?? [], prior?.deny ?? [], { kind, id });
+			const now = itemDecision(after, next?.allow ?? [], next?.deny ?? [], { kind, id });
+			if (was.open !== now.open || was.reason !== now.reason || was.list !== now.list)
+				policyChanges.push({ sphere, member, before: was, after: now });
+		}
+	}
+	const attachments = draft.edits.flatMap(edit => {
+		const sphere = edit.keys[1];
+		return edit.keys[0] === "spheres" && typeof sphere === "object" && "sphere" in sphere && edit.keys[2] === "deny" && edit.after.value === true
+			? [sphere.sphere] : [];
+	});
+	return { list, item: `${draft.kind}:${draft.id}`, copies, attachments, policyChanges, spheres: [...names].map(sphere => ({ sphere })) };
 }

@@ -2,8 +2,196 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
+import { withJournal } from "../src/kit/journal";
 
 const exists = fs.existsSync;
+
+test("Apply refuses an old move preview after another sphere attaches the destination", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const file = skill(f.a, "reach"), target = path.join(f.b, "skills/reach/SKILL.md");
+		const request = { op: "move", path: file, destination: f.b };
+		const approved = f.plan(request);
+		const changed = JSON.parse(read(f.policy));
+		changed.spheres[0].bundles.push(f.b);
+		json(f.policy, changed);
+		f.refuse(["apply", approved.id, approved.effect, "--yes"], /The draft changed: review it again/);
+		expect(exists(file)).toBe(true);
+		expect(exists(target)).toBe(false);
+		f.apply(f.plan(request));
+		expect(exists(target)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("an exact allow cannot hide a late restricted glob in a Move draft", () => {
+	const f = fixture();
+	try {
+		f.grant(f.b);
+		const file = skill(f.shelf, "publish-docs"), target = path.join(f.b, "skills/publish-docs/SKILL.md");
+		const policy = JSON.parse(read(f.policy));
+		policy.spheres[1].allow = ["exact"];
+		policy.lists.exact = { restricted: true, items: ["skill:publish-docs"] };
+		json(f.policy, policy);
+		const request = { op: "move", path: file, destination: f.b };
+		const approved = f.plan(request);
+		expect(approved.after.projects.find(p => p.path === f.bProject)?.cells).toContainEqual(expect.objectContaining({ path: target, open: true }));
+		policy.lists.publishing = { restricted: true, items: ["skill:publish-*"] };
+		json(f.policy, policy);
+		f.refuse(["apply", approved.id, approved.effect, "--yes"], /The draft changed: review it again/);
+		expect(exists(file)).toBe(true);
+		expect(exists(target)).toBe(false);
+		const revised = f.plan(request);
+		expect(revised.after.projects.find(p => p.path === f.bProject)?.cells).toContainEqual(expect.objectContaining({ path: target, open: false, member: "skill:publish-*" }));
+		f.apply(revised);
+		f.undo(revised);
+		expect(exists(file)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("a late deny for the new skill name invalidates the approved rename", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "old"), target = path.join(f.a, "skills/new/SKILL.md");
+		const request = { op: "edit", path: file, name: "old", kind: "skill", fields: { name: "new" } };
+		const approved = f.plan(request);
+		const changed = JSON.parse(read(f.policy));
+		changed.lists = { quiet: { items: ["skill:new"] } };
+		changed.spheres[0].deny = ["quiet"];
+		json(f.policy, changed);
+		f.refuse(["apply", approved.id, approved.effect, "--yes"], /The draft changed: review it again/);
+		expect(exists(file)).toBe(true);
+		expect(exists(target)).toBe(false);
+		const updated = f.plan(request);
+		f.apply(updated);
+		expect(exists(target)).toBe(true);
+		f.undo(updated);
+		expect(exists(file)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("rule scope accepts a string and Undo restores its prior list", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(path.join(f.a, "rules/rule.md"), '---\nscope: ["text"]\n---\nBody\n');
+		const draft = f.plan({ op: "edit", path: file, name: "rule", kind: "rule", fields: { scope: "text, thinking" } });
+		f.apply(draft);
+		expect(read(file)).toContain('scope: "text, thinking"');
+		f.undo(draft);
+		expect(read(file)).toContain('scope: ["text"]');
+	} finally { f.close(); }
+});
+
+test("a rule path filter does not block an unrelated edit or match the text input", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(path.join(f.a, "rules/rule.md"), '---\ncondition: "*.ts"\ndescription: Before\n---\nBody\n');
+		expect(f.ok(["regex", "-"], { condition: ["*.ts", "["], validate: true })).toMatchObject({ filters: [1], invalid: [2] });
+		expect(f.ok(["regex", "-"], { condition: ["*.ts"], text: "main.ts" })).toMatchObject({ pathFilters: true, match: false });
+		f.apply(f.plan({ op: "edit", path: file, name: "rule", kind: "rule", fields: { description: "After" } }));
+		expect(read(file)).toContain('condition: "*.ts"');
+		const draft = f.plan({ op: "edit", path: file, name: "rule", kind: "rule", fields: { condition: "src/**/*.ts" } });
+		f.apply(draft);
+		f.undo(draft);
+		expect(read(file)).toContain('condition: "*.ts"');
+	} finally { f.close(); }
+});
+
+test("field reads and edits distinguish an explicit null from an absent description", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(path.join(f.a, "skills/nullable/SKILL.md"), '---\nname: nullable\ndescription: null\n---\nBody\n');
+		const item = { path: file, name: "nullable", kind: "skill" };
+		expect(f.ok(["fields", "-"], item)).toMatchObject({ fields: [{ key: "name", present: true }, { key: "description", present: true, value: null }] });
+		const request = { op: "edit", ...item, fields: { description: "Added" }, expected: { description: null } };
+		f.refuse(["plan", "-"], /description changed/, { ...request, expectedPresent: { description: false } });
+		const draft = f.plan({ ...request, expectedPresent: { description: true } });
+		f.apply(draft);
+		expect(read(file)).toContain('description: "Added"');
+		f.undo(draft);
+		expect(read(file)).toContain("description: null");
+	} finally { f.close(); }
+});
+
+test("Undo consent cannot remove a later grant and restores the grant it replaced", () => {
+	const f = fixture();
+	try {
+		const grant = () => f.ok(["consent", "grant", "-", "--yes"], { target: f.a }) as unknown as { receipt: string };
+		const first = grant(), next = grant();
+		f.refuse(["consent", "undo", first.receipt, "--yes"], /grant changed/);
+		f.ok(["consent", "undo", next.receipt, "--yes"]);
+		const consent = f.rel("state/simul/kit-consent.json");
+		expect(JSON.parse(read(consent)).grants[0].receipt).toBe(first.receipt);
+		f.ok(["consent", "undo", first.receipt, "--yes"]);
+		expect(JSON.parse(read(consent)).grants).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("Learned replacement keeps File in reach and Undo restores both sources", () => {
+	const f = fixture();
+	try {
+		f.grant(f.b);
+		const file = write(f.rel("omp/managed-skills/recent/SKILL.md"), "---\nname: recent\ndescription: Learned source\n---\n"),
+			target = skill(f.b, "recent", "Previous source");
+		const request = { op: "file-in", path: file, destination: f.b };
+		f.refuse(["plan", "-"], /use Replace/, request);
+		const draft = f.plan({ ...request, replace: true });
+		expect(draft.warnings.join(" ")).toContain("leaves Learned");
+		expect(draft.warnings.join(" ")).toContain("Shelf");
+		f.apply(draft);
+		expect(read(target)).toContain("Learned source");
+		expect(exists(file)).toBe(false);
+		f.undo(draft);
+		expect(read(file)).toContain("Learned source");
+		expect(read(target)).toContain("Previous source");
+	} finally { f.close(); }
+});
+
+test("one approved plan moves two picked items and one Undo restores both", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const items = ["first", "second"].map(name => ({ path: skill(f.a, name), name, kind: "skill" }));
+		const request = { op: "move", destination: f.b, items };
+		f.refuse(["plan", "-"], /write paths overlap|separately/, { ...request, items: [items[0], items[0]] });
+		const draft = f.plan(request);
+		for (const item of items) expect(exists(item.path)).toBe(true);
+		f.apply(draft);
+		for (const item of items) {
+			expect(exists(item.path)).toBe(false);
+			expect(exists(path.join(f.b, "skills", item.name, "SKILL.md"))).toBe(true);
+		}
+		f.undo(draft);
+		for (const item of items) {
+			expect(exists(item.path)).toBe(true);
+			expect(exists(path.join(f.b, "skills", item.name, "SKILL.md"))).toBe(false);
+		}
+	} finally { f.close(); }
+});
+
+test("the rule editor detects bad regexes and keeps concurrent field changes", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const original = "---\ndescription: before\ncondition: ['^a', '[']\n---\nBody\n";
+		const file = write(path.join(f.a, "rules", "rule.md"), original);
+		const item = { path: file, name: "rule", kind: "rule" };
+		const stale = { op: "edit", ...item, fields: { description: "mine" }, expected: { description: "older" } };
+		f.refuse(["plan", "-"], /description changed/, stale);
+		const compiled = f.ok(["regex", "-"], { condition: ["(?i)^a", "^z"], text: "ABC" });
+		expect(compiled).toMatchObject({ match: true });
+		expect(f.ok(["regex", "-"], { condition: ["^a", "["], validate: true })).toMatchObject({ invalid: [2] });
+		const draft = f.plan({ op: "edit", ...item, fields: { condition: ["(?i)^a"] }, expected: { condition: ["^a", "["] } });
+		f.apply(draft);
+		expect(read(file)).toContain('condition: ["(?i)^a"]');
+		f.undo(draft);
+		expect(read(file)).toBe(original);
+	} finally { f.close(); }
+});
 
 test("plans refuse unconsented paths and Apply checks local consent again", () => {
 	const f = fixture();
@@ -14,7 +202,7 @@ test("plans refuse unconsented paths and Apply checks local consent again", () =
 		f.grant(f.a); f.grant(f.b);
 		const p = f.plan(request);
 		f.ok(["consent", "revoke", f.b, "--yes"]);
-		f.refuse(["apply", p.id, "--yes"], /No local consent/);
+		f.refuse(["apply", p.id, p.effect, "--yes"], /No local consent/);
 		expect(exists(file)).toBe(true);
 		expect(exists(path.join(f.b, "skills"))).toBe(false);
 	} finally { f.close(); }
@@ -35,7 +223,7 @@ test("Move restores a name by identity and refuses a late collision without over
 		expect(exists(renamed)).toBe(false);
 		const p2 = f.plan({ op: "move", path: from, destination: f.b });
 		const collision = skill(f.b, "item", "Other writer");
-		f.refuse(["apply", p2.id, "--yes"], /does not match/);
+		f.refuse(["apply", p2.id, p2.effect, "--yes"], /The draft changed: review it again/);
 		expect(read(collision)).toContain("Other writer");
 		expect(exists(from)).toBe(true);
 	} finally { f.close(); }
@@ -58,7 +246,7 @@ test("field edits preserve atomic saves of unrelated fields before Apply and Und
 		expect(read(file)).toContain("other: three");
 		const next = f.plan(request);
 		change("A short description", "Hand edit");
-		f.refuse(["apply", next.id, "--yes"], /description changed/);
+		f.refuse(["apply", next.id, next.effect, "--yes"], /The draft changed: review it again/);
 		const done = f.plan(request); f.apply(done);
 		change("Kit's update", "My last edit");
 		f.refuse(["undo", done.id, "--yes"], /description changed/);
@@ -70,12 +258,12 @@ test("Rename moves the skill folder and restores its file and its original name"
 	const f = fixture();
 	try {
 		f.grant(f.a);
-		const file = skill(f.a, "old");
+		const file = skill(f.a, "old"), original = read(file);
 		const p = f.plan({ op: "rename", path: file, fields: { name: "new" } });
 		f.apply(p);
 		expect(read(file.replace("/old/", "/new/"))).toContain('name: "new"');
 		f.undo(p);
-		expect(read(file)).toContain('name: "old"');
+		expect(read(file)).toBe(original);
 		expect(exists(file.replace("/old/", "/new/"))).toBe(false);
 	} finally { f.close(); }
 });
@@ -167,7 +355,7 @@ test("Deny previews matching names; lifting with another deny warns and Undo pre
 	try {
 		const file = skill(f.a, "same"), second = skill(f.b, "same");
 		const p = f.plan({ op: "new-list", list: "one", path: file, spheres: ["a"] });
-		expect(p.warnings.join(" ")).toContain(second);
+		expect(p).toMatchObject({ reach: { copies: [file, second] } });
 		f.apply(p);
 		f.apply(f.plan({ op: "new-list", list: "two", path: file, spheres: ["a"] }));
 		const lift = f.plan({ op: "lift", list: "one", path: file });
@@ -180,26 +368,24 @@ test("Deny previews matching names; lifting with another deny warns and Undo pre
 	} finally { f.close(); }
 });
 
-test("interruption at every Move and Undo journal step recovers the same inode and restores the name", () => {
-	const points = ["pending", "done", ...[0, 1].flatMap(i => ["intent", "effect", "receipt"].map(point => `${point}:${i}`)), "prepared:0"];
-	for (const point of points) {
-		const f = fixture();
-		try {
-			f.grant(f.a); f.grant(f.b);
-			const file = skill(f.a, "item"), identity = fs.statSync(path.dirname(file)).ino;
-			const p = f.plan({ op: "move", path: file, destination: f.b });
-			expect(f.cli(["apply", p.id, "--yes"], undefined, point).crash).toBe("SIGKILL");
-			expect(f.ok(["recover", p.id, "finish", "--yes"]).phase).toBe("done");
-			const target = path.join(f.b, "skills/item");
-			expect(fs.statSync(target).ino).toBe(identity);
-			const undoPoint = point === "prepared:0" ? "effect:0" : point;
-			expect(f.cli(["undo", p.id, "--yes"], undefined, undoPoint).crash).toBe("SIGKILL");
-			const undo = f.ok(["recover", p.id]).undo!;
-			f.ok(["recover", undo, "finish", "--yes"]);
-			expect(fs.statSync(path.dirname(file)).ino).toBe(identity);
-			expect(exists(target)).toBe(false);
-		} finally { f.close(); }
-	}
+const crashPoints = ["pending", "done", ...[0, 1].flatMap(i => ["intent", "effect", "receipt"].map(point => `${point}:${i}`)), "prepared:0"];
+test.each(crashPoints)("Move and Undo recover the same inode and restore the name after %s", (point) => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const file = skill(f.a, "item"), identity = fs.statSync(path.dirname(file)).ino;
+		const p = f.plan({ op: "move", path: file, destination: f.b });
+		expect(f.cli(["apply", p.id, p.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
+		expect(f.ok(["recover", p.id, "finish", "--yes"]).phase).toBe("done");
+		const target = path.join(f.b, "skills/item");
+		expect(fs.statSync(target).ino).toBe(identity);
+		const undoPoint = point === "prepared:0" ? "effect:0" : point;
+		expect(f.cli(["undo", p.id, "--yes"], undefined, undoPoint).crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", p.id]).undo!;
+		f.ok(["recover", undo, "finish", "--yes"]);
+		expect(fs.statSync(path.dirname(file)).ino).toBe(identity);
+		expect(exists(target)).toBe(false);
+	} finally { f.close(); }
 });
 
 test("Replacing from the Shelf swaps two items with the same name", () => {
@@ -245,7 +431,114 @@ test("Policy Undo leaves a later entry in the same list; a wider deny needs a ne
 		expect(JSON.parse(read(f.policy)).lists.one.items).toEqual(["skill:keep", "skill:later"]);
 		const old = f.plan(request), broader = JSON.parse(read(f.policy));
 		broader.spheres[1].deny = ["one"]; json(f.policy, broader);
-		f.refuse(["apply", old.id, "--yes"], /policy reach changed/);
+		f.refuse(["apply", old.id, old.effect, "--yes"], /The draft changed: review it again/);
 		expect(JSON.parse(read(f.policy)).lists.one.items).toEqual(["skill:keep", "skill:later"]);
+	} finally { f.close(); }
+});
+
+test("Apply requires the effect hash and requests approval again if a deny would affect a new copy", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres.map(sphere => ({ ...sphere, deny: ["Quiet"] })), lists: { Quiet: { items: [] } } });
+		const approved = f.plan({ op: "other-list", path: file, list: "Quiet", action: "add" });
+		f.refuse(["apply", approved.id, "--yes"], /effect hash/);
+		f.refuse(["apply", approved.id, "0".repeat(64), "--yes"], /effect hash/);
+		const copy = skill(f.b, "publish-docs");
+		const stale = f.cli(["apply", approved.id, approved.effect, "--yes"]);
+		expect(stale.status).toBe(1);
+		expect(stale.reply?.refused).toBe("The draft changed: review it again");
+		const replacement = stale.reply!.draft!;
+		expect(replacement.id).not.toBe(approved.id);
+		expect(replacement.effect).not.toBe(approved.effect);
+		expect(replacement).toMatchObject({ reach: { copies: [file, copy] } });
+		expect(JSON.parse(read(f.policy)).lists.Quiet.items).toEqual([]);
+		f.apply(replacement);
+		expect(JSON.parse(read(f.policy)).lists.Quiet.items).toEqual(["skill:publish-docs"]);
+		f.undo(replacement);
+		expect(JSON.parse(read(f.policy)).lists.Quiet.items).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("lifting an exact deny keeps the item off in the effective project settings", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		write(path.join(f.aProject, ".omp/config.yml"), 'disabledExtensions: ["skill:publish-docs"]\n');
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Quiet"] }, f.spheres[1]],
+			lists: { Quiet: { items: ["skill:publish-docs"] } } });
+		const draft = f.plan({ op: "lift", path: file, list: "Quiet", spheres: ["a"] });
+		expect(draft).toMatchObject({ reach: {
+			spheres: [{ sphere: "a", after: { open: false, reason: "settings" } }],
+			projects: [{ path: f.aProject, cells: [] }, { path: f.bProject, cells: [] }],
+		} });
+		expect(draft.warnings).toContain("a: skill:publish-docs stays off in omp settings");
+		f.apply(draft);
+		f.undo(draft);
+	} finally { f.close(); }
+});
+
+test("attaching Other list shows every member it would close before Apply", () => {
+	const f = fixture();
+	try {
+		const clicked = skill(f.a, "clicked"), existing = skill(f.a, "existing");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres, lists: { Quiet: { items: ["skill:existing"] } } });
+		const draft = f.ok(["plan", "-", "--view"], { op: "other-list", path: clicked, list: "Quiet", spheres: ["a"] });
+		expect(draft).toMatchObject({ reach: { list: "Quiet", attachments: ["a"] } });
+		expect(draft).toMatchObject({ changes: [{ project: f.aProject, items: [
+			{ name: "clicked", path: clicked, before: "on", after: "deny" },
+			{ name: "existing", path: existing, before: "on", after: "deny" },
+		] }] });
+		expect(JSON.parse(read(f.policy)).spheres[0].deny).toBeUndefined();
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(JSON.parse(read(f.policy)).spheres[0].deny).toEqual(["Quiet"]);
+		f.undo(draft);
+	} finally { f.close(); }
+});
+
+test("Remove names the occupied Shelf item without offering Replace", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const first = skill(f.a, "busy"), shelf = skill(f.shelf, "busy");
+		const result = f.cli(["plan", "-"], { op: "remove", path: first });
+		expect(result.reply?.refused).toContain(`The Shelf already has busy at ${shelf}`);
+		expect(result.reply?.refused).not.toContain("use Replace");
+		expect(exists(first) && exists(shelf)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("retrying consent Grant and Undo after lost replies does not replay their effects", () => {
+	const f = fixture();
+	try {
+		const { operation } = f.ok(["consent", "prepare"]) as { operation?: string };
+		expect(operation).toBeTruthy();
+		const input = { kind: "plain", target: f.a, operation };
+		const first = f.ok(["consent", "grant", "-", "--yes"], input);
+		const journal = { dir: f.rel("state", "simul", "kit-journal") };
+		const blocked = withJournal(journal, () => f.cli(["consent", "grant", "-", "--yes"], input));
+		expect(blocked).toMatchObject({ status: 1, reply: { retryable: true } });
+		expect(f.ok(["consent", "grant", "-", "--yes"], input)).toEqual(first);
+		expect(f.cli(["consent", "grant", "-", "--yes"], { ...input, target: f.b }).reply?.refused).toMatch(/different request/);
+		const undo = f.ok(["consent", "undo", operation!, "--yes"]);
+		const blockedUndo = withJournal(journal, () => f.cli(["consent", "undo", operation!, "--yes"]));
+		expect(blockedUndo).toMatchObject({ status: 1, reply: { retryable: true } });
+		expect(f.ok(["consent", "undo", operation!, "--yes"])).toEqual(undo);
+		const file = skill(f.a, "busy");
+		expect(f.cli(["plan", "-"], { op: "edit", path: file, fields: { description: "New text" } }).reply?.refused).toMatch(/No local consent/);
+	} finally { f.close(); }
+});
+
+test("Undo restores exact skill front matter after a rename (seed 741893, case 21)", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "private-note"), original = read(file);
+		const draft = f.plan({ op: "edit", path: file, fields: { name: "public-note" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		f.ok(["recover", draft.id, "finish", "--yes"]);
+		expect(exists(file)).toBe(false);
+		f.undo(draft);
+		expect(read(file)).toBe(original);
 	} finally { f.close(); }
 });

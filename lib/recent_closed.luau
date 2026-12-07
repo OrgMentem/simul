@@ -1,103 +1,326 @@
 --!strict
--- The sessions whose agents left the list a moment ago (0.354.0), for the
--- idle lane's fold line of closed sessions (lib/v_recent_closed.luau). A tap
--- on one resumes it (roster.luau `resume_session`, as Find's History rows do).
+-- The sessions whose omp closed lately, for the idle lane's fold line of
+-- closed sessions (lib/v_recent_closed.luau). A tap on one resumes it
+-- (roster.luau `resume_session`, as Find's History rows do).
 --
--- What counts as closed: an agent of the roster's last list that the next
--- list no longer holds (live or in a closed window's sessions), with a session
--- file. That covers a close Simul sent after its undo time
--- (lib/close_undo.luau), a pane you closed in Tern and an omp that exited.
--- An agent that comes back with the same session file (a resume) leaves the
--- rows. The rows live in the host VM's memory: a reload forgets them.
+-- 0.354.0 kept the rows in the roster's memory for 30 minutes, from its own
+-- window's list; the user, 2026-12-07: "the sessions don't show long enough".
+-- Every reload of Simul (a release, a revive) forgot them, a close during a
+-- reload was never seen, and a window without a Simul pane reported nothing.
+-- Since 0.359.0 the primary host VM keeps them (host.luau `look_closed`), from
+-- `tern inspect` of every open window and the background look's agents of the
+-- closed windows:
+--   * `live`: each omp pane's session file that runs, with its pane, title
+--     and folder. A file that left it closed when two settled looks miss its
+--     pane, or when its pane stayed with no running omp on that file for
+--     EXIT_S (an exit in place; a restart resumes within that). A pane that
+--     runs another file closed nothing (a handoff, a rewind).
+--   * The kv value (Contracts.RECENT_CLOSED_KEY) holds the rows, `live` and
+--     `seq`, so the first looks after a reload or a Tern restart find what
+--     closed in between, with that look's time.
+--   * A row goes when its session runs again anywhere (a resume), after
+--     KEEP_S, past MAX, or when you clear the rows.
+-- Each row has an `id` from `seq`. The rosters read the value (`rows`); what
+-- you did with the line in any Simul pane is two shared keys, each a high
+-- water mark: Contracts.RECENT_CLOSED_SEEN_KEY, the highest id an open fold
+-- drew (a higher one is new, and the line is louder), and
+-- Contracts.RECENT_CLOSED_CLEARED_KEY, the highest id Clear took away.
+--
+-- No `tern` call: the host and the rosters pass values in; `mark` writes a
+-- mark through the api it gets.
 
 local C = require("./contracts")
+local Kv = require("./kv")
 
 local RecentClosed = {}
 
--- How long a closed session stays in the idle lane.
-RecentClosed.TTL_S = 30 * 60
+RecentClosed.KEEP_S = 24 * 60 * 60 -- how long a row stays
+RecentClosed.MAX = 20 -- the most rows kept (the newest)
+RecentClosed.SHOWN = 5 -- rows the open fold shows before "N more"
+RecentClosed.EXIT_S = 30 -- a pane with no running omp on its file this long closed it
+RecentClosed.LIVE_MAX = 400 -- the most live sessions kept: a guard on the value's size
+local TITLE_MAX = 160
 
--- `from`: the lane its card left; `resumed`: a resume went out for it (the
--- row shows a spinner while the roster's `ui.resumes` holds it, then goes).
-export type Entry = { file: string, title: string, cwd: string, from: C.Lane?, at: number, resumed: boolean? }
+export type Row = { id: number, file: string, title: string, cwd: string, at: number }
+-- `window`: the closed window it ran in, when the background look saw it last
+-- (nil: an open window's inspect did).
+export type Live = { pane: number, title: string, cwd: string, idle_at: number?, window: string? }
+export type Marks = { seen: number, cleared: number }
+-- One pane of an inspect answer (Tern's `omp_session_file`, `exited`, `title`
+-- and `cwd`), or of the background look (a running omp of a closed window).
+-- `background` and `window`: from the background look of that closed window.
+export type Pane = { pane: number, file: string?, exited: boolean, title: string, cwd: string, background: boolean?, window: string? }
+-- The background looks: `gen` counts the ones that finished well; `answered`
+-- the window keys the last one got an answer for (sessions, or "no window").
+-- `inspected`: the open windows this look inspected (a pane last seen in a
+-- closed window that opened again counts its misses per look then).
+export type Background = { gen: number, answered: { [string]: boolean }, inspected: { [string]: boolean } }
 
-local entries: { Entry } = {} -- newest first
+-- The host's model: nil until `restore` (a VM that is not primary has none).
+-- `rev` grows with each value written (the rosters draw again when it moves);
+-- `dirty` holds a change the last write did not store; `gone` counts the
+-- settled looks that missed a live file's pane (not kept in kv).
+-- `ask`: a closed window's pane missed once, so a background look is due now.
+type Model = { rows: { Row }, live: { [string]: Live }, seq: number, rev: number, dirty: boolean, gone: { [string]: { n: number, gen: number } }, ask: boolean }
+local model: Model? = nil
 
-local function drop(file: string)
-	for i = #entries, 1, -1 do
-		if entries[i].file == file then
-			table.remove(entries, i)
-		end
+local function str(v: any, max: number?): string?
+	if type(v) ~= "string" then
+		return nil
 	end
+	return if max ~= nil and #v > max then string.sub(v, 1, max) else v
 end
 
-function RecentClosed.add(entry: Entry)
-	drop(entry.file)
-	table.insert(entries, entry)
-	table.sort(entries, function(a: Entry, b: Entry): boolean
-		return a.at > b.at
+local function finite(v: any): boolean
+	return type(v) == "number" and v == v and v > -math.huge and v < math.huge
+end
+
+-- The valid rows of a stored value younger than KEEP_S at `now`, newest first.
+local function read_rows(raw: any, now: number): { Row }
+	local out: { Row } = {}
+	if type(raw) ~= "table" or raw.schema ~= C.SCHEMA or type(raw.rows) ~= "table" then
+		return out
+	end
+	for _, r in raw.rows do
+		if type(r) == "table" then
+			local file, title, cwd = str(r.file), str(r.title, TITLE_MAX), str(r.cwd)
+			if file ~= nil and file ~= "" and title ~= nil and cwd ~= nil and finite(r.at) and finite(r.id)
+				and now - r.at <= RecentClosed.KEEP_S then
+				table.insert(out, { id = r.id, file = file, title = title, cwd = cwd, at = r.at })
+			end
+		end
+	end
+	table.sort(out, function(a: Row, b: Row): boolean
+		return a.id > b.id
 	end)
+	return out
 end
 
--- roster.luau adopt: the agents of `before` that `after` no longer lists
--- closed at `now`. `file_of` names a session file the agent does not carry
--- (the fixture's stand-in files).
-function RecentClosed.note(before: C.List?, after: C.List, now: number, file_of: ((number) -> string)?)
-	local live: { [number]: boolean } = {}
-	local files: { [string]: boolean } = {}
-	for _, agent in after.agents do
-		live[agent.pane] = true
-		if agent.session_file ~= nil then
-			files[agent.session_file] = true
-		end
-	end
-	for _, row in after.background or {} do
-		live[row.pane] = true
-	end
-	if before ~= nil then
-		for _, agent in before.agents do
-			if not live[agent.pane] and agent.state ~= "exited" then
-				local file = agent.session_file or (if file_of ~= nil then file_of(agent.pane) else nil)
-				if file ~= nil and file ~= "" and not files[file] then
-					RecentClosed.add({ file = file, title = agent.title, cwd = agent.cwd, from = agent.lane, at = now })
+-- The marks from the stored values of their two keys (none: zero).
+function RecentClosed.marks(seen: any, cleared: any): Marks
+	return { seen = if finite(seen) then seen else 0, cleared = if finite(cleared) then cleared else 0 }
+end
+
+-- The host ----------------------------------------------------------------------
+
+-- Whether this VM holds the model (it is the primary and restored it).
+function RecentClosed.restored(): boolean
+	return model ~= nil
+end
+
+-- Starts the model from the kv value at `now` (nil or invalid: empty).
+function RecentClosed.restore(raw: any, now: number)
+	local live: { [string]: Live } = {}
+	local valid = type(raw) == "table" and raw.schema == C.SCHEMA
+	if valid and type(raw.live) == "table" then
+		for _, k in raw.live do
+			if type(k) == "table" then
+				local file, title, cwd = str(k.file), str(k.title, TITLE_MAX), str(k.cwd)
+				if file ~= nil and file ~= "" and title ~= nil and cwd ~= nil and finite(k.pane) then
+					live[file] = { pane = k.pane, title = title, cwd = cwd, idle_at = if finite(k.idle_at) then k.idle_at else nil, window = str(k.window) }
 				end
 			end
 		end
 	end
-	for i = #entries, 1, -1 do
-		if files[entries[i].file] then
-			table.remove(entries, i)
-		end
+	local rows = read_rows(raw, now)
+	local seq = if valid and finite(raw.seq) then raw.seq else 0
+	for _, r in rows do
+		seq = math.max(seq, r.id)
+	end
+	model = { rows = rows, live = live, seq = seq, rev = if valid and finite(raw.rev) then raw.rev else 0, dirty = false, gone = {}, ask = false }
+end
+
+-- The VM is no longer primary: the next tenure restores from kv.
+function RecentClosed.unload()
+	model = nil
+end
+
+-- The next kv value (the rows, every live session, `seq`, the next rev).
+function RecentClosed.value(): any
+	local m = model
+	if m == nil then
+		return nil
+	end
+	local rows = {}
+	for _, r in m.rows do
+		table.insert(rows, { id = r.id, file = r.file, title = r.title, cwd = r.cwd, at = r.at })
+	end
+	local live = {}
+	for file, k in m.live do
+		table.insert(live, { file = file, pane = k.pane, title = k.title, cwd = k.cwd, idle_at = k.idle_at, window = k.window })
+	end
+	table.sort(live, function(a: any, b: any): boolean
+		return a.file < b.file
+	end)
+	while #live > RecentClosed.LIVE_MAX do
+		table.remove(live)
+	end
+	m.rev += 1
+	return { schema = C.SCHEMA, rev = m.rev, seq = m.seq, rows = rows, live = live }
+end
+
+-- Whether a closed window's pane missed once since the last call: the host
+-- then runs the background look at once.
+function RecentClosed.take_ask(): boolean
+	local m = model
+	if m == nil or not m.ask then
+		return false
+	end
+	m.ask = false
+	return true
+end
+
+-- The host stored the value (`ok`), or the write failed and the next look
+-- writes again.
+function RecentClosed.stored(ok: boolean)
+	local m = model
+	if m ~= nil then
+		m.dirty = not ok
 	end
 end
 
--- roster.luau resume_session: the row waits with a spinner, then goes.
-function RecentClosed.resumed(file: string)
-	for _, entry in entries do
-		if entry.file == file then
-			entry.resumed = true
+-- One host look at `now`: every pane Tern has (`panes`, all windows) and the
+-- rosters' marks. A pane Tern does not list closed its file when two looks in
+-- a row miss it, each with new evidence: a look is new evidence for a pane of
+-- an open window (each look inspects them again), but for a closed window's
+-- pane only a background look that answered for its window is (`bg`; a probe
+-- of one window can fail inside a look that succeeds). `settled` false (the
+-- open windows changed, and no background look has started since) counts no
+-- miss. Whether the kv value must be written.
+function RecentClosed.note(panes: { Pane }, marks: Marks, now: number, settled: boolean, bg: Background): boolean
+	local m = model
+	if m == nil then
+		return false
+	end
+	local changed = m.dirty
+	local running: { [string]: Pane } = {}
+	local by_pane: { [number]: Pane } = {}
+	for _, p in panes do
+		by_pane[p.pane] = p
+		if p.file ~= nil and p.file ~= "" and not p.exited then
+			running[p.file] = p
 		end
 	end
+	local function close(file: string, k: Live)
+		for _, r in m.rows do
+			if r.file == file then
+				return
+			end
+		end
+		m.seq += 1
+		table.insert(m.rows, 1, { id = m.seq, file = file, title = k.title, cwd = k.cwd, at = now })
+	end
+	local live: { [string]: Live } = {}
+	local gone: { [string]: { n: number, gen: number } } = {}
+	for file, k in m.live do
+		if running[file] == nil then
+			local p = by_pane[k.pane]
+			if p == nil then
+				-- Tern lists the pane no more: in two settled looks with new
+				-- evidence, it closed.
+				local was = m.gone[file]
+				local n = if was ~= nil then was.n else 0
+				if settled and (k.window == nil or bg.inspected[k.window]
+					or (bg.answered[k.window] and (was == nil or was.gen ~= bg.gen))) then
+					n += 1
+				end
+				if n >= 2 then
+					close(file, k)
+					changed = true
+				else
+					live[file] = k
+					gone[file] = { n = n, gen = bg.gen }
+					-- A closed window's pane missed once: the next background look
+					-- confirms it (RecentClosed.take_ask), not the five-minute one.
+					if k.window ~= nil and n == 1 and (was == nil or was.n == 0) then
+						m.ask = true
+					end
+				end
+			elseif p.file ~= nil and p.file ~= "" and p.file ~= file and not p.exited then
+				-- The pane runs another file: a handoff or a rewind closed nothing.
+				changed = true
+			elseif k.idle_at ~= nil and now - k.idle_at >= RecentClosed.EXIT_S then
+				-- No omp ran this file in its pane for EXIT_S: an exit in place.
+				close(file, k)
+				changed = true
+			else
+				live[file] = { pane = k.pane, title = k.title, cwd = k.cwd, idle_at = k.idle_at or now, window = k.window }
+				changed = changed or k.idle_at == nil
+			end
+		end
+	end
+	m.gone = gone
+	for file, p in running do
+		local title = string.sub(p.title, 1, TITLE_MAX)
+		local window = if p.background then p.window else nil
+		local was = m.live[file]
+		if was == nil or was.pane ~= p.pane or was.title ~= title or was.cwd ~= p.cwd or was.idle_at ~= nil or was.window ~= window then
+			changed = true
+		end
+		live[file] = { pane = p.pane, title = title, cwd = p.cwd, window = window }
+	end
+	m.live = live
+	-- A row goes when its session runs again, when Clear took it, after KEEP_S,
+	-- and past MAX.
+	for i = #m.rows, 1, -1 do
+		local r = m.rows[i]
+		if running[r.file] ~= nil or r.id <= marks.cleared or now - r.at > RecentClosed.KEEP_S or i > RecentClosed.MAX then
+			table.remove(m.rows, i)
+			changed = true
+		end
+	end
+	return changed
 end
 
--- The closed sessions younger than TTL_S, newest first; a resumed one only
--- while `resuming[file]` holds it.
-function RecentClosed.view(now: number, resuming: { [string]: any }?): { Entry }
-	local out: { Entry } = {}
-	for _, entry in entries do
-		if now - entry.at <= RecentClosed.TTL_S
-			and (not entry.resumed or (resuming ~= nil and resuming[entry.file] ~= nil)) then
-			table.insert(out, entry)
+-- The rosters -------------------------------------------------------------------
+
+-- Raises a mark (`key`: Contracts.RECENT_CLOSED_SEEN_KEY or _CLEARED_KEY) to
+-- `id`: a high water mark, so a write never lowers it, and a mark that cannot
+-- be read is not written. Whether the mark holds `id` now.
+function RecentClosed.mark(api: any, key: string, id: number): boolean
+	local ok, raw = pcall(api.kv.get, key)
+	if not ok then
+		return false
+	end
+	if finite(raw) and raw >= id then
+		return true
+	end
+	return (pcall(Kv.shared, api, key, id))
+end
+
+-- The marks as stored (a key that cannot be read: zero).
+function RecentClosed.read_marks(api: any): Marks
+	local ok_seen, seen = pcall(api.kv.get, C.RECENT_CLOSED_SEEN_KEY)
+	local ok_cleared, cleared = pcall(api.kv.get, C.RECENT_CLOSED_CLEARED_KEY)
+	return RecentClosed.marks(if ok_seen then seen else nil, if ok_cleared then cleared else nil)
+end
+
+-- The rows a roster shows at `now`: the stored rows Clear did not take,
+-- newest first.
+function RecentClosed.rows(raw: any, marks: Marks, now: number): { Row }
+	local out: { Row } = {}
+	for _, r in read_rows(raw, now) do
+		if r.id > marks.cleared then
+			table.insert(out, r)
 		end
 	end
 	return out
 end
 
--- roster.luau past_session: a row's session, for its resume.
-function RecentClosed.lookup(file: string): Entry?
-	for _, entry in entries do
-		if entry.file == file then
-			return entry
+-- The highest id of the first `n` rows (0: none).
+function RecentClosed.top(rows: { Row }, n: number): number
+	local top = 0
+	for i = 1, math.min(n, #rows) do
+		top = math.max(top, rows[i].id)
+	end
+	return top
+end
+
+-- A row's session (roster.luau past_session, for its resume).
+function RecentClosed.lookup(raw: any, file: string, now: number): Row?
+	for _, r in read_rows(raw, now) do
+		if r.file == file then
+			return r
 		end
 	end
 	return nil

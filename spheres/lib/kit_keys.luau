@@ -10,7 +10,11 @@ Keys.rows = {
 	{ scope = "kit", keys = { "⏎" }, label = "Open item details", act = "kit-cursor-open" },
 	{ scope = "kit", keys = { "/" }, label = "Find items", act = "kit-find" },
 	{ scope = "kit", keys = { "esc" }, label = "Close the sheet or clear the filter" },
-}
+	{ scope = "kit", keys = { "space" }, label = "Pick item" },
+	{ scope = "kit", keys = { "m" }, label = "Move to another bundle" },
+	{ scope = "kit", keys = { "x" }, label = "Move to the Shelf" },
+	{ scope = "kit", keys = { "u" }, label = "Undo last change" },
+} :: { {scope: string, keys: {string}, label: string, act: string?} }
 local function hint(keys: { string }, label: string, act: string?): any
 	local children = { U.keycap({ keys = keys }), U.text("", label, "label") }
 	return if act then U.el("button", { key = label, class = "kit-hint", title = label, actions = { click = act } }, children)
@@ -22,8 +26,8 @@ function Keys.hints(): { any }
 	return {
 		hint({ rows[1].keys[1], rows[2].keys[1] }, "Items"),
 		hint({ rows[3].keys[1], rows[4].keys[1] }, "Spheres"),
-		hint(rows[5].keys, "Group", rows[5].act),
-		hint(rows[6].keys, "Details", rows[6].act),
+		hint(rows[9].keys, "Pick"),
+		hint(rows[10].keys, "Move"),
 	}
 end
 

@@ -5,6 +5,8 @@ local Keys = require("./kit_keys")
 local Edit = require("./textedit")
 local Nav = require("./navrow")
 local U = require("./view_ui")
+local Write = require("./kit_write")
+local Writes = require("./kit_write_view")
 local V = {}
 local INFO = "Kit shows what new omp sessions can use in each sphere's projects folder. Unknown means Kit cannot check that reach."
 local ICONS = { skill = "puzzle", rule = "shield", mcp = "plug", agent = "user", command = "terminal", extension = "code" }
@@ -82,7 +84,7 @@ end
 
 local function count(col)
 	if not col.checked then return "Unknown" end
-	return U.plural(col.count, "item", "items") .. " · " .. tokens(col.tokens) .. (if col.mcp > 0 then " + ?" else "")
+	return (if col.estimated then "Estimate · " else "") .. U.plural(col.count, "item", "items") .. " · " .. tokens(col.tokens) .. (if col.mcp > 0 then " + ?" else "")
 end
 
 local function review(st, short)
@@ -133,7 +135,8 @@ local function tools(st)
 		table.insert(scope, button("prev", "Previous sphere", if st.column > 1 then "kit-column-step=-1" else nil, "kit-prev-col", "chev-r"))
 		table.insert(scope, tag(col.name, "kit-sphere-name", "sphere"))
 		table.insert(scope, button("next", "Next sphere", if st.column < #st.model.columns then "kit-column-step=1" else nil, "kit-next-col", "chev-r"))
-		table.insert(scope, tag(count(col), "kit-sphere-text kit-muted", "counts"))
+		local draft = Writes.project(st, col)
+		table.insert(scope, tag(draft or count(col), "kit-sphere-text kit-muted" .. (if draft then " is-draft" else ""), "counts"))
 	end
 	table.insert(scope, pop_tip(st, true))
 	return U.div("kit-tools kit-phone", nodes(
@@ -149,7 +152,7 @@ local function headings(st, cols)
 	local children = { U.div("kit-item-name", nodes(
 		U.div("kit-review-wide", { review(st, false) }, "wide-review"),
 		U.div("kit-review-narrow", { review(st, true) }, "narrow-review"),
-		if st.only and col then tag(count(col), "kit-scope-total kit-muted", "total") else nil,
+		if st.only and col then tag(Writes.project(st, col) or count(col), "kit-scope-total kit-muted", "total") else nil,
 		pop_tip(st, false)
 	), "item") }
 	for _, c in cols do
@@ -167,28 +170,31 @@ local function cell_node(st, item, col)
 	local current = col.index == st.column
 	local label = if cell.tone == "open" then "On" elseif cell.tone == "absent" then "Off"
 		elseif cell.label == "Varies by project" then "Varies" else cell.label
-	return U.el("span", { key = "c" .. col.index,
-		class = "kit-cell is-" .. cell.tone .. (if current then " is-current" else "") .. (if st.only and current then " is-on" else ""),
+	local action = if Write.can_deny(item) then "kit-w-cell-row=" .. st.stamp .. ":" .. item.index .. ":" .. col.index else nil
+	local staged = Writes.deny_mark(st, item, col)
+	return U.el(if action then "button" else "span", { key = "c" .. col.index,
+		class = "kit-cell is-" .. cell.tone .. (if current then " is-current" else "") .. (if st.only and current then " is-on" else "")
+			.. (if staged then " is-draft" else ""),
 		title = col.name .. ": " .. (cell.reason or cell.label), attrs = { ["aria-label"] = col.name .. ": " .. cell.label },
+		actions = if action then { click = action } else nil,
 	}, nodes(if STATE_ICONS[cell.tone] then U.icon(STATE_ICONS[cell.tone]) else nil,
-		tag(label, "kit-state-label", "state")))
+		tag(if staged == "open" then "On after Apply" elseif staged == "deny" then "Denied after Apply" else label, "kit-state-label", "state")))
 end
 
 local function row(st, item, cols)
 	local value = st.stamp .. ":" .. item.index
-	local kids = {
-		U.div("kit-item-name", nodes(
+	local kids = nodes(Writes.pick(st, item), U.el("button", { class = "kit-item-name", key = "name", title = item.name,
+		actions = { click = "kit-row=" .. value } }, nodes(
 			U.icon(ICONS[item.kind] or "file"), tag(item.name, "kit-name", "name"),
 			if st.by_kind or st.review then tag(item.group.label, "kit-bundle-name kit-muted", "bundle") else nil,
 			if item.disabled and not st.review then tag("Off in file", "kit-badge kit-file-badge", "off") else nil,
 			if not st.review and Model.is_new(st, item) then U.div("kit-badge kit-new", { U.icon("flame"), tag("New", "", "label") }, "new") else nil,
-			if item.notice then U.el("span", { class = "kit-fault", key = "warning", title = item.notice }, { U.icon("warn") }) else nil
-		), "name"),
-	}
+			if item.notice then U.el("span", { class = "kit-fault", key = "warning", title = item.notice }, { U.icon("warn") }) else nil,
+			Writes.mark(st, item)
+		)))
 	for _, col in cols do table.insert(kids, cell_node(st, item, col)) end
-	return U.el("button", { key = "r" .. item.index, class = "kit-row" .. (if st.cursor_key == item.key then " is-cursor" else "")
+	return U.el("div", { key = "r" .. item.index, class = "kit-row" .. (if st.cursor_key == item.key then " is-cursor" else "")
 		.. (if st.selected == item.key then " is-selected" else ""),
-		title = item.name, actions = { click = "kit-row=" .. value },
 	}, kids)
 end
 
@@ -230,7 +236,7 @@ local function sphere_inspector(st)
 	local col = st.only and st.model.columns[st.column]
 	local body = {}
 	if col then
-		table.insert(body, tag(count(col), "kit-muted", "total"))
+		table.insert(body, tag(Writes.project(st, col) or count(col), "kit-muted", "total"))
 		for i, b in st.model.bundles do
 			local sum = col.summary[b]
 			local path = Model.short(b.path, st.model.home)
@@ -250,7 +256,7 @@ local function sphere_inspector(st)
 		for _, c in st.model.columns do
 			table.insert(body, U.el("button", { key = "c" .. c.index, class = "kit-summary",
 				actions = { click = "kit-column=" .. c.index } }, { U.icon("globe"), tag(c.name, "", "name"),
-				tag(if not c.own then "No own bundle" else "", "kit-path", "own"), tag(count(c), "kit-muted", "count") }))
+				tag(if not c.own then "No own bundle" else "", "kit-path", "own"), tag(Writes.project(st, c) or count(c), "kit-muted", "count") }))
 		end
 	end
 	return U.div("kit-inspector", {
@@ -291,6 +297,11 @@ function V.body(st, status, cx)
 				if st.installing or st.pending then U.wait_spinner("Get the omp check") else nil
 			), "sdk"))
 		end
+		if model.reach_stale then
+			table.insert(children, U.div("kit-status", {
+				tag("Reach may have changed", "kit-muted", "label"), button("refresh", "Check reach", if not st.pending then "kit-refresh" else nil),
+			}, "reach-status"))
+		end
 		local pages = {}
 		local start = math.floor((st.column - 1) / Kit.COLUMNS) * Kit.COLUMNS + 1
 		for i = start, math.min(#model.columns, start + Kit.COLUMNS - 1) do table.insert(cols, model.columns[i]) end
@@ -319,11 +330,10 @@ function V.body(st, status, cx)
 				if st.review then
 					local reason = if Model.is_new(st, item) then "New" elseif item.notice then "Scan notice"
 						elseif item.disabled then "Off in file" else item.fault_label
-					table.insert(grid, U.div("kit-review-item", {
-						tag(reason or "Review", "kit-muted", "reason"),
-						button("details", "Details", "kit-row=" .. st.stamp .. ":" .. item.index),
-						if Model.is_new(st, item) then button("seen", "Leave as it is", "kit-seen=" .. st.stamp .. ":" .. item.index) else nil,
-					}, "review-" .. item.index))
+					local actions = { tag(reason or "Review", "kit-muted", "reason"), button("details", "Details", "kit-row=" .. st.stamp .. ":" .. item.index) }
+					if Model.is_new(st, item) then table.insert(actions, button("seen", "Leave as it is", "kit-seen=" .. st.stamp .. ":" .. item.index)) end
+					for _, verb in Writes.verbs(st, item, button, true, true) do table.insert(actions, verb) end
+					table.insert(grid, U.div("kit-review-item", actions, "review-" .. item.index))
 				end
 			elseif entry.more then
 				local label = if entry.full then "Show fewer" else "… " .. tostring(entry.more) .. " more"
@@ -338,10 +348,14 @@ function V.body(st, status, cx)
 		end
 		table.insert(children, U.div("kit-grid", grid, "grid"))
 		if #pages > 0 then table.insert(children, U.div("kit-desktop kit-page-row", pages, "pages")) end
+		local bar = Writes.bar(st, button, false)
+		if bar then table.insert(children, bar)
+		else table.insert(children, U.div("kit-write-tools", { button("new-bundle", "New bundle…", "kit-w-new-bundle") }, "write-tools")) end
 		table.insert(children, tools(st))
 	end
 	local panel = if st.model and st.wide then (if st.selected then item_detail(st, true) else sphere_inspector(st)) else nil
-	local box = U.div("kit-root" .. (if st.by_kind then " is-by-kind" else " is-by-bundle") .. (if st.review then " is-review" else ""),
+	local box = U.div("kit-root" .. (if st.by_kind then " is-by-kind" else " is-by-bundle") .. (if st.review then " is-review" else "")
+		.. (if st.write.form then " is-editing" else ""),
 		nodes(U.div("kit-matrix", children, "matrix"), panel), "kit")
 	if st.display or st.tip then box.p.actions = { click = "kit-outside" } end
 	return box
@@ -351,12 +365,12 @@ local function note(label, body, key)
 	return U.div("kit-note", { tag(label, "kit-strong", "label"), tag(body, "kit-note-text", "text") }, key)
 end
 
-local function overlay(cx, key, title, icon, close, children, foot)
+local function overlay(cx, key, title, icon, close, children, foot, compact)
 	local bottom = cx.cols <= 80 or cx.rows <= 25
 	table.insert(children, U.div("kit-sheet-foot", foot, "foot"))
 	return U.node("col", nil, { U.node("overlay", {
 		key = key, role = "kit-sheet", side = if bottom then "bottom" else nil, anchor = if bottom then nil else "center",
-		size = if bottom then 0.85 else "md", head = title, icon = icon, modal = true,
+		size = if bottom then 0.85 elseif compact then "sm" else "md", head = title, icon = icon, modal = true,
 		actions = { outside = close }, foot = "layer." .. key .. ".foot",
 	}, children) })
 end
@@ -382,8 +396,9 @@ item_detail = function(st, wide, cx)
 	for _, sphere in model.columns do
 		local reach = Model.cell(item, sphere)
 		local simple = reach.tone == "open" or reach.tone == "absent"
-		table.insert(chips, U.el("span", { key = "c" .. sphere.index, class = "kit-reach-chip is-" .. reach.tone,
-			title = sphere.name .. ": " .. (reach.reason or reach.label) }, nodes(
+		local action = if Write.can_deny(item) then "kit-w-cell=" .. sphere.index else nil
+		table.insert(chips, U.el(if action then "button" else "span", { key = "c" .. sphere.index, class = "kit-reach-chip is-" .. reach.tone,
+			title = sphere.name .. ": " .. (reach.reason or reach.label), actions = if action then { click = action } else nil }, nodes(
 			if reach.tone == "open" then U.icon("check") else nil, tag(sphere.name, "", "name"),
 			if not simple then tag(reach.label, "kit-muted", "state") else nil
 		)))
@@ -392,7 +407,12 @@ item_detail = function(st, wide, cx)
 		end
 	end
 	table.insert(children, U.div("kit-reach-chips", chips, "chips"))
-	if item.description then table.insert(children, note("Description", item.description, "description")) end
+	local editing = st.write.form and st.write.form.kind == "edit" and st.write.form.item == item.key
+	local form, edits
+	if editing then
+		form, edits = Writes.sheet(st, cx, button, overlay, textfield, true)
+		table.insert(children, form)
+	elseif item.description then table.insert(children, note("Description", item.description, "description")) end
 	local owner = Model.owner(item.owner or item.group.owner)
 	if owner then table.insert(children, note("Source owner", owner, "owner")) end
 	if item.notice then table.insert(children, note("Scan notice", item.notice, "notice")) end
@@ -405,10 +425,14 @@ item_detail = function(st, wide, cx)
 	end
 	if st.project_error then table.insert(children, tag(st.project_error, "kit-note-text", "check-error")) end
 	local checked = st.project_result
-	if checked then table.insert(children, note("Project check · " .. checked.cell.label,
-		Model.short(checked.path, model.home) .. ": " .. (checked.cell.reason or "No reason from omp"), "check-result")) end
-	local foot = {}
-	if item.path:sub(1, 1) == "/" then
+	if checked then
+		table.insert(children, note("Project check · " .. checked.cell.label,
+			Model.short(checked.path, model.home) .. ": " .. (checked.cell.reason or "No reason from omp"), "check-result"))
+	end
+	local foot = edits or Writes.verbs(st, item, button, false)
+	local draft = if not wide then Writes.bar(st, button, true) else nil
+	if draft then table.insert(children, draft) end
+	if not editing and item.path:sub(1, 1) == "/" then
 		if (item.owner and item.owner.source) or item.group.kind == "package" then
 			table.insert(foot, button("open-source", "Open source", "kit-source=" .. value))
 		else table.insert(foot, button("open-editor", "Open in editor", "kit-open=" .. value)) end
@@ -419,8 +443,8 @@ item_detail = function(st, wide, cx)
 	end
 	if st.review and Model.is_new(st, item) then table.insert(foot, button("seen", "Leave as it is", "kit-seen=" .. value)) end
 	if not wide then
-		table.insert(foot, button("close", "Close", close))
-		return overlay(cx, "kit-item", item.name, ICONS[item.kind], close, children, foot)
+		if not editing then table.insert(foot, button("close", "Close", close)) end
+		return overlay(cx, "kit-item", item.name, ICONS[item.kind], if editing then "kit-w-close" else close, children, foot)
 	end
 	return U.div("kit-inspector kit-item-panel", {
 		U.div("kit-inspect-head", { U.icon(ICONS[item.kind] or "file"), tag(item.name, "kit-inspect-title", "title"),
@@ -432,6 +456,9 @@ end
 
 function V.sheet(st, cx)
 	if not st.model then return nil end
+	if st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item) then
+		return Writes.sheet(st, cx, button, overlay, textfield)
+	end
 	if st.download then
 		return overlay(cx, "kit-download", "Get the omp " .. st.download .. " check", "arrow-down", "kit-download-cancel", {
 			tag("Kit will download about " .. st.model.sdk.downloadMB .. " MB to this host. The check does not start MCP servers or executable providers.", "kit-note-text", "download"),

@@ -27,7 +27,7 @@ local function scan(mtime, status)
 		},
 		columns = {
 			{ name = "alpha", project = "/home/alpha", checked = status == nil, cells = {
-				["1"] = { state = "closed", list = "Publishing", reason = "publish-* closes this skill; a restricted glob needs an allow of the same glob" },
+				["1"] = { state = "closed", list = "Publishing", policyClose = { reason = "restricted", member = "skill:publish-*" } },
 				["2"] = { state = "closed", list = "Review", reason = "Closed by list Review" },
 				["3"] = { state = "closed", list = "Review", reason = "Closed by list Review" },
 				["4"] = { state = "open", tokens = 77 },
@@ -63,7 +63,7 @@ check("an old result cannot put a download action on a new visit", state.model =
 finish(scan(2))
 local model = state.model
 local first = model.columns[1]
-check("a restricted glob explains the exact glob match", Model.reach(model.items[1], first):find("Only an allow of the same glob opens it.", 1, true) ~= nil)
+check("a restricted glob explains the exact glob match", Model.reach(model.items[1], first):find("Only an allow of the same pattern opens it.", 1, true) ~= nil)
 check("a deny also names another matching source", Model.reach(model.items[2], first):find("/home/beta/.agents/rules/review.md", 1, true) ~= nil)
 check("an unrun provider is unknown and retains its reason", Model.cell(model.items[5], first).label == "Unknown" and Model.reach(model.items[5], first) == "Executable provider did not run")
 check("a missing projects folder does not read as a deny", Model.cell(model.items[1], model.columns[2]).label == "Varies by project")
@@ -115,3 +115,285 @@ check("the download does not start before confirmation", #requests == 0)
 Kit.act(state, "kit-download-ok")
 local argv = requests[1].argv
 check("the download uses the version from the approval", argv[#argv - 1] == "--omp-version" and argv[#argv] == "19.4.8")
+
+Kit.leave(state)
+table.clear(requests)
+local pane, timers = {}, {}
+api.timer = function(delay, callback)
+	table.insert(timers, { delay = delay, callback = callback })
+end
+api.json.encode = function(value)
+	inputs.request = value
+	return "request"
+end
+local saved
+local writer = Kit.init(pane, api, nil, { render = function() end, focus = function() end,
+	save = function() saved = Kit.save(Kit.get(pane)); return true end })
+local firstScan = scan(7)
+firstScan.fingerprint = "before"
+Kit.open(writer)
+finish(firstScan)
+Kit.act(writer, "kit-w-pick", writer.stamp .. ":1")
+Kit.act(writer, "kit-w-row-move", writer.stamp .. ":1")
+Kit.act(writer, "kit-w-target", "/home/beta/.agents")
+check("Move plans the selected source and destination before it can apply",
+	requests[1].argv[6] == "plan" and inputs.request.path == firstScan.items[1].path and inputs.request.destination == "/home/beta/.agents")
+Kit.act(writer, "kit-w-apply")
+check("Apply cannot run before the plan returns", #requests == 1)
+finish({ version = 1, id = "move-plan", effect = "approved", phase = "planned" })
+Kit.key(writer, { name = "enter" }, { act = "kit-cursor-open" })
+Kit.act(writer, "kit-w-apply", "stale-plan")
+check("Return and a delayed click do not approve the displayed draft", #requests == 0)
+table.remove(timers, 1).callback()
+check("the open page timer runs only the lightweight scan", requests[1].argv[6] == "scan" and requests[1].argv[7] == "--refresh")
+Kit.act(writer, "kit-w-apply", "move-plan:wrong")
+check("Apply ignores an incorrect effect hash", #requests == 1)
+Kit.act(writer, "kit-w-apply", "move-plan:approved")
+check("Apply saves the exact journal ID and sends the approved hash",
+	requests[2].argv[#requests[2].argv - 2] == "move-plan" and requests[2].argv[#requests[2].argv - 1] == "approved"
+		and saved.recover_id == "move-plan")
+local stale = scan(8)
+stale.fingerprint = "stale"
+finish(stale)
+check("a timer result from before Apply cannot replace the matrix", writer.fingerprint == "before")
+finish({ version = 1, id = "move-plan", op = "move", phase = "done" })
+check("Apply exposes Undo and schedules a fresh scan", writer.undo.id == "move-plan"
+	and requests[1].argv[6] == "scan" and requests[1].argv[7] == "--reach")
+check("the process callback saves Undo without another click", saved.undo.id == "move-plan" and not saved.recover_id)
+finish(scan(9))
+writer.recover_id, writer.recover_op = "newer-batch", "apply"
+writer.recovery = { id = "newer-batch", phase = "pending" }
+Kit.act(writer, "kit-w-recover-choice", "put-back")
+finish({ version = 1, id = "inverse-of-batch", parent = "newer-batch", phase = "done" })
+check("putting back a newer batch keeps the earlier Undo", writer.undo.id == "move-plan")
+finish(scan(9))
+Kit.act(writer, "kit-w-undo", "move-plan")
+check("Undo uses the applied plan's ID", requests[1].argv[6] == "undo"
+	and requests[1].argv[#requests[1].argv - 1] == "move-plan")
+Kit.leave(writer)
+finish({ version = 1, id = "inverse", op = "move", phase = "done" })
+table.remove(timers, 1).callback()
+check("leaving Kit stops ten-second scans", #requests == 0 and #timers == 0)
+
+local reloadedPane = {}
+local reloaded = Kit.init(reloadedPane, api, { recover_id = "saved-plan", recover_op = "apply" },
+	{ render = function() end, focus = function() end })
+Kit.open(reloaded)
+reloaded.wide = true
+check("reopening asks the journal about an in-flight Apply", requests[1].argv[6] == "recover")
+Kit.leave(reloaded)
+finish({ version = 1, id = "saved-plan", op = "move", phase = "done" })
+check("reopening after a completed Apply restores its Undo", reloaded.undo.id == "saved-plan" and not reloaded.recover_id)
+local before = scan(10)
+before.fingerprint, before.policyFile = "new", "/home/spheres.json"
+before.items[5].discovered = true
+local ledger = Kit.save(reloaded)
+check("a hidden Kit restores the journal result without another action", ledger.undo.id == "saved-plan" and not ledger.recover_id)
+Kit.open(reloaded)
+finish(before)
+Kit.act(reloaded, "kit-w-row-edit", reloaded.stamp .. ":1")
+finish({ version = 1, fields = { { key = "description", value = "before", present = true } } })
+local edit = reloaded.write.form
+edit.buffers.description.text = "new text"
+Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
+check("a matrix click cannot discard an open inline edit", reloaded.write.form == edit and edit.buffers.description.text == "new text")
+Kit.leave(reloaded)
+Kit.open(reloaded)
+local returnScan = scan(10)
+returnScan.fingerprint, returnScan.policyFile = "new", "/home/spheres.json"
+returnScan.items[5].discovered = true
+finish(returnScan)
+check("returning to Kit restores the edited item and its unsaved text",
+	reloaded.selected == edit.item and reloaded.write.form == edit and edit.buffers.description.text == "new text")
+Kit.act(reloaded, "kit-w-close")
+Kit.act(reloaded, "kit-w-discard")
+Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
+Kit.act(reloaded, "kit-w-lift")
+check("a restricted glob does not plan an exact lift", reloaded.write.form.limits ~= nil and #requests == 0)
+Kit.act(reloaded, "kit-w-close")
+for i, timer in timers do
+	if timer.delay == 10000 then table.remove(timers, i).callback(); break end
+end
+local light = scan(11)
+light.sdk, light.fingerprint = nil, "changed"
+light.items[5] = nil
+light.columns[1].cells["5"] = nil
+light.columns[1].cells["1"] = { state = "open" }
+light.columns[1].estimated = true
+finish(light)
+check("the timer preserves measured reach and discovery-only rows",
+	reloaded.model.reach_stale and not reloaded.model.columns[1].estimated and #reloaded.model.items == 5
+	and Model.cell(reloaded.model.items[1], reloaded.model.columns[1]).tone == "restricted")
+
+local shelfScan = scan(12)
+table.insert(shelfScan.bundles, { kind = "shelf", path = "/shelf" })
+table.insert(shelfScan.items, { kind = "skill", name = "one", path = "/shelf/skills/one/SKILL.md", bundle = "/shelf" })
+table.insert(shelfScan.items, { kind = "skill", name = "two", path = "/shelf/skills/two/SKILL.md", bundle = "/shelf" })
+Kit.act(reloaded, "kit-refresh")
+finish(shelfScan)
+Kit.act(reloaded, "kit-row", reloaded.stamp .. ":6")
+Kit.act(reloaded, "kit-w-pick", reloaded.stamp .. ":7")
+Kit.act(reloaded, "kit-w-row-delete", (reloaded.stamp - 1) .. ":7")
+check("a stale Delete cannot plan for the open item", #requests == 0)
+Kit.act(reloaded, "kit-w-row-delete", reloaded.stamp .. ":7")
+check("Delete plans for the stamped Shelf item, not the open item", inputs.request.path == shelfScan.items[7].path)
+finish({ version = 1, id = "delete-shelf", phase = "planned" })
+Kit.act(reloaded, "kit-w-clear")
+local function pattern_scan()
+	local data = scan(13)
+	data.policyFile = "/home/spheres.json"
+	data.columns[1].cells["1"] = { state = "closed", list = "Publishing", policyClose = { reason = "deny", member = "skill:publish-*" } }
+	return data
+end
+local policy_editor
+reloaded.callbacks.open = function(file) policy_editor = file end
+Kit.act(reloaded, "kit-refresh")
+finish(pattern_scan())
+Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
+Kit.act(reloaded, "kit-w-lift")
+Kit.act(reloaded, "kit-w-edit-limits")
+check("a deny glob opens the policy file instead of planning an exact lift",
+	policy_editor == "/home/spheres.json" and #requests == 0 and reloaded.write.form.limits:find("every skill that matches", 1, true))
+Kit.act(reloaded, "kit-w-new-list")
+reloaded.write.form.buffers.name.text = "Publish later"
+Kit.act(reloaded, "kit-w-restricted")
+Kit.leave(reloaded)
+Kit.open(reloaded)
+finish(pattern_scan())
+Kit.act(reloaded, "kit-w-review")
+check("New list keeps its name, restriction, and target on return",
+	inputs.request.op == "new-list" and inputs.request.list == "Publish later" and inputs.request.restricted
+		and inputs.request.spheres[1] == "alpha" and inputs.request.name == "publish-manual")
+finish({ version = 1, id = "new-list", phase = "planned" })
+Kit.act(reloaded, "kit-w-clear")
+Kit.act(reloaded, "kit-w-close")
+Kit.act(reloaded, "kit-w-discard")
+Kit.act(reloaded, "kit-w-new-bundle")
+reloaded.write.form.buffers.name.text = "Demos"
+reloaded.write.form.buffers.path.text = "~/demos"
+Kit.act(reloaded, "kit-w-sphere", "alpha")
+Kit.leave(reloaded)
+Kit.open(reloaded)
+finish(pattern_scan())
+check("New bundle keeps its name, path, and sphere on return",
+	reloaded.write.form.buffers.name.text == "Demos" and reloaded.write.form.buffers.path.text == "~/demos"
+		and reloaded.write.form.spheres.alpha)
+Kit.act(reloaded, "kit-w-close")
+Kit.act(reloaded, "kit-w-discard")
+Kit.act(reloaded, "kit-w-row-edit", reloaded.stamp .. ":2")
+finish({ version = 1, fields = {
+	{ key = "description", value = "Before", present = true },
+	{ key = "condition", value = { "^start", "" }, present = true },
+} })
+reloaded.write.form.buffers.description.text = "After"
+Kit.act(reloaded, "kit-w-review")
+check("a description-only plan does not drop an untouched empty condition",
+	inputs.request.fields.description == "After" and inputs.request.fields.condition == nil
+		and inputs.request.expectedPresent.condition == nil)
+finish({ version = 1, refused = "No local consent to change rule", consentTarget = "/home/alpha/.agents" })
+Kit.act(reloaded, "kit-w-consent", "/home/alpha/.agents")
+local record = Kit.save(reloaded)
+Kit.leave(reloaded)
+local returned = Kit.init({}, api, record, { render = function() end, focus = function() end })
+Kit.open(returned)
+local prior = pattern_scan()
+prior.fingerprint = "remote-old"
+prior.columns[1].checked, prior.columns[1].estimated, prior.columns[1].remoteDependent = false, true, true
+prior.columns[1].bundles = { "/home/beta/.agents" }
+finish(prior)
+Kit.act(returned, "kit-w-close")
+check("declining consent after reload restores the pending description",
+	returned.write.form.kind == "edit" and returned.write.form.buffers.description.text == "After")
+Kit.act(returned, "kit-w-close")
+check("Cancel keeps the text without keeping an approved plan", returned.write.parked.buffers.description.text == "After" and not returned.write.plan)
+Kit.act(returned, "kit-w-resume")
+Kit.act(returned, "kit-w-review")
+local approval = { version = 1, id = "old", effect = "old-hash", phase = "planned" }
+finish(approval)
+for i, timer in timers do
+	if timer.delay == 10000 then table.remove(timers, i).callback(); break end
+end
+local refreshing = pattern_scan()
+refreshing.sdk, refreshing.fingerprint = nil, "remote-new"
+refreshing.columns[1].checked, refreshing.columns[1].estimated, refreshing.columns[1].remoteDependent = false, false, true
+refreshing.columns[1].cells, refreshing.columns[1].bundles = {}, {}
+finish(refreshing)
+check("the timer keeps known remote reach and the approved effect",
+	returned.model.columns[1].estimated and returned.model.columns[1].stale
+		and returned.model.columns[1].bundles[1] == "/home/beta/.agents"
+		and returned.write.plan == approval and returned.write.stale)
+Kit.act(returned, "kit-w-apply", "old:old-hash")
+finish({ version = 1, refused = "The draft changed: review it again", actions = { "Review draft" },
+	draft = { version = 1, id = "new", effect = "new-hash", phase = "planned" } })
+finish(pattern_scan())
+Kit.act(returned, "kit-w-apply", "old:old-hash")
+check("Apply shows but does not approve the CLI replacement draft",
+	returned.write.plan.id == "new" and #requests == 0 and not returned.recover_id)
+
+local callbacks = { render = function() end, focus = function() end }
+local consent = Kit.init({}, api, { write = { form = { kind = "consent", target = "/home/alpha/.agents" } } }, callbacks)
+Kit.open(consent)
+finish(pattern_scan())
+Kit.act(consent, "kit-w-grant", "/home/alpha/.agents")
+local receipt = "00000000-0000-0000-0000-000000000001"
+finish({ version = 1, operation = receipt })
+check("Grant saves the operation before sending the exact request",
+	Kit.save(consent).consent_pending.operation == receipt and inputs.request.operation == receipt)
+local interrupted_grant = Kit.save(consent)
+Kit.leave(consent)
+table.clear(requests)
+local after_grant = Kit.init({}, api, interrupted_grant, callbacks)
+Kit.open(after_grant)
+check("a reload sends the original Grant operation", #requests == 1 and inputs.request.operation == receipt)
+local busy = { version = 1, refused = "Another Kit command is writing on this host; try again", retryable = true }
+finish(busy)
+finish(pattern_scan())
+check("a busy journal keeps the Grant operation after reload", Kit.save(after_grant).consent_pending.operation == receipt)
+Kit.act(after_grant, "kit-w-close")
+check("closing the recovery sheet keeps the Grant operation",
+	Kit.save(after_grant).consent_pending.operation == receipt and after_grant.write.form == nil)
+Kit.act(after_grant, "kit-w-recover-consent")
+check("Recover consent resends the saved Grant operation", inputs.request.operation == receipt)
+finish({ version = 1, receipt = receipt })
+finish(pattern_scan())
+check("a recovered Grant keeps the original Undo receipt", Kit.save(after_grant).undo.receipt == receipt)
+Kit.act(after_grant, "kit-w-undo", receipt)
+local interrupted_undo = Kit.save(after_grant)
+check("Undo saves the receipt before calling the CLI", interrupted_undo.consent_pending.receipt == receipt)
+Kit.leave(after_grant)
+table.clear(requests)
+local after_undo = Kit.init({}, api, interrupted_undo, callbacks)
+Kit.open(after_undo)
+finish(busy)
+finish(pattern_scan())
+check("a busy journal keeps the Undo receipt after reload", Kit.save(after_undo).consent_pending.receipt == receipt)
+Kit.act(after_undo, "kit-w-recover-consent")
+finish({ version = 1, undone = true })
+finish(pattern_scan())
+check("a recovered consent Undo clears the old receipt", Kit.save(after_undo).undo == nil and Kit.save(after_undo).consent_pending == nil)
+
+Kit.act(after_undo, "kit-row", after_undo.stamp .. ":2")
+after_undo.project.text = "/home/alpha/nested"
+Kit.act(after_undo, "kit-check")
+finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
+Kit.act(after_undo, "kit-w-cell-row", after_undo.stamp .. ":2:1")
+Kit.act(after_undo, "kit-w-deny")
+check("the approval sends the checked project with the selected item",
+	inputs.request.projects[1] == "/home/alpha/nested" and Kit.save(after_undo).write.request.projects[1] == "/home/alpha/nested")
+after_undo.wide = true
+finish({ version = 1, phase = "planned", id = "checked", effect = "checked-hash" })
+Kit.act(after_undo, "kit-w-apply", "checked:checked-hash")
+finish({ version = 1, phase = "done", id = "checked", op = "deny" })
+finish(pattern_scan())
+check("Apply clears the wide project result but keeps the checked path",
+	after_undo.project_result == nil and after_undo.project.text == "/home/alpha/nested")
+Kit.act(after_undo, "kit-check")
+finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
+Kit.act(after_undo, "kit-w-undo", "checked")
+Kit.act(after_undo, "kit-check")
+check("a project check can still be waiting when Undo completes", after_undo.project_pending ~= nil)
+finish({ version = 1, phase = "done", id = "checked", op = "deny" })
+finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
+finish(pattern_scan())
+check("Undo also clears the wide project result and keeps the checked path",
+	after_undo.project_result == nil and after_undo.project_pending == nil and after_undo.project.text == "/home/alpha/nested")

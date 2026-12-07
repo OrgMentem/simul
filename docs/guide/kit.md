@@ -40,9 +40,15 @@ If Kit lacks the check for the host's omp version, select **Get omp check**. Kit
 
 Select an item to see its source, reach and startup context. Wide windows show the details beside the matrix. Narrow windows show them in a sheet. Kit has no context estimate for an MCP server without cached tools.
 
-**Source owner** shows why a bundle is outside Kit's control. Open its source or use the owner's tool. Kit does not change the source files or the spheres file. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
+**Source owner** shows who controls a source. Kit asks for consent before it changes a bundle that needs it. For a source that Kit cannot change, open the source or use the owner's tool. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
 
 The review control shows learned skills and faults. Select **Leave as it is** on a learned skill to clear its review entry. It returns to the review when its source file changes.
+
+## Change a bundle
+
+Open an item for its actions, or use the circles beside the rows to pick items for a move. Use **File in…** to put a learned skill in a bundle. Use **Remove** to put an item on the Shelf and **Delete** to move it from the Shelf to the Trash. An item's reach controls let you deny it or lift a deny for a sphere.
+
+Read the draft before you select **Apply**. It names the affected projects and shows what changes in each. If Kit cannot check the reach, it labels the result as an estimate or unchecked. After the change, select **Undo** to reverse it.
 
 ## Share a bundle with another person
 

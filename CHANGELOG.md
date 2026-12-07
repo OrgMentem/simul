@@ -1,5 +1,35 @@
 # Simul and Spheres changelog
 
+## Changes in 0.359.1
+
+- **Kit can change your bundles.** Move, file in, remove, delete, replace,
+  edit fields, deny and lift by sphere. Review the draft to see what agents
+  will load before you apply it. Use **Undo** to reverse the change.
+
+## Changes in 0.359.0
+
+- **Closed sessions stay in Idle for a day.** The line at the foot of
+  **Idle** now keeps each closed session for 24 hours, also after Simul
+  reloads or Tern restarts. A session that closes during a reload shows too.
+  The line is bold until you open it, **N more** shows every close, and
+  **Clear** empties it. Closes from every window show there.
+
+## Changes in 0.358.1
+
+- **A sphere's folder shows where it is.** In the new-agent form, a sphere's
+  projects folder with no sessions yet shows its path, such as `~/Projects`,
+  in place of "Nothing yet".
+- **Past sessions stay with their own folder.** omp keeps the sessions of
+  folders such as `~/a-b` and `~/a/b` together. Simul now gives each session
+  to the folder that started it, so Resume opens the right folder.
+
+## Changes in 0.358.0
+
+- The **continue** quick action is now **go**. It no longer shows on a card
+  whose agent reports it is done. Its new state in the settings is
+  *not done*. A saved list of actions keeps its old button until you edit it
+  or restore the defaults.
+
 ## Changes in 0.357.1
 
 - Kit looks like the approved design: dense grid, short labels, the same foot

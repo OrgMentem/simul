@@ -453,7 +453,7 @@
 }
 .ar-hist-more { padding: 4px 12px; color: var(--t3); font-size: 12px; }
 
-/* The idle lane's fold line of closed sessions (0.354.0, lib/v_recent_closed.luau): one quiet line at the foot; a tap unfolds History rows. */
+/* The idle lane's fold line of closed sessions (0.354.0, lib/v_recent_closed.luau): one quiet line at the foot; a tap unfolds History rows. A row the open fold has not shown makes it louder (is-new, 0.358.0). */
 .sf-region.sf-region .ar-rc-fold { display: flex; flex: none; align-items: center; gap: 7px; min-height: 30px; margin-top: 6px; padding: 0 10px; border-radius: 8px; color: var(--t3); font: 500 12px/1 var(--sans); }
 .sf-region.sf-region .ar-rc-fold:hover { background: var(--sf-shade); color: var(--t2); }
 .ar-rc-fold-icon, .ar-rc-fold-chev { display: flex; flex: none; }
@@ -461,3 +461,8 @@
 .ar-rc-fold-age { flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .ar-rc-fold-chev { transform: rotate(-90deg); }
 .ar-rc-fold.is-open .ar-rc-fold-chev { transform: none; }
+.sf-region.sf-region .ar-rc-fold.is-new { color: var(--t1); font-weight: 600; }
+.ar-rc-foot { display: flex; padding: 0 2px; }
+.sf-region.sf-region :is(.ar-rc-more, .ar-rc-clear) { min-height: 30px; padding: 0 8px; border-radius: 8px; color: var(--t3); font: 500 12px/1 var(--sans); }
+.sf-region.sf-region :is(.ar-rc-more, .ar-rc-clear):hover { background: var(--sf-shade); color: var(--t2); }
+.sf-region.sf-region .ar-rc-clear { margin-left: auto; }

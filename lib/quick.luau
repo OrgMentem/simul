@@ -141,6 +141,8 @@ function Quick.holds(when: C.When, agent: C.Agent): boolean
 		return #asks > 1 or q.answer == "open" or q.answer == "several"
 	elseif when == "done" then
 		return k == "done"
+	elseif when == "undone" then
+		return k ~= "done"
 	elseif when == "offers" then
 		local asks = if k == "asks" then asks_of(agent) else nil
 		if asks ~= nil then
@@ -343,7 +345,7 @@ function Quick.sample(when: C.When, ruled: boolean): C.Agent
 			need = "The agent's question",
 			requests = { { quote = "The agent's question", kind = "decide", need = "Answer in words", required = true, only_user = true, answer = "open" } },
 		}
-	elseif when ~= "turn" then
+	elseif when ~= "turn" and when ~= "undone" then
 		a.reason = {
 			kind = when,
 			source = if when == "blocked" then "signal" elseif ruled and Quick.RULED[when] then "rules" else "classifier",
@@ -357,7 +359,7 @@ end
 -- missed or late shows no button).
 function Quick.any_turn(actions: { C.QuickAction }): boolean
 	for _, a in actions do
-		if table.find(a.when, "turn" :: C.When) ~= nil then
+		if table.find(a.when, "turn" :: C.When) ~= nil or table.find(a.when, "undone" :: C.When) ~= nil then
 			return true
 		end
 	end

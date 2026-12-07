@@ -57,12 +57,14 @@ export interface SpheresChange {
 	warnings: string[];
 }
 
+export interface StartupRemoval { sphere?: string; list: string; id: string; setting: string; value: string }
+
 /** Which sphere gave each entry that the attach plan took (dev/spheres/design-history.md "See the policy" §2). */
 export interface AttachSources {
 	/** Each bundle of `Plan.bundles`, with the first sphere in session order that gave it. */
 	bundles: { path: string; sphere: string }[];
 	/** Each start-only item and the setting that enforces it. */
-	remove: { sphere?: string; list: string; id: string; setting: string; value: string }[];
+	remove: StartupRemoval[];
 	/**
 	 * Each `settings` block entry the plan took: an array, all its entries; a record, the keys this sphere won;
 	 * any other type, the sphere that won.
@@ -339,18 +341,9 @@ export function planStartup(input: PlanInput): Plan {
 			problems.push({ code: "extension_already_loaded", at });
 			warnings.push(`extension ${name} already loaded before list ${list} could disable it`);
 		}
-		const sphere = denySpheres[list]?.[0];
-		if (kind === "agent") {
-			removeAgents.push(name);
-			sources.remove.push({ sphere, list, id, setting: "task.disabledAgents", value: name });
-		} else if (kind === "skill" && /[*?[]/.test(name)) {
-			removeIgnored.push(name);
-			sources.remove.push({ sphere, list, id, setting: "skills.ignoredSkills", value: name });
-		} else {
-			const value = kind === "extension" ? `extension-module:${name}` : id;
-			removeDisabled.push(value);
-			sources.remove.push({ sphere, list, id, setting: "disabledExtensions", value });
-		}
+		const { setting, value } = startupRemoval(id, kind, name);
+		(setting === "task.disabledAgents" ? removeAgents : setting === "skills.ignoredSkills" ? removeIgnored : removeDisabled).push(value);
+		sources.remove.push({ sphere: denySpheres[list]?.[0], list, id, setting, value });
 	}
 	addAll("extensions", bundles);
 	addAll("skills.customDirectories", bundles.map(b => path.join(b, "skills")).filter(input.isDir).map(input.pathKey));
@@ -529,6 +522,27 @@ export const ruleOf = (p: ModelRule): ModelRule => ({ disabledProviders: p.disab
 
 export interface Item { kind: ItemKind; id: string; routed?: string }
 export interface ItemDecision { open: boolean; reason: "deny" | "allow" | "restricted" | "unlisted"; list: string | null }
+
+const skillPattern = (id: string) => /[*?[]/.test(id);
+
+export function startupRemoval(id: string, kind: ItemKind, name: string) {
+	if (kind === "agent") return { setting: "task.disabledAgents", value: name };
+	if (kind === "skill" && skillPattern(name)) return { setting: "skills.ignoredSkills", value: name };
+	return { setting: "disabledExtensions", value: kind === "extension" ? `extension-module:${name}` : id };
+}
+
+export function skillMatches(pattern: string, name: string) {
+	let glob = skills.get(pattern);
+	if (!glob) { glob = new Bun.Glob(pattern); skills.set(pattern, glob); }
+	return glob.match(name);
+}
+
+export function startupRemovalApplies(remove: Pick<StartupRemoval, "setting" | "value">, kind: string, name: string) {
+	if (remove.setting === "skills.ignoredSkills") return kind === "skill" && skillMatches(remove.value, name);
+	if (remove.setting === "task.disabledAgents") return kind === "agent" && remove.value === name;
+	return remove.value === `${kind === "extension" ? "extension-module" : kind}:${name}`;
+}
+
 export function itemMatches(text: string, item: Item): boolean {
 	const parsed = splitItem(text);
 	if (!parsed) return false;
@@ -542,11 +556,7 @@ export function itemMatches(text: string, item: Item): boolean {
 		if (!re) { re = starPattern(pat, true).re; tools.set(pat, re); }
 		return re.test(item.id);
 	}
-	if (kind === "skill") {
-		let glob = skills.get(pat);
-		if (!glob) { glob = new Bun.Glob(pat); skills.set(pat, glob); }
-		return glob.match(item.id);
-	}
+	if (kind === "skill") return skillMatches(pat, item.id);
 	return pat === item.id;
 }
 
@@ -577,7 +587,7 @@ export function startOnlyItems(file: SpheresFile, allow: readonly string[], deny
 			const [kind, id] = splitItem(text)!;
 			if (!startOnly(kind) || closed.has(text)) continue;
 			if (restricted) {
-				const glob = kind === "skill" && /[*?[]/.test(id);
+				const glob = kind === "skill" && skillPattern(id);
 				if (glob ? allowed.has(text) : itemDecision(file, allow, deny, { kind, id }).open) continue;
 			}
 			closed.set(text, { list: name, at: `/lists/${pointer(name)}/items/${raw.indexOf(text)}` });

@@ -20,6 +20,9 @@ project's last activity.
 
 - The initial list contains projects in the [shown spheres](spheres-and-focus.md).
   Search also finds projects outside those spheres, after the ones in view.
+- Each sphere's projects folder is in the list too, as a project of its own.
+  Use it for a new agent above the sphere's projects. Its weight comes from
+  its starts, as for any other project.
 - Within each group, matches at the start of a name come first, then matches
   at the start of a word, then matches anywhere in a name. A query with `/`
   can also match folder paths. Queries that start with `/` or `~` ignore
@@ -30,8 +33,10 @@ project's last activity.
   new start after 2 days and 14% after 4 days. Newer activity breaks a tie,
   then the project name.
 
-An absolute path or a path starting with `~/` that matches no project can
-open an agent in that folder. The folder must already exist. To create it,
+An absolute path or a path starting with `~` can open an agent in that folder.
+If projects match the path, the folder comes after them, unless a project is
+that folder. `~` alone is your home folder, first in the list. The folder must
+already exist. To create it,
 use **New project**. In **Find a project**, `esc` first clears the query, then
 closes the list. On the phone, tap **Find a project** if the keyboard stays
 closed.

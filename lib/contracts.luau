@@ -362,6 +362,16 @@ end
 Contracts.REVIVE_KEY = "revive_v1"
 export type Revive = { at: number, list_at: number, tries: number }
 
+-- The idle lane's closed sessions and every listed omp pane's session
+-- (lib/recent_closed.luau `value`): `{ schema, rev, seq, rows, live }`.
+-- Writer: the primary host VM.
+Contracts.RECENT_CLOSED_KEY = "recent_closed_v1"
+-- What you did with that line in any Simul pane (RecentClosed.mark): the
+-- highest row id an open fold drew, and the highest one Clear took away; each
+-- only grows. Writers: the rosters (`Kv.shared`); the host prunes by cleared.
+Contracts.RECENT_CLOSED_SEEN_KEY = "recent_closed_seen_v1"
+Contracts.RECENT_CLOSED_CLEARED_KEY = "recent_closed_cleared_v1"
+
 -- A window half's paused hooks, as Tern's `budget` events told it (a block
 -- hears no such event): `{ schema, gen, hook, paused_until, at }`, the hook
 -- of the longest pause and when (`os.time()`) that pause ends. The roster
@@ -1660,6 +1670,8 @@ export type AskUi = { key: string, folded: boolean?, auto: boolean?, quote: numb
 export type Ui = {
 	return_touch: boolean?,
 	closed_fold: boolean?, -- the idle lane's fold line of closed sessions is open (lib/v_recent_closed.luau)
+	closed_all: boolean?, -- the open fold shows every closed session, not the first five
+	closed_drawn: number?, -- the newest row id the open fold drew (lib/v_recent_closed.luau); the look marks it seen
 	-- When the pane took the phone's size it has (tern.now() ms; nil while
 	-- the size is not a phone's): Contracts.note_size. Never saved.
 	touch_since: number?,
@@ -1804,7 +1816,7 @@ export type Ui = {
 -- a, settings p"): its button text, what it sends, the states a card shows it
 -- in (lib/quick.luau), and how it goes to a working agent: `nil` now (a
 -- steer), `after` its turn (omp's follow-up queue).
-export type When = "asks" | "choice" | "open" | "offers" | "done" | "failed" | "blocked" | "long" | "context" | "working" | "turn"
+export type When = "asks" | "choice" | "open" | "offers" | "done" | "failed" | "blocked" | "long" | "context" | "working" | "turn" | "undone"
 export type QuickAction = { label: string, prompt: string, when: { When }, mode: ("after")? }
 
 export type Settings = {
@@ -2098,7 +2110,7 @@ Contracts.ACTIONS = {
 	{ label = "status", prompt = "/btw say in a few words what you are doing now and what is left.", when = { "working" } },
 	{ label = "wrap up", prompt = "Wrap up: finish the step you are on, then stop. Close with a short recap that stands on its own: what you found, what you did, and what is next.", when = { "working" } },
 	{ label = "test", prompt = "When you finish, run the tests and fix what fails before you report.", when = { "working" }, mode = "after" },
-	{ label = "continue", prompt = ".", when = { "turn" } },
+	{ label = "go", prompt = ".", when = { "undone" } },
 	{ label = "recap", prompt = "/btw give a short recap that stands on its own: what you found, what you did, and what is next.", when = { "turn" } },
 } :: { QuickAction }
 
@@ -2116,6 +2128,7 @@ Contracts.WHEN = {
 	{ key = "context", short = "context 60%+", long = "context is at least 60% full" },
 	{ key = "working", short = "working", long = "the agent is working" },
 	{ key = "turn", short = "any turn", long = "a turn ends" },
+	{ key = "undone", short = "not done", long = "a turn ends without a report" },
 } :: { { key: When, short: string, long: string } }
 
 local KNOWN_WHEN: { [string]: boolean } = {}
@@ -2639,9 +2652,10 @@ export type ViewCtx = {
 	-- (lib/v_row.luau); `gen` keys its draining parts, `count` the closes.
 	held: { [number]: { title: string, gen: number } }?,
 	undo: { pane: number, title: string, gen: number, count: number }?,
-	-- The idle lane's closed sessions (lib/recent_closed.luau, newest first)
-	-- and whether their fold line is open (lib/v_recent_closed.luau).
-	recent_closed: { rows: { any }, open: boolean }?,
+	-- The idle lane's closed sessions (lib/recent_closed.luau, newest first),
+	-- whether one came after the last open fold, whether their fold line is
+	-- open and whether it shows them all (lib/v_recent_closed.luau).
+	recent_closed: { rows: { any }, new: boolean, open: boolean, all: boolean }?,
 	-- Rows a copy came from a moment ago (a check pops on each) and the agents
 	-- the new-agent form started a moment ago (their card drops in), by node
 	-- key stem: "a<pane>", "g<pane>", "p<box>", "s<box>"; panes.

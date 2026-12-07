@@ -244,3 +244,62 @@
 @media (max-width: 640px) and (max-height: 500px) {
 	.kit-display-panel.is-phone { width: auto; right: 6px; }
 }
+
+.sf-region.sf-region .kit-row > button, .sf-layer [data-role='kit-sheet'] button.kit-reach-chip,
+.sf-region.sf-region .kit-inspector button.kit-reach-chip {
+	height: auto; border-color: transparent; box-shadow: none; background: none; color: var(--t1);
+}
+.sf-region.sf-region .kit-row > .kit-item-name { justify-content: flex-start; }
+.sf-region.sf-region .kit-row > .kit-cell { padding: 0; border: 0; border-radius: 0; }
+.sf-region.sf-region .kit-row > .kit-cell.is-on { background: var(--kit-on); }
+.sf-region.sf-region .kit-row > .kit-cell:hover { background: var(--sf-shade); }
+.sf-region.sf-region .kit-row > .kit-pick {
+	align-self: center; display: flex; flex: none; align-items: center; justify-content: center;
+	width: 18px; height: 18px; padding: 0; margin-left: 8px; border: 1px solid var(--t3); border-radius: 50%;
+}
+.kit-pick .sf-icon { width: 11px; height: 11px; }
+.sf-region.sf-region .kit-row > .kit-pick.is-on { background: var(--accent-fill); color: var(--on-accent, white); border-color: transparent; }
+.sf-layer [data-role='kit-sheet'] button.kit-reach-chip, .sf-region.sf-region .kit-inspector button.kit-reach-chip {
+	border: 1px solid var(--l2); min-height: 28px; border-radius: 999px;
+}
+.sf-layer [data-role='kit-sheet'] button.kit-reach-chip.is-open, .sf-region.sf-region .kit-inspector button.kit-reach-chip.is-open {
+	/* Keep the reach chip shape when the hit target changes to a button. */
+	background: var(--chip-bg); border-color: transparent;
+}
+.sf-layer [data-role='kit-sheet'] button.kit-reach-chip:hover, .sf-region.sf-region .kit-inspector button.kit-reach-chip:hover { background: var(--sf-shade); }
+.kit-bar, .kit-write-tools, .kit-write-controls { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; }
+.kit-bar { padding: 6px 4px 2px; max-height: 42%; }
+.kit-bar.is-live { border-top: 1px solid var(--l1); }
+.kit-bar > .sf-icon { flex: none; width: 13px; height: 13px; color: var(--sf-c-accent); }
+.kit-draft { flex: 1 1 0; min-width: 0; max-height: 120px; overflow-y: auto; }
+.kit-draft > span { display: block; overflow-wrap: anywhere; }
+.kit-write-controls { flex-wrap: wrap; max-width: 100%; }
+.kit-write-tools { justify-content: flex-end; padding: 3px 4px; }
+.kit-write-form { display: flex; flex-direction: column; gap: 9px; }
+.kit-write-field { display: flex; flex-direction: column; gap: 3px; }
+.kit-write-regex { display: flex; align-items: center; gap: 6px; }
+.kit-write-regex > .sf-editor { flex: 1 1 0; min-width: 0; }
+.kit-write-error { color: var(--sf-c-error); }
+.kit-write-choice { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; text-align: left; }
+.kit-write-choice .kit-muted { flex: 1 1 0; text-align: right; }
+.sf-region.sf-region .kit-bar .kit-btn.is-primary { background: var(--accent-fill); color: var(--on-accent, white); }
+.sf-region.sf-region .kit-bar .kit-undo { border: 1px solid var(--l2); }
+[data-role='kit-sheet'] .kit-bar { flex-wrap: wrap; max-height: none; }
+[data-role='kit-sheet'] .kit-draft { flex-basis: 180px; }
+[data-role='kit-sheet'] .kit-sheet-foot { flex: none; }
+@media (max-width: 640px) {
+	.sf-region.sf-region .kit-row > .kit-pick { width: 28px; height: 28px; margin-left: 12px; }
+	.sf-region.sf-region .kit-row > button.kit-cell.is-current { min-width: 52px; padding: 0 8px; }
+	.kit-bar { flex-wrap: wrap; }
+	.kit-bar > .kit-draft { flex-basis: 140px; }
+	.kit-write-choice { min-height: 44px; }
+	.kit-bar .kit-btn, .kit-write-tools .kit-btn { min-height: 40px; }
+}
+.kit-write-regex.is-bad > .sf-editor { border-color: var(--sf-c-error); }
+.sf-region.sf-region .kit-row > .kit-cell.is-draft { box-shadow: inset 0 0 0 1px var(--accent); border-radius: 999px; }
+.kit-draft-mark { background: var(--kit-on); color: var(--sf-c-accent); }
+.kit-draft-mark .sf-icon { width: 12px; height: 12px; }
+.kit-write-choice:not(.sf-act) { opacity: .58; }
+.kit-root.is-editing > .kit-matrix { pointer-events: none; }
+.kit-sphere-text.is-draft { white-space: normal; line-height: 1.2; }
+.kit-consent-path { white-space: normal; overflow-wrap: anywhere; }

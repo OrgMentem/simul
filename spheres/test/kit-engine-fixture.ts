@@ -3,7 +3,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { expect } from "bun:test";
 
-export type Reply = { id: string; phase: string; refused?: string; undo?: string; before: unknown; after: { projects: { path: string }[] }; warnings: string[]; steps: { type: string; paths: string[] }[] };
+export type Reply = { id: string; effect: string; phase: string; refused?: string; undo?: string; draft?: Reply; consentTarget?: string; before: unknown;
+	after: { projects: { path: string; cells: { path: string; open: boolean }[] }[] }; warnings: string[]; steps: { type: string; paths: string[] }[] };
 const scanner = process.env.SIMUL_KIT_TEST_SCANNER ?? path.join(import.meta.dir, "../src/kit/scan.ts");
 const engine = path.join(import.meta.dir, "../src/kit/engine/cli.ts");
 const code = `import {kitWriteCli} from ${JSON.stringify(engine)}; import {scanKit,projectKit} from ${JSON.stringify(scanner)}; process.exit(kitWriteCli(process.argv.slice(1), scanKit, projectKit));`;
@@ -48,7 +49,7 @@ export function fixture() {
 		expect(JSON.parse(observed.stdout.toString())).toEqual(j.after);
 	}
 	function apply(j: Reply) {
-		const done = ok(["apply", j.id, "--yes"]);
+		const done = ok(["apply", j.id, j.effect, "--yes"]);
 		compareDraft(j);
 		return done;
 	}

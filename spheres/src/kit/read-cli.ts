@@ -1,11 +1,14 @@
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { canonicalPath } from "../anchors.ts";
 import { Usage } from "../cli-args.ts";
 import { discoverKit, type KitDiscovery } from "./discover.ts";
-import { installKitSdk, KIT_SDK_DOWNLOAD_MB, kitSdkState, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
-import { projectKit, scanKit, type KitScan } from "./scan.ts";
-import { summarize } from "./engine/plan.ts";
+import { installKitSdk, installedOmpVersion, KIT_SDK_DOWNLOAD_MB, kitSdkState, matchingSdk, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
+import { projectKit, scanKit, type ItemSettings, type KitScan } from "./scan.ts";
+import { discoveryEnv, isolatedCommand } from "./discovery-isolation.ts";
+import { summarize, type ProjectKit } from "./engine/plan.ts";
+import { refuse } from "./engine/disk.ts";
 import { kitWriteCli } from "./engine/cli.ts";
 import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
 
@@ -76,7 +79,7 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 		bundleInfo.map(b => [b.path, b.owner?.kind === "consented", b.exists, b.other]),
 		notices.filter(n => n.path && n.message.includes("regular expression"))])).digest("hex");
 	if (since === fingerprint) return { version: KIT_VERSION, unchanged: true };
-	const previewProject = sdk ? projectKit : (scan: KitScan, folder: string) => projectKit(scan, folder, undefined, []);
+	const remoteDependent = policy.present && policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
 	// Consume results in policy order so row IDs and the limit stay stable.
 	const columns = [];
 	for (let i = 0; i < spheres.length; i += 2) {
@@ -91,8 +94,9 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 			}
 			const checked = result?.status === "checked" && result.ompVersion === sdk?.installedVersion;
 			const folder = sphere.projects_folder;
-			const estimate = !checked && folder && projects.has(folder)
-				? summarize(scan, [folder], previewProject).projects[0] : undefined;
+			const needsRemote = !sdk && remoteDependent;
+			const estimate = !needsRemote && !checked && folder && projects.has(folder)
+				? summarize(scan, [folder], projectKit).projects[0] : undefined;
 			if (estimate) for (const cell of estimate.cells) {
 				const index = identities.get(key(cell));
 				if (index === undefined) continue;
@@ -103,12 +107,13 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 					tokens: cell.tokens ?? undefined };
 			}
 			const reason = checked ? undefined : estimate ? "Reach estimate from the files; omp has not checked it" :
+				needsRemote ? "Check reach to read this project's Git remote" :
 				!sdk ? "Varies by project; choose an existing project folder" :
 				result?.status === "unchecked" ? result.notices.at(-1)?.message : sdk.status === "ready" ? "The check did not complete for this sphere"
 				: sdk.status === "omp_unavailable" ? "Kit cannot read the installed omp version"
 				: `Kit does not have the check for omp ${sdk.installedVersion}`;
 			columns.push({ name: sphere.name, project: result?.project ?? sphere.projects_folder, checked,
-				estimated: !!estimate, reason, bundles: result?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
+				estimated: !!estimate, remoteDependent, reason, bundles: result?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
 		}
 	}
 	if (capped) notices.push({ message: "Kit reached its item limit" });
@@ -118,10 +123,32 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 		sdk: sdk && { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
 }
 
+function effectiveProjection(): ProjectKit<KitScan> {
+	let resolve: ((folder: string) => ItemSettings | undefined) | undefined;
+	const settings = new Map<string, ItemSettings | undefined>();
+	return (scan, folder, plannedDirs) => {
+		if (!resolve) {
+			const version = installedOmpVersion(scan.home);
+			const sdk = version && matchingSdk(scan.home, version);
+			const worker = sdk && isolatedCommand([process.execPath, "--no-env-file", path.join(import.meta.dir, "discovery-worker.ts"), "settings", sdk, scan.agentDir]);
+			const env = discoveryEnv(scan.home, scan.agentDir);
+			if (process.env.PI_CONFIG_FILES) env.PI_CONFIG_FILES = process.env.PI_CONFIG_FILES;
+			resolve = folder => {
+				if (!worker) return undefined;
+				const result = Bun.spawnSync([...worker, folder], { env, stdout: "pipe", stderr: "ignore", timeout: 6000, maxBuffer: OUTPUT_LIMIT });
+				if (!result.success) refuse(`Kit cannot read the effective omp settings for ${folder}`);
+				return JSON.parse(result.stdout.toString()) as ItemSettings;
+			};
+		}
+		if (!settings.has(folder)) settings.set(folder, resolve(folder));
+		return projectKit(scan, folder, plannedDirs, undefined, settings.get(folder));
+	};
+}
+
 export async function kitReadCli(args: string[]): Promise<number> {
 	const [op, ...options] = args;
 	if (["--version", "--help", "plan", "apply", "undo", "recover", "consent", "rule-support", "fields", "regex"].includes(op)) {
-		return kitWriteCli(args, scanKit, projectKit);
+		return kitWriteCli(args, scanKit, effectiveProjection());
 	}
 	if (op === "install-sdk") {
 		if (!options.length) return installKitSdk() ? 0 : 1;

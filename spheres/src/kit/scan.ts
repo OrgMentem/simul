@@ -34,10 +34,17 @@ export interface KitScan {
 	policyFile: string;
 	policy: SpheresFile;
 	bundles: KitBundle[];
-	baseline: { disabledExtensions: string[]; "skills.ignoredSkills": string[]; "task.disabledAgents": string[] };
+	baseline: ItemSettings;
 	items: KitItem[];
 	notices: KitNotice[];
 }
+
+export interface ItemSettings {
+	disabledExtensions: string[];
+	"skills.ignoredSkills": string[];
+	"task.disabledAgents": string[];
+}
+
 
 export function kitLocation(home: string) {
 	const config = files(process.env, home).spheresFile;
@@ -158,6 +165,16 @@ function* configuredPackages(config: Record<string, unknown> | undefined, home: 
 	}
 }
 
+function itemSettings(config?: Record<string, unknown>, base?: ItemSettings): ItemSettings {
+	const strings = (value: unknown, previous?: string[]) => Array.isArray(value)
+		? value.filter((entry): entry is string => typeof entry === "string") : previous ?? [];
+	return {
+		disabledExtensions: strings(config?.disabledExtensions, base?.disabledExtensions),
+		"skills.ignoredSkills": strings(isMap(config?.skills) ? config.skills.ignoredSkills : undefined, base?.["skills.ignoredSkills"]),
+		"task.disabledAgents": strings(isMap(config?.task) ? config.task.disabledAgents : undefined, base?.["task.disabledAgents"]),
+	};
+}
+
 function localConsent(stateDir: string): string[] {
 	try {
 		const file = path.join(stateDir, "kit-consent.json");
@@ -233,12 +250,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		});
 	}
 	if (capped || budget.left === 0) notices.push({ message: "Static scan reached its item or folder limit" });
-	const strings = (value: unknown) => array(value).filter((entry): entry is string => typeof entry === "string");
-	const baseline = {
-		disabledExtensions: strings(config?.disabledExtensions),
-		"skills.ignoredSkills": strings(isMap(config?.skills) ? config.skills.ignoredSkills : undefined),
-		"task.disabledAgents": strings(isMap(config?.task) ? config.task.disabledAgents : undefined),
-	};
+	const baseline = itemSettings(config);
 	return { version: KIT_VERSION, home, agentDir, policyFile, policy, bundles, items: options.items ?? items, notices, baseline };
 }
 
@@ -258,15 +270,16 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 }
 
 /** A draft may supply changed policy and item overlays without writing either. */
-export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[]) {
+export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[], resolved?: ItemSettings) {
+	const baseline = resolved ?? itemSettings(profileConfig(path.join(project, ".omp"), []), kit.baseline);
 	const plan = kitPlan(kit.policy, kit.home, project, {
 		read: id => id === "extensions" || id === "skills.customDirectories" ? { kind: "array", value: [] }
-			: Object.hasOwn(kit.baseline, id) ? { kind: "array", value: kit.baseline[id as keyof KitScan["baseline"]] } : undefined,
+			: Object.hasOwn(baseline, id) ? { kind: "array", value: baseline[id as keyof ItemSettings] } : undefined,
 		refuse: () => null,
 	}, remotes, plannedDirs);
 	const bundles = new Set(plan.bundles);
 	const visible = new Set(kit.bundles.filter(b => b.kind !== "shelf" && b.kind !== "sphere").map(b => b.path));
-	const setting = (id: keyof KitScan["baseline"]) => (plan.writes.find(w => w.id === id)?.value as string[] | undefined) ?? kit.baseline[id];
+	const setting = (id: keyof ItemSettings) => (plan.writes.find(w => w.id === id)?.value as string[] | undefined) ?? baseline[id];
 	return { plan, filters: { disabled: setting("disabledExtensions"), ignoredSkills: setting("skills.ignoredSkills"), disabledAgents: setting("task.disabledAgents") },
 		items: kit.items.filter(item => !item.bundle || visible.has(item.bundle) || bundles.has(canonicalPath(item.bundle))) };
 }

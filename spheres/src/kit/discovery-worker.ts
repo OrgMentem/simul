@@ -30,7 +30,12 @@ export interface WorkerResult {
 const [mode, dir, agentDir, ...args] = process.argv.slice(2);
 const sdk = (name = "") => import(Bun.resolveSync(`@oh-my-pi/pi-coding-agent${name && `/${name}`}`, dir));
 
-if (mode === "provider") {
+if (mode === "settings") {
+	const [{ Settings }, { lookup }] = await Promise.all([sdk("config/settings"), sdk("config/registry")]);
+	const settings = await Settings.loadReadOnly({ cwd: args[0], agentDir });
+	const ids = ["disabledExtensions", "skills.ignoredSkills", "task.disabledAgents"];
+	process.stdout.write(JSON.stringify(Object.fromEntries(ids.map(id => [id, lookup(id)?.get(settings) ?? []]))));
+} else if (mode === "provider") {
 	const [file, project] = args;
 	const { bindPreparedExtensions } = await sdk("extensibility/extensions/loader");
 	// The regular loader rewrites extension imports into a persistent cache; this worker has no writes.

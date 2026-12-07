@@ -142,7 +142,7 @@ These commands print JSON. Run `simul kit --help` for the request fields.
 | --- | --- |
 | `simul kit rule-support` | Checks the installed omp profiles without starting omp. Lists the profiles that need an update and reports when the host keeps the compatible policy. |
 | `simul kit plan REQUEST.json` | Previews the list change, the affected spheres and the item paths. Use `-` to read the request from standard input. |
-| `simul kit apply PLAN_ID --yes` | Applies the preview after it checks the file, the owner and rule support again. |
+| `simul kit apply PLAN_ID EFFECT_HASH --yes` | Applies the approved preview. Use the `id` and `effect` from `plan`. If the effect changes, review the new draft. |
 | `simul kit undo PLAN_ID --yes` | Reverses the list edit without replacing unrelated changes. |
 
 Set `op` to `deny`, `lift`, `other-list` or `new-list`. Give the item

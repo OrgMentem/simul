@@ -8,7 +8,7 @@ import { isMap, readSpheresFile } from "../../spheres-file";
 import { checkpoint, journalPath, load, save, withJournal, withPolicyLease, type Journal } from "../journal";
 import { CopyListEdit, requireRuleSupport } from "../deny";
 import { ruleProfileSupport, selectRulePolicy } from "../deny-policy";
-import { authorize, changeConsent, localState, undoConsent, type LocalState } from "../owners/index";
+import { authorize, changeConsent, ConsentRequired, localState, undoConsent, type LocalState } from "../owners/index";
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { equal, evidence, exists, hash, KitRefusal, matches, readBytes, readText, real, refuse, stat, sync, under } from "./disk";
@@ -27,11 +27,18 @@ function viewResult(result: unknown): unknown {
 }
 
 function show(journal: Journal) {
-	const { id, op, steps, before, after, warnings, reach } = journal.plan;
-	return { version: KIT_PROTOCOL, id, op, phase: journal.phase, before, after, warnings, reach, undo: journal.undo ?? null, parent: journal.parent,
+	const { id, op, steps, before, after, warnings, reach, selection, destination } = journal.plan;
+	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, undo: journal.undo ?? null, parent: journal.parent,
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
 			...ownerCommand(step) })) };
 }
+
+class ChangedDraft extends KitRefusal {
+	constructor(readonly replacement?: Journal, reason?: string) {
+		super(reason ? `The draft changed: review it again. ${reason}` : "The draft changed: review it again", ["Review draft"]);
+	}
+}
+
 function ownerCommand(step: Step) {
 	if (step.type === "deploy" || step.type === "chez-add" || step.type === "chez-forget") {
 		return { command: [step.config.binary, ...(step.type === "deploy" ? applyArgs(step.target) : step.type === "chez-add" ? addArgs(step.target) : forgetArgs(step.target))] };
@@ -206,6 +213,7 @@ function print(result: unknown) { console.log(JSON.stringify(result)); }
 export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>): number {
 	const [command, ...flags] = args;
 	let active: string | undefined;
+	let operation: Journal | undefined;
 	try {
 		if (command === "--version") { print({ version: KIT_PROTOCOL }); return 0; }
 		const rest = flags.filter(flag => flag !== "--json" && flag !== "--yes" && flag !== "--view");
@@ -248,7 +256,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		}
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
-				usage: ["plan REQUEST.json|-", "apply PLAN_ID --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
+				usage: ["plan REQUEST.json|-", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID --yes", "recover PLAN_ID [finish|put-back|keep] --yes",
 					"rule-support", "consent grant REQUEST.json|- --yes", "consent revoke PATH --yes"],
 				requests: {
 					"move|file-in|replace": ["path", "destination", "name (for a file with multiple items)"],
@@ -275,6 +283,22 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			return support.supported ? 0 : 1;
 		}
 		const result = withJournal(ctx, fd => {
+			const record = (request: Request, id = randomUUID(), createdAt = Date.now()) => {
+				const scan = scanKit({ chezmoi: false });
+				let plan;
+				try { plan = buildPlan(ctx, request, scan, scanKit, project, id, createdAt); }
+				catch (error) {
+					if (!(error instanceof ConsentRequired)) throw error;
+					const roots = scan.bundles.filter(bundle => under(error.file, bundle.path) && stat(bundle.path)?.isDirectory());
+					roots.sort((a, b) => b.path.length - a.path.length);
+					const folder = roots[0]?.path ?? path.dirname(error.file);
+					throw new ConsentRequired(error.file, stat(folder)?.isDirectory() ? folder : undefined);
+				}
+				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt,
+					phase: "planned", cursor: 0, inverse: [], request };
+				save(journalPath(ctx, plan.id), journal);
+				return journal;
+			};
 			if (command === "consent") {
 				if (!yes || !["grant", "revoke", "undo"].includes(arg)) refuse("Confirm consent grant|revoke|undo with --yes");
 				if (arg === "undo") return { version: KIT_PROTOCOL, ...undoConsent(ctx, choice, save) };
@@ -288,15 +312,11 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					!["move", "remove", "file-in", "delete"].includes(raw.op) ||
 					raw.items.some(item => !isMap(item) || typeof item.path !== "string" || typeof item.name !== "string" || typeof item.kind !== "string")))
 					refuse("Pick two to twenty-four items for a batch move, filing, removal or deletion");
-				const plan = buildPlan(ctx, raw as Request, scanKit({ chezmoi: false }), scanKit, project);
-				const rename = raw.op === "edit" && isMap(raw.fields) && Object.hasOwn(raw.fields, "name") && raw.fields.name !== raw.name;
-				const request = rename || ["move", "file-in", "replace", "remove"].includes(raw.op) ? raw as Request : undefined;
-				const journal: Journal = { version: 1, host: ctx.host, plan, phase: "planned", cursor: 0, inverse: [], request };
-				save(journalPath(ctx, plan.id), journal);
-				return show(journal);
+				return show(record(raw as Request));
 			}
-			if (!["apply", "undo", "recover"].includes(command) || !arg || rest.length > (command === "recover" ? 2 : 1)) refuse("Use kit plan, apply, undo or recover; see kit --help");
+			if (!["apply", "undo", "recover"].includes(command) || !arg || rest.length > (command === "undo" ? 1 : 2)) refuse("Use kit plan, apply, undo or recover; see kit --help");
 			const j = load(ctx, arg);
+			operation = j;
 			active = arg;
 			if (command === "recover" && !yes) {
 				const actions = j.phase !== "pending" ? [] : j.undo ? ["finish Undo"] : ["finish", "keep"];
@@ -306,18 +326,19 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			}
 			if (!yes) refuse(`Review operation ${arg}, then confirm with --yes`);
 			if (command === "apply") {
+				if (!j.effect || choice !== j.effect) refuse("Approve the plan ID and effect hash shown by kit plan");
 				if (j.phase === "done" || j.phase === "undone") return show(j);
+				if (j.phase === "planned" && hash(JSON.stringify(j.plan)) !== j.effect) throw new ChangedDraft();
 				if (j.phase !== "planned") refuse(`Operation ${arg} is ${j.phase}; use kit recover`);
 				return execute(ctx, j, fd, () => {
-					if (!j.request) return;
+					if (!j.request) throw new ChangedDraft();
 					let fresh;
-					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project); }
+					try { fresh = buildPlan(ctx, j.request, scanKit({ chezmoi: false }), scanKit, project, j.plan.id, j.createdAt); }
 					catch (error) {
 						if (!(error instanceof KitRefusal)) throw error;
-						refuse(`The disk does not match the approved draft: ${error.message}`, "Review new reach");
+						throw new ChangedDraft(undefined, error.message);
 					}
-					if (!equal(fresh.before, j.plan.before) || !equal(fresh.after, j.plan.after))
-						refuse("Reach changed since this draft. Review the new reach before applying.", "Review new reach");
+					if (hash(JSON.stringify(fresh)) !== j.effect) throw new ChangedDraft(record(j.request));
 				});
 			}
 			if (command === "undo") {
@@ -378,7 +399,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		return 0;
 	} catch (error) {
 		print({ version: KIT_PROTOCOL, id: active ?? null, refused: error instanceof Error ? error.message : String(error),
-			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined });
+			actions: error instanceof KitRefusal ? error.actions : [], manualEdit: error instanceof CopyListEdit ? error.manualEdit : undefined,
+			phase: operation?.phase, consentTarget: error instanceof ConsentRequired ? error.folder : undefined,
+			draft: error instanceof ChangedDraft && error.replacement ? flags.includes("--view") ? viewResult(show(error.replacement)) : show(error.replacement) : undefined });
 		return 1;
 	}
 }

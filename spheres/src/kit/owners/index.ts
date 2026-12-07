@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { files } from "../../paths";
-import { absolute, equal, exists, plainPath, readText, real, refuse, stat, under } from "../engine/disk";
+import { absolute, equal, exists, KitRefusal, plainPath, readText, real, refuse, stat, under } from "../engine/disk";
 import { gitOwner } from "./git";
 import { managed, plainEntry, sourceDestination, type ChezmoiConfig } from "./chezmoi";
 import { stowBinding, type StowConfig } from "./stow";
@@ -16,6 +16,11 @@ export type Owner = { kind: "kit" | "shelf" | "learned" | "policy" | "plain"; ba
 	| { kind: "chezmoi"; base: string; physical: string; enrollment: Enrollment & { kind: "chezmoi" } }
 	| { kind: "stow"; base: string; physical: string; enrollment: Enrollment & { kind: "stow" } };
 export interface LocalState { config: string; policy: string; kit: string; shelf: string; learned: string; global: string; dir: string; consent: string; host: string }
+export class ConsentRequired extends KitRefusal {
+	constructor(readonly file: string, readonly folder?: string) {
+		super(`No local consent to change ${file}`, ["Grant consent to the exact item folder", "Open in editor"]);
+	}
+}
 interface Anchor { path: string; dev: string; ino: string }
 interface Grant { enrollment: Enrollment; anchors: Anchor[]; receipt?: string }
 interface ConsentReceipt { target: string; before?: Grant }
@@ -152,7 +157,7 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	if (use === "learned") return { kind: "learned", base: ctx.learned, physical: file };
 	if (under(file, ctx.shelf)) return { kind: "shelf", base: ctx.shelf, physical: file };
 	if (under(file, path.join(ctx.kit, "bundles")) && stat(ctx.kit)?.isDirectory()) return { kind: "kit", base: ctx.kit, physical: file };
-	if (enrolled?.kind !== "plain") refuse(`No local consent to change ${file}`, "Grant consent to the exact item folder", "Open in editor");
+	if (enrolled?.kind !== "plain") throw new ConsentRequired(file);
 	// An installed but unenrolled source can contain executable ignore rules. Do not query it implicitly.
 	const home = real(os.homedir()), data = process.env.XDG_DATA_HOME || path.join(home, ".local", "share");
 	if (enrolled.config) unmanaged(enrolled.config, file);

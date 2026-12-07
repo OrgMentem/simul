@@ -140,15 +140,18 @@ check("Move plans the selected source and destination before it can apply",
 	requests[1].argv[6] == "plan" and inputs.request.path == firstScan.items[1].path and inputs.request.destination == "/home/beta/.agents")
 Kit.act(writer, "kit-w-apply")
 check("Apply cannot run before the plan returns", #requests == 1)
-finish({ version = 1, id = "move-plan", phase = "planned" })
+finish({ version = 1, id = "move-plan", effect = "approved", phase = "planned" })
 Kit.key(writer, { name = "enter" }, { act = "kit-cursor-open" })
 Kit.act(writer, "kit-w-apply", "stale-plan")
 check("Return and a delayed click do not approve the displayed draft", #requests == 0)
 table.remove(timers, 1).callback()
 check("the open page timer runs only the lightweight scan", requests[1].argv[6] == "scan" and requests[1].argv[7] == "--refresh")
-Kit.act(writer, "kit-w-apply", "move-plan")
-check("Apply saves the exact journal ID before it starts",
-	requests[2].argv[#requests[2].argv - 1] == "move-plan" and saved.recover_id == "move-plan")
+Kit.act(writer, "kit-w-apply", "move-plan:wrong")
+check("Apply ignores an incorrect effect hash", #requests == 1)
+Kit.act(writer, "kit-w-apply", "move-plan:approved")
+check("Apply saves the exact journal ID and sends the approved hash",
+	requests[2].argv[#requests[2].argv - 2] == "move-plan" and requests[2].argv[#requests[2].argv - 1] == "approved"
+		and saved.recover_id == "move-plan")
 local stale = scan(8)
 stale.fingerprint = "stale"
 finish(stale)
@@ -190,10 +193,10 @@ Kit.open(reloaded)
 finish(before)
 Kit.act(reloaded, "kit-w-row-edit", reloaded.stamp .. ":1")
 finish({ version = 1, fields = { { key = "description", value = "before", present = true } } })
-local edit = reloaded.write_sheet
+local edit = reloaded.write.form
 edit.buffers.description.text = "new text"
 Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
-check("a matrix click cannot discard an open inline edit", reloaded.write_sheet == edit and edit.buffers.description.text == "new text")
+check("a matrix click cannot discard an open inline edit", reloaded.write.form == edit and edit.buffers.description.text == "new text")
 Kit.leave(reloaded)
 Kit.open(reloaded)
 local returnScan = scan(10)
@@ -201,11 +204,12 @@ returnScan.fingerprint, returnScan.policyFile = "new", "/home/spheres.json"
 returnScan.items[5].discovered = true
 finish(returnScan)
 check("returning to Kit restores the edited item and its unsaved text",
-	reloaded.selected == edit.item and reloaded.write_sheet == edit and edit.buffers.description.text == "new text")
+	reloaded.selected == edit.item and reloaded.write.form == edit and edit.buffers.description.text == "new text")
 Kit.act(reloaded, "kit-w-close")
+Kit.act(reloaded, "kit-w-discard")
 Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
 Kit.act(reloaded, "kit-w-lift")
-check("a restricted glob does not plan an exact lift", reloaded.write_sheet.limits ~= nil and #requests == 0)
+check("a restricted glob does not plan an exact lift", reloaded.write.form.limits ~= nil and #requests == 0)
 Kit.act(reloaded, "kit-w-close")
 table.remove(timers, 1).callback()
 local light = scan(11)
@@ -247,9 +251,9 @@ Kit.act(reloaded, "kit-w-cell-row", reloaded.stamp .. ":1:1")
 Kit.act(reloaded, "kit-w-lift")
 Kit.act(reloaded, "kit-w-edit-limits")
 check("a deny glob opens the policy file instead of planning an exact lift",
-	policy_editor == "/home/spheres.json" and #requests == 0 and reloaded.write_sheet.limits:find("every skill that matches", 1, true))
+	policy_editor == "/home/spheres.json" and #requests == 0 and reloaded.write.form.limits:find("every skill that matches", 1, true))
 Kit.act(reloaded, "kit-w-new-list")
-reloaded.write_sheet.buffers.name.text = "Publish later"
+reloaded.write.form.buffers.name.text = "Publish later"
 Kit.act(reloaded, "kit-w-restricted")
 Kit.leave(reloaded)
 Kit.open(reloaded)
@@ -260,24 +264,66 @@ check("New list keeps its name, restriction, and target on return",
 		and inputs.request.spheres[1] == "alpha" and inputs.request.name == "publish-manual")
 finish({ version = 1, id = "new-list", phase = "planned" })
 Kit.act(reloaded, "kit-w-clear")
+Kit.act(reloaded, "kit-w-close")
+Kit.act(reloaded, "kit-w-discard")
 Kit.act(reloaded, "kit-w-new-bundle")
-reloaded.write_sheet.buffers.name.text = "Demos"
-reloaded.write_sheet.buffers.path.text = "~/demos"
+reloaded.write.form.buffers.name.text = "Demos"
+reloaded.write.form.buffers.path.text = "~/demos"
 Kit.act(reloaded, "kit-w-sphere", "alpha")
 Kit.leave(reloaded)
 Kit.open(reloaded)
 finish(pattern_scan())
 check("New bundle keeps its name, path, and sphere on return",
-	reloaded.write_sheet.buffers.name.text == "Demos" and reloaded.write_sheet.buffers.path.text == "~/demos"
-		and reloaded.write_sheet.spheres.alpha)
+	reloaded.write.form.buffers.name.text == "Demos" and reloaded.write.form.buffers.path.text == "~/demos"
+		and reloaded.write.form.spheres.alpha)
 Kit.act(reloaded, "kit-w-close")
+Kit.act(reloaded, "kit-w-discard")
 Kit.act(reloaded, "kit-w-row-edit", reloaded.stamp .. ":2")
 finish({ version = 1, fields = {
 	{ key = "description", value = "Before", present = true },
 	{ key = "condition", value = { "^start", "" }, present = true },
 } })
-reloaded.write_sheet.buffers.description.text = "After"
+reloaded.write.form.buffers.description.text = "After"
 Kit.act(reloaded, "kit-w-review")
 check("a description-only plan does not drop an untouched empty condition",
 	inputs.request.fields.description == "After" and inputs.request.fields.condition == nil
 		and inputs.request.expectedPresent.condition == nil)
+finish({ version = 1, refused = "No local consent to change rule", consentTarget = "/home/alpha/.agents" })
+Kit.act(reloaded, "kit-w-consent", "/home/alpha/.agents")
+local record = Kit.save(reloaded)
+Kit.leave(reloaded)
+local returned = Kit.init({}, api, record, { render = function() end, focus = function() end })
+Kit.open(returned)
+local prior = pattern_scan()
+prior.fingerprint = "remote-old"
+prior.columns[1].checked, prior.columns[1].estimated, prior.columns[1].remoteDependent = false, true, true
+prior.columns[1].bundles = { "/home/beta/.agents" }
+finish(prior)
+Kit.act(returned, "kit-w-close")
+check("declining consent after reload restores the pending description",
+	returned.write.form.kind == "edit" and returned.write.form.buffers.description.text == "After")
+Kit.act(returned, "kit-w-close")
+check("Cancel keeps the text without keeping an approved plan", returned.write.parked.buffers.description.text == "After" and not returned.write.plan)
+Kit.act(returned, "kit-w-resume")
+Kit.act(returned, "kit-w-review")
+local approval = { version = 1, id = "old", effect = "old-hash", phase = "planned" }
+finish(approval)
+for i, timer in timers do
+	if timer.delay == 10000 then table.remove(timers, i).callback(); break end
+end
+local refreshing = pattern_scan()
+refreshing.sdk, refreshing.fingerprint = nil, "remote-new"
+refreshing.columns[1].checked, refreshing.columns[1].estimated, refreshing.columns[1].remoteDependent = false, false, true
+refreshing.columns[1].cells, refreshing.columns[1].bundles = {}, {}
+finish(refreshing)
+check("the timer keeps known remote reach and the approved effect",
+	returned.model.columns[1].estimated and returned.model.columns[1].stale
+		and returned.model.columns[1].bundles[1] == "/home/beta/.agents"
+		and returned.write.plan == approval and returned.write.stale)
+Kit.act(returned, "kit-w-apply", "old:old-hash")
+finish({ version = 1, refused = "The draft changed: review it again", actions = { "Review draft" },
+	draft = { version = 1, id = "new", effect = "new-hash", phase = "planned" } })
+finish(pattern_scan())
+Kit.act(returned, "kit-w-apply", "old:old-hash")
+check("Apply shows but does not approve the CLI replacement draft",
+	returned.write.plan.id == "new" and #requests == 0 and not returned.recover_id)

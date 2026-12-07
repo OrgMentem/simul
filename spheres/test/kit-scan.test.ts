@@ -220,6 +220,25 @@ test("the lightweight estimate marks a regular deny pattern and an exact deny se
 	expect(cells.filter(([name, cell]) => name === "kit-clash" && cell?.policyClose?.member === "skill:kit-clash")).not.toHaveLength(0);
 });
 
+
+test("full reach reads Git remotes but refresh does not replace that estimate", () => {
+	const f = fixture("estimate-remote");
+	const remoteBundle = f.p("remote-items");
+	skill(remoteBundle, "remote-skill", "From a remotely matched sphere.");
+	const spheres = [...f.raw.spheres, { name: "remote-match", bundles: [remoteBundle], auto_adds: [{ kind: "remote", value: "example.com/team/project" }] }];
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw, spheres }));
+	expect(Bun.spawnSync(["git", "-C", f.projects, "remote", "add", "origin", "https://example.com/team/project.git"]).exitCode).toBe(0);
+	const cli = path.join(repo, "bin", "simul");
+	const scan = (mode: string) => {
+		const result = Bun.spawnSync([process.execPath, cli, "kit", "scan", "--json", mode], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"), PATH: "/usr/bin:/bin",
+		} });
+		expect(result.exitCode).toBe(0);
+		return JSON.parse(result.stdout.toString()).columns.find(c => c.name === "alpha");
+	};
+	expect(scan("--reach")).toMatchObject({ estimated: true, remoteDependent: true, bundles: expect.arrayContaining([remoteBundle]) });
+	expect(scan("--refresh")).toMatchObject({ estimated: false, remoteDependent: true, cells: {} });
+});
 test.if(Boolean(version))("a mismatched SDK returns unchecked cells, without fetching", async () => {
 	const f = fixture("mismatch");
 	const fake = f.p("fake-sdk");

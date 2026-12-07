@@ -302,3 +302,4 @@
 .kit-write-choice:not(.sf-act) { opacity: .58; }
 .kit-root.is-editing > .kit-matrix { pointer-events: none; }
 .kit-sphere-text.is-draft { white-space: normal; line-height: 1.2; }
+.kit-consent-path { white-space: normal; overflow-wrap: anywhere; }

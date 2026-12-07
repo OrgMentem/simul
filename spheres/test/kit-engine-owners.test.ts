@@ -25,7 +25,7 @@ test.skipIf(!chez)("chezmoi checks last-write state, edits only the owner source
 		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target, source: owner, config });
 		const request = { op: "edit", path: file, fields: { description: "Kit value" } };
 		const p = f.plan(request);
-		expect(f.cli(["apply", p.id, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		expect(f.cli(["apply", p.id, p.effect, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
 		expect(read(source)).toContain("Kit value");
 		expect(read(file)).not.toContain("Kit value");
 		f.ok(["recover", p.id, "--yes"]);
@@ -57,7 +57,7 @@ test.skipIf(!chez)("chezmoi moves a managed tree and Undo restores its owner man
 			f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target, source: path.join(src, name), config });
 		const p = f.plan({ op: "move", path: target, destination: toBundle });
 		const add = p.steps.findIndex(s => s.type === "chez-add");
-		expect(f.cli(["apply", p.id, "--yes"], undefined, `effect:${add}`).crash).toBe("SIGKILL");
+		expect(f.cli(["apply", p.id, p.effect, "--yes"], undefined, `effect:${add}`).crash).toBe("SIGKILL");
 		f.ok(["recover", p.id, "--yes"]);
 		expect(fs.existsSync(source)).toBe(false);
 		expect(read(source.replace("/a/", "/b/"))).toContain("name: item");
@@ -271,7 +271,7 @@ test.skipIf(!stow)("Replace in a split Stow folder publishes only the approved l
 		const stale = f.plan(request);
 		const unrelated = write(path.join(owner, "unapproved.txt"), "not part of Replace");
 		f.refuse(["plan", "-"], /outside the approved links.*unapproved/, request);
-		f.refuse(["apply", stale.id, "--yes"], /outside the approved links.*unapproved/);
+		f.refuse(["apply", stale.id, stale.effect, "--yes"], /outside the approved links.*unapproved/);
 		expect(read(path.join(liveDir, "SKILL.md"))).toContain("Owned original");
 		expect(read(replacement)).toContain("Shelf replacement");
 		expect(fs.existsSync(path.join(dest, "unapproved.txt"))).toBe(false);
@@ -279,7 +279,7 @@ test.skipIf(!stow)("Replace in a split Stow folder publishes only the approved l
 
 		const interrupted = f.plan(request);
 		const check = interrupted.steps.findIndex(step => step.type === "stow-check");
-		expect(f.cli(["apply", interrupted.id, "--yes"], undefined, `intent:${check}`).crash).toBe("SIGKILL");
+		expect(f.cli(["apply", interrupted.id, interrupted.effect, "--yes"], undefined, `intent:${check}`).crash).toBe("SIGKILL");
 		write(unrelated, "changed after preflight");
 		f.refuse(["recover", interrupted.id, "finish", "--yes"], /outside the approved links.*unapproved/);
 		expect(fs.existsSync(path.join(liveDir, "new.txt"))).toBe(false);

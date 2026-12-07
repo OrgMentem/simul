@@ -171,7 +171,7 @@ local function cell_node(st, item, col)
 	local label = if cell.tone == "open" then "On" elseif cell.tone == "absent" then "Off"
 		elseif cell.label == "Varies by project" then "Varies" else cell.label
 	local action = if Write.can_deny(item) then "kit-w-cell-row=" .. st.stamp .. ":" .. item.index .. ":" .. col.index else nil
-	local staged = Writes.deny_mark(st, item, col, cell.tone)
+	local staged = Writes.deny_mark(st, item, col)
 	return U.el(if action then "button" else "span", { key = "c" .. col.index,
 		class = "kit-cell is-" .. cell.tone .. (if current then " is-current" else "") .. (if st.only and current then " is-on" else "")
 			.. (if staged then " is-draft" else ""),
@@ -355,7 +355,7 @@ function V.body(st, status, cx)
 	end
 	local panel = if st.model and st.wide then (if st.selected then item_detail(st, true) else sphere_inspector(st)) else nil
 	local box = U.div("kit-root" .. (if st.by_kind then " is-by-kind" else " is-by-bundle") .. (if st.review then " is-review" else "")
-		.. (if st.write_sheet then " is-editing" else ""),
+		.. (if st.write.form then " is-editing" else ""),
 		nodes(U.div("kit-matrix", children, "matrix"), panel), "kit")
 	if st.display or st.tip then box.p.actions = { click = "kit-outside" } end
 	return box
@@ -407,7 +407,7 @@ item_detail = function(st, wide, cx)
 		end
 	end
 	table.insert(children, U.div("kit-reach-chips", chips, "chips"))
-	local editing = st.write_sheet and st.write_sheet.kind == "edit" and st.write_sheet.item == item.key
+	local editing = st.write.form and st.write.form.kind == "edit" and st.write.form.item == item.key
 	local form, edits
 	if editing then
 		form, edits = Writes.sheet(st, cx, button, overlay, textfield, true)
@@ -456,7 +456,7 @@ end
 
 function V.sheet(st, cx)
 	if not st.model then return nil end
-	if st.write_sheet and not (st.write_sheet.kind == "edit" and st.selected == st.write_sheet.item) then
+	if st.write.form and not (st.write.form.kind == "edit" and st.selected == st.write.form.item) then
 		return Writes.sheet(st, cx, button, overlay, textfield)
 	end
 	if st.download then

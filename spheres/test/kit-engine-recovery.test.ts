@@ -29,7 +29,7 @@ for (const op of ["edit", "rename", "remove", "delete", "replace", "file-in", "m
 				}
 				const p = f.plan(request);
 				if (index >= p.steps.length) break;
-				expect(f.cli(["apply", p.id, "--yes"], undefined, `effect:${index}`).crash).toBe("SIGKILL");
+				expect(f.cli(["apply", p.id, p.effect, "--yes"], undefined, `effect:${index}`).crash).toBe("SIGKILL");
 				expect(f.ok(["recover", p.id, "--yes"]).phase).toBe("done");
 				f.compareDraft(p);
 				const u = f.undo(p);
@@ -47,7 +47,7 @@ test("A save between field staging and publish does not overwrite either writer"
 		try {
 			f.grant(f.a);
 			const file = skill(f.a, "item"), p = f.plan({ op: "edit", path: file, fields: { description: "Kit text" } });
-			expect(f.cli(["apply", p.id, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+			expect(f.cli(["apply", p.id, p.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
 			fs.renameSync(write(`${file}.editor`, read(file).replace(new RegExp(`^${key}:.*$`, "m"), `${key}: Other text`)), file);
 			if (key === "other") {
 				f.ok(["recover", p.id, "--yes"]);
@@ -75,7 +75,7 @@ test.skipIf(!volume)("cross-volume copy, publish and source retirement recover a
 			fs.chmodSync(asset, 0o640);
 			const p = f.plan({ op: "move", path: file, destination: dest });
 			expect(p.steps.map(step => step.type)).toEqual(["copy", "publish", "retire"]);
-			expect(f.cli(["apply", p.id, "--yes"], undefined, `effect:${index}`).crash).toBe("SIGKILL");
+			expect(f.cli(["apply", p.id, p.effect, "--yes"], undefined, `effect:${index}`).crash).toBe("SIGKILL");
 			f.ok(["recover", p.id, "--yes"]);
 			f.compareDraft(p);
 			expect(read(path.join(dest, "skills/item/asset"))).toBe("other file");

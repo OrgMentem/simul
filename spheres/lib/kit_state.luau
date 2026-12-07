@@ -61,6 +61,8 @@ function Kit.init(ui, api, saved, callbacks)
 		review = saved.review == true, seen = {}, stamp = 0, visit = 0, dirty = true, review_count = 0 }
 	if type(saved.query) == "string" then Edit.set(st.query, string.sub(saved.query, 1, 240)) end
 	st.undo, st.recover_id, st.recover_op = saved.undo, saved.recover_id, saved.recover_op
+	st.write = if type(saved.write) == "table" then saved.write else {}
+	if st.write.plan then st.write.stale = true end
 	st.write_cli = function(cmd, args, input, done)
 		local argv = { cmd, "--json", "--view" }
 		for _, arg in args do table.insert(argv, arg) end
@@ -79,14 +81,14 @@ function Kit.save(st)
 	local col = st.model and st.model.columns[st.column]
 	return { sphere = col and col.name or st.column_name, only = st.only, by_kind = st.by_kind,
 		hide_shelf = st.hide_shelf, item = st.selected or st.restoring, cursor = st.cursor_key, review = st.review, query = st.query.text,
-		undo = st.undo, recover_id = st.recover_id, recover_op = st.recover_op }
+		undo = st.undo, recover_id = st.recover_id, recover_op = st.recover_op, write = st.write }
 end
 
 local function merge_refresh(st, data)
 	local old = st.model
 	local measured = {}
 	for _, col in old.columns do
-		if col.checked and not col.estimated then measured[col.name] = col end
+		if col.checked and (not col.estimated or col.remoteDependent) then measured[col.name] = col end
 	end
 	local function owner(current, previous)
 		if previous and current and (current.kind == "unknown" or current.kind == "unmanaged")
@@ -116,10 +118,11 @@ local function merge_refresh(st, data)
 	end
 	for _, col in data.columns do
 		local previous = measured[col.name]
-		if not previous then continue end
-		col.checked, col.estimated, col.stale = true, nil, true
+		if not previous or previous.project ~= col.project then continue end
+		col.checked, col.estimated, col.stale = not previous.estimated, previous.estimated, true
+		col.remoteDependent = col.remoteDependent or previous.remoteDependent
 		col.bundles, col.cells = previous.bundles, {}
-		col.reason = "Reach may have changed. Check with omp."
+		col.reason = if col.estimated then "Project reach may have changed. Check reach again." else "Reach may have changed. Check with omp."
 		data.reachStale = true
 		for id, raw_cell in previous.raw_cells do
 			local item = old.items[tonumber(id)]
@@ -135,7 +138,7 @@ local function receive(st, data)
 	st.error = nil
 	for i, col in st.model.columns do if col.name == st.column_name then st.column = i; break end end
 	st.column = math.clamp(st.column, 1, math.max(1, #st.model.columns))
-	local edit = st.write_sheet
+	local edit = st.write.form
 	local key = if edit and edit.kind == "edit" then edit.item else st.selected or st.restoring
 	st.selected = if key and st.model.by_key[key] then key else nil
 	local restoring = st.restoring
@@ -174,6 +177,7 @@ local function scan(st, light)
 			if not light or (st.model and data.fingerprint ~= st.fingerprint) then
 				data.sdk = data.sdk or st.model.sdk
 				if light then merge_refresh(st, data) end
+				if light and st.write.plan then st.write.stale = true end
 				receive(st, data)
 			end
 		else
@@ -218,7 +222,6 @@ function Kit.leave(st)
 	st.active, st.display, st.tip, st.find, st.project_focus = nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.download = nil, nil, nil, nil
 	st.write_focus = nil
-	if not st.write_busy and not Write.has_input(st.write_sheet) then st.write_sheet = nil end
 end
 
 function Kit.folded(st, source)
@@ -391,7 +394,7 @@ function Kit.act(st, act, value)
 		end
 		return Write.act(st, act, value)
 	end
-	if st.write_sheet then return true end
+	if st.write.form then return true end
 	if st.selected and not st.wide and act ~= "kit-close" and act ~= "kit-seen" and act ~= "kit-open" and act ~= "kit-source"
 		and act ~= "kit-copy-command" and act ~= "kit-ask" and act ~= "kit-check" then return true end
 	if act ~= "kit-info" and act ~= "kit-notices" then st.tip = nil end
@@ -506,7 +509,7 @@ function Kit.key(st, key, bound)
 	if not st or not st.active or type(key) ~= "table" then return false end
 	local name = key.name
 	local plain = not key.alt and not key.meta and not key.ctrl
-	if st.model and (st.write_sheet or not (st.find or st.project_focus or st.download or st.display or st.tip)) then
+	if st.model and (st.write.form or not (st.find or st.project_focus or st.download or st.display or st.tip)) then
 		local item = Write.item(st, st.cursor_key or st.selected)
 		if Write.key(st, key, item) then return true end
 	end

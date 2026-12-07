@@ -3,10 +3,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../../anchors";
-import { parseSpheresFile, NAME_RE, splitItem, sphereFolders, type SpheresFile, type Raw } from "../../spheres-file";
+import { parseSpheresFile, NAME_RE, splitItem, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
 import { skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
-import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRuleSupport, type DenyRequest, type ListReach } from "../deny";
+import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
 import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
@@ -107,13 +107,20 @@ function targets(policy: SpheresFile, approved?: string[]) {
 }
 
 class Planner {
-	readonly builder = new StepBuilder();
+	readonly builder: StepBuilder;
+	private allocation = 0;
+	readonly reserve = () => `${this.id}-${++this.allocation}`;
 	readonly access: Access[] = [];
 	readonly warnings = new Set<string>();
 	readonly preview: Item[];
 	reach?: ListReach;
+	listLift?: boolean;
 	policy: SpheresFile;
-	constructor(readonly ctx: LocalState, readonly scan: Scan) { this.preview = scan.items.slice(); this.policy = scan.policy; }
+	constructor(readonly ctx: LocalState, readonly scan: Scan, readonly id: string) {
+		this.preview = scan.items.slice();
+		this.policy = scan.policy;
+		this.builder = new StepBuilder(this.reserve);
+	}
 	owner(file: string, use: Access["use"] = "item") {
 		const owner = authorize(this.ctx, file, use);
 		if (!this.access.some(x => x.path === file && x.use === use)) this.access.push({ path: file, use, owner });
@@ -182,7 +189,7 @@ class Planner {
 		if (srcChez) {
 			const ownerSource = moveSource(srcChez, from);
 			const manifest = evidence(ownerSource)!;
-			const backup = path.join(this.ctx.dir, `.owner-${randomUUID()}`);
+			const backup = path.join(this.ctx.dir, `.owner-${this.reserve()}`);
 			this.builder.steps.push({ type: "backup", source: ownerSource, target: backup, item: manifest });
 			forget = { type: "chez-forget", config: srcChez, target: from, source: ownerSource, manifest: manifest.digest, targetDigest: item.digest, backup };
 		}
@@ -241,18 +248,52 @@ class Planner {
 	}
 }
 
-function trash(item: Item) {
+function trash(item: Item, suffix: string, timestamp: Date) {
 	const mac = process.platform === "darwin", home = real(os.homedir());
 	const dir = mac ? path.join(home, ".Trash") : path.join(real(process.env.XDG_DATA_HOME || path.join(home, ".local/share")), "Trash");
-	const name = `${path.basename(itemRoot(item))}-${randomUUID()}`;
+	const name = `${path.basename(itemRoot(item))}-${suffix}`;
 	const target = path.join(dir, ...(mac ? [] : ["files"]), name);
 	const info = mac ? null : path.join(dir, "info", `${name}.trashinfo`);
-	const timestamp = new Date();
 	const local = new Date(timestamp.getTime() - timestamp.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
 	return { target, info, text: `[Trash Info]\nPath=${encodeURIComponent(itemRoot(item)).replaceAll("%2F", "/")}\nDeletionDate=${local}\n` };
 }
 
-function planList(p: Planner, req: Request, item: Item) {
+interface ProjectCell {
+	path: string; name: string; kind: Item["kind"]; open: boolean; reason: string; list: string | null;
+}
+interface ProjectReach { path: string; cells: ProjectCell[] }
+
+function projectListReach(reach: ListReach, policy: SpheresFile, before: ProjectReach[], after: ProjectReach[]) {
+	const copies = new Set(reach.copies);
+	const impact = (cells: ProjectCell[]): ListImpact | undefined => {
+		if (!cells.length) return undefined;
+		if (cells.some(cell => cell.open)) return { open: true, reason: "unlisted", list: null };
+		const first = cells[0];
+		if (first.list) return { open: false, reason: first.reason === "deny" ? "deny" : "restricted", list: first.list };
+		return { open: false, reason: first.reason === "disabled in file" ? "file" : "settings", list: null };
+	};
+	const byProject = new Map<string, { before: ProjectCell[]; after: ProjectCell[] }>();
+	reach.projects = before.map((old, i) => {
+		const was = old.cells.filter(cell => copies.has(cell.path) && `${cell.kind}:${cell.name}` === reach.item);
+		const now = after[i].cells.filter(cell => copies.has(cell.path) && `${cell.kind}:${cell.name}` === reach.item);
+		byProject.set(old.path, { before: was, after: now });
+		const open = new Map(now.map(cell => [cell.path, cell.open]));
+		return { path: old.path, cells: was.flatMap(cell => open.has(cell.path) && cell.open !== open.get(cell.path)
+			? [{ path: cell.path, before: cell.open, after: open.get(cell.path)! }] : []) };
+	});
+	if (policy.present) for (const entry of reach.spheres) {
+		const sphere = policy.spheres.find(sphere => sphere.name === entry.sphere);
+		const folder = sphere && projectsFolderOf(sphere);
+		const result = folder && byProject.get(folder);
+		if (result) {
+			entry.before = impact(result.before);
+			entry.after = impact(result.after);
+		}
+	}
+}
+
+function planList<T extends Scan>(p: Planner, req: Request, item: Item,
+	scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>) {
 	if (item.kind === "rule") requireRuleSupport(p.scan.home, p.scan.agentDir);
 	const copies = p.scan.items.filter(other => other.kind === item.kind && other.name === item.name).map(other => other.path).sort();
 	let owner: Owner;
@@ -269,7 +310,11 @@ function planList(p: Planner, req: Request, item: Item) {
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
 		const issue = ruleOverlayProblem(candidate, draft.list);
 		if (issue) refuse(issue);
-		throw new CopyListEdit(error, { target: p.ctx.policy, edits: draft.edits, reach: listReach(p.scan.policy, draftPolicy(candidate, p.scan.home), draft, copies) });
+		const policy = draftPolicy(candidate, p.scan.home), reach = listReach(p.scan.policy, policy, draft, copies);
+		const changed = scanKit({ policy, items: scan.items, chezmoi: false });
+		const folders = targets(policy, req.projects);
+		projectListReach(reach, changed.policy, summarize(scan, folders, project).projects, summarize(changed, folders, project).projects);
+		throw new CopyListEdit(error, { target: p.ctx.policy, edits: draft.edits, reach });
 	}
 	const source = document(readText(owner.physical), "policy");
 	const baseline = parseSpheresFile(source.render(), p.scan.home);
@@ -277,20 +322,20 @@ function planList(p: Planner, req: Request, item: Item) {
 	const draft = listEdits(source.data, policy, req, item);
 	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
 	p.reach = listReach(p.scan.policy, p.policy, draft, copies);
-	p.warnings.add(`List ${draft.list} matches ${p.reach.item} at ${copies.join(", ")}`);
-	for (const { sphere, before, after } of p.reach.spheres) {
-		const name = sphere ?? "Outside spheres";
-		if (!draft.adding && !after.open) p.warnings.add(`${name}: another list still denies ${p.reach.item} (${after.list})`);
-		else if (before.open !== after.open) p.warnings.add(`${name}: ${after.open ? "allows" : "denies"} ${p.reach.item}`);
-	}
+	p.warnings.add(`List ${draft.list} matches ${p.reach.item} in ${copies.length} ${copies.length === 1 ? "file" : "files"}`);
+	p.listLift = !draft.adding;
 }
 
-export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>): Plan {
-	const p = new Planner(ctx, scan), op = request.op;
+export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>,
+	id = randomUUID(), createdAt = Date.now()): Plan {
+	const p = new Planner(ctx, scan, id), op = request.op;
+	const selection: NonNullable<Plan["selection"]> = [];
+	let destinationLabel: string | undefined;
 	let refreshRename: Plan["refreshRename"];
 	if (op === "new-bundle") {
 		const dir = request.destination === undefined && typeof request.name === "string" && NAME_RE.test(request.name)
 			? path.join(ctx.kit, "bundles", request.name) : absolute(request.destination);
+		destinationLabel = dir;
 		const owner = p.owner(dir, "create");
 		if (exists(dir) || exists(owner.physical)) refuse(`The bundle already exists: ${dir}`);
 		if (owner.kind === "chezmoi") {
@@ -326,7 +371,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	} else {
 		const planOne = (request: Request) => {
 			const item = itemAt(scan, request);
-			if (["deny", "lift", "other-list", "new-list"].includes(op)) planList(p, request, item);
+			selection.push({ path: item.path, name: item.name, kind: item.kind });
+			if (["deny", "lift", "other-list", "new-list"].includes(op)) planList(p, request, item, scan, scanKit, project);
 			else {
 				const from = bundleAt(scan, item);
 				const sourcePath = op === "edit" || item.kind === "mcp" ? item.path : itemRoot(item);
@@ -375,7 +421,8 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					p.preview.splice(p.preview.indexOf(item), 1, next);
 					if (from.kind === "global") p.warnings.add("Every agent on this host gets this");
 				} else if (op === "delete") {
-					const t = trash(item);
+					destinationLabel = "Trash";
+					const t = trash(item, p.reserve(), new Date(createdAt));
 					p.warnings.add(`Move ${item.name} to the Trash at ${t.target}`);
 					if (t.info) { p.builder.mkdir(path.dirname(t.info)); p.builder.steps.push({ type: "file", path: t.info, text: t.text, create: true }); }
 					if (item.kind === "mcp") {
@@ -387,6 +434,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 					p.preview.splice(p.preview.indexOf(item), 1);
 				} else if (["move", "remove", "file-in", "replace"].includes(op)) {
 					const dest = op === "remove" ? { path: ctx.shelf, kind: "shelf" } : destination(scan, request.destination);
+					destinationLabel = op === "remove" ? "Shelf" : dest.path;
 					if (dest.path === from.path) refuse("Select a different bundle");
 					const conflict = p.preview.find(other => other.bundle === dest.path && other.kind === item.kind && other.name === item.name);
 					const replace = op === "replace" || op === "file-in" && request.replace === true;
@@ -416,7 +464,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 							}
 						} else if (fromShelf) {
 							const itemIdentity = evidence(src.physical)!;
-							const staged = path.join(path.dirname(shelved), `.kit-replace-${randomUUID()}`);
+							const staged = path.join(path.dirname(shelved), `.kit-replace-${p.reserve()}`);
 							p.builder.move(src.physical, staged, itemIdentity);
 							p.moveFile(itemRoot(conflict), shelved, dst, shelvedOwner, true);
 							p.moveFile(staged, to, src, dst, true, itemIdentity);
@@ -449,6 +497,18 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	if (!p.builder.steps.length) refuse("There is no change to apply");
 	const after = scanKit({ policy: p.policy, items: p.preview, chezmoi: false });
 	const paths = targets(p.policy, request.projects);
-	return { version: 1, id: randomUUID(), op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
-		before: summarize(scan, paths, project), after: summarize(after, paths, project, p.builder.made) };
+	const before = summarize(scan, paths, project), projected = summarize(after, paths, project, p.builder.made);
+	if (p.reach) {
+		projectListReach(p.reach, p.policy, before.projects, projected.projects);
+		for (const { sphere, before: prior, after: next } of p.reach.spheres) {
+			if (!next || !prior) continue;
+			const name = sphere ?? "Outside spheres";
+			if (p.listLift && !next.open) {
+				if (next.list) p.warnings.add(`${name}: another list still denies ${p.reach.item} (${next.list})`);
+				else p.warnings.add(`${name}: ${p.reach.item} stays off ${next.reason === "file" ? "in its source file" : "in omp settings"}`);
+			} else if (prior.open !== next.open) p.warnings.add(`${name}: ${next.open ? "allows" : "denies"} ${p.reach.item}`);
+		}
+	}
+	return { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
+		selection, destination: destinationLabel, before, after: projected };
 }

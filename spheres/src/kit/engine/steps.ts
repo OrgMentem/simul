@@ -14,7 +14,8 @@ import { document, patch, type Edit, type Format } from "./fields";
 
 export interface Access { path: string; use: "item" | "policy" | "learned" | "create"; owner: Owner }
 export interface Plan { version: 1; id: string; op: string; access: Access[]; steps: Step[]; warnings: string[]; before: unknown; after: unknown; reach?: ListReach;
-	refreshRename?: { after: number; through: number } }
+	refreshRename?: { after: number; through: number };
+	selection?: { kind: string; path: string; name: string }[]; destination?: string }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
 export interface PolicyGuard { kind: "list" | "bundle"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean }
 
@@ -290,6 +291,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 export class StepBuilder {
 	readonly steps: Step[] = [];
 	readonly made = new Set<string>();
+	constructor(private readonly reserve: () => string = randomUUID) {}
 	mkdir(dir: string) {
 		if (this.made.has(dir)) return;
 		const info = stat(dir);
@@ -297,14 +299,14 @@ export class StepBuilder {
 		if (info) refuse(`Not a directory: ${dir}`);
 		this.mkdir(path.dirname(dir));
 		this.made.add(dir);
-		this.steps.push({ type: "mkdir", path: dir, stage: path.join(path.dirname(dir), `.kit-${randomUUID()}`) });
+		this.steps.push({ type: "mkdir", path: dir, stage: path.join(path.dirname(dir), `.kit-${this.reserve()}`) });
 	}
 	move(from: string, to: string, item: NodeEvidence) {
 		this.mkdir(path.dirname(to));
 		let parent = path.dirname(to);
 		while (!exists(parent)) parent = path.dirname(parent);
 		if (String(stat(parent)!.dev) === item.dev) { this.steps.push({ type: "move", from, to, item }); return; }
-		const stage = path.join(path.dirname(to), `.kit-${randomUUID()}`), tomb = path.join(path.dirname(from), `.kit-${randomUUID()}`);
+		const stage = path.join(path.dirname(to), `.kit-${this.reserve()}`), tomb = path.join(path.dirname(from), `.kit-${this.reserve()}`);
 		this.steps.push({ type: "copy", from, to, item, stage }, { type: "publish", from, to, item, stage }, { type: "retire", from, to, item, stage, tomb });
 	}
 }

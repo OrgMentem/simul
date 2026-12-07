@@ -96,11 +96,11 @@ test("a clone, a named profile downgrade, and recovery all keep the compatible r
 		const stale = write(f.rel("old/simul-spheres.ts"), "export default () => {};\n");
 		const old = link(named, previous ?? stale);
 		const baseline = read(f.policy);
-		f.refuse(["apply", p.id, "--yes"], /old.*Update the extension/);
+		f.refuse(["apply", p.id, p.effect, "--yes"], /old.*Update the extension/);
 		expect(read(f.policy)).toBe(baseline);
 		fs.unlinkSync(old);
 		const next = link(named);
-		expect(f.cli(["apply", p.id, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		expect(f.cli(["apply", p.id, p.effect, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
 		f.ok(["recover", p.id, "finish", "--yes"]);
 		write(clone.policy, read(f.policy));
 		const fallback = scan(clone);
@@ -149,8 +149,11 @@ test("Undo of a new list preserves a concurrent sibling container edit", () => {
 		raw.lists = { Unrelated: { items: ["skill:untouched"] } };
 		raw.editors = { simul: { mode: "list" }, other: { data: "keep" } };
 		json(f.policy, raw);
-		f.ok(["apply", p.id, "--yes"]);
-		f.undo(p);
+		const changed = f.cli(["apply", p.id, p.effect, "--yes"]);
+		expect(changed.reply?.refused).toBe("The draft changed: review it again");
+		const approved = changed.reply!.draft!;
+		f.apply(approved);
+		f.undo(approved);
 		expect(readPolicy(f)).toEqual(raw);
 	} finally { f.close(); }
 });

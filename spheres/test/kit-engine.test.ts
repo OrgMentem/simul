@@ -15,7 +15,7 @@ test("Apply refuses an old move preview after another sphere attaches the destin
 		const changed = JSON.parse(read(f.policy));
 		changed.spheres[0].bundles.push(f.b);
 		json(f.policy, changed);
-		f.refuse(["apply", approved.id, "--yes"], /Reach changed since this draft/);
+		f.refuse(["apply", approved.id, approved.effect, "--yes"], /The draft changed: review it again/);
 		expect(exists(file)).toBe(true);
 		expect(exists(target)).toBe(false);
 		f.apply(f.plan(request));
@@ -37,7 +37,7 @@ test("an exact allow cannot hide a late restricted glob in a Move draft", () => 
 		expect(approved.after.projects.find(p => p.path === f.bProject)?.cells).toContainEqual(expect.objectContaining({ path: target, open: true }));
 		policy.lists.publishing = { restricted: true, items: ["skill:publish-*"] };
 		json(f.policy, policy);
-		f.refuse(["apply", approved.id, "--yes"], /Reach changed since this draft/);
+		f.refuse(["apply", approved.id, approved.effect, "--yes"], /The draft changed: review it again/);
 		expect(exists(file)).toBe(true);
 		expect(exists(target)).toBe(false);
 		const revised = f.plan(request);
@@ -59,7 +59,7 @@ test("a late deny for the new skill name invalidates the approved rename", () =>
 		changed.lists = { quiet: { items: ["skill:new"] } };
 		changed.spheres[0].deny = ["quiet"];
 		json(f.policy, changed);
-		f.refuse(["apply", approved.id, "--yes"], /Reach changed since this draft/);
+		f.refuse(["apply", approved.id, approved.effect, "--yes"], /The draft changed: review it again/);
 		expect(exists(file)).toBe(true);
 		expect(exists(target)).toBe(false);
 		const updated = f.plan(request);
@@ -200,7 +200,7 @@ test("plans refuse unconsented paths and Apply checks local consent again", () =
 		f.grant(f.a); f.grant(f.b);
 		const p = f.plan(request);
 		f.ok(["consent", "revoke", f.b, "--yes"]);
-		f.refuse(["apply", p.id, "--yes"], /No local consent/);
+		f.refuse(["apply", p.id, p.effect, "--yes"], /No local consent/);
 		expect(exists(file)).toBe(true);
 		expect(exists(path.join(f.b, "skills"))).toBe(false);
 	} finally { f.close(); }
@@ -221,7 +221,7 @@ test("Move restores a name by identity and refuses a late collision without over
 		expect(exists(renamed)).toBe(false);
 		const p2 = f.plan({ op: "move", path: from, destination: f.b });
 		const collision = skill(f.b, "item", "Other writer");
-		f.refuse(["apply", p2.id, "--yes"], /does not match/);
+		f.refuse(["apply", p2.id, p2.effect, "--yes"], /The draft changed: review it again/);
 		expect(read(collision)).toContain("Other writer");
 		expect(exists(from)).toBe(true);
 	} finally { f.close(); }
@@ -244,7 +244,7 @@ test("field edits preserve atomic saves of unrelated fields before Apply and Und
 		expect(read(file)).toContain("other: three");
 		const next = f.plan(request);
 		change("A short description", "Hand edit");
-		f.refuse(["apply", next.id, "--yes"], /description changed/);
+		f.refuse(["apply", next.id, next.effect, "--yes"], /The draft changed: review it again/);
 		const done = f.plan(request); f.apply(done);
 		change("Kit's update", "My last edit");
 		f.refuse(["undo", done.id, "--yes"], /description changed/);
@@ -374,7 +374,7 @@ test("interruption at every Move and Undo journal step recovers the same inode a
 			f.grant(f.a); f.grant(f.b);
 			const file = skill(f.a, "item"), identity = fs.statSync(path.dirname(file)).ino;
 			const p = f.plan({ op: "move", path: file, destination: f.b });
-			expect(f.cli(["apply", p.id, "--yes"], undefined, point).crash).toBe("SIGKILL");
+			expect(f.cli(["apply", p.id, p.effect, "--yes"], undefined, point).crash).toBe("SIGKILL");
 			expect(f.ok(["recover", p.id, "finish", "--yes"]).phase).toBe("done");
 			const target = path.join(f.b, "skills/item");
 			expect(fs.statSync(target).ino).toBe(identity);
@@ -431,7 +431,49 @@ test("Policy Undo leaves a later entry in the same list; a wider deny needs a ne
 		expect(JSON.parse(read(f.policy)).lists.one.items).toEqual(["skill:keep", "skill:later"]);
 		const old = f.plan(request), broader = JSON.parse(read(f.policy));
 		broader.spheres[1].deny = ["one"]; json(f.policy, broader);
-		f.refuse(["apply", old.id, "--yes"], /policy reach changed/);
+		f.refuse(["apply", old.id, old.effect, "--yes"], /The draft changed: review it again/);
 		expect(JSON.parse(read(f.policy)).lists.one.items).toEqual(["skill:keep", "skill:later"]);
+	} finally { f.close(); }
+});
+
+test("Apply requires the effect hash and requests approval again if a deny would affect a new copy", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		json(f.policy, { version: 2, owner: "tools", spheres: f.spheres.map(sphere => ({ ...sphere, deny: ["Quiet"] })), lists: { Quiet: { items: [] } } });
+		const approved = f.plan({ op: "other-list", path: file, list: "Quiet", action: "add" });
+		f.refuse(["apply", approved.id, "--yes"], /effect hash/);
+		f.refuse(["apply", approved.id, "0".repeat(64), "--yes"], /effect hash/);
+		const copy = skill(f.b, "publish-docs");
+		const stale = f.cli(["apply", approved.id, approved.effect, "--yes"]);
+		expect(stale.status).toBe(1);
+		expect(stale.reply?.refused).toBe("The draft changed: review it again");
+		const replacement = stale.reply!.draft!;
+		expect(replacement.id).not.toBe(approved.id);
+		expect(replacement.effect).not.toBe(approved.effect);
+		expect(replacement).toMatchObject({ reach: { copies: [file, copy] } });
+		expect(JSON.parse(read(f.policy)).lists.Quiet.items).toEqual([]);
+		f.apply(replacement);
+		expect(JSON.parse(read(f.policy)).lists.Quiet.items).toEqual(["skill:publish-docs"]);
+		f.undo(replacement);
+		expect(JSON.parse(read(f.policy)).lists.Quiet.items).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("lifting an exact deny keeps the item off in the effective project settings", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "publish-docs");
+		write(path.join(f.aProject, ".omp/config.yml"), 'disabledExtensions: ["skill:publish-docs"]\n');
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["Quiet"] }, f.spheres[1]],
+			lists: { Quiet: { items: ["skill:publish-docs"] } } });
+		const draft = f.plan({ op: "lift", path: file, list: "Quiet", spheres: ["a"] });
+		expect(draft).toMatchObject({ reach: {
+			spheres: [{ sphere: "a", after: { open: false, reason: "settings" } }],
+			projects: [{ path: f.aProject, cells: [] }, { path: f.bProject, cells: [] }],
+		} });
+		expect(draft.warnings).toContain("a: skill:publish-docs stays off in omp settings");
+		f.apply(draft);
+		f.undo(draft);
 	} finally { f.close(); }
 });

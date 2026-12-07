@@ -212,7 +212,14 @@ test("the release gate checks the previous Simul reader", () => scratch(async (d
 		fs.mkdirSync(path.dirname(file), { recursive: true });
 		fs.writeFileSync(file, text, { mode });
 	};
-	fs.mkdirSync(path.join(release, "spheres"), { recursive: true });
+	const manifest = 'version = "1.0.0"\n';
+	write(path.join(release, "plugin.toml"), manifest);
+	write(path.join(release, "spheres/plugin.toml"), manifest);
+	fs.mkdirSync(path.join(release, "spheres/tools"), { recursive: true });
+	fs.copyFileSync(
+		path.resolve(import.meta.dir, "../tools/release-version.py"),
+		path.join(release, "spheres/tools/release-version.py"),
+	);
 	write(path.join(release, "tools/spheres-copy"), 'import sys\nassert sys.argv[1:] == ["--check"]\n');
 	write(path.join(release, "tests/fixtures/spheres/wrap.sh"), "");
 	write(path.join(release, "tests/fixtures/spheres/fixtures.luau"), "");
@@ -232,7 +239,7 @@ test("the release gate checks the previous Simul reader", () => scratch(async (d
 	});
 	for (const file of [{ present: true }, { present: false, reason: "no file" }]) {
 		const passed = run({ spheres_file: file });
-		expect(passed.exitCode).toBe(0);
+		expect(passed.exitCode, passed.stderr.toString()).toBe(0);
 		expect(passed.stdout.toString()).toContain("ok: spheres file check (previous release)");
 	}
 	const refused = run({ spheres_file: { present: false, reason: "wrong version" } });

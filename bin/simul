@@ -18,7 +18,7 @@
 //   simul move status|seal|recover --exec-id ID --json
 //   simul kit scan --json
 //   simul kit discover --sphere NAME [--project DIR] [--trust-provider FILE] --json
-//   simul kit install-sdk
+//   simul kit install-sdk [--after-upgrade]
 //   simul kit --version
 //
 // why: start your own omp in DIR (default: this folder) over RPC, print its /why report, stop it. A new start,
@@ -401,9 +401,11 @@ async function cmdKit(args: string[]): Promise<number> {
 	}
 	const sub = args[0];
 	if (sub === "install-sdk") {
-		noMore(args.slice(1));
-		const { installKitSdk } = await import("../spheres/src/kit/discover-sdk.ts");
-		return installKitSdk() ? 0 : 1;
+		args.shift();
+		const afterUpgrade = takeFlag(args, "--after-upgrade");
+		noMore(args);
+		const { installKitSdk, updateKitSdkAfterUpgrade } = await import("../spheres/src/kit/discover-sdk.ts");
+		return (afterUpgrade ? updateKitSdkAfterUpgrade() : installKitSdk()) ? 0 : 1;
 	}
 	const { scanKit, projectKit } = await import("../spheres/src/kit/scan.ts");
 	if (sub === "plan" || sub === "apply" || sub === "undo" || sub === "recover" || sub === "consent") {

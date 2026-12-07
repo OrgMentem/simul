@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { canonicalPath } from "../src/anchors.ts";
 import { discoverKit } from "../src/kit/discover.ts";
 import { isolatedCommand } from "../src/kit/discovery-isolation.ts";
-import { installedOmpVersion, matchingSdk } from "../src/kit/discover-sdk.ts";
+import { installedOmpVersion, matchingSdk, updateKitSdkAfterUpgrade } from "../src/kit/discover-sdk.ts";
 import { projectKit, scanKit } from "../src/kit/scan.ts";
 import { rpcSession } from "../src/rpc.ts";
 import { spheresFileFrom } from "../src/spheres-file.ts";
@@ -207,6 +207,44 @@ test.if(Boolean(version))("a mismatched SDK returns unchecked cells, without fet
 		HOME: f.home, PATH: `${path.dirname(fakeOmp)}:/usr/bin:/bin`, PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"),
 	} });
 	expect(JSON.parse(result.stdout.toString()).sdk).toEqual({ status: "mismatch", installedVersion: "1.2.3", cachedVersions: ["0.0.1"] });
+});
+
+test("an opt-in SDK update attempts a new omp version once and explains a failed update", async () => {
+	const f = fixture("upgrade");
+	const fakeOmp = put(f.p("bin", "omp"), "#!/bin/sh\nprintf 'omp/1.2.3\\n'\n", 0o755);
+	const previous = { PATH: process.env.PATH, XDG_STATE_HOME: process.env.XDG_STATE_HOME };
+	const state = f.p("state");
+	process.env.PATH = `${path.dirname(fakeOmp)}:/usr/bin:/bin`;
+	process.env.XDG_STATE_HOME = state;
+	try {
+		const attempted: string[] = [];
+		const offline = (_home: string, version: string) => { attempted.push(version); return false; };
+		expect(updateKitSdkAfterUpgrade(f.home, offline)).toBe(false);
+		expect(attempted).toEqual([]);
+		const cache = f.p("state", "simul", "kit-sdk");
+		const sdk = (...parts: string[]) => path.join(cache, ...parts, "node_modules", "@oh-my-pi", "pi-coding-agent", "package.json");
+		put(sdk("1.2.2"), '{"name":"@oh-my-pi/pi-coding-agent","version":"1.2.2"}');
+		expect(updateKitSdkAfterUpgrade(f.home, offline)).toBe(false);
+		expect(updateKitSdkAfterUpgrade(f.home, offline)).toBe(false);
+		expect(attempted).toEqual(["1.2.3"]);
+		const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
+		const view = await discoverKit("alpha", {}, kit);
+		expect(view.cells.find(c => c.name === "publish-ok")).toMatchObject({
+			state: "unknown", reason: "Not checked with omp 1.2.3: automatic SDK update failed; run simul kit install-sdk to retry",
+		});
+		const cli = path.join(repo, "bin", "simul");
+		const env = { HOME: f.home, PATH: process.env.PATH, XDG_STATE_HOME: state };
+		const retry = Bun.spawnSync([process.execPath, cli, "kit", "install-sdk", "--after-upgrade"], { env });
+		expect(retry.exitCode).toBe(1);
+		put(sdk("1.2.3"), '{"name":"@oh-my-pi/pi-coding-agent","version":"1.2.3"}');
+		const ready = Bun.spawnSync([process.execPath, cli, "kit", "install-sdk", "--after-upgrade"], { env });
+		expect(ready.exitCode).toBe(0);
+		expect(attempted).toEqual(["1.2.3"]);
+	} finally {
+		for (const [key, value] of Object.entries(previous)) {
+			if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		}
+	}
 });
 
 test("the CLI reports a versioned read contract", () => {

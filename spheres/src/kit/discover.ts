@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath, projectFacts } from "../anchors.ts";
 import { splitItem } from "../spheres-file.ts";
-import { installedOmpVersion, matchingSdk } from "./discover-sdk.ts";
+import { installedOmpVersion, kitSdkUnavailableReason, matchingSdk } from "./discover-sdk.ts";
 import { boundedOutput, discoveryEnv, isolatedCommand } from "./discovery-isolation.ts";
 import type { WorkerResult, WorkerRow } from "./discovery-worker.ts";
 import { projectKit, scanKit, sourceBundle, type KitScan } from "./scan.ts";
@@ -95,7 +95,7 @@ async function discoverSnapshot(sphere: string, options: DiscoveryOptions, kit: 
 		cells: staticItems.map(item => ({ ...item, state: "unknown", reason })), spheres: projection?.plan.spheres ?? [sphere], bundles: projection?.plan.bundles ?? [],
 	});
 	if (!project || !fs.existsSync(project)) return fallback("Varies by project; choose an existing project folder");
-	if (!version || !sdk) return fallback(version ? `Not checked with omp ${version}: matching SDK unavailable` : "Not checked with omp: cannot read the installed version");
+	if (!version || !sdk) return fallback(version ? `Not checked with omp ${version}: ${kitSdkUnavailableReason(kit.home, version)}` : "Not checked with omp: cannot read the installed version");
 	const command = isolatedCommand([process.execPath, "--no-env-file", WORKER, "declarative", sdk, kit.agentDir, kit.home]);
 	if (!command) return fallback(`Not checked with omp ${version}: no read-only discovery sandbox on this host`);
 	const env = discoveryEnv(kit.home, kit.agentDir);

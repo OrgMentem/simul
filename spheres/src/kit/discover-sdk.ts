@@ -8,7 +8,7 @@ const PACKAGE = "@oh-my-pi/pi-coding-agent";
 const VERSION = /^omp\/(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\s|$)/;
 
 export function installedOmpVersion(home: string): string | undefined {
-	const omp = Bun.which("omp");
+	const omp = Bun.which("omp", { PATH: process.env.PATH });
 	if (!omp) return;
 	const result = Bun.spawnSync([omp, "--version"], { cwd: home, env: discoveryEnv(home), timeout: 2500, maxBuffer: 4096, stdin: "ignore", stderr: "ignore" });
 	return result.success ? VERSION.exec(result.stdout.toString())?.[1] : undefined;
@@ -37,10 +37,14 @@ export function kitSdkState(home: string) {
 	return { status, installedVersion, cachedVersions };
 }
 
-/** Explicit install action only. `scan` and `discover` never fetch a dependency. */
+/** Manual installs can retry after a failed automatic attempt. */
 export function installKitSdk(home = os.homedir()): boolean {
 	const version = installedOmpVersion(home);
 	if (!version) { console.error("Kit: cannot read the installed omp version"); return false; }
+	return cacheSdkVersion(home, version);
+}
+
+function cacheSdkVersion(home: string, version: string): boolean {
 	if (matchingSdk(home, version)) return true;
 	const root = sdkRoot(home);
 	fs.mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -62,4 +66,38 @@ export function installKitSdk(home = os.homedir()): boolean {
 	} finally {
 		fs.rmSync(stage, { recursive: true, force: true });
 	}
+}
+
+function upgradeRecord(home: string, version: string): string {
+	return path.join(sdkRoot(home), ".upgrades", version);
+}
+
+/** The host worker opts in with `install-sdk --after-upgrade`. Read commands never call this. */
+export function updateKitSdkAfterUpgrade(home = os.homedir(), install = cacheSdkVersion): boolean {
+	const { installedVersion: version, cachedVersions, status } = kitSdkState(home);
+	if (!version) return false;
+	if (status === "ready") return true;
+	// First installs and downgrades need a manual request.
+	if (!cachedVersions.length || cachedVersions.some(cached => Bun.semver.order(version, cached) <= 0)) return false;
+	const record = upgradeRecord(home, version);
+	fs.mkdirSync(path.dirname(record), { recursive: true, mode: 0o700 });
+	try { fs.mkdirSync(record, { mode: 0o700 }); }
+	catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+		return Boolean(matchingSdk(home, version));
+	}
+	let ready = false;
+	try {
+		ready = install(home, version);
+		return ready;
+	} finally {
+		if (!ready) fs.writeFileSync(path.join(record, "failed"), "", { mode: 0o600 });
+	}
+}
+
+export function kitSdkUnavailableReason(home: string, version: string): string {
+	const record = upgradeRecord(home, version);
+	if (fs.existsSync(path.join(record, "failed"))) return "automatic SDK update failed; run simul kit install-sdk to retry";
+	if (fs.existsSync(record)) return "automatic SDK update already requested; run simul kit install-sdk to retry";
+	return "matching SDK unavailable";
 }

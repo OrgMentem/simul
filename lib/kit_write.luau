@@ -185,6 +185,16 @@ function Write.restore(st)
 end
 
 local function plan(st, draft)
+	local result = st.project_result
+	if result and result.checked then
+		for _, ref in draft.items or { draft } do
+			if ref.path == result.item_path and ref.kind == result.kind and ref.name == result.name then
+				draft.projects = draft.projects or {}
+				if not table.find(draft.projects, result.path) then table.insert(draft.projects, result.path) end
+				break
+			end
+		end
+	end
 	local write = st.write
 	write.manual = nil
 	write.consentTarget = nil

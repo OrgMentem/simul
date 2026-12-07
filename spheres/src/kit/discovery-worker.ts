@@ -60,6 +60,27 @@ if (mode === "provider") {
 		}
 		return file;
 	}
+	// Follow the live link names, including dangling links that the draft might repair.
+	function markerTarget(file: string): string {
+		const seen = new Set<string>(), tail: string[] = [];
+		let probe = file;
+		for (;;) {
+			try {
+				if (fs.lstatSync(probe).isSymbolicLink()) {
+					if (seen.has(probe)) throw new Error("The marker link has a cycle");
+					seen.add(probe);
+					probe = path.resolve(path.dirname(probe), fs.readlinkSync(probe));
+				} else {
+					return path.join(fs.realpathSync(probe), ...tail.reverse());
+				}
+			} catch (error) {
+				const parent = path.dirname(probe);
+				if (parent === probe || !["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+				tail.push(path.basename(probe));
+				probe = parent;
+			}
+		}
+	}
 	const cwd = process.cwd();
 	const [core, config, settingsApi, discovery, roots, ext, task, mcp, mcpSettings, buckets, ttsr, ttsrSettings] = await Promise.all([
 		sdk(), sdk("config/registry"), sdk("config/settings"), sdk("discovery"), sdk("discovery/omp-extension-roots"),
@@ -85,13 +106,15 @@ if (mode === "provider") {
 				catch { return "omp rejected this setting"; }
 			},
 		}, remotes, new Set([...created, ...mappings.map(([original]) => original)]), (file, root) => {
-			if (!under(file, root)) return false;
-			if (created.has(file)) return true;
-			const draft = relocate(file);
-			if (draft === file) return undefined;
-			const base = mappings.find(([original]) => under(file, original))![0];
-			const entry = path.relative(base, file).split(path.sep, 1)[0];
-			if (entry && !discoveryEntries.includes(entry) && !mappings.some(([original]) => under(original, file)))
+			if (!mappings.length && !created.size) return undefined;
+			const target = markerTarget(file);
+			if (!under(target, root)) return false;
+			if (created.has(target)) return true;
+			const draft = relocate(target);
+			if (draft === target) return undefined;
+			const base = mappings.find(([original]) => under(target, original))![0];
+			const entry = path.relative(base, target).split(path.sep, 1)[0];
+			if (entry && !discoveryEntries.includes(entry) && !mappings.some(([original]) => under(original, target)))
 				throw new Error("The marker is outside the mirrored inventory");
 			try { return under(relocate(fs.realpathSync(draft), true), root); }
 			catch (error) {

@@ -556,6 +556,7 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	if (!p.builder.steps.length) refuse("There is no change to apply");
 	const after = scanKit({ policy: p.policy, items: p.preview, chezmoi: false });
 	const paths = targets(p.policy, request.projects);
+	if (paths.length) p.warnings.add("Other projects are unchecked");
 	const before = summarize(scan, paths, project);
 	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps });
 	const changes = projectChanges(before.projects, projected.projects);

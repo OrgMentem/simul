@@ -331,7 +331,8 @@ local function project_check(st, item, col)
 		st.project_pending = nil
 		local data, why = result(st, res)
 		if data and type(data.cells) == "table" then
-			st.project_result = { path = path, cell = Model.project_cell(st.model, item, data) }
+			st.project_result = { path = data.project or path, cell = Model.project_cell(st.model, item, data),
+				item_path = item.path, kind = item.kind, name = item.name, checked = data.status == "checked" }
 		else st.project_error = why end
 		st.callbacks.render()
 	end)

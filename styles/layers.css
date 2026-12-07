@@ -220,6 +220,11 @@
 	row-gap: 4px;
 	min-width: 0;
 	& > .ar-pname.ar-lc-n { flex: none; max-width: 100%; line-height: 20px; }
+	& > .ar-pname.is-fit { flex: 100 1 96px; }
+}
+.ar-lc-body > .ar-pname {
+	&.ar-lc-x25{max-width:100px} &.ar-lc-x26{max-width:104px} &.ar-lc-x27{max-width:108px} &.ar-lc-x28{max-width:112px} &.ar-lc-x29{max-width:116px} &.ar-lc-x30{max-width:120px} &.ar-lc-x31{max-width:124px}
+	&.ar-lc-x32{max-width:128px} &.ar-lc-x33{max-width:132px} &.ar-lc-x34{max-width:136px} &.ar-lc-x35{max-width:140px} &.ar-lc-x36{max-width:144px} &.ar-lc-x37{max-width:148px} &.ar-lc-x38{max-width:152px}
 }
 .ar-lc-row.ar-lc-row { flex-grow: 1; flex-shrink: 1; min-width: 0; flex-wrap: nowrap; justify-content: flex-end; gap: 10px; margin-left: 0; font-size: 11.5px; }
 .ar-lc-s {

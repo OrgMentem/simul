@@ -5,6 +5,47 @@ import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 
 const exists = fs.existsSync;
 
+test("one approved plan moves two picked items and one Undo restores both", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const items = ["first", "second"].map(name => ({ path: skill(f.a, name), name, kind: "skill" }));
+		const request = { op: "move", destination: f.b, items };
+		f.refuse(["plan", "-"], /write paths overlap|separately/, { ...request, items: [items[0], items[0]] });
+		const draft = f.plan(request);
+		for (const item of items) expect(exists(item.path)).toBe(true);
+		f.apply(draft);
+		for (const item of items) {
+			expect(exists(item.path)).toBe(false);
+			expect(exists(path.join(f.b, "skills", item.name, "SKILL.md"))).toBe(true);
+		}
+		f.undo(draft);
+		for (const item of items) {
+			expect(exists(item.path)).toBe(true);
+			expect(exists(path.join(f.b, "skills", item.name, "SKILL.md"))).toBe(false);
+		}
+	} finally { f.close(); }
+});
+
+test("the rule editor detects bad regexes and keeps concurrent field changes", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(path.join(f.a, "rules", "rule.md"), "---\ndescription: before\ncondition: ['^a', '[']\n---\nBody\n");
+		const item = { path: file, name: "rule", kind: "rule" };
+		const stale = { op: "edit", ...item, fields: { description: "mine" }, expected: { description: "older" } };
+		f.refuse(["plan", "-"], /description changed/, stale);
+		const compiled = f.ok(["regex", "-"], { condition: ["(?i)^a", "^z"], text: "ABC" });
+		expect(compiled).toMatchObject({ match: true });
+		expect(f.ok(["regex", "-"], { condition: ["^a", "["], validate: true })).toMatchObject({ invalid: [2] });
+		const draft = f.plan({ op: "edit", ...item, fields: { condition: ["(?i)^a"] }, expected: { condition: ["^a", "["] } });
+		f.apply(draft);
+		expect(read(file)).toContain('condition: ["(?i)^a"]');
+		f.undo(draft);
+		expect(read(file)).toContain('condition: ["^a","["]');
+	} finally { f.close(); }
+});
+
 test("plans refuse unconsented paths and Apply checks local consent again", () => {
 	const f = fixture();
 	try {

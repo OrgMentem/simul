@@ -12,7 +12,7 @@ import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
-import { policyFootprint, StepBuilder, type Access, type Plan, type PolicyGuard, type Step } from "./steps";
+import { policyFootprint, stepPaths, StepBuilder, type Access, type Plan, type PolicyGuard, type Step } from "./steps";
 
 export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
@@ -22,7 +22,10 @@ export type ProjectKit<T extends Scan> = (scan: T, project: string, plannedDirs?
 	disabledExtensions?: unknown;
 	items: Item[];
 };
-export interface Request extends Raw, DenyRequest { path?: string; name?: string; kind?: string; destination?: string; fields?: Raw; expected?: Raw; projects?: string[] }
+type ItemRef = { path?: string; name?: string; kind?: string };
+export interface Request extends Raw, DenyRequest, ItemRef {
+	destination?: string; fields?: Raw; expected?: Raw; projects?: string[]; items?: ItemRef[];
+}
 const absent: Value = { present: false };
 const allowedMoves = ["skill", "agent", "rule", "command", "mcp"];
 
@@ -318,106 +321,124 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			if (edits.length) p.policyEdit(edits, { kind: "bundle", key: dir });
 		}
 	} else {
-		const item = itemAt(scan, request);
-		if (["deny", "lift", "other-list", "new-list"].includes(op)) planList(p, request, item);
-		else {
-			const from = bundleAt(scan, item);
-			const sourcePath = op === "edit" || item.kind === "mcp" ? item.path : itemRoot(item);
-			if (from.kind === "learned" && op !== "file-in") refuse("Use File in to move an item out of Learned");
-			if (op === "file-in" && from.kind !== "learned") refuse("File in only moves items out of Learned");
-			if (op === "delete" && from.kind !== "shelf") refuse("Delete only moves items from the Shelf to the Trash");
-			const src = p.owner(sourcePath, from.kind === "learned" ? "learned" : "item");
-			if (op === "edit" || op === "rename") {
-				if (from.kind === "shelf") refuse("Move the item out of the Shelf before editing");
-				const name = newName(item, request), format = item.kind === "mcp" ? "mcp" : "markdown";
-				const editOwner = sourcePath === item.path ? src : p.owner(item.path), doc = document(readText(editOwner.physical), format);
-				const edits: Edit[] = [];
-				for (const [key, field] of Object.entries(request.fields ?? {})) {
-					if (item.kind === "mcp" && key === "name") continue;
-					validField(item.kind, key, field);
-					const keys = item.kind === "mcp" ? ["mcpServers", item.name, key] : [key];
-					const before = get(doc.data, keys), after = field === null ? absent : value(field);
-					if (request.expected && Object.hasOwn(request.expected, key)) {
-						const expected = request.expected[key];
-						if (!compare(before, expected === null ? absent : value(expected)))
-							refuse(`The field ${key} changed in ${item.path}. Open Edit fields again.`);
-					}
-					if (!compare(before, after)) edits.push({ keys, before, after });
-				}
-				let next = { ...item, name };
-				if (name !== item.name && scan.items.some(other => other.bundle === item.bundle && other.kind === item.kind && other.name === name)) refuse(`An item with the new name is already in ${from.path}`);
-				if (name !== item.name && item.kind === "mcp") {
-					patch(doc.data, edits, item.path);
-					const old = get(document(readText(editOwner.physical), format).data, ["mcpServers", item.name]);
-					p.patch(item.path, editOwner, format, [{ keys: ["mcpServers", item.name], before: old, after: absent },
-						{ keys: ["mcpServers", name], before: absent, after: get(doc.data, ["mcpServers", item.name]) }]);
-				} else {
-					if (name !== item.name) {
-						const root = renameTarget(item, name);
-						if (edits.length) p.patch(item.path, editOwner, format, edits);
-						const lastEdit = p.builder.steps.length - 1;
-						p.moveFile(itemRoot(item), root, p.owner(itemRoot(item)), p.owner(root));
-						if (edits.length) refreshRename = { after: lastEdit, through: p.builder.steps.length };
-						next.path = path.join(root, path.relative(itemRoot(item), item.path));
-					} else if (edits.length) p.patch(item.path, editOwner, format, edits);
-				}
-				if (Object.hasOwn(request.fields ?? {}, "description"))
-					next.description = typeof request.fields!.description === "string" && request.fields!.description ? request.fields!.description.slice(0, 1024) : undefined;
-				if (item.kind === "skill" || item.kind === "agent") next.tokens = Math.ceil((next.name.length + (next.description?.length ?? 0)) / 4);
-				p.preview.splice(p.preview.indexOf(item), 1, next);
-				if (from.kind === "global") p.warnings.add("Every agent on this host gets this");
-			} else if (op === "delete") {
-				const t = trash(item);
-				p.warnings.add(`Move ${item.name} to the Trash at ${t.target}`);
-				if (t.info) { p.builder.mkdir(path.dirname(t.info)); p.builder.steps.push({ type: "file", path: t.info, text: t.text, create: true }); }
-				if (item.kind === "mcp") {
-					const keys = ["mcpServers", item.name], field = get(document(readText(src.physical), "mcp").data, keys);
-					p.builder.mkdir(path.dirname(t.target));
-					p.builder.steps.push({ type: "file", path: t.target, text: JSON.stringify({ mcpServers: { [item.name]: field.value } }) + "\n", create: true });
-					p.patch(item.path, src, "mcp", [{ keys, before: field, after: absent }]);
-				} else p.builder.move(src.physical, t.target, evidence(src.physical)!);
-				p.preview.splice(p.preview.indexOf(item), 1);
-			} else if (["move", "remove", "file-in", "replace"].includes(op)) {
-				const dest = op === "remove" ? { path: ctx.shelf, kind: "shelf" } : destination(scan, request.destination);
-				if (dest.path === from.path) refuse("Select a different bundle");
-				const conflict = scan.items.find(other => other.bundle === dest.path && other.kind === item.kind && other.name === item.name);
-				if ((op === "replace") !== Boolean(conflict)) refuse(conflict ? `This bundle already has ${item.name}; use Replace` : `The bundle has no ${item.name} to replace`);
-				const to = conflict ? (item.kind === "mcp" ? conflict.path : itemRoot(conflict)) : targetOf(item, from, dest.path);
-				const dst = p.owner(to);
-				if (dest.kind === "global") p.warnings.add("Every agent on this host gets this");
-				if (op === "file-in") p.warnings.add("This leaves Learned. Every sphere that did not deny it had it.");
-				if (conflict) {
-					const fromShelf = from.kind === "shelf";
-					const shelved = fromShelf ? sourcePath : targetOf(conflict, dest as Bundle, ctx.shelf), shelvedOwner = p.owner(shelved);
-					p.warnings.add(`Replace moves ${conflict.path} to the Shelf`);
-					if (item.kind === "mcp") {
-						const keys = ["mcpServers", item.name];
-						const replaced = get(document(readText(dst.physical), "mcp").data, keys);
-						if (fromShelf) {
-							const incoming = get(document(readText(src.physical), "mcp").data, keys);
-							p.patch(to, dst, "mcp", [{ keys, before: replaced, after: incoming }]);
-							p.patch(shelved, src, "mcp", [{ keys, before: incoming, after: replaced }]);
-						} else {
-							const toShelf = exists(shelvedOwner.physical);
-							if (toShelf && get(document(readText(shelvedOwner.physical), "mcp").data, keys).present) refuse(`The Shelf already holds ${item.name}`);
-							p.patch(shelved, shelvedOwner, "mcp", [{ keys, before: absent, after: replaced }], !toShelf);
-							p.mcpMove(item, to, src, dst, replaced);
+		const planOne = (request: Request) => {
+			const item = itemAt(scan, request);
+			if (["deny", "lift", "other-list", "new-list"].includes(op)) planList(p, request, item);
+			else {
+				const from = bundleAt(scan, item);
+				const sourcePath = op === "edit" || item.kind === "mcp" ? item.path : itemRoot(item);
+				if (from.kind === "learned" && op !== "file-in") refuse("Use File in to move an item out of Learned");
+				if (op === "file-in" && from.kind !== "learned") refuse("File in only moves items out of Learned");
+				if (op === "delete" && from.kind !== "shelf") refuse("Delete only moves items from the Shelf to the Trash");
+				const src = p.owner(sourcePath, from.kind === "learned" ? "learned" : "item");
+				if (op === "edit" || op === "rename") {
+					if (from.kind === "shelf") refuse("Move the item out of the Shelf before editing");
+					const name = newName(item, request), format = item.kind === "mcp" ? "mcp" : "markdown";
+					const editOwner = sourcePath === item.path ? src : p.owner(item.path), doc = document(readText(editOwner.physical), format);
+					const edits: Edit[] = [];
+					for (const [key, field] of Object.entries(request.fields ?? {})) {
+						if (item.kind === "mcp" && key === "name") continue;
+						validField(item.kind, key, field);
+						const keys = item.kind === "mcp" ? ["mcpServers", item.name, key] : [key];
+						const before = get(doc.data, keys), after = field === null ? absent : value(field);
+						if (request.expected && Object.hasOwn(request.expected, key)) {
+							const expected = request.expected[key];
+							if (!compare(before, expected === null ? absent : value(expected)))
+								refuse(`The field ${key} changed in ${item.path}. Open Edit fields again.`);
 						}
-					} else if (fromShelf) {
-						const itemIdentity = evidence(src.physical)!;
-						const staged = path.join(path.dirname(shelved), `.kit-replace-${randomUUID()}`);
-						p.builder.move(src.physical, staged, itemIdentity);
-						p.moveFile(itemRoot(conflict), shelved, dst, shelvedOwner, true);
-						p.moveFile(staged, to, src, dst, true, itemIdentity);
-					} else {
-						p.moveFile(itemRoot(conflict), shelved, dst, shelvedOwner);
-						p.moveFile(itemRoot(item), to, src, dst, true);
+						if (!compare(before, after)) edits.push({ keys, before, after });
 					}
-					p.previewMove(conflict, shelved, ctx.shelf);
-				} else if (item.kind === "mcp") p.mcpMove(item, to, src, dst);
-				else p.moveFile(itemRoot(item), to, src, dst);
-				p.previewMove(item, to, dest.path);
-			} else refuse(`Unknown Kit operation: ${op}`);
+					let next = { ...item, name };
+					if (name !== item.name && scan.items.some(other => other.bundle === item.bundle && other.kind === item.kind && other.name === name)) refuse(`An item with the new name is already in ${from.path}`);
+					if (name !== item.name && item.kind === "mcp") {
+						patch(doc.data, edits, item.path);
+						const old = get(document(readText(editOwner.physical), format).data, ["mcpServers", item.name]);
+						p.patch(item.path, editOwner, format, [{ keys: ["mcpServers", item.name], before: old, after: absent },
+							{ keys: ["mcpServers", name], before: absent, after: get(doc.data, ["mcpServers", item.name]) }]);
+					} else {
+						if (name !== item.name) {
+							const root = renameTarget(item, name);
+							if (edits.length) p.patch(item.path, editOwner, format, edits);
+							const lastEdit = p.builder.steps.length - 1;
+							p.moveFile(itemRoot(item), root, p.owner(itemRoot(item)), p.owner(root));
+							if (edits.length) refreshRename = { after: lastEdit, through: p.builder.steps.length };
+							next.path = path.join(root, path.relative(itemRoot(item), item.path));
+						} else if (edits.length) p.patch(item.path, editOwner, format, edits);
+					}
+					if (Object.hasOwn(request.fields ?? {}, "description"))
+						next.description = typeof request.fields!.description === "string" && request.fields!.description ? request.fields!.description.slice(0, 1024) : undefined;
+					if (item.kind === "skill" || item.kind === "agent") next.tokens = Math.ceil((next.name.length + (next.description?.length ?? 0)) / 4);
+					p.preview.splice(p.preview.indexOf(item), 1, next);
+					if (from.kind === "global") p.warnings.add("Every agent on this host gets this");
+				} else if (op === "delete") {
+					const t = trash(item);
+					p.warnings.add(`Move ${item.name} to the Trash at ${t.target}`);
+					if (t.info) { p.builder.mkdir(path.dirname(t.info)); p.builder.steps.push({ type: "file", path: t.info, text: t.text, create: true }); }
+					if (item.kind === "mcp") {
+						const keys = ["mcpServers", item.name], field = get(document(readText(src.physical), "mcp").data, keys);
+						p.builder.mkdir(path.dirname(t.target));
+						p.builder.steps.push({ type: "file", path: t.target, text: JSON.stringify({ mcpServers: { [item.name]: field.value } }) + "\n", create: true });
+						p.patch(item.path, src, "mcp", [{ keys, before: field, after: absent }]);
+					} else p.builder.move(src.physical, t.target, evidence(src.physical)!);
+					p.preview.splice(p.preview.indexOf(item), 1);
+				} else if (["move", "remove", "file-in", "replace"].includes(op)) {
+					const dest = op === "remove" ? { path: ctx.shelf, kind: "shelf" } : destination(scan, request.destination);
+					if (dest.path === from.path) refuse("Select a different bundle");
+					const conflict = p.preview.find(other => other.bundle === dest.path && other.kind === item.kind && other.name === item.name);
+					if ((op === "replace") !== Boolean(conflict)) refuse(conflict
+						? `This bundle already has ${item.name}; ${request.items ? "move this item separately to use Replace" : "use Replace"}`
+						: `The bundle has no ${item.name} to replace`);
+					const to = conflict ? (item.kind === "mcp" ? conflict.path : itemRoot(conflict)) : targetOf(item, from, dest.path);
+					const dst = p.owner(to);
+					if (dest.kind === "global") p.warnings.add("Every agent on this host gets this");
+					if (op === "file-in") p.warnings.add("This leaves Learned. Every sphere that did not deny it had it.");
+					if (conflict) {
+						const fromShelf = from.kind === "shelf";
+						const shelved = fromShelf ? sourcePath : targetOf(conflict, dest as Bundle, ctx.shelf), shelvedOwner = p.owner(shelved);
+						p.warnings.add(`Replace moves ${conflict.path} to the Shelf`);
+						if (item.kind === "mcp") {
+							const keys = ["mcpServers", item.name];
+							const replaced = get(document(readText(dst.physical), "mcp").data, keys);
+							if (fromShelf) {
+								const incoming = get(document(readText(src.physical), "mcp").data, keys);
+								p.patch(to, dst, "mcp", [{ keys, before: replaced, after: incoming }]);
+								p.patch(shelved, src, "mcp", [{ keys, before: incoming, after: replaced }]);
+							} else {
+								const toShelf = exists(shelvedOwner.physical);
+								if (toShelf && get(document(readText(shelvedOwner.physical), "mcp").data, keys).present) refuse(`The Shelf already holds ${item.name}`);
+								p.patch(shelved, shelvedOwner, "mcp", [{ keys, before: absent, after: replaced }], !toShelf);
+								p.mcpMove(item, to, src, dst, replaced);
+							}
+						} else if (fromShelf) {
+							const itemIdentity = evidence(src.physical)!;
+							const staged = path.join(path.dirname(shelved), `.kit-replace-${randomUUID()}`);
+							p.builder.move(src.physical, staged, itemIdentity);
+							p.moveFile(itemRoot(conflict), shelved, dst, shelvedOwner, true);
+							p.moveFile(staged, to, src, dst, true, itemIdentity);
+						} else {
+							p.moveFile(itemRoot(conflict), shelved, dst, shelvedOwner);
+							p.moveFile(itemRoot(item), to, src, dst, true);
+						}
+						p.previewMove(conflict, shelved, ctx.shelf);
+					} else if (item.kind === "mcp") p.mcpMove(item, to, src, dst);
+					else p.moveFile(itemRoot(item), to, src, dst);
+					p.previewMove(item, to, dest.path);
+				} else refuse(`Unknown Kit operation: ${op}`);
+			}
+		};
+		if (!request.items) planOne(request);
+		else {
+			if (!["move", "remove", "file-in", "delete"].includes(op)) refuse("Pick one item for this operation");
+			const touched = new Set<string>();
+			for (const item of request.items) {
+				const first = p.builder.steps.length;
+				planOne({ ...request, path: item.path, name: item.name, kind: item.kind });
+				const paths = new Set(p.builder.steps.slice(first).filter(s => s.type !== "mkdir").flatMap(stepPaths));
+				for (const file of paths) for (const earlier of touched) {
+					if (under(file, earlier) || under(earlier, file)) refuse(`Plan the items at ${file} separately. Their write paths overlap.`);
+				}
+				for (const file of paths) touched.add(file);
+			}
 		}
 	}
 	if (!p.builder.steps.length) refuse("There is no change to apply");

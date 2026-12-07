@@ -10,10 +10,36 @@ local field_labels = { description = "Description", name = "Name", path = "Path 
 
 function V.pick(st, item)
 	if not Write.can_move(item) then return nil end
-	local on = st.picked == item.key
+	local on = st.picked and table.find(st.picked, item.key) ~= nil or false
 	return U.el("button", { key = "pick", class = "kit-pick" .. (if on then " is-on" else ""), title = "Pick " .. item.name,
 		attrs = { ["aria-pressed"] = tostring(on) }, actions = { click = "kit-w-pick=" .. st.stamp .. ":" .. item.index },
 	}, if on then { U.icon("check") } else {})
+end
+
+function V.mark(st, item)
+	if not st.draft then return nil end
+	local req = st.draft_request
+	local target = req.destination
+	if not target and req.op ~= "remove" and req.op ~= "delete" then return nil end
+	local involved = req.path == item.path and req.name == item.name
+	if req.items then
+		for _, ref in req.items do if ref.path == item.path and ref.name == item.name then involved = true; break end end
+	end
+	if not involved then return nil end
+	local name = if req.op == "remove" then "Shelf" elseif req.op == "delete" then "Trash" else Model.short(target, st.model.home)
+	for _, b in st.model.bundles do if b.path == target then name = b.label; break end end
+	return U.div("kit-badge kit-draft-mark", { U.icon("arrow-right"), U.text("", name, "label") }, "change")
+end
+
+function V.deny_mark(st, item, col, tone)
+	local reach = st.draft and st.draft.reach
+	if not reach or (tone ~= "open" and tone ~= "deny") or reach.item ~= item.kind .. ":" .. item.name then return nil end
+	for _, impact in reach.spheres do
+		if impact.sphere == col.name and impact.before.open ~= impact.after.open then
+			return if impact.after.open then "open" else "deny"
+		end
+	end
+	return nil
 end
 
 function V.verbs(st, item, button, row, review)
@@ -58,14 +84,14 @@ end
 function V.bar(st, button, detail)
 	if st.write_sheet or (st.selected and not st.wide and not detail) then return nil end
 	local draft, req = st.draft, st.draft_request
-	local item = Write.item(st, st.picked)
-	if not (req or item or st.undo or st.write_busy or st.write_error or st.recover_id or st.recovery) then return nil end
+	local items = if st.picked then Write.picks(st) else {}
+	if not (req or #items > 0 or st.undo or st.write_busy or st.write_error or st.recover_id or st.recovery) then return nil end
 	local kids, lines, controls = {}, {}, {}
 	local function line(text, tone)
 		table.insert(lines, U.text(tone or "kit-draft-t", text, "line" .. #lines))
 	end
 	local action = if st.write_busy then nil else true
-	if req or item then table.insert(kids, button("clear", "Cancel draft", if action then "kit-w-clear" else nil, "kit-bar-x", "x")) end
+	if req or #items > 0 then table.insert(kids, button("clear", "Cancel draft", if action then "kit-w-clear" else nil, "kit-bar-x", "x")) end
 	if req then table.insert(kids, U.icon("pen")) end
 	if req then
 		local verb = ({ move = "Move", ["file-in"] = "File", remove = "Move to the Shelf", delete = "Move to the Trash",
@@ -74,7 +100,8 @@ function V.bar(st, button, detail)
 		if target then
 			for _, b in st.model.bundles do if b.path == target then target = b.label; break end end
 		end
-		line((verb or req.op) .. (if req.name then " · " .. req.name else "")
+		local names = if req.items then tostring(#req.items) .. " items" else req.name
+		line((verb or req.op) .. (if names then " · " .. names else "")
 			.. (if target then " → " .. Model.short(target, st.model.home) else ""), "kit-strong")
 	end
 	if draft then
@@ -92,14 +119,17 @@ function V.bar(st, button, detail)
 			if step.command then line(table.concat(step.command, " ")) end
 		end
 		if not st.recover_id then table.insert(controls, button("apply", "Apply", if action then "kit-w-apply" else nil, "is-primary")) end
-	elseif item and not req then
-		line("1 picked · " .. item.name)
-		for _, verb in V.verbs(st, item, button, true) do table.insert(controls, verb) end
-		if item.group.kind == "shelf" then table.insert(controls, button("delete", "Delete", "kit-w-delete")) end
+	elseif #items > 0 then
+		line(tostring(#items) .. " picked" .. (if #items == 1 then " · " .. items[1].name else ""))
+		local op, delete, remove = Write.pick_set(items)
+		if op then table.insert(controls, button("move", label[op], "kit-w-picks-move")) end
+		if delete then table.insert(controls, button("delete", "Delete", "kit-w-picks-delete")) end
+		if remove then table.insert(controls, button("remove", "Remove", "kit-w-picks-remove")) end
+		if not op then line("File Learned items separately.") end
 	end
 	if st.write_error then
 		line(st.write_error, "kit-write-error")
-		if req and st.write_error:find("use Replace", 1, true) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
+		if req and not req.items and st.write_error:find("use Replace", 1, true) then table.insert(controls, button("replace", "Replace", "kit-w-replace")) end
 		if st.manual_edit then table.insert(controls, button("copy", "Copy edit", "kit-w-copy-edit")) end
 		if req and st.write_error:find("No local consent", 1, true) then
 			local source = req.path and Write.item(st, Model.key(req))
@@ -119,7 +149,7 @@ function V.bar(st, button, detail)
 	if #lines > 0 then table.insert(kids, U.div("kit-draft", lines, "draft")) end
 	if st.write_busy then table.insert(controls, U.wait_spinner("Kit")) end
 	table.insert(kids, U.div("kit-write-controls", controls, "controls"))
-	return U.div("kit-bar" .. (if req or item then " is-live" else ""), kids, "kbar")
+	return U.div("kit-bar" .. (if req or #items > 0 then " is-live" else ""), kids, "kbar")
 end
 
 function V.sheet(st, cx, button, overlay, field, inline)
@@ -133,11 +163,21 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		table.insert(kids, U.el("button", { key = key, title = text, class = "kit-choice kit-write-choice", actions = act and { click = act } or nil },
 			{ U.icon(icon), U.text("kit-name", text, "title"), U.text("kit-muted", hint or "", "hint") }))
 	end
-	if (kind == "move" or kind == "file-in") and item then
-		add(item.name, "item", "kit-strong")
+	if kind == "move" or kind == "file-in" then
+		local sources = {}
+		if sheet.items then
+			for _, key in sheet.items do
+				local source = Write.item(st, key)
+				if source then sources[source.group.path] = true end
+			end
+			add(tostring(#sheet.items) .. " items", "item", "kit-strong")
+		elseif item then
+			sources[item.group.path] = true
+			add(item.name, "item", "kit-strong")
+		end
 		for i, bundle in st.model.bundles do
 			if bundle.kind ~= "sphere" and bundle.kind ~= "global" and (bundle.kind ~= "shelf" or kind == "file-in") then continue end
-			local current = bundle.path == item.group.path
+			local current = sources[bundle.path]
 			local action = if current then nil else "kit-w-target=" .. bundle.path
 			local who = if current then "Current" elseif bundle.kind == "global" then "Every agent on this host"
 				elseif bundle.kind == "shelf" then "No sphere" elseif bundle.exists == false then "Makes " .. Model.short(bundle.path, st.model.home)
@@ -187,12 +227,15 @@ function V.sheet(st, cx, button, overlay, field, inline)
 		elseif kind == "new-list" then
 			table.insert(kids, button("restricted", "Restricted", "kit-w-restricted", nil, nil, sheet.restricted == true))
 		end
-		table.insert(foot, button("review", "Review change", if not st.write_busy and #sheet.order > 0 then "kit-w-review" else nil, "is-primary"))
+		table.insert(foot, button("review", "Review change", if not st.write_busy and #sheet.order > 0
+			and not (sheet.bad_regex and next(sheet.bad_regex)) then "kit-w-review" else nil, "is-primary"))
 	end
 	if st.write_busy then table.insert(kids, U.wait_spinner("Kit")) end
 	if st.write_error then add(st.write_error, "error", "kit-write-error") end
 	if inline then return U.div("kit-write-form", kids, "kit-write"), foot end
-	return overlay(cx, "kit-write", label[kind] or (if kind == "cell" then "Who gets it" else "Consent in place"), "pen", "kit-w-close", kids, foot)
+	return overlay(cx, "kit-write", label[kind] or (if kind == "cell" then "Who gets it" else "Consent in place"),
+		if kind == "move" or kind == "file-in" then "arrow-right" else "pen", "kit-w-close", kids, foot,
+		kind == "move" or kind == "file-in" or kind == "cell")
 end
 
 return V

@@ -457,7 +457,7 @@ function Kit.key(st, key, bound)
 	local name = key.name
 	local plain = not key.alt and not key.meta and not key.ctrl
 	if st.model and (st.write_sheet or not (st.find or st.project_focus or st.download or st.display or st.tip)) then
-		local item = Write.item(st, st.selected or st.picked or st.cursor_key)
+		local item = Write.item(st, st.cursor_key or st.selected)
 		if Write.key(st, key, item) then return true end
 	end
 	if plain and name == "escape" then

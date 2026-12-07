@@ -170,12 +170,14 @@ local function cell_node(st, item, col)
 	local label = if cell.tone == "open" then "On" elseif cell.tone == "absent" then "Off"
 		elseif cell.label == "Varies by project" then "Varies" else cell.label
 	local action = if Write.can_deny(item) then "kit-w-cell-row=" .. st.stamp .. ":" .. item.index .. ":" .. col.index else nil
+	local staged = Writes.deny_mark(st, item, col, cell.tone)
 	return U.el(if action then "button" else "span", { key = "c" .. col.index,
-		class = "kit-cell is-" .. cell.tone .. (if current then " is-current" else "") .. (if st.only and current then " is-on" else ""),
+		class = "kit-cell is-" .. cell.tone .. (if current then " is-current" else "") .. (if st.only and current then " is-on" else "")
+			.. (if staged then " is-draft" else ""),
 		title = col.name .. ": " .. (cell.reason or cell.label), attrs = { ["aria-label"] = col.name .. ": " .. cell.label },
 		actions = if action then { click = action } else nil,
 	}, nodes(if STATE_ICONS[cell.tone] then U.icon(STATE_ICONS[cell.tone]) else nil,
-		tag(label, "kit-state-label", "state")))
+		tag(if staged == "open" then "On after Apply" elseif staged == "deny" then "Denied after Apply" else label, "kit-state-label", "state")))
 end
 
 local function row(st, item, cols)
@@ -186,7 +188,8 @@ local function row(st, item, cols)
 			if st.by_kind or st.review then tag(item.group.label, "kit-bundle-name kit-muted", "bundle") else nil,
 			if item.disabled and not st.review then tag("Off in file", "kit-badge kit-file-badge", "off") else nil,
 			if not st.review and Model.is_new(st, item) then U.div("kit-badge kit-new", { U.icon("flame"), tag("New", "", "label") }, "new") else nil,
-			if item.notice then U.el("span", { class = "kit-fault", key = "warning", title = item.notice }, { U.icon("warn") }) else nil
+			if item.notice then U.el("span", { class = "kit-fault", key = "warning", title = item.notice }, { U.icon("warn") }) else nil,
+			Writes.mark(st, item)
 		)))
 	for _, col in cols do table.insert(kids, cell_node(st, item, col)) end
 	return U.el("div", { key = "r" .. item.index, class = "kit-row" .. (if st.cursor_key == item.key then " is-cursor" else "")
@@ -355,12 +358,12 @@ local function note(label, body, key)
 	return U.div("kit-note", { tag(label, "kit-strong", "label"), tag(body, "kit-note-text", "text") }, key)
 end
 
-local function overlay(cx, key, title, icon, close, children, foot)
+local function overlay(cx, key, title, icon, close, children, foot, compact)
 	local bottom = cx.cols <= 80 or cx.rows <= 25
 	table.insert(children, U.div("kit-sheet-foot", foot, "foot"))
 	return U.node("col", nil, { U.node("overlay", {
 		key = key, role = "kit-sheet", side = if bottom then "bottom" else nil, anchor = if bottom then nil else "center",
-		size = if bottom then 0.85 else "md", head = title, icon = icon, modal = true,
+		size = if bottom then 0.85 elseif compact then "sm" else "md", head = title, icon = icon, modal = true,
 		actions = { outside = close }, foot = "layer." .. key .. ".foot",
 	}, children) })
 end

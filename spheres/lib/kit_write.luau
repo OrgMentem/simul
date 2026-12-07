@@ -16,6 +16,26 @@ function Write.item(st, key)
 	return key and st.model.items[st.model.by_key[key]]
 end
 
+function Write.picks(st)
+	local items = {}
+	for _, key in st.picked or {} do
+		local item = Write.item(st, key)
+		if item then table.insert(items, item) end
+	end
+	return items
+end
+
+function Write.pick_set(items)
+	local learned, shelf = 0, 0
+	for _, item in items do
+		if item.group.kind == "learned" then learned += 1 end
+		if item.group.kind == "shelf" then shelf += 1 end
+	end
+	local count = #items
+	return if learned == count then "file-in" elseif learned == 0 then "move" else nil,
+		shelf == count, learned == 0 and shelf == 0
+end
+
 function Write.can_item(item)
 	return item.path:sub(1, 1) == "/" and (item.kind == "skill" or item.kind == "rule" or item.kind == "mcp"
 		or item.kind == "agent" or item.kind == "command")
@@ -32,6 +52,13 @@ end
 
 local function item_request(item, op)
 	return { op = op, kind = item.kind, path = item.path, name = item.name }
+end
+
+local function picks_request(items, op)
+	if #items == 1 then return item_request(items[1], op) end
+	local refs = {}
+	for _, item in items do table.insert(refs, { name = item.name, path = item.path, kind = item.kind }) end
+	return { op = op, items = refs }
 end
 
 local function fields_sheet(kind, item)
@@ -103,6 +130,7 @@ local function plan(st, draft)
 			st.write_sheet, st.draft_request = edit, nil
 		end
 		if raw and raw.manualEdit then st.manual_edit = raw.manualEdit end
+		if st.draft and not st.wide then st.selected = nil end
 	end)
 end
 
@@ -128,10 +156,17 @@ local function change(st, cmd, id, choice)
 	if not st.callbacks.check_write then perform(); return end
 	st.write_busy = true
 	st.callbacks.check_write(function(status)
-		st.write_busy = nil
-		if not st.active then return end
-		if status == "ready" then perform()
-		else st.write_error = status; st.callbacks.render() end
+		if not st.active or status ~= "ready" then
+			st.write_busy = nil
+			if st.active then st.write_error = status; st.callbacks.render() end
+			return
+		end
+		st.write_cli("--version", {}, nil, function(raw, why)
+			st.write_busy = nil
+			if not st.active then return end
+			if raw and not why then perform()
+			else st.write_error = why or "Update the Simul CLI on this host"; st.callbacks.render() end
+		end)
 	end)
 end
 
@@ -140,23 +175,49 @@ function Write.act(st, act, value, row_item)
 	if not act:match("^kit%-w%-") then return false end
 	if st.write_busy then return true end
 	local sheet = st.write_sheet
-	local item = row_item or Write.item(st, st.selected) or Write.item(st, st.picked)
+	local item = row_item or Write.item(st, st.selected)
 	if act == "kit-w-clear" then
 		st.write_sheet, st.write_focus, st.picked, st.draft, st.draft_request, st.write_error, st.manual_edit = nil, nil, nil, nil, nil, nil, nil
 		st.callbacks.focus("main.app")
 	elseif act == "kit-w-close" then
 		st.write_sheet, st.write_focus, st.write_error = nil, nil, nil
 		st.callbacks.focus("main.app")
-	elseif act == "kit-w-pick" and row_item then
-		st.picked = if st.picked == row_item.key then nil else row_item.key
+	elseif act == "kit-w-pick" and row_item and Write.can_move(row_item) then
+		local picks = st.picked or {}
+		local index = table.find(picks, row_item.key)
+		if index then table.remove(picks, index)
+		elseif #picks < 24 then table.insert(picks, row_item.key)
+		else st.write_error = "Pick no more than 24 items"; return true end
+		st.picked = if #picks > 0 then picks else nil
+	elseif act:match("^kit%-w%-picks%-") then
+		local items = Write.picks(st)
+		if #items == 0 then return true end
+		if #items ~= #st.picked then st.write_error = "A picked item is no longer in Kit"; return true end
+		local op, delete, remove = Write.pick_set(items)
+		if act == "kit-w-picks-move" and op then
+			st.write_sheet = fields_sheet(op)
+			st.write_sheet.items = table.clone(st.picked)
+		elseif act == "kit-w-picks-delete" and delete then plan(st, picks_request(items, "delete"))
+		elseif act == "kit-w-picks-remove" and remove then plan(st, picks_request(items, "remove")) end
 	elseif act == "kit-w-move" and item and Write.can_move(item) then
 		st.write_sheet = fields_sheet(if item.group.kind == "learned" then "file-in" else "move", item)
 	elseif act == "kit-w-target" and sheet then
-		local source = Write.item(st, sheet.item)
+		local sources = {}
+		if sheet.items then
+			for _, key in sheet.items do
+				local source = Write.item(st, key)
+				if not source then st.write_error = "A picked item is no longer in Kit"; return true end
+				table.insert(sources, source)
+			end
+		else
+			local source = Write.item(st, sheet.item)
+			if source then sources[1] = source end
+		end
 		local bundle
 		for _, b in st.model.bundles do if b.path == value then bundle = b; break end end
-		if source and bundle and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf") and bundle.path ~= source.group.path then
-			local draft = item_request(source, if bundle.kind == "shelf" then "remove" else sheet.kind)
+		if #sources > 0 and bundle and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf") then
+			for _, source in sources do if bundle.path == source.group.path then return true end end
+			local draft = picks_request(sources, if bundle.kind == "shelf" then "remove" else sheet.kind)
 			if bundle.kind ~= "shelf" then draft.destination = bundle.path end
 			plan(st, draft)
 		end
@@ -179,13 +240,14 @@ function Write.act(st, act, value, row_item)
 					if type(field.value) == "table" then
 						for _, text in field.value do if type(text) == "string" then add_condition(edit, text) end end
 					elseif type(field.value) == "string" then add_condition(edit, field.value) end
+					add_field(edit, "try", "")
 				else
 					local text = if type(field.value) == "table" then st.api.json.encode(field.value)
-						elseif type(field.value) == "number" then tostring(field.value) elseif type(field.value) == "string" then field.value else nil
+						elseif type(field.value) == "number" then tostring(field.value) elseif type(field.value) == "string" then field.value else field.display
 					add_field(edit, field.key, text)
 				end
 			end
-			if edit.rule then add_field(edit, "try", ""); validate_regex(st, edit) end
+			if edit.rule then validate_regex(st, edit) end
 		end)
 	elseif act == "kit-w-add-regex" and sheet and sheet.rule then add_condition(sheet, "")
 	elseif act == "kit-w-drop-regex" and sheet and sheet.buffers[value] and value:match("^regex%-") then
@@ -360,6 +422,8 @@ function Write.key(st, key, item)
 	if key.name == "space" and item and Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
 	if st.draft and key.name == "enter" then return Write.act(st, "kit-w-apply") end
 	if st.undo and key.name == "u" then return Write.act(st, "kit-w-undo") end
+	if st.picked and key.name == "m" then return Write.act(st, "kit-w-picks-move") end
+	if st.picked and key.name == "x" then return Write.act(st, "kit-w-picks-remove") end
 	if item and key.name == "m" then return Write.act(st, "kit-w-move", nil, item) end
 	if item and key.name == "x" then return Write.act(st, "kit-w-remove", nil, item) end
 	return false

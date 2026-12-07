@@ -110,7 +110,7 @@ export function patch(data: Raw, edits: Edit[], file: string): "before" | "after
 	return "before";
 }
 
-const mdFields = ["name", "description"], ruleFields = [...mdFields, "globs", "scope", "condition", "question", "interruptMode"];
+const mdFields = ["name", "description"], ruleFields = [...mdFields, "condition", "question", "scope", "globs", "interruptMode"];
 const mcpFields = ["command", "args", "url", "type", "timeout"];
 export function editableFields(kind: string) {
 	return kind === "mcp" ? mcpFields : kind === "rule" ? ruleFields : ["skill", "agent"].includes(kind) ? mdFields : [];

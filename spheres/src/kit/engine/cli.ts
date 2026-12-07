@@ -236,8 +236,9 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			const keys = editableFields(item.kind);
 			if (!keys.length) refuse("Open this item in an editor");
 			const mcp = item.kind === "mcp", data = document(readText(item.path), mcp ? "mcp" : "markdown").data;
-			const fields = keys.map(key => ({ key, value: get(data, mcp ? ["mcpServers", item.name, key] : [key]).value }));
-			if (mcp && typeof name === "string") fields.unshift({ key: "name", value: name });
+			const fields = keys.map(key => ({ key, value: get(data, mcp ? ["mcpServers", item.name, key] : [key]).value,
+				display: key === "name" ? item.name : undefined }));
+			if (mcp) fields.unshift({ key: "name", value: undefined, display: item.name });
 			print({ version: KIT_PROTOCOL, fields });
 			return 0;
 		}
@@ -278,6 +279,10 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				const raw = readArgument(arg);
 				if (typeof raw.op !== "string" || [raw.fields, raw.expected].some(value => value !== undefined && !isMap(value)) ||
 					[raw.projects, raw.spheres].some(value => value !== undefined && (!Array.isArray(value) || value.some(v => typeof v !== "string")))) refuse("Invalid Kit plan request");
+				if (raw.items !== undefined && (!Array.isArray(raw.items) || raw.items.length < 2 || raw.items.length > 24 ||
+					!["move", "remove", "file-in", "delete"].includes(raw.op) ||
+					raw.items.some(item => !isMap(item) || typeof item.path !== "string" || typeof item.name !== "string" || typeof item.kind !== "string")))
+					refuse("Pick two to twenty-four items for a batch move, filing, removal or deletion");
 				const plan = buildPlan(ctx, raw as Request, scanKit({ chezmoi: false }), scanKit, project);
 				const journal: Journal = { version: 1, host: ctx.host, plan, phase: "planned", cursor: 0, inverse: [] };
 				save(journalPath(ctx, plan.id), journal);

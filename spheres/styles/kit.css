@@ -295,3 +295,7 @@
 	.kit-bar .kit-btn, .kit-write-tools .kit-btn { min-height: 40px; }
 }
 .kit-write-regex.is-bad > .sf-editor { border-color: var(--sf-c-error); }
+.sf-region.sf-region .kit-row > .kit-cell.is-draft { box-shadow: inset 0 0 0 1px var(--accent); border-radius: 999px; }
+.kit-draft-mark { background: var(--kit-on); color: var(--sf-c-accent); }
+.kit-draft-mark .sf-icon { width: 12px; height: 12px; }
+.kit-write-choice:not(.sf-act) { opacity: .58; }

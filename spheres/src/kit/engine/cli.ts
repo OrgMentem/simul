@@ -27,8 +27,8 @@ function viewResult(result: unknown): unknown {
 }
 
 function show(journal: Journal) {
-	const { id, op, steps, before, after, warnings, reach, selection, destination, changes } = journal.plan;
-	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, undo: journal.undo ?? null, parent: journal.parent,
+	const { id, op, steps, before, after, warnings, reach, selection, destination, changes, proposal } = journal.plan;
+	return { version: KIT_PROTOCOL, id, op, effect: journal.effect, phase: journal.phase, before, after, warnings, reach, selection, destination, changes, proposal, undo: journal.undo ?? null, parent: journal.parent,
 		steps: steps.map((step, index) => ({ type: step.type, paths: stepPaths(step), state: index < journal.cursor ? "done" : index === journal.intent ? "intent" : "pending",
 			...ownerCommand(step) })) };
 }
@@ -266,6 +266,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres"],
 					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres"],
 					"new-bundle": ["name (in the Kit folder) or destination (absolute path)", "spheres"],
+					"new-sphere": ["name", "destination", "template (optional)", "adjusted (optional)"],
+					"break-link": ["name"],
 				},
 				consent: { plain: ["target", "config (optional trusted chezmoi read check)"],
 					chezmoi: ["target", "source", "exact (required for policy)", "config: binary, source, destination, config, state, cache"],

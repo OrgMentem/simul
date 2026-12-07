@@ -109,6 +109,7 @@ function V.bar(st, button, detail)
 		line((verb or draft.op) .. (if names then " · " .. names else "")
 			.. (if target then " → " .. Model.short(target, st.model.home) else ""), "kit-strong")
 	end
+	if draft and draft.op == "break-link" then line("Keep the current policy without its template.") end
 	if draft then
 		local attachments = draft.reach and draft.reach.attachments
 		if attachments and #attachments > 0 then line("Attach list " .. draft.reach.list .. " to " .. table.concat(attachments, ", ")) end

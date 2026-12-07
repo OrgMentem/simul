@@ -41,6 +41,54 @@ for (const op of ["edit", "rename", "remove", "delete", "replace", "file-in", "m
 	});
 }
 
+for (const op of ["new-sphere", "break-link"]) {
+	test(`${op} recovers through each policy replacement boundary and Undo restores exact bytes`, () => {
+		for (const boundary of ["pending", "intent:0", "prepared:0", "staged:0", "effect:0"]) {
+			const f = fixture();
+			try {
+				const dest = f.rel("client");
+				fs.mkdirSync(dest);
+				const doc = { version: 2, owner: "tools", lists: { one: { items: ["skill:private"] } },
+					spheres: [{ ...f.spheres[0], deny: ["one"] }, f.spheres[1]],
+					editors: { simul: { seeded: 1, based_on: {} } } };
+				if (op === "break-link") {
+					doc.spheres.push({ name: "client", projects_folder: dest, bundles: [], deny: [] });
+					Object.assign(doc.editors.simul.based_on, { client: { sphere: "a" } });
+				}
+				write(f.policy, JSON.stringify(doc) + "\n");
+				skill(f.a, "private");
+				const bytes = read(f.policy);
+				const draft = f.plan({ op, name: "client", destination: dest, template: "a", projects: [dest] });
+				expect(read(f.policy)).toBe(bytes);
+				expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, boundary).crash).toBe("SIGKILL");
+				expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+				const effective = JSON.parse(read(f.policy));
+				expect(effective.spheres.find(row => row.name === "client").deny).toEqual(["one"]);
+				expect(effective.editors.simul.based_on.client?.sphere).toBe(op === "break-link" ? undefined : "a");
+				f.compareDraft(draft);
+				f.undo(draft);
+				expect(read(f.policy)).toBe(bytes);
+			} finally { f.close(); }
+		}
+	}, 15_000);
+}
+
+test("The first sphere can recover before publication and Undo removes the new file", () => {
+	const f = fixture();
+	try {
+		fs.unlinkSync(f.policy);
+		fs.rmdirSync(path.dirname(f.policy));
+		const draft = f.plan({ op: "new-sphere", name: "a", destination: f.aProject });
+		expect(fs.existsSync(f.policy)).toBe(false);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		expect(fs.existsSync(f.policy)).toBe(false);
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(JSON.parse(read(f.policy)).spheres).toEqual([{ name: "a", projects_folder: f.aProject }]);
+		f.undo(draft);
+		expect(fs.existsSync(f.policy)).toBe(false);
+	} finally { f.close(); }
+}, 15_000);
+
 test("A save between field staging and publish does not overwrite either writer", () => {
 	for (const key of ["other", "description"]) {
 		const f = fixture();

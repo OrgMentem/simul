@@ -1,7 +1,7 @@
 --!nonstrict
 -- Run with: luau tests/spheres_editor.test.luau
 -- Settings › Projects and the sphere picker, with a fixture filesystem:
--- the pending seed, "+ folder", the projects folder used last, and Regex.
+-- the pending seed, the projects folder used last, and Regex.
 local Fake = require("./helpers/fake_ui")
 local U = require("../lib/ui")
 local J = require("../lib/ojson")
@@ -138,16 +138,15 @@ local r = B.resolve(ctx, sheet)
 check("no spheres file: the older folder is a projects folder, pending", B.on(ctx) and B.view(ctx).pending.dev == true and r.sphere ~= nil and r.sphere.name == "dev")
 check("a plain name goes under the chosen projects folder", r.cwd == "~/@dev/my-app", tostring(r.cwd))
 local making = B.making(ctx, sheet)
-check("the step shows the spheres as pills, the chosen one on, and + folder", making ~= nil and Fake.has_class(Fake.by_key(making, "b1") :: any, "is-on") and Fake.by_key(making, "add") ~= nil and string.find(Fake.text(making), "~/@dev/my-app", 1, true) ~= nil)
+check("the project name keeps the sphere choices and Other folder", making ~= nil and Fake.has_class(Fake.by_key(making, "b1") :: any, "is-on") and Fake.by_key(making, "add") ~= nil and string.find(Fake.text(making), "~/@dev/my-app", 1, true) ~= nil)
 check("viewing writes nothing", files[REG] == nil and runs == 0)
 
--- "+ folder": the name field takes a path; ⏎ adds it (with the seed) and chooses it.
-B.S.adding = true
-TextEdit.set(sheet.filter, "~/@research")
-local how = B.finish(ctx, sheet)
-local t1 = tree()
-check("+ folder: ⏎ writes the spheres file with the seed, the marker and the new projects folder", how == "stay" and t1 ~= nil and Spheres.find(t1, "dev") ~= nil and Spheres.find(t1, "research") ~= nil and Spheres.editor_value(t1, "seeded") == 1)
-check("+ folder: the new projects folder is chosen", B.S.sel == "research" and not B.S.adding)
+-- Install a second sphere through the shared writer before choosing it.
+B.write(ctx, nil, function(doc)
+	local _, why = Spheres.add(doc, "~/@research", HOME)
+	return why
+end)
+B.state(ctx.ui).sel = "research"
 TextEdit.set(sheet.filter, "Site")
 local how2, root = B.finish(ctx, sheet)
 check("⏎ on a name: the message step in the chosen projects folder", how2 == "message" and root == "~/@research" and sheet.bx_base == "research")

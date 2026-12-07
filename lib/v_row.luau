@@ -460,7 +460,7 @@ local function new_row(sheet: C.Sheet): { any }
 		table.insert(kids, U.keep_tap(U.el("button", {
 			key = "next",
 			class = "ar-row-btn" .. (if named then " is-on" else ""),
-			title = "Next: the message (⏎)",
+			title = require("./spheres_editor").next_title(sheet),
 			attrs = { ["aria-label"] = "Next" },
 			actions = { click = "new-next" },
 		}, { U.icon("arrow-right") }), "new-next"))

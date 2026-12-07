@@ -5,6 +5,7 @@ import { files, isUnder, normalize } from "../paths.ts";
 import { array, isMap, parseSpheresFile, spheresFileFrom, type Raw } from "../spheres-file.ts";
 import { which } from "../which.ts";
 import { linkTarget, readForWrite, withLock, writeJsonAtomic } from "../write.ts";
+import { prepareBasedOn } from "../based-on.ts";
 import { type Budget, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
 
 function operands(raw: Raw, from: string, to: string, knownPlacements: Set<string>, names: Set<string>): SphereOperands {
@@ -135,7 +136,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 					throw new Error(`${drop.path} no longer has the planned display sphere`);
 			}
 		}
-		writeJsonAtomic(file, raw);
+		writeJsonAtomic(file, prepareBasedOn(null, raw));
 		syncFile(file);
 		syncFile(path.dirname(file));
 	});

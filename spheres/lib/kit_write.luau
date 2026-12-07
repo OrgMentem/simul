@@ -4,6 +4,8 @@ local Model = require("./kit_model")
 local Write = {}
 local labels = { move = "Move to…", ["file-in"] = "File in…", remove = "Remove", delete = "Delete", replace = "Replace",
 	edit = "Edit fields", deny = "Deny", lift = "Lift deny", ["other-list"] = "Other list…", ["new-list"] = "New list…", ["new-bundle"] = "New bundle…" }
+labels["break-link"] = "Break link"
+labels["new-sphere"] = "Set up project"
 Write.labels = labels
 
 local function buffer(value)
@@ -340,7 +342,12 @@ function Write.act(st, act, value, row_item)
 		and act ~= "kit-w-undo" and act ~= "kit-w-done" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" then return true end
 	if sheet and act ~= "kit-w-close" and not form_actions[sheet.kind][act] then return true end
 	local item = row_item or Write.item(st, st.selected)
-	if act == "kit-w-clear" then
+	if act == "kit-w-break-link" then
+		local col = st.model and st.model.columns[st.column]
+		if col and col.name == value and col.basedOn then
+			plan(st, { op = "break-link", name = value, projects = if col.project then { col.project } else nil })
+		end
+	elseif act == "kit-w-clear" then
 		st.write = { form = write.pending }
 		st.write_focus = nil
 		Write.resume_edit(st)

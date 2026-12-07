@@ -837,6 +837,20 @@ local function rename_editor_references(tree: any, old: string, new: string?)
 		J.del(editor, key)
 		if new then J.set(editor, "pattern-kept:" .. new, value) end
 	end
+	if new == nil then return end
+	local links = J.get(editor, "based_on")
+	if not J.is_obj(links) then return end
+	local link = J.get(links, old)
+	if link then J.del(links, old); J.set(links, new, link) end
+	for _, name in links.keys do
+		local child = J.get(links, name)
+		if J.get(child, "sphere") == old and J.get(child, "detached") ~= true then J.set(child, "sphere", new) end
+		local also = J.get(J.get(child, "overrides"), "also_use")
+		for _, verb in { "add", "remove", "order" } do
+			local refs = items(J.get(also, verb))
+			for i, ref in refs do if ref == old then refs[i] = new end end
+		end
+	end
 end
 
 local function rename_references(tree: any, old: string, new: string?)

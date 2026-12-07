@@ -256,5 +256,9 @@ if [ "${tmp%/*}" != "${reg%/*}" ]; then
 else
 	candidate=$tmp
 fi
+if [ -n "$5" ]; then
+	PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" \
+		bun "$5" "$reg" "$candidate" "$mode" || fail 1 "Could not resolve the sphere links"
+fi
 mv -f "$candidate" "$reg" || fail 1 "could not rename $candidate over $reg"
 exit 0

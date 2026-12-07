@@ -120,6 +120,19 @@ local function pop_tip(st, phone)
 	return U.div("kit-info-group " .. display, controls, "info-group")
 end
 
+local function based_on(st, col)
+	local link = col and col.basedOn
+	if not link then return nil end
+	local state = if link.state == "linked" then "Based on " .. link.sphere
+		elseif link.state == "missing" then "Template missing: " .. link.sphere
+		else "Template cycle: " .. link.sphere
+	return U.div("kit-write-tools kit-based-on", {
+		tag(state, "kit-muted", "template"),
+		button("break", "Break link", if not st.write.request and not st.write.form and not st.write_busy and not st.recover_id
+			then "kit-w-break-link=" .. col.name else nil),
+	}, "based-on")
+end
+
 local function pager(key, count, prev, next, label)
 	return U.div("kit-pages", {
 		button("back", "Previous " .. label, prev, nil, "chev-r"),
@@ -350,7 +363,11 @@ function V.body(st, status, cx)
 		if #pages > 0 then table.insert(children, U.div("kit-desktop kit-page-row", pages, "pages")) end
 		local bar = Writes.bar(st, button, false)
 		if bar then table.insert(children, bar)
-		else table.insert(children, U.div("kit-write-tools", { button("new-bundle", "New bundle…", "kit-w-new-bundle") }, "write-tools")) end
+		else
+			table.insert(children, U.div("kit-write-tools", { button("new-bundle", "New bundle…", "kit-w-new-bundle") }, "write-tools"))
+		end
+		local link = not st.review and based_on(st, st.model.columns[st.column])
+		if link then table.insert(children, link) end
 		table.insert(children, tools(st))
 	end
 	local panel = if st.model and st.wide then (if st.selected then item_detail(st, true) else sphere_inspector(st)) else nil

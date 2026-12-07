@@ -3,7 +3,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../../anchors";
-import { parseSpheresFile, NAME_RE, splitItem, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
+import { parseSpheresFile, isMap, NAME_RE, splitItem, sphereFolders, projectsFolderOf, type SpheresFile, type Raw } from "../../spheres-file";
+import { basedOn, breakBasedOn, prepareBasedOn, stageBasedOn } from "../../based-on";
+import { EMPTY_SPHERES_FILE } from "../../edit";
 import { skillMatches, startupRemovalApplies, type Plan as StartupPlan } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
 import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRuleSupport, type DenyRequest, type ListImpact, type ListReach } from "../deny";
@@ -271,17 +273,60 @@ class Planner {
 	policyEdit(edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">) {
 		if (!edits.length) refuse("The policy already has this value");
 		const owner = this.owner(this.ctx.policy, "policy"), doc = document(readText(owner.physical), "policy");
+		const original = basedOn(doc.data) ? document(readText(owner.physical), "policy").data : undefined;
 		const before = policyFootprint(doc.data, guard);
 		if (patch(doc.data, edits, this.ctx.policy) !== "before") refuse("The policy already has this value");
-		const candidate = parseSpheresFile(doc.render(), this.scan.home);
+		const next = original ? prepareBasedOn(original, doc.data) : doc.data;
+		const candidate = parseSpheresFile(JSON.stringify(next), this.scan.home);
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
 		if (guard.kind === "list") {
 			const issue = ruleOverlayProblem(candidate, guard.key);
 			if (issue) refuse(issue);
 		}
 		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
-		this.patch(this.ctx.policy, owner, "policy", edits, false, { ...guard, before, after: policyFootprint(candidate.raw, guard) });
+		this.patch(this.ctx.policy, owner, "policy", original ? changesToPolicy(original, next) : edits, false, { ...guard, before, after: policyFootprint(candidate.raw, guard) });
 	}
+	updateBasedOn(request: Request) {
+		const owner = this.owner(this.ctx.policy, "policy");
+		const present = exists(owner.physical);
+		const doc = document(present ? readText(owner.physical) : EMPTY_SPHERES_FILE, "policy");
+		const name = request.name;
+		if (typeof name !== "string" || !NAME_RE.test(name)) refuse("Use 1 to 32 lowercase letters, numbers, hyphens or underscores");
+		const before = doc.data;
+		let draft: Raw;
+		if (request.op === "break-link") draft = breakBasedOn(before, name);
+		else {
+			const folder = absolute(request.destination);
+			if (folder === "/" || canonicalPath(folder) === canonicalPath(this.scan.home) || /[\x00-\x1f\x7f]/.test(folder))
+				refuse("Choose a projects folder below the home or root folder");
+			const parent = request.template ?? null;
+			if (parent !== null && typeof parent !== "string" || request.adjusted !== undefined && !isMap(request.adjusted) ||
+				request.adjustmentBase !== undefined && !isMap(request.adjustmentBase))
+				refuse("Choose a template and valid sphere settings");
+			const baseline = parseSpheresFile(doc.render(), this.scan.home);
+			if (baseline.present && baseline.spheres.some(sphere => sphere.projects_folder && canonicalPath(sphere.projects_folder) === canonicalPath(folder)))
+				refuse(`A sphere already uses ${folder}`);
+			draft = stageBasedOn(before, { name, projects_folder: folder }, parent as string | null, request.adjusted as Raw | undefined, request.adjustmentBase as Raw | undefined);
+		}
+		const next = prepareBasedOn(before, draft);
+		this.setPolicy(next);
+		if (present) this.patch(this.ctx.policy, owner, "policy", changesToPolicy(before, next));
+		else {
+			this.builder.steps.push({ type: "file", path: owner.physical, text: JSON.stringify(next, null, 2) + "\n", create: true });
+		}
+	}
+	setPolicy(next: Raw) {
+		const candidate = parseSpheresFile(JSON.stringify(next), this.scan.home);
+		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
+		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
+	}
+}
+
+function changesToPolicy(before: Raw, after: Raw): Edit[] {
+	return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap(key => {
+		const a = get(before, [key]), b = get(after, [key]);
+		return compare(a, b) ? [] : [{ keys: [key], before: a, after: b }];
+	});
 }
 
 function trash(item: Item, suffix: string, timestamp: Date) {
@@ -390,7 +435,10 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	const selection: NonNullable<Plan["selection"]> = [];
 	let destinationLabel: string | undefined;
 	let refreshRename: Plan["refreshRename"];
-	if (op === "new-bundle") {
+	if (op === "new-sphere" || op === "break-link") {
+		p.updateBasedOn(request);
+		destinationLabel = request.destination;
+	} else if (op === "new-bundle") {
 		const dir = request.destination === undefined && typeof request.name === "string" && NAME_RE.test(request.name)
 			? path.join(ctx.kit, "bundles", request.name) : absolute(request.destination);
 		destinationLabel = dir;
@@ -554,8 +602,9 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 		}
 	}
 	if (!p.builder.steps.length) refuse("There is no change to apply");
-	const after = scanKit({ policy: p.policy, items: p.preview, chezmoi: false });
-	const paths = targets(p.policy, request.projects);
+	const after = scanKit({ policy: p.policy, items: op === "new-sphere" ? undefined : p.preview, chezmoi: false });
+	const linked = op === "new-sphere" || op === "break-link";
+	const paths = linked ? (request.projects ?? (request.destination ? [request.destination] : [])) : targets(p.policy, request.projects);
 	if (paths.length) p.warnings.add("Other projects are unchecked");
 	const before = summarize(scan, paths, project);
 	const projected = summarize(after, paths, project, p.builder.made, { scan, access: p.access, steps: p.builder.steps });
@@ -573,6 +622,18 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 			} else if (prior.open !== next.open) p.warnings.add(`${name}: ${next.open ? "allows" : "denies"} ${p.reach.item}`);
 		}
 	}
+	const sphere = linked && p.policy.present && Array.isArray(p.policy.raw.spheres)
+		? p.policy.raw.spheres.find(row => isMap(row) && row.name === request.name) as Raw | undefined : undefined;
+	const link = linked && p.policy.present && request.name !== undefined ? p.policy.links[request.name] : undefined;
+	const sample = projected.projects.find(row => row.path === request.destination);
+	const dirs = (sample?.bundles ?? []).map(canonicalPath);
+	const kit = sample?.cells.filter(cell => cell.open && dirs.some(dir => under(canonicalPath(cell.path), dir))) ?? [];
+	const summary = sample ? { skills: kit.filter(cell => cell.kind === "skill").length,
+		mcp: kit.filter(cell => cell.kind === "mcp").map(cell => cell.name),
+		tokens: kit.reduce((n, cell) => n + (cell.tokens ?? 0), 0),
+		unchecked: sample.unchecked } : undefined;
+	const proposal = sphere ? { sphere, link, summary, own: typeof sphere.projects_folder === "string" &&
+		stat(path.join(sphere.projects_folder, ".agents"))?.isDirectory() === true } : undefined;
 	return { version: 1, id, op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
-		selection, destination: destinationLabel, before, after: projected, changes };
+		selection, destination: destinationLabel, before, after: projected, changes, proposal };
 }

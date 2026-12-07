@@ -13,6 +13,7 @@ import type { WorkerResult } from "./discovery-worker.ts";
 import { under } from "./engine/disk.ts";
 import { kitWriteCli } from "./engine/cli.ts";
 import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
+import { projectTemplate } from "./project-template.ts";
 
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
@@ -115,6 +116,7 @@ async function reach(scan: KitScan, sdk?: KitSdkState, since?: string) {
 				: sdk.status === "omp_unavailable" ? "Kit cannot read the installed omp version"
 				: `Kit does not have the check for omp ${sdk.installedVersion}`;
 			columns.push({ name: sphere.name, project: result?.project ?? sphere.projects_folder, checked,
+				basedOn: policy.present ? policy.links[sphere.name] : undefined,
 				estimated: !!estimate, remoteDependent, reason, bundles: result?.bundles ?? estimate?.bundles, cells: checked || estimate ? cells : {} });
 		}
 	}
@@ -210,7 +212,11 @@ export async function kitReadCli(args: string[]): Promise<number> {
 	if (!options.includes("--json")) throw new Usage("Kit scan and discover require --json");
 	const flags = options.filter(option => option !== "--json");
 	let result: unknown;
-	if (op === "scan") {
+	if (op === "project-template") {
+		const operands = flags.filter(flag => flag !== "--view");
+		if (operands.length !== 1) throw new Usage("Use kit project-template FOLDER --json");
+		result = projectTemplate(operands[0]);
+	} else if (op === "scan") {
 		if (flags[0] === "--refresh") {
 			if (flags.length > 2 || flags[1] && !/^[a-f0-9]{64}$/.test(flags[1])) throw new Usage("Use kit scan --refresh [fingerprint] --json");
 			result = await reach(scanKit({ chezmoi: false }), undefined, flags[1]);

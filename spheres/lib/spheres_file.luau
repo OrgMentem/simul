@@ -170,6 +170,21 @@ local function command(io: Io, ...: string): { string }
 	return { "/bin/sh", io.plugin_dir .. "/" .. Store.SCRIPT, ... }
 end
 
+local function link_script(io: Io): string
+	local path = io.plugin_dir .. "/src/based-on-write.ts"
+	return if io.fs.exists(path) then path else io.plugin_dir .. "/spheres/src/based-on-write.ts"
+end
+
+function Store.preview_links(io: Io, before: string, after: string, done: (any, string?) -> ())
+	local args = require("./folder_move").bun_args(link_script(io), { "--preview" })
+	local ok = pcall(io.run, args, { timeout_ms = 3000, stdin = tern.json.encode({ before = before, after = after }) }, function(res: any)
+		local read, result = pcall(tern.json.decode, res.stdout or "")
+		if res.status == 0 and read and type(result) == "table" then done(result, nil)
+		else done(nil, string.match(res.stdout or "", "[^\n]+") or "Cannot resolve the sphere links") end
+	end)
+	if not ok then done(nil, "Cannot start the sphere link resolver") end
+end
+
 local function resolve_link(io: Io, path: string, done: (string?) -> ())
 	local started = pcall(io.run, command(io, "--resolve", path), { timeout_ms = 3000 }, function(result: any)
 		done(if result.status == 0 then string.match(result.stdout or "", "^(.-)\n$") else nil)
@@ -418,6 +433,9 @@ local function attempt(io: Io, job: any, tries: number)
 		return
 	end
 	local argv = command(io, paths.spheres_file, paths.lock, tmp, if text == nil then "absent" else "present")
+	if Spheres.editor_value(reg.tree, "based_on") ~= nil or Spheres.editor_value(tree, "based_on") ~= nil then
+		table.insert(argv, link_script(io))
+	end
 	local started, start_err = pcall(io.run, argv, { stdin = text or "", timeout_ms = 10000 }, function(result: any)
 		local status = result.status
 		if status == 0 then

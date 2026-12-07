@@ -169,7 +169,8 @@ export function authorize(ctx: LocalState, file: string, use: "item" | "policy" 
 	if (use === "policy") {
 		const physical = real(file);
 		const raw = exists(physical) ? JSON.parse(readText(physical)) : null;
-		if (raw?.owner !== "tools" || (physical !== path.join(ctx.config, "spheres.json") && physical !== path.join(real(ctx.kit), "spheres.json")))
+		if (raw?.owner !== "tools" && (raw !== null || physical !== file) ||
+			(physical !== path.join(ctx.config, "spheres.json") && physical !== path.join(real(ctx.kit), "spheres.json")))
 			refuse(`The spheres file needs exact owner enrollment: ${file}`, "Open in editor", "Enroll source, target and adapter");
 		return { kind: "policy", base: ctx.config, physical };
 	}

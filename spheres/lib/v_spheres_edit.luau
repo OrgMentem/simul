@@ -494,6 +494,10 @@ local function edit_body(st, sheet, body)
 	local s, ro = sheet.base, st.reason ~= nil
 	local rendered_name = if ro then row("name", s.name, "pen") else input("field", sheet.field, "Sphere name", "sph-name")
 	table.insert(body, rendered_name)
+	if not st.save_draft then
+		local children = Mode.dependants(st, s.name)
+		if #children > 0 then table.insert(body, U.text("sph-item-text", "Also changes " .. table.concat(children, ", "), "dependants")) end
+	end
 	local e = error_node(st, "name")
 	if e then table.insert(body, e) end
 	table.insert(body, heading("folder-label", "Projects folder", "folder-plus", Info.mark(st.ui, "spheres-folder", "Projects folder", {
@@ -597,7 +601,8 @@ function V.layer(st, ctx)
 	if sheet.kind == "edit" then
 		title, icon = sheet.name, ""
 		edit_body(st, sheet, body)
-		controls = if st.reason then { cancel } else { commit("delete", "Delete", true), cancel, commit("save", "Save") }
+		controls = if st.reason then { cancel } elseif st.save_draft then { cancel, commit("save", "Save") }
+			else { commit("delete", "Delete", true), cancel, commit("save", "Save") }
 	elseif sheet.kind == "new" then
 		title, icon = "New sphere", "plus"
 		table.insert(body, input("field", sheet.field, "Sphere name", "sph-name"))

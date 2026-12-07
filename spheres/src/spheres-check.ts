@@ -5,6 +5,7 @@ export interface EditCheck { refusals: string[]; warnings: string[]; text: strin
 const REFUSE: Record<string, true> = {
 	invalid_sphere_name: true, duplicate_sphere_name: true, invalid_projects_folder: true,
 	invalid_auto_add: true, invalid_bundle: true, invalid_placement_path: true,
+	based_on_cycle: true, invalid_based_on: true,
 };
 
 /** Check the draft without changing the person's key order or JSON spelling. */

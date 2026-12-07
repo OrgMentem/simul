@@ -1,0 +1,246 @@
+--!nonstrict
+local Editor = require("./v_spheres_edit")
+local Kit = require("./kit_state")
+local J = require("./ojson")
+local Spheres = require("./spheres")
+local Store = require("./spheres_file")
+local Text = require("./textedit")
+local U = require("./view_ui")
+
+local Setup = {}
+local Mode = Editor.mode
+
+local function durable(s, id, undo)
+	if s.record then s.record(id, undo) end
+end
+function Setup.open(options)
+	options.phase = "folder"
+	options.command = options.command or function(...) Kit.command(tern, ...) end
+	return options
+end
+
+local function request(s, cmd, args, input, done)
+	local ticket = {}
+	s.pending, s.error = ticket, nil
+	s.command(cmd, args, input, function(result, why)
+		if s.pending ~= ticket or not s.active() then return end
+		s.pending = nil
+		done(result, why)
+		s.render()
+	end)
+end
+
+function Setup.plan(s, name)
+	s.plan = nil
+	s.name = name
+	if not Spheres.valid_name(name) then s.error = "Use a sphere name"; return end
+	request(s, "plan", { "-" }, { op = "new-sphere", name = name, destination = s.folder,
+		template = s.template, adjusted = s.adjusted, adjustmentBase = s.adjustment_base }, function(result, why)
+		s.plan, s.error = if why then nil else result, why
+		if s.plan and not s.adjusted then s.adjustment_base = s.plan.proposal.sphere end
+	end)
+end
+
+function Setup.choose_folder(s, value)
+	if s.pending then return end
+	local short, why = Store.valid_folder(value, s.home)
+	if not short then s.error = why; return end
+	local folder = Spheres.norm(short, s.home)
+	local view = s.view()
+	local existing = Spheres.find_projects_folder(view.reg.tree, folder, s.home)
+	if existing then s.finish(folder, J.get(existing, "name")); return end
+	s.folder, s.phase = folder, "sphere"
+	s.guess, s.plan, s.adjustment_base, s.adjusted, s.template = nil, nil, nil, nil, nil
+	s.name = s.name_for(folder, view.reg)
+	s.set_name(s.name)
+	if not s.can_create then
+		s.finish(folder)
+		return
+	end
+	request(s, "project-template", { folder }, nil, function(result, err)
+		if not result or err then s.error = err; return end
+		s.guess, s.template = result, result.template
+		Setup.plan(s, s.name)
+	end)
+end
+
+function Setup.pick(s, name, template)
+	if s.applying or s.recovery or not s.guess then return end
+	if template ~= "" and not table.find(s.guess.templates, template) then return end
+	s.template, s.adjusted, s.adjustment_base = if template == "" then nil else template, nil, nil
+	Setup.plan(s, name)
+end
+
+function Setup.adjust(s)
+	if s.pending or not s.plan or s.recovery then return end
+	local view = s.view()
+	local tree = J.copy(view.reg.tree or Spheres.fresh())
+	local proposal = J.decode(tern.json.encode(s.plan.proposal.sphere))
+	local why = Spheres.insert(tree, proposal)
+	if why then s.error = why; return end
+	s.focus("main.app")
+	s.editor = Mode.adjust({ ui = s.ui, home = s.home, render = s.render, focus = s.focus,
+		standalone = s.standalone, discovery = s.discovery }, Spheres.read(J.encode(tree), s.home), s.name, function(node, name, folder)
+		local normalized = Spheres.norm(folder, s.home)
+		if not normalized then return "Choose a projects folder" end
+		s.editor = nil
+		s.adjusted = tern.json.decode(J.encode(node))
+		s.folder = normalized
+		s.set_name(name)
+		Setup.plan(s, name)
+		return nil
+	end, function() s.editor = nil end)
+end
+
+function Setup.submit(s, value)
+	if s.phase == "folder" then Setup.choose_folder(s, value); return end
+	if s.pending then return end
+	if s.recovery then
+		s.applying = true
+		request(s, "recover", { s.recovery, "finish", "--yes" }, nil, function(result, why)
+			if result and result.phase == "planned" then
+				s.recovery = nil
+				durable(s, nil)
+				s.applying = nil
+				s.error = "Review the result and continue"
+				return
+			end
+			s.applying, s.error = nil, why
+			if result and not why and result.phase == "done" then
+				s.recovery = nil
+				s.finish(s.folder, s.name, result.id)
+				durable(s, nil, result.id)
+			end
+		end)
+		return
+	end
+	if not s.plan or not s.plan.proposal or s.name ~= value then Setup.plan(s, value); return end
+	s.applying = true
+	durable(s, s.plan.id)
+	request(s, "apply", { s.plan.id, s.plan.effect, "--yes" }, nil, function(result, why)
+		s.applying = nil
+		if result and result.draft then
+			s.plan = result.draft
+			durable(s, nil)
+			s.error = "The result changed. Review it and continue."
+		elseif why then
+			s.error = why
+			s.recovery = if result and result.phase == "pending" then result.id elseif not result then s.plan.id else nil
+			if not s.recovery then durable(s, nil) end
+		elseif result and result.phase == "done" then
+			durable(s, nil, result.id)
+			s.finish(s.folder, s.name, result.id)
+		end
+	end)
+end
+
+function Setup.cancel(s)
+	if s.applying or s.recovery then return end
+	s.pending = nil
+	if s.phase == "sphere" then
+		s.phase, s.plan, s.error = "folder", nil, nil
+		s.set_name(Spheres.short(s.folder, s.home))
+	else s.close() end
+end
+
+function Setup.once(s)
+	if not s.applying and not s.recovery and s.folder then
+		s.pending = nil
+		s.finish(s.folder)
+	end
+end
+
+function Setup.layer(s, ctx)
+	return if s and s.editor then Editor.layer(s.editor, ctx) else nil
+end
+
+function Setup.editor_event(s, ev)
+	if not s or not s.editor then return false end
+	if ev.ev == "action" and type(ev.act) == "string" and string.sub(ev.act, 1, 4) == "sph:" then
+		Mode.act(s.editor, ev.act, ev.value, ev)
+		return true
+	end
+	return Mode.event(s.editor, ev)
+end
+
+function Setup.editor_key(s, key)
+	return s and s.editor and Mode.key(s.editor, key) or false
+end
+
+local function result(s)
+	local p = s.plan and s.plan.proposal
+	if not p then return "Checking kit…", nil end
+	local kit = p.summary
+	local parts = {}
+	if kit then
+		if kit.skills > 0 then table.insert(parts, kit.skills .. (if kit.skills == 1 then " skill" else " skills")) end
+		for _, mcp in kit.mcp do table.insert(parts, mcp) end
+	end
+	for _, list in p.sphere.deny or {} do table.insert(parts, list .. " denied") end
+	if kit and kit.tokens > 0 then table.insert(parts, "≈" .. math.round(kit.tokens / 100) / 10 .. "k") end
+	local lead = if s.template then s.template .. "’s kit" elseif s.adjusted then "the adjusted kit" elseif p.own then "this folder’s .agents" else "no sphere kit"
+	if p.own and (s.template or s.adjusted) then lead ..= " + .agents" end
+	return "Agents here get " .. lead .. (if #parts > 0 then ": " .. table.concat(parts, " · ") else ""), kit and kit.unchecked
+end
+
+function Setup.body(s, keep)
+	local function button(key, text, action, class, typed)
+		local node = U.button(key, text, action, { class = class })
+		return if keep and typed and action then U.keep_tap(node, action) else node
+	end
+	local kids = {}
+	if s.phase == "folder" then
+		table.insert(kids, U.text("ar-pnp-h", if s.project then "Folder for " .. s.project else "Projects folder", "h"))
+		local options = s.folders or {}
+		local rows = {}
+		for i, option in options do
+			table.insert(rows, button("folder-" .. i, Spheres.short(option, s.home), "bx-folder=" .. option, "ar-pnp-row", true))
+		end
+		if #rows > 0 then table.insert(kids, U.div("ar-pnp-rows", rows, "rows")) end
+	else
+		table.insert(kids, U.text("ar-pnp-h", "New sphere", "h"))
+		table.insert(kids, U.text("ar-pnp-path", Spheres.short(s.folder, s.home), "path"))
+		local guess = s.guess
+		if guess and #guess.projects > 0 then
+			local count = #guess.projects
+			local names = table.concat(guess.projects, ", ", 1, math.min(3, count))
+			local note = count .. (if count == 1 then " project: " elseif guess.capped then "+ projects: " else " projects: ") .. names
+			if count > 3 then note ..= " and " .. (count - 3) .. " more" end
+			table.insert(kids, U.text("ar-pnp-state", note, "join"))
+		end
+		local link = s.plan and s.plan.proposal.link
+		local n = link and link.changes or 0
+		local reason = if n > 0 then "Like " .. s.template .. ", " .. n .. (if n == 1 then " change" else " changes")
+			elseif s.template and guess and guess.template == s.template then "Like " .. s.template .. ": " .. guess.reason
+			elseif s.template then "Based on " .. s.template
+			elseif guess and not guess.template then guess.reason else "No template"
+		if guess then table.insert(kids, U.text("ar-pnp-reason", reason, "reason")) end
+		local line, unchecked = result(s)
+		if s.project and s.plan then unchecked = (unchecked and unchecked .. " · " or "") .. "New project unchecked" end
+		if s.plan or s.pending then
+			table.insert(kids, U.el("div", { key = "result", class = "ar-pnp-result", title = unchecked, text = line }))
+		end
+		if unchecked then table.insert(kids, U.el("span", { key = "unchecked", class = "ar-pnp-state", title = unchecked, text = "Kit estimate" })) end
+		if guess and not s.recovery then
+			local templates = {}
+			for i, template in guess.templates do
+				table.insert(templates, button("template-" .. i, template, "bx-template=" .. template,
+					"ar-pnp-chip" .. (if s.template == template then " is-on" else ""), true))
+			end
+			table.insert(templates, button("nothing", "Nothing", "bx-template=", "ar-pnp-chip" .. (if not s.template then " is-on" else ""), true))
+			table.insert(kids, U.div("ar-pnp-templates", templates, "templates"))
+		end
+		if s.recovery then table.insert(kids, U.text("ar-pnp-state", "Continue to recover", "recover")) end
+		if not s.recovery then
+			local buttons = { button("once", "Only for this project", if not s.applying and s.project then "bx-once" else nil, "ar-pnp-link") }
+			if not s.project then table.clear(buttons) end
+			table.insert(buttons, button("adjust", "Adjust…", if s.plan and not s.pending then "bx-adjust" else nil, "ar-pnp-adjust"))
+			table.insert(kids, U.div("ar-pnp-actions", buttons, "actions"))
+		end
+		table.insert(kids, U.text("ar-pnp-field-label", "Sphere name", "field-label"))
+	end
+	if s.error then table.insert(kids, U.text("ar-pnp-state is-bad", s.error, "error")) end
+	return U.div("ar-naf-making ar-pnp is-" .. s.phase, kids, "making")
+end
+
+return Setup

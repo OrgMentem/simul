@@ -644,7 +644,6 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	Model.colors = roster.settings.colors or {}
 	local focus = (roster :: any).focus_folders
 	local sheet = roster.ui.sheet
-	local editing_spheres = SphereView.mode.get(roster.ui) ~= nil
 	-- The new-agent form, and the session explorer it opened, list a folder's
 	-- whole history: a Find query does not narrow them.
 	local filtered_history = filtered ~= nil and not (sheet ~= nil and (sheet.kind == "new" or (sheet.kind == "sessions" and Route.extra(sheet).back ~= nil)))
@@ -682,8 +681,9 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		layers = if full_layers then Layers.view() else (roster :: any).focus_layers or Layers.view(),
 		repo_projects = roster.repo_projects,
 		raw_repo_projects = roster.raw_repo_projects,
-		spheres_history = if editing_spheres then Past.all() else nil,
-		spheres_archive = if editing_spheres then require("./lib/archive").folders() else nil,
+		inventory_wake = function()
+			if SphereView.mode.get(roster.ui) then pcall(function() roster.cx:render() end) end
+		end,
 		roots_env = tern.getenv("SIMUL_ROOTS"),
 		-- The classifier's last failure (kv `classifier_v1`, the host writes it),
 		-- for the settings sheet's classifier row; read only while it is open.
@@ -5462,8 +5462,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			(ui :: any).spheres_status = if result == "ready" then nil else result
 			if result == "ready" then
 				local ctx: any = ctx_of(roster)
-				ctx.spheres_history = Past.all()
-				ctx.spheres_archive = require("./lib/archive").folders()
 				local st = SphereView.mode.open(ctx, require("./lib/spheres_roster"),
 					function() pcall(function() roster.cx:render() end) end,
 					function(path: string) queue_frame(roster, nil, path) end, cwd, name, function() return ctx_of(roster) end)

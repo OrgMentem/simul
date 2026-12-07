@@ -11,6 +11,8 @@ OWNER = (
     "lib/v_spheres_edit.luau", "lib/spheres_mode.luau", "lib/sphere_access.luau",
     "lib/sphere_edits.luau", "lib/sphere_signals.luau", "lib/sphere_suggest.luau",
     "lib/sphere_choices.luau", "lib/view_ui.luau",
+    "lib/inventory.luau", "lib/inventory_host.luau", "tools/project-inventory.ts",
+    "lib/inventory_window.luau",
     "tools/spheres-write.sh", "tools/sphere-signals.sh",
 )
 SUPPORT = ("lib/info.luau", "lib/kv.luau", "lib/textedit.luau", "lib/native_edit.luau")

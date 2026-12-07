@@ -136,6 +136,36 @@ local function card_signals(st, card)
 	return U.div("sph-signals", children, "signals")
 end
 
+function V.checkouts(st, card)
+	local info = card.inventory
+	local rows = { U.text("sph-checkout-reason", card.checkout_reason .. " · " .. info.source, "reason") }
+	for i, dir in info.folders do
+		local on = dir == card.path
+		local short = Spheres.short(dir, st.home)
+		local label = short .. (if info.branches[dir] then " · " .. info.branches[dir] else "")
+		local what = if on then "Current checkout: " else "Choose checkout: "
+		local button = U.button("checkout-" .. i, label, if on then nil else "sph:checkout=" .. card.id .. "|" .. i,
+			{ class = "sph-checkout" .. (if on then " is-on" else ""), title = what .. dir })
+		button.p.attrs = { ["aria-pressed"] = tostring(on) }
+		table.insert(rows, button)
+	end
+	return U.div("sph-checkouts", rows, "checkouts")
+end
+
+function V.inventory(st, can_scan)
+	local info = st.inventory
+	if not info then return nil end
+	local kids = {}
+	if info.pending then
+		table.insert(kids, U.text("", "Reading projects on this host…", "state"))
+	else
+		local text = if #info.gaps > 0 then "Partial inventory: " .. table.concat(info.gaps, ", ") else "Projects on " .. info.host
+		table.insert(kids, U.text("", text, "status"))
+		if can_scan and #info.gaps > 0 then table.insert(kids, U.button("rescan", "Scan again", "sph:rescan")) end
+	end
+	return U.div("sph-inventory", kids, "inventory")
+end
+
 local function card_node(st, ctx, card, label)
 	local project, picked, preview = card.project, st.picked[card.id], Mode.preview(st)
 	local dest = preview.moves[card.id]
@@ -143,6 +173,7 @@ local function card_node(st, ctx, card, label)
 		U.el("span", { key = "pick", class = "sph-pick" }, { if picked then U.icon("check") else nil }),
 		U.text("ar-pname", label, "title"),
 	}
+	if card.inventory.disambiguate then head[2].p.title = card.inventory.disambiguate end
 	local tile = st.source.tile(ctx, project.name, label)
 	if tile then table.insert(head, 2, tile) end
 	if st.find then table.insert(head, U.tap_field("sph-keep", "preserve")) end
@@ -163,7 +194,10 @@ local function card_node(st, ctx, card, label)
 		.. (if picked then " is-picked" else "") .. (if dest then " is-moving" elseif preview.matches[card.id] then " is-matching" else "")
 	local kids = { action("div", "head", "ar-phead sph-card-head", (if picked then "Picked: " else "Pick ") .. label,
 		"sph:pick=" .. card.id, head, { role = "button", ["aria-pressed"] = tostring(picked == true) }) }
-	if picked or st.draft and st.draft.origin == card.id then table.insert(kids, card_signals(st, card)) end
+	if picked or st.draft and st.draft.origin == card.id then
+		table.insert(kids, V.checkouts(st, card))
+		table.insert(kids, card_signals(st, card))
+	end
 	return U.el("div", { key = card.id, class = cls, motionKey = card.id }, kids)
 end
 
@@ -305,6 +339,8 @@ function V.board(st, ctx, head, sort)
 		table.insert(kids, U.div("ar-pempty", { U.text("ar-pempty-t", "No projects or spheres", "t") }, "empty"))
 	end
 	if st.reason then table.insert(kids, 2, U.div("sph-read-only", { U.icon("lock"), U.text("", "Read only · " .. st.reason, "why") }, "read-only")) end
+	local inventory = V.inventory(st, true)
+	if inventory then table.insert(kids, 2, inventory) end
 	return U.keep_scroll("ar-projects is-grouped sph-board", kids, "projects", st.find == true)
 end
 
@@ -443,7 +479,7 @@ local function discover_note(st, sheet)
 	if pick == "none" then return "No cards without an agent in this sphere." end
 	local lead = if pick == "default" then "Default: " else ""
 	if period == nil or period == "off" then
-		return lead .. "none while Settings › Projects › Discovery is Off."
+		return lead .. (if st.source.standalone then "none while Discovery is Off." else "none while Settings › Projects › Discovery is Off.")
 	end
 	if pick == "folders" then
 		local folder = Spheres.norm(sheet.folder.text, st.home)
@@ -451,7 +487,7 @@ local function discover_note(st, sheet)
 		return "Each folder directly in " .. Spheres.short(folder, st.home) .. ", at any age."
 	end
 	return lead .. "Git repositories up to 2 levels down, active in the last " .. period .. " d"
-		.. (if pick == "default" then " (Settings › Projects)." else ".")
+		.. (if pick == "default" and not st.source.standalone then " (Settings › Projects)." else ".")
 end
 
 local function edit_body(st, sheet, body)
@@ -470,12 +506,10 @@ local function edit_body(st, sheet, body)
 	if e then table.insert(body, e) end
 	-- Cards without an agent (`discover`, lib/repo_projects.luau): saved
 	-- with the sheet; Settings › Discovery Off stops them all.
-	local discovery_label = if st.source.standalone then "Simul discovery" else "Cards without agents"
+	local discovery_label = "Discovery"
 	table.insert(body, heading("discover-label", discovery_label, "search", Info.mark(st.ui, "spheres-discover", discovery_label, {
-		if st.source.standalone then "This setting controls the cards Simul finds. Spheres does not show agents."
-			else "A folder Simul finds here gets a card, even with no agent in it.",
-		if st.source.standalone then "Hide a card in Simul's Edit spheres to keep it away."
-			else "Hide a card in Edit spheres to keep it away.",
+		"Discovery shows folders even when they have no open panes.",
+		"Hide a card in Edit spheres to keep it out of Discovery.",
 	}, { below = true, align = "start" })))
 	local picks = {}
 	for _, o in DISCOVER do
@@ -484,7 +518,7 @@ local function edit_body(st, sheet, body)
 			table.insert(picks, U.button(o[1], o[2], if ro or st.busy then nil else "sph:discover=" .. o[1], { class = if on then "is-on" else nil }))
 		end
 	end
-	local note = if st.source.standalone then "This choice applies in Simul." else discover_note(st, sheet)
+	local note = discover_note(st, sheet)
 	if sheet.discover ~= (s.discover or "default") then note ..= " Applies on Save." end
 	table.insert(body, U.div("sph-list sph-discover", {
 		row("name", "", nil, U.div("sph-choices", picks, "choices")),

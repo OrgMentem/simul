@@ -74,12 +74,6 @@ end
 -- yes ---------------------------------------------------------------------------------
 do
 	check("the default yes sends yes", C.ACTIONS[1].label == "yes" and C.ACTIONS[1].prompt == "yes")
-	local saved = C.read_actions({ actions = {
-		{ label = "yes", prompt = "Yes, go ahead: {ask}", when = { "asks" } },
-		{ label = "ok", prompt = "Fine - {ask}", when = { "asks" } },
-		{ label = "go", prompt = "go on", when = { "turn" } },
-	}, actions_rev = C.ACTIONS_REV })
-	check("a saved 0.91.0 list: its yes sends yes, another {ask} goes with the dash before it, the rest stays", saved[1].prompt == "yes" and saved[2].prompt == "Fine" and saved[3].prompt == "go on", saved[2].prompt)
 	local two = agent({ reason = asks("Which one?", {
 		{ quote = "Which one?", kind = "decide", required = true },
 		{ quote = "Give the name.", kind = "inform", required = true },

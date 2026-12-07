@@ -40,7 +40,7 @@
 -- The override's existing lifetime clears this memory too. Never keep a
 -- second view in ui, and never include no-sphere or stale spheres file names.
 -- 2026-11-25 (0.234.0): the follow_focus setting (Contracts.Settings), on
--- by default. Off, nil means All, `e` swaps All and Choose (Choose takes the
+-- by default. Off, nil means All, `f` swaps All and Choose (Choose takes the
 -- set All remembered), and the identity leaves out the Focus, so All and
 -- Choose last until the setting comes back on. Turning it on or off ends any
 -- override. Since 0.244.0 the Spheres menu alone turns it: "Stop following
@@ -85,7 +85,7 @@ function V.resolve(roster: any)
 	local restored = roster.focus_restored
 	roster.focus_restored = nil
 	if previous == nil and restored ~= nil then
-		if restored.legacy_choose or restored.identity == identity then
+		if restored.identity == identity then
 			roster.focus_override = restored.override
 		elseif follow and restored.identity ~= "off" then
 			roster.focus_ended = { override = restored.override, mode = file.mode }
@@ -100,9 +100,7 @@ function V.resolve(roster: any)
 	if not follow then roster.focus_ended = nil end
 	local override = roster.focus_override
 	local kind = if override == nil then (if follow then "follow" else "all") elseif override.all then "all" else "choose"
-	-- `mapped` comes from a window that reads the setting; an older one sends `view` alone.
-	local mapped = file.mapped or file.view
-	local spheres = if override == nil then (if follow then mapped else nil) elseif override.all then nil else override.spheres
+	local spheres = if override == nil then (if follow then file.mapped else nil) elseif override.all then nil else override.spheres
 	roster.focus_view = { kind = kind, spheres = spheres, file = file, how = file.how, unknown = file.unknown, identity = identity, follow = follow }
 end
 
@@ -128,9 +126,6 @@ function V.dump(roster: any, array: (any) -> any): any?
 	elseif roster.focus_restored ~= nil then
 		identity, override = roster.focus_restored.identity, roster.focus_restored.override
 	end
-	if roster.focus_view == nil and roster.focus_restored ~= nil and roster.focus_restored.legacy_choose then
-		return { identity = identity, legacy_choose = true }
-	end
 	if identity == nil or override == nil then return nil end
 	local function names(list: { string }?): any?
 		return if list ~= nil then array(table.clone(list)) else nil
@@ -140,7 +135,7 @@ function V.dump(roster: any, array: (any) -> any): any?
 end
 
 -- The record V.dump saved, or nil when it is not one. V.resolve gives it back.
-function V.load(saved: any): { identity: string, override: any, legacy_choose: boolean? }?
+function V.load(saved: any): { identity: string, override: any }?
 	local raw = if type(saved) == "table" then saved.focus else nil
 	if type(raw) ~= "table" then return nil end
 	local saved_identity: any = (raw :: any).identity
@@ -157,10 +152,6 @@ function V.load(saved: any): { identity: string, override: any, legacy_choose: b
 	if raw.all == true then return { identity = identity, override = { all = true, before = names(raw.before) } } end
 	local spheres = names(raw.spheres)
 	if spheres then return { identity = identity, override = { spheres = spheres } } end
-	-- A v1 Choose does not carry its selection or its direct Focus identity.
-	if raw.legacy_choose == true or type(raw.areas) == "table" then
-		return { identity = identity, override = { all = true }, legacy_choose = true }
-	end
 	return nil
 end
 
@@ -185,7 +176,7 @@ function V.change(roster: any, act: string, name: string?): boolean
 		local before = if roster.focus_override ~= nil and roster.focus_override.all then roster.focus_override.before else V.view(roster)
 		roster.focus_override = { all = true, before = if before ~= nil then table.clone(before) else nil }
 	elseif act == "focus-toggle-all" then
-		-- Off, nothing follows: `e` goes back to the spheres All remembered.
+		-- Off, nothing follows: `f` goes back to the spheres All remembered.
 		if not V.following(roster) then return V.change(roster, "focus-choose") end
 		roster.focus_override = nil
 	elseif act == "focus-choose" then

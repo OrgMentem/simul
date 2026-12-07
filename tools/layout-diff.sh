@@ -18,7 +18,7 @@
 # Own-answer setup opens the field at 1280x860, then restores the recorded size:
 # Tern can miss an editor whose centre lies below its lane's clip.
 # The actions fixture supplies the forms and project page; baseline supplies
-# the dialogs (omp's ask drawer: its Other… tap field opens the own answer),
+# the dialogs (omp's ask card: its Other… tap field opens the own answer),
 # the open idle card, and the open release crew.
 # Card taps land on the title's left end, never a header's centre: there
 # Tern's pane grip (`.tn-grip`, top centre of the pane) takes the click at
@@ -340,13 +340,13 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	if ! t ctl tree '.ar-card.is-needs.is-dialog.is-open:not(.ar-crew)' | jq -e '.count > 0' >/dev/null; then
 		tap_needs_pip 'SHIP: Publish the release'
 	fi
-	wait_for '.ar-card.is-needs.is-dialog.is-open:not(.ar-crew) .ar-dw-other' '.count > 0'
+	wait_for '.ar-card.is-needs.is-dialog.is-open:not(.ar-crew) [data-role="omp.ask.card"] .ar-dw-other .sf-editor' '.count == 1'
 	dump dialog-options
 	# Open outside the narrow lane's clip, then capture at the requested size.
 	t size 1280 860 >/dev/null
 	sleep 1
-	t click '.ar-card.is-open.is-dialog .ar-dw-other'
-	wait_for '.ar-card.is-open.is-dialog .ar-ask-field.is-other.is-open' '.count == 1'
+	t click '.ar-card.is-open.is-dialog [data-role="omp.ask.card"] .ar-dw-other .sf-editor'
+	wait_for '.ar-card.is-open.is-dialog [data-role="omp.ask.card"] .ar-ask-field.is-f1.is-open' '.count == 1'
 	t size "$width" "$height" >/dev/null
 	dump dialog-own-answer
 done

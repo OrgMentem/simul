@@ -1,49 +1,77 @@
 /* Layer views (lib/v_layer_shapes.luau, lib/v_layer_sheet.luau; dev/composable-projects-view.md "Layer views"). */
 /* Cards go into the shortest column. Their ordinals restore reading order when the columns dissolve. */
-.ar-projects.is-layers { flex-flow: row wrap; }
-.ar-projects.is-layers > .ar-pcol { align-self: flex-start; }
+.ar-projects.is-layers {
+	flex-flow: row wrap;
+	& > .ar-pcol { align-self: flex-start; }
+}
+/* Two columns stay columns (`is-l2`: a Mac pane of 1100 px or less). While a phone in landscape holds the
+   pane, the cards come twice: the Mac's columns (`ar-lmac`) and the phone's two (`ar-lphone`); each client
+   shows its own. `html.tn-touch` marks the phone client at any width (base.css). */
+.ar-lmac { display: contents; }
+.ar-lphone { display: none; flex: none; flex-flow: row wrap; align-items: flex-start; gap: inherit; width: 100%; min-width: 0; }
+:where(html.tn-touch) {
+	& .ar-lmac { display: none; }
+	& .ar-lphone { display: flex; }
+}
+@media (max-width: 1100px) {
+	:is(.is-l2, .ar-lphone) .ar-pcol { display: flex; }
+	:is(.is-l2, .ar-lphone) .ar-pbox { flex: none; width: 100%; }
+}
+/* pane copy (tools/pane_css.py) */
+:where(.pw-1100) :is(.is-l2, .ar-lphone) .ar-pcol { display: flex; }
+:where(.pw-1100) :is(.is-l2, .ar-lphone) .ar-pbox { flex: none; width: 100%; }
+/* end pane copy */
+
+@media (max-width: 640px) {
+	:is(.is-l2, .ar-lphone) .ar-pcol { display: contents; }
+}
 
 /* Totals and the table. */
-.ar-lstats { padding: 8px 12px 4px; }
-.ar-lstats .sf-stats { flex-wrap: wrap; min-width: 0; max-width: 100%; }
-.ar-lstats .sf-stats > * { max-width: 100%; min-width: 0; }
+.ar-lstats {
+	padding: 8px 12px 4px;
+	& .sf-stats { flex-wrap: wrap; }
+	& .sf-stats, & .sf-stats > * { min-width: 0; max-width: 100%; }
+}
 .ar-ltable { padding: 2px 12px 8px; min-width: 0; overflow-x: auto; }
 .ar-ltable-inner { width: max-content; min-width: 100%; }
-.ar-lruler { display: flex; height: 0; }
-.ar-lruler > * { width: 100px; }
+.ar-lruler {
+	display: flex;
+	height: 0;
+	& > * { width: 100px; }
+}
 /* Composite the card's well on its theme surface once. The pinned cells
    need the same opaque fill or scrolling text can show through them. */
 .ar-lcard.is-table {
-	--ar-table-fill: linear-gradient(var(--well) 0 0), linear-gradient(rgb(from var(--ar-surface) r g b / 100%) 0 0);
-	background-image: var(--ar-table-fill);
+	--_tb: linear-gradient(var(--well) 0 0), linear-gradient(rgb(from var(--_a) r g b / 100%) 0 0);
+	background-image: var(--_tb);
 }
 /* Pin the project names over the scrolling readings. Long names must leave
    enough of a phone's viewport free to read the final column. */
-.ar-ltable .sf-tbl-row > :first-child {
-	position: sticky;
-	left: 0;
-	z-index: 1;
-	max-width: 120px;
-	background-image: var(--ar-table-fill);
-	background-color: inherit;
-}
-/* Carry the native row's hover, press and selection tint over that fill.
-   Keep the native cell rules; they continue across the pinned column. */
-.ar-ltable .sf-tbl-row > :first-child::before {
-	content: '';
-	position: absolute;
-	inset: 0;
-	z-index: -1;
-	background-color: inherit;
-}
-.ar-ltable .sf-tbl-row.sel > :first-child::before {
-	box-shadow: inset 2px 0 var(--accent);
+.ar-ltable .sf-tbl-row {
+	& > :first-child {
+		position: sticky;
+		left: 0;
+		z-index: 1;
+		max-width: 120px;
+		background-image: var(--_tb);
+		background-color: inherit;
+		/* Carry the native row's hover, press and selection tint over that fill.
+		   Keep the native cell rules; they continue across the pinned column. */
+		&::before {
+			content: '';
+			position: absolute;
+			inset: 0;
+			z-index: -1;
+			background-color: inherit;
+		}
+	}
+	&.sel > :first-child::before { box-shadow: inset 2px 0 var(--accent); }
 }
 /* Bars: one scale per card, 5 % steps. */
 .ar-lbar > .ar-pname { flex: none; width: 28%; }
 .ar-bar { display: flex; flex: 1 1 0; min-width: 40px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--t1) 8%, transparent); overflow: hidden; }
 .ar-bar-fill { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
-.ar-bar-v { flex: 0 0 auto; min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--t2); }
+.ar-bar-v { flex: none; min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--t2); }
 /* A trend: one bar per point, nine heights of one scale. */
 .ar-trend { display: flex; flex: none; align-items: flex-end; gap: 2px; height: 14px; margin-left: auto; padding-left: 8px; }
 .ar-tr-b {
@@ -64,26 +92,47 @@
 /* A layer's own row on a project card: its icon and name, then the facts it has on its line in cards by layer. No tint since 0.219.0 (projects.css, no bands). */
 .ar-lrow { font-size: 11.5px; }
 .ar-lrow-name { flex: none; width: 64px; color: var(--t3); }
-.ar-lrow > .ar-trend { height: 16px; }
-.ar-lrow .ar-tr-b { width: 4px; border-radius: 1.5px; }
-.ar-lrow > .ar-lbits { flex: 0 1 auto; min-width: 0; gap: 8px; }
+.ar-lrow {
+	& > .ar-trend { height: 16px; }
+	& .ar-tr-b { width: 4px; border-radius: 1.5px; }
+	& > .ar-lbits { flex: 0 1 auto; min-width: 0; gap: 8px; }
+}
 .ar-app.ar-app :is(.ar-lcard-b, .ar-lseg-b) { display: flex; align-items: center; border: 0; background: none; cursor: pointer; }
 /* A layer's sheet, in the view menu's own box (view-menu.css): its head, then segmented rows, each led by its pivot's icon. */
 .ar-ledit { display: flex; flex-direction: column; gap: 6px; padding: 8px; box-sizing: border-box; }
-.ar-lcard-h { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--t1); }
-.ar-lcard-h > .sf-icon { width: 14px; height: 14px; color: var(--t2); }
-.ar-lcard-n { flex: 1 1 auto; font: 600 13px/1 var(--sans); }
-.ar-app .ar-lcard-b.ar-lcard-b { flex: none; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 14px; color: var(--t2); }
-.ar-app .ar-lcard-b.ar-lcard-b:hover { background: var(--sf-shade); }
+.ar-lcard-h {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+	color: var(--t1);
+	& > .sf-icon { width: 14px; height: 14px; color: var(--t2); }
+}
+.ar-lcard-n { flex: auto; font: 600 13px/1 var(--sans); }
+.ar-app .ar-lcard-b.ar-lcard-b {
+	flex: none;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border-radius: 14px;
+	color: var(--t2);
+	&:hover { background: var(--sf-shade); }
+}
 .ar-lcard-none { color: var(--t3); font-size: 12px; }
-.ar-lrowe { display: flex; align-items: center; gap: 8px; }
-.ar-lrowe > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--t3); }
+.ar-lrowe {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	& > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--t3); }
+}
 .ar-lseg { display: flex; flex: none; padding: 2px; border-radius: 13px; background: var(--chip-bg); }
 .ar-app .ar-lseg-b.ar-lseg-b { flex: 1 1 0; justify-content: center; height: 22px; padding: 0 10px; border-radius: 11px; color: var(--t2); font: 500 12px/1 var(--sans); text-align: center; white-space: nowrap; }
-.ar-app .ar-lseg-b.is-on.is-on { background: var(--ar-sel); color: var(--t1); font-weight: 600; }
 /* A phone's sheet (`ar-lsheet` on the menu): the thumb's sizes; its segments share the width. */
-.ar-lsheet .ar-ledit { gap: 8px; }
-.ar-lsheet .ar-lrowe > .ar-lseg { flex: 1 1 0; padding: 3px; border-radius: 18px; }
+.ar-lsheet {
+	& .ar-ledit { gap: 8px; }
+	& .ar-lrowe > .ar-lseg { flex: 1 1 0; padding: 3px; border-radius: 18px; }
+}
 .ar-app .ar-lsheet .ar-lseg-b.ar-lseg-b { height: 32px; border-radius: 16px; font-size: 13.5px; }
 .ar-lsheet .ar-lrowe > .sf-icon { width: 17px; height: 17px; margin: 0 2px 0 4px; }
 .ar-app .ar-lsheet .ar-lcard-b.ar-lcard-b { width: 36px; height: 36px; border-radius: 18px; }
@@ -92,44 +141,58 @@
    `.ar-ledit .x.x` (0,3,0) wins over Tern's button reset (0,2,1). */
 .ar-lvname { flex: none; min-width: 52px; color: var(--t2); font: 500 12px/1 var(--sans); }
 .ar-lvlist { display: flex; flex-direction: column; gap: 2px; }
-.is-grid-head .ar-lvname { flex: 1 1 auto; }
+.is-grid-head .ar-lvname { flex: auto; }
 .ar-lvcol { flex: none; width: 46px; color: var(--t3); font: 500 11px/1 var(--sans); text-align: center; }
 .ar-lvgrid { display: flex; align-items: center; gap: 8px; min-height: 30px; padding-left: 22px; }
 .ar-lvl { flex: auto; min-width: 0; color: var(--t1); font: 500 12.5px/1.2 var(--sans); }
 .ar-lvx { flex: none; max-width: 45%; color: var(--t3); font: 500 12px/1 var(--mono); }
 .ar-lvpad { flex: none; width: 24px; }
-.ar-ledit .ar-lvbox.ar-lvbox { display: flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; margin: 0 13px; padding: 0; border: 1.5px solid var(--l2); border-radius: 6px; background: none; color: #fff; }
-.ar-ledit .ar-lvbox.is-on { border-color: transparent; background: var(--sf-c-accent); }
-.ar-ledit .ar-lvbox.is-none { visibility: hidden; }
-.ar-ledit .ar-lvbox.is-full { opacity: 0.35; }
-.ar-ledit .ar-lvreset.ar-lvreset { display: flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; margin-left: auto; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--t2); }
-:is(.ar-lvbox, .ar-lvreset) .sf-icon { width: 13px; height: 13px; }
+.ar-ledit {
+	& .ar-lvbox.ar-lvbox, & .ar-lvreset.ar-lvreset {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+	}
+	& .ar-lvbox {
+		&.ar-lvbox { width: 20px; height: 20px; margin: 0 13px; border: 1.5px solid var(--l2); border-radius: 6px; background: none; color: #fff; }
+		&.is-on { border-color: transparent; background: var(--sf-c-accent); }
+		&.is-none { visibility: hidden; }
+		&.is-full { opacity: 0.35; }
+	}
+	& .ar-lvreset.ar-lvreset { width: 24px; height: 24px; margin-left: auto; border: 0; border-radius: 12px; background: none; color: var(--t2); }
+}
 .is-opt > .ar-lseg { flex: auto; flex-wrap: wrap; min-width: 0; }
-.ar-ledit .is-opt .ar-lseg-b { flex: 1 1 auto; max-width: 100%; }
+.ar-ledit .is-opt .ar-lseg-b { flex: auto; max-width: 100%; }
 .is-opt .ar-lvname { max-width: 28%; }
-.ar-lsheet .ar-lvgrid { min-height: 40px; }
-.ar-lsheet .ar-lvl { font-size: 14px; }
-.ar-lsheet .ar-lvbox.ar-lvbox { width: 26px; height: 26px; margin: 0 10px; border-radius: 8px; }
-/* A phone's sheet has three boxes per fact (Header, Row, Start): the fact's name keeps the room, its example goes. */
-.ar-lsheet .ar-lvx { display: none; }
+.ar-lsheet {
+	& .ar-lvgrid { min-height: 40px; }
+	& .ar-lvl { font-size: 14px; }
+	& .ar-lvbox.ar-lvbox { width: 26px; height: 26px; margin: 0 10px; border-radius: 8px; }
+	/* A phone's sheet has three boxes per fact (Header, Row, Start): the fact's name keeps the room, its example goes. */
+	& .ar-lvx { display: none; }
+}
 /* Health and Context (0.198.0, lib/health_layers.luau): a layer's action buttons, items under a folder, a stacked bar with a
    mark and its legend, and sphere groups in a layer card. `.ar-lacts .x.x` (0,3,0) wins over Tern's button reset (0,2,1);
    `.ar-app .ar-litem.ar-litem` matches `.ar-app .ar-prow.ar-prow` (projects.css) and comes later. */
 .ar-lacts { display: flex; max-width: 100%; flex-wrap: wrap; gap: 4px; }
 .ar-lrow, .ar-lline:not(.ar-lbar), .ar-litem { flex-wrap: wrap; }
-.ar-lacts .ar-lact.ar-lact { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 22px; min-width: 24px; padding: 0 8px; border: 0; border-radius: var(--ar-rp); background: var(--chip-bg); color: var(--t2); font-size: 11.5px; }
+.ar-lacts .ar-lact.ar-lact { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 22px; min-width: 24px; padding: 0 8px; border: 0; border-radius: var(--_f); background: var(--chip-bg); color: var(--t2); font-size: 11.5px; }
 .ar-lact { max-width: 100%; }
-.ar-lacts .ar-lact.is-icon { padding: 0; }
-.ar-lacts .ar-lact:hover { background: var(--sf-shade); color: var(--t1); }
-.ar-lact .sf-icon { width: 12px; height: 12px; }
+.ar-lacts .ar-lact {
+	&.is-icon { padding: 0; }
+	&:hover { background: var(--sf-shade); color: var(--t1); }
+}
 /* A card's name gives room to the line order's chip at the head's end (view-menu.css). */
-.ar-lcard .ar-pname { flex: 0 1 auto; }
-.ar-lcard .ar-phead > .ar-fill { flex: 1 1 auto; }
+.ar-lcard {
+	& .ar-pname { flex: 0 1 auto; }
+	& .ar-phead > .ar-fill { flex: auto; }
+}
 .ar-lblock { display: flex; flex-direction: column; }
 .ar-app .ar-litem.ar-litem { min-height: 30px; padding-left: 36px; border-top: 0; font-size: 12px; }
 .ar-litem-b { display: flex; flex: 1 1 120px; flex-direction: column; min-width: 0; }
 .ar-litem-b > *, .ar-lrow-name, .ar-lseg-l, .ar-lact-l, .ar-lcard-n, .ar-lvl, .ar-lvx, .ar-lvname, .ar-lsphere-w, .ar-ldot-l, .ar-lstats .sf-stats > * > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ar-litem-s, .ar-llegend, .ar-lsphere-w { font-size: 11px; color: var(--t3); }
 /* An item's lead (lib/v_layer_shapes.luau Shapes.label): a short code before its text in the mono face, muted, or in
    its own tone: in a Git list a changed file's status letter takes the colours Tern's own Git card and editor gutter
    give it (DESIGN.md, The Context Rule). Item tones colour the line's second line, else its text (Shapes.tone, `.ar-tt`
@@ -155,36 +218,74 @@
 .ar-lsphere { display: flex; gap: 8px; margin: 0 12px; padding: 9px 0 3px; border-top: 1px solid var(--l1); }
 .ar-lsphere-n { font-size: 11.5px; font-weight: 600; color: var(--t2); }
 /* Only the title sticks. Layer actions and the legend scroll with the rows. */
-.ar-lcard > .ar-lacts, .ar-lcard > .ar-llegend { box-sizing: border-box; padding: 6px 12px; }
-.ar-lcard > .ar-llegend { flex-wrap: wrap; }
+.ar-lcard {
+	& > .ar-lacts, & > .ar-llegend { box-sizing: border-box; padding: 6px 12px; }
+	& > .ar-llegend { flex-wrap: wrap; }
+}
 /* A list card's columns (lib/v_layer_columns.luau): the name and the row share a
    wrapping box after the tile, so a row without room beside the name goes under it.
+   The tile keeps to the top of the box, whose first line is the tile's 20px tall, so a
+   wrapped row leaves the tile beside the name, not centred on both lines. The line's
+   items still sit in the middle of its min-height (align-content). `.ar-app` and the
+   doubled class (0,4,0) beat `.ar-app .ar-prow.ar-prow` (projects.css).
    Tern's el has no inline style: `.ar-lc-w<n>` is a width of n x 4 px, `.ar-lc-m<n>`
    a row's flex basis of n x 8 px (both 1 to 60, Columns MAX_W). `.ar-lc-row.ar-lc-row`
    and `.ar-lc-row.ar-lc-m<n>` (0,2,0) come after `.ar-lbits.is-go` (projects.css). */
-.ar-lc-body { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 4px; min-width: 0; }
-.ar-lc-body > .ar-pname.ar-lc-n { flex: none; max-width: 100%; }
+.ar-app .ar-lline.ar-lline:not(.ar-lbar) { align-items: flex-start; align-content: center; }
+.ar-lc-body {
+	display: flex;
+	flex: 1 1 0;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: 10px;
+	row-gap: 4px;
+	min-width: 0;
+	& > .ar-pname.ar-lc-n { flex: none; max-width: 100%; line-height: 20px; }
+	& > .ar-pname.is-fit { flex: 100 1 96px; }
+}
+.ar-lc-body > .ar-pname {
+	&.ar-lc-x25{max-width:100px} &.ar-lc-x26{max-width:104px} &.ar-lc-x27{max-width:108px} &.ar-lc-x28{max-width:112px} &.ar-lc-x29{max-width:116px} &.ar-lc-x30{max-width:120px} &.ar-lc-x31{max-width:124px}
+	&.ar-lc-x32{max-width:128px} &.ar-lc-x33{max-width:132px} &.ar-lc-x34{max-width:136px} &.ar-lc-x35{max-width:140px} &.ar-lc-x36{max-width:144px} &.ar-lc-x37{max-width:148px} &.ar-lc-x38{max-width:152px}
+}
 .ar-lc-row.ar-lc-row { flex-grow: 1; flex-shrink: 1; min-width: 0; flex-wrap: nowrap; justify-content: flex-end; gap: 10px; margin-left: 0; font-size: 11.5px; }
-.ar-lc-s { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
-.ar-lc-s.is-r { justify-content: flex-end; }
-.ar-lc-s.is-flex { flex: 1 1 0; }
-.ar-lc-s > .ar-lb { flex: 0 1 auto; min-width: 0; }
-.ar-lc-s > .ar-lb.is-branch { max-width: none; }
-.ar-lc-s > .ar-pdots { flex: none; }
-.ar-lc-tr { display: flex; flex: none; justify-content: flex-end; width: 44px; }
-.ar-lc-tr > .ar-trend { margin-left: 0; padding-left: 0; }
+.ar-lc-s {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	&.is-r { justify-content: flex-end; }
+	&.is-flex { flex: 1 1 0; }
+	& > .ar-lb {
+		flex: 0 1 auto;
+		min-width: 0;
+		&.is-branch { max-width: none; }
+	}
+	& > .ar-pdots { flex: none; }
+}
+.ar-lc-tr {
+	display: flex;
+	flex: none;
+	justify-content: flex-end;
+	width: 44px;
+	& > .ar-trend { margin-left: 0; padding-left: 0; }
+}
 .ar-lc-w1{width:4px}.ar-lc-w2{width:8px}.ar-lc-w3{width:12px}.ar-lc-w4{width:16px}.ar-lc-w5{width:20px}.ar-lc-w6{width:24px}.ar-lc-w7{width:28px}.ar-lc-w8{width:32px}.ar-lc-w9{width:36px}.ar-lc-w10{width:40px}
 .ar-lc-w11{width:44px}.ar-lc-w12{width:48px}.ar-lc-w13{width:52px}.ar-lc-w14{width:56px}.ar-lc-w15{width:60px}.ar-lc-w16{width:64px}.ar-lc-w17{width:68px}.ar-lc-w18{width:72px}.ar-lc-w19{width:76px}.ar-lc-w20{width:80px}
 .ar-lc-w21{width:84px}.ar-lc-w22{width:88px}.ar-lc-w23{width:92px}.ar-lc-w24{width:96px}.ar-lc-w25{width:100px}.ar-lc-w26{width:104px}.ar-lc-w27{width:108px}.ar-lc-w28{width:112px}.ar-lc-w29{width:116px}.ar-lc-w30{width:120px}
 .ar-lc-w31{width:124px}.ar-lc-w32{width:128px}.ar-lc-w33{width:132px}.ar-lc-w34{width:136px}.ar-lc-w35{width:140px}.ar-lc-w36{width:144px}.ar-lc-w37{width:148px}.ar-lc-w38{width:152px}.ar-lc-w39{width:156px}.ar-lc-w40{width:160px}
 .ar-lc-w41{width:164px}.ar-lc-w42{width:168px}.ar-lc-w43{width:172px}.ar-lc-w44{width:176px}.ar-lc-w45{width:180px}.ar-lc-w46{width:184px}.ar-lc-w47{width:188px}.ar-lc-w48{width:192px}.ar-lc-w49{width:196px}.ar-lc-w50{width:200px}
 .ar-lc-w51{width:204px}.ar-lc-w52{width:208px}.ar-lc-w53{width:212px}.ar-lc-w54{width:216px}.ar-lc-w55{width:220px}.ar-lc-w56{width:224px}.ar-lc-w57{width:228px}.ar-lc-w58{width:232px}.ar-lc-w59{width:236px}.ar-lc-w60{width:240px}
-.ar-lc-row.ar-lc-m1{flex-basis:8px}.ar-lc-row.ar-lc-m2{flex-basis:16px}.ar-lc-row.ar-lc-m3{flex-basis:24px}.ar-lc-row.ar-lc-m4{flex-basis:32px}.ar-lc-row.ar-lc-m5{flex-basis:40px}.ar-lc-row.ar-lc-m6{flex-basis:48px}.ar-lc-row.ar-lc-m7{flex-basis:56px}.ar-lc-row.ar-lc-m8{flex-basis:64px}.ar-lc-row.ar-lc-m9{flex-basis:72px}.ar-lc-row.ar-lc-m10{flex-basis:80px}
-.ar-lc-row.ar-lc-m11{flex-basis:88px}.ar-lc-row.ar-lc-m12{flex-basis:96px}.ar-lc-row.ar-lc-m13{flex-basis:104px}.ar-lc-row.ar-lc-m14{flex-basis:112px}.ar-lc-row.ar-lc-m15{flex-basis:120px}.ar-lc-row.ar-lc-m16{flex-basis:128px}.ar-lc-row.ar-lc-m17{flex-basis:136px}.ar-lc-row.ar-lc-m18{flex-basis:144px}.ar-lc-row.ar-lc-m19{flex-basis:152px}.ar-lc-row.ar-lc-m20{flex-basis:160px}
-.ar-lc-row.ar-lc-m21{flex-basis:168px}.ar-lc-row.ar-lc-m22{flex-basis:176px}.ar-lc-row.ar-lc-m23{flex-basis:184px}.ar-lc-row.ar-lc-m24{flex-basis:192px}.ar-lc-row.ar-lc-m25{flex-basis:200px}.ar-lc-row.ar-lc-m26{flex-basis:208px}.ar-lc-row.ar-lc-m27{flex-basis:216px}.ar-lc-row.ar-lc-m28{flex-basis:224px}.ar-lc-row.ar-lc-m29{flex-basis:232px}.ar-lc-row.ar-lc-m30{flex-basis:240px}
-.ar-lc-row.ar-lc-m31{flex-basis:248px}.ar-lc-row.ar-lc-m32{flex-basis:256px}.ar-lc-row.ar-lc-m33{flex-basis:264px}.ar-lc-row.ar-lc-m34{flex-basis:272px}.ar-lc-row.ar-lc-m35{flex-basis:280px}.ar-lc-row.ar-lc-m36{flex-basis:288px}.ar-lc-row.ar-lc-m37{flex-basis:296px}.ar-lc-row.ar-lc-m38{flex-basis:304px}.ar-lc-row.ar-lc-m39{flex-basis:312px}.ar-lc-row.ar-lc-m40{flex-basis:320px}
-.ar-lc-row.ar-lc-m41{flex-basis:328px}.ar-lc-row.ar-lc-m42{flex-basis:336px}.ar-lc-row.ar-lc-m43{flex-basis:344px}.ar-lc-row.ar-lc-m44{flex-basis:352px}.ar-lc-row.ar-lc-m45{flex-basis:360px}.ar-lc-row.ar-lc-m46{flex-basis:368px}.ar-lc-row.ar-lc-m47{flex-basis:376px}.ar-lc-row.ar-lc-m48{flex-basis:384px}.ar-lc-row.ar-lc-m49{flex-basis:392px}.ar-lc-row.ar-lc-m50{flex-basis:400px}
-.ar-lc-row.ar-lc-m51{flex-basis:408px}.ar-lc-row.ar-lc-m52{flex-basis:416px}.ar-lc-row.ar-lc-m53{flex-basis:424px}.ar-lc-row.ar-lc-m54{flex-basis:432px}.ar-lc-row.ar-lc-m55{flex-basis:440px}.ar-lc-row.ar-lc-m56{flex-basis:448px}.ar-lc-row.ar-lc-m57{flex-basis:456px}.ar-lc-row.ar-lc-m58{flex-basis:464px}.ar-lc-row.ar-lc-m59{flex-basis:472px}.ar-lc-row.ar-lc-m60{flex-basis:480px}
+.ar-lc-row {
+	&.ar-lc-m1{flex-basis:8px} &.ar-lc-m2{flex-basis:16px} &.ar-lc-m3{flex-basis:24px} &.ar-lc-m4{flex-basis:32px} &.ar-lc-m5{flex-basis:40px} &.ar-lc-m6{flex-basis:48px} &.ar-lc-m7{flex-basis:56px} &.ar-lc-m8{flex-basis:64px} &.ar-lc-m9{flex-basis:72px} &.ar-lc-m10{flex-basis:80px}
+	&.ar-lc-m11{flex-basis:88px} &.ar-lc-m12{flex-basis:96px} &.ar-lc-m13{flex-basis:104px} &.ar-lc-m14{flex-basis:112px} &.ar-lc-m15{flex-basis:120px} &.ar-lc-m16{flex-basis:128px} &.ar-lc-m17{flex-basis:136px} &.ar-lc-m18{flex-basis:144px} &.ar-lc-m19{flex-basis:152px} &.ar-lc-m20{flex-basis:160px}
+	&.ar-lc-m21{flex-basis:168px} &.ar-lc-m22{flex-basis:176px} &.ar-lc-m23{flex-basis:184px} &.ar-lc-m24{flex-basis:192px} &.ar-lc-m25{flex-basis:200px} &.ar-lc-m26{flex-basis:208px} &.ar-lc-m27{flex-basis:216px} &.ar-lc-m28{flex-basis:224px} &.ar-lc-m29{flex-basis:232px} &.ar-lc-m30{flex-basis:240px}
+	&.ar-lc-m31{flex-basis:248px} &.ar-lc-m32{flex-basis:256px} &.ar-lc-m33{flex-basis:264px} &.ar-lc-m34{flex-basis:272px} &.ar-lc-m35{flex-basis:280px} &.ar-lc-m36{flex-basis:288px} &.ar-lc-m37{flex-basis:296px} &.ar-lc-m38{flex-basis:304px} &.ar-lc-m39{flex-basis:312px} &.ar-lc-m40{flex-basis:320px}
+	&.ar-lc-m41{flex-basis:328px} &.ar-lc-m42{flex-basis:336px} &.ar-lc-m43{flex-basis:344px} &.ar-lc-m44{flex-basis:352px} &.ar-lc-m45{flex-basis:360px} &.ar-lc-m46{flex-basis:368px} &.ar-lc-m47{flex-basis:376px} &.ar-lc-m48{flex-basis:384px} &.ar-lc-m49{flex-basis:392px} &.ar-lc-m50{flex-basis:400px}
+	&.ar-lc-m51{flex-basis:408px} &.ar-lc-m52{flex-basis:416px} &.ar-lc-m53{flex-basis:424px} &.ar-lc-m54{flex-basis:432px} &.ar-lc-m55{flex-basis:440px} &.ar-lc-m56{flex-basis:448px} &.ar-lc-m57{flex-basis:456px} &.ar-lc-m58{flex-basis:464px} &.ar-lc-m59{flex-basis:472px} &.ar-lc-m60{flex-basis:480px}
+}
 @media (max-width: 520px) {
 	.ar-lacts .ar-lact.ar-lact { height: 30px; min-width: 34px; }
 }

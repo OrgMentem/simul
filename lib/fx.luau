@@ -15,7 +15,7 @@ local Fx = {}
 -- COPIED_MS (cards.css `ar-copied`); a started agent's card drops in once.
 Fx.COPIED_MS = 1800
 Fx.STARTED_MS = 2500
--- How long the drop-in itself plays (cards.css `ar-drop-in`, 320 ms): the
+-- How long the drop-in itself plays (cards.css `ar-g`, 320 ms): the
 -- lanes' layout transition waits for it (lib/v_lanes.luau `hand_motion`).
 Fx.DROP_MS = 340
 -- How long a started agent may take to show in the list before its drop-in

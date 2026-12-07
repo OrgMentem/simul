@@ -26,8 +26,9 @@ local function fake_kv()
 	return { kv = { get = function(k) return copy(data[k]) end, set = function(k, v) data[k] = copy(v) end } }
 end
 
-local function harness()
+local function harness(controller)
 	local h = { time = 0, serial = 0, agents = { agent(3) }, calls = {}, plan_id = "disk-sha", expect = "success" }
+	if controller == "Spheres" then h.agents[1].user = "fixture" end
 	h.cancel_api = fake_kv()
 	h.cancel_api.fs = { exists = function() return false end }
 	local function log(name, ...)
@@ -42,6 +43,7 @@ local function harness()
 		return result
 	end
 	local io = {
+		controller = controller,
 		load = function() return copy(h.view, h.protected and protected) end,
 		save = function(view) h.view = copy(view) end,
 		receive = function()
@@ -233,7 +235,7 @@ local function harness()
 		h.tick()
 	end
 	function h.open()
-		h.ask("open", { ctx = { from = FROM, to = TO, project = "one", sphere = "work", projects = {} } })
+		h.ask("open", { ctx = { from = FROM, to = TO, project = "one", sphere = "work", projects = {}, controller = controller } })
 		assert(h.view.sheet.phase == "planned")
 		return h.view.sheet
 	end
@@ -274,8 +276,8 @@ end
 
 -- A reload while waiting keeps the consent. Only the named working agent may
 -- become idle. A cancel for the planned generation cannot cancel the wait.
-do
-	local h = harness()
+for _, controller in { "Simul", "Spheres" } do
+	local h = harness(if controller == "Spheres" then controller else nil)
 	h.agents[1].state = "working"
 	local p = h.open()
 	h.confirm("wait")
@@ -1280,6 +1282,60 @@ do
 	h.confirm()
 	h.tick(10)
 	assert(h.count("apply") == 1 and h.count("resume") == 1)
+end
+
+-- Maintenance does not bypass a Tern run. Retry the scan and take fresh
+-- consent before stopping the idle omp or moving anything.
+do
+	local h = harness("Spheres")
+	h.run = { id = "runner", pane = 6, owner = "main", cwd = FROM, label = "Run" }
+	local blocked = h.open()
+	assert(blocked.error == "Stop its runs before you move the folder")
+	h.ask("maintenance", { generation = blocked.generation })
+	assert(h.view.sheet.maintenance and h.view.sheet.error == blocked.error)
+	h.confirm()
+	assert(h.count("stop") == 0 and h.count("apply") == 0)
+	h.run = nil
+	h.ask("maintenance", { generation = h.view.sheet.generation })
+	assert(h.view.sheet.maintenance and not h.view.sheet.error)
+	h.confirm()
+	h.tick(10)
+	assert(h.count("apply") == 1 and h.count("resume") == 1)
+end
+
+-- A controller must not recover the other plugin's suspended pane actions.
+do
+	local h = harness("Spheres")
+	h.panes = { id = "simul-pending", phase = "stopping", revision = 1, agents = { agent(3) } }
+	h.tick(4)
+	assert(h.view.storage_error == "Recover the move in Simul")
+	assert(h.count("stop") == 0 and h.count("apply") == 0 and h.count("resume") == 0)
+end
+
+-- Spheres cannot start an agent under an unproved destination policy.
+do
+	local h = harness("Spheres")
+	h.disk_fail = { { id = "spheres", why = "The spheres file changed" } }
+	h.open()
+	h.confirm()
+	h.tick(10)
+	assert(h.count("apply") == 1 and h.count("resume") == 0)
+	assert(h.view.records[1].failed[2].why:find(h.agents[1].file, 1, true))
+end
+
+-- A missed pane inside a known alias or the destination never passes the
+-- standalone reconciliation, even if its window is not attached.
+do
+	local panes = {
+		{ pane = 3, kind = "agent", cwd = FROM, state = "working" },
+		{ pane = 4, cwd = "/tmp/alias/sub", parked = true },
+		{ pane = 5, kind = "agent", cwd = TO },
+		{ pane = 6, kind = "agent", cwd = FROM, state = "exited" },
+		{ pane = 7, kind = "plugin", cwd = FROM },
+	}
+	local aliases = { ["/tmp/alias"] = true }
+	assert(Window.unverified_panes(panes, { [3] = true }, FROM, TO, aliases) == "Spheres cannot stop unverified Tern panes: 4, 5")
+	assert(Window.unverified_panes(panes, { [3] = true, [4] = true, [5] = true }, FROM, TO, aliases) == nil)
 end
 
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")

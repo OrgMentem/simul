@@ -24,9 +24,7 @@ See [Shown spheres and Focus](../guide/spheres-and-focus.md).
 
 ## Restart omp agents
 
-*Needs omp.*
-
-On the Mac, Linux and Windows, these commands restart eligible agents directly.
+If you use omp on the Mac, Linux or Windows, these commands restart eligible agents directly.
 They do not open a review sheet. See [Troubleshooting](troubleshooting.md#an-agent-still-uses-an-older-omp).
 
 | Palette command | Result |
@@ -36,8 +34,8 @@ They do not open a review sheet. See [Troubleshooting](troubleshooting.md#an-age
 
 ## Default shortcuts
 
-- On the Mac, [Simul keys → Global](keys.md#global) lists the default shortcuts.
+- On the Mac, [Simul keys › Global](keys.md#global) lists the default shortcuts.
 - On Linux and Windows, only **Jump to next agent that needs you** (`Ctrl+Alt+j`) and **Back to the pane before the jump** (`Ctrl+Alt+Shift+j`) have default shortcuts.
 - On the iPhone, **Show Simul** is the only Simul command in the palette, and it has no shortcut.
 
-See [Install → Change the keys](../install.md#change-the-keys) to bind other shortcuts.
+See [Install › Change the keys](../install.md#change-the-keys) to bind other shortcuts.

@@ -1,0 +1,59 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { randomUUID } from "node:crypto";
+import { dlopen } from "bun:ffi";
+import { errno, readText, refuse, stat, sync } from "./engine/disk";
+import type { Plan, Step } from "./engine/steps";
+import type { LocalState } from "./owners/index";
+
+export interface Journal { version: 1; host: string; plan: Plan; phase: "planned" | "pending" | "done" | "undone" | "kept"; cursor: number; intent?: number; inverse: (Step | null)[]; parent?: string; undo?: string }
+const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });
+export function withJournal<T>(ctx: LocalState, work: (fd: number) => T): T {
+	fs.mkdirSync(ctx.dir, { recursive: true, mode: 0o700 });
+	const info = stat(ctx.dir);
+	if (!info?.isDirectory() || Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!()) refuse(`Kit needs a private journal directory: ${ctx.dir}`);
+	const fd = fs.openSync(path.join(ctx.dir, ".lock"), fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | fs.constants.O_RDWR, 0o600);
+	try {
+		if (kernel.symbols.flock(fd, 2 | 4) !== 0) refuse("Another Kit command is writing on this host; try again");
+		return work(fd);
+	} finally { fs.closeSync(fd); }
+}
+
+export function withPolicyLease<T>(lock: string, work: (fd: number) => T): T {
+	const fd = fs.openSync(lock, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+	try {
+		if (kernel.symbols.flock(fd, 2 | 4) !== 0) refuse(`Could not lease the policy lock: ${lock}`);
+		return work(fd);
+	} finally { fs.closeSync(fd); }
+}
+
+export function save(file: string, value: unknown) {
+	fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+	const temp = path.join(path.dirname(file), `.kit-journal-${randomUUID()}.tmp`);
+	try {
+		const fd = fs.openSync(temp, "wx", 0o600);
+		try { fs.writeFileSync(fd, JSON.stringify(value) + "\n"); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+		fs.renameSync(temp, file);
+		sync(path.dirname(file));
+	} finally { fs.rmSync(temp, { force: true }); }
+}
+export function journalPath(ctx: LocalState, id: string) {
+	if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) refuse("Expected a plan ID from this host");
+	return path.join(ctx.dir, `${id}.json`);
+}
+export function load(ctx: LocalState, id: string): Journal {
+	const file = journalPath(ctx, id);
+	try {
+		const info = stat(file);
+		if (info && (Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!())) refuse(`The Kit journal is not private: ${file}`);
+		const j: Journal = JSON.parse(readText(file));
+		if (j.version !== 1 || j.host !== ctx.host || j.plan.id !== id) refuse(`The Kit journal is not for this host: ${file}`);
+		return j;
+	} catch (error) {
+		if (errno(error) === "ENOENT") refuse(`No Kit operation with ID ${id} exists on this host`);
+		throw error;
+	}
+}
+export function checkpoint(point: string) {
+	if (process.env.SIMUL_KIT_TEST_CRASH === point) process.kill(process.pid, "SIGKILL");
+}

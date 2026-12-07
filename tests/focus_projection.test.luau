@@ -15,7 +15,7 @@ check("no spheres match every focus",C.in_view({},{"dev"}) and C.in_view(nil,{"p
 check("only the display sphere matches", C.in_view({"oss","dev"},{"oss"}) and not C.in_view({"oss","dev"},{"dev"}))
 check("disjoint spheres hide",not C.in_view({"pim"},{"dev"}))
 local list=copy(sample.list)
-list.focus={mode="Work",view={"dev"}}
+list.focus={mode="Work",view={"dev"},mapped={"dev"}}
 list.focus_spheres_file='{"version":2,"spheres":[{"name":"dev","projects_folder":"/work","modes":["Work"]},{"name":"pim","projects_folder":"/personal"}]}'
 list.focus_home="/test"
 for _,a in list.agents do a.spheres=if a.pane==101 or a.pane==105 then {"dev"} else {"pim"} end

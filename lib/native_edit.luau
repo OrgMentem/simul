@@ -69,21 +69,6 @@ function NE.u16_to_byte(s: string, u: number): number
 	return n
 end
 
--- UTF-16 offset of 0-based byte offset `b` in `s`. A byte inside a character
--- rounds down to that character's start.
-function NE.byte_to_u16(s: string, b: number): number
-	local i, u, n = 1, 0, #s
-	while i <= n and i - 1 < b do
-		local len, w = step(s, i)
-		if i - 1 + len > b then
-			break
-		end
-		i += len
-		u += w
-	end
-	return u
-end
-
 -- UTF-16 offset of character (code point) offset `c`, for buffers that keep
 -- their cursor in characters.
 function NE.chars_to_u16(s: string, c: number): number

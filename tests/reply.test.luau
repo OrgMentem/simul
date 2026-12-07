@@ -630,4 +630,118 @@ do
 	check("images: the tokens are numbered after the field's", Reply.text(draft) == "see " .. I .. "#2\nand " .. I .. "#1" and draft.buf.images[1] == "/tmp/b.png" and draft.buf.images[2] == "/tmp/a.png", Reply.text(draft))
 end
 
+-- The prompt a rewind gave back to omp's composer (Reply.sync_rewound): it
+-- fills an empty field, follows omp while unedited, never overwrites your own
+-- text, and does not come back once edited, cleared or sent. The card's own
+-- resend (lib/resend.luau) keeps its edited text and goes once omp gave the
+-- message back.
+do
+	local function rewound(pane: number, text: string?, prediction: string?)
+		local a = agent(pane)
+		a.rewound, a.prediction = text, prediction
+		return a
+	end
+	local ui = new_ui()
+	local draft = Reply.draft(ui, rewound(40, nil), 1000)
+	draft.last_sent = "Fix the parser"
+	Reply.draft(ui, rewound(40, "Fix the parser"), 1001)
+	check("rewound: the prompt fills the empty field as your text", draft.buf.text == "Fix the parser" and draft.rewound == "Fix the parser" and Reply.typed(draft) == "Fix the parser")
+	check("rewound: sending it again is no resend", not Reply.duplicate(draft))
+	Reply.draft(ui, rewound(40, nil), 1002)
+	check("rewound: the field empties when omp's composer lets it go", draft.buf.text == "" and draft.rewound == nil)
+
+	local edited = Reply.draft(ui, rewound(41, "Fix the parser"), 1000)
+	typed(edited, " now")
+	check("rewound: an edit makes it your text", edited.rewound == nil and edited.buf.text == "Fix the parser now")
+	Reply.draft(ui, rewound(41, nil), 1001)
+	check("rewound: your edit stays when omp lets the prompt go", edited.buf.text == "Fix the parser now")
+
+	local cleared = Reply.draft(ui, rewound(42, "Fix the parser"), 1000)
+	Reply.clear(cleared)
+	Reply.draft(ui, rewound(42, "Fix the parser"), 1001)
+	check("rewound: a cleared prompt stays out while omp holds it", cleared.buf.text == "")
+	Reply.draft(ui, rewound(42, nil), 1002)
+	Reply.draft(ui, rewound(42, "Fix the parser"), 1003)
+	check("rewound: the next rewind fills it again", cleared.buf.text == "Fix the parser" and cleared.rewound == "Fix the parser")
+
+	local own = Reply.draft(ui, rewound(43, nil), 1000)
+	typed(own, "mine")
+	Reply.draft(ui, rewound(43, "Fix the parser"), 1001)
+	check("rewound: a rewind in the pane never overwrites your text", own.buf.text == "mine" and own.rewound == nil)
+
+	local Resend = require("../lib/resend")
+	local Rewound = require("../lib/rewound")
+	local asked = Reply.draft(ui, rewound(44, nil), 1000)
+	typed(asked, "mine")
+	Resend.start(asked, "Fix the parser", "1.000")
+	check("resend: the message goes above your text", asked.buf.text == "Fix the parser\nmine", asked.buf.text)
+	Resend.cancel(asked)
+	check("resend: Cancel gives the field back", asked.buf.text == "mine" and asked.resend == nil, asked.buf.text)
+	Resend.start(asked, "Fix the parser", "1.000")
+	typed(asked, " now")
+	Reply.draft(ui, rewound(44, "Fix the parser"), 1001)
+	check("resend: a rewind in the pane meanwhile leaves the edit alone", asked.buf.text == "Fix the parser now\nmine" and asked.resend ~= nil and asked.resend.ready == nil, asked.buf.text)
+	Reply.draft(ui, rewound(44, nil), 1001)
+	asked.resend.going, asked.rewinding = 1002, 1002
+	check("resend: nothing else sends while omp rewinds", Reply.action(ui, asked, 1, 1003) == nil)
+	Reply.draft(ui, rewound(44, "Fix the parser"), 1004)
+	check("resend: omp's message back readies the edit, the field untouched", asked.resend.ready == true and asked.rewinding == nil and asked.buf.text == "Fix the parser now\nmine" and asked.from_rewind ~= nil, asked.buf.text)
+	Resend.cancel(asked)
+	check("resend: a going resend cannot be cancelled", asked.resend ~= nil)
+	asked.resend = nil
+	asked.resending = true
+	local resent = Reply.action(ui, asked, 1, 1005)
+	check("resend: the edit goes in place of omp's copy, checked as a resend", resent ~= nil and resent.payload.text == "Fix the parser now\nmine" and resent.payload.rewound == Rewound.key("Fix the parser", nil) and resent.payload.resend == true, resent and resent.payload.rewound)
+
+	-- Cancel puts back a field's attachments and its link to a pane rewind,
+	-- whatever the edit did (× drops attachments).
+	local linked = Reply.draft(ui, rewound(60, "Rename the module"), 1000)
+	linked.buf.pastes = { { text = "long paste" } }
+	local key = linked.from_rewind
+	Resend.start(linked, "Fix the parser", "2.000")
+	Reply.clear(linked)
+	Resend.cancel(linked)
+	check("resend: Cancel restores the field, its pastes and its link", linked.buf.text == "Rename the module" and linked.rewound == "Rename the module" and linked.from_rewind == key and linked.buf.pastes ~= nil and #linked.buf.pastes == 1, linked.buf.text)
+
+	-- The "edited" mark stands for the one turn the resend began.
+	Resend.sent(61, "Fix the parser now", 2000)
+	check("resend: its turn reads edited", Resend.edited(61, { items = {}, omitted = 0, whole = true, prompt = "Fix the parser now", started = 2001 }))
+	check("resend: a later turn with the same words does not", not Resend.edited(61, { items = {}, omitted = 0, whole = true, prompt = "Fix the parser now", started = 2400 }))
+
+	local late = Reply.draft(ui, rewound(45, nil), 1000)
+	Resend.start(late, "Fix the parser", "1.000")
+	late.resend.going, late.rewinding = 1000, 1000
+	Reply.draft(ui, rewound(45, nil), 1020)
+	check("resend: no rewind after REWIND_WAIT_S fails with the edit kept", late.rewinding == nil and late.resend.going == nil and late.state == "failed" and late.buf.text == "Fix the parser", late.detail)
+
+	local guess = Reply.draft(ui, rewound(46, nil, "Ship it."), 1000)
+	Reply.draft(ui, rewound(46, "Fix the parser"), 1001)
+	check("rewound: the prompt takes the guess's place", guess.buf.text == "Fix the parser" and guess.predicted == nil and guess.rewound == "Fix the parser")
+
+	local sent = Reply.draft(ui, rewound(47, "Fix the parser"), 1000)
+	local action = Reply.action(ui, sent, 1, 1001)
+	check("rewound: it sends as it stands, standing for omp's copy", action ~= nil and action.payload.text == "Fix the parser" and type(action.payload.rewound) == "string")
+	Reply.on_ack(sent, { status = "sent", gen = "g1", at = 1002 })
+	Reply.draft(ui, rewound(47, "Fix the parser"), 1003)
+	check("rewound: a sent prompt does not come back before omp lets it go", sent.buf.text == "" and sent.rewound == nil, sent.buf.text)
+	typed(sent, "next")
+	check("rewound: the next text stands for nothing", Reply.action(ui, sent, 1, 1004).payload.rewound == nil)
+
+	local quick = Reply.draft(ui, rewound(49, "Fix the parser"), 1000)
+	local reply = Reply.action(ui, quick, 1, 1001, "continue")
+	check("rewound: a quick reply leaves omp's copy alone", reply ~= nil and reply.payload.rewound == nil and quick.buf.text == "Fix the parser" and quick.rewound == nil)
+
+	local edited_send = Reply.draft(ui, rewound(50, "Fix the parser"), 1000)
+	typed(edited_send, " now")
+	check("rewound: an edited prompt still stands for omp's copy", Reply.action(ui, edited_send, 1, 1001).payload.rewound == action.payload.rewound)
+
+	local emptied = Reply.draft(ui, rewound(51, "Fix the parser"), 1000)
+	Reply.clear(emptied)
+	typed(emptied, "other words")
+	check("rewound: a cleared field's new text stands for nothing", Reply.action(ui, emptied, 1, 1001).payload.rewound == nil)
+
+	local saved = Reply.restore(Reply.dump(Reply.draft(ui, rewound(48, "Fix the parser"), 1000)))
+	check("rewound: a reload keeps the link", saved ~= nil and saved.rewound == "Fix the parser" and saved.from_rewind == action.payload.rewound)
+end
+
 T.done()

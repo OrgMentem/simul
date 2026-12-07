@@ -1,0 +1,54 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+
+const SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+const SDK_ENV = ["PI_CONFIG_DIR", "OMP_PROFILE", "PI_PROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "OMP_WORKTREE_DIR"];
+
+export function discoveryEnv(home: string, agentDir?: string): Record<string, string> {
+	const env: Record<string, string> = { HOME: home, PATH: SYSTEM_PATH, LC_ALL: "C", DO_NOT_TRACK: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };
+	for (const key of SDK_ENV) if (process.env[key]) env[key] = process.env[key]!;
+	if (agentDir) env.PI_CODING_AGENT_DIR = agentDir;
+	return env;
+}
+
+/** No home, credentials, network, child process or writes for executable providers. */
+export function isolatedCommand(command: string[], read: readonly string[] = []): string[] | null {
+	if (process.platform === "darwin" && fs.existsSync("/usr/bin/sandbox-exec")) {
+		const files = read.map(p => {
+			const real = fs.realpathSync(p);
+			return fs.statSync(real).isDirectory() ? `(subpath ${JSON.stringify(real)})`
+				: `(literal ${JSON.stringify(real)}) (literal ${JSON.stringify(path.dirname(real))})`;
+		}).join(" ");
+		const restrictRead = read.length ? `(deny file-read-data)(allow file-read-data
+			(literal "/") (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share/icu") (subpath "/dev") (subpath "/private/var/db/dyld") ${files})` : "";
+		const restrictExec = `(deny process-exec)(allow process-exec (literal ${JSON.stringify(fs.realpathSync(command[0]))}))`;
+		const profile = `(version 1)(allow default)(deny network*)(deny file-write*)(deny process-fork)(deny mach-lookup)(deny ipc*)(deny signal)${restrictRead}${restrictExec}`;
+		const sandboxed = ["/usr/bin/sandbox-exec", "-p", profile, ...command];
+		return read.length ? ["/bin/sh", "-c", 'ulimit -c 0 && ulimit -n 128 && ulimit -t 5 && exec \"$@\"', "kit-provider", ...sandboxed] : sandboxed;
+	}
+	if (!read.length && process.platform === "linux") {
+		const sandbox = Bun.which("bwrap");
+		if (sandbox) return [sandbox, "--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--", ...command];
+	}
+	return null;
+}
+
+export async function boundedOutput(command: string[], options: { cwd: string; env: Record<string, string>; ms: number; bytes: number; input?: string }): Promise<string> {
+	const proc = Bun.spawn(command, { cwd: options.cwd, env: options.env, stdin: options.input === undefined ? "ignore" : new Blob([options.input]), stdout: "pipe", stderr: "ignore" });
+	const stop = () => proc.kill("SIGKILL");
+	const timer = setTimeout(stop, options.ms);
+	const decoder = new TextDecoder();
+	let size = 0, output = "";
+	try {
+		for await (const part of proc.stdout) {
+			size += part.byteLength;
+			if (size > options.bytes) throw new Error("Discovery output exceeds the limit");
+			output += decoder.decode(part, { stream: true });
+		}
+		if (await proc.exited !== 0) throw new Error(`Discovery command failed: ${path.basename(command[0])}`);
+		return output + decoder.decode();
+	} finally {
+		clearTimeout(timer);
+		if (proc.exitCode === null) stop();
+	}
+}

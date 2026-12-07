@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, expect, test } from "bun:test";
-import { assertChanges, changesFixture, cli, fixture, git, manualFixture, put, repo, type Fixture } from "./move-fixture.ts";
+import { assertChanges, changesFixture, cli, fixture, git, manualFixture, moveClock, put, repo, type Fixture } from "./move-fixture.ts";
 import type { Journal } from "../src/move/apply.ts";
 import type { Hit, Manual, Plan, Search } from "../src/move/common.ts";
 import { updateSpheresFile } from "../src/write.ts";
@@ -249,7 +249,7 @@ test("check clears fixed evidence and reports current stale references at the ne
 	put(ref, f.from);
 	const p = f.plan();
 	expect(f.apply(p).outcome).toBe("success");
-	const check = () => f!.json<{ manual: Manual[]; found: Hit[]; searched: Search }>(["check", "--plan", "-"], p);
+	const check = () => f!.json<{ manual: Manual[]; found: Hit[]; searched: Search }>(["check", "--plan", "-"], p, moveClock());
 	expect(check().found).toEqual([{ file: path.join(f.to, "settings.json"), lines: 1 }]);
 	expect(check().manual.map(m => m.kind)).toEqual(p.manual.map(m => m.kind));
 	put(path.join(f.to, "settings.json"), f.to);

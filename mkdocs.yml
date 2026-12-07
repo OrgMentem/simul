@@ -22,18 +22,23 @@ edit_uri: edit/main/docs/
 theme:
   name: material
   custom_dir: overrides
+  # The brand mark: overrides/partials/logo.html shows it in the scheme's
+  # inks; "custom" takes the brand colours (Carbon) from
+  # docs/stylesheets/extra.css.
+  logo: assets/logo/mark.svg
+  favicon: assets/logo/favicon.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
@@ -88,7 +93,8 @@ nav:
   - Guide:
       - The Agents view: guide/agents-view.md
       - Crews: guide/crews.md
-      - Projects: guide/projects-view.md
+      - Arena: guide/projects-view.md
+      - Kit: guide/kit.md
       - The project page: guide/project-page.md
       - Project layers: guide/project-layers.md
       - Run commands: guide/run-commands.md
@@ -97,7 +103,6 @@ nav:
       - Marks and quick replies: guide/reply-actions.md
       - Answer a dialog: guide/dialogs.md
       - New agent: guide/new-agent.md
-      - Cold agents and compaction: guide/cold-returns.md
       - Phone: guide/phone.md
       - Settings: guide/settings.md
   - Integrations:
@@ -116,7 +121,7 @@ nav:
   - How it decides:
       - Why an agent needs you: decides/index.md
       - How the queue is ordered: decides/queue.md
-      - The prompt cache: concepts/prompt-cache.md
+      - The prompt cache and cold returns: decides/prompt-cache.md
   - Reference:
       - Simul keys: reference/keys.md
       - Palette commands: reference/palette.md

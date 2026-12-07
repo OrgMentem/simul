@@ -5,9 +5,7 @@ Each feature can send agent text to a model provider. Each has its own controls.
 
 ## Finished-turn classifier
 
-*Needs omp.*
-
-In [**Settings → Replies → Classifier model**](../guide/settings.md#classifier), choose the model that reads finished turns.
+With omp, choose the model that reads finished turns in [**Settings › Replies › Classifier model**](../guide/settings.md#classifier).
 Choose **Off** to use local phrase rules without sending a request.
 Simul also uses phrase rules if omp cannot run, lacks a credential or returns no usable answer.
 
@@ -20,9 +18,7 @@ See [Why an agent needs you](../decides/index.md) for how Simul reads finished t
 
 ## Cold-return recommendations
 
-*Needs omp.*
-
-To skip the request for a reply, [choose a plan before you send](../guide/cold-returns.md#pick-first-then-send).
+With omp, [choose a plan before you send](../decides/prompt-cache.md#plan-before-you-send) to skip the request for a reply.
 If you have an eligible idle summary and no plan, Simul can request a recommendation when you first choose **Send**.
 When Simul uses the cache-only choice, it sends no request.
 
@@ -34,7 +30,7 @@ It also includes the summary, the last agent reply and your new message.
 It does not turn the request off.
 If your omp `judge` role names a model that does not support TypeSafe decisions, Simul uses only its local check.
 
-See [Read the recommendation](../guide/cold-returns.md#read-the-recommendation) for what Simul shows.
+See [How Simul recommends](../decides/prompt-cache.md#how-simul-recommends) for what Simul shows.
 
 ## Forge counts
 
@@ -49,7 +45,13 @@ Turn off [**Check for updates**](../guide/settings.md#alerts) to stop the daily 
 Once a day, and when you choose **Check now**, Simul asks GitHub for the version tags of the public Simul repository.
 It sends one anonymous Git request with no credentials, no settings and no data about you or your agents.
 GitHub can see your network address, as for any download.
-**Update** downloads the new release from the same repository. Simul never updates without your choice.
+
+Only when a new version exists, Simul sends an anonymous HTTPS GET to `raw.githubusercontent.com` for that version's public changelog.
+GitHub sees the version Simul asks for, your network address and the time of the request.
+Simul sends no credentials and no data about you or your agents.
+
+**Update** downloads the release from the same public repository.
+If you turn on **Install patches automatically**, Simul can also download and install patches without asking each time.
 
 ## Local files
 

@@ -9,5 +9,5 @@ dialog, you can [answer it there](../guide/dialogs.md).
 If the turn needs no reply, see [how to dismiss the card](../guide/agents-view.md#open-a-card).
 
 Use the [queue](../decides/queue.md) to decide which agent to visit next.
-The queue takes the state of each agent's [prompt cache](prompt-cache.md)
+The queue takes the state of each agent's [prompt cache](../decides/prompt-cache.md)
 into account.

@@ -80,7 +80,6 @@ end
 
 function Store.new(api: any): any
 	local memo: { [string]: any } = {}
-	local cleaned: { [string]: boolean } = {}
 	local self = {}
 	local function state(key: string): any
 		if memo[key] == nil then memo[key] = { rev = 0, high = 0 } end
@@ -95,13 +94,6 @@ function Store.new(api: any): any
 	local function pointer(key: string, raw: any): boolean
 		return type(raw) == "table" and integer(raw.rev) and raw.rev > 0
 			and (raw.file == filename(key, "A") or raw.file == filename(key, "B"))
-	end
-	local function cleanup(key: string)
-		if cleaned[key] then return end
-		local ok = pcall(function()
-			if api.kv.get(key) ~= nil then Kv.set(api, key, nil) end
-		end)
-		if ok then cleaned[key] = true end
 	end
 	-- Whether a reader takes `envelope` from `file` for `key`: its schema, key,
 	-- file and revision, and a valid value or a bare tombstone.
@@ -176,7 +168,6 @@ function Store.new(api: any): any
 		api.fs.write(api.plugin.data .. "/" .. file, text)
 		Kv.set(api, C.store_key(key), { file = file, rev = rev })
 		held.high = rev
-		cleanup(key)
 		-- The old list goes; the slot the tombstone pointer names stays, so the
 		-- revision goes on if a value is ever written again. A failed remove
 		-- leaves the file for the offline sweep: the delete itself is done.
@@ -188,8 +179,7 @@ function Store.new(api: any): any
 			end)
 		end
 	end
-	-- Writer-only reload/migration. Readers never accept legacy payload keys.
-	-- A cold writer cannot overwrite a committed value it could not restore.
+	-- A cold reload must not treat an unreadable committed value as absent.
 	function self.restore(key: string): any
 		local value = self.get(key)
 		local raw = api.kv.get(C.store_key(key))
@@ -197,17 +187,6 @@ function Store.new(api: any): any
 			assert(pointer(key, raw), "invalid store pointer: " .. key)
 			local held = state(key)
 			assert(value ~= nil or (held.rev == raw.rev and held.file == raw.file), "cannot restore stored value: " .. key)
-			cleanup(key)
-			return value
-		end
-		local old = api.kv.get(key)
-		if old ~= nil then
-			local valid, accepted = pcall(shape, key, old)
-			if valid and accepted then
-				local saved = pcall(self.set, key, old)
-				if saved then return self.get(key) end
-				return old
-			end
 		end
 		return value
 	end

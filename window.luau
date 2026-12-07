@@ -112,7 +112,7 @@ local HEAD_KEY = "ctrl+cmd+alt+j"
 local PREV_KEY = "ctrl+cmd+alt+k"
 local RECENT_KEY = "ctrl+cmd+alt+h"
 local DISMISS_KEY = "ctrl+cmd+alt+n"
-local ROSTER_KEY = "ctrl+cmd+alt+m"
+local ROSTER_KEY = "ctrl+cmd+alt+s"
 local MARKERS = 5
 local function marker_key(n: number): string
 	return "ctrl+cmd+alt+" .. tostring(n)
@@ -217,12 +217,11 @@ local OWNER = string.format("%x.%x.%x", os.time(), math.floor(tern.now() * 1000)
 -- Whether a failed sound was logged, so it logs once.
 local sound_warned = false
 -- What the last poll found, for the lists the rosters carry: the transcript
--- facts of this window's panes, the summaries of the other windows, the newest
--- omp, and for each directory the session that holds most of its agents.
+-- facts of this window's panes, the summaries of the other windows and the
+-- newest omp.
 local turns_view: Contracts.Turns? = nil
 local others: { Contracts.Other } = {}
 local versions_latest: string? = nil
-local project_sessions: { [string]: number } = {}
 -- The agents in the sessions of closed windows the last poll read, and when
 -- this window brought one here or closed one, by pane.
 local background: { Contracts.Background } = {}
@@ -306,6 +305,29 @@ local function local_panes(cx: WindowCx): { [number]: boolean }?
 		end
 	end
 	return out
+end
+
+-- Whether `pane` runs on this machine, as `local_panes` says. A pane just
+-- opened may not be listed yet: it opened on the host the window shows, so
+-- that host's kind decides then. True when Tern cannot say.
+local function pane_is_local(cx: WindowCx, pane: number): boolean
+	local ok, hosts = pcall(function()
+		return cx.hosts:list()
+	end)
+	if not ok then
+		return true
+	end
+	for _, host in hosts do
+		if table.find(host.panes, pane) ~= nil then
+			return host.kind == "local"
+		end
+	end
+	for _, host in hosts do
+		if host.current then
+			return host.kind == "local"
+		end
+	end
+	return true
 end
 
 -- `.git` checks read this machine only, so a remote agent's project is the
@@ -491,9 +513,15 @@ local Cross: {
 	Restart: any,
 	FolderMove: any,
 	MoveWindow: any,
-	-- A new agent's first message is still watched (lib/actions.luau
-	-- `watch_starts`): `act_for` looks at it while its roster holds nothing.
+	-- A new agent's first message or a resumed session's message is still
+	-- watched (lib/actions.luau `watch_starts`): `act_for` looks at it while
+	-- its roster holds nothing, `act_step` while no roster is left.
 	starting: boolean?,
+	-- The resumed sessions' messages were read back from the data folder
+	-- (`Cross.load_fills`); `save_fills` writes their changes there.
+	fills_read: boolean?,
+	load_fills: (cx: any) -> (),
+	save_fills: (cx: any) -> (),
 	-- Whether a poll of this window half has built `agents`. Until then the
 	-- list is empty, and a record that names an agent waits for it
 	-- (lib/actions.luau `handle`, `ctx.listed`).
@@ -877,6 +905,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		dialogs = dialogs,
 		background = background,
 		spheres = if Cross.Focus.current ~= nil then Cross.Focus.current.spheres else nil,
+		sphere_locals = if Cross.Focus.current ~= nil then Cross.Focus.current.local_panes else nil,
 		focus = if Cross.Focus.current ~= nil then Cross.Focus.current.focus else nil,
 		focus_spheres_file = if Cross.Focus.current ~= nil then Cross.Focus.current.spheres_file else nil,
 		focus_home = if Cross.Focus.current ~= nil then Cross.Focus.current.home else nil,
@@ -1094,6 +1123,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 	local live: { [number]: boolean } = {}
 	local docks: { [number]: any } = {}
 	local Feed = require("./lib/feed")
+	local Rewound = require("./lib/rewound")
 	local now = os.time()
 	for _, agent in list do
 		if agent.state ~= "exited" and agent.state ~= "parked" then
@@ -1102,8 +1132,11 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			local facts = if turns ~= nil then turns.panes[tostring(agent.pane)] else nil
 			local feed_context = Feed.context(if facts ~= nil then facts.feed else nil, now)
 			local waiting = agent.state == "waiting_input"
-			-- A poll a little early (the timer's jitter) still reads.
-			local due = held == nil or started - held.at >= CONTEXT_EVERY_MS - 250
+			-- A poll a little early (the timer's jitter) still reads, and so
+			-- does every poll while a rewind waits for its prompt.
+			local due = held == nil or started - held.at >= CONTEXT_EVERY_MS - 250 or Rewound.armed(agent.pane)
+			-- omp's composer text when this poll read it (lib/rewound.luau).
+			local read_text: string? = nil
 			if waiting or (due and tern.now() - started < CONTEXT_BUDGET_MS) then
 				-- Another program (Claude Code, Codex) has no omp composer slot.
 				local omp = agent.program == nil or agent.program == "omp"
@@ -1134,6 +1167,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 				end
 				held = { context = context, composer = composer, drawn = drawn, at = started }
 				contexts[agent.pane] = held
+				read_text = if composer ~= nil then composer.text else nil
 			end
 			-- omp's own meter, read in the last two rounds, beats the feed: the
 			-- feed reads the context again only on an event or its 60 s
@@ -1144,6 +1178,11 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			local read_now = held ~= nil and held.context ~= nil and started - held.at <= 2 * CONTEXT_EVERY_MS
 			agent.context = if read_now and held then held.context else feed_context or (if held then held.context else nil)
 			agent.prediction = if held then simul.prediction(held.composer, agent.state) else nil
+			-- The prompt a rewind gave back to omp's composer, which the
+			-- card's field shows too (lib/reply.luau `Reply.sync`).
+			if agent.program == nil or agent.program == "omp" then
+				agent.rewound, agent.rewound_in, agent.rewound_card = Rewound.observe(agent.pane, agent.omp_session, read_text, now)
+			end
 		end
 	end
 	for pane in contexts do
@@ -1151,6 +1190,7 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			contexts[pane] = nil
 		end
 	end
+	Rewound.keep(live)
 	return docks
 end
 
@@ -1486,6 +1526,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				agent.task = if facts.turn_started ~= nil then facts.task else nil
 				agent.re_question = if facts.turn_started ~= nil then facts.re_question else nil
 				agent.omp_session = if type(facts.omp_session) == "string" then facts.omp_session else nil
+				agent.forked_from = Contracts.read_forked_from(facts.forked_from)
 				agent.lineage = Contracts.read_lineage(facts.lineage)
 				-- Your leave or join choice (one kv key per spawned session).
 				local choice: Contracts.Report? = nil
@@ -1502,11 +1543,15 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 			end
 		end
 	end
-	-- Every window's omp sessions (the host's facts cover the machine): a
-	-- parent only another window lists is alive (Links.loose).
+	-- Every window's omp sessions and the sessions each one continues (the
+	-- host's facts cover the machine): a parent only another window lists is
+	-- alive (Links.loose).
 	local sessions: { [string]: boolean } = {}
 	for _, facts in turns.panes do
-		if type(facts) == "table" and type(facts.omp_session) == "string" then sessions[facts.omp_session] = true end
+		if type(facts) == "table" and type(facts.omp_session) == "string" then
+			sessions[facts.omp_session] = true
+			for _, old in Contracts.read_forked_from(facts.forked_from) or {} do sessions[old] = true end
+		end
 	end
 	return { schema = turns.schema, at = turns.at, panes = panes, sessions = sessions }
 end
@@ -1546,13 +1591,9 @@ local function fixture_turns(now: number): Contracts.Turns
 	return { schema = Contracts.SCHEMA, at = now, panes = panes }
 end
 
--- The ask dialog open in a pane: from its dock (`tree`, a read the caller
--- took, else one of its own), where omp before 19 draws an open ask and omp's
--- selector with a timeout draws its card (the read leaves the transcript
--- out), else omp 19's card (lib/ask.luau `Ask.read_card`), else omp's
--- selector without a timeout in the layer (`Ask.read_layer`). Nil when there
--- is none or the read failed. A fixture pane's dock is the fixture's own
--- (`fixture.verbs.dialog`).
+-- Look for a timed selector in the dock first (reuse the caller's read),
+-- then an ask card in the transcript or an untimed selector in the layer.
+-- The fixture supplies the dialog surface directly.
 local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 	if fixture.enabled then
 		return Ask.read(if tree ~= nil then tree else fixture.verbs.dialog(pane))
@@ -1563,7 +1604,7 @@ local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 		end)
 		tree = if ok then got else nil
 	end
-	local read = if type(tree) == "table" then Ask.read(tree) else nil
+	local read = Ask.read_dock(tree)
 	if read ~= nil then
 		return read
 	end
@@ -1573,9 +1614,8 @@ local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
 	return Ask.read_card(surface) or Ask.read_layer(surface)
 end
 
--- One read for each agent that waits for input, at each poll: the dock tree
--- the context read took for it (`refresh_contexts`; false: that read found
--- none), else a read of its own; omp 19's card when the dock has no dialog.
+-- Read each waiting agent's dialog at every poll. Reuse its dock read from
+-- refresh_contexts (false means the pane did not supply a dock).
 local function read_dialogs(cx: WindowCx, list: { Agent }, docks: { [number]: any }?): { [number]: Contracts.Dialog }
 	local out: { [number]: Contracts.Dialog } = {}
 	for _, agent in list do
@@ -1755,36 +1795,6 @@ local function read_others(window: string, now: number): { Contracts.Other }
 	return out
 end
 
--- For each working directory, the session that holds most of its agents: where
--- a new agent for that project goes (ties go to the lowest session id).
-local function sessions_by_project(list: { Agent }): { [string]: number }
-	local held: { [string]: { [number]: number } } = {}
-	for _, agent in list do
-		if agent.session ~= nil and agent.cwd ~= "" then
-			local per = held[agent.cwd]
-			if per == nil then
-				per = {}
-				held[agent.cwd] = per
-			end
-			per[agent.session] = (per[agent.session] or 0) + 1
-		end
-	end
-	local out: { [string]: number } = {}
-	for cwd, per in held do
-		local best: number? = nil
-		local best_n = 0
-		for session, n in per do
-			if n > best_n or (n == best_n and best ~= nil and session < best) then
-				best, best_n = session, n
-			end
-		end
-		if best ~= nil then
-			out[cwd] = best
-		end
-	end
-	return out
-end
-
 -- Session projects
 
 -- Every named session of this window with the directories of its shells and
@@ -1873,17 +1883,6 @@ local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now:
 	if sig ~= place_memory_sig then
 		place_memory_sig = sig
 		pcall(require("./lib/kv").set, tern, key, Places.memory_value(kept))
-	end
-end
-
--- Where no agent decides a directory's session, a place's session does: a new
--- or a resumed agent of a card with no agent goes into the session the card
--- comes from.
-local function add_place_sessions()
-	for _, place in places do
-		if project_sessions[place.cwd] == nil then
-			project_sessions[place.cwd] = place.session
-		end
 	end
 end
 
@@ -2009,10 +2008,8 @@ local function poll_fixture(cx: WindowCx)
 	Cross.Focus.poll(list, nil, nil, settings.follow_focus == false)
 	agents = list
 	Cross.listed = true
-	project_sessions = sessions_by_project(list)
 	-- The fixture's sessions (no real one is read) go through lib/places.luau.
 	places = Places.derive(fixture.sessions(), {}, fixture.PLACE_IO)
-	add_place_sessions()
 	-- So does its stand-in for the host half's background look.
 	background = read_background(cx:window_key(), now, fixture.background(now))
 	Cross.folders()
@@ -2126,6 +2123,8 @@ local function poll(cx: WindowCx)
 		agent.auto_dismissed = entry.auto
 		agent.snoozed = entry.snoozed
 		agent.snooze_alert = entry.snooze_alert
+		agent.snoozed_at = entry.snoozed_at
+		agent.snooze_group, agent.snooze_panes, agent.woke_group = entry.snooze_group, entry.snooze_panes, entry.woke_group
 		agent.from_at = entry.from_at
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
@@ -2199,6 +2198,8 @@ local function poll(cx: WindowCx)
 				agent.auto_dismissed = entry.auto
 				agent.snoozed = entry.snoozed
 				agent.snooze_alert = entry.snooze_alert
+				agent.snoozed_at = entry.snoozed_at
+				agent.snooze_group, agent.snooze_panes, agent.woke_group = entry.snooze_group, entry.snooze_panes, entry.woke_group
 				agent.result = entry.result
 			end
 		end
@@ -2246,9 +2247,7 @@ local function poll(cx: WindowCx)
 	-- while the poll waits takes its row out of `background` (`background_done`).
 	local ok_background, raw_background = pcall(tern.kv.get, BACKGROUND_KEY)
 	background = read_background(cx:window_key(), now, if ok_background then raw_background else nil)
-	project_sessions = sessions_by_project(list)
 	refresh_places(cx, locals, now, panes)
-	add_place_sessions()
 	Cross.folders()
 	Perf.mark(perf, "queue")
 	part()
@@ -2731,6 +2730,15 @@ local function show_roster(cx: WindowCx, open: { number }, i: number)
 			show_roster(cx, open, i + 1)
 			return
 		end
+	else
+		-- The roster always has a tab of its own: one that shares a split moves out first.
+		local layout = if info.tab then cx.session:layout(info.tab) else nil
+		if layout and layout.root.pane ~= pane then
+			local tab, err = cx.layout:move_to_new_tab(pane)
+			if tab == nil then
+				tern.log.warn("simul: cannot give the roster its own tab", tostring(err))
+			end
+		end
 	end
 	reveal(cx, pane)
 end
@@ -2930,7 +2938,7 @@ end
 -- `mode` "snooze" marks it snoozed as well (0.79.0); "wake" takes a dismissal
 -- or a snooze back, so the agent is in the queue again (simul.wake); "alert"
 -- sets a snoozed agent's own wake time to `alert` (0.83.0).
-local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?)
+local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?)
 	if mode == "alert" then
 		if fixture.enabled then
 			fixture.snooze_alert(agent.pane, alert)
@@ -2943,8 +2951,15 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			fixture.wake(agent.pane)
 		else
 			require("./lib/kv").shared(tern, SINCE_KEY, simul.wake(load_since(), agent.pane))
+			-- The group's mark stops its late snoozes, also once this member
+			-- began a new spell (simul.woke_mark).
+			if agent.snooze_group ~= nil then
+				require("./lib/kv").shared(tern, Contracts.CREW_WOKE_KEY, simul.woke_mark(tern.kv.get(Contracts.CREW_WOKE_KEY), agent.snooze_group, os.time()))
+			end
 		end
-		agent.dismissed, agent.auto_dismissed, agent.snoozed, agent.snooze_alert = nil, nil, nil, nil
+		agent.woke_group = agent.snooze_group or agent.woke_group
+		agent.dismissed, agent.auto_dismissed, agent.snoozed, agent.snooze_alert, agent.snoozed_at = nil, nil, nil, nil, nil
+		agent.snooze_group, agent.snooze_panes = nil, nil
 	else
 		if fixture.enabled then
 			fixture.dismiss(agent.pane, nil, mode == "snooze")
@@ -2963,12 +2978,18 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			if mode == "snooze" and alert ~= nil then
 				since = simul.snooze_alert(since, agent.pane, alert)
 			end
+			if mode == "snooze" and group ~= nil then
+				since = simul.snooze_group(since, agent.pane, group.id, group.panes)
+			end
 			require("./lib/kv").shared(tern, SINCE_KEY, since)
 			Alert.clear(cx, agent.pane)
 		end
 		agent.dismissed = true
 		agent.snoozed = if mode == "snooze" then true else nil
 		agent.snooze_alert = if mode == "snooze" then alert else nil
+		agent.snoozed_at = if mode == "snooze" then os.time() else nil
+		agent.snooze_group = if mode == "snooze" and group ~= nil then group.id else nil
+		agent.snooze_panes = if mode == "snooze" and group ~= nil then group.panes else nil
 	end
 	simul.place(agents, os.time(), tern.kv.get(Contracts.LINKS_KEY))
 	export(cx, os.time(), cx.session:focused())
@@ -3081,7 +3102,7 @@ local function background_done(pane: number)
 	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
 end
 
-local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?)
+local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?, read_agent: ((WindowCx, number) -> any)?)
 	local success_toast = palette == true
 	if success_toast then
 		local focused = cx.session:focused()
@@ -3106,6 +3127,7 @@ local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?)
 	end
 	Cross.Restart.normal(cx, targets, {
 		cli = tern_cli(), bin = versions_bin, locals = local_panes(cx), toast = success_toast,
+		read_agent = read_agent,
 		restarting = restarting, key = RESTARTS_KEY, since_key = SINCE_KEY,
 		load_since = load_since, versions_key = VERSIONS_REQUEST_KEY, fence = Cross.FolderMove.fenced,
 	})
@@ -3307,6 +3329,21 @@ if fixture.enabled then
 			require("./lib/kv").shared(tern, "fixture_slow", tern.kv.get("fixture_slow") ~= true)
 		end,
 	})
+	-- omp's own Edit & resend in the pane of busy3's "Update the changelog",
+	-- for the card's rewind mark (lib/v_prompt.luau) in shots.
+	tern.command({
+		id = "fixture-pane-rewind",
+		title = "Fixture: omp's Edit & resend in the pane of Update the changelog",
+		run = function(cx: WindowCx)
+			for _, agent in fixture.agents(os.time()) do
+				local stream = if string.find(agent.name, "Update the changelog", 1, true) ~= nil then fixture.stream(agent.pane) else nil
+				if stream ~= nil and stream.prompt ~= nil then
+					fixture.verbs.edit_turn(agent.pane, stream.prompt, true)
+				end
+			end
+			safe_poll(cx)
+		end,
+	})
 end
 
 -- Records how a turn ended on the pane's state spell (`simul.finish`), for the
@@ -3395,8 +3432,14 @@ end
 -- Puts `text` in omp's composer, lets `press` send it the way omp's own key
 -- would, and puts back what was typed there, in one call: the events reach
 -- omp in order (probed 2026-11-04 with a draft in the field; an `edit`
--- replaces the field's whole text, its offsets in UTF-16 units).
-local function through_composer(cx: any, pane: number, text: string, press: (field: simul.Composer) -> ()): (boolean, string?)
+-- replaces the field's whole text, its offsets in UTF-16 units). With
+-- `rewound` (the prompt a rewind gave back that the card's text stands
+-- for, lib/rewound.luau `Rewound.key`), that prompt does not come back.
+local function through_composer(cx: any, pane: number, text: string, press: (field: simul.Composer) -> (), rewound: string?): (boolean, string?)
+	local Rewound = require("./lib/rewound")
+	if Rewound.rewinding(pane) then
+		return false, Rewound.WAIT
+	end
 	local field, why = read_composer(cx, pane)
 	if field == nil then
 		return false, why
@@ -3407,16 +3450,23 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	if simul.attached(field.text) then
 		return false, "an attachment waits in omp's field: send or clear it in the pane first"
 	end
-	return attempt(function()
+	-- The prompt a rewind gave back, when the card's text stands for it.
+	local saved = field.text
+	local consumed = Rewound.consumes(pane, saved, rewound)
+	local back = if consumed then "" else saved
+	local ok, err = attempt(function()
 		close_btw(cx, pane)
-		local saved = field.text
 		local saved_len = Ask.utf16_len(saved)
 		cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = saved_len, text = text, cursor = Ask.utf16_len(text), len = saved_len, sf = field.sf })
 		press(field)
-		if saved ~= "" then
-			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = 0, text = saved, cursor = saved_len, len = 0, sf = field.sf })
+		if back ~= "" then
+			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = 0, text = back, cursor = Ask.utf16_len(back), len = 0, sf = field.sf })
 		end
 	end)
+	if ok and consumed then
+		Rewound.forget(pane)
+	end
+	return ok, err
 end
 
 -- omp at its idle prompt, with no first message, as a tab of the session
@@ -3473,31 +3523,73 @@ local real_verbs = {
 	-- that text back after the submit (`through_composer`). Not when that text
 	-- holds an attachment (`simul.attached`): the composer path would refuse,
 	-- and `ask` keeps all of it in omp's recall.
-	ask = function(cx: any, pane: number, text: string, literal: boolean?): (boolean, string?)
+	ask = function(cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		-- The card's own Edit & resend waits for omp (lib/rewound.luau): a
+		-- send now would land in the conversation omp is about to leave.
+		local Rewound = require("./lib/rewound")
+		if not literal and Rewound.rewinding(pane) then
+			return false, Rewound.WAIT
+		end
 		local field = if literal then nil else read_composer(cx, pane)
 		local typed = if field ~= nil then field.text else ""
+		-- The prompt a rewind gave back (lib/rewound.luau), when the card's
+		-- text stands for it, is no text you began: the send takes its place,
+		-- and omp keeps it in its recall.
+		local consumed = Rewound.consumes(pane, typed, rewound)
+		-- A resend's edit (lib/resend.luau) goes only into the conversation
+		-- omp rewound to: omp's composer still holds that rewind's message,
+		-- and its pane's newest message of yours is no longer it (a hook can
+		-- cancel the rewind, omp's Undo can return before the send).
+		if resend then
+			local held = Rewound.held(pane)
+			if not consumed or held == nil then
+				return false, "omp has left that point in the session; your text stays"
+			end
+			local read, top = pcall(function()
+				return cx.session:surface(pane, { as = "table", root = "main", depth = 1, nodes = 5000 })
+			end)
+			local left = read and Rewound.left(top, function(id: string): any
+				local ok, row = pcall(function()
+					return cx.session:surface(pane, { as = "table", root = id, depth = 4, nodes = 200 })
+				end)
+				return if ok then row else nil
+			end, held)
+			if not left then
+				return false, "omp did not rewind; your text stays"
+			end
+		end
+		if consumed then
+			typed = ""
+		end
 		if string.find(typed, "%S") ~= nil and not simul.attached(typed) then
 			return through_composer(cx, pane, text, function(composer: simul.Composer)
 				cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })
-			end)
+			end, rewound)
 		end
-		return attempt(function()
+		local ok, err = attempt(function()
 			close_btw(cx, pane)
 			cx.agents:ask(pane, text)
 		end)
+		if ok and consumed then
+			if resend then
+				Rewound.resent(pane, text)
+			end
+			Rewound.forget(pane)
+		end
+		return ok, err
 	end,
-	steer = function(cx: any, pane: number, text: string): (boolean, string?)
+	steer = function(cx: any, pane: number, text: string, rewound: string?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		return through_composer(cx, pane, text, function(field: simul.Composer)
 			cx.session:event(pane, { ev = "action", id = field.id, act = "submit", sf = field.sf })
-		end)
+		end, rewound)
 	end,
-	follow_up = function(cx: any, pane: number, text: string): (boolean, string?)
+	follow_up = function(cx: any, pane: number, text: string, rewound: string?): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		return through_composer(cx, pane, text, function(_field: simul.Composer)
 			cx:run(pane, FOLLOW_UP_KEY)
-		end)
+		end, rewound)
 	end,
 	-- omp's Edit puts its newest queued message before the composer's text,
 	-- on a line of its own (omp 18.16 `handleDequeue`: the two joined by a
@@ -3534,6 +3626,118 @@ local real_verbs = {
 			cx.session:event(pane, { ev = "action", id = last.edit, act = "queue.edit", sf = field.sf })
 			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = saved, cursor = Ask.utf16_len(saved), len = len, sf = field.sf })
 		end)
+	end,
+	-- omp's Edit & resend on its newest user message, when that message is
+	-- `text` as the card shows it: omp moves to a new session that ends
+	-- before the message and puts the message in its composer (an `action`
+	-- event on the message's pen does what a click does; probed 2026-12-05,
+	-- omp 19.4.4). The card's field shows the prompt from the next list on
+	-- (lib/rewound.luau).
+	edit_turn = function(cx: any, pane: number, text: string): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		-- omp drops its queued messages when it rewinds: a send that waits
+		-- there would never arrive.
+		local docked, dock = pcall(function()
+			return cx.session:surface(pane, simul.DOCK_READ)
+		end)
+		if not docked or simul.cut(dock) then
+			return false, "its pane cannot be read"
+		elseif #simul.queue(dock) > 0 then
+			return false, "omp holds queued messages: let them go first"
+		end
+		local read, top = pcall(function()
+			return cx.session:surface(pane, { as = "table", root = "main", depth = 1, nodes = 5000 })
+		end)
+		if not read then
+			return false, "its pane cannot be read"
+		end
+		local Rewound = require("./lib/rewound")
+		local pen, full, why = Rewound.target(top, function(id: string): any
+			local ok, row = pcall(function()
+				return cx.session:surface(pane, { as = "table", root = id, depth = 4, nodes = 200 })
+			end)
+			return if ok then row else nil
+		end, text)
+		if pen == nil then
+			return false, why
+		end
+		local ok, err = attempt(function()
+			cx.session:event(pane, { ev = "action", id = pen, act = "edit-turn", sf = Ask.surface_id(top) })
+		end)
+		if ok then
+			Rewound.arm(pane, full, os.time())
+		end
+		return ok, err
+	end,
+	-- The new-agent form's message for a session it resumed, after what
+	-- omp's composer holds (a blank line between), unsent. False while omp
+	-- shows no composer yet: it is still starting.
+	fill = function(cx: any, pane: number, text: string): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local field, why = read_composer(cx, pane)
+		if field == nil then
+			return false, why
+		end
+		local saved = field.text
+		local now = if string.find(saved, "%S") ~= nil then saved .. "\n\n" .. text else text
+		local len = Ask.utf16_len(saved)
+		return attempt(function()
+			cx.session:event(pane, { ev = "edit", id = field.id, from = 0, to = len, text = now, cursor = Ask.utf16_len(now), len = len, sf = field.sf })
+		end)
+	end,
+	-- Undo on the card's mark of a rewind made in omp's pane: omp's `/resume`
+	-- of the session it left (lib/rewound.luau `Rewound.from`), through its
+	-- composer, which drops the message the rewind gave back while it still
+	-- holds it as given (`rewound`, its Rewound.key): omp opens the old
+	-- session whole, with an empty composer (probed 2026-12-05, omp 19.4.4;
+	-- omp's own Undo lives in a toast no plugin can press). With `resend`,
+	-- Undo on a card resend's "edited" mark: the session that resend's rewind
+	-- left, while omp is still in the one it made and its composer is empty.
+	undo_rewind = function(cx: any, pane: number, rewound: string?, resend: boolean?): (boolean, string?)
+		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
+		local Rewound = require("./lib/rewound")
+		-- `info`: why there is no session, or the text a resend sent.
+		local from: string?, info: string? = nil, nil
+		if resend then
+			from, info = Rewound.resent_from(pane)
+		else
+			from = Rewound.from(pane)
+		end
+		if from == nil or string.match(from, "^[%w%-]+$") == nil then
+			return false, info or "omp no longer holds that message"
+		end
+		-- The session Simul last heard of comes late: omp's pane itself must
+		-- still end with the resend's message (another session or a later
+		-- message of yours there, and Undo would go back from that).
+		if resend then
+			local read, top = pcall(function()
+				return cx.session:surface(pane, { as = "table", root = "main", depth = 1, nodes = 5000 })
+			end)
+			local shows = read and Rewound.newest_is(top, function(id: string): any
+				local ok, row = pcall(function()
+					return cx.session:surface(pane, { as = "table", root = id, depth = 4, nodes = 200 })
+				end)
+				return if ok then row else nil
+			end, info :: string)
+			if not shows then
+				return false, "omp has moved on from that edit: use /resume in omp"
+			end
+		end
+		local field, unread = read_composer(cx, pane)
+		if field == nil then
+			return false, unread
+		elseif resend and string.find(field.text, "%S") ~= nil then
+			return false, "omp's field has text: use /resume in omp"
+		elseif not resend and not Rewound.consumes(pane, field.text, rewound) then
+			return false, "omp's field changed: use Undo in the pane"
+		end
+		local ok, err = through_composer(cx, pane, "/resume " .. from, function(composer: simul.Composer)
+			cx.session:event(pane, { ev = "action", id = composer.id, act = "submit", sf = composer.sf })
+		end, rewound)
+		if ok and resend then
+			Rewound.unresend(pane)
+		end
+		return ok, err
 	end,
 	transcript = function(cx: any, pane: number, last: number): { { role: string, text: string } }?
 		local ok, messages = pcall(function()
@@ -3613,8 +3817,8 @@ local real_verbs = {
 	end,
 	-- A background agent here (BRING_SCRIPT, started here): once its pane in
 	-- the closed window has closed and its omp exited, omp resumes the session
-	-- in a new tab here, moved into the session that holds most of its
-	-- project's agents, as a resumed past session is. Each failure is a toast.
+	-- in a new tab here, moved into its project's session
+	-- (lib/project_session.luau), as a resumed past session is. Each failure is a toast.
 	bring = function(_cx: any, pane: number, window: string, cwd: string, file: string): (boolean, string?)
 		if Cross.FolderMove.fenced(cwd, pane) then return false, "This folder is moving" end
 		local cli = tern_cli()
@@ -3672,11 +3876,9 @@ local real_verbs = {
 				now_cx:toast("error", "Simul closed it in " .. window_label(window) .. " but could not resume it here", why)
 				return
 			end
-			local session = project_sessions[cwd]
-			if session ~= nil then
-				pcall(function()
-					now_cx.layout:move_to_new_tab(opened, session, { focus = false })
-				end)
+			local ok, moved, why = pcall(require("./lib/project_session").move, now_cx, opened, (project_of(cwd, pane_is_local(now_cx, opened))), cwd, tern.getenv("HOME"))
+			if not ok or moved ~= true then
+				tern.log.warn("simul: cannot move a brought agent to its project's session", tostring(opened), if ok then tostring(why) else plain_error(moved))
 			end
 		end)
 		if not started then
@@ -3893,6 +4095,19 @@ local real_verbs = {
 		end
 		return true, nil
 	end,
+	-- Moves a pane just opened for `cwd` into its project's session, made when
+	-- none is named like the project (lib/project_session.luau), without
+	-- switching your view. A failure is logged; the agent runs on where it opened.
+	to_project = function(cx: any, pane: number, cwd: string): (boolean, string?)
+		local ok, moved, why = pcall(require("./lib/project_session").move, cx, pane, (project_of(cwd, pane_is_local(cx, pane))), cwd, tern.getenv("HOME"))
+		if not ok then
+			moved, why = false, plain_error(moved)
+		end
+		if moved ~= true then
+			tern.log.warn("simul: cannot move a new agent to its project's session", tostring(pane), tostring(why))
+		end
+		return moved == true, why
+	end,
 	-- `cx.agents:get` gives only a handle (`pane`, `tocarly`; Tern 0.9.12), so
 	-- the listing is the one place that carries `delivery_error`.
 	delivery_error = function(cx: any, pane: number): string?
@@ -4006,6 +4221,15 @@ local fixture_verbs = {
 	recall = function(_cx: any, pane: number, text: string): (boolean, string?)
 		return fixture.verbs.recall(pane, text)
 	end,
+	edit_turn = function(_cx: any, pane: number, text: string): (boolean, string?)
+		return fixture.verbs.edit_turn(pane, text)
+	end,
+	fill = function(_cx: any, pane: number, text: string): (boolean, string?)
+		return fixture.verbs.fill(pane, text)
+	end,
+	undo_rewind = function(_cx: any, pane: number, _rewound: string?, _resend: boolean?): (boolean, string?)
+		return fixture.verbs.undo_rewind(pane)
+	end,
 	transcript = function(_cx: any, pane: number, last: number): { { role: string, text: string } }?
 		return fixture.verbs.transcript(pane, { last = last })
 	end,
@@ -4111,6 +4335,16 @@ local fixture_verbs = {
 		local tab, err = fixture.verbs.move_to_new_tab(pane, session, { focus = false })
 		return tab ~= nil, err
 	end,
+	-- The fixture's Tern sessions are canned: an agent goes to the one named
+	-- like its project, and none is made.
+	to_project = function(_cx: any, pane: number, cwd: string): (boolean, string?)
+		local session = require("./lib/project_session").named(fixture.sessions(), fixture.PLACE_IO.project(cwd))
+		if session == nil then
+			return false, "the fixture makes no sessions"
+		end
+		local tab, err = fixture.verbs.move_to_new_tab(pane, session, { focus = false })
+		return tab ~= nil, err
+	end,
 	delivery_error = function(_cx: any, pane: number): string?
 		return fixture.delivery_error(pane)
 	end,
@@ -4179,12 +4413,46 @@ end
 tern.route.link(Jump.route(jump_agent, function(cx: WindowCx, roster: number)
 	Perf.call(perf, "link", Cross.act_now, cx, roster)
 end))
+tern.route.link(function(link, cx)
+	if string.sub(link.url, 1, #"tern-simul-move://") == "tern-simul-move://" then
+		return require("./lib/v_move").simul_route(link, cx)
+	end
+	return nil
+end)
 
 -- `mode`: nil (dismiss), "snooze", "wake" (an agent that is dismissed or
--- snoozed goes back into the queue), or "alert" (a snoozed agent's own wake
--- time, `alert`).
-local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?)
+-- snoozed goes back into the queue), "alert" (a snoozed agent's own wake
+-- time, `alert`), or "crew-snooze" (a snooze of one of `group`'s members).
+local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?)
 	local agent = Model.by_pane(agents, pane)
+	-- A crew's snooze sends one per member (lib/snooze.luau). One that lands
+	-- after a member of its group woke is dropped: the group is back. One
+	-- that left the queue because another member's snooze closed its message
+	-- is snoozed with them while it idles, so it wakes with them; a card of
+	-- its own that left the queue is not snoozed.
+	local crew = mode == "crew-snooze"
+	if crew then
+		mode = "snooze"
+		if group ~= nil and not fixture.enabled then
+			if simul.woke(tern.kv.get(Contracts.CREW_WOKE_KEY), group.id) then
+				return
+			end
+			local since = load_since()
+			for _, member in group.panes do
+				local entry = since[tostring(member)]
+				if entry ~= nil and simul.acted(entry).woke_group == group.id then
+					return
+				end
+			end
+		end
+	end
+	if crew and agent ~= nil and not simul.needs_you(agent) then
+		if agent.state == "idle" and agent.dismissed ~= true then
+			dismiss_pane(cx, agent, mode, alert, group)
+			dirty = true
+		end
+		return
+	end
 	if mode == "alert" then
 		if agent == nil or agent.snoozed ~= true then
 			error("this agent is not snoozed", 0)
@@ -4193,20 +4461,25 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 		if agent == nil or agent.dismissed ~= true then
 			error("this agent is not snoozed", 0)
 		end
+		-- A late wake of an earlier snooze leaves a newer one alone: each wake
+		-- names the snooze group it wakes ("" for a snooze without one).
+		if group ~= nil and (agent.snooze_group or "") ~= group.id then
+			return
+		end
 	elseif agent == nil or not simul.needs_you(agent) then
 		error("this agent is not in the queue", 0)
 	end
-	dismiss_pane(cx, agent, mode, alert)
+	dismiss_pane(cx, agent :: Agent, mode, alert, group)
 	dirty = true
 end
 
 -- Restarts the targets the restart sheet froze when it opened (each with the
 -- identity the block saw). The list may be a second old, so one more poll runs
 -- first; then each target is read fresh and left out when its state, directory
--- or session changed, or when it can no longer restart
--- (`simul.restart_blocker`) or runs the newest omp already. An agent Tern no
--- longer draws restarts on any omp: the restart is what draws it again.
-local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity } })
+-- or session changed, or when it can no longer restart. A feed update and an
+-- agent Tern no longer draws can restart even on the newest omp. A feed
+-- update requires an idle agent, even when Tern no longer draws it.
+local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity } }, restart_reason: "feed"?)
 	safe_poll(cx)
 	if last_error ~= nil then
 		error("cannot restart from a stale roster: " .. last_error, 0)
@@ -4222,6 +4495,8 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 			reason = failure or "the agent is gone"
 		elseif fresh.state ~= target.identity.state then
 			reason = "its state changed"
+		elseif restart_reason == "feed" and fresh.state ~= "idle" then
+			reason = "it is busy"
 		elseif fresh.cwd ~= target.identity.cwd then
 			reason = "its directory changed"
 		elseif fresh.session ~= target.identity.session then
@@ -4229,10 +4504,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 		elseif agent == nil then
 			reason = "the agent is gone"
 		else
-			reason = simul.restart_blocker(agent)
-			if reason == nil and not simul.outdated(agent) and agent.undrawn ~= true then
-				reason = "it runs the newest omp"
-			end
+			reason = simul.restart_refusal(agent, restart_reason)
 		end
 		if reason == nil and agent ~= nil then
 			table.insert(ready, agent)
@@ -4247,7 +4519,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 	if left_out > 0 then
 		cx:toast("info", string.format("%d agents changed and were left out of the restart", left_out), first_reason) -- c11-ok: partial result.
 	end
-	restart(cx, ready)
+	restart(cx, ready, nil, if restart_reason == "feed" then active_verbs.agent else nil)
 	dirty = true
 end
 
@@ -4384,16 +4656,6 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			end
 		end
 		saved[name] = read
-	elseif name == "project_root" then
-		-- The new projects folder (0.92.0): a folder, or nil / "" for none.
-		if value ~= nil and type(value) ~= "string" then
-			error("project_root is a folder: ~, ~/… or /…", 0)
-		end
-		local folder, why = require("./lib/new_folder").parse_root(value or "")
-		if folder == nil then
-			error("project_root: " .. tostring(why), 0)
-		end
-		settings.project_root = if folder ~= "" then folder else nil
 	elseif name == "classify_model" then
 		-- An omp role (`@smol`), a model selector or `off` (lib/model_pick.luau).
 		if Contracts.read_model(value) ~= value then
@@ -4421,14 +4683,10 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 			settings = simul.toggle(settings, name)
 		end
 	end
-	-- Keep unrelated keys, including ones this version does not know. Replace
-	-- the legacy quick-action and banner formats with the current revision.
-	for key, current in settings do saved[key] = current end
-	saved.project_root = settings.project_root -- nil removes the old folder
-	saved.banner_hide = nil
-	if name ~= "actions" then saved.actions = Contracts.read_actions(kept) end
-	saved.quick, saved.steers = nil, nil
-	saved.actions_rev = Contracts.ACTIONS_REV
+	-- Keep unrelated keys, including ones this version does not know.
+	for key, current in settings do
+		if key ~= "project_root" then saved[key] = current end
+	end
 	require("./lib/kv").shared(tern, SETTINGS_KEY, saved)
 	refresh_segments()
 end
@@ -4442,7 +4700,6 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		agents = agents,
 		listed = Cross.listed == true,
 		background = background,
-		project_sessions = project_sessions,
 		home = tern.getenv("HOME"),
 		data = tern.plugin.data,
 		read = function(path: string, max_bytes: number): string?
@@ -4456,6 +4713,9 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		settings = change_setting,
 		toast = function(toast_cx: any, text: string, detail: string?)
 			toast_cx:toast("error", text, detail)
+		end,
+		copy = function(copy_cx: any, text: string)
+			copy_cx:copy(text)
 		end,
 		-- A `git init` ended: this roster's records are handled now.
 		wake = function(wake_cx: any)
@@ -4523,6 +4783,48 @@ local function tick_receipts(cx: WindowCx, key: string, acks: Contracts.Acks, ct
 	return acks
 end
 
+-- The resumed sessions' messages that waited for omp when the plugin last
+-- stopped come back once (lib/actions.luau `restore_fills`), from a file in
+-- the data folder; a read that fails is tried again at the next step.
+function Cross.load_fills(cx: any)
+	if Cross.fills_read then return end
+	local Actions = require("./lib/actions")
+	local data = tern.plugin.data
+	if type(data) == "string" then
+		local path = data .. "/" .. Contracts.fills_file(cx:window_key())
+		local ok, exists = pcall(tern.fs.exists, path)
+		if not ok then return end
+		if exists then
+			local read_ok, text = pcall(tern.fs.read, path, 64 * Contracts.LIMIT.send_bytes)
+			if not read_ok then return end
+			local decoded, saved = pcall(tern.json.decode, text)
+			Actions.restore_fills(if decoded then saved else nil)
+		end
+	end
+	Cross.fills_read = true
+	Cross.starting = Cross.starting or Actions.watching()
+end
+
+-- Writes the waiting messages' changes (none left: the file goes), after
+-- the read above, so an older load's messages are never written over. A
+-- write that fails stays to do (`Actions.fills_kept` only after it worked).
+function Cross.save_fills(cx: any)
+	local Actions = require("./lib/actions")
+	local saved = if Cross.fills_read then Actions.fills_saved() else nil
+	local data = tern.plugin.data
+	if saved == nil or type(data) ~= "string" then return end
+	local path = data .. "/" .. Contracts.fills_file(cx:window_key())
+	local ok = pcall(function()
+		if next(saved) ~= nil then
+			tern.fs.mkdir(data)
+			tern.fs.write(path, tern.json.encode(saved))
+		elseif tern.fs.exists(path) then
+			tern.fs.remove(path)
+		end
+	end)
+	if ok then Actions.fills_kept() end
+end
+
 -- One look at a roster's outbox: handles its new records and stores the acks,
 -- sends what the acks say is to be sent (the dispatch record is stored before
 -- `ask` runs), and on the receipt timer checks one pending send. Acks are
@@ -4533,6 +4835,9 @@ end
 -- is handled by that window only, which stores its acks under its own key
 -- (`remote`: this window serves a roster of another window).
 local function act_for(cx: WindowCx, pane: number, remote: boolean?)
+	-- The action link can run before the first timer step: the waiting
+	-- messages of the last load come back first, so a save never skips them.
+	Cross.load_fills(cx)
 	local name = Contracts.window_name(cx:window_key())
 	local key = if remote == true then Contracts.window_ack_key(pane, name) else Contracts.ack_key(pane)
 	Cross.Cold.poll(tern, pane, name, agents, turns_view, fixture)
@@ -4558,12 +4863,15 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 			local Actions = require("./lib/actions")
 			Actions.watch_starts(cx, make_ctx(cx, pane, remote))
 			Cross.starting = Actions.watching()
+			Cross.save_fills(cx)
 		end
 		return
 	end
 	local Actions = require("./lib/actions")
 	local ctx = make_ctx(cx, pane, remote)
 	local acks, changed, outbox_ids = Actions.handle(cx, outbox, held, ctx)
+	-- A resume's message is kept before its ack can let the roster drop it.
+	Cross.save_fills(cx)
 	local wrote = changed
 	if changed then
 		require("./lib/kv").set(tern, key, acks)
@@ -4580,6 +4888,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	require("./lib/handoffs").note(key, tick_receipts(cx, key, acks, ctx))
 	Actions.watch_starts(cx, ctx)
 	Cross.starting = Actions.watching()
+	Cross.save_fills(cx)
 end
 
 -- The statuses of a send that has no final answer yet.
@@ -4665,6 +4974,7 @@ function act_step(cx: WindowCx?)
 	end
 	local ok, err = pcall(function()
 		local failure: string? = nil
+		Cross.load_fills(cx)
 		local home = home_rosters(cx)
 		for _, pane in home do
 			serving[pane] = true
@@ -4714,6 +5024,15 @@ function act_step(cx: WindowCx?)
 				end
 			end
 		end
+		-- A new agent's first message and a resumed session's message are
+		-- watched on when no roster is left in this window (`act_for` does it
+		-- otherwise): the message still reaches omp, or the clipboard.
+		local Actions = require("./lib/actions")
+		if #home == 0 and Cross.starting then
+			Actions.watch_starts(cx, make_ctx(cx, 0))
+			Cross.starting = Actions.watching()
+		end
+		Cross.save_fills(cx)
 		if dirty then
 			dirty = false
 			publish_rosters(cx)
@@ -4838,3 +5157,4 @@ tern.sleep(SLEEP_MS // 2):next(sleep_loop)
 tern.timer(500, function(cx: WindowCx?)
 	pcall(migrate, cx)
 end)
+tern.timer(750, function() require("./lib/inventory_window").install(tern) end)

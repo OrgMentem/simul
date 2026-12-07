@@ -1,0 +1,423 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { randomUUID } from "node:crypto";
+import { canonicalPath } from "../../anchors";
+import { parseSpheresFile, NAME_RE, splitItem, sphereFolders, type SpheresFile, type Raw } from "../../spheres-file";
+import { itemDecision } from "../../plan";
+import { authorize, type LocalState, type Owner } from "../owners/index";
+import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRuleSupport, type DenyRequest, type ListReach } from "../deny";
+import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
+import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
+import { checkStowLinks, type StowLink } from "../owners/stow";
+import { absolute, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
+import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
+import { policyFootprint, StepBuilder, type Access, type Plan, type PolicyGuard, type Step } from "./steps";
+
+export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "extension"; name: string; path: string; bundle: string | null; description?: string; tokens?: number; disabled?: boolean }
+export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
+export interface ScanOptions { policy?: SpheresFile; items?: Item[]; chezmoi?: false }
+export type ProjectKit<T extends Scan> = (scan: T, project: string, plannedDirs?: ReadonlySet<string>) => {
+	plan: { allow: readonly string[]; deny: readonly string[]; bundles: readonly string[]; spheres?: string[] };
+	disabledExtensions?: unknown;
+	items: Item[];
+};
+export interface Request extends Raw, DenyRequest { path?: string; name?: string; kind?: string; destination?: string; fields?: Raw; projects?: string[] }
+const absent: Value = { present: false };
+const allowedMoves = ["skill", "agent", "rule", "command", "mcp"];
+
+function itemAt(scan: Scan, request: Request) {
+	const file = real(absolute(request.path));
+	const found = scan.items.filter(item => real(item.path) === file && (request.name === undefined || request.name === item.name) &&
+		(request.kind === undefined || item.kind === request.kind));
+	if (found.length !== 1) refuse(`Select one Kit item at ${request.path}`);
+	return found[0];
+}
+function itemRoot(item: Item) {
+	const file = absolute(item.path);
+	return item.kind === "skill" && path.basename(file) === "SKILL.md" ? path.dirname(file) : file;
+}
+function bundleAt(scan: Scan, item: Item) {
+	const bundle = scan.bundles.find(bundle => bundle.path === item.bundle);
+	if (!bundle || !["sphere", "global", "learned", "shelf"].includes(bundle.kind) || !under(item.path, bundle.path))
+		refuse(`${item.name} is managed elsewhere`, "Open source", "Ask an agent");
+	if (!allowedMoves.includes(item.kind)) refuse(`Kit cannot move or edit ${item.kind} items`, "Open source");
+	return bundle;
+}
+function destination(scan: Scan, file: unknown) {
+	const root = absolute(file);
+	const bundle = scan.bundles.find(b => b.path === root);
+	if (!bundle || !["sphere", "global"].includes(bundle.kind)) refuse(`Kit does not write to this bundle: ${root}`, "Open source");
+	return bundle;
+}
+function targetOf(item: Item, from: Bundle, to: string) {
+	const root = itemRoot(item);
+	if (item.kind === "mcp") return path.join(to, path.basename(item.path));
+	if (from.kind === "learned") return path.join(to, "skills", path.basename(root));
+	return path.join(to, path.relative(from.path, root));
+}
+function newName(item: Item, request: Request) {
+	const raw = request.fields?.name;
+	if (raw === undefined) return item.name;
+	if (typeof raw !== "string" || !/^[\p{L}\p{N}][\p{L}\p{N}_.-]*$/u.test(raw) || raw.length > 128 || raw.includes(".."))
+		refuse("Use a name with letters, numbers, dots, underscores or dashes");
+	return raw;
+}
+function renameTarget(item: Item, name: string) {
+	const root = itemRoot(item);
+	return path.join(path.dirname(root), name + (root === item.path ? path.extname(root) : ""));
+}
+export function summarize<T extends Scan>(scan: T, projects: string[], project: ProjectKit<T>, plannedDirs?: ReadonlySet<string>) {
+	const count = new Map(scan.bundles.map(bundle => [bundle.path, { items: 0, tokens: 0, unknown: 0 }]));
+	const spellings = new Map(scan.bundles.map(bundle => [canonicalPath(bundle.path), bundle.path]));
+	for (const item of scan.items) {
+		const row = item.bundle === null ? undefined : count.get(item.bundle);
+		if (!row) continue;
+		row.items++;
+		if (item.tokens === undefined) row.unknown++;
+		else row.tokens += item.tokens;
+	}
+	return { bundles: Object.fromEntries(count), projects: projects.map(dir => {
+		const { plan, items, disabledExtensions } = project(scan, dir, plannedDirs);
+		const cells = items.map(({ path, name, kind, tokens, disabled }) => {
+			const key = splitItem(`${kind}:${name}`);
+			const decision = key && itemDecision(scan.policy, plan.allow, plan.deny, { kind: key[0], id: name });
+			const setting = kind === "extension" ? `extension-module:${name}` : `${kind}:${name}`;
+			const disabledBySetting = decision?.open !== false && Array.isArray(disabledExtensions) && disabledExtensions.includes(setting);
+			return { path, name, kind, tokens: tokens ?? null, open: !disabled && !disabledBySetting && (decision?.open ?? true),
+				reason: disabled ? "disabled in file" : disabledBySetting ? "disabled in settings" : decision?.reason ?? "unlisted", list: disabled ? null : decision?.list ?? null };
+		}).sort((a, b) => a.path.localeCompare(b.path) || a.name.localeCompare(b.name));
+		return { path: dir, spheres: plan.spheres ?? [], bundles: plan.bundles.map(bundle => spellings.get(bundle) ?? bundle), cells, count: cells.filter(cell => cell.open).length,
+			tokens: cells.reduce((n, cell) => n + (cell.open ? cell.tokens ?? 0 : 0), 0) };
+	}) };
+}
+function targets(policy: SpheresFile, approved?: string[]) {
+	const result = new Set(approved?.map(absolute));
+	if (policy.present) {
+		for (const sphere of policy.spheres) for (const dir of sphereFolders(sphere)) result.add(dir);
+		for (const dir of Object.keys(policy.placements)) result.add(dir);
+	}
+	return [...result].sort();
+}
+
+class Planner {
+	readonly builder = new StepBuilder();
+	readonly access: Access[] = [];
+	readonly warnings = new Set<string>();
+	readonly preview: Item[];
+	reach?: ListReach;
+	policy: SpheresFile;
+	constructor(readonly ctx: LocalState, readonly scan: Scan) { this.preview = scan.items.slice(); this.policy = scan.policy; }
+	owner(file: string, use: Access["use"] = "item") {
+		const owner = authorize(this.ctx, file, use);
+		if (!this.access.some(x => x.path === file && x.use === use)) this.access.push({ path: file, use, owner });
+		if (owner.kind === "git") this.warnings.add(`Git: ${owner.git}. Kit leaves changes uncommitted.`);
+		if (owner.kind === "chezmoi") this.warnings.add(`chezmoi: ${owner.enrollment.source}. Kit runs targeted apply, add or forget as shown in the steps.`);
+		if (owner.kind === "stow") this.warnings.add(`Stow package: ${owner.enrollment.config.package}. Kit writes the package source.`);
+		return owner;
+	}
+	patch(file: string, owner: Owner, format: Format, edits: Edit[], create = false, policyGuard?: PolicyGuard) {
+		const physical = owner.kind === "chezmoi" && !create ? plainEntry(owner.enrollment.config, file).source : owner.physical;
+		if (physical !== owner.physical) refuse(`The chezmoi source changed: ${file}, ${physical}`);
+		if (owner.kind !== "chezmoi" || !create) this.builder.mkdir(path.dirname(physical));
+		const step: Step = { type: "patch", path: physical, format, edits, create, policyGuard };
+		if (owner.kind === "chezmoi" && !create) {
+			const config = owner.enrollment.config, bytes = readBytes(physical);
+			lastWrite(config, file, bytes);
+			step.deploy = { config, target: file, source: physical, before: hash(bytes) };
+			this.builder.steps.push(step, { ...step.deploy, type: "deploy" });
+		} else if (owner.kind === "chezmoi") {
+			const doc = document('{"mcpServers":{}}', "mcp");
+			patch(doc.data, edits, file);
+			const targetDigest = hash(JSON.stringify([{ name: "", type: "file", mode: 0o600, digest: hash(doc.render()) }]));
+			if (!stat(path.dirname(file))?.isDirectory() || !stat(path.dirname(physical))?.isDirectory())
+				refuse(`Create the managed parent through chezmoi before adding ${file}`, "Open source");
+			const privateSource = path.join(path.dirname(physical), `private_${path.basename(physical)}`);
+			if (exists(privateSource) || Object.keys(managed(owner.enrollment.config, file)).length) refuse(`chezmoi already manages ${file}`);
+			this.builder.steps.push({ ...step, path: file }, { type: "chez-add", config: owner.enrollment.config, target: file, source: privateSource, targetDigest });
+		} else {
+			this.builder.steps.push(step);
+			if (owner.kind === "stow" && !exists(file) && real(file) === file) this.stowLink(owner, file);
+		}
+	}
+	stowLink(owner: Owner & { kind: "stow" }, file: string) {
+		const { config } = owner.enrollment;
+		const dir = path.dirname(file);
+		if (!stat(dir)?.isDirectory()) refuse(`Create the shared Stow destination folder first: ${dir}`, "Open source");
+		this.builder.steps.push({ type: "link", path: file, target: path.relative(dir, owner.physical), create: true, stow: config });
+	}
+	splitStowLinks(owner: Owner & { kind: "stow" }, to: string, incoming: string) {
+		const unlinked = new Set(this.builder.steps.flatMap(step => step.type === "link" && !step.create ? [step.path] : []));
+		const links: StowLink[] = [];
+		for (const entry of tree(incoming)) {
+			const file = path.join(to, entry.name);
+			if (links.some(link => under(file, link.path))) continue;
+			const info = unlinked.has(file) ? null : stat(file);
+			if (entry.type === "dir" && info?.isDirectory()) continue;
+			if (info) refuse(`A file outside the Stow item occupies ${file}`, "Open source");
+			links.push({ path: file, target: path.relative(path.dirname(file), path.join(owner.physical, entry.name)) });
+		}
+		const { config } = owner.enrollment;
+		// Reject unrelated pending package changes before any part of Replace moves.
+		checkStowLinks(config, links, [], false);
+		this.builder.steps.push({ type: "stow-check", config, links });
+		for (const link of links) this.builder.steps.push({ type: "link", ...link, create: true });
+	}
+	moveFile(from: string, to: string, source: Owner, dest: Owner, occupied = false, stagedItem?: NodeEvidence) {
+		if (from === to || under(to, from)) refuse(`The target is inside the source: ${to}`);
+		if ((exists(to) || exists(dest.physical)) && !occupied) refuse(`The target already exists: ${to}`);
+		const splitStow = dest.kind === "stow" && occupied && real(to) === to && stat(to)?.isDirectory();
+		const srcChez = source.kind === "chezmoi" ? source.enrollment.config : null;
+		const dstChez = dest.kind === "chezmoi" ? dest.enrollment.config : null;
+		const fromDisk = srcChez || stagedItem ? from : source.physical, toDisk = dstChez ? to : dest.physical;
+		const item = stagedItem ?? evidence(plainPath(fromDisk));
+		if (!item) refuse(`The source no longer exists: ${from}`);
+		let forget: Step | undefined;
+		if (srcChez) {
+			const ownerSource = moveSource(srcChez, from);
+			const manifest = evidence(ownerSource)!;
+			const backup = path.join(this.ctx.dir, `.owner-${randomUUID()}`);
+			this.builder.steps.push({ type: "backup", source: ownerSource, target: backup, item: manifest });
+			forget = { type: "chez-forget", config: srcChez, target: from, source: ownerSource, manifest: manifest.digest, targetDigest: item.digest, backup };
+		}
+		if (dstChez && Object.keys(managed(dstChez, to)).length && !occupied) refuse(`chezmoi already has a target entry: ${to}`);
+		this.builder.move(fromDisk, toDisk, item);
+		if (source.kind === "stow") {
+			const addUnlink = (file: string) => this.builder.steps.push({ type: "link", path: file, target: fs.readlinkSync(file), create: false });
+			if (stat(from)?.isSymbolicLink()) addUnlink(from);
+			else if (real(from) !== fromDisk) {
+				const folded: string[] = [];
+				for (const entry of tree(fromDisk)) {
+					if (folded.some(parent => under(entry.name, parent))) continue;
+					const file = path.join(from, entry.name), info = stat(file);
+					if (info?.isSymbolicLink() && real(file) === path.join(fromDisk, entry.name)) {
+						addUnlink(file);
+						folded.push(entry.name);
+					} else if (entry.type === "file" || !info?.isDirectory()) {
+						refuse(`The Stow link does not match its package: ${file}`, "Open source");
+					}
+				}
+			}
+		}
+		if (dest.kind === "stow" && real(to) === to) {
+			if (splitStow) this.splitStowLinks(dest, to, stagedItem ? source.physical : fromDisk);
+			else this.stowLink(dest, to);
+		}
+		if (dstChez) this.builder.steps.push({ type: "chez-add", config: dstChez, target: to, source: dest.physical, targetDigest: item.digest });
+		if (forget) this.builder.steps.push(forget);
+	}
+	previewMove(item: Item, to: string, root: string) {
+		const next = { ...item, path: path.join(to, path.relative(itemRoot(item), item.path)), bundle: root };
+		this.preview.splice(this.preview.indexOf(item), 1, next);
+	}
+	mcpMove(item: Item, to: string, src: Owner, dest: Owner, replacement?: Value) {
+		const source = document(readText(src.physical), "mcp"), dstPresent = exists(dest.physical);
+		const destDoc = document(dstPresent ? readText(dest.physical) : '{"mcpServers":{}}', "mcp");
+		const keys = ["mcpServers", item.name], before = get(source.data, keys), there = get(destDoc.data, keys);
+		if (!before.present || (!replacement && there.present) || (replacement && !compare(replacement, there)))
+			refuse(`The MCP entry collides or is missing: ${item.name} (${item.path}, ${to})`);
+		this.patch(to, dest, "mcp", [{ keys, before: there, after: before }], !dstPresent);
+		this.patch(item.path, src, "mcp", [{ keys, before, after: absent }]);
+	}
+	policyEdit(edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">) {
+		if (!edits.length) refuse("The policy already has this value");
+		const owner = this.owner(this.ctx.policy, "policy"), doc = document(readText(owner.physical), "policy");
+		const before = policyFootprint(doc.data, guard);
+		if (patch(doc.data, edits, this.ctx.policy) !== "before") refuse("The policy already has this value");
+		const candidate = parseSpheresFile(doc.render(), this.scan.home);
+		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
+		if (guard.kind === "list") {
+			const issue = ruleOverlayProblem(candidate, guard.key);
+			if (issue) refuse(issue);
+		}
+		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
+		this.patch(this.ctx.policy, owner, "policy", edits, false, { ...guard, before, after: policyFootprint(candidate.raw, guard) });
+	}
+}
+
+function trash(item: Item) {
+	const mac = process.platform === "darwin", home = real(os.homedir());
+	const dir = mac ? path.join(home, ".Trash") : path.join(real(process.env.XDG_DATA_HOME || path.join(home, ".local/share")), "Trash");
+	const name = `${path.basename(itemRoot(item))}-${randomUUID()}`;
+	const target = path.join(dir, ...(mac ? [] : ["files"]), name);
+	const info = mac ? null : path.join(dir, "info", `${name}.trashinfo`);
+	const timestamp = new Date();
+	const local = new Date(timestamp.getTime() - timestamp.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+	return { target, info, text: `[Trash Info]\nPath=${encodeURIComponent(itemRoot(item)).replaceAll("%2F", "/")}\nDeletionDate=${local}\n` };
+}
+
+function planList(p: Planner, req: Request, item: Item) {
+	if (item.kind === "rule") requireRuleSupport(p.scan.home, p.scan.agentDir);
+	const copies = p.scan.items.filter(other => other.kind === item.kind && other.name === item.name).map(other => other.path).sort();
+	let owner: Owner;
+	try {
+		owner = p.owner(p.ctx.policy, "policy");
+	} catch (error) {
+		if (!(error instanceof KitRefusal) || !error.actions.includes("Enroll source, target and adapter") ||
+			!p.scan.policy.present || p.scan.policy.owner !== "hand") throw error;
+		const doc = document(readText(real(p.ctx.policy)), "policy");
+		const draft = listEdits(doc.data, p.scan.policy, req, item);
+		if (!draft.edits.length) refuse("The policy already has this value");
+		patch(doc.data, draft.edits, p.ctx.policy);
+		const candidate = parseSpheresFile(doc.render(), p.scan.home);
+		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
+		const issue = ruleOverlayProblem(candidate, draft.list);
+		if (issue) refuse(issue);
+		throw new CopyListEdit(error, { target: p.ctx.policy, edits: draft.edits, reach: listReach(p.scan.policy, draftPolicy(candidate, p.scan.home), draft, copies) });
+	}
+	const source = document(readText(owner.physical), "policy");
+	const baseline = parseSpheresFile(source.render(), p.scan.home);
+	const policy = draftPolicy(baseline, p.scan.home);
+	const draft = listEdits(source.data, policy, req, item);
+	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
+	p.reach = listReach(p.scan.policy, p.policy, draft, copies);
+	p.warnings.add(`List ${draft.list} matches ${p.reach.item} at ${copies.join(", ")}`);
+	for (const { sphere, before, after } of p.reach.spheres) {
+		const name = sphere ?? "Outside spheres";
+		if (!draft.adding && !after.open) p.warnings.add(`${name}: another list still denies ${p.reach.item} (${after.list})`);
+		else if (before.open !== after.open) p.warnings.add(`${name}: ${after.open ? "allows" : "denies"} ${p.reach.item}`);
+	}
+}
+
+export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>): Plan {
+	const p = new Planner(ctx, scan), op = request.op;
+	let refreshRename: Plan["refreshRename"];
+	if (op === "new-bundle") {
+		const dir = request.destination === undefined && typeof request.name === "string" && NAME_RE.test(request.name)
+			? path.join(ctx.kit, "bundles", request.name) : absolute(request.destination);
+		const owner = p.owner(dir, "create");
+		if (exists(dir) || exists(owner.physical)) refuse(`The bundle already exists: ${dir}`);
+		if (owner.kind === "chezmoi") {
+			const config = owner.enrollment.config;
+			const source = path.join(path.dirname(owner.physical), `private_${path.basename(owner.physical)}`);
+			if (exists(source) || Object.keys(managed(config, dir)).length) refuse(`chezmoi already owns a bundle at ${dir}`);
+			if (!stat(path.dirname(dir))?.isDirectory() || !stat(path.dirname(owner.physical))?.isDirectory())
+				refuse(`Create the managed parent through chezmoi before adding ${dir}`, "Open source");
+			p.builder.mkdir(dir);
+			const targetDigest = hash(JSON.stringify([{ name: "", type: "dir", mode: 0o700 }]));
+			p.builder.steps.push({ type: "chez-add", config, target: dir, source, targetDigest });
+		} else {
+			p.builder.mkdir(owner.physical);
+			if (owner.kind === "stow") {
+				if (real(dir) === dir) p.stowLink(owner, dir);
+				p.builder.made.add(dir);
+			}
+		}
+		if (!request.spheres?.length) p.warnings.add("This bundle has no sphere attachments");
+		if (request.spheres?.length) {
+			if (!scan.policy.present) refuse("Configure spheres before attaching a bundle");
+			const edits: Edit[] = [];
+			for (const name of new Set(request.spheres)) {
+				const sphere = scan.policy.spheres.find(s => s.name === name);
+				if (!sphere) refuse(`No such sphere: ${name}`);
+				const keys = ["spheres", { sphere: name }, "bundles"];
+				const edit = membership(scan.policy.raw, keys, dir, true);
+				if (edit) edits.push(edit);
+				p.warnings.add(`Attach ${dir} to ${name}`);
+			}
+			if (edits.length) p.policyEdit(edits, { kind: "bundle", key: dir });
+		}
+	} else {
+		const item = itemAt(scan, request);
+		if (["deny", "lift", "other-list", "new-list"].includes(op)) planList(p, request, item);
+		else {
+			const from = bundleAt(scan, item);
+			const sourcePath = op === "edit" || item.kind === "mcp" ? item.path : itemRoot(item);
+			if (from.kind === "learned" && op !== "file-in") refuse("Use File in to move an item out of Learned");
+			if (op === "file-in" && from.kind !== "learned") refuse("File in only moves items out of Learned");
+			if (op === "delete" && from.kind !== "shelf") refuse("Delete only moves items from the Shelf to the Trash");
+			const src = p.owner(sourcePath, from.kind === "learned" ? "learned" : "item");
+			if (op === "edit" || op === "rename") {
+				if (from.kind === "shelf") refuse("Move the item out of the Shelf before editing");
+				const name = newName(item, request), format = item.kind === "mcp" ? "mcp" : "markdown";
+				const editOwner = sourcePath === item.path ? src : p.owner(item.path), doc = document(readText(editOwner.physical), format);
+				const edits: Edit[] = [];
+				for (const [key, field] of Object.entries(request.fields ?? {})) {
+					if (item.kind === "mcp" && key === "name") continue;
+					validField(item.kind, key, field);
+					const keys = item.kind === "mcp" ? ["mcpServers", item.name, key] : [key];
+					const before = get(doc.data, keys), after = field === null ? absent : value(field);
+					if (!compare(before, after)) edits.push({ keys, before, after });
+				}
+				let next = { ...item, name };
+				if (name !== item.name && scan.items.some(other => other.bundle === item.bundle && other.kind === item.kind && other.name === name)) refuse(`An item with the new name is already in ${from.path}`);
+				if (name !== item.name && item.kind === "mcp") {
+					patch(doc.data, edits, item.path);
+					const old = get(document(readText(editOwner.physical), format).data, ["mcpServers", item.name]);
+					p.patch(item.path, editOwner, format, [{ keys: ["mcpServers", item.name], before: old, after: absent },
+						{ keys: ["mcpServers", name], before: absent, after: get(doc.data, ["mcpServers", item.name]) }]);
+				} else {
+					if (name !== item.name) {
+						const root = renameTarget(item, name);
+						if (edits.length) p.patch(item.path, editOwner, format, edits);
+						const lastEdit = p.builder.steps.length - 1;
+						p.moveFile(itemRoot(item), root, p.owner(itemRoot(item)), p.owner(root));
+						if (edits.length) refreshRename = { after: lastEdit, through: p.builder.steps.length };
+						next.path = path.join(root, path.relative(itemRoot(item), item.path));
+					} else if (edits.length) p.patch(item.path, editOwner, format, edits);
+				}
+				if (Object.hasOwn(request.fields ?? {}, "description"))
+					next.description = typeof request.fields!.description === "string" && request.fields!.description ? request.fields!.description.slice(0, 1024) : undefined;
+				if (item.kind === "skill" || item.kind === "agent") next.tokens = Math.ceil((next.name.length + (next.description?.length ?? 0)) / 4);
+				p.preview.splice(p.preview.indexOf(item), 1, next);
+				if (from.kind === "global") p.warnings.add("Every agent on this host gets this");
+			} else if (op === "delete") {
+				const t = trash(item);
+				p.warnings.add(`Move ${item.name} to the Trash at ${t.target}`);
+				if (t.info) { p.builder.mkdir(path.dirname(t.info)); p.builder.steps.push({ type: "file", path: t.info, text: t.text, create: true }); }
+				if (item.kind === "mcp") {
+					const keys = ["mcpServers", item.name], field = get(document(readText(src.physical), "mcp").data, keys);
+					p.builder.mkdir(path.dirname(t.target));
+					p.builder.steps.push({ type: "file", path: t.target, text: JSON.stringify({ mcpServers: { [item.name]: field.value } }) + "\n", create: true });
+					p.patch(item.path, src, "mcp", [{ keys, before: field, after: absent }]);
+				} else p.builder.move(src.physical, t.target, evidence(src.physical)!);
+				p.preview.splice(p.preview.indexOf(item), 1);
+			} else if (["move", "remove", "file-in", "replace"].includes(op)) {
+				const dest = op === "remove" ? { path: ctx.shelf, kind: "shelf" } : destination(scan, request.destination);
+				if (dest.path === from.path) refuse("Select a different bundle");
+				const conflict = scan.items.find(other => other.bundle === dest.path && other.kind === item.kind && other.name === item.name);
+				if ((op === "replace") !== Boolean(conflict)) refuse(conflict ? `This bundle already has ${item.name}; use Replace` : `The bundle has no ${item.name} to replace`);
+				const to = conflict ? (item.kind === "mcp" ? conflict.path : itemRoot(conflict)) : targetOf(item, from, dest.path);
+				const dst = p.owner(to);
+				if (dest.kind === "global") p.warnings.add("Every agent on this host gets this");
+				if (op === "file-in") p.warnings.add("This leaves Learned. Every sphere that did not deny it had it.");
+				if (conflict) {
+					const fromShelf = from.kind === "shelf";
+					const shelved = fromShelf ? sourcePath : targetOf(conflict, dest as Bundle, ctx.shelf), shelvedOwner = p.owner(shelved);
+					p.warnings.add(`Replace moves ${conflict.path} to the Shelf`);
+					if (item.kind === "mcp") {
+						const keys = ["mcpServers", item.name];
+						const replaced = get(document(readText(dst.physical), "mcp").data, keys);
+						if (fromShelf) {
+							const incoming = get(document(readText(src.physical), "mcp").data, keys);
+							p.patch(to, dst, "mcp", [{ keys, before: replaced, after: incoming }]);
+							p.patch(shelved, src, "mcp", [{ keys, before: incoming, after: replaced }]);
+						} else {
+							const toShelf = exists(shelvedOwner.physical);
+							if (toShelf && get(document(readText(shelvedOwner.physical), "mcp").data, keys).present) refuse(`The Shelf already holds ${item.name}`);
+							p.patch(shelved, shelvedOwner, "mcp", [{ keys, before: absent, after: replaced }], !toShelf);
+							p.mcpMove(item, to, src, dst, replaced);
+						}
+					} else if (fromShelf) {
+						const itemIdentity = evidence(src.physical)!;
+						const staged = path.join(path.dirname(shelved), `.kit-replace-${randomUUID()}`);
+						p.builder.move(src.physical, staged, itemIdentity);
+						p.moveFile(itemRoot(conflict), shelved, dst, shelvedOwner, true);
+						p.moveFile(staged, to, src, dst, true, itemIdentity);
+					} else {
+						p.moveFile(itemRoot(conflict), shelved, dst, shelvedOwner);
+						p.moveFile(itemRoot(item), to, src, dst, true);
+					}
+					p.previewMove(conflict, shelved, ctx.shelf);
+				} else if (item.kind === "mcp") p.mcpMove(item, to, src, dst);
+				else p.moveFile(itemRoot(item), to, src, dst);
+				p.previewMove(item, to, dest.path);
+			} else refuse(`Unknown Kit operation: ${op}`);
+		}
+	}
+	if (!p.builder.steps.length) refuse("There is no change to apply");
+	const after = scanKit({ policy: p.policy, items: p.preview, chezmoi: false });
+	const paths = targets(p.policy, request.projects);
+	return { version: 1, id: randomUUID(), op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
+		before: summarize(scan, paths, project), after: summarize(after, paths, project, p.builder.made) };
+}

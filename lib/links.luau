@@ -94,9 +94,9 @@ local function reports_on(hand: C.Hand, want: string?): boolean
 	return hand.expects_reply ~= true and (hand.reply_to ~= nil or hand.expects_reply == false)
 end
 
--- A legacy shell message has no envelope. A later turn can be evidence
+-- A shell message has no envelope. A later turn can be evidence
 -- it arrived, except when omp names a native message as the opener.
-local function legacy_delivered(a: C.Agent, at: number): boolean
+local function shell_delivered(a: C.Agent, at: number): boolean
 	return a.start_irc == nil and a.turn_started ~= nil and a.turn_started >= at
 end
 
@@ -113,7 +113,7 @@ function L.edge(e: SavedEdge, agents: Agents, now: number): string
 		return if now - e.at < L.GRACE then "pending" else "not_taken"
 	end
 	if r.start_irc ~= nil and e.to_turn ~= nil then return if e.awaits then "taken" else "closed" end
-	if legacy_delivered(r, e.at) then
+	if shell_delivered(r, e.at) then
 		if e.to_turn and e.to_turn ~= r.turn_started and r.prompt_sender == nil then return "closed" end
 		return "taken"
 	end
@@ -196,7 +196,7 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 			end
 		end
 		if e.from_turn and a.turn_started and a.turn_started > e.from_turn and sender == nil and a.start_irc == nil then continue end
-		if legacy_delivered(r, e.at) then
+		if shell_delivered(r, e.at) then
 			if e.to_turn == nil then
 				if r.prompt_env ~= nil or origin(r, agents, all) ~= a.pane then continue end
 				e.to_turn = r.turn_started
@@ -255,7 +255,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 				elseif e.to == pane then
 					local d = agents[e.from]
 					if busy(d) and d.turn_started and e.at >= d.turn_started and a.turn_started
-						and (if e.id then delivered(e, a) else legacy_delivered(a, e.at)) then driver = e.from end
+						and (if e.id then delivered(e, a) else shell_delivered(a, e.at)) then driver = e.from end
 					if e.id == nil and a.turn_started and e.at > a.turn_started and now - e.at < L.GRACE then reply = true end
 				end
 			end
@@ -296,7 +296,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 					if receiver and (if hand.id then
 						(hand.reply_to ~= nil or (known and want == nil and reports_on(hand, nil)))
 							and (open[hand.id] or took(receiver, hand.id, pane) ~= nil)
-						else legacy_delivered(receiver, hand.at)) then res = { lane = "idle" }; break end
+						else shell_delivered(receiver, hand.at)) then res = { lane = "idle" }; break end
 				end
 			end
 			if res == nil then res = { lane = a.own_lane or a.lane } end
@@ -314,20 +314,17 @@ end
 -- lineage and your leave and join choices decide it (`Agent.reports_to`,
 -- which the window and the host set from kv); messages and waits never make
 -- or end one, they only place agents in lanes (place_all).
--- A parent is found by its omp session only, so one that resumed in another
--- pane is still the parent, and a pane that now runs another session is not.
+-- A parent is found by its omp session (Contracts.stands_for), so one that
+-- resumed in another pane is still the parent, and so is one that went on in
+-- a new session (an edit of its own prompt, a rewind, a fork, a handoff); a
+-- pane that now runs another session is not.
 -- A worker whose parent is gone is in no crew (a loose child).
 function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
-	local by_session: { [string]: number } = {}
-	for pane, a in agents do
-		if a.omp_session ~= nil and live(a) then by_session[a.omp_session] = pane end
-	end
 	local parent: { [number]: number } = {}
 	for pane, a in agents do
 		if live(a) and a.reports_to == "parent" and a.lineage ~= nil then
-			local lineage = a.lineage :: C.Lineage
-			local found = by_session[lineage.parent_session]
-			if found ~= nil and found ~= pane then parent[pane] = found end
+			local found = C.stands_for(agents, (a.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= pane and live(o) end)
+			if found ~= nil then parent[pane] = found.pane end
 		end
 	end
 	-- Each worker's lead at the top; a cycle (two sessions naming each other)
@@ -414,16 +411,14 @@ end
 function L.loose(a: C.Agent, agents: Agents, edges: { SavedEdge }, sessions: { [string]: boolean }?, was: boolean?): boolean
 	if not live(a) or a.state ~= "idle" or a.reports_to ~= "parent" or a.lineage == nil then return false end
 	local session = (a.lineage :: C.Lineage).parent_session
-	local parent: C.Agent? = nil
-	for _, other in agents do
-		if other.omp_session == session and live(other) then parent = other end
-	end
+	local parent = C.stands_for(agents, session, function(o) return o.pane ~= a.pane and live(o) end)
 	if parent == nil then
 		local listed = false
 		for _, other in agents do
-			if other.omp_session == session then listed = true end
+			if other.omp_session == session or (other.forked_from ~= nil and table.find(other.forked_from :: { string }, session) ~= nil) then listed = true end
 		end
-		-- Listed but exited or parked: closed. Else ask the machine's sessions.
+		-- Listed but exited or parked: closed. Else ask the machine's sessions
+		-- (they hold the sessions each one continues, too).
 		if listed then return true end
 		if sessions == nil then return was == true end
 		return sessions[session] ~= true
@@ -463,7 +458,7 @@ function L.answered_lead(facts: C.TurnFacts, choice: C.Report?): C.Hand?
 end
 
 -- An edge's key in a leave's list of cancelled messages: its message id, else
--- (a legacy message) its time.
+-- its time for a shell message.
 function L.edge_key(e: { id: string?, at: number }): string
 	return if e.id ~= nil then "id:" .. e.id else "at:" .. tostring(e.at)
 end
@@ -471,13 +466,13 @@ end
 -- Leave crew cancels the lead's open messages to the worker (CONTEXT.md:
 -- cancelled message): the ones the roster saw open when you tapped leave
 -- (`Agent.cancelled`, kept after a join). Every reconciliation drops them, so
--- neither a known id nor a legacy hand brings one back, and a message sent
+-- neither a known id nor a shell hand brings one back, and a message sent
 -- after the tap stays.
 function L.cancelled(e: SavedEdge, agents: Agents): boolean
 	local receiver, sender = agents[e.to], agents[e.from]
 	if receiver == nil or sender == nil or receiver.cancelled == nil or receiver.lineage == nil then return false end
-	return table.find(receiver.cancelled :: { string }, L.edge_key(e)) ~= nil
-		and sender.omp_session == (receiver.lineage :: C.Lineage).parent_session
+	local lead = C.stands_for(agents, (receiver.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= e.to and (o == sender or live(o)) end)
+	return lead == sender and table.find(receiver.cancelled :: { string }, L.edge_key(e)) ~= nil
 end
 
 function L.read(value: any): { SavedEdge }
@@ -548,18 +543,14 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 			turn.started, turn.cut, turn.after, turn.prior_cut = started, prior_cut, after, prior_cut
 			continue
 		end
-		-- A steer never began the turn: the provenance that an older reader took
-		-- from one (the feed's newest envelope, omp/FEED.md §4.3) is not restored.
-		local stale = same and a.prompt_env == nil and type(prev.env) == "table"
-			and took(a, prev.env.id, prev.env.from_pane) ~= nil
-		if a.prompt_env == nil and same and not stale then a.prompt_env = prev.env end
+		if a.prompt_env == nil and same then a.prompt_env = prev.env end
 		if a.prompt_env then
 			a.prompt_sender, a.user_prompt_at = a.prompt_env.from_pane, prior_cut
 			turn.started, turn.from, turn.cut = started, a.prompt_sender, prior_cut
 			turn.env, turn.after, turn.prior_cut = a.prompt_env, after, prior_cut
 			continue
 		end
-		if same and prev.from ~= nil and not stale then
+		if same and prev.from ~= nil then
 			a.prompt_sender, a.user_prompt_at = prev.from, prev.cut
 			turn.started, turn.from, turn.cut = started, prev.from, prev.cut
 			turn.after, turn.prior_cut = prev.after, prev.prior_cut
@@ -728,7 +719,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = f.reason,
 			task = if f.turn_started ~= nil then f.task else nil,
 			re_question = if f.turn_started ~= nil then f.re_question else nil,
-			omp_session = f.omp_session, lineage = f.lineage,
+			omp_session = f.omp_session, forked_from = f.forked_from, lineage = f.lineage,
 		}
 	end
 	local turns = L.prepare(agents, view)

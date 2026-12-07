@@ -47,9 +47,7 @@ When the script answers, [install it](layer-providers.md#install-a-provider). It
 
 ## Example: omp usage
 
-*Needs omp.*
-
-On the Mac, link the usage provider to see how much you spend on omp in each folder. Turn on **omp 7d**. Choose **Window** in the layer's sheet to switch among **24h**, **7d** and **30d**.
+If you use omp on the Mac, link the usage provider to see how much you spend on omp in each folder. Turn on **omp 7d**. Choose **Window** in the layer's sheet to switch among **24h**, **7d** and **30d**.
 
 The bars show costs and the row suggests cost and session count. The sheet also offers the share of failed requests, change in cost from the previous window, tokens, requests, last request and spend per hour or day. The card shows totals across folders. A session counts in the folder where omp opens it, including a subfolder or linked worktree.
 
@@ -97,9 +95,7 @@ If you write a provider for another tracker, use the tracker's stable issue ID a
 
 ## Example: Hindsight memory
 
-*Needs omp.*
-
-On the Mac, link the [Hindsight](https://github.com/vectorize-io/hindsight) provider to see what memory holds for omp projects. Turn on **Hindsight**. The layer reads tags of the form `project:` plus the lower-case name of the main Git checkout. A linked worktree uses that checkout's name. A folder outside Git uses its own name.
+If you use omp on the Mac, link the [Hindsight](https://github.com/vectorize-io/hindsight) provider to see what memory holds for omp projects. Turn on **Hindsight**. The layer reads tags of the form `project:` plus the lower-case name of the main Git checkout. A linked worktree uses that checkout's name. A folder outside Git uses its own name.
 
 Read these facts for a folder:
 

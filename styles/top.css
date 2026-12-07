@@ -52,7 +52,10 @@
    find's view menu (view-menu.css). */
 .ar-layers > .ar-row-pivot { margin-right: 2px; }
 .ar-row-pt.has-dot { position: relative; }
-.ar-row-pt.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
+/* The dots: the view switch's on the projects toggle, and the settings
+   icon's (an update notice, lib/update.luau; a tap opens Updates). */
+.ar-row-pt.has-dot::after,
+.sf-region.sf-region .ar-row-cfg.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
 
 /* ------------------------------------------- the one row (lib/v_row.luau) */
 /* At the foot at every size (user, 2026-11-21: "the desktop navrow should be bottom screen, like mobile"). Wide: the Mac's set, 34px, the base sizes below. Narrow: the phone's set, 44px, gives way to a focused field (`:has()`). `thumb` = `left` mirrors, the open row excepted. No `min-width` or comma lists in Tern media queries. */
@@ -64,6 +67,15 @@
    into the row on any pane, glass too. The new-agent form has no fade: its
    buttons sit at its foot. */
 .ar-app:not(.has-new-form) > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent); }
+/* The fade belongs to the row: a short window hides the row while a field
+   types or a page shows (below), and then the content's foot, the reply
+   field's edge, stays whole (user, 2026-12-05: "the mask gradient remains
+   and obscures the bottom of the composer"). The upright phone's own rule
+   is in its block below. Same selectors as the hiding rule. */
+@media (max-height: 500px) {
+	.ar-app:has(.ar-card .sf-editor.focused) > .ar-body,
+	.ar-app:is(.is-replying, .has-page, .is-new-step2) > .ar-body { mask-image: none; }
+}
 .ar-app > .ar-body > .ar-lanes { padding-bottom: 0; }
 /* Upright phone: the row floats over the content's foot (58px: 6 + 44 + 8),
    and the content fades to clear over the row's top 24px, so cards pass
@@ -79,23 +91,26 @@
    the form covered its New project and Temp buttons (0.286.1). A phone on
    its side keeps the row below. */
 @media (max-width: 640px) {
-	.ar-app:not(.has-new-form) > .ar-row { position: relative; z-index: 4; margin-top: -58px; }
-	.ar-app > .ar-body { mask-image: none; }
+	.ar-app:not(.has-new-form) {
+		& > .ar-row { position: relative; z-index: 4; margin-top: -58px; }
+		/* The same weight as the 14px fade above, so this one wins (user, 2026-12-05: the iPhone still faded the card's foot while typing). */
+		& > .ar-body { mask-image: none; }
+	}
 	.ar-app:not(.is-replying):not(.has-page):not(.has-new-form):not(:has(.ar-card .sf-editor.focused)) > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 58px), transparent calc(100% - 34px)); }
-	.sf-region.sf-region .ar-app:not(.is-replying):not(.has-page):not(.has-new-form):not(:has(.ar-card .sf-editor.focused)) .ar-lane .ar-lane-body { padding-bottom: 58px; scroll-padding-bottom: 58px; }
-	.sf-region.sf-region .ar-app:not(.is-replying):not(.has-page):not(.has-new-form):not(:has(.ar-card .sf-editor.focused)) .ar-body .ar-projects { padding-bottom: 82px; scroll-padding-bottom: 82px; }
+	.sf-region.sf-region .ar-app:not(.is-replying):not(.has-page):not(.has-new-form):not(:has(.ar-card .sf-editor.focused)) {
+		& .ar-lane .ar-lane-body { padding-bottom: 58px; scroll-padding-bottom: 58px; }
+		& .ar-body .ar-projects { padding-bottom: 82px; scroll-padding-bottom: 82px; }
+	}
 }
 .ar-app.has-new-form > .ar-row { display: none; }
 /* Step 1's search in the row (a narrow pane, even in a wide window). */
 .ar-app.has-new-form.has-row-field > .ar-row { display: flex; }
 .sf-region.sf-region {
 	& .ar-row .sf-icon { width: 17px; height: 17px; }
-	& .ar-row-btn { position: relative; display: flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--ar-surface); color: var(--t1); }
-	/* The settings icon's dot: an update notice (lib/update.luau); a tap opens Updates. */
-	& .ar-row-cfg.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
-	& .ar-row-btn.is-on { border-color: transparent; background: var(--ar-tint); color: var(--sf-c-accent); }
+	& .ar-row-btn, & .ar-row-find { position: relative; display: flex; align-items: center; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--_a); }
+	& .ar-row-btn { flex: none; justify-content: center; width: 34px; color: var(--t1); }
 	/* Closed, the field lies over the pill so iOS raises the keyboard (phone.md). */
-	& .ar-row-find { position: relative; display: flex; flex: 9 1 0; align-items: center; min-width: 0; max-width: 420px; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--ar-surface); }
+	& .ar-row-find { flex: 9 1 0; min-width: 0; max-width: 420px; }
 	/* A filter kept after the field closed keeps the accent; typing (`.is-open`) takes the shared active edge (base.css). */
 	& .ar-row-find.is-active { border-color: color-mix(in srgb, var(--accent) 60%, var(--l2)); }
 	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; gap: 7px; min-width: 0; padding: 0 12px; color: var(--t3); font: 13px/1 var(--sans); }
@@ -104,18 +119,22 @@
 	& .ar-row-find.is-active:not(.is-open) .ar-row-look { padding: 0 2px 0 12px; }
 	& .ar-row-ph { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 	& .ar-row-ph.is-q { color: var(--t1); }
-	& .ar-row-field { display: flex; flex: 1 1 0; min-width: 0; height: 100%; }
-	& .ar-row-field .sf-input { flex: 1 1 0; min-width: 0; height: 100%; box-sizing: border-box; padding: 7px 14px; border: 0; border-radius: 17px; background: none; color: var(--t1); font: 13px/1.4 var(--sans); outline: none; box-shadow: none; }
-	& .ar-row-field.is-closed { position: absolute; inset: 0; opacity: 0; z-index: 1; }
-	& .ar-row-field.is-closed .sf-input { padding: 0; }
+	& .ar-row-field {
+		display: flex; flex: 1 1 0; min-width: 0; height: 100%;
+		& .sf-input { flex: 1 1 0; min-width: 0; height: 100%; box-sizing: border-box; padding: 7px 14px; border: 0; border-radius: 17px; background: none; color: var(--t1); font: 13px/1.4 var(--sans); outline: none; box-shadow: none; }
+		&.is-closed { position: absolute; inset: 0; opacity: 0; z-index: 1; }
+		&.is-closed .sf-input { padding: 0; }
+	}
 	& .ar-row-x { position: relative; z-index: 2; display: flex; flex: none; align-items: center; justify-content: center; width: 30px; height: 30px; color: var(--t3); }
 	& .ar-row-find.is-active:not(.is-open) .ar-row-x { width: 30px; margin-right: 3px; }
 	/* The lane toggle: the lane shown, lit, and the one a tap goes to. */
-	& .ar-row-lane { display: flex; flex: none; align-items: stretch; height: 44px; box-sizing: border-box; padding: 3px; border: 1px solid var(--l2); border-radius: 22px; background: var(--ar-surface); }
-	& .ar-row-half { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; padding: 0 10px; border-radius: 18px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
-	/* The lit half's fill is its pill (base.css `.ar-pill`), which slides. */
-	& .ar-row-half.is-on { color: var(--t1); font-weight: 600; }
-	& .ar-row-half .sf-icon { width: 15px; height: 15px; }
+	& .ar-row-lane { display: flex; flex: none; align-items: stretch; height: 44px; box-sizing: border-box; padding: 3px; border: 1px solid var(--l2); border-radius: 22px; background: var(--_a); }
+	& .ar-row-half {
+		position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; padding: 0 10px; border-radius: 18px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap;
+		/* The lit half's fill is its pill (base.css `.ar-pill`), which slides. */
+		&.is-on { color: var(--t1); font-weight: 600; }
+		& .sf-icon { width: 15px; height: 15px; }
+	}
 	& .ar-row-n { color: var(--t2); font-weight: 600; font-variant-numeric: tabular-nums; }
 	& .is-needs.is-hot .ar-row-n { color: var(--sf-c-warning); }
 	& .is-working:not(.is-zero) .ar-row-n { color: var(--sf-c-accent); }
@@ -124,18 +143,20 @@
 	/* A lane's count that went up pops once. The count keeps its key, so the
 	   pop takes turns between two names by the count's parity: a second rise
 	   before the first `is-up` goes still starts it again. */
-	& .ar-row-n.is-up { animation: ar-count-up 520ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
-	& .ar-row-n.is-up.is-even { animation-name: ar-count-up-b; }
+	& .ar-row-n.is-up { animation: ar-a 520ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+	& .ar-row-n.is-up.is-even { animation-name: ar-b; }
 }
 /* The Mac's set. */
 /* .ar-pv-s: the pivot's short word, for a phone (lib/v_top.luau). */
-.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back), .ar-pv-s { display: none; }
-.ar-app .ar-row .ar-row-cfg { border-color: transparent; background: none; color: var(--t2); }
-.ar-app .ar-row .ar-row-cfg:hover { background: var(--sf-shade); color: var(--t1); }
-.ar-app .ar-row .ar-row-new { width: auto; gap: 7px; padding: 0 10px 0 11px; font: 500 13px/1 var(--sans); white-space: nowrap; }
-.ar-app .ar-row .ar-row-tabs { height: 34px; padding: 2px; border-radius: 17px; }
-.ar-app .ar-row .ar-row-tab { height: auto; gap: 7px; padding: 0 11px; border-radius: 15px; background: none; font-size: 13px; }
-.ar-app .ar-row .ar-row-tab:hover { color: var(--t1); }
+.ar-app .ar-row :is(.ar-row-lt, .ar-row-back), .ar-pv-s { display: none; }
+.ar-app .ar-row {
+	& .ar-row-cfg { border-color: transparent; background: none; color: var(--t2); }
+	& .ar-row-cfg:hover { background: var(--sf-shade); color: var(--t1); }
+	& .ar-row-new { width: auto; gap: 7px; padding: 0 10px 0 11px; font: 500 13px/1 var(--sans); white-space: nowrap; }
+	& .ar-row-tabs { height: 34px; padding: 2px; border-radius: 17px; }
+	& .ar-row-tab { height: auto; gap: 7px; padding: 0 11px; border-radius: 15px; background: none; font-size: 13px; }
+	& .ar-row-tab:hover { color: var(--t1); }
+}
 .ar-row-tab .ar-row-n { font-weight: 400; color: var(--t3); }
 .ar-row-wk { display: flex; flex: none; padding-right: 12px; }
 .ar-row-wk .kbds, .ar-row-tab .kbds { color: var(--t3); font-size: 11px; }
@@ -147,8 +168,10 @@
    (as wide as the line, a margin of −100%, so it takes no room; the line's
    height) keeps the first line empty when even the first hint is wider
    than the middle. */
-.ar-row-fill > .ar-hints { flex-wrap: wrap; justify-content: flex-end; height: 34px; overflow: hidden; }
-.ar-row-fill > .ar-hints::before { content: ''; width: 100%; height: 34px; margin-right: -100%; }
+.ar-row-fill {
+	& > .ar-hints { flex-wrap: wrap; justify-content: flex-end; height: 34px; overflow: hidden; }
+	& > .ar-hints::before { content: ''; width: 100%; height: 34px; margin-right: -100%; }
+}
 /* The projects view's row (its pivot) keeps the find field legible at the
    narrow desk width: New agent drops its words, and keeps its icon and
    accessible name. */
@@ -164,68 +187,102 @@
 /* Narrow: the phone's set at the foot. */
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	.ar-app > .ar-note { display: none; }
-	.ar-app > .ar-row { padding: 6px 6px 8px; border-top: 0; }
-	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
-.ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
+	.ar-app {
+		& > .ar-note { display: none; }
+		& > .ar-row { padding: 6px 6px 8px; border-top: 0; }
+	}
+	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row,
+	.ar-app:is(.is-replying, .has-page, .is-new-step2) > .ar-row { display: none; }
+	.ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 	/* "By project" needs about 400 px of phone; "Project" fits down to 360
-	   (the long word carries .ar-row-wl, hidden below). */
-	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back), .ar-pv-s { display: flex; }
-	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-row-fill > .ar-hints, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
-	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
-	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
-	.ar-app .ar-row .ar-row-new { width: 44px; padding: 0; }
-	.ar-app .ar-row .ar-row-find { max-width: none; height: 44px; border-radius: 22px; }
-	.ar-app .ar-row .ar-row-look { font-size: 14.5px; }
-	.ar-app .ar-row .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
-	.ar-app .ar-row .ar-row-x { width: 40px; height: 40px; }
+	   (the long word carries .ar-row-wl, hidden below). The short word is a
+	   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
+	   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
+	.ar-app .ar-row :is(.ar-row-lt, .ar-row-back) { display: flex; }
+	.ar-pv-s { display: block; }
+	.ar-row-fill, .ar-row-fill > .ar-hints, .ar-row-wl, .ar-row-wk,
+	.ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
+	.ar-app .ar-row {
+		& :is(.ar-row-tabs, .ar-layers, .ar-row-cfg) { display: none; }
+		& .ar-row-btn, & .ar-row-find { height: 44px; border-radius: 22px; }
+		& .ar-row-btn { width: 44px; }
+		& .ar-row-new { width: 44px; padding: 0; }
+		& .ar-row-find { max-width: none; }
+		& .ar-row-look { font-size: 14.5px; }
+		& .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
+		& .ar-row-x { width: 40px; height: 40px; }
+	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.ar-app > .ar-note { display: none; }
-	.ar-app > .ar-row { padding: 6px 6px 8px; border-top: 0; }
-	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row, .ar-app.is-replying > .ar-row, .ar-app.has-page > .ar-row, .ar-app.is-new-step2 > .ar-row { display: none; }
-.ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
+	.ar-app {
+		& > .ar-note { display: none; }
+		& > .ar-row { padding: 6px 6px 8px; border-top: 0; }
+	}
+	.ar-app:has(.ar-card .sf-editor.focused) > .ar-row,
+	.ar-app:is(.is-replying, .has-page, .is-new-step2) > .ar-row { display: none; }
+	.ar-app.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 	/* "By project" needs about 400 px of phone; "Project" fits down to 360
-	   (the long word carries .ar-row-wl, hidden below). */
-	.ar-app .ar-row :is(.ar-row-views, .ar-row-lt, .ar-row-back), .ar-pv-s { display: flex; }
-	.ar-app .ar-row .ar-row-tabs, .ar-app .ar-row .ar-layers, .ar-row-fill, .ar-row-fill > .ar-hints, .ar-app .ar-row .ar-row-cfg, .ar-row-wl, .ar-row-wk, .ar-row.is-open > .ar-row-views, .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
-	.ar-app .ar-row-half .sf-icon { width: 15px; height: 15px; }
-	.ar-app .ar-row .ar-row-btn { width: 44px; height: 44px; border-radius: 22px; }
-	.ar-app .ar-row .ar-row-new { width: 44px; padding: 0; }
-	.ar-app .ar-row .ar-row-find { max-width: none; height: 44px; border-radius: 22px; }
-	.ar-app .ar-row .ar-row-look { font-size: 14.5px; }
-	.ar-app .ar-row .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
-	.ar-app .ar-row .ar-row-x { width: 40px; height: 40px; }
+	   (the long word carries .ar-row-wl, hidden below). The short word is a
+	   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
+	   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
+	.ar-app .ar-row :is(.ar-row-lt, .ar-row-back) { display: flex; }
+	.ar-pv-s { display: block; }
+	.ar-row-fill, .ar-row-fill > .ar-hints, .ar-row-wl, .ar-row-wk,
+	.ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), .ar-row.is-open > .ar-row-lt { display: none; }
+	.ar-app .ar-row {
+		& :is(.ar-row-tabs, .ar-layers, .ar-row-cfg) { display: none; }
+		& .ar-row-btn, & .ar-row-find { height: 44px; border-radius: 22px; }
+		& .ar-row-btn { width: 44px; }
+		& .ar-row-new { width: 44px; padding: 0; }
+		& .ar-row-find { max-width: none; }
+		& .ar-row-look { font-size: 14.5px; }
+		& .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
+		& .ar-row-x { width: 40px; height: 40px; }
+	}
 }
 /* end short copy */
 
 /* Narrow, nothing found: find is a round magnifier like ＋. */
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--t1)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1;margin-left:-8px}}
-	/* The row never runs past the pane's edge (user, 2026-11-21: the lane
-	   toggle was clipped at the phone's edge with wide counts). The fill
-	   gives back the gap it adds (the margin above). Both toggles shrink,
-	   but never below their halves' 40 px (88 px with the toggle's padding
-	   and border): a lit word (Needs, Layer) gives way to its icon
-	   (`.ar-row-fit` below), and its icons stay. With a floor of 0, ✱ ran into ＋
-	   (0.223.2), then the projects toggle's icons went off the edge while
-	   the lane toggle showed Needs (user, 2026-11-24). */
-	.ar-app .ar-row .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
+	.ar-app {
+		& .ar-row.is-find-idle {
+			& > .ar-row-find { flex: none; width: 44px; }
+			& .ar-row-look { justify-content: center; padding: 0; color: var(--t1); }
+			& .ar-row-ph { display: none; }
+			& > .ar-row-fill { display: flex; flex: 1; margin-left: -8px; }
+		}
+		/* The row never runs past the pane's edge (user, 2026-11-21: the lane
+		   toggle was clipped at the phone's edge with wide counts). The fill
+		   gives back the gap it adds (the margin above). Both toggles shrink,
+		   but never below their halves' 40 px (88 px with the toggle's padding
+		   and border): a lit word (Needs, Layer) gives way to its icon
+		   (`.ar-row-fit` below), and its icons stay. With a floor of 0, ✱ ran into ＋
+		   (0.223.2), then the projects toggle's icons went off the edge while
+		   the lane toggle showed Needs (user, 2026-11-24). */
+		& .ar-row .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
+	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.ar-app .ar-row.is-find-idle{&>.ar-row-find{flex:none;width:44px}& .ar-row-look{justify-content:center;padding:0;color:var(--t1)}& .ar-row-ph{display:none}&>.ar-row-fill{display:flex;flex:1;margin-left:-8px}}
-	/* The row never runs past the pane's edge (user, 2026-11-21: the lane
-	   toggle was clipped at the phone's edge with wide counts). The fill
-	   gives back the gap it adds (the margin above). Both toggles shrink,
-	   but never below their halves' 40 px (88 px with the toggle's padding
-	   and border): a lit word (Needs, Layer) gives way to its icon
-	   (`.ar-row-fit` below), and its icons stay. With a floor of 0, ✱ ran into ＋
-	   (0.223.2), then the projects toggle's icons went off the edge while
-	   the lane toggle showed Needs (user, 2026-11-24). */
-	.ar-app .ar-row .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
+	.ar-app {
+		& .ar-row.is-find-idle {
+			& > .ar-row-find { flex: none; width: 44px; }
+			& .ar-row-look { justify-content: center; padding: 0; color: var(--t1); }
+			& .ar-row-ph { display: none; }
+			& > .ar-row-fill { display: flex; flex: 1; margin-left: -8px; }
+		}
+		/* The row never runs past the pane's edge (user, 2026-11-21: the lane
+		   toggle was clipped at the phone's edge with wide counts). The fill
+		   gives back the gap it adds (the margin above). Both toggles shrink,
+		   but never below their halves' 40 px (88 px with the toggle's padding
+		   and border): a lit word (Needs, Layer) gives way to its icon
+		   (`.ar-row-fit` below), and its icons stay. With a floor of 0, ✱ ran into ＋
+		   (0.223.2), then the projects toggle's icons went off the edge while
+		   the lane toggle showed Needs (user, 2026-11-24). */
+		& .ar-row .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
+	}
 }
 /* end short copy */
 
@@ -238,22 +295,19 @@
    one in view. The word moves whole, never cut, and only after the half's
    side room is gone (its spacers give way 999 times faster). */
 .ar-row-fit { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-content: flex-end; align-items: center; min-width: 0; height: 17px; overflow: hidden; }
-.ar-row .ar-row-fit > .ar-row-l { flex: 1 0 auto; text-align: center; }
+.ar-row-fit > .ar-row-l { flex: 1 0 auto; text-align: center; }
 .ar-row-fi { display: flex; align-items: center; justify-content: center; width: 100%; height: 17px; margin-right: -100%; }
 .ar-row .ar-row-half .ar-row-fi > .ar-row-still { color: inherit; }
 
-@keyframes ar-count-up {
+@keyframes ar-a {
 	0% { transform: scale(1); color: var(--accent); }
 	35% { transform: scale(1.45); color: var(--accent); }
 	100% { transform: none; }
 }
-@keyframes ar-count-up-b {
+@keyframes ar-b {
 	0% { transform: scale(1); color: var(--accent); }
 	35% { transform: scale(1.45); color: var(--accent); }
 	100% { transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-	.sf-region.sf-region .ar-row-n.is-up, .sf-region.sf-region .ar-row-n.is-up.is-even { animation: none; }
 }
 /* Keyboard up: hide lane facts at once, before the Mac hears of focus (user, 2026-11-04: "hide occurs a little slowly"). */
 @media (max-width: 520px) and (max-height: 500px) {
@@ -261,25 +315,40 @@
 }
 
 /* Tern's hold sheet (0.9.14 `actions.hold`) draws in the block's layer: its reset strips row padding, and its face may be mono. Restore both; hide the lifted control's bare text. */
-.sf-layer[data-surface='plugin.simul.roster'] .sf-hold-row { padding: 0 16px; font: 400 15px/1 var(--sans); }
-.sf-layer[data-surface='plugin.simul.roster'] .sf-hold-lift { display: none; }
+.sf-layer[data-surface='plugin.simul.roster'] {
+	& .sf-hold-row { padding: 0 16px; font: 400 15px/1 var(--sans); }
+	& .sf-hold-lift { display: none; }
+}
 :root:has(.ar-app.is-thumb-left) .sf-layer[data-surface='plugin.simul.roster'] .sf-hold-menu { align-self: flex-start; transform-origin: top left; }
 
 /* Find's closed sessions (0.134.0, lib/v_row.luau closed_chip): a chip in the open field before ×, "+6 closed" off, lit "6 closed" on; narrow and short keep icon and number (no new row). The closed pill's funnel gets a history mark while on. */
-.sf-region.sf-region {
-& .ar-app .ar-row-closed {
-	position: relative; z-index: 2; display: flex; flex: none; align-items: center; gap: 5px;
-	height: 26px; margin: 0 2px 0 4px; padding: 0 9px 0 8px; box-sizing: border-box;
-	border: 1px solid var(--l2); border-radius: 13px; background: none;
-	color: var(--t3); font: 500 12px/1 var(--sans); white-space: nowrap;
+.sf-region.sf-region .ar-app {
+	& .ar-row-closed {
+		position: relative; z-index: 2; display: flex; flex: none; align-items: center; gap: 5px;
+		height: 26px; margin: 0 2px 0 4px; padding: 0 9px 0 8px; box-sizing: border-box;
+		border: 1px solid var(--l2); border-radius: 13px; background: none;
+		color: var(--t3); font: 500 12px/1 var(--sans); white-space: nowrap;
+	}
+	& .ar-row-closed:hover { background: var(--sf-shade); color: var(--t2); }
 }
-& .ar-app .ar-row-closed:hover { background: var(--sf-shade); color: var(--t2); }
-& .ar-app .ar-row-closed.is-lit { border-color: transparent; background: var(--ar-tint); color: var(--sf-c-accent); }
+
+/* Quiet support glyphs share a size; touch controls can override it. */
+.ar-app .ar-row :is(.ar-row-closed, .ar-row-hist) .sf-icon,
+.ar-app .ar-card.is-closed .ar-hist-icon .sf-icon,
+.ar-app .ar-rc-fold .sf-icon,
+:is(.ar-earlier-chev, .ar-s-chev, .ar-s-seg, .ar-s-hc-ic, .ar-lact, .ar-qa-prev-h, .ar-ld-g, .ar-vm-dir, .sph-list-mark, .sph-denies, .sph-pin) .sf-icon,
+.sf-region .ar-hwidget .ar-picon :is(.sf-icon, svg.ico),
+.sf-region .ar-lb:is(.is-dirty, .is-push) :is(.sf-icon, svg.ico),
+:is(.ar-lvbox, .ar-lvreset) .sf-icon,
+.sph-line .sph-wand .sf-icon {
+	width: 13px;
+	height: 13px;
 }
-.ar-app .ar-row .ar-row-closed .sf-icon, .ar-app .ar-row .ar-row-hist .sf-icon { width: 13px; height: 13px; }
 .ar-row-closed-n { font-variant-numeric: tabular-nums; font-weight: 600; }
-.ar-app .ar-row .ar-row-hist { display: flex; flex: none; align-items: center; color: var(--sf-c-accent); }
-.ar-app .ar-row .ar-row-find.is-open:has(.ar-row-closed) .ar-row-field .sf-input { padding-right: 4px; }
+.ar-app .ar-row {
+	& .ar-row-hist { display: flex; flex: none; align-items: center; color: var(--sf-c-accent); }
+	& .ar-row-find.is-open:has(.ar-row-closed) .ar-row-field .sf-input { padding-right: 4px; }
+}
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	.ar-row-closed-l { display: none; }
@@ -314,65 +383,71 @@
 	position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 320px; height: 34px;
 	box-sizing: border-box; padding: 0 13px 0 11px; overflow: hidden; border: 1px solid var(--accent); border-radius: 22px;
 	background: rgb(from var(--accent) r g b / 14%); color: var(--sf-c-accent); font: 600 13px/1 var(--sans); white-space: nowrap;
-	animation: ar-un-pop .3s ease-out both;
+	animation: ar-bd .3s ease-out both;
 }
 .ar-un-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t2); font-weight: 400; }
-.ar-un-n { position: absolute; top: 0; right: 10px; z-index: 5; min-width: 14px; padding: 0 3px; border: 1.5px solid var(--ar-surface); border-radius: 8px; background: var(--accent); color: var(--ar-surface); font: 700 10px/11px var(--sans); text-align: center; }
-.ar-un-drain { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; background: var(--accent); transform-origin: left; animation: ar-drain 6s linear both; }
+.ar-un-n { position: absolute; top: 0; right: 10px; z-index: 5; min-width: 14px; padding: 0 3px; border: 1.5px solid var(--_a); border-radius: 8px; background: var(--accent); color: var(--_a); font: 700 10px/11px var(--sans); text-align: center; }
+.ar-un-drain { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; background: var(--accent); transform-origin: left; animation: ar-ac 6s linear both; }
 .ar-app .ar-row .ar-un-ring { position: relative; display: none; justify-content: center; min-width: 0; height: 44px; padding: 0; overflow: hidden; border: 0; background: none; }
 .ar-un-dial, .ar-un-face { position: absolute; left: 50%; width: 44px; height: 44px; margin-left: -22px; overflow: hidden; border-radius: 22px; background: var(--accent); }
 /* Each part is a whole disc, half of it filled by a gradient: Tern rounds a
    corner by at most half the box's shorter side, so a 22 × 44 half disc came
    out a rounded rectangle, and on the iPhone (0.163.0) the dial did not clip
    its corners to its round edge. */
-.ar-un-dial > * { position: absolute; top: 0; left: 0; width: 44px; height: 44px; border-radius: 22px; background: linear-gradient(90deg, var(--ar-un-c) 50%, transparent 50%); animation: ar-un-half 6s linear both; }
-.ar-un-dial { --ar-un-c: color-mix(in srgb, var(--accent) 16%, var(--ar-surface)); }
-.ar-un-rs { z-index: 2; animation-name: ar-un-turn; }
-.ar-un-rf { background: linear-gradient(90deg, transparent 50%, var(--ar-un-c) 50%); }
-.ar-un-rm { z-index: 3; --ar-un-c: var(--accent); animation-direction: reverse; }
-.ar-un-face { top: 3px; z-index: 4; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; margin-left: -19px; background: var(--ar-surface); color: var(--sf-c-accent); }
+.ar-un-dial > * { position: absolute; top: 0; left: 0; width: 44px; height: 44px; border-radius: 22px; background: linear-gradient(90deg, var(--_uc) 50%, transparent 50%); animation: ar-bc 6s linear both; }
+.ar-un-dial { --_uc: color-mix(in srgb, var(--accent) 16%, var(--_a)); }
+.ar-un-rs { z-index: 2; animation-name: ar-be; }
+.ar-un-rf { background: linear-gradient(90deg, transparent 50%, var(--_uc) 50%); }
+.ar-un-rm { z-index: 3; --_uc: var(--accent); animation-direction: reverse; }
+.ar-un-face { top: 3px; z-index: 4; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; margin-left: -19px; background: var(--_a); color: var(--sf-c-accent); }
 .ar-un-ring > .ar-un-n { right: auto; left: calc(50% + 8px); }
-@keyframes ar-un-pop { 0% { opacity: 0; transform: scale(0.6); } }
-@keyframes ar-drain { to { transform: scaleX(0); } }
-@keyframes ar-un-turn { to { transform: rotate(360deg); } }
-@keyframes ar-un-half { 0%, 49.9% { opacity: 0; } 50%, 100% { opacity: 1; } }
-/* Reduced motion: no countdown, since a still drain or dial would say the
-   whole window is left. The pill or ring and its Undo stay. */
-@media (prefers-reduced-motion: reduce) {
-	.ar-app .ar-row .ar-un-pill { animation: none; }
-	.ar-un-drain, .ar-un-dial > * { display: none; }
-}
+@keyframes ar-bd { 0% { opacity: 0; transform: scale(0.6); } }
+@keyframes ar-ac { to { transform: scaleX(0); } }
+@keyframes ar-be { to { transform: rotate(360deg); } }
+@keyframes ar-bc { 0%, 49.9% { opacity: 0; } 50%, 100% { opacity: 1; } }
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	/* The box never gives the ring less than its 44 px (user, 2026-11-23:
 	   the ring was cut with `Needs 2/2` or `Working 1/3` beside it): the lane
 	   toggle shrinks its halves' side padding instead (above). */
-	.ar-app .ar-row .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; min-width: 44px; height: 44px; overflow: hidden; }
-	.ar-app .ar-row.is-find-idle:has(> .has-undo) > .ar-row-fill { display: none; }
-	.ar-app .ar-row:not(.is-find-idle) > .has-undo { flex: none; width: 44px; }
-	.ar-app .ar-row .ar-row-undo3 { display: flex; flex: 0 1 calc((96px - 100%) * 999); justify-content: flex-end; min-width: 0; overflow: hidden; }
-	.ar-app .ar-row .ar-row-undo { flex: 1 1 calc((96px - 100%) * 999); flex-wrap: wrap; height: 44px; margin-right: 8px; overflow: hidden; }
-	.ar-app.is-thumb-left .ar-row:not(.is-open) :is(.ar-row-plus, .ar-row-undo3) { flex-direction: row-reverse; }
-	.ar-app.is-thumb-left .ar-row:not(.is-open) .ar-row-undo { margin: 0 0 0 8px; }
-	.ar-app .ar-row .ar-un-ring { display: flex; flex: 0 1 calc((72px - 100%) * 999); }
-	.ar-app .ar-row-undo3 .ar-un-ring { flex: none; width: 44px; }
-	.ar-app .ar-row .ar-un-pill { flex: 1 1 calc((72px - 100%) * 999); justify-content: center; max-width: 240px; height: 44px; padding: 0 8px; font-size: 14px; }
+	.ar-app .ar-row {
+		& .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; min-width: 44px; height: 44px; overflow: hidden; }
+		&.is-find-idle:has(> .has-undo) > .ar-row-fill { display: none; }
+		&:not(.is-find-idle) > .has-undo { flex: none; width: 44px; }
+		& .ar-row-undo3 { display: flex; flex: 0 1 calc((96px - 100%) * 999); justify-content: flex-end; min-width: 0; overflow: hidden; }
+		& .ar-row-undo { flex: 1 1 calc((96px - 100%) * 999); flex-wrap: wrap; height: 44px; margin-right: 8px; overflow: hidden; }
+	}
+	.ar-app.is-thumb-left .ar-row:not(.is-open) {
+		& :is(.ar-row-plus, .ar-row-undo3) { flex-direction: row-reverse; }
+		& .ar-row-undo { margin: 0 0 0 8px; }
+	}
+	.ar-app {
+		& .ar-row .ar-un-ring { display: flex; flex: 0 1 calc((72px - 100%) * 999); }
+		& .ar-row-undo3 .ar-un-ring { flex: none; width: 44px; }
+		& .ar-row .ar-un-pill { flex: 1 1 calc((72px - 100%) * 999); justify-content: center; max-width: 240px; height: 44px; padding: 0 8px; font-size: 14px; }
+	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	/* The box never gives the ring less than its 44 px (user, 2026-11-23:
 	   the ring was cut with `Needs 2/2` or `Working 1/3` beside it): the lane
 	   toggle shrinks its halves' side padding instead (above). */
-	.ar-app .ar-row .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; min-width: 44px; height: 44px; overflow: hidden; }
-	.ar-app .ar-row.is-find-idle:has(> .has-undo) > .ar-row-fill { display: none; }
-	.ar-app .ar-row:not(.is-find-idle) > .has-undo { flex: none; width: 44px; }
-	.ar-app .ar-row .ar-row-undo3 { display: flex; flex: 0 1 calc((96px - 100%) * 999); justify-content: flex-end; min-width: 0; overflow: hidden; }
-	.ar-app .ar-row .ar-row-undo { flex: 1 1 calc((96px - 100%) * 999); flex-wrap: wrap; height: 44px; margin-right: 8px; overflow: hidden; }
-	.ar-app.is-thumb-left .ar-row:not(.is-open) :is(.ar-row-plus, .ar-row-undo3) { flex-direction: row-reverse; }
-	.ar-app.is-thumb-left .ar-row:not(.is-open) .ar-row-undo { margin: 0 0 0 8px; }
-	.ar-app .ar-row .ar-un-ring { display: flex; flex: 0 1 calc((72px - 100%) * 999); }
-	.ar-app .ar-row-undo3 .ar-un-ring { flex: none; width: 44px; }
-	.ar-app .ar-row .ar-un-pill { flex: 1 1 calc((72px - 100%) * 999); justify-content: center; max-width: 240px; height: 44px; padding: 0 8px; font-size: 14px; }
+	.ar-app .ar-row {
+		& .ar-row-plus.has-undo { flex: 1 1 0; flex-wrap: wrap; gap: 0; min-width: 44px; height: 44px; overflow: hidden; }
+		&.is-find-idle:has(> .has-undo) > .ar-row-fill { display: none; }
+		&:not(.is-find-idle) > .has-undo { flex: none; width: 44px; }
+		& .ar-row-undo3 { display: flex; flex: 0 1 calc((96px - 100%) * 999); justify-content: flex-end; min-width: 0; overflow: hidden; }
+		& .ar-row-undo { flex: 1 1 calc((96px - 100%) * 999); flex-wrap: wrap; height: 44px; margin-right: 8px; overflow: hidden; }
+	}
+	.ar-app.is-thumb-left .ar-row:not(.is-open) {
+		& :is(.ar-row-plus, .ar-row-undo3) { flex-direction: row-reverse; }
+		& .ar-row-undo { margin: 0 0 0 8px; }
+	}
+	.ar-app {
+		& .ar-row .ar-un-ring { display: flex; flex: 0 1 calc((72px - 100%) * 999); }
+		& .ar-row-undo3 .ar-un-ring { flex: none; width: 44px; }
+		& .ar-row .ar-un-pill { flex: 1 1 calc((72px - 100%) * 999); justify-content: center; max-width: 240px; height: 44px; padding: 0 8px; font-size: 14px; }
+	}
 }
 /* end short copy */
 
@@ -381,3 +456,19 @@
 	.ar-app .ar-row .ar-un-t { display: none; }
 }
 
+/* Arena shows both page names at wide sizes. A short row keeps the active
+   name and the other page's icon. */
+.ar-row .ar-arena-icon { display: none; }
+@media (max-width: 900px) {
+	.ar-row .ar-arena-half:not(.is-on) .ar-arena-label { display: none; }
+	.ar-row .ar-arena-half:not(.is-on) .ar-arena-icon { display: flex; }
+}
+/* pane copy (tools/pane_css.py) */
+:where(.pw-900) .ar-row .ar-arena-half:not(.is-on) .ar-arena-label { display: none; }
+:where(.pw-900) .ar-row .ar-arena-half:not(.is-on) .ar-arena-icon { display: flex; }
+/* end pane copy */
+
+@media (max-height: 500px) {
+	.ar-row .ar-arena-half:not(.is-on) .ar-arena-label { display: none; }
+	.ar-row .ar-arena-half:not(.is-on) .ar-arena-icon { display: flex; }
+}

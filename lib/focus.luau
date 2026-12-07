@@ -202,19 +202,15 @@ function F.path(getenv: (string) -> string?): string?
 	return (state :: string) .. "/simul/focus.json"
 end
 
--- The only production entry point that computes spheres. Tests inject IO;
--- the runtime creates it on the first poll, never on a render. `off`: the
--- follow_focus setting is off (Contracts.Settings). The Focus is still read
--- for the Focus table in Settings › Projects, but `view` is nil, so the export, the jumps and
--- the notices show every sphere; `mapped` keeps what the Focus maps to, so a
--- roster that turns following on draws it before the next poll.
-function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: boolean?)
+-- Match on the host without reading macOS Focus or publishing a window list.
+-- The window wraps this same matcher in its Focus poll.
+function F.memberships(agents: { any }, io: any?, locals: { [number]: boolean }?, view: any?, home: string?): (any, any, boolean)
 	if io == nil then
 		if runtime_io == nil then runtime_io = Store.io() end
 		io = runtime_io
 	end
-	local home = io.getenv("HOME") or ""
-	local view = Store.view(io, {}, home)
+	home = home or io.getenv("HOME") or ""
+	view = view or Store.view(io, {}, home)
 	local reg, key = view.reg, view.text
 	local spheres_file_changed = key ~= spheres_file_key
 	if spheres_file_changed then
@@ -260,9 +256,17 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 		end
 	end
 	which_cache = used
-	local path = F.path(io.getenv)
+	return { spheres = spheres, local_panes = locals, spheres_file = key, home = home, reg = reg, fs = io.fs,
+		roots = roots, real = runtime, dynamic = dynamic, now = now, paths = awaiting, markers = markers }, io, spheres_file_changed
+end
+
+-- `off`: retain the Focus mapping without applying it to the window's queue.
+function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: boolean?)
+	local snapshot, runtime, spheres_file_changed = F.memberships(agents, io, locals)
+	local reg = snapshot.reg
+	local path = F.path(runtime.getenv)
 	local ok, text = false, nil
-	if path ~= nil then ok, text = pcall(io.fs.read, path, 64 * 1024) end
+	if path ~= nil then ok, text = pcall(runtime.fs.read, path, 64 * 1024) end
 	text = if ok and type(text) == "string" then text else nil
 	-- A supported Focus file overrides the Mac.
 	if text ~= nil and text ~= file_checked then
@@ -271,7 +275,7 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 	if text ~= nil and not file_valid then text = nil end
 	local source, blocked = if text ~= nil then "file" else nil, nil
 	if text == nil then
-		text, blocked = Mac.read(io.fs, io.getenv)
+		text, blocked = Mac.read(runtime.fs, runtime.getenv)
 		if text ~= nil then source = "mac" end
 	end
 	if focus_value == nil or spheres_file_changed or text ~= focus_text or source ~= focus_source or blocked ~= focus_blocked or (off == true) ~= focus_off then
@@ -300,10 +304,8 @@ function F.poll(agents: { any }, io: any?, locals: { [number]: boolean }?, off: 
 			direct = direct, unknown = unknown, source = source, blocked = blocked,
 		}
 	end
-	F.current = {
-		spheres = spheres, focus = focus_value, spheres_file = key, home = home, reg = reg, fs = io.fs,
-		roots = roots, real = runtime, dynamic = dynamic, now = now, paths = awaiting, markers = markers,
-	}
+	snapshot.focus = focus_value
+	F.current = snapshot
 end
 
 -- Keep the raw snapshot and its visible projection together. Rows stay shared,
@@ -327,15 +329,13 @@ function F.matches(pane: number): boolean
 end
 
 -- Poll-owned directories use the exact spheres file already read by poll.
-function F.folders(places: { any }, background: { any }, anchor: (string) -> string?)
-	local snapshot = F.current
-	if snapshot == nil then return end
+function F.folder_memberships(snapshot: any, places: { any }, background: { any }, anchor: (string) -> string?, repos: { any }?)
 	local out: { [string]: { string } } = {}
 	local used: { [string]: FolderHit } = {}
 	local marker_path = if snapshot.real then marker_resolver(snapshot.now, snapshot.markers) else nil
-	for _, rows in { places, background } do
+	for _, rows in { places, background, repos or {} } do
 		for _, row in rows do
-			local cwd = row.cwd
+			local cwd = row.cwd or row.c
 			if type(cwd) == "string" and out[cwd] == nil then
 				local hit = if snapshot.dynamic then nil else folder_cache[cwd]
 				local counterpart = if hit then hit.counterpart else anchor(cwd)
@@ -361,6 +361,10 @@ function F.folders(places: { any }, background: { any }, anchor: (string) -> str
 		Store.refresh_paths(runtime_io, aliases, paths, false, aliases_changed)
 		Store.refresh_paths(runtime_io, marker_aliases, markers, true)
 	end
+end
+
+function F.folders(places: { any }, background: { any }, anchor: (string) -> string?)
+	if F.current ~= nil then F.folder_memberships(F.current, places, background, anchor) end
 end
 
 return F

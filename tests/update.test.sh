@@ -6,6 +6,7 @@
 # linked release clone, a tern-release folder, a linked checkout of another
 # branch, a Git URL install, a copy without its clone), a newer version, the
 # same version, no answer, a failed pull and a wrong plugin ID.
+# A file:// fixture stands in for the changelog at the public tag.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 script=$PWD/tools/update.sh
@@ -44,21 +45,25 @@ printf 'feed 1\n' >"$src/omp/simul-feed.ts"
 publish 1.2.3
 q -C "$src" checkout -b main && q -C "$src" push -q "$remote" main && q -C "$src" checkout release
 
-# The stub tern: `plugin dir` and `plugin install DIR --force` (recorded).
+# The stub tern: `plugin dir`, `plugin install DIR --force` (recorded),
+# `plugin reload` (loads STUB_LINK's version) and `plugin list`, which shows
+# the loaded version, failed when it is STUB_BROKEN.
 plugins=$tmp/plugins
 mkdir -p "$plugins"
 cli=$tmp/tern
 cat >"$cli" <<EOF
 #!/bin/sh
 case "\$1 \$2" in
-	"plugin dir") echo "$plugins" ;;
-	"plugin install") printf '%s %s %s %s\n' "\$4" "\$(sed -n 's/^version = //p' "\$3/plugin.toml")" "\$(test -e "\$3/stray.txt" && echo stray || echo clean)" "\$(test -e "\$3/.git" && echo git || echo nogit)" >>"$tmp/installs"; [ "\${STUB_FAIL:-}" = 1 ] && { echo "refused: styles too large" >&2; exit 1; }; exit 0 ;;
+	"plugin dir") [ "\${STUB_NO_DIR:-}" != 1 ] || exit 1; [ -z "\${STUB_BUSY_DIR:-}" ] || : >"\$STUB_BUSY_DIR"; echo "$plugins" ;;
+	"plugin install") printf '%s %s %s %s\n' "\$4" "\$(sed -n 's/^version = //p' "\$3/plugin.toml")" "\$(test -e "\$3/stray.txt" && echo stray || echo clean)" "\$(test -e "\$3/.git" && echo git || echo nogit)" >>"$tmp/installs"; [ "\${STUB_FAIL:-}" = 1 ] && { echo "refused: styles too large" >&2; exit 1; }; sed -n 's/^version = "\(.*\)"/\1/p' "\$3/plugin.toml" >"$tmp/loaded"; exit 0 ;;
+	"plugin reload") printf '%s\n' "\$3" >>"$tmp/reloads"; [ -z "\${STUB_LINK:-}" ] || sed -n 's/^version = "\(.*\)"/\1/p' "\$STUB_LINK/plugin.toml" >"$tmp/loaded"; exit 0 ;;
+	"plugin list") v=\$(cat "$tmp/loaded" 2>/dev/null); case " \${STUB_BROKEN:-} " in *" \$v "*) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  failed: boom" ;; *) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  ready" ;; esac ;;
 	*) exit 2 ;;
 esac
 EOF
 chmod +x "$cli"
 
-export SIMUL_UPDATE_REMOTE=$remote
+export SIMUL_UPDATE_REMOTE=$remote SIMUL_UPDATE_WAIT=2
 data=$tmp/data
 rel=$HOME/.local/share/simul-release
 q clone --branch release "$remote" "$rel"
@@ -84,13 +89,40 @@ check "a newer version shows" has "$out" "tag=v1.3.0"
 
 echo stray >"$rel/stray.txt"
 run=$data/update-run.txt
+mkdir -p "$data/update.lock" && echo $$ >"$data/update.lock/pid"
+SIMUL_UPDATE_AUTO=1 sh "$script" run install "$rel" "$data" "$cli" 1.3.0
+check "a blocked automatic run exits 3 before claiming the version" test $? -eq 3 -a ! -e "$data/update-auto"
+rm "$data/update.lock/pid" && rmdir "$data/update.lock"
+
+out=$(SIMUL_UPDATE_AUTO=1 STUB_FAIL=1 sh "$script" run install "$rel" "$data" "$cli" 1.3.0)
+check "the first automatic install fails in the installer" test "$(field "$run" state):$(field "$run" step)" = failed:install
+check "the failed attempt still claims its version" test "$(cat "$data/update-auto")" = 1.3.0
+check "the run ID is in the file and the process output" has "$out" "id=$(field "$run" id)"
+check "the automatic run stores its mode" test "$(field "$run" auto)" = 1
+failed_id=$(field "$run" id)
+check "the first refused install puts the release clone back" grep -q '^version = "1.2.3"' "$rel/plugin.toml"
+check "the first refused install records its validated source" test "$(cat "$data/update-source")" = "$rel"
+out=$(sh "$script" check "$copy" "$cli" "$data")
+check "retry still sees an install after the first refused install" has "$out" "kind=install"
+
+cp "$run" "$tmp/failed-auto"
+out=$(SIMUL_UPDATE_AUTO=1 SIMUL_UPDATE_REMOTE=$tmp/missing.git sh "$script" run install "$rel" "$data" "$cli" 1.3.0 2>&1)
+check "a duplicate attempt exits 4 without output" test $? -eq 4 -a -z "$out"
+check "a duplicate attempt leaves the failed run intact" cmp -s "$run" "$tmp/failed-auto"
+check "a duplicate attempt releases the lock" test ! -e "$data/update.lock"
+: >"$tmp/installs"
 ok_run() { sh "$script" run "$@" && test "$(field "$run" state)" = done; }
-check "the install ends done" ok_run install "$rel" "$data" "$cli" 1.3.0
+touch "$data/update-busy"
+check "the manual install ignores the busy marker" ok_run install "$rel" "$data" "$cli" 1.3.0
+rm "$data/update-busy"
 check "the release clone moved to 1.3.0" grep -q '^version = "1.3.0"' "$rel/plugin.toml"
 check "the release clone sits on the tag's commit" test "$(git -C "$rel" rev-parse HEAD)" = "$(git -C "$src" rev-parse v1.3.0)"
 check "a clean export of the checked commit is installed with --force" test "$(cat "$tmp/installs")" = '--force "1.3.0" clean nogit'
 check "a changed feed asks for omp restarts" test "$(field "$run" feed)" = 1
 check "the lock is gone after the run" test ! -e "$data/update.lock"
+done_id=$(field "$run" id)
+check "a second run of the same version has a different ID" test "$done_id" != "$failed_id"
+check "the manual retry does not report an automatic update" test "$(field "$run" auto)" = 0
 # The stub installed nothing: the copy holds 1.2.3, the clone 1.3.0. Simul
 # updated it from that clone before, so it stays an install; without that
 # record it is a copy pinned or installed from another folder.
@@ -99,10 +131,54 @@ check "a copy Simul updated from the clone stays an install" has "$out" "kind=in
 out=$(sh "$script" check "$copy" "$cli" "$tmp/fresh-data")
 check "a copy whose version differs from the clone's updates by hand" has "$out" "kind=manual"
 
-# OK removes the feed mark (lib/update.luau); the next update has no new feed.
-rm -f "$data/update-feed"
+# Clear must not remove the new run even when its version matches the old run.
+sh "$script" clear "$data" "$failed_id"
+check "clear exits 1 when the ID differs" test $? -eq 1
+check "the other run and its feed are still present" test "$(field "$run" id)" = "$done_id" -a -e "$data/update-feed"
+mkdir "$data/update.lock" && echo $$ >"$data/update.lock/pid"
+sh "$script" clear "$data" "$done_id"
+check "clear exits 3 while the lock is held" test $? -eq 3 -a -e "$run" -a -e "$data/update-feed"
+rm "$data/update.lock/pid" && rmdir "$data/update.lock"
+check "clear accepts the matching ID when the lock is free" sh "$script" clear "$data" "$done_id"
+check "clear removes the completed run and its feed" test ! -e "$run" -a ! -e "$data/update-feed" -a ! -e "$data/update.lock"
 publish 1.3.1
-check "the next install ends done" ok_run install "$rel" "$data" "$cli" 1.3.1
+: >"$tmp/installs"
+# Publish a busy report while the update process downloads the tag.
+mkdir "$tmp/bin"
+cat >"$tmp/bin/git" <<EOF
+#!/bin/sh
+"$(command -v git)" "\$@" || exit \$?
+for arg do
+	[ "\$arg" != --no-write-fetch-head ] || : >"\$STUB_BUSY_FETCH"
+done
+EOF
+chmod +x "$tmp/bin/git"
+auto_run() { SIMUL_UPDATE_AUTO=1 sh "$script" run "$1" "$rel" "$data" "$cli" 1.3.1; }
+clean_pause() {
+	[ "$1" -eq 5 ] && [ ! -e "$run" ] && [ ! -e "$data/update.lock" ] &&
+		[ "$(cat "$data/update-auto")" = 1.3.0 ] && [ ! -s "$tmp/installs" ] &&
+		[ ! -e "$tmp/reloads" ] && [ ! -e "$data/update-feed" ] &&
+		[ "$(git -C "$rel" rev-parse HEAD)" = "$(git -C "$src" rev-parse v1.3.0)" ]
+}
+PATH="$tmp/bin:$PATH" STUB_BUSY_FETCH="$data/update-busy" STUB_LINK="$rel" auto_run pull
+check "a linked pull that becomes busy during download defers before moving the clone" clean_pause $?
+rm "$data/update-busy"
+STUB_BUSY_DIR="$data/update-busy" auto_run install
+check "an install that becomes busy after advancing rolls back and defers" clean_pause $?
+rm "$data/update-busy"
+
+mkdir "$data/update-busy.d"
+printf '1 %s\n' "$(date +%s)" >"$data/update-busy.d/1.2.3"
+auto_run install
+check "a fresh VM report blocks the update if the marker is absent" clean_pause $?
+now=$(date +%s)
+printf '1 %s\n' "$((now - 120))" >"$data/update-busy.d/1.2.3"
+printf '1 %s\n' "$((now + 120))" >"$data/update-busy.d/1.2.4"
+check "the same automatic install can retry after busy reports expire" auto_run install
+check "an automatic retry records its version alongside the earlier attempt" \
+	test "$(cat "$data/update-auto")" = $'1.3.0\n1.3.1'
+out=$(SIMUL_UPDATE_AUTO=1 SIMUL_UPDATE_REMOTE=$tmp/missing.git sh "$script" run install "$rel" "$data" "$cli" 1.3.0 2>&1)
+check "a later attempt does not erase the claim for an older version" test $? -eq 4 -a -z "$out"
 check "an unchanged feed asks for none" test "$(field "$run" feed)" = 0
 
 # A refused install keeps the new feed's mark for the retry.
@@ -111,6 +187,8 @@ STUB_FAIL=1 sh "$script" run install "$rel" "$data" "$cli" 1.3.2
 check "a refused install fails" test "$(field "$run" state):$(field "$run" step)" = failed:install
 check "with Tern's words" grep -q '^message=The install failed: refused: styles too large$' "$run"
 check "the refused install still names the new feed" test "$(field "$run" feed)" = 1
+check "clear accepts the failed run ID" sh "$script" clear "$data" "$(field "$run" id)"
+check "clearing a failed run leaves its feed for the retry" test ! -e "$run" -a -e "$data/update-feed"
 publish 1.3.3
 check "the retry ends done" ok_run install "$rel" "$data" "$cli" 1.3.3
 check "and still asks for omp restarts" test "$(field "$run" feed)" = 1
@@ -129,6 +207,24 @@ sh "$script" run install "$rel" "$data" "$cli" 1.3.3
 check "a second run exits 3" test $? -eq 3
 check "and leaves the first run's file" cmp -s "$run" "$tmp/run-before"
 rmdir "$data/update.lock"
+mkdir "$data/update.lock" && echo $$ >"$data/update.lock/pid"
+sh "$script" run install "$rel" "$data" "$cli" 1.3.3
+check "a lock whose run still lives holds" test $? -eq 3
+sh -c 'exit 0' & dead=$!; wait "$dead"
+echo "$dead" >"$data/update.lock/pid"
+check "a lock whose run is gone is taken over" ok_run install "$rel" "$data" "$cli" 1.3.3
+check "and goes away after the run" test ! -e "$data/update.lock"
+
+# A version that does not start: the old one goes back.
+publish 1.3.4
+: >"$tmp/installs"
+STUB_BROKEN=1.3.4 sh "$script" run install "$rel" "$data" "$cli" 1.3.4
+check "a version that does not start fails at the start" test "$(field "$run" state):$(field "$run" step)" = failed:verify
+check "and says the old version is back, with Tern's words" grep -q '^message=Simul 1.3.4 did not start (simul 1.3.4 Simul .* failed: boom), so Simul 1.3.3 is back$' "$run"
+check "the old version is installed again" test "$(cut -d' ' -f2 "$tmp/installs" | tr '\n' ' ')" = '"1.3.4" "1.3.3" '
+check "the release clone is back on the old commit" test "$(git -C "$rel" rev-parse HEAD)" = "$(git -C "$src" rev-parse v1.3.3)"
+STUB_BROKEN="1.3.4 1.3.3" sh "$script" run install "$rel" "$data" "$cli" 1.3.4
+check "when the old one does not start either, it says what to do" grep -q "and Simul 1.3.3 did not start again: install it with the install guide's steps\$" "$run"
 
 # No answer.
 out=$(SIMUL_UPDATE_REMOTE=$tmp/missing.git sh "$script" check "$copy" "$cli" "$data")
@@ -173,7 +269,8 @@ rel3=$tmp/rel3
 q clone --branch release "$fork" "$rel3"
 q -C "$rel3" reset --hard v1.3.0
 publish 1.6.0
-check "an update fetches the checked remote's tag" ok_run pull "$rel3" "$data" "$cli" 1.6.0
+check "an update fetches the checked remote's tag" env STUB_LINK="$rel3" sh "$script" run pull "$rel3" "$data" "$cli" 1.6.0
+check "and ends done" test "$(field "$run" state)" = done
 check "the clone holds that remote's commit" test "$(git -C "$rel3" rev-parse HEAD)" = "$(git --git-dir="$remote" rev-parse 'v1.6.0^{commit}')"
 
 # A linked clone of the release branch: pull only.
@@ -183,10 +280,19 @@ q -C "$linked" reset --hard v1.3.0
 out=$(sh "$script" check "$linked" "$cli" "$data")
 check "a linked release clone pulls" has "$out" "kind=pull"
 check "from itself" has "$out" "source=$linked"
-sh "$script" run pull "$linked" "$data" "$cli" 1.6.0
+out=$(STUB_NO_DIR=1 sh "$script" check "$linked" "$cli" "$data")
+check "a linked release clone is unavailable when the CLI probe fails" has "$out" "kind=none"
+check "a linked release clone with a failed CLI probe reports nocli" has "$out" "reason=nocli"
+check "a linked release clone with a failed CLI probe does not ask the remote" \
+	bash -c '! printf "%s\n" "$1" | grep -q "^answer="' _ "$out"
+STUB_LINK=$linked sh "$script" run pull "$linked" "$data" "$cli" 1.6.0
 check "the pull ends done" test "$(field "$run" state)" = done
 check "the linked clone moved" grep -q '^version = "1.6.0"' "$linked/plugin.toml"
 check "a pull installs nothing" test ! -s "$tmp/installs"
+publish 1.6.1
+STUB_LINK=$linked STUB_BROKEN=1.6.1 sh "$script" run pull "$linked" "$data" "$cli" 1.6.1
+check "a pulled version that does not start goes back" grep -q '^message=Simul 1.6.1 did not start (.*), so Simul 1.6.0 is back$' "$run"
+check "the linked clone is back on the old commit" grep -q '^version = "1.6.0"' "$linked/plugin.toml"
 
 # No check: a tern-release folder, a linked checkout of another branch.
 tr_dir=$tmp/tern-plugins/simul/1.2.3-abcdef0
@@ -207,6 +313,13 @@ out=$(sh "$script" check "$copy" "$cli" "$data")
 check "a copy beside a link is never checked" has "$out" "kind=none"
 rm "$plugins/simul.path"
 
+out=$(sh "$script" check "$copy" "" "$data")
+check "a missing CLI leaves the copy unchecked" has "$out" "kind=none"
+check "a missing CLI gives nocli, not the linked explanation" has "$out" "reason=nocli"
+check "a missing CLI never asks the remote" bash -c '! printf "%s\n" "$1" | grep -q "^answer="' _ "$out"
+out=$(sh "$script" check "$copy" "$tmp/missing-tern" "$data")
+check "a CLI that cannot run also gives nocli" has "$out" "reason=nocli"
+
 # A copy from a Git URL, and a copy without its release clone.
 echo '{"url":"https://example.invalid/simul.git"}' >"$copy/.tern-origin.json"
 out=$(sh "$script" check "$copy" "$cli" "$data")
@@ -217,6 +330,26 @@ out=$(SIMUL_RELEASE_DIR=$tmp/nowhere sh "$script" check "$copy" "$cli" "$data")
 check "a copy without its release clone is manual" has "$out" "kind=manual"
 sh "$script" run manual "$tmp/nowhere" "$data" "$cli" 1.6.0
 check "a manual copy never runs" test "$(field "$run" state)" = failed
+
+notes_file=$tmp/CHANGELOG.md
+printf '## Changes in 1.6.1\n\n- **A change.** More detail.\n' >"$notes_file"
+export SIMUL_UPDATE_NOTES_URL="file://$notes_file"
+get_notes() { sh "$script" notes "$@" >"$tmp/notes-out" 2>"$tmp/notes-err"; }
+check "the notes download succeeds" get_notes 1.6.1 1.3.0
+check "the notes download prints the changelog unchanged" cmp -s "$notes_file" "$tmp/notes-out"
+
+printf '%65536s' '' >"$tmp/notes-prefix"
+{ cat "$tmp/notes-prefix"; printf 'X'; } >"$notes_file"
+check "long notes download succeeds" get_notes 1.6.1 1.3.0
+check "the notes output stops at 64 KiB" cmp -s "$tmp/notes-prefix" "$tmp/notes-out"
+
+get_notes '1.6.1/other' 1.3.0
+check "a malformed notes version fails" test $? -eq 1
+check "a malformed notes version prints nothing" test ! -s "$tmp/notes-out" -a ! -s "$tmp/notes-err"
+
+SIMUL_UPDATE_NOTES_URL="file://$tmp/missing.md" get_notes 1.6.1 1.3.0
+check "missing notes exit 1" test $? -eq 1
+check "missing notes print nothing" test ! -s "$tmp/notes-out" -a ! -s "$tmp/notes-err"
 
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed"; exit 1; }
 echo "all checks passed"

@@ -18,6 +18,8 @@ export type Op =
 	| { kind: "also_use", sphere: string, other: string, on: boolean }
 	| { kind: "list", sphere: string, list: string, mode: ListMode }
 	| { kind: "order", name: string, target: string, seen: { string } }
+	| { kind: "discover", sphere: string, value: string? }
+	| { kind: "hide", path: string, on: boolean }
 	| Restore
 	| Batch
 type Batch = { kind: "batch", ops: { Op } }
@@ -272,10 +274,10 @@ local function clone_obj(obj: any): any
 	return { t = "o", keys = table.clone(obj.keys), map = table.clone(obj.map) }
 end
 
-local function editor_slots(tree: any, name: string): { Slot }
+local function editor_slots(tree: any, name: string, maintain_last: boolean): { Slot }
 	local obj = editor(tree)
-	local out = { slot(obj, "pattern-kept:" .. name), slot(obj, "repos:" .. name) }
-	if J.get(obj, "last") == name then table.insert(out, slot(obj, "last")) end
+	local out = { slot(obj, "pattern-kept:" .. name) }
+	if maintain_last and J.get(obj, "last") == name then table.insert(out, slot(obj, "last")) end
 	return sort_slots(out)
 end
 
@@ -319,7 +321,7 @@ local function has_twin(tree: any, name: string): boolean
 	return false
 end
 
-local function rename(tree: any, from: string, to: string, repair_from: Slot?, repair_keys: { Slot }?, repair_refs: References?): (Op?, string?)
+local function rename(tree: any, from: string, to: string, maintain_last: boolean, repair_from: Slot?, repair_keys: { Slot }?, repair_refs: References?): (Op?, string?)
 	local node = Spheres.find(tree, from)
 	if node == nil then return nil, missing(from) end
 	if from == to then return nil, nil end
@@ -327,10 +329,10 @@ local function rename(tree: any, from: string, to: string, repair_from: Slot?, r
 	local refs = references(tree, from, to)
 	if refs == nil then return nil, changed end
 	local was_from = slot(node, "from")
-	local keys = editor_slots(tree, from)
+	local keys = editor_slots(tree, from, maintain_last)
 	local mine = editor(tree)
-	for _, entry in editor_slots(tree, to) do
-		if entry.key ~= "last" then table.insert(keys, entry) end
+	for _, entry in editor_slots(tree, to, false) do
+		table.insert(keys, entry)
 	end
 	if repair_keys then
 		for _, entry in repair_keys do
@@ -339,7 +341,7 @@ local function rename(tree: any, from: string, to: string, repair_from: Slot?, r
 	end
 	local err = Spheres.rename(tree, from, to)
 	if err then return nil, err end
-	if J.get(mine, "last") == from then J.set(mine, "last", to) end
+	if maintain_last and J.get(mine, "last") == from then J.set(mine, "last", to) end
 	if repair_from then put(node, repair_from) end
 	if repair_keys and J.is_obj(mine) then put_all(mine, repair_keys, true) end
 	if repair_refs then
@@ -364,7 +366,7 @@ local function rename(tree: any, from: string, to: string, repair_from: Slot?, r
 		for _, entry in expected_keys do
 			if not same(J.get(editor(latest), entry.key), entry.value) then return nil, changed end
 		end
-		return rename(latest, to, from, was_from, sort_slots(keys), refs)
+		return rename(latest, to, from, maintain_last, was_from, sort_slots(keys), refs)
 	end), nil
 end
 
@@ -385,7 +387,7 @@ function Edits.valid_remote_pattern(pattern: string): boolean
 	return string.match(pattern, "^[^/@:%s%z\\*]+/[^/%s%z\\*]+/%*$") ~= nil
 end
 
-local function delete(tree: any, name: string, home: string, resolve: ResolvePath?): (Op?, string?)
+local function delete(tree: any, name: string, home: string, resolve: ResolvePath?, maintain_last: boolean): (Op?, string?)
 	-- Spheres.remove records the inbound references, but not the order of
 	-- their object keys or the editor's private keys.
 	if has_twin(tree, name) then return nil, changed end
@@ -394,7 +396,7 @@ local function delete(tree: any, name: string, home: string, resolve: ResolvePat
 	for source in before.uses do
 		if has_twin(tree, source) then return nil, changed end
 	end
-	local keys = editor_slots(tree, name)
+	local keys = editor_slots(tree, name, maintain_last)
 	local placements = J.get(tree, "placements")
 	local positions: { Slot } = {}
 	local paths: { [string]: boolean } = {}
@@ -449,7 +451,7 @@ local function delete(tree: any, name: string, home: string, resolve: ResolvePat
 	local node, at, refs = Spheres.remove(tree, name)
 	if node == nil or refs == nil then return nil, missing(name) end
 	if self_use then J.set(node, "also_use", J.copy(self_use)) end
-	if J.get(editor(tree), "last") == name then J.del(editor(tree), "last") end
+	if maintain_last and J.get(editor(tree), "last") == name then J.del(editor(tree), "last") end
 	local folder = J.get(node, "projects_folder")
 	local expected_holders = if type(folder) == "string" then folder_holders(tree, folder, home) else nil
 	return restore(function(latest, latest_home, current_resolve)
@@ -508,7 +510,7 @@ local function delete(tree: any, name: string, home: string, resolve: ResolvePat
 			for _, entry in keys do
 				if not same(J.get(editor(again), entry.key), entry.value) then return nil, changed end
 			end
-			return delete(again, name, again_home, again_resolve)
+			return delete(again, name, again_home, again_resolve, maintain_last)
 		end), nil
 	end), nil
 end
@@ -542,12 +544,12 @@ local function order_undo(name: string, from: number, to: number, seen: { string
 	end)
 end
 
-local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?): (Op?, string?)
+local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, maintain_last: boolean): (Op?, string?)
 	if op.kind == "restore" then return op.run(tree, home, resolve) end
 	if op.kind == "batch" then
 		local inverses: { Op } = {}
 		for _, step in op.ops do
-			local inverse, err = apply(tree, step, home, resolve)
+			local inverse, err = apply(tree, step, home, resolve, maintain_last)
 			if err then return nil, err end
 			if inverse then table.insert(inverses, inverse) end
 		end
@@ -617,11 +619,11 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?): (O
 			return redo, nil
 		end), nil
 	end
-	if op.kind == "delete" then return delete(tree, op.name, home, resolve) end
+	if op.kind == "delete" then return delete(tree, op.name, home, resolve, maintain_last) end
 	if op.kind == "rename" then
 		local err = check_name(op.to)
 		if err then return nil, err end
-		return rename(tree, op.from, op.to)
+		return rename(tree, op.from, op.to, maintain_last)
 	end
 	if op.kind == "order" then
 		local name, target = op.name, op.target
@@ -635,11 +637,36 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?): (O
 		if not Spheres.place(tree, name, target, op.seen) then return nil, changed end
 		return order_undo(name, to, from, sphere_order(tree)), nil
 	end
+	if op.kind == "hide" then
+		-- `repo-out:PATH` in editors.simul (lib/repo_projects.luau). A key may
+		-- spell the folder with ~, in full or under /private: Show removes
+		-- every spelling, and Undo puts each one back.
+		local normal = Spheres.norm(op.path, home)
+		if normal == nil then return nil, "Use an absolute or ~/ project path." end
+		local mine = Spheres.editor(tree)
+		local place = Spheres.place_key(normal)
+		local held: { Slot } = {}
+		for _, key in mine.keys do
+			local other = if string.sub(key, 1, 9) == "repo-out:" and J.get(mine, key) == true then Spheres.norm(string.sub(key, 10), home) else nil
+			if other ~= nil and Spheres.place_key(other) == place then
+				table.insert(held, { key = key, value = nil })
+			end
+		end
+		if (#held > 0) == op.on then return nil, nil end
+		local entries = if op.on then { { key = "repo-out:" .. short_path(normal, home), value = true } } else held
+		return field_undo({ fields(mine, editor, entries) }), nil
+	end
 
 	local name = op.sphere
 	local node = Spheres.find(tree, name)
 	if node == nil then return nil, missing(name) end
 	local locate = sphere_at(name)
+	if op.kind == "discover" then
+		local value = op.value
+		if value ~= nil and value ~= "none" and value ~= "git" and value ~= "folders" then return nil, "Choose None, Git or Folders." end
+		if J.get(node, "discover") == value then return nil, nil end
+		return field_undo({ fields(node, locate, { { key = "discover", value = value } }) }), nil
+	end
 	if op.kind == "folder" then
 		local before = slot(node, "projects_folder")
 		local mine = editor(tree)
@@ -736,10 +763,11 @@ end
 -- steps applied. Single edits validate their own scope before writing.
 -- A placement caller that supplies a resolver gives the active and primary
 -- roots in resolved form. Resolve file keys to that same form before editing.
-function Edits.apply(tree: any, op: Op, home: string, resolve: ResolvePath?): (Op?, string?)
-	if op.kind ~= "batch" then return apply(tree, op, home, resolve) end
+function Edits.apply(tree: any, op: Op, home: string, resolve: ResolvePath?, keep_last: boolean?): (Op?, string?)
+	local maintain_last = keep_last ~= true
+	if op.kind ~= "batch" then return apply(tree, op, home, resolve, maintain_last) end
 	local pending = J.copy(tree)
-	local inverse, err = apply(pending, op, home, resolve)
+	local inverse, err = apply(pending, op, home, resolve, maintain_last)
 	if inverse and same(tree, pending) then return nil, nil end
 	if inverse then tree.keys, tree.map = pending.keys, pending.map end
 	return inverse, err

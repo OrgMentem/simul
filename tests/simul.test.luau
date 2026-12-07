@@ -130,6 +130,17 @@ do
 	check("the wake time holds with the spell", simul.track(own, { { pane = 1, state = "waiting_input" } }, 200)["1"].snooze_alert == "10")
 	check("wake and a new snooze drop it", simul.wake(own, 1)["1"].snooze_alert == nil and simul.dismiss(own, 1, nil, nil, true)["1"].snooze_alert == nil)
 	check("a stored wake time counts only with its snooze", simul.since({ ["1"] = { state = "idle", at = 1, dismissed = true, snooze_alert = "2" }, ["2"] = { state = "idle", at = 1, dismissed = true, snoozed = true, snooze_alert = "2" } })["2"].snooze_alert == "2" and simul.since({ ["1"] = { state = "idle", at = 1, dismissed = true, snooze_alert = "2" } })["1"].snooze_alert == nil)
+	-- A crew snooze's group (0.353.0): kept with the snooze, read back, and on
+	-- a wake kept as the group the pane woke with, until its spell ends.
+	local grouped = simul.snooze_group(renewed, 1, "g", { 1, 2 })
+	check("a snoozed pane takes its group", grouped["1"].snooze_group == "g" and grouped["1"].snooze_panes[2] == 2 and simul.snooze_group(since, 1, "g", { 1 }) == since)
+	local stored = simul.since(simul.track(grouped, { { pane = 1, state = "waiting_input" } }, 200))
+	check("the group holds with the spell and reads back", stored["1"].snooze_group == "g" and stored["1"].snooze_panes[1] == 1)
+	local up = simul.wake(grouped, 1)
+	check("a wake keeps the group it woke with", up["1"].woke_group == "g" and up["1"].snooze_group == nil and up["1"].snooze_panes == nil)
+	check("a new state drops it", simul.track(up, { { pane = 1, state = "working" } }, 300)["1"].woke_group == nil)
+	local marks = simul.woke_mark({ old = 100, keep = 950, bad = "x" }, "g", 1000)
+	check("a group's wake mark lasts while its snoozes can still land", marks.g == 1000 and marks.keep == 950 and marks.old == nil and marks.bad == nil and simul.woke(marks, "g") and not simul.woke(marks, "h") and not simul.woke(nil, "g"))
 end
 
 -- track records when the state before this one began (`from_at`), keeps it
@@ -197,7 +208,7 @@ do
 	check(
 		"a finished turn comes back whole when its omp runs again in place",
 		one.at == 900 and one.from == "working" and one.from_at == 800 and one.looked == true and one.result == "done" and one.held == nil
-			and simul.needs_you(card(1, one)) and not simul.unseen(card(1, one))
+			and simul.needs_you(card(1, one))
 	)
 	check("a dismissed turn stays dismissed", back["2"].dismissed == true and back["2"].at == 900 and not simul.needs_you(card(2, back["2"])))
 	check("an idle agent that did not need you still does not", back["3"].at == 900 and not simul.needs_you(card(3, back["3"])))
@@ -211,15 +222,15 @@ do
 	check("an alert on an idle spell is kept on it", alerted["5"].alerted == true and alerted["5"].at == 900)
 	local relaunched = simul.track(simul.since(alerted), { { pane = 5, state = "idle", alert = false } }, 1100)
 	local five = relaunched["5"]
-	check("the turn stays in the queue and unseen after Tern clears its alerts", five.alerted == true and simul.needs_you(card(5, five)) and simul.unseen(card(5, five)))
+	check("the turn stays in the queue and unlooked after Tern clears its alerts", five.alerted == true and five.looked ~= true and simul.needs_you(card(5, five)))
 	local looked = simul.track(relaunched, { { pane = 5, state = "idle", focused = true } }, 1110)
-	check("once looked at it stays, as a finished turn does", simul.needs_you(card(5, looked["5"])) and not simul.unseen(card(5, looked["5"])))
+	check("once looked at it stays, as a finished turn does", looked["5"].looked == true and simul.needs_you(card(5, looked["5"])))
 	check("a new state ends it", simul.track(looked, { { pane = 5, state = "working" } }, 1120)["5"].alerted == nil)
 	local exit_alert = simul.track({ ["6"] = { state = "exited", at = 900, seen = 990 } }, { { pane = 6, state = "idle", alert = true } }, 1200)
 	local kept_exit = simul.track(exit_alert, { { pane = 6, state = "idle", alert = true } }, 1210)
 	check("Tern's alert for an omp's exit is kept on no spell", exit_alert["6"].alerted == nil and kept_exit["6"].alerted == nil)
 	local restarted = card(7, { state = "idle", at = 900, seen = 990, restarted = true, alerted = true })
-	check("a restart's spell counts only the turn it carries", not simul.finished(restarted) and not simul.unseen(restarted))
+	check("a restart's spell counts only the turn it carries", not simul.finished(restarted))
 
 	-- An alert during a spell that came back after an exit is the exit's: it
 	-- marks nothing, before or after the focus clears it, and a window that
@@ -387,11 +398,6 @@ do
 	check("a finished turn leaves the queue once the agent is prompted again", not simul.needs_you(agent(9, "working", 96, { from = "idle" })))
 	check("a finished turn leaves the queue once the agent exits", not simul.needs_you(list[11]))
 	check("an answered agent that went idle without working is not queued", not simul.needs_you(list[8]) and not simul.needs_you(list[7]))
-	check("an idle agent that was never working is not unseen", not simul.unseen(agent(7, "idle", 60)))
-	check("a focused agent is not unseen", not simul.unseen(agent(9, "idle", 95, { from = "working", focused = true })))
-	check("a looked-at finish is not unseen", not simul.unseen(agent(6, "idle", 80, { from = "working", looked = true })))
-	check("an alert on an idle agent is unseen", simul.unseen(agent(10, "idle", 40, { alert = true })))
-	check("a working agent is not unseen", not simul.unseen(agent(1, "working", 0, { from = "idle" })))
 	check("an agent the user is on is seen", simul.seen(agent(9, "idle", 95, { from = "working", focused = true })))
 	check("a finish looked at during its spell is seen", simul.seen(agent(6, "idle", 80, { from = "working", looked = true })))
 	check("a finish nobody has looked at is not seen", not simul.seen(agent(5, "idle", 90, { from = "working" })))
@@ -805,10 +811,9 @@ do
 	check("all windows reads a stored boolean only", simul.settings({ all_windows = true }).all_windows and not simul.settings({ all_windows = 1 }).all_windows)
 	check("the quiet carousel is off by default and toggles on and back", not d.quiet and simul.toggle(d, "quiet").quiet and not simul.toggle(simul.toggle(d, "quiet"), "quiet").quiet)
 	check("the quiet carousel reads a stored boolean only", simul.settings({ quiet = true }).quiet and not simul.settings({ quiet = "on" }).quiet)
-	check("the banner settings default to Simul's banner on and Tern's hidden; 0.172.0's banner_hide=false reads as show",
+	check("the banner settings default to Simul's banner on and Tern's hidden",
 		d.arrival_banner == true and d.tern_banners == "hide"
-			and simul.settings({ banner_hide = false }).tern_banners == "show" and simul.settings({ banner_hide = true }).tern_banners == "hide"
-			and simul.settings({ banner_hide = false, tern_banners = "fallback" }).tern_banners == "fallback"
+			and simul.settings({ tern_banners = "fallback" }).tern_banners == "fallback"
 			and simul.settings({ tern_banners = "loud" }).tern_banners == "hide"
 			and not simul.toggle(d, "arrival_banner").arrival_banner)
 	check("auto dismiss is off by default (reports stay), toggles on and back, and reads a stored boolean only",
@@ -1566,9 +1571,9 @@ do
 	local restarts = { ["1"] = { began = 100 }, ["2"] = { began = 100 }, ["3"] = { began = 100 }, ["4"] = { began = 10 }, ["5"] = { began = 100, done = 102 } }
 	local out, left, changed = simul.settle_restarts(since, restarts, 110, 60, 5)
 	local agent1 = agent(1, "idle", 105, { from = "working", restarted = out["1"].restarted })
-	check("the idle after a restart is neither finished nor unseen", out["1"].restarted == true and not simul.finished(agent1) and not simul.unseen(agent1) and not simul.needs_you(agent1))
+	check("the idle after a restart is not a finished turn", out["1"].restarted == true and not simul.finished(agent1) and not simul.needs_you(agent1))
 	local agent2 = agent(2, "idle", 90, { alert = true, restarted = out["2"].restarted })
-	check("Tern's alert for the old omp's exit is no finished turn either", out["2"].restarted == true and not simul.unseen(agent2) and not simul.finished(agent2))
+	check("Tern's alert for the old omp's exit is no finished turn either", out["2"].restarted == true and not simul.finished(agent2))
 	check("a new idle spell settles a restart; one still starting stays", left["1"] == nil and left["3"] ~= nil and out["3"].restarted == nil)
 	check("an idle-throughout restart stays until its grace after success ends", left["2"] ~= nil and left["5"] == nil and out["5"].restarted == true)
 	check("an old restart is dropped", left["4"] == nil and changed)
@@ -1598,11 +1603,11 @@ do
 	}, 103, 60, 5)
 	local kept = agent(1, "idle", 90, { from = "working", alert = true, looked = out["1"].looked, restarted = out["1"].restarted, turn = out["1"].turn })
 	check("an idle-throughout restart keeps the finished turn in the queue", simul.finished(kept) and simul.needs_you(kept))
-	check("a seen turn gets no badge back from Tern's alert for the old omp's exit", not simul.unseen(kept))
+	check("a seen turn stays seen despite Tern's alert for the old omp's exit", simul.seen(kept))
 	local moved = agent(2, "idle", 105, { restarted = out["2"].restarted, turn = out["2"].turn })
-	check("the new pane of an own-program restart keeps the turn", simul.needs_you(moved) and simul.unseen(moved))
+	check("the new pane of an own-program restart keeps the turn", simul.needs_you(moved) and not simul.seen(moved))
 	local unseen = agent(3, "idle", 90, { from = "working", restarted = out["3"].restarted, turn = out["3"].turn })
-	check("an unseen turn stays unseen through its restart", simul.unseen(unseen))
+	check("an unseen turn stays unseen through its restart", not simul.seen(unseen))
 	local reread = simul.since(out)
 	check("the passed-on turn survives tern.kv and the next poll", reread["1"].turn == true and simul.track(reread, { { pane = 1, state = "idle" } }, 200)["1"].turn == true)
 	check("the turn ends with the spell", simul.track(reread, { { pane = 1, state = "working" } }, 200)["1"].turn == nil)
@@ -1623,7 +1628,7 @@ do
 	check("the moved spell keeps its start, the state before it and its result", moved.at == 90 and moved.from == "working" and moved.from_at == 50 and moved.result == "done")
 	check("the old pane's spell stays for a poll that still lists it", out["1"] ~= nil)
 	local card = agent(11, "idle", moved.at, { from = moved.from, looked = moved.looked, restarted = moved.restarted, turn = moved.turn })
-	check("the finished turn stays in the queue as a restart's idle", moved.restarted == true and simul.needs_you(card) and not simul.unseen(card))
+	check("the finished turn stays in the queue as a restart's idle", moved.restarted == true and simul.needs_you(card) and simul.seen(card))
 	local dismissed = (simul.move_spell(since, 2, 11, { began = 100 }, 105) :: simul.Since)["11"]
 	check("a dismissed card stays dismissed", dismissed.dismissed == true and dismissed.turn == nil)
 	local held = (simul.move_spell(since, 3, 11, nil, 105) :: simul.Since)["11"]

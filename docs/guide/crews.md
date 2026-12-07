@@ -1,19 +1,27 @@
 # Crews
 
-*Needs omp.*
+With omp, a crew shares one card in the [Agents view](agents-view.md).
+An agent that another agent spawns is its child. A child that reports to
+its parent is a worker, and a parent with at least one worker is a lead.
+Each card groups live agents in the current view through an unbroken
+reporting chain.
 
-A crew shares one card in the [Agents view](agents-view.md). A child is
-an agent that another agent spawned. The agent that opened it is its
-parent. A child that reports to its parent is a worker. A parent with
-at least one worker is a lead. The lead of the crew reports to you.
+Simul matches a parent by its omp session. A parent that resumes in
+another pane is still the parent, but a different session in the same pane
+does not take its place. Messages and waits can change lanes, but do not
+change who belongs to the crew.
+
+Sphere filters can split a crew by hiding an agent in its reporting chain.
+If a parent leaves the list, its child can head a crew with its own workers.
 
 ## Read a crew card
 
-Select a tab to read that agent's turn. The lead's tab comes first.
-Workers who need you come next.
+The lead's tab comes first, then workers who need you in queue order,
+then the other workers in pane order. Workers who need you but have no
+queue position come after those with one. Ties follow pane order.
 
-A dot shows the agent's lane. An icon shows why it needs you.
-A ring marks an agent waiting for a busy agent.
+A dot shows the lane, except that an agent that needs you shows an icon
+for its reason. A ring marks a wait for a busy agent.
 
 A worker sends task questions to its parent. It reports a failure after
 any retries, and only for a turn its parent started. You see the failure
@@ -25,26 +33,26 @@ To find a worker, see [Find and resume sessions](find-sessions.md).
 
 ## Read the Working count
 
-The count can include agents in the Working lane whose crew card
-appears in Needs you.
+The crew card's lane depends on the lead and all the workers:
+
+- **Needs you** if any of them needs you.
+- **Working** if at least one is working and none needs you.
+- **Idle** otherwise.
+
+The Working count can include agents in the Working lane whose crew card
+appears in **Needs you**.
 
 - In the desktop lane header, `+2 in crews` counts two such agents.
 - On the phone, `1+2` means one Working card plus two such agents.
 
 ## Leave or join a crew
 
-To list a worker separately:
+In the worker's [header menu](../reference/menus.md),
+**Leave crew (reports to you)** lists the worker separately and makes it
+report to you.
+Leaving cancels the open messages its parent sent to it. Later messages
+still go through.
 
-1. Select the worker's tab.
-2. Open the worker's card menu:
-    - On desktop, right-click the worker's header.
-    - On the phone, touch and hold the worker's header.
-3. Choose **Leave crew (reports to you)**.
-
-The worker now reports to you. Leaving cancels the open messages its
-parent sent to it. Later messages still go through.
-
-Choose **Join parent's crew** to make a child report to its parent.
-This also works for a child that has always reported to you. Joining
-does not restore cancelled messages. If a parent closes, its worker
-can appear on a separate card.
+**Join parent's crew** makes a child report to its parent, even if it has
+always reported to you. Joining does not restore cancelled messages. If a
+parent closes, its worker can appear on a separate card.

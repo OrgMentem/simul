@@ -53,6 +53,102 @@ check("a compacted card is cold, so a snoozed one wakes", #Snooze.to_wake({ sett
 	{ pane = 2, lane = "idle", dismissed = true, snoozed = true, since = 1, cache = { tone = "cold", ttl = 3600, undo_until = 4600 } },
 } } } :: any, {}) == 1)
 
+-- A crew snooze takes every member that needs you, warmest first; a crew
+-- whose members that need you are all cold is not snoozed.
+local function crew_list(members: { any }): any
+	local panes, needs = {}, {}
+	for _, m in members do
+		table.insert(panes, m.pane)
+		m.crew = 10
+		if (m.own_lane or m.lane) == "needs" then table.insert(needs, m.pane) end
+	end
+	local lane = if #needs > 0 then "needs" else "idle"
+	members[1].own_lane, members[1].lane = members[1].lane, lane
+	return { agents = members, crews = { { root = 10, members = panes, edges = {}, lane = lane, needs = needs } } }
+end
+local hot = { tone = "warm", deadline = now + 1800, ttl = 3600 }
+local half = { tone = "warm", deadline = now + 900, ttl = 3600 }
+local gone = { tone = "cold", deadline = now - 10, ttl = 3600 }
+local mixed = crew_list({
+	{ pane = 10, lane = "idle", cache = hot },
+	{ pane = 11, lane = "needs", cache = gone },
+	{ pane = 12, lane = "needs", cache = half },
+})
+local picked = Snooze.targets(mixed, mixed.agents[1], now)
+check("a crew snooze takes the members that need you, warmest first", #picked == 2 and picked[1].pane == 12 and picked[2].pane == 11)
+check("a crew card is snoozed from any member", Snooze.can(mixed.agents[2], now, mixed) and not Snooze.can(mixed.agents[2], now))
+local all_cold = crew_list({ { pane = 10, lane = "idle", cache = hot }, { pane = 11, lane = "needs", cache = gone } })
+check("a crew that needs you only from cold members is not snoozed", not Snooze.can(all_cold.agents[1], now, all_cold))
+
+-- A crew's snoozed members wake together, when a warm one is due or none
+-- is warm; a cold one alone does not wake them.
+local function slept(cache_b: any, cache_c: any): any
+	return crew_list({
+		{ pane = 10, lane = "idle", cache = hot },
+		{ pane = 11, lane = "idle", dismissed = true, snoozed = true, since = 1, cache = cache_b },
+		{ pane = 12, lane = "idle", dismissed = true, snoozed = true, since = 1, cache = cache_c },
+	})
+end
+local wctx = { settings = { snooze_alert = "5" }, now = now } :: any
+wctx.list = slept(gone, half)
+check("a cold member does not wake a crew while another is warm", #Snooze.to_wake(wctx, {}) == 0)
+wctx.list = slept(gone, { tone = "warm", deadline = now + 200, ttl = 3600 })
+check("a warm member at its wake time wakes the whole crew", #Snooze.to_wake(wctx, {}) == 2)
+wctx.list = slept(gone, gone)
+check("a crew with no warm member left wakes", #Snooze.to_wake(wctx, {}) == 2)
+check("a woken spell is not woken twice", #Snooze.to_wake(wctx, { [11] = 1, [12] = 1 }) == 0)
+local landing = crew_list({
+	{ pane = 10, lane = "idle", cache = hot, since = now - 600 },
+	{ pane = 11, lane = "idle", dismissed = true, snoozed = true, snoozed_at = now, since = 1, cache = gone, snooze_group = "g", snooze_panes = { 11, 12 } },
+	{ pane = 12, lane = "needs", cache = half, since = now - 100 },
+})
+wctx.list = landing
+check("a cold member's snooze that lands before a warm one's wakes nothing", #Snooze.to_wake(wctx, {}) == 0)
+wctx.now = now + 599
+check("however long the warm member's snooze takes to land", #Snooze.to_wake(wctx, {}) == 0)
+wctx.now = now + 600
+check("a snooze that never lands holds the crew up only until its action expires", #Snooze.to_wake(wctx, {}) == 1)
+wctx.now = now
+landing.agents[2].snooze_panes = { 11 }
+check("a member outside the snooze group (one Focus hid) holds nothing up", #Snooze.to_wake(wctx, {}) == 1)
+landing.agents[2].snooze_panes = { 11, 12 }
+check("a crew's tab offers Snooze while the crew needs you", Snooze.can(landing.agents[1], now, landing))
+landing.agents[3].lane, landing.crews[1].lane = "working", "working"
+check("a crew with only cold members snoozed wakes once nobody still needs you", #Snooze.to_wake(wctx, {}) == 1)
+landing.agents[3].lane, landing.agents[3].since = "needs", now + 5
+check("a need that began after the snooze wakes the crew whole", #Snooze.to_wake(wctx, {}) == 1)
+local woke = slept(gone, hot)
+woke.agents[3].dismissed, woke.agents[3].snoozed, woke.agents[3].lane, woke.agents[3].since = false, nil, "needs", 1
+woke.agents[2].snooze_group, woke.agents[2].snoozed_at, woke.agents[3].woke_group = "g", now, "g"
+wctx.list = woke
+check("a member whose group woke before it (a due member, a wake by hand) wakes too", #Snooze.to_wake(wctx, {}) == 1)
+local split = slept(hot, hot)
+split.agents[2].snooze_group, split.agents[2].snoozed_at = "a", now
+split.agents[3].snooze_group, split.agents[3].snoozed_at = "b", now
+table.insert(split.agents, { pane = 13, crew = 10, lane = "needs", since = 1, woke_group = "a" })
+table.insert(split.crews[1].members, 13)
+wctx.list = split
+local up = Snooze.to_wake(wctx, {})
+check("a member's wake wakes only its own snooze group", #up == 1 and up[1] == 11)
+local keep = { ["10/b"] = true, ["10/zz"] = true }
+check("a group whose wake began keeps waking; a finished one is dropped", #Snooze.to_wake(wctx, {}, keep) == 2 and keep["10/zz"] == nil)
+split.agents[4].woke_group = nil
+local marked = Snooze.to_wake(wctx, {}, nil, { b = now })
+check("a shared wake mark wakes its group after the member that woke began a new spell", #marked == 1 and marked[1] == 12)
+local waking = { ["10/"] = true, ["99/"] = true }
+wctx.list = slept(gone, half)
+check("a crew whose wake began keeps waking", #Snooze.to_wake(wctx, {}, waking) == 2 and waking["99/"] == nil)
+local riding = slept({ tone = "warm", deadline = now + 100, ttl = 3600 }, hot)
+riding.agents[2].snoozed_at, riding.agents[3].snoozed_at = now - 5, now - 5
+wctx.list = riding
+check("a member snoozed past its wake time does not wake the crew", #Snooze.to_wake(wctx, {}) == 0)
+local four = slept({ tone = "warm", deadline = now + 240, ttl = 3600 }, hot)
+four.agents[2].snoozed_at, four.agents[3].snoozed_at = now, now
+wctx.list = four
+check("a member warm at its snooze wakes the crew under a longer alert set later", #Snooze.to_wake(wctx, {}) == 2)
+local both = slept(hot, half)
+check("a snoozed crew's idle face is the member that goes cold first", Model.idle_face(both, both.agents[1], now).pane == 12)
+
 -- The cold return while the full context is still cached.
 local model = { name = "Opus", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } }
 local summary = { id = "c1", method = "remote", reason = "idle", at = 1000, before = 369000, after = 37000, goals = {}, cover = 0.22, user_since = 0, undo = "ok" }

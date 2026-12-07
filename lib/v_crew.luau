@@ -149,7 +149,15 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local kids = {}
 	-- Its top edge, by the rule of every card (Card.top_edge), drawn for the
 	-- member it stands for (Model.face): its most urgent, else the root.
+	-- A snoozed crew's line is the member that wakes it first (Model.idle_face).
 	local face = Model.face(ctx.list, root)
+	local sleeper: C.Agent? = nil
+	if crew.lane == "idle" then
+		local first = Model.idle_face(ctx.list, root, ctx.now)
+		if first.snoozed then
+			sleeper, face = first, first
+		end
+	end
 	local cache: any?, edge: string
 	if face.pane ~= root.pane then
 		cache, edge = Card.cache_edge(face, ctx.now, root.pane)
@@ -177,8 +185,8 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		if line ~= nil then table.insert(head, line) end
 	end
 	if cache ~= nil then
-		-- A snoozed lead's wake point, as on its own card (lib/snooze.luau).
-		if place.lane and root.snoozed and root.lane == "idle" then require("./snooze").tick(ctx, root, cache) end
+		-- A snoozed crew's wake point, as on a card of its own (lib/snooze.luau).
+		if place.lane and sleeper ~= nil then require("./snooze").tick(ctx, sleeper, cache) end
 		table.insert(kids, cache)
 	end
 	local main = U.el("button", { key = "main", class = "ar-card-main ar-crew-head", actions = { click = "head=" .. root.pane } }, head)
@@ -256,7 +264,10 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	if open and picked ~= nil and (picked.dialog ~= nil or picked.reason ~= nil and picked.reason.kind == "dialog") then
 		class ..= " is-dialog"
 	end
-	return Card.finish(ctx, root, kids, class, place, picked or root, main, heading)
+	-- An open snoozed crew's wake row sets the wake time of all its snoozed
+	-- members (roster `snooze-alert`).
+	local wake = if place.lane and open and sleeper ~= nil then require("./snooze").row(ctx, sleeper) else nil
+	return Card.finish(ctx, root, kids, class, place, picked or root, main, heading, wake)
 end
 
 -- The crew header's right end: a mark per worker (U.lane_mark: its lane's
@@ -324,18 +335,15 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [n
 	return U.div("ar-crew-preview", { U.text("ar-crew-ask", (names[root.pane] or Crew.short(root)) .. ": " .. text, "ask") }, "preview")
 end
 
--- The live agent a worker reports to (its parent's omp session in a live
--- pane), or nil: a resumed parent can leave an exited copy of its session.
+-- The live agent a worker reports to (its parent's omp session, or one that
+-- continues it, in a live pane: Contracts.stands_for), or nil: a resumed
+-- parent can leave an exited copy of its session.
 function Crew.parent(list: C.List?, agent: C.Agent): C.Agent?
 	local lineage = agent.lineage
 	if list == nil or lineage == nil then return nil end
-	for _, other in list.agents do
-		if other.omp_session == lineage.parent_session and other.pane ~= agent.pane
-			and other.state ~= "exited" and other.state ~= "parked" then
-			return other
-		end
-	end
-	return nil
+	return C.stands_for(list.agents, lineage.parent_session, function(other)
+		return other.pane ~= agent.pane and other.state ~= "exited" and other.state ~= "parked"
+	end)
 end
 
 -- A loose worker's ways out, under the tabs while its tab is picked: close

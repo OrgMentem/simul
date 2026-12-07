@@ -6,6 +6,7 @@ local WModel = require("../lib/wmodel")
 local Reasons = require("../lib/reasons")
 local simul = require("../lib/simul")
 local Primary = require("../lib/primary")
+local Transcript = require("../lib/transcript")
 local T = require("./helpers/check")
 local check = T.check
 local function agent(pane, state, started, name, hands, reason)
@@ -60,6 +61,23 @@ local function step(agents, ledger, now)
 	for i, row in queued do row.agent.queue = i end
 	L.project(list, edges)
 	return saved, placed, list
+end
+
+-- A live shell hand in the transcript can link a turn when no feed is available.
+do
+	local sender = Transcript.parse(1, {
+		{ type = "message", timestamp = "2026-10-29T12:00:00.000Z", message = { role = "user", content = "Start review" } },
+		{ type = "message", timestamp = "2026-10-29T12:00:10.000Z", message = { role = "assistant", stopReason = "toolUse",
+			content = { { type = "toolCall", name = "bash", id = "send", arguments = { command = "tern run 2 '[ROOT session] Review this'" } } } } },
+	}, nil, 1793275220)
+	local receiver = Transcript.parse(2, {
+		{ type = "message", timestamp = "2026-10-29T12:00:11.000Z", message = { role = "user", content = "[ROOT session] Review this" } },
+	}, nil, 1793275220)
+	local agents = { agent(1, "working", sender.turn_started, "ROOT", sender.handoffs), agent(2, "idle", receiver.turn_started, "WORKER", nil, "done") }
+	agents[2].prompt_from = receiver.prompt_from
+	local saved, placed = step(agents, nil, (receiver.turn_started or 0) + 1)
+	check("a transcript shell hand links the finished receiver to its working sender", #L.read(saved) == 1
+		and placed[2].lane == "working" and placed[2].under == 1)
 end
 
 -- Message alone is not an await. No prefix is required for a taken message.
@@ -347,7 +365,7 @@ do
 	check("the crew waits in working, not needs you", #list.crews == 1 and list.crews[1].lane == "working")
 end
 
--- Old senders still use title/time matching beside envelope-aware senders.
+-- Shell senders use title and time matching beside envelope-aware senders.
 do
 	local agents = {
 		agent(1, "idle", 10, "OLD", { { to = 2, at = 20 } }, "awaits"),
@@ -358,9 +376,9 @@ do
 	agents[2].prompt_from = "OLD"
 	agents[4].prompt_from, agents[4].prompt_env = "OLD", envelope("mixed", 3, false)
 	local saved, placed, list = step(agents, nil, 101)
-	check("old and new messages coexist in one ledger", #L.read(saved) == 2)
-	check("legacy matching remains intact beside exact matching", agents[2].prompt_sender == 1 and agents[4].prompt_sender == 3)
-	check("only the legacy sender inherits the judge's wait", placed[1].lane == "working" and placed[3].lane == "needs")
+	check("shell and envelope-based messages coexist in one ledger", #L.read(saved) == 2)
+	check("shell matching remains intact beside exact matching", agents[2].prompt_sender == 1 and agents[4].prompt_sender == 3)
+	check("only the shell sender inherits the judge's wait", placed[1].lane == "working" and placed[3].lane == "needs")
 end
 
 -- A receiver's envelope can resolve a request before its reply tool facts arrive.
@@ -402,18 +420,6 @@ do
 	notes[4].state, notes[4].lane = "idle", "needs"
 	local _, later = step(notes, kept, 200)
 	check("a one-way steer is taken, never 'not taken' once its receiver idles", later[3].lane == "needs" and later[3].kind == nil)
-	-- An older reader (a rollback) saved a steer's envelope as the turn's
-	-- provenance: once a steer-aware feed lists it as a steer, it is not
-	-- restored, so the steering agent taking the reply does not hide your turn.
-	local rolled = {
-		[20] = agent(20, "idle", 10, "MINE", { { to = 30, at = 14, id = "r", expects_reply = false, reply_to = "a" } }, "done"),
-		[30] = agent(30, "idle", 15, "ASKER"),
-	}
-	rolled[20].steers = { envelope("a", 30, true), envelope("fyi", 40, false) }
-	rolled[30].prompt_env = envelope("r", 20, false, "a")
-	local old_ledger = { schema = 1, panes = {}, turns = { ["20"] = { started = 10, env = envelope("a", 30, true), from = 30, cut = 5 } } }
-	local _, back = step(rolled, old_ledger, 100)
-	check("a steer an older reader saved as the turn's sender is not restored", rolled[20].prompt_sender == nil and back[20].lane == "needs")
 end
 
 -- The host persists closures and exact provenance through missing-fact reloads.
@@ -693,7 +699,7 @@ do
 		and placed[1].lane == "needs" and placed[1].under == nil and placed[2].lane == "working" and placed[2].under == nil)
 	local handed = classified({ { to = 2, at = 20 } }, "awaits")
 	local _, waiting, crewed = step(handed, nil, 30)
-	check("a classified wait still stands for an older message without an id", waiting[1].lane == "working" and waiting[1].under == 2)
+	check("a classified wait still stands for a shell message without an id", waiting[1].lane == "working" and waiting[1].under == 2)
 	local reported = classified({ { to = 2, at = 20 } }, "done")
 	local _, quiet = step(reported, nil, 30)
 	check("a classified report with a message does not wait", quiet[1].lane == "needs" and quiet[1].under == nil)

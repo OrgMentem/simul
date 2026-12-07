@@ -85,6 +85,7 @@ local Past = require("./past")
 local Search = require("./search")
 local Spheres = require("./spheres")
 local SphereView = require("./v_spheres_edit")
+local ReturnKey = require("./return_key")
 
 local Projects = {}
 Projects.GROUP_BY_SPHERE = true
@@ -92,14 +93,16 @@ Projects.GROUP_BY_SPHERE = true
 local UNKNOWN = "Unknown project"
 
 
-type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number, group: string? }
+type Box = { index: number, ord: number, project: Model.Project, rows: { C.Agent }, col: number, group: string?, folded: boolean? }
 type Group = { name: string, boxes: { Box }, other: { C.ClosedSession }? }
 
 -- Reuse the poll's spheres file from the roster cache when it is available.
 local spheres_file_text: string? = nil
 local spheres_file: Spheres.SpheresFile? = nil
-export type SphereCtx = { list: C.List?, focus_spheres_file: any?, focus_folders: { [string]: { string } }? }
+export type SphereCtx = { list: C.List?, focus_spheres_file: any?, focus_folders: { [string]: { string } }?,
+	project_spheres: C.ProjectSpheres? }
 local function group_spheres_file(ctx: SphereCtx): Spheres.SpheresFile
+	if ctx.project_spheres ~= nil then return ctx.project_spheres.reg end
 	if ctx.focus_spheres_file ~= nil then return ctx.focus_spheres_file end
 	local text = if ctx.list ~= nil then ctx.list.focus_spheres_file else nil
 	if spheres_file == nil or spheres_file_text ~= text then
@@ -125,6 +128,17 @@ local function folder_spheres(ctx: SphereCtx): { [string]: { string } }?
 end
 
 local function project_group(ctx: SphereCtx, reg: Spheres.SpheresFile, project: Model.Project): string
+	local local_view, cwd = ctx.project_spheres, project.cwd
+	if local_view ~= nil and cwd ~= nil then
+		for _, agent in project.agents do
+			if (agent.home or agent.cwd) == cwd then
+				local names = if agent.sphere_local then local_view.agents[agent.pane] else agent.spheres
+				return known_group(reg, if names ~= nil then names[1] else nil)
+			end
+		end
+		local names = local_view.folders[cwd]
+		return known_group(reg, if names ~= nil then names[1] else nil)
+	end
 	return known_group(reg, Model.project_sphere(project, folder_spheres(ctx)))
 end
 
@@ -652,6 +666,28 @@ local function matched_rows(ctx: C.ViewCtx, project: Model.Project): { C.Agent }
 	return if ctx.matched_projects ~= nil then ctx.matched_projects[project.name] else project.agents
 end
 
+-- Found cards (a project with no agent yet, lib/repo_projects.luau) fold:
+-- all of Other's behind its count, and a sphere's past the first
+-- FOUND_SHOWN behind "N more found". A search shows them all. Layout marks
+-- them `folded` before it gives columns, so the grid and the key order
+-- (`order`) both leave them out.
+local FOUND_SHOWN = 6
+local function fold_found(ctx: C.ViewCtx, boxes: { Box })
+	local q = Search.active(ctx.ui)
+	local open = (ctx.ui :: any).sph_found_open or {}
+	local seen: { [string]: number } = {}
+	for _, box in boxes do
+		local group = box.group
+		if q or not box.project.repo or group == nil then continue end
+		seen[group] = (seen[group] or 0) + 1
+		if group == "" then
+			if (ctx.ui :: any).sph_repos_grid ~= true then box.folded = true end
+		elseif seen[group] > FOUND_SHOWN and not open[group] then
+			box.folded = true
+		end
+	end
+end
+
 -- Project lines follow the lane order of the agents view. `sorted`: apply
 -- the view menu's sort in cards by layer too (their Project order).
 local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
@@ -724,6 +760,7 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 				table.insert(boxes, box)
 			end
 		end
+		fold_found(ctx, boxes)
 	end
 	-- Layer cards only use project order, not the project cards' positions.
 	if layer_pivot then return boxes, {} end
@@ -733,6 +770,7 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 	local previous: string? = nil
 	local ord = 0
 	for _, box in boxes do
+		if box.folded then continue end
 		if box.group ~= previous then
 			previous = box.group
 			ord = 0
@@ -940,7 +978,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	local node = Card.head_row({
 		key = "a" .. tostring(agent.pane),
 		class = class,
-		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "line"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, agent)) },
+		actions = { click = "card=" .. tostring(agent.pane), menu = Menus.agent(agent, "projects", ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "line"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, agent), ctx.list) },
 	}, U.text("ar-ptitle", agent.title), agent.window, { lamp }, trail, "button")
 	return if ctx.ui.search_open then U.keep_tap(node, "card=" .. agent.pane) else node
 end
@@ -1032,8 +1070,10 @@ end
 -- A project card: the band of a card header over its lines. Its class
 -- names its colour (`is-c<n>`, for the mark's tile); a folded card is its
 -- header alone (`is-folded`).
-local function box_node(box: Box, ctx: C.ViewCtx): any
+local function box_node_drawn(box: Box, ctx: C.ViewCtx): any
 	local project = box.project
+	local Slow = require("./slow_render")
+	local t0 = Slow.clock()
 	local class = "ar-pbox" .. LayerCards.order_class(box.ord)
 	if project.name == "" then
 		class ..= " is-unknown"
@@ -1042,11 +1082,16 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	end
 	local facts = facts_of(box, ctx)
 	local menu = Menus.project(facts, Menus.place(ctx.ui, "header"))
+	local t1 = Slow.clock()
+	Slow.tally("card facts+menu", t1 - t0)
 	local primary = Page.primary(ctx, project)
 	local new_here = if primary ~= nil then "new-here=" .. primary else nil
 	local new_head, new_row = new_agent_slots(ctx)
 	local summary, details = header_facts(project, ctx)
+	local t2 = Slow.clock()
+	Slow.tally("card header facts", t2 - t1)
 	local children: { any } = { header(box, ctx, menu, if new_head then new_here else nil, summary, agent_dots(ctx)) }
+	Slow.tally("card header", Slow.clock() - t2)
 	if details ~= nil then table.insert(children, details) end
 	if ctx.copied ~= nil and ctx.copied["p" .. tostring(box.index)] ~= nil then
 		table.insert(children, U.copied_mark(ctx.copied["p" .. tostring(box.index)]))
@@ -1114,6 +1159,15 @@ local function box_node(box: Box, ctx: C.ViewCtx): any
 	return U.el("div", { class = class .. (if bare then " is-bare" else ""), key = "p" .. tostring(box.index) }, project_parts(children, menu))
 end
 
+-- A card, timed for the slow-render line (lib/slow_render.luau).
+local function box_node(box: Box, ctx: C.ViewCtx): any
+	local Slow = require("./slow_render")
+	local t0 = Slow.clock()
+	local node = box_node_drawn(box, ctx)
+	Slow.item(box.project.name, Slow.clock() - t0)
+	return node
+end
+
 -- Find's closed sessions in folders with no project card (0.134.0): one card,
 -- a line per session (its title, folder and age) that resumes it, as a
 -- project card's last line does. At most SHOWN lines; the rest are a count.
@@ -1166,12 +1220,12 @@ end
 -- Normal cards and Edit spheres share the grid header.
 local function project_head(ctx: C.ViewCtx, spheres: any?): any
 	local head = require("./project_sort").grid_head(ctx) or U.div("ar-grid-sort", {}, "grid-sort")
-	table.insert(head.c, 1, SphereView.toggle(ctx, spheres))
+	table.insert(head.c, 1, require("./spheres_roster").toggle(ctx, spheres))
 	return head
 end
 
 local function project_view(ctx: C.ViewCtx, class: string, children: { any }): any
-	if ctx.list ~= nil then table.insert(children, 1, project_head(ctx)) end
+	if ctx.list ~= nil or (ctx.ui :: any).spheres_status ~= nil then table.insert(children, 1, project_head(ctx)) end
 	return U.keep_scroll(class, children, "projects", ctx.ui.search_open == true)
 end
 
@@ -1179,25 +1233,30 @@ end
 -- `main.app.body`.
 local function grouped_render(ctx: C.ViewCtx, groups: { Group }): any
 	local children: { any } = {}
+	local q = Search.active(ctx.ui)
 	for _, group in groups do
-		local shown, repos = group.boxes, 0
-		local q = Search.active(ctx.ui)
-		local expanded = q or (ctx.ui :: any).sph_repos_grid == true
-		if group.name == "" then
-			if not expanded then shown = {} end
-			for _, box in group.boxes do
-				if box.project.repo then repos += 1 end
-				if not expanded and not box.project.repo then table.insert(shown, box) end
-			end
+		local shown, found, hidden = {}, 0, 0
+		for _, box in group.boxes do
+			if box.project.repo then found += 1 end
+			if box.folded then hidden += 1 else table.insert(shown, box) end
 		end
 		local body = if #shown > 0 then project_grid(shown, ctx, nil, nil) else {}
-		if repos > 0 and not q then
-			local label = U.plural(repos, "repository", "repositories")
+		if group.name == "" and found > 0 and not q then
+			local expanded = (ctx.ui :: any).sph_repos_grid == true
+			local label = U.plural(found, "repository", "repositories")
 			table.insert(body, U.el("button", {
 				key = "repos-toggle", class = "sph-repos", actions = { click = "sph:repos-grid" },
 				title = (if expanded then "Fold " else "Show ") .. label,
 				attrs = { ["aria-expanded"] = tostring(expanded) },
 			}, { U.icon("branch"), U.text("", label, "t"), U.icon(if expanded then "chev" else "chev-r") }))
+		elseif group.name ~= "" and found > FOUND_SHOWN and not q then
+			local expanded = hidden == 0
+			local label = if expanded then "Fewer found" else hidden .. " more found"
+			table.insert(body, U.el("button", {
+				key = "found-toggle", class = "sph-repos", actions = { click = "sph:found-grid=" .. group.name },
+				title = (if expanded then "Fold the cards found in " else "Show every card found in ") .. group.name,
+				attrs = { ["aria-expanded"] = tostring(expanded) },
+			}, { U.icon("search"), U.text("", label, "t"), U.icon(if expanded then "chev" else "chev-r") }))
 		end
 		if group.other ~= nil then table.insert(body, other_card(group.other, ctx)) end
 		table.insert(children, U.div("ar-pgroup", {
@@ -1238,7 +1297,7 @@ type LayerMemo = {
 	runs_rev: number,
 	expansion_rev: number,
 	grouped: boolean,
-	columns: number,
+	fit: string,
 	band: number,
 	recent_s: number,
 	order: { LayerCards.Entry },
@@ -1258,6 +1317,31 @@ local function copy_choice(value: any): any
 	return out
 end
 
+-- Cards by layer: the Mac's column count and the pane's size for their
+-- placement (LayerCards.Fit). The count follows the Mac's size, as the pane
+-- classes do (Contracts.desk, pane_class): three, or two in a pane of 1100
+-- px or less, where layers.css keeps them as columns. A phone in landscape
+-- that holds the pane while the Mac has three gets two of its own; a phone
+-- held upright (640 px or less) dissolves the columns into one.
+-- Cells: 8.1 px on the Mac (Contracts PANE_STEPS), about 8.7 px on an
+-- iPhone (a landscape pane of 85 columns is about 737 px). 20 px of the
+-- scroller's padding and 10 px between columns.
+local MAC_CELL, PHONE_CELL = 8.1, 8.7
+local function layer_fit(ctx: C.ViewCtx): (number, LayerCards.Fit)
+	local desk = C.desk(ctx.ui)
+	local wide = string.find(C.pane_class(desk), "pw-1100", 1, true) == nil
+	local columns = if wide then Projects.COLUMNS else LayerCards.NARROW_COLUMNS
+	local width = if desk ~= nil then (desk * MAC_CELL - 20 - 10 * (columns - 1)) / columns else nil
+	local cols = ctx.ui.settings_cols
+	local phone = if wide and cols ~= nil and ReturnKey.key_touch(ctx.ui) and not C.narrow(cols)
+		then (cols * PHONE_CELL - 30) / LayerCards.NARROW_COLUMNS else nil
+	return columns, { width = width, phone = phone }
+end
+
+local function fit_key(columns: number, fit: LayerCards.Fit): string
+	return string.format("%d/%s/%s", columns, tostring(fit.width), tostring(fit.phone))
+end
+
 local function remember_order(ctx: C.ViewCtx, list: C.List, order: { LayerCards.Entry })
 	if ctx.projects_projection_rev == nil then return end
 	local view = {}
@@ -1269,7 +1353,7 @@ local function remember_order(ctx: C.ViewCtx, list: C.List, order: { LayerCards.
 		full_layers = ctx.projects_full_layers,
 		view = view, pins = copy_choice(ctx.settings.pins), budget = C.budget(ctx.settings),
 		layers_rev = Layers.rev(), runs_rev = runs_rev, expansion_rev = Shapes.expansion_rev(ctx.ui),
-		grouped = Projects.GROUP_BY_SPHERE, columns = Projects.COLUMNS, band = LayerCards.BAND, recent_s = Layers.RECENT_S,
+		grouped = Projects.GROUP_BY_SPHERE, fit = fit_key(layer_fit(ctx)), band = LayerCards.BAND, recent_s = Layers.RECENT_S,
 		order = order,
 	}
 end
@@ -1281,7 +1365,7 @@ local function same_order_inputs(ctx: C.ViewCtx, list: C.List, memo: LayerMemo):
 		or memo.full_layers ~= ctx.projects_full_layers
 		or memo.past_rev ~= Past.rev() or memo.archive_rev ~= Archive.revision()
 		or memo.layers_rev ~= Layers.rev() or memo.runs_rev ~= runs_rev or memo.expansion_rev ~= Shapes.expansion_rev(ctx.ui)
-		or memo.grouped ~= Projects.GROUP_BY_SPHERE or memo.columns ~= Projects.COLUMNS or memo.band ~= LayerCards.BAND
+		or memo.grouped ~= Projects.GROUP_BY_SPHERE or memo.fit ~= fit_key(layer_fit(ctx)) or memo.band ~= LayerCards.BAND
 		or memo.recent_s ~= Layers.RECENT_S or memo.budget ~= C.budget(ctx.settings)
 		or not Kv.equal(memo.pins, ctx.settings.pins) then return false end
 	for _, key in VIEW_FIELDS do
@@ -1295,7 +1379,7 @@ local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.
 	local list = ctx.list
 	if list == nil then
 		if drawn then LayerCards.clear(ctx.ui_root or ctx.ui) end
-		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true), NO_LAYER_STOPS
+		return project_view(ctx, "ar-projects", { empty_state(list) }), NO_LAYER_STOPS
 	end
 	local rows: { LayerCards.Row } = {}
 	local shown: { [string]: boolean } = {}
@@ -1326,14 +1410,17 @@ local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.
 			table.insert(rows, { cwd = cwd, name = box.project.name, page = "page-open=" .. box.project.name, group = group, sorted = if sorted ~= nil then sorted[box.project.name] else nil })
 		end
 	end
-	local children, order = LayerCards.render(ctx, cols, rows, Projects.COLUMNS, bit_nodes, drawn)
+	local columns, fit = layer_fit(ctx)
+	local children, order = LayerCards.render(ctx, cols, rows, columns, bit_nodes, drawn, fit)
 	remember_order(ctx, list, order)
 	if not drawn then return nil, order end
 	if children == nil then
 		local text = if #cols == 0 then "No layer is on" elseif #boxes == 0 and Search.active(ctx.ui) then "No matching projects" else "No layer has facts about these projects"
-		return U.keep_scroll("ar-projects is-layers", { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }, "projects", ctx.ui.search_open == true), order
+		children = { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }
 	end
-	return U.keep_scroll("ar-projects is-layers", children, "projects", ctx.ui.search_open == true), order
+	if (ctx.ui :: any).spheres_status ~= nil then table.insert(children, 1, project_head(ctx)) end
+	local class = "ar-projects is-layers" .. (if columns == LayerCards.NARROW_COLUMNS then " is-l2" else "")
+	return U.keep_scroll(class, children, "projects", ctx.ui.search_open == true), order
 end
 
 function Projects.render(ctx: C.ViewCtx): any
@@ -1353,9 +1440,13 @@ function Projects.render(ctx: C.ViewCtx): any
 		return body
 	end
 	local list = ctx.list
+	local Slow = require("./slow_render")
+	Slow.mark("projects start")
 	local boxes, heights = layout(ctx)
+	Slow.mark("projects layout")
 	if grouped(ctx) and list ~= nil then
 		local groups = groups_of(ctx, boxes)
+		Slow.mark("projects groups")
 		if #groups > 0 then return grouped_render(ctx, groups) end
 	end
 	local other = if ctx.closed ~= nil and ctx.closed.on and #ctx.closed.orphans > 0 then ctx.closed.orphans else nil
@@ -1401,7 +1492,7 @@ function Projects.order(ctx: C.ViewCtx): { Entry }
 	local out: { Entry } = {}
 	local boxes = layout(ctx)
 	for _, box in boxes do
-		if box.group == "" and box.project.repo and not Search.active(ctx.ui) and (ctx.ui :: any).sph_repos_grid ~= true then continue end
+		if box.folded then continue end
 		if folded(box.project, ctx) then
 			continue
 		end

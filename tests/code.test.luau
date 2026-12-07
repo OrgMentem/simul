@@ -44,4 +44,24 @@ check("no folder keeps the native copy head but disables Run",
 local cut = U.md(text, nil, "/repo", true).c[1].p
 check("a cut keeps the native copy head but disables Run", cut.run == false and cut.cwd == nil and cut.icons == true and cut.head == "always")
 
+local base = "/Users/me/proj"
+check("relative image sources resolve under the agent's folder in Markdown and <img> tags",
+	Code.paths("![a](docs/x.png) and ![b](./y.png \"t\")", base) == "![a](/Users/me/proj/docs/x.png) and ![b](/Users/me/proj/y.png \"t\")"
+		and Code.paths('<img src="docs/a.png" alt="A">', base) == '<img src="/Users/me/proj/docs/a.png" alt="A">'
+		and Code.paths("<IMG alt=x SRC=b.png>", base .. "/") == '<IMG alt=x SRC="/Users/me/proj/b.png">')
+check("relative link paths resolve too, with their line, inline, around an image and as a definition",
+	Code.paths("See [plan](dev/PLAN.md:12) and [![i](a.png)](docs/b.md#L3).", base)
+		== "See [plan](/Users/me/proj/dev/PLAN.md:12) and [![i](/Users/me/proj/a.png)](/Users/me/proj/docs/b.md#L3)."
+		and Code.paths("[guide]: docs/guide.md \"Guide\"", base) == "[guide]: /Users/me/proj/docs/guide.md \"Guide\"")
+local kept = "![a](/abs.png) ![b](~/b.png) ![c](https://x.io/c.png) ![d](data:image/png;base64,AA) <img src='#top'>"
+	.. " [e](#setup) [f](mailto:a@b.io)\n[Note]: see docs\n[^1]: a.md"
+check("full paths, home paths, URLs, data URIs, anchors, prose and footnotes stay", Code.paths(kept, base) == kept)
+local code = "```md\n![a](x.png)\n```\n`![b](y.png)` ![c](z.png) `[d](d.md)`"
+check("fences and code spans keep their text; prose beside them resolves",
+	Code.paths(code, base) == "```md\n![a](x.png)\n```\n`![b](y.png)` ![c](/Users/me/proj/z.png) `[d](d.md)`")
+check("a folder with a space takes the angle form; no folder changes nothing",
+	Code.paths("![a](x.png) [b](<y z.md>)", "/my dir") == "![a](</my dir/x.png>) [b](</my dir/y z.md>)"
+		and Code.paths("![a](x.png)", nil) == "![a](x.png)" and Code.paths("![a](x.png)", "rel") == "![a](x.png)")
+check("a cut card still resolves its paths", U.md("[a](x.md)", nil, "/repo", true).c[1].p.text == "[a](/repo/x.md)")
+
 T.done()

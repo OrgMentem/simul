@@ -15,7 +15,7 @@ local FILE = [[{
 		{"name":"notes","also_use":["dev"],"future":false}
 	], "placements": {"~/main":"dev","/somewhere":"papers","~/manual":null,"~/other":"dev"},
 	"lists": {"locked":{"restricted":true,"items":["tool:a"]}, "open":{"items":["tool:b"]}},
-	"editors": {"simul":{"repos:dev":false,"future":42.50,"last":"dev","pattern-kept:dev":true,"end":null}, "another":{"last":"dev"}}
+	"editors": {"simul":{"future":42.50,"last":"dev","pattern-kept:dev":true,"end":null}, "another":{"last":"dev"}}
 }]]
 
 local count = 0
@@ -106,7 +106,7 @@ end, "Create")
 roundtrip({ kind = "delete", name = "dev" }, function(t)
 	check(order(t) == "papers,notes" and placement(t, "~/other") == nil and member(t, "papers", "also_use").items[1] == "notes"
 		and #member(t, "notes", "also_use").items == 0 and Spheres.editor_value(t, "last") == nil
-		and Spheres.editor_value(t, "repos:dev") == nil and Spheres.editor_value(t, "pattern-kept:dev") == nil, "Delete clears inbound references and editor keys")
+		and Spheres.editor_value(t, "pattern-kept:dev") == nil, "Delete clears inbound references and editor keys")
 end, "Delete")
 
 local shared_folder = [[{"version":2,"owner":"tools","spheres":[
@@ -130,7 +130,7 @@ end
 roundtrip({ kind = "rename", from = "dev", to = "source" }, function(t)
 	check(order(t) == "source,papers,notes" and placement(t, "~/main") == "source" and member(t, "source", "from") == nil
 		and member(t, "papers", "also_use").items[2] == "source" and Spheres.editor_value(t, "last") == "source"
-		and Spheres.editor_value(t, "repos:source") == false and Spheres.editor_value(t, "pattern-kept:source") == true,
+		and Spheres.editor_value(t, "pattern-kept:source") == true,
 		"Rename follows sphere references, moves the editor keys and clears its provenance")
 end, "Rename")
 roundtrip({ kind = "order", name = "dev", target = "notes", seen = { "dev", "papers", "notes" } }, function(t)
@@ -384,6 +384,41 @@ do
 	end
 	assert(Edits.apply(t, inverse, HOME, resolved))
 	check(J.encode(t) == initial, "Undo Delete restores the original resolved placement and spelling")
+end
+
+-- A sphere's `discover` and the board's Hide (`repo-out:` in editors.simul).
+roundtrip({ kind = "discover", sphere = "dev", value = "folders" }, function(t)
+	check(member(t, "dev", "discover") == "folders", "Discover writes the sphere's choice")
+end, "Discover")
+do
+	local t = tree()
+	run(t, { kind = "discover", sphere = "dev", value = "none" })
+	local undo = run(t, { kind = "discover", sphere = "dev", value = nil })
+	check(member(t, "dev", "discover") == nil, "Default removes the key")
+	run(t, undo)
+	check(member(t, "dev", "discover") == "none", "Undo of Default brings the choice back")
+	refused(t, { kind = "discover", sphere = "dev", value = "all" }, "Discover refuses an unknown choice")
+	unchanged(t, { kind = "discover", sphere = "dev", value = "none" }, "Discover leaves the same choice alone")
+end
+roundtrip({ kind = "hide", path = "/home/test/dev/old", on = true }, function(t)
+	check(J.get(J.get(J.get(t, "editors"), "simul"), "repo-out:~/dev/old") == true, "Hide writes repo-out with ~")
+end, "Hide")
+do
+	local t = tree()
+	J.set(J.get(J.get(t, "editors"), "simul"), "repo-out:/home/test/dev/old", true)
+	unchanged(t, { kind = "hide", path = "~/dev/old", on = true }, "Hide leaves a folder hidden by its full path alone")
+	run(t, { kind = "hide", path = "~/dev/old", on = false })
+	check(J.get(J.get(J.get(t, "editors"), "simul"), "repo-out:/home/test/dev/old") == nil, "Show removes any spelling of the folder")
+	local fresh = tree([[{"version":2,"spheres":[{"name":"dev"}]}]])
+	run(fresh, { kind = "hide", path = "/home/test/x", on = true })
+	check(J.get(J.get(J.get(fresh, "editors"), "simul"), "repo-out:~/x") == true, "Hide makes editors.simul when the file has none")
+	local aliased = tree([[{"version":2,"spheres":[],"editors":{"simul":{"repo-out:/tmp/w/r":true,"repo-out:/private/tmp/w/r":true}}}]])
+	local back = run(aliased, { kind = "hide", path = "/private/tmp/w/r", on = false })
+	check(J.get(J.get(J.get(aliased, "editors"), "simul"), "repo-out:/tmp/w/r") == nil
+		and J.get(J.get(J.get(aliased, "editors"), "simul"), "repo-out:/private/tmp/w/r") == nil, "Show removes the /tmp and /private/tmp spellings")
+	run(aliased, back)
+	check(J.get(J.get(J.get(aliased, "editors"), "simul"), "repo-out:/tmp/w/r") == true
+		and J.get(J.get(J.get(aliased, "editors"), "simul"), "repo-out:/private/tmp/w/r") == true, "Undo of Show puts both spellings back")
 end
 
 print("ok " .. count .. " sphere edit checks")

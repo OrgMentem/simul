@@ -1,0 +1,129 @@
+import { parseWriterJson } from "../../json-text";
+import { isMap, type Raw } from "../../spheres-file";
+import { equal, refuse } from "./disk";
+import { renderMcp } from "./jsonc";
+
+export type Key = string | { sphere: string };
+export interface Value { present: boolean; value?: unknown }
+export interface Edit { keys: Key[]; before: Value; after: Value; member?: string; position?: number; omitEmpty?: boolean; parents?: number[] }
+export type Format = "policy" | "mcp" | "markdown";
+
+export function document(text: string, format: Format) {
+	if (format === "mcp") {
+		const original: unknown = Bun.JSONC.parse(text);
+		if (!isMap(original)) refuse("Expected a JSON object");
+		const data = structuredClone(original);
+		return { data, render: () => renderMcp(text, original, data) };
+	}
+	if (format !== "markdown") {
+		const data = parseWriterJson(text);
+		if (!isMap(data)) refuse("Expected a JSON object");
+		return { data, render: () => `${JSON.stringify(data, null, 2)}\n` };
+	}
+	const front = /^(?:\uFEFF)?---\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m.exec(text);
+	if (front?.index !== 0) refuse("The item has no YAML frontmatter", "Open in editor");
+	const yaml = front[1], parsed = Bun.YAML.parse(yaml) ?? Object.create(null);
+	if (!isMap(parsed)) refuse("Expected a YAML frontmatter mapping", "Open in editor");
+	const data: Raw = Object.assign(Object.create(null), parsed);
+	const keys = [...yaml.matchAll(/^([A-Za-z_][\w-]*):(?:[ \t]|$)/gm)];
+	if (keys.length !== Object.keys(data).length || new Set(keys.map(m => m[1])).size !== keys.length || keys.some(m => !Object.hasOwn(data, m[1])))
+		refuse("Kit cannot edit this YAML layout without changing other fields", "Open in editor");
+	const nl = text.includes("\r\n") ? "\r\n" : "\n";
+	return { data, render: () => {
+		let next = yaml.slice(0, keys[0]?.index ?? yaml.length);
+		for (const [i, match] of keys.entries()) {
+			const key = match[1], old = yaml.slice(match.index, keys[i + 1]?.index ?? yaml.length);
+			if (Object.hasOwn(data, key) && equal(data[key], parsed[key])) { next += old; continue; }
+			if (Object.hasOwn(data, key)) next += `${key}: ${JSON.stringify(data[key])}${nl}`;
+			next += old.split(/(?<=\n)/).filter(line => /^#|^\r?\n$/.test(line)).join("");
+		}
+		for (const [key, value] of Object.entries(data)) if (!Object.hasOwn(parsed, key)) next += `${key}: ${JSON.stringify(value)}${nl}`;
+		const offset = front[0].indexOf("\n") + 1;
+		return text.slice(0, offset) + next + text.slice(offset + yaml.length);
+	} };
+}
+
+function location(data: Raw, keys: Key[], make?: number[]): [Raw | undefined, string] {
+	let current: unknown = data;
+	const key = keys.at(-1);
+	if (typeof key !== "string") refuse("The field location is invalid");
+	for (const [depth, part] of keys.slice(0, -1).entries()) {
+		if (typeof part === "string") {
+			if (!isMap(current)) refuse(`The field container is invalid: ${part}`);
+			if (!Object.hasOwn(current, part)) {
+				if (!make?.includes(depth)) return [undefined, key];
+				Object.defineProperty(current, part, { value: Object.create(null), configurable: true, enumerable: true, writable: true });
+			}
+			current = current[part];
+		} else {
+			const hits: unknown[] = Array.isArray(current) ? current.filter(entry => isMap(entry) && entry.name === part.sphere) : [];
+			if (hits.length !== 1) refuse(`The sphere is not unique: ${part.sphere}`);
+			current = hits[0];
+		}
+	}
+	if (!isMap(current)) refuse("The field location is invalid");
+	return [current, key];
+}
+export function get(data: Raw, keys: Key[]): Value {
+	const [container, key] = location(data, keys);
+	return container && Object.hasOwn(container, key) ? { present: true, value: container[key] } : { present: false };
+}
+export function set(data: Raw, keys: Key[], next: Value, parents?: number[]) {
+	const [container, key] = location(data, keys, next.present ? parents : undefined);
+	if (!container) {
+		if (next.present) refuse(`The field container is missing: ${showKey(keys)}`);
+		return;
+	}
+	if (next.present) Object.defineProperty(container, key, { value: next.value, configurable: true, enumerable: true, writable: true });
+	else {
+		delete container[key];
+		for (const depth of (parents ?? []).toReversed()) {
+			const [parent, name] = location(data, keys.slice(0, depth + 1));
+			if (parent && isMap(parent[name]) && !Object.keys(parent[name] as Raw).length) delete parent[name];
+		}
+	}
+}
+export const value = (v: unknown): Value => ({ present: true, value: v });
+export function compare(a: Value, b: Value) {
+	return a.present === b.present && (!a.present || JSON.stringify(a.value) === JSON.stringify(b.value) || equal(a.value, b.value));
+}
+export const showKey = (keys: Key[]) => keys.map(key => typeof key === "string" ? key : key.sphere).join(" / ");
+export function patch(data: Raw, edits: Edit[], file: string): "before" | "after" {
+	let before = 0, after = 0;
+	for (const edit of edits) {
+		const field = get(data, edit.keys);
+		if (edit.member !== undefined && field.present && !Array.isArray(field.value)) refuse(`Expected a list in ${showKey(edit.keys)}`);
+		const current = edit.member === undefined ? field : value(Array.isArray(field.value) && field.value.includes(edit.member));
+		if (compare(current, edit.before)) before++;
+		else if (compare(current, edit.after)) after++;
+		else refuse(`The field ${showKey(edit.keys)} changed in ${file}`, "Keep the disk as it is", "Open in editor");
+	}
+	if (before && after) refuse(`Only some approved fields match in ${file}`, "Keep the disk as it is", "Open in editor");
+	if (after) return "after";
+	for (const edit of edits) {
+		if (edit.member === undefined) { set(data, edit.keys, edit.after, edit.parents); continue; }
+		const field = get(data, edit.keys), list = Array.isArray(field.value) ? field.value.slice() : [];
+		if (edit.after.value) list.splice(edit.position ?? list.length, 0, edit.member);
+		else for (let i = list.length - 1; i >= 0; i--) if (list[i] === edit.member) list.splice(i, 1);
+		set(data, edit.keys, list.length || !edit.omitEmpty ? value(list) : { present: false }, edit.parents);
+	}
+	return "before";
+}
+
+const mdFields = ["name", "description"], ruleFields = [...mdFields, "globs", "scope", "condition", "question", "interruptMode"];
+const mcpFields = ["command", "args", "url", "type", "timeout"];
+export function validField(kind: string, key: string, field: unknown) {
+	const allowed = kind === "mcp" ? mcpFields : kind === "rule" ? ruleFields : ["skill", "agent"].includes(kind) ? mdFields : [];
+	if (!allowed.includes(key)) refuse(`Kit cannot edit ${kind}.${key}`, "Open in editor");
+	if (field === null) { if (key === "name") refuse("An item name is required"); return; }
+	if (key === "args" || key === "globs") {
+		if (!Array.isArray(field) || field.some(v => typeof v !== "string")) refuse(`${key} must be a list of text values`);
+	} else if (key === "timeout") {
+		if (typeof field !== "number" || !Number.isFinite(field) || field <= 0) refuse("timeout must be a positive number");
+	} else if (typeof field !== "string") refuse(`${key} must be text`);
+	if (key === "condition" && typeof field === "string") {
+		const prefix = /^\(\?([ims]+)\)/.exec(field);
+		try { new RegExp(field.slice(prefix?.[0].length ?? 0), prefix?.[1]); }
+		catch { refuse(`The rule condition is not a valid regular expression: ${field}`); }
+	}
+}

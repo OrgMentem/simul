@@ -1,59 +1,72 @@
 # Right-click menus
 
-Use an item's menu to see the actions for that agent, project or session.
+Simul's menus act on the agent, project or session named in the menu header,
+even when the cursor selects a different item. The item's state controls
+which actions appear; the part under the pointer or your finger controls
+which visible text you can copy.
 
-- On the Mac, Linux and Windows, right-click a card or a line to open its menu.
-- On the phone, touch and hold a card or a line to open its menu.
-
-The menu header names the agent, project or session you act on. The menu acts on that item even when the cursor selects a different one.
-
-A text field opens Tern's editing menu, which includes **Paste**. Use the card's header to open the card menu while a field is open.
+Right-click on the Mac, Linux and Windows, or touch and hold on the phone.
+A text field opens Tern's editing menu with **Paste**. The card's header
+still opens the card menu while a field is open.
 
 ## Change an agent's state
 
-Open an agent's menu to see which actions are available in its current state.
-
-| Entry | When to use it |
+| Command | Does |
 | --- | --- |
 | **Snooze** | Move an agent's card from **Needs you** to **Idle** until it wakes. |
 | **Dismiss** | Move an agent from **Needs you** to **Idle** without closing its pane. The × on the card closes the agent instead. |
 | **Wake: back to needs you** | Put a snoozed agent back in the queue. |
 | **Restart on omp** *version*… | Open the restart sheet for an idle agent on an older omp. If Simul does not know the target version, it shows **Restart on newer omp…**. |
 | **Restart it (Tern stopped drawing it)** | Open the restart sheet for an omp pane that Tern does not draw. In **Needs you**, use **Restart** on the card. |
-| **Join parent's crew** | Make a child report to its parent, which becomes its lead. |
-| **Leave crew (reports to you)** | Make a worker report to you instead of its lead. |
+| **Join parent's crew** | Makes a child that reports to you report to its parent, which becomes its lead. |
+| **Leave crew (reports to you)** | Makes a child that reports to its parent report to you instead. |
 
-**Snooze** needs more than two minutes of cache time and an agent outside a [crew](../guide/crews.md).
+**Snooze** needs more than two minutes of cache time.
 If omp can compact while idle, the snooze must end before compaction.
-See [Cold agents and compaction](../guide/cold-returns.md).
+On a [crew](../guide/crews.md) card, **Snooze** snoozes every member that needs you.
+It needs at least one of them with a warm cache.
+The card wakes when the first warm member reaches its wake time, or when a member needs you again. All its snoozed members wake together.
+**Wake: back to needs you** also wakes them all.
+See [The prompt cache and cold returns](../decides/prompt-cache.md).
+
+The [crew](../guide/crews.md#leave-or-join-a-crew) entries appear only for a
+child with an omp session.
 
 ## Open a folder or a new agent
 
-Open the menu of an agent, project or past session to use its folder.
-
-| Entry | What opens |
+| Command | Does |
 | --- | --- |
-| **New agent here** | Open the [new agent sheet](../guide/new-agent.md) for this agent's folder. In **Projects**, use `n` or the **Agents** layer's **New agent** button. |
-| **Run** | Run one of the project's [commands](../guide/run-commands.md#run-from-a-header-menu), or open or stop one that runs. The agent's menu uses its project's folder. |
+| **New agent here** | Opens the [new agent sheet](../guide/new-agent.md) for the agent's folder. In **Projects**, `n` still works, and **New agent** is available when the **Agents** layer places it in the header. |
+| **Run** | Lists the project's [commands](../guide/run-commands.md#run-from-a-header-menu). Active runs offer **Stop**, and runs with a URL also offer **Open**. An agent's menu uses its project's folder. |
 | **Open terminal here** | Open and focus a shell tab in the item's folder. If the folder no longer exists, Simul shows an error. |
 | **Open in git block** | Open the repository in Tern's git block. This works when the **Git** chip is off or the repository has no changes. |
 | **Show in Files pane** | Open the agent's folder in Tern's file tree. This also works outside a repository. |
 
-These entries need a known folder. **Open in git block** and **Show in Files pane** also need an absolute path.
+The folder actions need a known folder. **Open in git block** and
+**Show in Files pane** also need an absolute path.
 
-- On the Mac, Linux and Windows, a small pane can omit **Open terminal here**, **Open in git block** and **Show in Files pane**.
-- On the phone, use a desktop window for these three actions.
+Pane size controls which entries appear:
+
+- At 77 columns or fewer, or 26 rows or fewer, Simul omits **Open terminal
+  here**, **Open in git block** and **Show in Files pane**. A pane of 80 × 26
+  or 77 × 30 omits them; a pane of 78 × 27 does not omit them for its size.
+- In the same small panes, Simul puts the Run row's commands and active runs
+  directly in the menu and omits **Add command…**. The Run row's **⋯ N more**
+  lists the other commands when the row is visible. If the row is hidden,
+  the project page's [**Commands**](../guide/run-commands.md) lists them.
+
+On the phone, use a desktop window for the terminal, git block and Files
+pane actions.
 
 **Show in Files pane** focuses the agent's pane first. A pinned folder in the file tree stays pinned.
 For an agent in another window, Simul shows `No Files pane: no pane … in this window`.
 
 ## Edit quick actions
 
-Open the menu for the quick replies on an open card. **Edit quick actions** opens [**Settings → Replies**](../guide/settings.md#quick-actions).
+The quick replies on an open card offer **Edit quick actions**, which opens
+[**Settings › Replies**](../guide/settings.md#quick-actions).
 
 ## Copy text
-
-Open an item's menu to copy its text, its path or the command to resume a past session.
 
 | Entry | What goes on the clipboard |
 | --- | --- |
@@ -62,49 +75,49 @@ Open an item's menu to copy its text, its path or the command to resume a past s
 | **Copy session file path** | The past session's file path. |
 | **Copy resume command** | The past session's `cd -- <folder> && omp --resume <file>` command, with quoting for POSIX shells and fish. Simul does not copy a command if a path contains a control character. |
 | **Copy card text** | The whole closed card, including its header and preview or steps. This also applies to a card open inside a project when it has no field. |
-| **Copy header text** | The header you held on an open card, a crew, a crew member or a project. |
+| **Copy header text** | The target header on an open card, a crew, a crew member or a project. |
 | **Copy cache line text** | The open card's cache line. |
 | **Copy context line text** | The open card's context line. |
 | **Copy quick replies text** | The text of the quick replies. |
 | **Copy body text** | The body of an open parked card. |
-| **Copy line text** | The agent, past session or project line you held, including a work line or a session being resumed. |
+| **Copy line text** | The target agent, past session or project line, including a work line or a session being resumed. |
 | **Copy row text** | The row for an agent in a closed window. |
 
-Entries such as **Copy card text** and **Copy line text** take the text you see, including its symbols and counts. A check on the source row confirms the copy.
+Visible-text entries such as **Copy card text** and **Copy line text** include
+the symbols and counts you see. A check on the source row confirms the copy.
 
 ## Change omp's context or model
 
-*Needs omp.*
+The context and role entries need an idle or working omp agent whose pane
+Tern still draws.
 
-Open the agent's menu to change its context or its role. These entries appear when omp is idle or working and Tern still draws its pane.
-
-| Entry | What it does |
+| Command | Does |
 | --- | --- |
 | **Hand off context** | Sends `/handoff`. omp prepares the summary without interrupting the response. |
 | **Compact context** | Sends `/compact` after the current turn. |
 | **Switch to** *role* | Changes the role for this session using omp's model cycle, or puts back the thinking level of the role it is on. |
 
-If you see **Now on**, it names the current role, model and thinking level. For a model that you chose for this session alone, **Now on** shows `temporary`.
-If the session uses `omp --model`, `default` names the model you chose for that session.
+When **Now on** appears, it names the current role, model and thinking level.
+It shows `temporary` for a model you chose for this session alone. With
+`omp --model`, `default` names the session's own model.
 
-The **Switch to** entries follow the order of your omp model cycle.
-Each entry shows the target role and what it will run.
-A role with no thinking level of its own keeps the level from the session or from a role the switch passes through.
+**Switch to** entries follow the order of your omp model cycle. Each shows
+the target role and what it will run. A role with no thinking level of its
+own keeps the level from the session or from a role the switch passes through.
 
-Switching to a different role needs at least two roles in the cycle.
-If the menu offers **Switch to** for the current role, choose it to restore the role's usual thinking level.
-For example, **Switch to** `slow · claude-opus-5-5:max` can restore `max` after you change `slow` to `off`.
+Switching to a different role needs at least two roles in the cycle. If the
+current role offers **Switch to**, that entry restores its usual thinking
+level. For example, **Switch to** `slow · claude-opus-5-5:max` can restore
+`max` after you change `slow` to `off`.
 
-If omp's cycle cannot reach the role or its thinking level, Simul stops the switch.
-Look above the reply field for the reason. If Simul cannot show that field, look for a short notice.
-The reason above the field stays until the role, model or thinking level changes.
+If omp's cycle cannot reach the role or its thinking level, Simul stops the
+switch. The reason stays above the reply field until the role, model or
+thinking level changes. If Simul cannot show the field, it gives a short notice.
 
 ### Read the context line
 
-*Needs omp.*
-
-Look below the message on an open omp card for the context line.
-It can show the context window size, the session's role, model and thinking level, or a cache note.
+On an open omp card, the context line below the message can show the context
+window size, the session's role, model and thinking level, or a cache note.
 
 | What you see | Meaning |
 | --- | --- |
@@ -116,18 +129,16 @@ It can show the context window size, the session's role, model and thinking leve
 | `xhigh(auto)` | omp chose this thinking level for the last prompt. It can choose a different level for the next prompt. |
 | `temporary · claude-fable-5-2:high` | The session uses a model with no role and shows its thinking level. You can see this after `/switch` or a model choice in the new-agent form. |
 | `claude-fable-5-2:xhigh(auto)` | The model can come from the session's own `default` role, as with `omp --model`. Simul can also show the model when it cannot tell which role the session uses. |
-| `cold 410K` | Sending to a cold cache would use about 410,000 tokens of context. See [Cold agents and compaction](../guide/cold-returns.md). |
+| `cold 410K` | Sending to a cold cache would use about 410,000 tokens of context. See [The prompt cache and cold returns](../decides/prompt-cache.md). |
 
 ## Project, session and dialog entries
 
-Open the menu where you see the project, past session, closed-window agent, dialog option or parked agent.
-
 | Where | Entries |
 | --- | --- |
-| Project header or space between lines | **Run** lists the project's [commands](../guide/run-commands.md#run-from-a-header-menu): choose one to run it, or choose **Open** or **Stop** for a run that goes. **Open terminal here**, **Open in git block**, **Copy path**, **Copy header text**. **Move to a sphere** opens [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) with the project picked. **Dismiss all that need you** moves agents from **Needs you** to **Idle** without closing them. It needs at least two such agents in the project. |
+| Project header or space between lines | **Run**, **Open terminal here**, **Open in git block**, **Copy path**, **Copy header text**. **Move to a sphere** opens [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) with the project picked. **Dismiss all that need you** moves agents from **Needs you** to **Idle** without closing them. It needs at least two such agents in the project. |
 | Past session's line | **Open terminal here**, **Copy session file path**, **Copy path**, **Copy resume command**, **Copy line text**. |
 | Row for an agent in a closed window | **Open terminal here**, **Copy path**, **Copy row text**. |
-| Option in an omp dialog | **Add a note** opens a note field for that option. |
+| Option in an omp dialog | **Add a note** opens the [note field for that option](../guide/dialogs.md#add-a-note-to-an-option). |
 | Parked agent's row | **Close the agent** closes the pane. See [Open a card](../guide/agents-view.md#open-a-card) for when Simul asks you to confirm and when you can use **Undo** instead. |
 
 Simul omits a menu when only its header and the visible-text copy entry

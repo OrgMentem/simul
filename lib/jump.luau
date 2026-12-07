@@ -11,11 +11,36 @@ local C = require("./contracts")
 
 local Jump = {}
 
+-- Switches this window to session `wanted`; false when Tern takes neither
+-- its id nor its name. `cx.sessions:switch` can reject a session id, but
+-- takes the session's exact name, so a failed id is tried again by name when
+-- that name is unique ("Default" is not: every host has one).
+function Jump.switch_session(cx: any, wanted: number): boolean
+	if pcall(function()
+		cx.sessions:switch(wanted)
+	end) then
+		return true
+	end
+	local name: string? = nil
+	local same = 0
+	local listed = cx.sessions:list()
+	for _, info in listed do
+		if info.id == wanted then
+			name = info.name
+		end
+	end
+	for _, info in listed do
+		if info.name == name then
+			same += 1
+		end
+	end
+	return name ~= nil and same == 1 and pcall(function()
+		cx.sessions:switch(name)
+	end)
+end
+
 -- Switches this window to the host and the session that hold `pane`; false
--- when Tern takes neither the session's id nor its name. `cx.sessions:switch`
--- can reject a session id, but takes the session's exact name, so a failed id
--- is tried again by name when that name is unique ("Default" is not: every
--- host has one).
+-- when Tern takes neither the session's id nor its name.
 function Jump.switch_to(cx: any, pane: number, session: number?): boolean
 	local target: number? = session
 	if target == nil then
@@ -38,27 +63,7 @@ function Jump.switch_to(cx: any, pane: number, session: number?): boolean
 	if wanted == nil or wanted == cx.sessions:current().id then
 		return true
 	end
-	if pcall(function()
-		cx.sessions:switch(wanted)
-	end) then
-		return true
-	end
-	local name: string? = nil
-	local same = 0
-	local listed = cx.sessions:list()
-	for _, info in listed do
-		if info.id == wanted then
-			name = info.name
-		end
-	end
-	for _, info in listed do
-		if info.name == name then
-			same += 1
-		end
-	end
-	return name ~= nil and same == 1 and pcall(function()
-		cx.sessions:switch(name)
-	end)
+	return Jump.switch_session(cx, wanted)
 end
 
 -- A `tern.route.link` handler: it claims the jump links and calls `show`, and

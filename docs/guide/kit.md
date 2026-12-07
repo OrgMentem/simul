@@ -1,0 +1,57 @@
+# Kit
+
+Kit shows which skills, rules, MCP servers and subagents a new omp session can use. It also shows commands and executable providers. Kit reads the host's existing bundles. You do not need a Kit folder.
+
+## Open Kit
+
+- In Simul, open **Arena** and select **Kit** in **Projects | Kit**. Press `3` on the Mac.
+- In Spheres, select **Kit** at the bottom of the block. On the Mac, **Spheres: Kit** also opens it from Tern's palette.
+- In a sphere's sheet, select **View in Kit** to see that sphere.
+
+On the phone, the Arena toggle returns to the page you last used. In Kit, use the arrows in the sphere row to see another sphere.
+
+## Read what a sphere gets
+
+The columns show spheres. The rows group items by bundle. Select a sphere to see its items first. Expand the last group to see items it does not get.
+
+Use **Find** to look for an item by name, description or bundle. Use the display control next to Find to group by kind or hide the Shelf. On the Mac, `j` and `k` move through the items, `h` and `l` move between spheres, and Enter opens an item.
+
+![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-light.webp#only-light)
+![Kit shows the items in each sphere, grouped by bundle](../assets/screenshots/kit-wide-dark.webp#only-dark)
+
+![Spheres shows one sphere at a time in Kit on the phone](../assets/screenshots/kit-phone-dark.webp)
+
+| State | What it means |
+| --- | --- |
+| Dot or **Available** | omp loads this item in the sphere's projects folder. |
+| **Denied** | A list closes every attached item of the same kind and name. The item sheet names the list and any other copies it closes. |
+| **Not allowed** | A restricted list closes the item. Only an allow of the same glob opens a restricted glob. |
+| **Off in file** | The source file turns this item off. |
+| **Namespace** | omp gives the skill a different name. The item sheet shows the name. |
+| **Lost** | Another item with the same name wins. The item sheet shows its path. |
+| **Unknown** | Kit cannot check the item. The item sheet gives the reason. Kit does not run executable providers in the background. |
+| **Varies by project** | Kit needs a project folder to check what omp loads. |
+
+To check a different project, open the item. Enter the path on the host, then select **Check with omp**. Kit shows that result in the item sheet. It does not change the sphere's column or start MCP servers.
+
+If Kit lacks the check for the host's omp version, select **Get the omp … check**. Kit names the version and shows the approximate size before you confirm the download.
+
+## Inspect an item
+
+An item sheet shows its source, its state in each sphere and any estimate of startup tokens. The file size is separate. An MCP server without cached tools has no estimate.
+
+**Managed elsewhere** shows why a bundle is outside Kit's control. Open its source or use the owner's tool. Kit does not change the source files or the spheres file. In Simul, **Ask an agent** opens a draft. In Spheres, **Copy agent brief** copies the request. No agent receives the request.
+
+The review control shows learned skills and faults. Select **Leave as it is** on a learned skill to clear its review entry. It returns to the review when its source file changes.
+
+## Share a bundle with another person
+
+Share one bundle through its own Git repository. Keep your spheres file, Kit folder and host permissions separate.
+
+1. Check the bundle for secrets, private paths and files that belong to another person.
+2. Commit the bundle files to a Git repository that both people can read.
+3. Ask the other person to clone that repository to a folder on their host.
+4. Add the clone's path to the [sphere's `bundles` list](../reference/spheres-file.md).
+5. Open Kit on that host. Check the bundle in each sphere that uses it.
+
+A shared bundle can contain executable code. Check that code before you attach the bundle. Git access does not give Kit permission to change files on another host.

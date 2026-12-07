@@ -454,7 +454,7 @@ end
 
 -- The class of a card a landing touches: `ar-ld-lit` draws it at full strength
 -- over the carousel's fade (the new card; the next card while it holds a
--- banner), `ar-ld-dim` takes it back over the way out; on the next card
+-- banner), `ar-k` takes it back over the way out; on the next card
 -- `ar-ld-host` (its header holds the banners) and `ar-ld-split-l`, `-r` (the
 -- header makes room for each banner until the hold ends).
 function Arrival.card_class(ctx: C.ViewCtx, agent: C.Agent, d: number?): string

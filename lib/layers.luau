@@ -134,6 +134,7 @@ local function repo_of(raw: any): C.LayerRepo?
 		n = raw.n, c = raw.c, t = t,
 		session_at = epoch(raw.session_at),
 		included_by = if type(raw.included_by) == "string" then raw.included_by else nil,
+		f = if raw.f == true then true else nil,
 		s = if type(s) == "number" and s >= 0 and s % 1 == 0 then s else nil,
 		l = if type(l) == "string" and string.match(l, "^%d%d%d%d%-%d%d%-%d%d$") then l else nil,
 	}

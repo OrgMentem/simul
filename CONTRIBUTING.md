@@ -6,44 +6,58 @@ The maintainer updates dependencies in the source repository.
 
 ## Documentation
 
-The site in `docs/` is user documentation. Each page helps a person use
-Simul: a task, what a visible thing means, a setting, or a fix for a problem.
+The site in `docs/` is user documentation for people who already use Tern
+and omp. It explains how Simul's own features work: why an agent needs you,
+the queue, the prompt cache and cold returns, crews, spheres, layers. It does
+not walk the reader through actions that the screen already makes clear. The
+style follows Tern's own guide (`tern docs guide/index`), and, for exact
+rules and settings, omp's user pages (`omp://magic-keywords.md`).
 
-- **Write for the person at Simul.** Name what they see and what they
-  do. Leave out how the code does it.
-- **No history.** Simul versions, "since", "before" and "changed in" notes
-  go in `CHANGELOG.md`. A page describes the current release.
+- **Write for the person at Simul.** Name what they see, what it means and
+  what Simul does. Leave out how the code does it.
+- **Open each page with the model.** One paragraph says what the feature is
+  and how it works, before any detail.
+- **Explain behaviour, not clicks.** Say what happens, when, and the edge
+  cases. Use numbered steps only when the order matters and the screen does
+  not show it, such as setup outside Simul.
+- **Give exact rules.** For decision logic, give the real thresholds and
+  inputs as a list of rules, with examples that match and do not match.
+- **No history.** Version and change notes for both plugins go in
+  `CHANGELOG.md`. A page describes the current release.
 - **No source names.** No `.luau` files, functions, `tern.kv` keys, action
   ids, CSS classes or repository paths.
   A file format that people's own programs read or write (layer providers,
   the attention file, the spheres file) is documented on its feature's page.
-- **No rationale or proof.** Keep design decisions, requests, benchmarks,
-  probes and sandbox checks outside the public repository. A known limit
-  gets one plain line in `docs/reference/limits.md`.
+- **Reasons in one clause, no proof.** A short "so …" or "because …" is
+  fine. Keep design decisions, requests, benchmarks, probes and sandbox
+  checks outside the public repository. A known limit gets one plain line in
+  `docs/reference/limits.md`.
 - **One home for each topic.** Link to the page that owns a topic instead of
-  repeating it. Setting defaults live only in `docs/guide/settings.md`.
+  repeating it. Simul's setting defaults live only in `docs/guide/settings.md`;
+  an omp setting's default goes beside its `omp config set` line.
 - **One screenshot for each state.** When both a light and a dark capture of
   a state exist, show them as a pair with Material's `#only-light` and
   `#only-dark` suffixes. Phone screenshots go on the Phone page only.
-- **Use plain sentences.** Write short, active sentences in the present tense,
-  with one idea per sentence. Use the terms in `CONTEXT.md` and British spelling.
-- **Open with what the reader sees and does.** Apply this rule to each section
-  with prose, after any requirement line. A heading that only groups subsections
-  needs no opening. Put steps in numbered lists. List any differences between
-  the Mac, Linux, Windows and the phone, with one complete sentence per item.
-- **Explain meaning and use.** Omit layout detail that Simul or a screenshot
-  already shows. Explain what a state means, such as what a colour signals.
-  Keep details that help the reader find a control.
+- **Write connected prose.** Use plain words, the active voice and the
+  present tense, with Simul as the subject and "you" for the reader
+  ("Simul keeps your draft"). Sentences may join related ideas. Use the terms
+  in `CONTEXT.md` and British spelling.
+- **Name commands and paths as Tern does.** A command or button is bold, with
+  its key after it: **Jump back** ⌥⇧⌘J, and the Linux and Windows key in
+  brackets when it differs and the keys page gives it. Write paths with `›`:
+  **Settings › Replies › Return key**. A list of commands is a
+  "Command | Does" table.
 - **Keep full tables on their own pages.** Keep the full tables for keys, menus
   and settings on Simul keys, Right-click menus and Settings. Link to those
   pages from other pages. Keep the command list on the Install page.
   The test `tests/docs_commands.test.sh` checks that list.
-- **State requirements first.** Use an italic line directly under the section
-  heading only for these forms: `*Needs omp.*`, `*Mac only.*`, `*Phone only.*`,
-  `*Needs omp. Mac only.*` or `*Needs omp. Phone only.*`. For any other set of
-  platforms, name them in the opening sentence with what the reader sees and
-  does. A `*Needs omp.*` line can still come first.
-  Keep the minimum Tern and omp versions on the Compatibility page.
+- **Put conditions in the sentence.** Write "With omp, …", "On the Mac, …" or
+  "This needs omp" where the condition applies; do not put a requirement line
+  under a heading. Do not give minimum Tern versions: Tern updates itself, and
+  Simul targets the current release. Keep the minimum omp version on the
+  Compatibility page.
+- **Name the omp setting.** Where Simul depends on an omp setting, give its
+  key and default, and show the `omp config set` line in a code block.
 - **Keep pages under about 1,500 words.** Count the words in the page's Markdown
   file with `wc -w`. The lookup pages for keys, menus, settings and limits have no
   word limit.
@@ -55,6 +69,23 @@ or misstates which commands have a key on Linux and Windows or exist on the iPho
 `tests/terms.test.sh` fails when a page or Simul's own text uses a word that
 `CONTEXT.md` avoids for one of its terms, and when a glossary entry avoids a
 word that the test has no rule or reason for. Add one of the two with the entry.
+
+## Release notes
+
+Simul and Spheres share one version and one `CHANGELOG.md`. Add one
+`## Changes in VERSION` heading per release. Start notes that concern the
+Spheres plugin with `Spheres:` in the title.
+
+For a public release, put `<!-- public-release -->` on the line after the
+version heading. End the public notes with `<!-- end-public-release -->`.
+The publisher exports only notes between these markers. Keep private notes
+outside them.
+
+Run `tools/publish-release --bump VERSION --dry-run` to preview a version
+bump. Omit `--dry-run` to change both manifests without publishing. Commit
+both manifests and the release notes together. Run
+`tools/publish-release --preflight REV` on that commit. For local Tern
+releases, pass the same commit to `tern-release` for each plugin.
 
 ## Tests
 
@@ -82,7 +113,7 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   (`tests/gateway.test.luau`, with a fake Tern process: no omp runs).
 - Window tests use a fake agents API. View tests record `tern.ui` nodes.
   They cover replies, settings, folded projects, window reloads, and menus.
-  Dialog tests use captured omp docks from `tests/samples/surfaces.luau`.
+  Dialog tests use captured omp 19 cards, decks and selectors in `tests/samples/`.
 - `tests/carousel.test.luau` checks card order, lane moves, roll timing,
   and quiet motion. View tests check card classes, counts, and project lines.
 - Cache tests check tones in Luau and in the bar script's `jq` output.
@@ -183,7 +214,7 @@ To switch the open sandbox, run `prototype/run scenario NAME` or choose
 | `huge` | A final message over 64 KiB. |
 | `perf` | Twenty agents at the field limits, growing transcripts, and a dialog with one option over the limit. |
 | `actions` | Quick actions for questions, offers, failure, a stuck agent, five marked requests, 78% and 88% context, a working agent, and a rhetorical question. Turn off the classifier to see phrase-rule reasons. |
-| `idle-compact` | [Idle compaction](docs/guide/cold-returns.md): two needs-you cards above 200K show dashed lines from the compaction point; one below has no dash. One agent compacted a minute ago and keeps its full context cached for five more minutes. |
+| `idle-compact` | [Idle compaction](docs/decides/prompt-cache.md#idle-compaction): two needs-you cards above 200K show dashed lines from the compaction point; one below has no dash. One agent compacted a minute ago and keeps its full context cached for five more minutes. |
 | `idle-lapse` | `idle-compact` with “Split the importer” going from 17 minutes of cache time through compaction to cold in 45 seconds. Run the scenario again to replay it. |
 | `tiers` | `baseline` with two warm idle agents before the cold agents. The rail has a gap before the first cold pip. |
 

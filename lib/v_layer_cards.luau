@@ -9,7 +9,9 @@
 --
 -- Node keys: `projects` > `c<k>` (a column) or `band<i>` > `l-<layer id>` >
 -- `head`, then one line per folder keyed by its folder (`f<hex>`) and
--- `quiet`. A line runs the provider's tap or opens the project's page;
+-- `quiet`. While a phone in landscape holds the pane, the Mac's columns go
+-- in `mac` and the phone's two in `ph` (LayerCards.render `fit`). A line
+-- runs the provider's tap or opens the project's page;
 -- a tap on a built-in's facts does its own act (git: the git block). The lines
 -- are j/k stops, ⏎ their tap; the quiet line is none.
 local C = require("./contracts")
@@ -49,7 +51,10 @@ end
 -- project cards when the lines use Project order (lib/line_order.luau).
 export type Row = { cwd: string, name: string, page: string, group: string?, sorted: number? }
 
-local HEIGHT = { head = 41, line = 28, gap = 14, item = 30, group = 26, legend = 20 }
+local HEIGHT = { head = 41, line = 28, wrap = 20, gap = 14, item = 30, group = 26, legend = 20 }
+-- A list line's room beside its tile: the line's margins and padding
+-- (2 × 12 px), the tile and its gap (projects.css `.ar-prow`, `.ar-ptile`).
+local LINE_PAD = 52
 
 -- A stop before its card has its place: its id, act and path below the card.
 type CardStop = { file: string, act: string?, suffix: string }
@@ -105,6 +110,7 @@ type CardPlan = {
 	quiet_open: boolean,
 	runs: { Run },
 	stops: { CardStop },
+	spec: Columns.Spec?,
 }
 
 local function plan_card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx): CardPlan?
@@ -193,12 +199,22 @@ local function plan_card(col: Facts.Column, rows: { Row }, ctx: C.ViewCtx): Card
 			})
 		end
 	end
-	return { col = col, by = by, lines = lines, shape = view.shape, quiet = quiet, quiet_open = quiet_open, runs = runs, stops = stops }
+	local spec = if view.shape == "list" then Columns.spec(col, lines, function(cwd: string): string
+		return C.project_label(ctx.settings, by[cwd].name)
+	end) else nil
+	return { col = col, by = by, lines = lines, shape = view.shape, quiet = quiet, quiet_open = quiet_open, runs = runs, stops = stops, spec = spec }
 end
 
-local function height_of(plan: CardPlan, ui: C.Ui): number
-	local col, shape = plan.col, plan.shape
+-- `width`: the column's px, nil when the pane's size is not known. A list
+-- line without room for its row beside the name puts the row under it
+-- (lib/v_layer_columns.luau); all of a card's lines then do.
+local function height_of(plan: CardPlan, ui: C.Ui, width: number?): number
+	local col, shape, spec = plan.col, plan.shape, plan.spec
 	local height = HEIGHT.head + HEIGHT.gap
+	local line_h = HEIGHT.line
+	if spec ~= nil and width ~= nil and Columns.wraps(spec, width - LINE_PAD) then
+		line_h += HEIGHT.wrap
+	end
 	local bar = if shape == "bars" then Shapes.bar_col(col) else nil
 	if bar ~= nil and bar.stack ~= nil then height += HEIGHT.legend end
 	for _, action in col.actions or {} do
@@ -210,7 +226,7 @@ local function height_of(plan: CardPlan, ui: C.Ui): number
 	if shape ~= "list" and col.totals ~= nil and #col.totals > 0 then height += 90 end
 	for _, run in plan.runs do
 		if run.name ~= nil then height += HEIGHT.group end
-		height += #run.lines * HEIGHT.line
+		height += #run.lines * line_h
 		if shape == "list" then
 			for _, l in run.lines do
 				local items = l.cell.items
@@ -227,13 +243,10 @@ local function height_of(plan: CardPlan, ui: C.Ui): number
 end
 
 local function card(plan: CardPlan, ctx: C.ViewCtx, bit_nodes: (Facts.Cell) -> { any }): any
-	local col, by, shape = plan.col, plan.by, plan.shape
+	local col, by, shape, spec = plan.col, plan.by, plan.shape, plan.spec
 	local bar = if shape == "bars" then Shapes.bar_col(col) else nil
 	local legend = if bar ~= nil then Shapes.legend(col) else nil
 	local label = col.label .. (if bar ~= nil and legend == nil then " · " .. bar.label else "")
-	local spec = if shape == "list" then Columns.spec(col, plan.lines, function(cwd: string): string
-		return C.project_label(ctx.settings, by[cwd].name)
-	end) else nil
 	local head_kids: { any } = {
 		U.el("span", { class = "ar-ptile is-repos" }, { U.icon(col.icon) }),
 		U.el("span", { class = "ar-pname", text = label, title = label, key = "name" }),
@@ -308,11 +321,38 @@ function LayerCards.grid(count: number, columns: number, fill: ({ { any } }, num
 	return out
 end
 
+-- Each card's column: the shortest so far by estimated height, the cards
+-- in order. Each band starts its columns again.
+local function place(cards: { CardPlan }, columns: number, width: number?, ui: C.Ui): { number }
+	local at: { number } = table.create(#cards, 1)
+	local heights: { number } = {}
+	for i, plan in cards do
+		if (i - 1) % LayerCards.BAND == 0 then heights = table.create(columns, 0) end
+		local k = 1
+		for j = 2, columns do
+			if heights[j] < heights[k] then k = j end
+		end
+		at[i] = k
+		heights[k] += height_of(plan, ui, width)
+	end
+	return at
+end
+
+-- The pane's size for the placement. `width`: the px of one of the Mac's
+-- columns. `phone`: the px of one of a phone's two columns while a phone in
+-- landscape holds the pane, else nil. Tern sends one tree to every client,
+-- and the Mac's column count follows the Mac's size (Contracts.desk), so the
+-- phone then gets its own copy of the cards in two columns (layers.css
+-- `ar-lphone`); paths and j/k follow the copy, the client in hand.
+export type Fit = { width: number?, phone: number? }
+-- The columns of a pane of 1100 px or less, the Mac's or a phone's.
+LayerCards.NARROW_COLUMNS = 2
+
 -- The view's columns of cards (the `projects` scroller's children), or nil
--- when no layer is on or no folder has facts. `columns`: Projects.COLUMNS.
+-- when no layer is on or no folder has facts. `columns`: the Mac's count.
 -- Cards go in the layers' order (lib/layer_views.luau), each into the
 -- shortest column so far; a narrow pane dissolves the columns.
-function LayerCards.render(ctx: C.ViewCtx, cols: { Facts.Column }, rows: { Row }, columns: number, bit_nodes: (Facts.Cell) -> { any }, drawn: boolean?): ({ any }?, { Entry })
+function LayerCards.render(ctx: C.ViewCtx, cols: { Facts.Column }, rows: { Row }, columns: number, bit_nodes: (Facts.Cell) -> { any }, drawn: boolean?, fit: Fit?): ({ any }?, { Entry })
 	local cards: { CardPlan } = {}
 	local owner = ctx.ui_root or ctx.ui
 	for _, col in cols do
@@ -323,44 +363,37 @@ function LayerCards.render(ctx: C.ViewCtx, cols: { Facts.Column }, rows: { Row }
 		if drawn ~= false then LayerCards.clear(owner) end
 		return nil, NO_STOPS
 	end
-	local paths: { [string]: string }? = if drawn ~= false then {} else nil
+	local mac = place(cards, columns, if fit ~= nil then fit.width else nil, ctx.ui)
+	local phone = if fit ~= nil and fit.phone ~= nil then place(cards, LayerCards.NARROW_COLUMNS, fit.phone, ctx.ui) else nil
+	local at, root = mac, "main.app.body.projects.inner."
+	if phone ~= nil then at, root = phone, root .. "ph." end
+	local paths: { [string]: string } = {}
 	local order: { Entry } = {}
-	local function fill(stacks: { { any } }?, first: number, last: number)
-		local heights: { number } = table.create(columns, 0)
-		local prefix = LayerCards.band_prefix(first)
-		local card_paths = paths
-		for i = first, last do
-			local plan = cards[i]
-			local height = height_of(plan, ctx.ui)
-			local k = 1
-			for j = 2, columns do
-				if heights[j] < heights[k] then k = j end
-			end
-			if stacks ~= nil then
-				local node = card(plan, ctx, bit_nodes)
-				node.p.class ..= LayerCards.order_class(i)
-				table.insert(stacks[k], node)
-			end
-			heights[k] += height
-			local path = "main.app.body.projects.inner." .. prefix .. "c" .. tostring(k) .. ".l-" .. plan.col.id
-			if card_paths ~= nil then card_paths[plan.col.id] = path end
-			-- This is the reading order on a narrow pane, card by card.
-			for _, s in plan.stops do
-				table.insert(order, { file = s.file, act = s.act, box = 0, path = path .. s.suffix })
-			end
-		end
-	end
-	local out = nil
-	if paths ~= nil then
-		out = LayerCards.grid(#cards, columns, fill)
-		navigation[owner] = { paths = paths, order = order }
-	else
-		for first = 1, #cards, LayerCards.BAND do
-			fill(nil, first, math.min(first + LayerCards.BAND - 1, #cards))
+	for i, plan in cards do
+		local path = root .. LayerCards.band_prefix(i) .. "c" .. tostring(at[i]) .. ".l-" .. plan.col.id
+		paths[plan.col.id] = path
+		-- This is the reading order on a narrow pane, card by card.
+		for _, s in plan.stops do
+			table.insert(order, { file = s.file, act = s.act, box = 0, path = path .. s.suffix })
 		end
 	end
 	table.freeze(order)
-	return out, order
+	if drawn == false then return nil, order end
+	navigation[owner] = { paths = paths, order = order }
+	local function grid(place_at: { number }, count: number): { any }
+		return LayerCards.grid(#cards, count, function(stacks, first, last)
+			for i = first, last do
+				local node = card(cards[i], ctx, bit_nodes)
+				node.p.class ..= LayerCards.order_class(i)
+				table.insert(stacks[place_at[i]], node)
+			end
+		end)
+	end
+	if phone == nil then return grid(mac, columns), order end
+	return {
+		U.div("ar-lmac", grid(mac, columns), "mac"),
+		U.div("ar-lphone", grid(phone, LayerCards.NARROW_COLUMNS), "ph"),
+	}, order
 end
 
 return LayerCards

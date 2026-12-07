@@ -20,9 +20,9 @@
 		border-radius: 15px;
 		background: none;
 		color: var(--t3);
+		&:hover { background: var(--sf-shade); color: var(--t1); }
+		&.is-on { background: var(--_j); color: var(--t1); }
 	}
-	& .ar-info-b:hover { background: var(--sf-shade); color: var(--t1); }
-	& .ar-info-b.is-on { background: var(--ar-sel); color: var(--t1); }
 	& .ar-info-pop {
 		position: absolute;
 		top: calc(100% + 8px);
@@ -45,7 +45,7 @@
 		text-align: left;
 		white-space: normal;
 		cursor: pointer;
-		animation: ar-info-in 140ms ease-out;
+		animation: ar-i 140ms ease-out;
 	}
 	/* Inset label tips from the title line, not the icon or the whole row.
 	   The roster reveals the tip in whichever part of Settings scrolls. */
@@ -63,7 +63,7 @@
 		& .ar-info:not(.is-below) .ar-info-pop {
 			top: auto;
 			bottom: calc(100% + 8px);
-			--ar-info-in-y: 4px;
+			--_iy: 4px;
 		}
 		& .ar-info.is-open:not(.is-below) > .ar-info-b::after {
 			top: auto;
@@ -74,8 +74,10 @@
 	}
 }
 .ar-info-b .sf-icon { width: 15px; height: 15px; }
-.ar-info-pop.is-end { right: -4px; }
-.ar-info-pop.is-start { left: -4px; }
+.ar-info-pop {
+	&.is-end { right: -4px; }
+	&.is-start { left: -4px; }
+}
 /* The notch: a square turned on its corner, centred under the ⓘ, on the
    callout's top edge. The ⓘ's button draws it, since the callout clips its
    own children (it scrolls long text) and may take its place from a box
@@ -95,12 +97,9 @@
 }
 .ar-info-p { display: block; }
 .ar-info-act { align-self: flex-start; }
-@keyframes ar-info-in {
-	from { opacity: 0; transform: translateY(var(--ar-info-in-y, -4px)); }
+@keyframes ar-i {
+	from { opacity: 0; transform: translateY(var(--_iy, -4px)); }
 	to { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-	:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-pop { animation: none; }
 }
 @media (max-width: 520px) {
 	:is(.sf-region, .sf-layer)[data-surface='plugin.simul.roster'] .ar-info-b { width: 44px; height: 44px; border-radius: 22px; }

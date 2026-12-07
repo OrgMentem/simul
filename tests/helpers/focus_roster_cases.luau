@@ -29,7 +29,8 @@ local function copy(value)
 end
 local function scene(mode)
 	local list=copy(sample.list)
-	list.at=os.time(); list.focus={mode=mode,view=if mode=="Work" then {"dev"} elseif mode=="Personal" then {"pim"} else nil}
+	local mapped=if mode=="Work" then {"dev"} elseif mode=="Personal" then {"pim"} else nil
+	list.at=os.time(); list.focus={mode=mode,view=mapped,mapped=mapped}
 	for _,a in list.agents do a.spheres=if a.project=="ledger-app" then {"dev"} else {"pim"} end
 	list.agents[1].spheres={"pim"}
 	list.places={{name="empty-dev",cwd="/work/empty-dev"},{name="empty-pim",cwd="/personal/empty-pim"}}
@@ -784,7 +785,8 @@ function Cases.boundaries(R)
 	u.sheet=nil
 	R.look(r)
 	check("Discovery stays off after leaving Settings",not Layers.wanted().repos)
-	file=string.sub(file,1,-2)..',"editors":{"simul":{"repos:dev":true,"repos:pim":true,"repo-in:/work/repo":true,"repo-out:/work/out":true}}}'
+	file=string.sub(file,1,-2)..',"editors":{"simul":{"repo-in:/work/repo":true,"repo-out:/work/out":true}}}'
+	H.values.settings={discovery="30"}
 	H.clock+=2000
 	R.look(r)
 	ctx=R.ctx(r)
@@ -795,7 +797,7 @@ function Cases.boundaries(R)
 	check("repo projects respect focus and the folder switches",string.find(text,"visible-repo",1,true)~=nil and not string.find(text,"hidden-repo",1,true) and not string.find(text,"left-out",1,true))
 	check("the repo project page opens",Page.project(ctx,"visible-repo").cwd=="/work/repo")
 	act(r,"choice","discovery:off")
-	check("explicit Off immediately stops discovery after a legacy opt-in",not Layers.wanted().repos and not R.ctx(r).repo_projects)
+	check("explicit Off immediately stops discovery",not Layers.wanted().repos and not R.ctx(r).repo_projects)
 	H.values.settings=saved
 	SpheresEditor.use(nil)
 	u.sheet=Sessions.open({ui=u,past=Past.view(os.time())},"/personal/empty-pim")
@@ -1092,20 +1094,11 @@ function Cases.form_states(R)
 	local F=require("../../lib/form_answers")
 	local Ask=require("../../lib/ask")
 	local json=require("./json")
-	local samples=require("../samples/forms")
-	local function field(name,kind,labels)
-		local options={}
-		for _,label in labels or {} do table.insert(options,{label=label,value=string.lower(label),picked=false,disabled=false}) end
-		return {name=string.lower(name),label=name,question=name,section=name,kind=kind,select=false,
-			options=options,other=kind~="text",value="",multiline=false,password=false,required=false}
-	end
-	local spec={tabs={{label="Store",fields={1},texts={"Testing the Simul card."}},
-		{label="Targets",fields={2},texts={}},{label="Notes",fields={3,4},texts={}}},
-		fields={field("Store","one",{"SQLite","Redis"}),field("Targets","many",{"npm","GitHub"}),
-			field("Notes","text"),field("Days","text")}}
-	local truth=Ask.dialog(assert(Ask.read(json.decode(samples.choice))))
+	local samples=require("../samples/cards")
+	local spec=require("../../lib/form").parse('<form><p>Context line before the questions.</p><fieldset><legend>Pick one channel</legend><label><input type="radio" name="channel" checked> Stable</label><label><input type="radio" name="channel"> Beta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks"> Lint</label><label><input type="checkbox" name="checks"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input name="comment"></label><label>Tier <select name="tier"><option>Free</option><option>Pro</option></select></label></fieldset></form>')
+	local truth=Ask.dialog(assert(Ask.read(json.decode(samples.start))))
 	local state=assert(F.start(spec,truth,truth.live),"form state starts")
-	F.apply(state,{field=1,pick=1})
+	F.apply(state,{field=1,pick=2})
 	local source=F.source; F.source=function() return spec end
 	local r=R.init(H.cx,nil)
 	local function form_scene(mode)
@@ -1114,9 +1107,9 @@ function Cases.form_states(R)
 	end
 	R.adopt(r,form_scene(nil),os.time()); r.forms[104]=state
 	R.adopt(r,form_scene("Work"),os.time())
-	check("actual form store keeps hidden pick",r.forms[104]==state and F.dialog(state).live.fields[1].picked[1]==true)
+	check("actual form store keeps hidden pick",r.forms[104]==state and F.dialog(state).live.fields[1].picked[2]==true)
 	R.adopt(r,form_scene(nil),os.time())
-	check("actual form store restores same pick",r.forms[104]==state and F.dialog(state).live.fields[1].picked[1]==true)
+	check("actual form store restores same pick",r.forms[104]==state and F.dialog(state).live.fields[1].picked[2]==true)
 	check("focus transitions send no form answer",#r.outbox==0)
 	local list=form_scene("Work")
 	list.agents[2].crew=101; list.agents[3].crew=101
@@ -1131,9 +1124,8 @@ function Cases.form_states(R)
 
 	-- A field can open on the card while omp still shows only its folded
 	-- summary. Leaving that seeded editor must not claim the pane's value.
-	local folded=Ask.dialog(assert(Ask.read(json.decode(samples.text_days))))
-	folded.live.fields[1].folded=true
-	folded.live.fields[1].value="line one line two"
+	local folded=Ask.dialog(assert(Ask.read(json.decode(samples.start))))
+	folded.live.fields[3].value="line one line two"
 	local function folded_editor()
 		local rr=R.init(H.cx,nil)
 		local ll=scene(nil); ll.agents[3].dialog=copy(folded)
@@ -1143,9 +1135,9 @@ function Cases.form_states(R)
 		rr.forms[104]=store
 		F.show(store,aa)
 		rr.ui.editing=104
-		rr.ui.answer_input={pane=104,question=aa.dialog.question,key="f1"}
+		rr.ui.answer_input={pane=104,question=aa.dialog.question,key="f3"}
 		local draft=Reply.draft(rr.ui,aa,os.time())
-		TextEdit.set(draft.buf,aa.dialog.live.fields[1].value)
+		TextEdit.set(draft.buf,aa.dialog.live.fields[3].value)
 		return rr,store,draft
 	end
 	r,state=folded_editor()
@@ -1201,7 +1193,7 @@ function Cases.override_actions(R)
 	act("focus-sphere","pim")
 	local release=Lanes.release; local releases=0
 	Lanes.release=function(...) releases+=1; return release(...) end
-	local mapped=copy(list); mapped.focus.view={"pim"}
+	local mapped=copy(list); mapped.focus.view={"pim"}; mapped.focus.mapped=mapped.focus.view
 	R.adopt(r,mapped,os.time())
 	check("mapping edit keeps Choose and its lane hold",r.focus_view.kind=="choose" and releases==0)
 	act("focus-follow")
@@ -1221,9 +1213,9 @@ function Cases.override_actions(R)
 	check("All retains editor and draft",r.ui.editing==102 and r.ui.drafts["102"]==draft and draft.buf.text=="held")
 	act("focus-follow")
 	r.ui.focus_panel = false
-	for _, key in {"e", "j"} do H.block.key(r,{name=key,text=key},H.cx) end
+	for _, key in {"f", "j"} do H.block.key(r,{name=key,text=key},H.cx) end
 	check("closed focus panel leaves engaged editor its keys",r.ui.editing==102 and contains(R.ctx(r).list,102)
-		and r.focus_override==nil and draft.buf.text=="heldej")
+		and r.focus_override==nil and draft.buf.text=="heldfj")
 	H.block.key(r,{name="escape"},H.cx)
 	check("escape after override releases target",not contains(R.ctx(r).list,102) and r.ui.editing==nil)
 	check("counting file fake sees zero reads and writes for every override action",reads==0 and writes==0)
@@ -1454,8 +1446,8 @@ function Cases.controls_native(R)
 	open(); local before=r.focus_view.kind; edit(" ")
 	check("panel native space activates row without editing find",r.ui.focus_panel and r.focus_view.kind=="choose"
 		and before=="follow" and Search.buffer(r.ui).text=="dev")
-	open(); edit("e")
-	check("panel native e toggles All without editing find",r.ui.focus_panel and r.focus_view.kind=="all" and Search.buffer(r.ui).text=="dev")
+	open(); edit("f")
+	check("panel native f toggles All without editing find",r.ui.focus_panel and r.focus_view.kind=="all" and Search.buffer(r.ui).text=="dev")
 	edit("bad","main.app.body.lanes.a.needs.body.a102.reply.editor")
 	check("panel ignores native edits from another field",r.ui.focus_panel and Search.buffer(r.ui).text=="dev")
 	H.block.event(r,{ev="edit",id=Search.ROW,from=0,to=0,text="",cursor=2,len=3},H.cx)

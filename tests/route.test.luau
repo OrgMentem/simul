@@ -410,6 +410,8 @@ do
 	local gone = past({ view = "projects", cursor = {}, cursor_file = "/s/claimed.jsonl" })
 	check("a cursor on a line no longer shown: ⏎ does nothing", route(gone, { name = "enter" }) == nil and Route.cursor_cwd(gone) == nil)
 	check("o is the projects view's only", route(past({ cursor = { needs = 101 } }), { name = "o", text = "o" }) == nil)
+	check("e opens Edit spheres in the projects view only", act_of(route(on_line, { name = "e", text = "e" })) == "sph:open"
+		and route(past({ cursor = { needs = 101 } }), { name = "e", text = "e" }) == nil)
 	local rows = {}
 	for _, row in Route.rows(Route.state(on_line)) do
 		rows[row.act or row.label] = true
@@ -764,7 +766,7 @@ do
 				for _, undrawn in { true, false } do
 					local full = {
 						view = "agents", sheet = kind, cancel = true, field = "quick", editing = true, card = true, open = true,
-						needs = true, snoozed = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
+						needs = true, snoozed = true, snoozable = true, idle_lane = true, can_send = true, working = steers, choosing = steers, parked = true, outdated = true, undrawn = undrawn,
 						draft = true, guess = true, past = true, stop = true, older = true, crew = true, held = true,
 						dialog = true, dialog_go = true, dialog_hidden = true, dialog_keys = true, dialog_other = true, dialog_note = true, asking = true, answer_line = true, field_back = true, deck = true, deck_done = true,
 						search = kind == "keys", page = true, page_edit = false,
@@ -789,6 +791,9 @@ do
 					if Route.holds(full, row.when) then seen = true end
 					full.deck = false
 					if Route.holds(full, row.when) then seen = true end
+					full.resend = true
+					if Route.holds(full, row.when) then seen = true end
+					full.resend = false
 				end
 			end
 		end
@@ -897,6 +902,51 @@ do
 	end)())
 end
 
+do
+	local Simul = require("../lib/simul")
+	local WModel = require("../lib/wmodel")
+	local Model = require("../lib/model")
+	local version = "0.70.0"
+	local current = {
+		pane = 201, state = "idle", since = 1, name = "Agent", project = "project", cwd = "/work/project",
+		launch = { version = version, file = "/tmp/session.jsonl" }, latest = version,
+	}
+	local working = table.clone(current)
+	working.pane, working.state = 202, "working"
+	local no_file = table.clone(current)
+	no_file.pane, no_file.launch = 203, { version = version }
+	local undrawn_working = table.clone(working)
+	undrawn_working.pane, undrawn_working.undrawn = 205, true
+	local undrawn_waiting = table.clone(undrawn_working)
+	undrawn_waiting.pane, undrawn_waiting.state = 206, "waiting_input"
+	local agents = { current, working, no_file, undrawn_working, undrawn_waiting }
+	local function snapshot()
+		return WModel.build({ window = "main", gen = "g1", now = 5, agents = agents, queue = {}, others = {} })
+	end
+	local raw = snapshot()
+	local remote = table.clone(raw.agents[1])
+	remote.pane, remote.window = 204, "second"
+	table.insert(raw.agents, remote)
+	local list = Model.read(raw)
+	table.remove(raw.agents)
+	no_file.launch = current.launch
+	check("a session file becoming available changes the published roster", WModel.key(raw) ~= WModel.key(snapshot()))
+	no_file.launch = { version = version }
+	local targets, elsewhere = Route.feed_targets(list)
+	check("the feed review includes the idle current-omp agent but excludes working and waiting agents even when undrawn", #targets == 1 and targets[1].pane == current.pane)
+	check("the feed review counts remote targets without requesting a restart in this window", elsewhere == 1)
+	check("the normal review excludes the current-omp agent", #Route.targets(list) == 0)
+	local sheet = Route.sheet("restart")
+	local extra = Route.extra(sheet)
+	extra.targets, extra.restart_reason = targets, "feed"
+	local outcome = Route.outcome(sheet, nil)
+	check("the feed confirmation asks to restart the frozen agent for the feed", outcome ~= nil and outcome.act == "restart" and outcome.payload.reason == "feed" and outcome.payload.targets[1].pane == current.pane)
+	check("the window allows the newest omp only for the feed request", Simul.restart_refusal(current, "feed") == nil and Simul.restart_refusal(current, nil) == "it runs the newest omp")
+	check("the feed request keeps the window's blockers", Simul.restart_refusal(working, "feed") == "working" and Simul.restart_refusal(no_file, "feed") == "Tern names no session file for it")
+	check("the feed guard rejects working and waiting undrawn agents", Simul.restart_refusal(undrawn_working, "feed") == "it is busy" and Simul.restart_refusal(undrawn_waiting, "feed") == "it is busy")
+	check("a single-agent restart from the card can still recover working and waiting undrawn agents", Simul.restart_refusal(undrawn_working, nil) == nil and Simul.restart_refusal(undrawn_waiting, nil) == nil)
+end
+
 -- An agent Tern no longer draws restarts from its card, in any live state ----------------------
 do
 	local list = table.clone(sample.list)
@@ -979,8 +1029,9 @@ do
 	check("project selection remains independent", Route.selected(ctx).pane == 106)
 end
 
+local sphere_key = require("../lib/spheres_mode").key_act
 check("Edit spheres distinguishes slash from the typed question mark",
-	Route.spheres_key({ name = "/", text = "?", shift = true }) == "sph:keys"
-		and Route.spheres_key({ name = "/", text = "/" }) == "sph:find")
+	sphere_key({ name = "/", text = "?", shift = true }) == "sph:keys"
+		and sphere_key({ name = "/", text = "/" }) == "sph:find")
 
 T.done()

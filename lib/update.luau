@@ -3,7 +3,7 @@
 -- update command, so Simul asks the public repository for its version tags
 -- at most once a day (Settings › Alerts › Check for updates, on by default)
 -- or when you ask, and Update runs the documented steps for this install
--- kind. Never silently: each update runs new code with your full access.
+-- kind. Automatic patch updates are opt-in.
 --
 -- tools/update.sh does the Git and Tern work: `check` names the install kind
 -- and lists the tags with one anonymous `git ls-remote`; `run` fetches, checks
@@ -12,13 +12,19 @@
 -- it writes its progress to `<data>/update-run.txt`, which the new VM reads.
 --
 -- The last check lives in kv `update_v1` (Kv.shared: every block VM may write
--- it): `{ at, dir, kind, source, current, latest, answer }`. `latest` stays
+-- it): `{ at, dir, kind, reason, source, current, latest, answer }`. `latest` stays
 -- from an earlier check when the remote gives no answer.
+local Auto = require("./update_auto")
 local Kv = require("./kv")
+local Model = require("./model")
+local Notes = require("./update_notes")
 local U = require("./ui")
 
 local Update = {}
 Update.KEY = "update_v1"
+local SKIP_KEY = "update_skip_v1"
+local NOTES_KEY = "update_notes_v1"
+local NOTES_RETRY_S = 6 * 3600
 Update.CLAIM_KEY = "update_claim_v1" -- a VM's daily check in flight (epoch s)
 Update.CLAIM_S = 60
 Update.DAY_S = 86400
@@ -29,11 +35,14 @@ Update.RUN_FILE = "update-run.txt"
 Update.NOTES = "https://github.com/OrgMentem/simul/releases/tag/v"
 Update.GUIDE = "https://github.com/OrgMentem/simul/blob/main/docs/install.md#update-or-remove-simul"
 
-export type Record = { at: number, dir: string?, kind: string, source: string?, current: string?, latest: string?, answer: string? }
-export type Run = { state: string, step: string, version: string?, feed: boolean, message: string, at: number }
+export type Record = { at: number, dir: string?, kind: string, reason: string?, source: string?, current: string?, latest: string?, answer: string? }
+export type Run = { id: string?, state: string, step: string, version: string?, feed: boolean, automatic: boolean?, message: string, at: number }
+type NotesRecord = { version: string, lines: { string }?, claim_at: number?, retry_at: number? }
 export type View = {
 	phase: string, -- off, none, unknown, checking, current, available, noanswer, running, done, failed
 	current: string?, latest: string?, kind: string?, step: string?, message: string?, feed: boolean, checked: number?,
+	reason: string?, release_managed: boolean?, skipped: boolean?,
+	notes: { string }?,
 }
 
 -- `major.minor.patch` as numbers, or nil.
@@ -86,29 +95,61 @@ function Update.parse_run(text: string): Run?
 	local f = Update.parse_lines(text)
 	local state = f.state
 	if state ~= "running" and state ~= "done" and state ~= "failed" then return nil end
-	return { state = state, step = f.step or "", version = f.version, feed = f.feed == "1", message = f.message or "", at = tonumber(f.at) or 0 }
-end
-
--- The run file's text for `run` (tools/update.sh writes the same lines).
-function Update.format_run(run: Run): string
-	return string.format("state=%s\nstep=%s\nversion=%s\nfeed=%s\nat=%d\nmessage=%s\n",
-		run.state, run.step, run.version or "", if run.feed then "1" else "0", run.at, run.message)
+	local id = f.id
+	if id == nil or id == "" then return nil end
+	return { id = id, state = state, step = f.step or "", version = f.version, feed = f.feed == "1",
+		automatic = f.auto == "1", message = f.message or "", at = tonumber(f.at) or 0 }
 end
 
 -- This VM's state: the check or run it started, the run file it read.
-local S: { checking: boolean, asked: boolean, run: Run?, current: string?, current_read: boolean, dirty: boolean, seen: string? } = {
-	checking = false, asked = false, run = nil, current = nil, current_read = false, dirty = false, seen = nil,
+local S: {
+	checking: boolean, asked: boolean, run_after_check: boolean, retry_record: Record?,
+	run: Run?, current: string?, current_read: boolean, release_managed: boolean?, dirty: boolean, seen: string?,
+	clearing: boolean, completion: string?, stopped_id: string?, auto_declined: string?, notes_seen: { string }?,
+} = {
+	checking = false, asked = false, run_after_check = false, current_read = false, dirty = false,
+	clearing = false,
 }
 
 -- For tests: forget this VM's state.
 function Update.reset()
 	S.checking, S.asked, S.run, S.current, S.current_read, S.dirty, S.seen = false, false, nil, nil, false, false, nil
+	S.run_after_check, S.retry_record, S.release_managed = false, nil, nil
+	S.clearing, S.completion, S.stopped_id, S.auto_declined, S.notes_seen = false, nil, nil, nil, nil
 end
 
 function Update.record(api: any): Record?
 	local ok, raw = pcall(api.kv.get, Update.KEY)
 	if not ok or type(raw) ~= "table" or type(raw.at) ~= "number" or type(raw.kind) ~= "string" then return nil end
 	return raw :: any
+end
+
+local function release_managed(api: any): boolean
+	if S.release_managed == nil then
+		local ok, exists = pcall(api.fs.exists, api.plugin.dir .. "/.tern-release.json")
+		S.release_managed = ok and exists == true
+	end
+	return S.release_managed == true
+end
+
+local function skipped_version(api: any): string?
+	local ok, version = pcall(api.kv.get, SKIP_KEY)
+	return if ok and type(version) == "string" then version else nil
+end
+
+local function notes_record(api: any, version: string): NotesRecord?
+	local ok, raw = pcall(api.kv.get, NOTES_KEY)
+	return if ok and type(raw) == "table" and raw.version == version then raw else nil
+end
+
+local function auto_attempted(api: any, version: string): boolean
+	if S.auto_declined == version then return true end
+	local ok, text = pcall(api.fs.read, api.plugin.data .. "/update-auto", 65536)
+	if not ok or type(text) ~= "string" then return false end
+	for attempted in text:gmatch("[^\n]+") do
+		if attempted == version then return true end
+	end
+	return false
 end
 
 -- The running version, from this copy's plugin.toml (read once per VM).
@@ -132,118 +173,145 @@ local function cli_path(api: any): string?
 	return if found then cli else nil
 end
 
--- Test overrides, passed on to the script when set (the quoted names let a
--- sandbox pass them: tern-sandbox only forwards variables a plugin names).
-local function env(api: any): { [string]: string }?
+-- Pass test overrides when set. A run explicitly sets its own update mode.
+-- The quoted names let tern-sandbox forward the variables.
+local function env(api: any, automatic: boolean?): { [string]: string }?
 	local out: { [string]: string } = {}
-	local any = false
-	for _, name in { "SIMUL_UPDATE_REMOTE", "SIMUL_RELEASE_DIR" } do
+	if automatic ~= nil then out.SIMUL_UPDATE_AUTO = if automatic then "1" else "0" end
+	for _, name in { "SIMUL_UPDATE_REMOTE", "SIMUL_RELEASE_DIR", "SIMUL_UPDATE_NOTES_URL" } do
 		local ok, value = pcall(api.getenv, name)
 		if ok and type(value) == "string" and value ~= "" then
 			out[name] = value
-			any = true
 		end
 	end
-	return if any then out else nil
+	return if next(out) ~= nil then out else nil
+end
+
+local function fetch_notes(api: any, latest: string, current: string, now: number, notes: NotesRecord?)
+	if notes ~= nil then
+		local claim, retry = notes.claim_at, notes.retry_at
+		if (claim ~= nil and now >= claim and now - claim < Update.CLAIM_S) or (retry ~= nil and now < retry) then return end
+	end
+	if not pcall(Kv.shared, api, NOTES_KEY, { version = latest, claim_at = now }) then return end
+	local stamp_key = Kv.stamp_key(NOTES_KEY)
+	local stamped, stamp = pcall(api.kv.get, stamp_key)
+	if not stamped then return end
+	local dir, started_at = api.plugin.dir, os.time()
+	local function finish(result: any)
+		local record = Update.record(api)
+		local cached = notes_record(api, latest)
+		local ok, owner = pcall(api.kv.get, stamp_key)
+		-- A late answer must not replace a new version or a renewed claim.
+		if record == nil or record.dir ~= dir or record.latest ~= latest or cached == nil
+			or cached.claim_at ~= now or not ok or not Kv.equal(stamp, owner) then return end
+		if result ~= nil and result.status == 0 and type(result.stdout) == "string" then
+			pcall(Kv.shared, api, NOTES_KEY, { version = latest, lines = Notes.summary(result.stdout, current, latest, 3) })
+		else
+			local retry_at = now + math.max(0, os.time() - started_at) + NOTES_RETRY_S
+			pcall(Kv.shared, api, NOTES_KEY, { version = latest, retry_at = retry_at })
+		end
+	end
+	local started = pcall(api.process.run, { "/bin/sh", dir .. "/tools/update.sh", "notes", latest, current },
+		{ timeout_ms = 15000, env = env(api) }, finish)
+	if not started then finish(nil) end
 end
 
 local function run_file(api: any): string
 	return api.plugin.data .. "/" .. Update.RUN_FILE
 end
 
-local function feed_file(api: any): string
-	return api.plugin.data .. "/update-feed"
+local function read_run(api: any): Run?
+	local ok, text = pcall(api.fs.read, run_file(api), 4096)
+	return if ok and type(text) == "string" then Update.parse_run(text) else nil
+end
+
+-- The script compares the ID and removes the run and its feed under the lock.
+local function clear_run(api: any, run: Run, cleared: () -> ())
+	if S.clearing then return end
+	if run.id == nil then
+		if read_run(api) == nil then cleared() end
+		return
+	end
+	S.clearing = true
+	local started = pcall(api.process.run, { "/bin/sh", api.plugin.dir .. "/tools/update.sh", "clear", api.plugin.data, run.id },
+		{ timeout_ms = 5000 }, function(result: any)
+			S.clearing, S.dirty = false, true
+			if result.status == 0 then cleared() end
+		end)
+	if not started then S.clearing = false end
+end
+
+local function mark_stopped(run: Run)
+	run.state, run.message = "failed", "The update stopped before it finished"
 end
 
 -- Reads the run file on every call: the other VM's run, or this VM's after
 -- a reload, shows here too.
 local function poll_run(api: any, now: number): boolean
 	local before = S.run
-	local ok, text = pcall(api.fs.read, run_file(api), 4096)
-	local run = if ok and type(text) == "string" then Update.parse_run(text) else nil
-	if run ~= nil and run.state == "running" and now - run.at > Update.STALE_S then
-		-- Written back, so OK can clear it and every VM reads the end.
-		run = { state = "failed", step = run.step, version = run.version, feed = run.feed, message = "The update stopped before it finished", at = run.at }
-		pcall(api.fs.write, run_file(api), Update.format_run(run))
+	local run = read_run(api)
+	if run ~= nil and run.state == "running" and (run.id == S.stopped_id or now - run.at > Update.STALE_S) then
+		mark_stopped(run)
 	end
-	if run == nil and before ~= nil and (before.state == "running" or before.step == "start") then
-		-- The file is not there yet (the run just started), or this VM's own
-		-- run could not start and wrote none.
+	if run == nil and before ~= nil and before.id == nil then
+		-- A new run has not written a file, or failed before writing one.
 		return false
 	end
 	S.run = run
 	local a, b = before, run
-	return (a == nil) ~= (b == nil) or (a ~= nil and b ~= nil and (a.state ~= b.state or a.step ~= b.step or a.message ~= b.message or a.at ~= b.at))
+	return (a == nil) ~= (b == nil) or (a ~= nil and b ~= nil and (a.id ~= b.id or a.state ~= b.state or a.step ~= b.step or a.message ~= b.message))
 end
 
 local function start_check(api: any, now: number, asked: boolean)
 	S.checking, S.asked, S.dirty = true, false, true
+	local retry = asked and S.run_after_check
+	S.run_after_check = false
 	local dir = api.plugin.dir
 	local before = Update.record(api)
+	if before ~= nil and before.dir ~= dir then before = nil end
 	if not asked then
 		-- A short claim, so the other VM does not ask too; it lapses if this
 		-- VM goes before its answer.
 		pcall(Kv.shared, api, Update.CLAIM_KEY, now)
 	end
 	local argv = { "/bin/sh", dir .. "/tools/update.sh", "check", dir, cli_path(api) or "", api.plugin.data }
-	local started = pcall(api.process.run, argv, { timeout_ms = Update.CHECK_MS, env = env(api) }, function(result: any)
+	local function finish(stdout: string)
 		S.checking, S.dirty = false, true
-		local fields, tags = Update.parse_lines(if type(result.stdout) == "string" then result.stdout else "")
-		local kind = fields.kind or "none"
+		local fields, tags = Update.parse_lines(stdout)
+		local kind = fields.kind or (if before ~= nil then before.kind else "unknown")
 		local answer = fields.answer
-		local latest = if answer == "yes" then Update.latest(tags)
-			elseif before ~= nil and before.dir == dir then before.latest else nil
-		local record = { at = now, dir = dir, kind = kind, source = fields.source, current = fields.current, latest = latest, answer = answer }
+		local latest = if answer == "yes" then Update.latest(tags) elseif before ~= nil then before.latest else nil
+		local source = fields.source or (if fields.kind == nil and before ~= nil then before.source else nil)
+		local reason = fields.reason or (if fields.kind == nil and before ~= nil then before.reason else nil)
+		local record = { at = now, dir = dir, kind = kind, reason = reason, source = source, current = fields.current, latest = latest, answer = answer }
 		pcall(Kv.shared, api, Update.KEY, record)
-	end)
-	if not started then
-		S.checking = false
-		pcall(Kv.shared, api, Update.KEY, { at = now, dir = dir, kind = "none" })
+		if retry and answer == "yes" then S.retry_record = record end
 	end
+	local started = pcall(api.process.run, argv, { timeout_ms = Update.CHECK_MS, env = env(api) }, function(result: any)
+		finish(if type(result.stdout) == "string" then result.stdout else "")
+	end)
+	if not started then finish("") end
 end
 
 -- What a redraw depends on in the stored check.
-local function signature(record: Record?): string?
+local function signature(record: Record?, skipped: string?): string?
 	if record == nil then return nil end
-	return table.concat({ tostring(record.at), record.kind, tostring(record.latest), tostring(record.answer), tostring(record.dir) }, "|")
+	return table.concat({ tostring(record.at), record.kind, tostring(record.reason), tostring(record.latest), tostring(record.answer), tostring(record.dir), tostring(skipped) }, "|")
 end
 
--- One look, every second from the roster's tick: reads a running update's
--- progress and starts the daily check (or the one you asked for). True when
--- the view changed.
-function Update.tick(api: any, now: number, enabled: boolean): boolean
-	if api.runtime.os == "ios" then return false end
-	local changed = poll_run(api, now)
-	if not S.checking and (S.run == nil or S.run.state ~= "running") then
-		local record = Update.record(api)
-		local ok_claim, claim = pcall(api.kv.get, Update.CLAIM_KEY)
-		local claimed = ok_claim and type(claim) == "number" and now >= claim and now - claim < Update.CLAIM_S
-		local due = enabled and not claimed
-			and (record == nil or record.dir ~= api.plugin.dir or now - record.at >= Update.DAY_S or now < record.at)
-		if S.asked or due then start_check(api, now, S.asked) end
-	end
-	-- Another VM's check changes the stored record: redraw.
-	local seen = signature(Update.record(api))
-	if seen ~= S.seen then
-		S.seen = seen
-		changed = true
-	end
-	changed = changed or S.dirty
-	S.dirty = false
-	return changed
-end
-
--- What the settings row and the notice show.
-function Update.view(api: any, enabled: boolean): View
+local function view_of(api: any, enabled: boolean, record: Record?): View
 	local current = Update.current(api)
-	local record = Update.record(api)
 	local run = S.run
 	local out: View = { phase = "unknown", current = current, feed = false }
-	if record ~= nil and record.dir == api.plugin.dir then
-		out.kind, out.latest, out.checked = record.kind, record.latest, record.at
+	local same_copy = record ~= nil and record.dir == api.plugin.dir
+	if same_copy and record ~= nil then
+		out.kind, out.reason, out.latest, out.checked = record.kind, record.reason, record.latest, record.at
 	end
-	if api.runtime.os == "ios" then
+	local ios = api.runtime.os == "ios"
+	out.release_managed = not ios and release_managed(api)
+	if ios or out.release_managed then
 		out.phase = "none"
+		if ios then out.reason = "ios" end
 	elseif run ~= nil then
 		out.phase, out.step, out.message, out.feed = run.state, run.step, run.message, run.feed
 		out.latest = run.version or out.latest
@@ -263,45 +331,60 @@ function Update.view(api: any, enabled: boolean): View
 	return out
 end
 
+-- What the settings row and the notice show. The notice does not need the notes.
+function Update.view(api: any, enabled: boolean, include_notes: boolean?): View
+	local out = view_of(api, enabled, Update.record(api))
+	if out.phase == "available" and out.latest ~= nil then
+		out.skipped = out.latest == skipped_version(api)
+		if include_notes ~= false and not out.skipped then
+			local notes = notes_record(api, out.latest)
+			out.notes = if notes ~= nil then notes.lines else nil
+		end
+	end
+	return out
+end
+
 -- Whether the kind can update from Simul.
 function Update.can_run(kind: string?): boolean
 	return kind == "pull" or kind == "install"
 end
 
 -- Starts Update for the version the last check found.
-local function start_run(api: any, now: number): boolean
-	local record = Update.record(api)
-	if record == nil or not Update.can_run(record.kind) or record.source == nil or S.checking then return false end
+local function start_run(api: any, now: number, record: Record?, automatic: boolean, expected: string?): boolean
+	if record == nil or record.dir ~= api.plugin.dir or not Update.can_run(record.kind) or record.source == nil
+		or S.checking or S.clearing or api.runtime.os == "ios" or release_managed(api) then return false end
 	if S.run ~= nil and S.run.state == "running" then return false end
-	local version = record.latest
-	if not Update.newer(version, Update.current(api)) then return false end
+	local version, current = record.latest, Update.current(api)
+	if version == nil or not Update.newer(version, current) then return false end
+	if automatic and (not Auto.is_patch(version, current) or (expected ~= nil and version ~= expected)
+		or version == skipped_version(api) or auto_attempted(api, version)) then return false end
 	local cli = cli_path(api)
-	if record.kind == "install" and cli == nil then
+	if cli == nil then
 		S.run = { state = "failed", step = "start", version = version, feed = false, message = "Simul cannot find the Tern command", at = now }
 		return true
 	end
 	local dir = api.plugin.dir
 	S.run = { state = "running", step = "fetch", version = version, feed = false, message = "", at = now }
-	local argv = { "/bin/sh", dir .. "/tools/update.sh", "run", record.kind, record.source :: string, api.plugin.data, cli or "", version :: string }
-	local started, err = pcall(api.process.run, argv, { timeout_ms = Update.RUN_MS, env = env(api) }, function(result: any)
-		-- The file says how it ended; a process that died early left it running.
-		-- Status 3: another run holds the lock, and the file is that run's.
+	local argv = { "/bin/sh", dir .. "/tools/update.sh", "run", record.kind, record.source :: string, api.plugin.data, cli, version }
+	local started, err = pcall(api.process.run, argv, { timeout_ms = Update.RUN_MS, env = env(api, automatic) }, function(result: any)
 		S.dirty = true
-		local ok, text = pcall(api.fs.read, run_file(api), 4096)
-		local run = if ok and type(text) == "string" then Update.parse_run(text) else nil
-		-- A held lock (status 3, or a newer run that took it since): the
-		-- file belongs to that run.
-		local okx, locked = pcall(api.fs.exists, api.plugin.data .. "/update.lock")
-		if result.status == 3 or (okx and locked == true) then
+		local run = read_run(api)
+		-- A held lock, a duplicate or a busy roster is not an update failure.
+		if result.status == 3 or result.status == 4 or result.status == 5 then
+			if result.status == 4 then S.auto_declined = version end
 			S.run = run
 			return
 		end
-		if run ~= nil and run.state == "running" then
-			-- Written back, so every VM's poll reads the end.
-			run.state, run.message = "failed", "The update stopped before it finished"
-			pcall(api.fs.write, run_file(api), Update.format_run(run))
+		local fields = if type(result.stdout) == "string" then Update.parse_lines(result.stdout) else nil
+		if run ~= nil and run.state == "running" and result.status ~= 0 and fields ~= nil then
+			if run.id == fields.id then
+				S.stopped_id = run.id
+				mark_stopped(run)
+			end
 		end
-		S.run = run or { state = "failed", step = "start", version = version, feed = false, message = "The update did not start", at = now }
+		-- Another VM can clear the file before this process reports its exit.
+		S.run = if run ~= nil or result.status == 0 or (fields ~= nil and fields.id ~= nil) then run
+			else { state = "failed", step = "start", version = version, feed = false, message = "The update did not start", at = now }
 	end)
 	if not started then
 		S.run = { state = "failed", step = "start", version = version, feed = false, message = "The update did not start: " .. tostring(err), at = now }
@@ -309,46 +392,141 @@ local function start_run(api: any, now: number): boolean
 	return true
 end
 
--- The update acts. Returns whether it handled `act`, and a link to open.
-function Update.act(api: any, act: string, now: number): (boolean, string?)
-	if act == "update-check" then
-		S.asked = true
-		Update.tick(api, now, false)
-		return true, nil
-	elseif act == "update-run" then
-		start_run(api, now)
-		return true, nil
-	elseif act == "update-ok" then
-		-- After a failure, look again: the branch may hold a newer version.
-		local run = S.run
-		if run ~= nil and run.state == "failed" then S.asked = true end
-		-- Only the run this row showed: a newer run's file stays.
-		local ok, text = pcall(api.fs.read, run_file(api), 4096)
-		local file = if ok and type(text) == "string" then Update.parse_run(text) else nil
-		if file ~= nil and run ~= nil and file.at == run.at and file.state ~= "running" then
-			pcall(api.fs.remove, run_file(api))
-			-- The feed waits for omp restarts until an update finished.
-			if file.state == "done" then pcall(api.fs.remove, feed_file(api)) end
+local function can_check(api: any, record: Record?): boolean
+	return api.runtime.os ~= "ios" and not release_managed(api)
+		and (record == nil or record.dir ~= api.plugin.dir or record.kind ~= "none" or record.reason == "nocli")
+end
+
+-- Returns a redraw, a completion notice, and the version to install after
+-- the roster saves its state. The roster passes that version to update-auto.
+function Update.tick(api: any, now: number, enabled: boolean, auto: boolean?, busy: boolean?): (boolean, string?, string?)
+	if api.runtime.os == "ios" then return false, nil, nil end
+	local changed = poll_run(api, now)
+	local run = S.run
+	if run ~= nil and run.state == "done" and not run.feed then
+		clear_run(api, run, function()
+			S.completion = "Updated to Simul " .. tostring(run.version) .. (if run.automatic then " automatically" else "")
+		end)
+	end
+	local completion = S.completion
+	S.completion = nil
+	local record = Update.record(api)
+	local retry = S.retry_record
+	S.retry_record = nil
+	if retry ~= nil and S.run == nil then
+		changed = start_run(api, now, retry, false) or changed
+	end
+	if not S.checking and S.run == nil and can_check(api, record) then
+		local due = enabled and (record == nil or record.dir ~= api.plugin.dir or now - record.at >= Update.DAY_S or now < record.at)
+		if due and not S.asked then
+			local ok, claim = pcall(api.kv.get, Update.CLAIM_KEY)
+			due = not (ok and type(claim) == "number" and now >= claim and now - claim < Update.CLAIM_S)
 		end
-		S.run = nil
-		return true, nil
+		if S.asked or due then
+			start_check(api, now, S.asked)
+			record = Update.record(api)
+		end
+	end
+	local skipped = skipped_version(api)
+	local seen = signature(record, skipped)
+	if seen ~= S.seen then
+		S.seen = seen
+		changed = true
+	end
+	local view = view_of(api, enabled, record)
+	local latest, current = view.latest, view.current
+	local lines: { string }? = nil
+	local auto_version: string? = nil
+	if view.phase == "available" and latest ~= nil and current ~= nil and latest ~= skipped then
+		local notes = notes_record(api, latest)
+		lines = if notes ~= nil then notes.lines else nil
+		if enabled and lines == nil then fetch_notes(api, latest, current, now, notes) end
+		if record ~= nil and record.source ~= nil then
+			if Auto.due({ phase = view.phase, kind = view.kind, current = current, latest = latest, skipped = skipped }, {
+				enabled = enabled, auto = auto == true, busy = busy == true,
+			}) and not auto_attempted(api, latest) then
+				auto_version = latest
+			end
+		end
+	end
+	if not Kv.equal(S.notes_seen, lines) then
+		S.notes_seen = lines
+		changed = true
+	end
+	changed = changed or S.dirty
+	S.dirty = false
+	return changed, completion, auto_version
+end
+
+local HAND_UPDATE = [=[(
+  dir="$HOME/.local/share/simul-release"
+  if [ ! -e "$dir" ]; then
+    git clone --depth 1 --branch release https://github.com/OrgMentem/simul.git "$dir"
+  elif [ "$(git -C "$dir" symbolic-ref --short -q HEAD)" = release ]; then
+    git -C "$dir" pull --ff-only
+  else
+    git -C "$dir" fetch --depth 1 origin release &&
+      git -C "$dir" checkout -B release FETCH_HEAD
+  fi &&
+    grep -q '^id = "simul"' "$dir/plugin.toml" &&
+    tern plugin install "$dir" --force
+)]=]
+
+local function manual_command(kind: string?): string?
+	return if kind == "manual" or kind == "url" then HAND_UPDATE else nil
+end
+
+local function offers_retry(step: string?): boolean
+	return step ~= "start" and step ~= "pull"
+end
+
+-- Returns whether it handled `act`, a link to open, and text to copy.
+function Update.act(api: any, act: string, now: number, auto_version: string?): (boolean, string?, string?)
+	if act == "update-check" then
+		if not S.checking and S.run == nil and can_check(api, Update.record(api)) then start_check(api, now, true) end
+		return true, nil, nil
+	elseif act == "update-run" or act == "update-auto" then
+		start_run(api, now, Update.record(api), act == "update-auto", auto_version)
+		return true, nil, nil
+	elseif act == "update-ok" or act == "update-retry" then
+		local run = S.run
+		if run == nil or run.state == "running" then return true, nil, nil end
+		local failed = run.state == "failed"
+		local retry = act == "update-retry"
+		if retry and (not failed or not offers_retry(run.step)) then return true, nil, nil end
+		clear_run(api, run, function()
+			if S.run == nil or S.run.id == run.id then
+				S.run = nil
+				if failed then S.asked, S.run_after_check = true, retry end
+			end
+		end)
+		return true, nil, nil
+	elseif act == "update-skip" then
+		local view = Update.view(api, false, false)
+		if view.phase == "available" and view.latest ~= nil and not view.skipped then
+			pcall(Kv.shared, api, SKIP_KEY, view.latest)
+		end
+		return true, nil, nil
+	elseif act == "update-copy" then
+		local view = Update.view(api, false, false)
+		return true, nil, if view.phase == "available" then manual_command(view.kind) else nil
 	elseif act == "update-notes" then
 		local record = Update.record(api)
 		local version = if S.run ~= nil and S.run.version ~= nil then S.run.version elseif record ~= nil then record.latest else nil
-		return true, if version ~= nil then Update.NOTES .. version else nil
+		return true, if version ~= nil then Update.NOTES .. version else nil, nil
 	elseif act == "update-guide" then
-		return true, Update.GUIDE
+		return true, Update.GUIDE, nil
 	end
-	return false, nil
+	return false, nil, nil
 end
 
 local STEPS: { [string]: string } = {
-	fetch = "Downloading", pull = "Updating the release folder", install = "Installing", check = "Checking the release",
+	fetch = "Downloading", pull = "Updating the release folder", install = "Installing", check = "Checking the release", verify = "Starting the new version",
 }
 
 -- The notice for the view switch's hold, and its dot: nil when nothing waits.
 function Update.notice(view: View, enabled: boolean): any?
-	if view.phase == "available" and enabled then
+	if view.phase == "available" and enabled and not view.skipped then
 		return { id = "sheet-settings=alerts.updates", label = "Simul " .. tostring(view.latest) .. " is available", icon = "download" }
 	elseif view.phase == "done" and view.feed then
 		return { id = "sheet-settings=alerts.updates", label = "Restart omp sessions for the new feed", icon = "download" }
@@ -360,7 +538,7 @@ end
 
 -- The status row under Check for updates. `sessions`: the titles of the
 -- live omp agents (a new feed loads when they restart).
-function Update.settings_row(view: View, sessions: { string }): any
+function Update.settings_row(view: View, sessions: { string }, now: number): any
 	local lines: { any } = {}
 	local buttons: { any } = {}
 	local version = tostring(view.latest)
@@ -370,51 +548,72 @@ function Update.settings_row(view: View, sessions: { string }): any
 	local function check_now()
 		table.insert(buttons, U.button("check", "Check now", "update-check"))
 	end
-	local notes = U.button("notes", "Release notes", "update-notes")
+	local function checked(): string
+		if view.checked == nil then return "" end
+		local age = Model.age(now - view.checked, true)
+		return " · checked " .. (if age == "now" then "just now" else age)
+	end
 	local phase = view.phase
 	if phase == "none" then
-		line("This copy is linked to a folder or runs on a phone: update it where it came from", "h")
-		check_now()
+		if view.reason == "ios" then
+			line("Updates run on the Mac", "h")
+		elseif view.release_managed then
+			line("This copy comes from tools/tern-release: release a new version with it", "h")
+		elseif view.reason == "nocli" then
+			line("Simul cannot find the Tern command; it tries again at the next check", "h")
+			check_now()
+		else
+			line("This copy is linked to a folder: update that folder", "h")
+		end
 	elseif phase == "checking" then
 		line("Checking for a new version", "h")
 		table.insert(buttons, U.wait_spinner("Checking"))
 	elseif phase == "available" then
+		if not view.skipped and view.notes ~= nil then
+			for i, note in view.notes do line("· " .. note, "note-" .. i) end
+		end
+		table.insert(buttons, U.button("notes", "Release notes", "update-notes"))
+		if not view.skipped then table.insert(buttons, U.button("skip", "Skip", "update-skip")) end
 		if Update.can_run(view.kind) then
-			line("Update downloads and installs it", "h")
-			table.insert(buttons, notes)
+			line("Takes about 10 seconds. Simul reloads; your agents keep running.", "h")
 			table.insert(buttons, U.button("run", "Update", "update-run", { class = "is-primary" }))
 		else
-			line(if view.kind == "url" then "Simul cannot update a copy installed from a Git address: install it from the release branch"
-				else "Simul cannot find its release folder: update with the install guide's steps", "h")
-			table.insert(buttons, notes)
+			local command = manual_command(view.kind)
+			if command ~= nil then
+				line(command, "cmd")
+				table.insert(buttons, U.button("copy", "Copy", "update-copy", { title = "Copy update command" }))
+			end
 			table.insert(buttons, U.button("guide", "Install guide", "update-guide"))
 		end
 	elseif phase == "running" then
 		line(STEPS[view.step or ""] or "Updating", "h")
 		table.insert(buttons, U.wait_spinner("Updating"))
 	elseif phase == "done" then
-		line("Installed", "h")
 		if view.feed then
 			local names = table.concat(sessions, ", ", 1, math.min(#sessions, 3)) .. (if #sessions > 3 then string.format(" and %d more", #sessions - 3) else "")
 			line(if #sessions > 0 then "Restart these omp sessions to load the new feed: " .. names else "Restart omp sessions to load the new feed", "feed")
+			table.insert(buttons, U.button("ok", "OK", "update-ok"))
+			table.insert(buttons, U.button("restart", "Restart them", "update-restart", { class = "is-primary" }))
 		end
-		table.insert(buttons, U.button("ok", "OK", "update-ok"))
 	elseif phase == "failed" then
 		line(view.message or "The update failed", "h", true)
+		table.insert(buttons, if offers_retry(view.step) then U.button("retry", "Try again", "update-retry")
+			else U.button("guide", "Install guide", "update-guide"))
 		table.insert(buttons, U.button("ok", "OK", "update-ok"))
 	elseif phase == "noanswer" then
-		line("No answer from GitHub. Simul tries again tomorrow", "h")
+		line("No answer from GitHub" .. checked(), "h")
 		check_now()
 	elseif phase == "current" then
-		line("This is the newest version", "h")
+		line("This is the newest version" .. checked(), "h")
 		check_now()
 	else
 		line("Simul has not checked yet", "h")
 		check_now()
 	end
-	local title = if phase == "available" or (phase == "running" or phase == "done" or phase == "failed") then "Simul " .. version
+	local title = if phase == "available" then "Simul " .. version .. (if view.skipped then " skipped" else " is available")
+		elseif phase == "done" then "Simul " .. version .. " is installed"
+		elseif phase == "running" or phase == "failed" then "Simul " .. version
 		else "Simul " .. tostring(view.current)
-	if phase == "available" then title ..= " is available" end
 	table.insert(lines, 1, U.text("ar-set-l", title, "l"))
 	return U.div("ar-set ar-choice-setting", {
 		U.div("ar-set-b", lines, "b"),

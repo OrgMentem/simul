@@ -127,7 +127,7 @@ end
 
 -- The level of `role`'s own selector when the session runs another, else
 -- nil: no level of its own, the session on it, or a feed that does not say
--- what the session is set to (`configured` nil, writers before 0.272.0).
+-- what the session is set to (`configured` nil).
 -- omp sets a role's level only on the way in (Ctrl+P), so after Shift+Tab
 -- the session can run slow at off; a switch to the role it is on puts the
 -- role's level back with omp's thinking chord (user, 2026-11-28).

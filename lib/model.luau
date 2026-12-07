@@ -50,6 +50,20 @@ local function str(v: any): string?
 	return nil
 end
 
+-- A list of pane numbers (a crew snooze's members), or nil.
+local function pane_list(v: any): { number }?
+	if type(v) ~= "table" then
+		return nil
+	end
+	local out: { number } = {}
+	for _, pane in v do
+		if num(pane) ~= nil and #out < 32 then
+			table.insert(out, pane)
+		end
+	end
+	return if #out > 0 then out else nil
+end
+
 local function bool(v: any): boolean?
 	if type(v) == "boolean" then
 		return v
@@ -432,7 +446,7 @@ local function read_omp(v: any): C.Omp?
 	if outdated == nil then
 		return nil
 	end
-	return { version = str(t.version), latest = str(t.latest), outdated = outdated }
+	return { version = str(t.version), latest = str(t.latest), outdated = outdated, restartable = bool(t.restartable) }
 end
 
 local function read_agent(v: any): C.Agent?
@@ -457,6 +471,7 @@ local function read_agent(v: any): C.Agent?
 		project = project,
 		home = str(t.home),
 		spheres = read_spheres(t.spheres),
+		sphere_local = if t.sphere_local == true then true else nil,
 		sphere_policy = C.read_sphere_policy(t.sphere_policy),
 		cwd = cwd,
 		session = num(t.session),
@@ -492,6 +507,7 @@ local function read_agent(v: any): C.Agent?
 		start_irc = C.read_start_irc(t.start_irc),
 		steers = read_steers(t.steers),
 		omp_session = if type(t.omp_session) == "string" and string.match(t.omp_session, "^[A-Za-z0-9._%-]+$") then t.omp_session else nil,
+		forked_from = C.read_forked_from(t.forked_from),
 		lineage = C.read_lineage(t.lineage),
 		reports_to = if t.reports_to == "parent" or t.reports_to == "user" then t.reports_to else nil,
 		cancelled = (C.read_report({ reports_to = "user", at = 0, cancelled = t.cancelled }) :: C.Report).cancelled,
@@ -508,8 +524,15 @@ local function read_agent(v: any): C.Agent?
 		auto_dismissed = if bool(t.dismissed) == true and bool(t.auto_dismissed) == true then true else nil,
 		snoozed = if bool(t.dismissed) == true and bool(t.snoozed) == true then true else nil,
 		snooze_alert = if bool(t.snoozed) == true then C.read_choice("snooze_alert", t.snooze_alert) else nil,
+		snoozed_at = if bool(t.snoozed) == true then num(t.snoozed_at) else nil,
+		snooze_group = if bool(t.snoozed) == true then str(t.snooze_group) else nil,
+		snooze_panes = if bool(t.snoozed) == true then pane_list(t.snooze_panes) else nil,
+		woke_group = str(t.woke_group),
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
+		rewound = str(t.rewound),
+		rewound_in = str(t.rewound_in),
+		rewound_card = if bool(t.rewound_card) == true then true else nil,
 		undrawn = if bool(t.undrawn) == true then true else nil,
 		handing_off = num(t.handing_off),
 		parked = if bool(t.parked) == true then true else nil,
@@ -832,14 +855,6 @@ local function sort_stable(items: { C.Agent }, before: (C.Agent, C.Agent) -> boo
 	return out
 end
 
-local function since_asc(a: C.Agent, b: C.Agent): boolean
-	return a.since < b.since
-end
-
-local function since_desc(a: C.Agent, b: C.Agent): boolean
-	return a.since > b.since
-end
-
 local function in_lane(list: C.List, lane: C.Lane): { C.Agent }
 	local out: { C.Agent } = {}
 	for _, agent in list.agents do
@@ -855,6 +870,30 @@ end
 function Model.idle_tier(agent: C.Agent, now: number): number
 	local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
 	return if agent.snoozed or (deadline ~= nil and deadline > now) then 0 else 1
+end
+
+-- The agent that sets an idle card's tier, place and rail pip: a crew whose
+-- members are snoozed by the member with the least cache left (it wakes the
+-- crew: lib/snooze.luau), else the card's own agent.
+function Model.idle_face(list: C.List?, agent: C.Agent, now: number): C.Agent
+	if list == nil or agent.crew ~= agent.pane then
+		return agent
+	end
+	local best: C.Agent?, best_deadline = nil, math.huge
+	for _, crew in list.crews or {} do
+		if crew.root ~= agent.pane then continue end
+		for _, pane in crew.members do
+			local member = Model.by_pane(list.agents, pane)
+			if member ~= nil and member.snoozed then
+				local deadline = if member.cache ~= nil then member.cache.deadline else nil
+				local warm = if deadline ~= nil and deadline > now then deadline else math.huge
+				if best == nil or warm < best_deadline then
+					best, best_deadline = member, warm
+				end
+			end
+		end
+	end
+	return best or agent
 end
 
 -- The agent a lane card stands for: a crew's card stands for its most urgent
@@ -905,13 +944,18 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 		local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
 		return if deadline ~= nil and deadline > now then deadline - now else math.huge
 	end
+	local faces: { [number]: C.Agent } = {}
+	for _, agent in members do
+		faces[agent.pane] = Model.idle_face(list, agent, now)
+	end
 	return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
-		local ta, tb = Model.idle_tier(a, now), Model.idle_tier(b, now)
+		local fa, fb = faces[a.pane], faces[b.pane]
+		local ta, tb = Model.idle_tier(fa, now), Model.idle_tier(fb, now)
 		if ta ~= tb then
 			return ta < tb
 		end
 		if ta == 0 then
-			return left(a) < left(b)
+			return left(fa) < left(fb)
 		end
 		return a.since > b.since
 	end)
@@ -1139,7 +1183,7 @@ end
 
 -- Projects ----------------------------------------------------------------------
 
--- The colours of base.css `--ar-c1`..`--ar-c12` a name gets by itself (7 was
+-- The colours of base.css `--_ga`..`--_gl` a name gets by itself (7 was
 -- slate until 0.239.0 and is not handed out, so no default moved); 10 is
 -- slate and belongs to the unknown project alone.
 local PALETTE = { 1, 2, 3, 4, 5, 6, 8 }

@@ -1,8 +1,7 @@
 --!strict
 -- The spheres file is the source of truth. A view caches one read briefly.
 -- Editor writes compare the original text under the lock, then retry on change.
--- A migration holds the old lock and the new lock during the Luau conversion.
--- A sandbox needs a temporary config folder before it can reach either file.
+-- A sandbox needs a temporary config folder before it can reach the file.
 
 local J = require("./ojson")
 local Spheres = require("./spheres")
@@ -18,15 +17,11 @@ export type Io = {
 	getenv: (string) -> string?,
 	fs: any, -- tern.fs: exists, read, write, mkdir, remove
 	run: (argv: { string }, opts: any, cb: (result: any) -> ()) -> (),
-	spawn: ((argv: { string }, callbacks: any) -> any)?,
-	hash: ((text: string) -> string)?,
-	warn: ((message: string) -> ())?,
-	report: ((entries: { Spheres.MigrationEntry }) -> ())?,
 	now: () -> number, -- milliseconds
 	plugin_dir: string,
 }
 
-export type Paths = { spheres_file: string, lock: string, dir: string, legacy: { string } }
+export type Paths = { spheres_file: string, lock: string, dir: string }
 
 -- The spheres file's path from the environment (§1), or nil and why it is off.
 function Store.paths(getenv: (string) -> string?): (Paths?, string?)
@@ -46,9 +41,35 @@ function Store.paths(getenv: (string) -> string?): (Paths?, string?)
 	end
 	local dir = (config :: string) .. "/simul"
 	local file = dir .. "/spheres.json"
-	-- v1 migration sources, in provenance order.
-	local legacy = { dir .. "/areas.json", (config :: string) .. "/agent-areas/areas.json" }
-	return { spheres_file = file, lock = file .. ".lock", dir = dir, legacy = legacy }, nil
+	return { spheres_file = file, lock = file .. ".lock", dir = dir }, nil
+end
+
+-- Sandbox views use a private home for path display and matching.
+function Store.home(getenv: (string) -> string?): string
+	local fake = getenv("SIMUL_SPHERES_HOME")
+	if fake ~= nil and getenv("SIMUL_FIXTURE") ~= nil
+		and (string.match(fake, "^/tmp/.") ~= nil or string.match(fake, "^/private/tmp/.") ~= nil) then
+		return fake
+	end
+	return getenv("HOME") or ""
+end
+
+-- A projects folder is not the home folder, the filesystem root or a relative path.
+function Store.valid_folder(text: string, home: string): (string?, string?)
+	local typed = string.match(text, "^%s*(.-)%s*$") :: string
+	if typed == "" then return nil, "empty" end
+	if string.find(typed, "%c") ~= nil then return nil, "one line, no control characters" end
+	if not (typed == "~" or string.sub(typed, 1, 2) == "~/" or string.sub(typed, 1, 1) == "/") then
+		return nil, "a folder is ~/… or a full path from /"
+	end
+	local p = string.gsub(typed, "/+$", "")
+	if string.find(p .. "/", "/%.%.?/") ~= nil then return nil, "no . or .. in a folder" end
+	local n = Spheres.norm(p, home)
+	if p == "" or n == "/" then return nil, "not the top folder /" end
+	if p == "~" or n == home then
+		return nil, "not the home folder itself: every folder in it would join this sphere"
+	end
+	return Spheres.short(n :: string, home), nil
 end
 
 -- The file's text: nil when there is none; raises when it is there but
@@ -139,81 +160,14 @@ export type View = {
 }
 
 local cache: any = nil
-local migration_pending: { [string]: { (result: Migration) -> () } } = {}
-local migration_failed: { [string]: Migration } = {}
 local resolved: { [string]: string } = {}
 local resolving: { [string]: { (real: string?) -> () } } = {}
-local warned: { [string]: string } = {}
-local divergence: { [string]: string } = {}
-local checked_legacy: { [string]: { text: string, sha256: string, original: string } } = {}
-local checked_file: { [string]: { text: string, from: any } } = {}
-
-export type Legacy = { path: string, text: string }
-export type Migration = {
-	effect: string,
-	file: any,
-	report: { Spheres.MigrationEntry },
-	state: string?,
-	reason: string?,
-	conflict_paths: { string }?,
-	problems: { Spheres.Problem }?,
-	warnings: { string }?,
-	why: string?,
-}
-
 local function safe_read(fs: any, path: string): (boolean, any)
 	return pcall(Store.read_text, fs, resolved[path] or path)
 end
 
 local function command(io: Io, ...: string): { string }
 	return { "/bin/sh", io.plugin_dir .. "/" .. Store.SCRIPT, ... }
-end
-
-local function old_version_exists(io: Io, paths: Paths): boolean
-	return io.fs.exists(paths.legacy[1]) or io.fs.exists(paths.legacy[2])
-end
-
-local function refusal(reason: string, why: string): Migration
-	return { effect = "refused", file = nil, report = {}, state = "unavailable", reason = reason, why = why }
-end
-
-local function check_divergence(tree: any, old: Legacy?, hash: ((string) -> string)?): string?
-	local from = J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "migrated_from")
-	local path, original = J.get(from, "path"), J.get(from, "sha256")
-	if old == nil or hash == nil or old.path ~= path or type(original) ~= "string" then return nil end
-	local actual = hash(old.text)
-	return if actual ~= original then actual else nil
-end
-
--- Decide from a snapshot. The caller takes both locks before obtaining it.
-function Store.plan_migration(trigger: string, text: string?, first: Legacy?, second: Legacy?, home: string, at: number, hash: (string) -> string): Migration
-	if trigger == "focus" then return { effect = "none", file = nil, report = {} } end
-	if text ~= nil then
-		local tree = J.decode(text)
-		local changed = check_divergence(tree, first, hash) or check_divergence(tree, second, hash)
-		return { effect = "existing", file = text, report = {}, warnings = if changed then { "legacy_changed" } else nil }
-	end
-	local source = first or second
-	if source == nil then return { effect = "none", file = nil, report = {} } end
-	if first ~= nil and second ~= nil and first.path ~= second.path and first.text ~= second.text then
-		local result = refusal("v1_conflict", "the two old files differ: " .. first.path .. " and " .. second.path)
-		result.conflict_paths = { first.path, second.path }
-		return result
-	end
-	local tree, report, problem, why = Spheres.convert_v1(source.text, home)
-	if tree == nil then
-		local result = refusal("migration_refused", source.path .. ": " .. (why or "cannot convert the old file"))
-		result.problems = if problem then { problem } else nil
-		return result
-	end
-	if trigger ~= "reader" then
-		local stamp = J.obj()
-		J.set(stamp, "path", source.path)
-		J.set(stamp, "sha256", hash(source.text))
-		J.set(stamp, "at", J.num(at))
-		J.set(Spheres.editor(tree), "migrated_from", stamp)
-	end
-	return { effect = if trigger == "reader" then "memory" else "written", file = tree, report = report }
 end
 
 local function resolve_link(io: Io, path: string, done: (string?) -> ())
@@ -258,40 +212,6 @@ local function read_current(io: Io, path: string): (boolean, any)
 	local real = resolved[path]
 	if real and real ~= path then return safe_read(io.fs, path) end
 	return ok, text
-end
-
-local function note_divergence(io: Io, paths: Paths, text: string)
-	local warn, hash = io.warn, io.hash
-	if warn == nil or hash == nil then return end
-	local file = paths.spheres_file
-	local checked = checked_file[file]
-	if checked == nil or checked.text ~= text then
-		local tree = J.decode(text)
-		local from = if J.number(J.get(tree, "version")) == Spheres.VERSION
-			then J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "migrated_from") else nil
-		checked = { text = text, from = from }
-		checked_file[file] = checked
-	end
-	local path, original = J.get(checked.from, "path"), J.get(checked.from, "sha256")
-	if type(path) ~= "string" or type(original) ~= "string" then return end
-	for _, old in paths.legacy do
-		if path ~= old and path ~= resolved[old] then
-			if resolved[old] == nil and io.fs.exists(old) then refresh_link(io, old) end
-			continue
-		end
-		local ok, bytes = safe_read(io.fs, old)
-		if not ok then refresh_link(io, old); continue end
-		if type(bytes) ~= "string" then continue end
-		local previous = checked_legacy[path]
-		if previous and previous.text == bytes and previous.original == original then return end
-		local actual = if previous and previous.text == bytes then previous.sha256 else hash(bytes)
-		if actual ~= original and actual ~= divergence[path] then
-			warn("The old spheres source changed: " .. path .. ". Simul keeps using spheres.json.")
-		end
-		divergence[path] = if actual ~= original then actual else nil
-		checked_legacy[path] = { text = bytes, original = original, sha256 = actual }
-		return
-	end
 end
 
 -- Resolve each path in a batch. A complete NUL record is valid even if the
@@ -365,132 +285,6 @@ function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, marker
 	next_batch()
 end
 
-function Store.migrate(io: Io, done: ((Migration) -> ())?)
-	local paths = Store.paths(io.getenv)
-	if paths == nil then
-		if done then done({ effect = "none", report = {} }) end
-		return
-	end
-	local file = paths.spheres_file
-	local pending = migration_pending[file]
-	if pending then
-		if done then table.insert(pending, done) end
-		return
-	end
-	local ok, text = read_current(io, file)
-	if ok and text ~= nil then
-		migration_failed[file], warned[file] = nil, nil
-		note_divergence(io, paths, text)
-		if done then done({ effect = "existing", file = text, report = {} }) end
-		return
-	end
-	if not ok then
-		if done then
-			refresh_link(io, file, function(real)
-				if real ~= nil and real ~= file then
-					local found, current = pcall(Store.read_text, io.fs, real)
-					if found and current ~= nil then
-						note_divergence(io, paths, current)
-						done({ effect = "existing", file = current, report = {} })
-						return
-					end
-				end
-				done(refusal("unreadable", "Simul cannot read the spheres file: " .. tostring(text)))
-			end)
-		end
-		return
-	end
-	if not old_version_exists(io, paths) then
-		if migration_failed[file] then migration_failed[file], warned[file], cache = nil, nil, nil end
-		if done then done({ effect = "none", report = {} }) end
-		return
-	end
-
-	local callbacks: { (Migration) -> () } = if done then { done } else {}
-	migration_pending[file] = callbacks
-	local function finish(result: Migration)
-		migration_pending[file], cache = nil, nil
-		migration_failed[file] = if result.state == "unavailable" then result else nil
-		if warned[file] ~= result.why then
-			warned[file] = result.why
-			if io.warn and result.why then io.warn(result.why) end
-		end
-		if io.report and result.effect == "written" then io.report(result.report) end
-		for _, callback in callbacks do callback(result) end
-	end
-	local spawn, hash = io.spawn, io.hash
-	if spawn == nil or hash == nil then
-		finish(refusal("migration_refused", "Simul cannot start the spheres migration"))
-		return
-	end
-	local home = io.getenv("HOME") or ""
-	local argv = command(io, "--migrate", file, paths.legacy[1], paths.legacy[2])
-	local function start(tries: number)
-		local child: any
-		local result: Migration?
-		local error_line: string?
-		local started, why = pcall(spawn, argv, {
-			stdout = function(line: string)
-				line = string.gsub(line, "\r?\n$", "")
-				if line == "none" then result = { effect = "none", report = {} }; return end
-				local existing = string.match(line, "^existing (.+)$")
-				if existing then
-					resolved[file] = existing
-					result = { effect = "existing", report = {} }
-					return
-				end
-				local work = string.match(line, "^ready (.+)$")
-				if work == nil then error_line = line; return end
-				local function source(which: string): Legacy?
-					local path = io.fs.read(work .. "/" .. which, 64 * 1024)
-					return if path ~= "" then { path = path, text = io.fs.read(path, Store.MAX_BYTES) } else nil
-				end
-				local read, planned = pcall(function()
-					local first = source("first")
-					local second = source("second")
-					return Store.plan_migration("host", nil, first, second, home, os.time(), hash)
-				end)
-				if read then
-					result = planned
-					if planned.effect == "written" then
-						local wrote, err = pcall(io.fs.write, work .. "/new", J.encode(planned.file))
-						if not wrote then result = refusal("migration_refused", tostring(err)) end
-					end
-				else
-					result = refusal("unreadable", "Simul cannot read the old spheres file: " .. tostring(planned))
-				end
-				local choice = if (result :: Migration).effect == "written" then "commit\n" else "abort\n"
-				local written = pcall(function() child:write(choice) end)
-				if not written then pcall(function() child:kill() end) end
-			end,
-			exit = function(exit: any)
-				if exit.status == 0 and result ~= nil then
-					if result.effect == "existing" then
-						local found, current = read_current(io, file)
-						if found and current ~= nil then
-							result.file = current
-							note_divergence(io, paths, current)
-						end
-					end
-					finish(result)
-				elseif exit.status == 4 and tries < Store.TRIES then
-					start(tries + 1)
-				elseif exit.status == 5 then
-					local rejected = refusal("migration_refused", error_line or "The volume does not support exclusive creation of the spheres file")
-					rejected.problems = { { code = "no_exclusive_create", at = "" } }
-					finish(rejected)
-				else
-					finish(refusal("migration_refused", "Simul cannot migrate the spheres file: "
-						.. (if exit.status == 3 then "a file lock is held by " .. (error_line or "another process")
-							else error_line or "exit " .. tostring(exit.status))))
-				end
-			end,
-		})
-		if started then child = why else finish(refusal("migration_refused", "Simul cannot start the spheres migration: " .. tostring(why))) end
-	end
-	start(1)
-end
-
 -- Forget the cached read: the next view reads the file again.
 function Store.forget()
 	cache = nil
@@ -517,11 +311,6 @@ function Store.view(io: Io, entries: { any }, home: string): View
 			view.exists = true
 			view.readonly = "Simul cannot read the file (" .. tostring(text) .. ")"
 			view.reg = Spheres.read(nil, home, view.readonly)
-		elseif text == nil and (old_version_exists(io, paths) or migration_failed[file] ~= nil) then
-			local migration = migration_failed[file]
-			view.readonly = if migration then migration.why else "The Simul host must migrate the spheres file"
-			view.reg = Spheres.read(nil, home, view.readonly)
-			if migration then view.reg.problems = migration.problems or { { code = migration.reason or "migration_refused", at = "" } } end
 		else
 			view.exists = text ~= nil
 			view.text = text
@@ -595,10 +384,6 @@ local function attempt(io: Io, job: any, tries: number)
 		else
 			finish(false, "Simul cannot read the file: " .. tostring(text))
 		end
-		return
-	end
-	if text == nil and old_version_exists(io, paths) then
-		finish(false, "The Simul host must migrate the spheres file")
 		return
 	end
 	local reg = Spheres.read(text, job.home)
@@ -694,14 +479,8 @@ function Store.reset()
 	queue = {}
 	busy = false
 	cache = nil
-	table.clear(migration_failed)
-	table.clear(migration_pending)
 	table.clear(resolved)
 	table.clear(resolving)
-	table.clear(warned)
-	table.clear(divergence)
-	table.clear(checked_legacy)
-	table.clear(checked_file)
 end
 
 -- The production io: the plugin's own process and file calls.
@@ -715,44 +494,11 @@ function Store.io(): Io
 		run = function(argv: { string }, opts: any, cb: (any) -> ())
 			t.process.run(argv, opts, cb)
 		end,
-		spawn = function(argv, callbacks)
-			return t.process.spawn(argv, callbacks)
-		end,
-		hash = t.sha256,
 		now = function(): number
 			return t.now()
 		end,
 		plugin_dir = t.plugin.dir,
 	}
-end
-
--- The host is the only VM that logs migration results and divergence.
-function Store.start()
-	local t: any = tern
-	local io = Store.io()
-	io.warn = function(message: string) t.log.warn("simul spheres: " .. message) end
-	io.report = function(entries)
-		local changes, important = J.arr(), false
-		for _, entry in entries do
-			local code = entry.code
-			if code ~= "version_changed" and code ~= "key_renamed" and code ~= "path_became_projects_folder"
-				and code ~= "path_became_auto_add" and code ~= "list_converted" and code ~= "item_converted" then
-				important = true
-			end
-			local node = J.obj()
-			J.set(node, "code", entry.code)
-			J.set(node, "from", entry.from)
-			J.set(node, "to", entry.to or J.null)
-			table.insert(changes.items, node)
-		end
-		local log = if important then t.log.warn else t.log.info
-		log("simul spheres: migration report", J.encode(changes))
-	end
-	local function watch()
-		t.timer(3000, watch)
-		Store.migrate(io)
-	end
-	if Store.paths(io.getenv) ~= nil then watch() end
 end
 
 return Store

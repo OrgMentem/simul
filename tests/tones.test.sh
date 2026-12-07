@@ -5,9 +5,8 @@
 # the vector expects. One more check ties the Luau model to the same vectors:
 # tests/tones.test.luau lists them too, and the lists must be equal.
 #
-# Only a stub `sketchybar` runs, never the real bar. The script prefers
-# /opt/homebrew/bin/sketchybar, so the test runs a copy whose SB line names
-# the stub; the rest of the script is untouched. Exits 1 on any mismatch.
+# Only a stub `sketchybar` runs, never the real bar: SKETCHYBAR names it.
+# Exits 1 on any mismatch.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -25,13 +24,6 @@ cat >"$tmp/bin/sketchybar" <<'STUB'
 { printf '%s\n' "$@"; echo "--end--"; } >>"$STUB_LOG"
 STUB
 chmod +x "$tmp/bin/sketchybar"
-
-# The same script with its SB line pointing at the stub.
-if ! grep -qx 'SB=/opt/homebrew/bin/sketchybar' "$SCRIPT"; then
-	echo "FAIL the SB line of $SCRIPT changed; update this test"
-	exit 1
-fi
-sed "s|^SB=/opt/homebrew/bin/sketchybar\$|SB=$tmp/bin/sketchybar|" "$SCRIPT" >"$tmp/simul.sh"
 
 # The script's own constants.
 const() { sed -n "s/^$1=\([^ ]*\).*/\1/p" "$SCRIPT"; }
@@ -60,6 +52,7 @@ else
 	mismatch "vector lists" "luau is missing"
 fi
 
+now=1700000000
 count=$(jq length "$VECTORS")
 i=0
 while [ "$i" -lt "$count" ]; do
@@ -70,30 +63,20 @@ while [ "$i" -lt "$count" ]; do
 	fill=$(jq -r .expect.fill <<<"$vec")
 	seen=$(jq -r .seen <<<"$vec")
 
-	# The script reads the clock itself, so the deadline is computed from the
-	# second the script then runs in: when the second changes in between, the
-	# vector runs again.
-	got_color="" got_height="" tries=0
-	while [ "$tries" -lt 5 ]; do
-		tries=$((tries + 1))
-		t0=$(date +%s)
-		jq -n --argjson vec "$vec" --argjson now "$t0" '{
-			schema: 3, live: true, at: $now, active: null,
-			queue: [{
-				pane: 1, project: "ledger-app", title: null, state: $vec.state,
-				deadline: (if $vec.left == null then null else $now + $vec.left end),
-				ttl: $vec.ttl, since: $now, seen: $vec.seen
-			}]
-		}' >"$tmp/state/attention.json"
-		: >"$tmp/log"
-		SIMUL_STATE="$tmp/state" XDG_STATE_HOME="$tmp/state" STUB_LOG="$tmp/log" \
-			PATH="$tmp/bin:$PATH" SENDER=front_app_switched INFO=Finder \
-			bash "$tmp/simul.sh" >/dev/null 2>&1
-		[ "$(date +%s)" = "$t0" ] || continue
-		got_color=$(grep -m1 '^label.background.color=' "$tmp/log")
-		got_height=$(grep -m1 '^label.background.height=' "$tmp/log")
-		break
-	done
+	jq -n --argjson vec "$vec" --argjson now "$now" '{
+		schema: 3, live: true, at: $now, active: null,
+		queue: [{
+			pane: 1, project: "ledger-app", title: null, state: $vec.state,
+			deadline: (if $vec.left == null then null else $now + $vec.left end),
+			ttl: $vec.ttl, since: $now, seen: $vec.seen
+		}]
+	}' >"$tmp/state/attention.json"
+	: >"$tmp/log"
+	SIMUL_STATE="$tmp/state" XDG_STATE_HOME="$tmp/state" STUB_LOG="$tmp/log" \
+		PATH="$tmp/bin:$PATH" SENDER=front_app_switched INFO=Finder SIMUL_TEST_NOW="$now" \
+		SKETCHYBAR="$tmp/bin/sketchybar" SIMUL_LSAPPINFO="$tmp/no-lsappinfo" bash "$SCRIPT" >/dev/null 2>&1
+	got_color=$(grep -m1 '^label.background.color=' "$tmp/log")
+	got_height=$(grep -m1 '^label.background.height=' "$tmp/log")
 	if [ -z "$got_color" ]; then
 		mismatch "$name" "the bar script drew no marker"
 		continue

@@ -84,20 +84,25 @@
    wide pane; the others are centred; all are a bottom drawer on a touch
    screen (lib/v_sheets.luau `Sheets.panel`). */
 .sf-layer[data-surface='plugin.simul.roster'] {
-	& .ar-sheet-layer { position: absolute; inset: 0 0 56px; font-family: var(--sans); }
-	& .ar-sheet-layer .sf-overlay.modal > .sf-ov-dim { background: rgb(from var(--page) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
-	& .ar-sheet-layer .sf-ov-card { background: var(--modal-bg); font-family: var(--sans); color: var(--t1); }
-	& .ar-sheet-layer .sf-ov-head { flex-wrap: wrap; padding: 12px 16px; gap: 8px; }
-	& .ar-sheet-layer .sf-ov-meta { flex-basis: 100%; white-space: normal; }
-	& .ar-sheet-layer .sf-ov-body { padding: 0; overflow: hidden; }
-	& .ar-sheet-layer .ar-sheet-f { padding: 0; border: 0; width: 100%; }
-	& .ar-sheet-layer .ar-sheet-note { margin-left: 0; }
+	& .ar-sheet-layer {
+		position: absolute;
+		inset: 0 0 56px;
+		font-family: var(--sans);
+
+		& .sf-overlay.modal > .sf-ov-dim { background: rgb(from var(--page) r g b / 55%); backdrop-filter: blur(3px); cursor: default; }
+		& .sf-ov-card { background: var(--modal-bg); font-family: var(--sans); color: var(--t1); }
+		& .sf-ov-head { flex-wrap: wrap; padding: 12px 16px; gap: 8px; }
+		& .sf-ov-meta { flex-basis: 100%; white-space: normal; }
+		& .sf-ov-body { padding: 0; overflow: hidden; }
+		& .ar-sheet-f { padding: 0; border: 0; width: 100%; }
+		& .ar-sheet-note { margin-left: 0; }
+	}
 	& .ar-pref-close { margin-left: auto; }
-	& .ar-pref-content { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+	& .ar-pref-content { display: flex; flex-direction: column; flex: auto; min-height: 0; overflow: hidden; }
 	& .ar-pref-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; flex: none; gap: 8px; padding: 12px 16px 8px; }
 	& .ar-pref-tab { flex: none; background: none; }
 	& .ar-pref-tab.is-on { background: rgb(from var(--accent) r g b / 14%); color: var(--t1); }
-	& .ar-pref-scroll { flex: 1 1 auto; padding: 4px 16px 28px; scroll-padding-bottom: 28px; mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent); }
+	& .ar-pref-scroll { flex: auto; padding: 4px 16px 28px; scroll-padding-bottom: 28px; mask-image: linear-gradient(180deg, #000 calc(100% - 24px), transparent); }
 	& .ar-set.is-cur { background: rgb(from var(--accent) r g b / 14%); border-color: transparent; }
 	/* A value column: the switch or choices at the right edge, "(default)" under it. */
 	& .ar-set-r .ar-set-sw { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
@@ -107,18 +112,24 @@
 	& .ar-set-sw.is-toggle > .ar-set-d { height: 15px; line-height: 15px; }
 	& .ar-sheet-layer .ar-choice-segments { align-items: flex-start; }
 	& .ar-choice-segments .ar-set-sw { align-items: center; }
-	& .ar-sheet-layer.ar-sheet-layer .sf-ov-meta { font: 12px/1.35 var(--sans); color: var(--t2); }
-	& .ar-sheet-layer .sf-ov-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+	& .ar-sheet-layer {
+		&.ar-sheet-layer .sf-ov-meta { font: 12px/1.35 var(--sans); color: var(--t2); }
+		& .sf-ov-title { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+	}
 	/* The cursor on a confirmation's buttons: it starts on the confirm button. */
-	& .ar-sheet-f .ar-btn.is-cursor { outline: 2px solid var(--accent); outline-offset: 1px; }
-	& .ar-sheet-f .ar-btn .kbd { font-size: 11.5px; }
+	& .ar-sheet-f {
+		& .ar-btn.is-cursor { outline: 2px solid var(--accent); outline-offset: 1px; }
+		& .ar-btn .kbd { font-size: 11.5px; }
+	}
 	/* Settings' second tab row, in the foot: only on a phone on its side. */
 	& .ar-pref-foot-tabs { display: none; }
 	& [data-role='ar.keys'] .sf-ov-card { width: 740px; }
 	& [data-role='ar.sessions'] .sf-ov-card { width: 920px; height: 640px; }
 	/* Keys that work now are bright, the rest dim. */
-	& .ar-key-row:not(.is-now) .ar-key-l { color: var(--t3); }
-	& .ar-key-row.is-now .ar-key-l { color: var(--t1); }
+	& .ar-key-row {
+		&:not(.is-now) .ar-key-l { color: var(--t3); }
+		&.is-now .ar-key-l { color: var(--t1); }
+	}
 }
 
 /* Settings on a desktop window. One view serves every client of the pane,
@@ -210,7 +221,7 @@
 .ar-ses-panes {
 	display: flex;
 	flex-direction: row;
-	flex: 1 1 auto;
+	flex: auto;
 	min-height: 0;
 	border-top: 1px solid var(--l1);
 }
@@ -228,8 +239,7 @@
 .ar-ses-list > * {
 	flex: none;
 }
-.sf-region.sf-region {
-& .ar-ses-row {
+.sf-region.sf-region .ar-ses-row {
 	display: flex;
 	align-items: center;
 	justify-content: flex-start;
@@ -244,16 +254,16 @@
 	box-shadow: none;
 	color: var(--t2);
 	text-align: left;
-}
-& .ar-ses-row:hover {
-	background: var(--chip-bg);
-}
-& .ar-ses-row.is-sel {
-	background: var(--ar-sel);
-	color: var(--t1);
-	box-shadow: none;
-	font-weight: 600;
-}
+
+	&:hover {
+		background: var(--chip-bg);
+	}
+	&.is-sel {
+		background: var(--_j);
+		color: var(--t1);
+		box-shadow: none;
+		font-weight: 600;
+	}
 }
 .ar-ses-row-t {
 	display: flex;
@@ -391,18 +401,11 @@
 	background: var(--chip-bg);
 }
 .ar-set.is-cur {
-	background: var(--ar-sel);
+	background: var(--_j);
 	border-color: var(--accent);
 }
 .ar-set.is-editing {
 	cursor: default;
-}
-.ar-set-b {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	flex: 1 1 auto;
-	min-width: 0;
 }
 .ar-set-l {
 	font: 600 13px var(--sans);
@@ -426,35 +429,28 @@
 .ar-set.ar-set.is-joined { padding-top: 0; margin-top: -8px; }
 .has-joined .ar-set-h { display: none; }
 .ar-set-of { align-self: flex-start; font: 12px/30px var(--sans); color: var(--t2); }
-.ar-set-r.is-wide {
-	flex: 0 1 46%;
-	min-width: 0;
-	justify-content: flex-end;
-}
-.ar-set-p {
-	flex: 0 1 auto;
-	min-width: 0;
-	font: 12px var(--mono);
-	color: var(--t2);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-/* A quick reply being edited: its button text and its prompt, one above the other. */
-.ar-set-r.is-wide.is-fields {
-	flex: 0 1 60%;
-	flex-direction: column;
-	align-items: stretch;
-	gap: 6px;
-}
+.ar-set-r {
+	&.is-wide {
+		flex: 0 1 46%;
+		min-width: 0;
+		justify-content: flex-end;
+	}
+	/* A quick reply being edited: its button text and its prompt, one above the other. */
+	&.is-wide.is-fields {
+		flex: 0 1 60%;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 6px;
+	}
 
-/* The settings editors. Only the active field shows its caret. */
-.ar-set-r .sf-editor {
-	align-self: stretch;
-	width: 100%;
-	min-width: 0;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
+	/* The settings editors. Only the active field shows its caret. */
+	& .sf-editor {
+		align-self: stretch;
+		width: 100%;
+		min-width: 0;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
 }
 .ar-field .sf-editor {
 	min-height: 34px;
@@ -506,36 +502,9 @@
 	min-width: 120px;
 }
 .ar-key-l {
-	flex: 1 1 auto;
+	flex: auto;
 	min-width: 0;
 	font: 12.5px var(--sans);
-}
-.ar-key-row.is-now {
-	background: var(--ar-sel);
-	color: var(--t1);
-}
-
-/* The launcher expands in place, keeping its prompt path and tap focus. */
-.ar-new-panel {
-	display: flex;
-	flex-direction: column;
-	flex: none;
-	min-height: 0;
-	max-height: 65%;
-	border-top: 1px solid var(--l1);
-	background: var(--chip-bg);
-}
-.ar-app.has-new-form.is-new-step1 > .ar-body {
-	display: none;
-}
-/* Its slide (up when it opens, down over C.TIME.leave_ms when it closes) is
-   new-agent.css `ar-naf-up` and `ar-naf-down` (user, 2026-11-04). */
-.ar-new-panel.is-open {
-	flex: 1 1 auto;
-	max-height: 100%;
-}
-.ar-new-panel.is-open.is-leaving {
-	pointer-events: none;
 }
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
@@ -593,55 +562,49 @@
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
 	.sf-layer[data-surface='plugin.simul.roster'] {
-		& .ar-sheet-layer { bottom: 0; }
-		& .ar-sheet-layer .kbds { display: none; }
-		& .ar-sheet-layer .ar-btn { min-height: 34px; padding: 0 14px; }
+		& .ar-sheet-layer {
+			bottom: 0;
+			& .kbds { display: none; }
+			& .ar-btn { min-height: 34px; padding: 0 14px; }
+		}
 	}
-	.ar-sheet-note {
-		display: none;
-	}
-	/* No dock but while a notice lasts. */
+	/* Hide the note and the dock. The dock returns while a notice lasts. */
+	.ar-sheet-note,
 	.ar-dock {
 		display: none;
 	}
 	.ar-dock.has-notice {
 		display: flex;
 		padding: 8px 12px;
-	}
-	.ar-dock.has-notice .ar-fill,
-	.ar-dock.has-notice .ar-hints {
-		display: none;
-	}
-	.ar-dock.has-notice .ar-dock-summary {
-		font-size: 13px;
-		white-space: normal;
+		& .ar-fill, & .ar-hints { display: none; }
+		& .ar-dock-summary {
+			font-size: 13px;
+			white-space: normal;
+		}
 	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.sf-layer[data-surface='plugin.simul.roster'] {
-		& .ar-sheet-layer { bottom: 0; }
-		& .ar-sheet-layer .kbds { display: none; }
-		& .ar-sheet-layer .ar-btn { min-height: 34px; padding: 0 14px; }
+		& .ar-sheet-layer {
+			bottom: 0;
+			& .kbds { display: none; }
+			& .ar-btn { min-height: 34px; padding: 0 14px; }
+		}
 	}
-	.ar-sheet-note {
-		display: none;
-	}
-	/* No dock but while a notice lasts. */
+	/* Hide the note and the dock. The dock returns while a notice lasts. */
+	.ar-sheet-note,
 	.ar-dock {
 		display: none;
 	}
 	.ar-dock.has-notice {
 		display: flex;
 		padding: 8px 12px;
-	}
-	.ar-dock.has-notice .ar-fill,
-	.ar-dock.has-notice .ar-hints {
-		display: none;
-	}
-	.ar-dock.has-notice .ar-dock-summary {
-		font-size: 13px;
-		white-space: normal;
+		& .ar-fill, & .ar-hints { display: none; }
+		& .ar-dock-summary {
+			font-size: 13px;
+			white-space: normal;
+		}
 	}
 }
 /* end short copy */
@@ -649,42 +612,51 @@
 @media (max-width: 520px) {
 	.sf-layer[data-surface='plugin.simul.roster'] {
 		& .ar-pref-tabs { gap: 6px; }
-		& .ar-sheet-layer .ar-set-r { flex-direction: row; flex-wrap: wrap; }
-		/* Choices drop under their text on a phone and fill its width, each
-		   segment as wide as its words need; a device's name (`of`) leads its
-		   line. One height for every choice, the cold cache's too (cold.css). */
-		& .ar-sheet-layer .ar-choice-setting .ar-set-r:not(.ar-mp-r) { align-self: stretch; align-items: flex-start; flex-wrap: nowrap; }
-		& .ar-sheet-layer .ar-choice-setting .ar-choice-segments { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; gap: 4px; }
-		& .ar-sheet-layer .ar-choice-setting .ar-choice-segments > * { flex: 1 1 auto; min-width: 0; }
-		& .ar-sheet-layer .ar-choice-setting .ar-btn { min-height: 36px; height: 36px; justify-content: center; padding: 0 8px; }
-		& .ar-sheet-layer .ar-set-sw > .ar-choice { width: 100%; }
-		& .ar-sheet-layer .ar-set-of { flex: none; width: 58px; line-height: 36px; }
+		& .ar-sheet-layer {
+			& .ar-set-r { flex-direction: row; flex-wrap: wrap; }
+			/* Choices drop under their text on a phone and fill its width, each
+			   segment as wide as its words need; a device's name (`of`) leads its
+			   line. One height for every choice, the cold cache's too (cold.css). */
+			& .ar-choice-setting .ar-set-r:not(.ar-mp-r) { align-self: stretch; align-items: flex-start; flex-wrap: nowrap; }
+			& .ar-choice-setting .ar-choice-segments { flex: auto; flex-wrap: nowrap; min-width: 0; gap: 4px; }
+			& .ar-choice-setting .ar-choice-segments > * { flex: auto; min-width: 0; }
+			& .ar-choice-setting .ar-btn { min-height: 36px; height: 36px; justify-content: center; padding: 0 8px; }
+			& .ar-set-sw > .ar-choice { width: 100%; }
+			& .ar-set-of { flex: none; width: 58px; line-height: 36px; }
+			/* A wrapping column sizes to its widest item: 3,000 characters grew fields to 20,000px (Tern 0.9.12). */
+			& .ar-set-r.is-fields { flex-direction: column; flex-wrap: nowrap; }
+			/* The keys sheet keeps its key caps: they are its content. */
+			& .ar-key-row .kbds { display: flex; min-width: 0; }
+		}
 		/* The row cursor is the keys' (j k); a tap needs no mark of the row it hit. */
 		& .ar-set.is-cur { background: none; }
 		& .ar-sheet-group { padding: 10px 0 0 8px; }
 		& .ar-set-h { font-size: 12px; }
 		& .has-joined .ar-set-h { display: block; }
 		& .is-joined .ar-set-b { display: none; }
-		/* A wrapping column sizes to its widest item: 3,000 characters grew fields to 20,000px (Tern 0.9.12). */
-		& .ar-sheet-layer .ar-set-r.is-fields { flex-direction: column; flex-wrap: nowrap; }
 		/* Settings' tabs share the foot row with Close, as on a phone on its
 		   side (kit C12 R3): one pinned row instead of two. While a field is
 		   edited the foot holds its Cancel and Save, and no tabs (lib/v_sheets.luau). */
 		& .ar-pref-content > .ar-pref-tabs { display: none; }
-		& .ar-pref-foot-tabs { display: flex; flex: 1 1 0; min-width: 0; gap: 2px; padding: 0; }
-		& .ar-pref-foot-tabs .ar-pref-tab { padding: 0 11px; }
-		& .ar-sheet-layer .ar-pref-close { padding: 0 12px; }
-		/* The keys sheet keeps its key caps: they are its content. */
-		& .ar-sheet-layer .ar-key-row .kbds { display: flex; min-width: 0; }
-		& [data-role='ar.keys'] .sf-ov-card,
-		& [data-role='ar.sessions'] .sf-ov-card { width: 100%; height: 85%; }
+		& .ar-pref-foot-tabs {
+			display: flex;
+			flex: 1 1 0;
+			min-width: 0;
+			gap: 2px;
+			padding: 0;
+		}
+		& .ar-pref-foot-tabs .ar-pref-tab,
+		& .ar-sheet-layer .ar-pref-close { padding: 0 11px; }
+		& :is([data-role='ar.keys'], [data-role='ar.sessions']) .sf-ov-card { width: 100%; height: 85%; }
 		/* Sessions: the list alone; a tapped row's detail replaces it. */
-		& .ar-sheet-layer.is-detail .ar-ses-list { display: none; }
-		& .ar-sheet-layer.is-detail .ar-ses-pane { display: block; }
+		& .ar-sheet-layer.is-detail {
+			& .ar-ses-list { display: none; }
+			& .ar-ses-pane { display: block; }
+		}
 	}
 	/* List alone; summary replaces it. */
 	.ar-ses-list {
-		flex: 1 1 auto;
+		flex: auto;
 		border-right: none;
 		padding: 6px 6px 12px;
 	}
@@ -779,9 +751,12 @@
    off on the right; while it has the typing, the list of omp's roles and
    models takes the row's full width under both. */
 .sf-region.sf-region {
-& .ar-mp-row { flex-wrap: wrap; align-items: flex-start; }
-& .ar-mp-row .ar-set-b { flex: 1 1 0; }
-& .ar-mp-row .ar-mp-r { flex: 0 0 52%; flex-direction: column; align-items: stretch; gap: 6px; }
+	& .ar-mp-row {
+		flex-wrap: wrap;
+		align-items: flex-start;
+		& .ar-set-b { flex: 1 1 0; }
+		& .ar-mp-r { flex: 0 0 52%; flex-direction: column; align-items: stretch; gap: 6px; }
+	}
 & .ar-mp-combo .ar-mp-f { flex: 1 1 0; min-width: 0; }
 & .ar-mp-chip { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; cursor: pointer; }
 & .ar-mp-list {
@@ -807,12 +782,11 @@
 .ar-mp-f * { font-family: var(--mono); font-size: 12.5px; }
 .ar-mp-f.is-bad .sf-editor { border-color: var(--sf-c-error); }
 .ar-mp-v { flex: none; font-weight: 600; color: var(--t1); }
-.ar-mp-to { flex: 1 1 auto; min-width: 0; font-size: 11.5px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
+.ar-mp-to { flex: auto; min-width: 0; font-size: 11.5px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
 .ar-mp-chip .sf-icon { width: 12px; height: 12px; color: var(--t3); }
 .ar-mp-bad { font: 11.5px/1.35 var(--sans); color: var(--sf-c-error); }
 .ar-mp-sec { padding: 6px 8px 2px; font: 600 11.5px var(--sans); color: var(--t3); }
-.sf-region.sf-region {
-& .ar-mp-opt {
+.sf-region.sf-region .ar-mp-opt {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -825,19 +799,22 @@
 	background: none;
 	text-align: left;
 	cursor: pointer;
+
+	&:hover { background: var(--chip-bg); }
+	&.is-cur { background: var(--_j); border-color: var(--accent); }
 }
-& .ar-mp-opt:hover { background: var(--chip-bg); }
-& .ar-mp-opt.is-cur { background: var(--ar-sel); border-color: var(--accent); }
-}
-.ar-mp-opt-v { flex: 0 1 auto; min-width: 0; font: 12.5px var(--mono); color: var(--t1); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ar-mp-opt-s { flex: 1 1 auto; min-width: 0; font: 11.5px var(--sans); color: var(--t3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ar-mp-opt-v, .ar-mp-opt-s { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ar-mp-opt-v { flex: 0 1 auto; font: 12.5px var(--mono); color: var(--t1); }
+.ar-mp-opt-s { flex: auto; font: 11.5px var(--sans); color: var(--t3); }
 .ar-mp-opt .sf-icon { width: 12px; height: 12px; color: var(--sf-c-accent); }
 .ar-mp-more { padding: 4px 8px; font: 11.5px var(--sans); color: var(--t3); }
 /* The phone: the row is a column, each list row two lines (id, then name). */
 @media (max-width: 520px) {
 	.sf-region.sf-region {
-& .ar-mp-row .ar-mp-r { flex: none; width: 100%; }
-	& .ar-mp-row .ar-set-b { flex: none; }
+		& .ar-mp-row {
+			& .ar-mp-r { flex: none; width: 100%; }
+			& .ar-set-b { flex: none; }
+		}
 	& .ar-mp-opt { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; min-height: 44px; padding: 4px 8px; }
 }
 	.ar-mp-opt-v, .ar-mp-opt-s { max-width: 100%; }
@@ -848,7 +825,7 @@
 .ar-idle-key { display: flex; flex-direction: column; gap: 7px; margin: 10px 0 6px; }
 .ar-idle-key-r { display: flex; align-items: center; gap: 8px; color: var(--t2); font: 12px var(--sans); }
 .ar-idle-key-r .sf-icon { width: 11px; height: 11px; flex: none; margin-left: -4px; }
-.ar-idle-swatch { position: relative; flex: none; width: 36px; height: 4px; --ar-cf: color-mix(in srgb, var(--t1) 42%, transparent); }
+.ar-idle-swatch { position: relative; flex: none; width: 36px; height: 4px; --_3: color-mix(in srgb, var(--t1) 42%, transparent); }
 .ar-idle-swatch > .sf-meter { width: 36px; }
 .ar-idle-where { margin-top: 2px; }
 .ar-idle-r { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }

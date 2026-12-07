@@ -3,11 +3,14 @@
 #
 #   update.sh check PLUGIN_DIR CLI DATA_DIR
 #   update.sh run KIND SOURCE DATA_DIR CLI VERSION
+#   update.sh clear DATA_DIR ID
+#   update.sh notes VERSION CURRENT
 #
 # `check` prints `key=value` lines: `kind` (install, pull, url, manual or
 # none), `source` (the release clone to update from), `current` (the running
-# version) and, unless the kind is none, one `tag=<ref>` line for each version
-# tag of the remote and `answer=yes` or `answer=no`. It sends one anonymous
+# version), `reason=nocli` if Tern's command is unavailable, and, unless the
+# kind is none, one `tag=<ref>` line for each version tag of the remote and
+# `answer=yes` or `answer=no`. It sends one anonymous
 # `git ls-remote`: no credential helper, prompt, configured header or global
 # Git configuration, and no data about the user or the agents. GitHub sees
 # the network address and the time, as for any download.
@@ -25,22 +28,70 @@
 #   manual   any other copy (pinned, or installed from another folder): the
 #            notice links to the install guide.
 #
+# `notes` downloads the public changelog at v<VERSION>, up to 64 KiB.
+# It sends only VERSION in the path. The caller uses CURRENT to filter
+# the entries locally. SIMUL_UPDATE_NOTES_URL replaces the HTTPS base
+# or names a fixture file directly (file://).
+#
 # `run` updates SOURCE to VERSION and writes its progress to
-# DATA_DIR/update-run.txt (`state`, `step`, `version`, `feed`, `message`,
-# `at`): state running, done or failed. It fetches the tag v<VERSION> from
+# DATA_DIR/update-run.txt (`id`, `state`, `step`, `version`, `feed`, `message`,
+# `at`, `auto`): state running, done or failed. It prints the ID once it starts.
+# It fetches the tag v<VERSION> from
 # the remote the check asked (never the clone's own upstream) into a private
 # ref, checks the top-level plugin ID and version of that one commit, refuses
 # a clone with local changes or commits, fast-forwards to exactly that commit
-# and, for a copy, installs a clean export of it. A linked clone never holds
+# and, for a copy, installs a clean export of it. The new version must then
+# load (`tern plugin list` shows it ready); else the old commit goes back the
+# same way and the run fails at step `verify`. A linked clone never holds
 # a tree that is not Simul. `feed=1` while a new omp feed that omp loads from
 # SOURCE waits for omp restarts (DATA_DIR/update-feed; OK after a finished
 # update removes it). One run at a time (DATA_DIR/update.lock): a second run
-# exits 3 and writes nothing. The install reloads the plugin: the process
-# runs on, and the new VM reads the file.
+# exits 3 and writes nothing. SIMUL_UPDATE_AUTO=1 claims VERSION in
+# DATA_DIR/update-auto under the lock before any fetch. A repeat exits 4
+# and writes nothing. An automatic run that finds a busy roster exits 5
+# and removes its claim and run file. The install reloads the plugin: the
+# process runs on, and the new VM reads the file.
+#
+# `clear` takes the same lock. It removes only the run with the given ID
+# and, after a successful run, its feed mark. It exits 3 if locked or 1
+# if there is no matching run.
 #
 # SIMUL_UPDATE_REMOTE replaces the remote (tests use a local bare repository).
 set -u
-remote=${SIMUL_UPDATE_REMOTE:-https://github.com/OrgMentem/simul.git}
+
+notes() (
+	case $1 in
+		*[!0-9.]*|.*|*.|*..*|*.*.*.*) return 1 ;;
+		*.*.*) ;;
+		*) return 1 ;;
+	esac
+	base=${SIMUL_UPDATE_NOTES_URL:-https://raw.githubusercontent.com/OrgMentem/simul}
+	case $base in
+		file://*) proto=file; url=$base ;;
+		https://*)
+			host=${base#https://}
+			case ${host%%/*} in *@*) return 1 ;; esac
+			proto=https
+			url="${base%/}/v$1/CHANGELOG.md" ;;
+		*) return 1 ;;
+	esac
+	# Do not print a partial download when curl reports an error.
+	file=$(mktemp) || return 1
+	trap 'rm -f "$file"' EXIT
+	curl -q -fsS --max-time 10 --proto "=$proto" --globoff --range 0-65535 \
+		--output "$file" -- "$url" || return 1
+	head -c 65536 "$file"
+)
+
+if [ "${1:-}" = notes ]; then
+	[ "$#" -eq 3 ] || exit 1
+	notes "$2" 2>/dev/null
+	exit $?
+fi
+
+# `https::` picks Git's HTTPS helper by name, so no `url.<base>.insteadOf`
+# rule (the clone's own included) can turn the address into another one.
+remote=${SIMUL_UPDATE_REMOTE:-https::https://github.com/OrgMentem/simul.git}
 here=$(CDPATH= cd -P "$(dirname "$0")" && pwd -P)
 # Inherited Git overrides (GIT_DIR, GIT_CONFIG_COUNT, …) never reach a call.
 for v in $(git rev-parse --local-env-vars 2>/dev/null) GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT; do unset "$v"; done
@@ -80,10 +131,18 @@ check() {
 		echo "kind=none"
 		return 0
 	fi
+	if [ -z "$cli" ]; then
+		printf 'kind=none\nreason=nocli\n'
+		return 0
+	fi
 	if [ -e "$dir/.tern-origin.json" ]; then
 		echo "kind=url"
 	elif [ -e "$dir/.git" ]; then
 		if release_clone "$dir"; then
+			if ! "$cli" plugin dir >/dev/null 2>&1; then
+				printf 'kind=none\nreason=nocli\n'
+				return 0
+			fi
 			echo "kind=pull"
 			echo "source=$dir"
 		else
@@ -92,8 +151,11 @@ check() {
 		fi
 	else
 		# A copy sits in Tern's plugin folder; any other folder is a link.
-		plugins=
-		[ -n "$cli" ] && plugins=$("$cli" plugin dir 2>/dev/null) && plugins=$(phys "$plugins")
+		if ! plugins=$("$cli" plugin dir 2>/dev/null); then
+			printf 'kind=none\nreason=nocli\n'
+			return 0
+		fi
+		plugins=$(phys "$plugins") || plugins=
 		if [ -z "$plugins" ] || [ "$(phys "$dir/..")" != "$plugins" ] || [ -e "$plugins/simul.path" ]; then
 			echo "kind=none"
 			return 0
@@ -116,6 +178,43 @@ check() {
 	fi
 }
 
+# The data folder's advisory lock serializes acquire and stale recovery.
+# Keep the PID lock so a script from the outgoing release still sees us.
+take_lock() (
+	exec 9<"$data" || exit 1
+	perl -MFcntl=:flock -e 'open(my $dir, "<&=9") or exit 1; exit(flock($dir, LOCK_EX | LOCK_NB) ? 0 : 3)' || exit $?
+	if ! mkdir "$lock" 2>/dev/null; then
+		holder=$(cat "$lock/pid" 2>/dev/null) || holder=
+		if [ -n "$holder" ]; then
+			case $holder in 0* | *[!0-9]*) exit 3 ;; esac
+			! kill -0 "$holder" 2>/dev/null || exit 3
+		else
+			# The outgoing script might still be about to publish its PID.
+			[ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || exit 3
+		fi
+		mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "$lock.stale.$$" && mkdir "$lock" 2>/dev/null || exit 3
+	fi
+	# A process must publish its PID before doing work under this lock.
+	echo $$ >"$lock/pid" || { rm -rf "$lock"; exit 1; }
+)
+
+clear() {
+	data=$1 expect=$2
+	file=$data/update-run.txt
+	lock=$data/update.lock
+	[ -d "$data" ] || return 1
+	take_lock || exit $?
+	trap 'rm -rf "$lock"' EXIT
+	[ -f "$file" ] || return 1
+	found=$(sed -n 's/^id=//p' "$file")
+	[ -n "$found" ] && [ "$found" = "$expect" ] || return 1
+	# A matching `running` file here is abandoned: a live run owns the lock.
+	if grep -qx 'state=done' "$file" && grep -qx 'feed=1' "$file"; then
+		rm -f "$data/update-feed" || return 1
+	fi
+	rm -f "$file"
+}
+
 run() {
 	kind=$1 src=$2 data=$3 cli=$4 want=$5
 	mkdir -p "$data" || exit 1
@@ -123,26 +222,82 @@ run() {
 	feedmark=$data/update-feed
 	lock=$data/update.lock
 	err=$data/update-err.txt
-	at=$(date +%s)
+	attempts=$data/update-auto
+	auto=0
+	run_state=
 	export_dir=
 	pending() { if [ -e "$feedmark" ]; then echo 1; else echo 0; fi; }
 	status() { # state step message
-		printf 'state=%s\nstep=%s\nversion=%s\nfeed=%s\nat=%s\nmessage=%s\n' "$1" "$2" "$want" "$(pending)" "$at" "$3" >"$file.tmp" &&
-			mv -f "$file.tmp" "$file"
+		printf 'id=%s\nstate=%s\nstep=%s\nversion=%s\nfeed=%s\nat=%s\nmessage=%s\nauto=%s\n' \
+			"$id" "$1" "$2" "$want" "$(pending)" "$at" "$3" "$auto" >"$file.tmp" &&
+			mv -f "$file.tmp" "$file" || return 1
+		run_state=$1 run_step=$2
 	}
 	fail() { status failed "$1" "$2"; exit 1; }
+	fail_install() {
+		git -C "$src" reset --quiet --keep "$old" 2>/dev/null ||
+			fail install "$1; the release folder did not go back to its previous version"
+		fail install "$1"
+	}
+	busy_now() {
+		[ -e "$data/update-busy" ] && return 0
+		# Other VMs can race to set or clear the marker. Their reports are independent.
+		now=$(date +%s)
+		for report in "$data"/update-busy.d/*; do
+			[ -f "$report" ] && IFS=' ' read -r busy reported_at 2>/dev/null <"$report" || continue
+			[ "$busy" = 1 ] || continue
+			case $reported_at in '' | *[!0-9]*) continue ;; esac
+			[ "$reported_at" -le "$now" ] && [ "$reported_at" -ge "$((now - 15))" ] && return 0
+		done
+		[ -e "$data/update-busy" ]
+	}
+	pause_if_busy() {
+		[ "$auto" = 1 ] && busy_now || return 0
+		if [ "$1" = install ]; then
+			git -C "$src" reset --quiet --keep "$old" 2>/dev/null ||
+				fail install "The release folder did not go back to its previous version"
+		fi
+		{ grep -Fvx -- "$want" "$attempts" >"$attempts.tmp" || [ "$?" -eq 1 ]; } &&
+			mv -f "$attempts.tmp" "$attempts" && rm -f "$file" ||
+			fail "$1" "Simul cannot clear the deferred update"
+		run_state=
+		exit 5
+	}
+	# Tern reports VERSION as loaded and ready within SIMUL_UPDATE_WAIT
+	# seconds (default 30); else $err holds Tern's line for Simul.
+	loaded() {
+		n=0
+		while :; do
+			line=$("$cli" plugin list 2>/dev/null | awk '$1 == "simul"' | head -n 1)
+			case $line in "simul $1 "*" ready") return 0 ;; esac
+			n=$((n + 1))
+			[ "$n" -lt "${SIMUL_UPDATE_WAIT:-30}" ] || break
+			sleep 1
+		done
+		printf '%s\n' "${line:-Tern does not list Simul}" >"$err"
+		return 1
+	}
 	last() { tr '\n' ' ' <"$1" | sed 's/[[:space:]]*$//' | cut -c1-200; }
-	# One update at a time: a second run (another VM's tap) leaves the first
-	# run's file alone and exits 3. A lock older than the longest run is left
-	# over; one rename claims it, so two late runs cannot both take it.
-	if ! mkdir "$lock" 2>/dev/null; then
-		[ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] &&
-			mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "$lock.stale.$$" && mkdir "$lock" 2>/dev/null || exit 3
-	fi
-	trap 'rmdir "$lock" 2>/dev/null; [ -z "$export_dir" ] || rm -rf "$export_dir"' EXIT
-	status running fetch ""
-	case $kind in pull|install) ;; *) fail start "This copy cannot update itself" ;; esac
+	take_lock || exit $?
+	trap '
+		if [ "$run_state" = running ]; then
+			status failed "$run_step" "The update stopped before it finished"
+		fi
+		[ -z "$export_dir" ] || rm -rf "$export_dir"
+		rm -rf "$lock"
+	' EXIT
+	trap 'exit 1' HUP INT TERM
+	[ "${SIMUL_UPDATE_AUTO:-0}" != 1 ] || auto=1
+	at=$(date +%s)
+	id=$$-$at
 	case $want in '' | *[!0-9.]*) fail start "Not a version: $want" ;; esac
+	if [ "$auto" = 1 ]; then
+		[ ! -f "$attempts" ] || ! grep -Fqx -- "$want" "$attempts" || exit 4
+		printf '%s\n' "$want" >>"$attempts" || exit 1
+	fi
+	status running fetch "" || exit 1
+	printf 'id=%s\n' "$id"
+	case $kind in pull|install) ;; *) fail start "This copy cannot update itself" ;; esac
 	release_clone "$src" || fail start "$src is not a clone of Simul's release branch"
 	[ -z "$(git -C "$src" status --porcelain --untracked-files=no 2>/dev/null)" ] || fail start "The release folder has local changes: update it by hand"
 	old=$(git -C "$src" rev-parse HEAD) || fail start "Cannot read $src"
@@ -163,29 +318,59 @@ run() {
 	got=$(printf '%s\n' "$toml" | top_field version)
 	[ "$got" = "$want" ] || fail check "The tag v$want holds version $got"
 	git -C "$src" merge-base --is-ancestor "$old" "$new" || fail pull "The release folder has commits of its own: update it by hand"
+	if [ "$kind" = install ]; then
+		src=$(phys "$src") || fail start "Cannot locate the release folder"
+	fi
 	status running pull ""
+	pause_if_busy pull
 	git -C "$src" merge --ff-only --quiet "$new" 2>"$err" || fail pull "The pull failed: $(last "$err")"
 	[ "$(git -C "$src" rev-parse HEAD)" = "$new" ] || fail pull "The release folder did not move to $want"
 	# A new feed that omp loads from this folder waits for omp restarts; the
 	# mark stays through a failed install until a finished update's OK.
+	new_feed=0
 	if ! git -C "$src" diff --quiet "$old" "$new" -- omp/ 2>/dev/null; then
 		link=
 		if . "$here/omp-agent-dir.sh" 2>/dev/null; then
 			link=$(omp_agent_dir 2>/dev/null)/extensions/simul-feed.ts
 		fi
 		target=$(readlink "$link" 2>/dev/null) || target=
-		case $target in "$src"/*) : >"$feedmark" ;; esac
+		case $target in "$src"/*) new_feed=1 ;; esac
 	fi
 	if [ "$kind" = install ]; then
 		status running install ""
-		plugins=$("$cli" plugin dir 2>/dev/null) || fail install "Simul cannot ask Tern for its plugin folder"
-		[ ! -e "$plugins/simul.path" ] || fail install "Simul is linked now: update the linked folder"
+		plugins=$("$cli" plugin dir 2>/dev/null) || fail_install "Simul cannot ask Tern for its plugin folder"
+		[ ! -e "$plugins/simul.path" ] || fail_install "Simul is linked now: update the linked folder"
 		# Install the checked commit alone, without files the folder holds
 		# beside it.
-		export_dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-update.XXXXXX") || fail install "Cannot make a temporary folder"
-		git -C "$src" archive "$new" | tar -x -C "$export_dir" 2>"$err" || fail install "Cannot export the release: $(last "$err")"
-		"$cli" plugin install "$export_dir" --force >/dev/null 2>"$err" || fail install "The install failed: $(last "$err")"
-		printf '%s\n' "$src" >"$data/update-source"
+		export_dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-update.XXXXXX") || fail_install "Cannot make a temporary folder"
+		git -C "$src" archive "$new" | tar -x -C "$export_dir" 2>"$err" || fail_install "Cannot export the release: $(last "$err")"
+		pause_if_busy install
+		printf '%s\n' "$src" >"$data/update-source.tmp" && mv -f "$data/update-source.tmp" "$data/update-source" ||
+			fail_install "Cannot record the release folder"
+	fi
+	[ "$new_feed" = 0 ] || : >"$feedmark"
+	if [ "$kind" = install ]; then
+		"$cli" plugin install "$export_dir" --force >/dev/null 2>"$err" || fail_install "The install failed: $(last "$err")"
+	else
+		"$cli" plugin reload simul >/dev/null 2>&1
+	fi
+	# The new version must load. Else the old commit goes back, the same way.
+	status running verify ""
+	if ! loaded "$want"; then
+		why=$(last "$err")
+		git -C "$src" reset --quiet --keep "$old" 2>/dev/null
+		if [ "$kind" = install ]; then
+			rm -rf "$export_dir" && export_dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-update.XXXXXX") &&
+				git -C "$src" archive "$old" | tar -x -C "$export_dir" &&
+				"$cli" plugin install "$export_dir" --force >/dev/null 2>&1
+		else
+			"$cli" plugin reload simul >/dev/null 2>&1
+		fi
+		was=$(git -C "$src" show "$old:plugin.toml" 2>/dev/null | top_field version)
+		if loaded "$was"; then
+			fail verify "Simul $want did not start ($why), so Simul $was is back"
+		fi
+		fail verify "Simul $want did not start ($why), and Simul $was did not start again: install it with the install guide's steps"
 	fi
 	status done done ""
 }
@@ -193,5 +378,7 @@ run() {
 case ${1:-} in
 	check) [ "$#" -eq 4 ] || exit 2; check "$2" "$3" "$4" ;;
 	run) [ "$#" -eq 6 ] || exit 2; run "$2" "$3" "$4" "$5" "$6" ;;
-	*) echo "usage: update.sh check PLUGIN_DIR CLI DATA_DIR | run KIND SOURCE DATA_DIR CLI VERSION" >&2; exit 2 ;;
+	clear) [ "$#" -eq 3 ] || exit 2; clear "$2" "$3" ;;
+	notes) [ "$#" -eq 3 ] || exit 2; notes "$2" "$3" ;;
+	*) echo "usage: update.sh check PLUGIN_DIR CLI DATA_DIR | run KIND SOURCE DATA_DIR CLI VERSION | clear DATA_DIR ID | notes VERSION CURRENT" >&2; exit 2 ;;
 esac

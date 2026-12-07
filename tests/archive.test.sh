@@ -40,9 +40,8 @@ touch -t 202611041000 "$two"
 touch -t 202611031000 "$empty"
 
 /bin/sh -c "$stat_script" sh "$s" "$os" > "$tmp/stat1"
-start=$(date +%s)
-printf '%s\n' "$one" "$two" "$empty" | /bin/sh -c "$read_script" sh 400 > "$tmp/read1"
-took=$(( $(date +%s) - start ))
+printf '%s\n' "$one" "$two" "$empty" | READ_SCOPE="$s/" READ_WORK="$tmp/read-work" /bin/sh -c '. ./tests/helpers/byte-reads.sh
+'"$read_script" sh 400 > "$tmp/read1"
 printf '%s\n' "$s/gone.jsonl" | /bin/sh -c "$read_script" sh 400 > "$tmp/read3"
 mkdir -p "$s/-w-locked" && chmod 000 "$s/-w-locked"
 if /bin/sh -c "$stat_script" sh "$s" "$os" > /dev/null 2>&1; then echo "FAIL a listing that fails exits non-zero"; failures=$((failures + 1)); else echo "ok   a listing that fails exits non-zero"; fi
@@ -57,7 +56,12 @@ rm "$two"
 printf '%s\n' "$one" | /bin/sh -c "$read_script" sh 400 > "$tmp/read2"
 
 if [ "$(wc -l < "$tmp/stat1" | tr -d ' ')" = 3 ]; then echo "ok   the stat lists the three sessions"; else echo "FAIL the stat lists the three sessions"; failures=$((failures + 1)); fi
-if [ "$took" -lt 2 ]; then echo "ok   three reads in under 2 seconds"; else echo "FAIL three reads in under 2 seconds"; failures=$((failures + 1)); fi
+if awk '{ n++; bytes += $1 } END { exit !(n == 3 && bytes <= 3 * 4096) }' "$tmp/read-work"; then
+	echo "ok   three headers read within the byte cap"
+else
+	echo "FAIL three headers read within the byte cap"
+	failures=$((failures + 1))
+fi
 
 {
 	printf 'local Archive = require("../../lib/archive")\nlocal json = require("../helpers/json")\n'

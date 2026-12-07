@@ -10,7 +10,7 @@ The person at Simul. An agent with no recorded parent reports to you.
 _Avoid_: user, owner, operator
 
 **Simul** (the pane):
-Simul's own pane in a Tern window: the Agents view and the Projects view.
+Simul's own pane in a Tern window: the Agents view and the Arena view.
 _Avoid_: roster, dashboard
 
 **New agent**:
@@ -149,6 +149,11 @@ The responsibility to land or close a child. It lies with whoever the child
 reports to: its parent for a worker, you for any other child.
 _Avoid_: ownership, responsibility (alone)
 
+**Arena**:
+The view of your spheres, with two pages: Projects (one card per project)
+and Kit (what each bundle holds and who can use it).
+_Avoid_: projects view, kit view
+
 ## The projects view
 
 **Layer**:
@@ -269,7 +274,7 @@ take it back.
 _Avoid_: move (alone), relocate, rename
 
 **Bundle**:
-A folder of agent items (skills, agents, rules, MCP servers) that sessions
+A folder of agent items (skills, subagents, rules, MCP servers) that sessions
 load. Every sphere that holds a project gives its own bundle and the
 bundles that it also uses.
 _Avoid_: pack, profile, plugin
@@ -277,6 +282,35 @@ _Avoid_: pack, profile, plugin
 **Also use**:
 The other spheres' bundles that a sphere's agents get as well as its own.
 _Avoid_: inherit, import, include
+
+**Kit** (planned):
+A page of Projects that shows every bundle's items and which spheres'
+agents can use each one. There you move items between bundles, turn an
+item off in a sphere and edit its fields.
+_Avoid_: bundle editor, kit out
+
+**Kit folder** (planned):
+An optional folder where Simul keeps the bundles you give it and the
+Shelf, so you can keep them in Git; the spheres file can live there too.
+Kit shows more than it holds: global and Learned items, and bundles
+managed elsewhere.
+_Avoid_: store, repo, registry
+
+**Managed elsewhere** (planned):
+A bundle that Simul does not write, because you keep it with another tool
+or by hand. Kit shows its reach and you can deny its items per sphere;
+changes to its files go through your tool.
+_Avoid_: external, read-only, locked (a lock marks a restricted list)
+
+**Shelf** (planned):
+A bundle that no sphere gets. Remove puts an item there; you can move it
+back or delete it.
+_Avoid_: trash (the macOS Trash), archive, disabled
+
+**Learned** (planned):
+The skills that agents wrote for themselves while they worked. Every agent
+gets them until you move one into a bundle or remove it.
+_Avoid_: managed (omp's word and its folder's name)
 
 **List**:
 A named set of items that you define, each with its kind (`model:`,

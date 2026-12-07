@@ -157,6 +157,13 @@ function NewFolder.temp_stamp_of(cwd: string): string?
 	return stamp
 end
 
+-- Whether `path` is a temp agent's folder or under one: a folder in
+-- omp-scratch (tools/private-dir.sh names it omp-scratch-<uid> in a shared
+-- temporary folder). Such a folder belongs to no project.
+function NewFolder.in_temp(path: string): boolean
+	return string.find(path, "/omp%-scratch/[^/]") ~= nil or string.find(path, "/omp%-scratch%-%d+/[^/]") ~= nil
+end
+
 -- The window half's process that makes a temp start's folder: omp-scratch in
 -- this user's own folder (`private` is tools/private-dir.sh: mode 700, of this
 -- user, no link, else it fails), then a folder in it that `mktemp -d` makes

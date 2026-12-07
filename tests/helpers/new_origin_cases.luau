@@ -124,6 +124,120 @@ function Cases.run(R)
 	tap("sheet-cancel")
 	settle()
 	check("its Esc puts the page back", ui.sheet == nil and ui.page == page)
+
+	-- `n` in the projects view: with the cursor line out of sight it opens
+	-- the project list, that line's project first; once the line shows, the
+	-- form opens at that project's message.
+	ui.page, ui.sheet, ui.leaving, ui.view = nil, nil, nil, "projects"
+	ui.cursor_file, ui.cursor_keys = "layer:health:/work/papyrus", nil
+	tap("new-here")
+	sheet = ui.sheet
+	check("n on a hidden line opens the project list", sheet ~= nil and sheet.kind == "new" and Route.extra(sheet).step == 1 and Route.extra(sheet).first == "/work/papyrus")
+	tap("sheet-cancel")
+	settle()
+	ui.cursor_file, ui.cursor_keys = "layer:health:/work/papyrus", true
+	tap("new-here")
+	sheet = ui.sheet
+	check("n on a shown line opens the message in its project", sheet ~= nil and Route.extra(sheet).step == 2 and Route.extra(sheet).form.cwd == "/work/papyrus")
+	tap("sheet-cancel")
+	settle()
+
+	-- A line in a checkout that is not the project's primary folder: the
+	-- list still leads with that project, at its primary folder.
+	local moved = copy(sample.list)
+	moved.at = os.time()
+	for _, agent in moved.agents do
+		if agent.pane == 110 then agent.cwd = "/work/papyrus-wt" end
+	end
+	R.adopt(r, moved, os.time())
+	r.settings.primary = { papyrus = "/work/papyrus-wt" }
+	ui.cursor_file, ui.cursor_keys = "layer:health:/work/papyrus", nil
+	tap("new-here")
+	sheet = ui.sheet
+	check("n on a hidden line in another checkout leads with its project", sheet ~= nil and Route.extra(sheet).step == 1 and Route.extra(sheet).first == "/work/papyrus-wt")
+	tap("sheet-cancel")
+	settle()
+	r.settings.primary = nil
+
+	-- `N older ›` on the form's past sessions: the session explorer over the
+	-- form, on the first session the form does not list; esc comes back to
+	-- the form as it was; a resume there, or on one of the form's lines,
+	-- takes the typed message with it and closes the form.
+	local fresh_list = copy(sample.list)
+	fresh_list.at = os.time()
+	R.adopt(r, fresh_list, os.time())
+	local Past = require("../../lib/past")
+	local now = os.time()
+	local sessions = {}
+	for i = 1, 5 do
+		table.insert(sessions, { file = "/s/-work-papyrus/s" .. i .. ".jsonl", title = if i == 2 then "zebra notes" else "session " .. i, at = now - i * 60 })
+	end
+	Past.set({ ["/work/papyrus"] = sessions })
+	local function resumes()
+		local out = {}
+		for _, record in r.outbox do
+			if record.act == "resume" then table.insert(out, record) end
+		end
+		return out
+	end
+	-- A Find query that matches one of the folder's sessions narrows neither
+	-- the form's lines nor the explorer they open.
+	local Search = require("../../lib/search")
+	TextEdit.set(Search.buffer(ui), "zebra")
+	R.refilter(r)
+	ui.page, ui.sheet, ui.leaving, ui.view = nil, nil, nil, "projects"
+	tap("new-here", "/work/papyrus")
+	sheet = ui.sheet
+	TextEdit.set(Route.extra(sheet).form.prompt, "  and now the tests  ")
+	local Fake = require("./fake_ui")
+	check("the form offers the older sessions", string.find(Fake.text(R.render(r, R.ctx(r))), "2 older", 1, true) ~= nil)
+	tap("new-older", "3")
+	local explorer = ui.sheet
+	check("older opens the explorer over the form, on the fourth session of the whole history", explorer ~= nil and explorer.kind == "sessions" and Route.extra(explorer).back == sheet
+		and #require("../../lib/v_sessions").list(R.ctx(r), explorer) == 5 and explorer.sel == 4)
+	tap("sheet-cancel")
+	check("esc in the explorer is back on the form with the message", ui.sheet == sheet and ui.leaving == nil and Route.extra(sheet).form.prompt.text == "  and now the tests  ")
+	TextEdit.set(Search.buffer(ui), "")
+	R.refilter(r)
+	tap("new-older", "3")
+	tap("sheet-move", nil)
+	tap("sheet-change")
+	local sent = resumes()
+	check("a resume there takes the trimmed message to that session", #sent == 1 and sent[1].payload.file == sessions[5].file and sent[1].payload.text == "and now the tests", H.tern.json.encode(sent))
+	check("and closes the form too", ui.sheet == nil and ui.leaving == sheet)
+	settle()
+	check("the form's origin does not come back", ui.sheet == nil and ui.page == nil)
+
+	tap("new-here", "/work/papyrus")
+	sheet = ui.sheet
+	TextEdit.set(Route.extra(sheet).form.prompt, "look at the flaky test")
+	tap("new-resume", "2")
+	sent = resumes()
+	check("a line of the form takes the message too", #sent == 2 and sent[2].payload.file == sessions[2].file and sent[2].payload.text == "look at the flaky test", H.tern.json.encode(sent))
+	settle()
+	tap("new-here", "/work/papyrus")
+	TextEdit.set(Route.extra(ui.sheet).form.prompt, "   ")
+	tap("new-resume", "3")
+	sent = resumes()
+	check("a blank message sends no text", #sent == 3 and sent[3].payload.text == nil)
+	settle()
+
+	-- A resume the roster cannot ask for (a stale list) keeps the form and
+	-- its message.
+	tap("new-here", "/work/papyrus")
+	sheet = ui.sheet
+	TextEdit.set(Route.extra(sheet).form.prompt, "keep this")
+	local at = r.list.at
+	r.list.at = os.time() - 3600
+	tap("new-resume", "1")
+	check("a refused resume keeps the form and its message", #resumes() == 3 and ui.sheet == sheet and ui.leaving == nil and Route.extra(sheet).form.prompt.text == "keep this")
+	tap("new-older", "0")
+	tap("sheet-change")
+	check("a refused resume in the explorer goes back to the form", #resumes() == 3 and ui.sheet == sheet and Route.extra(sheet).form.prompt.text == "keep this")
+	r.list.at = at
+	tap("sheet-cancel")
+	settle()
+	Past.set({})
 end
 
 return Cases

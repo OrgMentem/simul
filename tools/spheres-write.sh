@@ -1,10 +1,8 @@
 #!/bin/sh
-# The shell, Bun writer, and migration use the same directory lock implementation.
+# The shell and Bun writer use the same directory lock implementation.
 # Usage: spheres-write.sh REG LOCK TMP present|absent (stdin: prior text)
-#        spheres-write.sh --migrate REG LEGACY1 LEGACY2
 #        spheres-write.sh --folders|--markers (stdin: NUL-separated paths)
-# Exit: 0 complete; 3 held (stdout: pid); 4 changed; 5 no exclusive create;
-#       1 error (stdout: cause).
+# Exit: 0 complete; 3 held (stdout: pid); 4 changed; 1 error (stdout: cause).
 PATH=/usr/bin:/bin
 tmp= work= held= lock=
 
@@ -40,10 +38,7 @@ fail() {
 }
 
 release() {
-	for path in $held; do
-		case $path in 2) drop=$lock ;; 1) drop=$legacy_lock ;; esac
-		[ "$(pid_in "$drop")" != "$$" ] || rm -rf "$drop"
-	done
+	if [ -n "$held" ] && [ "$(pid_in "$lock")" = "$$" ]; then rm -rf "$lock"; fi
 	[ -z "$tmp" ] || rm -f "$tmp"
 	[ -z "$work" ] || rm -rf "$work"
 }
@@ -187,17 +182,10 @@ acquire() {
 	result=$(spheres_lock "$lock" "$$" 2000)
 	status=$?
 	case $status in
-		0) held="$1 $held" ;;
+		0) held=1 ;;
 		3) fail 3 "$result" ;;
 		*) fail 1 "could not lock $lock" ;;
 	esac
-}
-
-source_path() {
-	if [ -e "$1" ] || [ -L "$1" ]; then
-		target=$(resolve_path "$1") || fail 1 "could not follow $1"
-		if [ -e "$target" ]; then printf '%s\n' "$target"; fi
-	fi
 }
 
 if [ "$1" = --lock ]; then
@@ -247,53 +235,13 @@ fi
 trap release EXIT
 trap 'exit 1' HUP INT TERM
 
-if [ "$1" = --migrate ]; then
-	reg=$(resolve_path "$2") || fail 1 "could not follow $2"
-	if [ -e "$reg" ]; then
-		printf 'existing %s\n' "$reg"
-		exit 0
-	fi
-	first=$(source_path "$3") || fail 1 "$first"
-	second=$(source_path "$4") || fail 1 "$second"
-	[ -n "$first$second" ] || { echo none; exit 0; }
-	legacy_lock=${first:-$second}.lock
-	lock=$legacy_lock
-	acquire 1
-	mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
-	lock=$reg.lock
-	acquire 2
-	[ "$(resolve_path "$2")" = "$reg" ] || fail 4 ""
-	if [ -e "$reg" ]; then
-		printf 'existing %s\n' "$reg"
-		exit 0
-	fi
-	[ "$(source_path "$3")" = "$first" ] && [ "$(source_path "$4")" = "$second" ] || fail 4 ""
-	work=$(mktemp -d "${reg%/*}/.spheres-migrate.XXXXXXXX") || fail 1 "could not make a migration folder"
-	printf '%s' "$first" >"$work/first" && printf '%s' "$second" >"$work/second" || fail 1 "could not record the migration sources"
-	# The host reads and converts while we hold both locks. EOF aborts.
-	printf 'ready %s\n' "$work"
-	IFS= read -r choice || fail 1 "the host stopped the migration"
-	[ "$choice" != abort ] || exit 0
-	[ "$choice" = commit ] && [ -f "$work/new" ] || fail 1 "no migrated text"
-	[ "$(resolve_path "$2")" = "$reg" ] || fail 4 ""
-	if ! link_error=$(LC_ALL=C link "$work/new" "$reg" 2>&1); then
-		[ ! -e "$reg" ] && [ ! -L "$reg" ] || fail 4 ""
-		case $link_error in
-			*"Operation not supported"*|*"Not supported"*|*"Function not implemented"*)
-				fail 5 "The volume does not support exclusive creation of the spheres file" ;;
-			*) fail 1 "could not create $reg: $link_error" ;;
-		esac
-	fi
-	exit 0
-fi
-
 tmp=$3
 mode=$4
 [ -f "$tmp" ] || fail 1 "no temp file $tmp"
 reg=$(resolve_path "$1") || fail 1 "could not follow $1"
 mkdir -p "${reg%/*}" || fail 1 "could not create ${reg%/*}"
 lock=$reg.lock
-acquire 2
+acquire
 [ "$(resolve_path "$1")" = "$reg" ] || fail 4 ""
 if [ "$mode" = absent ]; then
 	[ -e "$reg" ] && fail 4 ""

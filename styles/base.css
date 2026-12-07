@@ -1,12 +1,162 @@
 /* Base: tokens, root layout, shared parts. View files end with narrow (1100/640px) and phone (520px) blocks. */
 
+/* Custom properties:
+   --_0    --cs-mid                middle open card height
+   --_1    --cs-only               sole open card height
+   --_2    --ar-body-h             card body height cap
+   --_3    --ar-cf                 cache bar fill
+   --_4    --ar-rt                 tile corner radius
+   --_5    --ar-scroll-h           card scroll height cap
+   --_6    --cs-body-max           card body height cap
+   --_7    --cs-first-gap          space above first card
+   --_8    --cs-idle-min           idle lane minimum height
+   --_9    --cs-main-pad           card main block padding
+   --_a    --ar-surface            card fill
+   --_b    --ar-ri                 inner corner radius
+   --_bb   --cs-band-bottom        header band bottom padding
+   --_bg   --cs-band-gap           header band top margin
+   --_bt   --cs-band-top           header band top padding
+   --_c    --ar-inset              roster inset
+   --_cb   --cs-band               header band height
+   --_ce   --cs-ellipsis           header text overflow style
+   --_ch   --cs-head               neighbouring card height
+   --_cm   --cs-min                lane minimum height
+   --_co   --cs-overflow           header overflow mode
+   --_cp   --cs-peek               scroll reveal inset
+   --_cw   --cs-wrap               header text wrapping
+   --_d    --cs-from-opacity       roll start opacity
+   --_e    --cs-from-transform     roll start transform
+   --_f    --ar-rp                 pill radius
+   --_fh   --fm-head               focus map label width
+   --_fo   --ar-field-on           active field edge colour
+   --_g    --ar-tile               tile fill
+   --_ga   --ar-c1                 name palette colour 1
+   --_gb   --ar-c2                 name palette colour 2
+   --_gc   --ar-c3                 name palette colour 3
+   --_gd   --ar-c4                 name palette colour 4
+   --_ge   --ar-c5                 name palette colour 5
+   --_gf   --ar-c6                 name palette colour 6
+   --_gg   --ar-c7                 name palette colour 7
+   --_gh   --ar-c8                 name palette colour 8
+   --_gi   --ar-c9                 name palette colour 9
+   --_gj   --ar-c10                name palette colour 10
+   --_gk   --ar-c11                name palette colour 11
+   --_gl   --ar-c12                name palette colour 12
+   --_h    --ar-head               card header fill
+   --_ha   --ar-hue-ask            question colour
+   --_hd   --ar-hue-do             action colour
+   --_ht   --ar-ld-hot-t           arrival text colour
+   --_i    --pt-t                  prompt type colour
+   --_ip   --cs-idle-peek          idle scroll reveal inset
+   --_iy   --ar-info-in-y          info tip entrance offset
+   --_j    --ar-sel                selected row tint
+   --_k    --ar-ft                 focus tile colour
+   --_l    --ar-ld-hot             arrival highlight colour
+   --_lc   --ar-ld-core            flame core colour
+   --_lf   --ar-ld-face            arrival banner fill
+   --_lr   --ar-ld-fire            flame colour
+   --_ls   --ar-ld-spark           sparkle colour
+   --_m    --ar-rc                 card corner radius
+   --_n    --ar-tint               chosen control tint
+   --_o    --ar-scroll-fade        lane bottom fade mask
+   --_p    --ar-so                 unfocused card opacity
+   --_ps   --cs-position           header positioning mode
+   --_q    --ar-rf                 field corner radius
+   --_r    --ar-tall-h             short-layout card body cap
+   --_rh   --ar-row-h              shared row height
+   --_rl   --ar-rl                 large corner radius
+   --_s    --cs-fade               lane fade mask
+   --_sm   --cs-scroll-max         card scroll height cap
+   --_t    --cs-first              first open card height
+   --_tb   --ar-table-fill         table fill gradient
+   --_tf   --cs-text-flex          card text flex
+   --_tm   --cs-text-min           card text minimum height
+   --_u    --cs-fixed              open card flex
+   --_uc   --ar-un-c               undo dial colour
+   --_v    --cs-foot               lane bottom padding
+   --_w    --cs-ifirst             first open idle card height
+   --_x    --cs-ilast              last open idle card height
+   --_y    --cs-imid               middle open idle card height
+   --_z    --cs-last               last open card height
+   
+   Keyframes:
+   ar-a    ar-count-up             counter rise A
+   ar-a0   ar-naf-down             new-agent form closes
+   ar-a1   ar-naf-out              new-agent step leaves
+   ar-a2   ar-naf-shake            new-agent error shake
+   ar-a3   ar-naf-up               new-agent form opens
+   ar-a4   ar-pop                  action pop
+   ar-a5   ar-pop-in               control entrance
+   ar-a6   ar-rail-open            rail entrance
+   ar-a7   ar-send-off             send feedback exit
+   ar-a8   ar-shake                error shake
+   ar-a9   ar-spark                compaction spark
+   ar-aa   ar-arrive               card arrival
+   ar-ab   ar-chip-sent            send chip feedback
+   ar-ac   ar-drain                meter drains
+   ar-ad   ar-fc-fold              focus card folds
+   ar-ae   ar-fc-open              focus card opens
+   ar-af   ar-fmap-wait            focus map wait
+   ar-ag   ar-grow-in              card grows in
+   ar-ah   ar-ld-bang              arrival exclamation pop
+   ar-ai   ar-ld-check             arrival check pop
+   ar-aj   ar-ld-conf              arrival confetti
+   ar-ak   ar-ld-dp                arrival parts rise
+   ar-al   ar-ld-ember             flame ember rises
+   ar-am   ar-ld-flick             flame tongue moves
+   ar-an   ar-ld-grow              arrival underline grows
+   ar-ao   ar-ld-ping              arrival ripple
+   ar-ap   ar-ld-ring              arrival ring spreads
+   ar-aq   ar-ld-run               arrival timer drains
+   ar-ar   ar-ld-shake             arrival marker shakes
+   ar-as   ar-ld-show              arrival outline appears
+   ar-at   ar-ld-wipe-l            left arrival banner wipe
+   ar-au   ar-ld-wipe-r            right arrival banner wipe
+   ar-av   ar-leave                card leaves
+   ar-aw   ar-mk-grow              context panel grows
+   ar-ax   ar-mk-rail-in           context rail enters
+   ar-ay   ar-mk-shrink            context panel shrinks
+   ar-az   ar-mk-tail              context tail appears
+   ar-b    ar-count-up-b           counter rise B
+   ar-ba   ar-tk-n                 tool tick from below
+   ar-bb   ar-tk-p                 tool tick from above
+   ar-bc   ar-un-half              undo dial half turns
+   ar-bd   ar-un-pop               undo control appears
+   ar-be   ar-un-turn              undo dial turns
+   ar-bf   ar-vm-pop               view menu appears
+   ar-c    ar-cs-lane-a            lane roll A
+   ar-d    ar-cs-lane-b            lane roll B
+   ar-e    ar-cs-line-a            project line roll A
+   ar-f    ar-cs-line-b            project line roll B
+   ar-g    ar-drop-in              card drops in
+   ar-h    ar-held-wait            held action wait
+   ar-i    ar-info-in              info tip entrance
+   ar-j    ar-ld-big               large arrival pop
+   ar-k    ar-ld-dim               arrival card dims
+   ar-l    ar-ld-fade              arrival banner fades
+   ar-m    ar-ld-flicker           flame decoration flickers
+   ar-n    ar-ld-pop               arrival dot pops
+   ar-o    ar-ld-sheen             arrival highlight sweeps
+   ar-p    ar-ld-twinkle           arrival star twinkles
+   ar-q    ar-mk-rail-out          context rail leaves
+   ar-r    ar-naf-from-l-a         new-agent step from left A
+   ar-s    ar-naf-from-l-b         new-agent step from left B
+   ar-t    ar-naf-from-r-a         new-agent step from right A
+   ar-u    ar-naf-from-r-b         new-agent step from right B
+   ar-v    ar-naf-in               new-agent step enters
+   ar-w    ar-naf-rise-a           new-agent step rises A
+   ar-x    ar-naf-rise-b           new-agent step rises B
+   ar-y    ar-send-wait            send feedback wait
+   ar-z    ar-thumb-hush           suppress scrollbar flash */
+
 /* Key caps in lowercase; a shift+letter key keeps one capital cap (C9). */
-[data-surface^='plugin.simul.'] .kbd,
-[data-surface^='plugin.simul.'] .sf-t-key {
-	text-transform: lowercase;
-}
-[data-surface^='plugin.simul.'] [data-role='key-upper'] .kbd {
-	text-transform: none;
+[data-surface^='plugin.simul.'] {
+	& .kbd, & .sf-t-key {
+		text-transform: lowercase;
+	}
+	& [data-role='key-upper'] .kbd {
+		text-transform: none;
+	}
 }
 
 /* Hide Tern's top bar on the phone (the `bar_hide` setting, 0.168.0; user,
@@ -21,16 +171,33 @@
    sets `#panel { top: var(--tn-top) }`), so `top: 0` put the roster under
    the clock and the notch (user, 2026-12-04). An app without `--tn-top`
    gets the 0 px fallback, as before. */
-html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #tn-ph-top { display: none; }
-html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) #panel { top: var(--tn-top, 0px); }
+html.tn-phone:has(.tn-pane:not(.off) .ar-app.is-barless) {
+	& #tn-ph-top { display: none; }
+	& #panel { top: var(--tn-top, 0px); }
+}
 /* On its side the phone is wider than 600 px, so Tern draws its desktop shell
    there: no `html.tn-phone`, no `#tn-ph-top`, but its 40 px tab strip
    (`#tabbar`) on top. `html.tn-touch` marks the phone client at any width (a
    Mac window, however short, never has it), so the same setting drops the
    strip too (0.280.0; user, 2026-11-27). That shell has no left-edge swipe:
    turn the phone upright to reach Tern's menu. */
-html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) #tabbar { display: none; }
-html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) #panel { top: var(--tn-top, 0px); }
+html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
+	& #tabbar { display: none; }
+	& #panel { top: var(--tn-top, 0px); }
+}
+
+/* Tern's banners and its link error card clear the status bar. Tern 0.9.43's
+   phone.css puts both at `top: 6px` with no `--tn-top`: `#banners.tn-bn-stack`
+   and `.lk-fail` ("Disconnected from …", "No answer for …"), which sits in
+   `#tn-ph-win` (`position: fixed; inset: 0`). Since the iPhone app draws
+   under the status bar (0.9.42) both sit under the clock and the notch on
+   every tab, with Tern's bar shown or not (user, 2026-12-05/06; 0.342.2 moved
+   the banners on Simul's tab only). They start below the status bar instead;
+   `--tn-top` is 0 px elsewhere. The doubled class outweighs Tern's
+   `html.tn-phone` rules whatever the order of the sheets. */
+html.tn-phone {
+	& #banners.tn-bn-stack.tn-bn-stack, & .lk-fail.lk-fail { top: calc(var(--tn-top, 0px) + 6px); }
+}
 
 /* No agent banner from Tern while you are on Simul (the `tern_banners`
    setting: `hide` by default, `fallback` while the roster's own banner can
@@ -71,34 +238,34 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn
 /* Every colour is a Tern theme token (user, 2026-10-31: "follow Tern themes"). */
 .sf-region[data-surface='plugin.simul.roster'] {
 	/* Card fill is Tern's --tv-bg, as an omp block's; header band is the text at 6% (user, 2026-11-01). */
-	--ar-surface: var(--tv-bg, var(--sf-card-bg));
-	--ar-head: color-mix(in srgb, var(--t1) 6%, transparent); /* a card's header band */
-	--ar-scroll-fade: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
-	--ar-sel: rgb(from var(--accent) r g b / 14%);
+	--_a: var(--tv-bg, var(--sf-card-bg));
+	--_h: color-mix(in srgb, var(--t1) 6%, transparent); /* a card's header band */
+	--_o: linear-gradient(180deg, #000 calc(100% - 24px), transparent);
+	--_j: rgb(from var(--accent) r g b / 14%);
 	/* An active text field's edge, every field (0.158.0; user, 2026-11-18, design A2): the
 	   text colour, not the accent, so blue keeps meaning "selected" (the card ring). 75% in
 	   light, where 55% sat near the inactive --l2 edge. */
-	--ar-field-on: light-dark(color-mix(in srgb, var(--t1) 75%, transparent), color-mix(in srgb, var(--t1) 55%, transparent));
+	--_fo: light-dark(color-mix(in srgb, var(--t1) 75%, transparent), color-mix(in srgb, var(--t1) 55%, transparent));
 	/* One radius scale (0.86.0; user, 2026-11-11). */
-	--ar-rl: 20px;
-	--ar-rc: 14px;
-	--ar-ri: 10px;
-	--ar-rp: 999px;
-	--ar-rf: 12px;
-	--ar-rt: 7px;
-	--ar-inset: 12px;
+	--_rl: 20px;
+	--_m: 14px;
+	--_b: 10px;
+	--_f: 999px;
+	--_q: 12px;
+	--_4: 7px;
+	--_c: 12px;
 	/* Open-card text boxes keep the same clamps in every view. */
-	--ar-body-h: 260px;
-	--ar-scroll-h: 440px;
-	--ar-tall-h: calc(100vh - 300px);
+	--_2: 260px;
+	--_5: 440px;
+	--_r: calc(100vh - 300px);
 	/* The chosen segment, chip or toggle: the accent at 18%, with accent text.
 	   Not the primary action, which is opaque (`.ar-btn.is-primary`). */
-	--ar-tint: rgb(from var(--accent) r g b / 18%);
+	--_n: rgb(from var(--accent) r g b / 18%);
 	/* Terminal colours minus red/yellow (states). Never a dot (user, 2026-11-01: "mixes semantics with agent status"). */
-	--ar-c1: var(--ansi4);
-	--ar-c2: var(--ansi6);
-	--ar-c3: var(--ansi5);
-	--ar-c4: var(--ansi2);
+	--_ga: var(--ansi4);
+	--_gb: var(--ansi6);
+	--_gc: var(--ansi5);
+	--_gd: var(--ansi2);
 	/* 0.239.0: the rest turn the theme's blue to other hues (oklch, so its
 	   lightness stays) or drop most of its colour. The bright terminal
 	   colours were here, and many themes (carbonfox) draw them as twins of
@@ -108,64 +275,68 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) #banners .tn-bn:has(.tn-bn
 	   gives hues apart, and slate, grey and stone at three lightnesses, as
 	   a tint alone left them alike in every theme (modelled over 14 themes:
 	   pairs as close as the carbonfox twins went from 75 to 19). */
-	--ar-c5: oklch(from var(--ansi4) l max(c, 0.1) 180);
-	--ar-c6: oklch(from var(--ansi4) l max(c, 0.1) 215);
-	--ar-c7: oklch(from var(--ansi4) l max(c, 0.1) 280);
-	--ar-c8: oklch(from var(--ansi4) l max(c, 0.1) 330);
-	--ar-c9: oklch(from var(--ansi4) l max(c, 0.1) 125);
-	--ar-c10: oklch(from var(--ansi4) calc(l - 0.12) calc(max(c, 0.1) / 3) h);
-	--ar-c11: oklch(from var(--ansi4) l 0 h);
-	--ar-c12: oklch(from var(--ansi4) calc(l + 0.12) calc(max(c, 0.1) / 3) 60);
+	--_ge: oklch(from var(--ansi4) l max(c, 0.1) 180);
+	--_gf: oklch(from var(--ansi4) l max(c, 0.1) 215);
+	--_gg: oklch(from var(--ansi4) l max(c, 0.1) 280);
+	--_gh: oklch(from var(--ansi4) l max(c, 0.1) 330);
+	--_gi: oklch(from var(--ansi4) l max(c, 0.1) 125);
+	--_gj: oklch(from var(--ansi4) calc(l - 0.12) calc(max(c, 0.1) / 3) h);
+	--_gk: oklch(from var(--ansi4) l 0 h);
+	--_gl: oklch(from var(--ansi4) calc(l + 0.12) calc(max(c, 0.1) / 3) 60);
 }
 
 /* ------------------------------------------------ the active text field */
 
 /* One look for every text field that has the typing (0.158.0; 0.159.2 put it
    in one place; user, 2026-11-18, design A2 of the composer prototype): the
-   edge turns --ar-field-on and the caret blinks. Each line names the element
+   edge turns --_fo and the caret blinks. Each line names the element
    that draws that field's edge: the reply's (and a dialog note's) editor, a
    sheet field's editor (settings, project page, replies, spheres, model), the
    open find pill, the new-agent search, the new-agent message's box. A find
    filter kept after its field closes keeps its accent edge (top.css): it is a
    state, not the typing. */
 .sf-region.sf-region {
-& .ar-reply.is-active .sf-editor, & .ar-field.is-active .sf-editor, & .ar-row .ar-row-find.is-open, & .ar-naf-field.is-filter.is-active .sf-input, & .ar-naf-field.is-message.is-active {
-	border-color: var(--ar-field-on);
-}
-/* The editor always draws a caret: only the active field shows it. */
-& :is(.ar-reply, .ar-field, .ar-naf-field).is-active .sf-caret {
-	visibility: visible;
-	opacity: 1;
-	background: var(--t1);
-	animation: sf-blink 1.06s steps(2) infinite;
-}
-& :is(.ar-reply, .ar-field, .ar-naf-field):not(.is-active) .sf-caret {
-	visibility: hidden;
-}
-/* Tern rings every focused editor and input with an inset accent line (0,2,0:
-   `.sf-editor.focused`, 30% light / 42% dark; `.sf-input.focused`, 45% / 55%).
-   Inside the field's own edge it showed as a faint blue second edge (user,
-   2026-11-18, 0.158.0). The find field's input drops it in top.css, with its
-   other resets. */
-& :is(.ar-reply, .ar-field, .ar-naf-field) :is(.sf-editor, .sf-input).focused {
-	outline: none;
-	box-shadow: none;
-}
+	& .ar-reply.is-active .sf-editor,
+	& .ar-field.is-active .sf-editor,
+	& .ar-row .ar-row-find.is-open,
+	& .ar-naf-field.is-filter.is-active .sf-input,
+	& .ar-naf-field.is-message.is-active {
+		border-color: var(--_fo);
+	}
+	/* The editor always draws a caret: only the active field shows it. */
+	& :is(.ar-reply, .ar-field, .ar-naf-field).is-active .sf-caret {
+		visibility: visible;
+		opacity: 1;
+		background: var(--t1);
+		animation: sf-blink 1.06s steps(2) infinite;
+	}
+	& :is(.ar-reply, .ar-field, .ar-naf-field):not(.is-active) .sf-caret {
+		visibility: hidden;
+	}
+	/* Tern rings every focused editor and input with an inset accent line (0,2,0:
+	   `.sf-editor.focused`, 30% light / 42% dark; `.sf-input.focused`, 45% / 55%).
+	   Inside the field's own edge it showed as a faint blue second edge (user,
+	   2026-11-18, 0.158.0). The find field's input drops it in top.css, with its
+	   other resets. */
+	& :is(.ar-reply, .ar-field, .ar-naf-field) :is(.sf-editor, .sf-input).focused {
+		outline: none;
+		box-shadow: none;
+	}
 }
 
 /* Project colour slots; each view owns the tile's wash. */
-.is-c1 { --ar-tile: var(--ar-c1); }
-.is-c2 { --ar-tile: var(--ar-c2); }
-.is-c3 { --ar-tile: var(--ar-c3); }
-.is-c4 { --ar-tile: var(--ar-c4); }
-.is-c5 { --ar-tile: var(--ar-c5); }
-.is-c6 { --ar-tile: var(--ar-c6); }
-.is-c7 { --ar-tile: var(--ar-c7); }
-.is-c8 { --ar-tile: var(--ar-c8); }
-.is-c9 { --ar-tile: var(--ar-c9); }
-.is-c10 { --ar-tile: var(--ar-c10); }
-.is-c11 { --ar-tile: var(--ar-c11); }
-.is-c12 { --ar-tile: var(--ar-c12); }
+.is-c1 { --_g: var(--_ga); }
+.is-c2 { --_g: var(--_gb); }
+.is-c3 { --_g: var(--_gc); }
+.is-c4 { --_g: var(--_gd); }
+.is-c5 { --_g: var(--_ge); }
+.is-c6 { --_g: var(--_gf); }
+.is-c7 { --_g: var(--_gg); }
+.is-c8 { --_g: var(--_gh); }
+.is-c9 { --_g: var(--_gi); }
+.is-c10 { --_g: var(--_gj); }
+.is-c11 { --_g: var(--_gk); }
+.is-c12 { --_g: var(--_gl); }
 
 .sf-main[data-surface='plugin.simul.roster'] {
 	display: flex;
@@ -203,35 +374,31 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	transition: none;
 }
 
-.sf-region[data-surface='plugin.simul.roster'] .sf-icon,
-.sf-region[data-surface='plugin.simul.roster'] svg.ico {
-	width: 14px;
-	height: 14px;
-	flex: none;
+.sf-region[data-surface='plugin.simul.roster'] {
+	& .sf-icon, & svg.ico {
+		width: 14px;
+		height: 14px;
+		flex: none;
+	}
 }
 
 /* A toggle's lit pill (U.pill): the lit segment's first child, under its
    words, in the segment's shape. The toggle's layout transition glides it
    to the segment a tap lights, so the light slides across rather than
    jumping. With nothing lit it stays, see-through (`is-off`), and fades. */
-.ar-pill { position: absolute; inset: 0; border-radius: inherit; background: var(--ar-sel); transition: opacity 260ms ease-in-out; }
-.ar-pill.is-off { opacity: 0; }
+.ar-pill {
+	position: absolute; inset: 0; border-radius: inherit; background: var(--_j); transition: opacity 260ms ease-in-out;
+	&.is-off { opacity: 0; }
+}
 :where(.ar-pill) ~ * { position: relative; }
 
 /* ------------------------------------------------------------------ root */
 
 /* Classes: is-view-agents | is-view-projects, is-lane-<lane>, is-all-clear,
    (Contracts.root_class). */
-.ar-app {
-	display: flex;
-	flex-direction: column;
-	flex: 1 1 0;
-	min-height: 0;
-	min-width: 0;
-	overflow: hidden;
-}
+.ar-app { flex-direction: column; }
 
-.ar-body {
+.ar-app, .ar-body {
 	display: flex;
 	flex: 1 1 0;
 	min-height: 0;
@@ -249,20 +416,29 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 
 /* ---------------------------------------------------------- shared parts */
 
+/* Labels with a description underneath. */
+:is(.ar-ask-txt, .ar-rewind-t, .ar-set-b, .ar-naf-card-text, .ar-cold-opt-b) {
+	display: flex;
+	flex: auto;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
 /* Shared pill declarations keep each selector's original specificity. */
-.ar-chip,
+:is(.ar-chip, .ar-pg-chip),
 .sf-region.sf-region :is(.ar-pold,.ar-mk-pick) {
 	display: inline-flex;
 	align-items: center;
 	flex: none;
 }
-.ar-chip,
+:is(.ar-chip, .ar-pg-chip),
 .sf-region.sf-region .ar-pold {
 	height: 20px;
 	font-size: 11.5px;
-	border-radius: var(--ar-rp);
+	border-radius: var(--_f);
 }
-.ar-chip {
+:is(.ar-chip, .ar-pg-chip) {
 	gap: 4px;
 	padding: 0 7px;
 	white-space: nowrap;
@@ -289,7 +465,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	scrollbar-color: var(--t3) transparent; /* Tern's thumb (--l3) is too faint here. */
 }
 
-.ar-chip {
+:is(.ar-chip, .ar-pg-chip) {
 	border: 0;
 	background: var(--chip-bg);
 }
@@ -305,97 +481,85 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 
 /* Region prefix: the (0,2,1) reset above would strip padding, border, colour. */
 .sf-region[data-surface='plugin.simul.roster'] {
-& .ar-btn {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	flex: none;
-	min-height: 30px;
-	padding: 0 10px;
-	border-radius: var(--ar-rp);
-	border: 0;
-	background: var(--chip-bg);
-	white-space: nowrap;
-}
-/* Primary (kit C6; user, 2026-11-26: "opaque fill for primary"): the one
-   commit of a sheet, form or card (Save, Resume, Next, Submit, Restart) in
-   the accent fill, as page.css's title Save and the send and start arrows.
-   omp's ask card's primary button (Next, Submit, Show: Tern's
-   `data-tone='accent'`) shares it, without Tern's gradient face, its 1 px
-   gradient edge and its glow, so a needs card has one kind of primary; Hide,
-   Note and Skip keep drawer.css's plain chips. The rules sit here, not in
-   askcard.css, for the styles' size margin (tests/styles.test.sh). A chosen
-   segment or chip is `.is-on` (the tint); an off primary has no fill. */
-& .ar-btn.is-primary, & .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent'] {
-	border: 0;
-	background: var(--accent-fill);
-	box-shadow: none;
-	color: var(--on-accent, white);
-}
-& .ar-btn.is-on {
-	background: var(--ar-tint);
-	color: var(--sf-c-accent);
-}
-& .ar-btn.is-danger {
-	color: var(--sf-c-error);
-}
-& .ar-btn.is-off {
-	opacity: 0.45;
-}
-
-& .ar-ibtn {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex: none;
-	width: 32px;
-	height: 32px;
-	border-radius: var(--ar-rp);
-	color: var(--t2);
-}
-
-& .ar-btn:hover {
-	background: var(--sf-shade);
-}
-& .ar-btn.is-primary:hover, & .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent']:hover {
-	background: rgb(from var(--accent-fill) r g b / 85%);
-}
-& .ar-btn.is-primary.is-off {
-	background: var(--chip-bg);
-	color: inherit;
-}
-/* Key caps on the fill: the fill's text colour, not Tern's accent cap. */
-& .ar-btn.is-primary .kbds {
-	color: inherit;
-}
-& .ar-btn.is-primary .kbd, & .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent'] .kbd {
-	border-color: rgb(from var(--on-accent, white) r g b / 45%);
-	background: rgb(from var(--on-accent, white) r g b / 16%);
-	color: inherit;
-}
-& button:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 2px;
-}
-& .sf-list .sf-item.sel::after, & .pk-selbar::before {
-	display: none;
-}
-}
-
-/* Include editor carets and all motion. */
-@media (prefers-reduced-motion: reduce) {
-	.sf-region[data-surface='plugin.simul.roster'] {
-& * {
-		animation: none !important;
-		transition: none !important;
+	& .ar-btn, & .ar-ibtn {
+		display: inline-flex;
+		align-items: center;
+		flex: none;
 	}
-	/* With no slide, Tern's starburst shows frame 1, a dot: Simul's "nothing
-	   to say". Hold frame 3, `✳`, so a working agent still reads as working. */
-	& .sf-spin.starburst .strip {
-		transform: translateY(-20%);
+	& .ar-btn {
+		gap: 6px;
+		min-height: 30px;
+		padding: 0 10px;
+		border-radius: var(--_f);
+		border: 0;
+		background: var(--chip-bg);
+		white-space: nowrap;
+	}
+	/* Primary (kit C6; user, 2026-11-26: "opaque fill for primary"): the one
+	   commit of a sheet, form or card (Save, Resume, Next, Submit, Restart) in
+	   the accent fill, as page.css's title Save and the send and start arrows.
+	   omp's ask card's primary button (Next, Submit, Show: Tern's
+	   `data-tone='accent'`) shares it, without Tern's gradient face, its 1 px
+	   gradient edge and its glow, so a needs card has one kind of primary; Hide,
+	   Note and Skip keep drawer.css's plain chips. A chosen segment or chip is
+	   `.is-on` (the tint); an off primary has no fill. */
+	& .ar-btn.is-primary, & .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent'] {
+		border: 0;
+		background: var(--accent-fill);
+		box-shadow: none;
+		color: var(--on-accent, white);
+	}
+	& .ar-btn {
+		&.is-on {
+			background: var(--_n);
+			color: var(--sf-c-accent);
+		}
+		&.is-danger {
+			color: var(--sf-c-error);
+		}
+		&.is-off {
+			opacity: 0.45;
+		}
+	}
+
+	& .ar-ibtn {
+		justify-content: center;
+		width: 32px;
+		height: 32px;
+		border-radius: var(--_f);
+		color: var(--t2);
+	}
+
+	& .ar-btn:hover {
+		background: var(--sf-shade);
+	}
+	& .ar-btn.is-primary:hover, & .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent']:hover {
+		background: rgb(from var(--accent-fill) r g b / 85%);
+	}
+	& .ar-btn.is-primary {
+		&.is-off {
+			background: var(--chip-bg);
+			color: inherit;
+		}
+		/* Key caps on the fill: the fill's text colour, not Tern's accent cap. */
+		& .kbds {
+			color: inherit;
+		}
+	}
+	& .ar-btn.is-primary .kbd, & .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent'] .kbd {
+		border-color: rgb(from var(--on-accent, white) r g b / 45%);
+		background: rgb(from var(--on-accent, white) r g b / 16%);
+		color: inherit;
+	}
+	& button:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	& .sf-list .sf-item.sel::after, & .pk-selbar::before {
+		display: none;
 	}
 }
-}
+
 
 /* A state lamp: idle agents show their project dot, a working one Tern's
    spinner (U.lamp). */
@@ -405,29 +569,29 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	height: 8px;
 	border-radius: 4px;
 	background: var(--t3);
-}
-.ar-lamp.is-parked {
-	background: none;
-	border: 1px dashed var(--t3);
-	box-sizing: border-box;
-}
-/* A closed window's agent that needs you (lib/v_card.luau Card.background). */
-.ar-lamp.is-needs {
-	background: var(--warn);
+	&.is-parked {
+		background: none;
+		border: 1px dashed var(--t3);
+		box-sizing: border-box;
+	}
+	/* A closed window's agent that needs you (lib/v_card.luau Card.background). */
+	&.is-needs {
+		background: var(--warn);
+	}
 }
 
 /* Why an agent needs the user: an icon and a lowercase label. */
-.ar-reason {
+.ar-reason, .ar-reason-i {
 	display: inline-flex;
 	align-items: center;
+}
+.ar-reason {
 	gap: 4px;
 	font-size: 11.5px;
 	color: var(--t2);
 	white-space: nowrap;
 }
 .ar-reason-i {
-	display: inline-flex;
-	align-items: center;
 	flex: none;
 	color: var(--sf-c-warning);
 }
@@ -472,26 +636,26 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
 	.sf-region.sf-region {
-& .ar-ibtn {
-		width: 40px;
-		height: 36px;
+		& .ar-ibtn {
+			width: 40px;
+			height: 36px;
+		}
+		& .ar-btn {
+			min-height: 34px;
+		}
 	}
-	& .ar-btn {
-		min-height: 34px;
-	}
-}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.sf-region.sf-region {
-& .ar-ibtn {
-		width: 40px;
-		height: 36px;
+		& .ar-ibtn {
+			width: 40px;
+			height: 36px;
+		}
+		& .ar-btn {
+			min-height: 34px;
+		}
 	}
-	& .ar-btn {
-		min-height: 34px;
-	}
-}
 }
 /* end short copy */
 
@@ -509,18 +673,13 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 .ar-app .ar-naf-tap,
 .ar-app .ar-tap { position: absolute; inset: 0; opacity: 0; }
 .ar-keep-tap { z-index: 2; }
-.sf-region.sf-region .ar-keep-tap > .sf-editor,
-.sf-layer[data-surface='plugin.simul.roster'] .ar-keep-tap > .sf-editor,
-.sf-region.sf-region .ar-keep-back > .sf-editor,
-.sf-layer[data-surface='plugin.simul.roster'] .ar-keep-back > .sf-editor,
-.ar-app .ar-naf-tap .sf-editor,
-.ar-app .ar-tap .sf-editor {
+.sf-region.sf-region :is(.ar-keep-tap, .ar-keep-back) > .sf-editor,
+.sf-layer[data-surface='plugin.simul.roster'] :is(.ar-keep-tap, .ar-keep-back) > .sf-editor,
+.ar-app :is(.ar-naf-tap, .ar-tap) .sf-editor {
 	width: 100%; height: 100%; min-height: 0; padding: 0; border: none;
 }
-.sf-region.sf-region .ar-keep-tap > .sf-editor,
-.sf-layer[data-surface='plugin.simul.roster'] .ar-keep-tap > .sf-editor,
-.sf-region.sf-region .ar-keep-back > .sf-editor,
-.sf-layer[data-surface='plugin.simul.roster'] .ar-keep-back > .sf-editor {
+.sf-region.sf-region :is(.ar-keep-tap, .ar-keep-back) > .sf-editor,
+.sf-layer[data-surface='plugin.simul.roster'] :is(.ar-keep-tap, .ar-keep-back) > .sf-editor {
 	max-height: none; margin: 0; flex: none;
 }
 .ar-keep-inner { position: relative; display: flex; flex-direction: column; flex: 1 0 auto; min-height: 100%; gap: inherit; }
@@ -528,14 +687,15 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 .ar-keep-active > .ar-keep-inner > .ar-keep-back { display: block; }
 .ar-keep-inner > :not(.ar-keep-back) { position: relative; z-index: 1; }
 .ar-keep-active > .ar-keep-inner > :not(.ar-keep-back) { pointer-events: none; }
-.ar-keep-inner button, .ar-keep-inner .sf-editor, .ar-keep-inner .sf-input,
-.ar-keep-inner a, .ar-keep-inner .sf-act { pointer-events: auto; }
+.ar-keep-inner {
+	& button, & .sf-editor, & .sf-input, & a, & .sf-act { pointer-events: auto; }
+}
 .ar-lane-body > .ar-keep-inner { height: 100%; min-height: 100%; flex-direction: inherit; flex-wrap: inherit; align-content: inherit; }
 .ar-pref-scroll > .ar-keep-inner > * { flex-shrink: 0; }
 /* Definite height for percentage-sized carousel cards. */
 .ar-lane-body > .ar-keep-inner > .ar-keep-back {
 	position: sticky; inset: auto; bottom: 0; height: 0; min-height: 0;
-	flex: 0 0 auto; margin: auto -12px 0; width: calc(100% + 24px);
+	flex: none; margin: auto -12px 0; width: calc(100% + 24px);
 }
 .sf-region.sf-region .ar-lane-body > .ar-keep-inner > .ar-keep-back > .sf-editor {
 	position: absolute; bottom: 0; height: 100vh;
@@ -544,8 +704,8 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 .ar-projects > .ar-keep-inner {
 	flex-flow: inherit; align-items: inherit; align-content: inherit;
 	width: 100%; min-width: 0;
+	& > .ar-keep-back { left: -10px; right: -10px; bottom: -24px; }
 }
-.ar-projects > .ar-keep-inner > .ar-keep-back { left: -10px; right: -10px; bottom: -24px; }
 .ar-pref-scroll > .ar-keep-inner > .ar-keep-back {
 	top: -12px; left: -16px; right: -16px; bottom: -28px;
 }

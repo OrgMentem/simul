@@ -1,0 +1,319 @@
+--!nonstrict
+local Editor = require("./lib/v_spheres_edit")
+local Info = require("./lib/info")
+local Inventory = require("./lib/inventory_host")
+local Kind = require("./lib/spheres_view_kind")
+local Kit = require("./lib/kit_state")
+local KitKeys = require("./lib/kit_keys")
+local KitView = require("./lib/kit_view")
+local Kv = require("./lib/kv")
+local MoveView = require("./lib/v_move")
+local Presence = require("./lib/spheres_presence")
+local Projects = require("./lib/standalone_projects")
+local Store = require("./lib/spheres_file")
+local canon = require("./lib/spheres").place_key
+local U = require("./lib/view_ui")
+local Mode = Editor.mode
+local Source = { standalone = true }
+local EMPTY = {}
+local pages = setmetatable({}, { __mode = "k" })
+local move_guard = require("./lib/standalone_move_host").install(tern, function()
+	for ctx in pages do
+		local st = Mode.get(ctx.ui)
+		if st and st.busy then return true end
+	end
+	return false
+end)
+
+local function tick()
+	tern.timer(1500, tick)
+	Kv.check(tern)
+	for ctx in pages do ctx.rerender() end
+end
+tern.timer(1500, tick)
+
+function Source.projects(ctx, reg, home, text)
+	ctx.inventory_fenced = MoveView.run.active_fence() ~= nil
+	return Inventory.read(tern, ctx, reg, home, text)
+end
+Source.write_guard = move_guard
+function Source.rescan(ui) Inventory.invalidate(ui, true) end
+function Source.home() return Store.home(tern.getenv) end
+function Source.view(_, io, home) return Store.view(io, EMPTY, home) end
+function Source.tile(_, name)
+	return U.el("span", { class = "ar-ptile", key = "tile" }, { U.text("ar-ptile-letter", U.initial(name)) })
+end
+function Source.color() return 1 end
+function Source.label(_, name) return name end
+
+local function sort(cards)
+	table.sort(cards, function(a, b)
+		if a.project.name ~= b.project.name then return a.project.name < b.project.name end
+		return a.path < b.path
+	end)
+end
+
+local PAGES = { projects = true, edit = true, kit = true, history = true }
+
+local function refresh(ctx)
+	ctx.now_ms = tern.now()
+	ctx.settings.discovery = Inventory.discovery(tern)
+	return ctx
+end
+
+local function switch(ctx, st, page)
+	if not PAGES[page] or st.sheet or st.busy then return end
+	if page ~= "kit" then Kit.leave(Kit.get(ctx.ui)) end
+	ctx.page, ctx.pane_error, st.tour_drawn = page, nil, false
+	ctx.focus = "main.app"
+	if page == "kit" then Kit.open(Kit.get(ctx.ui)) end
+end
+
+local function start_move(ctx, st)
+	local card = ctx.active and st.snap.by_id[ctx.active]
+	if not card or st.busy or ctx.move_check or ctx.move_pending then return end
+	local id, root = card.id, card.root
+	local request = {}
+	ctx.move_check, ctx.pane_error = request, nil
+	Presence.controller(tern, function(controller, why)
+		if ctx.move_check ~= request then return end
+		ctx.move_check = nil
+		if ctx.page ~= "projects" or ctx.active ~= id then return ctx.rerender() end
+		local current = Mode.get(ctx.ui)
+		local selected = current.snap.by_id[id]
+		if not selected or selected.root ~= root then return ctx.rerender() end
+		if controller == "Simul" then
+			ctx.pane_error = "Simul controls this move. Open the checkout in Simul if the preview does not open."
+			ctx.cx:open(MoveView.simul_link(root))
+		elseif controller == "Spheres" then
+			local opened, err = MoveView.open_at(ctx, current.snap.reg, root, MoveView.owner(ctx.cx), selected.project.name, current.snap.cards)
+			if opened then ctx.move_pending = { id = id, until_ms = tern.now() + 8000 } end
+			ctx.pane_error = err
+		else
+			ctx.pane_error = why
+		end
+		ctx.rerender()
+	end)
+end
+
+local function move_status(ctx, st)
+	local state = MoveView.run.state()
+	local owner = MoveView.owner(ctx.cx)
+	local pending = ctx.move_pending
+	if pending then
+		if state.sheet and state.sheet.owner == owner then ctx.move_pending = nil
+		elseif tern.now() >= pending.until_ms then
+			ctx.move_pending = nil
+			if ctx.active == pending.id then ctx.pane_error = "Open a Tern desktop window to review the move. Spheres has not stopped any panes." end
+		end
+	end
+	if state.sheet and state.sheet.owner == owner or state.active and state.active.owner == owner and state.active.phase == "waiting" then
+		local projects, rows = {}, {}
+		for _, card in st.snap.cards do
+			table.insert(projects, card.root)
+			table.insert(rows, { cwd = card.root, name = card.project.name, fixed = true })
+		end
+		MoveView.run.publish_projects(owner, projects, rows)
+	end
+	ctx.seen_moves = ctx.seen_moves or {}
+	for _, r in state.records do
+		if r.phase ~= "finished" or not r.disk or r.disk.outcome ~= "success" or ctx.seen_moves[r.id] then continue end
+		ctx.seen_moves[r.id] = true
+		local card = ctx.active and st.snap.by_id[ctx.active]
+		if r.owner == owner or (card and canon(card.root) == canon(r.from)) then
+			ctx.moved_to = canon(r.to)
+			ctx.inventory_selected = ctx.moved_to
+			pcall(function() ctx.cx:save() end)
+		end
+		Inventory.invalidate(ctx.ui, true)
+		Mode.after_folder_move(ctx.ui)
+	end
+	if ctx.moved_to then
+		for _, card in st.snap.cards do
+			local index = table.find(card.inventory.folders, ctx.moved_to)
+			if index then
+				ctx.active = card.id
+				Mode.choose_checkout(st, card.id .. "|" .. index)
+				ctx.moved_to = nil
+				pcall(function() ctx.cx:save() end)
+				break
+			end
+		end
+	end
+	return state
+end
+
+local block = {
+	title = function() return "Spheres" end,
+	features = { "edit", "undo" },
+	font = "sans",
+	init = function(cx, args, saved)
+		saved = if type(saved) == "table" then saved else EMPTY
+		local page = saved.page or (args and args[1])
+		local ctx = { ui = {}, settings = {}, cx = cx, page = if PAGES[page] then page else "projects",
+			active = saved.active, scope = saved.scope, moved_to = saved.moved_to, seen_moves = saved.seen_moves,
+			inventory_selected = saved.inventory_selected }
+		ctx.rerender = function() pcall(function() ctx.cx:render() end) end
+		ctx.inventory_wake = ctx.rerender
+		pages[ctx] = true
+		local function frame(op)
+			ctx.kit_frame = op
+		end
+		local kit = Kit.init(ctx.ui, tern, saved.kit, {
+			render = ctx.rerender,
+			focus = function(path) frame({ "focus", path }) end,
+			reveal = function(path, edge) frame({ "reveal", path, edge or "nearest" }) end,
+			open = function(path) ctx.cx:open(path) end,
+			copy = function(text) ctx.cx:copy(text) end,
+		})
+		if ctx.page == "kit" then Kit.open(kit) end
+		local st = Mode.open(refresh(ctx), Source, ctx.rerender, function(path) ctx.focus = path end, nil, nil, function()
+			return refresh(ctx)
+		end)
+		if type(saved.checkouts) == "table" then
+			st.checkouts, st.entry_changed = saved.checkouts, true
+		end
+		return ctx
+	end,
+	save = function(ctx)
+		return { page = ctx.page, active = ctx.active, scope = ctx.scope, checkouts = Mode.get(ctx.ui).checkouts,
+			moved_to = ctx.moved_to, seen_moves = ctx.seen_moves, inventory_selected = ctx.inventory_selected, kit = Kit.save(Kit.get(ctx.ui)) }
+	end,
+	view = function(ctx, cx)
+		ctx.cx = cx
+		refresh(ctx)
+		ctx.ui.settings_cols, ctx.ui.settings_rows = cx.cols, cx.rows
+		local st = Mode.get(ctx.ui)
+		Mode.sync(st, ctx)
+		ctx.move = move_status(ctx, st)
+		local content, bar
+		local nav = Projects.nav(ctx)
+		if ctx.page == "edit" then
+			local scope
+			if ctx.scope then
+				scope = { spheres = {} }
+				for _, sphere in st.snap.reg.spheres do if ctx.scope[sphere.name] then table.insert(scope.spheres, sphere.name) end end
+			end
+			ctx.focus_view = scope
+			local head = U.div("ar-grid-sort sph-standalone-head", {}, "grid-sort")
+			content, bar = Editor.board(st, ctx, head, sort), Editor.bar(st)
+			if not st.find and #st.picks == 0 and not st.draft then
+				table.insert(bar.c, 1, U.div("sph-nav", { nav[1], nav[2] }, "pages"))
+			end
+		else
+			local kit = Kit.get(ctx.ui)
+			content = if ctx.page == "kit" then KitView.body(kit) elseif ctx.page == "history" then Projects.history(st) else Projects.board(st, ctx)
+			if ctx.page == "kit" then table.insert(nav, KitView.find(kit, nil)) end
+			bar = U.div("ar-row sph-nav", nav, "row")
+		end
+		local app = U.div("ar-app sph-app sph-view sph-standalone" .. (if ctx.page == "kit" then " is-kit" else ""), { U.div("ar-body", { content }, "body"), bar }, "app")
+		local reveal = if ctx.page == "edit" then Editor.tour(st, app) else nil
+		if reveal or ctx.focus or ctx.kit_frame then
+			local ops = {}
+			if reveal then table.insert(ops, { "reveal", reveal, "start" }) end
+			if ctx.focus then table.insert(ops, { "focus", ctx.focus }); ctx.focus = nil end
+			if ctx.kit_frame then table.insert(ops, ctx.kit_frame); ctx.kit_frame = nil end
+			cx:frame(ops)
+		end
+		local layer = MoveView.sheet(ctx, Source.home, MoveView.owner(cx))
+			or (if ctx.page == "edit" then Editor.layer(st, ctx) elseif ctx.page == "kit" then KitView.sheet(Kit.get(ctx.ui), cx) else nil)
+		return { main = U.node("col", nil, { app }), layer = layer }
+	end,
+	event = function(ctx, ev, cx)
+		ctx.cx = cx
+		local st = Mode.get(ctx.ui)
+		if ctx.page == "edit" and Mode.event(st, ev) then cx:render(); return end
+		if ctx.page == "kit" and not MoveView.owned_sheet(MoveView.owner(cx)) and Kit.event(Kit.get(ctx.ui), ev) then
+			cx:render(); cx:save(); return
+		end
+		if ev.ev ~= "action" or type(ev.act) ~= "string" then return end
+		if ctx.page == "edit" and ev.act == "sph:kit" and not MoveView.owned_sheet(MoveView.owner(cx)) then
+			local sphere = Mode.kit_link(st)
+			if sphere then
+				Mode.act(st, "sph:cancel")
+				switch(ctx, st, "kit")
+				Kit.open(Kit.get(ctx.ui), sphere)
+				cx:render(); cx:save()
+			end
+			return
+		end
+		local act, value = ev.act, ev.value
+		local owner = MoveView.owner(cx)
+		local sheet = MoveView.owned_sheet(owner)
+		if sheet and Info.act(ctx.ui, act, value) then cx:render(); return end
+		if act:sub(1, 5) == "move-" then
+			MoveView.act(ctx, act, value, owner)
+		elseif sheet then return
+		elseif act == "sph:move" then start_move(ctx, st)
+		elseif act == "sph:move-fix" then
+			local card = ctx.active and st.snap.by_id[ctx.active]
+			if card then
+				local copied = MoveView.page_act(ctx, st.snap.reg, card.root, card.project,
+					"page-mv-fix", value, function(_, text) cx:copy(text) end, owner)
+				if copied then cx:copy(copied) end
+			end
+		elseif act == "sph:move-shell" and ctx.active then
+			local card = st.snap.by_id[ctx.active]
+			for _, r in MoveView.run.state().records do
+				if card and r.id == value and r.phase == "finished" and r.disk and r.disk.outcome == "success"
+					and canon(r.to) == canon(card.root) and not MoveView.run.fenced(r.to) then
+					cx:open(MoveView.shell_link(r.to))
+					break
+				end
+			end
+		elseif act == "sph:page" then switch(ctx, st, value)
+		elseif act == "sph:period" then Inventory.set_discovery(tern, value)
+		elseif act == "sph:scope" then ctx.scope_open = not ctx.scope_open
+		elseif act == "sph:scope-all" then ctx.scope = nil
+		elseif act == "sph:scope-choice" and st.snap.names[value] then
+			ctx.scope = ctx.scope or {}
+			ctx.scope[value] = not ctx.scope[value] or nil
+		elseif act == "sph:project" and st.snap.by_id[value] then
+			ctx.active, ctx.pane_error = if ctx.active == value then nil else value, nil
+			if ctx.inventory_selected and (not ctx.active or not table.find(st.snap.by_id[value].inventory.folders, ctx.inventory_selected)) then
+				ctx.inventory_selected, ctx.moved_to = nil, nil
+			end
+		elseif act == "sph:pane" and ctx.active then
+			local card = st.snap.by_id[ctx.active]
+			for _, pane in if card then card.inventory.panes else {} do
+				if tostring(pane.pane) == value and pane.state ~= "exited" then
+					if pane.window ~= nil then
+						cx:open("tern-spheres-pane://" .. value, { window = pane.window })
+					else
+						ctx.pane_error = "Open this pane in Tern. Spheres cannot identify its window."
+					end
+					break
+				end
+			end
+		elseif ctx.page == "edit" then
+			if not Info.act(ctx.ui, act, value) then Mode.act(st, act, value, ev) end
+		elseif act == "sph:checkout" then Mode.choose_checkout(st, value or "")
+		elseif act == "sph:rescan" then Source.rescan(ctx.ui) end
+		cx:render()
+		cx:save()
+	end,
+	key = function(ctx, key, cx)
+		ctx.cx = cx
+		local st = Mode.get(ctx.ui)
+		local sheet = MoveView.owned_sheet(MoveView.owner(cx))
+		if sheet then
+			if type(key) == "table" and key.name == "escape" then MoveView.run.cancel(sheet.generation); cx:render() end
+			return true
+		end
+		if ctx.page == "kit" and Kit.key(Kit.get(ctx.ui), key, KitKeys.command(key)) then
+			cx:render(); cx:save(); return true
+		end
+		if type(key) == "table" and not (st.sheet or st.find or st.draft or #st.picks > 0 or st.tour_drawn) and not key.ctrl and not key.alt and not key.meta then
+			if key.name == "2" then switch(ctx, st, "projects"); cx:render(); cx:save(); return true end
+			if key.name == "3" then switch(ctx, st, "kit"); cx:render(); cx:save(); return true end
+		end
+		if Mode.key_act(key) == "sph:escape" and ctx.page ~= "projects" and not (st.sheet or st.find or st.draft or #st.picks > 0 or st.tour_drawn) then
+			switch(ctx, st, "projects"); cx:render(); cx:save(); return true
+		end
+		return ctx.page == "edit" and Mode.key(st, key)
+	end,
+}
+
+tern.block.define("page", block)
+-- The second kind advertises exactly the editor this host can serve.
+tern.block.define(string.sub(Kind, #"spheres." + 1), block)

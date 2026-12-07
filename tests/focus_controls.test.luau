@@ -13,7 +13,7 @@ local T = require("./helpers/check")
 local check = T.check
 local function copy(v) if type(v)~="table" then return v end; local out={}; for k,x in v do out[k]=copy(x) end; return out end
 local list=copy(sample.list)
-list.focus={mode="Work",view={"dev"},how="mode"}
+list.focus={mode="Work",view={"dev"},mapped={"dev"},how="mode"}
 list.focus_home="/test"
 list.focus_spheres_file='{"version":2,"spheres":[{"name":"dev","projects_folder":"/work"},{"name":"pim","projects_folder":"/personal"}]}'
 for _,a in list.agents do a.spheres=if a.pane==101 then {"dev"} else {"pim"} end
@@ -139,7 +139,7 @@ r.ui.sheet=nil; r.ui.page=nil
 -- 0.234.0: a Focus change that ends All says so and offers to stop following.
 list=copy(sample.list); for _,a in list.agents do a.spheres={"dev"} end
 list.focus_home="/test"; list.focus_spheres_file='{"version":2,"spheres":[{"name":"dev","projects_folder":"/work"},{"name":"pim","projects_folder":"/personal"}]}'
-list.focus={mode="Work",view={"dev"},how="mode"}; r.list=list; r.settings={}; ctx=refresh()
+list.focus={mode="Work",view={"dev"},mapped={"dev"},how="mode"}; r.list=list; r.settings={}; ctx=refresh()
 r.ui.search_open=true; r.ui.focus_panel=nil; r.ui.find_spheres=nil; sync()
 check("no note while nothing ended",#Fake.by_class(VM.panel(ctx),"ar-fc-ended")==0)
 Search.Focus.change(r,"focus-all"); ctx=refresh()
@@ -148,7 +148,7 @@ Search.Focus.change(r,"focus-all"); ctx=refresh()
 local kept=Fake.by_class(VM.panel(ctx),"ar-fc-ended")
 check("All while following says it lasts until the Focus changes, and its button stops following",#kept==1
 	and string.find(Fake.text(kept[1]),"until your Focus changes",1,true)~=nil and clicks(Fake.by_key(kept[1],"stop"),"focus-stop"))
-list.focus={mode="Personal",view={"pim"},how="mode"}; ctx=refresh()
+list.focus={mode="Personal",view={"pim"},mapped={"pim"},how="mode"}; ctx=refresh()
 local ended=Fake.by_class(VM.panel(ctx),"ar-fc-ended")
 check("the note names the Focus that came on",#ended==1 and string.find(Fake.text(ended[1]),"Personal came on",1,true)~=nil)
 check("its button stops following",clicks(Fake.by_key(ended[1],"stop"),"focus-stop"))

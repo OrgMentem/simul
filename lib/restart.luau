@@ -38,6 +38,34 @@ local function forget(api, pane, key)
 	end
 end
 
+-- Keep the lock in the shell while the window reads the same live agent
+-- state it checked when the user confirmed the feed restart.
+local function run_feed(api, argv, pane, read_agent, done)
+	table.insert(argv, 5, "--check-idle")
+	local child, timer
+	local timed_out, stdout = false, ""
+	child = api.process.spawn(argv, {
+		stdout = function(line, cx)
+			if line ~= "check-idle" then
+				stdout = line
+				return
+			end
+			local ok, agent = false, nil
+			if cx then ok, agent = pcall(read_agent, cx, pane) end
+			child:write(if not ok or not agent then "unknown\n" elseif agent.state == "idle" then "idle\n" else "busy\n")
+			child:close_stdin()
+		end,
+		exit = function(result, cx)
+			timer:cancel()
+			done({ status = result.status, timed_out = timed_out, stdout = stdout, stderr = result.stderr }, cx)
+		end,
+	})
+	timer = api.timer(TIMEOUT_MS, function()
+		timed_out = true
+		child:kill("kill")
+	end)
+end
+
 function Restart.normal(cx, targets, opts)
 	local api = opts.api or tern
 	local done, failed, pending, latest = {}, {}, 0, nil
@@ -97,7 +125,11 @@ function Restart.normal(cx, targets, opts)
 			finish(next_cx)
 		end
 		local started, err = pcall(function()
-			api.process.run(argv, { timeout_ms = TIMEOUT_MS }, result_of)
+			if opts.read_agent then
+				run_feed(api, argv, pane, opts.read_agent, result_of)
+			else
+				api.process.run(argv, { timeout_ms = TIMEOUT_MS }, result_of)
+			end
 		end)
 		if not started then
 			pending -= 1
@@ -109,66 +141,8 @@ function Restart.normal(cx, targets, opts)
 	finish(if pending == 0 then cx else nil)
 end
 
--- Tern does not expose its exact session link in the synchronous API. The
--- owner's recent inspect snapshot supplies it. A /new between that snapshot
--- and the signal can resume the previous session; both session files remain.
-function Restart.stop(cx, entry, current, now)
-	local pane = cx.session:pane(entry.pane)
-	if not current or not pane or not pane.at_prompt or pane.exited ~= nil
-		or pane.cwd ~= current.snap_cwd or pane.title ~= current.snap_title
-		or not current.snap_at or now - current.snap_at > 3000 then
-		return false, "The pane changed since Simul checked its omp session"
-	end
-	if not current or current.state ~= "idle" or current.file ~= entry.file or current.session ~= entry.session
-		or current.pid ~= entry.pid or current.started ~= entry.started or current.cwd ~= entry.cwd then
-		return false, "The agent is no longer idle in the same session"
-	end
-	local ok, signal = pcall(function() return cx.procs:signal(entry.pid, "terminate") end)
-	return ok and signal.signaled == true, if ok then nil else tostring(signal)
-end
-
-function Restart.resume(cx, entry, file, cwd, info, physical, profile_env)
-	local launch = Kv.shallow(entry)
-	launch.file, launch.cwd = file, cwd
-	if entry.kind == "shell" then
-		-- A prompt says nothing about unsubmitted input. Leave that shell
-		-- alone and start the same session in its replacement pane.
-		if not info or not info.at_prompt or info.running or info.busy or info.exited then return nil, "The agent's shell is not at its prompt" end
-	elseif not info or info.exited == nil then
-		return nil, "The original agent pane is no longer available"
-	end
-	local argv = Simul.restart_command(launch, entry.executable or entry.argv[1], true)
-	if not argv then return nil, "The resume command cannot run" end
-	local quote = Simul.shell_quote
-	local words = {}
-	if physical then
-		local guard = [=[
-set -eu
-where=$1; expected=$2; shift 2
-[ "$(pwd -P)" = "$where" ] || exit 72
-case $(uname -s) in
-  Darwin) actual=$(/usr/bin/stat -f '%d:%i' .) ;;
-  *) actual=$(stat -c '%d:%i' .) ;;
-esac
-[ "$actual" = "$expected" ] || exit 72
-exec "$@"
-]=]
-		words = { "/bin/sh", "-c", quote(guard), "sh", quote(physical), quote(entry.cwd_id) }
-	end
-	for _, arg in { "/usr/bin/env", "-u", "OMP_PROFILE", "-u", "PI_PROFILE" } do
-		table.insert(words, quote(arg))
-	end
-	if profile_env then
-		for _, key in { "HOME", "PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_DATA_HOME", "OMP_PROFILE" } do
-			local value = profile_env[key]
-			if key ~= "OMP_PROFILE" or value ~= "" then table.insert(words, quote(key .. "=" .. value)) end
-		end
-	else
-		table.insert(words, quote("PI_CODING_AGENT_DIR=" .. entry.profile))
-	end
-	for _, arg in argv do table.insert(words, quote(arg)) end
-	return cx.layout:split(entry.pane, "right", { cwd = cwd, command = table.concat(words, " ") }, { focus = false })
-end
+Restart.stop = require("./move_panes").stop
+Restart.resume = require("./move_panes").resume
 
 -- One restart, in the pane's shell. Arguments: the Tern CLI, the id
 -- of the pane, omp's pid, its session file and the line to type. It checks that
@@ -183,6 +157,7 @@ end
 -- where to resume it.
 Restart.SHELL = [==[
 PATH=/usr/bin:/bin
+check_idle=; if [ "$1" = --check-idle ]; then check_idle=1; shift; fi
 cli=$1; pane=$2; pid=$3; file=$4; line=$5
 [ -f "$file" ] || { echo "its session file is gone" >&2; exit 2; }
 fg=$("$cli" process "$pane" --json 2>/dev/null | tr -d '\n ')
@@ -190,6 +165,15 @@ case $fg in
   *"\"foreground\":{\"pid\":$pid,"*) ;;
   *) echo "omp is no longer the pane's foreground program" >&2; exit 3 ;;
 esac
+if [ -n "$check_idle" ]; then
+  printf '%s\n' check-idle
+  read -r state || state=
+  case $state in
+    idle) ;;
+    busy) echo "it started working" >&2; exit 13 ;;
+    *) echo "Simul cannot check whether it is still idle" >&2; exit 13 ;;
+  esac
+fi
 kill -TERM "$pid" 2>/dev/null || { echo "cannot stop omp" >&2; exit 4; }
 i=0
 while kill -0 "$pid" 2>/dev/null; do
@@ -225,6 +209,7 @@ done
 Restart.DIRECT = [==[
 PATH=/usr/bin:/bin
 umask 077
+check_idle=; if [ "$1" = --check-idle ]; then check_idle=1; shift; fi
 cli=$1; pane=$2; pid=$3; file=$4; cwd=$5; shift 5
 [ -f "$file" ] || { echo "its session file is gone" >&2; exit 2; }
 fg=$("$cli" process "$pane" --json 2>/dev/null | tr -d '\n ')
@@ -249,6 +234,16 @@ case $? in
 esac
 "$cli" process "$pane" --json 2>/dev/null | tr -d '\n ' | grep -q "\"foreground\":{\"pid\":$pid," || { echo "omp is no longer the pane's foreground program; omp still runs" >&2; exit 3; }
 "$cli" keep-open "$pane" on >/dev/null 2>&1 || { echo "cannot keep its pane open" >&2; exit 8; }
+if [ -n "$check_idle" ]; then
+  printf '%s\n' check-idle
+  read -r state || state=
+  if [ "$state" != idle ]; then
+    "$cli" keep-open "$pane" off >/dev/null 2>&1
+    if [ "$state" = busy ]; then echo "it started working" >&2
+    else echo "Simul cannot check whether it is still idle" >&2; fi
+    exit 13
+  fi
+fi
 kill -TERM "$pid" 2>/dev/null || { "$cli" keep-open "$pane" off >/dev/null 2>&1; echo "cannot stop omp" >&2; exit 4; }
 i=0
 while kill -0 "$pid" 2>/dev/null; do

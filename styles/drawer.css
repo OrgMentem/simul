@@ -7,86 +7,103 @@
 	display: flex;
 	flex-direction: column;
 	margin: 4px 0 2px;
-}
 
-.ar-dw > .sf-col[data-role='ar.dw.ask'],
-.ar-dw > .sf-col[data-role='omp.editor.ask.hidden'],
-.ar-dw > .sf-col[data-role='omp.overlay.hook-editor'] {
-	gap: 10px;
-	padding: 10px 6px 0;
-	border-radius: 12px;
-	box-shadow: inset 0 0 0 1px var(--l1);
-}
+	/* Inset the ask card so its rounded corners clear the agent card's edges. */
+	& .sf-col[data-role='omp.ask.card'] {
+		margin: 0 12px;
+	}
 
-/* The drawer's own role (lib/v_drawer.luau convert), not omp's
-   `omp.editor.ask`: on the phone a tap in an `omp.editor*` col on anything
-   but a list row raised the keyboard (user, 2026-12-02). It keeps the fill,
-   the margin and the inset over the tabs that it had as `omp.editor.ask`
-   (Tern's `omp.ask.head` takes 6 px back with a negative margin). */
-.ar-dw > .sf-col[data-role='ar.dw.ask'] {
-	margin: 0 12px 8px;
-	padding-top: 20px;
-	background: light-dark(rgb(from var(--pop-bg) r g b / 100%), var(--raise));
-}
+	/* Keep the open question flat inside the ask card, without a second panel. */
+	& .sf-col[data-role='omp.ask.open'] {
+		margin: 4px 0;
+		padding: 0;
+		border-radius: 0;
+		background: none;
+		box-shadow: none;
+	}
 
-/* What Tern gives a form under `omp.editor.ask` (omp 18.22's HTML forms). */
-.ar-dw > .sf-col[data-role='ar.dw.ask'] .sf-col[data-role='omp.ask.form'] {
-	gap: 24px;
-	padding: 6px 12px 4px;
-}
+	& .sf-col[data-role='omp.ask.card'] .sf-col[data-role='omp.ask.open'] .sf-list[data-role='omp.ask.options'] {
+		margin: 0 -12px;
+	}
 
-.ar-dw > .sf-col:is([data-role='ar.dw.ask'], [data-role='omp.overlay.hook-editor']) > .sf-row[data-role='omp.actions']:last-child {
-	flex-wrap: nowrap;
-	gap: 8px;
-	margin: 2px -6px 0;
-	padding: 10px;
-	box-shadow: inset 0 1px 0 var(--l1);
-}
+	& > .sf-col {
+		&[data-role='ar.dw.ask'],
+		&[data-role='omp.editor.ask.hidden'],
+		&[data-role='omp.overlay.hook-editor'] {
+			gap: 10px;
+			padding: 10px 6px 0;
+			border-radius: 12px;
+			box-shadow: inset 0 0 0 1px var(--l1);
+		}
 
-.ar-dw > .sf-col[data-role='omp.editor.ask.hidden'] {
-	padding: 6px 8px 6px 14px;
-}
+		/* The drawer's own role (lib/v_drawer.luau convert), not omp's
+		   `omp.editor.ask`: on the phone a tap in an `omp.editor*` col on anything
+		   but a list row raised the keyboard (user, 2026-12-02). It keeps the fill,
+		   the margin and the inset over the tabs that it had as `omp.editor.ask`
+		   (Tern's `omp.ask.head` takes 6 px back with a negative margin). */
+		&[data-role='ar.dw.ask'] {
+			margin: 0 12px 8px;
+			padding-top: 20px;
+			background: light-dark(rgb(from var(--pop-bg) r g b / 100%), var(--raise));
+		}
 
-/* omp's own field (Other… or a note on a plain ask): the drawer's place in
-   the card, and its head and field inset as the question's. */
-.ar-dw > .sf-col[data-role='omp.overlay.hook-editor'] {
-	margin: 0 12px;
-}
+		/* What Tern gives a form under `omp.editor.ask` (omp 18.22's HTML forms). */
+		&[data-role='ar.dw.ask'] .sf-col[data-role='omp.ask.form'] {
+			gap: 24px;
+			padding: 6px 12px 4px;
+		}
 
-.ar-dw > .sf-col[data-role='omp.overlay.hook-editor'] > :is(.sf-col[data-role='omp.hook-editor.head'], .ar-dw-opts) {
-	padding: 2px 12px;
-}
+		&:is([data-role='ar.dw.ask'], [data-role='omp.overlay.hook-editor']) > .sf-row[data-role='omp.actions']:last-child {
+			flex-wrap: nowrap;
+			gap: 8px;
+			margin: 2px -6px 0;
+			padding: 10px;
+			box-shadow: inset 0 1px 0 var(--l1);
+		}
 
-/* A plain ask's question and the Review's line, inset as in a dock. */
-.ar-dw > .sf-col > :is(.sf-md[data-role='omp.ask.question'], [data-role='omp.ask.notice']) {
-	padding: 2px 12px;
+		&[data-role='omp.editor.ask.hidden'] {
+			padding: 6px 8px 6px 14px;
+		}
+
+		/* omp's own field (Other… or a note on a plain ask): the drawer's place in
+		   the card, and its head and field inset as the question's. */
+		&[data-role='omp.overlay.hook-editor'] {
+			margin: 0 12px;
+		}
+
+		/* Inset the field's parts, the question and the Review's line as in a dock. */
+		&[data-role='omp.overlay.hook-editor'] > :is(.sf-col[data-role='omp.hook-editor.head'], .ar-dw-opts),
+		& > :is(.sf-md[data-role='omp.ask.question'], [data-role='omp.ask.notice']) {
+			padding: 2px 12px;
+		}
+	}
 }
 
 /* omp's buttons: the chips Tern draws in a pane. */
 .sf-region.sf-region {
-& .ar-dw .sf-button[data-role='omp.btn'] {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	gap: 6px;
-	height: 30px;
-	padding: 0 12px;
-	border-radius: 999px;
-	font: 500 12.5px/1 var(--sans);
-	white-space: nowrap;
-}
+	& .ar-dw .sf-button[data-role='omp.btn'] {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		height: 30px;
+		padding: 0 12px;
+		border-radius: 999px;
+		font: 500 12.5px/1 var(--sans);
+		white-space: nowrap;
 
-& .ar-dw .sf-button[data-role='omp.btn']:not([data-tone]):not([data-id$='_hide']) {
-	color: var(--t2);
-	box-shadow: inset 0 0 0 1px var(--l2);
-}
+		&:not([data-tone]):not([data-id$='_hide']) {
+			color: var(--t2);
+			box-shadow: inset 0 0 0 1px var(--l2);
+		}
 
-/* Hide without a ring, as Tern draws it in a dock: its rule matches omp's id
-   (`…/hide`), and the card's key is that id with `_` for punctuation. */
-& .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] {
-	color: var(--t3);
-	box-shadow: none;
-}
+		/* Hide without a ring, as Tern draws it in a dock: its rule matches omp's id
+		   (`…/hide`), and the card's key is that id with `_` for punctuation. */
+		&[data-id$='_hide'] {
+			color: var(--t3);
+			box-shadow: none;
+		}
+	}
 }
 
 /* Note's tap field lies over the button (base.css `.ar-keep-tap`); the
@@ -108,10 +125,10 @@
 .ar-dw-group {
 	display: flex;
 	flex-direction: column;
-}
 
-.ar-dw-group > .ar-reply.ar-ask-field {
-	padding: 0;
+	& > .ar-reply.ar-ask-field {
+		padding: 0;
+	}
 }
 
 .sf-region.sf-region .ar-dw-group .ar-ask-field button.is-primary {
@@ -138,15 +155,12 @@
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-}
 
-.ar-dw-opts > .ar-keep-tap.ar-dw-other {
-	top: auto;
-	height: 37px;
-}
-
-.ar-dw-opts > .ar-keep-tap.ar-dw-other.is-tall {
-	height: 55px;
+	& > .ar-keep-tap.ar-dw-other {
+		top: auto;
+		height: 37px;
+		&.is-tall { height: 55px; }
+	}
 }
 
 /* Other…'s field keeps to its row: its editor took 72 px in omp's drawer
@@ -155,15 +169,17 @@
    Next could land on it and raise the keyboard (user, 2026-11-18: "the
    ios keyboard pops up on next, even when not text input"). */
 .sf-region.sf-region {
-& .ar-dw .ar-dw-opts > .ar-keep-tap.ar-dw-other {
-	overflow: hidden;
-}
+	& .ar-dw {
+		& .ar-dw-opts > .ar-keep-tap.ar-dw-other {
+			overflow: hidden;
+		}
 
-& .ar-dw .sf-col[data-role] .ar-dw-opts > .ar-keep-tap.ar-dw-other > .sf-editor {
-	height: 100%;
-	min-height: 0;
-	max-height: 100%;
-}
+		& .sf-col[data-role] .ar-dw-opts > .ar-keep-tap.ar-dw-other > .sf-editor {
+			height: 100%;
+			min-height: 0;
+			max-height: 100%;
+		}
+	}
 }
 
 /* A form field's options reach 12 px past the field on each side (Tern). */
@@ -187,36 +203,31 @@
    at 402 px the row of 0.158.1 still wrapped Submit there, with about
    10 px to spare in a sandbox at 390 px; this one leaves about 40. */
 @media (max-width: 520px) {
-	.sf-region.sf-region {
-& .ar-dw .sf-button[data-role='omp.btn'] {
+	.sf-region.sf-region .ar-dw .sf-button[data-role='omp.btn'] {
 		height: 40px;
 		padding: 0 10px;
 		font-size: 13px;
+
+		&[data-id$='_hide'] {
+			width: 40px;
+			margin-right: auto;
+			padding: 0;
+
+			& > .sf-btn-label { display: none; }
+			& > .sf-btn-ic { display: block; }
+		}
 	}
 
-	& .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] {
-		width: 40px;
-		margin-right: auto;
-		padding: 0;
-	}
+	.ar-dw {
+		& > .sf-col:is([data-role='ar.dw.ask'], [data-role='omp.overlay.hook-editor'], [data-role='omp.ask.card']) > .sf-row[data-role='omp.actions']:last-child {
+			flex-wrap: wrap;
+			justify-content: flex-end;
+			gap: 8px 6px;
+			padding: 10px 8px;
+		}
 
-	& .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] > .sf-btn-label {
-		display: none;
-	}
-
-	& .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] > .sf-btn-ic {
-		display: block;
-	}
-}
-
-	.ar-dw > .sf-col:is([data-role='ar.dw.ask'], [data-role='omp.overlay.hook-editor'], [data-role='omp.ask.card']) > .sf-row[data-role='omp.actions']:last-child {
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		gap: 8px 6px;
-		padding: 10px 8px;
-	}
-
-	.ar-dw .sf-row[data-role='omp.actions'] > .sf-spacer {
-		display: none;
+		& .sf-row[data-role='omp.actions'] > .sf-spacer {
+			display: none;
+		}
 	}
 }

@@ -1,10 +1,10 @@
 #!/bin/bash
-# Publishes one Simul version to a separate public Git repository.
+# Publishes one version of Simul and Spheres to a separate public Git repository.
 # The public main branch holds the source. The public release branch holds
 # the stripped Tern package. The v<version> tag marks the package commit.
 #
-# Both branches use the maintained public changelog. It must have a heading
-# for this version.
+# Both branches use the public entries from CHANGELOG.md. This version must
+# have a public entry.
 #
 # Before publishing, the tool checks the remote main against the expected
 # head. It scans both trees with Gitleaks and the private pattern list.
@@ -12,10 +12,13 @@
 # runs public tests in a copy of the source.
 #
 # Usage:
+#   tools/publish-release --bump VERSION [--dry-run]
 #   tools/publish-release --preflight REV
 #   tools/publish-release [RELEASE_DIR] [--push] [--no-tests]
 #                         [--expect-main SHA] [--allow-new-root]
 #
+#   --bump VERSION    Update both manifests in the working tree and stop.
+#                     --dry-run shows both changes without writing anything.
 #   --preflight REV   Export and check both trees from REV. Write only in a
 #                     temporary folder. Do not contact the public repository
 #                     or use a Tern release folder.
@@ -81,6 +84,9 @@ PACKAGE_EXCLUDES=(
 unset CDPATH
 trap 'exit 1' ERR
 repo=$(cd "$(dirname "$0")/.." && pwd)
+if [ "${1:-}" = --bump ]; then
+	exec python3 "$repo/spheres/tools/release-version.py" "$repo" "$@"
+fi
 push=0
 run_tests=1
 allow_new_root=0
@@ -186,7 +192,9 @@ for path, target in links:
 PY
 materialize() { python3 "$tmp/materialize.py" "$@"; }
 materialize "$private_git" "$commit" "$source" links
-version=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["version"])' "$source/plugin.toml")
+version=$(python3 "$repo/spheres/tools/release-version.py" "$source")
+# Materialize the companion view and its host capability before packaging.
+if [ -f "$source/tools/spheres-copy" ]; then python3 "$source/tools/spheres-copy"; fi
 tag=v$version
 git check-ref-format "refs/tags/$tag" || usage_error "invalid release version: $version"
 if [ -z "$preflight" ] && [ "$release_version" != "$version" ]; then
@@ -196,11 +204,35 @@ fi
 changelog=$tmp/CHANGELOG.md
 patterns=$tmp/private-patterns.txt
 gitleaks_config=$tmp/publish-gitleaks.toml
-private show --no-textconv "$commit:dev/publish/CHANGELOG.md" >"$changelog"
+# Export only explicitly public notes. Keep older private notes in the source
+# changelog without putting them in either public tree.
+python3 - "$source/CHANGELOG.md" >"$changelog" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+text = Path(sys.argv[1]).read_text()
+preamble, *sections = re.split(r"(?m)^(## Changes in .+)\n", text)
+print(preamble.splitlines()[0])
+entries = iter(sections)
+for heading, body in zip(entries, entries):
+    start, _, notes = body.partition("\n")
+    if start != "<!-- public-release -->":
+        continue
+    lines = notes.splitlines()
+    try:
+        end = lines.index("<!-- end-public-release -->")
+    except ValueError:
+        sys.exit(f"{heading}: missing <!-- end-public-release -->")
+    entry = "\n".join(lines[:end]).strip()
+    if not entry:
+        sys.exit(f"{heading}: empty public entry")
+    print(f"\n{heading}\n\n{entry}")
+PY
 private show --no-textconv "$commit:dev/publish/private-patterns.txt" >"$patterns"
 private show --no-textconv "$commit:tools/publish-gitleaks.toml" >"$gitleaks_config"
 grep -Fqx -- "## Changes in $version" "$changelog" ||
-	{ echo "the public changelog needs the heading: ## Changes in $version" >&2; exit 1; }
+	{ echo "CHANGELOG.md needs a public entry under: ## Changes in $version" >&2; exit 1; }
 
 remove_excluded() {
 	local root=$1 path=$2 parent=$1 rest=$2
@@ -231,13 +263,17 @@ for path in "${SOURCE_EXCLUDES[@]}" "${PACKAGE_EXCLUDES[@]}"; do
 	exclude_args+=(--exclude "/${path%/}")
 done
 rsync -a "${exclude_args[@]}" "${src:-$source}/" "$pkg/"
+package_version=$(python3 "$repo/spheres/tools/release-version.py" "$pkg")
+[ "$package_version" = "$version" ] ||
+	usage_error "package version $package_version does not match source version $version"
 prepare_public_tree "$source"
 prepare_public_tree "$pkg"
+strip=${CSS_STRIP:-$HOME/@dev/tern-plugins/tools/css-strip}
+[ -f "$strip" ] || { echo "css-strip not found: set CSS_STRIP to tern-plugin-kit's tools/css-strip" >&2; exit 1; }
 if [ -n "$preflight" ]; then
-	strip=${CSS_STRIP:-$HOME/@dev/tern-plugins/tools/css-strip}
-	[ -f "$strip" ] || { echo "css-strip not found: set CSS_STRIP to tern-plugin-kit's tools/css-strip" >&2; exit 1; }
 	python3 "$strip" "$pkg"
 fi
+python3 "$strip" "$pkg/spheres"
 
 cat >"$tmp/policy.py" <<'PY'
 from pathlib import Path
@@ -340,7 +376,9 @@ sys.exit(failed)
 PY
 
 # Count the bytes Tern loads, not the raw source styles.
-bytes=$(python3 - "$pkg" <<'PY'
+check_style_size() {
+	local bytes
+	bytes=$(python3 - "$1" <<'PY'
 from pathlib import Path
 import sys
 import tomllib
@@ -349,11 +387,14 @@ package = Path(sys.argv[1])
 styles = tomllib.loads((package / "plugin.toml").read_text()).get("styles", [])
 print(sum((package / path).stat().st_size for path in styles))
 PY
-)
-if [ "$bytes" -gt 262144 ]; then
-	echo "styles total $bytes bytes, over Tern's 256 KiB" >&2
-	exit 1
-fi
+	)
+	if [ "$bytes" -gt 262144 ]; then
+		echo "${1##*/} styles total $bytes bytes, over Tern's 256 KiB" >&2
+		exit 1
+	fi
+}
+check_style_size "$pkg"
+check_style_size "$pkg/spheres"
 
 g() { git --no-replace-objects --git-dir="$public_git" "$@"; }
 init_bare() { git init --quiet --bare --template= -b main -- "$public_git"; }
@@ -561,13 +602,18 @@ mkdir "$tmp/home"
 tclean() { env -i HOME="$tmp/home" USER="${USER:-}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
 	TMPDIR="$tmp" TERN_CONFIG_DIR="$cfg" TERN_DAEMON_SOCKET="$cfg/daemon.sock" \
 	STENCIL_LOG_DIR="$tmp/tern-logs" "$tern" "$@"; }
-tclean plugin install "$pkg" >"$tmp/install.log" 2>&1 || { cat "$tmp/install.log" >&2; exit 1; }
-if ! tclean plugin list --json | jq -e --arg version "$version" \
-	'any(.plugins[]; .id == "simul" and .version == $version and .status == "ready")' >/dev/null; then
-	tclean plugin list >&2 || true
-	echo "the copy does not list as ready in a scratch Tern" >&2
-	exit 1
-fi
+check_install() {
+	local root=$1 id=$2 expected=$3
+	tclean plugin install "$root" >"$tmp/install.log" 2>&1 || { cat "$tmp/install.log" >&2; exit 1; }
+	if ! tclean plugin list --json | jq -e --arg id "$id" --arg version "$expected" \
+		'any(.plugins[]; .id == $id and .version == $version and .status == "ready")' >/dev/null; then
+		tclean plugin list >&2 || true
+		echo "$id does not list as ready in a scratch Tern" >&2
+		exit 1
+	fi
+}
+check_install "$pkg" simul "$version"
+check_install "$pkg/spheres" spheres "$version"
 
 if [ "$run_tests" = 1 ]; then
 	cp -RP "$source" "$tmp/test-source"

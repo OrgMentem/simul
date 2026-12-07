@@ -2,225 +2,187 @@
 
 A sphere is a named set of projects for one part of your work or life.
 It defines which bundles agents get and which lists it allows or denies.
-
-Choose which spheres Simul shows in **Find**, or select **Follow Focus**.
-If you have neither spheres nor a Focus, Simul shows all agents.
-Shown spheres do not change [what an omp session gets](spheres-in-omp.md#what-a-session-gets).
+Shown spheres filter what you see in Simul without changing
+[what an omp session gets](spheres-in-omp.md#what-a-session-gets). You can
+choose spheres for the window or let **Follow Focus** choose them. With
+neither spheres nor a Focus, Simul shows all agents.
 
 ## Edit spheres
 
-Open **Edit spheres** to change which spheres hold your projects. Choose
-the sphere button beside the sort control in Projects, or use
-[Settings → Projects → **Edit spheres**](settings.md#spheres).
-To start with one card picked, choose **Move to a sphere** from its menu.
-If you own the spheres file by hand, you can view the board but cannot change it.
+[**Settings › Projects › Edit spheres**](settings.md#spheres) and the sphere
+button beside the sort control in Projects open the same board.
+[**Move to a sphere**](../reference/menus.md) starts with that card picked.
+If you own the spheres file by hand, the board is read-only.
 
 ![Two picked projects in Edit spheres](../assets/screenshots/spheres-picks-wide-light.png#only-light)
 ![Two picked projects in Edit spheres](../assets/screenshots/spheres-picks-wide-dark.png#only-dark)
 
 ### Move projects by hand
 
-Pick one or more cards, then select a sphere or **Other**. If you do not
-see the sphere you want, open **Move to…** and enter its name. A pin marks
-a project you moved by hand. Choose **Auto** to let the auto-adds decide
-again. If more than one sphere holds a picked project, Simul lists them
-with the display sphere first.
+Pick one or more cards to move them together. **Move to…** lets you enter a
+sphere name when the destination is not in the bar. **New** and **Create**
+make a sphere for the picks. A pin marks a manual move; **Auto** lets the
+auto-adds decide again. If several spheres hold a picked project, its display
+sphere comes first.
 
-**Other** by hand keeps a project out of every sphere. It still keeps the
-denies from spheres whose automatic matches hold it. Use **New** and
-**Create** to make a sphere for your picks. Use **Undo** to take back an
-edit. **Find** keeps your picks, but folding a sphere clears the picks it hides.
+**Other** keeps a project out of every sphere when you move it there by hand.
+Denies still apply from spheres whose automatic matches hold the project.
+**Find** keeps your picks, but folding a sphere clears the picks it hides.
 
-**Move to…** changes which sphere holds the project. It never moves the
-folder on disk. If a card shows the bulb **Its folder can move to …**,
-select it to open **Checks** on the project page. Use
-[**Move folder**](project-page.md#move-a-project-folder) there to move the
-folder on disk. A completed folder move clears the **Undo** history in
-**Edit spheres**.
+**Move to…** changes sphere placement, not the folder on disk. The bulb
+**Its folder can move to …** points to **Checks**, where
+[**Move folder**](project-page.md#move-a-project-folder) changes the folder.
+**Undo** takes back an edit, but a completed folder move clears its history.
 
-You can also drag a card to a sphere or to a destination in the bar.
-Drag a sphere's header to change the order. On the phone, touch and hold
-before you drag. A drag cannot scroll the list, so fold the spheres first
-to bring the place you want onto the screen.
-When you finish, choose **Done** in the bottom bar.
-See [Edit spheres keys](../reference/keys.md#edit-spheres) to apply a draft,
-undo, find a project or leave with the keyboard. To see the tour of
-**Edit spheres** again, open the ⓘ beside the sort control and choose
-**Show the tour**.
+Drag a card to a sphere or to a destination in the bar. Drag a sphere's
+header to reorder it. On the phone, touch and hold before you drag. A drag
+cannot scroll the list, so fold spheres to bring the destination into view.
+See [Edit spheres keys](../reference/keys.md#edit-spheres) for keyboard
+controls. The ⓘ beside the sort control offers **Show the tour**.
 
 ### Draft an auto-add
 
-Pick a card to see its signals, such as a folder, a Git remote
-organisation, a marker file or a kata project. Simul highlights the
-match that gives the card its display sphere.
+A picked card shows signals such as a folder, a Git remote organisation,
+a marker file or a kata project. The highlighted match gives the card its
+display sphere.
 
-1. Select an unused signal to draft an auto-add. Select an existing auto-add to draft its removal.
-2. Choose a destination for a new auto-add. To use a new sphere, choose **New**, enter its name and choose **Use name**.
-3. Check which cards would move, then choose **Auto-add** or **Remove**. An auto-add also takes matching projects in the future.
+- An unused signal drafts an auto-add; an existing auto-add drafts its
+  removal. A new auto-add can use a new sphere as its destination.
+- A draft previews which cards would move. An auto-add also takes matching
+  projects in the future.
+- The projects folder match belongs to the sphere's settings. You cannot
+  remove it as an auto-add.
 
-Change the projects folder in the sphere's sheet. You cannot remove
-its match as an auto-add. Select a dashed suggestion on a sphere or
-on **Other** to draft it. Use the bulb on **Other** to step through
-suggestions. Select the crossed-out eye to dismiss a suggestion, or
-use **Undo** to bring it back.
+A dashed suggestion on a sphere or **Other** starts a draft. The bulb on
+**Other** cycles through suggestions. The crossed-out eye dismisses a
+suggestion; **Undo** brings it back.
 
 ### Change a sphere's settings
 
-Select the pencil on a sphere's header to open its sheet. Change its name
-or projects folder. The projects folder takes matching projects, holds
-new projects and supplies the sphere's own bundle from `.agents` if
-present. The sheet shows the sphere's bundles. Use **Also use** to add
-or remove bundles from other spheres.
+The sphere's sheet holds its name, projects folder, cards without agents,
+bundles and list choices. The projects folder takes matching projects and
+holds new projects. It also supplies the sphere's own bundle if it contains
+`.agents`. **Also use** adds or removes bundles from other spheres.
 
-Under **Lists**, check the items in each list. Choose **Off** to make no
-choice for that list in this sphere, **Deny** to close its items, or
-**Allow** to open a restricted list. A deny still wins. Choose **Save**
-to keep your changes. Choose **Delete** to remove the sphere. **Undo**
-brings the sphere back with its references.
-
-If an edit might lift a deny, Simul asks **Allow again?**. Review the
-lists and projects in the sheet before you continue. Simul
-[checks what it knows and asks when it is not sure](../reference/limits.md#edit-spheres).
-Choose **Cancel** to keep the deny in place.
+- **Cards without agents** chooses which folders in this sphere get a card
+  with no agent in them. The line under the choice says what it means with
+  your current settings, and the choice applies on **Save**.
+  - **Default** follows [**Settings › Projects › Discovery**](settings.md#spheres):
+    Git repositories up to two levels down with a recent commit or omp session.
+  - **None** gives no such cards in this sphere, also for repositories that
+    omp sessions find in its folders.
+  - **Git** shows Git repositories, as **Default** does.
+  - **Folders** shows each folder directly in the projects folder, at any age,
+    with or without Git. Folder auto-adds still show Git repositories only.
+  - When **Discovery** is **Off** in Settings, no sphere shows these cards.
+- The crossed-out eye on such a card hides it. **N hidden** under the
+  sphere lists the hidden folders; tap one to show it again. **Undo** also
+  brings a hidden card back.
+- **Off** makes no choice for that list in this sphere. **Deny** closes its
+  items. **Allow** opens a restricted list. A deny still wins.
+- If an edit might lift a deny, **Allow again?** lists the affected lists
+  and projects. Simul [checks what it knows and asks when it is not sure](../reference/limits.md#edit-spheres).
+  **Cancel** keeps the deny in place.
+- After **Delete**, **Undo** restores the sphere with its references.
 
 On the [phone](phone.md#projects-on-the-phone), the Edit spheres bar
 replaces the usual bottom bar.
 
 - With no picks, it shows **Find** and **Done**, and **Undo** after an edit.
-- With picks, it shows **N picked** and where they can go. Tap **N picked** to clear the picks.
-  With more than three spheres, tap **Move N to…** to choose one in a list.
+- With picks, it shows **N picked** and where they can go. Tap **N picked**
+  to clear the picks. With more than three spheres, **Move N to…** lists
+  the destinations.
 - During a drag, it shows the spheres you can drop the card on.
 
 ## Choose spheres in this window
 
-Use **Choose** to show selected spheres in the current window.
-
-1. Add any spheres you need in [**Edit spheres**](#edit-spheres).
-   Simul can now show projects in those spheres.
-2. Open **Find**. The controls for shown spheres appear above the field.
-3. Select **Choose**. Simul shows a check beside each selected sphere.
-4. Select a sphere. Its check shows whether its cards appear.
-
-To show everything, select **All**.
-
-In [Projects](projects-view.md), each card appears in its
+**Choose** in **Find** filters only the current window. **All** shows every
+agent and project, including **Other**. In [Projects](projects-view.md),
+each card appears in its
 [display sphere](../reference/spheres-file.md#3-which-spheres-hold-a-folder)
-or in **Other**.
-Find matches sessions in the shown spheres by their folders.
+or in **Other**. Find matches sessions to the shown spheres by their folders.
 
-When you type in **Find**, the sphere controls fold into the eye. Select
-the eye to show or fold the controls. The count by the eye shows how
-many agents outside the shown spheres need you.
-
-- On the Mac, Linux and Windows, select the eye with Find closed to open the sphere controls.
-- On the [phone](phone.md#use-the-bottom-bar), you can choose spheres without closing the keyboard.
-- On the phone, an accented eye marks a selection other than **All**.
-
-See [Simul keys](../reference/keys.md#spheres-and-focus) for keyboard controls.
+Typing in **Find** folds the sphere controls into the eye. The count by the
+eye shows how many agents outside the shown spheres need you. On the Mac,
+Linux and Windows, the eye opens the sphere controls even with Find closed.
+On the [phone](phone.md#use-the-bottom-bar), you can choose spheres without
+closing the keyboard. An accented eye there marks a choice other than
+**All**. See [Simul keys](../reference/keys.md#spheres-and-focus).
 
 ## Follow the Focus
 
-Select **Follow Focus** in **Find** to show the spheres you choose for
-the active Focus. Simul reads your Focus without changing it.
+**Follow Focus** in **Find** uses the mapping in
+[**Settings › Projects › Focus**](settings.md#focus). The settings name the
+source and offer help if Simul cannot read one. Simul reads Focus without
+changing it.
 
-1. Set up a Focus source. **Settings → Projects → Focus** names the source and offers help if it cannot read one.
-    - On the Mac, see [Use the Mac's Focus](#use-the-macs-focus) or [use a script](#use-another-tool).
-    - On Linux and Windows, see [Use another tool](#use-another-tool).
-2. Select the spheres for each Focus in [**Settings → Projects → Focus**](settings.md#focus).
-   Simul saves the selection for that Focus.
-3. Turn on a Focus. Simul can now read its name.
-4. Open **Find**. The sphere controls show above its field.
-5. Select **Follow Focus**. Find shows the active Focus badge.
+- On the Mac, Simul can [read the Mac's Focus](#use-the-macs-focus) or
+  [follow a focus file](#use-another-tool). On Linux and Windows, use a file.
+- A direct choice in the focus file can filter cards without an active Focus
+  name. If the choice Simul follows selects no spheres, Simul shows all
+  agents. Agents in **Other** stay visible when you follow Focus.
+- **Follow Focus** works even when it looks dim. In that case Find gives
+  the reason instead of the sphere rows. **All** or **Choose** restores
+  the rows.
 
-You can select **Follow Focus** even when it looks dim. When you select
-the dim control, Simul shows a reason in place of the sphere rows.
-Select **All** or **Choose** to see the rows again.
-
-A direct choice in the focus file can limit which cards appear
-even without an active Focus name. If the choice Simul follows selects
-no spheres, Simul shows all agents. Agents in **Other** stay visible
-when you follow Focus.
-
-See [How the queue is ordered](../decides/queue.md) for how Focus
-affects the queue.
+See [How the queue is ordered](../decides/queue.md) for how Focus affects
+the queue.
 
 ## Stop following the Focus
 
-Select **Stop following Focus** in **Find** to keep your choice
-when the Focus changes. This turns following off in every Simul window.
-The control appears in three cases:
+While Simul follows Focus, **All** and **Choose** override it in the current
+window. The override survives a reload unless one of these changes occurs:
 
-- You select **All** or **Choose** while Simul follows Focus.
-- A Focus change ends your **All** or **Choose** selection, including a change during a reload.
-- You select **Follow Focus** while it looks dim.
-  **Stop following Focus** appears with the reason.
+- The active Focus name changes, appears or goes away.
+- The focus file switches between a direct sphere choice and using the
+  Focus name.
+- The direct choice changes, including a change in the order of its names.
+  An empty direct choice still counts as direct.
 
-While Simul follows Focus, **All** and **Choose** last until the Focus
-changes. If the Focus has changed, **Stop following Focus** restores your
-last choice. With no choice to keep or restore, Simul shows **All**.
-Each window keeps its choice through a reload if the Focus does not end it.
-With following off, press `e` outside the Find field to switch between
-**All** and your last **Choose** selection.
+Changing the mapping for the same Focus name does not end the override.
 
-Select **Follow Focus** to turn following on again. To edit which spheres
-a Focus shows, select **Edit mapping (Settings › Projects)**. This opens
-the Focus settings without changing whether Simul follows Focus.
+**Stop following Focus** in **Find** turns following off in every Simul
+window. It keeps the current choice or restores the one a Focus change
+ended, even if that change happened during a reload. With no choice to keep
+or restore, Simul shows **All**. The control appears when you override
+Focus, when a Focus change ends the override, or when you select a dim
+**Follow Focus**.
+
+With following off, a Focus change does not end your choice. Outside the
+Find field, `e` switches between **All** and your last **Choose** selection.
+**Follow Focus** turns following back on. **Edit mapping** opens
+[**Settings › Projects › Focus**](settings.md#focus) without changing the
+mapping or whether Simul follows Focus.
 
 ## Use the Mac's Focus
 
-*Mac only.*
+On the Mac, Tern needs Full Disk Access or access to
+`~/Library/DoNotDisturb` if System Settings offers access to selected
+folders. The access also applies to other programs that run in Tern.
+If you cannot grant it, [use another tool](#use-another-tool).
 
-Give Tern access to the Mac's Focus so Simul can read it. This access
-also applies to other programs that run in Tern.
-
-1. Open **System Settings → Privacy & Security → Full Disk Access**. Find **Tern** in the list.
-2. If **Tern** is missing, use **+** to add it. Tern then appears in the list.
-3. Switch on **Tern**. Simul can now read the Mac's Focus.
-
-If System Settings offers access to selected folders, give Tern access
-to `~/Library/DoNotDisturb`. If you cannot give Tern access to that
-folder, [use another tool](#use-another-tool).
-
-Simul reads custom Focus names as well as the built-in names. Simul
-also reads changes from your iPhone when **Share Across Devices** is on.
-The public release does not include Apple's symbol images. Simul uses a
-compass icon when it has no image for a Focus.
+Simul reads both custom and built-in Focus names. It also reads changes
+from your iPhone when **Share Across Devices** is on. The public release
+does not include Apple's symbol images. Simul shows a compass when it has
+no image for a Focus.
 
 ## Use another tool
 
-On Linux, on Windows or on a Mac without access to the Mac's Focus,
-use a script to write a [focus file](../reference/focus-file.md#the-focus-file).
-On the Mac, a valid focus file takes precedence. Remove that file to
-let Simul read the Mac's Focus again.
-On Windows, the focus file can select spheres, but Simul cannot match
-drive-letter paths to their folders.
+On Linux, on Windows or on a Mac without access to the Mac's Focus, use a
+[focus file](../reference/focus-file.md#the-focus-file). Simul reads up to
+64 KiB from the file. On the Mac, a valid focus file takes precedence over
+the Mac's Focus. If the file is missing, unreadable or invalid, Simul
+tries the Mac's Focus instead.
 
-Use this POSIX shell example only if you do not have a focus file.
-On Windows, use Git Bash. The script creates a focus file for **Work**:
+On Windows, the file can select spheres, but Simul cannot match
+[drive-letter paths to spheres](../reference/compatibility.md).
 
-```sh
-dir=${XDG_STATE_HOME:-$HOME/.local/state}/simul
-mkdir -p "$dir" || exit 1
-if [ -e "$dir/focus.json" ] || [ -L "$dir/focus.json" ]; then
-    exit 1
-fi
-printf '{"version":2,"mode":"Work","at":%s,"by":"my-hook"}\n' "$(date +%s)" > "$dir/.focus.tmp" || exit 1
-mv "$dir/.focus.tmp" "$dir/focus.json"
-```
-
-For an existing file, use [`simul focus mode Work`](spheres-in-omp.md#the-simul-command)
-to report **Work**, or `simul focus mode --clear` to clear the Focus name.
-These commands keep `modes` and `looks`.
+See [the script for a new focus file](../reference/focus-file.md#create-a-focus-file).
 
 ## The shared spheres file
 
-Use [**Edit spheres**](#edit-spheres) to change spheres for Simul.
-The optional [spheres extension for omp](spheres-in-omp.md)
-reads [the same spheres file](../reference/spheres-file.md).
-Simul can show spheres without the extension.
-
-### Ask omp to help
-
-*Needs omp.*
-
-See [Sphere setup](settings.md#sphere-setup).
+[Edit spheres](#edit-spheres) and the optional
+[spheres extension for omp](spheres-in-omp.md) use
+[the same spheres file](../reference/spheres-file.md). Simul can show
+spheres without the extension. With omp, [Sphere setup](settings.md#sphere-setup)
+can draft a request for help with your spheres.

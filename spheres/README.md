@@ -36,7 +36,7 @@ modules below directly.
 | `spheres-file.ts`, `which.ts` | `parseSpheresFile` and `readSpheresFile` parse the file or report why it is unavailable. `which` gives the holding spheres, allows, denies and display sphere. `whichExplain` adds the facts behind each match. |
 | `focus.ts` | `readFocus` reads the focus file. `focusView` resolves it and `focusMatches` checks the display sphere. `writeFocus` sets the direct choice; `writeMode` sets a Focus and clears the direct choice. |
 | `write.ts`, `edit.ts`, `spheres-check.ts`, `json-text.ts` | `withLock` and `updateSpheresFile` guard writes. `editSpheresFile` checks the edited text and refuses to replace a file that changed during the edit. `checkSpheresText` checks text and `layoutJson` formats it. |
-| `seed.ts`, `migrate.ts` | `seedMerge` merges seeded or imported entries without writing. `readSpherePolicy` can convert an old source in memory. `migrateSpheresFile` can create the shared file. |
+| `seed.ts` | `seedMerge` merges seeded or imported entries without writing. |
 | `plan.ts`, `apply.ts`, `bundle.ts` | `planStartup` calculates bundle and setting changes. `itemDecision`, `planPolicy` and `modelAllowed` evaluate lists. `Overrides` manages setting changes. `bundleModules` finds omp modules in a bundle. |
 | `touch.ts`, `tree.ts` | `toolPaths`, `classify` and `transition` evaluate paths and narrow the session policy. The session tree shares that policy with normal subagents. |
 | `policy-state.ts`, `why.ts` | Policy state, the bridge type and reports for `/why`. |
@@ -61,7 +61,7 @@ for Simul's card mark. See [the feed format](../omp/FEED.md).
 
 From the repository root, run `tests/spheres.test.sh`. To run only the Bun
 tests, use `bun test spheres/test`. The shared fixtures cover parsing,
-membership, policy, conversion, seeding, Focus and the projects folder.
+membership, policy, seeding, Focus and the projects folder.
 Run the word check with `bun spheres/scripts/check-words.ts spheres`.
 
 Run these commands from `spheres/`:

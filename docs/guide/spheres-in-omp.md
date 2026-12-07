@@ -1,54 +1,51 @@
 # Spheres in omp
 
-Use the optional [spheres](spheres-and-focus.md#shown-spheres-and-focus) extension
-to choose what omp gets for its start folder. The extension reads the same
-[spheres file](../reference/spheres-file.md) as Simul.
+The optional spheres extension gives each omp session the bundles, settings
+and restrictions for its start folder. It reads the same
+[spheres file](../reference/spheres-file.md) as Simul. A tool that touches
+another sphere can tighten the session's restrictions.
 [Shown spheres and Focus](spheres-and-focus.md) only change what Simul shows.
 
 ## Install
 
-*Needs omp.*
-
-Put Bun and omp on `PATH`. Use the `release_dir` from
+The installer needs Bun and omp on `PATH` and the `release_dir` from
 [Install a packaged release](../install.md#install-a-packaged-release).
-The installer uses these folders:
+The extension goes in `~/.omp/agent/extensions` (or `extensions` under
+`PI_CODING_AGENT_DIR`). The `simul` link goes in `~/.local/bin`. The installer
+replaces recognised `agent-areas.ts` and `agent-areas` links, not regular files.
 
-- It links the extension in `~/.omp/agent/extensions` or `extensions` under `PI_CODING_AGENT_DIR`.
-- For a named omp profile, set `OMP_EXTENSIONS_DIR` to its extension folder.
-- To put `simul` somewhere other than `~/.local/bin`, set `SIMUL_BIN_DIR`.
+- `OMP_EXTENSIONS_DIR` selects the extension folder for a named omp profile.
+- `SIMUL_BIN_DIR` selects a different folder for `simul`.
 
-Add the folder for `simul` to `PATH` before you run the checks below.
-
-1. Run `sh "$release_dir/spheres/install.sh"`. Check for two lines that start with `linked`.
-2. Repeat for each named profile that has the old extension.
-   Check that `simul-spheres.ts` is the only spheres extension in each folder.
-3. Run `simul doctor --extension FILE` for each installed extension path. Look for `ok:` at the start of a line.
+1. Run `sh "$release_dir/spheres/install.sh"`.
+2. Repeat for each named profile that has the old extension. Keep only
+   `simul-spheres.ts` as the spheres extension in each folder.
+3. Put `simul` on `PATH` and [verify each installed copy](#verify-the-installation).
 4. Restart your omp sessions to load the extension.
 
-The installer replaces recognised `agent-areas.ts` and `agent-areas` links
-in the selected folders. It refuses to replace regular files.
-
-To remove the extension and command:
+To remove both links:
 
 1. Run `sh "$release_dir/spheres/install.sh" --remove` with the same folder settings.
-   This removes the two links.
-2. Restart omp. It no longer loads the extension from those links.
+2. Restart omp to unload the extension.
+
+### Verify the installation
+
+A successful install prints two lines that start with `linked`.
+Run `simul doctor --extension FILE` for each installed copy; success prints `ok:`.
 
 ## What a session gets
 
-*Needs omp.*
+In omp, `/why` reports the session's spheres, bundles, settings and
+restrictions. At startup, the extension uses all spheres that hold the
+folder, in [match order](../reference/spheres-file.md#3-which-spheres-hold-a-folder).
 
-Run `/why` in omp to see what the current session gets, including its
-spheres, bundles, settings and restrictions. At startup, the extension
-uses every sphere that holds the folder, in
-[match order](../reference/spheres-file.md#3-which-spheres-hold-a-folder).
-
-- **Bundles:** A bundle is a folder of agent items such as skills, agents, commands, rules, prompts and MCP servers.
-  For each sphere, omp takes the `.agents` folder in its projects folder, then any extra bundles.
-  It then takes the same bundles from the spheres in **Also use**, without following their own **Also use** entries.
+- **Bundles:** Bundles hold agent items such as skills, agents, commands,
+  rules, prompts and MCP servers. For each sphere, omp takes `.agents` from
+  its projects folder, then its extra bundles. It takes the same bundles
+  from spheres in **Also use**, without following their **Also use** entries.
   omp uses each real bundle folder once and skips missing folders.
-- **Settings:** omp combines arrays without duplicates. For records, the first sphere value for each key wins.
-  For other settings, the first sphere value wins.
+- **Settings:** omp merges arrays without duplicates. The first sphere
+  value wins for each record key and for each other setting.
 - **Allows:** The first sphere and any spheres tied with it supply their allows.
 - **Denies:** Every sphere that holds the folder supplies its denies.
 - **Other by hand:** The folder gets no bundles, settings or allows from spheres.
@@ -59,25 +56,27 @@ what each list can contain and how allows and denies affect an item.
 
 ### What the extension applies
 
-Check the item kind to see what omp restricts. A touch is a path check
-that can change the session's restrictions during a tool call.
+A touch is a path check that can change restrictions during a tool call.
 
 | Kind | What omp does |
 | --- | --- |
 | `model:` | Narrows model roles and retry chains. On a touch, tries to switch away from a model the policy now closes. |
-| `provider:` | Narrows the provider's models at startup and on a touch. An exact deny adds the provider to your disabled providers. It keeps your existing disabled providers. An allow can open a model from a restricted provider. |
+| `provider:` | Narrows the provider's models at startup and on a touch. An exact deny adds the provider to your disabled providers without replacing them. An allow can open a model from a restricted provider. |
 | `tool:` | Hides closed tools and refuses their calls at startup and on a touch. |
 | `mcp:` | Disables closed MCP servers. |
 | `skill:` | Disables closed skills and ignores skills that match closed patterns. |
+| `rule:` | Disables every rule with the matching file name, without its extension. Keeps the existing `disabledExtensions` entries. |
 | `agent:` | Disables closed agents. |
 | `extension:` | Disables closed extension modules it has not loaded. |
 
-Changes to `mcp:`, `skill:`, `agent:` and `extension:` on a touch need a restart.
+Changes to `mcp:`, `skill:`, `rule:`, `agent:` and `extension:` on a touch need a restart.
 
-For MCP servers, skills, agents and extension modules, any matching
-allowed list can open an exact item. To allow a restricted skill pattern
-at startup, use the same pattern in an allowed list. An exact skill name
-cannot make an exception to that pattern.
+For MCP servers, skills, rules, agents and extension modules, any matching allowed
+list can open an exact item. A restricted skill pattern
+[needs an exact pattern match at startup](../reference/spheres-file.md#lists-and-items).
+
+For a new omp agent with a model you choose in Simul, the feed waits for
+role setup only if the spheres extension applies a model policy.
 
 ### What changes during a session
 
@@ -91,10 +90,14 @@ session's policy. Isolated tasks keep their startup policy.
 If omp cannot switch to an allowed model at a touch, it refuses the call.
 See [Known limits](../reference/limits.md#spheres-in-omp) for exceptions.
 
-If the Simul card shows a shield with a warning, open its tip for the reason.
-**Sphere denies did not load** means the policy is unavailable.
-**Sphere policy is incomplete** means some restrictions may not apply.
-Use [`simul why`](#the-simul-command) to check a fresh session.
+The card's shield tip gives the reason for a policy warning:
+
+- **Sphere denies did not load:** No policy is available. For example, the
+  extension did not load but `spheres.json` exists.
+- **Sphere policy is incomplete:** Some restrictions may not apply.
+
+When there is no spheres file, the feed reports no policy configured.
+The card shows no warning shield.
 
 ### Change the spheres for one launch
 
@@ -116,34 +119,50 @@ to right.
 
 ## The `simul` command
 
-Run `simul help` to see the commands. Use `which` or `explain` to check
-how a path matches before you open a session.
+`simul help` lists the commands.
 
 | Command | What it does |
 | --- | --- |
 | `simul which PATH` | Lists the holding spheres, the display sphere and the allows and denies for a path. |
 | `simul explain PATH` | Shows what matched and why each allow and deny applies. |
 | `simul list` | Lists the spheres and their folders. |
-| `simul focus get` | Read the focus file's current Focus name, sphere choice and known names. |
-| `simul focus set NAME...` | Write a direct choice of spheres to the focus file. It refuses unknown names. |
-| `simul focus clear` | Clear the direct choice so the Focus name in the file decides again. |
-| `simul focus mode NAME` | Write the current Focus name and end a direct choice. Use `simul focus mode --clear` to clear the name too. |
+| [`simul focus`](../reference/focus-file.md#the-simul-focus-command) | Reads or writes the focus file. |
 | `simul edit` | Opens a copy of the spheres file. See [Edit the spheres file](#edit-the-spheres-file). |
 | `simul import` | Merges entries from omp's `domains.yml`. Use `--from FILE` for a different source or `--dry-run` to see the result without writing. |
 | `simul why [DIR]` | Open a fresh omp session in `DIR` or the current folder, print its `/why` report, then close it. Use `--models` to include model names. |
 | `simul doctor` | Check the extension under a separate omp configuration with its own spheres file. It makes no model calls. |
 
-Use `--json` with `which`, `list`, `focus get` or `why` for JSON output.
-With `focus mode`, repeat `--known NAME` for known names and
-`--look NAME=SYMBOL,TINT` for their symbols and colours. Use `--by TEXT`
-with `focus set`, `focus clear` or `focus mode` to name the writer.
-See [The focus file](../reference/focus-file.md#the-focus-file).
+Use `--json` with `which`, `list` or `why` for JSON output.
+
+### Kit list commands
+
+These commands print JSON. Run `simul kit --help` for the request fields.
+
+| Command | What it does |
+| --- | --- |
+| `simul kit rule-support` | Checks the installed omp profiles without starting omp. Lists the profiles that need an update and reports when the host keeps the compatible policy. |
+| `simul kit plan REQUEST.json` | Previews the list change, the affected spheres and the item paths. Use `-` to read the request from standard input. |
+| `simul kit apply PLAN_ID --yes` | Applies the preview after it checks the file, the owner and rule support again. |
+| `simul kit undo PLAN_ID --yes` | Reverses the list edit without replacing unrelated changes. |
+
+Set `op` to `deny`, `lift`, `other-list` or `new-list`. Give the item
+file's absolute `path`. Add `name` if the file holds more than one item.
+For a cell, give one sphere in `spheres` and omit `list`. Kit uses
+`Off in NAME`. For another list, give its name in `list`.
+
+If the spheres file has `owner: "hand"`, Kit needs local permission to
+write through the owner. Use `simul kit consent grant REQUEST.json --yes`
+to enrol the exact source, target and adapter. For a template or a file
+with no deployment tool, use the **Copy edit** details in the plan.
+
+Use the Kit commands to share rule denies. An earlier extension skips
+raw `rule:` items in the root lists of a file that you replace by hand.
 
 ### Folder move commands
 
-Use [**Move folder** in Checks](project-page.md#move-a-project-folder) if you
-need Simul to stop and resume agents. The CLI handles the changes on disk
-only. These commands print JSON:
+The CLI changes files on disk and prints JSON. Use
+[**Move folder** in Checks](project-page.md#move-a-project-folder) to have
+Simul stop and resume agents as part of the move.
 
 | Command | What it does |
 | --- | --- |
@@ -154,16 +173,14 @@ only. These commands print JSON:
 
 ### Edit the spheres file
 
-Run `simul edit` to open a copy of the spheres file. The command
-uses `VISUAL` if it has a value, or `EDITOR` otherwise. To edit from
-a script, set `VISUAL=` and set `EDITOR` to the program that rewrites
-the copy it gets as its first argument.
+`simul edit` opens a copy of the spheres file in `VISUAL`, or `EDITOR` if
+`VISUAL` is unset or empty. To edit from a script, set `VISUAL=` and set
+`EDITOR` to a program that rewrites the copy it gets as its first argument.
 
 The command checks your text. It refuses to edit an existing file
 unless its `owner` is `"tools"`. Warnings do not stop a write.
-If the file is missing, the command can [convert the old file](../reference/spheres-file.md#6-seeding-and-the-old-file)
-even if you make no edits. If neither file exists, it opens a copy
-with no spheres and writes nothing unless you change it.
+If the file is missing, the command opens a copy with no spheres and
+writes nothing unless you change it.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -178,11 +195,6 @@ See [Writing the spheres file](../reference/spheres-file.md#5-writing-the-sphere
 
 ## After an omp update
 
-*Needs omp.*
-
-Check that the extension still loads and that your restrictions still apply:
-
-1. Run `simul doctor`. Look for a line that starts with `ok:`.
-2. Run `simul why DIR` for a folder with an allow. Check the spheres and restrictions in the report.
-
-If either check fails, do not rely on the extension in that omp version.
+Run `simul doctor` to test the packaged extension. Use `simul why DIR`
+for a folder with an allow to check its spheres and restrictions. If either
+check fails, do not rely on the extension in that omp version.

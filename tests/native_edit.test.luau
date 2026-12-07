@@ -21,8 +21,6 @@ check("u16_to_byte after the emoji", NE.u16_to_byte(S, 3) == 5, tostring(NE.u16_
 check("u16_to_byte inside the surrogate pair rounds down", NE.u16_to_byte(S, 2) == 1, tostring(NE.u16_to_byte(S, 2)))
 check("u16_to_byte after the two-byte é", NE.u16_to_byte(S, 4) == 7, tostring(NE.u16_to_byte(S, 4)))
 check("u16_to_byte past the end clamps", NE.u16_to_byte(S, 99) == #S)
-check("byte_to_u16 inverts u16_to_byte", NE.byte_to_u16(S, 5) == 3 and NE.byte_to_u16(S, 7) == 4 and NE.byte_to_u16(S, #S) == 6)
-check("byte_to_u16 inside a character rounds down", NE.byte_to_u16(S, 3) == 1, tostring(NE.byte_to_u16(S, 3)))
 check("chars_to_u16 counts the emoji twice", NE.chars_to_u16(S, 2) == 3 and NE.chars_to_u16(S, 5) == 6)
 check("u16_to_chars inverts chars_to_u16", NE.u16_to_chars(S, 3) == 2 and NE.u16_to_chars(S, 6) == 5)
 check("u16_to_chars inside the pair rounds down", NE.u16_to_chars(S, 2) == 1)

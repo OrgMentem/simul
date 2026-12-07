@@ -67,7 +67,7 @@ RULES = [
     dict(covers=[("Discovery", "repository cards")], labels=True,
          pattern=r"\brepository cards (?:setting|switch|toggle)\b"
                  r"|\b(?:setting|switch|toggle):?\s+repository cards\b"
-                 r"|\bSettings\s*→(?:[^→]*→)*\s*repository cards\b"
+                 r"|\bSettings\s*[→›](?:[^→›]*[→›])*\s*repository cards\b"
                  r"|^\|\s*repository cards\s*\|\s*(?:on|off)\s*\|"),
     dict(covers=[("Discovery", "repository cards")], suffix=".luau", pattern=r"^repository cards$"),
     dict(covers=[("Repository card", "repo card")], pattern=r"\brepo cards?\b"),
@@ -78,6 +78,8 @@ RULES = [
          pattern=r"^Arrange$|\borganise (?:spheres|projects)\b", labels=True),
     dict(covers=[("Suggestion", "recommendation"), ("Suggestion", "proposal")],
          pattern=r"\bauto-add (?:recommendations?|proposals?)\b"),
+    dict(covers=[("Kit", "bundle editor"), ("Kit", "kit out")], pattern=r"\b(?:bundle editors?|kit out)\b"),
+    dict(covers=[("Arena", "projects view")], pattern=r"\bprojects view\b"),
     dict(covers=[("Weight", "rank"), ("Weight", "score")], pattern=r"\b(?:rank(?:s|ed|ing)?|scores?)\b"),
 ]
 
@@ -131,6 +133,17 @@ CONTEXT_ONLY = {
     ("Layer", "source"): "fine with what it supplies",
     ("Layer", "plugin"): "Tern plugins",
     ("Layer source", "plugin"): "Tern plugins",
+    ("Shelf", "trash"): "the macOS Trash, where Delete sends a shelved item",
+    ("Shelf", "archive"): "a common word",
+    ("Shelf", "disabled"): "an MCP entry's enabled: false and omp's disabled settings",
+    ("Learned", "managed"): "omp's word, its folder `managed-skills` and managed settings",
+    ("Arena", "kit view"): "a common phrase until Kit ships",
+    ("Kit folder", "store"): "a common word, and omp's stores",
+    ("Kit folder", "repo"): "a Git repository, which the Kit folder may be",
+    ("Kit folder", "registry"): "omp's and the layers' registries",
+    ("Managed elsewhere", "external"): "a common word",
+    ("Managed elsewhere", "read-only"): "files and fields can be read-only",
+    ("Managed elsewhere", "locked"): "a lock marks a restricted list; files are locked while written",
     ("Layer source", "provider"): "the programs you install, and model providers",
     ("Run", "process"): "an operating-system process",
     ("Run", "job"): "omp's background jobs",

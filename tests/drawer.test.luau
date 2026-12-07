@@ -1,11 +1,11 @@
 --!nonstrict
 -- Run with: luau tests/drawer.test.luau
 -- omp's drawer in the open card (lib/v_drawer.luau, lib/drawer.luau): the
--- fixture's omp 18.22 form dock (prototype/fixture.luau, scenario askdrawer)
+-- fixture's omp 19 ask card (prototype/fixture.luau, scenario askdrawer)
 -- read as the window reads it (lib/ask.luau), published with its nodes
 -- (`tree`), read back as the roster reads the list (lib/model.luau), kept
 -- through the card's own answers (lib/form_answers.luau), drawn by the open
--- card over those answers, and its rows, tabs, Cancel and tab moves.
+-- card over those answers, and its rows and Cancel.
 local store: { [string]: any } = {}
 local env: { [string]: string } = {
 	SIMUL_FIXTURE = "1",
@@ -60,7 +60,7 @@ local function clone(value: any): any
 	return out
 end
 
-local FORM, SHIP = 9230, 9205
+local FORM = 9230
 check("the askdrawer scenario switches on", fixture.set("askdrawer") and fixture.scenario() == "askdrawer")
 
 local function read(pane: number): Ask.Read
@@ -126,12 +126,12 @@ local function find(all: { { node: any, path: string } }, pred: (any) -> boolean
 	return nil
 end
 
--- The form's dock: read, published, read back, kept by the card's answers.
+-- The ask card: read, published, read back, kept by the card's answers.
 local shown = read(FORM)
 local published = Ask.dialog(shown)
 do
 	local tree = published.tree
-	check("the read publishes omp's drawer nodes with the dialog", tree ~= nil and tree.p.role == "omp.editor.ask", if tree ~= nil then tostring(tree.p.role) else "no tree")
+	check("the read publishes omp's drawer nodes with the dialog", tree ~= nil and tree.p.role == "omp.ask.card", if tree ~= nil then tostring(tree.p.role) else "no tree")
 	local list = list_with(FORM, published)
 	local agent = Model.by_pane(list.agents, FORM)
 	check("the roster's list reader keeps the drawer's nodes", agent ~= nil and agent.dialog ~= nil and agent.dialog.tree ~= nil
@@ -141,7 +141,7 @@ end
 -- Ask.tree copies at most 500 nodes: past that the card keeps its own rows.
 do
 	local function chain(n: number): any
-		local root = { id = "r", k = "col", p = { role = "omp.editor.ask" }, c = {} }
+		local root = { id = "r", k = "col", p = { role = "omp.ask.card" }, c = {} }
 		local at = root
 		for i = 2, n do
 			local kid = { id = "n" .. i, k = "col", p = {}, c = {} }
@@ -155,7 +155,7 @@ do
 	check("a drawer over 500 nodes is not copied", Ask.tree(chain(501)) == nil)
 end
 
--- The card's own answers: a pick on tab 1, drawn over omp's rows.
+-- The card's own answer, drawn over omp's rows.
 local state = FormAnswers.start(fixture.ask_form(FORM), published, published.live :: C.Live)
 assert(state ~= nil, "the card's answers do not start")
 check("picking Stable changes the card's answer", FormAnswers.apply(state, { field = 1, pick = 2 }) == "changed")
@@ -168,11 +168,10 @@ local ctx = ctx_of(list, FORM)
 local drawn = VDrawer.card(ctx, agent, stub_field)
 check("the open card draws the drawer", drawn ~= nil and Fake.has_class(drawn, "ar-dw") and drawn.p.key == "ask")
 local all = paths(drawn, FORM)
-local root = find(all, function(node) return node.p.role == "ar.dw.ask" end)
+local root = find(all, function(node) return node.p.role == "omp.ask.card" end)
 check("omp's root is the drawer, keyed `drawer`", root ~= nil and root.node.p.key == "drawer"
 	and root.path == C.path_card("needs", FORM) .. ".scroll.inner.ask.drawer", if root ~= nil then root.path else "no root")
--- A field's options: the list in its wrapper (omp 18.22's form body is an
--- options list too, holding the form's col).
+-- A field's options sit in a wrapper.
 local function options_in(entries: { { node: any, path: string } }): ({ node: any, path: string })?
 	for _, entry in entries do
 		if entry.node.k == "list" and entry.node.p.role == "omp.ask.options" and string.match(entry.path, "%.opts%.[^%.]+$") ~= nil then
@@ -197,33 +196,14 @@ check("the card's pick lights Stable, not omp's Beta", rows[2] ~= nil and rows[2
 local tap = find(all, function(node) return node.p.key == "keep-drawer-other=" .. FORM .. ":1" end)
 check("Other… has its tap field, so a tap raises the phone's keyboard", tap ~= nil and Fake.has_class(tap.node, "ar-keep-tap"))
 
-do
-	local moved = FormAnswers.start(fixture.ask_form(FORM), published, published.live :: C.Live)
-	assert(moved ~= nil, "the card's answers do not start")
-	FormAnswers.apply(moved, { go = true })
-	local folded_list = list_with(FORM, published)
-	local folded_agent = Model.by_pane(folded_list.agents, FORM) :: C.Agent
-	local folded_ctx = ctx_of(folded_list, FORM)
-	folded_ctx.ui.open = nil
-	folded_ctx.forms = { [FORM] = moved }
-	local folded = VDrawer.folded(folded_ctx, folded_agent)
-	local summary = find(paths(folded, FORM), function(node) return node.p.role == "omp.ask.summary" end)
-	local title = if summary ~= nil then summary.node.p.spans[2].t else nil
-	check("the closed drawer names the card's tab while omp still shows the first tab", title == "Checks", tostring(title))
-end
-
--- A tap on a row, on Other… and on a tab: the card's acts.
+-- A tap on a row or Other: the card's actions.
 local calls: { string } = {}
 Drawer.wire({
 	perform = function(_roster, act, value)
 		table.insert(calls, act .. "=" .. tostring(value))
 	end,
-	form_change = function(_roster, _agent, change)
-		table.insert(calls, "form-tab=" .. tostring(change.tab))
-		return "changed"
-	end,
 	send_answer = function(_roster, _agent, _dialog, _live, payload)
-		table.insert(calls, "send=" .. (if payload.cancel then "cancel" else tostring(payload.tab_to)))
+		table.insert(calls, "send=" .. tostring(payload.cancel))
 		return true
 	end,
 	make_action = function() return nil end,
@@ -249,13 +229,6 @@ do
 	calls = {}
 	Drawer.select(roster, { ev = "select", id = options and options.path, item = options and (options.path .. "." .. rows[4].p.key) })
 	check("a tap on Other… opens its field on the card", calls[1] == "other-field=1", calls[1])
-	local tabs = find(all, function(node) return node.k == "tabs" end)
-	calls = {}
-	local items = if tabs ~= nil then tabs.node.p.items else {}
-	Drawer.select(roster, { ev = "select", id = tabs and tabs.path, item = items[2] and items[2].id })
-	check("a tap on tab 2 moves the card's tab forward", calls[1] == "form-tab=1", calls[1])
-	calls = {}
-	check("the tabs' stray select (its own path) does nothing", Drawer.select(roster, { ev = "select", id = tabs and tabs.path, item = tabs and tabs.path }) and #calls == 0)
 	check("a select elsewhere is not the drawer's", not Drawer.select(roster, { ev = "select", id = "main.app.other", item = "x" }))
 end
 
@@ -267,7 +240,7 @@ do
 	check("Hide draws omp's hidden bar", bar ~= nil and bar ~= false)
 	VDrawer.hide(ctx.ui, FORM, "another ask")
 	local open = VDrawer.card(ctx, agent, stub_field)
-	check("a fold of another ask leaves this one open", open ~= nil and find(paths(open, FORM), function(node) return node.p.role == "ar.dw.ask" end) ~= nil)
+	check("a fold of another ask leaves this one open", open ~= nil and find(paths(open, FORM), function(node) return node.p.role == "omp.ask.card" end) ~= nil)
 	VDrawer.hide(ctx.ui, FORM, nil)
 end
 
@@ -302,52 +275,6 @@ do
 	check("not to the copy the member drew with", list_m ~= nil and VDrawer.target(member_ctx.ui, list_m.path) == nil)
 end
 
--- A form tab omp drew while you were on another tab of the crew stays at
--- hand: back on the lead's tab the card draws it, not omp's other tab dimmed
--- and inert (VDrawer.remember from Crew.card; until 0.266 the lead's thrown
--- away card did this).
-do
-	local Crew = require("../lib/v_crew")
-	local function on_tab(dialog: any, n: number): any
-		local moved = clone(dialog)
-		local function go(node: any): boolean
-			if type(node) ~= "table" then return false end
-			if node.k == "tabs" and type(node.p) == "table" and node.p.role == "omp.ask.questions" then
-				node.p.active = node.p.items[n].id
-				return true
-			end
-			for _, kid in node.c or {} do
-				if go(kid) then return true end
-			end
-			return false
-		end
-		assert(go(moved.tree), "no question tabs in the drawer")
-		return moved
-	end
-	local function crew_of(): (C.List, C.Agent)
-		local crew_list = list_with(FORM, mine)
-		local lead = Model.by_pane(crew_list.agents, FORM) :: C.Agent
-		local worker = Model.by_pane(crew_list.agents, 101) :: C.Agent
-		lead.crew, worker.crew, worker.hidden_in_crew = FORM, FORM, true
-		crew_list.crews = { { root = FORM, members = { FORM, 101 }, needs = { 101 }, lane = "needs", edges = {} } }
-		return crew_list, lead
-	end
-	local function stale_after(first_on_worker: boolean): number
-		local crew_list, lead = crew_of()
-		local crew_ctx = ctx_of(crew_list, FORM)
-		crew_ctx.ui_root = crew_ctx.ui
-		if first_on_worker then
-			Crew.card(crew_ctx, lead, (crew_list.crews :: any)[1], {})
-		end
-		lead.dialog = on_tab(lead.dialog, 2)
-		crew_ctx.ui.crew_pick = { [FORM] = FORM }
-		local back = Crew.card(crew_ctx, lead, (crew_list.crews :: any)[1], {})
-		return #Fake.by_class(back, "ar-dw-stale")
-	end
-	check("omp on another tab, with no copy of the card's tab, the drawer draws dimmed", stale_after(false) > 0)
-	check("a tab omp drew while you were on the worker's tab is still there", stale_after(true) == 0)
-end
-
 -- No drawer nodes: the card draws its own rows.
 do
 	local bare = clone(mine)
@@ -356,86 +283,17 @@ do
 	check("without omp's nodes the card keeps its own rows", VDrawer.card(ctx_of(plain_list, FORM), Model.by_pane(plain_list.agents, FORM) :: C.Agent, stub_field) == nil)
 end
 
--- A plain ask (omp 18.15's shape): its options in their wrapper, Other…'s tap
--- field, and the field's path kept for omp's own field step.
-do
-	local plain = Ask.dialog(read(SHIP))
-	local ship_list = list_with(SHIP, plain)
-	local ship = Model.by_pane(ship_list.agents, SHIP) :: C.Agent
-	local ship_ctx = ctx_of(ship_list, SHIP)
-	local ship_drawn = VDrawer.card(ship_ctx, ship, stub_field)
-	local ship_all = if ship_drawn ~= nil then paths(ship_drawn, SHIP) else {}
-	check("a plain ask's drawer draws", ship_drawn ~= nil)
-	check("its Other… has its tap field", find(ship_all, function(node) return node.p.key == "keep-drawer-other=" .. SHIP end) ~= nil)
-	local list_entry = options_in(ship_all)
-	local parent = if list_entry ~= nil then string.gsub(list_entry.path, "%.opts%.[^%.]+$", "") else ""
-	ship_ctx.ui.editing = SHIP
-	ship_ctx.ui.answer_input = { pane = SHIP, key = "other", question = plain.question }
-	ship_ctx.ui.answers = { [tostring(SHIP)] = { question = plain.question, pick = "other" } }
-	check("Other's field has its path before it draws", VDrawer.field_base(ship_ctx.ui, ship) == parent .. ".opts.g0.other", tostring(VDrawer.field_base(ship_ctx.ui, ship)))
-	-- omp opens its own field (another root, the editor one level down): the
-	-- card's field keeps the same path, so the focus and the keyboard stay.
-	local before = read(SHIP)
-	local events = Ask.plan(before, { question = plain.question, step = "question", pick = "other" })
-	for _, ev in events or {} do
-		fixture.verbs.event(SHIP, ev)
-	end
-	local step = Ask.dialog(read(SHIP))
-	check("omp shows its own field for Other…", step.live ~= nil and step.live.step == "custom", if step.live ~= nil then step.live.step else "no live")
-	local custom_list = list_with(SHIP, step)
-	local custom = Model.by_pane(custom_list.agents, SHIP) :: C.Agent
-	local custom_ctx = ctx_of(custom_list, SHIP, ship_ctx.ui)
-	custom_ctx.ui.answer_input = { pane = SHIP, key = "other", question = step.question }
-	local custom_drawn = VDrawer.card(custom_ctx, custom, stub_field)
-	check("the field step draws the card's field", custom_drawn ~= nil and find(paths(custom_drawn, SHIP), function(node) return node.p.key == "other" and Fake.has_class(node, "stub-field") end) ~= nil)
-	check("the card's field keeps its path through omp's field step", VDrawer.field_base(custom_ctx.ui, custom) == parent .. ".opts.g0.other", tostring(VDrawer.field_base(custom_ctx.ui, custom)))
-	-- A focus queued for the card's own field before the drawer drew the card
-	-- (a tap on a closed card's field) goes to the drawer's field instead.
-	local card_other = C.path_card("needs", SHIP) .. ".scroll.inner.ask.other.editor"
-	check("a focus queued for the card's own field goes to the drawer's", VDrawer.focus_now(custom_ctx.ui, custom, card_other) == parent .. ".opts.g0.other.editor")
-	check("a focus elsewhere stays", VDrawer.focus_now(custom_ctx.ui, custom, "main.app") == "main.app")
-	-- omp's note step opened in its pane: the card's field has the default key
-	-- (`other`), so its path has no `target`, as the card's field draws it.
-	local noting = clone(step)
-	noting.live.step = "note"
-	local note_list = list_with(SHIP, noting)
-	local note_agent = Model.by_pane(note_list.agents, SHIP) :: C.Agent
-	local note_ctx = ctx_of(note_list, SHIP, { editing = SHIP })
-	VDrawer.card(note_ctx, note_agent, stub_field)
-	check("a note step's field with the default key has no target", VDrawer.field_base(note_ctx.ui, note_agent) == parent .. ".opts.g0.other", tostring(VDrawer.field_base(note_ctx.ui, note_agent)))
-end
-
--- A form's note step from omp's pane: its Save sends the card's field.
-do
-	local tree = { id = "n1", k = "col", p = { role = "omp.overlay.hook-editor" }, c = {
-		{ id = "n1e", k = "col", p = { role = "omp.hook-editor.line" }, c = { { id = "n1e.input", k = "editor", p = { text = "" } } } },
-		{ id = "n1.actions", k = "row", p = { role = "omp.actions" }, c = {
-			{ id = "n1.actions/cancel", k = "button", p = { role = "omp.btn", text = "Keep", actions = { click = "cancel" } } },
-			{ id = "n1.actions/save-note", k = "button", p = { role = "omp.btn", text = "Save", actions = { click = "save-note" } } },
-		} },
-	} }
-	local dialog = { question = "Channel", options = {}, live = { step = "note", form = nil, picked = {}, multi = false, other = false }, tree = tree }
-	local raw = clone(sample.list)
-	local noted = clone(raw.agents[1])
-	noted.pane, noted.dialog = 9300, dialog
-	local note_list = { agents = { noted } }
-	local note_ctx = ctx_of(note_list :: any, 9300, { editing = 9300 })
-	local drawn_note = VDrawer.card(note_ctx, noted :: any, stub_field)
-	local save = drawn_note ~= nil and find(paths(drawn_note, 9300), function(node) return node.k == "button" and node.p.text == "Save" end)
-	check("a form note's Save sends the card's field", save ~= nil and save ~= false and save.node.p.actions ~= nil and save.node.p.actions.click == "send=9300")
-end
-
 -- Note goes on the row a tap touched last, in whichever field; a new ask
 -- starts again (its root's id is new).
 do
 	local two = {
 		question = "Two fields",
 		options = {},
-		live = { step = "question", form = true, at = 1, of = 1, picked = {}, multi = false, other = false, fields = {
+		live = { step = "question", form = true, all = true, picked = {}, multi = false, other = false, fields = {
 			{ kind = "one", label = "First", options = { "a", "b" }, picked = { true }, other = false },
 			{ kind = "one", label = "Second", options = { "c", "d", "e" }, picked = {}, other = false },
 		} },
-		tree = { id = "t2", k = "col", p = { role = "omp.editor.ask" }, c = {} },
+		tree = clone(published.tree),
 	}
 	local agent2 = clone(sample.list.agents[1])
 	agent2.pane, agent2.state, agent2.dialog = 9301, "waiting_input", two
@@ -447,107 +305,15 @@ do
 	calls = {}
 	Drawer.act(roster2, "drawer-note", "9301")
 	check("Note notes the row touched last, in the second field", calls[1] == "answer-note=9301:2:3", calls[1])
-	two.tree = { id = "t3", k = "col", p = { role = "omp.editor.ask" }, c = {} }
+	two.tree.id = "t3"
 	VDrawer.card(ctx2, agent2 :: any, stub_field)
 	calls = {}
 	Drawer.act(roster2, "drawer-note", "9301")
 	check("a new ask forgets the old ask's touched row", calls[1] == "answer-note=9301:1:1", calls[1])
 end
 
--- omp's tab follows the card's form tab: once per tab, again when omp's dialog
--- changed, and again after the form went and came back.
+-- Cancel applies to the open card.
 do
-	local moved = FormAnswers.start(fixture.ask_form(FORM), published, published.live :: C.Live)
-	assert(moved ~= nil, "the card's answers do not start")
-	FormAnswers.apply(moved, { go = true })
-	local tab2 = list_with(FORM, FormAnswers.dialog(moved))
-	local form_agent = Model.by_pane(tab2.agents, FORM) :: C.Agent
-	local sent: { any } = {}
-	local roster3 = { ui = ctx_of(tab2, FORM).ui, list = tab2, forms = { [FORM] = moved } }
-	local hooks_seen = {
-		perform = function() end,
-		form_change = function() return "changed" end,
-		send_answer = function() return true end,
-		make_action = function(roster, act, pane, _identity, payload)
-			table.insert(sent, { roster = roster, act = act, pane = pane, payload = payload })
-			return nil
-		end,
-		identity = function() return {} end,
-		answer_form_field = function() end,
-		open_field = function() end,
-		commit = function() return false end,
-		find_agent = function(found: any, pane: number?)
-			return Model.by_pane(if found ~= nil then found.agents else nil, pane)
-		end,
-		drop_form = function() end,
-	}
-	Drawer.wire(hooks_seen)
-	Drawer.after(roster3)
-	check("the card on tab 2 moves omp's tab", #sent == 1 and sent[1].act == "answer" and sent[1].payload.tab_to == 2, tostring(#sent))
-	Drawer.after(roster3)
-	check("the same move does not go twice at once", #sent == 1, tostring(#sent))
-	local newer = clone(moved.truth)
-	newer.question = "Checks"
-	moved.truth = newer
-	Drawer.after(roster3)
-	check("a move goes again once omp's dialog changed", #sent == 2 and sent[2].payload.question == "Checks", tostring(#sent))
-	local gone = form_agent.dialog
-	form_agent.dialog = nil
-	Drawer.after(roster3)
-	form_agent.dialog = gone
-	moved.truth = newer
-	Drawer.after(roster3)
-	check("a form that went and came back moves again at once", #sent == 3, tostring(#sent))
-
-	local second_store = FormAnswers.start(fixture.ask_form(FORM), newer, newer.live)
-	assert(second_store ~= nil, "the second card's answers do not start")
-	FormAnswers.apply(second_store, { go = true })
-	local second_list = list_with(FORM, FormAnswers.dialog(second_store))
-	local second = { ui = ctx_of(second_list, FORM).ui, list = second_list, forms = { [FORM] = second_store } }
-	Drawer.after(second)
-	check("two rosters can each send a quiet tab move to the same pane", #sent == 4 and sent[4].roster == second and sent[4].payload.tab_to == 2,
-		tostring(#sent) .. " moves")
-	second.list = { agents = {} }
-	Drawer.after(second)
-	local count = #sent
-	Drawer.after(roster3)
-	check("losing a pane in one roster does not clear another roster's pending move", #sent == count, tostring(#sent - count) .. " extra moves")
-
-	local focused = 0
-	hooks_seen.perform = function(_, act)
-		assert(act == "answer-go")
-		FormAnswers.apply(moved, { go = true })
-		FormAnswers.show(moved, form_agent)
-	end
-	hooks_seen.answer_form_field = function(r, a, field)
-		r.ui.editing = a.pane
-		r.ui.answer_input = { pane = a.pane, question = a.dialog.question, key = "f" .. field }
-	end
-	hooks_seen.open_field = function() focused += 1 end
-	Drawer.wire(hooks_seen)
-	Drawer.act(roster3, "drawer-next", tostring(FORM))
-	Drawer.after(roster3)
-	check("Next enters the text field but waits for omp's tab before focusing", roster3.ui.editing == FORM and focused == 0)
-	local tabs = find(paths(moved.truth.tree, FORM), function(node) return node.k == "tabs" end)
-	assert(tabs ~= nil)
-	tabs.node.p.active = tabs.node.p.items[3].id
-	FormAnswers.show(moved, form_agent)
-	Drawer.after(roster3)
-	Drawer.after(roster3)
-	check("the text field takes focus once when its tab arrives", focused == 1)
-end
-
--- The plans the drawer adds: omp's tab by its place, and omp's Cancel.
-do
-	local now = read(FORM)
-	local events = Ask.plan(now, { question = published.question, step = "question", tab_to = 2 })
-	check("tab_to selects omp's tab 2", events ~= nil and #events == 1 and events[1].ev == "select" and events[1].id == now.tabs_id and events[1].item == now.tab_ids[2])
-	if events ~= nil then
-		fixture.verbs.event(FORM, events[1])
-	end
-	check("the pane then draws tab 2", read(FORM).active == 2, tostring(read(FORM).active))
-	local refused = Ask.plan(read(FORM), { question = published.question, step = "question", tab_to = 9 })
-	check("a tab the drawer lacks is refused", refused == nil)
 	local after = read(FORM)
 	local cancel = Ask.plan(after, { question = Ask.dialog(after).question, step = "question", cancel = true })
 	check("Cancel plans omp's own cancel", cancel ~= nil and #cancel == 1 and cancel[1].act == "cancel", if cancel ~= nil then tostring(cancel[1].act) else "refused")
@@ -628,8 +394,15 @@ do
 			end
 		end
 		local tbl, pre, bullets = by_role["omp.ask.table"], by_role["omp.ask.pre"], by_role["omp.ask.bullets"]
+		-- The table wraps its cells as a reply's table does: every column
+		-- stays (Tern's `table` node hid the ones too wide for a phone).
+		local grid = tbl ~= nil and tbl.c ~= nil and tbl.c[1] or nil
+		local thead = grid ~= nil and grid.c[1] or nil
+		local tbody = grid ~= nil and grid.c[2] or nil
 		check("card: a fieldset's table draws with its header and rows",
-			tbl ~= nil and tbl.k == "table" and tbl.p.cols[2].head[1].t == "Time" and #tbl.p.rows == 1 and tbl.p.rows[1].cells.c0[1].t == "Lint")
+			tbl ~= nil and tbl.k == "el" and tbl.p.class == "ar-mk-tbl" and grid.p.tag == "table"
+				and thead.c[1].c[2].p.tag == "th" and thead.c[1].c[2].p.text == "Time"
+				and #tbody.c == 1 and tbody.c[1].c[1].p.tag == "td" and tbody.c[1].c[1].p.text == "Lint")
 		check("card: its code and its list draw as omp's", pre ~= nil and pre.k == "code" and pre.p.text == "make check" and bullets ~= nil and #bullets.c == 2)
 		local alt = false
 		for _, entry in (if drawn_rich ~= nil then paths(drawn_rich, CARD) else {}) do

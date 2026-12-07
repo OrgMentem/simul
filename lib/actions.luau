@@ -45,18 +45,34 @@ local DOCK_READ = simul.DOCK_READ
 -- `delivery_error`), or from fixture.verbs in the fixture. A call that raises
 -- returns false and the error.
 export type Verbs = {
-	ask: (cx: any, pane: number, text: string, literal: boolean?) -> (boolean, string?),
+	-- `rewound`: the prompt a rewind gave back to omp's composer that the
+	-- text stands for (lib/rewound.luau `Rewound.key`), which then does not
+	-- come back after it. `resend`: the text is a resend's edit
+	-- (lib/resend.luau), which goes only while omp holds that rewind.
+	ask: (cx: any, pane: number, text: string, literal: boolean?, rewound: string?, resend: boolean?) -> (boolean, string?),
 	-- omp's own paths for text while it works, through its composer (whatever
 	-- is typed there stays): `steer` is its ⏎, which omp takes at its next
 	-- step; `follow_up` its ⌃Q, which waits in omp's queue until the turn
 	-- ends. Never `ask` a working agent: Tern 0.9.10 then holds a pending
 	-- prompt for it that refuses every later `ask` (probed 2026-11-04).
-	steer: (cx: any, pane: number, text: string) -> (boolean, string?),
-	follow_up: (cx: any, pane: number, text: string) -> (boolean, string?),
+	steer: (cx: any, pane: number, text: string, rewound: string?) -> (boolean, string?),
+	follow_up: (cx: any, pane: number, text: string, rewound: string?) -> (boolean, string?),
 	-- omp's Edit on its queue (`queue.edit`, its ⌥↑), which gives back its
 	-- newest queued message, only when that message is `text`; the composer
 	-- then gets back what was typed there, so the text leaves omp altogether.
 	recall: (cx: any, pane: number, text: string) -> (boolean, string?),
+	-- omp's Edit & resend on its newest user message, when that message is
+	-- `text` as the card shows it (a cut one ends in "…"): omp moves to a new
+	-- session that ends before the message and puts it in its composer.
+	edit_turn: (cx: any, pane: number, text: string) -> (boolean, string?),
+	-- Text from the new-agent form for a session it resumed: put after
+	-- whatever omp's composer holds, unsent. False while the pane shows no
+	-- omp composer yet (omp is still starting), or when the edit failed.
+	fill: (cx: any, pane: number, text: string) -> (boolean, string?),
+	-- omp's `/resume` of the session a rewind left, while omp's composer
+	-- still holds the message it gave back (`rewound`, its Rewound.key): omp
+	-- opens that session again, and the message leaves its composer.
+	undo_rewind: (cx: any, pane: number, rewound: string?, resend: boolean?) -> (boolean, string?),
 	transcript: (cx: any, pane: number, last: number) -> { { role: string, text: string } }?,
 	interrupt: (cx: any, pane: number) -> (boolean, string?),
 	stop: (cx: any, pane: number) -> (boolean, string?),
@@ -90,8 +106,8 @@ export type Verbs = {
 	-- followed, must be one the sandbox may make) and returns at once; `done`
 	-- gets the outcome as `init_repo`'s does. False and why when it did not start.
 	guard_folder: ((cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?))?,
-	-- Optional: the session you are in now, which a start from it keeps its
-	-- agent in while a process runs.
+	-- Optional: the session you are in now, which a temp start from it keeps
+	-- its agent in while the folder's process runs.
 	current_session: ((cx: any) -> number?)?,
 	-- Starts `git init` in `cwd` and returns at once; `done` gets its outcome
 	-- (and the callback's fresh `cx`) when it ends. False and why when it did
@@ -118,6 +134,10 @@ export type Verbs = {
 	-- this window. Desktop windows only (the window half runs there).
 	files: (cx: any, pane: number) -> (boolean, string?),
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
+	-- Optional: moves a pane just opened for `cwd` into its project's session
+	-- (lib/project_session.luau), made when none is named like the project,
+	-- without a switch of the view. False and why when nothing moved.
+	to_project: ((cx: any, pane: number, cwd: string) -> (boolean, string?))?,
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- A background agent, in a session of the closed window `window`, which no
 	-- window call reaches: `bring` closes its pane there through the Tern CLI,
@@ -154,17 +174,19 @@ export type Ctx = {
 	agents: { any }, -- this poll's simul.Agent rows (after the crew placement, lib/links.luau)
 	-- The agents in the sessions of closed windows, as this window last read them.
 	background: { C.Background }?,
-	project_sessions: { [string]: number }?, -- cwd -> the session holding most of its agents
 	home: string?, -- the home folder: a typed `~/…` directory is under it
 	verbs: Verbs,
 	-- The window's own 0.13 verbs, which the matching acts call:
-	dismiss: (cx: any, pane: number, mode: string?, alert: string?) -> (),
+	dismiss: (cx: any, pane: number, mode: string?, alert: string?, group: { id: string, panes: { number } }?) -> (),
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
-	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }) -> (),
+	restart: (cx: any, targets: { { pane: number, identity: C.Identity } }, reason: "feed"?) -> (),
 	unpark: (cx: any, pane: number) -> boolean,
 	settings: (cx: any, name: string, value: any) -> (),
 	-- One error toast (text, then the cause as the sub line); optional.
 	toast: ((cx: any, text: string, sub: string?) -> ())?,
+	-- Puts text on the clipboard (`cx:copy`): a resumed session's message
+	-- that omp never took goes back to you there (optional).
+	copy: ((cx: any, text: string) -> ())?,
 	-- Handles this roster's records now (a `git init` ended): optional.
 	wake: ((cx: any) -> ())?,
 	-- An answer's events went to the dialog in this pane: the window reads
@@ -242,6 +264,11 @@ local forms: { [string]: FormProgress } = {}
 -- The first message of each agent this half started (by pane), and when it
 -- went, while omp may still refuse it (`watch_starts`).
 local starts: { [number]: { text: string, at: number } } = {}
+-- The text each resumed session's composer gets (by pane), and when its
+-- resume went, while omp starts (`watch_starts`).
+local fills: { [number]: { text: string, at: number } } = {}
+-- Whether `fills` changed since `Actions.fills_saved` last kept it.
+local fills_dirty = false
 
 -- How long an answer's text waits for omp to open its field, in seconds
 -- (whole seconds of `ctx.now`: 3 to 4 s).
@@ -255,7 +282,8 @@ Actions.START_WATCH_S = 120
 
 -- Forgets everything, as a reload does.
 function Actions.reset()
-	asked, dispatched, pending_text, held_text, memo, making, waits, forms, starts = {}, {}, {}, {}, {}, {}, {}, {}, {}
+	asked, dispatched, pending_text, held_text, memo, making, waits, forms, starts, fills = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+	fills_dirty = false
 end
 
 -- Fingerprints -----------------------------------------------------------------
@@ -440,6 +468,8 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		state = d.state,
 		mode = d.mode,
 		literal = d.literal,
+		rewound = d.rewound,
+		resend = d.resend,
 		command = d.command,
 	}
 end
@@ -655,6 +685,8 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		state = "sending",
 		mode = mode,
 		literal = if literal then true else nil,
+		rewound = if payload ~= nil and type(payload.rewound) == "string" then payload.rewound else nil,
+		resend = if payload ~= nil and payload.resend == true and type(payload.rewound) == "string" then true else nil,
 	}
 	pending_text[draft] = text
 	dispatched[draft] = true
@@ -708,8 +740,11 @@ local function start_failed(ctx: Ctx, why: string): C.Ack
 end
 
 -- omp opens in the folder, gets the first message through `ask`, and its tab
--- moves to the project's session.
-local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: any, origin: number?): C.Ack
+-- moves to the project's session (`to_project`). A temp agent's folder
+-- belongs to no project: `temp` holds the session its start came from (nil
+-- when unknown), where its tab goes back to when you switched away while the
+-- folder was made.
+local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: any, temp: { session: number? }?): C.Ack
 	local pane, err = ctx.verbs.open(cx, cwd, nil, options)
 	if pane == nil then
 		return start_failed(ctx, err or "the agent did not open")
@@ -722,14 +757,12 @@ local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: a
 	-- omp may refuse it yet (no key for its model, a login that expired):
 	-- `watch_starts` says so.
 	starts[pane] = { text = prompt, at = ctx.now }
-	local session = if ctx.project_sessions ~= nil then ctx.project_sessions[cwd] else nil
-	if session == nil and origin ~= nil and ctx.verbs.current_session ~= nil and ctx.verbs.current_session(cx) ~= origin then
-		-- A new folder has no project session: the tab opened in the session
-		-- you are in now, and goes back to the one the start came from.
-		session = origin
-	end
-	if session ~= nil then
-		ctx.verbs.move_to_new_tab(cx, pane, session)
+	if temp ~= nil then
+		if temp.session ~= nil and ctx.verbs.current_session ~= nil and ctx.verbs.current_session(cx) ~= temp.session then
+			ctx.verbs.move_to_new_tab(cx, pane, temp.session)
+		end
+	elseif ctx.verbs.to_project ~= nil then
+		ctx.verbs.to_project(cx, pane, cwd)
 	end
 	return make_ack(ctx, "done", tostring(pane))
 end
@@ -760,7 +793,7 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 		if ended == "start" then
 			return process(ctx.verbs.make_temp, wait.temp, "temp", "the temp folder was not started")
 		end
-		return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, wait.session)
+		return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, { session = wait.session })
 	end
 	if ended == "start" and ctx.verbs.guard_folder ~= nil then
 		return process(ctx.verbs.guard_folder :: any, wait.cwd, "guard", "the folder check did not start")
@@ -774,7 +807,7 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 			return process(ctx.verbs.init_repo, wait.cwd, "git", "git init did not start")
 		end
 	end
-	return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, wait.session)
+	return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, nil)
 end
 
 -- A new agent in a directory with its first message: the new-agent sheet, or
@@ -785,8 +818,9 @@ end
 -- (probed in a 0.9.9 sandbox on 2026-11-01: `ask` right after the tab opened,
 -- and omp answered the message). `cx.agents:start` would also take the
 -- prompt, but it shows the new tab, and the roster would leave the view. The
--- tab then moves to the project's own session (the one with most of its
--- agents), without a switch of the view; a failed move leaves a started
+-- tab then moves to the project's own session (the session named like the
+-- project, made when none is: lib/project_session.luau), without a switch of
+-- the view; a failed move leaves a started
 -- agent, which is still a success. A refused message closes the new pane, so
 -- no agent runs without it. A failure is an ack that gives the message back
 -- to the form, which says why (`start_failed`).
@@ -817,7 +851,7 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if make ~= nil then
 		local wait: Making = {
 			owner = ctx.roster_pane, cwd = cwd, prompt = prompt, options = options, git = temp == nil and (make :: any).git == true, temp = temp, stage = "start", result = nil,
-			session = if ctx.verbs.current_session ~= nil then ctx.verbs.current_session(cx) else nil,
+			session = if temp ~= nil and ctx.verbs.current_session ~= nil then ctx.verbs.current_session(cx) else nil,
 		}
 		making[record.id] = wait
 		local ack = proceed(cx, ctx, record.id, wait)
@@ -829,11 +863,22 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return launch(cx, ctx, cwd, prompt, options, nil)
 end
 
+-- A resumed session's message that cannot reach omp: on the clipboard, whole,
+-- and the toast's words that say so ("" with no message or no clipboard).
+local function give_back(cx: any, ctx: Ctx, text: string?): string
+	if text == nil or ctx.copy == nil then return "" end
+	ctx.copy(cx, text)
+	return ". Your message is on the clipboard."
+end
+
 -- A past session of a project card (its last line, or an older one): omp
 -- resumes it in a new tab (`open` with the file), which moves to the project's
 -- session as the plus's agent does, without a switch of the view. The block
 -- names a file it listed: an absolute path to a `.jsonl` file on one line.
 -- A failure is one error toast from here and an ack that gives the line back.
+-- `payload.text` (the new-agent form's message, when you chose a past session
+-- there): it goes into omp's composer unsent once omp shows it (`watch_starts`);
+-- a resume that fails puts it on the clipboard (`give_back`).
 local function act_resume(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local cwd = if payload ~= nil then payload.cwd else nil
@@ -848,16 +893,20 @@ local function act_resume(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	then
 		return make_ack(ctx, "failed", "needs a directory and a session file")
 	end
+	local text = if payload ~= nil and type(payload.text) == "string" and trim(payload.text) ~= "" then payload.text else nil
 	local pane, err = ctx.verbs.open(cx, cwd, file)
 	if pane == nil then
 		if ctx.toast ~= nil then
-			ctx.toast(cx, "Simul could not resume a session", err or "could not start")
+			ctx.toast(cx, "Simul could not resume a session", (err or "could not start") .. give_back(cx, ctx, text))
 		end
 		return make_ack(ctx, "failed", err or "could not start")
 	end
-	local session = if ctx.project_sessions ~= nil then ctx.project_sessions[cwd] else nil
-	if session ~= nil then
-		ctx.verbs.move_to_new_tab(cx, pane, session)
+	if ctx.verbs.to_project ~= nil then
+		ctx.verbs.to_project(cx, pane, cwd)
+	end
+	if text ~= nil then
+		fills[pane] = { text = text, at = ctx.now }
+		fills_dirty = true
 	end
 	return make_ack(ctx, "done", tostring(pane))
 end
@@ -1065,20 +1114,13 @@ end
 -- fresh read of the dialog shows the question the card showed. Its events go
 -- in order; the first that fails stops the rest.
 --
--- The text of a note or an answer of your own sent before omp's field opened
--- (`payload.text`) may come before omp drew that field: while its plan fails
--- it waits (nil: no ack yet, and the pane's later records wait behind it) and
--- `ctx.waiting` reads the pane again soon; after WAIT_S it is refused with the
--- plan's reason.
+-- A note's text (`payload.text`) can arrive before omp draws the note
+-- editor. Until it opens, no ack goes and later records for the pane wait.
+-- `ctx.waiting` reads the pane again soon; after WAIT_S the plan refuses it.
 -- The events go to the surface the dialog was read from (`read.sf`, Ask.stamp).
 local function send_events(cx: any, ctx: Ctx, pane: number, events: { Ask.Event }, read: Ask.Read?): (boolean, string?)
 	for _, ev in Ask.stamp(events, if read ~= nil then read.sf else nil) do
-		local sent, err
-		if ev.ev == "keys" then
-			sent, err = ctx.verbs.keys(cx, pane, ev.text)
-		else
-			sent, err = ctx.verbs.event(cx, pane, ev)
-		end
+		local sent, err = ctx.verbs.event(cx, pane, ev)
 		if not sent then
 			return false, err
 		end
@@ -1157,7 +1199,7 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		end
 		local open = open_form_field(read)
 		local focus: FormFocus? = if open ~= nil then { original = open, expected = open } else nil
-		local started: FormProgress = { done = {}, submitted = false, at = ctx.now, pane = pane, ask = ask, sf = read.sf, focus = focus }
+		local started: FormProgress = { submitted = false, at = ctx.now, pane = pane, ask = ask, sf = read.sf, focus = focus }
 		progress = started
 		forms[record.id] = started
 	else
@@ -1301,7 +1343,7 @@ local function act_restart(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return make_ack(ctx, "refused", "the agents changed")
 	end
 	local ack = call(ctx, function()
-		ctx.restart(cx, ready)
+		ctx.restart(cx, ready, if record.payload ~= nil and record.payload.reason == "feed" then "feed" else nil)
 	end)
 	if ack.status == "done" and #ready < #targets then
 		ack.detail = string.format("skipped %d", #targets - #ready)
@@ -1322,6 +1364,60 @@ local function act_recall(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return make_ack(ctx, "refused", "the agent changed")
 	end
 	local worked, err = ctx.verbs.recall(cx, record.pane, text)
+	return verb_ack(ctx, worked, err)
+end
+
+-- omp's Edit & resend on the open card's prompt (payload.text, as the card
+-- shows it): only the agent the block saw, an omp at its prompt or working
+-- (omp stops the turn first, as its own pen does).
+local function act_edit_turn(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local text = if record.payload ~= nil then record.payload.text else nil
+	local identity = record.identity
+	if type(text) ~= "string" or trim(text) == "" or record.pane == nil or identity == nil then
+		return make_ack(ctx, "failed", "no message named")
+	end
+	local agent = Model.by_pane(ctx.agents, record.pane)
+	local program = if agent ~= nil then agent.program else nil
+	if type(program) == "string" and program ~= "omp" then
+		return make_ack(ctx, "refused", "only omp can rewind")
+	end
+	local ok, reason = Actions.identity_ok(agent, identity)
+	if not ok then
+		return make_ack(ctx, "refused", reason)
+	end
+	local fresh, why = fresh_ok(cx, ctx, record.pane, identity, true, true)
+	if not fresh then
+		return make_ack(ctx, "refused", why)
+	end
+	local worked, err = ctx.verbs.edit_turn(cx, record.pane, text)
+	return verb_ack(ctx, worked, err)
+end
+
+-- Undo on the card's mark of a rewind made in omp's pane (payload.rewound,
+-- the Rewound.key of the message it gave back), or on a card resend's
+-- "edited" mark (payload.resend): only the agent the block saw, an omp at
+-- its prompt.
+local function act_undo_rewind(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local key = if record.payload ~= nil then record.payload.rewound else nil
+	local resend = record.payload ~= nil and record.payload.resend == true
+	local identity = record.identity
+	if (not resend and (type(key) ~= "string" or key == "")) or record.pane == nil or identity == nil then
+		return make_ack(ctx, "failed", "no rewind named")
+	end
+	local agent = Model.by_pane(ctx.agents, record.pane)
+	local program = if agent ~= nil then agent.program else nil
+	if type(program) == "string" and program ~= "omp" then
+		return make_ack(ctx, "refused", "only omp can undo a rewind")
+	end
+	local ok, reason = Actions.identity_ok(agent, identity)
+	if not ok then
+		return make_ack(ctx, "refused", reason)
+	end
+	local fresh, why = fresh_ok(cx, ctx, record.pane, identity, true, not resend)
+	if not fresh then
+		return make_ack(ctx, "refused", why)
+	end
+	local worked, err = ctx.verbs.undo_rewind(cx, record.pane, if resend then nil else key, resend)
 	return verb_ack(ctx, worked, err)
 end
 
@@ -1360,6 +1456,10 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return act_recall(cx, record, ctx)
 	elseif kind == "model-cycle" then
 		return act_model_cycle(cx, record, ctx)
+	elseif kind == "edit-turn" then
+		return act_edit_turn(cx, record, ctx)
+	elseif kind == "undo-rewind" then
+		return act_undo_rewind(cx, record, ctx)
 	elseif kind == "text" then
 		return act_text(cx, record, ctx)
 	elseif kind == "start" then
@@ -1410,11 +1510,26 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		return make_ack(ctx, "failed", "no pane named")
 	elseif kind == "dismiss" then
 		-- payload.mode: nil (dismiss), "snooze" or "wake" (0.79.0), "alert" with
-		-- payload.alert, a snoozed card's own wake time (0.83.0).
-		local mode = if payload ~= nil and (payload.mode == "snooze" or payload.mode == "wake" or payload.mode == "alert") then payload.mode else nil
-		local alert = if (mode == "alert" or mode == "snooze") and payload ~= nil and type(payload.alert) == "string" and C.read_choice("snooze_alert", payload.alert) == payload.alert then payload.alert else nil
+		-- payload.alert, a snoozed card's own wake time (0.83.0), "crew-snooze"
+		-- (0.352.0): a snooze of one of a crew's members (lib/snooze.luau), with
+		-- its group (0.353.0): payload.group, its id, and payload.panes, the
+		-- members it snoozes.
+		local mode = if payload ~= nil and (payload.mode == "snooze" or payload.mode == "wake" or payload.mode == "alert" or payload.mode == "crew-snooze") then payload.mode else nil
+		local alert = if (mode == "alert" or mode == "snooze" or mode == "crew-snooze") and payload ~= nil and type(payload.alert) == "string" and C.read_choice("snooze_alert", payload.alert) == payload.alert then payload.alert else nil
+		local group: { id: string, panes: { number } }? = nil
+		if mode == "crew-snooze" and payload ~= nil and type(payload.group) == "string" and #payload.group <= 64 and type(payload.panes) == "table" then
+			local panes: { number } = {}
+			for _, member in payload.panes do
+				if type(member) == "number" and #panes < 32 then table.insert(panes, member) end
+			end
+			group = { id = payload.group, panes = panes }
+		elseif mode == "wake" and payload ~= nil and type(payload.group) == "string" and #payload.group <= 64 then
+			-- A wake names the snooze group it wakes ("" for none), so a late
+			-- one leaves a newer snooze alone.
+			group = { id = payload.group, panes = {} }
+		end
 		return call(ctx, function()
-			ctx.dismiss(cx, pane :: number, mode, alert)
+			ctx.dismiss(cx, pane :: number, mode, alert, group)
 		end)
 	elseif kind == "unpark" then
 		return call(ctx, function()
@@ -1591,17 +1706,17 @@ end
 -- A slash command or code goes through omp's composer as typed there, idle
 -- or working (Tern's `ask` would send a command as a prompt, and hold code
 -- as a pending prompt that refuses every later `ask`).
-local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?, literal: boolean?): (boolean, string?)
+local function deliver(cx: any, ctx: Ctx, pane: number, text: string, mode: C.Mode?, literal: boolean?, rewound: string?, resend: boolean?): (boolean, string?)
 	if literal then
 		return ctx.verbs.ask(cx, pane, text, true)
 	elseif omp_runs(ctx, pane, text, mode) then
-		return ctx.verbs.steer(cx, pane, text)
+		return ctx.verbs.steer(cx, pane, text, rewound)
 	elseif mode == "follow_up" then
-		return ctx.verbs.follow_up(cx, pane, text)
+		return ctx.verbs.follow_up(cx, pane, text, rewound)
 	elseif mode == "steer" then
-		return ctx.verbs.steer(cx, pane, text)
+		return ctx.verbs.steer(cx, pane, text, rewound)
 	end
-	return ctx.verbs.ask(cx, pane, text)
+	return ctx.verbs.ask(cx, pane, text, nil, rewound, resend)
 end
 
 -- Whether omp runs a text at once: a slash command or code (Contracts.is_command).
@@ -1780,7 +1895,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 					}
 				end
 				-- An agent that stopped working takes a plain prompt.
-				local ok, err = deliver(cx, ctx, d.pane, alias or text, how, d.literal)
+				local ok, err = deliver(cx, ctx, d.pane, alias or text, how, d.literal, d.rewound, d.resend)
 				if ok and side then
 					d.deadline = ctx.now + Commands.wait_s("btw")
 					state, detail = side_step(cx, ctx, d)
@@ -1939,9 +2054,37 @@ function Actions.bounced(dock: any, text: string): boolean
 	return true
 end
 
--- Whether a new agent's first message is still watched (`watch_starts`).
+-- Whether a new agent's first message, or a resumed session's text, is
+-- still watched (`watch_starts`).
 function Actions.watching(): boolean
-	return next(starts) ~= nil
+	return next(starts) ~= nil or next(fills) ~= nil
+end
+
+-- The resumed sessions' messages to keep for the next load when they changed
+-- since the last `fills_kept`, as `{ [pane as text]: { text, at } }`; nil
+-- when unchanged. The caller calls `fills_kept` once it wrote them, so a
+-- failed write is tried again.
+function Actions.fills_saved(): { [string]: { text: string, at: number } }?
+	if not fills_dirty then return nil end
+	local out: { [string]: { text: string, at: number } } = {}
+	for pane, fill in fills do out[tostring(pane)] = fill end
+	return out
+end
+
+function Actions.fills_kept()
+	fills_dirty = false
+end
+
+-- Takes back what `fills_saved` kept, after a reload: each message waits for
+-- its omp again (or runs out from its first wait). Bad entries are dropped.
+function Actions.restore_fills(saved: any)
+	if type(saved) ~= "table" then return end
+	for key, fill in saved do
+		local pane = tonumber(key)
+		if pane ~= nil and fills[pane] == nil and type(fill) == "table" and type(fill.text) == "string" and type(fill.at) == "number" then
+			fills[pane] = { text = fill.text, at = fill.at }
+		end
+	end
 end
 
 -- Looks at each new agent's first message, after BOUNCE_S and for
@@ -1955,6 +2098,32 @@ end
 -- groq." as an error row and put the text back in its composer (2026-11-16);
 -- an expired login gave the user the same words.
 function Actions.watch_starts(cx: any, ctx: Ctx)
+	-- A resumed session's text goes in once omp shows its composer; after
+	-- START_WATCH_S it goes on the clipboard, whole, and a toast says so.
+	-- Messages that run out in one look go there together, oldest first, so
+	-- no copy replaces another.
+	local lost: { { text: string, at: number } } = {}
+	for pane, fill in fills do
+		if ctx.verbs.fill(cx, pane, fill.text) then
+			fills[pane] = nil
+			fills_dirty = true
+		elseif ctx.now - fill.at > Actions.START_WATCH_S then
+			fills[pane] = nil
+			fills_dirty = true
+			table.insert(lost, fill)
+		end
+	end
+	if #lost > 0 then
+		table.sort(lost, function(a: { text: string, at: number }, b: { text: string, at: number }): boolean return a.at < b.at end)
+		local texts: { string } = {}
+		for _, fill in lost do table.insert(texts, fill.text) end
+		local joined = table.concat(texts, "\n\n")
+		local said = give_back(cx, ctx, joined)
+		if ctx.toast ~= nil then
+			ctx.toast(cx, if #lost == 1 then "Your message did not reach the resumed session" else "Your messages did not reach the resumed sessions",
+				if said ~= "" then "omp showed no message field" .. (if #lost == 1 then said else ". Your messages are on the clipboard.") else simul.clip(joined, 300))
+		end
+	end
 	for pane, start in starts do
 		local age = ctx.now - start.at
 		if age > Actions.START_WATCH_S then

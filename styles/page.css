@@ -2,15 +2,23 @@
    (3:2, capped), one at 900 px or less; its marks take projects.css's tile
    colours. */
 .ar-pg{position:relative;display:flex;flex-direction:column;flex:1 1 0;min-height:0;min-width:0;padding:0 2px}
-.ar-pg-head{position:relative;display:flex;align-items:center;gap:10px;flex:none;height:60px;box-sizing:border-box;padding:8px 4px}
-.ar-pg-head.is-editing{z-index:2;pointer-events:none}
-.ar-pg-head.is-editing>:not(.ar-pg-fill){pointer-events:auto}
-.ar-pg-mark{display:flex;align-items:center;gap:3px;flex:none;height:40px}
-.ar-pg-mark>.sf-icon{color:var(--t3)}
+.ar-pg-head {
+	position:relative;display:flex;align-items:center;gap:10px;flex:none;height:60px;box-sizing:border-box;padding:8px 4px;
+	&.is-editing {
+		z-index:2;pointer-events:none;
+		& > :not(.ar-pg-fill) {pointer-events:auto}
+	}
+}
+.ar-pg-mark {
+	display:flex;align-items:center;gap:3px;flex:none;height:40px;
+	& > .sf-icon {color:var(--t3)}
+}
 .ar-pg-back{flex:none}
 .ar-pg-mark .ar-ptile,.ar-pg-mark .sf-image,.ar-pg-mark .sf-img-frame,.ar-pg-tile .ar-ptile{width:30px;height:30px;border-radius:8px;font:600 15px var(--sans)}
-.ar-pg-title{display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;max-width:100%}
-.ar-pg-title .ar-pg-title-field{flex:1 1 180px;width:180px;min-width:0}
+.ar-pg-title {
+	display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;max-width:100%;
+	& .ar-pg-title-field {flex:1 1 180px;width:180px;min-width:0}
+}
 .ar-pg-title-field:not(.is-active){display:flex;flex-direction:row;align-items:center;gap:6px}
 [data-surface^='plugin.simul.'] .ar-pg-title-field .ar-set-preview{align-self:center;width:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;border:0;background:none;font:600 16px var(--sans);color:var(--t1)}
 .ar-pg-title-field>.sf-icon{flex:none;color:var(--t3)}
@@ -22,18 +30,25 @@
 .ar-pg-path .sf-ed-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .ar-pg-head.is-saving :is(.ar-pg-title-field,.ar-pg-appearance)>*{pointer-events:none}
 .ar-pg-title-save .ar-wait{color:inherit}
-.ar-pg-fill{flex:1 1 auto}
+.ar-pg-fill{flex:auto}
 /* The scroller fades into the bar at its foot, like the lanes and the projects view. */
-.ar-pg-scroll{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow-y:auto;padding:14px 14px 28px 4px;-webkit-mask-image:var(--ar-scroll-fade);mask-image:var(--ar-scroll-fade);scroll-padding-bottom:24px}
+.ar-pg-scroll{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow-y:auto;padding:14px 14px 28px 4px;mask-image:var(--_o);scroll-padding-bottom:24px}
 .ar-pg-cols{display:flex;gap:14px;align-items:flex-start;width:100%;max-width:1360px}
 .ar-pg-main,.ar-pg-side{display:flex;flex-direction:column;gap:14px;min-width:0}
 .ar-pg-main{flex:3 1 0}
 .ar-pg-side{flex:2 1 0}
 .ar-pg-card{padding:10px 14px 12px;border-radius:10px;background:var(--l1)}
 .ar-pg-bh{display:flex;align-items:center;gap:8px;min-height:28px}
-.ar-pg-bt{flex:1 1 auto;font:600 12.5px var(--sans);color:var(--t2)}
+.ar-pg-bt{flex:auto;font:600 12.5px var(--sans);color:var(--t2)}
 .ar-pg-br{display:flex;gap:6px;flex:none}
-.ar-pg-m,.ar-pg-sh,.ar-pg-cw{font-size:11.5px;color:var(--t3)}
+/* Muted captions on cards, layers and the project page. */
+:is(.ar-req-h, .ar-lquiet, .ar-litem-s, .ar-llegend, .ar-lsphere-w, .ar-pg-m, .ar-pg-sh, .ar-pg-cw, .ar-pg-pass, .ar-pg-bl) {
+	font-size: 12px;
+	color: var(--t3);
+}
+/* A setting's caption stays 11.5px: at 12px "A pinned project's card comes
+   first in the projects view" wraps on the phone (user, 2026-12-07). */
+.ar-pg-sh{font-size:11.5px}
 .ar-pg-m,.ar-pg-sub{display:block}
 .ar-pg-m{padding:3px 0}
 .ar-pg-fix,.ar-pg-pass,.ar-pg-set,.ar-pg-chg{display:flex;align-items:center;gap:6px 10px;padding:8px 0;border-top:1px solid var(--l2)}
@@ -42,46 +57,49 @@
 .ar-pg-x{flex:none;padding-top:3px;color:var(--t3)}
 .ar-pg-sb{display:flex;flex-direction:column;gap:2px;flex:1 1 220px;min-width:0}
 .ar-pg-ft{padding-top:2px;font-size:13px;color:var(--t1)}
-.ar-pg-pass{font-size:12.5px;color:var(--t3)}
-.ar-pg-pass .ar-pg-ft{padding:0}
+.ar-pg-pass .ar-pg-ft {padding:0}
 .ar-pg-fa,.ar-pg-sc{display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex:none;max-width:100%}
 .ar-pg-set .ar-pg-sc{flex-wrap:nowrap}
 .ar-pg-sn{font:500 13px var(--sans);color:var(--t1);overflow-wrap:anywhere}
 .ar-pg-big{display:flex;align-items:baseline;gap:8px;padding-bottom:6px}
 .ar-pg-bv{font:600 24px var(--sans);color:var(--t1)}
-.ar-pg-bl{font-size:11.5px;color:var(--t3)}
 .ar-pg-comp{display:flex;gap:2px;height:14px;border-radius:4px;overflow:hidden}
 .ar-pg-seg{height:100%;min-width:3px}
 .ar-pg-sub{margin-top:8px;font:600 12px var(--sans);color:var(--t2)}
 .ar-pg-chgs{display:flex;flex-direction:column}
 .ar-pg-chg{align-items:baseline;padding:7px 2px}
 .ar-pg-cw{flex:none;width:44px}
-.ar-pg-ct{flex:1 1 auto;min-width:0;font-size:12.5px;color:var(--t2)}
+.ar-pg-ct{flex:auto;min-width:0;font-size:12.5px;color:var(--t2)}
 .ar-pg-cd{flex:none;font:12px var(--mono);color:var(--t1)}
-.ar-pg-chip{display:inline-flex;align-items:center;flex:none;height:19px;padding:0 6px;border-radius:6px;background:var(--chip-bg);font-size:11px;color:var(--sf-c-accent)}
+.ar-pg-chip{color:var(--sf-c-accent)}
 /* The header sits at the foot (like every other screen); the palette rises from it, outside the page scroller. It takes the view menu's look (view-menu.css, whose popover rule also gives its fill, border and radius): its padding, its tab strip at the foot, the accent tint for what is chosen. One height for every kind (Icon's: its swatches and four rows of symbols), so the tabs never move. */
 .ar-pg-appearance{position:absolute;bottom:100%;left:4px;right:4px;max-width:340px;min-height:254px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:8px}
 .ar-pg-kinds,.ar-pg-colours,.ar-pg-sws,.ar-pg-logos,.ar-pg-grid{display:flex;align-items:center}
-.ar-pg-kinds{flex:none;gap:2px;height:40px;margin-top:auto;padding:2px;box-sizing:border-box;border-radius:var(--ar-ri);background:var(--well)}
+.ar-pg-kinds{flex:none;gap:2px;height:40px;margin-top:auto;padding:2px;box-sizing:border-box;border-radius:var(--_b);background:var(--well)}
 .ar-pg-grid,.ar-pg-tiles{flex-wrap:wrap}
 .ar-pg-tiles{flex:1;align-content:center}
-.ar-pg-kind,.ar-pg-sw,.ar-pg-symbol,.ar-pg-logo{display:flex;align-items:center;justify-content:center;border-radius:var(--ar-ri)}
+.ar-pg-kind,.ar-pg-sw,.ar-pg-symbol,.ar-pg-logo{display:flex;align-items:center;justify-content:center;border-radius:var(--_b)}
 .ar-pg .ar-pg-kind{flex:1 1 0;min-width:0;height:100%;padding:0 10px;border-radius:8px;color:var(--t2);font:500 13px/1 var(--sans)}
 .ar-pg-kind-in{display:flex;align-items:center;gap:7px}
 .ar-pg-sws{flex:1;min-width:0}
 .ar-pg-sw{flex:1 1 0;min-width:0;height:32px}
-.ar-pg-dot{width:16px;height:16px;border-radius:50%;background:color-mix(in srgb,var(--ar-tile) 32%,transparent)}
+.ar-pg-dot{width:16px;height:16px;border-radius:50%;background:color-mix(in srgb,var(--_g) 32%,transparent)}
 .ar-pg .ar-pg-tile{flex:0 0 25%;height:64px}
 .ar-pg-symbol,.ar-pg-logo{flex:0 0 16.666%;height:38px}
-.ar-pg .ar-pg-appearance :is(.ar-pg-kind,.ar-pg-sw,.ar-pg-symbol,.ar-pg-logo).is-on{background:var(--ar-sel);color:var(--t1)}
-.ar-pg .ar-pg-appearance button:not(.is-on):hover{background:var(--sf-shade)}
-.ar-pg .ar-pg-symbol .sf-icon{width:18px;height:18px}
-.ar-pg-logo .sf-image,.ar-pg-logo .sf-img-frame{width:26px;height:26px;border-radius:5px;pointer-events:none}
+.ar-pg {
+	& .ar-pg-appearance {
+		& button:not(.is-on):hover {background:var(--sf-shade)}
+	}
+	& .ar-pg-symbol .sf-icon {width:18px;height:18px}
+}
+.ar-pg-logo {
+	& .sf-image,& .sf-img-frame {width:26px;height:26px;border-radius:5px;pointer-events:none}
+}
 .ar-pg-error{padding:2px 4px;font:12px var(--sans);color:var(--sf-c-error)}
 .ar-pg-f .ar-set-preview{min-height:0}
 .ar-pg-f.ar-pref-field:not(.is-active) .sf-editor{inset:0}
-:is(.ar-pg-mark,.ar-pg-tile) .ar-ptile:not(.is-logo){background:color-mix(in srgb,var(--ar-tile) 32%,transparent)}
-.ar-pg-seg{background:var(--ar-tile)}
+:is(.ar-pg-mark,.ar-pg-tile) .ar-ptile:not(.is-logo){background:color-mix(in srgb,var(--_g) 32%,transparent)}
+.ar-pg-seg{background:var(--_g)}
 .ar-pg-g1{flex:1 1 0}.ar-pg-g2{flex:2 1 0}.ar-pg-g3{flex:3 1 0}.ar-pg-g4{flex:4 1 0}.ar-pg-g5{flex:5 1 0}.ar-pg-g6{flex:6 1 0}.ar-pg-g7{flex:7 1 0}.ar-pg-g8{flex:8 1 0}.ar-pg-g9{flex:9 1 0}.ar-pg-g10{flex:10 1 0}.ar-pg-g11{flex:11 1 0}.ar-pg-g12{flex:12 1 0}.ar-pg-g13{flex:13 1 0}.ar-pg-g14{flex:14 1 0}.ar-pg-g15{flex:15 1 0}.ar-pg-g16{flex:16 1 0}.ar-pg-g17{flex:17 1 0}.ar-pg-g18{flex:18 1 0}.ar-pg-g19{flex:19 1 0}.ar-pg-g20{flex:20 1 0}.ar-pg-g21{flex:21 1 0}.ar-pg-g22{flex:22 1 0}.ar-pg-g23{flex:23 1 0}.ar-pg-g24{flex:24 1 0}.ar-pg-g25{flex:25 1 0}.ar-pg-g26{flex:26 1 0}.ar-pg-g27{flex:27 1 0}.ar-pg-g28{flex:28 1 0}.ar-pg-g29{flex:29 1 0}.ar-pg-g30{flex:30 1 0}.ar-pg-g31{flex:31 1 0}.ar-pg-g32{flex:32 1 0}.ar-pg-g33{flex:33 1 0}.ar-pg-g34{flex:34 1 0}.ar-pg-g35{flex:35 1 0}.ar-pg-g36{flex:36 1 0}.ar-pg-g37{flex:37 1 0}.ar-pg-g38{flex:38 1 0}.ar-pg-g39{flex:39 1 0}.ar-pg-g40{flex:40 1 0}.ar-pg-g41{flex:41 1 0}.ar-pg-g42{flex:42 1 0}.ar-pg-g43{flex:43 1 0}.ar-pg-g44{flex:44 1 0}.ar-pg-g45{flex:45 1 0}.ar-pg-g46{flex:46 1 0}.ar-pg-g47{flex:47 1 0}.ar-pg-g48{flex:48 1 0}.ar-pg-g49{flex:49 1 0}.ar-pg-g50{flex:50 1 0}
 @media (max-width:900px){.ar-pg-cols{flex-direction:column;align-items:stretch}.ar-pg-main,.ar-pg-side{flex:none}}
 /* pane copy (tools/pane_css.py) */
@@ -89,26 +107,40 @@
 /* end pane copy */
 
 @media (max-height:500px){.ar-pg-head{padding:2px 4px 4px}.ar-pg{overflow-y:auto}.ar-pg-scroll{flex:none;overflow:visible}}
-.ar-pg-phone{display:none;align-items:flex-start;gap:8px;margin:2px 0 6px;padding:8px 10px;border-radius:8px;background:rgb(from var(--accent) r g b / 12%);font-size:12px;color:var(--t2)}.ar-pg-phone .sf-icon{flex:none;color:var(--accent)}
-@media (max-width:520px){.ar-pg-phone{display:flex}.ar-pg-fa{margin-left:26px}.ar-pg-card{padding:8px 10px 10px}.ar-pg-scroll{padding:10px 4px 24px 2px}}
-@media(max-width:520px){
-	.ar-pg-head{gap:4px}
-	.ar-pg-head.is-editing .ar-pg-title{flex:1}
-	.ar-pg-head.is-editing .ar-pg-fill{display:none}
+.ar-pg-phone {
+	display:none;align-items:flex-start;gap:8px;margin:2px 0 6px;padding:8px 10px;border-radius:8px;background:rgb(from var(--accent) r g b / 12%);font-size:12px;color:var(--t2);
+	& .sf-icon {flex:none;color:var(--accent)}
+}
+@media (max-width:520px) {
+	.ar-pg-phone{display:flex}
+	.ar-pg-fa{margin-left:26px}
+	.ar-pg-card{padding:8px 10px 10px}
+	.ar-pg-scroll{padding:10px 4px 24px 2px}
+	.ar-pg-head {
+		gap:4px;
+		&.is-editing {
+			& .ar-pg-title {flex:1}
+			& .ar-pg-fill {display:none}
+		}
+	}
 	.ar-pg-title-field{min-height:40px}
 	.ar-pg .ar-pg-head .ar-pg-title button{width:40px;height:40px}
 	.ar-pg-appearance{max-width:none;min-height:302px;padding:10px}
 	.ar-pg-symbol,.ar-pg-logo,.ar-pg-sw{height:44px}
 	.ar-pg-kinds{height:48px}
-	.ar-pg .ar-pg-kind{font-size:14px}
-	.ar-pg .ar-pg-tile{height:75px}
+	.ar-pg {
+		& .ar-pg-kind {font-size:14px}
+		& .ar-pg-tile {height:75px}
+	}
 	.ar-pg-tile .ar-ptile{width:36px;height:36px;border-radius:10px;font-size:17px}
 }
 @media(max-height:500px){
 	/* The page scrolls as one block here (no scroller to mask): the bar sticks to its foot, blurred, under an edge that fades the page out above it. Tern draws no masked backdrop blur, so the edge fades a tint. */
-	.ar-pg-head{height:48px;position:sticky;bottom:0;z-index:2;background:rgb(from var(--page) r g b / 72%);backdrop-filter:blur(12px)}
-	.ar-pg-head::before{content:'';position:absolute;left:0;right:0;bottom:100%;height:24px;background:linear-gradient(180deg,transparent,rgb(from var(--page) r g b / 72%));pointer-events:none}
-	.ar-pg-scroll{mask-image:none;-webkit-mask-image:none}
+	.ar-pg-head {
+		height:48px;position:sticky;bottom:0;z-index:2;background:rgb(from var(--page) r g b / 72%);backdrop-filter:blur(12px);
+		&::before {content:'';position:absolute;left:0;right:0;bottom:100%;height:24px;background:linear-gradient(180deg,transparent,rgb(from var(--page) r g b / 72%));pointer-events:none}
+	}
+	.ar-pg-scroll{mask-image:none}
 	.ar-pg-appearance{min-height:min(254px,calc(100vh - 150px));max-height:calc(100vh - 150px);overflow-y:auto}
 	.ar-pg-kinds{position:sticky;bottom:0;z-index:1}
 }

@@ -1,17 +1,20 @@
 # Install
 
-Install Simul in Tern, then open it from the palette.
-Check the [Tern requirements](reference/compatibility.md) first.
+Simul runs as a Tern plugin. A packaged release gets updates through Simul
+on the Mac, Linux and Windows. The iPhone keeps its own copy in Files.
+With omp, the optional feed adds details such as context usage and idle
+compaction; Simul can list omp agents without it.
 
-Read [Privacy and data](reference/privacy.md) before you use the classifier
-or cold-return recommendations. Both features can send agent text to a model provider.
+Read [Privacy and data](reference/privacy.md) before using the classifier or
+cold-return recommendations. Both can send agent text to a model provider.
 
 ## Install a packaged release
 
-On the Mac, Linux and Windows, use a packaged release to add Simul to Tern.
-Use a POSIX shell, such as Git Bash on Windows, with `git` and `tern` on `PATH`.
+On the Mac, Linux and Windows, use a POSIX shell, such as Git Bash on
+Windows, with `git` and `tern` on `PATH`.
 
-1. Run these commands. They download Simul, check the plugin ID and install it. Tern reloads its plugins.
+1. Run these commands to download the release and check its plugin ID before
+   installing it. Tern reloads its plugins.
 
     ```sh
     release_dir="$HOME/.local/share/simul-release"
@@ -20,55 +23,79 @@ Use a POSIX shell, such as Git Bash on Windows, with `git` and `tern` on `PATH`.
       tern plugin install "$release_dir"
     ```
 
-    If you already have a release folder, set `release_dir` to that folder.
-    Skip `git clone` and run the check and install commands.
-    If your release folder comes from another repository, clone the public release
-    into a new folder. Pulling in the old folder does not switch repositories.
+    To reuse a release folder, set `release_dir` to it and skip `git clone`.
+    If it came from another repository, clone into a new folder: pulling in
+    the old folder does not switch repositories.
 
-2. Run `tern plugin list`. Look for `simul`, **Simul** and `ready`.
-3. Choose **Show Simul** from Tern's palette. Tern opens Simul.
+2. Run `tern plugin list` and look for `simul`, **Simul** and `ready`.
 
-Next, [try your first jump](guide/basics.md#jump-to-an-agent).
+**Show Simul** in Tern's palette opens Simul. See
+[Jump to an agent](guide/basics.md#jump-to-an-agent).
+
+### Install Spheres
+
+Install Spheres on the host where you edit its policy. Use the `spheres`
+folder from the same release as Simul:
+
+```sh
+tern plugin install "$release_dir/spheres"
+```
+
+Use **Spheres: Projects** in Tern's palette to open Spheres. Select **Kit** or **Edit spheres** at the bottom.
+With both plugins, open [**Kit**](guide/kit.md) or **Edit spheres** in Simul's Arena.
+Without Spheres, Simul still groups projects by sphere. If Simul shows
+**Update Spheres**, install Spheres from the same Simul release.
 
 ### Install on the iPhone
 
-*Phone only.*
-
-Use Simul in Tern on the iPhone with a Tern window open on the Mac.
-
-1. Put the Simul release folder in Tern's Plugins folder in Files. Tern uses that folder to find Simul.
-
-See [Phone](guide/phone.md#open-simul-on-the-iphone) to use Simul on the iPhone.
+Simul on the iPhone needs a Tern window open on the Mac. Put the release
+folder in Tern's Plugins folder in Files. See
+[Phone](guide/phone.md#open-simul-on-the-iphone).
 
 ## Update or remove Simul
 
-On the Mac, Linux and Windows, Simul checks once a day for a new version.
-When one exists, a dot shows on the settings icon. On a phone-sized pane, the dot is on the view switch: touch and hold it, then choose **Simul X is available**.
-Simul opens **Settings › Alerts › Updates**.
+On the Mac, Linux and Windows, automatic checks run only while Simul is
+open, with checks on and an eligible copy. Simul checks when it has no
+check record for that folder, when the last check is at least 24 hours old,
+or when its time is in the future. **Check now** does not wait for that
+interval.
 
-1. Choose **Release notes** to read what changed.
-2. Choose **Update**. Simul pulls the release folder, checks its plugin ID and installs the new copy. Tern reloads Simul.
-3. If the omp feed changed, restart the omp sessions that Simul names. Each session loads the new feed when it starts again.
+[**Settings › Alerts › Updates**](guide/settings.md#alerts) shows the last
+check time if you have the newest version or GitHub did not answer. When
+an update is available and you have not skipped it, the row can show up to
+three changelog lines instead. A dot marks an update on the settings icon,
+or on the view switch in a phone-sized pane. **Release notes** opens the
+GitHub release page for that version.
+**Skip** hides the dot for that version but leaves **Update** available.
+A newer version brings the dot back.
 
-Simul offers **Update** for these copies:
+- A packaged install or a linked clone of the release branch can offer
+  **Update**.
+- A copy installed from a Git address, pinned to a version or missing its
+  release clone gets a shell command instead.
+- A copy managed by a release tool, or a folder linked from outside the
+  release branch, cannot check. The row gives the reason instead of
+  offering **Check now**.
 
-- A copy you installed from `~/.local/share/simul-release`, the folder in [Install a packaged release](#install-a-packaged-release).
-- A linked clone of the release branch. Simul pulls it, and Tern loads the new files.
+An update takes about 10 seconds. Agents keep running while Simul reloads
+and restores the view, open card, open settings and unsent drafts. If the
+omp feed changed, the update row stays open and names the sessions to
+restart. **Restart them** opens the review for those live omp sessions.
 
-For other copies, Simul shows the notice with a link to these steps:
+After a failure, **Try again**, when offered, forces a fresh check and
+retries the install only if that check finds an update. If the release
+folder has local changes or commits of your own, or is not a clone of the
+release branch, use the install guide. If the new version does not start,
+Simul puts the previous version back and gives the reason.
 
-- A copy you installed from another folder, or from a release you pinned with `--branch v<version>`.
-- A copy you installed with `tern plugin install` and a Git address.
-
-**Update** stops with a message when the release folder has changes or commits of your own. Update that folder by hand.
-
-Simul does not check a linked folder that is not a clone of the release branch.
-To turn off the check, see [Settings](guide/settings.md#alerts). For what the check sends, see [Privacy and data](reference/privacy.md#update-check).
+See [Alerts](guide/settings.md#alerts) to turn off checks or install patches
+automatically, and [Privacy and data](reference/privacy.md#update-check)
+for what Simul sends.
 
 To update by hand, use the same shell requirements as for installation:
 
-1. Set `release_dir` to the folder you installed from. The next commands use that folder.
-2. Run these commands. They pull the release, check its plugin ID and install the new copy.
+1. Set `release_dir` to the folder you installed from.
+2. Pull the release, check its plugin ID and install it:
 
     ```sh
     git -C "$release_dir" pull --ff-only &&
@@ -76,15 +103,15 @@ To update by hand, use the same shell requirements as for installation:
       tern plugin install "$release_dir" --force
     ```
 
-To keep a specific release, use `--branch v<version>` instead of `--branch release`
-when you clone it. Use the same plugin ID check.
-
-The iPhone cannot update Simul. To update it, put the new release folder in Tern's Plugins folder in Files, in place of the old one.
+To keep a specific release, clone with `--branch v<version>` instead of
+`--branch release`. Keep the same plugin ID check. To update the iPhone's
+copy, replace the old release folder in Tern's Plugins folder in Files.
 
 To remove Simul:
 
-1. Run `tern plugin remove simul` for an installed copy or `tern plugin unlink simul` for a linked copy. Tern removes or unlinks the plugin.
-2. Run `tern plugin list`. The list no longer shows Simul.
+1. Run `tern plugin remove simul` for an installed copy or
+   `tern plugin unlink simul` for a linked copy.
+2. Run `tern plugin list` to check that Simul no longer appears.
 
 Tern keeps saved times, claims and settings in `plugin-data/simul`.
 
@@ -92,51 +119,43 @@ Tern keeps saved times, claims and settings in `plugin-data/simul`.
 
 ### Add the omp feed
 
-*Needs omp.*
+For a named omp profile, set `OMP_EXTENSIONS_DIR` to its `agent/extensions`
+folder first.
 
-Add the feed to see details such as context usage and idle compaction.
-Simul can list omp agents without the feed.
+1. Run `sh "$release_dir/omp/install.sh"` in the shell where you set
+   `release_dir`. This links the feed extension.
+2. Open a new omp session or restart an existing one to load the extension.
+3. Check for the session's status file in `~/.omp/run/simul/`, or in
+   `SIMUL_FEED_DIR` if you set it.
 
-For a named omp profile, set `OMP_EXTENSIONS_DIR` to its `agent/extensions` folder first.
-
-1. Run `sh "$release_dir/omp/install.sh"` in the shell where you set `release_dir`. This links the feed extension.
-2. Open a new omp session or restart an existing one. The session loads the extension.
-3. Look for the session's status file in `~/.omp/run/simul/`. If you set `SIMUL_FEED_DIR`, look there instead.
-
-To remove the feed:
-
-1. Run the same script with `--remove`. The script removes the extension's link.
-2. Restart omp. omp stops loading the extension.
+To remove the feed, run the same script with `--remove` to unlink the
+extension, then restart omp.
 
 ### Add spheres to omp
 
-*Needs omp.*
-
-Add the optional spheres extension to give each omp session the tools and settings for its start folder.
-See [Spheres in omp → Install](guide/spheres-in-omp.md#install) for the commands to install, check or remove the extension.
+With omp, the optional spheres extension gives each session the tools and
+settings for its start folder. See [Spheres in omp › Install](guide/spheres-in-omp.md#install)
+for the commands to install, check or remove it.
 
 ### Show the queue in the bar
 
-On the Mac, Linux and Windows, add **Plugin segments** to see the queue counts in the widget bar.
+On the Mac, Linux and Windows, **Plugin segments** in **Edit widgets…** adds
+counts such as `2 needs you` and `1 working` to the widget bar.
 
-1. Choose **Edit widgets…** from Tern's palette. Tern opens the widget editor.
-2. Add **Plugin segments**. The bar shows counts such as `2 needs you` and `1 working`.
+- **needs you** cycles through the queue. From outside the queue it goes to
+  the first agent. At zero it opens Simul instead.
+- **working** opens Simul.
+- The counts hide when this window has no open agents to count. They follow
+  the active Focus when [Simul follows it](guide/spheres-and-focus.md).
 
-Select the **needs you** count to cycle through the queue. From outside the
-queue, the count takes you to the first agent. If the count is zero, it opens
-Simul. Select the **working** count to open Simul.
-
-The counts hide when this window has no open agents to count.
-They follow the active Focus when Simul follows it.
-See [Shown spheres and Focus](guide/spheres-and-focus.md).
-
-Add [**Simul: needs you**](guide/widget.md) to see details about the first agent in the queue.
-On the Mac, you can also add a [SketchyBar item and hotkey](guide/bar-and-hotkey.md).
+[**Simul: needs you**](guide/widget.md) shows details about the first agent
+in the queue. The Mac also has a [SketchyBar item and hotkey](guide/bar-and-hotkey.md).
 
 ### Change the keys
 
-On the Mac, Linux and Windows, set `keybinds` in Tern's `settings.json` to change the shortcuts.
-This example binds three commands and removes one shortcut on the Mac.
+On the Mac, Linux and Windows, set `keybinds` in Tern's `settings.json` to
+change the shortcuts. This example binds three commands and removes one
+shortcut on the Mac.
 
 ```json
 {
@@ -158,6 +177,6 @@ Start each command ID with `plugin.simul.` and add one of these names:
 - On Linux and Windows, only `next-attention` and `back` have a key unless you bind the other commands.
 - On the iPhone, only `open` exists, and it has no key.
 
-If a shortcut already belongs to your keymap preset, Tern skips the plugin's binding.
-You can still use the [palette commands](reference/palette.md).
+If a shortcut already belongs to your keymap preset, Tern skips the
+plugin's binding. The [palette commands](reference/palette.md) still work.
 See [Simul keys](reference/keys.md) for shortcuts within Simul.

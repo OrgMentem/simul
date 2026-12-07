@@ -16,7 +16,7 @@ export interface PolicyBridge extends Omit<PolicyState, "reason"> {
 	modelAllowed(plain: string, routed?: string): boolean;
 }
 export const POLICY_BRIDGE = Symbol.for("simul-spheres.policy");
-const unavailableOrder: readonly UnavailableReason[] = ["v1_conflict", "migration_refused", "unreadable", "invalid_file", "wrong_version", "plan_failed", "rollback_failed"];
+const unavailableOrder: readonly UnavailableReason[] = ["unreadable", "invalid_file", "wrong_version", "plan_failed", "rollback_failed"];
 const degradedOrder: readonly DegradedReason[] = ["deny_skipped", "rewrite_failed", "needs_restart"];
 
 export function policyState(file: SpheresFile, reasons: ReadonlySet<UnavailableReason | DegradedReason> = new Set()): PolicyState {

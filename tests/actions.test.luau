@@ -5,7 +5,7 @@ local C = require("../lib/contracts")
 local Actions = require("../lib/actions")
 Actions.sha256 = require("./helpers/fake_sha256")
 local json = require("./helpers/json")
-local surfaces = require("./samples/surfaces")
+local selectors = require("./samples/selectors")
 
 local T = require("./helpers/check")
 local check = T.check
@@ -114,8 +114,8 @@ local function make_verbs(world)
 		table.insert(world.calls, entry)
 	end
 	return {
-		ask = function(_cx, pane, text, literal)
-			log("ask", pane, { text = text, literal = literal })
+		ask = function(_cx, pane, text, literal, rewound, resend)
+			log("ask", pane, { text = text, literal = literal, rewound = rewound, resend = resend })
 			if world.ask_error ~= nil then
 				return false, world.ask_error
 			end
@@ -136,6 +136,24 @@ local function make_verbs(world)
 			if world.recall_fails then
 				return false, "it is not omp's newest queued message"
 			end
+			return true, nil
+		end,
+		edit_turn = function(_cx, pane, text)
+			log("edit_turn", pane, { text = text })
+			if world.edit_error ~= nil then
+				return false, world.edit_error
+			end
+			return true, nil
+		end,
+		fill = function(_cx, pane, text)
+			log("fill", pane, { text = text })
+			if world.fill_ready == false then
+				return false, "its pane shows no omp composer"
+			end
+			return true, nil
+		end,
+		undo_rewind = function(_cx, pane, rewound, resend)
+			log("undo_rewind", pane, { rewound = rewound, resend = resend })
 			return true, nil
 		end,
 		transcript = function(_cx, pane, last)
@@ -241,6 +259,10 @@ local function make_verbs(world)
 	end,
 		move_to_new_tab = function(_cx, pane, session)
 			log("move", pane, { session = session })
+			return true, nil
+		end,
+		to_project = function(_cx, pane, cwd)
+			log("project", pane, { cwd = cwd })
 			return true, nil
 		end,
 		agent = function(_cx, pane)
@@ -380,7 +402,6 @@ local function make_ctx(world, agents, gen: string?)
 		now = NOW,
 		roster_pane = 900,
 		agents = agents or { row(5), row(6) },
-		project_sessions = nil,
 		verbs = make_verbs(world),
 		raise = nil,
 		unpark_ok = true,
@@ -1544,9 +1565,9 @@ end
 -- the dialog; its events go in order, and nothing goes when any check fails.
 do
 	local function read(name: string)
-		return Ask.read(json.decode(surfaces[name]))
+		return Ask.read(json.decode(selectors[name]))
 	end
-	local QUESTION = "How much of the parser should the rewrite cover?"
+	local QUESTION = Ask.dialog(read("card")).question
 	local function answer_rec(id: string, pane: number, payload, ident)
 		return rec(id, "answer", { pane = pane, identity = ident or identity(pane, "waiting_input"), payload = payload })
 	end
@@ -1563,10 +1584,10 @@ do
 
 	Actions.reset()
 	local world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	local ctx = make_ctx(world, { row(5, "waiting_input"), row(6) })
-	local acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
-	check("answer: a pick goes as one select and waits to see the dialog change", ack_of(acks, "900.b1.1").status == "confirming" and ack_of(acks, "900.b1.1").check ~= nil and ack_of(acks, "900.b1.1").check.pane == 5 and events(world) == "select 20.q0/option:1", events(world))
+	local acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Allow once" }) }), nil, ctx)
+	check("answer: a pick goes as one select and waits to see the selector change", ack_of(acks, "900.b1.1").status == "confirming" and ack_of(acks, "900.b1.1").check ~= nil and ack_of(acks, "900.b1.1").check.pane == 5 and events(world) == "select dock/composer/0/list/1", events(world))
 	local order = {}
 	for _, call in world.calls do
 		table.insert(order, call.verb)
@@ -1575,86 +1596,44 @@ do
 
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "An older question?", step = "question", pick = 1, label = "Own crate, publish later" }) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "An older question?", step = "question", pick = 1, label = "Always for this session" }) }), nil, ctx)
 	check("answer: another question in the pane refuses, with no event", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the question changed" and count(world, "event") == 0)
 
 	Actions.reset()
 	world = new_world()
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Always for this session" }) }), nil, ctx)
 	check("answer: no dialog in the pane refuses", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the question is gone" and count(world, "event") == 0)
 
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	ctx = make_ctx(world, { row(5, "working") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Always for this session" }) }), nil, ctx)
 	check("answer: an agent that moved on refuses before the dialog is read", ack_of(acks, "900.b1.1").status == "refused" and count(world, "dialog") == 0 and count(world, "event") == 0)
 
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	ctx = make_ctx(world, { row(5) })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }, identity(5)) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Always for this session" }, identity(5)) }), nil, ctx)
 	check("answer: an agent that waits on nothing refuses", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the agent asks nothing" and count(world, "event") == 0)
-
-	-- Checks: the toggles, then Next; a failed event stops the rest.
-	Actions.reset()
-	world = new_world()
-	world.dialogs[5] = read("multi_q1")
-	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "Which extras should ship", step = "question", picks = { 1, 3 }, count = 3 }) }), nil, ctx)
-	check("answer: checks toggle, then Next", ack_of(acks, "900.b1.1").status == "confirming" and events(world) == "select 1p.q1/option:0 | select 1p.q1/option:2 | action submit", events(world))
-	Actions.reset()
-	world = new_world()
-	world.dialogs[5] = read("multi_q1")
-	world.event_fail_at, world.event_error = 2, "the pane is gone"
-	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "Which extras should ship", step = "question", picks = { 1, 3 }, count = 3 }) }), nil, ctx)
-	check("answer: a failed event stops the rest and says why", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == "the pane is gone" and count(world, "event") == 2)
-
-	-- An answer of your own goes into omp's open field, then its Submit.
-	Actions.reset()
-	world = new_world()
-	world.dialogs[5] = read("custom")
-	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = "How should Simul answer a dialog? Explain in one line.", step = "custom", text = "Tap it", draft = "900.b1.1" }) }), nil, ctx)
-	check("answer: own text is an edit, then the field's submit", ack_of(acks, "900.b1.1").status == "confirming" and events(world) == "edit nil | action submit", events(world))
-	check("answer: own text is never sent with ask", count(world, "ask") == 0)
-
-	-- A note: the keys that highlight its option and press Note go to the
-	-- pane's terminal, never as a surface event or a prompt.
-	Actions.reset()
-	world = new_world()
-	world.dialogs[5] = read("single")
-	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", note = 2, label = "Public crate now (B)" }) }), nil, ctx)
-	local typed = nil
-	for _, call in world.calls do
-		if call.verb == "keys" then
-			typed = call.text
-		end
-	end
-	check(
-		"answer: a note types its keys into the pane and waits to see the dialog change",
-		ack_of(acks, "900.b1.1").status == "confirming" and typed == string.rep("\27[A", 5) .. "\27[Bn" and count(world, "event") == 0 and count(world, "ask") == 0
-	)
 
 	-- omp gives an answer no receipt: the dialog that changed or closed is
 	-- one; one that stays as it was for ANSWER_CHECK_S did not take it.
 	for _, case in {
 		{ "closed", function(w) w.dialogs[5] = nil end, NOW + 1, "done", nil },
-		{ "moved on", function(w) w.dialogs[5] = read("multi_q1") end, NOW + 1, "done", nil },
+		{ "moved on", function(w) w.dialogs[5] = read("confirm") end, NOW + 1, "done", nil },
 		{ "the same, not yet", function(_w) end, NOW + Actions.ANSWER_CHECK_S - 1, "confirming", nil },
 		{ "the same", function(_w) end, NOW + Actions.ANSWER_CHECK_S, "failed", "omp did not take the answer" },
 	} do
 		Actions.reset()
 		world = new_world()
-		world.dialogs[5] = read("single")
+		world.dialogs[5] = read("card")
 		ctx = make_ctx(world, { row(5, "waiting_input") })
-		acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
+		acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Allow once" }) }), nil, ctx)
 		case[2](world)
 		ctx.now = case[3]
 		acks = tick(acks, ctx)
@@ -1662,15 +1641,16 @@ do
 		check("answer check: " .. case[1] .. " is " .. case[4], got.status == case[4] and got.detail == case[5] and count(world, "event") == 1, show(got))
 	end
 
-	-- Two quick answers to one pane (Next, then Previous): the later one
-	-- proves the first, even when the first dialog is back.
+	-- A later answer proves the earlier one if the pane still shows the same selector.
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
+	local first = { question = QUESTION, step = "question", pick = 2, label = "Allow once" }
+	local second = { question = QUESTION, step = "question", pick = 3, label = "Deny" }
+	acks = cycle(box({ answer_rec("900.b1.1", 5, first) }), nil, ctx)
 	ctx.now = NOW + 1
-	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }), answer_rec("900.b1.2", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), acks, ctx)
+	acks = cycle(box({ answer_rec("900.b1.1", 5, first), answer_rec("900.b1.2", 5, second) }), acks, ctx)
 	ctx.now = NOW + 1 + Actions.ANSWER_CHECK_S
 	acks = tick(acks, ctx)
 	check("answer check: a later answer to the pane settles the earlier one", ack_of(acks, "900.b1.1").status == "done" and ack_of(acks, "900.b1.2").status == "failed", show(acks))
@@ -1678,10 +1658,10 @@ do
 	-- In the same second the counter orders them, as a number (`.10` after `.9`).
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = read("single")
+	world.dialogs[5] = read("card")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	acks = cycle(box({ answer_rec("900.b1.9", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }) }), nil, ctx)
-	acks = cycle(box({ answer_rec("900.b1.9", 5, { question = QUESTION, step = "question", pick = 2, label = "Public crate now (B)" }), answer_rec("900.b1.10", 5, { question = QUESTION, step = "question", pick = 1, label = "Own crate, publish later" }) }), acks, ctx)
+	acks = cycle(box({ answer_rec("900.b1.9", 5, first) }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.9", 5, first), answer_rec("900.b1.10", 5, second) }), acks, ctx)
 	ctx.now = NOW + Actions.ANSWER_CHECK_S
 	acks = tick(acks, ctx)
 	check("answer check: .10 is later than .9 in the same second", ack_of(acks, "900.b1.9").status == "done" and ack_of(acks, "900.b1.10").status == "failed", show(acks))
@@ -1692,27 +1672,12 @@ end
 -- the record has no ack, and the pane's later records wait, until omp took
 -- Submit (the dialog goes: done), refused it (its errors), or FORM_S passed.
 do
-	local forms = require("./samples/forms")
+	local cards = require("./samples/cards")
 	local function tree(name: string): any
-		return json.decode((forms :: any)[name])
+		return json.decode(cards[name])
 	end
-	local function form(name: string)
-		return Ask.read(tree(name))
-	end
-	local function each(node: any, visit: (any) -> ())
-		if type(node) ~= "table" then
-			return
-		end
-		visit(node)
-		for _, kid in node.c or {} do
-			each(kid, visit)
-		end
-		if node.main ~= nil then
-			each(node.main, visit)
-		end
-		for _, kid in node.dock or {} do
-			each(kid, visit)
-		end
+	local function form(name: string): Ask.Read
+		return assert(Ask.read(tree(name)))
 	end
 	local function answer_rec(id: string, payload, state: string?)
 		return rec(id, "answer", { pane = 5, identity = identity(5, state or "waiting_input"), payload = payload })
@@ -1726,11 +1691,11 @@ do
 		end
 		return table.concat(out, " | ")
 	end
-	local choice = form("choice") :: Ask.Read
+	local choice = form("start")
 	local function target(fields)
-		return { form = { tabs = choice.tabs, fields = fields }, question = "q", step = "question" }
+		return { form = { ask = "v", tabs = { "" }, fields = fields }, question = "q", step = "question" }
 	end
-	local sqlite = { t = 1, j = 1, f = 0, kind = "one", multi = false, picks = { 1 }, own = "", text = "", notes = {}, labels = { "SQLite", "Redis" } }
+	local beta = { t = 1, j = 1, f = 0, kind = "one", multi = false, picks = { 2 }, own = "", text = "", notes = {}, labels = { "Stable", "Beta" } }
 
 	Actions.reset()
 	local world = new_world()
@@ -1742,26 +1707,17 @@ do
 			waited += 1
 		end
 	end
-	local records = { answer_rec("900.b1.1", target({ sqlite })), rec("900.b1.2", "dismiss", { pane = 5, identity = identity(5, "waiting_input") }) }
+	local records = { answer_rec("900.b1.1", target({ beta })), rec("900.b1.2", "dismiss", { pane = 5, identity = identity(5, "waiting_input") }) }
 	local acks = cycle(box(records), nil, ctx)
-	check("form: the first step picks SQLite; no ack yet, and the pane's later record waits",
-		ack_of(acks, "900.b1.1") == nil and ack_of(acks, "900.b1.2") == nil and events(world) == "select v.body0/0/s1/0/f0/o0" and waited == 1, events(world))
-	-- omp picked it: the tab is as the card has it; Submit is on the Review.
-	local picked = tree("choice")
-	each(picked, function(node: any)
-		if type(node.id) == "string" and string.match(node.id, "/f0/o0$") then
-			node.p.tone = "accent"
-		elseif type(node.id) == "string" and string.match(node.id, "/f0/o1$") then
-			node.p.tone = nil
-		end
-	end)
-	world.dialogs[5] = Ask.read(picked)
+	local pick = "select v.body/g0/q0/f0/o1"
+	check("form: the first step picks Beta; no ack yet, and the pane's later record waits",
+		ack_of(acks, "900.b1.1") == nil and ack_of(acks, "900.b1.2") == nil and events(world) == pick and waited == 1, events(world))
+	-- omp drew the changed pick, so the next event submits the card.
+	local picked = form("start")
+	picked.fields[1].items[1].picked, picked.fields[1].items[2].picked = false, true
+	world.dialogs[5] = picked
 	acks = cycle(box(records), acks, ctx)
-	check("form: with its tab as the card has it, the Review shows next", ack_of(acks, "900.b1.1") == nil
-		and events(world) == "select v.body0/0/s1/0/f0/o0 | select review", events(world))
-	world.dialogs[5] = form("review")
-	acks = cycle(box(records), acks, ctx)
-	check("form: the Review's Submit goes", ack_of(acks, "900.b1.1") == nil and string.find(events(world), "action submit$") ~= nil, events(world))
+	check("form: with the pick in place, Submit goes", ack_of(acks, "900.b1.1") == nil and events(world) == pick .. " | action submit", events(world))
 	world.dialogs[5] = nil
 	acks = cycle(box(records), acks, ctx)
 	check("form: the form gone after Submit is done, and the pane's later record goes",
@@ -1772,11 +1728,11 @@ do
 	-- surface the dialog was read from.
 	Actions.reset()
 	world = new_world()
-	local surfaced = tree("choice")
+	local surfaced = tree("start")
 	surfaced.surface = { id = "s:1" }
 	world.dialogs[5] = Ask.read(surfaced)
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	cycle(box({ answer_rec("900.b1.5", target({ sqlite })) }), nil, ctx)
+	cycle(box({ answer_rec("900.b1.5", target({ beta })) }), nil, ctx)
 	local named, sent = true, 0
 	for _, call in world.calls do
 		if call.verb == "event" then
@@ -1788,7 +1744,6 @@ do
 
 	-- A card's folded summary can match an explicit edit without exposing
 	-- the full value. Applying that edit needs the same ask on the next read.
-	local cards = require("./samples/cards")
 	local function folded_text(): Ask.Read
 		local sample_card = json.decode(cards.long)
 		sample_card.surface = { id = "s:1" }
@@ -1896,33 +1851,21 @@ do
 	-- omp's errors after Submit refuse it, with each field's.
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = form("review")
+	world.dialogs[5] = form("more")
 	ctx = make_ctx(world, { row(5, "waiting_input") })
 	local plain = { answer_rec("900.b1.3", target({})) }
 	acks = cycle(box(plain), nil, ctx)
-	local erred = tree("text_days")
-	each(erred, function(node: any)
-		if node.p ~= nil and node.p.role == "omp.ask.field" then
-			for _, kid in node.c or {} do
-				local first = if kid.p ~= nil and type(kid.p.spans) == "table" and kid.p.spans[1] ~= nil then kid.p.spans[1].t else nil
-				if kid.p ~= nil and kid.p.role == "omp.ask.label" and first == "Days" then
-					table.insert(node.c, { id = "err", k = "text", p = { role = "omp.ask.error", spans = { { t = "Enter a number", s = "error" } } } })
-					break
-				end
-			end
-		end
-	end)
-	world.dialogs[5] = Ask.read(erred)
+	world.dialogs[5] = form("error")
 	acks = cycle(box(plain), acks, ctx)
 	check("form: omp's errors after Submit refuse it, marked as shown on the card (no notice repeats them)", ack_of(acks, "900.b1.3") ~= nil and ack_of(acks, "900.b1.3").status == "refused"
-		and ack_of(acks, "900.b1.3").detail == "Days: Enter a number" and ack_of(acks, "900.b1.3").inline == true, show(ack_of(acks, "900.b1.3")))
+		and ack_of(acks, "900.b1.3").detail == "First: Required" and ack_of(acks, "900.b1.3").inline == true, show(ack_of(acks, "900.b1.3")))
 
 	-- A pane that never moves: refused after FORM_S, with why.
 	Actions.reset()
 	world = new_world()
 	world.dialogs[5] = choice
 	ctx = make_ctx(world, { row(5, "waiting_input") })
-	local stuck = { answer_rec("900.b1.4", target({ sqlite })) }
+	local stuck = { answer_rec("900.b1.4", target({ beta })) }
 	acks = cycle(box(stuck), nil, ctx)
 	ctx.now = NOW + Actions.FORM_S + 1
 	acks = cycle(box(stuck), acks, ctx)
@@ -1934,47 +1877,21 @@ do
 	world = new_world()
 	world.dialogs[5] = choice
 	ctx = make_ctx(world, { row(5, "working") })
-	acks = cycle(box({ answer_rec("900.b1.5", target({ sqlite }), "working") }), nil, ctx)
+	acks = cycle(box({ answer_rec("900.b1.5", target({ beta }), "working") }), nil, ctx)
 	check("form: an agent that asks nothing refuses it, and nothing went", ack_of(acks, "900.b1.5") ~= nil and ack_of(acks, "900.b1.5").status == "refused"
 		and count(world, "event") == 0, show(ack_of(acks, "900.b1.5")))
 
 	-- A note's text sent before omp's note step opened (user, 2026-11-13:
 	-- "not sent: the agent changed"): it waits, then goes into the note.
-	local function noting()
-		local tree = json.decode((forms :: any).choice)
-		local function each(node: any)
-			if type(node) ~= "table" then
-				return
-			end
-			local p = node.p
-			if type(p) == "table" and p.role == "omp.ask.field" then
-				table.insert(node.c, { id = "v.notefor", k = "text", p = { role = "omp.ask.note", spans = { { t = "Note for Redis" } } } })
-				table.insert(node.c, { id = "v.note", k = "editor", p = { text = "" } })
-			elseif node.k == "button" and type(p) == "table" and type(p.actions) == "table" and p.actions.click == "next" then
-				p.actions.click = "save-note"
-			end
-			for _, kid in node.c or {} do
-				each(kid)
-			end
-			if node.main ~= nil then
-				each(node.main)
-			end
-			for _, kid in node.dock or {} do
-				each(kid)
-			end
-		end
-		each(tree)
-		return Ask.read(tree)
-	end
-	local question = Ask.dialog(form("choice") :: Ask.Read).question
+	local question = Ask.dialog(choice).question
 	local note_rec = answer_rec("900.b1.6", { question = question, step = "note", text = "on arm" })
 	Actions.reset()
 	world = new_world()
-	world.dialogs[5] = form("choice")
+	world.dialogs[5] = choice
 	ctx = make_ctx(world, { row(5, "waiting_input") })
 	acks = cycle(box({ note_rec }), nil, ctx)
 	check("note: its text waits while omp's note has not opened", ack_of(acks, "900.b1.6") == nil and count(world, "event") == 0)
-	world.dialogs[5] = noting()
+	world.dialogs[5] = form("note")
 	acks = cycle(box({ note_rec }), acks, ctx)
 	check("note: once omp's note opens, the text goes in and saves", ack_of(acks, "900.b1.6") ~= nil and ack_of(acks, "900.b1.6").status == "confirming"
 		and events(world) == "edit nil | action save-note", events(world))
@@ -1990,7 +1907,6 @@ do
 	Actions.reset()
 	local world = new_world()
 	local ctx = make_ctx(world)
-	ctx.project_sessions = { [CWD] = 60 }
 	ctx.home = "/Users/e"
 	local toasts = {}
 	ctx.toast = function(_cx, text, detail)
@@ -2002,18 +1918,18 @@ do
 	check("start: opens omp in the directory, with no session file", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == nil)
 	check("start: absent options stay absent", last_call(world, "open").options == nil)
 	check("start: the first message goes to the new pane at once", count(world, "ask") == 1 and last_call(world, "ask").pane == 7001 and last_call(world, "ask").text == "build the importer")
-	check("start: moved into the project's session", count(world, "move") == 1 and last_call(world, "move").pane == 7001 and last_call(world, "move").session == 60)
+	check("start: moved into the project's session", count(world, "project") == 1 and last_call(world, "project").pane == 7001 and last_call(world, "project").cwd == CWD and count(world, "move") == 0)
 	check("start: no toast and nothing closed when it works", #toasts == 0 and count(world, "stop") == 0)
 	acks = cycle(box({ rec("900.b1.1", "start", { payload = { cwd = CWD, prompt = "build the importer" } }) }), acks, ctx)
 	check("start: the same record never opens twice", count(world, "open") == 1 and count(world, "ask") == 1)
 
 	-- A typed directory as Tern's own start took it.
 	acks = cycle(box({ rec("900.b1.4", "start", { payload = { cwd = "~/x y", prompt = "go" } }) }), acks, ctx)
-	check("start: a typed ~/ directory is under the home folder, and no session moves it", last_call(world, "open").cwd == "/Users/e/x y" and ack_of(acks, "900.b1.4").status == "done" and count(world, "move") == 1)
+	check("start: a typed ~/ directory is under the home folder, and goes to its project's session", last_call(world, "open").cwd == "/Users/e/x y" and ack_of(acks, "900.b1.4").status == "done" and count(world, "project") == 2 and last_call(world, "project").cwd == "/Users/e/x y")
 	acks = cycle(box({ rec("900.b1.5", "start", { payload = { cwd = "~", prompt = "go" } }) }), acks, ctx)
 	check("start: a typed ~ is the home folder", last_call(world, "open").cwd == "/Users/e")
 	acks = cycle(box({ rec("900.b1.6", "start", { payload = { cwd = CWD .. "//", prompt = "go" } }) }), acks, ctx)
-	check("start: a trailing slash goes, so the project's session still takes it", last_call(world, "open").cwd == CWD and count(world, "move") == 2 and last_call(world, "move").session == 60)
+	check("start: a trailing slash goes, so the project's session still takes it", last_call(world, "open").cwd == CWD and count(world, "project") == 4 and last_call(world, "project").cwd == CWD)
 
 	local opened = count(world, "open")
 	for i, payload in {
@@ -2044,7 +1960,7 @@ do
 	world.ask_error = "native omp does not support prompt send"
 	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = CWD, prompt = "go" } }) }), acks, ctx)
 	local refused = ack_of(acks, "900.b1.2")
-	check("start: a refused first message closes the new pane, so no agent runs without it", count(world, "stop", 7001) == 1 and count(world, "move") == 2)
+	check("start: a refused first message closes the new pane, so no agent runs without it", count(world, "stop", 7001) == 1 and count(world, "project") == 4)
 	check(
 		"start: a refused first message gives failed with the cause, and no window toast",
 		refused.status == "failed" and refused.detail == "native omp does not support prompt send" and #toasts == before
@@ -2058,7 +1974,7 @@ do
 		"start: a failing open gives failed with the cause, no window toast, and asks nothing",
 		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory: " .. CWD and #toasts == before and count(world, "ask") == asked
 	)
-	check("start: a failed open moves nothing", count(world, "move") == 2)
+	check("start: a failed open moves nothing", count(world, "project") == 4)
 end
 
 -- A new agent's first message: omp's refusal (an error, and the text back in
@@ -2170,7 +2086,7 @@ do
 	local DIR = "/Users/e/@dev/demo-app"
 	-- No git: the folder is made and omp opens at once.
 	local acks = cycle(box({ rec("900.b1.1", "start", { payload = { cwd = "~/@dev/demo-app", prompt = "go", make = { git = false } } }) }), nil, ctx)
-	check("make: with no git the start is done in one pass, the folder made first", ack_of(acks, "900.b1.1").status == "done" and order() == "make,open,ask", order() .. " " .. show(ack_of(acks, "900.b1.1")))
+	check("make: with no git the start is done in one pass, the folder made first", ack_of(acks, "900.b1.1").status == "done" and order() == "make,open,ask,project", order() .. " " .. show(ack_of(acks, "900.b1.1")))
 	check("make: the folder is the expanded path", last_call(world, "make").cwd == DIR and last_call(world, "open").cwd == DIR)
 	-- With git: the ack waits for the process.
 	world.calls = {}
@@ -2181,7 +2097,7 @@ do
 	world.init_done(true, nil, "fresh cx")
 	check("make: the end of git init wakes the roster's actions", woken == 1)
 	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = "~/@dev/demo-app", prompt = "go", make = { git = true } } }) }), acks, ctx)
-	check("make: git init first, then omp opens in the folder and gets the message", ack_of(acks, "900.b1.2").status == "done" and ack_of(acks, "900.b1.2").detail == "7001" and order() == "make,init,open,ask", order() .. " " .. show(ack_of(acks, "900.b1.2")))
+	check("make: git init first, then omp opens in the folder, gets the message and goes to its project's session", ack_of(acks, "900.b1.2").status == "done" and ack_of(acks, "900.b1.2").detail == "7001" and order() == "make,init,open,ask,project", order() .. " " .. show(ack_of(acks, "900.b1.2")))
 	check("make: git ran in the folder and omp opened in it with the options", last_call(world, "init").cwd == DIR and last_call(world, "open").cwd == DIR and last_call(world, "ask").text == "go")
 	acks = cycle(box({ rec("900.b1.2", "start", { payload = { cwd = "~/@dev/demo-app", prompt = "go", make = { git = true } } }) }), acks, ctx)
 	check("make: the same record never makes or opens twice", count(world, "make") == 1 and count(world, "open") == 1)
@@ -2391,7 +2307,8 @@ do
 	local own = cycle({ schema = C.SCHEMA, block = 1, gen = "b1", records = {} }, a_end, waiting_ctx)
 	check("rosters: A's own pass without the record forgets it", ack_of(own, "900.b1.21") == nil)
 
-	-- The session: a start from session 3 keeps its agent there when you switch to 5 while git runs.
+	-- The session: a new project's agent goes to its project's session, also
+	-- when you switch from session 3 to 5 while git runs.
 	Actions.reset()
 	world = new_world()
 	world.session = 3
@@ -2401,34 +2318,39 @@ do
 	world.session = 5
 	world.init_done(true, nil, nil)
 	acks = cycle(outbox, acks, ctx)
-	check("session: a new folder's agent goes back to the session the start came from", ack_of(acks, "900.b1.5").status == "done" and count(world, "move") == 1 and last_call(world, "move").session == 3, show(ack_of(acks, "900.b1.5")))
+	check("session: a new project's agent goes to its project's session", ack_of(acks, "900.b1.5").status == "done" and count(world, "move") == 0 and count(world, "project") == 1 and last_call(world, "project").cwd == DIR, show(ack_of(acks, "900.b1.5")))
+	-- A temp agent belongs to no project: it goes back to the session its
+	-- start came from when you switched away while its folder was made.
+	local TEMP = "/var/folders/xy/T/omp-scratch/1205-101500-p7-1.Ab12Cd"
+	local function temp_start(id: string)
+		return box({ rec(id, "start", { payload = { cwd = "$TMPDIR/omp-scratch/1205-101500-p7-1", prompt = "go", make = { git = false, temp = "1205-101500-p7-1" } } }) })
+	end
 	Actions.reset()
 	world = new_world()
 	world.session = 3
 	ctx = new_ctx(world)
-	outbox = box({ start_record("900.b1.6") })
-	acks = cycle(outbox, nil, ctx)
-	world.init_done(true, nil, nil)
-	acks = cycle(outbox, acks, ctx)
-	check("session: still in the session it came from: no move", ack_of(acks, "900.b1.6").status == "done" and count(world, "move") == 0)
-	Actions.reset()
-	world = new_world()
-	world.session = 3
-	ctx = new_ctx(world)
-	ctx.project_sessions = { [DIR] = 9 }
-	outbox = box({ start_record("900.b1.7") })
+	outbox = temp_start("900.b1.6")
 	acks = cycle(outbox, nil, ctx)
 	world.session = 5
-	world.init_done(true, nil, nil)
+	world.temp_done(true, nil, nil, TEMP)
 	acks = cycle(outbox, acks, ctx)
-	check("session: a project's own session wins", count(world, "move") == 1 and last_call(world, "move").session == 9)
-	-- A start with no git has nothing to wait for, so it opens where you are.
+	check("session: a temp agent goes back to the session the start came from", ack_of(acks, "900.b1.6").status == "done" and count(world, "move") == 1 and last_call(world, "move").session == 3 and count(world, "project") == 0, show(ack_of(acks, "900.b1.6")))
+	Actions.reset()
+	world = new_world()
+	world.session = 3
+	ctx = new_ctx(world)
+	outbox = temp_start("900.b1.7")
+	acks = cycle(outbox, nil, ctx)
+	world.temp_done(true, nil, nil, TEMP)
+	acks = cycle(outbox, acks, ctx)
+	check("session: a temp agent still in the session it came from: no move", ack_of(acks, "900.b1.7").status == "done" and count(world, "move") == 0 and count(world, "project") == 0)
+	-- A start with no git has nothing to wait for and goes to its project's session at once.
 	Actions.reset()
 	world = new_world()
 	world.session = 3
 	ctx = new_ctx(world)
 	acks = cycle(box({ rec("900.b1.8", "start", { payload = { cwd = DIR, prompt = "go", make = { git = false } } }) }), nil, ctx)
-	check("session: a start with no git moves nothing", ack_of(acks, "900.b1.8").status == "done" and count(world, "move") == 0)
+	check("session: a start with no git goes to its project's session", ack_of(acks, "900.b1.8").status == "done" and count(world, "move") == 0 and count(world, "project") == 1)
 
 	-- A sandbox's guard runs before anything is made.
 	Actions.reset()
@@ -2457,7 +2379,6 @@ do
 	Actions.reset()
 	local world = new_world()
 	local ctx = make_ctx(world)
-	ctx.project_sessions = { [CWD] = 60 }
 	local toasts = {}
 	ctx.toast = function(_cx, text, detail)
 		table.insert(toasts, { text = text, detail = detail })
@@ -2468,7 +2389,7 @@ do
 	check("resume: done with the new pane", ack.status == "done" and ack.detail == "7001", show(ack))
 	check("resume: opens omp on that session file, in the directory", count(world, "open") == 1 and last_call(world, "open").cwd == CWD and last_call(world, "open").file == FILE)
 	check("resume: forwards no start options", last_call(world, "open").options == nil)
-	check("resume: moved into the project's session", count(world, "move") == 1 and last_call(world, "move").session == 60)
+	check("resume: moved into the project's session", count(world, "project") == 1 and last_call(world, "project").cwd == CWD)
 	check("resume: no toast when it works", #toasts == 0)
 	acks = cycle(box({ rec("900.b1.1", "resume", { payload = { cwd = CWD, file = FILE } }) }), acks, ctx)
 	check("resume: the same record never opens twice", count(world, "open") == 1)
@@ -2492,7 +2413,92 @@ do
 		"resume: a failing open gives failed and one error toast with the cause",
 		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory" and #toasts == 1 and toasts[1].text == "Simul could not resume a session" and toasts[1].detail == "no such directory"
 	)
-	check("resume: a failed open moves nothing", count(world, "move") == 1)
+	check("resume: a failed open moves nothing", count(world, "project") == 1)
+
+	-- The new-agent form's message goes into the resumed omp's composer,
+	-- unsent, once omp shows one; a blank message puts nothing there.
+	Actions.reset()
+	world.open_error, world.calls, world.fill_ready = nil, {}, false
+	table.clear(toasts)
+	acks = cycle(box({ rec("900.b1.30", "resume", { payload = { cwd = CWD, file = FILE, text = "and now the tests" } }) }), nil, ctx)
+	check("resume text: the resume itself is done at once", ack_of(acks, "900.b1.30").status == "done" and Actions.watching(), show(ack_of(acks, "900.b1.30")))
+	Actions.watch_starts(nil, ctx)
+	check("resume text: waits while omp shows no composer", count(world, "fill") == 1 and Actions.watching() and #toasts == 0)
+	world.fill_ready = true
+	Actions.watch_starts(nil, ctx)
+	check("resume text: goes in once, with the form's words, to the new pane", count(world, "fill") == 2 and last_call(world, "fill").text == "and now the tests" and last_call(world, "fill").pane == 7001 and not Actions.watching())
+	check("resume text: is never sent", count(world, "ask") == 0 and count(world, "steer") == 0 and count(world, "follow_up") == 0)
+	Actions.watch_starts(nil, ctx)
+	check("resume text: goes in only once", count(world, "fill") == 2)
+	acks = cycle(box({ rec("900.b1.31", "resume", { payload = { cwd = CWD, file = FILE, text = "  \n " } }) }), acks, ctx)
+	check("resume text: a blank message waits for nothing", ack_of(acks, "900.b1.31").status == "done" and not Actions.watching())
+	-- A message omp never takes goes on the clipboard whole (a long,
+	-- multiline one too), and the toast says so; without a clipboard the
+	-- toast shows it.
+	local copied = {}
+	ctx.copy = function(_cx, text) table.insert(copied, text) end
+	local long = "first line\n\n" .. string.rep("lost words ", 60)
+	world.fill_ready = false
+	acks = cycle(box({ rec("900.b1.32", "resume", { payload = { cwd = CWD, file = FILE, text = long } }) }), acks, ctx)
+	local started_at = ctx.now
+	ctx.now = started_at + Actions.START_WATCH_S + 1
+	Actions.watch_starts(nil, ctx)
+	ctx.now = started_at
+	check("resume text: an omp that never shows a composer puts the whole message on the clipboard", #copied == 1 and copied[1] == long and not Actions.watching(), show(copied))
+	check("resume text: and a toast says where it is", #toasts == 1 and toasts[1].text == "Your message did not reach the resumed session" and toasts[1].detail == "omp showed no message field. Your message is on the clipboard.", show(toasts))
+	ctx.copy = nil
+	table.clear(toasts)
+	acks = cycle(box({ rec("900.b1.33", "resume", { payload = { cwd = CWD, file = FILE, text = "short words" } }) }), acks, ctx)
+	ctx.now = started_at + Actions.START_WATCH_S + 1
+	Actions.watch_starts(nil, ctx)
+	ctx.now = started_at
+	check("resume text: with no clipboard the toast shows the message", #toasts == 1 and toasts[1].detail == "short words", show(toasts))
+	ctx.copy = function(_cx, text) table.insert(copied, text) end
+	table.clear(toasts)
+	world.open_error = "no such directory"
+	acks = cycle(box({ rec("900.b1.34", "resume", { payload = { cwd = CWD, file = FILE, text = "keep me" } }) }), acks, ctx)
+	check("resume text: a failed open puts the message on the clipboard and waits for nothing", ack_of(acks, "900.b1.34").status == "failed" and copied[2] == "keep me" and not Actions.watching()
+		and toasts[1].detail == "no such directory. Your message is on the clipboard.", show(toasts))
+	world.open_error, ctx.copy = nil, nil
+
+	-- Two messages that run out in one look go to the clipboard together,
+	-- oldest first; neither copy replaces the other.
+	Actions.reset()
+	copied = {}
+	ctx.copy = function(_cx, text) table.insert(copied, text) end
+	table.clear(toasts)
+	world.fill_ready = false
+	world.start_pane = 7001
+	acks = cycle(box({ rec("900.b1.40", "resume", { payload = { cwd = CWD, file = FILE, text = "older words" } }) }), nil, ctx)
+	world.start_pane = 7002
+	ctx.now = started_at + 1
+	acks = cycle(box({ rec("900.b1.41", "resume", { payload = { cwd = CWD, file = FILE, text = "newer words" } }) }), acks, ctx)
+	ctx.now = started_at + Actions.START_WATCH_S + 5
+	Actions.watch_starts(nil, ctx)
+	ctx.now = started_at
+	check("resume text: messages that run out together share one clipboard copy", #copied == 1 and copied[1] == "older words\n\nnewer words" and #toasts == 1
+		and toasts[1].detail == "omp showed no message field. Your messages are on the clipboard.", show({ copied, toasts }))
+	world.start_pane = 7001
+
+	-- A reload keeps the waiting messages: `fills_saved` gives each change
+	-- until `fills_kept` says it was written (a failed write is tried again),
+	-- and `restore_fills` brings them back to wait for omp again.
+	Actions.reset()
+	check("resume text: nothing to keep at first", Actions.fills_saved() == nil)
+	acks = cycle(box({ rec("900.b1.50", "resume", { payload = { cwd = CWD, file = FILE, text = "survive the reload" } }) }), nil, ctx)
+	local saved = Actions.fills_saved()
+	check("resume text: a waiting message is kept by pane, until it is written", saved ~= nil and saved["7001"] ~= nil and saved["7001"].text == "survive the reload" and Actions.fills_saved() ~= nil, show(saved))
+	Actions.fills_kept()
+	check("resume text: a written change is not given again", Actions.fills_saved() == nil)
+	Actions.reset()
+	Actions.restore_fills({ ["7001"] = saved and saved["7001"], bad = { text = "x", at = 1 }, ["7002"] = { text = 3 } })
+	check("resume text: a reload brings back only good entries", Actions.watching())
+	world.fill_ready, world.calls = true, {}
+	Actions.watch_starts(nil, ctx)
+	check("resume text: and the message reaches omp after the reload, without a second resume", count(world, "fill") == 1 and last_call(world, "fill").pane == 7001 and last_call(world, "fill").text == "survive the reload" and count(world, "open") == 0 and not Actions.watching())
+	local cleared = Actions.fills_saved()
+	check("resume text: the delivered message leaves the kept list", cleared ~= nil and next(cleared) == nil)
+	ctx.copy = nil
 	-- terminal: a shell tab in a folder, no first message, no move.
 	local shells = new_world()
 	local shell_ctx = make_ctx(shells)
@@ -2502,7 +2508,7 @@ do
 	end
 	local sacks = cycle(box({ rec("900.b1.1", "terminal", { payload = { cwd = CWD } }) }), nil, shell_ctx)
 	check("terminal: done with the new pane, a shell in that directory", ack_of(sacks, "900.b1.1").status == "done" and count(shells, "shell") == 1 and last_call(shells, "shell").cwd == CWD, show(ack_of(sacks, "900.b1.1")))
-	check("terminal: opens no omp and moves nothing", count(shells, "open") == 0 and count(shells, "move") == 0)
+	check("terminal: opens no omp and moves nothing", count(shells, "open") == 0 and count(shells, "move") == 0 and count(shells, "project") == 0)
 	for i, payload in { {}, { cwd = "" }, { cwd = "relative" }, { cwd = "/a\nb" } } do
 		local id = "900.b1." .. tostring(10 + i)
 		sacks = cycle(box({ rec(id, "terminal", { payload = payload }) }), sacks, shell_ctx)
@@ -3014,6 +3020,72 @@ do
 	check("identity_ok: the same state with another start (a reused spell)", ok == false and reason ~= nil)
 	ok, reason = Actions.identity_ok(row(5, "idle", 100, { cwd = "/work/x" }), identity(5))
 	check("identity_ok: another directory", ok == false and reason ~= nil)
+end
+
+-- omp's Edit & resend from the card: only an omp the block saw, at its
+-- prompt or working; omp's refusal comes back as the reason.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(6, "waiting_input", 100, { program = "omp" }), row(7, "idle", 100, { program = "claude" }), row(8, "working", 100, { program = "omp" }) })
+	local function edit(id: string, pane: number, state: string?)
+		return rec(id, "edit-turn", { pane = pane, identity = identity(pane, state), payload = { text = "Fix the parser" } })
+	end
+	local acks = cycle(box({ edit("900.b1.1", 5), edit("900.b1.2", 6, "waiting_input"), edit("900.b1.3", 7), edit("900.b1.4", 8, "working") }), nil, ctx)
+	check("edit-turn: an idle omp takes it, with the card's text", ack_of(acks, "900.b1.1").status == "done" and count(world, "edit_turn", 5) == 1 and last_call(world, "edit_turn").text ~= nil, show(ack_of(acks, "900.b1.1")))
+	check("edit-turn: an omp that waits for input refuses", ack_of(acks, "900.b1.2").status == "refused" and count(world, "edit_turn", 6) == 0, show(ack_of(acks, "900.b1.2")))
+	check("edit-turn: another program refuses", ack_of(acks, "900.b1.3").status == "refused" and count(world, "edit_turn", 7) == 0, show(ack_of(acks, "900.b1.3")))
+	check("edit-turn: a working omp takes it", ack_of(acks, "900.b1.4").status == "done" and count(world, "edit_turn", 8) == 1, show(ack_of(acks, "900.b1.4")))
+	world.edit_error = "that is no longer its newest message"
+	acks = cycle(box({ edit("900.b1.5", 5) }), acks, ctx)
+	check("edit-turn: omp's refusal fails it with the reason", ack_of(acks, "900.b1.5").status == "failed" and ack_of(acks, "900.b1.5").detail == "that is no longer its newest message", show(ack_of(acks, "900.b1.5")))
+end
+
+-- Undo on the mark of a rewind made in omp's pane: only an omp the block
+-- saw; the verb gets the message's key.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(7, "idle", 100, { program = "claude" }) })
+	local function undo(id: string, pane: number, key: string?)
+		return rec(id, "undo-rewind", { pane = pane, identity = identity(pane), payload = { rewound = key } })
+	end
+	local acks = cycle(box({ undo("900.u1.1", 5, "abc@s2"), undo("900.u1.2", 7, "abc@s2"), undo("900.u1.3", 5, nil) }), nil, ctx)
+	check("undo-rewind: an omp takes it, with the message's key", ack_of(acks, "900.u1.1").status == "done" and last_call(world, "undo_rewind").rewound == "abc@s2", show(ack_of(acks, "900.u1.1")))
+	check("undo-rewind: another program refuses", ack_of(acks, "900.u1.2").status == "refused" and count(world, "undo_rewind", 7) == 0, show(ack_of(acks, "900.u1.2")))
+	check("undo-rewind: no key fails", ack_of(acks, "900.u1.3").status == "failed", show(ack_of(acks, "900.u1.3")))
+	-- Undo on a card resend's "edited" mark names no key, and waits for the
+	-- turn to end.
+	local wctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(8, "working", 100, { program = "omp" }) })
+	local function undo_resend(id: string, pane: number)
+		return rec(id, "undo-rewind", { pane = pane, identity = identity(pane, "working"), payload = { resend = true } })
+	end
+	acks = cycle(box({ rec("900.u2.1", "undo-rewind", { pane = 5, identity = identity(5), payload = { resend = true } }), undo_resend("900.u2.2", 8) }), nil, wctx)
+	check("undo-rewind: a resend's Undo reaches the verb as one", ack_of(acks, "900.u2.1").status == "done" and last_call(world, "undo_rewind").resend == true and last_call(world, "undo_rewind").rewound == nil, show(ack_of(acks, "900.u2.1")))
+	check("undo-rewind: a resend's Undo refuses while omp works", ack_of(acks, "900.u2.2").status == "refused" and count(world, "undo_rewind", 8) == 0, show(ack_of(acks, "900.u2.2")))
+end
+
+-- A send that stands for a rewound prompt says so to the verb, across the
+-- dispatch record; any other send does not.
+do
+	Actions.reset()
+	local world = new_world()
+	world.messages[5] = { user("start") }
+	world.messages[6] = { user("start") }
+	world.messages[7] = { user("start") }
+	local ctx = make_ctx(world, { row(5, "idle", 100, { program = "omp" }), row(6, "idle", 100, { program = "omp" }), row(7, "idle", 100, { program = "omp" }) })
+	local stands = send_rec("900.b1.1", 5, "Fix the parser")
+	stands.payload.rewound = "14:0a1b2c3d"
+	local resend = send_rec("900.b1.3", 7, "Fix the parser now")
+	resend.payload.rewound, resend.payload.resend = "15:0a1b2c3d", true
+	cycle(box({ stands, send_rec("900.b1.2", 6, "other words"), resend }), nil, ctx)
+	local by_pane = {}
+	for _, call in world.calls do
+		if call.verb == "ask" then by_pane[call.pane] = call end
+	end
+	check("rewound: the send that stands for the prompt says so", by_pane[5] ~= nil and by_pane[5].rewound == "14:0a1b2c3d" and by_pane[5].resend == nil, show(by_pane[5]))
+	check("rewound: another send does not", by_pane[6] ~= nil and by_pane[6].rewound == nil, show(by_pane[6]))
+	check("rewound: a resend's edit tells the verb to check the rewind", by_pane[7] ~= nil and by_pane[7].rewound == "15:0a1b2c3d" and by_pane[7].resend == true, show(by_pane[7]))
 end
 
 T.done()

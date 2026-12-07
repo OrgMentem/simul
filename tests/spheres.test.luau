@@ -1,12 +1,17 @@
 --!nonstrict
--- The shared file, membership, migration and seed cases.
+-- The shared file, membership and seed cases.
 local J = require("../lib/ojson")
 local Spheres = require("../lib/spheres")
-local Store = require("../lib/spheres_file")
 local F = require("./fixtures/spheres/fixtures")
 
 local T = require("./helpers/check")
 local check = T.check
+
+do
+	local policy = Spheres.read('{"version":2,"spheres":[],"lists":{"one":{"items":["rule:exact","rule:glob*"]}}}')
+	check("the spheres file reads exact rule stems", policy.lists.one.items[1] == "rule:exact")
+	check("the spheres file reports a wildcard rule stem", #policy.problems == 1 and policy.problems[1].code == "exact_item_wildcard")
+end
 
 local function plain(v: any): any
 	if type(v) ~= "table" or v == J.null then
@@ -224,44 +229,6 @@ for _, case in cases("seed") do
 		and J.equal(ordered(tree), ordered(J.get(expected, "file"))), J.encode(tree))
 end
 
--- The fixture uses two v1 source locations. Hashing is a host primitive;
--- the shell interop test checks the real hash of the original source.
-for _, case in cases("migrate") do
-	local home, input = J.get(case, "home"), text(J.get(case, "spheres_file"))
-	local source_tree = J.get(case, "sources")
-	local function source(key)
-		local node = J.get(source_tree, key)
-		return if J.is_obj(node) then plain(node) else nil
-	end
-	local first, second = source("simul"), source("agent_areas")
-	for _, operation in J.get(case, "operations").items do
-		local expected, stamp = J.get(case, "expect"), J.get(operation, "migrated_from")
-		local trigger = J.get(operation, "trigger")
-		local hashed = nil
-		local got = Store.plan_migration(trigger, input, first, second, home, J.number(J.get(case, "at")), function(bytes)
-			hashed = bytes
-			return J.get(stamp, "sha256") or string.rep("b", 64)
-		end)
-		local wanted_file = J.copy(J.get(expected, "file"))
-		if J.is_obj(stamp) then J.set(Spheres.editor(wanted_file), "migrated_from", stamp) end
-		local got_file = if got.effect == "existing" and type(wanted_file) ~= "string" then J.decode(got.file) else got.file or J.null
-		if J.is_obj(got_file) then got_file = J.decode(J.encode(got_file)) end
-		local report = records(got.report, function(entry)
-			return object({ code = entry.code, from = entry.from, to = entry.to or J.null })
-		end)
-		local notes = J.get(expected, "problems")
-		local paths = J.get(expected, "conflict_paths")
-		local wants_warnings = J.get(operation, "warnings") or J.arr()
-		check("migrate " .. trigger .. ": " .. J.get(case, "name"), got.effect == J.get(operation, "effect")
-			and got.state == J.get(expected, "state") and got.reason == J.get(expected, "reason")
-			and J.equal(got_file, wanted_file) and unordered(report, J.get(expected, "report"))
-			and unordered(records(got.problems or {}, object), notes or J.arr())
-			and J.equal(J.arr(got.conflict_paths or {}), paths or J.arr()) and J.equal(J.arr(got.warnings or {}), wants_warnings)
-			and (not stamp or hashed == (first or second).text), J.encode(object({ file = got_file, report = report, effect = got.effect })))
-	end
-end
-
-
 -- The editor's changes keep what it does not own.
 do
 	local home = "/Users/u"
@@ -346,12 +313,9 @@ do
 	local added = Spheres.sync_pattern(tree, { "~/@dev", "~/@pim", "~/@clients" }, home)
 	check("sync adds the folders no sphere has as its projects folder", list_text(added) == "[pim,clients]" and J.get(Spheres.find(tree, "pim"), "from") == "pattern" and J.get(Spheres.find(tree, "dev"), "from") == nil)
 	J.set(Spheres.find(tree, "clients"), "deny", J.arr({ "client-data" }))
-	Spheres.set_editor(tree, "repos:pim", true)
-	Spheres.set_editor(tree, "repos:clients", true)
 	local a2, removed, kept = Spheres.sync_pattern(tree, { "~/@research" }, home)
 	check("sync removes a pattern sphere it no longer matches", list_text(removed) == "[pim]" and Spheres.find(tree, "pim") == nil)
 	check("sync keeps one another tool gave keys, without the mark", list_text(kept) == "[clients]" and J.get(Spheres.find(tree, "clients"), "from") == nil and J.get(Spheres.find(tree, "clients"), "deny") ~= nil)
-	check("sync clears only removed spheres' repository switches", Spheres.editor_value(tree, "repos:pim") == nil and Spheres.editor_value(tree, "repos:clients") == true)
 	check("sync never touches a sphere it did not make", Spheres.find(tree, "dev") ~= nil and list_text(a2) == "[research]")
 end
 

@@ -877,10 +877,7 @@ local function restore_values()
 	local now = tern.now()
 	if now - Proc.restore_at < 5000 then return end
 	Proc.restore_at = now
-	-- restore() can migrate legacy values and delete old keys. A secondary
-	-- only reads the store; promotion retries the writer's restoration.
-	local store = require("./lib/store")
-	local read_store = if primary.owns() then store.restore else store.get
+	local read_store = require("./lib/store").restore
 	if not Proc.restored.turns then
 		local ok, value = pcall(read_store, host_api, Contracts.TURNS_KEY)
 		if ok then
@@ -1621,13 +1618,17 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 		local previous = if link.feed_fresh then (link.detail_facts or (if state.offset >= 0 then { at = now } :: Contracts.TurnFacts else nil)) else link.facts
 		local facts = Transcript.parse(pane, entries, if first and restart then nil else previous, now,
 			if link.feed_fresh then link.feed_value else nil)
-		-- The session's id is in its file name; its lineage only the feed
-		-- gives (the entry sits before a tail read), so a read that starts
-		-- over keeps the one the last facts of the same session had.
+		-- The session's id is in its file name; its lineage and the sessions
+		-- it continues only the feed gives (the lineage entry sits before a
+		-- tail read), so a read that starts over keeps the ones the last facts
+		-- of the same session had.
 		local sid = if link.path ~= nil then Feed.session_id(link.path :: string) else nil
 		if sid ~= nil then
 			local held = link.facts or carried_turns[pane]
-			if facts.lineage == nil and held ~= nil and held.omp_session == sid then facts.lineage = held.lineage end
+			if held ~= nil and held.omp_session == sid then
+				if facts.lineage == nil then facts.lineage = held.lineage end
+				if facts.forked_from == nil then facts.forked_from = held.forked_from end
+			end
 			facts.omp_session = sid
 		end
 		first = false
@@ -2531,29 +2532,27 @@ local LAYERS_REAL = not fixture.enabled or tern.getenv("SIMUL_LAYERS") == "real"
 local layer_polls = {
 	git = { at = -math.huge, key = nil :: string?, busy = false, reader = Layers.git_reader() },
 	context = { at = -math.huge, key = nil :: string?, busy = false, reader = Layers.git_reader() },
-	repos = { at = -math.huge, key = nil :: string?, busy = false, scan = nil :: any, config = nil :: any },
+	repos = { at = -math.huge, key = nil :: string?, busy = false, scan = nil :: any, config = nil :: any, scope = nil :: string?, outs = nil :: { [string]: boolean }? },
 	forge = { at = -math.huge, key = nil :: string?, busy = false },
 }
 local have_poll = { at = -math.huge, busy = false }
 
--- The key names only the collection inputs, not unrelated sphere edits.
-local function discovery_input(): (string?, string?)
+-- The key names only the collection inputs, not unrelated sphere edits. The
+-- third value, the scope, leaves out the exclusions (`repo-out:`), which
+-- come fourth as a set: a Hide keeps the scan and the cards it found.
+local function discovery_input(): (string?, string?, string?, { [string]: boolean }?)
 	local ok, raw = pcall(tern.kv.get, "settings")
 	if not ok then return nil, nil end
 	local settings = simul.settings(raw)
-	if settings.discovery == "off" then return nil, nil end
+	local days = tonumber(settings.discovery)
+	if days == nil then return nil, nil end
 	local editor = require("./lib/spheres_editor")
 	local RP = require("./lib/repo_projects")
 	local view = editor.view({ settings = settings, roots_env = tern.getenv("SIMUL_ROOTS") } :: any)
 	local poll = layer_polls.repos
 	local cached = poll.config
 	if cached ~= nil and cached.view == view and cached.choice == settings.discovery then
-		return cached.input, if cached.input ~= nil then sessions_dir() else nil
-	end
-	local days = tonumber(settings.discovery or RP.default(view.reg, view.pending))
-	if days == nil then
-		poll.config = { view = view, choice = settings.discovery }
-		return nil, nil
+		return cached.input, sessions_dir(), cached.scope, cached.outs
 	end
 	local home = editor.home()
 	local choices = RP.read(view.reg.tree, home, tern.runtime.os == "macos")
@@ -2562,10 +2561,13 @@ local function discovery_input(): (string?, string?)
 	for folder in choices.out do table.insert(out, folder) end
 	table.sort(inc)
 	table.sort(out)
-	-- An array gives the key a fixed order at every read.
-	local input = tern.json.encode({ days, editor.layer_roots(view, home), inc, out, home })
-	poll.config = { view = view, choice = settings.discovery, input = input }
-	return input, sessions_dir()
+	-- An array gives the key a fixed order at every read. The sixth entry
+	-- lists the projects folders whose spheres show every direct folder.
+	local roots, folder_roots = editor.layer_roots(view, home)
+	local input = tern.json.encode({ days, roots, inc, out, home, folder_roots })
+	local scope = tern.json.encode({ days, roots, inc, home, folder_roots })
+	poll.config = { view = view, choice = settings.discovery, input = input, scope = scope, outs = choices.out }
+	return input, sessions_dir(), scope, choices.out
 end
 
 -- Runs tools/layers.sh with `args`; `take` gets its decoded JSON object.
@@ -3135,13 +3137,36 @@ local function run_layers(now: number)
 		end, layer_polls.forge)
 	end
 	local poll = layer_polls.repos
-	local input, sessions
-	if on.repos then input, sessions = discovery_input() end
+	local input, sessions, scope, outs
+	if on.repos then input, sessions, scope, outs = discovery_input() end
 	local key = if input ~= nil then input .. "\n" .. (sessions or "") else nil
-	if key ~= poll.key then
-		poll.scan = nil
-		Layers.merge({ repos = {}, repos_partial = key ~= nil }, { git = false, forge = false, repos = true })
+	-- Off clears the cards and the scan. Another scope (period, roots,
+	-- inclusions or session store) keeps both and walks again from the top:
+	-- each pass checks every cached row against the scope it gets
+	-- (tools/layers.sh: the period, in_root, known_session), so a card the
+	-- new scope leaves out goes with that pass, and the folders both scopes
+	-- hold keep their cards meanwhile (a fresh walk reads the whole session
+	-- index, which can take minutes). A Show (an exclusion gone) walks again
+	-- the same way, so the folder the scan skipped comes back.
+	local whole = if scope ~= nil then scope .. "\n" .. (sessions or "") else nil
+	if whole ~= poll.scope then
+		if whole == nil or poll.scan == nil then
+			poll.scan = nil
+			Layers.merge({ repos = {}, repos_partial = key ~= nil }, { git = false, forge = false, repos = true })
+		else
+			-- nil, not {}: an empty table encodes as a JSON object.
+			poll.scan.stack = nil
+		end
+	elseif poll.scan ~= nil and outs ~= nil then
+		for path in poll.outs or {} do
+			if not outs[path] then
+				-- nil, not {}: an empty table encodes as a JSON object.
+				poll.scan.stack = nil
+				break
+			end
+		end
 	end
+	poll.scope, poll.outs = whole, outs
 	local interval = if poll.scan ~= nil and poll.scan.more == true then 0 else LAYERS_S
 	if layer_due(poll, key, now, interval) then
 		local request = { input = tern.json.decode(input :: string), scan = poll.scan, at = now }
@@ -4207,11 +4232,6 @@ local function tick()
 	if not ok then
 		warn_once("step", "tick failed", tostring(err))
 	end
-end
-
-do
-	local SpheresFile = require("./lib/spheres_file")
-	SpheresFile.start()
 end
 
 if fixture.enabled then

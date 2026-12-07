@@ -1,0 +1,132 @@
+import * as fs from "node:fs";
+import { canonicalPath } from "../anchors.ts";
+import { Usage } from "../cli-args.ts";
+import { discoverKit, type KitDiscovery } from "./discover.ts";
+import { installKitSdk, KIT_SDK_DOWNLOAD_MB, kitSdkState, updateKitSdkAfterUpgrade, type KitSdkState } from "./discover-sdk.ts";
+import { scanKit, type KitScan } from "./scan.ts";
+import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
+
+const OUTPUT_LIMIT = 4 * 1024 * 1024;
+const ITEM_LIMIT = 3_000;
+interface SourceFacts { bytes?: number; mtime?: number }
+type CellFacts = Pick<KitCell, "state" | "list" | "reason" | "loadedAs" | "loadedFrom" | "tokens">;
+const ITEM_DIRS: Record<string, true> = { skills: true, rules: true, agents: true, commands: true, "mcp.json": true, "mcp.jsonc": true };
+
+const key = (item: KitItem) => JSON.stringify([item.kind, canonicalPath(item.path), item.name]);
+
+function sourceFacts(file: string): SourceFacts {
+	if (!file.startsWith("/")) return {};
+	try {
+		const stat = fs.statSync(file, { throwIfNoEntry: false });
+		if (stat?.isFile()) return { bytes: stat.size, mtime: stat.mtimeMs };
+	} catch { /* A missing or inaccessible source has no file facts. */ }
+	return {};
+}
+
+function bundleFacts(bundle: KitScan["bundles"][number]) {
+	if (bundle.kind !== "sphere") return bundle;
+	let exists: boolean | undefined, other = false;
+	try {
+		const dir = fs.opendirSync(bundle.path);
+		exists = true;
+		try {
+			for (let i = 0; i < 128; i++) {
+				const entry = dir.readSync();
+				if (!entry) break;
+				if (!entry.name.startsWith(".") && !Object.hasOwn(ITEM_DIRS, entry.name) && !/\.[cm]?[jt]s$/.test(entry.name)) {
+					other = true;
+					break;
+				}
+			}
+		} finally { dir.closeSync(); }
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") exists = false;
+	}
+	return { ...bundle, exists, other };
+}
+
+async function reach(scan: KitScan, sdk: KitSdkState) {
+	const { policy, home, bundles, notices } = scan;
+	const items: (KitItem & SourceFacts)[] = [];
+	const identities = new Map<string, number>();
+	const facts = new Map<string, SourceFacts>();
+	let capped = false;
+	function add(item: KitItem) {
+		const id = key(item), old = identities.get(id);
+		if (old !== undefined) return old;
+		if (items.length >= ITEM_LIMIT) { capped = true; return; }
+		const index = items.length;
+		identities.set(id, index);
+		if (!facts.has(item.path)) facts.set(item.path, sourceFacts(item.path));
+		items.push({ ...item, ...facts.get(item.path) });
+		return index;
+	}
+	for (const item of scan.items) add(item);
+	const spheres = policy.present ? policy.spheres : [];
+	// Consume results in policy order so row IDs and the limit stay stable.
+	const columns = [];
+	for (let i = 0; i < spheres.length; i += 2) {
+		const results: (KitDiscovery | null)[] = await Promise.all(spheres.slice(i, i + 2).map(sphere => sdk.status === "ready"
+			? discoverKit(sphere.name, {}, scan).catch(() => null) : null));
+		for (const [offset, result] of results.entries()) {
+			const sphere = spheres[i + offset];
+			const cells: Record<number, CellFacts> = {};
+			for (const { state, list, reason, loadedAs, loadedFrom, ...item } of result?.cells ?? []) {
+				const index = add(item);
+				if (index !== undefined) cells[index + 1] = { state, list, reason, loadedAs, loadedFrom, tokens: item.tokens };
+			}
+			const checked = result?.status === "checked" && result.ompVersion === sdk.installedVersion;
+			const reason = checked ? undefined : result?.status === "unchecked" ? result.notices.at(-1)?.message
+				: sdk.status === "ready" ? "The check did not complete for this sphere"
+				: sdk.status === "omp_unavailable" ? "Kit cannot read the installed omp version"
+				: `Kit does not have the check for omp ${sdk.installedVersion}`;
+			columns.push({ name: sphere.name, project: result?.project ?? sphere.projects_folder, checked, reason,
+				bundles: result?.bundles, cells: checked ? cells : {} });
+		}
+	}
+	if (capped) notices.push({ message: "Kit reached its item limit" });
+	return { version: KIT_VERSION, home, bundles: bundles.map(bundleFacts), items, notices, sdk: { ...sdk, downloadMB: KIT_SDK_DOWNLOAD_MB }, columns };
+}
+
+export async function kitReadCli(args: string[]): Promise<number> {
+	const [op, ...options] = args;
+	if (op === "install-sdk") {
+		if (!options.length) return installKitSdk() ? 0 : 1;
+		if (options.length === 1 && options[0] === "--after-upgrade") return updateKitSdkAfterUpgrade() ? 0 : 1;
+		if (options.length === 2 && options[0] === "--omp-version" && options[1]) return installKitSdk(undefined, options[1]) ? 0 : 1;
+		throw new Usage("Use kit install-sdk [--after-upgrade | --omp-version VERSION]");
+	}
+	if (!options.includes("--json")) throw new Usage("Kit scan and discover require --json");
+	const flags = options.filter(option => option !== "--json");
+	let result: unknown;
+	if (op === "scan") {
+		if (flags.length && (flags.length !== 1 || flags[0] !== "--reach")) throw new Usage("Use kit scan [--reach] --json");
+		const scan = scanKit(), sdk = kitSdkState(scan.home);
+		const { policy, home: _home, disabledExtensions: _disabled, ...base } = scan;
+		result = flags.length ? await reach(scan, sdk) : { ...base, sdk,
+			policy: policy.present ? { present: true, owner: policy.owner,
+				spheres: policy.spheres.map(({ settings: _settings, ...sphere }) => sphere), lists: policy.lists, placements: policy.placements } : policy };
+	} else if (op === "discover") {
+		let sphere: string | undefined, project: string | undefined;
+		const trust: string[] = [];
+		for (let i = 0; i < flags.length; i += 2) {
+			const flag = flags[i], value = flags[i + 1];
+			if (!value || value.startsWith("-")) throw new Usage(`${flag} needs a value`);
+			if (flag === "--sphere" && !sphere) sphere = value;
+			else if (flag === "--project" && !project) project = value;
+			else if (flag === "--trust-provider") trust.push(value);
+			else throw new Usage(`Unexpected argument: ${flag}`);
+		}
+		if (!sphere) throw new Usage("--sphere needs a sphere name");
+		result = await discoverKit(sphere, { project, trust });
+	} else throw new Usage("Kit scan|discover|install-sdk|plan|apply|undo|recover|consent|rule-support");
+	const text = JSON.stringify(result);
+	if (Buffer.byteLength(text) > OUTPUT_LIMIT) throw new Error("Kit output exceeds the limit");
+	console.log(text);
+	return 0;
+}
+
+if (import.meta.main) {
+	try { process.exit(await kitReadCli(process.argv.slice(2))); }
+	catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); }
+}

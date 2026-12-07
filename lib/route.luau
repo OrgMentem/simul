@@ -87,6 +87,8 @@ export type Extra = {
 	identity: C.Identity?,
 	title: string?,
 	targets: { Target }?,
+	restart_reason: "feed"?,
+	restart_elsewhere: number?,
 	pending: string?,
 	error: string?,
 	error_at: number?, -- epoch s the start failed, for the failed glyph's one shake (never saved)
@@ -94,6 +96,7 @@ export type Extra = {
 	cwd: string?, -- the session explorer's project directory (lib/v_sessions.luau)
 	detail: boolean?, -- the session explorer shows the selected summary in place of the list (the phone)
 	pages: number?, -- the session explorer's pages of rows shown (lib/v_sessions.luau `shown`)
+	back: C.Sheet?, -- the new-agent form the session explorer opened from (`new-older`): esc goes back to it, Resume takes its message
 }
 
 -- What a confirmed sheet asks the window to do (the block adds id, gen, at).
@@ -102,6 +105,7 @@ export type Outcome = { act: C.ActKind, pane: number?, identity: C.Identity?, pa
 -- The state routing needs, taken from the view context.
 export type State = {
 	view: C.View,
+	kit: boolean?,
 	return_sends: boolean?,
 	sheet: C.SheetKind?,
 	cancel: boolean, -- the open confirmation is on Cancel
@@ -123,7 +127,8 @@ export type State = {
 	open: boolean, -- a card is open
 	crew: boolean?,
 	needs: boolean,
-	snoozed: boolean, -- the selected card is snoozed (0.79.0)
+	snoozed: boolean, -- the selected card is snoozed (0.79.0), or its crew has snoozed members
+	snoozable: boolean, -- the selected card can be snoozed (Snooze.can), a crew's from any tab
 	idle_lane: boolean, -- the agents view is on the idle lane (J / K, 0.83.0)
 	held: boolean?, -- a close waits for its undo time (u takes it back; lib/close_undo.luau)
 	can_send: boolean,
@@ -160,6 +165,9 @@ export type State = {
 	-- way: ← ↑ → decide the card on top and ⌫ undoes, as omp's own deck
 	-- takes them; once every card is decided (`deck_done`), ⏎ sends.
 	deck: boolean?,
+	-- The open card's field holds a resend's message before its send
+	-- (lib/resend.luau): esc cancels the edit.
+	resend: boolean,
 	deck_done: boolean?,
 }
 
@@ -295,6 +303,25 @@ function Route.targets(list: C.List?, pane: number?): { Target }
 	return out
 end
 
+-- Count idle restart targets from other windows in a merged roster, but
+-- only send targets from this window.
+function Route.feed_targets(list: C.List?): ({ Target }, number)
+	local out: { Target } = {}
+	local elsewhere = 0
+	if list ~= nil then
+		for _, agent in list.agents do
+			if agent.state == "idle" and agent.omp ~= nil and agent.omp.restartable == true then
+				if agent.window == nil or agent.window == list.window then
+					table.insert(out, target_of(agent))
+				else
+					elsewhere += 1
+				end
+			end
+		end
+	end
+	return out, elsewhere
+end
+
 -- An agent's current omp version as the restart review shows it (the target
 -- version shows once, above the rows); for one Tern no longer draws, that first.
 function Route.versions(agent: C.Agent): string
@@ -355,6 +382,7 @@ function Route.state(ctx: C.ViewCtx): State
 	local answer_line = replying and edited ~= nil and Model.answer_field(ui, edited)
 	local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
 	return {
+		kit = projects and (ui :: any).arena_kit == true and ui.page == nil,
 		view = ui.view,
 		return_sends = ReturnKey.sends(ctx.settings.return_key, ReturnKey.key_touch(ui)),
 		sheet = if sheet ~= nil then sheet.kind else nil,
@@ -377,7 +405,8 @@ function Route.state(ctx: C.ViewCtx): State
 		open = open ~= nil,
 		crew = ui.view == "agents" and Crew.find(ctx.list, ui.open) ~= nil,
 		needs = verbs ~= nil and verbs.lane == "needs",
-		snoozed = verbs ~= nil and verbs.snoozed == true,
+		snoozable = verbs ~= nil and require("./snooze").can(verbs, ctx.now, ctx.list),
+		snoozed = verbs ~= nil and #require("./snooze").snoozed_in(ctx.list, verbs) > 0,
 		idle_lane = ui.view == "agents" and ui.lane == "idle",
 		held = ctx.held ~= nil and next(ctx.held) ~= nil,
 		can_send = verbs ~= nil and Model.can_send(verbs),
@@ -401,6 +430,7 @@ function Route.state(ctx: C.ViewCtx): State
 		asking = asking,
 		field_back = answer_line and (step == "note" or step == "custom" or field_pending or (edited ~= nil and Model.form_field_open(ui, edited))),
 		deck = deck ~= nil,
+		resend = editing and draft ~= nil and draft.resend ~= nil and draft.resend.going == nil,
 		deck_done = deck ~= nil and deck.done,
 	}
 end
@@ -431,7 +461,9 @@ function Route.holds(state: State, when: string?): boolean
 	elseif when == "not-search" then
 		return state.search ~= true and not state.choosing
 	elseif when == "field-leave" then
-		return state.search ~= true and not state.choosing and not state.field_back
+		return state.search ~= true and not state.choosing and not state.field_back and not state.resend
+	elseif when == "resend" then
+		return state.resend and state.search ~= true and not state.choosing
 	elseif when == "field-back" then
 		return state.field_back
 	elseif when == "card" then
@@ -444,6 +476,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.needs
 	elseif when == "snoozed" then
 		return state.snoozed
+	elseif when == "snoozable" then
+		return state.snoozable
 	elseif when == "idle-lane" then
 		return state.idle_lane
 	elseif when == "held" then
@@ -580,6 +614,8 @@ function Route.rows(state: State, behind: boolean?): { Keys.Key }
 		elseif state.page then
 			-- An open page takes the view's place, including while a page field owns the keys.
 			include = scope == "page"
+		elseif state.kit then
+			include = scope == "kit" or scope == "views" and row.act ~= "search"
 		elseif Route.holds(state, "focus-panel") then
 			include = scope == "focus"
 		elseif state.editing then
@@ -823,6 +859,9 @@ local function editor_key(state: State, key: any): Command?
 		if state.field_back then
 			return { act = "answer-back" }
 		end
+		if state.resend then
+			return { act = "resend-cancel" }
+		end
 		return { act = "leave-editor" }
 	end
 	if ReturnKey.submit(key, state.return_sends ~= false) then
@@ -919,6 +958,8 @@ local function view_key(state: State, key: any): Command?
 		act = "view-agents"
 	elseif k == "2" then
 		act = "view-projects"
+	elseif k == "3" then
+		act = "view-kit"
 	elseif k == "/" then
 		act = "search"
 	elseif k == "," then
@@ -941,6 +982,8 @@ local function view_key(state: State, key: any): Command?
 		act = if state.view == "projects" then "new-here" else "sheet-new"
 	elseif state.view == "projects" and k == "o" then
 		act = "older"
+	elseif state.view == "projects" and k == "e" then
+		act = "sph:open"
 	elseif state.view == "agents" and (k == "h" or name == "left") then
 		return { act = "step-lane", n = -1 }
 	elseif state.view == "agents" and (k == "l" or name == "right") then
@@ -992,16 +1035,6 @@ local function view_key(state: State, key: any): Command?
 	return nil
 end
 
--- The edit board owns plain keys. Its fields and confirmation decide which
--- of these verbs is valid; no project-line command can leak through.
-function Route.spheres_key(key: any): string?
-	if type(key) ~= "table" or not plain(key) then return nil end
-	return ({
-		escape = "sph:escape", esc = "sph:escape", enter = "sph:enter", u = "sph:undo",
-		["/"] = "sph:find", ["?"] = "sph:keys",
-	})[char(key)]
-end
-
 -- The command for a key, or nil when the key is not the block's.
 function Route.key(state: State, key: any): Command?
 	if type(key.name) ~= "string" then
@@ -1012,6 +1045,13 @@ function Route.key(state: State, key: any): Command?
 	end
 	if state.page then
 		return page_key(state, key)
+	end
+	if state.kit then
+		if not plain(key) then return nil end
+		local acts: { [string]: string } = { ["1"] = "view-agents", ["2"] = "view-projects", ["3"] = "view-kit",
+			[","] = "sheet-settings", ["?"] = "sheet-keys", n = "sheet-new" }
+		local act = acts[char(key) or ""]
+		return if act then { act = act } else nil
 	end
 	-- The panel owns every key before search, including chords that would
 	-- otherwise scroll, answer or send to a card.
@@ -1027,7 +1067,7 @@ function Route.key(state: State, key: any): Command?
 				return { act = "fc-activate", value = "close" }
 			elseif name == "space" or key.text == " " then
 				return { act = "fc-activate" }
-			elseif char(key) == "e" then
+			elseif char(key) == "f" then
 				return { act = "focus-toggle-all" }
 			end
 		end
@@ -1092,7 +1132,7 @@ function Route.key(state: State, key: any): Command?
 			return command
 		end
 	end
-	if Route.holds(state, "focus-toggle") and plain(key) and char(key) == "e" then
+	if Route.holds(state, "focus-toggle") and plain(key) and char(key) == "f" then
 		return { act = "focus-toggle-all" }
 	end
 	return view_key(state, key)
@@ -1224,7 +1264,7 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		if #targets == 0 then
 			return nil
 		end
-		return { act = "restart", payload = { targets = targets } }
+		return { act = "restart", payload = { targets = targets, reason = extra.restart_reason } }
 	elseif sheet.kind == "new" then
 		local form = extra.form
 		-- A start in flight is not asked for twice.

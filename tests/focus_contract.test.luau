@@ -17,7 +17,7 @@ local function cases(file)
 	return J.get(J.decode(Fixtures[file]), "cases").items
 end
 
-for _, reason in { "v1_conflict", "migration_refused", "unreadable", "invalid_file", "wrong_version",
+for _, reason in { "unreadable", "invalid_file", "wrong_version",
 	"plan_failed", "rollback_failed", "deny_skipped", "rewrite_failed", "needs_restart", "extension_unavailable" } do
 	local policy = C.read_sphere_policy({ state = "unavailable", reason = reason })
 	check("the policy reader preserves " .. reason, policy ~= nil and policy.reason == reason)
@@ -79,20 +79,15 @@ end
 do
 	local previous = { focus_view = { identity = '"Work"|mode' }, focus_override = { spheres = { "source" } } }
 	local saved = V.dump(previous, table.clone)
-	check("A saved choice uses the new field", saved.spheres[1] == "source" and saved.areas == nil) -- v1 saved key
 	local function new_roster(raw)
-		return { list = { focus = { mode = "Work", view = { "papers" } } }, focus_restored = V.load({ focus = raw }) }
+		return { list = { focus = { mode = "Work", mapped = { "papers" } } }, focus_restored = V.load({ focus = raw }) }
 	end
 	local current = new_roster(saved)
 	V.resolve(current)
-	check("A v2 saved choice restores Choose", current.focus_view.kind == "choose" and V.view(current)[1] == "source")
-	local old = new_roster({ identity = '"Work"|direct|"papers"', areas = { "source" } }) -- v1 saved key
-	old.focus_restored = V.load({ focus = V.dump(old, table.clone) })
-	V.resolve(old)
-	check("A v1 saved Choose under direct Focus restores All once", old.focus_view.kind == "all" and V.view(old) == nil and old.focus_ended == nil)
-	old.list.focus = { mode = "Personal", view = { "source" } }
-	V.resolve(old)
-	check("The next Focus change ends the restored All", old.focus_view.kind == "follow")
+	check("A saved choice restores Choose", current.focus_view.kind == "choose" and V.view(current)[1] == "source")
+	current.list.focus = { mode = "Personal", mapped = { "papers" } }
+	V.resolve(current)
+	check("The next Focus change ends the restored Choose", current.focus_view.kind == "follow" and V.view(current)[1] == "papers")
 end
 
 do

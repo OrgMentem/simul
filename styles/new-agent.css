@@ -1,10 +1,7 @@
 /* New-agent form (lib/v_new.luau), opened by the ＋ (0.93.0). */
 
 /* The roster stays hidden through both steps and the retained exit frame. */
-.ar-app.is-new-step1 > .ar-note,
-.ar-app.is-new-step1 > .ar-body,
-.ar-app.is-new-step2 > .ar-note,
-.ar-app.is-new-step2 > .ar-body,
+.ar-app:is(.is-new-step1, .is-new-step2) > :is(.ar-note, .ar-body),
 .ar-app > .ar-naf-panel.is-closed {
 	display: none;
 }
@@ -16,126 +13,132 @@
 	position: relative;
 }
 }
-.ar-app .ar-naf-tap,
-.ar-app .ar-tap {
-	overflow: hidden;
-	cursor: pointer;
-}
-.ar-app .ar-naf-tap .sf-editor,
-.ar-app .ar-tap .sf-editor {
-	box-sizing: border-box;
-	background: none;
-	cursor: pointer;
+.ar-app {
+	& .ar-naf-tap, & .ar-tap {
+		overflow: hidden;
+		cursor: pointer;
+	}
+	& :is(.ar-naf-tap, .ar-tap) .sf-editor {
+		box-sizing: border-box;
+		background: none;
+		cursor: pointer;
+	}
 }
 
 /* The panel ------------------------------------------------------------------ */
 
-.ar-app .ar-naf-panel {
-	border: none;
-	font-family: var(--sans);
-	background: transparent;
+/* Its slide (up when it opens, down over C.TIME.leave_ms when it closes) is
+   `ar-a3` and `ar-a0` below (user, 2026-11-04). */
+.ar-app {
+	& .ar-naf-panel {
+		min-height: 0;
+		border: none;
+		font-family: var(--sans);
+		background: transparent;
+	}
+	& .ar-naf-body {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+	}
+	& .ar-naf-panel.is-open {
+		display: flex;
+		flex: 1 1 0;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		max-height: 100%;
+		overflow: hidden;
+		animation: ar-a3 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+
+		&.is-leaving {
+			animation: ar-a0 180ms cubic-bezier(0.4, 0, 1, 1) both;
+			pointer-events: none;
+		}
+		/* Above the foot row (0.64.3); max 680px. */
+		& > .ar-naf-body {
+			flex: 1 1 0;
+			width: 100%;
+			max-width: 860px;
+			max-height: 680px;
+			box-sizing: border-box;
+			gap: 14px;
+			padding: 14px 20px 16px;
+		}
+	}
+	/* Step 1 is wider: the cards sit three across. */
+	& .ar-naf-panel.is-step1 > .ar-naf-body { max-width: 1100px; }
 }
-.ar-app .ar-naf-body {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	min-width: 0;
-	min-height: 0;
-}
-.ar-app .ar-naf-panel.is-open {
-	display: flex;
-	flex: 1 1 0;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	max-height: 100%;
-	overflow: hidden;
-	animation: ar-naf-up 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-.ar-app .ar-naf-panel.is-open.is-leaving {
-	animation: ar-naf-down 180ms cubic-bezier(0.4, 0, 1, 1) both;
-	pointer-events: none;
-}
-/* Above the foot row (0.64.3); max 680px. */
-.ar-app .ar-naf-panel.is-open > .ar-naf-body {
-	flex: 1 1 0;
-	width: 100%;
-	max-width: 860px;
-	max-height: 680px;
-	box-sizing: border-box;
-	gap: 14px;
-	padding: 14px 20px 16px;
-}
-/* Step 1 is wider: the cards sit three across. */
-.ar-app .ar-naf-panel.is-step1 > .ar-naf-body { max-width: 1100px; }
 /* Step 1 can move its field into the roster row in a narrow pane. */
 .sf-region.sf-region .ar-app.has-new-form .ar-row-find,
 .sf-region.sf-region .ar-app.has-new-form .ar-row-field .sf-input {
-	border-radius: var(--ar-rf);
+	border-radius: var(--_q);
 	background: var(--l1);
 	font: 13px/1.5 var(--sans);
 }
 
-.ar-naf-fill { flex: 1 1 auto; }
+.ar-naf-fill { flex: auto; }
 
 /* The project tile (the projects view's mark, a size up). */
-.ar-app .ar-naf-mark,
-.ar-app .ar-naf-chip-mark {
-	display: flex;
-	flex: none;
-	color: var(--t2);
+.ar-app {
+	& .ar-naf-mark, & .ar-naf-chip-mark {
+		display: flex;
+		flex: none;
+		color: var(--t2);
+	}
+	& .ar-naf-mark {
+		& .ar-ptile {
+			width: 30px;
+			height: 30px;
+			border-radius: 8px;
+			font-size: 13px;
+		}
+		& > .sf-icon {
+			width: 30px;
+			height: 16px;
+		}
+	}
+	& .ar-naf-chip-mark .ar-ptile {
+		width: 20px;
+		height: 20px;
+		border-radius: 6px;
+		font-size: 11px;
+	}
 }
-.ar-app .ar-naf-mark .ar-ptile {
-	width: 30px;
-	height: 30px;
-	border-radius: 8px;
-	font-size: 13px;
-}
-.ar-app .ar-naf-mark > .sf-icon {
-	width: 30px;
-	height: 16px;
-}
-.ar-app .ar-naf-chip-mark .ar-ptile {
-	width: 20px;
-	height: 20px;
-	border-radius: 6px;
-	font-size: 11px;
-}
-.ar-naf-panel .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-tile) 32%, transparent); }
+.ar-naf-panel .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--_g) 32%, transparent); }
 
 /* The content fills the room above the foot row and scrolls once taller. */
-.ar-app .ar-naf-scroll,
-.ar-app .ar-naf-work {
-	display: flex;
-	flex: 1 1 0;
-	flex-direction: column;
-	min-width: 0;
-	min-height: 0;
-	overflow-y: auto;
-	margin-right: -10px;
-	padding: 2px 10px 2px 0;
-	overscroll-behavior: contain;
+.ar-app {
+	& .ar-naf-scroll, & .ar-naf-work, & [data-role=ar-naf-list] {
+		display: flex;
+		flex: 1 1 0;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+		margin-right: -10px;
+	}
+	& .ar-naf-scroll, & .ar-naf-work {
+		overflow-y: auto;
+		padding: 2px 10px 2px 0;
+		overscroll-behavior: contain;
+	}
+	/* Step 1's list is Tern's scroll node (lib/v_new.luau): the box fills that
+	   room, its view scrolls, and the view is at least the box's height so a
+	   short list still sits at the foot (.ar-naf-grid's margin-top: auto). */
+	& [data-role=ar-naf-list] {
+		& > .sf-scroll-view {
+			display: flex;
+			flex-direction: column;
+			min-height: 100%;
+			box-sizing: border-box;
+			padding: 2px 10px 2px 0;
+			overscroll-behavior: contain;
+		}
+		& > .sf-scroll-bar > .sf-scroll-thumb { background: var(--t3); }
+	}
 }
-/* Step 1's list is Tern's scroll node (lib/v_new.luau): the box fills that
-   room, its view scrolls, and the view is at least the box's height so a
-   short list still sits at the foot (.ar-naf-grid's margin-top: auto). */
-.ar-app [data-role=ar-naf-list] {
-	display: flex;
-	flex: 1 1 0;
-	flex-direction: column;
-	min-width: 0;
-	min-height: 0;
-	margin-right: -10px;
-}
-.ar-app [data-role=ar-naf-list] > .sf-scroll-view {
-	display: flex;
-	flex-direction: column;
-	min-height: 100%;
-	box-sizing: border-box;
-	padding: 2px 10px 2px 0;
-	overscroll-behavior: contain;
-}
-.ar-app [data-role=ar-naf-list] > .sf-scroll-bar > .sf-scroll-thumb { background: var(--t3); }
 .ar-naf-quiet {
 	flex: none;
 	padding: 0 2px 8px;
@@ -143,18 +146,19 @@
 	font: 13px/1.6 var(--sans);
 }
 /* Step 2 sits over one field so a drag keeps the keyboard up. */
-.ar-app .ar-naf-work-in {
-	position: relative;
-	display: flex;
-	flex: 1 0 auto;
-	flex-direction: column;
-	min-width: 0;
-}
-.ar-app .ar-naf-tap.is-back { z-index: 0; }
-.ar-app .ar-naf-work-in > .ar-naf-sections,
-.ar-app .ar-naf-work-in > .ar-naf-quiet {
-	position: relative;
-	z-index: 1;
+.ar-app {
+	& .ar-naf-work-in {
+		position: relative;
+		display: flex;
+		flex: 1 0 auto;
+		flex-direction: column;
+		min-width: 0;
+	}
+	& .ar-naf-tap.is-back { z-index: 0; }
+	& .ar-naf-work-in > :is(.ar-naf-sections, .ar-naf-quiet) {
+		position: relative;
+		z-index: 1;
+	}
 }
 .ar-naf-sections,
 .ar-naf-section,
@@ -180,8 +184,7 @@
 	min-width: 0;
 	margin-top: auto;
 }
-.sf-region.sf-region {
-& .ar-naf-card {
+.sf-region.sf-region .ar-naf-card {
 	display: flex;
 	flex: 0 0 calc(33.333% - 4px);
 	align-items: center;
@@ -192,38 +195,27 @@
 	padding: 8px 14px 8px 10px;
 	border: 1px solid var(--l1);
 	border-radius: 14px;
-	background: var(--ar-surface);
+	background: var(--_a);
 	text-align: left;
 	color: var(--t1);
+
+	&:hover {
+		border-color: var(--l2);
+		background: color-mix(in srgb, var(--t1) 5%, var(--_a));
+	}
+	&.is-cursor {
+		border-color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 12%, var(--_a));
+	}
 }
-& .ar-naf-card:hover {
-	border-color: var(--l2);
-	background: color-mix(in srgb, var(--t1) 5%, var(--ar-surface));
-}
-& .ar-naf-card.is-cursor {
-	border-color: var(--accent);
-	background: color-mix(in srgb, var(--accent) 12%, var(--ar-surface));
-}
-}
-.ar-naf-card-text {
-	display: flex;
-	flex: 1 1 auto;
-	flex-direction: column;
-	gap: 3px;
-	min-width: 0;
-}
-.ar-naf-card-top {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	min-width: 0;
-}
-.ar-naf-card-name {
-	flex: 0 1 auto;
+.ar-naf-card-name, .ar-naf-card-last {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.ar-naf-card-name {
+	flex: 0 1 auto;
 	font: 600 14px/1.25 var(--sans);
 }
 .ar-app .ar-naf-card.is-custom .ar-naf-card-name {
@@ -241,10 +233,6 @@
 	font-variant-numeric: tabular-nums;
 }
 .ar-naf-card-last {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 	color: var(--t2);
 	font: 12.5px/1.3 var(--sans);
 }
@@ -286,9 +274,9 @@
 .ar-naf-carry.is-nudge,
 .ar-naf-making-path.is-nudge {
 	color: var(--t1);
-	animation: ar-naf-shake 160ms ease-in-out 3;
+	animation: ar-a2 160ms ease-in-out 3;
 }
-@keyframes ar-naf-shake {
+@keyframes ar-a2 {
 	0%, 100% { transform: none; }
 	25% { transform: translateX(-4px); }
 	75% { transform: translateX(4px); }
@@ -301,8 +289,7 @@
 	gap: 8px;
 	padding-left: 54px;
 }
-.sf-region.sf-region {
-& .ar-naf-pill {
+.sf-region.sf-region .ar-naf-pill {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -315,11 +302,11 @@
 	background: transparent;
 	font: 500 13px/1 var(--sans);
 	white-space: nowrap;
-}
-& .ar-naf-pill:hover {
-	background: var(--sf-shade);
-	color: var(--t1);
-}
+
+	&:hover {
+		background: var(--sf-shade);
+		color: var(--t1);
+	}
 }
 .ar-app .ar-naf-pill > .sf-icon { flex: none; width: 15px; height: 15px; }
 
@@ -371,26 +358,30 @@
 	height: 44px;
 	border: 1px solid var(--l2);
 	border-radius: 22px;
-	background: var(--ar-surface);
+	background: var(--_a);
 }
 & .ar-naf-back:hover, & .ar-naf-lead:hover {
-	background: color-mix(in srgb, var(--t1) 7%, var(--ar-surface));
+	background: color-mix(in srgb, var(--t1) 7%, var(--_a));
 }
 }
-.ar-app .ar-naf-back > .sf-icon { width: 17px; height: 17px; }
-.ar-app .ar-naf-field.is-filter .sf-input {
-	flex: 1 1 auto;
-	min-width: 0;
-	height: 44px;
-	box-sizing: border-box;
-	padding: 11px 40px;
-	border: 1px solid var(--l2);
-	border-radius: var(--ar-rf);
-	background: var(--l1);
-	color: var(--t1);
-	font: 13px/1.5 var(--sans);
+.ar-app {
+	& .ar-naf-back > .sf-icon { width: 17px; height: 17px; }
+	& .ar-naf-field.is-filter {
+		& .sf-input {
+			flex: auto;
+			min-width: 0;
+			height: 44px;
+			box-sizing: border-box;
+			padding: 11px 40px;
+			border: 1px solid var(--l2);
+			border-radius: var(--_q);
+			background: var(--l1);
+			color: var(--t1);
+			font: 13px/1.5 var(--sans);
+		}
+		&.is-naming .sf-input { padding-right: 48px; }
+	}
 }
-.ar-app .ar-naf-field.is-filter.is-naming .sf-input { padding-right: 48px; }
 .ar-naf-glass {
 	position: absolute;
 	left: 68px;
@@ -412,8 +403,7 @@
 	font: 11px/1.2 var(--sans);
 }
 /* The next arrow carries a field: its tap keeps the phone's keyboard up. */
-.sf-region.sf-region {
-& .ar-naf-next {
+.sf-region.sf-region .ar-naf-next {
 	position: absolute;
 	top: 5px;
 	right: 5px;
@@ -423,11 +413,11 @@
 	border-radius: 17px;
 	background: color-mix(in srgb, var(--t1) 12%, transparent);
 	color: var(--t3);
-}
-& .ar-naf-next.is-on {
-	background: var(--accent-fill);
-	color: var(--on-accent, white);
-}
+
+	&.is-on {
+		background: var(--accent-fill);
+		color: var(--on-accent, white);
+	}
 }
 .ar-app .ar-naf-next > .sf-icon { width: 16px; height: 16px; }
 
@@ -512,14 +502,18 @@
 	font: 12px/1.4 var(--sans);
 	font-variant-numeric: tabular-nums;
 }
+/* The section heads let taps through to the field behind (above); their
+   `N older` takes its own, at the right edge, centred on the heading.
+   Tern's button reset sets the margin, hence the region prefix. */
+.ar-naf-section-head.has-older { align-items: center; }
+.sf-region.sf-region .ar-naf-section-head > .ar-pold { position: relative; margin-left: auto; pointer-events: auto; }
 .ar-naf-lines {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
 	min-width: 0;
 }
-.sf-region.sf-region {
-& .ar-naf-line {
+.sf-region.sf-region .ar-naf-line {
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -531,10 +525,10 @@
 	border-radius: 8px;
 	text-align: left;
 	color: var(--t1);
-}
-& .ar-naf-line:hover {
-	background: var(--sf-shade);
-}
+
+	&:hover {
+		background: var(--sf-shade);
+	}
 }
 .ar-app .ar-naf-line > .sf-icon {
 	flex: none;
@@ -542,27 +536,26 @@
 	height: 14px;
 	color: var(--t3);
 }
-.ar-naf-line-title {
-	flex: 1 1 auto;
-	min-width: 0;
+.ar-naf-line-title, .ar-naf-line-state {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+.ar-naf-line-title {
+	flex: auto;
+	min-width: 0;
 	font: 13px/1.35 var(--sans);
 }
 .ar-naf-line.is-past .ar-naf-line-title { color: var(--t2); }
 .ar-naf-line-state {
 	flex: 0 1 auto;
 	max-width: 45%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 	color: var(--t3);
 	font: 11.5px/1.35 var(--sans);
 }
-.ar-naf-line.is-needs .ar-naf-line-state { color: var(--pt-t, var(--sf-c-warning)); }
+.ar-naf-line.is-needs .ar-naf-line-state { color: var(--_i, var(--sf-c-warning)); }
 .ar-naf-line.is-needs.is-t-mute .ar-naf-line-state { color: var(--t1); }
-.ar-naf-line.is-working .ar-naf-line-state { color: var(--sf-c-accent); }
+.ar-naf-line.is-working .ar-naf-line-state,
 .sf-region.sf-region .ar-naf-line.is-past:hover .ar-naf-line-state { color: var(--sf-c-accent); }
 
 /* A panel per layer (lib/start_lane.luau; 0.293.0, prototype/start-lane design C): an `.ar-naf-section` in a quiet
@@ -601,54 +594,57 @@
 	max-height: 55%;
 	box-sizing: border-box;
 	border: 1px solid var(--l2);
-	border-radius: var(--ar-rf);
+	border-radius: var(--_q);
 	background: var(--l1);
-}
-.ar-app .ar-naf-field.is-message > .sf-editor {
-	flex: 1 1 auto;
-	/* One line to start; the box grows with the text up to the field's share. */
-	min-height: 34.5px;
-	overflow-y: auto;
-	padding: 9px 10px 6px;
-	border: none;
-	border-radius: var(--ar-rf) var(--ar-rf) 0 0;
-	background: transparent;
-	color: var(--t1);
-	font: 13px/1.5 var(--sans);
+
+	& > .sf-editor {
+		flex: auto;
+		/* One line to start; the box grows with the text up to the field's share. */
+		min-height: 34.5px;
+		overflow-y: auto;
+		padding: 9px 10px 6px;
+		border: none;
+		border-radius: var(--_q) var(--_q) 0 0;
+		background: transparent;
+		color: var(--t1);
+		font: 13px/1.5 var(--sans);
+	}
 }
 /* Cap is a share, not lines; `maxLines = 4` only keeps the caret in view (user, 2026-11-09: "autoscroll on new lines"). The caret's box is one 19.5px line (cards.css, the `.sf-caret` rule). */
 [data-surface^='plugin.simul.'] .ar-naf-field.is-message > .sf-editor.capped {
 	align-items: stretch;
 	overflow: hidden;
+
+	& > .sf-ed-scroll {
+		max-height: none !important;
+	}
 }
-[data-surface^='plugin.simul.'] .ar-naf-field.is-message > .sf-editor.capped > .sf-ed-scroll {
-	max-height: none !important;
+.ar-app {
+	& .ar-naf-images {
+		flex: none;
+		max-height: 80px;
+		overflow-y: auto;
+		padding: 0 14px;
+	}
+	& .ar-naf-bar {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+		padding: 7px 8px 7px 10px;
+	}
+	& .ar-naf-opts {
+		display: flex;
+		flex: auto;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
 }
-.ar-app .ar-naf-images {
-	flex: none;
-	max-height: 80px;
-	overflow-y: auto;
-	padding: 0 14px;
-}
-.ar-app .ar-naf-bar {
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 8px;
-	min-width: 0;
-	padding: 7px 8px 7px 10px;
-}
-.ar-app .ar-naf-opts {
-	display: flex;
-	flex: 1 1 auto;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-	overflow-x: auto;
-	scrollbar-width: none;
-}
-.sf-region.sf-region {
-& .ar-naf-opt {
+.sf-region.sf-region .ar-naf-opt {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -660,17 +656,6 @@
 	border-radius: 15px;
 	background: transparent;
 	color: var(--t2);
-}
-& .ar-naf-opt:hover {
-	border-color: var(--l2);
-	background: var(--sf-shade);
-	color: var(--t1);
-}
-& .ar-naf-opt.is-on {
-	border-color: transparent;
-	background: var(--ar-tint);
-	color: var(--sf-c-accent);
-}
 }
 .ar-app .ar-naf-opt > .sf-icon {
 	flex: none;
@@ -692,46 +677,49 @@
    no hover). The model takes the room its name needs; the role never
    moves. Hover changes the whole chip, never one segment, so no seam shows.
    Nested under one selector: the styles sit near Tern's 256 KiB limit. */
-.ar-app .ar-naf-opts > .ar-naf-mc {
-	position: relative;
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 6px;
-	height: 30px;
-	box-sizing: border-box;
-	padding: 0;
-	border: 1px solid var(--l1);
-	border-radius: 0;
-	color: var(--t2);
-	&.is-glyph {
-		margin-right: -6px; /* closes the bar's 6px gap: one chip */
-		padding: 0 4px 0 10px;
-		border-right: none;
-		border-radius: 15px 0 0 15px;
+.ar-app .ar-naf-opts {
+	& > .ar-naf-mc {
+		position: relative;
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 6px;
+		height: 30px;
+		box-sizing: border-box;
+		padding: 0;
+		border: 1px solid var(--l1);
+		border-radius: 0;
+		color: var(--t2);
+
+		&.is-glyph {
+			margin-right: -6px; /* closes the bar's 6px gap: one chip */
+			padding: 0 4px 0 10px;
+			border-right: none;
+			border-radius: 15px 0 0 15px;
+		}
+		&.is-text {
+			max-width: 320px;
+			margin-right: -6px;
+			padding: 0 4px;
+			border-right: none;
+			border-left: none;
+		}
+		&.is-chev {
+			padding: 0 10px 0 4px;
+			border-left: none;
+			border-radius: 0 15px 15px 0;
+		}
+		&.is-chev > .sf-icon { width: 12px; height: 12px; }
+		&.is-chev:hover, &.is-text:hover .ar-naf-mc-model { color: var(--t1); }
+		&.is-glyph:hover .sf-effort { border-radius: 50%; box-shadow: 0 0 0 3px var(--l3); }
+		/* Auto with a role that sets its own level: that level, faded. */
+		&.is-inherit .sf-effort { opacity: 0.45; }
+		&.is-role .ar-naf-mc-role { color: var(--sf-c-accent); }
 	}
-	&.is-text {
-		max-width: 320px;
-		margin-right: -6px;
-		padding: 0 4px;
-		border-right: none;
-		border-left: none;
+	&:has(> .ar-naf-mc:hover) > .ar-naf-mc {
+		border-color: var(--l2);
+		background: var(--sf-shade);
 	}
-	&.is-chev {
-		padding: 0 10px 0 4px;
-		border-left: none;
-		border-radius: 0 15px 15px 0;
-	}
-	&.is-chev > .sf-icon { width: 12px; height: 12px; }
-	&.is-chev:hover, &.is-text:hover .ar-naf-mc-model { color: var(--t1); }
-	&.is-glyph:hover .sf-effort { border-radius: 50%; box-shadow: 0 0 0 3px var(--l3); }
-	/* Auto with a role that sets its own level: that level, faded. */
-	&.is-inherit .sf-effort { opacity: 0.45; }
-	&.is-role .ar-naf-mc-role { color: var(--sf-c-accent); }
-}
-.ar-app .ar-naf-opts:has(> .ar-naf-mc:hover) > .ar-naf-mc {
-	border-color: var(--l2);
-	background: var(--sf-shade);
 }
 .ar-naf-mc-role,
 .ar-naf-mc-model {
@@ -749,8 +737,7 @@
 	flex: 0 1 auto;
 	font: 12px/1 var(--sans);
 }
-.sf-region.sf-region {
-& .ar-naf-send {
+.sf-region.sf-region .ar-naf-send {
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -760,28 +747,23 @@
 	padding: 0;
 	border-radius: 17px;
 	background: var(--accent-fill);
-}
-& .ar-naf-send .sf-icon {
-	width: 16px;
-	height: 16px;
-	color: var(--on-accent, white);
-}
-& .ar-naf-send.is-off {
-	background: color-mix(in srgb, var(--t1) 12%, transparent);
-}
-& .ar-naf-send.is-off .sf-icon {
-	color: var(--t3);
-}
-/* Start: arrow breathes; failure shakes once. */
-& .ar-naf-send.is-flying {
-	pointer-events: none;
-	animation: ar-send-wait 900ms ease-in-out infinite;
-}
-}
-@media (prefers-reduced-motion: reduce) {
-	.sf-region.sf-region .ar-naf-send.is-flying {
-		animation: none;
-		opacity: 0.45;
+
+	& .sf-icon {
+		width: 16px;
+		height: 16px;
+		color: var(--on-accent, white);
+	}
+	&.is-off {
+		background: color-mix(in srgb, var(--t1) 12%, transparent);
+
+		& .sf-icon {
+			color: var(--t3);
+		}
+	}
+	/* Start: arrow breathes; failure shakes once. */
+	&.is-flying {
+		pointer-events: none;
+		animation: ar-y 900ms ease-in-out infinite;
 	}
 }
 .ar-app .ar-naf-error {
@@ -794,25 +776,18 @@
 	padding: 0 6px;
 	font: 12px/1.4 var(--sans);
 	color: var(--sf-c-error);
+
+	& .ar-fail { margin-top: 3px; }
 }
-.ar-app .ar-naf-error .ar-fail { margin-top: 3px; }
 .ar-naf-error-t { min-width: 0; overflow-wrap: anywhere; }
 
-@keyframes ar-naf-up {
+@keyframes ar-a3 {
 	from { transform: translateY(24px); opacity: 0; }
 	to { transform: none; opacity: 1; }
 }
-@keyframes ar-naf-down {
+@keyframes ar-a0 {
 	from { transform: none; opacity: 1; }
 	to { transform: translateY(24px); opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-	.ar-app .ar-naf-panel.is-open,
-	.ar-app .ar-naf-panel.is-open.is-leaving,
-	.ar-naf-carry.is-nudge,
-	.ar-naf-making-path.is-nudge {
-		animation: none;
-	}
 }
 
 /* Narrow (a Mac window, a phone on its side): a closer column. */
@@ -830,43 +805,51 @@
 }
 /* Phone: reversed list; icon-only pills. */
 @media (max-width: 520px) {
-	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
-		max-height: none;
-		gap: 10px;
-		padding: 8px 8px 8px;
-	}
-	.ar-app .ar-naf-grid {
-		flex-direction: column-reverse;
-		flex-wrap: nowrap;
-		gap: 4px;
+	.ar-app {
+		& .ar-naf-panel.is-open > .ar-naf-body {
+			max-height: none;
+			gap: 10px;
+			padding: 8px 8px 8px;
+		}
+		& .ar-naf-grid {
+			flex-direction: column-reverse;
+			flex-wrap: nowrap;
+			gap: 4px;
+		}
 	}
 	.sf-region.sf-region .ar-naf-card {
 		flex: none;
 		width: 100%;
 	}
-	.ar-app .ar-naf-mark .ar-ptile {
-		width: 26px;
-		height: 26px;
-		border-radius: 7px;
-		font-size: 12px;
+	.ar-app {
+		& .ar-naf-mark {
+			& .ar-ptile {
+				width: 26px;
+				height: 26px;
+				border-radius: 7px;
+				font-size: 12px;
+			}
+			& > .sf-icon { width: 26px; }
+		}
+		& .ar-naf-section { flex-basis: 100%; }
 	}
-	.ar-app .ar-naf-mark > .sf-icon { width: 26px; }
-	.ar-app .ar-naf-section { flex-basis: 100%; }
 	.sf-region.sf-region .ar-naf-line { min-height: 40px; }
 	/* An open or link line takes no tap on the phone (projects.css `is-mac`), so it does not say Open. */
 	.ar-naf-line.is-mac .ar-naf-line-state { display: none; }
 	.ar-app .ar-naf-bar { padding: 4px 6px 6px 8px; }
 	.sf-region.sf-region .ar-naf-opt { height: 34px; border-radius: 17px; }
-	.ar-app .ar-naf-opt.is-worktree > .ar-naf-opt-l,
-	.ar-app .ar-naf-opt.is-git > .ar-naf-opt-l { display: none; }
+	.ar-app .ar-naf-opt:is(.is-worktree, .is-git) > .ar-naf-opt-l { display: none; }
 	.sf-region.sf-region {
 	& .ar-naf-opt.is-worktree, & .ar-naf-opt.is-git { padding: 0 8px; }
 	}
 	/* Back, the pills and the arrow fit 390 px: a long model ellipsizes. */
-	.ar-app .ar-naf-opts > .ar-naf-mc { height: 34px; }
-	.ar-app .ar-naf-opts > .ar-naf-mc.is-glyph { border-radius: 17px 0 0 17px; }
-	.ar-app .ar-naf-opts > .ar-naf-mc.is-chev { border-radius: 0 17px 17px 0; }
-	.ar-app .ar-naf-opts > .ar-naf-mc.is-text { max-width: 128px; }
+	.ar-app .ar-naf-opts > .ar-naf-mc {
+		height: 34px;
+
+		&.is-glyph { border-radius: 17px 0 0 17px; }
+		&.is-chev { border-radius: 0 17px 17px 0; }
+		&.is-text { max-width: 128px; }
+	}
 	.sf-region.sf-region .ar-naf-send {
 		width: 38px;
 		height: 38px;
@@ -875,26 +858,26 @@
 }
 /* Short windows and the keyboard: the details and the composer share the room. */
 @media (max-height: 500px) {
-	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
-		gap: 8px;
-		padding: 6px 12px 8px;
+	.ar-app {
+		& .ar-naf-panel.is-open > .ar-naf-body {
+			gap: 8px;
+			padding: 6px 12px 8px;
+		}
+		/* The details scroll with the keyboard up (0.64.5); the composer keeps at
+		   most half the room. */
+		& .ar-naf-field.is-message { max-height: 50%; }
+		& .ar-naf-images { max-height: 40px; }
 	}
-	/* The details scroll with the keyboard up (0.64.5); the composer keeps at
-	   most half the room. */
-	.ar-app .ar-naf-field.is-message { max-height: 50%; }
-	.ar-app .ar-naf-images { max-height: 40px; }
 }
 /* The phone with its keyboard up keeps its padding: nothing moves. */
 @media (max-width: 520px) and (max-height: 500px) {
-	.ar-app .ar-naf-panel.is-open > .ar-naf-body {
-		gap: 10px;
-		padding: 8px;
+	.ar-app {
+		& .ar-naf-panel.is-open > .ar-naf-body {
+			gap: 10px;
+			padding: 8px;
+		}
+		& .ar-naf-card { min-height: 0; }
 	}
-	.ar-app .ar-naf-card { min-height: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-	.ar-app .ar-naf-carry.is-nudge,
-	.ar-app .ar-naf-making-path.is-nudge { animation: none; }
 }
 
 /* Motion (0.292.0; lib/v_new.luau `has_form`, `app_class`): `is-naf` rides
@@ -903,13 +886,13 @@
 /* The one row's height (top.css: 7 + 34 + 7; the phone's 6 + 44 + 8). */
 .ar-app.is-naf {
 	position: relative;
-	--ar-row-h: 48px;
+	--_rh: 48px;
 }
 @media (max-width: 640px) {
-	.ar-app.is-naf { --ar-row-h: 58px; }
+	.ar-app.is-naf { --_rh: 58px; }
 }
 @media (max-height: 500px) {
-	.ar-app.is-naf { --ar-row-h: 58px; }
+	.ar-app.is-naf { --_rh: 58px; }
 }
 
 /* Opening and leaving: the roster keeps its own layout, and the form lies
@@ -918,28 +901,25 @@
    preset (sandbox, 2026-11-28). */
 .ar-app.is-naf:is(.is-new-opening, .is-new-leaving) > .ar-naf-panel.is-open {
 	position: absolute;
-	top: 0;
-	right: 0;
-	bottom: 0;
-	left: 0;
+	inset: 0;
 	z-index: 3;
 }
 .ar-app.is-naf.is-new-row:is(.is-new-opening, .is-new-leaving) > .ar-naf-panel.is-open {
-	bottom: var(--ar-row-h);
+	bottom: var(--_rh);
 }
-/* The roster fades out under the rising form (`ar-naf-up`, 260 ms), and
-   back in under the sinking one (`ar-naf-down`, 180 ms). The row turns into
+/* The roster fades out under the rising form (`ar-a3`, 260 ms), and
+   back in under the sinking one (`ar-a0`, 180 ms). The row turns into
    step 1's search at once and fades in; at step 2 it goes with the roster. */
 .ar-app.is-naf.is-new-opening > :is(.ar-body, .ar-note),
 .ar-app.is-naf.is-new-opening:not(.is-new-row) > .ar-row {
 	pointer-events: none;
-	animation: ar-naf-out 160ms ease-out both;
+	animation: ar-a1 160ms ease-out both;
 }
 .ar-app.is-naf.is-new-opening.is-new-row > .ar-row {
-	animation: ar-naf-in 200ms ease-out both;
+	animation: ar-v 200ms ease-out both;
 }
 .ar-app.is-naf.is-new-leaving > :is(.ar-body, .ar-note, .ar-row) {
-	animation: ar-naf-in 220ms ease-out both;
+	animation: ar-v 220ms ease-out both;
 }
 
 /* A page move (lib/new_agent.luau `turn`): the page that comes in slides
@@ -949,59 +929,48 @@
    from search to message). The line under a typed message and a failed
    start's cause are not part of the page and come in as before. */
 .ar-app.is-naf {
-	& .ar-naf-panel.is-turn-fwd.is-turn-a > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-naf-from-r-a 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-	& .ar-naf-panel.is-turn-fwd.is-turn-b > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-naf-from-r-b 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-	& .ar-naf-panel.is-turn-back.is-turn-a > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-naf-from-l-a 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-	& .ar-naf-panel.is-turn-back.is-turn-b > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-naf-from-l-b 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-	& .ar-naf-panel.is-turn-a > .ar-naf-body > .ar-naf-field { animation: ar-naf-rise-a 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-	& .ar-naf-panel.is-turn-b > .ar-naf-body > .ar-naf-field { animation: ar-naf-rise-b 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	& .ar-naf-panel.is-turn-fwd.is-turn-a > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-t 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	& .ar-naf-panel.is-turn-fwd.is-turn-b > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-u 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	& .ar-naf-panel.is-turn-back.is-turn-a > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-r 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	& .ar-naf-panel.is-turn-back.is-turn-b > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-s 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	/* The field at the foot rises with the page: the panel's field, and
+	   step 1's search in the row (the phone). */
+	& .ar-naf-panel.is-turn-a > .ar-naf-body > .ar-naf-field,
+	&.is-nt-a > .ar-row.is-open { animation: ar-w 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	& .ar-naf-panel.is-turn-b > .ar-naf-body > .ar-naf-field,
+	&.is-nt-b > .ar-row.is-open { animation: ar-x 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 }
-/* Step 1's search in the row (the phone) rises with the page. */
-.ar-app.is-naf.is-nt-a > .ar-row.is-open { animation: ar-naf-rise-a 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-.ar-app.is-naf.is-nt-b > .ar-row.is-open { animation: ar-naf-rise-b 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 
-@keyframes ar-naf-in {
+@keyframes ar-v {
 	from { opacity: 0; }
 	to { opacity: 1; }
 }
-@keyframes ar-naf-out {
+@keyframes ar-a1 {
 	from { opacity: 1; }
 	to { opacity: 0; }
 }
-@keyframes ar-naf-from-r-a {
+@keyframes ar-t {
 	from { transform: translateX(28px); opacity: 0; }
 	to { transform: none; opacity: 1; }
 }
-@keyframes ar-naf-from-r-b {
+@keyframes ar-u {
 	from { transform: translateX(28px); opacity: 0; }
 	to { transform: none; opacity: 1; }
 }
-@keyframes ar-naf-from-l-a {
+@keyframes ar-r {
 	from { transform: translateX(-28px); opacity: 0; }
 	to { transform: none; opacity: 1; }
 }
-@keyframes ar-naf-from-l-b {
+@keyframes ar-s {
 	from { transform: translateX(-28px); opacity: 0; }
 	to { transform: none; opacity: 1; }
 }
-@keyframes ar-naf-rise-a {
+@keyframes ar-w {
 	from { transform: translateY(10px); opacity: 0; }
 	to { transform: none; opacity: 1; }
 }
-@keyframes ar-naf-rise-b {
+@keyframes ar-x {
 	from { transform: translateY(10px); opacity: 0; }
 	to { transform: none; opacity: 1; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.ar-app.is-naf > :is(.ar-body, .ar-note, .ar-row),
-	.ar-app.is-naf .ar-naf-panel > .ar-naf-body > * {
-		animation: none !important;
-	}
-	/* No fade: what goes is gone at once. */
-	.ar-app.is-naf.is-new-opening > :is(.ar-body, .ar-note),
-	.ar-app.is-naf.is-new-opening:not(.is-new-row) > .ar-row,
-	.ar-app.is-naf.is-new-leaving > .ar-naf-panel {
-		opacity: 0;
-	}
-}

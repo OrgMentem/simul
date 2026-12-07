@@ -12,6 +12,7 @@ local FIELDS: { [string]: string } = {
 	crew_active = "number", answer_input = "table",
 	-- The projects view's pivot, `project` or `layer` (lib/v_projects.luau).
 	pivot = "string",
+	arena_kit = "boolean",
 	folds = "table", checks = "table",
 	-- The one row (0.84.0, lib/v_row.luau): the agents opened last, which
 	-- the lane toggle's hold lists.
@@ -55,7 +56,7 @@ end
 -- so its selected row saves as the file the user sees there.
 -- `rows`: the settings rows' layout (lib/v_sheets.luau `Sheets.layout`),
 -- kept with an open settings sheet.
-function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, rows: (number | string)?): any
+function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, rows: string?): any
 	local choices: any = {}
 	for name, kind in FIELDS do
 		if type(ui[name]) == kind then choices[name] = copy(ui[name]) end
@@ -79,10 +80,8 @@ function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, row
 			local selected = if shown ~= nil then shown[sheet.sel] else nil
 			if selected ~= nil then choices.sheet.restore_file = selected.file end
 		elseif sheet.kind == "settings" then
-			-- The settings rows it had: a row added, removed or moved later
-			-- changes what each row number names (a quick reply's edit would
-			-- land on another slot), so restore drops a sheet saved under
-			-- another layout.
+			-- The old layout lets restore find a setting by name if it moved.
+			-- Numbered edits are safe only under the same layout.
 			choices.sheet.rows = rows
 		end
 	end
@@ -105,8 +104,26 @@ function ViewState.dump(ui: any, past: any?, state: State?, shown: { any }?, row
 		prompt_shown = if state ~= nil then state.prompt_shown else nil }
 end
 
+-- Keep the settings destination when a release changes the row order. If a
+-- row is gone, open the first row of its old tab.
+local function migrate_settings(sheet: any, rows: string): any
+	local old = string.split(sheet.rows, ",")[sheet.sel]
+	local name = if old ~= nil then string.match(old, "^([^:]+):") else nil
+	local page = sheet.page or 1
+	local first, first_page = nil, nil
+	for i, entry in string.split(rows, ",") do
+		local key, tab = string.match(entry, "^([^:]+):(%d+)$")
+		local tab_number = tonumber(tab)
+		if tab_number == nil then continue end
+		if key == name then return { kind = "settings", sel = i, page = tab_number, cancel = false } end
+		if tab_number == page and first == nil then first = i end
+		first_page = first_page or tab_number
+	end
+	return { kind = "settings", sel = first or 1, page = if first ~= nil then page else first_page or 1, cancel = false }
+end
+
 -- `rows`: the settings rows' layout now (lib/v_sheets.luau `Sheets.layout`).
-function ViewState.restore(raw: any, ui: any, rows: (number | string)?): State
+function ViewState.restore(raw: any, ui: any, rows: string?): State
 	local state: State = { restored = false, pending = false, generation = 0, scheduled = false }
 	if type(raw) ~= "table" or raw.schema ~= SCHEMA or type(raw.choices) ~= "table" then return state end
 	local choices = raw.choices
@@ -125,17 +142,14 @@ function ViewState.restore(raw: any, ui: any, rows: (number | string)?): State
 		elseif sheet.kind == "sessions" then
 			valid = type(sheet.cwd) == "string"
 		elseif sheet.kind == "settings" then
-			valid = rows ~= nil and sheet.rows == rows
+			valid = rows ~= nil and type(sheet.rows) == "string"
+			if rows ~= nil and valid and sheet.rows ~= rows then
+				sheet = migrate_settings(sheet, rows)
+			end
 		end
 		if valid then
 			ui.sheet = copy(sheet)
 			ui.sheet.rows = nil
-			-- A quick action's edit from before 0.91.0 (a slot: no states)
-			-- would save over another action; it is dropped, the sheet stays.
-			local open = ui.sheet
-			if open.kind == "settings" and open.edit ~= nil and (type(open.edit) ~= "table" or type(open.edit.when) ~= "table") then
-				open.edit, open.field, open.part = nil, nil, nil
-			end
 		end
 	end
 	if type(raw.selections) == "table" then

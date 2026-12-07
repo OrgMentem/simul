@@ -1,3 +1,64 @@
+/* Brand colours (Carbon): graphite primary fills, an orange accent from the
+   logo's lead ticket (darker on light pages, so hovered text, the active nav
+   item on its 10% tint and white text on the accent all pass 4.5:1), and
+   blue links (graphite is too dark to double as the link colour, as
+   Material's primary does by default). */
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #1f1f1f;
+  --md-primary-fg-color--light: #393939;
+  --md-primary-fg-color--dark: #161616;
+  --md-primary-bg-color: #f2f4f8;
+  --md-primary-bg-color--light: rgb(242 244 248 / 70%);
+  --md-accent-fg-color: #a84800;
+  --md-accent-fg-color--transparent: rgb(168 72 0 / 10%);
+  --md-accent-bg-color: #ffffff;
+  --md-accent-bg-color--light: rgb(255 255 255 / 70%);
+  --md-typeset-a-color: #0f62fe;
+}
+
+/* On dark pages the primary fill turns light (the Install button), as the
+   graphite fill turns dark on light pages. */
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #f2f4f8;
+  --md-primary-fg-color--light: #dfdfe0;
+  --md-primary-fg-color--dark: #b6bbc3;
+  --md-primary-bg-color: #161616;
+  --md-primary-bg-color--light: rgb(22 22 22 / 70%);
+  --md-accent-fg-color: #ff832b;
+  --md-accent-fg-color--transparent: rgb(255 131 43 / 10%);
+  --md-accent-bg-color: #161616;
+  --md-accent-bg-color--light: rgb(22 22 22 / 70%);
+  --md-typeset-a-color: #78a9ff;
+}
+
+/* The header and drawer mark: overrides/partials/logo.html holds both inks,
+   and the scheme picks one. The theme's own logo rules (up to
+   `.md-nav .md-nav__title[for=__drawer] .md-logo img` in the phone drawer)
+   set its display, so hiding the other ink must win over all of them. */
+[data-md-color-scheme="default"] .simul-logo--dark,
+[data-md-color-scheme="slate"] .simul-logo--light {
+  display: none !important;
+}
+
+/* The surfaces under the mark take the page colours, as Zensical's modern
+   theme draws them. Both themes paint the header chrome (header, tabs,
+   drawer title, repo link, search, and the page-load progress bar over the
+   header) from the primary tokens; here those tokens take the page's
+   values, so the mark inked for the page sits on the page colour and the
+   chrome's inks show on it in both builders. */
+.md-header,
+.md-tabs,
+.md-progress,
+.md-nav--primary .md-nav__title[for="__drawer"],
+.md-nav__source {
+  --md-primary-fg-color: var(--md-default-bg-color);
+  --md-primary-fg-color--dark: var(--md-default-bg-color);
+  --md-primary-bg-color: var(--md-default-fg-color);
+  /* Full ink: Material's idle search placeholder sits on a 26% black fill. */
+  --md-primary-bg-color--light: var(--md-default-fg-color);
+}
+
 .mdx-hero {
   border-bottom: 0.05rem solid var(--md-default-fg-color--lightest);
   background-color: var(--md-default-bg-color);

@@ -146,4 +146,33 @@ do
 	check("6 split by a focus, the rest of the crew takes its own first need's place", focused ~= nil and order(focused) == "4,5,1", if focused ~= nil then order(focused) else "nil")
 end
 
+-- 7. A lead that edits its own prompt (omp's Edit & resend, a rewind) goes on
+-- in a new session that names the old one (`forked_from`): its crew stays.
+do
+	local lead, w = agent(1, "BUNDLE: Kit", 10, "working"), agent(2, "DES: Kit", 21, "idle")
+	lead.omp_session, lead.forked_from = "new", { "mid", "old" }
+	w.lineage = { parent_session = "old", parent_pane = 1, reports_to = "parent", spawn_id = "sp2", at = 1 }
+	w.reports_to = "parent"
+	local crews = L.crews({ [1] = lead, [2] = w }, {})
+	check("7 a lead in a session that continues its own keeps its crew", #crews == 1 and crews[1].root == 1 and #crews[1].members == 2)
+	check("7 its idle worker is not loose while the lead works", not L.loose(w, { [1] = lead, [2] = w }, {}, {}, false))
+	local near = agent(3, "BUNDLE: Kit", 30, "idle"); near.omp_session, near.forked_from = "branch", { "old" }
+	crews = L.crews({ [1] = lead, [2] = w, [3] = near }, {})
+	check("7 the session that continues it most closely is the lead", #crews == 1 and crews[1].root == 3)
+	local resumed = agent(4, "BUNDLE: Kit", 30, "idle"); resumed.omp_session = "old"
+	crews = L.crews({ [1] = lead, [2] = w, [3] = near, [4] = resumed }, {})
+	check("7 the session itself, open again, beats one that continues it", #crews == 1 and crews[1].root == 4)
+	lead.state = "parked"
+	check("7 a parked lead that continues the session is closed: its worker is loose", L.loose(w, { [1] = lead, [2] = w }, {}, { old = true }, false))
+	lead.state = "working"
+	w.cancelled = { "id:m1" }
+	check("7 a leave cancels the continuing lead's message", L.cancelled({ from = 1, to = 2, at = 5, awaits = true, id = "m1" }, { [1] = lead, [2] = w }))
+	check("7 not when the session itself is open again", not L.cancelled({ from = 1, to = 2, at = 5, awaits = true, id = "m1" }, { [1] = lead, [2] = w, [4] = resumed }))
+	w.cancelled = nil
+	lead.forked_from = nil
+	check("7 a new session that continues none (/new) is not the lead", #L.crews({ [1] = lead, [2] = w }, {}) == 0)
+	check("7 a bad forked_from reads as none", C.read_forked_from({ "a", "b c" }) == nil and C.read_forked_from({}) == nil
+		and #(C.read_forked_from({ "a", "b" }) or {}) == 2)
+end
+
 T.done()

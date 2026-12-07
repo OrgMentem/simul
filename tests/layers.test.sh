@@ -17,7 +17,12 @@ git init -q "$outside"
 mkdir -p "$outside/subfolder" "$direct/sub/.git" "$root/.hidden/skip/.git" "$root/bundle/.skip/.git" "$root/deep/container/skip/.git"
 sessions="$tmp/custom sessions"
 mkdir -p "$sessions/-any"
-jq -nc --arg cwd "$outside/subfolder" '{type:"session",cwd:$cwd}' >"$sessions/-any/2000-01-01T00-00Z_resumed.jsonl"
+# omp's transcripts start with a padded title slot; the session record follows.
+omp_session() {
+	jq -nc --arg title "$2" '{type:"title",v:1,title:$title,source:"auto",pad:(" " * 180)}'
+	jq -nc --arg cwd "$1" '{type:"session",version:3,cwd:$cwd}'
+}
+omp_session "$outside/subfolder" "RESUME: fixture" >"$sessions/-any/2000-01-01T00-00Z_resumed.jsonl"
 session_alias="$tmp/session alias"
 ln -s "$sessions" "$session_alias"
 excluded="$root/excluded"
@@ -65,11 +70,19 @@ echo 'ok   Discovery: partial cursor, exact resumed-session activity, exclusions
 
 # A cursor for the old store must not delay discovery in the new store.
 # Keep the old store in place so stale session facts still look valid there.
+# Walk the old store until the cursor sits in its session index (old
+# transcripts give it more entries than one pass reads).
+mkdir -p "$sessions/-old"
+touch -t 200001010000 "$sessions/-old"/old-{1..200}.jsonl
 old_store=$(discover "$request")
-jq -e '.scan.more' <<<"$old_store" >/dev/null
+for pass in {1..8}; do
+	jq -e '.scan.more and (.scan.stack[0].kind == "index" or .scan.stack[0].kind == "sessions")' <<<"$old_store" >/dev/null && break
+	old_store=$(discover "$(jq -c --argjson request "$request" '$request + {scan:.scan}' <<<"$old_store")")
+done
+jq -e '.scan.more and (.scan.stack[0].kind == "index" or .scan.stack[0].kind == "sessions")' <<<"$old_store" >/dev/null
 new_sessions="$tmp/new sessions"
 mkdir -p "$new_sessions/-any" "$tmp/linked session logs"
-jq -nc --arg cwd "$stale" '{type:"session",cwd:$cwd}' >"$new_sessions/-any/active.jsonl"
+omp_session "$stale" "ACTIVE: fixture" >"$new_sessions/-any/active.jsonl"
 cp "$sessions/-any/2000-01-01T00-00Z_resumed.jsonl" "$tmp/linked session logs/ignored.jsonl"
 ln -s "$tmp/linked session logs" "$new_sessions/-linked"
 ln -s "$tmp/linked session logs/ignored.jsonl" "$new_sessions/-any/ignored.jsonl"
@@ -77,11 +90,80 @@ rm "$session_alias"
 ln -s "$new_sessions" "$session_alias"
 retargeted=$(jq -c --argjson request "$request" '$request + {scan:.scan}' <<<"$old_store")
 retargeted_out=$(discover "$retargeted")
+jq -e --argjson old "$(jq '.scan.generation' <<<"$old_store")" '.scan.generation == $old + 1' <<<"$retargeted_out" >/dev/null \
+	|| { echo "FAIL a new store did not restart the walk: $retargeted_out"; exit 1; }
+for pass in {1..8}; do
+	jq -e '.scan.more' <<<"$retargeted_out" >/dev/null || break
+	retargeted_out=$(discover "$(jq -c --argjson request "$request" '$request + {scan:.scan}' <<<"$retargeted_out")")
+done
 jq -e --arg stale "$stale" --arg outside "$outside" '
-	.scan.more and any(.repos[]; .c == $stale and .session_at > 0)
+	any(.repos[]; .c == $stale and .session_at > 0)
 	and (any(.repos[]; .c == $outside) | not)
 ' <<<"$retargeted_out" >/dev/null
 echo 'ok   Discovery follows the configured store, restarts on retarget, and skips links inside the store'
+
+# A fresh walk reads the spheres' folders before the session index, so a
+# large index cannot hold their cards back; a title slot longer than one
+# read still gives the session record behind it.
+order_root="$tmp/order root"
+git init -q "$order_root/repo"
+git -C "$order_root/repo" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture
+# An old commit and a recent session: the session alone keeps its card.
+quiet="$order_root/quiet"
+git init -q "$quiet"
+GIT_COMMITTER_DATE=2000-01-01T00:00:00 git -C "$quiet" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture
+long_titled="$tmp/long titled"
+git init -q "$long_titled"
+big_sessions="$tmp/big sessions"
+for i in 1 2 3; do mkdir -p "$big_sessions/-s$i"; touch -t 200001010000 "$big_sessions/-s$i"/old-{1..60}.jsonl; done
+mkdir -p "$big_sessions/-long"
+{ jq -nc --arg pad "$(printf '%*s' 9000 '')" '{type:"title",v:1,title:"LONG: fixture",pad:$pad}'
+	jq -nc --arg cwd "$long_titled" '{type:"session",version:3,cwd:$cwd}'; } >"$big_sessions/-long/long.jsonl"
+mkdir -p "$big_sessions/-quiet"
+omp_session "$quiet" "QUIET: fixture" >"$big_sessions/-quiet/quiet.jsonl"
+order_request=$(jq -nc --argjson at "$stamp" --arg root "$order_root" --arg home "$HOME" \
+	'{at:$at,input:[7,[$root],[],[],$home]}')
+order_out=$(sh tools/layers.sh repos "$big_sessions" <<<"$order_request")
+jq -e --arg repo "$order_root/repo" '.scan.more and any(.repos[]; .c == $repo)' <<<"$order_out" >/dev/null \
+	|| { echo "FAIL the first pass did not reach the sphere folder: $order_out"; exit 1; }
+for pass in {1..8}; do
+	order_out=$(sh tools/layers.sh repos "$big_sessions" <<<"$(jq -c --argjson request "$order_request" '$request + {scan:.scan}' <<<"$order_out")")
+	jq -e '.scan.more' <<<"$order_out" >/dev/null || break
+done
+jq -e --arg long "$long_titled" '(.repos_partial | not) and any(.repos[]; .c == $long and .session_at > 0)' <<<"$order_out" >/dev/null \
+	|| { echo "FAIL a long title slot hid the session record: $order_out"; exit 1; }
+jq -e --arg quiet "$quiet" 'any(.repos[]; .c == $quiet and .session_at > 0)' <<<"$order_out" >/dev/null
+# The next walk reaches the Git roots first; the card keeps its session.
+order_out=$(sh tools/layers.sh repos "$big_sessions" <<<"$(jq -c --argjson request "$order_request" '$request + {scan:.scan}' <<<"$order_out")")
+jq -e --arg quiet "$quiet" '.scan.more and any(.repos[]; .c == $quiet and .session_at > 0)' <<<"$order_out" >/dev/null \
+	|| { echo "FAIL a new walk dropped a card that only its session holds: $order_out"; exit 1; }
+echo 'ok   Discovery walks the sphere folders before the session index and reads the record behind a title slot'
+
+# A session in a linked worktree (omp's ~/.omp/wt) counts for its main
+# checkout, the card an agent there is on: no card for the worktree folder,
+# whether its `.git` names the repo by an absolute or a relative path.
+wt_main="$tmp/wt main"
+git init -q "$wt_main"
+GIT_COMMITTER_DATE=2000-01-01T00:00:00 git -C "$wt_main" -c user.email=test@example.invalid -c user.name=Test commit -q --allow-empty -m fixture
+wt_abs="$tmp/omp wt/absolute"
+wt_rel="$tmp/omp wt/relative"
+git -C "$wt_main" worktree add -q --detach "$wt_abs"
+git -C "$wt_main" worktree add -q --detach "$wt_rel"
+printf 'gitdir: ../../wt main/.git/worktrees/relative\n' >"$wt_rel/.git"
+mkdir -p "$wt_abs/sub"
+wt_sessions="$tmp/wt sessions"
+mkdir -p "$wt_sessions/-abs" "$wt_sessions/-rel"
+omp_session "$wt_abs/sub" "WTABS: fixture" >"$wt_sessions/-abs/abs.jsonl"
+omp_session "$wt_rel" "WTREL: fixture" >"$wt_sessions/-rel/rel.jsonl"
+wt_request=$(jq -nc --argjson at "$stamp" --arg home "$HOME" '{at:$at,input:[7,[],[],[],$home]}')
+wt_out=$(sh tools/layers.sh repos "$wt_sessions" <<<"$wt_request")
+for pass in {1..4}; do
+	jq -e '.scan.more' <<<"$wt_out" >/dev/null || break
+	wt_out=$(sh tools/layers.sh repos "$wt_sessions" <<<"$(jq -c --argjson request "$wt_request" '$request + {scan:.scan}' <<<"$wt_out")")
+done
+jq -e --arg main "$wt_main" '(.repos | map(.c)) == [$main] and .repos[0].session_at > 0 and (.repos_partial | not)' <<<"$wt_out" >/dev/null \
+	|| { echo "FAIL a worktree session did not count for its main checkout: $wt_out"; exit 1; }
+echo 'ok   Discovery counts a worktree session for its main checkout'
 
 # A parent of home is not permission to enter home. Both a direct exclusion
 # and an exclusion through a symlink must protect the same real repository.
@@ -153,6 +235,32 @@ full_request=$(jq -nc --argjson at "$stamp" --arg late "$late" --arg home "$HOME
 full_out=$(sh tools/layers.sh repos '' <<<"$full_request")
 jq -e --arg late "$late" '(.repos | map(.c)) == [$late] and (.scan.cache | length == 1024)' <<<"$full_out" >/dev/null
 echo 'ok   Discovery probes new roots and evicts inactive rows when the cache is full'
+
+# A folder root (a sphere's `discover: "folders"`): every real, non-hidden
+# direct folder at any age, Git or not, with no commit probe; a link, a
+# file, a hidden folder and a grandchild stay out; an exclusion wins; past
+# 64 a root marks the pass partial.
+studio="$tmp/studio"
+mkdir -p "$studio/cuts" "$studio/old/deeper" "$studio/.hidden" "$studio/gone"
+touch -t 200001010000 "$studio/old" "$studio/file"
+ln -s "$tmp/stale" "$studio/linked"
+git init -q "$studio/repo" && git -C "$studio/repo" -c user.email=t@e.invalid -c user.name=T commit -q --allow-empty -m x
+folder_request=$(jq -nc --argjson at "$stamp" --arg home "$HOME" --arg studio "$studio" \
+	'{at:$at,input:[7,[],[],[$studio + "/gone"],$home,[$studio]]}')
+folder_out=$(sh tools/layers.sh repos '' <<<"$folder_request")
+jq -e --arg s "$studio" '
+	(.repos | map(.c) | sort) == ([$s + "/cuts", $s + "/old", $s + "/repo"] | sort)
+	and all(.repos[]; .f == true)
+	and (.repos[] | select(.c == $s + "/cuts") | .t == 0)
+	and (.repos_partial | not)' <<<"$folder_out" >/dev/null || { echo "FAIL folder root: $folder_out"; exit 1; }
+mkdir "$studio"/many-{1..70}
+many_out=$(sh tools/layers.sh repos '' <<<"$folder_request")
+for pass in {1..4}; do
+	jq -e '.scan.more' <<<"$many_out" >/dev/null || break
+	many_out=$(sh tools/layers.sh repos '' <<<"$(jq -c --argjson request "$folder_request" '$request + {scan:.scan}' <<<"$many_out")")
+done
+jq -e '(.scan.found | length) == 64 and .repos_partial' <<<"$many_out" >/dev/null || { echo "FAIL folder root cap: $(jq -c '{n:(.scan.found|length),p:.repos_partial}' <<<"$many_out")"; exit 1; }
+echo 'ok   Discovery lists each direct folder of a folder root, at any age, up to 64'
 
 # Use one status read and one last-commit read. The path list keeps the
 # order and quoting from porcelain v2, including rename and conflict paths.
@@ -254,7 +362,8 @@ local Layers = require("./lib/layers")
 local Providers = { step = function(_now, _on, folders) provider_dirs = folders end, push_step = function() end }
 local function discovery_input()
 	if not discovery_on then return nil, nil end
-	return roots, configured or profile_sessions
+	-- The scope leaves out the exclusions; roots stands in for both here.
+	return roots, configured or profile_sessions, roots, {}
 end
 LUA
 sed -n -e '/^local function sessions_dir(/,/^end$/p' \
@@ -434,7 +543,25 @@ local continued = assert(discovery_tick())
 assert(continued.request.scan.tag == "continue")
 finish(continued, { repos = {}, repos_partial = false, scan = { more = false } })
 assert(discovery_tick() == nil and Layers.view().repos_partial == nil)
+
+-- A new scope (here a new sphere root) keeps the cards and the cache and
+-- walks again from the top; Off clears both.
+roots = "/roots three"
+local walk = assert(discovery_tick())
+finish(walk, { repos = { { n = "kept", c = "/kept", t = 1 } }, repos_partial = false,
+	scan = { more = false, stack = {}, cache = { ["/kept"] = { t = 1 } } } })
+roots = "/roots four"
+local again = assert(discovery_tick())
+assert(again.request.scan ~= nil and again.request.scan.stack == nil and again.request.scan.cache["/kept"] ~= nil,
+	"a new scope keeps the cache and walks again")
+assert(#Layers.view().repos == 1 and Layers.view().repos[1].c == "/kept", "a new scope keeps the cards until its pass")
+finish(again, { repos = { { n = "kept", c = "/kept", t = 1 } }, repos_partial = false, scan = { more = false, cache = {} } })
+discovery_on = false
+assert(discovery_tick() == nil and #Layers.view().repos == 0)
+discovery_on = true
+assert(assert(discovery_tick()).request.scan == nil)
 print("ok   Discovery stops even with a stale request; a late result cannot publish, and a partial cursor resumes")
+print("ok   Discovery keeps its cards and cache for a new scope and clears them when Off")
 LUA
 luau "$tmp/host.luau"
 echo 'ok   independent 64-folder git, provider-context and forge batches; merges and discovery survive a git timeout'
@@ -795,7 +922,10 @@ absent) printf '{"data":{}}\n' ;;
 partial) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":null}},"errors":[{"type":"INTERNAL","path":["r0","issues"]}]}\n'; exit 1 ;;
 mixed) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":{"totalCount":5}},"r1":null,"r2":null},"errors":[{"type":"NOT_FOUND","path":["r1"]},{"type":"FORBIDDEN","path":["r2"]}]}\n'; exit 1 ;;
 errors) printf '{"errors":[{"message":"Bad credentials"}]}\n' ;;
-hang) exec sleep 30 ;;
+hang)
+	printf '%s\n' "$$" >"$DEADLINE_READY"
+	exec /usr/bin/perl -e 'sleep 30; open my $f, ">", $ARGV[0] or die $!' "$DEADLINE_READY.finished"
+	;;
 esac
 SH
 cat >"$tmp/stubs/curl" <<'SH'
@@ -884,9 +1014,11 @@ out=$(GH_MODE=forbidden forge_run "$back")
 forge_is 'a folder with a backslash whose own repo errored is named failed verbatim' '.forge == {} and .forge_failed == [$back]' --arg back "$back"
 out=$(GH_MODE=data forge_run "$back")
 forge_is 'an answered folder with a backslash in its name is keyed verbatim' '.forge[$back].pr == 3 and .forge_failed == []' --arg back "$back"
-start=$SECONDS
-out=$(GH_MODE=hang LAYERS_CALL_S=1 forge_run "$gh_repo")
-[ $((SECONDS - start)) -lt 10 ] || { echo "FAIL a hanging gh holds the run for $((SECONDS - start)) s"; exit 1; }
+ln -s "$PWD/tests/helpers/deadline-sleep.sh" "$tmp/stubs/sleep"
+out=$(GH_MODE=hang LAYERS_CALL_S=1 TEST_DEADLINE_S=1 DEADLINE_READY="$tmp/gh-hang" forge_run "$gh_repo")
+rm "$tmp/stubs/sleep"
+[ -s "$tmp/gh-hang" ] && [ ! -e "$tmp/gh-hang.finished" ] && ! kill -0 "$(cat "$tmp/gh-hang")" 2>/dev/null ||
+	{ echo "FAIL the deadline did not stop the hanging gh"; exit 1; }
 forge_is 'a hanging gh is stopped after its own limit and counts as failed' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
 
 for case_ in "200:{\"open_pr_counter\":2,\"open_issues_count\":4}:0" "404:{}:0" "401:{}:0" "403:{}:0" "429:{}:0" "503:{}:0" "000::6"; do
@@ -960,7 +1092,7 @@ git init -q "$filtered" && echo base >"$filtered/a.txt" && git -C "$filtered" ad
 git -C "$filtered" -c user.email=test@example.invalid -c user.name=Test commit -q -m file
 git -C "$filtered" config filter.x.clean "sh -c 'touch $tmp/CLEAN_RAN; cat'"
 echo 'a.txt filter=x' >"$filtered/.git/info/attributes"
-sleep 1; touch "$filtered/a.txt"
+touch -t 203001010000 "$filtered/a.txt"
 out=$(sh tools/layers.sh 1 0 <<<"$filtered")
 [ ! -e "$tmp/CLEAN_RAN" ] || { echo "FAIL a repo's own filter driver was run"; exit 1; }
 forge_is "a repo whose own config defines a filter driver gets no git facts, its command not run" ".git == {}"

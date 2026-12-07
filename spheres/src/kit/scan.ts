@@ -1,0 +1,254 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { canonicalPath, canonicalSpheresFile, projectFacts } from "../anchors.ts";
+import { bundleModules, moduleName } from "../bundle.ts";
+import { ompProfile } from "../move/common.ts";
+import { files, isUnder } from "../paths.ts";
+import { planStartup, type PlanInput } from "../plan.ts";
+import { array, isMap, projectsFolderOf, type SpheresFile } from "../spheres-file.ts";
+import { readActivePolicy } from "./deny-policy.ts";
+import { ownerIndex } from "./scan-owners.ts";
+import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice } from "./types.ts";
+
+const MAX_ITEMS = 3_000;
+const MAX_FILE = 256 * 1024;
+const MAX_ENTRIES = 12_000;
+const MCP_FILES = ["mcp.json", ".mcp.json", "mcp.jsonc", ".mcp.jsonc"];
+
+export interface ScanOptions {
+	home?: string;
+	agentDir?: string;
+	policy?: SpheresFile;
+	items?: KitItem[];
+	kitFolder?: string;
+	consent?: readonly string[];
+	chezmoi?: string | false;
+}
+
+export interface KitScan {
+	version: number;
+	home: string;
+	agentDir: string;
+	policyFile: string;
+	policy: SpheresFile;
+	bundles: KitBundle[];
+	disabledExtensions: string[];
+	items: KitItem[];
+	notices: KitNotice[];
+}
+
+export function kitLocation(home: string) {
+	const config = files(process.env, home).spheresFile;
+	return { policyFile: config, kitFolder: path.join(path.dirname(config), "kit"), stateDir: path.dirname(files(process.env, home).focus) };
+}
+
+function* directory(dir: string, notices: KitNotice[], budget: { left: number }) {
+	try {
+		const handle = fs.opendirSync(dir);
+		try {
+			const entries: string[] = [];
+			for (; budget.left > 0; budget.left--) {
+				const entry = handle.readSync();
+				if (!entry) break;
+				if (!entry.name.startsWith(".")) entries.push(entry.name);
+			}
+			yield* entries.sort();
+		} finally { handle.closeSync(); }
+	} catch (e) {
+		const code = (e as NodeJS.ErrnoException).code;
+		if (code !== "ENOENT" && code !== "ENOTDIR") notices.push({ path: dir, message: "Cannot read folder" });
+	}
+}
+
+function metadata(file: string, notices: KitNotice[]): string | undefined {
+	let fd: number | undefined;
+	try {
+		fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+		const stat = fs.fstatSync(fd);
+		if (!stat.isFile()) return;
+		if (stat.size > MAX_FILE) { notices.push({ path: file, message: "File exceeds the metadata limit" }); return; }
+		const bytes = Buffer.allocUnsafe(stat.size);
+		return bytes.toString("utf8", 0, fs.readSync(fd, bytes));
+	} catch (e) {
+		const code = (e as NodeJS.ErrnoException).code;
+		if (code !== "ENOENT" && code !== "ENOTDIR") notices.push({ path: file, message: "Cannot read file" });
+	} finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
+function manifest(root: KitBundle, file: string, kind: KitKind, notices: KitNotice[], add: (i: KitItem) => void) {
+	const text = metadata(file, notices);
+	if (text === undefined) return;
+	const head = /^(?:\uFEFF)?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+	let fields: unknown;
+	try { fields = head && Bun.YAML.parse(head[1]); }
+	catch { notices.push({ path: file, message: "Cannot read frontmatter" }); return; }
+	const shape = isMap(fields) ? fields : {};
+	const name = (kind === "agent" || kind === "skill") && typeof shape.name === "string" && shape.name.trim()
+		? shape.name.trim() : kind === "skill" ? path.basename(path.dirname(file)) : path.basename(file).replace(/\.(md|mdc)$/, "");
+	const description = typeof shape.description === "string" ? shape.description.slice(0, 1024) : undefined;
+	const chars = kind === "rule" && shape.alwaysApply === true ? text.length - (head?.[0].length ?? 0)
+		: kind === "skill" || kind === "agent" ? name.length + (description?.length ?? 0) : 0;
+	add({ kind, name, path: file, bundle: root.path, ...(description && { description }), ...(chars && { tokens: Math.ceil(chars / 4) }) });
+}
+
+function readMcp(root: KitBundle, file: string, notices: KitNotice[], add: (i: KitItem) => void) {
+	const text = metadata(file, notices);
+	if (text === undefined) return;
+	try {
+		const parsed: unknown = Bun.JSONC.parse(text);
+		if (!isMap(parsed) || !isMap(parsed.mcpServers)) return;
+		for (const [name, value] of Object.entries(parsed.mcpServers)) if (isMap(value))
+			add({ kind: "mcp", name, path: file, bundle: root.path, ...(value.enabled === false && { disabled: true }) });
+	} catch { notices.push({ path: file, message: "Cannot read MCP configuration" }); }
+}
+
+function inventory(root: KitBundle, notices: KitNotice[], budget: { left: number }, add: (i: KitItem) => void) {
+	const dir = root.path;
+	if (root.kind === "learned") {
+		for (const name of directory(dir, notices, budget)) manifest(root, path.join(dir, name, "SKILL.md"), "skill", notices, add);
+		return;
+	}
+	const skills = path.join(dir, "skills");
+	const walk = (folder: string, depth: number) => {
+		for (const name of directory(folder, notices, budget)) {
+			const leaf = path.join(folder, name);
+			if (name === "SKILL.md") manifest(root, leaf, "skill", notices, add);
+			else if (depth < 8 && !name.endsWith(".md")) walk(leaf, depth + 1);
+		}
+	};
+	walk(skills, 0);
+	for (const [sub, kind] of [["agents", "agent"], ["rules", "rule"], ["commands", "command"]] as const) {
+		const folder = path.join(dir, sub);
+		for (const name of directory(folder, notices, budget)) if (/\.md$/.test(name) || kind === "rule" && /\.mdc$/.test(name))
+			manifest(root, path.join(folder, name), kind, notices, add);
+	}
+	for (const name of MCP_FILES) readMcp(root, path.join(dir, name), notices, add);
+	if (root.kind !== "external") for (const file of bundleModules(root.kind === "global" ? path.join(dir, "extensions") : dir)) {
+		add({ kind: "extension", name: moduleName(file), path: file, bundle: dir });
+	}
+}
+
+function profileConfig(agentDir: string, notices: KitNotice[]) {
+	const text = metadata(path.join(agentDir, "config.yml"), notices) ?? metadata(path.join(agentDir, "config.yaml"), notices);
+	if (text === undefined) return;
+	try {
+		const config: unknown = Bun.YAML.parse(text);
+		if (isMap(config)) return config;
+	} catch { notices.push({ path: agentDir, message: "Cannot read omp's configuration" }); }
+}
+
+function* configuredPackages(config: Record<string, unknown> | undefined, home: string) {
+	for (const entry of array(config?.extensions)) {
+		if (typeof entry !== "string" || !(entry.startsWith("~/") || path.isAbsolute(entry))) continue;
+		const pkg = entry.startsWith("~/") ? path.join(home, entry.slice(2)) : entry;
+		if (fs.existsSync(path.join(pkg, "package.json")) || fs.existsSync(path.join(pkg, "plugin.json"))) yield pkg;
+	}
+}
+
+function localConsent(stateDir: string): string[] {
+	try {
+		const file = path.join(stateDir, "kit-consent.json");
+		const info = fs.lstatSync(file);
+		if (!info.isFile() || (info.mode & 0o077) !== 0 || info.uid !== process.getuid?.()) return [];
+		const raw: unknown = JSON.parse(metadata(file, []) ?? "null");
+		if (!isMap(raw) || raw.version !== 1 || raw.host !== os.hostname() || !Array.isArray(raw.grants)) return [];
+		const roots: string[] = [];
+		for (const grant of raw.grants) {
+			if (!isMap(grant) || !isMap(grant.enrollment) || grant.enrollment.kind !== "plain"
+				|| typeof grant.enrollment.target !== "string" || !path.isAbsolute(grant.enrollment.target)
+				|| !Array.isArray(grant.anchors) || !grant.anchors.length) continue;
+			const target = grant.enrollment.target;
+			if (grant.anchors.every(anchor => {
+				if (!isMap(anchor) || typeof anchor.path !== "string") return false;
+				try {
+					const stat = fs.lstatSync(anchor.path, { bigint: true });
+					return !stat.isSymbolicLink() && String(stat.dev) === String(anchor.dev) && String(stat.ino) === String(anchor.ino);
+				} catch { return false; }
+			})) roots.push(target);
+		}
+		return roots;
+	} catch { return []; }
+}
+
+export function scanKit(options: ScanOptions = {}): KitScan {
+	const home = options.home ?? os.homedir();
+	const agentDir = options.agentDir ?? ompProfile();
+	const { policyFile, stateDir, kitFolder } = kitLocation(home);
+	const selected = options.policy ? { policy: options.policy, warnings: [] } : readActivePolicy(policyFile, home, () => agentDir);
+	const policy = canonicalSpheresFile(selected.policy);
+	const notices: KitNotice[] = [
+		...policy.problems.map(({ code, at }) => ({ path: policyFile, message: `${code}${at ? ` at ${at}` : ""}` })),
+		...selected.warnings.map(message => ({ path: policyFile, message })),
+	];
+	const own = ownerIndex({ home, kitFolder: options.kitFolder ?? kitFolder, consent: options.consent ?? localConsent(stateDir), chezmoi: options.chezmoi }, notices);
+	const roots = new Map<string, KitBundle>();
+	const addRoot = (raw: string, kind: KitBundle["kind"], sphere?: string) => {
+		const root = path.resolve(raw);
+		const key = canonicalPath(root);
+		const entry = roots.get(key);
+		if (entry) { if (sphere && !entry.spheres.includes(sphere)) entry.spheres.push(sphere); return; }
+		roots.set(key, { path: root, kind, spheres: sphere ? [sphere] : [], owner: own(root, root, kind === "package") });
+	};
+	addRoot(agentDir, "global");
+	addRoot(path.join(agentDir, "managed-skills"), "learned");
+	addRoot(path.join(home, ".agents"), "external");
+	const adoptedShelf = path.join(options.kitFolder ?? kitFolder, "shelf");
+	addRoot(fs.existsSync(adoptedShelf) ? adoptedShelf : path.join(path.dirname(kitFolder), "shelf"), "shelf");
+	if (policy.present) for (const sphere of policy.spheres) {
+		const folder = projectsFolderOf(sphere);
+		if (folder) addRoot(path.join(folder, ".agents"), "sphere", sphere.name);
+		for (const bundle of sphere.bundles) addRoot(bundle, "sphere", sphere.name);
+	}
+	const config = profileConfig(agentDir, notices);
+	for (const pkg of configuredPackages(config, home)) addRoot(pkg, "package");
+	const bundles = [...roots.values()];
+	const items: KitItem[] = [];
+	const budget = { left: MAX_ENTRIES };
+	let capped = false;
+	for (const bundle of bundles) {
+		if (options.items || capped || budget.left === 0) break;
+		inventory(bundle, notices, budget, item => {
+			if (items.length >= MAX_ITEMS) { capped = true; return; }
+			item.owner = bundle.kind === "learned" ? { kind: "unmanaged", root: bundle.path, writable: false, reason: "omp owns Learned" } : own(item.path, bundle.path, bundle.kind === "package");
+			items.push(item);
+		});
+	}
+	if (capped || budget.left === 0) notices.push({ message: "Static scan reached its item or folder limit" });
+	return { version: KIT_VERSION, home, agentDir, policyFile, policy, bundles, items: options.items ?? items, notices,
+		disabledExtensions: array(config?.disabledExtensions).filter((entry): entry is string => typeof entry === "string") };
+}
+
+export function kitPlan(policy: SpheresFile, home: string, project: string, settings: Pick<PlanInput, "read" | "refuse">, remotes?: string[], plannedDirs?: ReadonlySet<string>) {
+	const facts = projectFacts(project, undefined, remotes === undefined && policy.present && policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote")));
+	if (remotes) facts.remotes = remotes;
+	return planStartup({
+		spheresFile: policy, home, anchors: facts.anchors, project: facts,
+		isDir: p => {
+			if (plannedDirs?.has(p)) return true;
+			try { return fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true; }
+			catch { return false; }
+		},
+		pathKey: p => canonicalPath(path.resolve(project, p === "~" ? home : p.startsWith("~/") ? home + p.slice(1) : p)),
+		...settings,
+	});
+}
+
+/** A draft may supply changed policy and item overlays without writing either. */
+export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>) {
+	const plan = kitPlan(kit.policy, kit.home, project, {
+		read: id => ["extensions", "disabledExtensions", "skills.ignoredSkills", "task.disabledAgents", "skills.customDirectories"].includes(id)
+			? { kind: "array", value: id === "disabledExtensions" ? kit.disabledExtensions : [] } : undefined,
+		refuse: () => null,
+	}, undefined, plannedDirs);
+	const bundles = new Set(plan.bundles);
+	const visible = new Set(kit.bundles.filter(b => b.kind !== "shelf" && b.kind !== "sphere").map(b => b.path));
+	return { plan, disabledExtensions: plan.writes.find(w => w.id === "disabledExtensions")?.value ?? kit.disabledExtensions,
+		items: kit.items.filter(item => !item.bundle || visible.has(item.bundle) || bundles.has(canonicalPath(item.bundle))) };
+}
+
+export function sourceBundle(bundles: readonly KitBundle[], file: string): KitBundle | undefined {
+	if (!path.isAbsolute(file)) return;
+	const real = canonicalPath(file);
+	return bundles.findLast(bundle => isUnder(file, bundle.path) || isUnder(real, canonicalPath(bundle.path)));
+}

@@ -44,7 +44,7 @@ end
 -- omp's own selectors on top (C.Agent.role_overrides, FEED.md
 -- `role_overrides`). omp 19.2.1 cycles and resolves roles from this merged
 -- table: `omp --model <fable>` cycles smol → default (fable) → slow. With no
--- overrides, or unknown ones (a feed writer before 0.270.0): `roles`. A
+-- overrides, or unknown overrides: `roles`. A
 -- selector list (a project's `slow: [a/b, c/d]`, which omp joins with ",")
 -- runs the first model omp can reach; Simul takes the first.
 function ModelRole.session_roles(roles: { [string]: string }?, overrides: { [string]: string }?): { [string]: string }?
@@ -135,7 +135,7 @@ end
 -- The thinking level a session runs at, as a card shows it: the level auto
 -- picked for the last prompt as `xhigh(auto)` (user, 2026-11-27), else the
 -- fixed level. `effort` is the feed's level in use, `configured` its
--- `effort_configured` (nil from feed writers before 0.272.0).
+-- `effort_configured` (nil when unknown).
 function ModelRole.level(effort: string?, configured: string?): string?
 	if configured == "auto" then
 		return if effort ~= nil and effort ~= "auto" then effort .. "(auto)" else "auto"
@@ -198,7 +198,7 @@ end
 --   (`temporary`, `fallback`, `prewalk`);
 --   the model, after the role, when no role names it, when the role runs on
 --   this omp's own selector (`role_overrides`), or when Simul cannot tell
---   (`overrides` nil: a feed writer before 0.270.0); a model alone is
+--   (`overrides` nil); a model alone is
 --   `default` on it (a phone's line has room for about 32 characters);
 --   the level the auto picked always (`xhigh(auto)`); a fixed level unless
 --   it is the role's own. A role with no level of its own runs at omp's

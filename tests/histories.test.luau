@@ -32,6 +32,9 @@ check("another folder's sessions stay out", Archive.histories(past, 100)["/x"] =
 check("a folder the index lacks keeps the look's list", Archive.histories({ ["/y"] = past["/w"] }, 100)["/y"] == past["/w"])
 Past.release("/s/w/60.jsonl")
 check("a released claim shows again", #Archive.histories(past, 100)["/w"] == 119)
+local swapped = { ["/w"] = { past["/w"][2], past["/w"][1] } }
+local merged = Archive.histories(swapped, 100)["/w"]
+check("a look's list out of order still gives one newest-first list", #merged == 119 and merged[1].title == "renamed" and merged[2].file == "/s/w/2.jsonl" and merged[119].file == "/s/w/120.jsonl")
 
 local cwd = "/w"
 local sheet = Sessions.open({ ui = {}, past = { [cwd] = full } }, cwd)

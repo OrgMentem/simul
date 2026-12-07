@@ -9,7 +9,8 @@
 # as it was before (or still absent).
 set -u
 cd "$(dirname "$0")/.."
-SCRIPT=$PWD/tools/spheres-write.sh
+package=${1:-$PWD}
+SCRIPT=$package/tools/spheres-write.sh
 fail=0
 check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
@@ -68,13 +69,12 @@ sleep 30 &
 live=$!
 mkdir "$lock" && echo "$live" >"$lock/pid"
 t=$(newtmp '{"v":5}')
-start=$(date +%s)
-out=$(sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg")
+out=$(PERL5LIB="$PWD/tests/helpers" PERL5OPT=-MSimulTestLock SIMUL_TEST_SLEEP_LOG="$tmp/sleep-ms" \
+	sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg")
 rc=$?
-took=$(($(date +%s) - start))
 check "a live lock: exit 3" $([ $rc = 3 ] && echo 0 || echo 1)
 check "a live lock: the holder's pid is printed" $([ "$out" = "$live" ] && echo 0 || echo 1)
-check "a live lock: it tried for about 2 s ($took s)" $([ "$took" -ge 1 ] && [ "$took" -le 5 ] && echo 0 || echo 1)
+check "a live lock: it tried for 2 s on the logical clock" $([ "$(cat "$tmp/sleep-ms")" = 2000 ] && echo 0 || echo 1)
 check "a live lock: still there, untouched" $([ "$(cat "$lock/pid")" = "$live" ] && echo 0 || echo 1)
 check "a live lock: the file is unchanged" $(cmp -s "$reg" "$tmp/seen-by-other" && echo 0 || echo 1)
 kill "$live" 2>/dev/null
@@ -123,7 +123,7 @@ check "two writers on the same read: one writes, the other is told the file chan
 # Prepare requests through the production Luau writer, then execute its real
 # lock/compare/rename script. The CLI has no filesystem API, so only IO is fake.
 mkdir -p "$tmp/lib"
-cp lib/spheres.luau lib/spheres_file.luau lib/ojson.luau "$tmp/lib/"
+cp "$package/lib/spheres.luau" "$package/lib/spheres_file.luau" "$package/lib/ojson.luau" "$tmp/lib/"
 cat >"$tmp/mode-requests.luau" <<'LUA'
 local J = require("./lib/ojson")
 local Spheres = require("./lib/spheres")
@@ -153,6 +153,7 @@ local io = {
 	plugin_dir = ".",
 	run = function(argv, opts, done)
 		runs += 1
+	assert(argv[2] == "./tools/spheres-write.sh", "writer must resolve from the package's own root")
 		local request = J.obj()
 		J.set(request, "before", opts.stdin)
 		J.set(request, "after", files[argv[5]])
@@ -217,92 +218,6 @@ ln -s "../../target/new/spheres.json" "$link"
 t=$(newtmp '{"linked":true}')
 sh "$SCRIPT" "$link" "$link.lock" "$t" absent </dev/null
 check "a dangling link creates the real file and keeps the link" $([ $? = 0 ] && cmp -s "$target" "$link" && [ -L "$link" ] && [ ! -e "$target.lock" ] && echo 0 || echo 1)
-
-# Pause after both locks are held, then create or retarget the destination.
-legacy=$tmp/legacy.json
-printf '%s\n' '{"version":1}' >"$legacy"
-for mode in create appeared directory retarget; do
-	dest=$tmp/migrate-$mode.json
-	original=$dest
-	if [ "$mode" = retarget ]; then
-		original=$tmp/replaced-link-target.json
-		ln -s "$original" "$dest"
-	fi
-	in=$tmp/migrate-in
-	out=$tmp/migrate-out
-	mkfifo "$in" "$out"
-	sh "$SCRIPT" --migrate "$dest" "$legacy" "$tmp/no-source" <"$in" >"$out" &
-	child=$!
-	exec 3>"$in" 4<"$out"
-	read -r ready work <&4
-	[ "$ready" = ready ] || exit 1
-	printf '%s\n' migrated >"$work/new"
-	case $mode in
-		appeared) printf '%s\n' external >"$dest" ;;
-		directory) mkdir "$dest" ;;
-		retarget)
-			rm "$dest"
-			ln -s "$tmp/new-link-target.json" "$dest"
-			printf '%s\n' external >"$tmp/new-link-target.json"
-			;;
-	esac
-	printf 'commit\n' >&3
-	exec 3>&- 4<&-
-	wait "$child"
-	rc=$?
-	case $mode in
-		create)  [ "$rc" = 0 ] && [ "$(cat "$dest")" = migrated ] ;;
-		appeared) [ "$rc" = 4 ] && [ "$(cat "$dest")" = external ] ;;
-		directory) [ "$rc" = 4 ] && [ -d "$dest" ] && [ ! -e "$dest/new" ] ;;
-		retarget) [ "$rc" = 4 ] && [ ! -e "$original" ] && [ "$(cat "$dest")" = external ] ;;
-	esac
-	check "migration commit: $mode" $?
-	check "migration releases locks and removes the temp file: $mode" $([ ! -e "$original.lock" ] && [ ! -e "$legacy.lock" ] && [ ! -e "$work" ] && echo 0 || echo 1)
-	rm "$in" "$out"
-done
-
-# A volume without hard links must refuse migration, never rename into place.
-unsupported_script=$tmp/write-unsupported.sh
-{
-	cat <<'SH'
-link() {
-	case "$LINK_CASE" in
-		dangling) ln -s "$2.target" "$2" ;;
-		denied) echo 'Permission denied' >&2; return 1 ;;
-	esac
-	echo 'Operation not supported' >&2
-	return 1
-}
-mv() { echo 'unexpected migration rename' >&2; return 99; }
-SH
-	cat "$SCRIPT"
-} >"$unsupported_script"
-for mode in unsupported dangling denied; do
-	dest=$tmp/no-exclusive-create-$mode.json
-	in=$tmp/no-exclusive-create-in
-	out=$tmp/no-exclusive-create-out
-	mkfifo "$in" "$out"
-	LINK_CASE=$mode sh "$unsupported_script" --migrate "$dest" "$legacy" "$tmp/no-source" <"$in" >"$out" &
-	child=$!
-	exec 3>"$in" 4<"$out"
-	read -r ready work <&4
-	[ "$ready" = ready ] || exit 1
-	printf '%s\n' migrated >"$work/new"
-	printf 'commit\n' >&3
-	exec 3>&-
-	wait "$child"
-	rc=$?
-	result=$(cat <&4)
-	exec 4<&-
-	case $mode in
-		unsupported) [ "$rc" = 5 ] && [ ! -e "$dest" ] && [[ "$result" = *"does not support exclusive creation"* ]] ;;
-		dangling) [ "$rc" = 4 ] && [ -L "$dest" ] && [ "$(readlink "$dest")" = "$dest.target" ] && [ ! -e "$dest.target" ] ;;
-		denied) [ "$rc" = 1 ] && [ ! -e "$dest" ] && [[ "$result" = *"Permission denied"* ]] ;;
-	esac
-	check "migration without a hard link: $mode" $?
-	check "refused migration keeps its old file and releases both locks: $mode" $([ "$(cat "$legacy")" = '{"version":1}' ] && [ ! -e "$legacy.lock" ] && [ ! -e "$dest.lock" ] && [ ! -e "$work" ] && echo 0 || echo 1)
-	rm "$in" "$out"
-done
 
 ln -s "$dir" "$tmp/folder-alias"
 check "project paths resolve through folder links" $(printf '%s\0%s\0' "$tmp/folder-alias" "$dir" | sh "$SCRIPT" --folders | cmp -s - <(printf '%s\0%s\0' "$dir" "$dir") && echo 0 || echo 1)

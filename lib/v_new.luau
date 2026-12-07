@@ -253,10 +253,26 @@ local function agent_sections(ctx: C.ViewCtx, p: New.Project?, inert: boolean, l
 				actions = if inert then nil else { click = "new-resume=" .. i },
 			}, kids))
 		end
+		-- More sessions than the three lines: `N older ›` opens the session
+		-- explorer over the form (roster.luau `new-older`), as a project
+		-- card's last line does; esc comes back to the form.
+		local head: { any } = { U.text("ar-naf-section-name", "Pick up where you left off", "name") }
+		if #p.past > 3 then
+			-- Its field keeps the phone's keyboard, as a line's does: a drag
+			-- that starts on it scrolls without closing the keyboard.
+			local kids: { any } = { U.text("ar-pold-l", tostring(#p.past - 3) .. " older", "l"), U.icon("chev-r") }
+			if not inert then
+				table.insert(kids, U.tap_field("ar-naf-tap", "tap"))
+			end
+			table.insert(head, U.el("button", {
+				key = "older",
+				class = "ar-pold",
+				title = "Explore the past sessions",
+				actions = if inert then nil else { click = "new-older=3" },
+			}, kids))
+		end
 		table.insert(sections, U.div("ar-naf-section", {
-			U.div("ar-naf-section-head", {
-				U.text("ar-naf-section-name", "Pick up where you left off", "name"),
-			}, "head"),
+			U.div("ar-naf-section-head" .. (if #p.past > 3 then " has-older" else ""), head, "head"),
 			U.div("ar-naf-lines", rows, "lines"),
 		}, "past"))
 	end
@@ -642,7 +658,7 @@ function V.form(ctx: C.ViewCtx): any
 	if open then
 		class ..= turn_class(extra, "is-turn-", true)
 	end
-	return U.div("ar-new-panel ar-naf-panel" .. class, { U.div("ar-naf-body", body, "body") }, "new")
+	return U.div("ar-naf-panel" .. class, { U.div("ar-naf-body", body, "body") }, "new")
 end
 
 return V

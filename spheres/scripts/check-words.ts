@@ -4,10 +4,10 @@ import * as path from "node:path";
 // These names belong to v1. Match words, environment keys, and names in identifiers.
 const retired = /(?:agent[-_ ]areas|(?:^|[^a-z0-9])areas?(?=[^a-z0-9]|$))/i;
 const camel = /(?:^|[a-z0-9])Areas?(?=[A-Z_]|\b)/;
-const exempt = /^(?:spheres\/)?(?:src\/migrate\.ts|test\/(?:fixtures|migration|check-words)\.test\.ts|scripts\/check-words\.ts)$|^tests\/fixtures\/(?:spheres\/(?:migrate|spheres-file|focus|policy|projects-folder)\.json$|spheres\/fixtures\.luau$)/;
+const exempt = /^(?:spheres\/)?(?:test\/(?:cli|check-words)\.test\.ts|scripts\/check-words\.ts)$/;
 
 export function findWords(file: string, text: string): string[] {
-	// The migration, its tests and fixtures name v1 inputs literally.
+	// The CLI tests name the old files and links to check how Simul handles them.
 	// The checker and its tests name the words they check.
 	if (exempt.test(file)) return [];
 	const out: string[] = [];

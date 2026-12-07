@@ -1,11 +1,10 @@
 #!/bin/bash
 # The Simul writer and TypeScript writer lock the real destination.
-# Race writers, then migrate from the same legacy source in both runtimes.
+# Race writers that use different paths to the same file.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 script=$PWD/tools/spheres-write.sh
 writer=$PWD/spheres/src/write.ts
-migrator=$PWD/spheres/src/migrate.ts
 
 check() {
   local label=$1
@@ -278,123 +277,3 @@ for round in 1 2 3; do
   check "round $round: all 16 changes survive in one version 2 spheres file" race "$round"
   check "round $round: link intact; no lock or temp file" no_debris
 done
-
-# Stand in for Tern's native file, process and SHA-256 calls. The Luau CLI
-# runs Store.migrate, and the real shell process holds both locks all the way
-# through the Luau callback that writes the candidate and requests commit.
-mkdir -p "$tmp/lib" "$tmp/migration"
-cp lib/spheres.luau lib/spheres_file.luau lib/ojson.luau "$tmp/lib/"
-cat >"$tmp/host-migration.luau" <<'LUA'
-local Store = require("./lib/spheres_file")
-local input = require("./migration-input")
-local files = { ["/work/first"] = input.first, ["/work/second"] = input.second, [input.first] = input.bytes }
-local callbacks, choice, effect
-local io = {
-	getenv = function(name)
-		return ({ HOME = "/home/user", XDG_CONFIG_HOME = input.config })[name]
-	end,
-	fs = {
-		exists = function(path) return path == input.local_source or files[path] ~= nil end,
-		read = function(path) return assert(files[path], path) end,
-		write = function(path, bytes) files[path] = bytes end,
-	},
-	spawn = function(_, cb)
-		callbacks = cb
-		return { write = function(_, decision) choice = decision end }
-	end,
-	hash = function(bytes)
-		assert(bytes == input.bytes)
-		return input.sha256
-	end,
-	now = function() return 0 end,
-	plugin_dir = ".",
-}
-Store.migrate(io, function(result) effect = result.effect end)
-callbacks.stdout("ready /work")
-assert(choice == "commit\n")
-callbacks.exit({ status = 0 })
-assert(effect == "written")
-print(assert(files["/work/new"]))
-LUA
-cat >"$tmp/migration-host.ts" <<'TS'
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import readline from "node:readline";
-import { Readable } from "node:stream";
-
-const [, , tool, dest, src, alternate, gate] = process.argv;
-const runner = import.meta.dir;
-const child = Bun.spawn(["/bin/sh", tool, "--migrate", dest, src, alternate], {
-  stdin: "pipe", stdout: "pipe", stderr: "inherit",
-});
-try {
-  let effect = "";
-  for await (const line of readline.createInterface({ input: Readable.fromWeb(child.stdout) })) {
-    if (line.startsWith("existing ")) { effect = "existing"; continue; }
-    if (!line.startsWith("ready ")) throw new Error(line);
-    const work = line.slice(6);
-    const first = await readFile(join(work, "first"), "utf8");
-    const second = await readFile(join(work, "second"), "utf8");
-    const bytes = readFileSync(first, "utf8");
-    const sha256 = createHash("sha256").update(bytes).digest("hex");
-    if (!existsSync(`${first}.lock/pid`) || !existsSync(`${dest}.lock/pid`))
-      throw new Error("The migration does not hold both locks");
-    const input = { first, second, bytes, sha256, local_source: src, config: process.env.XDG_CONFIG_HOME };
-    writeFileSync(join(runner, "migration-input.luau"),
-      `return {${Object.entries(input).map(([k, v]) => `${k}=[==[${v}]==]`).join(",")}}\n`);
-    // Start the TS creator while the Simul host still holds both locks.
-    writeFileSync(`${gate}/host-locked`, "");
-    const until = Date.now() + 3000;
-    while (!existsSync(`${gate}/ts-started`)) {
-      if (Date.now() >= until) throw new Error("TS creator did not start");
-      await Bun.sleep(10);
-    }
-    const result = Bun.spawnSync(["luau", join(runner, "host-migration.luau")]);
-    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-    writeFileSync(join(work, "new"), result.stdout);
-    child.stdin.write("commit\n");
-    child.stdin.end();
-    effect = "written";
-  }
-  if (await child.exited !== 0 || !effect) throw new Error("Simul migration failed");
-  console.log(effect);
-} finally {
-  if (child.exitCode === null) { child.stdin.end(); child.kill(); }
-}
-TS
-cat >"$tmp/migration-ts.ts" <<'TS'
-import { writeFileSync } from "node:fs";
-const [, , module, dest, src, alternate, gate] = process.argv;
-const { migrateSpheresFile } = await import(module);
-writeFileSync(`${gate}/ts-started`, "");
-console.log(migrateSpheresFile(dest, [src, alternate], "/home/user").effect);
-TS
-
-# The two v1 entry points reach the same file. Neither may change its bytes.
-legacy=$dir/areas.json
-legacy_link=$XDG_CONFIG_HOME/agent-areas/areas.json
-mkdir -p "${legacy_link%/*}"
-printf '%s\n' '{"version":1,"owner":"tools","areas":[{"name":"source","paths":["/interop/source"]}],"x-legacy":true}' >"$legacy"
-ln -s "$legacy" "$legacy_link"
-cp "$legacy" "$tmp/legacy.before"
-rm "$reg"
-bun "$tmp/migration-host.ts" "$script" "$reg" "$legacy" "$legacy_link" "$tmp/migration" >"$tmp/host.effect" &
-host_pid=$!
-check "Simul holds both migration locks before conversion" until_exists "$tmp/migration/host-locked"
-bun "$tmp/migration-ts.ts" "$migrator" "$link" "$legacy" "$legacy_link" "$tmp/migration" >"$tmp/ts.effect" &
-ts_pid=$!
-wait "$host_pid"
-wait "$ts_pid"
-check "The racing TS creator uses the file that Simul migrated once" test "$(cat "$tmp/host.effect" "$tmp/ts.effect")" = $'written\nexisting'
-check "The legacy source and its alias keep the old bytes" cmp -s "$legacy_link" "$tmp/legacy.before"
-check "Migration records the real source, its original hash, and the time" \
-  jq -e --arg path "$legacy" --arg sha "$(shasum -a 256 <"$legacy" | cut -d' ' -f1)" \
-  '.version == 2 and .owner == "tools" and .["x-legacy"] == true and
-    (.editors.simul.migrated_from | .path == $path and .sha256 == $sha and (.at | type) == "number")' "$reg"
-check "The TS writer can add a sphere to the host's migrated file" agent_write after-migration write
-check "Migration and the next write keep the converted sphere and the new one" file_has source after-migration
-check "Neither migration leaves a lock or staging file" bash -c \
-  '[[ -f "$1" && -L "$2" && ! -e "$1.lock" && ! -e "$3.lock" ]] && ! compgen -G "${1%/*}/.spheres-*" >/dev/null' \
-  _ "$reg" "$link" "$legacy"

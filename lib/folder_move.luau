@@ -1,7 +1,7 @@
 -- The folder move's pane coordinator. The CLI journal alone decides the disk
 -- outcome. This record holds consent, pane intents and a view of that journal.
 local Kv = require("./kv")
-local Keys = require("./move_keys")
+local Keys = require("./move_paths")
 
 local Move = { KEY = "folder_moves_v1", REQUEST = "folder_move_request_v1", NOTES = "folder_move_notes_v1" }
 Move.CANCEL = "folder_move_cancel_v1:"
@@ -111,7 +111,7 @@ local function signature(r, permit_idle, hash, approved)
 	local parts = {}
 	-- The CLI id already covers the roots that contributed actual edits.
 	-- The full roster's search inventory is not a move operand.
-	encode({ r.plan.id, r.from, r.to, r.sphere, r.home, r.key_image and r.key_image.rows, r.blocker }, parts)
+	encode({ r.plan.id, r.from, r.to, r.sphere, r.home, r.key_image and r.key_image.rows, r.blocker, r.maintenance }, parts)
 	encode("agents", parts)
 	for _, a in agents do
 		local cost = a.cost
@@ -120,7 +120,7 @@ local function signature(r, permit_idle, hash, approved)
 		encode({ a.pane, a.owner, a.session, a.file, a.profile, a.pid, a.started,
 			a.cwd, a.cwd_id, a.kind, a.argv, a.executable, a.shell, a.shell_cwd,
 			if permit_idle and a.state == "idle" then permit_idle[tostring(a.pane)] or a.state else a.state,
-			unit, value }, parts)
+			unit, value, a.user }, parts)
 	end
 	encode("runs", parts)
 	for _, run in runs do encode({ run.id, run.owner, run.pane, run.cwd, run.key, run.label, run.cmd }, parts) end
@@ -151,9 +151,10 @@ local function blocked(r)
 	local sessions = r.plan.omp_sessions or (r.plan.omp_profile .. "/sessions")
 	for _, a in r.agents do
 		if a.state == "waiting_input" then return "An agent waits for an answer" end
-		if a.state ~= "idle" and a.state ~= "working" then return "Simul cannot verify an agent's state" end
-		if not a.session or not a.file or not a.argv or not a.started or not a.profile or not a.cwd_id then
-			return "Simul cannot verify an agent's launch or session"
+		if a.state ~= "idle" and a.state ~= "working" then return (r.controller or "Simul") .. " cannot verify an agent's state" end
+		if not a.session or not a.file or not a.argv or not a.started or not a.profile or not a.cwd_id
+			or (r.controller == "Spheres" and not a.user) then
+			return (r.controller or "Simul") .. " cannot verify an agent's launch or session"
 		end
 		if Keys.canon(a.profile .. "/sessions") ~= Keys.canon(sessions) then return "An agent uses a different omp profile" end
 	end
@@ -334,7 +335,7 @@ local function compact(r)
 		providers = {}
 		for _, p in plan.providers do table.insert(providers, { id = p.id, label = p.label }) end
 	end
-	return { id = r.id, owner = r.owner, project = r.project, from = r.from, to = r.to, phase = "finished",
+	return { id = r.id, owner = r.owner, controller = r.controller, project = r.project, from = r.from, to = r.to, phase = "finished",
 		disk = r.disk, failed = r.failed, done = r.done, marked = r.marked or {},
 		manual = r.manual, shells = if #r.shells > 0 then r.shells else nil,
 		plan = if plan then { id = plan.id, changes = changes, providers = providers,
@@ -377,12 +378,19 @@ function Move.new(io)
 
 	local function loaded()
 		if self.loaded then return true end
+		if self.discover_at and io.now() < self.discover_at then return false end
 		view = map(io.load())
 		view.records = view.records or {}
 		if view.sheet and not view.sheet.plan then view.sheet.attempted = nil end
 		job("discover", function(ok, why, record)
 			if not ok then
 				local text = why or "Simul cannot read its move records"
+				if view.storage_error ~= text then view.storage_error = text; save() end
+				return
+			end
+			if record and (record.controller or "Simul") ~= (io.controller or "Simul") then
+				self.discover_at = io.now() + 3000
+				local text = "Recover the move in " .. (record.controller or "Simul")
 				if view.storage_error ~= text then view.storage_error = text; save() end
 				return
 			end
@@ -452,8 +460,8 @@ function Move.new(io)
 				table.insert(view.records, 1, compact(r))
 			end
 			-- Obtain fresh consent. Do not let the old pane facts authorize a stop.
-			sheet({ from = r.from, to = r.to, sphere = r.sphere, home = r.home, owner = r.owner,
-				project = r.project, projects = r.projects, project_rows = r.project_rows, costs = r.costs }, r.error)
+			sheet({ from = r.from, to = r.to, sphere = r.sphere, home = r.home, owner = r.owner, controller = r.controller,
+				project = r.project, projects = r.projects, project_rows = r.project_rows, costs = r.costs, aliases = r.aliases }, r.error)
 			if io.release then io.release(r) end
 			return
 		end
@@ -552,6 +560,9 @@ function Move.new(io)
 
 	local function scan_preview(r, action)
 		job("scan", function(inventory, why)
+			if not inventory and r.controller == "Spheres" and not r.longer then
+				inventory = { agents = {}, runs = {}, shells = {}, blocker = why or "Spheres cannot verify the current panes" }
+			end
 			if cancelled(r) then return end
 			if not inventory then
 				-- A longer search that fails keeps the plan the sheet already shows.
@@ -705,6 +716,20 @@ function Move.new(io)
 
 	local function resuming(r)
 		local moved = r.disk and r.disk.outcome == "success"
+		if moved and r.controller == "Spheres" then
+			for _, row in r.failed do
+				if row.id == "spheres" and row.kind == "disk" then
+					for _, entry in r.agents do
+						if entry.stop ~= "stopped" or entry.resume == "done" or entry.resume == "failed" then continue end
+						entry.resume = "failed"
+						failed(r, "agent:" .. tostring(entry.pane), "Repair the spheres file before you resume this session: " .. entry.file,
+							entry.title, "recovery")
+					end
+					finish(r)
+					return
+				end
+			end
+		end
 		if io.prove and not self.proved and (moved or #r.agents > 0) then
 			job("prove", function(ok, why)
 				if ok then self.proved = true; return end
@@ -714,7 +739,7 @@ function Move.new(io)
 			end, r, moved == true)
 			return
 		end
-		if moved and not r.keys and not r.keys_error then
+		if moved and io.keys and not r.keys and not r.keys_error then
 			job("keys", function(issues, why)
 				if type(issues) ~= "table" then
 					r.keys_error = true
@@ -819,12 +844,15 @@ function Move.new(io)
 			view.received = req.token
 			save()
 			local r = view.active or view.sheet
-			if req.op == "open" and view.active == nil then
+			if req.op == "open" and view.active == nil and (req.ctx.controller or "Simul") == (io.controller or "Simul") then
 				local ctx = Kv.shallow(req.ctx)
 				ctx.costs = req.costs
 				sheet(ctx)
 			elseif req.op == "cancel" and r and r.generation == req.generation and not DOING[r.phase] then
 				view.active, view.sheet = nil, nil; save(); return
+			elseif req.op == "maintenance" and r and r.controller == "Spheres" and r.phase == "planned" and r.generation == req.generation then
+				r.maintenance, r.plan, r.digest, r.attempted, r.error = true, nil, nil, nil, nil
+				save()
 			elseif req.op == "longer" and view.active == nil and r and r.phase == "planned" and r.generation == req.generation
 				and r.plan and not r.longer and (r.search_ms or 0) < LONGER_SEARCH_MS then
 				local again = Kv.shallow(r)
@@ -918,7 +946,7 @@ function Move.new(io)
 		if view.sheet and not view.sheet.plan and not view.sheet.digest and not view.sheet.attempted then
 			view.sheet.attempted = true; save(); preview(view.sheet, "open"); return
 		end
-		if view.sheet and #(view.sheet.runs or {}) > 0 and io.now() >= (self.run_check_at or 0) then
+		if view.sheet and #(view.sheet.runs or {}) > 0 and io.now() >= (self.run_check_at or 0) and not view.sheet.maintenance then
 			self.run_check_at = io.now() + 3000
 			if not io.runs_changed or io.runs_changed(view.sheet) then
 				preview(view.sheet, "open")
@@ -1020,7 +1048,8 @@ function Move.open(offer)
 	Move.publish_projects(offer.owner, offer.projects, offer.project_rows, costs)
 	-- The agents show on the sheet at once; the scan replaces them before the plan.
 	request({ op = "open", ctx = { from = offer.from, to = offer.to, sphere = offer.sphere, home = offer.home, owner = offer.owner,
-		project = offer.project, projects = offer.projects, project_rows = offer.project_rows, agents = offer.agents }, costs = costs })
+		controller = offer.controller, project = offer.project, projects = offer.projects, project_rows = offer.project_rows,
+		aliases = offer.aliases, agents = offer.agents }, costs = costs })
 end
 
 function Move.confirm(digest, generation) request({ op = "confirm", digest = digest, generation = generation, costs = costs }) end
@@ -1031,6 +1060,7 @@ end
 function Move.retry(id, change) request({ op = "retry", id = id, change = change }) end
 function Move.stop_run(generation, run) request({ op = "stop-run", generation = generation, run = run }) end
 function Move.search_longer(generation) request({ op = "longer", generation = generation }) end
+function Move.maintenance(generation) request({ op = "maintenance", generation = generation }) end
 function Move.mark_done(id, leftover) request({ op = "mark", id = id, change = leftover }) end
 function Move.notes() return if tern then map(tern.kv.get(Move.NOTES)) else {} end
 

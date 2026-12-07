@@ -12,8 +12,7 @@ describe("the retired names", () => {
 		expect(findWords("extension/simul-spheres.ts", "const roots = readSpheresFile(); // SIMUL_SPHERES\n")).toEqual([]);
 	});
 	test("only the named files may name v1 inputs", () => {
-		for (const file of ["src/migrate.ts", "test/migration.test.ts", "tests/fixtures/spheres/migrate.json"])
-			expect(findWords(file, '// v1: "areas": []')).toEqual([]);
+		expect(findWords("test/cli.test.ts", '// The installer removes "agent-areas".')).toEqual([]);
 		expect(findWords("src/future-migration.ts", '// v1: "areas": []')).toHaveLength(1);
 	});
 });

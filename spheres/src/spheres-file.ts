@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { normalize } from "./paths.ts";
 
 export type Raw = Record<string, unknown>;
-export type ItemKind = "model" | "provider" | "tool" | "skill" | "mcp" | "agent" | "extension";
+export type ItemKind = "model" | "provider" | "tool" | "skill" | "rule" | "mcp" | "agent" | "extension";
 export interface Problem { code: string; at: string }
 export interface Issue extends Problem { sphere?: string; list?: string }
 export interface AutoAdd { kind: "folder" | "remote" | "marker"; value: string }
@@ -20,7 +20,7 @@ export interface Sphere {
 }
 export interface SphereList { restricted: boolean; items: string[] }
 export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; lists: Record<string, SphereList> }
-export type FileReason = "v1_conflict" | "migration_refused" | "unreadable" | "invalid_file" | "wrong_version";
+export type FileReason = "unreadable" | "invalid_file" | "wrong_version";
 export type SpheresFile =
 	| (Parsed & { present: true; raw: Raw; problems: Problem[]; issues: Issue[] })
 	| { present: false; reason: FileReason | "no file"; problems: Problem[] };
@@ -31,8 +31,8 @@ export const array = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
 export const names = (v: unknown): string[] => [...new Set(array(v).filter((x): x is string => typeof x === "string" && x !== ""))];
 export const pointer = (part: string) => part.replaceAll("~", "~0").replaceAll("/", "~1");
 export const listName = (name: string) => name.length > 0 && Array.from(name).length <= 64;
-export const itemKind = (kind: string): kind is ItemKind => ["model", "provider", "tool", "skill", "mcp", "agent", "extension"].includes(kind);
-export const startOnly = (kind: ItemKind) => kind === "skill" || kind === "mcp" || kind === "agent" || kind === "extension";
+export const itemKind = (kind: string): kind is ItemKind => ["model", "provider", "tool", "skill", "rule", "mcp", "agent", "extension"].includes(kind);
+export const startOnly = (kind: ItemKind) => kind === "skill" || kind === "rule" || kind === "mcp" || kind === "agent" || kind === "extension";
 export function splitItem(text: string): [ItemKind, string] | null {
 	const i = text.indexOf(":");
 	const kind = text.slice(0, i);
@@ -87,7 +87,7 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 			const p = typeof text === "string" ? splitItem(text) : null;
 			const loc = `${at}/items/${i}`;
 			if (!p) report("invalid_list_item", loc, { list: name });
-			else if ((p[0] === "mcp" || p[0] === "agent" || p[0] === "extension") && p[1].includes("*")) report("exact_item_wildcard", loc, { list: name });
+			else if (p[0] !== "skill" && startOnly(p[0]) && p[1].includes("*")) report("exact_item_wildcard", loc, { list: name });
 			else items.push(text as string);
 		}
 		lists[name] = { restricted: def.restricted === true, items };

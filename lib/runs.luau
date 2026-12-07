@@ -36,6 +36,10 @@ Runs.WIDGET = "runs"
 Runs.SCAN_MS = 1000 -- how often a running run's output is read for its URL
 Runs.SCAN_LINES = 80
 Runs.DONE_S = 2 -- a run that never showed `running` counts as ended after this
+Runs.CURL_MS = 3000 -- the longest one curl check of a run's address may take
+-- A server that answers its address only with an error status (an API with
+-- no page at `/`) gets its address after this many seconds of answers.
+Runs.ERROR_GRACE_S = 30
 
 export type Run = C.Run
 
@@ -46,6 +50,14 @@ local state = {
 	loaded = false,
 	name = "main",
 	scanned = {} :: { [string]: number },
+	-- Per run id, kept out of kv: the address its output named (`found`), a
+	-- curl check under way (`probing`), when its address first answered with
+	-- an error status (`erring`). Per folder and command key: a check before
+	-- a start (`checking`).
+	found = {} :: { [string]: string },
+	probing = {} :: { [string]: boolean },
+	erring = {} :: { [string]: number },
+	checking = {} :: { [string]: boolean },
 	api = nil :: any,
 }
 
@@ -137,23 +149,73 @@ local function stop(cx: any, r: Run)
 	pcall(function() cx:run(r.pane, "\3") end)
 end
 
+-- curl on this machine: `url` with its redirects followed (at most 5, on
+-- http and https only), its body dropped; prints the last status and the
+-- last address, as `200 http://localhost:8000/simul/`.
+local function curl_argv(url: string): { string }
+	return {
+		"/usr/bin/curl", "-sS", "-o", "/dev/null", "-L", "--max-redirs", "5", "--proto", "=http,https",
+		"--max-time", tostring(Runs.CURL_MS / 1000 - 0.5), "-w", "%{http_code} %{url_effective}", url,
+	}
+end
+
+-- What a curl check (`curl_argv`) of `found` says (`result`; nil when curl
+-- did not start): "ready" and the address the redirects lead to (`found`
+-- itself when they leave this machine), "error" when the server answers
+-- with status 400 or more, or "none" when nothing answered.
+function Runs.answer(found: string, result: any?): (string, string?)
+	if result == nil or result.status ~= 0 or type(result.stdout) ~= "string" then return "none", nil end
+	local code = tonumber(string.match(result.stdout, "^(%d+)")) or 0
+	if code == 0 then return "none", nil end
+	if code >= 400 then return "error", nil end
+	return "ready", Runs.url_in({ result.stdout }) or found
+end
+
+-- Whether a curl check's `result` shows a server at the address: anything
+-- but no curl, an unknown host (exit 6) or a refused connection (exit 7).
+-- A slow or failed redirect still means the port is taken.
+function Runs.taken(result: any?): boolean
+	return result ~= nil and result.status ~= 6 and result.status ~= 7
+end
+
+-- Opens a run's address beside Simul.
+local function open(cx: any, url: string)
+	local ok, err = pcall(function() cx:open(url, "beside") end)
+	if ok then return end
+	pcall(tern.log.warn, "simul runs: cannot open " .. url, tostring(err))
+	pcall(function() cx:toast("error", "Simul cannot open " .. url, tostring(err)) end)
+end
+
+-- The address a site server takes (`zensical serve`, `mkdocs serve`): its
+-- `-a` or `--dev-addr`, else `dev_addr` in the site's configuration
+-- (`config`), else localhost:8000. nil for any other command.
+function Runs.serve_addr(cmd: string, config: string?): string?
+	local s = " " .. cmd .. " "
+	if string.find(s, "%szensical%s+serve%s") == nil and string.find(s, "%smkdocs%s+serve%s") == nil then return nil end
+	local addr = string.match(s, "%s%-a%s+['\"]?([^%s'\"]+)") or string.match(s, "%s%-%-dev%-addr[=%s]+['\"]?([^%s'\"]+)")
+	if addr == nil and config ~= nil then
+		addr = string.match("\n" .. config, "\n%s*dev_addr%s*[:=]%s*['\"]?([^'\"%s#]+)")
+	end
+	local host: string = if addr ~= nil then addr else "localhost:8000"
+	return "http://" .. host .. "/"
+end
+
+-- The site configuration in `cwd`, for `Runs.serve_addr`.
+local function site_config(cwd: string): string?
+	for _, name in { "/zensical.toml", "/mkdocs.yml" } do
+		local ok, text = pcall(tern.fs.read, cwd .. name, 64 * 1024)
+		if ok and type(text) == "string" then return text end
+	end
+	return nil
+end
+
 -- A run of `cwd`'s command `key`: one at a time. A second run of a running
 -- command shows it. A run that ended runs again in a new shell: Simul never
 -- types into a shell you may have used. Once the new one runs, the old one
 -- closes if nobody ever looked at it (never shown, still parked, idle).
-local function start(cx: any, p: any): (boolean, string?)
+local function launch(cx: any, p: any): (boolean, string?)
 	local cwd, key, label, cmd = p.cwd, p.key, p.label, p.cmd
-	if type(cwd) ~= "string" or type(key) ~= "string" or type(label) ~= "string" or type(cmd) ~= "string" then
-		return false, "needs a folder and a command"
-	end
-	if not Code.folder(cwd) or not Code.command(cmd) then
-		return false, "not a folder or a command Simul can type"
-	end
 	local old = find(cwd, key)
-	if old ~= nil and live(old) then
-		show(cx, old)
-		return true, nil
-	end
 	local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 	if not found or is_dir ~= true then
 		return false, "no such folder: " .. cwd
@@ -183,6 +245,50 @@ local function start(cx: any, p: any): (boolean, string?)
 		return false, err
 	end
 	return true, nil
+end
+
+-- A site server (`Runs.serve_addr`) empties its site folder before it takes
+-- its port, so a second one breaks the first: it stops at the port in use
+-- and the first serves an empty folder, every page a 404 (user, 2026-12-04:
+-- "its the "run docs" feature in simul itself that seems to break the docs
+-- server"). So when the address already answers, Simul opens it and starts
+-- nothing.
+local function start(cx: any, p: any): (boolean, string?)
+	local cwd, key, label, cmd = p.cwd, p.key, p.label, p.cmd
+	if type(cwd) ~= "string" or type(key) ~= "string" or type(label) ~= "string" or type(cmd) ~= "string" then
+		return false, "needs a folder and a command"
+	end
+	if not Code.folder(cwd) or not Code.command(cmd) then
+		return false, "not a folder or a command Simul can type"
+	end
+	local old = find(cwd, key)
+	if old ~= nil and live(old) then
+		show(cx, old)
+		return true, nil
+	end
+	local addr = Runs.serve_addr(cmd, site_config(cwd))
+	if addr == nil then return launch(cx, p) end
+	local k = cwd .. "\0" .. key
+	if state.checking[k] then return true, nil end
+	state.checking[k] = true
+	local started = pcall(tern.process.run, curl_argv(addr), { timeout_ms = Runs.CURL_MS }, function(result: any, later: any)
+		state.checking[k] = nil
+		if Move.fenced(cwd) then return end
+		local c = later or cx
+		if Runs.taken(result) then
+			local kind, url = Runs.answer(addr, result)
+			pcall(function()
+				c:toast("info", "A server already answers at " .. addr, "Simul opened it and did not start " .. label .. ": a second server would empty the site.")
+			end)
+			open(c, if kind == "ready" and url ~= nil then url else addr)
+			return
+		end
+		local ok, err = launch(c, p)
+		if not ok then pcall(function() c:toast("error", "Simul could not run " .. label, tostring(err)) end) end
+	end)
+	if started then return true, nil end
+	state.checking[k] = nil
+	return launch(cx, p)
 end
 
 -- Your own commands, by folder (kv `run_cmds_v1`).
@@ -292,38 +398,36 @@ local function pin(p: any, up: boolean): (boolean, string?)
 	return true, nil
 end
 
--- Where `url` leads on this Mac, from curl's answer (`result`; nil when
--- curl did not start): its last address when that is on this machine,
--- else `url` itself.
-function Runs.followed(url: string, result: any?): string
-	if result == nil or result.status ~= 0 or type(result.stdout) ~= "string" then return url end
-	return Runs.url_in({ result.stdout }) or url
-end
-
--- Opens a run's address beside Simul, where its redirects lead (0.331.3;
--- user, 2026-12-04: "when i tap the serve link a browser block opens to a
--- blank page on ios, but its the docs page on my mac"). The iPhone loads a
--- host's localhost page through Tern's link and stops at a redirect with
--- a blank page: zensical answers `/` with `302 → /simul/`. So curl follows
--- the redirects here first; the Mac's page is the same either way. No
--- answer within FOLLOW_MS (a server still starting), or a redirect off
--- this machine, opens the run's own address.
-Runs.FOLLOW_MS = 3000
-local function open(cx: any, url: string)
-	local function go(c: any, to: string)
-		local ok, err = pcall(function() c:open(to, "beside") end)
-		if ok then return end
-		pcall(tern.log.warn, "simul runs: cannot open " .. to, tostring(err))
-		pcall(function() c:toast("error", "Simul cannot open " .. to, tostring(err)) end)
+-- Checks a running run's address (`found`, from its output) with curl. The
+-- address shows, with Open, once its page loads: a server prints it before
+-- it can serve the page (zensical: while it builds, every page is a 404),
+-- and a page loaded then stays broken. Simul keeps the address the
+-- redirects lead to, as the iPhone stops at a redirect with a blank page
+-- (0.331.3; zensical answers `/` with `302 → /simul/`). With no curl, the
+-- address shows at once.
+local function probe(r: Run, found: string)
+	local id = r.id
+	state.probing[id] = true
+	local function settle(kind: string, url: string?)
+		state.probing[id] = nil
+		local run = by_id(id)
+		if run == nil or run.status ~= "running" or run.url ~= nil then return end
+		if kind == "ready" then
+			run.url = url
+		elseif kind == "error" then
+			local since = state.erring[id] or now_s()
+			state.erring[id] = since
+			if now_s() - since >= Runs.ERROR_GRACE_S then run.url = found end
+		end
+		if run.url ~= nil then
+			state.found[id], state.erring[id] = nil, nil
+			state.dirty = true
+		end
 	end
-	local argv = {
-		"/usr/bin/curl", "-sS", "-o", "/dev/null", "-L", "--max-redirs", "5", "--proto", "=http,https",
-		"--max-time", tostring(Runs.FOLLOW_MS / 1000 - 0.5), "-w", "%{url_effective}", url,
-	}
-	local started = pcall(tern.process.run, argv, { timeout_ms = Runs.FOLLOW_MS }, function(result: any, later: any)
-		go(later or cx, Runs.followed(url, result))
+	local started = pcall(tern.process.run, curl_argv(found), { timeout_ms = Runs.CURL_MS }, function(result: any)
+		settle(Runs.answer(found, result))
 	end)
-	if not started then go(cx, url) end
+	if not started then settle("ready", found) end
 end
 
 -- One `run` record's payload (lib/actions.luau): `op` and its fields.
@@ -433,17 +537,23 @@ local function look(cx: any)
 		if not Runs.step(r, pane_info(cx, r.pane), t) then
 			-- You closed its pane: the run went with it.
 			table.remove(state.runs, i)
+			state.found[r.id], state.erring[r.id], state.scanned[r.id] = nil, nil, nil
 			state.dirty = true
 			continue
 		end
-		if r.status == "running" and r.url == nil then
+		if r.status == "running" and r.url == nil and not state.probing[r.id] then
 			local at = state.scanned[r.id] or 0
 			if tern.now() - at >= Runs.SCAN_MS then
 				state.scanned[r.id] = tern.now()
-				local ok, read = pcall(function() return cx.session:read(r.pane, { lines = Runs.SCAN_LINES }) end)
-				if ok and type(read) == "table" and type(read.lines) == "table" then
-					r.url = Runs.url_in(read.lines)
+				local found = state.found[r.id]
+				if found == nil then
+					local ok, read = pcall(function() return cx.session:read(r.pane, { lines = Runs.SCAN_LINES }) end)
+					if ok and type(read) == "table" and type(read.lines) == "table" then
+						found = Runs.url_in(read.lines)
+						state.found[r.id] = found
+					end
 				end
+				if found ~= nil then probe(r, found) end
 			end
 		end
 		if view_key(r) ~= before then state.dirty = true end
@@ -461,6 +571,14 @@ function Runs.load(cx: any)
 	if type(kept) == "table" and type(kept.runs) == "table" then
 		state.runs = kept.runs
 		state.rev = tonumber(kept.rev) or 0
+		-- An address kept from before a reload (or from a version that kept
+		-- the printed address) is checked again: Open uses it as it is.
+		for _, r in state.runs do
+			if r.status == "running" and r.url ~= nil then
+				r.url = nil
+				state.dirty = true
+			end
+		end
 	end
 end
 

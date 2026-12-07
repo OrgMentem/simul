@@ -15,7 +15,7 @@
 -- `below`: a Settings row too close to the start of its tab for a tip above.
 -- `action`: a button at the foot of the callout (its own act; a tap on it
 -- closes the callout as any other act does).
-local U = require("./ui")
+local U = require("./view_ui")
 
 local Info = {}
 

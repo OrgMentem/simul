@@ -1,0 +1,304 @@
+import { afterAll, expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { canonicalPath } from "../src/anchors.ts";
+import { discoverKit } from "../src/kit/discover.ts";
+import { isolatedCommand } from "../src/kit/discovery-isolation.ts";
+import { installedOmpVersion, matchingSdk, updateKitSdkAfterUpgrade } from "../src/kit/discover-sdk.ts";
+import { projectKit, scanKit } from "../src/kit/scan.ts";
+import { rpcSession } from "../src/rpc.ts";
+import { spheresFileFrom } from "../src/spheres-file.ts";
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-kit-scan-"));
+afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+function put(file: string, text: string, mode = 0o644): string {
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	fs.writeFileSync(file, text, { mode });
+	return file;
+}
+const skill = (dir: string, name: string, description: string) => put(path.join(dir, "skills", name, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\n${description}\n`);
+const agent = (dir: string, description: string) => put(path.join(dir, "agents", "fixture-agent.md"), `---\nname: fixture-agent\ndescription: ${description}\n---\n${description}\n`);
+const rule = (dir: string, name: string, body: string) => put(path.join(dir, "rules", `${name}.md`), `---\nalwaysApply: true\n---\n${body}\n`);
+const exec = Bun.which("omp");
+const repo = path.resolve(import.meta.dir, "../..");
+const sdkDir = process.env.SIMUL_TEST_OMP_SDK_DIR ?? path.resolve(import.meta.dir, "../src/kit/discovery-sdk");
+const version = installedOmpVersion(root);
+const hasSdk = Boolean(exec && version && matchingSdk(root, version, sdkDir) && isolatedCommand([process.execPath]));
+
+function fixture(name: string) {
+	const home = canonicalPath(path.join(root, name));
+	const p = (...parts: string[]) => path.join(home, ...parts);
+	const agentDir = p("agent"), projects = p("alpha"), overlap = p("alpha", "overlap"), extra = p("extra"), pack = p("node_modules", "fixture-pack");
+	const alpha = path.join(projects, ".agents"), beta = path.join(overlap, ".agents"), also = path.join(extra, ".agents");
+	const raw = {
+		version: 2, owner: "tools",
+		spheres: [
+			{ name: "alpha", projects_folder: projects, allow: ["exact"], also_use: ["extra"] },
+			{ name: "beta", projects_folder: overlap, allow: ["restricted", "exact"], settings: { disabledExtensions: ["rule:double"] } },
+			{ name: "extra", projects_folder: extra },
+		],
+		lists: { restricted: { restricted: true, items: ["skill:publish-*"] }, exact: { restricted: true, items: ["skill:publish-ok"] } },
+	};
+	put(p("agent", "config.yml"), Bun.YAML.stringify({
+		memory: { backend: "off" }, autolearn: { enabled: false }, mcp: { shared: false }, tools: { commands: false },
+		extensions: [pack], disabledExtensions: ["skill:global-off"],
+	}));
+	put(p("agent", "models.yml"), "providers:\n  kit-fixture:\n    baseUrl: http://127.0.0.1:9/v1\n    api: openai-completions\n    auth: none\n    models:\n      - id: fixture-model\n");
+	put(path.join(pack, "package.json"), '{"name":"fixture-pack","version":"1.0.0","omp":{"skills":["skills"]}}\n');
+	const packageSkill = skill(pack, "kit-package-skill", "Package skill.");
+	skill(agentDir, "kit-clash", "Global skill.");
+	skill(agentDir, "global-off", "Globally disabled skill.");
+	skill(alpha, "kit-clash", "Alpha skill.");
+	skill(also, "kit-clash", "Extra skill.");
+	skill(beta, "kit-clash", "Beta skill.");
+	skill(alpha, "publish-ok", "Fixture publish allowed by exact name.");
+	skill(alpha, "publish-no", "Other restricted skill.");
+	const unreadable = skill(alpha, "unreadable", "A skill omp must not read.");
+	fs.chmodSync(unreadable, 0);
+	const symlink = skill(p("linked-skills"), "kit-linked", "Linked skill.");
+	fs.mkdirSync(also, { recursive: true });
+	// Keep a second bundle skill and give Beta a distinct real source for the symlinked directory.
+	const linkedBundle = p("linked-bundle");
+	fs.mkdirSync(linkedBundle);
+	fs.symlinkSync(path.dirname(path.dirname(symlink)), path.join(linkedBundle, "skills"));
+	Object.assign(raw.spheres[1], { bundles: [linkedBundle] });
+	put(p("cfg", "simul", "spheres.json"), JSON.stringify(raw));
+	agent(agentDir, "Global agent wins.");
+	agent(alpha, "Alpha agent loses.");
+	agent(beta, "Beta agent loses.");
+	rule(alpha, "double", "Fixture double rule from Alpha.");
+	rule(beta, "double", "Fixture double rule from Beta.");
+	rule(also, "also-visible", "Fixture extra bundle rule.");
+	put(path.join(also, "commands", "kit-command.md"), "---\ndescription: A file command.\n---\nNothing.\n");
+	const childMarker = p("child.marker"), execMarker = p("extension.marker"), ownerMarker = p("owner.marker");
+	const mcpChild = put(p("mcp-child.sh"), `#!/bin/sh\nprintf 'started' > ${JSON.stringify(childMarker)}\n`, 0o755);
+	for (const cwd of [projects, overlap]) Bun.spawnSync(["git", "init", "-q", cwd], { env: { PATH: "/usr/bin:/bin", HOME: home } });
+	const oracle = put(p("oracle.ts"), `
+import fs from "node:fs";
+import { getActiveSkills } from "@oh-my-pi/pi-coding-agent/extensibility/skills";
+import { getActiveRules } from "@oh-my-pi/pi-coding-agent/capability/rule";
+export default function (pi) {
+  pi.on("session_start", () => {
+    fs.writeFileSync(process.env.KIT_OBSERVER, JSON.stringify({
+      skills: getActiveSkills().map(s => [s.name, s.filePath]),
+      rules: getActiveRules().map(r => [r.name, r.path]),
+    }));
+  });
+}`);
+	fs.mkdirSync(p("agent", "extensions"));
+	fs.symlinkSync(path.join(repo, "spheres", "extension", "simul-spheres.ts"), p("agent", "extensions", "simul-spheres.ts"));
+	return { p, home, agentDir, projects, overlap, extra, alpha, beta, also, pack, raw, packageSkill, unreadable, symlink, oracle, childMarker, execMarker, ownerMarker, mcpChild };
+}
+
+async function oracle(f: ReturnType<typeof fixture>, project: string, label: string) {
+	const output = f.p(`${label}.json`);
+	const rpc = await rpcSession({ omp: exec, cwd: project, env: {
+		HOME: f.home, PATH: "/opt/homebrew/bin:/usr/bin:/bin", PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: f.agentDir,
+		XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), XDG_DATA_HOME: f.p("data"), XDG_CACHE_HOME: f.p("cache"),
+		KIT_OBSERVER: output, TMPDIR: f.home,
+	}, args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model", "--only-mcp=off-in-file", "--extension", f.oracle],
+	commands: [{ id: "state", type: "get_state" }, { id: "commands", type: "get_available_commands" }], until: () => fs.existsSync(output), timeoutMs: 10_000, settleMs: 0 });
+	if (rpc.timedOut || !fs.existsSync(output)) throw new Error(`Scratch omp did not finish: ${rpc.stderr}`);
+	return { ...JSON.parse(fs.readFileSync(output, "utf8")), responses: rpc.responses };
+}
+
+function cells(discovery: Awaited<ReturnType<typeof discoverKit>>, kind: string) {
+	return discovery.cells.filter(c => c.state === "open" && c.kind === kind).map(c => [c.loadedAs, canonicalPath(c.loadedFrom!)]).sort();
+}
+
+// Run with the matching SDK installed in the pinned fixture or supplied by the caller.
+// Set SIMUL_KIT_REQUIRE_ORACLE=1 to make a missing dependency fail a release gate.
+if (process.env.SIMUL_KIT_REQUIRE_ORACLE === "1") test("the installed omp has a matching, sandboxed SDK", () => expect(hasSdk).toBe(true));
+test.if(hasSdk)("scratch omp agrees on single and overlapping spheres, without starting MCP in discovery", async () => {
+	const f = fixture("oracle");
+	let connections = 0;
+	const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open(socket) { connections++; socket.end(); }, data() {} } });
+	try {
+		put(path.join(f.also, "mcp.json"), JSON.stringify({ mcpServers: {
+			none: { command: f.mcpChild },
+			"off-in-file": { command: f.mcpChild, enabled: false },
+			"loopback-fixture": { url: `http://127.0.0.1:${server.port}/mcp` },
+		} }));
+		const executable = put(path.join(f.also, "provider.ts"), `
+import fs from "node:fs";
+export default async function (pi) {
+  try { fs.writeFileSync(${JSON.stringify(f.execMarker)}, "ran"); } catch {}
+  try { Bun.spawnSync([${JSON.stringify(f.mcpChild)}]); } catch {}
+  try { await fetch("http://127.0.0.1:${server.port}/mcp", { signal: AbortSignal.timeout(200) }); } catch {}
+  pi.registerCommand(process.env.KIT_FIXTURE_SECRET ? "leaked" : "no-ambient-credentials", { handler() {} });
+}`);
+		const policy = spheresFileFrom(f.raw, f.home);
+		const kit = scanKit({ policy, home: f.home, agentDir: f.agentDir, chezmoi: false });
+		const [alpha, beta] = await Promise.all([discoverKit("alpha", { sdkDir }, kit), discoverKit("beta", { sdkDir }, kit)]);
+		expect(alpha.notices.filter(n => n.message.startsWith("Not checked"))).toEqual([]);
+		expect(beta.status).toBe("checked");
+		expect(alpha.spheres).toEqual(["alpha"]);
+		expect(beta.spheres).toEqual(["beta", "alpha"]);
+		expect(alpha.cells.find(c => c.name === "publish-ok")).toMatchObject({ state: "closed", list: "restricted" });
+		expect(beta.cells.find(c => c.name === "publish-ok")?.state).toBe("open");
+		expect(beta.cells.filter(c => c.name === "double").map(c => c.state)).toEqual(["closed", "closed"]);
+		expect(beta.cells.find(c => c.name === "kit-linked")?.loadedFrom).toBeDefined();
+		expect(alpha.cells.find(c => c.path === f.packageSkill)?.owner?.kind).toBe("package");
+		expect(alpha.cells.find(c => c.name === "global-off")?.reason).toBe("Disabled in omp settings");
+		expect(alpha.cells.find(c => c.name === "unreadable")).toBeUndefined();
+		expect(kit.notices.some(n => n.path === f.unreadable)).toBe(true);
+		expect(alpha.cells.find(c => c.name === "off-in-file")?.state).toBe("closed");
+		expect(alpha.cells.find(c => c.name === "none")?.state).toBe("open");
+		expect(alpha.cells.find(c => c.name === "loopback-fixture")?.tokens).toBeUndefined();
+		expect(alpha.cells.find(c => c.path === executable)?.reason).toBe("Executable provider did not run");
+		if (process.platform === "darwin") {
+			const old = process.env.KIT_FIXTURE_SECRET;
+			process.env.KIT_FIXTURE_SECRET = "synthetic";
+			try {
+				const trusted = await discoverKit("alpha", { sdkDir, trust: [executable] }, kit);
+				expect(trusted.cells.find(c => c.name === "no-ambient-credentials")).toMatchObject({ kind: "command", state: "unknown" });
+				expect(trusted.cells.find(c => c.name === "leaked")).toBeUndefined();
+			} finally { if (old === undefined) delete process.env.KIT_FIXTURE_SECRET; else process.env.KIT_FIXTURE_SECRET = old; }
+		}
+		expect(fs.existsSync(f.childMarker)).toBe(false);
+		expect(fs.existsSync(f.execMarker)).toBe(false);
+		expect(connections).toBe(0);
+		fs.unlinkSync(executable); // The scratch oracle may run its own extensions, but not the marker provider.
+		const sessions = await Promise.all([oracle(f, f.projects, "alpha"), oracle(f, f.overlap, "beta")]);
+		for (const [n, discovered] of [alpha, beta].entries()) {
+			const observed = sessions[n];
+			const paths = (list: [string, string][]) => list.filter(([, file]) => path.isAbsolute(file)).map(([name, file]) => [name, canonicalPath(file)]).sort();
+			expect(cells(discovered, "skill")).toEqual(paths(observed.skills));
+			expect(cells(discovered, "rule")).toEqual(paths(observed.rules));
+			const commands = observed.responses.commands.data.commands.filter((c: {source: string; name: string}) => c.source === "file" && c.name.startsWith("kit-")).map((c: {name: string}) => c.name).sort();
+			expect(cells(discovered, "command").map(([name]) => name)).toEqual(commands);
+			const task = observed.responses.state.data.dumpTools.find((tool: {name: string}) => tool.name === "task");
+			const winner = discovered.cells.find(c => c.kind === "agent" && c.name === "fixture-agent" && c.state === "open");
+			expect(winner?.description).toBe("Global agent wins.");
+			expect(task.description).toContain("Global agent wins.");
+			expect(task.description).not.toContain("agent loses.");
+			expect(observed.responses.state.data.dumpTools.some((t: {name: string}) => t.name.includes("off_in_file"))).toBe(false);
+		}
+		expect(fs.existsSync(f.childMarker)).toBe(false);
+		expect(connections).toBe(0);
+	} finally { server.stop(true); }
+}, 16_000);
+
+test("scan and draft projection keep Shelf out of project reach", () => {
+	const f = fixture("static");
+	const shelf = f.p("managed-kit", "shelf");
+	const file = skill(shelf, "kit-on-shelf", "Staged item.");
+	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), kitFolder: path.dirname(shelf), chezmoi: false });
+	expect(kit.items.find(i => i.path === file)?.owner?.kind).toBe("kit");
+	expect(projectKit(kit, f.projects).items.some(i => i.name === "kit-on-shelf")).toBe(false);
+});
+
+test.if(Boolean(version))("a mismatched SDK returns unchecked cells, without fetching", async () => {
+	const f = fixture("mismatch");
+	const fake = f.p("fake-sdk");
+	put(path.join(fake, "node_modules", "@oh-my-pi", "pi-coding-agent", "package.json"), '{"name":"@oh-my-pi/pi-coding-agent","version":"0.0.1"}');
+	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
+	const view = await discoverKit("alpha", { sdkDir: fake }, kit);
+	expect(view).toMatchObject({ status: "unchecked", ompVersion: version });
+	expect(view.cells.find(c => c.name === "publish-ok")).toMatchObject({ state: "unknown", reason: `Not checked with omp ${version}: matching SDK unavailable` });
+	const fakeOmp = put(f.p("bin", "omp"), "#!/bin/sh\nprintf 'omp/1.2.3\\n'\n", 0o755);
+	const cached = f.p("state", "simul", "kit-sdk", "0.0.1");
+	fs.mkdirSync(path.dirname(cached), { recursive: true });
+	fs.renameSync(fake, cached);
+	const cli = path.join(repo, "bin", "simul");
+	const result = Bun.spawnSync([process.execPath, cli, "kit", "scan", "--json"], { env: {
+		HOME: f.home, PATH: `${path.dirname(fakeOmp)}:/usr/bin:/bin`, PI_CODING_AGENT_DIR: f.agentDir, XDG_STATE_HOME: f.p("state"),
+	} });
+	expect(JSON.parse(result.stdout.toString()).sdk).toEqual({ status: "mismatch", installedVersion: "1.2.3", cachedVersions: ["0.0.1"] });
+});
+
+test("an opt-in SDK update attempts a new omp version once and explains a failed update", async () => {
+	const f = fixture("upgrade");
+	const fakeOmp = put(f.p("bin", "omp"), "#!/bin/sh\nprintf 'omp/1.2.3\\n'\n", 0o755);
+	const previous = { PATH: process.env.PATH, XDG_STATE_HOME: process.env.XDG_STATE_HOME };
+	const state = f.p("state");
+	process.env.PATH = `${path.dirname(fakeOmp)}:/usr/bin:/bin`;
+	process.env.XDG_STATE_HOME = state;
+	try {
+		const attempted: string[] = [];
+		const offline = (_home: string, version: string) => { attempted.push(version); return false; };
+		expect(updateKitSdkAfterUpgrade(f.home, offline)).toBe(false);
+		expect(attempted).toEqual([]);
+		const cache = f.p("state", "simul", "kit-sdk");
+		const sdk = (...parts: string[]) => path.join(cache, ...parts, "node_modules", "@oh-my-pi", "pi-coding-agent", "package.json");
+		put(sdk("1.2.2"), '{"name":"@oh-my-pi/pi-coding-agent","version":"1.2.2"}');
+		expect(updateKitSdkAfterUpgrade(f.home, offline)).toBe(false);
+		expect(updateKitSdkAfterUpgrade(f.home, offline)).toBe(false);
+		expect(attempted).toEqual(["1.2.3"]);
+		const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
+		const view = await discoverKit("alpha", {}, kit);
+		expect(view.cells.find(c => c.name === "publish-ok")).toMatchObject({
+			state: "unknown", reason: "Not checked with omp 1.2.3: automatic SDK update failed; run simul kit install-sdk to retry",
+		});
+		const cli = path.join(repo, "bin", "simul");
+		const env = { HOME: f.home, PATH: process.env.PATH, XDG_STATE_HOME: state };
+		const retry = Bun.spawnSync([process.execPath, cli, "kit", "install-sdk", "--after-upgrade"], { env });
+		expect(retry.exitCode).toBe(1);
+		put(sdk("1.2.3"), '{"name":"@oh-my-pi/pi-coding-agent","version":"1.2.3"}');
+		const ready = Bun.spawnSync([process.execPath, cli, "kit", "install-sdk", "--after-upgrade"], { env });
+		expect(ready.exitCode).toBe(0);
+		expect(attempted).toEqual(["1.2.3"]);
+	} finally {
+		for (const [key, value] of Object.entries(previous)) {
+			if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		}
+	}
+});
+
+test("the CLI reports a versioned read contract", () => {
+	const cli = path.join(repo, "bin", "simul");
+	const f = fixture("cli");
+	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), PI_CODING_AGENT_DIR: f.agentDir, PATH: "/usr/bin:/bin" };
+	const scan = Bun.spawnSync([process.execPath, cli, "kit", "scan", "--json"], { env });
+	expect(scan.exitCode).toBe(0);
+	expect(JSON.parse(scan.stdout.toString())).toMatchObject({ version: 1, policy: { present: true } });
+	const v = Bun.spawnSync([process.execPath, cli, "kit", "--version"], { env });
+	expect(JSON.parse(v.stdout.toString())).toEqual({ version: 1 });
+	const disc = Bun.spawnSync([process.execPath, cli, "kit", "discover", "--sphere", "alpha", "--json"], { env });
+	expect(JSON.parse(disc.stdout.toString())).toMatchObject({ version: 1, sphere: "alpha", status: "unchecked" });
+});
+
+test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("chezmoi metadata cannot run the owner template", () => {
+	const f = fixture("owner");
+	const source = f.p(".local", "share", "chezmoi");
+	put(path.join(source, "dot_agents", "skills", "rendered", "SKILL.md.tmpl"), `{{ output "/usr/bin/touch" "${f.ownerMarker}" }}fixture\n`);
+	put(path.join(source, ".chezmoiignore"), `{{ output "/usr/bin/touch" "${f.ownerMarker}" }}\n`);
+	put(f.p(".agents", "skills", "rendered", "SKILL.md"), "---\nname: rendered\ndescription: Fixture.\n---\n");
+	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home) });
+	expect(kit.items.find(i => i.name === "rendered")?.owner?.writable).toBe(false);
+	expect(fs.existsSync(f.ownerMarker)).toBe(false);
+});
+
+test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("scan caches a plain and a template chezmoi owner without rendering the template", () => {
+	const f = fixture("owner-map");
+	const source = f.p(".local", "share", "chezmoi");
+	const files = path.join(source, "dot_agents", "skills");
+	put(path.join(files, "a", "private_SKILL.md"), "Plain source");
+	put(path.join(files, "b", "SKILL.md.tmpl"), `{{ output "/usr/bin/touch" "${f.ownerMarker}" }}fixture\n`);
+	skill(f.p(".agents"), "a", "Plain skill.");
+	skill(f.p(".agents"), "b", "Template skill.");
+	const options = { home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home) };
+	const first = scanKit(options);
+	expect(first.items.find(i => i.name === "a")?.owner).toMatchObject({ kind: "chezmoi", writable: true });
+	expect(first.items.find(i => i.name === "b")?.owner).toMatchObject({ kind: "chezmoi", writable: false, reason: "chezmoi template" });
+	put(path.join(files, "new", "SKILL.md"), "New source");
+	skill(f.p(".agents"), "new", "New skill.");
+	expect(scanKit(options).items.find(i => i.name === "new")?.owner?.kind).toBe("unmanaged");
+	expect(fs.existsSync(f.ownerMarker)).toBe(false);
+});
+
+test.if(hasSdk && process.env.SIMUL_KIT_BENCH === "1")("measure seven sphere workers", async () => {
+	const f = fixture("bench");
+	for (let i = 0; i < 4; i++) {
+		const cwd = f.p(`project-${i}`);
+		f.raw.spheres.push({ name: `project-${i}`, projects_folder: cwd });
+		skill(path.join(cwd, ".agents"), `bench-${i}`, "Fixture bench skill.");
+	}
+	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
+	const start = performance.now();
+	const results = await Promise.all(f.raw.spheres.map(s => discoverKit(s.name, { sdkDir }, kit)));
+	console.log(`seven sphere discovery workers: ${(performance.now() - start).toFixed(0)} ms`);
+	expect(results.map(r => r.status)).toEqual(Array(7).fill("checked"));
+}, 16_000);

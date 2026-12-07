@@ -547,7 +547,12 @@ do
 	local focused_editor = Fake.path(app_of(focused), C.path_editor("needs", 101))
 	check("the focused editor has the class is-active", Fake.has_class(focused_editor, "is-active"))
 	local focused_card = card_of(app_of(focused), by_pane(focused.list, 101))
-	check("typing gives the card text one backdrop field", Fake.by_key(Fake.by_key(focused_card, "body"), "keep-stay") ~= nil)
+	local backdrop = Fake.by_key(Fake.by_key(focused_card, "body"), "keep-stay")
+	check("typing gives the card text one backdrop field, and its tap leaves the field", backdrop ~= nil and Fake.act(backdrop) == "text-leave=101")
+	local finding = ctx_of({ open = 101 })
+	finding.ui.search_open = true
+	local found_card = card_of(app_of(finding), by_pane(finding.list, 101))
+	check("in find, a tap on the card text keeps the keyboard in find", Fake.act(Fake.by_key(Fake.by_key(found_card, "body"), "keep-stay")) == nil)
 	-- 0.105.0: while a reply is typed, the header is a plain tap target (its
 	-- tap leaves the field and drops the phone's keyboard), not a field.
 	check("typing leaves the header a plain tap, no field over it", Fake.act(Fake.by_key(focused_card, "main")) == "head=101" and Fake.by_key(focused_card, "keep-head=101") == nil)
@@ -1920,9 +1925,9 @@ do
 		and Fake.act(Fake.by_key(other, "layers-menu") :: Fake.Node) == "layers=menu")
 	check("the layers are in the view menu, not in the row", Fake.by_key(other, "git") == nil and Fake.by_key(other, "forge") == nil)
 	local pivot = Fake.by_key(other, "Pivot") :: Fake.Node
-	check("the pivot toggle leads the layers: cards by project lit with its word, a tap goes to cards by layer", Fake.act(pivot) == "pivot=layer"
-		and Fake.has_class(Fake.by_key(pivot, "project"), "is-on") and Fake.by_key(Fake.by_key(pivot, "project") :: Fake.Node, "l").p.text == "By project"
-		and not Fake.has_class(Fake.by_key(pivot, "layer"), "is-on"))
+	check("Arena opens Kit from Projects even when the layer menu changes the grouping", Fake.act(pivot) == "view-kit"
+		and Fake.has_class(Fake.by_key(pivot, "projects"), "is-on") and Fake.by_key(Fake.by_key(pivot, "projects") :: Fake.Node, "l").p.text == "Projects"
+		and not Fake.has_class(Fake.by_key(pivot, "kit"), "is-on"))
 	check("the active mark follows the view", Fake.has_class(Fake.by_key(Fake.by_key(other, "tabs"), "projects"), "is-on"))
 	local cfg = Fake.by_key(top, "cfg")
 	check("the settings button is last and named for screen readers", Fake.act(cfg) == "sheet-settings" and top.c[#top.c] == cfg and cfg.p.attrs["aria-label"] ~= nil)
@@ -2147,7 +2152,7 @@ end
 
 -- Every emitted act is in the wave 2 table, with the right kind of value.
 do
-	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true, ["search-toggle"] = true, ["search-clear"] = true }
+	local NO_VALUE = { ["view-agents"] = true, ["view-projects"] = true, ["view-kit"] = true, ["sheet-settings"] = true, ["sheet-keys"] = true, ["sheet-new"] = true, ["close-card"] = true, ["search-toggle"] = true, ["search-clear"] = true, none = true }
 	local PANE = { card = true, head = true, jump = true, dismiss = true, snooze = true, wake = true, unpark = true, reply = true, send = true, clear = true, ["sheet-interrupt"] = true, ["sheet-close"] = true, ["git-agent"] = true, ["files-agent"] = true }
 	local seen, bad = {}, {}
 	local function judge(act)
@@ -2175,8 +2180,11 @@ do
 		elseif name == "stream-pick" then
 			local id = string.match(value or "", "^%d+:(%a+)$")
 			ok = id == "prompt" or id == "plan" or id == "activity"
+		elseif name == "rewind-edit" then
+			-- The pen under a prompt names its pane and its turn's start.
+			ok = string.match(value or "", "^%d+:%d+%.%d%d%d$") ~= nil
 		elseif name == "pivot" then
-			-- The projects toggle (lib/v_row.luau): what a projects card stands for.
+			-- The layers menu changes what a project card stands for.
 			ok = value == "project" or value == "layer"
 		elseif name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil then
 			-- A working agent's delivery mode (lib/contracts.luau Mode).

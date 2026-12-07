@@ -2229,7 +2229,7 @@
       ]
     },
     {
-      "name": "No v2 or v1 file is configured",
+      "name": "No spheres file is configured",
       "home": "/home/user",
       "file": null,
       "bundle_folders": [],
@@ -2396,7 +2396,7 @@
       ]
     },
     {
-      "name": "An existing v2 path with a wrong version does not fall back to v1",
+      "name": "A spheres file with the wrong version is unavailable",
       "home": "/home/user",
       "file": {
         "version": 3,
@@ -2404,21 +2404,6 @@
       },
       "bundle_folders": [],
       "setting_schema": {},
-      "legacy_file": {
-        "version": 1,
-        "areas": [
-          {
-            "name": "source",
-            "paths": ["~/source"],
-            "deny": ["routes"]
-          }
-        ],
-        "deny": {
-          "routes": {
-            "disabledProviders": ["studio"]
-          }
-        }
-      },
       "sessions": [
         {
           "name": "The session starts without sphere rules",

@@ -1,86 +1,92 @@
 /* Focus identity: this filled circle belongs only to an OS mode. Theme tokens
    map Apple's names; a missing symbol/tint has an independent neutral fallback. */
-.ar-ft-neutral { --ar-ft: var(--t3); }
-.ar-ft-ansi1 { --ar-ft: var(--ansi1); }
-.ar-ft-ansi2 { --ar-ft: var(--ansi2); }
-.ar-ft-ansi3 { --ar-ft: var(--ansi3); }
-.ar-ft-ansi4 { --ar-ft: var(--ansi4); }
-.ar-ft-ansi5 { --ar-ft: var(--ansi5); }
-.ar-ft-ansi6 { --ar-ft: var(--ansi6); }
-.ar-ft-ansi11 { --ar-ft: var(--ansi11); }
-.ar-ft-ansi12 { --ar-ft: var(--ansi12); }
-.ar-ft-ansi13 { --ar-ft: var(--ansi13); }
-.ar-ft-ansi14 { --ar-ft: var(--ansi14); }
-.ar-fbadge { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ar-ft); color: var(--page); }
+.ar-ft-neutral { --_k: var(--t3); }
+.ar-ft-ansi1 { --_k: var(--ansi1); }
+.ar-ft-ansi2 { --_k: var(--ansi2); }
+.ar-ft-ansi3 { --_k: var(--ansi3); }
+.ar-ft-ansi4 { --_k: var(--ansi4); }
+.ar-ft-ansi5 { --_k: var(--ansi5); }
+.ar-ft-ansi6 { --_k: var(--ansi6); }
+.ar-ft-ansi11 { --_k: var(--ansi11); }
+.ar-ft-ansi12 { --_k: var(--ansi12); }
+.ar-ft-ansi13 { --_k: var(--ansi13); }
+.ar-ft-ansi14 { --_k: var(--ansi14); }
+.ar-fbadge { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--_k); color: var(--page); }
 .ar-fbadge .sf-icon { width: 60%; height: 60%; color: inherit; }
 /* base.css draws every roster svg.ico at 14px; a smaller badge icon box would
    leave its glyph 14px wide from the box's top-left, so it sat low and right. */
 .sf-region .ar-fbadge .sf-icon svg.ico { width: 100%; height: 100%; }
 /* Apple's symbol (lib/focus_symbols.luau): a white SVG over the tint. It
    passes the tap to its control, not Tern's zoom. */
-.ar-fbadge .sf-image { width: 60%; height: 60%; pointer-events: none; }
-.ar-fbadge .sf-img-frame { width: 100%; height: 100%; border-radius: 0; box-shadow: none; background: none; pointer-events: none; }
-.ar-fbadge.is-missing { opacity: 0.55; }
+.ar-fbadge {
+	& .sf-image { width: 60%; height: 60%; pointer-events: none; }
+	& .sf-img-frame { width: 100%; height: 100%; border-radius: 0; box-shadow: none; background: none; pointer-events: none; }
+	&.is-missing { opacity: 0.55; }
+}
 
 /* Matrix: plain sphere names stay fixed while the mode columns scroll.
    The 44px cell is the hit target; only its 20px rounded square is filled. */
 .ar-focus-settings { font-family: var(--sans); color: var(--t1); }
 .ar-fmap-status { display: block; font: 12px/1.4 var(--sans); color: var(--t3); }
 .ar-fmap-corner { display: flex; box-sizing: border-box; align-items: flex-start; padding-top: 0; }
-.ar-fmap { --fm-head: 112px; display: flex; flex-flow: row nowrap; align-items: flex-start; padding: 4px 0 8px; }
+.ar-fmap { --_fh: 112px; display: flex; flex-flow: row nowrap; align-items: flex-start; padding: 4px 0 8px; }
 .ar-fmap-names { display: flex; flex: none; flex-direction: column; padding-right: 12px; max-width: 40%; }
-.ar-fmap-corner, .ar-fmap-head { height: var(--fm-head); }
+.ar-fmap-corner, .ar-fmap-head { height: var(--_fh); }
 .ar-fmap-name { display: flex; align-items: center; height: 44px; color: var(--t1); font: 14px/1 var(--sans); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ar-fmap-scroll { flex: 1 1 0; min-width: 0; overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; }
 .ar-fmap-cols { display: flex; flex-flow: row nowrap; gap: 0; width: max-content; }
-.ar-fmap-col { display: flex; flex: none; flex-direction: column; width: 76px; border-radius: var(--ar-ri); }
-.ar-fmap-col.is-current { background: rgb(from var(--ar-ft) r g b / 9%); }
+.ar-fmap-col { display: flex; flex: none; flex-direction: column; width: 76px; border-radius: var(--_b); }
+.ar-fmap-col.is-current { background: rgb(from var(--_k) r g b / 9%); }
 .ar-fmap-head { display: flex; flex-direction: column; align-items: center; gap: 5px; box-sizing: border-box; padding-top: 10px; }
 .ar-fmap-mode { max-width: 100%; height: 45px; padding: 0; color: var(--t2); font: 500 12px/15px var(--sans); text-align: center; overflow: hidden; overflow-wrap: anywhere; }
 .ar-fmap-marks { display: flex; align-items: center; justify-content: center; gap: 4px; height: 14px; color: var(--t3); }
 .ar-fmap-marks .sf-icon, .ar-fmap-check .sf-icon { width: 14px; height: 14px; }
 .ar-fmap-col .ar-fmap-cell.ar-fmap-cell { display: flex; align-items: center; justify-content: center; width: 100%; height: 44px; padding: 0; border: 0; border-radius: 6px; background: none; box-shadow: none; }
 .ar-fmap-check { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--t3); color: var(--page); }
-.ar-fmap-cell.is-on .ar-fmap-check { background: var(--accent); box-shadow: none; }
-.ar-fmap-cell:not(.is-readonly):hover .ar-fmap-check { box-shadow: inset 0 0 0 1.5px var(--t3); }
-.ar-fmap-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
-.ar-fmap-cell.is-readonly { cursor: default; opacity: 0.55; }
-.ar-fmap-cell.is-pending { pointer-events: none; }
-.ar-fmap-cell.is-pending .ar-fmap-check { animation: ar-fmap-wait 900ms ease-in-out infinite alternate; }
-.ar-fmap-cell.is-failed .ar-fmap-check { color: var(--bad); background: none; box-shadow: none; }
+.ar-fmap-cell {
+	&.is-on .ar-fmap-check { background: var(--accent); box-shadow: none; }
+	&:not(.is-readonly):hover .ar-fmap-check { box-shadow: inset 0 0 0 1.5px var(--t3); }
+	&:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+	&.is-readonly { cursor: default; opacity: 0.55; }
+	&.is-pending {
+		pointer-events: none;
+		& .ar-fmap-check { animation: ar-af 900ms ease-in-out infinite alternate; }
+	}
+	&.is-failed .ar-fmap-check { color: var(--bad); background: none; box-shadow: none; }
+}
 .ar-fmap-error { display: block; margin-top: 8px; color: var(--bad); font: 13px/1.4 var(--sans); }
-@keyframes ar-fmap-wait { to { opacity: 0.55; transform: translateY(-3px); } }
+@keyframes ar-af { to { opacity: 0.55; transform: translateY(-3px); } }
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	.ar-fmap { --fm-head: 62px; }
+	.ar-fmap { --_fh: 62px; }
 	.ar-fmap-col { width: 56px; }
 	.ar-fmap-mode { display: none; }
 	.ar-fmap-check { width: 22px; height: 22px; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.ar-fmap { --fm-head: 62px; }
+	.ar-fmap { --_fh: 62px; }
 	.ar-fmap-col { width: 56px; }
 	.ar-fmap-mode { display: none; }
 	.ar-fmap-check { width: 22px; height: 22px; }
 }
 /* end short copy */
 
-@media (prefers-reduced-motion: reduce) {
-	.ar-fmap-cell.is-pending .ar-fmap-check { animation: none; opacity: 0.55; }
-}
-
 /* Design D: the scope belongs to find, never a new main-row control. */
 .ar-app .ar-fc-scope.ar-fc-scope { position: relative; z-index: 2; display: flex; flex: 0 1 auto; align-items: center; align-self: stretch; gap: 6px; min-width: 0; margin: 3px 0 3px 4px; padding: 0 8px; border-radius: 6px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
-.ar-fc-scope::after { content: ''; position: absolute; right: -2px; top: 6px; bottom: 6px; width: 1px; background: var(--l2); }
-.ar-fc-scope:hover, .ar-fc-scope.is-on { background: var(--sf-shade); }
+.ar-fc-scope {
+	&::after { content: ''; position: absolute; right: -2px; top: 6px; bottom: 6px; width: 1px; background: var(--l2); }
+	&:hover, &.is-on { background: var(--sf-shade); }
+}
 .ar-fc-name { min-width: 0; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* With a count of agents out of view that need you, the row has no room for
    the words below 760 px: they went to a lone "…" (user, 2026-11-25). The
    count stays; the focus line over find names the mode. */
 @media (max-width: 760px) { .ar-fc-scope.has-need .ar-fc-name { display: none; } }
-.ar-app .ar-row .ar-fbadge { width: 16px; height: 16px; }
-.ar-app .ar-row .ar-fbadge .sf-icon { width: 10px; height: 10px; color: inherit; }
+.ar-app .ar-row .ar-fbadge {
+	width: 16px; height: 16px;
+	& .sf-icon { width: 10px; height: 10px; color: inherit; }
+}
 .ar-fc-eye { display: flex; flex: none; align-items: center; gap: 3px; }
 .ar-app .ar-fc-scope > .sf-icon { width: 11px; height: 11px; color: var(--t3); }
 /* The eye's count of agents out of view that need you, quiet: you chose
@@ -90,19 +96,24 @@
 .ar-fc-hid { display: none; }
 /* What is out of view, atop the sphere rows: one quiet line. */
 .ar-fc-note { flex: none; overflow: hidden; padding: 2px 10px 6px; color: var(--t3); font: 11px/13px var(--sans); text-overflow: ellipsis; white-space: nowrap; }
-.ar-app .ar-row .has-focus .ar-row-look { padding-left: 10px; }
-.ar-app .ar-row .has-focus .ar-row-field:not(.is-closed) .sf-input { padding-left: 10px; }
+.ar-app .ar-row .has-focus {
+	& .ar-row-look, & .ar-row-field:not(.is-closed) .sf-input { padding-left: 10px; }
+}
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
-	.ar-app .ar-row.is-find-idle > .ar-row-find.has-focus { flex: 0 4 auto; width: auto; min-width: 66px; }
-	.ar-app .ar-row.is-find-idle .has-focus .ar-row-look { flex: 0 1 auto; width: 40px; padding: 0; }
+	.ar-app .ar-row.is-find-idle {
+		& > .ar-row-find.has-focus { flex: 0 4 auto; width: auto; min-width: 66px; }
+		& .has-focus .ar-row-look { flex: 0 1 auto; width: 40px; padding: 0; }
+	}
 	.ar-fc-scope.has-need .ar-fc-name { display: none; }
 	.ar-fc-name { max-width: 105px; }
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.ar-app .ar-row.is-find-idle > .ar-row-find.has-focus { flex: 0 4 auto; width: auto; min-width: 66px; }
-	.ar-app .ar-row.is-find-idle .has-focus .ar-row-look { flex: 0 1 auto; width: 40px; padding: 0; }
+	.ar-app .ar-row.is-find-idle {
+		& > .ar-row-find.has-focus { flex: 0 4 auto; width: auto; min-width: 66px; }
+		& .has-focus .ar-row-look { flex: 0 1 auto; width: 40px; padding: 0; }
+	}
 	.ar-fc-scope.has-need .ar-fc-name { display: none; }
 	.ar-fc-name { max-width: 105px; }
 }
@@ -110,53 +121,66 @@
 
 /* The spheres' parts, over find (view-menu.css places them). */
 .ar-fc-top { display: flex; flex: none; align-items: center; gap: 4px; padding-bottom: 6px; }
-.ar-fc-lens { display: flex; flex: 1 1 0; min-width: 0; height: 36px; padding: 2px; box-sizing: border-box; border-radius: var(--ar-ri); background: var(--well); }
+.ar-fc-lens { display: flex; flex: 1 1 0; min-width: 0; height: 36px; padding: 2px; box-sizing: border-box; border-radius: var(--_b); background: var(--well); }
 .ar-app .ar-fc-seg.ar-fc-seg { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; min-width: 0; height: 100%; padding: 0 7px; border-radius: 8px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
 .ar-fc-label { overflow: hidden; text-overflow: ellipsis; }
-.ar-app .ar-fc-info.ar-fc-info { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--ar-ri); color: var(--t3); }
-.ar-app .ar-fc-seg.is-on { background: var(--ar-sel); color: var(--t1); }
+.ar-app {
+	& .ar-fc-info.ar-fc-info { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--_b); color: var(--t3); }
+}
+
+.ar-app .ar-fc-seg.is-on,
+.ar-app .ar-lseg-b.is-on.is-on,
+.ar-pg .ar-pg-appearance :is(.ar-pg-kind, .ar-pg-sw, .ar-pg-symbol, .ar-pg-logo).is-on {
+	background: var(--_j);
+	color: var(--t1);
+	font-weight: 600;
+}
 /* Follow Focus with no Focus on: dimmed, lit or not. */
 .ar-fc-seg.is-dim > * { opacity: .45; }
 .ar-vm .is-cur { outline: 2px solid var(--accent); outline-offset: -2px; }
-.ar-fc-list { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--t3) transparent; }
-.ar-fc-list > .ar-keep-inner { min-height: 12px; }
+.ar-fc-list {
+	flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--t3) transparent;
+	& > .ar-keep-inner { min-height: 12px; }
+}
 .ar-fc-hint { margin: 1em; line-height: 1.45; }
 /* "Stop following Focus" (0.234.0): under the dimmed reason, and in the
    note a Focus change leaves atop the rows. The button is an .ar-btn. */
 .ar-fc-stop { align-self: flex-start; margin: 0 1em 1em; }
-.ar-fc-ended { display: flex; flex: none; align-items: center; gap: 8px; margin: 6px; padding: 8px 8px 8px 10px; border-radius: var(--ar-ri); background: var(--ar-sel); font: 12px/1.35 var(--sans); }
+.ar-fc-ended { display: flex; flex: none; align-items: center; gap: 8px; margin: 6px; padding: 8px 8px 8px 10px; border-radius: var(--_b); background: var(--_j); font: 12px/1.35 var(--sans); }
 .ar-fc-et { flex: 1 1 0; min-width: 0; color: var(--t2); }
 .ar-fc-ended .ar-fc-stop { margin: 0; }
-.ar-app .ar-fc-row.ar-fc-row { display: flex; flex: none; align-items: center; gap: 10px; width: 100%; min-height: 40px; box-sizing: border-box; padding: 0 10px; border-radius: var(--ar-ri); color: var(--t1); font: 14px/1 var(--sans); text-align: left; }
+.ar-app .ar-fc-row.ar-fc-row { display: flex; flex: none; align-items: center; gap: 10px; width: 100%; min-height: 40px; box-sizing: border-box; padding: 0 10px; border-radius: var(--_b); color: var(--t1); font: 14px/1 var(--sans); text-align: left; }
 .ar-fc-row + .ar-fc-row { border-top: 1px solid var(--l1); }
 .ar-fc-sphere { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-fc-check { display: flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--accent); }
-.ar-fc-row.is-none :is(.ar-fc-sphere, .ar-fc-check) { color: var(--t3); }
-.ar-fc-row:not(.is-on) .ar-fc-stack { opacity: 0.5; }
+.ar-fc-row {
+	&.is-none :is(.ar-fc-sphere, .ar-fc-check) { color: var(--t3); }
+	&:not(.is-on) .ar-fc-stack { opacity: 0.5; }
+}
 .ar-fc-stack { display: flex; flex: none; align-items: center; padding-left: 5px; }
-.ar-fc-tile { display: flex; margin-left: -5px; border-radius: var(--ar-rt); box-shadow: 0 0 0 1px rgb(from var(--pop-bg) r g b / 100%); }
+.ar-fc-tile { display: flex; margin-left: -5px; border-radius: var(--_4); box-shadow: 0 0 0 1px rgb(from var(--pop-bg) r g b / 100%); }
 .ar-fc-tile .ar-ptile { width: 22px; height: 22px; font: 600 11px/1 var(--sans); }
 .ar-fc-more { margin-left: 5px; color: var(--t3); font: 12px/1 var(--sans); }
 .ar-fc-count { flex: none; min-width: 16px; color: var(--sf-c-warning); font: 600 12px/1 var(--sans); text-align: right; }
-.ar-fc-tile .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--ar-tile) 32%, transparent); }
+.ar-fc-tile .ar-ptile:not(.is-logo) { background: color-mix(in srgb, var(--_g) 32%, transparent); }
 /* It rises out of the foot row. */
-@keyframes ar-fc-open { from { opacity: 0; transform: translateY(6px); } }
+@keyframes ar-ae { from { opacity: 0; transform: translateY(6px); } }
 /* Touch: thumb-sized parts. */
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	.ar-fc-lens { height: 48px; }
-	.ar-app .ar-fc-info.ar-fc-info { height: 44px; }
-	.ar-app .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
-	.ar-app .ar-fc-info.ar-fc-info { width: 44px; }
-	.ar-app .ar-fc-row.ar-fc-row { min-height: 44px; }
+	.ar-app {
+		& .ar-fc-info.ar-fc-info { height: 44px; width: 44px; }
+		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
+	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-fc-lens { height: 48px; }
-	.ar-app .ar-fc-info.ar-fc-info { height: 44px; }
-	.ar-app .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
-	.ar-app .ar-fc-info.ar-fc-info { width: 44px; }
-	.ar-app .ar-fc-row.ar-fc-row { min-height: 44px; }
+	.ar-app {
+		& .ar-fc-info.ar-fc-info { height: 44px; width: 44px; }
+		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
+	}
 }
 /* end short copy */
 

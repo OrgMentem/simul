@@ -2,7 +2,7 @@
 
 The cards, jumps and alerts you use in Simul draw on these projects.
 
-- Simul takes its [prompt cache](prompt-cache.md) rules from
+- Simul takes its [prompt cache](../decides/prompt-cache.md) rules from
   [Collie](https://github.com/AltanS/collie) and its predecessor,
   [herdr-cache-alert](https://github.com/AltanS/herdr-cache-alert).
   Altan Sarisin released both under the MIT licence.

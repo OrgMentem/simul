@@ -1,178 +1,176 @@
 # Troubleshooting
 
+Simul shows what it last read from Tern and omp. A missing tab can hide a
+running agent, and a missing confirmation can hide a delivered reply.
+
 ## An agent still uses an older omp
 
-*Needs omp.*
+**Restart older omp** `r` in **Agents** reviews idle agents on an older omp.
+On the phone, the command and count are in the lane toggle's long-press
+menu. On both, a selected `not drawn` card limits the restart to that agent.
+For one agent, use **Restart on omp** *version*… in its
+[card menu](menus.md#change-an-agents-state).
 
-If an agent still shows an older omp after an update, open the restart sheet. It lists idle agents on an older omp.
+The restart sheet lists idle agents on an older omp. It shows the target
+version once and each agent's current version when known, or **Older omp**.
+On confirmation, Simul checks the list again:
 
-On the Mac, Linux and Windows:
+- It skips agents that start working or waiting for input.
+- It does not add agents that become idle after the sheet opens.
+- It refuses to restart if it cannot refresh the list and reports any restart
+  failure.
 
-1. In **Agents**, press `r` with no **not drawn** card selected. The sheet opens on **Restart**.
-2. Check the list. The target version shows once, above the list. Each line shows the agent's current version if Simul knows it. Otherwise it shows **Older omp**.
-3. Press Enter to confirm. Simul checks which listed agents can still restart.
+`⇥`, `←` or `→` switches to **Cancel**. `esc` or a click outside cancels.
+On the Mac, Linux and Windows, the
+[restart commands in Tern's palette](palette.md#restart-omp-agents) skip the
+review sheet but still check eligibility.
 
-Press Tab, ← or → to switch to **Cancel**. Escape or a click outside cancels.
-
-On the phone:
-
-1. With no **not drawn** card selected, touch and hold the lane toggle. Its menu opens.
-2. Choose **Restart older omp** with the agent count. The sheet lists the idle agents.
-3. Tap **Restart** to resume the eligible sessions. Simul reports any failure.
-
-For one agent, choose **Restart on omp** *version*… in its [card menu](menus.md#change-an-agents-state).
-The sheet skips agents that start working or waiting for input. It does not add agents that become idle after you open it.
-If Simul cannot refresh the list, it refuses to restart.
-
-Simul keeps reusable launch options. omp resumes the session with its last role, model and thinking level.
-The restart drops session selectors and one-time options such as `--fork` and `--goal`.
-On the Mac, Linux and Windows, the [restart commands in Tern's palette](palette.md#restart-omp-agents) restart eligible agents without a review sheet.
-
-If the shell starts an older omp, check which `omp` your shell finds.
-See [Known limits](limits.md) for what a restart loses.
+Simul keeps reusable launch options but drops session selectors and one-time
+options such as `--fork` and `--goal`. omp resumes the session with its last
+role, model and thinking level. See [Known limits](limits.md) for what a
+restart loses. If the shell itself starts an older omp, check which `omp`
+your shell finds.
 
 ## A running agent has no tab
 
-If an agent has a row with a **Bring back** icon and no tab, its pane is parked.
-A parked agent still runs and can need you. Parking a pane with `⌃⇧↓` or closing a tab or session can leave the pane parked.
+A row with **Bring back** and no tab means the pane is parked. The agent
+still runs and can need you. Parking a pane with `⌃⇧↓` or closing a tab or
+session can leave it parked.
 
-1. Open the row. The card shows the agent and its folder.
-2. Choose **Bring back** or press `b`. Tern restores and focuses the pane, usually in a new tab.
-3. If the pane does not return, try **Bring back** from the window that parked it. That window can restore panes that other windows cannot.
+**Bring back** `b` restores and focuses the pane, usually in a new tab. If
+the pane does not return, use **Bring back** in the window that parked it:
+that window can restore panes other windows cannot.
 
-If Tern loses a pane's tab when two tabs open at once, no window can move that pane back into a tab.
-For an idle omp agent with a session to resume, **Bring back** in the first Tern window closes the pane and resumes the session in a new tab.
+When two tabs open at once, Tern can lose a pane's tab. No window can move
+that pane back into a tab. The first Tern window can tell whether the tab
+is lost. There, **Bring back** restores the existing pane if possible.
+If Tern lost the tab, the same action closes the old pane and resumes the
+saved omp session in a new tab, but only when the agent is idle.
 
-If you see `out of reach here · b in the first window, or X closes it`:
+- `out of reach here · b in the first window, or X closes it`: use
+  **Bring back** in the first Tern window, which may not be the window that
+  parked the pane.
+- `out of reach while it works · b again when it is idle`: wait until the
+  turn ends before you use **Bring back** again, so it does not stop the turn.
 
-1. Open Simul in the first Tern window. It can tell whether Tern lost the tab.
-2. Choose **Bring back** again. Simul restores the existing pane if it can. If Tern lost the tab, Simul resumes an idle agent from its saved session.
-
-If you see `out of reach while it works · b again when it is idle`:
-
-1. Wait for the turn to end. The agent becomes idle.
-2. Choose **Bring back** again. omp resumes the saved session without stopping a turn.
-
-If there is no saved session, **Bring back** cannot replace the lost tab. To stop a parked agent:
-
-1. Press `x` or choose **Close the agent**. This closes the pane and ends the agent.
-
-See [Open a card](../guide/agents-view.md#open-a-card) for when you can undo a close.
+Without a saved session, **Bring back** cannot replace a lost tab.
+**Close the agent** `x` closes the pane and ends the agent. See
+[Open a card](../guide/agents-view.md#open-a-card) for when you can undo a close.
 
 ## An agent exited and disappeared
 
-*Needs omp.*
-
-If an agent disappears after Tern closes its pane, you can resume it if omp saved the session.
-
-1. Open the project's past sessions from its card or session explorer. If the project has no entry, use [Find closed sessions](../guide/find-sessions.md#find-closed-sessions).
-2. [Resume the session](../guide/find-sessions.md#resume-a-past-session). Tern opens it in a tab.
+When Tern closes the pane, the agent can disappear from the list.
+If omp saved the session, [resume it](../guide/find-sessions.md#resume-a-past-session)
+from the project's past sessions in its card or the session explorer. If the
+project has no entry, use [Find closed sessions](../guide/find-sessions.md#find-closed-sessions).
 
 ## The pane is blank but omp still runs
 
-*Needs omp.*
-
-If the pane is blank and the card says `not drawn`, open the card to restart omp. Simul can take about 30 seconds to show `not drawn`.
-
-1. Open the card. **Restart** appears in place of the reply field.
-2. Choose **Restart** or press `r`. The sheet warns you if restarting stops a turn or ends a wait for input.
-3. Confirm the restart. omp resumes the session and Tern draws its pane again.
-
-Press `d` to dismiss the card without restarting. The card menu still offers the restart.
-If omp has no session file yet, quit it in its pane instead.
+Simul can take about 30 seconds to detect that Tern has stopped drawing an omp
+pane. Use **Restart** `r` on the `not drawn` card to resume the session and
+restore the pane. The sheet warns if a restart stops a turn or ends a wait
+for input. `d` dismisses the card without a restart; the card menu still
+offers the restart. If omp has no session file yet, quit it in its pane instead.
 
 ## An agent is in a closed window
 
-If an agent belongs to a closed Tern window, you can reopen the window or find the agent's row.
+Tern can keep agents running when you close their window. Restart Tern to
+reopen the window with its agents intact. To reach them without a restart,
+use [Find](../guide/find-sessions.md#find-an-agent); the row's window tag
+identifies their window.
 
-**Reopen the window**
-
-1. Restart Tern. The window opens with its running agents intact.
-
-**Find the agents without restarting**
-
-The closed-window note and menu entry appear only when **All windows** is off and at least one agent in that window needs you.
-
-- On the Mac, Linux and Windows:
-
-    1. Click the closed-window note. Find shows its agents.
-
-- On the phone:
-
-    1. Touch and hold the **Projects** toggle. A menu opens.
-    2. Choose the window, such as **Window 2 is closed: 1 needs you**. Find shows its agents.
-
-To use Find directly, see [Find an agent](../guide/find-sessions.md#find-an-agent). The window tag on the row identifies the agent's window.
+The closed-window note, or the entry in the **Projects** toggle's long-press
+menu on the phone, opens Find for that window. It appears only when
+**All windows** is off and at least one agent in the closed window needs you.
 
 | Row action | What happens |
 | --- | --- |
 | **Dismiss until its next turn** | Moves the agent to idle until another turn ends. |
-| **Bring here (closes it there, resumes it in a new tab here)** | Opens a sheet. If you confirm with **Bring here**, Simul closes the old pane and resumes its omp session here. A working turn stops. |
-| **Close (ends its program)** | Opens a sheet with **Close agent** to confirm that you want to end the agent. |
+| **Bring here (closes it there, resumes it in a new tab here)** | On confirmation, closes the old pane and resumes its omp session here. This stops any working turn. |
+| **Close (ends its program)** | Asks you to confirm with **Close agent**, which ends the agent. |
 
-A tap on the row also offers **Bring here**. The new tab goes to the session with the most agents from that project.
-If omp stays alive after its pane closes, Simul says the pane is closed. The row then leaves. Resume the session from its project's past sessions.
+A tap on the row also offers **Bring here**. The new tab goes to the Tern
+session with the project's name, and Simul makes that session if it does
+not exist. If omp stays alive after its pane
+closes, Simul reports the closure and the row leaves. Resume from the
+project's past sessions.
 
-Simul checks closed windows every five minutes and when a window opens or closes.
-Simul can see a turn end when the agent goes quiet. It cannot read the agent's request.
-These rows have no open card or card keys. They stay out of **Projects**, the jump queue, the hotkey and the bar.
+Simul checks closed windows every five minutes and whenever a window opens
+or closes. It can tell when an agent goes quiet at the end of a turn, but
+cannot read its request. These rows have no open card or card keys and stay
+out of **Projects**, the jump queue, the hotkey and the bar.
 
 ## The counts differ between windows
 
-If the windows show different counts, each can be counting its own agents.
+Each window counts its own agents unless you enable
+[**Settings › Display › All windows**](../guide/settings.md#display).
+Lane headers count listed agents; the tab title counts only **Needs you**.
+The agent's tag, such as `w2` or `main`, identifies where a jump opens it.
 
-1. Enable [**Settings → Display → All windows**](../guide/settings.md#display). Each window counts the listed agents in its lane headers. The tab title counts only **Needs you**.
-2. Check the agent's tag, such as `w2` or `main`. The tag identifies the window where a jump opens the agent.
+Open windows share Find matches, project entries and full cards, so you can
+reply or answer a dialog across windows. Closed windows contribute rows and
+counts. New agents open in the window where you start them. The status line,
+jump commands and hotkey still use that window's queue.
 
-Open windows share matches in Find, project entries and full cards. You can reply to agents and answer their dialogs in other open windows.
-Closed windows contribute rows and counts. Without **All windows**, use the closed-window note or Find.
-New agents open in the window where you open them. The status line, jump commands and hotkey still use that window's queue.
+## Simul refresh failed
 
-## Simul shows an error
+The notice gives the cause. Simul keeps the last list it could read and
+retries silently every three seconds. Wait for a fresh list. Only one window
+announces the failure; a new notice means a refresh worked and a later one
+failed again.
 
-If Simul shows one of these notices, follow the steps for that notice.
+## Not updating, try again later
 
-**`Simul refresh failed`**
+Simul disables actions after 30 seconds without a refresh. Wait for a fresh
+list, which restores the actions.
 
-1. Read the cause below the notice. Simul keeps the last list it could read.
-2. Wait for a fresh list. Simul retries silently every three seconds.
+## Another window does not answer
 
-Only one window announces the failure. A new notice means a read worked and a later read failed again.
+`not sent: window 2 does not answer` means Simul did not get an answer from
+the other window within 30 seconds and keeps your reply draft. `Not done:
+window 2 does not answer` means Simul lacks confirmation for another action.
+Check the agent in the other window before you repeat either action.
 
-**`Not updating, try again later`**
+## A reply shows a delivery notice
 
-1. Wait for a fresh list. Simul disables actions after 30 seconds without a refresh and restores them once it can read the agents.
+Read the notice first. If delivery is uncertain, check the pane before you
+send again to avoid a duplicate.
 
-**`not sent: window 2 does not answer`**
+| Notice | What it means |
+| --- | --- |
+| `Not sent: …` | Simul did not send the reply. Read the reason. |
+| `Not sent: omp put it back in its composer` | omp moved the queued text back to its own field. Check that field. |
+| `Not delivered: …` | Tern reported a delivery error or omp refused the reply. Read the reason. |
+| `Delivery not confirmed` | Simul could not confirm delivery or, for a command, its outcome. Simul keeps the draft and does not retry. |
 
-1. Check the agent in the other window before sending again. Simul did not get an answer within 30 seconds and keeps your draft in the field.
-
-**`Not done: window 2 does not answer`**
-
-1. Check the agent in the other window before repeating the action. Simul did not get confirmation from that window.
-
-**`Simul stopped updating`** / **`Reloading it`**
-
-1. Wait for fresh lanes before acting. Simul is reloading.
+When omp refuses a reply, Simul can reopen the card or show the agent's name
+and reason in the dock.
 
 ## Simul, the bar and notices all stop updating
 
-If the lanes, bar and notices stop updating together, give Simul time to reload.
+If a window stops writing its list, leave Simul open so it can reload. When
+you see `Simul stopped updating` with `Reloading it`, wait for fresh lanes
+before acting.
 
-1. Leave Simul open. After about two and a half minutes without updates, Simul attempts a reload. Sleep restarts the wait, and a Tern pause can extend it.
-2. If automatic reloads do not help, reload Simul in Tern. After a successful reload, the lanes show current agent states.
+- The list must be at least 150 seconds old and Simul must have watched it
+  stay stale for at least 10 seconds without a gap. Sleep restarts the watch.
+- Simul tries up to three times for the same stale list. The second attempt
+  waits at least 10 minutes after the first, and the third waits at least
+  40 minutes after the second. Even a new stale spell waits at least
+  10 minutes after the last reload.
+- A Tern pause can extend the wait. Simul waits another 30 seconds after an
+  ordinary pause ends. After a pause while loading, it waits until the pause
+  ends and at least 10 minutes have passed since it recorded the pause.
 
-Simul makes up to three attempts at least ten minutes apart.
+If automatic reloads do not help, reload Simul in Tern to refresh the lanes.
 
-## SketchyBar item and global hotkey
+## The SketchyBar item is missing
 
-*Mac only.*
+On the Mac, the item needs its own setup. See
+[Set up SketchyBar](../guide/bar-and-hotkey.md#set-up-sketchybar).
 
-If the SketchyBar item is missing:
+## The global hotkey does not jump
 
-1. Follow [Set up SketchyBar](../guide/bar-and-hotkey.md#set-up-sketchybar). The item shows who needs you.
-
-If the hotkey does not jump:
-
-1. Follow [Load the Hammerspoon module](../guide/bar-and-hotkey.md#load-the-hammerspoon-module). This enables the hotkey.
-2. Press the hotkey when an agent needs you. Tern opens its pane.
+On the Mac, the hotkey needs the Hammerspoon module. See
+[Load the Hammerspoon module](../guide/bar-and-hotkey.md#load-the-hammerspoon-module).
+The hotkey jumps to an agent who needs you.

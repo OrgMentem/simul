@@ -18,8 +18,22 @@ function Cases.run(R)
 	local from, to = "/work/ledger-app", "/acme/ledger-app"
 	local alternate = "/other/ledger-mirror"
 	local process = H.tern.process.run
+	local block_id = string.sub(require("../../lib/spheres_view_kind"), #"spheres." + 1)
+	local decode = H.tern.json.decode
+	local inventory
+	H.tern.json.decode = function(text)
+		if text == "project inventory" then return inventory end
+		if text ~= "daemon plugin list" then return decode(text) end
+		return { plugins = { { id = "spheres", status = "ready", host = true, blocks = { { id = block_id } } } } }
+	end
 	local real, delayed = {}, {}
 	H.tern.process.run = function(argv, opts, cb)
+		if argv[2] == "plugin" and argv[3] == "list" and argv[4] == "--json" then
+			return cb({ status = 0, stdout = "daemon plugin list" })
+		end
+		if string.match(argv[2] or "", "/project%-inventory%.ts$") and inventory then
+			return cb({ status = 0, stdout = "project inventory" })
+		end
 		if argv[#argv] ~= "--folders" then return process(argv, opts, cb) end
 		local out = {}
 		local hold
@@ -483,6 +497,23 @@ function Cases.run(R)
 		H.files[nested_git .. "/.git"] = ""
 		for _, anchor in { from .. "/docs", worktree .. "/docs", nested_git .. "/test", outside_git } do
 			if anchor == outside_git then H.files[from .. "/.git"] = nil end
+			-- The board reads projects from the worker, not the roster. Supply
+			-- the same Git relationship and live pane that the worker sees.
+			H.clock += 20001
+			local checkout = if anchor == worktree .. "/docs" then worktree
+				elseif anchor == nested_git .. "/test" then nested_git
+				elseif anchor == outside_git then outside_git else from
+			local common = if checkout == nested_git then nested_git .. "/.git"
+				elseif checkout ~= outside_git then from .. "/.git" else nil
+			local rows = {
+				{ path = from, real = from, fixed = true, repo = if common == from .. "/.git" then common else nil },
+				{ path = anchor, real = anchor, checkout = checkout, repo = common, panes = { { pane = 1, state = "idle" } } },
+			}
+			local primary = if checkout == nested_git then nested_git else from
+			local trees = { { path = primary, exists = true } }
+			if checkout == worktree then table.insert(trees, { path = worktree, exists = true }) end
+			inventory = { v = 1, host = "fixture", rows = rows, gaps = {},
+				repos = if common then { { key = common, primary = primary, at = 0, trees = trees } } else {} }
 			local nested = R.init(H.cx, nil)
 			local scene = table.clone(sample.list)
 			local agent = table.clone(scene.agents[1])
@@ -514,8 +545,22 @@ function Cases.run(R)
 			at("page-move-at", #"ledger-app" .. ":ledger-app" .. from)
 			assert(Move.target(nested.ui.page) == from, "Checks accepts the bulb's root even if no agent runs there")
 			has_button(nested_page(), "f1", "page-mv-open=" .. to)
+			if anchor == worktree .. "/docs" then
+				local renamed = table.clone(scene)
+				local named_agent = table.clone(agent)
+				named_agent.project = "release-ledger"
+				renamed.agents = { named_agent }
+				R.adopt(nested, renamed, os.time())
+				at("sph:open", nil)
+				local named_bulb = Fake.by_key(R.render(nested, R.ctx(nested)), "folder-move")
+				local action = "page-move-at=" .. #"release-ledger" .. ":release-ledger" .. from
+				assert(named_bulb and Fake.act(named_bulb) == action, "the bulb uses the roster name, not the inventory basename")
+				at("page-move-at", #"release-ledger" .. ":release-ledger" .. from)
+				assert(nested.ui.page.name == "release-ledger" and Move.target(nested.ui.page) == from)
+			end
 		end
 		Editor.view, Move.run.offer, Move.run.open, Move.run.publish_projects = saved_view, saved_offer, saved_open, saved_publish
+		inventory = nil
 		H.values.folder_move_inventory_v1 = nil
 	end
 

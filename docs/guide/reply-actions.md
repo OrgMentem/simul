@@ -1,22 +1,22 @@
 # Marks and quick replies
 
-On an open card, a mark lets you add an answer to your draft. A quick reply sends a message without opening the answer controls.
-For typed messages, see [Reply to an agent](replying.md).
+On an open card, marks and the ask tray put answers in your draft for you to
+review, edit and send together. Quick replies send a message without adding an
+answer line. The buttons depend on what the agent asks and whether it is still
+working. For typed messages, see [Reply to an agent](replying.md).
 
 ## Marks on a reply
 
-*Needs omp.*
+With omp, [**Settings › Replies › Ask marks**](settings.md#replies) marks
+requests in a finished reply when the
+[classifier](../decides/index.md#what-the-classifier-reads) identifies them.
+If the card says **by rules**, the reply has no marks.
 
-Read the marks on a finished reply to see where the agent wants you to answer or act.
-Turn on [**Settings → Replies → Ask marks**](settings.md#replies) to see them.
-Marks need the [classifier](../decides/index.md#what-the-classifier-reads).
-If the card says **by rules**, it has no marks for that reply.
-
-- A highlight marks an ask: a decision, a question or a request to sign in. Numbers distinguish several asks.
-- An underline marks a step for you to do. If you cannot find a mark for a step, type your answer in the reply field.
+- A highlight marks an ask: a decision, a question or a request to sign in.
+  Numbers distinguish several asks.
+- An underline marks a step for you to do. If a step has no mark, you can
+  answer it in the reply field.
 - A request to wait has no mark.
-
-The ask tray lists asks that have no mark. See [Use the ask tray](#use-the-ask-tray).
 
 --8<-- "docs/assets/diagrams/marks.svg"
 
@@ -24,76 +24,89 @@ The ask tray lists asks that have no mark. See [Use the ask tray](#use-the-ask-t
 
 ### Answer a mark
 
-A mark opens answers for one request. A star marks the agent's recommendation.
+Simul keeps one editable draft line per request you answer, in the agent's
+order, with your other text after the answers. When you return to a mark,
+its answer reflects the draft. Keep the start of the line so Simul can match
+it to the request. A star shows the agent's recommendation.
 
-1. Select the mark. The answer controls open.
-2. Choose an answer. Simul adds a line to your draft.
-3. Edit the draft line if you want to change your answer. Simul uses the new text as your answer.
-4. If the answer controls stay open, choose **×**. The controls close.
-5. Choose the send button. Simul sends the draft with your answers.
-
-| Request | What you can choose |
-| --- | --- |
-| Yes or no | Choose **Yes**, **No** or **Write**. |
-| Choose one option | Choose an option or **Write**. If the agent recommends none, you can choose **Your call** or **Advise me**. |
-| Choose several options | Select the options you want, or choose **Write**. |
-| Open decision or question | Choose **Write** or **Later**. Choose **Your call** if it appears. |
-| Sign-in | Choose **Done** or **Later**. |
-| Step | Choose **Problem…** to start a `problem: ` line. Choose **You do it** if the agent can do the step. |
-
-**Write** opens the draft at the end of the answer line. The draft keeps one line per request in the agent's order, then your own text.
-An empty answer does not count.
-
-Use the arrows to move between marks. The answers can move to the next unanswered ask after a single choice.
-A mark shows your answer when you return to it.
-You can also press `esc` to close the answers.
+- **Write** puts the cursor at the end of the answer line. An empty answer
+  does not count. For a step, **Problem…** starts a `problem: ` answer.
+  **You do it** appears only if the agent can do the step.
+- **Later** can defer an open question or a sign-in in the draft.
+- For a single choice with no recommendation, **Your call** leaves the choice
+  to the agent and **Advise me** asks for advice.
+- Picking one answer in the controls for a marked ask moves to the next
+  unanswered marked ask, wrapping to the start if necessary. If none remain,
+  the controls close. Picking the same answer again clears it without
+  advancing.
+- For a request that takes several options, each pick adds or removes an
+  option on the same line. The controls stay open. They close after a pick
+  for a step, or when **Write** puts the cursor in the field.
+- The arrows move between marked asks, whether or not you have answered them.
+  The close button and `esc` close the controls without sending the draft.
 
 ![Options for a marked decision](../assets/screenshots/ask-options.png)
 
 ### Use the ask tray
 
-With **Ask marks** on, the card can show a round ask button. It counts unanswered asks and shows a check when you answer them all.
-If the button does not appear, type your answer in the reply field.
+The tray lists asks that have no mark. With **Ask marks** on, the round ask
+button counts unanswered asks, not steps, and shows a check when none remain.
+It opens or folds the tray for several asks or a single unmarked ask. For one
+marked ask, it opens the answer controls only if the ask lists options and
+takes several picks. If there is no button, you can answer at the mark or in
+the field.
 
-1. Choose the round ask button if it appears. It opens the tray or shows the answer controls for a single marked ask.
-2. Choose an answer. Simul adds it to your draft. The tray can also offer these choices:
-    - Choose **Next unanswered ›** to open the first marked ask without an answer.
-    - Choose **Your call on the rest** to add recommendations or leave choices to the agent. This leaves requests to sign in unanswered.
-3. Review the draft. It shows the answers you can send.
-
-Choose the round button again to fold the tray.
+- **Next unanswered ›** appears if a marked ask has no answer. It goes to
+  the first such ask.
+- **Your call on the rest** appears when there are several asks and at least
+  one has no answer. It adds the recommended answer for a single choice or a
+  yes-or-no question when the agent gives one. It delegates other unanswered
+  decisions and questions, including requests for several picks. It leaves
+  sign-in requests unanswered.
 
 ![The ask tray above the quick replies](../assets/screenshots/ask-bubble.png)
 
 ## Quick replies
 
-Choose a quick reply to send its message. It normally keeps your draft. If the message succeeds and matches the draft, Simul clears the draft.
-Change the buttons, their order and what they send under [**Settings → Replies → Quick actions**](settings.md#quick-actions).
-
-On a card that is not working, `⌃1` to `⌃4` send the first four quick actions that apply.
-These keys work while you type. They do not select an agent's option or send **done** for a sign-in.
+A quick reply normally keeps your draft. Simul clears it if the send succeeds
+and the message matches the draft. The **Preview by state** in
+[**Settings › Replies › Quick actions**](settings.md#quick-actions) shows the
+actions and keys. Those settings control the buttons, their order and what
+they send.
 
 --8<-- "docs/assets/diagrams/quick.svg"
 
 ### Answer an ask
 
-Read the buttons for the agent's request. A single ask can have its own buttons even when the reply also includes steps.
-
-| Ask | What the quick replies can offer |
-| --- | --- |
-| Yes or no | **yes** and **no** answer the question. |
-| Choose one option | Each button for an option sends its own words. A star marks the recommendation. If the agent recommends none, or lists no options, look for **decide** and **advise**. |
-| Choose several options | Choose **decide** to leave the choice to the agent. To answer yourself, use the round ask button if it appears or type in the field. |
-| Open question | Choose **decide** to leave it to the agent, or type your answer in the field. |
-| Sign-in | **done** sends `Done, I signed in.` |
-
-For several asks, use the ask tray if it appears or type your answers in the field. The bar can offer **decide** if none asks you to sign in.
-If the question changes, an old option or **done** sends nothing.
+The card can show a button for each option when the turn has exactly one
+ask and that ask calls for one pick. Steps do not count as asks. The button
+sends the option's full text. In a view up to 520 pixels wide or 500 pixels
+high, such as on a phone, the buttons show only labels if every option has
+a recognised single-character label, such as `1.`, `(A)` or `A`. A label
+such as `10.` does not count.
+A single sign-in ask instead offers **done**, which sends `Done, I signed in.`
+An option sends only if the ask still has the same quote from the reply and
+the same option text at the same position. The quote can be empty if Simul
+cannot locate it in the reply.
+**done** sends only for the same sign-in request on the same turn.
 
 ### Respond to a turn or failure
 
-Read the quick replies for the state of the card. For example, **retry** sends `/retry` after a failure, and **status** asks what remains while the agent works.
-To see which other actions apply, use the preview in [**Settings → Replies → Quick actions**](settings.md#quick-actions).
+- An action can appear if any of its states matches. For example, **retry**
+  sends `/retry` after a failure, and **status** asks what remains while the
+  agent works.
+- For a single choice with a recommendation, Simul hides actions whose states
+  include only **choice**, **open ask**, or both. An action that also matches
+  **any turn** can still appear. Without a recommendation, **decide** and
+  **advise** can apply to a single choice. **decide** can also apply to an
+  open question, a request for several picks or several asks, but not if any
+  ask is a sign-in.
+  The built-in **decide** asks the agent to choose and proceed.
+- On a card that is not working, `⌃1` to `⌃4` send the first four quick
+  actions the card shows, even while you type. They do not pick an agent's
+  option or confirm a sign-in.
 
-On an omp card, **continue** sends `.`. omp treats a lone `c` or `.` as a request to continue without a new line in the transcript.
-**after the turn** queues that text instead. Other agents get the literal text.
+On an omp card, **continue** sends `.`. omp treats a lone `c` or `.` as a
+request to continue without a new line in the transcript.
+[**after the turn**](replying.md#send-to-a-working-agent) queues that text
+instead. Other agents get the literal text.

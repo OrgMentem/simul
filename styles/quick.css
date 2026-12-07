@@ -3,7 +3,7 @@
 .ar-quicks.ar-qa-row { display: flex; flex-wrap: nowrap; padding: 0 0 4px; min-width: 0; }
 /* Room above the buttons for their corner chips, which it would clip. */
 .ar-qa-scroll {
-	display: flex; flex-wrap: nowrap; gap: 6px; flex: 1 1 auto; min-width: 0;
+	display: flex; flex-wrap: nowrap; gap: 6px; flex: auto; min-width: 0;
 	overflow-x: auto; overflow-y: hidden; padding: 9px 14px 6px 12px;
 }
 .sf-region.sf-region {
@@ -23,15 +23,16 @@
    it to the tray's tail. The row draws over the ask bubble's rail
    (cards.css). min-width beats the phone's 56 px for quick replies
    (cards.css). */
-& .ar-quick.ar-qa-asks {
-	display: inline-flex; position: absolute; top: 9px; right: 12px; z-index: 1;
-	width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; border-radius: 50%;
-	color: var(--pt-t, var(--warn));
-	/* The tint has alpha: lay it on the card's colour, so a reply under the
-	   button never shows through it. */
-	background: linear-gradient(rgb(from var(--pt, var(--warn)) r g b / 22%), rgb(from var(--pt, var(--warn)) r g b / 22%)) var(--ar-surface);
-}
-& .ar-quick.ar-qa-asks.is-open { box-shadow: 0 0 0 1px rgb(from var(--pt, var(--warn)) r g b / 45%); }
+	& .ar-quick.ar-qa-asks {
+		display: inline-flex; position: absolute; top: 9px; right: 12px; z-index: 1;
+		width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; border-radius: 50%;
+		color: var(--_i, var(--warn));
+		/* The tint has alpha: lay it on the card's colour, so a reply under the
+		   button never shows through it. */
+		background: linear-gradient(rgb(from var(--pt, var(--warn)) r g b / 22%), rgb(from var(--pt, var(--warn)) r g b / 22%)) var(--_a);
+
+		&.is-open { box-shadow: 0 0 0 1px rgb(from var(--pt, var(--warn)) r g b / 45%); }
+	}
 }
 .ar-qa-asks-c { font: 600 14px/1 var(--mono); }
 .ar-quicks.ar-qa-row.has-asks { position: relative; z-index: 3; }
@@ -50,63 +51,83 @@
 	box-sizing: border-box; border-radius: 999px; font: 600 10px/16px var(--mono); white-space: nowrap;
 	color: var(--t2); background: var(--chip-bg); border: 1px solid var(--l2);
 	position: absolute; top: -8px; right: -6px; z-index: 2;
+
+	& .sf-icon { width: 10px; height: 10px; }
+	&.is-btw { color: var(--sf-c-accent); border-color: rgb(from var(--accent) r g b / 45%); }
+	&.is-cmd { color: var(--t1); }
+	&.is-steer, &.is-held { color: var(--t3); border-style: dashed; }
+	&.is-held { padding: 0 3px; }
+	&.is-mini { position: static; height: 14px; padding: 0 4px; font-size: 9.5px; line-height: 14px; border: 0; background: transparent; }
 }
-.ar-qa-chip .sf-icon { width: 10px; height: 10px; }
-.ar-qa-chip.is-btw { color: var(--sf-c-accent); border-color: rgb(from var(--accent) r g b / 45%); }
-.ar-qa-chip.is-cmd { color: var(--t1); }
-.ar-qa-chip.is-steer, .ar-qa-chip.is-held { color: var(--t3); border-style: dashed; }
-.ar-qa-chip.is-held { padding: 0 3px; }
-.ar-qa-chip.is-mini { position: static; height: 14px; padding: 0 4px; font-size: 9.5px; line-height: 14px; border: 0; background: transparent; }
 
 /* Settings: one line per action (its own padding and the line being
    edited: the roster-prefixed block below). */
-.ar-qa-set .ar-qa-fields.is-closed { display: flex; flex-direction: row; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
-.ar-qa-set .ar-qa-f.is-label { flex: none; }
-.ar-qa-set .ar-qa-f.is-prompt { flex: 1 1 auto; min-width: 0; }
-.ar-qa-set .ar-qa-fields.is-closed .ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
-.ar-qa-set .ar-qa-fields.is-closed .ar-qa-p-prompt {
-	min-height: 0; padding: 0; border: 0; background: transparent; color: var(--t3);
-	font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.ar-qa-set {
+	& .ar-qa-fields.is-closed { display: flex; flex-direction: row; align-items: center; gap: 10px; flex: auto; min-width: 0; }
+	& .ar-qa-f.is-label { flex: none; }
+	& .ar-qa-f.is-prompt { flex: auto; min-width: 0; }
+	& .ar-qa-fields.is-closed {
+		& .ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
+		& .ar-qa-p-prompt {
+			min-height: 0; padding: 0; border: 0; background: transparent; color: var(--t3);
+			font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+		}
+	}
+	& .ar-qa-preview { cursor: text; }
 }
-.ar-qa-set .ar-qa-preview { cursor: text; }
 .ar-qa-side { display: flex; align-items: center; gap: 4px; flex: none; }
 .ar-qa-pill-t {
 	padding: 1px 8px; border: 1px solid var(--l2); border-radius: 999px;
 	font: 11.5px var(--sans); white-space: nowrap;
+
+	&.is-more, &.is-none { color: var(--t3); border-style: dashed; }
 }
-.ar-qa-pill-t.is-more, .ar-qa-pill-t.is-none { color: var(--t3); border-style: dashed; }
 .sf-region.sf-region {
-& .ar-set.ar-qa-set { gap: 10px; padding: 9px 10px 7px; align-items: center; }
-& .ar-set.ar-qa-set.is-editing { flex-direction: column; align-items: stretch; padding-top: 14px; }
-& .ar-qa-pill {
-	display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px; border: 0; background: transparent;
+	& .ar-set.ar-qa-set {
+		gap: 10px; padding: 9px 10px 7px; align-items: center;
+
+		&.is-editing { flex-direction: column; align-items: stretch; padding-top: 14px; }
+	}
+	& .ar-qa-pill {
+		display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px; border: 0; background: transparent;
+
+		&:hover .ar-qa-pill-t { background: var(--sf-shade); }
+	}
+	& .ar-qa-del {
+		width: 26px; height: 26px; flex: none; color: var(--t3);
+
+		&:hover { color: var(--sf-c-error); }
+	}
+	& .ar-qa-when { height: 26px; padding: 0 9px 0 7px; gap: 4px; font-size: 12px; }
+	& .ar-qa-link {
+		flex: none; padding: 2px 8px; border: 0; border-radius: 999px; background: transparent;
+		color: var(--sf-c-accent); font: 11.5px var(--sans);
+	}
 }
-& .ar-qa-pill:hover .ar-qa-pill-t { background: var(--sf-shade); }
-& .ar-qa-del { width: 26px; height: 26px; flex: none; color: var(--t3); }
-& .ar-qa-del:hover { color: var(--sf-c-error); }
-& .ar-qa-when { height: 26px; padding: 0 9px 0 7px; gap: 4px; font-size: 12px; }
-& .ar-qa-link {
-	flex: none; padding: 2px 8px; border: 0; border-radius: 999px; background: transparent;
-	color: var(--sf-c-accent); font: 11.5px var(--sans);
+.ar-qa-line-warn {
+	display: flex; color: var(--sf-c-warning);
+
+	& .sf-icon { width: 14px; height: 14px; }
 }
-}
-.ar-qa-line-warn { display: flex; color: var(--sf-c-warning); }
-.ar-qa-line-warn .sf-icon { width: 14px; height: 14px; }
 /* The line after the last: "＋ add an action". */
-.ar-qa-set .ar-qa-fields.is-add .ar-qa-p-label {
-	min-height: 30px; padding: 5px 12px; border: 1px dashed var(--l2); border-radius: 999px;
-	background: transparent; color: var(--t3); font: 12.5px var(--sans);
+.ar-qa-set .ar-qa-fields.is-add {
+	& .ar-qa-p-label {
+		min-height: 30px; padding: 5px 12px; border: 1px dashed var(--l2); border-radius: 999px;
+		background: transparent; color: var(--t3); font: 12.5px var(--sans);
+	}
+	& .ar-qa-f.is-prompt { display: none; }
 }
-.ar-qa-set .ar-qa-fields.is-add .ar-qa-f.is-prompt { display: none; }
 
 /* The line being edited (its padding: above). */
 .ar-qa-set.is-editing .ar-set-r.is-wide.is-fields.ar-qa-edit {
-	flex: 1 1 auto; width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px;
+	flex: auto; width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px;
 }
-.ar-qa-edit > * { flex: 1 1 100%; min-width: 0; }
-.ar-qa-edit > .ar-qa-edit-pv { flex: none; display: flex; padding-top: 6px; }
-.ar-qa-edit > .ar-qa-f.is-label { flex: 1 1 0; }
-.ar-qa-pick { display: flex; flex-direction: column; gap: 4px; }
+.ar-qa-edit {
+	& > * { flex: 1 1 100%; min-width: 0; }
+	& > .ar-qa-edit-pv { flex: none; display: flex; padding-top: 6px; }
+	& > .ar-qa-f.is-label { flex: 1 1 0; }
+}
+.ar-qa-pick, .ar-qa-notes { display: flex; flex-direction: column; gap: 4px; }
 .ar-qa-opts { display: flex; flex-wrap: wrap; gap: 4px; }
 .ar-qa-when .sf-icon { width: 11px; height: 11px; }
 /* "rules": a state the phrase rules decide while the classifier is off. */
@@ -114,14 +135,16 @@
 	font: 10px var(--mono); color: var(--sf-c-warning); padding: 0 4px; margin-left: 2px;
 	border: 1px dashed rgb(from var(--sf-c-warning) r g b / 55%); border-radius: 4px;
 }
-.ar-qa-notes { display: flex; flex-direction: column; gap: 4px; }
-.ar-qa-note { display: flex; align-items: flex-start; gap: 6px; font: 12px/1.4 var(--sans); color: var(--t3); }
-.ar-qa-note.is-warn { color: var(--sf-c-warning); }
-.ar-qa-note .sf-icon { flex: none; width: 13px; height: 13px; margin-top: 2px; }
+.ar-qa-note {
+	display: flex; align-items: flex-start; gap: 6px; font: 12px/1.4 var(--sans); color: var(--t3);
+
+	&.is-warn { color: var(--sf-c-warning); }
+	& .sf-icon { flex: none; width: 13px; height: 13px; margin-top: 2px; }
+}
 
 /* The page's first line: the order, "defaults"; after a removal, "undo". */
 .ar-qa-head { display: flex; align-items: center; gap: 8px; padding: 2px 10px 6px; }
-.ar-qa-head-t { flex: 1 1 auto; font: 11.5px/1.35 var(--sans); color: var(--t3); }
+.ar-qa-head-t { flex: auto; font: 11.5px/1.35 var(--sans); color: var(--t3); }
 .ar-qa-head.is-undo .ar-qa-head-t { color: var(--t2); }
 
 /* What a card shows in each state, over the list. */
@@ -133,31 +156,31 @@
 .sf-region.sf-region .ar-qa-prev-h {
 	display: flex; align-items: center; gap: 4px; align-self: stretch; min-height: 24px; padding: 0; border: 0;
 	background: none; font: 11.5px var(--sans); color: var(--t3); text-align: left; cursor: pointer;
+
+	&:hover { color: var(--t1); }
 }
-.sf-region.sf-region .ar-qa-prev-h:hover { color: var(--t1); }
-.ar-qa-prev-h .sf-icon { width: 12px; height: 12px; }
 .ar-qa-prev-rows { display: flex; flex-direction: column; gap: 3px; }
-.ar-qa-prev-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ar-qa-prev-s { flex: none; display: flex; align-items: center; gap: 2px; width: 120px; font: 12px var(--sans); color: var(--t2); }
 .ar-qa-minis { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 /* The buttons and, under them, how your sends went while the state held
    (lib/send_counts.luau, `ar-lquiet`): the line never squeezes the name. */
 .ar-qa-prev-b { flex: 1; min-width: 0; }
-.sf-region.sf-region {
-& .ar-qa-mini {
+.sf-region.sf-region .ar-qa-mini {
 	display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 0; border-radius: 7px;
 	background: var(--chip-bg); color: var(--t1); font: 12px var(--sans); white-space: nowrap; cursor: pointer;
-}
-& .ar-qa-mini:hover { background: var(--sf-shade); }
+
+	&:hover { background: var(--sf-shade); }
 }
 .ar-qa-mini-k { font: 10.5px var(--mono); color: var(--t3); }
 .ar-qa-mini-none { font: 12px var(--sans); color: var(--t3); font-style: italic; }
 
 /* Phone: states scroll sideways. */
 @media (max-width: 520px) {
-	.ar-qa-set .ar-qa-f.is-prompt { display: none; }
-	.ar-qa-set.is-editing .ar-qa-f.is-prompt { display: flex; }
-	.ar-qa-set .ar-qa-fields.is-closed { flex: 0 1 auto; }
+	.ar-qa-set {
+		& .ar-qa-f.is-prompt { display: none; }
+		&.is-editing .ar-qa-f.is-prompt { display: flex; }
+		& .ar-qa-fields.is-closed { flex: 0 1 auto; }
+	}
 	.ar-qa-side { margin-left: auto; }
 	.ar-qa-scroll { padding-left: 10px; }
 	.ar-qa-prev { margin: 0 4px 6px; padding: 4px 10px; }

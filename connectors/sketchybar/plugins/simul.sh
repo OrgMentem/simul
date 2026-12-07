@@ -40,7 +40,8 @@
 #          another app). The name's colour and minutes follow the same agent.
 #          It is the project, or the session title when another agent that is
 #          not cold needs you in the same project. The front app comes from
-#          $INFO on front_app_switched, else from lsappinfo.
+#          lsappinfo, read under the render lock; $INFO on front_app_switched
+#          only stands in while lsappinfo cannot answer.
 # Hidden:  no file, schema != 3, live false, queue empty, or `at` older than
 #          STALE_AFTER: the plugin rewrites the file at least every minute, so
 #          an old file means its window stopped. It stays while Tern is the
@@ -51,6 +52,13 @@
 #          align export_dir with SIMUL_STATE. A missing file is quiet: Simul
 #          may not have written one yet, and a writer in another folder looks
 #          the same.
+# Order:   SketchyBar runs one process per event, so an older run can finish
+#          after a newer one. Each run reads the file and the front app and
+#          publishes under one lock (flock(2) on a file beside the shown flag,
+#          taken through Perl, as macOS before 15 has no lockf; the kernel
+#          drops it when the run exits, even when SketchyBar kills it), so the
+#          last render out is the one that read the newest file. A run that
+#          waits SIMUL_LOCK_WAIT seconds (default 3) skips and says so.
 #
 # The script triggers `showy_quota_layout` only when the pill appears,
 # disappears or changes width (showy-quota plans its notch split around the
@@ -76,8 +84,9 @@ NAME_MAX=16      # characters kept from the project name or title
 LINES_MAX=6
 COLD_MAX=3
 MARKERS=$((LINES_MAX + COLD_MAX)) # the item script declares this many
+HIDE_RETRY=5     # seconds between tries of a hide the bar has not confirmed
 
-SB=/opt/homebrew/bin/sketchybar
+SB="${SKETCHYBAR:-/opt/homebrew/bin/sketchybar}"
 [[ -x "$SB" ]] || SB=$(command -v sketchybar) || exit 0
 JQ=/opt/homebrew/bin/jq
 [[ -x "$JQ" ]] || JQ=/usr/bin/jq
@@ -91,17 +100,14 @@ SHOWN_FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/simul-shown"
 # Holds the key of the last problem said (see `diagnose`); the item script
 # clears it too, so a restart says a standing problem again.
 DIAG_FLAG="${SHOWN_FLAG%/*}/simul-diagnosed"
-# The app whose name means "Tern is in front": what front_app_switched puts in
-# $INFO and what lsappinfo prints first.
+LOCK_FILE="${SHOWN_FLAG%/*}/simul.render-lock"
+# The app whose name means "Tern is in front": what lsappinfo prints first and
+# what front_app_switched puts in $INFO.
 TERN_APP=Tern
-LSAPPINFO=/usr/bin/lsappinfo
+LSAPPINFO="${SIMUL_LSAPPINFO:-/usr/bin/lsappinfo}"
 
-# Prints the front app's name, or nothing when it cannot tell.
-front_app() {
-    if [[ "${SENDER:-}" == front_app_switched ]]; then
-        printf '%s' "${INFO:-}"
-        return 0
-    fi
+# Prints lsappinfo's front app name, or nothing when it cannot tell.
+lsappinfo_front() {
     [[ -x "$LSAPPINFO" ]] || return 0
     local asn info re='^"([^"]*)"'
     asn=$("$LSAPPINFO" front 2>/dev/null) || return 0
@@ -109,6 +115,43 @@ front_app() {
     # The first line reads: "Tern" ASN:0x0-0x24da4d8: (in front)
     info=$("$LSAPPINFO" info -only name "$asn" 2>/dev/null) || return 0
     [[ "$info" =~ $re ]] && printf '%s' "${BASH_REMATCH[1]}"
+    return 0
+}
+
+# Prints the front app's name, or nothing when it cannot tell. lsappinfo is the
+# authority, asked under the render lock. $INFO is the app ONE front_app_switched
+# event announced: an older event's run can take the lock after a newer one
+# rendered, and would name the wrong agent from a stale $INFO. It only stands in
+# when lsappinfo cannot answer, and for a moment after a switch it is the answer
+# lsappinfo is catching up to, so wait briefly for them to agree before trusting
+# lsappinfo over it.
+FRONT_SETTLE_POLLS=3
+front_app() {
+    local app polls=0
+    while :; do
+        app=$(lsappinfo_front)
+        if [[ -z "$app" ]]; then
+            [[ "${SENDER:-}" == front_app_switched ]] && printf '%s' "${INFO:-}"
+            return 0
+        fi
+        if [[ "${SENDER:-}" != front_app_switched || "$app" == "${INFO:-}" || $polls -ge $FRONT_SETTLE_POLLS ]]; then
+            printf '%s' "$app"
+            return 0
+        fi
+        polls=$((polls + 1))
+        /bin/sleep 0.05
+    done
+}
+
+# Prints the bar's own drawing state ("on" or "off") for an item, or nothing.
+# A sketchybar client can exit 0 after a failed send, so its status alone does
+# not prove a command applied. Read without jq, so a hide is confirmed even
+# when jq is missing: the query prints `geometry` first, and its `drawing` is
+# the first one in the output.
+drawing_state() {
+    local query re='"drawing": *"([a-z]+)"'
+    query=$("$SB" --query "$1" 2>/dev/null) || return 0
+    [[ "$query" =~ $re ]] && printf '%s' "${BASH_REMATCH[1]}"
     return 0
 }
 
@@ -129,7 +172,7 @@ def until_drop($left; $ttl):
   (($line_min + ($line_max - $line_min) * ($left / $ttl)) | round) as $h
   | if $h <= $line_min then $left
     else $left - ($h - 0.5 - $line_min) * $ttl / ($line_max - $line_min) end;
-(now | floor) as $now
+($clock // (now | floor)) as $now
 | if (type != "object") or .schema != 3
   then "invalid"
   elif (.live | type) != "boolean"
@@ -224,6 +267,15 @@ diagnose() {
 # $SIMUL_STATE, else the same default.
 ALIGN="the Tern plugin writes it to its export_dir setting (default \${XDG_STATE_HOME:-~/.local/state}/simul) and this script reads \$SIMUL_STATE (default the same): make them name one folder"
 
+(umask 077; mkdir -p "${LOCK_FILE%/*}" && : >>"$LOCK_FILE") 2>/dev/null
+# Perl takes the flock on fd 9, which this shell keeps open: the lock belongs to
+# that open file and holds until this run exits.
+if ! { exec 9>>"$LOCK_FILE"; } 2>/dev/null ||
+    ! /usr/bin/perl -MFcntl=:flock -MErrno=EWOULDBLOCK -e 'open(my $f, ">&=", 9) or exit 2; for (0 .. $ARGV[0] * 10) { exit 0 if flock($f, LOCK_EX | LOCK_NB); exit 2 unless $!{EWOULDBLOCK}; select(undef, undef, undef, 0.1) } exit 3' "${SIMUL_LOCK_WAIT:-3}"; then
+    echo "simul: render lock unavailable; the next event or wake timer renders" >&2
+    exit 0
+fi
+
 out=off
 if [[ ! -x "$JQ" ]]; then
     diagnose nojq "jq is not at /opt/homebrew/bin/jq or /usr/bin/jq, so the bar cannot read $FILE: install it (brew install jq)"
@@ -237,7 +289,7 @@ elif [[ -r "$FILE" ]]; then
         --argjson line_min "$LINE_MIN" --argjson line_max "$LINE_MAX" \
         --argjson lines_max "$LINES_MAX" --argjson cold_max "$COLD_MAX" \
         --argjson name_max "$NAME_MAX" --argjson stale_after "$STALE_AFTER" \
-        --argjson tern_front "$tern_front" \
+        --argjson tern_front "$tern_front" --argjson clock "${SIMUL_TEST_NOW:-null}" \
         "$PROGRAM" "$FILE" 2>&1); then
         case "${out%%$'\n'*}" in
         on | off) diagnose ok ;;
@@ -300,11 +352,18 @@ else
         hide+=(--set "$ITEM.m$i" drawing=off)
         i=$((i + 1))
     done
-    # A rejected hide leaves the markers on screen: the map and the flag stay,
-    # and the next run hides again.
-    if "$SB" "${hide[@]}"; then
+    # The flag is the retry latch as well as the record of what is drawn: clear
+    # it (and the map) only once the bar confirms the item is hidden, so a
+    # failed call (bar restarting, item missing) leaves both and a later run
+    # hides again. A client can exit 0 after a failed send, so the bar's own
+    # drawing state, not the exit status, is the proof; an unanswered query
+    # keeps the flag too. Unconfirmed, the timer stays on (HIDE_RETRY), as the
+    # hide turned it off and no event may come.
+    if "$SB" "${hide[@]}" && [[ "$(drawing_state "$ITEM")" == off ]]; then
         rm -f "$SHOWN_FLAG" "$MARKERS_FILE"
         "$SB" --trigger showy_quota_layout >/dev/null 2>&1 || true
+    else
+        "$SB" --set "$ITEM" update_freq="$HIDE_RETRY" >/dev/null 2>&1 || true
     fi
 fi
 exit 0

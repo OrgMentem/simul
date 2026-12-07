@@ -19,9 +19,10 @@ Open the [**Agents** view](https://github.com/OrgMentem/simul/blob/main/docs/gui
   to jump to an agent.
 - Read the last message on a card or [send a reply](https://github.com/OrgMentem/simul/blob/main/docs/guide/replying.md).
   You can also [answer an omp dialog](https://github.com/OrgMentem/simul/blob/main/docs/guide/dialogs.md) from the card.
-- Open [**Projects**](https://github.com/OrgMentem/simul/blob/main/docs/guide/projects-view.md) to see your agents by folder.
+- Open [**Arena › Projects**](https://github.com/OrgMentem/simul/blob/main/docs/guide/projects-view.md) to see your agents by folder.
   [Give a project a display name and mark](https://github.com/OrgMentem/simul/blob/main/docs/guide/project-page.md#change-the-name-or-mark)
   to recognise it in **Projects** and **New agent**.
+- Open [**Kit**](https://github.com/OrgMentem/simul/blob/main/docs/guide/kit.md) to see which bundle items a new omp session can use.
 - [Find or resume a closed omp session](https://github.com/OrgMentem/simul/blob/main/docs/guide/find-sessions.md) in Simul.
 - Use the optional [spheres extension](https://github.com/OrgMentem/simul/blob/main/docs/guide/spheres-in-omp.md)
   to choose what omp can use in each folder.
@@ -42,7 +43,7 @@ or cold-return recommendations.
 
 You can also read the guide on the [documentation site](https://orgmentem.github.io/simul/).
 
-- Read the [guide](https://github.com/OrgMentem/simul/blob/main/docs/index.md) for the Agents and Projects views, replies and phone use.
+- Read the [guide](https://github.com/OrgMentem/simul/blob/main/docs/index.md) for Agents, Arena, replies and phone use.
 - Look up [Simul keys](https://github.com/OrgMentem/simul/blob/main/docs/reference/keys.md) or see the other reference pages in the [documentation](https://github.com/OrgMentem/simul/blob/main/docs/index.md#where-to-go-next).
 - See [Contributing](https://github.com/OrgMentem/simul/blob/main/CONTRIBUTING.md) for the documentation rules, tests and site build.
 

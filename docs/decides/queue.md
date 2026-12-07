@@ -1,10 +1,10 @@
 # How the queue is ordered
 
-Use the **Needs you** lane to choose which agent to visit next.
-Other controls follow the same queue order:
-
-- On the Mac, Linux and Windows, the [palette jumps for agents that need you](../reference/palette.md) and the [widget](../guide/widget.md) follow the queue.
-- On the Mac, the [bar item and hotkey](../guide/bar-and-hotkey.md) also follow the queue.
+Simul puts agents that need your attention in **Needs you** and sorts them by
+[prompt cache](prompt-cache.md) state first. The [palette jumps for agents
+that need you](../reference/palette.md) and [widget](../guide/widget.md) use
+that order on the Mac, Linux and Windows. So do the Mac's
+[bar item and hotkey](../guide/bar-and-hotkey.md).
 
 <div class="simul-diagram-wrap">
 --8<-- "docs/assets/diagrams/queue.svg"
@@ -12,27 +12,37 @@ Other controls follow the same queue order:
 
 ## Which lane?
 
-Select a lane in the [Agents view](../guide/agents-view.md#read-the-lanes)
-to see its cards. The table shows which agents can appear in each lane.
-
 | Lane | Who appears there | Order |
 | --- | --- | --- |
 | **Needs you** | The agent needs input, Tern no longer draws its pane or its turn has finished. | Cache state first. See [Order within Needs you](#order-within-needs-you). |
 | **Working** | The agent is working or can still get a reply from another agent at work. | Simul sorts by when the current state began, earliest first. For a context handoff, it uses when the handoff began. |
 | **Idle** | Other agents, including agents you dismiss or snooze. | Warm and expiring caches come first, by earliest deadline. Snoozed cards with cold or unknown caches come next. Of the rest, the most recently idle agent comes first. |
 
-A [crew](../guide/crews.md) shares one card. If any crew member needs you,
-the card appears in **Needs you**. The crew member who comes first in the
-queue sets the card's place. If nobody needs you but a crew member is in
-**Working**, the card appears in **Working**. Otherwise, it appears in **Idle**.
+A [crew](../guide/crews.md) shares one card. If any member is in **Needs you**,
+the card appears there at the place of its first member in the queue.
+Otherwise, the card appears in **Working** if any member is in **Working**,
+or in **Idle** if none is.
 
-Waiting for another agent does not create a crew. If a receiver never
-starts on a message or finishes without the expected reply, Simul can
-show the sender in **Needs you**.
+An agent wait does not create a crew. Simul checks messages before it uses
+the sender's own lane. It skips this check if the sender is working,
+handing off context, waiting for input, dismissed, parked or exited.
+It also skips the check if Tern no longer draws the sender's pane.
 
-When the agent whose message began the turn takes or queues a reply,
-the agent that sent the reply can move to **Idle**. This can happen even
-after a failed or blocked turn.
+- A message at least 60 seconds old can put the sender in **Needs you**
+  as **not started** if the receiver has not taken it. This does not apply
+  while the receiver works or waits for input.
+- Otherwise, a message that expects a reply keeps the sender in **Working**
+  while it awaits delivery. This also applies to a shell message with no
+  explicit reply expectation if the sender sends it back to its turn sender.
+- Once receivers take those messages, Simul checks their lanes.
+  Any receiver in **Working** keeps the sender there. Otherwise, any in
+  **Needs you** puts the sender in **Idle**. If all are in **Idle**, the
+  sender can show **unanswered** in **Needs you**.
+
+Simul stops tracking an open message for the queue once it is more than
+24 hours old. An agent that replies to its turn sender can move to **Idle**
+once the turn sender takes or queues the reply, even after a failed or
+blocked turn.
 
 A snoozed card can keep its **Needs you** header in **Idle**.
 See [The Agents view](../guide/agents-view.md#open-a-card) to recognise
@@ -40,13 +50,9 @@ a dismissed card.
 
 ## Order within Needs you
 
-Read the cache state to see why a card comes first. A warm
-[prompt cache](../concepts/prompt-cache.md) lets the model reuse earlier
-input. Simul can put a report with a warm cache ahead of a question
-from an agent with a cold cache.
-
-Start at the top of the table. If two cards tie, compare the next row that
-applies.
+A report with a warm cache comes before a question with a cold cache.
+Simul compares the keys in order and uses the next applicable key to break
+a tie.
 
 | Key | Which agent comes first? |
 | --- | --- |
@@ -58,8 +64,7 @@ applies.
 
 ## Reason weights
 
-Read the reason on the cards when both caches are unknown or both
-are cold. The lower weight comes first.
+The lower weight comes first when both caches are unknown or both are cold.
 
 | Weight | Reason |
 | --- | --- |
@@ -77,7 +82,6 @@ A decision, a question or a request to sign in takes precedence over a
 step in the same turn. If the agent only asks you to wait, see
 [what the classifier shows](index.md#what-changes-on-the-card).
 
-To see agents from other windows in the same order, turn on
-[**All windows**](../guide/settings.md#display) in **Settings → Display**.
-When Simul follows Focus, it can hide cards without changing their order.
-See [Follow the Focus](../guide/spheres-and-focus.md#follow-the-focus).
+[**All windows**](../guide/settings.md#display) includes agents from other
+windows in the same queue. [Follow the Focus](../guide/spheres-and-focus.md#follow-the-focus)
+can hide cards without changing their order.

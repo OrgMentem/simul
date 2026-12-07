@@ -117,6 +117,7 @@ interface FeedCtx {
 	sessionManager?: {
 		getSessionId?(): unknown;
 		getSessionFile?(): unknown;
+		getHeader?(): unknown;
 		getLeafEntry?(): unknown;
 		getLeafId?(): unknown;
 		getEntry?(id: string): unknown;
@@ -264,11 +265,7 @@ function spherePolicyBridge(): SpherePolicyBridge | undefined {
 
 function sphereConfigExists(): boolean {
 	const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
-	// A v1 file (STEP4 §7) still counts: the policy extension converts it in
-	// memory until Simul migrates it. The feed never reads these files.
-	return fs.existsSync(path.join(config, "simul", "spheres.json"))
-		|| fs.existsSync(path.join(config, "simul", "areas.json"))
-		|| fs.existsSync(path.join(config, "agent-areas", "areas.json"));
+	return fs.existsSync(path.join(config, "simul", "spheres.json"));
 }
 
 // A start on a model (FEED.md §9.1): what `omp --model` and `--thinking` take,
@@ -469,22 +466,130 @@ function reportsTo(lineage: Lineage, session: string, kv = readKv()): { to: "par
 function sessionOfFile(file: string): string | undefined {
 	return /_([A-Za-z0-9-]+)\.jsonl$/.exec(file)?.[1];
 }
-// The live children of `session` (spawned by it, pid alive), from the feeds:
-// their sessions, lineages and states.
-function liveChildren(session: string): Array<{ session: string; lineage: Lineage; state: string }> {
-	const out: Array<{ session: string; lineage: Lineage; state: string }> = [];
+// The sessions a session continues, nearest first (FEED.md `forked_from`).
+// omp's Edit & resend, Rewind to here, /branch, /fork and a handoff go on in
+// a new session whose header names the old one in `parentSession`, by id or
+// by file; /new names none. `parent` is the session's own `parentSession`,
+// `file` its session file (an id names a file in the same folder).
+const FORKED_MAX = 16;
+function forkedFrom(parent: string | null, file: string | null): string[] {
+	const out: string[] = [];
+	let ref = parent;
+	let folder = file === null ? null : path.dirname(file);
+	while (ref !== null && out.length < FORKED_MAX) {
+		const named = ref.endsWith(".jsonl") ? (folder === null ? ref : path.resolve(folder, ref)) : null;
+		const id = named === null ? ref : sessionOfFile(named);
+		if (id === undefined || !/^[A-Za-z0-9._-]{1,128}$/.test(id) || out.includes(id)) break;
+		out.push(id);
+		// A file that moved since (omp's /move keeps its name) is found by its id.
+		const next = named !== null && fs.existsSync(named) ? named : folder === null ? undefined : sessionFileIn(folder, id);
+		if (next === undefined) break;
+		folder = path.dirname(next);
+		ref = headerParent(next);
+	}
+	return out;
+}
+// The file of session `id`: in `folder` (a fork, a branch or a rewind
+// stays there), else in another project's folder beside it (`omp --fork`
+// of a session from elsewhere names the source by id only).
+function sessionFileIn(folder: string, id: string): string | undefined {
+	const find = (dir: string) => {
+		try {
+			const name = fs.readdirSync(dir).find(name => name.endsWith(`_${id}.jsonl`));
+			return name === undefined ? undefined : path.join(dir, name);
+		} catch { return undefined; }
+	};
+	const here = find(folder);
+	if (here !== undefined) return here;
+	const root = path.dirname(folder);
+	let dirs: fs.Dirent[] = [];
+	try { dirs = fs.readdirSync(root, { withFileTypes: true }); } catch { return undefined; }
+	for (const dir of dirs) {
+		if (!dir.isDirectory() || path.join(root, dir.name) === folder) continue;
+		const found = find(path.join(root, dir.name));
+		if (found !== undefined) return found;
+	}
+	return undefined;
+}
+// A session file's `parentSession` (its header line, near the top), or null.
+// A header never changes it, so a read is kept; an unreadable file is read
+// again next time.
+const headerParents = new Map<string, string | null>();
+function headerParent(file: string): string | null {
+	const known = headerParents.get(file);
+	if (known !== undefined) return known;
+	let head: string;
+	try {
+		const fd = fs.openSync(file, "r");
+		try {
+			const buf = Buffer.alloc(65536);
+			head = buf.toString("utf8", 0, fs.readSync(fd, buf, 0, buf.length, 0));
+		} finally { fs.closeSync(fd); }
+	} catch { return null; }
+	let found: string | null = null;
+	for (const line of head.split("\n")) {
+		let entry: Obj | undefined;
+		try { entry = obj(JSON.parse(line)); } catch { continue; }
+		if (entry?.type === "session") { found = str(entry.parentSession); break; }
+	}
+	headerParents.set(file, found);
+	return found;
+}
+// The feeds of the live sessions (pid alive): their sessions, lineages,
+// states, the sessions they continue and their Tern panes (null: an omp
+// outside Tern; undefined: an older writer, which does not say).
+type LiveFeed = { session: string; lineage: Lineage | null; state: string; forkedFrom: string[]; pane: number | null | undefined };
+function liveFeeds(): LiveFeed[] {
+	const out: LiveFeed[] = [];
 	let names: string[] = [];
 	try { names = fs.readdirSync(FEED_DIR).filter(name => name.endsWith(".json")); } catch { return out; }
 	for (const name of names) {
 		try {
 			const value = obj(JSON.parse(fs.readFileSync(path.join(FEED_DIR, name), "utf8")));
-			const lineage = lineageOf(value?.lineage);
-			const child = str(value?.session_id);
+			const session = str(value?.session_id);
 			const pid = num(value?.pid);
-			if (lineage === null || child === null || child === session || lineage.parent_session !== session) continue;
-			if (pid === null || !pidAlive(pid)) continue;
-			out.push({ session: child, lineage, state: str(value?.state) ?? "idle" });
+			if (session === null || pid === null || !pidAlive(pid)) continue;
+			const forked = Array.isArray(value?.forked_from) ? value.forked_from.filter((id): id is string => typeof id === "string") : [];
+			const pane = value?.pane === undefined ? undefined : num(value.pane);
+			out.push({ session, lineage: lineageOf(value?.lineage), state: str(value?.state) ?? "idle", forkedFrom: forked, pane });
 		} catch {}
+	}
+	return out;
+}
+// The live session in a Tern pane that stands for `session`, as Simul's
+// cards pick it (Contracts.stands_for): the one that runs it, else the one
+// that continues it most closely (on a tie the lower pane), else undefined.
+// A lead's edit of its own prompt moves it to a new session, and its workers
+// still report to it.
+function standsFor(feeds: LiveFeed[], session: string): string | undefined {
+	let best: LiveFeed | undefined;
+	let depth = Infinity;
+	for (const feed of feeds) {
+		if (feed.pane === null) continue;
+		if (feed.session === session) return session;
+		const at = feed.forkedFrom.indexOf(session);
+		if (at >= 0 && (at < depth || (at === depth && best !== undefined && (feed.pane ?? Infinity) < (best.pane ?? Infinity)))) {
+			best = feed;
+			depth = at;
+		}
+	}
+	return best?.session;
+}
+// Whether `session` is the parent session `parent` now: it is that session,
+// or the live one that stands for it.
+function leads(session: string | undefined, parent: string): boolean {
+	return session !== undefined && (session === parent || standsFor(liveFeeds(), parent) === session);
+}
+// The live children of `session` (spawned by it or by a session it
+// continues, pid alive), from the feeds: their sessions, lineages and states.
+function liveChildren(session: string): Array<{ session: string; lineage: Lineage; state: string }> {
+	const feeds = liveFeeds();
+	const out: Array<{ session: string; lineage: Lineage; state: string }> = [];
+	for (const feed of feeds) {
+		const lineage = feed.lineage;
+		if (lineage === null || feed.session === session) continue;
+		if (lineage.parent_session !== session && standsFor(feeds, lineage.parent_session) !== session) continue;
+		out.push({ session: feed.session, lineage, state: feed.state });
 	}
 	return out;
 }
@@ -509,12 +614,16 @@ function promptEnv(text: string): PromptEnv | undefined {
 		expects_reply: match[4] === "yes", ...(match[5] === "-" ? {} : { reply_to: match[5] }) };
 }
 
-// An omp message opens a turn only when the live run begins with it (FEED.md §4.3).
+// An omp message opens a turn only when the live run begins with it (FEED.md §4.3)
+// and it comes from another omp process: omp names such a sender `<pid>` or
+// `<pid>/<agent id>`. A sender of this process (a subagent's report, an
+// advisor) works for the turn that started it, so its wake goes on with that turn.
+const PEER = /^\d+(?:\/[A-Za-z0-9_.-]+)?$/;
 function ircOpening(message: Obj): { origin: IrcStart; body: string } | undefined {
 	if (message.role !== "custom" || message.customType !== "irc:incoming") return;
 	const details = obj(message.details);
 	const id = str(details?.id), from = str(details?.from), body = details?.message;
-	if (id === null || clip(id, 64) !== id || from === null || clip(from, 64) !== from || typeof body !== "string") return;
+	if (id === null || clip(id, 64) !== id || from === null || clip(from, 64) !== from || !PEER.test(from) || typeof body !== "string") return;
 	const label = typeof details?.fromLabel === "string" ? clip(details.fromLabel.replace(/[\s\u0085]+/g, " ").trim(), 200) : "";
 	return { origin: label === "" ? { id, from } : { id, from, label }, body };
 }
@@ -560,7 +669,7 @@ function inboxMessage(value: Obj | undefined): InboxMessage | string {
 // Whether a feed's `turn` shows the message `id` taken: the prompt that began
 // the turn, or a steer it took while it ran.
 function tookPrompt(turn: Obj | undefined, id: string): boolean {
-	if (obj(turn?.prompt_env)?.id === id) return true;
+	if (obj(turn?.start_env)?.id === id) return true;
 	return Array.isArray(turn?.steers) && turn.steers.some(steer => obj(steer)?.id === id);
 }
 
@@ -629,7 +738,7 @@ function postToInbox(target: InboxTarget, message: InboxMessage): string {
 }
 
 // What became of a posted message within `ms`: `started` once the receiver's
-// feed names its id (`turn.prompt_env` when its turn starts, `turn.steers`
+// feed names its id (`turn.start_env` when its turn starts, `turn.steers`
 // when a running turn takes it); `refused` when the receiver wrote
 // `<file>.failed`; else `queued` (omp took the file and holds the prompt
 // until it is free) or `unread` (the file still waits). An abort stops the
@@ -1545,6 +1654,8 @@ class Feed {
 	// Who spawned this session and whom it reports to (lineageIn), read again
 	// on each replay: a resume or a switch may bring another session.
 	lineage: Lineage | null = null;
+	// The sessions this one continues (forkedFrom), for the session they were read for.
+	#forked: { session: string; from: string[] } | undefined;
 	// The spawn this process started with, for its first session only: the
 	// lineage when its session entry could not be written.
 	spawned: { session: string | null; lineage: Lineage } | undefined;
@@ -3088,6 +3199,17 @@ class Feed {
 		});
 	}
 
+	// The sessions `sessionId` continues, read once per session: its header
+	// is omp's, in memory, and names the nearest; older ones are in files.
+	#forkedFor(sessionId: string, sessionFile: string | null): string[] {
+		if (this.#forked?.session !== sessionId) {
+			let parent: string | null = null;
+			try { parent = str(obj(this.ctx.sessionManager?.getHeader?.())?.parentSession); } catch {}
+			this.#forked = { session: sessionId, from: forkedFrom(parent, sessionFile) };
+		}
+		return this.#forked.from;
+	}
+
 	// The document without the write's own fields (`updated_at`, `seq`, `rev`,
 	// `changed_at`), so an unchanged session is not written again (except by
 	// the heartbeat).
@@ -3109,7 +3231,10 @@ class Feed {
 			session_file: sessionFile,
 			cwd: str(this.ctx.cwd),
 			lineage: this.lineage,
+			forked_from: this.#forkedFor(sessionId, sessionFile),
 			pid: process.pid,
+			// The Tern pane this omp runs in; null outside Tern (FEED.md `pane`).
+			pane: /^[0-9]+$/.test(process.env.TERN_PANE ?? "") ? Number(process.env.TERN_PANE) : null,
 			omp_version: bounded(this.version, 64),
 			bound_at: round3(this.boundAt),
 			// Senders write messages to this session's inbox only when this is set (FEED.md §9):
@@ -3137,11 +3262,7 @@ class Feed {
 				started_at: round3(this.turnStarted),
 				working: this.working,
 				prompt_from: this.promptFrom,
-				// `prompt_env` keeps its meaning for older readers and senders:
-				// the newest envelope this turn took (a steer's, else the one
-				// that began it). `start_env` is the one that began it, and
-				// `steers`, always sent, tells a reader that this writer folds
-				// steers into the turn (FEED.md §4.3).
+				// Senders through Simul 0.340 check this field for their receipt.
 				prompt_env: this.steers.at(-1) ?? this.promptEnv,
 				start_env: this.promptEnv,
 				start_irc: this.startIrc,
@@ -3149,7 +3270,6 @@ class Feed {
 				re_question: this.turnReQuestion ?? null,
 				steers: this.steers.map(steer => ({ ...steer })),
 				prompt: this.prompt,
-				// Always an array: an absent one tells the reader this writer predates answers.
 				answers: this.answers ?? [],
 				answers_at: this.answersAt !== undefined ? round3(this.answersAt) : undefined,
 				answers_timed_out: this.answers !== undefined && this.answersTimedOut ? true : undefined,
@@ -3293,7 +3413,7 @@ class Feed {
 			() => { for (const job of doc.jobs ?? []) delete job.command; },
 			// Cut before any drop: the prompt's head (its message envelope, its first lines) is what the card shows.
 			() => { if (typeof doc.turn.prompt === "string") doc.turn.prompt = cutPrompt(doc.turn.prompt, PROMPT_SHED); },
-			// A missing field is what an older writer sends: the reader takes the answers from the transcript.
+			// The reader takes omitted answers from the transcript.
 			() => { delete doc.turn.answers; delete doc.turn.answers_at; delete doc.turn.answers_timed_out; delete doc.turn.answers_cancelled; },
 			() => { doc.commands = null; }, // unknown: the reader treats null as no catalog
 			() => { doc.models = null; }, // no prices: the cold-return catalog takes another feed's, or its own read
@@ -4139,7 +4259,7 @@ export default function simulFeed(pi: FeedApi) {
 			if (choice.cancelled.includes(`id:${env.id}`)) return skip("request cancelled");
 			const sender = (await inspect(true)).find(pane => num(pane.pane) === env.from_pane);
 			if (sender === undefined || !isOmp(sender)) return skip("sender pane not found");
-			if (sessionOfFile(sender.omp_session_file) !== lineage.parent_session) return skip("sender pane runs another session");
+			if (!leads(sessionOfFile(sender.omp_session_file), lineage.parent_session)) return skip("sender pane runs another session");
 			const checked = stale();
 			if (checked !== undefined) return skip(checked);
 			if (failed && f.retryCancelled) return skip("retry cancelled");
@@ -4162,7 +4282,7 @@ export default function simulFeed(pi: FeedApi) {
 			// wait, so an answer that comes during it still finds it.
 			let refused = false;
 			const refusal = (receiver: string): string | undefined => {
-				if (receiver !== lineage.parent_session) return "receiver pane runs another session";
+				if (!leads(receiver, lineage.parent_session)) return "receiver pane runs another session";
 				const why = stale();
 				if (why !== undefined) return why;
 				if (reportTask() !== task) return "request changed";
@@ -4258,7 +4378,8 @@ export default function simulFeed(pi: FeedApi) {
 				if (f.closed || str(f.ctx.sessionManager?.getSessionId?.()) !== session || f.ctx.isIdle?.() === false) return;
 				for (const { worker, lead, to } of changed) {
 					const mine = worker === session;
-					const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === (mine ? lead : worker));
+					const target = mine ? standsFor(liveFeeds(), lead) ?? lead : worker;
+					const pane = panes.find(p => isOmp(p) && sessionOfFile(p.omp_session_file) === target);
 					let content: string;
 					if (mine) {
 						const name = pane === undefined ? "your lead" : paneName(pane);

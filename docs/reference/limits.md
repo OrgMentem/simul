@@ -1,55 +1,72 @@
 # Known limits
 
-Use this page to check what Simul can show or do. See [Compatibility](compatibility.md) for Tern and omp requirements.
+Simul depends on what Tern and the agent report. These limits cover missing
+data, delayed updates and actions that can lose state. See
+[Compatibility](compatibility.md) for omp and platform requirements.
 
 ## Phone layout and motion
 
-If the Mac shows phone controls in a small pane, use the [Simul keys](keys.md).
+See [Phone](../guide/phone.md#use-the-bottom-bar) for the bar on a narrow Mac pane.
 
 - While the phone holds the pane, the Mac can also show phone menus and drawers.
-- If Simul starts while the phone holds the pane and has never had the Mac's size, the Mac shows the lanes in two columns. Press a key or click in Simul on the Mac to bring back the Mac's layout. Scrolling does not.
-- When the phone leaves, Tern can keep the phone's size on the Simul pane. Simul checks which devices are attached every ten seconds and when you press a key. Until it finds that the phone has left, Return on the Mac can add a line. Use `⌘⏎` to send.
-- When the phone comes back, Simul can need about two seconds to find it. In that time, Return on the phone can send instead of adding a line.
-- A Mac pane narrower than about 500 px or shorter than about 400 px keeps the layout of the last larger one, also after a reload.
-- Cards can jump between lanes during another card action, a resize or a change to which lanes appear.
-- If cards jump between lanes or the selected half of a toggle does not slide, check [Compatibility](compatibility.md).
-- If Tern does not meet the [requirements for dragging](compatibility.md), use `⌥↑` or `⌥↓` to move a quick action. You cannot reorder spheres.
-- You cannot drag a quick action or sphere while you edit a field or Simul saves a change to the spheres.
-- If Simul cannot save a new sphere order, the row goes back to its previous place.
-- If a tap or click outside a sheet or the cold-cache panel does not close it, check [Compatibility](compatibility.md).
+- If Simul starts while the phone holds the pane and Simul has never had the
+  Mac's size, the Mac shows two columns. A Mac key press or click in Simul
+  restores the Mac layout; scrolling does not.
+- Tern can keep the phone's pane size after the phone leaves. Simul checks
+  attached devices every ten seconds and on a key press. Until it detects
+  the departure, Return on the Mac can add a line. `⌘⏎` still sends.
+- After the phone returns, Simul can take about two seconds to detect it.
+  During that time, Return on the phone can send instead of adding a line.
+- A Mac pane narrower than about 500 px or shorter than about 400 px keeps
+  the last larger layout, even after a reload.
+- Cards can jump lanes during another card action, a resize or a change in
+  which lanes appear.
+- Editing a field or saving a sphere change blocks dragging quick actions
+  and spheres.
+- If Simul cannot save a new sphere order, the row returns to its previous place.
+- While you reply, Tern keeps the phone's keyboard up when your finger lands
+  on the message, so the message can scroll while you type. A tap on the
+  message leaves the reply field, but in Tern 0.9.43 the keyboard can stay
+  up. What you type then goes back into the field. A tap on the card's
+  header puts the keyboard away and keeps the card open.
+- On a Mac, a click on the message while you reply leaves the field. A
+  letter you type next goes back into the field; arrows and other keys act
+  as Simul keys.
 
 ## Cache, compaction, and cold returns
 
-*Needs omp.*
-
-Check the cache line before you reply. See [Cold agents and compaction](../guide/cold-returns.md) for the choices.
+With omp, the [prompt cache guide](../decides/prompt-cache.md) explains
+recommendations, compaction and when a cold-return plan clears.
 
 - Context sizes and costs are estimates. A restore can cost a cold write if the cache expires early.
-- The recommendation can be wrong. Without a supported judge, its text check uses only names and paths.
-- Reloading Simul discards the cold-return plan.
-- A draft in omp's editor can delay compaction without Simul seeing the draft.
-- If the card lacks a compaction point, the session may need a restart to load the current feed.
-- A window can miss the compaction animation if it learns of the compaction late.
+- The recommendation can be wrong. See the
+  [identifier check](../decides/prompt-cache.md#after-the-cache-expires)
+  for how Simul decides without a judge verdict.
+- A draft in omp's editor can delay compaction without Simul seeing it.
+- If the card lacks a compaction point, the session may need a restart to
+  load the current feed.
+- A window can miss the compaction animation if it learns of compaction late.
 - Simul can lack prices for some models or show stale prices when no omp runs.
-- Restart omp to use changes to its keys.
-- Without a running omp session, model role changes may not appear. Open an omp session to refresh them.
-- If a role switch fails, read the reason on the card. An omp session opened with `--model` can refuse the switch.
+- Changes to omp's keys take effect after an omp restart.
+- Model role changes may not appear until an omp session runs.
+- An omp session opened with `--model` can refuse a role switch.
 - For a role with no thinking level of its own, the context line can show a fixed level even when it matches your default.
 
 ## Find and project history
 
-Use [Find and resume sessions](../guide/find-sessions.md) to look for an agent or an omp session.
+See [Find closed sessions](../guide/find-sessions.md#find-closed-sessions)
+for which parts of a conversation Find searches and how many results it shows.
 
-- Find does not read a whole conversation. See [Find closed sessions](../guide/find-sessions.md#find-closed-sessions) for what it matches and how many results it shows.
 - Results grow during the first scan.
-- New sessions can take five minutes to appear in Find, a project's count of older sessions or its session explorer. Open Find to request a refresh sooner.
-- If no sphere has a projects folder, a fallback folder setting can still name a folder that a sphere excludes as a projects folder.
-- In Projects, Find does not match branch names. Find the project by name or folder instead.
+- New sessions can take five minutes to appear in Find, a project's count
+  of older sessions or its session explorer. Opening Find requests a refresh.
+- If no sphere has a projects folder, a fallback folder setting can still
+  name a folder that a sphere excludes as a projects folder.
+- In Projects, Find does not match branch names.
 - The line of Forge and provider facts does not open with a tap.
 - Git facts show local state. Simul does not fetch or show how far behind a branch is.
 - A provider's chip does not offer provider actions. See [Layer providers](layer-providers.md) for where providers run and what they can add.
 - Simul requests facts at intervals. See [When Simul calls it](layer-providers.md#when-simul-calls-it) for other ways to refresh them.
-- If Tern does not meet the [requirements for dragging](compatibility.md), you cannot change the order of layers.
 - On the [new agent](../guide/new-agent.md) message page, layers other than Agents need a visible project card. A layer that is off has no panel.
 - If you leave the message page before a provider returns a draft, Simul does not fill the message.
 - With the layers menu open, a tap or key outside it closes the menu without acting on the control behind it.
@@ -57,20 +74,26 @@ Use [Find and resume sessions](../guide/find-sessions.md) to look for an agent o
 
 ## Edit spheres
 
-Use [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) to change
-which spheres hold your projects.
+See [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) for card edits
+and [`simul edit`](../guide/spheres-in-omp.md#edit-the-spheres-file) for lists.
 
-- Use `simul edit` to create or change the contents of a list.
-- You can draft an auto-add from a card's signals or a suggestion. You cannot type one in Edit spheres.
+- You can draft an auto-add from card signals or a suggestion, but cannot
+  type one in Edit spheres.
 - A destination does not preview the bundles that a project would get.
 - **Allow again?** checks the items that the lists name, including patterns, for projects Simul knows about. It asks if Simul cannot tell whether an edit lifts a deny. It does not check projects Simul has never seen.
 - A reload of Simul ends Edit spheres. It drops a draft, the picks and the Undo steps; the changes you made stay in the file.
 
+## Closed sessions in Idle
+
+- Simul keeps the list in memory. A reload of Simul clears it.
+- The line shows at most 5 sessions. Older closes are in Find's History.
+- `j` and `k` do not step to the closed sessions.
+- Simul sees a close only in its own window.
+
 ## Folder moves
 
-*Needs omp.*
-
-Review **You change after** in the [folder move sheet](../guide/project-page.md#read-the-preview).
+Folder moves need omp. The [folder move preview](../guide/project-page.md#read-the-preview)
+lists what you change after the move.
 
 - Rumen's hold is best effort. A manual rumen start can still begin in the
   seconds before Simul moves the folder.
@@ -90,15 +113,12 @@ Review **You change after** in the [folder move sheet](../guide/project-page.md#
 
 ## Spheres in omp
 
-*Needs omp.*
-
-Use [Spheres in omp](../guide/spheres-in-omp.md) to check what your session can use.
-
-- A tool deny does not isolate the session.
+In [Spheres in omp](../guide/spheres-in-omp.md), a tool deny does not isolate
+the session.
 
 ### Model restrictions
 
-If a session shows a warning about its spheres, check omp's startup messages and run `simul why`.
+omp's startup messages and `simul why` help explain a spheres warning.
 
 - If the extension does not load or fails at startup, it does not restrict models.
 - Model choices made directly in `eval`, live voice or remote memory can skip the restrictions.
@@ -109,8 +129,10 @@ If a session shows a warning about its spheres, check omp's startup messages and
 - A subagent can still retry on a model that a later touch denies if the model was in its retry chain at startup.
 - Until the first model refresh completes, a title, compaction, judge or advisor request can use the shorter model list.
 - After a later refresh, the extension checks the model list at the next prompt only if the model count changed.
-- Do not configure `simul-spheres/blocked` as a model. omp uses this name when a role has no allowed model.
-- The classifier does not use the extension. Choose a different classifier model in Simul before you restrict its current model.
+- `simul-spheres/blocked` is a placeholder omp uses when a role has no
+  allowed model. It is not a model to configure.
+- The classifier does not use the extension. To restrict its current model,
+  first choose a different classifier model in Simul.
 - A `seance` session does not load the extension, so it does not restrict models or count its reads as touches.
 - An error in a tool or subagent check stops that action. An error checking a model you pick cannot stop your prompt.
 - A touch can switch the model in the main session or a subagent that runs in it.
@@ -118,14 +140,15 @@ If a session shows a warning about its spheres, check omp's startup messages and
 
 ### Touches
 
-To see which paths changed what your session can use, run `/why` in omp.
+`/why` lists the paths that changed what an omp session can use.
 
 - The shell tool checks the working folder you specify with `cwd`.
 - In a shell command, the extension checks existing absolute or `~` paths other than `/`. It also recognises `$HOME` and `${HOME}`.
 - The extension cannot see paths that a shell script, `eval` or an MCP server reads internally.
 - An absolute or home-relative path in the input to a custom tool or an MCP tool can count as a touch.
 - Text you paste does not count as a touch.
-- A path outside every sphere does not change what the session can use. To take away allows on a touch there, add a sphere with no allows for that folder.
+- A path outside every sphere does not change what the session can use.
+  A sphere with no allows for that folder can take away allows on a touch.
 - A write to a new path adds no denies, even if the same call reads it.
 - A read of an isolated task's copy counts as a read of the source path only in the main session or a subagent that runs in it.
 - An isolated task keeps the same restrictions throughout. Its tool calls do not count as touches.
@@ -133,8 +156,6 @@ To see which paths changed what your session can use, run `/why` in omp.
 - A subagent in a worker thread cannot add denies or lose allows through its own tool calls.
 
 ## Other windows and agent detection
-
-Check the agent's pane if its card or status does not appear in Simul.
 
 - The [SketchyBar item](../guide/bar-and-hotkey.md) follows the window with the longest queue. It does not combine queues.
 - Simul can miss an agent it does not recognise until the agent replies or reports a model.
@@ -146,12 +167,20 @@ Check the agent's pane if its card or status does not appear in Simul.
 
 ## Display and alerts
 
-Open a card to read its reply. See [The Agents view](../guide/agents-view.md) for its controls and [Settings](../guide/settings.md#alerts) for alerts.
+See [Simul keys](keys.md) for lane navigation and
+[Settings › Alerts](../guide/settings.md#alerts) for alert controls.
 
 - A [code block](../guide/agents-view.md#use-a-code-block) offers only **Copy** if Simul does not know the agent's folder or shows only part of the message.
-- If a short pane hides the rail markers, use `j` and `k` to reach their cards.
-- If the selected lane empties, use `h` or `l` before `j` or `k`.
+- A short pane can hide rail markers without removing their cards from key
+  navigation. If the selected lane empties, card movement needs a lane change.
+- See [Run from a header menu](../guide/run-commands.md#run-from-a-header-menu)
+  for the phone's menu height limit.
 - Reloading Simul can clear your scroll position and selection outside fields.
+- If the whole message for an open idle card or a card with an open dialog
+  is missing locally, Simul can ask the agent's home window for it. The
+  successive retries become due 2, 5 and 10 seconds after each failed read.
+  Another pending text request or a busy outbox can delay a retry. If all
+  retries fail, the card reports that the message is unavailable.
 - Simul remembers your place only in long omp replies, separately on each client and on each crew tab.
 - Working cards, dialogs and parked cards keep no reading position.
 - A new reply clears the position. So does a move to another lane or a change to the agent's crew.
@@ -159,18 +188,23 @@ Open a card to read its reply. See [The Agents view](../guide/agents-view.md) fo
 - Reloading Simul or restarting Tern clears saved positions. Simul forgets older positions as you read newer replies.
 - A finished long reply opens at the top without a saved position. A working stream opens at the end and follows new activity.
 - On the phone, Simul's fields have no autocorrect, suggestions, dictation, Space bar caret movement, selection handles or Speak.
-- On the phone, you cannot select text on a card.
+- With the phone upright, you cannot select text on a card: Tern's phone
+  layout has no text selection in Simul. With the phone on its side, touch
+  and hold, then drag, selects text, and Tern's menu offers **Copy**. While
+  you reply, touch and hold on the message keeps the reply field instead.
 - In a nonempty field, Home, End, `⌘←` and `⌘→` move the caret even if you bind them to an omp option.
 - If Return inserts a line, it does so at the caret without replacing the selected text.
 - Pasting only an image over selected text can delete the text without attaching the image.
-- When you [paste an image on the phone](../guide/phone.md#paste-an-image), the tile can take up to 10 seconds to show it. Check that the thumbnail shows the right image.
-- If Simul says `The Mac's clipboard holds no image`, follow the [phone paste steps](../guide/phone.md#paste-an-image).
-- On the phone, touch and hold a field to open Tern's pane menu. The keyboard closes. After **Paste**, tap the field to type again.
-- Tern can ask **Allow paste?** before Simul receives text with line breaks. **Cancel** pastes nothing. See [Paste a long text](../guide/replying.md#paste-a-long-text).
+- On the phone, a pasted image can take up to 10 seconds to show on its tile.
+  See [Paste an image](../guide/phone.md#paste-an-image) for clipboard limits.
+- On the phone, holding a field to open Tern's pane menu closes the keyboard.
+- Tern can ask **Allow paste?** for text with line breaks. **Cancel** pastes
+  nothing. See [Images and long pastes](../guide/replying.md#images-and-long-pastes).
 - The first long paste after you open Simul can stay in the field if Simul does not yet have its temporary folder.
 - macOS can clear your private temporary folder. Simul refuses to send a draft that needs a missing paste file and asks you to paste again.
 - When you send a paste as **File**, the agent can read it only while the file still exists.
-- Keep the space after a long paste's token. A digit next to the token can change which paste it names or break it.
+- A digit next to a long paste's token can change which paste it names or
+  break the token. The space after the token keeps them separate.
 - A reply or a new agent's first message can hold up to 1 MiB.
 - A hidden window can delay sounds and exports.
 - A turn that ends without a completion status can enter the queue without a sound.
@@ -181,14 +215,13 @@ Open a card to read its reply. See [The Agents view](../guide/agents-view.md) fo
 - Hiding Tern's agent banners also hides crew workers' banners.
 - An unchanged **Needs you** card may get no new banner if it leaves the list for a minute or less.
 - A Tern update can break banner hiding. A banner that resembles a shell command can still appear.
-- Clearing an alert can leave the agent's tab selected in its Tern session. Select the tab you want when you return to that session.
-- A parked pane keeps its alert. Choose **Bring back** to open the pane and clear it.
+- Clearing an alert can leave the agent's tab selected in its Tern session.
+- Parking a pane does not clear its alert. **Bring back** opens the pane and
+  clears the alert.
 - Reopening a Tern window clears alerts.
 - A finished turn can lose its mark if Tern lists the pane more than two minutes later.
 
 ## Remote hosts and context
-
-Check the agent's pane if the project name, cache time or context looks wrong.
 
 - A remote project takes its name from its folder. Simul cannot check its Git repository or transcript, so the cache time uses the model's lifetime.
 - More than one window can announce the same remote pane.
@@ -199,18 +232,31 @@ Check the agent's pane if the project name, cache time or context looks wrong.
 
 ## Session folders and project cards
 
-Use the project card to see sessions from its folder. Use [Find with closed sessions](../guide/find-sessions.md#find-closed-sessions) to look for the rest.
+See [Find closed sessions](../guide/find-sessions.md#find-closed-sessions)
+for history outside the project's folder.
 
 - A project card's history omits sessions in subfolders and worktrees.
 - A session open outside Tern can appear closed. Resuming it opens another omp, which can write later turns to a new file.
 - Without an agent or matching Tern session, only Find shows a project's history.
 - The time on a history line shows the last write to the session, which can precede the close.
-- On the phone, opening or resuming an agent opens the tab on the Mac.
+- On the phone, a new agent's tab opens on the Mac. The same applies when
+  you [resume a past session](../guide/find-sessions.md#resume-a-past-session).
+- A message you typed before you resumed a session waits in Simul until omp
+  shows its field. If Simul cannot save that message to disk and then
+  reloads, the message can be lost. If Simul cannot clear it after omp took
+  it and then reloads, omp's field can get it twice. When two such messages
+  go to the clipboard a few seconds apart, the second replaces the first.
 - A Tern session with several projects supplies only one card without an agent, for its namesake or the project with the most panes.
 - A session Simul has not seen needs a local repository beside a known project's folder to supply a card without an agent.
 - Simul remembers up to 32 Tern sessions per window.
 - If Tern supplies too little detail, Simul can show the pane title or command as the name and give duplicate notices.
 - A project's Context figures are estimates. See [Health and Context](../guide/project-page.md#health-and-context) for what each part can count.
+- A sphere set to **Folders** shows at most 64 folders of its projects
+  folder. Past that, the cards stop and Discovery counts as incomplete.
+- **None** and **Hide** compare folder paths as written, apart from macOS's
+  `/tmp`, `/var` and `/etc` aliases. A repository that an omp session finds
+  through a symlink can still show in a **None** sphere, and a `repo-out:`
+  entry that names a symlink stays when you show the folder's own path.
 
 ## Tern runtime and background updates
 
@@ -221,12 +267,11 @@ If the agent list stops changing, see [Troubleshooting](troubleshooting.md#simul
 
 ### App Nap
 
-*Mac only.*
+On the Mac, turning off App Nap can prevent delays. Hidden Tern windows
+then use more power.
 
-If App Nap delays Tern updates, you can turn it off for Tern. Hidden Tern windows then use more power.
-
-1. Run `defaults write so.stencil.tern NSAppSleepDisabled -bool YES`. This turns off App Nap for Tern the next time it opens.
-2. Run `tern restart`. Tern restarts with App Nap off.
+1. Run `defaults write so.stencil.tern NSAppSleepDisabled -bool YES`.
+2. Run `tern restart` to apply the change.
 
 ## Restarts and panes Tern stops drawing
 
@@ -251,50 +296,75 @@ See [Troubleshooting](troubleshooting.md) if an omp agent needs a restart or Ter
 
 ## Replies and dialogs
 
-Read [Check delivery](../guide/replying.md#check-delivery) before you send a reply again.
+See [Check delivery](../guide/replying.md#check-delivery) for what Simul can confirm.
 
-- `Delivery not confirmed` can mean Simul could not read a long or unreadable transcript. Resending can duplicate a message.
-- For agents other than omp, check the pane to confirm that the agent received the reply.
-- For agents other than omp, Simul sends code as plain text. Use the pane to run a command.
-- omp can refuse a command while another command runs. See [Commands that run in the pane](../guide/replying.md#commands-that-run-in-the-pane).
+- `Delivery not confirmed` can mean Simul could not read a long or unreadable
+  transcript. Resending can duplicate a message.
+- For agents other than omp, Tern can confirm acceptance but not receipt
+  by the agent. Simul sends code as plain text; commands need the pane.
+- omp can refuse a command while another command runs. See
+  [Commands that run in the pane](../guide/replying.md#commands-that-run-in-the-pane).
 - A folded long paste or a reload can hide that omp returned a message to its editor.
-- **interrupt and send** stops waiting after 30 seconds. Check the pane before you send the draft again.
-- An attachment in omp's editor can hold a send. Send or clear the attachment in the pane before you retry.
+- **interrupt and send** stops waiting after 30 seconds.
+- An attachment in omp's composer can block steers, follow-ups and commands,
+  including code commands. Sending or clearing the attachment in the pane
+  lets these sends proceed.
 - Simul can miss a new agent's first-message failure after a reload, after two minutes or if omp does not return the text to its editor.
-- The send counts in **Settings → Replies** include sends that Simul queued and the agent refused.
+- The send counts in **Settings › Replies** include sends that Simul queued and the agent refused.
 - A send waiting for an interrupt does not count if Simul reloads before the send goes.
+- With omp, a prompt that **Edit & resend** returns stays in the pane alone
+  when it holds an image, a video or a folded paste, or more than 16,000
+  characters.
+- A prompt that a rewind in the pane returns fills the card's field only when
+  the field is empty or holds omp's guess, and only when omp shows it within
+  10 seconds of the session change. A Simul reload at that moment misses it.
+- The card's pen edits the newest prompt of yours only, one of 2,000
+  characters or fewer, and only while omp's queue is empty. Use omp's pane
+  for an older or longer prompt.
+- An edit for a resend is not kept when Simul reloads: the field keeps its
+  text as a plain draft.
+- **Undo** on a rewind's mark works while omp's field still holds the prompt
+  as the rewind gave it back. After an edit or a send in the pane, undo the
+  rewind in omp.
+- The mark of a rewind in the pane shows only while omp's field holds the
+  prompt as the rewind gave it back.
+- **Undo** beside _edited_ works once the turn is over, while omp's field is
+  empty and omp is still in the session the rewind made, and not after Simul
+  reloads. Otherwise `/resume` in omp finds the first version.
 
 ### Dialogs
 
-*Needs omp.*
+Simul requires omp 19 or later to answer [ask dialogs](../guide/dialogs.md).
+Use the dialog controls instead of the reply field.
 
-Use [Answer a dialog](../guide/dialogs.md) when a card shows a question. The reply field cannot answer it.
-
-- If Simul cannot read a dialog, answer in the agent's pane.
-- A large dialog can use simpler rows. Open the pane to use omp's controls.
-- A form shows up to 40 questions, or up to 40 per tab in a tabbed form. Answer the rest in the pane.
-- If a dialog does not change within five seconds, Simul can report `Not answered: omp did not take the answer`.
+- An unreadable dialog needs an answer in the pane. A large dialog can use
+  simpler rows than omp's controls.
+- A form shows up to 40 questions. The rest need the pane.
+- Outside form submission, five seconds with no change can produce
+  `Not answered: omp did not take the answer`. See
+  [Review and submit](../guide/dialogs.md#review-and-submit) for form submission.
 - You cannot add a note while you type in omp's composer.
-- On the phone, tap the note field if its menu does not open the keyboard.
-- On the phone, dragging from an option can close the keyboard. Tap the field to continue typing.
-- A form tab can briefly show an earlier version of its questions while it updates.
-- On a form that shows all questions at once, **Note** acts on the last row you touched. To note another row, touch and hold it and choose **Add a note**.
-- A picture inside a form's question group shows its description. Open the pane to see the picture.
-- If an agent asks from `eval` and its dialog does not appear in Simul, answer in the pane.
-- omp's tool approval (approval mode) does not show its options on the card. Answer it in the pane.
+- On the phone, the note menu may leave the keyboard closed. Dragging from
+  an option can also close the keyboard.
+- **Note** acts on the last row you touched. A row's own **Add a note** targets that row.
+- A picture in a form's question group shows as its description. The pane
+  shows the picture.
+- A dialog from `eval` that does not appear in Simul needs the pane. So does
+  omp's tool approval in approval mode, which shows no options on the card.
 
 ## Classifier and progress
 
-Read the reason on the card and compare it with the reply. See [Why an agent needs you](../decides/index.md).
+See [Why an agent needs you](../decides/index.md) for how Simul picks a reason.
 
 - The reason does not filter the queue. If the classifier misses a request, you can see **keep going** or lose the card to [**Auto-dismiss reports (experimental)**](../guide/settings.md#classifier).
-- A step without words that match the reply has no mark or button. Type your answer in the field.
+- A step without words that match the reply has no mark or button.
 - An incomplete or very long transcript can leave out earlier text or text between tool calls.
 - If a quote does not match the reply, the card can show the opening of the last message instead.
 - A new model can take ten minutes to appear under [**Classifier model**](../guide/settings.md#classifier). You can type its name sooner.
 - If Simul cannot reach omp or three calls in a row time out after 14 seconds each, Simul uses phrase rules for ten minutes.
 - One timeout leaves that turn to phrase rules. A refusal also uses phrase rules for that turn without starting a pause.
-- Check **Classifier model** for a failure notice. During a pause, it shows the failure that started the pause and when the pause ends.
+- **Classifier model** shows the latest failure for the selected model.
+  If that failure pauses the classifier, the notice also gives the end time.
 - Simul can try a turn again twice, about eleven minutes later or after the classifier answers another turn. If neither try succeeds, the phrase rules stand.
 - The classifier stops its omp process after 30 minutes without work and starts it again for the next turn it reads.
 - Changes to omp's configuration or version take effect on the next classifier call.
@@ -303,14 +373,12 @@ Read the reason on the card and compare it with the reply. See [Why an agent nee
 
 ## Simul panes and phone chrome
 
-Use one Simul pane per Tern window.
+Use one Simul pane per Tern window. Simul serves the first two panes it
+registers, in creation order, regardless of their windows.
 
 For a narrow Mac pane, see [**Active card** in Settings](../guide/settings.md#display).
 
 ### Phone controls
 
-*Phone only.*
-
-Use [Settings](../guide/settings.md#display) to change how Simul appears on the phone.
-
-- If **Hide Tern top bar** does not work, check [Compatibility](compatibility.md). A Tern update can show the bar again, leave a gap or let the bar cover Simul.
+On the phone, a Tern update can undo [**Hide Tern top bar**](../guide/settings.md#phone),
+leave a gap or let the bar cover Simul.

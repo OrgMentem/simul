@@ -1,180 +1,169 @@
 # Reply to an agent
 
-Open an agent's card in the [Agents view](agents-view.md) to reply. [Answer a dialog](dialogs.md) if omp waits for input.
-Bring back a parked agent before replying. An exited agent cannot take a reply.
+Every card in the [Agents view](agents-view.md) has its own reply field, so you
+can answer an agent without visiting its pane. Each card keeps its own draft,
+and a mark shows which cards hold one. What a send does depends on the agent:
+a reply to an idle agent starts a turn, while a working agent offers a choice
+of when the message lands. The draft stays in the field until Simul confirms
+the send, or until omp takes the message into its queue.
 
-1. Select the reply field or press `⇥`. The field takes the keys.
-2. Type your message. Use `⇧⏎` for a new line.
-3. Choose the send button or press `⌘⏎`. An idle agent takes a new prompt. A working card can [offer delivery choices](#send-to-a-working-agent).
-
-Each card keeps its draft. A mark shows which cards have drafts. Choose **×** to clear the field.
-For plain Return, see [**Settings → Replies → Return key**](settings.md#replies).
-See [Marks and quick replies](reply-actions.md) to answer requests in the reply.
+A parked agent needs **Bring back** `b` before it takes a reply, and an exited
+agent takes none. A question from omp shows as a [dialog](dialogs.md) on the
+card; requests in a finished turn have [quick replies](reply-actions.md).
 
 ![A card with a draft in its reply field](../assets/screenshots/reply-draft.png)
 
-## Paste an image
+## Return in the reply field
 
-*Mac only.*
+**Reply** `⇥` puts the keys in the field, `⇧⏎` adds a line and `⌘⏎` sends.
+Plain `⏎` follows [**Settings › Replies › Return key**](settings.md#replies):
 
-Paste an image from the Mac's clipboard to add it to a message.
-For the phone, see [Paste an image](phone.md#paste-an-image).
+- **Send** sends, and **New line** adds a line.
+- **Auto** adds a line in a pane narrower than 65 columns or shorter than 25
+  rows while a phone may be attached to Tern, and sends otherwise. An 80 × 24
+  pane counts as small; a 65 × 25 pane does not.
+- Under **Auto**, a pane that keeps a phone's size after Tern reports no phone
+  sends again, since a phone that went away leaves its size behind.
 
-1. Copy an image to the Mac's clipboard. The image is ready to paste.
-2. Click the reply field or the new agent's message field. The cursor appears in the field.
-3. Press `⌘V`. If Simul saves the image, a numbered token appears. Simul shows a matching thumbnail when it can preview the image.
+The other editor keys are on [Simul keys](../reference/keys.md#editor).
 
-Simul can preview PNG, JPEG, GIF and WebP images. Simul sends an intact token as an `@` mention of the file. omp attaches the image.
-A broken token goes as text.
-To remove the image, choose **×** on its thumbnail. A form answer can show an image token without attaching the image.
+## Edit and resend a prompt
 
-If the dock says `The Mac's clipboard holds no image`, Simul could not get a supported image from the Mac's clipboard.
-Copy the image again on the Mac.
-If Simul names a folder where it cannot save the image, check that you own the folder and only you can use it.
-You can [attach an image file](#attach-an-image-file) instead.
+With omp, a pen sits beside the time under your own prompt. It puts the
+prompt in the reply field, above any draft, and nothing reaches omp until
+you send. While you edit, the prompt is outlined, the turn under it dims, and
+a band says what the send takes out of the conversation: the prompt and its
+reply, or the steps of a turn in progress, which then stops. Files that the
+turn changed stay changed, and the band counts those edits. The field's ×,
+`esc` or the pen again puts the field back as it was.
 
-## Attach an image file
+The field's send arrow (its tip reads **Rewind and send**, or **Stop, rewind
+and send** for a working agent) runs
+omp's own **Edit & resend**: omp rewinds to the point before the prompt, goes
+on in a new session, and keeps the old one whole as a copy. Simul then sends
+your edited text in its place, and the new prompt reads _edited_. The pen
+pulses while omp rewinds. The pen hides while a send from the card is on its
+way or waits in omp's queue, because omp drops its queue when it rewinds.
+Once the turn is over, **Undo** beside _edited_ returns omp to the first
+version, until omp moves to another session. Later, `/resume` in omp finds it.
 
-Type the image's full path in the field to attach the file.
+**Edit & resend** in omp's own pane puts the prompt in the card's empty field
+too, and a mark at the end of the card says omp went back and keeps a copy.
+The prompt then sits in both fields and stays linked: a send or a change in
+the pane empties the card's copy, and a send from the card empties omp's
+field. An edit in the card makes the prompt your draft. **Undo** on the mark
+returns omp to the session before the rewind, as omp's own **Undo** does: the
+prompt leaves omp's field, and the card's unedited copy goes with it.
 
-1. Type `@` at the start of a word. This starts the file mention.
-2. Type the full path immediately after the `@`. Simul shows a thumbnail if it can preview the file.
-
-Put double quotes around the path if it contains spaces.
-
-### Copy an image file from Finder
-
-*Mac only.*
-
-Attach an image from Finder without typing its path.
-
-1. Copy the image file in Finder. The file is ready to paste.
-2. Paste it into the reply field or the new agent's message field. Simul inserts a numbered token.
-
-Simul shows a thumbnail if it can preview the file.
-
-## Paste a long text
-
-Paste text to see it in the field or as a numbered token.
-
-1. Paste the text into the reply field, a dialog answer or the new agent's message field.
-
-    Simul uses a numbered token for more than 10 lines or more than 1,000 characters if it can save the text.
-    The token appears at once if Tern does not ask.
-    A dialog answer sends the text itself and shows no tile.
-    In a reply or new agent's message, the tile shows the token's number, size and opening text.
-
-2. If Tern asks **Allow paste?**, choose **Paste Anyway** or **Sanitize and Paste**. Both choices keep the line breaks.
-
-3. If you see a tile, choose how to send the paste:
-    - **Inline** sends the text itself. Simul selects this choice when you paste.
-    - **Wrapped** puts the text in `<attachment>` tags.
-    - **File** sends the file's path.
-
-To remove the paste, choose **×** on its tile. A token Simul does not recognise goes as plain text.
-If Simul cannot read a saved paste it needs to send, it stops the send. Paste the text again.
-If Simul cannot save the file, it keeps the text in the field and shows a notice.
-See [Known limits](../reference/limits.md#display-and-alerts) for paste limits.
-
-## omp's guess
-
-*Needs omp.*
-
-Turn on `composer.predictions` in omp to see its guess in the empty field of an idle card.
-Send the guess as it stands or edit it to make it your draft.
-Clear the field to leave the guess as a hint. Press `⇥` to put it back.
-An untouched guess disappears when the agent starts work.
-
-![omp's suggested reply in the reply field](../assets/screenshots/reply-guess.png)
+![A prompt being edited for a resend, with the band over the dimmed turn](../assets/screenshots/reply-rewind.png)
 
 ## Send to a working agent
 
-On a working card, you can choose when to send an ordinary message. **steer** and **after the turn** need omp.
-
-1. Choose the send button. The card shows the delivery choices.
-2. Choose a method. Simul handles the message as shown in the table.
+A working agent is in the middle of a turn, so the send button offers a choice
+of when the message lands. **steer** and **after the turn** need omp.
 
 | Choice | Keys | What happens |
 | --- | --- | --- |
 | **steer** | `⌃1` or `⌘⏎` again | omp takes the message at its next step, after the running tool. With immediate interrupt mode, omp can put a running command in the background and take the message now. |
 | **after the turn** | `⌃2` | omp queues the message under **After yield** and takes it when the turn ends. |
-| **interrupt and send** | `⌃3` | Simul stops the turn before sending your message. The stop symbol shows that your message waits. |
+| **interrupt and send** | `⌃3` | Simul stops the turn, then sends. The stop symbol shows that your message waits. |
 
-Select the field or press `esc` to close the choices. Choose **×** to cancel the pending send.
-`The turn did not stop` means Simul kept your draft. If the turn ends meanwhile, omp can take a plain message.
+`esc` closes the choices and keeps the draft, and **×** cancels a pending
+send. If the turn does not stop, the draft stays and the card says
+`The turn did not stop`.
 
 ![The three ways to send to a working agent](../assets/screenshots/reply-modes.png)
 
-### Edit a queued message
+### Queued messages
 
-*Needs omp.*
+Messages waiting in omp show above the field: steers first, then follow-ups,
+oldest first in each list. A row leaves when the message shows in the
+transcript. The pencil on a row takes the message out of omp's queue and puts
+its text back in the field as your draft.
 
-Read queued messages above the reply field. You can type another draft. Steers come first, then follow-ups, oldest first in each list.
+Steers and follow-ups pass through omp's own field, so an image, video or
+folded paste waiting there blocks them until you send or clear it in the pane.
 
-1. Choose the pencil on the available row. Simul puts its text back in the field.
-2. Edit the text in the field. It becomes your draft.
+## Images and long pastes
 
-A row leaves when omp shows the message in the transcript. Read any failure reason, or choose **×** to clear it.
-Steers and follow-ups keep text in omp's field. Send or clear an image, video or folded paste there before trying again.
-An idle omp also keeps its typed text. Check omp's recall for any attachment it held.
+Attachments travel in the draft as numbered tokens, so the text stays
+readable:
 
-## Slash commands
+- `⌘V` with an image on the clipboard, or an image file copied in Finder,
+  saves it and inserts a token with a thumbnail. Simul previews PNG, JPEG, GIF
+  and WebP. The phone has its own [image paste](phone.md#paste-an-image).
+- `@` and a full path attaches that file, in any field. A path with spaces
+  needs double quotes.
+- Pasted text folds into a token when it has more than 10 lines or more than
+  1,000 characters, as omp's own field does. Eleven short lines fold, and so
+  does one line of 1,001 characters; exactly 10 lines of 1,000 characters in
+  all stay as text.
 
-*Needs omp.*
+A folded paste's tile shows its size and opening text, and chooses how it
+goes: **Inline**, the default, sends the text, **Wrapped** puts it in
+`<attachment>` tags and **File** sends the saved file's path. A dialog answer
+always sends the text itself. Tern's **Allow paste?** keeps the line breaks
+with either choice.
 
-Send `/switch NAME` from the reply field to change this session's model. `/model` opens the pane's picker. Simul refuses `/model NAME`.
+An intact token reaches omp as an `@` mention of the saved file, and an edited
+token goes as plain text. **×** on a thumbnail or tile removes it. A paste
+Simul cannot save stays in the field as text; when Simul names a folder it
+cannot save to, that folder must be yours and closed to other users. A saved
+paste Simul cannot read when you send stops the send.
 
-Slash commands skip the delivery choices. Some run alongside the turn. Other compaction modes wait under **after the turn**. Choose **×** to cancel that wait.
+## omp's guess
 
-Hover over the send icon for progress. If omp opens a picker, the card names it. Use it in the pane.
-The card tells you if omp sends an unknown command as a message.
+omp can guess your next message after each turn. Simul shows the guess in an
+idle card's empty field: send it as it stands, or edit it into your draft.
+Cleared, the guess stays as a hint, and `⇥` puts it back. An untouched guess
+disappears when the agent starts work.
 
-### Hand off the context
+Each guess costs one more billed request over the whole conversation, so omp
+makes it a setting:
 
-*Needs omp.*
+```sh
+omp config set composer.predictions true
+```
 
-Send `/handoff` or `/compact handoff` to prepare a summary in the same session while the response continues.
-The card can move to **Working** and show `Handing off the context`.
-At the end, the context line can show `✦ handoff 640K→54K`.
-You can draft your next message during the handoff. Send it after the handoff ends.
-See [Right-click menus](../reference/menus.md#change-omps-context-or-model) for context and model actions.
+![omp's suggested reply in the reply field](../assets/screenshots/reply-guess.png)
 
-### Ask a side question
+## Commands
 
-*Needs omp.*
+omp slash commands skip the delivery choices; the send icon's tip shows their
+progress. A picker that omp opens runs in the pane, and the card names it. A
+command omp does not know goes as a message, and the card says so.
 
-Send `?question` or `/btw question` from the reply field to ask a side question. The main turn can continue.
-Look for the latest question and answer in the **btw** box above the field. Questions from the pane appear there too.
-
-A spinner means omp is still writing. The box can show **Cancelled**, **Stopped**, **Failed** or **No answer**.
-Choose **×** to close the box.
-
-## Check delivery
-
-Read send warnings above the reply field. For an ordinary message, Simul checks the omp transcript for the text. For other agents, it checks that Tern accepted it.
-For an omp command, Simul looks for an outcome.
-If a typed reply succeeds, Simul clears it if you have not changed it. A [quick reply](reply-actions.md#quick-replies) normally keeps the draft.
-
-| Notice | What it means |
+| Command | What happens |
 | --- | --- |
-| `Not sent: …` | Simul did not send the reply. Read the reason. |
-| `Not sent: omp put it back in its composer` | omp moved the queued text back to its own field. Check that field. |
-| `Not delivered: …` | Tern reported a delivery error or omp refused the reply. Read the reason. |
-| `Delivery not confirmed` | Simul could not confirm delivery or, for a command, its outcome. Simul keeps the draft and does not retry. |
+| `/switch NAME` | Changes this session's model. |
+| `/model` | Opens the pane's model picker. Simul refuses `/model NAME`. |
+| `/handoff` or `/compact handoff` | Prepares a summary in the same session while the response continues. The card can show `Handing off the context`, then a line such as `✦ handoff 640K→54K`. You can draft meanwhile; the send waits for the handoff. |
+| `/compact` with another mode | Waits under **after the turn**; **×** cancels the wait. |
+| `?question` or `/btw question` | Asks a side question while the main turn continues. The **btw** box above the field shows the latest question and answer, also for questions asked in the pane. It can end **Cancelled**, **Stopped**, **Failed** or **No answer**. |
 
-Simul asks for confirmation if you repeat your last ordinary typed reply or if delivery was uncertain.
-Check the pane before sending again. The message can arrive twice.
-On refusal, Simul can reopen the card or show the agent's name and reason in the dock.
+The card's right-click menu has the same [context and model
+actions](../reference/menus.md#change-omps-context-or-model).
 
 ### Commands that run in the pane
 
-*Needs omp.*
+In omp, a message that starts with `!` runs in the shell, and one that starts
+with `$` or `$$` and a space runs Python. Simul warns before it sends one,
+also from a quick reply: the same text sent again confirms it, and an edit
+clears the warning. omp can take a pasted prompt such as `$ git status` as a
+message.
 
-Simul warns you about shell commands that start with `!` and Python that starts with `$` or `$$` followed by a space.
-This also applies to quick replies. Editing clears the warning.
+## Check delivery
 
-1. Read the warning. It tells you what omp can run.
-2. Send the same text again to confirm. A working card can show delivery choices for a typed command.
-3. If the card asks, choose a [delivery method](#send-to-a-working-agent). Simul starts the send.
+Simul confirms each send in the way the agent allows:
 
-omp can send a pasted shell prompt such as `$ git status` as a message.
+- An ordinary message to omp: the text appears in the transcript.
+- A command to omp: an outcome appears.
+- Any other agent: Tern accepted the text.
+
+A confirmed typed reply clears the draft if you have not changed it, while a
+[quick reply](reply-actions.md#quick-replies) leaves the draft alone. Sending
+the same typed reply twice, or resending one whose delivery is uncertain,
+asks first, because the message can arrive twice; check the pane before you
+confirm. A folded paste's token does not count when Simul compares two
+replies. [Troubleshooting](../reference/troubleshooting.md#a-reply-shows-a-delivery-notice)
+explains each delivery notice.

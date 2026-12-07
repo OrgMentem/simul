@@ -7,6 +7,7 @@ local TextEdit = require("./textedit")
 local StartOptions = require("./start_options")
 local NewFolder = require("./new_folder")
 local Past = require("./past")
+local Spheres = require("./spheres")
 
 local NewAgent = {}
 
@@ -20,6 +21,9 @@ export type Project = {
 	label: string?,
 	needs: number, working: number, idle: number, last: number,
 	past: { C.PastSession }, custom: boolean?,
+	-- A sphere's projects folder no project holds: its name is the folder's,
+	-- so a message never names it (`named_in`).
+	sphere_folder: boolean?,
 }
 
 local function custom(cwd: string): Project
@@ -50,11 +54,75 @@ local function started(agents: { C.Agent }, past: { C.PastSession }, now: number
 	return score
 end
 
--- The projects, most started first (`started`), then newest activity, then by name.
+-- The spheres file a context carries: the roster's read of it, else this
+-- poll's text read once (`memo`), with its home so `~` folders resolve.
+local memo: { text: string?, home: string?, reg: Spheres.SpheresFile? } = {}
+local function spheres_file(ctx: any): Spheres.SpheresFile
+	if ctx.project_spheres ~= nil then return ctx.project_spheres.reg end
+	if ctx.focus_spheres_file ~= nil then return ctx.focus_spheres_file end
+	local list = ctx.raw_list or ctx.list
+	local text = if list ~= nil then list.focus_spheres_file else nil
+	local home = if list ~= nil then list.focus_home else nil
+	if memo.reg == nil or memo.text ~= text or memo.home ~= home then
+		memo = { text = text, home = home, reg = Spheres.read(text, home) }
+	end
+	return memo.reg :: Spheres.SpheresFile
+end
+
+-- The projects folder of each sphere, once each, with the sphere's name: a
+-- place to start an agent above its projects. Only the form lists them; the
+-- Projects view shows one only while a session runs there. Folders compare
+-- by `Spheres.place_key` (/private/tmp is /tmp).
+function NewAgent.sphere_folders(ctx: any): { { cwd: string, sphere: string } }
+	local out: { { cwd: string, sphere: string } } = {}
+	local reg = spheres_file(ctx)
+	local seen: { [string]: boolean } = {}
+	for _, sphere in reg.spheres do
+		local folder = Spheres.projects_folder(sphere, reg.home)
+		if folder ~= nil and not seen[Spheres.place_key(folder)] then
+			seen[Spheres.place_key(folder)] = true
+			table.insert(out, { cwd = folder, sphere = sphere.name })
+		end
+	end
+	return out
+end
+
+-- The folders a list's agents, places and chosen repositories hold.
+local function held_folders(list: C.List, repos: { C.LayerRepo }?): { [string]: boolean }
+	local held: { [string]: boolean } = {}
+	for _, agent in list.agents do
+		if agent.cwd ~= "" then held[Spheres.place_key(agent.cwd)] = true end
+		if agent.home ~= nil then held[Spheres.place_key(agent.home)] = true end
+	end
+	for _, place in list.places or {} do held[Spheres.place_key(place.cwd)] = true end
+	for _, repo in repos or {} do held[Spheres.place_key(repo.c)] = true end
+	return held
+end
+
+-- The projects, most started first (`started`), then newest activity, then by
+-- name. A sphere's projects folder that no project holds is one more, with no
+-- agents; a Focus hides it as it hides the folder.
 function NewAgent.projects(ctx: C.ViewCtx): { Project }
 	local out: { Project } = {}
 	if ctx.list == nil then return out end
 	local score: { [string]: number } = {}
+	local taken: { [string]: boolean } = {}
+	local function add(name: string, cwd: string, color: number, agents: { C.Agent }, needs: number, working: number, idle: number): Project
+		local past: { C.PastSession } = if ctx.past ~= nil then ctx.past[cwd] or {} else {}
+		local last = 0
+		for _, agent in agents do last = math.max(last, agent.since) end
+		for _, session in past do last = math.max(last, session.at) end
+		score[cwd] = started(agents, past, ctx.now)
+		taken[Spheres.place_key(cwd)] = true
+		local project: Project = {
+			name = name, cwd = cwd, color = color, agents = agents,
+			label = if ctx.settings and ctx.settings.display_names then ctx.settings.display_names[name] else nil,
+			needs = needs, working = working, idle = idle,
+			last = last, past = past,
+		}
+		table.insert(out, project)
+		return project
+	end
 	for _, project in Model.projects(ctx.list, ctx.now, ctx.repo_projects) do
 		local cwd = Page.primary(ctx, project)
 		if cwd == nil then
@@ -63,17 +131,24 @@ function NewAgent.projects(ctx: C.ViewCtx): { Project }
 			end
 		end
 		if project.name ~= "" and cwd ~= nil and cwd ~= "" then
-			local past: { C.PastSession } = if ctx.past ~= nil then ctx.past[cwd] or {} else {}
-			local last = 0
-			for _, agent in project.agents do last = math.max(last, agent.since) end
-			for _, session in past do last = math.max(last, session.at) end
-			score[cwd] = started(project.agents, past, ctx.now)
-			table.insert(out, {
-				name = project.name, cwd = cwd, color = project.color, agents = project.agents,
-				label = if ctx.settings and ctx.settings.display_names then ctx.settings.display_names[project.name] else nil,
-				needs = project.needs, working = project.working, idle = project.idle,
-				last = last, past = past,
-			})
+			add(project.name, cwd, project.color, project.agents, project.needs, project.working, project.idle)
+		end
+	end
+	-- Under a Focus, a folder a hidden project holds stays that project's
+	-- (`outside` lists it for a search), and the folder's spheres decide. A
+	-- chosen repository holds its folder always: `outside` leaves those out.
+	local raw_list = (ctx :: any).raw_list
+	local focus = (ctx :: any).focus_view
+	local focused = raw_list ~= nil and raw_list ~= ctx.list
+	local view = if focused and focus ~= nil then focus.spheres else nil
+	local hidden = held_folders(if focused then raw_list else { agents = {} } :: any, (ctx :: any).raw_repo_projects)
+	local folders: { [string]: { string } }? = (ctx :: any).focus_folders
+	for _, root in NewAgent.sphere_folders(ctx) do
+		local key = Spheres.place_key(root.cwd)
+		local spheres = if folders ~= nil and folders[root.cwd] ~= nil then folders[root.cwd] else { root.sphere }
+		if not taken[key] and not hidden[key] and C.in_view(spheres, view) then
+			local name = string.match(root.cwd, "([^/]+)$") or root.cwd
+			add(name, root.cwd, Model.color(name), {}, 0, 0, 0).sphere_folder = true
 		end
 	end
 	table.sort(out, function(a: Project, b: Project): boolean
@@ -93,10 +168,10 @@ local function outside(ctx: C.ViewCtx, all: { Project }): { Project }
 	local raw: any = table.clone(ctx)
 	raw.list, raw.repo_projects = raw_list, nil
 	local seen: { [string]: boolean } = {}
-	for _, project in all do seen[project.cwd] = true end
+	for _, project in all do seen[Spheres.place_key(project.cwd)] = true end
 	local out: { Project } = {}
 	for _, project in NewAgent.projects(raw) do
-		if not seen[project.cwd] then table.insert(out, project) end
+		if not seen[Spheres.place_key(project.cwd)] then table.insert(out, project) end
 	end
 	return out
 end
@@ -113,12 +188,16 @@ local function starts_word(hay: string, needle: string): boolean
 	end
 end
 
--- How well a project answers a search `q` (lower case, not empty): 4 its
--- name or display name starts with it, 3 a word in one does, 2 one holds it,
--- 1 only its folder does, which counts only for a query with a `/` (`work`
--- found every folder under /work); 0 no match. A typed path (`path`) never
--- matches a display name, so a label cannot redirect it.
+-- How well a project answers a search `q` (lower case, not empty): 5 a typed
+-- path that is its folder, 4 its name or display name starts with it, 3 a
+-- word in one does, 2 one holds it, 1 only its folder does, which counts only
+-- for a query with a `/` (`work` found every folder under /work); 0 no match.
+-- A typed path (`path`) never matches a display name, so a label cannot
+-- redirect it.
 local function fit(project: Project, q: string, path: boolean): number
+	local cwd = string.lower(project.cwd)
+	local typed = string.gsub(q, "/+$", "")
+	if path and cwd == (if typed == "" then "/" else typed) then return 5 end
 	local names = { string.lower(project.name) }
 	if not path and project.label ~= nil then table.insert(names, string.lower(project.label)) end
 	local best = 0
@@ -130,7 +209,7 @@ local function fit(project: Project, q: string, path: boolean): number
 			best = 2
 		end
 	end
-	if best == 0 and string.find(q, "/", 1, true) ~= nil and string.find(string.lower(project.cwd), q, 1, true) ~= nil then
+	if best == 0 and string.find(q, "/", 1, true) ~= nil and string.find(cwd, q, 1, true) ~= nil then
 		best = 1
 	end
 	return best
@@ -183,6 +262,7 @@ local function named_in(pool: { { Project } }, query: string): Project?
 	for _, projects in pool do
 		local found: Project? = nil
 		for _, project in projects do
+			if project.sphere_folder then continue end
 			if word_in(q, string.lower(project.name)) or (project.label ~= nil and word_in(q, string.lower(project.label))) then
 				if found ~= nil and (found :: Project).cwd ~= project.cwd then return nil end
 				found = project
@@ -245,10 +325,19 @@ local function ordered(ctx: C.ViewCtx, rows: { Project }, named: Project?, hidde
 	return out
 end
 
+-- A typed `~` path as the folder it names, for matching the projects'
+-- folders (the spheres file's home); other text as it is.
+local function expand(ctx: C.ViewCtx, query: string): string
+	if query ~= "~" and string.sub(query, 1, 2) ~= "~/" then return query end
+	local home = spheres_file(ctx).home
+	if home == nil or string.sub(home, 1, 1) ~= "/" then return query end
+	return home .. string.sub(query, 2)
+end
+
 function NewAgent.rows(ctx: C.ViewCtx, query: string): { Project }
 	local rows: { Project } = {}
-	local q = string.lower(query)
 	local path = NewFolder.is_path(query)
+	local q = string.lower(if path then expand(ctx, query) else query)
 	local all = NewAgent.projects(ctx)
 	local others = outside(ctx, all)
 	local hidden: { [string]: boolean } = {}
@@ -266,7 +355,25 @@ function NewAgent.rows(ctx: C.ViewCtx, query: string): { Project }
 		end
 		for _, project in rows do fits[project.cwd] = fit(project, q, path) end
 	end
-	if #rows == 0 and path then table.insert(rows, custom(query)) end
+	-- A typed folder no project holds: its own card, after the matches in
+	-- view (a path typed halfway names no folder yet, so ⏎ keeps the match).
+	-- A folder in any case holds it, as macOS's usual volumes ignore case.
+	-- The home folder (`~`), a folder of its own, leads unless a card in view
+	-- is that folder.
+	if path then
+		local home = string.match(query, "^%s*~/?%s*$") ~= nil
+		local typed = string.gsub(expand(ctx, (string.match(query, "^%s*(.-)%s*$") :: string)), "/+$", "")
+		if typed == "" then typed = "/" end
+		local exact = false
+		for _, project in rows do
+			if string.lower(project.cwd) == string.lower(typed) and not (home and hidden[project.cwd]) then exact = true; break end
+		end
+		if not exact and (#rows == 0 or home or NewFolder.resolve(query, "") ~= nil) then
+			local card = custom(query)
+			table.insert(rows, card)
+			if home then fits[card.cwd] = 5 end
+		end
+	end
 	local named: Project? = nil
 	if #rows == 0 and carries({ all, others }, query) then
 		rows = table.clone(all)

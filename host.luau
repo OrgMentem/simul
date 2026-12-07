@@ -2439,7 +2439,9 @@ local function run_past(now: number)
 	end
 	table.sort(live)
 	require("./lib/archive").live(live)
-	local key = table.concat(folders, "\n") .. "\n\n" .. table.concat(live, "\n")
+	-- The directories too: when a slug's first directory changes (a project
+	-- now comes before a sphere folder of the same slug), look again.
+	local key = table.concat(dirs, "\n") .. "\n\n" .. table.concat(folders, "\n") .. "\n\n" .. table.concat(live, "\n")
 	if key == past_seen and now - past_at < Contracts.TIME.past_s then
 		return
 	end

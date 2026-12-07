@@ -167,8 +167,12 @@ rules, applied to the same messages as omp emits them (`message_end`), and at
 bind time to the session's own entries (so a resumed or reloaded session has
 its facts at once).
 
-A native omp message (`irc:incoming`) also starts a turn when it is the
-first message of a live omp run. The writer tracks the first message after
+A native omp message (`irc:incoming`) from another omp process also starts
+a turn when it is the first message of a live omp run. omp names such a
+sender `<pid>` or `<pid>/<agent id>`. A message from an agent of the same
+process, such as a subagent's report, starts none: it wakes omp for the
+turn that started that agent, so the run goes on with that turn as a hidden
+message. The writer tracks the first message after
 `agent_start`, even before an assistant responds. It takes the text from
 `details.message`, not from omp's `<irc>` wrapper. `turn.start_irc` names
 the sender; `turn.start_env` stays absent. If this turn later takes a

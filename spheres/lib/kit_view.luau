@@ -360,7 +360,8 @@ local function overlay(cx, key, title, icon, close, children, foot)
 	table.insert(children, U.div("kit-sheet-foot", foot, "foot"))
 	return U.node("col", nil, { U.node("overlay", {
 		key = key, role = "kit-sheet", side = if bottom then "bottom" else nil, anchor = if bottom then nil else "center",
-		size = "md", head = title, icon = icon, modal = true, actions = { outside = close }, foot = "layer." .. key .. ".foot",
+		size = if bottom then 0.85 else "md", head = title, icon = icon, modal = true,
+		actions = { outside = close }, foot = "layer." .. key .. ".foot",
 	}, children) })
 end
 

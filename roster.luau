@@ -1276,7 +1276,16 @@ function want_layers(roster: Roster)
 			if not project.repo then carded[cwd] = true end
 		end
 	end
-	Past.want(roster.pane, dirs)
+	-- The new-agent form also lists each sphere's projects folder, ranked by
+	-- the sessions started there: their history is read too.
+	local extra: { string } = {}
+	local key = require("./lib/spheres").place_key
+	local polled: { [string]: boolean } = {}
+	for _, dir in dirs do polled[key(dir)] = true end
+	for _, root in require("./lib/new_agent").sphere_folders(sphere_ctx) do
+		if not polled[key(root.cwd)] then table.insert(extra, root.cwd) end
+	end
+	Past.want(roster.pane, dirs, extra)
 	Layers.want(roster.pane, on, dirs, lanes, opts, repo_dirs, spheres, carded, shown_dirs)
 end
 

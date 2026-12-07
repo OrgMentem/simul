@@ -614,12 +614,16 @@ function promptEnv(text: string): PromptEnv | undefined {
 		expects_reply: match[4] === "yes", ...(match[5] === "-" ? {} : { reply_to: match[5] }) };
 }
 
-// An omp message opens a turn only when the live run begins with it (FEED.md §4.3).
+// An omp message opens a turn only when the live run begins with it (FEED.md §4.3)
+// and it comes from another omp process: omp names such a sender `<pid>` or
+// `<pid>/<agent id>`. A sender of this process (a subagent's report, an
+// advisor) works for the turn that started it, so its wake goes on with that turn.
+const PEER = /^\d+(?:\/[A-Za-z0-9_.-]+)?$/;
 function ircOpening(message: Obj): { origin: IrcStart; body: string } | undefined {
 	if (message.role !== "custom" || message.customType !== "irc:incoming") return;
 	const details = obj(message.details);
 	const id = str(details?.id), from = str(details?.from), body = details?.message;
-	if (id === null || clip(id, 64) !== id || from === null || clip(from, 64) !== from || typeof body !== "string") return;
+	if (id === null || clip(id, 64) !== id || from === null || clip(from, 64) !== from || !PEER.test(from) || typeof body !== "string") return;
 	const label = typeof details?.fromLabel === "string" ? clip(details.fromLabel.replace(/[\s\u0085]+/g, " ").trim(), 200) : "";
 	return { origin: label === "" ? { id, from } : { id, from, label }, body };
 }

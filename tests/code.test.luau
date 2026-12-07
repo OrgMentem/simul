@@ -44,4 +44,19 @@ check("no folder keeps the native copy head but disables Run",
 local cut = U.md(text, nil, "/repo", true).c[1].p
 check("a cut keeps the native copy head but disables Run", cut.run == false and cut.cwd == nil and cut.icons == true and cut.head == "always")
 
+local base = "/Users/me/proj"
+check("relative image sources resolve under the agent's folder in Markdown and <img> tags",
+	Code.images("![a](docs/x.png) and ![b](./y.png \"t\")", base) == "![a](/Users/me/proj/docs/x.png) and ![b](/Users/me/proj/y.png \"t\")"
+		and Code.images('<img src="docs/a.png" alt="A">', base) == '<img src="/Users/me/proj/docs/a.png" alt="A">'
+		and Code.images("<IMG alt=x SRC=b.png>", base .. "/") == '<IMG alt=x SRC="/Users/me/proj/b.png">')
+local kept = "![a](/abs.png) ![b](~/b.png) ![c](https://x.io/c.png) ![d](data:image/png;base64,AA) <img src='#top'>"
+check("full paths, home paths, URLs, data URIs and anchors stay", Code.images(kept, base) == kept)
+local code = "```md\n![a](x.png)\n```\n`![b](y.png)` ![c](z.png)"
+check("fences and code spans keep their image text; prose beside them resolves",
+	Code.images(code, base) == "```md\n![a](x.png)\n```\n`![b](y.png)` ![c](/Users/me/proj/z.png)")
+check("a folder with a space takes the angle form; no folder changes nothing",
+	Code.images("![a](x.png)", "/my dir") == "![a](</my dir/x.png>)"
+		and Code.images("![a](x.png)", nil) == "![a](x.png)" and Code.images("![a](x.png)", "rel") == "![a](x.png)")
+check("a cut card still resolves its images", U.md("![a](x.png)", nil, "/repo", true).c[1].p.text == "![a](/repo/x.png)")
+
 T.done()

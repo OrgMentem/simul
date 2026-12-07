@@ -1,5 +1,6 @@
 --!strict
--- Shell commands for project runs and Markdown reference definitions for prompt sizing.
+-- Shell commands for project runs, Markdown reference definitions for prompt
+-- sizing and image sources for the agent's folder.
 
 local C = require("./contracts")
 
@@ -49,6 +50,110 @@ end
 -- backslash (fish reads one in single quotes as an escape; `Code.paste`).
 function Code.folder(cwd: string?): boolean
 	return cwd ~= nil and string.sub(cwd, 1, 1) == "/" and string.find(cwd, "[%c\\]") == nil
+end
+
+-- An image source made a full path under `cwd` when it is relative: Tern
+-- reads an `md` node's image beside the pane that draws it (Simul's, not the
+-- agent's), so `![a](docs/x.png)` from an agent showed only its chip.
+-- A full path, `~`, a `#` anchor or any scheme (`https:`, `data:`) stays.
+local function image_source(src: string, base: string): string
+	if src == "" or string.find(src, "^[/~#]") ~= nil or string.find(src, "^%a[%w+.%-]*:") ~= nil then
+		return src
+	end
+	if string.sub(src, 1, 2) == "./" then
+		src = string.sub(src, 3)
+	end
+	return base .. src
+end
+
+-- One `<img …>` tag with its `src` made full (quoted or not, any case).
+local function image_tag(tag: string, base: string): string
+	for _, q in { '"', "'" } do
+		local head, src, tail = string.match(tag, "^(.-%s[Ss][Rr][Cc]%s*=%s*" .. q .. ")([^" .. q .. "]*)(" .. q .. ".*)$")
+		if head ~= nil and src ~= nil and tail ~= nil then
+			return head .. image_source(src, base) .. tail
+		end
+	end
+	local head, src, tail = string.match(tag, "^(.-%s[Ss][Rr][Cc]%s*=%s*)([^%s\"'>]+)(.*)$")
+	if head == nil or src == nil or tail == nil then
+		return tag
+	end
+	return head .. '"' .. image_source(src, base) .. '"' .. tail
+end
+
+-- The images in prose (no code span): `![alt](src)`, `![alt](<src>)` and
+-- `<img src=…>`. A full path with a space takes the `<…>` form.
+local function prose_images(text: string, base: string): string
+	text = string.gsub(text, "!%[[^%]]*%]%(<[^>\n]*>", function(image: string): string
+		local lead, src = string.match(image, "^(.-%(<)(.*)>$")
+		return if lead ~= nil and src ~= nil then lead .. image_source(src, base) .. ">" else image
+	end)
+	text = string.gsub(text, "!%[[^%]]*%]%([^%s%)<][^%s%)]*", function(image: string): string
+		local lead, src = string.match(image, "^(.-%]%()(.*)$")
+		if lead == nil or src == nil then
+			return image
+		end
+		local full = image_source(src, base)
+		return if full ~= src and string.find(full, "%s") ~= nil then lead .. "<" .. full .. ">" else lead .. full
+	end)
+	return (string.gsub(text, "<[Ii][Mm][Gg]%s[^>]*>", function(tag: string): string
+		return image_tag(tag, base)
+	end))
+end
+
+-- One line outside a fence with its code spans (a backtick run up to the
+-- next run of the same length) kept as written.
+local function line_images(line: string, base: string): string
+	local out: { string } = {}
+	local at = 1
+	while true do
+		local s, e = string.find(line, "`+", at)
+		if s == nil or e == nil then
+			break
+		end
+		local close: number? = nil
+		local from = e + 1
+		while true do
+			local a, b = string.find(line, "`+", from)
+			if a == nil or b == nil then
+				break
+			end
+			if b - a == e - s then
+				close = b
+				break
+			end
+			from = b + 1
+		end
+		if close == nil then
+			table.insert(out, prose_images(string.sub(line, at, e), base))
+			at = e + 1
+		else
+			table.insert(out, prose_images(string.sub(line, at, s - 1), base))
+			table.insert(out, string.sub(line, s, close))
+			at = close + 1
+		end
+	end
+	table.insert(out, prose_images(string.sub(line, at), base))
+	return table.concat(out)
+end
+
+-- `text` with its relative image sources made full paths under `cwd` (a
+-- `Code.folder`), so the card draws the pictures the agent's own pane does.
+-- Fences and code spans stay as written. Text with no image is returned as is.
+function Code.images(text: string, cwd: string?): string
+	if not Code.folder(cwd) or (string.find(text, "![", 1, true) == nil and string.find(text, "<[Ii][Mm][Gg]%s") == nil) then
+		return text
+	end
+	local dir = cwd :: string
+	local base = if string.sub(dir, -1) == "/" then dir else dir .. "/"
+	local fenced = false
+	return (string.gsub(text, "[^\n]+", function(line: string): string
+		if string.find(line, "^%s*```") ~= nil or string.find(line, "^%s*~~~") ~= nil then
+			fenced = not fenced
+			return line
+		end
+		return if fenced then line else line_images(line, base)
+	end))
 end
 
 -- The shells a run types into, by the pane's program (Tern's

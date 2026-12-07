@@ -94,10 +94,11 @@ function U.clipped(text: string, limit: number): boolean
 end
 
 -- Keep the text in one Markdown node so references, lists and fences share
--- one parser. Never let Run fall back to the roster pane's folder.
+-- one parser. Never let Run fall back to the roster pane's folder. Relative
+-- image sources resolve under `cwd` even in a cut text (Code.images).
 function U.md(text: string, key: string?, cwd: string?, cut: boolean?): any
 	local folder = if not cut and Code.folder(cwd) then cwd else nil
-	return U.div("ar-md", { U.builders().md(text, {
+	return U.div("ar-md", { U.builders().md(Code.images(text, cwd), {
 		cwd = folder,
 		run = if folder == nil then false else nil,
 		icons = true,

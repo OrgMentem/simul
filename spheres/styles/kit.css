@@ -93,14 +93,20 @@
 .ar-app.is-kit > .ar-row { margin-top: 0; }
 .ar-app.is-kit.has-new-form > .ar-body { overflow: hidden; }
 
+.sf-layer:has([data-role='kit-sheet']) { z-index: 50; }
 [data-role='kit-sheet'] .sf-ov-dim { background: rgb(from var(--page) r g b / 55%); backdrop-filter: blur(3px); }
 [data-role='kit-sheet'] .sf-ov-card { background: var(--modal-bg); }
-[data-role='kit-sheet'] .sf-ov-body { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 14px; }
+[data-role='kit-sheet'] .sf-ov-body {
+	display: flex; flex: 1 1 auto; flex-direction: column; align-items: stretch;
+	min-height: 0; overflow-y: auto; gap: 10px; padding: 10px 14px;
+}
+[data-role='kit-sheet'] .sf-ov-foot { flex: none; min-width: 0; }
+.sf-overlay[data-role='kit-sheet'].side-bottom > .sf-ov-card { max-height: calc(100% - 12px); }
 [data-role='kit-sheet'] .kit-note { display: flex; flex: none; flex-direction: column; gap: 2px; }
 .ar-app.is-kit > .ar-body { mask-image: none !important; overflow: visible; flex: 1 1 0; }
 .ar-app.sph-standalone { flex: 1 1 0; overflow: hidden; }
 [data-role='kit-sheet'] .kit-note-text { color: var(--t2); white-space: normal; overflow-wrap: anywhere; }
-[data-role='kit-sheet'] .kit-sheet-foot { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px; }
+[data-role='kit-sheet'] .kit-sheet-foot { display: flex; flex-wrap: wrap; min-width: 0; gap: 6px; }
 .sf-ov-card .kit-btn { align-self: flex-start; border-radius: 999px; padding: 0 12px; background: var(--chip-bg); }
 .sf-ov-card .kit-btn:hover { background: var(--sf-shade); }
 .sf-ov-card .kit-other, .kit-root .kit-other { min-height: 24px; }
@@ -119,6 +125,8 @@
 /* end pane copy */
 
 @media (max-width: 640px) {
+	/* Keep the action bar above the page controls, even when the actions wrap. */
+	.sf-overlay.ph[data-role='kit-sheet'].side-bottom > .sf-ov-card { margin-bottom: 62px; max-height: calc(100% - 74px); }
 	.kit-headings { display: none; }
 	.kit-grid { padding: 0 4px 12px 10px; }
 	.kit-item-name { flex: 1 1 0; min-width: 0; }
@@ -143,6 +151,7 @@
 	.ar-app.is-kit .ar-row:has(.kit-find.is-open) > :not(.kit-find) { display: none; }
 }
 @media (max-height: 500px) {
+	.sf-overlay[data-role='kit-sheet'].side-bottom > .sf-ov-card { flex: 0 1 85%; }
 	.kit-headings { display: none; }
 	.kit-grid { padding: 0 4px 12px 10px; }
 	.kit-item-name { flex: 1 1 0; min-width: 0; }

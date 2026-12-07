@@ -1,5 +1,20 @@
 # Simul and Spheres changelog
 
+## Changes in 0.357.1
+
+- Kit looks like the approved design: dense grid, short labels, the same foot
+  row in Simul and Spheres.
+
+## Changes in 0.357.0
+
+- **Start an agent in a sphere's own folder.** The new-agent form now lists
+  each sphere's projects folder as a project card. The form ranks it like any
+  other project: by the sessions you start there. A Focus hides it with its
+  sphere, and a search finds it.
+- **A typed folder over your projects is offered too.** When you type a full
+  path, such as a folder that holds projects, the form now also shows that
+  folder after the matching projects. Type `~` to start in your home folder.
+
 ## Changes in 0.356.1
 
 - **A subagent's report no longer replaces your prompt in the card.** When

@@ -1,6 +1,6 @@
 --!strict
 -- Shell commands for project runs, Markdown reference definitions for prompt
--- sizing and image sources for the agent's folder.
+-- sizing and link and image paths for the agent's folder.
 
 local C = require("./contracts")
 
@@ -52,11 +52,13 @@ function Code.folder(cwd: string?): boolean
 	return cwd ~= nil and string.sub(cwd, 1, 1) == "/" and string.find(cwd, "[%c\\]") == nil
 end
 
--- An image source made a full path under `cwd` when it is relative: Tern
--- reads an `md` node's image beside the pane that draws it (Simul's, not the
--- agent's), so `![a](docs/x.png)` from an agent showed only its chip.
--- A full path, `~`, a `#` anchor or any scheme (`https:`, `data:`) stays.
-local function image_source(src: string, base: string): string
+-- A link or image destination made a full path under `cwd` when it is
+-- relative: Tern resolves an `md` node's relative image sources and link
+-- paths beside the pane that draws it (Simul's, not the agent's), so an
+-- agent's `![a](docs/x.png)` showed only its chip and `[b](docs/b.md)`
+-- opened beside Simul. A full path, `~`, a `#` anchor or any scheme
+-- (`https:`, `data:`, `mailto:`) stays.
+local function full_path(src: string, base: string): string
 	if src == "" or string.find(src, "^[/~#]") ~= nil or string.find(src, "^%a[%w+.%-]*:") ~= nil then
 		return src
 	end
@@ -71,30 +73,27 @@ local function image_tag(tag: string, base: string): string
 	for _, q in { '"', "'" } do
 		local head, src, tail = string.match(tag, "^(.-%s[Ss][Rr][Cc]%s*=%s*" .. q .. ")([^" .. q .. "]*)(" .. q .. ".*)$")
 		if head ~= nil and src ~= nil and tail ~= nil then
-			return head .. image_source(src, base) .. tail
+			return head .. full_path(src, base) .. tail
 		end
 	end
 	local head, src, tail = string.match(tag, "^(.-%s[Ss][Rr][Cc]%s*=%s*)([^%s\"'>]+)(.*)$")
 	if head == nil or src == nil or tail == nil then
 		return tag
 	end
-	return head .. '"' .. image_source(src, base) .. '"' .. tail
+	return head .. '"' .. full_path(src, base) .. '"' .. tail
 end
 
--- The images in prose (no code span): `![alt](src)`, `![alt](<src>)` and
--- `<img src=…>`. A full path with a space takes the `<…>` form.
-local function prose_images(text: string, base: string): string
-	text = string.gsub(text, "!%[[^%]]*%]%(<[^>\n]*>", function(image: string): string
-		local lead, src = string.match(image, "^(.-%(<)(.*)>$")
-		return if lead ~= nil and src ~= nil then lead .. image_source(src, base) .. ">" else image
+-- The destinations in prose (no code span): every `](dest)` and `](<dest>)`
+-- of a link or an image, and `<img src=…>`. A full path with a space takes
+-- the `<…>` form.
+local function prose_paths(text: string, base: string): string
+	text = string.gsub(text, "%]%(<[^>\n]*>", function(dest: string): string
+		return "](<" .. full_path(string.sub(dest, 4, -2), base) .. ">"
 	end)
-	text = string.gsub(text, "!%[[^%]]*%]%([^%s%)<][^%s%)]*", function(image: string): string
-		local lead, src = string.match(image, "^(.-%]%()(.*)$")
-		if lead == nil or src == nil then
-			return image
-		end
-		local full = image_source(src, base)
-		return if full ~= src and string.find(full, "%s") ~= nil then lead .. "<" .. full .. ">" else lead .. full
+	text = string.gsub(text, "%]%([^%s%)<][^%s%)]*", function(dest: string): string
+		local src = string.sub(dest, 3)
+		local full = full_path(src, base)
+		return if full ~= src and string.find(full, "%s") ~= nil then "](<" .. full .. ">" else "](" .. full
 	end)
 	return (string.gsub(text, "<[Ii][Mm][Gg]%s[^>]*>", function(tag: string): string
 		return image_tag(tag, base)
@@ -103,7 +102,7 @@ end
 
 -- One line outside a fence with its code spans (a backtick run up to the
 -- next run of the same length) kept as written.
-local function line_images(line: string, base: string): string
+local function line_paths(line: string, base: string): string
 	local out: { string } = {}
 	local at = 1
 	while true do
@@ -125,23 +124,27 @@ local function line_images(line: string, base: string): string
 			from = b + 1
 		end
 		if close == nil then
-			table.insert(out, prose_images(string.sub(line, at, e), base))
+			table.insert(out, prose_paths(string.sub(line, at, e), base))
 			at = e + 1
 		else
-			table.insert(out, prose_images(string.sub(line, at, s - 1), base))
+			table.insert(out, prose_paths(string.sub(line, at, s - 1), base))
 			table.insert(out, string.sub(line, s, close))
 			at = close + 1
 		end
 	end
-	table.insert(out, prose_images(string.sub(line, at), base))
+	table.insert(out, prose_paths(string.sub(line, at), base))
 	return table.concat(out)
 end
 
--- `text` with its relative image sources made full paths under `cwd` (a
--- `Code.folder`), so the card draws the pictures the agent's own pane does.
--- Fences and code spans stay as written. Text with no image is returned as is.
-function Code.images(text: string, cwd: string?): string
-	if not Code.folder(cwd) or (string.find(text, "![", 1, true) == nil and string.find(text, "<[Ii][Mm][Gg]%s") == nil) then
+-- `text` with its relative link and image destinations made full paths under
+-- `cwd` (a `Code.folder`), so the card draws the pictures and opens the
+-- files the agent's own pane does. Reference definitions (`[a]: docs/a.md`)
+-- count; fences and code spans stay as written. A path shown as text
+-- (`` `lib/a.luau:3` ``) keeps Tern's pane folder: rewriting it would change
+-- what the card shows. Text with no destination is returned as is.
+function Code.paths(text: string, cwd: string?): string
+	if not Code.folder(cwd) or (string.find(text, "](", 1, true) == nil and string.find(text, "]:", 1, true) == nil
+		and string.find(text, "<[Ii][Mm][Gg]%s") == nil) then
 		return text
 	end
 	local dir = cwd :: string
@@ -152,7 +155,16 @@ function Code.images(text: string, cwd: string?): string
 			fenced = not fenced
 			return line
 		end
-		return if fenced then line else line_images(line, base)
+		if fenced then
+			return line
+		end
+		-- A definition only when nothing but a quoted title follows: `[Note]: see
+		-- docs` is prose, which the card shows as written.
+		local head, dest, tail = string.match(line, "^( ? ? ?%[[^%]%^][^%]]*%]:%s*)([^%s<]+)(.*)$")
+		if head ~= nil and dest ~= nil and tail ~= nil and (string.find(tail, "^%s*$") ~= nil or string.find(tail, "^%s+[\"'(]") ~= nil) then
+			return head .. full_path(dest, base) .. tail
+		end
+		return line_paths(line, base)
 	end))
 end
 

@@ -1,0 +1,246 @@
+import { expect, test } from "bun:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { readActivePolicy } from "../src/kit/deny-policy.ts";
+import { rpcSession } from "../src/rpc.ts";
+import { fixture, json, read, write } from "./kit-engine-fixture.ts";
+
+type Fixture = ReturnType<typeof fixture>;
+const extension = path.resolve(import.meta.dir, "../extension/simul-spheres.ts");
+const omp = Bun.which("omp");
+const previous = process.env.SIMUL_KIT_PREVIOUS_EXTENSION;
+const bin = path.resolve(import.meta.dir, "../../bin/simul");
+const rule = (dir: string, name: string) => write(path.join(dir, "rules", `${name}.md`), `---\nname: not-the-stem\nalwaysApply: true\n---\n${name} at ${dir}\n`);
+function link(agent: string, source = extension) {
+	const dir = path.join(agent, "extensions");
+	fs.mkdirSync(dir, { recursive: true });
+	const file = path.join(dir, "simul-spheres.ts");
+	fs.symlinkSync(source, file);
+	return file;
+}
+function readPolicy(f: Fixture) { return JSON.parse(read(f.policy)); }
+function scan(f: Fixture) { return readActivePolicy(f.policy, f.root, () => f.env.PI_CODING_AGENT_DIR, true); }
+
+function setup(f: Fixture) {
+	const a = rule(f.a, "same"), b = rule(f.b, "same");
+	const extra = rule(f.a, "untouched");
+	const installed = link(f.env.PI_CODING_AGENT_DIR);
+	return { a, b, extra, installed };
+}
+
+function newList(a: string) { return { op: "new-list", path: a, list: "One", spheres: ["a"] }; }
+
+test("a cell denies by stem; other-list and lift report the remaining deny", () => {
+	const f = fixture();
+	try {
+		const { a, b } = setup(f);
+		const raw = readPolicy(f);
+		raw.spheres[0].also_use = ["b"];
+		raw.lists.Shared = { items: [] };
+		raw.spheres[0].deny = ["Shared"];
+		raw.spheres[1].deny = ["Shared"];
+		json(f.policy, raw);
+		const p = f.plan({ op: "deny", path: a, spheres: ["a"] });
+		expect(p).toMatchObject({ reach: { list: "Off in a", item: "rule:same", copies: [a, b],
+			spheres: [{ sphere: "a", before: { open: true }, after: { open: false, list: "Off in a" } }] } });
+		expect(p.after.projects).toEqual(expect.arrayContaining([expect.objectContaining({ path: f.aProject,
+			cells: expect.arrayContaining([a, b].map(file => expect.objectContaining({ path: file, open: false, list: "Off in a" }))) })]));
+		f.apply(p);
+		expect(readPolicy(f).lists["Off in a"].items).toEqual([]);
+		expect(readPolicy(f).editors.simul.rule_items).toEqual({ "Off in a": ["rule:same"] });
+		const other = f.plan({ op: "other-list", path: a, list: "Shared" });
+		expect(other).toMatchObject({ reach: { spheres: [{ sphere: "a", after: { open: false } }, { sphere: "b", after: { open: false } }] } });
+		f.apply(other);
+		const lift = f.plan({ op: "lift", path: a, spheres: ["a"] });
+		expect(lift.warnings).toContain("a: another list still denies rule:same (Shared)");
+		f.apply(lift);
+		const concurrent = readPolicy(f);
+		concurrent.spheres[0].settings = { untouched: 1 };
+		concurrent.lists.Unrelated = { items: ["rule:untouched"] };
+		json(f.policy, concurrent);
+		f.undo(lift);
+		expect(readPolicy(f).spheres[0].settings).toEqual({ untouched: 1 });
+		expect(readPolicy(f).lists.Unrelated).toEqual({ items: ["rule:untouched"] });
+		expect(readPolicy(f).editors.simul.rule_items["Off in a"]).toEqual(["rule:same"]);
+		f.apply(f.plan({ op: "other-list", path: a, list: "Shared", action: "remove" }));
+		expect(readPolicy(f).editors.simul.rule_items.Shared).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("a clone, a named profile downgrade, and recovery all keep the compatible root", () => {
+	const f = fixture(), clone = fixture();
+	try {
+		const { a } = setup(f);
+		const p = f.plan(newList(a));
+		const named = f.rel(".omp/profiles/old/agent");
+		const stale = write(f.rel("old/simul-spheres.ts"), "export default () => {};\n");
+		const old = link(named, previous ?? stale);
+		const baseline = read(f.policy);
+		f.refuse(["apply", p.id, "--yes"], /old.*Update the extension/);
+		expect(read(f.policy)).toBe(baseline);
+		fs.unlinkSync(old);
+		const next = link(named);
+		expect(f.cli(["apply", p.id, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		f.ok(["recover", p.id, "finish", "--yes"]);
+		write(clone.policy, read(f.policy));
+		const fallback = scan(clone);
+		expect(fallback.policy).toMatchObject({ lists: { One: { items: [] } } });
+		expect(fallback.warnings.join(" ")).toContain("keeps the compatible policy");
+		link(clone.env.PI_CODING_AGENT_DIR);
+		expect(scan(clone).policy).toMatchObject({ lists: { One: { items: ["rule:same"] } } });
+		fs.unlinkSync(next);
+		link(named, previous ?? stale);
+		expect(scan(f).policy).toMatchObject({ lists: { One: { items: [] } } });
+		const report = kit(f, "rule-support");
+		expect(report.exitCode).toBe(1);
+		expect(JSON.parse(report.stdout.toString())).toMatchObject({ supported: false,
+			profiles: expect.arrayContaining([expect.objectContaining({ profile: "old", supported: false })]) });
+	} finally { clone.close(); f.close(); }
+});
+
+test("Sync rebases the rule list on hand edits and reports an orphan", () => {
+	const f = fixture();
+	try {
+		const { a } = setup(f);
+		f.apply(f.plan(newList(a)));
+		const synced = readPolicy(f);
+		synced.lists.One.items.push("skill:keep-closed");
+		synced.spheres[0].settings = { disabledExtensions: ["rule:keep-disabled"] };
+		json(f.policy, synced);
+		expect(scan(f).policy).toMatchObject({ lists: { One: { items: ["skill:keep-closed", "rule:same"] } },
+			spheres: [{ settings: { disabledExtensions: ["rule:keep-disabled"] } }, {}] });
+		delete synced.lists.One;
+		delete synced.spheres[0].deny;
+		json(f.policy, synced);
+		const result = scan(f);
+		expect(result.policy).toMatchObject({ lists: {} });
+		expect(result.warnings).toContain("Kit ignores the rule overlay for missing list One");
+	} finally { f.close(); }
+});
+
+test("Undo of a new list preserves a concurrent sibling container edit", () => {
+	const f = fixture();
+	try {
+		const { a } = setup(f);
+		const raw = readPolicy(f);
+		delete raw.lists;
+		json(f.policy, raw);
+		const p = f.plan(newList(a));
+		raw.lists = { Unrelated: { items: ["skill:untouched"] } };
+		raw.editors = { simul: { mode: "list" }, other: { data: "keep" } };
+		json(f.policy, raw);
+		f.ok(["apply", p.id, "--yes"]);
+		f.undo(p);
+		expect(readPolicy(f)).toEqual(raw);
+	} finally { f.close(); }
+});
+
+test("an enrolled Git policy link uses only its exact source", () => {
+	const f = fixture();
+	try {
+		const { a } = setup(f);
+		const source = json(f.rel("dotfiles/spheres.json"), { ...readPolicy(f), owner: "hand" });
+		if (!Bun.spawnSync(["git", "init", "-q", path.dirname(source)], { env: f.env }).success) throw new Error("Cannot make the fixture repository");
+		fs.unlinkSync(f.policy);
+		fs.symlinkSync(source, f.policy);
+		f.refuse(["plan", "-"], /exact owner enrollment/, newList(a));
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "git", target: f.policy, source, exact: true });
+		const p = f.plan(newList(a));
+		f.apply(p);
+		expect(JSON.parse(read(source)).editors.simul.rule_items.One).toEqual(["rule:same"]);
+		expect(fs.readlinkSync(f.policy)).toBe(source);
+		const other = json(f.rel("dotfiles/other.json"), JSON.parse(read(source)));
+		fs.unlinkSync(f.policy);
+		fs.symlinkSync(other, f.policy);
+		f.refuse(["undo", p.id, "--yes"], /enrolled Git policy link changed/);
+		expect(JSON.parse(read(other)).editors.simul.rule_items.One).toEqual(["rule:same"]);
+		fs.unlinkSync(f.policy);
+		fs.symlinkSync(source, f.policy);
+		f.undo(p);
+		expect(JSON.parse(read(source)).editors).toBeUndefined();
+	} finally { f.close(); }
+});
+
+const kit = (f: Fixture, ...args: string[]) => Bun.spawnSync([process.execPath, bin, "kit", ...args], { env: f.env });
+
+async function boot(f: Fixture, cwd: string, label: string) {
+	const output = f.rel(`${label}.json`);
+	const input = write(f.rel("observe.ts"), `
+import { writeFileSync } from "node:fs";
+import { getActiveRules } from "@oh-my-pi/pi-coding-agent/capability/rule";
+import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
+export default function (pi) {
+  pi.registerMessageRenderer("fixture", () => undefined);
+  pi.on("session_start", () => writeFileSync(process.env.KIT_RULE_OUT, JSON.stringify({
+    rules: getActiveRules().map(r => r.name), disabled: lookup("disabledExtensions").get(pi.pi.settings)
+  })));
+}`);
+	const r = await rpcSession({ omp: omp!, cwd, env: {
+		HOME: f.root, PATH: process.env.PATH ?? "/usr/bin:/bin", TMPDIR: f.root, PI_CONFIG_DIR: ".omp", PI_CODING_AGENT_DIR: f.env.PI_CODING_AGENT_DIR,
+		XDG_CONFIG_HOME: f.env.XDG_CONFIG_HOME, XDG_STATE_HOME: f.env.XDG_STATE_HOME, XDG_DATA_HOME: f.env.XDG_DATA_HOME, XDG_CACHE_HOME: f.rel("cache"), KIT_RULE_OUT: output,
+	}, args: ["--offline", "--no-ui", "--no-lsp", "--no-prewalk", "--no-session", "--model", "fixture/fixture-model", "--extension", input],
+	commands: [{ id: "state", type: "get_state" }], until: () => fs.existsSync(output), timeoutMs: 4000, settleMs: 0 });
+	if (!fs.existsSync(output)) throw new Error(`Scratch omp did not finish: ${r.stderr}`);
+	return JSON.parse(read(output)) as { rules: string[]; disabled: string[] };
+}
+
+function configure(f: Fixture) {
+	write(path.join(f.env.PI_CODING_AGENT_DIR, "config.yml"), 'memory:\n  backend: "off"\nautolearn:\n  enabled: false\nmcp:\n  shared: false\ndisabledExtensions: ["rule:base-off"]\n');
+	write(path.join(f.env.PI_CODING_AGENT_DIR, "models.yml"), "providers:\n  fixture:\n    baseUrl: http://127.0.0.1:9/v1\n    api: openai-completions\n    auth: none\n    models:\n      - id: fixture-model\n");
+	rule(f.env.PI_CODING_AGENT_DIR, "base-off");
+}
+
+test.if(Boolean(omp))("scratch omp applies direct rule lists, restrictions and overlap without replacing configured disables", async () => {
+	const f = fixture();
+	try {
+		setup(f);
+		configure(f);
+		const overlap = f.rel("ap", "overlap"), raw = readPolicy(f);
+		fs.mkdirSync(overlap);
+		raw.spheres[0].allow = ["Restricted"];
+		raw.spheres[0].also_use = ["b"];
+		raw.spheres[1].auto_adds = [{ kind: "folder", value: overlap }];
+		raw.spheres[1].deny = ["Closed"];
+		raw.lists = { Restricted: { restricted: true, items: ["rule:untouched"] }, Closed: { items: ["rule:same"] } };
+		json(f.policy, raw);
+		const normal = await boot(f, f.aProject, "a");
+		expect(normal.rules).toContain("same");
+		expect(normal.rules).toContain("untouched");
+		expect(normal.rules).not.toContain("base-off");
+		const denied = await boot(f, overlap, "overlap");
+		expect(denied.rules).not.toContain("same");
+		expect(denied.disabled).toEqual(expect.arrayContaining(["rule:same", "rule:base-off"]));
+		const restricted = await boot(f, f.bProject, "b");
+		expect(restricted.disabled).toEqual(expect.arrayContaining(["rule:same", "rule:untouched", "rule:base-off"]));
+	} finally { f.close(); }
+}, 12_000);
+
+test.if(Boolean(omp && previous))("the previous extension loads the compatible policy after an actual package rollback", async () => {
+	const f = fixture();
+	try {
+		const { a, installed } = setup(f);
+		configure(f);
+		const raw = readPolicy(f);
+		raw.spheres[0].settings = { disabledExtensions: ["rule:untouched"] };
+		json(f.policy, raw);
+		const p = f.plan(newList(a));
+		f.apply(p);
+		const before = await boot(f, f.aProject, "new-package");
+		expect(before.rules).not.toContain("same");
+		expect(before.rules).not.toContain("untouched");
+		fs.unlinkSync(installed);
+		link(f.env.PI_CODING_AGENT_DIR, previous);
+		const after = await boot(f, f.aProject, "previous-package");
+		expect(after.rules).toContain("same");
+		expect(after.rules).not.toContain("untouched");
+		expect(after.disabled).toEqual(expect.arrayContaining(["rule:untouched", "rule:base-off"]));
+		expect(JSON.parse(kit(f, "rule-support").stdout.toString())).toMatchObject({ supported: false,
+			policyWarnings: expect.arrayContaining(["Rule lists are not active. This host keeps the compatible policy."]) });
+		fs.unlinkSync(installed);
+		link(f.env.PI_CODING_AGENT_DIR);
+		f.undo(p);
+		const undone = await boot(f, f.aProject, "undo");
+		expect(undone.rules).toContain("same");
+		expect(undone.rules).not.toContain("untouched");
+	} finally { f.close(); }
+}, 12_000);

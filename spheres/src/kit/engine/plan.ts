@@ -3,12 +3,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { canonicalPath } from "../../anchors";
-import { parseSpheresFile, NAME_RE, splitItem, listName, isMap, type SpheresFile, type Raw } from "../../spheres-file";
+import { parseSpheresFile, NAME_RE, splitItem, sphereFolders, type SpheresFile, type Raw } from "../../spheres-file";
 import { itemDecision } from "../../plan";
 import { authorize, type LocalState, type Owner } from "../owners/index";
+import { CopyListEdit, draftPolicy, listEdits, listReach, membership, requireRuleSupport, type DenyRequest, type ListReach } from "../deny";
+import { ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } from "../deny-policy";
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
-import { absolute, evidence, exists, hash, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
+import { absolute, evidence, exists, hash, KitRefusal, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
 import { policyFootprint, StepBuilder, type Access, type Plan, type PolicyGuard, type Step } from "./steps";
 
@@ -16,10 +18,11 @@ export interface Item { kind: "skill" | "command" | "agent" | "rule" | "mcp" | "
 export interface Scan { home: string; agentDir: string; policy: SpheresFile; bundles: Bundle[]; items: Item[] }
 export interface ScanOptions { policy?: SpheresFile; items?: Item[]; chezmoi?: false }
 export type ProjectKit<T extends Scan> = (scan: T, project: string, plannedDirs?: ReadonlySet<string>) => {
-	plan: { allow: readonly string[]; deny: readonly string[]; bundles: readonly string[] };
+	plan: { allow: readonly string[]; deny: readonly string[]; bundles: readonly string[]; spheres?: string[] };
+	disabledExtensions?: unknown;
 	items: Item[];
 };
-export interface Request extends Raw { op: string; path?: string; name?: string; kind?: string; destination?: string; fields?: Raw; spheres?: string[]; list?: string; projects?: string[] }
+export interface Request extends Raw, DenyRequest { path?: string; name?: string; kind?: string; destination?: string; fields?: Raw; projects?: string[] }
 const absent: Value = { present: false };
 const allowedMoves = ["skill", "agent", "rule", "command", "mcp"];
 
@@ -75,21 +78,23 @@ export function summarize<T extends Scan>(scan: T, projects: string[], project: 
 		else row.tokens += item.tokens;
 	}
 	return { bundles: Object.fromEntries(count), projects: projects.map(dir => {
-		const { plan, items } = project(scan, dir, plannedDirs);
+		const { plan, items, disabledExtensions } = project(scan, dir, plannedDirs);
 		const cells = items.map(({ path, name, kind, tokens, disabled }) => {
 			const key = splitItem(`${kind}:${name}`);
 			const decision = key && itemDecision(scan.policy, plan.allow, plan.deny, { kind: key[0], id: name });
-			return { path, name, kind, tokens: tokens ?? null, open: !disabled && (decision?.open ?? true),
-				reason: disabled ? "disabled in file" : decision?.reason ?? "unlisted", list: disabled ? null : decision?.list ?? null };
+			const setting = kind === "extension" ? `extension-module:${name}` : `${kind}:${name}`;
+			const disabledBySetting = decision?.open !== false && Array.isArray(disabledExtensions) && disabledExtensions.includes(setting);
+			return { path, name, kind, tokens: tokens ?? null, open: !disabled && !disabledBySetting && (decision?.open ?? true),
+				reason: disabled ? "disabled in file" : disabledBySetting ? "disabled in settings" : decision?.reason ?? "unlisted", list: disabled ? null : decision?.list ?? null };
 		}).sort((a, b) => a.path.localeCompare(b.path) || a.name.localeCompare(b.name));
-		return { path: dir, bundles: plan.bundles.map(bundle => spellings.get(bundle) ?? bundle), cells, count: cells.filter(cell => cell.open).length,
+		return { path: dir, spheres: plan.spheres ?? [], bundles: plan.bundles.map(bundle => spellings.get(bundle) ?? bundle), cells, count: cells.filter(cell => cell.open).length,
 			tokens: cells.reduce((n, cell) => n + (cell.open ? cell.tokens ?? 0 : 0), 0) };
 	}) };
 }
 function targets(policy: SpheresFile, approved?: string[]) {
 	const result = new Set(approved?.map(absolute));
 	if (policy.present) {
-		for (const sphere of policy.spheres) if (sphere.projects_folder) result.add(sphere.projects_folder);
+		for (const sphere of policy.spheres) for (const dir of sphereFolders(sphere)) result.add(dir);
 		for (const dir of Object.keys(policy.placements)) result.add(dir);
 	}
 	return [...result].sort();
@@ -100,6 +105,7 @@ class Planner {
 	readonly access: Access[] = [];
 	readonly warnings = new Set<string>();
 	readonly preview: Item[];
+	reach?: ListReach;
 	policy: SpheresFile;
 	constructor(readonly ctx: LocalState, readonly scan: Scan) { this.preview = scan.items.slice(); this.policy = scan.policy; }
 	owner(file: string, use: Access["use"] = "item") {
@@ -213,15 +219,19 @@ class Planner {
 		this.patch(to, dest, "mcp", [{ keys, before: there, after: before }], !dstPresent);
 		this.patch(item.path, src, "mcp", [{ keys, before, after: absent }]);
 	}
-	policyEdit(edits: Edit[], kind: PolicyGuard["kind"], key: string) {
+	policyEdit(edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">) {
 		if (!edits.length) refuse("The policy already has this value");
 		const owner = this.owner(this.ctx.policy, "policy"), doc = document(readText(owner.physical), "policy");
-		const before = policyFootprint(doc.data, kind, key);
-		patch(doc.data, edits, this.ctx.policy);
+		const before = policyFootprint(doc.data, guard);
+		if (patch(doc.data, edits, this.ctx.policy) !== "before") refuse("The policy already has this value");
 		const candidate = parseSpheresFile(doc.render(), this.scan.home);
 		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
-		this.policy = candidate;
-		this.patch(this.ctx.policy, owner, "policy", edits, false, { kind, key, before, after: policyFootprint(candidate.raw, kind, key) });
+		if (guard.kind === "list") {
+			const issue = ruleOverlayProblem(candidate, guard.key);
+			if (issue) refuse(issue);
+		}
+		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
+		this.patch(this.ctx.policy, owner, "policy", edits, false, { ...guard, before, after: policyFootprint(candidate.raw, guard) });
 	}
 }
 
@@ -236,54 +246,36 @@ function trash(item: Item) {
 	return { target, info, text: `[Trash Info]\nPath=${encodeURIComponent(itemRoot(item)).replaceAll("%2F", "/")}\nDeletionDate=${local}\n` };
 }
 
-function membership(raw: Raw, keys: Key[], name: string, adding: boolean): Edit | null {
-	const current = get(raw, keys);
-	if (current.present && !Array.isArray(current.value)) refuse("The selected field is not a list");
-	const position = Array.isArray(current.value) ? current.value.indexOf(name) : -1;
-	const present = position >= 0;
-	return present === adding ? null : { keys, member: name, before: value(present), after: value(adding),
-		position: present ? position : undefined, omitEmpty: !current.present };
-}
-
-function listEdits(p: Planner, req: Request, item: Item) {
-	const live = p.scan.policy;
-	if (!live.present || !req.list || !listName(req.list)) refuse("Select a list in the configured policy");
-	const label = `${item.kind}:${item.name}`;
-	if (item.kind === "rule") refuse("Rule deny writes require a profile support check", "Update the extension");
-	if (!splitItem(label) || item.name.includes("*")) refuse(`Kit cannot write a deny for ${label}`);
-	const raw = document(JSON.stringify(live.raw), "policy").data;
-	const edits: Edit[] = [];
-	const edit = (keys: Key[], after: Value) => {
-		const before = get(raw, keys);
-		if (!compare(before, after)) edits.push({ keys, before, after });
-	};
-	const selected = req.spheres ?? [], existing = live.lists[req.list], adding = req.op !== "lift";
-	if (req.op === "new-list") {
-		if (existing) refuse(`The list already exists: ${req.list}`);
-		if (Object.hasOwn(raw, "lists")) edit(["lists", req.list], value({ items: [label] }));
-		else edit(["lists"], value({ [req.list]: { items: [label] } }));
-	} else {
-		if (!existing) refuse(`No such list: ${req.list}`);
-		const edit = membership(raw, ["lists", req.list, "items"], label, adding);
-		if (edit) edits.push(edit);
+function planList(p: Planner, req: Request, item: Item) {
+	if (item.kind === "rule") requireRuleSupport(p.scan.home, p.scan.agentDir);
+	const copies = p.scan.items.filter(other => other.kind === item.kind && other.name === item.name).map(other => other.path).sort();
+	let owner: Owner;
+	try {
+		owner = p.owner(p.ctx.policy, "policy");
+	} catch (error) {
+		if (!(error instanceof KitRefusal) || !error.actions.includes("Enroll source, target and adapter") ||
+			!p.scan.policy.present || p.scan.policy.owner !== "hand") throw error;
+		const doc = document(readText(real(p.ctx.policy)), "policy");
+		const draft = listEdits(doc.data, p.scan.policy, req, item);
+		if (!draft.edits.length) refuse("The policy already has this value");
+		patch(doc.data, draft.edits, p.ctx.policy);
+		const candidate = parseSpheresFile(doc.render(), p.scan.home);
+		if (!candidate.present || candidate.problems.length) refuse(`The policy candidate is invalid: ${JSON.stringify(candidate.problems)}`);
+		const issue = ruleOverlayProblem(candidate, draft.list);
+		if (issue) refuse(issue);
+		throw new CopyListEdit(error, { target: p.ctx.policy, edits: draft.edits, reach: listReach(p.scan.policy, draftPolicy(candidate, p.scan.home), draft, copies) });
 	}
-	for (const name of selected) {
-		const sphere = live.spheres.find(s => s.name === name);
-		if (!sphere) refuse(`No such sphere: ${name}`);
-		if (adding) {
-			const edit = membership(raw, ["spheres", { sphere: name }, "deny"], req.list, true);
-			if (edit) edits.push(edit);
-		}
-	}
-	p.policyEdit(edits, "list", req.list);
-	const affected = live.spheres.filter(sphere => existing?.restricted || selected.includes(sphere.name) || sphere.deny.includes(req.list!));
-	const siblings = p.scan.items.filter(other => other.kind === item.kind && other.name === item.name);
-	for (const sphere of affected) {
-		const next = p.policy.present && p.policy.spheres.find(row => row.name === sphere.name);
-		if (!next) continue;
-		const decision = itemDecision(p.policy, next.allow, next.deny, { kind: splitItem(label)![0], id: item.name });
-		p.warnings.add(`${sphere.name}: ${adding ? (decision.open ? "still allows" : "denies") : "lifts"} ${label} at ${siblings.map(other => other.path).join(", ")}`);
-		if (!adding && !decision.open) p.warnings.add(`${sphere.name}: another list still denies ${label}`);
+	const source = document(readText(owner.physical), "policy");
+	const baseline = parseSpheresFile(source.render(), p.scan.home);
+	const policy = draftPolicy(baseline, p.scan.home);
+	const draft = listEdits(source.data, policy, req, item);
+	p.policyEdit(draft.edits, { kind: "list", key: draft.list, item: { kind: draft.kind, id: draft.id }, touchesReferences: draft.touchesReferences });
+	p.reach = listReach(p.scan.policy, p.policy, draft, copies);
+	p.warnings.add(`List ${draft.list} matches ${p.reach.item} at ${copies.join(", ")}`);
+	for (const { sphere, before, after } of p.reach.spheres) {
+		const name = sphere ?? "Outside spheres";
+		if (!draft.adding && !after.open) p.warnings.add(`${name}: another list still denies ${p.reach.item} (${after.list})`);
+		else if (before.open !== after.open) p.warnings.add(`${name}: ${after.open ? "allows" : "denies"} ${p.reach.item}`);
 	}
 }
 
@@ -323,11 +315,11 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 				if (edit) edits.push(edit);
 				p.warnings.add(`Attach ${dir} to ${name}`);
 			}
-			if (edits.length) p.policyEdit(edits, "bundle", dir);
+			if (edits.length) p.policyEdit(edits, { kind: "bundle", key: dir });
 		}
 	} else {
 		const item = itemAt(scan, request);
-		if (["deny", "lift", "other-list", "new-list"].includes(op)) listEdits(p, request, item);
+		if (["deny", "lift", "other-list", "new-list"].includes(op)) planList(p, request, item);
 		else {
 			const from = bundleAt(scan, item);
 			const sourcePath = op === "edit" || item.kind === "mcp" ? item.path : itemRoot(item);
@@ -426,6 +418,6 @@ export function buildPlan<T extends Scan>(ctx: LocalState, request: Request, sca
 	if (!p.builder.steps.length) refuse("There is no change to apply");
 	const after = scanKit({ policy: p.policy, items: p.preview, chezmoi: false });
 	const paths = targets(p.policy, request.projects);
-	return { version: 1, id: randomUUID(), op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename,
+	return { version: 1, id: randomUUID(), op, access: p.access, steps: p.builder.steps, warnings: [...p.warnings], refreshRename, reach: p.reach,
 		before: summarize(scan, paths, project), after: summarize(after, paths, project, p.builder.made) };
 }

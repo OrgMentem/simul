@@ -71,7 +71,10 @@ test.skipIf(!chez)("chezmoi moves a managed tree and Undo restores its owner man
 test.skipIf(!chez)("hand-kept policy requires the exact enrollment; a chezmoi template hands off", () => {
 	const f = fixture();
 	try {
-		const dest = f.rel("config"), src = f.rel("chez-source"), file = skill(f.a, "item");
+		const dest = f.rel("config"), src = f.rel("chez-source");
+		const file = write(path.join(f.a, "rules", "item.md"), "---\nalwaysApply: true\n---\nFixture rule.\n");
+		fs.mkdirSync(path.join(f.env.PI_CODING_AGENT_DIR, "extensions"));
+		fs.symlinkSync(path.resolve(import.meta.dir, "../extension/simul-spheres.ts"), path.join(f.env.PI_CODING_AGENT_DIR, "extensions/simul-spheres.ts"));
 		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""), state: f.rel("state.db"), cache: f.rel("chez-cache") };
 		const source = json(path.join(src, "simul/spheres.json"), { version: 2, owner: "hand", spheres: f.spheres, lists: {} });
 		const init = Bun.spawnSync([chez!, "-S", src, "-D", dest, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
@@ -81,13 +84,19 @@ test.skipIf(!chez)("hand-kept policy requires the exact enrollment; a chezmoi te
 		f.refuse(["plan", "-"], /exact owner enrollment/, request);
 		fs.renameSync(source, `${source}.tmpl`);
 		f.refuse(["consent", "grant", "-", "--yes"], /special entry/, { kind: "chezmoi", target: f.policy, source: `${source}.tmpl`, exact: true, config });
+		const handoff = f.cli(["plan", "-"], request);
+		expect(handoff.reply).toMatchObject({ actions: expect.arrayContaining(["Copy edit"]), manualEdit: { target: f.policy,
+			reach: { list: "test", item: "rule:item" }, edits: expect.arrayContaining([expect.objectContaining({ member: "rule:item" })]) } });
+		expect(JSON.parse(read(f.policy)).lists).toEqual({});
 		fs.renameSync(`${source}.tmpl`, source);
 		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
 		const p = f.plan(request); f.apply(p);
-		expect(JSON.parse(read(source)).lists.test.items).toEqual(["skill:item"]);
+		expect(JSON.parse(read(source)).lists.test.items).toEqual([]);
+		expect(JSON.parse(read(source)).editors.simul.rule_items.test).toEqual(["rule:item"]);
 		expect(read(f.policy)).toBe(read(source));
 		f.undo(p);
 		expect(JSON.parse(read(f.policy)).lists).toEqual({});
+		expect(JSON.parse(read(source)).editors).toBeUndefined();
 	} finally { f.close(); }
 });
 

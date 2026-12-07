@@ -219,21 +219,27 @@ end
 -- "can all the copy options be grouped?"); then omp's context commands;
 -- then its models; close last. Labels are a verb and its object, without
 -- articles.
-function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?, place: Place?, keys: any?, run: { Entry }?): { Entry }?
+function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?, place: Place?, keys: any?, run: { Entry }?, list: C.List?): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
 	-- A needs-you card's x closes it, so marking it done (it moves to idle)
 	-- is here (user, 2026-11-06: "change the tick to a cancel x in the
 	-- header - it will kill the session. if the user wants to mark as done
 	-- (move to idle) they could long press and select from menu").
-	if agent.lane == "needs" then
+	-- A crew's Snooze and Wake take all its members that need you or are
+	-- snoozed (lib/snooze.luau), so they need the `list`.
+	local Snooze = require("./snooze")
+	if Snooze.can(agent, now, list) then
 		-- Snooze (0.79.0): on a phone the header has no room for its icon; not
-		-- for a cold card (0.83.0).
-		if require("./snooze").can(agent, now) then
-			table.insert(out, item("snooze=" .. pane, "Snooze", "snooze"))
-		end
+		-- for a cold card (0.83.0). A crew's tab offers it while the crew
+		-- needs you, whatever the picked member's own lane.
+		table.insert(out, item("snooze=" .. pane, "Snooze", "snooze"))
+	end
+	if agent.lane == "needs" then
 		table.insert(out, item("dismiss=" .. pane, "Dismiss", "dismiss"))
-	elseif agent.snoozed then
+	end
+	-- A crew back in Needs you can still hold snoozed members.
+	if #Snooze.snoozed_in(list, agent) > 0 then
 		table.insert(out, item("wake=" .. pane, "Wake: back to needs you", "wake"))
 	end
 	-- The restart review lists idle agents on an older omp (Route.restartable).

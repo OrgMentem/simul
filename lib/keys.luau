@@ -54,14 +54,15 @@ local KEYS: { Key } = {
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "j" }, label = "Agent that needs you most", act = "attention-head" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "k" }, label = "Previous agent in the queue", act = "prev-attention" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "h" }, label = "Recently focused agent", act = "previous-agent" },
-	{ scope = "global", keys = { "⌃", "⌥", "⌘", "m" }, label = "Show Simul", act = "open-roster" },
+	{ scope = "global", keys = { "⌃", "⌥", "⌘", "s" }, label = "Show Simul", act = "open-roster" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "1–5" }, label = "Jump to marker 1 to 5" },
 	{ scope = "global", keys = { "⌃", "⌥", "⌘", "n" }, label = "Dismiss the focused agent", act = "dismiss-focused" },
 	{ scope = "global", keys = { "⌥", "⌘", "J" }, label = "Back to the pane before the jump", act = "back", upper = true },
 
 	-- Both views.
 	{ scope = "views", keys = { "1" }, label = "Agents", act = "view-agents", when = "always" },
-	{ scope = "views", keys = { "2" }, label = "Projects", act = "view-projects", when = "always" },
+	{ scope = "views", keys = { "2" }, label = "Arena: Projects", act = "view-projects", when = "always" },
+	{ scope = "views", keys = { "3" }, label = "Arena: Kit", act = "view-kit", when = "always" },
 	{ scope = "views", keys = { "/" }, label = "Find", act = "search", when = "always" },
 	{ scope = "views", keys = { "," }, label = "Settings", act = "sheet-settings", when = "always" },
 	{ scope = "views", keys = { "?" }, label = "Keys", act = "sheet-keys", when = "always" },
@@ -73,7 +74,7 @@ local KEYS: { Key } = {
 	{ scope = "focus", keys = { "space" }, label = "Activate and stay", act = "fc-activate", when = "focus-panel" },
 	{ scope = "focus", keys = { "⏎" }, label = "Activate and close", act = "fc-activate=close", when = "focus-panel" },
 	{ scope = "focus", keys = { "⇥", "esc" }, label = "Close spheres", act = "fc-close", when = "focus-panel" },
-	{ scope = "focus", keys = { "e" }, label = "All or follow Focus", act = "focus-toggle-all", when = "focus-toggle" },
+	{ scope = "focus", keys = { "f" }, label = "All or follow Focus", act = "focus-toggle-all", when = "focus-toggle" },
 
 	-- Edit spheres, whose board and fields own the input before Projects.
 	{ scope = "Edit spheres", keys = { "esc" }, label = "Cancel draft, clear picks, or leave", act = "sph:escape" },
@@ -97,6 +98,7 @@ local KEYS: { Key } = {
 	{ scope = "projects", keys = { "⏎" }, label = "Open the line's project or git block", act = "stop-go", when = "stop" },
 	{ scope = "projects", keys = { "n" }, label = "New agent in this project", act = "new-here", when = "always" },
 	{ scope = "projects", keys = { "o" }, label = "Explore the past sessions of this project", act = "older", when = "older" },
+	{ scope = "projects", keys = { "e" }, label = "Edit spheres", act = "sph:open", when = "always" },
 
 	-- A project's page (lib/v_page.luau) takes the view's place; `n`, `?` and `,`
 	-- keep their meaning there and the header has their buttons.
@@ -112,7 +114,7 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "x" }, label = "Close the agent (a working one asks first)", act = "sheet-close", when = "card" },
 	{ scope = "cards", keys = { "u" }, label = "Undo the close", act = "close-undo", when = "held" },
 	{ scope = "cards", keys = { "d" }, label = "Dismiss", act = "dismiss", when = "needs" },
-	{ scope = "cards", keys = { "s" }, label = "Snooze", act = "snooze", when = "needs" },
+	{ scope = "cards", keys = { "s" }, label = "Snooze", act = "snooze", when = "snoozable" },
 	{ scope = "cards", keys = { "S" }, label = "Wake: back to needs you", act = "wake", when = "snoozed", upper = true },
 	{ scope = "cards", keys = { "b" }, label = "Bring back", act = "unpark", when = "parked" },
 	{ scope = "cards", keys = { "J" }, label = "Next tier of the idle lane", act = "tier-next", when = "idle-lane", upper = true },
@@ -151,6 +153,7 @@ local KEYS: { Key } = {
 	{ scope = "editor", keys = { "⌃", "2" }, label = "After the turn", when = "choosing" },
 	{ scope = "editor", keys = { "⌃", "3" }, label = "Interrupt and send", when = "choosing" },
 	{ scope = "editor", keys = { "esc" }, label = "Close the choice; the text stays", act = "unchoose", when = "choosing" },
+	{ scope = "editor", keys = { "esc" }, label = "Cancel the edit and restore your text", act = "resend-cancel", when = "resend" },
 	{ scope = "editor", keys = { "esc" }, label = "Leave the editor; the draft stays", act = "leave-editor", when = "field-leave" },
 	{ scope = "editor", keys = { "esc" }, label = "Close the field, back to the options", act = "answer-back", when = "field-back" },
 	{ scope = "editor", keys = { "⏎" }, label = "Keep the text in Find", act = "search-keep", when = "search" },
@@ -192,5 +195,7 @@ local KEYS: { Key } = {
 	{ scope = "session explorer", keys = { "⏎" }, label = "Resume it", act = "sheet-change", when = "sheet:sessions" },
 	{ scope = "session explorer", keys = { "esc" }, label = "Close", act = "sheet-cancel", when = "sheet:sessions" },
 }
+
+for _, row in require("./kit_keys").rows do table.insert(KEYS, row) end
 
 return KEYS

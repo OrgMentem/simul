@@ -30,6 +30,7 @@ local Crew = require("./v_crew")
 local Rail = require("./rail")
 local Snooze = require("./snooze")
 local Arrival = require("./arrival")
+local RecentClosed = require("./v_recent_closed")
 
 local Lanes = {}
 
@@ -204,6 +205,10 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 	for _, node in history_nodes(ctx, lane) do
 		table.insert(background, node)
 	end
+	-- The idle lane's fold line of closed sessions (lib/v_recent_closed.luau).
+	for _, node in RecentClosed.nodes(ctx, lane) do
+		table.insert(background, node)
+	end
 	if #agents == 0 and #background == 0 then
 		local filtered = ctx.matched_projects ~= nil
 		-- Agents that work inside a crew card in needs you (Top.spill): the lane has no card, but they work.
@@ -297,6 +302,7 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	-- (Model.settled_count); the lane stays while they still draw.
 	local count = Top.counts(list, Top.background(ctx, list))[lane]
 	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and (lane ~= "working" or Top.spill(list) == 0)
+		and not RecentClosed.has(ctx, lane)
 	local layout = layouts[ctx.ui]
 	local desk_cols, desk_rows = C.desk(ctx.ui)
 	local wide = (desk_cols or 0) >= 160 and (desk_rows or 99) > 31
@@ -307,7 +313,7 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	end
 	local class = "ar-lane is-" .. lane
 	local history = ctx.closed ~= nil and ctx.closed.on and #ctx.closed.all > 0 and history_lane(ctx) == lane
-	if count == 0 and not history then
+	if count == 0 and not history and not RecentClosed.has(ctx, lane) then
 		class ..= " is-empty"
 	end
 	if history then

@@ -58,7 +58,7 @@ mock.module("@oh-my-pi/pi-coding-agent/extensibility/extensions/loader", () => (
 	discoverExtensionPaths: async (paths: string[], _cwd: string, _disabled: string[], options?: { ambient: boolean }) => options?.ambient === false ? paths : [],
 	importExtensionModule() { throw new Error("this fixture should not load a bundle module"); },
 }));
-mock.module("@oh-my-pi/pi-utils", () => ({ getWorktreesDir: () => worktreesRoot }));
+mock.module("@oh-my-pi/pi-utils", () => ({ getAgentDir: () => process.env.PI_CODING_AGENT_DIR ?? "", getWorktreesDir: () => worktreesRoot }));
 mock.module("../extension/roles.ts", () => ({
 	modelName(m: Parameters<typeof modelRef>[0]) { const ref = modelRef(m); return { plain: ref, routed: ref }; },
 	roleResolver: (settings: FakeSettings) => fakeRoles(id => settingsRead(settings, id), pool),

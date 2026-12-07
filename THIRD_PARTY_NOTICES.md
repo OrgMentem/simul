@@ -6,10 +6,9 @@ The screenshots in `docs/assets/screenshots/` and the README show Tern's
 interface. Tern, its interface and its marks belong to Stencil. The MIT
 licence does not cover them.
 
-`styles/askcard.css` and the Markdown table rules in `styles/cards.css`
-(`.ar-mk-tbl`) repeat rules from Tern's built-in stylesheet, so that
-Simul's cards draw as Tern's own. Those rules come from Stencil, and the
-MIT licence does not cover them.
+The Markdown table rules in `styles/cards.css` (`.ar-mk-tbl`) repeat rules
+from Tern's built-in stylesheet, so that Simul's cards draw as Tern's own.
+Those rules come from Stencil, and the MIT licence does not cover them.
 
 ## Collie
 

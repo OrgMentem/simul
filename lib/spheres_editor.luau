@@ -97,12 +97,7 @@ function B.home(): string
 	if api == nil then
 		return io and io.getenv("HOME") or ""
 	end
-	local fake = api.getenv("SIMUL_SPHERES_HOME")
-	if fake ~= nil and api.getenv("SIMUL_FIXTURE") ~= nil
-		and (string.match(fake, "^/tmp/.") ~= nil or string.match(fake, "^/private/tmp/.") ~= nil) then
-		return fake
-	end
-	return api.getenv("HOME") or ""
+	return Store.home(api.getenv)
 end
 
 local function get_io(): any
@@ -138,31 +133,8 @@ local function projects_folder_of(d: Spheres.Sphere): string?
 	return d.projects_folder
 end
 
--- A folder as a projects folder takes it: `~/…` or a full path, not `~` or `/` itself,
--- no `.` or `..`. Returns it as written (trailing slashes gone), or nil and why.
 function B.valid_path(text: string): (string?, string?)
-	local typed = trim(text)
-	if typed == "" then
-		return nil, "empty"
-	end
-	if string.find(typed, "%c") ~= nil then
-		return nil, "one line, no control characters"
-	end
-	if not (typed == "~" or string.sub(typed, 1, 2) == "~/" or string.sub(typed, 1, 1) == "/") then
-		return nil, "a folder is ~/… or a full path from /"
-	end
-	local p = string.gsub(typed, "/+$", "")
-	if string.find(p .. "/", "/%.%.?/") ~= nil then
-		return nil, "no . or .. in a folder"
-	end
-	local n = norm(p)
-	if p == "" or n == "/" then
-		return nil, "not the top folder /"
-	end
-	if p == "~" or n == B.home() then
-		return nil, "not the home folder itself: every folder in it would join this sphere"
-	end
-	return short(n :: string), nil
+	return Store.valid_folder(text, B.home())
 end
 
 -- Known projects ------------------------------------------------------------------------
@@ -983,9 +955,12 @@ end
 -- Repository discovery ---------------------------------------------------------------------------
 
 -- Every explicit project folder and folder auto-add, even without a projects
--- folder on the sphere. The feed never walks home.
-function B.layer_roots(view: Store.View, home: string): { string }
+-- folder on the sphere, for the Git walk; and, apart, the projects folders
+-- of spheres whose `discover` is "folders" (each direct folder is a card).
+-- A sphere set to "none" gives no root. The feed never walks home.
+function B.layer_roots(view: Store.View, home: string): ({ string }, { string })
 	local out: { string } = {}
+	local folders: { string } = {}
 	local seen: { [string]: boolean } = {}
 	local function add(folder: string?)
 		if folder ~= nil and folder ~= "/" and folder ~= home and not seen[folder] then
@@ -994,13 +969,22 @@ function B.layer_roots(view: Store.View, home: string): { string }
 		end
 	end
 	for _, sphere in view.reg.spheres do
-		add(Spheres.projects_folder(sphere, home))
+		if sphere.discover == "none" then continue end
+		local projects = Spheres.projects_folder(sphere, home)
+		if sphere.discover == "folders" then
+			if projects ~= nil and projects ~= "/" and projects ~= home and table.find(folders, projects) == nil then
+				table.insert(folders, projects)
+			end
+		else
+			add(projects)
+		end
 		for _, match in sphere.auto_adds do
 			if match.kind == "folder" then add(match.value) end
 		end
 	end
 	table.sort(out)
-	return out
+	table.sort(folders)
+	return out, folders
 end
 
 return B

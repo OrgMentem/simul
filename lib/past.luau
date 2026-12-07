@@ -322,12 +322,18 @@ Past.json_text = json_text
 
 -- When a session began, from its file's name (`<start time>_<id>.jsonl`, the
 -- time with `-` for `:` and `.`), in epoch seconds; nil for another name.
+-- A name never changes its time, so each is parsed once: the new-agent form
+-- scores every project by its sessions' starts at each render (lib/new_agent.luau).
+local started_memo: { [string]: number | false } = {}
 function Past.started(file: string): number?
-	local y, mo, d, h, mi, s, ms = string.match(file, "(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d)%-(%d%d)%-(%d%d)%-(%d+)Z_[^/]*$")
-	if y == nil then
-		return nil
+	local known = started_memo[file]
+	if known ~= nil then
+		return if known == false then nil else known
 	end
-	return Cache.iso(string.format("%s-%s-%sT%s:%s:%s.%sZ", y, mo :: string, d :: string, h :: string, mi :: string, s :: string, ms :: string))
+	local y, mo, d, h, mi, s, ms = string.match(file, "(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d)%-(%d%d)%-(%d%d)%-(%d+)Z_[^/]*$")
+	local at = if y == nil then nil else Cache.iso(string.format("%s-%s-%sT%s:%s:%s.%sZ", y, mo :: string, d :: string, h :: string, mi :: string, s :: string, ms :: string))
+	started_memo[file] = if at == nil then false else at
+	return at
 end
 
 -- The summary script's output: a summary per file that gave a first prompt or

@@ -6,6 +6,7 @@
 local cache = require("./cache")
 local Contracts = require("./contracts")
 local Links = require("./links")
+local Pane = require("./move_panes")
 
 local simul = {}
 
@@ -41,6 +42,16 @@ export type Agent = {
 	-- The snoozed card's own wake time (0.83.0): minutes of cache left when it
 	-- wakes, "2", "5", "10" or "15"; nil takes the `snooze_alert` setting.
 	snooze_alert: string?,
+	-- When the snooze began: a crew's snoozed members wake together on a
+	-- need that began after it (lib/snooze.luau).
+	snoozed_at: number?,
+	-- A crew snooze (lib/snooze.luau): the group's id and the members it
+	-- snoozes, set on each member; `woke_group` keeps the id once the
+	-- member woke, for the rest of its spell, so a member's snooze that lands
+	-- after its group woke is dropped.
+	snooze_group: string?,
+	snooze_panes: { number }?,
+	woke_group: string?,
 	-- This idle spell began when Simul restarted it: omp's start is not a
 	-- finished turn.
 	restarted: boolean?,
@@ -62,6 +73,13 @@ export type Agent = {
 	-- omp's prediction of the user's next message, read with the context
 	-- from its composer (`simul.composer`); nil when it offers none.
 	prediction: string?,
+	-- The prompt a rewind gave back to omp's composer, while the composer
+	-- holds it (lib/rewound.luau); the card's field shows it too. With the
+	-- session it showed in, its identity (Rewound.key), and whether a card's
+	-- own resend asked for it.
+	rewound: string?,
+	rewound_in: string?,
+	rewound_card: boolean?,
 	-- The program the agent runs, `simul.program` of its command: "omp" for omp.
 	program: string?,
 	-- What is known about its prompt cache; nil when nothing is.
@@ -95,6 +113,7 @@ export type Agent = {
 	task: string?, -- TurnFacts.task: the request this turn works on
 	re_question: boolean?, -- TurnFacts.re_question
 	omp_session: string?,
+	forked_from: { string }?, -- Contracts.Agent.forked_from
 	lineage: Contracts.Lineage?,
 	-- Whom it reports to now and the lead's messages your leave cancelled
 	-- (Contracts.reports_to, from its lineage and your kv choice).
@@ -126,26 +145,7 @@ export type Agent = {
 	handing_off: number?,
 }
 
--- How an omp agent runs, from `tern process` on its pane: what the host half
--- stores per pane (`versions` in `tern.kv`) and what a restart needs.
-export type Launch = {
-	-- The omp process, the pane's foreground process.
-	pid: number,
-	-- The omp version it runs, when known, and how that is known: "process"
-	-- (its executable's name: Tern's managed omp names each build by its
-	-- version) or "transcript" (the newest build stamp in its session file).
-	version: string?,
-	via: string?,
-	-- The command line it was started with, and its working directory.
-	argv: { string },
-	cwd: string,
-	-- The shell omp runs in and the shell's directory; nil when omp is the
-	-- pane's own program, which leaves no prompt to start a new omp from.
-	shell: number?,
-	shell_cwd: string?,
-	-- The session file Tern links to the pane; nil when it names none.
-	file: string?,
-}
+export type Launch = Pane.Launch
 
 -- What the host half stores as `versions`: the newest omp installed, the
 -- binary that says so, and the launch of each local omp pane by its window id.
@@ -183,6 +183,10 @@ export type Spell = {
 	auto: boolean?,
 	snoozed: boolean?,
 	snooze_alert: string?,
+	snoozed_at: number?,
+	snooze_group: string?,
+	snooze_panes: { number }?,
+	woke_group: string?,
 	restarted: boolean?,
 	turn: boolean?,
 	alerted: boolean?,
@@ -205,23 +209,7 @@ export type Counts = { working: number, waiting: number, idle: number }
 -- name it): it goes last, out of the queue and the counts.
 local RANK: { [string]: number } = { waiting_input = 1, working = 2, idle = 3, exited = 4, parked = 5 }
 
--- The programs of the agents Tern itself knows: omp, and the CLIs it opens as
--- chats. One of them as a pane's program makes the pane an agent even before
--- Tern reports its model.
-local AGENT_PROGRAMS: { [string]: boolean } = { omp = true, claude = true, codex = true, copilot = true }
-
--- Tern can report a pane as an agent when it runs a full-screen dashboard.
--- Older Tern versions also listed panes that reported progress with OSC 9;4.
--- Tern 0.9.10 keeps panes that only report progress out of the list.
--- Simul accepts a pane with a model, a reply or a known agent program
--- (`simul.program`). This excludes dashboards from the roster, queue, bar,
--- keys, counts and sound. If Tern loses an omp surface, the window can still
--- identify the agent by the program its pane runs (`pane_program`).
-function simul.is_agent(model: string?, last_message: string?, program: string?): boolean
-	return (model ~= nil and model ~= "")
-		or (last_message ~= nil and last_message ~= "")
-		or (program ~= nil and AGENT_PROGRAMS[program] == true)
-end
+simul.is_agent = Pane.is_agent
 
 -- How many agents are working, waiting for input and idle. Exited agents and
 -- states this version does not know are not counted. Only `state` counts, so
@@ -257,6 +245,10 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		auto = if entry.dismissed == true and entry.auto == true then true else nil,
 		snoozed = if entry.dismissed == true and entry.snoozed == true then true else nil,
 		snooze_alert = if entry.dismissed == true and entry.snoozed == true and type(entry.snooze_alert) == "string" then entry.snooze_alert else nil,
+		snoozed_at = if entry.dismissed == true and entry.snoozed == true and type(entry.snoozed_at) == "number" then entry.snoozed_at else nil,
+		snooze_group = if entry.dismissed == true and entry.snoozed == true and type(entry.snooze_group) == "string" then entry.snooze_group else nil,
+		snooze_panes = if entry.dismissed == true and entry.snoozed == true then simul.panes(entry.snooze_panes) else nil,
+		woke_group = if type(entry.woke_group) == "string" then entry.woke_group else nil,
 		restarted = if entry.restarted == true then true else nil,
 		turn = if entry.turn == true then true else nil,
 		alerted = if entry.alerted == true then true else nil,
@@ -434,7 +426,58 @@ function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 	marked.auto = if auto == true then true else nil
 	marked.snoozed = if snooze == true then true else nil
 	marked.snooze_alert = nil
+	marked.snoozed_at = if snooze == true then os.time() else nil
+	marked.snooze_group, marked.snooze_panes = nil, nil
 	return put_acted(since, key, entry, marked)
+end
+
+-- A list of pane numbers as stored (at most 32), or nil.
+function simul.panes(raw: any): { number }?
+	if type(raw) ~= "table" then
+		return nil
+	end
+	local out: { number } = {}
+	for _, pane in raw do
+		if type(pane) == "number" and #out < 32 then
+			table.insert(out, pane)
+		end
+	end
+	return if #out > 0 then out else nil
+end
+
+-- `since` with a snoozed pane's crew snooze group (lib/snooze.luau).
+-- Unchanged when the pane is not snoozed.
+function simul.snooze_group(since: Since, pane: number, id: string, panes: { number }): Since
+	local key = tostring(pane)
+	local entry = since[key]
+	if entry == nil or acted(entry).snoozed ~= true then
+		return since
+	end
+	local marked = table.clone(acted(entry))
+	marked.snooze_group, marked.snooze_panes = id, panes
+	return put_acted(since, key, entry, marked)
+end
+
+-- The crew snooze groups a member woke with (Contracts.CREW_WOKE_KEY), id ->
+-- when, with `id` marked at `now`; marks past an action's expiry go, as no
+-- snooze of theirs can land any more. Kept outside the spells, so a member
+-- that woke and began a new turn still stops its group's late snoozes.
+function simul.woke_mark(raw: any, id: string, now: number): { [string]: number }
+	local out: { [string]: number } = {}
+	if type(raw) == "table" then
+		for key, at in raw do
+			if type(key) == "string" and type(at) == "number" and now - at < Contracts.TIME.action_expiry_s then
+				out[key] = at
+			end
+		end
+	end
+	out[id] = now
+	return out
+end
+
+-- Whether a member of crew snooze group `id` woke (simul.woke_mark).
+function simul.woke(raw: any, id: string): boolean
+	return type(raw) == "table" and type(raw[id]) == "number"
 end
 
 -- `since` with a snoozed pane's own wake time (minutes of cache left, or nil
@@ -459,7 +502,9 @@ function simul.wake(since: Since, pane: number): Since
 		return since
 	end
 	local marked = table.clone(acted(entry))
-	marked.dismissed, marked.auto, marked.snoozed, marked.snooze_alert = nil, nil, nil, nil
+	marked.woke_group = marked.snooze_group or marked.woke_group
+	marked.dismissed, marked.auto, marked.snoozed, marked.snooze_alert, marked.snoozed_at = nil, nil, nil, nil, nil
+	marked.snooze_group, marked.snooze_panes = nil, nil
 	return put_acted(since, key, entry, marked)
 end
 
@@ -769,22 +814,6 @@ function simul.next_agent(agents: { Agent }, state: string, focused: number?): A
 	return matching[1]
 end
 
--- A finished turn nobody has looked at yet: the agent is idle, was working
--- before (or Tern alerted it during this spell), and no window has had its
--- pane focused since (or Tern's own alert for it still stands). The pane in
--- front of the user is never unseen. The idle after a restart is unseen only
--- as the turn it carries (`turn`), when nobody had looked at that turn: Tern's
--- alert for the old omp's exit is not one.
-function simul.unseen(agent: Agent): boolean
-	if agent.state ~= "idle" or agent.focused then
-		return false
-	end
-	if agent.restarted then
-		return agent.turn == true and agent.looked ~= true
-	end
-	return agent.alert or ((agent.from == "working" or agent.alerted == true) and agent.looked ~= true)
-end
-
 -- Whether the user has seen an agent that needs them, for the bar, which dims
 -- its marker: a window has its pane focused, or had it focused during this
 -- spell (`looked`), and Tern's own alert for it is gone. Tern raises that alert
@@ -963,7 +992,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, alert = a.alert,
 			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn, handing_off = a.handing_off,
 			prompt_env = a.prompt_env, start_irc = a.start_irc, steers = a.steers, task = a.task, re_question = a.re_question,
-			omp_session = a.omp_session, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
+			omp_session = a.omp_session, forked_from = a.forked_from, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
 			reason = if a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" } else nil,
 		}
 	end
@@ -1179,6 +1208,8 @@ export type Settings = {
 	ask_marks: boolean,
 	-- The daily update check (lib/update.luau); on by default.
 	update_check: boolean,
+	-- Installs patch releases when update checks are on; off by default.
+	update_auto: boolean,
 	return_key: string?,
 	-- The model or omp role the classifier asks, or `off` for the phrase rules
 	-- alone (Contracts.CHOICES); the host half reads it for each finished turn.
@@ -1199,8 +1230,7 @@ export type Settings = {
 	follow_focus: boolean,
 	-- 0.173.0 (Contracts.Settings): Simul's arrival banner, and which of
 	-- Tern's agent banners show while the roster is focused (`hide`,
-	-- `fallback` or `show`; Contracts.CHOICES). 0.172.0's `banner_hide` reads
-	-- as `hide` (true) or `show` (false) until a write replaces it.
+	-- `fallback` or `show`; Contracts.CHOICES).
 	arrival_banner: boolean,
 	tern_banners: string?,
 	-- 0.86.0 (Contracts.CHOICES): how the active card stands out on the Mac;
@@ -1221,7 +1251,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000" }
+	local out: Settings = { sound = false, all_windows = false, quiet = false, auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, bar_hide = true, follow_focus = true, arrival_banner = true, tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", active_card = "ring", active_card_phone = "spot", key_hints = "learn", start_budget = "32000", discovery = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1235,8 +1265,8 @@ function simul.settings(raw: any): Settings
 	out.active_card_phone = Contracts.read_choice("active_card_phone", raw.active_card_phone)
 	out.key_hints = Contracts.read_choice("key_hints", raw.key_hints)
 	out.start_budget = Contracts.read_choice("start_budget", raw.start_budget)
-	if raw.discovery ~= nil then out.discovery = Contracts.read_choice("discovery", raw.discovery) end
-	out.tern_banners = if raw.tern_banners == nil and raw.banner_hide == false then "show" else Contracts.read_choice("tern_banners", raw.tern_banners)
+	out.discovery = Contracts.read_choice("discovery", raw.discovery)
+	out.tern_banners = Contracts.read_choice("tern_banners", raw.tern_banners)
 	if type(raw.sound) == "boolean" then
 		out.sound = raw.sound
 	end
@@ -1254,6 +1284,9 @@ function simul.settings(raw: any): Settings
 	end
 	if type(raw.update_check) == "boolean" then
 		out.update_check = raw.update_check
+	end
+	if type(raw.update_auto) == "boolean" then
+		out.update_auto = raw.update_auto
 	end
 	if type(raw.bar_hide) == "boolean" then
 		out.bar_hide = raw.bar_hide
@@ -1283,6 +1316,8 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.ask_marks = not settings.ask_marks
 	elseif name == "update_check" then
 		out.update_check = not settings.update_check
+	elseif name == "update_auto" then
+		out.update_auto = not settings.update_auto
 	elseif name == "bar_hide" then
 		out.bar_hide = not settings.bar_hide
 	elseif name == "follow_focus" then
@@ -1293,89 +1328,9 @@ function simul.toggle(settings: Settings, name: string): Settings
 	return out
 end
 
--- The roster's group heading for a state.
-function simul.group(state: string): string
-	if state == "waiting_input" then
-		return "Waiting for input"
-	elseif state == "working" then
-		return "Working"
-	elseif state == "idle" then
-		return "Idle"
-	elseif state == "exited" then
-		return "Exited"
-	elseif state == "parked" then
-		return "Parked"
-	end
-	return "Other"
-end
-
--- Both separators count, so Windows paths (`C:\work\repo`) split too.
-local function basename(path: string): string
-	return string.match(path, "([^/\\]+)[/\\]*$") or path
-end
-
--- The first word of a command line that is the program: past `NAME=value`
--- settings, quotes honored. Nil for an empty command.
-local function first_word(command: string): string?
-	local rest = command
-	while true do
-		rest = string.match(rest, "^%s*(.-)$") or rest
-		local word: string?
-		local quote = string.sub(rest, 1, 1)
-		if quote == '"' or quote == "'" then
-			word = string.match(rest, "^" .. quote .. "([^" .. quote .. "]*)" .. quote)
-			if word == nil then
-				word = string.sub(rest, 2)
-			end
-		else
-			word = string.match(rest, "^(%S+)")
-		end
-		if word == nil or word == "" then
-			return nil
-		end
-		if quote ~= '"' and quote ~= "'" and string.match(word, "^[%a_][%w_]*=") then
-			rest = string.sub(rest, #word + 1)
-		else
-			return word
-		end
-	end
-end
-
--- The program an agent block runs, from its command line: `claude` for
--- `/usr/local/bin/claude --resume`, `omp` for `omp`. Nil without a command.
-function simul.program(command: string?): string?
-	if command == nil then
-		return nil
-	end
-	local word = first_word(command)
-	if word == nil then
-		return nil
-	end
-	local name = basename(word)
-	local bare = string.match(name, "^(.+)%.[eE][xX][eE]$")
-	return bare or name
-end
-
--- What to call an agent: its pane title, else the program its command runs,
--- else its project, else its pane. A title that only repeats the command (the
--- program's own path, which Tern shows until the program sets a title) does
--- not name anything, so it counts as no title.
-function simul.name(title: string?, command: string?, project: string, pane: number): string
-	if title ~= nil and title ~= "" then
-		local first = if command ~= nil then first_word(command) else nil
-		if first == nil or (title ~= first and title ~= basename(first)) then
-			return title
-		end
-	end
-	local program = simul.program(command)
-	if program ~= nil then
-		return program
-	end
-	if project ~= "" then
-		return project
-	end
-	return "Agent " .. tostring(pane)
-end
+local basename = Pane.basename
+simul.program = Pane.program
+simul.name = Pane.name
 
 -- The nearest folder above `path`; nil at a root (`/`, `C:\`, `\\server\share`).
 local function parent(path: string): string?
@@ -1420,20 +1375,7 @@ function simul.project(cwd: string, has_git: ((dir: string) -> boolean)?, git_fi
 	return (simul.repo(cwd, has_git, git_file))
 end
 
--- `text` on one line, cut to `max` characters with a trailing ellipsis.
-function simul.clip(text: string, max: number): string
-	local line = string.gsub(text, "%s+", " ")
-	line = string.match(line, "^%s*(.-)%s*$") or line
-	local length = utf8.len(line)
-	if length == nil then
-		return if #line <= max then line else string.sub(line, 1, max - 1) .. "…"
-	end
-	if length <= max then
-		return line
-	end
-	local cut = utf8.offset(line, max) or (#line + 1)
-	return string.sub(line, 1, cut - 1) .. "…"
-end
+simul.clip = Pane.clip
 
 -- One short name for the widget and the closed-card mark.
 function simul.short_title(title: string): string
@@ -1519,57 +1461,9 @@ function simul.parked_panes(info: any): { [number]: Parked }
 	return out
 end
 
--- The omp agents of a closed window, from its decoded `tern inspect --window
--- <key> --json`: every pane Tern links to an omp session file whose program
--- has not exited (`exited` holds its status then; a JSON null decodes to nil,
--- proven in a 0.9.10 window half), in a tab or parked there. `quiet_ms` is
--- how long its pane has been quiet (0 while it works).
-export type BackgroundPane = { pane: number, title: string, cwd: string, file: string, working: boolean, quiet_ms: number }
-function simul.background_panes(info: any): { BackgroundPane }
-	local out: { BackgroundPane } = {}
-	if type(info) ~= "table" or type(info.panes) ~= "table" then
-		return out
-	end
-	for _, pane in info.panes do
-		local status = if type(pane) == "table" then pane.exited else nil
-		if
-			type(pane) == "table"
-			and type(pane.pane) == "number"
-			and type(pane.omp_session_file) == "string"
-			and pane.omp_session_file ~= ""
-			and type(status) ~= "number"
-			and type(status) ~= "table"
-			and status ~= true
-		then
-			local working = pane.working == true
-			local quiet = if type(pane.quiet_ms) == "number" and pane.quiet_ms > 0 then pane.quiet_ms else 0
-			table.insert(out, {
-				pane = pane.pane,
-				title = if type(pane.title) == "string" then pane.title else "",
-				cwd = if type(pane.cwd) == "string" then pane.cwd else "",
-				file = pane.omp_session_file,
-				working = working,
-				quiet_ms = if working then 0 else quiet,
-			})
-		end
-	end
-	return out
-end
-
--- The keys of the open windows, from a decoded `tern inspect --json` (its
--- `clients`), as a set; nil when the answer lists no clients.
-function simul.open_windows(info: any): { [string]: boolean }?
-	if type(info) ~= "table" or type(info.clients) ~= "table" then
-		return nil
-	end
-	local out: { [string]: boolean } = {}
-	for _, client in info.clients do
-		if type(client) == "table" and client.kind == "window" and type(client.window) == "string" then
-			out[client.window] = true
-		end
-	end
-	return out
-end
+export type BackgroundPane = Pane.BackgroundPane
+simul.background_panes = Pane.background_panes
+simul.open_windows = Pane.open_windows
 
 -- The window keys to look for a closed window's sessions under: the first
 -- window's "" and the numbers from 2 to `high`, less the open ones. Tern
@@ -1587,19 +1481,6 @@ function simul.background_keys(open: { [string]: boolean }, high: number): { str
 		end
 	end
 	return out
-end
-
--- `path` with the home directory written `~`.
-function simul.tilde(path: string, home: string?): string
-	if home and home ~= "" then
-		if path == home then
-			return "~"
-		end
-		if string.sub(path, 1, #home + 1) == home .. "/" then
-			return "~" .. string.sub(path, #home + 1)
-		end
-	end
-	return path
 end
 
 -- The context meter of an omp pane, read from its composer: the node with the
@@ -2227,15 +2108,7 @@ end
 
 -- omp versions and restarts
 
--- The version in an executable's name, when the whole name is one: Tern's
--- managed omp keeps each build as `omp/versions/18.12.6`, so its processes are
--- named `18.12.6`. Nil for any other name (`omp`, `bun`, `python3.12`).
-function simul.build_name(name: any): string?
-	if type(name) ~= "string" then
-		return nil
-	end
-	return string.match(name, "^v?(%d+%.%d+%.%d+[%w%.%-]*)$")
-end
+simul.build_name = Pane.build_name
 
 -- The version `omp --version` prints (`omp/18.12.6`), else nil.
 function simul.version_line(text: any): string?
@@ -2271,53 +2144,7 @@ function simul.version_compare(a: string, b: string): number
 	return if (arest :: string) < (brest :: string) then -1 else 1
 end
 
--- The launch of the omp in a pane, from a decoded `tern process --json`
--- (`foreground` and `child` hold `pid`, `name`, `argv` and `cwd`), the session
--- file Tern links to the pane and the newest build stamp in that file. Nil
--- when the pane's foreground process is not omp (omp exited, or the shell runs
--- something else).
-function simul.launch(info: any, file: string?, stamped: string?): Launch?
-	if type(info) ~= "table" or type(info.foreground) ~= "table" then
-		return nil
-	end
-	local fg = info.foreground
-	if type(fg.pid) ~= "number" or type(fg.argv) ~= "table" or type(fg.argv[1]) ~= "string" then
-		return nil
-	end
-	local argv: { string } = {}
-	for _, arg in fg.argv do
-		if type(arg) ~= "string" then
-			return nil
-		end
-		table.insert(argv, arg)
-	end
-	local from_name = simul.build_name(fg.name)
-	local command = basename(argv[1])
-	if from_name == nil and command ~= "omp" and simul.build_name(command) == nil then
-		return nil
-	end
-	local version, via = from_name, if from_name ~= nil then "process" else nil
-	if version == nil and stamped ~= nil then
-		version, via = stamped, "transcript"
-	end
-	local child = info.child
-	local shell: number? = nil
-	local shell_cwd: string? = nil
-	if type(child) == "table" and type(child.pid) == "number" and child.pid ~= fg.pid then
-		shell = child.pid
-		shell_cwd = if type(child.cwd) == "string" then child.cwd else nil
-	end
-	return {
-		pid = fg.pid,
-		version = version,
-		via = via,
-		argv = argv,
-		cwd = if type(fg.cwd) == "string" then fg.cwd else "",
-		shell = shell,
-		shell_cwd = shell_cwd,
-		file = if file ~= nil and file ~= "" then file else nil,
-	}
-end
+simul.launch = Pane.launch
 
 -- `versions` as `tern.kv` holds it: the complete entries only, keyed by pane.
 function simul.versions(raw: any): Versions
@@ -2358,114 +2185,8 @@ function simul.versions(raw: any): Versions
 	return out
 end
 
--- omp's launch flags, from `packages/coding-agent/src/cli/flag-tables.ts`
--- (omp 18.12.6): the flags that take a value whatever follows, the optional-
--- value ones, the one that yields to a flag-looking successor, and the ones
--- that never take a value. A long flag in none of them may be an extension's,
--- which takes a successor that does not start with "-".
-local STRING_VALUE_FLAGS: { [string]: boolean } = {}
-for _, flag in {
-	"--cwd", "--config", "--add-dir", "--mode", "--fork", "--provider", "--model", "--smol", "--slow",
-	"--goal", "--plan", "--prewalk-into", "--plan-yolo-into", "--max-time", "--service-tier", "--api-key",
-	"--system-prompt", "--system-prompt-template", "--append-system-prompt", "--provider-session-id",
-	"--prompt-cache-key", "--session-dir", "--models", "--tools", "--thinking", "--export", "--hook",
-	"--extension", "-e", "--trusted-extension", "--plugin-dir", "--skills", "--approval-mode",
-} do
-	STRING_VALUE_FLAGS[flag] = true
-end
-local OPTIONAL_VALUE_FLAGS: { [string]: boolean } = { ["--resume"] = true, ["-r"] = true, ["--restore"] = true, ["--session"] = true }
-local SHADOWABLE_FLAGS: { [string]: boolean } = { ["--plan"] = true }
-local VALUELESS_FLAGS: { [string]: boolean } = {}
-for _, flag in {
-	"--help", "--version", "--allow-home", "--continue", "--from-claude", "--from-codex", "--no-session",
-	"--no-tools", "--no-lsp", "--no-pty", "--hide-thinking", "--advisor", "--external-thinking", "--prewalk",
-	"--no-prewalk", "--plan-yolo", "--print", "--print-thoughts", "--no-extensions", "--no-skills",
-	"--no-rules", "--no-title", "--no-ui", "--auto-approve", "--yolo",
-} do
-	VALUELESS_FLAGS[flag] = true
-end
--- The selectors a relaunch drops: it resumes its own session instead. So do
--- the start model and level (`--model`, legacy `--provider`, `--thinking`): a
--- resumed session runs its last model, role and level, and `--model` would
--- put it back on its first model and run its `default` role there (omp
--- 19.2.1, probed 2026-11-28; omp/FEED.md §9.1).
-local ONE_SHOT_FLAGS: { [string]: boolean } = {}
-for _, flag in { "--resume", "-r", "--restore", "--session", "--continue", "-c", "--fork", "--from-claude", "--from-codex", "--goal", "--model", "--provider", "--thinking" } do
-	ONE_SHOT_FLAGS[flag] = true
-end
-
--- Whether launch flag `flag` takes the next argument `next` as its value
--- (omp's `flagConsumesValue`).
-local function consumes_value(flag: string, next: string?): boolean
-	if string.sub(flag, 1, 2) == "--" and string.find(flag, "=", 1, true) then
-		return false
-	end
-	if next == nil then
-		return false
-	end
-	if STRING_VALUE_FLAGS[flag] then
-		return true
-	end
-	local value_like = string.sub(next, 1, 1) ~= "-"
-	if SHADOWABLE_FLAGS[flag] then
-		return value_like
-	end
-	if OPTIONAL_VALUE_FLAGS[flag] then
-		return value_like and next ~= ""
-	end
-	if string.sub(flag, 1, 2) == "--" and not VALUELESS_FLAGS[flag] then
-		return value_like
-	end
-	return false
-end
-
--- omp's launch arguments (after the program) as a relaunch of the same session
--- keeps them, like omp's own `/restart` (`restartArgv`): every flag stays with
--- its value; the session selectors go, and so do positionals (the first
--- prompt, `@file` arguments), which are already in the transcript. Everything
--- after `--` is prompt text.
-function simul.restart_argv(args: { string }, omit_cwd: boolean?): { string }
-	local kept: { string } = {}
-	local i = 1
-	while i <= #args do
-		local arg = args[i]
-		if arg == "--" then
-			break
-		end
-		if string.sub(arg, 1, 1) == "-" then
-			local takes = consumes_value(arg, args[i + 1])
-			local flag = if string.sub(arg, 1, 2) == "--" then (string.match(arg, "^([^=]*)") :: string) else arg
-			if ONE_SHOT_FLAGS[flag] or (omit_cwd and flag == "--cwd") then
-				if takes then
-					i += 1
-				end
-			else
-				table.insert(kept, arg)
-				if takes then
-					i += 1
-					table.insert(kept, args[i])
-				end
-			end
-		end
-		i += 1
-	end
-	return kept
-end
-
--- `word` as one shell word: as it is when it holds only safe characters, else
--- in single quotes, with each `'` and `\` written outside them as `\'` and
--- `\\`. Inside single quotes POSIX shells read every character as it is but
--- fish reads `\'` and `\\` as escapes; outside them both read a backslash the
--- same way, so no word can end a quote early or add a command in either.
-function simul.shell_quote(word: string): string
-	if word ~= "" and string.match(word, "^[%w%-%._/=:@,+%%]+$") then
-		return word
-	end
-	local quoted = string.gsub(word, "[\\']", function(char: string): string
-		return "'\\" .. char .. "'"
-	end)
-	return "'" .. quoted .. "'"
-end
+simul.restart_argv = Pane.restart_argv
+simul.shell_quote = Pane.shell_quote
 
 -- Whether `word` holds a control character (a byte under space, or DEL). Typed
 -- into a pane, such a character is a key (Enter, Ctrl-C) that ends or changes
@@ -2512,24 +2233,7 @@ function simul.restart_line(launch: Launch, bin: string?): string?
 	return line
 end
 
--- The command that starts `launch` again on the newest omp and resumes its
--- session in a new pane, for an omp that is its pane's own program (no shell
--- to type into). Tern starts it without the user's shell setup, so the program
--- is `bin`, the newest omp, by its path; a bare name stays only when `bin` is
--- unknown. Nil without a session file.
-function simul.restart_command(launch: Launch, bin: string?, omit_cwd: boolean?): { string }?
-	if launch.file == nil then
-		return nil
-	end
-	local args = table.move(launch.argv, 2, #launch.argv, 1, {})
-	local out: { string } = { bin or launch.argv[1] }
-	for _, arg in simul.restart_argv(args, omit_cwd) do
-		table.insert(out, arg)
-	end
-	table.insert(out, "--resume")
-	table.insert(out, launch.file :: string)
-	return out
-end
+simul.restart_command = Pane.restart_command
 
 -- Whether an agent runs an older omp than the newest installed.
 function simul.outdated(agent: Agent): boolean
@@ -2564,6 +2268,19 @@ function simul.restart_blocker(agent: Agent): string?
 		return "its folder or session file name has a control character, which cannot be typed into a shell"
 	end
 	return nil
+end
+
+-- A feed update can restart idle agents on any omp version.
+function simul.restart_refusal(agent: Agent, reason: "feed"?): string?
+	local blocker = simul.restart_blocker(agent)
+	if blocker == nil then
+		if reason == "feed" and agent.state ~= "idle" then
+			return "it is busy"
+		elseif reason ~= "feed" and agent.undrawn ~= true and not simul.outdated(agent) then
+			return "it runs the newest omp"
+		end
+	end
+	return blocker
 end
 
 -- The agents that run an older omp (`outdated`), and those of them that can be

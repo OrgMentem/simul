@@ -7,6 +7,10 @@ import type { Plan } from "../src/move/common.ts";
 import type { Result } from "../src/move/apply.ts";
 
 export const cli = path.resolve(import.meta.dir, "../../bin/simul");
+
+export function moveClock(rg?: Record<string, number>, trace?: string): NodeJS.ProcessEnv {
+	return { MOVE_TEST_CLOCK: "1", MOVE_CLOCK_RG: rg && JSON.stringify(rg), MOVE_CLOCK_TRACE: trace };
+}
 export function put(file: string, data: string | object = "", mode?: number) {
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	fs.writeFileSync(file, typeof data === "string" ? data : JSON.stringify(data), { mode });
@@ -70,7 +74,9 @@ mv "$2" "$3" && printf '%s\n' "$3"
 		VIRTUAL_ENV: undefined, PYTHONUSERBASE: undefined,
 		GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
 	function cmd(args: string[], input?: object, extra?: NodeJS.ProcessEnv) {
-		return spawnSync(process.execPath, [cli, "move", ...args, "--json"], { encoding: "utf8", timeout: 5000, env: { ...env, ...extra }, input: input && JSON.stringify(input) });
+		const preload = extra?.MOVE_TEST_CLOCK ? ["--preload", path.join(import.meta.dir, "move-clock.ts")] : [];
+		return spawnSync(process.execPath, [...preload, cli, "move", ...args, "--json"],
+			{ encoding: "utf8", timeout: 5000, env: { ...env, ...extra }, input: input && JSON.stringify(input) });
 	}
 	function json<T>(args: string[], input?: object, extra?: NodeJS.ProcessEnv): T {
 		const r = cmd(args, input, extra);

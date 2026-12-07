@@ -1,0 +1,251 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { expect, test } from "bun:test";
+import { fixture, json, read, skill, write } from "./kit-engine-fixture";
+
+const exists = fs.existsSync;
+
+test("plans refuse unconsented paths and Apply checks local consent again", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "skill");
+		const request = { op: "move", path: file, destination: f.b };
+		f.refuse(["plan", "-"], /No local consent/, request);
+		f.grant(f.a); f.grant(f.b);
+		const p = f.plan(request);
+		f.ok(["consent", "revoke", f.b, "--yes"]);
+		f.refuse(["apply", p.id, "--yes"], /No local consent/);
+		expect(exists(file)).toBe(true);
+		expect(exists(path.join(f.b, "skills"))).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Move restores a name by identity and refuses a late collision without overwriting it", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const from = skill(f.a, "item"), dest = path.join(f.b, "skills/item/SKILL.md");
+		const p = f.plan({ op: "move", path: from, destination: f.b });
+		f.apply(p);
+		expect(exists(from)).toBe(false);
+		const renamed = path.join(f.b, "skills/renamed-by-hand");
+		fs.renameSync(path.dirname(dest), renamed);
+		f.undo(p);
+		expect(read(from)).toContain("name: item");
+		expect(exists(renamed)).toBe(false);
+		const p2 = f.plan({ op: "move", path: from, destination: f.b });
+		const collision = skill(f.b, "item", "Other writer");
+		f.refuse(["apply", p2.id, "--yes"], /does not match/);
+		expect(read(collision)).toContain("Other writer");
+		expect(exists(from)).toBe(true);
+	} finally { f.close(); }
+});
+
+test("field edits preserve atomic saves of unrelated fields before Apply and Undo", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item");
+		const change = (a: string, b: string) => fs.renameSync(write(`${file}.editor`, read(file).replace(a, b)), file);
+		const request = { op: "edit", path: file, fields: { description: "Kit's update" } };
+		const p = f.plan(request);
+		change("other: one", "other: two");
+		f.apply(p);
+		expect(read(file)).toContain("other: two");
+		change("other: two", "other: three");
+		f.undo(p);
+		expect(read(file)).toContain("description: \"A short description\"");
+		expect(read(file)).toContain("other: three");
+		const next = f.plan(request);
+		change("A short description", "Hand edit");
+		f.refuse(["apply", next.id, "--yes"], /description changed/);
+		const done = f.plan(request); f.apply(done);
+		change("Kit's update", "My last edit");
+		f.refuse(["undo", done.id, "--yes"], /description changed/);
+		expect(read(file)).toContain("My last edit");
+	} finally { f.close(); }
+});
+
+test("Rename moves the skill folder and restores its file and its original name", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "old");
+		const p = f.plan({ op: "rename", path: file, fields: { name: "new" } });
+		f.apply(p);
+		expect(read(file.replace("/old/", "/new/"))).toContain('name: "new"');
+		f.undo(p);
+		expect(read(file)).toContain('name: "old"');
+		expect(exists(file.replace("/old/", "/new/"))).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Replace moves the old item to the Shelf and Undo moves both items back", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const replacement = skill(f.a, "item", "Replacement"), current = skill(f.b, "item", "Current"), shelved = path.join(f.shelf, "skills/item/SKILL.md");
+		const p = f.plan({ op: "replace", path: replacement, destination: f.b }); f.apply(p);
+		expect(read(current)).toContain("Replacement");
+		expect(read(shelved)).toContain("Current");
+		f.undo(p);
+		expect(read(replacement)).toContain("Replacement");
+		expect(read(current)).toContain("Current");
+		expect(exists(shelved)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Delete uses the Trash and Undo refuses a missing or reused Trash name", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item"), shelved = path.join(f.shelf, "skills/item/SKILL.md");
+		const remove = f.plan({ op: "remove", path: file }); f.apply(remove);
+		const p = f.plan({ op: "delete", path: shelved }); f.apply(p);
+		const trashed = p.steps.find(s => s.type === "move")!.paths[1];
+		expect(read(path.join(trashed, "SKILL.md"))).toContain("name: item");
+		f.undo(p);
+		expect(read(shelved)).toContain("name: item");
+		const next = f.plan({ op: "delete", path: shelved }); f.apply(next);
+		const target = next.steps.find(s => s.type === "move")!.paths[1];
+		fs.rmSync(target, { recursive: true });
+		f.refuse(["undo", next.id, "--yes"], /does not match/);
+		write(path.join(target, "SKILL.md"), "not the item");
+		f.refuse(["undo", next.id, "--yes"], /does not match/);
+		expect(read(path.join(target, "SKILL.md"))).toBe("not the item");
+	} finally { f.close(); }
+});
+
+test("File in moves a Learned item without consenting to manage Learned", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(f.rel("omp/managed-skills/learned/SKILL.md"), "---\nname: learned\n---\nLearned body\n");
+		f.refuse(["plan", "-"], /Use File in/, { op: "remove", path: file });
+		const p = f.plan({ op: "file-in", path: file, destination: f.a }); f.apply(p);
+		expect(read(path.join(f.a, "skills/learned/SKILL.md"))).toContain("Learned body");
+		f.undo(p);
+		expect(read(file)).toContain("Learned body");
+	} finally { f.close(); }
+});
+
+test("MCP moves just one server between files and Undo preserves another writer's entries", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const a = json(path.join(f.a, "mcp.json"), { mcpServers: { item: { command: "true" }, keep: { command: "false" } }, untouched: 1 });
+		const b = json(path.join(f.b, "mcp.json"), { mcpServers: { stay: { command: "false" } } });
+		const p = f.plan({ op: "move", path: a, name: "item", destination: f.b }); f.apply(p);
+		expect(JSON.parse(read(a))).toEqual({ mcpServers: { keep: { command: "false" } }, untouched: 1 });
+		const target = JSON.parse(read(b));
+		expect(target.mcpServers.item).toEqual({ command: "true" });
+		target.mcpServers.also = { command: "pwd" }; json(b, target);
+		f.undo(p);
+		expect(JSON.parse(read(b))).toEqual({ mcpServers: { stay: { command: "false" }, also: { command: "pwd" } } });
+		expect(JSON.parse(read(a)).mcpServers.item).toEqual({ command: "true" });
+	} finally { f.close(); }
+});
+
+test("New bundle attaches selected spheres and only removes the bundle when empty", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const bundle = path.join(f.a, "new-bundle");
+		const p = f.plan({ op: "new-bundle", destination: bundle, spheres: ["a", "b"] }); f.apply(p);
+		expect(JSON.parse(read(f.policy)).spheres.map((s: { bundles: string[] }) => s.bundles.at(-1))).toEqual([bundle, bundle]);
+		const later = write(path.join(bundle, "later"), "mine");
+		f.refuse(["undo", p.id, "--yes"], /not empty/);
+		expect(JSON.parse(read(f.policy)).spheres[0].bundles).toContain(bundle);
+		fs.unlinkSync(later); f.undo(p);
+		expect(exists(bundle)).toBe(false);
+		expect(JSON.parse(read(f.policy)).spheres).toEqual(f.spheres);
+	} finally { f.close(); }
+});
+
+test("Deny previews matching names; lifting with another deny warns and Undo preserves a concurrent field", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "same"), second = skill(f.b, "same");
+		const p = f.plan({ op: "new-list", list: "one", path: file, spheres: ["a"] });
+		expect(p.warnings.join(" ")).toContain(second);
+		f.apply(p);
+		f.apply(f.plan({ op: "new-list", list: "two", path: file, spheres: ["a"] }));
+		const lift = f.plan({ op: "lift", list: "one", path: file });
+		expect(lift.warnings.join(" ")).toContain("another list still denies");
+		f.apply(lift);
+		const raw = JSON.parse(read(f.policy)); raw.spheres[0].settings = { custom: true }; json(f.policy, raw);
+		f.undo(lift);
+		expect(JSON.parse(read(f.policy)).spheres[0].settings).toEqual({ custom: true });
+		expect(JSON.parse(read(f.policy)).lists.one.items).toEqual(["skill:same"]);
+	} finally { f.close(); }
+});
+
+test("interruption at every Move and Undo journal step recovers the same inode and restores the name", () => {
+	const points = ["pending", "done", ...[0, 1].flatMap(i => ["intent", "effect", "receipt"].map(point => `${point}:${i}`)), "prepared:0"];
+	for (const point of points) {
+		const f = fixture();
+		try {
+			f.grant(f.a); f.grant(f.b);
+			const file = skill(f.a, "item"), identity = fs.statSync(path.dirname(file)).ino;
+			const p = f.plan({ op: "move", path: file, destination: f.b });
+			expect(f.cli(["apply", p.id, "--yes"], undefined, point).crash).toBe("SIGKILL");
+			expect(f.ok(["recover", p.id, "finish", "--yes"]).phase).toBe("done");
+			const target = path.join(f.b, "skills/item");
+			expect(fs.statSync(target).ino).toBe(identity);
+			const undoPoint = point === "prepared:0" ? "effect:0" : point;
+			expect(f.cli(["undo", p.id, "--yes"], undefined, undoPoint).crash).toBe("SIGKILL");
+			const undo = f.ok(["recover", p.id]).undo!;
+			f.ok(["recover", undo, "finish", "--yes"]);
+			expect(fs.statSync(path.dirname(file)).ino).toBe(identity);
+			expect(exists(target)).toBe(false);
+		} finally { f.close(); }
+	}
+});
+
+test("Replacing from the Shelf swaps two items with the same name", () => {
+	const f = fixture();
+	try {
+		f.grant(f.b);
+		const source = skill(f.shelf, "item", "Shelf item"), target = skill(f.b, "item", "Active item");
+		const p = f.plan({ op: "replace", path: source, destination: f.b });
+		f.apply(p);
+		expect(read(source)).toContain("Active item");
+		expect(read(target)).toContain("Shelf item");
+		f.undo(p);
+		expect(read(source)).toContain("Shelf item");
+		expect(read(target)).toContain("Active item");
+	} finally { f.close(); }
+});
+
+test("MCP field edits and Undo do not rewrite JSONC comments or other entries", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = write(path.join(f.a, "mcp.jsonc"), '{\n  // Keep this comment\n  "mcpServers": {\n    "item": {"command": "old", /* keep */ "args": ["ok"]},\n    "other": {"command":"false"},\n  },\n}\n');
+		const p = f.plan({ op: "edit", name: "item", path: file, fields: { command: "new" } });
+		f.apply(p);
+		expect(read(file)).toContain('"command": "new", /* keep */ "args": ["ok"]');
+		expect(read(file)).toContain('"other": {"command":"false"}');
+		f.undo(p);
+		expect(read(file)).toContain('"command": "old", /* keep */ "args": ["ok"]');
+		expect(read(file)).toContain("// Keep this comment");
+	} finally { f.close(); }
+});
+
+test("Policy Undo leaves a later entry in the same list; a wider deny needs a new plan", () => {
+	const f = fixture();
+	try {
+		const file = skill(f.a, "same");
+		json(f.policy, { version: 2, owner: "tools", spheres: [{ ...f.spheres[0], deny: ["one"] }, f.spheres[1]], lists: { one: { items: ["skill:keep"] } } });
+		const request = { op: "deny", path: file, list: "one", spheres: ["a"] };
+		const p = f.plan(request); f.apply(p);
+		const later = JSON.parse(read(f.policy));
+		later.lists.one.items.push("skill:later"); json(f.policy, later);
+		f.undo(p);
+		expect(JSON.parse(read(f.policy)).lists.one.items).toEqual(["skill:keep", "skill:later"]);
+		const old = f.plan(request), broader = JSON.parse(read(f.policy));
+		broader.spheres[1].deny = ["one"]; json(f.policy, broader);
+		f.refuse(["apply", old.id, "--yes"], /policy reach changed/);
+		expect(JSON.parse(read(f.policy)).lists.one.items).toEqual(["skill:keep", "skill:later"]);
+	} finally { f.close(); }
+});

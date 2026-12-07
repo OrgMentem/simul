@@ -138,6 +138,12 @@ paint_roster() (
 start() {
 	"$SB" --plugin "$here" "$@" "$NAME" start || paint_roster
 	if t ctl tree '.tn-perm-card' | jq -e '.count > 0' >/dev/null; then t key escape; fi
+	# The sphere editor and the live move reached from it need the companion
+	# stylesheet. Older checkouts still carry it in Simul.
+	if [[ $MODE = spheres || $MODE = moves ]] && [ -f "$here/spheres/plugin.toml" ]; then
+		"$(dirname "$(realpath "$SB")")/css-strip" "$here/spheres"
+		cli plugin link "$here/spheres" >/dev/null
+	fi
 	# The first-run tours (lib/tour.luau) cover a fresh roster, the Mac's and
 	# then, at phone size, the phone's: Skip tour on both, but for the tour's
 	# own shots.
@@ -281,37 +287,23 @@ cli() {
 	env -i HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/sh}" TMPDIR="${TMPDIR:-/tmp}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
 		TERN_CONFIG_DIR="$base/config" TERN_DAEMON_SOCKET="$base/config/daemon.sock" STENCIL_LOG_DIR="$base/logs" "$HOME/.local/bin/tern" "$@"
 }
-# A dialog answered in omp's drawer on its open card (0.153.0; the default run
-# and `tools/shots.sh dialog`), at the window's size: busy6's SHIP asks two
-# questions, the second multi-select. Answers change only the fixture, and a
-# scenario switch forgets them. The digit chords are ⌃1–⌃8 (Tern takes ⌥1–⌥9
-# and ⌘1–⌘9 for its tabs). A click on an open card's header closes it
-# (0.24.2), so `esc` first: then the click on the dialog card's header opens it
-# whatever was open before.
+# Capture omp 19 forms: the open card shows both choice groups at once.
+# Answers change only the fixture, and a scenario switch forgets them.
 dialog_wide() {
 	scenario busy6
 	t key 1
 	t key escape
-	t click '.ar-card.is-needs.is-dialog .ar-card-main'
-	sleep 1.5 # Let the drawer take focus before sending its answer.
-	# ⌃2 answers the first question; the second, a multi-select one, shows.
-	t key ctrl+2
-	sleep 2
-	# ⌃1 and ⌃3 check two rows; nothing goes until the button.
-	t key ctrl+1
-	t key ctrl+3
+	open_title 'SHIP: Choose the release channel'
+	local checks='.ar-card.is-open [data-role="omp.ask.card"] [data-role="omp.ask.options"] > [data-role="omp.ask.check"]'
+	t click "$checks:nth-child(1)"
+	t click "$checks:nth-child(3)"
 	shot dialog-checks
-	# ⌥⏎ presses next: the review lists the answers before Submit.
-	t ctl key Alt+Enter >/dev/null
-	shot dialog-review
-	# The baseline's SHIP: the field over Other… opens the card's own field,
-	# and omp's own field step follows with the same field.
+	# The baseline's SHIP opens Other's editor on the card.
 	scenario baseline
 	t key 1
 	t key escape
-	t click '.ar-card.is-needs.is-dialog .ar-card-main'
-	sleep 1.5
-	t click '.ar-card.is-dialog .ar-dw-other .sf-editor'
+	open_title 'SHIP: Publish the release'
+	t click '.ar-card.is-open [data-role="omp.ask.card"] .ar-dw-other .sf-editor'
 	sleep 1.5
 	t type 'after the release notes are merged'
 	shot dialog-own
@@ -319,16 +311,12 @@ dialog_wide() {
 	t key cmd+a
 	t key backspace
 	t key escape
-	# ⇥ gives the dialog the keys, the cursor on SHIP's recommended second
-	# option, and n opens omp's field for its note; the card's field keeps the
-	# focus meanwhile.
+	# The card's Note button opens an editor for the first option.
 	scenario baseline
 	t key 1
 	t key escape
-	t click '.ar-card.is-needs.is-dialog .ar-card-main'
-	sleep 1.5
-	t key tab
-	t key n
+	open_title 'SHIP: Publish the release'
+	t click '.ar-card.is-open [data-role="omp.ask.card"] .ar-dw-tapped .sf-editor'
 	sleep 2.5
 	t type 'tag after the notes are merged'
 	t key cmd+enter
@@ -340,29 +328,29 @@ dialog_phone() {
 	scenario busy6
 	t key escape
 	sleep 0.5
-	t click '.ar-card.is-needs.is-dialog .ar-card-main'
+	open_title 'SHIP: Choose the release channel'
 	sleep 1.5 # Wait for the drawer before scrolling.
 	t ctl move 190 520
 	t ctl wheel 0 600
 	# The pointer leaves the card, so no option shows its hover.
 	t ctl move 380 830
-	t ctl tree '.ar-card.is-open [data-role="omp.ask.questions"]' | jq -e '.count == 1' >/dev/null
+	t ctl tree '.ar-card.is-open [data-role="omp.ask.card"]' | jq -e '.count == 1' >/dev/null
 	shot phone-dialog-options
 }
-# The open card's omp buttons on the phone: all on one row with no overlap,
-# at least 16 px to spare (the iPhone can draw wider labels), and Other…'s
-# transparent field ending above the row. Exits 1 with the rects otherwise.
+# Cancel, Note and Submit fit on one row on the phone, with room for wider
+# labels. Other's transparent field must stop before the buttons.
 check_buttons() {
-	local row other
-	row=$(t ctl tree ".ar-card.is-open [data-role='omp.actions'] > :not(.sf-spacer)" | jq -c '[.nodes[].rect]')
+	local row buttons other
+	row=$(t ctl tree '.ar-card.is-open [data-role="omp.ask.card"] > [data-role="omp.actions"]')
+	buttons=$(t ctl tree '.ar-card.is-open [data-role="omp.ask.card"] > [data-role="omp.actions"] > :not(.sf-spacer)' | jq -c '[.nodes[].rect]')
 	other=$(t ctl tree ".ar-card.is-open .ar-dw-other .sf-editor" | jq -c '[.nodes[].rect]')
-	if ! jq -en --argjson r "$row" --argjson o "$other" '
-		($r | length) == 5
+	if ! jq -en --argjson row "$row" --argjson r "$buttons" --argjson o "$other" '
+		$row.count == 1 and ($r | length) == 3 and ($o | length) > 0
 		and ([$r[] | .[1]] | unique | length) == 1
 		and ([range(1; $r | length) as $i | $r[$i][0] >= $r[$i - 1][0] + $r[$i - 1][2]] | all)
-		and ([range(1; $r | length) as $i | $r[$i][0] - ($r[$i - 1][0] + $r[$i - 1][2]) - 6] | add) >= 16
+		and ($r[0][0] - $row.nodes[0].rect[0] >= 16)
 		and ([$o[] | .[1] + .[3] <= $r[0][1]] | all)' >/dev/null; then
-		echo "check_buttons: failed; buttons $row; Other's field $other" >&2
+		echo "check_buttons: failed; buttons $buttons; Other's field $other" >&2
 		exit 1
 	fi
 	echo "check_buttons: ok"
@@ -492,8 +480,6 @@ if [ "${1:-}" = dialog ]; then
 	t key escape
 	t ctl phone on
 	open_title GALLERY
-	t click ".ar-card.is-open [data-role='omp.ask.questions'] .sf-tab:nth-child(2)"
-	sleep 1.5 # Let the tab finish drawing before measuring its buttons.
 	check_buttons
 	t ctl phone off
 	ask_shots
@@ -819,8 +805,8 @@ if [ "$MODE" = spheres ] || [ "$MODE" = moves ]; then
 	if [ -n "$review" ]; then
 		OUT=$review
 		case ${SIMUL_SPHERES_SIZE:-} in
-			'') sizes=(wide-dark wide-light narrow phone phone-side) ;;
-			wide-dark|wide-light|narrow|phone|phone-side) sizes=("$SIMUL_SPHERES_SIZE") ;;
+			'') sizes=(wide-dark wide-light narrow narrow-light phone phone-light phone-side phone-side-light) ;;
+			wide-dark|wide-light|narrow|narrow-light|phone|phone-light|phone-side|phone-side-light) sizes=("$SIMUL_SPHERES_SIZE") ;;
 			*) echo "Unknown SIMUL_SPHERES_SIZE: $SIMUL_SPHERES_SIZE" >&2; exit 2 ;;
 		esac
 	else
@@ -946,6 +932,11 @@ JSON
 		t ctl click "$x" "$y"
 	}
 	frame() { t ctl move 2 2 >/dev/null; capture "$1"; }
+	sheet_frame() {
+		# The native sheet and scrollbar can still be animating when the nodes appear.
+		sleep 0.65
+		frame "$1"
+	}
 	leave_spheres() {
 		# A phone's bar hides Done while there are picks: clear them first.
 		if t ctl tree '.sph-clear' | jq -e '.count > 0' >/dev/null; then t click '.sph-clear'; sphere_wait '.sph-bar.is-live' == 0; fi
@@ -955,10 +946,11 @@ JSON
 	device() {
 		case $1 in
 			wide-dark|wide-light) t size 1280 860; t theme "${1#wide-}" ;;
-			narrow) t size 760 900; t theme dark ;;
-			phone) t size 390 844; t ctl phone on; t ctl home-indicator 34 ;;
-			phone-side) t size 874 402; t ctl phone on; t ctl home-indicator 21 ;;
+			narrow|narrow-light) t size 760 900; t ctl phone off; t ctl home-indicator 0 ;;
+			phone|phone-light) t size 390 844; t ctl phone on; t ctl home-indicator 34 ;;
+			phone-side|phone-side-light) t size 874 402; t ctl phone on; t ctl home-indicator 21 ;;
 		esac
+		if [[ $1 == *-light ]]; then t theme light; else t theme dark; fi
 	}
 	if [ "$MODE" = moves ]; then
 		for size in "${sizes[@]}"; do
@@ -1024,7 +1016,8 @@ JSON
 		# Undo lifts the deny the drag put on papyrus. Consent belongs to
 		# this disposable fixture, not to the user's own configuration.
 		sphere_wait '.sph-access'
-		t click '.is-sphere-edit .ar-sheet-f .is-primary'
+		sleep 0.65
+		point_click '.is-sphere-edit .ar-sheet-f .is-primary'
 		sphere_wait '.sph-pin[title="Placed by hand in acme"]' == 0
 	}
 	start
@@ -1035,9 +1028,14 @@ JSON
 		t click '.sph-toggle'
 		sphere_wait '.sph-toggle.is-on'
 		sphere_wait '.sph-chip.is-suggest[title*="client/*"]'
-		if [ "$size" = "${sizes[0]}" ]; then
+		if [ "$size" != "${sizes[0]}" ] && [ -n "$review" ]; then
+			t click '.sph-about .ar-info-b'
+			sphere_wait '.sph-about .ar-info-act'
+			t click '.sph-about .ar-info-act'
+		fi
+		if [ "$size" = "${sizes[0]}" ] || [ -n "$review" ]; then
 			sphere_wait '.sph-tour-card'
-			if [ -n "$review" ] && [ "$size" = wide-dark ]; then frame "$size-tour"; fi
+			if [ -n "$review" ]; then frame "$size-tour"; fi
 			t click '.sph-tour-card .ar-tour-top button'
 			sphere_wait '.sph-tour-card' == 0
 		fi
@@ -1066,14 +1064,20 @@ JSON
 		in_view .sph-strip "$move" x
 		point_click "$move"
 		sphere_wait '.sph-choice-row'
-		frame "$size-move-to"
-		t click '.is-sphere-edit .ar-sheet-f button'
-		sphere_wait '.sph-sheet' == 0
-		new='.sph-target[title="Name a new sphere"]'
-		in_view .sph-strip "$new" x
-		point_click "$new"
+		sheet_frame "$size-move-to"
+		if [[ $size = phone || $size = phone-light ]]; then
+			new='.sph-choice-row[title="New"]'
+			in_view '.is-sphere-edit .sf-ov-body' "$new" y
+			point_click "$new"
+		else
+			t click '.is-sphere-edit .ar-sheet-f button'
+			sphere_wait '.sph-sheet' == 0
+			new='.sph-target[title="Name a new sphere"]'
+			in_view .sph-strip "$new" x
+			point_click "$new"
+		fi
 		sphere_wait '.is-sphere-edit [title="Sphere name"]'
-		frame "$size-new"
+		sheet_frame "$size-new"
 		t click '.is-sphere-edit .ar-sheet-f button'
 		sphere_wait '.sph-sheet' == 0
 		in_view .sph-board '.sph-card-head[title="Picked: mailroom"]' y
@@ -1092,20 +1096,20 @@ JSON
 		sphere_wait '.sph-bar'
 		in_view .sph-board "$edit" y
 		t click "$edit"
-		sphere_wait '.sph-list' == 2
+		sphere_wait '.sph-list:not(.sph-discover)' == 2
 		if [ "$size" = phone-side ]; then
 			# Publishing is the fixture's only list with an Allow choice.
-			in_view '.is-sphere-edit .sf-ov-body' '.sph-list .sph-choices:has(> .ar-btn:nth-child(3))' y
+			in_view '.is-sphere-edit .sf-ov-body' '.sph-list:not(.sph-discover) .sph-choices:has(> .ar-btn:nth-child(3))' y
 		fi
-		frame "$size-sheet"
-		off='.sph-list .sph-choices .ar-btn:first-child'
+		sheet_frame "$size-sheet"
+		off='.sph-list:not(.sph-discover) .sph-choices .ar-btn:first-child'
 		in_view '.is-sphere-edit .sf-ov-body' "$off" y
 		point_click "$off"
 		t click '.is-sphere-edit .ar-sheet-f .is-primary'
 		sphere_wait '.sph-access'
-		frame "$size-allow-again"
+		sheet_frame "$size-allow-again"
 		t click '.is-sphere-edit .ar-sheet-f button'
-		sphere_wait '.sph-list' == 2
+		sphere_wait '.sph-list:not(.sph-discover)' == 2
 		t click '.is-sphere-edit .ar-sheet-f button:not(.is-danger,.is-primary)'
 		sphere_wait '.sph-sheet' == 0
 		drag "$size"
@@ -1267,6 +1271,19 @@ t type 'use the cached index'
 t key Meta+Enter
 shot reply-modes
 t key escape
+# The pen under your own prompt on the working card (lib/resend.luau): the
+# prompt goes to the field, and the band over the dimmed turn says what the
+# send drops; nothing reaches omp before the send.
+scenario busy3
+# Leave the working card's field, then open the working card again.
+t key escape
+t key escape
+for _ in 1 2 3; do t key h; done
+t key l
+t click '.ar-card.is-open button[title^="Edit this message"]'
+shot reply-rewind
+t key escape
+scenario baseline
 
 # Open a project agent in place on the phone.
 t key escape

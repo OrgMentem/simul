@@ -1,7 +1,7 @@
 schema = 1
 id = "simul"
 name = "Simul"
-version = "0.338.2"
+version = "0.356.1"
 description = "Simul shows which coding agents need you and whose cache goes cold first. Reply from a card, open a new agent, or resume a session. Projects shows cards by project or by layer: agents, Git changes and other project facts."
 icon = "app-omp"
 host = "host.luau"
@@ -16,12 +16,11 @@ window = "window.luau"
 # project's page) shares the reply field style from cards.css. widget.css
 # fills the queue widget's ring in Tern's widget bar (lib/widget.luau).
 # arrival.css (lib/arrival.luau) comes last: it overrides carousel.css's fade.
-# askcard.css (omp 19's ask card, Tern's own rules for the iPhone's older
-# Tern) comes before drawer.css, whose phone rules for the buttons win.
+# drawer.css keeps the ask card inset and adjusts its buttons on the phone.
 # info.css is Simul's one ⓘ (lib/info.luau); view-menu.css (find's view
 # menu, the sorts, the row's phone count badges) comes last, over layers.css,
 # focus.css and top.css; tour.css (the first-run tour, lib/tour.luau) after it.
-styles = ["styles/base.css", "styles/top.css", "styles/lanes.css", "styles/cards.css", "styles/carousel.css", "styles/rail.css", "styles/projects.css", "styles/layers.css", "styles/sheets.css", "styles/new-agent.css", "styles/page.css", "styles/quick.css", "styles/widget.css", "styles/arrival.css", "styles/focus.css", "styles/cold.css", "styles/askcard.css", "styles/drawer.css", "styles/info.css", "styles/view-menu.css", "styles/tour.css", "styles/spheres-edit.css", "styles/move.css"]
+styles = ["styles/base.css", "styles/top.css", "styles/lanes.css", "styles/cards.css", "styles/carousel.css", "styles/rail.css", "styles/projects.css", "styles/layers.css", "styles/sheets.css", "styles/new-agent.css", "styles/page.css", "styles/quick.css", "styles/widget.css", "styles/arrival.css", "styles/focus.css", "styles/cold.css", "styles/drawer.css", "styles/info.css", "styles/view-menu.css", "styles/tour.css", "styles/move.css"]
 
 # The roster. "Show Simul" opens it or goes to the open one; a palette
 # row that adds another roster would only duplicate it.

@@ -64,6 +64,7 @@ Sheets.SETTINGS = {
 	{ name = "snooze_alert", label = "Snooze alert", hint = "Wakes snoozed cards this long before their cache goes cold", default = "5", page = 1 },
 	{ name = "snooze_return", label = "Dismissed cards", hint = "Return puts dismissed cards back in Needs you at the snooze alert", default = "stay", page = 1 },
 	{ name = "update_check", label = "Check for updates", hint = "Asks GitHub once a day for the newest Simul version; sends no data about you", default = true, page = 1, head = "Updates" },
+	{ name = "update_auto", label = "Install patches automatically", hint = "Installs newer patch versions when update checks are on", default = false, page = 1 },
 	{ name = "palette", label = "Palette", hint = "Changes the colours of the lane rail, reason pills and project icons", default = "signal", page = 3 },
 	{ name = "active_card", label = "Active card", hint = "Outlines the card with the keys or dims the other cards", default = "ring", page = 3, of = "Desktop" },
 	{ name = "active_card_phone", label = "Active card on phone", hint = "Sets how the card with the keys stands out on the phone", default = "spot", page = 3, of = "Phone", joined = true },
@@ -73,7 +74,7 @@ Sheets.SETTINGS = {
 	{ name = "thumb", label = "Controls side", hint = "Moves the lane toggle and rail to the chosen side", default = "right", page = 3, head = "Phone" },
 	{ name = "bar_hide", label = "Hide Tern top bar", hint = "Gives Simul the full screen on your phone", default = true, page = 3 },
 	{ name = "start_budget", label = "Start budget", hint = "Flags projects whose new agents would start above this many tokens", default = "32000", page = 4 },
-	{ name = "discovery", label = "Discovery", hint = "Shows repositories with a recent Git commit or omp session", default = "off", page = 4 },
+	{ name = "discovery", label = "Discovery", hint = "Shows repositories with a recent Git commit or omp session; a sphere can choose None or Folders. Off stops them all", default = "off", page = 4 },
 	{ name = "return_key", label = "Return key", hint = "Auto sends in large panes and adds a line on phones or in small panes", default = "auto", page = 2 },
 	{ name = "classify_model", label = "Classifier model", hint = "Reads finished turns for requests; sends prompt and visible text on your omp quota; Off sends nothing", default = C.CLASSIFY.model, page = 2, head = "Classifier" },
 	{ name = "ask_marks", label = "Ask marks", hint = "Tap request marks to draft replies", default = true, page = 2 },
@@ -83,7 +84,8 @@ Sheets.SETTINGS = {
 local SCOPE_NAMES: { [string]: string } = {
 	views = "Both views",
 	agents = "Agents view",
-	projects = "Projects view",
+	projects = "Arena: Projects",
+	kit = "Kit",
 	cards = "An open card (both views)",
 	answer = "A dialog with the keys (⇥ on its card)",
 	editor = "Reply editor",
@@ -119,9 +121,9 @@ function Sheets.dragged(ev: any): (string?, string?)
 end
 
 -- The settings rows' layout: each row's setting and tab, in row order. An
--- open sheet saved under another layout does not come back
--- (lib/view_state.luau): its row number would name another setting, maybe
--- on another tab (0.244.0 moved rows between tabs and kept their count).
+-- open Settings sheet saved under another layout still comes back
+-- (lib/view_state.luau): it follows the selected setting by name, not by row
+-- number, and drops edits that refer to rows by number.
 function Sheets.layout(): string
 	local parts: { string } = {}
 	for _, field in Sheets.SETTINGS do
@@ -383,23 +385,22 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	for i, field in Sheets.SETTINGS do
 		if field.page == page then
 			if field.name == "discovery" then
-				local discovery_field = table.clone(field)
-				local view = SpheresEditor.view(ctx)
-				discovery_field.default = require("./repo_projects").default(view.reg, view.pending)
-				if ctx.layers ~= nil and ctx.layers.repos_partial and (ctx.settings.discovery or discovery_field.default) ~= "off" then
+				local discovery_field = field
+				if ctx.layers ~= nil and ctx.layers.repos_partial and (ctx.settings.discovery or field.default) ~= "off" then
+					discovery_field = table.clone(field)
 					discovery_field.hint ..= "; some repositories may be missing"
 				end
 				discovery = setting_row(ctx, sheet, i, discovery_field)
 			else
 				if field.head ~= nil then table.insert(body, group(field.head)) end
 				table.insert(body, setting_row(ctx, sheet, i, field))
-				if field.name == "update_check" and ctx.update ~= nil then
+				if field.name == "update_auto" and ctx.update ~= nil then
 					-- What the last check found, and Update (lib/update.luau).
 					local sessions: { string } = {}
 					for _, agent in (if ctx.list ~= nil then ctx.list.agents else {}) :: { C.Agent } do
 						if agent.omp ~= nil and agent.state ~= "exited" and agent.state ~= "parked" then table.insert(sessions, agent.title) end
 					end
-					table.insert(body, require("./update").settings_row(ctx.update, sessions))
+					table.insert(body, require("./update").settings_row(ctx.update, sessions, ctx.now))
 				end
 			end
 		end
@@ -555,6 +556,7 @@ end
 -- Tern no longer draws (its card's restart).
 local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
+	local feed = extra.restart_reason == "feed"
 	local targets = extra.targets or {}
 	local one = sheet.pane ~= nil
 	local body: { any } = {}
@@ -569,11 +571,11 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		end
 		table.insert(body, U.text("ar-sheet-p", not_now(agent), "none"))
 	elseif #targets == 0 then
-		table.insert(body, U.text("ar-sheet-p", "No idle agents run an older omp right now", "none"))
+		table.insert(body, U.text("ar-sheet-p", if feed then "No omp agents can restart in this window right now" else "No idle agents run an older omp right now", "none"))
 	end
 	local undrawn = false
 	local latest = if #targets > 0 then targets[1].latest else nil
-	if latest ~= nil then
+	if latest ~= nil and not feed then
 		table.insert(body, U.text("ar-sheet-p", "Target: omp " .. latest, "latest"))
 	end
 	for i, target in targets do
@@ -592,11 +594,18 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			table.insert(body, U.text("ar-sheet-p", stops, "stops-" .. i))
 		end
 	end
-	local title = if one
+	local elsewhere = extra.restart_elsewhere or 0
+	if feed and elsewhere > 0 then
+		local where = if elsewhere == 1 then "another window: restart it from there" else "other windows: restart them from there"
+		table.insert(body, U.text("ar-sheet-p", string.format("%d more in %s", elsewhere, where), "elsewhere"))
+	end
+	local title = if feed then "Restart for the new Simul feed"
+		elseif one
 		then (if #targets > 0 then "Restart this agent?" else "Restart this agent")
 		elseif #targets == 0 then "Restart idle agents"
 		else string.format("Restart %d idle agent%s?", #targets, if #targets == 1 then "" else "s")
-	local note = if one and undrawn
+	local note = if feed then "Each listed agent resumes its session and loads the new Simul feed"
+		elseif one and undrawn
 		then "Tern stopped drawing it: it resumes its session in its pane, on the newest omp, and Tern draws it again"
 		elseif one then "It resumes its session in its pane, on the newest omp"
 		else "Each agent resumes its session in its pane; working and waiting agents stay unchanged"

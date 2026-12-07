@@ -301,17 +301,15 @@ function Row.view_rows(ctx: C.ViewCtx): { any }
 	return rows
 end
 
--- The Projects toggle sits opposite the lane toggle and uses the same
--- two-part control (Top.pivot_toggle). In Projects, it highlights the
--- current pivot. A tap anywhere switches to the other pivot. In Agents,
--- neither side is lit, and a tap opens Projects in its last view.
+-- The phone returns from Agents to the last page of Arena. In Arena, the
+-- same control switches Projects and Kit.
 -- A hold opens the view menu.
 local function projects_toggle(ctx: C.ViewCtx): any
 	local projects = ctx.ui.view == "projects"
-	local kids, act, title = Top.pivot_toggle(ctx, projects, "ar-row-half is-pivot", "views")
+	local kids, act, title = Top.arena_toggle(ctx, projects, "ar-row-half is-pivot", "views")
 	return U.el("button", U.slide({
 		key = "views",
-		class = "ar-row-lane ar-row-lt ar-row-pt" .. (if not projects then " is-off" else "") .. (if Top.note(ctx) ~= nil or Row.update_notice(ctx) ~= nil then " has-dot" else ""),
+		class = "ar-row-lane ar-row-lt ar-row-pt ar-arena-toggle" .. (if not projects then " is-off" else "") .. (if Top.note(ctx) ~= nil or Row.update_notice(ctx) ~= nil then " has-dot" else ""),
 		title = title .. " · Touch and hold for Settings, control placement, and the tour",
 		attrs = { ["aria-label"] = title },
 		actions = { click = act, hold = Row.view_rows(ctx) },
@@ -510,7 +508,7 @@ local function view_tabs(ctx: C.ViewCtx): any
 		if cap ~= nil then
 			table.insert(inner, U.keycap(cap))
 		end
-		table.insert(inner, U.text("ar-row-l", if v.id == "agents" then "Agents" else "Projects", "l"))
+		table.insert(inner, U.text("ar-row-l", if v.id == "agents" then "Agents" else "Arena", "l"))
 		if list ~= nil then
 			-- With `all_windows` on, the closed windows' agents count too.
 			local agents = #list.agents + (if ctx.settings.all_windows then #(list.background or {}) else 0)
@@ -522,7 +520,7 @@ local function view_tabs(ctx: C.ViewCtx): any
 		local node = U.el("button", {
 			key = v.id,
 			class = "ar-row-half ar-row-tab" .. (if ctx.ui.view == v.id then " is-on" else ""),
-			title = if v.id == "agents" then "Agents" else "Projects",
+			title = if v.id == "agents" then "Agents" else "Arena",
 			actions = { click = v.act },
 		}, inner)
 		table.insert(kids, if ctx.ui.search_open then U.keep_tap(node, v.act) else node)
@@ -556,7 +554,8 @@ function Row.render(ctx: C.ViewCtx): any
 	end
 	table.insert(kids, projects_toggle(ctx))
 	table.insert(kids, view_tabs(ctx))
-	table.insert(kids, find_pill(ctx, open))
+	local kit = if ui.view == "projects" and (ui :: any).arena_kit and ui.page == nil then require("./kit_state").get(ui) else nil
+	table.insert(kids, if kit then require("./kit_view").find(kit, Card.key("kit-find", "kit")) else find_pill(ctx, open))
 	if ui.view == "projects" then
 		table.insert(kids, Top.layers(ctx))
 	end

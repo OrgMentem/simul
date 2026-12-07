@@ -789,8 +789,12 @@ end
 
 -- One block of a field's `lead` (lib/form.luau `Lead`) as omp 19.4 draws it
 -- in its card (html-form.tsx `Z`): text, bullets (or numbers), a code block,
--- a Mermaid diagram through Markdown, a table whose first header row heads
--- its columns, and a picture's alt text (its picture is omp's blob).
+-- a Mermaid diagram through Markdown, a table with its header rows on top,
+-- and a picture's alt text (its picture is omp's blob). The table is the
+-- one a reply's marked table draws (cards.css `.ar-mk-tbl`): its cells wrap
+-- and its widest column shrinks first. Tern's `table` node hid every column
+-- that did not fit on one line (2026-12-04: a phone card showed a
+-- three-column table as its Port column alone).
 local function lead_node(entry: any, key: string): any?
 	local kind = entry.kind
 	if kind == "text" then
@@ -812,20 +816,27 @@ local function lead_node(entry: any, key: string): any?
 		for _, row in rows do
 			width = math.max(width, #row)
 		end
-		local cols: { any } = {}
-		for c = 1, width do
-			local title = if head > 0 then rows[1][c] else nil
-			table.insert(cols, { id = "c" .. (c - 1), head = if title ~= nil then { span(title) } else {} })
-		end
-		local body: { any } = {}
-		for r = head + 1, #rows do
-			local cells: { [string]: any } = {}
-			for c, text in rows[r] do
-				cells["c" .. (c - 1)] = { span(text) }
+		local function row_el(r: number, tag: string): any
+			local cells: { any } = {}
+			for c = 1, width do
+				table.insert(cells, U.el(tag, { key = "c" .. (c - 1), text = rows[r][c] or "" }))
 			end
-			table.insert(body, { id = "r" .. (r - head - 1), cells = cells })
+			return U.el("tr", { key = "r" .. (r - 1) }, cells)
 		end
-		return U.node("table", { key = key, role = "omp.ask.table", cols = cols, rows = body })
+		local thead: { any } = {}
+		for r = 1, head do
+			table.insert(thead, row_el(r, "th"))
+		end
+		local tbody: { any } = {}
+		for r = head + 1, #rows do
+			table.insert(tbody, row_el(r, "td"))
+		end
+		return U.el("div", { key = key, role = "omp.ask.table", class = "ar-mk-tbl" }, {
+			U.el("table", { key = "t" }, {
+				U.el("thead", { key = "hd" }, thead),
+				U.el("tbody", { key = "bd" }, tbody),
+			}),
+		})
 	elseif kind == "picture" then
 		return U.node("text", { key = key, role = "omp.ask.text", truncate = "end", spans = { span("▣ " .. (if (entry.text or "") ~= "" then entry.text else "picture"), "muted") } })
 	end

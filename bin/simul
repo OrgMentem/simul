@@ -16,6 +16,14 @@
 //   simul move apply --exec-id ID [--plan FILE|-] [--sphere NAME --projects-folder PATH] [--only ID ...] --json
 //   simul move check --plan FILE|- | --exec-id ID --json
 //   simul move status|seal|recover --exec-id ID --json
+//   simul kit scan [--reach] --json
+//   simul kit discover --sphere NAME [--project DIR] [--trust-provider FILE] --json
+//   simul kit install-sdk [--after-upgrade | --omp-version VERSION]
+//   simul kit plan REQUEST.json|-
+//   simul kit apply|undo PLAN_ID --yes
+//   simul kit rule-support
+//   simul kit --help
+//   simul kit --version
 //
 // why: start your own omp in DIR (default: this folder) over RPC, print its /why report, stop it. A new start,
 // not a running session. Examples:
@@ -35,60 +43,29 @@ import * as os from "node:os";
 import * as path from "node:path";
 import {
 	canonicalSpheresFile, editSpheresFile, files, focusLooks, focusMode, focusView, knownModes, readFocus, writeMode, Refused, seedMerge,
-	updateSpheresFile, whichExplain, writeFocus, isMap, type Entry, type Look, type SpheresFile, type Migration,
-	legacySphereSources, readSpherePolicy, previewSpherePolicy, migrateSpheresFile, projectFacts, tied, validFocus,
+	updateSpheresFile, whichExplain, writeFocus, isMap, type Entry, type Look, type SpheresFile,
+	readSpheresFile, projectFacts, tied, validFocus,
 } from "../spheres/src/index.ts";
 import { doctor } from "../spheres/src/doctor.ts";
 import { whyCli } from "../spheres/src/why-cli.ts";
 import { readForWrite } from "../spheres/src/write.ts";
-import { applyMove, enrollMove, recoverMove, sealMove, statusMove, storedMovePlan, validatedPlan } from "../spheres/src/move/apply.ts";
-import { checkPlan, makePlan, type PlanSteps } from "../spheres/src/move/plan.ts";
-import { envPath, ompProfile, type SphereContext } from "../spheres/src/move/common.ts";
+import { cmdMove } from "../spheres/src/move/cli.ts";
+import { ompProfile } from "../spheres/src/move/common.ts";
+import { Usage, takeFlag, takeOpt, noMore } from "../spheres/src/cli-args.ts";
+import { KIT_VERSION } from "../spheres/src/kit/types.ts";
 
 const HOME = os.homedir();
 const F = files();
-const legacy = legacySphereSources();
 
-class Usage extends Error {}
 
-function takeFlag(args: string[], flag: string): boolean {
-	const i = args.indexOf(flag);
-	if (i < 0) return false;
-	args.splice(i, 1);
-	return true;
-}
-function takeOpt(args: string[], flag: string): string | undefined {
-	const i = args.indexOf(flag);
-	if (i < 0) return undefined;
-	const v = args[i + 1];
-	if (v === undefined) throw new Usage(`${flag} needs a value`);
-	args.splice(i, 2);
-	return v;
-}
-function noMore(args: string[]) {
-	if (args.length) throw new Usage(`unexpected: ${args.join(" ")}`);
-}
-
-function migrationReport(result: Migration): void {
-	for (const w of result.warnings) console.error(`simul: ${w}`);
-	for (const { code, from, to } of result.report) console.error(`simul: v1 conversion: ${code}: ${from}${to ? ` → ${to}` : ""}`);
-}
 function loadSpheresFile(): SpheresFile {
-	const result = readSpherePolicy(F.spheresFile, legacy, HOME);
-	migrationReport(result);
-	const r = result.file;
+	const r = readSpheresFile(F.spheresFile, HOME);
 	if (!r.present && r.reason !== "no file") console.error(`simul: spheres file: ${r.reason}`);
 	for (const { code, at } of r.problems) {
 		if (!r.present && code === r.reason && !at) continue;
 		console.error(`simul: spheres file: ${code}${at ? ` at ${at}` : ""}`);
 	}
 	return r;
-}
-function ensureWritableMigration(create: boolean): SpheresFile {
-	const result = create ? migrateSpheresFile(F.spheresFile, legacy, HOME) : previewSpherePolicy(F.spheresFile, legacy, HOME);
-	migrationReport(result);
-	if (!result.file.present && result.file.reason !== "no file") throw new Refused("unreadable", `${F.spheresFile}: ${result.file.reason}`);
-	return result.file;
 }
 const regInfo = (r: SpheresFile) => (r.present ? { file: F.spheresFile, present: true, owner: r.owner } : { file: F.spheresFile, present: false, reason: r.reason });
 const words = (xs: string[]) => (xs.length ? xs.join(" ") : "-");
@@ -242,9 +219,8 @@ function cmdImport(args: string[]): number {
 	const from = takeOpt(args, "--from") ?? path.join(ompProfile(), "domains.yml");
 	noMore(args);
 	const entries = readImportYml(from);
-	const registry = ensureWritableMigration(!dry);
 	if (dry) {
-		const start = readForWrite(F.spheresFile) ?? (registry.present ? registry.raw : null);
+		const start = readForWrite(F.spheresFile);
 		const { raw } = seedMerge(start, "import", entries, HOME);
 		console.log(JSON.stringify(raw, null, 2));
 		return 0;
@@ -263,10 +239,6 @@ function cmdImport(args: string[]): number {
 
 function cmdEdit(args: string[]): number {
 	noMore(args);
-	const migration = migrateSpheresFile(F.spheresFile, legacy, HOME);
-	migrationReport(migration);
-	if (migration.effect === "refused" && !migration.file.present)
-		throw new Refused("unreadable", `${F.spheresFile}: ${migration.file.reason}`);
 	return editSpheresFile({
 		file: F.spheresFile,
 		editsDir: path.join(path.dirname(F.focus), "edits"),
@@ -319,92 +291,22 @@ async function cmdWhy(args: string[]): Promise<number> {
 	return whyCli({ dir, json, models, timeoutMs: timeout * 1000, omp, env: process.env, home: HOME, out: l => console.log(l), err: l => console.error(l) });
 }
 
-async function cmdMove(args: string[]): Promise<number> {
-	const sub = args.shift();
-	takeFlag(args, "--json");
-	function required(flag: string): string {
-		const value = takeOpt(args, flag);
-		if (!value) throw new Usage(`${flag} is required`);
-		return value;
+
+async function cmdKit(args: string[]): Promise<number> {
+	if (args.length === 1 && args[0] === "--version") {
+		console.log(JSON.stringify({ version: KIT_VERSION }));
+		return 0;
 	}
-	function jsonFile(file: string): unknown {
-		return JSON.parse(fs.readFileSync(file === "-" ? 0 : file, "utf8"));
+	const sub = args[0];
+	if (sub === "--help" || sub === "plan" || sub === "apply" || sub === "undo" || sub === "recover" || sub === "consent" || sub === "rule-support") {
+		const { scanKit, projectKit } = await import("../spheres/src/kit/scan.ts");
+		const engine = path.join(import.meta.dir, "../spheres/src/kit/engine/cli.ts");
+		if (!fs.existsSync(engine)) throw new Usage("Kit write engine is not installed");
+		const { kitWriteCli } = await import(engine);
+		return kitWriteCli(args, scanKit, projectKit);
 	}
-	function sphereContext(): SphereContext {
-		const sphere = takeOpt(args, "--sphere"), folder = takeOpt(args, "--projects-folder");
-		if ((sphere !== undefined || folder !== undefined) && (!sphere || !folder))
-			throw new Usage("--sphere and --projects-folder are required together");
-		return { sphere: sphere ?? null, projects_folder: folder ? envPath(folder) : null };
-	}
-	let result: unknown;
-	switch (sub) {
-		case "plan": {
-			const from = required("--from"), to = required("--to");
-			const file = takeOpt(args, "--projects"), search = takeOpt(args, "--search-ms"), progressFile = takeOpt(args, "--progress");
-			const context = sphereContext();
-			noMore(args);
-			const projects = file ? jsonFile(file) : [];
-			if (!Array.isArray(projects) || projects.some(p => typeof p !== "string" || !p))
-				throw new Usage("--projects must name a JSON array of folder paths");
-			const searchMs = search === undefined ? undefined : Number(search);
-			if (searchMs !== undefined && !(Number.isInteger(searchMs) && searchMs >= 0 && searchMs <= 30000))
-				throw new Usage("--search-ms must be a whole number of milliseconds from 0 to 30000");
-			// The sheet reads this file while the plan runs; a rename keeps each read whole.
-			const progress = progressFile ? (steps: PlanSteps) => {
-				const temp = `${progressFile}.${process.pid}`;
-				try { fs.writeFileSync(temp, JSON.stringify(steps)); fs.renameSync(temp, progressFile); } catch { /* the sheet keeps the steps it has */ }
-			} : undefined;
-			result = await makePlan(from, to, projects, context, { searchMs, progress });
-			break;
-		}
-		case "apply": {
-			const journal = takeOpt(args, "--journal");
-			const id = takeOpt(args, "--exec-id") ?? (journal && path.basename(journal, ".json"));
-			if (!id) throw new Usage("--exec-id is required");
-			if (!enrollMove(id)) {
-				result = { ...statusMove(id).journal, version: 1, exec_id: id, outcome: "pending", moved: false, refused: "moves_locked" };
-				break;
-			}
-			const planFile = takeOpt(args, "--plan"), context = sphereContext();
-			const only: string[] = [];
-			for (let i = args.indexOf("--only"); i >= 0; i = args.indexOf("--only")) {
-				let end = i + 1;
-				while (end < args.length && !args[end].startsWith("--")) end++;
-				if (end === i + 1) throw new Usage("--only needs a change id");
-				only.push(...args.splice(i, end - i).slice(1));
-			}
-			noMore(args);
-			if (!planFile && !only.length) throw new Usage("--plan is required for a new move");
-			const plan = planFile ? validatedPlan(jsonFile(planFile)) : storedMovePlan(id, only.every(change => change.startsWith("release:")));
-			if ((!only.length || context.sphere !== null) &&
-				(context.sphere !== plan.sphere || context.projects_folder !== plan.projects_folder))
-				throw new Usage("The sphere context does not match the move plan");
-			result = await applyMove(plan, id, only, journal);
-			break;
-		}
-		case "check": {
-			const file = takeOpt(args, "--plan"), id = takeOpt(args, "--exec-id");
-			noMore(args);
-			if ((!file && !id) || (file && id)) throw new Usage("Provide one of --plan or --exec-id");
-			result = checkPlan(file ? validatedPlan(jsonFile(file)) : storedMovePlan(id!));
-			break;
-		}
-		case "status": {
-			const id = required("--exec-id");
-			noMore(args);
-			result = statusMove(id);
-			break;
-		}
-		case "seal": case "recover": {
-			const id = required("--exec-id");
-			noMore(args);
-			result = sub === "seal" ? sealMove(id) : await recoverMove(id);
-			break;
-		}
-		default: throw new Usage("move plan|apply|check|status|seal|recover");
-	}
-	console.log(JSON.stringify(result));
-	return 0;
+	const { kitReadCli } = await import("../spheres/src/kit/read-cli.ts");
+	return kitReadCli(args);
 }
 
 function main(argv: string[]): number | Promise<number> {
@@ -419,6 +321,7 @@ function main(argv: string[]): number | Promise<number> {
 		case "doctor": return cmdDoctor(args);
 		case "why": return cmdWhy(args);
 		case "move": return cmdMove(args);
+		case "kit": return cmdKit(args);
 		case "help": case "-h": case "--help":
 			console.log(fs.readFileSync(import.meta.path, "utf8").split("\n").filter(l => l.startsWith("//")).map(l => l.slice(3)).join("\n"));
 			return 0;

@@ -770,9 +770,8 @@ local folds: { [number]: Fold } = {}
 
 -- What the transcript read of the current turn's `ask` forms, kept apart
 -- from the memo for the same reason as the fold: the password field names
--- of each call this turn showed (by call id), and the newest answers. An
--- omp started before Simul 0.81.0 runs a feed writer that sends no
--- `turn.answers`; its feed's stream then takes them from here.
+-- of each call this turn showed (by call id), and the newest answers.
+-- The feed's stream uses these answers when the size guard omits them.
 -- `html`, `form`: the newest ask call's form while it waits for its answer
 -- (its call id `call`), and its parse once asked for (`Transcript.ask_form`;
 -- false: it does not parse). `last`: that call's id, form and dialog, kept
@@ -1079,8 +1078,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memo.say = turn.say
 	memo.prompt = turn.prompt
 	if turn.items ~= nil or start_irc ~= nil then
-		-- A writer before 0.81.0 sends no `answers`: the transcript's, when
-		-- they came in this turn (after its prompt).
+		-- Use the transcript's answers from this turn when the size guard omits them.
 		local seen = asked[pane]
 		local own = turn.answers == nil and seen ~= nil and seen.answers ~= nil and seen.at ~= nil
 			and turn.started_at ~= nil and seen.at >= turn.started_at
@@ -1222,12 +1220,6 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 	memos[pane] = memo
 end
 
--- A writer since 0.185.3 marks the size guard's cut of the tool rows
--- (`tools_full_omitted`): a tool with no full argument (`eval`, `wait`) or a
--- turn with no calls yet is then whole. An older writer has no marker: a
--- missing full argument or an empty trail with a last tool is conservatively
--- unknown. A writer before 0.81.0 (an omp started before it) sends no
--- `turn.answers`: the transcript gives the turn's `ask` answers.
 function Transcript.feed_needs_detail(value: any): boolean
 	if value.turn.hands == nil or value.turn.answers == nil then return true end
 	if value.turn.working and value.turn.items == nil then return true end
@@ -1243,28 +1235,15 @@ function Transcript.feed_needs_detail(value: any): boolean
 	if value.todo ~= nil and value.todo.phases_omitted and not Feed.stale_todo(value) then
 		return true
 	end
-	if value.tools_full_omitted ~= nil then
-		if value.tools_full_omitted == true then return true end
-		-- An `ask` call's form (its HTML) and the answers it masks come only
-		-- from the transcript (`asked`); an open ask can have left the last
-		-- eight tool rows.
-		if value.dialog ~= nil or (type(value.wait) == "table" and value.wait.kind == "ask") then return true end
-		for _, tool in value.tools do
-			if string.lower(tool.name) == "ask" then return true end
-			-- An `eval` cell can ask too (`tool.ask`, `eval_ask`): the feed sees
-			-- only the cell, so one still running reads the transcript for the
-			-- form, including the legends and other text the feed can omit.
-			if string.lower(tool.name) == "eval" and tool.ended_at == nil then return true end
-		end
-		return false
-	end
-	if #value.tools == 0 and value.tool ~= nil then
-		return true
-	end
+	if value.tools_full_omitted then return true end
+	-- An `ask` call's form (its HTML) and the answers it masks come only
+	-- from the transcript (`asked`); an open ask can have left the last
+	-- eight tool rows.
+	if value.dialog ~= nil or (type(value.wait) == "table" and value.wait.kind == "ask") then return true end
 	for _, tool in value.tools do
-		if tool.full == nil then
-			return true
-		end
+		local name = string.lower(tool.name)
+		-- A running `eval` can also open an ask whose form the feed omits.
+		if name == "ask" or (name == "eval" and tool.ended_at == nil) then return true end
 	end
 	return false
 end
@@ -1763,7 +1742,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.re_question = prev.re_question
 		-- The lineage entry sits at the session's start, out of a tail read:
 		-- keep what the feed last said (a read that starts over has none).
-		facts.omp_session, facts.lineage = prev.omp_session, prev.lineage
+		facts.omp_session, facts.forked_from, facts.lineage = prev.omp_session, prev.forked_from, prev.lineage
 		facts.dialog = prev.dialog
 		facts.text = prev.text
 		memo = memos[pane] or memo

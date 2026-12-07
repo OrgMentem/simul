@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import {
 	canonicalSpheresFile, correct, type Entry, type ModelRef, type PolicyPlan, planPolicy, register, spheresFileFrom, ReplaceError, reset, modelAllowed,
 	ruleOf, spawn, start, startState, touch, type Tree, type TraceEvent, unregister,
@@ -408,7 +409,7 @@ describe("the main session's start", () => {
 });
 
 describe("a tree with nothing to change (brief 3B2a follow-up)", () => {
-	const late = <T>(p: Promise<T>) => Promise.race([p, Bun.sleep(200).then(() => "waited in the queue" as const)]);
+	const late = <T>(p: Promise<T>) => Promise.race([p, nextTurn("waited in the queue" as const)]);
 	const ALL = ["lim", "no-blue", "no-red"]; // every deny that an sphere of the spheres file names
 
 	test("a tree that no touch can change: no path is extracted, nothing is classed, queued or blocked", async () => {

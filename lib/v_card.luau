@@ -1241,7 +1241,10 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	local busy = flying or draft.stopping == true or draft.after_turn == true
 	local editing = ctx.ui.editing == agent.pane
 	local predicted = draft.predicted ~= nil
-	local choosing = filled and not busy and ctx.ui.choosing == agent.pane and Model.steers(agent)
+	-- A resend (lib/resend.luau) uses the field's own buttons: × cancels the
+	-- edit, the arrow rewinds and sends; it has no send modes.
+	local resend = draft.resend
+	local choosing = filled and not busy and resend == nil and ctx.ui.choosing == agent.pane and Model.steers(agent)
 	local send_act = if busy then nil else "send=" .. agent.pane
 	local send_class = if busy then "is-off" else "is-on"
 	local kids: { any } = {}
@@ -1272,16 +1275,24 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	if images ~= nil then
 		table.insert(kids, images)
 	end
-	if filled and not flying then
-		local label = if draft.stopping or draft.after_turn then "Do not send it" elseif predicted then "Clear omp's guess" else "Clear the field"
+	local clear_act, clear_label = nil, nil
+	if resend ~= nil then
+		if resend.going == nil then
+			clear_act, clear_label = "resend-cancel=" .. agent.pane, "Cancel the edit"
+		end
+	elseif filled and not flying then
+		clear_act = "clear=" .. agent.pane
+		clear_label = if draft.stopping or draft.after_turn then "Do not send it" elseif predicted then "Clear omp's guess" else "Clear the field"
+	end
+	if clear_act ~= nil then
 		-- The transparent field keeps the keyboard up. Only a click clears the
 		-- draft: a hold or a drag can focus the overlay too.
 		table.insert(kids, U.el("button", {
 			key = "clear",
 			class = "ar-ibtn ar-reply-clear",
-			actions = { click = "clear=" .. agent.pane },
-			title = label,
-			attrs = { ["aria-label"] = label },
+			actions = { click = clear_act },
+			title = clear_label,
+			attrs = { ["aria-label"] = clear_label },
 		}, {
 			U.icon("x"),
 			U.div("ar-tap", { U.node("editor", { key = "editor", text = "", placeholder = "" }) }, "tap"),
@@ -1298,6 +1309,14 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 			send_class ..= " is-flying"
 			glyph, label = pending_glyph(draft) :: string, pending_label(draft)
 			if glyph ~= "send" then send_class ..= " is-held" end
+		end
+		if resend ~= nil then
+			label = if agent.state == "working" then "Stop, rewind and send" else "Rewind and send"
+			if resend.going ~= nil then
+				send_act, send_class = nil, "is-off is-flying"
+			elseif agent.state == "working" then
+				send_class ..= " is-danger"
+			end
 		end
 		table.insert(kids, U.ibutton("send", glyph, label, send_act, "ar-reply-send " .. send_class))
 	else
@@ -1329,7 +1348,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, chips: boolean): any
 	elseif not filled and Model.steers(agent) then
 		class ..= " has-stop"
 	end
-	if filled and not flying then
+	if (filled and not flying) or (resend ~= nil and resend.going == nil) then
 		class ..= " has-clear"
 	end
 	return U.div(class, kids, "reply")
@@ -1508,7 +1527,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { any 
 	end
 	-- A needs-you card's corner: snooze (a warm cache only), then ×; a
 	-- snoozed card's: the × alone (lib/snooze.luau).
-	for _, icon in require("./snooze").corner(agent, { close_icon(agent) }, ctx.now) do
+	for _, icon in require("./snooze").corner(ctx, agent, { close_icon(agent) }) do
 		table.insert(trail, icon)
 	end
 	-- The projects view, which mixes states, leads the header with a lamp as
@@ -1888,8 +1907,15 @@ end
 -- stream's box also keeps to its end as the turn grows until the user
 -- scrolls up, then offers `↓ N new` (user, 2026-11-09: "can the open
 -- working card also auto scroll to follow new activity?").
-local function text_box(child: any, typing: boolean, bar: string?): any
+-- `leave`: the act a tap on the field behind the text clicks while a reply
+-- is typed (lib/text_leave.luau); its holder takes the click, so a stream
+-- control's own tap field, a sibling, never sends it.
+local function text_box(child: any, typing: boolean, bar: string?, leave: string?): any
 	local wrapped = U.keep_scroll(child.p.class, child.c or {}, child.p.key, typing)
+	if leave ~= nil then
+		local back = wrapped.c[1].c[#wrapped.c[1].c]
+		back.p.actions = { click = leave }
+	end
 	wrapped.p.actions = child.p.actions
 	local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
 	local inner = wrapped.c[1]
@@ -2038,7 +2064,7 @@ function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: strin
 	-- menu, except over its text fields, which keep their own (Paste).
 	-- Tern's copy takes the held part: all of a closed card, one part of an
 	-- open one (its header, cache line, context line, quick replies).
-	local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, owner))
+	local menu = Menus.agent(owner, ctx.ui.view, ctx.now, ctx.model_roles, ctx.model_cycle, Menus.place(ctx.ui, "card"), ctx.omp_keys, require("./run_layer").agent_menu(ctx, owner), ctx.list)
 	local children = U.menu_around_fields(kids, menu)
 	if ctx.ui.open == agent.pane then
 		Menus.label_parts(children, menu)
@@ -2135,7 +2161,8 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, place: Place?): any
 	-- so a tap on the open card's header leaves the field (Route.tap "leave")
 	-- and a tap on another card's header opens that card, and on the phone a
 	-- touch on a non-field puts the keyboard away. The text keeps its field,
-	-- so a drag there still scrolls with the keyboard up. A search keeps the
+	-- so a drag there still scrolls with the keyboard up, and a tap there
+	-- leaves the reply field too (lib/text_leave.luau). A search keeps the
 	-- header fields.
 	local heads_leave = ctx.ui.search_open ~= true and ctx.ui.editing ~= nil
 	local flash = (ctx :: any).card_scroll_flash
@@ -2149,7 +2176,7 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, place: Place?): any
 			if open and scroll_box ~= nil then
 				scroll_box.suffix = "." .. child.p.key .. ".inner.keep-stay"
 			end
-			kids[i] = text_box(child, typing, bar)
+			kids[i] = text_box(child, typing, bar, if open and heads_leave then "text-leave=" .. tostring(ctx.ui.editing) else nil)
 		elseif typing and not heads_leave and child.p ~= nil and child.p.key == "main" then
 			kids[i] = U.keep_tap(child, "head=" .. agent.pane)
 		end

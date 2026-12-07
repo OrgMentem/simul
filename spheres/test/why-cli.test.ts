@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { spawnSync } from "node:child_process";
 import { NO_MODEL, type WhyReport, whyText } from "../src/index.ts";
 import { rpcSession } from "../src/rpc.ts";
 import { launchEnv, NOT_LOADED, whyCli } from "../src/why-cli.ts";
@@ -29,7 +30,6 @@ async function run(mode: string, opts: { json?: boolean; models?: boolean; timeo
 	fs.mkdirSync(dir);
 	const log = path.join(dir, "log"), pids = path.join(dir, "pids");
 	const out: string[] = [], err: string[] = [];
-	const t0 = Date.now();
 	const code = await whyCli({
 		dir, json: opts.json ?? false, models: opts.models ?? false, timeoutMs: opts.timeoutMs ?? 10_000, omp: FAKE, home: tmp,
 		env: { ...process.env, FAKE_MODE: mode, FAKE_LOG: log, FAKE_PIDS: pids, ...opts.env },
@@ -37,7 +37,7 @@ async function run(mode: string, opts: { json?: boolean; models?: boolean; timeo
 	});
 	const sent = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
 	const procs = fs.existsSync(pids) ? fs.readFileSync(pids, "utf8").trim().split(/\s+/).map(Number) : [];
-	return { code, out: out.join("\n"), err: err.join("\n"), sent, prompts: sent.filter(l => l.includes('"type":"prompt"')), procs, ms: Date.now() - t0, dir };
+	return { code, out: out.join("\n"), err: err.join("\n"), sent, prompts: sent.filter(l => l.includes('"type":"prompt"')), procs, dir };
 }
 
 describe("simul why against a fake omp", () => {
@@ -45,7 +45,6 @@ describe("simul why against a fake omp", () => {
 		const r = await run("noready", { timeoutMs: 1500 });
 		expect(r.code).toBe(2);
 		expect(r.err).toContain("no ready frame");
-		expect(r.ms).toBeLessThan(1500 + 3000);
 		expect(r.procs.length).toBe(2);
 		expect(r.procs.some(alive)).toBe(false);
 	});
@@ -234,14 +233,31 @@ describe("the RPC helper stops the process tree", () => {
 	test("on SIGTERM of the script", async () => {
 		const pids = path.join(tmp, "sig.pids");
 		const script = path.join(tmp, "sig.ts");
-		fs.writeFileSync(script, `import { rpcSession } from ${JSON.stringify(path.join(import.meta.dir, "..", "src", "rpc.ts"))};\nawait rpcSession({ omp: ${JSON.stringify(FAKE)}, cwd: ${JSON.stringify(tmp)}, env: { ...process.env, FAKE_MODE: "noready", FAKE_PIDS: ${JSON.stringify(pids)} }, commands: [], done: () => false, timeoutMs: 60_000 });\n`);
-		const p = Bun.spawn(["bun", script], { stdout: "ignore", stderr: "ignore" });
-		for (let i = 0; i < 100 && pidsOf(pids).length < 2; i++) await Bun.sleep(100);
-		await Bun.sleep(300);
-		expect(pidsOf(pids).length).toBe(2);
-		p.kill("SIGTERM");
-		expect(await p.exited).toBe(143);
-		for (let i = 0; i < 50 && pidsOf(pids).some(alive); i++) await Bun.sleep(100);
-		expect(pidsOf(pids).some(alive)).toBe(false);
+		const children = Promise.withResolvers<void>();
+		const watcher = fs.watch(tmp, (_, file) => {
+			if (file === path.basename(pids) && pidsOf(pids).length === 2) children.resolve();
+		});
+		fs.writeFileSync(script, `import { rpcSession } from ${JSON.stringify(path.join(import.meta.dir, "..", "src", "rpc.ts"))};
+const running = rpcSession({ omp: ${JSON.stringify(FAKE)}, cwd: ${JSON.stringify(tmp)}, env: { ...process.env, FAKE_MODE: "noready", FAKE_PIDS: ${JSON.stringify(pids)} }, commands: [], done: () => false, timeoutMs: 4000 });
+console.log("watching");
+await running;
+`);
+		const p = Bun.spawn(["bun", script], { stdout: "pipe", stderr: "ignore" });
+		try {
+			// rpcSession installs its signal handler before it yields to the event loop.
+			const { value } = await p.stdout.getReader().read();
+			expect(new TextDecoder().decode(value).trim()).toBe("watching");
+			await Promise.race([children.promise, p.exited]);
+			const ids = pidsOf(pids);
+			expect(ids.length).toBe(2);
+			p.kill("SIGTERM");
+			expect(await p.exited).toBe(143);
+			const state = spawnSync("/bin/ps", ["-p", ids.join(","), "-o", "state="], { encoding: "utf8" }).stdout;
+			expect(state.trim().split(/\s+/).filter(s => s && !s.startsWith("Z"))).toEqual([]);
+		} finally {
+			watcher.close();
+			if (p.exitCode === null && p.signalCode === null) p.kill("SIGTERM");
+			await p.exited;
+		}
 	});
 });

@@ -1,0 +1,448 @@
+--!nonstrict
+-- Pane facts and exact-session restart shared by Simul and Spheres.
+local Kv = require("./kv")
+local Pane = {}
+
+-- How an omp agent runs, from `tern process` on its pane: what the host half
+-- stores per pane (`versions` in `tern.kv`) and what a restart needs.
+export type Launch = {
+	-- The omp process, the pane's foreground process.
+	pid: number,
+	-- The omp version it runs, when known, and how that is known: "process"
+	-- (its executable's name: Tern's managed omp names each build by its
+	-- version) or "transcript" (the newest build stamp in its session file).
+	version: string?,
+	via: string?,
+	-- The command line it was started with, and its working directory.
+	argv: { string },
+	cwd: string,
+	-- The shell omp runs in and the shell's directory; nil when omp is the
+	-- pane's own program, which leaves no prompt to start a new omp from.
+	shell: number?,
+	shell_cwd: string?,
+	-- The session file Tern links to the pane; nil when it names none.
+	file: string?,
+}
+
+-- The programs of the agents Tern itself knows: omp, and the CLIs it opens as
+-- chats. One of them as a pane's program makes the pane an agent even before
+-- Tern reports its model.
+local AGENT_PROGRAMS: { [string]: boolean } = { omp = true, claude = true, codex = true, copilot = true }
+
+-- Tern can report a pane as an agent when it runs a full-screen dashboard.
+-- Older Tern versions also listed panes that reported progress with OSC 9;4.
+-- Tern 0.9.10 keeps panes that only report progress out of the list.
+-- Simul accepts a pane with a model, a reply or a known agent program
+-- (`Pane.program`). This excludes dashboards from the roster, queue, bar,
+-- keys, counts and sound. If Tern loses an omp surface, the window can still
+-- identify the agent by the program its pane runs (`pane_program`).
+function Pane.is_agent(model: string?, last_message: string?, program: string?): boolean
+	return (model ~= nil and model ~= "")
+		or (last_message ~= nil and last_message ~= "")
+		or (program ~= nil and AGENT_PROGRAMS[program] == true)
+end
+
+-- Both separators count, so Windows paths (`C:\work\repo`) split too.
+function Pane.basename(path: string): string
+	return string.match(path, "([^/\\]+)[/\\]*$") or path
+end
+
+-- The first word of a command line that is the program: past `NAME=value`
+-- settings, quotes honored. Nil for an empty command.
+local function first_word(command: string): string?
+	local rest = command
+	while true do
+		rest = string.match(rest, "^%s*(.-)$") or rest
+		local word: string?
+		local quote = string.sub(rest, 1, 1)
+		if quote == '"' or quote == "'" then
+			word = string.match(rest, "^" .. quote .. "([^" .. quote .. "]*)" .. quote)
+			if word == nil then
+				word = string.sub(rest, 2)
+			end
+		else
+			word = string.match(rest, "^(%S+)")
+		end
+		if word == nil or word == "" then
+			return nil
+		end
+		if quote ~= '"' and quote ~= "'" and string.match(word, "^[%a_][%w_]*=") then
+			rest = string.sub(rest, #word + 1)
+		else
+			return word
+		end
+	end
+end
+
+-- The program an agent block runs, from its command line: `claude` for
+-- `/usr/local/bin/claude --resume`, `omp` for `omp`. Nil without a command.
+function Pane.program(command: string?): string?
+	if command == nil then
+		return nil
+	end
+	local word = first_word(command)
+	if word == nil then
+		return nil
+	end
+	local name = Pane.basename(word)
+	local bare = string.match(name, "^(.+)%.[eE][xX][eE]$")
+	return bare or name
+end
+
+-- What to call an agent: its pane title, else the program its command runs,
+-- else its project, else its pane. A title that only repeats the command (the
+-- program's own path, which Tern shows until the program sets a title) does
+-- not name anything, so it counts as no title.
+function Pane.name(title: string?, command: string?, project: string, pane: number): string
+	if title ~= nil and title ~= "" then
+		local first = if command ~= nil then first_word(command) else nil
+		if first == nil or (title ~= first and title ~= Pane.basename(first)) then
+			return title
+		end
+	end
+	local program = Pane.program(command)
+	if program ~= nil then
+		return program
+	end
+	if project ~= "" then
+		return project
+	end
+	return "Agent " .. tostring(pane)
+end
+
+-- `text` on one line, cut to `max` characters with a trailing ellipsis.
+function Pane.clip(text: string, max: number): string
+	local line = string.gsub(text, "%s+", " ")
+	line = string.match(line, "^%s*(.-)%s*$") or line
+	local length = utf8.len(line)
+	if length == nil then
+		return if #line <= max then line else string.sub(line, 1, max - 1) .. "…"
+	end
+	if length <= max then
+		return line
+	end
+	local cut = utf8.offset(line, max) or (#line + 1)
+	return string.sub(line, 1, cut - 1) .. "…"
+end
+
+-- The omp agents of a closed window, from its decoded `tern inspect --window
+-- <key> --json`: every pane Tern links to an omp session file whose program
+-- has not exited (`exited` holds its status then; a JSON null decodes to nil,
+-- proven in a 0.9.10 window half), in a tab or parked there. `quiet_ms` is
+-- how long its pane has been quiet (0 while it works).
+export type BackgroundPane = { pane: number, title: string, cwd: string, file: string, working: boolean, quiet_ms: number }
+function Pane.background_panes(info: any): { BackgroundPane }
+	local out: { BackgroundPane } = {}
+	if type(info) ~= "table" or type(info.panes) ~= "table" then
+		return out
+	end
+	for _, pane in info.panes do
+		local status = if type(pane) == "table" then pane.exited else nil
+		if
+			type(pane) == "table"
+			and type(pane.pane) == "number"
+			and type(pane.omp_session_file) == "string"
+			and pane.omp_session_file ~= ""
+			and type(status) ~= "number"
+			and type(status) ~= "table"
+			and status ~= true
+		then
+			local working = pane.working == true
+			local quiet = if type(pane.quiet_ms) == "number" and pane.quiet_ms > 0 then pane.quiet_ms else 0
+			table.insert(out, {
+				pane = pane.pane,
+				title = if type(pane.title) == "string" then pane.title else "",
+				cwd = if type(pane.cwd) == "string" then pane.cwd else "",
+				file = pane.omp_session_file,
+				working = working,
+				quiet_ms = if working then 0 else quiet,
+			})
+		end
+	end
+	return out
+end
+
+-- The keys of the open windows, from a decoded `tern inspect --json` (its
+-- `clients`), as a set; nil when the answer lists no clients.
+function Pane.open_windows(info: any): { [string]: boolean }?
+	if type(info) ~= "table" or type(info.clients) ~= "table" then
+		return nil
+	end
+	local out: { [string]: boolean } = {}
+	for _, client in info.clients do
+		if type(client) == "table" and client.kind == "window" and type(client.window) == "string" then
+			out[client.window] = true
+		end
+	end
+	return out
+end
+
+-- The version in an executable's name, when the whole name is one: Tern's
+-- managed omp keeps each build as `omp/versions/18.12.6`, so its processes are
+-- named `18.12.6`. Nil for any other name (`omp`, `bun`, `python3.12`).
+function Pane.build_name(name: any): string?
+	if type(name) ~= "string" then
+		return nil
+	end
+	return string.match(name, "^v?(%d+%.%d+%.%d+[%w%.%-]*)$")
+end
+
+-- The launch of the omp in a pane, from a decoded `tern process --json`
+-- (`foreground` and `child` hold `pid`, `name`, `argv` and `cwd`), the session
+-- file Tern links to the pane and the newest build stamp in that file. Nil
+-- when the pane's foreground process is not omp (omp exited, or the shell runs
+-- something else).
+function Pane.launch(info: any, file: string?, stamped: string?): Launch?
+	if type(info) ~= "table" or type(info.foreground) ~= "table" then
+		return nil
+	end
+	local fg = info.foreground
+	if type(fg.pid) ~= "number" or type(fg.argv) ~= "table" or type(fg.argv[1]) ~= "string" then
+		return nil
+	end
+	local argv: { string } = {}
+	for _, arg in fg.argv do
+		if type(arg) ~= "string" then
+			return nil
+		end
+		table.insert(argv, arg)
+	end
+	local from_name = Pane.build_name(fg.name)
+	local command = Pane.basename(argv[1])
+	if from_name == nil and command ~= "omp" and Pane.build_name(command) == nil then
+		return nil
+	end
+	local version, via = from_name, if from_name ~= nil then "process" else nil
+	if version == nil and stamped ~= nil then
+		version, via = stamped, "transcript"
+	end
+	local child = info.child
+	local shell: number? = nil
+	local shell_cwd: string? = nil
+	if type(child) == "table" and type(child.pid) == "number" and child.pid ~= fg.pid then
+		shell = child.pid
+		shell_cwd = if type(child.cwd) == "string" then child.cwd else nil
+	end
+	return {
+		pid = fg.pid,
+		version = version,
+		via = via,
+		argv = argv,
+		cwd = if type(fg.cwd) == "string" then fg.cwd else "",
+		shell = shell,
+		shell_cwd = shell_cwd,
+		file = if file ~= nil and file ~= "" then file else nil,
+	}
+end
+
+-- omp's launch flags, from `packages/coding-agent/src/cli/flag-tables.ts`
+-- (omp 18.12.6): the flags that take a value whatever follows, the optional-
+-- value ones, the one that yields to a flag-looking successor, and the ones
+-- that never take a value. A long flag in none of them may be an extension's,
+-- which takes a successor that does not start with "-".
+local STRING_VALUE_FLAGS: { [string]: boolean } = {}
+for _, flag in {
+	"--cwd", "--config", "--add-dir", "--mode", "--fork", "--provider", "--model", "--smol", "--slow",
+	"--goal", "--plan", "--prewalk-into", "--plan-yolo-into", "--max-time", "--service-tier", "--api-key",
+	"--system-prompt", "--system-prompt-template", "--append-system-prompt", "--provider-session-id",
+	"--prompt-cache-key", "--session-dir", "--models", "--tools", "--thinking", "--export", "--hook",
+	"--extension", "-e", "--trusted-extension", "--plugin-dir", "--skills", "--approval-mode",
+} do
+	STRING_VALUE_FLAGS[flag] = true
+end
+local OPTIONAL_VALUE_FLAGS: { [string]: boolean } = { ["--resume"] = true, ["-r"] = true, ["--restore"] = true, ["--session"] = true }
+local SHADOWABLE_FLAGS: { [string]: boolean } = { ["--plan"] = true }
+local VALUELESS_FLAGS: { [string]: boolean } = {}
+for _, flag in {
+	"--help", "--version", "--allow-home", "--continue", "--from-claude", "--from-codex", "--no-session",
+	"--no-tools", "--no-lsp", "--no-pty", "--hide-thinking", "--advisor", "--external-thinking", "--prewalk",
+	"--no-prewalk", "--plan-yolo", "--print", "--print-thoughts", "--no-extensions", "--no-skills",
+	"--no-rules", "--no-title", "--no-ui", "--auto-approve", "--yolo",
+} do
+	VALUELESS_FLAGS[flag] = true
+end
+-- The selectors a relaunch drops: it resumes its own session instead. So do
+-- the start model and level (`--model`, legacy `--provider`, `--thinking`): a
+-- resumed session runs its last model, role and level, and `--model` would
+-- put it back on its first model and run its `default` role there (omp
+-- 19.2.1, probed 2026-11-28; omp/FEED.md §9.1).
+local ONE_SHOT_FLAGS: { [string]: boolean } = {}
+for _, flag in { "--resume", "-r", "--restore", "--session", "--continue", "-c", "--fork", "--from-claude", "--from-codex", "--goal", "--model", "--provider", "--thinking" } do
+	ONE_SHOT_FLAGS[flag] = true
+end
+
+-- Whether launch flag `flag` takes the next argument `next` as its value
+-- (omp's `flagConsumesValue`).
+local function consumes_value(flag: string, next: string?): boolean
+	if string.sub(flag, 1, 2) == "--" and string.find(flag, "=", 1, true) then
+		return false
+	end
+	if next == nil then
+		return false
+	end
+	if STRING_VALUE_FLAGS[flag] then
+		return true
+	end
+	local value_like = string.sub(next, 1, 1) ~= "-"
+	if SHADOWABLE_FLAGS[flag] then
+		return value_like
+	end
+	if OPTIONAL_VALUE_FLAGS[flag] then
+		return value_like and next ~= ""
+	end
+	if string.sub(flag, 1, 2) == "--" and not VALUELESS_FLAGS[flag] then
+		return value_like
+	end
+	return false
+end
+
+-- omp's launch arguments (after the program) as a relaunch of the same session
+-- keeps them, like omp's own `/restart` (`restartArgv`): every flag stays with
+-- its value; the session selectors go, and so do positionals (the first
+-- prompt, `@file` arguments), which are already in the transcript. Everything
+-- after `--` is prompt text.
+function Pane.restart_argv(args: { string }, omit_cwd: boolean?): { string }
+	local kept: { string } = {}
+	local i = 1
+	while i <= #args do
+		local arg = args[i]
+		if arg == "--" then
+			break
+		end
+		if string.sub(arg, 1, 1) == "-" then
+			local takes = consumes_value(arg, args[i + 1])
+			local flag = if string.sub(arg, 1, 2) == "--" then (string.match(arg, "^([^=]*)") :: string) else arg
+			if ONE_SHOT_FLAGS[flag] or (omit_cwd and flag == "--cwd") then
+				if takes then
+					i += 1
+				end
+			else
+				table.insert(kept, arg)
+				if takes then
+					i += 1
+					table.insert(kept, args[i])
+				end
+			end
+		end
+		i += 1
+	end
+	return kept
+end
+
+-- `word` as one shell word: as it is when it holds only safe characters, else
+-- in single quotes, with each `'` and `\` written outside them as `\'` and
+-- `\\`. Inside single quotes POSIX shells read every character as it is but
+-- fish reads `\'` and `\\` as escapes; outside them both read a backslash the
+-- same way, so no word can end a quote early or add a command in either.
+function Pane.shell_quote(word: string): string
+	if word ~= "" and string.match(word, "^[%w%-%._/=:@,+%%]+$") then
+		return word
+	end
+	local quoted = string.gsub(word, "[\\']", function(char: string): string
+		return "'\\" .. char .. "'"
+	end)
+	return "'" .. quoted .. "'"
+end
+
+-- The command that starts `launch` again on the newest omp and resumes its
+-- session in a new pane, for an omp that is its pane's own program (no shell
+-- to type into). Tern starts it without the user's shell setup, so the program
+-- is `bin`, the newest omp, by its path; a bare name stays only when `bin` is
+-- unknown. Nil without a session file.
+function Pane.restart_command(launch: Launch, bin: string?, omit_cwd: boolean?): { string }?
+	if launch.file == nil then
+		return nil
+	end
+	local args = table.move(launch.argv, 2, #launch.argv, 1, {})
+	local out: { string } = { bin or launch.argv[1] }
+	for _, arg in Pane.restart_argv(args, omit_cwd) do
+		table.insert(out, arg)
+	end
+	table.insert(out, "--resume")
+	table.insert(out, launch.file :: string)
+	return out
+end
+
+-- Tern does not expose its exact session link in the synchronous API. The
+-- owner's recent inspect snapshot supplies it. A /new between that snapshot
+-- and the signal can resume the previous session; both session files remain.
+function Pane.stop(cx, entry, current, now)
+	local pane = cx.session:pane(entry.pane)
+	if not current or not pane or not pane.at_prompt or pane.exited ~= nil
+		or pane.cwd ~= current.snap_cwd or pane.title ~= current.snap_title
+		or not current.snap_at or now - current.snap_at > 3000 then
+		return false, "The pane changed since the move checked its omp session"
+	end
+	if not current or current.state ~= "idle" or current.file ~= entry.file or current.session ~= entry.session
+		or current.pid ~= entry.pid or current.started ~= entry.started or current.cwd ~= entry.cwd then
+		return false, "The agent is no longer idle in the same session"
+	end
+	local ok, signal = pcall(function() return cx.procs:signal(entry.pid, "terminate") end)
+	return ok and signal.signaled == true, if ok then nil else tostring(signal)
+end
+
+function Pane.resume(cx, entry, file, cwd, info, physical, profile_env)
+	local launch = Kv.shallow(entry)
+	launch.file, launch.cwd = file, cwd
+	if entry.kind == "shell" then
+		-- A prompt says nothing about unsubmitted input. Leave that shell
+		-- alone and start the same session in its replacement pane.
+		if not info or not info.at_prompt or info.running or info.busy or info.exited then return nil, "The agent's shell is not at its prompt" end
+	elseif not info or info.exited == nil then
+		return nil, "The original agent pane is no longer available"
+	end
+	local argv = Pane.restart_command(launch, entry.executable or entry.argv[1], true)
+	if not argv then return nil, "The resume command cannot run" end
+	local quote = Pane.shell_quote
+	local words = {}
+	if physical then
+		local guard = [=[
+set -eu
+where=$1; expected=$2; shift 2
+[ "$(pwd -P)" = "$where" ] || exit 72
+case $(uname -s) in
+  Darwin) actual=$(/usr/bin/stat -f '%d:%i' .) ;;
+  *) actual=$(stat -c '%d:%i' .) ;;
+esac
+[ "$actual" = "$expected" ] || exit 72
+exec "$@"
+]=]
+		words = { "/bin/sh", "-c", quote(guard), "sh", quote(physical), quote(entry.cwd_id) }
+	end
+	for _, arg in { "/usr/bin/env", "-u", "OMP_PROFILE", "-u", "PI_PROFILE" } do
+		table.insert(words, quote(arg))
+	end
+	if profile_env then
+		for _, key in { "HOME", "PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_DATA_HOME", "OMP_PROFILE" } do
+			local value = profile_env[key]
+			if key ~= "OMP_PROFILE" or value ~= "" then table.insert(words, quote(key .. "=" .. value)) end
+		end
+	else
+		table.insert(words, quote("PI_CODING_AGENT_DIR=" .. entry.profile))
+	end
+	for _, arg in argv do table.insert(words, quote(arg)) end
+	return cx.layout:split(entry.pane, "right", { cwd = cwd, command = table.concat(words, " ") }, { focus = false })
+end
+
+function Pane.session_id(path: string): string?
+	local id = string.match(path, "_([^_/]+)%.jsonl$")
+	return if id and string.match(id, "^[A-Za-z0-9._%-]+$") then id else nil
+end
+
+-- The window's name in keys and notes: "main" for the empty main-window key.
+function Pane.window_name(key: string?): string
+	if key == nil or key == "" then
+		return "main"
+	end
+	return key
+end
+
+-- The shells a run types into, by the pane's program (Tern's
+-- PaneInfo.program: `zsh`, maybe a path or a login `-zsh`); nil for another.
+local SHELLS = { zsh = "zsh", bash = "bash", fish = "fish" }
+function Pane.shell(program: string?): string?
+	local name = if program ~= nil then string.match(program, "([^/]+)$") else nil
+	return if name ~= nil then SHELLS[(string.gsub(name, "^%-", ""))] else nil
+end
+
+return Pane

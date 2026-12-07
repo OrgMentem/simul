@@ -203,10 +203,7 @@ function Feed.cycle(value: any): { string }?
 	return out
 end
 
-function Feed.session_id(path: string): string?
-	local id = string.match(path, "_([^_/]+)%.jsonl$")
-	return if id and string.match(id, "^[A-Za-z0-9._%-]+$") then id else nil
-end
+Feed.session_id = require("./move_panes").session_id
 
 -- The open ask's form file (FEED.md §4.10): at most this many bytes.
 Feed.ASK_BYTES = 262144
@@ -246,7 +243,7 @@ function Feed.validate(value: any, path: string): Value?
 	local turn = value.turn
 	if type(turn) ~= "table" or not boolean(turn.working) or not optional(turn.started_at, number)
 		or not optional(turn.prompt_from, text) or not optional(turn.say, text)
-		or not optional(turn.prompt_env, Feed.prompt_env) or not optional(turn.start_env, Feed.prompt_env)
+		or not optional(turn.start_env, Feed.prompt_env)
 		or not optional(turn.work, work) or not optional(turn.task, Feed.message_id)
 		or not optional(turn.re_question, boolean) then return nil end
 	if turn.start_irc ~= nil and (C.read_start_irc(turn.start_irc) == nil or turn.start_env ~= nil or turn.started_at == nil) then return nil end
@@ -266,8 +263,7 @@ function Feed.validate(value: any, path: string): Value?
 	-- omp's settings, keys and model prices this omp holds (FEED.md §4.9): bad reads as absent.
 	value.idle_compaction = require("./idle").read(value.idle_compaction)
 	value.roles = Feed.roles(value.roles)
-	-- This omp's own selectors where they differ from `roles`; nil from
-	-- writers before 0.270.0.
+	-- This omp's own selectors where they differ from `roles`.
 	value.role_overrides = Feed.roles(value.role_overrides)
 	value.cycle = Feed.cycle(value.cycle)
 	value.keys = if type(value.keys) == "table" then require("./omp_keys").read(value.keys) else nil
@@ -277,10 +273,10 @@ function Feed.validate(value: any, path: string): Value?
 	if type(value.model_role) ~= "string" or string.match(value.model_role, "^[%w_%-]+$") == nil or #value.model_role > 40 then value.model_role = nil end
 	if value.cycle_role ~= "fallback" then value.cycle_role = nil end
 	if type(value.effort) ~= "string" or string.match(value.effort, "^[%w_%-]+$") == nil or #value.effort > 20 then value.effort = nil end
-	-- What the session is set to ("auto" or a level); nil from writers before 0.272.0.
+	-- What the session is set to ("auto" or a level).
 	if type(value.effort_configured) ~= "string" or string.match(value.effort_configured, "^[%w_%-]+$") == nil or #value.effort_configured > 20 then value.effort_configured = nil end
 	if turn.hands ~= nil and not array(turn.hands, 4096, Feed.hand) then return nil end
-	if turn.steers ~= nil and not array(turn.steers, C.LIMIT.steers, Feed.prompt_env) then return nil end
+	if not array(turn.steers, C.LIMIT.steers, Feed.prompt_env) then return nil end
 	local last = turn.last
 	if last ~= nil then
 		if type(last) ~= "table" or not optional(last.id, text) or not number(last.at)
@@ -295,7 +291,7 @@ function Feed.validate(value: any, path: string): Value?
 		or not array(dialog.options, 8, text)) then return nil end
 	-- The open ask's form file is additive detail: a bad value reads as absent.
 	value.ask_file = Feed.ask_file(value.ask_file)
-	if not optional(value.tool, tool) or not array(value.tools, 8, tool) or not optional(value.tools_full_omitted, boolean) then return nil end
+	if not optional(value.tool, tool) or not array(value.tools, 8, tool) or not boolean(value.tools_full_omitted) then return nil end
 	local todo = value.todo
 	if todo ~= nil then
 		if type(todo) ~= "table" or not number(todo.at) or not boolean(todo.phases_omitted)
@@ -376,12 +372,7 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 		local subs = if value.subagents ~= nil then Subagents.feed_rows(value) else nil
 		;(step :: C.Step).waits = Steps.waits(subs, value.jobs, value.turn.hands, (step :: C.Step).since)
 	end
-	-- A writer that folds another agent's steer into the running turn always
-	-- sends `turn.steers` and names the prompt that began the turn in
-	-- `start_env` (absent: you began it, so nothing is carried over from
-	-- earlier facts); its `prompt_env` is the newest envelope the turn took,
-	-- for older readers. An older writer starts a turn at every prompt, so its
-	-- `prompt_env` began the turn (omp/FEED.md §4.3).
+	-- A steer never replaces the envelope that began the turn.
 	local steers = value.turn.steers
 	local start_irc = C.read_start_irc(value.turn.start_irc)
 	local facts: C.TurnFacts = {
@@ -389,16 +380,13 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 		text = if last then last.text else nil, progress = if todo then todo.progress else nil,
 		tool = value.tool, step = step, handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, start_irc = start_irc,
-		prompt_env = if start_irc ~= nil then nil elseif steers ~= nil then value.turn.start_env else value.turn.prompt_env,
-		steers = if steers ~= nil and #steers > 0 then steers else nil, dialog = value.dialog, feed = value,
-		omp_session = value.session_id, lineage = C.read_lineage(value.lineage), task = value.turn.task,
+		prompt_env = value.turn.start_env,
+		steers = if #steers > 0 then steers else nil, dialog = value.dialog, feed = value,
+		omp_session = value.session_id, forked_from = C.read_forked_from(value.forked_from), lineage = C.read_lineage(value.lineage), task = value.turn.task,
 		re_question = value.turn.re_question,
 	}
 	if value.turn.hands == nil and previous and previous.turn_started == facts.turn_started then
 		facts.handoffs = previous.handoffs
-	end
-	if start_irc == nil and steers == nil and facts.prompt_env == nil and previous and previous.turn_started == facts.turn_started then
-		facts.prompt_env = previous.prompt_env
 	end
 	if previous and facts.turn == previous.turn then facts.reason = previous.reason end
 	return facts

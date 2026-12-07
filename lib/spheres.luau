@@ -20,6 +20,9 @@ export type Sphere = {
 	deny: { string },
 	settings: any,
 	from: string?,
+	-- Cards without an agent (`discover`): "none", "git" or "folders"; nil
+	-- follows Settings › Discovery.
+	discover: string?,
 }
 export type Problem = { code: string, at: string }
 export type List = { restricted: boolean, items: { string } }
@@ -78,6 +81,17 @@ function Spheres.under(path: string, folder: string): boolean
 		return true
 	end
 	return path == folder or string.sub(path, 1, #folder + 1) == folder .. "/"
+end
+
+-- One spelling for macOS's aliased system folders: /private/tmp and /tmp
+-- (also var and etc) are the same place. Compare paths by this key.
+function Spheres.place_key(path: string): string
+	local rest = string.match(path, "^/private(/.+)$")
+	if rest ~= nil then
+		local top = string.match(rest, "^/([^/]+)")
+		if top == "tmp" or top == "var" or top == "etc" then return rest end
+	end
+	return path
 end
 
 function Spheres.depth(path: string): number
@@ -186,8 +200,8 @@ function Spheres.auto_add_value(kind: string, value: any, home: string): string?
 	return nil
 end
 
-local item_kinds = { model = true, provider = true, tool = true, mcp = true, skill = true, agent = true, extension = true }
-local exact_kinds = { mcp = true, agent = true, extension = true }
+local item_kinds = { model = true, provider = true, tool = true, mcp = true, skill = true, rule = true, agent = true, extension = true }
+local exact_kinds = { mcp = true, rule = true, agent = true, extension = true }
 
 local function absent(home: string, why: string?, code: string?, at: string?): SpheresFile
 	return {
@@ -261,11 +275,16 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 				problem("invalid_projects_folder", at .. "/projects_folder")
 				folder = nil
 			end
+			-- Simul's own key: other readers ignore it, so an unknown value
+			-- reads as absent (the default) instead of a problem.
+			local discover = J.get(node, "discover")
+			if discover ~= "none" and discover ~= "git" and discover ~= "folders" then discover = nil end
 			local sphere: Sphere = {
 				name = name, projects_folder = folder, auto_adds = {}, modes = strings(J.get(node, "modes")),
 				also_use = {}, bundles = {}, allow = {}, deny = {},
 				settings = if J.is_obj(settings) then settings else J.obj(),
 				from = if from == "seed" or from == "pattern" then from else nil,
+				discover = discover,
 			}
 			for k, add in items(J.get(node, "auto_adds")) do
 				local kind = J.get(add, "kind")
@@ -812,13 +831,11 @@ end
 
 local function rename_editor_references(tree: any, old: string, new: string?)
 	local editor = J.get(J.get(tree, "editors"), Spheres.EDITOR)
-	for _, prefix in { "pattern-kept:", "repos:" } do
-		local key = prefix .. old
-		local value = J.get(editor, key)
-		if value ~= nil then
-			J.del(editor, key)
-			if new then J.set(editor, prefix .. new, value) end
-		end
+	local key = "pattern-kept:" .. old
+	local value = J.get(editor, key)
+	if value ~= nil then
+		J.del(editor, key)
+		if new then J.set(editor, "pattern-kept:" .. new, value) end
 	end
 end
 
@@ -1113,223 +1130,6 @@ function Spheres.sync_pattern(tree: any, folders: { string }, home: string): ({ 
 		end
 	end
 	return added, removed, kept
-end
-
--- Convert the v1 format. This is the only reader of its keys.
-export type MigrationEntry = { code: string, from: string, to: string? }
-
-local function folder_add(path: string): any
-	local node = J.obj()
-	J.set(node, "kind", "folder")
-	J.set(node, "value", path)
-	return node
-end
-
-local function generated_name(base: string, label: string, reserved: { [string]: boolean }): string
-	local n = 1
-	while true do
-		local suffix = " (" .. label .. (if n == 1 then "" else " " .. n) .. ")"
-		local stop = (utf8.offset(base, 65 - #suffix) or (#base + 1)) - 1
-		local name = string.sub(base, 1, stop) .. suffix
-		if not reserved[name] then
-			reserved[name] = true
-			return name
-		end
-		n += 1
-	end
-end
-
-function Spheres.convert_v1(text: string, home: string): (any, { MigrationEntry }, Problem?, string?)
-	local report: { MigrationEntry } = {}
-	local function note(code: string, from: string, to: string?)
-		table.insert(report, { code = code, from = from, to = to })
-	end
-	local tree, why, duplicate = J.decode(text, true)
-	if tree == nil then
-		return nil, report, { code = if duplicate then "duplicate_json_key" else "invalid_json", at = duplicate or "" }, why
-	end
-	if J.number(J.get(tree, "version")) ~= 1 then
-		return nil, report, { code = "wrong_version", at = "/version" }, "the old file does not have version 1"
-	end
-	local legacy = J.get(tree, "areas")
-	if not J.is_arr(legacy) then
-		return nil, report, { code = "invalid_areas", at = "/areas" }, "the old file has no areas array"
-	end
-	for _, v2 in { "spheres", "placements", "lists" } do
-		if J.get(tree, v2) ~= nil then
-			return nil, report, { code = "v2_key_present", at = "/" .. v2 }, "the old file already has a " .. v2 .. " key"
-		end
-	end
-	local out = J.obj()
-	local spheres = J.arr()
-	local lists = J.obj()
-	local restricted = J.get(tree, "restricted")
-	local denied = J.get(tree, "deny")
-	for _, key in tree.keys do
-		if key == "version" then J.set(out, key, J.num(2))
-		elseif key == "areas" then J.set(out, "spheres", spheres)
-		elseif key ~= "restricted" and key ~= "deny" then J.set(out, key, J.get(tree, key)) end
-	end
-	note("version_changed", "/version", "/version")
-	note("key_renamed", "/areas", "/spheres")
-
-	local reserved: { [string]: boolean } = {}
-	for _, section in { restricted, denied } do
-		for _, name in keys(section) do reserved[name] = true end
-	end
-	local allow_names: { [string]: string } = {}
-	local deny_names: { [string]: string } = {}
-	local function put_list(name: string, is_restricted: boolean, converted: { any })
-		local record = J.obj()
-		J.set(record, "restricted", is_restricted)
-		J.set(record, "items", J.arr(converted))
-		J.set(lists, name, record)
-	end
-	for _, field in { "restricted", "deny" } do
-		local is_restricted = field == "restricted"
-		local section = if is_restricted then restricted else denied
-		local names = if is_restricted then allow_names else deny_names
-		if section ~= nil and not J.is_obj(section) then note("invalid_list", "/" .. field) end
-		for _, name in keys(section) do
-			local from = J.pointer("/" .. field, name)
-			local node = J.get(section, name)
-			if name == "" or (utf8.len(name) or #name) > 64 then
-				note("invalid_list_name", from)
-				continue
-			elseif not J.is_obj(node) then
-				note("invalid_list", from)
-				continue
-			end
-			local chosen = if not is_restricted and allow_names[name] then generated_name(name, "deny", reserved) else name
-			names[name] = chosen
-			local to = J.pointer("/lists", chosen)
-			note(if chosen == name then "list_converted" else "list_renamed", from, to)
-			local converted: { any } = {}
-			for _, key in if is_restricted then { "models" } else { "models", "disabledProviders" } do
-				local raw_items = J.get(node, key)
-				if raw_items ~= nil and not J.is_arr(raw_items) then note("invalid_list_item", from .. "/" .. key) end
-				for k, value in items(raw_items) do
-					local item_from = from .. "/" .. key .. "/" .. (k - 1)
-					if type(value) ~= "string" or value == "" then
-						note("invalid_list_item", item_from)
-					else
-						local item = if key == "models" then "model:" .. value
-							else "provider:" .. string.gsub(value, "[\\*]", "\\%0")
-						note("item_converted", item_from, to .. "/items/" .. #converted)
-						table.insert(converted, item)
-					end
-				end
-			end
-			for _, key in keys(node) do
-				if key ~= "models" and (is_restricted or key ~= "disabledProviders") then
-					note("obsolete_list_key", J.pointer(from, key))
-				end
-			end
-			put_list(chosen, is_restricted, converted)
-		end
-	end
-
-	local seen: { [string]: boolean } = {}
-	for index, node in legacy.items do
-		local from = "/areas/" .. (index - 1)
-		local name = J.get(node, "name")
-		if not Spheres.valid_name(name) then
-			note("invalid_sphere_name", from .. "/name")
-			continue
-		elseif seen[name] then
-			note("duplicate_sphere_name", from .. "/name")
-			continue
-		end
-		seen[name] = true
-		for _, key in { "auto_adds", "also_use" } do
-			if J.get(node, key) ~= nil then note("v1_key_dropped", J.pointer(from, key)) end
-		end
-		local to = "/spheres/" .. #spheres.items
-		local sphere = J.obj()
-		for _, key in keys(node) do
-			if key ~= "paths" and key ~= "projects_folder" and key ~= "allow" and key ~= "deny" and key ~= "remove"
-				and key ~= "auto_adds" and key ~= "also_use" then
-				J.set(sphere, key, J.get(node, key))
-			end
-		end
-		local old_folder = J.get(node, "projects_folder")
-		local folder: any = J.null
-		local adds: { any } = {}
-		if old_folder == false then
-			note("projects_folder_disabled", from .. "/projects_folder", to .. "/projects_folder")
-		elseif old_folder ~= nil then
-			note("obsolete_projects_folder", from .. "/projects_folder")
-		end
-		local old_paths = J.get(node, "paths")
-		if old_paths ~= nil and not J.is_arr(old_paths) then note("invalid_path", from .. "/paths") end
-		for k, path in items(old_paths) do
-			local path_from = from .. "/paths/" .. (k - 1)
-			local bare_home = path == "~"
-			if bare_home then path = "~/" end
-			if folder_path(path, home) == nil then
-				note("invalid_path", path_from)
-			elseif old_folder ~= false and folder == J.null then
-				folder = path
-				if bare_home then note("path_spelling_changed", path_from, to .. "/projects_folder") end
-				note("path_became_projects_folder", path_from, to .. "/projects_folder")
-			else
-				if bare_home then note("path_spelling_changed", path_from, to .. "/auto_adds/" .. #adds .. "/value") end
-				note("path_became_auto_add", path_from, to .. "/auto_adds/" .. #adds .. "/value")
-				table.insert(adds, folder_add(path))
-			end
-		end
-		J.set(sphere, "projects_folder", folder)
-		if #adds > 0 then J.set(sphere, "auto_adds", J.arr(adds)) end
-		for _, field in { "allow", "deny" } do
-			local names = if field == "allow" then allow_names else deny_names
-			local converted: { any } = {}
-			local raw_refs = J.get(node, field)
-			if raw_refs ~= nil and not J.is_arr(raw_refs) then note("unknown_list", from .. "/" .. field) end
-			for k, reference in items(raw_refs) do
-				local ref = from .. "/" .. field .. "/" .. (k - 1)
-				local chosen = names[reference]
-				if chosen == nil then
-					note("unknown_list", ref)
-				else
-					if reference ~= chosen then note("reference_renamed", ref, to .. "/" .. field .. "/" .. #converted) end
-					table.insert(converted, chosen)
-				end
-			end
-			if field == "deny" then
-				local remove_items: { any } = {}
-				local indices: { number } = {}
-				local raw_remove = J.get(node, "remove")
-				if raw_remove ~= nil and not J.is_arr(raw_remove) then note("invalid_remove_item", from .. "/remove") end
-				for k, item in items(raw_remove) do
-					local kind, value
-					if type(item) == "string" then kind, value = string.match(item, "^([^:]+):(.+)$") end
-					if kind == "extension-module" then kind = "extension"
-					elseif kind ~= "agent" and kind ~= "mcp" and kind ~= "skill" then kind = nil end
-					if kind then
-						table.insert(remove_items, kind .. ":" .. (value :: string))
-						table.insert(indices, k - 1)
-					else
-						note("invalid_remove_item", from .. "/remove/" .. (k - 1))
-					end
-				end
-				if #remove_items > 0 then
-					local chosen = generated_name(name, "remove", reserved)
-					local list_at = J.pointer("/lists", chosen)
-					note("remove_became_deny", from .. "/remove", to .. "/deny/" .. #converted)
-					table.insert(converted, chosen)
-					for k, old_index in indices do
-						note("item_converted", from .. "/remove/" .. old_index, list_at .. "/items/" .. (k - 1))
-					end
-					note("deny_survives_env_drop", from .. "/remove", list_at)
-					put_list(chosen, false, remove_items)
-				end
-			end
-			if #converted > 0 then J.set(sphere, field, J.arr(converted)) end
-		end
-		table.insert(spheres.items, sphere)
-	end
-	if #lists.keys > 0 then J.set(out, "lists", lists) end
-	return out, report
 end
 
 local function read_text(fs: any, path: string, limit: number): string?

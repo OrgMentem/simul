@@ -80,14 +80,94 @@ function Snooze.due(ctx: C.ViewCtx, agent: C.Agent): boolean
 	return left ~= nil and left <= Snooze.alert_s(ctx, agent)
 end
 
--- Whether a needs-you agent can be snoozed: not a crew card, and its cache
--- has more than the shortest wake time left (user, 2026-11-10: "there's no
--- point snoozing cold cards"), and more than its wake before omp's idle
--- compaction: such a snooze would wake at once.
-function Snooze.can(agent: C.Agent, now: number): boolean
+-- A crew snooze (user, 2026-12-06, "build B"): Snooze on a crew
+-- card snoozes each member that needs you, each with its own wake time, so
+-- the card leaves Needs you once none is left there. Only a warm member
+-- wakes the crew; when one does, every snoozed member wakes with it
+-- (Snooze.to_wake), and the card comes back whole. A crew whose members that
+-- need you are all cold is not snoozed, as a cold card is not.
+--
+-- Each member's snooze is its own action, and the members of one crew can
+-- sit in different windows, so the snoozes land one by one: a crew counts as
+-- out of warm members only once none of them needs you any more, so a cold
+-- member's snooze that lands before a warm one's wakes nothing.
+
+-- The crew `agent` is a member of, or nil.
+local function crew_of(list: C.List?, agent: C.Agent): C.Crew?
+	if list == nil or agent.crew == nil then
+		return nil
+	end
+	for _, crew in list.crews or {} do
+		if crew.root == agent.crew then
+			return crew
+		end
+	end
+	return nil
+end
+
+-- An agent's own lane: a crew's root stands in its crew's lane (lib/links.luau).
+local function own_lane(agent: C.Agent): C.Lane
+	return agent.own_lane or agent.lane
+end
+
+-- Whether one agent's cache has more than the shortest wake time left (user,
+-- 2026-11-10: "there's no point snoozing cold cards"), and more than its
+-- wake before omp's idle compaction: such a snooze would wake at once.
+local function warm_enough(agent: C.Agent, now: number): boolean
 	local left = Snooze.left(agent, now)
 	local least = math.max((tonumber(ALERTS[1]) :: number) * 60, Snooze.floor_s(agent) or 0)
-	return agent.lane == "needs" and agent.crew == nil and left ~= nil and left > least
+	return left ~= nil and left > least
+end
+
+-- The agents a snooze of `agent`'s card takes, the warmest first (a crew's
+-- warm members go before its cold ones, so a cold one never waits snoozed
+-- alone: Snooze.to_wake). Empty when the card cannot be snoozed.
+function Snooze.targets(list: C.List?, agent: C.Agent, now: number): { C.Agent }
+	if agent.crew == nil then
+		return if agent.lane == "needs" and warm_enough(agent, now) then { agent } else {}
+	end
+	local crew = crew_of(list, agent)
+	if list == nil or crew == nil or crew.lane ~= "needs" then
+		return {}
+	end
+	local out: { C.Agent } = {}
+	local warm = false
+	for _, pane in crew.needs do
+		local member = Model.by_pane(list.agents, pane)
+		if member ~= nil and own_lane(member) == "needs" then
+			table.insert(out, member)
+			warm = warm or warm_enough(member, now)
+		end
+	end
+	if not warm then
+		return {}
+	end
+	table.sort(out, function(a, b)
+		return (Snooze.left(a, now) or -1) > (Snooze.left(b, now) or -1)
+	end)
+	return out
+end
+
+-- Whether `agent`'s card can be snoozed. A crew member's needs `list`.
+function Snooze.can(agent: C.Agent, now: number, list: C.List?): boolean
+	return #Snooze.targets(list, agent, now) > 0
+end
+
+-- The snoozed agents a wake of `agent`'s card takes back: its own, or its
+-- crew's snoozed members.
+function Snooze.snoozed_in(list: C.List?, agent: C.Agent): { C.Agent }
+	local crew = crew_of(list, agent)
+	if list == nil or crew == nil then
+		return if agent.snoozed then { agent } else {}
+	end
+	local out: { C.Agent } = {}
+	for _, pane in crew.members do
+		local member = Model.by_pane(list.agents, pane)
+		if member ~= nil and member.snoozed then
+			table.insert(out, member)
+		end
+	end
+	return out
 end
 
 -- The wake time a new snooze takes: the setting's, or, when the cache has no
@@ -111,9 +191,10 @@ end
 -- where the card's touch-and-hold menu has it: lanes.css), while its cache is
 -- warm. A snoozed card's corner: the × alone (wake is in its menu and on `S`;
 -- its `warm` tag went in 0.106.0, the cache line says it).
-function Snooze.corner(agent: C.Agent, corner: { any }, now: number): { any }
-	if agent.crew == nil and not agent.snoozed and Snooze.can(agent, now) then
-		table.insert(corner, 1, U.ibutton("snooze", "moon", "Snooze (s)", "snooze=" .. agent.pane, "ar-card-x is-snooze"))
+function Snooze.corner(ctx: C.ViewCtx, agent: C.Agent, corner: { any }): { any }
+	if not agent.snoozed and own_lane(agent) == "needs" and Snooze.can(agent, ctx.now, ctx.list) then
+		local title = if agent.crew ~= nil then "Snooze the crew (s)" else "Snooze (s)"
+		table.insert(corner, 1, U.ibutton("snooze", "moon", title, "snooze=" .. agent.pane, "ar-card-x is-snooze"))
 	end
 	return corner
 end
@@ -121,7 +202,7 @@ end
 -- Whether the idle lane holds a card past its alert time.
 local function any_due(ctx: C.ViewCtx, list: C.List): boolean
 	for _, agent in Model.lane(list, "idle") do
-		if Snooze.due(ctx, agent) then
+		if Snooze.due(ctx, Model.idle_face(list, agent, ctx.now)) then
 			return true
 		end
 	end
@@ -146,7 +227,7 @@ export type Tier = { n: number, agents: { C.Agent } }
 function Snooze.tiers(list: C.List, now: number): { Tier }
 	local out: { Tier } = {}
 	for _, agent in Model.lane(list, "idle") do
-		local n = Model.idle_tier(agent, now)
+		local n = Model.idle_tier(Model.idle_face(list, agent, now), now)
 		local last = out[#out]
 		if last == nil or last.n ~= n then
 			last = { n = n, agents = {} }
@@ -298,8 +379,9 @@ function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 			local open = agent.pane == ctx.ui.open
 			if ctx.leaving == nil or not ctx.leaving[agent.pane] or open then
 				shown += 1
-				local near = Snooze.alert_s(ctx, agent)
-				local left = Snooze.left(agent, ctx.now)
+				local face = Model.idle_face(list, agent, ctx.now)
+				local near = Snooze.alert_s(ctx, face)
+				local left = Snooze.left(face, ctx.now)
 				local tone = if left == nil then "mute" elseif left <= near then "due" else "warm"
 				table.insert(kids, U.el("button", {
 					key = "s" .. agent.pane,
@@ -331,21 +413,126 @@ end
 -- roster that was not running at the time: user, 2026-11-10, of a snoozed
 -- card with no cache line and a grey pip, "can we always keep the cache line
 -- with the warm row?"), always; a card marked done, with `snooze_return` at
--- `back`. Once per spell: `woken` holds pane -> the spell's `since`, which the
--- caller records once the wake went out (a wake refused while the list is
--- stale is tried again; 0.83.3).
-function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }): { number }
+-- `back`. Once per spell: `woken` holds pane -> the spell's `since`, which
+-- the caller records once the wake went out (a wake refused while the list
+-- is stale is tried again; 0.83.3).
+--
+-- A crew's snoozed members wake by snooze group (Snooze.crew_wakes).
+-- `waking`, the caller's, holds the groups whose wake has begun
+-- (Snooze.group_key), so a member whose wake did not go out (a full outbox)
+-- still wakes on a later pass.
+function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }, waking: { [string]: boolean }?, marks: any?): { number }
 	local out: { number } = {}
 	local list = ctx.list
 	if list == nil then
 		return out
 	end
+	local group_due: { [string]: boolean } = {}
+	for _, crew in list.crews or {} do
+		for key, due in Snooze.crew_wakes(ctx, list, crew, marks) do
+			local at = tostring(crew.root) .. "/" .. key
+			group_due[at] = due or (waking ~= nil and waking[at] == true)
+		end
+	end
+	if waking ~= nil then
+		-- A group none of whose members is snoozed any more is done waking.
+		for at in waking do
+			if group_due[at] == nil then
+				waking[at] = nil
+			end
+		end
+	end
 	local back = ctx.settings.snooze_return == "back"
 	for _, agent in list.agents do
+		local fresh = woken[agent.pane] ~= agent.since
+		if agent.crew ~= nil and agent.snoozed then
+			if fresh and agent.dismissed and own_lane(agent) == "idle" and group_due[Snooze.group_key(agent)] then
+				table.insert(out, agent.pane)
+			end
+			continue
+		end
 		local due = Snooze.due(ctx, agent) or (agent.snoozed == true and cold(agent, ctx.now))
-		if agent.dismissed and agent.lane == "idle" and (agent.snoozed or back) and woken[agent.pane] ~= agent.since and due then
+		if agent.dismissed and own_lane(agent) == "idle" and (agent.snoozed or back) and fresh and due then
 			table.insert(out, agent.pane)
 		end
+	end
+	return out
+end
+
+-- A snoozed crew member's group, as `to_wake`'s `waking` keys it: its crew's
+-- root and its snooze group ("" for a snooze without one).
+function Snooze.group_key(agent: C.Agent): string
+	return tostring(agent.crew) .. "/" .. (agent.snooze_group or "")
+end
+
+type Group = { warm: boolean, due: boolean, latest: number, earliest: number, targets: { [number]: boolean } }
+
+-- Whether each snooze group of a crew's snoozed members wakes now, by group
+-- id ("" for snoozes without one); empty when no member is snoozed. A group
+-- wakes:
+-- - when one of its warm members reaches its wake time;
+-- - when one of its members woke (by hand, or a wake that went out before
+--   this roster's), so the others come back with it;
+-- - when a member needs you on a need that began after the group's snooze
+--   (the card is back, so it comes back whole);
+-- - when none of its members is warm any more and none is still to be
+--   snoozed. Each member's snooze is its own action, maybe in another
+--   window, so a cold member's snooze can land long before a warm one's; a
+--   member of the group that still needs you on a need from before the snooze
+--   is on its way until its action expires (TIME.action_expiry_s). A member
+--   outside the group (one Focus hid) holds nothing up.
+-- A member that was not warm enough to snooze on its own when it was snoozed
+-- (it rode along with a warmer one) counts as cold: its wake time can already
+-- have passed. A snooze that lands after its group came back is dropped
+-- (window dismiss_agent).
+function Snooze.crew_wakes(ctx: C.ViewCtx, list: C.List, crew: C.Crew, marks: any?): { [string]: boolean }
+	local groups: { [string]: Group } = {}
+	local sleeping: { [number]: boolean } = {}
+	for _, pane in crew.members do
+		local member = Model.by_pane(list.agents, pane)
+		if member ~= nil and member.dismissed and member.snoozed and own_lane(member) == "idle" then
+			sleeping[pane] = true
+			local key = member.snooze_group or ""
+			local g = groups[key]
+			if g == nil then
+				g = { warm = false, due = false, latest = 0, earliest = math.huge, targets = {} }
+				groups[key] = g
+			end
+			local at = member.snoozed_at
+			if at ~= nil then
+				g.latest, g.earliest = math.max(g.latest, at), math.min(g.earliest, at)
+			end
+			for _, target in member.snooze_panes or {} do
+				g.targets[target] = true
+			end
+			if Snooze.left(member, ctx.now) ~= nil and (at == nil or warm_enough(member, at)) then
+				g.warm = true
+				g.due = g.due or Snooze.due(ctx, member)
+			end
+		end
+	end
+	local out: { [string]: boolean } = {}
+	for key, g in groups do
+		-- A group a member woke with (`marks`: Contracts.CREW_WOKE_KEY, which
+		-- outlasts that member's spell) is back.
+		local woke = key ~= "" and type(marks) == "table" and type(marks[key]) == "number"
+		local wakes, landing = g.due or woke, false
+		local fresh = g.earliest ~= math.huge and ctx.now - g.earliest < C.TIME.action_expiry_s
+		for _, pane in crew.members do
+			local member = Model.by_pane(list.agents, pane)
+			if wakes or member == nil or sleeping[pane] then
+				continue
+			end
+			if key ~= "" and member.woke_group == key then
+				wakes = true
+			elseif not member.dismissed and own_lane(member) == "needs" then
+				if member.since > g.latest then
+					wakes = true
+				end
+				landing = landing or (fresh and g.targets[pane] == true)
+			end
+		end
+		out[key] = wakes or (not g.warm and not landing)
 	end
 	return out
 end

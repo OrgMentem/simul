@@ -39,7 +39,6 @@ local Route = require("./lib/route")
 local Search = require("./lib/search")
 local Sheets = require("./lib/v_sheets")
 local TextEdit = require("./lib/textedit")
-local NewFolder = require("./lib/new_folder")
 local Top = require("./lib/v_top")
 local Transcript = require("./lib/transcript")
 local Subagents = require("./lib/subagents")
@@ -83,7 +82,7 @@ local FINAL: { [string]: boolean } = {
 local KEEPS_EDITOR: { [string]: boolean } = {
 	send = true, quick = true, reply = true, edit = true, ["leave-editor"] = true, none = true,
 	["send-mode"] = true, unchoose = true, clear = true, unattach = true, ["paste-mode"] = true, recall = true, unqueue = true, ["btw-dismiss"] = true, tool = true,
-	["stream-toggle"] = true, ["stream-pick"] = true,
+	["stream-toggle"] = true, ["stream-pick"] = true, ["resend-cancel"] = true,
 }
 -- The delivery modes by their ⌃ digit (lib/contracts.luau Mode).
 local MODE_BY_N: { C.Mode } = { "steer", "follow_up", "interrupt" }
@@ -116,7 +115,7 @@ type Roster = {
 	raw_repo_projects: { C.LayerRepo }?, -- Discovery's choices before Focus
 	repo_names: { list: C.List, chosen: { C.LayerRepo }, named: { C.LayerRepo } }?,
 	repo_projects: { C.LayerRepo }?, -- Search.refresh limits these to the current focus
-	repo_input: { text: string?, repos: { C.LayerRepo }?, choice: string, default: string, expiry: number? }?,
+	repo_input: { text: string?, repos: { C.LayerRepo }?, choice: string, expiry: number? }?,
 	repos_wanted: boolean?,
 	-- All or Choose (lib/focus_view.luau); the block state keeps it (FocusView.dump).
 	focus_override: { all: boolean?, spheres: { string }?, before: { string }? }?,
@@ -244,10 +243,11 @@ local function notice(roster: Roster, text: string)
 end
 
 -- Saves the block state now (drafts included), instead of at the end of the hook.
-local function save_now(roster: Roster)
-	pcall(function()
+local function save_now(roster: Roster): boolean
+	local ok = pcall(function()
 		roster.cx:save()
 	end)
+	return ok
 end
 
 -- Text cut in an editor goes to the clipboard (⌘X).
@@ -389,6 +389,7 @@ local function read_settings(raw: any): C.Settings
 		auto_dismiss = base.auto_dismiss,
 		ask_marks = base.ask_marks,
 		update_check = base.update_check,
+		update_auto = base.update_auto,
 		bar_hide = base.bar_hide,
 		follow_focus = base.follow_focus,
 		arrival_banner = base.arrival_banner,
@@ -435,6 +436,7 @@ end
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.sound), tostring(s.all_windows), tostring(s.quiet), tostring(s.auto_dismiss), tostring(s.ask_marks), tostring(s.update_check),
+		tostring(s.update_auto),
 		tostring(s.bar_hide), tostring(s.follow_focus), tostring(s.arrival_banner), tostring(s.tern_banners),
 		tostring(s.return_key),
 		tostring(s.classify_model),
@@ -483,8 +485,7 @@ local function sync_settings(roster: Roster, now: number, rollback: boolean?): b
 		if now >= pending.expires then
 			roster.pending[name] = nil
 		elseif name == "actions" then
-			-- The list just saved is at this revision: no default comes back.
-			local saved = C.read_actions({ actions = pending.value, actions_rev = C.ACTIONS_REV })
+			local saved = C.read_actions({ actions = pending.value })
 			if actions_sig(effective.actions) == actions_sig(saved) then
 				roster.pending[name] = nil
 			else
@@ -582,7 +583,8 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 			focus = require("./lib/v_drawer").focus_now(roster.ui, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, roster.ui.editing), focus)
 		end
 		if focus ~= nil then
-			table.insert(ops, { "focus", focus })
+			-- No field at all after a tap on the card's text (lib/text_leave.luau).
+			table.insert(ops, { "focus", if focus == require("./lib/text_leave").NO_FOCUS then tern.json.null else focus })
 		end
 		if #ops > 0 then
 			pcall(function()
@@ -626,21 +628,31 @@ end
 
 local function ctx_of(roster: Roster): C.ViewCtx
 	local now = os.time()
+	local Slow = require("./lib/slow_render")
 	require("./lib/v_cold").sync(roster)
+	Slow.mark("ctx cold")
 	local list = Search.current(roster, now)
+	Slow.mark("ctx search")
 	Route.Crew.sync(roster.ui, list)
 	if (roster :: any).focus_order then
 		(roster :: any).focus_order = nil
 		roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else list)
 		want_layers(roster)
+		Slow.mark("ctx order")
 	end
 	local filtered = roster.filtered
 	Model.colors = roster.settings.colors or {}
 	local focus = (roster :: any).focus_folders
 	local sheet = roster.ui.sheet
-	local editing_spheres = SphereView.mode.get(roster.ui) ~= nil
-	local filtered_history = filtered ~= nil and not (sheet ~= nil and sheet.kind == "new")
+	-- The new-agent form, and the session explorer it opened, list a folder's
+	-- whole history: a Find query does not narrow them.
+	local filtered_history = filtered ~= nil and not (sheet ~= nil and (sheet.kind == "new" or (sheet.kind == "sessions" and Route.extra(sheet).back ~= nil)))
 	local full_layers = sheet ~= nil and sheet.kind == "settings" and Sheets.page(sheet) == Sheets.PROJECTS
+	-- Outside a search, each folder's whole history (lib/archive.luau
+	-- `histories`): its card counts every older session, its explorer
+	-- lists them all. A search's lists are its matches.
+	local past = if filtered_history and filtered ~= nil then filtered.past else require("./lib/archive").histories((roster :: any).focus_past or Past.view(now), now)
+	Slow.mark("ctx past")
 	return {
 		list = list,
 		raw_list = roster.list,
@@ -650,6 +662,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		focus_counts = roster.focus_counts,
 		focus_folders = if focus ~= nil then focus.folders else nil,
 		focus_spheres_file = if focus ~= nil then focus.reg else nil,
+		project_spheres = (roster :: any).project_spheres,
 		probes = roster.probes,
 		visible = if filtered ~= nil then filtered.list else nil,
 		matched_projects = if filtered ~= nil then filtered.projects else nil,
@@ -663,16 +676,14 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		now = now,
 		now_ms = tern.now() :: number,
 		detail = nil,
-		-- Outside a search, each folder's whole history (lib/archive.luau
-		-- `histories`): its card counts every older session, its explorer
-		-- lists them all. A search's lists are its matches.
-		past = if filtered_history and filtered ~= nil then filtered.past else require("./lib/archive").histories((roster :: any).focus_past or Past.view(now), now),
+		past = past,
 		summaries = Past.summaries(),
 		layers = if full_layers then Layers.view() else (roster :: any).focus_layers or Layers.view(),
 		repo_projects = roster.repo_projects,
 		raw_repo_projects = roster.raw_repo_projects,
-		spheres_history = if editing_spheres then Past.all() else nil,
-		spheres_archive = if editing_spheres then require("./lib/archive").folders() else nil,
+		inventory_wake = function()
+			if SphereView.mode.get(roster.ui) then pcall(function() roster.cx:render() end) end
+		end,
 		roots_env = tern.getenv("SIMUL_ROOTS"),
 		-- The classifier's last failure (kv `classifier_v1`, the host writes it),
 		-- for the settings sheet's classifier row; read only while it is open.
@@ -680,11 +691,14 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		classify_stats = if sheet ~= nil and sheet.kind == "settings" then C.read_classify_stats(select(2, pcall(tern.kv.get, C.CLASSIFY_STATS_KEY))) else nil,
 		-- The update check and Update (lib/update.luau): the settings row and
 		-- the view switch's notice.
-		update = require("./lib/update").view(tern, roster.settings.update_check ~= false),
+		update = require("./lib/update").view(tern, roster.settings.update_check ~= false, sheet ~= nil and sheet.kind == "settings"),
 		-- Closes waiting for their undo time (lib/close_undo.luau): out of
 		-- the lanes; the newest is the row's Undo.
 		held = require("./lib/close_undo").view(roster),
 		undo = require("./lib/close_undo").newest(roster),
+		-- The idle lane's closed sessions (lib/recent_closed.luau) and
+		-- whether their fold line is open.
+		recent_closed = { rows = require("./lib/recent_closed").view(now, roster.ui.resumes), open = roster.ui.closed_fold == true },
 		-- The card's answers to forms (omp's drawer in the open card), and the
 		-- roster's own `ui`, which a crew member's view copies.
 		forms = roster.forms,
@@ -1178,23 +1192,23 @@ end
 
 -- The spheres file shares the settings editor's cache. Read the choices again
 -- when the file or discovery changes, or when a chosen repo can age out.
-local function sync_repo_projects(roster: Roster, now: number): boolean
+local function sync_repo_projects(roster: Roster, now: number): (boolean, any)
 	local SpheresEditor = require("./lib/spheres_editor")
 	local RP = require("./lib/repo_projects")
 	local view = SpheresEditor.view({ settings = roster.settings, roots_env = tern.getenv("SIMUL_ROOTS") } :: any)
 	local old = roster.repo_input
-	local default = if old ~= nil and old.text == view.text then old.default else RP.default(view.reg, view.pending)
-	local choice = roster.settings.discovery or default
+	local choice = roster.settings.discovery or "off"
 	local wanted = choice ~= "off"
 	local repos = if wanted then Layers.view().repos else nil
 	local changed = false
 	if old == nil or old.text ~= view.text or old.repos ~= repos or old.choice ~= choice or (old.expiry ~= nil and now >= old.expiry) then
 		local chosen, expiry
 		if repos ~= nil then
-			chosen, expiry = RP.chosen(repos, RP.read(view.reg.tree, SpheresEditor.home(), tern.runtime.os == "macos"), now, choice)
+			local home = SpheresEditor.home()
+			chosen, expiry = RP.chosen(repos, RP.read(view.reg.tree, home, tern.runtime.os == "macos"), now, choice, view.reg, home)
 			if #chosen == 0 then chosen = nil end
 		end
-		roster.repo_input = { text = view.text, repos = repos, choice = choice, default = default, expiry = expiry }
+		roster.repo_input = { text = view.text, repos = repos, choice = choice, expiry = expiry }
 		changed = chosen ~= nil or roster.raw_repo_projects ~= nil
 		roster.raw_repo_projects = chosen
 	end
@@ -1202,7 +1216,7 @@ local function sync_repo_projects(roster: Roster, now: number): boolean
 		roster.repos_wanted = wanted
 		changed = true
 	end
-	return changed
+	return changed, view
 end
 
 -- The host polls only the layers and project folders an open roster needs.
@@ -1231,7 +1245,8 @@ function want_layers(roster: Roster)
 	local now = os.time()
 	local raw = Model.projects(list, now, if roster.repo_names then roster.repo_names.named else nil)
 	local focus = (roster :: any).focus_folders
-	local sphere_ctx: Projects.SphereCtx = { list = list, focus_folders = if focus then focus.folders else nil, focus_spheres_file = if focus then focus.reg else nil }
+	local sphere_ctx: Projects.SphereCtx = { list = list, focus_folders = if focus then focus.folders else nil,
+		focus_spheres_file = if focus then focus.reg else nil, project_spheres = (roster :: any).project_spheres }
 	local spheres: { [string]: string } = {}
 	for _, project in raw do
 		local cwd = project.cwd
@@ -1446,6 +1461,9 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	local open_was, above_was = ui.open, Carousel.above(ui.open, prev)
 	local previous, previous_view = roster.list, Search.Focus.view(roster)
 	roster.list = list
+	-- The agents this list no longer holds become the idle lane's closed
+	-- sessions (lib/recent_closed.luau).
+	require("./lib/recent_closed").note(previous, list, now, if fixture.enabled then fixture.session else nil)
 	Search.refresh(roster, Past.view(now), Layers.view(), now, true)
 	local view = Search.Focus.view(roster)
 	local before_visible = Search.Focus.list(previous, view, ui)
@@ -1847,7 +1865,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				roster.pending[name] = nil
 			end
 		end
-		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" then
+		if record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" and record.act ~= "edit-turn" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "Not done: " .. (detail or status))
 			end
@@ -1885,6 +1903,23 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				else
 					notice(roster, "Not taken back: " .. (detail or status))
 				end
+			end
+		end
+		-- A resend's rewind (lib/resend.luau) that omp refused: the edit stays
+		-- in the field, with why (C17); off screen, the notice says it. Only
+		-- the resend that asked: another send's state is its own.
+		if record.act == "edit-turn" and record.pane ~= nil and FINAL[status] and status ~= "done" then
+			local draft = ui.drafts[tostring(record.pane)]
+			local owned = draft ~= nil and draft.resend ~= nil and draft.resend.record == record.id
+			local why = "Not rewound: " .. (detail or status)
+			if draft ~= nil and owned then
+				local resend = draft.resend :: C.Resend
+				draft.rewinding, resend.going, resend.record, resend.text, resend.ready = nil, nil, nil, nil, nil
+			end
+			if draft ~= nil and owned and C.card_on_screen(ui, record.pane) and not Reply.in_flight(draft) then
+				draft.state, draft.detail, draft.failed_at = "failed", why, os.time()
+			else
+				notice(roster, why)
 			end
 		end
 		-- "interrupt and send": a turn that did not stop keeps the text unsent.
@@ -2003,6 +2038,8 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					extra.pending, extra.error, extra.error_at = nil, detail or status, os.time()
 					require("./lib/fx").render_later(roster, 3200)
 				end
+				-- A finished start has no draft. Save the closed form before its ack goes.
+				save_now(roster)
 			elseif status ~= "done" then
 				roster.cx:toast("error", "Simul could not open the new agent", detail or status)
 			end
@@ -2371,7 +2408,7 @@ local function look(roster: Roster): boolean
 			beat, current = Model.beat(roster.list, raw_beat, roster.pane)
 		end
 	end
-	if not current and not (fixture.enabled and tern.getenv("SIMUL_FIXTURE_LOADING") == "1") then
+	if not current then
 		local ok, raw = pcall(require("./lib/store").get, tern, C.list_key(roster.pane))
 		if ok and type(raw) == "table" then
 			local key = tostring(raw.gen) .. ":" .. tostring(raw.rev)
@@ -2414,7 +2451,7 @@ local function look(roster: Roster): boolean
 	-- A stop that does not come gives up on time (`send_stopped`), also while
 	-- the list stands still, as for an agent stuck at working.
 	for _, draft in roster.ui.drafts do
-		if draft.stopping and draft.stop_at ~= nil and now - draft.stop_at >= C.TIME.stop_wait_s then
+		if (draft.stopping and draft.stop_at ~= nil and now - draft.stop_at >= C.TIME.stop_wait_s) or (draft.resend ~= nil and draft.resend.going ~= nil) then
 			send_stopped(roster)
 			due = true
 			break
@@ -2478,16 +2515,17 @@ local function look(roster: Roster): boolean
 	-- The layout file's revision too (lib/layout.luau): both only grow, so
 	-- their sum moves when either does.
 	local layers_rev = Layers.rev() + require("./lib/layout").rev()
-	local repos_changed = sync_repo_projects(roster, now)
+	local repos_changed, sphere_file = sync_repo_projects(roster, now)
+	local groups_changed = require("./lib/project_spheres").refresh(roster, sphere_file, tern.now())
 	local spheres = SphereView.mode.get(roster.ui)
 	if spheres and tern.now() >= (spheres.next_check or 0) then
 		spheres.next_check = tern.now() + 1500
 		due = true
 	end
-	if repos_changed or layers_rev ~= roster.layers_rev then
+	if repos_changed or groups_changed or layers_rev ~= roster.layers_rev then
 		roster.layers_rev = layers_rev
 		derive_search(roster)
-		if repos_changed then
+		if repos_changed or groups_changed then
 			want_layers(roster)
 			repair_projects(roster)
 		end
@@ -2955,23 +2993,69 @@ local function tick()
 	-- The runs the windows report and your own commands (lib/run_layer.luau),
 	-- once a second.
 	local runs_due = false
+	local update_completion: string? = nil
 	if ticks % 4 == 0 then
 		local ok_runs, due_runs = pcall(require("./lib/run_layer").look)
 		if not ok_runs then warn_once("runs", "cannot read the runs", tostring(due_runs)) end
 		runs_due = ok_runs and due_runs == true
 		if runs_due then Projects.runs_changed() end
-		-- The update check and a running update's progress (lib/update.luau),
-		-- while a roster is open.
+		-- Keep the update guard live until its busy marker clears, even
+		-- after the last roster closes.
 		local any_roster = next(rosters)
+		local guard, now = require("./lib/update_auto"), os.time()
+		local ok_busy, idle = true, false
+		if tern.runtime.os ~= "ios" and (any_roster ~= nil or tern.fs.exists(tern.plugin.data .. guard.BUSY_MARKER)) then
+			local busy = false
+			for _, open in rosters do
+				local ui = open.ui
+				-- The new-agent prompt belongs to its sheet.
+				if ui.sheet ~= nil or (ui.page ~= nil and ui.page.edit ~= nil) then busy = true; break end
+				for _, draft in ui.drafts do
+					if Reply.typed(draft) ~= "" then busy = true; break end
+				end
+				if busy then break end
+			end
+			ok_busy, idle = pcall(guard.publish_busy, tern, now, busy)
+			if not ok_busy then warn_once("update_busy", "cannot report whether Simul is busy", tostring(idle)) end
+		end
+		-- Check for updates and show their progress while a roster is open.
 		if any_roster ~= nil then
 			local first = rosters[any_roster]
-			local ok_update, update_due = pcall(require("./lib/update").tick, tern, os.time(), first.settings.update_check ~= false)
-			if not ok_update then warn_once("update", "cannot check for updates", tostring(update_due)) end
-			runs_due = runs_due or (ok_update and update_due == true)
+			local enabled, auto = first.settings.update_check ~= false, first.settings.update_auto == true
+			local update = require("./lib/update")
+			local ok_update, update_due, completion, auto_version = pcall(update.tick, tern, now, enabled, auto, not ok_busy or idle ~= true)
+			if not ok_update then
+				warn_once("update", "cannot check for updates", tostring(update_due))
+			else
+				runs_due = runs_due or update_due == true
+				update_completion = completion
+				if auto_version ~= nil then
+					local saved = true
+					for _, open in rosters do
+						if not open.excess and not save_now(open) then saved = false; break end
+					end
+					if saved then
+						local ok_start, started = pcall(function()
+							if not guard.shared_idle(tern, os.time()) then return false end
+							local settings = tern.kv.get(SETTINGS_KEY)
+							if type(settings) ~= "table" or settings.update_check == false or settings.update_auto ~= true then
+								return false
+							end
+							local handled = update.act(tern, "update-auto", now, auto_version)
+							return handled
+						end)
+						if not ok_start then warn_once("update_auto", "cannot start the automatic update", tostring(started)) end
+						runs_due = runs_due or (ok_start and started == true)
+					else
+						warn_once("update_save", "cannot save the open Simul views before the automatic update")
+					end
+				end
+			end
 		end
 	end
 	for _, roster in rosters do
 		if not roster.excess then
+			if update_completion ~= nil then notice(roster, update_completion) end
 			local ok, due = pcall(look, roster)
 			local asked = false
 			if ticks % BTW_EVERY == 0 then
@@ -3096,6 +3180,7 @@ local function set_view(roster: Roster, view: C.View)
 		notice(roster, "Save or cancel the project appearance first.")
 		return
 	end
+	if view == "agents" and (ui :: any).arena_kit then require("./lib/kit_arena").leave(ui, true) end
 	leave_editor(roster)
 	ui.page = nil
 	local pane = Route.selected_pane(ui)
@@ -3190,6 +3275,11 @@ local function past_session(file: string): (C.PastSession?, string?)
 	if entry ~= nil and entry.cwd ~= "" then
 		return { file = entry.file, title = entry.title, at = entry.at }, entry.cwd
 	end
+	-- A closed session of the idle lane's fold (lib/recent_closed.luau).
+	local recent = require("./lib/recent_closed").lookup(file)
+	if recent ~= nil and recent.cwd ~= "" then
+		return { file = recent.file, title = recent.title, at = recent.at }, recent.cwd
+	end
 	return nil, nil
 end
 
@@ -3198,26 +3288,28 @@ end
 -- line with a spinner at the top until the agent is listed. The session is
 -- claimed, so it leaves the card's last line at once and a second tap cannot
 -- resume it twice. The cursor on it moves to the line that takes its place.
-local function resume_session(roster: Roster, file: string?)
+-- Whether the resume went to the window (false: nothing was asked).
+local function resume_session(roster: Roster, file: string?, text: string?): boolean
 	local ui = roster.ui
 	if file == nil or file == "" then
-		return
+		return false
 	end
 	local resumes = ui.resumes or {}
 	ui.resumes = resumes
 	if resumes[file] ~= nil then
-		return
+		return false
 	end
 	local session, cwd = past_session(file)
 	if session == nil or cwd == nil then
-		return
+		return false
 	end
-	local record = make_action(roster, "resume", nil, nil, { cwd = cwd, file = file })
+	local record = make_action(roster, "resume", nil, nil, { cwd = cwd, file = file, text = text })
 	if record == nil then
-		return
+		return false
 	end
 	local now = os.time()
 	resumes[file] = { file = file, cwd = cwd, title = session.title, id = record.id, pane = nil, at = now }
+	require("./lib/recent_closed").resumed(file)
 	if ui.cursor_file == file then
 		local sessions = Past.view(now)[cwd] or {}
 		local next_file: string? = nil
@@ -3230,6 +3322,7 @@ local function resume_session(roster: Roster, file: string?)
 		ui.cursor_file = next_file
 	end
 	Past.claim(file, now + C.TIME.past_claim_s)
+	return true
 end
 
 -- Folds a project card to its header, or unfolds it (a tap on the header,
@@ -3342,7 +3435,8 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		-- where new work goes: the list keeps its own order there (a replay
 		-- of the user's sessions, 2026-11-24: the newest running session's
 		-- project was the next start's 29 % of the time, the most started 41 %).
-		local seed = if direct then value elseif ui.view == "projects" then Route.cursor_cwd(ctx) else nil
+		local cursor = if direct or ui.view ~= "projects" then nil else Route.cursor_cwd(ctx)
+		local seed = if direct then value elseif cursor ~= nil then New.listed_cwd(ctx, cursor) else nil
 		local sheet = New.create(ctx, seed, direct, brief)
 		-- Where a new project goes: the new projects folder setting, else
 		-- SIMUL_ROOTS' first folder, else `~`; a sandbox's is its own
@@ -3686,10 +3780,7 @@ local function toggle_setting(roster: Roster, name: string, chosen: string?, ste
 			if C.read_choice(name, chosen) ~= chosen then return end
 			value = chosen
 		else
-			local current = values[name]
-			if current == nil and name == "discovery" then
-				current = if roster.repo_input ~= nil then roster.repo_input.default else "off"
-			end
+			local current = C.read_choice(name, values[name])
 			local at = 1
 			for i, option in options do
 				if option[1] == current then
@@ -3727,8 +3818,7 @@ local function reset_setting(roster: Roster, row: number?)
 		if field.name == "classify_model" then
 			toggle_setting(roster, field.name, C.CLASSIFY.model)
 		elseif options ~= nil then
-			local default = if field.name == "discovery" and roster.repo_input ~= nil then roster.repo_input.default else field.default
-			toggle_setting(roster, field.name, default :: string)
+			toggle_setting(roster, field.name, field.default :: string)
 		elseif (roster.settings :: any)[field.name] ~= field.default then
 			toggle_setting(roster, field.name)
 		end
@@ -3765,6 +3855,36 @@ local function new_step(roster: Roster, cwd: string?)
 	end
 end
 
+-- Resumes a past session from the new-agent form (its `Pick up where you
+-- left off` line, or the session explorer it opened): the form's message goes
+-- into the session's composer unsent, trimmed, its images and long pastes
+-- written out as a start's first message has them, and the form closes for
+-- good. A paste whose file is gone keeps the form open (the form says so).
+local function resume_from_form(roster: Roster, form: C.Sheet, file: string)
+	local fields = Route.extra(form).form
+	local text = if fields ~= nil then string.match(fields.prompt.text, "^%s*(.-)%s*$") :: string else ""
+	local message: string? = nil
+	if fields ~= nil and text ~= "" then
+		local missing
+		message, missing = require("./lib/pastes").expand(require("./lib/images").expand(text, fields.prompt.images), fields.prompt.pastes)
+		if message == nil then
+			roster.ui.sheet = form
+			notice(roster, string.format("Pasted text #%d is gone: paste it again", missing or 0))
+			return
+		end
+	end
+	-- The form leaves only once the resume is on its way: a refused one
+	-- (not updating, a full outbox) keeps it, message and all.
+	if not resume_session(roster, file, message) then
+		roster.ui.sheet = form
+		focus_field(roster, form, "prompt")
+		return
+	end
+	Route.extra(form).origin = nil
+	roster.ui.sheet = form
+	close_sheet(roster)
+end
+
 -- ⏎ on a settings row or a past session.
 local function sheet_change(roster: Roster)
 	local sheet = roster.ui.sheet
@@ -3797,9 +3917,13 @@ local function sheet_change(roster: Roster)
 		end
 	elseif sheet.kind == "sessions" then
 		-- ⏎ or `resume` in the session explorer resumes the selected session
-		-- (as a tap on its line does) and closes the sheet.
+		-- (as a tap on its line does) and closes the sheet; one opened from
+		-- the new-agent form closes it too and takes its message.
 		local session = require("./lib/v_sessions").selected(ctx_of(roster), sheet)
-		if session ~= nil then
+		local form = Route.extra(sheet).back
+		if session ~= nil and form ~= nil then
+			resume_from_form(roster, form, session.file)
+		elseif session ~= nil then
 			resume_session(roster, session.file)
 			close_sheet(roster)
 		end
@@ -3878,6 +4002,14 @@ local function sheet_cancel(roster: Roster)
 	if sheet.kind == "settings" and spheres.field ~= nil then
 		spheres.field = nil
 		queue_frame(roster, nil, "main.app")
+		return
+	end
+	-- Esc in a session explorer opened from the new-agent form goes back to
+	-- the form, its message and options as they were.
+	local form = if sheet.kind == "sessions" then Route.extra(sheet).back else nil
+	if form ~= nil then
+		roster.ui.sheet = form
+		focus_field(roster, form, "prompt")
 		return
 	end
 	close_sheet(roster)
@@ -4198,6 +4330,40 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- (the field holds other text); a card not on screen has no field to say
 	-- it, so the notice does.
 	local draft = Reply.draft(ui, agent, os.time())
+	-- A resend (lib/resend.luau): the send asks omp to rewind first, while
+	-- the card still shows the message; the edited text goes once omp gave
+	-- the message back (`send_stopped`).
+	local resend = draft.resend
+	if prompt == nil and submitted == nil and resend ~= nil then
+		-- Another send of this card's on its way, or held, keeps the field:
+		-- omp drops its queue when it rewinds.
+		if Reply.in_flight(draft) or draft.flights ~= nil or draft.stopping or draft.after_turn then
+			notice(roster, "Wait for the current send to finish, then send your edit")
+		elseif resend.going == nil and not blank(draft.buf.text) then
+			local detail = if C.open_pane(ui) == pane then build_detail(roster) else nil
+			local record: C.Action? = nil
+			local wanted = C.reply_text(agent.program, draft.buf.text)
+			if require("./lib/resend").live(draft, if detail ~= nil then detail.stream else nil) == nil then
+				draft.resend = nil
+				notice(roster, "The card no longer shows that message; your text stays")
+			elseif C.is_slash(wanted) or C.runs_code(wanted) ~= nil then
+				-- A resend sends a message; omp runs a command or code beside
+				-- its turn, which no rewind can follow.
+				draft.state, draft.detail, draft.failed_at = "failed", "Only a message can be resent; send a command or code as a reply", os.time()
+			else
+				record = make_action(roster, "edit-turn", pane, draft.identity, { text = resend.prompt })
+			end
+			if record ~= nil then
+				-- What the field holds now is what goes; later typing stays.
+				resend.going, resend.record, resend.text, draft.rewinding = os.time(), record.id, draft.buf.text, os.time()
+				draft.state, draft.detail = "draft", nil
+				if ui.choosing == pane then
+					ui.choosing = nil
+				end
+			end
+		end
+		return
+	end
 	-- Told apart now: a hold or a cold cache's delay can change the field
 	-- before the text goes (Reply.replace, the interrupt drop the guess).
 	local source = if via ~= "field" then via
@@ -4402,7 +4568,40 @@ send_stopped = function(roster: Roster)
 		return
 	end
 	for _, draft in roster.ui.drafts do
-		if draft.stopping or draft.after_turn then
+		local resend = draft.resend
+		local now = os.time()
+		if resend ~= nil and resend.ready then
+			-- omp gave the message back: the edited text goes in its place
+			-- once the agent is at its prompt (a stopped turn can still be
+			-- listed as working), or fails after TIME.stop_wait_s. The
+			-- window sends it only while omp is still at that rewind.
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
+			if agent == nil or agent.state == "exited" or agent.state == "parked" then
+				draft.resend = nil
+			elseif not Model.steers(agent) and Model.can_send(agent) then
+				draft.resend = nil
+				local text = resend.text or draft.buf.text
+				if resend.key == nil then
+					draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: try again", now
+				else
+					-- The send stands for that rewind's message, and the
+					-- window checks omp is still there (Reply.action takes
+					-- `resending` with it, also after a cold cache's wait).
+					draft.from_rewind, draft.resending = resend.key, true
+					do_send(roster, draft.pane, nil, nil, text, nil, nil, "field")
+					if Reply.in_flight(draft) then
+						require("./lib/resend").sent(draft.pane, text, now)
+					end
+				end
+			elseif now - (resend.going or now) >= C.TIME.stop_wait_s + 15 then
+				draft.resend = nil
+				draft.state, draft.detail, draft.failed_at = "failed", "The turn did not stop: try again", now
+			end
+		elseif resend ~= nil and resend.going ~= nil and now - resend.going > 16 then
+			-- No rewind came back (a list that stands still draws no card).
+			draft.rewinding, resend.going, resend.record, resend.text = nil, nil, nil, nil
+			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: try again", now
+		elseif draft.stopping or draft.after_turn then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			if agent == nil or agent.state == "exited" or agent.state == "parked" or Reply.text(draft) == "" then
 				draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
@@ -4938,6 +5137,9 @@ local function edit_key(roster: Roster, key: any)
 		if Model.can_send(agent) then
 			do_quick(roster, agent.pane, quick, true)
 		end
+	elseif result == "leave" and draft.resend ~= nil and draft.resend.going == nil then
+		-- esc while you edit a resend's message: the field gets back what it held.
+		require("./lib/resend").cancel(draft)
 	elseif result == "leave" then
 		leave_editor(roster)
 		-- The keyboard goes down: the open card takes its place again (the
@@ -5162,21 +5364,42 @@ end
 -- the needs-you lane is dismissed at once.
 local LEAVE_MS = 270
 local function dismiss_soon(roster: Roster, pane: number, mode: string?)
-	-- `mode` "snooze" (0.79.0) leaves as a dismissal does, marked snoozed, with
-	-- a shorter wake time when the cache has less than the setting's left.
-	local payload: any = if mode ~= nil then { mode = mode } else nil
-	if mode == "snooze" then
-		local snoozing = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-		payload.alert = if snoozing ~= nil then require("./lib/snooze").start_alert(ctx_of(roster), snoozing) else nil
-	end
-	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+	-- A card's targets come from the list on screen: Focus can hide some of
+	-- a crew's members (Search.current).
+	local shown = Search.current(roster, os.time())
+	local agent = Model.by_pane(if shown ~= nil then shown.agents else nil, pane)
 	if agent ~= nil and agent.crew ~= nil then
-		if mode ~= nil then return end -- a crew card is not snoozed
-		if make_action(roster, "dismiss", pane, nil, nil) ~= nil then
+		-- A crew's card: a dismissal takes the member on it; a snooze takes
+		-- every member that needs you, the warmest first (lib/snooze.luau).
+		local sent = false
+		if mode == "snooze" then
+			local Snooze = require("./lib/snooze")
+			local ctx = ctx_of(roster)
+			local targets = Snooze.targets(shown, agent, os.time())
+			-- One group for the crew's snoozes, so the members wake together
+			-- and a snooze that lands after they woke is dropped.
+			local group = tostring(roster.pane) .. "." .. tostring(roster.ui.gen) .. "." .. tostring(roster.ui.counter)
+			local panes: { number } = {}
+			for _, member in targets do
+				table.insert(panes, member.pane)
+			end
+			for _, member in targets do
+				sent = make_action(roster, "dismiss", member.pane, nil, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes }) ~= nil or sent
+			end
+		else
+			sent = make_action(roster, "dismiss", pane, nil, nil) ~= nil
+		end
+		if sent then
 			Lanes.release(roster.ui)
 			Route.Crew.clear(roster.ui, Search.current(roster, os.time()), pane)
 		end
 		return
+	end
+	-- `mode` "snooze" (0.79.0) leaves as a dismissal does, marked snoozed, with
+	-- a shorter wake time when the cache has less than the setting's left.
+	local payload: any = if mode ~= nil then { mode = mode } else nil
+	if mode == "snooze" and agent ~= nil then
+		payload.alert = require("./lib/snooze").start_alert(ctx_of(roster), agent)
 	end
 	if agent == nil or agent.lane ~= "needs" then
 		if make_action(roster, "dismiss", pane, nil, payload) ~= nil then
@@ -5202,6 +5425,14 @@ end
 
 local function perform(roster: Roster, act: string, value: string?, n: number?, key: any?)
 	local ui = roster.ui
+	-- A text tap whose field has gone already (find, an earlier tap of the
+	-- same view) does nothing, and keeps the wait that tap started.
+	if act == "text-leave" and ui.editing ~= tonumber(value) then
+		return
+	end
+	-- Every other act ends the wait after a tap on the card's text; while it
+	-- lasted, the field counts as in use (lib/text_leave.luau).
+	local left_pane = require("./lib/text_leave").take(roster)
 	-- Taps outside a popover are filtered at the event boundary
 	-- (lib/pop.luau `outside`); here a trigger may replace the open one.
 	-- `pop-stay` (a tap inside a popover) and `pop-close` (the app root
@@ -5211,10 +5442,31 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- An ⓘ's callout (lib/info.luau): `info=<id>` opens or closes it, and any
 	-- other act closes the open one, as a tap past a popover would.
 	if require("./lib/info").act(ui, act, value) then return end
+	if act == "view-kit" or act == "sph:kit" then
+		if ui.page and ui.page.edit or ui.sheet then return end
+		local spheres = SphereView.mode.get(ui)
+		if spheres then
+			if act ~= "sph:kit" then return end
+			value = SphereView.mode.kit_link(spheres)
+			if not value then return end
+			SphereView.mode.act(spheres, "sph:cancel", nil, nil)
+			SphereView.mode.act(spheres, "sph:done", nil, nil)
+		end
+		if ui.search_open then close_search(roster, false) end
+		set_view(roster, "projects")
+		ui.page, ui.ask_pop, roster.pivot_hold = nil, nil, nil
+		require("./lib/pop").close_all(ui)
+		require("./lib/kit_arena").select(roster, (roster :: any).restored_kit_view, queue_frame, function(brief: string)
+			open_sheet(roster, "new", nil, brief)
+		end, value)
+		;(roster :: any).restored_kit_view = nil
+		return
+	end
 	if act == "sph:open" or act == "sph:pick-open" then
 		if ui.sheet and ui.sheet.kind ~= "settings" then return end
 		close_sheet(roster)
 		if ui.search_open then close_search(roster, true) end
+		if (ui :: any).arena_kit then require("./lib/kit_arena").leave(ui, false) end
 		ui.view, ui.page, ui.open, ui.open_in_projects, ui.editing, ui.ask_pop = "projects", nil, nil, nil, nil, nil
 		ui.vm_sort_open, ui.layers_open, roster.pivot_hold = nil, nil, nil
 		require("./lib/pop").close_all(ui)
@@ -5223,14 +5475,31 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local n, rest = string.match(value, "^(%d+):(.+)$")
 			if n and rest then cwd, name = string.sub(rest, 1, tonumber(n)), string.sub(rest, tonumber(n) + 1) end
 		end
-		local ctx: any = ctx_of(roster)
-		ctx.spheres_history = Past.all()
-		ctx.spheres_archive = require("./lib/archive").folders()
-		SphereView.mode.open(ctx, function() pcall(function() roster.cx:render() end) end,
-			function(path: string) queue_frame(roster, nil, path) end, cwd, name, function() return ctx_of(roster) end)
+		local ready = require("./lib/spheres_presence")
+		local function check(done: (string) -> ())
+			ready.check(tern, roster.cx.pane, done)
+		end
+		check(function(result: string)
+			if ui.view ~= "projects" or ui.sheet ~= nil or ui.page ~= nil then return end
+			(ui :: any).spheres_status = if result == "ready" then nil else result
+			if result == "ready" then
+				local ctx: any = ctx_of(roster)
+				local st = SphereView.mode.open(ctx, require("./lib/spheres_roster"),
+					function() pcall(function() roster.cx:render() end) end,
+					function(path: string) queue_frame(roster, nil, path) end, cwd, name, function() return ctx_of(roster) end)
+				st.authorize = check
+			end
+			roster.cx:render()
+		end)
 		return
 	elseif act == "sph:repos-grid" then
 		(ui :: any).sph_repos_grid = not (ui :: any).sph_repos_grid
+		return
+	elseif act == "sph:found-grid" and value ~= nil then
+		-- A sphere's found cards past the first few (lib/v_projects.luau).
+		local open = (ui :: any).sph_found_open or {}
+		open[value] = not open[value] or nil;
+		(ui :: any).sph_found_open = open
 		return
 	elseif string.sub(act, 1, 4) == "sph:" then
 		local st = SphereView.mode.get(ui)
@@ -5310,9 +5579,38 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if string.sub(act, 1, 7) == "update-" then
 		-- The update row in Settings › Alerts (lib/update.luau).
-		local handled, url = require("./lib/update").act(tern, act, os.time())
+		if act == "update-restart" then
+			local sheet = Route.sheet("restart")
+			local extra = Route.extra(sheet)
+			extra.restart_reason = "feed"
+			extra.targets, extra.restart_elsewhere = Route.feed_targets(roster.list)
+			require("./lib/pop").close_all(ui, true)
+			ui.sheet = sheet
+			return
+		end
+		if act == "update-run" or act == "update-retry" then
+			-- The install can reload every roster before this hook returns.
+			-- Save the Updates row as the sheet's destination, not its old cursor.
+			local sheet = ui.sheet
+			if sheet ~= nil and sheet.kind == "settings" then
+				for index, field in Sheets.SETTINGS do
+					if field.name == "update_check" then
+						sheet.sel, Route.extra(sheet).page = index, field.page
+						break
+					end
+				end
+			end
+			for _, open in rosters do
+				if not open.excess and not save_now(open) then
+					roster.cx:toast("error", "Simul did not start the update", "Could not save the open Simul views. Try again")
+					return
+				end
+			end
+		end
+		local handled, url, command = require("./lib/update").act(tern, act, os.time())
 		if handled then
 			if url ~= nil then perform(roster, "open-url", url, nil, nil) end
+			if command ~= nil then copy_text(roster, command) end
 			return
 		end
 	end
@@ -5364,6 +5662,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		SpheresEditor.act(ctx_of(roster), if ui.sheet ~= nil then Route.extra(ui.sheet) else nil, act, value, function(cwd: string, brief: string)
 			open_sheet(roster, "new", cwd, brief)
 		end)
+		return
+	end
+	if act == "move-checkout" and value ~= nil then
+		require("./lib/v_move").open_from_link(roster, ctx_of(roster), value)
 		return
 	end
 	if act == "move-cancel" or act == "move-confirm" or act == "move-wait" or act == "move-stop-run"
@@ -5435,7 +5737,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		roster.cx:open(require("./lib/glimpse").url(value))
 		return
 	end
-	local typing = if ui.search_open then C.open_pane(ui) else ui.editing
+	local typing = if ui.search_open then C.open_pane(ui) else ui.editing or left_pane
 	if ui.search_open and string.sub(act, 1, 6) ~= "search" and act ~= "none" then
 		close_search(roster, false)
 	end
@@ -5582,6 +5884,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "view-agents" then
 		set_view(roster, "agents")
 	elseif act == "view-projects" then
+		if (ui :: any).arena_kit then require("./lib/kit_arena").leave(ui, false) end
 		set_view(roster, "projects")
 	elseif act == "sheet-settings" then
 		open_sheet(roster, "settings", nil)
@@ -5820,6 +6123,26 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			holder.start_fill = nil
 		end
 		if ui.sheet == sheet then focus_field(roster, sheet :: C.Sheet, "prompt") end
+	elseif act == "new-older" then
+		-- `N older ›` on step 2's `Pick up where you left off`: the session
+		-- explorer of the form's folder, on the first session the form does
+		-- not list. The form waits under it (`back`): esc returns to it, and a
+		-- resume takes its message (`sheet_cancel`, `sheet_change`).
+		local sheet = ui.sheet
+		local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
+		if extra == nil or extra.step ~= 2 or extra.pending ~= nil or extra.form == nil then return end
+		local Sessions = require("./lib/v_sessions")
+		local ctx = ctx_of(roster)
+		local explorer = Sessions.open(ctx, extra.form.cwd)
+		Route.extra(explorer).back = sheet
+		-- The session after the form's last line, found by its file.
+		local project = New.project(ctx, extra.form.cwd)
+		local after = if project ~= nil then project.past[(tonumber(value) or 0) + 1] else nil
+		for i, session in Sessions.list(ctx, explorer) do
+			if after ~= nil and session.file == after.file then explorer.sel = i end
+		end
+		ui.sheet = explorer
+		queue_frame(roster, { Sessions.row_path(explorer.sel) }, "main.app")
 	elseif act == "new-open" or act == "new-resume" then
 		-- A row of step 2's Agents panel (lib/v_new.luau `agent_sections`):
 		-- a running agent's card, or a past session to resume, instead of a
@@ -5831,9 +6154,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local project = New.project(ctx_of(roster), extra.form.cwd)
 			local session = if project ~= nil then project.past[tonumber(value) or 0] else nil
 			if session == nil then return end
-			extra.origin = nil
-			close_sheet(roster)
-			resume_session(roster, session.file)
+			resume_from_form(roster, sheet :: C.Sheet, session.file)
 			return
 		end
 		local pane = tonumber(value)
@@ -6160,15 +6481,24 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "dismiss" or act == "unpark" or act == "snooze" or act == "wake" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then
-			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-			if act == "snooze" and (agent == nil or not require("./lib/snooze").can(agent, os.time())) then
+			local shown = Search.current(roster, os.time())
+			local agent = Model.by_pane(if shown ~= nil then shown.agents else nil, pane)
+			if act == "snooze" and (agent == nil or not require("./lib/snooze").can(agent, os.time(), shown)) then
 				-- A cold card is not snoozed (0.83.0): `s` does nothing.
 				return
 			elseif act == "dismiss" or act == "snooze" then
 				dismiss_soon(roster, pane, if act == "snooze" then "snooze" else nil)
 			elseif act == "wake" then
-				-- A snoozed card back into the queue, lit as it arrives (0.79.0).
-				if make_action(roster, "dismiss", pane, nil, { mode = "wake" }) ~= nil then
+				-- A snoozed card back into the queue, lit as it arrives (0.79.0);
+				-- a crew's card with all its snoozed members.
+				local woke = false
+				for _, member in require("./lib/snooze").snoozed_in(shown, agent or { pane = pane } :: any) do
+					if make_action(roster, "dismiss", member.pane, nil, { mode = "wake", group = member.snooze_group or "" }) ~= nil then
+						roster.arrived_at[member.pane] = tern.now()
+						woke = true
+					end
+				end
+				if woke then
 					roster.arrived_at[pane] = tern.now()
 				end
 			else
@@ -6229,10 +6559,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif act == "snooze-alert" then
-		-- `<pane>:<minutes>`: a snoozed card's own wake time (0.83.0).
+		-- `<pane>:<minutes>`: a snoozed card's own wake time (0.83.0); on a
+		-- crew's card, the wake time of each snoozed member.
 		local pane, minutes = string.match(value or "", "^(%d+):(%d+)$")
-		if pane ~= nil then
+		local shown = Search.current(roster, os.time())
+		local agent = if pane ~= nil then Model.by_pane(if shown ~= nil then shown.agents else nil, tonumber(pane)) else nil
+		local members = if agent ~= nil then require("./lib/snooze").snoozed_in(shown, agent) else {}
+		if #members == 0 and pane ~= nil then
 			make_action(roster, "dismiss", tonumber(pane), nil, { mode = "alert", alert = minutes })
+		end
+		for _, member in members do
+			make_action(roster, "dismiss", member.pane, nil, { mode = "alert", alert = minutes })
 		end
 	elseif act == "tier-next" or act == "tier-prev" then
 		-- J / K in the idle lane (0.83.0, lib/snooze.luau).
@@ -6262,8 +6599,21 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "leave-editor" then
 		leave_editor(roster)
 		place_open(roster)
+	elseif act == "text-leave" then
+		-- A tap on the open card's text (lib/text_leave.luau): the field was
+		-- left above; Tern is asked for no focus, and a key the phone's
+		-- keyboard still sends goes back into the field.
+		local TextLeave = require("./lib/text_leave")
+		TextLeave.left(roster, tonumber(value))
+		queue_frame(roster, nil, TextLeave.NO_FOCUS)
+		place_open(roster)
 	elseif act == "new-here" then
-		local cwd = if value ~= nil and value ~= "" then value else selection_cwd(roster)
+		-- `n` while the projects view's cursor line is out of sight opens the
+		-- project list, the cursor's project first (`open_sheet`'s seed):
+		-- the press opens the form at once and picks no project you cannot
+		-- see (lib/cursor_mark.luau).
+		local key_press = value == nil or value == ""
+		local cwd = if not key_press then value elseif require("./lib/cursor_mark").hidden(ui) then nil else selection_cwd(roster)
 		open_sheet(roster, "new", cwd)
 	elseif act == "resume" then
 		-- A past session's line (`resume=<file>`), or ⏎ with the cursor on one.
@@ -6402,6 +6752,59 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			dismissed[value] = true
 			ui.btw_dismissed = dismissed
 			roster.btw = nil
+		end
+	elseif act == "rewind-edit" then
+		-- The pen beside the open card's prompt (`rewind-edit=7:<turn start>`,
+		-- lib/v_prompt.luau): the message goes to the field for an edit, and
+		-- nothing reaches omp until the send (lib/resend.luau). A second tap
+		-- cancels the edit. Only while the card still shows that turn, the
+		-- message is whole and no send of the card's is on its way.
+		local pane_text, turn_text = string.match(value or "", "^(%d+):([%d.]+)$")
+		local pane = tonumber(pane_text)
+		local agent = if pane ~= nil and C.open_pane(ui) == pane then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
+		local detail = if agent ~= nil then build_detail(roster) else nil
+		local stream = if detail ~= nil then detail.stream else nil
+		local prompt = if stream ~= nil then stream.prompt else nil
+		if agent ~= nil and stream ~= nil and string.format("%.3f", stream.started or 0) == turn_text
+			and type(prompt) == "string" and string.find(prompt, "%S") ~= nil and not U.clipped(prompt, C.LIMIT.prompt) then
+			local draft = Reply.draft(ui, agent, os.time())
+			local Resend = require("./lib/resend")
+			if draft.resend ~= nil then
+				Resend.cancel(draft)
+			elseif not (Reply.in_flight(draft) or draft.flights ~= nil or draft.stopping or draft.after_turn or draft.rewinding ~= nil) then
+				Resend.start(draft, prompt, turn_text)
+				ui.editing = agent.pane
+				queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")
+			end
+		end
+	elseif act == "resend-cancel" then
+		-- Cancel under a resend's field, or esc in it (lib/resend.luau).
+		local draft = ui.drafts[value or tostring(ui.editing or "")]
+		if draft ~= nil then
+			require("./lib/resend").cancel(draft)
+		end
+	elseif act == "rewind-undo" then
+		-- Undo on the mark of a rewind made in omp's pane
+		-- (`rewind-undo=7:<its Rewound.key>`): omp goes back to the session
+		-- it left (lib/rewound.luau `Rewound.from`), and the message it gave
+		-- back leaves the field with omp's copy. The window refuses when omp
+		-- holds another rewind's message by then.
+		local pane_text, key = string.match(value or "", "^(%d+):(.+)$")
+		local pane = tonumber(pane_text)
+		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
+		if agent ~= nil and key ~= nil then
+			local draft = Reply.draft(ui, agent, os.time())
+			make_action(roster, "undo-rewind", agent.pane, draft.identity, { rewound = key })
+		end
+	elseif act == "resend-undo" then
+		-- Undo on a card resend's "edited" mark (`resend-undo=7`): omp goes
+		-- back to the session the resend's rewind left (lib/rewound.luau
+		-- `Rewound.resent_from`); the window refuses once omp moved on.
+		local pane = tonumber(value)
+		local agent = if pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) else nil
+		if agent ~= nil then
+			local draft = Reply.draft(ui, agent, os.time())
+			make_action(roster, "undo-rewind", agent.pane, draft.identity, { resend = true })
 		end
 	elseif act == "recall" or act == "unqueue" then
 		-- A pinned queued send (`recall=7:<id>`): the newest one omp holds
@@ -6654,7 +7057,8 @@ local function on_focus(roster: Roster, id: string)
 				-- scrolls nothing, where it does send this focus. A drag that
 				-- scrolls the details sends no focus, so the keyboard stays up.
 				if string.match(id, "%.context%.inner%.tap%.editor$") ~= nil
-					or string.match(id, "%.lines%.%w+%.tap%.editor$") ~= nil then
+					or string.match(id, "%.lines%.%w+%.tap%.editor$") ~= nil
+					or string.match(id, "%.head%.older%.tap%.editor$") ~= nil then
 					focus_field(roster, sheet, "prompt")
 					return
 				end
@@ -6787,7 +7191,7 @@ local function dump(roster: Roster): any
 	local ui = roster.ui
 	local drafts = tern.json.array()
 	for _, draft in ui.drafts do
-		if draft.buf.text ~= "" or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil then
+		if draft.buf.text ~= "" or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil or draft.rewound_off ~= nil then
 			table.insert(drafts, Reply.dump(draft))
 		end
 	end
@@ -6843,6 +7247,7 @@ local function dump(roster: Roster): any
 		btw_dismissed = dismissed,
 		focus = Search.Focus.dump(roster, tern.json.array),
 		view_state = ViewState.dump(ui, Past.all(), roster.view_state, shown, Sheets.layout()),
+		kit_view = if (ui :: any).arena_kit then require("./lib/kit_arena").save(ui) or (roster :: any).restored_kit_view else nil,
 	}
 end
 
@@ -6977,7 +7382,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if spheres then
 		SphereView.mode.sync(spheres, ctx)
 		local board = Projects.render(ctx)
-		local app = U.div("ar-app sph-app" .. (if ctx.settings.bar_hide then " is-barless" else "")
+		local app = U.div("ar-app sph-app sph-view" .. (if ctx.settings.bar_hide then " is-barless" else "")
 			.. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. C.pane_class((C.desk(ui))),
 			{ U.div("ar-body", { board }, "body"), SphereView.bar(spheres) }, "app")
 		if ui.vm_sort_open then app.p.actions = { click = "pop-close" } end
@@ -7019,17 +7424,41 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	end
 	-- An open project page takes the body's place (lib/v_page.luau).
 	local page = require("./lib/v_page").render(ctx)
+	local kit = page == nil and ui.view == "projects" and (ui :: any).arena_kit == true
 	-- A pivot tap's own render keeps the cards it last drew (the `pivot` act).
 	local hold = roster.pivot_hold
 	if hold ~= nil and (page ~= nil or ui.view ~= "projects") then
 		roster.pivot_hold, hold = nil, nil
 	end
 	if page ~= nil or ui.view ~= "projects" then Projects.hide_layer(ui) end
-	local body = page or (if hold ~= nil then hold.body elseif ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx))
-	roster.body = body
-	table.insert(children, U.div("ar-body", { body }, "body"))
+	-- While the new-agent form holds the screen, the roster under it is hidden
+	-- (new-agent.css), so it keeps the body it last drew (`covered`, set by
+	-- the view hook): every key typed in the form renders again, and drawing
+	-- the hidden roster afresh cost more than the form itself. The render
+	-- after the form leaves draws it anew.
+	local new_form = NewView.has_form(ui)
+	local covered = if page == nil and hold == nil and (ctx :: any).covered == true then roster.body else nil
+	local body = page or (if kit then require("./lib/kit_arena").body(ui) else nil) or covered
+		or (if hold ~= nil then hold.body elseif ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx))
+	require("./lib/slow_render").mark((if kit then "kit" elseif page ~= nil then "page" elseif covered ~= nil then "kept" else ui.view) .. " body")
+	if not kit then roster.body = body end
+	-- What the body drew from: a new list or new layer facts draw it again
+	-- even under the form, so a card that left its lane and came back while
+	-- the form was open gets new nodes (a fresh scroller), as with no form.
+	if covered == nil then
+		(roster :: any).body_list, (roster :: any).body_layers = roster.list, Layers.rev()
+	end
+	local bodies = { body }
+	if kit and roster.body ~= nil and roster.body.p and roster.body.p.key == "main" then
+		local parked = table.clone(roster.body)
+		parked.p = table.clone(parked.p)
+		parked.p.hidden = true
+		table.insert(bodies, parked)
+	end
+	table.insert(children, U.div("ar-body", bodies, "body"))
 	if page == nil then
 		table.insert(children, NewView.form(ctx))
+		require("./lib/slow_render").mark("form")
 	end
 	local Row = require("./lib/v_row")
 	ui.recent = Row.note_open(ui.recent, ui.open)
@@ -7040,7 +7469,6 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	end
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
-	local new_form = NewView.has_form(ui)
 	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
 	-- rail.css); `active_card` at `spot` fades every card but the active one
 	-- on the Mac, `active_card_phone` on the phone (cards.css: both classes
@@ -7048,6 +7476,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- phone top bar (base.css); the banner settings give the classes of
 	-- Arrival.root_class.
 	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. NewView.app_class(ctx) .. Carousel.root_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.active_card == "spot" then " is-spot" else "") .. (if ctx.settings.active_card_phone == "spot" then " is-spot-ph" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
+	if kit then class ..= " is-kit" end
 	class = Lanes.root_class(ctx, class)
 	-- A layer whose sheet opened or changed: its card scrolls into view in
 	-- cards by layer, once this render has given it its place.
@@ -7064,7 +7493,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	require("./lib/pop").prune_huds(ui)
 	if require("./lib/pop").open_kind(ui) then app.p.actions = { click = "pop-close" } end
 	-- The first-run tour's scrim, ring and card (lib/tour.luau).
-	require("./lib/tour").decorate(app, ui, ctx.settings.key_hints)
+	if not (ctx :: any).move_open then require("./lib/tour").decorate(app, ui, ctx.settings.key_hints) end
 	return U.node("col", nil, { app })
 end
 
@@ -7101,6 +7530,9 @@ require("./lib/drawer").wire({
 	end,
 })
 
+-- Slow renders time themselves on Tern's wall clock (lib/slow_render.luau).
+require("./lib/slow_render").clock = tern.now
+
 tern.block.define("roster", {
 	-- Native editing (lib/native.luau): a click or tap places the caret in the
 	-- field that holds Tern's focus, a drag or ⇧-arrows select, and an edit over
@@ -7109,6 +7541,11 @@ tern.block.define("roster", {
 	init = function(cx: BlockCx, _args: { string }, saved: any): Roster
 		local roster = new_roster(cx, saved)
 		local pane = cx.pane
+		if _args and _args[1] == "move-checkout" and _args[2] then
+			tern.timer(0, function()
+				if rosters[pane] == roster then require("./lib/v_move").open_from_link(roster, ctx_of(roster), _args[2]) end
+			end)
+		end
 		-- What lib/model_pick.luau needs of this file (the classifier model row).
 		;(roster :: any).mp_api = {
 			set = function(v: string) toggle_setting(roster, "classify_model", v) end,
@@ -7131,6 +7568,12 @@ tern.block.define("roster", {
 			require("./lib/health_layers").close(old.ui)
 		end
 		rosters[pane] = roster
+		if (roster.ui :: any).arena_kit and type(saved) == "table" then (roster :: any).restored_kit_view = saved.kit_view end
+		if roster.ui.view == "projects" and (roster.ui :: any).arena_kit == true then
+			require("./lib/kit_arena").select(roster, (roster :: any).restored_kit_view, queue_frame,
+				function(brief: string) open_sheet(roster, "new", nil, brief) end)
+			;(roster :: any).restored_kit_view = nil
+		end
 		-- Long pasted texts go to files in this user's own folder: learn its path now.
 		pcall(function()
 			require("./lib/pastes").start(tern.process.run, tern.plugin.dir .. "/tools/private-dir.sh")
@@ -7176,15 +7619,21 @@ tern.block.define("roster", {
 				}),
 			}
 		end
+		require("./lib/slow_render").start()
 		-- The tour's step places the roster before anything reads it, and the
 		-- card it opens comes to its lane's top (lib/tour.luau).
-		local tour_card = require("./lib/tour").prepare(roster)
+		local move = require("./lib/v_move")
+		local move_open = move.owned_sheet(move.owner(roster)) ~= nil
+		local tour_card = if move_open then nil else require("./lib/tour").prepare(roster)
+		require("./lib/slow_render").mark("tour")
 		local ctx = ctx_of(roster)
+		require("./lib/slow_render").mark("ctx rest")
 		if tour_card ~= nil then
 			queue_frame(roster, { card_path(roster, tour_card, ctx) }, nil, "start")
 		end
 		local scroll_box: { pane: number?, suffix: string? } = {}
 		local extra: any = ctx
+		extra.move_open = move_open
 		extra.card_scroll_box = scroll_box
 		extra.card_scroll_flash = roster.scroll_flash
 		-- Where the open card's drawer draws its rows and fields (lib/v_drawer.luau).
@@ -7197,8 +7646,10 @@ tern.block.define("roster", {
 		ctx.focus_symbols = FocusSymbols.ids(roster.focus_symbol_blobs, cx, if focus_list then focus_list.focus else nil)
 		ctx.images = image_ids(roster, cx)
 		ctx.pasting = if next(roster.pasting) ~= nil then roster.pasting else nil
+		require("./lib/slow_render").mark("blobs")
 		recent(roster, ctx)
 		ctx.arrival = require("./lib/arrival").view(roster, ctx)
+		require("./lib/slow_render").mark("recent+arrival")
 		-- 0.79.0, the `snooze_return` setting at `back`: a snoozed or done card
 		-- whose cache reached the alert time wakes into the queue, once a spell.
 		if roster.started and not roster.excess and not stale_now(roster) then
@@ -7213,16 +7664,25 @@ tern.block.define("roster", {
 					extra.woken[pane], extra.woken_at[pane] = nil, nil
 				end
 			end
-			for _, pane in require("./lib/snooze").to_wake(if (roster :: any).focus_scope ~= nil then { list = roster.list, settings = ctx.settings, now = ctx.now } :: any else ctx, extra.woken) do
-				if make_action(roster, "dismiss", pane, nil, { mode = "wake" }) ~= nil then
+			-- A crew snooze group whose wake began keeps waking until none of
+			-- its members is snoozed, also when a wake did not fit in the outbox.
+			extra.crew_waking = extra.crew_waking or {}
+			local ok_marks, marks = pcall(tern.kv.get, C.CREW_WOKE_KEY)
+			for _, pane in require("./lib/snooze").to_wake(if (roster :: any).focus_scope ~= nil then { list = roster.list, settings = ctx.settings, now = ctx.now } :: any else ctx, extra.woken, extra.crew_waking, if ok_marks then marks else nil) do
+				local woke = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+				if make_action(roster, "dismiss", pane, nil, { mode = "wake", group = if woke ~= nil then woke.snooze_group or "" else nil }) ~= nil then
+					if woke ~= nil and woke.crew ~= nil then
+						extra.crew_waking[require("./lib/snooze").group_key(woke)] = true
+					end
 					roster.arrived_at[pane] = tern.now()
-					local woke = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 					extra.woken[pane] = if woke ~= nil then woke.since else nil
 					extra.woken_at[pane] = ctx.now
 				end
 			end
 		end
+		require("./lib/slow_render").mark("snooze")
 		ctx.detail = build_detail(roster)
+		require("./lib/slow_render").mark("detail")
 		-- The images the open card's prompt names (lib/images.luau `Images.sent`).
 		local stream = if ctx.detail ~= nil then ctx.detail.stream else nil
 		if stream ~= nil and stream.start_irc == nil and stream.prompt ~= nil then
@@ -7253,51 +7713,63 @@ tern.block.define("roster", {
 		ctx.omp_keys = if ok_keys and type(keys) == "table" then keys else nil
 		local now = tern.now()
 		Carousel.decorate(roster.carousel, ctx, now)
+		-- The new-agent form holds the screen: the hidden roster keeps the body
+		-- it last drew (render_main), so this render draws no card, and the
+		-- cards' scroll and prompt bookkeeping below waits for one that does.
+		local covered = roster.body ~= nil and roster.pivot_hold == nil and ui.page == nil
+			and (ui :: any).back_to == nil and NewView.has_form(ui)
+			and (roster :: any).body_list == roster.list and (roster :: any).body_layers == Layers.rev()
+		extra.covered = covered
 		-- The text boxes of the cards you left (lib/scroll_memory.luau). A box
 		-- whose scroll still waits for its frame when its card closed would
 		-- come back unscrolled: it is forgotten before this render draws it.
 		local pending = roster.frame.scroll
-		if pending ~= nil and (agent == nil or pending.pane ~= agent.pane) then
+		if not covered and pending ~= nil and (agent == nil or pending.pane ~= agent.pane) then
 			require("./lib/scroll_memory").forget(roster, pending.pane)
 		end
-		extra.scroll_memory = require("./lib/scroll_memory").begin(roster, ctx)
+		extra.scroll_memory = if covered then nil else require("./lib/scroll_memory").begin(roster, ctx)
 		-- A card that opened shows its response first, its prompt above it
 		-- (lib/v_prompt.luau): this render's text boxes only.
-		require("./lib/v_prompt").begin()
+		if not covered then require("./lib/v_prompt").begin() end
+		require("./lib/slow_render").mark("before")
 		local main = render_main(roster, ctx)
-		roster.scroll_box = if scroll_box.pane ~= nil and scroll_box.suffix ~= nil
-			then { pane = scroll_box.pane :: number, suffix = scroll_box.suffix :: string } else nil
-		-- A kept box whose node the open card's box takes over without its
-		-- place (another turn, no reply yet, an agent that now works) starts
-		-- as a new box would: at its end by the peek, else at its top; a
-		-- working stream at its end, where it follows the turn again
-		-- (lib/scroll_memory.luau). A long reply you come back to keeps its
-		-- place: it has no peek.
-		local memory = extra.scroll_memory
-		-- The open card's agent, not `ui.open`: a crew card's text box belongs
-		-- to its picked member (`Contracts.open_pane`), whose body drew it.
-		local prompt_at, shown = require("./lib/v_prompt").peek(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
-			return card_path(roster, a)
-		end)
-		if roster.started then roster.view_state.prompt_shown = shown end
-		local box = roster.scroll_box
-		if prompt_at ~= nil then
-			roster.frame.scroll = { path = prompt_at, edge = "end", pane = (agent :: C.Agent).pane }
-			queue_frame(roster, nil, nil)
-		elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane then
-			-- A crew's root by its own lane, as its tab draws it (Crew.agent).
-			local own = Route.Crew.agent(ctx.list, agent.pane) or agent
-			roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = if own.lane == "working" then "end" else "start", pane = agent.pane }
-			queue_frame(roster, nil, nil)
+		require("./lib/slow_render").mark("rest")
+		if not covered then
+			roster.scroll_box = if scroll_box.pane ~= nil and scroll_box.suffix ~= nil
+				then { pane = scroll_box.pane :: number, suffix = scroll_box.suffix :: string } else nil
+			-- A kept box whose node the open card's box takes over without its
+			-- place (another turn, no reply yet, an agent that now works) starts
+			-- as a new box would: at its end by the peek, else at its top; a
+			-- working stream at its end, where it follows the turn again
+			-- (lib/scroll_memory.luau). A long reply you come back to keeps its
+			-- place: it has no peek.
+			local memory = extra.scroll_memory
+			-- The open card's agent, not `ui.open`: a crew card's text box belongs
+			-- to its picked member (`Contracts.open_pane`), whose body drew it.
+			local prompt_at, shown = require("./lib/v_prompt").peek(ctx, agent, roster.view_state.prompt_shown, function(a: C.Agent): string
+				return card_path(roster, a)
+			end)
+			if roster.started then roster.view_state.prompt_shown = shown end
+			local box = roster.scroll_box
+			if prompt_at ~= nil then
+				roster.frame.scroll = { path = prompt_at, edge = "end", pane = (agent :: C.Agent).pane }
+				queue_frame(roster, nil, nil)
+			elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane then
+				-- A crew's root by its own lane, as its tab draws it (Crew.agent).
+				local own = Route.Crew.agent(ctx.list, agent.pane) or agent
+				roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = if own.lane == "working" then "end" else "start", pane = agent.pane }
+				queue_frame(roster, nil, nil)
+			end
 		end
 		-- The pop-out by a marked request (lib/v_asks.luau) when no sheet is
 		-- up; one that no longer draws (its card closed, its turn ended) goes,
 		-- so ⎋ is not taken for it.
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
-		local move = require("./lib/v_move")
-		local layer = move.sheet(ctx, SphereView.home, move.owner(roster)) or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx, (roster :: any).mp_api)
+		local layer = (if move_open then move.sheet(ctx, require("./lib/spheres_editor").home, move.owner(roster)) else nil)
+			or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx, (roster :: any).mp_api)
 		local spheres = SphereView.mode.get(ui)
 		if spheres and layer == nil then layer = SphereView.layer(spheres, ctx) end
+		if layer == nil and ui.view == "projects" and (ui :: any).arena_kit == true then layer = require("./lib/kit_arena").layer(ui, cx) end
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
 			layer = require("./lib/v_asks").popover(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent) else nil)
 			if layer == nil then
@@ -7310,14 +7782,29 @@ tern.block.define("roster", {
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		if roster.view_state.pending then
-			local focus = if ui.sheet ~= nil then Sheets.field_path(ui.sheet)
+			local sheet = ui.sheet
+			local focus = if sheet ~= nil then Sheets.field_path(sheet)
 				elseif ui.search_open then Search.ROW
 				elseif ui.editing ~= nil and agent ~= nil then (require("./lib/v_drawer").field_base(ui, agent) or (card_path(roster, agent) .. Model.editor_suffix(ui, agent))) .. ".editor"
 				else nil
-			ViewState.rendered(roster.view_state, view, restore_ready, ViewState.layout(ui, cx.cols, cx.rows), focus,
-				function(callback) queue_frame(roster, nil, nil, nil, callback) end,
-				function(path) roster.frame.focus = path end)
+			if sheet ~= nil and sheet.kind == "settings" and focus == nil then
+				ViewState.cancel(roster.view_state)
+				local input, row = roster.input_rev, sheet.sel
+				-- The settings scroller cannot reveal a row during the sheet's rise.
+				tern.timer(320, function()
+					if rosters[roster.pane] == roster and ui.sheet == sheet and sheet.sel == row and roster.input_rev == input then
+						queue_frame(roster, { Sheets.row_path(sheet) }, nil, "start")
+					end
+				end)
+			else
+				ViewState.rendered(roster.view_state, view, restore_ready, ViewState.layout(ui, cx.cols, cx.rows), focus,
+					function(callback) queue_frame(roster, nil, nil, nil, callback) end,
+					function(path) roster.frame.focus = path end)
+			end
 		end
+		require("./lib/slow_render").mark("after")
+		local slow = require("./lib/slow_render").finish()
+		if slow ~= nil then tern.log.warn("simul roster: slow render", slow) end
 		return view
 	end,
 
@@ -7388,16 +7875,30 @@ tern.block.define("roster", {
 
 	key = function(roster: Roster, key: any, cx: BlockCx): boolean?
 		roster.cx = cx
+		require("./lib/slow_render").key(if type(key) == "table" then key.name or key.char else nil)
 		roster.input_rev += 1
 		ViewState.cancel(roster.view_state)
 		roster.settle = nil -- newer input: a resize's deferred place must not follow it
 		if roster.excess then
+			require("./lib/slow_render").drop_key()
 			return false
 		end
 		-- The Return key follows the looks that ended since the last render.
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		check_editing(roster)
+		-- A tap on the open card's text left its field; what the phone's
+		-- keyboard still types goes back into it, and esc only ends the wait
+		-- (lib/text_leave.luau).
+		local leave_how, back = require("./lib/text_leave").key(roster, key)
+		if back ~= nil then
+			roster.ui.editing = back.pane
+			Reply.draft(roster.ui, back, os.time())
+			queue_frame(roster, nil, (require("./lib/v_drawer").field_base(roster.ui, back) or (card_path(roster, back) .. Model.editor_suffix(roster.ui, back))) .. ".editor")
+		elseif leave_how == "esc" and not require("./lib/pop").open_kind(roster.ui) then
+			cx:render()
+			return true
+		end
 		-- Esc closes the open popover (lib/pop.luau) before anything else.
 		if type(key) == "table" and key.name == "escape"
 			and not key.meta and not key.ctrl and not key.alt and require("./lib/pop").open_kind(roster.ui) then
@@ -7442,7 +7943,7 @@ tern.block.define("roster", {
 			return true
 		end
 		if spheres and roster.ui.sheet == nil then
-			if Route.spheres_key(key) == "sph:keys" and not spheres.sheet and not spheres.find and not spheres.tour_drawn then
+			if SphereView.mode.key_act(key) == "sph:keys" and not spheres.sheet and not spheres.find and not spheres.tour_drawn then
 				open_sheet(roster, "keys", nil, nil)
 				cx:render()
 				return true
@@ -7451,7 +7952,11 @@ tern.block.define("roster", {
 				cx:render()
 				return true
 			end
+			require("./lib/slow_render").drop_key()
 			return false
+		end
+		if roster.ui.view == "projects" and (roster.ui :: any).arena_kit and require("./lib/kit_arena").key(roster.ui, key) then
+			cx:render(); cx:save(); return true
 		end
 		if paste_into(roster, key) then
 			return true
@@ -7492,6 +7997,7 @@ tern.block.define("roster", {
 		local command = Route.key(route_state, key)
 		if command == nil then
 			-- Not ours: the chord goes back to Tern.
+			require("./lib/slow_render").drop_key()
 			return false
 		end
 		-- Each dock hint in sight for this key counts a use (lib/hints.luau).
@@ -7528,6 +8034,7 @@ tern.block.define("roster", {
 		end
 		perform(roster, command.act, command.value, command.n, command.key)
 		require("./lib/drawer").after(roster)
+		if command.act == "view-kit" or command.act == "view-projects" or command.act == "view-agents" then cx:save() end
 		return true
 	end,
 
@@ -7555,6 +8062,16 @@ tern.block.define("roster", {
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		local spheres = SphereView.mode.get(roster.ui)
 		if spheres and SphereView.mode.event(spheres, ev) then
+			cx:render()
+			return
+		end
+		if roster.ui.view == "projects" and (roster.ui :: any).arena_kit
+			and not require("./lib/v_move").owned_sheet(require("./lib/v_move").owner(roster)) and require("./lib/kit_arena").event(roster, ev) then
+			cx:render(); cx:save(); return
+		end
+		-- The idle lane's fold line of closed sessions (lib/v_recent_closed.luau).
+		if ev.ev == "action" and ev.act == "rc-fold" then
+			roster.ui.closed_fold = not roster.ui.closed_fold or nil
 			cx:render()
 			return
 		end
@@ -7685,9 +8202,10 @@ tern.block.define("roster", {
 			-- carousel's next or previous card). Any click ends the window; a
 			-- tap on a card starts a new one.
 			-- The Spheres acts carry a sphere's name, which may start with digits,
-			-- never a pane (lib/focus_controls.luau `list_control`).
+			-- never a pane (lib/focus_controls.luau `list_control`). A tap on the
+			-- open card's text while you reply only leaves the field.
 			local tap = roster.tap
-			local second = if act == "layer-act" or string.sub(act, 1, 6) == "focus-" then nil else Route.second_tap(tap, act, value, tern.now())
+			local second = if act == "layer-act" or act == "text-leave" or string.sub(act, 1, 6) == "focus-" then nil else Route.second_tap(tap, act, value, tern.now())
 			roster.tap = nil
 			if second ~= nil then
 				if tap ~= nil and tap.closed then

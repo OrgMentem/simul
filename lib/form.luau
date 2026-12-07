@@ -96,11 +96,8 @@ export type Lead = {
 	head: number?,
 }
 
--- `parts` (only from `Form.parse_parts`): a tab's sections as omp
--- draws them, each with its global index, its title spans and its blocks
--- (text spans, a list's items, a field's index; a `<pre>`, a diagram, a
--- table or a picture carry their `kind` and no spans). The fixture draws omp 18.22's drawer from
--- them (prototype/fixture.luau `form_section`).
+-- `Form.parse_parts` includes the section titles and content blocks. The
+-- fixture uses them to draw the ask card's intro with its inline styles.
 export type PartSpan = { text: string, style: string? }
 export type PartBlock = { kind: string, spans: { PartSpan }, items: { { PartSpan } }, ordered: boolean?, heading: boolean?, field: number? }
 -- `start`: the part's first block in its section, from 0 (omp keys a part
@@ -1741,7 +1738,7 @@ function Form.parse(html: string): Spec?
 	return parse(html, false)
 end
 
--- `Form.parse` with each tab's `parts` too (the fixture's drawer).
+-- `Form.parse` with the section blocks for the fixture's ask card.
 function Form.parse_parts(html: string): Spec?
 	return parse(html, true)
 end

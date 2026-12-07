@@ -68,8 +68,8 @@ local TOUCH: { Step } = {
 	CACHE,
 	{ title = "Find", body = { "Tap ", { icon = "search" }, " and type an agent name, project name, or folder path. Results update as you type." } },
 	{ title = "New agent", body = { "Tap ", { icon = "plus" }, " to choose a project for a new agent." } },
-	{ title = "Projects and settings", delta = true, body = {
-		"Tap this button to open Projects. Touch and hold it to open Settings, move the controls to the other side, or show the tour again.",
+	{ title = "Arena and settings", delta = true, body = {
+		"Tap this button to open Arena. Touch and hold it to open Settings, move the controls to the other side, or show the tour again.",
 	} },
 }
 
@@ -314,23 +314,6 @@ local function add(node: any, class: string)
 	node.p.class = (node.p.class or "") .. " " .. class
 end
 
--- A step's copy (see `Step`), also the Edit spheres tour's. An icon before
--- a stop or comma sits close to it (tour.css `.ar-tour-ic.is-tight`).
-function Tour.body(parts: { any }, key: string?): any
-	local kids: { any } = {}
-	for i, part in parts do
-		if type(part) == "string" then
-			table.insert(kids, U.text("", part, "w" .. i))
-		elseif part.icon ~= nil then
-			local after = parts[i + 1]
-			local tight = type(after) == "string" and string.match(after, "^[%.,;:]") ~= nil
-			table.insert(kids, U.el("span", { key = "i" .. i, class = "ar-tour-ic" .. (if tight then " is-tight" else "") }, { U.icon(part.icon) }))
-		else
-			table.insert(kids, U.node("kbd", { key = "k" .. i, keys = part }))
-		end
-	end
-	return U.div("ar-tour-b", kids, key or "body")
-end
 
 -- Marks the target's ancestors (`ar-tour-p`), so its anchor dims only the
 -- branches that do not hold it.
@@ -361,7 +344,7 @@ local function card(s: State, mode: string?, inside: boolean, touch: boolean): a
 	local from = "=" .. s.layout
 	return U.div("ar-tour-card ar-tour-s" .. PLACE[i] .. (if inside then " ar-tour-in" elseif touch then " ar-tour-ph" else ""), {
 		U.div("ar-tour-top", { U.text("ar-tour-title", step.title, "title"), U.button("skip", "Skip tour", "tour-end" .. from) }, "top"),
-		Tour.body(step.body),
+		U.tour_body(step.body),
 		U.div("ar-tour-foot", {
 			U.div("ar-tour-dots", dots, "dots"),
 			U.button("back", "Back", "tour-back" .. from, { class = if s.step == 1 then "is-off" else nil }),

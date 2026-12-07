@@ -5,7 +5,6 @@ import * as path from "node:path";
 import registry from "../../tests/fixtures/spheres/spheres-file.json";
 import membership from "../../tests/fixtures/spheres/membership.json";
 import policy from "../../tests/fixtures/spheres/policy.json";
-import migration from "../../tests/fixtures/spheres/migrate.json";
 import seed from "../../tests/fixtures/spheres/seed.json";
 import focus from "../../tests/fixtures/spheres/focus.json";
 import folder from "../../tests/fixtures/spheres/projects-folder.json";
@@ -14,7 +13,7 @@ import {
 	type DegradedReason, type Item, type ModelName, type PathClass, type Plan, type Problem, type Raw, type SettingView,
 	type SpheresFile, type UnavailableReason, startState, transition,
 	seedMerge, startOnlyItems, unavailable, updateSpheresFile, validFocus, whichExplain, writeFocus, writeMode,
-	migrateSpheresFile, modelAllowed, parseSpheresFile, planPolicy, planStartup, policyState, readSpherePolicy, Refused,
+	modelAllowed, parseSpheresFile, planPolicy, planStartup, policyState, Refused,
 } from "../src/index.ts";
 
 const text = (x: unknown) => x === null ? null : typeof x === "string" ? x : JSON.stringify(x);
@@ -95,53 +94,6 @@ for (const c of focus.cases) for (const q of c.queries) test(`focus: ${q.name}`,
 	});
 });
 
-// Migration cases use the two v1 fixture sources and compare their untouched bytes after each operation.
-for (const c of migration.cases) for (const op of c.operations) test(`migration: ${c.name} (${op.trigger})`, () => scratch(dir => {
-	const p = path.join(dir, "spheres.json");
-	const real = new Map<string, string>();
-	const sourcePaths: string[] = [];
-	for (const [i, src] of Object.values(c.sources).entries()) {
-		const loc = path.join(dir, `v1-link-${i}`);
-		sourcePaths.push(loc);
-		if (!src) continue;
-		let target = real.get(src.path);
-		if (!target) { target = path.join(dir, `v1-source-${i}`); real.set(src.path, target); fs.writeFileSync(target, src.text); }
-		fs.symlinkSync(target, loc);
-	}
-	const origPath = (p: string) => [...real].find(([, target]) => target === p)?.[0] ?? p;
-	if (c.spheres_file !== null) {
-		const raw = structuredClone(c.spheres_file);
-		if (typeof raw === "object" && raw.editors?.simul?.migrated_from) {
-			const m = raw.editors.simul.migrated_from;
-			m.path = real.get(m.path) ?? m.path;
-		}
-		fs.writeFileSync(p, text(raw)!);
-	}
-	const r = op.trigger === "focus" ? null : op.trigger === "reader" ? readSpherePolicy(p, sourcePaths, c.home) : migrateSpheresFile(p, sourcePaths, c.home, c.at);
-	if (!r) writeFocus(path.join(dir, "focus.json"), ["source"], "test");
-	expect(r?.effect ?? "none").toBe(op.effect);
-	let raw: unknown = r?.file.present ? r.file.raw : fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null;
-	const expected = structuredClone(c.expect.file);
-	if (isMap(raw) && isMap(raw.editors) && isMap(raw.editors.simul) && isMap(raw.editors.simul.migrated_from)) {
-		const m = raw.editors.simul.migrated_from;
-		m.path = origPath(m.path as string);
-	}
-	if (op.migrated_from && isMap(expected)) {
-		const editors = isMap(expected.editors) ? expected.editors : {};
-		expected.editors = { ...editors, simul: { ...(isMap(editors.simul) ? editors.simul : {}), migrated_from: op.migrated_from } };
-	}
-	expect(raw).toEqual(expected);
-	expect(sorted(r?.report ?? [])).toEqual(sorted(c.expect.report));
-	if (c.expect.state && r) {
-		expect(policyState(r.file)).toEqual({ state: c.expect.state, reason: c.expect.reason });
-		if (c.expect.problems) expect(sorted(r.file.problems)).toEqual(sorted(c.expect.problems));
-	}
-	if (c.expect.conflict_paths) expect(r?.conflict_paths?.map(origPath)).toEqual(c.expect.conflict_paths);
-	if (op.warnings) expect(r?.warnings.map(w => w.split(":", 1)[0])).toEqual(op.warnings);
-	expect(fs.existsSync(p)).toBe(op.effect === "written" || op.effect === "existing");
-	for (const src of Object.values(c.sources)) if (src) expect(fs.readFileSync(real.get(src.path)!, "utf8")).toBe(src.text);
-}));
-
 const POLICY_SETTINGS: Record<string, SettingView["kind"]> = {
 	extensions: "array", disabledProviders: "array", disabledExtensions: "array", "skills.ignoredSkills": "array", "task.disabledAgents": "array",
 };
@@ -173,12 +125,7 @@ function enforcement(plan: Plan, file: SpheresFile, e: StartupEnforcement) {
 }
 
 for (const c of policy.cases) for (const s of c.sessions) test(`policy: ${s.name}`, () => {
-	let file = c.read_error ? unavailable("unreadable") : parse(c.file, c.home);
-	if (!file.present && file.reason === "no file" && c.legacy_file) scratch(dir => {
-		const legacy = path.join(dir, "v1.json");
-		fs.writeFileSync(legacy, text(c.legacy_file)!);
-		file = readSpherePolicy(path.join(dir, "spheres.json"), [legacy], c.home).file;
-	});
+	const file = c.read_error ? unavailable("unreadable") : parse(c.file, c.home);
 	const settingSchema: Record<string, string> = c.setting_schema;
 	const read = (id: string): SettingView | undefined => {
 		const schema = settingSchema[id];

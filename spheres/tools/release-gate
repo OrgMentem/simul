@@ -1,0 +1,5 @@
+#!/bin/sh
+# tern-release stages Spheres without its sibling manifest.
+set -eu
+cd "${TERN_RELEASE_DIR:-$(dirname "$0")/..}"
+python3 tools/release-version.py . --staged-spheres >/dev/null

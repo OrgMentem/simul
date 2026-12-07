@@ -308,7 +308,8 @@ function Sessions.render(ctx: C.ViewCtx, sheet: C.Sheet): any
 			caps = caps("sheet-change"),
 			title = "Resume the selected session in a new tab",
 		}),
-		U.button("close", "Close", "sheet-cancel", { caps = caps("sheet-cancel") }),
+		-- Opened from the new-agent form, esc goes back to it.
+		U.button("close", if extra.back ~= nil then "Back" else "Close", "sheet-cancel", { caps = caps("sheet-cancel") }),
 	}, nil)
 	return Sheets.panel(ctx, "sessions", "history", name .. " · past sessions",
 		U.plural(#list, "session", "sessions") .. ", newest first", body, foot)

@@ -1,6 +1,6 @@
 --!nonstrict
 local Spheres = require("./spheres")
-local Probe = require("./probe")
+local canon = Spheres.place_key
 local Kv = require("./kv")
 local Search = {}
 
@@ -13,16 +13,16 @@ function Search.merge(record, check)
 	if not previous or not previous.found or #previous.found == 0 then return check end
 	local result, found = Kv.shallow(check), {}
 	result.found = if check.found then Kv.shallow(check.found) else {}
-	for _, hit in result.found do found[Probe.canon(hit.file)] = true end
-	local from = Probe.canon(record.from)
+	for _, hit in result.found do found[canon(hit.file)] = true end
+	local from = canon(record.from)
 	for _, hit in previous.found do
-		local file = Probe.canon(hit.file)
+		local file = canon(hit.file)
 		local path = if Spheres.under(file, from) then record.to .. string.sub(file, #from + 1) else hit.file
-		local key = Probe.canon(path)
+		local key = canon(path)
 		if found[key] then continue end
 		local best, complete = 0, false
 		for _, row in searched.coverage or {} do
-			local root = Probe.canon(row.root)
+			local root = canon(row.root)
 			if #root > best and Spheres.under(key, root) then best, complete = #root, row.complete end
 		end
 		if not complete then

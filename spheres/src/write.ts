@@ -17,27 +17,6 @@ export function writeJsonAtomic(file: string, value: unknown): void {
 	writeTextAtomic(file, JSON.stringify(value, null, 2) + "\n");
 }
 
-/** Publish a new file without replacing a destination that appeared after the locked read. */
-export function createJsonAtomic(file: string, value: unknown): "created" | "exists" | "unsupported" {
-	const text = JSON.stringify(value, null, 2) + "\n";
-	const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
-	const fd = fs.openSync(tmp, "wx");
-	try {
-		try { fs.writeFileSync(fd, text); } finally { fs.closeSync(fd); }
-		try {
-			fs.linkSync(tmp, file);
-		} catch (error) {
-			const { code } = error as NodeJS.ErrnoException;
-			if (code === "EEXIST") return "exists";
-			if (code === "ENOSYS" || code === "ENOTSUP" || code === "EOPNOTSUPP") return "unsupported";
-			throw error;
-		}
-		return "created";
-	} finally {
-		fs.rmSync(tmp, { force: true });
-	}
-}
-
 /** Text via a temp file in the same folder and a rename. */
 export function writeTextAtomic(file: string, text: string): void {
 	fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -81,7 +60,7 @@ export function pidAlive(pid: number): boolean {
 	}
 }
 
-const lockHelper = path.resolve(import.meta.dir, "../../tools/spheres-write.sh");
+const lockHelper = path.resolve(import.meta.dir, "../tools/spheres-write.sh");
 
 /** CONTRACT §5 lock. Use the same atomic owner publication and reaping as the shell writer. */
 export function withLock<T>(lockDir: string, fn: () => T, opts: { timeoutMs?: number } = {}): T {

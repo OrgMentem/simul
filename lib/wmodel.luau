@@ -42,6 +42,7 @@ export type Input = {
 	-- in their roster order; the list carries at most LIMIT.background.
 	background: { C.Background }?,
 	spheres: { [number]: { string } }?,
+	sphere_locals: { [number]: boolean }?,
 	focus: C.Focus?,
 	focus_spheres_file: string?,
 	focus_home: string?,
@@ -465,6 +466,7 @@ function WModel.build(input: Input): C.List
 			start_irc = agent.start_irc,
 			steers = agent.steers,
 			omp_session = agent.omp_session,
+			forked_from = agent.forked_from,
 			lineage = agent.lineage,
 			reports_to = agent.reports_to,
 			cancelled = agent.cancelled,
@@ -476,14 +478,24 @@ function WModel.build(input: Input): C.List
 			auto_dismissed = if agent.dismissed == true and agent.auto_dismissed == true then true else nil,
 			snoozed = if agent.dismissed == true and agent.snoozed == true then true else nil,
 			snooze_alert = if agent.dismissed == true and agent.snoozed == true then agent.snooze_alert else nil,
+			snoozed_at = if agent.dismissed == true and agent.snoozed == true then agent.snoozed_at else nil,
+			snooze_group = if agent.dismissed == true and agent.snoozed == true then agent.snooze_group else nil,
+			snooze_panes = if agent.dismissed == true and agent.snoozed == true then agent.snooze_panes else nil,
+			woke_group = agent.woke_group,
 			alert = agent.alert,
 			-- Sent as it is from the field, so a longer one is left out, never cut.
 			prediction = if agent.prediction ~= nil and (utf8.len(agent.prediction) or math.huge) <= LIMIT.prediction then agent.prediction else nil,
+			rewound = if agent.rewound ~= nil and (utf8.len(agent.rewound) or math.huge) <= LIMIT.rewound then agent.rewound else nil,
+			rewound_in = agent.rewound_in,
+			rewound_card = if agent.rewound_card == true then true else nil,
 			undrawn = if agent.undrawn == true then true else nil,
 			handing_off = agent.handing_off,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
 		}
-		if input.spheres ~= nil then row.spheres = input.spheres[agent.pane] or {} end
+		if input.spheres ~= nil then
+			row.spheres = input.spheres[agent.pane] or {}
+			if input.sphere_locals == nil or input.sphere_locals[agent.pane] == true then row.sphere_local = true end
+		end
 		if facts and facts.reason and facts.reason.kind == "awaits" then row.reason = facts.reason end
 		-- The final message's whole length, from the feed (quick actions' `long`).
 		local feed_last = if facts ~= nil and type(facts.feed) == "table" and type(facts.feed.turn) == "table" then facts.feed.turn.last else nil
@@ -559,12 +571,13 @@ function WModel.build(input: Input): C.List
 		end
 		local launch = agent.launch
 		local is_outdated = simul.outdated(agent)
+		local can_restart = launch ~= nil and simul.restart_blocker(agent) == nil
 		if launch ~= nil then
-			row.omp = { version = launch.version, latest = agent.latest, outdated = is_outdated }
+			row.omp = { version = launch.version, latest = agent.latest, outdated = is_outdated, restartable = if can_restart then true else nil }
 		end
 		if is_outdated then
 			outdated += 1
-			if row.state == "idle" and simul.restart_blocker(agent) == nil then
+			if row.state == "idle" and can_restart then
 				restartable += 1
 			end
 		end
@@ -655,9 +668,9 @@ function WModel.key(list: C.List): string
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text),
-			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.alert), field(agent.undrawn),
+			field(agent.queue), field(agent.seen), field(agent.dismissed), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
-			field(agent.context_total), field(agent.prediction), field(agent.window), field(agent.turn_chars),
+			field(agent.context_total), field(agent.prediction), field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))
@@ -668,6 +681,7 @@ function WModel.key(list: C.List): string
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
 		end
 		if list.focus ~= nil and agent.spheres ~= nil then table.insert(parts, "spheres:" .. table.concat(agent.spheres, ",")) end
+		if agent.sphere_local then table.insert(parts, "sphere-local") end
 		local policy = agent.sphere_policy
 		if policy ~= nil then table.insert(parts, "sphere-policy:" .. policy.state .. ":" .. (policy.reason or "")) end
 		local reason = agent.reason
@@ -764,11 +778,11 @@ function WModel.key(list: C.List): string
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage
 		table.insert(parts, field(agent.loose))
-		table.insert(parts, field(agent.omp_session) .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
+		table.insert(parts, field(agent.omp_session) .. "\1" .. table.concat(agent.forked_from or {}, ",") .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then
-			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated) }, "\1"))
+			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated), field(omp.restartable) }, "\1"))
 		else
 			table.insert(parts, "")
 		end

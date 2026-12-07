@@ -1,0 +1,292 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { expect, test } from "bun:test";
+import { fixture, json, read, skill, write } from "./kit-engine-fixture";
+
+const chez = Bun.which("chezmoi"), stow = Bun.which("stow") ?? process.env.SIMUL_KIT_TEST_STOW;
+
+test.skipIf(!chez)("chezmoi checks last-write state, edits only the owner source and recovers a partial deployment", () => {
+	const f = fixture();
+	try {
+		const src = f.rel("chez-source"), dest = f.rel("owned"), configDir = f.rel("chez-conf");
+		fs.mkdirSync(dest);
+		const config = { binary: chez, source: src, destination: dest, config: write(path.join(configDir, "config.toml"), ""), state: f.rel("state.db"), cache: f.rel("chez-cache") };
+		const cmd = (args: string[]) => {
+			const result = Bun.spawnSync([chez!, "-S", src, "-D", dest, "-c", config.config, "--persistent-state", config.state,
+				"--cache", config.cache, "--refresh-externals=never", "--no-tty", ...args], { env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+			if (!result.success) throw new Error(result.stderr.toString());
+		};
+		const target = path.join(dest, "a"), owner = path.join(src, "a");
+		const source = skill(owner, "item");
+		const file = path.join(target, "skills/item/SKILL.md");
+		write(path.join(src, "a/skills/item/special.tmpl"), "{{ .chezmoi.os }}\n");
+		cmd(["apply", "--error-on-conflict", target]);
+		json(f.policy, { version: 2, owner: "tools", lists: {}, spheres: [{ ...f.spheres[0], bundles: [target] }] });
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target, source: owner, config });
+		const request = { op: "edit", path: file, fields: { description: "Kit value" } };
+		const p = f.plan(request);
+		expect(f.cli(["apply", p.id, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		expect(read(source)).toContain("Kit value");
+		expect(read(file)).not.toContain("Kit value");
+		f.ok(["recover", p.id, "--yes"]);
+		expect(read(file)).toContain("Kit value");
+		f.undo(p);
+		expect(read(source)).toContain("A short description");
+		expect(read(file)).toContain("A short description");
+		write(file, read(file).replace("A short description", "Hand edit"));
+		f.refuse(["plan", "-"], /recorded last write/, request);
+		expect(read(file)).toContain("Hand edit");
+		expect(read(source)).not.toContain("Hand edit");
+	} finally { f.close(); }
+});
+
+test.skipIf(!chez)("chezmoi moves a managed tree and Undo restores its owner manifest", () => {
+	const f = fixture();
+	try {
+		const src = f.rel("chez-source"), dest = f.rel("owned");
+		fs.mkdirSync(dest);
+		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""), state: f.rel("state.db"), cache: f.rel("chez-cache") };
+		const fromBundle = path.join(dest, "a"), toBundle = path.join(dest, "b");
+		const source = skill(path.join(src, "a"), "item"), target = path.join(fromBundle, "skills/item/SKILL.md");
+		fs.mkdirSync(path.join(src, "b/skills"), { recursive: true });
+		const init = Bun.spawnSync([chez!, "-S", src, "-D", dest, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
+			"--refresh-externals=never", "--no-tty", "apply", "--error-on-conflict"], { env: f.env });
+		if (!init.success) throw new Error(init.stderr.toString());
+		json(f.policy, { version: 2, owner: "tools", lists: {}, spheres: [{ ...f.spheres[0], bundles: [fromBundle] }, { ...f.spheres[1], bundles: [toBundle] }] });
+		for (const [name, target] of [["a", fromBundle], ["b", toBundle]])
+			f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target, source: path.join(src, name), config });
+		const p = f.plan({ op: "move", path: target, destination: toBundle });
+		const add = p.steps.findIndex(s => s.type === "chez-add");
+		expect(f.cli(["apply", p.id, "--yes"], undefined, `effect:${add}`).crash).toBe("SIGKILL");
+		f.ok(["recover", p.id, "--yes"]);
+		expect(fs.existsSync(source)).toBe(false);
+		expect(read(source.replace("/a/", "/b/"))).toContain("name: item");
+		f.undo(p);
+		expect(read(source)).toContain("name: item");
+		expect(read(target)).toContain("name: item");
+		expect(fs.existsSync(source.replace("/a/", "/b/"))).toBe(false);
+	} finally { f.close(); }
+});
+
+test.skipIf(!chez)("hand-kept policy requires the exact enrollment; a chezmoi template hands off", () => {
+	const f = fixture();
+	try {
+		const dest = f.rel("config"), src = f.rel("chez-source");
+		const file = write(path.join(f.a, "rules", "item.md"), "---\nalwaysApply: true\n---\nFixture rule.\n");
+		fs.mkdirSync(path.join(f.env.PI_CODING_AGENT_DIR, "extensions"));
+		fs.symlinkSync(path.resolve(import.meta.dir, "../extension/simul-spheres.ts"), path.join(f.env.PI_CODING_AGENT_DIR, "extensions/simul-spheres.ts"));
+		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""), state: f.rel("state.db"), cache: f.rel("chez-cache") };
+		const source = json(path.join(src, "simul/spheres.json"), { version: 2, owner: "hand", spheres: f.spheres, lists: {} });
+		const init = Bun.spawnSync([chez!, "-S", src, "-D", dest, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
+			"--refresh-externals=never", "--no-tty", "apply", "--error-on-conflict"], { env: f.env });
+		if (!init.success) throw new Error(init.stderr.toString());
+		const request = { op: "new-list", path: file, list: "test", spheres: ["a"] };
+		f.refuse(["plan", "-"], /exact owner enrollment/, request);
+		fs.renameSync(source, `${source}.tmpl`);
+		f.refuse(["consent", "grant", "-", "--yes"], /special entry/, { kind: "chezmoi", target: f.policy, source: `${source}.tmpl`, exact: true, config });
+		const handoff = f.cli(["plan", "-"], request);
+		expect(handoff.reply).toMatchObject({ actions: expect.arrayContaining(["Copy edit"]), manualEdit: { target: f.policy,
+			reach: { list: "test", item: "rule:item" }, edits: expect.arrayContaining([expect.objectContaining({ member: "rule:item" })]) } });
+		expect(JSON.parse(read(f.policy)).lists).toEqual({});
+		fs.renameSync(`${source}.tmpl`, source);
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
+		const p = f.plan(request); f.apply(p);
+		expect(JSON.parse(read(source)).lists.test.items).toEqual([]);
+		expect(JSON.parse(read(source)).editors.simul.rule_items.test).toEqual(["rule:item"]);
+		expect(read(f.policy)).toBe(read(source));
+		f.undo(p);
+		expect(JSON.parse(read(f.policy)).lists).toEqual({});
+		expect(JSON.parse(read(source)).editors).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test("Stow folded and split links survive an edit and Undo", () => {
+	const f = fixture();
+	try {
+		const directory = f.rel("stow"), target = f.rel("stowed"), pkg = "my-kit", packageRoot = path.join(directory, pkg);
+		const sources = [skill(path.join(packageRoot, "folded"), "item"), skill(path.join(packageRoot, "split"), "item")];
+		const folded = path.join(target, "folded"), split = path.join(target, "split");
+		fs.mkdirSync(path.join(split, "skills/item"), { recursive: true });
+		const files = [path.join(folded, "skills/item/SKILL.md"), path.join(split, "skills/item/SKILL.md")];
+		fs.symlinkSync(path.join(packageRoot, "folded"), folded);
+		fs.symlinkSync(sources[1], files[1]);
+		const config = { binary: stow ?? "/usr/bin/false", directory, target, package: pkg };
+		json(f.policy, { version: 2, owner: "tools", lists: {}, spheres: [{ ...f.spheres[0], bundles: [folded, split] }] });
+		for (const [i, folder] of [folded, split].entries()) {
+			f.ok(["consent", "grant", "-", "--yes"], { kind: "stow", target: folder, source: path.join(packageRoot, path.basename(folder)), config });
+			const p = f.plan({ op: "edit", path: files[i], fields: { description: "Edited through Stow" } });
+			f.apply(p);
+			expect(read(sources[i])).toContain("Edited through Stow");
+			expect(fs.lstatSync(i ? files[i] : folded).isSymbolicLink()).toBe(true);
+			f.undo(p);
+			expect(read(sources[i])).toContain("A short description");
+			const remove = f.plan({ op: "remove", path: files[i] });
+			f.apply(remove);
+			expect(fs.lstatSync(folder).isSymbolicLink()).toBe(i === 0);
+			expect(fs.existsSync(files[i])).toBe(false);
+			f.undo(remove);
+			expect(read(files[i])).toContain("A short description");
+		}
+	} finally { f.close(); }
+});
+
+test("An outside Git repository keeps its index and HEAD unchanged", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item");
+		const git = (args: string[]) => {
+			const result = Bun.spawnSync(["git", "-C", f.a, ...args], { env: f.env });
+			if (!result.success) throw new Error(result.stderr.toString());
+			return result.stdout.toString();
+		};
+		git(["init", "-q"]); git(["add", "."]);
+		git(["-c", "user.name=Kit Test", "-c", "user.email=kit@example.invalid", "commit", "-qm", "fixture"]);
+		const head = git(["rev-parse", "HEAD"]), index = fs.readFileSync(path.join(f.a, ".git/index"));
+		const p = f.plan({ op: "edit", path: file, fields: { description: "Pending edit" } });
+		expect(p.warnings.join(" ")).toContain("leaves changes uncommitted");
+		f.apply(p);
+		expect(git(["rev-parse", "HEAD"])).toBe(head);
+		expect(fs.readFileSync(path.join(f.a, ".git/index"))).toEqual(index);
+		expect(git(["diff", "--", file])).toContain("Pending edit");
+	} finally { f.close(); }
+});
+
+test.skipIf(!stow)("Stow projects one new MCP file into a split folder", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const directory = f.rel("stow"), target = f.rel("stowed"), pkg = "my-kit", packageRoot = path.join(directory, pkg);
+		const owner = path.join(packageRoot, "split"), dest = path.join(target, "split");
+		write(path.join(owner, "keep"), "keep");
+		fs.mkdirSync(dest, { recursive: true });
+		const config = { binary: stow, directory, target, package: pkg };
+		const init = Bun.spawnSync([stow!, "--dir", directory, "--target", target, pkg], { env: f.env });
+		if (!init.success) throw new Error(init.stderr.toString());
+		json(f.policy, { version: 2, owner: "tools", lists: {}, spheres: [{ ...f.spheres[0], bundles: [f.a, dest] }] });
+		const file = json(path.join(f.a, "mcp.json"), { mcpServers: { item: { command: "true" } } });
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "stow", target: dest, source: owner, config });
+		const p = f.plan({ op: "move", path: file, name: "item", destination: dest });
+		f.apply(p);
+		const deployed = path.join(dest, "mcp.json");
+		expect(fs.lstatSync(deployed).isSymbolicLink()).toBe(true);
+		expect(JSON.parse(read(path.join(owner, "mcp.json"))).mcpServers.item.command).toBe("true");
+		f.undo(p);
+		expect(fs.existsSync(deployed)).toBe(false);
+		expect(fs.existsSync(path.join(owner, "mcp.json"))).toBe(false);
+		expect(read(path.join(dest, "keep"))).toBe("keep");
+		const bundle = path.join(dest, "new-bundle"), created = f.plan({ op: "new-bundle", destination: bundle, spheres: ["a"] });
+		f.apply(created);
+		expect(fs.lstatSync(bundle).isSymbolicLink()).toBe(true);
+		expect(fs.statSync(path.join(owner, "new-bundle")).isDirectory()).toBe(true);
+		f.undo(created);
+		expect(fs.existsSync(bundle)).toBe(false);
+	} finally { f.close(); }
+});
+
+test.skipIf(!chez)("chezmoi adds only a new private MCP file in a managed folder", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const dest = f.rel("owned"), src = f.rel("chez-source");
+		const owner = path.join(src, "bundle"), bundle = path.join(dest, "bundle");
+		fs.mkdirSync(dest);
+		write(path.join(owner, "keep"), "keep");
+		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""), state: f.rel("state.db"), cache: f.rel("chez-cache") };
+		const init = Bun.spawnSync([chez!, "-S", src, "-D", dest, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
+			"--refresh-externals=never", "--no-tty", "apply", "--error-on-conflict"], { env: f.env });
+		if (!init.success) throw new Error(init.stderr.toString());
+		json(f.policy, { version: 2, owner: "tools", lists: {}, spheres: [{ ...f.spheres[0], bundles: [f.a, bundle] }] });
+		const file = json(path.join(f.a, "mcp.json"), { mcpServers: { item: { command: "true" } } });
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: bundle, source: owner, config });
+		const p = f.plan({ op: "move", path: file, name: "item", destination: bundle });
+		f.apply(p);
+		const deployed = path.join(bundle, "mcp.json"), added = path.join(owner, "private_mcp.json");
+		expect(read(added)).toBe(read(deployed));
+		expect(fs.statSync(deployed).mode & 0o777).toBe(0o600);
+		f.undo(p);
+		expect(fs.existsSync(added)).toBe(false);
+		expect(fs.existsSync(deployed)).toBe(false);
+		expect(read(path.join(bundle, "keep"))).toBe("keep");
+		const dir = path.join(bundle, "new-bundle"), created = f.plan({ op: "new-bundle", destination: dir, spheres: ["a"] });
+		f.apply(created);
+		expect(fs.statSync(path.join(owner, "private_new-bundle")).isDirectory()).toBe(true);
+		f.undo(created);
+		expect(fs.existsSync(dir)).toBe(false);
+		expect(fs.existsSync(path.join(owner, "private_new-bundle"))).toBe(false);
+	} finally { f.close(); }
+});
+
+test.skipIf(!chez)("Plain consent can prove a folder unmanaged without giving chezmoi write authority", () => {
+	const f = fixture();
+	try {
+		const src = f.rel("data/chezmoi"), dest = f.root;
+		skill(path.join(src, "b"), "owned");
+		const config = { binary: chez, source: src, destination: dest, config: write(f.rel("chez-conf/config.toml"), ""), state: f.rel("state.db"), cache: f.rel("chez-cache") };
+		const file = skill(f.a, "plain"), request = { op: "edit", path: file, fields: { description: "Proved unmanaged" } };
+		f.grant(f.a);
+		f.refuse(["plan", "-"], /unenrolled chezmoi source/, request);
+		f.refuse(["consent", "grant", "-", "--yes"], /chezmoi owns/, { target: f.b, config });
+		f.ok(["consent", "grant", "-", "--yes"], { target: f.a, config });
+		const p = f.plan(request); f.apply(p);
+		expect(read(file)).toContain("Proved unmanaged");
+		expect(fs.existsSync(path.join(src, "a"))).toBe(false);
+	} finally { f.close(); }
+});
+
+test.skipIf(!stow)("Replace in a split Stow folder publishes only the approved links", () => {
+	const f = fixture();
+	try {
+		const directory = f.rel("stow"), target = f.rel("stowed"), pkg = "my-kit";
+		const owner = path.join(directory, pkg, "split"), dest = path.join(target, "split");
+		const original = skill(owner, "item", "Owned original");
+		const originalDir = path.dirname(original), liveDir = path.join(dest, "skills/item");
+		const ownedExtra = write(path.join(originalDir, "old.txt"), "old");
+		const sibling = write(path.join(owner, "sibling.txt"), "outside the item");
+		fs.mkdirSync(liveDir, { recursive: true });
+		const manual = write(path.join(liveDir, "manual.txt"), "leave me");
+		const config = { binary: stow, directory, target, package: pkg };
+		const started = Bun.spawnSync([stow!, "--dir", directory, "--target", target, pkg], { env: f.env });
+		if (!started.success) throw new Error(started.stderr.toString());
+		json(f.policy, { version: 2, owner: "tools", lists: {}, spheres: [{ ...f.spheres[0], bundles: [dest] }] });
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "stow", target: dest, source: owner, config });
+		const replacement = skill(f.shelf, "item", "Shelf replacement");
+		write(path.join(path.dirname(replacement), "new.txt"), "new");
+		const request = { op: "replace", path: replacement, destination: dest };
+		const p = f.plan(request);
+		f.apply(p);
+		expect(read(path.join(liveDir, "SKILL.md"))).toContain("Shelf replacement");
+		expect(read(path.join(liveDir, "new.txt"))).toBe("new");
+		expect(fs.lstatSync(path.join(liveDir, "new.txt")).isSymbolicLink()).toBe(true);
+		expect(fs.existsSync(path.join(liveDir, "old.txt"))).toBe(false);
+		expect(read(replacement)).toContain("Owned original");
+		expect(read(manual)).toBe("leave me");
+		expect(fs.realpathSync(path.join(dest, "sibling.txt"))).toBe(sibling);
+		f.undo(p);
+		expect(read(ownedExtra)).toBe("old");
+		expect(read(path.join(liveDir, "old.txt"))).toBe("old");
+		expect(fs.existsSync(path.join(liveDir, "new.txt"))).toBe(false);
+		expect(read(replacement)).toContain("Shelf replacement");
+
+		const stale = f.plan(request);
+		const unrelated = write(path.join(owner, "unapproved.txt"), "not part of Replace");
+		f.refuse(["plan", "-"], /outside the approved links.*unapproved/, request);
+		f.refuse(["apply", stale.id, "--yes"], /outside the approved links.*unapproved/);
+		expect(read(path.join(liveDir, "SKILL.md"))).toContain("Owned original");
+		expect(read(replacement)).toContain("Shelf replacement");
+		expect(fs.existsSync(path.join(dest, "unapproved.txt"))).toBe(false);
+		fs.unlinkSync(unrelated);
+
+		const interrupted = f.plan(request);
+		const check = interrupted.steps.findIndex(step => step.type === "stow-check");
+		expect(f.cli(["apply", interrupted.id, "--yes"], undefined, `intent:${check}`).crash).toBe("SIGKILL");
+		write(unrelated, "changed after preflight");
+		f.refuse(["recover", interrupted.id, "finish", "--yes"], /outside the approved links.*unapproved/);
+		expect(fs.existsSync(path.join(liveDir, "new.txt"))).toBe(false);
+		f.ok(["recover", interrupted.id, "put-back", "--yes"]);
+		expect(read(path.join(liveDir, "SKILL.md"))).toContain("Owned original");
+		expect(read(replacement)).toContain("Shelf replacement");
+		expect(read(unrelated)).toBe("changed after preflight");
+		expect(fs.existsSync(path.join(dest, "unapproved.txt"))).toBe(false);
+	} finally { f.close(); }
+});

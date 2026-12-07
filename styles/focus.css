@@ -72,10 +72,6 @@
 }
 /* end short copy */
 
-@media (prefers-reduced-motion: reduce) {
-	.ar-fmap-cell.is-pending .ar-fmap-check { animation: none; opacity: 0.55; }
-}
-
 /* Design D: the scope belongs to find, never a new main-row control. */
 .ar-app .ar-fc-scope.ar-fc-scope { position: relative; z-index: 2; display: flex; flex: 0 1 auto; align-items: center; align-self: stretch; gap: 6px; min-width: 0; margin: 3px 0 3px 4px; padding: 0 8px; border-radius: 6px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
 .ar-fc-scope {

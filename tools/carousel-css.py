@@ -372,7 +372,7 @@ ROLL_FRAMES = {
 
 
 def rolls():
-    out, frames, speeds, reduced = [], [], [], []
+    out, frames, speeds = [], [], []
     tags = ":is(.cs-roll-a,.cs-roll-b)"
     side_places = ",".join(".cs-from-" + p for p in PLACES[1:])
     places = f":is(.cs-from-o0,{side_places})"
@@ -392,8 +392,6 @@ def rolls():
         speeds.append(rule(scope, "\n".join(
             rule(f"&.cs-q{q}{tags}", f"animation-duration: {ms}ms;")
             for q, ms in enumerate(SPEEDS[1:], 1))))
-        # Match the same places and tags without listing their Cartesian product.
-        reduced.append(rule(f"{R} {stack}", rule(f"& {item}.cs{places}{tags}", "animation: none;"), "\t"))
     for group in ("lane", "line"):
         # A project card's lines zoom and fade but do not travel.
         move = " translate: 0 calc(var(--j) * var(--h));" if group == "lane" else ""
@@ -408,8 +406,7 @@ def rolls():
     # until the roll's classes go.
     reply = ",\n".join(f"& .ar-reply{sub}" for sub in ("", " .sf-editor", " button", " .sf-act"))
     no_taps = rule(f"& .ar-lane .ar-card.cs-n0{tags}", rule(reply, "pointer-events: none;"))
-    return "\n".join([rule(R, "\n".join(out)), *frames, rule(R, "\n".join([*speeds, no_taps])),
-                      "@media (prefers-reduced-motion: reduce) {\n" + "\n".join(reduced) + "\n}"])
+    return "\n".join([rule(R, "\n".join(out)), *frames, rule(R, "\n".join([*speeds, no_taps]))])
 
 
 def travel():
@@ -523,11 +520,6 @@ TICK = """/* The lane's `2 of 6` (the lane toggle's `2/6`) ticks in from the sid
 .cs-tk-p-a, .cs-tk-p-b {
 	display: inline-block;
 	animation: ar-bb 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-@media (prefers-reduced-motion: reduce) {
-	.cs-tk-n-a, .cs-tk-n-b, .cs-tk-p-a, .cs-tk-p-b {
-		animation: none;
-	}
 }"""
 
 

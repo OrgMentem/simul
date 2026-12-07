@@ -225,10 +225,6 @@
 	   phone's width, not the side's 380 px. */
 	.ar-vm.is-keys { left: 6px; right: 6px; width: auto; }
 }
-@media (prefers-reduced-motion: reduce) {
-	.ar-vm, .ar-vm-sortpop { animation: none; }
-	.ar-app .ar-vm-lorder.is-fresh.is-fresh { animation: none; background: rgb(from var(--accent) r g b / 30%); }
-}
 
 /* The row's counts (user, 2026-11-24: "we need a judicious approach for
    the other count types. that works at various viewports"). On the Mac a
@@ -265,7 +261,4 @@
 	box-shadow: 0 16px 40px -12px rgb(0 0 0 / 55%);
 	backdrop-filter: none;
 	animation: ar-i 140ms ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-	.ar-app.ar-app :is(.ar-vm, .ar-vm-sortpop, .ar-s-hc, .ar-pg-appearance, .ar-vm.is-folding) { animation: none; }
 }

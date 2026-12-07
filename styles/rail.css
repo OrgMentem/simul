@@ -301,8 +301,3 @@
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.ar-rail-pip.is-open .ar-rail-bar {
-		animation: none;
-	}
-}

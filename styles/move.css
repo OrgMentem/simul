@@ -53,9 +53,6 @@
 	& .ar-sheet-f .is-primary.is-off { background: none; pointer-events: none; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.is-move-folder .ar-mv-longer.is-busy .ico { animation: none; opacity: 0.45; }
-}
 .sf-layer[data-surface='plugin.simul.roster'] .is-move-folder.is-mv-drawer {
 	& .ar-mv-chips { flex-wrap: nowrap; overflow-x: auto; }
 	& .ar-mv-chip { min-height: 30px; }

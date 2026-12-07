@@ -790,12 +790,6 @@
 		animation: ar-y 900ms ease-in-out infinite;
 	}
 }
-@media (prefers-reduced-motion: reduce) {
-	.sf-region.sf-region .ar-naf-send.is-flying {
-		animation: none;
-		opacity: 0.45;
-	}
-}
 .ar-app .ar-naf-error {
 	display: flex;
 	align-items: flex-start;
@@ -818,14 +812,6 @@
 @keyframes ar-a0 {
 	from { transform: none; opacity: 1; }
 	to { transform: translateY(24px); opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-	.ar-app .ar-naf-panel.is-open,
-	.ar-app .ar-naf-panel.is-open.is-leaving,
-	.ar-naf-carry.is-nudge,
-	.ar-naf-making-path.is-nudge {
-		animation: none;
-	}
 }
 
 /* Narrow (a Mac window, a phone on its side): a closer column. */
@@ -916,10 +902,6 @@
 		}
 		& .ar-naf-card { min-height: 0; }
 	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.ar-app .ar-naf-carry.is-nudge,
-	.ar-app .ar-naf-making-path.is-nudge { animation: none; }
 }
 
 /* Motion (0.292.0; lib/v_new.luau `has_form`, `app_class`): `is-naf` rides
@@ -1016,15 +998,3 @@
 	to { transform: none; opacity: 1; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.ar-app.is-naf > :is(.ar-body, .ar-note, .ar-row),
-	.ar-app.is-naf .ar-naf-panel > .ar-naf-body > * {
-		animation: none !important;
-	}
-	/* No fade: what goes is gone at once. */
-	.ar-app.is-naf.is-new-opening > :is(.ar-body, .ar-note),
-	.ar-app.is-naf.is-new-opening:not(.is-new-row) > .ar-row,
-	.ar-app.is-naf.is-new-leaving > .ar-naf-panel {
-		opacity: 0;
-	}
-}

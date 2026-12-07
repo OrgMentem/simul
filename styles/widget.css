@@ -43,6 +43,3 @@
 }
 /* The age stays neutral in both terminal states. */
 .wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='warn'] .wgc-plugin-v { color: var(--t4); }
-@media (prefers-reduced-motion: reduce) {
-	.wgc[data-widget='simul/runs'] .wgc-plugin-row[data-tone='accent']::before { animation: none; opacity: 0.45; }
-}

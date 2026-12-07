@@ -59,10 +59,7 @@
 	}
 	/* Its way out in the carousel (above): the parts rise from the folded fade
 	   as the card falls to 0.85. The start is 0.425 even under the pointer:
-	   Tern does not read `var()` in a keyframe (a sandbox showed the bump).
-	   Not under reduced motion either: that block's `.ar-card.ar-ld-dim` is
-	   weaker than the card's fade above, so the card still fades there, and
-	   its parts must follow it. */
+	   Tern does not read `var()` in a keyframe (a sandbox showed the bump). */
 	& .ar-ld-host.ar-ld-dim.cs:not(.is-cursor) {
 		& > :not(.ar-card-main):not(.ar-ld-ban):not(.ar-ld-hit):not(.ar-ld-fx):not(.ar-copied),
 		& > .ar-card-main > :not(.ar-card-head):not(.ar-crew-heading),
@@ -242,10 +239,3 @@
 .ar-ld-fl-shake .ar-ld-box { animation: ar-ar 620ms ease-in-out 460ms both; }
 @keyframes ar-ar { 20% { transform: translateX(-6px); } 40% { transform: translateX(5px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(2px); } }
 
-@media (prefers-reduced-motion: reduce) {
-	.sf-region.sf-region {
-		& .ar-ld-ban, & .ar-ld-dot, & .ar-ld-run, & .ar-rail-bar.ar-ld-grow, & .ar-card.ar-ld-dim, & .ar-ld-fl, & .ar-ld-disc, & .ar-ld-disc .sf-icon, & .ar-ld-box, & .ar-ld-own, & .ar-ld-new { animation: none; }
-		& .ar-ld-ping, & .ar-ld-sheen, & .ar-ld-shine, & .ar-ld-stars, & .ar-ld-star, & .ar-ld-tongue, & .ar-ld-ember, & .ar-ld-ring, & .ar-ld-cw { display: none; }
-		& .ar-ld-ban.is-out, & .ar-ld-fl.is-out, & .ar-ld-dot.is-out, & .ar-ld-own.is-out, & .ar-ld-new.is-out { opacity: 0; }
-	}
-}

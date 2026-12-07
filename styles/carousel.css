@@ -301,23 +301,6 @@
 		}
 	}
 }
-@media (prefers-reduced-motion: reduce) {
-	.sf-region.sf-region .ar-lane {
-		& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
-			animation: none;
-		}
-	}
-	.sf-region.sf-region .ar-lane.is-idle {
-		& .ar-card.cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
-			animation: none;
-		}
-	}
-	.sf-region.sf-region .ar-pbox {
-		& .cs:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
-			animation: none;
-		}
-	}
-}
 .sf-region.sf-region {
 	& .ar-lane .ar-card {
 		--h: 44px;
@@ -412,11 +395,6 @@
 .cs-tk-p-a, .cs-tk-p-b {
 	display: inline-block;
 	animation: ar-bb 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-@media (prefers-reduced-motion: reduce) {
-	.cs-tk-n-a, .cs-tk-n-b, .cs-tk-p-a, .cs-tk-p-b {
-		animation: none;
-	}
 }
 
 /* The layout. */

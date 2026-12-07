@@ -4,6 +4,27 @@
 	flex-flow: row wrap;
 	& > .ar-pcol { align-self: flex-start; }
 }
+/* Two columns stay columns (`is-l2`: a Mac pane of 1100 px or less). While a phone in landscape holds the
+   pane, the cards come twice: the Mac's columns (`ar-lmac`) and the phone's two (`ar-lphone`); each client
+   shows its own. `html.tn-touch` marks the phone client at any width (base.css). */
+.ar-lmac { display: contents; }
+.ar-lphone { display: none; flex: none; flex-flow: row wrap; align-items: flex-start; gap: inherit; width: 100%; min-width: 0; }
+:where(html.tn-touch) {
+	& .ar-lmac { display: none; }
+	& .ar-lphone { display: flex; }
+}
+@media (max-width: 1100px) {
+	:is(.is-l2, .ar-lphone) .ar-pcol { display: flex; }
+	:is(.is-l2, .ar-lphone) .ar-pbox { flex: none; width: 100%; }
+}
+/* pane copy (tools/pane_css.py) */
+:where(.pw-1100) :is(.is-l2, .ar-lphone) .ar-pcol { display: flex; }
+:where(.pw-1100) :is(.is-l2, .ar-lphone) .ar-pbox { flex: none; width: 100%; }
+/* end pane copy */
+
+@media (max-width: 640px) {
+	:is(.is-l2, .ar-lphone) .ar-pcol { display: contents; }
+}
 
 /* Totals and the table. */
 .ar-lstats {
@@ -203,9 +224,14 @@
 }
 /* A list card's columns (lib/v_layer_columns.luau): the name and the row share a
    wrapping box after the tile, so a row without room beside the name goes under it.
+   The tile keeps to the top of the box, whose first line is the tile's 20px tall, so a
+   wrapped row leaves the tile beside the name, not centred on both lines. The line's
+   items still sit in the middle of its min-height (align-content). `.ar-app` and the
+   doubled class (0,4,0) beat `.ar-app .ar-prow.ar-prow` (projects.css).
    Tern's el has no inline style: `.ar-lc-w<n>` is a width of n x 4 px, `.ar-lc-m<n>`
    a row's flex basis of n x 8 px (both 1 to 60, Columns MAX_W). `.ar-lc-row.ar-lc-row`
    and `.ar-lc-row.ar-lc-m<n>` (0,2,0) come after `.ar-lbits.is-go` (projects.css). */
+.ar-app .ar-lline.ar-lline:not(.ar-lbar) { align-items: flex-start; align-content: center; }
 .ar-lc-body {
 	display: flex;
 	flex: 1 1 0;
@@ -214,7 +240,12 @@
 	column-gap: 10px;
 	row-gap: 4px;
 	min-width: 0;
-	& > .ar-pname.ar-lc-n { flex: none; max-width: 100%; }
+	& > .ar-pname.ar-lc-n { flex: none; max-width: 100%; line-height: 20px; }
+	& > .ar-pname.is-fit { flex: 100 1 96px; }
+}
+.ar-lc-body > .ar-pname {
+	&.ar-lc-x25{max-width:100px} &.ar-lc-x26{max-width:104px} &.ar-lc-x27{max-width:108px} &.ar-lc-x28{max-width:112px} &.ar-lc-x29{max-width:116px} &.ar-lc-x30{max-width:120px} &.ar-lc-x31{max-width:124px}
+	&.ar-lc-x32{max-width:128px} &.ar-lc-x33{max-width:132px} &.ar-lc-x34{max-width:136px} &.ar-lc-x35{max-width:140px} &.ar-lc-x36{max-width:144px} &.ar-lc-x37{max-width:148px} &.ar-lc-x38{max-width:152px}
 }
 .ar-lc-row.ar-lc-row { flex-grow: 1; flex-shrink: 1; min-width: 0; flex-wrap: nowrap; justify-content: flex-end; gap: 10px; margin-left: 0; font-size: 11.5px; }
 .ar-lc-s {

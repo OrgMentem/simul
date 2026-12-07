@@ -85,6 +85,7 @@ local Past = require("./past")
 local Search = require("./search")
 local Spheres = require("./spheres")
 local SphereView = require("./v_spheres_edit")
+local ReturnKey = require("./return_key")
 
 local Projects = {}
 Projects.GROUP_BY_SPHERE = true
@@ -1296,7 +1297,7 @@ type LayerMemo = {
 	runs_rev: number,
 	expansion_rev: number,
 	grouped: boolean,
-	columns: number,
+	fit: string,
 	band: number,
 	recent_s: number,
 	order: { LayerCards.Entry },
@@ -1316,6 +1317,31 @@ local function copy_choice(value: any): any
 	return out
 end
 
+-- Cards by layer: the Mac's column count and the pane's size for their
+-- placement (LayerCards.Fit). The count follows the Mac's size, as the pane
+-- classes do (Contracts.desk, pane_class): three, or two in a pane of 1100
+-- px or less, where layers.css keeps them as columns. A phone in landscape
+-- that holds the pane while the Mac has three gets two of its own; a phone
+-- held upright (640 px or less) dissolves the columns into one.
+-- Cells: 8.1 px on the Mac (Contracts PANE_STEPS), about 8.7 px on an
+-- iPhone (a landscape pane of 85 columns is about 737 px). 20 px of the
+-- scroller's padding and 10 px between columns.
+local MAC_CELL, PHONE_CELL = 8.1, 8.7
+local function layer_fit(ctx: C.ViewCtx): (number, LayerCards.Fit)
+	local desk = C.desk(ctx.ui)
+	local wide = string.find(C.pane_class(desk), "pw-1100", 1, true) == nil
+	local columns = if wide then Projects.COLUMNS else LayerCards.NARROW_COLUMNS
+	local width = if desk ~= nil then (desk * MAC_CELL - 20 - 10 * (columns - 1)) / columns else nil
+	local cols = ctx.ui.settings_cols
+	local phone = if wide and cols ~= nil and ReturnKey.key_touch(ctx.ui) and not C.narrow(cols)
+		then (cols * PHONE_CELL - 30) / LayerCards.NARROW_COLUMNS else nil
+	return columns, { width = width, phone = phone }
+end
+
+local function fit_key(columns: number, fit: LayerCards.Fit): string
+	return string.format("%d/%s/%s", columns, tostring(fit.width), tostring(fit.phone))
+end
+
 local function remember_order(ctx: C.ViewCtx, list: C.List, order: { LayerCards.Entry })
 	if ctx.projects_projection_rev == nil then return end
 	local view = {}
@@ -1327,7 +1353,7 @@ local function remember_order(ctx: C.ViewCtx, list: C.List, order: { LayerCards.
 		full_layers = ctx.projects_full_layers,
 		view = view, pins = copy_choice(ctx.settings.pins), budget = C.budget(ctx.settings),
 		layers_rev = Layers.rev(), runs_rev = runs_rev, expansion_rev = Shapes.expansion_rev(ctx.ui),
-		grouped = Projects.GROUP_BY_SPHERE, columns = Projects.COLUMNS, band = LayerCards.BAND, recent_s = Layers.RECENT_S,
+		grouped = Projects.GROUP_BY_SPHERE, fit = fit_key(layer_fit(ctx)), band = LayerCards.BAND, recent_s = Layers.RECENT_S,
 		order = order,
 	}
 end
@@ -1339,7 +1365,7 @@ local function same_order_inputs(ctx: C.ViewCtx, list: C.List, memo: LayerMemo):
 		or memo.full_layers ~= ctx.projects_full_layers
 		or memo.past_rev ~= Past.rev() or memo.archive_rev ~= Archive.revision()
 		or memo.layers_rev ~= Layers.rev() or memo.runs_rev ~= runs_rev or memo.expansion_rev ~= Shapes.expansion_rev(ctx.ui)
-		or memo.grouped ~= Projects.GROUP_BY_SPHERE or memo.columns ~= Projects.COLUMNS or memo.band ~= LayerCards.BAND
+		or memo.grouped ~= Projects.GROUP_BY_SPHERE or memo.fit ~= fit_key(layer_fit(ctx)) or memo.band ~= LayerCards.BAND
 		or memo.recent_s ~= Layers.RECENT_S or memo.budget ~= C.budget(ctx.settings)
 		or not Kv.equal(memo.pins, ctx.settings.pins) then return false end
 	for _, key in VIEW_FIELDS do
@@ -1384,7 +1410,8 @@ local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.
 			table.insert(rows, { cwd = cwd, name = box.project.name, page = "page-open=" .. box.project.name, group = group, sorted = if sorted ~= nil then sorted[box.project.name] else nil })
 		end
 	end
-	local children, order = LayerCards.render(ctx, cols, rows, Projects.COLUMNS, bit_nodes, drawn)
+	local columns, fit = layer_fit(ctx)
+	local children, order = LayerCards.render(ctx, cols, rows, columns, bit_nodes, drawn, fit)
 	remember_order(ctx, list, order)
 	if not drawn then return nil, order end
 	if children == nil then
@@ -1392,7 +1419,8 @@ local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.
 		children = { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }
 	end
 	if (ctx.ui :: any).spheres_status ~= nil then table.insert(children, 1, project_head(ctx)) end
-	return U.keep_scroll("ar-projects is-layers", children, "projects", ctx.ui.search_open == true), order
+	local class = "ar-projects is-layers" .. (if columns == LayerCards.NARROW_COLUMNS then " is-l2" else "")
+	return U.keep_scroll(class, children, "projects", ctx.ui.search_open == true), order
 end
 
 function Projects.render(ctx: C.ViewCtx): any

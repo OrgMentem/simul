@@ -34,7 +34,8 @@ local FLEX_PX = 110
 local FLEX_MIN = 120
 local GAP = 10 -- layers.css `.ar-lc-row` gap
 local TREND_PX = 44 -- layers.css `.ar-lc-tr` width
-local NAME_MAX = 150
+local NAME_MAX = 150 -- layers.css has ar-lc-x25 to ar-lc-x38 for the names over NAME_FIT
+local NAME_FIT = 24 -- 96 px (layers.css `.ar-lc-n.is-fit` flex basis)
 local MAX_DOTS = 12 -- v_projects.luau dots_of
 
 local function chars(s: string): number
@@ -178,10 +179,23 @@ end
 
 -- The name (Shapes.name) in the card's name column and the row, in one
 -- wrapping box after the tile (node `body`), so a row that wraps starts
--- under the name.
+-- under the name. A name column wider than NAME_FIT gives way first: it
+-- needs only NAME_FIT beside the row and grows to its width from the room
+-- the row leaves (`is-fit`, `ar-lc-x<n>` a max width of n × 4 px), so a
+-- line wraps only when NAME_FIT and the row do not fit (user, 2026-12-07:
+-- Forge's counts went under a long name on the phone).
 function Columns.body(spec: Spec, name: any, col: Facts.Column, cell: Facts.Cell, bit_nodes: (Facts.Cell) -> { any }): any
-	name.p.class ..= " ar-lc-n ar-lc-w" .. tostring(spec.name_w)
+	local fit = spec.name_w > NAME_FIT
+	name.p.class ..= " ar-lc-n " .. (if fit then "is-fit ar-lc-x" else "ar-lc-w") .. tostring(spec.name_w)
 	return U.div("ar-lc-body", { name, row(spec, col, cell, bit_nodes) }, "body")
+end
+
+-- Whether the card's lines put the row under the name in a body `room` px
+-- wide (the line after its tile): the least the name needs beside the row
+-- (Columns.body), the gap and the row's flex basis do not fit. The cards'
+-- placement adds the second line to a card's height estimate.
+function Columns.wraps(spec: Spec, room: number): boolean
+	return math.min(spec.name_w, NAME_FIT) * 4 + GAP + spec.min * 8 > room
 end
 
 return Columns

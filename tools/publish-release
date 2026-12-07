@@ -186,6 +186,8 @@ for path, target in links:
 PY
 materialize() { python3 "$tmp/materialize.py" "$@"; }
 materialize "$private_git" "$commit" "$source" links
+# Materialize the companion view and its host capability before packaging.
+if [ -f "$source/tools/spheres-copy" ]; then python3 "$source/tools/spheres-copy"; fi
 version=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["version"])' "$source/plugin.toml")
 tag=v$version
 git check-ref-format "refs/tags/$tag" || usage_error "invalid release version: $version"
@@ -233,11 +235,14 @@ done
 rsync -a "${exclude_args[@]}" "${src:-$source}/" "$pkg/"
 prepare_public_tree "$source"
 prepare_public_tree "$pkg"
-if [ -n "$preflight" ]; then
-	strip=${CSS_STRIP:-$HOME/@dev/tern-plugins/tools/css-strip}
+strip=${CSS_STRIP:-$HOME/@dev/tern-plugins/tools/css-strip}
+if [ -n "$preflight" ] || [ -f "$pkg/spheres/plugin.toml" ]; then
 	[ -f "$strip" ] || { echo "css-strip not found: set CSS_STRIP to tern-plugin-kit's tools/css-strip" >&2; exit 1; }
+fi
+if [ -n "$preflight" ]; then
 	python3 "$strip" "$pkg"
 fi
+if [ -f "$pkg/spheres/plugin.toml" ]; then python3 "$strip" "$pkg/spheres"; fi
 
 cat >"$tmp/policy.py" <<'PY'
 from pathlib import Path

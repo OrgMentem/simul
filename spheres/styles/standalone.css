@@ -1,0 +1,54 @@
+/* Only the standalone surface needs these defaults. Simul supplies its own. */
+[data-surface='plugin.spheres.page'], .sph-standalone {
+	--_a: var(--tv-bg, var(--sf-card-bg)); --_b: 10px; --_f: 999px;
+	--_j: rgb(from var(--accent) r g b / 14%); --_m: 14px;
+	--_n: rgb(from var(--accent) r g b / 18%); --_q: 12px;
+	--_fo: color-mix(in srgb, var(--t1) 65%, transparent);
+}
+.sf-main[data-surface='plugin.spheres.page'] { padding-block: 0; }
+.sph-standalone { display: flex; flex-direction: column; flex: 1; min-height: 0; color: var(--t1); font-family: var(--sans); }
+.sph-standalone .ar-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+.sph-standalone .sph-board { flex: 1; min-width: 0; overflow-y: auto; scrollbar-width: thin; }
+.sph-standalone .ar-grid-sort, .sph-standalone .ar-pghead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sph-standalone .sph-no-agents, .sph-standalone .ar-pgcount { font-size: 12px; color: var(--t2); }
+.sph-standalone .ar-pgname { font-size: 15px; font-weight: 600; }
+.sph-standalone .ar-pbox { position: relative; min-width: 0; overflow: hidden; border: 1px solid var(--l2); border-radius: var(--_m); background: var(--sf-card-bg); }
+.sph-standalone .ar-pbox::after { content: ''; position: absolute; inset: 0; border: 1px solid transparent; border-radius: var(--_m); pointer-events: none; }
+.sph-standalone .ar-phead { display: flex; align-items: center; gap: 8px; padding: 0 10px; }
+.sph-standalone .ar-pname { font-size: 13px; font-weight: 600; }
+.sph-standalone .ar-ptile { display: grid; place-items: center; width: 23px; height: 23px; flex: none; border-radius: 7px; background: var(--chip-bg); color: var(--t2); font: 600 12px/1 var(--sans); }
+.sph-standalone .ar-row { display: flex; flex: none; align-items: center; border-top: 1px solid var(--l1); background: var(--_a); }
+.sph-standalone .ar-pempty { color: var(--t3); }
+.sph-standalone .ar-ibtn, .sph-standalone .ar-btn { box-shadow: none; }
+.sph-standalone .ar-ibtn { display: inline-flex; padding: 0; }
+.sph-standalone .ar-btn.is-off, .sph-standalone .ar-btn:not([title]).is-off { opacity: .55; }
+.sph-standalone .ar-faint, .sph-standalone .ar-info-b { color: var(--t3); }
+.sph-standalone .ar-info { position: relative; display: inline-flex; }
+.sph-standalone .ar-info-b { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; box-shadow: none; }
+.sph-standalone .ar-info-pop { position: absolute; z-index: 8; top: calc(100% + 7px); width: 320px; align-items: flex-start; flex-direction: column; height: auto; padding: 12px; border-radius: var(--_b); background: var(--pop-bg); color: var(--t1); white-space: normal; text-align: left; }
+.sph-standalone .ar-grid-sort { position: relative; }
+.sph-standalone .ar-keep-inner { display: flex; flex-direction: column; position: relative; }
+.sph-standalone .ar-keep-back, .sph-standalone .ar-keep-tap { display: none; }
+.sph-standalone .ar-keep-control { position: relative; }
+.sph-standalone .ar-keep-active .ar-keep-back, .sph-standalone .ar-keep-control > .ar-keep-tap { display: block; position: absolute; inset: 0; opacity: 0; }
+.sph-standalone .ar-keep-back .sf-editor, .sph-standalone .ar-keep-tap .sf-editor, .sph-standalone .sph-keep .sf-editor { width: 100%; height: 100%; }
+.sph-standalone .sph-sheet > .ar-keep-inner { gap: 5px; }
+.sph-standalone .ar-sheet-f { display: flex; padding: 6px 12px; }
+.sph-standalone .ar-sheet-f .ar-btn { min-height: 34px; }
+.sph-standalone .ar-btn.is-primary { background: var(--accent-fill); color: var(--on-accent, white); }
+.sph-standalone .ar-btn.is-danger { color: var(--sf-c-error); }
+.sph-standalone .ar-btn.is-on { color: var(--t1); background: var(--_j); }
+.sph-standalone .ar-tour-card { display: flex; flex-direction: column; gap: 9px; position: absolute; z-index: 9; box-sizing: border-box; padding: 12px; border: 1px solid var(--l2); border-radius: var(--_m); background: var(--pop-bg); font: 13px/1.35 var(--sans); }
+.sph-standalone .ar-tour-top, .sph-standalone .ar-tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.sph-standalone .ar-tour-title { font-weight: 600; }
+.sph-standalone .ar-tour-b { display: block; }
+.sph-standalone .ar-tour-ic { display: inline-flex; vertical-align: middle; }
+.sph-standalone .ar-tour-ic .sf-icon { width: 13px; height: 13px; }
+@media (max-width: 640px) {
+	.sph-standalone .ar-sheet-f .ar-btn { min-height: 44px; }
+	.sph-standalone .sph-bar.is-live .sph-create { display: none; }
+}
+@media (max-height: 500px) {
+	.sph-standalone .ar-sheet-f .ar-btn { min-height: 44px; }
+	.sph-standalone .sph-bar.is-live .sph-create { display: none; }
+}

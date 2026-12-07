@@ -44,6 +44,34 @@ function Store.paths(getenv: (string) -> string?): (Paths?, string?)
 	return { spheres_file = file, lock = file .. ".lock", dir = dir }, nil
 end
 
+-- Sandbox views use a private home for path display and matching.
+function Store.home(getenv: (string) -> string?): string
+	local fake = getenv("SIMUL_SPHERES_HOME")
+	if fake ~= nil and getenv("SIMUL_FIXTURE") ~= nil
+		and (string.match(fake, "^/tmp/.") ~= nil or string.match(fake, "^/private/tmp/.") ~= nil) then
+		return fake
+	end
+	return getenv("HOME") or ""
+end
+
+-- A projects folder is not the home folder, the filesystem root or a relative path.
+function Store.valid_folder(text: string, home: string): (string?, string?)
+	local typed = string.match(text, "^%s*(.-)%s*$") :: string
+	if typed == "" then return nil, "empty" end
+	if string.find(typed, "%c") ~= nil then return nil, "one line, no control characters" end
+	if not (typed == "~" or string.sub(typed, 1, 2) == "~/" or string.sub(typed, 1, 1) == "/") then
+		return nil, "a folder is ~/… or a full path from /"
+	end
+	local p = string.gsub(typed, "/+$", "")
+	if string.find(p .. "/", "/%.%.?/") ~= nil then return nil, "no . or .. in a folder" end
+	local n = Spheres.norm(p, home)
+	if p == "" or n == "/" then return nil, "not the top folder /" end
+	if p == "~" or n == home then
+		return nil, "not the home folder itself: every folder in it would join this sphere"
+	end
+	return Spheres.short(n :: string, home), nil
+end
+
 -- The file's text: nil when there is none; raises when it is there but
 -- cannot be read (a folder, too big).
 function Store.read_text(fs: any, path: string): string?

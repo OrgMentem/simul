@@ -1206,7 +1206,7 @@ end
 -- Normal cards and Edit spheres share the grid header.
 local function project_head(ctx: C.ViewCtx, spheres: any?): any
 	local head = require("./project_sort").grid_head(ctx) or U.div("ar-grid-sort", {}, "grid-sort")
-	table.insert(head.c, 1, SphereView.toggle(ctx, spheres))
+	table.insert(head.c, 1, require("./spheres_roster").toggle(ctx, spheres))
 	return head
 end
 

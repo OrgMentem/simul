@@ -138,6 +138,12 @@ paint_roster() (
 start() {
 	"$SB" --plugin "$here" "$@" "$NAME" start || paint_roster
 	if t ctl tree '.tn-perm-card' | jq -e '.count > 0' >/dev/null; then t key escape; fi
+	# The sphere editor and the live move reached from it need the companion
+	# stylesheet. Older checkouts still carry it in Simul.
+	if [[ $MODE = spheres || $MODE = moves ]] && [ -f "$here/spheres/plugin.toml" ]; then
+		"$(dirname "$(realpath "$SB")")/css-strip" "$here/spheres"
+		cli plugin link "$here/spheres" >/dev/null
+	fi
 	# The first-run tours (lib/tour.luau) cover a fresh roster, the Mac's and
 	# then, at phone size, the phone's: Skip tour on both, but for the tour's
 	# own shots.
@@ -799,8 +805,8 @@ if [ "$MODE" = spheres ] || [ "$MODE" = moves ]; then
 	if [ -n "$review" ]; then
 		OUT=$review
 		case ${SIMUL_SPHERES_SIZE:-} in
-			'') sizes=(wide-dark wide-light narrow phone phone-side) ;;
-			wide-dark|wide-light|narrow|phone|phone-side) sizes=("$SIMUL_SPHERES_SIZE") ;;
+			'') sizes=(wide-dark wide-light narrow narrow-light phone phone-light phone-side phone-side-light) ;;
+			wide-dark|wide-light|narrow|narrow-light|phone|phone-light|phone-side|phone-side-light) sizes=("$SIMUL_SPHERES_SIZE") ;;
 			*) echo "Unknown SIMUL_SPHERES_SIZE: $SIMUL_SPHERES_SIZE" >&2; exit 2 ;;
 		esac
 	else
@@ -935,10 +941,11 @@ JSON
 	device() {
 		case $1 in
 			wide-dark|wide-light) t size 1280 860; t theme "${1#wide-}" ;;
-			narrow) t size 760 900; t theme dark ;;
-			phone) t size 390 844; t ctl phone on; t ctl home-indicator 34 ;;
-			phone-side) t size 874 402; t ctl phone on; t ctl home-indicator 21 ;;
+			narrow|narrow-light) t size 760 900; t ctl phone off; t ctl home-indicator 0 ;;
+			phone|phone-light) t size 390 844; t ctl phone on; t ctl home-indicator 34 ;;
+			phone-side|phone-side-light) t size 874 402; t ctl phone on; t ctl home-indicator 21 ;;
 		esac
+		if [[ $1 == *-light ]]; then t theme light; else t theme dark; fi
 	}
 	if [ "$MODE" = moves ]; then
 		for size in "${sizes[@]}"; do
@@ -1015,9 +1022,14 @@ JSON
 		t click '.sph-toggle'
 		sphere_wait '.sph-toggle.is-on'
 		sphere_wait '.sph-chip.is-suggest[title*="client/*"]'
-		if [ "$size" = "${sizes[0]}" ]; then
+		if [ "$size" != "${sizes[0]}" ] && [ -n "$review" ]; then
+			t click '.sph-about .ar-info-b'
+			sphere_wait '.sph-about .ar-info-act'
+			t click '.sph-about .ar-info-act'
+		fi
+		if [ "$size" = "${sizes[0]}" ] || [ -n "$review" ]; then
 			sphere_wait '.sph-tour-card'
-			if [ -n "$review" ] && [ "$size" = wide-dark ]; then frame "$size-tour"; fi
+			if [ -n "$review" ]; then frame "$size-tour"; fi
 			t click '.sph-tour-card .ar-tour-top button'
 			sphere_wait '.sph-tour-card' == 0
 		fi
@@ -1047,11 +1059,17 @@ JSON
 		point_click "$move"
 		sphere_wait '.sph-choice-row'
 		frame "$size-move-to"
-		t click '.is-sphere-edit .ar-sheet-f button'
-		sphere_wait '.sph-sheet' == 0
-		new='.sph-target[title="Name a new sphere"]'
-		in_view .sph-strip "$new" x
-		point_click "$new"
+		if [[ $size = phone || $size = phone-light ]]; then
+			new='.sph-choice-row[title="New"]'
+			in_view '.is-sphere-edit .sf-ov-body' "$new" y
+			point_click "$new"
+		else
+			t click '.is-sphere-edit .ar-sheet-f button'
+			sphere_wait '.sph-sheet' == 0
+			new='.sph-target[title="Name a new sphere"]'
+			in_view .sph-strip "$new" x
+			point_click "$new"
+		fi
 		sphere_wait '.is-sphere-edit [title="Sphere name"]'
 		frame "$size-new"
 		t click '.is-sphere-edit .ar-sheet-f button'

@@ -213,6 +213,7 @@ test("the release gate checks the previous Simul reader", () => scratch(async (d
 		fs.writeFileSync(file, text, { mode });
 	};
 	fs.mkdirSync(path.join(release, "spheres"), { recursive: true });
+	write(path.join(release, "tools/spheres-copy"), 'import sys\nassert sys.argv[1:] == ["--check"]\n');
 	write(path.join(release, "tests/fixtures/spheres/wrap.sh"), "");
 	write(path.join(release, "tests/fixtures/spheres/fixtures.luau"), "");
 	write(path.join(release, "bin/simul"), '#!/bin/sh\n[ "$1" = doctor ] || printf \'%s\\n\' \'{"spheres_file":{"present":true}}\'\n', 0o755);

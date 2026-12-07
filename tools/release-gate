@@ -27,6 +27,7 @@ CDPATH= cd -- "${TERN_RELEASE_DIR:-$(dirname "$0")/..}"
 dir=$PWD
 previous=${TERN_RELEASE_PREVIOUS:-}
 cli=$dir/bin/simul
+python3 tools/spheres-copy --check
 
 digest=$(find spheres tests/fixtures/spheres bin/simul -type f -print0 |
 	LC_ALL=C sort -z |

@@ -5450,11 +5450,24 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local n, rest = string.match(value, "^(%d+):(.+)$")
 			if n and rest then cwd, name = string.sub(rest, 1, tonumber(n)), string.sub(rest, tonumber(n) + 1) end
 		end
-		local ctx: any = ctx_of(roster)
-		ctx.spheres_history = Past.all()
-		ctx.spheres_archive = require("./lib/archive").folders()
-		SphereView.mode.open(ctx, function() pcall(function() roster.cx:render() end) end,
-			function(path: string) queue_frame(roster, nil, path) end, cwd, name, function() return ctx_of(roster) end)
+		local ready = require("./lib/spheres_presence")
+		local function check(done: (string) -> (), window: string?)
+			ready.check(tern, roster.cx, window, done)
+		end
+		check(function(result: string)
+			if ui.view ~= "projects" or ui.sheet ~= nil or ui.page ~= nil then return end
+			(ui :: any).spheres_status = if result == "ready" then nil else result
+			if result == "ready" then
+				local ctx: any = ctx_of(roster)
+				ctx.spheres_history = Past.all()
+				ctx.spheres_archive = require("./lib/archive").folders()
+				local st = SphereView.mode.open(ctx, require("./lib/spheres_roster"),
+					function() pcall(function() roster.cx:render() end) end,
+					function(path: string) queue_frame(roster, nil, path) end, cwd, name, function() return ctx_of(roster) end)
+				st.authorize = check
+			end
+			roster.cx:render()
+		end, if key then key.window else nil)
 		return
 	elseif act == "sph:repos-grid" then
 		(ui :: any).sph_repos_grid = not (ui :: any).sph_repos_grid
@@ -7340,7 +7353,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	if spheres then
 		SphereView.mode.sync(spheres, ctx)
 		local board = Projects.render(ctx)
-		local app = U.div("ar-app sph-app" .. (if ctx.settings.bar_hide then " is-barless" else "")
+		local app = U.div("ar-app sph-app sph-view" .. (if ctx.settings.bar_hide then " is-barless" else "")
 			.. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. C.pane_class((C.desk(ui))),
 			{ U.div("ar-body", { board }, "body"), SphereView.bar(spheres) }, "app")
 		if ui.vm_sort_open then app.p.actions = { click = "pop-close" } end
@@ -7700,7 +7713,7 @@ tern.block.define("roster", {
 		-- so ⎋ is not taken for it.
 		local open_agent = Route.Crew.agent(ctx.list, C.open_pane(ui))
 		local move = require("./lib/v_move")
-		local layer = move.sheet(ctx, SphereView.home, move.owner(roster)) or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx, (roster :: any).mp_api)
+		local layer = move.sheet(ctx, require("./lib/spheres_editor").home, move.owner(roster)) or Sheets.render(ctx) or require("./lib/new_model_pick").layer(ctx, (roster :: any).mp_api)
 		local spheres = SphereView.mode.get(ui)
 		if spheres and layer == nil then layer = SphereView.layer(spheres, ctx) end
 		if layer == nil and ui.ask_pop ~= nil and ui.sheet == nil then
@@ -7714,9 +7727,6 @@ tern.block.define("roster", {
 			layer = require("./lib/v_cold").popover(ctx, open_agent, card_path(roster, open_agent))
 		end
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
-		if fixture.enabled and tern.getenv("SIMUL_PROTO") == "spheres-route" then
-			view.dock = require("./prototype/spheres-route/simul-roster").dock(roster, view.dock)
-		end
 		if roster.view_state.pending then
 			local sheet = ui.sheet
 			local focus = if sheet ~= nil then Sheets.field_path(sheet)
@@ -7879,7 +7889,7 @@ tern.block.define("roster", {
 			return true
 		end
 		if spheres and roster.ui.sheet == nil then
-			if Route.spheres_key(key) == "sph:keys" and not spheres.sheet and not spheres.find and not spheres.tour_drawn then
+			if SphereView.mode.key_act(key) == "sph:keys" and not spheres.sheet and not spheres.find and not spheres.tour_drawn then
 				open_sheet(roster, "keys", nil, nil)
 				cx:render()
 				return true
@@ -7972,8 +7982,7 @@ tern.block.define("roster", {
 
 	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
 		roster.cx = cx
-		if fixture.enabled and tern.getenv("SIMUL_PROTO") == "spheres-route"
-			and require("./prototype/spheres-route/simul-roster").event(roster, ev, cx) then
+		if ev.ev == "action" and ev.act == "spheres-ready" and require("./lib/spheres_presence").event(tern, cx, ev) then
 			return
 		end
 		-- The home window stored this roster's list or acks: look now. Not

@@ -343,8 +343,13 @@ function Cases.run(R)
 	flush_probes()
 	local chosen = st.snap.by_id[st.picks[1]]
 	check("the menu picks the named checkout even when another checkout has more agents",
-		chosen and chosen.root == active and chosen.primary == primary)
+		chosen and chosen.root == active and chosen.primary == primary and chosen.root ~= chosen.primary)
 	check("Auto is available for the active worktree's placement", Fake.by_key(draw(), "to:~") ~= nil)
+	H.sphere_types = { { kind = "spheres.page" } }
+	act("sph:to", "destination")
+	check("an incompatible Spheres at Apply keeps the pick and never starts a write",
+		pending == nil and st.error and st.error.text == "Update Spheres" and #st.picks == 1 and read().placements[active] == "plain")
+	H.sphere_types = nil
 	act("sph:to", "destination")
 	persist()
 	check("Move updates the active worktree's existing placement", read().placements[active] == "destination" and read().placements[primary] == nil)

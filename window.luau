@@ -31,6 +31,8 @@
 -- state, "Jump back" (cmd+alt+shift+j) returns to the pane shown before the
 -- last jump, and "Simul settings" opens the settings.
 
+require("./lib/spheres_presence").route(tern)
+
 -- The phone reads the host's shared roster. It must never start desktop
 -- polling, inspect the phone's HOME, or launch a process (including sleep).
 -- It registers the jump route too (lib/jump.luau), for a phone that Tern hands
@@ -62,9 +64,6 @@ local simul = require("./lib/simul")
 local fixture: typeof(require("./prototype/fixture")) = if tern.getenv("SIMUL_FIXTURE") == "1"
 	then require("./prototype/fixture")
 	else { enabled = false } :: any
-if fixture.enabled and tern.getenv("SIMUL_PROTO") == "spheres-route" then
-	require("./prototype/spheres-route/simul-window")()
-end
 local Contracts = require("./lib/contracts")
 local WModel = require("./lib/wmodel")
 local Model = require("./lib/model")

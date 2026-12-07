@@ -451,14 +451,12 @@
 	& .ar-hist-icon { display: flex; flex: none; color: var(--t3); }
 	& .ar-card-title { flex: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-.ar-app .ar-card.is-closed .ar-hist-icon .sf-icon { width: 13px; height: 13px; }
 .ar-hist-more { padding: 4px 12px; color: var(--t3); font-size: 12px; }
 
 /* The idle lane's fold line of closed sessions (0.354.0, lib/v_recent_closed.luau): one quiet line at the foot; a tap unfolds History rows. */
 .sf-region.sf-region .ar-rc-fold { display: flex; flex: none; align-items: center; gap: 7px; min-height: 30px; margin-top: 6px; padding: 0 10px; border-radius: 8px; color: var(--t3); font: 500 12px/1 var(--sans); }
 .sf-region.sf-region .ar-rc-fold:hover { background: var(--sf-shade); color: var(--t2); }
 .ar-rc-fold-icon, .ar-rc-fold-chev { display: flex; flex: none; }
-.ar-app .ar-rc-fold .sf-icon { width: 13px; height: 13px; }
 .ar-rc-fold-t { flex: auto; }
 .ar-rc-fold-age { flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .ar-rc-fold-chev { transform: rotate(-90deg); }

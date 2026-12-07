@@ -208,19 +208,6 @@
 		background: color-mix(in srgb, var(--accent) 12%, var(--_a));
 	}
 }
-.ar-naf-card-text {
-	display: flex;
-	flex: auto;
-	flex-direction: column;
-	gap: 3px;
-	min-width: 0;
-}
-.ar-naf-card-top {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	min-width: 0;
-}
 .ar-naf-card-name, .ar-naf-card-last {
 	min-width: 0;
 	overflow: hidden;
@@ -669,17 +656,6 @@
 	border-radius: 15px;
 	background: transparent;
 	color: var(--t2);
-
-	&:hover {
-		border-color: var(--l2);
-		background: var(--sf-shade);
-		color: var(--t1);
-	}
-	&.is-on {
-		border-color: transparent;
-		background: var(--_n);
-		color: var(--sf-c-accent);
-	}
 }
 .ar-app .ar-naf-opt > .sf-icon {
 	flex: none;

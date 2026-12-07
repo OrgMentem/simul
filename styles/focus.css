@@ -126,7 +126,14 @@
 .ar-fc-label { overflow: hidden; text-overflow: ellipsis; }
 .ar-app {
 	& .ar-fc-info.ar-fc-info { display: flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: var(--_b); color: var(--t3); }
-	& .ar-fc-seg.is-on { background: var(--_j); color: var(--t1); }
+}
+
+.ar-app .ar-fc-seg.is-on,
+.ar-app .ar-lseg-b.is-on.is-on,
+.ar-pg .ar-pg-appearance :is(.ar-pg-kind, .ar-pg-sw, .ar-pg-symbol, .ar-pg-logo).is-on {
+	background: var(--_j);
+	color: var(--t1);
+	font-weight: 600;
 }
 /* Follow Focus with no Focus on: dimmed, lit or not. */
 .ar-fc-seg.is-dim > * { opacity: .45; }
@@ -165,7 +172,6 @@
 	.ar-app {
 		& .ar-fc-info.ar-fc-info { height: 44px; width: 44px; }
 		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
-		& .ar-fc-row.ar-fc-row { min-height: 44px; }
 	}
 }
 /* short copy (tools/short_css.py) */
@@ -174,7 +180,6 @@
 	.ar-app {
 		& .ar-fc-info.ar-fc-info { height: 44px; width: 44px; }
 		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
-		& .ar-fc-row.ar-fc-row { min-height: 44px; }
 	}
 }
 /* end short copy */

@@ -107,7 +107,6 @@
 }
 .ar-lseg { display: flex; flex: none; padding: 2px; border-radius: 13px; background: var(--chip-bg); }
 .ar-app .ar-lseg-b.ar-lseg-b { flex: 1 1 0; justify-content: center; height: 22px; padding: 0 10px; border-radius: 11px; color: var(--t2); font: 500 12px/1 var(--sans); text-align: center; white-space: nowrap; }
-.ar-app .ar-lseg-b.is-on.is-on { background: var(--_j); color: var(--t1); font-weight: 600; }
 /* A phone's sheet (`ar-lsheet` on the menu): the thumb's sizes; its segments share the width. */
 .ar-lsheet {
 	& .ar-ledit { gap: 8px; }
@@ -143,7 +142,6 @@
 	}
 	& .ar-lvreset.ar-lvreset { width: 24px; height: 24px; margin-left: auto; border: 0; border-radius: 12px; background: none; color: var(--t2); }
 }
-:is(.ar-lvbox, .ar-lvreset) .sf-icon { width: 13px; height: 13px; }
 .is-opt > .ar-lseg { flex: auto; flex-wrap: wrap; min-width: 0; }
 .ar-ledit .is-opt .ar-lseg-b { flex: auto; max-width: 100%; }
 .is-opt .ar-lvname { max-width: 28%; }
@@ -165,7 +163,6 @@
 	&.is-icon { padding: 0; }
 	&:hover { background: var(--sf-shade); color: var(--t1); }
 }
-.ar-lact .sf-icon { width: 12px; height: 12px; }
 /* A card's name gives room to the line order's chip at the head's end (view-menu.css). */
 .ar-lcard {
 	& .ar-pname { flex: 0 1 auto; }
@@ -175,7 +172,6 @@
 .ar-app .ar-litem.ar-litem { min-height: 30px; padding-left: 36px; border-top: 0; font-size: 12px; }
 .ar-litem-b { display: flex; flex: 1 1 120px; flex-direction: column; min-width: 0; }
 .ar-litem-b > *, .ar-lrow-name, .ar-lseg-l, .ar-lact-l, .ar-lcard-n, .ar-lvl, .ar-lvx, .ar-lvname, .ar-lsphere-w, .ar-ldot-l, .ar-lstats .sf-stats > * > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ar-litem-s, .ar-llegend, .ar-lsphere-w { font-size: 11px; color: var(--t3); }
 /* An item's lead (lib/v_layer_shapes.luau Shapes.label): a short code before its text in the mono face, muted, or in
    its own tone: in a Git list a changed file's status letter takes the colours Tern's own Git card and editor gutter
    give it (DESIGN.md, The Context Rule). Item tones colour the line's second line, else its text (Shapes.tone, `.ar-tt`

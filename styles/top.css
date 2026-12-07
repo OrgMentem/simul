@@ -109,7 +109,6 @@
 	& .ar-row .sf-icon { width: 17px; height: 17px; }
 	& .ar-row-btn, & .ar-row-find { position: relative; display: flex; align-items: center; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--_a); }
 	& .ar-row-btn { flex: none; justify-content: center; width: 34px; color: var(--t1); }
-	& .ar-row-btn.is-on { border-color: transparent; background: var(--_n); color: var(--sf-c-accent); }
 	/* Closed, the field lies over the pill so iOS raises the keyboard (phone.md). */
 	& .ar-row-find { flex: 9 1 0; min-width: 0; max-width: 420px; }
 	/* A filter kept after the field closed keeps the accent; typing (`.is-open`) takes the shared active edge (base.css). */
@@ -331,9 +330,20 @@
 		color: var(--t3); font: 500 12px/1 var(--sans); white-space: nowrap;
 	}
 	& .ar-row-closed:hover { background: var(--sf-shade); color: var(--t2); }
-	& .ar-row-closed.is-lit { border-color: transparent; background: var(--_n); color: var(--sf-c-accent); }
 }
-.ar-app .ar-row :is(.ar-row-closed, .ar-row-hist) .sf-icon { width: 13px; height: 13px; }
+
+/* Quiet support glyphs share a size; touch controls can override it. */
+.ar-app .ar-row :is(.ar-row-closed, .ar-row-hist) .sf-icon,
+.ar-app .ar-card.is-closed .ar-hist-icon .sf-icon,
+.ar-app .ar-rc-fold .sf-icon,
+:is(.ar-earlier-chev, .ar-s-chev, .ar-s-seg, .ar-s-hc-ic, .ar-lact, .ar-qa-prev-h, .ar-ld-g, .ar-vm-dir, .sph-list-mark, .sph-denies, .sph-pin) .sf-icon,
+.sf-region .ar-hwidget .ar-picon :is(.sf-icon, svg.ico),
+.sf-region .ar-lb:is(.is-dirty, .is-push) :is(.sf-icon, svg.ico),
+:is(.ar-lvbox, .ar-lvreset) .sf-icon,
+.sph-line .sph-wand .sf-icon {
+	width: 13px;
+	height: 13px;
+}
 .ar-row-closed-n { font-variant-numeric: tabular-nums; font-weight: 600; }
 .ar-app .ar-row {
 	& .ar-row-hist { display: flex; flex: none; align-items: center; color: var(--sf-c-accent); }

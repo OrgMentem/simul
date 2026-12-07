@@ -41,7 +41,14 @@
 .ar-pg-bh{display:flex;align-items:center;gap:8px;min-height:28px}
 .ar-pg-bt{flex:auto;font:600 12.5px var(--sans);color:var(--t2)}
 .ar-pg-br{display:flex;gap:6px;flex:none}
-.ar-pg-m,.ar-pg-sh,.ar-pg-cw{font-size:11.5px;color:var(--t3)}
+/* Muted captions on cards, layers and the project page. */
+:is(.ar-req-h, .ar-lquiet, .ar-litem-s, .ar-llegend, .ar-lsphere-w, .ar-pg-m, .ar-pg-sh, .ar-pg-cw, .ar-pg-pass, .ar-pg-bl) {
+	font-size: 12px;
+	color: var(--t3);
+}
+/* A setting's caption stays 11.5px: at 12px "A pinned project's card comes
+   first in the projects view" wraps on the phone (user, 2026-12-07). */
+.ar-pg-sh{font-size:11.5px}
 .ar-pg-m,.ar-pg-sub{display:block}
 .ar-pg-m{padding:3px 0}
 .ar-pg-fix,.ar-pg-pass,.ar-pg-set,.ar-pg-chg{display:flex;align-items:center;gap:6px 10px;padding:8px 0;border-top:1px solid var(--l2)}
@@ -50,16 +57,12 @@
 .ar-pg-x{flex:none;padding-top:3px;color:var(--t3)}
 .ar-pg-sb{display:flex;flex-direction:column;gap:2px;flex:1 1 220px;min-width:0}
 .ar-pg-ft{padding-top:2px;font-size:13px;color:var(--t1)}
-.ar-pg-pass {
-	font-size:12.5px;color:var(--t3);
-	& .ar-pg-ft {padding:0}
-}
+.ar-pg-pass .ar-pg-ft {padding:0}
 .ar-pg-fa,.ar-pg-sc{display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex:none;max-width:100%}
 .ar-pg-set .ar-pg-sc{flex-wrap:nowrap}
 .ar-pg-sn{font:500 13px var(--sans);color:var(--t1);overflow-wrap:anywhere}
 .ar-pg-big{display:flex;align-items:baseline;gap:8px;padding-bottom:6px}
 .ar-pg-bv{font:600 24px var(--sans);color:var(--t1)}
-.ar-pg-bl{font-size:11.5px;color:var(--t3)}
 .ar-pg-comp{display:flex;gap:2px;height:14px;border-radius:4px;overflow:hidden}
 .ar-pg-seg{height:100%;min-width:3px}
 .ar-pg-sub{margin-top:8px;font:600 12px var(--sans);color:var(--t2)}
@@ -68,7 +71,7 @@
 .ar-pg-cw{flex:none;width:44px}
 .ar-pg-ct{flex:auto;min-width:0;font-size:12.5px;color:var(--t2)}
 .ar-pg-cd{flex:none;font:12px var(--mono);color:var(--t1)}
-.ar-pg-chip{display:inline-flex;align-items:center;flex:none;height:19px;padding:0 6px;border-radius:6px;background:var(--chip-bg);font-size:11px;color:var(--sf-c-accent)}
+.ar-pg-chip{color:var(--sf-c-accent)}
 /* The header sits at the foot (like every other screen); the palette rises from it, outside the page scroller. It takes the view menu's look (view-menu.css, whose popover rule also gives its fill, border and radius): its padding, its tab strip at the foot, the accent tint for what is chosen. One height for every kind (Icon's: its swatches and four rows of symbols), so the tabs never move. */
 .ar-pg-appearance{position:absolute;bottom:100%;left:4px;right:4px;max-width:340px;min-height:254px;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:8px}
 .ar-pg-kinds,.ar-pg-colours,.ar-pg-sws,.ar-pg-logos,.ar-pg-grid{display:flex;align-items:center}
@@ -85,7 +88,6 @@
 .ar-pg-symbol,.ar-pg-logo{flex:0 0 16.666%;height:38px}
 .ar-pg {
 	& .ar-pg-appearance {
-		& :is(.ar-pg-kind,.ar-pg-sw,.ar-pg-symbol,.ar-pg-logo).is-on {background:var(--_j);color:var(--t1)}
 		& button:not(.is-on):hover {background:var(--sf-shade)}
 	}
 	& .ar-pg-symbol .sf-icon {width:18px;height:18px}

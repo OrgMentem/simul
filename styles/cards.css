@@ -66,7 +66,7 @@
 	}
 }
 }
-.ar-card-head {
+:is(.ar-card-head, .ar-crew-heading, .ar-mk-top, .ar-mk-steps, .ar-naf-card-top, .ar-qa-prev-row, .ar-cold-opt-top) {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -381,7 +381,6 @@
 }
 .ar-earlier.is-cut > .ar-earlier-chev { margin-top: 0; }
 .ar-earlier.is-cuttable:hover > .ar-earlier-chev { color: var(--t1); border-color: var(--t3); }
-.ar-earlier-chev .sf-icon { width: 12px; height: 12px; }
 .ar-card-progress {
 	font-size: 11.5px;
 }
@@ -793,10 +792,10 @@
 .ar-card-auto {
 	font-size: 11.5px;
 }
-.ar-card.is-row .ar-card-time,
-.ar-card.is-row .ar-card-project {
+.ar-card.is-row :is(.ar-card-time, .ar-card-project),
+:is(.ar-s-note, .ar-btw-state, .ar-vm-sl) {
 	flex: none;
-	font-size: 11.5px;
+	font-size: 12px;
 	color: var(--t3);
 }
 /* A background row stays one line: its title gives way. */
@@ -904,10 +903,6 @@
 	height: 13px;
 	vertical-align: -2px;
 	color: var(--t3);
-	& .sf-icon {
-		width: 13px;
-		height: 13px;
-	}
 }
 .ar-s-fold-in {
 	display: flex;
@@ -1120,10 +1115,6 @@
 		width: 1px;
 		background: var(--l2);
 	}
-	& .sf-icon {
-		width: 13px;
-		height: 13px;
-	}
 }
 .ar-s-seg-n {
 	font-size: 11px;
@@ -1176,10 +1167,6 @@
 .ar-s-hc-ic {
 	display: inline-flex;
 	color: var(--t3);
-	& .sf-icon {
-		width: 13px;
-		height: 13px;
-	}
 }
 .ar-s-hc-title {
 	font: 550 12.5px/1.3 var(--sans);
@@ -1319,11 +1306,6 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 	color: var(--t2);
-}
-.ar-s-note {
-	flex: none;
-	font-size: 12px;
-	color: var(--t3);
 }
 .ar-phase {
 	display: flex;
@@ -1620,13 +1602,8 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
-.ar-btw-state {
-	flex: none;
-	color: var(--t3);
-	font-size: 11.5px;
-	&.is-bad {
-		color: var(--sf-c-error);
-	}
+.ar-btw-state.is-bad {
+	color: var(--sf-c-error);
 }
 .sf-region.sf-region .ar-btw-x {
 	flex: none;
@@ -1916,14 +1893,6 @@
 	flex: auto;
 	min-width: 0;
 	overflow-wrap: anywhere;
-}
-/* An option's label and, under it, the question's note on it (omp's ✎). */
-.ar-ask-txt {
-	display: flex;
-	flex: auto;
-	flex-direction: column;
-	gap: 1px;
-	min-width: 0;
 }
 .ar-ask-noted {
 	display: flex;
@@ -2698,7 +2667,6 @@
 	display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--l2); border-radius: var(--_b); background: rgb(from var(--accent) r g b / 7%);
 	& > .sf-icon { flex: none; color: var(--accent); }
 }
-.ar-rewind-t { display: flex; flex-direction: column; gap: 2px; flex: auto; min-width: 0; }
 .ar-rewind-h { font-size: 13px; font-weight: 600; color: var(--t1); }
 .ar-rewind-s { font-size: 12px; color: var(--t2); }
 /* A message a resend sent. */
@@ -2709,7 +2677,6 @@
 
 /* A4: one crew card, native member tabs, one member's normal body. */
 .ar-crew-heading {
-	display: flex; align-items: center; gap: 8px; min-width: 0;
 	& .ar-card-title { flex: 1; min-width: 0; }
 }
 .ar-crew-title { display: flex; align-items: center; gap: 6px; }
@@ -2873,7 +2840,6 @@
 }
 .ar-mk-edge{position:absolute;top:-9px;left:11px;display:flex}
 .ar-mk-kinds{display:flex}
-.ar-mk-top,.ar-mk-steps{display:flex;align-items:center;gap:8px;min-width:0}
 .ar-mk-top{align-items:baseline;gap:6px}
 .ar-mk-steps{justify-content:center}
 .sf-region.sf-region {
@@ -2893,8 +2859,20 @@
 .sf-region.sf-region {
 & .ar-mk-pick {
 	gap:5px;height:24px;padding:0 9px;border:1px solid var(--l2);border-radius:99px;background:none;color:var(--t1);font:12px var(--sans);cursor:pointer;
-	&.is-on {border-color:transparent;background:rgb(from var(--accent) r g b/22%);color:var(--sf-c-accent)}
 }
+}
+.sf-region.sf-region {
+	& .ar-naf-opt:hover {
+		border-color: var(--l2);
+		background: var(--sf-shade);
+		color: var(--t1);
+	}
+	& :is(.ar-mk-pick, .ar-naf-opt, .ar-row-btn).is-on,
+	& .ar-app .ar-row-closed.is-lit {
+		border-color: transparent;
+		background: var(--_n);
+		color: var(--sf-c-accent);
+	}
 }
 .ar-mk-pop{
 	display:flex;flex-direction:column;gap:8px;padding:6px 6px 4px;min-width:240px;

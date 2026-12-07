@@ -56,7 +56,7 @@ end
 function Source.toggle(ctx, st)
 	local status = ctx.ui.spheres_status
 	if not st and status then
-		return U.button("edit-spheres", status, "sph:open", { class = "ar-vm-lorder sph-toggle" })
+		return U.button("edit-spheres", status, "sph:open", { class = "ar-vm-lorder sph-toggle", title = status })
 	end
 	return V.toggle(st, if st then st.reason else V.mode.reason(Editor.view(ctx)))
 end

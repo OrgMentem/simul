@@ -1211,7 +1211,7 @@ local function project_head(ctx: C.ViewCtx, spheres: any?): any
 end
 
 local function project_view(ctx: C.ViewCtx, class: string, children: { any }): any
-	if ctx.list ~= nil then table.insert(children, 1, project_head(ctx)) end
+	if ctx.list ~= nil or (ctx.ui :: any).spheres_status ~= nil then table.insert(children, 1, project_head(ctx)) end
 	return U.keep_scroll(class, children, "projects", ctx.ui.search_open == true)
 end
 
@@ -1340,7 +1340,7 @@ local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.
 	local list = ctx.list
 	if list == nil then
 		if drawn then LayerCards.clear(ctx.ui_root or ctx.ui) end
-		return U.keep_scroll("ar-projects", { empty_state(list) }, "projects", ctx.ui.search_open == true), NO_LAYER_STOPS
+		return project_view(ctx, "ar-projects", { empty_state(list) }), NO_LAYER_STOPS
 	end
 	local rows: { LayerCards.Row } = {}
 	local shown: { [string]: boolean } = {}
@@ -1376,8 +1376,9 @@ local function layer_render(ctx: C.ViewCtx, drawn: boolean): (any, { LayerCards.
 	if not drawn then return nil, order end
 	if children == nil then
 		local text = if #cols == 0 then "No layer is on" elseif #boxes == 0 and Search.active(ctx.ui) then "No matching projects" else "No layer has facts about these projects"
-		return U.keep_scroll("ar-projects is-layers", { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }, "projects", ctx.ui.search_open == true), order
+		children = { U.div("ar-pempty", { U.text("ar-pempty-t", text, "title") }, "empty") }
 	end
+	if (ctx.ui :: any).spheres_status ~= nil then table.insert(children, 1, project_head(ctx)) end
 	return U.keep_scroll("ar-projects is-layers", children, "projects", ctx.ui.search_open == true), order
 end
 

@@ -932,6 +932,11 @@ JSON
 		t ctl click "$x" "$y"
 	}
 	frame() { t ctl move 2 2 >/dev/null; capture "$1"; }
+	sheet_frame() {
+		# The native sheet and scrollbar can still be animating when the nodes appear.
+		sleep 0.65
+		frame "$1"
+	}
 	leave_spheres() {
 		# A phone's bar hides Done while there are picks: clear them first.
 		if t ctl tree '.sph-clear' | jq -e '.count > 0' >/dev/null; then t click '.sph-clear'; sphere_wait '.sph-bar.is-live' == 0; fi
@@ -1011,7 +1016,8 @@ JSON
 		# Undo lifts the deny the drag put on papyrus. Consent belongs to
 		# this disposable fixture, not to the user's own configuration.
 		sphere_wait '.sph-access'
-		t click '.is-sphere-edit .ar-sheet-f .is-primary'
+		sleep 0.65
+		point_click '.is-sphere-edit .ar-sheet-f .is-primary'
 		sphere_wait '.sph-pin[title="Placed by hand in acme"]' == 0
 	}
 	start
@@ -1058,7 +1064,7 @@ JSON
 		in_view .sph-strip "$move" x
 		point_click "$move"
 		sphere_wait '.sph-choice-row'
-		frame "$size-move-to"
+		sheet_frame "$size-move-to"
 		if [[ $size = phone || $size = phone-light ]]; then
 			new='.sph-choice-row[title="New"]'
 			in_view '.is-sphere-edit .sf-ov-body' "$new" y
@@ -1071,7 +1077,7 @@ JSON
 			point_click "$new"
 		fi
 		sphere_wait '.is-sphere-edit [title="Sphere name"]'
-		frame "$size-new"
+		sheet_frame "$size-new"
 		t click '.is-sphere-edit .ar-sheet-f button'
 		sphere_wait '.sph-sheet' == 0
 		in_view .sph-board '.sph-card-head[title="Picked: mailroom"]' y
@@ -1095,13 +1101,13 @@ JSON
 			# Publishing is the fixture's only list with an Allow choice.
 			in_view '.is-sphere-edit .sf-ov-body' '.sph-list:not(.sph-discover) .sph-choices:has(> .ar-btn:nth-child(3))' y
 		fi
-		frame "$size-sheet"
+		sheet_frame "$size-sheet"
 		off='.sph-list:not(.sph-discover) .sph-choices .ar-btn:first-child'
 		in_view '.is-sphere-edit .sf-ov-body' "$off" y
 		point_click "$off"
 		t click '.is-sphere-edit .ar-sheet-f .is-primary'
 		sphere_wait '.sph-access'
-		frame "$size-allow-again"
+		sheet_frame "$size-allow-again"
 		t click '.is-sphere-edit .ar-sheet-f button'
 		sphere_wait '.sph-list:not(.sph-discover)' == 2
 		t click '.is-sphere-edit .ar-sheet-f button:not(.is-danger,.is-primary)'

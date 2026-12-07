@@ -188,7 +188,8 @@ materialize() { python3 "$tmp/materialize.py" "$@"; }
 materialize "$private_git" "$commit" "$source" links
 # Materialize the companion view and its host capability before packaging.
 if [ -f "$source/tools/spheres-copy" ]; then python3 "$source/tools/spheres-copy"; fi
-version=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["version"])' "$source/plugin.toml")
+package_version() { python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["version"])' "$1/plugin.toml"; }
+version=$(package_version "$source")
 tag=v$version
 git check-ref-format "refs/tags/$tag" || usage_error "invalid release version: $version"
 if [ -z "$preflight" ] && [ "$release_version" != "$version" ]; then
@@ -345,7 +346,9 @@ sys.exit(failed)
 PY
 
 # Count the bytes Tern loads, not the raw source styles.
-bytes=$(python3 - "$pkg" <<'PY'
+check_style_size() {
+	local bytes
+	bytes=$(python3 - "$1" <<'PY'
 from pathlib import Path
 import sys
 import tomllib
@@ -354,11 +357,14 @@ package = Path(sys.argv[1])
 styles = tomllib.loads((package / "plugin.toml").read_text()).get("styles", [])
 print(sum((package / path).stat().st_size for path in styles))
 PY
-)
-if [ "$bytes" -gt 262144 ]; then
-	echo "styles total $bytes bytes, over Tern's 256 KiB" >&2
-	exit 1
-fi
+	)
+	if [ "$bytes" -gt 262144 ]; then
+		echo "${1##*/} styles total $bytes bytes, over Tern's 256 KiB" >&2
+		exit 1
+	fi
+}
+check_style_size "$pkg"
+if [ -f "$pkg/spheres/plugin.toml" ]; then check_style_size "$pkg/spheres"; fi
 
 g() { git --no-replace-objects --git-dir="$public_git" "$@"; }
 init_bare() { git init --quiet --bare --template= -b main -- "$public_git"; }
@@ -566,12 +572,19 @@ mkdir "$tmp/home"
 tclean() { env -i HOME="$tmp/home" USER="${USER:-}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
 	TMPDIR="$tmp" TERN_CONFIG_DIR="$cfg" TERN_DAEMON_SOCKET="$cfg/daemon.sock" \
 	STENCIL_LOG_DIR="$tmp/tern-logs" "$tern" "$@"; }
-tclean plugin install "$pkg" >"$tmp/install.log" 2>&1 || { cat "$tmp/install.log" >&2; exit 1; }
-if ! tclean plugin list --json | jq -e --arg version "$version" \
-	'any(.plugins[]; .id == "simul" and .version == $version and .status == "ready")' >/dev/null; then
-	tclean plugin list >&2 || true
-	echo "the copy does not list as ready in a scratch Tern" >&2
-	exit 1
+check_install() {
+	local root=$1 id=$2 expected=$3
+	tclean plugin install "$root" >"$tmp/install.log" 2>&1 || { cat "$tmp/install.log" >&2; exit 1; }
+	if ! tclean plugin list --json | jq -e --arg id "$id" --arg version "$expected" \
+		'any(.plugins[]; .id == $id and .version == $version and .status == "ready")' >/dev/null; then
+		tclean plugin list >&2 || true
+		echo "$id does not list as ready in a scratch Tern" >&2
+		exit 1
+	fi
+}
+check_install "$pkg" simul "$version"
+if [ -f "$source/spheres/plugin.toml" ]; then
+	check_install "$pkg/spheres" spheres "$(package_version "$source/spheres")"
 fi
 
 if [ "$run_tests" = 1 ]; then

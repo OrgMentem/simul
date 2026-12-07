@@ -137,8 +137,13 @@ function Cases.run(R)
 	end
 
 	roster.ui.view = "projects"
+	H.sphere_types = { { kind = "spheres.page" } }
+	act("sph:open")
+	check("an incompatible Spheres leaves Projects open and shows Update Spheres in place",
+		Mode.get(roster.ui) == nil and Fake.text(draw()):find("Update Spheres", 1, true) ~= nil)
+	H.sphere_types = nil
 	local before = draw()
-	local main = send_click(before, "Edit spheres")
+	local main = send_click(before, "Update Spheres")
 	flush_probes()
 	main = draw()
 	local st = Mode.get(roster.ui)
